@@ -3,7 +3,7 @@ from decimal import Decimal as D
 
 import psycopg
 import pytest
-from helpers import crear_establecimiento, ctx, falla, filas, uno
+from helpers import codigo_libre, crear_establecimiento, ctx, falla, filas, uno
 
 
 @pytest.fixture
@@ -145,7 +145,8 @@ def test_dos_concentraciones_son_dos_productos_y_el_nombre_no_se_repite(app, m):
 
 
 def test_el_catalogo_es_de_solo_lectura(app, admin, m):
-    admin.execute("insert into catalogo_producto (nombre, categoria, unidad, precio_referencia_usd) values ('Cat 2,4-D', 'herbicida', 'l', 6)")
+    admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, precio_referencia_usd) values (%s, 'Cat 2,4-D', 'herbicida', 'l', 6)",
+                  (codigo_libre(admin, "herbicida"),))
     ctx(app, m["encargado"], m["est"])
     assert uno(app, "select precio_referencia_usd from catalogo_producto where nombre = 'Cat 2,4-D'") == 6
     falla(app, psycopg.errors.InsufficientPrivilege, "insert into catalogo_producto (nombre, categoria, unidad) values ('X', 'otro', 'kg')")
@@ -437,8 +438,8 @@ def catalogo(admin):
         ("cubierta", f"Cubierta trasera {sufijo}", "repuesto", "unidad", 900,
          {"tipo_repuesto": "cubierta", "modelo": f"Firestone {sufijo}", "rodado": "18.4-38"}),
     ]:
-        cols = ["nombre", "categoria", "unidad", "precio_referencia_usd", *extra]
-        vals = [nombre, cat, unidad, precio, *extra.values()]
+        cols = ["codigo", "nombre", "categoria", "unidad", "precio_referencia_usd", *extra]
+        vals = [codigo_libre(admin, cat), nombre, cat, unidad, precio, *extra.values()]
         ids[clave] = uno(admin, f"insert into catalogo_producto ({', '.join(cols)}) values ({', '.join(['%s'] * len(vals))}) returning id", *vals)
     ids["sufijo"] = sufijo
     return ids
