@@ -27,8 +27,8 @@ def test_anon_y_authenticated_no_llegan_al_esquema_app(admin):
         assert not admin.execute("select has_schema_privilege(%s, 'app', 'usage')", (rol,)).fetchone()[0]
 
 
-def test_el_backend_no_puede_borrar_salvo_campos_y_lotes(admin):
-    borrables = {"campo", "lote"}
+def test_el_backend_no_puede_borrar_salvo_campos_lotes_y_acopios(admin):
+    borrables = {"campo", "lote", "acopio"}  # listas del establecimiento: se borran si no están en uso (RN-07)
     for oid, nombre in filas(admin, TABLAS_PUBLIC):
         puede = admin.execute("select has_table_privilege('micampo_app', %s, 'delete')", (oid,)).fetchone()[0]
         assert puede == (nombre in borrables), f"{nombre}: permiso DELETE inesperado ({puede})"
