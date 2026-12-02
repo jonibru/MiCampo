@@ -1,4 +1,4 @@
-"""Visibilidad de los costos del establecimiento para el encargado (RB-18, decisión del equipo del 3/12/2026).
+"""Visibilidad de los costos del establecimiento para el encargado (RB-18, decisión del equipo del 2/12/2026).
 
 Con visibilidad 'sin_costos' (por defecto), el encargado:
   * no ve ningún costo_general ni el historial de sueldos;
@@ -18,11 +18,12 @@ def m(admin):
     """Establecimiento nuevo (encargado 'sin_costos'), con un empleado y su sueldo, y costos cargados por el dueño."""
     e = crear_establecimiento(admin, "Visibilidad")
     e["empleado"] = uno(admin, "insert into empleado (establecimiento_id, nombre) values (%s, 'Ana') returning id", e["est"])
-    admin.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, moneda, monto, creado_por) "
-                  "values (%s, %s, '2026-01-01', 'USD', 900, %s)", (e["est"], e["empleado"], e["dueno"]))
+    admin.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, moneda, monto, creado_por, origen) "
+                  "values (%s, %s, '2026-01-01', 'USD', 900, %s, 'panel')", (e["est"], e["empleado"], e["dueno"]))
     for tipo, empleado in (("sueldo", e["empleado"]), ("viatico", None), ("mantenimiento", None), ("otro", None)):
-        admin.execute("insert into costo_general (establecimiento_id, mes, tipo, empleado_id, monto, creado_por, origen) "
-                      "values (%s, '2026-11-01', %s, %s, 100, %s, 'panel')", (e["est"], tipo, empleado, e["dueno"]))
+        admin.execute("insert into costo_general (establecimiento_id, mes, tipo, empleado_id, descripcion, monto, "
+                      "creado_por, origen) values (%s, '2026-11-01', %s, %s, 'Gasto', 100, %s, 'panel')",
+                      (e["est"], tipo, empleado, e["dueno"]))
     return e
 
 
@@ -34,7 +35,8 @@ def visibilidad(app, m, valor):
 
 def cargar(app, mes="2026-11-01", tipo="viatico", monto=50, empleado=None):
     """Carga con app.cargar_costo_general, que devuelve solo el id."""
-    return uno(app, "select app.cargar_costo_general(%s::date, %s, %s, 'USD', %s::uuid)", mes, tipo, monto, empleado)
+    return uno(app, "select app.cargar_costo_general(%s::date, %s, %s, 'USD', %s::uuid, 'Gasto')", mes, tipo, monto,
+               empleado)
 
 
 def ve(app):
@@ -57,27 +59,41 @@ def test_el_dueno_ve_todo(app, m):
     assert filas(app, "select monto from app.sueldo_vigente(%s, '2026-11-01')", m["empleado"]) == [(900,)]
 
 
-@pytest.mark.parametrize("valor", ["costos", "todo"])
-def test_el_encargado_con_costos_habilitados_ve_y_carga_todo(app, m, valor):
-    visibilidad(app, m, valor)
-    ctx(app, m["encargado"], m["est"])
-    assert ve(app) == (4, 1)
-    cargar(app, tipo="sueldo", empleado=m["empleado"])
-    app.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, monto) values (%s, %s, '2026-12-01', 950)",
-                (m["est"], m["empleado"]))
-    assert ve(app) == (5, 2)
-
-
-def test_el_cambio_de_visibilidad_rige_en_el_momento(app, m):
-    visibilidad(app, m, "costos")
-    ctx(app, m["encargado"], m["est"])
-    assert ve(app) == (4, 1)
-    visibilidad(app, m, "sin_costos")
-    ctx(app, m["encargado"], m["est"])
-    assert ve(app) == (0, 0)
+def test_el_encargado_con_todo_ve_todo_y_carga_el_pago_de_sueldos_pero_no_la_referencia(app, m):
     visibilidad(app, m, "todo")
     ctx(app, m["encargado"], m["est"])
     assert ve(app) == (4, 1)
+    cargar(app, tipo="sueldo", empleado=m["empleado"])
+    assert ve(app) == (5, 1)
+    # El sueldo de referencia lo carga solo el dueño (RN-29), aunque el encargado tenga 'todo'.
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="solo el dueño"):
+        with app.transaction():
+            app.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, monto) "
+                        "values (%s, %s, '2026-12-01', 950)", (m["est"], m["empleado"]))
+
+
+def test_el_encargado_con_costos_es_como_sin_costos_para_costos_generales_y_sueldos(app, m):
+    """El nivel 'costos' es "labores, insumos y compras": no abre costos generales ni sueldos."""
+    visibilidad(app, m, "costos")
+    ctx(app, m["encargado"], m["est"])
+    assert ve(app) == (0, 0)
+    assert filas(app, "select * from app.sueldo_vigente(%s, '2026-11-01')", m["empleado"]) == []
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match=SIN_PERMISO):
+        with app.transaction():
+            cargar(app, tipo="sueldo", empleado=m["empleado"])
+    id_ = cargar(app, tipo="viatico", monto=77)
+    assert uno(app, "select count(*) from costo_general where id = %s", id_) == 0
+    assert app.execute("update costo_general set motivo_anulacion = 'x'").rowcount == 0
+    app.execute("select app.anular_costo_general(%s)", (id_,))
+    ctx(app, m["dueno"], m["est"])
+    assert uno(app, "select anulada_por from costo_general where id = %s", id_) == m["encargado"]
+
+
+def test_el_cambio_de_visibilidad_rige_en_el_momento(app, m):
+    for valor, esperado in (("todo", (4, 1)), ("costos", (0, 0)), ("sin_costos", (0, 0)), ("todo", (4, 1))):
+        visibilidad(app, m, valor)
+        ctx(app, m["encargado"], m["est"])
+        assert ve(app) == esperado, valor
 
 
 def test_la_visibilidad_de_un_establecimiento_no_abre_los_costos_de_otro(app, m, admin):
@@ -98,7 +114,7 @@ def test_el_encargado_sin_costos_no_carga_sueldos(app, m):
         with app.transaction():
             app.execute("insert into costo_general (establecimiento_id, mes, tipo, empleado_id, monto) "
                         "values (%s, '2026-11-01', 'sueldo', %s, 100)", (m["est"], m["empleado"]))
-    with pytest.raises(psycopg.errors.InsufficientPrivilege, match=SIN_PERMISO):
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="solo el dueño"):
         with app.transaction():
             app.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, monto) "
                         "values (%s, %s, '2026-12-01', 950)", (m["est"], m["empleado"]))
@@ -119,7 +135,7 @@ def test_el_encargado_sin_costos_carga_otros_costos_y_no_los_ve(app, m, tipo):
 
 def test_un_insert_directo_sin_returning_tambien_entra(app, m):
     ctx(app, m["encargado"], m["est"])
-    app.execute("insert into costo_general (establecimiento_id, mes, tipo, monto) values (%s, '2026-11-01', 'otro', 33)",
+    app.execute("insert into costo_general (establecimiento_id, mes, tipo, monto) values (%s, '2026-11-01', 'mantenimiento', 33)",
                 (m["est"],))
     ctx(app, m["dueno"], m["est"])
     assert uno(app, "select count(*) from costo_general where monto = 33") == 1
@@ -129,7 +145,7 @@ def test_con_returning_no_puede_leer_lo_que_cargo(app, m):
     """RETURNING aplica la política de lectura: la carga se rechaza entera en vez de mostrar el monto."""
     ctx(app, m["encargado"], m["est"])
     falla(app, psycopg.errors.InsufficientPrivilege,
-          "insert into costo_general (establecimiento_id, mes, tipo, monto) values (%s, '2026-11-01', 'otro', 33) "
+          "insert into costo_general (establecimiento_id, mes, tipo, monto) values (%s, '2026-11-01', 'mantenimiento', 33) "
           "returning monto_usd", m["est"])
 
 
@@ -178,8 +194,8 @@ def test_el_encargado_sin_costos_no_anula_lo_de_otro_ni_sueldos(app, m, admin):
     ctx(app, m["dueno"], m["est"])
     del_dueno = cargar(app, tipo="otro", monto=77)
     sueldo_del_dueno = cargar(app, tipo="sueldo", monto=1077, empleado=m["empleado"])
-    # Un sueldo que el encargado cargó cuando tenía los costos habilitados.
-    visibilidad(app, m, "costos")
+    # Un sueldo que el encargado cargó cuando tenía visibilidad 'todo'.
+    visibilidad(app, m, "todo")
     ctx(app, m["encargado"], m["est"])
     sueldo_propio = cargar(app, tipo="sueldo", monto=2077, empleado=m["empleado"])
     visibilidad(app, m, "sin_costos")
@@ -191,7 +207,7 @@ def test_el_encargado_sin_costos_no_anula_lo_de_otro_ni_sueldos(app, m, admin):
     # De otro establecimiento, o inexistente: no existe (no revela nada).
     otro = crear_establecimiento(admin, "Visibilidad otro est")
     ajeno = uno(admin, "insert into costo_general (establecimiento_id, mes, tipo, monto, creado_por, origen) "
-                       "values (%s, '2026-11-01', 'otro', 77, %s, 'panel') returning id", otro["est"], otro["dueno"])
+                       "values (%s, '2026-11-01', 'mantenimiento', 77, %s, 'panel') returning id", otro["est"], otro["dueno"])
     rechaza_anular(app, ajeno, "no existe")
     rechaza_anular(app, "00000000-0000-0000-0000-000000000000", "no existe")
     ctx(app, m["dueno"], m["est"])
@@ -208,13 +224,13 @@ def test_un_encargado_dado_de_baja_no_anula_ni_lo_suyo(app, m, admin):
         admin.execute("update membresia set activa = true where usuario_id = %s", (m["encargado"],))
 
 
-def test_el_dueno_y_el_encargado_con_costos_anulan_como_siempre(app, m):
+def test_el_dueno_y_el_encargado_con_todo_anulan_como_siempre(app, m):
     ctx(app, m["dueno"], m["est"])
     del_dueno = cargar(app, tipo="otro", monto=77)
     app.execute("update costo_general set anulada_en = now(), anulada_por = %s where id = %s", (m["dueno"], del_dueno))
     sueldo = cargar(app, tipo="sueldo", monto=77, empleado=m["empleado"])
     anular(app, sueldo)  # el dueño también puede usar la función, sueldos incluidos
-    visibilidad(app, m, "costos")
+    visibilidad(app, m, "todo")
     ctx(app, m["encargado"], m["est"])
     propio = cargar(app, tipo="sueldo", monto=77, empleado=m["empleado"])
     assert app.execute("update costo_general set anulada_en = now(), anulada_por = %s where id = %s",

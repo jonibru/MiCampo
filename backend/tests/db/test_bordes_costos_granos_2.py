@@ -48,10 +48,10 @@ def z(admin):
         e["soja"], e["maiz"] = soja, maiz
         e["empleado"] = uno(admin, "insert into empleado (establecimiento_id, nombre) values (%s, 'Ana') returning id",
                             e["est"])
-        admin.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, moneda, monto, creado_por) "
-                      "values (%s, %s, '2026-01-01', 'USD', 977, %s)", (e["est"], e["empleado"], e["dueno"]))
+        admin.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, moneda, monto, creado_por, origen) "
+                      "values (%s, %s, '2026-01-01', 'USD', 977, %s, 'panel')", (e["est"], e["empleado"], e["dueno"]))
         e["costo_dueno"] = uno(admin, "insert into costo_general (establecimiento_id, mes, tipo, monto, creado_por, origen) "
-                                      "values (%s, '2026-11-01', 'otro', 4321, %s, 'panel') returning id",
+                                      "values (%s, '2026-11-01', 'mantenimiento', 4321, %s, 'panel') returning id",
                                e["est"], e["dueno"])
         e["sueldo_dueno"] = uno(admin, "insert into costo_general (establecimiento_id, mes, tipo, empleado_id, monto, "
                                        "creado_por, origen) values (%s, '2026-11-01', 'sueldo', %s, 9876, %s, 'panel') "
@@ -91,7 +91,7 @@ def insertar(app, tabla, **valores):
 
 def costo(app, e, **extra):
     return insertar(app, "costo_general", **{"establecimiento_id": e["est"], "mes": "2026-11-01", "tipo": "otro",
-                                             "monto": 150, **extra})
+                                             "descripcion": "Gasto varios", "monto": 150, **extra})
 
 
 def envio(app, e, **extra):
@@ -175,7 +175,7 @@ def test_tipo_de_cambio_dicho_invalido_se_rechaza_con_error_claro(app, z, dolar,
             if via == "insert":
                 costo(app, a, moneda="ARS", monto=1000, tipo_cambio=tc)
             elif via == "funcion":
-                app.execute("select app.cargar_costo_general('2026-11-01', 'otro', 1000, 'ARS', null, null, %s)", (tc,))
+                app.execute("select app.cargar_costo_general('2026-11-01', 'mantenimiento', 1000, 'ARS', null, null, %s)", (tc,))
             else:
                 envio(app, a, moneda="ARS", flete_camion=1000, tipo_cambio=tc)
 
@@ -233,7 +233,7 @@ def test_ars_sin_ninguna_cotizacion_cargada_se_rechaza(base_de_prueba, z):
             ctx(adm, a["dueno"], a["est"])
             for sql, params in (
                     ("insert into costo_general (establecimiento_id, mes, tipo, monto, moneda, creado_por) "
-                     "values (%s, '2026-11-01', 'otro', 1000, 'ARS', %s)", (a["est"], a["dueno"])),
+                     "values (%s, '2026-11-01', 'mantenimiento', 1000, 'ARS', %s)", (a["est"], a["dueno"])),
                     ("insert into movimiento_grano (establecimiento_id, cultivo_id, fecha, kg, tipo, desde, hacia, "
                      "acopio_id, camiones, moneda, flete_camion, creado_por) values (%s, %s, '2027-01-01', 1, 'envio', "
                      "'bolson', 'acopio', %s, 1, 'ARS', 100, %s)", (a["est"], a["soja"], a["acopio"], a["dueno"]))):
@@ -261,7 +261,7 @@ def test_el_backend_no_escribe_lo_que_calcula_el_sistema(app, z, tabla, columna,
     ctx(app, a["dueno"], a["est"])
     if valor is None:
         valor = a["dueno"] if columna == "creado_por" else str(uuid.uuid4())
-    base = {"costo_general": {"establecimiento_id": a["est"], "mes": "2026-11-01", "tipo": "otro", "monto": 10},
+    base = {"costo_general": {"establecimiento_id": a["est"], "mes": "2026-11-01", "tipo": "mantenimiento", "monto": 10},
             "movimiento_grano": {"establecimiento_id": a["est"], "cultivo_id": a["soja"], "fecha": "2027-04-20",
                                  "kg": 100, "tipo": "envio", "desde": "bolson", "hacia": "acopio",
                                  "acopio_id": a["acopio"], "camiones": 1, "flete_camion": 10},
@@ -291,12 +291,9 @@ def test_sueldo_vigente_en_meses_raros(app, z):
     assert vig("2026-03-31") == [(100,)]    # un día cualquiera del mes (no hace falta el primero)
     assert vig(None) == []
     assert vig("infinity") == [(100,)]      # 'infinity' no rompe la consulta
-    # Muchos cambios con el mismo desde, del dueño y de un encargado con costos: gana el último cargado.
-    visibilidad(app, a, "costos")
-    for i, quien in enumerate(["dueno", "encargado", "dueno", "encargado"]):
-        ctx(app, a[quien], a["est"])
+    # Muchos cambios con el mismo desde (los carga solo el dueño, RN-29): gana el último cargado.
+    for i in range(4):
         sueldo(app, a, "2026-05-01", 200 + i, empleado=emp)
-    ctx(app, a["dueno"], a["est"])
     assert vig("2026-05-01") == [(203,)]
     # Uno cargado después pero con un desde anterior no pisa al de mayo.
     sueldo(app, a, "2026-04-01", 999, empleado=emp)
@@ -376,7 +373,7 @@ def test_sin_costos_insertar_con_el_id_de_un_costo_ajeno_no_revela_su_monto(app,
     with pytest.raises(psycopg.errors.UniqueViolation) as err:
         with app.transaction():
             app.execute("insert into costo_general (id, establecimiento_id, mes, tipo, monto) "
-                        "values (%s, %s, '2026-11-01', 'otro', 1)", (a["costo_dueno"], a["est"]))
+                        "values (%s, %s, '2026-11-01', 'mantenimiento', 1)", (a["costo_dueno"], a["est"]))
     texto = str(err.value) + (err.value.diag.message_detail or "")
     assert "4321" not in texto
 
@@ -396,7 +393,7 @@ def test_sin_costos_un_update_sin_where_no_anula_un_sueldo(app, admin):
     e = crear_establecimiento(admin, "Bordes2 update sin where")
     e["empleado"] = uno(admin, "insert into empleado (establecimiento_id, nombre) values (%s, 'Ana') returning id",
                         e["est"])
-    visibilidad(app, e, "costos")
+    visibilidad(app, e, "todo")
     ctx(app, e["encargado"], e["est"])
     s = uno(app, "select app.cargar_costo_general('2026-11-01', 'sueldo', 5000, 'USD', %s)", e["empleado"])
     visibilidad(app, e, "sin_costos")
@@ -421,7 +418,7 @@ def test_sin_costos_un_update_sin_where_no_revela_si_hay_costos_ajenos(app, admi
     ctx(app, e["encargado"], e["est"])
     filas_antes = app.execute("update costo_general set motivo_anulacion = 'x'").rowcount
     admin.execute("insert into costo_general (establecimiento_id, mes, tipo, monto, creado_por, origen) "
-                  "values (%s, '2026-11-01', 'otro', 77, %s, 'panel')", (e["est"], e["dueno"]))
+                  "values (%s, '2026-11-01', 'mantenimiento', 77, %s, 'panel')", (e["est"], e["dueno"]))
     ctx(app, e["encargado"], e["est"])
     try:
         with app.transaction():
@@ -437,7 +434,7 @@ def test_anular_con_motivos_raros(app, z, motivo):
     """No hay regla de diseño que exija motivo (RN-09 pide quién y cuándo): se acepta y se guarda tal cual."""
     a = z["A"]
     ctx(app, a["encargado"], a["est"])
-    c = uno(app, "select app.cargar_costo_general('2026-11-01', 'otro', 77)")
+    c = uno(app, "select app.cargar_costo_general('2026-11-01', 'mantenimiento', 77)")
     app.execute("select app.anular_costo_general(%s, %s)", (c, motivo))
     ctx(app, a["dueno"], a["est"])
     assert filas(app, "select motivo_anulacion, monto from costo_general where id = %s", c) == [(motivo, 77)]
@@ -478,7 +475,7 @@ def test_anular_sin_contexto_o_con_un_usuario_inactivo_no_anula(app, z, admin):
 def test_anular_dos_veces_en_conexiones_simultaneas_anula_una_sola(base_de_prueba, z, admin):
     e = crear_establecimiento(admin, "Bordes2 anular doble")
     c = uno(admin, "insert into costo_general (establecimiento_id, mes, tipo, monto, creado_por, origen) "
-                   "values (%s, '2026-11-01', 'otro', 77, %s, 'panel') returning id", e["est"], e["dueno"])
+                   "values (%s, '2026-11-01', 'mantenimiento', 77, %s, 'panel') returning id", e["est"], e["dueno"])
     c1, c2 = conexion_app(base_de_prueba), conexion_app(base_de_prueba)
     resultado = {}
     try:

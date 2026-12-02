@@ -33,8 +33,8 @@ def g(admin):
     datos = {}
     for clave in ("A", "B"):
         e = crear_establecimiento(admin, f"Bordes granos {clave}")
-        # Encargados con los costos habilitados; la visibilidad 'sin_costos' está en test_visibilidad_costos.py.
-        admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (e["est"],))
+        # Encargados con visibilidad 'todo'; la visibilidad 'sin_costos' está en test_visibilidad_costos.py.
+        admin.execute("update establecimiento set visibilidad_encargado = 'todo' where id = %s", (e["est"],))
         e["soja"], e["maiz"] = soja, maiz
         e["ciclo"] = uno(admin, "insert into ciclo (establecimiento_id, lote_id, cultivo_id, campana_anio, ha_limpias, "
                                 "fecha_inicio, estado) values (%s, %s, %s, 2026, 100, '2026-11-01', 'abierto') returning id",
@@ -73,7 +73,7 @@ def movimiento(app, e, clase, **extra):
 
 def costo(app, e, **extra):
     return insertar(app, "costo_general", **{"establecimiento_id": e["est"], "mes": "2026-11-01", "tipo": "otro",
-                                             "monto": 150, **extra})
+                                             "descripcion": "Gasto varios", "monto": 150, **extra})
 
 
 def nueva_fila(app, e, tabla):
@@ -474,7 +474,7 @@ def test_una_carga_anulada_no_cambia_ni_su_motivo(app, g, tabla):
 
 def test_un_encargado_dado_de_baja_no_anula_ni_lo_suyo(app, admin, g):
     e = crear_establecimiento(admin, "Bordes baja 2")
-    admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (e["est"],))
+    admin.execute("update establecimiento set visibilidad_encargado = 'todo' where id = %s", (e["est"],))
     ctx(app, e["encargado"], e["est"])
     c = costo(app, e)
     admin.execute("update membresia set activa = false where usuario_id = %s", (e["encargado"],))
@@ -606,7 +606,7 @@ def test_movimientos_validos_en_el_borde(app, g):
     movimiento(app, a, "envio", flete_camion=0, camiones=2147483647)
     movimiento(app, a, "envio", kg_brutos=D("0.01"), tara_kg=0)
     movimiento(app, a, "venta", precio_bruto_t_usd=D("0.0001"), humedad_pct=0)
-    movimiento(app, a, "ajuste", motivo="")
+    rechaza(app, psycopg.errors.CheckViolation, movimiento, app, a, "ajuste", motivo="")  # nulo, no vacío
     rechaza(app, psycopg.errors.NumericValueOutOfRange, movimiento, app, a, "envio", camiones=2147483648)
 
 

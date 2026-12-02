@@ -18,14 +18,14 @@ CARGAS = ["costo_general", "cosecha", "movimiento_grano"]
 
 @pytest.fixture(scope="module")
 def g(admin):
-    """Dos establecimientos (los encargados con los costos habilitados), cada uno con un ciclo de soja abierto,
+    """Dos establecimientos (los encargados con visibilidad 'todo'), cada uno con un ciclo de soja abierto,
     uno en preparación sin cultivo, uno cerrado, un acopio y un empleado."""
     soja = uno(admin, "select id from cultivo where nombre = 'Soja'")
     maiz = uno(admin, "select id from cultivo where nombre = 'Maíz'")
     datos = {}
     for clave in ("A", "B"):
         e = crear_establecimiento(admin, f"Granos {clave}")
-        admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (e["est"],))
+        admin.execute("update establecimiento set visibilidad_encargado = 'todo' where id = %s", (e["est"],))
         e["soja"], e["maiz"] = soja, maiz
         e["ciclo"] = uno(admin, "insert into ciclo (establecimiento_id, lote_id, cultivo_id, campana_anio, ha_limpias, "
                                 "fecha_inicio, estado) values (%s, %s, %s, 2026, 100, '2026-11-01', 'abierto') returning id",
@@ -83,7 +83,7 @@ def movimiento(app, e, clase, **extra):
 
 
 def costo(app, e, **extra):
-    valores = {"establecimiento_id": e["est"], "mes": "2026-11-01", "tipo": "otro", "monto": 150, **extra}
+    valores = {"establecimiento_id": e["est"], "mes": "2026-11-01", "tipo": "otro", "descripcion": "Gasto varios", "monto": 150, **extra}
     return insertar(app, "costo_general", **valores)
 
 
@@ -414,11 +414,46 @@ def test_sueldos_invalidos(app, g):
     rechaza_fila(app, psycopg.errors.ForeignKeyViolation, sueldo, app, a, empleado="00000000-0000-0000-0000-000000000000")
 
 
-def test_el_encargado_con_costos_habilitados_carga_sueldos(app, g):
+@pytest.mark.parametrize("valor", ["sin_costos", "costos", "todo"])
+def test_el_sueldo_de_referencia_lo_carga_solo_el_dueno(app, g, valor):
+    """RN-29: como los valores de referencia. El encargado, aunque tenga 'todo', no lo carga ni lo anula."""
     a = g["A"]
-    ctx(app, a["encargado"], a["est"])
+    ctx(app, a["dueno"], a["est"])
+    app.execute("update establecimiento set visibilidad_encargado = %s where id = %s", (valor, a["est"]))
     s = sueldo(app, a)
-    assert uno(app, "select creado_por from sueldo_empleado where id = %s", s) == a["encargado"]
+    ctx(app, a["encargado"], a["est"])
+    rechaza_fila(app, psycopg.errors.InsufficientPrivilege, sueldo, app, a, match="solo el dueño")
+    assert app.execute("update sueldo_empleado set anulada_en = now(), anulada_por = %s where id = %s",
+                       (a["encargado"], s)).rowcount == 0
+
+
+@pytest.mark.parametrize("valor, puede", [("sin_costos", False), ("costos", False), ("todo", True)])
+def test_el_pago_de_un_sueldo_lo_carga_el_encargado_solo_con_todo(app, g, valor, puede):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    app.execute("update establecimiento set visibilidad_encargado = %s where id = %s", (valor, a["est"]))
+    ctx(app, a["encargado"], a["est"])
+    llamada = "select app.cargar_costo_general('2026-11-01', 'sueldo', 900, 'USD', %s)"
+    if puede:
+        assert uno(app, llamada, a["empleado"]) is not None
+    else:
+        falla(app, psycopg.errors.InsufficientPrivilege, llamada, a["empleado"])
+
+
+def test_un_sueldo_cargado_mal_se_anula_y_deja_de_regir(app, g):
+    """RN-09: un "desde" mal cargado se anula; el sueldo vigente ignora las filas anuladas."""
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    emp = insertar(app, "empleado", establecimiento_id=a["est"], nombre="Con error")
+    sueldo(app, a, desde="2026-01-01", monto=1000, empleado=emp)
+    mal = sueldo(app, a, desde="2026-03-01", monto=99999, empleado=emp)
+    vigente = lambda: uno(app, "select monto from app.sueldo_vigente(%s, '2026-06-01')", emp)  # noqa: E731
+    assert vigente() == 99999
+    anular(app, "sueldo_empleado", mal, a["dueno"])
+    assert vigente() == 1000
+    falla(app, psycopg.errors.InsufficientPrivilege,
+          "update sueldo_empleado set anulada_en = null, anulada_por = null where id = %s", mal)
+    assert uno(app, "select count(*) from auditoria where registro_id = %s and accion = 'update'", mal) == 1
 
 
 # Acopios ---------------------------------------------------------------------------------------------
@@ -520,7 +555,7 @@ def test_no_se_anula_la_siembra_de_un_ciclo_con_cosechas(app, admin):
 def test_hu06_envio_del_bolson_a_un_acopio_con_camiones(app, g):
     a = g["A"]
     ctx(app, a["encargado"], a["est"])
-    m = movimiento(app, a, "envio", camiones=3, flete_camion=120, patente="AB123CD", carta_porte="CP-0001",
+    m = movimiento(app, a, "envio", camiones=3, flete_camion=120, patente_chasis="AB123CD", carta_porte="CP-0001",
                    kg_brutos=45000, tara_kg=15000, kg=30000)
     assert fila(app, "movimiento_grano", m, "desde, hacia, acopio_id, camiones, flete_camion_usd") == (
         "bolson", "acopio", a["acopio"], 3, 120)
@@ -590,7 +625,7 @@ def test_rn32_un_movimiento_que_deja_stock_negativo_se_permite_y_se_marca_para_r
     ("envio", {"hacia": "vendido"}),
     ("envio", {"desde": None}),
     ("envio", {"acopio_id": None}),
-    ("envio", {"camiones": None}),
+    ("ajuste", {"camiones": 1}),                                           # camiones de más
     ("envio", {"camiones": 0}),
     ("envio", {"motivo": "x"}),                                             # el motivo es de los ajustes
     ("envio", {"kg_brutos": 10000, "tara_kg": 10000}),                      # la tara es menor que el bruto
@@ -601,10 +636,10 @@ def test_rn32_un_movimiento_que_deja_stock_negativo_se_permite_y_se_marca_para_r
     ("venta", {"hacia": "acopio"}),
     ("venta", {"desde": None}),
     ("venta", {"camiones": 1}),                                             # desde un acopio no hay camiones
-    ("venta", {"desde": "bolson", "acopio_id": None}),                      # desde el bolsón sí: falta camiones
+    ("venta", {"desde": "bolson", "camiones": 0}),
     ("venta", {"humedad_pct": 100}),
     ("ajuste", {"humedad_pct": 14}),                                        # la humedad es de las ventas
-    ("ajuste", {"patente": "AB123CD"}),                                     # datos del camión sin camiones
+    ("ajuste", {"patente_chasis": "AB123CD"}),                                   # datos del camión sin camiones
     ("ajuste", {"carta_porte": "CP-1"}),
     ("ajuste", {"flete_camion": 10}),
 ])
