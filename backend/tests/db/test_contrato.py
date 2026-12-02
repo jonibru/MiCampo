@@ -89,6 +89,21 @@ def test_ninguna_fecha_acepta_infinito(admin):
         assert any("isfinite" in c for c in checks), f"{tabla}.{columna} ({tipo}): falta el check isfinite"
 
 
+def test_todo_texto_controlado_con_btrim_tambien_exige_un_caracter_visible(admin):
+    """El control viejo length(btrim(x)) > 0 acepta tabulaciones y saltos de línea: cada columna que lo use necesita
+    además un check con [:space:]."""
+    for tabla, columna in filas(admin, """
+            select c.conrelid::regclass::text, a.attname
+            from pg_constraint c
+            join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+            where c.contype = 'c' and c.connamespace = 'public'::regnamespace
+              and pg_get_constraintdef(c.oid) ~* ('btrim\\(\\s*(coalesce\\()?' || a.attname)
+              and not exists (select 1 from pg_constraint k
+                              where k.conrelid = c.conrelid and k.contype = 'c' and a.attnum = any(k.conkey)
+                                and pg_get_constraintdef(k.oid) like '%%[:space:]%%')"""):
+        raise AssertionError(f"{tabla}.{columna}: el control con btrim no frena un texto de solo blancos")
+
+
 def test_todo_nombre_tiene_algun_caracter_visible(admin):
     """Un nombre de solo tabulaciones o saltos de línea pasa length(btrim(nombre)) > 0."""
     for tabla, columna, tipo, checks in filas(admin, CHECKS_DE_COLUMNA + " and a.attname = 'nombre'"):

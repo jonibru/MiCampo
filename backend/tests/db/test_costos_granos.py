@@ -341,28 +341,25 @@ def test_costos_generales_invalidos(app, g):
         rechaza_fila(app, psycopg.errors.CheckViolation, costo, app, a, **extra)
 
 
-def test_rn01_costo_en_pesos_con_el_dolar_del_cierre_del_mes(app, g, dolar_2024):
+@pytest.mark.parametrize("mes", ["2024-03-01", "2026-11-01", "2030-01-01"])
+def test_rn01_costo_en_pesos_con_el_dolar_del_dia_en_que_se_carga(app, g, dolar_2024, mes):
+    """RN-16: el vigente el día de la carga, con su fuente, sea cual sea el mes del costo (decisión del equipo)."""
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    c = costo(app, a, tipo="sueldo", empleado_id=a["empleado"], mes="2024-03-01", moneda="ARS", monto=950_000)
-    assert fila(app, "costo_general", c, "monto, tipo_cambio, tipo_cambio_fuente, monto_usd") == (
-        950_000, 950, "manual", 1000)
+    for tipo, empleado in (("sueldo", a["empleado"]), ("viatico", None), ("mantenimiento", None), ("otro", None)):
+        c = costo(app, a, tipo=tipo, empleado_id=empleado, mes=mes, moneda="ARS", monto=12_340)
+        assert fila(app, "costo_general", c, "monto, tipo_cambio, tipo_cambio_fuente, monto_usd") == (
+            12_340, 1234, "automatico", 10), tipo
+
+
+def test_rn01_costo_en_pesos_con_el_dolar_dicho_queda_manual(app, g, dolar_2024):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
     v = costo(app, a, tipo="viatico", mes="2024-03-01", moneda="ARS", monto=100_000, tipo_cambio=1000)
     assert fila(app, "costo_general", v, "tipo_cambio, tipo_cambio_fuente, monto_usd") == (1000, "manual", 100)
-    # Sin cotización hasta el cierre de ese mes, se rechaza (febrero de 2024: la primera es del 10/03).
-    rechaza_fila(app, psycopg.errors.CheckViolation, costo, app, a, tipo="mantenimiento", mes="2024-02-01",
-                 moneda="ARS", monto=90_000, match="no hay tipo de cambio")
     u = costo(app, a, mes="2024-03-01", monto=D("123.456"))  # en dólares, sin tipo de cambio
     assert fila(app, "costo_general", u, "moneda, tipo_cambio, tipo_cambio_fuente, monto_usd") == (
         "USD", None, None, D("123.46"))
-
-
-def test_rn01_costo_en_pesos_del_mes_en_curso_usa_el_dolar_de_hoy(app, g, dolar_2024):
-    a = g["A"]
-    ctx(app, a["dueno"], a["est"])
-    mes = uno(app, "select date_trunc('month', (now() at time zone 'America/Argentina/Buenos_Aires'))::date")
-    c = costo(app, a, tipo="otro", mes=mes, moneda="ARS", monto=12_340)
-    assert fila(app, "costo_general", c, "tipo_cambio, tipo_cambio_fuente, monto_usd") == (1234, "automatico", 10)
 
 
 def test_empleados_invalidos(app, g):

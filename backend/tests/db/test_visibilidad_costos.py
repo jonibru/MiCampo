@@ -33,6 +33,7 @@ def visibilidad(app, m, valor):
 
 
 def cargar(app, mes="2026-11-01", tipo="viatico", monto=50, empleado=None):
+    """Carga con app.cargar_costo_general, que devuelve solo el id."""
     return uno(app, "select app.cargar_costo_general(%s::date, %s, %s, 'USD', %s::uuid)", mes, tipo, monto, empleado)
 
 
@@ -141,12 +142,85 @@ def test_la_funcion_de_carga_respeta_el_contexto_y_las_reglas(app, m, admin):
     falla(app, psycopg.errors.CheckViolation, "select app.cargar_costo_general('2026-11-01', 'otro', 0)")
 
 
-def test_el_encargado_sin_costos_no_anula_lo_que_no_ve(app, m):
-    """Limitación a decidir: como no ve el costo cargado, tampoco lo puede anular (el UPDATE no lo encuentra)."""
+# Anular sin ver (decisión del equipo) ----------------------------------------------------------------
+
+def anular(app, id_, motivo="me equivoqué"):
+    app.execute("select app.anular_costo_general(%s, %s)", (id_, motivo))
+
+
+def rechaza_anular(app, id_, texto):
+    """Rechaza con un mensaje claro que no menciona el importe (todos los montos de estos tests terminan en 77)."""
+    with pytest.raises(psycopg.Error, match=texto) as err:
+        with app.transaction():
+            anular(app, id_)
+    assert "77" not in str(err.value) and "77" not in (err.value.diag.message_detail or "")
+    return err.value
+
+
+@pytest.mark.parametrize("tipo", ["viatico", "mantenimiento", "otro"])
+def test_el_encargado_sin_costos_anula_lo_que_cargo_sin_verlo(app, m, tipo):
     ctx(app, m["encargado"], m["est"])
-    id_ = cargar(app)
+    id_ = cargar(app, tipo=tipo, monto=77)
+    # Un UPDATE directo no lo encuentra (no lo ve); la función sí.
     assert app.execute("update costo_general set anulada_en = now(), anulada_por = %s where id = %s",
                        (m["encargado"], id_)).rowcount == 0
+    anular(app, id_, "repetido")  # no devuelve nada (void)
+    rechaza_anular(app, id_, "anulada")  # dos veces, no
+    ctx(app, m["dueno"], m["est"])
+    assert filas(app, "select anulada_por, motivo_anulacion, anulada_en is not null from costo_general where id = %s",
+                 id_) == [(m["encargado"], "repetido", True)]
+    antes, despues, usuario = filas(app, "select antes, despues, usuario_id from auditoria "
+                                         "where registro_id = %s and accion = 'update'", id_)[0]
+    assert (antes["anulada_en"], despues["anulada_por"], usuario) == (None, str(m["encargado"]), m["encargado"])
+
+
+def test_el_encargado_sin_costos_no_anula_lo_de_otro_ni_sueldos(app, m, admin):
+    ctx(app, m["dueno"], m["est"])
+    del_dueno = cargar(app, tipo="otro", monto=77)
+    sueldo_del_dueno = cargar(app, tipo="sueldo", monto=1077, empleado=m["empleado"])
+    # Un sueldo que el encargado cargó cuando tenía los costos habilitados.
+    visibilidad(app, m, "costos")
+    ctx(app, m["encargado"], m["est"])
+    sueldo_propio = cargar(app, tipo="sueldo", monto=2077, empleado=m["empleado"])
+    visibilidad(app, m, "sin_costos")
+    ctx(app, m["encargado"], m["est"])
+    rechaza_anular(app, del_dueno, "sus propias cargas")
+    rechaza_anular(app, sueldo_del_dueno, "sus propias cargas")
+    error = rechaza_anular(app, sueldo_propio, "no tenés permiso para anular sueldos")
+    assert error.sqlstate == "42501"
+    # De otro establecimiento, o inexistente: no existe (no revela nada).
+    otro = crear_establecimiento(admin, "Visibilidad otro est")
+    ajeno = uno(admin, "insert into costo_general (establecimiento_id, mes, tipo, monto, creado_por, origen) "
+                       "values (%s, '2026-11-01', 'otro', 77, %s, 'panel') returning id", otro["est"], otro["dueno"])
+    rechaza_anular(app, ajeno, "no existe")
+    rechaza_anular(app, "00000000-0000-0000-0000-000000000000", "no existe")
+    ctx(app, m["dueno"], m["est"])
+    assert uno(app, "select count(*) from costo_general where anulada_en is not null") == 0
+
+
+def test_un_encargado_dado_de_baja_no_anula_ni_lo_suyo(app, m, admin):
+    ctx(app, m["encargado"], m["est"])
+    id_ = cargar(app, monto=77)
+    admin.execute("update membresia set activa = false where usuario_id = %s", (m["encargado"],))
+    try:
+        rechaza_anular(app, id_, "no existe")
+    finally:
+        admin.execute("update membresia set activa = true where usuario_id = %s", (m["encargado"],))
+
+
+def test_el_dueno_y_el_encargado_con_costos_anulan_como_siempre(app, m):
+    ctx(app, m["dueno"], m["est"])
+    del_dueno = cargar(app, tipo="otro", monto=77)
+    app.execute("update costo_general set anulada_en = now(), anulada_por = %s where id = %s", (m["dueno"], del_dueno))
+    sueldo = cargar(app, tipo="sueldo", monto=77, empleado=m["empleado"])
+    anular(app, sueldo)  # el dueño también puede usar la función, sueldos incluidos
+    visibilidad(app, m, "costos")
+    ctx(app, m["encargado"], m["est"])
+    propio = cargar(app, tipo="sueldo", monto=77, empleado=m["empleado"])
+    assert app.execute("update costo_general set anulada_en = now(), anulada_por = %s where id = %s",
+                       (m["encargado"], propio)).rowcount == 1
+    assert uno(app, "select count(*) from costo_general where anulada_en is not null and id = any(%s)",
+               [del_dueno, sueldo, propio]) == 3
 
 
 # Ningún otro camino deja ver los montos -------------------------------------------------------------
@@ -161,12 +235,16 @@ def test_el_encargado_no_ve_la_auditoria_de_costos_ni_de_sueldos(app, m):
 
 def test_ninguna_vista_ni_funcion_del_backend_lee_costos_o_sueldos_sin_rls(admin):
     """Las vistas son security_invoker (test_contrato); acá: ninguna vista usa estas tablas, y las funciones de app
-    que el backend ejecuta y las leen corren con los permisos de quien llama (no saltean el RLS)."""
+    que el backend ejecuta y las leen corren con los permisos de quien llama (no saltean el RLS). La única excepción
+    es app.anular_costo_general, que no devuelve nada."""
     assert uno(admin, "select count(*) from pg_depend d join pg_rewrite r on r.oid = d.objid "
                       "where d.refobjid in ('public.costo_general'::regclass, 'public.sueldo_empleado'::regclass)") == 0
-    for nombre, secdef in filas(admin, """
-            select p.oid::regprocedure::text, p.prosecdef from pg_proc p
+    for nombre, secdef, devuelve in filas(admin, """
+            select p.oid::regprocedure::text, p.prosecdef, p.prorettype::regtype::text from pg_proc p
             where p.pronamespace = 'app'::regnamespace
               and (p.prosrc ~ 'costo_general' or p.prosrc ~ 'sueldo_empleado')
               and has_function_privilege('micampo_app', p.oid, 'execute')"""):
-        assert not secdef, f"{nombre} lee costos o sueldos con permisos de sistema"
+        if nombre == "app.anular_costo_general(uuid,text)":
+            assert devuelve == "void"
+        else:
+            assert not secdef, f"{nombre} lee costos o sueldos con permisos de sistema"

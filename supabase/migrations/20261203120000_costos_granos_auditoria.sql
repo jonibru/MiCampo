@@ -25,6 +25,10 @@
 --   app.auditar        con el argumento 'global', la fila de auditoría queda sin establecimiento
 --   catalogo_producto, tipo_cambio, cultivo, tipo_labor   auditoría (modo 'global')
 --   ciclo              nuevo trigger: con cosechas no cambia su cultivo ni vuelve a estar sin siembra
+--   mensaje_bot, evento_bot  políticas nuevas: cada usuario ve solo lo suyo; el dueño, todo
+--   app.mensaje_del_contexto además exige que el mensaje sea de la persona del contexto (o que sea el dueño)
+--   labor              nuevo trigger: tipo de cambio dicho válido y descripción visible en "otra"
+--   catalogo_producto, producto, mensaje_bot  checks nuevos: modelo, rodado e id_canal con algún carácter visible
 --   todas las tablas   checks nuevos: numeric sin NaN ni infinito, fechas finitas, nombres con algún carácter
 --                      visible (app.rechazar_no_finitos y el bloque del final)
 
@@ -161,8 +165,8 @@ create table public.costo_general (
   tipo text not null check (tipo in ('sueldo', 'viatico', 'mantenimiento', 'otro')),
   empleado_id uuid,
   descripcion text,
-  -- Lo dicho, en su moneda (RN-01). En pesos, el tipo de cambio vigente al cierre del mes (o hoy, si el mes no
-  -- terminó), o el que se diga (manual).
+  -- Lo dicho, en su moneda (RN-01). En pesos, el tipo de cambio vigente el día en que se carga (RN-16), o el que
+  -- se diga (manual).
   moneda text not null default 'USD' check (moneda in ('USD', 'ARS')),
   monto numeric(18, 2) not null check (monto > 0),
   tipo_cambio numeric(14, 4) check (tipo_cambio is null or tipo_cambio > 0),
@@ -196,10 +200,9 @@ begin
   if new.tipo = 'sueldo' and current_user = 'micampo_app' and app.visibilidad() = 'sin_costos' then
     raise exception 'no tenés permiso para cargar sueldos' using errcode = '42501', hint = 'sin_permiso_sueldos';
   end if;
+  -- Un costo del mes no tiene fecha propia: el tipo de cambio es el del día en que se carga (decisión del equipo).
   select * into v_tc from app.tipo_cambio_de_carga(
-    new.moneda, new.tipo_cambio,
-    least((new.mes + interval '1 month' - interval '1 day')::date,
-          (now() at time zone 'America/Argentina/Buenos_Aires')::date));
+    new.moneda, new.tipo_cambio, (now() at time zone 'America/Argentina/Buenos_Aires')::date);
   new.tipo_cambio := v_tc.tipo_cambio;
   new.tipo_cambio_fuente := v_tc.fuente;
   new.monto_usd := round(new.monto / coalesce(new.tipo_cambio, 1), 2);
@@ -494,6 +497,39 @@ begin
 end
 $$;
 
+-- Anula un costo general sin necesidad de verlo: el encargado 'sin_costos' anula lo que él cargó (no lo ve, así que
+-- un UPDATE directo no lo encuentra). Aplica las mismas reglas que app.reglas_carga, a mano porque corre con
+-- permisos del sistema: el costo es del establecimiento del contexto y quien anula es miembro; no está anulado; el
+-- encargado anula solo lo suyo; un sueldo no lo anula quien no puede cargarlo. La anulación queda a nombre del
+-- usuario del contexto y en la auditoría. No devuelve nada y sus errores no mencionan importes.
+create function app.anular_costo_general(p_costo uuid, p_motivo text default null) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  c record;
+begin
+  select creado_por, tipo, anulada_en into c
+  from public.costo_general
+  where id = p_costo and establecimiento_id = app.establecimiento_id() and app.es_miembro()
+  for update;
+  if not found then
+    raise exception 'el costo no existe' using errcode = '22023';
+  end if;
+  if c.anulada_en is not null then
+    raise exception 'la carga está anulada y no se puede modificar' using errcode = '42501';
+  end if;
+  if c.creado_por is distinct from app.usuario_id() and not app.es_dueno() then
+    raise exception 'el encargado solo puede corregir o anular sus propias cargas' using errcode = '42501';
+  end if;
+  if c.tipo = 'sueldo' and app.visibilidad() = 'sin_costos' then
+    raise exception 'no tenés permiso para anular sueldos' using errcode = '42501', hint = 'sin_permiso_sueldos';
+  end if;
+  update public.costo_general
+  set anulada_en = now(), anulada_por = app.usuario_id(), motivo_anulacion = p_motivo
+  where id = p_costo;
+end
+$$;
+
 -- acopio: se agrega, se renombra y se borra si no está en uso (como campo y lote).
 revoke insert, update on public.acopio from micampo_app;
 grant insert (establecimiento_id, nombre) on public.acopio to micampo_app;
@@ -577,8 +613,80 @@ begin
 end
 $$;
 
+-- Mensajes del bot (RB-18, decisión del equipo): cada usuario ve solo sus mensajes y su línea de tiempo; el dueño ve
+-- todos los del establecimiento. Un mensaje puede traer importes (un sueldo dictado al bot) y el encargado no debe
+-- leer los del dueño ni los de otro encargado, tenga o no los costos habilitados. Políticas restrictivas que se
+-- suman a las de app.proteger_tabla (20261202120100_bot.sql no se toca). La cola no cambia: el worker encola,
+-- toma, actualiza y registra eventos con funciones SECURITY DEFINER, que no pasan por estas políticas.
+create policy mensaje_bot_propio on public.mensaje_bot as restrictive for select to micampo_app
+  using (usuario_id = app.usuario_id() or (select app.es_dueno()));
+create policy evento_bot_propio on public.evento_bot as restrictive for select to micampo_app
+  using ((select app.es_dueno())
+         or exists (select 1 from public.mensaje_bot m
+                    where m.id = evento_bot.mensaje_id and m.usuario_id = app.usuario_id()));
+
+-- app.actualizar_mensaje devuelve el mensaje completo (con borrador y transcripción) y corre con permisos del sistema:
+-- sin esto, un encargado podría leer por ahí el mensaje del dueño. Además del establecimiento, el mensaje tiene que
+-- ser de la persona del contexto, salvo que sea el dueño. El worker procesa cada mensaje con el contexto de quien lo
+-- mandó, y los de números desconocidos sin contexto: los dos casos siguen andando.
+create or replace function app.mensaje_del_contexto(p_mensaje uuid) returns uuid
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_est uuid;
+  v_usuario uuid;
+begin
+  select establecimiento_id, usuario_id into v_est, v_usuario from public.mensaje_bot where id = p_mensaje;
+  if not found then
+    raise exception 'el mensaje no existe' using errcode = '22023';
+  end if;
+  if v_est is distinct from app.establecimiento_id() then
+    raise exception 'el mensaje es de otro establecimiento' using errcode = '42501';
+  end if;
+  if v_usuario is distinct from app.usuario_id() and not app.es_dueno() then
+    raise exception 'el mensaje es de otra persona' using errcode = '42501';
+  end if;
+  return v_est;
+end
+$$;
+
+-- Labores con tipo de cambio dicho (RN-01): se valida antes de que app.labor_antes_de_insertar divida por él, para
+-- dar un error claro en vez de "division by zero". También el control de la descripción de la labor "otra": el viejo
+-- (btrim) aceptaba una de solo tabulaciones o saltos de línea. El nombre del trigger hace que corra primero
+-- (PostgreSQL ejecuta los triggers de un mismo momento en orden alfabético).
+create function app.labor_validar_antes_de_insertar() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if new.tipo_cambio is not null
+     and (new.tipo_cambio = 'NaN'::numeric or not (new.tipo_cambio > 0 and new.tipo_cambio < 'Infinity'::numeric)) then
+    raise exception 'el tipo de cambio tiene que ser mayor que cero' using errcode = '23514';
+  end if;
+  if (select codigo from public.tipo_labor where id = new.tipo_labor_id) = 'otra'
+     and coalesce(new.descripcion, '') !~ '[^[:space:]]' then
+    raise exception 'una labor "otra" lleva una descripción de lo que se hizo' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+create trigger labor_a_validar_antes_de_insertar before insert on public.labor
+  for each row execute function app.labor_validar_antes_de_insertar();
+
+-- Textos obligatorios con el control viejo (btrim): además, algún carácter visible. Constraints nuevas; las viejas
+-- quedan. Modelo de un repuesto, rodado de una cubierta, id del mensaje en el canal.
+alter table public.catalogo_producto
+  add constraint catalogo_producto_modelo_visible check (categoria <> 'repuesto' or modelo ~ '[^[:space:]]'),
+  add constraint catalogo_producto_rodado_visible
+    check (tipo_repuesto is distinct from 'cubierta' or rodado ~ '[^[:space:]]');
+alter table public.producto
+  add constraint producto_modelo_visible check (categoria <> 'repuesto' or modelo ~ '[^[:space:]]'),
+  add constraint producto_rodado_visible check (tipo_repuesto is distinct from 'cubierta' or rodado ~ '[^[:space:]]');
+alter table public.mensaje_bot
+  add constraint mensaje_bot_id_canal_visible check (id_canal ~ '[^[:space:]]');
+
 grant execute on function app.sueldo_vigente(uuid, date), app.tipo_cambio_de_carga(text, numeric, date),
-  app.cargar_costo_general(date, text, numeric, text, uuid, text, numeric) to micampo_app;
+  app.cargar_costo_general(date, text, numeric, text, uuid, text, numeric),
+  app.anular_costo_general(uuid, text) to micampo_app;
 
 -- PostgreSQL deja ejecutar cualquier función nueva a todos (PUBLIC). Se quita, y el backend
 -- solo ejecuta lo que se le concedió explícitamente arriba. Cada migración que crea funciones termina así.
