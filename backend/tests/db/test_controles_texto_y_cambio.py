@@ -1,4 +1,4 @@
-"""Controles de la última pasada (decisión del equipo del 3/12/2026).
+"""Controles de la última pasada (decisión del equipo del 2/12/2026).
 
 * Una labor con un tipo de cambio dicho de 0, negativo o NaN da un error claro (RN-01), no "division by zero".
 * Los textos obligatorios no pueden ser solo blancos (tabulaciones, saltos de línea): modelo de un repuesto,

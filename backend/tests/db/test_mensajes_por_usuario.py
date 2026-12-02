@@ -1,4 +1,4 @@
-"""Mensajes del bot por usuario (RB-18, RF-38, decisión del equipo del 3/12/2026).
+"""Mensajes del bot por usuario (RB-18, RF-38, decisión del equipo del 2/12/2026).
 
 Cada usuario ve solo sus mensajes del bot y su línea de tiempo; el dueño ve todos los del establecimiento; el
 encargado, aunque tenga los costos habilitados, solo los suyos. La cola del bot sigue andando.
