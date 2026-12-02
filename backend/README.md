@@ -21,14 +21,25 @@ Si agregás una tabla y no la protegés con `app.proteger_tabla(...)`, `tests/db
 
 ## Catálogo base de productos
 
-La lista vive en `supabase/catalogo/catalogo_base.csv` (se puede editar con Excel o Google Sheets). Para cargarla:
+La lista se mantiene en la planilla de Google "Productos MiCampo" (carpeta del proyecto), pestaña `catalogo_producto`, con listas desplegables y validaciones. Para pasarla a la base:
+
+1. En la planilla, con la pestaña `catalogo_producto` abierta: Archivo → Descargar → Valores separados por comas (.csv).
+2. Guardá el archivo como `supabase/catalogo/catalogo_base.csv` (reemplazá el que está) y commitealo.
+3. Corré el importador:
 
 ```bash
 python -m micampo.catalogo ../supabase/catalogo/catalogo_base.csv            # muestra qué cambiaría
 python -m micampo.catalogo ../supabase/catalogo/catalogo_base.csv --aplicar  # lo carga
 ```
 
-Por defecto carga en el Supabase local. Para la nube, definí `DATABASE_ADMIN_URL` con la conexión de administrador. El script valida todo el archivo antes de escribir, actualiza por nombre y nunca borra: lo que sale de la lista queda inactivo. Si cambiaste `pyproject.toml`, volvé a correr `pip install -e ".[dev]"`.
+Por defecto carga en el Supabase local. Para la nube, definí `DATABASE_ADMIN_URL` con la conexión de administrador. El script:
+
+- identifica cada producto por su **código** (el primer dígito es la categoría: 1 herbicida, 2 insecticida, 3 fungicida, 4 coadyuvante, 5 fertilizante, 6 semilla, 7 repuesto, 8 otro), así que corregir un nombre no duplica el producto;
+- valida todo el archivo antes de escribir y, si hay un error, no carga nada y los lista todos;
+- lee las columnas por su nombre e ignora las de ayuda (`nombre_visible`, `cultivo_nombre`);
+- nunca borra ni desactiva solo: lo que falta en la lista se informa. Para dar de baja un producto, se destilda `activo`.
+
+Si cambiaste `pyproject.toml`, volvé a correr `pip install -e ".[dev]"`.
 
 ## Cómo usa la base el backend
 
