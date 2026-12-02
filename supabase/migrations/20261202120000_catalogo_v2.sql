@@ -4,18 +4,16 @@
 --     Lo que no se repite es nombre + concentración + formulación.
 --   * Alias como lista (marcas o como lo nombra el productor), en el catálogo y en los productos.
 --   * Semillas: variedad y semillas por bolsa (maíz y girasol), además del peso por bolsa.
---   * Cultivos con código (1 soja ... 7 algodón) y precio por defecto del grano (valúa la semilla de uso propio).
+--   * Cultivos con código (1 soja ... 7 algodón).
 --   * Siembra con la densidad en semillas/ha (RN-13).
 
 -- Cultivos ------------------------------------------------------------------------------------
 
-alter table public.cultivo
-  add column codigo smallint,
-  add column precio_defecto_usd_t numeric(12, 2) check (precio_defecto_usd_t is null or precio_defecto_usd_t > 0);
+alter table public.cultivo add column codigo smallint;
 
-update public.cultivo set codigo = v.codigo, precio_defecto_usd_t = v.precio
-from (values ('Soja', 1, 371.10), ('Maíz', 2, 196.60), ('Trigo', 3, 229.91), ('Girasol', 4, 439.71),
-             ('Sorgo', 5, null), ('Cebada', 6, null), ('Algodón', 7, null)) as v (nombre, codigo, precio)
+update public.cultivo set codigo = v.codigo
+from (values ('Soja', 1), ('Maíz', 2), ('Trigo', 3), ('Girasol', 4), ('Sorgo', 5), ('Cebada', 6), ('Algodón', 7))
+  as v (nombre, codigo)
 where cultivo.nombre = v.nombre;
 
 alter table public.cultivo

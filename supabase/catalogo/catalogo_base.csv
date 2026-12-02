@@ -42,14 +42,14 @@ codigo,nombre,nombre_visible,alias,categoria,unidad,formulacion,principio_activo
 5005,Superfosfato triple,Superfosfato triple,SPT ; super triple,fertilizante,kg,sólido,,,,,,,,,0.815,TRUE
 5006,Yeso agrícola,Yeso agrícola,yeso ; YAG,fertilizante,kg,sólido,,,,,,,,,0.24,TRUE
 6001,Trigo DM Pehuén,Trigo DM Pehuén,Pehuén ; Pehuen,semilla,bolsa,,,,3,Trigo,DM Pehuén,40,,,21.00,TRUE
-6002,Trigo uso propio,Trigo uso propio,trigo propio ; semilla propia de trigo,semilla,bolsa,,,,3,Trigo,,40,,,9.20,TRUE
+6002,Trigo uso propio,Trigo uso propio,trigo propio ; semilla propia de trigo,semilla,bolsa,,,,3,Trigo,,40,,,21.00,TRUE
 6003,Girasol Aguará 6,Girasol Aguará 6,Aguara 6 ; Aguará,semilla,bolsa,,,,4,Girasol,Aguará 6,10,150000,,200.00,TRUE
 6004,Girasol NK3939,Girasol NK3939,NK 3939,semilla,bolsa,,,,4,Girasol,NK3939,10,150000,,200.00,TRUE
 6005,Girasol Nidera 1113,Girasol Nidera 1113,Nidera 1113,semilla,bolsa,,,,4,Girasol,Nidera 1113,10,150000,,200.00,TRUE
 6006,Soja DM 60i62,Soja DM 60i62,60i62 ; DM60i62,semilla,bolsa,,,,1,Soja,DM 60i62,40,,,29.00,TRUE
 6007,Soja DM 67i70,Soja DM 67i70,67i70 ; DM67i70,semilla,bolsa,,,,1,Soja,DM 67i70,40,,,29.00,TRUE
 6008,Soja DM 75i75,Soja DM 75i75,75i75 ; DM75i75,semilla,bolsa,,,,1,Soja,DM 75i75,40,,,29.00,TRUE
-6009,Soja uso propio,Soja uso propio,soja propia ; semilla propia de soja,semilla,bolsa,,,,1,Soja,,40,,,14.84,TRUE
+6009,Soja uso propio,Soja uso propio,soja propia ; semilla propia de soja,semilla,bolsa,,,,1,Soja,,40,,,29.00,TRUE
 6010,Maíz ACIS,Maíz ACIS,ACIS,semilla,bolsa,,,,2,Maíz,ACIS,22,80000,,170.00,TRUE
 6011,Maíz Nidera 7921,Maíz Nidera 7921,Nidera 7921,semilla,bolsa,,,,2,Maíz,Nidera 7921,22,80000,,170.00,TRUE
 ,,,,,,,,,,,,,,,,FALSE

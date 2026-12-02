@@ -47,7 +47,6 @@ def buscar(app, texto, categoria=None, limite=5):
 def test_los_cultivos_tienen_codigo_fijo(admin):
     assert filas(admin, "select codigo, nombre from cultivo order by codigo") == [
         (1, "Soja"), (2, "Maíz"), (3, "Trigo"), (4, "Girasol"), (5, "Sorgo"), (6, "Cebada"), (7, "Algodón")]
-    assert uno(admin, "select precio_defecto_usd_t from cultivo where codigo = 1") == D("371.10")
 
 
 # Catálogo ---------------------------------------------------------------------------------------
