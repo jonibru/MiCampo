@@ -49,8 +49,8 @@ Python con FastAPI (API y worker del bot, mismo código), PostgreSQL en Supabase
 - Toda tabla de un establecimiento se protege al crearla con `select app.proteger_tabla('public.tabla', p_carga => ..., p_borrable => ...)`: RLS forzado, permisos mínimos para `micampo_app` y trigger de auditoría. No se escribe a mano.
 - Las referencias entre tablas de un establecimiento usan clave compuesta `(establecimiento_id, id)`, para que nunca crucen de un establecimiento a otro.
 - Las tablas de cargas llevan `creado_por`, `origen`, `mensaje_id` y anulación, con los valores por defecto tomados del contexto de la transacción. Toda tabla de cargas lleva además el trigger `app.reglas_carga` (no se cambia quién cargó, no se des-anula, el encargado solo corrige lo suyo).
-- El backend solo hace DELETE donde se concedió de forma explícita (hoy, campos, lotes y acopios). Usuarios y membresías se crean con `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
-- Toda tabla nueva llama a `app.rechazar_no_finitos('public.tabla')` (sin NaN ni infinitos); `test_contrato.py` lo exige.
+- El backend solo hace DELETE donde se concedió de forma explícita (hoy, campos, lotes, acopios y camiones). Usuarios y membresías se crean con `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
+- Toda tabla nueva llama a `app.rechazar_no_finitos('public.tabla')` (sin NaN ni infinitos); `test_contrato.py` lo exige. Toda columna de texto (nombres, descripciones, patentes) exige algún carácter visible: los blancos Unicode y de ancho cero no cuentan, y un texto opcional va nulo, nunca vacío.
 - Toda migración que crea funciones en el esquema `app` termina con `revoke execute on all functions in schema app from public;` y concede a `micampo_app` solo lo necesario.
 - `backend/tests/db` debe seguir en verde. `test_contrato.py` falla si una tabla nueva queda sin proteger.
 
