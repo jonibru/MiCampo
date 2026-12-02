@@ -45,16 +45,54 @@ def test_el_rol_del_backend_no_saltea_rls(admin):
     assert not super_ and not bypass
 
 
+AUDITAR = ("select count(*) filter (where t.tgnargs = 0), count(*) filter (where t.tgnargs > 0) "
+           "from pg_trigger t join pg_proc p on p.oid = t.tgfoid "
+           "where t.tgrelid = ('public.' || %s)::regclass and p.proname = 'auditar' and not t.tgisinternal")
+
+
 def test_toda_tabla_de_un_establecimiento_tiene_auditoria(admin):
+    """Con app.auditar() sin argumentos: el modo 'global' deja la fila sin establecimiento y el dueño no la vería."""
     for _, nombre in filas(admin, TABLAS_PUBLIC):
         if nombre in TABLAS_GLOBALES | {"auditoria"}:
             continue
-        hay = admin.execute(
-            "select count(*) from pg_trigger t join pg_proc p on p.oid = t.tgfoid "
-            "where t.tgrelid = ('public.' || %s)::regclass and p.proname = 'auditar' and not t.tgisinternal",
-            (nombre,),
-        ).fetchone()[0]
-        assert hay == 1, f"{nombre}: falta el trigger de auditoría"
+        normal, global_ = admin.execute(AUDITAR, (nombre,)).fetchone()
+        assert (normal, global_) == (1, 0), f"{nombre}: falta el trigger de auditoría o audita en modo 'global'"
+
+
+def test_toda_tabla_global_tiene_auditoria_global(admin):
+    for nombre in TABLAS_GLOBALES:
+        normal, global_ = admin.execute(AUDITAR, (nombre,)).fetchone()
+        assert (normal, global_) == (0, 1), f"{nombre}: falta app.auditar('global')"
+
+
+CHECKS_DE_COLUMNA = """
+    select c.relname, a.attname, t.typname,
+           array(select pg_get_constraintdef(k.oid) from pg_constraint k
+                 where k.conrelid = c.oid and k.contype = 'c' and k.conkey = array[a.attnum]::int2[])
+    from pg_class c
+    join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+    join pg_type t on t.oid = a.atttypid
+    where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace
+"""
+
+
+def test_ninguna_columna_numerica_acepta_nan_ni_infinito(admin):
+    """'NaN' > 0 es verdadero en PostgreSQL: pasa cualquier check y vuelve NaN toda suma. Usar app.rechazar_no_finitos."""
+    for tabla, columna, tipo, checks in filas(admin, CHECKS_DE_COLUMNA + " and t.typname = 'numeric'"):
+        assert any("'NaN'" in c and "'Infinity'" in c for c in checks), f"{tabla}.{columna}: falta el check contra NaN"
+
+
+def test_ninguna_fecha_acepta_infinito(admin):
+    """'infinity' pasa los checks de fecha (extract da nulo) y no cae en ningún mes. Usar app.rechazar_no_finitos."""
+    for tabla, columna, tipo, checks in filas(
+            admin, CHECKS_DE_COLUMNA + " and t.typname in ('date', 'timestamp', 'timestamptz')"):
+        assert any("isfinite" in c for c in checks), f"{tabla}.{columna} ({tipo}): falta el check isfinite"
+
+
+def test_todo_nombre_tiene_algun_caracter_visible(admin):
+    """Un nombre de solo tabulaciones o saltos de línea pasa length(btrim(nombre)) > 0."""
+    for tabla, columna, tipo, checks in filas(admin, CHECKS_DE_COLUMNA + " and a.attname = 'nombre'"):
+        assert any("[:space:]" in c for c in checks), f"{tabla}.nombre: falta el check de carácter visible"
 
 
 def test_las_referencias_entre_tablas_de_un_establecimiento_son_compuestas(admin):
@@ -87,7 +125,8 @@ def test_los_importes_no_son_de_coma_flotante(admin):
 
 def test_el_backend_no_ejecuta_funciones_internas(admin):
     """Las funciones de mantenimiento (proteger tablas, auditar) no las puede llamar el backend."""
-    for funcion in ("app.proteger_tabla(regclass, boolean, boolean)", "app.auditar()", "app.ciclo_reabrir_solo_dueno()"):
+    for funcion in ("app.proteger_tabla(regclass, boolean, boolean)", "app.auditar()", "app.ciclo_reabrir_solo_dueno()",
+                    "app.rechazar_no_finitos(regclass)"):
         assert not admin.execute("select has_function_privilege('micampo_app', %s, 'execute')", (funcion,)).fetchone()[0], funcion
 
 

@@ -1,27 +1,35 @@
--- Costos del establecimiento, cosecha y granos, y auditoría de las tablas globales.
--- Diseño: modelo de datos (grupos "Costos del establecimiento" y "Cosecha y granos"), RN-05, RN-07, RN-08,
--- RN-09, RN-15, RN-20, RN-27, RN-32, RN-33, RF-14, RF-16, RF-20, RF-30, RF-31, RF-41, RNF-05.
+-- Costos del establecimiento, cosecha y granos, auditoría de las tablas globales y defensas de datos.
+-- Diseño: modelo de datos (grupos "Costos del establecimiento" y "Cosecha y granos"), RN-01, RN-02, RN-05, RN-07,
+-- RN-08, RN-09, RN-15, RN-16, RN-20, RN-27, RN-32, RN-33, RF-14, RF-16, RF-20, RF-30, RF-31, RF-41, RNF-05.
 --
--- Alcance: solo las tablas, sus reglas de integridad, la protección y los permisos. Las operaciones del
--- piloto 2 (costo de embolsar y de flete, movimientos que genera una cosecha, stock de granos con aviso de
--- negativo, ventas, rinde y márgenes) se suman después, sin cambiar las tablas.
+-- Alcance: las tablas, sus reglas de integridad, la protección y los permisos. Las operaciones del piloto 2
+-- (costo de embolsar y flete total, movimientos que genera una cosecha, stock de granos con aviso de negativo,
+-- ventas, rinde y márgenes) se suman después, sin cambiar las tablas.
 --
--- Decisiones de esta migración (a confirmar con el equipo, ver el reporte del PR):
---   * Importes en US$ como dice el modelo de datos para estas tablas (costo_general: "monto en US$"); sin
---     columnas de pesos ni tipo de cambio. Si hacen falta (RN-01), se agregan sin romper nada.
---   * costo_general.mes es el primer día del mes.
---   * Un sueldo lleva empleado; un viático puede llevarlo; mantenimiento y "otro", no.
---   * acopio es una lista como campo: se puede borrar si no está en uso (RN-07 lo garantiza la clave foránea).
---     empleado, como producto, no se borra: se da de baja con activo.
---   * movimiento_grano: kg siempre positivos; el sentido lo dan desde y hacia. Ubicaciones: bolsón, acopio
---     (sin vender) y vendido. El ajuste solo saca grano (RN-33). Una venta desde el bolsón puede indicar el
---     acopio que compra.
+-- Decisiones del equipo (3/12/2026):
+--   * Moneda (RN-01): sueldos, viáticos, mantenimiento, otros gastos y el flete dicho pueden venir en pesos. Se
+--     guarda lo dicho en su moneda, el tipo de cambio con su fuente y el importe en US$ (mismo patrón que labor).
+--     El embolsado queda en US$/t.
+--   * costo_general.mes es el primer día del mes. Un sueldo lleva empleado; un viático puede llevarlo;
+--     mantenimiento y "otro", no. El encargado también carga costos generales.
+--   * Visibilidad (RB-18): con 'sin_costos' el encargado no ve ningún costo general ni sueldo y no carga sueldos;
+--     sí carga viáticos, mantenimiento y otros (con app.cargar_costo_general, que devuelve solo el id).
+--   * Sueldo con historial: un cambio de sueldo es una fila nueva en sueldo_empleado (tabla agregada al modelo).
+--   * acopio se puede borrar si no está en uso, como campo y lote. empleado no se borra: se da de baja con activo.
+--   * movimiento_grano: kg siempre positivos; el sentido lo dan desde y hacia (bolsón, acopio sin vender,
+--     vendido). El ajuste solo saca grano (RN-33). Una venta desde el bolsón puede indicar el acopio que compra.
+--   * La cosecha va en un ciclo sembrado y del mismo cultivo; un ciclo con cosechas no cambia ni pierde su cultivo
+--     (tampoco anulando su siembra).
 --
--- AVISO: esta migración cambia app.auditar (creada en 20261125120100_acceso.sql). La versión vigente es la de acá:
---   con el argumento 'global', la fila de auditoría queda sin establecimiento, aunque haya uno en el contexto.
+-- AVISO: esta migración cambia cosas creadas en migraciones anteriores. La versión vigente es la de acá:
+--   app.auditar        con el argumento 'global', la fila de auditoría queda sin establecimiento
+--   catalogo_producto, tipo_cambio, cultivo, tipo_labor   auditoría (modo 'global')
+--   ciclo              nuevo trigger: con cosechas no cambia su cultivo ni vuelve a estar sin siembra
+--   todas las tablas   checks nuevos: numeric sin NaN ni infinito, fechas finitas, nombres con algún carácter
+--                      visible (app.rechazar_no_finitos y el bloque del final)
 
 -- Auditoría de las tablas globales (RNF-05) -----------------------------------------------------------
--- Decisión del equipo: el catálogo y el tipo de cambio no son excepción; toda escritura deja su fila.
+-- Decisión del equipo: las tablas globales no son excepción; toda escritura deja su fila.
 -- Las filas de tablas globales quedan con establecimiento_id nulo: la política de auditoria las deja fuera
 -- de la vista de todo establecimiento (el backend no las ve; solo el administrador desde la base).
 create or replace function app.auditar() returns trigger
@@ -55,6 +63,41 @@ create trigger catalogo_producto_auditar after insert or update or delete on pub
   for each row execute function app.auditar('global');
 create trigger tipo_cambio_auditar after insert or update or delete on public.tipo_cambio
   for each row execute function app.auditar('global');
+create trigger cultivo_auditar after insert or update or delete on public.cultivo
+  for each row execute function app.auditar('global');
+create trigger tipo_labor_auditar after insert or update or delete on public.tipo_labor
+  for each row execute function app.auditar('global');
+
+-- Tipo de cambio de una carga en pesos (RN-01, RN-16) ---------------------------------------------------
+-- Mismo criterio que compra y labor: si no se dice, el vigente a la fecha con su fuente (automático o manual);
+-- si se dice, queda como manual. Sin pesos, no lleva tipo de cambio. Devuelve (tipo de cambio, fuente).
+create function app.tipo_cambio_de_carga(p_moneda text, p_tipo_cambio numeric, p_fecha date,
+                                         out tipo_cambio numeric, out fuente text)
+language plpgsql stable set search_path = ''
+as $$
+declare v_tc record;
+begin
+  if p_moneda = 'ARS' then
+    if p_tipo_cambio is null then
+      select * into v_tc from app.tipo_cambio_vigente(p_fecha);
+      if v_tc.id is null then
+        raise exception 'no hay tipo de cambio cargado para el %', to_char(p_fecha, 'DD/MM/YYYY')
+          using errcode = '23514';
+      end if;
+      tipo_cambio := v_tc.valor;
+      fuente := v_tc.fuente;
+    elsif not (p_tipo_cambio > 0 and p_tipo_cambio < 'Infinity'::numeric) or p_tipo_cambio = 'NaN'::numeric then
+      -- Se valida antes de dividir: el check de la tabla llegaría tarde (división por cero).
+      raise exception 'el tipo de cambio tiene que ser mayor que cero' using errcode = '23514';
+    else
+      tipo_cambio := p_tipo_cambio;
+      fuente := 'manual';
+    end if;
+  elsif p_tipo_cambio is not null then
+    raise exception 'el tipo de cambio va solo con importes en pesos' using errcode = '23514';
+  end if;
+end
+$$;
 
 -- Costos del establecimiento (RN-15, RF-20) ------------------------------------------------------------
 -- Sueldos, viáticos, mantenimiento y otros gastos: no entran en el costo de una labor ni en el margen por
@@ -62,19 +105,54 @@ create trigger tipo_cambio_auditar after insert or update or delete on public.ti
 -- viven en sus propias tablas.
 
 -- Empleados: datos que se cargan, no usuarios del sistema. Se dan de baja con activo, no se borran.
--- El sueldo es el valor de referencia del mes; el costo de cada mes queda en costo_general con su monto,
--- así que cambiar el sueldo no altera costos pasados (RN-10). El historial del sueldo queda en la auditoría.
 create table public.empleado (
   id uuid primary key default gen_random_uuid(),
   establecimiento_id uuid not null references public.establecimiento (id),
   nombre text not null check (length(btrim(nombre)) > 0),
-  sueldo_mensual_usd numeric(14, 2) check (sueldo_mensual_usd is null or sueldo_mensual_usd >= 0),
   activo boolean not null default true,
   creado_en timestamptz not null default now(),
   unique (establecimiento_id, id)
 );
-create unique index empleado_nombre_uk on public.empleado (establecimiento_id, lower(btrim(nombre)));
+-- Sin distinguir mayúsculas, tildes ni espacios de más (como los repuestos): el bot empareja el nombre dicho.
+create unique index empleado_nombre_uk on public.empleado (establecimiento_id, app.normalizar(nombre));
 
+-- Sueldo de cada empleado (agregado al modelo del diseño). Es la referencia, como valor_referencia: un cambio es
+-- una fila nueva y nunca se pisa la anterior. Rige desde el mes indicado (primer día); el vigente para un mes
+-- es la última fila con desde anterior o igual a ese mes (app.sueldo_vigente). Va en la moneda en que se
+-- paga, sin tipo de cambio: se pasa a US$ en cada costo_general, al tipo de cambio de ese mes.
+-- Lo que se pagó de verdad cada mes es el costo_general de tipo sueldo.
+create table public.sueldo_empleado (
+  id uuid primary key default gen_random_uuid(),
+  establecimiento_id uuid not null,
+  empleado_id uuid not null,
+  desde date not null check (extract(day from desde) = 1),
+  moneda text not null default 'USD' check (moneda in ('USD', 'ARS')),
+  monto numeric(18, 2) not null check (monto > 0),
+  creado_por uuid not null default app.usuario_id() references public.usuario (id),
+  creado_en timestamptz not null default now(),
+  -- Orden exacto de carga, para desempatar dos cambios con el mismo desde.
+  orden bigint generated always as identity,
+  unique (establecimiento_id, id),
+  foreign key (establecimiento_id, empleado_id) references public.empleado (establecimiento_id, id)
+);
+create index sueldo_empleado_vigente_idx on public.sueldo_empleado (establecimiento_id, empleado_id, desde desc, orden desc);
+
+create function app.sueldo_vigente(p_empleado uuid, p_mes date)
+returns table (id uuid, desde date, moneda text, monto numeric)
+language sql stable set search_path = ''
+as $$
+  select s.id, s.desde, s.moneda, s.monto
+  from public.sueldo_empleado s
+  where s.establecimiento_id = app.establecimiento_id()
+    and s.empleado_id = p_empleado
+    and s.desde <= p_mes
+  order by s.desde desc, s.orden desc
+  limit 1
+$$;
+
+-- Costos generales: lo que se gastó en un mes. El mantenimiento de acá es lo que no son repuestos (mano de obra,
+-- service, taller): los repuestos usados ya cuentan como mantenimiento por movimiento_stock (RF-19). La base
+-- no puede distinguirlos; lo aclara el bot al cargar.
 create table public.costo_general (
   id uuid primary key default gen_random_uuid(),
   establecimiento_id uuid not null references public.establecimiento (id),
@@ -83,7 +161,14 @@ create table public.costo_general (
   tipo text not null check (tipo in ('sueldo', 'viatico', 'mantenimiento', 'otro')),
   empleado_id uuid,
   descripcion text,
-  monto_usd numeric(16, 2) not null check (monto_usd > 0),
+  -- Lo dicho, en su moneda (RN-01). En pesos, el tipo de cambio vigente al cierre del mes (o hoy, si el mes no
+  -- terminó), o el que se diga (manual).
+  moneda text not null default 'USD' check (moneda in ('USD', 'ARS')),
+  monto numeric(18, 2) not null check (monto > 0),
+  tipo_cambio numeric(14, 4) check (tipo_cambio is null or tipo_cambio > 0),
+  tipo_cambio_fuente text check (tipo_cambio_fuente in ('automatico', 'manual')),
+  -- Calculado por el sistema: lo que suma en los totales.
+  monto_usd numeric(16, 2) not null check (monto_usd >= 0),
   creado_por uuid not null default app.usuario_id() references public.usuario (id),
   origen text not null default app.origen() check (origen in ('bot', 'panel')),
   mensaje_id uuid default app.mensaje_id(),
@@ -94,12 +179,35 @@ create table public.costo_general (
   unique (establecimiento_id, id),
   foreign key (establecimiento_id, empleado_id) references public.empleado (establecimiento_id, id),
   check ((anulada_en is null) = (anulada_por is null)),
+  check ((moneda = 'ARS') = (tipo_cambio is not null and tipo_cambio_fuente is not null)),
   check (tipo <> 'sueldo' or empleado_id is not null),
   check (empleado_id is null or tipo in ('sueldo', 'viatico'))
 );
 create index costo_general_mes_idx on public.costo_general (establecimiento_id, mes);
 create index costo_general_empleado_idx on public.costo_general (establecimiento_id, empleado_id)
   where empleado_id is not null;
+
+create function app.costo_general_antes_de_insertar() returns trigger
+language plpgsql set search_path = ''
+as $$
+declare v_tc record;
+begin
+  -- Visibilidad 'sin_costos' (RB-18): el encargado no carga sueldos.
+  if new.tipo = 'sueldo' and current_user = 'micampo_app' and app.visibilidad() = 'sin_costos' then
+    raise exception 'no tenés permiso para cargar sueldos' using errcode = '42501', hint = 'sin_permiso_sueldos';
+  end if;
+  select * into v_tc from app.tipo_cambio_de_carga(
+    new.moneda, new.tipo_cambio,
+    least((new.mes + interval '1 month' - interval '1 day')::date,
+          (now() at time zone 'America/Argentina/Buenos_Aires')::date));
+  new.tipo_cambio := v_tc.tipo_cambio;
+  new.tipo_cambio_fuente := v_tc.fuente;
+  new.monto_usd := round(new.monto / coalesce(new.tipo_cambio, 1), 2);
+  return new;
+end
+$$;
+create trigger costo_general_antes_de_insertar before insert on public.costo_general
+  for each row execute function app.costo_general_antes_de_insertar();
 
 -- Cosecha y granos (RN-05, RN-20, RN-27, RN-32, RN-33) ------------------------------------------------
 
@@ -111,11 +219,11 @@ create table public.acopio (
   creado_en timestamptz not null default now(),
   unique (establecimiento_id, id)
 );
-create unique index acopio_nombre_uk on public.acopio (establecimiento_id, lower(btrim(nombre)));
+create unique index acopio_nombre_uk on public.acopio (establecimiento_id, app.normalizar(nombre));
 
 -- Cosecha (RF-30): la producción de un ciclo, en kilos como se pesaron, con humedad opcional (la merma es
 -- solo informativa, RN-05) y su destino: el bolsón del grano o directo a un acopio. De acá sale el rinde.
--- Si va al bolsón, el costo de embolsar se suma al ciclo (RN-20): el precio por t es el dicho o, si no se
+-- Si va al bolsón, el costo de embolsar se suma al ciclo (RN-20): el precio por t (US$) es el dicho o, si no se
 -- dice, el valor de referencia vigente; el costo lo calcula el sistema al cargarla (operación del piloto 2).
 create table public.cosecha (
   id uuid primary key default gen_random_uuid(),
@@ -151,9 +259,10 @@ create table public.cosecha (
 create index cosecha_ciclo_idx on public.cosecha (establecimiento_id, ciclo_id);
 create index cosecha_fecha_idx on public.cosecha (establecimiento_id, cultivo_id, fecha);
 
--- La cosecha es del cultivo de su ciclo: si no se dice, lo toma del ciclo; si se dice otro, se rechaza; un
--- ciclo sin cultivo (en preparación, sin siembra) no tiene cosecha. Es una regla de integridad entre dos
--- tablas, por eso va en un trigger. RN-02: un ciclo cerrado sí acepta cosechas.
+-- La cosecha va en un ciclo sembrado (RN-02: la siembra fija cultivo y campaña y lo pasa a abierto; uno en
+-- preparación, aunque tenga un cultivo planeado, no tiene siembra) y es del cultivo de ese ciclo: si no se
+-- dice, lo toma del ciclo; si se dice otro, se rechaza. Un ciclo cerrado sí acepta cosechas.
+-- Es una regla de integridad entre dos tablas, por eso va en un trigger.
 create function app.cosecha_antes_de_insertar() returns trigger
 language plpgsql set search_path = ''
 as $$
@@ -166,9 +275,9 @@ begin
     -- Un ciclo que no se ve (de otro establecimiento o inexistente) lo rechazan el RLS o la clave foránea.
     return new;
   end if;
-  if v_ciclo.cultivo_id is null then
-    raise exception 'el ciclo no tiene cultivo: la cosecha va en un ciclo sembrado'
-      using errcode = '23514', hint = 'ciclo_sin_cultivo';
+  if v_ciclo.estado = 'en_preparacion' or v_ciclo.campana_anio is null or v_ciclo.cultivo_id is null then
+    raise exception 'el ciclo no está sembrado: la cosecha va en un ciclo con su siembra cargada'
+      using errcode = '23514', hint = 'ciclo_sin_siembra';
   end if;
   if new.cultivo_id is null then
     new.cultivo_id := v_ciclo.cultivo_id;
@@ -182,6 +291,28 @@ end
 $$;
 create trigger cosecha_antes_de_insertar before insert on public.cosecha
   for each row execute function app.cosecha_antes_de_insertar();
+
+-- Un ciclo con cosechas vigentes no cambia ni pierde su cultivo, ni vuelve a quedar sin siembra o sin campaña:
+-- la cosecha quedaría en un ciclo de otro grano o sin sembrar (rinde y margen inconsistentes). Vale para el
+-- backend y para el sistema: anular la única siembra de un ciclo con cosechas también se rechaza. Para cambiarlo,
+-- primero se anulan las cosechas. Cambiar la campaña a otra (RN-31) sí se puede.
+create function app.ciclo_con_cosechas_conserva_su_cultivo() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if (new.cultivo_id is distinct from old.cultivo_id
+      or (new.campana_anio is null and old.campana_anio is not null)
+      or (new.estado = 'en_preparacion' and old.estado <> 'en_preparacion'))
+     and exists (select 1 from public.cosecha where ciclo_id = old.id and anulada_en is null) then
+    raise exception 'el ciclo de % tiene cosechas cargadas: no se le cambia el cultivo ni se anula su siembra; '
+                    'primero hay que anular las cosechas', app.nombre_ciclo(old.id)
+      using errcode = '23514', hint = 'ciclo_con_cosechas';
+  end if;
+  return new;
+end
+$$;
+create trigger ciclo_con_cosechas_conserva_su_cultivo before update on public.ciclo
+  for each row execute function app.ciclo_con_cosechas_conserva_su_cultivo();
 
 -- Movimientos de granos: un solo registro para todo el stock de granos. El stock de cada grano en cada
 -- ubicación (bolsón, cada acopio sin vender, vendido) es la suma de lo que entra (hacia) menos lo que sale
@@ -207,14 +338,20 @@ create table public.movimiento_grano (
   humedad_pct numeric(4, 1) check (humedad_pct is null or (humedad_pct >= 0 and humedad_pct < 100)),
   -- Ajustes (RF-41)
   motivo text,
-  -- Camiones (envíos y ventas desde el bolsón, RN-27): flete por camión dicho o de referencia; el total lo
-  -- calcula el sistema y va a los costos del establecimiento. Los datos del camión son opcionales.
+  -- Camiones (envíos y ventas desde el bolsón, RN-27). El flete por camión dicho va en su moneda (RN-01): en
+  -- pesos, con el tipo de cambio vigente a la fecha del movimiento o el que se diga. Si no se dice, el de
+  -- referencia (piloto 2). El total lo calcula el sistema y va a los costos del establecimiento.
   camiones integer check (camiones is null or camiones > 0),
+  moneda text not null default 'USD' check (moneda in ('USD', 'ARS')),
+  flete_camion numeric(18, 2) check (flete_camion is null or flete_camion >= 0),
+  tipo_cambio numeric(14, 4) check (tipo_cambio is null or tipo_cambio > 0),
+  tipo_cambio_fuente text check (tipo_cambio_fuente in ('automatico', 'manual')),
+  -- Calculados por el sistema
   flete_camion_usd numeric(14, 4) check (flete_camion_usd is null or flete_camion_usd >= 0),
   valor_referencia_id uuid,
   flete_usd numeric(16, 2) check (flete_usd is null or flete_usd >= 0),
+  -- Datos del camión, opcionales. RN-08: una carta de porte repetida se avisa, no se rechaza (no es única).
   patente text,
-  -- RN-08: una carta de porte repetida se avisa, no se rechaza (por eso no es única).
   carta_porte text,
   kg_brutos numeric(14, 2) check (kg_brutos is null or kg_brutos > 0),
   tara_kg numeric(14, 2) check (tara_kg is null or tara_kg >= 0),
@@ -252,9 +389,12 @@ create table public.movimiento_grano (
   -- Camiones: en los envíos y en las ventas desde el bolsón, y solo ahí.
   check ((tipo = 'envio' or (tipo = 'venta' and desde = 'bolson')) = (camiones is not null)),
   check (camiones is not null
-         or (flete_camion_usd is null and valor_referencia_id is null and flete_usd is null and patente is null
-             and carta_porte is null and kg_brutos is null and tara_kg is null)),
-  check (kg_brutos is null or tara_kg is null or tara_kg < kg_brutos)
+         or (flete_camion is null and flete_camion_usd is null and valor_referencia_id is null and flete_usd is null
+             and patente is null and carta_porte is null and kg_brutos is null and tara_kg is null)),
+  check (kg_brutos is null or tara_kg is null or tara_kg < kg_brutos),
+  -- La moneda y el tipo de cambio son los del flete dicho.
+  check ((moneda = 'ARS') = (tipo_cambio is not null and tipo_cambio_fuente is not null)),
+  check (moneda = 'USD' or flete_camion is not null)
 );
 create index movimiento_grano_cultivo_idx on public.movimiento_grano (establecimiento_id, cultivo_id, fecha, orden);
 create index movimiento_grano_acopio_idx on public.movimiento_grano (establecimiento_id, acopio_id)
@@ -262,24 +402,97 @@ create index movimiento_grano_acopio_idx on public.movimiento_grano (establecimi
 create index movimiento_grano_carta_porte_idx on public.movimiento_grano (establecimiento_id, carta_porte)
   where carta_porte is not null;
 
+-- El flete dicho se pasa a US$ al cargarlo (RN-01, RN-10). El de referencia y el total, en el piloto 2.
+create function app.movimiento_grano_antes_de_insertar() returns trigger
+language plpgsql set search_path = ''
+as $$
+declare v_tc record;
+begin
+  if new.moneda = 'ARS' and new.flete_camion is null then
+    raise exception 'la moneda y el tipo de cambio van con un flete dicho' using errcode = '23514';
+  end if;
+  select * into v_tc from app.tipo_cambio_de_carga(new.moneda, new.tipo_cambio, new.fecha);
+  new.tipo_cambio := v_tc.tipo_cambio;
+  new.tipo_cambio_fuente := v_tc.fuente;
+  new.flete_camion_usd := round(new.flete_camion / coalesce(new.tipo_cambio, 1), 4);
+  return new;
+end
+$$;
+create trigger movimiento_grano_antes_de_insertar before insert on public.movimiento_grano
+  for each row execute function app.movimiento_grano_antes_de_insertar();
+
 -- Protección: RLS forzado, auditoría y permisos mínimos --------------------------------------------
 select app.proteger_tabla('public.empleado');
+select app.proteger_tabla('public.sueldo_empleado', p_carga => true);
 select app.proteger_tabla('public.costo_general', p_carga => true);
 select app.proteger_tabla('public.acopio', p_borrable => true);
 select app.proteger_tabla('public.cosecha', p_carga => true);
 select app.proteger_tabla('public.movimiento_grano', p_carga => true);
 
--- empleado: se da de alta y se cambia nombre, sueldo o si está activo. No se borra.
+-- empleado: se da de alta y se cambia el nombre o si está activo. No se borra. El sueldo va en sueldo_empleado.
 revoke insert, update on public.empleado from micampo_app;
-grant insert (establecimiento_id, nombre, sueldo_mensual_usd) on public.empleado to micampo_app;
-grant update (nombre, sueldo_mensual_usd, activo) on public.empleado to micampo_app;
+grant insert (establecimiento_id, nombre) on public.empleado to micampo_app;
+grant update (nombre, activo) on public.empleado to micampo_app;
+
+-- Visibilidad de los costos del establecimiento (RB-18, decisión del equipo del 3/12/2026) -----------------
+-- Con visibilidad 'sin_costos', el encargado no ve ningún costo_general ni el historial de sueldos, y no carga
+-- sueldos (ni costo_general de tipo sueldo ni historial). Sí carga viáticos, mantenimiento y otros, pero después
+-- no los ve. El dueño, y el encargado con otra visibilidad, ven y cargan todo. Lo hace cumplir la base: políticas
+-- restrictivas que consultan app.visibilidad() en cada sentencia, así un cambio de visibilidad rige en el momento.
+create policy costo_general_visibilidad on public.costo_general as restrictive for select to micampo_app
+  using ((select app.visibilidad()) <> 'sin_costos');
+create policy sueldo_empleado_visibilidad on public.sueldo_empleado as restrictive for select to micampo_app
+  using ((select app.visibilidad()) <> 'sin_costos');
+create policy sueldo_empleado_visibilidad_insert on public.sueldo_empleado as restrictive for insert to micampo_app
+  with check ((select app.visibilidad()) <> 'sin_costos');
+
+-- La política de arriba ya rechaza; el trigger da un error claro para que el bot conteste "no tenés permiso".
+create function app.sueldo_empleado_antes_de_insertar() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if current_user = 'micampo_app' and app.visibilidad() = 'sin_costos' then
+    raise exception 'no tenés permiso para cargar sueldos' using errcode = '42501', hint = 'sin_permiso_sueldos';
+  end if;
+  return new;
+end
+$$;
+create trigger sueldo_empleado_antes_de_insertar before insert on public.sueldo_empleado
+  for each row execute function app.sueldo_empleado_antes_de_insertar();
+
+-- sueldo_empleado: solo se agregan filas (como los valores de referencia, RN-29).
+revoke insert, update on public.sueldo_empleado from micampo_app;
+grant insert (establecimiento_id, empleado_id, desde, moneda, monto) on public.sueldo_empleado to micampo_app;
 
 -- costo_general: se carga y se anula; para corregirlo se anula y se vuelve a cargar (RN-09).
+-- El tipo de cambio se puede decir; su fuente y el importe en US$ los pone el sistema.
+-- El id se puede dar al cargar: un INSERT ... RETURNING aplica la política de SELECT, y el encargado 'sin_costos'
+-- no podría saber el id de lo que cargó. Para eso está app.cargar_costo_general.
 revoke insert, update on public.costo_general from micampo_app;
-grant insert (establecimiento_id, mes, tipo, empleado_id, descripcion, monto_usd) on public.costo_general to micampo_app;
+grant insert (id, establecimiento_id, mes, tipo, empleado_id, descripcion, moneda, monto, tipo_cambio)
+  on public.costo_general to micampo_app;
 grant update (anulada_en, anulada_por, motivo_anulacion) on public.costo_general to micampo_app;
 create trigger costo_general_reglas_carga before update on public.costo_general
   for each row execute function app.reglas_carga();
+
+-- Carga un costo general en el establecimiento del contexto y devuelve solo su id (nunca el monto). Corre con
+-- los permisos de quien la llama: el RLS y las reglas valen igual que en un INSERT directo.
+create function app.cargar_costo_general(
+  p_mes date, p_tipo text, p_monto numeric, p_moneda text default 'USD', p_empleado uuid default null,
+  p_descripcion text default null, p_tipo_cambio numeric default null
+) returns uuid
+language plpgsql set search_path = ''
+as $$
+declare v_id uuid := gen_random_uuid();
+begin
+  insert into public.costo_general
+    (id, establecimiento_id, mes, tipo, empleado_id, descripcion, moneda, monto, tipo_cambio)
+  values
+    (v_id, app.establecimiento_id(), p_mes, p_tipo, p_empleado, p_descripcion, coalesce(p_moneda, 'USD'),
+     p_monto, p_tipo_cambio);
+  return v_id;
+end
+$$;
 
 -- acopio: se agrega, se renombra y se borra si no está en uso (como campo y lote).
 revoke insert, update on public.acopio from micampo_app;
@@ -296,16 +509,77 @@ create trigger cosecha_reglas_carga before update on public.cosecha
   for each row execute function app.reglas_carga();
 
 -- movimiento_grano: el backend carga envíos, ventas y ajustes, y los anula o marca como revisados. Los
--- movimientos de cosecha (cosecha_id), el flete total y el valor de referencia los pone el sistema.
+-- movimientos de cosecha (cosecha_id), el flete en US$ y total, la fuente del tipo de cambio y el valor de
+-- referencia los pone el sistema.
 revoke insert, update on public.movimiento_grano from micampo_app;
 grant insert (establecimiento_id, cultivo_id, fecha, kg, tipo, desde, hacia, acopio_id, precio_bruto_t_usd,
-              humedad_pct, motivo, camiones, flete_camion_usd, patente, carta_porte, kg_brutos, tara_kg)
+              humedad_pct, motivo, camiones, moneda, flete_camion, tipo_cambio, patente, carta_porte,
+              kg_brutos, tara_kg)
   on public.movimiento_grano to micampo_app;
 grant update (anulada_en, anulada_por, motivo_anulacion, revisar) on public.movimiento_grano to micampo_app;
 create trigger movimiento_grano_reglas_carga before update on public.movimiento_grano
   for each row execute function app.reglas_carga();
 
+-- Defensas de datos en todas las tablas ------------------------------------------------------------
+-- NaN pasa cualquier check numérico ('NaN' > 0 es verdadero en PostgreSQL) y una sola fila con NaN vuelve NaN
+-- toda suma de costos o de stock. 'infinity' en una fecha pasa los checks (extract da nulo) y nunca cae en
+-- ningún mes. Toda tabla nueva llama a esta función al crearse (test_contrato lo verifica).
+-- Agrega un check por columna numeric (sin NaN ni infinito) y date o timestamp (finita). No repite los que ya están.
+create function app.rechazar_no_finitos(p_tabla regclass) returns void
+language plpgsql set search_path = ''
+as $$
+declare
+  c record;
+  v_nombre text;
+begin
+  for c in
+    select a.attname, t.typname
+    from pg_catalog.pg_attribute a
+    join pg_catalog.pg_type t on t.oid = a.atttypid
+    where a.attrelid = p_tabla and a.attnum > 0 and not a.attisdropped
+      and t.typname in ('numeric', 'date', 'timestamp', 'timestamptz')
+  loop
+    v_nombre := left((select relname from pg_catalog.pg_class where oid = p_tabla) || '_' || c.attname, 56) || '_finito';
+    if not exists (select 1 from pg_catalog.pg_constraint where conrelid = p_tabla and conname = v_nombre) then
+      execute format('alter table %s add constraint %I check (%s)', p_tabla, v_nombre,
+        case when c.typname = 'numeric'
+          then format('%I not in (''NaN''::numeric, ''Infinity''::numeric, ''-Infinity''::numeric)', c.attname)
+          else format('isfinite(%I)', c.attname)
+        end);
+    end if;
+  end loop;
+end
+$$;
+-- Solo el dueño de la base (migraciones) la ejecuta: sin grant para micampo_app.
+
+-- A todas las tablas de public, las nuevas y las existentes (constraints nuevas; las viejas no se tocan).
+-- Un nombre tiene que tener algún carácter visible: el check viejo (btrim) solo quitaba espacios, no
+-- tabulaciones ni saltos de línea. Si algún dato actual no cumple, la migración falla y no aplica nada.
+do $$
+declare
+  t record;
+begin
+  for t in
+    select c.oid::regclass as tabla, c.relname
+    from pg_catalog.pg_class c
+    where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace
+    order by c.relname
+  loop
+    perform app.rechazar_no_finitos(t.tabla);
+    if exists (select 1 from pg_catalog.pg_attribute
+               where attrelid = t.tabla and attname = 'nombre' and not attisdropped)
+       and not exists (select 1 from pg_catalog.pg_constraint
+                       where conrelid = t.tabla and conname = t.relname || '_nombre_visible') then
+      execute format('alter table %s add constraint %I check (nombre ~ ''[^[:space:]]'')',
+                     t.tabla, t.relname || '_nombre_visible');
+    end if;
+  end loop;
+end
+$$;
+
+grant execute on function app.sueldo_vigente(uuid, date), app.tipo_cambio_de_carga(text, numeric, date),
+  app.cargar_costo_general(date, text, numeric, text, uuid, text, numeric) to micampo_app;
+
 -- PostgreSQL deja ejecutar cualquier función nueva a todos (PUBLIC). Se quita, y el backend
 -- solo ejecuta lo que se le concedió explícitamente arriba. Cada migración que crea funciones termina así.
--- (Las funciones nuevas son de triggers: el backend no las llama.)
 revoke execute on all functions in schema app from public;

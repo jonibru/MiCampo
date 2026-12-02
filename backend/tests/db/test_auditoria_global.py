@@ -6,7 +6,7 @@ establecimiento (establecimiento_id nulo): el backend no las ve; solo el adminis
 import pytest
 from helpers import codigo_libre, ctx, filas, uno
 
-GLOBALES_AUDITADAS = ["catalogo_producto", "tipo_cambio"]
+GLOBALES_AUDITADAS = ["catalogo_producto", "tipo_cambio", "cultivo", "tipo_labor"]
 
 
 class _Deshacer(Exception):
@@ -57,6 +57,23 @@ def test_tipo_de_cambio_insert_y_update_con_antes_y_despues(admin):
             assert (r["update"][1]["valor"], r["update"][1]["fuente"]) == (1500, "automatico")
             assert (r["update"][2]["valor"], r["update"][2]["fuente"]) == (1510, "manual")
             assert all(fila[3] is None for fila in r.values())
+            raise _Deshacer
+
+
+def test_cultivo_y_tipo_de_labor_quedan_auditados_sin_establecimiento(admin):
+    with pytest.raises(_Deshacer):
+        with admin.transaction():
+            soja = uno(admin, "select id from cultivo where nombre = 'Soja'")
+            admin.execute("update cultivo set humedad_base = 13.0 where id = %s", (soja,))
+            nuevo = uno(admin, "insert into cultivo (codigo, nombre, humedad_base) values (99, 'Colza', 9) returning id")
+            disco = uno(admin, "select id from tipo_labor where codigo = 'disco'")
+            admin.execute("update tipo_labor set nombre = 'Disco doble' where id = %s", (disco,))
+            r = auditoria(admin, "cultivo", soja)["update"]
+            assert (r[1]["humedad_base"], r[2]["humedad_base"], r[3]) == (13.5, 13.0, None)
+            r = auditoria(admin, "cultivo", nuevo)["insert"]
+            assert (r[1], r[2]["nombre"], r[3]) == (None, "Colza", None)
+            r = auditoria(admin, "tipo_labor", disco)["update"]
+            assert (r[1]["nombre"], r[2]["nombre"], r[3]) == ("Disco", "Disco doble", None)
             raise _Deshacer
 
 

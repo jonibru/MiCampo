@@ -1,8 +1,10 @@
 """Costos del establecimiento y cosecha y granos: tablas, reglas de integridad y protección.
 
-RF-20, RN-15 (empleados y costos generales), RF-30, RN-05, RN-20 (cosecha), RF-14, RF-16, RF-41, RN-27,
-RN-32, RN-33 (movimientos de granos), RN-07, RN-09 (nada se borra), RNF-16 (aislamiento).
-Las operaciones del piloto 2 (costos de embolsar y flete, stock, ventas, rinde) no están acá: solo las tablas.
+RF-20, RN-15 (empleados, historial de sueldos y costos generales), RN-01, RN-16 (pesos con tipo de cambio),
+RF-30, RN-02, RN-05, RN-20 (cosecha), RF-14, RF-16, RF-41, RN-27, RN-32, RN-33 (movimientos de granos),
+RN-07, RN-09 (nada se borra), RNF-16 (aislamiento).
+Las operaciones del piloto 2 (costos de embolsar y flete total, stock, ventas, rinde) no están acá: solo las tablas.
+La visibilidad de los costos para el encargado (RB-18) está en test_visibilidad_costos.py.
 """
 from decimal import Decimal as D
 
@@ -10,19 +12,20 @@ import psycopg
 import pytest
 from helpers import crear_establecimiento, ctx, falla, filas, uno
 
-NUEVAS = ["empleado", "costo_general", "acopio", "cosecha", "movimiento_grano"]
+NUEVAS = ["empleado", "sueldo_empleado", "costo_general", "acopio", "cosecha", "movimiento_grano"]
 CARGAS = ["costo_general", "cosecha", "movimiento_grano"]
 
 
 @pytest.fixture(scope="module")
 def g(admin):
-    """Dos establecimientos, cada uno con un ciclo de soja abierto, uno sin cultivo, uno cerrado,
-    un acopio y un empleado."""
+    """Dos establecimientos (los encargados con los costos habilitados), cada uno con un ciclo de soja abierto,
+    uno en preparación sin cultivo, uno cerrado, un acopio y un empleado."""
     soja = uno(admin, "select id from cultivo where nombre = 'Soja'")
     maiz = uno(admin, "select id from cultivo where nombre = 'Maíz'")
     datos = {}
     for clave in ("A", "B"):
         e = crear_establecimiento(admin, f"Granos {clave}")
+        admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (e["est"],))
         e["soja"], e["maiz"] = soja, maiz
         e["ciclo"] = uno(admin, "insert into ciclo (establecimiento_id, lote_id, cultivo_id, campana_anio, ha_limpias, "
                                 "fecha_inicio, estado) values (%s, %s, %s, 2026, 100, '2026-11-01', 'abierto') returning id",
@@ -38,10 +41,21 @@ def g(admin):
                                         "'2026-05-10', 'cerrado') returning id", e["est"], lote3, maiz)
         e["acopio"] = uno(admin, "insert into acopio (establecimiento_id, nombre) values (%s, 'Acopio Norte') returning id",
                           e["est"])
-        e["empleado"] = uno(admin, "insert into empleado (establecimiento_id, nombre, sueldo_mensual_usd) "
-                                   "values (%s, 'Juan', 900) returning id", e["est"])
+        e["empleado"] = uno(admin, "insert into empleado (establecimiento_id, nombre) values (%s, 'Juan') returning id",
+                            e["est"])
         datos[clave] = e
     return datos
+
+
+@pytest.fixture(scope="module")
+def dolar_2024(admin):
+    """Cotizaciones de marzo de 2024 y una de hoy. Se borran al terminar el módulo."""
+    ids = [uno(admin, "insert into tipo_cambio (fecha_hora, valor, fuente) values (%s, %s, %s) returning id", fh, v, f)
+           for fh, v, f in (("2024-03-10 11:00-03", 900, "automatico"), ("2024-03-29 16:00-03", 950, "manual"),
+                            ("2024-04-02 11:00-03", 990, "automatico"))]
+    ids.append(uno(admin, "insert into tipo_cambio (fecha_hora, valor, fuente) values (now(), 1234, 'automatico') returning id"))
+    yield
+    admin.execute("delete from tipo_cambio where id = any(%s)", (ids,))
 
 
 # Ayudas ---------------------------------------------------------------------------------------------
@@ -69,14 +83,21 @@ def movimiento(app, e, clase, **extra):
 
 
 def costo(app, e, **extra):
-    valores = {"establecimiento_id": e["est"], "mes": "2026-11-01", "tipo": "otro", "monto_usd": 150, **extra}
+    valores = {"establecimiento_id": e["est"], "mes": "2026-11-01", "tipo": "otro", "monto": 150, **extra}
     return insertar(app, "costo_general", **valores)
+
+
+def sueldo(app, e, desde="2026-01-01", monto=1_000_000, moneda="ARS", empleado=None):
+    return insertar(app, "sueldo_empleado", establecimiento_id=e["est"], empleado_id=empleado or e["empleado"],
+                    desde=desde, moneda=moneda, monto=monto)
 
 
 def nueva_fila(app, e, tabla):
     """Una fila válida de cada tabla nueva, cargada por quien tenga el contexto."""
     if tabla == "empleado":
-        return insertar(app, "empleado", establecimiento_id=e["est"], nombre="Pedro", sueldo_mensual_usd=800)
+        return insertar(app, "empleado", establecimiento_id=e["est"], nombre="Pedro")
+    if tabla == "sueldo_empleado":
+        return sueldo(app, e)
     if tabla == "acopio":
         return insertar(app, "acopio", establecimiento_id=e["est"], nombre="Acopio Sur")
     if tabla == "costo_general":
@@ -86,19 +107,17 @@ def nueva_fila(app, e, tabla):
     return movimiento(app, e, "ajuste")
 
 
+def fila(app, tabla, id_, columnas):
+    return filas(app, f"select {columnas} from {tabla} where id = %s", id_)[0]
+
+
 def anular(app, tabla, id_, usuario):
     app.execute(f"update {tabla} set anulada_en = now(), anulada_por = %s, motivo_anulacion = 'me equivoqué' "
                 "where id = %s", (usuario, id_))
 
 
-def rechaza(app, texto, sql, *params, error=psycopg.errors.CheckViolation):
-    with pytest.raises(error, match=texto):
-        with app.transaction():
-            app.execute(sql, params)
-
-
-def rechaza_fila(app, error, funcion, *args, **kwargs):
-    with pytest.raises(error):
+def rechaza_fila(app, error, funcion, *args, match=None, **kwargs):
+    with pytest.raises(error, match=match):
         with app.transaction():
             funcion(*args, **kwargs)
 
@@ -111,7 +130,8 @@ def test_las_tablas_nuevas_estan_protegidas(admin):
                                            "where oid = ('public.' || %s)::regclass", tabla)[0]
         assert habilitado and forzado, tabla
         assert uno(admin, "select count(*) from pg_trigger t join pg_proc p on p.oid = t.tgfoid "
-                          "where t.tgrelid = ('public.' || %s)::regclass and p.proname = 'auditar'", tabla) == 1, tabla
+                          "where t.tgrelid = ('public.' || %s)::regclass and p.proname = 'auditar' "
+                          "and t.tgnargs = 0", tabla) == 1, tabla
     for tabla in CARGAS:
         assert uno(admin, "select count(*) from pg_trigger t join pg_proc p on p.oid = t.tgfoid "
                           "where t.tgrelid = ('public.' || %s)::regclass and p.proname = 'reglas_carga'", tabla) == 1, tabla
@@ -133,8 +153,7 @@ def test_las_cargas_guardan_quien_origen_y_mensaje(app, g):
     ctx(app, a["encargado"], a["est"], origen="bot", mensaje=mensaje)
     for tabla in CARGAS:
         id_ = nueva_fila(app, a, tabla)
-        creado_por, origen, msg = filas(app, f"select creado_por, origen, mensaje_id::text from {tabla} where id = %s", id_)[0]
-        assert (creado_por, origen, msg) == (a["encargado"], "bot", mensaje), tabla
+        assert fila(app, tabla, id_, "creado_por, origen, mensaje_id::text") == (a["encargado"], "bot", mensaje), tabla
 
 
 def test_no_se_puede_falsificar_quien_cargo(app, g):
@@ -143,9 +162,15 @@ def test_no_se_puede_falsificar_quien_cargo(app, g):
     rechaza_fila(app, psycopg.errors.InsufficientPrivilege, costo, app, a, creado_por=a["dueno"])
     rechaza_fila(app, psycopg.errors.InsufficientPrivilege, cosecha, app, a, creado_por=a["dueno"])
     rechaza_fila(app, psycopg.errors.InsufficientPrivilege, movimiento, app, a, "ajuste", creado_por=a["dueno"])
+    ctx(app, a["dueno"], a["est"])
+    rechaza_fila(app, psycopg.errors.InsufficientPrivilege, insertar, app, "sueldo_empleado", establecimiento_id=a["est"],
+                 empleado_id=a["empleado"], desde="2026-01-01", monto=1, creado_por=a["encargado"])
 
 
 # Aislamiento (RNF-16) --------------------------------------------------------------------------------
+
+ACTUALIZACION = {"empleado": "activo = false", "acopio": "nombre = 'hack'", "sueldo_empleado": None}
+
 
 @pytest.mark.parametrize("tabla", NUEVAS)
 def test_un_establecimiento_no_ve_ni_toca_lo_de_otro(app, g, tabla):
@@ -155,9 +180,9 @@ def test_un_establecimiento_no_ve_ni_toca_lo_de_otro(app, g, tabla):
     assert uno(app, f"select count(*) from {tabla} where id = %s", id_a) == 1
     ctx(app, b["dueno"], b["est"])
     assert uno(app, f"select count(*) from {tabla} where establecimiento_id = %s", a["est"]) == 0
-    columna = {"empleado": "activo = false", "acopio": "nombre = 'hack'"}.get(
-        tabla, "anulada_en = now(), anulada_por = '%s'" % b["dueno"])
-    assert app.execute(f"update {tabla} set {columna} where id = %s", (id_a,)).rowcount == 0
+    columna = ACTUALIZACION.get(tabla, "anulada_en = now(), anulada_por = '%s'" % b["dueno"])
+    if columna:
+        assert app.execute(f"update {tabla} set {columna} where id = %s", (id_a,)).rowcount == 0
     if tabla == "acopio":
         assert app.execute("delete from acopio where id = %s", (id_a,)).rowcount == 0
     # Con el contexto de B no se carga nada a nombre de A.
@@ -186,14 +211,15 @@ def test_las_referencias_no_cruzan_de_establecimiento(app, g):
     rechaza_fila(app, psycopg.errors.ForeignKeyViolation, movimiento, app, a, "envio", acopio_id=b["acopio"])
     rechaza_fila(app, psycopg.errors.ForeignKeyViolation, movimiento, app, a, "venta", acopio_id=b["acopio"])
     rechaza_fila(app, psycopg.errors.ForeignKeyViolation, costo, app, a, tipo="sueldo", empleado_id=b["empleado"])
+    rechaza_fila(app, psycopg.errors.ForeignKeyViolation, sueldo, app, a, empleado=b["empleado"])
 
 
 # Nada se borra (RN-07, RN-09) ---------------------------------------------------------------------
 
-def test_las_cargas_y_los_empleados_no_se_borran(app, g):
+def test_las_cargas_los_empleados_y_sus_sueldos_no_se_borran(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    for tabla in CARGAS + ["empleado"]:
+    for tabla in CARGAS + ["empleado", "sueldo_empleado"]:
         nueva_fila(app, a, tabla)
         falla(app, psycopg.errors.InsufficientPrivilege, f"delete from {tabla}")
 
@@ -210,11 +236,11 @@ def test_un_acopio_sin_uso_se_borra_y_uno_en_uso_no(app, g):
 def test_un_empleado_con_costos_no_se_borra_pero_se_da_de_baja(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    costo(app, a, tipo="sueldo", empleado_id=a["empleado"], monto_usd=900)
-    app.execute("update empleado set activo = false, sueldo_mensual_usd = 950 where id = %s", (a["empleado"],))
-    assert filas(app, "select activo, sueldo_mensual_usd from empleado where id = %s", a["empleado"])[0] == (False, 950)
-    # El costo del mes ya cargado no cambia (RN-10).
-    assert uno(app, "select monto_usd from costo_general where empleado_id = %s", a["empleado"]) == 900
+    costo(app, a, tipo="sueldo", empleado_id=a["empleado"], monto=900)
+    app.execute("update empleado set activo = false where id = %s", (a["empleado"],))
+    assert uno(app, "select activo from empleado where id = %s", a["empleado"]) is False
+    falla(app, psycopg.errors.InsufficientPrivilege, "insert into empleado (establecimiento_id, nombre, activo) "
+                                                     "values (%s, 'Inactivo', false)", a["est"])
 
 
 # Reglas de las cargas -----------------------------------------------------------------------------
@@ -253,10 +279,11 @@ def test_una_carga_anulada_no_se_des_anula_y_quien_cargo_no_cambia(app, g, tabla
 def test_las_cargas_no_se_editan_solo_se_anulan(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    falla(app, psycopg.errors.InsufficientPrivilege, "update costo_general set monto_usd = 1 where id = %s", costo(app, a))
+    falla(app, psycopg.errors.InsufficientPrivilege, "update costo_general set monto = 1 where id = %s", costo(app, a))
     falla(app, psycopg.errors.InsufficientPrivilege, "update cosecha set kg = 1 where id = %s", cosecha(app, a))
     falla(app, psycopg.errors.InsufficientPrivilege, "update movimiento_grano set kg = 1 where id = %s",
           movimiento(app, a, "ajuste"))
+    falla(app, psycopg.errors.InsufficientPrivilege, "update sueldo_empleado set monto = 1 where id = %s", sueldo(app, a))
 
 
 def test_el_backend_no_escribe_lo_que_calcula_el_sistema(app, g):
@@ -267,7 +294,11 @@ def test_el_backend_no_escribe_lo_que_calcula_el_sistema(app, g):
     rechaza_fila(app, psycopg.errors.InsufficientPrivilege, cosecha, app, a, costo_embolsado_usd=150)
     rechaza_fila(app, psycopg.errors.InsufficientPrivilege, cosecha, app, a, valor_referencia_id=ref)
     rechaza_fila(app, psycopg.errors.InsufficientPrivilege, movimiento, app, a, "envio", flete_usd=500)
+    rechaza_fila(app, psycopg.errors.InsufficientPrivilege, movimiento, app, a, "envio", flete_camion_usd=500)
     rechaza_fila(app, psycopg.errors.InsufficientPrivilege, movimiento, app, a, "envio", valor_referencia_id=ref)
+    rechaza_fila(app, psycopg.errors.InsufficientPrivilege, movimiento, app, a, "envio", tipo_cambio_fuente="manual")
+    rechaza_fila(app, psycopg.errors.InsufficientPrivilege, costo, app, a, monto_usd=150)
+    rechaza_fila(app, psycopg.errors.InsufficientPrivilege, costo, app, a, tipo_cambio_fuente="manual")
 
 
 def test_los_movimientos_de_cosecha_no_los_carga_el_backend(app, g):
@@ -284,12 +315,12 @@ def test_los_movimientos_de_cosecha_no_los_carga_el_backend(app, g):
 def test_costos_generales_validos(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    costo(app, a, tipo="sueldo", empleado_id=a["empleado"], monto_usd=900)
-    costo(app, a, tipo="viatico", empleado_id=a["empleado"], monto_usd=50)
-    costo(app, a, tipo="viatico", monto_usd=80)
-    costo(app, a, tipo="mantenimiento", monto_usd=300, descripcion="Service del tractor")
-    costo(app, a, tipo="otro", monto_usd=20.5)
-    assert uno(app, "select sum(monto_usd) from costo_general where establecimiento_id = %s", a["est"]) == 1350.5
+    costo(app, a, tipo="sueldo", empleado_id=a["empleado"], monto=900)
+    costo(app, a, tipo="viatico", empleado_id=a["empleado"], monto=50)
+    costo(app, a, tipo="viatico", monto=80)
+    costo(app, a, tipo="mantenimiento", monto=300, descripcion="Service del tractor")
+    costo(app, a, tipo="otro", monto=20.5)
+    assert uno(app, "select sum(monto_usd) from costo_general where establecimiento_id = %s", a["est"]) == D("1350.50")
 
 
 def test_costos_generales_invalidos(app, g):
@@ -299,20 +330,46 @@ def test_costos_generales_invalidos(app, g):
                   {"tipo": "sueldo"},                                  # un sueldo lleva empleado
                   {"tipo": "mantenimiento", "empleado_id": a["empleado"]},
                   {"mes": "2026-11-15"},                               # el mes es su primer día
-                  {"monto_usd": 0},
-                  {"monto_usd": -10}):
+                  {"monto": 0},
+                  {"monto": -10},
+                  {"moneda": "EUR"},
+                  {"tipo_cambio": 1000},                               # tipo de cambio sin pesos
+                  {"moneda": "ARS", "tipo_cambio": 0},
+                  {"moneda": "ARS", "tipo_cambio": -1000},
+                  {"moneda": "ARS", "tipo_cambio": D("NaN")},
+                  {"mes": "infinity"}):
         rechaza_fila(app, psycopg.errors.CheckViolation, costo, app, a, **extra)
+
+
+def test_rn01_costo_en_pesos_con_el_dolar_del_cierre_del_mes(app, g, dolar_2024):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    c = costo(app, a, tipo="sueldo", empleado_id=a["empleado"], mes="2024-03-01", moneda="ARS", monto=950_000)
+    assert fila(app, "costo_general", c, "monto, tipo_cambio, tipo_cambio_fuente, monto_usd") == (
+        950_000, 950, "manual", 1000)
+    v = costo(app, a, tipo="viatico", mes="2024-03-01", moneda="ARS", monto=100_000, tipo_cambio=1000)
+    assert fila(app, "costo_general", v, "tipo_cambio, tipo_cambio_fuente, monto_usd") == (1000, "manual", 100)
+    # Sin cotización hasta el cierre de ese mes, se rechaza (febrero de 2024: la primera es del 10/03).
+    rechaza_fila(app, psycopg.errors.CheckViolation, costo, app, a, tipo="mantenimiento", mes="2024-02-01",
+                 moneda="ARS", monto=90_000, match="no hay tipo de cambio")
+    u = costo(app, a, mes="2024-03-01", monto=D("123.456"))  # en dólares, sin tipo de cambio
+    assert fila(app, "costo_general", u, "moneda, tipo_cambio, tipo_cambio_fuente, monto_usd") == (
+        "USD", None, None, D("123.46"))
+
+
+def test_rn01_costo_en_pesos_del_mes_en_curso_usa_el_dolar_de_hoy(app, g, dolar_2024):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    mes = uno(app, "select date_trunc('month', (now() at time zone 'America/Argentina/Buenos_Aires'))::date")
+    c = costo(app, a, tipo="otro", mes=mes, moneda="ARS", monto=12_340)
+    assert fila(app, "costo_general", c, "tipo_cambio, tipo_cambio_fuente, monto_usd") == (1234, "automatico", 10)
 
 
 def test_empleados_invalidos(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    rechaza_fila(app, psycopg.errors.CheckViolation, insertar, app, "empleado",
-                 establecimiento_id=a["est"], nombre="  ", sueldo_mensual_usd=100)
-    rechaza_fila(app, psycopg.errors.CheckViolation, insertar, app, "empleado",
-                 establecimiento_id=a["est"], nombre="Ana", sueldo_mensual_usd=-1)
-    rechaza_fila(app, psycopg.errors.UniqueViolation, insertar, app, "empleado",
-                 establecimiento_id=a["est"], nombre=" juan ", sueldo_mensual_usd=100)
+    rechaza_fila(app, psycopg.errors.CheckViolation, insertar, app, "empleado", establecimiento_id=a["est"], nombre="  ")
+    rechaza_fila(app, psycopg.errors.UniqueViolation, insertar, app, "empleado", establecimiento_id=a["est"], nombre=" júan ")
 
 
 def test_el_mismo_nombre_se_repite_entre_establecimientos(app, g):
@@ -322,13 +379,60 @@ def test_el_mismo_nombre_se_repite_entre_establecimientos(app, g):
     insertar(app, "empleado", establecimiento_id=b["est"], nombre="Pedro")
 
 
+# Historial de sueldos (RF-20; un cambio es una fila nueva) --------------------------------------------
+
+def test_el_sueldo_vigente_es_el_ultimo_desde_ese_mes(app, g):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    emp = insertar(app, "empleado", establecimiento_id=a["est"], nombre="Con historial")
+    sueldo(app, a, desde="2026-01-01", monto=1_000_000, empleado=emp)
+    sueldo(app, a, desde="2026-06-01", monto=1_200_000, empleado=emp)
+    vigente = lambda mes: filas(app, "select moneda, monto from app.sueldo_vigente(%s, %s::date)", emp, mes)  # noqa: E731
+    assert vigente("2025-12-01") == []                          # antes del primero, no hay
+    assert vigente("2026-01-01") == [("ARS", 1_000_000)]
+    assert vigente("2026-05-01") == [("ARS", 1_000_000)]
+    assert vigente("2026-06-01") == [("ARS", 1_200_000)]
+    assert vigente("2027-03-01") == [("ARS", 1_200_000)]
+    # Un cambio con el mismo "desde" es otra fila: rige la última cargada y la anterior queda.
+    sueldo(app, a, desde="2026-06-01", monto=1_250_000, empleado=emp)
+    assert vigente("2026-07-01") == [("ARS", 1_250_000)]
+    assert uno(app, "select count(*) from sueldo_empleado where empleado_id = %s", emp) == 3
+
+
+def test_el_sueldo_pagado_es_el_costo_del_mes_y_no_cambia_con_la_referencia(app, g):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    sueldo(app, a, desde="2026-01-01", monto=900, moneda="USD")
+    c = costo(app, a, tipo="sueldo", empleado_id=a["empleado"], mes="2026-03-01", monto=950)
+    sueldo(app, a, desde="2026-03-01", monto=1100, moneda="USD")
+    assert uno(app, "select monto_usd from costo_general where id = %s", c) == 950
+
+
+def test_sueldos_invalidos(app, g):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    for extra in ({"desde": "2026-01-15"}, {"monto": 0}, {"monto": -1}, {"moneda": "EUR"}, {"desde": "infinity"},
+                  {"monto": D("NaN")}):
+        rechaza_fila(app, psycopg.errors.CheckViolation, sueldo, app, a, **extra)
+    rechaza_fila(app, psycopg.errors.ForeignKeyViolation, sueldo, app, a, empleado="00000000-0000-0000-0000-000000000000")
+
+
+def test_el_encargado_con_costos_habilitados_carga_sueldos(app, g):
+    a = g["A"]
+    ctx(app, a["encargado"], a["est"])
+    s = sueldo(app, a)
+    assert uno(app, "select creado_por from sueldo_empleado where id = %s", s) == a["encargado"]
+
+
 # Acopios ---------------------------------------------------------------------------------------------
 
 def test_acopios_con_nombre_unico_en_el_establecimiento(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    rechaza_fila(app, psycopg.errors.UniqueViolation, insertar, app, "acopio", establecimiento_id=a["est"], nombre="acopio norte")
-    rechaza_fila(app, psycopg.errors.CheckViolation, insertar, app, "acopio", establecimiento_id=a["est"], nombre=" ")
+    for nombre in ("acopio norte", "Acópio  Norte", " ACOPIO NORTE "):
+        rechaza_fila(app, psycopg.errors.UniqueViolation, insertar, app, "acopio", establecimiento_id=a["est"], nombre=nombre)
+    for nombre in (" ", "\t\n"):
+        rechaza_fila(app, psycopg.errors.CheckViolation, insertar, app, "acopio", establecimiento_id=a["est"], nombre=nombre)
     app.execute("update acopio set nombre = 'Acopio Norte SA' where id = %s", (a["acopio"],))
 
 
@@ -338,27 +442,24 @@ def test_el_encargado_puede_agregar_un_acopio(app, g):
     assert nueva_fila(app, a, "acopio") is not None
 
 
-# Cosecha (RF-30, RN-05, RN-20) -----------------------------------------------------------------------
+# Cosecha (RF-30, RN-02, RN-05, RN-20) ----------------------------------------------------------------
 
 def test_hu14_la_cosecha_toma_el_cultivo_de_su_ciclo(app, g):
     a = g["A"]
     ctx(app, a["encargado"], a["est"])
     c = cosecha(app, a, humedad_pct=15.2)
-    assert filas(app, "select cultivo_id, kg, humedad_pct, destino, acopio_id from cosecha where id = %s", c)[0] == (
+    assert fila(app, "cosecha", c, "cultivo_id, kg, humedad_pct, destino, acopio_id") == (
         a["soja"], 30000, D("15.2"), "bolson", None)
     al_acopio = cosecha(app, a, destino="acopio", acopio_id=a["acopio"], cultivo_id=a["soja"])
     assert uno(app, "select acopio_id from cosecha where id = %s", al_acopio) == a["acopio"]
 
 
-def test_la_cosecha_es_del_cultivo_del_ciclo(app, g):
+def test_la_cosecha_es_del_cultivo_de_un_ciclo_sembrado(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    with pytest.raises(psycopg.errors.CheckViolation, match="el ciclo es de Soja"):
-        with app.transaction():
-            cosecha(app, a, cultivo_id=a["maiz"])
-    with pytest.raises(psycopg.errors.CheckViolation, match="no tiene cultivo"):
-        with app.transaction():
-            cosecha(app, a, ciclo_id=a["ciclo_sin_cultivo"])
+    rechaza_fila(app, psycopg.errors.CheckViolation, cosecha, app, a, cultivo_id=a["maiz"], match="el ciclo es de Soja")
+    rechaza_fila(app, psycopg.errors.CheckViolation, cosecha, app, a, ciclo_id=a["ciclo_sin_cultivo"],
+                 match="no está sembrado")
 
 
 def test_un_ciclo_cerrado_acepta_cosechas(app, g):
@@ -377,9 +478,44 @@ def test_cosechas_invalidas(app, g):
                   {"destino": "acopio"},                                   # sin decir cuál
                   {"destino": "bolson", "acopio_id": a["acopio"]},
                   {"destino": "acopio", "acopio_id": a["acopio"], "precio_embolsado_t_usd": 5},  # embolsado solo al bolsón
-                  {"precio_embolsado_t_usd": -1}):
+                  {"precio_embolsado_t_usd": -1},
+                  {"fecha": "infinity"}, {"fecha": "-infinity"}):
         rechaza_fila(app, psycopg.errors.CheckViolation, cosecha, app, a, **extra)
-    cosecha(app, a, precio_embolsado_t_usd=6)  # el valor dicho al embolsar (RN-29)
+    cosecha(app, a, precio_embolsado_t_usd=6)  # el valor dicho al embolsar (RN-29), en US$/t
+
+
+# Un ciclo con cosechas conserva su cultivo (RN-02, decisión del equipo) -------------------------------
+
+def test_un_ciclo_con_cosechas_no_cambia_ni_pierde_su_cultivo(app, g):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    c = cosecha(app, a)
+    for sql in ("update ciclo set cultivo_id = %s where id = %s",
+                "update ciclo set cultivo_id = null, campana_anio = null where id = %s",
+                "update ciclo set campana_anio = null where id = %s"):
+        params = (a["maiz"], a["ciclo"]) if sql.count("%s") == 2 else (a["ciclo"],)
+        falla(app, psycopg.errors.CheckViolation, sql, *params)
+    # Cambiar la campaña a otra sí se puede (RN-31).
+    app.execute("update ciclo set campana_anio = 2027 where id = %s", (a["ciclo"],))
+    # Con la cosecha anulada, el cultivo se puede corregir.
+    anular(app, "cosecha", c, a["dueno"])
+    app.execute("update ciclo set cultivo_id = %s where id = %s", (a["maiz"], a["ciclo"]))
+
+
+def test_no_se_anula_la_siembra_de_un_ciclo_con_cosechas(app, admin):
+    m = crear_establecimiento(admin, "Siembra con cosecha")
+    ctx(app, m["dueno"], m["est"])
+    siembra = uno(app, "insert into labor (establecimiento_id, lote_id, tipo_labor_id, fecha, ha, cultivo_id) values "
+                       "(%s, %s, (select id from tipo_labor where codigo = 'siembra'), '2026-11-20', 50, "
+                       "(select id from cultivo where nombre = 'Soja')) returning id", m["est"], m["lote"])
+    ciclo = uno(app, "select ciclo_id from labor where id = %s", siembra)
+    c = cosecha(app, {"est": m["est"], "ciclo": ciclo})
+    with pytest.raises(psycopg.errors.CheckViolation, match="tiene cosechas cargadas"):
+        with app.transaction():
+            anular(app, "labor", siembra, m["dueno"])
+    anular(app, "cosecha", c, m["dueno"])
+    anular(app, "labor", siembra, m["dueno"])
+    assert uno(app, "select estado from ciclo where id = %s", ciclo) == "en_preparacion"
 
 
 # Movimientos de granos (RF-14, RF-16, RF-41, RN-27, RN-32, RN-33) -------------------------------------
@@ -387,10 +523,28 @@ def test_cosechas_invalidas(app, g):
 def test_hu06_envio_del_bolson_a_un_acopio_con_camiones(app, g):
     a = g["A"]
     ctx(app, a["encargado"], a["est"])
-    m = movimiento(app, a, "envio", camiones=3, flete_camion_usd=120, patente="AB123CD", carta_porte="CP-0001",
+    m = movimiento(app, a, "envio", camiones=3, flete_camion=120, patente="AB123CD", carta_porte="CP-0001",
                    kg_brutos=45000, tara_kg=15000, kg=30000)
-    assert filas(app, "select desde, hacia, acopio_id, camiones from movimiento_grano where id = %s", m)[0] == (
-        "bolson", "acopio", a["acopio"], 3)
+    assert fila(app, "movimiento_grano", m, "desde, hacia, acopio_id, camiones, flete_camion_usd") == (
+        "bolson", "acopio", a["acopio"], 3, 120)
+
+
+def test_rn01_flete_en_pesos_con_el_dolar_de_la_fecha(app, g, dolar_2024):
+    a = g["A"]
+    ctx(app, a["dueno"], a["est"])
+    m = movimiento(app, a, "envio", fecha="2024-03-30", moneda="ARS", flete_camion=190_000)
+    assert fila(app, "movimiento_grano", m, "flete_camion, tipo_cambio, tipo_cambio_fuente, flete_camion_usd") == (
+        190_000, 950, "manual", 200)
+    m = movimiento(app, a, "venta", desde="bolson", camiones=2, fecha="2024-03-11", moneda="ARS", flete_camion=90_000)
+    assert fila(app, "movimiento_grano", m, "tipo_cambio, tipo_cambio_fuente, flete_camion_usd") == (900, "automatico", 100)
+    m = movimiento(app, a, "envio", moneda="ARS", flete_camion=100_000, tipo_cambio=1000)
+    assert fila(app, "movimiento_grano", m, "tipo_cambio_fuente, flete_camion_usd") == ("manual", 100)
+    # Sin flete dicho no hay pesos; sin pesos no hay tipo de cambio; sin cotización a la fecha, se rechaza.
+    rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "envio", moneda="ARS")
+    rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "envio", flete_camion=100, tipo_cambio=1000)
+    rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "envio", fecha="2010-01-01", moneda="ARS",
+                 flete_camion=1, match="no hay tipo de cambio")
+    rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "ajuste", moneda="ARS", flete_camion=1)
 
 
 def test_rn08_una_carta_de_porte_repetida_no_se_rechaza(app, g):
@@ -404,7 +558,7 @@ def test_hu18_ventas_desde_un_acopio_o_desde_el_bolson(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
     movimiento(app, a, "venta", humedad_pct=14)
-    movimiento(app, a, "venta", desde="bolson", acopio_id=None, camiones=2, flete_camion_usd=100)
+    movimiento(app, a, "venta", desde="bolson", acopio_id=None, camiones=2, flete_camion=100)
     movimiento(app, a, "venta", desde="bolson", camiones=1)  # puede indicar el acopio que compra
     assert uno(app, "select count(*) from movimiento_grano where tipo = 'venta' and hacia = 'vendido' "
                     "and establecimiento_id = %s", a["est"]) == 3
@@ -442,7 +596,9 @@ def test_rn32_un_movimiento_que_deja_stock_negativo_se_permite_y_se_marca_para_r
     ("envio", {"camiones": None}),
     ("envio", {"camiones": 0}),
     ("envio", {"motivo": "x"}),                                             # el motivo es de los ajustes
-    ("envio", {"kg_brutos": 10000, "tara_kg": 10000}),                       # la tara es menor que el bruto
+    ("envio", {"kg_brutos": 10000, "tara_kg": 10000}),                      # la tara es menor que el bruto
+    ("envio", {"flete_camion": -1}),
+    ("envio", {"fecha": "infinity"}),
     ("venta", {"precio_bruto_t_usd": None}),                                # la venta lleva precio
     ("venta", {"precio_bruto_t_usd": 0}),
     ("venta", {"hacia": "acopio"}),
@@ -453,12 +609,13 @@ def test_rn32_un_movimiento_que_deja_stock_negativo_se_permite_y_se_marca_para_r
     ("ajuste", {"humedad_pct": 14}),                                        # la humedad es de las ventas
     ("ajuste", {"patente": "AB123CD"}),                                     # datos del camión sin camiones
     ("ajuste", {"carta_porte": "CP-1"}),
+    ("ajuste", {"flete_camion": 10}),
 ])
 def test_movimientos_invalidos(app, g, tipo, extra):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
     extra = {k: (a["acopio"] if v == "__acopio__" else v) for k, v in extra.items()}
-    with pytest.raises((psycopg.errors.CheckViolation, psycopg.errors.InvalidTextRepresentation)):
+    with pytest.raises(psycopg.errors.CheckViolation):
         with app.transaction():
             movimiento(app, a, tipo, **extra)
 

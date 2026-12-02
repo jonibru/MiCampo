@@ -4,7 +4,8 @@ Lo que intenta romper: aislamiento entre establecimientos (RNF-16), el cambio de
 las reglas de carga (RN-09), los checks de cosecha y movimiento_grano (RN-20, RN-27, RN-33), los costos
 generales (RN-15) y la plata (NUMERIC, redondeos, valores no finitos).
 
-Los tests marcados xfail(strict=True) documentan un error real: pasan a fallar (XPASS) cuando se arregle.
+Los errores que documentaban (NaN, fechas infinitas, nombres sin normalizar o en blanco, cultivo del ciclo con
+cosechas, cosecha en un ciclo sin siembra, modo 'global' en el contrato) están corregidos: quedan como tests normales.
 """
 import random
 from decimal import ROUND_HALF_UP
@@ -32,6 +33,8 @@ def g(admin):
     datos = {}
     for clave in ("A", "B"):
         e = crear_establecimiento(admin, f"Bordes granos {clave}")
+        # Encargados con los costos habilitados; la visibilidad 'sin_costos' está en test_visibilidad_costos.py.
+        admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (e["est"],))
         e["soja"], e["maiz"] = soja, maiz
         e["ciclo"] = uno(admin, "insert into ciclo (establecimiento_id, lote_id, cultivo_id, campana_anio, ha_limpias, "
                                 "fecha_inicio, estado) values (%s, %s, %s, 2026, 100, '2026-11-01', 'abierto') returning id",
@@ -43,8 +46,8 @@ def g(admin):
                                          "values (%s, %s, %s, 50, '2026-11-01') returning id", e["est"], lote2, maiz)
         e["acopio"] = uno(admin, "insert into acopio (establecimiento_id, nombre) values (%s, 'Acopio Norte') returning id",
                           e["est"])
-        e["empleado"] = uno(admin, "insert into empleado (establecimiento_id, nombre, sueldo_mensual_usd) "
-                                   "values (%s, 'José Pérez', 900) returning id", e["est"])
+        e["empleado"] = uno(admin, "insert into empleado (establecimiento_id, nombre) "
+                                   "values (%s, 'José Pérez') returning id", e["est"])
         datos[clave] = e
     return datos
 
@@ -70,12 +73,12 @@ def movimiento(app, e, clase, **extra):
 
 def costo(app, e, **extra):
     return insertar(app, "costo_general", **{"establecimiento_id": e["est"], "mes": "2026-11-01", "tipo": "otro",
-                                             "monto_usd": 150, **extra})
+                                             "monto": 150, **extra})
 
 
 def nueva_fila(app, e, tabla):
     if tabla == "empleado":
-        return insertar(app, "empleado", establecimiento_id=e["est"], nombre="Bordes", sueldo_mensual_usd=800)
+        return insertar(app, "empleado", establecimiento_id=e["est"], nombre="Bordes")
     if tabla == "acopio":
         return insertar(app, "acopio", establecimiento_id=e["est"], nombre="Acopio Bordes")
     if tabla == "costo_general":
@@ -200,11 +203,11 @@ def test_app_auditar_sigue_siendo_security_definer_y_sin_permiso_para_el_backend
 
 
 def test_ninguna_tabla_de_un_establecimiento_audita_en_modo_global(admin):
-    """El modo 'global' deja la fila sin establecimiento: el dueño no la vería. Solo catálogo y tipo de cambio."""
+    """El modo 'global' deja la fila sin establecimiento: el dueño no la vería. Solo las tablas globales."""
     con_global = {r[0] for r in filas(admin, """
         select t.tgrelid::regclass::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid
         where p.proname = 'auditar' and not t.tgisinternal and t.tgnargs > 0""")}
-    assert con_global == {"catalogo_producto", "tipo_cambio"}
+    assert con_global == {"catalogo_producto", "tipo_cambio", "cultivo", "tipo_labor"}
 
 
 def _auditoria(conn, tabla, registro, acciones=("insert", "update", "delete")):
@@ -246,17 +249,17 @@ def test_invitar_un_encargado_audita_usuario_y_membresia_en_el_establecimiento(a
 def test_la_auditoria_de_las_tablas_nuevas_registra_anulaciones_y_cambios(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    c = costo(app, a, monto_usd=D("123.45"))
+    c = costo(app, a, monto=D("123.45"))
     app.execute("update costo_general set anulada_en = now(), anulada_por = %s, motivo_anulacion = 'repetido' "
                 "where id = %s", (a["dueno"], c))
-    app.execute("update empleado set sueldo_mensual_usd = 1000 where id = %s", (a["empleado"],))
+    app.execute("update empleado set activo = false where id = %s", (a["empleado"],))
     filas_costo = filas(app, "select accion, antes, despues from auditoria where registro_id = %s order by accion", c)
     assert [f[0] for f in filas_costo] == ["insert", "update"]
     assert filas_costo[1][1]["anulada_en"] is None and filas_costo[1][2]["motivo_anulacion"] == "repetido"
     assert filas_costo[0][2]["monto_usd"] == 123.45
     antes, despues = filas(app, "select antes, despues from auditoria where registro_id = %s and accion = 'update'",
                            a["empleado"])[0]
-    assert (antes["sueldo_mensual_usd"], despues["sueldo_mensual_usd"]) == (900, 1000)
+    assert (antes["activo"], despues["activo"]) == (True, False)
 
 
 def test_el_encargado_no_ve_la_auditoria_de_las_tablas_nuevas(app, g):
@@ -368,9 +371,6 @@ def test_el_contrato_detecta_una_tabla_de_cargas_sin_reglas_de_carga(admin):
                      test_contrato.test_toda_tabla_de_cargas_aplica_las_reglas_de_carga)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG (contrato): una tabla de un establecimiento auditada con app.auditar('global') "
-                                       "pasa test_toda_tabla_de_un_establecimiento_tiene_auditoria; sus filas de "
-                                       "auditoría quedarían sin establecimiento y el dueño no las vería (RNF-05, RF-38)")
 def test_el_contrato_detecta_una_tabla_de_un_establecimiento_auditada_como_global(admin):
     _con_tabla_nueva(admin, "create table public.zz_global (id uuid primary key, establecimiento_id uuid not null); "
                             "alter table public.zz_global enable row level security; "
@@ -378,6 +378,41 @@ def test_el_contrato_detecta_una_tabla_de_un_establecimiento_auditada_como_globa
                             "create trigger zz_global_auditar after insert or update or delete on public.zz_global "
                             "for each row execute function app.auditar('global');",
                      test_contrato.test_toda_tabla_de_un_establecimiento_tiene_auditoria)
+
+
+def test_el_contrato_detecta_un_importe_sin_defensa_contra_nan(admin):
+    _con_tabla_nueva(admin, "create table public.zz_nan (id uuid primary key, monto numeric(10, 2) check (monto > 0))",
+                     test_contrato.test_ninguna_columna_numerica_acepta_nan_ni_infinito)
+
+
+def test_el_contrato_detecta_una_fecha_sin_defensa_contra_infinito(admin):
+    _con_tabla_nueva(admin, "create table public.zz_fecha (id uuid primary key, fecha date not null)",
+                     test_contrato.test_ninguna_fecha_acepta_infinito)
+
+
+def test_el_contrato_detecta_un_nombre_que_acepta_solo_blancos(admin):
+    _con_tabla_nueva(admin, "create table public.zz_nombre (id uuid primary key, "
+                            "nombre text not null check (length(btrim(nombre)) > 0))",
+                     test_contrato.test_todo_nombre_tiene_algun_caracter_visible)
+
+
+def test_rechazar_no_finitos_cubre_una_tabla_nueva(admin):
+    """La función que usan las migraciones deja la tabla en regla con el contrato."""
+    with pytest.raises(_Deshacer):
+        with admin.transaction():
+            admin.execute("create table public.zz_ok (id uuid primary key, monto numeric(10, 2), fecha date, hora timestamptz)")
+            admin.execute("select app.rechazar_no_finitos('public.zz_ok')")
+            admin.execute("select app.rechazar_no_finitos('public.zz_ok')")  # dos veces no duplica
+            assert uno(admin, "select count(*) from pg_constraint where conrelid = 'public.zz_ok'::regclass "
+                              "and contype = 'c'") == 3
+            for valor in ("('NaN', null, null)", "('Infinity', null, null)", "(null, 'infinity', null)",
+                          "(null, null, '-infinity')"):
+                # El infinito en un numeric con precisión ya desborda; el NaN y las fechas los frena el check.
+                with pytest.raises((psycopg.errors.CheckViolation, psycopg.errors.NumericValueOutOfRange)):
+                    with admin.transaction():
+                        admin.execute(f"insert into public.zz_ok (id, monto, fecha, hora) "
+                                      f"values (gen_random_uuid(), {valor[1:-1]})")
+            raise _Deshacer
 
 
 # =====================================================================================================
@@ -439,6 +474,7 @@ def test_una_carga_anulada_no_cambia_ni_su_motivo(app, g, tabla):
 
 def test_un_encargado_dado_de_baja_no_anula_ni_lo_suyo(app, admin, g):
     e = crear_establecimiento(admin, "Bordes baja 2")
+    admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (e["est"],))
     ctx(app, e["encargado"], e["est"])
     c = costo(app, e)
     admin.execute("update membresia set activa = false where usuario_id = %s", (e["encargado"],))
@@ -450,9 +486,6 @@ def test_un_encargado_dado_de_baja_no_anula_ni_lo_suyo(app, admin, g):
 # Cosecha (RF-30, RN-02, RN-20)
 # =====================================================================================================
 
-@pytest.mark.xfail(strict=True, reason="BUG: el cultivo de la cosecha se valida solo al insertarla; después el backend "
-                                       "cambia el cultivo del ciclo (grant update cultivo_id) y la cosecha de soja queda "
-                                       "en un ciclo de maíz (rinde y margen del ciclo inconsistentes)")
 def test_no_se_cambia_el_cultivo_de_un_ciclo_que_ya_tiene_cosechas(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
@@ -460,8 +493,6 @@ def test_no_se_cambia_el_cultivo_de_un_ciclo_que_ya_tiene_cosechas(app, g):
     falla(app, psycopg.Error, "update ciclo set cultivo_id = %s where id = %s", a["maiz"], a["ciclo"])
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: el backend deja un ciclo con cosechas sin cultivo (cultivo_id = null), "
-                                       "lo que el trigger de cosecha prohíbe al cargar ('la cosecha va en un ciclo sembrado')")
 def test_no_se_borra_el_cultivo_de_un_ciclo_con_cosechas(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
@@ -469,9 +500,6 @@ def test_no_se_borra_el_cultivo_de_un_ciclo_con_cosechas(app, g):
     falla(app, psycopg.Error, "update ciclo set cultivo_id = null, campana_anio = null where id = %s", a["ciclo"])
 
 
-@pytest.mark.xfail(strict=True, reason="BUG a confirmar (RN-02): un ciclo en preparación con cultivo solo planeado (sin "
-                                       "siembra ni campaña) acepta cosechas; el trigger solo mira cultivo_id, aunque su "
-                                       "propio mensaje dice que la cosecha va en un ciclo sembrado")
 def test_un_ciclo_en_preparacion_sin_siembra_no_acepta_cosechas(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
@@ -552,11 +580,11 @@ def test_todas_las_combinaciones_de_tipo_desde_hacia(app, g, tipo, desde, hacia)
     ("ajuste", {"motivo": "merma", "camiones": 1}),             # ajuste con camiones
     ("ajuste", {"kg_brutos": 100}),
     ("ajuste", {"tara_kg": 0}),
-    ("ajuste", {"flete_camion_usd": 10}),
+    ("ajuste", {"flete_camion": 10}),
     ("envio", {"precio_bruto_t_usd": 300}),                     # un envío no tiene precio
     ("envio", {"humedad_pct": 14}),
     ("envio", {"camiones": -1}),
-    ("envio", {"flete_camion_usd": -1}),
+    ("envio", {"flete_camion": -1}),
     ("envio", {"kg_brutos": 100, "tara_kg": 200}),
     ("envio", {"kg_brutos": 0}),
     ("venta", {"precio_bruto_t_usd": D("0.00004")}),            # redondea a 0
@@ -575,7 +603,7 @@ def test_mas_movimientos_invalidos(app, g, clase, extra):
 def test_movimientos_validos_en_el_borde(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    movimiento(app, a, "envio", flete_camion_usd=0, camiones=2147483647)
+    movimiento(app, a, "envio", flete_camion=0, camiones=2147483647)
     movimiento(app, a, "envio", kg_brutos=D("0.01"), tara_kg=0)
     movimiento(app, a, "venta", precio_bruto_t_usd=D("0.0001"), humedad_pct=0)
     movimiento(app, a, "ajuste", motivo="")
@@ -630,9 +658,6 @@ def test_mes_del_costo_en_el_borde(app, g, mes, ok):
         rechaza(app, psycopg.errors.CheckViolation, costo, app, a, mes=mes)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: costo_general.mes acepta 'infinity': extract(day from 'infinity') es NULL y "
-                                       "el check (extract(day from mes) = 1) pasa; un costo sin mes real nunca entra en "
-                                       "ningún resultado mensual (RN-15)")
 @pytest.mark.parametrize("mes", ["infinity", "-infinity"])
 def test_el_mes_del_costo_no_es_infinito(app, g, mes):
     a = g["A"]
@@ -645,14 +670,14 @@ def test_el_mes_del_costo_no_es_infinito(app, g, mes):
 def test_el_monto_redondea_a_centavos_sin_error_de_coma_flotante(app, g, monto, guardado):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    assert uno(app, "select monto_usd from costo_general where id = %s", costo(app, a, monto_usd=monto)) == guardado
+    assert uno(app, "select monto_usd from costo_general where id = %s", costo(app, a, monto=monto)) == guardado
 
 
 @pytest.mark.parametrize("monto", [D("0.004"), D("-0.004"), D("-0"), D("1e14")])
 def test_montos_que_redondean_a_cero_o_desbordan_se_rechazan(app, g, monto):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    rechaza(app, (psycopg.errors.CheckViolation, psycopg.errors.NumericValueOutOfRange), costo, app, a, monto_usd=monto)
+    rechaza(app, (psycopg.errors.CheckViolation, psycopg.errors.NumericValueOutOfRange), costo, app, a, monto=monto)
 
 
 def test_la_suma_de_muchos_costos_cierra_al_centavo(app, g):
@@ -663,7 +688,7 @@ def test_la_suma_de_muchos_costos_cierra_al_centavo(app, g):
     for _ in range(200):
         monto = (D(azar.randint(1, 10**9)) / 1000)  # tres decimales: la base redondea a centavos
         total += monto.quantize(D("0.01"), rounding=ROUND_HALF_UP)
-        costo(app, a, monto_usd=monto, mes="2030-01-01")
+        costo(app, a, monto=monto, mes="2030-01-01")
     assert uno(app, "select sum(monto_usd) from costo_general where establecimiento_id = %s and mes = '2030-01-01'",
                a["est"]) == total
 
@@ -699,9 +724,6 @@ def test_el_nombre_del_empleado_es_unico_sin_importar_mayusculas_ni_espacios_de_
     rechaza(app, psycopg.errors.UniqueViolation, insertar, app, "empleado", establecimiento_id=a["est"], nombre=nombre)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: el nombre único del empleado no se normaliza como el resto (app.normalizar): "
-                                       "'Jose Perez' (sin tildes, como suele llegar de una transcripción) o con doble "
-                                       "espacio crea un segundo empleado; el bot no sabe a cuál asignar el sueldo")
 @pytest.mark.parametrize("nombre", ["Jose Perez", "José  Pérez"])
 def test_el_nombre_del_empleado_es_unico_sin_tildes_ni_espacios_internos(app, g, nombre):
     a = g["A"]
@@ -709,9 +731,6 @@ def test_el_nombre_del_empleado_es_unico_sin_tildes_ni_espacios_internos(app, g,
     rechaza(app, psycopg.errors.UniqueViolation, insertar, app, "empleado", establecimiento_id=a["est"], nombre=nombre)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: el nombre único del acopio no se normaliza como el resto (app.normalizar): "
-                                       "'Acopio  Norte' (doble espacio) o 'Acópio Norte' crean un segundo acopio y el "
-                                       "stock de granos se parte en dos ubicaciones (RN-33)")
 @pytest.mark.parametrize("nombre", ["Acopio  Norte", "Acópio Norte"])
 def test_el_nombre_del_acopio_es_unico_sin_tildes_ni_espacios_internos(app, g, nombre):
     a = g["A"]
@@ -719,8 +738,6 @@ def test_el_nombre_del_acopio_es_unico_sin_tildes_ni_espacios_internos(app, g, n
     rechaza(app, psycopg.errors.UniqueViolation, insertar, app, "acopio", establecimiento_id=a["est"], nombre=nombre)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG (menor): el check length(btrim(nombre)) > 0 solo quita espacios; un nombre "
-                                       "hecho de tabulaciones o saltos de línea se acepta como empleado o acopio")
 @pytest.mark.parametrize("tabla", ["empleado", "acopio"])
 def test_un_nombre_de_solo_tabulaciones_o_saltos_se_rechaza(app, g, tabla):
     a = g["A"]
@@ -736,15 +753,18 @@ def test_renombrar_un_acopio_al_nombre_de_otro_se_rechaza(app, g):
     falla(app, psycopg.errors.CheckViolation, "update acopio set nombre = '' where id = %s", otro)
 
 
+def sueldo(app, e, **extra):
+    return insertar(app, "sueldo_empleado", **{"establecimiento_id": e["est"], "empleado_id": e["empleado"],
+                                               "desde": "2026-01-01", "moneda": "ARS", "monto": 1_000_000, **extra})
+
+
 def test_el_sueldo_del_empleado_en_el_borde(app, g):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    assert uno(app, "select sueldo_mensual_usd from empleado where id = %s",
-               insertar(app, "empleado", establecimiento_id=a["est"], nombre="Cero", sueldo_mensual_usd=D("-0.004"))) == 0
-    rechaza(app, psycopg.errors.CheckViolation, insertar, app, "empleado", establecimiento_id=a["est"], nombre="Neg",
-            sueldo_mensual_usd=D("-0.005"))
-    rechaza(app, psycopg.errors.NumericValueOutOfRange, insertar, app, "empleado", establecimiento_id=a["est"],
-            nombre="Rico", sueldo_mensual_usd=D("1e12"))
+    assert uno(app, "select monto from sueldo_empleado where id = %s", sueldo(app, a, monto=D("0.005"))) == D("0.01")
+    rechaza(app, psycopg.errors.CheckViolation, sueldo, app, a, monto=D("0.004"))
+    rechaza(app, psycopg.errors.CheckViolation, sueldo, app, a, monto=D("-0.005"))
+    rechaza(app, psycopg.errors.NumericValueOutOfRange, sueldo, app, a, monto=D("1e16"))
     falla(app, psycopg.errors.InsufficientPrivilege, "insert into empleado (establecimiento_id, nombre, activo) "
                                                      "values (%s, 'Inactivo', false)", a["est"])
 
@@ -758,32 +778,29 @@ def test_infinito_no_entra_en_ningun_importe(app, g, valor):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
     error = (psycopg.errors.NumericValueOutOfRange, psycopg.errors.CheckViolation)
-    rechaza(app, error, costo, app, a, monto_usd=D(valor))
+    rechaza(app, error, costo, app, a, monto=D(valor))
+    rechaza(app, error, sueldo, app, a, monto=D(valor))
     rechaza(app, error, cosecha, app, a, kg=D(valor))
     rechaza(app, error, movimiento, app, a, "venta", precio_bruto_t_usd=D(valor))
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: NaN pasa los checks de importes y kilos (en PostgreSQL NaN es mayor que "
-                                       "todo número, así que 'NaN' > 0 es verdadero); un solo NaN vuelve NaN toda suma "
-                                       "de costos, stock o ventas")
 @pytest.mark.parametrize("tabla, columna", [
-    ("costo_general", "monto_usd"),
-    ("empleado", "sueldo_mensual_usd"),
+    ("costo_general", "monto"),
+    ("sueldo_empleado", "monto"),
     ("cosecha", "kg"),
     ("cosecha", "precio_embolsado_t_usd"),
     ("movimiento_grano", "kg"),
     ("movimiento_grano", "precio_bruto_t_usd"),
-    ("movimiento_grano", "flete_camion_usd"),
+    ("movimiento_grano", "flete_camion"),
 ])
 def test_nan_no_entra_en_ningun_importe_ni_en_los_kilos(app, g, tabla, columna):
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
     nan = D("NaN")
     if tabla == "costo_general":
-        rechaza(app, psycopg.errors.CheckViolation, costo, app, a, monto_usd=nan)
-    elif tabla == "empleado":
-        rechaza(app, psycopg.errors.CheckViolation, insertar, app, "empleado", establecimiento_id=a["est"], nombre="NaN",
-                sueldo_mensual_usd=nan)
+        rechaza(app, psycopg.errors.CheckViolation, costo, app, a, monto=nan)
+    elif tabla == "sueldo_empleado":
+        rechaza(app, psycopg.errors.CheckViolation, sueldo, app, a, monto=nan)
     elif tabla == "cosecha":
         rechaza(app, psycopg.errors.CheckViolation, cosecha, app, a, **{columna: nan})
     elif columna == "precio_bruto_t_usd":

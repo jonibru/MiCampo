@@ -1,0 +1,172 @@
+"""Visibilidad de los costos del establecimiento para el encargado (RB-18, decisión del equipo del 3/12/2026).
+
+Con visibilidad 'sin_costos' (por defecto), el encargado:
+  * no ve ningún costo_general ni el historial de sueldos;
+  * no carga sueldos (ni costo_general de tipo sueldo ni historial): error 42501 con mensaje claro;
+  * sí carga viáticos, mantenimiento y otros, pero después no los ve (ni con RETURNING).
+El dueño, y el encargado con visibilidad 'costos' o 'todo', ven y cargan todo. La base lo hace cumplir.
+"""
+import psycopg
+import pytest
+from helpers import crear_establecimiento, ctx, falla, filas, uno
+
+SIN_PERMISO = "no tenés permiso para cargar sueldos"
+
+
+@pytest.fixture
+def m(admin):
+    """Establecimiento nuevo (encargado 'sin_costos'), con un empleado y su sueldo, y costos cargados por el dueño."""
+    e = crear_establecimiento(admin, "Visibilidad")
+    e["empleado"] = uno(admin, "insert into empleado (establecimiento_id, nombre) values (%s, 'Ana') returning id", e["est"])
+    admin.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, moneda, monto, creado_por) "
+                  "values (%s, %s, '2026-01-01', 'USD', 900, %s)", (e["est"], e["empleado"], e["dueno"]))
+    for tipo, empleado in (("sueldo", e["empleado"]), ("viatico", None), ("mantenimiento", None), ("otro", None)):
+        admin.execute("insert into costo_general (establecimiento_id, mes, tipo, empleado_id, monto, creado_por, origen) "
+                      "values (%s, '2026-11-01', %s, %s, 100, %s, 'panel')", (e["est"], tipo, empleado, e["dueno"]))
+    return e
+
+
+def visibilidad(app, m, valor):
+    """El dueño cambia lo que ven los encargados (lo hace en la misma transacción: rige en el momento)."""
+    ctx(app, m["dueno"], m["est"])
+    app.execute("update establecimiento set visibilidad_encargado = %s where id = %s", (valor, m["est"]))
+
+
+def cargar(app, mes="2026-11-01", tipo="viatico", monto=50, empleado=None):
+    return uno(app, "select app.cargar_costo_general(%s::date, %s, %s, 'USD', %s::uuid)", mes, tipo, monto, empleado)
+
+
+def ve(app):
+    return (uno(app, "select count(*) from costo_general"), uno(app, "select count(*) from sueldo_empleado"))
+
+
+# No ve -----------------------------------------------------------------------------------------------
+
+def test_el_encargado_sin_costos_no_ve_ningun_costo_ni_sueldo(app, m):
+    ctx(app, m["encargado"], m["est"])
+    assert ve(app) == (0, 0)
+    assert filas(app, "select * from app.sueldo_vigente(%s, '2026-11-01')", m["empleado"]) == []
+    # El empleado (el nombre) sí lo ve: no es un importe.
+    assert uno(app, "select count(*) from empleado") == 1
+
+
+def test_el_dueno_ve_todo(app, m):
+    ctx(app, m["dueno"], m["est"])
+    assert ve(app) == (4, 1)
+    assert filas(app, "select monto from app.sueldo_vigente(%s, '2026-11-01')", m["empleado"]) == [(900,)]
+
+
+@pytest.mark.parametrize("valor", ["costos", "todo"])
+def test_el_encargado_con_costos_habilitados_ve_y_carga_todo(app, m, valor):
+    visibilidad(app, m, valor)
+    ctx(app, m["encargado"], m["est"])
+    assert ve(app) == (4, 1)
+    cargar(app, tipo="sueldo", empleado=m["empleado"])
+    app.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, monto) values (%s, %s, '2026-12-01', 950)",
+                (m["est"], m["empleado"]))
+    assert ve(app) == (5, 2)
+
+
+def test_el_cambio_de_visibilidad_rige_en_el_momento(app, m):
+    visibilidad(app, m, "costos")
+    ctx(app, m["encargado"], m["est"])
+    assert ve(app) == (4, 1)
+    visibilidad(app, m, "sin_costos")
+    ctx(app, m["encargado"], m["est"])
+    assert ve(app) == (0, 0)
+    visibilidad(app, m, "todo")
+    ctx(app, m["encargado"], m["est"])
+    assert ve(app) == (4, 1)
+
+
+def test_la_visibilidad_de_un_establecimiento_no_abre_los_costos_de_otro(app, m, admin):
+    otro = crear_establecimiento(admin, "Visibilidad otro")
+    admin.execute("update establecimiento set visibilidad_encargado = 'todo' where id = %s", (otro["est"],))
+    ctx(app, m["encargado"], m["est"])
+    assert ve(app) == (0, 0)
+
+
+# No carga sueldos --------------------------------------------------------------------------------------
+
+def test_el_encargado_sin_costos_no_carga_sueldos(app, m):
+    ctx(app, m["encargado"], m["est"])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match=SIN_PERMISO):
+        with app.transaction():
+            cargar(app, tipo="sueldo", empleado=m["empleado"])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match=SIN_PERMISO):
+        with app.transaction():
+            app.execute("insert into costo_general (establecimiento_id, mes, tipo, empleado_id, monto) "
+                        "values (%s, '2026-11-01', 'sueldo', %s, 100)", (m["est"], m["empleado"]))
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match=SIN_PERMISO):
+        with app.transaction():
+            app.execute("insert into sueldo_empleado (establecimiento_id, empleado_id, desde, monto) "
+                        "values (%s, %s, '2026-12-01', 950)", (m["est"], m["empleado"]))
+
+
+# Carga viáticos, mantenimiento y otros, pero no los ve --------------------------------------------------
+
+@pytest.mark.parametrize("tipo", ["viatico", "mantenimiento", "otro"])
+def test_el_encargado_sin_costos_carga_otros_costos_y_no_los_ve(app, m, tipo):
+    ctx(app, m["encargado"], m["est"])
+    id_ = cargar(app, tipo=tipo, monto=77)
+    assert id_ is not None
+    assert uno(app, "select count(*) from costo_general where id = %s", id_) == 0
+    # Quedó cargado, a su nombre: lo ve el dueño.
+    ctx(app, m["dueno"], m["est"])
+    assert filas(app, "select tipo, monto_usd, creado_por from costo_general where id = %s", id_) == [(tipo, 77, m["encargado"])]
+
+
+def test_un_insert_directo_sin_returning_tambien_entra(app, m):
+    ctx(app, m["encargado"], m["est"])
+    app.execute("insert into costo_general (establecimiento_id, mes, tipo, monto) values (%s, '2026-11-01', 'otro', 33)",
+                (m["est"],))
+    ctx(app, m["dueno"], m["est"])
+    assert uno(app, "select count(*) from costo_general where monto = 33") == 1
+
+
+def test_con_returning_no_puede_leer_lo_que_cargo(app, m):
+    """RETURNING aplica la política de lectura: la carga se rechaza entera en vez de mostrar el monto."""
+    ctx(app, m["encargado"], m["est"])
+    falla(app, psycopg.errors.InsufficientPrivilege,
+          "insert into costo_general (establecimiento_id, mes, tipo, monto) values (%s, '2026-11-01', 'otro', 33) "
+          "returning monto_usd", m["est"])
+
+
+def test_la_funcion_de_carga_respeta_el_contexto_y_las_reglas(app, m, admin):
+    otro = crear_establecimiento(admin, "Visibilidad ajeno")
+    ctx(app, m["encargado"], otro["est"])  # no es miembro
+    falla(app, psycopg.errors.InsufficientPrivilege, "select app.cargar_costo_general('2026-11-01', 'otro', 10)")
+    ctx(app, m["encargado"], m["est"])
+    falla(app, psycopg.errors.CheckViolation, "select app.cargar_costo_general('2026-11-15', 'otro', 10)")
+    falla(app, psycopg.errors.CheckViolation, "select app.cargar_costo_general('2026-11-01', 'otro', 0)")
+
+
+def test_el_encargado_sin_costos_no_anula_lo_que_no_ve(app, m):
+    """Limitación a decidir: como no ve el costo cargado, tampoco lo puede anular (el UPDATE no lo encuentra)."""
+    ctx(app, m["encargado"], m["est"])
+    id_ = cargar(app)
+    assert app.execute("update costo_general set anulada_en = now(), anulada_por = %s where id = %s",
+                       (m["encargado"], id_)).rowcount == 0
+
+
+# Ningún otro camino deja ver los montos -------------------------------------------------------------
+
+def test_el_encargado_no_ve_la_auditoria_de_costos_ni_de_sueldos(app, m):
+    ctx(app, m["encargado"], m["est"])
+    cargar(app)
+    assert uno(app, "select count(*) from auditoria") == 0
+    ctx(app, m["dueno"], m["est"])
+    assert uno(app, "select count(*) from auditoria where tabla in ('costo_general', 'sueldo_empleado')") >= 6
+
+
+def test_ninguna_vista_ni_funcion_del_backend_lee_costos_o_sueldos_sin_rls(admin):
+    """Las vistas son security_invoker (test_contrato); acá: ninguna vista usa estas tablas, y las funciones de app
+    que el backend ejecuta y las leen corren con los permisos de quien llama (no saltean el RLS)."""
+    assert uno(admin, "select count(*) from pg_depend d join pg_rewrite r on r.oid = d.objid "
+                      "where d.refobjid in ('public.costo_general'::regclass, 'public.sueldo_empleado'::regclass)") == 0
+    for nombre, secdef in filas(admin, """
+            select p.oid::regprocedure::text, p.prosecdef from pg_proc p
+            where p.pronamespace = 'app'::regnamespace
+              and (p.prosrc ~ 'costo_general' or p.prosrc ~ 'sueldo_empleado')
+              and has_function_privilege('micampo_app', p.oid, 'execute')"""):
+        assert not secdef, f"{nombre} lee costos o sueldos con permisos de sistema"
