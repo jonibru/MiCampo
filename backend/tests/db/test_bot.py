@@ -151,7 +151,8 @@ def test_cada_establecimiento_ve_solo_sus_mensajes(app, admin, m):
     mio = encolar(app, telefono(admin, m["dueno"]))[0]
     ajeno = encolar(app, telefono(admin, otro["dueno"]))[0]
     desconocido = encolar(app, "+5491100000002")[0]
-    ctx(app, m["encargado"], m["est"])
+    # El dueño ve todos los mensajes de su establecimiento; el encargado, solo los suyos (test_mensajes_por_usuario.py).
+    ctx(app, m["dueno"], m["est"])
     visibles = {r[0] for r in filas(app, "select id from mensaje_bot")}
     assert mio in visibles and ajeno not in visibles and desconocido not in visibles
     assert uno(app, "select count(*) from evento_bot where mensaje_id = %s", ajeno) == 0
