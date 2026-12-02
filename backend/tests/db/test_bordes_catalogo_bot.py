@@ -1,6 +1,6 @@
 """Casos borde del catálogo v2, la siembra en semillas/ha, las tablas del bot y el importador del catálogo.
 
-Los tests marcados con xfail(strict=True) reproducen errores encontrados: no se arreglan acá.
+Los errores que encontró el agente de testing quedaron corregidos; estos tests evitan que vuelvan.
 RN-13, RN-14, RN-30, RF-36, RB-02, RB-15, RB-18, RB-22, RB-26, RNF-16.
 """
 import threading
@@ -186,8 +186,6 @@ def test_buscar_con_contexto_de_un_establecimiento_ajeno_no_muestra_sus_producto
         admin.execute("delete from catalogo_producto where id = %s", (cat,))
 
 
-@pytest.mark.xfail(strict=True, reason="producto_desde_catalogo falla con UniqueViolation si el establecimiento ya tiene "
-                                       "un producto propio con el mismo nombre, concentración y formulación")
 def test_elegir_del_catalogo_un_producto_que_ya_existe_como_propio_no_rompe(app, admin, m, sufijo):
     cat = catalogo(admin, f"Clet{sufijo}", "herbicida", "l", concentracion_pct=24, formulacion="liquido",
                    precio_referencia_usd=D("6.5"))
@@ -196,8 +194,8 @@ def test_elegir_del_catalogo_un_producto_que_ya_existe_como_propio_no_rompe(app,
         propio = uno(app, "insert into producto (establecimiento_id, nombre, categoria, unidad, concentracion_pct, formulacion, "
                           "precio_inicial_usd) values (%s, %s, 'herbicida', 'l', 24, 'liquido', 7) returning id",
                      m["est"], f"clet{sufijo}")
-        # La búsqueda ofrece las dos opciones (la propia y la del catálogo) con el mismo nombre visible.
-        assert {r["origen"] for r in buscar(app, f"Clet{sufijo}")} >= {"propio", "catalogo"}
+        # La búsqueda ofrece solo el propio: el del catálogo es el mismo producto y no se repite en la lista.
+        assert [r["origen"] for r in buscar(app, f"Clet{sufijo}") if r["nombre"].lower() == f"clet{sufijo}".lower()] == ["propio"]
         # Si la persona elige la del catálogo, se esperaba que use el producto que ya tiene (RN-14: es el mismo producto).
         with app.transaction():
             elegido = uno(app, "select app.producto_desde_catalogo(%s)", cat)
@@ -227,8 +225,6 @@ def test_el_backend_no_ejecuta_funciones_internas(app):
         assert uno(app, "select has_function_privilege('micampo_app', %s::regprocedure, 'execute')", funcion) is False
 
 
-@pytest.mark.xfail(strict=True, reason="actualizar_mensaje es security definer y no compara con el contexto: con el "
-                                       "contexto de A se lee y se modifica un mensaje de B")
 def test_con_contexto_de_un_establecimiento_no_se_actualiza_un_mensaje_de_otro(app, admin, m, otro):
     ajeno = encolar(app, telefono(admin, otro["dueno"]), texto="Compré 100 l de glifosato a 5 dólares")[0]
     ctx(app, m["dueno"], m["est"])
@@ -237,8 +233,6 @@ def test_con_contexto_de_un_establecimiento_no_se_actualiza_un_mensaje_de_otro(a
             app.execute("select app.actualizar_mensaje(%s, 'cancelado')", (ajeno,))
 
 
-@pytest.mark.xfail(strict=True, reason="registrar_evento es security definer y no compara con el contexto: con el "
-                                       "contexto de A se agregan eventos a un mensaje de B")
 def test_con_contexto_de_un_establecimiento_no_se_registran_eventos_en_un_mensaje_de_otro(app, admin, m, otro):
     ajeno = encolar(app, telefono(admin, otro["dueno"]))[0]
     ctx(app, m["dueno"], m["est"])
@@ -308,8 +302,6 @@ def test_el_mismo_mensaje_en_dos_webhooks_simultaneos_queda_una_vez(base_de_prue
     admin.execute("update mensaje_bot set estado = 'ejecutado' where id_canal = %s", (idc,))
 
 
-@pytest.mark.xfail(strict=True, reason="tomar_mensaje con dos workers a la vez: el segundo no ve el 'procesando' sin "
-                                       "confirmar del primero y toma otro mensaje de la misma persona (RB-22)")
 def test_dos_workers_a_la_vez_no_toman_dos_mensajes_de_la_misma_persona(base_de_prueba, admin, m):
     limpiar_cola(admin)
     tel = telefono(admin, m["dueno"])
@@ -434,15 +426,12 @@ def test_alias_vacio_queda_como_lista_vacia(admin_tx, tmp_path):
     assert uno(admin_tx, "select alias from catalogo_producto where codigo = 1101") == []
 
 
-@pytest.mark.xfail(strict=True, reason="leer_csv parte el archivo con splitlines: una celda con varias líneas (Alt+Enter "
-                                       "en la planilla) pierde el salto y pega las palabras ('Power PlusRoundup')")
 def test_alias_en_varias_lineas_de_una_misma_celda_no_se_pegan(admin_tx, tmp_path):
     importar(admin_tx, csv_de(tmp_path, fila(1101, "Glifosato", alias="Power Plus\nRoundup")), aplicar=True)
     alias = uno(admin_tx, "select alias from catalogo_producto where codigo = 1101")
     assert "Power PlusRoundup" not in alias and ("Power Plus Roundup" in alias or alias == ["Power Plus", "Roundup"])
 
 
-@pytest.mark.xfail(strict=True, reason="'1.234,56' (formato argentino) se lee como 1.23456: el precio queda mil veces menor")
 def test_precio_con_separador_de_miles_argentino(admin_tx, tmp_path):
     try:
         importar(admin_tx, csv_de(tmp_path, fila(7101, "Cubierta", "repuesto", "unidad", tipo_repuesto="cubierta",
@@ -453,8 +442,6 @@ def test_precio_con_separador_de_miles_argentino(admin_tx, tmp_path):
     assert uno(admin_tx, "select precio_referencia_usd from catalogo_producto where codigo = 7101") == D("1234.56")
 
 
-@pytest.mark.xfail(strict=True, reason="'80.000' o '80,000' semillas por bolsa se leen como 80: la siembra en semillas/ha "
-                                       "descuenta mil veces más bolsas (RN-13)")
 @pytest.mark.parametrize("valor", ["80.000", "80,000"])
 def test_semillas_por_bolsa_con_separador_de_miles(admin_tx, tmp_path, valor):
     try:
@@ -465,16 +452,12 @@ def test_semillas_por_bolsa_con_separador_de_miles(admin_tx, tmp_path, valor):
     assert uno(admin_tx, "select semillas_por_bolsa from catalogo_producto where codigo = 6101") == 80000
 
 
-@pytest.mark.xfail(strict=True, reason="NaN rompe la validación con InvalidOperation e Infinity pasa la validación y "
-                                       "falla recién en la base, en lugar de informarse como CatalogoInvalido")
 @pytest.mark.parametrize("valor", ["NaN", "Infinity"])
 def test_numeros_no_finitos_se_informan_como_error_del_catalogo(admin_tx, tmp_path, valor):
     with pytest.raises(CatalogoInvalido):
         importar(admin_tx, csv_de(tmp_path, fila(1101, "Raro", precio_referencia_usd=valor)), aplicar=True)
 
 
-@pytest.mark.xfail(strict=True, reason="el importador no valida la escala: la base redondea (27.6555 → 27.656, kg 22.555 → "
-                                       "22.56) y cada reimportación informa 'actualizado' aunque el CSV no cambió")
 @pytest.mark.parametrize("columna, valor, categoria, unidad, extra", [
     ("concentracion_pct", "27.6555", "herbicida", "l", {}),
     ("kg_por_bolsa", "22.555", "semilla", "bolsa", {"cultivo_id": "2", "precio_referencia_usd": "170"}),
@@ -489,8 +472,6 @@ def test_reimportar_el_mismo_csv_con_muchos_decimales_no_cambia_nada(admin_tx, t
     assert res.actualizados == [] and len(res.sin_cambios) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="intercambiar los nombres de dos códigos en una misma importación choca con el "
-                                       "índice único (no diferido) y la importación falla con UniqueViolation")
 def test_corregir_dos_nombres_cruzados_en_una_misma_importacion(admin_tx, tmp_path):
     importar(admin_tx, csv_de(tmp_path, fila(1101, "Alfa"), fila(1102, "Beta")), aplicar=True)
     res = importar(admin_tx, csv_de(tmp_path, fila(1101, "Beta"), fila(1102, "Alfa")), aplicar=True)

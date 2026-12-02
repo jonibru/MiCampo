@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
+import re
 import os
 import sys
 import unicodedata
@@ -69,6 +71,12 @@ def _clave(texto: str) -> str:
     return " ".join("".join(c for c in texto if not unicodedata.combining(c)).split())
 
 
+# Decimales que guarda la base en cada columna: el importador redondea igual, así volver a importar
+# el mismo archivo no marca cambios que no existen.
+ESCALA = {"concentracion_pct": 3, "kg_por_bolsa": 2, "precio_referencia_usd": 4}
+MILES = re.compile(r"^\d{1,3}([.,]\d{3})+$")
+
+
 def _decimal(valor: str, columna: str, linea: int, errores: list[str]) -> Decimal | None:
     valor = valor.strip()
     if not valor:
@@ -85,12 +93,20 @@ def _decimal(valor: str, columna: str, linea: int, errores: list[str]) -> Decima
     except InvalidOperation:
         errores.append(f"línea {linea}: {columna} no es un número ('{valor}')")
         return None
+    if not numero.is_finite():
+        errores.append(f"línea {linea}: {columna} no es un número ('{valor}')")
+        return None
+    if columna in ESCALA:
+        numero = numero.quantize(Decimal(1).scaleb(-ESCALA[columna]))
     if numero < 0:
         errores.append(f"línea {linea}: {columna} no puede ser negativo")
     return numero
 
 
-def _entero(valor: str, columna: str, linea: int, errores: list[str]) -> int | None:
+def _entero(valor: str, columna: str, linea: int, errores: list[str], miles: bool = True) -> int | None:
+    valor = valor.strip()
+    if miles and MILES.match(valor):  # 80.000 o 80,000 semillas por bolsa son ochenta mil
+        valor = valor.replace(".", "").replace(",", "")
     numero = _decimal(valor, columna, linea, errores)
     if numero is None:
         return None
@@ -102,7 +118,7 @@ def _entero(valor: str, columna: str, linea: int, errores: list[str]) -> int | N
 
 def _alias(valor: str) -> list[str]:
     vistos, lista = set(), []
-    for parte in valor.split(";"):
+    for parte in re.split(r"[;\n\r]", valor):
         alias = " ".join(parte.split())
         if alias and _clave(alias) not in vistos:
             vistos.add(_clave(alias))
@@ -112,10 +128,11 @@ def _alias(valor: str) -> list[str]:
 
 def leer_csv(ruta: Path) -> list[dict]:
     # utf-8-sig: acepta el CSV que guarda Excel. Acepta coma o punto y coma como separador.
+    # Se lee como archivo (no línea por línea) para respetar celdas con varias líneas.
     texto = ruta.read_text(encoding="utf-8-sig")
-    lineas = texto.splitlines()
-    dialecto = csv.Sniffer().sniff(lineas[0], delimiters=",;") if texto.strip() else csv.excel
-    return list(csv.DictReader(lineas, dialect=dialecto))
+    primera = texto.splitlines()[0] if texto.strip() else ""
+    dialecto = csv.Sniffer().sniff(primera, delimiters=",;") if primera else csv.excel
+    return list(csv.DictReader(io.StringIO(texto, newline=""), dialect=dialecto))
 
 
 def nombre_visible(f: dict) -> str:
@@ -143,14 +160,15 @@ def validar(filas: list[dict], cultivos: dict[int, str]) -> list[dict]:
         categoria, unidad = f["categoria"].lower(), f["unidad"].lower()
         tipo = f["tipo_repuesto"].lower()
 
-        codigo = _entero(f["codigo"], "codigo", i, errores)
+        codigo = _entero(f["codigo"], "codigo", i, errores, miles=False)
         if codigo is None and not f["codigo"]:
             errores.append(f"línea {i}: falta el código")
         if not nombre:
             errores.append(f"línea {i}: falta el nombre")
         if categoria not in DIGITO:
             errores.append(f"línea {i}: categoría '{f['categoria']}' inválida (válidas: {', '.join(DIGITO)})")
-        elif codigo is not None and (codigo < 1001 or codigo > 8999 or codigo // 1000 != DIGITO[categoria]):
+        elif codigo is not None and (codigo < 1001 or codigo > 8999 or codigo // 1000 != DIGITO[categoria]
+                                     or codigo % 1000 == 0):
             errores.append(f"línea {i}: el código {codigo} no corresponde a {categoria} "
                            f"(los de {categoria} van del {DIGITO[categoria]}001 al {DIGITO[categoria]}999)")
         if codigo is not None:
@@ -239,6 +257,13 @@ def importar(conn: psycopg.Connection, filas: list[dict], aplicar: bool) -> Resu
         existentes = {r[0]: r for r in conn.execute(
             f"select codigo, id, {', '.join(CAMPOS)} from catalogo_producto").fetchall()}
         en_lista = set()
+        # Los nombres que cambian pasan primero por un nombre provisorio: así se pueden intercambiar dos
+        # nombres en la misma importación sin chocar con la regla de que no se repiten.
+        for f in limpias:
+            actual = existentes.get(f["codigo"])
+            if actual is not None and actual[2] != f["nombre"]:
+                conn.execute("update catalogo_producto set nombre = %s where id = %s",
+                             (f"~provisorio {f['codigo']}", actual[1]))
         for f in limpias:
             en_lista.add(f["codigo"])
             actual = existentes.get(f["codigo"])

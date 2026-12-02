@@ -86,10 +86,12 @@ declare
   v_usuario uuid;
   v_est uuid;
   v_id uuid;
+  -- WhatsApp manda el número sin "+" (5491122334455); la base lo guarda con "+".
+  v_tel text := '+' || regexp_replace(coalesce(p_telefono, ''), '[^0-9]', '', 'g');
 begin
   select u.id, u.ultimo_establecimiento_id into v_usuario, v_est
   from public.usuario u
-  where u.telefono_whatsapp = p_telefono and u.activo;
+  where u.telefono_whatsapp = v_tel and u.activo;
 
   if v_usuario is not null then
     -- El último establecimiento solo vale si la membresía sigue activa.
@@ -105,7 +107,7 @@ begin
 
   insert into public.mensaje_bot (canal, id_canal, telefono, usuario_id, establecimiento_id,
                                   tipo, texto, media_id, enviado_en)
-  values (p_canal, p_id_canal, p_telefono, v_usuario, v_est, p_tipo, p_texto, p_media_id, p_enviado_en)
+  values (p_canal, p_id_canal, v_tel, v_usuario, v_est, p_tipo, p_texto, p_media_id, p_enviado_en)
   on conflict (canal, id_canal) do nothing
   returning id into v_id;
 
@@ -133,10 +135,10 @@ returns setof public.mensaje_bot
 language plpgsql security definer set search_path = ''
 as $$
 declare
-  v_id uuid;
+  r record;
 begin
-  loop
-    select mb.id into v_id
+  for r in
+    select mb.id, mb.usuario_id
     from public.mensaje_bot mb
     where (
         mb.estado = 'recibido'
@@ -148,22 +150,30 @@ begin
             select 1 from public.mensaje_bot otro
             where otro.usuario_id = mb.usuario_id and otro.estado = 'procesando'))
     order by mb.enviado_en, mb.creado_en
-    limit 1
-    for update skip locked;
-
-    if v_id is null then
-      return;
+  loop
+    -- Con varios workers, uno por persona a la vez: si otro worker ya está con esta persona (aunque
+    -- todavía no confirmó), se pasa a la siguiente. El candado dura hasta el fin de la transacción.
+    if r.usuario_id is not null
+       and not pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended(r.usuario_id::text, 0)) then
+      continue;
     end if;
-
+    -- Otro worker pudo haber terminado de tomar un mensaje de esta persona recién: se vuelve a mirar.
+    if r.usuario_id is not null and exists (
+         select 1 from public.mensaje_bot otro where otro.usuario_id = r.usuario_id and otro.estado = 'procesando') then
+      continue;
+    end if;
+    perform 1 from public.mensaje_bot where id = r.id and estado in ('recibido', 'en_espera') for update skip locked;
+    if not found then
+      continue;
+    end if;
     begin
       return query
         update public.mensaje_bot set estado = 'procesando', actualizado_en = now()
-        where id = v_id
+        where id = r.id
         returning *;
       return;
     exception when unique_violation then
-      -- Otro worker tomó un mensaje de la misma persona en el mismo instante: se busca el siguiente.
-      null;
+      continue;  -- respaldo: el índice único no deja dos en proceso de la misma persona
     end;
   end loop;
 end
@@ -208,6 +218,14 @@ declare
   r public.mensaje_bot;
 begin
   perform app.mensaje_del_contexto(p_mensaje);
+  -- Un mensaje terminado no vuelve atrás: evita procesarlo dos veces (RB-02).
+  if p_estado is not null and exists (
+    select 1 from public.mensaje_bot
+    where id = p_mensaje and estado <> p_estado
+      and estado in ('ejecutado', 'cancelado', 'vencido', 'rechazado', 'fuera_de_tema', 'consulta_respondida')
+  ) then
+    raise exception 'el mensaje ya terminó: no cambia de estado' using errcode = '23514';
+  end if;
   update public.mensaje_bot set
     estado = coalesce(p_estado, estado),
     transcripcion = coalesce(p_transcripcion, transcripcion),

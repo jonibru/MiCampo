@@ -72,7 +72,7 @@ alter table public.catalogo_producto
   alter column codigo set not null,
   add constraint catalogo_producto_codigo_key unique (codigo),
   add constraint catalogo_producto_codigo_categoria_check check (
-    codigo between 1001 and 8999 and codigo / 1000 = case categoria
+    codigo between 1001 and 8999 and codigo % 1000 <> 0 and codigo / 1000 = case categoria
       when 'herbicida' then 1 when 'insecticida' then 2 when 'fungicida' then 3 when 'coadyuvante' then 4
       when 'fertilizante' then 5 when 'semilla' then 6 when 'repuesto' then 7 else 8 end);
 
@@ -120,6 +120,18 @@ begin
   if not found then
     raise exception 'el producto no está en el catálogo' using errcode = '22023';
   end if;
+  -- Si el establecimiento ya tiene un producto propio igual (mismo nombre, concentración y formulación),
+  -- se usa ese: no se crea un duplicado.
+  if c.categoria <> 'repuesto' then
+    select id into v_id from public.producto
+    where establecimiento_id = app.establecimiento_id() and categoria <> 'repuesto'
+      and lower(nombre) = lower(c.nombre)
+      and concentracion_pct is not distinct from c.concentracion_pct
+      and formulacion is not distinct from c.formulacion;
+    if v_id is not null then
+      return v_id;
+    end if;
+  end if;
   insert into public.producto
     (establecimiento_id, catalogo_id, nombre, categoria, unidad, precio_inicial_usd,
      alias, principio_activo, concentracion_pct, formulacion,
@@ -157,7 +169,11 @@ as $$
     from public.catalogo_producto c
     where c.activo and not exists (
       select 1 from public.producto p
-      where p.establecimiento_id = app.establecimiento_id() and p.catalogo_id = c.id)
+      where p.establecimiento_id = app.establecimiento_id()
+        and (p.catalogo_id = c.id
+             or (c.categoria <> 'repuesto' and p.categoria <> 'repuesto' and lower(p.nombre) = lower(c.nombre)
+                 and p.concentracion_pct is not distinct from c.concentracion_pct
+                 and p.formulacion is not distinct from c.formulacion)))
   ),
   puntuados as (
     select c.*,
