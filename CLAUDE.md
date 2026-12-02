@@ -32,6 +32,8 @@ Python con FastAPI (API y worker del bot, mismo código), PostgreSQL en Supabase
 - `frontend/`: panel web.
 - `docs/`: documentación.
 
+**Archivos grandes:** `supabase/migrations/20261125160000_labores.sql` nunca se lee entero. Se busca lo que se necesita (por ejemplo con Grep) o se leen solo las líneas que hacen falta.
+
 ## Reglas técnicas que no se negocian
 
 **Datos**
