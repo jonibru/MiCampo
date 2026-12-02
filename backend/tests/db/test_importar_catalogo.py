@@ -153,3 +153,27 @@ def test_faltan_columnas(admin_tx, csv_tmp):
 def test_el_archivo_del_repo_es_valido(admin_tx):
     ruta = pathlib.Path(__file__).resolve().parents[3] / "supabase" / "catalogo" / "catalogo_base.csv"
     importar(admin_tx, leer_csv(ruta), aplicar=False)
+
+
+def test_precios_con_separador_de_miles(admin_tx, csv_tmp):
+    filas = csv_tmp(fila(7201, "Cubierta grande", "repuesto", "unidad", formulacion="", modelo="M1", tipo="cubierta",
+                         rodado="20.8-42", precio="1.234,56")
+                    + fila(7202, "Cubierta chica", "repuesto", "unidad", formulacion="", modelo="M2", tipo="cubierta",
+                           rodado="14.9-24", precio="1,234.50")
+                    + fila(1203, "Barato", precio="0,615"))
+    importar(admin_tx, filas, aplicar=True)
+    assert uno(admin_tx, "select precio_referencia_usd from catalogo_producto where codigo = 7201") == Decimal("1234.56")
+    assert uno(admin_tx, "select precio_referencia_usd from catalogo_producto where codigo = 7202") == Decimal("1234.50")
+    assert uno(admin_tx, "select precio_referencia_usd from catalogo_producto where codigo = 1203") == Decimal("0.615")
+
+
+def test_reimportar_con_otro_precio_no_cambia_los_productos_ya_agregados(admin_tx, csv_tmp):
+    """RN-30: el precio del catálogo es solo el valor inicial de la copia del establecimiento."""
+    from helpers import crear_establecimiento
+    importar(admin_tx, csv_tmp(fila(1204, "Precio fijo", precio="10")), aplicar=True)
+    m = crear_establecimiento(admin_tx, "Reimportar")
+    admin_tx.execute("select app.fijar_contexto(%s, %s, 'panel')", (m["dueno"], m["est"]))
+    prod = uno(admin_tx, "select app.producto_desde_catalogo(id) from catalogo_producto where codigo = 1204")
+    importar(admin_tx, csv_tmp(fila(1204, "Precio fijo", precio="99")), aplicar=True)
+    assert uno(admin_tx, "select precio_promedio_usd from producto where id = %s", prod) == Decimal("10")
+    assert uno(admin_tx, "select precio_referencia_usd from catalogo_producto where codigo = 1204") == Decimal("99")

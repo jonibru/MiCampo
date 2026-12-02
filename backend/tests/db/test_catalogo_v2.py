@@ -143,13 +143,16 @@ def test_la_concentracion_decimal_se_muestra_con_coma(app):
     assert uno(app, "select app.nombre_visible('Curyom', null)") == "Curyom"
 
 
-def test_el_encargado_sin_costos_no_ve_el_precio_de_sus_productos_pero_si_el_de_referencia(app, m, cat):
+def test_el_encargado_sin_costos_no_ve_precios_en_la_lista(app, admin, m, cat):
+    """RB-26: la lista va sin precios si carga un encargado que no tiene los costos habilitados (RB-18)."""
     ctx(app, m["dueno"], m["est"])
     propio = uno(app, "select app.producto_desde_catalogo(%s)", cat["g66"])
     ctx(app, m["encargado"], m["est"])
     res = {(r["producto_id"] or r["catalogo_id"]): r["precio_usd"] for r in buscar(app, f"glifo{cat['sufijo']}", "herbicida", 5)}
-    assert res[propio] is None                # promedio del establecimiento: es un costo (RB-18)
-    assert res[cat["g79"]] == D("7.1")        # precio de referencia del catálogo: el encargado lo ve
+    assert res[propio] is None and res[cat["g79"]] is None
+    admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (m["est"],))
+    res = {(r["producto_id"] or r["catalogo_id"]): r["precio_usd"] for r in buscar(app, f"glifo{cat['sufijo']}", "herbicida", 5)}
+    assert res[propio] == D("5.3") and res[cat["g79"]] == D("7.1")
     ctx(app, m["dueno"], m["est"])
     res = {(r["producto_id"] or r["catalogo_id"]): r["precio_usd"] for r in buscar(app, f"glifo{cat['sufijo']}", "herbicida", 5)}
     assert res[propio] == D("5.3")

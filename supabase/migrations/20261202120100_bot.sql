@@ -22,7 +22,7 @@ create table public.mensaje_bot (
   correcciones jsonb,
   estado text not null default 'recibido' check (estado in (
     'recibido', 'procesando', 'esperando_confirmacion', 'confirmado', 'ejecutado', 'cancelado',
-    'vencido', 'rechazado', 'fuera_de_tema', 'pendiente_piloto2', 'consulta_respondida', 'error')),
+    'en_espera', 'vencido', 'rechazado', 'fuera_de_tema', 'pendiente_piloto2', 'consulta_respondida', 'error')),
   modo text not null default 'confirmado' check (modo in ('confirmado', 'sombra')),
   version_prompt text,
   version_modelos text,
@@ -41,7 +41,9 @@ create table public.mensaje_bot (
   check ((tipo = 'audio') = (media_id is not null)),
   check (establecimiento_id is null or usuario_id is not null)
 );
-create index mensaje_bot_cola_idx on public.mensaje_bot (estado, enviado_en) where estado = 'recibido';
+create index mensaje_bot_cola_idx on public.mensaje_bot (estado, enviado_en) where estado in ('recibido', 'en_espera');
+-- Un solo mensaje en proceso por persona a la vez, aunque haya varios workers (RB-22).
+create unique index mensaje_bot_uno_en_proceso_uk on public.mensaje_bot (usuario_id) where estado = 'procesando';
 create index mensaje_bot_usuario_idx on public.mensaje_bot (usuario_id, estado);
 create index mensaje_bot_establecimiento_idx on public.mensaje_bot (establecimiento_id, enviado_en desc);
 
@@ -119,9 +121,13 @@ begin
 end
 $$;
 
--- Toma el próximo mensaje para procesar. Un borrador en confirmación por vez por persona (RB-22):
--- no se toma un mensaje de alguien que tiene otro procesándose o esperando su respuesta. Los mensajes
--- se toman en el orden en que se enviaron (grabados sin señal llegan juntos y se confirman en orden).
+-- Toma el próximo mensaje para procesar (RB-22). Reglas por persona:
+--   * si tiene un mensaje procesándose, no se toma otro suyo;
+--   * si tiene un borrador esperando su respuesta, se toma su próximo mensaje nuevo, porque puede ser
+--     la respuesta ("Sí", "Corregir", "Cancelar"). Si no lo es, el worker lo deja 'en_espera';
+--   * si no tiene nada pendiente, primero vuelven los mensajes 'en_espera' y después los nuevos.
+-- Dentro de cada persona, en el orden en que se enviaron (los grabados sin señal llegan juntos y se
+-- confirman en orden).
 create function app.tomar_mensaje()
 returns setof public.mensaje_bot
 language plpgsql security definer set search_path = ''
@@ -129,25 +135,57 @@ as $$
 declare
   v_id uuid;
 begin
-  select mb.id into v_id
-  from public.mensaje_bot mb
-  where mb.estado = 'recibido'
-    and (mb.usuario_id is null or not exists (
-      select 1 from public.mensaje_bot otro
-      where otro.usuario_id = mb.usuario_id
-        and otro.estado in ('procesando', 'esperando_confirmacion')))
-  order by mb.enviado_en, mb.creado_en
-  limit 1
-  for update skip locked;
+  loop
+    select mb.id into v_id
+    from public.mensaje_bot mb
+    where (
+        mb.estado = 'recibido'
+        or (mb.estado = 'en_espera' and not exists (
+              select 1 from public.mensaje_bot otro
+              where otro.usuario_id = mb.usuario_id and otro.estado = 'esperando_confirmacion'))
+      )
+      and (mb.usuario_id is null or not exists (
+            select 1 from public.mensaje_bot otro
+            where otro.usuario_id = mb.usuario_id and otro.estado = 'procesando'))
+    order by mb.enviado_en, mb.creado_en
+    limit 1
+    for update skip locked;
 
-  if v_id is null then
-    return;
+    if v_id is null then
+      return;
+    end if;
+
+    begin
+      return query
+        update public.mensaje_bot set estado = 'procesando', actualizado_en = now()
+        where id = v_id
+        returning *;
+      return;
+    exception when unique_violation then
+      -- Otro worker tomó un mensaje de la misma persona en el mismo instante: se busca el siguiente.
+      null;
+    end;
+  end loop;
+end
+$$;
+
+-- Verifica que el mensaje sea del establecimiento del contexto (RNF-16). Los mensajes sin establecimiento
+-- (número desconocido) solo se tocan sin contexto, como hace el worker antes de identificar a alguien.
+-- Devuelve el establecimiento del mensaje.
+create function app.mensaje_del_contexto(p_mensaje uuid) returns uuid
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_est uuid;
+begin
+  select establecimiento_id into v_est from public.mensaje_bot where id = p_mensaje;
+  if not found then
+    raise exception 'el mensaje no existe' using errcode = '22023';
   end if;
-
-  return query
-    update public.mensaje_bot set estado = 'procesando', actualizado_en = now()
-    where id = v_id
-    returning *;
+  if v_est is distinct from app.establecimiento_id() then
+    raise exception 'el mensaje es de otro establecimiento' using errcode = '42501';
+  end if;
+  return v_est;
 end
 $$;
 
@@ -169,6 +207,7 @@ as $$
 declare
   r public.mensaje_bot;
 begin
+  perform app.mensaje_del_contexto(p_mensaje);
   update public.mensaje_bot set
     estado = coalesce(p_estado, estado),
     transcripcion = coalesce(p_transcripcion, transcripcion),
@@ -207,10 +246,7 @@ declare
   v_est uuid;
   v_id uuid;
 begin
-  select establecimiento_id into v_est from public.mensaje_bot where id = p_mensaje;
-  if not found then
-    raise exception 'el mensaje no existe' using errcode = '22023';
-  end if;
+  v_est := app.mensaje_del_contexto(p_mensaje);
   insert into public.evento_bot (establecimiento_id, mensaje_id, paso, detalle, duracion_ms)
   values (v_est, p_mensaje, p_paso, p_detalle, p_duracion_ms)
   returning id into v_id;

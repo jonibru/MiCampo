@@ -72,22 +72,56 @@ def test_un_borrador_por_vez_por_persona_y_en_el_orden_en_que_se_enviaron(app, a
     segundo = encolar(app, tel, "segundo", enviado="2026-12-01 10:05-03")[0]
     primero = encolar(app, tel, "primero", enviado="2026-12-01 10:00-03")[0]
     otro = encolar(app, telefono(admin, m["encargado"]), "del encargado", enviado="2026-12-01 10:10-03")[0]
-    tomado = filas(app, "select id from app.tomar_mensaje()")
-    assert tomado == [(primero,)]
-    app.execute("select app.actualizar_mensaje(%s, 'esperando_confirmacion')", (primero,))
-    # El dueño tiene uno esperando su respuesta: el siguiente de la cola es el del encargado.
+    assert filas(app, "select id from app.tomar_mensaje()") == [(primero,)]
+    # Mientras el primero se procesa, no se toma otro mensaje del dueño: el siguiente es el del encargado.
     assert filas(app, "select id from app.tomar_mensaje()") == [(otro,)]
     assert filas(app, "select id from app.tomar_mensaje()") == []
-    app.execute("select app.actualizar_mensaje(%s, 'ejecutado')", (primero,))
-    assert filas(app, "select id from app.tomar_mensaje()") == [(segundo,)]
+
+
+def test_la_respuesta_a_una_confirmacion_no_queda_trabada_en_la_cola(app, admin, m):
+    """RB-22: con un borrador esperando, el próximo mensaje de la persona se toma (puede ser el "Sí")."""
+    limpiar_cola(admin)
+    tel = telefono(admin, m["dueno"])
+    audio1 = encolar(app, tel, "pulvericé el 3", enviado="2026-12-01 10:00-03")[0]
+    audio2 = encolar(app, tel, "llovieron 20", enviado="2026-12-01 10:01-03")[0]
+    assert filas(app, "select id from app.tomar_mensaje()") == [(audio1,)]
+    ctx(app, m["dueno"], m["est"], origen="bot")
+    app.execute("select app.actualizar_mensaje(%s, 'esperando_confirmacion')", (audio1,))
+    app.execute("select app.fijar_contexto(null, null, 'sistema')")
+    # El segundo audio llegó antes que la respuesta: se toma, no es una respuesta y queda en espera.
+    assert filas(app, "select id from app.tomar_mensaje()") == [(audio2,)]
+    ctx(app, m["dueno"], m["est"], origen="bot")
+    app.execute("select app.actualizar_mensaje(%s, 'en_espera')", (audio2,))
+    app.execute("select app.fijar_contexto(null, null, 'sistema')")
+    si = encolar(app, tel, "Sí", enviado="2026-12-01 10:02-03")[0]
+    assert filas(app, "select id from app.tomar_mensaje()") == [(si,)]       # la respuesta pasa
+    ctx(app, m["dueno"], m["est"], origen="bot")
+    app.execute("select app.actualizar_mensaje(%s, 'ejecutado')", (audio1,))
+    app.execute("select app.actualizar_mensaje(%s, 'ejecutado')", (si,))
+    app.execute("select app.fijar_contexto(null, null, 'sistema')")
+    # Resuelta la confirmación, vuelve el que estaba en espera.
+    assert filas(app, "select id from app.tomar_mensaje()") == [(audio2,)]
+
+
+def test_dos_mensajes_de_la_misma_persona_no_quedan_en_proceso_a_la_vez(admin, m):
+    """La base lo garantiza aunque haya dos workers (índice único parcial)."""
+    tel = telefono(admin, m["dueno"])
+    with admin.transaction():
+        uno_ = filas(admin, "select mensaje_id from app.encolar_mensaje('whatsapp', %s, %s, 'texto', 'a', null, now())",
+                     f"wamid.{uuid.uuid4().hex}", tel)[0][0]
+        dos = filas(admin, "select mensaje_id from app.encolar_mensaje('whatsapp', %s, %s, 'texto', 'b', null, now())",
+                    f"wamid.{uuid.uuid4().hex}", tel)[0][0]
+        admin.execute("update mensaje_bot set estado = 'procesando' where id = %s", (uno_,))
+        falla(admin, psycopg.errors.UniqueViolation, "update mensaje_bot set estado = 'procesando' where id = %s", dos)
+        raise psycopg.Rollback()
 
 
 def test_actualizar_no_pisa_lo_que_no_se_manda_y_guarda_las_metricas(app, admin, m):
     mensaje = encolar(app, telefono(admin, m["dueno"]))[0]
+    ctx(app, m["dueno"], m["est"], origen="bot")
     app.execute("select app.actualizar_mensaje(%s, p_transcripcion => 'hola', p_borrador => '{\"tipo\": \"lluvia\"}')", (mensaje,))
     app.execute("select app.actualizar_mensaje(%s, p_estado => 'esperando_confirmacion', "
                 "p_metricas => '{\"version_prompt\": \"v1\", \"tokens_entrada\": 120, \"costo_usd\": 0.0003}')", (mensaje,))
-    ctx(app, m["dueno"], m["est"])
     assert filas(app, "select transcripcion, borrador ->> 'tipo', estado, version_prompt, tokens_entrada "
                       "from mensaje_bot where id = %s", mensaje) == [
         ("hola", "lluvia", "esperando_confirmacion", "v1", 120)]
@@ -96,9 +130,9 @@ def test_actualizar_no_pisa_lo_que_no_se_manda_y_guarda_las_metricas(app, admin,
 
 def test_los_eventos_arman_la_linea_de_tiempo(app, admin, m):
     mensaje = encolar(app, telefono(admin, m["dueno"]))[0]
+    ctx(app, m["dueno"], m["est"], origen="bot")
     app.execute("select app.registrar_evento(%s, 'transcripto', '{\"segundos\": 3}', 2100)", (mensaje,))
     app.execute("select app.registrar_evento(%s, 'borrador')", (mensaje,))
-    ctx(app, m["dueno"], m["est"])
     assert [r[0] for r in filas(app, "select paso from evento_bot where mensaje_id = %s order by creado_en", mensaje)] == [
         "recibido", "transcripto", "borrador"]
     falla(app, psycopg.errors.CheckViolation, "select app.registrar_evento(%s, 'paso_inventado')", mensaje)
@@ -127,3 +161,21 @@ def test_cada_establecimiento_ve_solo_sus_mensajes(app, admin, m):
 def test_sin_contexto_no_se_ve_ningun_mensaje(app, admin, m):
     encolar(app, telefono(admin, m["dueno"]))
     assert uno(app, "select count(*) from mensaje_bot") == 0
+
+
+def test_no_se_puede_actualizar_ni_anotar_un_mensaje_de_otro_establecimiento(app, admin, m):
+    """RNF-16: las funciones del bot exigen que el mensaje sea del establecimiento del contexto."""
+    otro = crear_establecimiento(admin, "Bot vecino")
+    ajeno = encolar(app, telefono(admin, otro["dueno"]))[0]
+    ctx(app, m["dueno"], m["est"], origen="bot")
+    falla(app, psycopg.errors.InsufficientPrivilege, "select app.actualizar_mensaje(%s, 'cancelado')", ajeno)
+    falla(app, psycopg.errors.InsufficientPrivilege, "select app.registrar_evento(%s, 'error')", ajeno)
+    # Sin contexto tampoco: el mensaje tiene establecimiento.
+    app.execute("select app.fijar_contexto(null, null, 'sistema')")
+    falla(app, psycopg.errors.InsufficientPrivilege, "select app.actualizar_mensaje(%s, 'cancelado')", ajeno)
+
+
+def test_un_mensaje_de_numero_desconocido_se_actualiza_sin_contexto(app):
+    mensaje = encolar(app, "+5491100000003")[0]
+    app.execute("select app.actualizar_mensaje(%s, 'rechazado')", (mensaje,))
+    app.execute("select app.registrar_evento(%s, 'respuesta_usuario')", (mensaje,))

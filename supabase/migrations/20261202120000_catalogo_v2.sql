@@ -135,8 +135,9 @@ end
 $$;
 
 -- Búsqueda por nombre o alias (RB-19, RB-26, RB-28). Devuelve el nombre visible, con la formulación
--- solo si hace falta para distinguir dos resultados. El precio sale solo si el rol puede ver costos
--- (RB-18): el promedio del establecimiento o, para el catálogo, el precio de referencia.
+-- solo si hace falta para distinguir dos resultados. El precio (el promedio del establecimiento o, para el
+-- catálogo, su precio de referencia) sale solo si el rol puede ver costos: RB-26 lo oculta al encargado
+-- que no tiene los costos habilitados (RB-18).
 drop function app.buscar_productos(text, text, int);
 create function app.buscar_productos(p_texto text, p_categoria text default null, p_limite int default 5)
 returns table (producto_id uuid, catalogo_id uuid, origen text, nombre text, nombre_visible text,
@@ -182,7 +183,7 @@ as $$
            || case when count(*) over (partition by lower(nombre), concentracion_pct) > 1 and formulacion is not null
                    then ' ' || case formulacion when 'liquido' then 'líquido' else 'sólido' end else '' end,
          categoria, unidad, concentracion_pct, formulacion, tipo_repuesto, modelo, rodado,
-         case when (origen = 'catalogo' and app.es_miembro()) or app.visibilidad() <> 'sin_costos' then precio end,
+         case when app.visibilidad() <> 'sin_costos' then precio end,
          similitud
   from elegidos
   order by similitud desc, origen desc, nombre

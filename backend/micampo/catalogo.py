@@ -73,8 +73,15 @@ def _decimal(valor: str, columna: str, linea: int, errores: list[str]) -> Decima
     valor = valor.strip()
     if not valor:
         return None
+    # Acepta 1234.56, 1234,56, 1,234.56 y 1.234,56: el último separador es el decimal.
+    if "," in valor and "." in valor:
+        decimal_sep = "," if valor.rfind(",") > valor.rfind(".") else "."
+        miles = "." if decimal_sep == "," else ","
+        valor = valor.replace(miles, "").replace(decimal_sep, ".")
+    elif "," in valor:
+        valor = valor.replace(",", ".")
     try:
-        numero = Decimal(valor.replace(",", ".") if "." not in valor else valor.replace(",", ""))
+        numero = Decimal(valor)
     except InvalidOperation:
         errores.append(f"línea {linea}: {columna} no es un número ('{valor}')")
         return None
