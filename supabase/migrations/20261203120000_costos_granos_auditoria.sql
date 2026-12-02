@@ -27,6 +27,8 @@
 --   ciclo              nuevo trigger: con cosechas no cambia su cultivo ni vuelve a estar sin siembra
 --   mensaje_bot, evento_bot  políticas nuevas: cada usuario ve solo lo suyo; el dueño, todo
 --   app.mensaje_del_contexto además exige que el mensaje sea de la persona del contexto (o que sea el dueño)
+--   app.tomar_mensaje  se rechaza con un usuario o un establecimiento en el contexto (solo la usa el worker)
+--   app.normalizar     recorta y unifica todo blanco Unicode y quita los de ancho cero; se reconstruyen sus índices
 --   labor              nuevo trigger: tipo de cambio dicho válido y descripción visible en "otra"
 --   catalogo_producto, producto, mensaje_bot  checks nuevos: modelo, rodado e id_canal con algún carácter visible
 --   todas las tablas   checks nuevos: numeric sin NaN ni infinito, fechas finitas, nombres con algún carácter
@@ -100,6 +102,37 @@ begin
   elsif p_tipo_cambio is not null then
     raise exception 'el tipo de cambio va solo con importes en pesos' using errcode = '23514';
   end if;
+end
+$$;
+
+-- Texto normalizado para comparar nombres (reemplaza la versión de 20261125140000_productos_stock.sql) -----------
+-- La anterior hacía btrim (solo espacios) antes de pasar los blancos a un espacio: una tabulación, un salto de línea
+-- o un espacio duro al principio o al final quedaban como un espacio y el nombre se duplicaba. Ahora: minúsculas y sin
+-- acentos; los caracteres de ancho cero se quitan; cualquier otro blanco Unicode (espacio duro, ideográfico, eme,
+-- tabulación, salto de línea) cuenta como un espacio; y se recortan los de los bordes.
+create or replace function app.normalizar(p_texto text) returns text
+language sql immutable set search_path = ''
+as $$
+  select btrim(regexp_replace(
+           regexp_replace(lower(extensions.unaccent('extensions.unaccent'::regdictionary, coalesce(p_texto, ''))),
+                          '[​-‍⁠﻿]', '', 'g'),
+           '[[:space:]   -     　]+', ' ', 'g'))
+$$;
+
+-- Los índices que ya usaban app.normalizar (repuestos del catálogo y de los productos) se reconstruyen con la versión
+-- nueva. En la nube el catálogo no tiene repuestos y no hay productos: no hay duplicados que puedan aparecer. Si los
+-- hubiera, el REINDEX falla y la migración no aplica nada.
+do $$
+declare i record;
+begin
+  for i in
+    select x.indexrelid::regclass as indice
+    from pg_catalog.pg_index x
+    join pg_catalog.pg_class c on c.oid = x.indrelid
+    where c.relnamespace = 'public'::regnamespace and pg_catalog.pg_get_indexdef(x.indexrelid) ~ 'app\.normalizar'
+  loop
+    execute format('reindex index %s', i.indice);
+  end loop;
 end
 $$;
 
@@ -266,6 +299,18 @@ create index cosecha_fecha_idx on public.cosecha (establecimiento_id, cultivo_id
 -- preparación, aunque tenga un cultivo planeado, no tiene siembra) y es del cultivo de ese ciclo: si no se
 -- dice, lo toma del ciclo; si se dice otro, se rechaza. Un ciclo cerrado sí acepta cosechas.
 -- Es una regla de integridad entre dos tablas, por eso va en un trigger.
+--
+-- Concurrencia: la fila del ciclo se bloquea con FOR NO KEY UPDATE, el mismo candado que toma cualquier UPDATE del
+-- ciclo (cambiar cultivo o campaña, anular la siembra, cerrar o reabrir). Así una cosecha y un cambio del ciclo hechos
+-- a la vez se ordenan: si el cambio llegó primero, la cosecha espera y lee el ciclo ya cambiado; si la cosecha llegó
+-- primero, el cambio espera y su trigger (app.ciclo_con_cosechas_conserva_su_cultivo) ve la cosecha confirmada.
+-- Por qué este candado y no otro:
+--   * FOR KEY SHARE (el de la clave foránea) no choca con un UPDATE que no toca claves: no alcanza.
+--   * FOR SHARE alcanza, pero dos cosechas del mismo ciclo lo compartirían y, si una transacción después actualizara
+--     el ciclo (pasar de compartido a exclusivo), las dos se trabarían entre sí (deadlock).
+--   * FOR UPDATE choca además con las claves foráneas de las cargas que apuntan al ciclo (labores): más de lo necesario.
+-- Dos cosechas del mismo ciclo quedan en fila (son cargas cortas). No hay deadlock con labores ni con cerrar lote:
+-- esas toman el lote y después el ciclo, y una cosecha toma solo el ciclo (cada carga es su propia transacción, RNF-01).
 create function app.cosecha_antes_de_insertar() returns trigger
 language plpgsql set search_path = ''
 as $$
@@ -273,7 +318,8 @@ declare
   v_ciclo public.ciclo;
 begin
   select * into v_ciclo from public.ciclo
-  where id = new.ciclo_id and establecimiento_id = new.establecimiento_id;
+  where id = new.ciclo_id and establecimiento_id = new.establecimiento_id
+  for no key update;
   if not found then
     -- Un ciclo que no se ve (de otro establecimiento o inexistente) lo rechazan el RLS o la clave foránea.
     return new;
@@ -444,6 +490,11 @@ grant update (nombre, activo) on public.empleado to micampo_app;
 -- restrictivas que consultan app.visibilidad() en cada sentencia, así un cambio de visibilidad rige en el momento.
 create policy costo_general_visibilidad on public.costo_general as restrictive for select to micampo_app
   using ((select app.visibilidad()) <> 'sin_costos');
+-- Un UPDATE sin WHERE no aplica la política de lectura: sin esta, el encargado 'sin_costos' anularía de un golpe lo
+-- que no ve (un sueldo suyo incluido) y el error de app.reglas_carga le revelaría que hay costos de otros. Con esta,
+-- un UPDATE suyo no encuentra ninguna fila, haya o no costos; anula lo suyo con app.anular_costo_general.
+create policy costo_general_visibilidad_update on public.costo_general as restrictive for update to micampo_app
+  using ((select app.visibilidad()) <> 'sin_costos');
 create policy sueldo_empleado_visibilidad on public.sueldo_empleado as restrictive for select to micampo_app
   using ((select app.visibilidad()) <> 'sin_costos');
 create policy sueldo_empleado_visibilidad_insert on public.sueldo_empleado as restrictive for insert to micampo_app
@@ -568,12 +619,22 @@ declare
   c record;
   v_nombre text;
 begin
+  -- Se mira el tipo base: un dominio sobre numeric (o sobre otro dominio) también puede guardar NaN.
   for c in
-    select a.attname, t.typname
+    select a.attname, b.typname
     from pg_catalog.pg_attribute a
-    join pg_catalog.pg_type t on t.oid = a.atttypid
+    cross join lateral (
+      with recursive tipo as (
+        select t.oid, t.typtype, t.typbasetype, t.typname from pg_catalog.pg_type t where t.oid = a.atttypid
+        union all
+        select p.oid, p.typtype, p.typbasetype, p.typname
+        from tipo join pg_catalog.pg_type p on p.oid = tipo.typbasetype
+        where tipo.typtype = 'd'
+      )
+      select tipo.typname from tipo where tipo.typtype <> 'd'
+    ) b
     where a.attrelid = p_tabla and a.attnum > 0 and not a.attisdropped
-      and t.typname in ('numeric', 'date', 'timestamp', 'timestamptz')
+      and b.typname in ('numeric', 'date', 'timestamp', 'timestamptz')
   loop
     v_nombre := left((select relname from pg_catalog.pg_class where oid = p_tabla) || '_' || c.attname, 56) || '_finito';
     if not exists (select 1 from pg_catalog.pg_constraint where conrelid = p_tabla and conname = v_nombre) then
@@ -606,7 +667,7 @@ begin
                where attrelid = t.tabla and attname = 'nombre' and not attisdropped)
        and not exists (select 1 from pg_catalog.pg_constraint
                        where conrelid = t.tabla and conname = t.relname || '_nombre_visible') then
-      execute format('alter table %s add constraint %I check (nombre ~ ''[^[:space:]]'')',
+      execute format('alter table %s add constraint %I check (nombre ~ ''[^[:space:]\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]'')',
                      t.tabla, t.relname || '_nombre_visible');
     end if;
   end loop;
@@ -624,6 +685,59 @@ create policy evento_bot_propio on public.evento_bot as restrictive for select t
   using ((select app.es_dueno())
          or exists (select 1 from public.mensaje_bot m
                     where m.id = evento_bot.mensaje_id and m.usuario_id = app.usuario_id()));
+
+-- app.tomar_mensaje devuelve el mensaje completo de cualquier persona (corre con permisos del sistema): solo lo usa el
+-- worker, antes de saber de quién es el mensaje, sin contexto. Con un usuario o un establecimiento en el contexto se
+-- rechaza, así nadie la usa para leer mensajes ajenos. Por lo demás, igual que en 20261202120100_bot.sql.
+create or replace function app.tomar_mensaje()
+returns setof public.mensaje_bot
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  r record;
+begin
+  if app.usuario_id() is not null or app.establecimiento_id() is not null then
+    raise exception 'los mensajes los toma solo el worker, sin contexto de usuario ni de establecimiento'
+      using errcode = '42501';
+  end if;
+  for r in
+    select mb.id, mb.usuario_id
+    from public.mensaje_bot mb
+    where (
+        mb.estado = 'recibido'
+        or (mb.estado = 'en_espera' and not exists (
+              select 1 from public.mensaje_bot otro
+              where otro.usuario_id = mb.usuario_id and otro.estado = 'esperando_confirmacion'))
+      )
+      and (mb.usuario_id is null or not exists (
+            select 1 from public.mensaje_bot otro
+            where otro.usuario_id = mb.usuario_id and otro.estado = 'procesando'))
+    order by mb.enviado_en, mb.creado_en
+  loop
+    if r.usuario_id is not null
+       and not pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended(r.usuario_id::text, 0)) then
+      continue;
+    end if;
+    if r.usuario_id is not null and exists (
+         select 1 from public.mensaje_bot otro where otro.usuario_id = r.usuario_id and otro.estado = 'procesando') then
+      continue;
+    end if;
+    perform 1 from public.mensaje_bot where id = r.id and estado in ('recibido', 'en_espera') for update skip locked;
+    if not found then
+      continue;
+    end if;
+    begin
+      return query
+        update public.mensaje_bot set estado = 'procesando', actualizado_en = now()
+        where id = r.id
+        returning *;
+      return;
+    exception when unique_violation then
+      continue;
+    end;
+  end loop;
+end
+$$;
 
 -- app.actualizar_mensaje devuelve el mensaje completo (con borrador y transcripción) y corre con permisos del sistema:
 -- sin esto, un encargado podría leer por ahí el mensaje del dueño. Además del establecimiento, el mensaje tiene que
@@ -663,7 +777,7 @@ begin
     raise exception 'el tipo de cambio tiene que ser mayor que cero' using errcode = '23514';
   end if;
   if (select codigo from public.tipo_labor where id = new.tipo_labor_id) = 'otra'
-     and coalesce(new.descripcion, '') !~ '[^[:space:]]' then
+     and coalesce(new.descripcion, '') !~ '[^[:space:]\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]' then
     raise exception 'una labor "otra" lleva una descripción de lo que se hizo' using errcode = '23514';
   end if;
   return new;
@@ -675,14 +789,14 @@ create trigger labor_a_validar_antes_de_insertar before insert on public.labor
 -- Textos obligatorios con el control viejo (btrim): además, algún carácter visible. Constraints nuevas; las viejas
 -- quedan. Modelo de un repuesto, rodado de una cubierta, id del mensaje en el canal.
 alter table public.catalogo_producto
-  add constraint catalogo_producto_modelo_visible check (categoria <> 'repuesto' or modelo ~ '[^[:space:]]'),
+  add constraint catalogo_producto_modelo_visible check (categoria <> 'repuesto' or modelo ~ '[^[:space:]\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]'),
   add constraint catalogo_producto_rodado_visible
-    check (tipo_repuesto is distinct from 'cubierta' or rodado ~ '[^[:space:]]');
+    check (tipo_repuesto is distinct from 'cubierta' or rodado ~ '[^[:space:]\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]');
 alter table public.producto
-  add constraint producto_modelo_visible check (categoria <> 'repuesto' or modelo ~ '[^[:space:]]'),
-  add constraint producto_rodado_visible check (tipo_repuesto is distinct from 'cubierta' or rodado ~ '[^[:space:]]');
+  add constraint producto_modelo_visible check (categoria <> 'repuesto' or modelo ~ '[^[:space:]\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]'),
+  add constraint producto_rodado_visible check (tipo_repuesto is distinct from 'cubierta' or rodado ~ '[^[:space:]\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]');
 alter table public.mensaje_bot
-  add constraint mensaje_bot_id_canal_visible check (id_canal ~ '[^[:space:]]');
+  add constraint mensaje_bot_id_canal_visible check (id_canal ~ '[^[:space:]\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]');
 
 grant execute on function app.sueldo_vigente(uuid, date), app.tipo_cambio_de_carga(text, numeric, date),
   app.cargar_costo_general(date, text, numeric, text, uuid, text, numeric),

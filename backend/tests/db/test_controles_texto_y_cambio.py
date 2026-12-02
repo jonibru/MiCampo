@@ -71,6 +71,32 @@ def test_el_modelo_y_el_rodado_de_un_repuesto_no_son_solo_blancos(app, m):
     repuesto(app, m, tipo_repuesto="cubierta", modelo="R1", rodado="18.4-34")
 
 
+@pytest.mark.parametrize("modelo", ["PH-1\t", " ph-1", "PH-​1", "\nPH-1\r\n", "Ph-1　"])
+def test_un_repuesto_no_se_duplica_con_blancos_raros(app, m, modelo):
+    """app.normalizar nueva y el índice de repuestos reconstruido (tabla mergeada)."""
+    ctx(app, m["dueno"], m["est"])
+    repuesto(app, m)
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        with app.transaction():
+            repuesto(app, m, modelo=modelo)
+
+
+@pytest.mark.parametrize("texto", ["​", "‌‍", "⁠", "﻿", "​ 　"])
+def test_los_blancos_de_ancho_cero_no_cuentan_como_visibles(app, m, texto):
+    ctx(app, m["dueno"], m["est"])
+    for funcion, extra in ((repuesto, {"modelo": texto}),
+                           (labor, {"codigo": "otra", "descripcion": texto, "costo_declarado": 1})):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            with app.transaction():
+                if funcion is labor:
+                    labor(app, m, extra.pop("codigo"), **extra)
+                else:
+                    funcion(app, m, **extra)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with app.transaction():
+            app.execute("insert into acopio (establecimiento_id, nombre) values (%s, %s)", (m["est"], texto))
+
+
 def test_el_catalogo_tampoco_acepta_modelos_ni_rodados_en_blanco(admin):
     with pytest.raises(_Deshacer):
         with admin.transaction():

@@ -71,9 +71,19 @@ CHECKS_DE_COLUMNA = """
                  where k.conrelid = c.oid and k.contype = 'c' and k.conkey = array[a.attnum]::int2[])
     from pg_class c
     join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
-    join pg_type t on t.oid = a.atttypid
+    cross join lateral (  -- el tipo base: un dominio sobre numeric también puede guardar NaN
+      with recursive tipo as (
+        select p.oid, p.typtype, p.typbasetype, p.typname from pg_type p where p.oid = a.atttypid
+        union all
+        select p.oid, p.typtype, p.typbasetype, p.typname from tipo join pg_type p on p.oid = tipo.typbasetype
+        where tipo.typtype = 'd')
+      select typname from tipo where typtype <> 'd') t
     where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace
 """
+
+# Lo que cuenta como blanco en el control de "algún carácter visible": además de [:space:], los espacios Unicode y
+# los de ancho cero. Un check con solo [^[:space:]] deja pasar un nombre de un único U+200B.
+CLASE_VISIBLE = r"[^[:space:]\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]"
 
 
 def test_ninguna_columna_numerica_acepta_nan_ni_infinito(admin):
@@ -91,7 +101,7 @@ def test_ninguna_fecha_acepta_infinito(admin):
 
 def test_todo_texto_controlado_con_btrim_tambien_exige_un_caracter_visible(admin):
     """El control viejo length(btrim(x)) > 0 acepta tabulaciones y saltos de línea: cada columna que lo use necesita
-    además un check con [:space:]."""
+    además el check de carácter visible (CLASE_VISIBLE)."""
     for tabla, columna in filas(admin, """
             select c.conrelid::regclass::text, a.attname
             from pg_constraint c
@@ -100,14 +110,14 @@ def test_todo_texto_controlado_con_btrim_tambien_exige_un_caracter_visible(admin
               and pg_get_constraintdef(c.oid) ~* ('btrim\\(\\s*(coalesce\\()?' || a.attname)
               and not exists (select 1 from pg_constraint k
                               where k.conrelid = c.conrelid and k.contype = 'c' and a.attnum = any(k.conkey)
-                                and pg_get_constraintdef(k.oid) like '%%[:space:]%%')"""):
+                                and strpos(pg_get_constraintdef(k.oid), %s) > 0)""", CLASE_VISIBLE):
         raise AssertionError(f"{tabla}.{columna}: el control con btrim no frena un texto de solo blancos")
 
 
 def test_todo_nombre_tiene_algun_caracter_visible(admin):
     """Un nombre de solo tabulaciones o saltos de línea pasa length(btrim(nombre)) > 0."""
     for tabla, columna, tipo, checks in filas(admin, CHECKS_DE_COLUMNA + " and a.attname = 'nombre'"):
-        assert any("[:space:]" in c for c in checks), f"{tabla}.nombre: falta el check de carácter visible"
+        assert any(CLASE_VISIBLE in c for c in checks), f"{tabla}.nombre: falta el check de carácter visible"
 
 
 def test_las_referencias_entre_tablas_de_un_establecimiento_son_compuestas(admin):

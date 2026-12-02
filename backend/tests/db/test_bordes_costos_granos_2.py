@@ -10,7 +10,9 @@ Prueba lo que agregaron 013a6e9 y ebc47f0 sobre 20261203120000_costos_granos_aud
   * mensajes del bot por usuario (app.mensaje_del_contexto, app.tomar_mensaje, app.encolar_mensaje);
   * trigger nuevo de labor (tipo de cambio dicho y descripción de "otra").
 
-Los errores encontrados quedan con xfail(strict=True) y su motivo: el arreglo lo hace quien corresponde.
+Los errores que encontró esta ronda (concurrencia cosecha/ciclo, tomar_mensaje con contexto, UPDATE sin WHERE de un
+encargado sin costos, blancos Unicode en los bordes y de ancho cero, dominios sobre numeric) están corregidos: quedan
+como tests normales.
 """
 import random
 import threading
@@ -389,9 +391,6 @@ def test_sin_costos_no_convierte_un_costo_en_sueldo_por_update(app, z):
         falla(app, psycopg.errors.InsufficientPrivilege, sql, c)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG (RB-18): un UPDATE sin WHERE no aplica la política de lectura, y app.reglas_carga "
-                                       "no repite la regla de sueldos: el encargado sin costos anula un sueldo suyo, que "
-                                       "app.anular_costo_general le rechaza")
 def test_sin_costos_un_update_sin_where_no_anula_un_sueldo(app, admin):
     """La regla "el encargado sin costos no anula sueldos" vale para todo camino, no solo para la función."""
     e = crear_establecimiento(admin, "Bordes2 update sin where")
@@ -416,8 +415,6 @@ def test_sin_costos_un_update_sin_where_no_anula_un_sueldo(app, admin):
         "el encargado sin costos anuló un sueldo con un UPDATE sin WHERE"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG menor (RB-18): sin WHERE la política de lectura no se aplica y el error de "
-                                       "app.reglas_carga revela que hay costos de otra persona que el encargado no ve")
 def test_sin_costos_un_update_sin_where_no_revela_si_hay_costos_ajenos(app, admin):
     """Sin WHERE, la política de lectura no se aplica: el trigger de reglas de carga sí ve las filas ajenas."""
     e = crear_establecimiento(admin, "Bordes2 oraculo")
@@ -578,25 +575,18 @@ def _cambiar_cultivo(e):
     return lambda c: c.execute("update ciclo set cultivo_id = %s where id = %s", (e["maiz"], e["ciclo"]))
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: una cosecha y un cambio de cultivo del ciclo hechos a la vez (bot y panel) "
-                                       "pasan los dos: la cosecha de soja queda en un ciclo de maíz (RN-02). Los "
-                                       "triggers no se ven entre sí y nada bloquea la fila del ciclo")
 def test_cosecha_y_cambio_de_cultivo_a_la_vez_cosecha_primero(base_de_prueba, admin):
     e = _ciclo_sembrado(admin, "Bordes2 carrera 1")
     _dos_a_la_vez(base_de_prueba, e, _insertar_cosecha(e), _cambiar_cultivo(e))
     assert _cosechas_inconsistentes(admin, e["est"]) == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: con el cambio de cultivo del ciclo sin confirmar, una cosecha cargada a la "
-                                       "vez lee el ciclo viejo y entra con el cultivo anterior (RN-02)")
 def test_cosecha_y_cambio_de_cultivo_a_la_vez_cambio_primero(base_de_prueba, admin):
     e = _ciclo_sembrado(admin, "Bordes2 carrera 2")
     _dos_a_la_vez(base_de_prueba, e, _cambiar_cultivo(e), _insertar_cosecha(e))
     assert _cosechas_inconsistentes(admin, e["est"]) == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: anular la única siembra mientras se carga una cosecha en el mismo ciclo deja "
-                                       "la cosecha en un ciclo en preparación, sin cultivo (RN-02)")
 def test_cosecha_y_anulacion_de_la_siembra_a_la_vez(base_de_prueba, admin, app):
     e = crear_establecimiento(admin, "Bordes2 carrera siembra")
     ctx(app, e["dueno"], e["est"])
@@ -687,8 +677,6 @@ def _con_tabla_nueva(admin, ddl, chequeo):
             raise AssertionError("el contrato no detectó la tabla mal protegida")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG (contrato): un importe declarado con un dominio sobre numeric no lo ve "
-                                       "test_contrato ni lo cubre app.rechazar_no_finitos (miran typname = 'numeric')")
 def test_el_contrato_detecta_un_dominio_numerico_sin_defensa(admin):
     _con_tabla_nueva(admin, "create domain public.zz_importe as numeric(12, 2) check (value > 0); "
                             "create table public.zz_dominio (id uuid primary key, monto public.zz_importe not null)",
@@ -716,11 +704,9 @@ def test_el_backend_no_ejecuta_rechazar_no_finitos(app):
     falla(app, psycopg.errors.InsufficientPrivilege, "select app.rechazar_no_finitos('public.lote')")
 
 
-CERO_ANCHO = pytest.mark.xfail(strict=True, reason="BUG menor: un nombre o una descripción de un solo espacio de "
-                                                  "ancho cero (U+200B) pasa el control de algún carácter visible")
 
 
-@pytest.mark.parametrize("nombre", ["\u00a0", "\u00a0\u00a0", pytest.param("\u200b", marks=CERO_ANCHO),
+@pytest.mark.parametrize("nombre", ["\u00a0", "\u00a0\u00a0", "\u200b",
                                     "\u3000", "\u2003"])
 @pytest.mark.parametrize("tabla", ["empleado", "acopio"])
 def test_un_nombre_de_espacios_unicode_no_es_visible(app, z, tabla, nombre):
@@ -790,17 +776,13 @@ def test_cambiar_un_cultivo_audita_global_aunque_el_admin_tenga_contexto(admin, 
             raise _Deshacer
 
 
-BLANCO_EN_BORDE = pytest.mark.xfail(strict=True, reason="BUG: app.normalizar hace btrim (solo espacios) antes de "
-                                                       "unaccent y de la regex de blancos: una tabulación, un salto de "
-                                                       "línea o un espacio duro al principio o al final quedan como un "
-                                                       "espacio y el nombre se duplica (RN-09, bot empareja por nombre)")
 
 
-@pytest.mark.parametrize("nombre", ["ANA", " ana ", "Aná", pytest.param("\tana", marks=BLANCO_EN_BORDE),
-                                    pytest.param("\nAna", marks=BLANCO_EN_BORDE),
-                                    pytest.param("ana\t", marks=BLANCO_EN_BORDE),
-                                    pytest.param("Ana\n", marks=BLANCO_EN_BORDE),
-                                    pytest.param("Ana\u00a0", marks=BLANCO_EN_BORDE)])
+@pytest.mark.parametrize("nombre", ["ANA", " ana ", "Aná", "\tana",
+                                    "\nAna",
+                                    "ana\t",
+                                    "Ana\n",
+                                    "Ana\u00a0"])
 def test_el_empleado_duplicado_por_mayusculas_tildes_o_blancos_se_rechaza(app, z, nombre):
     a = z["A"]
     ctx(app, a["dueno"], a["est"])
@@ -809,8 +791,8 @@ def test_el_empleado_duplicado_por_mayusculas_tildes_o_blancos_se_rechaza(app, z
 
 
 @pytest.mark.parametrize("nombre", ["Acopio\u00a0Norte", "Acopio  Nórte", "ACOPIO\tNORTE",
-                                    pytest.param("Acopio Norte\u00a0", marks=BLANCO_EN_BORDE),
-                                    pytest.param("Acopio Norte\r\n", marks=BLANCO_EN_BORDE)])
+                                    "Acopio Norte\u00a0",
+                                    "Acopio Norte\r\n"])
 def test_el_acopio_duplicado_con_espacios_raros_se_rechaza(app, z, nombre):
     a = z["A"]
     ctx(app, a["dueno"], a["est"])
@@ -853,13 +835,12 @@ def mb(admin):
     return e
 
 
-@pytest.mark.xfail(strict=True, reason="BUG (RB-18, mensajes por usuario): app.tomar_mensaje es SECURITY DEFINER, no mira "
-                                       "el contexto y devuelve el mensaje entero de cualquier persona: con el contexto "
-                                       "de un encargado devuelve el texto del dueño (y lo pasa a 'procesando')")
-def test_un_encargado_no_toma_ni_lee_el_mensaje_del_dueno_con_tomar_mensaje(app, mb):
-    ctx(app, mb["encargado"], mb["est"])
-    tomados = filas(app, "select id, texto from app.tomar_mensaje()")
-    assert all(id_ != mb["msg_dueno"] for id_, _ in tomados), tomados
+def test_un_encargado_no_toma_ni_lee_el_mensaje_del_dueno_con_tomar_mensaje(app, mb, admin):
+    """Con contexto, app.tomar_mensaje se rechaza (solo la usa el worker, sin contexto) y el mensaje no cambia."""
+    for usuario, est in ((mb["encargado"], mb["est"]), (mb["encargado"], None), (None, mb["est"])):
+        ctx(app, usuario, est)
+        falla(app, psycopg.errors.InsufficientPrivilege, "select id, texto from app.tomar_mensaje()")
+    assert uno(admin, "select estado from mensaje_bot where id = %s", mb["msg_dueno"]) == "recibido"
 
 
 def test_reencolar_el_mensaje_del_dueno_no_devuelve_su_contenido(app, mb):
@@ -947,7 +928,7 @@ def test_labor_con_tipo_de_cambio_invalido_da_23514(app, admin, tc):
             _labor(app, e, "disco", moneda="ARS", costo_declarado=1000, contratado=True, tipo_cambio=tc)
 
 
-@pytest.mark.parametrize("descripcion", ["\u00a0", pytest.param("\u200b", marks=CERO_ANCHO), "\u3000"])
+@pytest.mark.parametrize("descripcion", ["\u00a0", "\u200b", "\u3000"])
 def test_labor_otra_con_descripcion_de_espacios_unicode(app, admin, descripcion):
     e = crear_establecimiento(admin, "Bordes2 labor otra")
     ctx(app, e["dueno"], e["est"])
