@@ -51,3 +51,16 @@ def filas(conn, sql, *params):
 
 def uno(conn, sql, *params):
     return conn.execute(sql, params).fetchone()[0]
+
+
+DIGITO_CATEGORIA = {"herbicida": 1, "insecticida": 2, "fungicida": 3, "coadyuvante": 4,
+                    "fertilizante": 5, "semilla": 6, "repuesto": 7, "otro": 8}
+
+
+def codigo_libre(admin, categoria: str) -> int:
+    """Próximo código libre del catálogo para una categoría (el primer dígito indica la categoría)."""
+    base = DIGITO_CATEGORIA[categoria] * 1000
+    return admin.execute(
+        "select coalesce(max(codigo), %s) + 1 from catalogo_producto where codigo between %s and %s",
+        (base, base + 1, base + 999),
+    ).fetchone()[0]

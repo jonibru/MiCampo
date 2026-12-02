@@ -1,1 +1,55 @@
-nombre,categoria,unidad,principio_activo,concentracion,precio_usd,tipo_repuesto,modelo,rodado,kg_por_bolsa,cultivo
+codigo,nombre,nombre_visible,alias,categoria,unidad,formulacion,principio_activo,concentracion_pct,cultivo_id,cultivo_nombre,variedad,kg_por_bolsa,semillas_por_bolsa,modelo,precio_referencia_usd,activo
+1001,Glifosato,Glifosato 66%,Power Plus ; Powerplus ; LT Platinum ; glifo 66 ; glifosato 54 ; glifo 54,herbicida,l,líquido,Glifosato,66,,,,,,,5.30,TRUE
+1002,Glifosato,Glifosato 69%,glifo 69,herbicida,l,líquido,Glifosato,69,,,,,,,5.50,TRUE
+1003,Glifosato,Glifosato 79%,Roundup Control Max ; glifosato granulado ; glifo granulado ; glifo 79 ; glifo 72 ; glifosato 72,herbicida,kg,sólido,Glifosato,79,,,,,,,7.10,TRUE
+1005,Flumioxazin,Flumioxazin 30%,flumi 30,herbicida,l,líquido,Flumioxazin,30,,,,,,,15.00,TRUE
+1006,Flumioxazin,Flumioxazin 48%,Sumisoya ; Flowzin ; flumi ; flumi 48,herbicida,l,líquido,Flumioxazin,48,,,,,,,21.00,TRUE
+1007,Sulfentrazone,Sulfentrazone 50%,Capaz ; Authority ; sulfentrazona ; sulfen,herbicida,l,líquido,Sulfentrazone,50,,,,,,,22.50,TRUE
+1008,Imazapir,Imazapir 30%,imaza 30,herbicida,l,líquido,Imazapir,30,,,,,,,22.00,TRUE
+1009,Imazapir,Imazapir 48%,imaza 48,herbicida,l,líquido,Imazapir,48,,,,,,,35.00,TRUE
+1010,Imazapir,Imazapir 80%,imaza 80,herbicida,kg,sólido,Imazapir,80,,,,,,,55.00,TRUE
+1011,Imazetapir,Imazetapir 10.6%,Pivot ; Initios ; imazeta,herbicida,l,líquido,Imazetapir,10.6,,,,,,,8.20,TRUE
+1012,Imazetapir,Imazetapir,imazeta sólido,herbicida,kg,sólido,Imazetapir,,,,,,,,60.00,TRUE
+1013,Cletodim,Cletodim 24%,Select ; cleto ; cleto 24,herbicida,l,líquido,Cletodim,24,,,,,,,6.50,TRUE
+1014,Cletodim,Cletodim 36%,cleto 36,herbicida,l,líquido,Cletodim,36,,,,,,,9.50,TRUE
+1015,Haloxifop,Haloxifop 54%,Galant ; Verdict ; halo,herbicida,l,líquido,Haloxifop,54,,,,,,,18.50,TRUE
+1016,Paraquat,Paraquat 27.6%,Gramoxone ; paraquat,herbicida,l,líquido,Paraquat,27.6,,,,,,,3.90,TRUE
+1017,Glufosinato,Glufosinato,Liberty ; Lifeline ; glufo,herbicida,l,líquido,Glufosinato de amonio,,,,,,,,8.00,TRUE
+1018,"2,4-D","2,4-D 89%","2,4D ; dos cuatro D ; 24D ; éster",herbicida,l,líquido,"2,4-D éster etilhexílico",89,,,,,,,4.95,TRUE
+1019,Atrazina,Atrazina 90%,Gesaprim ; atra,herbicida,kg,sólido,Atrazina,90,,,,,,,7.00,TRUE
+1020,S-metolacloro,S-metolacloro 96%,Dual Gold ; metolacloro ; dual,herbicida,l,líquido,S-metolacloro,96,,,,,,,8.20,TRUE
+1021,Dicamba,Dicamba 57.8%,Banvel ; dicamba,herbicida,l,líquido,Dicamba,57.8,,,,,,,7.90,TRUE
+1022,Metribuzin,Metribuzin 48%,Sencorex ; metri,herbicida,l,líquido,Metribuzin,48,,,,,,,17.00,TRUE
+1023,Fomesafen,Fomesafen 25%,Flexstar ; fome,herbicida,l,líquido,Fomesafen,25,,,,,,,7.00,TRUE
+1024,Diflufenican,Diflufenican 50%,diflu,herbicida,l,líquido,Diflufenican,50,,,,,,,25.00,TRUE
+2001,Lambdacialotrina,Lambdacialotrina 25%,Karate ; lambda,insecticida,l,líquido,Lambdacialotrina,25,,,,,,,25.00,TRUE
+2002,Curyom,Curyom,Curyom Fit ; Curyiom,insecticida,l,líquido,Lufenurón + profenofós,,,,,,,,30.00,TRUE
+2003,Benzoato de emamectina,Benzoato de emamectina,Proclaim ; emamectina,insecticida,l,líquido,Benzoato de emamectina,,,,,,,,25.00,TRUE
+2004,Tiametoxam,Tiametoxam,Actara ; tiameto,insecticida,l,líquido,Tiametoxam,,,,,,,,20.00,TRUE
+2005,Clorpirifós,Clorpirifós,Lorsban ; Pyrinex ; clorpi,insecticida,l,líquido,Clorpirifós,,,,,,,,7.00,TRUE
+2006,Bifentrina,Bifentrina 25%,Sokforte ; bifen,insecticida,l,líquido,Bifentrina,25,,,,,,,18.00,TRUE
+2007,Abamectina,Abamectina 3.6%,Aranya ; abamec,insecticida,l,líquido,Abamectina,3.6,,,,,,,13.50,TRUE
+3001,Amistar Xtra,Amistar Xtra,Amistar,fungicida,l,líquido,Azoxistrobina + ciproconazol,,,,,,,,25.00,TRUE
+3002,Opera,Opera,Opera,fungicida,l,líquido,Piraclostrobin + epoxiconazole,,,,,,,,21.00,TRUE
+3003,Cripton,Cripton,Cripton,fungicida,l,líquido,Protioconazole + trifloxistrobin,,,,,,,,33.00,TRUE
+4001,Aceite metilado,Aceite metilado,Optimizer ; Absolut ; Dash ; aceite,coadyuvante,l,líquido,,,,,,,,,13.90,TRUE
+4002,Coadyuvante,Coadyuvante,siliconado ; tensioactivo,coadyuvante,l,líquido,,,,,,,,,18.00,TRUE
+4003,Corrector de pH,Corrector de pH,corrector ; Ion Trap,coadyuvante,l,líquido,,,,,,,,,14.00,TRUE
+5001,Urea,Urea,urea granulada ; 46-0-0,fertilizante,kg,sólido,,,,,,,,,0.615,TRUE
+5002,Fosfato diamónico,Fosfato diamónico,DAP ; 18-46-0 ; fosfato,fertilizante,kg,sólido,,,,,,,,,1.02,TRUE
+5003,Fosfato monoamónico,Fosfato monoamónico,MAP ; 11-52-0,fertilizante,kg,sólido,,,,,,,,,1.02,TRUE
+5004,Superfosfato simple,Superfosfato simple,SPS ; super simple,fertilizante,kg,sólido,,,,,,,,,0.415,TRUE
+5005,Superfosfato triple,Superfosfato triple,SPT ; super triple,fertilizante,kg,sólido,,,,,,,,,0.815,TRUE
+5006,Yeso agrícola,Yeso agrícola,yeso ; YAG,fertilizante,kg,sólido,,,,,,,,,0.24,TRUE
+6001,Trigo DM Pehuén,Trigo DM Pehuén,Pehuén ; Pehuen,semilla,bolsa,,,,3,Trigo,DM Pehuén,40,,,21.00,TRUE
+6002,Trigo uso propio,Trigo uso propio,trigo propio ; semilla propia de trigo,semilla,bolsa,,,,3,Trigo,,40,,,9.20,TRUE
+6003,Girasol Aguará 6,Girasol Aguará 6,Aguara 6 ; Aguará,semilla,bolsa,,,,4,Girasol,Aguará 6,10,150000,,200.00,TRUE
+6004,Girasol NK3939,Girasol NK3939,NK 3939,semilla,bolsa,,,,4,Girasol,NK3939,10,150000,,200.00,TRUE
+6005,Girasol Nidera 1113,Girasol Nidera 1113,Nidera 1113,semilla,bolsa,,,,4,Girasol,Nidera 1113,10,150000,,200.00,TRUE
+6006,Soja DM 60i62,Soja DM 60i62,60i62 ; DM60i62,semilla,bolsa,,,,1,Soja,DM 60i62,40,,,29.00,TRUE
+6007,Soja DM 67i70,Soja DM 67i70,67i70 ; DM67i70,semilla,bolsa,,,,1,Soja,DM 67i70,40,,,29.00,TRUE
+6008,Soja DM 75i75,Soja DM 75i75,75i75 ; DM75i75,semilla,bolsa,,,,1,Soja,DM 75i75,40,,,29.00,TRUE
+6009,Soja uso propio,Soja uso propio,soja propia ; semilla propia de soja,semilla,bolsa,,,,1,Soja,,40,,,14.84,TRUE
+6010,Maíz ACIS,Maíz ACIS,ACIS,semilla,bolsa,,,,2,Maíz,ACIS,22,80000,,170.00,TRUE
+6011,Maíz Nidera 7921,Maíz Nidera 7921,Nidera 7921,semilla,bolsa,,,,2,Maíz,Nidera 7921,22,80000,,170.00,TRUE
+,,,,,,,,,,,,,,,,FALSE

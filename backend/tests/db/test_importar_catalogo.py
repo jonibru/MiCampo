@@ -1,101 +1,155 @@
-"""Importación del catálogo base desde CSV (RN-30, RF-36)."""
+"""Importación del catálogo base desde el CSV de la planilla (RN-30, RF-36)."""
+import pathlib
+from decimal import Decimal
 import uuid
 
 import pytest
 from helpers import uno
 from micampo.catalogo import CatalogoInvalido, importar, leer_csv
 
-ENCABEZADO = "nombre,categoria,unidad,principio_activo,concentracion,precio_usd,tipo_repuesto,modelo,rodado,kg_por_bolsa,cultivo\n"
+COLUMNAS = ("codigo,nombre,nombre_visible,alias,categoria,unidad,formulacion,principio_activo,concentracion_pct,"
+            "cultivo_id,cultivo_nombre,variedad,kg_por_bolsa,semillas_por_bolsa,modelo,precio_referencia_usd,activo")
+OPCIONALES = ",tipo_repuesto,rodado"
+
+
+def fila(codigo, nombre, categoria="herbicida", unidad="l", *, alias="", formulacion="líquido", principio="",
+         conc="", cultivo="", variedad="", kg="", semillas="", modelo="", precio="1", activo="TRUE",
+         tipo="", rodado=""):
+    """Una fila con el formato de la planilla; nombre_visible y cultivo_nombre van con basura, porque se ignoran."""
+    celdas = [codigo, nombre, "se ignora", alias, categoria, unidad, formulacion, principio, conc, cultivo,
+              "se ignora", variedad, kg, semillas, modelo, precio, activo, tipo, rodado]
+    return ",".join(f'"{c}"' for c in map(str, celdas)) + "\n"
 
 
 @pytest.fixture
 def csv_tmp(tmp_path):
-    def escribir(cuerpo: str, encabezado: str = ENCABEZADO, separador: str = ","):
+    def escribir(cuerpo: str, encabezado: str = COLUMNAS + OPCIONALES, separador: str = ","):
         ruta = tmp_path / f"catalogo_{uuid.uuid4().hex[:6]}.csv"
-        ruta.write_text((encabezado + cuerpo).replace(",", separador), encoding="utf-8-sig")
+        texto = encabezado + "\n" + cuerpo
+        if separador != ",":
+            texto = texto.replace('","', f'"{separador}"').replace(",", separador)
+        ruta.write_text(texto, encoding="utf-8-sig")
         return leer_csv(ruta)
     return escribir
 
 
 @pytest.fixture
 def admin_tx(admin):
-    """Cada test ve un catálogo vacío y no deja rastro: se trabaja dentro de una transacción que se revierte."""
+    """Cada test trabaja dentro de una transacción que se revierte, sin dejar rastro en el catálogo."""
     admin.autocommit = False
-    admin.execute("update catalogo_producto set activo = false")
+    admin.execute("delete from catalogo_producto where not exists "
+                  "(select 1 from producto p where p.catalogo_id = catalogo_producto.id)")
     admin.execute("savepoint inicio")
     yield admin
     admin.rollback()
     admin.autocommit = True
 
 
-def activos(conn):
-    return {r[0] for r in conn.execute("select nombre from catalogo_producto where activo").fetchall()}
-
-
 def test_carga_productos_de_cada_tipo(admin_tx, csv_tmp):
     filas = csv_tmp(
-        "Glifosato 48% CSV,herbicida,l,glifosato,48%,\"4,5\",,,,,\n"
-        "Soja DM 40R16 CSV,semilla,bolsa,,,30,,,,40,soja\n"
-        "Cubierta 18.4-38 CSV,repuesto,unidad,,,900,cubierta,Firestone,18.4-38,,\n"
-        "Correa 48cm CSV,repuesto,unidad,,,12,correa,correa 48cm,,,\n"
-        "Urea CSV,fertilizante,kg,,,,,,,,\n"
+        fila(1101, "Glifosato", alias="Power Plus ; glifo 66 ;  glifo 66 ", principio="Glifosato", conc="66", precio="5.30")
+        + fila(1102, "Glifosato", "herbicida", "kg", formulacion="sólido", conc="79", precio="7,10")
+        + fila(6101, "Soja DM 60i62", "semilla", "bolsa", formulacion="", cultivo="1", variedad="DM 60i62", kg="40", precio="29")
+        + fila(6102, "Maíz Nidera 7921", "semilla", "bolsa", formulacion="", cultivo="2", kg="22", semillas="80000", precio="170")
+        + fila(7101, "Cubierta trasera", "repuesto", "unidad", formulacion="", modelo="Firestone", tipo="cubierta", rodado="18.4-38", precio="900")
+        + fila(5101, "Urea", "fertilizante", "kg", formulacion="sólido", alias="46-0-0", precio="0.615")
     )
     res = importar(admin_tx, filas, aplicar=True)
-    assert len(res.agregados) == 5
-    assert uno(admin_tx, "select precio_referencia_usd from catalogo_producto where nombre = %s", "Glifosato 48% CSV") == 4.5
-    assert uno(admin_tx, "select c.nombre from catalogo_producto p join cultivo c on c.id = p.cultivo_id where p.nombre = 'Soja DM 40R16 CSV'") == "Soja"
-    assert uno(admin_tx, "select precio_referencia_usd is null from catalogo_producto where nombre = 'Urea CSV'") is True
+    assert len(res.agregados) == 6
+    assert "1101 Glifosato 66%" in res.agregados
+    assert uno(admin_tx, "select alias from catalogo_producto where codigo = 1101") == ["Power Plus", "glifo 66"]
+    assert uno(admin_tx, "select precio_referencia_usd from catalogo_producto where codigo = 1102") == Decimal("7.1")
+    assert uno(admin_tx, "select formulacion from catalogo_producto where codigo = 1102") == "solido"
+    assert uno(admin_tx, "select c.nombre from catalogo_producto p join cultivo c on c.id = p.cultivo_id where p.codigo = 6101") == "Soja"
+    assert uno(admin_tx, "select semillas_por_bolsa from catalogo_producto where codigo = 6102") == 80000
+    assert uno(admin_tx, "select rodado from catalogo_producto where codigo = 7101") == "18.4-38"
 
 
-def test_volver_a_importar_actualiza_sin_duplicar_y_desactiva_lo_que_falta(admin_tx, csv_tmp):
-    importar(admin_tx, csv_tmp("Prod A CSV,herbicida,l,,,1,,,,,\nProd B CSV,herbicida,l,,,2,,,,,\n"), aplicar=True)
-    res = importar(admin_tx, csv_tmp("prod a csv,herbicida,l,,,1.5,,,,,\n"), aplicar=True)
-    assert res.actualizados == ["prod a csv"] and res.desactivados == ["Prod B CSV"]
-    assert uno(admin_tx, "select count(*) from catalogo_producto where lower(nombre) = 'prod a csv'") == 1
-    assert activos(admin_tx) == {"prod a csv"}
-    res = importar(admin_tx, csv_tmp("prod a csv,herbicida,l,,,1.5,,,,,\nProd B CSV,herbicida,l,,,2,,,,,\n"), aplicar=True)
-    assert res.sin_cambios == ["prod a csv"] and res.actualizados == ["Prod B CSV"]
-    assert activos(admin_tx) == {"prod a csv", "Prod B CSV"}
+def test_volver_a_importar_actualiza_por_codigo_sin_duplicar(admin_tx, csv_tmp):
+    importar(admin_tx, csv_tmp(fila(1201, "Cletodin", conc="24") + fila(1202, "Haloxifop", conc="54")), aplicar=True)
+    # Se corrige el nombre (el código sigue igual) y se da de baja el otro destildando "activo".
+    res = importar(admin_tx, csv_tmp(fila(1201, "Cletodim", conc="24", precio="6.5")
+                                     + fila(1202, "Haloxifop", conc="54", activo="FALSE")), aplicar=True)
+    assert sorted(res.actualizados) == ["1201 Cletodim 24%", "1202 Haloxifop 54%"]
+    assert uno(admin_tx, "select count(*) from catalogo_producto where codigo = 1201") == 1
+    assert uno(admin_tx, "select nombre from catalogo_producto where codigo = 1201") == "Cletodim"
+    assert uno(admin_tx, "select activo from catalogo_producto where codigo = 1202") is False
+    res = importar(admin_tx, csv_tmp(fila(1201, "Cletodim", conc="24", precio="6.5")
+                                     + fila(1202, "Haloxifop", conc="54", activo="FALSE")), aplicar=True)
+    assert len(res.sin_cambios) == 2 and not res.actualizados
+
+
+def test_lo_que_falta_en_la_lista_se_informa_pero_no_se_toca(admin_tx, csv_tmp):
+    importar(admin_tx, csv_tmp(fila(1301, "Atrazina", "herbicida", "kg", formulacion="sólido", conc="90")
+                               + fila(1302, "Dicamba", conc="57.8")), aplicar=True)
+    res = importar(admin_tx, csv_tmp(fila(1301, "Atrazina", "herbicida", "kg", formulacion="sólido", conc="90")), aplicar=True)
+    assert res.fuera_de_la_lista == ["1302 Dicamba"]
+    assert uno(admin_tx, "select activo from catalogo_producto where codigo = 1302") is True
 
 
 def test_sin_aplicar_no_cambia_nada(admin_tx, csv_tmp):
-    res = importar(admin_tx, csv_tmp("Solo mirar CSV,herbicida,l,,,1,,,,,\n"), aplicar=False)
-    assert res.agregados == ["Solo mirar CSV"]
-    assert uno(admin_tx, "select count(*) from catalogo_producto where nombre = 'Solo mirar CSV'") == 0
+    res = importar(admin_tx, csv_tmp(fila(1401, "Solo mirar")), aplicar=False)
+    assert res.agregados == ["1401 Solo mirar"]
+    assert uno(admin_tx, "select count(*) from catalogo_producto where codigo = 1401") == 0
 
 
 def test_una_fila_mala_no_carga_ninguna_y_avisa_todos_los_errores(admin_tx, csv_tmp):
     filas = csv_tmp(
-        "Bueno CSV,herbicida,l,,,1,,,,,\n"
-        "Malo 1 CSV,herbicid,l,,,1,,,,,\n"
-        "Malo 2 CSV,semilla,bolsa,,,30,,,,,soja\n"
-        "Malo 3 CSV,repuesto,unidad,,,10,filtro,,,,\n"
-        "Malo 4 CSV,repuesto,unidad,,,10,cubierta,Pirelli,,,\n"
-        "Malo 5 CSV,herbicida,l,,,abc,,,,,\n"
-        "Bueno CSV,herbicida,l,,,1,,,,,\n"
-        "Malo 6 CSV,semilla,bolsa,,,30,,,,40,cebolla\n"
+        fila(1501, "Bueno")                                                               # línea 2
+        + fila(1502, "Malo 1", "herbicid")                                                # 3
+        + fila(2503, "Malo 2", "herbicida")                                               # 4: código de insecticida
+        + fila(6504, "Malo 3", "semilla", "bolsa", formulacion="", cultivo="1")           # 5: sin kg
+        + fila(7505, "Malo 4", "repuesto", "unidad", formulacion="", tipo="filtro")       # 6: sin modelo
+        + fila(1506, "Malo 5", precio="abc")                                              # 7
+        + fila(1501, "Repetido")                                                          # 8: código repetido
+        + fila(1508, "Bueno")                                                             # 9: identidad repetida
+        + fila(6509, "Malo 6", "semilla", "bolsa", formulacion="", cultivo="99", kg="40") # 10
+        + fila(1510, "Malo 7", formulacion="gel")                                         # 11
+        + fila(1511, "Malo 8", conc="150")                                                # 12
+        + fila(1512, "Malo 9", kg="40")                                                   # 13
     )
     with pytest.raises(CatalogoInvalido) as e:
         importar(admin_tx, filas, aplicar=True)
     texto = "\n".join(e.value.errores)
-    for esperado in ("línea 3: categoría", "línea 4: una semilla necesita kg_por_bolsa", "línea 5: un repuesto necesita modelo",
-                     "línea 6: el rodado", "línea 7: precio_usd no es un número", "línea 8: 'Bueno CSV' está repetido",
-                     "línea 9: cultivo 'cebolla' desconocido"):
+    for esperado in ("línea 3: categoría", "línea 4: el código 2503 no corresponde a herbicida",
+                     "línea 5: una semilla necesita kg_por_bolsa", "línea 6: un repuesto necesita modelo",
+                     "línea 7: precio_referencia_usd no es un número", "línea 8: el código 1501 está repetido",
+                     "línea 9: 'Bueno' está repetido", "línea 10: cultivo '99' desconocido",
+                     "línea 11: formulación 'gel' inválida", "línea 12: la concentración",
+                     "línea 13: cultivo, variedad, kg_por_bolsa y semillas_por_bolsa son solo para semillas"):
         assert esperado in texto, esperado
-    assert uno(admin_tx, "select count(*) from catalogo_producto where nombre like '%% CSV'") == 0
+    assert uno(admin_tx, "select count(*) from catalogo_producto where codigo between 1501 and 1599") == 0
 
 
-def test_acepta_el_csv_de_excel_con_punto_y_coma(admin_tx, csv_tmp):
-    res = importar(admin_tx, csv_tmp("Excel CSV,herbicida,l,,,7,,,,,\n", separador=";"), aplicar=True)
-    assert res.agregados == ["Excel CSV"]
+def test_dos_concentraciones_o_formulaciones_son_productos_distintos(admin_tx, csv_tmp):
+    res = importar(admin_tx, csv_tmp(fila(1601, "Imazetapir", conc="10.6")
+                                     + fila(1602, "Imazetapir", "herbicida", "kg", formulacion="sólido")
+                                     + fila(1603, "Imazetapir", "herbicida", "l")), aplicar=True)
+    assert len(res.agregados) == 3
+
+
+def test_ignora_las_filas_vacias_que_exporta_la_planilla(admin_tx, csv_tmp):
+    vacia = ",".join(['""'] * 16) + ',"FALSE","",""\n'
+    res = importar(admin_tx, csv_tmp(fila(1701, "Con datos") + vacia + vacia), aplicar=True)
+    assert res.agregados == ["1701 Con datos"]
+
+
+def test_acepta_el_csv_con_punto_y_coma(admin_tx, csv_tmp):
+    res = importar(admin_tx, csv_tmp(fila(1801, "Desde Excel"), separador=";"), aplicar=True)
+    assert res.agregados == ["1801 Desde Excel"]
+
+
+def test_las_columnas_de_repuestos_son_opcionales(admin_tx, csv_tmp):
+    res = importar(admin_tx, csv_tmp(fila(1901, "Sin columnas de repuesto").rsplit(",", 2)[0] + "\n",
+                                     encabezado=COLUMNAS), aplicar=True)
+    assert res.agregados == ["1901 Sin columnas de repuesto"]
 
 
 def test_faltan_columnas(admin_tx, csv_tmp):
     with pytest.raises(CatalogoInvalido, match="faltan columnas"):
-        importar(admin_tx, csv_tmp("X,herbicida,l\n", encabezado="nombre,categoria,unidad\n"), aplicar=True)
+        importar(admin_tx, csv_tmp('"1","X","herbicida","l"\n', encabezado="codigo,nombre,categoria,unidad"), aplicar=True)
 
 
 def test_el_archivo_del_repo_es_valido(admin_tx):
-    import pathlib
     ruta = pathlib.Path(__file__).resolve().parents[3] / "supabase" / "catalogo" / "catalogo_base.csv"
     importar(admin_tx, leer_csv(ruta), aplicar=False)
