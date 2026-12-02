@@ -63,6 +63,18 @@ supabase db reset     # aplica todas las migraciones desde cero
 
 La configuración local de Supabase (`supabase/config.jsonc`) ya está en el repo: no hace falta correr `supabase init`. Los tests de la base están explicados en `backend/README.md`.
 
+## Agentes de Claude
+
+En `.claude/agents/` hay ayudantes especializados para Claude Code. Claude los usa solo cuando la tarea es de su tipo, o se le pide por nombre ("usá el agente testing para…"). Con `/agents` se ven y se editan.
+
+| Agente | Para qué |
+|---|---|
+| `base-de-datos` | Migraciones y tests de la base, con las convenciones del repo |
+| `testing` | Busca errores y casos borde en un módulo ya construido; reporta, no arregla |
+| `revisor-diseno` | Revisa un cambio terminado contra el diseño y CLAUDE.md antes de mergear; solo lee |
+
+Si un agente se equivoca seguido en lo mismo, se corrige su archivo.
+
 ## Cómo trabajamos con git
 
 ```
