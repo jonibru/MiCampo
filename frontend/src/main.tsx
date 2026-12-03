@@ -7,7 +7,8 @@ import { crearClienteConsultas } from "./api/consultas";
 import { ProveedorSesion } from "./sesion";
 import "./estilos.css";
 
-const simulada = import.meta.env.VITE_API_SIMULADA === "1";
+// La API simulada deja entrar con cualquier contraseña: solo existe al desarrollar, nunca en un build de producción.
+const simulada = import.meta.env.DEV && import.meta.env.VITE_API_SIMULADA === "1";
 
 async function arrancar() {
   let auth: Autenticacion;

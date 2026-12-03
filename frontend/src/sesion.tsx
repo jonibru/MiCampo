@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
 import type { Autenticacion } from "./auth/autenticacion";
 import { crearCliente, type Cliente } from "./api/cliente";
@@ -33,16 +33,22 @@ interface Props {
 }
 
 export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
-  const [haySesion, setHaySesion] = useState<boolean | null>(null);
+  // Quién tiene la sesión: undefined mientras se averigua, null sin sesión.
+  const [usuario, setUsuario] = useState<string | null | undefined>(undefined);
+  const anterior = useRef<string | null | undefined>(undefined);
+  const haySesion = usuario === undefined ? null : usuario !== null;
 
   useEffect(() => {
     let vigente = true;
-    auth.token().then((t) => vigente && setHaySesion(t !== null));
-    const dejar = auth.escuchar((hay) => {
-      // Al salir se borra todo lo guardado: quien entre después no ve datos de la sesión anterior (RB-18).
-      if (!hay) consultas.clear();
-      setHaySesion(hay);
-    });
+    const cambiar = (u: string | null) => {
+      // Si cambia la persona (salió, o en otra pestaña entró otra cuenta), se borra todo lo guardado: nadie ve datos
+      // de la sesión anterior (RB-18, RNF-16).
+      if (anterior.current !== undefined && anterior.current !== u) consultas.clear();
+      anterior.current = u;
+      setUsuario(u);
+    };
+    auth.usuario().then((u) => vigente && anterior.current === undefined && cambiar(u));
+    const dejar = auth.escuchar((u) => vigente && cambiar(u));
     return () => {
       vigente = false;
       dejar();
@@ -58,18 +64,18 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       baseUrl,
       obtenerToken: () => auth.token(),
       alPerderSesion: () => void salir(),
-      // Se descarta todo lo guardado y se vuelve a pedir /api/yo, que responde sin_acceso y muestra ese aviso.
-      alPerderAcceso: () => {
-        consultas.removeQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
-        void consultas.invalidateQueries({ queryKey: ["yo"] });
-      },
+      // Se vuelve a pedir /api/yo: responde sin_acceso y la pantalla entera pasa al aviso de acceso cortado.
+      alPerderAcceso: () => void consultas.invalidateQueries({ queryKey: ["yo"] }),
     });
     return { auth, api, haySesion, salir };
   }, [auth, consultas, baseUrl, haySesion]);
 
   return (
     <QueryClientProvider client={consultas}>
-      <Contexto.Provider value={valor}>{children}</Contexto.Provider>
+      <Contexto.Provider value={valor}>
+        {/* La clave por persona rearma toda la pantalla al cambiar de cuenta: no queda ni lo escrito en un formulario. */}
+        <Fragment key={usuario ?? "sin-sesion"}>{children}</Fragment>
+      </Contexto.Provider>
     </QueryClientProvider>
   );
 }

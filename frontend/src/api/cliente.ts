@@ -31,6 +31,12 @@ export interface Cliente {
 
 const MENSAJE_SIN_CONEXION = "No hay conexión. Revisá la señal y probá de nuevo.";
 const MENSAJE_SERVIDOR = "Algo falló del lado del sistema. Probá de nuevo en un rato.";
+const MENSAJE_SESION = "Tu sesión venció. Volvé a entrar.";
+/**
+ * Al guardar, un corte o una respuesta ilegible no dicen si el backend llegó a guardar: no se puede asegurar que no
+ * quedó cargada. Se avisa para que la persona mire la lista antes de repetir (RNF-01).
+ */
+const MENSAJE_INCIERTO = "No sabemos si se guardó: se cortó la conexión. Fijate en la lista antes de volver a cargarla.";
 
 export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAcceso }: OpcionesCliente): Cliente {
   return {
@@ -47,12 +53,17 @@ export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAc
       try {
         respuesta = await fetch(url, { method: metodo, headers: encabezados, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
       } catch {
-        throw new ErrorApi(0, "sin_conexion", MENSAJE_SIN_CONEXION);
+        throw new ErrorApi(0, "sin_conexion", metodo === "GET" ? MENSAJE_SIN_CONEXION : MENSAJE_INCIERTO);
       }
 
       if (respuesta.ok) {
         if (respuesta.status === 204) return undefined as T;
-        return (await respuesta.json()) as T;
+        try {
+          return (await respuesta.json()) as T;
+        } catch {
+          // Un portal de Wi-Fi o un proxy que devuelve HTML: no es la respuesta del sistema.
+          throw new ErrorApi(respuesta.status, "servidor", metodo === "GET" ? MENSAJE_SERVIDOR : MENSAJE_INCIERTO);
+        }
       }
 
       let error: Partial<CuerpoError> = {};
@@ -61,11 +72,14 @@ export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAc
       } catch {
         /* sin cuerpo: se arma un error genérico abajo */
       }
-      if (respuesta.status === 401) alPerderSesion();
+      if (respuesta.status === 401) {
+        alPerderSesion();
+        throw new ErrorApi(401, "sin_sesion", error.mensaje ?? MENSAJE_SESION);
+      }
       // /api/yo no avisa: es justamente el pedido que muestra el acceso cortado (avisar ahí sería un ciclo sin fin).
-      if (respuesta.status === 403 && error.error === "sin_acceso" && url.pathname !== "/api/yo") alPerderAcceso();
+      if (respuesta.status === 403 && error.error === "sin_acceso" && !url.pathname.endsWith("/api/yo")) alPerderAcceso();
       if (respuesta.status >= 500 || !error.error) {
-        throw new ErrorApi(respuesta.status, respuesta.status === 401 ? "sin_sesion" : "servidor", error.mensaje ?? MENSAJE_SERVIDOR);
+        throw new ErrorApi(respuesta.status, "servidor", error.mensaje ?? MENSAJE_SERVIDOR);
       }
       throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo);
     },
