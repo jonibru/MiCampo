@@ -12,7 +12,6 @@ AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito
 PILOTO_2 = ("Las cosechas, los envíos y las ventas todavía no se pueden cargar. Guardé tu mensaje para cargarlo "
             "cuando esté disponible.")
 NO_DISPONIBLE = "Todavía no puedo cargar {que} por acá. Cargalo desde el panel."
-CONSULTA_NO_DISPONIBLE = "Todavía no puedo responder consultas por acá. Fijate en el panel."
 NADA_PENDIENTE = "No tengo ninguna carga esperando confirmación."
 CANCELADO = "Listo, no la cargué."
 PEDIR_CORRECCION = "Decime el dato correcto. Por ejemplo: «fueron 25 mm» o «fue ayer»."

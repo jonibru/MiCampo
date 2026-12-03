@@ -5,7 +5,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 """
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-04.1"
+VERSION_PROMPT = "2026-12-04.2"
 
 CLASIFICADOR = """\
 Sos el clasificador de mensajes de Mi Campo, un sistema de gestión agropecuaria de Argentina. Te llega un mensaje
@@ -50,6 +50,38 @@ ESQUEMA_CLASIFICACION = {
         },
     },
     "required": ["intencion", "cargas"],
+    "additionalProperties": False,
+}
+
+SELECTOR_CONSULTA = """\
+Te llega una consulta de un productor agropecuario de Argentina, en español rioplatense. Elegí cuál de las
+consultas disponibles es y su período. No respondas la consulta: solo elegí.
+
+Consultas disponibles:
+- lluvia: cuánto llovió en un período.
+- no_disponible: cualquier otra consulta (stock, labores, compras, costos, ventas, el pronóstico).
+
+Períodos (solo para lluvia):
+- hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
+- ultimos_dias: "los últimos N días"; poné N en dias.
+- mes: un mes nombrado ("en octubre"); poné el número de mes en mes y el año en anio solo si lo dice.
+- anio: un año nombrado ("en 2025"); poné el año en anio.
+Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null."""
+
+ESQUEMA_CONSULTA = {
+    "type": "object",
+    "properties": {
+        "consulta": {"type": "string", "enum": ["lluvia", "no_disponible"]},
+        "periodo": {"anyOf": [
+            {"type": "string", "enum": ["hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes",
+                                        "mes_pasado", "mes", "este_anio", "anio"]},
+            {"type": "null"},
+        ]},
+        "mes": {"type": ["integer", "null"]},
+        "anio": {"type": ["integer", "null"]},
+        "dias": {"type": ["integer", "null"]},
+    },
+    "required": ["consulta", "periodo", "mes", "anio", "dias"],
     "additionalProperties": False,
 }
 
