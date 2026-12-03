@@ -1,12 +1,12 @@
 """Lluvias por establecimiento: fecha y mm, solo como registro (RF-35)."""
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import UUID
 
 import psycopg
 
-from micampo.operaciones import ErrorValidacion
+from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
 
 MM_MAXIMO = Decimal("1000")
 
@@ -16,9 +16,9 @@ def normalizar_mm(valor) -> Decimal:
     try:
         mm = Decimal(str(valor).replace(",", ".")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError):
-        raise ErrorValidacion("Los mm tienen que ser un número.") from None
+        raise ErrorValidacion("Los mm tienen que ser un número.", "mm") from None
     if not mm.is_finite():
-        raise ErrorValidacion("Los mm tienen que ser un número.")
+        raise ErrorValidacion("Los mm tienen que ser un número.", "mm")
     return mm
 
 
@@ -26,11 +26,11 @@ def validar_lluvia(fecha: date, mm, hoy: date) -> Decimal:
     """Reglas fijas de una lluvia. Devuelve los mm normalizados."""
     mm = normalizar_mm(mm)
     if mm < 0:
-        raise ErrorValidacion("Los mm no pueden ser negativos.")
+        raise ErrorValidacion("Los mm no pueden ser negativos.", "mm")
     if mm > MM_MAXIMO:
-        raise ErrorValidacion(f"No puede haber más de {MM_MAXIMO:.0f} mm en una lluvia.")
+        raise ErrorValidacion(f"No puede haber más de {MM_MAXIMO:.0f} mm en una lluvia.", "mm")
     if fecha > hoy:
-        raise ErrorValidacion("La fecha de la lluvia no puede ser futura.")
+        raise ErrorValidacion("La fecha de la lluvia no puede ser futura.", "fecha")
     return mm
 
 
@@ -70,12 +70,57 @@ def resumen_lluvia(conn: psycopg.Connection, desde: date, hasta: date) -> Resume
     return ResumenLluvia(desde, hasta, sum((mm for _, mm in dias), Decimal("0")), [(f, mm) for f, mm in dias])
 
 
-def anular_lluvia(conn: psycopg.Connection, lluvia_id: UUID, motivo: str | None = None) -> None:
-    """Anula una lluvia (RN-09): no se borra, queda marcada con quién, cuándo y por qué."""
-    fila = conn.execute(
-        "update lluvia set anulada_en = now(), anulada_por = app.usuario_id(), motivo_anulacion = %s "
-        "where id = %s and anulada_en is null returning id",
-        (motivo, lluvia_id),
-    ).fetchone()
+@dataclass(frozen=True)
+class LluviaCargada:
+    id: UUID
+    fecha: date
+    mm: Decimal
+    origen: str
+    creado_por: UUID
+    creado_por_nombre: str | None
+    creado_en: datetime
+    puede_anular: bool
+
+
+_COLUMNAS = """
+    l.id, l.fecha, l.mm, l.origen, l.creado_por, u.nombre, l.creado_en,
+    (app.es_dueno() or l.creado_por = app.usuario_id())
+  from lluvia l left join usuario u on u.id = l.creado_por
+  where l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null"""
+
+
+def listar_lluvias(conn: psycopg.Connection, desde: date, hasta: date) -> list[LluviaCargada]:
+    """Cada lluvia vigente entre dos fechas (inclusive), de la más nueva a la más vieja, con su id para anularla.
+
+    puede_anular sigue la misma regla que app.reglas_carga: el dueño, cualquiera; el encargado, solo las suyas.
+    El nombre de quien cargó puede faltar si esa persona no es visible para el usuario (RLS).
+    """
+    filas = conn.execute(
+        f"select {_COLUMNAS} and l.fecha between %s and %s order by l.fecha desc, l.creado_en desc", (desde, hasta)
+    ).fetchall()
+    return [LluviaCargada(*f) for f in filas]
+
+
+def obtener_lluvia(conn: psycopg.Connection, lluvia_id: UUID) -> LluviaCargada:
+    fila = conn.execute(f"select {_COLUMNAS} and l.id = %s", (lluvia_id,)).fetchone()
     if fila is None:
-        raise ErrorValidacion("La lluvia no existe o ya está anulada.")
+        raise NoExiste("La lluvia no existe o ya está anulada.")
+    return LluviaCargada(*fila)
+
+
+def anular_lluvia(conn: psycopg.Connection, lluvia_id: UUID, motivo: str | None = None) -> None:
+    """Anula una lluvia (RN-09): no se borra, queda marcada con quién, cuándo y por qué.
+
+    Un motivo en blanco va nulo, nunca vacío. Si el encargado intenta anular una carga ajena, la base lo frena
+    (app.reglas_carga) y acá se avisa con SinPermiso; la transacción queda abortada y quien llama la descarta.
+    """
+    try:
+        fila = conn.execute(
+            "update lluvia set anulada_en = now(), anulada_por = app.usuario_id(), motivo_anulacion = %s "
+            "where id = %s and anulada_en is null returning id",
+            (texto_opcional(motivo), lluvia_id),
+        ).fetchone()
+    except psycopg.errors.InsufficientPrivilege:
+        raise SinPermiso("Solo podés anular las lluvias que cargaste vos.") from None
+    if fila is None:
+        raise NoExiste("La lluvia no existe o ya está anulada.")
