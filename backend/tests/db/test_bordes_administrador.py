@@ -274,12 +274,11 @@ def test_un_usuario_comun_no_deja_cargas_con_origen_administrador(app, dos, como
                 psycopg.errors.RaiseException), sql, a["est"])
 
 
-def test_el_admin_que_se_invita_a_si_mismo_queda_como_miembro(app, admin, admin_usuario):
-    """Riesgo documentado: en modo administrador es_dueno() es verdadero, así que puede invitarse como encargado y
-    quedar con una membresía permanente que sobrevive a la pérdida de la marca. Se documenta el comportamiento."""
+def test_el_admin_no_se_puede_invitar_a_si_mismo(app, admin, admin_usuario):
+    """Antes era un riesgo documentado (quedaba con una membresía que sobrevivía a la marca). Con el alcance
+    "solo corrige" (3/12/2026) el administrador no invita a nadie."""
     e = crear_establecimiento(admin, "Admin se invita")
     tel = uno(admin, "select telefono_whatsapp from usuario where id = %s", admin_usuario)
     entrar(app, admin_usuario, e["est"])
-    app.execute("select app.invitar_encargado('Admin', %s)", (tel,))
-    app.rollback()
+    falla(app, psycopg.errors.InsufficientPrivilege, "select app.invitar_encargado('Admin', %s)", tel)
     assert uno(admin, "select count(*) from membresia where usuario_id = %s", admin_usuario) == 0

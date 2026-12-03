@@ -75,7 +75,8 @@ as $$
   ) or app.es_administrador_en_contexto()
 $$;
 
--- El administrador corrige como el dueño (anula, vuelve a cargar, cambia precios), con las mismas reglas.
+-- El administrador corrige como el dueño (anula, vuelve a cargar, cambia precios), con las mismas reglas. Lo que
+-- no le corresponde (personas, configuración, mensajes del bot) se frena más abajo.
 create or replace function app.es_dueno() returns boolean
 language sql stable security definer set search_path = ''
 as $$
@@ -206,6 +207,38 @@ begin
   end if;
 end
 $$;
+
+-- Alcance del administrador (decisión del equipo, 3/12/2026): solo corrige datos. Dentro del establecimiento al que
+-- entró trabaja como el dueño sobre los datos: cargas (crear, corregir, anular), precios y valores de referencia,
+-- ciclos, campos, lotes, productos, acopios y camiones, y ve el historial (RF-38). No toca:
+--   * personas: no invita encargados, no da de alta ni de baja membresías ni cambia roles, no cambia datos de usuarios;
+--   * la configuración del establecimiento: nombre, equipos de pulverización y lo que ve el encargado;
+--   * los mensajes del bot de las personas (sus textos y audios transcriptos).
+-- Se frena con triggers (también alcanzan a las funciones SECURITY DEFINER, como app.invitar_encargado) y con
+-- políticas restrictivas de lectura.
+create function app.administrador_solo_corrige() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if app.es_administrador_en_contexto() then
+    raise exception 'el administrador corrige datos; no cambia personas ni la configuración del establecimiento'
+      using errcode = '42501';
+  end if;
+  return coalesce(new, old);
+end
+$$;
+
+create trigger membresia_administrador before insert or update on public.membresia
+  for each row execute function app.administrador_solo_corrige();
+create trigger usuario_administrador before insert or update on public.usuario
+  for each row execute function app.administrador_solo_corrige();
+create trigger establecimiento_administrador before update on public.establecimiento
+  for each row execute function app.administrador_solo_corrige();
+
+create policy mensaje_bot_no_administrador on public.mensaje_bot as restrictive for select to micampo_app
+  using (not (select app.es_administrador_en_contexto()));
+create policy evento_bot_no_administrador on public.evento_bot as restrictive for select to micampo_app
+  using (not (select app.es_administrador_en_contexto()));
 
 -- Para el panel: si el usuario de la sesión es administrador (GET /api/yo).
 create function app.soy_administrador() returns boolean

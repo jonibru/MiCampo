@@ -173,3 +173,52 @@ def test_armar_el_modo_a_mano_con_origen_y_todo_no_alcanza(app, admin_usuario, d
     assert uno(app, "select app.es_miembro()") is False
     assert uno(app, "select count(*) from lluvia") == 0
     app.rollback()
+
+
+# Alcance: el administrador solo corrige datos (decisión del equipo, 3/12/2026) ------------------------------------
+
+@pytest.fixture
+def con_mensaje(admin, dos):
+    a, _ = dos
+    m = admin.execute("select mensaje_id from app.encolar_mensaje('whatsapp', %s, (select telefono_whatsapp from usuario "
+                      "where id = %s), 'texto', 'llovieron 10', null, now())", (f"wamid.{nuevo_telefono()}", a["dueno"])
+                      ).fetchone()[0]
+    return a, m
+
+
+@pytest.mark.parametrize("sql, param", [
+    ("select app.invitar_encargado('Nuevo', '+5491100000001')", None),
+    ("update membresia set activa = false where usuario_id = %s", "dueno"),
+    ("update membresia set rol = 'dueno' where usuario_id = %s", "encargado"),
+    ("update usuario set nombre = 'Otro' where id = %s", "dueno"),
+    ("update establecimiento set nombre = 'Otro' where id = %s", "est"),
+    ("update establecimiento set visibilidad_encargado = 'todo' where id = %s", "est"),
+    ("update establecimiento set equipos_pulverizacion = array['dron'] where id = %s", "est"),
+])
+def test_el_administrador_no_toca_personas_ni_configuracion(app, admin, admin_usuario, dos, sql, param):
+    a, _ = dos
+    entrar(app, admin_usuario, a["est"])
+    falla(app, psycopg.errors.InsufficientPrivilege, sql, *([a[param]] if param else []))
+    assert uno(admin, "select count(*) from membresia where establecimiento_id = %s and activa", a["est"]) == 2
+
+
+def test_el_administrador_no_lee_los_mensajes_del_bot(app, admin_usuario, con_mensaje):
+    a, m = con_mensaje
+    entrar(app, admin_usuario, a["est"])
+    assert uno(app, "select count(*) from mensaje_bot") == 0
+    assert uno(app, "select count(*) from evento_bot") == 0
+    app.rollback()
+    ctx(app, a["dueno"], a["est"])                       # el dueño los sigue viendo
+    assert uno(app, "select count(*) from mensaje_bot where id = %s", m) == 1
+    app.rollback()
+
+
+def test_el_administrador_si_corrige_datos_y_ve_el_historial(app, admin_usuario, dos):
+    a, _ = dos
+    entrar(app, admin_usuario, a["est"])
+    lluvia = uno(app, "select id from lluvia where establecimiento_id = %s and anulada_en is null limit 1", a["est"])
+    app.execute("update lluvia set anulada_en = now(), anulada_por = app.usuario_id() where id = %s", (lluvia,))
+    uno(app, "insert into lluvia (establecimiento_id, fecha, mm) values (%s, '2026-12-01', 12) returning id", a["est"])
+    app.execute("update lote set nombre = 'Lote corregido' where id = %s", (a["lote"],))
+    assert uno(app, "select count(*) from auditoria where establecimiento_id = %s", a["est"]) > 0
+    app.rollback()
