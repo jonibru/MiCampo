@@ -1,0 +1,48 @@
+"""Configuración por variables de entorno (RNF-21). Ninguna clave va en el código."""
+import os
+import pathlib
+from dataclasses import dataclass
+
+
+def cargar_env_local(ruta: pathlib.Path | None = None) -> None:
+    """Para desarrollo: lee backend/.env sin pisar lo que ya está en el entorno. En Render no hay .env."""
+    ruta = ruta or pathlib.Path(__file__).resolve().parents[1] / ".env"
+    if not ruta.exists():
+        return
+    for linea in ruta.read_text(encoding="utf-8").splitlines():
+        linea = linea.strip()
+        if not linea or linea.startswith("#") or "=" not in linea:
+            continue
+        clave, valor = linea.split("=", 1)
+        os.environ.setdefault(clave.strip(), valor.strip())
+
+
+@dataclass(frozen=True)
+class Config:
+    database_url: str
+    whatsapp_token: str
+    whatsapp_phone_number_id: str
+    whatsapp_app_secret: str
+    whatsapp_verify_token: str
+    whatsapp_api_version: str
+    anthropic_api_key: str
+    worker: bool
+
+    @classmethod
+    def desde_entorno(cls) -> "Config":
+        def requerida(nombre: str) -> str:
+            valor = os.environ.get(nombre, "").strip()
+            if not valor:
+                raise RuntimeError(f"falta la variable de entorno {nombre}")
+            return valor
+
+        return cls(
+            database_url=requerida("DATABASE_URL"),
+            whatsapp_token=requerida("WHATSAPP_TOKEN"),
+            whatsapp_phone_number_id=requerida("WHATSAPP_PHONE_NUMBER_ID"),
+            whatsapp_app_secret=requerida("WHATSAPP_APP_SECRET"),
+            whatsapp_verify_token=requerida("WHATSAPP_VERIFY_TOKEN"),
+            whatsapp_api_version=os.environ.get("WHATSAPP_API_VERSION", "v23.0"),
+            anthropic_api_key=requerida("ANTHROPIC_API_KEY"),
+            worker=os.environ.get("BOT_WORKER", "1") != "0",
+        )
