@@ -2,7 +2,7 @@
 
 Lo escribe la sesión del panel, pantalla por pantalla, y el panel trabaja contra una API simulada (`frontend/src/api/simulada`). El backend implementa estos endpoints en FastAPI sobre `micampo/operaciones`, con los mismos nombres y las mismas validaciones que usa el bot. Si al implementarlo algo no cierra con el diseño o con la base, se consulta y se cambia acá primero.
 
-Estado de cada endpoint: **propuesto** (lo pide el panel), **implementado** (ya existe en el backend).
+Estado de cada endpoint: **propuesto** (lo pide el panel), **implementado** (ya existe en el backend; hoy en la rama `backend/api-panel`, en `micampo/panel/rutas.py`). Los mensajes de error que se citan son los textos exactos del backend: la API simulada los copia.
 
 ## Reglas comunes
 
@@ -29,17 +29,17 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 
 | Código | `error` | Cuándo |
 |---|---|---|
-| 401 | `sin_sesion` | Sin token, token vencido o inválido |
-| 403 | `sin_acceso` | El usuario no tiene membresía activa (dado de baja) |
+| 401 | `sin_sesion` | Sin token, token vencido o inválido: "Tu sesión venció. Volvé a entrar." |
+| 403 | `sin_acceso` | El usuario no tiene membresía activa (dado de baja): "Tu usuario no tiene acceso a ningún establecimiento." |
 | 403 | `sin_permiso` | El rol no puede hacer eso (por ejemplo, un encargado anula una carga ajena) |
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
-| 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` es opcional e indica qué campo marcar |
+| 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
 
 **Permisos por rol (RB-18, HU-08).** El backend no manda importes que el rol no puede ver: los omite del JSON, no los manda en cero. El panel igual los oculta según `visibilidad`, pero la protección real es el backend.
 
 ## Sesión
 
-### `GET /api/yo` · propuesto
+### `GET /api/yo` · implementado
 
 Quién soy y qué puedo ver. El panel lo pide al entrar.
 
@@ -55,16 +55,16 @@ Quién soy y qué puedo ver. El panel lo pide al entrar.
 
 - `rol`: `dueno` o `encargado`.
 - `visibilidad`: `app.visibilidad()`: `todo` para el dueño; para el encargado, lo que habilitó el dueño (`sin_costos`, `costos` o `todo`).
-- `es_administrador`: necesita la marca de administrador en `usuario` (pendiente en la base).
+- `es_administrador`: la marca de administrador de `usuario` (RF-42).
 - 403 `sin_acceso` si no tiene membresía activa.
 
 ## Lluvias (RF-35) · pantalla 1
 
 Operaciones: `micampo/operaciones/lluvias.py`.
 
-### `GET /api/lluvias?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · propuesto
+### `GET /api/lluvias?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
 
-Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a la más vieja, con su total. Si no se mandan fechas: desde 30 días atrás hasta hoy.
+Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a la más vieja, con su total. Si no se mandan fechas: desde 30 días atrás hasta hoy. Errores (422): `desde` posterior a `hasta` ("La fecha desde no puede ser posterior a la fecha hasta.", campo `desde`), fecha mal escrita ("La fecha tiene que ser AAAA-MM-DD.") o que no existe ("Esa fecha no existe.").
 
 ```json
 {
@@ -86,36 +86,47 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 ```
 
 - `puede_anular`: el dueño puede anular cualquiera; el encargado, solo las suyas (lo mismo que hace cumplir `app.reglas_carga`).
-- Necesita una operación nueva, `listar_lluvias`: `resumen_lluvia` agrupa por día y el panel necesita cada carga, con su id, para poder anularla.
+- `creado_por.nombre` puede venir `null` (la base no siempre deja ver el nombre); el panel muestra "otra persona".
+- Usa `listar_lluvias`.
 
-### `POST /api/lluvias/revisar` · propuesto
+### `POST /api/lluvias/revisar` · implementado
 
 ```json
 { "fecha": "2026-12-02", "mm": "25" }
 ```
 
-Respuesta 200, con los avisos del bot (`validar_lluvia` y `mm_cargados_el`):
+Respuesta 200, con los mismos avisos que el bot (`validar_lluvia` y `avisos_lluvia`):
 
 ```json
 { "fecha": "2026-12-02", "mm": "25.0", "avisos": ["Ojo: ese día ya hay 20 mm cargados."] }
 ```
 
-`mm` vuelve normalizado (un decimal), así el panel muestra lo mismo que se va a guardar. Los errores de `validar_lluvia` van como 422 con `campo` `fecha` o `mm`.
+`mm` vuelve normalizado (un decimal), así el panel muestra lo mismo que se va a guardar. Errores (422), con `campo`:
 
-### `POST /api/lluvias` · propuesto
+| Caso | Mensaje |
+|---|---|
+| Sin fecha | Falta la fecha. |
+| Fecha mal escrita / inexistente | La fecha tiene que ser AAAA-MM-DD. / Esa fecha no existe. |
+| Fecha futura | La fecha de la lluvia no puede ser futura. |
+| Sin mm (o en blanco) | Faltan los mm. |
+| mm como número de JSON | Los mm tienen que ir como texto, por ejemplo "12.5". |
+| mm que no es un número | Los mm tienen que ser un número. |
+| mm negativos | Los mm no pueden ser negativos. |
+| Más de 1000 mm | No puede haber más de 1000 mm en una lluvia. |
+
+### `POST /api/lluvias` · implementado
 
 El mismo cuerpo. Respuesta 201 con la lluvia guardada, en el mismo formato que un elemento de la lista. Llama a `cargar_lluvia` dentro de una transacción con origen `panel`.
 
-### `POST /api/lluvias/{id}/anular` · propuesto
+### `POST /api/lluvias/{id}/anular` · implementado
 
 ```json
 { "motivo": "Estaba repetida" }
 ```
 
-`motivo` es opcional (si no hay, va `null`, nunca texto vacío). Respuesta 204. Llama a `anular_lluvia`. Errores: 404 si no existe o ya está anulada, 403 `sin_permiso` si un encargado intenta anular una ajena.
+`motivo` es opcional (si no hay, va `null`, nunca texto vacío). Respuesta 204. Llama a `anular_lluvia`. Errores: 404 "La lluvia no existe o ya está anulada.", 403 `sin_permiso` "Solo podés anular las lluvias que cargaste vos.", 422 "El motivo tiene que ser un texto.".
 
-### Notas para el backend (lluvias)
+### Pendiente de definir
 
-- **Avisos compartidos.** El texto "Ojo: ese día ya hay X mm cargados." hoy se arma en `bot/cargas/lluvia.py`. Para que bot y panel den el mismo aviso, conviene que salga de una función de `operaciones/lluvias.py` (por ejemplo `revisar_lluvia(conn, fecha, mm, hoy) -> (fecha, mm, avisos)`) que usen los dos.
-- **Errores de formato.** Si falta un campo o no tiene el tipo esperado, FastAPI responde 422 con su propio formato. El backend tiene que traducirlo al cuerpo común (`error: "validacion"`, `mensaje` en castellano, `campo`). Por ejemplo, sin fecha: `"Falta la fecha de la lluvia."` con `campo: "fecha"`.
-- **`anular_lluvia`** hoy levanta `ErrorValidacion` si no existe o ya está anulada; el endpoint lo responde como 404 `no_existe`. Si un encargado anula una ajena, la base lo rechaza (`app.reglas_carga`) y el endpoint lo responde como 403 `sin_permiso`.
+- **Duplicados en el panel (RNF-01).** RB-02 cubre al bot con el id del mensaje; el panel no tiene equivalente si se corta la señal después de que el backend guardó. Propuesta a consultar: un encabezado `Idempotency-Key` (UUID por envío).
+- **Origen "administrador" (RF-42).** Cómo se muestra en las listas (`origen`), con la pantalla del administrador.
