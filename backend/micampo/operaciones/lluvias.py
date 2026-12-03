@@ -97,7 +97,8 @@ class LluviaCargada:
 
 
 _COLUMNAS = """
-    l.id, l.fecha, l.mm, l.origen, l.creado_por, u.nombre, l.creado_en,
+    l.id, l.fecha, l.mm, l.origen, l.creado_por,
+    case when l.origen = 'administrador' then 'Administrador' else u.nombre end, l.creado_en,
     (app.es_dueno() or l.creado_por = app.usuario_id())
   from lluvia l left join usuario u on u.id = l.creado_por
   where l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null"""
@@ -107,7 +108,8 @@ def listar_lluvias(conn: psycopg.Connection, desde: date, hasta: date) -> list[L
     """Cada lluvia vigente entre dos fechas (inclusive), de la más nueva a la más vieja, con su id para anularla.
 
     puede_anular sigue la misma regla que app.reglas_carga: el dueño, cualquiera; el encargado, solo las suyas.
-    El nombre de quien cargó puede faltar si esa persona no es visible para el usuario (RLS).
+    Lo que cargó el administrador figura a nombre de "Administrador" (decisión del 3/12/2026). Otro nombre puede
+    faltar si esa persona no es visible para el usuario (RLS).
     """
     filas = conn.execute(
         f"select {_COLUMNAS} and l.fecha between %s and %s order by l.fecha desc, l.creado_en desc", (desde, hasta)

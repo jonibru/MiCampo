@@ -295,15 +295,25 @@ def test_aislamiento_entre_establecimientos(cliente, admin, est):
     assert admin.execute("select anulada_en from lluvia where id = %s", (mia["id"],)).fetchone()[0] is None
 
 
-def test_el_nombre_de_quien_cargo_puede_no_estar(cliente, admin, est):
-    """Una carga de alguien que el usuario no puede ver (por ejemplo, el administrador) viaja con nombre nulo."""
+def test_lo_que_cargo_el_administrador_figura_como_administrador(cliente, admin, est):
+    """Decisión del equipo (3/12/2026): el dueño ve "Administrador", no el nombre ni un nulo."""
     ajeno = admin.execute("insert into usuario (nombre, telefono_whatsapp) values ('Admin', %s) returning id",
                           (nuevo_telefono(),)).fetchone()[0]
     admin.execute("insert into lluvia (establecimiento_id, fecha, mm, creado_por, origen) "
                   "values (%s, '2026-12-01', 1, %s, 'administrador')", (est["est"], ajeno))
     [lluvia] = cliente.get("/api/lluvias", headers=est["h_dueno"]).json()["lluvias"]
-    assert lluvia["creado_por"] == {"id": str(ajeno), "nombre": None}
+    assert lluvia["creado_por"] == {"id": str(ajeno), "nombre": "Administrador"}
     assert lluvia["origen"] == "administrador"
+
+
+def test_el_nombre_de_alguien_que_no_se_ve_viaja_nulo(cliente, admin, est):
+    """Una persona que ya no es miembro (RLS no la muestra): nombre nulo, nunca inventado."""
+    ex = admin.execute("insert into usuario (nombre, telefono_whatsapp) values ('Ex encargado', %s) returning id",
+                       (nuevo_telefono(),)).fetchone()[0]
+    admin.execute("insert into lluvia (establecimiento_id, fecha, mm, creado_por, origen) "
+                  "values (%s, '2026-12-01', 1, %s, 'panel')", (est["est"], ex))
+    [lluvia] = cliente.get("/api/lluvias", headers=est["h_dueno"]).json()["lluvias"]
+    assert lluvia["creado_por"] == {"id": str(ex), "nombre": None}
 
 
 def test_sin_token_da_401_aunque_el_cuerpo_este_roto(cliente):
