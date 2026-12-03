@@ -29,6 +29,8 @@ export interface EstadoSim {
   /** token → id de usuario */
   tokens: Record<string, string>;
   lluvias: LluviaSim[];
+  /** "usuario:clave" → id de la carga: la clave contra duplicados (Idempotency-Key). */
+  claves: Record<string, string>;
   hoy: string;
 }
 
@@ -53,6 +55,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     },
     tokens: { "sim-dueno": "u-dueno", "sim-encargado": "u-encargado", "sim-baja": "u-baja" },
     lluvias: [],
+    claves: {},
     hoy: fechaHoy,
   };
   if (conLluvias) {

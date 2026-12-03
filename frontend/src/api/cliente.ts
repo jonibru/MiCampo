@@ -25,8 +25,21 @@ export interface OpcionesCliente {
 
 export type Metodo = "GET" | "POST";
 
+export interface OpcionesPedido {
+  /**
+   * Clave contra duplicados de una carga (docs/api-panel.md, "Cargas sin duplicados"). La misma carga reintentada
+   * lleva la misma clave, y el backend no la carga dos veces.
+   */
+  clave?: string;
+}
+
 export interface Cliente {
-  pedir<T>(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>): Promise<T>;
+  pedir<T>(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>, opciones?: OpcionesPedido): Promise<T>;
+}
+
+/** Una clave nueva para una carga. */
+export function nuevaClave(): string {
+  return crypto.randomUUID();
 }
 
 const MENSAJE_SIN_CONEXION = "No hay conexión. Revisá la señal y probá de nuevo.";
@@ -40,7 +53,7 @@ const MENSAJE_INCIERTO = "No sabemos si se guardó: se cortó la conexión. Fija
 
 export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAcceso }: OpcionesCliente): Cliente {
   return {
-    async pedir<T>(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>) {
+    async pedir<T>(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>, opciones?: OpcionesPedido) {
       const url = new URL(ruta, baseUrl || window.location.origin);
       for (const [clave, valor] of Object.entries(consulta ?? {})) if (valor !== undefined) url.searchParams.set(clave, valor);
 
@@ -48,6 +61,7 @@ export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAc
       const encabezados: Record<string, string> = { Accept: "application/json" };
       if (token) encabezados.Authorization = `Bearer ${token}`;
       if (cuerpo !== undefined) encabezados["Content-Type"] = "application/json";
+      if (opciones?.clave) encabezados["Idempotency-Key"] = opciones.clave;
 
       let respuesta: Response;
       try {

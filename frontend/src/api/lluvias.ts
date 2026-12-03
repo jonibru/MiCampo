@@ -30,7 +30,8 @@ export function useCargarLluvia() {
   const api = useApi();
   const consultas = useQueryClient();
   return useMutation({
-    mutationFn: (datos: DatosLluvia) => api.pedir<Lluvia>("POST", "/api/lluvias", datos),
+    mutationFn: ({ datos, clave }: { datos: DatosLluvia; clave: string }) =>
+      api.pedir<Lluvia>("POST", "/api/lluvias", datos, undefined, { clave }),
     // También si falla: un corte puede llegar después de que el backend guardó, y la lista tiene que mostrarlo.
     onSettled: () => consultas.invalidateQueries({ queryKey: [CLAVE] }),
   });

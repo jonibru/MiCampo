@@ -21,6 +21,8 @@ Estado de cada endpoint: **propuesto** (lo pide el panel), **implementado** (ya 
 
 Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elige "Guardar igual" o "Corregir".
 
+**Cargas sin duplicados (RNF-01) · propuesto.** Cada `POST` que guarda una carga lleva `Idempotency-Key: <uuid>`. El panel genera una clave por carga y la reusa si reintenta la misma (por ejemplo, tras un corte de señal en el que el backend sí guardó); si la persona cambia un dato, la clave es nueva. Si el backend recibe una clave que ese usuario ya usó, no vuelve a cargar: responde lo mismo que la primera vez (`201` con la misma carga). Es el equivalente del panel a RB-02 (el bot usa el id del mensaje de WhatsApp). Alcance: lluvias ahora; labores, compras y el resto de las cargas cuando existan. Los `revisar` y las anulaciones no la llevan (anular dos veces ya da 404). Guardar las claves al menos 24 horas alcanza.
+
 **Errores.** Siempre con este cuerpo:
 
 ```json
@@ -114,9 +116,9 @@ Respuesta 200, con los mismos avisos que el bot (`validar_lluvia` y `avisos_lluv
 | mm negativos | Los mm no pueden ser negativos. |
 | Más de 1000 mm | No puede haber más de 1000 mm en una lluvia. |
 
-### `POST /api/lluvias` · implementado
+### `POST /api/lluvias` · implementado (falta la clave contra duplicados, propuesta)
 
-El mismo cuerpo. Respuesta 201 con la lluvia guardada, en el mismo formato que un elemento de la lista. Llama a `cargar_lluvia` dentro de una transacción con origen `panel`.
+El mismo cuerpo, con `Idempotency-Key`. Respuesta 201 con la lluvia guardada, en el mismo formato que un elemento de la lista. Llama a `cargar_lluvia` dentro de una transacción con origen `panel`.
 
 ### `POST /api/lluvias/{id}/anular` · implementado
 
@@ -126,7 +128,11 @@ El mismo cuerpo. Respuesta 201 con la lluvia guardada, en el mismo formato que u
 
 `motivo` es opcional (si no hay, va `null`, nunca texto vacío). Respuesta 204. Llama a `anular_lluvia`. Errores: 404 "La lluvia no existe o ya está anulada.", 403 `sin_permiso` "Solo podés anular las lluvias que cargaste vos.", 422 "El motivo tiene que ser un texto.".
 
-### Pendiente de definir
+### Pendiente
 
-- **Duplicados en el panel (RNF-01).** RB-02 cubre al bot con el id del mensaje; el panel no tiene equivalente si se corta la señal después de que el backend guardó. Propuesta a consultar: un encabezado `Idempotency-Key` (UUID por envío).
 - **Origen "administrador" (RF-42).** Cómo se muestra en las listas (`origen`), con la pantalla del administrador.
+- **"Olvidé mi contraseña" (RNF-19).** Va con la pantalla de cuenta (pantalla 7): enlace en la pantalla de entrar y pantalla de contraseña nueva, con Supabase Auth. Necesita el correo propio (SMTP) para usarse con productores; en el piloto el administrador puede resetear contraseñas a mano.
+
+### Calendario de lluvias
+
+El calendario de la pantalla de lluvias pide un mes entero con el mismo `GET /api/lluvias?desde=<primer día>&hasta=<último día>` y suma los mm de cada día en el panel. No necesita un endpoint nuevo.

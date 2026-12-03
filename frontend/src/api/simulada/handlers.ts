@@ -147,6 +147,13 @@ export const handlers = [
   http.post("*/api/lluvias", async ({ request }) => {
     const u = quien(request);
     if (u instanceof Response) return u;
+    // Clave contra duplicados: si ya se usó, no se carga de nuevo y se responde lo mismo que la primera vez.
+    const clave = request.headers.get("Idempotency-Key");
+    const yaCargada = clave ? estado.claves[`${u.id}:${clave}`] : undefined;
+    if (yaCargada) {
+      const l = estado.lluvias.find((x) => x.id === yaCargada)!;
+      return HttpResponse.json(aLluvia(l, u), { status: 201 });
+    }
     const v = validarLluvia(await leerCuerpo(request));
     if (v instanceof Response) return v;
     const nueva: LluviaSim = {
@@ -154,6 +161,7 @@ export const handlers = [
       creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
     };
     estado.lluvias.push(nueva);
+    if (clave) estado.claves[`${u.id}:${clave}`] = nueva.id;
     return HttpResponse.json(aLluvia(nueva, u), { status: 201 });
   }),
 
