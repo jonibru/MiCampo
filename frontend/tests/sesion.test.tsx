@@ -1,6 +1,6 @@
 // Entrar, salir y acceso: rol por membresía (RF-28), baja que corta el acceso en el momento y caché que no
 // sobrevive a la sesión (RB-18, HU-08).
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
@@ -40,7 +40,7 @@ describe("entrar", () => {
 describe("acceso", () => {
   it("un usuario dado de baja no ve datos: le dice que su acceso se cortó y puede salir", async () => {
     const { usuario } = abrir("baja");
-    expect(await screen.findByText("Tu acceso a este establecimiento fue dado de baja.")).toBeInTheDocument();
+    expect(await screen.findByText("Tu usuario no tiene acceso a ningún establecimiento.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Lluvias" })).not.toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Salir" }));
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe("acceso", () => {
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     // Pasa a la pantalla de acceso cortado: no quedan a la vista ni el formulario ni las lluvias.
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Lluvias" })).not.toBeInTheDocument());
-    expect(screen.getByText("Tu acceso a este establecimiento fue dado de baja.")).toBeInTheDocument();
+    expect(screen.getByText("Tu usuario no tiene acceso a ningún establecimiento.")).toBeInTheDocument();
     expect(screen.queryByText(/Total:/)).not.toBeInTheDocument();
     expect(estadoSimulada().lluvias).toHaveLength(3);
   });
@@ -68,6 +68,26 @@ describe("acceso", () => {
     await consultas.invalidateQueries({ queryKey: ["lluvias"] });
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeInTheDocument();
     expect(consultas.getQueryCache().getAll()).toHaveLength(0);
+  });
+});
+
+describe("otra cuenta en el mismo navegador (RNF-16, RB-18)", () => {
+  it("si en otra pestaña entra otra persona, se borra lo guardado y no queda ni lo escrito en el formulario", async () => {
+    const { usuario, consultas, auth } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+    expect(screen.getByText("Dueño")).toBeInTheDocument();
+    await usuario.type(screen.getByLabelText("Milímetros"), "33");
+
+    // Supabase avisa el cambio de sesión a todas las pestañas: acá, el login de otra cuenta sin haber salido.
+    await act(() => auth.entrar("encargado@prueba.com", "una-clave-larga"));
+
+    expect(await screen.findByText("Encargado")).toBeInTheDocument();
+    expect(screen.queryByText("Dueño")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Milímetros")).toHaveValue("");
+    await screen.findByText("Total: 77,5 mm");
+    // Lo que queda guardado es solo lo pedido con la sesión nueva.
+    const yo = consultas.getQueryData<{ rol: string }>(["yo"]);
+    expect(yo?.rol).toBe("encargado");
   });
 });
 

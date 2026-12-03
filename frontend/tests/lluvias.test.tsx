@@ -62,7 +62,29 @@ describe("ver lluvias", () => {
   });
 });
 
+describe("datos que pueden faltar", () => {
+  it("si el backend no manda el nombre de quien cargó, dice 'otra persona'", async () => {
+    servidor.use(http.get("*/api/lluvias", () => HttpResponse.json({
+      desde: "2026-11-03", hasta: HOY, total_mm: "5.0",
+      lluvias: [{ id: "x", fecha: HOY, mm: "5.0", origen: "bot", creado_por: { id: "otro", nombre: null },
+        creado_en: "2026-12-03T10:00:00-03:00", puede_anular: false }],
+    })));
+    abrir("encargado");
+    expect(await screen.findByText("otra persona · por WhatsApp")).toBeInTheDocument();
+  });
+});
+
 describe("cargar una lluvia", () => {
+  it("'1.000' es ambiguo (¿mil o uno?): pide aclararlo y no manda nada", async () => {
+    const posts = contarPedidos("POST", /^\/api\/lluvias/);
+    const { usuario } = abrir("dueno");
+    await screen.findByText(/Total:/);
+    await usuario.type(screen.getByLabelText("Milímetros"), "1.000");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(screen.getByText("¿1.000 son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.")).toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+  });
+
   it("guarda fecha y mm, avisa que quedó y actualiza la lista y el total", async () => {
     const posts = contarPedidos("POST", /^\/api\/lluvias$/);
     const { usuario } = abrir("dueno");
@@ -172,14 +194,14 @@ describe("cargar una lluvia", () => {
     expect(estadoSimulada().lluvias).toHaveLength(4);
   });
 
-  it("si se corta la señal al guardar, lo dice y no reintenta solo (una carga nunca se duplica)", async () => {
+  it("si se corta la señal al guardar, avisa que puede haber quedado y no reintenta solo (una carga nunca se duplica)", async () => {
     const posts = contarPedidos("POST", /^\/api\/lluvias$/);
     servidor.use(http.post("*/api/lluvias", () => HttpResponse.error()));
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total:/);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
-    expect(await screen.findByText("No hay conexión. Revisá la señal y probá de nuevo.")).toBeInTheDocument();
+    expect(await screen.findByText("No sabemos si se guardó: se cortó la conexión. Fijate en la lista antes de volver a cargarla.")).toBeInTheDocument();
     expect(posts).toHaveLength(1);
     // Lo escrito queda, para volver a intentar.
     expect(screen.getByLabelText("Milímetros")).toHaveValue("8");
@@ -236,12 +258,12 @@ describe("anular una lluvia (RN-09)", () => {
 
   it("si el backend rechaza la anulación, muestra por qué y no cierra", async () => {
     servidor.use(http.post("*/api/lluvias/:id/anular", () =>
-      HttpResponse.json({ error: "sin_permiso", mensaje: "Solo podés anular las cargas que hiciste vos." }, { status: 403 })));
+      HttpResponse.json({ error: "sin_permiso", mensaje: "Solo podés anular las lluvias que cargaste vos." }, { status: 403 })));
     const { usuario } = abrir("encargado");
     await screen.findByText("Total: 77,5 mm");
     await usuario.click(screen.getByRole("button", { name: /Anular 12,5 mm/ }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
-    expect(await within(screen.getByRole("dialog")).findByText("Solo podés anular las cargas que hiciste vos.")).toBeInTheDocument();
+    expect(await within(screen.getByRole("dialog")).findByText("Solo podés anular las lluvias que cargaste vos.")).toBeInTheDocument();
     await waitFor(() => expect(estadoSimulada().lluvias.every((l) => l.anulada_en === null)).toBe(true));
   });
 });
