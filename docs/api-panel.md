@@ -113,3 +113,9 @@ El mismo cuerpo. Respuesta 201 con la lluvia guardada, en el mismo formato que u
 ```
 
 `motivo` es opcional (si no hay, va `null`, nunca texto vacío). Respuesta 204. Llama a `anular_lluvia`. Errores: 404 si no existe o ya está anulada, 403 `sin_permiso` si un encargado intenta anular una ajena.
+
+### Notas para el backend (lluvias)
+
+- **Avisos compartidos.** El texto "Ojo: ese día ya hay X mm cargados." hoy se arma en `bot/cargas/lluvia.py`. Para que bot y panel den el mismo aviso, conviene que salga de una función de `operaciones/lluvias.py` (por ejemplo `revisar_lluvia(conn, fecha, mm, hoy) -> (fecha, mm, avisos)`) que usen los dos.
+- **Errores de formato.** Si falta un campo o no tiene el tipo esperado, FastAPI responde 422 con su propio formato. El backend tiene que traducirlo al cuerpo común (`error: "validacion"`, `mensaje` en castellano, `campo`). Por ejemplo, sin fecha: `"Falta la fecha de la lluvia."` con `campo: "fecha"`.
+- **`anular_lluvia`** hoy levanta `ErrorValidacion` si no existe o ya está anulada; el endpoint lo responde como 404 `no_existe`. Si un encargado anula una ajena, la base lo rechaza (`app.reglas_carga`) y el endpoint lo responde como 403 `sin_permiso`.

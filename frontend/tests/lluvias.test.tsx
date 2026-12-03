@@ -1,0 +1,247 @@
+// Pantalla de lluvias (RF-35): cargar, ver con total y anular (RN-09), con las mismas validaciones y avisos que el bot.
+import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+import { estadoSimulada } from "../src/api/simulada/handlers";
+import { abrir } from "./abrir";
+import { HOY, servidor } from "./preparar";
+
+// Estado inicial de la simulada (estado.ts), con hoy = 3/12/2026:
+//   ayer (2/12)  25 mm   por WhatsApp, Juan (dueño)
+//   27/11        12,5 mm en el panel, Pedro (encargado)
+//   13/11        40 mm   por WhatsApp, Juan
+// Total de los últimos 30 días: 77,5 mm.
+
+function lista() {
+  return screen.getByRole("list", { name: "Lluvias cargadas" });
+}
+
+function contarPedidos(metodo: string, ruta: RegExp) {
+  const pedidos: Request[] = [];
+  servidor.events.on("request:start", ({ request }) => {
+    if (request.method === metodo && ruta.test(new URL(request.url).pathname)) pedidos.push(request.clone());
+  });
+  return pedidos;
+}
+
+describe("ver lluvias", () => {
+  it("muestra las de los últimos 30 días con su total, quién las cargó y por dónde", async () => {
+    abrir("dueno");
+    expect(await screen.findByText("Total: 77,5 mm")).toBeInTheDocument();
+    const items = within(lista()).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("25 mm · ayer");
+    expect(items[0]).toHaveTextContent("Juan Pérez · por WhatsApp");
+    expect(items[1]).toHaveTextContent("12,5 mm · vie 27/11");
+    expect(items[1]).toHaveTextContent("Pedro Gómez · en el panel");
+  });
+
+  it("cambia el período: 1 año incluye las viejas", async () => {
+    estadoSimulada().lluvias.push({
+      id: "vieja", fecha: "2026-06-10", decimos: 100, origen: "panel", creado_por: "u-dueno",
+      creado_en: "2026-06-10T10:00:00-03:00", anulada_en: null, anulada_por: null, motivo_anulacion: null,
+    });
+    const { usuario } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+    await usuario.click(screen.getByRole("button", { name: "1 año" }));
+    expect(await screen.findByText("Total: 87,5 mm")).toBeInTheDocument();
+  });
+
+  it("con fechas elegidas sin lluvias, lo dice", async () => {
+    const { usuario } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+    await usuario.click(screen.getByRole("button", { name: "Elegir fechas" }));
+    const desde = screen.getByLabelText("Desde");
+    await usuario.clear(desde);
+    await usuario.type(desde, "2026-01-01");
+    const hasta = screen.getByLabelText("Hasta");
+    await usuario.clear(hasta);
+    await usuario.type(hasta, "2026-01-31");
+    expect(await screen.findByText("No hay lluvias cargadas en estas fechas.")).toBeInTheDocument();
+    expect(screen.getByText("Total: 0 mm")).toBeInTheDocument();
+  });
+});
+
+describe("cargar una lluvia", () => {
+  it("guarda fecha y mm, avisa que quedó y actualiza la lista y el total", async () => {
+    const posts = contarPedidos("POST", /^\/api\/lluvias$/);
+    const { usuario } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+
+    await usuario.type(screen.getByLabelText("Milímetros"), "12,5");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+
+    expect(await screen.findByText("Listo: 12,5 mm el jue 3/12.")).toBeInTheDocument();
+    expect(await screen.findByText("Total: 90 mm")).toBeInTheDocument();
+    expect(within(lista()).getAllByRole("listitem")[0]).toHaveTextContent("12,5 mm · hoy");
+    expect(screen.getByLabelText("Milímetros")).toHaveValue("");
+
+    // Viaja como texto con punto decimal, nunca como número de coma flotante.
+    expect(posts).toHaveLength(1);
+    expect(await posts[0].json()).toEqual({ fecha: HOY, mm: "12.5" });
+    const guardada = estadoSimulada().lluvias.at(-1)!;
+    expect(guardada).toMatchObject({ fecha: HOY, decimos: 125, origen: "panel", creado_por: "u-dueno" });
+  });
+
+  it("la fecha arranca en hoy; Ayer la cambia de un toque", async () => {
+    const { usuario } = abrir("encargado");
+    await screen.findByText(/Total:/);
+    expect(screen.getByLabelText("Fecha de la lluvia")).toHaveValue(HOY);
+    expect(screen.getByRole("button", { name: "Hoy" })).toHaveAttribute("aria-pressed", "true");
+    await usuario.click(screen.getByRole("button", { name: "Ayer" }));
+    expect(screen.getByLabelText("Fecha de la lluvia")).toHaveValue("2026-12-02");
+    expect(screen.getByLabelText("Fecha de la lluvia")).toHaveAttribute("max", HOY);
+  });
+
+  it("si ese día ya hay mm cargados, avisa como el bot y deja corregir sin guardar", async () => {
+    const { usuario } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+    await usuario.click(screen.getByRole("button", { name: "Ayer" }));
+    await usuario.type(screen.getByLabelText("Milímetros"), "25");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+
+    expect(await screen.findByText("Ojo: ese día ya hay 25 mm cargados.")).toBeInTheDocument();
+    expect(screen.getByText("¿Guardás 25 mm el mié 2/12 igual?")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Corregir" }));
+
+    expect(screen.queryByText(/ya hay 25 mm/)).not.toBeInTheDocument();
+    expect(estadoSimulada().lluvias).toHaveLength(3);
+    expect(screen.getByLabelText("Milímetros")).toHaveValue("25");
+  });
+
+  it("con el aviso, Guardar igual la guarda", async () => {
+    const { usuario } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+    await usuario.click(screen.getByRole("button", { name: "Ayer" }));
+    await usuario.type(screen.getByLabelText("Milímetros"), "5");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    await usuario.click(await screen.findByRole("button", { name: "Guardar igual" }));
+
+    expect(await screen.findByText("Listo: 5 mm el mié 2/12.")).toBeInTheDocument();
+    expect(estadoSimulada().lluvias).toHaveLength(4);
+  });
+
+  it("sin mm, pide el dato sin mandar nada", async () => {
+    const pedidos = contarPedidos("POST", /^\/api\/lluvias/);
+    const { usuario } = abrir("dueno");
+    await screen.findByText(/Total:/);
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(screen.getByText("Escribí los mm, por ejemplo 25 o 12,5.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Milímetros")).toHaveAttribute("aria-invalid", "true");
+    await usuario.type(screen.getByLabelText("Milímetros"), "mucho");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(screen.getByText("Escribí los mm, por ejemplo 25 o 12,5.")).toBeInTheDocument();
+    expect(pedidos).toHaveLength(0);
+  });
+
+  it.each([
+    ["-3", "Los mm no pueden ser negativos."],
+    ["1000,1", "No puede haber más de 1000 mm en una lluvia."],
+  ])("los mm %s los rechaza el backend y el error queda en el campo", async (mm, mensaje) => {
+    const { usuario } = abrir("dueno");
+    await screen.findByText(/Total:/);
+    await usuario.type(screen.getByLabelText("Milímetros"), mm);
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(await screen.findByText(mensaje)).toBeInTheDocument();
+    expect(screen.getByLabelText("Milímetros")).toHaveAttribute("aria-invalid", "true");
+    expect(estadoSimulada().lluvias).toHaveLength(3);
+  });
+
+  it("una fecha futura la rechaza el backend y el error queda en la fecha", async () => {
+    const { usuario } = abrir("dueno");
+    await screen.findByText(/Total:/);
+    const fecha = screen.getByLabelText("Fecha de la lluvia");
+    await usuario.clear(fecha);
+    await usuario.type(fecha, "2026-12-04");
+    await usuario.type(screen.getByLabelText("Milímetros"), "10");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(await screen.findByText("La fecha de la lluvia no puede ser futura.")).toBeInTheDocument();
+    expect(fecha).toHaveAttribute("aria-invalid", "true");
+    expect(estadoSimulada().lluvias).toHaveLength(3);
+  });
+
+  it("dos toques seguidos en Guardar cargan una sola lluvia (RNF-01)", async () => {
+    const posts = contarPedidos("POST", /^\/api\/lluvias$/);
+    const { usuario } = abrir("dueno");
+    await screen.findByText(/Total:/);
+    await usuario.type(screen.getByLabelText("Milímetros"), "8");
+    const boton = screen.getByRole("button", { name: "Guardar lluvia" });
+    await usuario.dblClick(boton);
+    await screen.findByText("Listo: 8 mm el jue 3/12.");
+    expect(posts).toHaveLength(1);
+    expect(estadoSimulada().lluvias).toHaveLength(4);
+  });
+
+  it("si se corta la señal al guardar, lo dice y no reintenta solo (una carga nunca se duplica)", async () => {
+    const posts = contarPedidos("POST", /^\/api\/lluvias$/);
+    servidor.use(http.post("*/api/lluvias", () => HttpResponse.error()));
+    const { usuario } = abrir("dueno");
+    await screen.findByText(/Total:/);
+    await usuario.type(screen.getByLabelText("Milímetros"), "8");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(await screen.findByText("No hay conexión. Revisá la señal y probá de nuevo.")).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+    // Lo escrito queda, para volver a intentar.
+    expect(screen.getByLabelText("Milímetros")).toHaveValue("8");
+  });
+});
+
+describe("anular una lluvia (RN-09)", () => {
+  it("el dueño anula cualquiera; no se borra: queda anulada con quién y el motivo", async () => {
+    const { usuario } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+    await usuario.click(screen.getByRole("button", { name: "Anular 12,5 mm del vie 27/11" }));
+
+    const dialogo = screen.getByRole("dialog", { name: "¿Anular 12,5 mm del vie 27/11?" });
+    await usuario.type(within(dialogo).getByLabelText("Motivo (opcional)"), "Estaba repetida");
+    await usuario.click(within(dialogo).getByRole("button", { name: "Anular" }));
+
+    expect(await screen.findByText("Total: 65 mm")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(lista()).getAllByRole("listitem")).toHaveLength(2);
+    const anulada = estadoSimulada().lluvias.find((l) => l.decimos === 125)!;
+    expect(anulada).toMatchObject({ anulada_por: "u-dueno", motivo_anulacion: "Estaba repetida" });
+    expect(estadoSimulada().lluvias).toHaveLength(3);
+  });
+
+  it("un motivo en blanco va nulo, nunca vacío", async () => {
+    const posts = contarPedidos("POST", /\/anular$/);
+    const { usuario } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    const dialogo = screen.getByRole("dialog");
+    await usuario.type(within(dialogo).getByLabelText("Motivo (opcional)"), "   ");
+    await usuario.click(within(dialogo).getByRole("button", { name: "Anular" }));
+    await screen.findByText("Total: 52,5 mm");
+    expect(await posts[0].json()).toEqual({ motivo: null });
+  });
+
+  it("Volver cierra sin anular", async () => {
+    const { usuario } = abrir("dueno");
+    await screen.findByText("Total: 77,5 mm");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Volver" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(estadoSimulada().lluvias.every((l) => l.anulada_en === null)).toBe(true);
+  });
+
+  it("el encargado solo puede anular las suyas", async () => {
+    abrir("encargado");
+    await screen.findByText("Total: 77,5 mm");
+    const items = within(lista()).getAllByRole("listitem");
+    expect(within(items[0]).queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument(); // de Juan
+    expect(within(items[1]).getByRole("button", { name: /Anular/ })).toBeInTheDocument(); // suya
+    expect(within(items[2]).queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument(); // de Juan
+  });
+
+  it("si el backend rechaza la anulación, muestra por qué y no cierra", async () => {
+    servidor.use(http.post("*/api/lluvias/:id/anular", () =>
+      HttpResponse.json({ error: "sin_permiso", mensaje: "Solo podés anular las cargas que hiciste vos." }, { status: 403 })));
+    const { usuario } = abrir("encargado");
+    await screen.findByText("Total: 77,5 mm");
+    await usuario.click(screen.getByRole("button", { name: /Anular 12,5 mm/ }));
+    await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
+    expect(await within(screen.getByRole("dialog")).findByText("Solo podés anular las cargas que hiciste vos.")).toBeInTheDocument();
+    await waitFor(() => expect(estadoSimulada().lluvias.every((l) => l.anulada_en === null)).toBe(true));
+  });
+});
