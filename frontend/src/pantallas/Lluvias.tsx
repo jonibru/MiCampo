@@ -4,7 +4,7 @@ import { ErrorApi } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo } from "../ui/comunes";
 import { fechaCorta, fechaRelativa, hoy, sumarDias } from "../util/fechas";
-import { formatearMm, normalizarNumero } from "../util/numeros";
+import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
 
 // Lluvias (RF-35): cargar fecha y mm, ver las de un período con su total y anular (RN-09).
 
@@ -23,10 +23,26 @@ type Errores = { fecha?: string; mm?: string; general?: string };
 function FormLluvia() {
   const hoyAr = hoy();
   const ayer = sumarDias(hoyAr, -1);
-  const [fecha, setFecha] = useState(hoyAr);
-  const [mm, setMm] = useState("");
+  // null = "hoy", que se calcula al guardar: si la pantalla queda abierta y pasa la medianoche, sigue siendo hoy (RB-25).
+  const [fechaElegida, setFechaElegida] = useState<string | null>(null);
+  const fecha = fechaElegida ?? hoyAr;
+  const [mm, setMmTexto] = useState("");
   const [errores, setErrores] = useState<Errores>({});
   const [avisos, setAvisos] = useState<{ datos: DatosLluvia; avisos: string[] } | null>(null);
+  // Cada cambio en un campo invalida la revisión en curso o el aviso a la vista: lo que se guarda es lo que se ve.
+  const version = useRef(0);
+  function editar() {
+    version.current++;
+    setAvisos(null);
+  }
+  const setFecha = (f: string | null) => {
+    editar();
+    setFechaElegida(f);
+  };
+  const setMm = (t: string) => {
+    editar();
+    setMmTexto(t);
+  };
   const [listo, setListo] = useState<string | null>(null);
   const revisar = useRevisarLluvia();
   const cargar = useCargarLluvia();
@@ -48,7 +64,6 @@ function FormLluvia() {
       const l = await cargar.mutateAsync(datos);
       setListo(`Listo: ${formatearMm(l.mm)} mm el ${fechaCorta(l.fecha)}.`);
       setMm("");
-      setAvisos(null);
     } catch (err) {
       setAvisos(null);
       mostrarError(err);
@@ -70,12 +85,16 @@ function FormLluvia() {
     void unaVez(async () => {
       setListo(null);
       setErrores({});
+      const f = fechaElegida ?? hoy();
       const mmNormal = normalizarNumero(mm);
-      if (!fecha) return setErrores({ fecha: "Elegí la fecha de la lluvia." });
+      if (!f) return setErrores({ fecha: "Elegí la fecha de la lluvia." });
+      if (esAmbiguo(mm)) return setErrores({ mm: `¿${mm.trim()} son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.` });
       if (mmNormal === null) return setErrores({ mm: "Escribí los mm, por ejemplo 25 o 12,5." });
+      const v = version.current;
       try {
         // Mismas validaciones y avisos que el bot: primero se revisa; si hay avisos, la persona decide.
-        const r = await revisar.mutateAsync({ fecha, mm: mmNormal });
+        const r = await revisar.mutateAsync({ fecha: f, mm: mmNormal });
+        if (version.current !== v) return; // la persona cambió algo mientras se revisaba: no se guarda lo viejo
         if (r.avisos.length) setAvisos({ datos: { fecha: r.fecha, mm: r.mm }, avisos: r.avisos });
         else await guardar({ fecha: r.fecha, mm: r.mm });
       } catch (err) {
@@ -93,7 +112,7 @@ function FormLluvia() {
         <fieldset>
           <legend>Fecha</legend>
           <div className="opciones" style={{ marginBottom: "0.5rem" }}>
-            <button type="button" className={`boton boton--chico${fecha === hoyAr ? " boton--elegido" : ""}`} aria-pressed={fecha === hoyAr} onClick={() => setFecha(hoyAr)}>Hoy</button>
+            <button type="button" className={`boton boton--chico${fecha === hoyAr ? " boton--elegido" : ""}`} aria-pressed={fecha === hoyAr} onClick={() => setFecha(null)}>Hoy</button>
             <button type="button" className={`boton boton--chico${fecha === ayer ? " boton--elegido" : ""}`} aria-pressed={fecha === ayer} onClick={() => setFecha(ayer)}>Ayer</button>
           </div>
           <label htmlFor="lluvia-fecha" className="solo-lector">Fecha de la lluvia</label>
@@ -146,7 +165,11 @@ function ListaDeLluvias() {
 
   const desde = periodo === "elegir" ? desdeElegido : sumarDias(hoyAr, -Number(periodo));
   const hasta = periodo === "elegir" ? hastaElegido : hoyAr;
-  const consulta = useLluvias(desde, hasta);
+  // Con fechas elegidas incompletas o al revés no se pide nada: se dice qué falta (el backend rechazaría igual).
+  const problemaRango =
+    !desde || !hasta ? "Elegí las dos fechas." :
+    desde > hasta ? "La fecha desde no puede ser posterior a la fecha hasta." : null;
+  const consulta = useLluvias(desde, hasta, problemaRango === null);
 
   const opcion = (valor: Periodo, texto: string) => (
     <button type="button" className={`boton boton--chico${periodo === valor ? " boton--elegido" : ""}`} aria-pressed={periodo === valor} onClick={() => setPeriodo(valor)}>
@@ -175,7 +198,9 @@ function ListaDeLluvias() {
         </div>
       )}
 
-      {consulta.isPending ? (
+      {problemaRango ? (
+        <Aviso tipo="atencion">{problemaRango}</Aviso>
+      ) : consulta.isPending ? (
         <Cargando />
       ) : consulta.isError ? (
         <Aviso tipo="error">
@@ -193,7 +218,7 @@ function ListaDeLluvias() {
                 <li key={l.id} className="lista__item">
                   <div>
                     <div className="lista__principal">{formatearMm(l.mm)} mm · {fechaRelativa(l.fecha)}</div>
-                    <div className="lista__secundario">{l.creado_por.nombre} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
+                    <div className="lista__secundario">{l.creado_por.nombre ?? "otra persona"} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
                   </div>
                   {l.puede_anular && (
                     <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAAnular(l)}
@@ -232,7 +257,7 @@ function DialogoAnular({ lluvia, alCerrar }: { lluvia: Lluvia; alCerrar: () => v
   }
 
   return (
-    <Dialogo titulo={`¿Anular ${formatearMm(lluvia.mm)} mm del ${fechaCorta(lluvia.fecha)}?`} alCerrar={alCerrar}>
+    <Dialogo titulo={`¿Anular ${formatearMm(lluvia.mm)} mm del ${fechaCorta(lluvia.fecha)}?`} alCerrar={alCerrar} bloqueado={anular.isPending}>
       <p className="suave">No se borra: queda registrada como anulada, con quién y cuándo.</p>
       {anular.isError && <Aviso tipo="error">{anular.error.message}</Aviso>}
       <div className="campo">

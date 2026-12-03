@@ -14,7 +14,8 @@ export interface Yo {
 
 export interface Persona {
   id: string;
-  nombre: string;
+  /** Puede venir null: la base no siempre deja ver el nombre (contrato). */
+  nombre: string | null;
 }
 
 export interface Lluvia {

@@ -11,11 +11,22 @@ const DECIMAL = /^-?\d+(\.\d+)?$/;
 export function normalizarNumero(texto: string): string | null {
   let t = texto.trim().replace(/\s+/g, "");
   if (t === "") return null;
+  // "1.000" o "1.500": el panel muestra así los miles, pero el bot y el backend toman el punto como decimal. Es
+  // ambiguo, así que se rechaza: nunca se guarda en silencio otro número del que la persona quiso decir.
+  if (esAmbiguo(t)) return null;
   // Con coma decimal, los puntos son de miles ("1.234,5"); sin coma, el punto es decimal.
-  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  if (t.includes(",")) {
+    if (t.includes(".") && !/^-?\d{1,3}(\.\d{3})+,\d*$/.test(t)) return null;
+    t = t.replace(/\./g, "").replace(",", ".");
+  }
   if (t.startsWith(".")) t = "0" + t;
   if (t.startsWith("-.")) t = "-0" + t.slice(1);
   return DECIMAL.test(t) ? t : null;
+}
+
+/** Punto seguido de exactamente 3 cifras, sin coma ("1.000", "12.500", "1.234.567"): ¿miles o decimales? */
+export function esAmbiguo(texto: string): boolean {
+  return /^-?\d{1,3}(\.\d{3})+$/.test(texto.trim().replace(/\s+/g, ""));
 }
 
 /** "1234.5" → "1.234,5". Formato argentino, sin pasar por number. */
@@ -29,5 +40,6 @@ export function formatearNumero(texto: string): string {
 
 /** Los mm sin ",0" de más: "25.0" → "25", "12.5" → "12,5". */
 export function formatearMm(texto: string): string {
-  return formatearNumero(texto.replace(/\.0+$/, ""));
+  const t = texto.replace(/\.0+$/, "");
+  return formatearNumero(t === "-0" ? "0" : t);
 }
