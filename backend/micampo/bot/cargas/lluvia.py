@@ -14,7 +14,7 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
-from micampo.operaciones.lluvias import cargar_lluvia, mm_cargados_el, normalizar_mm, validar_lluvia
+from micampo.operaciones.lluvias import avisos_lluvia, cargar_lluvia, normalizar_mm, validar_lluvia
 
 _NUMERO = re.compile(r"^\s*(?:fueron|son|cayeron|llovieron|llovio)?\s*(\d+(?:[.,]\d+)?)\s*(?:mm|milimetros?|milímetros?)?\s*$",
                      re.IGNORECASE)
@@ -73,12 +73,8 @@ class Lluvia:
         try:
             validar_lluvia(fecha, datos["mm"], hoy)
         except ErrorValidacion as e:
-            return Revision(falta="fecha" if "fecha" in str(e) else "mm", error=str(e))
-        avisos = []
-        ya = mm_cargados_el(conn, fecha)
-        if ya is not None:
-            avisos.append(f"Ojo: ese día ya hay {_fmt_mm(str(ya))} mm cargados.")
-        return Revision(avisos=avisos)
+            return Revision(falta=e.campo or "mm", error=str(e))
+        return Revision(avisos=avisos_lluvia(conn, fecha))
 
     def pregunta(self, datos: dict, revision: Revision) -> str:
         if revision.falta == "fecha":

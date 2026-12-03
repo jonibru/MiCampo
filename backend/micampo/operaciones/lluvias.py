@@ -52,6 +52,17 @@ def mm_cargados_el(conn: psycopg.Connection, fecha: date) -> Decimal | None:
     ).fetchone()[0]
 
 
+def formatear_mm(valor) -> str:
+    """Para mostrar: 20 → "20", 12.5 → "12,5"."""
+    return f"{Decimal(valor):.1f}".removesuffix(".0").replace(".", ",")
+
+
+def avisos_lluvia(conn: psycopg.Connection, fecha: date) -> list[str]:
+    """Avisos que no frenan la carga, los mismos en el bot y en el panel: ese día ya hay lluvia cargada."""
+    ya = mm_cargados_el(conn, fecha)
+    return [] if ya is None else [f"Ojo: ese día ya hay {formatear_mm(ya)} mm cargados."]
+
+
 @dataclass(frozen=True)
 class ResumenLluvia:
     desde: date

@@ -1,0 +1,169 @@
+"""Endpoints del panel (contrato: docs/api-panel.md). Usan las mismas operaciones y validaciones que el bot.
+
+Cada pedido: token de Supabase → usuario → establecimiento de su membresía → una transacción con origen "panel"
+→ la operación. Los números NUMERIC viajan como texto; las fechas, como AAAA-MM-DD en hora de Argentina.
+"""
+import re
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Body, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from psycopg_pool import ConnectionPool
+
+from micampo.fechas import ZONA, fecha_local
+from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
+from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, cargar_lluvia, listar_lluvias,
+                                         obtener_lluvia, validar_lluvia)
+from micampo.panel.auth import VerificadorTokens
+from micampo.panel.sesion import ErrorApi, abrir_sesion
+
+DIAS_POR_DEFECTO = 30
+_FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _error(estado: int, error: str, mensaje: str, campo: str | None = None) -> JSONResponse:
+    return JSONResponse({"error": error, "mensaje": mensaje, "campo": campo}, status_code=estado)
+
+
+def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens, reloj: Callable[[], datetime]) -> None:
+    rutas = APIRouter(prefix="/api")
+
+    def sesion(request: Request):
+        encabezado = request.headers.get("authorization", "")
+        token = encabezado[7:].strip() if encabezado[:7].lower() == "bearer " else None
+        return abrir_sesion(pool, verificador.auth_user_id(token))
+
+    def hoy() -> date:
+        return fecha_local(reloj())
+
+    # Sesión ---------------------------------------------------------------------------------------------------------
+
+    @rutas.get("/yo")
+    def yo(request: Request):
+        with sesion(request) as (_conn, s):
+            return {
+                "usuario": {"id": str(s.usuario), "nombre": s.nombre},
+                "establecimiento": {"id": str(s.establecimiento), "nombre": s.establecimiento_nombre},
+                "rol": s.rol,
+                "visibilidad": s.visibilidad,
+                "es_administrador": s.es_administrador,
+            }
+
+    # Lluvias (RF-35) ------------------------------------------------------------------------------------------------
+
+    @rutas.get("/lluvias")
+    def lluvias(request: Request, desde: str | None = None, hasta: str | None = None):
+        with sesion(request) as (conn, _s):
+            h = _fecha(hasta, "hasta") if hasta else hoy()
+            d = _fecha(desde, "desde") if desde else h - timedelta(days=DIAS_POR_DEFECTO)
+            if d > h:
+                raise ErrorValidacion("La fecha desde no puede ser posterior a la fecha hasta.", "desde")
+            lista = listar_lluvias(conn, d, h)
+            return {
+                "desde": d.isoformat(),
+                "hasta": h.isoformat(),
+                "total_mm": str(sum((l.mm for l in lista), Decimal("0.0"))),
+                "lluvias": [_lluvia(l) for l in lista],
+            }
+
+    @rutas.post("/lluvias/revisar")
+    def revisar_lluvia(request: Request, cuerpo: Any = Body(None)):
+        with sesion(request) as (conn, _s):
+            fecha, mm = _datos_lluvia(cuerpo)
+            mm = validar_lluvia(fecha, mm, hoy())
+            return {"fecha": fecha.isoformat(), "mm": str(mm), "avisos": avisos_lluvia(conn, fecha)}
+
+    @rutas.post("/lluvias", status_code=201)
+    def guardar_lluvia(request: Request, cuerpo: Any = Body(None)):
+        with sesion(request) as (conn, _s):
+            fecha, mm = _datos_lluvia(cuerpo)
+            return _lluvia(obtener_lluvia(conn, cargar_lluvia(conn, fecha, mm, hoy())))
+
+    @rutas.post("/lluvias/{lluvia_id}/anular", status_code=204)
+    def anular(request: Request, lluvia_id: str, cuerpo: Any = Body(None)):
+        with sesion(request) as (conn, _s):
+            motivo = _objeto(cuerpo, opcional=True).get("motivo")
+            if motivo is not None and not isinstance(motivo, str):
+                raise ErrorValidacion("El motivo tiene que ser un texto.", "motivo")
+            anular_lluvia(conn, _uuid(lluvia_id), motivo)
+        return Response(status_code=204)
+
+    app.include_router(rutas)
+
+    # Errores, siempre con el mismo cuerpo -----------------------------------------------------------------------
+
+    @app.exception_handler(ErrorApi)
+    def _error_api(_r, e: ErrorApi):
+        return _error(e.estado, e.error, e.mensaje, e.campo)
+
+    @app.exception_handler(NoExiste)
+    def _no_existe(_r, e: NoExiste):
+        return _error(404, "no_existe", str(e))
+
+    @app.exception_handler(ErrorValidacion)
+    def _validacion(_r, e: ErrorValidacion):
+        return _error(422, "validacion", str(e), e.campo)
+
+    @app.exception_handler(SinPermiso)
+    def _sin_permiso(_r, e: SinPermiso):
+        return _error(403, "sin_permiso", str(e))
+
+    @app.exception_handler(RequestValidationError)
+    def _pedido_invalido(_r, _e):
+        return _error(422, "validacion", "El pedido no es válido.")
+
+
+# Conversión de datos ----------------------------------------------------------------------------------------------
+
+def _lluvia(l: LluviaCargada) -> dict:
+    return {
+        "id": str(l.id),
+        "fecha": l.fecha.isoformat(),
+        "mm": str(l.mm),
+        "origen": l.origen,
+        "creado_por": {"id": str(l.creado_por), "nombre": l.creado_por_nombre},
+        "creado_en": l.creado_en.astimezone(ZONA).isoformat(timespec="seconds"),
+        "puede_anular": l.puede_anular,
+    }
+
+
+def _objeto(cuerpo, opcional: bool = False) -> dict:
+    if cuerpo is None and opcional:
+        return {}
+    if not isinstance(cuerpo, dict):
+        raise ErrorValidacion("El pedido no es válido.")
+    return cuerpo
+
+
+def _fecha(valor, campo: str) -> date:
+    if not isinstance(valor, str) or not _FECHA.match(valor):
+        raise ErrorValidacion("La fecha tiene que ser AAAA-MM-DD.", campo)
+    try:
+        return date.fromisoformat(valor)
+    except ValueError:
+        raise ErrorValidacion("Esa fecha no existe.", campo) from None
+
+
+def _datos_lluvia(cuerpo) -> tuple[date, str]:
+    datos = _objeto(cuerpo)
+    if datos.get("fecha") is None:
+        raise ErrorValidacion("Falta la fecha.", "fecha")
+    fecha = _fecha(datos["fecha"], "fecha")
+    mm = datos.get("mm")
+    if mm is None or (isinstance(mm, str) and not mm.strip()):
+        raise ErrorValidacion("Faltan los mm.", "mm")
+    if not isinstance(mm, str):                 # NUMERIC viaja como texto, nunca como número de JSON
+        raise ErrorValidacion("Los mm tienen que ir como texto, por ejemplo \"12.5\".", "mm")
+    return fecha, mm
+
+
+def _uuid(valor: str) -> UUID:
+    try:
+        return UUID(valor)
+    except ValueError:
+        raise NoExiste("No existe.") from None
