@@ -55,7 +55,7 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
     app.state.aviso = aviso
     if origenes_panel:
         app.add_middleware(CORSMiddleware, allow_origins=list(origenes_panel), allow_methods=["GET", "POST"],
-                           allow_headers=["Authorization", "Content-Type", "X-Establecimiento-Id"])
+                           allow_headers=["Authorization", "Content-Type", "X-Establecimiento-Id", "Idempotency-Key"])
     rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj)
 
     @app.get("/salud")

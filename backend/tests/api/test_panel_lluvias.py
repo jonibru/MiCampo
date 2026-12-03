@@ -341,3 +341,20 @@ def test_menos_cero_se_muestra_y_guarda_como_cero(cliente, est, mm, esperado):
 def test_un_negativo_chico_es_negativo(cliente, est):
     r = cliente.post("/api/lluvias/revisar", json={"fecha": "2026-12-01", "mm": "-0,04"}, headers=est["h_dueno"])
     assert r.json() == {"error": "validacion", "mensaje": "Los mm no pueden ser negativos.", "campo": "mm"}
+
+
+@pytest.mark.parametrize("ruta", ["/api/lluvias", "/api/lluvias/00000000-0000-0000-0000-000000000000/anular"])
+def test_cors_deja_cargar_desde_el_panel_con_la_clave_contra_duplicados(pool, ruta):
+    """El panel vive en otra dirección y manda Idempotency-Key en cada carga: el navegador pregunta antes (preflight)
+    y, si el encabezado no está permitido, no manda el pedido."""
+    app = crear_app(pool, canal=None, modelo=None, secreto_app="x", verify_token="x", con_worker=False,
+                    verificador=VerificadorTokens(), origenes_panel=["https://panel.test"])
+    with TestClient(app) as c:
+        r = c.options(ruta, headers={
+            "Origin": "https://panel.test", "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization, content-type, idempotency-key"})
+        assert r.status_code == 200
+        assert r.headers["access-control-allow-origin"] == "https://panel.test"
+        assert "idempotency-key" in r.headers["access-control-allow-headers"].lower()
+        otro = c.options(ruta, headers={"Origin": "https://otro.test", "Access-Control-Request-Method": "POST"})
+        assert "access-control-allow-origin" not in otro.headers
