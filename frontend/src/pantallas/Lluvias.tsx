@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useAnularLluvia, useCargarLluvia, useLluvias, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
@@ -9,18 +9,37 @@ import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/n
 // Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09).
 
 export function Lluvias() {
+  const [hoyAr, refrescarHoy] = useHoy();
   return (
     <>
       <h1>Lluvias</h1>
-      <FormLluvia />
-      <CalendarioDeLluvias />
+      <FormLluvia alGuardar={refrescarHoy} />
+      <CalendarioDeLluvias hoyAr={hoyAr} />
     </>
   );
 }
 
+/**
+ * El día de hoy en Argentina, que se mantiene al día si la pantalla queda abierta y pasa la medianoche: se revisa
+ * cada minuto, al volver a la pestaña y cuando se pide (por ejemplo, después de guardar).
+ */
+function useHoy(): [string, () => void] {
+  const [valor, setValor] = useState(hoy);
+  const refrescar = useCallback(() => setValor(hoy()), []);
+  useEffect(() => {
+    const intervalo = setInterval(refrescar, 60_000);
+    document.addEventListener("visibilitychange", refrescar);
+    return () => {
+      clearInterval(intervalo);
+      document.removeEventListener("visibilitychange", refrescar);
+    };
+  }, [refrescar]);
+  return [valor, refrescar];
+}
+
 type Errores = { fecha?: string; mm?: string; general?: string };
 
-function FormLluvia() {
+function FormLluvia({ alGuardar }: { alGuardar: () => void }) {
   const hoyAr = hoy();
   const ayer = sumarDias(hoyAr, -1);
   // null = "hoy", que se calcula al guardar: si la pantalla queda abierta y pasa la medianoche, sigue siendo hoy (RB-25).
@@ -32,11 +51,16 @@ function FormLluvia() {
   // Cada cambio en un campo invalida la revisión en curso o el aviso a la vista: lo que se guarda es lo que se ve.
   const version = useRef(0);
   // Clave contra duplicados: la misma carga reintentada (por ejemplo, tras un corte) lleva la misma clave y el
-  // backend no la carga dos veces. Se renueva al cambiar un dato o después de guardar (RNF-01).
-  const clave = useRef(nuevaClave());
+  // backend no la carga dos veces. Va atada a los datos que se mandan, no a cada toque: tocar "Hoy" ya elegido o
+  // reescribir el mismo número no la cambia. Se renueva si cambian los datos o después de guardar (RNF-01, RB-02).
+  const clave = useRef<{ datos: string; clave: string } | null>(null);
+  function claveDe(datos: DatosLluvia) {
+    const firma = `${datos.fecha}|${datos.mm}`;
+    if (clave.current?.datos !== firma) clave.current = { datos: firma, clave: nuevaClave() };
+    return clave.current.clave;
+  }
   function editar() {
     version.current++;
-    clave.current = nuevaClave();
     setAvisos(null);
   }
   const setFecha = (f: string | null) => {
@@ -64,10 +88,15 @@ function FormLluvia() {
   const enCurso = useRef(false);
 
   async function guardar(datos: DatosLluvia) {
+    const v = version.current;
     try {
-      const l = await cargar.mutateAsync({ datos, clave: clave.current });
+      const l = await cargar.mutateAsync({ datos, clave: claveDe(datos) });
+      clave.current = null; // guardada: una carga igual después es otra lluvia
+      setAvisos(null);
       setListo(`Listo: ${formatearMm(l.mm)} mm el ${fechaCorta(l.fecha)}.`);
-      setMm("");
+      // Si mientras se guardaba la persona ya escribió la lluvia siguiente, no se le borra.
+      if (version.current === v) setMmTexto("");
+      alGuardar();
     } catch (err) {
       setAvisos(null);
       mostrarError(err);
@@ -162,8 +191,7 @@ const DIAS_SEMANA = ["lu", "ma", "mi", "ju", "vi", "sá", "do"];
 const DIAS_LARGOS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 
 /** Calendario del mes con los mm de cada día y, debajo, las cargas del mes o del día tocado (RF-35). */
-function CalendarioDeLluvias() {
-  const hoyAr = hoy();
+function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
   const mesActual = mesDe(hoyAr);
   const [mes, setMes] = useState(mesActual);
   const [dia, setDia] = useState<string | null>(null);
