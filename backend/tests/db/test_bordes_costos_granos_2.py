@@ -359,13 +359,14 @@ def test_las_estadisticas_del_planificador_no_muestran_montos(app, z, admin):
 
 def test_ninguna_funcion_del_sistema_que_el_backend_ejecuta_lee_costos_o_auditoria(admin):
     """Funciones SECURITY DEFINER que el backend puede ejecutar y que tocan costos, sueldos o la auditoría: solo
-    app.anular_costo_general (que no devuelve nada) y app.auditar (que no se ejecuta, es un trigger)."""
+    app.anular_costo_general (que no devuelve nada), app.auditar (que no se ejecuta, es un trigger) y
+    app.entrar_como_administrador (solo anota el ingreso del administrador en la auditoría, RNF-18; no devuelve nada)."""
     sospechosas = {r[0] for r in filas(admin, """
         select p.oid::regprocedure::text from pg_proc p
         where p.pronamespace = 'app'::regnamespace and p.prosecdef
           and has_function_privilege('micampo_app', p.oid, 'execute')
           and p.prosrc ~ '(costo_general|sueldo_empleado|auditoria)'""")}
-    assert sospechosas <= {"app.anular_costo_general(uuid,text)"}, sospechosas
+    assert sospechosas <= {"app.anular_costo_general(uuid,text)", "app.entrar_como_administrador(uuid)"}, sospechosas
 
 
 def test_sin_costos_insertar_con_el_id_de_un_costo_ajeno_no_revela_su_monto(app, z):
