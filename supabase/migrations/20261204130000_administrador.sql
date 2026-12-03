@@ -42,13 +42,24 @@ begin
 end
 $$;
 
+-- Para encontrar rápido el ingreso de la transacción en curso.
+create index auditoria_ingreso_idx on public.auditoria (establecimiento_id, usuario_id, creado_en)
+  where accion = 'ingreso';
+
 -- ¿El usuario del contexto es un administrador que entró a este establecimiento en esta transacción?
+-- No alcanza con armar el contexto a mano (set_config): además del origen 'administrador', tiene que estar el
+-- ingreso de esta misma transacción en la auditoría (now() es la hora de inicio de la transacción), que solo
+-- escribe app.entrar_como_administrador. Así no hay acceso del administrador sin registro (RNF-18).
 create function app.es_administrador_en_contexto() returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select app.establecimiento_id() is not null
      and coalesce(current_setting('app.administrador', true), '') = app.establecimiento_id()::text
+     and app.origen() = 'administrador'
      and exists (select 1 from public.usuario u where u.id = app.usuario_id() and u.es_administrador and u.activo)
+     and exists (select 1 from public.auditoria a
+                 where a.accion = 'ingreso' and a.establecimiento_id = app.establecimiento_id()
+                   and a.usuario_id = app.usuario_id() and a.creado_en = now())
 $$;
 
 create or replace function app.es_miembro() returns boolean
@@ -122,6 +133,77 @@ begin
   perform set_config('app.administrador', p_establecimiento::text, true);
   insert into public.auditoria (establecimiento_id, tabla, registro_id, accion, usuario_id, origen)
   values (p_establecimiento, 'establecimiento', p_establecimiento, 'ingreso', v_usuario, 'administrador');
+end
+$$;
+
+-- El origen 'administrador' en una carga lo pone solo el modo administrador, y en ese modo toda carga lo lleva: ni un
+-- usuario común se hace pasar por el administrador (RF-38) ni el administrador carga como si fuera el panel.
+-- Como app.reglas_carga, solo frena lo que hace el backend (micampo_app).
+create function app.origen_de_carga() returns trigger
+language plpgsql set search_path = ''
+as $$
+begin
+  if current_user = 'micampo_app' and (new.origen = 'administrador') is distinct from app.es_administrador_en_contexto() then
+    raise exception 'el origen administrador solo lo pone el ingreso del administrador' using errcode = '42501';
+  end if;
+  return new;
+end
+$$;
+
+do $$
+declare
+  r record;
+begin
+  for r in
+    select c.table_name from information_schema.columns c
+    where c.table_schema = 'public' and c.column_name = 'origen'
+      and exists (select 1 from information_schema.columns k where k.table_schema = 'public'
+                  and k.table_name = c.table_name and k.column_name = 'creado_por')
+  loop
+    execute format('create trigger %I before insert on public.%I for each row execute function app.origen_de_carga()',
+                   r.table_name || '_origen_de_carga', r.table_name);
+  end loop;
+end
+$$;
+
+-- Las tablas de cargas que se creen de acá en adelante reciben el mismo trigger al protegerlas.
+create or replace function app.proteger_tabla(
+  p_tabla regclass,
+  p_carga boolean default false,
+  p_borrable boolean default false
+) returns void
+language plpgsql set search_path = ''
+as $$
+declare
+  v_nombre text := (select relname from pg_catalog.pg_class where oid = p_tabla);
+  v_filtro text := 'establecimiento_id = app.establecimiento_id() and (select app.es_miembro())';
+  v_insert text := v_filtro || case when p_carga then ' and creado_por = app.usuario_id()' else '' end;
+begin
+  execute format('alter table %s enable row level security', p_tabla);
+  execute format('alter table %s force row level security', p_tabla);
+  execute format('revoke all on %s from public', p_tabla);
+  if exists (select 1 from pg_catalog.pg_roles where rolname = 'anon') then
+    execute format('revoke all on %s from anon, authenticated', p_tabla);
+  end if;
+  execute format('grant select, insert, update on %s to micampo_app', p_tabla);
+  execute format('create policy %I on %s for select to micampo_app using (%s)',
+                 v_nombre || '_select', p_tabla, v_filtro);
+  execute format('create policy %I on %s for insert to micampo_app with check (%s)',
+                 v_nombre || '_insert', p_tabla, v_insert);
+  execute format('create policy %I on %s for update to micampo_app using (%s) with check (%s)',
+                 v_nombre || '_update', p_tabla, v_filtro, v_filtro);
+  if p_borrable then
+    execute format('grant delete on %s to micampo_app', p_tabla);
+    execute format('create policy %I on %s for delete to micampo_app using (%s)',
+                   v_nombre || '_delete', p_tabla, v_filtro);
+  end if;
+  execute format('create trigger %I after insert or update or delete on %s for each row execute function app.auditar()',
+                 v_nombre || '_auditar', p_tabla);
+  if p_carga and exists (select 1 from pg_catalog.pg_attribute
+                         where attrelid = p_tabla and attname = 'origen' and not attisdropped) then
+    execute format('create trigger %I before insert on %s for each row execute function app.origen_de_carga()',
+                   v_nombre || '_origen_de_carga', p_tabla);
+  end if;
 end
 $$;
 

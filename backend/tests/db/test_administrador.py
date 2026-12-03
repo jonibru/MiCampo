@@ -129,3 +129,47 @@ def test_soy_administrador(app, admin_usuario, dos):
     assert uno(app, "select app.soy_administrador()") is True
     ctx(app, a["dueno"], a["est"])
     assert uno(app, "select app.soy_administrador()") is False
+
+
+def test_toda_tabla_de_cargas_controla_el_origen_administrador(admin):
+    """Las tablas con origen y creado_por tienen el trigger origen_de_carga (también las que se creen después, vía
+    app.proteger_tabla)."""
+    sin_trigger = filas(admin, """
+        select t.table_name from information_schema.tables t
+        where t.table_schema = 'public'
+          and exists (select 1 from information_schema.columns c where c.table_schema = 'public'
+                      and c.table_name = t.table_name and c.column_name = 'origen')
+          and exists (select 1 from information_schema.columns c where c.table_schema = 'public'
+                      and c.table_name = t.table_name and c.column_name = 'creado_por')
+          and not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || t.table_name)::regclass
+                          and g.tgfoid = 'app.origen_de_carga'::regproc)""")
+    assert sin_trigger == []
+
+
+def test_proteger_tabla_le_pone_el_control_de_origen_a_una_tabla_nueva(admin):
+    admin.execute("create table public.carga_de_prueba (id uuid primary key default gen_random_uuid(), "
+                  "establecimiento_id uuid not null, creado_por uuid not null, origen text not null)")
+    try:
+        admin.execute("select app.proteger_tabla('public.carga_de_prueba', p_carga => true)")
+        assert uno(admin, "select count(*) from pg_trigger where tgrelid = 'public.carga_de_prueba'::regclass "
+                          "and tgfoid = 'app.origen_de_carga'::regproc") == 1
+    finally:
+        admin.execute("drop table public.carga_de_prueba")
+
+
+def test_en_modo_administrador_no_se_carga_con_otro_origen(app, admin_usuario, dos):
+    a, _ = dos
+    entrar(app, admin_usuario, a["est"])
+    falla(app, psycopg.errors.InsufficientPrivilege,
+          "insert into lluvia (establecimiento_id, fecha, mm, origen) values (%s, '2026-12-02', 5, 'panel')", a["est"])
+
+
+def test_armar_el_modo_a_mano_con_origen_y_todo_no_alcanza(app, admin_usuario, dos):
+    """RNF-18: sin el ingreso registrado en esta transacción no hay modo administrador."""
+    a, _ = dos
+    ctx(app, admin_usuario, a["est"])
+    app.execute("select set_config('app.origen', 'administrador', true), set_config('app.administrador', %s, true)",
+                (str(a["est"]),))
+    assert uno(app, "select app.es_miembro()") is False
+    assert uno(app, "select count(*) from lluvia") == 0
+    app.rollback()
