@@ -18,10 +18,11 @@ SECRETO = "secreto-de-prueba-hs256-con-largo-suficiente"
 CLAVE = ec.generate_private_key(ec.SECP256R1())
 
 
-def token(auth_id, *, clave=CLAVE, alg="ES256", vence=3600, aud="authenticated", iss=EMISOR, **extra):
+def token(auth_id, *, clave=CLAVE, alg="ES256", vence=3600, aud="authenticated", iss=EMISOR, kid=None, **extra):
     datos = {"sub": str(auth_id), "aud": aud, "iss": iss, "exp": int(time.time()) + vence, "role": "authenticated",
              **extra}
-    return jwt.encode({k: v for k, v in datos.items() if v is not None}, clave, algorithm=alg)
+    return jwt.encode({k: v for k, v in datos.items() if v is not None}, clave, algorithm=alg,
+                      headers={"kid": kid} if kid else None)
 
 
 @pytest.fixture(scope="module")
@@ -303,3 +304,30 @@ def test_el_nombre_de_quien_cargo_puede_no_estar(cliente, admin, est):
     [lluvia] = cliente.get("/api/lluvias", headers=est["h_dueno"]).json()["lluvias"]
     assert lluvia["creado_por"] == {"id": str(ajeno), "nombre": None}
     assert lluvia["origen"] == "administrador"
+
+
+def test_sin_token_da_401_aunque_el_cuerpo_este_roto(cliente):
+    r = cliente.post("/api/lluvias", content=b"{roto", headers={"Content-Type": "application/json"})
+    assert (r.status_code, r.json()["error"]) == (401, "sin_sesion")
+
+
+def test_si_supabase_no_responde_es_503_y_no_sesion_vencida(pool):
+    """El JWKS caído es una falla del servicio: no se le dice a la persona que se le venció la sesión."""
+    verificador = VerificadorTokens(supabase_url="http://127.0.0.1:9")      # puerto cerrado
+    app = crear_app(pool, canal=None, modelo=None, secreto_app="x", verify_token="x", con_worker=False,
+                    verificador=verificador)
+    with TestClient(app) as c:
+        t = token(uuid.uuid4(), iss="http://127.0.0.1:9/auth/v1", kid="clave-1")
+        r = c.get("/api/yo", headers={"Authorization": f"Bearer {t}"})
+    assert (r.status_code, r.json()["error"]) == (503, "no_disponible")
+
+
+@pytest.mark.parametrize("mm, esperado", [("-0", "0.0"), ("-0,0", "0.0")])
+def test_menos_cero_se_muestra_y_guarda_como_cero(cliente, est, mm, esperado):
+    assert cliente.post("/api/lluvias/revisar", json={"fecha": "2026-12-01", "mm": mm},
+                        headers=est["h_dueno"]).json()["mm"] == esperado
+
+
+def test_un_negativo_chico_es_negativo(cliente, est):
+    r = cliente.post("/api/lluvias/revisar", json={"fecha": "2026-12-01", "mm": "-0,04"}, headers=est["h_dueno"])
+    assert r.json() == {"error": "validacion", "mensaje": "Los mm no pueden ser negativos.", "campo": "mm"}

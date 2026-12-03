@@ -25,12 +25,14 @@ class SinPermiso(Exception):
     """El rol no puede hacer eso (por ejemplo, un encargado anula una carga ajena)."""
 
 
-def texto_opcional(valor: str | None) -> str | None:
+def texto_opcional(valor: str | None, campo: str | None = None) -> str | None:
     """Un texto opcional sin ningún carácter visible va nulo, como exige la base (blancos Unicode y de ancho cero
-    no cuentan)."""
+    no cuentan). Un texto con el carácter nulo no se puede guardar: se rechaza."""
     if valor is None:
         return None
     limpio = valor.strip()
     if all(c.isspace() or unicodedata.category(c) in ("Cf", "Zs", "Zl", "Zp", "Cc") for c in limpio):
         return None
+    if "\x00" in limpio:
+        raise ErrorValidacion("El texto tiene un carácter que no se puede guardar.", campo)
     return limpio

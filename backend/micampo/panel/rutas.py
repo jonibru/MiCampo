@@ -3,6 +3,7 @@
 Cada pedido: token de Supabase → usuario → establecimiento de su membresía → una transacción con origen "panel"
 → la operación. Los números NUMERIC viajan como texto; las fechas, como AAAA-MM-DD en hora de Argentina.
 """
+import json
 import re
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -10,7 +11,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Body, FastAPI, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg_pool import ConnectionPool
@@ -19,8 +21,8 @@ from micampo.fechas import ZONA, fecha_local
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, cargar_lluvia, listar_lluvias,
                                          obtener_lluvia, validar_lluvia)
-from micampo.panel.auth import VerificadorTokens
-from micampo.panel.sesion import ErrorApi, abrir_sesion
+from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
+from micampo.panel.sesion import ErrorApi, abrir_sesion, sin_sesion
 
 DIAS_POR_DEFECTO = 30
 _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -33,10 +35,28 @@ def _error(estado: int, error: str, mensaje: str, campo: str | None = None) -> J
 def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens, reloj: Callable[[], datetime]) -> None:
     rutas = APIRouter(prefix="/api")
 
-    def sesion(request: Request):
+    def cuenta(request: Request) -> UUID:
+        """El token primero: sin sesión válida no se mira nada más del pedido."""
         encabezado = request.headers.get("authorization", "")
         token = encabezado[7:].strip() if encabezado[:7].lower() == "bearer " else None
-        return abrir_sesion(pool, verificador.auth_user_id(token))
+        auth_id = verificador.auth_user_id(token)
+        if auth_id is None:
+            raise sin_sesion()
+        return auth_id
+
+    def sesion(request: Request):
+        return abrir_sesion(pool, cuenta(request))
+
+    async def con_cuerpo(request: Request, operacion: Callable[[UUID, Any], Any]):
+        """Para los POST: token, después el cuerpo (JSON leído a mano, para que un cuerpo roto sin sesión dé 401 y
+        no 422), y la operación en un hilo, porque la base es sincrónica."""
+        auth_id = await run_in_threadpool(cuenta, request)
+        crudo = await request.body()
+        try:
+            cuerpo = json.loads(crudo) if crudo.strip() else None
+        except ValueError:
+            raise ErrorValidacion("El pedido no es válido.") from None
+        return await run_in_threadpool(operacion, auth_id, cuerpo)
 
     def hoy() -> date:
         return fecha_local(reloj())
@@ -60,7 +80,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     def lluvias(request: Request, desde: str | None = None, hasta: str | None = None):
         with sesion(request) as (conn, _s):
             h = _fecha(hasta, "hasta") if hasta else hoy()
-            d = _fecha(desde, "desde") if desde else h - timedelta(days=DIAS_POR_DEFECTO)
+            d = _fecha(desde, "desde") if desde else max(h, date(1, 1, 31)) - timedelta(days=DIAS_POR_DEFECTO)
             if d > h:
                 raise ErrorValidacion("La fecha desde no puede ser posterior a la fecha hasta.", "desde")
             lista = listar_lluvias(conn, d, h)
@@ -72,25 +92,31 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             }
 
     @rutas.post("/lluvias/revisar")
-    def revisar_lluvia(request: Request, cuerpo: Any = Body(None)):
-        with sesion(request) as (conn, _s):
-            fecha, mm = _datos_lluvia(cuerpo)
-            mm = validar_lluvia(fecha, mm, hoy())
-            return {"fecha": fecha.isoformat(), "mm": str(mm), "avisos": avisos_lluvia(conn, fecha)}
+    async def revisar_lluvia(request: Request):
+        def operacion(auth_id, cuerpo):
+            with abrir_sesion(pool, auth_id) as (conn, _s):
+                fecha, mm = _datos_lluvia(cuerpo)
+                mm = validar_lluvia(fecha, mm, hoy())
+                return {"fecha": fecha.isoformat(), "mm": str(mm), "avisos": avisos_lluvia(conn, fecha)}
+        return await con_cuerpo(request, operacion)
 
     @rutas.post("/lluvias", status_code=201)
-    def guardar_lluvia(request: Request, cuerpo: Any = Body(None)):
-        with sesion(request) as (conn, _s):
-            fecha, mm = _datos_lluvia(cuerpo)
-            return _lluvia(obtener_lluvia(conn, cargar_lluvia(conn, fecha, mm, hoy())))
+    async def guardar_lluvia(request: Request):
+        def operacion(auth_id, cuerpo):
+            with abrir_sesion(pool, auth_id) as (conn, _s):
+                fecha, mm = _datos_lluvia(cuerpo)
+                return _lluvia(obtener_lluvia(conn, cargar_lluvia(conn, fecha, mm, hoy())))
+        return await con_cuerpo(request, operacion)
 
     @rutas.post("/lluvias/{lluvia_id}/anular", status_code=204)
-    def anular(request: Request, lluvia_id: str, cuerpo: Any = Body(None)):
-        with sesion(request) as (conn, _s):
-            motivo = _objeto(cuerpo, opcional=True).get("motivo")
-            if motivo is not None and not isinstance(motivo, str):
-                raise ErrorValidacion("El motivo tiene que ser un texto.", "motivo")
-            anular_lluvia(conn, _uuid(lluvia_id), motivo)
+    async def anular(request: Request, lluvia_id: str):
+        def operacion(auth_id, cuerpo):
+            with abrir_sesion(pool, auth_id) as (conn, _s):
+                motivo = _objeto(cuerpo, opcional=True).get("motivo")
+                if motivo is not None and not isinstance(motivo, str):
+                    raise ErrorValidacion("El motivo tiene que ser un texto.", "motivo")
+                anular_lluvia(conn, _uuid(lluvia_id), motivo)
+        await con_cuerpo(request, operacion)
         return Response(status_code=204)
 
     app.include_router(rutas)
@@ -112,6 +138,10 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     @app.exception_handler(SinPermiso)
     def _sin_permiso(_r, e: SinPermiso):
         return _error(403, "sin_permiso", str(e))
+
+    @app.exception_handler(AuthNoDisponible)
+    def _auth_no_disponible(_r, _e):
+        return _error(503, "no_disponible", "No se pudo verificar la sesión. Probá de nuevo en un rato.")
 
     @app.exception_handler(RequestValidationError)
     def _pedido_invalido(_r, _e):

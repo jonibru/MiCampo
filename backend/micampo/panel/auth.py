@@ -14,6 +14,10 @@ log = logging.getLogger(__name__)
 ASIMETRICOS = ["ES256", "RS256"]
 
 
+class AuthNoDisponible(Exception):
+    """No se pudo consultar el JWKS de Supabase: es una falla del servicio, no de la sesión."""
+
+
 class VerificadorTokens:
     def __init__(self, supabase_url: str | None = None, secreto_hs256: str | None = None,
                  clave_publica=None, emisor: str | None = None):
@@ -23,12 +27,13 @@ class VerificadorTokens:
         self.emisor = emisor or (base + "/auth/v1" if base else None)
         self.secreto = secreto_hs256 or None
         self.clave_publica = clave_publica
-        self.jwks = jwt.PyJWKClient(base + "/auth/v1/.well-known/jwks.json", cache_keys=True) if base else None
+        self.jwks = jwt.PyJWKClient(base + "/auth/v1/.well-known/jwks.json", cache_keys=True, timeout=5) if base else None
         if not (self.secreto or self.clave_publica or self.jwks):
             log.warning("sin SUPABASE_URL ni SUPABASE_JWT_SECRET: el panel no va a poder entrar")
 
     def auth_user_id(self, token: str | None) -> UUID | None:
-        """El id de la cuenta de Supabase Auth, o None si el token no sirve (sin explicar por qué a quien llama)."""
+        """El id de la cuenta de Supabase Auth, o None si el token no sirve (sin explicar por qué a quien llama).
+        Si el JWKS no responde, AuthNoDisponible."""
         if not token:
             return None
         try:
@@ -47,8 +52,8 @@ class VerificadorTokens:
                 leeway=10,
             )
             return UUID(datos["sub"])
+        except jwt.PyJWKClientConnectionError:
+            log.exception("el JWKS de Supabase no responde")
+            raise AuthNoDisponible() from None
         except (jwt.PyJWTError, ValueError, TypeError, KeyError):
-            return None
-        except Exception:  # noqa: BLE001  (el JWKS no responde: no se entra, y queda en el log)
-            log.exception("no se pudo verificar el token")
             return None

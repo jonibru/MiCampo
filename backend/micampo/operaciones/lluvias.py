@@ -14,12 +14,15 @@ MM_MAXIMO = Decimal("1000")
 def normalizar_mm(valor) -> Decimal:
     """Los mm se guardan con un decimal; se redondea acá para mostrar en la confirmación lo mismo que se guarda."""
     try:
-        mm = Decimal(str(valor).replace(",", ".")).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        crudo = Decimal(str(valor).replace(",", "."))
+        if not crudo.is_finite():
+            raise ErrorValidacion("Los mm tienen que ser un número.", "mm")
+        if crudo < 0:                           # antes de redondear: -0,04 es negativo, no 0
+            raise ErrorValidacion("Los mm no pueden ser negativos.", "mm")
+        mm = crudo.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
     except (InvalidOperation, ValueError):
         raise ErrorValidacion("Los mm tienen que ser un número.", "mm") from None
-    if not mm.is_finite():
-        raise ErrorValidacion("Los mm tienen que ser un número.", "mm")
-    return mm
+    return mm.copy_abs()                        # "-0" se muestra y se guarda como 0.0
 
 
 def validar_lluvia(fecha: date, mm, hoy: date) -> Decimal:
@@ -129,9 +132,11 @@ def anular_lluvia(conn: psycopg.Connection, lluvia_id: UUID, motivo: str | None 
         fila = conn.execute(
             "update lluvia set anulada_en = now(), anulada_por = app.usuario_id(), motivo_anulacion = %s "
             "where id = %s and anulada_en is null returning id",
-            (texto_opcional(motivo), lluvia_id),
+            (texto_opcional(motivo, "motivo"), lluvia_id),
         ).fetchone()
-    except psycopg.errors.InsufficientPrivilege:
+    except psycopg.errors.InsufficientPrivilege as e:
+        if "sus propias cargas" not in (e.diag.message_primary or ""):
+            raise
         raise SinPermiso("Solo podés anular las lluvias que cargaste vos.") from None
     if fila is None:
         raise NoExiste("La lluvia no existe o ya está anulada.")
