@@ -1,19 +1,19 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useAnularLluvia, useCargarLluvia, useLluvias, useRevisarLluvia } from "../api/lluvias";
-import { ErrorApi } from "../api/cliente";
+import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo } from "../ui/comunes";
-import { fechaCorta, fechaRelativa, hoy, sumarDias } from "../util/fechas";
-import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
+import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
+import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/numeros";
 
-// Lluvias (RF-35): cargar fecha y mm, ver las de un período con su total y anular (RN-09).
+// Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09).
 
 export function Lluvias() {
   return (
     <>
       <h1>Lluvias</h1>
       <FormLluvia />
-      <ListaDeLluvias />
+      <CalendarioDeLluvias />
     </>
   );
 }
@@ -31,8 +31,12 @@ function FormLluvia() {
   const [avisos, setAvisos] = useState<{ datos: DatosLluvia; avisos: string[] } | null>(null);
   // Cada cambio en un campo invalida la revisión en curso o el aviso a la vista: lo que se guarda es lo que se ve.
   const version = useRef(0);
+  // Clave contra duplicados: la misma carga reintentada (por ejemplo, tras un corte) lleva la misma clave y el
+  // backend no la carga dos veces. Se renueva al cambiar un dato o después de guardar (RNF-01).
+  const clave = useRef(nuevaClave());
   function editar() {
     version.current++;
+    clave.current = nuevaClave();
     setAvisos(null);
   }
   const setFecha = (f: string | null) => {
@@ -61,7 +65,7 @@ function FormLluvia() {
 
   async function guardar(datos: DatosLluvia) {
     try {
-      const l = await cargar.mutateAsync(datos);
+      const l = await cargar.mutateAsync({ datos, clave: clave.current });
       setListo(`Listo: ${formatearMm(l.mm)} mm el ${fechaCorta(l.fecha)}.`);
       setMm("");
     } catch (err) {
@@ -154,53 +158,40 @@ function FormLluvia() {
   );
 }
 
-type Periodo = "30" | "365" | "elegir";
+const DIAS_SEMANA = ["lu", "ma", "mi", "ju", "vi", "sá", "do"];
+const DIAS_LARGOS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 
-function ListaDeLluvias() {
+/** Calendario del mes con los mm de cada día y, debajo, las cargas del mes o del día tocado (RF-35). */
+function CalendarioDeLluvias() {
   const hoyAr = hoy();
-  const [periodo, setPeriodo] = useState<Periodo>("30");
-  const [desdeElegido, setDesdeElegido] = useState(sumarDias(hoyAr, -30));
-  const [hastaElegido, setHastaElegido] = useState(hoyAr);
+  const mesActual = mesDe(hoyAr);
+  const [mes, setMes] = useState(mesActual);
+  const [dia, setDia] = useState<string | null>(null);
   const [aAnular, setAAnular] = useState<Lluvia | null>(null);
+  const { desde, hasta } = limitesDelMes(mes);
+  const consulta = useLluvias(desde, hasta);
 
-  const desde = periodo === "elegir" ? desdeElegido : sumarDias(hoyAr, -Number(periodo));
-  const hasta = periodo === "elegir" ? hastaElegido : hoyAr;
-  // Con fechas elegidas incompletas o al revés no se pide nada: se dice qué falta (el backend rechazaría igual).
-  const problemaRango =
-    !desde || !hasta ? "Elegí las dos fechas." :
-    desde > hasta ? "La fecha desde no puede ser posterior a la fecha hasta." : null;
-  const consulta = useLluvias(desde, hasta, problemaRango === null);
+  // mm de cada día: suma exacta, como texto, de las cargas vigentes de ese día.
+  const porDia = new Map<string, string[]>();
+  for (const l of consulta.data?.lluvias ?? []) porDia.set(l.fecha, [...(porDia.get(l.fecha) ?? []), l.mm]);
+  const mmDelDia = (f: string) => (porDia.has(f) ? sumarTextos(porDia.get(f)!) : null);
 
-  const opcion = (valor: Periodo, texto: string) => (
-    <button type="button" className={`boton boton--chico${periodo === valor ? " boton--elegido" : ""}`} aria-pressed={periodo === valor} onClick={() => setPeriodo(valor)}>
-      {texto}
-    </button>
-  );
+  function cambiarMes(meses: number) {
+    setMes(sumarMeses(mes, meses));
+    setDia(null);
+  }
+
+  const visibles = (consulta.data?.lluvias ?? []).filter((l) => dia === null || l.fecha === dia);
 
   return (
-    <section aria-labelledby="titulo-lista-lluvias">
-      <h2 id="titulo-lista-lluvias">Cargadas</h2>
-      <div className="opciones" style={{ marginBottom: "0.75rem" }}>
-        {opcion("30", "30 días")}
-        {opcion("365", "1 año")}
-        {opcion("elegir", "Elegir fechas")}
+    <section aria-labelledby="titulo-calendario">
+      <div className="calendario__encabezado">
+        <button type="button" className="boton boton--chico" onClick={() => cambiarMes(-1)} aria-label="Mes anterior">‹</button>
+        <h2 id="titulo-calendario" className="calendario__mes" aria-live="polite">{nombreMes(mes)}</h2>
+        <button type="button" className="boton boton--chico" onClick={() => cambiarMes(1)} disabled={mes >= mesActual} aria-label="Mes siguiente">›</button>
       </div>
-      {periodo === "elegir" && (
-        <div className="opciones" style={{ marginBottom: "0.75rem" }}>
-          <div className="campo" style={{ flex: 1 }}>
-            <label htmlFor="lluvias-desde">Desde</label>
-            <input id="lluvias-desde" type="date" value={desdeElegido} max={hastaElegido} onChange={(e) => setDesdeElegido(e.target.value)} />
-          </div>
-          <div className="campo" style={{ flex: 1 }}>
-            <label htmlFor="lluvias-hasta">Hasta</label>
-            <input id="lluvias-hasta" type="date" value={hastaElegido} max={hoyAr} onChange={(e) => setHastaElegido(e.target.value)} />
-          </div>
-        </div>
-      )}
 
-      {problemaRango ? (
-        <Aviso tipo="atencion">{problemaRango}</Aviso>
-      ) : consulta.isPending ? (
+      {consulta.isPending ? (
         <Cargando />
       ) : consulta.isError ? (
         <Aviso tipo="error">
@@ -209,12 +200,50 @@ function ListaDeLluvias() {
         </Aviso>
       ) : (
         <>
-          <p className="total" aria-live="polite">Total: {formatearMm(consulta.data.total_mm)} mm</p>
-          {consulta.data.lluvias.length === 0 ? (
-            <p className="vacio">No hay lluvias cargadas en estas fechas.</p>
+          <table className="calendario" aria-label={`Lluvias de ${nombreMes(mes)}`}>
+            <thead>
+              <tr>{DIAS_SEMANA.map((d, i) => <th key={d} scope="col" abbr={DIAS_LARGOS[i]}>{d}</th>)}</tr>
+            </thead>
+            <tbody>
+              {semanasDelMes(mes).map((semana, s) => (
+                <tr key={s}>
+                  {semana.map((f, i) => {
+                    if (!f) return <td key={i} />;
+                    const mm = mmDelDia(f);
+                    const futuro = f > hoyAr;
+                    const clases = ["calendario__dia", mm ? "calendario__dia--lluvia" : "", f === hoyAr ? "calendario__dia--hoy" : "", f === dia ? "calendario__dia--elegido" : ""].filter(Boolean).join(" ");
+                    return (
+                      <td key={f}>
+                        <button
+                          type="button" className={clases} disabled={futuro} aria-pressed={f === dia}
+                          aria-label={`${DIAS_LARGOS[i]} ${Number(f.slice(8))}: ${mm ? `${formatearMm(mm)} mm` : "sin lluvia"}`}
+                          onClick={() => setDia(f === dia ? null : f)}
+                        >
+                          <span className="calendario__numero">{Number(f.slice(8))}</span>
+                          {mm && <span className="calendario__mm">{formatearMm(mm)}</span>}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {dia === null ? (
+            <p className="total">Total del mes: {formatearMm(consulta.data.total_mm)} mm</p>
+          ) : (
+            <div className="calendario__dia-elegido">
+              <p className="total">{fechaCorta(dia)}: {formatearMm(mmDelDia(dia) ?? "0")} mm</p>
+              <button type="button" className="boton boton--chico" onClick={() => setDia(null)}>Ver todo el mes</button>
+            </div>
+          )}
+
+          {visibles.length === 0 ? (
+            <p className="vacio">{dia === null ? "No hay lluvias cargadas este mes." : "No hay lluvias cargadas ese día."}</p>
           ) : (
             <ul className="lista" aria-label="Lluvias cargadas">
-              {consulta.data.lluvias.map((l) => (
+              {visibles.map((l) => (
                 <li key={l.id} className="lista__item">
                   <div>
                     <div className="lista__principal">{formatearMm(l.mm)} mm · {fechaRelativa(l.fecha)}</div>

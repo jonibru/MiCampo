@@ -29,6 +29,23 @@ export function esAmbiguo(texto: string): boolean {
   return /^-?\d{1,3}(\.\d{3})+$/.test(texto.trim().replace(/\s+/g, ""));
 }
 
+/** Suma números escritos como texto ("25.0", "12.5"), exacta y sin pasar por number. Devuelve texto con punto. */
+export function sumarTextos(valores: string[]): string {
+  const validos = valores.filter((v) => DECIMAL.test(v));
+  const escala = Math.max(0, ...validos.map((v) => (v.split(".")[1] ?? "").length));
+  let total = 0n;
+  for (const v of validos) {
+    const negativo = v.startsWith("-");
+    const [entero, decimales = ""] = (negativo ? v.slice(1) : v).split(".");
+    const n = BigInt(entero + decimales.padEnd(escala, "0"));
+    total += negativo ? -n : n;
+  }
+  const negativo = total < 0n;
+  const digitos = (negativo ? -total : total).toString().padStart(escala + 1, "0");
+  const texto = escala ? `${digitos.slice(0, -escala)}.${digitos.slice(-escala)}` : digitos;
+  return (negativo ? "-" : "") + texto;
+}
+
 /** "1234.5" → "1.234,5". Formato argentino, sin pasar por number. */
 export function formatearNumero(texto: string): string {
   if (!DECIMAL.test(texto)) return texto;

@@ -104,6 +104,26 @@ input[aria-invalid="true"] { border-color: var(--rojo); }
 .suave { color: var(--texto-suave); font-size: var(--letra-chica); }
 .vacio { color: var(--texto-suave); text-align: center; padding: 1.5rem 0; }
 
+/* Calendario de lluvias: celdas grandes para el dedo; verde = llovió, borde amarillo = hoy */
+.calendario__encabezado { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
+.calendario__encabezado .boton { min-width: var(--toque); font-size: var(--letra-grande); }
+.calendario__mes { margin: 0; text-transform: capitalize; }
+.calendario { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; margin-bottom: var(--espacio); }
+.calendario th { font-size: var(--letra-chica); color: var(--texto-suave); font-weight: 600; padding-bottom: 0.25rem; }
+.calendario td { padding: 0; }
+.calendario__dia {
+  width: 100%; min-height: 3.25rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 2px solid transparent; border-radius: 0.5rem; background: var(--blanco); color: var(--texto); font: inherit; padding: 0.125rem; cursor: pointer;
+}
+.calendario__dia:disabled { color: var(--borde); cursor: default; }
+.calendario__dia--lluvia { background: var(--verde-claro); border-color: var(--verde); }
+.calendario__dia--hoy { border-color: var(--amarillo); }
+.calendario__dia--elegido { background: var(--verde); color: var(--blanco); border-color: var(--verde-oscuro); }
+.calendario__numero { font-size: 0.875rem; line-height: 1; }
+.calendario__mm { font-size: 1.0625rem; font-weight: 800; line-height: 1.2; color: var(--verde-oscuro); }
+.calendario__dia--elegido .calendario__mm { color: var(--blanco); }
+.calendario__dia-elegido { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+
 /* Diálogo */
 .fondo-dialogo {
   position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; align-items: flex-end; justify-content: center; z-index: 10;

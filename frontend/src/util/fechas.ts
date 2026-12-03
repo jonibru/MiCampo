@@ -27,6 +27,48 @@ export function fechaCorta(fecha: string, referencia: string = hoy()): string {
   return `${dia} ${d}/${m}${anio}`;
 }
 
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+/** "2026-12" de una fecha AAAA-MM-DD. */
+export function mesDe(fecha: string): string {
+  return fecha.slice(0, 7);
+}
+
+/** Suma (o resta) meses a un mes AAAA-MM. */
+export function sumarMeses(mes: string, meses: number): string {
+  const [a, m] = mes.split("-").map(Number);
+  const total = a * 12 + (m - 1) + meses;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
+}
+
+/** Primer y último día de un mes AAAA-MM. */
+export function limitesDelMes(mes: string): { desde: string; hasta: string } {
+  const desde = `${mes}-01`;
+  return { desde, hasta: sumarDias(`${sumarMeses(mes, 1)}-01`, -1) };
+}
+
+/** "diciembre 2026". */
+export function nombreMes(mes: string): string {
+  const [a, m] = mes.split("-").map(Number);
+  return `${MESES[m - 1]} ${a}`;
+}
+
+/**
+ * Las semanas del mes, de lunes a domingo, como en los calendarios de Argentina. Los huecos antes del 1 y después
+ * del último día van en null.
+ */
+export function semanasDelMes(mes: string): (string | null)[][] {
+  const { desde, hasta } = limitesDelMes(mes);
+  const [a, m] = mes.split("-").map(Number);
+  const corrimiento = (new Date(Date.UTC(a, m - 1, 1)).getUTCDay() + 6) % 7; // lunes = 0
+  const dias: (string | null)[] = Array(corrimiento).fill(null);
+  for (let f = desde; f <= hasta; f = sumarDias(f, 1)) dias.push(f);
+  while (dias.length % 7) dias.push(null);
+  const semanas: (string | null)[][] = [];
+  for (let i = 0; i < dias.length; i += 7) semanas.push(dias.slice(i, i + 7));
+  return semanas;
+}
+
 /** "hoy", "ayer" o la fecha corta. */
 export function fechaRelativa(fecha: string, referencia: string = hoy()): string {
   if (fecha === referencia) return "hoy";
