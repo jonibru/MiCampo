@@ -46,7 +46,8 @@ export interface RevisionLluvia {
   avisos: string[];
 }
 
-export type CodigoError = "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "sin_conexion" | "servidor";
+export type CodigoError =
+  | "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "no_disponible" | "sin_conexion" | "servidor";
 
 export interface CuerpoError {
   error: CodigoError;

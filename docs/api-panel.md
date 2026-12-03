@@ -6,7 +6,9 @@ Estado de cada endpoint: **propuesto** (lo pide el panel), **implementado** (ya 
 
 ## Reglas comunes
 
-**Autenticación.** El panel entra con Supabase Auth y manda el token de acceso en cada pedido: `Authorization: Bearer <token>`. El backend verifica el token, obtiene el usuario con `app.usuario_por_auth` y el establecimiento con su membresía activa (en el piloto, una). Abre la transacción con `micampo.db.transaccion(..., origen="panel")`. El panel nunca elige el establecimiento: para un usuario común sale de la membresía (RNF-16).
+**Autenticación.** El panel entra con Supabase Auth y manda el token de acceso en cada pedido: `Authorization: Bearer <token>`. El backend verifica el token, obtiene el usuario con `app.usuario_por_auth` y el establecimiento con su membresía activa (en el piloto, una; con varias, el último establecimiento usado). Una cuenta de Supabase sin usuario de Mi Campo recibe 403 `sin_acceso`. Un pedido sin sesión válida recibe 401 antes que cualquier 422. Abre la transacción con `micampo.db.transaccion(..., origen="panel")`. El panel nunca elige el establecimiento: para un usuario común sale de la membresía (RNF-16).
+
+**Origen del panel (CORS).** El backend acepta pedidos solo desde las direcciones listadas en su variable de entorno `PANEL_ORIGENES` (por ejemplo, la del panel publicado y la de desarrollo). El panel apunta al backend con `VITE_API_URL`.
 
 **Administrador (RF-42).** Más adelante: un usuario con la marca de administrador manda `X-Establecimiento-Id` para entrar a un establecimiento. El backend ignora ese encabezado para cualquier otro usuario. Se detalla con la pantalla del administrador.
 
@@ -35,6 +37,7 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 | 403 | `sin_acceso` | El usuario no tiene membresía activa (dado de baja): "Tu usuario no tiene acceso a ningún establecimiento." |
 | 403 | `sin_permiso` | El rol no puede hacer eso (por ejemplo, un encargado anula una carga ajena) |
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
+| 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
 | 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
 
 **Permisos por rol (RB-18, HU-08).** El backend no manda importes que el rol no puede ver: los omite del JSON, no los manda en cero. El panel igual los oculta según `visibilidad`, pero la protección real es el backend.
@@ -88,7 +91,7 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 ```
 
 - `puede_anular`: el dueño puede anular cualquiera; el encargado, solo las suyas (lo mismo que hace cumplir `app.reglas_carga`).
-- `creado_por.nombre` puede venir `null` (la base no siempre deja ver el nombre); el panel muestra "otra persona".
+- `creado_por.nombre`: el nombre de quien cargó; "Administrador" en las cargas del administrador (RF-42); `null` si la persona ya no es visible, y el panel muestra "otra persona".
 - Usa `listar_lluvias`.
 
 ### `POST /api/lluvias/revisar` · implementado

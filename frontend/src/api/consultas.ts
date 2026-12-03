@@ -24,7 +24,8 @@ export function crearClienteConsultas(): QueryClient {
         refetchOnReconnect: true,
         // Solo se reintentan lecturas que fallaron por señal o por el servidor; un 4xx no cambia reintentando.
         retry: (intentos, error) =>
-          intentos < 2 && error instanceof ErrorApi && (error.codigo === "sin_conexion" || error.codigo === "servidor"),
+          intentos < 2 && error instanceof ErrorApi &&
+          (error.codigo === "sin_conexion" || error.codigo === "servidor" || error.codigo === "no_disponible"),
       },
       // Una carga nunca se reintenta sola: un reintento automático podría duplicarla (RNF-01).
       mutations: { retry: false },

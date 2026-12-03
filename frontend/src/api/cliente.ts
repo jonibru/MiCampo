@@ -92,6 +92,10 @@ export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAc
       }
       // /api/yo no avisa: es justamente el pedido que muestra el acceso cortado (avisar ahí sería un ciclo sin fin).
       if (respuesta.status === 403 && error.error === "sin_acceso" && !url.pathname.endsWith("/api/yo")) alPerderAcceso();
+      // 503 no_disponible: un servicio del que depende el backend no responde; es pasajero y trae su mensaje.
+      if (respuesta.status === 503 && error.error === "no_disponible") {
+        throw new ErrorApi(503, "no_disponible", error.mensaje ?? MENSAJE_SERVIDOR);
+      }
       if (respuesta.status >= 500 || !error.error) {
         throw new ErrorApi(respuesta.status, "servidor", error.mensaje ?? MENSAJE_SERVIDOR);
       }
