@@ -2,9 +2,16 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import basicSsl from "@vitejs/plugin-basic-ssl";
 
-export default defineConfig({
+// `npm run dev:celular` (modo "celular"): para probar desde el celular en la misma red Wi-Fi. Va por https con un
+// certificado de prueba, porque el navegador del celular solo permite service workers (PWA y API simulada) con https.
+export default defineConfig(({ mode }) => {
+  const celular = mode === "celular";
+  return {
+  server: celular ? { host: true } : undefined,
   plugins: [
+    ...(celular ? [basicSsl()] : []),
     react(),
     VitePWA({
       registerType: "autoUpdate",
@@ -45,4 +52,5 @@ export default defineConfig({
     // Un test colgado falla rápido en vez de trabar la corrida.
     testTimeout: 10_000,
   },
+  };
 });
