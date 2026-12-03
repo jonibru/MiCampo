@@ -13,11 +13,10 @@ El producto tiene que ser, antes que nada, **fácil de usar** y **consistente y 
 
 ## Al iniciar una sesión o tarea
 
-Preguntar primero cómo quiere trabajar la persona, con tres opciones:
+Preguntar primero cómo quiere trabajar la persona, con dos opciones:
 
-1. **En pasos explicados en criollo:** cada paso con qué se hace y por qué, sin jerga.
-2. **En pasos técnicos:** cada paso con el detalle técnico, sin explicar lo básico.
-3. **Directamente:** hacerlo completo y contar al final qué se hizo.
+1. **En pasos:** cada paso con qué se hace y por qué, en un punto medio entre lo técnico y lo criollo: se nombra lo técnico necesario sin explicar lo básico, pero se dice en palabras simples para qué sirve.
+2. **Directamente:** hacerlo completo y contar al final qué se hizo.
 
 Respetar la elección durante toda la tarea, salvo que la persona la cambie.
 
