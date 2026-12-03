@@ -92,7 +92,7 @@ describe("sesión que se corta en medio de una carga", () => {
   it("401 al revisar: vuelve a Entrar y no guarda nada", async () => {
     servidor.use(http.post("*/api/lluvias/revisar", () => HttpResponse.json(SIN_SESION, { status: 401 })));
     const { usuario } = abrir("dueno");
-    await screen.findByText(/Total:/);
+    await screen.findByText(/Total del mes:/);
     await usuario.type(screen.getByLabelText("Milímetros"), "10");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeInTheDocument();
@@ -102,7 +102,7 @@ describe("sesión que se corta en medio de una carga", () => {
   it("401 al anular: vuelve a Entrar, el diálogo desaparece y no anula", async () => {
     servidor.use(http.post("*/api/lluvias/:id/anular", () => HttpResponse.json(SIN_SESION, { status: 401 })));
     const { usuario } = abrir("dueno");
-    await screen.findByText("Total: 77,5 mm");
+    await screen.findByText("Total del mes: 25 mm");
     await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await screen.findByRole("button", { name: "Entrar" });
@@ -112,13 +112,15 @@ describe("sesión que se corta en medio de una carga", () => {
 
   it("dado de baja con el diálogo de anular abierto: no anula y no queda nada a la vista", async () => {
     const { usuario } = abrir("encargado");
-    await screen.findByText("Total: 77,5 mm");
-    await usuario.click(screen.getByRole("button", { name: /Anular 12,5 mm/ }));
+    await screen.findByText("Total del mes: 25 mm");
+    // La suya (12,5 mm) es del 27/11: está en el mes anterior del calendario.
+    await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
+    await usuario.click(await screen.findByRole("button", { name: /Anular 12,5 mm/ }));
     estadoSimulada().usuarios["u-encargado"].activa = false;
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await screen.findByText("Tu usuario no tiene acceso a ningún establecimiento.");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Total:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Total del mes:/)).not.toBeInTheDocument();
     expect(estadoSimulada().lluvias.every((l) => l.anulada_en === null)).toBe(true);
   });
 });
@@ -126,7 +128,7 @@ describe("sesión que se corta en medio de una carga", () => {
 describe("datos entre sesiones (RB-18)", () => {
   it("lo escrito en el formulario y el mensaje de Listo no pasan a la sesión siguiente", async () => {
     const { usuario } = abrir("dueno");
-    await screen.findByText(/Total:/);
+    await screen.findByText(/Total del mes:/);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Listo: 8 mm el jue 3/12.");
@@ -141,8 +143,16 @@ describe("datos entre sesiones (RB-18)", () => {
   });
 
   it("al entrar como encargado después del dueño, no ve botones de anular de la sesión anterior", async () => {
+    // Con el calendario se ve un mes: se suman al mes actual una de Pedro y otra de Juan, para que el dueño vea tres
+    // botones de anular y el encargado uno solo (el de la suya).
+    estadoSimulada().lluvias.push(
+      { id: "dic-pedro", fecha: "2026-12-01", decimos: 30, origen: "panel", creado_por: "u-encargado",
+        creado_en: "2026-12-01T10:00:00-03:00", anulada_en: null, anulada_por: null, motivo_anulacion: null },
+      { id: "dic-juan", fecha: "2026-12-03", decimos: 20, origen: "bot", creado_por: "u-dueno",
+        creado_en: "2026-12-03T10:00:00-03:00", anulada_en: null, anulada_por: null, motivo_anulacion: null },
+    );
     const { usuario } = abrir("dueno");
-    await screen.findByText("Total: 77,5 mm");
+    await screen.findByText("Total del mes: 30 mm");
     expect(screen.getAllByRole("button", { name: /^Anular/ })).toHaveLength(3);
     await usuario.click(screen.getByRole("button", { name: "Salir" }));
     await usuario.type(await screen.findByLabelText("Email"), "encargado@prueba.com");
@@ -151,15 +161,16 @@ describe("datos entre sesiones (RB-18)", () => {
     await screen.findByText("Encargado");
     // Nunca, ni por un instante con datos viejos, debe ver los 3 botones del dueño.
     expect(screen.queryAllByRole("button", { name: /^Anular/ }).length).toBeLessThanOrEqual(1);
-    await screen.findByText("Total: 77,5 mm");
+    await screen.findByText("Total del mes: 30 mm");
     expect(screen.getAllByRole("button", { name: /^Anular/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Anular 3 mm del mar 1/12" })).toBeInTheDocument();
   });
 
   it("una respuesta lenta de la sesión anterior no reaparece después de salir", async () => {
     let soltar!: () => void;
     const lenta = new Promise<void>((r) => (soltar = r));
     const { usuario, consultas } = abrir("dueno");
-    await screen.findByText("Total: 77,5 mm");
+    await screen.findByText("Total del mes: 25 mm");
     servidor.use(http.get("*/api/lluvias", async () => { await lenta; return undefined; }, { once: true }));
     void consultas.invalidateQueries({ queryKey: ["lluvias"] });
     await usuario.click(screen.getByRole("button", { name: "Salir" }));

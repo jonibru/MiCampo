@@ -48,20 +48,20 @@ describe("acceso", () => {
 
   it("si lo dan de baja mientras usa el panel, el próximo pedido le corta el acceso", async () => {
     const { usuario } = abrir("encargado");
-    await screen.findByText(/Total:/);
+    await screen.findByText(/Total del mes:/);
     estadoSimulada().usuarios["u-encargado"].activa = false;
     await usuario.type(screen.getByLabelText("Milímetros"), "10");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     // Pasa a la pantalla de acceso cortado: no quedan a la vista ni el formulario ni las lluvias.
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Lluvias" })).not.toBeInTheDocument());
     expect(screen.getByText("Tu usuario no tiene acceso a ningún establecimiento.")).toBeInTheDocument();
-    expect(screen.queryByText(/Total:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Total del mes:/)).not.toBeInTheDocument();
     expect(estadoSimulada().lluvias).toHaveLength(3);
   });
 
   it("si la sesión vence, vuelve a pedir entrar y no deja datos guardados", async () => {
     const { consultas } = abrir("dueno");
-    await screen.findByText(/Total:/);
+    await screen.findByText(/Total del mes:/);
     servidor.use(http.get("*/api/lluvias", () =>
       HttpResponse.json({ error: "sin_sesion", mensaje: "Tu sesión venció. Volvé a entrar." }, { status: 401 })));
     // Como al volver a la pestaña con el dato vencido: se vuelve a pedir.
@@ -74,7 +74,7 @@ describe("acceso", () => {
 describe("otra cuenta en el mismo navegador (RNF-16, RB-18)", () => {
   it("si en otra pestaña entra otra persona, se borra lo guardado y no queda ni lo escrito en el formulario", async () => {
     const { usuario, consultas, auth } = abrir("dueno");
-    await screen.findByText("Total: 77,5 mm");
+    await screen.findByText("Total del mes: 25 mm");
     expect(screen.getByText("Dueño")).toBeInTheDocument();
     await usuario.type(screen.getByLabelText("Milímetros"), "33");
 
@@ -84,7 +84,7 @@ describe("otra cuenta en el mismo navegador (RNF-16, RB-18)", () => {
     expect(await screen.findByText("Encargado")).toBeInTheDocument();
     expect(screen.queryByText("Dueño")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Milímetros")).toHaveValue("");
-    await screen.findByText("Total: 77,5 mm");
+    await screen.findByText("Total del mes: 25 mm");
     // Lo que queda guardado es solo lo pedido con la sesión nueva.
     const yo = consultas.getQueryData<{ rol: string }>(["yo"]);
     expect(yo?.rol).toBe("encargado");
@@ -94,7 +94,7 @@ describe("otra cuenta en el mismo navegador (RNF-16, RB-18)", () => {
 describe("salir", () => {
   it("borra todo lo guardado: quien entra después no ve datos de la sesión anterior (RB-18)", async () => {
     const { usuario, consultas } = abrir("dueno");
-    await screen.findByText("Total: 77,5 mm");
+    await screen.findByText("Total del mes: 25 mm");
     expect(consultas.getQueryCache().getAll().length).toBeGreaterThan(0);
 
     await usuario.click(screen.getByRole("button", { name: "Salir" }));
