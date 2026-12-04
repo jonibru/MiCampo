@@ -142,8 +142,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         return {
             "servicios": [{"tipo_labor": {"codigo": t.codigo, "nombre": t.nombre}, **_vigente(x)}
                           for t, x in v.servicios],
-            "pago_hora_temporal": _vigente(v.pago_hora_temporal),
-            "horas_dia_temporal": _vigente(v.horas_dia_temporal),
+            "pago_dia_temporal": _vigente_en_moneda(v.pago_dia_temporal),
         }
 
     @rutas.get("/valores-referencia")
@@ -162,7 +161,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
                 v = objeto(v)
                 nuevos.append(op_valores.ValorNuevo(
                     v.get("concepto"), numero_texto(v.get("valor"), f"valores.{n}.valor", "el valor"),
-                    v.get("tipo_labor")))
+                    v.get("tipo_labor"), v.get("moneda")))
             op_valores.cargar_valores(conn, nuevos)
             return valores(conn)
         return await con_cuerpo(request, operacion)
@@ -281,16 +280,15 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
     temporales = None
     if d.get("temporales") is not None:
         t = objeto(d["temporales"])
-        if t.get("tipo_cambio") is not None:     # el pago por hora va en pesos: el costo se guarda en US$ (RN-01)
+        if t.get("tipo_cambio") is not None:     # el pago por día en pesos: el costo se guarda en US$ (RN-01)
             if real is not None:
                 raise ErrorValidacion("Va el costo o los temporales, no los dos.", "temporales")
-            if t.get("pago_hora") is None:
+            if t.get("pago_dia") is None or t.get("moneda", "ARS") != "ARS":
                 raise ErrorValidacion("El tipo de cambio va solo con importes en pesos.", "temporales.tipo_cambio")
             tc = numero_texto(t["tipo_cambio"], "temporales.tipo_cambio", "el tipo de cambio")
         temporales = op_labores.preparar_temporales(
             t.get("personas"), numero_texto(t.get("dias"), "temporales.dias", "los días"),
-            numero_texto(t.get("horas_dia"), "temporales.horas_dia", "las horas por día"),
-            numero_texto(t.get("pago_hora"), "temporales.pago_hora", "el pago por hora"))
+            numero_texto(t.get("pago_dia"), "temporales.pago_dia", "el pago por día"), t.get("moneda"))
     lista = d.get("insumos") or []
     if not isinstance(lista, list):
         raise ErrorValidacion("Los insumos tienen que ir en una lista.", "insumos")
@@ -335,6 +333,12 @@ def _vigente(v: op_valores.Vigente) -> dict:
     return {"valor": _texto(v.valor), "vigente_desde": v.vigente_desde.isoformat() if v.vigente_desde else None}
 
 
+def _vigente_en_moneda(v: op_valores.VigenteEnMoneda) -> dict:
+    return {"valor": _texto(v.valor), "moneda": v.moneda, "valor_usd": _texto(v.valor_usd),
+            "tipo_cambio": _texto(v.tipo_cambio),
+            "vigente_desde": v.vigente_desde.isoformat() if v.vigente_desde else None}
+
+
 def _encontrado(e: op_productos.Encontrado) -> dict:
     r = {"producto_id": _texto(e.producto_id), "catalogo_id": _texto(e.catalogo_id), "origen": e.origen,
          "nombre": e.nombre, "categoria": e.categoria, "unidad": e.unidad,
@@ -370,9 +374,9 @@ def _temporales(l: op_labores.Labor) -> dict | None:
     t = l.temporales
     if t is None:
         return None
-    r = {"personas": t.personas, "dias": str(t.dias), "horas_dia": _texto(t.horas_dia)}
+    r = {"personas": t.personas, "dias": str(t.dias)}
     if l.costos is not None:
-        r["pago_hora"] = _texto(t.pago_hora)
+        r["pago_dia"] = _texto(t.pago_dia)
         r["moneda"] = t.moneda
         r["tipo_cambio"] = _texto(t.tipo_cambio)
         r["costo_usd"] = _texto(t.costo_usd)

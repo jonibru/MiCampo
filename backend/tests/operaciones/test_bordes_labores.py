@@ -71,9 +71,9 @@ def producto(pool, e, nombre="Glifosato", precio="4", **kw):
                                 unidad=kw.pop("unidad", "l"), precio_usd=precio, **kw)
 
 
-def valor(pool, e, concepto, val, tipo=None):
+def valor(pool, e, concepto, val, tipo=None, moneda=None):
     with como(pool, e) as conn:
-        v.cargar_valores(conn, [v.ValorNuevo(concepto, val, tipo)])
+        v.cargar_valores(conn, [v.ValorNuevo(concepto, val, tipo, moneda)])
 
 
 def datos(e, tipo="pulverizacion_mosquito", ha="50", fecha=date(2026, 12, 2), insumos=(), **kw):
@@ -107,11 +107,11 @@ def sin_texto_tecnico(mensaje: str):
 def test_revisar_no_deja_ninguna_fila_ni_auditoria(pool, admin, est, catalogo):
     """Revisión con ciclo nuevo, producto del catálogo copiado, temporales y stock: nada queda escrito."""
     cat = catalogo("Bordes cat")
-    valor(pool, est, "pago_hora_temporal", "4")
+    valor(pool, est, "pago_dia_temporal", "32", moneda="USD")
     antes = huella_del_establecimiento(admin, est["est"])
     with como(pool, est) as conn:
         r = lab.revisar_labor(conn, datos(est, "carpida", insumos=[insumo(catalogo_id=cat)],
-                                          temporales=lab.preparar_temporales(2, "1", "8")))
+                                          temporales=lab.preparar_temporales(2, "1")))
     assert r.labor.ciclo_nuevo and r.labor.insumos[0].catalogo_id == cat
     assert huella_del_establecimiento(admin, est["est"]) == antes
 
@@ -261,27 +261,27 @@ def test_pesos_sin_tipo_de_cambio_mensaje_del_contrato(pool, est):
 
 
 def test_carpida_temporales_con_valores_dichos_y_pago_cero(pool, est):
-    """RN-17: personas × días × horas × pago. Con pago 0 el costo es 0 y no queda incompleto."""
+    """RN-17: personas × días × pago por día. Con pago 0 el costo es 0 y no queda incompleto."""
     with como(pool, est) as conn:
         l = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1",
-                                          temporales=lab.preparar_temporales(3, "2,5", "7.5", "3.3333"))).labor
+                                          temporales=lab.preparar_temporales(3, "2,5", "24.9999"))).labor
         cero = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1",
-                                             temporales=lab.preparar_temporales(1, "1", "8", "0"))).labor
-    assert l.temporales.costo_usd == Decimal("187.50")         # 3 × 2,5 × 7,5 × 3,3333 = 187,498…
+                                             temporales=lab.preparar_temporales(1, "1", "0"))).labor
+    assert l.temporales.costo_usd == Decimal("187.50")         # 3 × 2,5 × 24,9999 = 187,49925
     assert l.costos.costo_total_usd == Decimal("187.50") and not l.costos.costo_incompleto
     assert cero.costos.costo_total_usd == 0 and not cero.costos.costo_incompleto
 
 
 def test_valor_de_referencia_cargado_hoy_completa_la_carpida_de_ayer(pool, est):
-    """RN-10 (excepción): la labor de ayer sin pago por hora toma el valor que se carga hoy."""
+    """RN-10 (excepción): la labor de ayer sin pago por día toma el valor que se carga hoy."""
     with como(pool, est) as conn:
         labor = lab.cargar_labor(conn, datos(est, "carpida", fecha=date(2026, 12, 3),
-                                             temporales=lab.preparar_temporales(2, "1", "8")))
-    valor(pool, est, "pago_hora_temporal", "5")
+                                             temporales=lab.preparar_temporales(2, "1")))
+    valor(pool, est, "pago_dia_temporal", "40", moneda="USD")
     with como(pool, est) as conn:
         l = lab.obtener_labor(conn, labor)
     assert l.temporales.costo_usd == Decimal("80.00") and not l.costos.costo_incompleto
-    valor(pool, est, "pago_hora_temporal", "50")                # un cambio posterior no altera lo fijado
+    valor(pool, est, "pago_dia_temporal", "400", moneda="USD")  # un cambio posterior no altera lo fijado
     with como(pool, est) as conn:
         assert lab.obtener_labor(conn, labor).costos.costo_total_usd == Decimal("80.00")
 
@@ -337,7 +337,7 @@ def test_dosis_gigante(pool, est):
 
 def test_temporales_gigantes(pool, est):
     _carga_controlada(pool, est, tipo="carpida", tipo_cambio="1",
-                      temporales=lab.preparar_temporales(100000, "9999", "24", "9999999999"))
+                      temporales=lab.preparar_temporales(100000, "9999", "9999999999"))
 
 
 @pytest.mark.parametrize("campo, texto", [("ha", "1e-1001"), ("ha", "0.004"), ("ha", "-0"), ("ha", "NaN"),
@@ -378,14 +378,14 @@ def test_encargado_sin_costos_en_revisar_guardar_listar_y_temporales(pool, admin
     with como(pool, est, "encargado") as conn:
         r = lab.revisar_labor(conn, datos(est, insumos=[insumo(prod)]))
         g = lab.guardar_labor(conn, datos(est, "disco", contratado=True, costo_declarado="100")).labor
-        t = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1", temporales=lab.preparar_temporales(1, "1", "8", "9"))).labor
+        t = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1", temporales=lab.preparar_temporales(1, "1", "72"))).labor
         lista = lab.listar_labores(conn, date(2026, 1, 1), HOY)
         busq = p.buscar_productos(conn, "glifosato")
     for l in [r.labor, g, t, *lista]:
         assert l.costos is None and l.costo_real is None
         assert all(i.costo_usd is None and i.precio_unitario_usd is None for i in l.insumos)
         if l.temporales:
-            assert l.temporales.pago_hora is None and l.temporales.costo_usd is None
+            assert l.temporales.pago_dia is None and l.temporales.costo_usd is None
     assert busq and all(b.precio_usd is None for b in busq)
     assert not any("US$" in a or "$" in a for a in r.avisos)
 
@@ -395,11 +395,11 @@ def test_encargado_con_costos_los_ve(pool, admin, est):
     admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
     with como(pool, est, "encargado") as conn:
         r = lab.revisar_labor(conn, datos(est, insumos=[insumo(prod)]))
-        t = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1", temporales=lab.preparar_temporales(1, "1", "8", "9"))).labor
+        t = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1", temporales=lab.preparar_temporales(1, "1", "72"))).labor
         busq = p.buscar_productos(conn, "glifosato")
     assert r.labor.costos.costo_total_usd == Decimal("900.00")
     assert r.labor.insumos[0].precio_unitario_usd == Decimal("4")
-    assert t.temporales.pago_hora == Decimal("9") and t.temporales.costo_usd == Decimal("72.00")
+    assert t.temporales.pago_dia == Decimal("72") and t.temporales.costo_usd == Decimal("72.00")
     assert busq[0].precio_usd == Decimal("4")
 
 
