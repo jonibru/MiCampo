@@ -516,6 +516,27 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 
 Si al anular el stock de un insumo queda negativo, el backend no avisa: la base lo marca para revisar (RN-32), y se verá en la pantalla de stock.
 
+## Mensajes y reglas que la simulada ya aplica
+
+Textos y casos que el panel usa y que el backend debe copiar (los de la tabla de `revisar` más estos):
+
+- "La cantidad es demasiado chica." · "El importe tiene que ser un número." / "El importe no puede ser negativo." (`costo_real.importe`) · "Elegí si el importe es por ha o total." (`costo_real.por`) · "Elegí la moneda del importe." (`costo_real.moneda`) · "El tipo de cambio va solo con importes en pesos." / "El tipo de cambio tiene que ser mayor que cero." (`costo_real.tipo_cambio`).
+- Temporales: "Las personas tienen que ser un número entero más que cero." · "Los días tienen que ser un número más que cero." · "Las horas por día tienen que ser más de 0 y hasta 24." · "El pago por hora tiene que ser un número, de 0 en adelante.".
+- Productos: "Falta la unidad." · "El precio tiene que ser un número.".
+- Cerrar lote: `codigo` `sin_ciclo_abierto` y `labores_posteriores`. Se puede cerrar un ciclo en preparación (como `app.cerrar_lote`).
+- Costo real en pesos: el panel puede mandar `tipo_cambio` (pesos por US$, queda como manual); si no, el del día de la labor.
+- Una labor con la fecha del cierre de un ciclo va al ciclo siguiente (RN-02).
+
+## Diferencias conocidas de la simulada
+
+La simulada no hace todo lo que hará el backend; el panel no depende de esto, pero se verá distinto:
+
+- No recalcula las labores con costo incompleto al cargar un valor de referencia o fijar el precio de un producto (RN-10, RN-29).
+- Al anular la única siembra de un ciclo no lo devuelve a "en preparación" (RN-02).
+- No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
+- El tipo de cambio es fijo (1000) si el pedido no trae otro: no da "No hay tipo de cambio cargado para el …".
+- Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
+
 ## Para back (base de datos)
 
 - `app.buscar_productos` no devuelve `cultivo_id`, `kg_por_bolsa` ni `semillas_por_bolsa`, ni excluye repuestos sin pedir categoría. Hace falta una migración nueva o que el backend complete esos datos con otra consulta.
