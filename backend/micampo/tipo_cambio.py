@@ -4,22 +4,23 @@ Es el dólar divisa (mayorista), uno solo para todos los establecimientos. Toda 
 cambio actual: el último cargado (app.tipo_cambio_actual), sea cual sea la fecha de la carga. Solo en la venta se
 puede elegir otro.
 
-Fuente: la cotización del dólar que publica el BCRA (api.bcra.gob.ar, estadísticas cambiarias), una por día hábil,
-sin clave. Queda detrás de `Fuente`, así se puede cambiar sin tocar el resto.
+Fuente: el dólar mayorista de DolarApi (dolarapi.com, sin clave), que se actualiza durante la rueda: así se tiene
+la cotización del día y no la del cierre anterior (decisión del 4/12/2026). Se toma el valor de venta. Queda detrás
+de `Fuente`, así se puede cambiar sin tocar el resto.
 
 Uso (desde la carpeta backend):
-    python -m micampo.tipo_cambio                    # trae la última cotización oficial
+    python -m micampo.tipo_cambio                    # trae la cotización del momento
     python -m micampo.tipo_cambio --manual 1625,50   # carga una a mano (es la actual desde ahora, fuente "manual")
 
 Se corre 5 minutos después de que abre el mercado y 5 antes de que cierre (ver README). La conexión sale de
 DATABASE_ADMIN_URL (por defecto, el Supabase local): el backend (micampo_app) solo puede leer el tipo de cambio.
 
 Reglas:
-  * Se guarda solo la última cotización publicada, con la fecha de su día a las 15 h (cierre del mayorista). Si
-    ya estaba, no se duplica: correrla de más es seguro.
-  * Se piden los últimos días, no solo hoy: un lunes o después de un feriado, la última es la del día hábil anterior.
-  * Una cotización a mano es la actual desde que se carga, hasta que llega una del BCRA de un día posterior.
-  * Si la fuente devuelve algo que no es una cotización válida, no se carga nada.
+  * Se guarda con la hora de actualización que informa la fuente. Si ya estaba, no se duplica: correrla de más es
+    seguro (por ejemplo, un feriado trae la del último día hábil, que ya estaba).
+  * Una cotización a mano es la actual desde que se carga, hasta que llega una descargada de un momento posterior.
+  * Si la fuente devuelve algo que no es una cotización válida, con fecha futura o de hace más de 10 días, no se
+    carga nada.
 """
 from __future__ import annotations
 
@@ -27,11 +28,9 @@ import argparse
 import json
 import os
 import sys
-import urllib.error
-import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Protocol
 from zoneinfo import ZoneInfo
@@ -39,9 +38,9 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 ZONA = ZoneInfo("America/Argentina/Buenos_Aires")
-HORA_COTIZACION = time(15, 0)
 DIAS_HACIA_ATRAS = 10
-URL_BCRA = "https://api.bcra.gob.ar/estadisticascambiarias/v1.0/Cotizaciones/USD"
+TOLERANCIA_FUTURO = timedelta(hours=1)
+URL_DOLARAPI = "https://dolarapi.com/v1/dolares/mayorista"
 URL_LOCAL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
 
@@ -50,8 +49,8 @@ class CotizacionInvalida(Exception):
 
 
 class Fuente(Protocol):
-    def cotizaciones(self, desde: date, hasta: date) -> list[tuple[date, Decimal]]:
-        """Las cotizaciones (día, pesos por dólar) entre esas fechas, inclusive."""
+    def ultima(self) -> tuple[datetime, Decimal]:
+        """La última cotización: cuándo se actualizó y cuántos pesos por dólar."""
         ...
 
 
@@ -65,73 +64,60 @@ def _valor(texto: str | Decimal | int | float) -> Decimal:
     return valor.quantize(Decimal("0.0001"))
 
 
-def leer_respuesta_bcra(cuerpo: bytes | str) -> list[tuple[date, Decimal]]:
-    """Interpreta la respuesta de estadísticas cambiarias del BCRA (una cotización por día hábil)."""
+def leer_respuesta_dolarapi(cuerpo: bytes | str) -> tuple[datetime, Decimal]:
+    """Interpreta la respuesta de DolarApi para el dólar mayorista: el valor de venta y su hora de actualización."""
     try:
         datos = json.loads(cuerpo, parse_float=Decimal)
-        resultados = datos["results"]
-        cotizaciones = []
-        for dia in resultados:
-            fecha = date.fromisoformat(dia["fecha"])
-            usd = [d for d in dia["detalle"] if d.get("codigoMoneda") == "USD"]
-            if len(usd) != 1:
-                raise CotizacionInvalida(f"el {fecha:%d/%m/%Y} no trae una sola cotización del dólar")
-            cotizaciones.append((fecha, _valor(usd[0]["tipoCotizacion"])))
+        if datos.get("moneda") != "USD" or datos.get("casa") != "mayorista":
+            raise CotizacionInvalida("la respuesta no es la del dólar mayorista")
+        momento = datetime.fromisoformat(datos["fechaActualizacion"].replace("Z", "+00:00"))
+        if momento.tzinfo is None:
+            raise CotizacionInvalida("la fecha de actualización no trae zona horaria")
+        venta = datos["venta"]
+        if venta is None or isinstance(venta, bool):
+            raise CotizacionInvalida("la respuesta no trae el valor de venta")
+        return momento.astimezone(ZONA), _valor(venta)
     except CotizacionInvalida:
         raise
-    except (ValueError, KeyError, TypeError) as e:
-        raise CotizacionInvalida(f"la respuesta del BCRA no tiene el formato esperado ({e})") from None
-    fechas = [f for f, _ in cotizaciones]
-    if len(set(fechas)) != len(fechas):
-        raise CotizacionInvalida("la respuesta del BCRA repite un día")
-    return cotizaciones
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise CotizacionInvalida(f"la respuesta de DolarApi no tiene el formato esperado ({e})") from None
 
 
 @dataclass
-class FuenteBCRA:
-    url: str = URL_BCRA
+class FuenteDolarApi:
+    url: str = URL_DOLARAPI
     timeout: float = 30
 
-    def cotizaciones(self, desde: date, hasta: date) -> list[tuple[date, Decimal]]:
-        consulta = urllib.parse.urlencode({"fechadesde": desde.isoformat(), "fechahasta": hasta.isoformat()})
-        pedido = urllib.request.Request(f"{self.url}?{consulta}", headers={"Accept": "application/json",
-                                                # el BCRA rechaza (403) el agente por defecto de urllib
-                                                "User-Agent": "MiCampo/1.0"})
-        try:
-            with urllib.request.urlopen(pedido, timeout=self.timeout) as r:
-                cuerpo = r.read()
-        except urllib.error.HTTPError as e:
-            if e.code == 404:  # el BCRA responde 404 cuando en el rango no hay ningún día hábil
-                return []
-            raise
-        return leer_respuesta_bcra(cuerpo)
+    def ultima(self) -> tuple[datetime, Decimal]:
+        pedido = urllib.request.Request(self.url, headers={"Accept": "application/json", "User-Agent": "MiCampo/1.0"})
+        with urllib.request.urlopen(pedido, timeout=self.timeout) as r:
+            return leer_respuesta_dolarapi(r.read())
 
 
 class SinCotizacion(Exception):
-    """La fuente no trajo ninguna cotización en los últimos días."""
+    """La última cotización de la fuente es de hace más de DIAS_HACIA_ATRAS días."""
 
 
 @dataclass
 class Resultado:
-    fecha: date
+    momento: datetime
     valor: Decimal
     nueva: bool  # False: ya estaba cargada
 
 
-def actualizar(conn: psycopg.Connection, fuente: Fuente, hoy: date) -> Resultado:
-    """Trae la última cotización publicada y la guarda si no estaba."""
-    desde = hoy - timedelta(days=DIAS_HACIA_ATRAS)
-    cotizaciones = [(f, v) for f, v in fuente.cotizaciones(desde, hoy) if desde <= f <= hoy]
-    if not cotizaciones:
-        raise SinCotizacion(f"el BCRA no publicó ninguna cotización desde el {desde:%d/%m/%Y}")
-    fecha, valor = max(cotizaciones)
+def actualizar(conn: psycopg.Connection, fuente: Fuente, ahora: datetime) -> Resultado:
+    """Trae la última cotización y la guarda, con su hora de actualización, si no estaba."""
+    momento, valor = fuente.ultima()
     valor = _valor(valor)
+    if momento > ahora + TOLERANCIA_FUTURO:
+        raise CotizacionInvalida(f"la cotización viene con fecha futura ({momento:%d/%m/%Y %H:%M})")
+    if momento < ahora - timedelta(days=DIAS_HACIA_ATRAS):
+        raise SinCotizacion(f"la última cotización es del {momento:%d/%m/%Y}")
     with conn.transaction():
         fila = conn.execute(
             "insert into tipo_cambio (fecha_hora, valor, fuente) values (%s, %s, 'automatico') "
-            "on conflict (tipo_dolar, fecha_hora) do nothing returning id",
-            (datetime.combine(fecha, HORA_COTIZACION, tzinfo=ZONA), valor)).fetchone()
-    return Resultado(fecha, valor, nueva=fila is not None)
+            "on conflict (tipo_dolar, fecha_hora) do nothing returning id", (momento, valor)).fetchone()
+    return Resultado(momento.astimezone(ZONA), valor, nueva=fila is not None)
 
 
 def cargar_manual(conn: psycopg.Connection, valor: str | Decimal, ahora: datetime | None = None) -> Decimal:
@@ -158,15 +144,15 @@ def main(argv: list[str] | None = None, fuente: Fuente | None = None) -> int:
                 valor = cargar_manual(conn, args.manual)
                 print(f"Cargado a mano: US$ 1 = $ {_pesos(valor)}. Es el tipo de cambio actual desde ahora.")
                 return 0
-            res = actualizar(conn, fuente or FuenteBCRA(), datetime.now(ZONA).date())
+            res = actualizar(conn, fuente or FuenteDolarApi(), datetime.now(ZONA))
     except (CotizacionInvalida, SinCotizacion) as e:
         print(f"No se cargó el tipo de cambio: {e}", file=sys.stderr)
         return 1
-    except OSError as e:  # sin conexión, el BCRA caído o respondiendo con error
+    except OSError as e:  # sin conexión, la fuente caída o respondiendo con error
         print(f"No se pudo descargar el tipo de cambio: {e}", file=sys.stderr)
         return 1
     estado = "cargada" if res.nueva else "ya estaba cargada"
-    print(f"Última cotización oficial: {res.fecha:%d/%m/%Y}, $ {_pesos(res.valor)} ({estado}).")
+    print(f"Dólar mayorista del {res.momento:%d/%m/%Y %H:%M}: $ {_pesos(res.valor)} ({estado}).")
     return 0
 
 
