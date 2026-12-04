@@ -1,0 +1,139 @@
+/* Mi Campo: letras grandes, minimalista, verde y amarillo sobre blanco. Pensado primero para el celular. */
+:root {
+  --verde: #2e7d32;
+  --verde-oscuro: #1b5e20;
+  --verde-claro: #e8f5e9;
+  --amarillo: #f9c80e;
+  --amarillo-claro: #fff8db;
+  --blanco: #ffffff;
+  --texto: #1c2a1e;
+  --texto-suave: #55645a;
+  --borde: #cfd8d0;
+  --rojo: #b3261e;
+  --rojo-claro: #fdecea;
+
+  --letra: 1.25rem;          /* 20 px: base grande, se lee al sol */
+  --letra-chica: 1.0625rem;  /* 17 px: lo mínimo que se usa */
+  --letra-grande: 1.625rem;
+  --toque: 3.25rem;          /* 52 px: alto mínimo de todo lo que se toca */
+  --radio: 0.75rem;
+  --espacio: 1rem;
+
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 100%;
+  color: var(--texto);
+  background: var(--blanco);
+  -webkit-text-size-adjust: 100%;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-size: var(--letra); line-height: 1.4; }
+h1 { font-size: var(--letra-grande); margin: 0 0 var(--espacio); color: var(--verde-oscuro); }
+h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
+
+.app { min-height: 100dvh; display: flex; flex-direction: column; }
+.contenido { flex: 1; width: 100%; max-width: 40rem; margin: 0 auto; padding: var(--espacio) var(--espacio) 6rem; }
+
+.encabezado {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  padding: 0.75rem var(--espacio); background: var(--verde); color: var(--blanco);
+}
+.encabezado__nombre { font-weight: 700; font-size: var(--letra); }
+.encabezado__rol { font-size: var(--letra-chica); opacity: 0.9; }
+
+/* Navegación abajo, al alcance del pulgar */
+.nav {
+  position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--blanco);
+  border-top: 2px solid var(--borde); padding-bottom: env(safe-area-inset-bottom);
+}
+.nav a {
+  flex: 1; min-height: var(--toque); display: flex; align-items: center; justify-content: center;
+  color: var(--texto-suave); text-decoration: none; font-size: var(--letra-chica); font-weight: 600;
+}
+.nav a[aria-current="page"] { color: var(--verde-oscuro); border-top: 4px solid var(--amarillo); }
+
+.tarjeta { border: 2px solid var(--borde); border-radius: var(--radio); padding: var(--espacio); margin-bottom: var(--espacio); }
+
+/* Formularios */
+.campo { display: flex; flex-direction: column; gap: 0.375rem; margin-bottom: var(--espacio); }
+.campo label, .campo legend { font-weight: 600; }
+.campo fieldset { border: 0; padding: 0; margin: 0; }
+input, select, textarea {
+  font: inherit; font-size: var(--letra); min-height: var(--toque); padding: 0.5rem 0.75rem;
+  border: 2px solid var(--borde); border-radius: var(--radio); background: var(--blanco); color: var(--texto); width: 100%;
+}
+input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible {
+  outline: 3px solid var(--amarillo); outline-offset: 2px;
+}
+input[aria-invalid="true"] { border-color: var(--rojo); }
+.campo__error { color: var(--rojo); font-size: var(--letra-chica); font-weight: 600; }
+.campo__numero { font-size: var(--letra-grande); font-weight: 700; }
+
+.opciones { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+/* Botones */
+.boton {
+  font: inherit; font-weight: 700; min-height: var(--toque); padding: 0 1.25rem; border-radius: var(--radio);
+  border: 2px solid var(--verde); background: var(--blanco); color: var(--verde-oscuro); cursor: pointer;
+}
+.boton--principal { background: var(--verde); color: var(--blanco); width: 100%; }
+.boton--elegido { background: var(--amarillo); border-color: var(--amarillo); color: var(--texto); }
+.boton--peligro { border-color: var(--rojo); color: var(--rojo); }
+.boton--peligro.boton--principal { background: var(--rojo); color: var(--blanco); }
+.boton--chico { min-height: 2.75rem; padding: 0 0.875rem; font-size: var(--letra-chica); }
+.boton:disabled { opacity: 0.55; cursor: default; }
+.botones { display: flex; gap: 0.75rem; }
+.botones > .boton { flex: 1; }
+
+/* Mensajes */
+.aviso { border-radius: var(--radio); padding: 0.75rem var(--espacio); margin-bottom: var(--espacio); font-weight: 600; }
+.aviso--atencion { background: var(--amarillo-claro); border: 2px solid var(--amarillo); }
+.aviso--ok { background: var(--verde-claro); border: 2px solid var(--verde); }
+.aviso--error { background: var(--rojo-claro); border: 2px solid var(--rojo); color: var(--rojo); }
+.aviso ul { margin: 0; padding-left: 1.25rem; }
+
+/* Listas */
+.lista { list-style: none; margin: 0; padding: 0; }
+.lista__item {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.75rem 0; border-bottom: 1px solid var(--borde);
+}
+.lista__principal { font-weight: 700; }
+.lista__secundario { color: var(--texto-suave); font-size: var(--letra-chica); }
+.total { font-size: var(--letra-grande); font-weight: 700; color: var(--verde-oscuro); }
+.suave { color: var(--texto-suave); font-size: var(--letra-chica); }
+.vacio { color: var(--texto-suave); text-align: center; padding: 1.5rem 0; }
+
+/* Calendario de lluvias: celdas grandes para el dedo; verde = llovió, borde amarillo = hoy */
+.calendario__encabezado { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
+.calendario__encabezado .boton { min-width: var(--toque); font-size: var(--letra-grande); }
+.calendario__mes { margin: 0; text-transform: capitalize; }
+.calendario { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; margin-bottom: var(--espacio); }
+.calendario th { font-size: var(--letra-chica); color: var(--texto-suave); font-weight: 600; padding-bottom: 0.25rem; }
+.calendario td { padding: 0; }
+.calendario__dia {
+  width: 100%; min-height: 3.25rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 2px solid transparent; border-radius: 0.5rem; background: var(--blanco); color: var(--texto); font: inherit; padding: 0.125rem; cursor: pointer;
+}
+.calendario__dia:disabled { color: var(--borde); cursor: default; }
+.calendario__dia--lluvia { background: var(--verde-claro); border-color: var(--verde); }
+.calendario__dia--hoy { border-color: var(--amarillo); }
+.calendario__dia--elegido { background: var(--verde); color: var(--blanco); border-color: var(--verde-oscuro); }
+.calendario__numero { font-size: 0.875rem; line-height: 1; }
+.calendario__mm { font-size: 1.0625rem; font-weight: 800; line-height: 1.2; color: var(--verde-oscuro); }
+.calendario__dia--elegido .calendario__mm { color: var(--blanco); }
+.calendario__dia-elegido { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+
+/* Diálogo */
+.fondo-dialogo {
+  position: fixed; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; align-items: flex-end; justify-content: center; z-index: 10;
+}
+.dialogo {
+  background: var(--blanco); width: 100%; max-width: 40rem; border-radius: var(--radio) var(--radio) 0 0;
+  padding: var(--espacio) var(--espacio) calc(var(--espacio) + env(safe-area-inset-bottom));
+}
+
+.centrado { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: var(--espacio); max-width: 28rem; margin: 0 auto; }
+.marca { font-size: 2rem; font-weight: 800; color: var(--verde); text-align: center; margin-bottom: 1.5rem; }
+.marca span { color: var(--amarillo); text-shadow: 0 1px 0 var(--verde-oscuro); }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

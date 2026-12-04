@@ -1,0 +1,62 @@
+// Los números que se guardan como NUMERIC viajan como texto ("12.5") y nunca pasan por number de JavaScript:
+// se formatean y se normalizan como texto, para no perder precisión (importes en NUMERIC, nunca float).
+
+const DECIMAL = /^-?\d+(\.\d+)?$/;
+
+/**
+ * Lo que escribió la persona, listo para mandar: sin espacios y con punto decimal.
+ * Devuelve null si no es un número escrito de forma válida ("12", "12,5", "12.5", ",5").
+ * Las reglas (mínimos, máximos) las aplica el backend, que es la única fuente de las validaciones.
+ */
+export function normalizarNumero(texto: string): string | null {
+  let t = texto.trim().replace(/\s+/g, "");
+  if (t === "") return null;
+  // "1.000" o "1.500": el panel muestra así los miles, pero el bot y el backend toman el punto como decimal. Es
+  // ambiguo, así que se rechaza: nunca se guarda en silencio otro número del que la persona quiso decir.
+  if (esAmbiguo(t)) return null;
+  // Con coma decimal, los puntos son de miles ("1.234,5"); sin coma, el punto es decimal.
+  if (t.includes(",")) {
+    if (t.includes(".") && !/^-?\d{1,3}(\.\d{3})+,\d*$/.test(t)) return null;
+    t = t.replace(/\./g, "").replace(",", ".");
+  }
+  if (t.startsWith(".")) t = "0" + t;
+  if (t.startsWith("-.")) t = "-0" + t.slice(1);
+  return DECIMAL.test(t) ? t : null;
+}
+
+/** Punto seguido de exactamente 3 cifras, sin coma ("1.000", "12.500", "1.234.567"): ¿miles o decimales? */
+export function esAmbiguo(texto: string): boolean {
+  return /^-?\d{1,3}(\.\d{3})+$/.test(texto.trim().replace(/\s+/g, ""));
+}
+
+/** Suma números escritos como texto ("25.0", "12.5"), exacta y sin pasar por number. Devuelve texto con punto. */
+export function sumarTextos(valores: string[]): string {
+  const validos = valores.filter((v) => DECIMAL.test(v));
+  const escala = Math.max(0, ...validos.map((v) => (v.split(".")[1] ?? "").length));
+  let total = 0n;
+  for (const v of validos) {
+    const negativo = v.startsWith("-");
+    const [entero, decimales = ""] = (negativo ? v.slice(1) : v).split(".");
+    const n = BigInt(entero + decimales.padEnd(escala, "0"));
+    total += negativo ? -n : n;
+  }
+  const negativo = total < 0n;
+  const digitos = (negativo ? -total : total).toString().padStart(escala + 1, "0");
+  const texto = escala ? `${digitos.slice(0, -escala)}.${digitos.slice(-escala)}` : digitos;
+  return (negativo ? "-" : "") + texto;
+}
+
+/** "1234.5" → "1.234,5". Formato argentino, sin pasar por number. */
+export function formatearNumero(texto: string): string {
+  if (!DECIMAL.test(texto)) return texto;
+  const negativo = texto.startsWith("-");
+  const [entero, decimales] = (negativo ? texto.slice(1) : texto).split(".");
+  const miles = entero.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return (negativo ? "-" : "") + miles + (decimales ? "," + decimales : "");
+}
+
+/** Los mm sin ",0" de más: "25.0" → "25", "12.5" → "12,5". */
+export function formatearMm(texto: string): string {
+  const t = texto.replace(/\.0+$/, "");
+  return formatearNumero(t === "-0" ? "0" : t);
+}
