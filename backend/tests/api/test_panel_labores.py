@@ -1,0 +1,198 @@
+"""API del panel: configuración, campos y lotes, valores de referencia, productos y labores (docs/api-panel.md).
+
+RF-01, RF-03, RF-08 a RF-10, RF-34, RF-37; RN-07, RN-11, RN-30, RN-34; RB-18; RNF-01, RNF-16.
+"""
+import uuid
+from datetime import datetime
+
+import pytest
+from api.test_panel_lluvias import CLAVE, EMISOR, SECRETO, con_cuenta
+from db.helpers import crear_establecimiento
+from fastapi.testclient import TestClient
+from micampo.api import crear_app
+from micampo.db import crear_pool
+from micampo.fechas import ZONA
+from micampo.panel.auth import VerificadorTokens
+
+
+@pytest.fixture(scope="module")
+def pool(app_url):
+    p = crear_pool(app_url)
+    yield p
+    p.close()
+
+
+@pytest.fixture(scope="module")
+def cliente(pool):
+    verificador = VerificadorTokens(secreto_hs256=SECRETO, clave_publica=CLAVE.public_key(), emisor=EMISOR)
+    app = crear_app(pool, canal=None, modelo=None, secreto_app="x", verify_token="x", con_worker=False,
+                    verificador=verificador, reloj=lambda: datetime(2026, 12, 4, 10, 0, tzinfo=ZONA))
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def est(admin):
+    d = crear_establecimiento(admin, "Panel labores")
+    d["h_dueno"] = con_cuenta(admin, d["dueno"])
+    d["h_encargado"] = con_cuenta(admin, d["encargado"])
+    return d
+
+
+def ok(r, estado=200):
+    assert r.status_code == estado, r.text
+    return r.json() if r.content else None
+
+
+def labor(est, **kw):
+    return {"lote_id": str(est["lote"]), "fecha": "2026-12-02", "tipo": "pulverizacion_mosquito", "ha": "50",
+            "insumos": [], **kw}
+
+
+def crear_producto(cliente, est, nombre="Glifosato", precio="4"):
+    return ok(cliente.post("/api/productos", json={"nombre": nombre, "categoria": "herbicida", "unidad": "l",
+                                                   "precio_usd": precio}, headers=est["h_dueno"]), 201)
+
+
+# Configuración y valores de referencia ----------------------------------------------------------------------------
+
+def test_configuracion_y_equipos(cliente, est):
+    conf = ok(cliente.get("/api/configuracion", headers=est["h_encargado"]))
+    assert conf["equipos_pulverizacion"] == ["mosquito"]
+    assert conf["tipos_labor"][0]["codigo"] == "siembra" and conf["cultivos"][0]["nombre"] == "Soja"
+    r = cliente.put("/api/configuracion/equipos", json={"equipos": ["dron"]}, headers=est["h_encargado"])
+    assert (r.status_code, r.json()["error"]) == (403, "sin_permiso")
+    assert ok(cliente.put("/api/configuracion/equipos", json={"equipos": ["dron"]},
+                          headers=est["h_dueno"]))["equipos_pulverizacion"] == ["dron"]
+
+
+def test_valores_de_referencia(cliente, est):
+    r = cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "pago_hora_temporal", "valor": "5"}]},
+                     headers=est["h_encargado"])
+    assert r.status_code == 403 and r.json()["mensaje"] == "Solo el dueño puede cambiar los valores de referencia."
+    r = cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "pago_hora_temporal", "valor": 5}]},
+                     headers=est["h_dueno"])
+    assert r.status_code == 422 and r.json()["campo"] == "valores.0.valor"
+    assert cliente.post("/api/valores-referencia", json={"valores": []},
+                        headers=est["h_dueno"]).json()["mensaje"] == "No hay ningún valor para guardar."
+    v = ok(cliente.post("/api/valores-referencia", json={"valores": [
+        {"concepto": "servicio_labor", "tipo_labor": "siembra", "valor": "48"},
+        {"concepto": "horas_dia_temporal", "valor": "8"}]}, headers=est["h_dueno"]))
+    assert v["servicios"][0] == {"tipo_labor": {"codigo": "siembra", "nombre": "Siembra"}, "valor": "48.0000",
+                                 "vigente_desde": "2026-12-04"} or v["servicios"][0]["valor"] == "48.0000"
+    assert v["horas_dia_temporal"]["valor"] == "8.0000" and v["pago_hora_temporal"]["valor"] is None
+    assert ok(cliente.get("/api/valores-referencia", headers=est["h_encargado"])) == v   # RB-18: los ve
+
+
+# Campos y lotes -------------------------------------------------------------------------------------------------
+
+def test_campos_y_lotes(cliente, est):
+    campo = ok(cliente.post("/api/campos", json={"nombre": "La Loma"}, headers=est["h_dueno"]), 201)
+    assert campo["lotes"] == []
+    r = cliente.post("/api/lotes", json={"campo_id": campo["id"], "nombre": "Lote 4", "ha_limpias": 120},
+                     headers=est["h_dueno"])
+    assert r.json()["mensaje"] == 'Las ha tienen que ir como texto, por ejemplo "12.5".'
+    r = cliente.post("/api/lotes", json={"campo_id": str(uuid.uuid4()), "nombre": "X", "ha_limpias": "1"},
+                     headers=est["h_dueno"])
+    assert (r.status_code, r.json()["campo"], r.json()["mensaje"]) == (422, "campo_id", "El campo no existe.")
+    lote = ok(cliente.post("/api/lotes", json={"campo_id": campo["id"], "nombre": "Lote 4", "ha_limpias": "120",
+                                               "ha_monte": "30"}, headers=est["h_dueno"]), 201)
+    assert (lote["ha_totales"], lote["ciclo"]) == ("150.00", None)
+    lote = ok(cliente.patch(f"/api/lotes/{lote['id']}", json={"ha_monte": "10"}, headers=est["h_dueno"]))
+    assert (lote["nombre"], lote["ha_limpias"], lote["ha_monte"]) == ("Lote 4", "120.00", "10.00")
+    r = cliente.patch(f"/api/lotes/{lote['id']}", json={"nombre": "Y"}, headers=est["h_encargado"])
+    assert r.status_code == 403
+    nombres = [c["nombre"] for c in ok(cliente.get("/api/campos", headers=est["h_encargado"]))["campos"]]
+    assert nombres == ["Campo", "La Loma"]
+    assert cliente.delete(f"/api/campos/{campo['id']}", headers=est["h_dueno"]).json()["codigo"] == "en_uso"
+    ok(cliente.delete(f"/api/lotes/{lote['id']}", headers=est["h_dueno"]), 204)
+    ok(cliente.delete(f"/api/campos/{campo['id']}", headers=est["h_dueno"]), 204)
+    assert cliente.delete(f"/api/campos/{campo['id']}", headers=est["h_dueno"]).status_code == 404
+
+
+def test_cerrar_lote(cliente, est):
+    ok(cliente.post("/api/labores", json=labor(est, tipo="disco"), headers=est["h_encargado"]), 201)
+    r = cliente.post(f"/api/lotes/{est['lote']}/cerrar", json={"fecha": "2026-12-05"}, headers=est["h_encargado"])
+    assert (r.status_code, r.json()["campo"]) == (422, "fecha")
+    lote = ok(cliente.post(f"/api/lotes/{est['lote']}/cerrar", json={"fecha": "2026-12-03"},
+                           headers=est["h_encargado"]))
+    assert lote["ciclo"] is None
+    assert cliente.post(f"/api/lotes/{uuid.uuid4()}/cerrar", json={"fecha": "2026-12-03"},
+                        headers=est["h_dueno"]).status_code == 404
+
+
+# Productos --------------------------------------------------------------------------------------------------------
+
+def test_productos(cliente, est):
+    nuevo = crear_producto(cliente, est, "Glifo Panel", precio=None)
+    assert (nuevo["origen"], nuevo["precio_pendiente"], nuevo["precio_usd"]) == ("propio", True, None)
+    sin_costos = ok(cliente.get("/api/productos/buscar", params={"texto": "glifo panel"},
+                                headers=est["h_encargado"]))["resultados"][0]
+    assert "precio_usd" not in sin_costos and "precio_pendiente" not in sin_costos
+    assert ok(cliente.get("/api/productos/buscar", params={"texto": "g"}, headers=est["h_dueno"])) == \
+        {"resultados": []}
+    r = cliente.post(f"/api/productos/{nuevo['producto_id']}/precio", json={"precio_usd": "5"},
+                     headers=est["h_encargado"])
+    assert r.status_code == 403
+    ok(cliente.post(f"/api/productos/{nuevo['producto_id']}/precio", json={"precio_usd": "5"},
+                    headers=est["h_dueno"]), 204)
+
+
+# Labores ----------------------------------------------------------------------------------------------------------
+
+def test_revisar_guardar_listar_y_anular(cliente, est):
+    prod = crear_producto(cliente, est)
+    cuerpo = labor(est, insumos=[{"producto_id": prod["producto_id"], "dosis_ha": "2", "unidad": "l"}])
+    rev = ok(cliente.post("/api/labores/revisar", json=cuerpo, headers=est["h_dueno"]))
+    assert rev["ciclo"]["nuevo"] is True and rev["insumos"][0]["stock_despues"] == "-100.000"
+    assert rev["costos"]["costo_insumos_usd"] == "400.00" and rev["costos"]["costo_incompleto"] is True
+    assert "Ojo: el stock de Glifosato queda en -100 l." in rev["avisos"]
+    assert ok(cliente.get("/api/labores", headers=est["h_dueno"]))["labores"] == []
+
+    clave = {"Idempotency-Key": str(uuid.uuid4()), **est["h_dueno"]}
+    guardada = ok(cliente.post("/api/labores", json=cuerpo, headers=clave), 201)
+    assert ok(cliente.post("/api/labores", json=cuerpo, headers=clave), 201) == guardada     # RNF-01
+    lista = ok(cliente.get("/api/labores", params={"lote_id": str(est["lote"])}, headers=est["h_dueno"]))
+    assert [l["id"] for l in lista["labores"]] == [guardada["id"]]
+    assert guardada["costos"]["costo_total_usd"] == "400.00" and guardada["puede_anular"]
+
+    del_encargado = ok(cliente.get("/api/labores", headers=est["h_encargado"]))["labores"][0]
+    assert "costos" not in del_encargado and "costo_usd" not in del_encargado["insumos"][0]      # RB-18
+    assert del_encargado["puede_anular"] is False
+    r = cliente.post(f"/api/labores/{guardada['id']}/anular", json={"motivo": "x"}, headers=est["h_encargado"])
+    assert r.status_code == 403
+    ok(cliente.post(f"/api/labores/{guardada['id']}/anular", json={"motivo": "Me equivoqué"},
+                    headers=est["h_dueno"]), 204)
+    assert cliente.post(f"/api/labores/{guardada['id']}/anular", headers=est["h_dueno"]).status_code == 404
+
+
+@pytest.mark.parametrize("cambios, campo, codigo", [
+    ({"ha": "101"}, "ha", "ha_de_mas"),
+    ({"tipo": "pulverizacion_avion"}, "contratado", "equipo_no_propio"),
+    ({"ha": 50}, "ha", None),
+    ({"fecha": "2026-12-05"}, "fecha", None),
+    ({"lote_id": str(uuid.uuid4())}, "lote_id", None),
+    ({"insumos": [{"producto_id": str(uuid.uuid4()), "dosis_ha": "1", "unidad": "l"}]}, "insumos.0.producto_id",
+     None),
+    ({"insumos": [{"catalogo_id": str(uuid.uuid4()), "dosis_ha": "1", "unidad": "l"}]}, "insumos.0.catalogo_id",
+     None),
+    ({"insumos": [{"producto_id": str(uuid.uuid4()), "unidad": "l"}]}, "insumos.0.dosis_ha", None),
+    ({"tipo": "disco", "costo_real": {"importe": "5", "por": "mes", "moneda": "USD"}}, "costo_real.por", None),
+])
+def test_errores_de_una_labor(cliente, est, cambios, campo, codigo):
+    r = cliente.post("/api/labores/revisar", json=labor(est, **cambios), headers=est["h_dueno"])
+    assert r.status_code == 422, r.text
+    cuerpo = r.json()
+    assert cuerpo["error"] == "validacion" and cuerpo["campo"] == campo and cuerpo.get("codigo") == codigo
+
+
+def test_labor_de_otro_establecimiento(cliente, admin, est):
+    """RNF-16: otro establecimiento no ve ni anula la labor, ni carga en el lote."""
+    otro = crear_establecimiento(admin, "Otro panel")
+    h_otro = con_cuenta(admin, otro["dueno"])
+    guardada = ok(cliente.post("/api/labores", json=labor(est, tipo="disco"), headers=est["h_dueno"]), 201)
+    assert ok(cliente.get("/api/labores", headers=h_otro))["labores"] == []
+    assert cliente.post(f"/api/labores/{guardada['id']}/anular", headers=h_otro).status_code == 404
+    r = cliente.post("/api/labores", json=labor(est, tipo="disco"), headers=h_otro)
+    assert (r.status_code, r.json()["campo"]) == (422, "lote_id")
+    assert cliente.patch(f"/api/lotes/{est['lote']}", json={"nombre": "Mío"}, headers=h_otro).status_code == 404

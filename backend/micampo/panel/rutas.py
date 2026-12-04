@@ -4,7 +4,6 @@ Cada pedido: token de Supabase → usuario → establecimiento de su membresía 
 → la operación. Los números NUMERIC viajan como texto; las fechas, como AAAA-MM-DD en hora de Argentina.
 """
 import json
-import re
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -22,15 +21,21 @@ from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, cargar_lluvia, listar_lluvias,
                                          obtener_lluvia, validar_lluvia)
 from micampo.panel import idempotencia
+from micampo.panel import rutas_labores
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
+from micampo.panel.datos import fecha as _fecha, objeto as _objeto, uuid_de as _uuid
 from micampo.panel.sesion import ErrorApi, abrir_sesion, sin_sesion
 
 DIAS_POR_DEFECTO = 30
-_FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def _error(estado: int, error: str, mensaje: str, campo: str | None = None) -> JSONResponse:
-    return JSONResponse({"error": error, "mensaje": mensaje, "campo": campo}, status_code=estado)
+def _error(estado: int, error: str, mensaje: str, campo: str | None = None, codigo: str | None = None
+           ) -> JSONResponse:
+    """Siempre el mismo cuerpo; `codigo` solo cuando hay una marca fija de la regla (docs/api-panel.md)."""
+    cuerpo = {"error": error, "mensaje": mensaje, "campo": campo}
+    if codigo:
+        cuerpo["codigo"] = codigo
+    return JSONResponse(cuerpo, status_code=estado)
 
 
 def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens, reloj: Callable[[], datetime]) -> None:
@@ -144,6 +149,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             anular_lluvia(conn, _uuid(lluvia_id), motivo)
         return await con_cuerpo(request, operacion, estado=204, es_carga=True)
 
+    rutas_labores.instalar(rutas, sesion, con_cuerpo, hoy)
     app.include_router(rutas)
 
     # Errores, siempre con el mismo cuerpo -----------------------------------------------------------------------
@@ -158,7 +164,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
 
     @app.exception_handler(ErrorValidacion)
     def _validacion(_r, e: ErrorValidacion):
-        return _error(422, "validacion", str(e), e.campo)
+        return _error(422, "validacion", str(e), e.campo, e.codigo)
 
     @app.exception_handler(SinPermiso)
     def _sin_permiso(_r, e: SinPermiso):
@@ -187,23 +193,6 @@ def _lluvia(l: LluviaCargada) -> dict:
     }
 
 
-def _objeto(cuerpo, opcional: bool = False) -> dict:
-    if cuerpo is None and opcional:
-        return {}
-    if not isinstance(cuerpo, dict):
-        raise ErrorValidacion("El pedido no es válido.")
-    return cuerpo
-
-
-def _fecha(valor, campo: str) -> date:
-    if not isinstance(valor, str) or not _FECHA.match(valor):
-        raise ErrorValidacion("La fecha tiene que ser AAAA-MM-DD.", campo)
-    try:
-        return date.fromisoformat(valor)
-    except ValueError:
-        raise ErrorValidacion("Esa fecha no existe.", campo) from None
-
-
 def _datos_lluvia(cuerpo) -> tuple[date, str]:
     datos = _objeto(cuerpo)
     if datos.get("fecha") is None:
@@ -217,8 +206,3 @@ def _datos_lluvia(cuerpo) -> tuple[date, str]:
     return fecha, mm
 
 
-def _uuid(valor: str) -> UUID:
-    try:
-        return UUID(valor)
-    except ValueError:
-        raise NoExiste("No existe.") from None
