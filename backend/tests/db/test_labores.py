@@ -356,9 +356,11 @@ def test_las_hectareas_no_superan_las_limpias_del_ciclo(app, m):
     labor(app, m, "disco", "2026-09-01", ha=100)
     rechaza(app, "el lote tiene 100.00 ha limpias en este ciclo y la labor dice 100.50 ha",
             sql_labor() + ")", m["est"], m["lote"], "disco", "2026-09-02", D("100.5"))
-    # un desmonte posterior no cambia las ha del ciclo ya creado (RN-12)
+    # corregir las ha limpias del lote llega al ciclo abierto o en preparación (decisión del 4/12, RF-01, RN-12);
+    # los ciclos cerrados no cambian (ver test_lotes_dueno_ha.py)
     app.execute("update lote set ha_limpias = 120 where id = %s", (m["lote"],))
-    rechaza(app, "100.00 ha limpias", sql_labor() + ")", m["est"], m["lote"], "disco", "2026-09-03", 110)
+    labor(app, m, "disco", "2026-09-03", ha=110)
+    rechaza(app, "120.00 ha limpias", sql_labor() + ")", m["est"], m["lote"], "disco", "2026-09-04", 121)
 
 
 def test_el_backend_no_elige_el_ciclo_ni_los_costos(app, m):
