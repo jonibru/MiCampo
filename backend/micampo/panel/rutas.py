@@ -22,7 +22,7 @@ from micampo.operaciones.comun import sin_importes, ve_costos
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, cargar_lluvia, listar_lluvias,
                                          obtener_lluvia, validar_lluvia)
 from micampo.panel import idempotencia
-from micampo.panel import rutas_labores
+from micampo.panel import rutas_combustible, rutas_labores
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, uuid_de as _uuid
 from micampo.panel.sesion import ErrorApi, abrir_sesion, sin_sesion
@@ -153,6 +153,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
         return await con_cuerpo(request, operacion, estado=204, es_carga=True)
 
     rutas_labores.instalar(rutas, sesion, con_cuerpo, hoy)
+    rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
     app.include_router(rutas)
 
     # Errores, siempre con el mismo cuerpo -----------------------------------------------------------------------
