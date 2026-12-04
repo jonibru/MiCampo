@@ -76,6 +76,22 @@ class ModeloFalso:
             return Clasificacion("carga", [FragmentoCarga("lluvia", texto)]), self._uso()
         return Clasificacion("otro"), self._uso()
 
+    def elegir_consulta(self, texto):
+        self.llamadas.append(("elegir_consulta", texto))
+        t = texto.lower()
+        eleccion = {"consulta": "lluvia", "periodo": "este_mes", "mes": None, "anio": None, "dias": None}
+        if "stock" in t or "quedan" in t:
+            eleccion.update(consulta="no_disponible", periodo=None)
+        elif "mes pasado" in t:
+            eleccion["periodo"] = "mes_pasado"
+        elif "octubre" in t:
+            eleccion.update(periodo="mes", mes=10)
+        elif "semana" in t:
+            eleccion["periodo"] = "esta_semana"
+        elif "en 2030" in t:
+            eleccion.update(periodo="anio", anio=2030)
+        return eleccion, self._uso()
+
     def extraer(self, tipo, texto, actual=None):
         self.llamadas.append(("extraer", tipo, texto, actual))
         fecha = _FECHA_BARRA.search(texto) or _FECHA.search(texto)

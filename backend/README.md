@@ -18,7 +18,7 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 
-Por ahora el bot carga lluvias por texto. Los audios, las consultas, las compras y las labores vienen después.
+Por ahora el bot carga lluvias por texto y responde cuánto llovió en un período (`micampo/bot/consultas.py`: el modelo elige la consulta y el período de una lista fija; las fechas y el total los calcula el sistema). Los audios, las compras y las labores vienen después.
 
 ## Correr el servicio
 

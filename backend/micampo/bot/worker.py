@@ -34,7 +34,7 @@ from uuid import UUID
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import textos
+from micampo.bot import consultas, textos
 from micampo.bot.canal import Canal, Opcion
 from micampo.bot.cargas import TipoCarga
 from micampo.bot.cargas.lluvia import Lluvia
@@ -163,8 +163,7 @@ class Worker:
             self._cerrar(c, "fuera_de_tema", Salida([textos.FUERA_DE_TEMA]))
             return
         if clasificacion.intencion == "consulta":
-            self._evento(c, m["id"], "borrador", {"intencion": "consulta"}, inicio)
-            self._cerrar(c, "consulta_respondida", Salida([textos.CONSULTA_NO_DISPONIBLE]))
+            self._consulta(c, inicio)
             return
 
         referencia = fecha_local(m["enviado_en"])
@@ -206,6 +205,18 @@ class Worker:
             self._preguntar(conn, c, m["id"], borrador, salida)
             self._guardar(conn, c, m["id"], "esperando_confirmacion", borrador)
         self._enviar(c, salida)
+
+    def _consulta(self, c: Contexto, inicio: float) -> None:
+        """RB-17: el modelo elige la consulta y el período; el sistema calcula con la operación del panel."""
+        m = c.mensaje
+        eleccion, uso = self.modelo.elegir_consulta(m["texto"])
+        c.uso = c.uso.sumar(uso)
+        with self._tx(c, m["id"]) as conn:
+            self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion}, inicio, conn=conn)
+            texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
+            self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
+            self._guardar(conn, c, m["id"], "consulta_respondida", {"consulta": eleccion})
+        self._enviar(c, Salida([texto]))
 
     def _responder_pendiente(self, c: Contexto, p: dict) -> None:
         m = c.mensaje

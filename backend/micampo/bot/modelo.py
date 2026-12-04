@@ -55,6 +55,10 @@ class ModeloLenguaje(Protocol):
         solo lo que cambia y None en el resto (RB-08, HU-02)."""
         ...
 
+    def elegir_consulta(self, texto: str) -> tuple[dict, Uso]:
+        """Cuál consulta del conjunto fijo y con qué parámetros (RB-17). No responde: el sistema calcula."""
+        ...
+
 
 class Transcriptor(Protocol):
     version: str

@@ -57,6 +57,9 @@ class ModeloClaude:
         cargas = [FragmentoCarga(c["tipo"], c["fragmento"]) for c in datos["cargas"]] if datos["intencion"] == "carga" else []
         return Clasificacion(datos["intencion"], cargas), uso
 
+    def elegir_consulta(self, texto: str) -> tuple[dict, Uso]:
+        return self._llamar(prompts.SELECTOR_CONSULTA, texto, prompts.ESQUEMA_CONSULTA)
+
     def extraer(self, tipo: str, texto: str, actual: dict | None = None) -> tuple[dict, Uso]:
         if tipo not in prompts.EXTRACTORES:
             raise ValueError(f"no hay extractor para {tipo}")
