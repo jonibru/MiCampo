@@ -342,6 +342,8 @@ Agrega un producto propio que no está en el catálogo (HU-13). En el panel se v
 
 - `precio_usd` opcional: si no viene, queda pendiente para el dueño (RN-30).
 - Semilla: unidad `bolsa` y obligatorios `cultivo_id` y `kg_por_bolsa` (el panel propone el peso típico del cultivo, RF-03).
+- Solo quien ve los costos (el dueño, o el encargado con costos habilitados) puede mandar `precio_usd`: si no, 403 `sin_permiso` "Solo quien ve los costos puede poner el precio de un producto." (RN-30, RB-18). Sin precio, cualquiera puede agregarlo y queda pendiente.
+- El nombre no se repite sin distinguir mayúsculas, tildes ni espacios de más.
 - Respuesta 201 con el producto en el formato de un resultado de búsqueda (`origen: "propio"`).
 - Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Falta la categoría." · "La semilla va en bolsas." · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
 - Los repuestos (con tipo y modelo) quedan para la pantalla de repuestos.
@@ -465,6 +467,8 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 
 ### `POST /api/labores` · propuesto
 
+Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio, pago y horas de temporales) son los que regían en la **fecha de la labor** (RN-29), no los de hoy.
+
 El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor, sus insumos (descuentan stock) y los temporales; los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista.
 
 ### `GET /api/labores?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&lote_id=uuid` · propuesto
@@ -501,7 +505,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 }
 ```
 
-- Sin costos (`sin_costos`): se omiten `costos`, `costo_real` y, en los insumos, `precio_unitario_usd` y `costo_usd`.
+- Sin costos (`sin_costos`): se omiten `costos`, `costo_real`, `temporales.pago_hora` (es un importe) y, en los insumos, `precio_unitario_usd` y `costo_usd`.
 - `costo_real`: lo dicho en la carga (`importe`, `por`, `moneda`, `tipo_cambio`), para que se vea el original en pesos (RN-01).
 - `puede_anular`: el dueño, cualquiera; el encargado, solo las suyas; nadie si el ciclo está cerrado.
 - `creado_por`: igual que en lluvias.
@@ -511,6 +515,27 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 `{ "motivo": "Me equivoqué de lote" }` (opcional, como en lluvias) → 204. Revierte stock y costos (RN-09, RF-13; lo hace la base). Errores: 404 "La labor no existe o ya está anulada.", 403 `sin_permiso` "Solo podés anular las labores que cargaste vos.", 422 "La labor es del ciclo de Soja 2025/26, que está cerrado: solo se anula si el dueño lo reabre." (`codigo` `ciclo_cerrado`), "El motivo tiene que ser un texto.".
 
 Si al anular el stock de un insumo queda negativo, el backend no avisa: la base lo marca para revisar (RN-32), y se verá en la pantalla de stock.
+
+## Mensajes y reglas que la simulada ya aplica
+
+Textos y casos que el panel usa y que el backend debe copiar (los de la tabla de `revisar` más estos):
+
+- "La cantidad es demasiado chica." · "El importe tiene que ser un número." / "El importe no puede ser negativo." (`costo_real.importe`) · "Elegí si el importe es por ha o total." (`costo_real.por`) · "Elegí la moneda del importe." (`costo_real.moneda`) · "El tipo de cambio va solo con importes en pesos." / "El tipo de cambio tiene que ser mayor que cero." (`costo_real.tipo_cambio`).
+- Temporales: "Las personas tienen que ser un número entero más que cero." · "Los días tienen que ser un número más que cero." · "Las horas por día tienen que ser más de 0 y hasta 24." · "El pago por hora tiene que ser un número, de 0 en adelante.".
+- Productos: "Falta la unidad." · "El precio tiene que ser un número.".
+- Cerrar lote: `codigo` `sin_ciclo_abierto` y `labores_posteriores`. Se puede cerrar un ciclo en preparación (como `app.cerrar_lote`).
+- Costo real en pesos: el panel puede mandar `tipo_cambio` (pesos por US$, queda como manual); si no, el del día de la labor.
+- Una labor con la fecha del cierre de un ciclo va al ciclo siguiente (RN-02).
+
+## Diferencias conocidas de la simulada
+
+La simulada no hace todo lo que hará el backend; el panel no depende de esto, pero se verá distinto:
+
+- No recalcula las labores con costo incompleto al cargar un valor de referencia o fijar el precio de un producto (RN-10, RN-29).
+- Al anular la única siembra de un ciclo no lo devuelve a "en preparación" (RN-02).
+- No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
+- El tipo de cambio es fijo (1000) si el pedido no trae otro: no da "No hay tipo de cambio cargado para el …".
+- Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
 
 ## Para back (base de datos)
 
