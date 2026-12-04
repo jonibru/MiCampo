@@ -4,7 +4,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrir, revisarYGuardar } from "./abrir";
 import { servidor } from "./preparar";
 
 async function pedir(token: string, ruta: string, cuerpo?: unknown, extra: Record<string, string> = {}) {
@@ -194,7 +194,7 @@ describe("el panel nunca manda tipo de cambio", () => {
     await usuario.type(screen.getByLabelText("Personas"), "3");
     await usuario.type(screen.getByLabelText("Días"), "1,5");
     await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), "25000,5");
-    await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+    await revisarYGuardar(usuario);
     await screen.findByText(/^Listo: carpida manual/);
     const l = estadoSimulada().labores.at(-1)!;
     expect(l.temporales).toMatchObject({ dias: "1.50", pago_dia: "25000.5000", moneda: "ARS", costo_usd: "112.50" });

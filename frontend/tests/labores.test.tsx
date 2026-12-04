@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { stockDe } from "../src/api/simulada/productos";
-import { abrir } from "./abrir";
+import { abrir, revisarYGuardar } from "./abrir";
 
 // Estado inicial de la simulada (estado.ts), con hoy = 3/12/2026:
 //   Lote 1 (La Loma): 120 ha limpias, ciclo Soja 2026/27 abierto · Lote 2: 80 ha, ciclo en preparación, Maíz 2025/26 cerrado el 10/4
@@ -42,7 +42,7 @@ async function agregarInsumo(usuario: Usuario, buscar: string, nombre: RegExp) {
   await usuario.click(await screen.findByRole("button", { name: nombre }));
 }
 
-const guardar = (usuario: Usuario) => usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+const guardar = revisarYGuardar;
 const laborNueva = () => estadoSimulada().labores.at(-1)!;
 
 describe("ver labores", () => {
@@ -88,7 +88,7 @@ describe("ver labores", () => {
 });
 
 describe("cargar una labor", () => {
-  it("sin avisos se guarda directo: la ha sale del lote, el costo con el precio de referencia (RF-10, RN-10)", async () => {
+  it("sin avisos se confirma en la revisión: la ha sale del lote, el costo con el precio de referencia (RF-10, RN-10)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
     expect(screen.getByLabelText("Hectáreas trabajadas")).toHaveValue("80");

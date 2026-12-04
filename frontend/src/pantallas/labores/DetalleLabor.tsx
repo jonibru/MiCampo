@@ -95,6 +95,8 @@ function Datos({ labor: l }: { labor: Labor }) {
   const verCostos = !!yo.data && puedeVerCostos(yo.data);
   const costos = verCostos ? l.costos : undefined;
   const t = l.temporales;
+  const real = verCostos ? l.costo_real : null;
+  const tcPesos = real?.moneda === "ARS" ? real.tipo_cambio : verCostos && t?.moneda === "ARS" ? t.tipo_cambio : null;
   return (
     <>
       <section className="hoja" aria-label="Datos de la labor">
@@ -133,6 +135,11 @@ function Datos({ labor: l }: { labor: Labor }) {
             <dl className="datos">
               <dt>Costo por hectárea</dt><dd className="total">US$ {formatearSinCeros(costos.costo_total_ha_usd)}</dd>
               <dt>Total</dt><dd>US$ {formatearSinCeros(costos.costo_total_usd)}</dd>
+              {/* Cargado en pesos: se ve también el original y el dólar usado (RN-01). En dólares, solo dólares. */}
+              {real?.moneda === "ARS" && (
+                <><dt>Dicho en pesos</dt><dd>$ {formatearSinCeros(real.importe)} {real.por === "ha" ? "por ha" : "en total"}</dd></>
+              )}
+              {tcPesos && <><dt>Dólar usado</dt><dd>$ {formatearSinCeros(tcPesos)}</dd></>}
             </dl>
           )}
         </section>

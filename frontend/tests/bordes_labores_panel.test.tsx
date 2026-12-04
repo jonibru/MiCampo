@@ -3,7 +3,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { sumarDias, hoy } from "../src/util/fechas";
-import { abrir } from "./abrir";
+import { abrir, revisarYGuardar } from "./abrir";
 
 type Usuario = ReturnType<typeof abrir>["usuario"];
 
@@ -17,7 +17,7 @@ async function llenar(usuario: Usuario, lote: string, labor: string) {
   await usuario.click(screen.getByRole("button", { name: lote }));
   await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), labor);
 }
-const guardar = (u: Usuario) => u.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+const guardar = revisarYGuardar;
 
 describe("bordes del formulario (panel)", () => {
   it("Enter en el buscador de producto no tiene que guardar la labor sin el insumo (RF-08, costo)", async () => {
@@ -32,7 +32,8 @@ describe("bordes del formulario (panel)", () => {
   it("doble toque en Guardar labor: una sola labor", async () => {
     await abrirFormulario().then(async ({ usuario }) => {
       await llenar(usuario, "La Loma · Lote 2", "Fertilización");
-      const b = screen.getByRole("button", { name: "Revisar y guardar" });
+      await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+      const b = await screen.findByRole("button", { name: "Guardar labor" });
       fireEvent.click(b);
       fireEvent.click(b);
       await screen.findByText(/^Listo: fertilización/);

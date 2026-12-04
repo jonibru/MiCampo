@@ -13,8 +13,8 @@ import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
 
 // Formulario de una labor en una sola pantalla (RF-08 a RF-10, RF-27, RF-44; docs/prototipos/labor.dc.html): lote,
 // cuándo, qué se hizo (desplegable), hectáreas, insumos y costo. Una labor no se edita: se anula y se vuelve a cargar
-// (RN-35). Toda carga se revisa antes de guardar, con los mismos avisos que el bot; con avisos se ve el resumen con
-// "Guardar igual" o "Corregir". Nunca se pide tipo de cambio.
+// (RN-35). Toda carga se revisa antes de guardar, con los mismos avisos que el bot: siempre se ve el resumen, con
+// "Guardar labor" (o "Guardar igual" si hay avisos) y "Corregir". Nunca se pide tipo de cambio.
 
 type Costeo = "ninguno" | "temporales" | "costo" | "propio";
 type Errores = Record<string, string>;
@@ -208,8 +208,8 @@ export function FormLabor({ alGuardar }: Props) {
       const firma = JSON.stringify(datos);
       try {
         const r = await revisar.mutateAsync(datos);
-        if (r.avisos.length) setRevision({ firma, datos, r });
-        else await guardar(datos, firma);
+        // Siempre se revisa antes de guardar (decisión del 4/12/2026), haya avisos o no.
+        setRevision({ firma, datos, r });
       } catch (err) {
         mostrarError(err);
       }
@@ -255,6 +255,8 @@ export function FormLabor({ alGuardar }: Props) {
 
   if (revisionVigente) {
     const r = revisionVigente.r;
+    const d = revisionVigente.datos;
+    const t = d.temporales;
     return (
       <section className="hoja" aria-label="Revisá antes de guardar">
         <h2>Revisá antes de guardar</h2>
@@ -269,11 +271,19 @@ export function FormLabor({ alGuardar }: Props) {
             ))}
           </ul>
         )}
-        <Aviso tipo="atencion"><ul>{r.avisos.map((a) => <li key={a}>{a}</li>)}</ul></Aviso>
+        {/* El costo tal como se escribió (el encargado lo carga aunque después no lo vea). */}
+        {d.costo_real && (
+          <p>{d.contratado ? "Servicio" : "Costo"}: {d.costo_real.moneda === "ARS" ? "$" : "US$"} {formatearSinCeros(d.costo_real.importe)} {d.costo_real.por === "ha" ? "por ha" : "en total"}</p>
+        )}
+        {t && (
+          <p>Temporales: {t.personas} {t.personas === 1 ? "persona" : "personas"}, {formatearSinCeros(t.dias)} {Number(t.dias) === 1 ? "día" : "días"}{t.pago_dia ? `, $ ${formatearSinCeros(t.pago_dia)} por día` : ", con el pago por día de referencia"}</p>
+        )}
+        {d.personal_propio && <p>Hecha por personal propio.</p>}
+        {r.avisos.length > 0 && <Aviso tipo="atencion"><ul>{r.avisos.map((a) => <li key={a}>{a}</li>)}</ul></Aviso>}
         <div className="botones">
           <button type="button" className="boton" onClick={() => setRevision(null)} disabled={ocupado}>Corregir</button>
           <button type="button" className="boton boton--principal" disabled={ocupado} onClick={() => void unaVez(() => guardar(revisionVigente.datos, revisionVigente.firma))}>
-            {cargar.isPending ? "Guardando…" : "Guardar igual"}
+            {cargar.isPending ? "Guardando…" : r.avisos.length > 0 ? "Guardar igual" : "Guardar labor"}
           </button>
         </div>
       </section>

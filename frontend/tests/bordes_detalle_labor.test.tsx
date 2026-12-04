@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrir, revisarYGuardar } from "./abrir";
 import { servidor } from "./preparar";
 
 type Usuario = ReturnType<typeof abrir>["usuario"];
@@ -15,7 +15,7 @@ async function carpidaConTemporales(usuario: Usuario, personas: string, dias: st
   await usuario.type(screen.getByLabelText("Personas"), personas);
   await usuario.type(screen.getByLabelText("Días"), dias);
   if (pago) await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), pago);
-  await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+  await revisarYGuardar(usuario);
   await screen.findByText(/^Listo: carpida/);
   return estadoSimulada().labores.at(-1)!.id;
 }
@@ -32,7 +32,7 @@ describe("formulario: errores del backend que no tienen dónde mostrarse", () =>
     await usuario.click(screen.getByLabelText("Contraté el servicio"));
     await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "15000");
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
-    await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+    await revisarYGuardar(usuario);
     expect(await screen.findByText("Todavía no hay tipo de cambio cargado.", {}, { timeout: 1500 })).toBeInTheDocument();
   });
 });
@@ -47,7 +47,7 @@ describe("revisión antes de guardar", () => {
     await usuario.type(screen.getByLabelText("Buscar producto"), "glifo");
     await usuario.click(await screen.findByRole("button", { name: /^Glifosato 66%/ }));
     await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "2");
-    await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+    await revisarYGuardar(usuario);
     await screen.findByRole("button", { name: "Guardar igual" });
     expect(within(screen.getByRole("list", { name: "Insumos de la labor" })).getByText(/2 l\/ha/)).toBeInTheDocument();
   });

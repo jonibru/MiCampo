@@ -1,10 +1,10 @@
 // Carga de labor en una sola pantalla (RF-44) y detalle de una labor con su anulación (RF-13, RN-35, RB-18).
 // Estado de la simulada: la-1 = pulverización con mosquito ayer en Lote 1 (Juan, por WhatsApp, 19:00, US$ 2.700,
 // Glifosato 66% 2,5 l/ha = 300 l); la-2 = disco hace 2 días en Lote 1 (Pedro, en el panel, costo incompleto).
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrir, revisarYGuardar } from "./abrir";
 
 const datos = () => within(screen.getByRole("region", { name: "Datos de la labor" }));
 
@@ -24,6 +24,42 @@ describe("detalle de una labor", () => {
     expect(quien.getByText("Juan Pérez")).toBeInTheDocument();
     expect(quien.getByText("Ayer, 19:00")).toBeInTheDocument();
     expect(quien.getByText("WhatsApp")).toBeInTheDocument();
+  });
+
+  it("cargado en pesos muestra los dólares y también lo dicho en pesos con el dólar usado (RN-01)", async () => {
+    const { usuario } = abrir("dueno", "/labores/nueva");
+    await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
+    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
+    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "15000");
+    await usuario.click(screen.getByRole("button", { name: "Pesos" }));
+    await revisarYGuardar(usuario);
+    await screen.findByText(/^Listo: fertilización/);
+    const id = estadoSimulada().labores.at(-1)!.id;
+    cleanup();
+    abrir("dueno", `/labores/${id}`);
+    const costo = within(await screen.findByRole("region", { name: "Costo" }));
+    expect(costo.getByText("US$ 15")).toBeInTheDocument();
+    expect(costo.getByText("$ 15.000 por ha")).toBeInTheDocument();
+    expect(costo.getByText("$ 1.000")).toBeInTheDocument();
+  });
+
+  it("cargado en dólares muestra solo dólares", async () => {
+    const { usuario } = abrir("dueno", "/labores/nueva");
+    await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
+    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
+    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "12");
+    await usuario.click(screen.getByRole("button", { name: "Dólares" }));
+    await revisarYGuardar(usuario);
+    await screen.findByText(/^Listo: fertilización/);
+    const id = estadoSimulada().labores.at(-1)!.id;
+    cleanup();
+    abrir("dueno", `/labores/${id}`);
+    const costo = await screen.findByRole("region", { name: "Costo" });
+    expect(costo).toHaveTextContent("US$ 12");
+    expect(costo.textContent).not.toMatch(/(?<!US)\$ /);
+    expect(within(costo).queryByText("Dicho en pesos")).not.toBeInTheDocument();
   });
 
   it("el encargado sin costos no ve ningún importe (RB-18)", async () => {
@@ -146,11 +182,28 @@ describe("cargar labor en una sola pantalla", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+    await revisarYGuardar(usuario);
     expect(await screen.findByText("Listo: fertilización en Lote 2, 80 ha.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Cargar otra labor" }));
     expect(screen.getByLabelText("¿Qué se hizo?")).toHaveValue("");
     expect(screen.getByRole("button", { name: "La Loma · Lote 2" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("siempre se revisa antes de guardar, aunque no haya avisos (decisión del 4/12/2026)", async () => {
+    const { usuario } = abrir("dueno", "/labores/nueva");
+    await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
+    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
+    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "15000");
+    await usuario.click(screen.getByRole("button", { name: "Pesos" }));
+    await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+    const revision = within(await screen.findByRole("region", { name: "Revisá antes de guardar" }));
+    expect(revision.getByText("Servicio: $ 15.000 por ha")).toBeInTheDocument();
+    expect(revision.queryByRole("button", { name: "Guardar igual" })).not.toBeInTheDocument();
+    expect(estadoSimulada().labores).toHaveLength(2);
+    await usuario.click(revision.getByRole("button", { name: "Guardar labor" }));
+    expect(await screen.findByText(/^Listo: fertilización/)).toBeInTheDocument();
+    expect(estadoSimulada().labores).toHaveLength(3);
   });
 
   it("nunca pide tipo de cambio", async () => {
