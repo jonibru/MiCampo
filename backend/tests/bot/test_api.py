@@ -1,0 +1,94 @@
+"""Webhook de WhatsApp de punta a punta: firma, encolado, idempotencia y salud (RB-01, RB-02, RNF-19)."""
+import hashlib
+import hmac
+import json
+import uuid
+
+import pytest
+from db.helpers import crear_establecimiento
+from fastapi.testclient import TestClient
+from micampo.api import crear_app
+
+SECRETO = "secreto-de-prueba"
+VERIFY = "token-de-verificacion"
+
+
+@pytest.fixture
+def cliente(pool, canal, modelo):
+    app = crear_app(pool, canal, modelo, SECRETO, VERIFY, con_worker=False)
+    with TestClient(app) as c:
+        c.app_ = app
+        yield c
+
+
+def webhook_de_texto(telefono, texto, id_canal):
+    return {"object": "whatsapp_business_account", "entry": [{"id": "1", "changes": [{"field": "messages", "value": {
+        "messaging_product": "whatsapp",
+        "messages": [{"from": telefono.removeprefix("+"), "id": id_canal, "timestamp": "1796300000", "type": "text",
+                      "text": {"body": texto}}]}}]}]}
+
+
+def post(cliente, payload, secreto=SECRETO):
+    cuerpo = json.dumps(payload).encode()
+    firma = "sha256=" + hmac.new(secreto.encode(), cuerpo, hashlib.sha256).hexdigest()
+    return cliente.post("/webhook/whatsapp", content=cuerpo,
+                        headers={"X-Hub-Signature-256": firma, "Content-Type": "application/json"})
+
+
+def contar(admin, id_canal):
+    return admin.execute("select count(*) from mensaje_bot where id_canal = %s", (id_canal,)).fetchone()[0]
+
+
+@pytest.fixture
+def tel(admin):
+    m = crear_establecimiento(admin, "Webhook")
+    return admin.execute("select telefono_whatsapp from usuario where id = %s", (m["dueno"],)).fetchone()[0]
+
+
+def test_un_webhook_firmado_encola_y_el_worker_responde(cliente, admin, canal, tel):
+    id_canal = f"wamid.{uuid.uuid4().hex}"
+    r = post(cliente, webhook_de_texto(tel, "llovieron 20 mm", id_canal))
+    assert r.status_code == 200
+    assert contar(admin, id_canal) == 1
+    assert cliente.app_.state.aviso.is_set()          # despierta al worker
+    cliente.app_.state.worker.procesar_todo()
+    assert canal.ultimo().texto.startswith("Lluvia: 20 mm")
+
+
+def test_el_mismo_webhook_dos_veces_encola_una_sola_vez(cliente, admin, tel):
+    id_canal = f"wamid.{uuid.uuid4().hex}"
+    assert post(cliente, webhook_de_texto(tel, "llovieron 20 mm", id_canal)).status_code == 200
+    assert post(cliente, webhook_de_texto(tel, "llovieron 20 mm", id_canal)).status_code == 200
+    assert contar(admin, id_canal) == 1
+
+
+def test_sin_firma_o_con_firma_falsa_no_entra_nada(cliente, admin, tel):
+    id_canal = f"wamid.{uuid.uuid4().hex}"
+    assert post(cliente, webhook_de_texto(tel, "llovieron 20 mm", id_canal), secreto="otro").status_code == 401
+    r = cliente.post("/webhook/whatsapp", content=json.dumps(webhook_de_texto(tel, "x", id_canal)).encode())
+    assert r.status_code == 401
+    assert contar(admin, id_canal) == 0
+
+
+def test_un_cuerpo_que_no_es_json_se_rechaza(cliente):
+    cuerpo = b"no es json"
+    firma = "sha256=" + hmac.new(SECRETO.encode(), cuerpo, hashlib.sha256).hexdigest()
+    assert cliente.post("/webhook/whatsapp", content=cuerpo, headers={"X-Hub-Signature-256": firma}).status_code == 400
+
+
+def test_los_avisos_de_entrega_se_aceptan_sin_encolar(cliente):
+    payload = {"entry": [{"changes": [{"value": {"statuses": [{"id": "wamid.x", "status": "read"}]}}]}]}
+    assert post(cliente, payload).status_code == 200
+
+
+def test_verificacion_de_la_url_por_meta(cliente):
+    ok = cliente.get("/webhook/whatsapp", params={"hub.mode": "subscribe", "hub.verify_token": VERIFY,
+                                                   "hub.challenge": "12345"})
+    assert (ok.status_code, ok.text) == (200, "12345")
+    mal = cliente.get("/webhook/whatsapp", params={"hub.mode": "subscribe", "hub.verify_token": "otro",
+                                                    "hub.challenge": "12345"})
+    assert mal.status_code == 403
+
+
+def test_salud(cliente):
+    assert cliente.get("/salud").json() == {"ok": True}

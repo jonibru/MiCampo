@@ -24,7 +24,8 @@ from decimal import Decimal as D
 import psycopg
 import pytest
 import test_contrato
-from conftest import PASSWORD_APP, _conninfo
+from base_prueba import PASSWORD_APP
+from base_prueba import conninfo as _conninfo
 from helpers import crear_establecimiento, ctx, falla, filas, nuevo_telefono, uno
 
 HOY_AR = "(now() at time zone 'America/Argentina/Buenos_Aires')::date"

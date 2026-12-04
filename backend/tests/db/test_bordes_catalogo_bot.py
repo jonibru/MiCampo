@@ -9,7 +9,8 @@ from decimal import Decimal as D
 
 import psycopg
 import pytest
-from conftest import PASSWORD_APP, _conninfo
+from base_prueba import PASSWORD_APP
+from base_prueba import conninfo as _conninfo
 from helpers import codigo_libre, crear_establecimiento, ctx, falla, filas, uno
 from psycopg.rows import dict_row
 

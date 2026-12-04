@@ -1,0 +1,66 @@
+"""Modelo de lenguaje con Claude (Anthropic). Diseño: Claude Haiku 5.5 (Parte 2, sección 6).
+
+Salida en JSON con esquema fijo (structured outputs): la respuesta siempre valida contra el esquema.
+"""
+import json
+import time
+from decimal import Decimal
+
+import anthropic
+
+from micampo.bot import prompts
+from micampo.bot.modelo import Clasificacion, ErrorModelo, FragmentoCarga, Uso
+
+MODELO = "claude-haiku-5-5"
+# US$ por millón de tokens de entrada y de salida (diseño, Parte 2, sección 6). Solo para las métricas.
+PRECIO_ENTRADA = Decimal("0.10")
+PRECIO_SALIDA = Decimal("0.50")
+
+
+class ModeloClaude:
+    version_prompt = prompts.VERSION_PROMPT
+
+    def __init__(self, api_key: str | None = None, modelo: str = MODELO, timeout: float = 20.0):
+        self._cliente = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=2)
+        self._modelo = modelo
+        self.version_modelos = modelo
+
+    def _llamar(self, sistema: str, contenido: str, esquema: dict) -> tuple[dict, Uso]:
+        inicio = time.monotonic()
+        try:
+            respuesta = self._cliente.messages.create(
+                model=self._modelo,
+                max_tokens=2048,
+                system=sistema,
+                messages=[{"role": "user", "content": contenido}],
+                output_config={"effort": "low", "format": {"type": "json_schema", "schema": esquema}},
+            )
+        except anthropic.APIError as e:
+            raise ErrorModelo(f"{type(e).__name__}: {e}") from e
+        if respuesta.stop_reason != "end_turn":
+            raise ErrorModelo(f"respuesta sin terminar: {respuesta.stop_reason}")
+        texto = next((b.text for b in respuesta.content if b.type == "text"), None)
+        if texto is None:
+            raise ErrorModelo("respuesta sin texto")
+        try:
+            datos = json.loads(texto)
+        except json.JSONDecodeError as e:
+            raise ErrorModelo("respuesta que no es JSON") from e
+        entrada, salida = respuesta.usage.input_tokens, respuesta.usage.output_tokens
+        uso = Uso("anthropic", self._modelo, entrada, salida,
+                  (PRECIO_ENTRADA * entrada + PRECIO_SALIDA * salida) / Decimal(1_000_000),
+                  int((time.monotonic() - inicio) * 1000))
+        return datos, uso
+
+    def clasificar(self, texto: str) -> tuple[Clasificacion, Uso]:
+        datos, uso = self._llamar(prompts.CLASIFICADOR, texto, prompts.ESQUEMA_CLASIFICACION)
+        cargas = [FragmentoCarga(c["tipo"], c["fragmento"]) for c in datos["cargas"]] if datos["intencion"] == "carga" else []
+        return Clasificacion(datos["intencion"], cargas), uso
+
+    def extraer(self, tipo: str, texto: str, actual: dict | None = None) -> tuple[dict, Uso]:
+        if tipo not in prompts.EXTRACTORES:
+            raise ValueError(f"no hay extractor para {tipo}")
+        sistema, esquema = prompts.EXTRACTORES[tipo]
+        contenido = texto if actual is None else (
+            f"Borrador actual:\n{json.dumps(actual, ensure_ascii=False, sort_keys=True)}\n\nCorrección:\n{texto}")
+        return self._llamar(sistema, contenido, esquema)
