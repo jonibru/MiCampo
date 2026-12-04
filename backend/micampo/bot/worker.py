@@ -81,6 +81,11 @@ class Worker:
         with transaccion(self.pool) as conn:
             return conn.execute("select app.liberar_mensajes_trabados(%s)", (minutos,)).fetchone()[0]
 
+    def limpiar_claves(self) -> int:
+        """Borra las claves contra duplicados del panel de más de 72 horas (mantenimiento; ya no valen)."""
+        with transaccion(self.pool) as conn:
+            return conn.execute("select app.limpiar_claves_idempotencia()").fetchone()[0]
+
     def procesar_siguiente(self) -> bool:
         """Procesa un mensaje de la cola. Devuelve False si no había ninguno."""
         with transaccion(self.pool) as conn:
@@ -110,6 +115,7 @@ class Worker:
             try:
                 if time.monotonic() - ultimo_rescate > 60:
                     self.liberar_trabados()
+                    self.limpiar_claves()
                     ultimo_rescate = time.monotonic()
                 if self.procesar_todo():
                     continue
