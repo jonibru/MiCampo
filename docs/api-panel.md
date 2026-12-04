@@ -342,6 +342,8 @@ Agrega un producto propio que no está en el catálogo (HU-13). En el panel se v
 
 - `precio_usd` opcional: si no viene, queda pendiente para el dueño (RN-30).
 - Semilla: unidad `bolsa` y obligatorios `cultivo_id` y `kg_por_bolsa` (el panel propone el peso típico del cultivo, RF-03).
+- Solo quien ve los costos (el dueño, o el encargado con costos habilitados) puede mandar `precio_usd`: si no, 403 `sin_permiso` "Solo quien ve los costos puede poner el precio de un producto." (RN-30, RB-18). Sin precio, cualquiera puede agregarlo y queda pendiente.
+- El nombre no se repite sin distinguir mayúsculas, tildes ni espacios de más.
 - Respuesta 201 con el producto en el formato de un resultado de búsqueda (`origen: "propio"`).
 - Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Falta la categoría." · "La semilla va en bolsas." · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
 - Los repuestos (con tipo y modelo) quedan para la pantalla de repuestos.
@@ -465,6 +467,8 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 
 ### `POST /api/labores` · propuesto
 
+Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio, pago y horas de temporales) son los que regían en la **fecha de la labor** (RN-29), no los de hoy.
+
 El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor, sus insumos (descuentan stock) y los temporales; los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista.
 
 ### `GET /api/labores?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&lote_id=uuid` · propuesto
@@ -501,7 +505,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 }
 ```
 
-- Sin costos (`sin_costos`): se omiten `costos`, `costo_real` y, en los insumos, `precio_unitario_usd` y `costo_usd`.
+- Sin costos (`sin_costos`): se omiten `costos`, `costo_real`, `temporales.pago_hora` (es un importe) y, en los insumos, `precio_unitario_usd` y `costo_usd`.
 - `costo_real`: lo dicho en la carga (`importe`, `por`, `moneda`, `tipo_cambio`), para que se vea el original en pesos (RN-01).
 - `puede_anular`: el dueño, cualquiera; el encargado, solo las suyas; nadie si el ciclo está cerrado.
 - `creado_por`: igual que en lluvias.
