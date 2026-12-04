@@ -539,9 +539,8 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - No recalcula las labores con costo incompleto al cargar un valor de referencia o fijar el precio de un producto (RN-10, RN-29).
 - Al anular la única siembra de un ciclo no lo devuelve a "en preparación" (RN-02).
 - No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
-- El tipo de cambio es fijo (1000) y todavía acepta uno dicho en la labor; el backend lo rechaza ("El tipo de cambio no se carga: se usa el actual."). Se actualiza con el rediseño del panel.
+- El tipo de cambio actual es fijo (1000): nunca da "Todavía no hay tipo de cambio cargado." ni "No hay tipo de cambio cargado para el …".
 - Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
-- Todavía usa pago por hora y horas por día en los temporales y en los valores de referencia: se actualiza con el rediseño del panel (ver "Decidido", carpida por día).
 
 ## Para back (base de datos)
 

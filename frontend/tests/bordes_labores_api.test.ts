@@ -41,24 +41,34 @@ describe("plata", () => {
     expect(kg.cuerpo.insumos[0].cantidad_producto).toBe(bolsa.cuerpo.insumos[0].cantidad_producto);
   });
 
-  it("importes en pesos con tipo de cambio dicho: total y por ha, redondeo a centavos", async () => {
+  it("importes en pesos con el tipo de cambio actual: total y por ha, redondeo a centavos (RN-01, RN-16)", async () => {
+    // La simulada tiene un tipo de cambio fijo de 1000.
     const m = { ...base, tipo: "fertilizacion", ha: "80", contratado: true };
-    const a = await pedir(D, "/api/labores/revisar", { ...m, costo_real: { importe: "30000", por: "total", moneda: "ARS", tipo_cambio: "1200" } });
-    expect(a.cuerpo.costos.costo_servicio_usd).toBe("25.00");
-    const b = await pedir(D, "/api/labores/revisar", { ...m, costo_real: { importe: "1000", por: "ha", moneda: "ARS", tipo_cambio: "1000" } });
+    const a = await pedir(D, "/api/labores/revisar", { ...m, costo_real: { importe: "30000", por: "total", moneda: "ARS" } });
+    expect(a.cuerpo.costos.costo_servicio_usd).toBe("30.00");
+    const b = await pedir(D, "/api/labores/revisar", { ...m, costo_real: { importe: "1000", por: "ha", moneda: "ARS", tipo_cambio: null } });
     expect(b.cuerpo.costos).toMatchObject({ costo_servicio_usd: "80.00", precio_servicio_ha_usd: "1.0000" });
-    const c = await pedir(D, "/api/labores/revisar", { ...m, ha: "3", costo_real: { importe: "100", por: "total", moneda: "ARS", tipo_cambio: "300" } });
+    const c = await pedir(D, "/api/labores/revisar", { ...m, ha: "3", costo_real: { importe: "333", por: "total", moneda: "ARS" } });
     expect(c.cuerpo.costos.costo_servicio_usd).toBe("0.33");
   });
 
-  it("tipo de cambio en dólares, cero o negativo, se rechaza", async () => {
+  it("un tipo de cambio dicho se rechaza, en pesos o en dólares; un importe negativo también", async () => {
     const m = { ...base, tipo: "fertilizacion", contratado: true };
-    for (const costo_real of [
-      { importe: "10", por: "ha", moneda: "USD", tipo_cambio: "1000" },
-      { importe: "10", por: "ha", moneda: "ARS", tipo_cambio: "0" },
-      { importe: "10", por: "ha", moneda: "ARS", tipo_cambio: "-5" },
-      { importe: "-1", por: "ha", moneda: "USD", tipo_cambio: null },
-    ]) expect((await pedir(D, "/api/labores/revisar", { ...m, costo_real })).estado).toBe(422);
+    for (const tipo_cambio of ["1200", "0", "-5"]) {
+      for (const moneda of ["ARS", "USD"]) {
+        const r = await pedir(D, "/api/labores/revisar", { ...m, costo_real: { importe: "10", por: "ha", moneda, tipo_cambio } });
+        expect(r.estado).toBe(422);
+        expect(r.cuerpo).toMatchObject({ mensaje: "El tipo de cambio no se carga: se usa el actual.", campo: "costo_real.tipo_cambio" });
+      }
+    }
+    expect((await pedir(D, "/api/labores/revisar", { ...m, costo_real: { importe: "-1", por: "ha", moneda: "USD", tipo_cambio: null } })).estado).toBe(422);
+  });
+
+  it("guardada en pesos, la labor muestra el original y el tipo de cambio que se usó", async () => {
+    const r = await pedir(D, "/api/labores", { ...base, tipo: "fertilizacion", ha: "80", contratado: true, costo_real: { importe: "30000", por: "total", moneda: "ARS" } },
+      { "Idempotency-Key": "pesos-1" });
+    expect(r.estado).toBe(201);
+    expect(r.cuerpo.costo_real).toEqual({ importe: "30000", por: "total", moneda: "ARS", tipo_cambio: "1000.0000" });
   });
 
   it("números como número de JSON (no texto) se rechazan: ha, dosis, importe", async () => {
@@ -253,3 +263,48 @@ function sumar(f: string, d: number) {
   x.setUTCDate(x.getUTCDate() + d);
   return x.toISOString().slice(0, 10);
 }
+
+describe("temporales por día y por persona (RN-17, RF-27)", () => {
+  const carpida = { ...base, tipo: "carpida", ha: "10" };
+
+  it("costo = personas × días × pago por día; en pesos por defecto, con el tipo de cambio actual", async () => {
+    const r = await pedir(D, "/api/labores/revisar", { ...carpida, temporales: { personas: 3, dias: "2", pago_dia: "30000" } });
+    expect(r.estado).toBe(200);
+    expect(r.cuerpo.costos.costo_servicio_usd).toBe("180.00"); // 3 × 2 × 30000 / 1000
+    const usd = await pedir(D, "/api/labores/revisar", { ...carpida, temporales: { personas: 3, dias: "1.5", pago_dia: "25", moneda: "USD" } });
+    expect(usd.cuerpo.costos.costo_servicio_usd).toBe("112.50");
+  });
+
+  it("sin pago dicho usa el de referencia vigente a la fecha de la labor, ya en US$", async () => {
+    // Referencia de la simulada: 30000 pesos al cambio de 1000 = US$ 30 por día.
+    const r = await pedir(D, "/api/labores/revisar", { ...carpida, temporales: { personas: 2, dias: "3", pago_dia: null } });
+    expect(r.cuerpo.costos).toMatchObject({ costo_servicio_usd: "180.00", costo_incompleto: false });
+    delete estadoSimulada().valores.pago_dia_temporal;
+    const sin = await pedir(D, "/api/labores/revisar", { ...carpida, temporales: { personas: 2, dias: "3" } });
+    expect(sin.cuerpo.costos.costo_incompleto).toBe(true);
+    expect(sin.cuerpo.avisos).toContain("La labor queda con costo incompleto: falta el pago por día de referencia de los temporales.");
+  });
+
+  it("rechaza tipo de cambio, moneda inválida, pago negativo y los campos por hora no cuentan", async () => {
+    const casos: [unknown, string, string][] = [
+      [{ personas: 3, dias: "2", pago_dia: "30000", moneda: "ARS", tipo_cambio: "1200" }, "temporales.tipo_cambio", "El tipo de cambio no se carga: se usa el actual."],
+      [{ personas: 3, dias: "2", pago_dia: "30000", moneda: "EUR" }, "temporales.moneda", "Elegí la moneda del pago."],
+      [{ personas: 3, dias: "2", pago_dia: "-1" }, "temporales.pago_dia", "El pago por día tiene que ser un número, de 0 en adelante."],
+      [{ personas: 3, dias: "2", pago_dia: 30000 }, "temporales.pago_dia", "El pago por día tiene que ser un número, de 0 en adelante."],
+    ];
+    for (const [temporales, campo, mensaje] of casos) {
+      const r = await pedir(D, "/api/labores/revisar", { ...carpida, temporales });
+      expect(r.estado).toBe(422);
+      expect(r.cuerpo).toMatchObject({ campo, mensaje });
+    }
+  });
+
+  it("guardada: muestra lo dicho al dueño; al encargado sin costos solo personas y días (RB-18)", async () => {
+    const g = await pedir(D, "/api/labores", { ...carpida, temporales: { personas: 3, dias: "2", pago_dia: "30000", moneda: "ARS" } }, { "Idempotency-Key": "temp-1" });
+    expect(g.estado).toBe(201);
+    expect(g.cuerpo.temporales).toEqual({ personas: 3, dias: "2.00", pago_dia: "30000", moneda: "ARS", tipo_cambio: "1000.0000", costo_usd: "180.00" });
+    const lista = await pedir(E, `/api/labores?desde=${hoyS()}&hasta=${hoyS()}`, undefined, {}, "GET");
+    const suya = lista.cuerpo.labores.find((l: { id: string }) => l.id === g.cuerpo.id);
+    expect(suya.temporales).toEqual({ personas: 3, dias: "2.00" });
+  });
+});

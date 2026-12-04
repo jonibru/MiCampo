@@ -1,7 +1,7 @@
 // API simulada: labores y cierre de lote (docs/api-panel.md, "Labores"). Calcula costos y stock como la base
 // (RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36), con aritmética exacta, y copia sus mensajes.
 import { http, HttpResponse } from "msw";
-import type { CostoReal, DatosLabor, Labor, Lote, RevisionLabor, Temporales, TipoLabor } from "../tipos";
+import type { CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TemporalesLabor, TipoLabor } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
@@ -9,11 +9,13 @@ import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { aLote } from "./campos";
 import { veCostos, stockDe } from "./productos";
 import {
-  CULTIVOS, TIPOS_LABOR, nuevoId, valorA, type CatalogoSim, type CicloSim, type EstadoSim, type LaborSim, type LoteSim, type ProductoSim, type UsuarioSim,
+  CULTIVOS, TC_SIM, TIPOS_LABOR, nuevoId, valorA, type CatalogoSim, type CicloSim, type EstadoSim, type LaborSim, type LoteSim, type ProductoSim, type UsuarioSim,
 } from "./estado";
 
 /** Tipo de cambio fijo de la simulada (ARS por US$), si la labor es en pesos y no dice otro. */
-const TC_SIM = 1000_0000n;
+// Toda carga en pesos usa el tipo de cambio actual: no se dice en la labor (RN-01, RN-16; decisión del 4/12/2026).
+const TC = aBig(TC_SIM, 4)!;
+const NO_SE_CARGA_TC = "El tipo de cambio no se carga: se usa el actual.";
 
 const dmy = (f: string) => f.split("-").reverse().join("/");
 const sinCeros = (t: string) => formatearSinCeros(t);
@@ -56,7 +58,8 @@ interface Evaluacion {
   tipo: TipoLabor;
   ha: bigint; // 2 decimales
   cicloExistente: CicloSim | null;
-  datos: DatosLabor;
+  /** Lo cargado, ya con lo que la base completa: tipo de cambio actual y costo de los temporales. */
+  datos: Omit<DatosLabor, "costo_real" | "temporales"> & { costo_real: CostoReal | null; temporales: Required<TemporalesLabor> | null };
   insumos: InsumoEv[];
   costos: LaborSim["costos"];
   avisos: string[];
@@ -136,31 +139,30 @@ export function handlersLabores(obtener: () => EstadoSim) {
       if (imp < 0n) return invalido("El importe no puede ser negativo.", "costo_real.importe");
       if (costoReal.por !== "ha" && costoReal.por !== "total") return invalido("Elegí si el importe es por ha o total.", "costo_real.por");
       if (costoReal.moneda !== "USD" && costoReal.moneda !== "ARS") return invalido("Elegí la moneda del importe.", "costo_real.moneda");
-      if (costoReal.moneda === "USD" && !vacio(costoReal.tipo_cambio)) return invalido("El tipo de cambio va solo con importes en pesos.", "costo_real.tipo_cambio");
-      let tc = TC_SIM;
-      if (costoReal.moneda === "ARS" && !vacio(costoReal.tipo_cambio)) {
-        const t = esTexto(costoReal.tipo_cambio) ? aBig(costoReal.tipo_cambio, 4) : null;
-        if (t === null || t <= 0n) return invalido("El tipo de cambio tiene que ser mayor que cero.", "costo_real.tipo_cambio");
-        tc = t;
-      }
+      if (!vacio(costoReal.tipo_cambio)) return invalido(NO_SE_CARGA_TC, "costo_real.tipo_cambio");
       const base6 = costoReal.por === "ha" ? imp * ha : imp * 100n;
-      realUsd = costoReal.moneda === "USD" ? mulDiv(base6, 1n, pot10(4)) : mulDiv(base6, 1n, tc);
-      real = { importe: costoReal.importe, por: costoReal.por, moneda: costoReal.moneda, tipo_cambio: costoReal.moneda === "ARS" && esTexto(costoReal.tipo_cambio) ? costoReal.tipo_cambio : null };
+      realUsd = costoReal.moneda === "USD" ? mulDiv(base6, 1n, pot10(4)) : mulDiv(base6, 1n, TC);
+      real = { importe: costoReal.importe, por: costoReal.por, moneda: costoReal.moneda, tipo_cambio: costoReal.moneda === "ARS" ? TC_SIM : null };
     }
-    let temporales: Temporales | null = null;
+    let temporales: Required<TemporalesLabor> | null = null;
     if (temp) {
       if (typeof temp.personas !== "number" || !Number.isInteger(temp.personas) || temp.personas <= 0) return invalido("Las personas tienen que ser un número entero más que cero.", "temporales.personas");
       const dias = esTexto(temp.dias) ? aBig(temp.dias, 2) : null;
       if (dias === null || dias <= 0n) return invalido("Los días tienen que ser un número más que cero.", "temporales.dias");
-      if (!vacio(temp.horas_dia)) {
-        const h = esTexto(temp.horas_dia) ? aBig(temp.horas_dia, 2) : null;
-        if (h === null || h <= 0n || h > 2400n) return invalido("Las horas por día tienen que ser más de 0 y hasta 24.", "temporales.horas_dia");
+      if (!vacio(temp.pago_dia)) {
+        const p = esTexto(temp.pago_dia) ? aBig(temp.pago_dia, 4) : null;
+        if (p === null || p < 0n) return invalido("El pago por día tiene que ser un número, de 0 en adelante.", "temporales.pago_dia");
       }
-      if (!vacio(temp.pago_hora)) {
-        const p = esTexto(temp.pago_hora) ? aBig(temp.pago_hora, 4) : null;
-        if (p === null || p < 0n) return invalido("El pago por hora tiene que ser un número, de 0 en adelante.", "temporales.pago_hora");
-      }
-      temporales = { personas: temp.personas, dias: temp.dias as string, horas_dia: vacio(temp.horas_dia) ? null : (temp.horas_dia as string), pago_hora: vacio(temp.pago_hora) ? null : (temp.pago_hora as string) };
+      const monedaPago = vacio(temp.moneda) ? "ARS" : temp.moneda;
+      if (monedaPago !== "ARS" && monedaPago !== "USD") return invalido("Elegí la moneda del pago.", "temporales.moneda");
+      if (!vacio(temp.tipo_cambio)) return invalido(NO_SE_CARGA_TC, "temporales.tipo_cambio");
+      const dicho = vacio(temp.pago_dia) ? null : (temp.pago_dia as string);
+      // Con el pago de referencia, el costo sale en US$ (el valor de referencia ya se pasó a US$ al cargarlo).
+      const enPesos = dicho !== null && monedaPago === "ARS";
+      temporales = {
+        personas: temp.personas, dias: aTexto(dias, 2), pago_dia: dicho, moneda: dicho === null ? "USD" : monedaPago,
+        tipo_cambio: enPesos ? TC_SIM : null, costo_usd: null,
+      };
     }
 
     // Ciclo (RN-02): cerrados, otro ciclo abierto, ha del ciclo (RN-34).
@@ -241,13 +243,16 @@ export function handlersLabores(obtener: () => EstadoSim) {
     } else if (personal) {
       servicio = 0n;
     } else if (temporales) {
-      const horas = temporales.horas_dia !== null ? aBig(temporales.horas_dia, 2) : valorA(estado, "horas_dia_temporal", fecha) !== null ? aBig(valorA(estado, "horas_dia_temporal", fecha)!, 2) : null;
-      const pago = temporales.pago_hora !== null ? aBig(temporales.pago_hora, 4) : valorA(estado, "pago_hora_temporal", fecha) !== null ? aBig(valorA(estado, "pago_hora_temporal", fecha)!, 4) : null;
-      if (horas === null || pago === null) {
+      // Costo = personas × días × pago por día (RN-17). El pago dicho en pesos se pasa con el tipo de cambio actual.
+      const ref = valorA(estado, "pago_dia_temporal", fecha);
+      const pago = temporales.pago_dia !== null ? aBig(temporales.pago_dia, 4)! : ref !== null ? aBig(ref, 4)! : null;
+      if (pago === null) {
         incompleto = true;
-        avisos.push("La labor queda con costo incompleto: faltan las horas por día o el pago por hora de referencia.");
+        avisos.push("La labor queda con costo incompleto: falta el pago por día de referencia de los temporales.");
       } else {
-        servicio = mulDiv(BigInt(temporales.personas) * aBig(temporales.dias, 2)! * horas, pago, pot10(6));
+        const base8 = BigInt(temporales.personas) * aBig(temporales.dias, 2)! * pago * 100n; // escala 8
+        servicio = mulDiv(base8, 1n, temporales.tipo_cambio !== null ? TC * pot10(2) : pot10(6));
+        temporales.costo_usd = aTexto(servicio, 2);
       }
     } else if (realUsd !== null) {
       servicio = realUsd;
@@ -322,8 +327,8 @@ export function handlersLabores(obtener: () => EstadoSim) {
       id: l.id, fecha: l.fecha, lote: { id: lote.id, nombre: lote.nombre, campo: campo.nombre }, ciclo,
       tipo: { codigo: tipo.codigo, nombre: tipo.nombre, equipo: tipo.equipo }, ha: l.ha, descripcion: l.descripcion,
       contratado: l.contratado, personal_propio: l.personal_propio,
-      // El pago por hora es un importe: no le llega a quien no ve costos (RB-18).
-      temporales: l.temporales && (ve ? l.temporales : { personas: l.temporales.personas, dias: l.temporales.dias, horas_dia: l.temporales.horas_dia }),
+      // El pago, la moneda, el tipo de cambio y el costo de los temporales no le llegan a quien no ve costos (RB-18).
+      temporales: l.temporales && (ve ? l.temporales : { personas: l.temporales.personas, dias: l.temporales.dias }),
       insumos: l.insumos.map((i) => {
         const p = estado.productos.find((x) => x.id === i.producto_id)!;
         return {

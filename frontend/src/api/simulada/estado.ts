@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { CategoriaProducto, CostoReal, Cultivo, Equipo, Origen, Rol, Temporales, TipoLabor, UnidadProducto, Visibilidad } from "../tipos";
+import type { CategoriaProducto, CostoReal, Cultivo, Equipo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -88,7 +88,8 @@ export interface LaborSim {
   descripcion: string | null;
   contratado: boolean;
   personal_propio: boolean;
-  temporales: Temporales | null;
+  /** Con todos los importes; el GET los quita si el rol no ve costos. */
+  temporales: Required<TemporalesLabor> | null;
   costo_real: CostoReal | null;
   insumos: { producto_id: string; dosis_ha: string | null; cantidad_producto: string; precio_unitario: string | null; costo: string | null }[];
   costos: { precio_servicio_ha_usd: string | null; costo_servicio_usd: string | null; costo_insumos_usd: string; costo_total_usd: string; costo_total_ha_usd: string; costo_incompleto: boolean };
@@ -100,9 +101,15 @@ export interface LaborSim {
   motivo_anulacion: string | null;
 }
 
+/** Tipo de cambio de la simulada: fijo, el "actual" para toda carga en pesos (RN-01, RN-16). */
+export const TC_SIM = "1000.0000";
+
 export interface ValorSim {
+  /** En US$: lo que usan los costos. */
   valor: string;
   vigente_desde: string;
+  /** Pago por día de temporales: lo cargado, en su moneda, y el tipo de cambio con que se pasó a US$. */
+  original?: { valor: string; moneda: Moneda; tipo_cambio: string | null };
   /** Valores anteriores, del más viejo al más nuevo: un cambio no pisa el historial (RN-29). */
   anteriores?: { valor: string; vigente_desde: string }[];
 }
@@ -146,7 +153,7 @@ export interface EstadoSim {
   labores: LaborSim[];
   /** Equipos de pulverización propios (por defecto, mosquito). */
   equipos: Equipo[];
-  /** Valor de referencia vigente: "servicio:<código del tipo de labor>", "pago_hora_temporal" u "horas_dia_temporal". */
+  /** Valor de referencia vigente: "servicio:<código del tipo de labor>" o "pago_dia_temporal". */
   valores: Record<string, ValorSim>;
   /** "usuario:clave" → id de la carga: la clave contra duplicados (Idempotency-Key). */
   claves: Record<string, string>;
@@ -209,8 +216,9 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       "servicio:siembra": { valor: "45.0000", vigente_desde: sumarDias(fechaHoy, -9) },
       "servicio:pulverizacion_mosquito": { valor: "12.0000", vigente_desde: sumarDias(fechaHoy, -9) },
       "servicio:fertilizacion": { valor: "15.5000", vigente_desde: sumarDias(fechaHoy, -9) },
-      pago_hora_temporal: { valor: "4.5000", vigente_desde: sumarDias(fechaHoy, -9) },
-      horas_dia_temporal: { valor: "8.0000", vigente_desde: sumarDias(fechaHoy, -9) },
+      pago_dia_temporal: {
+        valor: "30.0000", vigente_desde: sumarDias(fechaHoy, -9), original: { valor: "30000.0000", moneda: "ARS", tipo_cambio: TC_SIM },
+      },
     },
     claves: {},
     hoy: fechaHoy,

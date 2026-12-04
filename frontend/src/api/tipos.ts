@@ -121,18 +121,31 @@ export interface ValorReferencia {
   vigente_desde: string | null;
 }
 
-export interface ValoresReferencia {
-  servicios: (ValorReferencia & { tipo_labor: { codigo: string; nombre: string } })[];
-  pago_hora_temporal: ValorReferencia;
-  horas_dia_temporal: ValorReferencia;
+export type Moneda = "USD" | "ARS";
+
+/**
+ * Pago por día y por persona de los temporales (RN-17): `valor` es lo cargado, en `moneda`; `valor_usd`, lo que usan
+ * los costos (la base lo pasa con el tipo de cambio actual al guardarlo y queda fijo); `tipo_cambio`, null si fue en US$.
+ */
+export interface ValorPagoDia extends ValorReferencia {
+  moneda: Moneda | null;
+  valor_usd: string | null;
+  tipo_cambio: string | null;
 }
 
-export type ConceptoValor = "servicio_labor" | "pulverizacion" | "pago_hora_temporal" | "horas_dia_temporal";
+export interface ValoresReferencia {
+  servicios: (ValorReferencia & { tipo_labor: { codigo: string; nombre: string } })[];
+  pago_dia_temporal: ValorPagoDia;
+}
+
+export type ConceptoValor = "servicio_labor" | "pulverizacion" | "pago_dia_temporal";
 
 export interface CambioValor {
   concepto: ConceptoValor;
   tipo_labor?: string;
   valor: string;
+  /** Solo en `pago_dia_temporal`: ARS por defecto. */
+  moneda?: Moneda;
 }
 
 // Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
@@ -175,18 +188,35 @@ export interface InsumoCarga {
   unidad: UnidadInsumo;
 }
 
-export interface CostoReal {
+/** Costo dicho en la carga. Nunca lleva tipo de cambio: en pesos la base usa el actual (RN-01, RN-16). */
+export interface CostoRealCarga {
   importe: string;
   por: "ha" | "total";
-  moneda: "USD" | "ARS";
+  moneda: Moneda;
+}
+
+/** Como vuelve en una labor: con el tipo de cambio que se usó, para ver el original en pesos. */
+export interface CostoReal extends CostoRealCarga {
   tipo_cambio: string | null;
 }
 
+/** Temporales de una carpida u "otra": costo = personas × días × pago por día (RN-17). */
 export interface Temporales {
   personas: number;
   dias: string;
-  horas_dia: string | null;
-  pago_hora: string | null;
+  /** null: sale del valor de referencia vigente a la fecha de la labor (RF-27). */
+  pago_dia: string | null;
+  moneda: Moneda;
+}
+
+/** Temporales de una labor guardada. Sin importes si el rol no ve costos (RB-18). */
+export interface TemporalesLabor {
+  personas: number;
+  dias: string;
+  pago_dia?: string | null;
+  moneda?: Moneda;
+  tipo_cambio?: string | null;
+  costo_usd?: string | null;
 }
 
 export interface DatosLabor {
@@ -197,7 +227,7 @@ export interface DatosLabor {
   cultivo_id: string | null;
   descripcion: string | null;
   contratado: boolean;
-  costo_real: CostoReal | null;
+  costo_real: CostoRealCarga | null;
   personal_propio: boolean;
   temporales: Temporales | null;
   insumos: InsumoCarga[];
@@ -251,8 +281,7 @@ export interface Labor {
   descripcion: string | null;
   contratado: boolean;
   personal_propio: boolean;
-  /** Sin el pago por hora si el rol no ve costos (RB-18). */
-  temporales: (Omit<Temporales, "pago_hora"> & { pago_hora?: string | null }) | null;
+  temporales: TemporalesLabor | null;
   insumos: {
     producto: { id: string; nombre: string; unidad: UnidadProducto };
     dosis_ha: string | null;

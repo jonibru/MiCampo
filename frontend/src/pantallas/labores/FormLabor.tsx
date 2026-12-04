@@ -3,10 +3,11 @@ import { useCampos, useConfiguracion } from "../../api/campos";
 import { ErrorApi, nuevaClave } from "../../api/cliente";
 import { useCargarLabor, useCerrarLote, useRevisarLabor } from "../../api/labores";
 import type {
-  CostoReal, DatosLabor, Equipo, InsumoCarga, Labor, ResultadoProducto, RevisionLabor, Temporales, UnidadInsumo,
+  CostoRealCarga, DatosLabor, Equipo, InsumoCarga, Labor, Moneda, ResultadoProducto, RevisionLabor, Temporales, UnidadInsumo,
 } from "../../api/tipos";
 import { Aviso, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
+import { ElegirMoneda } from "../../ui/moneda";
 import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
@@ -63,11 +64,10 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
   const [importe, setImporte] = useState("");
   const [por, setPor] = useState<"ha" | "total">("ha");
   const [moneda, setMoneda] = useState<"USD" | "ARS">("USD");
-  const [tipoCambio, setTipoCambio] = useState("");
   const [personas, setPersonas] = useState("");
   const [dias, setDias] = useState("");
-  const [horas, setHoras] = useState("");
   const [pago, setPago] = useState("");
+  const [monedaPago, setMonedaPago] = useState<Moneda>("ARS"); // pesos por defecto (RN-17)
   const [insumos, setInsumos] = useState<InsumoForm[]>([]);
   const [agregando, setAgregando] = useState(false);
   const siguiente = useRef(1);
@@ -77,7 +77,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
   const [revision, setRevision] = useState<{ firma: string; datos: DatosLabor; r: RevisionLabor } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
   useMarcarCarga("labor", !!(loteId || fechaElegida || grupo || haEscrita || cultivoElegido || descripcion || contratado
-    || importe || personas || dias || horas || pago || insumos.length > 0));
+    || importe || personas || dias || pago || insumos.length > 0));
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
   const lote = lotes.find((x) => x.lote.id === loteId)?.lote;
@@ -98,7 +98,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
   const antesDe = opcionesTipo.findIndex((o) => o.valor === "fertilizacion");
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
-  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, costeo, importe, por, moneda, tipoCambio, personas, dias, horas, pago, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
+  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, costeo, importe, por, moneda, personas, dias, pago, monedaPago, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
   const setErrores = (e: Errores, c: string | null = null) => setFallo({ firma: firmaForm, errores: e, caso: c });
@@ -115,41 +115,28 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
     if (esSiembra && !cultivoId) e.cultivo_id = "Elegí el cultivo que se sembró.";
     if (codigo === "otra" && !descripcion.trim()) e.descripcion = "Contá qué se hizo.";
 
-    let costoReal: CostoReal | null = null;
+    let costoReal: CostoRealCarga | null = null;
     let temporales: Temporales | null = null;
     const quiereCosto = (temporalesTipo && costeo === "costo") || (!temporalesTipo && contratado && importe.trim() !== "");
     if (quiereCosto) {
       const i = numero(importe, "Escribí el importe, por ejemplo 12 o 12,5.");
       if ("error" in i) e["costo_real.importe"] = i.error;
-      else {
-        // En pesos se usa el tipo de cambio del día de la labor, salvo que se diga otro (RN-16, queda como manual).
-        let tc: string | null = null;
-        if (moneda === "ARS" && tipoCambio.trim()) {
-          const t = numero(tipoCambio, "Escribí cuántos pesos vale un dólar, por ejemplo 1200.");
-          if ("error" in t) e["costo_real.tipo_cambio"] = t.error;
-          else tc = t.ok;
-        }
-        if (!e["costo_real.tipo_cambio"]) costoReal = { importe: i.ok, por, moneda, tipo_cambio: tc };
-      }
+      // En pesos, la base usa el tipo de cambio actual: no se pide (RN-01, RN-16).
+      else costoReal = { importe: i.ok, por, moneda };
     }
     if (temporalesTipo && costeo === "temporales") {
       const p = Number(personas.trim());
       if (!/^\d+$/.test(personas.trim()) || p <= 0) e["temporales.personas"] = "Escribí cuántas personas, por ejemplo 3.";
       const d = numero(dias, "Escribí los días, por ejemplo 2 o 1,5.");
       if ("error" in d) e["temporales.dias"] = d.error;
-      let hN: string | null = null;
-      if (horas.trim()) {
-        const x = numero(horas, "Escribí las horas por día, por ejemplo 8.");
-        if ("error" in x) e["temporales.horas_dia"] = x.error;
-        else hN = x.ok;
-      }
+      // Pago por día y por persona, opcional: si falta, el de referencia a la fecha de la labor (RF-27).
       let pN: string | null = null;
       if (pago.trim()) {
-        const x = numero(pago, "Escribí el pago por hora en US$, por ejemplo 4,5.");
-        if ("error" in x) e["temporales.pago_hora"] = x.error;
+        const x = numero(pago, "Escribí el pago por día de cada persona, por ejemplo 30000.");
+        if ("error" in x) e["temporales.pago_dia"] = x.error;
         else pN = x.ok;
       }
-      if (!e["temporales.personas"] && !("error" in d)) temporales = { personas: p, dias: d.ok, horas_dia: hN, pago_hora: pN };
+      if (!e["temporales.personas"] && !("error" in d)) temporales = { personas: p, dias: d.ok, pago_dia: pN, moneda: monedaPago };
     }
 
     const lista: InsumoCarga[] = [];
@@ -391,7 +378,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
           {contratado && (
             <CostoDicho
               importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda}
-              tipoCambio={tipoCambio} setTipoCambio={setTipoCambio} errorTc={errores["costo_real.tipo_cambio"]} error={errores["costo_real.importe"]} ayuda="Opcional: si lo dejás vacío se usa el precio de referencia."
+              error={errores["costo_real.importe"]} ayuda="Opcional: si lo dejás vacío se usa el precio de referencia."
             />
           )}
         </div>
@@ -411,15 +398,12 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
             <>
               <Num id="temp-personas" etiqueta="Personas" valor={personas} poner={setPersonas} error={errores["temporales.personas"]} />
               <Num id="temp-dias" etiqueta="Días" valor={dias} poner={setDias} error={errores["temporales.dias"]} />
-              <details>
-                <summary>Cambiar horas por día o pago por hora</summary>
-                <Num id="temp-horas" etiqueta="Horas por día" valor={horas} poner={setHoras} error={errores["temporales.horas_dia"]} ayuda="Si no, las de referencia." />
-                <Num id="temp-pago" etiqueta="Pago por hora (US$)" valor={pago} poner={setPago} error={errores["temporales.pago_hora"]} ayuda="Si no, el de referencia." />
-              </details>
+              <Num id="temp-pago" etiqueta="Pago por día de cada persona" valor={pago} poner={setPago} error={errores["temporales.pago_dia"] ?? errores["temporales.moneda"]} ayuda="Opcional: si lo dejás vacío se usa el de referencia." />
+              <ElegirMoneda moneda={monedaPago} poner={setMonedaPago} etiqueta="Moneda del pago" />
             </>
           )}
           {costeo === "costo" && (
-            <CostoDicho importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda} tipoCambio={tipoCambio} setTipoCambio={setTipoCambio} errorTc={errores["costo_real.tipo_cambio"]} error={errores["costo_real.importe"]} />
+            <CostoDicho importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda} error={errores["costo_real.importe"]} />
           )}
           {costeo === "ninguno" && <span className="suave">Queda con costo incompleto hasta que se cargue.</span>}
         </div>
@@ -462,13 +446,12 @@ function Num({ id, etiqueta, valor, poner, error, ayuda }: { id: string; etiquet
 interface PropsCosto {
   importe: string; setImporte: (t: string) => void;
   por: "ha" | "total"; setPor: (p: "ha" | "total") => void;
-  moneda: "USD" | "ARS"; setMoneda: (m: "USD" | "ARS") => void;
-  tipoCambio: string; setTipoCambio: (t: string) => void; errorTc?: string;
+  moneda: Moneda; setMoneda: (m: Moneda) => void;
   error?: string; ayuda?: string;
 }
 
-/** Costo real dicho: importe, por ha o total, en US$ o en pesos (RN-01, RF-10). */
-function CostoDicho({ importe, setImporte, por, setPor, moneda, setMoneda, tipoCambio, setTipoCambio, errorTc, error, ayuda }: PropsCosto) {
+/** Costo real dicho: importe, por ha o total, en US$ o en pesos; en pesos, con el tipo de cambio actual (RN-01, RF-10). */
+function CostoDicho({ importe, setImporte, por, setPor, moneda, setMoneda, error, ayuda }: PropsCosto) {
   return (
     <>
       <Num id="costo-importe" etiqueta="Costo" valor={importe} poner={setImporte} error={error} ayuda={ayuda} />
@@ -478,12 +461,6 @@ function CostoDicho({ importe, setImporte, por, setPor, moneda, setMoneda, tipoC
         <button type="button" className={`boton boton--chico${moneda === "USD" ? " boton--elegido" : ""}`} aria-pressed={moneda === "USD"} onClick={() => setMoneda("USD")}>US$</button>
         <button type="button" className={`boton boton--chico${moneda === "ARS" ? " boton--elegido" : ""}`} aria-pressed={moneda === "ARS"} onClick={() => setMoneda("ARS")}>Pesos</button>
       </div>
-      {moneda === "ARS" && (
-        <details open={!!errorTc}>
-          <summary>Usar otro tipo de cambio</summary>
-          <Num id="costo-tc" etiqueta="Pesos por US$" valor={tipoCambio} poner={setTipoCambio} error={errorTc} ayuda="Si no, el del día de la labor." />
-        </details>
-      )}
     </>
   );
 }
