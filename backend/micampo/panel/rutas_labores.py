@@ -269,25 +269,24 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
     if real is not None:
         real = objeto(real)
         if real.get("por") not in ("ha", "total"):
-            raise ErrorValidacion("El costo va por ha o total.", "costo_real.por")
+            raise ErrorValidacion("Elegí si el importe es por ha o total.", "costo_real.por")
         importe = numero_texto(real.get("importe"), "costo_real.importe", "el importe")
         if importe is None:
             raise ErrorValidacion("Falta el importe.", "costo_real.importe")
-        moneda = real.get("moneda") or "USD"
+        moneda = real.get("moneda")
+        if moneda not in ("USD", "ARS"):
+            raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
         tc = numero_texto(real.get("tipo_cambio"), "costo_real.tipo_cambio", "el tipo de cambio")
         precio_ha, costo = (importe, None) if real["por"] == "ha" else (None, importe)
     temporales = None
     if d.get("temporales") is not None:
         t = objeto(d["temporales"])
-        if t.get("moneda") is not None:          # pago por hora en pesos: el costo se guarda en US$ (RN-01)
+        if t.get("tipo_cambio") is not None:     # el pago por hora va en pesos: el costo se guarda en US$ (RN-01)
             if real is not None:
                 raise ErrorValidacion("Va el costo o los temporales, no los dos.", "temporales")
-            if t["moneda"] not in ("USD", "ARS"):
-                raise ErrorValidacion("La moneda tiene que ser dólares o pesos.", "temporales.moneda")
-            moneda = t["moneda"]
-            tc = numero_texto(t.get("tipo_cambio"), "temporales.tipo_cambio", "el tipo de cambio")
-        elif t.get("tipo_cambio") is not None:
-            raise ErrorValidacion("El tipo de cambio va solo con importes en pesos.", "temporales.tipo_cambio")
+            if t.get("pago_hora") is None:
+                raise ErrorValidacion("El tipo de cambio va solo con importes en pesos.", "temporales.tipo_cambio")
+            tc = numero_texto(t["tipo_cambio"], "temporales.tipo_cambio", "el tipo de cambio")
         temporales = op_labores.preparar_temporales(
             t.get("personas"), numero_texto(t.get("dias"), "temporales.dias", "los días"),
             numero_texto(t.get("horas_dia"), "temporales.horas_dia", "las horas por día"),
@@ -406,10 +405,15 @@ def _labor(l: op_labores.Labor) -> dict:
     }
     if l.costos is not None:
         r["costos"] = _costos(l)
-        r["costo_real"] = None if l.costo_real is None else {
-            "importe": str(l.costo_real.importe), "por": l.costo_real.por, "moneda": l.costo_real.moneda,
-            "tipo_cambio": _texto(l.costo_real.tipo_cambio)}
+        r["costo_real"] = _costo_real(l)
     return r
+
+
+def _costo_real(l: op_labores.Labor) -> dict | None:
+    c = l.costo_real
+    if c is None:
+        return None
+    return {"importe": str(c.importe), "por": c.por, "moneda": c.moneda, "tipo_cambio": _texto(c.tipo_cambio)}
 
 
 def _revision(r: op_labores.Revision, pedido: dict) -> dict:
@@ -430,6 +434,9 @@ def _revision(r: op_labores.Revision, pedido: dict) -> dict:
         "fecha": l.fecha.isoformat(),
         "tipo": _tipo(l),
         "ha": str(l.ha),
+        "descripcion": l.descripcion,
+        "personal_propio": l.personal_propio,
+        "temporales": _temporales(l),
         "ciclo": {"nombre": l.ciclo, "ha_limpias": str(l.ciclo_ha_limpias), "nuevo": l.ciclo_nuevo},
         "cultivo": {"id": str(l.cultivo_id), "nombre": l.cultivo} if l.cultivo_id else None,
         "contratado": l.contratado,
@@ -438,6 +445,7 @@ def _revision(r: op_labores.Revision, pedido: dict) -> dict:
     }
     if l.costos is not None:
         respuesta["costos"] = _costos(l, con_precio_servicio=True)
+        respuesta["costo_real"] = _costo_real(l)
     return respuesta
 
 

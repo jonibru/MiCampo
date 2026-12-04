@@ -263,9 +263,9 @@ def test_pesos_sin_tipo_de_cambio_mensaje_del_contrato(pool, est):
 def test_carpida_temporales_con_valores_dichos_y_pago_cero(pool, est):
     """RN-17: personas × días × horas × pago. Con pago 0 el costo es 0 y no queda incompleto."""
     with como(pool, est) as conn:
-        l = lab.guardar_labor(conn, datos(est, "carpida", temporales=lab.preparar_temporales(3, "2,5", "7.5",
-                                                                                              "3.3333"))).labor
-        cero = lab.guardar_labor(conn, datos(est, "carpida",
+        l = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1",
+                                          temporales=lab.preparar_temporales(3, "2,5", "7.5", "3.3333"))).labor
+        cero = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1",
                                              temporales=lab.preparar_temporales(1, "1", "8", "0"))).labor
     assert l.temporales.costo_usd == Decimal("187.50")         # 3 × 2,5 × 7,5 × 3,3333 = 187,498…
     assert l.costos.costo_total_usd == Decimal("187.50") and not l.costos.costo_incompleto
@@ -310,7 +310,7 @@ def test_tipo_de_cambio_casi_cero(pool, est, tc):
     """Se redondea a 0 en numeric(14,4): la base lo rechaza con un mensaje claro (no divide por cero)."""
     e = _carga_controlada(pool, est, tipo="disco", contratado=True, moneda="ARS", precio_ha_declarado="100",
                           tipo_cambio=tc)
-    assert str(e) == "El tipo de cambio tiene que ser más que cero."
+    assert str(e) == "El tipo de cambio tiene que ser mayor que cero."
 
 
 def test_tipo_de_cambio_casi_cero_marca_el_campo(pool, est):
@@ -322,7 +322,7 @@ def test_tipo_de_cambio_casi_cero_marca_el_campo(pool, est):
 def test_dias_que_redondean_a_cero(pool, est):
     with pytest.raises(ErrorValidacion) as e:
         lab.preparar_temporales(1, "0.001")
-    assert e.value.campo == "temporales.dias" and str(e.value) == "Los días tienen que ser más que cero."
+    assert e.value.campo == "temporales.dias" and str(e.value) == "Los días tienen que ser un número más que cero."
 
 
 def test_precio_en_pesos_que_desborda_en_dolares(pool, est):
@@ -336,7 +336,7 @@ def test_dosis_gigante(pool, est):
 
 
 def test_temporales_gigantes(pool, est):
-    _carga_controlada(pool, est, tipo="carpida",
+    _carga_controlada(pool, est, tipo="carpida", tipo_cambio="1",
                       temporales=lab.preparar_temporales(100000, "9999", "24", "9999999999"))
 
 
@@ -378,7 +378,7 @@ def test_encargado_sin_costos_en_revisar_guardar_listar_y_temporales(pool, admin
     with como(pool, est, "encargado") as conn:
         r = lab.revisar_labor(conn, datos(est, insumos=[insumo(prod)]))
         g = lab.guardar_labor(conn, datos(est, "disco", contratado=True, costo_declarado="100")).labor
-        t = lab.guardar_labor(conn, datos(est, "carpida", temporales=lab.preparar_temporales(1, "1", "8", "9"))).labor
+        t = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1", temporales=lab.preparar_temporales(1, "1", "8", "9"))).labor
         lista = lab.listar_labores(conn, date(2026, 1, 1), HOY)
         busq = p.buscar_productos(conn, "glifosato")
     for l in [r.labor, g, t, *lista]:
@@ -395,7 +395,7 @@ def test_encargado_con_costos_los_ve(pool, admin, est):
     admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
     with como(pool, est, "encargado") as conn:
         r = lab.revisar_labor(conn, datos(est, insumos=[insumo(prod)]))
-        t = lab.guardar_labor(conn, datos(est, "carpida", temporales=lab.preparar_temporales(1, "1", "8", "9"))).labor
+        t = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1", temporales=lab.preparar_temporales(1, "1", "8", "9"))).labor
         busq = p.buscar_productos(conn, "glifosato")
     assert r.labor.costos.costo_total_usd == Decimal("900.00")
     assert r.labor.insumos[0].precio_unitario_usd == Decimal("4")
@@ -506,8 +506,6 @@ def test_kg_por_bolsa_que_redondea_a_cero(pool, admin, est):
     sin_texto_tecnico(str(e.value))
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: app.buscar_productos no tiene umbral de similitud: un texto que no se "
-                                       "parece a nada devuelve igual los primeros productos (similitud 0)")
 def test_buscar_un_texto_que_no_se_parece_a_nada(pool, est):
     producto(pool, est, "Glifosato")
     with como(pool, est) as conn:

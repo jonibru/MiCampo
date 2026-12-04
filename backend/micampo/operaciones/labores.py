@@ -83,17 +83,31 @@ def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, 
     return Insumo(producto_id, catalogo_id, unidad, dosis, total)
 
 
+def _numero_con_mensaje(valor, campo: str, mensaje: str, obligatorio: bool = True, **kw) -> Decimal | None:
+    """Un número cuyo único error posible es `mensaje` (los textos que usa el panel, docs/api-panel.md)."""
+    if not obligatorio and (valor is None or (isinstance(valor, str) and not valor.strip())):
+        return None
+    try:
+        return numero(valor, campo, "x", **kw)
+    except ErrorValidacion:
+        raise ErrorValidacion(mensaje, campo) from None
+
+
 def preparar_temporales(personas, dias, horas_dia=None, pago_hora=None) -> Temporales:
-    if isinstance(personas, bool) or not isinstance(personas, int):
-        raise ErrorValidacion("La cantidad de personas tiene que ser un número entero.", "temporales.personas")
-    p = numero(personas, "temporales.personas", "la cantidad de personas", maximo=Decimal(100000))
-    d = numero(dias, "temporales.dias", "los días", maximo=Decimal(9999)).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    """El pago por hora, si se dice, va siempre en pesos: la base lo pasa a US$ con el tipo de cambio de la labor
+    (RN-01; decisión del 4/12/2026). Si no se dice, sale del valor de referencia, que está en US$."""
+    if isinstance(personas, bool) or not isinstance(personas, int) or not 0 < personas <= 100000:
+        raise ErrorValidacion("Las personas tienen que ser un número entero más que cero.", "temporales.personas")
+    d = _numero_con_mensaje(dias, "temporales.dias", "Los días tienen que ser un número más que cero.",
+                            maximo=Decimal(9999)).quantize(Decimal("0.01"), ROUND_HALF_UP)
     if d <= 0:                                   # la base guarda los días con 2 decimales
-        raise ErrorValidacion("Los días tienen que ser más que cero.", "temporales.dias")
-    return Temporales(int(p), d,
-                      numero_opcional(horas_dia, "temporales.horas_dia", "las horas por día", maximo=Decimal(24)),
-                      numero_opcional(pago_hora, "temporales.pago_hora", "el pago por hora", cero=True,
-                                      maximo=NUMERO_MAXIMO))
+        raise ErrorValidacion("Los días tienen que ser un número más que cero.", "temporales.dias")
+    return Temporales(
+        personas, d,
+        _numero_con_mensaje(horas_dia, "temporales.horas_dia", "Las horas por día tienen que ser más de 0 y hasta 24.",
+                            obligatorio=False, maximo=Decimal(24)),
+        _numero_con_mensaje(pago_hora, "temporales.pago_hora", "El pago por hora tiene que ser un número, de 0 en "
+                            "adelante.", obligatorio=False, cero=True, maximo=NUMERO_MAXIMO))
 
 
 def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, fecha: date | None, ha,
@@ -115,13 +129,16 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
         raise ErrorValidacion("Falta el cultivo de la siembra.", "cultivo_id")
     if tipo_labor != "siembra" and cultivo_id is not None:
         raise ErrorValidacion("El cultivo se indica solo en la siembra.", "cultivo_id")
+    if temporales is not None and temporales.pago_hora is not None:
+        moneda = "ARS"                           # el pago por hora de los temporales va siempre en pesos
     if moneda not in MONEDAS:
-        raise ErrorValidacion("La moneda tiene que ser dólares o pesos.", "costo_real.moneda")
-    tc = numero_opcional(tipo_cambio, "costo_real.tipo_cambio", "el tipo de cambio", maximo=NUMERO_MAXIMO)
+        raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
+    tc = numero_opcional(tipo_cambio, "costo_real.tipo_cambio", "el tipo de cambio", positivo=False,
+                         maximo=NUMERO_MAXIMO)
     if tc is not None:                           # la base lo guarda con 4 decimales
         tc = tc.quantize(Decimal("0.0001"), ROUND_HALF_UP)
         if tc <= 0:
-            raise ErrorValidacion("El tipo de cambio tiene que ser más que cero.", "costo_real.tipo_cambio")
+            raise ErrorValidacion("El tipo de cambio tiene que ser mayor que cero.", "costo_real.tipo_cambio")
     if tc is not None and moneda != "ARS":
         raise ErrorValidacion("El tipo de cambio va solo con importes en pesos.", "costo_real.tipo_cambio")
     precio = numero_opcional(precio_ha_declarado, "costo_real.importe", "el importe", cero=True, maximo=NUMERO_MAXIMO)

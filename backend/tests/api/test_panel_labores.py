@@ -229,7 +229,7 @@ def test_temporales_en_pesos(cliente, est):
     """RN-01: pago por hora en pesos, costo guardado en US$; sin tipo de cambio del día, se pide."""
     ok(cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "horas_dia_temporal", "valor": "8"}]},
                     headers=est["h_dueno"]))
-    temporales = {"personas": 2, "dias": "1", "pago_hora": "5000", "moneda": "ARS"}
+    temporales = {"personas": 2, "dias": "1", "pago_hora": "5000"}
     r = cliente.post("/api/labores/revisar", json=labor(est, tipo="carpida", temporales=temporales),
                      headers=est["h_dueno"])
     assert r.status_code == 422 and "No hay tipo de cambio cargado" in r.json()["mensaje"]
@@ -239,3 +239,71 @@ def test_temporales_en_pesos(cliente, est):
     assert guardada["temporales"] == {"personas": 2, "dias": "1.00", "horas_dia": "8.00", "pago_hora": "5000.0000",
                                       "moneda": "ARS", "tipo_cambio": "1000.0000", "costo_usd": "80.00"}
     assert guardada["costo_real"] is None
+
+
+def test_revisar_devuelve_la_confirmacion_completa(cliente, est):
+    """La confirmación sale entera del backend (decisión del 4/12/2026): temporales, personal propio, descripción y
+    costo real, además de lo de siempre."""
+    ok(cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "horas_dia_temporal", "valor": "8"}]},
+                    headers=est["h_dueno"]))
+    rev = ok(cliente.post("/api/labores/revisar", json=labor(
+        est, tipo="carpida", descripcion=None,
+        temporales={"personas": 2, "dias": "1", "pago_hora": "5000", "tipo_cambio": "1000"}),
+        headers=est["h_dueno"]))
+    assert rev["temporales"]["personas"] == 2 and rev["temporales"]["costo_usd"] == "80.00"
+    assert rev["personal_propio"] is False and rev["descripcion"] is None and rev["costo_real"] is None
+    real = ok(cliente.post("/api/labores/revisar", json=labor(
+        est, tipo="pulverizacion_dron", contratado=True,
+        costo_real={"importe": "9", "por": "ha", "moneda": "USD"}), headers=est["h_dueno"]))
+    assert real["costo_real"] == {"importe": "9.0000", "por": "ha", "moneda": "USD", "tipo_cambio": None}
+    propio = ok(cliente.post("/api/labores/revisar", json=labor(est, tipo="otra", descripcion="Reparar alambrado",
+                                                                  personal_propio=True), headers=est["h_dueno"]))
+    assert propio["personal_propio"] is True and propio["descripcion"] == "Reparar alambrado"
+    sin = ok(cliente.post("/api/labores/revisar", json=labor(
+        est, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_hora": "5000", "tipo_cambio": "1000"}),
+        headers=est["h_encargado"]))                       # RB-18: sin importes
+    assert "costos" not in sin and "costo_real" not in sin and "pago_hora" not in sin["temporales"]
+
+
+@pytest.mark.parametrize("cuerpo, campo, mensaje", [
+    ({"costo_real": {"importe": "5", "moneda": "USD"}}, "costo_real.por", "Elegí si el importe es por ha o total."),
+    ({"costo_real": {"importe": "5", "por": "ha"}}, "costo_real.moneda", "Elegí la moneda del importe."),
+    ({"costo_real": {"importe": "x", "por": "ha", "moneda": "USD"}}, "costo_real.importe",
+     "El importe tiene que ser un número."),
+    ({"costo_real": {"importe": "-1", "por": "ha", "moneda": "USD"}}, "costo_real.importe",
+     "El importe no puede ser negativo."),
+    ({"costo_real": {"importe": "5", "por": "ha", "moneda": "USD", "tipo_cambio": "1000"}}, "costo_real.tipo_cambio",
+     "El tipo de cambio va solo con importes en pesos."),
+    ({"costo_real": {"importe": "5", "por": "ha", "moneda": "ARS", "tipo_cambio": "0"}}, "costo_real.tipo_cambio",
+     "El tipo de cambio tiene que ser mayor que cero."),
+    ({"temporales": {"personas": 0, "dias": "1"}}, "temporales.personas",
+     "Las personas tienen que ser un número entero más que cero."),
+    ({"temporales": {"personas": 1, "dias": "0"}}, "temporales.dias", "Los días tienen que ser un número más que cero."),
+    ({"temporales": {"personas": 1, "dias": "1", "horas_dia": "25"}}, "temporales.horas_dia",
+     "Las horas por día tienen que ser más de 0 y hasta 24."),
+    ({"temporales": {"personas": 1, "dias": "1", "pago_hora": "-1"}}, "temporales.pago_hora",
+     "El pago por hora tiene que ser un número, de 0 en adelante."),
+    ({"temporales": {"personas": 1, "dias": "1", "tipo_cambio": "1000"}}, "temporales.tipo_cambio",
+     "El tipo de cambio va solo con importes en pesos."),
+])
+def test_mensajes_del_contrato(cliente, est, cuerpo, campo, mensaje):
+    tipo = "carpida" if "temporales" in cuerpo else "disco"
+    r = cliente.post("/api/labores/revisar", json=labor(est, tipo=tipo, contratado=True, **cuerpo),
+                     headers=est["h_dueno"])
+    assert (r.status_code, r.json()["campo"], r.json()["mensaje"]) == (422, campo, mensaje)
+
+
+def test_producto_nombre_sin_repetir_ignorando_tildes_y_espacios_y_precio_segun_costos(cliente, est):
+    """RN-30, RB-18: el nombre no se repite aunque cambien mayúsculas, tildes o espacios; el precio solo lo pone
+    quien ve los costos."""
+    crear_producto(cliente, est, "Atrazína")
+    r = cliente.post("/api/productos", json={"nombre": "  atrazina ", "categoria": "herbicida", "unidad": "l"},
+                     headers=est["h_dueno"])
+    assert (r.status_code, r.json()["mensaje"], r.json()["campo"]) == (422, "Ya hay un producto con ese nombre.",
+                                                                        "nombre")
+    r = cliente.post("/api/productos", json={"nombre": "Otro", "categoria": "herbicida"}, headers=est["h_dueno"])
+    assert r.json()["mensaje"] == "Falta la unidad."
+    r = cliente.post("/api/productos", json={"nombre": "Con precio", "categoria": "herbicida", "unidad": "l",
+                                             "precio_usd": "3"}, headers=est["h_encargado"])
+    assert (r.status_code, r.json()["mensaje"]) == (403, "Solo quien ve los costos puede poner el precio de un "
+                                                         "producto.")

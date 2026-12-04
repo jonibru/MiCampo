@@ -121,5 +121,20 @@ def ve_costos(conn: psycopg.Connection) -> bool:
     return conn.execute("select app.visibilidad()").fetchone()[0] in ("costos", "todo")
 
 
+# Claves de las respuestas del panel que son importes (RB-18): se omiten para quien no ve costos.
+CLAVES_DE_IMPORTES = frozenset({"costos", "costo_real", "precio_unitario_usd", "costo_usd", "pago_hora", "precio_usd",
+                                "precio_pendiente", "moneda", "tipo_cambio"})
+
+
+def sin_importes(valor):
+    """La misma respuesta sin ningún importe, en cualquier nivel (para un reintento con la clave contra duplicados,
+    cuando quien reintenta ya no puede ver costos)."""
+    if isinstance(valor, dict):
+        return {k: sin_importes(v) for k, v in valor.items() if k not in CLAVES_DE_IMPORTES}
+    if isinstance(valor, list):
+        return [sin_importes(v) for v in valor]
+    return valor
+
+
 def es_dueno(conn: psycopg.Connection) -> bool:
     return conn.execute("select app.es_dueno()").fetchone()[0]

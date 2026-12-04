@@ -145,7 +145,7 @@ def test_costo_real_raro(cliente, est, campo, raro):
 @pytest.mark.parametrize("raro", _RAROS + [10 ** 30, -3, 2.0], ids=repr)
 @pytest.mark.parametrize("campo", ["personas", "dias", "horas_dia", "pago_hora"])
 def test_temporales_raros(cliente, est, campo, raro):
-    t = {"personas": 2, "dias": "1", "horas_dia": "8", "pago_hora": "4", campo: raro}
+    t = {"personas": 2, "dias": "1", "horas_dia": "8", "pago_hora": "4", "tipo_cambio": "1", campo: raro}
     error_legible(cliente.post("/api/labores", json=labor(est, tipo="carpida", temporales=t),
                                headers=est["h_dueno"]))
 
@@ -185,7 +185,7 @@ def test_listar_con_parametros_raros(cliente, est, params):
 @pytest.mark.parametrize("cuerpo", [
     pytest.param({"insumos": "<prod>9999999999"}, id="dosis_por_ha_gigante"),
     pytest.param({"tipo": "carpida", "temporales": {"personas": 100000, "dias": "9999", "horas_dia": "24",
-                                                    "pago_hora": "9999999999"}}, id="temporales_gigantes"),
+                                                    "pago_hora": "9999999999", "tipo_cambio": "1"}}, id="temporales_gigantes"),
     pytest.param({"tipo": "disco", "contratado": True, "costo_real": {"importe": "9999999999", "por": "ha",
                                                                       "moneda": "ARS", "tipo_cambio": "0.5"}},
                  id="pesos_por_ha_con_dolar_chico"),
@@ -324,8 +324,6 @@ def test_revisar_no_gasta_la_clave(cliente, admin, est):
     assert labores_de(admin, est) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="BUG (RB-18): la respuesta guardada por la clave contra duplicados se "
-                                       "devuelve tal cual aunque el dueño le haya quitado los costos al encargado")
 def test_reintento_despues_de_quitar_costos_no_muestra_importes(cliente, admin, est):
     admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
     h = {**est["h_encargado"], "Idempotency-Key": str(uuid.uuid4())}
@@ -351,7 +349,8 @@ def _preparar_costos(cliente, catalogo, e):
     return [labor(e, insumos=insumos),
             labor(e, tipo="disco", contratado=True, costo_real={"importe": "1000", "por": "total", "moneda": "ARS",
                                                                 "tipo_cambio": "1000"}),
-            labor(e, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_hora": "5"})]
+            labor(e, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_hora": "5",
+                                                       "tipo_cambio": "1"})]
 
 
 def test_encargado_sin_costos_no_recibe_ningun_importe(cliente, admin, catalogo, est):
@@ -363,8 +362,13 @@ def test_encargado_sin_costos_no_recibe_ningun_importe(cliente, admin, catalogo,
     sin_importes(ok(cliente.get("/api/labores", headers=h)))
     sin_importes(ok(cliente.get("/api/productos/buscar", params={"texto": "glifosato"}, headers=h)))
     sin_importes(ok(cliente.get("/api/productos/buscar", params={"texto": "rb18 cat"}, headers=h)))
+    # RN-30, RB-18: sin costos no puede poner el precio (403); sin precio lo crea y queda pendiente para el dueño
+    r = cliente.post("/api/productos", json={"nombre": "Del encargado", "categoria": "herbicida", "unidad": "l",
+                                             "precio_usd": "3"}, headers=h)
+    assert (r.status_code, r.json()["mensaje"]) == (403, "Solo quien ve los costos puede poner el precio de un "
+                                                         "producto.")
     nuevo = ok(cliente.post("/api/productos", json={"nombre": "Del encargado", "categoria": "herbicida",
-                                                    "unidad": "l", "precio_usd": "3"}, headers=h), 201)
+                                                    "unidad": "l"}, headers=h), 201)
     sin_importes(nuevo)
 
 

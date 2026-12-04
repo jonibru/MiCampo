@@ -11,7 +11,7 @@ from uuid import UUID
 
 import psycopg
 
-from micampo.operaciones import ErrorValidacion, NoExiste, texto_opcional
+from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
 from micampo.operaciones.comun import errores_de_la_base, numero, numero_opcional, texto, ve_costos
 
 CATEGORIAS = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "repuesto", "otro")
@@ -106,11 +106,15 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
     nombre = texto(nombre, "nombre", "el nombre")
     if not categoria:
         raise ErrorValidacion("Falta la categoría.", "categoria")
+    if not unidad:
+        raise ErrorValidacion("Falta la unidad.", "unidad")
     if categoria not in CATEGORIAS:
         raise ErrorValidacion("Esa categoría no existe.", "categoria")
     if unidad not in UNIDADES:
         raise ErrorValidacion("La unidad tiene que ser litros, kilos, bolsas o unidades.", "unidad")
     precio = numero_opcional(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
+    if precio is not None and not ve_costos(conn):   # RN-30, RB-18: sin precio, queda pendiente para el dueño
+        raise SinPermiso("Solo quien ve los costos puede poner el precio de un producto.")
     kg = numero_opcional(kg_por_bolsa, "kg_por_bolsa", "el peso por bolsa", maximo=Decimal("999999"))
     semillas = numero_opcional(semillas_por_bolsa, "semillas_por_bolsa", "las semillas por bolsa", maximo=Decimal("2000000000"))
     if semillas is not None and semillas != semillas.to_integral_value():
@@ -138,6 +142,11 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
             raise ErrorValidacion("El rodado va solo en las cubiertas, y en todas.", "rodado")
     elif unidad == "unidad":
         raise ErrorValidacion("Solo los repuestos se cuentan por unidad.", "unidad")
+    if categoria != "repuesto" and conn.execute(     # el nombre no se repite sin distinguir tildes ni espacios
+            "select 1 from producto where establecimiento_id = app.establecimiento_id() and categoria <> 'repuesto' "
+            "and app.normalizar(nombre) = app.normalizar(%s) and concentracion_pct is not distinct from %s "
+            "and formulacion is not distinct from %s", (nombre, concentracion, formulacion)).fetchone():
+        raise ErrorValidacion("Ya hay un producto con ese nombre.", "nombre")
     with errores_de_la_base(duplicado="Ya hay un producto con ese nombre.", no_existe="El cultivo no existe."):
         return conn.execute(
             "insert into producto (establecimiento_id, nombre, categoria, unidad, precio_inicial_usd, cultivo_id, "
