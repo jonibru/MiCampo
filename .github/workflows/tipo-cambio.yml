@@ -1,0 +1,47 @@
+# Descarga del tipo de cambio (RF-21, RN-16): el dólar mayorista del momento, 5 minutos después de que abre el
+# mercado y 5 antes de que cierre, de lunes a viernes. Ver backend/README.md, "Tipo de cambio".
+#
+# GitHub corre las tareas programadas solo desde la rama por defecto (main), así que este archivo tiene que estar en
+# main; el código que corre es el de development (ref abajo), que es el que usa el backend durante el piloto.
+# Necesita el secret DATABASE_ADMIN_URL (Settings → Secrets and variables → Actions).
+name: Tipo de cambio
+
+on:
+  schedule:
+    - cron: "5 13 * * 1-5"    # 10:05 de Argentina (GitHub usa UTC)
+    - cron: "55 17 * * 1-5"   # 14:55 de Argentina
+  workflow_dispatch:           # botón "Run workflow" para correrlo a mano
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tipo-cambio
+
+jobs:
+  descargar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: development
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - name: Instalar
+        run: pip install .
+      - name: Descargar y guardar
+        env:
+          DATABASE_ADMIN_URL: ${{ secrets.DATABASE_ADMIN_URL }}
+        run: |
+          if [ -z "$DATABASE_ADMIN_URL" ]; then
+            echo "::error::Falta el secret DATABASE_ADMIN_URL (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          python -m micampo.tipo_cambio
