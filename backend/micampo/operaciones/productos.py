@@ -1,0 +1,199 @@
+"""Productos del establecimiento: del catálogo o propios (RF-03, RF-36, RN-30).
+
+El catálogo, la búsqueda por nombre o alias y la copia de un producto del catálogo los resuelve la base
+(app.buscar_productos, app.producto_desde_catalogo). Si no se sabe el precio, el producto queda pendiente para el
+dueño (app.fijar_precio_pendiente), que además completa las labores que se cargaron sin ese precio (RN-10).
+Precios solo para quien puede ver costos (RB-18, RB-26).
+"""
+from dataclasses import dataclass
+from decimal import Decimal
+from uuid import UUID
+
+import psycopg
+
+from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
+from micampo.operaciones.comun import errores_de_la_base, numero, numero_opcional, texto, ve_costos
+
+CATEGORIAS = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "repuesto", "otro")
+UNIDADES = ("l", "kg", "bolsa", "unidad")
+FORMULACIONES = ("liquido", "solido")
+TIPOS_REPUESTO = ("cubierta", "filtro", "correa", "otro")
+FACTOR_RARO = Decimal(5)                         # RB-29: más de 5 veces arriba o abajo
+RESULTADOS = 8
+PRECIO_MAXIMO = Decimal("9999999999")         # numeric(14,4)
+LETRAS_MINIMAS = 2
+
+
+@dataclass(frozen=True)
+class Encontrado:
+    """Un resultado de la búsqueda: un producto propio (producto_id) o uno del catálogo (catalogo_id)."""
+    producto_id: UUID | None
+    catalogo_id: UUID | None
+    origen: str                                  # 'propio' o 'catalogo'
+    nombre: str
+    categoria: str
+    unidad: str
+    cultivo_id: UUID | None                      # semillas
+    cultivo: str | None
+    kg_por_bolsa: Decimal | None
+    semillas_por_bolsa: int | None
+    precio_pendiente: bool
+    precio_usd: Decimal | None                   # None si el rol no ve costos (o si está pendiente)
+    ve_costos: bool
+
+
+_DATOS_SEMILLA = """
+    select x.cultivo_id, cu.nombre, x.kg_por_bolsa, x.semillas_por_bolsa, {precio} is null
+    from {tabla} x left join cultivo cu on cu.id = x.cultivo_id where x.id = %s"""
+
+
+def _completar(conn, producto_id, catalogo_id, origen, nombre, categoria, unidad, precio, costos) -> Encontrado:
+    """Suma lo que app.buscar_productos no devuelve: los datos de la semilla y si el precio está pendiente."""
+    if producto_id is not None:
+        consulta, clave = _DATOS_SEMILLA.format(precio="x.precio_promedio_usd", tabla="producto"), producto_id
+    else:
+        consulta, clave = _DATOS_SEMILLA.format(precio="x.precio_referencia_usd", tabla="catalogo_producto"), catalogo_id
+    cultivo_id, cultivo, kg, semillas, pendiente = conn.execute(consulta, (clave,)).fetchone()
+    return Encontrado(producto_id, catalogo_id, origen, nombre, categoria, unidad, cultivo_id, cultivo, kg, semillas,
+                      pendiente, precio if costos else None, costos)
+
+
+def buscar_productos(conn: psycopg.Connection, texto_buscado: str | None, categoria: str | None = None
+                     ) -> list[Encontrado]:
+    """Busca por nombre o alias entre los productos propios y el catálogo. Sin categoría, sin repuestos: no son
+    insumos de una labor (RN-36). Con menos de 2 letras no busca."""
+    if categoria is not None and categoria not in CATEGORIAS:
+        raise ErrorValidacion("Esa categoría no existe.", "categoria")
+    buscado = texto_opcional(texto_buscado if isinstance(texto_buscado, str) else None)
+    if buscado is None or len(buscado) < LETRAS_MINIMAS:
+        return []
+    costos = ve_costos(conn)
+    filas = conn.execute(
+        "select producto_id, catalogo_id, origen, nombre_visible, categoria, unidad, precio_usd "
+        "from app.buscar_productos(%s, %s, %s)", (buscado, categoria, 50)).fetchall()
+    filas = [f for f in filas if categoria is not None or f[4] != "repuesto"][:RESULTADOS]
+    return [_completar(conn, *f, costos) for f in filas]
+
+
+def obtener_producto(conn: psycopg.Connection, producto_id: UUID) -> Encontrado:
+    """Un producto del establecimiento en el formato de la búsqueda."""
+    fila = conn.execute(
+        "select id, catalogo_id, 'propio', app.nombre_visible(nombre, concentracion_pct), categoria, unidad, "
+        "precio_promedio_usd from producto where id = %s and establecimiento_id = app.establecimiento_id()",
+        (producto_id,)).fetchone()
+    if fila is None:
+        raise NoExiste("El producto no existe.")
+    return _completar(conn, *fila, ve_costos(conn))
+
+
+def agregar_desde_catalogo(conn: psycopg.Connection, catalogo_id: UUID, kg_por_bolsa=None) -> UUID:
+    """Copia un producto del catálogo al establecimiento con su precio de referencia como precio inicial (RN-30).
+    Si ya estaba (copiado antes, o uno propio igual), devuelve ese: no se duplica."""
+    kg = numero_opcional(kg_por_bolsa, "kg_por_bolsa", "el peso por bolsa", maximo=Decimal("999999"))
+    with errores_de_la_base(no_existe="El producto no está en el catálogo."):
+        return conn.execute("select app.producto_desde_catalogo(%s, %s)", (catalogo_id, kg)).fetchone()[0]
+
+
+def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, unidad: str, precio_usd=None,
+                   cultivo_id: UUID | None = None, variedad: str | None = None, kg_por_bolsa=None,
+                   semillas_por_bolsa=None, principio_activo: str | None = None, concentracion_pct=None,
+                   formulacion: str | None = None, tipo_repuesto: str | None = None, modelo: str | None = None,
+                   rodado: str | None = None, notas: str | None = None) -> UUID:
+    """Un producto propio, que no está en el catálogo (RF-03, RN-30). Sin precio queda pendiente para el dueño.
+
+    Las reglas de cada categoría (semillas en bolsas, con peso y cultivo, RN-13; repuestos por unidad, con tipo y
+    modelo, RF-19) las controla la base; acá se avisan antes, con un mensaje claro."""
+    nombre = texto(nombre, "nombre", "el nombre")
+    if not categoria:
+        raise ErrorValidacion("Falta la categoría.", "categoria")
+    if not unidad:
+        raise ErrorValidacion("Falta la unidad.", "unidad")
+    if categoria not in CATEGORIAS:
+        raise ErrorValidacion("Esa categoría no existe.", "categoria")
+    if unidad not in UNIDADES:
+        raise ErrorValidacion("La unidad tiene que ser litros, kilos, bolsas o unidades.", "unidad")
+    precio = numero_opcional(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
+    if precio is not None and not ve_costos(conn):   # RN-30, RB-18: sin precio, queda pendiente para el dueño
+        raise SinPermiso("Solo quien ve los costos puede poner el precio de un producto.")
+    kg = numero_opcional(kg_por_bolsa, "kg_por_bolsa", "el peso por bolsa", maximo=Decimal("999999"))
+    semillas = numero_opcional(semillas_por_bolsa, "semillas_por_bolsa", "las semillas por bolsa", maximo=Decimal("2000000000"))
+    if semillas is not None and semillas != semillas.to_integral_value():
+        raise ErrorValidacion("Las semillas por bolsa van sin decimales.", "semillas_por_bolsa")
+    concentracion = numero_opcional(concentracion_pct, "concentracion_pct", "la concentración",
+                                    maximo=Decimal(100))
+    if formulacion is not None and formulacion not in FORMULACIONES:
+        raise ErrorValidacion("La formulación tiene que ser líquida o sólida.", "formulacion")
+    if categoria == "semilla":
+        if unidad != "bolsa":
+            raise ErrorValidacion("La semilla va en bolsas.", "unidad")
+        if cultivo_id is None:
+            raise ErrorValidacion("Falta el cultivo de la semilla.", "cultivo_id")
+        if kg is None:
+            raise ErrorValidacion("Falta el peso por bolsa.", "kg_por_bolsa")
+    elif unidad == "bolsa" and categoria != "semilla":
+        raise ErrorValidacion("Solo las semillas se cuentan en bolsas.", "unidad")
+    if categoria == "repuesto":
+        if unidad != "unidad":
+            raise ErrorValidacion("Los repuestos se cuentan por unidad.", "unidad")
+        if tipo_repuesto not in TIPOS_REPUESTO:
+            raise ErrorValidacion("Falta el tipo de repuesto.", "tipo_repuesto")
+        texto(modelo, "modelo", "el modelo")
+        if (tipo_repuesto == "cubierta") != (texto_opcional(rodado) is not None):
+            raise ErrorValidacion("El rodado va solo en las cubiertas, y en todas.", "rodado")
+    elif unidad == "unidad":
+        raise ErrorValidacion("Solo los repuestos se cuentan por unidad.", "unidad")
+    if categoria != "repuesto" and conn.execute(     # el nombre no se repite sin distinguir tildes ni espacios
+            "select 1 from producto where establecimiento_id = app.establecimiento_id() and categoria <> 'repuesto' "
+            "and app.normalizar(nombre) = app.normalizar(%s) and concentracion_pct is not distinct from %s "
+            "and formulacion is not distinct from %s", (nombre, concentracion, formulacion)).fetchone():
+        raise ErrorValidacion("Ya hay un producto con ese nombre.", "nombre")
+    with errores_de_la_base(duplicado="Ya hay un producto con ese nombre.", no_existe="El cultivo no existe."):
+        return conn.execute(
+            "insert into producto (establecimiento_id, nombre, categoria, unidad, precio_inicial_usd, cultivo_id, "
+            "variedad, kg_por_bolsa, semillas_por_bolsa, principio_activo, concentracion_pct, formulacion, "
+            "tipo_repuesto, modelo, rodado, notas) values "
+            "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+            (nombre, categoria, unidad, precio, cultivo_id if categoria == "semilla" else None,
+             texto_opcional(variedad, "variedad"), kg, semillas, texto_opcional(principio_activo, "principio_activo"),
+             concentracion, formulacion, tipo_repuesto if categoria == "repuesto" else None,
+             texto_opcional(modelo, "modelo"), texto_opcional(rodado, "rodado"),
+             texto_opcional(notas, "notas") if categoria == "repuesto" else None),
+        ).fetchone()[0]
+
+
+def fijar_precio_pendiente(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> None:
+    """El dueño fija el precio de un producto que quedó pendiente (RN-30); la base completa las labores que se
+    cargaron sin él (RN-10)."""
+    precio = numero(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
+    obtener_producto(conn, producto_id)          # 404 si no existe o es de otro establecimiento
+    try:
+        with errores_de_la_base():
+            conn.execute("select app.fijar_precio_pendiente(%s, %s)", (producto_id, precio))
+    except ErrorValidacion as e:
+        if "ya tiene precio" in str(e):
+            raise ErrorValidacion("El producto ya tiene precio.", "precio_usd") from None
+        raise
+
+
+def avisos_precio(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> list[str]:
+    """RB-29: avisa, sin frenar, si un precio se aleja más de 5 veces (arriba o abajo) del promedio del producto o,
+    si no tiene, de su precio de catálogo. Para el paso de revisar de quien carga un precio (compras, cambiar el
+    precio); quien lo carga ya lo está viendo, así que el aviso muestra la referencia."""
+    precio = numero(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
+    fila = conn.execute(
+        "select p.unidad, p.precio_promedio_usd, c.precio_referencia_usd from producto p "
+        "left join catalogo_producto c on c.id = p.catalogo_id "
+        "where p.id = %s and p.establecimiento_id = app.establecimiento_id()", (producto_id,)).fetchone()
+    if fila is None:
+        raise NoExiste("El producto no existe.")
+    unidad, promedio, catalogo = fila
+    referencia, que = (promedio, "El promedio") if promedio else (catalogo, "El precio de catálogo")
+    if not referencia or not (precio > referencia * FACTOR_RARO or precio * FACTOR_RARO < referencia):
+        return []
+    por = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}[unidad]
+    return [f"¿US$ {_plata(precio)} por {por}? {que} es US$ {_plata(referencia)}."]
+
+
+def _plata(valor: Decimal) -> str:
+    """US$ con coma decimal y punto de miles: 1.250,5 → "1.250,50"."""
+    return f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")

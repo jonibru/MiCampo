@@ -41,3 +41,16 @@ def app(app_url):
     with psycopg.connect(app_url) as c:
         yield c
         c.rollback()
+
+
+@pytest.fixture(scope="module")
+def catalogo_limpio(admin):
+    """El catálogo es global y las conexiones de los tests de operaciones y API confirman: al terminar el módulo se
+    borran los productos de catálogo que creó (y se desvinculan sus copias), para que los tests del catálogo
+    (tests/db) lo encuentren como lo dejaron las migraciones."""
+    antes = {f[0] for f in admin.execute("select id from catalogo_producto").fetchall()}
+    yield
+    nuevos = [f[0] for f in admin.execute("select id from catalogo_producto").fetchall() if f[0] not in antes]
+    if nuevos:
+        admin.execute("update producto set catalogo_id = null where catalogo_id = any(%s)", (nuevos,))
+        admin.execute("delete from catalogo_producto where id = any(%s)", (nuevos,))
