@@ -55,7 +55,7 @@ def test_una_referencia_no_puede_cruzar_de_establecimiento(app, mundo):
     falla(app, psycopg.errors.ForeignKeyViolation,
           "insert into lote (establecimiento_id, campo_id, nombre) values (%s, %s, 'Cruzado')", a["est"], b["campo"])
     falla(app, psycopg.errors.ForeignKeyViolation,
-          "insert into desmonte (establecimiento_id, lote_id, fecha, ha) values (%s, %s, current_date, 1)",
+          "insert into desmonte (establecimiento_id, lote_id, fecha, ha, costo_total) values (%s, %s, current_date, 1, 1)",
           a["est"], b["lote"])
 
 

@@ -124,7 +124,7 @@ def ve_costos(conn: psycopg.Connection) -> bool:
 # Claves de las respuestas del panel que son importes (RB-18): se omiten para quien no ve costos.
 CLAVES_DE_IMPORTES = frozenset({"costos", "costo_real", "precio_unitario_usd", "costo_usd", "pago_dia", "precio_usd",
                                 "precio_pendiente", "moneda", "tipo_cambio", "precio_litro", "importe_total",
-                                "total_usd", "precio_litro_usd"})
+                                "total_usd", "precio_litro_usd", "costo_ha", "costo"})
 
 
 def sin_importes(valor):
