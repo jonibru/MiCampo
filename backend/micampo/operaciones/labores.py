@@ -58,8 +58,7 @@ class DatosLabor:
     personal_propio: bool = False
     cultivo_id: UUID | None = None               # solo en la siembra
     descripcion: str | None = None               # obligatoria en "otra"
-    moneda: str = "USD"
-    tipo_cambio: Decimal | None = None           # solo en pesos; si falta, el vigente a la fecha
+    moneda: str = "USD"                          # en pesos, la base usa el tipo de cambio actual (RN-16)
     precio_ha_declarado: Decimal | None = None   # costo real (o dicho), por ha o total (no los dos)
     costo_declarado: Decimal | None = None
     insumos: list[Insumo] = field(default_factory=list)
@@ -95,7 +94,7 @@ def _numero_con_mensaje(valor, campo: str, mensaje: str, obligatorio: bool = Tru
 
 def preparar_temporales(personas, dias, pago_dia=None, moneda: str | None = None) -> Temporales:
     """El pago por día, si se dice, va en pesos salvo que se diga US$; si es en pesos, la base lo pasa a US$ con el
-    tipo de cambio de la labor (RN-01, RN-16; decisión del 4/12/2026). Si no se dice, sale del valor de referencia,
+    tipo de cambio actual (RN-01, RN-16; decisiones del 4/12/2026). Si no se dice, sale del valor de referencia,
     que la base guarda en US$."""
     if isinstance(personas, bool) or not isinstance(personas, int) or not 0 < personas <= 100000:
         raise ErrorValidacion("Las personas tienen que ser un número entero más que cero.", "temporales.personas")
@@ -115,7 +114,7 @@ def preparar_temporales(personas, dias, pago_dia=None, moneda: str | None = None
 
 def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, fecha: date | None, ha,
                    contratado: bool = False, personal_propio: bool = False, cultivo_id: UUID | None = None,
-                   descripcion: str | None = None, moneda: str = "USD", tipo_cambio=None, precio_ha_declarado=None,
+                   descripcion: str | None = None, moneda: str = "USD", precio_ha_declarado=None,
                    costo_declarado=None, insumos: list[Insumo] | None = None,
                    temporales: Temporales | None = None) -> DatosLabor:
     """Revisa la forma de los datos. Las reglas de negocio (ciclo, ha limpias, equipo, semillas, costeo) las aplica
@@ -136,14 +135,6 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
         moneda = temporales.moneda               # el pago por día dicho: en pesos, salvo que se diga US$
     if moneda not in MONEDAS:
         raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
-    tc = numero_opcional(tipo_cambio, "costo_real.tipo_cambio", "el tipo de cambio", positivo=False,
-                         maximo=NUMERO_MAXIMO)
-    if tc is not None:                           # la base lo guarda con 4 decimales
-        tc = tc.quantize(Decimal("0.0001"), ROUND_HALF_UP)
-        if tc <= 0:
-            raise ErrorValidacion("El tipo de cambio tiene que ser mayor que cero.", "costo_real.tipo_cambio")
-    if tc is not None and moneda != "ARS":
-        raise ErrorValidacion("El tipo de cambio va solo con importes en pesos.", "costo_real.tipo_cambio")
     precio = numero_opcional(precio_ha_declarado, "costo_real.importe", "el importe", cero=True, maximo=NUMERO_MAXIMO)
     costo = numero_opcional(costo_declarado, "costo_real.importe", "el importe", cero=True, maximo=NUMERO_MAXIMO)
     if precio is not None and costo is not None:
@@ -153,7 +144,7 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
     if personal_propio and (temporales is not None or precio is not None or costo is not None):
         raise ErrorValidacion("Con personal propio no van costo ni temporales.", "personal_propio")
     return DatosLabor(lote_id, tipo_labor, fecha, ha, bool(contratado), bool(personal_propio), cultivo_id,
-                      texto_opcional(descripcion, "descripcion"), moneda, tc, precio, costo, list(insumos or []),
+                      texto_opcional(descripcion, "descripcion"), moneda, precio, costo, list(insumos or []),
                       temporales)
 
 
@@ -172,14 +163,14 @@ def cargar_labor(conn: psycopg.Connection, datos: DatosLabor) -> UUID:
         with errores_de_la_base(no_existe="El cultivo no existe."):
             labor_id = conn.execute(
                 "insert into labor (establecimiento_id, lote_id, tipo_labor_id, fecha, ha, contratado, personal_propio, "
-                "cultivo_id, descripcion, moneda, tipo_cambio, precio_ha_declarado, costo_declarado) values "
-                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+                "cultivo_id, descripcion, moneda, precio_ha_declarado, costo_declarado) values "
+                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
                 (datos.lote_id, tipo[0], datos.fecha, datos.ha, datos.contratado, datos.personal_propio,
-                 datos.cultivo_id, datos.descripcion, datos.moneda, datos.tipo_cambio, datos.precio_ha_declarado,
+                 datos.cultivo_id, datos.descripcion, datos.moneda, datos.precio_ha_declarado,
                  datos.costo_declarado)).fetchone()[0]
     except ErrorValidacion as e:
-        if str(e).startswith("No hay tipo de cambio cargado"):
-            raise ErrorValidacion(str(e).rstrip(".") + ": cargalo en la labor.", "costo_real.tipo_cambio") from None
+        if str(e).startswith("No hay tipo de cambio cargado"):  # solo antes de la primera descarga
+            raise ErrorValidacion("Todavía no hay tipo de cambio cargado.", "costo_real.moneda") from None
         if e.campo is None and e.codigo in _CAMPO_DEL_CODIGO:
             e.campo = _CAMPO_DEL_CODIGO[e.codigo]
         elif e.campo is None and isinstance(e, NoExiste):

@@ -482,11 +482,12 @@ def test_aviso_de_precio_raro(pool, est):
         assert p.avisos_precio(conn, sin, "1000") == []
 
 
-def test_temporales_en_pesos_se_guardan_en_dolares(pool, est):
-    """RN-01, RF-27: el pago por día dicho va en pesos por defecto; el costo, en US$ con el tipo de cambio de la
-    labor. También se puede decir en US$."""
+def test_temporales_en_pesos_se_guardan_en_dolares(pool, est, dolar_actual):
+    """RN-01, RF-27: el pago por día dicho va en pesos por defecto; el costo, en US$ con el tipo de cambio actual.
+    También se puede decir en US$."""
+    dolar_actual(1000)
     with como(pool, est) as conn:
-        l = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1000",
+        l = lab.guardar_labor(conn, datos(est, "carpida",
                                           temporales=lab.preparar_temporales(2, "1", pago_dia="40000"))).labor
         u = lab.guardar_labor(conn, datos(est, "carpida",
                                           temporales=lab.preparar_temporales(2, "1", "30", "USD"))).labor

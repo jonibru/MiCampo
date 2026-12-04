@@ -75,6 +75,19 @@ Por defecto carga en el Supabase local. Para la nube, definí `DATABASE_ADMIN_UR
 
 Si cambiaste `pyproject.toml`, volvé a correr `pip install -e ".[dev]"`.
 
+## Tipo de cambio (RF-21, RN-16)
+
+El dólar divisa (mayorista) es uno solo para todos los establecimientos. Toda carga en pesos usa el **tipo de cambio actual**: el último cargado, sea cual sea la fecha de la carga (una labor de hace un mes también va con el de hoy). No se dice en las cargas; solo en una venta se puede elegir otro (decisión del 4/12/2026). Se baja el dólar mayorista (valor de venta) de [DolarApi](https://dolarapi.com/v1/dolares/mayorista), sin clave, que se actualiza durante la rueda: así cada corrida trae la cotización del momento y no la del cierre anterior. Se guarda con la hora de actualización que informa la fuente:
+
+```bash
+python -m micampo.tipo_cambio                   # trae la cotización del momento
+python -m micampo.tipo_cambio --manual 1625,50  # carga una a mano (es la actual desde ahora, fuente "manual")
+```
+
+Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local): el backend solo puede leer el tipo de cambio.
+
+**Tarea programada:** 5 minutos después de que abre el mercado mayorista (10 h) y 5 antes de que cierre (15 h), de lunes a viernes. En Render, dos Cron Jobs con el mismo repositorio, carpeta `backend`, comando `python -m micampo.tipo_cambio` y la variable `DATABASE_ADMIN_URL`, con horarios `5 13 * * 1-5` y `55 17 * * 1-5` (10:05 y 14:55 de Argentina; Render usa UTC). Si la descarga falla, o la fuente trae una cotización de hace más de 10 días, el comando sale con error (Render lo marca) y sigue valiendo el último cargado. Correrlo de más no duplica nada (un feriado vuelve a traer la del último día hábil, que ya estaba).
+
 ## Cómo usa la base el backend
 
 El backend se conecta con el rol `micampo_app` (no puede saltear RLS ni borrar cargas). Cada operación abre una transacción y fija el contexto; al terminar, el contexto desaparece solo:

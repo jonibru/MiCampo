@@ -204,39 +204,37 @@ def test_una_salida_queda_costeada_al_promedio_del_momento(app, m):
     assert uno(app, "select revisar from movimiento_stock where id = %s", uso) is False
 
 
-def test_compra_en_pesos_se_guarda_en_dolares_con_el_original(app, m):
+def test_compra_en_pesos_se_guarda_en_dolares_con_el_original(app, m, dolar_actual):
+    dolar_actual(1000)
     ctx(app, m["dueno"], m["est"])
     p = producto(app, m, precio=10)
-    c = compra(app, m, [(p, 100, 12000), (p, 50, None)], moneda="ARS", tc=1000)
+    c = compra(app, m, [(p, 100, 12000), (p, 50, None)], moneda="ARS")
     assert uno(app, "select precio_unitario_usd from compra_item where compra_id = %s and precio_unitario is not null", c) == 12
-    assert filas(app, "select total_usd, monto_ars, tipo_cambio_fuente from compra where id = %s", c) == [(D("1200.00"), D("1200000.00"), "manual")]
+    assert filas(app, "select total_usd, monto_ars, tipo_cambio, tipo_cambio_fuente from compra where id = %s", c) == [
+        (D("1200.00"), D("1200000.00"), 1000, "automatico")]
     assert promedio(app, p) == 12
 
 
-def test_compra_en_pesos_exige_tipo_de_cambio(app, m):
+def test_compra_no_lleva_tipo_de_cambio_dicho(app, m):
+    """Desde el 4/12/2026 el tipo de cambio no se dice: va el actual (RN-16)."""
     ctx(app, m["dueno"], m["est"])
-    # sin cotización cargada para esa fecha y sin decir el tipo de cambio, se rechaza
-    falla(app, psycopg.errors.CheckViolation,
-          "insert into compra (establecimiento_id, fecha, moneda) values (%s, '2010-01-01', 'ARS')", m["est"])
-    falla(app, psycopg.errors.CheckViolation,
-          "insert into compra (establecimiento_id, fecha, moneda, tipo_cambio) values (%s, current_date, 'USD', 1000)", m["est"])
-    # la fuente la pone el sistema
-    falla(app, psycopg.errors.InsufficientPrivilege,
-          "insert into compra (establecimiento_id, fecha, moneda, tipo_cambio, tipo_cambio_fuente) "
-          "values (%s, current_date, 'ARS', 1000, 'automatico')", m["est"])
+    for moneda in ("ARS", "USD"):
+        falla(app, psycopg.errors.CheckViolation,
+              "insert into compra (establecimiento_id, fecha, moneda, tipo_cambio) values (%s, current_date, %s, 1000)",
+              m["est"], moneda)
+    falla(app, psycopg.errors.InsufficientPrivilege,  # la fuente la pone el sistema
+          "insert into compra (establecimiento_id, fecha, moneda, tipo_cambio_fuente) "
+          "values (%s, current_date, 'ARS', 'automatico')", m["est"])
 
 
-def test_compra_en_pesos_toma_sola_el_dolar_del_dia(app, m, admin):
-    with admin.transaction():
-        admin.execute("insert into tipo_cambio (fecha_hora, valor, fuente) values "
-                      "('2021-06-10 11:00-03', 100, 'automatico'), ('2021-06-11 16:00-03', 110, 'manual') "
-                      "on conflict do nothing")
+def test_compra_en_pesos_de_cualquier_fecha_toma_el_dolar_actual(app, m, dolar_actual):
+    dolar_actual(100)
+    dolar_actual(110, "manual")
     ctx(app, m["dueno"], m["est"])
     p = producto(app, m, precio=10)
-    c1 = compra(app, m, [(p, 10, 1500)], fecha="2021-06-10", moneda="ARS")
-    c2 = compra(app, m, [(p, 10, 1650)], fecha="2021-06-12", moneda="ARS")
-    assert filas(app, "select tipo_cambio, tipo_cambio_fuente, total_usd from compra where id = %s", c1) == [(100, "automatico", 150)]
-    assert filas(app, "select tipo_cambio, tipo_cambio_fuente, total_usd from compra where id = %s", c2) == [(110, "manual", 150)]
+    for fecha in ("2021-06-10", "2026-11-20"):
+        c = compra(app, m, [(p, 10, 1650)], fecha=fecha, moneda="ARS")
+        assert filas(app, "select tipo_cambio, tipo_cambio_fuente, total_usd from compra where id = %s", c) == [(110, "manual", 150)]
 
 
 def test_items_de_una_misma_compra_se_procesan_en_el_orden_de_carga(app, m):
