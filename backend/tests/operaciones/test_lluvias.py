@@ -6,8 +6,10 @@ import psycopg
 import pytest
 from db.helpers import crear_establecimiento
 from micampo.db import crear_pool, transaccion
-from micampo.operaciones import ErrorValidacion
-from micampo.operaciones.lluvias import anular_lluvia, cargar_lluvia, mm_cargados_el, resumen_lluvia, validar_lluvia
+from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
+from micampo.operaciones import texto_opcional
+from micampo.operaciones.lluvias import (anular_lluvia, cargar_lluvia, listar_lluvias, mm_cargados_el, obtener_lluvia,
+                                         resumen_lluvia, validar_lluvia)
 
 HOY = date(2026, 12, 3)
 
@@ -79,7 +81,7 @@ def test_anular_dos_veces_avisa(pool, est):
 def test_el_encargado_no_anula_lo_del_dueno(pool, est):
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
         lluvia = cargar_lluvia(conn, date(2026, 12, 1), 10, HOY)
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+    with pytest.raises(SinPermiso):
         with transaccion(pool, est["encargado"], est["est"], "panel") as conn:
             anular_lluvia(conn, lluvia)
 
@@ -92,10 +94,51 @@ def test_aislamiento_entre_establecimientos(pool, admin, est):
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
         assert mm_cargados_el(conn, date(2026, 12, 1)) is None
         assert resumen_lluvia(conn, date(2026, 12, 1), date(2026, 12, 31)).total_mm == 0
-        with pytest.raises(ErrorValidacion):
+        with pytest.raises(NoExiste):
             anular_lluvia(conn, ajena)
     # Un usuario que pide un establecimiento ajeno no carga nada.
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         with transaccion(pool, est["dueno"], otro["est"], "panel") as conn:
             cargar_lluvia(conn, date(2026, 12, 1), 10, HOY)
     assert admin.execute("select anulada_en is null from lluvia where id = %s", (ajena,)).fetchone()[0]
+
+
+def test_listar_lluvias_trae_cada_carga_con_quien_la_puede_anular(pool, admin):
+    """El panel necesita cada carga con su id; la más nueva primero y sin anuladas (RF-35, RN-09)."""
+    otro = crear_establecimiento(admin, "Listar lluvias")
+    with transaccion(pool, otro["dueno"], otro["est"], "panel") as conn:
+        del_dueno = cargar_lluvia(conn, date(2026, 12, 1), 10, HOY)
+        anulada = cargar_lluvia(conn, date(2026, 12, 2), 5, HOY)
+        anular_lluvia(conn, anulada, "  ")
+        cargar_lluvia(conn, date(2026, 10, 1), 7, HOY)
+    with transaccion(pool, otro["encargado"], otro["est"], "bot") as conn:
+        del_encargado = cargar_lluvia(conn, date(2026, 12, 3), "2,25", HOY)
+    with transaccion(pool, otro["encargado"], otro["est"], "panel") as conn:
+        lista = listar_lluvias(conn, date(2026, 11, 3), HOY)
+    assert [(l.id, l.mm, l.origen, l.creado_por, l.puede_anular) for l in lista] == [
+        (del_encargado, Decimal("2.3"), "bot", otro["encargado"], True),
+        (del_dueno, Decimal("10.0"), "panel", otro["dueno"], False),
+    ]
+    assert lista[1].creado_por_nombre == "Dueño"
+    with transaccion(pool, otro["dueno"], otro["est"], "panel") as conn:
+        assert all(l.puede_anular for l in listar_lluvias(conn, date(2026, 11, 3), HOY))
+        with pytest.raises(NoExiste):
+            obtener_lluvia(conn, anulada)
+    # El motivo en blanco quedó nulo, nunca vacío.
+    assert admin.execute("select motivo_anulacion from lluvia where id = %s", (anulada,)).fetchone()[0] is None
+
+
+def test_los_errores_dicen_que_campo_fallo():
+    with pytest.raises(ErrorValidacion) as e:
+        validar_lluvia(date(2026, 12, 4), 10, HOY)
+    assert e.value.campo == "fecha"
+    with pytest.raises(ErrorValidacion) as e:
+        validar_lluvia(HOY, "-1", HOY)
+    assert e.value.campo == "mm"
+
+
+@pytest.mark.parametrize("valor, esperado", [
+    (None, None), ("", None), ("   ", None), ("​", None), ("  ", None), (" repetida ", "repetida"),
+])
+def test_texto_opcional(valor, esperado):
+    assert texto_opcional(valor) == esperado

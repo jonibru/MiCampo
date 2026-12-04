@@ -1,4 +1,4 @@
-"""API del backend: webhook de WhatsApp y salud (RB-01, RNF-19, RNF-21).
+"""API del backend: webhook de WhatsApp, API del panel y salud (RB-01, RNF-16, RNF-19, RNF-21).
 
 El webhook verifica la firma, encola los mensajes y responde 200 enseguida; el worker los procesa en segundo plano,
 en el mismo servicio (Parte 2, sección 1). Si la base falla al encolar, responde 500 para que Meta reintente
@@ -9,9 +9,12 @@ Para correrlo:  uvicorn --factory micampo.api:crear_app_desde_entorno
 import json
 import logging
 import threading
+from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from psycopg_pool import ConnectionPool
 
@@ -20,14 +23,20 @@ from micampo.bot.modelo import ModeloLenguaje
 from micampo.bot.whatsapp import parsear_webhook, verificar_firma
 from micampo.bot.worker import Worker
 from micampo.db import transaccion
+from micampo.fechas import ahora
+from micampo.panel import rutas as rutas_panel
+from micampo.panel.auth import VerificadorTokens
 
 log = logging.getLogger(__name__)
 
 
 def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secreto_app: str, verify_token: str,
-              con_worker: bool = True) -> FastAPI:
+              con_worker: bool = True, verificador: VerificadorTokens | None = None,
+              origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora) -> FastAPI:
+    """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
+    el mismo origen."""
     aviso, parar = threading.Event(), threading.Event()
-    worker = Worker(pool, canal, modelo)
+    worker = Worker(pool, canal, modelo, reloj)
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
@@ -44,6 +53,10 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
     app = FastAPI(title="Mi Campo", lifespan=ciclo_de_vida)
     app.state.worker = worker
     app.state.aviso = aviso
+    if origenes_panel:
+        app.add_middleware(CORSMiddleware, allow_origins=list(origenes_panel), allow_methods=["GET", "POST"],
+                           allow_headers=["Authorization", "Content-Type", "X-Establecimiento-Id", "Idempotency-Key"])
+    rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj)
 
     @app.get("/salud")
     def salud():
@@ -104,5 +117,7 @@ def crear_app_desde_entorno() -> FastAPI:
         secreto_app=config.whatsapp_app_secret,
         verify_token=config.whatsapp_verify_token,
         con_worker=config.worker,
+        verificador=VerificadorTokens(config.supabase_url, config.supabase_jwt_secret),
+        origenes_panel=config.origenes_panel,
     )
 

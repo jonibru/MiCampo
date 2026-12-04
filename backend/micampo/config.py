@@ -27,6 +27,9 @@ class Config:
     whatsapp_api_version: str
     anthropic_api_key: str
     worker: bool
+    supabase_url: str | None
+    supabase_jwt_secret: str | None
+    origenes_panel: tuple[str, ...]
 
     @classmethod
     def desde_entorno(cls) -> "Config":
@@ -45,4 +48,9 @@ class Config:
             whatsapp_api_version=os.environ.get("WHATSAPP_API_VERSION", "v23.0"),
             anthropic_api_key=requerida("ANTHROPIC_API_KEY"),
             worker=os.environ.get("BOT_WORKER", "1") != "0",
+            # Panel: SUPABASE_URL para verificar los tokens con el JWKS del proyecto; SUPABASE_JWT_SECRET solo si
+            # el proyecto todavía firma con el secreto compartido (HS256).
+            supabase_url=os.environ.get("SUPABASE_URL", "").strip() or None,
+            supabase_jwt_secret=os.environ.get("SUPABASE_JWT_SECRET", "").strip() or None,
+            origenes_panel=tuple(o.strip() for o in os.environ.get("PANEL_ORIGENES", "").split(",") if o.strip()),
         )
