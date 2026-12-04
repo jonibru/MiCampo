@@ -3,7 +3,7 @@ import { ErrorApi } from "../api/cliente";
 import type { CambioValor, ValorReferencia } from "../api/tipos";
 import { useGuardarValores, useValores } from "../api/valores";
 import { useYo } from "../sesion";
-import { Aviso, Cargando, useUnaVez } from "../ui/comunes";
+import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
 import { fechaCorta } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 
@@ -107,9 +107,9 @@ export function Valores() {
 
   return (
     <>
-      <h1>Valores de referencia</h1>
-      <p className="suave">Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
-      <form className="tarjeta" onSubmit={enviar} noValidate aria-label="Valores de referencia">
+      <Encabezado titulo="Valores de referencia" volver={{ a: "/configurar", texto: "Configurar" }} />
+      <form className="hoja" onSubmit={enviar} noValidate aria-label="Valores de referencia">
+        <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
         {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}
         {general && <Aviso tipo="error">{general}</Aviso>}
         {filas.map((f) => {

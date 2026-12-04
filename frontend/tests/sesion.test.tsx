@@ -4,7 +4,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrir, salir } from "./abrir";
 import { servidor } from "./preparar";
 
 describe("entrar", () => {
@@ -25,15 +25,15 @@ describe("entrar", () => {
     expect(await screen.findByText("El email o la contraseña no coinciden.")).toBeInTheDocument();
   });
 
-  it("al entrar ve su establecimiento, su rol y las lluvias", async () => {
-    const { usuario } = abrir(null);
+  it("al entrar ve el Inicio de su establecimiento, y en Configurar su rol", async () => {
+    const { usuario } = abrir(null, "/");
     await usuario.type(await screen.findByLabelText("Email"), "Encargado@Prueba.com ");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
 
-    expect(await screen.findByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
-    expect(screen.getByText("La Esperanza")).toBeInTheDocument();
-    expect(screen.getByText("Encargado")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    await usuario.click(screen.getByRole("link", { name: "Configurar" }));
+    expect(await screen.findByText("Encargado de La Esperanza")).toBeInTheDocument();
   });
 });
 
@@ -75,14 +75,13 @@ describe("otra cuenta en el mismo navegador (RNF-16, RB-18)", () => {
   it("si en otra pestaña entra otra persona, se borra lo guardado y no queda ni lo escrito en el formulario", async () => {
     const { usuario, consultas, auth } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    expect(screen.getByText("Dueño")).toBeInTheDocument();
+    expect(consultas.getQueryData<{ rol: string }>(["yo"])?.rol).toBe("dueno");
     await usuario.type(screen.getByLabelText("Milímetros"), "33");
 
     // Supabase avisa el cambio de sesión a todas las pestañas: acá, el login de otra cuenta sin haber salido.
     await act(() => auth.entrar("encargado@prueba.com", "una-clave-larga"));
 
-    expect(await screen.findByText("Encargado")).toBeInTheDocument();
-    expect(screen.queryByText("Dueño")).not.toBeInTheDocument();
+    await waitFor(() => expect(consultas.getQueryData<{ rol: string }>(["yo"])?.rol).toBe("encargado"));
     expect(screen.getByLabelText("Milímetros")).toHaveValue("");
     await screen.findByText("Total del mes: 25 mm");
     // Lo que queda guardado es solo lo pedido con la sesión nueva.
@@ -97,14 +96,15 @@ describe("salir", () => {
     await screen.findByText("Total del mes: 25 mm");
     expect(consultas.getQueryCache().getAll().length).toBeGreaterThan(0);
 
-    await usuario.click(screen.getByRole("button", { name: "Salir" }));
+    await salir(usuario);
     await screen.findByRole("button", { name: "Entrar" });
     expect(consultas.getQueryCache().getAll()).toHaveLength(0);
 
     await usuario.type(screen.getByLabelText("Email"), "encargado@prueba.com");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
-    expect(await screen.findByText("Encargado")).toBeInTheDocument();
-    expect(screen.queryByText("Dueño")).not.toBeInTheDocument();
+    await usuario.click(await screen.findByRole("link", { name: "Configurar" }));
+    expect(await screen.findByText("Encargado de La Esperanza")).toBeInTheDocument();
+    expect(screen.queryByText(/^Dueño/)).not.toBeInTheDocument();
   });
 });

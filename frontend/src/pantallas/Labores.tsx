@@ -1,8 +1,9 @@
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useAnularLabor, useLabores } from "../api/labores";
 import type { Labor } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
-import { Aviso, Cargando, Dialogo, useUnaVez } from "../ui/comunes";
+import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
 import { formatearSinCeros } from "../util/numeros";
 import { FormLabor } from "./labores/FormLabor";
@@ -12,14 +13,17 @@ import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 // cargar (RN-35). Cerrar un lote (RF-34) está en la pantalla de campos.
 
 export function Labores() {
-  const [abierto, setAbierto] = useState(false);
+  // "Cargar datos" → Labor llega con el formulario abierto.
+  const desdeCargar = (useLocation().state as { nueva?: boolean } | null)?.nueva === true;
+  const [abierto, setAbierto] = useState(desdeCargar);
   const [listo, setListo] = useState<string | null>(null);
   const [aAnular, setAAnular] = useState<Labor | null>(null);
   const consulta = useLabores();
 
   return (
     <>
-      <h1>Labores</h1>
+      <Encabezado titulo="Labores" volver={{ a: "/historial", texto: "Historial" }} />
+      <section className="hoja">
       {listo && <Aviso tipo="ok">{listo}</Aviso>}
       {abierto ? (
         <FormLabor
@@ -49,6 +53,7 @@ export function Labores() {
           {consulta.data.labores.map((l) => <ItemLabor key={l.id} labor={l} anular={() => setAAnular(l)} />)}
         </ul>
       )}
+      </section>
       {aAnular && <DialogoAnular labor={aAnular} alCerrar={() => setAAnular(null)} />}
     </>
   );

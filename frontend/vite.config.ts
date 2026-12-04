@@ -58,8 +58,8 @@ export default defineConfig(({ mode }) => {
         lang: "es-AR",
         start_url: "/",
         display: "standalone",
-        background_color: "#ffffff",
-        theme_color: "#2e7d32",
+        background_color: "#3a7a4c",
+        theme_color: "#3a7a4c",
         icons: [{ src: "icono.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" }],
       },
       workbox: {

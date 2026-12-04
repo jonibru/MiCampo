@@ -6,7 +6,7 @@ import { ErrorApi } from "../api/cliente";
 import { useCerrarLote } from "../api/labores";
 import type { Campo, DatosLote, Lote } from "../api/tipos";
 import { useYo } from "../sesion";
-import { Aviso, Cargando, Dialogo, useUnaVez } from "../ui/comunes";
+import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 
@@ -28,7 +28,7 @@ export function Campos() {
 
   return (
     <>
-      <h1>Campos y lotes</h1>
+      <Encabezado titulo="Campos y lotes" volver={{ a: "/configurar", texto: "Configurar" }} />
       {esDueno && (
         <div className="opciones" style={{ marginBottom: "var(--espacio)" }}>
           <button type="button" className="boton boton--principal" style={{ width: "auto", flex: 1 }} onClick={() => setAbierto({ tipo: "campo-nuevo" })}>

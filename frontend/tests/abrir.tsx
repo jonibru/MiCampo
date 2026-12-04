@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { App } from "../src/App";
@@ -25,3 +25,12 @@ export function abrir(como: Como, ruta = "/lluvias") {
   );
   return { ...vista, auth, consultas, usuario };
 }
+
+type Usuario = ReturnType<typeof userEvent.setup>;
+
+/** Sale como lo hace la persona: Configurar → Mi cuenta → Salir (RF-43). */
+export async function salir(usuario: Usuario) {
+  await usuario.click(screen.getByRole("link", { name: "Configurar" }));
+  await usuario.click(await screen.findByRole("button", { name: "Salir" }));
+}
+
