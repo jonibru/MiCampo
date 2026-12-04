@@ -34,6 +34,14 @@
   --surco-preparacion-claro: #97854f;
   --surco-maiz: #c79f00;
   --surco-maiz-claro: #e3c22a;
+  --surco-trigo: #f2b872;       /* naranja clarito */
+  --surco-trigo-claro: #f8d3a3;
+  --surco-sorgo: #8a4b2a;       /* marrón rojizo, distinto del de preparación */
+  --surco-sorgo-claro: #a8653f;
+  --surco-algodon: #c9cdc9;     /* gris clarito */
+  --surco-algodon-claro: #e2e5e2;
+  --surco-girasol: #e2690f;     /* naranja fuerte */
+  --surco-girasol-claro: #f28a35;
 
   --fuente: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --letra: 1.25rem;          /* 20 px: base grande, se lee al sol */
@@ -141,6 +149,10 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .surco { width: 0.75rem; align-self: stretch; border-radius: 0.375rem; flex: none; }
 .surco--soja { background: repeating-linear-gradient(115deg, var(--surco-soja) 0 6px, var(--surco-soja-claro) 6px 9px); }
 .surco--maiz { background: repeating-linear-gradient(115deg, var(--surco-maiz) 0 6px, var(--surco-maiz-claro) 6px 9px); }
+.surco--trigo { background: repeating-linear-gradient(115deg, var(--surco-trigo) 0 6px, var(--surco-trigo-claro) 6px 9px); }
+.surco--sorgo { background: repeating-linear-gradient(115deg, var(--surco-sorgo) 0 6px, var(--surco-sorgo-claro) 6px 9px); }
+.surco--algodon { background: repeating-linear-gradient(115deg, var(--surco-algodon) 0 6px, var(--surco-algodon-claro) 6px 9px); }
+.surco--girasol { background: repeating-linear-gradient(115deg, var(--surco-girasol) 0 6px, var(--surco-girasol-claro) 6px 9px); }
 .surco--preparacion { background: repeating-linear-gradient(115deg, var(--surco-preparacion) 0 6px, var(--surco-preparacion-claro) 6px 9px); }
 .insumo { border: 2px solid var(--borde); border-radius: 1rem; padding: 0.75rem; margin-bottom: 0.75rem; }
 

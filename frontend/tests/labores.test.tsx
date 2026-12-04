@@ -144,7 +144,7 @@ describe("cargar una labor", () => {
     await guardar(usuario);
     // Con avisos se ve el resumen; "Corregir" vuelve al formulario con todo lo escrito.
     const resumen = await screen.findByRole("region", { name: "Revisá antes de guardar" });
-    expect(within(resumen).getByText("Glifosato 66%: 240 l en total")).toBeInTheDocument();
+    expect(within(resumen).getByText("Glifosato 66%: 2 l/ha, 240 l en total")).toBeInTheDocument();
     await usuario.click(within(resumen).getByRole("button", { name: "Corregir" }));
     await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "5");
     expect(screen.getByLabelText("Dosis por ha de Glifosato 66%")).toHaveValue("25");

@@ -27,6 +27,10 @@ interface InsumoForm {
   unidad: UnidadInsumo;
 }
 
+// Campos del backend que el formulario muestra junto a su dato (los de insumos van en cada insumo).
+const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "descripcion", "ha", "costo_real.importe",
+  "temporales.personas", "temporales.dias", "temporales.pago_dia", "temporales.moneda"]);
+
 const EQUIPOS: { valor: Equipo; texto: string }[] = [
   { valor: "mosquito", texto: "Mosquito" }, { valor: "dron", texto: "Dron" }, { valor: "avion", texto: "Avión" },
 ];
@@ -176,7 +180,9 @@ export function FormLabor({ alGuardar }: Props) {
   function mostrarError(err: unknown) {
     setRevision(null);
     if (err instanceof ErrorApi && err.codigo === "validacion") {
-      setErrores({ [err.campo ?? "general"]: err.message }, err.caso ?? null);
+      // Un campo sin lugar propio en el formulario (por ejemplo costo_real.moneda) se muestra arriba, nunca se pierde.
+      const campo = err.campo && (CAMPOS_CON_LUGAR.has(err.campo) || /^insumos\.\d+\./.test(err.campo)) ? err.campo : "general";
+      setErrores({ [campo]: err.message }, err.caso ?? null);
     } else {
       setErrores({ general: err instanceof Error ? err.message : "No se pudo guardar." });
     }
@@ -256,8 +262,10 @@ export function FormLabor({ alGuardar }: Props) {
         <p style={{ marginTop: 0 }}>{r.lote.nombre}, {formatearSinCeros(r.ha)} ha, {fechaCorta(r.fecha)}</p>
         {r.insumos.length > 0 && (
           <ul className="lista" aria-label="Insumos de la labor">
-            {r.insumos.map((i) => (
-              <li key={i.producto.nombre} className="lista__item">{i.producto.nombre}: {formatearSinCeros(i.cantidad_producto)} {ETIQUETA_UNIDAD[i.producto.unidad]} en total</li>
+            {r.insumos.map((i, n) => (
+              <li key={`${n}-${i.producto.id}`} className="lista__item">
+                {i.producto.nombre}: {i.dosis_ha && `${formatearSinCeros(i.dosis_ha)} ${ETIQUETA_UNIDAD[i.producto.unidad]}/ha, `}{formatearSinCeros(i.cantidad_producto)} {ETIQUETA_UNIDAD[i.producto.unidad]} en total
+              </li>
             ))}
           </ul>
         )}
@@ -467,12 +475,16 @@ export function FormLabor({ alGuardar }: Props) {
 }
 
 /**
- * Color de los surcos del lote: tierra si está en preparación o sin ciclo, amarillo el maíz y verde lo demás sembrado.
- * Los prototipos solo definen soja, maíz y preparación (docs/prototipos/LEEME.md).
+ * Color de los surcos del lote: tierra si está en preparación o sin ciclo; si no, según el cultivo (soja verde, maíz
+ * amarillo, trigo naranja clarito, sorgo marrón, algodón gris clarito, girasol naranja fuerte) y verde cualquier otro.
  */
-function surcoDe(lote: Lote): "soja" | "maiz" | "preparacion" {
+const SURCOS = ["soja", "maiz", "trigo", "sorgo", "algodon", "girasol"] as const;
+type Surco = (typeof SURCOS)[number] | "preparacion";
+
+function surcoDe(lote: Lote): Surco {
   if (lote.ciclo?.estado !== "abierto") return "preparacion";
-  return lote.ciclo.cultivo?.nombre === "Maíz" ? "maiz" : "soja";
+  const nombre = (lote.ciclo.cultivo?.nombre ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+  return SURCOS.find((c) => c === nombre) ?? "soja";
 }
 
 function cicloDe(lote: Lote): string {

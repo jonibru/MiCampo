@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ErrorApi } from "../../api/cliente";
 import { useAnularLabor, useLabores } from "../../api/labores";
 import type { Equipo, Labor } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
@@ -17,6 +18,8 @@ interface Anulacion {
   labor: Labor;
   motivo: string | null;
   cuando: string;
+  /** Ya la había anulado otra persona u otro dispositivo: no se sabe quién ni por qué. */
+  yaEstaba?: boolean;
 }
 
 export function DetalleLabor() {
@@ -27,7 +30,11 @@ export function DetalleLabor() {
   const [pidiendo, setPidiendo] = useState(false);
   const volver = { a: "/labores", texto: "Labores" };
 
-  const labor = anulacion?.labor ?? consulta.data?.labores.find((l) => l.id === id);
+  // Lo último que se vio de la labor: mientras se anula, la lista se vuelve a pedir y ya no la trae.
+  const vista = useRef<Labor | null>(null);
+  const enLista = consulta.data?.labores.find((l) => l.id === id);
+  if (enLista) vista.current = enLista;
+  const labor = anulacion?.labor ?? enLista ?? (pidiendo ? vista.current : null);
   if (!labor) {
     return (
       <>
@@ -59,7 +66,7 @@ export function DetalleLabor() {
       )}
       {pidiendo && (
         <DialogoAnular labor={labor} alCerrar={() => setPidiendo(false)}
-          alAnular={(motivo) => { setPidiendo(false); setAnulacion({ labor, motivo, cuando: new Date().toISOString() }); }} />
+          alAnular={(motivo, yaEstaba) => { setPidiendo(false); setAnulacion({ labor, motivo, cuando: new Date().toISOString(), yaEstaba }); }} />
       )}
     </>
   );
@@ -67,6 +74,7 @@ export function DetalleLabor() {
 
 function AnuladaAviso({ anulacion }: { anulacion: Anulacion }) {
   const yo = useYo();
+  if (anulacion.yaEstaba) return <Aviso tipo="atencion">Esta labor ya estaba anulada.</Aviso>;
   return (
     <Aviso tipo="atencion">
       Anulada. El stock y el costo se revirtieron.
@@ -96,7 +104,7 @@ function Datos({ labor: l }: { labor: Labor }) {
           {l.tipo.equipo && <><dt>Equipo</dt><dd>{EQUIPO[l.tipo.equipo]}</dd></>}
           {l.descripcion && <><dt>Qué se hizo</dt><dd>{l.descripcion}</dd></>}
           {l.personal_propio && <><dt>Hecha por</dt><dd>Personal propio</dd></>}
-          {t && <><dt>Temporales</dt><dd>{t.personas} {t.personas === 1 ? "persona" : "personas"}, {formatearSinCeros(t.dias)} días</dd></>}
+          {t && <><dt>Temporales</dt><dd>{t.personas} {t.personas === 1 ? "persona" : "personas"}, {formatearSinCeros(t.dias)} {Number(t.dias) === 1 ? "día" : "días"}</dd></>}
           {t && verCostos && t.pago_dia && <><dt>Pago por día</dt><dd>$ {formatearSinCeros(t.pago_dia)}</dd></>}
         </dl>
       </section>
@@ -108,7 +116,7 @@ function Datos({ labor: l }: { labor: Labor }) {
             {l.insumos.map((i) => {
               const u = ETIQUETA_UNIDAD[i.producto.unidad];
               return (
-                <div key={i.producto.id} style={{ display: "contents" }}>
+                <div key={`${i.producto.id}-${i.cantidad_producto}`} style={{ display: "contents" }}>
                   <dt>{i.producto.nombre}</dt>
                   <dd>{i.dosis_ha && `${formatearSinCeros(i.dosis_ha)} ${u}/ha, `}{formatearSinCeros(i.cantidad_producto)} {u}</dd>
                 </div>
@@ -141,7 +149,7 @@ function Datos({ labor: l }: { labor: Labor }) {
   );
 }
 
-function DialogoAnular({ labor, alCerrar, alAnular }: { labor: Labor; alCerrar: () => void; alAnular: (motivo: string | null) => void }) {
+function DialogoAnular({ labor, alCerrar, alAnular }: { labor: Labor; alCerrar: () => void; alAnular: (motivo: string | null, yaEstaba?: boolean) => void }) {
   const [motivo, setMotivo] = useState("");
   const anular = useAnularLabor();
   const unaVez = useUnaVez();
@@ -153,8 +161,10 @@ function DialogoAnular({ labor, alCerrar, alAnular }: { labor: Labor; alCerrar: 
       try {
         await anular.mutateAsync({ id: labor.id, motivo: m });
         alAnular(m);
-      } catch {
-        /* el error se muestra abajo */
+      } catch (err) {
+        // 404: ya estaba anulada (desde otro dispositivo, o se perdió la respuesta y se reintentó).
+        if (err instanceof ErrorApi && err.estado === 404) alAnular(m, true);
+        /* otro error se muestra abajo */
       }
     });
 
