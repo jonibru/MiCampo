@@ -16,9 +16,14 @@ import { abrir } from "./abrir";
 
 const lista = () => screen.getByRole("list", { name: "Labores cargadas" });
 
+/** Desde "Listo", vuelve a la lista de labores (el enlace del encabezado). */
+async function irALista(usuario: ReturnType<typeof abrir>["usuario"]) {
+  await usuario.click(screen.getByRole("link", { name: "Labores" }));
+  return screen.findByRole("list", { name: "Labores cargadas" });
+}
+
 async function abrirFormulario(como: "dueno" | "encargado" = "dueno") {
-  const a = abrir(como, "/labores");
-  await a.usuario.click(await screen.findByRole("button", { name: "Cargar labor" }));
+  const a = abrir(como, "/labores/nueva");
   await screen.findByRole("form", { name: "Cargar labor" });
   return a;
 }
@@ -26,9 +31,9 @@ async function abrirFormulario(como: "dueno" | "encargado" = "dueno") {
 type Usuario = ReturnType<typeof abrir>["usuario"];
 
 async function llenar(usuario: Usuario, lote: string, labor: string) {
-  await waitFor(() => expect(screen.getByRole("option", { name: lote })).toBeInTheDocument());
-  await usuario.selectOptions(screen.getByLabelText("Lote"), lote);
-  await usuario.selectOptions(screen.getByLabelText("Labor"), labor);
+  await screen.findByRole("button", { name: lote });
+  await usuario.click(screen.getByRole("button", { name: lote }));
+  await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), labor);
 }
 
 async function agregarInsumo(usuario: Usuario, buscar: string, nombre: RegExp) {
@@ -37,7 +42,7 @@ async function agregarInsumo(usuario: Usuario, buscar: string, nombre: RegExp) {
   await usuario.click(await screen.findByRole("button", { name: nombre }));
 }
 
-const guardar = (usuario: Usuario) => usuario.click(screen.getByRole("button", { name: "Guardar labor" }));
+const guardar = (usuario: Usuario) => usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
 const laborNueva = () => estadoSimulada().labores.at(-1)!;
 
 describe("ver labores", () => {
@@ -64,15 +69,21 @@ describe("ver labores", () => {
   });
 
   it("solo ofrece anular lo que la persona puede anular: el dueño todo, el encargado lo suyo", async () => {
-    const dueno = abrir("dueno", "/labores");
+    for (const [como, id, puede] of [["dueno", "la-1", true], ["dueno", "la-2", true], ["encargado", "la-1", false], ["encargado", "la-2", true]] as const) {
+      const v = abrir(como, `/labores/${id}`);
+      await screen.findByRole("region", { name: "Datos de la labor" });
+      if (puede) expect(screen.getByRole("button", { name: "Anular labor" })).toBeInTheDocument();
+      else expect(screen.queryByRole("button", { name: "Anular labor" })).not.toBeInTheDocument();
+      v.unmount();
+    }
+  });
+
+  it("la lista no anula: cada labor lleva a su detalle", async () => {
+    const { usuario } = abrir("dueno", "/labores");
     await screen.findByRole("list", { name: "Labores cargadas" });
-    expect(screen.getAllByRole("button", { name: /^Anular/ })).toHaveLength(2);
-    dueno.unmount();
-    abrir("encargado", "/labores");
-    await screen.findByRole("list", { name: "Labores cargadas" });
-    const botones = screen.getAllByRole("button", { name: /^Anular/ });
-    expect(botones).toHaveLength(1);
-    expect(botones[0]).toHaveAccessibleName(/disco/);
+    expect(screen.queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument();
+    await usuario.click(screen.getByRole("link", { name: /^Disco del/ }));
+    expect(await screen.findByRole("heading", { name: "Disco" })).toBeInTheDocument();
   });
 });
 
@@ -80,12 +91,12 @@ describe("cargar una labor", () => {
   it("sin avisos se guarda directo: la ha sale del lote, el costo con el precio de referencia (RF-10, RN-10)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
-    expect(screen.getByLabelText("Hectáreas")).toHaveValue("80");
+    expect(screen.getByLabelText("Hectáreas trabajadas")).toHaveValue("80");
     await guardar(usuario);
     expect(await screen.findByText("Listo: fertilización en Lote 2, 80 ha.")).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
     expect(laborNueva()).toMatchObject({ tipo: "fertilizacion", ha: "80.00", origen: "panel", costos: { costo_servicio_usd: "1240.00", costo_incompleto: false } });
-    expect(await within(lista()).findByText(/Fertilización · hoy/)).toBeInTheDocument();
+    expect(await within(await irALista(usuario)).findByText(/Fertilización · hoy/)).toBeInTheDocument();
   });
 
   it("pide lo que falta antes de pedir nada al backend", async () => {
@@ -121,7 +132,7 @@ describe("cargar una labor", () => {
     await guardar(usuario);
     await usuario.click(await screen.findByRole("button", { name: "Corregir" }));
     expect(screen.queryByRole("button", { name: "Guardar igual" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Guardar labor" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revisar y guardar" })).toBeInTheDocument();
     expect(estadoSimulada().labores).toHaveLength(2);
   });
 
@@ -131,8 +142,12 @@ describe("cargar una labor", () => {
     await agregarInsumo(usuario, "glifo", /^Glifosato 66%/);
     await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "2");
     await guardar(usuario);
-    await screen.findByRole("button", { name: "Guardar igual" });
+    // Con avisos se ve el resumen; "Corregir" vuelve al formulario con todo lo escrito.
+    const resumen = await screen.findByRole("region", { name: "Revisá antes de guardar" });
+    expect(within(resumen).getByText("Glifosato 66%: 240 l en total")).toBeInTheDocument();
+    await usuario.click(within(resumen).getByRole("button", { name: "Corregir" }));
     await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "5");
+    expect(screen.getByLabelText("Dosis por ha de Glifosato 66%")).toHaveValue("25");
     expect(screen.queryByRole("button", { name: "Guardar igual" })).not.toBeInTheDocument();
     expect(estadoSimulada().labores).toHaveLength(2);
   });
@@ -140,8 +155,8 @@ describe("cargar una labor", () => {
   it("las ha no pueden superar las limpias del ciclo (RN-34): el mensaje queda en el campo", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Disco");
-    await usuario.clear(screen.getByLabelText("Hectáreas"));
-    await usuario.type(screen.getByLabelText("Hectáreas"), "130");
+    await usuario.clear(screen.getByLabelText("Hectáreas trabajadas"));
+    await usuario.type(screen.getByLabelText("Hectáreas trabajadas"), "130");
     await guardar(usuario);
     expect(await screen.findByText("El lote tiene 120 ha limpias en este ciclo y la labor dice 130 ha.")).toBeInTheDocument();
     expect(estadoSimulada().labores).toHaveLength(2);
@@ -167,7 +182,7 @@ describe("cargar una labor", () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
     await usuario.click(screen.getByLabelText("Contraté el servicio"));
-    await usuario.type(screen.getByLabelText("Costo"), "30000");
+    await usuario.type(screen.getByLabelText(/^Cuánto costó/), "30000");
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     await usuario.click(screen.getByRole("button", { name: "Total" }));
     await guardar(usuario);
@@ -179,7 +194,7 @@ describe("cargar una labor", () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
     await usuario.click(screen.getByLabelText("Contraté el servicio"));
-    await usuario.type(screen.getByLabelText("Costo"), "30000");
+    await usuario.type(screen.getByLabelText(/^Cuánto costó/), "30000");
     await usuario.click(screen.getByRole("button", { name: "Total" }));
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     expect(screen.queryByLabelText("Pesos por US$")).not.toBeInTheDocument();
@@ -195,7 +210,7 @@ describe("cargar una labor", () => {
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
     expect(screen.queryByLabelText("Costo")).not.toBeInTheDocument();
     await usuario.click(screen.getByLabelText("Contraté el servicio"));
-    expect(screen.getByLabelText("Costo")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Cuánto costó/)).toBeInTheDocument();
     await usuario.click(screen.getByLabelText("Contraté el servicio"));
     expect(screen.queryByLabelText("Costo")).not.toBeInTheDocument();
   });
@@ -203,6 +218,7 @@ describe("cargar una labor", () => {
   it("una labor en un ciclo cerrado se rechaza: solo el dueño puede reabrirlo (RN-02, HU-20)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
+    await usuario.click(screen.getByRole("button", { name: "Otro día" }));
     fireEvent.change(screen.getByLabelText("Fecha de la labor"), { target: { value: "2026-03-01" } });
     await guardar(usuario);
     expect(await screen.findByText("La labor del 01/03/2026 cae en el ciclo de Maíz 2025/26 del lote, cerrado el 10/04/2026: solo el dueño puede reabrirlo.")).toBeInTheDocument();
@@ -237,7 +253,7 @@ describe("siembra y semillas (RN-13, RN-36)", () => {
     await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
     await usuario.type(screen.getByLabelText("Buscar producto"), "soja");
     expect(await screen.findByText("No hay ningún producto con ese nombre.")).toBeInTheDocument();
-    await usuario.selectOptions(screen.getByLabelText("Labor"), "Siembra");
+    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Siembra");
     await usuario.selectOptions(await screen.findByLabelText("Cultivo"), "Maíz");
     expect(await screen.findByText("No hay ningún producto con ese nombre.")).toBeInTheDocument();
     await usuario.selectOptions(screen.getByLabelText("Cultivo"), "Soja");
@@ -273,7 +289,7 @@ describe("carpida y otras labores (RF-27, RN-17)", () => {
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
     // Referencia: $ 30.000 por día al cambio de 1000 = US$ 30. 3 × 2 × US$ 30 = US$ 180.
     expect(laborNueva()).toMatchObject({ temporales: { personas: 3, dias: "2.00", pago_dia: null }, costos: { costo_servicio_usd: "180.00", costo_incompleto: false } });
-    expect(await within(lista()).findByText(/US\$ 180 · US\$ 1,5 por ha/)).toBeInTheDocument();
+    expect(await within(await irALista(usuario)).findByText(/US\$ 180 · US\$ 1,5 por ha/)).toBeInTheDocument();
   });
 
   it("con temporales y pago por día dicho: solo en pesos (RN-17, decisión del 4/12/2026)", async () => {
@@ -310,7 +326,7 @@ describe("carpida y otras labores (RF-27, RN-17)", () => {
     await usuario.click(screen.getByRole("button", { name: "Personal propio" }));
     await guardar(usuario);
     expect(await screen.findByText("Contá qué se hizo.")).toBeInTheDocument();
-    await usuario.type(screen.getByLabelText("¿Qué se hizo?"), "Arreglo de alambrado");
+    await usuario.type(screen.getByLabelText("Contá qué se hizo"), "Arreglo de alambrado");
     await guardar(usuario);
     await screen.findByText("Listo: otra en Lote 1, 120 ha.");
     expect(laborNueva().descripcion).toBe("Arreglo de alambrado");
@@ -353,14 +369,15 @@ describe("productos nuevos (RF-03, HU-13, RN-30)", () => {
 
 describe("anular (RN-09, RN-35, HU-03)", () => {
   it("se anula sin borrar: sale de la lista y el stock de los insumos vuelve", async () => {
-    const { usuario } = abrir("dueno", "/labores");
-    await screen.findByRole("list", { name: "Labores cargadas" });
+    const { usuario } = abrir("dueno", "/labores/la-1");
     const e = estadoSimulada();
     expect(stockDe(e, e.productos[0])).toBe(200_000n);
-    await usuario.click(screen.getByRole("button", { name: /^Anular pulverización con mosquito/ }));
+    await usuario.click(await screen.findByRole("button", { name: "Anular labor" }));
     await usuario.type(screen.getByLabelText("Motivo (opcional)"), "  Me equivoqué de lote ");
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
-    await waitFor(() => expect(within(lista()).queryByText(/Pulverización con mosquito/)).not.toBeInTheDocument());
+    expect(await screen.findByText(/^Anulada\. El stock y el costo se revirtieron\./)).toBeInTheDocument();
+    expect(await within(await irALista(usuario)).findByText(/Disco/)).toBeInTheDocument();
+    expect(within(lista()).queryByText(/Pulverización con mosquito/)).not.toBeInTheDocument();
     const la = e.labores.find((l) => l.id === "la-1")!;
     expect(la.anulada_por).toBe("u-dueno");
     expect(la.motivo_anulacion).toContain("Me equivoqué de lote");
@@ -368,9 +385,8 @@ describe("anular (RN-09, RN-35, HU-03)", () => {
   });
 
   it("un motivo en blanco queda nulo, no vacío", async () => {
-    const { usuario } = abrir("dueno", "/labores");
-    await screen.findByRole("list", { name: "Labores cargadas" });
-    await usuario.click(screen.getByRole("button", { name: /^Anular disco/ }));
+    const { usuario } = abrir("dueno", "/labores/la-2");
+    await usuario.click(await screen.findByRole("button", { name: "Anular labor" }));
     await usuario.type(screen.getByLabelText("Motivo (opcional)"), "   ");
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await waitFor(() => expect(estadoSimulada().labores.find((l) => l.id === "la-2")?.anulada_en).not.toBeNull());

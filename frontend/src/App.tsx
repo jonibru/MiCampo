@@ -6,6 +6,8 @@ import { Campos } from "./pantallas/Campos";
 import { Configurar } from "./pantallas/Configurar";
 import { Historial, Inicio } from "./pantallas/Inicio";
 import { Labores } from "./pantallas/Labores";
+import { CargarLabor } from "./pantallas/labores/CargarLabor";
+import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
@@ -21,8 +23,8 @@ const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: str
 ];
 
 /** Lo que abre "Cargar datos". Compra se suma cuando exista su pantalla. */
-const CARGAS: { tipo: TipoCarga; a: string; estado?: object; titulo: string; detalle: string; icono: NombreIcono }[] = [
-  { tipo: "labor", a: "/labores", estado: { nueva: true }, titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" },
+const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
+  { tipo: "labor", a: "/labores/nueva", titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" },
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
 ];
 
@@ -58,6 +60,8 @@ function ConSesion() {
         <Route path="/historial" element={<Historial />} />
         <Route path="/configurar" element={<Configurar />} />
         <Route path="/labores" element={<Labores />} />
+        <Route path="/labores/nueva" element={<CargarLabor />} />
+        <Route path="/labores/:id" element={<DetalleLabor />} />
         <Route path="/lluvias" element={<Lluvias />} />
         <Route path="/campos" element={<Campos />} />
         <Route path="/valores" element={<Valores />} />
@@ -87,7 +91,7 @@ function Marco() {
       </button>
       <nav className="barra" aria-label="Secciones">
         {SECCIONES.map((s) => {
-          const activa = pathname === s.ruta || s.tambien.includes(pathname);
+          const activa = [s.ruta, ...s.tambien].some((r) => pathname === r || pathname.startsWith(`${r}/`));
           return (
             <Link key={s.ruta} to={s.ruta} aria-current={activa ? "page" : undefined}>
               <span className="barra__icono"><Icono nombre={s.icono} /></span>
@@ -107,7 +111,7 @@ function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
   const sinGuardar = useCargaSinGuardar();
   // Elegir otra carga con una a medias pregunta antes de descartarla.
   const [aDescartar, setADescartar] = useState<{ carga: (typeof CARGAS)[number]; perdida: TipoCarga } | null>(null);
-  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.a, { state: c.estado }); };
+  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.a); };
 
   if (aDescartar) {
     return (

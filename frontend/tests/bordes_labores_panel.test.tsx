@@ -1,5 +1,5 @@
 // Casos borde de la pantalla de labores (tester). Los tests con xfail strict reproducen errores encontrados.
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { sumarDias, hoy } from "../src/util/fechas";
@@ -8,17 +8,16 @@ import { abrir } from "./abrir";
 type Usuario = ReturnType<typeof abrir>["usuario"];
 
 async function abrirFormulario(como: "dueno" | "encargado" = "dueno") {
-  const a = abrir(como, "/labores");
-  await a.usuario.click(await screen.findByRole("button", { name: "Cargar labor" }));
+  const a = abrir(como, "/labores/nueva");
   await screen.findByRole("form", { name: "Cargar labor" });
   return a;
 }
 async function llenar(usuario: Usuario, lote: string, labor: string) {
-  await waitFor(() => expect(screen.getByRole("option", { name: lote })).toBeInTheDocument());
-  await usuario.selectOptions(screen.getByLabelText("Lote"), lote);
-  await usuario.selectOptions(screen.getByLabelText("Labor"), labor);
+  await screen.findByRole("button", { name: lote });
+  await usuario.click(screen.getByRole("button", { name: lote }));
+  await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), labor);
 }
-const guardar = (u: Usuario) => u.click(screen.getByRole("button", { name: "Guardar labor" }));
+const guardar = (u: Usuario) => u.click(screen.getByRole("button", { name: "Revisar y guardar" }));
 
 describe("bordes del formulario (panel)", () => {
   it("Enter en el buscador de producto no tiene que guardar la labor sin el insumo (RF-08, costo)", async () => {
@@ -33,7 +32,7 @@ describe("bordes del formulario (panel)", () => {
   it("doble toque en Guardar labor: una sola labor", async () => {
     await abrirFormulario().then(async ({ usuario }) => {
       await llenar(usuario, "La Loma · Lote 2", "Fertilización");
-      const b = screen.getByRole("button", { name: "Guardar labor" });
+      const b = screen.getByRole("button", { name: "Revisar y guardar" });
       fireEvent.click(b);
       fireEvent.click(b);
       await screen.findByText(/^Listo: fertilización/);
@@ -59,7 +58,7 @@ describe("bordes del formulario (panel)", () => {
   it('"1.000" y "12.345" en ha se rechazan por ambiguos, y "1,5" se acepta', async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
-    const ha = screen.getByLabelText("Hectáreas");
+    const ha = screen.getByLabelText("Hectáreas trabajadas");
     for (const t of ["1.000", "12.345"]) {
       await usuario.clear(ha);
       await usuario.type(ha, t);
@@ -77,6 +76,7 @@ describe("bordes del formulario (panel)", () => {
   it("fecha borrada: pide la fecha y no guarda", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Disco");
+    await usuario.click(screen.getByRole("button", { name: "Otro día" }));
     fireEvent.change(screen.getByLabelText("Fecha de la labor"), { target: { value: "" } });
     await guardar(usuario);
     expect(await screen.findByText("Falta la fecha.")).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe("bordes del formulario (panel)", () => {
     await usuario.type(screen.getByLabelText("Buscar producto"), "maiz");
     await usuario.click(await screen.findByRole("button", { name: /^Maíz DK 7210/ }));
     await usuario.type(screen.getByLabelText("Dosis por ha de Maíz DK 7210"), "1");
-    await usuario.selectOptions(screen.getByLabelText("Labor"), "Fertilización");
+    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
     await guardar(usuario);
     expect(await screen.findByText("La semilla Maíz DK 7210 solo se usa en una siembra de su cultivo.")).toBeInTheDocument();
     expect(estadoSimulada().labores).toHaveLength(2);
@@ -111,7 +111,7 @@ describe("bordes del formulario (panel)", () => {
   it("encargado sin costos: el formulario sí le ofrece cargar 'Costo dicho' (cargar sí, ver no)", async () => {
     const { usuario } = await abrirFormulario("encargado");
     await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
-    expect(screen.getByRole("button", { name: "Costo dicho" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Un costo" })).toBeInTheDocument();
   });
 });
 

@@ -185,17 +185,16 @@ describe("el panel nunca manda tipo de cambio", () => {
 
   it("carpida con temporales en pesos, otra con costo dicho en pesos y valores en pesos: ningún tipo_cambio", async () => {
     const cuerpos = espiar();
-    const { usuario } = abrir("dueno", "/labores");
-    await usuario.click(await screen.findByRole("button", { name: "Cargar labor" }));
+    const { usuario } = abrir("dueno", "/labores/nueva");
     await screen.findByRole("form", { name: "Cargar labor" });
-    await screen.findByRole("option", { name: "La Loma · Lote 1" });
-    await usuario.selectOptions(screen.getByLabelText("Lote"), "La Loma · Lote 1");
-    await usuario.selectOptions(screen.getByLabelText("Labor"), "Carpida manual");
+    await screen.findByRole("button", { name: "La Loma · Lote 1" });
+    await usuario.click(screen.getByRole("button", { name: "La Loma · Lote 1" }));
+    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Carpida manual");
     await usuario.click(screen.getByRole("button", { name: "Temporales" }));
     await usuario.type(screen.getByLabelText("Personas"), "3");
     await usuario.type(screen.getByLabelText("Días"), "1,5");
     await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), "25000,5");
-    await usuario.click(screen.getByRole("button", { name: "Guardar labor" }));
+    await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
     await screen.findByText(/^Listo: carpida manual/);
     const l = estadoSimulada().labores.at(-1)!;
     expect(l.temporales).toMatchObject({ dias: "1.50", pago_dia: "25000.5000", moneda: "ARS", costo_usd: "112.50" });

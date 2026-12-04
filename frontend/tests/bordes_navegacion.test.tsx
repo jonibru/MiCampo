@@ -46,18 +46,17 @@ describe("Cargar datos → Labor", () => {
   });
 
   it("estando en Labores con el formulario abierto, no lo pierde", async () => {
-    const { usuario } = abrir("dueno", "/labores");
-    await usuario.click(await screen.findByRole("button", { name: "Cargar labor" }));
-    await usuario.type(screen.getByLabelText("Hectáreas"), "12");
+    const { usuario } = abrir("dueno", "/labores/nueva");
+    await usuario.type(await screen.findByLabelText("Hectáreas trabajadas"), "12");
     await elegir(usuario, /^Labor/);
-    expect(screen.getByLabelText("Hectáreas")).toHaveValue("12");
+    expect(screen.getByLabelText("Hectáreas trabajadas")).toHaveValue("12");
   });
 
-  it("al volver con Atrás a Labores después de cancelar, no reabre el formulario", async () => {
-    // ERROR: la entrada del historial conserva state {nueva:true}; al volver, Labores se monta de nuevo y lo reabre.
+  it("al volver con Atrás a la lista de Labores, no abre el formulario", async () => {
     const { usuario, atras } = abrirConHistoria("dueno", "/inicio");
     await elegir(usuario, /^Labor/);
-    await usuario.click(await screen.findByRole("button", { name: "Cancelar" }));
+    await screen.findByRole("form", { name: "Cargar labor" });
+    await usuario.click(screen.getByRole("link", { name: "Labores" }));
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
     await usuario.click(barra().getByRole("link", { name: "Inicio" }));
     await screen.findByRole("heading", { name: "La Esperanza hoy" });
@@ -77,14 +76,13 @@ describe("Cargar datos → Labor", () => {
 
 describe("pérdida de lo escrito", () => {
   it("una labor a medio cargar pregunta antes de descartarse al elegir Cargar datos → Lluvia", async () => {
-    const { usuario } = abrir("dueno", "/labores");
-    await usuario.click(await screen.findByRole("button", { name: "Cargar labor" }));
-    await usuario.type(screen.getByLabelText("Hectáreas"), "12");
+    const { usuario } = abrir("dueno", "/labores/nueva");
+    await usuario.type(await screen.findByLabelText("Hectáreas trabajadas"), "12");
     await elegir(usuario, /^Lluvia/);
     const pregunta = screen.getByRole("dialog", { name: "¿Descartar una labor sin guardar?" });
     await usuario.click(within(pregunta).getByRole("button", { name: "Seguir con una labor" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Hectáreas")).toHaveValue("12");
+    expect(screen.getByLabelText("Hectáreas trabajadas")).toHaveValue("12");
 
     await elegir(usuario, /^Lluvia/);
     await usuario.click(screen.getByRole("button", { name: "Descartar y cargar una lluvia" }));

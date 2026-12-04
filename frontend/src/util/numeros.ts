@@ -46,6 +46,34 @@ export function sumarTextos(valores: string[]): string {
   return (negativo ? "-" : "") + texto;
 }
 
+/**
+ * Multiplica números escritos como texto (con punto), exacta y sin pasar por number, y redondea a `decimales`
+ * (mitad hacia arriba). Devuelve null si alguno no es un número. Solo para mostrar: los costos los calcula la base.
+ */
+export function multiplicarTextos(valores: string[], decimales: number): string | null {
+  if (valores.length === 0 || !valores.every((v) => DECIMAL.test(v))) return null;
+  let producto = 1n;
+  let escala = 0;
+  let negativo = false;
+  for (const v of valores) {
+    const neg = v.startsWith("-");
+    const [entero, dec = ""] = (neg ? v.slice(1) : v).split(".");
+    producto *= BigInt(entero + dec);
+    escala += dec.length;
+    negativo = negativo !== neg;
+  }
+  let n: bigint;
+  if (escala > decimales) {
+    const div = 10n ** BigInt(escala - decimales);
+    n = (producto * 2n + div) / (2n * div);
+  } else {
+    n = producto * 10n ** BigInt(decimales - escala);
+  }
+  const digitos = n.toString().padStart(decimales + 1, "0");
+  const texto = decimales ? `${digitos.slice(0, -decimales)}.${digitos.slice(-decimales)}` : digitos;
+  return (negativo && n !== 0n ? "-" : "") + texto;
+}
+
 /** "1234.5" → "1.234,5". Formato argentino, sin pasar por number. */
 export function formatearNumero(texto: string): string {
   if (!DECIMAL.test(texto)) return texto;

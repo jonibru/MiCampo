@@ -73,7 +73,7 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
  * Encabezado de una pantalla sobre el fondo verde. Con `volver`, un enlace arriba para regresar (por ejemplo, a
  * Configurar). El contenido va después, en una o varias `.hoja` blancas.
  */
-export function Encabezado({ titulo, saludo, volver }: { titulo: string; saludo?: string; volver?: { a: string; texto: string } }) {
+export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: string; saludo?: string; detalle?: string; volver?: { a: string; texto: string } }) {
   return (
     <header className="pantalla__encabezado">
       {volver && (
@@ -83,6 +83,7 @@ export function Encabezado({ titulo, saludo, volver }: { titulo: string; saludo?
       )}
       {saludo && <div className="pantalla__saludo">{saludo}</div>}
       <h1>{titulo}</h1>
+      {detalle && <p className="pantalla__detalle">{detalle}</p>}
     </header>
   );
 }
