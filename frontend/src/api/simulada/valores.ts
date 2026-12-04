@@ -55,10 +55,10 @@ export function handlersValores(obtener: () => EstadoSim) {
           return invalido("Ese valor de referencia no existe.", `valores.${i}.concepto`);
         }
         // La moneda va solo en el pago por día: ARS por defecto, o USD (docs/api-panel.md).
-        if (clave !== "pago_dia_temporal" && v.moneda !== undefined && v.moneda !== null && v.moneda !== "USD") {
-          return invalido("Este valor va en US$.", `valores.${i}.moneda`);
-        }
-        const moneda = v.moneda === undefined || v.moneda === null ? "ARS" : v.moneda;
+        // Sin moneda (ausente, null o vacía) es pesos, igual que en los temporales de una labor.
+        const sinMoneda = v.moneda === undefined || v.moneda === null || v.moneda === "";
+        if (clave !== "pago_dia_temporal" && !sinMoneda && v.moneda !== "USD") return invalido("Este valor va en US$.", `valores.${i}.moneda`);
+        const moneda = sinMoneda ? "ARS" : v.moneda;
         if (clave === "pago_dia_temporal" && moneda !== "ARS" && moneda !== "USD") return invalido("Elegí la moneda del valor.", `valores.${i}.moneda`);
         if (v.valor === undefined || v.valor === null || (typeof v.valor === "string" && !v.valor.trim())) return invalido("Falta el valor.", campo);
         if (typeof v.valor !== "string") return invalido('El valor tiene que ir como texto, por ejemplo "12.5".', campo);

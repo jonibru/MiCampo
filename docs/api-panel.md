@@ -526,6 +526,7 @@ Si al anular el stock de un insumo queda negativo, el backend no avisa: la base 
 Textos y casos que el panel usa y que el backend debe copiar (los de la tabla de `revisar` más estos):
 
 - "La cantidad es demasiado chica." · "El importe tiene que ser un número." / "El importe no puede ser negativo." (`costo_real.importe`) · "Elegí si el importe es por ha o total." (`costo_real.por`) · "Elegí la moneda del importe." (`costo_real.moneda`) · "El tipo de cambio no se carga: se usa el actual." (`costo_real.tipo_cambio`).
+- Temporales sin pago dicho ni valor de referencia (RN-17, RF-27), aviso de `revisar`: "La labor queda con costo incompleto: falta el pago por día de referencia de los temporales.". El `pago_dia` dicho vuelve normalizado (punto y 4 decimales, como la referencia); sin pago dicho, la labor vuelve con `moneda` `USD` y `tipo_cambio` `null`, porque se costeó con la referencia ya en US$. Una `moneda` vacía cuenta como ausente (pesos), en labores y en valores.
 - Temporales: "Las personas tienen que ser un número entero más que cero." · "Los días tienen que ser un número más que cero." · "El pago por día tiene que ser un número, de 0 en adelante." · "Elegí la moneda del pago." (`temporales.moneda`) · "El tipo de cambio no se carga: se usa el actual." (`temporales.tipo_cambio`).
 - Productos: "Falta la unidad." · "El precio tiene que ser un número.".
 - Cerrar lote: `codigo` `sin_ciclo_abierto` y `labores_posteriores`. Se puede cerrar un ciclo en preparación (como `app.cerrar_lote`).

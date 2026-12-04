@@ -218,11 +218,11 @@ describe("permisos y aislamiento (RB-18)", () => {
     for (const a of rev.cuerpo.avisos as string[]) expect(a).not.toMatch(/US\$|\d+[.,]\d{2}\b/);
   });
 
-  it("encargado sin costos: los temporales de otra labor no traen el pago por hora (es un importe)", async () => {
-    const t = { personas: 2, dias: "1", horas_dia: "8", pago_hora: "7.5" };
+  it("encargado sin costos: los temporales de otra labor no traen pago, moneda, tipo de cambio ni costo (RB-18)", async () => {
+    const t = { personas: 2, dias: "1", pago_dia: "7500", moneda: "ARS" };
     await pedir(D, "/api/labores", { ...base, tipo: "carpida", temporales: t }, { "Idempotency-Key": "t1" });
     const li = await pedir(E, "/api/labores");
-    expect(claves(li.cuerpo)).not.toContain("pago_hora");
+    for (const k of ["pago_dia", "moneda", "tipo_cambio", "costo_usd"]) expect(claves(li.cuerpo)).not.toContain(k);
   });
 
   it("encargado: anula lo suyo, no lo ajeno; dueño anula lo ajeno; anular dos veces da 404", async () => {
@@ -302,7 +302,7 @@ describe("temporales por día y por persona (RN-17, RF-27)", () => {
   it("guardada: muestra lo dicho al dueño; al encargado sin costos solo personas y días (RB-18)", async () => {
     const g = await pedir(D, "/api/labores", { ...carpida, temporales: { personas: 3, dias: "2", pago_dia: "30000", moneda: "ARS" } }, { "Idempotency-Key": "temp-1" });
     expect(g.estado).toBe(201);
-    expect(g.cuerpo.temporales).toEqual({ personas: 3, dias: "2.00", pago_dia: "30000", moneda: "ARS", tipo_cambio: "1000.0000", costo_usd: "180.00" });
+    expect(g.cuerpo.temporales).toEqual({ personas: 3, dias: "2.00", pago_dia: "30000.0000", moneda: "ARS", tipo_cambio: "1000.0000", costo_usd: "180.00" });
     const lista = await pedir(E, `/api/labores?desde=${hoyS()}&hasta=${hoyS()}`, undefined, {}, "GET");
     const suya = lista.cuerpo.labores.find((l: { id: string }) => l.id === g.cuerpo.id);
     expect(suya.temporales).toEqual({ personas: 3, dias: "2.00" });

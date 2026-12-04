@@ -156,7 +156,8 @@ export function handlersLabores(obtener: () => EstadoSim) {
       const monedaPago = vacio(temp.moneda) ? "ARS" : temp.moneda;
       if (monedaPago !== "ARS" && monedaPago !== "USD") return invalido("Elegí la moneda del pago.", "temporales.moneda");
       if (!vacio(temp.tipo_cambio)) return invalido(NO_SE_CARGA_TC, "temporales.tipo_cambio");
-      const dicho = vacio(temp.pago_dia) ? null : (temp.pago_dia as string);
+      // Vuelve normalizado, con punto y 4 decimales, como el valor de referencia (los números viajan como texto con punto).
+      const dicho = vacio(temp.pago_dia) ? null : aTexto(aBig(temp.pago_dia as string, 4)!, 4);
       // Con el pago de referencia, el costo sale en US$ (el valor de referencia ya se pasó a US$ al cargarlo).
       const enPesos = dicho !== null && monedaPago === "ARS";
       temporales = {
