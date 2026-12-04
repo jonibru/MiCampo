@@ -10,7 +10,7 @@ describe("barra de abajo", () => {
   it("tiene Configurar, Inicio e Historial, en ese orden, y entra a Inicio", async () => {
     abrir("dueno", "/");
     expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
-    expect(screen.getByText("Hola, Juan Pérez")).toBeInTheDocument();
+    expect(screen.queryByText(/^Hola/)).not.toBeInTheDocument();
     expect(barra().getAllByRole("link").map((l) => l.textContent)).toEqual(["Configurar", "Inicio", "Historial"]);
     expect(barra().getByRole("link", { name: "Inicio" })).toHaveAttribute("aria-current", "page");
   });

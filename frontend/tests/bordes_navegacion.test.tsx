@@ -76,16 +76,30 @@ describe("Cargar datos → Labor", () => {
 });
 
 describe("pérdida de lo escrito", () => {
-  it.fails("una labor a medio cargar no se pierde sin aviso al elegir Cargar datos → Lluvia", async () => {
-    // A DECIDIR (sin requisito explícito): el botón flotante queda siempre visible sobre el formulario y descarta lo escrito.
-    const { usuario, atras } = abrirConHistoria("dueno", "/labores");
+  it("una labor a medio cargar pregunta antes de descartarse al elegir Cargar datos → Lluvia", async () => {
+    const { usuario } = abrir("dueno", "/labores");
     await usuario.click(await screen.findByRole("button", { name: "Cargar labor" }));
     await usuario.type(screen.getByLabelText("Hectáreas"), "12");
     await elegir(usuario, /^Lluvia/);
-    await screen.findByRole("heading", { name: "Lluvias" });
-    atras();
-    await screen.findByRole("heading", { name: "Labores" });
+    const pregunta = screen.getByRole("dialog", { name: "¿Descartar una labor sin guardar?" });
+    await usuario.click(within(pregunta).getByRole("button", { name: "Seguir con una labor" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Hectáreas")).toHaveValue("12");
+
+    await elegir(usuario, /^Lluvia/);
+    await usuario.click(screen.getByRole("button", { name: "Descartar y cargar una lluvia" }));
+    expect(await screen.findByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
+  });
+
+  it("unos milímetros sin guardar preguntan antes de ir a Labor; sin nada escrito no pregunta", async () => {
+    const { usuario } = abrir("encargado", "/lluvias");
+    await usuario.type(await screen.findByLabelText("Milímetros"), "15");
+    await elegir(usuario, /^Labor/);
+    expect(screen.getByRole("dialog", { name: "¿Descartar una lluvia sin guardar?" })).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Seguir con una lluvia" }));
+    await usuario.clear(screen.getByLabelText("Milímetros"));
+    await elegir(usuario, /^Labor/);
+    expect(await screen.findByRole("form", { name: "Cargar labor" })).toBeInTheDocument();
   });
 
   it("los milímetros escritos siguen si se elige Cargar datos → Lluvia estando en Lluvias", async () => {

@@ -3,6 +3,7 @@ import { useAnularLluvia, useCargarLluvia, useLluvias, useRevisarLluvia } from "
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
+import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
 import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/numeros";
 
@@ -46,6 +47,7 @@ function FormLluvia({ alGuardar }: { alGuardar: () => void }) {
   const [fechaElegida, setFechaElegida] = useState<string | null>(null);
   const fecha = fechaElegida ?? hoyAr;
   const [mm, setMmTexto] = useState("");
+  useMarcarCarga("lluvia", mm.trim() !== "");
   const [errores, setErrores] = useState<Errores>({});
   const [avisos, setAvisos] = useState<{ datos: DatosLluvia; avisos: string[] } | null>(null);
   // Cada cambio en un campo invalida la revisión en curso o el aviso a la vista: lo que se guarda es lo que se ve.

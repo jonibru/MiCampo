@@ -10,6 +10,7 @@ import { Lluvias } from "./pantallas/Lluvias";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
+import { ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
 
 /** Barra de abajo (RF-43). `tambien`: rutas que dependen de esa sección y la dejan marcada. */
@@ -20,10 +21,12 @@ const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: str
 ];
 
 /** Lo que abre "Cargar datos". Compra se suma cuando exista su pantalla. */
-const CARGAS = [
-  { a: "/labores", estado: { nueva: true }, titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" as const },
-  { a: "/lluvias", estado: undefined, titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" as const },
+const CARGAS: { tipo: TipoCarga; a: string; estado?: object; titulo: string; detalle: string; icono: NombreIcono }[] = [
+  { tipo: "labor", a: "/labores", estado: { nueva: true }, titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" },
+  { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
 ];
+
+const NOMBRE_CARGA: Record<TipoCarga, string> = { labor: "una labor", lluvia: "una lluvia" };
 
 export function App() {
   const { haySesion } = useSesion();
@@ -73,6 +76,7 @@ function Marco() {
   useEffect(() => setCargando(false), [pathname]);
 
   return (
+    <ProveedorCargaEnCurso>
     <div className="app">
       <main className="contenido">
         <Outlet />
@@ -94,17 +98,41 @@ function Marco() {
       </nav>
       {cargando && <CargarDatos alCerrar={() => setCargando(false)} />}
     </div>
+    </ProveedorCargaEnCurso>
   );
 }
 
 function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
   const navegar = useNavigate();
+  const sinGuardar = useCargaSinGuardar();
+  // Elegir otra carga con una a medias pregunta antes de descartarla.
+  const [aDescartar, setADescartar] = useState<{ carga: (typeof CARGAS)[number]; perdida: TipoCarga } | null>(null);
+  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.a, { state: c.estado }); };
+
+  if (aDescartar) {
+    return (
+      <Dialogo titulo={`¿Descartar ${NOMBRE_CARGA[aDescartar.perdida]} sin guardar?`} alCerrar={alCerrar}>
+        <p style={{ marginTop: 0 }}>Tenés {NOMBRE_CARGA[aDescartar.perdida]} a medio cargar. Si seguís, se pierde lo escrito.</p>
+        <div className="menu">
+          <button type="button" className="boton boton--principal" onClick={alCerrar}>Seguir con {NOMBRE_CARGA[aDescartar.perdida]}</button>
+          <button type="button" className="boton boton--peligro" style={{ width: "100%" }} onClick={() => ir(aDescartar.carga)}>
+            Descartar y cargar {NOMBRE_CARGA[aDescartar.carga.tipo]}
+          </button>
+        </div>
+      </Dialogo>
+    );
+  }
+
   return (
     <Dialogo titulo="¿Qué querés cargar?" alCerrar={alCerrar}>
       <ul className="menu">
         {CARGAS.map((c) => (
           <li key={c.a}>
-            <button type="button" className="menu__opcion menu__opcion--claro" onClick={() => { alCerrar(); navegar(c.a, { state: c.estado }); }}>
+            <button type="button" className="menu__opcion menu__opcion--claro" onClick={() => {
+              const perdida = sinGuardar(c.tipo);
+              if (perdida) setADescartar({ carga: c, perdida });
+              else ir(c);
+            }}>
               <span className="menu__circulo"><Icono nombre={c.icono} tamano={24} /></span>
               <span className="menu__textos">
                 <span className="menu__titulo">{c.titulo}</span>

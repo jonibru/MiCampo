@@ -6,6 +6,7 @@ import type {
   CostoReal, DatosLabor, Equipo, InsumoCarga, Labor, ResultadoProducto, RevisionLabor, Temporales, UnidadInsumo,
 } from "../../api/tipos";
 import { Aviso, useUnaVez } from "../../ui/comunes";
+import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
@@ -75,6 +76,8 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
   const [fallo, setFallo] = useState<{ firma: string; errores: Errores; caso: string | null } | null>(null);
   const [revision, setRevision] = useState<{ firma: string; datos: DatosLabor; r: RevisionLabor } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
+  useMarcarCarga("labor", !!(loteId || fechaElegida || grupo || haEscrita || cultivoElegido || descripcion || contratado
+    || importe || personas || dias || horas || pago || insumos.length > 0));
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
   const lote = lotes.find((x) => x.lote.id === loteId)?.lote;

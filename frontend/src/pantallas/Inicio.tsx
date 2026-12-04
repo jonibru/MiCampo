@@ -36,7 +36,7 @@ export function Inicio() {
   const yo = useYo();
   return (
     <>
-      <Encabezado saludo={`Hola, ${yo.data?.usuario.nombre ?? ""}`} titulo={`${yo.data?.establecimiento.nombre ?? ""} hoy`} />
+      <Encabezado titulo={`${yo.data?.establecimiento.nombre ?? ""} hoy`} />
       <Accesos />
     </>
   );
