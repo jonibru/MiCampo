@@ -232,6 +232,10 @@ Solo el dueño: el encargado recibe 403 `sin_permiso` "Solo el dueño puede crea
 
 Cambia `nombre`, `ha_limpias` y/o `ha_monte` (solo los que se mandan; mismos errores que al crear). Las ha limpias se pueden corregir con el ciclo abierto: el cambio vale para el ciclo en curso y los siguientes, y los ciclos cerrados conservan las suyas (RN-12). Si el lote tiene labores en el ciclo abierto con más ha que las nuevas limpias, se rechaza: "Hay labores de 120 ha en este ciclo: no podés bajar las ha limpias a 100." (campo `ha_limpias`). Respuesta 200 con el lote. **Necesita una función nueva en la base** (ver "Para back"). Mover ha de monte a limpias por un desmonte (RF-02) es otra operación y no entra acá.
 
+### `POST /api/campos/{id}/archivar` y `/desarchivar` · propuesto
+
+Para un campo que ya no se trabaja pero tiene historial (RN-07, RN-09): se saca de las listas y de los formularios de labores, y sus cargas y costos quedan intactos. Solo el dueño. Respuesta 200 con el campo (`archivado: true`). `GET /api/campos` devuelve solo los activos; con `?archivados=1` devuelve también los archivados. Un campo con un ciclo abierto o en preparación no se archiva: "Cerrá los lotes de este campo antes de archivarlo." (`codigo` `ciclo_abierto`). **Necesita columna nueva en la base** (ver "Para back"). El campo del `GET` suma `"archivado": false`.
+
 ### `DELETE /api/campos/{id}` y `DELETE /api/lotes/{id}` · propuesto (RN-07)
 
 Borra un campo o un lote **solo si no está en uso**: un lote sin ciclos ni labores, un campo sin lotes. Respuesta 204. Si está en uso, 422 "Este lote ya tiene cargas: no se puede borrar." / "Este campo tiene lotes: no se puede borrar." (`codigo` `en_uso`). Es una de las pocas tablas donde el backend puede hacer DELETE. 404 "El campo no existe." / "El lote no existe.". El panel pide confirmación antes de borrar.
@@ -269,7 +273,7 @@ El valor vigente hoy de cada concepto; `null` si nunca se cargó.
 ```
 
 - `servicios`: un elemento por tipo de labor con costeo `por_ha` (las pulverizaciones, una por equipo); concepto `servicio_labor` o `pulverizacion` según el tipo. Usa `app.valor_referencia_vigente`.
-- Ver "Pendiente": si el encargado los ve.
+- Los ve también el encargado, aunque no tenga costos habilitados (HU-08: ve precios de referencia); solo el dueño los cambia.
 
 ### `POST /api/valores-referencia` · propuesto
 
@@ -511,6 +515,7 @@ Si al anular el stock de un insumo queda negativo, el backend no avisa: la base 
 ## Para back (base de datos)
 
 - `app.buscar_productos` no devuelve `cultivo_id`, `kg_por_bolsa` ni `semillas_por_bolsa`, ni excluye repuestos sin pedir categoría. Hace falta una migración nueva o que el backend complete esos datos con otra consulta.
+- Archivar campos: `campo` no tiene la marca. Hace falta una columna `archivado` (o `activo`), con permiso de actualización para el dueño, y que `listar` y los formularios la respeten.
 - `PATCH /api/lotes/{id}` con ha limpias: hoy `ciclo` no admite cambiar `ha_limpias` desde el backend. Hace falta una función en `app` que corrija las ha limpias del lote y las del ciclo abierto o en preparación en la misma transacción, validando contra las labores del ciclo.
 - RN-30: el dueño (o el encargado con costos) "puede cambiar el precio de su producto cuando quiera". Hoy solo existe `fijar_precio_pendiente`, para un precio pendiente; cambiar un precio ya fijado necesita una función nueva en la base. No entra en este contrato hasta que esté.
 
@@ -520,10 +525,11 @@ Si al anular el stock de un insumo queda negativo, el backend no avisa: la base 
 - Campos y lotes: los crea, edita y borra solo el dueño. Borrar solo si no están en uso (RN-07).
 - Precios de grano, flete y embolsado: Piloto 2 (son precios fijos en US$ cargados por el dueño).
 - Una labor o un cierre de lote con fecha futura se rechaza.
+- El encargado ve los valores de referencia aunque no tenga costos habilitados.
+- Las ha de monte se editan libres.
+- Los campos con historial se archivan (solo el dueño); borrar queda para lo que no tiene uso.
 - Reabrir un ciclo (RF-34, solo el dueño) no entra en esta tarea; con `ciclo_cerrado` el panel solo muestra el mensaje.
 
-## Pendiente: a decidir
+## Pendiente
 
-- **Valores de referencia para el encargado:** HU-08 dice que ve "precios de referencia". En Piloto 1 los valores son el precio de cada servicio por ha, el pago por hora y las horas por día de temporales; todos son costos. ¿Los ve un encargado con "sin costos"? Mientras no se decida, el panel se los oculta y los datos que necesita para cargar una labor (equipos, tipos) salen de `/api/configuracion`.
-- **Ha de monte:** ¿se editan libres, o solo bajan con un desmonte (RF-02)? Por ahora el contrato las deja editar.
-- **Campos que ya no se alquilan pero tienen historial:** el borrado rechaza lo que tiene cargas (RN-07, RN-09). ¿Hace falta "archivar" un campo para sacarlo de las listas? Es una mejora: solo se propone.
+- Ninguno por ahora.
