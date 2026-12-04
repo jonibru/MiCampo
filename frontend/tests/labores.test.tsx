@@ -175,6 +175,24 @@ describe("cargar una labor", () => {
     expect(laborNueva()).toMatchObject({ contratado: true, costo_real: { importe: "30000", por: "total", moneda: "ARS" }, costos: { costo_servicio_usd: "30.00" } });
   });
 
+  it("en pesos se puede decir otro tipo de cambio: queda como manual (RN-01, RN-16)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 2", "Fertilización");
+    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    expect(screen.queryByLabelText("Pesos por US$")).not.toBeInTheDocument();
+    await usuario.type(screen.getByLabelText("Costo"), "30000");
+    await usuario.click(screen.getByRole("button", { name: "Total" }));
+    await usuario.click(screen.getByRole("button", { name: "Pesos" }));
+    await usuario.type(screen.getByLabelText("Pesos por US$"), "1.500");
+    await guardar(usuario);
+    expect(await screen.findByText(/son miles/)).toBeInTheDocument();
+    await usuario.clear(screen.getByLabelText("Pesos por US$"));
+    await usuario.type(screen.getByLabelText("Pesos por US$"), "1500");
+    await guardar(usuario);
+    await screen.findByText("Listo: fertilización en Lote 2, 80 ha.");
+    expect(laborNueva()).toMatchObject({ costo_real: { moneda: "ARS", tipo_cambio: "1500" }, costos: { costo_servicio_usd: "20.00" } });
+  });
+
   it("el costo real sin 'contraté el servicio' no se ofrece; el backend igual lo rechaza", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");

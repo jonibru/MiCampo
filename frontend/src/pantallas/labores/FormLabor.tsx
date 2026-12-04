@@ -62,6 +62,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
   const [importe, setImporte] = useState("");
   const [por, setPor] = useState<"ha" | "total">("ha");
   const [moneda, setMoneda] = useState<"USD" | "ARS">("USD");
+  const [tipoCambio, setTipoCambio] = useState("");
   const [personas, setPersonas] = useState("");
   const [dias, setDias] = useState("");
   const [horas, setHoras] = useState("");
@@ -94,7 +95,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
   const antesDe = opcionesTipo.findIndex((o) => o.valor === "fertilizacion");
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
-  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, costeo, importe, por, moneda, personas, dias, horas, pago, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
+  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, costeo, importe, por, moneda, tipoCambio, personas, dias, horas, pago, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
   const setErrores = (e: Errores, c: string | null = null) => setFallo({ firma: firmaForm, errores: e, caso: c });
@@ -117,7 +118,16 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
     if (quiereCosto) {
       const i = numero(importe, "Escribí el importe, por ejemplo 12 o 12,5.");
       if ("error" in i) e["costo_real.importe"] = i.error;
-      else costoReal = { importe: i.ok, por, moneda, tipo_cambio: null };
+      else {
+        // En pesos se usa el tipo de cambio del día de la labor, salvo que se diga otro (RN-16, queda como manual).
+        let tc: string | null = null;
+        if (moneda === "ARS" && tipoCambio.trim()) {
+          const t = numero(tipoCambio, "Escribí cuántos pesos vale un dólar, por ejemplo 1200.");
+          if ("error" in t) e["costo_real.tipo_cambio"] = t.error;
+          else tc = t.ok;
+        }
+        if (!e["costo_real.tipo_cambio"]) costoReal = { importe: i.ok, por, moneda, tipo_cambio: tc };
+      }
     }
     if (temporalesTipo && costeo === "temporales") {
       const p = Number(personas.trim());
@@ -378,7 +388,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
           {contratado && (
             <CostoDicho
               importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda}
-              error={errores["costo_real.importe"]} ayuda="Opcional: si lo dejás vacío se usa el precio de referencia."
+              tipoCambio={tipoCambio} setTipoCambio={setTipoCambio} errorTc={errores["costo_real.tipo_cambio"]} error={errores["costo_real.importe"]} ayuda="Opcional: si lo dejás vacío se usa el precio de referencia."
             />
           )}
         </div>
@@ -406,7 +416,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
             </>
           )}
           {costeo === "costo" && (
-            <CostoDicho importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda} error={errores["costo_real.importe"]} />
+            <CostoDicho importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda} tipoCambio={tipoCambio} setTipoCambio={setTipoCambio} errorTc={errores["costo_real.tipo_cambio"]} error={errores["costo_real.importe"]} />
           )}
           {costeo === "ninguno" && <span className="suave">Queda con costo incompleto hasta que se cargue.</span>}
         </div>
@@ -450,11 +460,12 @@ interface PropsCosto {
   importe: string; setImporte: (t: string) => void;
   por: "ha" | "total"; setPor: (p: "ha" | "total") => void;
   moneda: "USD" | "ARS"; setMoneda: (m: "USD" | "ARS") => void;
+  tipoCambio: string; setTipoCambio: (t: string) => void; errorTc?: string;
   error?: string; ayuda?: string;
 }
 
 /** Costo real dicho: importe, por ha o total, en US$ o en pesos (RN-01, RF-10). */
-function CostoDicho({ importe, setImporte, por, setPor, moneda, setMoneda, error, ayuda }: PropsCosto) {
+function CostoDicho({ importe, setImporte, por, setPor, moneda, setMoneda, tipoCambio, setTipoCambio, errorTc, error, ayuda }: PropsCosto) {
   return (
     <>
       <Num id="costo-importe" etiqueta="Costo" valor={importe} poner={setImporte} error={error} ayuda={ayuda} />
@@ -464,6 +475,12 @@ function CostoDicho({ importe, setImporte, por, setPor, moneda, setMoneda, error
         <button type="button" className={`boton boton--chico${moneda === "USD" ? " boton--elegido" : ""}`} aria-pressed={moneda === "USD"} onClick={() => setMoneda("USD")}>US$</button>
         <button type="button" className={`boton boton--chico${moneda === "ARS" ? " boton--elegido" : ""}`} aria-pressed={moneda === "ARS"} onClick={() => setMoneda("ARS")}>Pesos</button>
       </div>
+      {moneda === "ARS" && (
+        <details open={!!errorTc}>
+          <summary>Usar otro tipo de cambio</summary>
+          <Num id="costo-tc" etiqueta="Pesos por US$" valor={tipoCambio} poner={setTipoCambio} error={errorTc} ayuda="Si no, el del día de la labor." />
+        </details>
+      )}
     </>
   );
 }
