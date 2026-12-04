@@ -65,7 +65,8 @@ function ConSesion() {
 }
 
 function Marco() {
-  const { pathname } = useLocation();
+  // La ruta acepta barra final y mayúsculas: la sección marcada también.
+  const pathname = useLocation().pathname.replace(/\/+$/, "").toLowerCase();
   const [cargando, setCargando] = useState(false);
   const bajando = useBajando();
   // Al cambiar de pantalla (por ejemplo, con el botón Atrás del celular) el menú de cargar no queda abierto.

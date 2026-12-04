@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAnularLabor, useLabores } from "../api/labores";
 import type { Labor } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
@@ -13,10 +13,19 @@ import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 // cargar (RN-35). Cerrar un lote (RF-34) está en la pantalla de campos.
 
 export function Labores() {
-  // "Cargar datos" → Labor llega con el formulario abierto.
-  const desdeCargar = (useLocation().state as { nueva?: boolean } | null)?.nueva === true;
-  const [abierto, setAbierto] = useState(desdeCargar);
+  const [abierto, setAbierto] = useState(false);
   const [listo, setListo] = useState<string | null>(null);
+  // "Cargar datos" → Labor abre el formulario, también si ya se está en Labores. La marca se borra del historial
+  // enseguida, para que Atrás o recargar la página no lo vuelvan a abrir.
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const pideNueva = (ubicacion.state as { nueva?: boolean } | null)?.nueva === true;
+  useEffect(() => {
+    if (!pideNueva) return;
+    setListo(null);
+    setAbierto(true);
+    navegar(ubicacion.pathname, { replace: true, state: null });
+  }, [pideNueva, ubicacion.key, ubicacion.pathname, navegar]);
   const [aAnular, setAAnular] = useState<Labor | null>(null);
   const consulta = useLabores();
 
