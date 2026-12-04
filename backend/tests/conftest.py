@@ -41,3 +41,34 @@ def app(app_url):
     with psycopg.connect(app_url) as c:
         yield c
         c.rollback()
+
+
+@pytest.fixture(scope="module")
+def catalogo_limpio(admin):
+    """El catálogo es global y las conexiones de los tests de operaciones y API confirman: al terminar el módulo se
+    borran los productos de catálogo que creó (y se desvinculan sus copias), para que los tests del catálogo
+    (tests/db) lo encuentren como lo dejaron las migraciones."""
+    antes = {f[0] for f in admin.execute("select id from catalogo_producto").fetchall()}
+    yield
+    nuevos = [f[0] for f in admin.execute("select id from catalogo_producto").fetchall() if f[0] not in antes]
+    if nuevos:
+        admin.execute("update producto set catalogo_id = null where catalogo_id = any(%s)", (nuevos,))
+        admin.execute("delete from catalogo_producto where id = any(%s)", (nuevos,))
+
+
+@pytest.fixture
+def dolar_actual(admin):
+    """Fija el tipo de cambio actual (el último cargado, RN-16) durante el test: dolar_actual(1000) carga una
+    cotización con fecha lejana, que pasa a ser la última. Se borra al terminar."""
+    ids = []
+
+    def fijar(valor, fuente="automatico"):
+        ids.append(admin.execute(
+            "insert into tipo_cambio (fecha_hora, valor, fuente) "
+            "values ('2099-12-31 15:00-03'::timestamptz + %s * interval '1 minute', %s, %s) returning id",
+            (len(ids), valor, fuente)).fetchone()[0])
+        return valor
+
+    yield fijar
+    if ids:
+        admin.execute("delete from tipo_cambio where id = any(%s)", (ids,))

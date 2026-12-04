@@ -62,9 +62,9 @@ def insumo(app, m, lab, prod, dosis=None, unidad="l", cantidad=None):
                     "values (%s, %s, %s, %s, %s, %s) returning id", m["est"], lab, prod, dosis, cantidad, unidad)
 
 
-def carpida(app, m, lab, personas, dias, horas=None, pago=None):
-    app.execute("insert into carpida (establecimiento_id, labor_id, personas, dias, horas_dia, pago_hora) "
-                "values (%s, %s, %s, %s, %s, %s)", (m["est"], lab, personas, dias, horas, pago))
+def carpida(app, m, lab, personas, dias, pago=None):
+    app.execute("insert into carpida (establecimiento_id, labor_id, personas, dias, pago_dia) "
+                "values (%s, %s, %s, %s, %s)", (m["est"], lab, personas, dias, pago))
 
 
 def producto(app, m, nombre="Glifosato 48%", categoria="herbicida", unidad="l", precio=None, **extra):
@@ -119,24 +119,37 @@ class _Deshacer(Exception):
     pass
 
 
-def test_tipo_de_cambio_vigente_a_una_fecha_local(admin):
+def actual(conn):
+    """El tipo de cambio actual (el último cargado) y su fuente."""
+    return conn.execute("select valor, fuente from app.tipo_cambio_actual()").fetchone()
+
+
+def test_tipo_de_cambio_actual_es_el_ultimo_cargado_sin_mirar_la_fecha(admin):
+    """Decisión del 4/12/2026 (RN-16): toda carga usa el último cargado, aunque sea de otra fecha."""
     with pytest.raises(_Deshacer):  # al salir se deshace todo: no quedan cotizaciones para los demás tests
         with admin.transaction():
-            for fh, valor in (("2020-03-01 10:00-03", 80), ("2020-03-01 16:00-03", 81),
-                              ("2020-03-03 01:00+00", 83)):  # 02/03 22:00 en Buenos Aires
+            for fh, valor in (("2040-03-01 10:00-03", 80), ("2040-03-01 16:00-03", 81)):
                 admin.execute("insert into tipo_cambio (fecha_hora, valor, fuente) values (%s, %s, 'automatico')", (fh, valor))
             vigente = lambda f: uno(admin, "select valor from app.tipo_cambio_vigente(%s::date)", f)  # noqa: E731
-            assert vigente("2020-03-01") == 81           # la última del día
-            assert vigente("2020-03-02") == 83           # cargada el 02/03 hora argentina (03/03 en UTC)
-            assert vigente("2020-03-10") == 83           # sin cotización nueva, sigue la anterior
-            assert admin.execute("select * from app.tipo_cambio_vigente('2010-01-01')").fetchone() is None
+            assert actual(admin) == (81, "automatico")
+            assert vigente("2040-03-01") == vigente("2040-03-10") == vigente("2010-01-01") == 81
+            raise _Deshacer
+
+
+def test_sin_ninguna_cotizacion_no_hay_tipo_de_cambio(admin):
+    """Solo pasa antes de la primera descarga."""
+    with pytest.raises(_Deshacer):
+        with admin.transaction():
+            admin.execute("delete from tipo_cambio")
+            assert admin.execute("select * from app.tipo_cambio_actual()").fetchone() is None
+            assert admin.execute("select * from app.tipo_cambio_vigente(current_date)").fetchone() is None
             raise _Deshacer
 
 
 def test_el_backend_solo_lee_el_tipo_de_cambio(app, mundo, dolar):
     a = mundo["A"]
     ctx(app, a["dueno"], a["est"])
-    assert uno(app, "select valor from app.tipo_cambio_vigente('2026-11-20')") == 1050
+    assert actual(app) is not None
     falla(app, psycopg.errors.InsufficientPrivilege,
           "insert into tipo_cambio (fecha_hora, valor, fuente) values (now(), 1, 'manual')")
     falla(app, psycopg.errors.InsufficientPrivilege, "update tipo_cambio set valor = 1")
@@ -160,7 +173,7 @@ def test_el_valor_rige_desde_el_dia_en_que_se_carga(app, m):
     assert uno(app, "select vigente_desde from valor_referencia where id = %s", r) == hoy
     falla(app, psycopg.errors.InsufficientPrivilege,
           "insert into valor_referencia (establecimiento_id, concepto, valor, vigente_desde) "
-          "values (%s, 'pago_hora_temporal', 2, '2020-01-01')", m["est"])
+          "values (%s, 'pago_dia_temporal', 2, '2020-01-01')", m["est"])
 
 
 def test_un_cambio_crea_una_fila_nueva_y_no_pisa_la_anterior(app, m):
@@ -180,7 +193,7 @@ def test_valor_vigente_por_fecha_y_concepto(app, m, admin):
     ref_historico(admin, m, "servicio_labor", 35, "2026-11-15", "siembra")
     ref_historico(admin, m, "servicio_labor", 36, "2026-11-15", "siembra")   # corrección del mismo día: gana la última
     ref_historico(admin, m, "pulverizacion", 8, "2026-06-01", "pulverizacion_mosquito")
-    ref_historico(admin, m, "pago_hora_temporal", D("2.5"), "2026-06-01")
+    ref_historico(admin, m, "pago_dia_temporal", 20, "2026-06-01")
     ctx(app, m["dueno"], m["est"])
     siembra, mosquito = tipo(app, "siembra"), tipo(app, "pulverizacion_mosquito")
 
@@ -193,7 +206,7 @@ def test_valor_vigente_por_fecha_y_concepto(app, m, admin):
     assert vig("servicio_labor", "2026-11-15", siembra) == 36
     assert vig("pulverizacion", "2026-12-01", mosquito) == 8
     assert vig("pulverizacion", "2026-12-01", siembra) is None    # nunca se cargó
-    assert vig("pago_hora_temporal", "2026-12-01") == D("2.5")
+    assert vig("pago_dia_temporal", "2026-12-01") == 20
 
 
 def test_cada_concepto_lleva_su_clave(app, m):
@@ -203,14 +216,14 @@ def test_cada_concepto_lleva_su_clave(app, m):
     for concepto, tl, cu, camp in (("servicio_labor", None, None, None),       # falta el tipo de labor
                                    ("precio_grano", None, soja, None),          # falta la campaña
                                    ("flete", None, None, 2026),                 # falta el grano
-                                   ("pago_hora_temporal", siembra, None, None)):  # no lleva tipo de labor
+                                   ("pago_dia_temporal", siembra, None, None)):  # no lleva tipo de labor
         falla(app, psycopg.errors.CheckViolation, base + "values (%s, %s, %s, %s, %s, 1)",
               m["est"], concepto, tl, cu, camp)
     rechaza(app, "por equipo", base + "values (%s, 'servicio_labor', %s, null, null, 1)", m["est"], dron)
     rechaza(app, "por equipo", base + "values (%s, 'pulverizacion', %s, null, null, 1)", m["est"], siembra)
     rechaza(app, "temporales", base + "values (%s, 'servicio_labor', %s, null, null, 1)", m["est"], carpida_)
-    falla(app, psycopg.errors.CheckViolation,
-          base + "values (%s, 'horas_dia_temporal', null, null, null, 30)", m["est"])   # más de 24 h
+    for viejo in ("horas_dia_temporal", "pago_hora_temporal"):                    # ya no existen (4/12/2026)
+        falla(app, psycopg.errors.CheckViolation, base + "values (%s, %s, null, null, null, 8)", m["est"], viejo)
     app.execute(base + "values (%s, 'precio_grano', null, %s, 2026, 300)", (m["est"], soja))
 
 
@@ -224,7 +237,7 @@ def test_los_valores_de_referencia_no_cruzan_establecimientos(app, admin):
                tipo(app, "siembra")) == 0
     falla(app, psycopg.errors.InsufficientPrivilege,
           "insert into valor_referencia (establecimiento_id, concepto, valor) "
-          "values (%s, 'pago_hora_temporal', 1)", a["est"])
+          "values (%s, 'pago_dia_temporal', 1)", a["est"])
 
 
 # Tipos de labor (RN-11) -----------------------------------------------------------------------------
@@ -356,9 +369,11 @@ def test_las_hectareas_no_superan_las_limpias_del_ciclo(app, m):
     labor(app, m, "disco", "2026-09-01", ha=100)
     rechaza(app, "el lote tiene 100.00 ha limpias en este ciclo y la labor dice 100.50 ha",
             sql_labor() + ")", m["est"], m["lote"], "disco", "2026-09-02", D("100.5"))
-    # un desmonte posterior no cambia las ha del ciclo ya creado (RN-12)
+    # corregir las ha limpias del lote llega al ciclo abierto o en preparación (decisión del 4/12, RF-01, RN-12);
+    # los ciclos cerrados no cambian (ver test_lotes_dueno_ha.py)
     app.execute("update lote set ha_limpias = 120 where id = %s", (m["lote"],))
-    rechaza(app, "100.00 ha limpias", sql_labor() + ")", m["est"], m["lote"], "disco", "2026-09-03", 110)
+    labor(app, m, "disco", "2026-09-03", ha=110)
+    rechaza(app, "120.00 ha limpias", sql_labor() + ")", m["est"], m["lote"], "disco", "2026-09-04", 121)
 
 
 def test_el_backend_no_elige_el_ciclo_ni_los_costos(app, m):
@@ -428,20 +443,21 @@ def test_contratada_con_costo_real_por_ha_o_total(app, m):
           "values (%s, %s, (select id from tipo_labor where codigo = 'disco'), '2026-11-20', 10, true, 1, 1)", m["est"], m["lote"])
 
 
-def test_costo_en_pesos_con_el_dolar_vigente_o_el_dicho(app, m, dolar):
+def test_costo_en_pesos_con_el_dolar_actual(app, m, dolar):
+    """Toda labor en pesos va con el tipo de cambio actual, sea de la fecha que sea; no se dice (RN-16, 4/12/2026)."""
     ctx(app, m["dueno"], m["est"])
-    auto = labor(app, m, "disco", "2026-11-19", ha=50, contratado=True, moneda="ARS", costo_declarado=1_500_000)
-    f = fila(app, "labor", auto)
-    assert (f["tipo_cambio"], f["tipo_cambio_fuente"], f["costo_servicio_usd"]) == (1000, "automatico", 1500)
-    dicho = labor(app, m, "disco", "2026-11-19", ha=50, contratado=True, moneda="ARS", tipo_cambio=1200,
-                  precio_ha_declarado=36_000)
-    f = fila(app, "labor", dicho)
-    assert (f["tipo_cambio_fuente"], f["precio_servicio_ha_usd"], f["costo_servicio_usd"]) == ("manual", 30, 1500)
-    rechaza(app, "no hay tipo de cambio cargado para el 01/01/2010",
-            sql_labor(", contratado, moneda, costo_declarado") + ", true, 'ARS', 1000)",
-            m["est"], m["lote"], "disco", "2010-01-01", 10)
-    rechaza(app, "solo con importes en pesos", sql_labor(", tipo_cambio") + ", 1000)",
-            m["est"], m["lote"], "disco", "2026-11-19", 10)
+    tc, fuente = actual(app)
+    for fecha in ("2026-11-19", "2010-01-01"):
+        lab = labor(app, m, "disco", fecha, ha=50, contratado=True, moneda="ARS", costo_declarado=1_500_000)
+        f = fila(app, "labor", lab)
+        assert (f["tipo_cambio"], f["tipo_cambio_fuente"]) == (tc, fuente)
+        assert f["costo_servicio_usd"] == round(D(1_500_000) / tc, 2)
+    for extra in (", moneda, tipo_cambio) values (%s, %s, (select id from tipo_labor where codigo = 'disco'), "
+                  "'2026-11-19', 10, true, 'ARS', 1200)",
+                  ", tipo_cambio) values (%s, %s, (select id from tipo_labor where codigo = 'disco'), "
+                  "'2026-11-19', 10, true, 1000)"):
+        rechaza(app, "el tipo de cambio no se dice", "insert into labor (establecimiento_id, lote_id, tipo_labor_id, "
+                "fecha, ha, contratado" + extra, m["est"], m["lote"])
 
 
 def test_sin_valor_de_referencia_queda_costo_incompleto_y_se_completa_al_cargarlo(app, m):
@@ -643,24 +659,24 @@ def test_un_costo_incompleto_se_completa_aunque_el_ciclo_este_cerrado(app, m):
 
 def test_carpida_con_valores_de_referencia_o_dichos(app, m):
     ctx(app, m["dueno"], m["est"])
-    ref(app, m, "pago_hora_temporal", D("2.5"))
-    ref(app, m, "horas_dia_temporal", 8)
+    ref(app, m, "pago_dia_temporal", 20)
     c1 = labor(app, m, "carpida", ha=20)
     carpida(app, m, c1, personas=3, dias=2)
-    assert fila(app, "labor", c1)["costo_servicio_usd"] == 120           # 3 × 2 × 8 × 2,5
+    assert fila(app, "labor", c1)["costo_servicio_usd"] == 120           # 3 × 2 × 20
     c2 = labor(app, m, "carpida", ha=20)
-    carpida(app, m, c2, personas=3, dias=2, horas=10, pago=3)
-    assert fila(app, "labor", c2)["costo_servicio_usd"] == 180           # 3 × 2 × 10 × 3
+    carpida(app, m, c2, personas=3, dias=2, pago=30)
+    assert fila(app, "labor", c2)["costo_servicio_usd"] == 180           # 3 × 2 × 30
+    assert fila(app, "carpida", uno(app, "select id from carpida where labor_id = %s", c2))["costo_usd"] == 180
     falla(app, psycopg.errors.UniqueViolation,
           "insert into carpida (establecimiento_id, labor_id, personas, dias) values (%s, %s, 1, 1)", m["est"], c2)
 
 
 def test_carpida_pagada_en_pesos(app, m, dolar):
     ctx(app, m["dueno"], m["est"])
-    ref(app, m, "horas_dia_temporal", 8)
     c = labor(app, m, "carpida", "2026-11-19", ha=20, moneda="ARS")
-    carpida(app, m, c, personas=2, dias=1, pago=5000)                      # $5000 la hora con dólar a 1000
-    assert fila(app, "labor", c)["costo_servicio_usd"] == 80               # 2 × 1 × 8 × 5
+    carpida(app, m, c, personas=2, dias=1, pago=40000)                     # $40.000 el día, con el dólar actual
+    tc, _ = actual(app)
+    assert fila(app, "labor", c)["costo_servicio_usd"] == round(2 * round(D(40000) / tc, 4), 2)
 
 
 def test_los_temporales_van_solo_en_carpida_u_otra(app, m):
@@ -675,10 +691,10 @@ def test_otra_lleva_descripcion_y_se_costea_con_un_costo_o_con_temporales(app, m
     con_costo = labor(app, m, "otra", ha=10, descripcion="hacer canales", costo_declarado=200)
     assert fila(app, "labor", con_costo)["costo_servicio_usd"] == 200
     assert fila(app, "labor", con_costo)["costo_incompleto"] is False
-    rechaza(app, "no los dos", "insert into carpida (establecimiento_id, labor_id, personas, dias, horas_dia, pago_hora) "
-            "values (%s, %s, 1, 1, 8, 2)", m["est"], con_costo)
+    rechaza(app, "no los dos", "insert into carpida (establecimiento_id, labor_id, personas, dias, pago_dia) "
+            "values (%s, %s, 1, 1, 16)", m["est"], con_costo)
     con_temporales = labor(app, m, "otra", ha=10, descripcion="pisar algodón")
-    carpida(app, m, con_temporales, personas=2, dias=1, horas=5, pago=2)
+    carpida(app, m, con_temporales, personas=2, dias=1, pago=10)
     assert fila(app, "labor", con_temporales)["costo_servicio_usd"] == 20
     sin_nada = labor(app, m, "otra", ha=10, descripcion="juntar semillas")
     assert fila(app, "labor", sin_nada)["costo_incompleto"] is True
@@ -694,8 +710,8 @@ def test_carpida_u_otra_hecha_por_personal_propio_cuesta_cero(app, m):
     insumo(app, m, o, urea, dosis=10, unidad="kg")                         # sus insumos sí cuestan
     f = fila(app, "labor", o)
     assert (f["costo_servicio_usd"], f["costo_insumos_usd"], f["costo_total_usd"], f["costo_incompleto"]) == (0, 60, 60, False)
-    rechaza(app, "no lleva temporales", "insert into carpida (establecimiento_id, labor_id, personas, dias, horas_dia, pago_hora) "
-            "values (%s, %s, 1, 1, 8, 2)", m["est"], c)
+    rechaza(app, "no lleva temporales", "insert into carpida (establecimiento_id, labor_id, personas, dias, pago_dia) "
+            "values (%s, %s, 1, 1, 16)", m["est"], c)
 
 
 def test_personal_propio_solo_en_carpida_u_otra_y_sin_otro_costo(app, m):
@@ -723,11 +739,76 @@ def test_carpida_sin_valores_de_referencia_se_completa_al_cargarlos(app, m):
     c = labor(app, m, "carpida", ha=20)
     carpida(app, m, c, personas=3, dias=2)
     assert fila(app, "labor", c)["costo_incompleto"] is True
-    ref(app, m, "pago_hora_temporal", D("2.5"))
-    assert fila(app, "labor", c)["costo_incompleto"] is True               # faltan las horas por día
-    ref(app, m, "horas_dia_temporal", 8)
+    ref(app, m, "pago_dia_temporal", 20)
     f = fila(app, "labor", c)
     assert (f["costo_servicio_usd"], f["costo_incompleto"]) == (120, False)
+
+
+# Pago por día de referencia en pesos (RN-01, RN-16, RN-17; decisión del 4/12/2026) ----------------------------
+
+def ref_pesos(app, m, valor_ars):
+    return uno(app, "insert into valor_referencia (establecimiento_id, concepto, moneda, valor_ars) "
+                    "values (%s, 'pago_dia_temporal', 'ARS', %s) returning id", m["est"], valor_ars)
+
+
+def test_pago_por_dia_en_pesos_se_pasa_a_dolares_al_cargarlo(app, m, dolar):
+    ctx(app, m["dueno"], m["est"])
+    tc, fuente = app.execute("select valor, fuente from app.tipo_cambio_vigente(current_date)").fetchone()
+    v = fila(app, "valor_referencia", ref_pesos(app, m, 30000))
+    assert (v["moneda"], v["valor_ars"], v["tipo_cambio"], v["tipo_cambio_fuente"]) == ("ARS", 30000, tc, fuente)
+    assert v["valor"] == round(D(30000) / tc, 4)                           # en US$: lo que usan los costos
+    c = labor(app, m, "carpida", ha=20)
+    carpida(app, m, c, personas=3, dias=2)
+    assert fila(app, "labor", c)["costo_servicio_usd"] == round(6 * v["valor"], 2)
+
+
+def test_pago_por_dia_en_pesos_completa_las_carpidas_sin_pago(app, m, dolar):
+    ctx(app, m["dueno"], m["est"])
+    c = labor(app, m, "carpida", ha=20)
+    carpida(app, m, c, personas=2, dias=1)
+    assert fila(app, "labor", c)["costo_incompleto"] is True
+    v = fila(app, "valor_referencia", ref_pesos(app, m, 50000))
+    f = fila(app, "labor", c)
+    assert (f["costo_servicio_usd"], f["costo_incompleto"]) == (round(2 * v["valor"], 2), False)
+
+
+def test_valor_en_pesos_de_cualquier_fecha_usa_el_dolar_actual(admin, m, dolar):
+    v = uno(admin, "insert into valor_referencia (establecimiento_id, concepto, moneda, valor_ars, vigente_desde, "
+                   "creado_por) values (%s, 'pago_dia_temporal', 'ARS', 30000, '2000-01-01', %s) returning tipo_cambio",
+            m["est"], m["dueno"])
+    assert v == actual(admin)[0]
+
+
+def test_valor_en_pesos_sin_ninguna_cotizacion_no_se_guarda(admin, m):
+    """Solo antes de la primera descarga del tipo de cambio."""
+    with pytest.raises(_Deshacer):
+        with admin.transaction():
+            admin.execute("delete from tipo_cambio")
+            with pytest.raises(psycopg.errors.CheckViolation, match="no hay tipo de cambio cargado"):
+                with admin.transaction():
+                    admin.execute("insert into valor_referencia (establecimiento_id, concepto, moneda, valor_ars, "
+                                  "creado_por) values (%s, 'pago_dia_temporal', 'ARS', 30000, %s)",
+                                  (m["est"], m["dueno"]))
+            raise _Deshacer
+
+
+def test_solo_el_pago_por_dia_va_en_pesos(app, m, dolar):
+    ctx(app, m["dueno"], m["est"])
+    rechaza(app, "va en US\\$", "insert into valor_referencia (establecimiento_id, concepto, tipo_labor_id, moneda, "
+            "valor_ars) values (%s, 'servicio_labor', %s, 'ARS', 1000)", m["est"], tipo(app, "siembra"))
+    rechaza(app, "falta el valor en pesos", "insert into valor_referencia (establecimiento_id, concepto, moneda, "
+            "valor) values (%s, 'pago_dia_temporal', 'ARS', 30)", m["est"])
+    rechaza(app, "solo con moneda ARS", "insert into valor_referencia (establecimiento_id, concepto, valor, "
+            "valor_ars) values (%s, 'pago_dia_temporal', 30, 30000)", m["est"])
+
+
+def test_el_backend_no_elige_el_tipo_de_cambio_del_valor(app, m, dolar):
+    ctx(app, m["dueno"], m["est"])
+    for col in ("tipo_cambio", "tipo_cambio_fuente"):
+        falla(app, psycopg.errors.InsufficientPrivilege,
+              f"insert into valor_referencia (establecimiento_id, concepto, moneda, valor_ars, {col}) "
+              f"values (%s, 'pago_dia_temporal', 'ARS', 30000, %s)", m["est"],
+              2 if col == "tipo_cambio" else "manual")
 
 
 # Anulación (RN-09, HU-03) -----------------------------------------------------------------------------
@@ -814,7 +895,7 @@ def test_insumos_y_temporales_no_se_editan(app, m):
           "values (%s, %s, (select producto_id from labor_insumo where id = %s), 1, 'l', 0)", m["est"], lab, li)
     c = labor(app, m, "carpida")
     falla(app, psycopg.errors.InsufficientPrivilege,
-          "insert into carpida (establecimiento_id, labor_id, personas, dias, pago_hora_usd) values (%s, %s, 1, 1, 1)", m["est"], c)
+          "insert into carpida (establecimiento_id, labor_id, personas, dias, pago_dia_usd) values (%s, %s, 1, 1, 1)", m["est"], c)
 
 
 def test_el_backend_no_recalcula_costos_por_su_cuenta(admin):
@@ -831,7 +912,7 @@ def test_las_labores_no_cruzan_establecimientos(app, admin):
     glifo_a = producto(app, a, precio=4)
     lab_a = labor(app, a, "carpida")
     insumo(app, a, labor(app, a, "pulverizacion_mosquito"), glifo_a, dosis=1)
-    carpida(app, a, lab_a, 1, 1, 8, 2)
+    carpida(app, a, lab_a, 1, 1, 16)
     ctx(app, b["dueno"], b["est"])
     for tabla in ("labor", "labor_insumo", "carpida", "ciclo"):
         assert uno(app, f"select count(*) from {tabla}") == 0, tabla

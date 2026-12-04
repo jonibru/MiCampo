@@ -1,6 +1,6 @@
 """Controles de la última pasada (decisión del equipo del 2/12/2026).
 
-* Una labor con un tipo de cambio dicho de 0, negativo o NaN da un error claro (RN-01), no "division by zero".
+* Una labor con un tipo de cambio dicho da un error claro: desde el 4/12/2026 va siempre el actual (RN-16).
 * Los textos obligatorios no pueden ser solo blancos (tabulaciones, saltos de línea): modelo de un repuesto,
   rodado de una cubierta, descripción de la labor "otra" e id del mensaje en el canal.
 """
@@ -27,21 +27,14 @@ def labor(app, m, codigo, **extra):
     return uno(app, f"insert into labor ({', '.join(cols)}) values ({', '.join(['%s'] * len(vals))}) returning id", *vals)
 
 
-@pytest.mark.parametrize("tc", [0, -1000, D("NaN")])
-def test_labor_con_tipo_de_cambio_invalido_da_un_error_claro(app, m, tc):
+@pytest.mark.parametrize("tc", [0, -1000, D("NaN"), 1000])
+def test_labor_con_tipo_de_cambio_dicho_se_rechaza(app, m, tc):
+    """Desde el 4/12/2026 el tipo de cambio no se dice en una labor: va el actual (RN-16)."""
     ctx(app, m["dueno"], m["est"])
-    with pytest.raises(psycopg.errors.CheckViolation, match="tipo de cambio tiene que ser mayor que cero"):
-        with app.transaction():
-            labor(app, m, "disco", contratado=True, moneda="ARS", tipo_cambio=tc, precio_ha_declarado=30000)
-    with pytest.raises(psycopg.errors.CheckViolation, match="tipo de cambio tiene que ser mayor que cero"):
-        with app.transaction():
-            labor(app, m, "disco", contratado=True, moneda="ARS", tipo_cambio=tc, costo_declarado=300000)
-
-
-def test_labor_con_tipo_de_cambio_valido_sigue_andando(app, m):
-    ctx(app, m["dueno"], m["est"])
-    lab = labor(app, m, "disco", contratado=True, moneda="ARS", tipo_cambio=1000, precio_ha_declarado=30000)
-    assert uno(app, "select costo_servicio_usd from labor where id = %s", lab) == 300
+    for costo in ({"precio_ha_declarado": 30000}, {"costo_declarado": 300000}):
+        with pytest.raises(psycopg.errors.CheckViolation, match="el tipo de cambio no se dice: se usa el actual"):
+            with app.transaction():
+                labor(app, m, "disco", contratado=True, moneda="ARS", tipo_cambio=tc, **costo)
 
 
 @pytest.mark.parametrize("descripcion", ["\t", "\n\r ", None])

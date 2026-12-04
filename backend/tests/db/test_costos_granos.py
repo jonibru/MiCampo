@@ -352,11 +352,12 @@ def test_rn01_costo_en_pesos_con_el_dolar_del_dia_en_que_se_carga(app, g, dolar_
             12_340, 1234, "automatico", 10), tipo
 
 
-def test_rn01_costo_en_pesos_con_el_dolar_dicho_queda_manual(app, g, dolar_2024):
+def test_rn01_costo_en_pesos_no_lleva_tipo_de_cambio_dicho(app, g, dolar_2024):
+    """Desde el 4/12/2026 el tipo de cambio solo se dice en una venta (RN-16)."""
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    v = costo(app, a, tipo="viatico", mes="2024-03-01", moneda="ARS", monto=100_000, tipo_cambio=1000)
-    assert fila(app, "costo_general", v, "tipo_cambio, tipo_cambio_fuente, monto_usd") == (1000, "manual", 100)
+    rechaza_fila(app, psycopg.errors.CheckViolation, costo, app, a, tipo="viatico", mes="2024-03-01", moneda="ARS",
+                 monto=100_000, tipo_cambio=1000, match="el tipo de cambio no se dice")
     u = costo(app, a, mes="2024-03-01", monto=D("123.456"))  # en dólares, sin tipo de cambio
     assert fila(app, "costo_general", u, "moneda, tipo_cambio, tipo_cambio_fuente, monto_usd") == (
         "USD", None, None, D("123.46"))
@@ -561,21 +562,24 @@ def test_hu06_envio_del_bolson_a_un_acopio_con_camiones(app, g):
         "bolson", "acopio", a["acopio"], 3, 120)
 
 
-def test_rn01_flete_en_pesos_con_el_dolar_de_la_fecha(app, g, dolar_2024):
+def test_rn01_flete_en_pesos_con_el_dolar_actual(app, g, dolar_2024):
+    """El flete en pesos va con el tipo de cambio actual, sea cual sea la fecha; solo en una venta se puede decir
+    otro (RN-16, decisión del 4/12/2026)."""
     a = g["A"]
     ctx(app, a["dueno"], a["est"])
-    m = movimiento(app, a, "envio", fecha="2024-03-30", moneda="ARS", flete_camion=190_000)
+    m = movimiento(app, a, "envio", fecha="2024-03-30", moneda="ARS", flete_camion=123_400)
     assert fila(app, "movimiento_grano", m, "flete_camion, tipo_cambio, tipo_cambio_fuente, flete_camion_usd") == (
-        190_000, 950, "manual", 200)
-    m = movimiento(app, a, "venta", desde="bolson", camiones=2, fecha="2024-03-11", moneda="ARS", flete_camion=90_000)
-    assert fila(app, "movimiento_grano", m, "tipo_cambio, tipo_cambio_fuente, flete_camion_usd") == (900, "automatico", 100)
-    m = movimiento(app, a, "envio", moneda="ARS", flete_camion=100_000, tipo_cambio=1000)
-    assert fila(app, "movimiento_grano", m, "tipo_cambio_fuente, flete_camion_usd") == ("manual", 100)
-    # Sin flete dicho no hay pesos; sin pesos no hay tipo de cambio; sin cotización a la fecha, se rechaza.
+        123_400, 1234, "automatico", 100)
+    m = movimiento(app, a, "venta", desde="bolson", camiones=2, fecha="2024-03-11", moneda="ARS", flete_camion=246_800)
+    assert fila(app, "movimiento_grano", m, "tipo_cambio, tipo_cambio_fuente, flete_camion_usd") == (1234, "automatico", 200)
+    m = movimiento(app, a, "venta", desde="bolson", camiones=1, moneda="ARS", flete_camion=100_000, tipo_cambio=1000)
+    assert fila(app, "movimiento_grano", m, "tipo_cambio, tipo_cambio_fuente, flete_camion_usd") == (1000, "manual", 100)
+    # En un envío el tipo de cambio no se dice; sin flete dicho no hay pesos; sin pesos no hay tipo de cambio.
+    rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "envio", moneda="ARS", flete_camion=100_000,
+                 tipo_cambio=1000, match="el tipo de cambio no se dice")
     rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "envio", moneda="ARS")
-    rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "envio", flete_camion=100, tipo_cambio=1000)
-    rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "envio", fecha="2010-01-01", moneda="ARS",
-                 flete_camion=1, match="no hay tipo de cambio")
+    rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "venta", desde="bolson", camiones=1,
+                 flete_camion=100, tipo_cambio=1000, match="solo con importes en pesos")
     rechaza_fila(app, psycopg.errors.CheckViolation, movimiento, app, a, "ajuste", moneda="ARS", flete_camion=1)
 
 
