@@ -59,7 +59,11 @@ export function handlersValores(obtener: () => EstadoSim) {
         nuevos[clave] = valor;
       }
       // Todo o nada: recién ahora, con todos validados, se guarda.
-      for (const [clave, valor] of Object.entries(nuevos)) estado.valores[clave] = { valor, vigente_desde: estado.hoy };
+      for (const [clave, valor] of Object.entries(nuevos)) {
+        const antes = estado.valores[clave];
+        const anteriores = antes ? [...(antes.anteriores ?? []), { valor: antes.valor, vigente_desde: antes.vigente_desde }] : undefined;
+        estado.valores[clave] = { valor, vigente_desde: estado.hoy, ...(anteriores ? { anteriores } : {}) };
+      }
       return HttpResponse.json(valoresDe(estado));
     }),
   ];

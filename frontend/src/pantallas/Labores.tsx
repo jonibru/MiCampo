@@ -71,8 +71,11 @@ function ItemLabor({ labor: l, anular }: { labor: Labor; anular: () => void }) {
         )}
         {costos && (
           <div className="lista__secundario">
-            US$ {formatearSinCeros(costos.costo_total_usd)} · US$ {formatearSinCeros(costos.costo_total_ha_usd)} por ha
-            {costos.costo_incompleto && <> · <span className="etiqueta">Costo incompleto</span></>}
+            {/* Sin nada costeado todavía, un "US$ 0" se leería como costo real: solo se avisa que falta. */}
+            {!(costos.costo_incompleto && Number(costos.costo_total_usd) === 0) && (
+              <>US$ {formatearSinCeros(costos.costo_total_usd)} · US$ {formatearSinCeros(costos.costo_total_ha_usd)} por ha</>
+            )}
+            {costos.costo_incompleto && <>{Number(costos.costo_total_usd) === 0 ? "" : " · "}<span className="etiqueta">Costo incompleto</span></>}
           </div>
         )}
         <div className="lista__secundario">{l.creado_por.nombre ?? "otra persona"} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>

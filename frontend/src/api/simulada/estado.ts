@@ -103,6 +103,8 @@ export interface LaborSim {
 export interface ValorSim {
   valor: string;
   vigente_desde: string;
+  /** Valores anteriores, del más viejo al más nuevo: un cambio no pisa el historial (RN-29). */
+  anteriores?: { valor: string; vigente_desde: string }[];
 }
 
 /** Tablas globales: cultivos y tipos de labor (supabase/migrations). */
@@ -270,4 +272,12 @@ export function normalizarEscala(texto: string, escala: number): string | null {
   const digitos = cifras.toString().padStart(escala + 1, "0");
   const t = escala ? `${digitos.slice(0, -escala)}.${digitos.slice(-escala)}` : digitos;
   return (signo && cifras !== 0n ? "-" : "") + t;
+}
+
+/** El valor de referencia que regía en una fecha (RN-29): el último desde esa fecha o antes; si es anterior a todos, el primero. */
+export function valorA(estado: EstadoSim, clave: string, fecha: string): string | null {
+  const v = estado.valores[clave];
+  if (!v) return null;
+  const todos = [...(v.anteriores ?? []), { valor: v.valor, vigente_desde: v.vigente_desde }];
+  return (todos.filter((x) => x.vigente_desde <= fecha).at(-1) ?? todos[0]).valor;
 }

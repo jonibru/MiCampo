@@ -1,7 +1,7 @@
 // API simulada: productos y catálogo (docs/api-panel.md, "Productos y catálogo"). Mensajes del contrato.
 import { http, HttpResponse } from "msw";
 import type { CategoriaProducto, ResultadoProducto, UnidadProducto } from "../tipos";
-import { esObjeto, invalido, leerCuerpo, quienDe } from "./comun";
+import { esObjeto, invalido, leerCuerpo, quienDe, sinPermiso } from "./comun";
 import { aBig } from "./decimal";
 import { CULTIVOS, nuevoId, normalizarEscala, type CatalogoSim, type EstadoSim, type ProductoSim, type UsuarioSim } from "./estado";
 
@@ -77,7 +77,7 @@ export function handlersProductos(obtener: () => EstadoSim) {
       if (!esObjeto(c)) return invalido("El pedido no es válido.");
       if (typeof c.nombre !== "string" || !c.nombre.trim()) return invalido("Falta el nombre.", "nombre");
       const nombre = c.nombre.trim();
-      if (estado.productos.some((p) => p.nombre.toLowerCase() === nombre.toLowerCase())) return invalido("Ya hay un producto con ese nombre.", "nombre");
+      if (estado.productos.some((p) => normal(p.nombre) === normal(nombre))) return invalido("Ya hay un producto con ese nombre.", "nombre");
       if (!CATEGORIAS.includes(c.categoria as CategoriaProducto)) return invalido("Falta la categoría.", "categoria");
       if (!UNIDADES.includes(c.unidad as UnidadProducto)) return invalido("Falta la unidad.", "unidad");
       const categoria = c.categoria as CategoriaProducto;
@@ -93,6 +93,8 @@ export function handlersProductos(obtener: () => EstadoSim) {
       }
       let precio: string | null = null;
       if (c.precio_usd !== undefined && c.precio_usd !== null && c.precio_usd !== "") {
+        // RN-30: el precio lo fija quien ve los costos (el dueño, o el encargado con costos habilitados).
+        if (!veCostos(estado, u)) return sinPermiso("Solo quien ve los costos puede poner el precio de un producto.");
         const n = typeof c.precio_usd === "string" ? normalizarEscala(c.precio_usd, 4) : null;
         if (n === null) return invalido("El precio tiene que ser un número.", "precio_usd");
         if (n.startsWith("-")) return invalido("El precio no puede ser negativo.", "precio_usd");

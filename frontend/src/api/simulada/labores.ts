@@ -9,7 +9,7 @@ import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { aLote } from "./campos";
 import { veCostos, stockDe } from "./productos";
 import {
-  CULTIVOS, TIPOS_LABOR, nuevoId, type CatalogoSim, type CicloSim, type EstadoSim, type LaborSim, type LoteSim, type ProductoSim, type UsuarioSim,
+  CULTIVOS, TIPOS_LABOR, nuevoId, valorA, type CatalogoSim, type CicloSim, type EstadoSim, type LaborSim, type LoteSim, type ProductoSim, type UsuarioSim,
 } from "./estado";
 
 /** Tipo de cambio fijo de la simulada (ARS por US$), si la labor es en pesos y no dice otro. */
@@ -229,9 +229,9 @@ export function handlersLabores(obtener: () => EstadoSim) {
         servicio = realUsd;
         precioHa = mulDiv(realUsd, pot10(4), ha);
       } else {
-        const ref = estado.valores[`servicio:${tipo.codigo}`];
-        if (ref) {
-          precioHa = aBig(ref.valor, 4)!;
+        const ref = valorA(estado, `servicio:${tipo.codigo}`, fecha);
+        if (ref !== null) {
+          precioHa = aBig(ref, 4)!;
           servicio = mulDiv(precioHa, ha, pot10(4));
         } else {
           incompleto = true;
@@ -241,8 +241,8 @@ export function handlersLabores(obtener: () => EstadoSim) {
     } else if (personal) {
       servicio = 0n;
     } else if (temporales) {
-      const horas = temporales.horas_dia !== null ? aBig(temporales.horas_dia, 2) : estado.valores.horas_dia_temporal ? aBig(estado.valores.horas_dia_temporal.valor, 2) : null;
-      const pago = temporales.pago_hora !== null ? aBig(temporales.pago_hora, 4) : estado.valores.pago_hora_temporal ? aBig(estado.valores.pago_hora_temporal.valor, 4) : null;
+      const horas = temporales.horas_dia !== null ? aBig(temporales.horas_dia, 2) : valorA(estado, "horas_dia_temporal", fecha) !== null ? aBig(valorA(estado, "horas_dia_temporal", fecha)!, 2) : null;
+      const pago = temporales.pago_hora !== null ? aBig(temporales.pago_hora, 4) : valorA(estado, "pago_hora_temporal", fecha) !== null ? aBig(valorA(estado, "pago_hora_temporal", fecha)!, 4) : null;
       if (horas === null || pago === null) {
         incompleto = true;
         avisos.push("La labor queda con costo incompleto: faltan las horas por día o el pago por hora de referencia.");
@@ -321,7 +321,9 @@ export function handlersLabores(obtener: () => EstadoSim) {
     return {
       id: l.id, fecha: l.fecha, lote: { id: lote.id, nombre: lote.nombre, campo: campo.nombre }, ciclo,
       tipo: { codigo: tipo.codigo, nombre: tipo.nombre, equipo: tipo.equipo }, ha: l.ha, descripcion: l.descripcion,
-      contratado: l.contratado, personal_propio: l.personal_propio, temporales: l.temporales,
+      contratado: l.contratado, personal_propio: l.personal_propio,
+      // El pago por hora es un importe: no le llega a quien no ve costos (RB-18).
+      temporales: l.temporales && (ve ? l.temporales : { personas: l.temporales.personas, dias: l.temporales.dias, horas_dia: l.temporales.horas_dia }),
       insumos: l.insumos.map((i) => {
         const p = estado.productos.find((x) => x.id === i.producto_id)!;
         return {
@@ -377,12 +379,14 @@ export function handlersLabores(obtener: () => EstadoSim) {
       }
       lote.ciclo = ciclo;
       // Los productos del catálogo se copian al establecimiento al usarlos por primera vez (RF-03).
+      const copias = new Map<string, ProductoSim>();
       const lineas = ev.insumos.map((i) => {
-        let p = i.info.producto;
+        let p = i.info.producto ?? copias.get(i.info.catalogo!.id);
         if (!p) {
           const c = i.info.catalogo!;
           p = { id: nuevoId(), catalogo_id: c.id, nombre: c.nombre, categoria: c.categoria, unidad: c.unidad, cultivo_id: c.cultivo_id, kg_por_bolsa: c.kg_por_bolsa, semillas_por_bolsa: c.semillas_por_bolsa, precio: c.precio, stock: "0.000" };
           estado.productos.push(p);
+          copias.set(c.id, p);
         }
         return { producto_id: p.id, dosis_ha: i.dosis_ha, cantidad_producto: aTexto(i.cantidad, 3), precio_unitario: i.precio === null ? null : aTexto(i.precio, 4), costo: i.costo === null ? null : aTexto(i.costo, 2) };
       });

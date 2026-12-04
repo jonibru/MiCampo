@@ -251,7 +251,8 @@ export interface Labor {
   descripcion: string | null;
   contratado: boolean;
   personal_propio: boolean;
-  temporales: Temporales | null;
+  /** Sin el pago por hora si el rol no ve costos (RB-18). */
+  temporales: (Omit<Temporales, "pago_hora"> & { pago_hora?: string | null }) | null;
   insumos: {
     producto: { id: string; nombre: string; unidad: UnidadProducto };
     dosis_ha: string | null;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useConfiguracion } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
 import { useBuscarProductos, useCrearProducto } from "../../api/productos";
@@ -10,6 +10,11 @@ import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numer
 // Búsqueda de productos del catálogo y alta de uno nuevo (RF-03, HU-13, RN-30, RN-36).
 
 export const ETIQUETA_UNIDAD: Record<string, string> = { l: "l", kg: "kg", bolsa: "bolsas", unidad: "unidades", semilla: "semillas" };
+
+/** Enter dentro del buscador o del alta de un producto no envía el formulario de la labor que los contiene. */
+function sinEnviar(e: KeyboardEvent<HTMLElement>) {
+  if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
+}
 
 function useRetrasado(valor: string, ms = 250): string {
   const [v, setV] = useState(valor);
@@ -39,7 +44,7 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
   if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alCancelar={() => setNuevo(false)} />;
 
   return (
-    <div className="buscador">
+    <div className="buscador" onKeyDown={sinEnviar}>
       <div className="campo">
         <label htmlFor="buscar-producto">Buscar producto</label>
         <input id="buscar-producto" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" placeholder="Por ejemplo: glifosato" />
@@ -140,7 +145,7 @@ function ProductoNuevo({ nombreInicial, alCrear, alCancelar }: { nombreInicial: 
 
   const error = (k: string) => errores[k] && <span className="campo__error">{errores[k]}</span>;
   return (
-    <div className="tarjeta" role="group" aria-label="Producto nuevo">
+    <div className="tarjeta" role="group" aria-label="Producto nuevo" onKeyDown={sinEnviar}>
       <h3 style={{ marginTop: 0 }}>Producto nuevo</h3>
       {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
       <div className="campo">

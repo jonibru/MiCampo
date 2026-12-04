@@ -39,8 +39,8 @@ describe("cambiar valores", () => {
     await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
     expect(await screen.findByText("Listo: los valores nuevos rigen desde hoy.")).toBeInTheDocument();
     const { valores } = estadoSimulada();
-    expect(valores["servicio:siembra"]).toEqual({ valor: "48.5000", vigente_desde: HOY });
-    expect(valores["servicio:pulverizacion_dron"]).toEqual({ valor: "20.0000", vigente_desde: HOY });
+    expect(valores["servicio:siembra"]).toMatchObject({ valor: "48.5000", vigente_desde: HOY });
+    expect(valores["servicio:pulverizacion_dron"]).toMatchObject({ valor: "20.0000", vigente_desde: HOY });
     expect(valores["servicio:fertilizacion"].vigente_desde).not.toBe(HOY); // no se tocó
     expect(await screen.findByLabelText("Siembra")).toHaveValue("48,5");
   });
