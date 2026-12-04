@@ -162,12 +162,18 @@ describe("ciclos (RN-02)", () => {
     expect(r.estado).toBe(422);
   });
 
-  it.fails("labor el mismo día del cierre: no queda en dos ciclos a la vez (duda de diseño: ¿cuál ciclo?)", async () => {
+  // Decidido el 4/12/2026 (RN-02): una labor con la fecha del cierre va al ciclo siguiente.
+  it("labor el mismo día del cierre: va al ciclo nuevo, que empieza en preparación ese día", async () => {
     const h = hoyS();
     await pedir(D, "/api/lotes/lo-1/cerrar", { fecha: h });
     const r = await pedir(D, "/api/labores", { ...base, fecha: h });
-    // Hoy la simulada la acepta y abre un ciclo en preparación que empieza el día del cierre.
-    expect(r.estado).toBe(422);
+    expect(r.estado).toBe(201);
+    expect(r.cuerpo.ciclo).toMatchObject({ estado: "en_preparacion" });
+    const lote = estadoSimulada().lotes.find((l) => l.id === "lo-1")!;
+    expect(lote.cerrados).toHaveLength(1);
+    expect(lote.ciclo).toMatchObject({ estado: "en_preparacion", fecha_inicio: h });
+    expect(r.cuerpo.ciclo.id).toBe(lote.ciclo!.id);
+    expect(r.cuerpo.ciclo.id).not.toBe(lote.cerrados[0].id);
   });
 
   it("siembra sobre ciclo en preparación abre el ciclo; un ciclo con otro cultivo abierto pide cerrarlo", async () => {

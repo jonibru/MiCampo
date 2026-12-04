@@ -107,10 +107,11 @@ describe("bordes del formulario (panel)", () => {
     expect(estadoSimulada().labores).toHaveLength(2);
   });
 
-  it.fails("encargado sin costos: el formulario no le ofrece 'Costo dicho' ni 'Pago por hora' (duda de diseño RB-18)", async () => {
+  // Decidido el 4/12/2026: el encargado carga importes aunque no los vea (HU-08: "puedo cargar todo").
+  it("encargado sin costos: el formulario sí le ofrece cargar 'Costo dicho' (cargar sí, ver no)", async () => {
     const { usuario } = await abrirFormulario("encargado");
     await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
-    expect(screen.queryByRole("button", { name: "Costo dicho" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Costo dicho" })).toBeInTheDocument();
   });
 });
 
