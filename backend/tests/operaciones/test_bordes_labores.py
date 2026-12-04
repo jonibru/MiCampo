@@ -17,6 +17,8 @@ from micampo.operaciones import labores as lab
 from micampo.operaciones import productos as p
 from micampo.operaciones import valores as v
 
+pytestmark = pytest.mark.usefixtures("catalogo_limpio")
+
 HOY = date(2026, 12, 4)
 # Palabras que delatan un mensaje técnico o en inglés que llegó a la persona.
 _TECNICO = re.compile(r"\b(violates|constraint|null value|column|relation|syntax|overflow|division|numeric|"

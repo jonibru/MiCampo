@@ -21,6 +21,8 @@ from micampo.db import crear_pool
 from micampo.fechas import ZONA
 from micampo.panel.auth import VerificadorTokens
 
+pytestmark = pytest.mark.usefixtures("catalogo_limpio")
+
 _IMPORTE = re.compile(r"usd|precio|costo|pago|importe|tipo_cambio", re.I)
 _TECNICO = re.compile(r"\b(violates|constraint|null value|column|relation|syntax|overflow|division|numeric|"
                       r"invalid|error|exception|row|table|duplicate|permission|denied|psycopg|sql)\b", re.I)

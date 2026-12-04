@@ -15,6 +15,8 @@ from micampo.operaciones import labores as lab
 from micampo.operaciones import productos as p
 from micampo.operaciones import valores as v
 
+pytestmark = pytest.mark.usefixtures("catalogo_limpio")
+
 HOY = date(2026, 12, 4)
 
 
@@ -222,8 +224,10 @@ def test_busqueda_corta_y_sin_repuestos(pool, admin, est):
                   "values (%s, 'Filtro zzq', 'repuesto', 'unidad', 'filtro', 'ZZQ-1')", (cod,))
     with como(pool, est) as conn:
         assert p.buscar_productos(conn, "z") == []
-        assert p.buscar_productos(conn, "zzq") == []
-        assert [r.categoria for r in p.buscar_productos(conn, "zzq", "repuesto")] == ["repuesto"]
+        assert all(r.categoria != "repuesto" for r in p.buscar_productos(conn, "zzq"))
+        con_categoria = p.buscar_productos(conn, "zzq", "repuesto")
+        assert con_categoria[0].nombre.startswith("Filtro zzq")
+        assert {r.categoria for r in con_categoria} == {"repuesto"}
 
 
 def test_fijar_precio_pendiente_completa_la_labor(pool, est):

@@ -14,6 +14,8 @@ from micampo.db import crear_pool
 from micampo.fechas import ZONA
 from micampo.panel.auth import VerificadorTokens
 
+pytestmark = pytest.mark.usefixtures("catalogo_limpio")
+
 
 @pytest.fixture(scope="module")
 def pool(app_url):
