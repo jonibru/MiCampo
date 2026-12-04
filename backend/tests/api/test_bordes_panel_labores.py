@@ -137,7 +137,7 @@ def test_campo_raro_de_la_labor(cliente, est, campo, raro):
 @pytest.mark.parametrize("raro", _RAROS, ids=repr)
 @pytest.mark.parametrize("campo", ["importe", "por", "moneda", "tipo_cambio"])
 def test_costo_real_raro(cliente, est, campo, raro):
-    real = {"importe": "100", "por": "total", "moneda": "ARS", "tipo_cambio": "1000", campo: raro}
+    real = {"importe": "100", "por": "total", "moneda": "ARS", campo: raro}
     error_legible(cliente.post("/api/labores", json=labor(est, tipo="disco", contratado=True, costo_real=real),
                                headers=est["h_dueno"]))
 
@@ -145,7 +145,7 @@ def test_costo_real_raro(cliente, est, campo, raro):
 @pytest.mark.parametrize("raro", _RAROS + [10 ** 30, -3, 2.0], ids=repr)
 @pytest.mark.parametrize("campo", ["personas", "dias", "pago_dia", "moneda"])
 def test_temporales_raros(cliente, est, campo, raro):
-    t = {"personas": 2, "dias": "1", "pago_dia": "40", "tipo_cambio": "1", campo: raro}
+    t = {"personas": 2, "dias": "1", "pago_dia": "40", campo: raro}
     error_legible(cliente.post("/api/labores", json=labor(est, tipo="carpida", temporales=t),
                                headers=est["h_dueno"]))
 
@@ -185,12 +185,13 @@ def test_listar_con_parametros_raros(cliente, est, params):
 @pytest.mark.parametrize("cuerpo", [
     pytest.param({"insumos": "<prod>9999999999"}, id="dosis_por_ha_gigante"),
     pytest.param({"tipo": "carpida", "temporales": {"personas": 100000, "dias": "9999",
-                                                    "pago_dia": "9999999999", "tipo_cambio": "1"}}, id="temporales_gigantes"),
+                                                    "pago_dia": "9999999999"}}, id="temporales_gigantes"),
     pytest.param({"tipo": "disco", "contratado": True, "costo_real": {"importe": "9999999999", "por": "ha",
-                                                                      "moneda": "ARS", "tipo_cambio": "0.5"}},
+                                                                      "moneda": "ARS"}},
                  id="pesos_por_ha_con_dolar_chico"),
 ])
-def test_labor_que_desborda_una_columna(cliente, est, cuerpo):
+def test_labor_que_desborda_una_columna(cliente, est, dolar_actual, cuerpo):
+    dolar_actual("0.5")                                         # dólar chico: los pesos desbordan en US$
     if cuerpo.get("insumos"):
         prod = crear_producto(cliente, est)
         cuerpo = {"insumos": [{"producto_id": prod["producto_id"], "dosis_ha": cuerpo["insumos"][6:],
@@ -340,7 +341,8 @@ def test_reintento_despues_de_quitar_costos_no_muestra_importes(cliente, admin, 
 
 # RB-18: ningún importe para el encargado sin costos; con costos, sí ---------------------------------------------
 
-def _preparar_costos(cliente, catalogo, e):
+def _preparar_costos(cliente, catalogo, e, dolar_actual):
+    dolar_actual(1)                                             # pesos = dólares, para leer fácil
     prod = crear_producto(cliente, e)
     pendiente = crear_producto(cliente, e, "Pendiente rb18", precio=None)
     ok(cliente.post("/api/valores-referencia", json={"valores": [
@@ -352,14 +354,12 @@ def _preparar_costos(cliente, catalogo, e):
                {"producto_id": pendiente["producto_id"], "cantidad": "10", "unidad": "l"},
                {"catalogo_id": str(cat), "dosis_ha": "1", "unidad": "l"}]
     return [labor(e, insumos=insumos),
-            labor(e, tipo="disco", contratado=True, costo_real={"importe": "1000", "por": "total", "moneda": "ARS",
-                                                                "tipo_cambio": "1000"}),
-            labor(e, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_dia": "40",
-                                                       "tipo_cambio": "1"})]
+            labor(e, tipo="disco", contratado=True, costo_real={"importe": "1000", "por": "total", "moneda": "ARS"}),
+            labor(e, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_dia": "40"})]
 
 
-def test_encargado_sin_costos_no_recibe_ningun_importe(cliente, admin, catalogo, est):
-    cuerpos = _preparar_costos(cliente, catalogo, est)
+def test_encargado_sin_costos_no_recibe_ningun_importe(cliente, admin, catalogo, est, dolar_actual):
+    cuerpos = _preparar_costos(cliente, catalogo, est, dolar_actual)
     h = est["h_encargado"]
     for cuerpo in cuerpos:
         sin_importes(ok(cliente.post("/api/labores/revisar", json=cuerpo, headers=h)))
@@ -377,25 +377,24 @@ def test_encargado_sin_costos_no_recibe_ningun_importe(cliente, admin, catalogo,
     sin_importes(nuevo)
 
 
-def test_encargado_con_costos_los_recibe(cliente, admin, catalogo, est):
-    cuerpos = _preparar_costos(cliente, catalogo, est)
+def test_encargado_con_costos_los_recibe(cliente, admin, catalogo, est, dolar_actual):
+    cuerpos = _preparar_costos(cliente, catalogo, est, dolar_actual)
     admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
     h = est["h_encargado"]
     rev = ok(cliente.post("/api/labores/revisar", json=cuerpos[0], headers=h))
     assert rev["costos"]["costo_insumos_usd"] == "700.00"         # 100 l × 4 + 10 l sin precio + 50 l × 6
     assert rev["costos"]["costo_incompleto"] is True
     pesos = ok(cliente.post("/api/labores", json=cuerpos[1], headers=h), 201)
-    assert pesos["costo_real"] == {"importe": "1000.00", "por": "total", "moneda": "ARS",
-                                   "tipo_cambio": "1000.0000"}
-    assert pesos["costos"]["costo_total_usd"] == "1.00"
+    assert pesos["costo_real"] == {"importe": "1000.00", "por": "total", "moneda": "ARS", "tipo_cambio": "1.0000"}
+    assert pesos["costos"]["costo_total_usd"] == "1000.00"
     carpida = ok(cliente.post("/api/labores", json=cuerpos[2], headers=h), 201)
     assert carpida["temporales"]["pago_dia"] == "40.0000" and carpida["temporales"]["costo_usd"] == "80.00"
     busq = ok(cliente.get("/api/productos/buscar", params={"texto": "glifosato"}, headers=h))["resultados"][0]
     assert busq["precio_usd"] == "4.0000"
 
 
-def test_revisar_marca_el_producto_del_catalogo_sin_id(cliente, admin, catalogo, est):
-    cuerpos = _preparar_costos(cliente, catalogo, est)
+def test_revisar_marca_el_producto_del_catalogo_sin_id(cliente, admin, catalogo, est, dolar_actual):
+    cuerpos = _preparar_costos(cliente, catalogo, est, dolar_actual)
     rev = ok(cliente.post("/api/labores/revisar", json=cuerpos[0], headers=est["h_dueno"]))
     assert [i["producto"]["id"] is None for i in rev["insumos"]] == [False, False, True]
     assert rev["insumos"][2]["producto"]["catalogo_id"] is not None

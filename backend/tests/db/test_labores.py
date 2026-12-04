@@ -119,24 +119,37 @@ class _Deshacer(Exception):
     pass
 
 
-def test_tipo_de_cambio_vigente_a_una_fecha_local(admin):
+def actual(conn):
+    """El tipo de cambio actual (el último cargado) y su fuente."""
+    return conn.execute("select valor, fuente from app.tipo_cambio_actual()").fetchone()
+
+
+def test_tipo_de_cambio_actual_es_el_ultimo_cargado_sin_mirar_la_fecha(admin):
+    """Decisión del 4/12/2026 (RN-16): toda carga usa el último cargado, aunque sea de otra fecha."""
     with pytest.raises(_Deshacer):  # al salir se deshace todo: no quedan cotizaciones para los demás tests
         with admin.transaction():
-            for fh, valor in (("2020-03-01 10:00-03", 80), ("2020-03-01 16:00-03", 81),
-                              ("2020-03-03 01:00+00", 83)):  # 02/03 22:00 en Buenos Aires
+            for fh, valor in (("2040-03-01 10:00-03", 80), ("2040-03-01 16:00-03", 81)):
                 admin.execute("insert into tipo_cambio (fecha_hora, valor, fuente) values (%s, %s, 'automatico')", (fh, valor))
             vigente = lambda f: uno(admin, "select valor from app.tipo_cambio_vigente(%s::date)", f)  # noqa: E731
-            assert vigente("2020-03-01") == 81           # la última del día
-            assert vigente("2020-03-02") == 83           # cargada el 02/03 hora argentina (03/03 en UTC)
-            assert vigente("2020-03-10") == 83           # sin cotización nueva, sigue la anterior
-            assert admin.execute("select * from app.tipo_cambio_vigente('2010-01-01')").fetchone() is None
+            assert actual(admin) == (81, "automatico")
+            assert vigente("2040-03-01") == vigente("2040-03-10") == vigente("2010-01-01") == 81
+            raise _Deshacer
+
+
+def test_sin_ninguna_cotizacion_no_hay_tipo_de_cambio(admin):
+    """Solo pasa antes de la primera descarga."""
+    with pytest.raises(_Deshacer):
+        with admin.transaction():
+            admin.execute("delete from tipo_cambio")
+            assert admin.execute("select * from app.tipo_cambio_actual()").fetchone() is None
+            assert admin.execute("select * from app.tipo_cambio_vigente(current_date)").fetchone() is None
             raise _Deshacer
 
 
 def test_el_backend_solo_lee_el_tipo_de_cambio(app, mundo, dolar):
     a = mundo["A"]
     ctx(app, a["dueno"], a["est"])
-    assert uno(app, "select valor from app.tipo_cambio_vigente('2026-11-20')") == 1050
+    assert actual(app) is not None
     falla(app, psycopg.errors.InsufficientPrivilege,
           "insert into tipo_cambio (fecha_hora, valor, fuente) values (now(), 1, 'manual')")
     falla(app, psycopg.errors.InsufficientPrivilege, "update tipo_cambio set valor = 1")
@@ -430,20 +443,21 @@ def test_contratada_con_costo_real_por_ha_o_total(app, m):
           "values (%s, %s, (select id from tipo_labor where codigo = 'disco'), '2026-11-20', 10, true, 1, 1)", m["est"], m["lote"])
 
 
-def test_costo_en_pesos_con_el_dolar_vigente_o_el_dicho(app, m, dolar):
+def test_costo_en_pesos_con_el_dolar_actual(app, m, dolar):
+    """Toda labor en pesos va con el tipo de cambio actual, sea de la fecha que sea; no se dice (RN-16, 4/12/2026)."""
     ctx(app, m["dueno"], m["est"])
-    auto = labor(app, m, "disco", "2026-11-19", ha=50, contratado=True, moneda="ARS", costo_declarado=1_500_000)
-    f = fila(app, "labor", auto)
-    assert (f["tipo_cambio"], f["tipo_cambio_fuente"], f["costo_servicio_usd"]) == (1000, "automatico", 1500)
-    dicho = labor(app, m, "disco", "2026-11-19", ha=50, contratado=True, moneda="ARS", tipo_cambio=1200,
-                  precio_ha_declarado=36_000)
-    f = fila(app, "labor", dicho)
-    assert (f["tipo_cambio_fuente"], f["precio_servicio_ha_usd"], f["costo_servicio_usd"]) == ("manual", 30, 1500)
-    rechaza(app, "no hay tipo de cambio cargado para el 01/01/2010",
-            sql_labor(", contratado, moneda, costo_declarado") + ", true, 'ARS', 1000)",
-            m["est"], m["lote"], "disco", "2010-01-01", 10)
-    rechaza(app, "solo con importes en pesos", sql_labor(", tipo_cambio") + ", 1000)",
-            m["est"], m["lote"], "disco", "2026-11-19", 10)
+    tc, fuente = actual(app)
+    for fecha in ("2026-11-19", "2010-01-01"):
+        lab = labor(app, m, "disco", fecha, ha=50, contratado=True, moneda="ARS", costo_declarado=1_500_000)
+        f = fila(app, "labor", lab)
+        assert (f["tipo_cambio"], f["tipo_cambio_fuente"]) == (tc, fuente)
+        assert f["costo_servicio_usd"] == round(D(1_500_000) / tc, 2)
+    for extra in (", moneda, tipo_cambio) values (%s, %s, (select id from tipo_labor where codigo = 'disco'), "
+                  "'2026-11-19', 10, true, 'ARS', 1200)",
+                  ", tipo_cambio) values (%s, %s, (select id from tipo_labor where codigo = 'disco'), "
+                  "'2026-11-19', 10, true, 1000)"):
+        rechaza(app, "el tipo de cambio no se dice", "insert into labor (establecimiento_id, lote_id, tipo_labor_id, "
+                "fecha, ha, contratado" + extra, m["est"], m["lote"])
 
 
 def test_sin_valor_de_referencia_queda_costo_incompleto_y_se_completa_al_cargarlo(app, m):
@@ -660,8 +674,9 @@ def test_carpida_con_valores_de_referencia_o_dichos(app, m):
 def test_carpida_pagada_en_pesos(app, m, dolar):
     ctx(app, m["dueno"], m["est"])
     c = labor(app, m, "carpida", "2026-11-19", ha=20, moneda="ARS")
-    carpida(app, m, c, personas=2, dias=1, pago=40000)                     # $40.000 el día con dólar a 1000
-    assert fila(app, "labor", c)["costo_servicio_usd"] == 80               # 2 × 1 × 40
+    carpida(app, m, c, personas=2, dias=1, pago=40000)                     # $40.000 el día, con el dólar actual
+    tc, _ = actual(app)
+    assert fila(app, "labor", c)["costo_servicio_usd"] == round(2 * round(D(40000) / tc, 4), 2)
 
 
 def test_los_temporales_van_solo_en_carpida_u_otra(app, m):
@@ -757,12 +772,24 @@ def test_pago_por_dia_en_pesos_completa_las_carpidas_sin_pago(app, m, dolar):
     assert (f["costo_servicio_usd"], f["costo_incompleto"]) == (round(2 * v["valor"], 2), False)
 
 
-def test_valor_en_pesos_sin_tipo_de_cambio_no_se_guarda(admin, m):
-    """La única forma: un valor que rige antes de la primera cotización (el backend no elige la fecha)."""
-    with pytest.raises(psycopg.errors.CheckViolation, match="no hay tipo de cambio cargado para el 01/01/2000"):
-        admin.execute("insert into valor_referencia (establecimiento_id, concepto, moneda, valor_ars, vigente_desde, "
-                      "creado_por) values (%s, 'pago_dia_temporal', 'ARS', 30000, '2000-01-01', %s)",
-                      (m["est"], m["dueno"]))
+def test_valor_en_pesos_de_cualquier_fecha_usa_el_dolar_actual(admin, m, dolar):
+    v = uno(admin, "insert into valor_referencia (establecimiento_id, concepto, moneda, valor_ars, vigente_desde, "
+                   "creado_por) values (%s, 'pago_dia_temporal', 'ARS', 30000, '2000-01-01', %s) returning tipo_cambio",
+            m["est"], m["dueno"])
+    assert v == actual(admin)[0]
+
+
+def test_valor_en_pesos_sin_ninguna_cotizacion_no_se_guarda(admin, m):
+    """Solo antes de la primera descarga del tipo de cambio."""
+    with pytest.raises(_Deshacer):
+        with admin.transaction():
+            admin.execute("delete from tipo_cambio")
+            with pytest.raises(psycopg.errors.CheckViolation, match="no hay tipo de cambio cargado"):
+                with admin.transaction():
+                    admin.execute("insert into valor_referencia (establecimiento_id, concepto, moneda, valor_ars, "
+                                  "creado_por) values (%s, 'pago_dia_temporal', 'ARS', 30000, %s)",
+                                  (m["est"], m["dueno"]))
+            raise _Deshacer
 
 
 def test_solo_el_pago_por_dia_va_en_pesos(app, m, dolar):

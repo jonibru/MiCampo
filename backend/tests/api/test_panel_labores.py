@@ -227,14 +227,11 @@ def test_mensajes_de_ha_del_lote(cliente, est):
         assert (r.json()["mensaje"], r.json()["campo"]) == (mensaje, "ha_limpias")
 
 
-def test_temporales_en_pesos(cliente, est):
-    """RN-01: pago por día en pesos (por defecto), costo guardado en US$; sin tipo de cambio del día, se pide."""
+def test_temporales_en_pesos(cliente, est, dolar_actual):
+    """RN-01: pago por día en pesos (por defecto), costo guardado en US$ con el tipo de cambio actual (RN-16)."""
+    dolar_actual(1000)
     temporales = {"personas": 2, "dias": "1", "pago_dia": "40000"}
-    r = cliente.post("/api/labores/revisar", json=labor(est, tipo="carpida", temporales=temporales),
-                     headers=est["h_dueno"])
-    assert r.status_code == 422 and "No hay tipo de cambio cargado" in r.json()["mensaje"]
-    guardada = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida",
-                                                          temporales={**temporales, "tipo_cambio": "1000"}),
+    guardada = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", temporales=temporales),
                                headers=est["h_dueno"]), 201)
     assert guardada["temporales"] == {"personas": 2, "dias": "1.00", "pago_dia": "40000.0000",
                                       "moneda": "ARS", "tipo_cambio": "1000.0000", "costo_usd": "80.00"}
@@ -245,12 +242,13 @@ def test_temporales_en_pesos(cliente, est):
     assert guardada["costo_real"] is None
 
 
-def test_revisar_devuelve_la_confirmacion_completa(cliente, est):
+def test_revisar_devuelve_la_confirmacion_completa(cliente, est, dolar_actual):
     """La confirmación sale entera del backend (decisión del 4/12/2026): temporales, personal propio, descripción y
     costo real, además de lo de siempre."""
+    dolar_actual(1000)
     rev = ok(cliente.post("/api/labores/revisar", json=labor(
         est, tipo="carpida", descripcion=None,
-        temporales={"personas": 2, "dias": "1", "pago_dia": "40000", "tipo_cambio": "1000"}),
+        temporales={"personas": 2, "dias": "1", "pago_dia": "40000"}),
         headers=est["h_dueno"]))
     assert rev["temporales"]["personas"] == 2 and rev["temporales"]["costo_usd"] == "80.00"
     assert rev["personal_propio"] is False and rev["descripcion"] is None and rev["costo_real"] is None
@@ -262,7 +260,7 @@ def test_revisar_devuelve_la_confirmacion_completa(cliente, est):
                                                                   personal_propio=True), headers=est["h_dueno"]))
     assert propio["personal_propio"] is True and propio["descripcion"] == "Reparar alambrado"
     sin = ok(cliente.post("/api/labores/revisar", json=labor(
-        est, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_dia": "40000", "tipo_cambio": "1000"}),
+        est, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_dia": "40000"}),
         headers=est["h_encargado"]))                       # RB-18: sin importes
     assert "costos" not in sin and "costo_real" not in sin
     assert sin["temporales"] == {"personas": 2, "dias": "1.00"}
@@ -276,9 +274,9 @@ def test_revisar_devuelve_la_confirmacion_completa(cliente, est):
     ({"costo_real": {"importe": "-1", "por": "ha", "moneda": "USD"}}, "costo_real.importe",
      "El importe no puede ser negativo."),
     ({"costo_real": {"importe": "5", "por": "ha", "moneda": "USD", "tipo_cambio": "1000"}}, "costo_real.tipo_cambio",
-     "El tipo de cambio va solo con importes en pesos."),
+     "El tipo de cambio no se carga: se usa el actual."),
     ({"costo_real": {"importe": "5", "por": "ha", "moneda": "ARS", "tipo_cambio": "0"}}, "costo_real.tipo_cambio",
-     "El tipo de cambio tiene que ser mayor que cero."),
+     "El tipo de cambio no se carga: se usa el actual."),
     ({"temporales": {"personas": 0, "dias": "1"}}, "temporales.personas",
      "Las personas tienen que ser un número entero más que cero."),
     ({"temporales": {"personas": 1, "dias": "0"}}, "temporales.dias", "Los días tienen que ser un número más que cero."),
@@ -287,9 +285,9 @@ def test_revisar_devuelve_la_confirmacion_completa(cliente, est):
     ({"temporales": {"personas": 1, "dias": "1", "pago_dia": "10", "moneda": "EUR"}}, "temporales.moneda",
      "Elegí la moneda del pago."),
     ({"temporales": {"personas": 1, "dias": "1", "pago_dia": "10", "moneda": "USD", "tipo_cambio": "1000"}},
-     "temporales.tipo_cambio", "El tipo de cambio va solo con importes en pesos."),
-    ({"temporales": {"personas": 1, "dias": "1", "tipo_cambio": "1000"}}, "temporales.tipo_cambio",
-     "El tipo de cambio va solo con importes en pesos."),
+     "temporales.tipo_cambio", "El tipo de cambio no se carga: se usa el actual."),
+    ({"temporales": {"personas": 1, "dias": "1", "pago_dia": "40000", "tipo_cambio": "1000"}},
+     "temporales.tipo_cambio", "El tipo de cambio no se carga: se usa el actual."),
 ])
 def test_mensajes_del_contrato(cliente, est, cuerpo, campo, mensaje):
     tipo = "carpida" if "temporales" in cuerpo else "disco"

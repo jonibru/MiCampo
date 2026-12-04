@@ -1,26 +1,25 @@
 """Tipo de cambio: descarga automática y carga a mano (RF-21, RN-16, RN-01).
 
-Es el dólar divisa (mayorista), uno solo para todos los establecimientos. Las compras y labores en pesos toman el
-último cargado hasta su fecha (app.tipo_cambio_vigente): un fin de semana o un feriado usan el del último día hábil.
+Es el dólar divisa (mayorista), uno solo para todos los establecimientos. Toda carga en pesos usa el tipo de
+cambio actual: el último cargado (app.tipo_cambio_actual), sea cual sea la fecha de la carga. Solo en la venta se
+puede elegir otro.
 
 Fuente: la cotización del dólar que publica el BCRA (api.bcra.gob.ar, estadísticas cambiarias), una por día hábil,
 sin clave. Queda detrás de `Fuente`, así se puede cambiar sin tocar el resto.
 
 Uso (desde la carpeta backend):
-    python -m micampo.tipo_cambio                    # descarga las cotizaciones de los últimos días que falten
-    python -m micampo.tipo_cambio --desde 2026-07-01 # trae el histórico desde esa fecha
-    python -m micampo.tipo_cambio --manual 1625,50   # carga una a mano (rige desde ahora, fuente "manual")
+    python -m micampo.tipo_cambio                    # trae la última cotización oficial
+    python -m micampo.tipo_cambio --manual 1625,50   # carga una a mano (es la actual desde ahora, fuente "manual")
 
-Se corre 2 veces por día como tarea programada (ver README). La conexión sale de DATABASE_ADMIN_URL (por
-defecto, el Supabase local): el backend (micampo_app) solo puede leer el tipo de cambio.
+Se corre 5 minutos después de que abre el mercado y 5 antes de que cierre (ver README). La conexión sale de
+DATABASE_ADMIN_URL (por defecto, el Supabase local): el backend (micampo_app) solo puede leer el tipo de cambio.
 
 Reglas:
-  * Cada cotización del BCRA se guarda con la fecha de su día a las 15 h (cierre del mayorista). Volver a
-    descargar el mismo día no la duplica: correrla 2 veces por día es seguro.
-  * En cada corrida se miran los últimos días (no solo hoy), así un día en que falló se completa en la siguiente.
-  * Una cotización a mano rige desde el momento en que se carga. Si después llega la del BCRA de ese mismo día con
-    hora posterior, rige la del BCRA.
-  * Todo o nada: si la fuente devuelve algo que no es una cotización válida, no se carga ninguna.
+  * Se guarda solo la última cotización publicada, con la fecha de su día a las 15 h (cierre del mayorista). Si
+    ya estaba, no se duplica: correrla de más es seguro.
+  * Se piden los últimos días, no solo hoy: un lunes o después de un feriado, la última es la del día hábil anterior.
+  * Una cotización a mano es la actual desde que se carga, hasta que llega una del BCRA de un día posterior.
+  * Si la fuente devuelve algo que no es una cotización válida, no se carga nada.
 """
 from __future__ import annotations
 
@@ -108,32 +107,31 @@ class FuenteBCRA:
         return leer_respuesta_bcra(cuerpo)
 
 
+class SinCotizacion(Exception):
+    """La fuente no trajo ninguna cotización en los últimos días."""
+
+
 @dataclass
 class Resultado:
-    cargadas: list[tuple[date, Decimal]]
-    ya_estaban: int
+    fecha: date
+    valor: Decimal
+    nueva: bool  # False: ya estaba cargada
 
 
-def actualizar(conn: psycopg.Connection, fuente: Fuente, hoy: date,
-               desde: date | None = None) -> Resultado:
-    """Descarga y guarda las cotizaciones que falten, en una sola transacción."""
-    desde = desde or hoy - timedelta(days=DIAS_HACIA_ATRAS)
-    if desde > hoy:
-        raise ValueError("la fecha desde no puede ser posterior a hoy")
-    cotizaciones = sorted((f, v) for f, v in fuente.cotizaciones(desde, hoy) if desde <= f <= hoy)
-    cotizaciones = [(f, _valor(v)) for f, v in cotizaciones]
-    res = Resultado(cargadas=[], ya_estaban=0)
+def actualizar(conn: psycopg.Connection, fuente: Fuente, hoy: date) -> Resultado:
+    """Trae la última cotización publicada y la guarda si no estaba."""
+    desde = hoy - timedelta(days=DIAS_HACIA_ATRAS)
+    cotizaciones = [(f, v) for f, v in fuente.cotizaciones(desde, hoy) if desde <= f <= hoy]
+    if not cotizaciones:
+        raise SinCotizacion(f"el BCRA no publicó ninguna cotización desde el {desde:%d/%m/%Y}")
+    fecha, valor = max(cotizaciones)
+    valor = _valor(valor)
     with conn.transaction():
-        for fecha, valor in cotizaciones:
-            fila = conn.execute(
-                "insert into tipo_cambio (fecha_hora, valor, fuente) values (%s, %s, 'automatico') "
-                "on conflict (tipo_dolar, fecha_hora) do nothing returning id",
-                (datetime.combine(fecha, HORA_COTIZACION, tzinfo=ZONA), valor)).fetchone()
-            if fila:
-                res.cargadas.append((fecha, valor))
-            else:
-                res.ya_estaban += 1
-    return res
+        fila = conn.execute(
+            "insert into tipo_cambio (fecha_hora, valor, fuente) values (%s, %s, 'automatico') "
+            "on conflict (tipo_dolar, fecha_hora) do nothing returning id",
+            (datetime.combine(fecha, HORA_COTIZACION, tzinfo=ZONA), valor)).fetchone()
+    return Resultado(fecha, valor, nueva=fila is not None)
 
 
 def cargar_manual(conn: psycopg.Connection, valor: str | Decimal, ahora: datetime | None = None) -> Decimal:
@@ -150,28 +148,25 @@ def _pesos(valor: Decimal) -> str:
 
 
 def main(argv: list[str] | None = None, fuente: Fuente | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Descarga o carga a mano el tipo de cambio (dólar divisa).")
-    grupo = parser.add_mutually_exclusive_group()
-    grupo.add_argument("--desde", type=date.fromisoformat, help="traer el histórico desde esta fecha (AAAA-MM-DD)")
-    grupo.add_argument("--manual", help="cargar una cotización a mano, en pesos por dólar (rige desde ahora)")
+    parser = argparse.ArgumentParser(description="Trae o carga a mano el tipo de cambio actual (dólar divisa).")
+    parser.add_argument("--manual", help="cargar una cotización a mano, en pesos por dólar (es la actual desde ahora)")
     parser.add_argument("--url", default=os.environ.get("DATABASE_ADMIN_URL", URL_LOCAL))
     args = parser.parse_args(argv)
     try:
         with psycopg.connect(args.url) as conn:
             if args.manual is not None:
                 valor = cargar_manual(conn, args.manual)
-                print(f"Cargado a mano: US$ 1 = $ {_pesos(valor)}, rige desde ahora.")
+                print(f"Cargado a mano: US$ 1 = $ {_pesos(valor)}. Es el tipo de cambio actual desde ahora.")
                 return 0
-            res = actualizar(conn, fuente or FuenteBCRA(), datetime.now(ZONA).date(), args.desde)
-    except CotizacionInvalida as e:
-        print(f"No se cargó ninguna cotización: {e}", file=sys.stderr)
+            res = actualizar(conn, fuente or FuenteBCRA(), datetime.now(ZONA).date())
+    except (CotizacionInvalida, SinCotizacion) as e:
+        print(f"No se cargó el tipo de cambio: {e}", file=sys.stderr)
         return 1
     except OSError as e:  # sin conexión, el BCRA caído o respondiendo con error
         print(f"No se pudo descargar el tipo de cambio: {e}", file=sys.stderr)
         return 1
-    print(f"Cotizaciones nuevas: {len(res.cargadas)}  Ya estaban: {res.ya_estaban}")
-    for fecha, valor in res.cargadas:
-        print(f"  {fecha:%d/%m/%Y}: $ {_pesos(valor)}")
+    estado = "cargada" if res.nueva else "ya estaba cargada"
+    print(f"Última cotización oficial: {res.fecha:%d/%m/%Y}, $ {_pesos(res.valor)} ({estado}).")
     return 0
 
 

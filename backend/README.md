@@ -77,19 +77,16 @@ Si cambiaste `pyproject.toml`, volvé a correr `pip install -e ".[dev]"`.
 
 ## Tipo de cambio (RF-21, RN-16)
 
-El dólar divisa (mayorista) es uno solo para todos los establecimientos. Las compras y labores en pesos toman el último cargado hasta su fecha; un fin de semana o feriado usan el del último día hábil. Se baja de la API pública del BCRA (estadísticas cambiarias, sin clave):
+El dólar divisa (mayorista) es uno solo para todos los establecimientos. Toda carga en pesos usa el **tipo de cambio actual**: el último cargado, sea cual sea la fecha de la carga (una labor de hace un mes también va con el de hoy). No se dice en las cargas; solo en una venta se puede elegir otro (decisión del 4/12/2026). Se baja de la API pública del BCRA (estadísticas cambiarias, sin clave):
 
 ```bash
-python -m micampo.tipo_cambio                     # baja las cotizaciones de los últimos 10 días que falten
-python -m micampo.tipo_cambio --desde 2026-07-01  # trae el histórico desde esa fecha
-python -m micampo.tipo_cambio --manual 1625,50    # carga una a mano (rige desde ahora, fuente "manual")
+python -m micampo.tipo_cambio                   # trae la última cotización oficial
+python -m micampo.tipo_cambio --manual 1625,50  # carga una a mano (es la actual desde ahora, fuente "manual")
 ```
 
 Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local): el backend solo puede leer el tipo de cambio.
 
-**Tarea programada (2 veces por día):** en Render, un Cron Job con el mismo repositorio, carpeta `backend`, comando `python -m micampo.tipo_cambio`, horario `0 16,22 * * *` (13 y 19 h de Argentina; Render usa UTC) y la variable `DATABASE_ADMIN_URL`. Si la descarga falla, el comando sale con error (Render lo marca) y no carga nada; la corrida siguiente completa los días que faltaron. Correrlo de más no duplica nada.
-
-Al poner en marcha una base nueva, conviene bajar una vez el histórico (`--desde`) para que las cargas con fecha anterior al primer día también tengan cotización.
+**Tarea programada:** 5 minutos después de que abre el mercado mayorista (10 h) y 5 antes de que cierre (15 h), de lunes a viernes. En Render, dos Cron Jobs con el mismo repositorio, carpeta `backend`, comando `python -m micampo.tipo_cambio` y la variable `DATABASE_ADMIN_URL`, con horarios `5 13 * * 1-5` y `55 17 * * 1-5` (10:05 y 14:55 de Argentina; Render usa UTC). Si la descarga falla, el comando sale con error (Render lo marca) y sigue valiendo el último cargado. Correrlo de más no duplica nada.
 
 ## Cómo usa la base el backend
 

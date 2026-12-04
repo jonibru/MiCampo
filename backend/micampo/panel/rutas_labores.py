@@ -253,6 +253,13 @@ def _como_dato_invalido(f: Callable[[], Any]) -> Any:
         raise ErrorValidacion(str(e), e.campo) from None
 
 
+def _sin_tipo_de_cambio(d: dict, campo: str) -> None:
+    """El tipo de cambio no se dice en una labor: la base usa el actual (RN-16; decisión del 4/12/2026)."""
+    tc = d.get("tipo_cambio")
+    if tc is not None and not (isinstance(tc, str) and not tc.strip()):
+        raise ErrorValidacion("El tipo de cambio no se carga: se usa el actual.", campo)
+
+
 def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
     lote = referencia(d.get("lote_id"), "lote_id", "El lote no existe.")
     if d.get("fecha") is None:
@@ -264,7 +271,7 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
     if ha is None or (isinstance(ha, str) and not ha.strip()):
         raise ErrorValidacion("Faltan las ha.", "ha")
     real = d.get("costo_real")
-    moneda, tc, precio_ha, costo = "USD", None, None, None
+    moneda, precio_ha, costo = "USD", None, None
     if real is not None:
         real = objeto(real)
         if real.get("por") not in ("ha", "total"):
@@ -275,17 +282,12 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
         moneda = real.get("moneda")
         if moneda not in ("USD", "ARS"):
             raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
-        tc = numero_texto(real.get("tipo_cambio"), "costo_real.tipo_cambio", "el tipo de cambio")
+        _sin_tipo_de_cambio(real, "costo_real.tipo_cambio")
         precio_ha, costo = (importe, None) if real["por"] == "ha" else (None, importe)
     temporales = None
     if d.get("temporales") is not None:
         t = objeto(d["temporales"])
-        if t.get("tipo_cambio") is not None:     # el pago por día en pesos: el costo se guarda en US$ (RN-01)
-            if real is not None:
-                raise ErrorValidacion("Va el costo o los temporales, no los dos.", "temporales")
-            if t.get("pago_dia") is None or t.get("moneda", "ARS") != "ARS":
-                raise ErrorValidacion("El tipo de cambio va solo con importes en pesos.", "temporales.tipo_cambio")
-            tc = numero_texto(t["tipo_cambio"], "temporales.tipo_cambio", "el tipo de cambio")
+        _sin_tipo_de_cambio(t, "temporales.tipo_cambio")
         temporales = op_labores.preparar_temporales(
             t.get("personas"), numero_texto(t.get("dias"), "temporales.dias", "los días"),
             numero_texto(t.get("pago_dia"), "temporales.pago_dia", "el pago por día"), t.get("moneda"))
@@ -308,7 +310,7 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
         personal_propio=booleano(d.get("personal_propio"), "personal_propio"),
         cultivo_id=referencia(d.get("cultivo_id"), "cultivo_id", "El cultivo no existe."),
         descripcion=texto_o_nada(d.get("descripcion"), "descripcion", "la descripción"),
-        moneda=moneda, tipo_cambio=tc, precio_ha_declarado=precio_ha, costo_declarado=costo,
+        moneda=moneda, precio_ha_declarado=precio_ha, costo_declarado=costo,
         insumos=insumos, temporales=temporales)
 
 

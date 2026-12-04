@@ -7,7 +7,7 @@ import pytest
 from base_prueba import conninfo
 from helpers import uno
 from micampo import tipo_cambio as tc
-from micampo.tipo_cambio import CotizacionInvalida, actualizar, cargar_manual, leer_respuesta_bcra
+from micampo.tipo_cambio import CotizacionInvalida, SinCotizacion, actualizar, cargar_manual, leer_respuesta_bcra
 
 ZONA = tc.ZONA
 # Fechas lejanas: así estas cotizaciones son las últimas y no chocan con las que cargan otros tests.
@@ -49,75 +49,66 @@ def respuesta_bcra(*dias):
                                   "tipoCotizacion": v}]} for f, v in dias]})
 
 
-def test_carga_las_cotizaciones_como_automaticas(admin_tx):
+def actual(conn):
+    return conn.execute("select valor, fuente from app.tipo_cambio_actual()").fetchone()
+
+
+def test_guarda_solo_la_ultima_cotizacion_como_automatica(admin_tx):
     fuente = FuenteFalsa([(date(2031, 3, 13), Decimal("1700.5")), (date(2031, 3, 14), Decimal("1702"))])
     res = actualizar(admin_tx, fuente, HOY)
-    assert res.cargadas == [(date(2031, 3, 13), Decimal("1700.5000")), (date(2031, 3, 14), Decimal("1702.0000"))]
-    assert vigente(admin_tx, HOY) == (Decimal("1702"), "automatico")
-    assert vigente(admin_tx, date(2031, 3, 13)) == (Decimal("1700.5"), "automatico")
+    assert (res.fecha, res.valor, res.nueva) == (HOY, Decimal("1702.0000"), True)
+    assert actual(admin_tx) == (Decimal("1702"), "automatico")
+    assert uno(admin_tx, "select count(*) from tipo_cambio where fecha_hora >= '2031-03-01'") == 1
     # Se guarda en el día de la cotización, hora de Argentina (15 h), sin correrse de fecha.
     assert uno(admin_tx, "select (fecha_hora at time zone 'America/Argentina/Buenos_Aires')::text from tipo_cambio "
                          "where valor = 1702") == "2031-03-14 15:00:00"
 
 
-def test_mira_los_ultimos_dias_para_completar_los_que_faltaron(admin_tx):
-    fuente = FuenteFalsa([])
-    actualizar(admin_tx, fuente, HOY)
+def test_pide_los_ultimos_dias_para_encontrar_la_ultima_publicada(admin_tx):
+    fuente = FuenteFalsa([(date(2031, 3, 13), Decimal("1700"))])  # un lunes: la última es la del viernes
+    res = actualizar(admin_tx, fuente, HOY)
     assert fuente.pedidos == [(date(2031, 3, 4), HOY)]
+    assert (res.fecha, res.nueva) == (date(2031, 3, 13), True)
 
 
-def test_correrla_dos_veces_no_duplica(admin_tx):
-    fuente = FuenteFalsa([(date(2031, 3, 13), Decimal("1700")), (date(2031, 3, 14), Decimal("1702"))])
+def test_correrla_de_mas_no_duplica(admin_tx):
+    fuente = FuenteFalsa([(HOY, Decimal("1702"))])
     actualizar(admin_tx, fuente, HOY)
     res = actualizar(admin_tx, fuente, HOY)
-    assert res.cargadas == [] and res.ya_estaban == 2
-    assert uno(admin_tx, "select count(*) from tipo_cambio where fecha_hora >= '2031-03-01'") == 2
-
-
-def test_el_fin_de_semana_rige_la_del_viernes(admin_tx):
-    actualizar(admin_tx, FuenteFalsa([(HOY, Decimal("1702"))]), HOY)
-    assert vigente(admin_tx, date(2031, 3, 16)) == (Decimal("1702"), "automatico")
-
-
-def test_historico_desde_una_fecha(admin_tx):
-    fuente = FuenteFalsa([(date(2031, 1, 2), Decimal("1600")), (date(2031, 3, 14), Decimal("1702"))])
-    res = actualizar(admin_tx, fuente, HOY, desde=date(2031, 1, 1))
-    assert fuente.pedidos == [(date(2031, 1, 1), HOY)]
-    assert len(res.cargadas) == 2
-    assert vigente(admin_tx, date(2031, 2, 1)) == (Decimal("1600"), "automatico")
+    assert res.nueva is False
+    assert uno(admin_tx, "select count(*) from tipo_cambio where fecha_hora >= '2031-03-01'") == 1
 
 
 def test_ignora_lo_que_cae_fuera_del_rango_pedido(admin_tx):
     res = actualizar(admin_tx, FuenteFalsa([(date(2031, 3, 15), Decimal("1800")), (HOY, Decimal("1702"))]), HOY)
-    assert res.cargadas == [(HOY, Decimal("1702.0000"))]
+    assert (res.fecha, res.valor) == (HOY, Decimal("1702.0000"))
+
+
+def test_sin_cotizaciones_en_los_ultimos_dias_avisa(admin_tx):
+    with pytest.raises(SinCotizacion):
+        actualizar(admin_tx, FuenteFalsa([]), HOY)
 
 
 @pytest.mark.parametrize("malo", [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity"), "abc"])
-def test_una_cotizacion_invalida_no_carga_ninguna(admin_tx, malo):
-    fuente = FuenteFalsa([(date(2031, 3, 13), Decimal("1700")), (HOY, malo)])
+def test_una_cotizacion_invalida_no_se_carga(admin_tx, malo):
     with pytest.raises(CotizacionInvalida):
-        actualizar(admin_tx, fuente, HOY)
+        actualizar(admin_tx, FuenteFalsa([(date(2031, 3, 13), Decimal("1700")), (HOY, malo)]), HOY)
     assert uno(admin_tx, "select count(*) from tipo_cambio where fecha_hora >= '2031-03-01'") == 0
 
 
-def test_carga_manual_rige_desde_que_se_carga(admin_tx):
+def test_carga_manual_es_la_actual_desde_que_se_carga(admin_tx):
     actualizar(admin_tx, FuenteFalsa([(date(2031, 3, 13), Decimal("1700"))]), HOY)
-    valor = cargar_manual(admin_tx, "1.710,5".replace(".", ""), datetime(2031, 3, 14, 10, 0, tzinfo=ZONA))
+    valor = cargar_manual(admin_tx, "1710,5", datetime(2031, 3, 14, 10, 0, tzinfo=ZONA))
     assert valor == Decimal("1710.5")
-    assert vigente(admin_tx, HOY) == (Decimal("1710.5"), "manual")
-    assert vigente(admin_tx, date(2031, 3, 13)) == (Decimal("1700"), "automatico")
+    assert actual(admin_tx) == (Decimal("1710.5"), "manual")
 
 
-def test_la_del_bcra_del_mismo_dia_reemplaza_a_la_manual_de_la_manana(admin_tx):
+def test_la_del_bcra_de_un_dia_posterior_reemplaza_a_la_manual(admin_tx):
     cargar_manual(admin_tx, Decimal("1710"), datetime(2031, 3, 14, 10, 0, tzinfo=ZONA))
+    actualizar(admin_tx, FuenteFalsa([(date(2031, 3, 13), Decimal("1700"))]), HOY)
+    assert actual(admin_tx) == (Decimal("1710"), "manual")         # la del BCRA es de antes: sigue la manual
     actualizar(admin_tx, FuenteFalsa([(HOY, Decimal("1702"))]), HOY)
-    assert vigente(admin_tx, HOY) == (Decimal("1702"), "automatico")
-
-
-def test_una_manual_posterior_corrige_la_del_bcra(admin_tx):
-    actualizar(admin_tx, FuenteFalsa([(HOY, Decimal("1702"))]), HOY)
-    cargar_manual(admin_tx, Decimal("1705"), datetime(2031, 3, 14, 17, 0, tzinfo=ZONA))
-    assert vigente(admin_tx, HOY) == (Decimal("1705"), "manual")
+    assert actual(admin_tx) == (Decimal("1702"), "automatico")
 
 
 @pytest.mark.parametrize("malo", ["0", "-5", "nan", "inf", "mil"])
@@ -137,11 +128,12 @@ def test_el_backend_no_puede_cargar_tipo_de_cambio(app):
         app.execute("insert into tipo_cambio (fecha_hora, valor, fuente) values (now(), 1, 'manual')")
 
 
-def test_una_compra_en_pesos_toma_la_cotizacion_descargada(admin_tx):
-    """Lo descargado es lo que usan las cargas en pesos (RN-16): app.tipo_cambio_vigente lo devuelve."""
+def test_las_cargas_en_pesos_usan_la_descargada(admin_tx):
+    """Lo descargado es el tipo de cambio actual, el que toman las cargas en pesos de cualquier fecha (RN-16)."""
     actualizar(admin_tx, FuenteFalsa([(HOY, Decimal("1702"))]), HOY)
-    fila = admin_tx.execute("select id, valor, fuente from app.tipo_cambio_vigente(%s)", (HOY,)).fetchone()
-    assert fila[1:] == (Decimal("1702"), "automatico")
+    for fecha in (date(2020, 1, 1), HOY):
+        assert admin_tx.execute("select valor, fuente from app.tipo_cambio_vigente(%s)", (fecha,)).fetchone() == (
+            Decimal("1702"), "automatico")
 
 
 # Respuesta del BCRA -------------------------------------------------------------------------------------------
@@ -178,9 +170,9 @@ def test_linea_de_comandos_descarga_y_muestra(admin, base_url_admin, capsys):
     fuente = FuenteFalsa([(hoy, Decimal("1702"))])
     try:
         assert tc.main(["--url", base_url_admin], fuente=fuente) == 0
-        assert "Cotizaciones nuevas: 1" in capsys.readouterr().out
+        assert f"Última cotización oficial: {hoy:%d/%m/%Y}, $ 1.702,00 (cargada)." in capsys.readouterr().out
         assert tc.main(["--url", base_url_admin], fuente=fuente) == 0
-        assert "Cotizaciones nuevas: 0  Ya estaban: 1" in capsys.readouterr().out
+        assert "(ya estaba cargada)" in capsys.readouterr().out
     finally:
         admin.execute("delete from tipo_cambio where valor = 1702 and fuente = 'automatico'")
 
@@ -190,7 +182,7 @@ def test_linea_de_comandos_con_respuesta_mala_no_carga(base_url_admin, capsys):
         def cotizaciones(self, desde, hasta):
             raise CotizacionInvalida("formato raro")
     assert tc.main(["--url", base_url_admin], fuente=Rota()) == 1
-    assert "No se cargó ninguna cotización: formato raro" in capsys.readouterr().err
+    assert "No se cargó el tipo de cambio: formato raro" in capsys.readouterr().err
 
 
 def test_linea_de_comandos_sin_conexion(base_url_admin, capsys):

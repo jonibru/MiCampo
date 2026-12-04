@@ -101,6 +101,13 @@ def envio(app, e, **extra):
         "desde": "bolson", "hacia": "acopio", "acopio_id": e["acopio"], "camiones": 1, **extra})
 
 
+def venta(app, e, **extra):
+    """Venta desde el bolsón con camiones: lo único que acepta un tipo de cambio dicho (RN-16, 4/12/2026)."""
+    return insertar(app, "movimiento_grano", **{
+        "establecimiento_id": e["est"], "cultivo_id": e["soja"], "fecha": "2027-04-20", "kg": 10000, "tipo": "venta",
+        "desde": "bolson", "hacia": "vendido", "camiones": 1, "precio_bruto_t_usd": 200, **extra})
+
+
 def visibilidad(app, e, valor):
     ctx(app, e["dueno"], e["est"])
     app.execute("update establecimiento set visibilidad_encargado = %s where id = %s", (valor, e["est"]))
@@ -128,28 +135,15 @@ def test_costo_en_pesos_toma_el_dolar_del_dia_de_carga_y_no_el_del_mes(app, z, d
         (valor, fuente, redondear(D(14_375) / valor, 2))]
 
 
-@pytest.mark.parametrize("fecha, esperado", [
-    ("2019-06-09", None),                       # antes de la primera cotización: se rechaza
-    ("2019-06-10", (40, "automatico")),
-    ("2019-06-29", (40, "automatico")),
-    ("2019-06-30", (42, "manual")),             # la de las 23:30 del 30/6 en Argentina ya vale ese día
-    ("2019-07-01", (44, "automatico")),         # la de las 00:30 del 1/7 en Argentina no vale el 30/6
-])
-def test_flete_en_pesos_con_el_dolar_de_la_fecha_del_movimiento_en_hora_argentina(app, z, dolar, fecha, esperado):
+@pytest.mark.parametrize("fecha", ["2019-06-09", "2019-06-30", "2019-07-01", "2026-11-20"])
+def test_flete_en_pesos_de_cualquier_fecha_toma_el_dolar_actual(app, z, dolar, fecha):
+    """Desde el 4/12/2026 no se mira la fecha del movimiento: va el último cargado (RN-16)."""
     a = z["A"]
     ctx(app, a["dueno"], a["est"])
-    # Antes de 2019 no hay cotizaciones en la base de prueba salvo que otro módulo las deje: se mira antes.
-    previa = filas(app, "select valor from app.tipo_cambio_vigente(%s::date)", fecha)
-    if esperado is None:
-        if previa:
-            pytest.skip("hay cotizaciones anteriores a 2019 en la base de prueba")
-        falla(app, psycopg.errors.CheckViolation, "insert into movimiento_grano (establecimiento_id, cultivo_id, fecha, "
-              "kg, tipo, desde, hacia, acopio_id, camiones, moneda, flete_camion) values (%s, %s, %s, 1000, 'envio', "
-              "'bolson', 'acopio', %s, 1, 'ARS', 100)", a["est"], a["soja"], fecha, a["acopio"])
-        return
+    valor, fuente = vigente_hoy(app)
     m = envio(app, a, fecha=fecha, moneda="ARS", flete_camion=D("8800"))
     assert filas(app, "select tipo_cambio, tipo_cambio_fuente, flete_camion_usd from movimiento_grano where id = %s",
-                 m) == [(esperado[0], esperado[1], redondear(D(8800) / esperado[0], 4))]
+                 m) == [(valor, fuente, redondear(D(8800) / valor, 4))]
 
 
 def test_flete_con_fecha_futura_toma_la_ultima_cotizacion(app, z, dolar):
@@ -178,7 +172,7 @@ def test_tipo_de_cambio_dicho_invalido_se_rechaza_con_error_claro(app, z, dolar,
             elif via == "funcion":
                 app.execute("select app.cargar_costo_general('2026-11-01', 'mantenimiento', 1000, 'ARS', null, null, %s)", (tc,))
             else:
-                envio(app, a, moneda="ARS", flete_camion=1000, tipo_cambio=tc)
+                venta(app, a, moneda="ARS", flete_camion=1000, tipo_cambio=tc)
 
 
 @pytest.mark.parametrize("via", ["insert", "flete"])
@@ -190,10 +184,10 @@ def test_tipo_de_cambio_gigante_se_rechaza(app, z, dolar, via):
             if via == "insert":
                 costo(app, a, moneda="ARS", monto=1000, tipo_cambio=D("1e12"))
             else:
-                envio(app, a, moneda="ARS", flete_camion=1000, tipo_cambio=D("1e12"))
+                venta(app, a, moneda="ARS", flete_camion=1000, tipo_cambio=D("1e12"))
 
 
-def test_el_importe_en_dolares_sale_de_los_valores_guardados(app, z):
+def test_el_importe_en_dolares_sale_de_los_valores_guardados(app, z, dolar_actual):
     """Propiedad: con muchos montos y tipos de cambio con decimales de más, monto_usd = round(monto / tc, 2) y
     flete_camion_usd = round(flete / tc, 4), con monto y tc tal como quedaron guardados (sin doble redondeo)."""
     a = z["A"]
@@ -204,22 +198,25 @@ def test_el_importe_en_dolares_sale_de_los_valores_guardados(app, z):
         tc = D(rnd.randint(1, 3 * 10**8)) / D(10 ** rnd.randint(2, 7))
         if tc <= D("0.0001"):
             continue
-        c = costo(app, a, moneda="ARS", monto=monto, tipo_cambio=tc)
+        dolar_actual(redondear(tc, 4))                 # el costo va con el actual; la venta, con el dicho
+        c = costo(app, a, moneda="ARS", monto=monto)
         m_g, tc_g, usd = filas(app, "select monto, tipo_cambio, monto_usd from costo_general where id = %s", c)[0]
         assert m_g == redondear(monto, 2) and tc_g == redondear(tc, 4)
         assert usd == redondear(m_g / tc_g, 2), (monto, tc)
-        f = envio(app, a, moneda="ARS", flete_camion=monto, tipo_cambio=tc)
+        f = venta(app, a, moneda="ARS", flete_camion=monto, tipo_cambio=tc)
         fl, tcf, fusd = filas(app, "select flete_camion, tipo_cambio, flete_camion_usd from movimiento_grano "
                                    "where id = %s", f)[0]
         assert fusd == redondear(fl / tcf, 4), (monto, tc)
 
 
-def test_el_redondeo_a_centavos_es_hacia_arriba_en_la_mitad(app, z):
+def test_el_redondeo_a_centavos_es_hacia_arriba_en_la_mitad(app, z, dolar_actual):
     a = z["A"]
     ctx(app, a["dueno"], a["est"])
-    c = costo(app, a, moneda="ARS", monto=1, tipo_cambio=200)     # 0,005 US$
+    dolar_actual(200)
+    c = costo(app, a, moneda="ARS", monto=1)     # 0,005 US$
     assert uno(app, "select monto_usd from costo_general where id = %s", c) == D("0.01")
-    c = costo(app, a, moneda="ARS", monto=D("0.03"), tipo_cambio=2)  # 0,015 US$
+    dolar_actual(2)
+    c = costo(app, a, moneda="ARS", monto=D("0.03"))  # 0,015 US$
     assert uno(app, "select monto_usd from costo_general where id = %s", c) == D("0.02")
 
 

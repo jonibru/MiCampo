@@ -211,14 +211,15 @@ def test_dos_siembras_anular_una_deja_el_ciclo_abierto(pool, admin, est):
         assert c.obtener_lote(conn, est["lote"]).ciclo.estado == "abierto"
 
 
-@pytest.mark.parametrize("real, servicio, total_ha, precio_ha", [
-    ({"precio_ha_declarado": "1200", "tipo_cambio": "1000"}, Decimal("60.00"), Decimal("1.20"), Decimal("1.2")),
-    ({"costo_declarado": "60000", "tipo_cambio": "1200"}, Decimal("50.00"), Decimal("1.00"), None),
-    ({"costo_declarado": "100", "moneda": "USD"}, Decimal("100.00"), Decimal("2.00"), None),
-    ({"precio_ha_declarado": "0.3333", "moneda": "USD"}, Decimal("16.67"), Decimal("0.33"), Decimal("0.3333")),
+@pytest.mark.parametrize("real, tc, servicio, total_ha, precio_ha", [
+    ({"precio_ha_declarado": "1200"}, 1000, Decimal("60.00"), Decimal("1.20"), Decimal("1.2")),
+    ({"costo_declarado": "60000"}, 1200, Decimal("50.00"), Decimal("1.00"), None),
+    ({"costo_declarado": "100", "moneda": "USD"}, 1000, Decimal("100.00"), Decimal("2.00"), None),
+    ({"precio_ha_declarado": "0.3333", "moneda": "USD"}, 1000, Decimal("16.67"), Decimal("0.33"), Decimal("0.3333")),
 ])
-def test_costo_real_en_pesos_y_dolares(pool, est, real, servicio, total_ha, precio_ha):
-    """RN-01 y RF-10: costo real contratado, por ha o total, en pesos con tipo de cambio manual."""
+def test_costo_real_en_pesos_y_dolares(pool, est, dolar_actual, real, tc, servicio, total_ha, precio_ha):
+    """RN-01 y RF-10: costo real contratado, por ha o total; en pesos, con el tipo de cambio actual."""
+    dolar_actual(tc)
     real = {"moneda": "ARS", **real}
     with como(pool, est) as conn:
         l = lab.guardar_labor(conn, datos(est, "disco", contratado=True, **real)).labor
@@ -227,8 +228,7 @@ def test_costo_real_en_pesos_y_dolares(pool, est, real, servicio, total_ha, prec
     assert l.costo_real.moneda == real["moneda"]
     importe = real.get("precio_ha_declarado") or real.get("costo_declarado")
     assert l.costo_real.importe == Decimal(importe)
-    if real["moneda"] == "ARS":
-        assert l.costo_real.tipo_cambio == Decimal(real["tipo_cambio"])
+    assert l.costo_real.tipo_cambio == (tc if real["moneda"] == "ARS" else None)
 
 
 def test_costo_total_que_no_divide_exacto(pool, est):
@@ -237,35 +237,38 @@ def test_costo_total_que_no_divide_exacto(pool, est):
     assert (l.costos.costo_total_usd, l.costos.costo_total_ha_usd) == (Decimal("100.00"), Decimal("33.33"))
 
 
-def test_pesos_con_tipo_de_cambio_automatico(pool, admin, est):
-    """RN-01: sin tipo de cambio dicho, el vigente a la fecha de la labor, con su fuente."""
-    tc = admin.execute("insert into tipo_cambio (fecha_hora, valor, fuente) values "
-                       "('2026-12-01 15:00-03', 1250, 'automatico') returning id").fetchone()[0]
-    try:
-        with como(pool, est) as conn:
-            l = lab.guardar_labor(conn, datos(est, "disco", contratado=True, moneda="ARS",
-                                              costo_declarado="125000")).labor
-        assert l.costos.costo_servicio_usd == Decimal("100.00") and l.costo_real.tipo_cambio == Decimal("1250")
-        assert admin.execute("select tipo_cambio_fuente from labor where id = %s", (l.id,)).fetchone()[0] == \
-            "automatico"
-    finally:
-        admin.execute("delete from tipo_cambio where id = %s", (tc,))
-
-
-def test_pesos_sin_tipo_de_cambio_mensaje_del_contrato(pool, est):
-    with pytest.raises(ErrorValidacion) as e:
-        with como(pool, est) as conn:
-            lab.cargar_labor(conn, datos(est, "disco", contratado=True, moneda="ARS", costo_declarado="1000",
-                                         fecha=date(1999, 3, 2)))
-    assert str(e.value) == "No hay tipo de cambio cargado para el 02/03/1999: cargalo en la labor."
-
-
-def test_carpida_temporales_con_valores_dichos_y_pago_cero(pool, est):
-    """RN-17: personas × días × pago por día. Con pago 0 el costo es 0 y no queda incompleto."""
+def test_pesos_con_el_tipo_de_cambio_actual_sea_cual_sea_la_fecha(pool, admin, est, dolar_actual):
+    """RN-01, RN-16 (4/12/2026): el tipo de cambio no se dice; va el actual, con su fuente, aunque la labor sea vieja."""
+    dolar_actual(1250)
     with como(pool, est) as conn:
-        l = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1",
+        l = lab.guardar_labor(conn, datos(est, "disco", contratado=True, moneda="ARS", costo_declarado="125000",
+                                          fecha=date(1999, 3, 2))).labor
+    assert l.costos.costo_servicio_usd == Decimal("100.00") and l.costo_real.tipo_cambio == Decimal("1250")
+    assert admin.execute("select tipo_cambio_fuente from labor where id = %s", (l.id,)).fetchone()[0] == "automatico"
+
+
+def test_pesos_sin_ninguna_cotizacion_mensaje_del_contrato(pool, admin, est):
+    """Solo antes de la primera descarga del tipo de cambio."""
+    guardadas = admin.execute("select id, fecha_hora, tipo_dolar, valor, fuente, creado_en from tipo_cambio").fetchall()
+    admin.execute("delete from tipo_cambio")
+    try:
+        with pytest.raises(ErrorValidacion) as e:
+            with como(pool, est) as conn:
+                lab.cargar_labor(conn, datos(est, "disco", contratado=True, moneda="ARS", costo_declarado="1000"))
+        assert (str(e.value), e.value.campo) == ("Todavía no hay tipo de cambio cargado.", "costo_real.moneda")
+    finally:
+        with admin.cursor() as cur:
+            cur.executemany("insert into tipo_cambio (id, fecha_hora, tipo_dolar, valor, fuente, creado_en) "
+                            "values (%s, %s, %s, %s, %s, %s)", guardadas)
+
+
+def test_carpida_temporales_con_valores_dichos_y_pago_cero(pool, est, dolar_actual):
+    """RN-17: personas × días × pago por día. Con pago 0 el costo es 0 y no queda incompleto."""
+    dolar_actual(1)
+    with como(pool, est) as conn:
+        l = lab.guardar_labor(conn, datos(est, "carpida",
                                           temporales=lab.preparar_temporales(3, "2,5", "24.9999"))).labor
-        cero = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1",
+        cero = lab.guardar_labor(conn, datos(est, "carpida",
                                              temporales=lab.preparar_temporales(1, "1", "0"))).labor
     assert l.temporales.costo_usd == Decimal("187.50")         # 3 × 2,5 × 24,9999 = 187,49925
     assert l.costos.costo_total_usd == Decimal("187.50") and not l.costos.costo_incompleto
@@ -305,29 +308,15 @@ def _carga_controlada(pool, e, **kw):
     return err.value
 
 
-@pytest.mark.parametrize("tc", ["0.00001", "1e-1001"])
-def test_tipo_de_cambio_casi_cero(pool, est, tc):
-    """Se redondea a 0 en numeric(14,4): la base lo rechaza con un mensaje claro (no divide por cero)."""
-    e = _carga_controlada(pool, est, tipo="disco", contratado=True, moneda="ARS", precio_ha_declarado="100",
-                          tipo_cambio=tc)
-    assert str(e) == "El tipo de cambio tiene que ser mayor que cero."
-
-
-def test_tipo_de_cambio_casi_cero_marca_el_campo(pool, est):
-    e = _carga_controlada(pool, est, tipo="disco", contratado=True, moneda="ARS", precio_ha_declarado="100",
-                          tipo_cambio="0.00001")
-    assert e.campo == "costo_real.tipo_cambio"
-
-
 def test_dias_que_redondean_a_cero(pool, est):
     with pytest.raises(ErrorValidacion) as e:
         lab.preparar_temporales(1, "0.001")
     assert e.value.campo == "temporales.dias" and str(e.value) == "Los días tienen que ser un número más que cero."
 
 
-def test_precio_en_pesos_que_desborda_en_dolares(pool, est):
-    _carga_controlada(pool, est, tipo="disco", contratado=True, moneda="ARS", precio_ha_declarado="9999999999",
-                      tipo_cambio="0.5")
+def test_precio_en_pesos_que_desborda_en_dolares(pool, est, dolar_actual):
+    dolar_actual(Decimal("0.5"))
+    _carga_controlada(pool, est, tipo="disco", contratado=True, moneda="ARS", precio_ha_declarado="9999999999")
 
 
 def test_dosis_gigante(pool, est):
@@ -335,8 +324,9 @@ def test_dosis_gigante(pool, est):
     _carga_controlada(pool, est, insumos=[insumo(prod, "9999999999")])
 
 
-def test_temporales_gigantes(pool, est):
-    _carga_controlada(pool, est, tipo="carpida", tipo_cambio="1",
+def test_temporales_gigantes(pool, est, dolar_actual):
+    dolar_actual(1)
+    _carga_controlada(pool, est, tipo="carpida",
                       temporales=lab.preparar_temporales(100000, "9999", "9999999999"))
 
 
@@ -373,12 +363,13 @@ def _todo_con_costos(pool, admin, e):
     return prod
 
 
-def test_encargado_sin_costos_en_revisar_guardar_listar_y_temporales(pool, admin, est):
+def test_encargado_sin_costos_en_revisar_guardar_listar_y_temporales(pool, admin, est, dolar_actual):
+    dolar_actual(1)
     prod = _todo_con_costos(pool, admin, est)
     with como(pool, est, "encargado") as conn:
         r = lab.revisar_labor(conn, datos(est, insumos=[insumo(prod)]))
         g = lab.guardar_labor(conn, datos(est, "disco", contratado=True, costo_declarado="100")).labor
-        t = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1", temporales=lab.preparar_temporales(1, "1", "72"))).labor
+        t = lab.guardar_labor(conn, datos(est, "carpida", temporales=lab.preparar_temporales(1, "1", "72"))).labor
         lista = lab.listar_labores(conn, date(2026, 1, 1), HOY)
         busq = p.buscar_productos(conn, "glifosato")
     for l in [r.labor, g, t, *lista]:
@@ -390,12 +381,13 @@ def test_encargado_sin_costos_en_revisar_guardar_listar_y_temporales(pool, admin
     assert not any("US$" in a or "$" in a for a in r.avisos)
 
 
-def test_encargado_con_costos_los_ve(pool, admin, est):
+def test_encargado_con_costos_los_ve(pool, admin, est, dolar_actual):
+    dolar_actual(1)
     prod = _todo_con_costos(pool, admin, est)
     admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
     with como(pool, est, "encargado") as conn:
         r = lab.revisar_labor(conn, datos(est, insumos=[insumo(prod)]))
-        t = lab.guardar_labor(conn, datos(est, "carpida", tipo_cambio="1", temporales=lab.preparar_temporales(1, "1", "72"))).labor
+        t = lab.guardar_labor(conn, datos(est, "carpida", temporales=lab.preparar_temporales(1, "1", "72"))).labor
         busq = p.buscar_productos(conn, "glifosato")
     assert r.labor.costos.costo_total_usd == Decimal("900.00")
     assert r.labor.insumos[0].precio_unitario_usd == Decimal("4")
