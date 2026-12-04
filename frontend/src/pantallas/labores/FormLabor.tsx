@@ -7,7 +7,6 @@ import type {
 } from "../../api/tipos";
 import { Aviso, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
-import { ElegirMoneda } from "../../ui/moneda";
 import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
@@ -67,7 +66,6 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
   const [personas, setPersonas] = useState("");
   const [dias, setDias] = useState("");
   const [pago, setPago] = useState("");
-  const [monedaPago, setMonedaPago] = useState<Moneda>("ARS"); // pesos por defecto (RN-17)
   const [insumos, setInsumos] = useState<InsumoForm[]>([]);
   const [agregando, setAgregando] = useState(false);
   const siguiente = useRef(1);
@@ -98,7 +96,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
   const antesDe = opcionesTipo.findIndex((o) => o.valor === "fertilizacion");
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
-  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, costeo, importe, por, moneda, personas, dias, pago, monedaPago, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
+  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, costeo, importe, por, moneda, personas, dias, pago, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
   const setErrores = (e: Errores, c: string | null = null) => setFallo({ firma: firmaForm, errores: e, caso: c });
@@ -136,7 +134,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
         if ("error" in x) e["temporales.pago_dia"] = x.error;
         else pN = x.ok;
       }
-      if (!e["temporales.personas"] && !("error" in d)) temporales = { personas: p, dias: d.ok, pago_dia: pN, moneda: monedaPago };
+      if (!e["temporales.personas"] && !("error" in d)) temporales = { personas: p, dias: d.ok, pago_dia: pN, moneda: "ARS" }; // solo en pesos (decisión del 4/12/2026)
     }
 
     const lista: InsumoCarga[] = [];
@@ -398,8 +396,7 @@ export function FormLabor({ alGuardar, alCancelar }: Props) {
             <>
               <Num id="temp-personas" etiqueta="Personas" valor={personas} poner={setPersonas} error={errores["temporales.personas"]} />
               <Num id="temp-dias" etiqueta="Días" valor={dias} poner={setDias} error={errores["temporales.dias"]} />
-              <Num id="temp-pago" etiqueta="Pago por día de cada persona" valor={pago} poner={setPago} error={errores["temporales.pago_dia"] ?? errores["temporales.moneda"]} ayuda="Opcional: si lo dejás vacío se usa el de referencia." />
-              <ElegirMoneda moneda={monedaPago} poner={setMonedaPago} etiqueta="Moneda del pago" />
+              <Num id="temp-pago" etiqueta="Pago por día de cada persona ($)" valor={pago} poner={setPago} error={errores["temporales.pago_dia"] ?? errores["temporales.moneda"]} ayuda="Opcional: si lo dejás vacío se usa el de referencia." />
             </>
           )}
           {costeo === "costo" && (

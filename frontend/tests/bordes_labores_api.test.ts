@@ -267,12 +267,13 @@ function sumar(f: string, d: number) {
 describe("temporales por día y por persona (RN-17, RF-27)", () => {
   const carpida = { ...base, tipo: "carpida", ha: "10" };
 
-  it("costo = personas × días × pago por día; en pesos por defecto, con el tipo de cambio actual", async () => {
+  it("costo = personas × días × pago por día, en pesos con el tipo de cambio actual", async () => {
     const r = await pedir(D, "/api/labores/revisar", { ...carpida, temporales: { personas: 3, dias: "2", pago_dia: "30000" } });
     expect(r.estado).toBe(200);
     expect(r.cuerpo.costos.costo_servicio_usd).toBe("180.00"); // 3 × 2 × 30000 / 1000
+    // Solo en pesos (decisión del 4/12/2026).
     const usd = await pedir(D, "/api/labores/revisar", { ...carpida, temporales: { personas: 3, dias: "1.5", pago_dia: "25", moneda: "USD" } });
-    expect(usd.cuerpo.costos.costo_servicio_usd).toBe("112.50");
+    expect(usd).toMatchObject({ estado: 422, cuerpo: { campo: "temporales.moneda", mensaje: "El pago de los temporales va en pesos." } });
   });
 
   it("sin pago dicho usa el de referencia vigente a la fecha de la labor, ya en US$", async () => {

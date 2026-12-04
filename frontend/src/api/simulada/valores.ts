@@ -60,6 +60,8 @@ export function handlersValores(obtener: () => EstadoSim) {
         if (clave !== "pago_dia_temporal" && !sinMoneda && v.moneda !== "USD") return invalido("Este valor va en US$.", `valores.${i}.moneda`);
         const moneda = sinMoneda ? "ARS" : v.moneda;
         if (clave === "pago_dia_temporal" && moneda !== "ARS" && moneda !== "USD") return invalido("Elegí la moneda del valor.", `valores.${i}.moneda`);
+        // Solo en pesos (decisión del 4/12/2026).
+        if (clave === "pago_dia_temporal" && moneda === "USD") return invalido("El pago de los temporales va en pesos.", `valores.${i}.moneda`);
         if (v.valor === undefined || v.valor === null || (typeof v.valor === "string" && !v.valor.trim())) return invalido("Falta el valor.", campo);
         if (typeof v.valor !== "string") return invalido('El valor tiene que ir como texto, por ejemplo "12.5".', campo);
         const valor = normalizarEscala(v.valor, 4);

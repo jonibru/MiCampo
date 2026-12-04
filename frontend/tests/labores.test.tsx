@@ -276,34 +276,20 @@ describe("carpida y otras labores (RF-27, RN-17)", () => {
     expect(await within(lista()).findByText(/US\$ 180 · US\$ 1,5 por ha/)).toBeInTheDocument();
   });
 
-  it("con temporales y pago por día dicho: en pesos por defecto, o en US$ (RN-17)", async () => {
+  it("con temporales y pago por día dicho: solo en pesos (RN-17, decisión del 4/12/2026)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
     await usuario.click(screen.getByRole("button", { name: "Temporales" }));
     await usuario.type(screen.getByLabelText("Personas"), "3");
     await usuario.type(screen.getByLabelText("Días"), "2");
-    await usuario.type(screen.getByLabelText("Pago por día de cada persona"), "20000");
-    const moneda = within(screen.getByRole("group", { name: "Moneda del pago" }));
-    expect(moneda.getByRole("button", { name: "Pesos" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("group", { name: /moneda/i })).not.toBeInTheDocument();
+    await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), "20000");
     await guardar(usuario);
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
     expect(laborNueva()).toMatchObject({
       temporales: { personas: 3, dias: "2.00", pago_dia: "20000.0000", moneda: "ARS", tipo_cambio: "1000.0000" },
       costos: { costo_servicio_usd: "120.00" },
     });
-  });
-
-  it("con temporales, el pago por día en US$ no lleva tipo de cambio", async () => {
-    const { usuario } = await abrirFormulario();
-    await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
-    await usuario.click(screen.getByRole("button", { name: "Temporales" }));
-    await usuario.type(screen.getByLabelText("Personas"), "2");
-    await usuario.type(screen.getByLabelText("Días"), "1");
-    await usuario.type(screen.getByLabelText("Pago por día de cada persona"), "25");
-    await usuario.click(within(screen.getByRole("group", { name: "Moneda del pago" })).getByRole("button", { name: "US$" }));
-    await guardar(usuario);
-    await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
-    expect(laborNueva()).toMatchObject({ temporales: { pago_dia: "25.0000", moneda: "USD", tipo_cambio: null }, costos: { costo_servicio_usd: "50.00" } });
   });
 
   it("sin forma de costear queda con costo incompleto, avisando; 'personal propio' deja el servicio en cero", async () => {

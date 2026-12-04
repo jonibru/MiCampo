@@ -1,7 +1,7 @@
 // Casos borde del commit 778bfd3: temporales por día y por persona, pago por día de referencia en pesos o US$, y la
 // labor sin tipo de cambio (docs/api-panel.md: "Valores de referencia", "Cuerpo de una labor", "GET /api/labores",
 // "Decidido (4/12/2026)"). it.fails = error reproducido.
-import { screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
@@ -45,8 +45,8 @@ describe("plata: personas × días × pago por día", () => {
       [1, "1", "4", "ARS"], // 0,004 → 0,00
       [3, "1.5", "333", "ARS"], // 1,4985 → 1,50
       [7, "0.25", "12345.6789", "ARS"],
-      [3, "1.5", "0.3333", "USD"], // 1,49985 → 1,50
-      [1, "0.01", "0.0001", "USD"], // 0,000001 → 0,00
+      [3, "1.5", "333.3", "ARS"], // 1,49985 → 1,50
+      [1, "0.01", "0.1", "ARS"], // 0,000001 → 0,00
       [13, "2.33", "29999.99", "ARS"],
     ];
     for (const [personas, dias, pago_dia, moneda] of casos) {
@@ -62,7 +62,7 @@ describe("plata: personas × días × pago por día", () => {
   });
 
   it("pago 0 dicho: servicio en cero, costo completo y sin aviso (no cae a la referencia)", async () => {
-    for (const moneda of ["ARS", "USD"]) {
+    for (const moneda of ["ARS", undefined]) {
       const r = await pedir(D, "/api/labores/revisar", { ...carpida(), temporales: { personas: 4, dias: "3", pago_dia: "0", moneda } });
       expect(r.cuerpo.costos).toMatchObject({ costo_servicio_usd: "0.00", costo_incompleto: false });
       expect(r.cuerpo.avisos).toEqual([]);
@@ -70,16 +70,16 @@ describe("plata: personas × días × pago por día", () => {
   });
 
   it("importes enormes no pierden precisión", async () => {
-    const r = await pedir(D, "/api/labores/revisar", { ...carpida(), temporales: { personas: 1000000, dias: "365.25", pago_dia: "999999999999.9999", moneda: "USD" } });
-    expect(r.cuerpo.costos.costo_servicio_usd).toBe(esperado(1000000, "365.25", "999999999999.9999", "USD"));
+    const r = await pedir(D, "/api/labores/revisar", { ...carpida(), temporales: { personas: 1000000, dias: "365.25", pago_dia: "999999999999.9999", moneda: "ARS" } });
+    expect(r.cuerpo.costos.costo_servicio_usd).toBe(esperado(1000000, "365.25", "999999999999.9999", "ARS"));
     const a = await pedir(D, "/api/labores/revisar", { ...carpida(), temporales: { personas: 999, dias: "999.99", pago_dia: "123456789012.3456", moneda: "ARS" } });
     expect(a.cuerpo.costos.costo_servicio_usd).toBe(esperado(999, "999.99", "123456789012.3456", "ARS"));
   });
 
   it("días con más de 2 decimales se redondean; menos de medio centésimo da 'más que cero'", async () => {
-    const r = await pedir(D, "/api/labores/revisar", { ...carpida(), temporales: { personas: 1, dias: "0.004", pago_dia: "10", moneda: "USD" } });
+    const r = await pedir(D, "/api/labores/revisar", { ...carpida(), temporales: { personas: 1, dias: "0.004", pago_dia: "10", moneda: "ARS" } });
     expect(r).toMatchObject({ estado: 422, cuerpo: { campo: "temporales.dias", mensaje: "Los días tienen que ser un número más que cero." } });
-    const g = await guardarLabor(D, { ...carpida(), temporales: { personas: 1, dias: "1.005", pago_dia: "100", moneda: "USD" } });
+    const g = await guardarLabor(D, { ...carpida(), temporales: { personas: 1, dias: "1.005", pago_dia: "100000", moneda: "ARS" } });
     expect(g.cuerpo.temporales).toMatchObject({ dias: "1.01", costo_usd: "101.00" });
   });
 
@@ -147,9 +147,11 @@ describe("contrato: forma de las respuestas", () => {
     expect(v.estado).toBe(200);
   });
 
-  it("GET valores: en US$ el tipo de cambio es null y valor = valor_usd", async () => {
+  it("el pago por día de temporales solo va en pesos: en US$ se rechaza, en valores y en la labor (decisión del 4/12/2026)", async () => {
     const v = await pedir(D, "/api/valores-referencia", { valores: [{ concepto: "pago_dia_temporal", valor: "25.5", moneda: "USD" }] });
-    expect(v.cuerpo.pago_dia_temporal).toEqual({ valor: "25.5000", moneda: "USD", valor_usd: "25.5000", tipo_cambio: null, vigente_desde: hoyS() });
+    expect(v).toMatchObject({ estado: 422, cuerpo: { campo: "valores.0.moneda", mensaje: "El pago de los temporales va en pesos." } });
+    const l = await pedir(D, "/api/labores/revisar", { ...carpida(), temporales: { personas: 1, dias: "1", pago_dia: "25", moneda: "USD" } });
+    expect(l).toMatchObject({ estado: 422, cuerpo: { campo: "temporales.moneda", mensaje: "El pago de los temporales va en pesos." } });
   });
 });
 
@@ -158,7 +160,7 @@ describe("RB-18: encargado sin costos", () => {
     const t = { personas: 2, dias: "1.5", pago_dia: "20000", moneda: "ARS" };
     const rev = await pedir(E, "/api/labores/revisar", { ...carpida(), temporales: t });
     const g = await guardarLabor(E, { ...carpida(), temporales: t });
-    await guardarLabor(D, { ...carpida(), temporales: { ...t, moneda: "USD" } });
+    await guardarLabor(D, { ...carpida(), temporales: { ...t, pago_dia: "35000" } });
     await guardarLabor(D, { ...carpida(), lote_id: "lo-1", tipo: "otra", descripcion: "x", costo_real: { importe: "5000", por: "total", moneda: "ARS" } });
     const li = await pedir(E, `/api/labores?desde=${hoyS()}&hasta=${hoyS()}`);
     expect(g.estado).toBe(201);
@@ -192,7 +194,7 @@ describe("el panel nunca manda tipo de cambio", () => {
     await usuario.click(screen.getByRole("button", { name: "Temporales" }));
     await usuario.type(screen.getByLabelText("Personas"), "3");
     await usuario.type(screen.getByLabelText("Días"), "1,5");
-    await usuario.type(screen.getByLabelText("Pago por día de cada persona"), "25000,5");
+    await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), "25000,5");
     await usuario.click(screen.getByRole("button", { name: "Guardar labor" }));
     await screen.findByText(/^Listo: carpida manual/);
     const l = estadoSimulada().labores.at(-1)!;
@@ -226,13 +228,9 @@ describe("el panel nunca manda tipo de cambio", () => {
     expect(estadoSimulada().valores.pago_dia_temporal.valor).toBe("30.0000");
   });
 
-  it("riesgo: un solo toque en 'US$' y Guardar convierte $ 30.000 en US$ 30.000 por día (1000 veces más)", async () => {
-    const { usuario } = abrir("dueno", "/valores");
-    await screen.findByLabelText("Pago por día de temporales");
-    await usuario.type(screen.getByLabelText("Siembra"), "{backspace}{backspace}46"); // cambia otro valor
-    await usuario.click(within(screen.getByRole("group", { name: "Moneda del pago por día" })).getByRole("button", { name: "US$" }));
-    await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    await screen.findByText("Listo: los valores nuevos rigen desde hoy.");
-    expect(estadoSimulada().valores.pago_dia_temporal.valor).toBe("30000.0000"); // US$ 30.000 por persona y por día
+  it("Valores no ofrece moneda para el pago por día: va en pesos", async () => {
+    abrir("dueno", "/valores");
+    expect(await screen.findByLabelText("Pago por día de temporales")).toHaveAccessibleDescription(/^Pesos por día y por persona/);
+    expect(screen.queryByRole("group", { name: /moneda/i })).not.toBeInTheDocument();
   });
 });
