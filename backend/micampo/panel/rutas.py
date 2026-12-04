@@ -21,6 +21,7 @@ from micampo.fechas import ZONA, fecha_local
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, cargar_lluvia, listar_lluvias,
                                          obtener_lluvia, validar_lluvia)
+from micampo.panel import idempotencia
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.sesion import ErrorApi, abrir_sesion, sin_sesion
 
@@ -47,16 +48,44 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     def sesion(request: Request):
         return abrir_sesion(pool, cuenta(request))
 
-    async def con_cuerpo(request: Request, operacion: Callable[[UUID, Any], Any]):
+    async def con_cuerpo(request: Request, operacion: Callable[[Any, Any], Any], estado: int = 200,
+                         es_carga: bool = False) -> Response:
         """Para los POST: token, después el cuerpo (JSON leído a mano, para que un cuerpo roto sin sesión dé 401 y
-        no 422), y la operación en un hilo, porque la base es sincrónica."""
+        no 422), y la operación en un hilo, porque la base es sincrónica. operacion(conn, cuerpo) corre en la
+        transacción de la sesión y devuelve el cuerpo de la respuesta (None = sin cuerpo).
+
+        En las cargas (es_carga) se respeta la clave contra duplicados: si ya se usó, se devuelve la misma
+        respuesta sin volver a cargar."""
         auth_id = await run_in_threadpool(cuenta, request)
+        clave = idempotencia.validar_clave(request.headers.get(idempotencia.ENCABEZADO)) if es_carga else None
         crudo = await request.body()
         try:
             cuerpo = json.loads(crudo) if crudo.strip() else None
         except ValueError:
             raise ErrorValidacion("El pedido no es válido.") from None
-        return await run_in_threadpool(operacion, auth_id, cuerpo)
+        pedido = f"{request.method} {request.url.path}"
+
+        def correr() -> tuple[int, Any]:
+            for intento in (1, 2):
+                try:
+                    with abrir_sesion(pool, auth_id) as (conn, _s):
+                        if clave is None:
+                            return estado, operacion(conn, cuerpo)
+                        h = idempotencia.huella(cuerpo)
+                        previa = idempotencia.buscar(conn, clave, pedido, h)
+                        if previa is not None:
+                            return previa
+                        resultado = operacion(conn, cuerpo)
+                        idempotencia.anotar(conn, clave, pedido, h, estado, resultado)
+                        return estado, resultado
+                except idempotencia.ClaveEnCurso:
+                    if intento == 2:
+                        raise ErrorApi(409, "clave_en_curso",
+                                       "Esa carga se está guardando. Probá de nuevo en un momento.") from None
+            raise AssertionError("no se llega")
+
+        codigo, resultado = await run_in_threadpool(correr)
+        return Response(status_code=codigo) if resultado is None else JSONResponse(resultado, status_code=codigo)
 
     def hoy() -> date:
         return fecha_local(reloj())
@@ -93,31 +122,27 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
 
     @rutas.post("/lluvias/revisar")
     async def revisar_lluvia(request: Request):
-        def operacion(auth_id, cuerpo):
-            with abrir_sesion(pool, auth_id) as (conn, _s):
-                fecha, mm = _datos_lluvia(cuerpo)
-                mm = validar_lluvia(fecha, mm, hoy())
-                return {"fecha": fecha.isoformat(), "mm": str(mm), "avisos": avisos_lluvia(conn, fecha)}
+        def operacion(conn, cuerpo):
+            fecha, mm = _datos_lluvia(cuerpo)
+            mm = validar_lluvia(fecha, mm, hoy())
+            return {"fecha": fecha.isoformat(), "mm": str(mm), "avisos": avisos_lluvia(conn, fecha)}
         return await con_cuerpo(request, operacion)
 
     @rutas.post("/lluvias", status_code=201)
     async def guardar_lluvia(request: Request):
-        def operacion(auth_id, cuerpo):
-            with abrir_sesion(pool, auth_id) as (conn, _s):
-                fecha, mm = _datos_lluvia(cuerpo)
-                return _lluvia(obtener_lluvia(conn, cargar_lluvia(conn, fecha, mm, hoy())))
-        return await con_cuerpo(request, operacion)
+        def operacion(conn, cuerpo):
+            fecha, mm = _datos_lluvia(cuerpo)
+            return _lluvia(obtener_lluvia(conn, cargar_lluvia(conn, fecha, mm, hoy())))
+        return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
     @rutas.post("/lluvias/{lluvia_id}/anular", status_code=204)
     async def anular(request: Request, lluvia_id: str):
-        def operacion(auth_id, cuerpo):
-            with abrir_sesion(pool, auth_id) as (conn, _s):
-                motivo = _objeto(cuerpo, opcional=True).get("motivo")
-                if motivo is not None and not isinstance(motivo, str):
-                    raise ErrorValidacion("El motivo tiene que ser un texto.", "motivo")
-                anular_lluvia(conn, _uuid(lluvia_id), motivo)
-        await con_cuerpo(request, operacion)
-        return Response(status_code=204)
+        def operacion(conn, cuerpo):
+            motivo = _objeto(cuerpo, opcional=True).get("motivo")
+            if motivo is not None and not isinstance(motivo, str):
+                raise ErrorValidacion("El motivo tiene que ser un texto.", "motivo")
+            anular_lluvia(conn, _uuid(lluvia_id), motivo)
+        return await con_cuerpo(request, operacion, estado=204, es_carga=True)
 
     app.include_router(rutas)
 

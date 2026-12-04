@@ -8,6 +8,7 @@ API, operaciones del sistema y bot (Python, FastAPI).
 - `micampo/bot/`: el bot. `whatsapp.py` es el adaptador de canal (firma del webhook, mensajes y respuestas); `modelo.py` es la interfaz del modelo de lenguaje y de la transcripción, y `modelo_claude.py` la implementación con Claude Haiku 5.5; `prompts.py` son los prompts y esquemas fijos (si cambiás uno, subí `VERSION_PROMPT`); `cargas/` tiene un módulo por tipo de carga; `worker.py` es el flujo fijo.
 - `micampo/api.py`: webhook de WhatsApp, API del panel, `/salud` y el worker en el mismo servicio.
 - `micampo/panel/`: API del panel (`/api/...`). El contrato lo escribe la sesión del panel en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.
+  Las cargas del panel respetan el encabezado `Idempotency-Key` (`idempotencia.py`, tabla `clave_idempotencia`): si el panel reintenta con la misma clave dentro de las 72 horas, recibe la misma respuesta y no se carga dos veces. El worker borra las claves vencidas.
 - `tests/db/`: tests de la base. `tests/operaciones/`, `tests/bot/`, `tests/api/`: tests contra la misma base descartable. `tests/unit/`: tests sin base.
 
 ## Cómo funciona el bot
