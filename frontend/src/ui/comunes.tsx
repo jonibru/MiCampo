@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 
 type TipoAviso = "atencion" | "ok" | "error";
 
@@ -69,4 +69,21 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 
 export function Cargando({ texto = "Cargando…" }: { texto?: string }) {
   return <p className="vacio" role="status">{texto}</p>;
+}
+
+/**
+ * Freno inmediato contra el doble toque: el estado de React llega tarde si se toca dos veces muy rápido.
+ * Devuelve una función que corre la acción solo si no hay otra en curso.
+ */
+export function useUnaVez(): (accion: () => Promise<void>) => Promise<void> {
+  const enCurso = useRef(false);
+  return useCallback(async (accion) => {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    try {
+      await accion();
+    } finally {
+      enCurso.current = false;
+    }
+  }, []);
 }

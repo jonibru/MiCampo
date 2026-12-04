@@ -7,6 +7,8 @@ export class ErrorApi extends Error {
     readonly codigo: CodigoError,
     mensaje: string,
     readonly campo?: string,
+    /** Caso concreto que el panel puede resolver (`codigo` del cuerpo de error): "otro_ciclo_abierto", "en_uso"… */
+    readonly caso?: string,
   ) {
     super(mensaje);
     this.name = "ErrorApi";
@@ -23,7 +25,7 @@ export interface OpcionesCliente {
   alPerderAcceso: () => void;
 }
 
-export type Metodo = "GET" | "POST";
+export type Metodo = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface OpcionesPedido {
   /**
@@ -99,7 +101,7 @@ export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAc
       if (respuesta.status >= 500 || !error.error) {
         throw new ErrorApi(respuesta.status, "servidor", error.mensaje ?? MENSAJE_SERVIDOR);
       }
-      throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo);
+      throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo, error.codigo);
     },
   };
 }

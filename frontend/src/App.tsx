@@ -1,12 +1,18 @@
 import { NavLink, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { ErrorApi } from "./api/cliente";
 import { Entrar } from "./pantallas/Entrar";
+import { Campos } from "./pantallas/Campos";
 import { Lluvias } from "./pantallas/Lluvias";
+import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando } from "./ui/comunes";
 
 /** Secciones de la navegación de abajo. Se suman a medida que se construye cada pantalla. */
-const SECCIONES = [{ ruta: "/lluvias", texto: "Lluvias" }];
+const SECCIONES = [
+  { ruta: "/lluvias", texto: "Lluvias" },
+  { ruta: "/campos", texto: "Campos" },
+  { ruta: "/valores", texto: "Valores" },
+];
 
 export function App() {
   const { haySesion } = useSesion();
@@ -35,6 +41,8 @@ function ConSesion() {
     <Routes>
       <Route element={<Marco establecimiento={yo.data.establecimiento.nombre} rol={yo.data.rol} />}>
         <Route path="/lluvias" element={<Lluvias />} />
+        <Route path="/campos" element={<Campos />} />
+        <Route path="/valores" element={<Valores />} />
         <Route path="*" element={<Navigate to="/lluvias" replace />} />
       </Route>
     </Routes>

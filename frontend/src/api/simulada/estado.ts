@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { Origen, Rol, Visibilidad } from "../tipos";
+import type { Cultivo, Equipo, Origen, Rol, TipoLabor, Visibilidad } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -23,12 +23,73 @@ export interface LluviaSim {
   motivo_anulacion: string | null;
 }
 
+export interface CicloSim {
+  id: string;
+  estado: "en_preparacion" | "abierto";
+  nombre: string;
+  cultivo: { id: string; nombre: string } | null;
+  fecha_inicio: string;
+  ha_limpias: string;
+}
+
+export interface CampoSim {
+  id: string;
+  nombre: string;
+  archivado: boolean;
+}
+
+export interface LoteSim {
+  id: string;
+  campo_id: string;
+  nombre: string;
+  ha_limpias: string;
+  ha_monte: string;
+  /** El ciclo abierto o en preparación; null si no tiene. */
+  ciclo: CicloSim | null;
+}
+
+export interface ValorSim {
+  valor: string;
+  vigente_desde: string;
+}
+
+/** Tablas globales: cultivos y tipos de labor (supabase/migrations). */
+export const CULTIVOS: Cultivo[] = [
+  { id: "cu-1", codigo: 1, nombre: "Soja" },
+  { id: "cu-2", codigo: 2, nombre: "Maíz" },
+  { id: "cu-3", codigo: 3, nombre: "Trigo" },
+  { id: "cu-4", codigo: 4, nombre: "Girasol" },
+  { id: "cu-5", codigo: 5, nombre: "Sorgo" },
+  { id: "cu-6", codigo: 6, nombre: "Cebada" },
+  { id: "cu-7", codigo: 7, nombre: "Algodón" },
+];
+
+export const TIPOS_LABOR: TipoLabor[] = [
+  { id: "tl-siembra", codigo: "siembra", nombre: "Siembra", equipo: null, costeo: "por_ha" },
+  { id: "tl-mosquito", codigo: "pulverizacion_mosquito", nombre: "Pulverización con mosquito", equipo: "mosquito", costeo: "por_ha" },
+  { id: "tl-dron", codigo: "pulverizacion_dron", nombre: "Pulverización con dron", equipo: "dron", costeo: "por_ha" },
+  { id: "tl-avion", codigo: "pulverizacion_avion", nombre: "Pulverización con avión", equipo: "avion", costeo: "por_ha" },
+  { id: "tl-fertilizacion", codigo: "fertilizacion", nombre: "Fertilización", equipo: null, costeo: "por_ha" },
+  { id: "tl-carpidor", codigo: "carpidor", nombre: "Carpidor", equipo: null, costeo: "por_ha" },
+  { id: "tl-disco", codigo: "disco", nombre: "Disco", equipo: null, costeo: "por_ha" },
+  { id: "tl-rastra", codigo: "rastra_cadena", nombre: "Rastra cadena", equipo: null, costeo: "por_ha" },
+  { id: "tl-rolo", codigo: "rolo_picador", nombre: "Rolo picador", equipo: null, costeo: "por_ha" },
+  { id: "tl-carpida", codigo: "carpida", nombre: "Carpida manual", equipo: null, costeo: "temporales" },
+  { id: "tl-otra", codigo: "otra", nombre: "Otra", equipo: null, costeo: "temporales" },
+];
+
 export interface EstadoSim {
   establecimiento: { id: string; nombre: string; visibilidad_encargado: Visibilidad };
   usuarios: Record<string, UsuarioSim>;
   /** token → id de usuario */
   tokens: Record<string, string>;
   lluvias: LluviaSim[];
+  campos: CampoSim[];
+  lotes: LoteSim[];
+  /** Equipos de pulverización propios (por defecto, mosquito). */
+  equipos: Equipo[];
+  /** Valor de referencia vigente: "servicio:<código del tipo de labor>", "pago_hora_temporal" u "horas_dia_temporal". */
+  valores: Record<string, ValorSim>;
   /** "usuario:clave" → id de la carga: la clave contra duplicados (Idempotency-Key). */
   claves: Record<string, string>;
   hoy: string;
@@ -55,6 +116,31 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     },
     tokens: { "sim-dueno": "u-dueno", "sim-encargado": "u-encargado", "sim-baja": "u-baja" },
     lluvias: [],
+    campos: [
+      { id: "ca-1", nombre: "La Loma", archivado: false },
+      { id: "ca-2", nombre: "El Bajo", archivado: false },
+      { id: "ca-3", nombre: "Campo Viejo", archivado: true },
+    ],
+    lotes: [
+      {
+        id: "lo-1", campo_id: "ca-1", nombre: "Lote 1", ha_limpias: "120.00", ha_monte: "30.00",
+        ciclo: { id: "ci-1", estado: "abierto", nombre: "Soja 2026/27", cultivo: { id: "cu-1", nombre: "Soja" }, fecha_inicio: sumarDias(fechaHoy, -13), ha_limpias: "120.00" },
+      },
+      {
+        id: "lo-2", campo_id: "ca-1", nombre: "Lote 2", ha_limpias: "80.00", ha_monte: "0.00",
+        ciclo: { id: "ci-2", estado: "en_preparacion", nombre: "en preparación", cultivo: null, fecha_inicio: sumarDias(fechaHoy, -30), ha_limpias: "80.00" },
+      },
+      { id: "lo-3", campo_id: "ca-2", nombre: "Lote 3", ha_limpias: "50.00", ha_monte: "10.00", ciclo: null },
+      { id: "lo-4", campo_id: "ca-3", nombre: "Lote Viejo", ha_limpias: "40.00", ha_monte: "0.00", ciclo: null },
+    ],
+    equipos: ["mosquito"],
+    valores: {
+      "servicio:siembra": { valor: "45.0000", vigente_desde: sumarDias(fechaHoy, -9) },
+      "servicio:pulverizacion_mosquito": { valor: "12.0000", vigente_desde: sumarDias(fechaHoy, -9) },
+      "servicio:fertilizacion": { valor: "15.5000", vigente_desde: sumarDias(fechaHoy, -9) },
+      pago_hora_temporal: { valor: "4.5000", vigente_desde: sumarDias(fechaHoy, -9) },
+      horas_dia_temporal: { valor: "8.0000", vigente_desde: sumarDias(fechaHoy, -9) },
+    },
     claves: {},
     hoy: fechaHoy,
   };
@@ -85,4 +171,19 @@ export function deDecimos(decimos: number): string {
   const negativo = decimos < 0;
   const a = Math.abs(decimos);
   return `${negativo ? "-" : ""}${Math.floor(a / 10)}.${a % 10}`;
+}
+
+/**
+ * Un decimal escrito como texto, con la escala dada (redondeo hacia arriba en la mitad), sin pasar por number.
+ * null si no es un número. Acepta coma o punto.
+ */
+export function normalizarEscala(texto: string, escala: number): string | null {
+  const m = /^(-?)(\d*)(?:\.(\d*))?$/.exec(texto.trim().replace(",", "."));
+  if (!m || (!m[2] && !m[3])) return null;
+  const [, signo, entero = "", frac = ""] = m;
+  let cifras = BigInt((entero || "0") + frac.padEnd(escala + 1, "0").slice(0, escala));
+  if (Number(frac[escala] ?? "0") >= 5) cifras += 1n;
+  const digitos = cifras.toString().padStart(escala + 1, "0");
+  const t = escala ? `${digitos.slice(0, -escala)}.${digitos.slice(-escala)}` : digitos;
+  return (signo && cifras !== 0n ? "-" : "") + t;
 }

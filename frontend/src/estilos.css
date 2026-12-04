@@ -137,3 +137,6 @@ input[aria-invalid="true"] { border-color: var(--rojo); }
 .marca { font-size: 2rem; font-weight: 800; color: var(--verde); text-align: center; margin-bottom: 1.5rem; }
 .marca span { color: var(--amarillo); text-shadow: 0 1px 0 var(--verde-oscuro); }
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Etiqueta chica junto a un nombre (por ejemplo, "Archivado") */
+.etiqueta { display: inline-block; font-size: var(--letra-chica); font-weight: 600; color: var(--texto-suave); border: 2px solid var(--borde); border-radius: var(--radio); padding: 0 0.5rem; vertical-align: middle; }

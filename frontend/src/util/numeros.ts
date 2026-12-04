@@ -55,6 +55,11 @@ export function formatearNumero(texto: string): string {
   return (negativo ? "-" : "") + miles + (decimales ? "," + decimales : "");
 }
 
+/** Ha e importes sin ceros de más: "120.00" → "120", "12.50" → "12,5", "45.0000" → "45". */
+export function formatearSinCeros(texto: string): string {
+  return formatearNumero(DECIMAL.test(texto) && texto.includes(".") ? texto.replace(/\.?0+$/, "") : texto);
+}
+
 /** Los mm sin ",0" de más: "25.0" → "25", "12.5" → "12,5". */
 export function formatearMm(texto: string): string {
   const t = texto.replace(/\.0+$/, "");
