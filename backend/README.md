@@ -75,6 +75,22 @@ Por defecto carga en el Supabase local. Para la nube, definí `DATABASE_ADMIN_UR
 
 Si cambiaste `pyproject.toml`, volvé a correr `pip install -e ".[dev]"`.
 
+## Tipo de cambio (RF-21, RN-16)
+
+El dólar divisa (mayorista) es uno solo para todos los establecimientos. Las compras y labores en pesos toman el último cargado hasta su fecha; un fin de semana o feriado usan el del último día hábil. Se baja de la API pública del BCRA (estadísticas cambiarias, sin clave):
+
+```bash
+python -m micampo.tipo_cambio                     # baja las cotizaciones de los últimos 10 días que falten
+python -m micampo.tipo_cambio --desde 2026-07-01  # trae el histórico desde esa fecha
+python -m micampo.tipo_cambio --manual 1625,50    # carga una a mano (rige desde ahora, fuente "manual")
+```
+
+Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local): el backend solo puede leer el tipo de cambio.
+
+**Tarea programada (2 veces por día):** en Render, un Cron Job con el mismo repositorio, carpeta `backend`, comando `python -m micampo.tipo_cambio`, horario `0 16,22 * * *` (13 y 19 h de Argentina; Render usa UTC) y la variable `DATABASE_ADMIN_URL`. Si la descarga falla, el comando sale con error (Render lo marca) y no carga nada; la corrida siguiente completa los días que faltaron. Correrlo de más no duplica nada.
+
+Al poner en marcha una base nueva, conviene bajar una vez el histórico (`--desde`) para que las cargas con fecha anterior al primer día también tengan cotización.
+
 ## Cómo usa la base el backend
 
 El backend se conecta con el rol `micampo_app` (no puede saltear RLS ni borrar cargas). Cada operación abre una transacción y fija el contexto; al terminar, el contexto desaparece solo:
