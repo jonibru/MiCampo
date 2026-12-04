@@ -40,12 +40,12 @@ class Insumo:
 
 @dataclass(frozen=True)
 class Temporales:
-    """Carpida manual u "otra" con temporales (RN-17, RF-27). Horas por día y pago por hora, si no se dicen, salen
-    de los valores de referencia; el pago, en la moneda de la labor."""
+    """Carpida manual u "otra" con temporales (RN-17, RF-27): costo = personas × días × pago por día. El pago por día,
+    si no se dice, sale del valor de referencia (en US$); si se dice, va en `moneda` (pesos por defecto)."""
     personas: int
     dias: Decimal
-    horas_dia: Decimal | None = None
-    pago_hora: Decimal | None = None
+    pago_dia: Decimal | None = None
+    moneda: str = "ARS"
 
 
 @dataclass(frozen=True)
@@ -93,21 +93,24 @@ def _numero_con_mensaje(valor, campo: str, mensaje: str, obligatorio: bool = Tru
         raise ErrorValidacion(mensaje, campo) from None
 
 
-def preparar_temporales(personas, dias, horas_dia=None, pago_hora=None) -> Temporales:
-    """El pago por hora, si se dice, va siempre en pesos: la base lo pasa a US$ con el tipo de cambio de la labor
-    (RN-01; decisión del 4/12/2026). Si no se dice, sale del valor de referencia, que está en US$."""
+def preparar_temporales(personas, dias, pago_dia=None, moneda: str | None = None) -> Temporales:
+    """El pago por día, si se dice, va en pesos salvo que se diga US$; si es en pesos, la base lo pasa a US$ con el
+    tipo de cambio de la labor (RN-01, RN-16; decisión del 4/12/2026). Si no se dice, sale del valor de referencia,
+    que la base guarda en US$."""
     if isinstance(personas, bool) or not isinstance(personas, int) or not 0 < personas <= 100000:
         raise ErrorValidacion("Las personas tienen que ser un número entero más que cero.", "temporales.personas")
     d = _numero_con_mensaje(dias, "temporales.dias", "Los días tienen que ser un número más que cero.",
                             maximo=Decimal(9999)).quantize(Decimal("0.01"), ROUND_HALF_UP)
     if d <= 0:                                   # la base guarda los días con 2 decimales
         raise ErrorValidacion("Los días tienen que ser un número más que cero.", "temporales.dias")
+    moneda = "ARS" if moneda is None else moneda
+    if moneda not in MONEDAS:
+        raise ErrorValidacion("Elegí la moneda del pago.", "temporales.moneda")
     return Temporales(
         personas, d,
-        _numero_con_mensaje(horas_dia, "temporales.horas_dia", "Las horas por día tienen que ser más de 0 y hasta 24.",
-                            obligatorio=False, maximo=Decimal(24)),
-        _numero_con_mensaje(pago_hora, "temporales.pago_hora", "El pago por hora tiene que ser un número, de 0 en "
-                            "adelante.", obligatorio=False, cero=True, maximo=NUMERO_MAXIMO))
+        _numero_con_mensaje(pago_dia, "temporales.pago_dia", "El pago por día tiene que ser un número, de 0 en "
+                            "adelante.", obligatorio=False, cero=True, maximo=NUMERO_MAXIMO),
+        moneda)
 
 
 def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, fecha: date | None, ha,
@@ -129,8 +132,8 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
         raise ErrorValidacion("Falta el cultivo de la siembra.", "cultivo_id")
     if tipo_labor != "siembra" and cultivo_id is not None:
         raise ErrorValidacion("El cultivo se indica solo en la siembra.", "cultivo_id")
-    if temporales is not None and temporales.pago_hora is not None:
-        moneda = "ARS"                           # el pago por hora de los temporales va siempre en pesos
+    if temporales is not None and temporales.pago_dia is not None:
+        moneda = temporales.moneda               # el pago por día dicho: en pesos, salvo que se diga US$
     if moneda not in MONEDAS:
         raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
     tc = numero_opcional(tipo_cambio, "costo_real.tipo_cambio", "el tipo de cambio", positivo=False,
@@ -197,9 +200,9 @@ def cargar_labor(conn: psycopg.Connection, datos: DatosLabor) -> UUID:
         t = datos.temporales
         with errores_de_la_base(campo="temporales"):
             conn.execute(
-                "insert into carpida (establecimiento_id, labor_id, personas, dias, horas_dia, pago_hora) "
-                "values (app.establecimiento_id(), %s, %s, %s, %s, %s)",
-                (labor_id, t.personas, t.dias, t.horas_dia, t.pago_hora))
+                "insert into carpida (establecimiento_id, labor_id, personas, dias, pago_dia) "
+                "values (app.establecimiento_id(), %s, %s, %s, %s)",
+                (labor_id, t.personas, t.dias, t.pago_dia))
     return labor_id
 
 
@@ -224,8 +227,7 @@ class InsumoCargado:
 class TemporalesCargados:
     personas: int
     dias: Decimal
-    horas_dia: Decimal | None
-    pago_hora: Decimal | None                    # lo dicho, en `moneda`; None si salió de la referencia o si el
+    pago_dia: Decimal | None                     # lo dicho, en `moneda`; None si salió de la referencia o si el
     costo_usd: Decimal | None                    # rol no ve costos
     moneda: str = "USD"
     tipo_cambio: Decimal | None = None
@@ -316,9 +318,9 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
                join movimiento_stock m on m.labor_insumo_id = i.id
                where i.labor_id = any(%s) order by m.orden""", (ids,)).fetchall():
         insumos[f[0]].append(InsumoCargado(*f[1:10], *(f[10:12] if costos else (None, None))))
-    temporales = {f[0]: TemporalesCargados(f[1], f[2], f[3], *(f[4:6] if costos else (None, None)), f[6], f[7])
+    temporales = {f[0]: TemporalesCargados(f[1], f[2], *(f[3:5] if costos else (None, None)), f[5], f[6])
                   for f in conn.execute(
-                      "select c.labor_id, c.personas, c.dias, c.horas_dia, c.pago_hora, c.costo_usd, l.moneda, "
+                      "select c.labor_id, c.personas, c.dias, c.pago_dia, c.costo_usd, l.moneda, "
                       "l.tipo_cambio from carpida c join labor l on l.id = c.labor_id where c.labor_id = any(%s)",
                       (ids,)).fetchall()}
     labores = []
@@ -385,8 +387,8 @@ def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
             avisos.append(f"No hay precio de referencia para {labor.tipo_labor_nombre}: la labor queda con costo "
                           "incompleto hasta que se cargue.")
         elif labor.temporales is not None:
-            avisos.append("No hay pago por hora u horas por día de referencia para los temporales: la labor queda "
-                          "con costo incompleto hasta que se carguen.")
+            avisos.append("No hay pago por día de referencia para los temporales: la labor queda con costo "
+                          "incompleto hasta que se cargue.")
         else:
             avisos.append("La labor queda con costo incompleto: no tiene temporales, costo ni personal propio.")
     return avisos

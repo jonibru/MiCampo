@@ -143,9 +143,9 @@ def test_costo_real_raro(cliente, est, campo, raro):
 
 
 @pytest.mark.parametrize("raro", _RAROS + [10 ** 30, -3, 2.0], ids=repr)
-@pytest.mark.parametrize("campo", ["personas", "dias", "horas_dia", "pago_hora"])
+@pytest.mark.parametrize("campo", ["personas", "dias", "pago_dia", "moneda"])
 def test_temporales_raros(cliente, est, campo, raro):
-    t = {"personas": 2, "dias": "1", "horas_dia": "8", "pago_hora": "4", "tipo_cambio": "1", campo: raro}
+    t = {"personas": 2, "dias": "1", "pago_dia": "40", "tipo_cambio": "1", campo: raro}
     error_legible(cliente.post("/api/labores", json=labor(est, tipo="carpida", temporales=t),
                                headers=est["h_dueno"]))
 
@@ -184,8 +184,8 @@ def test_listar_con_parametros_raros(cliente, est, params):
 
 @pytest.mark.parametrize("cuerpo", [
     pytest.param({"insumos": "<prod>9999999999"}, id="dosis_por_ha_gigante"),
-    pytest.param({"tipo": "carpida", "temporales": {"personas": 100000, "dias": "9999", "horas_dia": "24",
-                                                    "pago_hora": "9999999999", "tipo_cambio": "1"}}, id="temporales_gigantes"),
+    pytest.param({"tipo": "carpida", "temporales": {"personas": 100000, "dias": "9999",
+                                                    "pago_dia": "9999999999", "tipo_cambio": "1"}}, id="temporales_gigantes"),
     pytest.param({"tipo": "disco", "contratado": True, "costo_real": {"importe": "9999999999", "por": "ha",
                                                                       "moneda": "ARS", "tipo_cambio": "0.5"}},
                  id="pesos_por_ha_con_dolar_chico"),
@@ -232,9 +232,14 @@ def test_equipos_raros(cliente, est, cuerpo):
                                   {"concepto": "servicio_labor", "tipo_labor": {}, "valor": "1"},
                                   {"concepto": "servicio_labor", "tipo_labor": "disco", "valor": "1e400"},
                                   {"concepto": "servicio_labor", "tipo_labor": "disco", "valor": "99999999999"},
-                                  {"concepto": "horas_dia_temporal", "valor": "24.00001"},
-                                  {"concepto": "pago_hora_temporal", "valor": "0.00001"},
-                                  {"concepto": "pago_hora_temporal", "tipo_labor": "disco", "valor": "1"},
+                                  {"concepto": "horas_dia_temporal", "valor": "8"},
+                                  {"concepto": "pago_hora_temporal", "valor": "4"},
+                                  {"concepto": "pago_dia_temporal", "valor": "0.00001", "moneda": "USD"},
+                                  {"concepto": "pago_dia_temporal", "valor": "99999999999"},
+                                  {"concepto": "pago_dia_temporal", "valor": "1", "moneda": ["ARS"]},
+                                  {"concepto": "pago_dia_temporal", "valor": "1", "moneda": {}},
+                                  {"concepto": "servicio_labor", "tipo_labor": "disco", "valor": "1", "moneda": "ARS"},
+                                  {"concepto": "pago_dia_temporal", "tipo_labor": "disco", "valor": "1"},
                                   {"concepto": "precio_grano", "valor": "1"}])
 def test_valores_raros(cliente, est, item):
     error_legible(cliente.post("/api/valores-referencia", json={"valores": [item]}, headers=est["h_dueno"]))
@@ -340,7 +345,7 @@ def _preparar_costos(cliente, catalogo, e):
     pendiente = crear_producto(cliente, e, "Pendiente rb18", precio=None)
     ok(cliente.post("/api/valores-referencia", json={"valores": [
         {"concepto": "pulverizacion", "tipo_labor": "pulverizacion_mosquito", "valor": "10"},
-        {"concepto": "pago_hora_temporal", "valor": "4"}, {"concepto": "horas_dia_temporal", "valor": "8"}]},
+        {"concepto": "pago_dia_temporal", "valor": "32", "moneda": "USD"}]},
         headers=e["h_dueno"]))
     cat = catalogo("Rb18 cat")
     insumos = [{"producto_id": prod["producto_id"], "dosis_ha": "2", "unidad": "l"},
@@ -349,7 +354,7 @@ def _preparar_costos(cliente, catalogo, e):
     return [labor(e, insumos=insumos),
             labor(e, tipo="disco", contratado=True, costo_real={"importe": "1000", "por": "total", "moneda": "ARS",
                                                                 "tipo_cambio": "1000"}),
-            labor(e, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_hora": "5",
+            labor(e, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_dia": "40",
                                                        "tipo_cambio": "1"})]
 
 
@@ -384,7 +389,7 @@ def test_encargado_con_costos_los_recibe(cliente, admin, catalogo, est):
                                    "tipo_cambio": "1000.0000"}
     assert pesos["costos"]["costo_total_usd"] == "1.00"
     carpida = ok(cliente.post("/api/labores", json=cuerpos[2], headers=h), 201)
-    assert carpida["temporales"]["pago_hora"] == "5.0000" and carpida["temporales"]["costo_usd"] == "80.00"
+    assert carpida["temporales"]["pago_dia"] == "40.0000" and carpida["temporales"]["costo_usd"] == "80.00"
     busq = ok(cliente.get("/api/productos/buscar", params={"texto": "glifosato"}, headers=h))["resultados"][0]
     assert busq["precio_usd"] == "4.0000"
 
@@ -455,10 +460,10 @@ def test_ids_ajenos_en_la_ruta(cliente, admin, est, otro):
 
 def test_valores_y_equipos_no_cruzan(cliente, est, otro):
     ok(cliente.put("/api/configuracion/equipos", json={"equipos": ["dron", "avion"]}, headers=otro["h_dueno"]))
-    ok(cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "pago_hora_temporal", "valor": "77"}]},
-                    headers=otro["h_dueno"]))
+    ok(cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "pago_dia_temporal", "valor": "77",
+                                                                  "moneda": "USD"}]}, headers=otro["h_dueno"]))
     assert ok(cliente.get("/api/configuracion", headers=est["h_dueno"]))["equipos_pulverizacion"] == ["mosquito"]
-    assert ok(cliente.get("/api/valores-referencia", headers=est["h_dueno"]))["pago_hora_temporal"]["valor"] is None
+    assert ok(cliente.get("/api/valores-referencia", headers=est["h_dueno"]))["pago_dia_temporal"]["valor"] is None
 
 
 # Anular por la API ------------------------------------------------------------------------------------------------
