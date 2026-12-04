@@ -61,17 +61,17 @@ def test_validaciones_de_valores(app, mundo):
     falla(app, psycopg.errors.CheckViolation,
           "insert into lluvia (establecimiento_id, fecha, mm) values (%s, current_date, 5000)", a["est"])
     falla(app, psycopg.errors.CheckViolation,
-          "insert into desmonte (establecimiento_id, lote_id, fecha, ha, costo_usd) values (%s, %s, current_date, 0, 1)",
+          "insert into desmonte (establecimiento_id, lote_id, fecha, ha, costo_total) values (%s, %s, current_date, 0, 1)",
           a["est"], a["lote"])
     falla(app, psycopg.errors.CheckViolation,
-          "insert into desmonte (establecimiento_id, lote_id, fecha, ha, costo_usd) values (%s, %s, current_date, 5, -1)",
+          "insert into desmonte (establecimiento_id, lote_id, fecha, ha, costo_total) values (%s, %s, current_date, 5, -1)",
           a["est"], a["lote"])
 
 
 def test_un_lote_con_carga_no_se_puede_borrar(app, mundo):
     a = mundo["A"]
     ctx(app, a["dueno"], a["est"])
-    app.execute("insert into desmonte (establecimiento_id, lote_id, fecha, ha, costo_usd) values (%s, %s, current_date, 5, 100)",
+    app.execute("insert into desmonte (establecimiento_id, lote_id, fecha, ha, costo_total) values (%s, %s, current_date, 5, 100)",
                 (a["est"], a["lote"]))
     falla(app, psycopg.errors.ForeignKeyViolation, "delete from lote where id = %s", a["lote"])
 

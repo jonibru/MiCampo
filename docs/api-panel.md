@@ -230,7 +230,7 @@ Solo el dueño: el encargado recibe 403 `sin_permiso` "Solo el dueño puede crea
 
 ### `PATCH /api/lotes/{id}` · propuesto
 
-Cambia `nombre`, `ha_limpias` y/o `ha_monte` (solo los que se mandan; mismos errores que al crear). Las ha limpias se pueden corregir con el ciclo abierto: el cambio vale para el ciclo en curso y los siguientes, y los ciclos cerrados conservan las suyas (RN-12). Si el lote tiene labores en el ciclo abierto con más ha que las nuevas limpias, se rechaza: "Hay labores de 120 ha en este ciclo: no podés bajar las ha limpias a 100." (campo `ha_limpias`). Respuesta 200 con el lote. **Necesita una función nueva en la base** (ver "Para back"). Mover ha de monte a limpias por un desmonte (RF-02) es otra operación y no entra acá.
+Cambia `nombre`, `ha_limpias` y/o `ha_monte` (solo los que se mandan; mismos errores que al crear). Las ha limpias se pueden corregir con el ciclo abierto: el cambio vale para el ciclo en curso y los siguientes, y los ciclos cerrados conservan las suyas (RN-12). Si el lote tiene labores en el ciclo abierto con más ha que las nuevas limpias, se rechaza: "Hay labores de 120 ha en este ciclo: no podés bajar las ha limpias a 100." (campo `ha_limpias`). Respuesta 200 con el lote. **Necesita una función nueva en la base** (ver "Para back"). Mover ha de monte a limpias por un desmonte (RF-02) es otra operación: ver "Desmonte".
 
 ### `POST /api/campos/{id}/archivar` y `/desarchivar` · propuesto
 
@@ -558,6 +558,41 @@ Por defecto, los últimos 30 días. `{ "desde", "hasta", "litros": "5000.00", "t
 
 `{ "motivo": "..." }` (opcional) → 204. 404 "La carga de combustible no existe o ya está anulada." · 403 "Solo podés anular las cargas de combustible que hiciste vos.".
 
+## Desmonte (RF-02, RN-18, RN-15, RN-01, RN-16) · desmontar un lote
+
+Pasa ha de monte a limpias en el lote, como máximo las ha de monte que quedan. Su costo va al **establecimiento**, no al lote ni a su ciclo (RN-18): no entra en el margen por lote. Solo antes de la siembra: con el lote sin ciclo o con el ciclo en preparación (el ciclo en preparación toma las ha nuevas); con el ciclo abierto se rechaza. Al anularlo se revierte. Lo cargan el dueño y el encargado (aunque el encargado no edite lotes). El encargado sin costos (`sin_costos`) ve los desmontes, el lote y las ha, pero no `costo` ni `costo_usd` (RB-18).
+
+### Cuerpo
+
+```json
+{ "lote_id": "uuid", "fecha": "2026-12-04", "ha": "15", "costo": { "importe": "2000", "por": "ha", "moneda": "USD" } }
+```
+
+`costo.por` es `ha` o `total`. `costo.moneda` es `USD` por defecto, o `ARS`: en pesos la base usa el tipo de cambio actual y no se manda `tipo_cambio`. El importe puede ser 0. Fecha sin futuro.
+
+### `POST /api/desmontes/revisar` · implementado
+
+200 con lo que se va a guardar: `{ "lote_id", "fecha", "ha": "15.00", "costo": { "importe": "2000.0000", "por": "ha", "moneda": "USD" } }`. Errores 422: "Falta el lote." (`lote_id`) · "El lote ya está sembrado: el desmonte se carga antes de la siembra." (`lote_id`, `codigo` `lote_sembrado`) · "Las ha tienen que ser más que cero." / "Las ha tienen que ser un número." / "El lote tiene 20 ha de monte: no se pueden desmontar 21." (`ha`, el último con `codigo` `ha_de_monte`) · "Falta el costo." / "El importe no puede ser negativo." (`costo.importe`) · "Elegí si el costo es por ha o total." (`costo.por`) · "Elegí la moneda del costo." (`costo.moneda`) · "El tipo de cambio no se carga: se usa el actual." (`costo.tipo_cambio`) · "La fecha del desmonte no puede ser futura." / "Falta la fecha." (`fecha`). 404 "El lote no existe.".
+
+### `POST /api/desmontes` · implementado (con clave contra duplicados)
+
+201 con el desmonte (mismos errores; la base vuelve a controlar las ha de monte y la siembra):
+
+```json
+{ "id": "uuid", "lote": { "id": "uuid", "nombre": "Lote 1", "campo": "La Esperanza" }, "fecha": "2026-12-04",
+  "ha": "15.00", "costo": { "importe": "2000.0000", "por": "ha", "moneda": "USD", "tipo_cambio": null },
+  "costo_usd": "30000.00", "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" },
+  "creado_en": "2026-12-04T10:00:00-03:00", "puede_anular": true }
+```
+
+### `GET /api/desmontes?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&lote_id=uuid` · implementado
+
+Por defecto, el último año. `{ "desde", "hasta", "ha": "15.00", "costo_usd": "30000.00", "desmontes": [...] }`, del más nuevo al más viejo, sin anulados.
+
+### `POST /api/desmontes/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204; las ha vuelven a ser de monte. 422 "El lote tiene 5 ha limpias: no se puede deshacer un desmonte de 10 ha." (`ha`) · 404 "El desmonte no existe o ya está anulado." · 403 "Solo podés anular los desmontes que cargaste vos.".
+
 ## Mensajes y reglas que la simulada ya aplica
 
 Textos y casos que el panel usa y que el backend debe copiar (los de la tabla de `revisar` más estos):
@@ -600,6 +635,7 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - **Carpida por día (cambio de diseño):** los temporales se pagan por día y por persona; costo = personas × días × pago por día. Se eliminan "horas por día" y el pago por hora (`horas_dia_temporal`, `pago_hora_temporal`, `temporales.horas_dia`, `temporales.pago_hora`). El pago por día va en pesos por defecto (o en US$). El valor de referencia en pesos se pasa a US$ al cargarlo, con el tipo de cambio de ese día, porque es lo más simple y la diferencia con el dólar del día de cada labor es despreciable. Migración `20261204180000_carpida_pago_por_dia.sql`.
 - **Tipo de cambio actual (cambio de diseño, 4/12/2026):** toda carga en pesos usa el último tipo de cambio cargado, sea cual sea su fecha. No se dice en labores, compras, costos ni envíos; solo la venta puede llevar uno elegido. Se descarga del BCRA a las 10:05 y a las 14:55. Migración `20261204190000_tipo_cambio_actual.sql`.
 - **Combustible (requisito nuevo):** las compras de gasoil se cargan como costo del establecimiento, no como stock. Va el precio por litro o el total, en pesos por defecto. Lo cargan el dueño y el encargado. Migración `20261204200000_combustible.sql`. La simulada todavía no lo tiene.
+- **Desmonte (RF-02):** pasa ha de monte a limpias y su costo va al establecimiento. Solo antes de la siembra; al anularlo se revierte. El costo por ha o total, en US$ por defecto o en pesos con el tipo de cambio actual. Lo cargan el dueño y el encargado. Migración `20261204210000_desmonte.sql`. La simulada todavía no lo tiene.
 
 ## Pendiente
 
