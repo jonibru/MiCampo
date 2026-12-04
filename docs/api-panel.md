@@ -205,7 +205,7 @@ Todos los campos con sus lotes, por nombre. Cada lote trae su ciclo actual (el a
 
 ### `POST /api/campos` · propuesto
 
-`{ "nombre": "La Loma" }` → 201 con el campo (`lotes: []`). Errores 422 (campo `nombre`): "Falta el nombre." · "Ya hay un campo con ese nombre.".
+Solo el dueño: el encargado recibe 403 `sin_permiso` "Solo el dueño puede crear, cambiar o borrar campos y lotes." (también en `PATCH`, `DELETE` y en los endpoints de lotes de abajo; el encargado sí los ve). `{ "nombre": "La Loma" }` → 201 con el campo (`lotes: []`). Errores 422 (campo `nombre`): "Falta el nombre." · "Ya hay un campo con ese nombre.".
 
 ### `PATCH /api/campos/{id}` · propuesto
 
@@ -228,9 +228,13 @@ Todos los campos con sus lotes, por nombre. Cada lote trae su ciclo actual (el a
 | ha como número de JSON | Las ha tienen que ir como texto, por ejemplo "12.5". |
 | ha que no es un número / negativas | Las ha tienen que ser un número. / Las ha no pueden ser negativas. |
 
-### `PATCH /api/lotes/{id}` · propuesto, **a decidir**
+### `PATCH /api/lotes/{id}` · propuesto
 
-Cambia `nombre` (mismos errores). Ver "Pendiente": qué pasa con las ha.
+Cambia `nombre`, `ha_limpias` y/o `ha_monte` (solo los que se mandan; mismos errores que al crear). Las ha limpias se pueden corregir con el ciclo abierto: el cambio vale para el ciclo en curso y los siguientes, y los ciclos cerrados conservan las suyas (RN-12). Si el lote tiene labores en el ciclo abierto con más ha que las nuevas limpias, se rechaza: "Hay labores de 120 ha en este ciclo: no podés bajar las ha limpias a 100." (campo `ha_limpias`). Respuesta 200 con el lote. **Necesita una función nueva en la base** (ver "Para back"). Mover ha de monte a limpias por un desmonte (RF-02) es otra operación y no entra acá.
+
+### `DELETE /api/campos/{id}` y `DELETE /api/lotes/{id}` · propuesto (RN-07)
+
+Borra un campo o un lote **solo si no está en uso**: un lote sin ciclos ni labores, un campo sin lotes. Respuesta 204. Si está en uso, 422 "Este lote ya tiene cargas: no se puede borrar." / "Este campo tiene lotes: no se puede borrar." (`codigo` `en_uso`). Es una de las pocas tablas donde el backend puede hacer DELETE. 404 "El campo no existe." / "El lote no existe.". El panel pide confirmación antes de borrar.
 
 ### `POST /api/lotes/{id}/cerrar` · propuesto (RF-34, RN-02)
 
@@ -507,14 +511,19 @@ Si al anular el stock de un insumo queda negativo, el backend no avisa: la base 
 ## Para back (base de datos)
 
 - `app.buscar_productos` no devuelve `cultivo_id`, `kg_por_bolsa` ni `semillas_por_bolsa`, ni excluye repuestos sin pedir categoría. Hace falta una migración nueva o que el backend complete esos datos con otra consulta.
+- `PATCH /api/lotes/{id}` con ha limpias: hoy `ciclo` no admite cambiar `ha_limpias` desde el backend. Hace falta una función en `app` que corrija las ha limpias del lote y las del ciclo abierto o en preparación en la misma transacción, validando contra las labores del ciclo.
 - RN-30: el dueño (o el encargado con costos) "puede cambiar el precio de su producto cuando quiera". Hoy solo existe `fijar_precio_pendiente`, para un precio pendiente; cambiar un precio ya fijado necesita una función nueva en la base. No entra en este contrato hasta que esté.
+
+## Decidido (4/12/2026)
+
+- Las ha limpias de un lote se pueden corregir con el ciclo abierto; los ciclos cerrados conservan las suyas (RN-12).
+- Campos y lotes: los crea, edita y borra solo el dueño. Borrar solo si no están en uso (RN-07).
+- Precios de grano, flete y embolsado: Piloto 2 (son precios fijos en US$ cargados por el dueño).
+- Una labor o un cierre de lote con fecha futura se rechaza.
+- Reabrir un ciclo (RF-34, solo el dueño) no entra en esta tarea; con `ciclo_cerrado` el panel solo muestra el mensaje.
 
 ## Pendiente: a decidir
 
-- **Editar las ha de un lote (RF-01 vs RN-12, RF-02).** El ciclo guarda las ha limpias al abrirse y el backend no puede cambiarlas; RN-34 controla contra las del ciclo. Si se corrige un error de tipeo en las ha de un lote con ciclo abierto, ¿se corrige también el ciclo? ¿Las ha de monte solo bajan con un desmonte, o se editan libres?
-- **Quién crea y edita campos y lotes:** ¿dueño solamente, o también el encargado? La base hoy deja a cualquier miembro.
-- **Borrar campos o lotes:** la base lo permite si no están en uso (RN-07), pero RF-01 dice crear, editar y listar. Por ahora no hay endpoint.
-- **Valores de referencia para el encargado:** HU-08 dice que el encargado ve "precios de referencia", pero el precio del servicio es un costo. ¿Los ve sin costos habilitados?
-- **Precios de grano, flete y embolsado** (RN-23, RN-29): van con el Piloto 2; quedan afuera de esta pantalla.
-- **Fecha futura de una labor o de un cierre de lote:** el diseño no lo dice. Se propone rechazarla, como en lluvias.
-- **Reabrir un ciclo (RF-34, solo el dueño):** no está en esta tarea; con `ciclo_cerrado` el panel solo muestra el mensaje.
+- **Valores de referencia para el encargado:** HU-08 dice que ve "precios de referencia". En Piloto 1 los valores son el precio de cada servicio por ha, el pago por hora y las horas por día de temporales; todos son costos. ¿Los ve un encargado con "sin costos"? Mientras no se decida, el panel se los oculta y los datos que necesita para cargar una labor (equipos, tipos) salen de `/api/configuracion`.
+- **Ha de monte:** ¿se editan libres, o solo bajan con un desmonte (RF-02)? Por ahora el contrato las deja editar.
+- **Campos que ya no se alquilan pero tienen historial:** el borrado rechaza lo que tiene cargas (RN-07, RN-09). ¿Hace falta "archivar" un campo para sacarlo de las listas? Es una mejora: solo se propone.
