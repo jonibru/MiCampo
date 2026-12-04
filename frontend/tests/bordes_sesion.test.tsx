@@ -1,10 +1,10 @@
 // Bordes de sesión y permisos (RB-18, RNF-16): 401/403 en medio de una carga, ciclos de pedidos sin fin,
 // datos de una sesión visibles en la siguiente, encargado contra la API.
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrir, salir } from "./abrir";
 import { servidor } from "./preparar";
 
 function contar(ruta: RegExp) {
@@ -133,11 +133,11 @@ describe("datos entre sesiones (RB-18)", () => {
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Listo: 8 mm el jue 3/12.");
     await usuario.type(screen.getByLabelText("Milímetros"), "99");
-    await usuario.click(screen.getByRole("button", { name: "Salir" }));
+    await salir(usuario);
     await usuario.type(await screen.findByLabelText("Email"), "encargado@prueba.com");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
-    await screen.findByText("Encargado");
+    await screen.findByRole("heading", { name: "Lluvias" });
     expect(screen.getByLabelText("Milímetros")).toHaveValue("");
     expect(screen.queryByText(/Listo:/)).not.toBeInTheDocument();
   });
@@ -154,11 +154,11 @@ describe("datos entre sesiones (RB-18)", () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 30 mm");
     expect(screen.getAllByRole("button", { name: /^Anular/ })).toHaveLength(3);
-    await usuario.click(screen.getByRole("button", { name: "Salir" }));
+    await salir(usuario);
     await usuario.type(await screen.findByLabelText("Email"), "encargado@prueba.com");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
-    await screen.findByText("Encargado");
+    await screen.findByRole("heading", { name: "Lluvias" });
     // Nunca, ni por un instante con datos viejos, debe ver los 3 botones del dueño.
     expect(screen.queryAllByRole("button", { name: /^Anular/ }).length).toBeLessThanOrEqual(1);
     await screen.findByText("Total del mes: 30 mm");
@@ -173,7 +173,7 @@ describe("datos entre sesiones (RB-18)", () => {
     await screen.findByText("Total del mes: 25 mm");
     servidor.use(http.get("*/api/lluvias", async () => { await lenta; return undefined; }, { once: true }));
     void consultas.invalidateQueries({ queryKey: ["lluvias"] });
-    await usuario.click(screen.getByRole("button", { name: "Salir" }));
+    await salir(usuario);
     await screen.findByRole("button", { name: "Entrar" });
     soltar();
     await esperar(200);
@@ -227,7 +227,7 @@ describe("login", () => {
     const { usuario } = abrir(null);
     await usuario.type(await screen.findByLabelText("Email"), "dueno@prueba.com");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga{Enter}{Enter}");
-    expect(await screen.findByText("Dueño")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
   });
 
   it("email con mayúsculas y espacios entra; contraseña de 7 caracteres no", async () => {
@@ -238,6 +238,6 @@ describe("login", () => {
     expect(await screen.findByText("El email o la contraseña no coinciden.")).toBeInTheDocument();
     await usuario.type(screen.getByLabelText("Contraseña"), "8");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
-    await waitFor(() => expect(screen.getByText("Dueño")).toBeInTheDocument());
+    expect(await screen.findByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
   });
 });

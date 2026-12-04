@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useAnularLluvia, useCargarLluvia, useLluvias, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
-import { Aviso, Cargando, Dialogo } from "../ui/comunes";
+import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
+import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
 import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/numeros";
 
@@ -12,9 +13,9 @@ export function Lluvias() {
   const [hoyAr, refrescarHoy] = useHoy();
   return (
     <>
-      <h1>Lluvias</h1>
-      <FormLluvia alGuardar={refrescarHoy} />
-      <CalendarioDeLluvias hoyAr={hoyAr} />
+      <Encabezado titulo="Lluvias" volver={{ a: "/historial", texto: "Historial" }} />
+      <section className="hoja"><FormLluvia alGuardar={refrescarHoy} /></section>
+      <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
     </>
   );
 }
@@ -46,6 +47,7 @@ function FormLluvia({ alGuardar }: { alGuardar: () => void }) {
   const [fechaElegida, setFechaElegida] = useState<string | null>(null);
   const fecha = fechaElegida ?? hoyAr;
   const [mm, setMmTexto] = useState("");
+  useMarcarCarga("lluvia", mm.trim() !== "");
   const [errores, setErrores] = useState<Errores>({});
   const [avisos, setAvisos] = useState<{ datos: DatosLluvia; avisos: string[] } | null>(null);
   // Cada cambio en un campo invalida la revisión en curso o el aviso a la vista: lo que se guarda es lo que se ve.

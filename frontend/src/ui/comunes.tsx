@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { Icono } from "./iconos";
 
 type TipoAviso = "atencion" | "ok" | "error";
 
@@ -67,6 +69,42 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
   );
 }
 
+/**
+ * Encabezado de una pantalla sobre el fondo verde. Con `volver`, un enlace arriba para regresar (por ejemplo, a
+ * Configurar). El contenido va después, en una o varias `.hoja` blancas.
+ */
+export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: string; saludo?: string; detalle?: string; volver?: { a: string; texto: string } }) {
+  return (
+    <header className="pantalla__encabezado">
+      {volver && (
+        <Link className="pantalla__volver" to={volver.a}>
+          <Icono nombre="volver" tamano={22} />{volver.texto}
+        </Link>
+      )}
+      {saludo && <div className="pantalla__saludo">{saludo}</div>}
+      <h1>{titulo}</h1>
+      {detalle && <p className="pantalla__detalle">{detalle}</p>}
+    </header>
+  );
+}
+
 export function Cargando({ texto = "Cargando…" }: { texto?: string }) {
   return <p className="vacio" role="status">{texto}</p>;
+}
+
+/**
+ * Freno inmediato contra el doble toque: el estado de React llega tarde si se toca dos veces muy rápido.
+ * Devuelve una función que corre la acción solo si no hay otra en curso.
+ */
+export function useUnaVez(): (accion: () => Promise<void>) => Promise<void> {
+  const enCurso = useRef(false);
+  return useCallback(async (accion) => {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    try {
+      await accion();
+    } finally {
+      enCurso.current = false;
+    }
+  }, []);
 }

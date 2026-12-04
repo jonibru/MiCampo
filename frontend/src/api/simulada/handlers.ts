@@ -1,9 +1,14 @@
 // API simulada (MSW): cumple docs/api-panel.md con un estado en memoria. Se usa al desarrollar (VITE_API_SIMULADA=1)
 // y en los tests. Cuando el backend real exista, el panel no cambia: solo deja de usarse esto.
 import { http, HttpResponse } from "msw";
-import type { CuerpoError, Lluvia, ListaLluvias, Yo } from "../tipos";
+import type { Lluvia, ListaLluvias, Yo } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { aDecimos, deDecimos, estadoInicial, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } from "./estado";
+import { error, horaArgentina, invalido, leerCuerpo, quienDe, validarFecha } from "./comun";
+import { handlersCampos } from "./campos";
+import { handlersValores } from "./valores";
+import { handlersLabores } from "./labores";
+import { handlersProductos } from "./productos";
 
 let estado: EstadoSim = estadoInicial();
 
@@ -17,18 +22,9 @@ export function estadoSimulada(): EstadoSim {
   return estado;
 }
 
-function error(status: number, cuerpo: CuerpoError) {
-  return HttpResponse.json(cuerpo, { status });
-}
-
-/** Identifica al usuario por el token, como haría el backend con Supabase Auth y la membresía. */
+/** Identifica al usuario por el token. */
 function quien(request: Request): UsuarioSim | Response {
-  const token = request.headers.get("Authorization")?.replace(/^Bearer /, "");
-  const id = token ? estado.tokens[token] : undefined;
-  if (!id) return error(401, { error: "sin_sesion", mensaje: "Tu sesión venció. Volvé a entrar." });
-  const usuario = estado.usuarios[id];
-  if (!usuario.activa) return error(403, { error: "sin_acceso", mensaje: "Tu usuario no tiene acceso a ningún establecimiento." });
-  return usuario;
+  return quienDe(estado, request);
 }
 
 function aLluvia(l: LluviaSim, u: UsuarioSim): Lluvia {
@@ -42,33 +38,6 @@ function aLluvia(l: LluviaSim, u: UsuarioSim): Lluvia {
     // El dueño anula cualquiera; el encargado, solo las suyas (app.reglas_carga).
     puede_anular: u.rol === "dueno" || l.creado_por === u.id,
   };
-}
-
-/** El cuerpo del pedido, o null si no es JSON. */
-async function leerCuerpo(request: Request): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    return null;
-  }
-}
-
-/** Como el backend: la hora con el huso de Argentina (-03:00), sin milisegundos. */
-function horaArgentina(ahora: Date = new Date()): string {
-  return new Date(ahora.getTime() - 3 * 3600_000).toISOString().slice(0, 19) + "-03:00";
-}
-
-function invalido(mensaje: string, campo?: string) {
-  return error(422, { error: "validacion", mensaje, campo });
-}
-
-/** _fecha de micampo/panel/rutas.py: formato AAAA-MM-DD y fecha que exista. */
-function validarFecha(valor: unknown, campo: string): string | Response {
-  if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return invalido("La fecha tiene que ser AAAA-MM-DD.", campo);
-  const [a, m, d] = valor.split("-").map(Number);
-  const f = new Date(Date.UTC(a, m - 1, d));
-  if (f.getUTCFullYear() !== a || f.getUTCMonth() !== m - 1 || f.getUTCDate() !== d) return invalido("Esa fecha no existe.", campo);
-  return valor;
 }
 
 /** _datos_lluvia de rutas.py y validar_lluvia de operaciones/lluvias.py, con sus mismos mensajes. */
@@ -97,6 +66,11 @@ function fmtMm(decimos: number): string {
 }
 
 export const handlers = [
+  ...handlersCampos(() => estado),
+  ...handlersValores(() => estado),
+  ...handlersProductos(() => estado),
+  ...handlersLabores(() => estado),
+
   http.get("*/api/yo", ({ request }) => {
     const u = quien(request);
     if (u instanceof Response) return u;

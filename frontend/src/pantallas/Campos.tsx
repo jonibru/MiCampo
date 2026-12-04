@@ -1,0 +1,385 @@
+import { useState, type FormEvent } from "react";
+import {
+  useArchivarCampo, useBorrarCampo, useBorrarLote, useCampos, useCrearCampo, useCrearLote, useEditarLote, useRenombrarCampo,
+} from "../api/campos";
+import { ErrorApi } from "../api/cliente";
+import { useCerrarLote } from "../api/labores";
+import type { Campo, DatosLote, Lote } from "../api/tipos";
+import { useYo } from "../sesion";
+import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
+import { fechaCorta, hoy, sumarDias } from "../util/fechas";
+import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
+
+// Campos y lotes (RF-01): ver todo, y el dueño crea, edita, archiva y borra (lo que no está en uso, RN-07).
+
+type Abierto =
+  | { tipo: "campo-nuevo" }
+  | { tipo: "campo"; campo: Campo }
+  | { tipo: "lote"; campo: Campo; lote: Lote | null }
+  | { tipo: "cerrar"; lote: Lote };
+
+export function Campos() {
+  const yo = useYo();
+  const esDueno = yo.data?.rol === "dueno";
+  const [archivados, setArchivados] = useState(false);
+  const consulta = useCampos(archivados);
+  const [abierto, setAbierto] = useState<Abierto | null>(null);
+  const cerrar = () => setAbierto(null);
+
+  return (
+    <>
+      <Encabezado titulo="Campos y lotes" volver={{ a: "/configurar", texto: "Configurar" }} />
+      {esDueno && (
+        <div className="opciones" style={{ marginBottom: "var(--espacio)" }}>
+          <button type="button" className="boton boton--principal" style={{ width: "auto", flex: 1 }} onClick={() => setAbierto({ tipo: "campo-nuevo" })}>
+            Nuevo campo
+          </button>
+          <button type="button" className="boton" aria-pressed={archivados} onClick={() => setArchivados(!archivados)}>
+            {archivados ? "Ocultar archivados" : "Ver archivados"}
+          </button>
+        </div>
+      )}
+
+      {consulta.isPending ? (
+        <Cargando />
+      ) : consulta.isError ? (
+        <Aviso tipo="error">
+          {consulta.error.message}{" "}
+          <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
+        </Aviso>
+      ) : consulta.data.campos.length === 0 ? (
+        <p className="vacio">{esDueno ? "Todavía no hay campos. Empezá creando uno." : "Todavía no hay campos cargados."}</p>
+      ) : (
+        consulta.data.campos.map((c) => <TarjetaCampo key={c.id} campo={c} esDueno={esDueno} abrir={setAbierto} />)
+      )}
+
+      {abierto?.tipo === "campo-nuevo" && <DialogoCampo campo={null} alCerrar={cerrar} />}
+      {abierto?.tipo === "campo" && <DialogoCampo campo={abierto.campo} alCerrar={cerrar} />}
+      {abierto?.tipo === "lote" && <DialogoLote campo={abierto.campo} lote={abierto.lote} alCerrar={cerrar} />}
+      {abierto?.tipo === "cerrar" && <DialogoCerrarLote lote={abierto.lote} alCerrar={cerrar} />}
+    </>
+  );
+}
+
+function TarjetaCampo({ campo, esDueno, abrir }: { campo: Campo; esDueno: boolean; abrir: (a: Abierto) => void }) {
+  const desarchivar = useArchivarCampo();
+  return (
+    <section className="tarjeta" aria-label={`Campo ${campo.nombre}`}>
+      <div className="lista__item" style={{ borderBottom: 0, paddingTop: 0 }}>
+        <h2 style={{ margin: 0 }}>
+          {campo.nombre} {campo.archivado && <span className="etiqueta">Archivado</span>}
+        </h2>
+        {esDueno && (
+          <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "campo", campo })} aria-label={`Editar campo ${campo.nombre}`}>
+            Editar
+          </button>
+        )}
+      </div>
+
+      {campo.lotes.length === 0 ? (
+        <p className="suave">Este campo todavía no tiene lotes.</p>
+      ) : (
+        <ul className="lista" aria-label={`Lotes de ${campo.nombre}`}>
+          {campo.lotes.map((l) => (
+            <li key={l.id} className="lista__item">
+              <div>
+                <div className="lista__principal">{l.nombre}</div>
+                <div className="lista__secundario">
+                  {formatearSinCeros(l.ha_limpias)} ha limpias
+                  {l.ha_monte !== "0.00" && ` · ${formatearSinCeros(l.ha_monte)} ha de monte`}
+                </div>
+                <div className="lista__secundario">{l.ciclo ? (l.ciclo.estado === "abierto" ? `Ciclo: ${l.ciclo.nombre}` : "En preparación") : "Sin ciclo"}</div>
+              </div>
+              {!campo.archivado && (
+                <div className="opciones">
+                  {l.ciclo && (
+                    // Dueño o encargado avisan que terminó la cosecha (RF-34); solo el dueño reabre.
+                    <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "cerrar", lote: l })} aria-label={`Cerrar lote ${l.nombre}`}>
+                      Cerrar lote
+                    </button>
+                  )}
+                  {esDueno && (
+                    <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "lote", campo, lote: l })} aria-label={`Editar lote ${l.nombre}`}>
+                      Editar
+                    </button>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {esDueno && !campo.archivado && (
+        <button type="button" className="boton" style={{ width: "100%", marginTop: "0.5rem" }} onClick={() => abrir({ tipo: "lote", campo, lote: null })}>
+          Agregar lote a {campo.nombre}
+        </button>
+      )}
+      {esDueno && campo.archivado && (
+        <>
+          {desarchivar.isError && <Aviso tipo="error">{desarchivar.error.message}</Aviso>}
+          <button type="button" className="boton" style={{ width: "100%" }} disabled={desarchivar.isPending}
+            onClick={() => desarchivar.mutate({ id: campo.id, archivar: false })}>
+            Desarchivar {campo.nombre}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () => void }) {
+  const [nombre, setNombre] = useState(campo?.nombre ?? "");
+  const [error, setError] = useState<{ campo?: string; general?: string }>({});
+  const [confirmaBorrar, setConfirmaBorrar] = useState(false);
+  const unaVez = useUnaVez();
+  const crear = useCrearCampo();
+  const renombrar = useRenombrarCampo();
+  const archivar = useArchivarCampo();
+  const borrar = useBorrarCampo();
+  const ocupado = crear.isPending || renombrar.isPending || archivar.isPending || borrar.isPending;
+
+  function mostrar(err: unknown) {
+    if (err instanceof ErrorApi && err.campo === "nombre") setError({ campo: err.message });
+    else setError({ general: err instanceof Error ? err.message : "No se pudo guardar." });
+  }
+
+  function guardar(e: FormEvent) {
+    e.preventDefault();
+    void unaVez(async () => {
+      setError({});
+      const n = nombre.trim();
+      if (!n) return setError({ campo: "Escribí el nombre del campo." });
+      try {
+        if (campo === null) await crear.mutateAsync(n);
+        else if (n !== campo.nombre) await renombrar.mutateAsync({ id: campo.id, nombre: n });
+        alCerrar();
+      } catch (err) {
+        mostrar(err);
+      }
+    });
+  }
+
+  async function accion(hacer: () => Promise<unknown>) {
+    await unaVez(async () => {
+      setError({});
+      try {
+        await hacer();
+        alCerrar();
+      } catch (err) {
+        setConfirmaBorrar(false);
+        mostrar(err);
+      }
+    });
+  }
+
+  if (campo && confirmaBorrar) {
+    return (
+      <Dialogo titulo={`¿Borrar el campo ${campo.nombre}?`} alCerrar={alCerrar} bloqueado={ocupado}>
+        <p className="suave">Solo se puede borrar un campo sin lotes. No se puede deshacer.</p>
+        <div className="botones">
+          <button type="button" className="boton" onClick={() => setConfirmaBorrar(false)} disabled={ocupado}>Volver</button>
+          <button type="button" className="boton boton--principal boton--peligro" disabled={ocupado} onClick={() => void accion(() => borrar.mutateAsync(campo.id))}>
+            {borrar.isPending ? "Borrando…" : "Borrar"}
+          </button>
+        </div>
+      </Dialogo>
+    );
+  }
+
+  return (
+    <Dialogo titulo={campo ? "Editar campo" : "Nuevo campo"} alCerrar={alCerrar} bloqueado={ocupado}>
+      <form onSubmit={guardar} noValidate>
+        {error.general && <Aviso tipo="error">{error.general}</Aviso>}
+        <div className="campo">
+          <label htmlFor="campo-nombre">Nombre del campo</label>
+          <input id="campo-nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="off"
+            aria-invalid={!!error.campo} aria-describedby={error.campo ? "campo-nombre-error" : undefined} />
+          {error.campo && <span id="campo-nombre-error" className="campo__error">{error.campo}</span>}
+        </div>
+        <div className="botones">
+          <button type="button" className="boton" onClick={alCerrar} disabled={ocupado}>Cancelar</button>
+          <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Guardar"}</button>
+        </div>
+      </form>
+      {campo && (
+        <div className="botones" style={{ marginTop: "var(--espacio)" }}>
+          <button type="button" className="boton" disabled={ocupado} onClick={() => void accion(() => archivar.mutateAsync({ id: campo.id, archivar: !campo.archivado }))}>
+            {campo.archivado ? "Desarchivar" : "Archivar"}
+          </button>
+          {campo.lotes.length === 0 && (
+            <button type="button" className="boton boton--peligro" disabled={ocupado} onClick={() => setConfirmaBorrar(true)}>Borrar</button>
+          )}
+        </div>
+      )}
+    </Dialogo>
+  );
+}
+
+type ErroresLote = { nombre?: string; ha_limpias?: string; ha_monte?: string; general?: string };
+
+function DialogoLote({ campo, lote, alCerrar }: { campo: Campo; lote: Lote | null; alCerrar: () => void }) {
+  const [nombre, setNombre] = useState(lote?.nombre ?? "");
+  const [limpias, setLimpias] = useState(lote ? formatearSinCeros(lote.ha_limpias) : "");
+  const [monte, setMonte] = useState(lote && lote.ha_monte !== "0.00" ? formatearSinCeros(lote.ha_monte) : "");
+  const [errores, setErrores] = useState<ErroresLote>({});
+  const [confirmaBorrar, setConfirmaBorrar] = useState(false);
+  const unaVez = useUnaVez();
+  const crear = useCrearLote();
+  const editar = useEditarLote();
+  const borrar = useBorrarLote();
+  const ocupado = crear.isPending || editar.isPending || borrar.isPending;
+
+  function mostrar(err: unknown) {
+    const campos = ["nombre", "ha_limpias", "ha_monte"];
+    if (err instanceof ErrorApi && err.campo && campos.includes(err.campo)) setErrores({ [err.campo]: err.message });
+    else setErrores({ general: err instanceof Error ? err.message : "No se pudo guardar." });
+  }
+
+  /** El número escrito listo para mandar, o el texto del error para mostrar. */
+  function ha(texto: string, nombreCampo: string): { ok: string } | { error: string } {
+    if (esAmbiguo(texto)) return { error: `¿${texto.trim()} son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.` };
+    const n = normalizarNumero(texto);
+    return n === null ? { error: `Escribí ${nombreCampo}, por ejemplo 120 o 12,5.` } : { ok: n };
+  }
+
+  function guardar(e: FormEvent) {
+    e.preventDefault();
+    void unaVez(async () => {
+      setErrores({});
+      const nuevos: ErroresLote = {};
+      const n = nombre.trim();
+      if (!n) nuevos.nombre = "Escribí el nombre del lote.";
+      const datos: DatosLote = {};
+      if (lote === null || n !== lote.nombre) datos.nombre = n;
+      if (limpias.trim() || lote === null) {
+        const r = ha(limpias, "las ha limpias");
+        if ("error" in r) nuevos.ha_limpias = r.error;
+        else if (lote === null || r.ok !== normalizarNumero(formatearSinCeros(lote.ha_limpias))) datos.ha_limpias = r.ok;
+      }
+      if (monte.trim()) {
+        const r = ha(monte, "las ha de monte");
+        if ("error" in r) nuevos.ha_monte = r.error;
+        else if (lote === null || r.ok !== normalizarNumero(formatearSinCeros(lote.ha_monte))) datos.ha_monte = r.ok;
+      }
+      if (Object.keys(nuevos).length) return setErrores(nuevos);
+      try {
+        if (lote === null) await crear.mutateAsync({ campo_id: campo.id, ...datos });
+        else if (Object.keys(datos).length) await editar.mutateAsync({ id: lote.id, datos });
+        alCerrar();
+      } catch (err) {
+        mostrar(err);
+      }
+    });
+  }
+
+  if (lote && confirmaBorrar) {
+    return (
+      <Dialogo titulo={`¿Borrar el lote ${lote.nombre}?`} alCerrar={alCerrar} bloqueado={ocupado}>
+        <p className="suave">Solo se puede borrar un lote sin cargas. No se puede deshacer.</p>
+        {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
+        <div className="botones">
+          <button type="button" className="boton" onClick={() => setConfirmaBorrar(false)} disabled={ocupado}>Volver</button>
+          <button type="button" className="boton boton--principal boton--peligro" disabled={ocupado}
+            onClick={() => void unaVez(async () => {
+              try {
+                await borrar.mutateAsync(lote.id);
+                alCerrar();
+              } catch (err) {
+                setConfirmaBorrar(false);
+                mostrar(err);
+              }
+            })}>
+            {borrar.isPending ? "Borrando…" : "Borrar"}
+          </button>
+        </div>
+      </Dialogo>
+    );
+  }
+
+  const campoNumero = (id: string, etiqueta: string, valor: string, poner: (t: string) => void, error?: string, ayuda?: string) => (
+    <div className="campo">
+      <label htmlFor={id}>{etiqueta}</label>
+      <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="0" value={valor} onChange={(e) => poner(e.target.value)}
+        aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} />
+      {ayuda && !error && <span className="suave">{ayuda}</span>}
+      {error && <span id={`${id}-error`} className="campo__error">{error}</span>}
+    </div>
+  );
+
+  return (
+    <Dialogo titulo={lote ? `Editar lote ${lote.nombre}` : `Nuevo lote en ${campo.nombre}`} alCerrar={alCerrar} bloqueado={ocupado}>
+      <form onSubmit={guardar} noValidate>
+        {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
+        <div className="campo">
+          <label htmlFor="lote-nombre">Nombre del lote</label>
+          <input id="lote-nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="off"
+            aria-invalid={!!errores.nombre} aria-describedby={errores.nombre ? "lote-nombre-error" : undefined} />
+          {errores.nombre && <span id="lote-nombre-error" className="campo__error">{errores.nombre}</span>}
+        </div>
+        {campoNumero("lote-limpias", "Hectáreas limpias", limpias, setLimpias, errores.ha_limpias, lote?.ciclo ? "El cambio vale para el ciclo en curso." : undefined)}
+        {campoNumero("lote-monte", "Hectáreas de monte (opcional)", monte, setMonte, errores.ha_monte)}
+        <div className="botones">
+          <button type="button" className="boton" onClick={alCerrar} disabled={ocupado}>Cancelar</button>
+          <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Guardar"}</button>
+        </div>
+      </form>
+      {lote && !lote.ciclo && (
+        <button type="button" className="boton boton--peligro" style={{ width: "100%", marginTop: "var(--espacio)" }} disabled={ocupado} onClick={() => setConfirmaBorrar(true)}>
+          Borrar lote
+        </button>
+      )}
+    </Dialogo>
+  );
+}
+
+/** Cerrar el lote (RF-34, RN-02): "terminé de cosechar". Después ya no se cargan labores en ese ciclo. */
+function DialogoCerrarLote({ lote, alCerrar }: { lote: Lote; alCerrar: () => void }) {
+  const hoyAr = hoy();
+  const ayer = sumarDias(hoyAr, -1);
+  const [fechaElegida, setFechaElegida] = useState<string | null>(null); // null = "hoy", que se calcula al guardar
+  const fecha = fechaElegida ?? hoyAr;
+  const [error, setError] = useState<{ fecha?: string; general?: string }>({});
+  const cerrar = useCerrarLote();
+  const unaVez = useUnaVez();
+
+  const confirmar = () =>
+    unaVez(async () => {
+      setError({});
+      try {
+        await cerrar.mutateAsync({ id: lote.id, fecha: fechaElegida ?? hoy() });
+        alCerrar();
+      } catch (err) {
+        if (err instanceof ErrorApi && err.campo === "fecha") setError({ fecha: err.message });
+        else setError({ general: err instanceof Error ? err.message : "No se pudo cerrar el lote." });
+      }
+    });
+
+  return (
+    <Dialogo titulo={`¿Cerrar el lote ${lote.nombre}?`} alCerrar={alCerrar} bloqueado={cerrar.isPending}>
+      <p className="suave">
+        Avisás que terminó la cosecha{lote.ciclo && lote.ciclo.estado === "abierto" ? ` de ${lote.ciclo.nombre}` : ""}. En un ciclo cerrado no se cargan ni se anulan labores, y solo el dueño lo puede reabrir.
+      </p>
+      {error.general && <Aviso tipo="error">{error.general}</Aviso>}
+      <div className="campo">
+        <fieldset>
+          <legend>Fecha de cierre</legend>
+          <div className="opciones" style={{ marginBottom: "0.5rem" }}>
+            <button type="button" className={`boton boton--chico${fecha === hoyAr ? " boton--elegido" : ""}`} aria-pressed={fecha === hoyAr} onClick={() => setFechaElegida(null)}>Hoy</button>
+            <button type="button" className={`boton boton--chico${fecha === ayer ? " boton--elegido" : ""}`} aria-pressed={fecha === ayer} onClick={() => setFechaElegida(ayer)}>Ayer</button>
+          </div>
+          <label htmlFor="cierre-fecha" className="solo-lector">Fecha de cierre</label>
+          <input id="cierre-fecha" type="date" value={fecha} max={hoyAr} onChange={(e) => setFechaElegida(e.target.value)} aria-invalid={!!error.fecha} />
+        </fieldset>
+        {error.fecha && <span className="campo__error" role="alert">{error.fecha}</span>}
+        <span className="suave">{fechaCorta(fecha)}</span>
+      </div>
+      <div className="botones">
+        <button type="button" className="boton" onClick={alCerrar} disabled={cerrar.isPending}>Volver</button>
+        <button type="button" className="boton boton--principal" onClick={() => void confirmar()} disabled={cerrar.isPending}>
+          {cerrar.isPending ? "Cerrando…" : "Cerrar lote"}
+        </button>
+      </div>
+    </Dialogo>
+  );
+}

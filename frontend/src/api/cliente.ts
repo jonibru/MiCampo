@@ -7,6 +7,8 @@ export class ErrorApi extends Error {
     readonly codigo: CodigoError,
     mensaje: string,
     readonly campo?: string,
+    /** Caso concreto que el panel puede resolver (`codigo` del cuerpo de error): "otro_ciclo_abierto", "en_uso"… */
+    readonly caso?: string,
   ) {
     super(mensaje);
     this.name = "ErrorApi";
@@ -23,7 +25,7 @@ export interface OpcionesCliente {
   alPerderAcceso: () => void;
 }
 
-export type Metodo = "GET" | "POST";
+export type Metodo = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface OpcionesPedido {
   /**
@@ -39,7 +41,13 @@ export interface Cliente {
 
 /** Una clave nueva para una carga. */
 export function nuevaClave(): string {
-  return crypto.randomUUID();
+  // randomUUID solo existe con https o en localhost; por http en la red local (celular, desarrollo) se arma a mano.
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 const MENSAJE_SIN_CONEXION = "No hay conexión. Revisá la señal y probá de nuevo.";
@@ -99,7 +107,7 @@ export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAc
       if (respuesta.status >= 500 || !error.error) {
         throw new ErrorApi(respuesta.status, "servidor", error.mensaje ?? MENSAJE_SERVIDOR);
       }
-      throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo);
+      throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo, error.codigo);
     },
   };
 }

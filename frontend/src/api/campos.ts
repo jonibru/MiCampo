@@ -1,0 +1,51 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useApi } from "../sesion";
+import { FRESCURA } from "./consultas";
+import type { Campo, Configuracion, DatosLote, ListaCampos, Lote } from "./tipos";
+
+// Configuración, campos y lotes (RF-01). Contrato: docs/api-panel.md, "Configuración" y "Campos y lotes".
+
+const CAMPOS = "campos";
+
+export function useConfiguracion() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["configuracion"],
+    queryFn: () => api.pedir<Configuracion>("GET", "/api/configuracion"),
+    staleTime: FRESCURA.catalogo,
+  });
+}
+
+export function useCampos(archivados = false) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [CAMPOS, archivados],
+    queryFn: () => api.pedir<ListaCampos>("GET", "/api/campos", undefined, { archivados: archivados ? "1" : undefined }),
+    staleTime: FRESCURA.configuracion,
+  });
+}
+
+/** Cualquier cambio en campos o lotes vuelve a pedir la lista (también si falla: un corte puede haber guardado). */
+function useCambio<T, V>(hacer: (api: ReturnType<typeof useApi>, v: V) => Promise<T>) {
+  const api = useApi();
+  const consultas = useQueryClient();
+  return useMutation({
+    mutationFn: (v: V) => hacer(api, v),
+    onSettled: () => consultas.invalidateQueries({ queryKey: [CAMPOS] }),
+  });
+}
+
+const ruta = (base: string, id: string, resto = "") => `${base}/${encodeURIComponent(id)}${resto}`;
+
+export const useCrearCampo = () => useCambio((api, nombre: string) => api.pedir<Campo>("POST", "/api/campos", { nombre }));
+export const useRenombrarCampo = () =>
+  useCambio((api, v: { id: string; nombre: string }) => api.pedir<Campo>("PATCH", ruta("/api/campos", v.id), { nombre: v.nombre }));
+export const useArchivarCampo = () =>
+  useCambio((api, v: { id: string; archivar: boolean }) => api.pedir<Campo>("POST", ruta("/api/campos", v.id, v.archivar ? "/archivar" : "/desarchivar")));
+export const useBorrarCampo = () => useCambio((api, id: string) => api.pedir<void>("DELETE", ruta("/api/campos", id)));
+
+export const useCrearLote = () =>
+  useCambio((api, v: { campo_id: string } & DatosLote) => api.pedir<Lote>("POST", "/api/lotes", v));
+export const useEditarLote = () =>
+  useCambio((api, v: { id: string; datos: DatosLote }) => api.pedir<Lote>("PATCH", ruta("/api/lotes", v.id), v.datos));
+export const useBorrarLote = () => useCambio((api, id: string) => api.pedir<void>("DELETE", ruta("/api/lotes", id)));

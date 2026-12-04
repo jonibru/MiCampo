@@ -13,16 +13,18 @@ cd frontend
 npm install
 cp .env.example .env      # con VITE_API_SIMULADA=1 no hace falta backend ni Supabase
 npm run dev               # http://localhost:5173
-npm run dev:celular       # https://<IP-de-la-compu>:5173, para abrirlo desde el celular en la misma Wi-Fi
+npm run dev:celular       # http://<IP-de-la-compu>:5173, para abrirlo desde el celular en la misma Wi-Fi
 npm test                  # todos los tests
 npm run build             # verifica tipos y arma dist/ (sitio estático)
 ```
 
-Con la API simulada se entra con `dueno@prueba.com` o `encargado@prueba.com` y cualquier contraseña de 8 caracteres o más. `baja@prueba.com` muestra el acceso dado de baja.
+La API simulada corre en el servidor de desarrollo (`vite.config.ts`), sin service worker: funciona también desde el celular por http. Su estado vive en el servidor: se mantiene al recargar y vuelve al inicial al reiniciar `npm run dev`. Se entra con `dueno@prueba.com` o `encargado@prueba.com` y cualquier contraseña de 8 caracteres o más. `baja@prueba.com` muestra el acceso dado de baja.
 
 ## Reglas del panel
 
-- **Fácil en el campo:** letras grandes (base de 20 px), botones de 52 px de alto o más, navegación abajo, minimalista, verde y amarillo sobre blanco.
+- **Fácil en el campo:** letras grandes (base de 20 px, ningún texto menor a 16 px), botones de 52 px de alto o más, contraste AA y foco visible sobre cualquier fondo. Se prueba a 360 px de ancho.
+- **Estética (rediseño del 4/12/2026, `docs/prototipos/`):** fondo verde medio con tarjetas (`.hoja`) blancas y amarillo suave para la acción principal; fuente Archivo servida desde la app (`src/fuentes/`, nunca de Google Fonts). Colores y medidas solo como variables de `estilos.css`.
+- **Navegación (RF-43):** barra de abajo con Configurar, Inicio e Historial, y botón flotante "Cargar datos" (se achica a "+" al bajar) que abre Labor y Lluvia. Configurar agrupa campos y lotes, valores de referencia y la cuenta (Salir). Cada pantalla abre con `Encabezado` (título y, si depende de una sección, el enlace para volver).
 - **Números como texto:** mm, ha e importes viajan y se formatean como texto (`util/numeros.ts`), nunca como número de coma flotante.
 - **Fechas de Argentina:** `util/fechas.ts`. "Hoy" lo decide el backend al guardar.
 - **Revisar y guardar:** toda carga pasa primero por `.../revisar` (mismos avisos que el bot) y después se guarda.
@@ -36,5 +38,6 @@ Con la API simulada se entra con `dueno@prueba.com` o `encargado@prueba.com` y c
 - `src/api/`: cliente, tipos del contrato, consultas por módulo y `simulada/` (la API de mentira).
 - `src/auth/`: login (Supabase o simulado).
 - `src/pantallas/`: una por sección.
-- `src/ui/`: piezas comunes (avisos, diálogo).
+- `src/ui/`: piezas comunes (avisos, diálogo, encabezado de pantalla, íconos).
+- `src/fuentes/`: la fuente Archivo y su licencia (OFL).
 - `tests/`: `preparar.ts` fija la fecha (3/12/2026) y levanta la simulada; `abrir.tsx` abre el panel como dueño, encargado o sin sesión.

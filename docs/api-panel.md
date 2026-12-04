@@ -255,7 +255,7 @@ No lleva revisar ni `Idempotency-Key`: cerrar dos veces da el primer error.
 
 ## Valores de referencia (RF-37, RN-29) · pantalla 3
 
-Piloto 1: precio del servicio de cada labor por ha y de la pulverización por equipo, en US$, y pago por día y por persona de los temporales, en pesos (por defecto) o en US$.
+Piloto 1: precio del servicio de cada labor por ha y de la pulverización por equipo, en US$, y pago por día y por persona de los temporales, solo en pesos.
 
 Un valor en pesos lo pasa a US$ la base al guardarlo, con el tipo de cambio actual (el último cargado), y queda fijo: los costos lo usan en US$ (RN-01, RN-16; decisión del 4/12/2026). La persona nunca carga el tipo de cambio de un valor de referencia.
 
@@ -290,9 +290,9 @@ Solo el dueño (403 `sin_permiso` "Solo el dueño puede cambiar los valores de r
 }
 ```
 
-`moneda` va solo en `pago_dia_temporal` y es opcional: `ARS` por defecto, o `USD`. Los demás valores van en US$.
+`moneda` va solo en `pago_dia_temporal`, es opcional y solo `ARS` (con `USD`, 422 "El pago de los temporales va en pesos."). Los demás valores van en US$.
 
-Respuesta 200 con el `GET` actualizado. Al guardar, las labores con costo incompleto por falta de ese valor lo toman solas (RN-10, lo hace la base). Errores 422 (`campo` = `valores.<n>.valor`, etc.): "Falta el valor." · "El valor tiene que ir como texto, por ejemplo \"12.5\"." · "El valor tiene que ser un número." · "El valor no puede ser negativo." · "Ese tipo de labor no tiene precio por ha." · "Ese valor de referencia no existe." · "No hay ningún valor para guardar." · "Elegí la moneda del valor." / "Este valor va en US$." (`valores.<n>.moneda`) · "No hay tipo de cambio cargado para el 04/12/2026." (en pesos, solo si nunca se cargó ninguna cotización: antes de la primera descarga).
+Respuesta 200 con el `GET` actualizado. Al guardar, las labores con costo incompleto por falta de ese valor lo toman solas (RN-10, lo hace la base). Errores 422 (`campo` = `valores.<n>.valor`, etc.): "Falta el valor." · "El valor tiene que ir como texto, por ejemplo \"12.5\"." · "El valor tiene que ser un número." · "El valor no puede ser negativo." · "Ese tipo de labor no tiene precio por ha." · "Ese valor de referencia no existe." · "No hay ningún valor para guardar." · "Elegí la moneda del valor." / "Este valor va en US$." / "El pago de los temporales va en pesos." (`valores.<n>.moneda`) · "No hay tipo de cambio cargado para el 04/12/2026." (en pesos, solo si nunca se cargó ninguna cotización: antes de la primera descarga).
 
 ## Productos y catálogo (RF-03, RN-13, RN-14, RN-30) · lo que usa el formulario de labores
 
@@ -391,7 +391,7 @@ Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas
 | `contratado` | "Contraté el servicio". Habilita `costo_real` en las labores por ha y permite pulverizar con un equipo que el establecimiento no tiene. |
 | `costo_real` | `{ "importe": "12", "por": "ha" \| "total", "moneda": "USD" \| "ARS", "tipo_cambio": null }`. En labores por ha, solo si `contratado`. En carpida y "otra" es el "costo dicho" (RN-17). No se manda `tipo_cambio`: en pesos va siempre el tipo de cambio actual, sea cual sea la fecha de la labor (RN-01, RN-16; decisión del 4/12/2026). Si viene con valor, 422. Va a `precio_ha_declarado` o `costo_declarado`. |
 | `personal_propio` | Solo carpida y "otra": servicio en cero (RN-17). Excluye `costo_real` y `temporales`. |
-| `temporales` | Solo carpida y "otra": `{ "personas": 3, "dias": "2", "pago_dia": null, "moneda": "ARS" }`. Costo = personas × días × pago por día (RN-17). `personas` es entero. `pago_dia` es opcional: si falta, sale del valor de referencia vigente a la fecha de la labor (RF-27). Si se dice, va en `moneda`: `ARS` por defecto o `USD`; en pesos, con el tipo de cambio actual (RN-01, RN-16). No lleva `tipo_cambio`. Excluye `costo_real`. |
+| `temporales` | Solo carpida y "otra": `{ "personas": 3, "dias": "2", "pago_dia": null, "moneda": "ARS" }`. Costo = personas × días × pago por día (RN-17). `personas` es entero. `pago_dia` es opcional: si falta, sale del valor de referencia vigente a la fecha de la labor (RF-27). Si se dice, va en pesos (`moneda` `ARS` u omitida; con `USD`, 422 "El pago de los temporales va en pesos.", `temporales.moneda`), con el tipo de cambio actual (RN-01, RN-16). No lleva `tipo_cambio`. Excluye `costo_real`. |
 | `insumos` | Lista, puede ir vacía. Cada uno con `producto_id` (propio) o `catalogo_id` (del catálogo), y `dosis_ha` o `cantidad` (no las dos). `unidad`: la del producto; en semillas además `kg` o `semilla` (semillas/ha, solo si tiene semillas por bolsa) (RN-13). |
 
 Carpida y "otra" sin `personal_propio`, sin `temporales` y sin `costo_real` se guardan con costo incompleto (RN-17).
@@ -598,6 +598,7 @@ Por defecto, el último año. `{ "desde", "hasta", "ha": "15.00", "costo_usd": "
 Textos y casos que el panel usa y que el backend debe copiar (los de la tabla de `revisar` más estos):
 
 - "La cantidad es demasiado chica." · "El importe tiene que ser un número." / "El importe no puede ser negativo." (`costo_real.importe`) · "Elegí si el importe es por ha o total." (`costo_real.por`) · "Elegí la moneda del importe." (`costo_real.moneda`) · "El tipo de cambio no se carga: se usa el actual." (`costo_real.tipo_cambio`).
+- Temporales sin pago dicho ni valor de referencia (RN-17, RF-27), aviso de `revisar`: "La labor queda con costo incompleto: falta el pago por día de referencia de los temporales.". El `pago_dia` dicho vuelve normalizado (punto y 4 decimales, como la referencia); sin pago dicho, la labor vuelve con `moneda` `USD` y `tipo_cambio` `null`, porque se costeó con la referencia ya en US$. Una `moneda` vacía cuenta como ausente (pesos), en labores y en valores.
 - Temporales: "Las personas tienen que ser un número entero más que cero." · "Los días tienen que ser un número más que cero." · "El pago por día tiene que ser un número, de 0 en adelante." · "Elegí la moneda del pago." (`temporales.moneda`) · "El tipo de cambio no se carga: se usa el actual." (`temporales.tipo_cambio`).
 - Productos: "Falta la unidad." · "El precio tiene que ser un número.".
 - Cerrar lote: `codigo` `sin_ciclo_abierto` y `labores_posteriores`. Se puede cerrar un ciclo en preparación (como `app.cerrar_lote`).
@@ -611,9 +612,9 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - No recalcula las labores con costo incompleto al cargar un valor de referencia o fijar el precio de un producto (RN-10, RN-29).
 - Al anular la única siembra de un ciclo no lo devuelve a "en preparación" (RN-02).
 - No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
-- El tipo de cambio es fijo (1000) y todavía acepta uno dicho en la labor; el backend lo rechaza ("El tipo de cambio no se carga: se usa el actual."). Se actualiza con el rediseño del panel.
+- El tipo de cambio actual es fijo (1000): nunca da "Todavía no hay tipo de cambio cargado." ni "No hay tipo de cambio cargado para el …".
 - Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
-- Todavía usa pago por hora y horas por día en los temporales y en los valores de referencia: se actualiza con el rediseño del panel (ver "Decidido", carpida por día).
+- No tiene combustible ni desmonte.
 
 ## Para back (base de datos)
 
@@ -633,6 +634,7 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - Los campos con historial se archivan (solo el dueño); borrar queda para lo que no tiene uso.
 - Reabrir un ciclo (RF-34, solo el dueño) no entra en esta tarea; con `ciclo_cerrado` el panel solo muestra el mensaje.
 - **Carpida por día (cambio de diseño):** los temporales se pagan por día y por persona; costo = personas × días × pago por día. Se eliminan "horas por día" y el pago por hora (`horas_dia_temporal`, `pago_hora_temporal`, `temporales.horas_dia`, `temporales.pago_hora`). El pago por día va en pesos por defecto (o en US$). El valor de referencia en pesos se pasa a US$ al cargarlo, con el tipo de cambio de ese día, porque es lo más simple y la diferencia con el dólar del día de cada labor es despreciable. Migración `20261204180000_carpida_pago_por_dia.sql`.
+- **Temporales solo en pesos (4/12/2026):** el pago por día de los temporales, dicho en la labor o como valor de referencia, va solo en pesos. Con `moneda` `USD` (en `temporales` o en `pago_dia_temporal`), 422 "El pago de los temporales va en pesos." (`temporales.moneda` / `valores.<n>.moneda`); sin moneda, pesos. Los campos viejos por hora (`horas_dia`, `pago_hora`) se ignoran. Los precios de los servicios van en US$. **Para back:** reemplaza la opción `USD` de "Cuerpo de una labor" y "Valores de referencia".
 - **Tipo de cambio actual (cambio de diseño, 4/12/2026):** toda carga en pesos usa el último tipo de cambio cargado, sea cual sea su fecha. No se dice en labores, compras, costos ni envíos; solo la venta puede llevar uno elegido. Se descarga el dólar mayorista del momento (DolarApi) a las 10:05 y a las 14:55. Migración `20261204190000_tipo_cambio_actual.sql`.
 - **Combustible (requisito nuevo):** las compras de gasoil se cargan como costo del establecimiento, no como stock. Va el precio por litro o el total, en pesos por defecto. Lo cargan el dueño y el encargado. Migración `20261204200000_combustible.sql`. La simulada todavía no lo tiene.
 - **Desmonte (RF-02):** pasa ha de monte a limpias y su costo va al establecimiento. Solo antes de la siembra; al anularlo se revierte. El costo por ha o total, en US$ por defecto o en pesos con el tipo de cambio actual. Lo cargan el dueño y el encargado. Migración `20261204210000_desmonte.sql`. La simulada todavía no lo tiene.

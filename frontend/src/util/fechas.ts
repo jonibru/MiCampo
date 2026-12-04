@@ -75,3 +75,22 @@ export function fechaRelativa(fecha: string, referencia: string = hoy()): string
   if (fecha === sumarDias(referencia, -1)) return "ayer";
   return fechaCorta(fecha, referencia);
 }
+
+const DIAS_LARGOS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+/** "Jueves 3 de diciembre" (y el año si no es el actual). */
+export function fechaLarga(fecha: string, referencia: string = hoy()): string {
+  const [a, m, d] = fecha.split("-").map(Number);
+  const dia = DIAS_LARGOS[new Date(Date.UTC(a, m - 1, d)).getUTCDay()];
+  const anio = a === Number(referencia.slice(0, 4)) ? "" : ` de ${a}`;
+  return `${dia[0].toUpperCase()}${dia.slice(1)} ${d} de ${MESES[m - 1]}${anio}`;
+}
+
+const reloj = new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** Un momento (ISO con zona) como "hoy, 14:20", "ayer, 19:42" o "mar 1/12, 08:05", en hora de Argentina. */
+export function momento(iso: string, referencia: string = hoy()): string {
+  const instante = new Date(iso);
+  const dia = fechaRelativa(hoy(instante), referencia);
+  return `${dia[0].toUpperCase()}${dia.slice(1)}, ${reloj.format(instante)}`;
+}

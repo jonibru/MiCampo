@@ -29,7 +29,7 @@ export function Entrar() {
   return (
     <main className="centrado">
       <div className="marca">Mi <span>Campo</span></div>
-      <form onSubmit={enviar} noValidate>
+      <form className="hoja" onSubmit={enviar} noValidate>
         {error && <Aviso tipo="error">{error}</Aviso>}
         <div className="campo">
           <label htmlFor="email">Email</label>
