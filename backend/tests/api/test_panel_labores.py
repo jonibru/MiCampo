@@ -307,3 +307,25 @@ def test_producto_nombre_sin_repetir_ignorando_tildes_y_espacios_y_precio_segun_
                                              "precio_usd": "3"}, headers=est["h_encargado"])
     assert (r.status_code, r.json()["mensaje"]) == (403, "Solo quien ve los costos puede poner el precio de un "
                                                          "producto.")
+
+
+@pytest.mark.parametrize("metodo, ruta", [
+    ("PATCH", "/api/campos/00000000-0000-0000-0000-000000000000"),
+    ("DELETE", "/api/campos/00000000-0000-0000-0000-000000000000"),
+    ("PATCH", "/api/lotes/00000000-0000-0000-0000-000000000000"),
+    ("DELETE", "/api/lotes/00000000-0000-0000-0000-000000000000"),
+    ("PUT", "/api/configuracion/equipos"),
+])
+def test_cors_deja_editar_y_borrar_desde_el_panel(pool, metodo, ruta):
+    """El panel vive en otra dirección: si el método no está permitido en CORS, el navegador no manda el pedido y
+    editar o borrar campos, lotes o equipos falla solo en producción (la API simulada no tiene CORS)."""
+    app = crear_app(pool, canal=None, modelo=None, secreto_app="x", verify_token="x", con_worker=False,
+                    verificador=VerificadorTokens(), origenes_panel=["https://panel.test"])
+    with TestClient(app) as c:
+        r = c.options(ruta, headers={"Origin": "https://panel.test", "Access-Control-Request-Method": metodo,
+                                     "Access-Control-Request-Headers": "authorization, content-type, idempotency-key"})
+        assert r.status_code == 200
+        assert r.headers["access-control-allow-origin"] == "https://panel.test"
+        assert metodo in r.headers["access-control-allow-methods"]
+        otro = c.options(ruta, headers={"Origin": "https://otro.test", "Access-Control-Request-Method": metodo})
+        assert "access-control-allow-origin" not in otro.headers
