@@ -12,7 +12,7 @@ from uuid import UUID
 
 import psycopg
 
-from micampo.operaciones import NoExiste
+from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones.comun import errores_de_la_base, numero, texto
 
 HA_MAXIMO = Decimal("9999999999.99")
@@ -22,8 +22,11 @@ _LOTE_REPETIDO = "Ya hay un lote con ese nombre en este campo."
 
 
 def normalizar_ha(valor, campo: str, nombre: str) -> Decimal:
-    """Hectáreas de un lote: cero o más, con dos decimales (lo que guarda la base)."""
-    return numero(valor, campo, nombre, cero=True, maximo=HA_MAXIMO).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    """Hectáreas de un lote: cero o más, con dos decimales (lo que guarda la base). `nombre` solo se usa si
+    faltan ("Faltan las ha limpias."); los demás mensajes dicen "las ha", como el contrato."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        raise ErrorValidacion(f"Faltan {nombre}.", campo)
+    return numero(valor, campo, "las ha", cero=True, maximo=HA_MAXIMO).quantize(Decimal("0.01"), ROUND_HALF_UP)
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,7 @@ class Lote:
 class Campo:
     id: UUID
     nombre: str
+    archivado: bool
     lotes: list[Lote]
 
 
@@ -132,16 +136,27 @@ def _lote(f) -> Lote:
     return Lote(*f[:7], CicloActual(*f[7:]) if f[7] is not None else None)
 
 
-def listar_campos(conn: psycopg.Connection) -> list[Campo]:
-    """Campos con sus lotes, por nombre, y el ciclo abierto o en preparación de cada lote."""
-    campos = conn.execute("select id, nombre from campo where establecimiento_id = app.establecimiento_id() "
-                          "order by lower(nombre), id").fetchall()
+def listar_campos(conn: psycopg.Connection, archivados: bool = False) -> list[Campo]:
+    """Campos con sus lotes, por nombre, y el ciclo abierto o en preparación de cada lote. Los archivados, solo si
+    se piden."""
+    campos = conn.execute("select id, nombre, archivado from campo where establecimiento_id = app.establecimiento_id() "
+                          "and (%s or not archivado) order by lower(nombre), id", (archivados,)).fetchall()
     lotes = [_lote(f) for f in conn.execute(_LOTES + " order by lower(l.nombre), l.id").fetchall()]
-    return [Campo(cid, nombre, [l for l in lotes if l.campo_id == cid]) for cid, nombre in campos]
+    return [Campo(cid, nombre, arch, [l for l in lotes if l.campo_id == cid]) for cid, nombre, arch in campos]
+
+
+def archivar_campo(conn: psycopg.Connection, campo_id: UUID, archivado: bool = True) -> None:
+    """Saca de las listas (o vuelve a poner) un campo que ya no se trabaja; sus cargas quedan intactas (RN-07,
+    RN-09; decisión del 4/12/2026). Solo el dueño, y no con un ciclo abierto en sus lotes (lo controla la base)."""
+    with errores_de_la_base():
+        fila = conn.execute("update campo set archivado = %s where id = %s returning id",
+                            (archivado, campo_id)).fetchone()
+    if fila is None:
+        raise NoExiste(_NO_EXISTE_CAMPO)
 
 
 def obtener_campo(conn: psycopg.Connection, campo_id: UUID) -> Campo:
-    campo = next((c for c in listar_campos(conn) if c.id == campo_id), None)
+    campo = next((c for c in listar_campos(conn, archivados=True) if c.id == campo_id), None)
     if campo is None:
         raise NoExiste(_NO_EXISTE_CAMPO)
     return campo

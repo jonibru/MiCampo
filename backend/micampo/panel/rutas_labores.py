@@ -55,9 +55,20 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     # Campos y lotes (RF-01) ----------------------------------------------------------------------------------------
 
     @rutas.get("/campos")
-    def get_campos(request: Request):
+    def get_campos(request: Request, archivados: str | None = None):
         with sesion(request) as (conn, _s):
-            return {"campos": [_campo(c) for c in op_campos.listar_campos(conn)]}
+            return {"campos": [_campo(c) for c in op_campos.listar_campos(conn, archivados == "1")]}
+
+    def archivar(archivado: bool):
+        async def endpoint(request: Request, campo_id: str):
+            def operacion(conn, _cuerpo):
+                op_campos.archivar_campo(conn, uuid_de(campo_id), archivado)
+                return _campo(op_campos.obtener_campo(conn, uuid_de(campo_id)))
+            return await con_cuerpo(request, operacion)
+        return endpoint
+
+    rutas.add_api_route("/campos/{campo_id}/archivar", archivar(True), methods=["POST"])
+    rutas.add_api_route("/campos/{campo_id}/desarchivar", archivar(False), methods=["POST"])
 
     @rutas.post("/campos", status_code=201)
     async def post_campo(request: Request):
@@ -268,6 +279,15 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
     temporales = None
     if d.get("temporales") is not None:
         t = objeto(d["temporales"])
+        if t.get("moneda") is not None:          # pago por hora en pesos: el costo se guarda en US$ (RN-01)
+            if real is not None:
+                raise ErrorValidacion("Va el costo o los temporales, no los dos.", "temporales")
+            if t["moneda"] not in ("USD", "ARS"):
+                raise ErrorValidacion("La moneda tiene que ser dólares o pesos.", "temporales.moneda")
+            moneda = t["moneda"]
+            tc = numero_texto(t.get("tipo_cambio"), "temporales.tipo_cambio", "el tipo de cambio")
+        elif t.get("tipo_cambio") is not None:
+            raise ErrorValidacion("El tipo de cambio va solo con importes en pesos.", "temporales.tipo_cambio")
         temporales = op_labores.preparar_temporales(
             t.get("personas"), numero_texto(t.get("dias"), "temporales.dias", "los días"),
             numero_texto(t.get("horas_dia"), "temporales.horas_dia", "las horas por día"),
@@ -298,7 +318,7 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
 # Respuestas -------------------------------------------------------------------------------------------------------
 
 def _campo(c: op_campos.Campo) -> dict:
-    return {"id": str(c.id), "nombre": c.nombre, "lotes": [_lote(l) for l in c.lotes]}
+    return {"id": str(c.id), "nombre": c.nombre, "archivado": c.archivado, "lotes": [_lote(l) for l in c.lotes]}
 
 
 def _lote(l: op_campos.Lote) -> dict:
@@ -354,6 +374,8 @@ def _temporales(l: op_labores.Labor) -> dict | None:
     r = {"personas": t.personas, "dias": str(t.dias), "horas_dia": _texto(t.horas_dia)}
     if l.costos is not None:
         r["pago_hora"] = _texto(t.pago_hora)
+        r["moneda"] = t.moneda
+        r["tipo_cambio"] = _texto(t.tipo_cambio)
         r["costo_usd"] = _texto(t.costo_usd)
     return r
 

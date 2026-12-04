@@ -199,8 +199,10 @@ class TemporalesCargados:
     personas: int
     dias: Decimal
     horas_dia: Decimal | None
-    pago_hora: Decimal | None                    # lo dicho, en la moneda de la labor; None si el rol no ve costos
-    costo_usd: Decimal | None
+    pago_hora: Decimal | None                    # lo dicho, en `moneda`; None si salió de la referencia o si el
+    costo_usd: Decimal | None                    # rol no ve costos
+    moneda: str = "USD"
+    tipo_cambio: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -288,9 +290,11 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
                join movimiento_stock m on m.labor_insumo_id = i.id
                where i.labor_id = any(%s) order by m.orden""", (ids,)).fetchall():
         insumos[f[0]].append(InsumoCargado(*f[1:10], *(f[10:12] if costos else (None, None))))
-    temporales = {f[0]: TemporalesCargados(f[1], f[2], f[3], *(f[4:6] if costos else (None, None)))
-                  for f in conn.execute("select labor_id, personas, dias, horas_dia, pago_hora, costo_usd "
-                                        "from carpida where labor_id = any(%s)", (ids,)).fetchall()}
+    temporales = {f[0]: TemporalesCargados(f[1], f[2], f[3], *(f[4:6] if costos else (None, None)), f[6], f[7])
+                  for f in conn.execute(
+                      "select c.labor_id, c.personas, c.dias, c.horas_dia, c.pago_hora, c.costo_usd, l.moneda, "
+                      "l.tipo_cambio from carpida c join labor l on l.id = c.labor_id where c.labor_id = any(%s)",
+                      (ids,)).fetchall()}
     labores = []
     for f in filas:
         precio_ha, costo_dicho, moneda, tc = f[31:35]

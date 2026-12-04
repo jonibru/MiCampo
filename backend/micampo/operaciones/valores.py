@@ -100,6 +100,9 @@ def cargar_valores(conn: psycopg.Connection, valores: list[ValorNuevo]) -> None:
             if t.costeo != "por_ha":
                 raise ErrorValidacion("Ese tipo de labor no tiene precio por ha.", f"{campo}.tipo_labor")
             concepto, tipo_id = ("pulverizacion" if t.equipo else "servicio_labor"), t.id
+            if v.concepto != concepto:
+                raise ErrorValidacion("Ese tipo de labor va como " + ("pulverización." if t.equipo else "servicio."),
+                                      f"{campo}.concepto")
         elif v.concepto in ("pago_hora_temporal", "horas_dia_temporal"):
             if v.tipo_labor is not None:
                 raise ErrorValidacion("Los temporales no van con un tipo de labor.", f"{campo}.tipo_labor")

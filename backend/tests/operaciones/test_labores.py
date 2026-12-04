@@ -438,3 +438,31 @@ def test_aislamiento_de_labores(pool, est, otro):
     with pytest.raises(NoExiste):
         with como(pool, otro) as conn:
             lab.anular_labor(conn, labor)
+
+
+def test_concepto_que_no_corresponde_al_tipo(pool, est):
+    with pytest.raises(ErrorValidacion, match="va como pulverización"):
+        valor(pool, est, "servicio_labor", "5", "pulverizacion_mosquito")
+
+
+def test_aviso_de_precio_raro(pool, est):
+    """RB-29: más de 5 veces arriba o abajo del promedio del producto."""
+    prod = producto(pool, est, precio="5.3")
+    with como(pool, est) as conn:
+        assert p.avisos_precio(conn, prod, "250") == ["¿US$ 250,00 por litro? El promedio es US$ 5,30."]
+        assert p.avisos_precio(conn, prod, "1") == ["¿US$ 1,00 por litro? El promedio es US$ 5,30."]
+        assert p.avisos_precio(conn, prod, "20") == []
+    sin = producto(pool, est, "Sin precio", precio=None)
+    with como(pool, est) as conn:
+        assert p.avisos_precio(conn, sin, "1000") == []
+
+
+def test_temporales_en_pesos_se_guardan_en_dolares(pool, est):
+    """RN-01, RF-27: el pago por hora en pesos; el costo, en US$ con el tipo de cambio de la labor."""
+    valor(pool, est, "horas_dia_temporal", "8")
+    with como(pool, est) as conn:
+        l = lab.guardar_labor(conn, datos(est, "carpida", moneda="ARS", tipo_cambio="1000",
+                                          temporales=lab.preparar_temporales(2, "1", pago_hora="5000"))).labor
+    t = l.temporales
+    assert (t.pago_hora, t.moneda, t.tipo_cambio, t.costo_usd) == (Decimal("5000"), "ARS", Decimal("1000"),
+                                                                    Decimal("80.00"))

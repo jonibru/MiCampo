@@ -196,3 +196,44 @@ def test_labor_de_otro_establecimiento(cliente, admin, est):
     r = cliente.post("/api/labores", json=labor(est, tipo="disco"), headers=h_otro)
     assert (r.status_code, r.json()["campo"]) == (422, "lote_id")
     assert cliente.patch(f"/api/lotes/{est['lote']}", json={"nombre": "Mío"}, headers=h_otro).status_code == 404
+
+
+def test_archivar_campos(cliente, est):
+    """RN-07, RN-09: un campo con historial se archiva; sale de las listas y sus cargas quedan (decisión del 4/12)."""
+    ok(cliente.post("/api/labores", json=labor(est, tipo="disco"), headers=est["h_dueno"]), 201)
+    r = cliente.post(f"/api/campos/{est['campo']}/archivar", headers=est["h_dueno"])
+    assert (r.status_code, r.json().get("codigo")) == (422, "ciclo_abierto")
+    ok(cliente.post(f"/api/lotes/{est['lote']}/cerrar", json={"fecha": "2026-12-03"}, headers=est["h_dueno"]))
+    assert cliente.post(f"/api/campos/{est['campo']}/archivar", headers=est["h_encargado"]).status_code == 403
+    assert ok(cliente.post(f"/api/campos/{est['campo']}/archivar", headers=est["h_dueno"]))["archivado"] is True
+    assert ok(cliente.get("/api/campos", headers=est["h_dueno"]))["campos"] == []
+    todos = ok(cliente.get("/api/campos", params={"archivados": "1"}, headers=est["h_dueno"]))["campos"]
+    assert [c["archivado"] for c in todos] == [True]
+    assert len(ok(cliente.get("/api/labores", headers=est["h_dueno"]))["labores"]) == 1
+    assert ok(cliente.post(f"/api/campos/{est['campo']}/desarchivar",
+                           headers=est["h_dueno"]))["archivado"] is False
+    assert cliente.post(f"/api/campos/{uuid.uuid4()}/archivar", headers=est["h_dueno"]).status_code == 404
+
+
+def test_mensajes_de_ha_del_lote(cliente, est):
+    for ha, mensaje in (("-1", "Las ha no pueden ser negativas."), ("x", "Las ha tienen que ser un número."),
+                        (None, "Faltan las ha limpias.")):
+        r = cliente.post("/api/lotes", json={"campo_id": str(est["campo"]), "nombre": "N", "ha_limpias": ha},
+                         headers=est["h_dueno"])
+        assert (r.json()["mensaje"], r.json()["campo"]) == (mensaje, "ha_limpias")
+
+
+def test_temporales_en_pesos(cliente, est):
+    """RN-01: pago por hora en pesos, costo guardado en US$; sin tipo de cambio del día, se pide."""
+    ok(cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "horas_dia_temporal", "valor": "8"}]},
+                    headers=est["h_dueno"]))
+    temporales = {"personas": 2, "dias": "1", "pago_hora": "5000", "moneda": "ARS"}
+    r = cliente.post("/api/labores/revisar", json=labor(est, tipo="carpida", temporales=temporales),
+                     headers=est["h_dueno"])
+    assert r.status_code == 422 and "No hay tipo de cambio cargado" in r.json()["mensaje"]
+    guardada = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida",
+                                                          temporales={**temporales, "tipo_cambio": "1000"}),
+                               headers=est["h_dueno"]), 201)
+    assert guardada["temporales"] == {"personas": 2, "dias": "1.00", "horas_dia": "8.00", "pago_hora": "5000.0000",
+                                      "moneda": "ARS", "tipo_cambio": "1000.0000", "costo_usd": "80.00"}
+    assert guardada["costo_real"] is None

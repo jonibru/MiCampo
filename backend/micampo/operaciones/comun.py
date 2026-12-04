@@ -66,6 +66,7 @@ def _decimal_legible(m: re.Match) -> str:
 def _primera_mayuscula(mensaje: str) -> str:
     """El mensaje de la base listo para mostrar: con mayúscula y los números como se escriben acá (120, 12,5)."""
     mensaje = re.sub(r"\b(\d+)\.(\d+)\b", _decimal_legible, (mensaje or "").strip())
+    mensaje = mensaje.replace("ciclo de en preparación", "ciclo en preparación")   # app.nombre_ciclo sin cultivo
     return mensaje[:1].upper() + mensaje[1:] if mensaje else "No se pudo guardar."
 
 

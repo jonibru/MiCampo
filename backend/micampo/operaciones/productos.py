@@ -163,3 +163,27 @@ def fijar_precio_pendiente(conn: psycopg.Connection, producto_id: UUID, precio_u
         if "ya tiene precio" in str(e):
             raise ErrorValidacion("El producto ya tiene precio.", "precio_usd") from None
         raise
+
+
+def avisos_precio(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> list[str]:
+    """RB-29: avisa, sin frenar, si un precio se aleja más de 5 veces (arriba o abajo) del promedio del producto o,
+    si no tiene, de su precio de catálogo. Para el paso de revisar de quien carga un precio (compras, cambiar el
+    precio); quien lo carga ya lo está viendo, así que el aviso muestra la referencia."""
+    precio = numero(precio_usd, "precio_usd", "el precio", cero=True)
+    fila = conn.execute(
+        "select p.unidad, p.precio_promedio_usd, c.precio_referencia_usd from producto p "
+        "left join catalogo_producto c on c.id = p.catalogo_id "
+        "where p.id = %s and p.establecimiento_id = app.establecimiento_id()", (producto_id,)).fetchone()
+    if fila is None:
+        raise NoExiste("El producto no existe.")
+    unidad, promedio, catalogo = fila
+    referencia, que = (promedio, "El promedio") if promedio else (catalogo, "El precio de catálogo")
+    if not referencia or not (precio > referencia * FACTOR_RARO or precio * FACTOR_RARO < referencia):
+        return []
+    por = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}[unidad]
+    return [f"¿US$ {_plata(precio)} por {por}? {que} es US$ {_plata(referencia)}."]
+
+
+def _plata(valor: Decimal) -> str:
+    """US$ con coma decimal y punto de miles: 1.250,5 → "1.250,50"."""
+    return f"{valor:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
