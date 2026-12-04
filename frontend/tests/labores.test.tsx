@@ -1,0 +1,422 @@
+// Pantalla de labores (RF-08 a RF-10, RF-27, RF-03, RF-34, RN-02, RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36,
+// RB-18, HU-08): cargar con revisión previa, ver, anular y cerrar lote, con las mismas reglas y avisos que el bot.
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { estadoSimulada } from "../src/api/simulada/handlers";
+import { stockDe } from "../src/api/simulada/productos";
+import { abrir } from "./abrir";
+
+// Estado inicial de la simulada (estado.ts), con hoy = 3/12/2026:
+//   Lote 1 (La Loma): 120 ha limpias, ciclo Soja 2026/27 abierto · Lote 2: 80 ha, ciclo en preparación, Maíz 2025/26 cerrado el 10/4
+//   Lote 3 (El Bajo): 50 ha, sin ciclo
+//   Labores: ayer, pulverización con mosquito en Lote 1 (120 ha, Glifosato 66% 2,5 l/ha = 300 l, US$ 2.700, por WhatsApp, Juan)
+//            hace 2 días, disco en Lote 1 (60 ha, costo incompleto: no hay precio de referencia, en el panel, Pedro)
+//   Productos: Glifosato 66% (500 l, queda 200), Urea granulada (sin precio). Catálogo: 2,4-D, Soja DM 46i20, Maíz DK 7210
+//   Valores: siembra 45, mosquito 12, fertilización 15,5, pago por hora 4,5, 8 horas por día; disco y dron sin cargar
+
+const lista = () => screen.getByRole("list", { name: "Labores cargadas" });
+
+async function abrirFormulario(como: "dueno" | "encargado" = "dueno") {
+  const a = abrir(como, "/labores");
+  await a.usuario.click(await screen.findByRole("button", { name: "Cargar labor" }));
+  await screen.findByRole("form", { name: "Cargar labor" });
+  return a;
+}
+
+type Usuario = ReturnType<typeof abrir>["usuario"];
+
+async function llenar(usuario: Usuario, lote: string, labor: string) {
+  await waitFor(() => expect(screen.getByRole("option", { name: lote })).toBeInTheDocument());
+  await usuario.selectOptions(screen.getByLabelText("Lote"), lote);
+  await usuario.selectOptions(screen.getByLabelText("Labor"), labor);
+}
+
+async function agregarInsumo(usuario: Usuario, buscar: string, nombre: RegExp) {
+  await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
+  await usuario.type(screen.getByLabelText("Buscar producto"), buscar);
+  await usuario.click(await screen.findByRole("button", { name: nombre }));
+}
+
+const guardar = (usuario: Usuario) => usuario.click(screen.getByRole("button", { name: "Guardar labor" }));
+const laborNueva = () => estadoSimulada().labores.at(-1)!;
+
+describe("ver labores", () => {
+  it("el dueño ve las labores con lote, ha, insumos, costo total y por ha, quién la cargó y por dónde", async () => {
+    abrir("dueno", "/labores");
+    const items = within(await screen.findByRole("list", { name: "Labores cargadas" })).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Pulverización con mosquito · ayer");
+    expect(items[0]).toHaveTextContent("La Loma · Lote 1 · 120 ha");
+    expect(items[0]).toHaveTextContent("Glifosato 66% 300 l");
+    expect(items[0]).toHaveTextContent("US$ 2.700 · US$ 22,5 por ha");
+    expect(items[0]).toHaveTextContent("Juan Pérez · por WhatsApp");
+    expect(items[1]).toHaveTextContent("Disco");
+    expect(items[1]).toHaveTextContent("Costo incompleto");
+    expect(items[1]).toHaveTextContent("Pedro Gómez · en el panel");
+  });
+
+  it("el encargado sin costos habilitados ve cantidades, nunca costos (RB-18, HU-08)", async () => {
+    abrir("encargado", "/labores");
+    const items = within(await screen.findByRole("list", { name: "Labores cargadas" })).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Glifosato 66% 300 l");
+    expect(lista()).not.toHaveTextContent("US$");
+    expect(lista()).not.toHaveTextContent("Costo incompleto");
+  });
+
+  it("solo ofrece anular lo que la persona puede anular: el dueño todo, el encargado lo suyo", async () => {
+    const dueno = abrir("dueno", "/labores");
+    await screen.findByRole("list", { name: "Labores cargadas" });
+    expect(screen.getAllByRole("button", { name: /^Anular/ })).toHaveLength(2);
+    dueno.unmount();
+    abrir("encargado", "/labores");
+    await screen.findByRole("list", { name: "Labores cargadas" });
+    const botones = screen.getAllByRole("button", { name: /^Anular/ });
+    expect(botones).toHaveLength(1);
+    expect(botones[0]).toHaveAccessibleName(/disco/);
+  });
+});
+
+describe("cargar una labor", () => {
+  it("sin avisos se guarda directo: la ha sale del lote, el costo con el precio de referencia (RF-10, RN-10)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 2", "Fertilización");
+    expect(screen.getByLabelText("Hectáreas")).toHaveValue("80");
+    await guardar(usuario);
+    expect(await screen.findByText("Listo: fertilización en Lote 2, 80 ha.")).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
+    expect(laborNueva()).toMatchObject({ tipo: "fertilizacion", ha: "80.00", origen: "panel", costos: { costo_servicio_usd: "1240.00", costo_incompleto: false } });
+    expect(await within(lista()).findByText(/Fertilización · hoy/)).toBeInTheDocument();
+  });
+
+  it("pide lo que falta antes de pedir nada al backend", async () => {
+    const { usuario } = await abrirFormulario();
+    await guardar(usuario);
+    expect(await screen.findByText("Elegí el lote.")).toBeInTheDocument();
+    expect(screen.getByText("Elegí qué labor fue.")).toBeInTheDocument();
+    expect(screen.getByText("Escribí las ha, por ejemplo 120 o 12,5.")).toBeInTheDocument();
+    expect(estadoSimulada().labores).toHaveLength(2);
+  });
+
+  it("un insumo sin stock suficiente deja el stock negativo con aviso, y la persona elige 'Guardar igual' (RN-32)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    await agregarInsumo(usuario, "glifo", /^Glifosato 66%/);
+    await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "2");
+    await guardar(usuario);
+    expect(await screen.findByText("Ojo: el stock de Glifosato 66% queda en -40 l.")).toBeInTheDocument();
+    expect(estadoSimulada().labores).toHaveLength(2); // todavía nada guardado
+    await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
+    expect(await screen.findByText("Listo: pulverización con mosquito en Lote 1, 120 ha.")).toBeInTheDocument();
+    const l = laborNueva();
+    expect(l.insumos[0]).toMatchObject({ producto_id: "pr-1", cantidad_producto: "240.000", costo: "1008.00" });
+    expect(l.costos).toMatchObject({ costo_servicio_usd: "1440.00", costo_total_usd: "2448.00", costo_incompleto: false });
+    expect(stockDe(estadoSimulada(), estadoSimulada().productos[0])).toBe(-40_000n);
+  });
+
+  it("'Corregir' vuelve al formulario sin guardar nada", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    await agregarInsumo(usuario, "glifo", /^Glifosato 66%/);
+    await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "2");
+    await guardar(usuario);
+    await usuario.click(await screen.findByRole("button", { name: "Corregir" }));
+    expect(screen.queryByRole("button", { name: "Guardar igual" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Guardar labor" })).toBeInTheDocument();
+    expect(estadoSimulada().labores).toHaveLength(2);
+  });
+
+  it("si cambia algo después del aviso, el aviso deja de valer: hay que revisar de nuevo", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    await agregarInsumo(usuario, "glifo", /^Glifosato 66%/);
+    await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "2");
+    await guardar(usuario);
+    await screen.findByRole("button", { name: "Guardar igual" });
+    await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "5");
+    expect(screen.queryByRole("button", { name: "Guardar igual" })).not.toBeInTheDocument();
+    expect(estadoSimulada().labores).toHaveLength(2);
+  });
+
+  it("las ha no pueden superar las limpias del ciclo (RN-34): el mensaje queda en el campo", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Disco");
+    await usuario.clear(screen.getByLabelText("Hectáreas"));
+    await usuario.type(screen.getByLabelText("Hectáreas"), "130");
+    await guardar(usuario);
+    expect(await screen.findByText("El lote tiene 120 ha limpias en este ciclo y la labor dice 130 ha.")).toBeInTheDocument();
+    expect(estadoSimulada().labores).toHaveLength(2);
+  });
+
+  it("una pulverización con un equipo que no es propio ofrece 'Fue contratada' y queda con costo incompleto sin precio (RN-11, RN-10)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    expect(screen.getByRole("button", { name: "Mosquito" })).toHaveAttribute("aria-pressed", "true");
+    await usuario.click(screen.getByRole("button", { name: "Dron" }));
+    await guardar(usuario);
+    expect(await screen.findByText("El establecimiento no tiene dron propio: ¿la pulverización fue contratada?")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Fue contratada" }));
+    expect(screen.getByLabelText("Contraté el servicio")).toBeChecked();
+    await guardar(usuario);
+    expect(await screen.findByText(/No hay precio de referencia para Pulverización con dron/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
+    await screen.findByText("Listo: pulverización con dron en Lote 1, 120 ha.");
+    expect(laborNueva()).toMatchObject({ tipo: "pulverizacion_dron", contratado: true, costos: { costo_incompleto: true } });
+  });
+
+  it("contraté el servicio con el costo real en pesos: se guarda en US$ al tipo de cambio (RN-01, RF-10)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 2", "Fertilización");
+    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.type(screen.getByLabelText("Costo"), "30000");
+    await usuario.click(screen.getByRole("button", { name: "Pesos" }));
+    await usuario.click(screen.getByRole("button", { name: "Total" }));
+    await guardar(usuario);
+    await screen.findByText("Listo: fertilización en Lote 2, 80 ha.");
+    expect(laborNueva()).toMatchObject({ contratado: true, costo_real: { importe: "30000", por: "total", moneda: "ARS" }, costos: { costo_servicio_usd: "30.00" } });
+  });
+
+  it("el costo real sin 'contraté el servicio' no se ofrece; el backend igual lo rechaza", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 2", "Fertilización");
+    expect(screen.queryByLabelText("Costo")).not.toBeInTheDocument();
+    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    expect(screen.getByLabelText("Costo")).toBeInTheDocument();
+    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    expect(screen.queryByLabelText("Costo")).not.toBeInTheDocument();
+  });
+
+  it("una labor en un ciclo cerrado se rechaza: solo el dueño puede reabrirlo (RN-02, HU-20)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 2", "Fertilización");
+    fireEvent.change(screen.getByLabelText("Fecha de la labor"), { target: { value: "2026-03-01" } });
+    await guardar(usuario);
+    expect(await screen.findByText("La labor del 01/03/2026 cae en el ciclo de Maíz 2025/26 del lote, cerrado el 10/04/2026: solo el dueño puede reabrirlo.")).toBeInTheDocument();
+  });
+});
+
+describe("siembra y semillas (RN-13, RN-36)", () => {
+  it("la siembra pide el cultivo; al elegir una semilla del catálogo lo completa, y la semilla se copia al establecimiento (RF-03)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Siembra");
+    await guardar(usuario);
+    expect(await screen.findByText("Elegí el cultivo que se sembró.")).toBeInTheDocument();
+
+    await agregarInsumo(usuario, "soja", /^Soja DM 46i20/);
+    expect(screen.getByLabelText("Cultivo")).toHaveValue("cu-1");
+    expect(screen.queryByText("Elegí el cultivo que se sembró.")).not.toBeInTheDocument();
+    await usuario.type(screen.getByLabelText("Dosis por ha de Soja DM 46i20"), "60");
+    await guardar(usuario);
+    // 60 kg/ha × 120 ha ÷ 40 kg por bolsa = 180 bolsas; no hay stock: queda negativo, con aviso.
+    expect(await screen.findByText("Ojo: el stock de Soja DM 46i20 queda en -180 bolsas.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
+    await screen.findByText("Listo: siembra en Lote 1, 120 ha.");
+    const e = estadoSimulada();
+    expect(laborNueva()).toMatchObject({ tipo: "siembra", costos: { costo_insumos_usd: "9900.00" } });
+    expect(laborNueva().insumos[0]).toMatchObject({ dosis_ha: "60.0000", cantidad_producto: "180.000" });
+    expect(e.productos.find((p) => p.catalogo_id === "cat-3")).toMatchObject({ nombre: "Soja DM 46i20", precio: "55.0000" });
+  });
+
+  it("la semilla solo aparece en una siembra y del cultivo elegido", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Fertilización");
+    await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
+    await usuario.type(screen.getByLabelText("Buscar producto"), "soja");
+    expect(await screen.findByText("No hay ningún producto con ese nombre.")).toBeInTheDocument();
+    await usuario.selectOptions(screen.getByLabelText("Labor"), "Siembra");
+    await usuario.selectOptions(await screen.findByLabelText("Cultivo"), "Maíz");
+    expect(await screen.findByText("No hay ningún producto con ese nombre.")).toBeInTheDocument();
+    await usuario.selectOptions(screen.getByLabelText("Cultivo"), "Soja");
+    expect(await screen.findByRole("button", { name: /^Soja DM 46i20/ })).toBeInTheDocument();
+  });
+
+  it("sembrar otro cultivo con el ciclo abierto ofrece 'Cerrar el lote y seguir' y abre el ciclo nuevo (RN-02)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Siembra");
+    await usuario.selectOptions(screen.getByLabelText("Cultivo"), "Maíz");
+    await guardar(usuario);
+    expect(await screen.findByText("El lote tiene abierto el ciclo de Soja 2026/27: hay que cerrarlo antes de sembrar Maíz.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Cerrar el lote y seguir" }));
+    await waitFor(() => expect(screen.queryByText(/hay que cerrarlo antes/)).not.toBeInTheDocument());
+    await guardar(usuario);
+    await screen.findByText("Listo: siembra en Lote 1, 120 ha.");
+    const lote = estadoSimulada().lotes.find((l) => l.id === "lo-1")!;
+    expect(lote.cerrados.map((c) => c.nombre)).toEqual(["Soja 2026/27"]);
+    expect(lote.ciclo).toMatchObject({ nombre: "Maíz 2026/27", estado: "abierto" });
+  });
+});
+
+describe("carpida y otras labores (RF-27, RN-17)", () => {
+  it("con temporales: personas × días × horas por día × pago por hora, con los valores de referencia", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
+    expect(screen.getByText("Queda con costo incompleto hasta que se cargue.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Temporales" }));
+    await usuario.type(screen.getByLabelText("Personas"), "3");
+    await usuario.type(screen.getByLabelText("Días"), "2");
+    await guardar(usuario);
+    await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
+    // 3 × 2 × 8 h × US$ 4,5 = US$ 216
+    expect(laborNueva()).toMatchObject({ temporales: { personas: 3, dias: "2", horas_dia: null, pago_hora: null }, costos: { costo_servicio_usd: "216.00", costo_incompleto: false } });
+    expect(await within(lista()).findByText(/US\$ 216 · US\$ 1,8 por ha/)).toBeInTheDocument();
+  });
+
+  it("sin forma de costear queda con costo incompleto, avisando; 'personal propio' deja el servicio en cero", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
+    await guardar(usuario);
+    expect(await screen.findByText("La labor queda con costo incompleto: no tiene temporales, costo ni personal propio.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Corregir" }));
+    await usuario.click(screen.getByRole("button", { name: "Personal propio" }));
+    await guardar(usuario);
+    await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
+    expect(laborNueva()).toMatchObject({ personal_propio: true, costos: { costo_servicio_usd: "0.00", costo_incompleto: false } });
+  });
+
+  it("una labor 'otra' lleva una descripción", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Otra");
+    await usuario.click(screen.getByRole("button", { name: "Personal propio" }));
+    await guardar(usuario);
+    expect(await screen.findByText("Contá qué se hizo.")).toBeInTheDocument();
+    await usuario.type(screen.getByLabelText("¿Qué se hizo?"), "Arreglo de alambrado");
+    await guardar(usuario);
+    await screen.findByText("Listo: otra en Lote 1, 120 ha.");
+    expect(laborNueva().descripcion).toBe("Arreglo de alambrado");
+  });
+});
+
+describe("productos nuevos (RF-03, HU-13, RN-30)", () => {
+  it("si el producto no está, se agrega con nombre, categoría y unidad; sin precio queda pendiente para el dueño", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
+    await usuario.type(screen.getByLabelText("Buscar producto"), "Coadyuvante X");
+    await usuario.click(await screen.findByRole("button", { name: /No está: agregar/ }));
+    expect(screen.getByLabelText("Nombre del producto")).toHaveValue("Coadyuvante X");
+    await usuario.click(screen.getByRole("button", { name: "Agregar producto" }));
+    expect(await screen.findByText("Elegí la categoría.")).toBeInTheDocument();
+    await usuario.selectOptions(screen.getByLabelText("Categoría"), "Coadyuvante");
+    await usuario.selectOptions(screen.getByLabelText("Unidad"), "Litros");
+    await usuario.click(screen.getByRole("button", { name: "Agregar producto" }));
+    await usuario.type(await screen.findByLabelText("Dosis por ha de Coadyuvante X"), "0,2");
+    await guardar(usuario);
+    expect(await screen.findByText(/Coadyuvante X no tiene precio: la labor queda con costo incompleto hasta que el dueño lo cargue/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
+    await screen.findByText("Listo: pulverización con mosquito en Lote 1, 120 ha.");
+    expect(estadoSimulada().productos.find((p) => p.nombre === "Coadyuvante X")).toMatchObject({ categoria: "coadyuvante", unidad: "l", precio: null });
+    expect(laborNueva()).toMatchObject({ costos: { costo_incompleto: true } });
+  });
+
+  it("el encargado sin costos no ve precios en la búsqueda ni puede ponerlos al crear (RB-18)", async () => {
+    const { usuario } = await abrirFormulario("encargado");
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
+    await usuario.type(screen.getByLabelText("Buscar producto"), "glifo");
+    const resultado = await screen.findByRole("button", { name: /^Glifosato 66%/ });
+    expect(resultado).not.toHaveTextContent("US$");
+    await usuario.click(screen.getByRole("button", { name: /No está: agregar/ }));
+    expect(screen.queryByLabelText(/Precio en US\$/)).not.toBeInTheDocument();
+  });
+});
+
+describe("anular (RN-09, RN-35, HU-03)", () => {
+  it("se anula sin borrar: sale de la lista y el stock de los insumos vuelve", async () => {
+    const { usuario } = abrir("dueno", "/labores");
+    await screen.findByRole("list", { name: "Labores cargadas" });
+    const e = estadoSimulada();
+    expect(stockDe(e, e.productos[0])).toBe(200_000n);
+    await usuario.click(screen.getByRole("button", { name: /^Anular pulverización con mosquito/ }));
+    await usuario.type(screen.getByLabelText("Motivo (opcional)"), "  Me equivoqué de lote ");
+    await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
+    await waitFor(() => expect(within(lista()).queryByText(/Pulverización con mosquito/)).not.toBeInTheDocument());
+    const la = e.labores.find((l) => l.id === "la-1")!;
+    expect(la.anulada_por).toBe("u-dueno");
+    expect(la.motivo_anulacion).toContain("Me equivoqué de lote");
+    expect(stockDe(e, e.productos[0])).toBe(500_000n);
+  });
+
+  it("un motivo en blanco queda nulo, no vacío", async () => {
+    const { usuario } = abrir("dueno", "/labores");
+    await screen.findByRole("list", { name: "Labores cargadas" });
+    await usuario.click(screen.getByRole("button", { name: /^Anular disco/ }));
+    await usuario.type(screen.getByLabelText("Motivo (opcional)"), "   ");
+    await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
+    await waitFor(() => expect(estadoSimulada().labores.find((l) => l.id === "la-2")?.anulada_en).not.toBeNull());
+    expect(estadoSimulada().labores.find((l) => l.id === "la-2")?.motivo_anulacion).toBeNull();
+  });
+});
+
+describe("permisos en el backend (RB-18)", () => {
+  async function pedir(token: string, ruta: string, cuerpo?: unknown) {
+    const r = await fetch(`http://localhost${ruta}`, {
+      method: cuerpo ? "POST" : "GET",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+    });
+    return { estado: r.status, cuerpo: await r.json() };
+  }
+  const datos = { lote_id: "lo-1", fecha: "2026-12-03", tipo: "disco", ha: "10", insumos: [] };
+
+  it("al encargado sin costos el backend no le manda importes: los omite, no los manda en cero", async () => {
+    const dueno = await pedir("sim-dueno", "/api/labores/revisar", datos);
+    const encargado = await pedir("sim-encargado", "/api/labores/revisar", datos);
+    expect(dueno.cuerpo.costos).toBeDefined();
+    expect(encargado.cuerpo).not.toHaveProperty("costos");
+    const listaEnc = await pedir("sim-encargado", "/api/labores");
+    expect(JSON.stringify(listaEnc.cuerpo)).not.toMatch(/costo|precio/);
+    const buscar = await pedir("sim-encargado", "/api/productos/buscar?texto=glifo");
+    expect(JSON.stringify(buscar.cuerpo)).not.toMatch(/precio/);
+  });
+
+  it("un encargado no anula la labor de otra persona", async () => {
+    const r = await pedir("sim-encargado", "/api/labores/la-1/anular", { motivo: null });
+    expect(r.estado).toBe(403);
+    expect(r.cuerpo.mensaje).toBe("Solo podés anular las labores que cargaste vos.");
+  });
+
+  it("no se carga una labor en un lote que no existe (aislamiento: ni se distingue de otro establecimiento)", async () => {
+    const r = await pedir("sim-dueno", "/api/labores", { ...datos, lote_id: "de-otro-establecimiento" });
+    expect(r.estado).toBe(422);
+    expect(r.cuerpo.mensaje).toBe("El lote no existe.");
+  });
+});
+
+describe("cerrar lote (RF-34, RN-02)", () => {
+  it("el dueño o el encargado avisan que terminó la cosecha: el lote queda sin ciclo y ya no se cargan labores en ese ciclo", async () => {
+    const { usuario } = abrir("encargado", "/campos");
+    await usuario.click(await screen.findByRole("button", { name: "Cerrar lote Lote 1" }));
+    expect(screen.getByRole("dialog", { name: "¿Cerrar el lote Lote 1?" })).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Cerrar lote" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const lote = estadoSimulada().lotes.find((l) => l.id === "lo-1")!;
+    expect(lote.ciclo).toBeNull();
+    expect(lote.cerrados[0]).toMatchObject({ nombre: "Soja 2026/27", fecha_cierre: "2026-12-03" });
+    expect(screen.queryByRole("button", { name: "Cerrar lote Lote 1" })).not.toBeInTheDocument();
+  });
+
+  it("la fecha de cierre no puede ser anterior a la última labor del ciclo", async () => {
+    const { usuario } = abrir("dueno", "/campos");
+    await usuario.click(await screen.findByRole("button", { name: "Cerrar lote Lote 1" }));
+    fireEvent.change(screen.getByLabelText("Fecha de cierre"), { target: { value: "2026-12-01" } });
+    await usuario.click(screen.getByRole("button", { name: "Cerrar lote" }));
+    expect(await screen.findByText("El ciclo de Soja 2026/27 tiene labores hasta el 02/12/2026: no se puede cerrar antes.")).toBeInTheDocument();
+    expect(estadoSimulada().lotes.find((l) => l.id === "lo-1")?.ciclo).not.toBeNull();
+  });
+
+  it("un lote sin ciclo no ofrece cerrarse", async () => {
+    abrir("dueno", "/campos");
+    await screen.findByText("Lote 3");
+    expect(screen.queryByRole("button", { name: "Cerrar lote Lote 3" })).not.toBeInTheDocument();
+  });
+
+  it("no se pueden bajar las ha limpias por debajo de una labor del ciclo (RN-34)", async () => {
+    const { usuario } = abrir("dueno", "/campos");
+    await usuario.click(await screen.findByRole("button", { name: "Editar lote Lote 1" }));
+    const limpias = screen.getByLabelText("Hectáreas limpias");
+    await usuario.clear(limpias);
+    await usuario.type(limpias, "100");
+    await usuario.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Hay labores de 120 ha en este ciclo: no podés bajar las ha limpias a 100.")).toBeInTheDocument();
+    expect(estadoSimulada().lotes.find((l) => l.id === "lo-1")?.ha_limpias).toBe("120.00");
+  });
+});

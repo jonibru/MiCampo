@@ -1,0 +1,198 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useConfiguracion } from "../../api/campos";
+import { ErrorApi } from "../../api/cliente";
+import { useBuscarProductos, useCrearProducto } from "../../api/productos";
+import type { CategoriaProducto, ResultadoProducto, UnidadProducto } from "../../api/tipos";
+import { puedeVerCostos, useYo } from "../../sesion";
+import { Aviso, useUnaVez } from "../../ui/comunes";
+import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numeros";
+
+// Búsqueda de productos del catálogo y alta de uno nuevo (RF-03, HU-13, RN-30, RN-36).
+
+export const ETIQUETA_UNIDAD: Record<string, string> = { l: "l", kg: "kg", bolsa: "bolsas", unidad: "unidades", semilla: "semillas" };
+
+function useRetrasado(valor: string, ms = 250): string {
+  const [v, setV] = useState(valor);
+  useEffect(() => {
+    const t = setTimeout(() => setV(valor), ms);
+    return () => clearTimeout(t);
+  }, [valor, ms]);
+  return v;
+}
+
+interface PropsBuscador {
+  /** Esconde las semillas que no van en esta labor (RN-36): solo en una siembra y del cultivo elegido. */
+  admite: (p: ResultadoProducto) => boolean;
+  alElegir: (p: ResultadoProducto) => void;
+}
+
+export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
+  const yo = useYo();
+  const verCostos = yo.data ? puedeVerCostos(yo.data) : false;
+  const [texto, setTexto] = useState("");
+  const buscado = useRetrasado(texto);
+  const consulta = useBuscarProductos(buscado);
+  const [nuevo, setNuevo] = useState(false);
+  const resultados = (consulta.data?.resultados ?? []).filter(admite);
+  const esperando = texto.trim() !== buscado.trim() || consulta.isFetching;
+
+  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alCancelar={() => setNuevo(false)} />;
+
+  return (
+    <div className="buscador">
+      <div className="campo">
+        <label htmlFor="buscar-producto">Buscar producto</label>
+        <input id="buscar-producto" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" placeholder="Por ejemplo: glifosato" />
+      </div>
+      {texto.trim().length >= 2 && (
+        <>
+          {resultados.length > 0 && (
+            <ul className="lista" aria-label="Productos encontrados">
+              {resultados.map((p) => (
+                <li key={p.producto_id ?? p.catalogo_id} className="lista__item">
+                  <button type="button" className="boton boton--chico" style={{ width: "100%", justifyContent: "space-between", textAlign: "left" }} onClick={() => alElegir(p)}>
+                    <span>
+                      {p.nombre}
+                      <span className="lista__secundario" style={{ display: "block" }}>
+                        {p.origen === "catalogo" ? "Del catálogo" : "En tu establecimiento"} · {ETIQUETA_UNIDAD[p.unidad]}
+                        {verCostos && p.precio_usd != null && ` · US$ ${formatearSinCeros(p.precio_usd)}`}
+                        {verCostos && p.precio_pendiente && " · precio pendiente"}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!esperando && resultados.length === 0 && <p className="suave">No hay ningún producto con ese nombre.</p>}
+          {!esperando && (
+            <button type="button" className="boton boton--chico" onClick={() => setNuevo(true)}>
+              No está: agregar «{texto.trim()}»
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+const CATEGORIAS: { valor: CategoriaProducto; texto: string }[] = [
+  { valor: "herbicida", texto: "Herbicida" }, { valor: "insecticida", texto: "Insecticida" }, { valor: "fungicida", texto: "Fungicida" },
+  { valor: "coadyuvante", texto: "Coadyuvante" }, { valor: "fertilizante", texto: "Fertilizante" }, { valor: "semilla", texto: "Semilla" }, { valor: "otro", texto: "Otro" },
+];
+const UNIDADES: { valor: UnidadProducto; texto: string }[] = [
+  { valor: "l", texto: "Litros" }, { valor: "kg", texto: "Kilos" }, { valor: "bolsa", texto: "Bolsas" }, { valor: "unidad", texto: "Unidades" },
+];
+
+/** Alta de un producto que no está en el catálogo: a la vista solo nombre, categoría y unidad (RF-03). */
+function ProductoNuevo({ nombreInicial, alCrear, alCancelar }: { nombreInicial: string; alCrear: (p: ResultadoProducto) => void; alCancelar: () => void }) {
+  const yo = useYo();
+  const verCostos = yo.data ? puedeVerCostos(yo.data) : false;
+  const config = useConfiguracion();
+  const crear = useCrearProducto();
+  const unaVez = useUnaVez();
+  const [nombre, setNombre] = useState(nombreInicial);
+  const [categoria, setCategoria] = useState<CategoriaProducto | "">("");
+  const [unidad, setUnidad] = useState<UnidadProducto | "">("");
+  const [cultivo, setCultivo] = useState("");
+  const [kg, setKg] = useState("");
+  const [precio, setPrecio] = useState("");
+  const [errores, setErrores] = useState<Record<string, string>>({});
+  const esSemilla = categoria === "semilla";
+
+  function elegirCategoria(c: CategoriaProducto | "") {
+    setCategoria(c);
+    if (c === "semilla") setUnidad("bolsa"); // la semilla siempre va en bolsas (RN-13)
+  }
+
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    void unaVez(async () => {
+      const nuevos: Record<string, string> = {};
+      if (!nombre.trim()) nuevos.nombre = "Escribí el nombre del producto.";
+      if (!categoria) nuevos.categoria = "Elegí la categoría.";
+      if (!unidad) nuevos.unidad = "Elegí la unidad.";
+      if (esSemilla && !cultivo) nuevos.cultivo_id = "Elegí el cultivo de la semilla.";
+      let kgN: string | null = null;
+      if (esSemilla) {
+        kgN = esAmbiguo(kg) ? null : normalizarNumero(kg);
+        if (kgN === null) nuevos.kg_por_bolsa = "Escribí el peso de la bolsa en kg, por ejemplo 40.";
+      }
+      let precioN: string | null = null;
+      if (precio.trim()) {
+        precioN = esAmbiguo(precio) ? null : normalizarNumero(precio);
+        if (precioN === null) nuevos.precio_usd = "Escribí el precio en US$, por ejemplo 4,5, o dejalo vacío.";
+      }
+      setErrores(nuevos);
+      if (Object.keys(nuevos).length) return;
+      try {
+        const p = await crear.mutateAsync({
+          nombre: nombre.trim(), categoria: categoria as CategoriaProducto, unidad: unidad as UnidadProducto,
+          precio_usd: precioN, cultivo_id: esSemilla ? cultivo : null, kg_por_bolsa: esSemilla ? kgN : null,
+        });
+        alCrear(p);
+      } catch (err) {
+        if (err instanceof ErrorApi && err.campo) setErrores({ [err.campo]: err.message });
+        else setErrores({ general: err instanceof Error ? err.message : "No se pudo guardar." });
+      }
+    });
+  }
+
+  const error = (k: string) => errores[k] && <span className="campo__error">{errores[k]}</span>;
+  return (
+    <div className="tarjeta" role="group" aria-label="Producto nuevo">
+      <h3 style={{ marginTop: 0 }}>Producto nuevo</h3>
+      {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
+      <div className="campo">
+        <label htmlFor="prod-nombre">Nombre del producto</label>
+        <input id="prod-nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="off" />
+        {error("nombre")}
+      </div>
+      <div className="campo">
+        <label htmlFor="prod-categoria">Categoría</label>
+        <select id="prod-categoria" value={categoria} onChange={(e) => elegirCategoria(e.target.value as CategoriaProducto | "")}>
+          <option value="">Elegí…</option>
+          {CATEGORIAS.map((c) => <option key={c.valor} value={c.valor}>{c.texto}</option>)}
+        </select>
+        {error("categoria")}
+      </div>
+      <div className="campo">
+        <label htmlFor="prod-unidad">Unidad</label>
+        <select id="prod-unidad" value={unidad} disabled={esSemilla} onChange={(e) => setUnidad(e.target.value as UnidadProducto | "")}>
+          <option value="">Elegí…</option>
+          {UNIDADES.map((u) => <option key={u.valor} value={u.valor}>{u.texto}</option>)}
+        </select>
+        {error("unidad")}
+      </div>
+      {esSemilla && (
+        <>
+          <div className="campo">
+            <label htmlFor="prod-cultivo">Cultivo</label>
+            <select id="prod-cultivo" value={cultivo} onChange={(e) => setCultivo(e.target.value)}>
+              <option value="">Elegí…</option>
+              {config.data?.cultivos.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+            {error("cultivo_id")}
+          </div>
+          <div className="campo">
+            <label htmlFor="prod-kg">Kg por bolsa</label>
+            <input id="prod-kg" className="campo__numero" inputMode="decimal" autoComplete="off" value={kg} onChange={(e) => setKg(e.target.value)} />
+            {error("kg_por_bolsa")}
+          </div>
+        </>
+      )}
+      {verCostos && (
+        <div className="campo">
+          <label htmlFor="prod-precio">Precio en US$ (opcional)</label>
+          <input id="prod-precio" className="campo__numero" inputMode="decimal" autoComplete="off" value={precio} onChange={(e) => setPrecio(e.target.value)} />
+          <span className="suave">Si no lo sabés, queda pendiente para el dueño.</span>
+          {error("precio_usd")}
+        </div>
+      )}
+      <div className="botones">
+        <button type="button" className="boton" onClick={alCancelar} disabled={crear.isPending}>Volver</button>
+        <button type="button" className="boton boton--principal" onClick={enviar} disabled={crear.isPending}>{crear.isPending ? "Guardando…" : "Agregar producto"}</button>
+      </div>
+    </div>
+  );
+}

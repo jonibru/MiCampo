@@ -2,7 +2,7 @@
 // los mensajes copian los del contrato.
 import { http, HttpResponse } from "msw";
 import type { Campo, Configuracion, Equipo, Lote } from "../tipos";
-import { sumarTextos } from "../../util/numeros";
+import { formatearSinCeros, sumarTextos } from "../../util/numeros";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { CULTIVOS, TIPOS_LABOR, nuevoId, normalizarEscala, type CampoSim, type EstadoSim, type LoteSim, type UsuarioSim } from "./estado";
 
@@ -12,7 +12,7 @@ export function configuracion(estado: EstadoSim): Configuracion {
   return { equipos_pulverizacion: [...estado.equipos], cultivos: CULTIVOS, tipos_labor: TIPOS_LABOR };
 }
 
-function aLote(l: LoteSim): Lote {
+export function aLote(l: LoteSim): Lote {
   return {
     id: l.id, nombre: l.nombre, ha_limpias: l.ha_limpias, ha_monte: l.ha_monte,
     ha_totales: sumarTextos([l.ha_limpias, l.ha_monte]), ciclo: l.ciclo,
@@ -152,7 +152,7 @@ export function handlersCampos(obtener: () => EstadoSim) {
       if (limpias instanceof Response) return limpias;
       const monte = cuerpo.ha_monte === undefined || cuerpo.ha_monte === null ? "0.00" : validarHa(cuerpo.ha_monte, "ha_monte", "Faltan las ha de monte.");
       if (monte instanceof Response) return monte;
-      const nuevo: LoteSim = { id: nuevoId(), campo_id: campo.id, nombre, ha_limpias: limpias, ha_monte: monte, ciclo: null };
+      const nuevo: LoteSim = { id: nuevoId(), campo_id: campo.id, nombre, ha_limpias: limpias, ha_monte: monte, ciclo: null, cerrados: [] };
       e.estado.lotes.push(nuevo);
       return HttpResponse.json(aLote(nuevo), { status: 201 });
     }),
@@ -185,6 +185,12 @@ export function handlersCampos(obtener: () => EstadoSim) {
         if (h instanceof Response) return h;
         monte = h;
       }
+      // Si bajan las ha limpias, ninguna labor vigente del ciclo en curso puede quedar con más ha que las nuevas.
+      if (l.ciclo && Number(limpias) < Number(l.ha_limpias)) {
+        const ciclo = l.ciclo;
+        const mayor = e.estado.labores.filter((x) => x.ciclo_id === ciclo.id && !x.anulada_en && Number(x.ha) > Number(limpias)).sort((a, b) => Number(b.ha) - Number(a.ha))[0];
+        if (mayor) return invalido(`Hay labores de ${formatearSinCeros(mayor.ha)} ha en este ciclo: no podés bajar las ha limpias a ${formatearSinCeros(limpias)}.`, "ha_limpias");
+      }
       l.nombre = nombre;
       l.ha_monte = monte;
       // Las ha limpias valen para el ciclo en curso y los siguientes; los ciclos cerrados conservan las suyas (RN-12).
@@ -198,7 +204,7 @@ export function handlersCampos(obtener: () => EstadoSim) {
       if (e instanceof Response) return e;
       const l = e.estado.lotes.find((x) => x.id === params.id);
       if (!l) return noExiste("El lote no existe.");
-      if (l.ciclo) return invalido("Este lote ya tiene cargas: no se puede borrar.", undefined, "en_uso");
+      if (l.ciclo || l.cerrados.length) return invalido("Este lote ya tiene cargas: no se puede borrar.", undefined, "en_uso");
       e.estado.lotes = e.estado.lotes.filter((x) => x.id !== l.id);
       return new HttpResponse(null, { status: 204 });
     }),

@@ -1,0 +1,60 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useApi } from "../sesion";
+import { FRESCURA } from "./consultas";
+import type { DatosLabor, ListaLabores, Labor, Lote, RevisionLabor } from "./tipos";
+
+// Labores (RF-08 a RF-10, RF-27) y cierre de lote (RF-34). Contrato: docs/api-panel.md, "Labores".
+
+const LABORES = "labores";
+
+export function useLabores(desde?: string, hasta?: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [LABORES, desde ?? null, hasta ?? null],
+    queryFn: () => api.pedir<ListaLabores>("GET", "/api/labores", undefined, { desde, hasta }),
+    staleTime: FRESCURA.cargas,
+  });
+}
+
+export function useRevisarLabor() {
+  const api = useApi();
+  return useMutation({ mutationFn: (datos: DatosLabor) => api.pedir<RevisionLabor>("POST", "/api/labores/revisar", datos) });
+}
+
+/** Una labor puede abrir un ciclo, cambiar el cultivo del lote, sumar un producto y mover el stock. */
+function useInvalidarTodo() {
+  const consultas = useQueryClient();
+  return () =>
+    Promise.all(["labores", "campos", "productos"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
+}
+
+export function useCargarLabor() {
+  const api = useApi();
+  const invalidar = useInvalidarTodo();
+  return useMutation({
+    mutationFn: ({ datos, clave }: { datos: DatosLabor; clave: string }) =>
+      api.pedir<Labor>("POST", "/api/labores", datos, undefined, { clave }),
+    // También si falla: un corte puede llegar después de que el backend guardó, y la lista tiene que mostrarlo.
+    onSettled: invalidar,
+  });
+}
+
+export function useAnularLabor() {
+  const api = useApi();
+  const invalidar = useInvalidarTodo();
+  return useMutation({
+    mutationFn: ({ id, motivo }: { id: string; motivo: string | null }) =>
+      api.pedir<void>("POST", `/api/labores/${encodeURIComponent(id)}/anular`, { motivo }),
+    onSettled: invalidar,
+  });
+}
+
+export function useCerrarLote() {
+  const api = useApi();
+  const invalidar = useInvalidarTodo();
+  return useMutation({
+    mutationFn: ({ id, fecha }: { id: string; fecha: string }) =>
+      api.pedir<Lote>("POST", `/api/lotes/${encodeURIComponent(id)}/cerrar`, { fecha }),
+    onSettled: invalidar,
+  });
+}

@@ -7,6 +7,8 @@ import { aDecimos, deDecimos, estadoInicial, nuevoId, type EstadoSim, type Lluvi
 import { error, horaArgentina, invalido, leerCuerpo, quienDe, validarFecha } from "./comun";
 import { handlersCampos } from "./campos";
 import { handlersValores } from "./valores";
+import { handlersLabores } from "./labores";
+import { handlersProductos } from "./productos";
 
 let estado: EstadoSim = estadoInicial();
 
@@ -66,6 +68,8 @@ function fmtMm(decimos: number): string {
 export const handlers = [
   ...handlersCampos(() => estado),
   ...handlersValores(() => estado),
+  ...handlersProductos(() => estado),
+  ...handlersLabores(() => estado),
 
   http.get("*/api/yo", ({ request }) => {
     const u = quien(request);

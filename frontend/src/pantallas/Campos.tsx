@@ -3,9 +3,11 @@ import {
   useArchivarCampo, useBorrarCampo, useBorrarLote, useCampos, useCrearCampo, useCrearLote, useEditarLote, useRenombrarCampo,
 } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
+import { useCerrarLote } from "../api/labores";
 import type { Campo, DatosLote, Lote } from "../api/tipos";
 import { useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, useUnaVez } from "../ui/comunes";
+import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 
 // Campos y lotes (RF-01): ver todo, y el dueño crea, edita, archiva y borra (lo que no está en uso, RN-07).
@@ -13,7 +15,8 @@ import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros"
 type Abierto =
   | { tipo: "campo-nuevo" }
   | { tipo: "campo"; campo: Campo }
-  | { tipo: "lote"; campo: Campo; lote: Lote | null };
+  | { tipo: "lote"; campo: Campo; lote: Lote | null }
+  | { tipo: "cerrar"; lote: Lote };
 
 export function Campos() {
   const yo = useYo();
@@ -53,6 +56,7 @@ export function Campos() {
       {abierto?.tipo === "campo-nuevo" && <DialogoCampo campo={null} alCerrar={cerrar} />}
       {abierto?.tipo === "campo" && <DialogoCampo campo={abierto.campo} alCerrar={cerrar} />}
       {abierto?.tipo === "lote" && <DialogoLote campo={abierto.campo} lote={abierto.lote} alCerrar={cerrar} />}
+      {abierto?.tipo === "cerrar" && <DialogoCerrarLote lote={abierto.lote} alCerrar={cerrar} />}
     </>
   );
 }
@@ -86,10 +90,20 @@ function TarjetaCampo({ campo, esDueno, abrir }: { campo: Campo; esDueno: boolea
                 </div>
                 <div className="lista__secundario">{l.ciclo ? (l.ciclo.estado === "abierto" ? `Ciclo: ${l.ciclo.nombre}` : "En preparación") : "Sin ciclo"}</div>
               </div>
-              {esDueno && !campo.archivado && (
-                <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "lote", campo, lote: l })} aria-label={`Editar lote ${l.nombre}`}>
-                  Editar
-                </button>
+              {!campo.archivado && (
+                <div className="opciones">
+                  {l.ciclo && (
+                    // Dueño o encargado avisan que terminó la cosecha (RF-34); solo el dueño reabre.
+                    <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "cerrar", lote: l })} aria-label={`Cerrar lote ${l.nombre}`}>
+                      Cerrar lote
+                    </button>
+                  )}
+                  {esDueno && (
+                    <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "lote", campo, lote: l })} aria-label={`Editar lote ${l.nombre}`}>
+                      Editar
+                    </button>
+                  )}
+                </div>
               )}
             </li>
           ))}
@@ -315,6 +329,57 @@ function DialogoLote({ campo, lote, alCerrar }: { campo: Campo; lote: Lote | nul
           Borrar lote
         </button>
       )}
+    </Dialogo>
+  );
+}
+
+/** Cerrar el lote (RF-34, RN-02): "terminé de cosechar". Después ya no se cargan labores en ese ciclo. */
+function DialogoCerrarLote({ lote, alCerrar }: { lote: Lote; alCerrar: () => void }) {
+  const hoyAr = hoy();
+  const ayer = sumarDias(hoyAr, -1);
+  const [fechaElegida, setFechaElegida] = useState<string | null>(null); // null = "hoy", que se calcula al guardar
+  const fecha = fechaElegida ?? hoyAr;
+  const [error, setError] = useState<{ fecha?: string; general?: string }>({});
+  const cerrar = useCerrarLote();
+  const unaVez = useUnaVez();
+
+  const confirmar = () =>
+    unaVez(async () => {
+      setError({});
+      try {
+        await cerrar.mutateAsync({ id: lote.id, fecha: fechaElegida ?? hoy() });
+        alCerrar();
+      } catch (err) {
+        if (err instanceof ErrorApi && err.campo === "fecha") setError({ fecha: err.message });
+        else setError({ general: err instanceof Error ? err.message : "No se pudo cerrar el lote." });
+      }
+    });
+
+  return (
+    <Dialogo titulo={`¿Cerrar el lote ${lote.nombre}?`} alCerrar={alCerrar} bloqueado={cerrar.isPending}>
+      <p className="suave">
+        Avisás que terminó la cosecha{lote.ciclo && lote.ciclo.estado === "abierto" ? ` de ${lote.ciclo.nombre}` : ""}. En un ciclo cerrado no se cargan ni se anulan labores, y solo el dueño lo puede reabrir.
+      </p>
+      {error.general && <Aviso tipo="error">{error.general}</Aviso>}
+      <div className="campo">
+        <fieldset>
+          <legend>Fecha de cierre</legend>
+          <div className="opciones" style={{ marginBottom: "0.5rem" }}>
+            <button type="button" className={`boton boton--chico${fecha === hoyAr ? " boton--elegido" : ""}`} aria-pressed={fecha === hoyAr} onClick={() => setFechaElegida(null)}>Hoy</button>
+            <button type="button" className={`boton boton--chico${fecha === ayer ? " boton--elegido" : ""}`} aria-pressed={fecha === ayer} onClick={() => setFechaElegida(ayer)}>Ayer</button>
+          </div>
+          <label htmlFor="cierre-fecha" className="solo-lector">Fecha de cierre</label>
+          <input id="cierre-fecha" type="date" value={fecha} max={hoyAr} onChange={(e) => setFechaElegida(e.target.value)} aria-invalid={!!error.fecha} />
+        </fieldset>
+        {error.fecha && <span className="campo__error" role="alert">{error.fecha}</span>}
+        <span className="suave">{fechaCorta(fecha)}</span>
+      </div>
+      <div className="botones">
+        <button type="button" className="boton" onClick={alCerrar} disabled={cerrar.isPending}>Volver</button>
+        <button type="button" className="boton boton--principal" onClick={() => void confirmar()} disabled={cerrar.isPending}>
+          {cerrar.isPending ? "Cerrando…" : "Cerrar lote"}
+        </button>
+      </div>
     </Dialogo>
   );
 }

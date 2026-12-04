@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { Cultivo, Equipo, Origen, Rol, TipoLabor, Visibilidad } from "../tipos";
+import type { CategoriaProducto, CostoReal, Cultivo, Equipo, Origen, Rol, Temporales, TipoLabor, UnidadProducto, Visibilidad } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -32,6 +32,15 @@ export interface CicloSim {
   ha_limpias: string;
 }
 
+/** Un ciclo ya cerrado de un lote. */
+export interface CerradoSim {
+  id: string;
+  nombre: string;
+  fecha_inicio: string;
+  fecha_cierre: string;
+  ha_limpias: string;
+}
+
 export interface CampoSim {
   id: string;
   nombre: string;
@@ -46,6 +55,49 @@ export interface LoteSim {
   ha_monte: string;
   /** El ciclo abierto o en preparación; null si no tiene. */
   ciclo: CicloSim | null;
+  cerrados: CerradoSim[];
+}
+
+export interface ProductoSim {
+  id: string;
+  catalogo_id: string | null;
+  nombre: string;
+  categoria: CategoriaProducto;
+  unidad: UnidadProducto;
+  cultivo_id: string | null;
+  kg_por_bolsa: string | null;
+  semillas_por_bolsa: number | null;
+  /** US$ por unidad, 4 decimales; null = pendiente para el dueño. */
+  precio: string | null;
+  /** Stock antes de las labores, 3 decimales. */
+  stock: string;
+}
+
+export interface CatalogoSim extends Omit<ProductoSim, "id" | "catalogo_id" | "stock" | "precio"> {
+  id: string;
+  precio: string;
+}
+
+export interface LaborSim {
+  id: string;
+  fecha: string;
+  lote_id: string;
+  ciclo_id: string;
+  tipo: string;
+  ha: string;
+  descripcion: string | null;
+  contratado: boolean;
+  personal_propio: boolean;
+  temporales: Temporales | null;
+  costo_real: CostoReal | null;
+  insumos: { producto_id: string; dosis_ha: string | null; cantidad_producto: string; precio_unitario: string | null; costo: string | null }[];
+  costos: { precio_servicio_ha_usd: string | null; costo_servicio_usd: string | null; costo_insumos_usd: string; costo_total_usd: string; costo_total_ha_usd: string; costo_incompleto: boolean };
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
 }
 
 export interface ValorSim {
@@ -86,6 +138,10 @@ export interface EstadoSim {
   lluvias: LluviaSim[];
   campos: CampoSim[];
   lotes: LoteSim[];
+  productos: ProductoSim[];
+  /** Catálogo base (global): lo que todavía no está en el establecimiento se copia al usarlo. */
+  catalogo: CatalogoSim[];
+  labores: LaborSim[];
   /** Equipos de pulverización propios (por defecto, mosquito). */
   equipos: Equipo[];
   /** Valor de referencia vigente: "servicio:<código del tipo de labor>", "pago_hora_temporal" u "horas_dia_temporal". */
@@ -125,14 +181,27 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       {
         id: "lo-1", campo_id: "ca-1", nombre: "Lote 1", ha_limpias: "120.00", ha_monte: "30.00",
         ciclo: { id: "ci-1", estado: "abierto", nombre: "Soja 2026/27", cultivo: { id: "cu-1", nombre: "Soja" }, fecha_inicio: sumarDias(fechaHoy, -13), ha_limpias: "120.00" },
+        cerrados: [],
       },
       {
         id: "lo-2", campo_id: "ca-1", nombre: "Lote 2", ha_limpias: "80.00", ha_monte: "0.00",
         ciclo: { id: "ci-2", estado: "en_preparacion", nombre: "en preparación", cultivo: null, fecha_inicio: sumarDias(fechaHoy, -30), ha_limpias: "80.00" },
+        cerrados: [{ id: "ci-0", nombre: "Maíz 2025/26", fecha_inicio: "2025-10-01", fecha_cierre: "2026-04-10", ha_limpias: "80.00" }],
       },
-      { id: "lo-3", campo_id: "ca-2", nombre: "Lote 3", ha_limpias: "50.00", ha_monte: "10.00", ciclo: null },
-      { id: "lo-4", campo_id: "ca-3", nombre: "Lote Viejo", ha_limpias: "40.00", ha_monte: "0.00", ciclo: null },
+      { id: "lo-3", campo_id: "ca-2", nombre: "Lote 3", ha_limpias: "50.00", ha_monte: "10.00", ciclo: null, cerrados: [] },
+      { id: "lo-4", campo_id: "ca-3", nombre: "Lote Viejo", ha_limpias: "40.00", ha_monte: "0.00", ciclo: null, cerrados: [] },
     ],
+    productos: [
+      { id: "pr-1", catalogo_id: "cat-1", nombre: "Glifosato 66%", categoria: "herbicida", unidad: "l", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: "4.2000", stock: "500.000" },
+      { id: "pr-2", catalogo_id: null, nombre: "Urea granulada", categoria: "fertilizante", unidad: "kg", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: null, stock: "1000.000" },
+    ],
+    catalogo: [
+      { id: "cat-1", nombre: "Glifosato 66%", categoria: "herbicida", unidad: "l", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: "4.2000" },
+      { id: "cat-2", nombre: "2,4-D 50%", categoria: "herbicida", unidad: "l", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: "3.1000" },
+      { id: "cat-3", nombre: "Soja DM 46i20", categoria: "semilla", unidad: "bolsa", cultivo_id: "cu-1", kg_por_bolsa: "40.00", semillas_por_bolsa: null, precio: "55.0000" },
+      { id: "cat-4", nombre: "Maíz DK 7210", categoria: "semilla", unidad: "bolsa", cultivo_id: "cu-2", kg_por_bolsa: "20.00", semillas_por_bolsa: 80000, precio: "180.0000" },
+    ],
+    labores: [],
     equipos: ["mosquito"],
     valores: {
       "servicio:siembra": { valor: "45.0000", vigente_desde: sumarDias(fechaHoy, -9) },
@@ -149,6 +218,21 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       id: nuevoId(), fecha: sumarDias(fechaHoy, -dias), decimos, origen, creado_por: por,
       creado_en: `${sumarDias(fechaHoy, -dias)}T20:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
     });
+    const insumo = { producto_id: "pr-1", dosis_ha: "2.5000", cantidad_producto: "300.000", precio_unitario: "4.2000", costo: "1260.00" };
+    estado.labores.push(
+      {
+        id: "la-1", fecha: sumarDias(fechaHoy, -1), lote_id: "lo-1", ciclo_id: "ci-1", tipo: "pulverizacion_mosquito", ha: "120.00",
+        descripcion: null, contratado: false, personal_propio: false, temporales: null, costo_real: null, insumos: [insumo],
+        costos: { precio_servicio_ha_usd: "12.0000", costo_servicio_usd: "1440.00", costo_insumos_usd: "1260.00", costo_total_usd: "2700.00", costo_total_ha_usd: "22.50", costo_incompleto: false },
+        origen: "bot", creado_por: "u-dueno", creado_en: `${sumarDias(fechaHoy, -1)}T19:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
+      },
+      {
+        id: "la-2", fecha: sumarDias(fechaHoy, -2), lote_id: "lo-1", ciclo_id: "ci-1", tipo: "disco", ha: "60.00",
+        descripcion: null, contratado: false, personal_propio: false, temporales: null, costo_real: null, insumos: [],
+        costos: { precio_servicio_ha_usd: null, costo_servicio_usd: null, costo_insumos_usd: "0.00", costo_total_usd: "0.00", costo_total_ha_usd: "0.00", costo_incompleto: true },
+        origen: "panel", creado_por: "u-encargado", creado_en: `${sumarDias(fechaHoy, -2)}T18:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
+      },
+    );
     estado.lluvias.push(lluvia(1, 250, "bot", "u-dueno"), lluvia(6, 125, "panel", "u-encargado"), lluvia(20, 400, "bot", "u-dueno"));
   }
   return estado;

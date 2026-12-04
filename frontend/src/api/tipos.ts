@@ -134,3 +134,141 @@ export interface CambioValor {
   tipo_labor?: string;
   valor: string;
 }
+
+// Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
+
+export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "otro";
+export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad";
+/** Unidad en que se dice una dosis o cantidad: la del producto o, en semillas, kg o semillas por ha. */
+export type UnidadInsumo = UnidadProducto | "semilla";
+
+export interface ResultadoProducto {
+  /** null si todavía no está en el establecimiento (viene del catálogo). */
+  producto_id: string | null;
+  catalogo_id: string | null;
+  origen: "propio" | "catalogo";
+  nombre: string;
+  categoria: CategoriaProducto;
+  unidad: UnidadProducto;
+  cultivo: { id: string; nombre: string } | null;
+  kg_por_bolsa: string | null;
+  semillas_por_bolsa: number | null;
+  /** Se omiten si el rol no ve costos (RB-18). */
+  precio_usd?: string | null;
+  precio_pendiente?: boolean;
+}
+
+export interface DatosProducto {
+  nombre: string;
+  categoria: CategoriaProducto;
+  unidad: UnidadProducto;
+  precio_usd?: string | null;
+  cultivo_id?: string | null;
+  kg_por_bolsa?: string | null;
+}
+
+export interface InsumoCarga {
+  producto_id: string | null;
+  catalogo_id: string | null;
+  dosis_ha: string | null;
+  cantidad: string | null;
+  unidad: UnidadInsumo;
+}
+
+export interface CostoReal {
+  importe: string;
+  por: "ha" | "total";
+  moneda: "USD" | "ARS";
+  tipo_cambio: string | null;
+}
+
+export interface Temporales {
+  personas: number;
+  dias: string;
+  horas_dia: string | null;
+  pago_hora: string | null;
+}
+
+export interface DatosLabor {
+  lote_id: string;
+  fecha: string;
+  tipo: string;
+  ha: string;
+  cultivo_id: string | null;
+  descripcion: string | null;
+  contratado: boolean;
+  costo_real: CostoReal | null;
+  personal_propio: boolean;
+  temporales: Temporales | null;
+  insumos: InsumoCarga[];
+}
+
+export interface CostosLabor {
+  precio_servicio_ha_usd?: string | null;
+  costo_servicio_usd: string | null;
+  costo_insumos_usd: string;
+  costo_total_usd: string;
+  costo_total_ha_usd: string;
+  costo_incompleto: boolean;
+}
+
+export interface TipoLaborResumen {
+  codigo: string;
+  nombre: string;
+  equipo: Equipo | null;
+}
+
+export interface InsumoRevisado {
+  producto: { id: string | null; catalogo_id: string | null; nombre: string; unidad: UnidadProducto };
+  dosis_ha: string | null;
+  unidad_dosis: UnidadInsumo;
+  cantidad_producto: string;
+  stock_despues: string;
+  precio_unitario_usd?: string | null;
+  costo_usd?: string | null;
+}
+
+export interface RevisionLabor {
+  lote: { id: string; nombre: string; campo: string };
+  fecha: string;
+  tipo: TipoLaborResumen;
+  ha: string;
+  ciclo: { nombre: string; ha_limpias: string; nuevo: boolean };
+  contratado: boolean;
+  insumos: InsumoRevisado[];
+  /** Se omite si el rol no ve costos. */
+  costos?: CostosLabor;
+  avisos: string[];
+}
+
+export interface Labor {
+  id: string;
+  fecha: string;
+  lote: { id: string; nombre: string; campo: string };
+  ciclo: { id: string; nombre: string; estado: "en_preparacion" | "abierto" | "cerrado" };
+  tipo: TipoLaborResumen;
+  ha: string;
+  descripcion: string | null;
+  contratado: boolean;
+  personal_propio: boolean;
+  temporales: Temporales | null;
+  insumos: {
+    producto: { id: string; nombre: string; unidad: UnidadProducto };
+    dosis_ha: string | null;
+    cantidad_producto: string;
+    precio_unitario_usd?: string | null;
+    costo_usd?: string | null;
+  }[];
+  costos?: CostosLabor;
+  costo_real?: CostoReal | null;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaLabores {
+  desde: string;
+  hasta: string;
+  labores: Labor[];
+}

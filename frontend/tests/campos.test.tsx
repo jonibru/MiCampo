@@ -161,13 +161,13 @@ describe("lotes", () => {
     const limpias = screen.getByLabelText("Hectáreas limpias");
     expect(limpias).toHaveValue("120");
     await usuario.clear(limpias);
-    await usuario.type(limpias, "118,5");
+    await usuario.type(limpias, "125,5");
     await usuario.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByText(/118,5 ha limpias · 30 ha de monte/)).toBeInTheDocument();
+    expect(await screen.findByText(/125,5 ha limpias · 30 ha de monte/)).toBeInTheDocument();
     const lote = estadoSimulada().lotes.find((l) => l.id === "lo-1")!;
-    expect(lote.ha_limpias).toBe("118.50");
-    expect(lote.ciclo?.ha_limpias).toBe("118.50");
+    expect(lote.ha_limpias).toBe("125.50");
+    expect(lote.ciclo?.ha_limpias).toBe("125.50");
   });
 
   it("sin cambios no pide nada al backend y cierra", async () => {
