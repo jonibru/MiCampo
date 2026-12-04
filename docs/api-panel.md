@@ -521,6 +521,43 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 
 Si al anular el stock de un insumo queda negativo, el backend no avisa: la base lo marca para revisar (RN-32), y se verá en la pantalla de stock.
 
+## Combustible (decisión del 4/12/2026; RN-15, RN-01, RN-16) · carga de gasoil
+
+Las compras de gasoil son un **costo del establecimiento**, no stock: no se descuentan ni se sabe cuánto queda, y no entran en el costo de las labores ni en el margen por lote. Solo gasoil. Lo cargan el dueño y el encargado. El encargado sin costos (`sin_costos`) ve las cargas y los litros, pero no `moneda`, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` ni `precio_litro_usd` (RB-18).
+
+### Cuerpo
+
+```json
+{ "fecha": "2026-12-04", "litros": "5000", "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
+```
+
+Va `precio_litro` o `importe_total` (el de la factura), uno de los dos. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
+
+### `POST /api/combustible/revisar` · implementado
+
+200 con lo que se va a guardar: `{ "fecha", "litros": "5000.00", "moneda", "precio_litro": "2050.0000", "importe_total": null }`. Errores 422: "Falta el precio: por litro o total." / "Va el precio por litro o el total, no los dos." / "El precio por litro tiene que ser más que cero." (`precio_litro`) · "El total tiene que ser más que cero." (`importe_total`) · "Faltan los litros." / "Los litros tienen que ser más que cero." / "Los litros tienen que ser un número." (`litros`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la carga no puede ser futura." / "Falta la fecha." (`fecha`) · "El tipo de cambio no se carga: se usa el actual." (`tipo_cambio`) · "Todavía no hay tipo de cambio cargado." (`moneda`, solo antes de la primera descarga).
+
+### `POST /api/combustible` · implementado (con clave contra duplicados)
+
+201 con la carga:
+
+```json
+{ "id": "uuid", "fecha": "2026-12-04", "litros": "5000.00", "moneda": "ARS", "precio_litro": "2050.0000",
+  "importe_total": "10250000.00", "tipo_cambio": "1640.0000", "total_usd": "6250.00", "precio_litro_usd": "1.2500",
+  "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-04T10:00:00-03:00",
+  "puede_anular": true }
+```
+
+`precio_litro` e `importe_total` van siempre, el dicho y el calculado, en la moneda de la carga.
+
+### `GET /api/combustible?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
+
+Por defecto, los últimos 30 días. `{ "desde", "hasta", "litros": "5000.00", "total_usd": "6250.00", "cargas": [...] }`, de la más nueva a la más vieja, sin anuladas.
+
+### `POST /api/combustible/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204. 404 "La carga de combustible no existe o ya está anulada." · 403 "Solo podés anular las cargas de combustible que hiciste vos.".
+
 ## Mensajes y reglas que la simulada ya aplica
 
 Textos y casos que el panel usa y que el backend debe copiar (los de la tabla de `revisar` más estos):
@@ -562,6 +599,7 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - Reabrir un ciclo (RF-34, solo el dueño) no entra en esta tarea; con `ciclo_cerrado` el panel solo muestra el mensaje.
 - **Carpida por día (cambio de diseño):** los temporales se pagan por día y por persona; costo = personas × días × pago por día. Se eliminan "horas por día" y el pago por hora (`horas_dia_temporal`, `pago_hora_temporal`, `temporales.horas_dia`, `temporales.pago_hora`). El pago por día va en pesos por defecto (o en US$). El valor de referencia en pesos se pasa a US$ al cargarlo, con el tipo de cambio de ese día, porque es lo más simple y la diferencia con el dólar del día de cada labor es despreciable. Migración `20261204180000_carpida_pago_por_dia.sql`.
 - **Tipo de cambio actual (cambio de diseño, 4/12/2026):** toda carga en pesos usa el último tipo de cambio cargado, sea cual sea su fecha. No se dice en labores, compras, costos ni envíos; solo la venta puede llevar uno elegido. Se descarga del BCRA a las 10:05 y a las 14:55. Migración `20261204190000_tipo_cambio_actual.sql`.
+- **Combustible (requisito nuevo):** las compras de gasoil se cargan como costo del establecimiento, no como stock. Va el precio por litro o el total, en pesos por defecto. Lo cargan el dueño y el encargado. Migración `20261204200000_combustible.sql`. La simulada todavía no lo tiene.
 
 ## Pendiente
 
