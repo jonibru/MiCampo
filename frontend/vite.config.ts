@@ -1,27 +1,52 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
-import basicSsl from "@vitejs/plugin-basic-ssl";
-import { rmSync } from "node:fs";
-import { resolve } from "node:path";
 
-// `npm run dev:celular` (modo "celular"): para probar desde el celular en la misma red Wi-Fi. Va por https con un
-// certificado de prueba, porque el navegador del celular solo permite service workers (PWA y API simulada) con https.
+/**
+ * La API simulada (src/api/simulada) corre en el servidor de desarrollo: responde a /api/* con los mismos handlers que
+ * usan los tests. Así funciona desde cualquier navegador, también el del celular por http (un service worker no se
+ * registra con un certificado de prueba ni sin https). Solo existe con `vite` (desarrollo), nunca en un build.
+ */
+function apiSimulada(): Plugin {
+  return {
+    name: "api-simulada",
+    apply: "serve",
+    configureServer(servidor) {
+      servidor.middlewares.use(async (req, res, siguiente) => {
+        if (!req.url?.startsWith("/api/")) return siguiente();
+        try {
+          const { handlers } = await servidor.ssrLoadModule("/src/api/simulada/handlers.ts");
+          const { getResponse } = await import("msw");
+          const trozos: Buffer[] = [];
+          for await (const t of req) trozos.push(t as Buffer);
+          const encabezados = new Headers();
+          for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") encabezados.set(k, v);
+          const conCuerpo = req.method !== "GET" && req.method !== "HEAD";
+          const pedido = new Request(`http://${req.headers.host}${req.url}`, {
+            method: req.method, headers: encabezados, body: conCuerpo ? Buffer.concat(trozos) : undefined,
+          });
+          const respuesta = await getResponse(handlers, pedido);
+          res.statusCode = respuesta?.status ?? 404;
+          respuesta?.headers.forEach((valor: string, clave: string) => res.setHeader(clave, valor));
+          res.end(respuesta ? Buffer.from(await respuesta.arrayBuffer()) : undefined);
+        } catch (e) {
+          res.statusCode = 500;
+          res.end(String(e));
+        }
+      });
+    },
+  };
+}
+
+// `npm run dev:celular` (modo "celular"): para probar desde el celular en la misma red Wi-Fi, por http.
 export default defineConfig(({ mode }) => {
   const celular = mode === "celular";
+  const simulada = loadEnv(mode, process.cwd(), "VITE_").VITE_API_SIMULADA === "1";
   return {
   server: celular ? { host: true } : undefined,
   plugins: [
-    ...(celular ? [basicSsl()] : []),
-    {
-      // El service worker de la API simulada es solo para desarrollar: no se publica.
-      name: "sin-api-simulada-en-produccion",
-      apply: "build",
-      closeBundle() {
-        rmSync(resolve(process.cwd(), "dist", "mockServiceWorker.js"), { force: true });
-      },
-    },
+    ...(simulada ? [apiSimulada()] : []),
     react(),
     VitePWA({
       registerType: "autoUpdate",

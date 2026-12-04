@@ -157,9 +157,12 @@ describe("ciclos (RN-02)", () => {
     expect((await pedir(D, "/api/lotes/lo-1/cerrar", { fecha: "2026-02-30" })).estado).toBe(422);
   });
 
-  it.fails("cerrar un lote con ciclo solo en preparación: el contrato dice 'ciclo abierto' (duda: ¿se puede cerrar uno en preparación?)", async () => {
+  // Decidido el 4/12/2026: se puede cerrar un ciclo en preparación (como app.cerrar_lote), así un lote preparado y
+  // no sembrado no queda trabado.
+  it("cerrar un lote con el ciclo solo en preparación se puede", async () => {
     const r = await pedir(D, "/api/lotes/lo-2/cerrar", { fecha: hoyS() });
-    expect(r.estado).toBe(422);
+    expect(r.estado).toBe(200);
+    expect(estadoSimulada().lotes.find((l) => l.id === "lo-2")?.ciclo).toBeNull();
   });
 
   // Decidido el 4/12/2026 (RN-02): una labor con la fecha del cierre va al ciclo siguiente.

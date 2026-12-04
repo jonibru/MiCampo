@@ -13,11 +13,9 @@ const simulada = import.meta.env.DEV && import.meta.env.VITE_API_SIMULADA === "1
 async function arrancar() {
   let auth: Autenticacion;
   if (simulada) {
-    // Solo para desarrollar: la API y el login simulados (docs/api-panel.md). Nunca en producción.
-    const { setupWorker } = await import("msw/browser");
-    const { handlers } = await import("./api/simulada/handlers");
+    // Solo para desarrollar: el login simulado acá y la API simulada en el servidor de desarrollo (vite.config.ts,
+    // docs/api-panel.md). Nunca en producción.
     const { CUENTAS_PRUEBA } = await import("./api/simulada/estado");
-    await setupWorker(...handlers).start({ quiet: true });
     auth = autenticacionSimulada(CUENTAS_PRUEBA);
   } else {
     const url = import.meta.env.VITE_SUPABASE_URL;
@@ -37,4 +35,8 @@ async function arrancar() {
   );
 }
 
-void arrancar();
+// Si el arranque falla (por ejemplo, falta el .env), se dice en pantalla en vez de dejarla en blanco.
+arrancar().catch((e: unknown) => {
+  const raiz = document.getElementById("raiz");
+  if (raiz) raiz.textContent = `No se pudo abrir el panel: ${e instanceof Error ? e.message : String(e)}`;
+});

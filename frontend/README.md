@@ -13,12 +13,12 @@ cd frontend
 npm install
 cp .env.example .env      # con VITE_API_SIMULADA=1 no hace falta backend ni Supabase
 npm run dev               # http://localhost:5173
-npm run dev:celular       # https://<IP-de-la-compu>:5173, para abrirlo desde el celular en la misma Wi-Fi
+npm run dev:celular       # http://<IP-de-la-compu>:5173, para abrirlo desde el celular en la misma Wi-Fi
 npm test                  # todos los tests
 npm run build             # verifica tipos y arma dist/ (sitio estático)
 ```
 
-Con la API simulada se entra con `dueno@prueba.com` o `encargado@prueba.com` y cualquier contraseña de 8 caracteres o más. `baja@prueba.com` muestra el acceso dado de baja.
+La API simulada corre en el servidor de desarrollo (`vite.config.ts`), sin service worker: funciona también desde el celular por http. Su estado vive en el servidor: se mantiene al recargar y vuelve al inicial al reiniciar `npm run dev`. Se entra con `dueno@prueba.com` o `encargado@prueba.com` y cualquier contraseña de 8 caracteres o más. `baja@prueba.com` muestra el acceso dado de baja.
 
 ## Reglas del panel
 
