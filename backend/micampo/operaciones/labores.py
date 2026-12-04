@@ -87,7 +87,10 @@ def preparar_temporales(personas, dias, horas_dia=None, pago_hora=None) -> Tempo
     if isinstance(personas, bool) or not isinstance(personas, int):
         raise ErrorValidacion("La cantidad de personas tiene que ser un número entero.", "temporales.personas")
     p = numero(personas, "temporales.personas", "la cantidad de personas", maximo=Decimal(100000))
-    return Temporales(int(p), numero(dias, "temporales.dias", "los días", maximo=Decimal(9999)),
+    d = numero(dias, "temporales.dias", "los días", maximo=Decimal(9999)).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    if d <= 0:                                   # la base guarda los días con 2 decimales
+        raise ErrorValidacion("Los días tienen que ser más que cero.", "temporales.dias")
+    return Temporales(int(p), d,
                       numero_opcional(horas_dia, "temporales.horas_dia", "las horas por día", maximo=Decimal(24)),
                       numero_opcional(pago_hora, "temporales.pago_hora", "el pago por hora", cero=True,
                                       maximo=NUMERO_MAXIMO))
@@ -115,6 +118,10 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
     if moneda not in MONEDAS:
         raise ErrorValidacion("La moneda tiene que ser dólares o pesos.", "costo_real.moneda")
     tc = numero_opcional(tipo_cambio, "costo_real.tipo_cambio", "el tipo de cambio", maximo=NUMERO_MAXIMO)
+    if tc is not None:                           # la base lo guarda con 4 decimales
+        tc = tc.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+        if tc <= 0:
+            raise ErrorValidacion("El tipo de cambio tiene que ser más que cero.", "costo_real.tipo_cambio")
     if tc is not None and moneda != "ARS":
         raise ErrorValidacion("El tipo de cambio va solo con importes en pesos.", "costo_real.tipo_cambio")
     precio = numero_opcional(precio_ha_declarado, "costo_real.importe", "el importe", cero=True, maximo=NUMERO_MAXIMO)
@@ -151,6 +158,8 @@ def cargar_labor(conn: psycopg.Connection, datos: DatosLabor) -> UUID:
                  datos.cultivo_id, datos.descripcion, datos.moneda, datos.tipo_cambio, datos.precio_ha_declarado,
                  datos.costo_declarado)).fetchone()[0]
     except ErrorValidacion as e:
+        if str(e).startswith("No hay tipo de cambio cargado"):
+            raise ErrorValidacion(str(e).rstrip(".") + ": cargalo en la labor.", "costo_real.tipo_cambio") from None
         if e.campo is None and e.codigo in _CAMPO_DEL_CODIGO:
             e.campo = _CAMPO_DEL_CODIGO[e.codigo]
         elif e.campo is None and isinstance(e, NoExiste):

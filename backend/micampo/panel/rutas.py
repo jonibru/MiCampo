@@ -66,7 +66,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
         crudo = await request.body()
         try:
             cuerpo = json.loads(crudo) if crudo.strip() else None
-        except ValueError:
+        except (ValueError, RecursionError):     # RecursionError: un JSON anidado de más
             raise ErrorValidacion("El pedido no es válido.") from None
         pedido = f"{request.method} {request.url.path}"
 

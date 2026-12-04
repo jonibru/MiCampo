@@ -20,6 +20,7 @@ FORMULACIONES = ("liquido", "solido")
 TIPOS_REPUESTO = ("cubierta", "filtro", "correa", "otro")
 FACTOR_RARO = Decimal(5)                         # RB-29: más de 5 veces arriba o abajo
 RESULTADOS = 8
+PRECIO_MAXIMO = Decimal("9999999999")         # numeric(14,4)
 LETRAS_MINIMAS = 2
 
 
@@ -88,7 +89,7 @@ def obtener_producto(conn: psycopg.Connection, producto_id: UUID) -> Encontrado:
 def agregar_desde_catalogo(conn: psycopg.Connection, catalogo_id: UUID, kg_por_bolsa=None) -> UUID:
     """Copia un producto del catálogo al establecimiento con su precio de referencia como precio inicial (RN-30).
     Si ya estaba (copiado antes, o uno propio igual), devuelve ese: no se duplica."""
-    kg = numero_opcional(kg_por_bolsa, "kg_por_bolsa", "el peso por bolsa")
+    kg = numero_opcional(kg_por_bolsa, "kg_por_bolsa", "el peso por bolsa", maximo=Decimal("999999"))
     with errores_de_la_base(no_existe="El producto no está en el catálogo."):
         return conn.execute("select app.producto_desde_catalogo(%s, %s)", (catalogo_id, kg)).fetchone()[0]
 
@@ -109,9 +110,9 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
         raise ErrorValidacion("Esa categoría no existe.", "categoria")
     if unidad not in UNIDADES:
         raise ErrorValidacion("La unidad tiene que ser litros, kilos, bolsas o unidades.", "unidad")
-    precio = numero_opcional(precio_usd, "precio_usd", "el precio", cero=True)
-    kg = numero_opcional(kg_por_bolsa, "kg_por_bolsa", "el peso por bolsa")
-    semillas = numero_opcional(semillas_por_bolsa, "semillas_por_bolsa", "las semillas por bolsa")
+    precio = numero_opcional(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
+    kg = numero_opcional(kg_por_bolsa, "kg_por_bolsa", "el peso por bolsa", maximo=Decimal("999999"))
+    semillas = numero_opcional(semillas_por_bolsa, "semillas_por_bolsa", "las semillas por bolsa", maximo=Decimal("2000000000"))
     if semillas is not None and semillas != semillas.to_integral_value():
         raise ErrorValidacion("Las semillas por bolsa van sin decimales.", "semillas_por_bolsa")
     concentracion = numero_opcional(concentracion_pct, "concentracion_pct", "la concentración",
@@ -154,7 +155,7 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
 def fijar_precio_pendiente(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> None:
     """El dueño fija el precio de un producto que quedó pendiente (RN-30); la base completa las labores que se
     cargaron sin él (RN-10)."""
-    precio = numero(precio_usd, "precio_usd", "el precio", cero=True)
+    precio = numero(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
     obtener_producto(conn, producto_id)          # 404 si no existe o es de otro establecimiento
     try:
         with errores_de_la_base():
@@ -169,7 +170,7 @@ def avisos_precio(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> li
     """RB-29: avisa, sin frenar, si un precio se aleja más de 5 veces (arriba o abajo) del promedio del producto o,
     si no tiene, de su precio de catálogo. Para el paso de revisar de quien carga un precio (compras, cambiar el
     precio); quien lo carga ya lo está viendo, así que el aviso muestra la referencia."""
-    precio = numero(precio_usd, "precio_usd", "el precio", cero=True)
+    precio = numero(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
     fila = conn.execute(
         "select p.unidad, p.precio_promedio_usd, c.precio_referencia_usd from producto p "
         "left join catalogo_producto c on c.id = p.catalogo_id "

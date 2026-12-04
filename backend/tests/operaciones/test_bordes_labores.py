@@ -250,7 +250,6 @@ def test_pesos_con_tipo_de_cambio_automatico(pool, admin, est):
         admin.execute("delete from tipo_cambio where id = %s", (tc,))
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: el mensaje de la base no dice ': cargalo en la labor.' como el contrato")
 def test_pesos_sin_tipo_de_cambio_mensaje_del_contrato(pool, est):
     with pytest.raises(ErrorValidacion) as e:
         with como(pool, est) as conn:
@@ -309,43 +308,31 @@ def test_tipo_de_cambio_casi_cero(pool, est, tc):
     """Se redondea a 0 en numeric(14,4): la base lo rechaza con un mensaje claro (no divide por cero)."""
     e = _carga_controlada(pool, est, tipo="disco", contratado=True, moneda="ARS", precio_ha_declarado="100",
                           tipo_cambio=tc)
-    assert str(e) == "El tipo de cambio tiene que ser mayor que cero."
+    assert str(e) == "El tipo de cambio tiene que ser más que cero."
 
 
-@pytest.mark.xfail(strict=True, reason="BUG (menor): el rechazo de la base por tipo de cambio que redondea a 0 llega "
-                                       "sin campo; el panel no puede marcar costo_real.tipo_cambio")
 def test_tipo_de_cambio_casi_cero_marca_el_campo(pool, est):
     e = _carga_controlada(pool, est, tipo="disco", contratado=True, moneda="ARS", precio_ha_declarado="100",
                           tipo_cambio="0.00001")
     assert e.campo == "costo_real.tipo_cambio"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG (menor): días de temporales que redondean a 0 (\"0.001\") dan "
-                                       "'Algún dato no es válido.' sin campo")
 def test_dias_que_redondean_a_cero(pool, est):
-    e = _carga_controlada(pool, est, tipo="carpida", temporales=lab.preparar_temporales(1, "0.001"))
-    assert e.campo == "temporales.dias" and str(e) != "Algún dato no es válido."
+    with pytest.raises(ErrorValidacion) as e:
+        lab.preparar_temporales(1, "0.001")
+    assert e.value.campo == "temporales.dias" and str(e.value) == "Los días tienen que ser más que cero."
 
 
-@pytest.mark.xfail(strict=True, raises=psycopg.errors.NumericValueOutOfRange,
-                   reason="BUG: precio por ha en pesos con tipo de cambio chico desborda precio_servicio_ha_usd "
-                          "numeric(14,4) (error 500)")
 def test_precio_en_pesos_que_desborda_en_dolares(pool, est):
     _carga_controlada(pool, est, tipo="disco", contratado=True, moneda="ARS", precio_ha_declarado="9999999999",
                       tipo_cambio="0.5")
 
 
-@pytest.mark.xfail(strict=True, raises=psycopg.errors.NumericValueOutOfRange,
-                   reason="BUG: dosis aceptada (<= 9.999.999.999) × ha desborda cantidad_producto numeric(14,3) "
-                          "(error 500)")
 def test_dosis_gigante(pool, est):
     prod = producto(pool, est)
     _carga_controlada(pool, est, insumos=[insumo(prod, "9999999999")])
 
 
-@pytest.mark.xfail(strict=True, raises=psycopg.errors.NumericValueOutOfRange,
-                   reason="BUG: temporales aceptados (100.000 personas, 9999 días, pago grande) desbordan "
-                          "carpida.costo_usd numeric(16,2) (error 500)")
 def test_temporales_gigantes(pool, est):
     _carga_controlada(pool, est, tipo="carpida",
                       temporales=lab.preparar_temporales(100000, "9999", "24", "9999999999"))
@@ -459,8 +446,6 @@ def test_encargado_no_fija_precio_y_el_mensaje_es_el_del_contrato(pool, est):
     assert str(e.value).startswith("Solo el dueño puede fijar el precio de un producto")
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: los mensajes de SinPermiso que vienen de la base no llevan punto final "
-                                       "(contrato: 'Solo el dueño puede fijar el precio de un producto.')")
 def test_mensaje_de_sin_permiso_con_punto_final(pool, est):
     prod = producto(pool, est, "Pendiente punto", precio=None)
     with pytest.raises(SinPermiso) as e:
@@ -482,31 +467,23 @@ def test_encargado_no_anula_lo_del_dueno_aunque_sea_su_siembra(pool, admin, est)
 
 # Productos y lotes: números que la columna no admite --------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, raises=psycopg.errors.NumericValueOutOfRange,
-                   reason="BUG: precio_usd sin máximo desborda producto.precio_inicial_usd numeric(14,4) (500)")
 def test_producto_con_precio_gigante(pool, est):
     with pytest.raises(ErrorValidacion):
         producto(pool, est, "Precio gigante", precio="1e20")
 
 
-@pytest.mark.xfail(strict=True, raises=psycopg.errors.NumericValueOutOfRange,
-                   reason="BUG: kg_por_bolsa sin máximo desborda numeric(8,2) (500)")
 def test_semilla_con_kg_por_bolsa_gigante(pool, admin, est):
     with pytest.raises(ErrorValidacion):
         producto(pool, est, "Kg gigante", precio="1", categoria="semilla", unidad="bolsa",
                  cultivo_id=cultivo(admin, "Soja"), kg_por_bolsa="1000000")
 
 
-@pytest.mark.xfail(strict=True, raises=psycopg.errors.NumericValueOutOfRange,
-                   reason="BUG: semillas_por_bolsa sin máximo desborda integer (500)")
 def test_semilla_con_semillas_por_bolsa_gigante(pool, admin, est):
     with pytest.raises(ErrorValidacion):
         producto(pool, est, "Semillas gigante", precio="1", categoria="semilla", unidad="bolsa",
                  cultivo_id=cultivo(admin, "Maíz"), kg_por_bolsa="20", semillas_por_bolsa="3000000000")
 
 
-@pytest.mark.xfail(strict=True, raises=psycopg.errors.NumericValueOutOfRange,
-                   reason="BUG: fijar_precio_pendiente sin máximo desborda numeric(14,4) (500)")
 def test_fijar_precio_pendiente_gigante(pool, est):
     prod = producto(pool, est, "Pendiente gigante", precio=None)
     with pytest.raises(ErrorValidacion):
@@ -514,8 +491,6 @@ def test_fijar_precio_pendiente_gigante(pool, est):
             p.fijar_precio_pendiente(conn, prod, "1e20")
 
 
-@pytest.mark.xfail(strict=True, raises=psycopg.errors.NumericValueOutOfRange,
-                   reason="BUG: ha limpias + ha de monte al máximo desbordan lote.ha_totales numeric(12,2) (500)")
 def test_lote_con_ha_totales_que_desbordan(pool, est):
     with pytest.raises(ErrorValidacion):
         with como(pool, est) as conn:

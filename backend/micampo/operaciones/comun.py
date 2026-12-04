@@ -82,6 +82,9 @@ def errores_de_la_base(*, duplicado: str | None = None, en_uso: str | None = Non
     """
     try:
         yield
+    except psycopg.errors.NumericValueOutOfRange:
+        # Un número que pasó la validación pero, ya calculado (por ejemplo pasado a dólares), no entra en la base.
+        raise ErrorValidacion("Algún número es demasiado grande.", campo) from None
     except psycopg.errors.UniqueViolation:
         raise ErrorValidacion(duplicado or "Eso ya está cargado.", campo_duplicado if duplicado else None) from None
     except psycopg.errors.ForeignKeyViolation as e:
@@ -93,7 +96,7 @@ def errores_de_la_base(*, duplicado: str | None = None, en_uso: str | None = Non
         mensaje = e.diag.message_primary or ""
         if "row-level security" in mensaje or "permission denied" in mensaje:
             raise SinPermiso("No tenés permiso para hacer eso.") from None
-        raise SinPermiso(_primera_mayuscula(mensaje)) from None
+        raise SinPermiso(_primera_mayuscula(mensaje).rstrip(".") + ".") from None
     except (psycopg.errors.CheckViolation, psycopg.errors.InvalidParameterValue,
             psycopg.errors.RaiseException) as e:
         if e.diag.constraint_name:

@@ -164,8 +164,6 @@ def test_cuerpos_que_no_son_un_objeto(cliente, est, cuerpo):
     assert r.status_code == 422
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: un JSON muy anidado hace que json.loads levante RecursionError (no "
-                                       "ValueError) en con_cuerpo: 500 en cualquier POST con sesión")
 def test_json_muy_anidado(cliente, est):
     r = cliente.post("/api/labores", content="[" * 100000, headers={**est["h_dueno"],
                                                                     "Content-Type": "application/json"})
@@ -190,8 +188,6 @@ def test_listar_con_parametros_raros(cliente, est, params):
                                                                       "moneda": "ARS", "tipo_cambio": "0.5"}},
                  id="pesos_por_ha_con_dolar_chico"),
 ])
-@pytest.mark.xfail(strict=True, reason="BUG: valores que pasan la validación desbordan una columna NUMERIC al "
-                                       "calcular (cantidad_producto, costo_usd, precio_servicio_ha_usd): 500")
 def test_labor_que_desborda_una_columna(cliente, est, cuerpo):
     if cuerpo.get("insumos"):
         prod = crear_producto(cliente, est)
@@ -213,8 +209,6 @@ def test_labor_que_desborda_una_columna(cliente, est, cuerpo):
                                 "ha_monte": "1"}, id="ha_totales_lote"),
     pytest.param("/api/productos/<pendiente>/precio", {"precio_usd": "1e20"}, id="precio_pendiente"),
 ])
-@pytest.mark.xfail(strict=True, reason="BUG: números sin máximo (o con suma que desborda) en productos y lotes "
-                                       "llegan a la base y dan 500")
 def test_producto_o_lote_que_desborda_una_columna(cliente, admin, est, ruta, cuerpo):
     soja = admin.execute("select id from cultivo where nombre = 'Soja'").fetchone()[0]
     cuerpo = {k: {"<soja>": str(soja), "<campo>": str(est["campo"])}.get(v, v) for k, v in cuerpo.items()}
@@ -244,14 +238,11 @@ def test_valores_raros(cliente, est, item):
     error_legible(cliente.post("/api/valores-referencia", json={"valores": [item]}, headers=est["h_dueno"]))
 
 
-_SIN_MAXIMO = pytest.mark.xfail(strict=True, reason="BUG: precio_usd, kg_por_bolsa y semillas_por_bolsa no tienen "
-                                                   "máximo: '1e400' llega a la base y da 500")
 
 
 @pytest.mark.parametrize("campo, raro", [
     pytest.param(c, r, id=f"{c}-{r!r}",
-                 marks=[_SIN_MAXIMO] if r == "1e400" and c in ("precio_usd", "kg_por_bolsa", "semillas_por_bolsa")
-                 else [])
+                 )
     for c in ("nombre", "categoria", "unidad", "precio_usd", "cultivo_id", "variedad", "kg_por_bolsa",
               "semillas_por_bolsa", "concentracion_pct")
     for r in (1, True, [], {}, " ", "NaN", "-1", "1e400", "\x00")])
@@ -501,8 +492,6 @@ def test_anular_con_cuerpo_raro(cliente, est, cuerpo):
     assert r.status_code == 422
 
 
-@pytest.mark.xfail(strict=True, reason="BUG: los 403 que vienen de la base no llevan punto final; el contrato cita "
-                                       "'Solo el dueño puede fijar el precio de un producto.'")
 def test_mensaje_403_del_precio_como_el_contrato(cliente, est):
     pendiente = crear_producto(cliente, est, "Pendiente 403", precio=None)
     r = cliente.post(f"/api/productos/{pendiente['producto_id']}/precio", json={"precio_usd": "5"},
