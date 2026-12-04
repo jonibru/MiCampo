@@ -1,0 +1,158 @@
+"""Fixtures de los tests del bot: base de prueba, canal y modelo falsos, y un reloj que se puede mover."""
+import re
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+import pytest
+from micampo.bot.canal import Opcion
+from micampo.bot.modelo import Clasificacion, FragmentoCarga, Uso
+from micampo.bot.worker import Worker
+from micampo.db import crear_pool
+from micampo.fechas import ZONA
+
+
+@dataclass
+class Enviado:
+    telefono: str
+    texto: str
+    opciones: list[str] | None = None
+
+
+class CanalFalso:
+    nombre = "falso"
+
+    def __init__(self):
+        self.enviados: list[Enviado] = []
+
+    def enviar_texto(self, telefono, texto):
+        self.enviados.append(Enviado(telefono, texto))
+
+    def enviar_opciones(self, telefono, texto, opciones: list[Opcion]):
+        self.enviados.append(Enviado(telefono, texto, [o.titulo for o in opciones]))
+
+    def descargar_media(self, media_id):
+        raise NotImplementedError
+
+    def textos(self, telefono=None):
+        return [e.texto for e in self.enviados if telefono is None or e.telefono == telefono]
+
+    def ultimo(self):
+        return self.enviados[-1]
+
+
+_FECHA = re.compile(r"\b(\d{1,2}/\d{1,2}(?:/\d{2,4})?|hoy|ayer|anoche|anteayer|la semana que viene|"
+                    r"el (?:lunes|martes|miércoles|jueves|viernes|sábado|domingo|\d{1,2}))\b", re.IGNORECASE)
+_FECHA_BARRA = re.compile(r"\b(\d{1,2}/\d{1,2}(?:/\d{2,4})?)\b")
+_MM = re.compile(r"(\d+(?:[.,]\d+)?)")
+
+
+@dataclass
+class ModeloFalso:
+    """Reglas fijas que imitan al clasificador y al extractor. `clasificaciones` fuerza una respuesta por texto."""
+    version_prompt: str = "prueba"
+    version_modelos: str = "falso-1"
+    clasificaciones: dict[str, Clasificacion] = field(default_factory=dict)
+    llamadas: list[tuple] = field(default_factory=list)
+    falla: Exception | None = None
+
+    def _uso(self):
+        return Uso("falso", "falso-1", 100, 10, __import__("decimal").Decimal("0.000015"), 5)
+
+    def clasificar(self, texto):
+        self.llamadas.append(("clasificar", texto))
+        if self.falla:
+            raise self.falla
+        if texto in self.clasificaciones:
+            return self.clasificaciones[texto], self._uso()
+        t = texto.lower()
+        if "cosech" in t:
+            return Clasificacion("carga", [FragmentoCarga("cosecha", texto)]), self._uso()
+        if "compr" in t:
+            return Clasificacion("carga", [FragmentoCarga("compra", texto)]), self._uso()
+        if "cuánto" in t or "cuanto" in t:
+            return Clasificacion("consulta"), self._uso()
+        if re.search(r"llovi|llovió|\bmm\b|cayeron", t):
+            return Clasificacion("carga", [FragmentoCarga("lluvia", texto)]), self._uso()
+        return Clasificacion("otro"), self._uso()
+
+    def elegir_consulta(self, texto):
+        self.llamadas.append(("elegir_consulta", texto))
+        t = texto.lower()
+        eleccion = {"consulta": "lluvia", "periodo": "este_mes", "mes": None, "anio": None, "dias": None}
+        if "stock" in t or "quedan" in t:
+            eleccion.update(consulta="no_disponible", periodo=None)
+        elif "mes pasado" in t:
+            eleccion["periodo"] = "mes_pasado"
+        elif "octubre" in t:
+            eleccion.update(periodo="mes", mes=10)
+        elif "semana" in t:
+            eleccion["periodo"] = "esta_semana"
+        elif "en 2030" in t:
+            eleccion.update(periodo="anio", anio=2030)
+        return eleccion, self._uso()
+
+    def extraer(self, tipo, texto, actual=None):
+        self.llamadas.append(("extraer", tipo, texto, actual))
+        fecha = _FECHA_BARRA.search(texto) or _FECHA.search(texto)
+        sin_fecha = _FECHA.sub(" ", _FECHA_BARRA.sub(" ", texto))
+        mm = _MM.search(sin_fecha)
+        return {"mm": float(mm.group(1).replace(",", ".")) if mm else None,
+                "fecha_dicha": fecha.group(1) if fecha else None}, self._uso()
+
+
+class Reloj:
+    def __init__(self):
+        self.momento = datetime(2026, 12, 3, 10, 0, tzinfo=ZONA)   # jueves 3/12/2026
+
+    def __call__(self):
+        return self.momento
+
+    def avanzar(self, **kwargs):
+        self.momento += timedelta(**kwargs)
+
+
+@pytest.fixture(scope="session")
+def pool(app_url):
+    p = crear_pool(app_url)
+    yield p
+    p.close()
+
+
+@pytest.fixture(autouse=True)
+def cola_limpia(admin):
+    """Los mensajes que dejaron otros tests no deben mezclarse con la cola de este."""
+    admin.execute("update mensaje_bot set estado = 'ejecutado' "
+                  "where estado in ('recibido', 'procesando', 'esperando_confirmacion', 'en_espera')")
+
+
+@pytest.fixture
+def canal():
+    return CanalFalso()
+
+
+@pytest.fixture
+def modelo():
+    return ModeloFalso()
+
+
+@pytest.fixture
+def reloj():
+    return Reloj()
+
+
+@pytest.fixture
+def worker(pool, canal, modelo, reloj):
+    return Worker(pool, canal, modelo, reloj)
+
+
+@pytest.fixture
+def enviar(admin, reloj):
+    """Simula un mensaje que llega por el webhook. Devuelve el id del mensaje en la base."""
+    def _enviar(telefono, texto=None, *, id_canal=None, enviado_en=None, tipo="texto", media_id=None):
+        momento = enviado_en or reloj() - timedelta(seconds=5)
+        return admin.execute(
+            "select mensaje_id from app.encolar_mensaje('whatsapp', %s, %s, %s, %s, %s, %s)",
+            (id_canal or f"wamid.{uuid.uuid4().hex}", telefono.removeprefix("+"), tipo, texto, media_id, momento),
+        ).fetchone()[0]
+    return _enviar

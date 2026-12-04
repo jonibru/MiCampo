@@ -1,0 +1,123 @@
+"""API del backend: webhook de WhatsApp, API del panel y salud (RB-01, RNF-16, RNF-19, RNF-21).
+
+El webhook verifica la firma, encola los mensajes y responde 200 enseguida; el worker los procesa en segundo plano,
+en el mismo servicio (Parte 2, sección 1). Si la base falla al encolar, responde 500 para que Meta reintente
+(RNF-08); la cola no repite un mismo id de mensaje (RB-02).
+
+Para correrlo:  uvicorn --factory micampo.api:crear_app_desde_entorno
+"""
+import json
+import logging
+import threading
+from collections.abc import Callable, Sequence
+from contextlib import asynccontextmanager
+from datetime import datetime
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse
+from psycopg_pool import ConnectionPool
+
+from micampo.bot.canal import Canal
+from micampo.bot.modelo import ModeloLenguaje
+from micampo.bot.whatsapp import parsear_webhook, verificar_firma
+from micampo.bot.worker import Worker
+from micampo.db import transaccion
+from micampo.fechas import ahora
+from micampo.panel import rutas as rutas_panel
+from micampo.panel.auth import VerificadorTokens
+
+log = logging.getLogger(__name__)
+
+
+def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secreto_app: str, verify_token: str,
+              con_worker: bool = True, verificador: VerificadorTokens | None = None,
+              origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora) -> FastAPI:
+    """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
+    el mismo origen."""
+    aviso, parar = threading.Event(), threading.Event()
+    worker = Worker(pool, canal, modelo, reloj)
+
+    @asynccontextmanager
+    async def ciclo_de_vida(_app: FastAPI):
+        hilo = None
+        if con_worker:
+            hilo = threading.Thread(target=worker.correr, args=(aviso, parar), name="worker-bot", daemon=True)
+            hilo.start()
+        yield
+        parar.set()
+        aviso.set()
+        if hilo is not None:
+            hilo.join(timeout=10)
+
+    app = FastAPI(title="Mi Campo", lifespan=ciclo_de_vida)
+    app.state.worker = worker
+    app.state.aviso = aviso
+    if origenes_panel:
+        app.add_middleware(CORSMiddleware, allow_origins=list(origenes_panel), allow_methods=["GET", "POST"],
+                           allow_headers=["Authorization", "Content-Type", "X-Establecimiento-Id", "Idempotency-Key"])
+    rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj)
+
+    @app.get("/salud")
+    def salud():
+        try:
+            with transaccion(pool) as conn:
+                conn.execute("select 1")
+        except Exception:  # noqa: BLE001
+            log.exception("la base no responde")
+            return JSONResponse({"ok": False}, status_code=503)
+        return {"ok": True}
+
+    @app.get("/webhook/whatsapp")
+    def verificar_webhook(request: Request):
+        """Meta verifica la URL una vez, con el token propio que se carga en su consola."""
+        p = request.query_params
+        if p.get("hub.mode") == "subscribe" and verify_token and p.get("hub.verify_token") == verify_token:
+            return PlainTextResponse(p.get("hub.challenge", ""))
+        return Response(status_code=403)
+
+    @app.post("/webhook/whatsapp")
+    async def recibir_webhook(request: Request):
+        cuerpo = await request.body()
+        if not verificar_firma(cuerpo, request.headers.get("x-hub-signature-256"), secreto_app):
+            log.warning("webhook con firma inválida")
+            return Response(status_code=401)
+        try:
+            mensajes = parsear_webhook(json.loads(cuerpo))
+        except (ValueError, TypeError, KeyError):
+            return Response(status_code=400)
+        if mensajes:
+            try:
+                with transaccion(pool) as conn:
+                    for m in mensajes:
+                        conn.execute("select * from app.encolar_mensaje(%s, %s, %s, %s, %s, %s, %s)",
+                                     ("whatsapp", m.id_canal, m.telefono, m.tipo, m.texto, m.media_id, m.enviado_en))
+            except Exception:  # noqa: BLE001
+                log.exception("no se pudieron encolar los mensajes")
+                return Response(status_code=500)
+            aviso.set()
+        return {"ok": True}
+
+    return app
+
+
+def crear_app_desde_entorno() -> FastAPI:
+    from micampo.bot.modelo_claude import ModeloClaude
+    from micampo.bot.whatsapp import CanalWhatsApp
+    from micampo.config import Config, cargar_env_local
+    from micampo.db import crear_pool
+
+    logging.basicConfig(level=logging.INFO, format='{"nivel": "%(levelname)s", "origen": "%(name)s", "mensaje": "%(message)s"}')
+    cargar_env_local()
+    config = Config.desde_entorno()
+    return crear_app(
+        pool=crear_pool(config.database_url),
+        canal=CanalWhatsApp(config.whatsapp_token, config.whatsapp_phone_number_id, config.whatsapp_api_version),
+        modelo=ModeloClaude(config.anthropic_api_key),
+        secreto_app=config.whatsapp_app_secret,
+        verify_token=config.whatsapp_verify_token,
+        con_worker=config.worker,
+        verificador=VerificadorTokens(config.supabase_url, config.supabase_jwt_secret),
+        origenes_panel=config.origenes_panel,
+    )
+

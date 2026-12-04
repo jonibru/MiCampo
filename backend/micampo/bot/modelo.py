@@ -1,0 +1,66 @@
+"""Interfaces intercambiables del modelo de lenguaje y de la transcripción (RB-04, RNF-13).
+
+El modelo solo clasifica el mensaje y extrae datos en un esquema fijo. No ve la base, no arma consultas y no
+escribe: lo que devuelve es un borrador que el sistema valida con reglas fijas (RB-05, RB-06, RB-17).
+"""
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Literal, Protocol
+
+TIPOS_CARGA = ("lluvia", "compra", "labor", "cosecha", "envio", "venta", "otra_carga")
+
+
+class ErrorModelo(Exception):
+    """El proveedor no devolvió una respuesta usable (caído, rechazo, respuesta cortada)."""
+
+
+@dataclass
+class Uso:
+    """Lo que costó una o más llamadas, para las métricas del mensaje (RNF-12)."""
+    proveedor: str = ""
+    modelo: str = ""
+    tokens_entrada: int = 0
+    tokens_salida: int = 0
+    costo_usd: Decimal = Decimal("0")
+    duracion_ms: int = 0
+
+    def sumar(self, otro: "Uso") -> "Uso":
+        return Uso(otro.proveedor or self.proveedor, otro.modelo or self.modelo,
+                   self.tokens_entrada + otro.tokens_entrada, self.tokens_salida + otro.tokens_salida,
+                   self.costo_usd + otro.costo_usd, self.duracion_ms + otro.duracion_ms)
+
+
+@dataclass(frozen=True)
+class FragmentoCarga:
+    tipo: str            # uno de TIPOS_CARGA
+    fragmento: str       # la parte del mensaje que habla de esta carga
+
+
+@dataclass(frozen=True)
+class Clasificacion:
+    intencion: Literal["carga", "consulta", "otro"]
+    cargas: list[FragmentoCarga] = field(default_factory=list)
+
+
+class ModeloLenguaje(Protocol):
+    version_prompt: str
+    version_modelos: str
+
+    def clasificar(self, texto: str) -> tuple[Clasificacion, Uso]:
+        """Carga, consulta u otra cosa; si es carga, una entrada por cada carga del mensaje (RB-05)."""
+        ...
+
+    def extraer(self, tipo: str, texto: str, actual: dict | None = None) -> tuple[dict, Uso]:
+        """Datos de una carga en el esquema fijo de su tipo. Con `actual`, el texto es una corrección: devuelve
+        solo lo que cambia y None en el resto (RB-08, HU-02)."""
+        ...
+
+    def elegir_consulta(self, texto: str) -> tuple[dict, Uso]:
+        """Cuál consulta del conjunto fijo y con qué parámetros (RB-17). No responde: el sistema calcula."""
+        ...
+
+
+class Transcriptor(Protocol):
+    version: str
+
+    def transcribir(self, audio: bytes, tipo_mime: str) -> tuple[str, Uso]: ...

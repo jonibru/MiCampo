@@ -1,0 +1,495 @@
+"""Worker del bot: toma mensajes de la cola y los lleva por un flujo fijo (RB-01 a RB-25).
+
+    mensaje nuevo -> clasificar -> extraer cada carga -> revisar con reglas fijas -> preguntar lo que falta
+                  -> pedir confirmación (Sí, Corregir, Cancelar) -> ejecutar en una sola transacción
+
+- El modelo solo clasifica y extrae; el sistema valida y ejecuta, y solo después del "Sí" (RB-05, RB-07, RB-09).
+- Un borrador en confirmación por vez por persona. Lo que llega mientras tanto y no es la respuesta queda en espera
+  y se confirma después, en el orden en que se mandó (RB-22). La pregunta vence a los 30 minutos (RB-22).
+- El estado vive en mensaje_bot (estado y borrador) y cada paso queda en evento_bot (HU-09).
+- Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
+  transacción que marca el borrador como ejecutado (RB-02).
+
+Borrador de un mensaje con cargas (mensaje_bot.borrador):
+    {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
+     "cargas": [{"tipo": "lluvia", "datos": {...}, "estado": "pendiente" | "ejecutada" | "cancelada",
+                 "registro_id": ...}],
+     "actual": 0,                           la carga que se está confirmando
+     "espera": "confirmacion" | "dato" | "correccion",
+     "campo": "mm",                         el dato preguntado, si espera == "dato"
+     "preguntado_en": "...",                hora de la última pregunta (vencimiento de 30 minutos, RB-22)
+     "preguntado_en_base": "...",           la misma, con el reloj de la base (para saber qué llegó después)
+     "omitidas": ["compra"]}                cargas del mensaje que el bot todavía no hace
+Las respuestas ("Sí", una corrección) son otros mensajes: llevan {"respuesta_a": id, "accion": ...}.
+"""
+import json
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from uuid import UUID
+
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from micampo.bot import consultas, textos
+from micampo.bot.canal import Canal, Opcion
+from micampo.bot.cargas import TipoCarga
+from micampo.bot.cargas.lluvia import Lluvia
+from micampo.bot.modelo import ModeloLenguaje, Uso
+from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
+from micampo.db import transaccion
+from micampo.fechas import ahora, fecha_local
+
+log = logging.getLogger(__name__)
+
+VENCIMIENTO = timedelta(minutes=30)
+OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
+OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
+TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia()}
+TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
+
+
+@dataclass
+class Salida:
+    """Lo que se manda a la persona cuando la transacción terminó bien."""
+    textos: list[str] = field(default_factory=list)
+    opciones: list[Opcion] | None = None    # botones del último texto
+
+
+@dataclass
+class Contexto:
+    mensaje: dict
+    usuario: UUID
+    establecimiento: UUID
+    uso: Uso = field(default_factory=Uso)
+
+
+class Worker:
+    def __init__(self, pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje,
+                 reloj: Callable[[], datetime] = ahora):
+        self.pool = pool
+        self.canal = canal
+        self.modelo = modelo
+        self.reloj = reloj
+
+    # Cola --------------------------------------------------------------------------------------------------------
+
+    def liberar_trabados(self, minutos: int = 10) -> int:
+        with transaccion(self.pool) as conn:
+            return conn.execute("select app.liberar_mensajes_trabados(%s)", (minutos,)).fetchone()[0]
+
+    def limpiar_claves(self) -> int:
+        """Borra las claves contra duplicados del panel de más de 72 horas (mantenimiento; ya no valen)."""
+        with transaccion(self.pool) as conn:
+            return conn.execute("select app.limpiar_claves_idempotencia()").fetchone()[0]
+
+    def procesar_siguiente(self) -> bool:
+        """Procesa un mensaje de la cola. Devuelve False si no había ninguno."""
+        with transaccion(self.pool) as conn:
+            mensaje = conn.cursor(row_factory=dict_row).execute("select * from app.tomar_mensaje()").fetchone()
+        if mensaje is None:
+            return False
+        inicio = time.monotonic()
+        try:
+            self._procesar(mensaje)
+        except Exception as e:  # noqa: BLE001 - cualquier falla deja el mensaje en error y avisa
+            log.exception("error procesando el mensaje %s de %s", mensaje["id"], enmascarar(mensaje["telefono"]))
+            self._marcar_error(mensaje, e)
+        finally:
+            log.info("mensaje %s procesado en %d ms", mensaje["id"], int((time.monotonic() - inicio) * 1000))
+        return True
+
+    def procesar_todo(self, maximo: int = 100) -> int:
+        cantidad = 0
+        while cantidad < maximo and self.procesar_siguiente():
+            cantidad += 1
+        return cantidad
+
+    def correr(self, aviso: threading.Event, parar: threading.Event, espera: float = 2.0) -> None:
+        """Bucle del worker en el mismo servicio que la API. El webhook lo despierta con `aviso`."""
+        ultimo_rescate = 0.0
+        while not parar.is_set():
+            try:
+                if time.monotonic() - ultimo_rescate > 60:
+                    self.liberar_trabados()
+                    self.limpiar_claves()
+                    ultimo_rescate = time.monotonic()
+                if self.procesar_todo():
+                    continue
+            except Exception:  # noqa: BLE001 - el bucle no se cae por un error de base
+                log.exception("error en el bucle del worker")
+            aviso.wait(espera)
+            aviso.clear()
+
+    # Flujo -------------------------------------------------------------------------------------------------------
+
+    def _procesar(self, m: dict) -> None:
+        if m["usuario_id"] is None:
+            self._cerrar_sin_contexto(m, "rechazado", textos.NO_REGISTRADO, "número no registrado")
+            return
+        if m["establecimiento_id"] is None or not self._es_miembro(m):
+            self._cerrar_sin_contexto(m, "rechazado", textos.SIN_ESTABLECIMIENTO, "sin establecimiento activo")
+            return
+        c = Contexto(m, m["usuario_id"], m["establecimiento_id"])
+        pendiente = self._pendiente(c)
+        if pendiente is not None and self._vencido(pendiente):
+            salida = self._vencer(c, pendiente)
+            accion = textos.interpretar_respuesta(m["texto"])
+            if accion is not None:   # era la respuesta a lo que se venció: no hay nada más que hacer
+                self._cerrar(c, "rechazado", salida, error="respuesta a una carga vencida")
+                return
+            self._enviar(c, salida)
+            pendiente = None
+        if pendiente is not None:
+            self._responder_pendiente(c, pendiente)
+        else:
+            self._mensaje_nuevo(c)
+
+    def _mensaje_nuevo(self, c: Contexto) -> None:
+        m = c.mensaje
+        if m["tipo"] == "audio":
+            self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
+            return
+        texto = m["texto"]
+        if texto.startswith(MARCA_NO_SOPORTADO):
+            self._cerrar(c, "fuera_de_tema", Salida([textos.FUERA_DE_TEMA]))
+            return
+        if textos.interpretar_respuesta(texto) is not None:
+            self._cerrar(c, "rechazado", Salida([textos.NADA_PENDIENTE]), error="respuesta sin carga pendiente")
+            return
+
+        inicio = time.monotonic()
+        clasificacion, uso = self.modelo.clasificar(texto)
+        c.uso = c.uso.sumar(uso)
+        if clasificacion.intencion == "otro":
+            self._evento(c, m["id"], "borrador", {"intencion": "otro"}, inicio)
+            self._cerrar(c, "fuera_de_tema", Salida([textos.FUERA_DE_TEMA]))
+            return
+        if clasificacion.intencion == "consulta":
+            self._consulta(c, inicio)
+            return
+
+        referencia = fecha_local(m["enviado_en"])
+        cargas, omitidas, extracciones = [], [], []
+        for fragmento in clasificacion.cargas:
+            tipo = TIPOS.get(fragmento.tipo)
+            if tipo is None:
+                omitidas.append(fragmento.tipo)
+                continue
+            extraido, uso = self.modelo.extraer(fragmento.tipo, fragmento.fragmento)
+            c.uso = c.uso.sumar(uso)
+            extracciones.append({"tipo": fragmento.tipo, "fragmento": fragmento.fragmento, "extraido": extraido})
+            cargas.append({"tipo": fragmento.tipo, "datos": tipo.desde_extraccion(extraido, referencia),
+                           "estado": "pendiente"})
+        self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": extracciones, "omitidas": omitidas},
+                     inicio)
+
+        if not cargas:
+            if omitidas and all(t in TIPOS_PILOTO_2 for t in omitidas):
+                # RB-24: se avisa y el mensaje queda guardado para cargarlo en el piloto 2.
+                self._cerrar(c, "pendiente_piloto2", Salida([textos.PILOTO_2]))
+            else:
+                que = ", ".join(textos.NOMBRES_TIPO.get(t, t) for t in dict.fromkeys(omitidas)) or "eso"
+                self._cerrar(c, "rechazado", Salida([textos.NO_DISPONIBLE.format(que=que)]),
+                             error=f"cargas no disponibles: {omitidas}")
+            return
+
+        borrador = {"referencia": referencia.isoformat(), "cargas": cargas, "actual": 0, "omitidas": omitidas}
+        salida = Salida()
+        if omitidas:
+            que = ", ".join(textos.NOMBRES_TIPO.get(t, t) for t in dict.fromkeys(omitidas))
+            salida.textos.append(f"Todavía no puedo cargar {que} por acá: eso cargalo desde el panel.")
+        with self._tx(c, m["id"]) as conn:
+            en_cola = conn.execute(
+                "select count(*) from mensaje_bot where usuario_id = %s and estado in ('recibido', 'en_espera') "
+                "and id <> %s", (c.usuario, m["id"])).fetchone()[0]
+            if en_cola:
+                salida.textos.append(textos.VARIAS_EN_COLA.format(n=en_cola + 1))
+            self._preguntar(conn, c, m["id"], borrador, salida)
+            self._guardar(conn, c, m["id"], "esperando_confirmacion", borrador)
+        self._enviar(c, salida)
+
+    def _consulta(self, c: Contexto, inicio: float) -> None:
+        """RB-17: el modelo elige la consulta y el período; el sistema calcula con la operación del panel."""
+        m = c.mensaje
+        eleccion, uso = self.modelo.elegir_consulta(m["texto"])
+        c.uso = c.uso.sumar(uso)
+        with self._tx(c, m["id"]) as conn:
+            self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion}, inicio, conn=conn)
+            texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
+            self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
+            self._guardar(conn, c, m["id"], "consulta_respondida", {"consulta": eleccion})
+        self._enviar(c, Salida([texto]))
+
+    def _responder_pendiente(self, c: Contexto, p: dict) -> None:
+        m = c.mensaje
+        b = p["borrador"]
+        if m["creado_en"] < datetime.fromisoformat(b["preguntado_en_base"]):
+            # Llegó antes de que se hiciera la pregunta (por ejemplo, varios audios grabados sin señal que llegan
+            # juntos): no puede ser la respuesta. Queda en espera y vuelve a la cola cuando se resuelva la carga
+            # pendiente (RB-22). Las dos horas son de la base, así no importa si los relojes están corridos.
+            with self._tx(c, m["id"]) as conn:
+                self._guardar(conn, c, m["id"], "en_espera")
+            return
+        if m["tipo"] == "audio":
+            self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
+            return
+
+        accion = textos.interpretar_respuesta(m["texto"])
+        espera = b["espera"]
+        if accion == "cancelar":
+            self._cancelar(c, p)
+        elif accion == "si" and espera == "confirmacion":
+            self._ejecutar(c, p)
+        elif accion == "si" or (accion == "corregir" and espera == "correccion"):
+            self._repreguntar(c, p, accion)
+        elif accion == "corregir":
+            b["espera"] = "correccion"
+            self._responder(c, p, b, "corregir", Salida([textos.PEDIR_CORRECCION]))
+        elif accion == "no" and espera == "confirmacion":
+            self._responder(c, p, b, "no", Salida([textos.CORREGIR_O_CANCELAR], OPCIONES_NO))
+        else:
+            self._corregir(c, p)
+
+    # Pasos -------------------------------------------------------------------------------------------------------
+
+    def _corregir(self, c: Contexto, p: dict) -> None:
+        """Toma el texto como el dato preguntado o como una corrección del borrador (RB-08, HU-02)."""
+        m, b = c.mensaje, p["borrador"]
+        carga = b["cargas"][b["actual"]]
+        tipo = TIPOS[carga["tipo"]]
+        referencia = datetime.fromisoformat(b["referencia"]).date()
+        nuevos = None
+        if b["espera"] == "dato":
+            nuevos = tipo.respuesta_directa(carga["datos"], b["campo"], m["texto"], referencia)
+        inicio = time.monotonic()
+        extraido = None
+        if nuevos is None:
+            extraido, uso = self.modelo.extraer(carga["tipo"], m["texto"], carga["datos"])
+            c.uso = c.uso.sumar(uso)
+            nuevos, cambios = tipo.corregir(carga["datos"], extraido, referencia)
+        else:
+            cambios = [{"campo": k, "antes": carga["datos"].get(k), "despues": v}
+                       for k, v in nuevos.items() if carga["datos"].get(k) != v and k != "fecha_dicha"]
+        if not cambios:
+            if b["espera"] == "confirmacion":
+                self._responder(c, p, b, "sin_cambios", Salida([textos.NO_ENTENDI], OPCIONES_CONFIRMACION))
+                return
+            with self._tx(c, p["id"]) as conn:
+                salida = Salida()
+                self._preguntar(conn, c, p["id"], b, salida, prefijo="No te entendí.")
+                self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+                self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "sin_cambios"})
+            self._enviar(c, salida)
+            return
+        carga["datos"] = nuevos
+        correcciones = (p["correcciones"] or []) + [
+            {**cambio, "texto": m["texto"], "mensaje_id": str(m["id"]), "tipo": carga["tipo"]} for cambio in cambios]
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "correccion", "extraido": extraido, "cambios": cambios},
+                         inicio, conn=conn)
+            salida = Salida()
+            self._preguntar(conn, c, p["id"], b, salida)
+            self._guardar(conn, c, p["id"], "esperando_confirmacion", b, correcciones=correcciones)
+            self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "correccion"})
+        self._enviar(c, salida)
+
+    def _repreguntar(self, c: Contexto, p: dict, accion: str) -> None:
+        b = p["borrador"]
+        with self._tx(c, p["id"]) as conn:
+            salida = Salida()
+            self._preguntar(conn, c, p["id"], b, salida)
+            self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            self._guardar(conn, c, c.mensaje["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": accion})
+        self._enviar(c, salida)
+
+    def _ejecutar(self, c: Contexto, p: dict) -> None:
+        """El "Sí": ejecuta la carga actual en la misma transacción que deja todo anotado (RB-09, RNF-01)."""
+        m, b = c.mensaje, p["borrador"]
+        carga = b["cargas"][b["actual"]]
+        tipo = TIPOS[carga["tipo"]]
+        hoy = fecha_local(self.reloj())
+        salida = Salida()
+        with self._tx(c, p["id"]) as conn:
+            # Se vuelve a mirar dentro de la transacción: si ya se ejecutó, no se carga dos veces (RB-02).
+            estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
+            if estado != "esperando_confirmacion" or carga["estado"] != "pendiente":
+                self._guardar(conn, c, m["id"], "rechazado", {"respuesta_a": str(p["id"]), "accion": "si"},
+                              error="la carga ya no estaba pendiente")
+                salida.textos.append(textos.NADA_PENDIENTE)
+            else:
+                revision = tipo.revisar(conn, carga["datos"], hoy)
+                self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
+                if revision.falta:
+                    # Algo dejó de valer entre la pregunta y el "Sí" (raro): se vuelve a preguntar.
+                    self._preguntar(conn, c, p["id"], b, salida)
+                    self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+                else:
+                    self._evento(c, p["id"], "confirmado", {"carga": b["actual"]}, conn=conn)
+                    # El contexto de esta transacción lleva el id del mensaje con el borrador: la carga queda
+                    # unida a ese mensaje (mensaje_id) y a su audio o texto original.
+                    registro = tipo.ejecutar(conn, carga["datos"], hoy)
+                    carga["estado"], carga["registro_id"] = "ejecutada", str(registro)
+                    self._evento(c, p["id"], "ejecutado", {"carga": b["actual"], "tipo": carga["tipo"],
+                                                           "registro_id": str(registro)}, conn=conn)
+                    salida.textos.append(f"Listo, cargué la {carga['tipo']}: {tipo.resumen(carga['datos'])}.")
+                    self._siguiente(conn, c, p, b, salida)
+                self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
+        self._enviar(c, salida)
+
+    def _cancelar(self, c: Contexto, p: dict) -> None:
+        b = p["borrador"]
+        b["cargas"][b["actual"]]["estado"] = "cancelada"
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(c.mensaje["id"]), "accion": "cancelar", "carga": b["actual"]}, conn=conn)
+            salida = Salida([textos.CANCELADO])
+            self._siguiente(conn, c, p, b, salida)
+            self._guardar(conn, c, c.mensaje["id"], "cancelado", {"respuesta_a": str(p["id"]), "accion": "cancelar"})
+        self._enviar(c, salida)
+
+    def _siguiente(self, conn, c: Contexto, p: dict, b: dict, salida: Salida) -> None:
+        """Pasa a la próxima carga del mismo mensaje, o cierra el mensaje (HU-21: si se cancela una, siguen las otras)."""
+        pendientes = [i for i, carga in enumerate(b["cargas"]) if carga["estado"] == "pendiente"]
+        if pendientes:
+            b["actual"] = pendientes[0]
+            self._preguntar(conn, c, p["id"], b, salida)
+            self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            return
+        alguna = any(carga["estado"] == "ejecutada" for carga in b["cargas"])
+        self._guardar(conn, c, p["id"], "ejecutado" if alguna else "cancelado", b)
+
+    def _vencer(self, c: Contexto, p: dict) -> Salida:
+        b = p["borrador"]
+        carga = b["cargas"][b["actual"]]
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "error", {"motivo": "venció sin respuesta", "preguntado_en": b["preguntado_en"]},
+                         conn=conn)
+            self._guardar(conn, c, p["id"], "vencido", b)
+        return Salida([textos.VENCIDO.format(resumen=f"{carga['tipo']}: {TIPOS[carga['tipo']].resumen(carga['datos'])}")])
+
+    def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
+        """Revisa la carga actual con reglas fijas y arma la pregunta: el dato que falta o la confirmación."""
+        carga = b["cargas"][b["actual"]]
+        tipo = TIPOS[carga["tipo"]]
+        revision = tipo.revisar(conn, carga["datos"], fecha_local(self.reloj()))
+        self._evento(c, mensaje_id, "validacion",
+                     {"carga": b["actual"], "falta": revision.falta, "error": revision.error, "avisos": revision.avisos},
+                     conn=conn)
+        if revision.falta:
+            b["espera"], b["campo"] = "dato", revision.falta
+            texto, opciones = tipo.pregunta(carga["datos"], revision), None
+        else:
+            b["espera"], b["campo"] = "confirmacion", None
+            texto, opciones = tipo.confirmacion(carga["datos"], revision.avisos), OPCIONES_CONFIRMACION
+        pendientes = sum(1 for x in b["cargas"] if x["estado"] == "pendiente")
+        if len(b["cargas"]) > 1 and pendientes:
+            texto = f"Carga {b['actual'] + 1} de {len(b['cargas'])}. {texto}"
+        if prefijo:
+            texto = f"{prefijo} {texto}"
+        b["preguntado_en"] = self.reloj().isoformat()
+        b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+        salida.textos.append(texto)
+        salida.opciones = opciones
+        self._evento(c, mensaje_id, "pregunta", {"texto": texto, "opciones": [o.id for o in opciones or []]}, conn=conn)
+
+    def _responder(self, c: Contexto, p: dict, b: dict, accion: str, salida: Salida) -> None:
+        """Respuesta que no cambia los datos (Corregir, "no"): la pregunta se renueva y vuelve a contar el plazo."""
+        b["preguntado_en"] = self.reloj().isoformat()
+        with self._tx(c, p["id"]) as conn:
+            b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+            self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(c.mensaje["id"]), "accion": accion}, conn=conn)
+            self._evento(c, p["id"], "pregunta", {"texto": salida.textos[-1]}, conn=conn)
+            self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            self._guardar(conn, c, c.mensaje["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": accion})
+        self._enviar(c, salida)
+
+    # Base y canal ------------------------------------------------------------------------------------------------
+
+    def _tx(self, c: Contexto, mensaje_id: UUID):
+        return transaccion(self.pool, c.usuario, c.establecimiento, "bot", mensaje_id)
+
+    def _es_miembro(self, m: dict) -> bool:
+        with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
+            return conn.execute("select app.es_miembro()").fetchone()[0]
+
+    def _pendiente(self, c: Contexto) -> dict | None:
+        """El borrador de esta persona que espera respuesta (hay uno como mucho, RB-22)."""
+        with self._tx(c, c.mensaje["id"]) as conn:
+            fila = conn.cursor(row_factory=dict_row).execute(
+                "select id, borrador, correcciones, tokens_entrada, tokens_salida, costo_usd from mensaje_bot "
+                "where usuario_id = %s and estado = 'esperando_confirmacion' and id <> %s "
+                "order by enviado_en limit 1", (c.usuario, c.mensaje["id"])).fetchone()
+        return fila
+
+    def _vencido(self, p: dict) -> bool:
+        return self.reloj() - datetime.fromisoformat(p["borrador"]["preguntado_en"]) > VENCIMIENTO
+
+    def _guardar(self, conn, c: Contexto, mensaje_id: UUID, estado: str, borrador: dict | None = None,
+                 correcciones: list | None = None, error: str | None = None) -> None:
+        metricas = None
+        if mensaje_id == c.mensaje["id"] and c.uso.modelo:
+            metricas = {"version_prompt": self.modelo.version_prompt, "version_modelos": self.modelo.version_modelos,
+                        "proveedor": c.uso.proveedor, "tokens_entrada": c.uso.tokens_entrada,
+                        "tokens_salida": c.uso.tokens_salida, "costo_usd": str(c.uso.costo_usd),
+                        "duracion_ms": c.uso.duracion_ms}
+        conn.execute("select app.actualizar_mensaje(%s, %s, null, %s::jsonb, %s::jsonb, null, %s, %s::jsonb)",
+                     (mensaje_id, estado, json.dumps(borrador) if borrador is not None else None,
+                      json.dumps(correcciones) if correcciones is not None else None, error,
+                      json.dumps(metricas) if metricas else None))
+
+    def _evento(self, c: Contexto, mensaje_id: UUID, paso: str, detalle: dict | None = None,
+                inicio: float | None = None, conn=None) -> None:
+        duracion = int((time.monotonic() - inicio) * 1000) if inicio is not None else None
+        sql = "select app.registrar_evento(%s, %s, %s::jsonb, %s)"
+        params = (mensaje_id, paso, json.dumps(detalle, default=str) if detalle is not None else None, duracion)
+        if conn is not None:
+            conn.execute(sql, params)
+        else:
+            with self._tx(c, mensaje_id) as nueva:
+                nueva.execute(sql, params)
+
+    def _cerrar(self, c: Contexto, estado: str, salida: Salida, error: str | None = None) -> None:
+        with self._tx(c, c.mensaje["id"]) as conn:
+            self._guardar(conn, c, c.mensaje["id"], estado, error=error)
+        self._enviar(c, salida)
+
+    def _cerrar_sin_contexto(self, m: dict, estado: str, texto: str, error: str) -> None:
+        """Número desconocido o sin establecimiento activo: se anota con lo que el mensaje ya tenía."""
+        with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
+            conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
+        self._enviar_a(m["telefono"], Salida([texto]), m["id"], None)
+
+    def _marcar_error(self, m: dict, e: Exception) -> None:
+        try:
+            with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
+                conn.execute("select app.actualizar_mensaje(%s, 'error', p_error => %s)", (m["id"], f"{type(e).__name__}: {e}"))
+                conn.execute("select app.registrar_evento(%s, 'error', %s::jsonb)",
+                             (m["id"], json.dumps({"error": f"{type(e).__name__}: {e}"})))
+        except Exception:  # noqa: BLE001
+            log.exception("no se pudo marcar el error del mensaje %s", m["id"])
+        self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None)
+
+    def _enviar(self, c: Contexto, salida: Salida) -> None:
+        self._enviar_a(c.mensaje["telefono"], salida, c.mensaje["id"], c)
+
+    def _enviar_a(self, telefono: str, salida: Salida, mensaje_id: UUID, c: Contexto | None) -> None:
+        """Manda la respuesta después de guardar. Si el canal falla, queda anotado; lo guardado no se deshace."""
+        for i, texto in enumerate(salida.textos):
+            try:
+                if i == len(salida.textos) - 1 and salida.opciones:
+                    self.canal.enviar_opciones(telefono, texto, salida.opciones)
+                else:
+                    self.canal.enviar_texto(telefono, texto)
+            except Exception as e:  # noqa: BLE001
+                log.exception("no se pudo enviar la respuesta a %s", enmascarar(telefono))
+                if c is not None:
+                    try:
+                        self._evento(c, mensaje_id, "error", {"envio": f"{type(e).__name__}: {e}"})
+                    except Exception:  # noqa: BLE001
+                        log.exception("no se pudo anotar el error de envío")
+                return
