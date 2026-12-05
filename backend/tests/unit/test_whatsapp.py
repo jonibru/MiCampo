@@ -4,7 +4,7 @@ import hmac
 import json
 from datetime import datetime, timezone
 
-from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar, parsear_webhook, verificar_firma
+from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, destino_whatsapp, enmascarar, parsear_webhook, verificar_firma
 
 SECRETO = "secreto-de-prueba"
 
@@ -62,3 +62,14 @@ def test_lo_que_no_es_texto_ni_audio_entra_marcado():
 
 def test_los_logs_no_llevan_el_numero_completo():
     assert enmascarar("+5491122334455") == "…4455"
+
+
+def test_a_un_celular_argentino_se_le_responde_sin_el_9():
+    # WhatsApp manda 549 + 10 dígitos; la API solo acepta 54 + 10 dígitos para la lista de permitidos.
+    assert destino_whatsapp("+5493735533546") == "543735533546"
+    assert destino_whatsapp("5491122334455") == "541122334455"
+    # Un fijo argentino, otro país o un número raro quedan como están.
+    assert destino_whatsapp("+541122334455") == "541122334455"
+    assert destino_whatsapp("+59899123456") == "59899123456"
+    assert destino_whatsapp("+15551560369") == "15551560369"
+    assert destino_whatsapp("54912345") == "54912345"

@@ -62,6 +62,16 @@ def parsear_webhook(payload: dict) -> list[MensajeEntrante]:
     return mensajes
 
 
+def destino_whatsapp(telefono: str) -> str:
+    """Número al que se le responde. Un celular argentino llega como 549 + 10 dígitos, pero la API de Meta
+    rechaza ese formato si el número está en la lista de destinatarios permitidos (error 131030): hay que
+    mandarlo sin el 9 (54 + 10 dígitos), y Meta lo entrega al mismo WhatsApp."""
+    digitos = "".join(c for c in telefono if c.isdigit())
+    if len(digitos) == 13 and digitos.startswith("549"):
+        return "54" + digitos[3:]
+    return digitos
+
+
 def enmascarar(telefono: str) -> str:
     """Para los logs: nunca el número completo (Parte 2, observabilidad)."""
     digitos = "".join(c for c in telefono if c.isdigit())
@@ -89,7 +99,7 @@ class CanalWhatsApp:
 
     @staticmethod
     def _destino(telefono: str) -> str:
-        return "".join(c for c in telefono if c.isdigit())
+        return destino_whatsapp(telefono)
 
     def enviar_texto(self, telefono: str, texto: str) -> None:
         self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "text",
