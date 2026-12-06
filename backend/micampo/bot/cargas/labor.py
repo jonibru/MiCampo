@@ -13,7 +13,11 @@ convierte en la pregunta que corresponde:
 
 El lote, el cultivo y los productos se dicen por nombre y se buscan con reglas fijas, solo en el establecimiento (y
 en el catálogo, los productos). Si hay varios posibles, se manda la lista numerada y se responde con el número
-(RB-26); la elección queda en el borrador y se ve en la confirmación.
+(RB-26); la elección queda en el borrador y se ve en la confirmación. Un producto del catálogo se agrega al
+establecimiento al cargar (RB-19). Uno que no está en ningún lado se crea en la misma carga (RB-28, HU-13): la
+categoría y la unidad salen de lo dicho (si no, se preguntan con una lista), la semilla toma el cultivo de la siembra y
+el peso por bolsa más común de ese cultivo en el catálogo (si no hay, se pregunta), y queda sin precio, pendiente para
+el dueño (RN-30). Si hay parecidos pero ninguno exacto, la lista suma "Ninguno, crearlo nuevo".
 
 Datos del borrador (números como texto, ids como texto):
     {"lote_dicho", "campo_dicho", "lote_id", "lote_nombre", "lote_ha", "opciones_lote": [{"id", "nombre"}] | None,
@@ -23,7 +27,9 @@ Datos del borrador (números como texto, ids como texto):
      "costo": {"importe", "por": "ha" | "total", "moneda"} | None,
      "temporales": {"personas", "dias", "pago_dia", "moneda"} | None,
      "insumos": [{"producto_dicho", "dosis_ha", "cantidad", "unidad", "producto_id", "catalogo_id", "nombre",
-                  "unidad_producto", "cultivo_id", "opciones": [...] | None}],
+                  "unidad_producto", "cultivo_id", "precio_usd", "categoria", "kg_por_bolsa",
+                  "opciones": [...] | None, "ofrecer_nuevo": bool,
+                  "nuevo": {"nombre", "categoria", "unidad", "cultivo_id", "kg_por_bolsa", "kg_tipico"} | None}],
      "cerrar_lote": bool | None}
 """
 import copy
@@ -41,7 +47,8 @@ from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op
 from micampo.operaciones.campos import listar_campos, obtener_lote
-from micampo.operaciones.productos import RESULTADOS, buscar_productos
+from micampo.operaciones.comun import ve_costos
+from micampo.operaciones.productos import RESULTADOS, buscar_productos, crear_producto
 from micampo.operaciones.valores import listar_cultivos
 
 TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador",
@@ -50,6 +57,10 @@ EQUIPOS = ("mosquito", "dron", "avion")
 UNIDADES_DICHAS = ("l", "cc", "kg", "g", "bolsa", "semilla")
 _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001"))}
 MAX_LOTES_EN_LISTA = 10
+# RB-28: categorías de un producto nuevo en una labor (los repuestos no son insumos, RN-36).
+CATEGORIAS_NUEVO = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "otro")
+UNIDADES_NUEVO = (("l", "Litros"), ("kg", "Kilos"))
+NINGUNO = "Ninguno, crearlo nuevo"
 _UNIDAD = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades", "semilla": "semillas"}
 _POR = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}
 _HA = r"\b(?:ha|has|hectareas?|hectarea|son|fueron|de|en)\b"
@@ -81,8 +92,17 @@ def _insumo(e: dict) -> dict:
     return {"producto_dicho": e.get("producto"), "dosis_ha": a_texto(e.get("dosis_ha")),
             "cantidad": a_texto(e.get("cantidad")),
             "unidad": e.get("unidad") if e.get("unidad") in UNIDADES_DICHAS else None,
+            "categoria": e.get("categoria") if e.get("categoria") in CATEGORIAS_NUEVO else None,
+            "kg_por_bolsa": a_texto(e.get("kg_por_bolsa")),
             "producto_id": None, "catalogo_id": None, "nombre": None, "unidad_producto": None, "cultivo_id": None,
-            "opciones": None}
+            "precio_usd": None, "opciones": None, "ofrecer_nuevo": False, "nuevo": None}
+
+
+def _unidad_nuevo(categoria: str | None, unidad_dicha: str | None) -> str | None:
+    """RB-28: la unidad del producto nuevo sale de lo dicho (litros o cc, kilos o gramos); la semilla, en bolsas."""
+    if categoria == "semilla":
+        return "bolsa"
+    return {"l": "l", "cc": "l", "kg": "kg", "g": "kg"}.get(unidad_dicha)
 
 
 def _costo(e) -> dict | None:
@@ -176,6 +196,13 @@ class Labor:
                 actual["dosis_ha"], actual["cantidad"] = nuevo["dosis_ha"], nuevo["cantidad"]
             if nuevo["unidad"] is not None:
                 actual["unidad"] = nuevo["unidad"]
+            for clave in ("categoria", "kg_por_bolsa"):                     # del producto nuevo (RB-28)
+                if nuevo[clave] is not None:
+                    actual[clave] = nuevo[clave]
+                    if actual.get("nuevo"):
+                        actual["nuevo"][clave] = nuevo[clave]
+                        if clave == "categoria":
+                            actual["nuevo"]["unidad"] = _unidad_nuevo(nuevo[clave], actual.get("unidad"))
         claves = ("lote_dicho", "campo_dicho", "tipo", "equipo", "fecha", "ha", "cultivo_dicho", "contratado",
                   "personal_propio", "descripcion", "costo", "temporales", "insumos")
         cambios = [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
@@ -202,37 +229,66 @@ class Labor:
             return {**n, campo: respuesta} if respuesta is not None else None
         if campo == "descripcion" and texto.strip():
             return {**n, "descripcion": texto.strip()}
-        m = re.fullmatch(r"insumo\.(\d+)", campo)
-        if m:
-            insumo = n["insumos"][int(m.group(1))]
-            if not insumo.get("opciones"):
-                return None
-            k = elegido(texto, len(insumo["opciones"]))
+        m = re.fullmatch(r"insumo\.(\d+)(?:\.(categoria|unidad|kg))?", campo)
+        if not m:
+            return None
+        insumo = n["insumos"][int(m.group(1))]
+        if m.group(2) is None:
+            opciones = insumo.get("opciones") or []
+            k = elegido(texto, len(opciones) + (1 if insumo.get("ofrecer_nuevo") else 0))
             if k is None:
                 return None
-            self._elegir_producto(insumo, insumo["opciones"][k])
+            if k == len(opciones):               # "Ninguno, crearlo nuevo" (RB-28)
+                insumo.update(opciones=None, ofrecer_nuevo=False, nuevo=self._nuevo(insumo))
+            else:
+                self._elegir_producto(insumo, opciones[k])
             return n
-        return None
+        nuevo = insumo.get("nuevo")
+        if nuevo is None:
+            return None
+        if m.group(2) == "categoria":
+            k = elegido(texto, len(CATEGORIAS_NUEVO))
+            categoria = CATEGORIAS_NUEVO[k] if k is not None else next(
+                (c for c in CATEGORIAS_NUEVO if normalizar(texto) == c), None)
+            if categoria is None:
+                return None
+            nuevo.update(categoria=categoria, unidad=_unidad_nuevo(categoria, insumo.get("unidad")))
+            return n
+        if m.group(2) == "unidad":
+            k = elegido(texto, len(UNIDADES_NUEVO))
+            t = normalizar(texto)
+            unidad = UNIDADES_NUEVO[k][0] if k is not None else "l" if re.fullmatch(r"(en )?(litros?|l)", t) \
+                else "kg" if re.fullmatch(r"(en )?(kilos?|kg|kilogramos?)", t) else None
+            if unidad is None:
+                return None
+            nuevo["unidad"] = unidad
+            return n
+        kg = numero_suelto(texto, r"\b(?:kg|kilos?|la bolsa|bolsa|de|trae|son)\b")
+        if kg is None:
+            return None
+        nuevo["kg_por_bolsa"] = a_texto(kg)
+        return n
 
     # Revisión ----------------------------------------------------------------------------------------------------
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
         revision = (self._resolver_lote(conn, datos) or self._resolver_tipo(conn, datos)
                     or self._faltantes(datos) or self._resolver_insumos(conn, datos)
-                    or self._resolver_cultivo(conn, datos))
+                    or self._resolver_cultivo(conn, datos) or self._resolver_nuevos(conn, datos))
         if revision is not None:
             return revision
         try:
-            preparado = self._preparar(datos, hoy)
             resultado = []
-            with conn.transaction() as punto:      # se prueba y se deshace (también el cierre del lote)
+            # Se prueba y se deshace: los productos nuevos, el cierre del lote y la labor.
+            with conn.transaction() as punto:
+                preparado = self._preparar(datos, hoy, self._crear_nuevos(conn, datos))
                 cerrado = self._cerrar_si_hace_falta(conn, datos, hoy)
                 resultado.append((op.revisar_labor(conn, preparado), cerrado))
                 raise psycopg.Rollback(punto)
         except ErrorValidacion as e:
             return self._revision_del_error(datos, e)
         r, cerrado = resultado[0]
-        return Revision(avisos=r.avisos, detalle=self._detalle(r.labor, cerrado, datos))
+        return Revision(avisos=r.avisos, detalle=self._detalle(r.labor, cerrado, datos, ve_costos(conn)))
 
     def pregunta(self, datos: dict, revision: Revision) -> str:
         falta = revision.falta
@@ -266,13 +322,25 @@ class Labor:
         elif falta == "bloqueo":
             texto = "Corregí el dato o cancelá la carga."
         else:
-            m = re.fullmatch(r"insumo\.(\d+)(\.dosis)?", falta or "")
+            m = re.fullmatch(r"insumo\.(\d+)(?:\.(dosis|categoria|unidad|kg))?", falta or "")
             insumo = datos["insumos"][int(m.group(1))] if m else {}
-            if m and m.group(2):
-                texto = f"¿Cuánto {insumo['nombre']} se usó? Decime la dosis por ha o el total."
+            que = m.group(2) if m else None
+            nombre = insumo.get("nombre") or (insumo.get("nuevo") or {}).get("nombre") or insumo.get("producto_dicho")
+            if que == "dosis":
+                texto = f"¿Cuánto {nombre} se usó? Decime la dosis por ha o el total."
+            elif que == "categoria":
+                texto = (f"«{nombre}» no está entre tus productos ni en el catálogo: lo agrego como nuevo. ¿Qué es?\n"
+                         + "\n".join(f"{k}. {c.capitalize()}" for k, c in enumerate(CATEGORIAS_NUEVO, 1)))
+            elif que == "unidad":
+                texto = f"¿«{nombre}» se mide en litros o en kilos?\n" + "\n".join(
+                    f"{k}. {t}" for k, (_, t) in enumerate(UNIDADES_NUEVO, 1))
+            elif que == "kg":
+                texto = f"¿Cuántos kg trae la bolsa de «{nombre}»?"
             elif insumo.get("opciones"):
+                lineas = [self._opcion(o) for o in insumo["opciones"]] + ([NINGUNO] if insumo.get("ofrecer_nuevo")
+                                                                         else [])
                 texto = f"«{insumo['producto_dicho']}»: ¿cuál?\n" + "\n".join(
-                    f"{k}. {self._opcion(o)}" for k, o in enumerate(insumo["opciones"], 1))
+                    f"{k}. {o}" for k, o in enumerate(lineas, 1))
             else:
                 texto = "Decime el nombre del producto como figura en el envase, o cancelá la carga."
         return f"{revision.error} {texto}" if revision.error else texto
@@ -282,7 +350,8 @@ class Labor:
         return "\n".join(lineas + ["¿La cargo?"])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
-        preparado = self._preparar(datos, hoy)
+        """Todo en la transacción del Sí: los productos nuevos (RB-28), el cierre del lote (RN-02) y la labor."""
+        preparado = self._preparar(datos, hoy, self._crear_nuevos(conn, datos))
         self._cerrar_si_hace_falta(conn, datos, hoy)
         return op.guardar_labor(conn, preparado).labor.id
 
@@ -368,7 +437,7 @@ class Labor:
 
     def _resolver_insumos(self, conn, datos: dict) -> Revision | None:
         for n, insumo in enumerate(datos["insumos"]):
-            if insumo.get("producto_id") or insumo.get("catalogo_id"):
+            if insumo.get("producto_id") or insumo.get("catalogo_id") or insumo.get("nuevo"):
                 pass
             elif insumo.get("opciones"):
                 return Revision(falta=f"insumo.{n}")
@@ -378,11 +447,12 @@ class Labor:
                 if len(encontrados) == 1 or len(exactos) == 1:        # RB-26: una sola coincidencia, directo
                     self._elegir_producto(insumo, self._como_opcion(exactos[0] if exactos else encontrados[0]))
                 elif encontrados:
+                    # RB-26: varios con ese nombre. RB-28: si ninguno es exacto, también "Ninguno, crearlo nuevo".
                     insumo["opciones"] = [self._como_opcion(e) for e in encontrados[:RESULTADOS]]
+                    insumo["ofrecer_nuevo"] = not exactos
                     return Revision(falta=f"insumo.{n}")
-                else:
-                    return Revision(falta=f"insumo.{n}", error=f"No encontré «{insumo['producto_dicho']}» entre "
-                                                               "tus productos ni en el catálogo.")
+                else:                                                # RB-28: no está en ningún lado, se crea
+                    insumo["nuevo"] = self._nuevo(insumo)
             if insumo.get("dosis_ha") is None and insumo.get("cantidad") is None:
                 return Revision(falta=f"insumo.{n}.dosis")
         return None
@@ -408,6 +478,60 @@ class Labor:
         return None
 
     @staticmethod
+    def _nuevo(insumo: dict) -> dict:
+        """RB-28: el producto nuevo con lo que se deduce de lo dicho; lo que falte se pregunta."""
+        dicho = " ".join(insumo["producto_dicho"].split())
+        categoria = insumo.get("categoria")
+        return {"nombre": dicho[:1].upper() + dicho[1:], "categoria": categoria,
+                "unidad": _unidad_nuevo(categoria, insumo.get("unidad")), "kg_por_bolsa": insumo.get("kg_por_bolsa"),
+                "kg_tipico": False}
+
+    def _resolver_nuevos(self, conn, datos: dict) -> Revision | None:
+        """Lo que hace falta para crear cada producto nuevo: categoría, unidad y, en semillas, cultivo y kg por bolsa.
+        Las semillas van en una siembra de su cultivo (RN-36): toman el de la siembra."""
+        for n, insumo in enumerate(datos["insumos"]):
+            nuevo = insumo.get("nuevo")
+            if nuevo is None:
+                continue
+            if nuevo.get("categoria") is None:
+                return Revision(falta=f"insumo.{n}.categoria")
+            if nuevo.get("unidad") is None:
+                return Revision(falta=f"insumo.{n}.unidad")
+            if nuevo["categoria"] != "semilla":
+                continue
+            if datos["tipo"] != "siembra":
+                return Revision(falta="bloqueo", error=f"La semilla {nuevo['nombre']} solo se usa en una siembra.")
+            nuevo["cultivo_id"] = datos["cultivo_id"]
+            if nuevo.get("kg_por_bolsa") is None:
+                # El peso más común entre las semillas de ese cultivo en el catálogo; si no hay, se pregunta.
+                fila = conn.execute(
+                    "select kg_por_bolsa from catalogo_producto where activo and categoria = 'semilla' "
+                    "and cultivo_id = %s and kg_por_bolsa is not null "
+                    "group by kg_por_bolsa order by count(*) desc, kg_por_bolsa limit 1",
+                    (datos["cultivo_id"],)).fetchone()
+                if fila is None:
+                    return Revision(falta=f"insumo.{n}.kg")
+                nuevo["kg_por_bolsa"], nuevo["kg_tipico"] = format(fila[0], "f"), True
+        return None
+
+    @staticmethod
+    def _crear_nuevos(conn, datos: dict) -> dict[int, UUID]:
+        """Crea los productos nuevos, sin precio: quedan pendientes para el dueño (RN-30, RB-19). Devuelve sus ids
+        por número de insumo. Va en la misma transacción que la labor (RB-28)."""
+        ids = {}
+        for n, insumo in enumerate(datos["insumos"]):
+            nuevo = insumo.get("nuevo")
+            if nuevo is None:
+                continue
+            try:
+                ids[n] = crear_producto(conn, nombre=nuevo["nombre"], categoria=nuevo["categoria"],
+                                        unidad=nuevo["unidad"], cultivo_id=_uuid(nuevo.get("cultivo_id")),
+                                        kg_por_bolsa=nuevo.get("kg_por_bolsa"))
+            except ErrorValidacion as e:
+                raise ErrorValidacion(f"{nuevo['nombre']}: {e}", "bloqueo") from None
+        return ids
+
+    @staticmethod
     def _como_opcion(e) -> dict:
         return {"producto_id": str(e.producto_id) if e.producto_id else None,
                 "catalogo_id": str(e.catalogo_id) if e.catalogo_id else None, "nombre": e.nombre,
@@ -417,7 +541,8 @@ class Labor:
     @staticmethod
     def _elegir_producto(insumo: dict, opcion: dict) -> None:
         insumo.update(producto_id=opcion["producto_id"], catalogo_id=opcion["catalogo_id"], nombre=opcion["nombre"],
-                      unidad_producto=opcion["unidad"], cultivo_id=opcion["cultivo_id"], opciones=None)
+                      unidad_producto=opcion["unidad"], cultivo_id=opcion["cultivo_id"],
+                      precio_usd=opcion.get("precio_usd"), opciones=None, ofrecer_nuevo=False)
 
     @staticmethod
     def _opcion(o: dict) -> str:
@@ -434,16 +559,18 @@ class Labor:
         return f"pulverizacion_{datos.get('equipo') or 'mosquito'}" if datos["tipo"] == "pulverizacion" \
             else datos["tipo"]
 
-    def _preparar(self, datos: dict, hoy: date) -> op.DatosLabor:
+    def _preparar(self, datos: dict, hoy: date, nuevos: dict[int, UUID]) -> op.DatosLabor:
+        """`nuevos`: los ids de los productos recién creados, por número de insumo."""
         insumos = []
         for n, i in enumerate(datos["insumos"]):
-            unidad = i.get("unidad") or i.get("unidad_producto")
+            unidad = i.get("unidad") or i.get("unidad_producto") or (i.get("nuevo") or {}).get("unidad")
             dosis, cantidad = i.get("dosis_ha"), i.get("cantidad")
             if unidad in _CONVERSION:            # 800 cc son 0,8 l; 500 g son 0,5 kg
                 unidad, factor = _CONVERSION[unidad]
                 dosis = None if dosis is None else format(Decimal(dosis) * factor, "f")
                 cantidad = None if cantidad is None else format(Decimal(cantidad) * factor, "f")
-            insumos.append(op.preparar_insumo(n, _uuid(i.get("producto_id")), _uuid(i.get("catalogo_id")), unidad,
+            producto = nuevos.get(n) or _uuid(i.get("producto_id"))
+            insumos.append(op.preparar_insumo(n, producto, None if producto else _uuid(i.get("catalogo_id")), unidad,
                                               dosis, cantidad))
         temporales = None
         if datos.get("temporales"):
@@ -529,13 +656,26 @@ class Labor:
         return lineas
 
     @staticmethod
-    def _detalle(labor: op.Labor, cerrado: str | None, datos: dict) -> list[str]:
-        """Cómo queda, según la base: insumos con dosis y total (RN-13), ciclo y, para quien ve costos, el costo."""
+    def _detalle(labor: op.Labor, cerrado: str | None, datos: dict, costos: bool) -> list[str]:
+        """Cómo queda, según la base: insumos con dosis y total (RN-13) y cómo queda guardado un producto que se
+        agrega (RB-19, RB-28), ciclo y, para quien ve costos, el costo."""
         lineas = []
-        for i in labor.insumos:
+        for i, dicho in zip(labor.insumos, datos["insumos"], strict=True):   # en el mismo orden en que se cargan
             total = f"{fmt_numero(i.cantidad_producto)} {_UNIDAD.get(i.unidad_producto, i.unidad_producto)}"
-            lineas.append(f"- {i.producto}: {fmt_numero(i.dosis_ha, 4)} {_UNIDAD.get(i.unidad, i.unidad)}/ha "
-                          f"({total} en total).")
+            linea = (f"- {i.producto}: {fmt_numero(i.dosis_ha, 4)} {_UNIDAD.get(i.unidad, i.unidad)}/ha "
+                     f"({total} en total).")
+            nuevo = dicho.get("nuevo")
+            if nuevo:
+                tipico = f", el peso típico de {datos['cultivo_nombre']}" if nuevo.get("kg_tipico") else ""
+                como = (f"semilla de {datos['cultivo_nombre']}, en bolsas de {fmt_numero(nuevo['kg_por_bolsa'])} "
+                        f"kg{tipico}" if nuevo["categoria"] == "semilla"
+                        else f"{nuevo['categoria']}, en {'litros' if nuevo['unidad'] == 'l' else 'kilos'}")
+                linea += f" Producto nuevo: {como}, sin precio (queda pendiente para el dueño)."
+            elif dicho.get("catalogo_id") and not dicho.get("producto_id"):
+                precio = (f" a US$ {fmt_numero(dicho['precio_usd'])} por {_POR.get(i.unidad_producto)}"
+                          if costos and dicho.get("precio_usd") is not None else "")
+                linea += f" Lo agrego del catálogo{precio}."
+            lineas.append(linea)
         if cerrado:
             lineas.append(f"Antes cierro el ciclo de {cerrado}, el "
                           f"{formatear_fecha(date.fromisoformat(datos['fecha']))}.")

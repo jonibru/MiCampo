@@ -134,6 +134,9 @@ _INSUMO = _objeto({
     "dosis_ha": _NUMERO,
     "cantidad": _NUMERO,
     "unidad": {"anyOf": [{"type": "string", "enum": ["l", "cc", "kg", "g", "bolsa", "semilla"]}, {"type": "null"}]},
+    "categoria": {"anyOf": [{"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
+                                                       "fertilizante", "semilla", "otro"]}, {"type": "null"}]},
+    "kg_por_bolsa": _NUMERO,
 })
 
 EXTRACTORES["labor"] = (
@@ -161,7 +164,9 @@ rioplatense.
   persona) y su moneda. null si no hay temporales.
 - insumos: cada producto usado, con producto (el nombre como lo dice, con la concentración si la dice:
   "glifosato 66"), y la dosis por hectárea (dosis_ha) o la cantidad total usada (cantidad), una de las dos, y la
-  unidad (l, cc, kg, g, bolsa o semilla para semillas por ha). Lista vacía si no se nombra ningún producto.
+  unidad (l, cc, kg, g, bolsa o semilla para semillas por ha). Además, la categoría del producto si se dice o si el
+  nombre la deja clara ("glifosato" es herbicida, "urea" es fertilizante, la semilla de una siembra es semilla), o
+  null; y en semillas, los kg por bolsa si se dicen. Lista vacía si no se nombra ningún producto.
 - insumos_quitar: solo en una corrección, los productos que la persona dice que no se usaron. Lista vacía si no.""" +
     _FECHA + _NUMEROS + _CORRECCION + """
 En una corrección, en insumos va solo el producto que cambia, con lo que cambia.""",

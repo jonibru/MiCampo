@@ -12,7 +12,8 @@
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia", "datos": {...}, "estado": "pendiente" | "ejecutada" | "cancelada",
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible", "datos": {...},
+                 "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
      "espera": "confirmacion" | "dato" | "correccion",
