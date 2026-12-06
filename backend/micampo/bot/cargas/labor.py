@@ -16,13 +16,13 @@ en el catálogo, los productos). Si hay varios posibles, se manda la lista numer
 (RB-26); la elección queda en el borrador y se ve en la confirmación. Un producto del catálogo se agrega al
 establecimiento al cargar (RB-19). Uno que no está en ningún lado se crea en la misma carga (RB-28, HU-13): la
 categoría y la unidad salen de lo dicho (si no, se preguntan con una lista), la semilla toma el cultivo de la siembra y
-el peso por bolsa más común de ese cultivo en el catálogo (si no hay, se pregunta), y queda sin precio, pendiente para
+el peso por bolsa más común de ese cultivo en el catálogo (sin preguntarlo), y queda sin precio, pendiente para
 el dueño (RN-30). Si hay parecidos pero ninguno exacto, la lista suma "Ninguno, crearlo nuevo".
 
 Datos del borrador (números como texto, ids como texto):
     {"lote_dicho", "campo_dicho", "lote_id", "lote_nombre", "lote_ha", "opciones_lote": [{"id", "nombre"}] | None,
      "tipo": "siembra" | "pulverizacion" | ..., "equipo": "mosquito" | "dron" | "avion" | None, "tipo_nombre",
-     "fecha", "fecha_dicha", "ha", "cultivo_dicho", "cultivo_id", "cultivo_nombre",
+     "fecha", "fecha_dicha", "ha", "todo_el_lote": bool, "cultivo_dicho", "cultivo_id", "cultivo_nombre",
      "contratado": bool | None (None: no se dijo), "personal_propio": bool | None, "descripcion",
      "costo": {"importe", "por": "ha" | "total", "moneda"} | None,
      "temporales": {"personas", "dias", "pago_dia", "moneda"} | None,
@@ -63,6 +63,11 @@ UNIDADES_NUEVO = (("l", "Litros"), ("kg", "Kilos"))
 NINGUNO = "Ninguno, crearlo nuevo"
 _UNIDAD = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades", "semilla": "semillas"}
 _POR = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}
+# "todo", "todo el lote", "el lote entero" como respuesta a las ha: las ha limpias del lote.
+_TODO_EL_LOTE = re.compile(
+    r"(?:(?:fue|fueron|se hizo|se hicieron|en)\s+)?(?:todo|toda|todas|todos|completo|entero)"
+    r"(?:\s+(?:el|la)\s+(?:lote|potrero))?(?:\s+(?:entero|completo))?"
+    r"|(?:el\s+)?(?:lote|potrero)\s+(?:entero|completo)")
 _HA = r"\b(?:ha|has|hectareas?|hectarea|son|fueron|de|en)\b"
 
 
@@ -146,6 +151,7 @@ class Labor:
             "tipo_nombre": None,
             "fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
             "ha": a_texto(extraido.get("ha")),
+            "todo_el_lote": extraido.get("todo_el_lote") is True and a_texto(extraido.get("ha")) is None,
             "cultivo_dicho": extraido.get("cultivo"), "cultivo_id": None, "cultivo_nombre": None,
             "contratado": _bool(extraido.get("contratado")),
             "personal_propio": _bool(extraido.get("personal_propio")),
@@ -161,6 +167,8 @@ class Labor:
             n["lote_dicho"] = extraido.get("lote") or n.get("lote_dicho")
             n["campo_dicho"] = extraido.get("campo")
             n.update(lote_id=None, lote_nombre=None, lote_ha=None, opciones_lote=None, cerrar_lote=None)
+            if n.get("todo_el_lote"):
+                n["ha"] = None                  # eran las ha del otro lote: se toman las del nuevo
         if extraido.get("tipo") in TIPOS:
             n["tipo"] = extraido["tipo"]
         if extraido.get("equipo") in EQUIPOS:
@@ -169,7 +177,9 @@ class Labor:
             fecha = resolver_fecha(extraido["fecha_dicha"], referencia)
             n["fecha_dicha"], n["fecha"] = extraido["fecha_dicha"], fecha.isoformat() if fecha else None
         if a_texto(extraido.get("ha")) is not None:
-            n["ha"] = a_texto(extraido["ha"])
+            n["ha"], n["todo_el_lote"] = a_texto(extraido["ha"]), False
+        elif extraido.get("todo_el_lote") is True:
+            n["ha"], n["todo_el_lote"] = None, True
         if extraido.get("cultivo"):
             n.update(cultivo_dicho=extraido["cultivo"], cultivo_id=None, cultivo_nombre=None)
         for clave in ("contratado", "personal_propio"):
@@ -220,6 +230,8 @@ class Labor:
             fecha = resolver_fecha(texto, referencia) if texto.strip() else None
             return {**n, "fecha": fecha.isoformat(), "fecha_dicha": texto.strip()} if fecha else None
         if campo == "ha":
+            if _TODO_EL_LOTE.fullmatch(normalizar(texto)) and datos.get("lote_ha"):
+                return {**n, "ha": datos["lote_ha"], "todo_el_lote": True}
             ha = numero_suelto(texto, _HA)
             return {**n, "ha": a_texto(ha)} if ha is not None else None
         if campo == "cultivo" and len(texto.split()) <= 3:
@@ -229,7 +241,7 @@ class Labor:
             return {**n, campo: respuesta} if respuesta is not None else None
         if campo == "descripcion" and texto.strip():
             return {**n, "descripcion": texto.strip()}
-        m = re.fullmatch(r"insumo\.(\d+)(?:\.(categoria|unidad|kg))?", campo)
+        m = re.fullmatch(r"insumo\.(\d+)(?:\.(categoria|unidad))?", campo)
         if not m:
             return None
         insumo = n["insumos"][int(m.group(1))]
@@ -254,19 +266,13 @@ class Labor:
                 return None
             nuevo.update(categoria=categoria, unidad=_unidad_nuevo(categoria, insumo.get("unidad")))
             return n
-        if m.group(2) == "unidad":
-            k = elegido(texto, len(UNIDADES_NUEVO))
-            t = normalizar(texto)
-            unidad = UNIDADES_NUEVO[k][0] if k is not None else "l" if re.fullmatch(r"(en )?(litros?|l)", t) \
-                else "kg" if re.fullmatch(r"(en )?(kilos?|kg|kilogramos?)", t) else None
-            if unidad is None:
-                return None
-            nuevo["unidad"] = unidad
-            return n
-        kg = numero_suelto(texto, r"\b(?:kg|kilos?|la bolsa|bolsa|de|trae|son)\b")
-        if kg is None:
+        k = elegido(texto, len(UNIDADES_NUEVO))
+        t = normalizar(texto)
+        unidad = UNIDADES_NUEVO[k][0] if k is not None else "l" if re.fullmatch(r"(en )?(litros?|l)", t) \
+            else "kg" if re.fullmatch(r"(en )?(kilos?|kg|kilogramos?)", t) else None
+        if unidad is None:
             return None
-        nuevo["kg_por_bolsa"] = a_texto(kg)
+        nuevo["unidad"] = unidad
         return n
 
     # Revisión ----------------------------------------------------------------------------------------------------
@@ -304,9 +310,9 @@ class Labor:
         elif falta == "fecha":
             texto = "¿Qué día fue la labor? (por ejemplo: hoy, ayer, el martes o 2/12)"
         elif falta == "ha":
-            tiene = (f" ({datos['lote_nombre']} tiene {fmt_numero(datos['lote_ha'])} ha limpias)"
-                     if datos.get("lote_ha") else "")
-            texto = f"¿Cuántas ha se trabajaron{tiene}?"
+            texto = "¿Cuántas ha se trabajaron?" + (
+                f" {datos['lote_nombre']} tiene {fmt_numero(datos['lote_ha'])} ha limpias: si fue todo, decime «todo»."
+                if datos.get("lote_ha") else "")
         elif falta == "cultivo":
             texto = "¿Qué cultivo sembraste?"
         elif falta == "descripcion":
@@ -322,7 +328,7 @@ class Labor:
         elif falta == "bloqueo":
             texto = "Corregí el dato o cancelá la carga."
         else:
-            m = re.fullmatch(r"insumo\.(\d+)(?:\.(dosis|categoria|unidad|kg))?", falta or "")
+            m = re.fullmatch(r"insumo\.(\d+)(?:\.(dosis|categoria|unidad))?", falta or "")
             insumo = datos["insumos"][int(m.group(1))] if m else {}
             que = m.group(2) if m else None
             nombre = insumo.get("nombre") or (insumo.get("nuevo") or {}).get("nombre") or insumo.get("producto_dicho")
@@ -334,8 +340,6 @@ class Labor:
             elif que == "unidad":
                 texto = f"¿«{nombre}» se mide en litros o en kilos?\n" + "\n".join(
                     f"{k}. {t}" for k, (_, t) in enumerate(UNIDADES_NUEVO, 1))
-            elif que == "kg":
-                texto = f"¿Cuántos kg trae la bolsa de «{nombre}»?"
             elif insumo.get("opciones"):
                 lineas = [self._opcion(o) for o in insumo["opciones"]] + ([NINGUNO] if insumo.get("ofrecer_nuevo")
                                                                          else [])
@@ -429,6 +433,8 @@ class Labor:
         if datos.get("fecha") is None:
             error = f"No entendí la fecha «{datos['fecha_dicha']}»." if datos.get("fecha_dicha") else None
             return Revision(falta="fecha", error=error)
+        if datos.get("ha") is None and datos.get("todo_el_lote") and datos.get("lote_ha"):
+            datos["ha"] = datos["lote_ha"]       # "todo el lote": las ha limpias de su ciclo
         if datos.get("ha") is None:
             return Revision(falta="ha")
         if datos["tipo"] == "otra" and not (datos.get("descripcion") or "").strip():
@@ -488,7 +494,8 @@ class Labor:
 
     def _resolver_nuevos(self, conn, datos: dict) -> Revision | None:
         """Lo que hace falta para crear cada producto nuevo: categoría, unidad y, en semillas, cultivo y kg por bolsa.
-        Las semillas van en una siembra de su cultivo (RN-36): toman el de la siembra."""
+        Las semillas van en una siembra de su cultivo (RN-36): toman el de la siembra. El kg por bolsa, si no se
+        dice, es el peso típico del cultivo en el catálogo, sin preguntar (decisión del 6/12/2026)."""
         for n, insumo in enumerate(datos["insumos"]):
             nuevo = insumo.get("nuevo")
             if nuevo is None:
@@ -503,14 +510,15 @@ class Labor:
                 return Revision(falta="bloqueo", error=f"La semilla {nuevo['nombre']} solo se usa en una siembra.")
             nuevo["cultivo_id"] = datos["cultivo_id"]
             if nuevo.get("kg_por_bolsa") is None:
-                # El peso más común entre las semillas de ese cultivo en el catálogo; si no hay, se pregunta.
+                # El peso más común entre las semillas de ese cultivo en el catálogo.
                 fila = conn.execute(
                     "select kg_por_bolsa from catalogo_producto where activo and categoria = 'semilla' "
                     "and cultivo_id = %s and kg_por_bolsa is not null "
                     "group by kg_por_bolsa order by count(*) desc, kg_por_bolsa limit 1",
                     (datos["cultivo_id"],)).fetchone()
-                if fila is None:
-                    return Revision(falta=f"insumo.{n}.kg")
+                if fila is None:             # falta el dato en el catálogo (lo carga el administrador)
+                    return Revision(falta="bloqueo", error=f"El catálogo no tiene el peso típico de la bolsa de "
+                                                           f"{datos['cultivo_nombre']}.")
                 nuevo["kg_por_bolsa"], nuevo["kg_tipico"] = format(fila[0], "f"), True
         return None
 

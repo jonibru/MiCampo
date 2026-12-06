@@ -5,7 +5,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 """
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-06.1"
+VERSION_PROMPT = "2026-12-06.2"
 
 CLASIFICADOR = """\
 Sos el clasificador de mensajes de Mi Campo, un sistema de gestión agropecuaria de Argentina. Te llega un mensaje
@@ -153,6 +153,8 @@ rioplatense.
   mano" es carpida.
 - equipo: solo en pulverizacion, y solo si se dice: mosquito, dron o avion. null si no se dice.
 - ha: las hectáreas trabajadas. null si no se dicen.
+- todo_el_lote: true si dice que se trabajó todo el lote ("todo el lote", "el lote entero") sin decir las ha;
+  false si no.
 - cultivo: en una siembra, lo que se sembró ("soja", "maíz"). null si no se dice.
 - contratado: true si dice que el servicio fue contratado ("vino el contratista", "contraté", "lo hizo Pérez");
   false si dice que lo hicieron con equipo propio; null si no dice nada de eso.
@@ -176,7 +178,7 @@ En una corrección, en insumos va solo el producto que cambia, con lo que cambia
                                                         "disco", "rastra_cadena", "rolo_picador", "carpida",
                                                         "otra"]}, {"type": "null"}]},
         "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron", "avion"]}, {"type": "null"}]},
-        "fecha_dicha": _TEXTO, "ha": _NUMERO, "cultivo": _TEXTO,
+        "fecha_dicha": _TEXTO, "ha": _NUMERO, "todo_el_lote": {"type": "boolean"}, "cultivo": _TEXTO,
         "contratado": {"type": ["boolean", "null"]}, "personal_propio": {"type": ["boolean", "null"]},
         "descripcion": _TEXTO,
         "costo": {"anyOf": [_objeto({"importe": {"type": "number"},

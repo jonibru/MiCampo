@@ -143,7 +143,7 @@ def test_hu04_el_mismo_mensaje_dos_veces_genera_una_sola_labor(worker, canal, ad
 def test_pregunta_las_ha_y_las_toma_sin_el_modelo(worker, canal, admin, enviar, est, modelo):
     modelo.extracciones["pasé el disco en el lote 1"] = extraccion(lote="lote 1", tipo="disco")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "pasé el disco en el lote 1")
-    assert r.texto == "¿Cuántas ha se trabajaron (Lote 1 tiene 100 ha limpias)?"
+    assert r.texto == "¿Cuántas ha se trabajaron? Lote 1 tiene 100 ha limpias: si fue todo, decime «todo»."
     llamadas = len(modelo.llamadas)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "80 ha")
     assert len(modelo.llamadas) == llamadas                 # respuesta directa, sin el modelo
@@ -253,7 +253,7 @@ def test_rb19_producto_del_catalogo_se_usa_y_se_agrega_al_cargar(worker, canal, 
 def test_rn34_mas_ha_que_las_limpias_se_vuelve_a_preguntar(worker, canal, admin, enviar, est, modelo):
     modelo.extracciones["disco en el lote 1, 150 ha"] = extraccion(lote="lote 1", tipo="disco", ha=150)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "disco en el lote 1, 150 ha")
-    assert r.texto.endswith("¿Cuántas ha se trabajaron (Lote 1 tiene 100 ha limpias)?")
+    assert r.texto.endswith("¿Cuántas ha se trabajaron? Lote 1 tiene 100 ha limpias: si fue todo, decime «todo».")
     assert "150" in r.texto
     r = conversar(worker, canal, enviar, est["tel_dueno"], "100")
     assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha")
@@ -510,14 +510,42 @@ def test_rb28_semilla_nueva_toma_el_cultivo_y_el_peso_tipico_del_catalogo(worker
     assert producto_creado(admin, est, "Zqfibra") == ("semilla", "bolsa", None, algodon, Decimal("25.00"))
 
 
-def test_rb28_semilla_nueva_sin_peso_tipico_pregunta_los_kg(worker, canal, admin, enviar, est, modelo):
+def test_rb28_semilla_nueva_no_pregunta_los_kg_por_bolsa(worker, canal, admin, enviar, est, modelo):
+    """Decisión del 6/12/2026: el peso por bolsa sale del catálogo y no se pregunta (gasta mensajes). Si el catálogo
+    no tiene el del cultivo, se avisa; se puede corregir diciendo el peso."""
     texto = "sembré cebada en el lote 1, 50 ha, 100 kilos por ha de zqcervecera"
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", cultivo="cebada", ha=50, insumos=[
         {"producto": "zqcervecera", "dosis_ha": 100, "unidad": "kg", "categoria": "semilla"}])
+    modelo.extracciones["la bolsa trae 50 kg"] = extraccion(insumos=[{"producto": "zqcervecera",
+                                                                       "kg_por_bolsa": 50}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto == "¿Cuántos kg trae la bolsa de «Zqcervecera»?"
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "50 kg")
+    assert r.texto == ("El catálogo no tiene el peso típico de la bolsa de Cebada. Corregí el dato o cancelá la "
+                       "carga.")
+    assert "¿Cuántos kg" not in r.texto
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "la bolsa trae 50 kg")
     assert "(100 bolsas en total). Producto nuevo: semilla de Cebada, en bolsas de 50 kg, sin precio" in r.texto
+
+
+def test_todo_el_lote_como_respuesta_a_las_ha(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["pasé el rolo en el lote 1"] = extraccion(lote="lote 1", tipo="rolo_picador")
+    conversar(worker, canal, enviar, est["tel_dueno"], "pasé el rolo en el lote 1")
+    llamadas = len(modelo.llamadas)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "todo el lote")
+    assert len(modelo.llamadas) == llamadas                 # sin el modelo
+    assert r.texto.startswith("Labor: Rolo picador en Lote 1, 100 ha, el jueves 3/12/2026.")
+
+
+def test_todo_el_lote_dicho_en_el_mensaje_toma_las_ha_limpias(worker, canal, admin, enviar, est, modelo):
+    """Toma las ha limpias del lote elegido; si se corrige el lote, las del nuevo."""
+    admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) values (%s, %s, 'Lote 2', 80)",
+                  (est["est"], est["campo"]))
+    modelo.extracciones["pasé el disco en todo el lote 1"] = extraccion(lote="lote 1", tipo="disco",
+                                                                        todo_el_lote=True)
+    modelo.extracciones["era el lote 2"] = extraccion(lote="lote 2")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "pasé el disco en todo el lote 1")
+    assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha,")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "era el lote 2")
+    assert r.texto.startswith("Labor: Disco en Lote 2, 80 ha,")
 
 
 def test_rb19_el_catalogo_se_avisa_con_precio_solo_a_quien_ve_costos(worker, canal, admin, enviar, est, modelo):
