@@ -103,7 +103,7 @@ def test_corregir_pregunta_solo_el_dato_y_vuelve_a_confirmar(worker, canal, admi
     worker.procesar_todo()
     enviar(tel, "Corregir")
     worker.procesar_todo()
-    assert canal.ultimo().texto == textos.PEDIR_CORRECCION
+    assert canal.ultimo().texto == "Decime el dato correcto. Por ejemplo: «fueron 25 mm» o «fue ayer»."
     enviar(tel, "fueron 25")
     worker.procesar_todo()
     assert canal.ultimo().texto == "Lluvia: 25 mm el miércoles 2/12/2026.\n¿La cargo?"

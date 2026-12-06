@@ -2,6 +2,9 @@
 
 Los datos del borrador se guardan en mensaje_bot.borrador como JSON (fechas e importes como texto), así el estado
 de la conversación vive en la base y no en la memoria del modelo ni del servidor.
+
+`revisar` puede completar en los datos lo que resuelve contra la base (el id del lote o del producto elegido, las
+opciones de una lista numerada): queda guardado con el borrador y se muestra en la confirmación (RB-26).
 """
 from dataclasses import dataclass, field
 from datetime import date
@@ -17,10 +20,15 @@ class Revision:
     falta: str | None = None          # campo a preguntar
     error: str | None = None          # por qué se pregunta (dato inválido)
     avisos: list[str] = field(default_factory=list)
+    detalle: list[str] = field(default_factory=list)   # lo calculado para la confirmación (ciclo, costo según rol)
 
 
 class TipoCarga(Protocol):
     tipo: str
+    nombre: str                       # para "Listo, cargué la lluvia"
+    titulo: str                       # para "La carga anterior (lluvia: ...) se venció"
+    ejemplo_correccion: str           # "«fueron 25 mm» o «fue ayer»"
+    campos_si_no: frozenset[str]      # datos que se preguntan por sí o no: un "Sí" es la respuesta, no confirma
 
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict: ...
 
@@ -36,7 +44,7 @@ class TipoCarga(Protocol):
 
     def pregunta(self, datos: dict, revision: Revision) -> str: ...
 
-    def confirmacion(self, datos: dict, avisos: list[str]) -> str: ...
+    def confirmacion(self, datos: dict, revision: Revision) -> str: ...
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID: ...
 

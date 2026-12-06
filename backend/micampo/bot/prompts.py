@@ -5,7 +5,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 """
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-04.2"
+VERSION_PROMPT = "2026-12-06.1"
 
 CLASIFICADOR = """\
 Sos el clasificador de mensajes de Mi Campo, un sistema de gestión agropecuaria de Argentina. Te llega un mensaje
@@ -14,7 +14,7 @@ de WhatsApp de un productor o de su encargado (escrito o transcripto de un audio
 Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
-    un lote, una cosecha, un envío de grano, una venta de grano).
+    un lote, una compra de gasoil, una cosecha, un envío de grano, una venta de grano).
   - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, ventas).
   - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron.
@@ -25,6 +25,7 @@ Tipos de carga:
 - lluvia: cuánto llovió (mm).
 - compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, repuestos).
 - labor: trabajo en un lote (siembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra).
+- combustible: compra o descarga de gasoil ("trajeron 5000 litros de gasoil"). No es una compra de productos.
 - cosecha: kilos cosechados de un lote.
 - envio: grano mandado del bolsón a un acopio.
 - venta: venta de grano.
@@ -109,3 +110,89 @@ Extraé los datos de una lluvia de un mensaje de WhatsApp en español rioplatens
         },
     ),
 }
+
+_FECHA = """
+- fecha_dicha: las palabras con que la persona dice el día, copiadas tal cual ("ayer", "el martes", "el 3",
+  "el 2/12"). null si no dice el día. No calcules ni conviertas fechas."""
+
+_NUMEROS = """
+Los números van como número: "cinco mil" es 5000, "dos mil cincuenta" es 2050, "5.000" es 5000 y "12,5" es 12.5.
+Lo que no se dice va en null: no inventes datos ni completes con valores típicos."""
+
+_MONEDA = {"anyOf": [{"type": "string", "enum": ["ARS", "USD"]}, {"type": "null"}]}
+_NUMERO = {"type": ["number", "null"]}
+_TEXTO = {"type": ["string", "null"]}
+
+
+def _objeto(propiedades: dict) -> dict:
+    return {"type": "object", "properties": propiedades, "required": list(propiedades),
+            "additionalProperties": False}
+
+
+_INSUMO = _objeto({
+    "producto": {"type": "string"},
+    "dosis_ha": _NUMERO,
+    "cantidad": _NUMERO,
+    "unidad": {"anyOf": [{"type": "string", "enum": ["l", "cc", "kg", "g", "bolsa", "semilla"]}, {"type": "null"}]},
+})
+
+EXTRACTORES["labor"] = (
+    """\
+Extraé los datos de una labor hecha en un lote (un trabajo de campo), de un mensaje de WhatsApp en español
+rioplatense.
+
+- lote: el lote como lo nombra la persona, sin el campo ("lote 4", "el bajo", "la 7"). Los números, en cifras.
+  null si no lo dice.
+- campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
+- tipo: siembra, pulverizacion, fertilizacion, carpidor (implemento), disco, rastra_cadena, rolo_picador,
+  carpida (carpida manual, a mano, con temporales o con la gente) u otra (cualquier otro trabajo). null si no se
+  entiende cuál. "Fumigué", "pulvericé", "aplicamos" son pulverizacion. "Pasé el carpidor" es carpidor; "carpimos a
+  mano" es carpida.
+- equipo: solo en pulverizacion, y solo si se dice: mosquito, dron o avion. null si no se dice.
+- ha: las hectáreas trabajadas. null si no se dicen.
+- cultivo: en una siembra, lo que se sembró ("soja", "maíz"). null si no se dice.
+- contratado: true si dice que el servicio fue contratado ("vino el contratista", "contraté", "lo hizo Pérez");
+  false si dice que lo hicieron con equipo propio; null si no dice nada de eso.
+- personal_propio: en una carpida u otra, true si la hizo la gente propia (empleados, "los muchachos"); null si no.
+- descripcion: en "otra", qué se hizo, en pocas palabras. null en las demás.
+- costo: lo que costó el servicio, si se dice: importe, por ("ha" si es por hectárea, "total" si es el total) y
+  moneda (ARS si dice pesos, USD si dice dólares, null si no dice). null si no se dice ningún costo.
+- temporales: en una carpida u otra con temporales: personas, dias y pago_dia (lo que se paga por día a cada
+  persona) y su moneda. null si no hay temporales.
+- insumos: cada producto usado, con producto (el nombre como lo dice, con la concentración si la dice:
+  "glifosato 66"), y la dosis por hectárea (dosis_ha) o la cantidad total usada (cantidad), una de las dos, y la
+  unidad (l, cc, kg, g, bolsa o semilla para semillas por ha). Lista vacía si no se nombra ningún producto.
+- insumos_quitar: solo en una corrección, los productos que la persona dice que no se usaron. Lista vacía si no.""" +
+    _FECHA + _NUMEROS + _CORRECCION + """
+En una corrección, en insumos va solo el producto que cambia, con lo que cambia.""",
+    _objeto({
+        "lote": _TEXTO, "campo": _TEXTO,
+        "tipo": {"anyOf": [{"type": "string", "enum": ["siembra", "pulverizacion", "fertilizacion", "carpidor",
+                                                        "disco", "rastra_cadena", "rolo_picador", "carpida",
+                                                        "otra"]}, {"type": "null"}]},
+        "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron", "avion"]}, {"type": "null"}]},
+        "fecha_dicha": _TEXTO, "ha": _NUMERO, "cultivo": _TEXTO,
+        "contratado": {"type": ["boolean", "null"]}, "personal_propio": {"type": ["boolean", "null"]},
+        "descripcion": _TEXTO,
+        "costo": {"anyOf": [_objeto({"importe": {"type": "number"},
+                                     "por": {"type": "string", "enum": ["ha", "total"]},
+                                     "moneda": _MONEDA}), {"type": "null"}]},
+        "temporales": {"anyOf": [_objeto({"personas": {"type": ["integer", "null"]}, "dias": _NUMERO,
+                                          "pago_dia": _NUMERO, "moneda": _MONEDA}), {"type": "null"}]},
+        "insumos": {"type": "array", "items": _INSUMO},
+        "insumos_quitar": {"type": "array", "items": {"type": "string"}},
+    }),
+)
+
+EXTRACTORES["combustible"] = (
+    """\
+Extraé los datos de una compra de gasoil de un mensaje de WhatsApp en español rioplatense ("hoy trajeron 5000
+litros de gasoil a 2050 pesos el litro").
+
+- litros: los litros de gasoil. null si no se dicen.
+- precio_litro: el precio por litro, si se dice. null si no.
+- total: el importe total (de la factura), solo si se dice el total y no el precio por litro. null si no.
+- moneda: ARS si dice pesos, USD si dice dólares, null si no dice.""" + _FECHA + _NUMEROS + _CORRECCION,
+    _objeto({"litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA,
+             "fecha_dicha": _TEXTO}),
+)

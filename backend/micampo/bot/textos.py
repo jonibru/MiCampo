@@ -14,7 +14,7 @@ PILOTO_2 = ("Las cosechas, los envíos y las ventas todavía no se pueden cargar
 NO_DISPONIBLE = "Todavía no puedo cargar {que} por acá. Cargalo desde el panel."
 NADA_PENDIENTE = "No tengo ninguna carga esperando confirmación."
 CANCELADO = "Listo, no la cargué."
-PEDIR_CORRECCION = "Decime el dato correcto. Por ejemplo: «fueron 25 mm» o «fue ayer»."
+PEDIR_CORRECCION = "Decime el dato correcto. Por ejemplo: {ejemplo}."
 NO_ENTENDI = "No te entendí. Respondé Sí, Corregir o Cancelar."
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
@@ -22,6 +22,7 @@ ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
 VARIAS_EN_COLA = "Tengo {n} cargas tuyas. La primera:"
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
+                "combustible": "gasoil",
                 "cosecha": "cosechas", "envio": "envíos", "venta": "ventas"}
 
 

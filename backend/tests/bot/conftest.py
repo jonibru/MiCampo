@@ -49,10 +49,12 @@ _MM = re.compile(r"(\d+(?:[.,]\d+)?)")
 
 @dataclass
 class ModeloFalso:
-    """Reglas fijas que imitan al clasificador y al extractor. `clasificaciones` fuerza una respuesta por texto."""
+    """Reglas fijas que imitan al clasificador y al extractor. `clasificaciones` fuerza una respuesta por texto y
+    `extracciones` lo que devuelve el extractor para un texto (labores y gasoil; lo que no esté, todo en null)."""
     version_prompt: str = "prueba"
     version_modelos: str = "falso-1"
     clasificaciones: dict[str, Clasificacion] = field(default_factory=dict)
+    extracciones: dict[str, dict] = field(default_factory=dict)
     llamadas: list[tuple] = field(default_factory=list)
     falla: Exception | None = None
 
@@ -66,6 +68,10 @@ class ModeloFalso:
         if texto in self.clasificaciones:
             return self.clasificaciones[texto], self._uso()
         t = texto.lower()
+        if "gasoil" in t:
+            return Clasificacion("carga", [FragmentoCarga("combustible", texto)]), self._uso()
+        if re.search(r"pulveri|fumig|sembr|fertiliz|carpi|disco|rastra|rolo|labor", t):
+            return Clasificacion("carga", [FragmentoCarga("labor", texto)]), self._uso()
         if "cosech" in t:
             return Clasificacion("carga", [FragmentoCarga("cosecha", texto)]), self._uso()
         if "compr" in t:
@@ -94,6 +100,8 @@ class ModeloFalso:
 
     def extraer(self, tipo, texto, actual=None):
         self.llamadas.append(("extraer", tipo, texto, actual))
+        if tipo != "lluvia":
+            return dict(self.extracciones.get(texto, {})), self._uso()
         fecha = _FECHA_BARRA.search(texto) or _FECHA.search(texto)
         sin_fecha = _FECHA.sub(" ", _FECHA_BARRA.sub(" ", texto))
         mm = _MM.search(sin_fecha)
