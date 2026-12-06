@@ -5,7 +5,7 @@ services:
     name: micampo-backend
     runtime: docker
     plan: free
-    region: ohio
+    region: virginia  # la más cercana a la base (Supabase en São Paulo)
     branch: main
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
