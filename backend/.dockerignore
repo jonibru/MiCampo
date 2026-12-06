@@ -1,0 +1,14 @@
+# Solo entra el código del servicio: ni claves, ni tests, ni entornos locales.
+.env
+.env.*
+.venv/
+**/__pycache__/
+**/*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+tests/
+Dockerfile
+.dockerignore
+README.md

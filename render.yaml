@@ -1,0 +1,42 @@
+# Blueprint de Render para el piloto (RNF-21). En producción va a Fly.io con el mismo Dockerfile.
+# Las claves NO van acá: las que dicen "sync: false" se cargan a mano en el panel de Render al crear el servicio.
+services:
+  - type: web
+    name: micampo-backend
+    runtime: docker
+    plan: free
+    region: ohio
+    branch: main
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    # Solo un cambio del backend vuelve a desplegar (no el panel ni los docs).
+    buildFilter:
+      paths:
+        - backend/**
+      ignoredPaths:
+        - backend/tests/**
+        - backend/README.md
+    healthCheckPath: /salud
+    autoDeploy: true
+    envVars:
+      # Conexión con el rol micampo_app (nunca postgres ni service_role), por el pooler de Supabase en modo sesión.
+      - key: DATABASE_URL
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: PANEL_ORIGENES
+        sync: false
+      - key: WHATSAPP_API_VERSION
+        value: v23.0
+      - key: BOT_WORKER
+        value: "1"
