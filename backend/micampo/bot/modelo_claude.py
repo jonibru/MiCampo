@@ -43,7 +43,7 @@ class ModeloClaude:
         if texto is None:
             raise ErrorModelo("respuesta sin texto")
         try:
-            datos = json.loads(texto)
+            datos = json.loads(texto, parse_float=Decimal)   # importes exactos, sin coma flotante
         except json.JSONDecodeError as e:
             raise ErrorModelo("respuesta que no es JSON") from e
         entrada, salida = respuesta.usage.input_tokens, respuesta.usage.output_tokens

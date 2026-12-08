@@ -40,6 +40,7 @@ class Encontrado:
     precio_pendiente: bool
     precio_usd: Decimal | None                   # None si el rol no ve costos (o si está pendiente)
     ve_costos: bool
+    similitud: float = 0.0                       # con lo buscado: 1 es el nombre o un alias exacto (el bot, RB-26)
 
 
 _DATOS_SEMILLA = """
@@ -47,7 +48,8 @@ _DATOS_SEMILLA = """
     from {tabla} x left join cultivo cu on cu.id = x.cultivo_id where x.id = %s"""
 
 
-def _completar(conn, producto_id, catalogo_id, origen, nombre, categoria, unidad, precio, costos) -> Encontrado:
+def _completar(conn, producto_id, catalogo_id, origen, nombre, categoria, unidad, precio, costos,
+               similitud: float = 0.0) -> Encontrado:
     """Suma lo que app.buscar_productos no devuelve: los datos de la semilla y si el precio está pendiente."""
     if producto_id is not None:
         consulta, clave = _DATOS_SEMILLA.format(precio="x.precio_promedio_usd", tabla="producto"), producto_id
@@ -55,7 +57,7 @@ def _completar(conn, producto_id, catalogo_id, origen, nombre, categoria, unidad
         consulta, clave = _DATOS_SEMILLA.format(precio="x.precio_referencia_usd", tabla="catalogo_producto"), catalogo_id
     cultivo_id, cultivo, kg, semillas, pendiente = conn.execute(consulta, (clave,)).fetchone()
     return Encontrado(producto_id, catalogo_id, origen, nombre, categoria, unidad, cultivo_id, cultivo, kg, semillas,
-                      pendiente, precio if costos else None, costos)
+                      pendiente, precio if costos else None, costos, similitud)
 
 
 def buscar_productos(conn: psycopg.Connection, texto_buscado: str | None, categoria: str | None = None
@@ -69,10 +71,10 @@ def buscar_productos(conn: psycopg.Connection, texto_buscado: str | None, catego
         return []
     costos = ve_costos(conn)
     filas = conn.execute(
-        "select producto_id, catalogo_id, origen, nombre_visible, categoria, unidad, precio_usd "
+        "select producto_id, catalogo_id, origen, nombre_visible, categoria, unidad, precio_usd, similitud "
         "from app.buscar_productos(%s, %s, %s)", (buscado, categoria, 50)).fetchall()
     filas = [f for f in filas if categoria is not None or f[4] != "repuesto"][:RESULTADOS]
-    return [_completar(conn, *f, costos) for f in filas]
+    return [_completar(conn, *f[:7], costos, f[7]) for f in filas]
 
 
 def obtener_producto(conn: psycopg.Connection, producto_id: UUID) -> Encontrado:

@@ -12,7 +12,8 @@
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia", "datos": {...}, "estado": "pendiente" | "ejecutada" | "cancelada",
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible", "datos": {...},
+                 "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
      "espera": "confirmacion" | "dato" | "correccion",
@@ -37,6 +38,8 @@ from psycopg_pool import ConnectionPool
 from micampo.bot import consultas, textos
 from micampo.bot.canal import Canal, Opcion
 from micampo.bot.cargas import TipoCarga
+from micampo.bot.cargas.combustible import Combustible
+from micampo.bot.cargas.labor import Labor
 from micampo.bot.cargas.lluvia import Lluvia
 from micampo.bot.modelo import ModeloLenguaje, Uso
 from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
@@ -48,7 +51,7 @@ log = logging.getLogger(__name__)
 VENCIMIENTO = timedelta(minutes=30)
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
-TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia()}
+TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
 
@@ -240,7 +243,10 @@ class Worker:
 
         accion = textos.interpretar_respuesta(m["texto"])
         espera = b["espera"]
-        if accion == "cancelar":
+        tipo = TIPOS[b["cargas"][b["actual"]]["tipo"]]
+        if accion == "si" and espera == "dato" and b.get("campo") in tipo.campos_si_no:
+            self._corregir(c, p)              # "¿Fue contratada?" -> "Sí": es el dato, no la confirmación
+        elif accion == "cancelar":
             self._cancelar(c, p)
         elif accion == "si" and espera == "confirmacion":
             self._ejecutar(c, p)
@@ -248,7 +254,8 @@ class Worker:
             self._repreguntar(c, p, accion)
         elif accion == "corregir":
             b["espera"] = "correccion"
-            self._responder(c, p, b, "corregir", Salida([textos.PEDIR_CORRECCION]))
+            self._responder(c, p, b, "corregir",
+                            Salida([textos.PEDIR_CORRECCION.format(ejemplo=tipo.ejemplo_correccion)]))
         elif accion == "no" and espera == "confirmacion":
             self._responder(c, p, b, "no", Salida([textos.CORREGIR_O_CANCELAR], OPCIONES_NO))
         else:
@@ -336,7 +343,7 @@ class Worker:
                     carga["estado"], carga["registro_id"] = "ejecutada", str(registro)
                     self._evento(c, p["id"], "ejecutado", {"carga": b["actual"], "tipo": carga["tipo"],
                                                            "registro_id": str(registro)}, conn=conn)
-                    salida.textos.append(f"Listo, cargué la {carga['tipo']}: {tipo.resumen(carga['datos'])}.")
+                    salida.textos.append(f"Listo, cargué {tipo.nombre}: {tipo.resumen(carga['datos'])}.")
                     self._siguiente(conn, c, p, b, salida)
                 self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
         self._enviar(c, salida)
@@ -370,7 +377,8 @@ class Worker:
             self._evento(c, p["id"], "error", {"motivo": "venció sin respuesta", "preguntado_en": b["preguntado_en"]},
                          conn=conn)
             self._guardar(conn, c, p["id"], "vencido", b)
-        return Salida([textos.VENCIDO.format(resumen=f"{carga['tipo']}: {TIPOS[carga['tipo']].resumen(carga['datos'])}")])
+        tipo = TIPOS[carga["tipo"]]
+        return Salida([textos.VENCIDO.format(resumen=f"{tipo.titulo}: {tipo.resumen(carga['datos'])}")])
 
     def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
         """Revisa la carga actual con reglas fijas y arma la pregunta: el dato que falta o la confirmación."""
@@ -385,7 +393,7 @@ class Worker:
             texto, opciones = tipo.pregunta(carga["datos"], revision), None
         else:
             b["espera"], b["campo"] = "confirmacion", None
-            texto, opciones = tipo.confirmacion(carga["datos"], revision.avisos), OPCIONES_CONFIRMACION
+            texto, opciones = tipo.confirmacion(carga["datos"], revision), OPCIONES_CONFIRMACION
         pendientes = sum(1 for x in b["cargas"] if x["estado"] == "pendiente")
         if len(b["cargas"]) > 1 and pendientes:
             texto = f"Carga {b['actual'] + 1} de {len(b['cargas'])}. {texto}"

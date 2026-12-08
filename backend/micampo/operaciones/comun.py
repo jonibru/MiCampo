@@ -104,7 +104,12 @@ def errores_de_la_base(*, duplicado: str | None = None, en_uso: str | None = Non
         mensaje = e.diag.message_primary or ""
         if mensaje.endswith("no existe"):
             raise NoExiste(_primera_mayuscula(mensaje) + ".", campo) from None
-        raise ErrorValidacion(_primera_mayuscula(mensaje) + ".", campo, codigo=e.diag.message_hint) from None
+        raise ErrorValidacion(_con_punto(_primera_mayuscula(mensaje)), campo, codigo=e.diag.message_hint) from None
+
+
+def _con_punto(mensaje: str) -> str:
+    """Punto final, salvo que el mensaje ya termine en una pregunta ("¿la pulverización fue contratada?")."""
+    return mensaje if mensaje.endswith(("?", "!", ".")) else mensaje + "."
 
 
 def fecha_pasada(fecha: date, hoy: date, que: str) -> date:

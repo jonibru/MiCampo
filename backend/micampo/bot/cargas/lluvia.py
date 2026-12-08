@@ -35,6 +35,10 @@ def _fmt_mm(mm: str) -> str:
 
 class Lluvia:
     tipo = "lluvia"
+    nombre = "la lluvia"
+    titulo = "lluvia"
+    ejemplo_correccion = "«fueron 25 mm» o «fue ayer»"
+    campos_si_no = frozenset()
 
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
         fecha_dicha = extraido.get("fecha_dicha")
@@ -84,8 +88,8 @@ class Lluvia:
             texto = f"¿Cuántos mm llovieron{cuando}?"
         return f"{revision.error} {texto}" if revision.error else texto
 
-    def confirmacion(self, datos: dict, avisos: list[str]) -> str:
-        lineas = [f"Lluvia: {self.resumen(datos)}."] + avisos + ["¿La cargo?"]
+    def confirmacion(self, datos: dict, revision: Revision) -> str:
+        lineas = [f"Lluvia: {self.resumen(datos)}."] + revision.avisos + ["¿La cargo?"]
         return "\n".join(lineas)
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:

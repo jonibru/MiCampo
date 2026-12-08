@@ -1,0 +1,563 @@
+"""Labores por el bot: borrador, lote y productos por nombre, lo que falta, reglas de la base como preguntas,
+permisos por rol, corrección e idempotencia.
+
+HU-01, HU-02, HU-04, HU-08, HU-20, HU-21; RF-08 a RF-10, RF-27; RN-02, RN-11, RN-13, RN-17, RN-34;
+RB-02, RB-06 a RB-09, RB-18, RB-23, RB-25, RB-26, RB-29; RNF-16.
+"""
+import uuid
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from db.helpers import codigo_libre, crear_establecimiento
+from micampo.bot.modelo import Clasificacion, FragmentoCarga
+from micampo.db import transaccion
+from micampo.operaciones import labores as lab
+from micampo.operaciones import productos as prod
+from micampo.operaciones import valores as val
+
+pytestmark = pytest.mark.usefixtures("catalogo_limpio")
+
+HOY = date(2026, 12, 3)
+
+
+def como(pool, est, quien="dueno"):
+    return transaccion(pool, est[quien], est["est"], "panel")
+
+
+def cultivo(admin, nombre):
+    return admin.execute("select id from cultivo where nombre = %s", (nombre,)).fetchone()[0]
+
+
+@pytest.fixture
+def est(admin, pool, dolar_actual):
+    dolar_actual(1200)
+    datos = crear_establecimiento(admin, "Bot labores")
+    for rol in ("dueno", "encargado"):
+        datos["tel_" + rol] = admin.execute("select telefono_whatsapp from usuario where id = %s",
+                                            (datos[rol],)).fetchone()[0]
+    with como(pool, datos) as conn:
+        val.cargar_valores(conn, [val.ValorNuevo("pulverizacion", "10", "pulverizacion_mosquito"),
+                                  val.ValorNuevo("pulverizacion", "12", "pulverizacion_dron"),
+                                  val.ValorNuevo("servicio_labor", "45", "siembra"),
+                                  val.ValorNuevo("pago_dia_temporal", "15000")])
+        datos["glifo"] = prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l",
+                                             precio_usd="4", concentracion_pct="48")
+    return datos
+
+
+def extraccion(**kw):
+    base = {"lote": None, "campo": None, "tipo": None, "equipo": None, "fecha_dicha": None, "ha": None,
+            "cultivo": None, "contratado": None, "personal_propio": None, "descripcion": None, "costo": None,
+            "temporales": None, "insumos": [], "insumos_quitar": []}
+    return {**base, **kw}
+
+
+PULVERIZACION = "ayer pulvericé el lote 1, 50 ha, con 2 litros de glifosato"
+
+
+@pytest.fixture(autouse=True)
+def _frases(modelo):
+    modelo.extracciones.update({
+        PULVERIZACION: extraccion(lote="lote 1", tipo="pulverizacion", fecha_dicha="ayer", ha=50,
+                                  insumos=[{"producto": "glifosato", "dosis_ha": 2, "cantidad": None, "unidad": "l"}]),
+    })
+
+
+def labores(admin, est):
+    return admin.execute(
+        "select l.fecha, t.codigo, l.ha, l.contratado, l.creado_por, l.origen, l.mensaje_id, l.costo_total_usd "
+        "from labor l join tipo_labor t on t.id = l.tipo_labor_id "
+        "where l.establecimiento_id = %s and l.anulada_en is null order by l.creado_en", (est["est"],)).fetchall()
+
+
+def stock(admin, producto):
+    return admin.execute("select coalesce(sum(cantidad), 0) from movimiento_stock where producto_id = %s",
+                         (producto,)).fetchone()[0]
+
+
+def conversar(worker, canal, enviar, tel, *mensajes):
+    """Manda cada mensaje, procesa y devuelve la última respuesta del bot."""
+    for m in mensajes:
+        enviar(tel, m)
+        worker.procesar_todo()
+    return canal.ultimo()
+
+
+# HU-01: carga completa -------------------------------------------------------------------------------------------
+
+def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, admin, enviar, est):
+    """Lote, labor (con el equipo, RN-11), insumos y cantidades; al confirmar, la labor queda en el ciclo de su fecha,
+    con el stock descontado y el costo guardado."""
+    m = enviar(est["tel_dueno"], PULVERIZACION)
+    worker.procesar_todo()
+    pregunta = canal.ultimo()
+    assert pregunta.texto == (
+        "Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+        "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+        "Ciclo: en preparación, sin cultivo.\n"
+        "Costo: US$ 900 (US$ 18 por ha).\n"
+        "Ojo: el stock de Glifosato 48% queda en -100 l.\n"
+        "¿La cargo?")
+    assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
+    assert labores(admin, est) == [] and stock(admin, est["glifo"]) == 0
+
+    enviar(est["tel_dueno"], "Sí")
+    worker.procesar_todo()
+    assert canal.ultimo().texto == ("Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha, "
+                                    "el miércoles 2/12/2026.")
+    assert labores(admin, est) == [(date(2026, 12, 2), "pulverizacion_mosquito", Decimal("50.00"), False,
+                                    est["dueno"], "bot", m, Decimal("900.00"))]
+    assert stock(admin, est["glifo"]) == Decimal("-100")
+    assert admin.execute("select count(*) from auditoria where tabla = 'labor' and mensaje_id = %s",
+                         (m,)).fetchone()[0] >= 1
+
+
+def test_hu01_hu08_el_encargado_sin_costos_ve_cantidades_nunca_costos(worker, canal, admin, enviar, est):
+    texto = conversar(worker, canal, enviar, est["tel_encargado"], PULVERIZACION).texto
+    assert "- Glifosato 48%: 2 l/ha (100 l en total)." in texto
+    assert "US$" not in texto and "Costo" not in texto
+    conversar(worker, canal, enviar, est["tel_encargado"], "si")
+    assert labores(admin, est)[0][4] == est["encargado"]
+
+
+def test_el_encargado_con_costos_ve_el_costo(worker, canal, admin, enviar, est):
+    admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
+    assert "Costo: US$ 900 (US$ 18 por ha)." in conversar(worker, canal, enviar, est["tel_encargado"],
+                                                           PULVERIZACION).texto
+
+
+def test_hu04_el_mismo_mensaje_dos_veces_genera_una_sola_labor(worker, canal, admin, enviar, est):
+    tel = est["tel_dueno"]
+    for _ in range(2):
+        enviar(tel, PULVERIZACION, id_canal=f"wamid.labor-{est['est']}")
+    worker.procesar_todo()
+    for _ in range(2):
+        enviar(tel, "si", id_canal=f"wamid.labor-si-{est['est']}")
+    worker.procesar_todo()
+    assert len(labores(admin, est)) == 1 and stock(admin, est["glifo"]) == Decimal("-100")
+
+
+# RB-08: pregunta solo lo que falta ---------------------------------------------------------------------------------
+
+def test_pregunta_las_ha_y_las_toma_sin_el_modelo(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["pasé el disco en el lote 1"] = extraccion(lote="lote 1", tipo="disco")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "pasé el disco en el lote 1")
+    assert r.texto == "¿Cuántas ha se trabajaron? Lote 1 tiene 100 ha limpias: si fue todo, decime «todo»."
+    llamadas = len(modelo.llamadas)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "80 ha")
+    assert len(modelo.llamadas) == llamadas                 # respuesta directa, sin el modelo
+    assert r.texto.startswith("Labor: Disco en Lote 1, 80 ha, el jueves 3/12/2026.")
+
+
+def test_pregunta_el_tipo_de_labor(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["hice una labor en el lote 1, 10 ha"] = extraccion(lote="lote 1", ha=10)
+    modelo.extracciones["fue rolo"] = extraccion(tipo="rolo_picador")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "hice una labor en el lote 1, 10 ha")
+    assert r.texto.startswith("¿Qué labor fue?")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "fue rolo")
+    assert r.texto.startswith("Labor: Rolo picador en Lote 1, 10 ha")
+
+
+def test_pregunta_la_dosis_de_un_insumo(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["fumigué el lote 1, 50 ha, con glifosato"] = extraccion(
+        lote="lote 1", tipo="pulverizacion", ha=50, insumos=[{"producto": "glifosato"}])
+    modelo.extracciones["800 cc por ha"] = extraccion(insumos=[{"producto": "glifosato", "dosis_ha": 800,
+                                                                "unidad": "cc"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "fumigué el lote 1, 50 ha, con glifosato")
+    assert r.texto == "¿Cuánto Glifosato 48% se usó? Decime la dosis por ha o el total."
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "800 cc por ha")
+    assert "- Glifosato 48%: 0,8 l/ha (40 l en total)." in r.texto      # los cc se pasan a litros
+
+
+# Lote y productos por nombre (RB-06, RB-26) -------------------------------------------------------------------------
+
+def test_lote_con_el_mismo_nombre_en_dos_campos_se_elige_de_una_lista(worker, canal, admin, enviar, est):
+    otro_campo = admin.execute("insert into campo (establecimiento_id, nombre) values (%s, 'La Loma') returning id",
+                               (est["est"],)).fetchone()[0]
+    otro = admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) "
+                         "values (%s, %s, 'Lote 1', 60) returning id", (est["est"], otro_campo)).fetchone()[0]
+    r = conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
+    assert r.texto == "¿En qué lote?\n1. Lote 1 (Campo)\n2. Lote 1 (La Loma)"
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "2")
+    assert r.texto.startswith("Labor: Pulverización con mosquito en Lote 1 (La Loma), 50 ha")
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert admin.execute("select lote_id from labor where establecimiento_id = %s", (est["est"],)).fetchone()[0] == otro
+
+
+def test_lote_que_no_existe(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["disco en el lote 9, 10 ha"] = extraccion(lote="lote 9", tipo="disco", ha=10)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "disco en el lote 9, 10 ha")
+    assert r.texto == "No encontré el lote «lote 9». ¿En qué lote?\n1. Lote 1"
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "1")
+    assert r.texto.startswith("Labor: Disco en Lote 1, 10 ha")
+
+
+def test_rnf16_no_se_encuentran_lotes_ni_productos_de_otro_establecimiento(worker, canal, admin, pool, enviar, est,
+                                                                          modelo):
+    otro = crear_establecimiento(admin, "Ajeno")
+    admin.execute("update lote set nombre = 'Lote Ajeno' where id = %s", (otro["lote"],))
+    with como(pool, otro) as conn:
+        prod.crear_producto(conn, nombre="Herbicida Ajeno Xq", categoria="herbicida", unidad="l", precio_usd="3")
+    modelo.extracciones["disco en el lote ajeno"] = extraccion(lote="lote ajeno", tipo="disco", ha=10)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "disco en el lote ajeno")
+    assert r.texto.startswith("No encontré el lote «lote ajeno».")
+    conversar(worker, canal, enviar, est["tel_dueno"], "Cancelar")
+    modelo.extracciones["fumigué el lote 1, 10 ha, 2 l de herbicida ajeno xq"] = extraccion(
+        lote="lote 1", tipo="pulverizacion", ha=10,
+        insumos=[{"producto": "herbicida ajeno xq", "dosis_ha": 2, "unidad": "l"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "fumigué el lote 1, 10 ha, 2 l de herbicida ajeno xq")
+    # El producto del otro establecimiento no aparece: se ofrece crear uno nuevo en este (RB-28).
+    assert r.texto.startswith("«Herbicida ajeno xq» no está entre tus productos ni en el catálogo: lo agrego como "
+                              "nuevo. ¿Qué es?\n1. Herbicida")
+
+
+def test_rb26_varias_concentraciones_lista_numerada_con_precio(worker, canal, admin, pool, enviar, est):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
+    assert r.texto == ("«glifosato»: ¿cuál?\n1. Glifosato 48% (US$ 4 por litro)\n"
+                       "2. Glifosato 66% (US$ 6 por litro)")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "2")
+    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto       # la elección se ve en la confirmación
+
+
+def test_rb26_el_encargado_sin_costos_ve_la_lista_sin_precios(worker, canal, admin, pool, enviar, est):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    r = conversar(worker, canal, enviar, est["tel_encargado"], PULVERIZACION)
+    assert r.texto == "«glifosato»: ¿cuál?\n1. Glifosato 48%\n2. Glifosato 66%"
+
+
+def test_rb19_producto_del_catalogo_se_usa_y_se_agrega_al_cargar(worker, canal, admin, enviar, est, modelo):
+    s = uuid.uuid4().hex[:6]
+    nombre = f"Zqcatalogo{s}"
+    cat = admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, precio_referencia_usd) "
+                        "values (%s, %s, 'herbicida', 'l', 5) returning id",
+                        (codigo_libre(admin, "herbicida"), nombre)).fetchone()[0]
+    texto = f"pulvericé el lote 1, 10 ha, 1 litro de {nombre.lower()}"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10,
+                                            insumos=[{"producto": nombre.lower(), "dosis_ha": 1, "unidad": "l"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert f"- {nombre}: 1 l/ha (10 l en total)." in r.texto
+    assert admin.execute("select count(*) from producto where catalogo_id = %s", (cat,)).fetchone()[0] == 0
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert admin.execute("select count(*) from producto where catalogo_id = %s and establecimiento_id = %s",
+                         (cat, est["est"])).fetchone()[0] == 1
+
+
+# Reglas de la base como preguntas -----------------------------------------------------------------------------------
+
+def test_rn34_mas_ha_que_las_limpias_se_vuelve_a_preguntar(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["disco en el lote 1, 150 ha"] = extraccion(lote="lote 1", tipo="disco", ha=150)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "disco en el lote 1, 150 ha")
+    assert r.texto.endswith("¿Cuántas ha se trabajaron? Lote 1 tiene 100 ha limpias: si fue todo, decime «todo».")
+    assert "150" in r.texto
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "100")
+    assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha")
+
+
+def test_rn11_pulverizacion_con_dron_no_propio_pregunta_si_fue_contratada(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["pulvericé con dron el lote 1, 20 ha"] = extraccion(
+        lote="lote 1", tipo="pulverizacion", equipo="dron", ha=20)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "pulvericé con dron el lote 1, 20 ha")
+    assert r.texto == "El establecimiento no tiene dron propio: ¿la pulverización fue contratada? Respondé Sí o No."
+    assert r.opciones is None
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "Sí")       # es la respuesta, no la confirmación
+    assert r.texto.startswith("Labor: Pulverización con dron en Lote 1, 20 ha, el jueves 3/12/2026.\nContratada.")
+    assert labores(admin, est) == []
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert labores(admin, est)[0][1:4] == ("pulverizacion_dron", Decimal("20.00"), True)
+
+
+def test_rn11_si_no_fue_contratada_no_se_puede_cargar_asi(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["pulvericé con dron el lote 1, 20 ha"] = extraccion(
+        lote="lote 1", tipo="pulverizacion", equipo="dron", ha=20)
+    conversar(worker, canal, enviar, est["tel_dueno"], "pulvericé con dron el lote 1, 20 ha")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "no")
+    assert r.texto == ("El establecimiento no tiene dron propio: sin contratar no se puede cargar. "
+                       "Corregí el dato o cancelá la carga.")
+    assert labores(admin, est) == []
+
+
+def test_costo_contratado_dicho_se_repite_tambien_al_encargado(worker, canal, admin, enviar, est, modelo):
+    """RN-11: con "contraté", el costo real. El encargado sin costos ve lo que dijo (decisión del 6/12/2026), no el
+    costo calculado."""
+    texto = "vino el contratista al lote 1, disco 40 ha a 20 dólares la ha"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="disco", ha=40, contratado=True,
+                                            costo={"importe": 20, "por": "ha", "moneda": "USD"})
+    r = conversar(worker, canal, enviar, est["tel_encargado"], texto)
+    assert r.texto == ("Labor: Disco en Lote 1, 40 ha, el jueves 3/12/2026.\nContratada: US$ 20 por ha.\n"
+                       "Ciclo: en preparación, sin cultivo.\n¿La cargo?")
+
+
+def test_hu20_rb23_labor_en_un_ciclo_cerrado(worker, canal, admin, pool, enviar, est, modelo):
+    """Se avisa que el ciclo está cerrado y que solo el dueño lo reabre; se pregunta otra fecha."""
+    with como(pool, est) as conn:
+        lab.cargar_labor(conn, lab.preparar_labor(hoy=HOY, lote_id=est["lote"], tipo_labor="siembra",
+                                                  fecha=date(2026, 11, 1), ha="100",
+                                                  cultivo_id=cultivo(admin, "Maíz")))
+        lab.cerrar_lote(conn, est["lote"], date(2026, 11, 20), HOY)
+    modelo.extracciones["el 10/11 pasé el disco en el lote 1, 10 ha"] = extraccion(
+        lote="lote 1", tipo="disco", ha=10, fecha_dicha="10/11")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "el 10/11 pasé el disco en el lote 1, 10 ha")
+    assert r.texto.startswith("La labor del 10/11/2026 cae en el ciclo de Maíz")
+    assert "solo el dueño puede reabrirlo" in r.texto and r.texto.endswith("¿Qué día fue la labor? (por ejemplo: "
+                                                                          "hoy, ayer, el martes o 2/12)")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "hoy")
+    assert r.texto.startswith("Labor: Disco en Lote 1, 10 ha, el jueves 3/12/2026.")
+
+
+def test_rn02_siembra_con_otro_cultivo_abierto_pregunta_y_cierra_el_lote(worker, canal, admin, pool, enviar, est,
+                                                                          modelo):
+    with como(pool, est) as conn:
+        lab.cargar_labor(conn, lab.preparar_labor(hoy=HOY, lote_id=est["lote"], tipo_labor="siembra",
+                                                  fecha=date(2026, 9, 1), ha="100",
+                                                  cultivo_id=cultivo(admin, "Maíz")))
+    texto = "hoy sembré soja en el lote 1, 100 ha"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", cultivo="soja", ha=100,
+                                            fecha_dicha="hoy")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.startswith("El lote tiene abierto el ciclo de Maíz")
+    assert r.texto.endswith("¿Terminaste de cosechar? Si me decís que sí, cierro el lote el jueves 3/12/2026 y "
+                            "cargo la siembra.")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert r.texto.startswith("Labor: Siembra de Soja en Lote 1, 100 ha, el jueves 3/12/2026.")
+    assert "Antes cierro el ciclo de Maíz" in r.texto
+    assert admin.execute("select count(*) from ciclo where lote_id = %s and estado = 'cerrado'",
+                         (est["lote"],)).fetchone()[0] == 0             # nada se cierra antes del Sí
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    ciclos = admin.execute("select cu.nombre, c.estado, c.fecha_cierre from ciclo c join cultivo cu "
+                           "on cu.id = c.cultivo_id where c.lote_id = %s order by c.fecha_inicio",
+                           (est["lote"],)).fetchall()
+    assert ciclos == [("Maíz", "cerrado", HOY), ("Soja", "abierto", None)]
+
+
+def test_rn02_si_no_termino_de_cosechar_no_se_carga(worker, canal, admin, pool, enviar, est, modelo):
+    with como(pool, est) as conn:
+        lab.cargar_labor(conn, lab.preparar_labor(hoy=HOY, lote_id=est["lote"], tipo_labor="siembra",
+                                                  fecha=date(2026, 9, 1), ha="100",
+                                                  cultivo_id=cultivo(admin, "Maíz")))
+    texto = "hoy sembré soja en el lote 1, 100 ha"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", cultivo="soja", ha=100)
+    conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "no")
+    assert r.texto.endswith("Corregí el dato o cancelá la carga.")
+    assert len(labores(admin, est)) == 1
+
+
+# Siembra y semillas (RN-13), carpida (RN-17) -----------------------------------------------------------------------
+
+def test_siembra_el_cultivo_sale_de_la_semilla_y_se_ven_kg_y_bolsas(worker, canal, admin, pool, enviar, est, modelo):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="DM 46i20", categoria="semilla", unidad="bolsa", precio_usd="30",
+                            cultivo_id=cultivo(admin, "Soja"), kg_por_bolsa="40")
+    texto = "sembré el lote 1, 100 ha, 70 kilos por ha de dm 46i20"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", ha=100,
+                                            insumos=[{"producto": "dm 46i20", "dosis_ha": 70, "unidad": "kg"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.startswith("Labor: Siembra de Soja en Lote 1, 100 ha, el jueves 3/12/2026.\n"
+                              "- DM 46i20: 70 kg/ha (175 bolsas en total).\n")
+
+
+def test_carpida_con_temporales(worker, canal, admin, enviar, est, modelo):
+    texto = "carpimos a mano el lote 1, 20 ha, 3 personas 2 días a 15000 pesos"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="carpida", ha=20,
+                                            temporales={"personas": 3, "dias": 2, "pago_dia": 15000,
+                                                        "moneda": None})
+    r = conversar(worker, canal, enviar, est["tel_encargado"], texto)
+    assert r.texto.startswith("Labor: Carpida manual en Lote 1, 20 ha, el jueves 3/12/2026.\n"
+                              "Temporales: 3 personas, 2 días, $ 15.000 por día cada una.\n")
+    assert "US$" not in r.texto
+    conversar(worker, canal, enviar, est["tel_encargado"], "si")
+    assert admin.execute("select c.personas, c.dias, c.pago_dia from carpida c join labor l on l.id = c.labor_id "
+                         "where l.establecimiento_id = %s", (est["est"],)).fetchone() == (3, Decimal("2.00"),
+                                                                                          Decimal("15000"))
+
+
+def test_otra_pide_que_se_hizo(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["hicimos otra labor en el lote 1, 5 ha"] = extraccion(lote="lote 1", tipo="otra", ha=5,
+                                                                             personal_propio=True)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "hicimos otra labor en el lote 1, 5 ha")
+    assert r.texto == "¿Qué se hizo? Contámelo en pocas palabras."
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "arreglo de alambrado")
+    assert "Con personal propio.\nQué se hizo: arreglo de alambrado." in r.texto
+
+
+# HU-02: corregir sin repetir todo ------------------------------------------------------------------------------------
+
+def test_hu02_corregir_la_dosis_de_un_insumo(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["eran 3 litros de glifosato"] = extraccion(
+        insumos=[{"producto": "glifosato", "dosis_ha": 3, "cantidad": None, "unidad": "l"}])
+    conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "Corregir")
+    assert r.texto.startswith("Decime el dato correcto.")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "eran 3 litros de glifosato")
+    assert r.texto.startswith("Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+                              "- Glifosato 48%: 3 l/ha (150 l en total).")
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert stock(admin, est["glifo"]) == Decimal("-150")
+
+
+def test_hu02_corregir_el_lote_vuelve_a_buscarlo(worker, canal, admin, enviar, est, modelo):
+    admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) values (%s, %s, 'Lote 2', 80)",
+                  (est["est"], est["campo"]))
+    modelo.extracciones["era el lote 2"] = extraccion(lote="lote 2")
+    conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "era el lote 2")
+    assert r.texto.startswith("Labor: Pulverización con mosquito en Lote 2, 50 ha")
+
+
+# HU-21: varias cargas en un mensaje ----------------------------------------------------------------------------------
+
+def test_hu21_lluvia_y_labor_en_un_mensaje_se_confirman_de_a_una(worker, canal, admin, enviar, est, modelo):
+    texto = "llovieron 20 mm y después pulvericé el lote 1"
+    modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("lluvia", "llovieron 20 mm"),
+                                                            FragmentoCarga("labor", PULVERIZACION)])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.startswith("Carga 1 de 2. Lluvia: 20 mm")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "Cancelar")
+    assert r.texto.startswith("Carga 2 de 2. Labor: Pulverización con mosquito en Lote 1")
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert len(labores(admin, est)) == 1
+
+
+# RB-28, HU-13: un producto que no está en ningún lado se crea en la misma carga ------------------------------------
+
+def producto_creado(admin, est, nombre):
+    return admin.execute("select categoria, unidad, precio_promedio_usd, cultivo_id, kg_por_bolsa from producto "
+                         "where establecimiento_id = %s and nombre = %s", (est["est"], nombre)).fetchone()
+
+
+def test_hu13_producto_nuevo_con_categoria_y_unidad_deducidas(worker, canal, admin, enviar, est, modelo):
+    """La confirmación muestra el producto como queda guardado; el Sí crea los dos en una sola transacción y el
+    producto queda sin precio, pendiente para el dueño (RN-30)."""
+    texto = "pulvericé el lote 1, 10 ha, 0,2 litros de zqengeo"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10, insumos=[
+        {"producto": "zqengeo", "dosis_ha": 0.2, "unidad": "l", "categoria": "insecticida"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert ("- Zqengeo: 0,2 l/ha (2 l en total). Producto nuevo: insecticida, en litros, sin precio (queda pendiente "
+            "para el dueño).") in r.texto
+    assert "Zqengeo no tiene precio: la labor queda con costo incompleto hasta que el dueño lo cargue." in r.texto
+    assert producto_creado(admin, est, "Zqengeo") is None                 # nada se crea antes del Sí
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert producto_creado(admin, est, "Zqengeo") == ("insecticida", "l", None, None, None)
+    assert len(labores(admin, est)) == 1
+
+
+def test_hu13_el_encargado_tambien_crea_el_producto_sin_precio(worker, canal, admin, enviar, est, modelo):
+    texto = "fertilización en el lote 1, 10 ha, 100 kilos de zqfosfato"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="fertilizacion", ha=10, insumos=[
+        {"producto": "zqfosfato", "dosis_ha": 100, "unidad": "kg", "categoria": "fertilizante"}])
+    conversar(worker, canal, enviar, est["tel_encargado"], texto, "si")
+    assert producto_creado(admin, est, "Zqfosfato") == ("fertilizante", "kg", None, None, None)
+
+
+def test_rb28_categoria_y_unidad_que_no_se_deducen_se_preguntan_con_lista(worker, canal, admin, enviar, est, modelo):
+    texto = "pulvericé el lote 1, 10 ha, 2 de zqcosa"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10, insumos=[
+        {"producto": "zqcosa", "dosis_ha": 2}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto == ("«Zqcosa» no está entre tus productos ni en el catálogo: lo agrego como nuevo. ¿Qué es?\n"
+                       "1. Herbicida\n2. Insecticida\n3. Fungicida\n4. Coadyuvante\n5. Fertilizante\n6. Semilla\n"
+                       "7. Otro")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "3")
+    assert r.texto == "¿«Zqcosa» se mide en litros o en kilos?\n1. Litros\n2. Kilos"
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "kilos")
+    assert "- Zqcosa: 2 kg/ha (20 kg en total). Producto nuevo: fungicida, en kilos" in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert producto_creado(admin, est, "Zqcosa")[:2] == ("fungicida", "kg")
+
+
+def test_rb28_parecidos_sin_uno_exacto_ofrecen_crearlo_nuevo(worker, canal, admin, pool, enviar, est, modelo):
+    with como(pool, est) as conn:
+        for concentracion in ("50", "90"):
+            prod.crear_producto(conn, nombre="Zqbtrzina", categoria="herbicida", unidad="l", precio_usd="5",
+                                concentracion_pct=concentracion)
+    texto = "pulvericé el lote 1, 10 ha, 1 litro de zqbtrz"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10, insumos=[
+        {"producto": "zqbtrz", "dosis_ha": 1, "unidad": "l", "categoria": "herbicida"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto == ("«zqbtrz»: ¿cuál?\n1. Zqbtrzina 50% (US$ 5 por litro)\n2. Zqbtrzina 90% (US$ 5 por litro)\n"
+                       "3. Ninguno, crearlo nuevo")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "3")
+    assert "- Zqbtrz: 1 l/ha (10 l en total). Producto nuevo: herbicida, en litros" in r.texto
+
+
+def test_rb26_con_varios_exactos_no_se_ofrece_crear(worker, canal, admin, pool, enviar, est):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    assert "Ninguno" not in conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION).texto
+
+
+def test_rb28_semilla_nueva_toma_el_cultivo_y_el_peso_tipico_del_catalogo(worker, canal, admin, enviar, est, modelo):
+    algodon = cultivo(admin, "Algodón")
+    s = uuid.uuid4().hex[:6]
+    for kg in ("25", "25", "20"):
+        admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, cultivo_id, kg_por_bolsa) "
+                      "values (%s, %s, 'semilla', 'bolsa', %s, %s)",
+                      (codigo_libre(admin, "semilla"), f"Algodon {s} {uuid.uuid4().hex[:4]}", algodon, kg))
+    texto = "sembré algodón en el lote 1, 50 ha, 10 kilos por ha de zqfibra"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", cultivo="algodón", ha=50, insumos=[
+        {"producto": "zqfibra", "dosis_ha": 10, "unidad": "kg", "categoria": "semilla"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert ("- Zqfibra: 10 kg/ha (20 bolsas en total). Producto nuevo: semilla de Algodón, en bolsas de 25 kg, el "
+            "peso típico de Algodón, sin precio (queda pendiente para el dueño).") in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert producto_creado(admin, est, "Zqfibra") == ("semilla", "bolsa", None, algodon, Decimal("25.00"))
+
+
+def test_rb28_semilla_nueva_no_pregunta_los_kg_por_bolsa(worker, canal, admin, enviar, est, modelo):
+    """Decisión del 6/12/2026: el peso por bolsa sale del catálogo y no se pregunta (gasta mensajes). Si el catálogo
+    no tiene el del cultivo, se avisa; se puede corregir diciendo el peso."""
+    texto = "sembré cebada en el lote 1, 50 ha, 100 kilos por ha de zqcervecera"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", cultivo="cebada", ha=50, insumos=[
+        {"producto": "zqcervecera", "dosis_ha": 100, "unidad": "kg", "categoria": "semilla"}])
+    modelo.extracciones["la bolsa trae 50 kg"] = extraccion(insumos=[{"producto": "zqcervecera",
+                                                                       "kg_por_bolsa": 50}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto == ("El catálogo no tiene el peso típico de la bolsa de Cebada. Corregí el dato o cancelá la "
+                       "carga.")
+    assert "¿Cuántos kg" not in r.texto
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "la bolsa trae 50 kg")
+    assert "(100 bolsas en total). Producto nuevo: semilla de Cebada, en bolsas de 50 kg, sin precio" in r.texto
+
+
+def test_todo_el_lote_como_respuesta_a_las_ha(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["pasé el rolo en el lote 1"] = extraccion(lote="lote 1", tipo="rolo_picador")
+    conversar(worker, canal, enviar, est["tel_dueno"], "pasé el rolo en el lote 1")
+    llamadas = len(modelo.llamadas)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "todo el lote")
+    assert len(modelo.llamadas) == llamadas                 # sin el modelo
+    assert r.texto.startswith("Labor: Rolo picador en Lote 1, 100 ha, el jueves 3/12/2026.")
+
+
+def test_todo_el_lote_dicho_en_el_mensaje_toma_las_ha_limpias(worker, canal, admin, enviar, est, modelo):
+    """Toma las ha limpias del lote elegido; si se corrige el lote, las del nuevo."""
+    admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) values (%s, %s, 'Lote 2', 80)",
+                  (est["est"], est["campo"]))
+    modelo.extracciones["pasé el disco en todo el lote 1"] = extraccion(lote="lote 1", tipo="disco",
+                                                                        todo_el_lote=True)
+    modelo.extracciones["era el lote 2"] = extraccion(lote="lote 2")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "pasé el disco en todo el lote 1")
+    assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha,")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "era el lote 2")
+    assert r.texto.startswith("Labor: Disco en Lote 2, 80 ha,")
+
+
+def test_rb19_el_catalogo_se_avisa_con_precio_solo_a_quien_ve_costos(worker, canal, admin, enviar, est, modelo):
+    s = uuid.uuid4().hex[:6]
+    nombre = f"Zqmetsulfuron{s}"
+    admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, precio_referencia_usd) "
+                  "values (%s, %s, 'herbicida', 'kg', 80)", (codigo_libre(admin, "herbicida"), nombre))
+    texto = f"pulvericé el lote 1, 10 ha, 0,01 kilos de {nombre.lower()}"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10, insumos=[
+        {"producto": nombre.lower(), "dosis_ha": 0.01, "unidad": "kg"}])
+    assert "Lo agrego del catálogo a US$ 80 por kilo." in conversar(worker, canal, enviar, est["tel_dueno"],
+                                                                     texto).texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "Cancelar")
+    r = conversar(worker, canal, enviar, est["tel_encargado"], texto)
+    assert "Lo agrego del catálogo." in r.texto and "US$" not in r.texto
