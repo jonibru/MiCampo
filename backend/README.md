@@ -34,6 +34,32 @@ uvicorn --factory micampo.api:crear_app_desde_entorno
 
 La URL del webhook para Meta es `https://<servidor>/webhook/whatsapp`.
 
+### Con Docker
+
+`backend/Dockerfile` arma la imagen del servicio (API, webhook y worker en un solo proceso). No lleva claves: el `.env` queda afuera (`.dockerignore`) y todo entra por variables de entorno. Escucha en el puerto de `PORT` (por defecto 8000).
+
+```bash
+cd backend
+docker build -t micampo-backend .
+docker run --rm -p 8000:8000 --env-file .env micampo-backend
+```
+
+Con el Supabase local, en `DATABASE_URL` el host es `host.docker.internal` en lugar de `127.0.0.1`. La imagen corre un solo proceso a propósito: el worker del bot vive adentro, y dos procesos serían dos workers.
+
+### Desplegar en Render (piloto, RNF-21)
+
+El servicio está descripto en `render.yaml`, en la raíz del repo (plan free, despliega la rama `main` y usa `/salud` como chequeo). Para crearlo, una sola vez:
+
+1. En Render: New → Blueprint → elegir el repo. Render lee `render.yaml`.
+2. Cargar las variables que piden valor (`sync: false`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `ANTHROPIC_API_KEY`, `SUPABASE_URL` y `PANEL_ORIGENES`.
+   - `DATABASE_URL`: la del **pooler de Supabase en modo sesión** (puerto 5432), con el usuario `micampo_app.<id-del-proyecto>` (ver "Rol del backend en la nube"). La conexión directa de Supabase es solo IPv6 y Render no la alcanza. Nunca el usuario `postgres` ni la clave de servicio.
+   - `WHATSAPP_TOKEN`: el permanente, de un usuario del sistema de Business Manager. El temporal vence a las 24 horas.
+3. Cuando el servicio queda en verde, en Meta → Casos de uso → WhatsApp → Configuración: URL de devolución de llamada `https://<servicio>.onrender.com/webhook/whatsapp` y el mismo token de verificación que `WHATSAPP_VERIFY_TOKEN`.
+
+Cada merge a `main` vuelve a desplegar solo. `render.yaml` tiene que declarar toda variable obligatoria de `Config`: `tests/unit/test_despliegue.py` lo controla.
+
+**Plan free:** el servicio se duerme tras unos 15 minutos sin pedidos y tarda alrededor de un minuto en despertar. El primer mensaje después de un rato puede tardar más en responderse: Meta reintenta el webhook y la cola no repite un mismo mensaje (RB-02), así que no se pierde ni se duplica. Mientras duerme, el worker tampoco corre (vencimientos de preguntas, mensajes trabados): se ponen al día al despertar. En producción va a Fly.io con el mismo Dockerfile.
+
 ## Correr los tests
 
 Los tests del bot usan un modelo y un canal falsos: no llaman a Claude ni a WhatsApp.
@@ -108,4 +134,4 @@ La migración crea el rol `micampo_app` sin login. En local, `supabase/seed.sql`
 alter role micampo_app login password '<contraseña>';
 ```
 
-Guardá la cadena de conexión en `.env` como `DATABASE_URL`. Con el pooler de Supabase el usuario es `micampo_app.<id-del-proyecto>`.
+Guardá la cadena de conexión en `.env` como `DATABASE_URL` (y en Render, en la variable del mismo nombre). Con el pooler de Supabase el usuario es `micampo_app.<id-del-proyecto>`.
