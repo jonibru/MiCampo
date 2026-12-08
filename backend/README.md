@@ -66,6 +66,21 @@ Cada merge a `main` vuelve a desplegar solo. `render.yaml` tiene que declarar to
 
 **Plan free:** el servicio se duerme tras unos 15 minutos sin pedidos y tarda alrededor de un minuto en despertar. El primer mensaje después de un rato puede tardar más en responderse: Meta reintenta el webhook y la cola no repite un mismo mensaje (RB-02), así que no se pierde ni se duplica. Mientras duerme, el worker tampoco corre (vencimientos de preguntas, mensajes trabados): se ponen al día al despertar. En producción va a Fly.io con el mismo Dockerfile.
 
+## Comparar servicios de transcripción
+
+`herramientas/comparar_transcripcion.py` manda los mismos audios reales a ElevenLabs Scribe v3 y a OpenAI gpt-transcribe, y mide cuál se equivoca menos (RB-04). No es parte del servicio: no se despliega ni toca la base.
+
+1. Armá la carpeta `audios_prueba/` en la raíz del repo (está en `.gitignore`: los audios no se suben nunca). Por cada audio de WhatsApp (`01.opus`, `02.ogg`...), un `.txt` con el mismo nombre y lo que dice el audio, escrito a mano y con los números en dígitos ("40 mm", "2,5 litros"). Opcional: `palabras_clave.txt` con los lotes, productos y cultivos, uno por línea.
+2. En `backend/.env`: `OPENAI_API_KEY` y `ELEVENLABS_API_KEY`.
+3. Desde `backend/`:
+
+```bash
+python -m herramientas.comparar_transcripcion ../audios_prueba                       # con palabras clave
+python -m herramientas.comparar_transcripcion ../audios_prueba --sin-palabras-clave  # para ver cuánto ayudan
+```
+
+Muestra, por servicio, el porcentaje de palabras mal transcriptas, cuántas palabras clave dichas en el audio salieron bien, cuántas aparecieron sin haberse dicho (inventadas) y cuánto tardó. El detalle, con el texto de cada servicio, queda en `audios_prueba/resultados.csv`.
+
 ## Correr los tests
 
 Los tests del bot usan un modelo y un canal falsos: no llaman a Claude ni a WhatsApp.

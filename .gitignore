@@ -25,3 +25,6 @@ supabase/.temp/
 Thumbs.db
 .idea/
 .vscode/
+
+# Audios de prueba (datos personales, nunca al repo)
+audios_prueba/
