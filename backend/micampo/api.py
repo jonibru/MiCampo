@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from psycopg_pool import ConnectionPool
 
+from micampo.bot.audios import Almacen
 from micampo.bot.canal import Canal
 from micampo.bot.modelo import ModeloLenguaje
 from micampo.bot.whatsapp import parsear_webhook, verificar_firma
@@ -32,11 +33,12 @@ log = logging.getLogger(__name__)
 
 def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secreto_app: str, verify_token: str,
               con_worker: bool = True, verificador: VerificadorTokens | None = None,
-              origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora) -> FastAPI:
+              origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora,
+              almacen: Almacen | None = None) -> FastAPI:
     """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
     el mismo origen."""
     aviso, parar = threading.Event(), threading.Event()
-    worker = Worker(pool, canal, modelo, reloj)
+    worker = Worker(pool, canal, modelo, reloj, almacen)
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
@@ -102,6 +104,7 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
 
 
 def crear_app_desde_entorno() -> FastAPI:
+    from micampo.bot.audios import AlmacenSupabase
     from micampo.bot.modelo_claude import ModeloClaude
     from micampo.bot.whatsapp import CanalWhatsApp
     from micampo.config import Config, cargar_env_local
@@ -110,6 +113,13 @@ def crear_app_desde_entorno() -> FastAPI:
     logging.basicConfig(level=logging.INFO, format='{"nivel": "%(levelname)s", "origen": "%(name)s", "mensaje": "%(message)s"}')
     cargar_env_local()
     config = Config.desde_entorno()
+    almacen = None
+    if config.guarda_audios:
+        almacen = AlmacenSupabase(config.supabase_url, config.supabase_clave_publicable, config.bot_audios_email,
+                                  config.bot_audios_password)
+    else:
+        log.warning("los audios del bot no se guardan: faltan SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, "
+                    "BOT_AUDIOS_EMAIL o BOT_AUDIOS_PASSWORD")
     return crear_app(
         pool=crear_pool(config.database_url),
         canal=CanalWhatsApp(config.whatsapp_token, config.whatsapp_phone_number_id, config.whatsapp_api_version),
@@ -119,5 +129,6 @@ def crear_app_desde_entorno() -> FastAPI:
         con_worker=config.worker,
         verificador=VerificadorTokens(config.supabase_url, config.supabase_jwt_secret),
         origenes_panel=config.origenes_panel,
+        almacen=almacen,
     )
 

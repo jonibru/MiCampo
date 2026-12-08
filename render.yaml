@@ -36,6 +36,13 @@ services:
         sync: false
       - key: PANEL_ORIGENES
         sync: false
+      # Audios del bot: usuario técnico de Supabase limitado a la carpeta de audios (nunca la clave secreta).
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: BOT_AUDIOS_EMAIL
+        sync: false
+      - key: BOT_AUDIOS_PASSWORD
+        sync: false
       - key: WHATSAPP_API_VERSION
         value: v23.0
       - key: BOT_WORKER

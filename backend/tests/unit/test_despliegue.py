@@ -38,7 +38,7 @@ def test_render_no_lleva_claves_escritas():
     texto = (RAIZ / "render.yaml").read_text(encoding="utf-8")
     con_valor = set(re.findall(r"-\s*key:\s*(\S+)\s*\n\s*value:", texto))
     secretos = {"DATABASE_URL", "WHATSAPP_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "ANTHROPIC_API_KEY",
-                "SUPABASE_JWT_SECRET"}
+                "SUPABASE_JWT_SECRET", "BOT_AUDIOS_PASSWORD"}
     assert not (con_valor & secretos)
 
 
