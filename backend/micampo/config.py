@@ -30,6 +30,13 @@ class Config:
     supabase_url: str | None
     supabase_jwt_secret: str | None
     origenes_panel: tuple[str, ...]
+    supabase_clave_publicable: str | None = None
+    bot_audios_email: str | None = None
+    bot_audios_password: str | None = None
+
+    @property
+    def guarda_audios(self) -> bool:
+        return all((self.supabase_url, self.supabase_clave_publicable, self.bot_audios_email, self.bot_audios_password))
 
     @classmethod
     def desde_entorno(cls) -> "Config":
@@ -53,4 +60,9 @@ class Config:
             supabase_url=os.environ.get("SUPABASE_URL", "").strip() or None,
             supabase_jwt_secret=os.environ.get("SUPABASE_JWT_SECRET", "").strip() or None,
             origenes_panel=tuple(o.strip() for o in os.environ.get("PANEL_ORIGENES", "").split(",") if o.strip()),
+            # Audios del bot (RB-03): usuario técnico de Supabase que solo sube y lee en la carpeta de audios. Nunca
+            # la clave secreta. Sin las tres, el servicio arranca igual pero no guarda los audios.
+            supabase_clave_publicable=os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip() or None,
+            bot_audios_email=os.environ.get("BOT_AUDIOS_EMAIL", "").strip() or None,
+            bot_audios_password=os.environ.get("BOT_AUDIOS_PASSWORD", "").strip() or None,
         )

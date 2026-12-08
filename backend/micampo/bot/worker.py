@@ -36,6 +36,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from micampo.bot import consultas, textos
+from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import Canal, Opcion
 from micampo.bot.cargas import TipoCarga
 from micampo.bot.cargas.combustible import Combustible
@@ -72,11 +73,12 @@ class Contexto:
 
 class Worker:
     def __init__(self, pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje,
-                 reloj: Callable[[], datetime] = ahora):
+                 reloj: Callable[[], datetime] = ahora, almacen: Almacen | None = None):
         self.pool = pool
         self.canal = canal
         self.modelo = modelo
         self.reloj = reloj
+        self.almacen = almacen      # sin almacén configurado, los audios no se guardan (se avisa al arrancar)
 
     # Cola --------------------------------------------------------------------------------------------------------
 
@@ -154,6 +156,7 @@ class Worker:
     def _mensaje_nuevo(self, c: Contexto) -> None:
         m = c.mensaje
         if m["tipo"] == "audio":
+            self._guardar_audio(c)
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
             return
         texto = m["texto"]
@@ -238,6 +241,7 @@ class Worker:
                 self._guardar(conn, c, m["id"], "en_espera")
             return
         if m["tipo"] == "audio":
+            self._guardar_audio(c)
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
             return
 
@@ -417,6 +421,28 @@ class Worker:
         self._enviar(c, salida)
 
     # Base y canal ------------------------------------------------------------------------------------------------
+
+    def _guardar_audio(self, c: Contexto) -> None:
+        """Baja el audio de WhatsApp y lo guarda en la carpeta privada (RB-03): el id de Meta vence a los pocos
+        días y el audio original tiene que quedar para revisarlo después (HU-09, RF-38). Si falla, queda en la
+        línea de tiempo y el mensaje sigue su curso: no se le hace esperar a la persona por esto."""
+        m = c.mensaje
+        if self.almacen is None or m.get("ruta_audio"):
+            return
+        inicio = time.monotonic()
+        try:
+            datos, tipo = self.canal.descargar_media(m["media_id"])
+            ruta = ruta_audio(c.establecimiento, m["id"], m["enviado_en"], tipo)
+            self.almacen.guardar(ruta, datos, tipo)
+        except Exception as e:  # noqa: BLE001
+            log.exception("no se pudo guardar el audio del mensaje %s", m["id"])
+            self._evento(c, m["id"], "error", {"audio": f"{type(e).__name__}: {e}"}, inicio)
+            return
+        with self._tx(c, m["id"]) as conn:
+            conn.execute("select app.actualizar_mensaje(%s, p_ruta_audio => %s)", (m["id"], ruta))
+            self._evento(c, m["id"], "audio_descargado", {"ruta": ruta, "bytes": len(datos), "tipo": tipo},
+                         inicio, conn=conn)
+        m["ruta_audio"] = ruta
 
     def _tx(self, c: Contexto, mensaje_id: UUID):
         return transaccion(self.pool, c.usuario, c.establecimiento, "bot", mensaje_id)
