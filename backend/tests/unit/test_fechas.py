@@ -1,0 +1,68 @@
+"""Resolución de fechas dichas (RB-25)."""
+from datetime import date, datetime, timezone
+
+import pytest
+from micampo.fechas import fecha_local, formatear_fecha, resolver_fecha
+
+# Jueves 3 de diciembre de 2026.
+REF = date(2026, 12, 3)
+
+
+@pytest.mark.parametrize("dicho, esperada", [
+    (None, REF),                       # sin fecha dicha: el día del mensaje (decisión del 3/12/2026)
+    ("", REF),
+    ("hoy", REF),
+    ("Hoy a la mañana", REF),
+    ("ayer", date(2026, 12, 2)),
+    ("anoche", date(2026, 12, 2)),
+    ("anteayer", date(2026, 12, 1)),
+    ("antes de ayer", date(2026, 12, 1)),
+    ("el miércoles", date(2026, 12, 2)),
+    ("el martes", date(2026, 12, 1)),
+    ("el lunes", date(2026, 11, 30)),
+    ("el domingo", date(2026, 11, 29)),
+    ("el jueves", date(2026, 11, 26)),      # el mismo día de la semana es el de la semana pasada
+    ("el jueves pasado", date(2026, 11, 26)),
+    ("el 3", REF),
+    ("el 1", date(2026, 12, 1)),
+    ("el 15", date(2026, 11, 15)),          # el 15 todavía no llegó este mes: es el de noviembre
+    ("el día 2", date(2026, 12, 2)),
+    ("miércoles 2", date(2026, 12, 2)),
+    ("2/12", date(2026, 12, 2)),
+    ("28-11", date(2026, 11, 28)),
+    ("2/12/26", date(2026, 12, 2)),
+    ("2/12/2026", date(2026, 12, 2)),
+    ("20/12", date(2025, 12, 20)),          # día y mes futuros este año: el del año pasado
+    ("1 de diciembre", date(2026, 12, 1)),
+    ("miércoles 2 de diciembre", date(2026, 12, 2)),
+    ("30 de noviembre de 2026", date(2026, 11, 30)),
+])
+def test_resuelve_lo_que_dice_la_persona(dicho, esperada):
+    assert resolver_fecha(dicho, REF) == esperada
+
+
+@pytest.mark.parametrize("dicho", ["la semana que viene", "31/2", "el 32", "cuando llovió fuerte", "45/13"])
+def test_lo_que_no_se_entiende_devuelve_nada_para_preguntar(dicho):
+    assert resolver_fecha(dicho, REF) is None
+
+
+def test_un_dia_que_no_existe_en_el_mes_anterior_no_se_adivina():
+    # El 31 de diciembre no pasó y noviembre no tiene 31: se pregunta, no se salta a octubre.
+    assert resolver_fecha("el 31", date(2026, 12, 3)) is None
+    assert resolver_fecha("el 31", date(2026, 12, 31)) == date(2026, 12, 31)
+
+
+def test_ayer_a_principio_de_mes_y_de_anio():
+    assert resolver_fecha("ayer", date(2027, 1, 1)) == date(2026, 12, 31)
+    assert resolver_fecha("el 30", date(2027, 1, 2)) == date(2026, 12, 30)
+
+
+def test_el_dia_del_mensaje_es_el_de_argentina():
+    # 02:30 UTC del 4/12 son las 23:30 del 3/12 en Argentina.
+    assert fecha_local(datetime(2026, 12, 4, 2, 30, tzinfo=timezone.utc)) == date(2026, 12, 3)
+    with pytest.raises(ValueError):
+        fecha_local(datetime(2026, 12, 4, 2, 30))
+
+
+def test_formato_de_la_confirmacion():
+    assert formatear_fecha(REF) == "jueves 3/12/2026"

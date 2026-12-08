@@ -1,0 +1,334 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useAnularLluvia, useCargarLluvia, useLluvias, useRevisarLluvia } from "../api/lluvias";
+import { ErrorApi, nuevaClave } from "../api/cliente";
+import type { DatosLluvia, Lluvia } from "../api/tipos";
+import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
+import { useMarcarCarga } from "../ui/cargaEnCurso";
+import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
+import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/numeros";
+
+// Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09).
+
+export function Lluvias() {
+  const [hoyAr, refrescarHoy] = useHoy();
+  return (
+    <>
+      <Encabezado titulo="Lluvias" volver={{ a: "/historial", texto: "Historial" }} />
+      <section className="hoja"><FormLluvia alGuardar={refrescarHoy} /></section>
+      <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
+    </>
+  );
+}
+
+/**
+ * El día de hoy en Argentina, que se mantiene al día si la pantalla queda abierta y pasa la medianoche: se revisa
+ * cada minuto, al volver a la pestaña y cuando se pide (por ejemplo, después de guardar).
+ */
+function useHoy(): [string, () => void] {
+  const [valor, setValor] = useState(hoy);
+  const refrescar = useCallback(() => setValor(hoy()), []);
+  useEffect(() => {
+    const intervalo = setInterval(refrescar, 60_000);
+    document.addEventListener("visibilitychange", refrescar);
+    return () => {
+      clearInterval(intervalo);
+      document.removeEventListener("visibilitychange", refrescar);
+    };
+  }, [refrescar]);
+  return [valor, refrescar];
+}
+
+type Errores = { fecha?: string; mm?: string; general?: string };
+
+function FormLluvia({ alGuardar }: { alGuardar: () => void }) {
+  const hoyAr = hoy();
+  const ayer = sumarDias(hoyAr, -1);
+  // null = "hoy", que se calcula al guardar: si la pantalla queda abierta y pasa la medianoche, sigue siendo hoy (RB-25).
+  const [fechaElegida, setFechaElegida] = useState<string | null>(null);
+  const fecha = fechaElegida ?? hoyAr;
+  const [mm, setMmTexto] = useState("");
+  useMarcarCarga("lluvia", mm.trim() !== "");
+  const [errores, setErrores] = useState<Errores>({});
+  const [avisos, setAvisos] = useState<{ datos: DatosLluvia; avisos: string[] } | null>(null);
+  // Cada cambio en un campo invalida la revisión en curso o el aviso a la vista: lo que se guarda es lo que se ve.
+  const version = useRef(0);
+  // Clave contra duplicados: la misma carga reintentada (por ejemplo, tras un corte) lleva la misma clave y el
+  // backend no la carga dos veces. Va atada a los datos que se mandan, no a cada toque: tocar "Hoy" ya elegido o
+  // reescribir el mismo número no la cambia. Se renueva si cambian los datos o después de guardar (RNF-01, RB-02).
+  const clave = useRef<{ datos: string; clave: string } | null>(null);
+  function claveDe(datos: DatosLluvia) {
+    const firma = `${datos.fecha}|${datos.mm}`;
+    if (clave.current?.datos !== firma) clave.current = { datos: firma, clave: nuevaClave() };
+    return clave.current.clave;
+  }
+  function editar() {
+    version.current++;
+    setAvisos(null);
+  }
+  const setFecha = (f: string | null) => {
+    editar();
+    setFechaElegida(f);
+  };
+  const setMm = (t: string) => {
+    editar();
+    setMmTexto(t);
+  };
+  const [listo, setListo] = useState<string | null>(null);
+  const revisar = useRevisarLluvia();
+  const cargar = useCargarLluvia();
+  const ocupado = revisar.isPending || cargar.isPending;
+
+  function mostrarError(err: unknown) {
+    if (err instanceof ErrorApi && err.codigo === "validacion" && (err.campo === "fecha" || err.campo === "mm")) {
+      setErrores({ [err.campo]: err.message });
+    } else {
+      setErrores({ general: err instanceof Error ? err.message : "No se pudo guardar." });
+    }
+  }
+
+  // Freno inmediato contra el doble toque: el estado de React llega tarde si se toca dos veces muy rápido.
+  const enCurso = useRef(false);
+
+  async function guardar(datos: DatosLluvia) {
+    const v = version.current;
+    try {
+      const l = await cargar.mutateAsync({ datos, clave: claveDe(datos) });
+      clave.current = null; // guardada: una carga igual después es otra lluvia
+      setAvisos(null);
+      setListo(`Listo: ${formatearMm(l.mm)} mm el ${fechaCorta(l.fecha)}.`);
+      // Si mientras se guardaba la persona ya escribió la lluvia siguiente, no se le borra.
+      if (version.current === v) setMmTexto("");
+      alGuardar();
+    } catch (err) {
+      setAvisos(null);
+      mostrarError(err);
+    }
+  }
+
+  async function unaVez(accion: () => Promise<void>) {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    try {
+      await accion();
+    } finally {
+      enCurso.current = false;
+    }
+  }
+
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    void unaVez(async () => {
+      setListo(null);
+      setErrores({});
+      const f = fechaElegida ?? hoy();
+      const mmNormal = normalizarNumero(mm);
+      if (!f) return setErrores({ fecha: "Elegí la fecha de la lluvia." });
+      if (esAmbiguo(mm)) return setErrores({ mm: `¿${mm.trim()} son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.` });
+      if (mmNormal === null) return setErrores({ mm: "Escribí los mm, por ejemplo 25 o 12,5." });
+      const v = version.current;
+      try {
+        // Mismas validaciones y avisos que el bot: primero se revisa; si hay avisos, la persona decide.
+        const r = await revisar.mutateAsync({ fecha: f, mm: mmNormal });
+        if (version.current !== v) return; // la persona cambió algo mientras se revisaba: no se guarda lo viejo
+        if (r.avisos.length) setAvisos({ datos: { fecha: r.fecha, mm: r.mm }, avisos: r.avisos });
+        else await guardar({ fecha: r.fecha, mm: r.mm });
+      } catch (err) {
+        mostrarError(err);
+      }
+    });
+  }
+
+  return (
+    <form className="tarjeta" onSubmit={enviar} noValidate aria-label="Cargar lluvia">
+      {listo && <Aviso tipo="ok">{listo}</Aviso>}
+      {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
+
+      <div className="campo">
+        <fieldset>
+          <legend>Fecha</legend>
+          <div className="opciones" style={{ marginBottom: "0.5rem" }}>
+            <button type="button" className={`boton boton--chico${fecha === hoyAr ? " boton--elegido" : ""}`} aria-pressed={fecha === hoyAr} onClick={() => setFecha(null)}>Hoy</button>
+            <button type="button" className={`boton boton--chico${fecha === ayer ? " boton--elegido" : ""}`} aria-pressed={fecha === ayer} onClick={() => setFecha(ayer)}>Ayer</button>
+          </div>
+          <label htmlFor="lluvia-fecha" className="solo-lector">Fecha de la lluvia</label>
+          <input
+            id="lluvia-fecha" type="date" value={fecha} max={hoyAr} onChange={(e) => setFecha(e.target.value)}
+            aria-invalid={!!errores.fecha} aria-describedby={errores.fecha ? "lluvia-fecha-error" : undefined}
+          />
+        </fieldset>
+        {errores.fecha && <span id="lluvia-fecha-error" className="campo__error">{errores.fecha}</span>}
+      </div>
+
+      <div className="campo">
+        <label htmlFor="lluvia-mm">Milímetros</label>
+        <input
+          id="lluvia-mm" className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="0"
+          value={mm} onChange={(e) => setMm(e.target.value)}
+          aria-invalid={!!errores.mm} aria-describedby={errores.mm ? "lluvia-mm-error" : undefined}
+        />
+        {errores.mm && <span id="lluvia-mm-error" className="campo__error">{errores.mm}</span>}
+      </div>
+
+      {avisos ? (
+        <Aviso tipo="atencion">
+          <ul>{avisos.avisos.map((a) => <li key={a}>{a}</li>)}</ul>
+          <p style={{ margin: "0.75rem 0" }}>¿Guardás {formatearMm(avisos.datos.mm)} mm el {fechaCorta(avisos.datos.fecha)} igual?</p>
+          <div className="botones">
+            <button type="button" className="boton" onClick={() => setAvisos(null)} disabled={ocupado}>Corregir</button>
+            <button type="button" className="boton boton--principal" onClick={() => void unaVez(() => guardar(avisos.datos))} disabled={ocupado}>
+              {cargar.isPending ? "Guardando…" : "Guardar igual"}
+            </button>
+          </div>
+        </Aviso>
+      ) : (
+        <button type="submit" className="boton boton--principal" disabled={ocupado}>
+          {ocupado ? "Guardando…" : "Guardar lluvia"}
+        </button>
+      )}
+    </form>
+  );
+}
+
+const DIAS_SEMANA = ["lu", "ma", "mi", "ju", "vi", "sá", "do"];
+const DIAS_LARGOS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+
+/** Calendario del mes con los mm de cada día y, debajo, las cargas del mes o del día tocado (RF-35). */
+function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
+  const mesActual = mesDe(hoyAr);
+  const [mes, setMes] = useState(mesActual);
+  const [dia, setDia] = useState<string | null>(null);
+  const [aAnular, setAAnular] = useState<Lluvia | null>(null);
+  const { desde, hasta } = limitesDelMes(mes);
+  const consulta = useLluvias(desde, hasta);
+
+  // mm de cada día: suma exacta, como texto, de las cargas vigentes de ese día.
+  const porDia = new Map<string, string[]>();
+  for (const l of consulta.data?.lluvias ?? []) porDia.set(l.fecha, [...(porDia.get(l.fecha) ?? []), l.mm]);
+  const mmDelDia = (f: string) => (porDia.has(f) ? sumarTextos(porDia.get(f)!) : null);
+
+  function cambiarMes(meses: number) {
+    setMes(sumarMeses(mes, meses));
+    setDia(null);
+  }
+
+  const visibles = (consulta.data?.lluvias ?? []).filter((l) => dia === null || l.fecha === dia);
+
+  return (
+    <section aria-labelledby="titulo-calendario">
+      <div className="calendario__encabezado">
+        <button type="button" className="boton boton--chico" onClick={() => cambiarMes(-1)} aria-label="Mes anterior">‹</button>
+        <h2 id="titulo-calendario" className="calendario__mes" aria-live="polite">{nombreMes(mes)}</h2>
+        <button type="button" className="boton boton--chico" onClick={() => cambiarMes(1)} disabled={mes >= mesActual} aria-label="Mes siguiente">›</button>
+      </div>
+
+      {consulta.isPending ? (
+        <Cargando />
+      ) : consulta.isError ? (
+        <Aviso tipo="error">
+          {consulta.error.message}{" "}
+          <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
+        </Aviso>
+      ) : (
+        <>
+          <table className="calendario" aria-label={`Lluvias de ${nombreMes(mes)}`}>
+            <thead>
+              <tr>{DIAS_SEMANA.map((d, i) => <th key={d} scope="col" abbr={DIAS_LARGOS[i]}>{d}</th>)}</tr>
+            </thead>
+            <tbody>
+              {semanasDelMes(mes).map((semana, s) => (
+                <tr key={s}>
+                  {semana.map((f, i) => {
+                    if (!f) return <td key={i} />;
+                    const mm = mmDelDia(f);
+                    const futuro = f > hoyAr;
+                    const clases = ["calendario__dia", mm ? "calendario__dia--lluvia" : "", f === hoyAr ? "calendario__dia--hoy" : "", f === dia ? "calendario__dia--elegido" : ""].filter(Boolean).join(" ");
+                    return (
+                      <td key={f}>
+                        <button
+                          type="button" className={clases} disabled={futuro} aria-pressed={f === dia}
+                          aria-label={`${DIAS_LARGOS[i]} ${Number(f.slice(8))}: ${mm ? `${formatearMm(mm)} mm` : "sin lluvia"}`}
+                          onClick={() => setDia(f === dia ? null : f)}
+                        >
+                          <span className="calendario__numero">{Number(f.slice(8))}</span>
+                          {mm && <span className="calendario__mm">{formatearMm(mm)}</span>}
+                        </button>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {dia === null ? (
+            <p className="total">Total del mes: {formatearMm(consulta.data.total_mm)} mm</p>
+          ) : (
+            <div className="calendario__dia-elegido">
+              <p className="total">{fechaCorta(dia)}: {formatearMm(mmDelDia(dia) ?? "0")} mm</p>
+              <button type="button" className="boton boton--chico" onClick={() => setDia(null)}>Ver todo el mes</button>
+            </div>
+          )}
+
+          {visibles.length === 0 ? (
+            <p className="vacio">{dia === null ? "No hay lluvias cargadas este mes." : "No hay lluvias cargadas ese día."}</p>
+          ) : (
+            <ul className="lista" aria-label="Lluvias cargadas">
+              {visibles.map((l) => (
+                <li key={l.id} className="lista__item">
+                  <div>
+                    <div className="lista__principal">{formatearMm(l.mm)} mm · {fechaRelativa(l.fecha)}</div>
+                    <div className="lista__secundario">{l.creado_por.nombre ?? "otra persona"} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
+                  </div>
+                  {l.puede_anular && (
+                    <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAAnular(l)}
+                      aria-label={`Anular ${formatearMm(l.mm)} mm del ${fechaCorta(l.fecha)}`}>
+                      Anular
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {aAnular && <DialogoAnular lluvia={aAnular} alCerrar={() => setAAnular(null)} />}
+    </section>
+  );
+}
+
+function DialogoAnular({ lluvia, alCerrar }: { lluvia: Lluvia; alCerrar: () => void }) {
+  const [motivo, setMotivo] = useState("");
+  const anular = useAnularLluvia();
+  const enCurso = useRef(false);
+
+  async function confirmar() {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    try {
+      // Un motivo en blanco va nulo, nunca vacío.
+      await anular.mutateAsync({ id: lluvia.id, motivo: motivo.trim() || null });
+      alCerrar();
+    } catch {
+      /* el error se muestra abajo */
+    } finally {
+      enCurso.current = false;
+    }
+  }
+
+  return (
+    <Dialogo titulo={`¿Anular ${formatearMm(lluvia.mm)} mm del ${fechaCorta(lluvia.fecha)}?`} alCerrar={alCerrar} bloqueado={anular.isPending}>
+      <p className="suave">No se borra: queda registrada como anulada, con quién y cuándo.</p>
+      {anular.isError && <Aviso tipo="error">{anular.error.message}</Aviso>}
+      <div className="campo">
+        <label htmlFor="motivo-anular">Motivo (opcional)</label>
+        <input id="motivo-anular" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Por ejemplo: estaba repetida" />
+      </div>
+      <div className="botones">
+        <button type="button" className="boton" onClick={alCerrar} disabled={anular.isPending}>Volver</button>
+        <button type="button" className="boton boton--principal boton--peligro" onClick={confirmar} disabled={anular.isPending}>
+          {anular.isPending ? "Anulando…" : "Anular"}
+        </button>
+      </div>
+    </Dialogo>
+  );
+}

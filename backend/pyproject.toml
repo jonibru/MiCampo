@@ -1,0 +1,23 @@
+[project]
+name = "micampo-backend"
+version = "0.1.0"
+description = "Backend de Mi Campo (API, operaciones y bot)"
+requires-python = ">=3.12"
+dependencies = [
+  "psycopg[binary]>=3.2",
+  "psycopg-pool>=3.2",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "anthropic>=1.0",
+  "pyjwt[crypto]>=2.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+
+[tool.setuptools.packages.find]
+include = ["micampo*"]

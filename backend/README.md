@@ -1,0 +1,143 @@
+# Backend
+
+API, operaciones del sistema y bot (Python, FastAPI).
+
+## Estructura
+
+- `micampo/operaciones/`: las operaciones del sistema (hoy, lluvias). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
+- `micampo/bot/`: el bot. `whatsapp.py` es el adaptador de canal (firma del webhook, mensajes y respuestas); `modelo.py` es la interfaz del modelo de lenguaje y de la transcripción, y `modelo_claude.py` la implementación con Claude Haiku 5.5; `prompts.py` son los prompts y esquemas fijos (si cambiás uno, subí `VERSION_PROMPT`); `cargas/` tiene un módulo por tipo de carga; `worker.py` es el flujo fijo.
+- `micampo/api.py`: webhook de WhatsApp, API del panel, `/salud` y el worker en el mismo servicio.
+- `micampo/panel/`: API del panel (`/api/...`). El contrato lo escribe la sesión del panel en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.
+  Las cargas del panel respetan el encabezado `Idempotency-Key` (`idempotencia.py`, tabla `clave_idempotencia`): si el panel reintenta con la misma clave dentro de las 72 horas, recibe la misma respuesta y no se carga dos veces. El worker borra las claves vencidas.
+- `tests/db/`: tests de la base. `tests/operaciones/`, `tests/bot/`, `tests/api/`: tests contra la misma base descartable. `tests/unit/`: tests sin base.
+
+## Cómo funciona el bot
+
+1. El webhook verifica la firma de Meta, encola el mensaje (`app.encolar_mensaje`, que no repite un mismo id) y responde 200.
+2. El worker toma un mensaje por persona por vez (`app.tomar_mensaje`). El modelo clasifica (carga, consulta u otra cosa) y extrae los datos en un esquema fijo; el modelo nunca escribe en la base.
+3. El sistema revisa el borrador con reglas fijas, pregunta lo que falta y pide confirmación con Sí, Corregir o Cancelar.
+4. Con el "Sí", la carga se ejecuta en una sola transacción, unida al mensaje (`mensaje_id`). Cada paso queda en `evento_bot`.
+
+Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
+
+Por ahora el bot carga por texto lluvias, labores y compras de gasoil (`micampo/bot/cargas/`), y responde cuánto llovió en un período (`micampo/bot/consultas.py`: el modelo elige la consulta y el período de una lista fija; las fechas y el total los calcula el sistema). Los audios y las compras de productos vienen después.
+
+- **Labores** (`cargas/labor.py`): usan `preparar_labor` y `revisar_labor`, las mismas del panel. Antes del Sí la labor se carga en un punto de guardado y se deshace, así la confirmación muestra lo que va a quedar (insumos con dosis y total, ciclo, costo para quien lo ve) y los avisos. Lo que la base rechaza vuelve como pregunta: ha de más, ciclo cerrado (solo el dueño lo reabre), pulverización con un equipo que no es propio ("¿fue contratada?") y siembra con otro cultivo abierto ("¿terminaste de cosechar?": con el Sí se cierra el lote en la fecha de la siembra, en la misma transacción).
+- **Lote, cultivo y productos** se dicen por nombre y se buscan con reglas fijas, solo en el establecimiento (los productos, también en el catálogo, con `app.buscar_productos`). Si hay varios posibles, va una lista numerada y se responde con el número (RB-26). Un producto del catálogo se agrega al cargar (RB-19); uno que no está en ningún lado se crea en la misma carga, sin precio, pendiente para el dueño (RB-28): la categoría y la unidad salen de lo dicho o se preguntan, y una semilla toma el cultivo de la siembra y el peso por bolsa típico de ese cultivo en el catálogo, sin preguntarlo (decisión del 6/12/2026).
+- **Gasoil** (`cargas/combustible.py`): `preparar_combustible` y `cargar_combustible`, en pesos salvo que se diga dólares.
+- **Permisos (RB-18):** a quien no ve costos no se le muestra nada calculado (costo de la labor, total en US$, precios de la lista). Los importes que la persona dijo (costo de un servicio contratado, pago de temporales, precio del gasoil) se le repiten igual, para que pueda corregir uno mal entendido (decisión del 6/12/2026).
+- Lo que se contesta a una pregunta puntual (un número, una fecha, "sí", el número de una lista, "todo" para las ha de todo el lote) lo toma el sistema sin pasar por el modelo.
+
+## Correr el servicio
+
+Con las variables de `.env` (ver `Config` en `micampo/config.py`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y `ANTHROPIC_API_KEY`. Opcionales: `WHATSAPP_API_VERSION` (por defecto `v23.0`) y `BOT_WORKER=0` para levantar la API sin el worker.
+
+Para el panel: `SUPABASE_URL` (la del proyecto; con ella se verifican los tokens contra su JWKS), `SUPABASE_JWT_SECRET` solo si el proyecto todavía firma los tokens con el secreto compartido (HS256), y `PANEL_ORIGENES` con las direcciones del panel separadas por coma (por ejemplo `https://panel.micampo.app`), para que el navegador pueda llamar a la API. Sin `SUPABASE_URL` ni `SUPABASE_JWT_SECRET`, todo pedido a `/api` responde 401.
+
+```bash
+uvicorn --factory micampo.api:crear_app_desde_entorno
+```
+
+La URL del webhook para Meta es `https://<servidor>/webhook/whatsapp`.
+
+### Con Docker
+
+`backend/Dockerfile` arma la imagen del servicio (API, webhook y worker en un solo proceso). No lleva claves: el `.env` queda afuera (`.dockerignore`) y todo entra por variables de entorno. Escucha en el puerto de `PORT` (por defecto 8000).
+
+```bash
+cd backend
+docker build -t micampo-backend .
+docker run --rm -p 8000:8000 --env-file .env micampo-backend
+```
+
+Con el Supabase local, en `DATABASE_URL` el host es `host.docker.internal` en lugar de `127.0.0.1`. La imagen corre un solo proceso a propósito: el worker del bot vive adentro, y dos procesos serían dos workers.
+
+### Desplegar en Render (piloto, RNF-21)
+
+El servicio está descripto en `render.yaml`, en la raíz del repo (plan free, despliega la rama `main` y usa `/salud` como chequeo). Para crearlo, una sola vez:
+
+1. En Render: New → Blueprint → elegir el repo. Render lee `render.yaml`.
+2. Cargar las variables que piden valor (`sync: false`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `ANTHROPIC_API_KEY`, `SUPABASE_URL` y `PANEL_ORIGENES`.
+   - `DATABASE_URL`: la del **pooler de Supabase en modo sesión** (puerto 5432), con el usuario `micampo_app.<id-del-proyecto>` (ver "Rol del backend en la nube"). La conexión directa de Supabase es solo IPv6 y Render no la alcanza. Nunca el usuario `postgres` ni la clave de servicio.
+   - `WHATSAPP_TOKEN`: el permanente, de un usuario del sistema de Business Manager. El temporal vence a las 24 horas.
+3. Cuando el servicio queda en verde, en Meta → Casos de uso → WhatsApp → Configuración: URL de devolución de llamada `https://<servicio>.onrender.com/webhook/whatsapp` y el mismo token de verificación que `WHATSAPP_VERIFY_TOKEN`.
+
+Cada merge a `main` vuelve a desplegar solo. `render.yaml` tiene que declarar toda variable obligatoria de `Config`: `tests/unit/test_despliegue.py` lo controla.
+
+**Plan free:** el servicio se duerme tras unos 15 minutos sin pedidos y tarda alrededor de un minuto en despertar. El primer mensaje después de un rato puede tardar más en responderse: Meta reintenta el webhook y la cola no repite un mismo mensaje (RB-02), así que no se pierde ni se duplica. Mientras duerme, el worker tampoco corre (vencimientos de preguntas, mensajes trabados): se ponen al día al despertar. En producción va a Fly.io con el mismo Dockerfile.
+
+## Correr los tests
+
+Los tests del bot usan un modelo y un canal falsos: no llaman a Claude ni a WhatsApp.
+
+Cada corrida crea una base de datos vacía y descartable, le aplica `supabase/migrations/` y la borra al final. No toca tus datos.
+
+```bash
+supabase start                     # desde la raíz del repo, con Docker abierto
+cd backend
+python -m venv .venv
+.venv\Scripts\activate             # en Windows (en Mac/Linux: source .venv/bin/activate)
+pip install -e ".[dev]"
+pytest
+```
+
+Por defecto usa el Supabase local (`postgresql://postgres:postgres@127.0.0.1:54322/postgres`). Para otra base, definí `TEST_ADMIN_URL`.
+
+Si agregás una tabla y no la protegés con `app.proteger_tabla(...)`, `tests/db/test_contrato.py` falla.
+
+## Catálogo base de productos
+
+La lista se mantiene en la planilla de Google "Productos MiCampo" (carpeta del proyecto), pestaña `catalogo_producto`, con listas desplegables y validaciones. Para pasarla a la base:
+
+1. En la planilla, con la pestaña `catalogo_producto` abierta: Archivo → Descargar → Valores separados por comas (.csv).
+2. Guardá el archivo como `supabase/catalogo/catalogo_base.csv` (reemplazá el que está) y commitealo.
+3. Corré el importador:
+
+```bash
+python -m micampo.catalogo ../supabase/catalogo/catalogo_base.csv            # muestra qué cambiaría
+python -m micampo.catalogo ../supabase/catalogo/catalogo_base.csv --aplicar  # lo carga
+```
+
+Por defecto carga en el Supabase local. Para la nube, definí `DATABASE_ADMIN_URL` con la conexión de administrador. El script:
+
+- identifica cada producto por su **código** (el primer dígito es la categoría: 1 herbicida, 2 insecticida, 3 fungicida, 4 coadyuvante, 5 fertilizante, 6 semilla, 7 repuesto, 8 otro), así que corregir un nombre no duplica el producto;
+- valida todo el archivo antes de escribir y, si hay un error, no carga nada y los lista todos;
+- lee las columnas por su nombre e ignora las de ayuda (`nombre_visible`, `cultivo_nombre`);
+- nunca borra ni desactiva solo: lo que falta en la lista se informa. Para dar de baja un producto, se destilda `activo`.
+
+Si cambiaste `pyproject.toml`, volvé a correr `pip install -e ".[dev]"`.
+
+## Tipo de cambio (RF-21, RN-16)
+
+El dólar divisa (mayorista) es uno solo para todos los establecimientos. Toda carga en pesos usa el **tipo de cambio actual**: el último cargado, sea cual sea la fecha de la carga (una labor de hace un mes también va con el de hoy). No se dice en las cargas; solo en una venta se puede elegir otro (decisión del 4/12/2026). Se baja el dólar mayorista (valor de venta) de [DolarApi](https://dolarapi.com/v1/dolares/mayorista), sin clave, que se actualiza durante la rueda: así cada corrida trae la cotización del momento y no la del cierre anterior. Se guarda con la hora de actualización que informa la fuente:
+
+```bash
+python -m micampo.tipo_cambio                   # trae la cotización del momento
+python -m micampo.tipo_cambio --manual 1625,50  # carga una a mano (es la actual desde ahora, fuente "manual")
+```
+
+Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local): el backend solo puede leer el tipo de cambio.
+
+**Tarea programada:** 5 minutos después de que abre el mercado mayorista (10 h) y 5 antes de que cierre (15 h), de lunes a viernes. Corre en GitHub Actions (`.github/workflows/tipo-cambio.yml`, gratis por ser un repo público), con horarios `5 13 * * 1-5` y `55 17 * * 1-5` (10:05 y 14:55 de Argentina; GitHub usa UTC y puede atrasarse unos minutos). GitHub corre las tareas programadas solo desde la rama por defecto, así que el archivo tiene que estar en `main`; el código que ejecuta es el de `development`. Necesita el secret `DATABASE_ADMIN_URL` (Settings → Secrets and variables → Actions), y se puede correr a mano con "Run workflow". Si la descarga falla, o la fuente trae una cotización de hace más de 10 días, el comando sale con error (GitHub lo marca y avisa por mail) y sigue valiendo el último cargado. En un repo público, GitHub pausa las tareas programadas tras 60 días sin actividad. Correrlo de más no duplica nada (un feriado vuelve a traer la del último día hábil, que ya estaba).
+
+## Cómo usa la base el backend
+
+El backend se conecta con el rol `micampo_app` (no puede saltear RLS ni borrar cargas). Cada operación abre una transacción y fija el contexto; al terminar, el contexto desaparece solo:
+
+```python
+with conn.transaction():
+    conn.execute("select app.fijar_contexto(%s, %s, 'bot', %s)", (usuario_id, establecimiento_id, mensaje_id))
+    # ... la operación completa, en esta misma transacción ...
+```
+
+Antes de tener contexto (el bot recibe un mensaje) se usan `app.identificar_usuario(telefono)` y `app.membresias_de(usuario)`. Para altas: `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
+
+## Rol del backend en la nube
+
+La migración crea el rol `micampo_app` sin login. En local, `supabase/seed.sql` le pone una contraseña de desarrollo. En la nube, ejecutá una vez en el SQL Editor de Supabase, con una contraseña larga y propia (nunca en el repo):
+
+```sql
+alter role micampo_app login password '<contraseña>';
+```
+
+Guardá la cadena de conexión en `.env` como `DATABASE_URL` (y en Render, en la variable del mismo nombre). Con el pooler de Supabase el usuario es `micampo_app.<id-del-proyecto>`.

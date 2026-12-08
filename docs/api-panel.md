@@ -1,0 +1,644 @@
+# API del panel: contrato
+
+Lo escribe la sesión del panel, pantalla por pantalla, y el panel trabaja contra una API simulada (`frontend/src/api/simulada`). El backend implementa estos endpoints en FastAPI sobre `micampo/operaciones`, con los mismos nombres y las mismas validaciones que usa el bot. Si al implementarlo algo no cierra con el diseño o con la base, se consulta y se cambia acá primero.
+
+Estado de cada endpoint: **propuesto** (lo pide el panel), **implementado** (ya existe en el backend; hoy en la rama `backend/api-panel`, en `micampo/panel/rutas.py`). Los mensajes de error que se citan son los textos exactos del backend: la API simulada los copia.
+
+## Reglas comunes
+
+**Autenticación.** El panel entra con Supabase Auth y manda el token de acceso en cada pedido: `Authorization: Bearer <token>`. El backend verifica el token, obtiene el usuario con `app.usuario_por_auth` y el establecimiento con su membresía activa (en el piloto, una; con varias, el último establecimiento usado). Una cuenta de Supabase sin usuario de Mi Campo recibe 403 `sin_acceso`. Un pedido sin sesión válida recibe 401 antes que cualquier 422. Abre la transacción con `micampo.db.transaccion(..., origen="panel")`. El panel nunca elige el establecimiento: para un usuario común sale de la membresía (RNF-16).
+
+**Origen del panel (CORS).** El backend acepta pedidos solo desde las direcciones listadas en su variable de entorno `PANEL_ORIGENES` (por ejemplo, la del panel publicado y la de desarrollo). El panel apunta al backend con `VITE_API_URL`.
+
+**Administrador (RF-42).** Más adelante: un usuario con la marca de administrador manda `X-Establecimiento-Id` para entrar a un establecimiento. El backend ignora ese encabezado para cualquier otro usuario. Se detalla con la pantalla del administrador.
+
+**Números.** Todo número que se guarda como `NUMERIC` (mm, ha, importes, cantidades) viaja como **texto** con punto decimal (`"12.5"`), nunca como número de JSON, para no pasar por coma flotante. El backend acepta también coma (`"12,5"`).
+
+**Fechas.** `AAAA-MM-DD`, fecha local de Argentina (America/Argentina/Buenos_Aires). "Hoy" lo decide el backend.
+
+**Revisar y guardar.** Toda carga tiene dos pasos, como en el bot:
+
+1. `POST .../revisar` valida con las reglas fijas y devuelve avisos que no frenan la carga (por ejemplo "ese día ya hay 20 mm cargados"). No escribe nada.
+2. `POST ...` guarda. Vuelve a validar todo; la revisión no reemplaza la validación al guardar.
+
+Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elige "Guardar igual" o "Corregir".
+
+**Cargas sin duplicados (RNF-01) · propuesto.** Cada `POST` que guarda una carga lleva `Idempotency-Key: <uuid>`. El panel genera una clave por carga y la reusa si reintenta la misma (por ejemplo, tras un corte de señal en el que el backend sí guardó); si la persona cambia un dato, la clave es nueva. Si el backend recibe una clave que ese usuario ya usó, no vuelve a cargar: responde lo mismo que la primera vez (`201` con la misma carga). Es el equivalente del panel a RB-02 (el bot usa el id del mensaje de WhatsApp). Alcance: lluvias ahora; labores, compras y el resto de las cargas cuando existan. Los `revisar` y las anulaciones no la llevan (anular dos veces ya da 404). Guardar las claves al menos 24 horas alcanza.
+
+**Errores.** Siempre con este cuerpo:
+
+```json
+{ "error": "validacion", "mensaje": "Los mm no pueden ser negativos.", "campo": "mm" }
+```
+
+`codigo` (opcional, **propuesto** con labores): cuando el panel puede ofrecer una salida, nombra el caso (`otro_ciclo_abierto`, `ciclo_cerrado`, `equipo_no_propio`, `ha_de_mas`). Sale del `hint` que ya levanta la base.
+
+| Código | `error` | Cuándo |
+|---|---|---|
+| 401 | `sin_sesion` | Sin token, token vencido o inválido: "Tu sesión venció. Volvé a entrar." |
+| 403 | `sin_acceso` | El usuario no tiene membresía activa (dado de baja): "Tu usuario no tiene acceso a ningún establecimiento." |
+| 403 | `sin_permiso` | El rol no puede hacer eso (por ejemplo, un encargado anula una carga ajena) |
+| 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
+| 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
+| 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
+
+**Permisos por rol (RB-18, HU-08).** El backend no manda importes que el rol no puede ver: los omite del JSON, no los manda en cero. El panel igual los oculta según `visibilidad`, pero la protección real es el backend.
+
+## Sesión
+
+### `GET /api/yo` · implementado
+
+Quién soy y qué puedo ver. El panel lo pide al entrar.
+
+```json
+{
+  "usuario": { "id": "uuid", "nombre": "Juan Pérez" },
+  "establecimiento": { "id": "uuid", "nombre": "La Esperanza" },
+  "rol": "dueno",
+  "visibilidad": "todo",
+  "es_administrador": false
+}
+```
+
+- `rol`: `dueno` o `encargado`.
+- `visibilidad`: `app.visibilidad()`: `todo` para el dueño; para el encargado, lo que habilitó el dueño (`sin_costos`, `costos` o `todo`).
+- `es_administrador`: la marca de administrador de `usuario` (RF-42).
+- 403 `sin_acceso` si no tiene membresía activa.
+
+## Lluvias (RF-35) · pantalla 1
+
+Operaciones: `micampo/operaciones/lluvias.py`.
+
+### `GET /api/lluvias?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
+
+Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a la más vieja, con su total. Si no se mandan fechas: desde 30 días atrás hasta hoy. Errores (422): `desde` posterior a `hasta` ("La fecha desde no puede ser posterior a la fecha hasta.", campo `desde`), fecha mal escrita ("La fecha tiene que ser AAAA-MM-DD.") o que no existe ("Esa fecha no existe.").
+
+```json
+{
+  "desde": "2026-11-03",
+  "hasta": "2026-12-03",
+  "total_mm": "45.5",
+  "lluvias": [
+    {
+      "id": "uuid",
+      "fecha": "2026-12-02",
+      "mm": "25.0",
+      "origen": "bot",
+      "creado_por": { "id": "uuid", "nombre": "Juan Pérez" },
+      "creado_en": "2026-12-02T21:14:00-03:00",
+      "puede_anular": true
+    }
+  ]
+}
+```
+
+- `puede_anular`: el dueño puede anular cualquiera; el encargado, solo las suyas (lo mismo que hace cumplir `app.reglas_carga`).
+- `creado_por.nombre`: el nombre de quien cargó; "Administrador" en las cargas del administrador (RF-42); `null` si la persona ya no es visible, y el panel muestra "otra persona".
+- Usa `listar_lluvias`.
+
+### `POST /api/lluvias/revisar` · implementado
+
+```json
+{ "fecha": "2026-12-02", "mm": "25" }
+```
+
+Respuesta 200, con los mismos avisos que el bot (`validar_lluvia` y `avisos_lluvia`):
+
+```json
+{ "fecha": "2026-12-02", "mm": "25.0", "avisos": ["Ojo: ese día ya hay 20 mm cargados."] }
+```
+
+`mm` vuelve normalizado (un decimal), así el panel muestra lo mismo que se va a guardar. Errores (422), con `campo`:
+
+| Caso | Mensaje |
+|---|---|
+| Sin fecha | Falta la fecha. |
+| Fecha mal escrita / inexistente | La fecha tiene que ser AAAA-MM-DD. / Esa fecha no existe. |
+| Fecha futura | La fecha de la lluvia no puede ser futura. |
+| Sin mm (o en blanco) | Faltan los mm. |
+| mm como número de JSON | Los mm tienen que ir como texto, por ejemplo "12.5". |
+| mm que no es un número | Los mm tienen que ser un número. |
+| mm negativos | Los mm no pueden ser negativos. |
+| Más de 1000 mm | No puede haber más de 1000 mm en una lluvia. |
+
+### `POST /api/lluvias` · implementado (falta la clave contra duplicados, propuesta)
+
+El mismo cuerpo, con `Idempotency-Key`. Respuesta 201 con la lluvia guardada, en el mismo formato que un elemento de la lista. Llama a `cargar_lluvia` dentro de una transacción con origen `panel`.
+
+### `POST /api/lluvias/{id}/anular` · implementado
+
+```json
+{ "motivo": "Estaba repetida" }
+```
+
+`motivo` es opcional (si no hay, va `null`, nunca texto vacío). Respuesta 204. Llama a `anular_lluvia`. Errores: 404 "La lluvia no existe o ya está anulada.", 403 `sin_permiso` "Solo podés anular las lluvias que cargaste vos.", 422 "El motivo tiene que ser un texto.".
+
+### Pendiente
+
+- **Origen "administrador" (RF-42).** Cómo se muestra en las listas (`origen`), con la pantalla del administrador.
+- **"Olvidé mi contraseña" (RNF-19).** Va con la pantalla de cuenta (pantalla 7): enlace en la pantalla de entrar y pantalla de contraseña nueva, con Supabase Auth. Necesita el correo propio (SMTP) para usarse con productores; en el piloto el administrador puede resetear contraseñas a mano.
+
+### Calendario de lluvias
+
+El calendario de la pantalla de lluvias pide un mes entero con el mismo `GET /api/lluvias?desde=<primer día>&hasta=<último día>` y suma los mm de cada día en el panel. No necesita un endpoint nuevo.
+
+## Configuración del establecimiento · pantallas 2 y 3
+
+Lo que el panel necesita para armar los formularios. Se pide al entrar y se guarda 5 minutos (configuración).
+
+### `GET /api/configuracion` · propuesto
+
+```json
+{
+  "equipos_pulverizacion": ["mosquito"],
+  "cultivos": [{ "id": "uuid", "codigo": 1, "nombre": "Soja" }],
+  "tipos_labor": [
+    { "id": "uuid", "codigo": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "equipo": "mosquito", "costeo": "por_ha" },
+    { "id": "uuid", "codigo": "carpida", "nombre": "Carpida manual", "equipo": null, "costeo": "temporales" }
+  ]
+}
+```
+
+- `equipos_pulverizacion`: los equipos propios (`establecimiento.equipos_pulverizacion`; por defecto, mosquito). RN-11.
+- `tipos_labor` y `cultivos`: tablas globales `tipo_labor` y `cultivo`, en el orden en que se cargaron.
+
+### `PUT /api/configuracion/equipos` · propuesto
+
+Solo el dueño (403 `sin_permiso` "Solo el dueño puede cambiar los equipos propios."). Cuerpo `{ "equipos": ["mosquito", "dron"] }`, cualquier subconjunto de `mosquito`, `dron`, `avion` (vacío = todas las pulverizaciones son contratadas). Respuesta 200 con el `GET /api/configuracion` actualizado. Error 422: "Ese equipo no existe." (campo `equipos`).
+
+## Campos y lotes (RF-01) · pantalla 2
+
+### `GET /api/campos` · propuesto
+
+Todos los campos con sus lotes, por nombre. Cada lote trae su ciclo actual (el abierto o en preparación; `null` si no tiene).
+
+```json
+{
+  "campos": [
+    {
+      "id": "uuid",
+      "nombre": "La Loma",
+      "lotes": [
+        {
+          "id": "uuid",
+          "nombre": "Lote 4",
+          "ha_limpias": "120.00",
+          "ha_monte": "30.00",
+          "ha_totales": "150.00",
+          "ciclo": {
+            "id": "uuid",
+            "estado": "abierto",
+            "nombre": "Soja 2026/27",
+            "cultivo": { "id": "uuid", "nombre": "Soja" },
+            "fecha_inicio": "2026-11-20",
+            "ha_limpias": "120.00"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `ciclo.estado`: `en_preparacion` o `abierto`. `ciclo.nombre` sale de `app.nombre_ciclo` ("Soja 2026/27", "en preparación").
+- `ciclo.cultivo`: `null` en preparación sin cultivo planeado.
+
+### `POST /api/campos` · propuesto
+
+Solo el dueño: el encargado recibe 403 `sin_permiso` "Solo el dueño puede crear, cambiar o borrar campos y lotes." (también en `PATCH`, `DELETE` y en los endpoints de lotes de abajo; el encargado sí los ve). `{ "nombre": "La Loma" }` → 201 con el campo (`lotes: []`). Errores 422 (campo `nombre`): "Falta el nombre." · "Ya hay un campo con ese nombre.".
+
+### `PATCH /api/campos/{id}` · propuesto
+
+`{ "nombre": "La Loma Norte" }` → 200 con el campo. Mismos errores; 404 "El campo no existe.".
+
+### `POST /api/lotes` · propuesto
+
+```json
+{ "campo_id": "uuid", "nombre": "Lote 4", "ha_limpias": "120", "ha_monte": "30" }
+```
+
+`ha_monte` es opcional (0 si no viene). Respuesta 201 con el lote (`ciclo: null`). Errores 422, con `campo`:
+
+| Caso | Mensaje |
+|---|---|
+| Sin nombre | Falta el nombre. |
+| Nombre repetido en el campo | Ya hay un lote con ese nombre en este campo. |
+| Campo inexistente | El campo no existe. |
+| Sin ha limpias | Faltan las ha limpias. |
+| ha como número de JSON | Las ha tienen que ir como texto, por ejemplo "12.5". |
+| ha que no es un número / negativas | Las ha tienen que ser un número. / Las ha no pueden ser negativas. |
+
+### `PATCH /api/lotes/{id}` · propuesto
+
+Cambia `nombre`, `ha_limpias` y/o `ha_monte` (solo los que se mandan; mismos errores que al crear). Las ha limpias se pueden corregir con el ciclo abierto: el cambio vale para el ciclo en curso y los siguientes, y los ciclos cerrados conservan las suyas (RN-12). Si el lote tiene labores en el ciclo abierto con más ha que las nuevas limpias, se rechaza: "Hay labores de 120 ha en este ciclo: no podés bajar las ha limpias a 100." (campo `ha_limpias`). Respuesta 200 con el lote. **Necesita una función nueva en la base** (ver "Para back"). Mover ha de monte a limpias por un desmonte (RF-02) es otra operación: ver "Desmonte".
+
+### `POST /api/campos/{id}/archivar` y `/desarchivar` · propuesto
+
+Para un campo que ya no se trabaja pero tiene historial (RN-07, RN-09): se saca de las listas y de los formularios de labores, y sus cargas y costos quedan intactos. Solo el dueño. Respuesta 200 con el campo (`archivado: true`). `GET /api/campos` devuelve solo los activos; con `?archivados=1` devuelve también los archivados. Un campo con un ciclo abierto o en preparación no se archiva: "Cerrá los lotes de este campo antes de archivarlo." (`codigo` `ciclo_abierto`). **Necesita columna nueva en la base** (ver "Para back"). El campo del `GET` suma `"archivado": false`.
+
+### `DELETE /api/campos/{id}` y `DELETE /api/lotes/{id}` · propuesto (RN-07)
+
+Borra un campo o un lote **solo si no está en uso**: un lote sin ciclos ni labores, un campo sin lotes. Respuesta 204. Si está en uso, 422 "Este lote ya tiene cargas: no se puede borrar." / "Este campo tiene lotes: no se puede borrar." (`codigo` `en_uso`). Es una de las pocas tablas donde el backend puede hacer DELETE. 404 "El campo no existe." / "El lote no existe.". El panel pide confirmación antes de borrar.
+
+### `POST /api/lotes/{id}/cerrar` · propuesto (RF-34, RN-02)
+
+Cierra el ciclo abierto del lote: "terminé de cosechar". Dueño o encargado. Cuerpo `{ "fecha": "2026-12-03" }` (el panel propone hoy). Respuesta 200 con el lote, ya con `ciclo: null`. Llama a `app.cerrar_lote`. Errores 422 (campo `fecha`):
+
+| Caso | Mensaje |
+|---|---|
+| Sin ciclo abierto | El lote no tiene un ciclo abierto para cerrar. |
+| Fecha antes del inicio | El ciclo de Soja 2026/27 empezó el 20/11/2026: no se puede cerrar antes. |
+| Fecha antes de la última labor | El ciclo de Soja 2026/27 tiene labores hasta el 01/12/2026: no se puede cerrar antes. |
+| Fecha futura | La fecha de cierre no puede ser futura. |
+
+No lleva revisar ni `Idempotency-Key`: cerrar dos veces da el primer error.
+
+## Valores de referencia (RF-37, RN-29) · pantalla 3
+
+Piloto 1: precio del servicio de cada labor por ha y de la pulverización por equipo, en US$, y pago por día y por persona de los temporales, solo en pesos.
+
+Un valor en pesos lo pasa a US$ la base al guardarlo, con el tipo de cambio actual (el último cargado), y queda fijo: los costos lo usan en US$ (RN-01, RN-16; decisión del 4/12/2026). La persona nunca carga el tipo de cambio de un valor de referencia.
+
+### `GET /api/valores-referencia` · propuesto
+
+El valor vigente hoy de cada concepto; `null` si nunca se cargó.
+
+```json
+{
+  "servicios": [
+    { "tipo_labor": { "codigo": "siembra", "nombre": "Siembra" }, "valor": "45.0000", "vigente_desde": "2026-11-25" },
+    { "tipo_labor": { "codigo": "pulverizacion_dron", "nombre": "Pulverización con dron" }, "valor": null, "vigente_desde": null }
+  ],
+  "pago_dia_temporal": { "valor": "30000.0000", "moneda": "ARS", "valor_usd": "25.0000", "tipo_cambio": "1200.0000", "vigente_desde": "2026-11-25" }
+}
+```
+
+- `servicios`: un elemento por tipo de labor con costeo `por_ha` (las pulverizaciones, una por equipo); concepto `servicio_labor` o `pulverizacion` según el tipo. Usa `app.valor_referencia_vigente`.
+- `pago_dia_temporal`: `valor` es lo que se cargó, en `moneda`; `valor_usd`, lo que usan los costos; `tipo_cambio`, el del día en que se cargó (`null` si se cargó en US$). Todo `null` si nunca se cargó.
+- Los ve también el encargado, aunque no tenga costos habilitados (HU-08: ve precios de referencia); solo el dueño los cambia.
+
+### `POST /api/valores-referencia` · propuesto
+
+Solo el dueño (403 `sin_permiso` "Solo el dueño puede cambiar los valores de referencia."). Guarda varios en una sola transacción (la pantalla de alta los carga todos juntos); cada uno es una fila nueva que rige desde hoy (la fecha la pone la base). Solo se mandan los que cambiaron.
+
+```json
+{
+  "valores": [
+    { "concepto": "servicio_labor", "tipo_labor": "siembra", "valor": "48" },
+    { "concepto": "pago_dia_temporal", "valor": "30000", "moneda": "ARS" }
+  ]
+}
+```
+
+`moneda` va solo en `pago_dia_temporal`, es opcional y solo `ARS` (con `USD`, 422 "El pago de los temporales va en pesos."). Los demás valores van en US$.
+
+Respuesta 200 con el `GET` actualizado. Al guardar, las labores con costo incompleto por falta de ese valor lo toman solas (RN-10, lo hace la base). Errores 422 (`campo` = `valores.<n>.valor`, etc.): "Falta el valor." · "El valor tiene que ir como texto, por ejemplo \"12.5\"." · "El valor tiene que ser un número." · "El valor no puede ser negativo." · "Ese tipo de labor no tiene precio por ha." · "Ese valor de referencia no existe." · "No hay ningún valor para guardar." · "Elegí la moneda del valor." / "Este valor va en US$." / "El pago de los temporales va en pesos." (`valores.<n>.moneda`) · "No hay tipo de cambio cargado para el 04/12/2026." (en pesos, solo si nunca se cargó ninguna cotización: antes de la primera descarga).
+
+## Productos y catálogo (RF-03, RN-13, RN-14, RN-30) · lo que usa el formulario de labores
+
+### `GET /api/productos/buscar?texto=glifo&categoria=herbicida` · propuesto
+
+Busca en los productos del establecimiento y en el catálogo, por nombre o alias (`app.buscar_productos`, 8 resultados). `categoria` es opcional. Con `texto` de menos de 2 letras responde `{ "resultados": [] }`.
+
+```json
+{
+  "resultados": [
+    {
+      "producto_id": "uuid",
+      "catalogo_id": "uuid",
+      "origen": "propio",
+      "nombre": "Glifosato 66%",
+      "categoria": "herbicida",
+      "unidad": "l",
+      "cultivo": null,
+      "kg_por_bolsa": null,
+      "semillas_por_bolsa": null,
+      "precio_usd": "4.2000",
+      "precio_pendiente": false
+    }
+  ]
+}
+```
+
+- `origen`: `propio` (ya está en el establecimiento: trae `producto_id`) o `catalogo` (todavía no: `producto_id` es `null`).
+- `nombre`: el nombre visible de `buscar_productos` (con concentración y, si hace falta, formulación).
+- `cultivo`, `kg_por_bolsa`, `semillas_por_bolsa`: solo semillas; el panel los usa para ofrecer kg/ha, bolsas/ha o semillas/ha y para avisar que la semilla va en una siembra de su cultivo (RN-13, RN-36). **Hoy `buscar_productos` no los devuelve: ver "Para back".**
+- `precio_usd` y `precio_pendiente`: se omiten si `visibilidad` es `sin_costos` (RB-18, RB-26).
+- No devuelve repuestos cuando lo pide el formulario de labores (`categoria` ausente excluye `repuesto`; RN-36).
+
+### `POST /api/productos` · propuesto
+
+Agrega un producto propio que no está en el catálogo (HU-13). En el panel se ven solo nombre, categoría y unidad; el resto es opcional (RF-03).
+
+```json
+{
+  "nombre": "Glifosato Premium",
+  "categoria": "herbicida",
+  "unidad": "l",
+  "precio_usd": "5.1",
+  "concentracion_pct": null,
+  "cultivo_id": null,
+  "kg_por_bolsa": null,
+  "semillas_por_bolsa": null,
+  "variedad": null
+}
+```
+
+- `precio_usd` opcional: si no viene, queda pendiente para el dueño (RN-30).
+- Semilla: unidad `bolsa` y obligatorios `cultivo_id` y `kg_por_bolsa` (el panel propone el peso típico del cultivo, RF-03).
+- Solo quien ve los costos (el dueño, o el encargado con costos habilitados) puede mandar `precio_usd`: si no, 403 `sin_permiso` "Solo quien ve los costos puede poner el precio de un producto." (RN-30, RB-18). Sin precio, cualquiera puede agregarlo y queda pendiente.
+- El nombre no se repite sin distinguir mayúsculas, tildes ni espacios de más.
+- Respuesta 201 con el producto en el formato de un resultado de búsqueda (`origen: "propio"`).
+- Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Falta la categoría." · "La semilla va en bolsas." · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
+- Los repuestos (con tipo y modelo) quedan para la pantalla de repuestos.
+
+Un producto **del catálogo** no se agrega aparte: la labor lo manda con `catalogo_id` y el backend lo copia al establecimiento en la misma transacción (`app.producto_desde_catalogo`).
+
+### `POST /api/productos/{id}/precio` · propuesto
+
+Fija el precio de un producto que lo tiene pendiente: solo el dueño (`app.fijar_precio_pendiente`). `{ "precio_usd": "5.1" }` → 204. Las labores con ese insumo sin precio lo toman (RN-10). Errores: 403 "Solo el dueño puede fijar el precio de un producto.", 422 "El producto ya tiene precio." / "El precio no puede ser negativo.".
+
+## Labores (RF-08 a RF-10, RF-27, RN-11, RN-13, RN-17, RN-34 a RN-36) · pantalla 4
+
+Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas en `micampo/operaciones/labores.py`, las mismas que usa el bot.
+
+### Cuerpo de una labor
+
+```json
+{
+  "lote_id": "uuid",
+  "fecha": "2026-12-02",
+  "tipo": "pulverizacion_mosquito",
+  "ha": "120",
+  "cultivo_id": null,
+  "descripcion": null,
+  "contratado": false,
+  "costo_real": null,
+  "personal_propio": false,
+  "temporales": null,
+  "insumos": [
+    { "producto_id": "uuid", "catalogo_id": null, "dosis_ha": "2.5", "cantidad": null, "unidad": "l" }
+  ]
+}
+```
+
+| Campo | Cuándo |
+|---|---|
+| `tipo` | `codigo` de `tipo_labor`. En pulverización el panel muestra "Pulverización" con el equipo aparte (mosquito marcado por defecto) y manda el código del equipo elegido (RN-11). |
+| `ha` | Texto. El panel propone las ha limpias del ciclo del lote; como máximo esas (RN-34). |
+| `cultivo_id` | Solo y obligatorio en la siembra. El panel lo completa con el cultivo de la semilla si hay una. |
+| `descripcion` | Obligatoria en "otra"; en las demás, `null`. |
+| `contratado` | "Contraté el servicio". Habilita `costo_real` en las labores por ha y permite pulverizar con un equipo que el establecimiento no tiene. |
+| `costo_real` | `{ "importe": "12", "por": "ha" \| "total", "moneda": "USD" \| "ARS", "tipo_cambio": null }`. En labores por ha, solo si `contratado`. En carpida y "otra" es el "costo dicho" (RN-17). No se manda `tipo_cambio`: en pesos va siempre el tipo de cambio actual, sea cual sea la fecha de la labor (RN-01, RN-16; decisión del 4/12/2026). Si viene con valor, 422. Va a `precio_ha_declarado` o `costo_declarado`. |
+| `personal_propio` | Solo carpida y "otra": servicio en cero (RN-17). Excluye `costo_real` y `temporales`. |
+| `temporales` | Solo carpida y "otra": `{ "personas": 3, "dias": "2", "pago_dia": null, "moneda": "ARS" }`. Costo = personas × días × pago por día (RN-17). `personas` es entero. `pago_dia` es opcional: si falta, sale del valor de referencia vigente a la fecha de la labor (RF-27). Si se dice, va en pesos (`moneda` `ARS` u omitida; con `USD`, 422 "El pago de los temporales va en pesos.", `temporales.moneda`), con el tipo de cambio actual (RN-01, RN-16). No lleva `tipo_cambio`. Excluye `costo_real`. |
+| `insumos` | Lista, puede ir vacía. Cada uno con `producto_id` (propio) o `catalogo_id` (del catálogo), y `dosis_ha` o `cantidad` (no las dos). `unidad`: la del producto; en semillas además `kg` o `semilla` (semillas/ha, solo si tiene semillas por bolsa) (RN-13). |
+
+Carpida y "otra" sin `personal_propio`, sin `temporales` y sin `costo_real` se guardan con costo incompleto (RN-17).
+
+### `POST /api/labores/revisar` · propuesto
+
+Valida todo sin escribir y devuelve lo que se va a guardar, para mostrarlo antes de confirmar.
+
+```json
+{
+  "lote": { "id": "uuid", "nombre": "Lote 4", "campo": "La Loma" },
+  "fecha": "2026-12-02",
+  "tipo": { "codigo": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "equipo": "mosquito" },
+  "ha": "120.00",
+  "ciclo": { "nombre": "Soja 2026/27", "ha_limpias": "120.00", "nuevo": false },
+  "contratado": false,
+  "insumos": [
+    {
+      "producto": { "id": "uuid", "catalogo_id": null, "nombre": "Glifosato 66%", "unidad": "l" },
+      "dosis_ha": "2.5000",
+      "unidad_dosis": "l",
+      "cantidad_producto": "300.000",
+      "stock_despues": "-20.000",
+      "precio_unitario_usd": "4.2000",
+      "costo_usd": "1260.00"
+    }
+  ],
+  "costos": {
+    "precio_servicio_ha_usd": "12.0000",
+    "costo_servicio_usd": "1440.00",
+    "costo_insumos_usd": "1260.00",
+    "costo_total_usd": "2700.00",
+    "costo_total_ha_usd": "22.50",
+    "costo_incompleto": false
+  },
+  "avisos": ["Ojo: el stock de Glifosato 66% queda en -20 l."]
+}
+```
+
+- `ciclo.nuevo`: `true` si la labor abre un ciclo nuevo en preparación.
+- Insumos: siempre la dosis por ha **y** la cantidad total en la unidad del producto, calculada con las ha de la labor (RN-13, la confirmación muestra las dos).
+- `costos`, `precio_unitario_usd` y `costo_usd` se omiten si `visibilidad` es `sin_costos` (RB-18, HU-08).
+- Avisos (no frenan; "Guardar igual" o "Corregir"):
+  - Stock negativo (RN-32): "Ojo: el stock de Glifosato 66% queda en -20 l."
+  - Insumo sin precio (RN-10): "Glifosato Premium no tiene precio: la labor queda con costo incompleto hasta que el dueño lo cargue."
+  - Sin valor de referencia (RN-10, RN-29): "No hay precio de referencia para Siembra: la labor queda con costo incompleto hasta que se cargue."
+  - Carpida u "otra" sin forma de costeo (RN-17): "La labor queda con costo incompleto: no tiene temporales, costo ni personal propio."
+
+  Los avisos de costo incompleto los ve también el encargado sin costos: no muestran importes.
+
+Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (**nuevo**: el cuerpo de error suma `codigo`, opcional):
+
+| Caso | Mensaje | `codigo` |
+|---|---|---|
+| Sin lote / lote inexistente | Falta el lote. / El lote no existe. | |
+| Sin fecha / mal escrita / futura | Falta la fecha. / La fecha tiene que ser AAAA-MM-DD. / La fecha de la labor no puede ser futura. | |
+| Sin tipo / tipo inexistente | Falta el tipo de labor. / Ese tipo de labor no existe. | |
+| Sin ha / mal escritas / cero o negativas | Faltan las ha. / Las ha tienen que ir como texto, por ejemplo "12.5". / Las ha tienen que ser más que cero. | |
+| Más ha que las limpias (RN-34) | El lote tiene 120 ha limpias en este ciclo y la labor dice 130 ha. | `ha_de_mas` |
+| Siembra sin cultivo / cultivo en otra labor | Falta el cultivo de la siembra. / El cultivo se indica solo en la siembra. | |
+| "Otra" sin descripción | Una labor "otra" lleva una descripción de lo que se hizo. | |
+| Costo real sin "contraté" | El costo real del servicio se carga solo si la labor fue contratada. | |
+| Equipo que no es propio (RN-11) | El establecimiento no tiene dron propio: ¿la pulverización fue contratada? | `equipo_no_propio` |
+| Personal propio o temporales en otra labor | Solo una carpida o una labor "otra" se hace con personal propio o temporales. | |
+| Costo dicho y temporales juntos | Va el costo o los temporales, no los dos. | |
+| Pesos sin ninguna cotización (antes de la primera descarga) | Todavía no hay tipo de cambio cargado. | `costo_real.moneda` |
+| Ciclo cerrado (RN-02, HU-20) | La labor del 02/12/2026 cae en el ciclo de Soja 2025/26 del lote, cerrado el 10/04/2026: solo el dueño puede reabrirlo. | `ciclo_cerrado` |
+| Siembra con otro ciclo abierto (RN-02) | El lote tiene abierto el ciclo de Maíz 2025/26: hay que cerrarlo antes de sembrar Soja. | `otro_ciclo_abierto` |
+| Insumo sin producto / inexistente | Falta el producto. / El producto no existe. | |
+| Repuesto como insumo (RN-36) | Los repuestos no son insumos de una labor: se cargan como uso de repuesto. | |
+| Semilla fuera de su siembra (RN-36) | La semilla DM 46i20 solo se usa en una siembra de su cultivo. | |
+| Dosis y cantidad juntas / ninguna | Se carga la dosis por ha o la cantidad total, no las dos. / Falta la dosis o la cantidad. | |
+| Unidad que no corresponde | Glifosato 66% se carga en l, no en kg. | |
+| Semillas/ha sin semillas por bolsa | DM 46i20 no tiene cargadas las semillas por bolsa: cargá la dosis en bolsas o en kg. | |
+
+`campo` en los insumos: `insumos.<n>.producto_id`, `insumos.<n>.dosis_ha`, etc. Con `otro_ciclo_abierto` el panel ofrece "Cerrar el lote y seguir" (equivale a la pregunta del bot): llama a `POST /api/lotes/{id}/cerrar` y vuelve a revisar.
+
+### `POST /api/labores` · propuesto
+
+Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio y pago por día de los temporales) son los que regían en la **fecha de la labor** (RN-29), no los de hoy.
+
+El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor, sus insumos (descuentan stock) y los temporales; los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista.
+
+### `GET /api/labores?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&lote_id=uuid` · propuesto
+
+Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a la más vieja. Sin fechas: los últimos 30 días, como lluvias, con los mismos errores de fechas. `lote_id` es opcional.
+
+```json
+{
+  "desde": "2026-11-03",
+  "hasta": "2026-12-03",
+  "labores": [
+    {
+      "id": "uuid",
+      "fecha": "2026-12-02",
+      "lote": { "id": "uuid", "nombre": "Lote 4", "campo": "La Loma" },
+      "ciclo": { "id": "uuid", "nombre": "Soja 2026/27", "estado": "abierto" },
+      "tipo": { "codigo": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "equipo": "mosquito" },
+      "ha": "120.00",
+      "descripcion": null,
+      "contratado": false,
+      "personal_propio": false,
+      "temporales": null,
+      "insumos": [
+        { "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5000", "cantidad_producto": "300.000", "precio_unitario_usd": "4.2000", "costo_usd": "1260.00" }
+      ],
+      "costos": { "costo_servicio_usd": "1440.00", "costo_insumos_usd": "1260.00", "costo_total_usd": "2700.00", "costo_total_ha_usd": "22.50", "costo_incompleto": false },
+      "costo_real": null,
+      "origen": "panel",
+      "creado_por": { "id": "uuid", "nombre": "Juan Pérez" },
+      "creado_en": "2026-12-02T21:14:00-03:00",
+      "puede_anular": true
+    }
+  ]
+}
+```
+
+- `temporales`: `{ "personas": 3, "dias": "2.00", "pago_dia": null, "moneda": "USD", "tipo_cambio": null, "costo_usd": "150.00" }`. `pago_dia` es lo dicho en la labor (`null` si salió de la referencia); `moneda` y `tipo_cambio`, los de la labor (el actual al cargarla).
+- Sin costos (`sin_costos`): se omiten `costos`, `costo_real`, en los temporales `pago_dia`, `moneda`, `tipo_cambio` y `costo_usd`, y en los insumos `precio_unitario_usd` y `costo_usd`.
+- `costo_real`: lo dicho en la carga (`importe`, `por`, `moneda`, `tipo_cambio`), para que se vea el original en pesos (RN-01).
+- `puede_anular`: el dueño, cualquiera; el encargado, solo las suyas; nadie si el ciclo está cerrado.
+- `creado_por`: igual que en lluvias.
+
+### `POST /api/labores/{id}/anular` · propuesto
+
+`{ "motivo": "Me equivoqué de lote" }` (opcional, como en lluvias) → 204. Revierte stock y costos (RN-09, RF-13; lo hace la base). Errores: 404 "La labor no existe o ya está anulada.", 403 `sin_permiso` "Solo podés anular las labores que cargaste vos.", 422 "La labor es del ciclo de Soja 2025/26, que está cerrado: solo se anula si el dueño lo reabre." (`codigo` `ciclo_cerrado`), "El motivo tiene que ser un texto.".
+
+Si al anular el stock de un insumo queda negativo, el backend no avisa: la base lo marca para revisar (RN-32), y se verá en la pantalla de stock.
+
+## Combustible (decisión del 4/12/2026; RN-15, RN-01, RN-16) · carga de gasoil
+
+Las compras de gasoil son un **costo del establecimiento**, no stock: no se descuentan ni se sabe cuánto queda, y no entran en el costo de las labores ni en el margen por lote. Solo gasoil. Lo cargan el dueño y el encargado. El encargado sin costos (`sin_costos`) ve las cargas y los litros, pero no `moneda`, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` ni `precio_litro_usd` (RB-18).
+
+### Cuerpo
+
+```json
+{ "fecha": "2026-12-04", "litros": "5000", "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
+```
+
+Va `precio_litro` o `importe_total` (el de la factura), uno de los dos. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
+
+### `POST /api/combustible/revisar` · implementado
+
+200 con lo que se va a guardar: `{ "fecha", "litros": "5000.00", "moneda", "precio_litro": "2050.0000", "importe_total": null }`. Errores 422: "Falta el precio: por litro o total." / "Va el precio por litro o el total, no los dos." / "El precio por litro tiene que ser más que cero." (`precio_litro`) · "El total tiene que ser más que cero." (`importe_total`) · "Faltan los litros." / "Los litros tienen que ser más que cero." / "Los litros tienen que ser un número." (`litros`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la carga no puede ser futura." / "Falta la fecha." (`fecha`) · "El tipo de cambio no se carga: se usa el actual." (`tipo_cambio`) · "Todavía no hay tipo de cambio cargado." (`moneda`, solo antes de la primera descarga).
+
+### `POST /api/combustible` · implementado (con clave contra duplicados)
+
+201 con la carga:
+
+```json
+{ "id": "uuid", "fecha": "2026-12-04", "litros": "5000.00", "moneda": "ARS", "precio_litro": "2050.0000",
+  "importe_total": "10250000.00", "tipo_cambio": "1640.0000", "total_usd": "6250.00", "precio_litro_usd": "1.2500",
+  "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-04T10:00:00-03:00",
+  "puede_anular": true }
+```
+
+`precio_litro` e `importe_total` van siempre, el dicho y el calculado, en la moneda de la carga.
+
+### `GET /api/combustible?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
+
+Por defecto, los últimos 30 días. `{ "desde", "hasta", "litros": "5000.00", "total_usd": "6250.00", "cargas": [...] }`, de la más nueva a la más vieja, sin anuladas.
+
+### `POST /api/combustible/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204. 404 "La carga de combustible no existe o ya está anulada." · 403 "Solo podés anular las cargas de combustible que hiciste vos.".
+
+## Desmonte (RF-02, RN-18, RN-15, RN-01, RN-16) · desmontar un lote
+
+Pasa ha de monte a limpias en el lote, como máximo las ha de monte que quedan. Su costo va al **establecimiento**, no al lote ni a su ciclo (RN-18): no entra en el margen por lote. Solo antes de la siembra: con el lote sin ciclo o con el ciclo en preparación (el ciclo en preparación toma las ha nuevas); con el ciclo abierto se rechaza. Al anularlo se revierte. Lo cargan el dueño y el encargado (aunque el encargado no edite lotes). El encargado sin costos (`sin_costos`) ve los desmontes, el lote y las ha, pero no `costo` ni `costo_usd` (RB-18).
+
+### Cuerpo
+
+```json
+{ "lote_id": "uuid", "fecha": "2026-12-04", "ha": "15", "costo": { "importe": "2000", "por": "ha", "moneda": "USD" } }
+```
+
+`costo.por` es `ha` o `total`. `costo.moneda` es `USD` por defecto, o `ARS`: en pesos la base usa el tipo de cambio actual y no se manda `tipo_cambio`. El importe puede ser 0. Fecha sin futuro.
+
+### `POST /api/desmontes/revisar` · implementado
+
+200 con lo que se va a guardar: `{ "lote_id", "fecha", "ha": "15.00", "costo": { "importe": "2000.0000", "por": "ha", "moneda": "USD" } }`. Errores 422: "Falta el lote." (`lote_id`) · "El lote ya está sembrado: el desmonte se carga antes de la siembra." (`lote_id`, `codigo` `lote_sembrado`) · "Las ha tienen que ser más que cero." / "Las ha tienen que ser un número." / "El lote tiene 20 ha de monte: no se pueden desmontar 21." (`ha`, el último con `codigo` `ha_de_monte`) · "Falta el costo." / "El importe no puede ser negativo." (`costo.importe`) · "Elegí si el costo es por ha o total." (`costo.por`) · "Elegí la moneda del costo." (`costo.moneda`) · "El tipo de cambio no se carga: se usa el actual." (`costo.tipo_cambio`) · "La fecha del desmonte no puede ser futura." / "Falta la fecha." (`fecha`). 404 "El lote no existe.".
+
+### `POST /api/desmontes` · implementado (con clave contra duplicados)
+
+201 con el desmonte (mismos errores; la base vuelve a controlar las ha de monte y la siembra):
+
+```json
+{ "id": "uuid", "lote": { "id": "uuid", "nombre": "Lote 1", "campo": "La Esperanza" }, "fecha": "2026-12-04",
+  "ha": "15.00", "costo": { "importe": "2000.0000", "por": "ha", "moneda": "USD", "tipo_cambio": null },
+  "costo_usd": "30000.00", "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" },
+  "creado_en": "2026-12-04T10:00:00-03:00", "puede_anular": true }
+```
+
+### `GET /api/desmontes?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&lote_id=uuid` · implementado
+
+Por defecto, el último año. `{ "desde", "hasta", "ha": "15.00", "costo_usd": "30000.00", "desmontes": [...] }`, del más nuevo al más viejo, sin anulados.
+
+### `POST /api/desmontes/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204; las ha vuelven a ser de monte. 422 "El lote tiene 5 ha limpias: no se puede deshacer un desmonte de 10 ha." (`ha`) · 404 "El desmonte no existe o ya está anulado." · 403 "Solo podés anular los desmontes que cargaste vos.".
+
+## Mensajes y reglas que la simulada ya aplica
+
+Textos y casos que el panel usa y que el backend debe copiar (los de la tabla de `revisar` más estos):
+
+- "La cantidad es demasiado chica." · "El importe tiene que ser un número." / "El importe no puede ser negativo." (`costo_real.importe`) · "Elegí si el importe es por ha o total." (`costo_real.por`) · "Elegí la moneda del importe." (`costo_real.moneda`) · "El tipo de cambio no se carga: se usa el actual." (`costo_real.tipo_cambio`).
+- Temporales sin pago dicho ni valor de referencia (RN-17, RF-27), aviso de `revisar`: "La labor queda con costo incompleto: falta el pago por día de referencia de los temporales.". El `pago_dia` dicho vuelve normalizado (punto y 4 decimales, como la referencia); sin pago dicho, la labor vuelve con `moneda` `USD` y `tipo_cambio` `null`, porque se costeó con la referencia ya en US$. Una `moneda` vacía cuenta como ausente (pesos), en labores y en valores.
+- Temporales: "Las personas tienen que ser un número entero más que cero." · "Los días tienen que ser un número más que cero." · "El pago por día tiene que ser un número, de 0 en adelante." · "Elegí la moneda del pago." (`temporales.moneda`) · "El tipo de cambio no se carga: se usa el actual." (`temporales.tipo_cambio`).
+- Productos: "Falta la unidad." · "El precio tiene que ser un número.".
+- Cerrar lote: `codigo` `sin_ciclo_abierto` y `labores_posteriores`. Se puede cerrar un ciclo en preparación (como `app.cerrar_lote`).
+- Costo real en pesos: el panel no manda `tipo_cambio`; la base usa el actual. La pantalla de la labor no pide tipo de cambio (solo la venta, en el piloto 2).
+- Una labor con la fecha del cierre de un ciclo va al ciclo siguiente (RN-02).
+
+## Diferencias conocidas de la simulada
+
+La simulada no hace todo lo que hará el backend; el panel no depende de esto, pero se verá distinto:
+
+- No recalcula las labores con costo incompleto al cargar un valor de referencia o fijar el precio de un producto (RN-10, RN-29).
+- Al anular la única siembra de un ciclo no lo devuelve a "en preparación" (RN-02).
+- No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
+- El tipo de cambio actual es fijo (1000): nunca da "Todavía no hay tipo de cambio cargado." ni "No hay tipo de cambio cargado para el …".
+- Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
+- No tiene combustible ni desmonte.
+
+## Para back (base de datos)
+
+- `app.buscar_productos` no devuelve `cultivo_id`, `kg_por_bolsa` ni `semillas_por_bolsa`, ni excluye repuestos sin pedir categoría. Hace falta una migración nueva o que el backend complete esos datos con otra consulta.
+- Archivar campos: `campo` no tiene la marca. Hace falta una columna `archivado` (o `activo`), con permiso de actualización para el dueño, y que `listar` y los formularios la respeten.
+- `PATCH /api/lotes/{id}` con ha limpias: hoy `ciclo` no admite cambiar `ha_limpias` desde el backend. Hace falta una función en `app` que corrija las ha limpias del lote y las del ciclo abierto o en preparación en la misma transacción, validando contra las labores del ciclo.
+- RN-30: el dueño (o el encargado con costos) "puede cambiar el precio de su producto cuando quiera". Hoy solo existe `fijar_precio_pendiente`, para un precio pendiente; cambiar un precio ya fijado necesita una función nueva en la base. No entra en este contrato hasta que esté.
+
+## Decidido (4/12/2026)
+
+- Las ha limpias de un lote se pueden corregir con el ciclo abierto; los ciclos cerrados conservan las suyas (RN-12).
+- Campos y lotes: los crea, edita y borra solo el dueño. Borrar solo si no están en uso (RN-07).
+- Precios de grano, flete y embolsado: Piloto 2 (son precios fijos en US$ cargados por el dueño).
+- Una labor o un cierre de lote con fecha futura se rechaza.
+- El encargado ve los valores de referencia aunque no tenga costos habilitados.
+- Las ha de monte se editan libres.
+- Los campos con historial se archivan (solo el dueño); borrar queda para lo que no tiene uso.
+- Reabrir un ciclo (RF-34, solo el dueño) no entra en esta tarea; con `ciclo_cerrado` el panel solo muestra el mensaje.
+- **Carpida por día (cambio de diseño):** los temporales se pagan por día y por persona; costo = personas × días × pago por día. Se eliminan "horas por día" y el pago por hora (`horas_dia_temporal`, `pago_hora_temporal`, `temporales.horas_dia`, `temporales.pago_hora`). El pago por día va en pesos por defecto (o en US$). El valor de referencia en pesos se pasa a US$ al cargarlo, con el tipo de cambio de ese día, porque es lo más simple y la diferencia con el dólar del día de cada labor es despreciable. Migración `20261204180000_carpida_pago_por_dia.sql`.
+- **Temporales solo en pesos (4/12/2026):** el pago por día de los temporales, dicho en la labor o como valor de referencia, va solo en pesos. Con `moneda` `USD` (en `temporales` o en `pago_dia_temporal`), 422 "El pago de los temporales va en pesos." (`temporales.moneda` / `valores.<n>.moneda`); sin moneda, pesos. Los campos viejos por hora (`horas_dia`, `pago_hora`) se ignoran. Los precios de los servicios van en US$. **Para back:** reemplaza la opción `USD` de "Cuerpo de una labor" y "Valores de referencia".
+- **Tipo de cambio actual (cambio de diseño, 4/12/2026):** toda carga en pesos usa el último tipo de cambio cargado, sea cual sea su fecha. No se dice en labores, compras, costos ni envíos; solo la venta puede llevar uno elegido. Se descarga el dólar mayorista del momento (DolarApi) a las 10:05 y a las 14:55. Migración `20261204190000_tipo_cambio_actual.sql`.
+- **Combustible (requisito nuevo):** las compras de gasoil se cargan como costo del establecimiento, no como stock. Va el precio por litro o el total, en pesos por defecto. Lo cargan el dueño y el encargado. Migración `20261204200000_combustible.sql`. La simulada todavía no lo tiene.
+- **Desmonte (RF-02):** pasa ha de monte a limpias y su costo va al establecimiento. Solo antes de la siembra; al anularlo se revierte. El costo por ha o total, en US$ por defecto o en pesos con el tipo de cambio actual. Lo cargan el dueño y el encargado. Migración `20261204210000_desmonte.sql`. La simulada todavía no lo tiene.
+
+## Pendiente
+
+- Ninguno por ahora.

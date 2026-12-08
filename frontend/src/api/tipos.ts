@@ -1,0 +1,304 @@
+// Tipos del contrato de la API del panel (docs/api-panel.md). Los números NUMERIC viajan como texto.
+
+export type Rol = "dueno" | "encargado";
+export type Visibilidad = "sin_costos" | "costos" | "todo";
+export type Origen = "bot" | "panel";
+
+export interface Yo {
+  usuario: { id: string; nombre: string };
+  establecimiento: { id: string; nombre: string };
+  rol: Rol;
+  visibilidad: Visibilidad;
+  es_administrador: boolean;
+}
+
+export interface Persona {
+  id: string;
+  /** Puede venir null: la base no siempre deja ver el nombre (contrato). */
+  nombre: string | null;
+}
+
+export interface Lluvia {
+  id: string;
+  fecha: string;
+  mm: string;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaLluvias {
+  desde: string;
+  hasta: string;
+  total_mm: string;
+  lluvias: Lluvia[];
+}
+
+export interface DatosLluvia {
+  fecha: string;
+  mm: string;
+}
+
+export interface RevisionLluvia {
+  fecha: string;
+  mm: string;
+  avisos: string[];
+}
+
+export type CodigoError =
+  | "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "no_disponible" | "sin_conexion" | "servidor";
+
+export interface CuerpoError {
+  error: CodigoError;
+  mensaje: string;
+  campo?: string;
+  /** Caso concreto que el panel puede resolver (docs/api-panel.md, "Errores"). */
+  codigo?: string;
+}
+
+// Configuración, campos y lotes, valores de referencia (docs/api-panel.md).
+
+export type Equipo = "mosquito" | "dron" | "avion";
+
+export interface Cultivo {
+  id: string;
+  codigo: number;
+  nombre: string;
+}
+
+export interface TipoLabor {
+  id: string;
+  codigo: string;
+  nombre: string;
+  equipo: Equipo | null;
+  costeo: "por_ha" | "temporales";
+}
+
+export interface Configuracion {
+  equipos_pulverizacion: Equipo[];
+  cultivos: Cultivo[];
+  tipos_labor: TipoLabor[];
+}
+
+export interface CicloResumen {
+  id: string;
+  estado: "en_preparacion" | "abierto";
+  nombre: string;
+  cultivo: { id: string; nombre: string } | null;
+  fecha_inicio: string;
+  ha_limpias: string;
+}
+
+export interface Lote {
+  id: string;
+  nombre: string;
+  ha_limpias: string;
+  ha_monte: string;
+  ha_totales: string;
+  ciclo: CicloResumen | null;
+}
+
+export interface Campo {
+  id: string;
+  nombre: string;
+  archivado: boolean;
+  lotes: Lote[];
+}
+
+export interface ListaCampos {
+  campos: Campo[];
+}
+
+export interface DatosLote {
+  nombre?: string;
+  ha_limpias?: string;
+  ha_monte?: string;
+}
+
+export interface ValorReferencia {
+  valor: string | null;
+  vigente_desde: string | null;
+}
+
+export type Moneda = "USD" | "ARS";
+
+/**
+ * Pago por día y por persona de los temporales (RN-17): `valor` es lo cargado, en `moneda`; `valor_usd`, lo que usan
+ * los costos (la base lo pasa con el tipo de cambio actual al guardarlo y queda fijo); `tipo_cambio`, null si fue en US$.
+ */
+export interface ValorPagoDia extends ValorReferencia {
+  moneda: Moneda | null;
+  valor_usd: string | null;
+  tipo_cambio: string | null;
+}
+
+export interface ValoresReferencia {
+  servicios: (ValorReferencia & { tipo_labor: { codigo: string; nombre: string } })[];
+  pago_dia_temporal: ValorPagoDia;
+}
+
+export type ConceptoValor = "servicio_labor" | "pulverizacion" | "pago_dia_temporal";
+
+export interface CambioValor {
+  concepto: ConceptoValor;
+  tipo_labor?: string;
+  valor: string;
+  /** Solo en `pago_dia_temporal`: ARS por defecto. */
+  moneda?: Moneda;
+}
+
+// Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
+
+export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "otro";
+export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad";
+/** Unidad en que se dice una dosis o cantidad: la del producto o, en semillas, kg o semillas por ha. */
+export type UnidadInsumo = UnidadProducto | "semilla";
+
+export interface ResultadoProducto {
+  /** null si todavía no está en el establecimiento (viene del catálogo). */
+  producto_id: string | null;
+  catalogo_id: string | null;
+  origen: "propio" | "catalogo";
+  nombre: string;
+  categoria: CategoriaProducto;
+  unidad: UnidadProducto;
+  cultivo: { id: string; nombre: string } | null;
+  kg_por_bolsa: string | null;
+  semillas_por_bolsa: number | null;
+  /** Se omiten si el rol no ve costos (RB-18). */
+  precio_usd?: string | null;
+  precio_pendiente?: boolean;
+}
+
+export interface DatosProducto {
+  nombre: string;
+  categoria: CategoriaProducto;
+  unidad: UnidadProducto;
+  precio_usd?: string | null;
+  cultivo_id?: string | null;
+  kg_por_bolsa?: string | null;
+}
+
+export interface InsumoCarga {
+  producto_id: string | null;
+  catalogo_id: string | null;
+  dosis_ha: string | null;
+  cantidad: string | null;
+  unidad: UnidadInsumo;
+}
+
+/** Costo dicho en la carga. Nunca lleva tipo de cambio: en pesos la base usa el actual (RN-01, RN-16). */
+export interface CostoRealCarga {
+  importe: string;
+  por: "ha" | "total";
+  moneda: Moneda;
+}
+
+/** Como vuelve en una labor: con el tipo de cambio que se usó, para ver el original en pesos. */
+export interface CostoReal extends CostoRealCarga {
+  tipo_cambio: string | null;
+}
+
+/** Temporales de una carpida u "otra": costo = personas × días × pago por día (RN-17). */
+export interface Temporales {
+  personas: number;
+  dias: string;
+  /** null: sale del valor de referencia vigente a la fecha de la labor (RF-27). */
+  pago_dia: string | null;
+  moneda: Moneda;
+}
+
+/** Temporales de una labor guardada. Sin importes si el rol no ve costos (RB-18). */
+export interface TemporalesLabor {
+  personas: number;
+  dias: string;
+  pago_dia?: string | null;
+  moneda?: Moneda;
+  tipo_cambio?: string | null;
+  costo_usd?: string | null;
+}
+
+export interface DatosLabor {
+  lote_id: string;
+  fecha: string;
+  tipo: string;
+  ha: string;
+  cultivo_id: string | null;
+  descripcion: string | null;
+  contratado: boolean;
+  costo_real: CostoRealCarga | null;
+  personal_propio: boolean;
+  temporales: Temporales | null;
+  insumos: InsumoCarga[];
+}
+
+export interface CostosLabor {
+  precio_servicio_ha_usd?: string | null;
+  costo_servicio_usd: string | null;
+  costo_insumos_usd: string;
+  costo_total_usd: string;
+  costo_total_ha_usd: string;
+  costo_incompleto: boolean;
+}
+
+export interface TipoLaborResumen {
+  codigo: string;
+  nombre: string;
+  equipo: Equipo | null;
+}
+
+export interface InsumoRevisado {
+  producto: { id: string | null; catalogo_id: string | null; nombre: string; unidad: UnidadProducto };
+  dosis_ha: string | null;
+  unidad_dosis: UnidadInsumo;
+  cantidad_producto: string;
+  stock_despues: string;
+  precio_unitario_usd?: string | null;
+  costo_usd?: string | null;
+}
+
+export interface RevisionLabor {
+  lote: { id: string; nombre: string; campo: string };
+  fecha: string;
+  tipo: TipoLaborResumen;
+  ha: string;
+  ciclo: { nombre: string; ha_limpias: string; nuevo: boolean };
+  contratado: boolean;
+  insumos: InsumoRevisado[];
+  /** Se omite si el rol no ve costos. */
+  costos?: CostosLabor;
+  avisos: string[];
+}
+
+export interface Labor {
+  id: string;
+  fecha: string;
+  lote: { id: string; nombre: string; campo: string };
+  ciclo: { id: string; nombre: string; estado: "en_preparacion" | "abierto" | "cerrado" };
+  tipo: TipoLaborResumen;
+  ha: string;
+  descripcion: string | null;
+  contratado: boolean;
+  personal_propio: boolean;
+  temporales: TemporalesLabor | null;
+  insumos: {
+    producto: { id: string; nombre: string; unidad: UnidadProducto };
+    dosis_ha: string | null;
+    cantidad_producto: string;
+    precio_unitario_usd?: string | null;
+    costo_usd?: string | null;
+  }[];
+  costos?: CostosLabor;
+  costo_real?: CostoReal | null;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaLabores {
+  desde: string;
+  hasta: string;
+  labores: Labor[];
+}

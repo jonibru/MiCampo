@@ -1,0 +1,51 @@
+"""Textos fijos del bot (RNF-11: cortos y en español rioplatense). No los genera el modelo."""
+import re
+import unicodedata
+
+NO_REGISTRADO = ("Este número no está registrado en Mi Campo. Pedile al dueño del establecimiento que te invite "
+                 "desde el panel.")
+SIN_ESTABLECIMIENTO = "Tu número no está asociado a ningún establecimiento activo de Mi Campo."
+# RB-27 (texto del diseño). Por ahora se responde cada vez; responder una sola vez es para después.
+FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consultas sobre tus lotes, labores, stock, "
+                 "lluvias, costos y ventas.")
+AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
+PILOTO_2 = ("Las cosechas, los envíos y las ventas todavía no se pueden cargar. Guardé tu mensaje para cargarlo "
+            "cuando esté disponible.")
+NO_DISPONIBLE = "Todavía no puedo cargar {que} por acá. Cargalo desde el panel."
+NADA_PENDIENTE = "No tengo ninguna carga esperando confirmación."
+CANCELADO = "Listo, no la cargué."
+PEDIR_CORRECCION = "Decime el dato correcto. Por ejemplo: {ejemplo}."
+NO_ENTENDI = "No te entendí. Respondé Sí, Corregir o Cancelar."
+CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
+VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
+ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
+VARIAS_EN_COLA = "Tengo {n} cargas tuyas. La primera:"
+
+NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
+                "combustible": "gasoil",
+                "cosecha": "cosechas", "envio": "envíos", "venta": "ventas"}
+
+
+def normalizar(texto: str) -> str:
+    sin_acentos = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", sin_acentos)).strip()
+
+
+_SI = {"si", "s", "dale", "ok", "okey", "oka", "confirmo", "confirmar", "correcto", "esta bien", "cargala",
+       "si cargala", "perfecto", "de una", "si dale", "dale si", "si confirmo", "si correcto", "joya", "listo"}
+_CANCELAR = {"cancelar", "cancela", "cancelala", "no la cargues", "no cargues", "no cargues nada", "dejalo",
+             "deja", "anula", "olvidalo", "no no", "no gracias"}
+_CORREGIR = {"corregir", "corrijo", "corregi", "corrige", "corregila", "cambiar", "editar", "modificar",
+             "quiero corregir", "hay que corregir", "esta mal"}
+_NO = {"no", "nop", "negativo"}
+
+
+def interpretar_respuesta(texto: str | None) -> str | None:
+    """Respuesta a una confirmación, con reglas fijas: 'si', 'cancelar', 'corregir', 'no' o None (otra cosa)."""
+    if not texto:
+        return None
+    t = normalizar(texto)
+    for valor, palabras in (("si", _SI), ("cancelar", _CANCELAR), ("corregir", _CORREGIR), ("no", _NO)):
+        if t in palabras:
+            return valor
+    return None

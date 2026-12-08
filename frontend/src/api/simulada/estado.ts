@@ -1,0 +1,291 @@
+// Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
+// Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
+import { hoy, sumarDias } from "../../util/fechas";
+import type { CategoriaProducto, CostoReal, Cultivo, Equipo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad } from "../tipos";
+
+export interface UsuarioSim {
+  id: string;
+  nombre: string;
+  rol: Rol;
+  activa: boolean;
+}
+
+export interface LluviaSim {
+  id: string;
+  fecha: string;
+  /** Décimos de mm, entero: evita la coma flotante también en la simulación. */
+  decimos: number;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
+export interface CicloSim {
+  id: string;
+  estado: "en_preparacion" | "abierto";
+  nombre: string;
+  cultivo: { id: string; nombre: string } | null;
+  fecha_inicio: string;
+  ha_limpias: string;
+}
+
+/** Un ciclo ya cerrado de un lote. */
+export interface CerradoSim {
+  id: string;
+  nombre: string;
+  fecha_inicio: string;
+  fecha_cierre: string;
+  ha_limpias: string;
+}
+
+export interface CampoSim {
+  id: string;
+  nombre: string;
+  archivado: boolean;
+}
+
+export interface LoteSim {
+  id: string;
+  campo_id: string;
+  nombre: string;
+  ha_limpias: string;
+  ha_monte: string;
+  /** El ciclo abierto o en preparación; null si no tiene. */
+  ciclo: CicloSim | null;
+  cerrados: CerradoSim[];
+}
+
+export interface ProductoSim {
+  id: string;
+  catalogo_id: string | null;
+  nombre: string;
+  categoria: CategoriaProducto;
+  unidad: UnidadProducto;
+  cultivo_id: string | null;
+  kg_por_bolsa: string | null;
+  semillas_por_bolsa: number | null;
+  /** US$ por unidad, 4 decimales; null = pendiente para el dueño. */
+  precio: string | null;
+  /** Stock antes de las labores, 3 decimales. */
+  stock: string;
+}
+
+export interface CatalogoSim extends Omit<ProductoSim, "id" | "catalogo_id" | "stock" | "precio"> {
+  id: string;
+  precio: string;
+}
+
+export interface LaborSim {
+  id: string;
+  fecha: string;
+  lote_id: string;
+  ciclo_id: string;
+  tipo: string;
+  ha: string;
+  descripcion: string | null;
+  contratado: boolean;
+  personal_propio: boolean;
+  /** Con todos los importes; el GET los quita si el rol no ve costos. */
+  temporales: Required<TemporalesLabor> | null;
+  costo_real: CostoReal | null;
+  insumos: { producto_id: string; dosis_ha: string | null; cantidad_producto: string; precio_unitario: string | null; costo: string | null }[];
+  costos: { precio_servicio_ha_usd: string | null; costo_servicio_usd: string | null; costo_insumos_usd: string; costo_total_usd: string; costo_total_ha_usd: string; costo_incompleto: boolean };
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
+/** Tipo de cambio de la simulada: fijo, el "actual" para toda carga en pesos (RN-01, RN-16). */
+export const TC_SIM = "1000.0000";
+
+export interface ValorSim {
+  /** En US$: lo que usan los costos. */
+  valor: string;
+  vigente_desde: string;
+  /** Pago por día de temporales: lo cargado, en su moneda, y el tipo de cambio con que se pasó a US$. */
+  original?: { valor: string; moneda: Moneda; tipo_cambio: string | null };
+  /** Valores anteriores, del más viejo al más nuevo: un cambio no pisa el historial (RN-29). */
+  anteriores?: { valor: string; vigente_desde: string }[];
+}
+
+/** Tablas globales: cultivos y tipos de labor (supabase/migrations). */
+export const CULTIVOS: Cultivo[] = [
+  { id: "cu-1", codigo: 1, nombre: "Soja" },
+  { id: "cu-2", codigo: 2, nombre: "Maíz" },
+  { id: "cu-3", codigo: 3, nombre: "Trigo" },
+  { id: "cu-4", codigo: 4, nombre: "Girasol" },
+  { id: "cu-5", codigo: 5, nombre: "Sorgo" },
+  { id: "cu-6", codigo: 6, nombre: "Cebada" },
+  { id: "cu-7", codigo: 7, nombre: "Algodón" },
+];
+
+export const TIPOS_LABOR: TipoLabor[] = [
+  { id: "tl-siembra", codigo: "siembra", nombre: "Siembra", equipo: null, costeo: "por_ha" },
+  { id: "tl-mosquito", codigo: "pulverizacion_mosquito", nombre: "Pulverización con mosquito", equipo: "mosquito", costeo: "por_ha" },
+  { id: "tl-dron", codigo: "pulverizacion_dron", nombre: "Pulverización con dron", equipo: "dron", costeo: "por_ha" },
+  { id: "tl-avion", codigo: "pulverizacion_avion", nombre: "Pulverización con avión", equipo: "avion", costeo: "por_ha" },
+  { id: "tl-fertilizacion", codigo: "fertilizacion", nombre: "Fertilización", equipo: null, costeo: "por_ha" },
+  { id: "tl-carpidor", codigo: "carpidor", nombre: "Carpidor", equipo: null, costeo: "por_ha" },
+  { id: "tl-disco", codigo: "disco", nombre: "Disco", equipo: null, costeo: "por_ha" },
+  { id: "tl-rastra", codigo: "rastra_cadena", nombre: "Rastra cadena", equipo: null, costeo: "por_ha" },
+  { id: "tl-rolo", codigo: "rolo_picador", nombre: "Rolo picador", equipo: null, costeo: "por_ha" },
+  { id: "tl-carpida", codigo: "carpida", nombre: "Carpida manual", equipo: null, costeo: "temporales" },
+  { id: "tl-otra", codigo: "otra", nombre: "Otra", equipo: null, costeo: "temporales" },
+];
+
+export interface EstadoSim {
+  establecimiento: { id: string; nombre: string; visibilidad_encargado: Visibilidad };
+  usuarios: Record<string, UsuarioSim>;
+  /** token → id de usuario */
+  tokens: Record<string, string>;
+  lluvias: LluviaSim[];
+  campos: CampoSim[];
+  lotes: LoteSim[];
+  productos: ProductoSim[];
+  /** Catálogo base (global): lo que todavía no está en el establecimiento se copia al usarlo. */
+  catalogo: CatalogoSim[];
+  labores: LaborSim[];
+  /** Equipos de pulverización propios (por defecto, mosquito). */
+  equipos: Equipo[];
+  /** Valor de referencia vigente: "servicio:<código del tipo de labor>" o "pago_dia_temporal". */
+  valores: Record<string, ValorSim>;
+  /** "usuario:clave" → id de la carga: la clave contra duplicados (Idempotency-Key). */
+  claves: Record<string, string>;
+  hoy: string;
+}
+
+export const CUENTAS_PRUEBA: Record<string, string> = {
+  "dueno@prueba.com": "sim-dueno",
+  "encargado@prueba.com": "sim-encargado",
+  "baja@prueba.com": "sim-baja",
+};
+
+let siguiente = 1;
+export function nuevoId(): string {
+  return `00000000-0000-4000-8000-${String(siguiente++).padStart(12, "0")}`;
+}
+
+export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): EstadoSim {
+  const estado: EstadoSim = {
+    establecimiento: { id: "est-1", nombre: "La Esperanza", visibilidad_encargado: "sin_costos" },
+    usuarios: {
+      "u-dueno": { id: "u-dueno", nombre: "Juan Pérez", rol: "dueno", activa: true },
+      "u-encargado": { id: "u-encargado", nombre: "Pedro Gómez", rol: "encargado", activa: true },
+      "u-baja": { id: "u-baja", nombre: "Ana Baja", rol: "encargado", activa: false },
+    },
+    tokens: { "sim-dueno": "u-dueno", "sim-encargado": "u-encargado", "sim-baja": "u-baja" },
+    lluvias: [],
+    campos: [
+      { id: "ca-1", nombre: "La Loma", archivado: false },
+      { id: "ca-2", nombre: "El Bajo", archivado: false },
+      { id: "ca-3", nombre: "Campo Viejo", archivado: true },
+    ],
+    lotes: [
+      {
+        id: "lo-1", campo_id: "ca-1", nombre: "Lote 1", ha_limpias: "120.00", ha_monte: "30.00",
+        ciclo: { id: "ci-1", estado: "abierto", nombre: "Soja 2026/27", cultivo: { id: "cu-1", nombre: "Soja" }, fecha_inicio: sumarDias(fechaHoy, -13), ha_limpias: "120.00" },
+        cerrados: [],
+      },
+      {
+        id: "lo-2", campo_id: "ca-1", nombre: "Lote 2", ha_limpias: "80.00", ha_monte: "0.00",
+        ciclo: { id: "ci-2", estado: "en_preparacion", nombre: "en preparación", cultivo: null, fecha_inicio: sumarDias(fechaHoy, -30), ha_limpias: "80.00" },
+        cerrados: [{ id: "ci-0", nombre: "Maíz 2025/26", fecha_inicio: "2025-10-01", fecha_cierre: "2026-04-10", ha_limpias: "80.00" }],
+      },
+      { id: "lo-3", campo_id: "ca-2", nombre: "Lote 3", ha_limpias: "50.00", ha_monte: "10.00", ciclo: null, cerrados: [] },
+      { id: "lo-4", campo_id: "ca-3", nombre: "Lote Viejo", ha_limpias: "40.00", ha_monte: "0.00", ciclo: null, cerrados: [] },
+    ],
+    productos: [
+      { id: "pr-1", catalogo_id: "cat-1", nombre: "Glifosato 66%", categoria: "herbicida", unidad: "l", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: "4.2000", stock: "500.000" },
+      { id: "pr-2", catalogo_id: null, nombre: "Urea granulada", categoria: "fertilizante", unidad: "kg", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: null, stock: "1000.000" },
+    ],
+    catalogo: [
+      { id: "cat-1", nombre: "Glifosato 66%", categoria: "herbicida", unidad: "l", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: "4.2000" },
+      { id: "cat-2", nombre: "2,4-D 50%", categoria: "herbicida", unidad: "l", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: "3.1000" },
+      { id: "cat-3", nombre: "Soja DM 46i20", categoria: "semilla", unidad: "bolsa", cultivo_id: "cu-1", kg_por_bolsa: "40.00", semillas_por_bolsa: null, precio: "55.0000" },
+      { id: "cat-4", nombre: "Maíz DK 7210", categoria: "semilla", unidad: "bolsa", cultivo_id: "cu-2", kg_por_bolsa: "20.00", semillas_por_bolsa: 80000, precio: "180.0000" },
+    ],
+    labores: [],
+    equipos: ["mosquito"],
+    valores: {
+      "servicio:siembra": { valor: "45.0000", vigente_desde: sumarDias(fechaHoy, -9) },
+      "servicio:pulverizacion_mosquito": { valor: "12.0000", vigente_desde: sumarDias(fechaHoy, -9) },
+      "servicio:fertilizacion": { valor: "15.5000", vigente_desde: sumarDias(fechaHoy, -9) },
+      pago_dia_temporal: {
+        valor: "30.0000", vigente_desde: sumarDias(fechaHoy, -9), original: { valor: "30000.0000", moneda: "ARS", tipo_cambio: TC_SIM },
+      },
+    },
+    claves: {},
+    hoy: fechaHoy,
+  };
+  if (conLluvias) {
+    const lluvia = (dias: number, decimos: number, origen: Origen, por: string): LluviaSim => ({
+      id: nuevoId(), fecha: sumarDias(fechaHoy, -dias), decimos, origen, creado_por: por,
+      creado_en: `${sumarDias(fechaHoy, -dias)}T20:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
+    });
+    const insumo = { producto_id: "pr-1", dosis_ha: "2.5000", cantidad_producto: "300.000", precio_unitario: "4.2000", costo: "1260.00" };
+    estado.labores.push(
+      {
+        id: "la-1", fecha: sumarDias(fechaHoy, -1), lote_id: "lo-1", ciclo_id: "ci-1", tipo: "pulverizacion_mosquito", ha: "120.00",
+        descripcion: null, contratado: false, personal_propio: false, temporales: null, costo_real: null, insumos: [insumo],
+        costos: { precio_servicio_ha_usd: "12.0000", costo_servicio_usd: "1440.00", costo_insumos_usd: "1260.00", costo_total_usd: "2700.00", costo_total_ha_usd: "22.50", costo_incompleto: false },
+        origen: "bot", creado_por: "u-dueno", creado_en: `${sumarDias(fechaHoy, -1)}T19:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
+      },
+      {
+        id: "la-2", fecha: sumarDias(fechaHoy, -2), lote_id: "lo-1", ciclo_id: "ci-1", tipo: "disco", ha: "60.00",
+        descripcion: null, contratado: false, personal_propio: false, temporales: null, costo_real: null, insumos: [],
+        costos: { precio_servicio_ha_usd: null, costo_servicio_usd: null, costo_insumos_usd: "0.00", costo_total_usd: "0.00", costo_total_ha_usd: "0.00", costo_incompleto: true },
+        origen: "panel", creado_por: "u-encargado", creado_en: `${sumarDias(fechaHoy, -2)}T18:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
+      },
+    );
+    estado.lluvias.push(lluvia(1, 250, "bot", "u-dueno"), lluvia(6, 125, "panel", "u-encargado"), lluvia(20, 400, "bot", "u-dueno"));
+  }
+  return estado;
+}
+
+// --- Números como texto <-> décimos enteros ---------------------------------------------------------------------
+
+/** Como normalizar_mm del backend: un decimal, redondeo hacia arriba en la mitad. null si no es un número. */
+export function aDecimos(texto: unknown): number | null {
+  const t = String(texto ?? "").trim().replace(",", ".");
+  const m = /^(-?)(\d+)(?:\.(\d*))?$/.exec(t) ?? /^(-?)()\.(\d+)$/.exec(t);
+  if (!m) return null;
+  const [, signo, entero, frac = ""] = m;
+  let decimos = Number(entero || "0") * 10 + Number(frac[0] ?? "0");
+  if (Number(frac[1] ?? "0") >= 5) decimos += 1;
+  return signo ? -decimos : decimos;
+}
+
+export function deDecimos(decimos: number): string {
+  const negativo = decimos < 0;
+  const a = Math.abs(decimos);
+  return `${negativo ? "-" : ""}${Math.floor(a / 10)}.${a % 10}`;
+}
+
+/**
+ * Un decimal escrito como texto, con la escala dada (redondeo hacia arriba en la mitad), sin pasar por number.
+ * null si no es un número. Acepta coma o punto.
+ */
+export function normalizarEscala(texto: string, escala: number): string | null {
+  const m = /^(-?)(\d*)(?:\.(\d*))?$/.exec(texto.trim().replace(",", "."));
+  if (!m || (!m[2] && !m[3])) return null;
+  const [, signo, entero = "", frac = ""] = m;
+  let cifras = BigInt((entero || "0") + frac.padEnd(escala + 1, "0").slice(0, escala));
+  if (Number(frac[escala] ?? "0") >= 5) cifras += 1n;
+  const digitos = cifras.toString().padStart(escala + 1, "0");
+  const t = escala ? `${digitos.slice(0, -escala)}.${digitos.slice(-escala)}` : digitos;
+  return (signo && cifras !== 0n ? "-" : "") + t;
+}
+
+/** El valor de referencia que regía en una fecha (RN-29): el último desde esa fecha o antes; si es anterior a todos, el primero. */
+export function valorA(estado: EstadoSim, clave: string, fecha: string): string | null {
+  const v = estado.valores[clave];
+  if (!v) return null;
+  const todos = [...(v.anteriores ?? []), { valor: v.valor, vigente_desde: v.vigente_desde }];
+  return (todos.filter((x) => x.vigente_desde <= fecha).at(-1) ?? todos[0]).valor;
+}
