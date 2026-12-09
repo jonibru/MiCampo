@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import json
 import logging
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -18,6 +19,43 @@ log = logging.getLogger(__name__)
 # Mensajes que el bot no interpreta (fotos, ubicaciones, stickers): entran como texto con esta marca, para responder
 # con el texto fijo de fuera de tema sin pasar por el modelo.
 MARCA_NO_SOPORTADO = "[no soportado] "
+
+
+class ErrorMeta(Exception):
+    """Meta rechazó el pedido. Lleva el motivo que da la API (código y mensaje) y no solo el número HTTP, para
+    poder ver en los logs y en el evento del bot por qué falló (por ejemplo, destinatario fuera de la lista)."""
+
+    def __init__(self, estado: int, detalle: str):
+        super().__init__(f"Meta respondió {estado}: {detalle}")
+        self.estado = estado
+        self.detalle = detalle
+
+
+def detalle_error_meta(cuerpo: bytes) -> str:
+    """El motivo de un error de la API de Meta, corto y sin datos de la persona ni claves."""
+    texto = cuerpo.decode("utf-8", errors="replace")
+    try:
+        error = json.loads(texto)["error"]
+        codigo = f"código {error.get('code')}"
+        if error.get("error_subcode"):
+            codigo += f", subcódigo {error['error_subcode']}"
+        mensaje = str(error.get("message", "")).strip()
+        detalle = f"{codigo}: {mensaje}" if mensaje else codigo
+    except (ValueError, KeyError, TypeError, AttributeError):
+        detalle = " ".join(texto.split())
+    return detalle[:300] or "sin detalle"
+
+
+def _abrir(pedido: urllib.request.Request, timeout: float):
+    """urlopen que, ante un error HTTP, deja en la excepción el motivo que informa Meta."""
+    try:
+        return urllib.request.urlopen(pedido, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        try:
+            cuerpo = e.read()
+        except Exception:  # noqa: BLE001 - si no se puede leer el cuerpo, igual se informa el estado
+            cuerpo = b""
+        raise ErrorMeta(e.code, detalle_error_meta(cuerpo)) from e
 
 
 def verificar_firma(cuerpo: bytes, firma: str | None, secreto: str) -> bool:
@@ -94,7 +132,7 @@ class CanalWhatsApp:
             headers={"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(pedido, timeout=self._timeout) as respuesta:
+        with _abrir(pedido, self._timeout) as respuesta:
             respuesta.read()
 
     @staticmethod
@@ -114,8 +152,7 @@ class CanalWhatsApp:
     def descargar_media(self, media_id: str) -> tuple[bytes, str]:
         cabeceras = {"Authorization": f"Bearer {self._token}"}
         pedido = urllib.request.Request(f"{self._url}/{media_id}", headers=cabeceras)
-        with urllib.request.urlopen(pedido, timeout=self._timeout) as respuesta:
+        with _abrir(pedido, self._timeout) as respuesta:
             datos = json.loads(respuesta.read())
-        with urllib.request.urlopen(urllib.request.Request(datos["url"], headers=cabeceras),
-                                    timeout=self._timeout) as respuesta:
+        with _abrir(urllib.request.Request(datos["url"], headers=cabeceras), self._timeout) as respuesta:
             return respuesta.read(), datos.get("mime_type", "application/octet-stream")
