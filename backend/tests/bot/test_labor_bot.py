@@ -140,14 +140,17 @@ def test_hu04_el_mismo_mensaje_dos_veces_genera_una_sola_labor(worker, canal, ad
 
 # RB-08: pregunta solo lo que falta ---------------------------------------------------------------------------------
 
-def test_pregunta_las_ha_y_las_toma_sin_el_modelo(worker, canal, admin, enviar, est, modelo):
+def test_sin_ha_dichas_se_asume_todo_el_lote_y_se_puede_corregir(worker, canal, admin, enviar, est, modelo):
+    """Decisión del 8/12/2026: si no se dicen las ha, se toma todo el lote (casi siempre es así)."""
     modelo.extracciones["pasé el disco en el lote 1"] = extraccion(lote="lote 1", tipo="disco")
+    modelo.extracciones["fueron 80 ha"] = extraccion(ha=80)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "pasé el disco en el lote 1")
-    assert r.texto == "¿Cuántas ha se trabajaron? Lote 1 tiene 100 ha limpias: si fue todo, decime «todo»."
-    llamadas = len(modelo.llamadas)
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "80 ha")
-    assert len(modelo.llamadas) == llamadas                 # respuesta directa, sin el modelo
+    assert "¿Cuántas ha" not in r.texto
+    assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha, el jueves 3/12/2026.")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "fueron 80 ha")
     assert r.texto.startswith("Labor: Disco en Lote 1, 80 ha, el jueves 3/12/2026.")
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert labores(admin, est)[0][2] == Decimal("80")             # la columna ha
 
 
 def test_pregunta_el_tipo_de_labor(worker, canal, admin, enviar, est, modelo):
@@ -526,13 +529,16 @@ def test_rb28_semilla_nueva_no_pregunta_los_kg_por_bolsa(worker, canal, admin, e
     assert "(100 bolsas en total). Producto nuevo: semilla de Cebada, en bolsas de 50 kg, sin precio" in r.texto
 
 
-def test_todo_el_lote_como_respuesta_a_las_ha(worker, canal, admin, enviar, est, modelo):
+def test_sin_ha_en_otro_lote_toma_las_ha_del_lote_elegido(worker, canal, admin, enviar, est, modelo):
+    """Si no se dicen las ha y se corrige el lote, se toman las del lote nuevo."""
+    admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) values (%s, %s, 'Lote 2', 60)",
+                  (est["est"], est["campo"]))
     modelo.extracciones["pasé el rolo en el lote 1"] = extraccion(lote="lote 1", tipo="rolo_picador")
-    conversar(worker, canal, enviar, est["tel_dueno"], "pasé el rolo en el lote 1")
-    llamadas = len(modelo.llamadas)
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "todo el lote")
-    assert len(modelo.llamadas) == llamadas                 # sin el modelo
+    modelo.extracciones["era el lote 2"] = extraccion(lote="lote 2")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "pasé el rolo en el lote 1")
     assert r.texto.startswith("Labor: Rolo picador en Lote 1, 100 ha, el jueves 3/12/2026.")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "era el lote 2")
+    assert r.texto.startswith("Labor: Rolo picador en Lote 2, 60 ha, el jueves 3/12/2026.")
 
 
 def test_todo_el_lote_dicho_en_el_mensaje_toma_las_ha_limpias(worker, canal, admin, enviar, est, modelo):
