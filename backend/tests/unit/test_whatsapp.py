@@ -4,7 +4,10 @@ import hmac
 import json
 from datetime import datetime, timezone
 
-from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, destino_whatsapp, enmascarar, parsear_webhook, verificar_firma
+import pytest
+
+from micampo.bot.whatsapp import (MARCA_NO_SOPORTADO, CanalWhatsApp, ErrorMeta, destino_whatsapp, detalle_error_meta, enmascarar,
+                                  parsear_webhook, verificar_firma)
 
 SECRETO = "secreto-de-prueba"
 
@@ -73,3 +76,60 @@ def test_a_un_celular_argentino_se_le_responde_sin_el_9():
     assert destino_whatsapp("+59899123456") == "59899123456"
     assert destino_whatsapp("+15551560369") == "15551560369"
     assert destino_whatsapp("54912345") == "54912345"
+
+
+def _http_error(codigo: int, cuerpo: bytes):
+    import io
+    import urllib.error
+    return urllib.error.HTTPError("https://graph.facebook.com/v23.0/1/messages", codigo, "Bad Request", {}, io.BytesIO(cuerpo))
+
+
+def test_el_error_de_meta_muestra_codigo_y_motivo():
+    cuerpo = (b'{"error": {"message": "(#131030) Recipient phone number not in allowed list", "type": "OAuthException",'
+              b' "code": 131030, "error_data": {"messaging_product": "whatsapp"}, "fbtrace_id": "A1b2"}}')
+    assert detalle_error_meta(cuerpo) == "código 131030: (#131030) Recipient phone number not in allowed list"
+    con_subcodigo = b'{"error": {"message": "Invalid OAuth access token", "code": 190, "error_subcode": 463}}'
+    assert detalle_error_meta(con_subcodigo) == "código 190, subcódigo 463: Invalid OAuth access token"
+
+
+def test_un_cuerpo_que_no_es_json_o_vacio_no_rompe_y_se_acorta():
+    assert detalle_error_meta(b"<html>Bad gateway</html>") == "<html>Bad gateway</html>"
+    assert detalle_error_meta(b"") == "sin detalle"
+    assert detalle_error_meta(b'{"otra": 1}') == '{"otra": 1}'
+    assert len(detalle_error_meta(b"x" * 5000)) == 300
+
+
+def test_enviar_con_error_http_lanza_el_motivo_de_meta(monkeypatch):
+    cuerpo = b'{"error": {"message": "Recipient phone number not in allowed list", "code": 131030}}'
+
+    def falla(pedido, timeout=None):
+        raise _http_error(400, cuerpo)
+
+    monkeypatch.setattr("urllib.request.urlopen", falla)
+    canal = CanalWhatsApp("TOKEN-SECRETO", "123")
+    with pytest.raises(ErrorMeta) as e:
+        canal.enviar_texto("+5493735533546", "hola")
+    assert e.value.estado == 400
+    assert "131030" in str(e.value) and "not in allowed list" in str(e.value)
+    assert "TOKEN-SECRETO" not in str(e.value)
+
+
+def test_el_envio_exitoso_sigue_igual(monkeypatch):
+    import io
+    pedidos = []
+
+    class Respuesta(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def ok(pedido, timeout=None):
+        pedidos.append(pedido)
+        return Respuesta(b"{}")
+
+    monkeypatch.setattr("urllib.request.urlopen", ok)
+    CanalWhatsApp("T", "123").enviar_texto("+5493735533546", "hola")
+    assert pedidos[0].full_url.endswith("/123/messages")
+    assert b'"to": "543735533546"' in pedidos[0].data
