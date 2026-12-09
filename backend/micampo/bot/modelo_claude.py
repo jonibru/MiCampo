@@ -17,6 +17,22 @@ PRECIO_ENTRADA = Decimal("0.10")
 PRECIO_SALIDA = Decimal("0.50")
 
 
+def completar_omitidos(esquema: dict, valor):
+    """Los datos opcionales que el modelo omitió vuelven como None: el resto del sistema ve la misma forma de
+    siempre (un dato que no se dijo es None), vaya el dato en null o se omita (ver prompts._objeto)."""
+    rama = next((r for r in esquema.get("anyOf", [esquema]) if r.get("type") != "null"), esquema)
+    if isinstance(valor, dict):
+        for nombre, sub in rama.get("properties", {}).items():
+            if nombre not in valor:
+                valor[nombre] = None
+            else:
+                completar_omitidos(sub, valor[nombre])
+    elif isinstance(valor, list) and "items" in rama:
+        for item in valor:
+            completar_omitidos(rama["items"], item)
+    return valor
+
+
 class ModeloClaude:
     version_prompt = prompts.VERSION_PROMPT
 
@@ -66,4 +82,5 @@ class ModeloClaude:
         sistema, esquema = prompts.EXTRACTORES[tipo]
         contenido = texto if actual is None else (
             f"Borrador actual:\n{json.dumps(actual, ensure_ascii=False, sort_keys=True)}\n\nCorrección:\n{texto}")
-        return self._llamar(sistema, contenido, esquema)
+        datos, uso = self._llamar(sistema, contenido, esquema)
+        return completar_omitidos(esquema, datos), uso

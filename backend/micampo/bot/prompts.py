@@ -5,7 +5,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 """
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-06.2"
+VERSION_PROMPT = "2026-12-08.1"
 
 CLASIFICADOR = """\
 Sos el clasificador de mensajes de Mi Campo, un sistema de gestión agropecuaria de Argentina. Te llega un mensaje
@@ -124,20 +124,23 @@ _NUMERO = {"type": ["number", "null"]}
 _TEXTO = {"type": ["string", "null"]}
 
 
-def _objeto(propiedades: dict) -> dict:
-    return {"type": "object", "properties": propiedades, "required": list(propiedades),
-            "additionalProperties": False}
+def _objeto(propiedades: dict, opcionales: tuple[str, ...] = ()) -> dict:
+    """Objeto cerrado. Los datos 'opcionales' el modelo los omite cuando no se dicen (no van en null): la API de
+    Anthropic acepta hasta 16 parámetros con unión (tipo o null) por pedido, y el esquema de labores los pasaba.
+    ModeloClaude.extraer devuelve esos datos omitidos como None, igual que los que sí van en null."""
+    return {"type": "object", "properties": propiedades,
+            "required": [k for k in propiedades if k not in opcionales], "additionalProperties": False}
 
 
 _INSUMO = _objeto({
     "producto": {"type": "string"},
-    "dosis_ha": _NUMERO,
-    "cantidad": _NUMERO,
-    "unidad": {"anyOf": [{"type": "string", "enum": ["l", "cc", "kg", "g", "bolsa", "semilla"]}, {"type": "null"}]},
-    "categoria": {"anyOf": [{"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
-                                                       "fertilizante", "semilla", "otro"]}, {"type": "null"}]},
-    "kg_por_bolsa": _NUMERO,
-})
+    "dosis_ha": {"type": "number"},
+    "cantidad": {"type": "number"},
+    "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "bolsa", "semilla"]},
+    "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
+                                             "fertilizante", "semilla", "otro"]},
+    "kg_por_bolsa": {"type": "number"},
+}, opcionales=("dosis_ha", "cantidad", "unidad", "categoria", "kg_por_bolsa"))
 
 EXTRACTORES["labor"] = (
     """\
@@ -169,7 +172,9 @@ rioplatense.
   unidad (l, cc, kg, g, bolsa o semilla para semillas por ha). Además, la categoría del producto si se dice o si el
   nombre la deja clara ("glifosato" es herbicida, "urea" es fertilizante, la semilla de una siembra es semilla), o
   null; y en semillas, los kg por bolsa si se dicen. Lista vacía si no se nombra ningún producto.
-- insumos_quitar: solo en una corrección, los productos que la persona dice que no se usaron. Lista vacía si no.""" +
+- insumos_quitar: solo en una corrección, los productos que la persona dice que no se usaron. Lista vacía si no.
+
+Dentro de insumos, costo y temporales, un dato que no se dice no se escribe (se omite); no va en null.""" +
     _FECHA + _NUMEROS + _CORRECCION + """
 En una corrección, en insumos va solo el producto que cambia, con lo que cambia.""",
     _objeto({
@@ -183,9 +188,13 @@ En una corrección, en insumos va solo el producto que cambia, con lo que cambia
         "descripcion": _TEXTO,
         "costo": {"anyOf": [_objeto({"importe": {"type": "number"},
                                      "por": {"type": "string", "enum": ["ha", "total"]},
-                                     "moneda": _MONEDA}), {"type": "null"}]},
-        "temporales": {"anyOf": [_objeto({"personas": {"type": ["integer", "null"]}, "dias": _NUMERO,
-                                          "pago_dia": _NUMERO, "moneda": _MONEDA}), {"type": "null"}]},
+                                     "moneda": {"type": "string", "enum": ["ARS", "USD"]}},
+                                    opcionales=("moneda",)), {"type": "null"}]},
+        "temporales": {"anyOf": [_objeto({"personas": {"type": "integer"}, "dias": {"type": "number"},
+                                          "pago_dia": {"type": "number"},
+                                          "moneda": {"type": "string", "enum": ["ARS", "USD"]}},
+                                         opcionales=("personas", "dias", "pago_dia", "moneda")),
+                                 {"type": "null"}]},
         "insumos": {"type": "array", "items": _INSUMO},
         "insumos_quitar": {"type": "array", "items": {"type": "string"}},
     }),

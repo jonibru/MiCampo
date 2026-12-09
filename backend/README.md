@@ -20,13 +20,36 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 
-Por ahora el bot carga por texto lluvias, labores y compras de gasoil (`micampo/bot/cargas/`), y responde cuánto llovió en un período (`micampo/bot/consultas.py`: el modelo elige la consulta y el período de una lista fija; las fechas y el total los calcula el sistema). Los audios y las compras de productos vienen después.
+Por ahora el bot carga por texto lluvias, labores y compras de gasoil (`micampo/bot/cargas/`), y responde cuánto llovió en un período (`micampo/bot/consultas.py`: el modelo elige la consulta y el período de una lista fija; las fechas y el total los calcula el sistema). Los audios se guardan (ver "Audios del bot") pero todavía no se transcriben: el bot contesta que por ahora no los escucha. Las compras de productos vienen después.
 
 - **Labores** (`cargas/labor.py`): usan `preparar_labor` y `revisar_labor`, las mismas del panel. Antes del Sí la labor se carga en un punto de guardado y se deshace, así la confirmación muestra lo que va a quedar (insumos con dosis y total, ciclo, costo para quien lo ve) y los avisos. Lo que la base rechaza vuelve como pregunta: ha de más, ciclo cerrado (solo el dueño lo reabre), pulverización con un equipo que no es propio ("¿fue contratada?") y siembra con otro cultivo abierto ("¿terminaste de cosechar?": con el Sí se cierra el lote en la fecha de la siembra, en la misma transacción).
 - **Lote, cultivo y productos** se dicen por nombre y se buscan con reglas fijas, solo en el establecimiento (los productos, también en el catálogo, con `app.buscar_productos`). Si hay varios posibles, va una lista numerada y se responde con el número (RB-26). Un producto del catálogo se agrega al cargar (RB-19); uno que no está en ningún lado se crea en la misma carga, sin precio, pendiente para el dueño (RB-28): la categoría y la unidad salen de lo dicho o se preguntan, y una semilla toma el cultivo de la siembra y el peso por bolsa típico de ese cultivo en el catálogo, sin preguntarlo (decisión del 6/12/2026).
 - **Gasoil** (`cargas/combustible.py`): `preparar_combustible` y `cargar_combustible`, en pesos salvo que se diga dólares.
 - **Permisos (RB-18):** a quien no ve costos no se le muestra nada calculado (costo de la labor, total en US$, precios de la lista). Los importes que la persona dijo (costo de un servicio contratado, pago de temporales, precio del gasoil) se le repiten igual, para que pueda corregir uno mal entendido (decisión del 6/12/2026).
 - Lo que se contesta a una pregunta puntual (un número, una fecha, "sí", el número de una lista, "todo" para las ha de todo el lote) lo toma el sistema sin pasar por el modelo.
+
+## Audios del bot (RB-03)
+
+Cada audio que llega de un número registrado se baja de WhatsApp y se guarda en la carpeta privada `audios-whatsapp` de Supabase Storage, como `<establecimiento>/<año>/<mes>/<id del mensaje>.ogg` (`micampo/bot/audios.py`). La ruta queda en `mensaje_bot.ruta_audio` y el paso `audio_descargado` en la línea de tiempo. Si no se puede guardar, queda un paso `error` y el mensaje sigue igual: la persona no espera por eso. Los audios no se reemplazan ni se borran.
+
+**Sin la clave secreta de Supabase.** Esa clave saltea todas las reglas de acceso: con ella el servidor podría leer y cambiar todo, de todos los establecimientos. El bot entra a Storage como un **usuario técnico** que solo puede subir y leer en esa carpeta (migración `20261208120000_audios_bot.sql`, tests en `tests/db/test_audios_storage.py`). Ese usuario no tiene usuario de Mi Campo, así que el panel lo rechaza, y no tiene permisos sobre ninguna tabla.
+
+Para activarlo, una vez por entorno:
+
+1. Aplicar la migración `20261208120000_audios_bot.sql`.
+2. En Supabase: **Authentication → Users → Add user → Create new user**. Un email que no sea de nadie (por ejemplo `bot-audios@micampo.app`; no se le manda ningún correo), una contraseña larga generada al azar, y tildar **Auto Confirm User**.
+3. En el **SQL Editor**, marcarlo como usuario técnico (solo un administrador del proyecto puede cambiar `app_metadata`):
+
+```sql
+update auth.users
+set raw_app_meta_data = raw_app_meta_data || '{"micampo": "bot_audios"}'
+where email = 'bot-audios@micampo.app';
+```
+
+4. En Render (o en `.env`): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (en Supabase, **Settings → API Keys**, la que empieza con `sb_publishable_`), `BOT_AUDIOS_EMAIL` y `BOT_AUDIOS_PASSWORD`. Sin alguna de las cuatro, el servicio arranca igual, avisa en el log y no guarda audios.
+5. Para probar: mandar un audio al bot. En la línea de tiempo del mensaje tiene que aparecer `audio_descargado`, y el archivo en Storage.
+
+Si la contraseña se filtra, alcanza con cambiarla en Supabase y en Render: lo más que permite es subir o escuchar audios de esa carpeta.
 
 ## Correr el servicio
 
@@ -65,6 +88,21 @@ El servicio está descripto en `render.yaml`, en la raíz del repo (plan free, d
 Cada merge a `main` vuelve a desplegar solo. `render.yaml` tiene que declarar toda variable obligatoria de `Config`: `tests/unit/test_despliegue.py` lo controla.
 
 **Plan free:** el servicio se duerme tras unos 15 minutos sin pedidos y tarda alrededor de un minuto en despertar. El primer mensaje después de un rato puede tardar más en responderse: Meta reintenta el webhook y la cola no repite un mismo mensaje (RB-02), así que no se pierde ni se duplica. Mientras duerme, el worker tampoco corre (vencimientos de preguntas, mensajes trabados): se ponen al día al despertar. En producción va a Fly.io con el mismo Dockerfile.
+
+## Comparar servicios de transcripción
+
+`herramientas/comparar_transcripcion.py` manda los mismos audios reales a ElevenLabs Scribe v3 y a OpenAI gpt-transcribe, y mide cuál se equivoca menos (RB-04). No es parte del servicio: no se despliega ni toca la base.
+
+1. Armá la carpeta `audios_prueba/` en la raíz del repo (está en `.gitignore`: los audios no se suben nunca). Por cada audio de WhatsApp (`01.opus`, `02.ogg`...), un `.txt` con el mismo nombre y lo que dice el audio, escrito a mano y con los números en dígitos ("40 mm", "2,5 litros"). Opcional: `palabras_clave.txt` con los lotes, productos y cultivos, uno por línea.
+2. En `backend/.env`: `OPENAI_API_KEY` y `ELEVENLABS_API_KEY`.
+3. Desde `backend/`:
+
+```bash
+python -m herramientas.comparar_transcripcion ../audios_prueba                       # con palabras clave
+python -m herramientas.comparar_transcripcion ../audios_prueba --sin-palabras-clave  # para ver cuánto ayudan
+```
+
+Muestra, por servicio, el porcentaje de palabras mal transcriptas, cuántas palabras clave dichas en el audio salieron bien, cuántas aparecieron sin haberse dicho (inventadas) y cuánto tardó. El detalle, con el texto de cada servicio, queda en `audios_prueba/resultados.csv`.
 
 ## Correr los tests
 

@@ -1,0 +1,104 @@
+"""Esquemas de salida del modelo: tienen que entrar en los límites de la API de Anthropic (RB-04, RNF-19).
+
+La API rechaza con 400 un esquema con más de 16 parámetros con unión (tipo o null, anyOf) o más de 24 opcionales
+(los que no están en 'required'). Pasó con el de labores (22 uniones): el bot respondía "tuve un problema". Los
+tests con un modelo simulado no lo ven, por eso se cuentan acá.
+"""
+from decimal import Decimal
+
+import pytest
+
+from micampo.bot import prompts
+from micampo.bot.modelo import Uso
+from micampo.bot.modelo_claude import ModeloClaude, completar_omitidos
+
+MAX_UNIONES = 16
+MAX_OPCIONALES = 24
+
+ESQUEMAS = {**{f"extractor {k}": e for k, (_, e) in prompts.EXTRACTORES.items()},
+            "clasificador": prompts.ESQUEMA_CLASIFICACION, "consulta": prompts.ESQUEMA_CONSULTA}
+
+
+def contar(esquema) -> tuple[int, int]:
+    """(parámetros con unión, parámetros opcionales) de todo el esquema."""
+    uniones = opcionales = 0
+
+    def recorrer(x):
+        nonlocal uniones, opcionales
+        if isinstance(x, dict):
+            if "anyOf" in x or isinstance(x.get("type"), list):
+                uniones += 1
+            if x.get("type") == "object":
+                opcionales += len(x.get("properties", {})) - len(x.get("required", []))
+            for v in x.values():
+                recorrer(v)
+        elif isinstance(x, list):
+            for v in x:
+                recorrer(v)
+
+    recorrer(esquema)
+    return uniones, opcionales
+
+
+@pytest.mark.parametrize("nombre", ESQUEMAS)
+def test_cada_esquema_entra_en_los_limites_de_la_api(nombre):
+    uniones, opcionales = contar(ESQUEMAS[nombre])
+    assert uniones <= MAX_UNIONES, f"{nombre}: {uniones} parámetros con unión (máximo {MAX_UNIONES})"
+    assert opcionales <= MAX_OPCIONALES, f"{nombre}: {opcionales} opcionales (máximo {MAX_OPCIONALES})"
+
+
+def test_el_esquema_de_labores_deja_margen():
+    uniones, opcionales = contar(prompts.EXTRACTORES["labor"][1])
+    assert (uniones, opcionales) == (12, 10)
+
+
+def test_los_datos_opcionales_no_aceptan_null_ni_son_obligatorios():
+    insumo = prompts.EXTRACTORES["labor"][1]["properties"]["insumos"]["items"]
+    assert insumo["required"] == ["producto"]
+    assert insumo["properties"]["dosis_ha"] == {"type": "number"}
+    costo = next(r for r in prompts.EXTRACTORES["labor"][1]["properties"]["costo"]["anyOf"] if r["type"] == "object")
+    assert costo["required"] == ["importe", "por"]
+
+
+def test_un_dato_omitido_vuelve_como_none():
+    esquema = prompts.EXTRACTORES["labor"][1]
+    datos = {"lote": "1", "campo": "Sanchez", "tipo": "pulverizacion", "equipo": None, "fecha_dicha": "hoy",
+             "ha": None, "todo_el_lote": False, "cultivo": None, "contratado": None, "personal_propio": None,
+             "descripcion": None, "temporales": None, "insumos_quitar": [],
+             "costo": {"importe": Decimal("100"), "por": "ha"},
+             "insumos": [{"producto": "glifosato 66", "dosis_ha": Decimal("2"), "unidad": "l"},
+                         {"producto": "urea"}]}
+    completar_omitidos(esquema, datos)
+    assert datos["costo"]["moneda"] is None
+    assert datos["insumos"][0] == {"producto": "glifosato 66", "dosis_ha": Decimal("2"), "cantidad": None,
+                                   "unidad": "l", "categoria": None, "kg_por_bolsa": None}
+    assert datos["insumos"][1] == {"producto": "urea", "dosis_ha": None, "cantidad": None, "unidad": None,
+                                   "categoria": None, "kg_por_bolsa": None}
+    # Lo que no cambia: lo que ya venía (incluso en null) queda igual.
+    assert datos["lote"] == "1" and datos["equipo"] is None and datos["temporales"] is None
+
+
+def test_temporales_omitidos_vuelven_como_none():
+    esquema = prompts.EXTRACTORES["labor"][1]
+    datos = {"lote": None, "campo": None, "tipo": "carpida", "equipo": None, "fecha_dicha": None, "ha": None,
+             "todo_el_lote": False, "cultivo": None, "contratado": None, "personal_propio": True,
+             "descripcion": None, "costo": None, "insumos": [], "insumos_quitar": [],
+             "temporales": {"personas": 3, "dias": Decimal("2")}}
+    completar_omitidos(esquema, datos)
+    assert datos["temporales"] == {"personas": 3, "dias": Decimal("2"), "pago_dia": None, "moneda": None}
+
+
+def test_extraer_devuelve_los_omitidos_como_none(monkeypatch):
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    uso = Uso("anthropic", "m", 1, 1, Decimal("0"), 1)
+    crudo = {"lote": "1", "campo": None, "tipo": "pulverizacion", "equipo": None, "fecha_dicha": "hoy", "ha": None,
+             "todo_el_lote": True, "cultivo": None, "contratado": None, "personal_propio": None, "descripcion": None,
+             "costo": None, "temporales": None, "insumos_quitar": [],
+             "insumos": [{"producto": "glifosato 66", "dosis_ha": Decimal("2"), "unidad": "l"}]}
+    monkeypatch.setattr(modelo, "_llamar", lambda sistema, contenido, esquema: (crudo, uso))
+    datos, _ = modelo.extraer("labor", "hoy apliqué glifosato 66, 2 litros por ha en el lote 1")
+    assert datos["insumos"][0]["cantidad"] is None and datos["insumos"][0]["categoria"] is None
+
+
+def test_la_version_del_prompt_cambia_con_el_esquema():
+    assert prompts.VERSION_PROMPT != "2026-12-06.2"
