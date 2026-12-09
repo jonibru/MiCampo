@@ -433,8 +433,10 @@ class Labor:
         if datos.get("fecha") is None:
             error = f"No entendí la fecha «{datos['fecha_dicha']}»." if datos.get("fecha_dicha") else None
             return Revision(falta="fecha", error=error)
-        if datos.get("ha") is None and datos.get("todo_el_lote") and datos.get("lote_ha"):
-            datos["ha"] = datos["lote_ha"]       # "todo el lote": las ha limpias de su ciclo
+        if datos.get("ha") is None and datos.get("lote_ha"):
+            # Sin ha dichas se asume todo el lote (las ha limpias de su ciclo): casi siempre es así. Si fue una parte,
+            # se corrige ("fueron 30 ha"); la confirmación muestra las ha. Solo se pregunta si el lote no tiene ha.
+            datos["ha"], datos["todo_el_lote"] = datos["lote_ha"], True
         if datos.get("ha") is None:
             return Revision(falta="ha")
         if datos["tipo"] == "otra" and not (datos.get("descripcion") or "").strip():
