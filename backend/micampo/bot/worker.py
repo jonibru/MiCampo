@@ -11,6 +11,9 @@
   transacción que marca el borrador como ejecutado (RB-02).
 - "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
   (ver micampo/bot/deshacer.py).
+- Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
+  (app.controlar_mensaje). Con el bot apagado o pasados los 50 mensajes del día, no se llama al modelo y se avisa
+  una sola vez.
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
@@ -53,6 +56,11 @@ from micampo.operaciones import ErrorValidacion, SinPermiso
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
+# Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
+# no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
+# WhatsApp al recibirlo (un mensaje escrito sin señal llega con la hora en que vuelve la conexión).
+EDAD_MAXIMA = timedelta(minutes=30)
+LIMITE_DIARIO = 50      # mensajes por persona por día de Argentina (RB-12)
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
@@ -143,6 +151,11 @@ class Worker:
     # Flujo -------------------------------------------------------------------------------------------------------
 
     def _procesar(self, m: dict) -> None:
+        if self.reloj() - m["enviado_en"] > EDAD_MAXIMA:
+            self._descartar(m)
+            return
+        if self._frenado(m):
+            return
         if m["usuario_id"] is None:
             self._cerrar_sin_contexto(m, "rechazado", textos.NO_REGISTRADO, "número no registrado")
             return
@@ -559,6 +572,20 @@ class Worker:
     def _tx(self, c: Contexto, mensaje_id: UUID):
         return transaccion(self.pool, c.usuario, c.establecimiento, "bot", mensaje_id)
 
+    def _frenado(self, m: dict) -> bool:
+        """Interruptor y límite diario (RB-12, HU-10). La base decide y deja el mensaje rechazado con el motivo; acá
+        solo se manda el aviso, que sale una vez por apagada (pausa) o una vez por día (límite)."""
+        with transaccion(self.pool) as conn:
+            decision = conn.execute("select app.controlar_mensaje(%s, %s)", (m["id"], LIMITE_DIARIO)).fetchone()[0]
+        if decision == "procesar":
+            return False
+        log.info("mensaje %s de %s frenado: %s", m["id"], enmascarar(m["telefono"]), decision)
+        if decision == "pausa_avisar":
+            self._enviar_a(m["telefono"], Salida([textos.EN_PAUSA]), m["id"], None)
+        elif decision == "limite_avisar":
+            self._enviar_a(m["telefono"], Salida([textos.LIMITE_DIARIO.format(n=LIMITE_DIARIO)]), m["id"], None)
+        return True
+
     def _es_miembro(self, m: dict) -> bool:
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
             return conn.execute("select app.es_miembro()").fetchone()[0]
@@ -609,6 +636,15 @@ class Worker:
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
             conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
         self._enviar_a(m["telefono"], Salida([texto]), m["id"], None)
+
+    def _descartar(self, m: dict) -> None:
+        """Mensaje demorado: queda registrado como rechazado, sin procesar y sin responder. Nada se guarda."""
+        minutos = int((self.reloj() - m["enviado_en"]).total_seconds() // 60)
+        log.info("mensaje %s de %s descartado: llegó %d minutos después de enviado", m["id"],
+                 enmascarar(m["telefono"]), minutos)
+        with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
+            conn.execute("select app.actualizar_mensaje(%s, 'rechazado', p_error => %s)",
+                         (m["id"], f"mensaje demorado: llegó {minutos} minutos después de enviado"))
 
     def _marcar_error(self, m: dict, e: Exception) -> None:
         try:

@@ -70,6 +70,7 @@ def test_guarda_el_audio_y_deja_la_ruta_en_el_mensaje(pool, canal, modelo, reloj
 def test_el_mes_de_la_ruta_es_el_de_argentina(pool, canal, modelo, reloj, admin, enviar, est, con_audio):
     """Un audio del 30/11 a las 23 h de Argentina ya es 1/12 en UTC: va a la carpeta de noviembre."""
     almacen = AlmacenFalso()
+    reloj.momento = datetime(2026, 11, 30, 23, 5, tzinfo=ZONA)   # dentro de los 30 minutos (mensajes demorados)
     m = enviar(est["tel"], tipo="audio", media_id="media-2", enviado_en=datetime(2026, 11, 30, 23, 0, tzinfo=ZONA))
     Worker(pool, canal, modelo, reloj, almacen).procesar_todo()
     assert mensaje(admin, m)[1] == f"{est['est']}/2026/11/{m}.ogg"

@@ -168,17 +168,22 @@ def test_una_fecha_que_no_se_entiende_se_pregunta(worker, canal, enviar, est):
     assert canal.ultimo().texto == "Lluvia: 10 mm el martes 1/12/2026.\n¿La cargo?"
 
 
-def test_sin_fecha_dicha_vale_el_dia_del_mensaje_no_el_de_llegada(worker, canal, enviar, est):
-    """RB-25 y decisión del 3/12/2026: un mensaje mandado el 2/12 a la noche y procesado el 3/12 es del 2/12."""
+def test_sin_fecha_dicha_vale_el_dia_del_mensaje_no_el_de_llegada(worker, canal, enviar, reloj, est):
+    """RB-25 y decisión del 3/12/2026: un mensaje mandado el 2/12 a la noche y procesado el 3/12 es del 2/12.
+
+    Con la regla de mensajes demorados (12/12/2026) la demora tiene que ser de menos de 30 minutos."""
     tel = est["tel_dueno"]
+    reloj.momento = datetime(2026, 12, 3, 0, 10, tzinfo=ZONA)
     enviar(tel, "llovieron 12 mm", enviado_en=datetime(2026, 12, 2, 23, 50, tzinfo=ZONA))
     worker.procesar_todo()
     assert canal.ultimo().texto == "Lluvia: 12 mm el miércoles 2/12/2026.\n¿La cargo?"
 
 
-def test_ayer_se_cuenta_desde_el_dia_en_que_se_mando(worker, canal, enviar, est):
+def test_ayer_se_cuenta_desde_el_dia_en_que_se_mando(worker, canal, enviar, reloj, est):
+    """Mandado el 1/12 a las 23:55 y procesado el 2/12: "ayer" es el 30/11, no el 1/12."""
     tel = est["tel_dueno"]
-    enviar(tel, "ayer llovieron 12 mm", enviado_en=datetime(2026, 12, 1, 8, 0, tzinfo=ZONA))
+    reloj.momento = datetime(2026, 12, 2, 0, 10, tzinfo=ZONA)
+    enviar(tel, "ayer llovieron 12 mm", enviado_en=datetime(2026, 12, 1, 23, 55, tzinfo=ZONA))
     worker.procesar_todo()
     assert canal.ultimo().texto == "Lluvia: 12 mm el lunes 30/11/2026.\n¿La cargo?"
 
@@ -231,7 +236,7 @@ def test_un_mensaje_con_dos_lluvias_se_confirma_de_a_una(worker, canal, admin, e
 def test_mensajes_que_llegan_juntos_se_confirman_de_a_uno_y_en_orden(worker, canal, admin, enviar, reloj, est):
     """HU-22 / RB-22: audios grabados sin señal llegan juntos; uno por vez, en el orden en que se mandaron."""
     tel = est["tel_dueno"]
-    base = reloj() - timedelta(hours=3)
+    base = reloj() - timedelta(minutes=20)   # dentro de los 30 minutos (regla de mensajes demorados)
     segundo = enviar(tel, "llovieron 7 mm", enviado_en=base + timedelta(minutes=10))
     primero = enviar(tel, "anoche llovieron 30 mm", enviado_en=base)
     worker.procesar_todo()
@@ -240,7 +245,7 @@ def test_mensajes_que_llegan_juntos_se_confirman_de_a_uno_y_en_orden(worker, can
     assert (estado(admin, primero), estado(admin, segundo)) == ("esperando_confirmacion", "en_espera")
     enviar(tel, "Sí")
     worker.procesar_todo()
-    # Resuelto el primero, sigue el segundo, con su propia fecha (la del mensaje: hace 3 horas, mismo día).
+    # Resuelto el primero, sigue el segundo, con su propia fecha (la del mensaje: hace 10 minutos, mismo día).
     assert canal.textos()[-2:] == ["Listo, cargué la lluvia: 30 mm el miércoles 2/12/2026.",
                                    "Lluvia: 7 mm el jueves 3/12/2026.\n¿La cargo?"]
     enviar(tel, "Sí")

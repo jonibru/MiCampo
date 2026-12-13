@@ -28,6 +28,10 @@ DESHACER_VENCIDO = "Se venció el pedido para deshacer ({resumen}) y no anulé n
 DESHACER_CON_PENDIENTE = ("Tengo una carga esperando que la confirmes. Si no la querés, respondé Cancelar; "
                           "después podés deshacer la anterior.")
 SI_O_CANCELAR = "No te entendí. Respondé Sí o Cancelar."
+EN_PAUSA = ("El bot está en pausa por un rato y no estoy cargando nada. Tus mensajes quedan guardados; cuando "
+            "vuelva, mandá de nuevo lo que quieras cargar.")
+LIMITE_DIARIO = ("Llegaste al límite de {n} mensajes de hoy. Mañana seguimos; lo que mandes hasta entonces no lo "
+                 "voy a cargar.")
 VARIAS_EN_COLA = "Tengo {n} cargas tuyas. La primera:"
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
