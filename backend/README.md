@@ -28,6 +28,23 @@ Por ahora el bot carga por texto lluvias, labores y compras de gasoil (`micampo/
 - **Permisos (RB-18):** a quien no ve costos no se le muestra nada calculado (costo de la labor, total en US$, precios de la lista). Los importes que la persona dijo (costo de un servicio contratado, pago de temporales, precio del gasoil) se le repiten igual, para que pueda corregir uno mal entendido (decisión del 6/12/2026).
 - Lo que se contesta a una pregunta puntual (un número, una fecha, "sí", el número de una lista, "todo" para las ha de todo el lote) lo toma el sistema sin pasar por el modelo.
 
+### Interruptor y límite diario (RB-12, HU-10)
+
+Antes de procesar cada mensaje, la base decide si sigue (`app.controlar_mensaje`):
+
+- **Bot apagado:** el mensaje queda guardado como rechazado (`frenado_por = 'pausa'`), sin modelo y sin cargar nada. Cada teléfono recibe el aviso de pausa una sola vez por apagada.
+- **Límite:** 50 mensajes por persona por día de Argentina (por la hora de envío, en todos sus establecimientos). El 51 recibe "llegaste al límite de hoy", sin modelo; los siguientes quedan rechazados sin respuesta. Los mensajes frenados por la pausa no cuentan.
+
+Para apagarlo o prenderlo sin desplegar, el administrador corre en el editor SQL de Supabase (cada cambio queda como una fila nueva de `interruptor_bot`, auditada):
+
+```sql
+select app.cambiar_interruptor_bot(false, 'motivo de la pausa');   -- apagar
+select app.cambiar_interruptor_bot(true);                          -- prender
+select app.bot_encendido();                                        -- ver cómo está
+```
+
+Desde el backend, solo un usuario con `es_administrador` puede llamar a `app.cambiar_interruptor_bot`.
+
 ## Audios del bot (RB-03)
 
 Cada audio que llega de un número registrado se baja de WhatsApp y se guarda en la carpeta privada `audios-whatsapp` de Supabase Storage, como `<establecimiento>/<año>/<mes>/<id del mensaje>.ogg` (`micampo/bot/audios.py`). La ruta queda en `mensaje_bot.ruta_audio` y el paso `audio_descargado` en la línea de tiempo. Si no se puede guardar, queda un paso `error` y el mensaje sigue igual: la persona no espera por eso. Los audios no se reemplazan ni se borran.

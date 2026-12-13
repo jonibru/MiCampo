@@ -9,6 +9,9 @@
 - El estado vive en mensaje_bot (estado y borrador) y cada paso queda en evento_bot (HU-09).
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
+- Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
+  (app.controlar_mensaje). Con el bot apagado o pasados los 50 mensajes del día, no se llama al modelo y se avisa
+  una sola vez.
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
@@ -54,6 +57,7 @@ VENCIMIENTO = timedelta(minutes=30)
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
 # WhatsApp al recibirlo (un mensaje escrito sin señal llega con la hora en que vuelve la conexión).
 EDAD_MAXIMA = timedelta(minutes=30)
+LIMITE_DIARIO = 50      # mensajes por persona por día de Argentina (RB-12)
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible()}
@@ -138,6 +142,8 @@ class Worker:
     def _procesar(self, m: dict) -> None:
         if self.reloj() - m["enviado_en"] > EDAD_MAXIMA:
             self._descartar(m)
+            return
+        if self._frenado(m):
             return
         if m["usuario_id"] is None:
             self._cerrar_sin_contexto(m, "rechazado", textos.NO_REGISTRADO, "número no registrado")
@@ -453,6 +459,20 @@ class Worker:
 
     def _tx(self, c: Contexto, mensaje_id: UUID):
         return transaccion(self.pool, c.usuario, c.establecimiento, "bot", mensaje_id)
+
+    def _frenado(self, m: dict) -> bool:
+        """Interruptor y límite diario (RB-12, HU-10). La base decide y deja el mensaje rechazado con el motivo; acá
+        solo se manda el aviso, que sale una vez por apagada (pausa) o una vez por día (límite)."""
+        with transaccion(self.pool) as conn:
+            decision = conn.execute("select app.controlar_mensaje(%s, %s)", (m["id"], LIMITE_DIARIO)).fetchone()[0]
+        if decision == "procesar":
+            return False
+        log.info("mensaje %s de %s frenado: %s", m["id"], enmascarar(m["telefono"]), decision)
+        if decision == "pausa_avisar":
+            self._enviar_a(m["telefono"], Salida([textos.EN_PAUSA]), m["id"], None)
+        elif decision == "limite_avisar":
+            self._enviar_a(m["telefono"], Salida([textos.LIMITE_DIARIO.format(n=LIMITE_DIARIO)]), m["id"], None)
+        return True
 
     def _es_miembro(self, m: dict) -> bool:
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
