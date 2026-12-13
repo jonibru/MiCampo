@@ -1,0 +1,375 @@
+"""Compras de insumos por el bot (RF-03 a RF-07, RN-01, RN-04, RN-16; RB-07, RB-08, RB-18, RB-19, RB-26, RB-28,
+RB-29; HU-13).
+
+"Compré 200 litros de glifosato a 4,5 dólares el litro." Las reglas son las del panel (preparar_compra,
+revisar_compra y cargar_compra); acá se arma el borrador, se resuelven los productos por nombre y se pregunta lo que
+falta. El precio es opcional (RN-04): no se pregunta. Va por unidad o total, en dólares salvo que se digan pesos; en
+pesos la base usa el tipo de cambio actual (RN-16).
+
+Los productos se resuelven como en la labor (micampo/bot/cargas/productos.py): del establecimiento, del catálogo
+(se agrega al cargar, RB-19) o nuevos, creados en la misma transacción (RB-28, HU-13). Un producto nuevo se crea
+sin precio; si la compra trae precio, su promedio pasa a ser ese (RN-04). Una semilla nueva necesita su cultivo
+(se deduce de lo dicho o se pregunta) y toma el peso por bolsa típico del cultivo en el catálogo.
+
+Antes del Sí la compra se carga en un punto de guardado y se deshace: así se ven los errores de la base y los avisos
+de precio (RB-29). Al encargado sin costos se le repite lo que dijo (cantidades y el precio dicho), nunca lo
+calculado (RB-18; decisión del 6/12/2026): el aviso de precio raro le llega sin la referencia.
+
+Datos del borrador (números como texto, ids como texto):
+    {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor",
+     "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa") | None,
+                "precio", "precio_por": "unidad" | "total" | None, "categoria", "cultivo_dicho", "kg_por_bolsa",
+                + lo que agrega la resolución del producto (ver productos.py)}]}
+"""
+import copy
+import re
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
+
+import psycopg
+
+from micampo.bot.cargas import Revision
+from micampo.bot.cargas import productos as prod_bot
+from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
+from micampo.bot.textos import normalizar
+from micampo.fechas import formatear_fecha, resolver_fecha
+from micampo.operaciones import ErrorValidacion
+from micampo.operaciones import compras as op
+from micampo.operaciones.comun import ve_costos
+from micampo.operaciones.productos import crear_producto
+from micampo.operaciones.valores import listar_cultivos
+
+UNIDADES_DICHAS = ("l", "cc", "kg", "g", "t", "bolsa")
+_CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001")), "t": ("kg", Decimal("1000"))}
+_CANTIDAD = r"\b(?:son|fueron|eran|compre|compramos|litros?|lts?|l|kilos?|kg|bolsas?|unidades?|de)\b"
+_CAMPO_DEL_ERROR = re.compile(r"items\.(\d+)\.(cantidad|precio_unitario|producto)")
+_EN = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades"}
+_POR_UNIDAD = {"l": "el litro", "kg": "el kilo", "bolsa": "la bolsa", "unidad": "la unidad"}
+
+
+def _moneda(valor) -> str | None:
+    return valor if valor in ("ARS", "USD") else None
+
+
+def _item(e: dict) -> dict:
+    precio = a_texto(e.get("precio"))
+    return {"producto_dicho": e.get("producto"), "cantidad": a_texto(e.get("cantidad")),
+            "unidad": e.get("unidad") if e.get("unidad") in UNIDADES_DICHAS else None,
+            "precio": precio, "precio_por": (e.get("precio_por") if e.get("precio_por") in ("unidad", "total")
+                                             else "unidad") if precio is not None else None,
+            "categoria": e.get("categoria") if e.get("categoria") in prod_bot.CATEGORIAS_NUEVO else None,
+            "cultivo_dicho": e.get("cultivo"), "kg_por_bolsa": a_texto(e.get("kg_por_bolsa")),
+            "producto_id": None, "catalogo_id": None, "nombre": None, "unidad_producto": None, "cultivo_id": None,
+            "precio_usd": None, "opciones": None, "ofrecer_nuevo": False, "nuevo": None}
+
+
+def _mismo(item: dict, dicho: str) -> bool:
+    d = normalizar(dicho)
+    return bool(d) and (d == normalizar(item.get("producto_dicho") or "")
+                        or normalizar(item.get("nombre") or "").startswith(d))
+
+
+def _unidad(item: dict) -> str | None:
+    """La unidad en que se cuenta el producto (la del producto, o la del nuevo)."""
+    return item.get("unidad_producto") or (item.get("nuevo") or {}).get("unidad")
+
+
+def _en_base(item: dict) -> tuple[Decimal | None, str | None, Decimal]:
+    """La cantidad dicha en litros o kilos (800 cc son 0,8 l; 2 t son 2000 kg), la unidad y el factor."""
+    cantidad = a_decimal(item.get("cantidad"))
+    unidad = item.get("unidad")
+    if unidad in _CONVERSION:
+        unidad, factor = _CONVERSION[unidad]
+        return (None if cantidad is None else cantidad * factor), unidad, factor
+    return cantidad, unidad, Decimal(1)
+
+
+def _precio_unitario(item: dict) -> Decimal | None:
+    """El precio por unidad del producto, en la moneda de la compra: el dicho por unidad, o el total dividido."""
+    precio = a_decimal(item.get("precio"))
+    if precio is None:
+        return None
+    cantidad, _, factor = _en_base(item)
+    if item.get("precio_por") == "total":
+        return (precio / cantidad).quantize(Decimal("0.0001"), ROUND_HALF_UP) if cantidad else None
+    return precio / factor                       # el precio por cc es mil veces el del litro
+
+
+def _nuevo(item: dict) -> dict:
+    """RB-28: el producto nuevo con lo que se deduce de lo dicho; lo que falte se pregunta."""
+    dicho = " ".join(item["producto_dicho"].split())
+    categoria = item.get("categoria")
+    return {"nombre": dicho[:1].upper() + dicho[1:], "categoria": categoria,
+            "unidad": prod_bot.unidad_nuevo(categoria, item.get("unidad")),
+            "kg_por_bolsa": item.get("kg_por_bolsa"), "cultivo_id": None, "cultivo_nombre": None,
+            "kg_tipico": False}
+
+
+class Compra:
+    tipo = "compra"
+    tabla = "compra"
+    nombre = "la compra"
+    titulo = "compra"
+    ejemplo_correccion = "«eran 300 litros», «a 5 dólares el litro» o «fue ayer»"
+    campos_si_no = frozenset()
+
+    # Borrador ----------------------------------------------------------------------------------------------------
+
+    def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
+        fecha_dicha = extraido.get("fecha_dicha")
+        fecha = resolver_fecha(fecha_dicha, referencia)
+        return {"fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
+                "moneda": _moneda(extraido.get("moneda")), "proveedor": extraido.get("proveedor"),
+                "items": [_item(e) for e in extraido.get("items") or [] if e.get("producto")]}
+
+    def corregir(self, datos: dict, extraido: dict, referencia: date) -> tuple[dict, list[dict]]:
+        n = copy.deepcopy(datos)
+        if extraido.get("fecha_dicha"):
+            fecha = resolver_fecha(extraido["fecha_dicha"], referencia)
+            n["fecha_dicha"], n["fecha"] = extraido["fecha_dicha"], fecha.isoformat() if fecha else None
+        if _moneda(extraido.get("moneda")):
+            n["moneda"] = extraido["moneda"]
+        if extraido.get("proveedor"):
+            n["proveedor"] = extraido["proveedor"]
+        for dicho in extraido.get("items_quitar") or []:
+            n["items"] = [i for i in n["items"] if not _mismo(i, dicho)]
+        for e in extraido.get("items") or []:
+            if not e.get("producto"):
+                continue
+            nuevo = _item(e)
+            actual = next((i for i in n["items"] if _mismo(i, e["producto"])), None)
+            if actual is None:
+                n["items"].append(nuevo)
+                continue
+            if nuevo["cantidad"] is not None:
+                actual["cantidad"], actual["unidad"] = nuevo["cantidad"], nuevo["unidad"]
+            elif nuevo["unidad"] is not None:
+                actual["unidad"] = nuevo["unidad"]
+            if nuevo["precio"] is not None:
+                actual["precio"], actual["precio_por"] = nuevo["precio"], nuevo["precio_por"]
+            for clave in ("categoria", "kg_por_bolsa", "cultivo_dicho"):       # del producto nuevo (RB-28)
+                if nuevo[clave] is not None:
+                    actual[clave] = nuevo[clave]
+                    if actual.get("nuevo"):
+                        if clave == "cultivo_dicho":
+                            actual["nuevo"].update(cultivo_id=None, cultivo_nombre=None)
+                        else:
+                            actual["nuevo"][clave] = nuevo[clave]
+                        if clave == "categoria":
+                            actual["nuevo"]["unidad"] = prod_bot.unidad_nuevo(nuevo[clave], actual.get("unidad"))
+        claves = ("fecha", "moneda", "proveedor", "items")
+        cambios = [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
+        return n, cambios
+
+    def respuesta_directa(self, datos: dict, campo: str, texto: str, referencia: date) -> dict | None:
+        n = copy.deepcopy(datos)
+        if campo == "fecha":
+            fecha = resolver_fecha(texto, referencia) if texto.strip() else None
+            return {**n, "fecha": fecha.isoformat(), "fecha_dicha": texto.strip()} if fecha else None
+        m = re.fullmatch(r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo))?", campo)
+        if not m:
+            return None
+        item, que = n["items"][int(m.group(1))], m.group(2)
+        if que == "cantidad":
+            cantidad = numero_suelto(texto, _CANTIDAD)
+            if cantidad is None:
+                return None
+            item["cantidad"], item["unidad"] = a_texto(cantidad), None     # en la unidad del producto
+            return n
+        if que == "cultivo":
+            if len(texto.split()) > 3:
+                return None
+            item["cultivo_dicho"] = texto.strip()
+            item["nuevo"].update(cultivo_id=None, cultivo_nombre=None)
+            return n
+        return n if prod_bot.responder(item, que, texto, _nuevo) else None
+
+    # Revisión ----------------------------------------------------------------------------------------------------
+
+    def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
+        if datos.get("fecha") is None:
+            error = f"No entendí la fecha «{datos['fecha_dicha']}»." if datos.get("fecha_dicha") else None
+            return Revision(falta="fecha", error=error)
+        if not datos["items"]:
+            return Revision(falta="items")
+        revision = self._resolver_items(conn, datos)
+        if revision is not None:
+            return revision
+        try:
+            resultado = []
+            with conn.transaction() as punto:      # se prueba y se deshace: los productos nuevos y la compra
+                resultado.append(op.revisar_compra(conn, self._preparar(conn, datos, hoy)))
+                raise psycopg.Rollback(punto)
+        except ErrorValidacion as e:
+            return self._revision_del_error(e)
+        compra, avisos = resultado[0]
+        costos = ve_costos(conn)
+        return Revision(avisos=[a.texto if costos else f"Ojo: el precio de {a.producto} se aleja mucho de lo habitual."
+                                for a in avisos],
+                        detalle=self._detalle(compra, datos, costos))
+
+    def _resolver_items(self, conn, datos: dict) -> Revision | None:
+        for n, item in enumerate(datos["items"]):
+            if prod_bot.resolver(conn, item, _nuevo):            # RB-19, RB-26, RB-28
+                return Revision(falta=f"item.{n}")
+            nuevo = item.get("nuevo")
+            if nuevo is not None:
+                revision = self._completar_nuevo(conn, n, item, nuevo)
+                if revision is not None:
+                    return revision
+            cantidad, unidad, _ = _en_base(item)
+            nombre = item.get("nombre") or (nuevo or {}).get("nombre")
+            if cantidad is None:
+                return Revision(falta=f"item.{n}.cantidad")
+            if unidad is not None and unidad != _unidad(item):
+                # Dijo litros de algo que va en kilos, o kilos de semilla que va en bolsas: se pregunta en la suya.
+                return Revision(falta=f"item.{n}.cantidad",
+                                error=f"{nombre} se cuenta en {_EN[_unidad(item)]}.")
+        return None
+
+    @staticmethod
+    def _completar_nuevo(conn, n: int, item: dict, nuevo: dict) -> Revision | None:
+        """Categoría, unidad y, en semillas, cultivo y kg por bolsa (el típico del cultivo, sin preguntarlo)."""
+        if nuevo.get("categoria") is None:
+            return Revision(falta=f"item.{n}.categoria")
+        if nuevo.get("unidad") is None:
+            return Revision(falta=f"item.{n}.unidad")
+        if nuevo["categoria"] != "semilla":
+            return None
+        if nuevo.get("cultivo_id") is None:
+            if not item.get("cultivo_dicho"):
+                return Revision(falta=f"item.{n}.cultivo")
+            d = normalizar(item["cultivo_dicho"])
+            cultivo = next((c for c in listar_cultivos(conn) if normalizar(c.nombre) == d), None)
+            if cultivo is None:
+                return Revision(falta=f"item.{n}.cultivo", error=f"No conozco el cultivo «{item['cultivo_dicho']}».")
+            nuevo.update(cultivo_id=str(cultivo.id), cultivo_nombre=cultivo.nombre)
+        if nuevo.get("kg_por_bolsa") is None:
+            fila = conn.execute(
+                "select kg_por_bolsa from catalogo_producto where activo and categoria = 'semilla' "
+                "and cultivo_id = %s and kg_por_bolsa is not null "
+                "group by kg_por_bolsa order by count(*) desc, kg_por_bolsa limit 1",
+                (nuevo["cultivo_id"],)).fetchone()
+            if fila is None:
+                return Revision(falta="bloqueo", error=f"El catálogo no tiene el peso típico de la bolsa de "
+                                                       f"{nuevo['cultivo_nombre']}.")
+            nuevo["kg_por_bolsa"], nuevo["kg_tipico"] = format(fila[0], "f"), True
+        return None
+
+    def pregunta(self, datos: dict, revision: Revision) -> str:
+        falta = revision.falta
+        if falta == "fecha":
+            texto = "¿Qué día fue la compra? (por ejemplo: hoy, ayer, el martes o 2/12)"
+        elif falta == "items":
+            texto = "¿Qué compraste y cuánto? Por ejemplo: «200 litros de glifosato»."
+        elif falta == "bloqueo":
+            texto = "Corregí el dato o cancelá la carga."
+        else:
+            m = re.fullmatch(r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo))?", falta or "")
+            item = datos["items"][int(m.group(1))] if m else {}
+            que = m.group(2) if m else None
+            nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")
+            if que == "cantidad":
+                unidad = _unidad(item)
+                texto = f"¿Cuánto {nombre} compraste?" + (
+                    f" Decime la cantidad en {_EN[unidad]}." if unidad else "")
+            elif que == "cultivo":
+                texto = f"¿De qué cultivo es la semilla {nombre}?"
+            else:
+                texto = prod_bot.pregunta(item, que)
+        return f"{revision.error} {texto}" if revision.error else texto
+
+    def confirmacion(self, datos: dict, revision: Revision) -> str:
+        lineas = [f"Compra: {self.resumen(datos)}."] + revision.detalle + revision.avisos
+        return "\n".join(lineas + ["¿La cargo?"])
+
+    def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
+        """Todo en la transacción del Sí: los productos nuevos (RB-28) y la compra."""
+        return op.cargar_compra(conn, self._preparar(conn, datos, hoy))
+
+    def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
+        op.anular_compra(conn, registro_id, motivo)
+
+    def resumen(self, datos: dict) -> str:
+        partes = []
+        for item in datos["items"]:
+            nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")
+            cantidad, unidad, _ = _en_base(item)
+            unidad = unidad or _unidad(item)
+            cuanto = f"{fmt_numero(cantidad)} {prod_bot.UNIDAD_TEXTO.get(unidad, unidad or '')}".strip() \
+                if cantidad is not None else "?"
+            partes.append(f"{cuanto} de {nombre}")
+        que = ", ".join(partes[:-1]) + f" y {partes[-1]}" if len(partes) > 1 else (partes[0] if partes else "?")
+        fecha = formatear_fecha(date.fromisoformat(datos["fecha"])) if datos.get("fecha") else "fecha sin definir"
+        return f"{que} el {fecha}"
+
+    # Preparar ----------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _preparar(conn, datos: dict, hoy: date) -> op.DatosCompra:
+        """Crea los productos nuevos (sin precio, RB-28) en la transacción en curso y arma la compra."""
+        items = []
+        for n, item in enumerate(datos["items"]):
+            producto = UUID(item["producto_id"]) if item.get("producto_id") else None
+            nuevo = item.get("nuevo")
+            if nuevo is not None:
+                try:
+                    producto = crear_producto(conn, nombre=nuevo["nombre"], categoria=nuevo["categoria"],
+                                              unidad=nuevo["unidad"],
+                                              cultivo_id=UUID(nuevo["cultivo_id"]) if nuevo.get("cultivo_id") else None,
+                                              kg_por_bolsa=nuevo.get("kg_por_bolsa"))
+                except ErrorValidacion as e:
+                    raise ErrorValidacion(f"{nuevo['nombre']}: {e}", "bloqueo") from None
+            catalogo = None if producto else UUID(item["catalogo_id"])
+            cantidad, _, _ = _en_base(item)
+            items.append(op.preparar_item(n, producto, catalogo, cantidad, _precio_unitario(item)))
+        return op.preparar_compra(hoy=hoy, fecha=date.fromisoformat(datos["fecha"]), moneda=datos.get("moneda"),
+                                  proveedor=datos.get("proveedor"), items=items)
+
+    @staticmethod
+    def _revision_del_error(e: ErrorValidacion) -> Revision:
+        campo = e.campo or ""
+        if campo == "fecha":
+            return Revision(falta="fecha", error=str(e))
+        m = _CAMPO_DEL_ERROR.fullmatch(campo)
+        if m and m.group(2) == "cantidad":
+            return Revision(falta=f"item.{m.group(1)}.cantidad", error=str(e))
+        return Revision(falta="bloqueo", error=str(e))
+
+    # Confirmación ------------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _detalle(compra: op.CompraCargada, datos: dict, costos: bool) -> list[str]:
+        """Por producto: el precio dicho (también al encargado sin costos: es su dato) y cómo queda guardado un
+        producto que se agrega (RB-19, RB-28). Para quien ve costos, el total en US$."""
+        moneda = datos.get("moneda") or "USD"
+        lineas = []
+        for item, cargado in zip(datos["items"], compra.items, strict=True):
+            partes = []
+            if item.get("precio") is not None:
+                partes.append(f"{fmt_plata(item['precio'], moneda)} en total" if item["precio_por"] == "total"
+                              else f"a {fmt_plata(_precio_unitario(item), moneda)} "
+                                   f"{_POR_UNIDAD.get(cargado.unidad, 'por unidad')}")
+            nuevo = item.get("nuevo")
+            if nuevo:
+                como = (f"semilla de {nuevo['cultivo_nombre']}, en bolsas de {fmt_numero(nuevo['kg_por_bolsa'])} kg"
+                        f"{' (el peso típico)' if nuevo.get('kg_tipico') else ''}" if nuevo["categoria"] == "semilla"
+                        else f"{nuevo['categoria']}, en {'litros' if nuevo['unidad'] == 'l' else 'kilos'}")
+                precio = "su precio es el de esta compra" if item.get("precio") is not None \
+                    else "sin precio (queda pendiente para el dueño)"
+                partes.append(f"producto nuevo: {como}, {precio}")
+            elif item.get("catalogo_id") and not item.get("producto_id"):
+                referencia = (f" a US$ {fmt_numero(item['precio_usd'])} por {prod_bot.POR.get(cargado.unidad)}"
+                              if costos and item.get("precio_usd") is not None else "")
+                partes.append(f"lo agrego del catálogo{referencia}")
+            if partes:
+                lineas.append(f"- {cargado.producto}: " + "; ".join(partes) + ".")
+        if datos.get("proveedor"):
+            lineas.append(f"Proveedor: {datos['proveedor']}.")
+        if costos and compra.total_usd:                           # RB-18: lo calculado, solo para quien ve costos
+            if compra.moneda == "ARS":
+                lineas.append(f"Total: {fmt_plata(compra.monto_ars, 'ARS')} (US$ {fmt_numero(compra.total_usd)}).")
+            else:
+                lineas.append(f"Total: US$ {fmt_numero(compra.total_usd)}.")
+        return lineas

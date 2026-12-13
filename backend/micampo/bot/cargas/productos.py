@@ -1,0 +1,123 @@
+"""Productos nombrados en una carga del bot (labores y compras): buscarlos, elegir de una lista y crear uno nuevo.
+
+RB-19: si no está en el establecimiento, se busca en el catálogo y se agrega al cargar. RB-26: si coincide con varios,
+va la lista numerada con el nombre visible y el precio (sin precio para quien no ve costos, RB-18), y se responde
+con el número. RB-28: si no está en ningún lado, se crea en la misma carga; si hay parecidos pero ninguno exacto,
+la lista suma "Ninguno, crearlo nuevo". La categoría y la unidad del nuevo salen de lo dicho o se preguntan.
+
+Cada producto del borrador es un dict con "producto_dicho" y, una vez resuelto, "producto_id" o "catalogo_id" (con
+"nombre", "unidad_producto", "cultivo_id", "precio_usd") o "nuevo" ({"nombre", "categoria", "unidad", ...}).
+Mientras se elige: "opciones" y "ofrecer_nuevo".
+"""
+import re
+
+from micampo.bot.cargas.comun import a_texto, elegido, fmt_numero
+from micampo.bot.textos import normalizar
+from micampo.operaciones.productos import RESULTADOS, buscar_productos
+
+# Los repuestos no se crean por el bot (necesitan tipo, modelo y rodado).
+CATEGORIAS_NUEVO = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "otro")
+UNIDADES_NUEVO = (("l", "Litros"), ("kg", "Kilos"))
+NINGUNO = "Ninguno, crearlo nuevo"
+UNIDAD_TEXTO = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades", "semilla": "semillas"}
+POR = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}
+_UNIDAD_DICHA = {"l": "l", "cc": "l", "kg": "kg", "g": "kg", "t": "kg"}
+
+
+def unidad_nuevo(categoria: str | None, unidad_dicha: str | None) -> str | None:
+    """RB-28: la unidad del producto nuevo sale de lo dicho (litros o cc, kilos, gramos o toneladas); la semilla,
+    en bolsas."""
+    if categoria == "semilla":
+        return "bolsa"
+    return _UNIDAD_DICHA.get(unidad_dicha)
+
+
+def como_opcion(e) -> dict:
+    """Un resultado de buscar_productos, para guardarlo en el borrador."""
+    return {"producto_id": str(e.producto_id) if e.producto_id else None,
+            "catalogo_id": str(e.catalogo_id) if e.catalogo_id else None, "nombre": e.nombre,
+            "unidad": e.unidad, "cultivo_id": str(e.cultivo_id) if e.cultivo_id else None,
+            "precio_usd": a_texto(e.precio_usd) if e.precio_usd is not None else None}
+
+
+def elegir_producto(item: dict, opcion: dict) -> None:
+    item.update(producto_id=opcion["producto_id"], catalogo_id=opcion["catalogo_id"], nombre=opcion["nombre"],
+                unidad_producto=opcion["unidad"], cultivo_id=opcion["cultivo_id"],
+                precio_usd=opcion.get("precio_usd"), opciones=None, ofrecer_nuevo=False)
+
+
+def texto_opcion(o: dict) -> str:
+    """Nombre visible y precio (sin precio para quien no ve costos: ya viene sin él, RB-18)."""
+    precio = f" (US$ {fmt_numero(o['precio_usd'])} por {POR.get(o['unidad'], o['unidad'])})" \
+        if o.get("precio_usd") is not None else ""
+    return o["nombre"] + precio
+
+
+def resolver(conn, item: dict, nuevo) -> bool:
+    """Busca el producto dicho. Devuelve True si hay que preguntar cuál es (lista numerada). `nuevo(item)` arma el
+    producto nuevo cuando no está en ningún lado."""
+    if item.get("producto_id") or item.get("catalogo_id") or item.get("nuevo"):
+        return False
+    if item.get("opciones"):
+        return True
+    encontrados = buscar_productos(conn, item["producto_dicho"])
+    exactos = [e for e in encontrados if e.similitud >= 1]
+    if len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
+        elegir_producto(item, como_opcion(exactos[0] if exactos else encontrados[0]))
+        return False
+    if encontrados:
+        # RB-26: varios con ese nombre. RB-28: si ninguno es exacto, también "Ninguno, crearlo nuevo".
+        item["opciones"] = [como_opcion(e) for e in encontrados[:RESULTADOS]]
+        item["ofrecer_nuevo"] = not exactos
+        return True
+    item["nuevo"] = nuevo(item)                               # RB-28: no está en ningún lado, se crea
+    return False
+
+
+def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
+    """La respuesta a la pregunta por un producto: el número de la lista (que=None), la categoría o la unidad del
+    producto nuevo. Devuelve True si la tomó."""
+    if que is None:
+        opciones = item.get("opciones") or []
+        k = elegido(texto, len(opciones) + (1 if item.get("ofrecer_nuevo") else 0))
+        if k is None:
+            return False
+        if k == len(opciones):                                # "Ninguno, crearlo nuevo" (RB-28)
+            item.update(opciones=None, ofrecer_nuevo=False, nuevo=nuevo(item))
+        else:
+            elegir_producto(item, opciones[k])
+        return True
+    n = item.get("nuevo")
+    if n is None:
+        return False
+    if que == "categoria":
+        k = elegido(texto, len(CATEGORIAS_NUEVO))
+        categoria = CATEGORIAS_NUEVO[k] if k is not None else next(
+            (c for c in CATEGORIAS_NUEVO if normalizar(texto) == c), None)
+        if categoria is None:
+            return False
+        n.update(categoria=categoria, unidad=unidad_nuevo(categoria, item.get("unidad")))
+        return True
+    k = elegido(texto, len(UNIDADES_NUEVO))
+    t = normalizar(texto)
+    unidad = UNIDADES_NUEVO[k][0] if k is not None else "l" if re.fullmatch(r"(en )?(litros?|l)", t) \
+        else "kg" if re.fullmatch(r"(en )?(kilos?|kg|kilogramos?)", t) else None
+    if unidad is None:
+        return False
+    n["unidad"] = unidad
+    return True
+
+
+def pregunta(item: dict, que: str | None) -> str:
+    """La pregunta por un producto: cuál de la lista, o la categoría o la unidad del nuevo."""
+    nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")
+    if que == "categoria":
+        return (f"«{nombre}» no está entre tus productos ni en el catálogo: lo agrego como nuevo. ¿Qué es?\n"
+                + "\n".join(f"{k}. {c.capitalize()}" for k, c in enumerate(CATEGORIAS_NUEVO, 1)))
+    if que == "unidad":
+        return f"¿«{nombre}» se mide en litros o en kilos?\n" + "\n".join(
+            f"{k}. {t}" for k, (_, t) in enumerate(UNIDADES_NUEVO, 1))
+    if item.get("opciones"):
+        lineas = [texto_opcion(o) for o in item["opciones"]] + ([NINGUNO] if item.get("ofrecer_nuevo") else [])
+        return f"«{item['producto_dicho']}»: ¿cuál?\n" + "\n".join(f"{k}. {o}" for k, o in enumerate(lineas, 1))
+    return "Decime el nombre del producto como figura en el envase, o cancelá la carga."
