@@ -19,6 +19,15 @@ NO_ENTENDI = "No te entendí. Respondé Sí, Corregir o Cancelar."
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
 ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
+CONFIRMAR_DESHACER = "Tu última carga fue:\n{resumen}.\n¿La anulo?"
+DESHACER_CANCELADO = "Listo, no anulé nada."
+NADA_PARA_DESHACER = "No encontré ninguna carga tuya hecha por acá para deshacer."
+YA_DESHECHA = "Tu última carga ({resumen}) ya está anulada."
+NO_SE_PUEDE_DESHACER = "No puedo anular tu última carga ({resumen}). {motivo}"
+DESHACER_VENCIDO = "Se venció el pedido para deshacer ({resumen}) y no anulé nada."
+DESHACER_CON_PENDIENTE = ("Tengo una carga esperando que la confirmes. Si no la querés, respondé Cancelar; "
+                          "después podés deshacer la anterior.")
+SI_O_CANCELAR = "No te entendí. Respondé Sí o Cancelar."
 VARIAS_EN_COLA = "Tengo {n} cargas tuyas. La primera:"
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",

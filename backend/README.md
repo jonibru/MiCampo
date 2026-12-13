@@ -27,6 +27,7 @@ Por ahora el bot carga por texto lluvias, labores y compras de gasoil (`micampo/
 - **Gasoil** (`cargas/combustible.py`): `preparar_combustible` y `cargar_combustible`, en pesos salvo que se diga dólares.
 - **Permisos (RB-18):** a quien no ve costos no se le muestra nada calculado (costo de la labor, total en US$, precios de la lista). Los importes que la persona dijo (costo de un servicio contratado, pago de temporales, precio del gasoil) se le repiten igual, para que pueda corregir uno mal entendido (decisión del 6/12/2026).
 - Lo que se contesta a una pregunta puntual (un número, una fecha, "sí", el número de una lista, "todo" para las ha de todo el lote) lo toma el sistema sin pasar por el modelo.
+- **Deshacer** (`deshacer.py`, RB-10, HU-03): "deshacer", "deshacé la última", "borrá la última carga" y variantes se reconocen con reglas fijas. Se busca la última carga que la persona confirmó por el bot en ese establecimiento, se muestra y, con el Sí, se anula con la misma operación del panel (`anular_*`), que revierte stock y costos y deja registro. Antes de preguntar se prueba la anulación y se descarta, así no se ofrece lo que la base no deja anular (un ciclo cerrado). Si la última ya está anulada, se avisa y no se pasa a la anterior. Con una carga esperando confirmación, no se adivina: se pide responder Cancelar primero.
 
 ## Audios del bot (RB-03)
 

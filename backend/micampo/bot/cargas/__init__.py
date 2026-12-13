@@ -25,6 +25,7 @@ class Revision:
 
 class TipoCarga(Protocol):
     tipo: str
+    tabla: str                        # donde queda la carga (para deshacerla, RB-10)
     nombre: str                       # para "Listo, cargué la lluvia"
     titulo: str                       # para "La carga anterior (lluvia: ...) se venció"
     ejemplo_correccion: str           # "«fueron 25 mm» o «fue ayer»"
@@ -49,3 +50,7 @@ class TipoCarga(Protocol):
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID: ...
 
     def resumen(self, datos: dict) -> str: ...
+
+    def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
+        """Anula la carga con la operación del panel: revierte stock y costos y queda registro (RF-13)."""
+        ...

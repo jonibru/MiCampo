@@ -21,7 +21,8 @@ from micampo.bot.cargas.comun import a_texto, fmt_numero, fmt_plata, numero_suel
 from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
-from micampo.operaciones.combustible import cargar_combustible, obtener_combustible, preparar_combustible
+from micampo.operaciones.combustible import (anular_combustible, cargar_combustible, obtener_combustible,
+                                             preparar_combustible)
 from micampo.operaciones.comun import ve_costos
 
 _LITROS = r"\b(?:son|fueron|trajeron|cargaron|litros?|lts?|l|de|gasoil|gasoleo)\b"
@@ -39,6 +40,7 @@ def _fecha(datos: dict) -> date | None:
 
 class Combustible:
     tipo = "combustible"
+    tabla = "combustible"
     nombre = "el gasoil"
     titulo = "gasoil"
     ejemplo_correccion = "«fueron 4000 litros», «a 2100 el litro» o «fue ayer»"
@@ -135,6 +137,9 @@ class Combustible:
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
         return cargar_combustible(conn, self._preparar(datos, hoy))
+
+    def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
+        anular_combustible(conn, registro_id, motivo)
 
     def resumen(self, datos: dict) -> str:
         litros = f"{fmt_numero(datos['litros'])} litros" if datos.get("litros") else "? litros"
