@@ -9,6 +9,8 @@
 - El estado vive en mensaje_bot (estado y borrador) y cada paso queda en evento_bot (HU-09).
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
+- "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
+  (ver micampo/bot/deshacer.py).
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
   (app.controlar_mensaje). Con el bot apagado o pasados los 50 mensajes del día, no se llama al modelo y se avisa
   una sola vez.
@@ -38,7 +40,7 @@ from uuid import UUID
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consultas, textos
+from micampo.bot import consultas, deshacer, textos
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import Canal, Opcion
 from micampo.bot.cargas import TipoCarga
@@ -49,6 +51,7 @@ from micampo.bot.modelo import ModeloLenguaje, Uso
 from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
+from micampo.operaciones import ErrorValidacion, SinPermiso
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +63,8 @@ EDAD_MAXIMA = timedelta(minutes=30)
 LIMITE_DIARIO = 50      # mensajes por persona por día de Argentina (RB-12)
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
+OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
+MOTIVO_DESHACER = "Deshecha por WhatsApp"
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
@@ -77,6 +82,12 @@ class Contexto:
     usuario: UUID
     establecimiento: UUID
     uso: Uso = field(default_factory=Uso)
+
+
+def _resumen(d: dict) -> str:
+    """"Lluvia: 23 mm el miércoles 2/12/2026" de la carga a deshacer."""
+    tipo = TIPOS[d["tipo"]]
+    return f"{tipo.titulo.capitalize()}: {tipo.resumen(d['datos'])}"
 
 
 class Worker:
@@ -176,6 +187,9 @@ class Worker:
         if texto.startswith(MARCA_NO_SOPORTADO):
             self._cerrar(c, "fuera_de_tema", Salida([textos.FUERA_DE_TEMA]))
             return
+        if deshacer.es_deshacer(texto):
+            self._pedir_deshacer(c)
+            return
         if textos.interpretar_respuesta(texto) is not None:
             self._cerrar(c, "rechazado", Salida([textos.NADA_PENDIENTE]), error="respuesta sin carga pendiente")
             return
@@ -258,9 +272,17 @@ class Worker:
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
             return
 
+        if "deshacer" in b:
+            self._responder_deshacer(c, p)
+            return
         accion = textos.interpretar_respuesta(m["texto"])
         espera = b["espera"]
         tipo = TIPOS[b["cargas"][b["actual"]]["tipo"]]
+        if deshacer.es_deshacer(m["texto"]):
+            # Hay una carga sin confirmar: no se adivina si "deshacer" es cancelar esta o anular la anterior.
+            self._responder(c, p, b, "deshacer", Salida(
+                [textos.DESHACER_CON_PENDIENTE], OPCIONES_CONFIRMACION if espera == "confirmacion" else None))
+            return
         if accion == "si" and espera == "dato" and b.get("campo") in tipo.campos_si_no:
             self._corregir(c, p)              # "¿Fue contratada?" -> "Sí": es el dato, no la confirmación
         elif accion == "cancelar":
@@ -389,13 +411,103 @@ class Worker:
 
     def _vencer(self, c: Contexto, p: dict) -> Salida:
         b = p["borrador"]
-        carga = b["cargas"][b["actual"]]
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "error", {"motivo": "venció sin respuesta", "preguntado_en": b["preguntado_en"]},
                          conn=conn)
             self._guardar(conn, c, p["id"], "vencido", b)
+        if "deshacer" in b:
+            return Salida([textos.DESHACER_VENCIDO.format(resumen=_resumen(b["deshacer"]))])
+        carga = b["cargas"][b["actual"]]
         tipo = TIPOS[carga["tipo"]]
         return Salida([textos.VENCIDO.format(resumen=f"{tipo.titulo}: {tipo.resumen(carga['datos'])}")])
+
+    # Deshacer (RB-10, HU-03) ---------------------------------------------------------------------------------------
+
+    def _pedir_deshacer(self, c: Contexto) -> None:
+        """Busca la última carga de la persona y pide confirmación mostrándola. Antes prueba la anulación y la
+        descarta, así no se pide un "Sí" para algo que la base no deja anular (por ejemplo, un ciclo cerrado)."""
+        m = c.mensaje
+        inicio = time.monotonic()
+        with self._tx(c, m["id"]) as conn:
+            ultima = deshacer.ultima_carga(conn, c.usuario, {t: tipo.tabla for t, tipo in TIPOS.items()})
+            if ultima is None:
+                self._evento(c, m["id"], "borrador", {"intencion": "deshacer", "carga": None}, inicio, conn=conn)
+                self._guardar(conn, c, m["id"], "rechazado", error="no hay carga para deshacer")
+                salida = Salida([textos.NADA_PARA_DESHACER])
+            else:
+                d = {"tipo": ultima.tipo, "registro_id": str(ultima.registro_id),
+                     "mensaje_id": str(ultima.mensaje_id), "datos": ultima.datos}
+                self._evento(c, m["id"], "borrador", {"intencion": "deshacer", "carga": d,
+                                                      "anulada": ultima.anulada}, inicio, conn=conn)
+                problema = None if ultima.anulada else self._probar_anulacion(conn, d)
+                if ultima.anulada:
+                    self._guardar(conn, c, m["id"], "rechazado", error="la última carga ya está anulada")
+                    salida = Salida([textos.YA_DESHECHA.format(resumen=_resumen(d))])
+                elif problema:
+                    self._guardar(conn, c, m["id"], "rechazado", error=f"no se puede deshacer: {problema}")
+                    salida = Salida([textos.NO_SE_PUEDE_DESHACER.format(resumen=_resumen(d), motivo=problema)])
+                else:
+                    b = {"deshacer": d, "espera": "confirmacion"}
+                    texto = textos.CONFIRMAR_DESHACER.format(resumen=_resumen(d))
+                    b["preguntado_en"] = self.reloj().isoformat()
+                    b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+                    self._evento(c, m["id"], "pregunta", {"texto": texto, "opciones": ["si", "cancelar"]}, conn=conn)
+                    self._guardar(conn, c, m["id"], "esperando_confirmacion", b)
+                    salida = Salida([texto], OPCIONES_DESHACER)
+        self._enviar(c, salida)
+
+    def _probar_anulacion(self, conn, d: dict) -> str | None:
+        """Anula dentro de un punto de guardado que siempre se descarta. Devuelve por qué no se puede, o None."""
+        try:
+            with conn.transaction(force_rollback=True):
+                TIPOS[d["tipo"]].anular(conn, UUID(d["registro_id"]), MOTIVO_DESHACER)
+        except (ErrorValidacion, SinPermiso) as e:
+            return str(e)
+        return None
+
+    def _responder_deshacer(self, c: Contexto, p: dict) -> None:
+        m, b = c.mensaje, p["borrador"]
+        accion = textos.interpretar_respuesta(m["texto"])
+        if accion in ("cancelar", "no"):
+            with self._tx(c, p["id"]) as conn:
+                self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": accion},
+                             conn=conn)
+                self._guardar(conn, c, p["id"], "cancelado", b)
+                self._guardar(conn, c, m["id"], "cancelado", {"respuesta_a": str(p["id"]), "accion": accion})
+            self._enviar(c, Salida([textos.DESHACER_CANCELADO]))
+        elif accion == "si":
+            self._ejecutar_deshacer(c, p)
+        else:
+            self._responder(c, p, b, "sin_cambios", Salida([textos.SI_O_CANCELAR], OPCIONES_DESHACER))
+
+    def _ejecutar_deshacer(self, c: Contexto, p: dict) -> None:
+        """El "Sí": anula con la operación del panel, en la misma transacción que deja todo anotado (RF-13)."""
+        m, b = c.mensaje, p["borrador"]
+        d = b["deshacer"]
+        tipo = TIPOS[d["tipo"]]
+        with self._tx(c, p["id"]) as conn:
+            estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
+            if estado != "esperando_confirmacion":
+                self._guardar(conn, c, m["id"], "rechazado", {"respuesta_a": str(p["id"]), "accion": "si"},
+                              error="el pedido de deshacer ya no estaba pendiente")
+                salida = Salida([textos.NADA_PENDIENTE])
+            else:
+                self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
+                try:
+                    with conn.transaction():
+                        tipo.anular(conn, UUID(d["registro_id"]), MOTIVO_DESHACER)
+                except (ErrorValidacion, SinPermiso) as e:
+                    # Cambió algo entre la pregunta y el "Sí" (la anularon desde el panel, se cerró el ciclo).
+                    self._evento(c, p["id"], "error", {"deshacer": str(e)}, conn=conn)
+                    self._guardar(conn, c, p["id"], "rechazado", b, error=f"no se pudo deshacer: {e}")
+                    salida = Salida([textos.NO_SE_PUEDE_DESHACER.format(resumen=_resumen(d), motivo=e)])
+                else:
+                    self._evento(c, p["id"], "confirmado", {"deshacer": d["registro_id"]}, conn=conn)
+                    self._evento(c, p["id"], "ejecutado", {"anulada": d["registro_id"], "tipo": d["tipo"]}, conn=conn)
+                    self._guardar(conn, c, p["id"], "ejecutado", b)
+                    salida = Salida([f"Listo, anulé {tipo.nombre}: {tipo.resumen(d['datos'])}."])
+                self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
+        self._enviar(c, salida)
 
     def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
         """Revisa la carga actual con reglas fijas y arma la pregunta: el dato que falta o la confirmación."""
