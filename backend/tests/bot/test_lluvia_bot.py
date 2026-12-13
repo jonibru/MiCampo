@@ -350,10 +350,12 @@ def test_cosecha_antes_del_piloto_2_queda_guardada(worker, canal, admin, enviar,
     assert estado(admin, m) == "pendiente_piloto2"
 
 
-def test_una_compra_todavia_no_se_carga_por_el_bot(worker, canal, admin, enviar, est):
-    m = enviar(est["tel_dueno"], "compré 20 litros de glifosato")
+def test_otra_carga_todavia_no_se_carga_por_el_bot(worker, canal, modelo, admin, enviar, est):
+    modelo.clasificaciones["vendí la sembradora vieja"] = Clasificacion(
+        "carga", [FragmentoCarga("otra_carga", "vendí la sembradora vieja")])
+    m = enviar(est["tel_dueno"], "vendí la sembradora vieja")
     worker.procesar_todo()
-    assert canal.ultimo().texto == textos.NO_DISPONIBLE.format(que="compras")
+    assert canal.ultimo().texto == textos.NO_DISPONIBLE.format(que="eso")
     assert estado(admin, m) == "rechazado"
 
 

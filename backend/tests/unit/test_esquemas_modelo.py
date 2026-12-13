@@ -100,5 +100,12 @@ def test_extraer_devuelve_los_omitidos_como_none(monkeypatch):
     assert datos["insumos"][0]["cantidad"] is None and datos["insumos"][0]["categoria"] is None
 
 
+def test_el_esquema_de_compras_deja_margen():
+    uniones, opcionales = contar(prompts.EXTRACTORES["compra"][1])
+    assert (uniones, opcionales) == (3, 7)
+    item = prompts.EXTRACTORES["compra"][1]["properties"]["items"]["items"]
+    assert item["required"] == ["producto"]
+
+
 def test_la_version_del_prompt_cambia_con_el_esquema():
-    assert prompts.VERSION_PROMPT != "2026-12-06.2"
+    assert prompts.VERSION_PROMPT not in ("2026-12-06.2", "2026-12-08.1")

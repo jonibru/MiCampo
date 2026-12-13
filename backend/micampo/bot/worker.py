@@ -17,7 +17,7 @@
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia" | "labor" | "combustible", "datos": {...},
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
@@ -45,6 +45,7 @@ from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import Canal, Opcion
 from micampo.bot.cargas import TipoCarga
 from micampo.bot.cargas.combustible import Combustible
+from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor
 from micampo.bot.cargas.lluvia import Lluvia
 from micampo.bot.modelo import ModeloLenguaje, Uso
@@ -65,7 +66,8 @@ OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Op
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
 MOTIVO_DESHACER = "Deshecha por WhatsApp"
-TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible()}
+TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
+                               "compra": Compra()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
 
