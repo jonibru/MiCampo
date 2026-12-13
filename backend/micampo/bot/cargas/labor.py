@@ -41,6 +41,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.bot.cargas import Revision
+from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import a_decimal, a_texto, elegido, fmt_numero, fmt_plata, numero_suelto, si_o_no
 from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha, resolver_fecha
@@ -48,7 +49,7 @@ from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op
 from micampo.operaciones.campos import listar_campos, obtener_lote
 from micampo.operaciones.comun import ve_costos
-from micampo.operaciones.productos import RESULTADOS, buscar_productos, crear_producto
+from micampo.operaciones.productos import crear_producto
 from micampo.operaciones.valores import listar_cultivos
 
 TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador",
@@ -58,11 +59,9 @@ UNIDADES_DICHAS = ("l", "cc", "kg", "g", "bolsa", "semilla")
 _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001"))}
 MAX_LOTES_EN_LISTA = 10
 # RB-28: categorías de un producto nuevo en una labor (los repuestos no son insumos, RN-36).
-CATEGORIAS_NUEVO = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "otro")
-UNIDADES_NUEVO = (("l", "Litros"), ("kg", "Kilos"))
-NINGUNO = "Ninguno, crearlo nuevo"
-_UNIDAD = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades", "semilla": "semillas"}
-_POR = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}
+CATEGORIAS_NUEVO = prod_bot.CATEGORIAS_NUEVO
+_UNIDAD = prod_bot.UNIDAD_TEXTO
+_POR = prod_bot.POR
 # "todo", "todo el lote", "el lote entero" como respuesta a las ha: las ha limpias del lote.
 _TODO_EL_LOTE = re.compile(
     r"(?:(?:fue|fueron|se hizo|se hicieron|en)\s+)?(?:todo|toda|todas|todos|completo|entero)"
@@ -103,11 +102,7 @@ def _insumo(e: dict) -> dict:
             "precio_usd": None, "opciones": None, "ofrecer_nuevo": False, "nuevo": None}
 
 
-def _unidad_nuevo(categoria: str | None, unidad_dicha: str | None) -> str | None:
-    """RB-28: la unidad del producto nuevo sale de lo dicho (litros o cc, kilos o gramos); la semilla, en bolsas."""
-    if categoria == "semilla":
-        return "bolsa"
-    return {"l": "l", "cc": "l", "kg": "kg", "g": "kg"}.get(unidad_dicha)
+_unidad_nuevo = prod_bot.unidad_nuevo
 
 
 def _costo(e) -> dict | None:
@@ -133,6 +128,7 @@ def _mismo_insumo(insumo: dict, dicho: str) -> bool:
 
 class Labor:
     tipo = "labor"
+    tabla = "labor"
     nombre = "la labor"
     titulo = "labor"
     ejemplo_correccion = "«fueron 40 ha», «era el lote 5», «2 litros de glifosato» o «fue ayer»"
@@ -245,35 +241,7 @@ class Labor:
         if not m:
             return None
         insumo = n["insumos"][int(m.group(1))]
-        if m.group(2) is None:
-            opciones = insumo.get("opciones") or []
-            k = elegido(texto, len(opciones) + (1 if insumo.get("ofrecer_nuevo") else 0))
-            if k is None:
-                return None
-            if k == len(opciones):               # "Ninguno, crearlo nuevo" (RB-28)
-                insumo.update(opciones=None, ofrecer_nuevo=False, nuevo=self._nuevo(insumo))
-            else:
-                self._elegir_producto(insumo, opciones[k])
-            return n
-        nuevo = insumo.get("nuevo")
-        if nuevo is None:
-            return None
-        if m.group(2) == "categoria":
-            k = elegido(texto, len(CATEGORIAS_NUEVO))
-            categoria = CATEGORIAS_NUEVO[k] if k is not None else next(
-                (c for c in CATEGORIAS_NUEVO if normalizar(texto) == c), None)
-            if categoria is None:
-                return None
-            nuevo.update(categoria=categoria, unidad=_unidad_nuevo(categoria, insumo.get("unidad")))
-            return n
-        k = elegido(texto, len(UNIDADES_NUEVO))
-        t = normalizar(texto)
-        unidad = UNIDADES_NUEVO[k][0] if k is not None else "l" if re.fullmatch(r"(en )?(litros?|l)", t) \
-            else "kg" if re.fullmatch(r"(en )?(kilos?|kg|kilogramos?)", t) else None
-        if unidad is None:
-            return None
-        nuevo["unidad"] = unidad
-        return n
+        return n if prod_bot.responder(insumo, m.group(2), texto, self._nuevo) else None
 
     # Revisión ----------------------------------------------------------------------------------------------------
 
@@ -334,19 +302,8 @@ class Labor:
             nombre = insumo.get("nombre") or (insumo.get("nuevo") or {}).get("nombre") or insumo.get("producto_dicho")
             if que == "dosis":
                 texto = f"¿Cuánto {nombre} se usó? Decime la dosis por ha o el total."
-            elif que == "categoria":
-                texto = (f"«{nombre}» no está entre tus productos ni en el catálogo: lo agrego como nuevo. ¿Qué es?\n"
-                         + "\n".join(f"{k}. {c.capitalize()}" for k, c in enumerate(CATEGORIAS_NUEVO, 1)))
-            elif que == "unidad":
-                texto = f"¿«{nombre}» se mide en litros o en kilos?\n" + "\n".join(
-                    f"{k}. {t}" for k, (_, t) in enumerate(UNIDADES_NUEVO, 1))
-            elif insumo.get("opciones"):
-                lineas = [self._opcion(o) for o in insumo["opciones"]] + ([NINGUNO] if insumo.get("ofrecer_nuevo")
-                                                                         else [])
-                texto = f"«{insumo['producto_dicho']}»: ¿cuál?\n" + "\n".join(
-                    f"{k}. {o}" for k, o in enumerate(lineas, 1))
             else:
-                texto = "Decime el nombre del producto como figura en el envase, o cancelá la carga."
+                texto = prod_bot.pregunta(insumo, que)
         return f"{revision.error} {texto}" if revision.error else texto
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
@@ -358,6 +315,9 @@ class Labor:
         preparado = self._preparar(datos, hoy, self._crear_nuevos(conn, datos))
         self._cerrar_si_hace_falta(conn, datos, hoy)
         return op.guardar_labor(conn, preparado).labor.id
+
+    def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
+        op.anular_labor(conn, registro_id, motivo)
 
     def resumen(self, datos: dict) -> str:
         que = datos.get("tipo_nombre") or datos.get("tipo") or "labor sin definir"
@@ -445,22 +405,8 @@ class Labor:
 
     def _resolver_insumos(self, conn, datos: dict) -> Revision | None:
         for n, insumo in enumerate(datos["insumos"]):
-            if insumo.get("producto_id") or insumo.get("catalogo_id") or insumo.get("nuevo"):
-                pass
-            elif insumo.get("opciones"):
+            if prod_bot.resolver(conn, insumo, self._nuevo):     # RB-19, RB-26, RB-28
                 return Revision(falta=f"insumo.{n}")
-            else:
-                encontrados = buscar_productos(conn, insumo["producto_dicho"])
-                exactos = [e for e in encontrados if e.similitud >= 1]
-                if len(encontrados) == 1 or len(exactos) == 1:        # RB-26: una sola coincidencia, directo
-                    self._elegir_producto(insumo, self._como_opcion(exactos[0] if exactos else encontrados[0]))
-                elif encontrados:
-                    # RB-26: varios con ese nombre. RB-28: si ninguno es exacto, también "Ninguno, crearlo nuevo".
-                    insumo["opciones"] = [self._como_opcion(e) for e in encontrados[:RESULTADOS]]
-                    insumo["ofrecer_nuevo"] = not exactos
-                    return Revision(falta=f"insumo.{n}")
-                else:                                                # RB-28: no está en ningún lado, se crea
-                    insumo["nuevo"] = self._nuevo(insumo)
             if insumo.get("dosis_ha") is None and insumo.get("cantidad") is None:
                 return Revision(falta=f"insumo.{n}.dosis")
         return None
@@ -540,26 +486,6 @@ class Labor:
             except ErrorValidacion as e:
                 raise ErrorValidacion(f"{nuevo['nombre']}: {e}", "bloqueo") from None
         return ids
-
-    @staticmethod
-    def _como_opcion(e) -> dict:
-        return {"producto_id": str(e.producto_id) if e.producto_id else None,
-                "catalogo_id": str(e.catalogo_id) if e.catalogo_id else None, "nombre": e.nombre,
-                "unidad": e.unidad, "cultivo_id": str(e.cultivo_id) if e.cultivo_id else None,
-                "precio_usd": a_texto(e.precio_usd) if e.precio_usd is not None else None}
-
-    @staticmethod
-    def _elegir_producto(insumo: dict, opcion: dict) -> None:
-        insumo.update(producto_id=opcion["producto_id"], catalogo_id=opcion["catalogo_id"], nombre=opcion["nombre"],
-                      unidad_producto=opcion["unidad"], cultivo_id=opcion["cultivo_id"],
-                      precio_usd=opcion.get("precio_usd"), opciones=None, ofrecer_nuevo=False)
-
-    @staticmethod
-    def _opcion(o: dict) -> str:
-        """Nombre visible y precio (sin precio para quien no ve costos: ya viene sin él, RB-18)."""
-        precio = f" (US$ {fmt_numero(o['precio_usd'])} por {_POR.get(o['unidad'], o['unidad'])})" \
-            if o.get("precio_usd") is not None else ""
-        return o["nombre"] + precio
 
     # Preparar y ejecutar -----------------------------------------------------------------------------------------
 

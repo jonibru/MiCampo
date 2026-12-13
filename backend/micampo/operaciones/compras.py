@@ -1,0 +1,183 @@
+"""Compras de insumos: suman stock y actualizan el precio promedio (RF-04, RF-05, RN-01, RN-04, RN-16, RB-29).
+
+Una compra tiene fecha, moneda (dólares o pesos) y uno o más productos con su cantidad y, si se dice, su precio por
+unidad en la moneda de la compra. El precio es opcional: sin precio suma stock y el promedio no cambia (RN-04). En
+pesos, la base usa el tipo de cambio actual y guarda el original (RN-01, RN-16). El stock y el promedio los calcula
+la base con los movimientos (app.compra_item_despues_de_insertar).
+
+Un producto del catálogo se agrega al establecimiento en la misma compra (RB-19); uno nuevo lo crea quien llama,
+en la misma transacción, antes de cargar la compra (RB-28). Para corregir una compra se anula y se vuelve a cargar
+(RN-09): anularla revierte el stock y recalcula el promedio.
+"""
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
+
+import psycopg
+
+from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
+from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero, numero_opcional
+from micampo.operaciones.productos import agregar_desde_catalogo, avisos_precio
+
+MONEDAS = ("USD", "ARS")
+CANTIDAD_MAXIMA = Decimal("99999999999")     # numeric(14, 3)
+PRECIO_MAXIMO = Decimal("999999999999")      # numeric(16, 4)
+MAX_ITEMS = 50
+
+
+@dataclass(frozen=True)
+class ItemCompra:
+    producto_id: UUID | None         # uno de los dos: un producto del establecimiento
+    catalogo_id: UUID | None         # o uno del catálogo, que se agrega al cargar (RB-19)
+    cantidad: Decimal                # en la unidad del producto
+    precio_unitario: Decimal | None  # por unidad, en la moneda de la compra; None si no se dijo (RN-04)
+
+
+@dataclass(frozen=True)
+class DatosCompra:
+    fecha: date
+    moneda: str
+    proveedor: str | None
+    items: tuple[ItemCompra, ...]
+
+
+def preparar_item(n: int, producto_id: UUID | None, catalogo_id: UUID | None, cantidad, precio_unitario=None
+                  ) -> ItemCompra:
+    campo = f"items.{n}"
+    if (producto_id is None) == (catalogo_id is None):
+        raise ErrorValidacion("Falta el producto.", f"{campo}.producto")
+    c = numero(cantidad, f"{campo}.cantidad", "la cantidad", maximo=CANTIDAD_MAXIMA)
+    c = c.quantize(Decimal("0.001"), ROUND_HALF_UP)
+    if c <= 0:                                   # la base guarda 3 decimales
+        raise ErrorValidacion("La cantidad tiene que ser más que cero.", f"{campo}.cantidad")
+    p = numero_opcional(precio_unitario, f"{campo}.precio_unitario", "el precio", cero=True, maximo=PRECIO_MAXIMO)
+    return ItemCompra(producto_id, catalogo_id, c, None if p is None else p.quantize(Decimal("0.0001"), ROUND_HALF_UP))
+
+
+def preparar_compra(*, hoy: date, fecha: date | None, moneda: str | None, items: list[ItemCompra],
+                    proveedor: str | None = None) -> DatosCompra:
+    """Revisa la forma de los datos. Sin moneda, dólares (como la base)."""
+    fecha_pasada(fecha, hoy, "de la compra")
+    moneda = "USD" if moneda is None else moneda
+    if moneda not in MONEDAS:
+        raise ErrorValidacion("Elegí la moneda del precio.", "moneda")
+    if not items:
+        raise ErrorValidacion("Falta al menos un producto.", "items")
+    if len(items) > MAX_ITEMS:
+        raise ErrorValidacion(f"Una compra lleva hasta {MAX_ITEMS} productos.", "items")
+    return DatosCompra(fecha, moneda, texto_opcional(proveedor, "proveedor"), tuple(items))
+
+
+@dataclass(frozen=True)
+class AvisoPrecio:
+    """RB-29: un precio que se aleja más de 5 veces del promedio (o del catálogo). `texto` muestra la referencia:
+    solo para quien ve costos (RB-18)."""
+    producto: str
+    texto: str
+
+
+@dataclass(frozen=True)
+class ItemCargado:
+    producto_id: UUID
+    producto: str                    # nombre visible
+    unidad: str
+    cantidad: Decimal
+    precio_unitario: Decimal | None  # en la moneda de la compra
+    precio_unitario_usd: Decimal | None
+    stock: Decimal                   # el stock del producto después de la compra
+    precio_promedio_usd: Decimal | None
+
+
+@dataclass(frozen=True)
+class CompraCargada:
+    id: UUID
+    fecha: date
+    moneda: str
+    proveedor: str | None
+    tipo_cambio: Decimal | None
+    total_usd: Decimal
+    monto_ars: Decimal | None
+    items: tuple[ItemCargado, ...]
+    origen: str
+    creado_por: UUID
+    creado_en: datetime
+
+
+def cargar_compra(conn: psycopg.Connection, datos: DatosCompra) -> UUID:
+    """Carga la compra. Quién, desde dónde y desde qué mensaje los pone la base con el contexto."""
+    return _cargar(conn, datos, None)
+
+
+def revisar_compra(conn: psycopg.Connection, datos: DatosCompra) -> tuple[CompraCargada, list[AvisoPrecio]]:
+    """Lo que quedaría al cargar, sin cargar: se carga en un punto de guardado y se deshace. Devuelve la compra y
+    los avisos de precio (RB-29), que no frenan la carga. Los errores de la base vuelven como ErrorValidacion."""
+    resultado = []
+    with conn.transaction() as punto:
+        avisos: list[AvisoPrecio] = []
+        resultado.append((obtener_compra(conn, _cargar(conn, datos, avisos)), avisos))
+        raise psycopg.Rollback(punto)
+    return resultado[0]
+
+
+def _cargar(conn: psycopg.Connection, datos: DatosCompra, avisos: list[AvisoPrecio] | None) -> UUID:
+    with errores_de_la_base(campo="moneda"):     # "todavía no hay tipo de cambio" o un número que desborda
+        compra, tipo_cambio = conn.execute(
+            "insert into compra (establecimiento_id, fecha, moneda, proveedor) "
+            "values (app.establecimiento_id(), %s, %s, %s) returning id, tipo_cambio",
+            (datos.fecha, datos.moneda, datos.proveedor)).fetchone()
+    for n, item in enumerate(datos.items):
+        producto = item.producto_id or agregar_desde_catalogo(conn, item.catalogo_id)
+        if avisos is not None and item.precio_unitario is not None:
+            # RB-29, antes de cargar la línea: después el promedio ya incluye este precio.
+            en_usd = item.precio_unitario / tipo_cambio if tipo_cambio else item.precio_unitario
+            nombre = _nombre(conn, producto)
+            avisos.extend(AvisoPrecio(nombre, f"{nombre}: {a}") for a in avisos_precio(conn, producto, en_usd))
+        with errores_de_la_base(campo=f"items.{n}", no_existe="El producto no existe."):
+            conn.execute(
+                "insert into compra_item (establecimiento_id, compra_id, producto_id, cantidad, precio_unitario) "
+                "values (app.establecimiento_id(), %s, %s, %s, %s)",
+                (compra, producto, item.cantidad, item.precio_unitario))
+    return compra
+
+
+def _nombre(conn, producto: UUID) -> str:
+    return conn.execute("select app.nombre_visible(nombre, concentracion_pct) from producto where id = %s",
+                        (producto,)).fetchone()[0]
+
+
+def obtener_compra(conn: psycopg.Connection, compra_id: UUID) -> CompraCargada:
+    fila = conn.execute(
+        "select id, fecha, moneda, proveedor, tipo_cambio, total_usd, monto_ars, origen, creado_por, creado_en "
+        "from compra where id = %s and establecimiento_id = app.establecimiento_id() and anulada_en is null",
+        (compra_id,)).fetchone()
+    if fila is None:
+        raise NoExiste("La compra no existe o ya está anulada.")
+    items = conn.execute(
+        "select i.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, i.cantidad, "
+        "       i.precio_unitario, i.precio_unitario_usd, coalesce(s.stock, 0), p.precio_promedio_usd "
+        "from compra_item i join producto p on p.id = i.producto_id "
+        "left join stock_producto s on s.producto_id = i.producto_id "
+        # En el orden en que se cargaron (dentro de una transacción todas tienen la misma hora): el del movimiento.
+        "join movimiento_stock m on m.compra_item_id = i.id "
+        "where i.compra_id = %s order by m.orden", (compra_id,)).fetchall()
+    id_, fecha, moneda, proveedor, tc, total, ars, origen, creado_por, creado_en = fila
+    return CompraCargada(id_, fecha, moneda, proveedor, tc, total, ars, tuple(ItemCargado(*i) for i in items),
+                         origen, creado_por, creado_en)
+
+
+def anular_compra(conn: psycopg.Connection, compra_id: UUID, motivo: str | None = None) -> None:
+    """Anula una compra (RN-09): la base anula sus movimientos de stock y recalcula el promedio. El encargado, solo
+    las suyas."""
+    try:
+        with errores_de_la_base():
+            fila = conn.execute(
+                "update compra set anulada_en = now(), anulada_por = app.usuario_id(), motivo_anulacion = %s "
+                "where id = %s and anulada_en is null returning id",
+                (texto_opcional(motivo, "motivo"), compra_id)).fetchone()
+    except SinPermiso as e:
+        if "sus propias cargas" in str(e):
+            raise SinPermiso("Solo podés anular las compras que cargaste vos.") from None
+        raise
+    if fila is None:
+        raise NoExiste("La compra no existe o ya está anulada.")

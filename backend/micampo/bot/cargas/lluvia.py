@@ -14,7 +14,7 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
-from micampo.operaciones.lluvias import avisos_lluvia, cargar_lluvia, normalizar_mm, validar_lluvia
+from micampo.operaciones.lluvias import anular_lluvia, avisos_lluvia, cargar_lluvia, normalizar_mm, validar_lluvia
 
 _NUMERO = re.compile(r"^\s*(?:fueron|son|cayeron|llovieron|llovio)?\s*(\d+(?:[.,]\d+)?)\s*(?:mm|milimetros?|milímetros?)?\s*$",
                      re.IGNORECASE)
@@ -35,6 +35,7 @@ def _fmt_mm(mm: str) -> str:
 
 class Lluvia:
     tipo = "lluvia"
+    tabla = "lluvia"
     nombre = "la lluvia"
     titulo = "lluvia"
     ejemplo_correccion = "«fueron 25 mm» o «fue ayer»"
@@ -94,6 +95,9 @@ class Lluvia:
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
         return cargar_lluvia(conn, date.fromisoformat(datos["fecha"]), Decimal(datos["mm"]), hoy)
+
+    def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
+        anular_lluvia(conn, registro_id, motivo)
 
     def resumen(self, datos: dict) -> str:
         mm = f"{_fmt_mm(datos['mm'])} mm" if datos.get("mm") else "? mm"

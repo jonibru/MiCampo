@@ -1,0 +1,73 @@
+# Tareas para el piloto (12/12/2026)
+
+Lista de trabajo para llegar al piloto con hasta 5 personas en el número de prueba de Meta. Las decisiones de abajo las tomó el equipo el 12/12/2026. Lo que contradiga el documento de diseño se consulta antes de avanzar (CLAUDE.md).
+
+Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Commits firmados como `jonibru <jonathanbrua00@gmail.com>`, en español y citando los requisitos. Una rama por tarea con peso, PR a `development`.
+
+## Hecho
+
+- **PR #29, mensajes demorados:** un mensaje que se procesa más de 30 minutos después de enviado se descarta sin responder. Falta mergearlo.
+- **Tipo de cambio:** la tarea de GitHub Actions corre y guarda la cotización (4 cargadas). GitHub la corre de madrugada, así que guarda la del día anterior. Alcanza para el piloto; revisar después.
+
+## Pendiente, en este orden
+
+### 1. Interruptor y límite diario del bot (RB-12, HU-10)
+- **Interruptor:** apaga el bot entero. Según HU-10, "detiene las cargas y el bot avisa que está en pausa". Los mensajes se siguen guardando (no se pierden) pero no se procesan ni se llama al modelo. Mientras esté apagado, cada persona recibe un aviso de pausa como máximo una vez. Se prende y se apaga sin desplegar, con un dato en la base que maneja el administrador.
+- **Límite:** **50 mensajes por persona por día** (día de Argentina). Pasado el tope, responde una vez "llegaste al límite de hoy" y no llama al modelo. Los mensajes siguientes quedan registrados como rechazados.
+- Tests: interruptor apagado sin modelo y con aviso único; límite en el mensaje 51; el contador se reinicia a la medianoche de Argentina; aislamiento entre establecimientos.
+
+### 2. Deshacer la última carga (RB-10, HU-03)
+- "deshacer" (y variantes) anula **la última carga ejecutada por esa persona**. Antes de anular, pide confirmación mostrando qué carga es.
+- Usa las operaciones `anular_*` que ya existen (lluvia, labor, combustible) y `compra` cuando exista. El stock y los costos se revierten y queda registro (RF-13).
+- El encargado solo deshace lo suyo (ya lo exige `app.reglas_carga`).
+- Tests con los criterios de HU-03.
+
+### 3. Compras de insumos (RF-03 a RF-07, RB-19, RB-26, RB-28, RB-29, HU-13)
+- Primero leer en el diseño: RF-03 a RF-07, RB-19, RB-26, RB-28, RB-29, HU-13 y las reglas de precio promedio y valores de referencia.
+- Las tablas `compra` y `compra_item`, con sus triggers de stock y anulación, ya existen (`20261125140000_productos_stock.sql`, más ajustes en `20261125160000_labores.sql`, que no se lee entero). Falta la operación en `backend/micampo/operaciones/` y la carga del bot en `backend/micampo/bot/cargas/compra.py`, con el mismo patrón que `labor.py` (preparar, revisar y confirmar con Sí, Corregir o Cancelar).
+- Precio en pesos o dólares, con tipo de cambio (RN-01). Producto nuevo dentro de la compra (RB-28). Aviso de precio 5 veces fuera del promedio (RB-29).
+- Revisar que los límites del esquema sigan bien (16 parámetros con unión y 24 opcionales; lo controla `test_esquemas_modelo.py`).
+- El panel puede esperar: se hace cuando se integre el bot.
+
+### 4. Transcripción de audios (RB-03, RB-04, RB-25)
+- Servicio elegido: **ElevenLabs Scribe**, detrás de la interfaz `Transcriptor` (`backend/micampo/bot/modelo.py`), para poder cambiarlo.
+- Flujo: descargar el audio de WhatsApp, guardarlo (ya existe `_guardar_audio`, bucket privado `audios-whatsapp`), transcribir pasando como palabras clave los nombres de lotes, campos y productos del establecimiento, guardar la transcripción en `mensaje_bot.transcripcion` y seguir el mismo camino que un texto.
+- Variable nueva `ELEVENLABS_API_KEY` (solo en el entorno, nunca en el código ni en el chat). Sin ella, el bot sigue contestando "todavía no puedo escuchar audios".
+- Registrar el costo de la transcripción por mensaje. Tests con un transcriptor falso; un test real opcional que se saltea sin clave.
+
+### 5. Términos y condiciones por el bot
+- **Postergado (decisión del 12/12/2026, más tarde):** por ahora no se hace. El equipo informa a las personas del piloto por mensaje y las da de alta directamente. Plazo de retención de audios propuesto: **30 días, a confirmar**. Lo de abajo queda para cuando se retome.
+- Decisión del 12/12/2026: **el bot los pide en el primer mensaje**. Manda un texto breve (uso del servicio, que es una prueba, y consentimiento para guardar los audios con su plazo de retención) y espera "Acepto". Hasta entonces no procesa nada ni llama al modelo. Queda registrado quién aceptó, cuándo y qué versión del texto.
+- **Consultar antes:** el diseño (RF-23) pone la aceptación en el alta del dueño en el panel. Esto la adelanta al bot para el piloto. Registrarlo como decisión en el Google Doc.
+- Necesita una migración nueva (no editar las mergeadas) con sus tests.
+- El texto lo redacta Claude y lo aprueba el equipo antes de usarlo. No es asesoramiento legal: la consulta con el abogado sigue pendiente (RNF-04).
+
+### 6. Precios de referencia aproximados
+- Cargar en La Victoria valores aproximados para pulverización con mosquito, siembra, carpidor y las demás labores del piloto, usando las operaciones del sistema (no SQL directo sobre las tablas). Marcarlos como aproximados para revisarlos después.
+- **Hecho el 12/12/2026** con `cargar_valores` como dueño de La Victoria (rol `micampo_app`), vigentes desde el 12/12/2026. **Son aproximados y hay que revisarlos con el dueño**; no salen de una tarifa publicada. La tabla no tiene un campo para marcarlos, así que quedan anotados acá. Para cambiarlos se carga un valor nuevo desde el panel y el anterior queda registrado.
+
+| Labor | Valor aproximado |
+|---|---|
+| Siembra | US$ 60/ha |
+| Pulverización con mosquito | US$ 9/ha |
+| Pulverización con dron | US$ 14/ha |
+| Pulverización con avión | US$ 12/ha |
+| Fertilización | US$ 10/ha |
+| Carpidor | US$ 25/ha |
+| Disco | US$ 35/ha |
+| Rastra cadena | US$ 15/ha |
+| Rolo picador | US$ 22/ha |
+| Pago por día de un temporal (carpida manual, otra) | $ 40.000 (US$ 24,55 al cambio de 1.629) |
+
+### 7. Respaldo diario cifrado
+- Workflow de GitHub Actions diario: `pg_dump` con `DATABASE_ADMIN_URL`, **cifrado** con una clave guardada como secret (`RESPALDO_CLAVE`) y subido como artefacto con retención de 30 días. **El repo es público:** nunca subir el respaldo sin cifrar ni mostrarlo en los logs.
+- Documentar cómo restaurarlo y probarlo una vez.
+- **Hecho el 12/12/2026:** workflow `respaldo.yml` y guía en `docs/respaldo.md`, probado restaurando un respaldo real de la nube en una base local (sin diferencias). Falta cargar el secret `RESPALDO_CLAVE` y mergearlo a `main`.
+
+## Para después (decidido el 12/12)
+- Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.
+- Panel funcional y publicado: cuando se integre el bot y se prueben los audios.
+- Consultas del bot más allá de la lluvia (RB-17): en la etapa de pruebas.
+- Seguridad: token y clave expuestos en el chat, no se rotan por ahora (decisión del equipo).
+- Revisar el horario en que GitHub corre el tipo de cambio.
+- Alta de los clientes del piloto (hasta 5): por SQL, con las funciones `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.

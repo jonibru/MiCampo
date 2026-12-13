@@ -6,7 +6,7 @@ establecimiento (establecimiento_id nulo): el backend no las ve; solo el adminis
 import pytest
 from helpers import codigo_libre, ctx, filas, uno
 
-GLOBALES_AUDITADAS = ["catalogo_producto", "tipo_cambio", "cultivo", "tipo_labor"]
+GLOBALES_AUDITADAS = ["catalogo_producto", "tipo_cambio", "cultivo", "tipo_labor", "interruptor_bot"]
 
 
 class _Deshacer(Exception):

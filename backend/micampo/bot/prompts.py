@@ -5,7 +5,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 """
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-08.1"
+VERSION_PROMPT = "2026-12-12.1"
 
 CLASIFICADOR = """\
 Sos el clasificador de mensajes de Mi Campo, un sistema de gestión agropecuaria de Argentina. Te llega un mensaje
@@ -211,4 +211,41 @@ litros de gasoil a 2050 pesos el litro").
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice.""" + _FECHA + _NUMEROS + _CORRECCION,
     _objeto({"litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA,
              "fecha_dicha": _TEXTO}),
+)
+
+_ITEM_COMPRA = _objeto({
+    "producto": {"type": "string"},
+    "cantidad": {"type": "number"},
+    "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa"]},
+    "precio": {"type": "number"},
+    "precio_por": {"type": "string", "enum": ["unidad", "total"]},
+    "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
+                                             "fertilizante", "semilla", "otro"]},
+    "cultivo": {"type": "string"},
+    "kg_por_bolsa": {"type": "number"},
+}, opcionales=("cantidad", "unidad", "precio", "precio_por", "categoria", "cultivo", "kg_por_bolsa"))
+
+EXTRACTORES["compra"] = (
+    """\
+Extraé los datos de una compra de productos o insumos (herbicidas, insecticidas, fungicidas, coadyuvantes,
+fertilizantes, semillas) de un mensaje de WhatsApp en español rioplatense ("compré 200 litros de glifosato a 4,5
+dólares el litro"). El gasoil no es una compra de productos.
+
+- items: cada producto comprado, con producto (el nombre como lo dice, con la concentración si la dice:
+  "glifosato 66"), la cantidad y su unidad (l, cc, kg, g, t para toneladas, o bolsa), y el precio si se dice:
+  precio y precio_por ("unidad" si es por litro, kilo o bolsa; "total" si es lo que costó todo ese producto).
+  Además, la categoría del producto si se dice o si el nombre la deja clara ("glifosato" es herbicida, "urea" es
+  fertilizante), o se omite; en semillas, el cultivo ("soja", "maíz") y los kg por bolsa si se dicen. Lista vacía
+  si no se nombra ningún producto.
+- moneda: ARS si dice pesos, USD si dice dólares, null si no dice. Una sola para toda la compra.
+- proveedor: a quién o dónde se compró, si lo dice ("en la cooperativa", "a Agro Sur"). null si no.
+- items_quitar: solo en una corrección, los productos que la persona dice que no compró. Lista vacía si no.
+
+Dentro de items, un dato que no se dice no se escribe (se omite); no va en null.""" + _FECHA + _NUMEROS + _CORRECCION + """
+En una corrección, en items va solo el producto que cambia, con lo que cambia.""",
+    _objeto({
+        "items": {"type": "array", "items": _ITEM_COMPRA},
+        "moneda": _MONEDA, "proveedor": _TEXTO, "fecha_dicha": _TEXTO,
+        "items_quitar": {"type": "array", "items": {"type": "string"}},
+    }),
 )

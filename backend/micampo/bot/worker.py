@@ -7,12 +7,19 @@
 - Un borrador en confirmación por vez por persona. Lo que llega mientras tanto y no es la respuesta queda en espera
   y se confirma después, en el orden en que se mandó (RB-22). La pregunta vence a los 30 minutos (RB-22).
 - El estado vive en mensaje_bot (estado y borrador) y cada paso queda en evento_bot (HU-09).
+- Audios (RB-03, RB-04): con transcriptor, el audio se baja, se guarda, se transcribe una sola vez (queda en
+  mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
+- "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
+  (ver micampo/bot/deshacer.py).
+- Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
+  (app.controlar_mensaje). Con el bot apagado o pasados los 50 mensajes del día, no se llama al modelo y se avisa
+  una sola vez.
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia" | "labor" | "combustible", "datos": {...},
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
@@ -35,24 +42,34 @@ from uuid import UUID
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consultas, textos
+from micampo.bot import consultas, deshacer, textos
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import Canal, Opcion
 from micampo.bot.cargas import TipoCarga
 from micampo.bot.cargas.combustible import Combustible
+from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor
 from micampo.bot.cargas.lluvia import Lluvia
-from micampo.bot.modelo import ModeloLenguaje, Uso
+from micampo.bot.modelo import ModeloLenguaje, Transcriptor, Uso
 from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
+from micampo.operaciones import ErrorValidacion, SinPermiso
 
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
+# Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
+# no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
+# WhatsApp al recibirlo (un mensaje escrito sin señal llega con la hora en que vuelve la conexión).
+EDAD_MAXIMA = timedelta(minutes=30)
+LIMITE_DIARIO = 50      # mensajes por persona por día de Argentina (RB-12)
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
-TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible()}
+OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
+MOTIVO_DESHACER = "Deshecha por WhatsApp"
+TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
+                               "compra": Compra()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
 
@@ -71,14 +88,22 @@ class Contexto:
     uso: Uso = field(default_factory=Uso)
 
 
+def _resumen(d: dict) -> str:
+    """"Lluvia: 23 mm el miércoles 2/12/2026" de la carga a deshacer."""
+    tipo = TIPOS[d["tipo"]]
+    return f"{tipo.titulo.capitalize()}: {tipo.resumen(d['datos'])}"
+
+
 class Worker:
     def __init__(self, pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje,
-                 reloj: Callable[[], datetime] = ahora, almacen: Almacen | None = None):
+                 reloj: Callable[[], datetime] = ahora, almacen: Almacen | None = None,
+                 transcriptor: Transcriptor | None = None):
         self.pool = pool
         self.canal = canal
         self.modelo = modelo
         self.reloj = reloj
         self.almacen = almacen      # sin almacén configurado, los audios no se guardan (se avisa al arrancar)
+        self.transcriptor = transcriptor   # sin transcriptor, el bot contesta que todavía no escucha audios
 
     # Cola --------------------------------------------------------------------------------------------------------
 
@@ -132,6 +157,11 @@ class Worker:
     # Flujo -------------------------------------------------------------------------------------------------------
 
     def _procesar(self, m: dict) -> None:
+        if self.reloj() - m["enviado_en"] > EDAD_MAXIMA:
+            self._descartar(m)
+            return
+        if self._frenado(m):
+            return
         if m["usuario_id"] is None:
             self._cerrar_sin_contexto(m, "rechazado", textos.NO_REGISTRADO, "número no registrado")
             return
@@ -139,6 +169,8 @@ class Worker:
             self._cerrar_sin_contexto(m, "rechazado", textos.SIN_ESTABLECIMIENTO, "sin establecimiento activo")
             return
         c = Contexto(m, m["usuario_id"], m["establecimiento_id"])
+        if m["tipo"] == "audio" and self.transcriptor is not None and not self._transcribir(c):
+            return
         pendiente = self._pendiente(c)
         if pendiente is not None and self._vencido(pendiente):
             salida = self._vencer(c, pendiente)
@@ -155,13 +187,16 @@ class Worker:
 
     def _mensaje_nuevo(self, c: Contexto) -> None:
         m = c.mensaje
-        if m["tipo"] == "audio":
+        if m["tipo"] == "audio" and m.get("texto") is None:
             self._guardar_audio(c)
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
             return
         texto = m["texto"]
         if texto.startswith(MARCA_NO_SOPORTADO):
             self._cerrar(c, "fuera_de_tema", Salida([textos.FUERA_DE_TEMA]))
+            return
+        if deshacer.es_deshacer(texto):
+            self._pedir_deshacer(c)
             return
         if textos.interpretar_respuesta(texto) is not None:
             self._cerrar(c, "rechazado", Salida([textos.NADA_PENDIENTE]), error="respuesta sin carga pendiente")
@@ -240,14 +275,22 @@ class Worker:
             with self._tx(c, m["id"]) as conn:
                 self._guardar(conn, c, m["id"], "en_espera")
             return
-        if m["tipo"] == "audio":
+        if m["tipo"] == "audio" and m.get("texto") is None:
             self._guardar_audio(c)
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
             return
 
+        if "deshacer" in b:
+            self._responder_deshacer(c, p)
+            return
         accion = textos.interpretar_respuesta(m["texto"])
         espera = b["espera"]
         tipo = TIPOS[b["cargas"][b["actual"]]["tipo"]]
+        if deshacer.es_deshacer(m["texto"]):
+            # Hay una carga sin confirmar: no se adivina si "deshacer" es cancelar esta o anular la anterior.
+            self._responder(c, p, b, "deshacer", Salida(
+                [textos.DESHACER_CON_PENDIENTE], OPCIONES_CONFIRMACION if espera == "confirmacion" else None))
+            return
         if accion == "si" and espera == "dato" and b.get("campo") in tipo.campos_si_no:
             self._corregir(c, p)              # "¿Fue contratada?" -> "Sí": es el dato, no la confirmación
         elif accion == "cancelar":
@@ -376,13 +419,103 @@ class Worker:
 
     def _vencer(self, c: Contexto, p: dict) -> Salida:
         b = p["borrador"]
-        carga = b["cargas"][b["actual"]]
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "error", {"motivo": "venció sin respuesta", "preguntado_en": b["preguntado_en"]},
                          conn=conn)
             self._guardar(conn, c, p["id"], "vencido", b)
+        if "deshacer" in b:
+            return Salida([textos.DESHACER_VENCIDO.format(resumen=_resumen(b["deshacer"]))])
+        carga = b["cargas"][b["actual"]]
         tipo = TIPOS[carga["tipo"]]
         return Salida([textos.VENCIDO.format(resumen=f"{tipo.titulo}: {tipo.resumen(carga['datos'])}")])
+
+    # Deshacer (RB-10, HU-03) ---------------------------------------------------------------------------------------
+
+    def _pedir_deshacer(self, c: Contexto) -> None:
+        """Busca la última carga de la persona y pide confirmación mostrándola. Antes prueba la anulación y la
+        descarta, así no se pide un "Sí" para algo que la base no deja anular (por ejemplo, un ciclo cerrado)."""
+        m = c.mensaje
+        inicio = time.monotonic()
+        with self._tx(c, m["id"]) as conn:
+            ultima = deshacer.ultima_carga(conn, c.usuario, {t: tipo.tabla for t, tipo in TIPOS.items()})
+            if ultima is None:
+                self._evento(c, m["id"], "borrador", {"intencion": "deshacer", "carga": None}, inicio, conn=conn)
+                self._guardar(conn, c, m["id"], "rechazado", error="no hay carga para deshacer")
+                salida = Salida([textos.NADA_PARA_DESHACER])
+            else:
+                d = {"tipo": ultima.tipo, "registro_id": str(ultima.registro_id),
+                     "mensaje_id": str(ultima.mensaje_id), "datos": ultima.datos}
+                self._evento(c, m["id"], "borrador", {"intencion": "deshacer", "carga": d,
+                                                      "anulada": ultima.anulada}, inicio, conn=conn)
+                problema = None if ultima.anulada else self._probar_anulacion(conn, d)
+                if ultima.anulada:
+                    self._guardar(conn, c, m["id"], "rechazado", error="la última carga ya está anulada")
+                    salida = Salida([textos.YA_DESHECHA.format(resumen=_resumen(d))])
+                elif problema:
+                    self._guardar(conn, c, m["id"], "rechazado", error=f"no se puede deshacer: {problema}")
+                    salida = Salida([textos.NO_SE_PUEDE_DESHACER.format(resumen=_resumen(d), motivo=problema)])
+                else:
+                    b = {"deshacer": d, "espera": "confirmacion"}
+                    texto = textos.CONFIRMAR_DESHACER.format(resumen=_resumen(d))
+                    b["preguntado_en"] = self.reloj().isoformat()
+                    b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+                    self._evento(c, m["id"], "pregunta", {"texto": texto, "opciones": ["si", "cancelar"]}, conn=conn)
+                    self._guardar(conn, c, m["id"], "esperando_confirmacion", b)
+                    salida = Salida([texto], OPCIONES_DESHACER)
+        self._enviar(c, salida)
+
+    def _probar_anulacion(self, conn, d: dict) -> str | None:
+        """Anula dentro de un punto de guardado que siempre se descarta. Devuelve por qué no se puede, o None."""
+        try:
+            with conn.transaction(force_rollback=True):
+                TIPOS[d["tipo"]].anular(conn, UUID(d["registro_id"]), MOTIVO_DESHACER)
+        except (ErrorValidacion, SinPermiso) as e:
+            return str(e)
+        return None
+
+    def _responder_deshacer(self, c: Contexto, p: dict) -> None:
+        m, b = c.mensaje, p["borrador"]
+        accion = textos.interpretar_respuesta(m["texto"])
+        if accion in ("cancelar", "no"):
+            with self._tx(c, p["id"]) as conn:
+                self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": accion},
+                             conn=conn)
+                self._guardar(conn, c, p["id"], "cancelado", b)
+                self._guardar(conn, c, m["id"], "cancelado", {"respuesta_a": str(p["id"]), "accion": accion})
+            self._enviar(c, Salida([textos.DESHACER_CANCELADO]))
+        elif accion == "si":
+            self._ejecutar_deshacer(c, p)
+        else:
+            self._responder(c, p, b, "sin_cambios", Salida([textos.SI_O_CANCELAR], OPCIONES_DESHACER))
+
+    def _ejecutar_deshacer(self, c: Contexto, p: dict) -> None:
+        """El "Sí": anula con la operación del panel, en la misma transacción que deja todo anotado (RF-13)."""
+        m, b = c.mensaje, p["borrador"]
+        d = b["deshacer"]
+        tipo = TIPOS[d["tipo"]]
+        with self._tx(c, p["id"]) as conn:
+            estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
+            if estado != "esperando_confirmacion":
+                self._guardar(conn, c, m["id"], "rechazado", {"respuesta_a": str(p["id"]), "accion": "si"},
+                              error="el pedido de deshacer ya no estaba pendiente")
+                salida = Salida([textos.NADA_PENDIENTE])
+            else:
+                self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
+                try:
+                    with conn.transaction():
+                        tipo.anular(conn, UUID(d["registro_id"]), MOTIVO_DESHACER)
+                except (ErrorValidacion, SinPermiso) as e:
+                    # Cambió algo entre la pregunta y el "Sí" (la anularon desde el panel, se cerró el ciclo).
+                    self._evento(c, p["id"], "error", {"deshacer": str(e)}, conn=conn)
+                    self._guardar(conn, c, p["id"], "rechazado", b, error=f"no se pudo deshacer: {e}")
+                    salida = Salida([textos.NO_SE_PUEDE_DESHACER.format(resumen=_resumen(d), motivo=e)])
+                else:
+                    self._evento(c, p["id"], "confirmado", {"deshacer": d["registro_id"]}, conn=conn)
+                    self._evento(c, p["id"], "ejecutado", {"anulada": d["registro_id"], "tipo": d["tipo"]}, conn=conn)
+                    self._guardar(conn, c, p["id"], "ejecutado", b)
+                    salida = Salida([f"Listo, anulé {tipo.nombre}: {tipo.resumen(d['datos'])}."])
+                self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
+        self._enviar(c, salida)
 
     def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
         """Revisa la carga actual con reglas fijas y arma la pregunta: el dato que falta o la confirmación."""
@@ -422,7 +555,47 @@ class Worker:
 
     # Base y canal ------------------------------------------------------------------------------------------------
 
-    def _guardar_audio(self, c: Contexto) -> None:
+    def _transcribir(self, c: Contexto) -> bool:
+        """RB-04: baja el audio, lo guarda (RB-03) y lo transcribe con los nombres del establecimiento como palabras
+        clave. La transcripción queda en el mensaje y el mensaje sigue como un texto. Un audio que vuelve a la cola
+        (en espera) usa la transcripción guardada: no se paga dos veces. Devuelve False si no hay nada que procesar."""
+        m = c.mensaje
+        if m.get("transcripcion"):
+            m["texto"] = m["transcripcion"]
+            return True
+        datos, tipo = self.canal.descargar_media(m["media_id"])
+        self._guardar_audio(c, datos, tipo)
+        with self._tx(c, m["id"]) as conn:
+            claves = self._palabras_clave(conn)
+        inicio = time.monotonic()
+        texto, uso = self.transcriptor.transcribir(datos, tipo, claves)
+        c.uso = c.uso.sumar(uso)            # el costo de la transcripción va en el del mensaje (RNF-12)
+        with self._tx(c, m["id"]) as conn:
+            self._evento(c, m["id"], "transcripto",
+                         {"texto": texto, "proveedor": uso.proveedor, "version": self.transcriptor.version,
+                          "costo_usd": str(uso.costo_usd), "palabras_clave": len(claves)}, inicio, conn=conn)
+            if texto:
+                conn.execute("select app.actualizar_mensaje(%s, p_transcripcion => %s)", (m["id"], texto))
+        if not texto:
+            self._cerrar(c, "rechazado", Salida([textos.AUDIO_SIN_TEXTO]), error="audio sin palabras")
+            return False
+        m["transcripcion"] = m["texto"] = texto
+        return True
+
+    @staticmethod
+    def _palabras_clave(conn) -> list[str]:
+        """Los nombres que más se equivocan al transcribir: campos y lotes en uso y productos activos."""
+        filas = conn.execute(
+            "select nombre from campo where establecimiento_id = app.establecimiento_id() and not archivado "
+            "union all "
+            "select l.nombre from lote l join campo c on c.id = l.campo_id "
+            "where l.establecimiento_id = app.establecimiento_id() and not c.archivado "
+            "union all "
+            "(select nombre from producto where establecimiento_id = app.establecimiento_id() and activo "
+            " order by creado_en desc)").fetchall()
+        return [f[0] for f in filas]
+
+    def _guardar_audio(self, c: Contexto, datos: bytes | None = None, tipo: str | None = None) -> None:
         """Baja el audio de WhatsApp y lo guarda en la carpeta privada (RB-03): el id de Meta vence a los pocos
         días y el audio original tiene que quedar para revisarlo después (HU-09, RF-38). Si falla, queda en la
         línea de tiempo y el mensaje sigue su curso: no se le hace esperar a la persona por esto."""
@@ -431,7 +604,8 @@ class Worker:
             return
         inicio = time.monotonic()
         try:
-            datos, tipo = self.canal.descargar_media(m["media_id"])
+            if datos is None:
+                datos, tipo = self.canal.descargar_media(m["media_id"])
             ruta = ruta_audio(c.establecimiento, m["id"], m["enviado_en"], tipo)
             self.almacen.guardar(ruta, datos, tipo)
         except Exception as e:  # noqa: BLE001
@@ -446,6 +620,20 @@ class Worker:
 
     def _tx(self, c: Contexto, mensaje_id: UUID):
         return transaccion(self.pool, c.usuario, c.establecimiento, "bot", mensaje_id)
+
+    def _frenado(self, m: dict) -> bool:
+        """Interruptor y límite diario (RB-12, HU-10). La base decide y deja el mensaje rechazado con el motivo; acá
+        solo se manda el aviso, que sale una vez por apagada (pausa) o una vez por día (límite)."""
+        with transaccion(self.pool) as conn:
+            decision = conn.execute("select app.controlar_mensaje(%s, %s)", (m["id"], LIMITE_DIARIO)).fetchone()[0]
+        if decision == "procesar":
+            return False
+        log.info("mensaje %s de %s frenado: %s", m["id"], enmascarar(m["telefono"]), decision)
+        if decision == "pausa_avisar":
+            self._enviar_a(m["telefono"], Salida([textos.EN_PAUSA]), m["id"], None)
+        elif decision == "limite_avisar":
+            self._enviar_a(m["telefono"], Salida([textos.LIMITE_DIARIO.format(n=LIMITE_DIARIO)]), m["id"], None)
+        return True
 
     def _es_miembro(self, m: dict) -> bool:
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
@@ -467,7 +655,10 @@ class Worker:
                  correcciones: list | None = None, error: str | None = None) -> None:
         metricas = None
         if mensaje_id == c.mensaje["id"] and c.uso.modelo:
-            metricas = {"version_prompt": self.modelo.version_prompt, "version_modelos": self.modelo.version_modelos,
+            version = self.modelo.version_modelos
+            if c.mensaje["tipo"] == "audio" and self.transcriptor is not None:
+                version += f"+{self.transcriptor.version}"
+            metricas = {"version_prompt": self.modelo.version_prompt, "version_modelos": version,
                         "proveedor": c.uso.proveedor, "tokens_entrada": c.uso.tokens_entrada,
                         "tokens_salida": c.uso.tokens_salida, "costo_usd": str(c.uso.costo_usd),
                         "duracion_ms": c.uso.duracion_ms}
@@ -497,6 +688,15 @@ class Worker:
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
             conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
         self._enviar_a(m["telefono"], Salida([texto]), m["id"], None)
+
+    def _descartar(self, m: dict) -> None:
+        """Mensaje demorado: queda registrado como rechazado, sin procesar y sin responder. Nada se guarda."""
+        minutos = int((self.reloj() - m["enviado_en"]).total_seconds() // 60)
+        log.info("mensaje %s de %s descartado: llegó %d minutos después de enviado", m["id"],
+                 enmascarar(m["telefono"]), minutos)
+        with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
+            conn.execute("select app.actualizar_mensaje(%s, 'rechazado', p_error => %s)",
+                         (m["id"], f"mensaje demorado: llegó {minutos} minutos después de enviado"))
 
     def _marcar_error(self, m: dict, e: Exception) -> None:
         try:

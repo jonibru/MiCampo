@@ -9,6 +9,7 @@ SIN_ESTABLECIMIENTO = "Tu número no está asociado a ningún establecimiento ac
 FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consultas sobre tus lotes, labores, stock, "
                  "lluvias, costos y ventas.")
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
+AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
 PILOTO_2 = ("Las cosechas, los envíos y las ventas todavía no se pueden cargar. Guardé tu mensaje para cargarlo "
             "cuando esté disponible.")
 NO_DISPONIBLE = "Todavía no puedo cargar {que} por acá. Cargalo desde el panel."
@@ -19,6 +20,19 @@ NO_ENTENDI = "No te entendí. Respondé Sí, Corregir o Cancelar."
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
 ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
+CONFIRMAR_DESHACER = "Tu última carga fue:\n{resumen}.\n¿La anulo?"
+DESHACER_CANCELADO = "Listo, no anulé nada."
+NADA_PARA_DESHACER = "No encontré ninguna carga tuya hecha por acá para deshacer."
+YA_DESHECHA = "Tu última carga ({resumen}) ya está anulada."
+NO_SE_PUEDE_DESHACER = "No puedo anular tu última carga ({resumen}). {motivo}"
+DESHACER_VENCIDO = "Se venció el pedido para deshacer ({resumen}) y no anulé nada."
+DESHACER_CON_PENDIENTE = ("Tengo una carga esperando que la confirmes. Si no la querés, respondé Cancelar; "
+                          "después podés deshacer la anterior.")
+SI_O_CANCELAR = "No te entendí. Respondé Sí o Cancelar."
+EN_PAUSA = ("El bot está en pausa por un rato y no estoy cargando nada. Tus mensajes quedan guardados; cuando "
+            "vuelva, mandá de nuevo lo que quieras cargar.")
+LIMITE_DIARIO = ("Llegaste al límite de {n} mensajes de hoy. Mañana seguimos; lo que mandes hasta entonces no lo "
+                 "voy a cargar.")
 VARIAS_EN_COLA = "Tengo {n} cargas tuyas. La primera:"
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
