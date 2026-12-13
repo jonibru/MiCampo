@@ -63,4 +63,6 @@ class ModeloLenguaje(Protocol):
 class Transcriptor(Protocol):
     version: str
 
-    def transcribir(self, audio: bytes, tipo_mime: str) -> tuple[str, Uso]: ...
+    def transcribir(self, audio: bytes, tipo_mime: str, palabras_clave: list[str] | None = None) -> tuple[str, Uso]:
+        """El texto del audio. `palabras_clave`: nombres que conviene escribir bien (lotes, campos, productos)."""
+        ...
