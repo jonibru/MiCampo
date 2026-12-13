@@ -183,6 +183,10 @@ Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_UR
 
 **Tarea programada:** 5 minutos después de que abre el mercado mayorista (10 h) y 5 antes de que cierre (15 h), de lunes a viernes. Corre en GitHub Actions (`.github/workflows/tipo-cambio.yml`, gratis por ser un repo público), con horarios `5 13 * * 1-5` y `55 17 * * 1-5` (10:05 y 14:55 de Argentina; GitHub usa UTC y puede atrasarse unos minutos). GitHub corre las tareas programadas solo desde la rama por defecto, así que el archivo tiene que estar en `main`; el código que ejecuta es el de `development`. Necesita el secret `DATABASE_ADMIN_URL` (Settings → Secrets and variables → Actions), y se puede correr a mano con "Run workflow". Si la descarga falla, o la fuente trae una cotización de hace más de 10 días, el comando sale con error (GitHub lo marca y avisa por mail) y sigue valiendo el último cargado. En un repo público, GitHub pausa las tareas programadas tras 60 días sin actividad. Correrlo de más no duplica nada (un feriado vuelve a traer la del último día hábil, que ya estaba).
 
+## Respaldo diario
+
+Todos los días a las 6 de Argentina, GitHub Actions (`.github/workflows/respaldo.yml`) guarda los datos de la base, cifrados con el secret `RESPALDO_CLAVE`, como artefacto por 30 días. Cómo ponerlo en marcha y cómo restaurarlo: [docs/respaldo.md](../docs/respaldo.md).
+
 ## Cómo usa la base el backend
 
 El backend se conecta con el rol `micampo_app` (no puede saltear RLS ni borrar cargas). Cada operación abre una transacción y fija el contexto; al terminar, el contexto desaparece solo:

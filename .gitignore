@@ -28,3 +28,8 @@ Thumbs.db
 
 # Audios de prueba (datos personales, nunca al repo)
 audios_prueba/
+
+# Respaldos de la base (datos personales, nunca al repo; ver docs/respaldo.md)
+*.dump
+*.dump.gpg
+restaurar.sql
