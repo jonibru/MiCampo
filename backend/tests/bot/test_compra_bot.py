@@ -334,3 +334,21 @@ def test_no_usa_productos_de_otro_establecimiento(worker, canal, admin, pool, en
     modelo.extracciones[texto] = extraccion(item("zqajeno", cantidad=10, unidad="l", categoria="herbicida"))
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
     assert "producto nuevo: herbicida, en litros" in r.texto            # el ajeno no aparece: se crea en este
+
+
+# Deshacer (RB-10, HU-03) -------------------------------------------------------------------------------------------
+
+def test_hu03_deshacer_una_compra_le_saca_el_stock(worker, canal, admin, enviar, est):
+    """La compra también se deshace por WhatsApp: muestra cuál es, la anula con el Sí y el stock vuelve (RF-13)."""
+    tel = est["tel_dueno"]
+    conversar(worker, canal, enviar, tel, GLIFO, "Sí")
+    assert stock_y_promedio(admin, est["glifo"])[0] == 200
+    pregunta = conversar(worker, canal, enviar, tel, "deshacer")
+    assert pregunta.texto.startswith("Tu última carga fue:\nCompra")
+    assert pregunta.texto.endswith("¿La anulo?")
+    assert pregunta.opciones == ["Sí", "Cancelar"]
+    conversar(worker, canal, enviar, tel, "Sí")
+    assert canal.ultimo().texto.startswith("Listo, anulé la compra")
+    assert compras(admin, est) == [] and stock_y_promedio(admin, est["glifo"])[0] == 0
+    assert admin.execute("select anulada_por, motivo_anulacion from compra where establecimiento_id = %s",
+                         (est["est"],)).fetchall() == [(est["dueno"], "Deshecha por WhatsApp")]
