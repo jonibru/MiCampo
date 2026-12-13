@@ -36,6 +36,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 - Registrar el costo de la transcripción por mensaje. Tests con un transcriptor falso; un test real opcional que se saltea sin clave.
 
 ### 5. Términos y condiciones por el bot
+- **Postergado (decisión del 12/12/2026, más tarde):** por ahora no se hace. El equipo informa a las personas del piloto por mensaje y las da de alta directamente. Plazo de retención de audios propuesto: **30 días, a confirmar**. Lo de abajo queda para cuando se retome.
 - Decisión del 12/12/2026: **el bot los pide en el primer mensaje**. Manda un texto breve (uso del servicio, que es una prueba, y consentimiento para guardar los audios con su plazo de retención) y espera "Acepto". Hasta entonces no procesa nada ni llama al modelo. Queda registrado quién aceptó, cuándo y qué versión del texto.
 - **Consultar antes:** el diseño (RF-23) pone la aceptación en el alta del dueño en el panel. Esto la adelanta al bot para el piloto. Registrarlo como decisión en el Google Doc.
 - Necesita una migración nueva (no editar las mergeadas) con sus tests.
@@ -43,6 +44,20 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 
 ### 6. Precios de referencia aproximados
 - Cargar en La Victoria valores aproximados para pulverización con mosquito, siembra, carpidor y las demás labores del piloto, usando las operaciones del sistema (no SQL directo sobre las tablas). Marcarlos como aproximados para revisarlos después.
+- **Hecho el 12/12/2026** con `cargar_valores` como dueño de La Victoria (rol `micampo_app`), vigentes desde el 12/12/2026. **Son aproximados y hay que revisarlos con el dueño**; no salen de una tarifa publicada. La tabla no tiene un campo para marcarlos, así que quedan anotados acá. Para cambiarlos se carga un valor nuevo desde el panel y el anterior queda registrado.
+
+| Labor | Valor aproximado |
+|---|---|
+| Siembra | US$ 60/ha |
+| Pulverización con mosquito | US$ 9/ha |
+| Pulverización con dron | US$ 14/ha |
+| Pulverización con avión | US$ 12/ha |
+| Fertilización | US$ 10/ha |
+| Carpidor | US$ 25/ha |
+| Disco | US$ 35/ha |
+| Rastra cadena | US$ 15/ha |
+| Rolo picador | US$ 22/ha |
+| Pago por día de un temporal (carpida manual, otra) | $ 40.000 (US$ 24,55 al cambio de 1.629) |
 
 ### 7. Respaldo diario cifrado
 - Workflow de GitHub Actions diario: `pg_dump` con `DATABASE_ADMIN_URL`, **cifrado** con una clave guardada como secret (`RESPALDO_CLAVE`) y subido como artefacto con retención de 30 días. **El repo es público:** nunca subir el respaldo sin cifrar ni mostrarlo en los logs.
