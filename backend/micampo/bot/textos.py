@@ -19,6 +19,10 @@ NO_ENTENDI = "No te entendí. Respondé Sí, Corregir o Cancelar."
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
 ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
+EN_PAUSA = ("El bot está en pausa por un rato y no estoy cargando nada. Tus mensajes quedan guardados; cuando "
+            "vuelva, mandá de nuevo lo que quieras cargar.")
+LIMITE_DIARIO = ("Llegaste al límite de {n} mensajes de hoy. Mañana seguimos; lo que mandes hasta entonces no lo "
+                 "voy a cargar.")
 VARIAS_EN_COLA = "Tengo {n} cargas tuyas. La primera:"
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
