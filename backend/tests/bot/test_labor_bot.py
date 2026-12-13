@@ -226,6 +226,37 @@ def test_rb26_varias_concentraciones_lista_numerada_con_precio(worker, canal, ad
     assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto       # la elección se ve en la confirmación
 
 
+@pytest.mark.parametrize("respuesta", ["Dos.", "la segunda", "Glifosato 66%", "Glifosato, 66 por ciento.",
+                                       "el 66"])
+def test_rb26_se_elige_con_el_numero_en_palabras_o_el_nombre(worker, canal, pool, enviar, est, modelo, respuesta):
+    """Desde un audio la respuesta llega como «Dos.» o con el nombre: no puede quedar trabada en la lista."""
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
+    llamadas = len(modelo.llamadas)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], respuesta)
+    assert len(modelo.llamadas) == llamadas                       # reglas fijas, sin el modelo
+    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto
+
+
+def test_rb26_el_nombre_que_entiende_el_modelo_elige_la_opcion_y_no_suma_otro_insumo(
+        worker, canal, admin, pool, enviar, est, modelo):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
+    texto = "ese que compramos la semana pasada, el sesenta y seis"
+    modelo.extracciones[texto] = extraccion(insumos=[{"producto": "Glifosato 66%", "dosis_ha": None,
+                                                      "cantidad": None, "unidad": None}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto
+    assert r.texto.count("\n- ") == 1                             # un solo insumo
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert admin.execute("select count(*) from labor_insumo i join labor l on l.id = i.labor_id "
+                         "where l.establecimiento_id = %s", (est["est"],)).fetchone()[0] == 1
+
+
 def test_rb26_el_encargado_sin_costos_ve_la_lista_sin_precios(worker, canal, admin, pool, enviar, est):
     with como(pool, est) as conn:
         prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",

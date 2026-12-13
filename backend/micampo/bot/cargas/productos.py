@@ -11,7 +11,7 @@ Mientras se elige: "opciones" y "ofrecer_nuevo".
 """
 import re
 
-from micampo.bot.cargas.comun import a_texto, elegido, fmt_numero
+from micampo.bot.cargas.comun import a_texto, elegido, elegido_por_nombre, fmt_numero
 from micampo.bot.textos import normalizar
 from micampo.operaciones.productos import RESULTADOS, buscar_productos
 
@@ -74,12 +74,28 @@ def resolver(conn, item: dict, nuevo) -> bool:
     return False
 
 
+def elegir_entre_opciones(items: list[dict], dicho: str) -> dict | None:
+    """Un producto que el modelo entendió en la respuesta a «¿cuál?» es la elección de esa lista, no otro producto
+    más. Devuelve el ítem elegido, si lo hay."""
+    for item in items:
+        opciones = item.get("opciones") or []
+        k = elegido_por_nombre(dicho, [o["nombre"] for o in opciones]) if opciones else None
+        if k is not None:
+            elegir_producto(item, opciones[k])
+            return item
+    return None
+
+
 def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
     """La respuesta a la pregunta por un producto: el número de la lista (que=None), la categoría o la unidad del
     producto nuevo. Devuelve True si la tomó."""
     if que is None:
         opciones = item.get("opciones") or []
         k = elegido(texto, len(opciones) + (1 if item.get("ofrecer_nuevo") else 0))
+        if k is None and item.get("ofrecer_nuevo") and re.match(r"ningun[oa]?\b", normalizar(texto)):
+            k = len(opciones)
+        if k is None:
+            k = elegido_por_nombre(texto, [o["nombre"] for o in opciones])
         if k is None:
             return False
         if k == len(opciones):                                # "Ninguno, crearlo nuevo" (RB-28)

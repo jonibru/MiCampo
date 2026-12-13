@@ -61,13 +61,46 @@ def si_o_no(texto: str) -> bool | None:
     return {"si": True, "no": False}.get(accion)
 
 
+_NUMEROS = {palabra: n for n, palabras in enumerate((
+    "uno una primero primera", "dos segundo segunda", "tres tercero tercera", "cuatro cuarto cuarta",
+    "cinco quinto quinta", "seis sexto sexta", "siete septimo septima", "ocho octavo octava",
+    "nueve noveno novena", "diez decimo decima"), 1) for palabra in palabras.split()}
+_ANTES_DEL_NUMERO = {"el", "la", "opcion", "numero", "nro", "n"}
+# Palabras que no distinguen una opción de otra ("el de 66", "glifosato 66 por ciento").
+_RELLENO = {"el", "la", "los", "las", "lo", "de", "del", "un", "una", "ese", "esa", "este", "esta", "que", "por",
+            "ciento", "con", "y", "a", "al", "en", "eh", "es", "era", "fue", "opcion", "numero"}
+
+
 def elegido(texto: str, cantidad: int) -> int | None:
-    """La opción elegida de una lista numerada (1 a `cantidad`), si la respuesta es solo el número. Base 0."""
-    m = re.fullmatch(r"(?:el|la|opcion|numero|n)?\s*(\d{1,2})", normalizar(texto))
-    if not m:
+    """La opción elegida de una lista numerada (1 a `cantidad`), si la respuesta es solo el número, en cifras o en
+    palabras ("2", "dos", "la segunda": desde un audio llega como «Dos.»). Base 0."""
+    palabras = normalizar(texto).split()
+    while len(palabras) > 1 and palabras[0] in _ANTES_DEL_NUMERO:
+        palabras = palabras[1:]
+    if len(palabras) != 1:
         return None
-    n = int(m.group(1))
-    return n - 1 if 1 <= n <= cantidad else None
+    p = palabras[0]
+    n = int(p) if p.isdigit() and len(p) <= 2 else _NUMEROS.get(p)
+    return n - 1 if n is not None and 1 <= n <= cantidad else None
+
+
+def _palabras(texto: str) -> set[str]:
+    return set(normalizar(texto).split())
+
+
+def elegido_por_nombre(texto: str, nombres: list[str]) -> int | None:
+    """La opción que la persona nombra en vez de decir el número ("Glifosato 66%", "el 66"). Solo si es una sola:
+    primero la opción cuyo nombre entero está en lo dicho; si no, la única que contiene todo lo que distingue lo
+    dicho. Base 0."""
+    dichas = _palabras(texto)
+    if not dichas:
+        return None
+    enteras = [k for k, n in enumerate(nombres) if _palabras(n) and _palabras(n) <= dichas]
+    if enteras:
+        return enteras[0] if len(enteras) == 1 else None
+    clave = dichas - _RELLENO
+    contienen = [k for k, n in enumerate(nombres) if clave and clave <= _palabras(n)]
+    return contienen[0] if len(contienen) == 1 else None
 
 
 def fmt_numero(valor, decimales: int = 2) -> str:
