@@ -1,11 +1,13 @@
 """Funciones auxiliares de los tests de base de datos."""
-import uuid
+import secrets
 
 import pytest
 
 
 def nuevo_telefono() -> str:
-    return "+54911" + str(uuid.uuid4().int)[:8]
+    # 10 dígitos parejos (15 en total, el máximo de la base): con los primeros dígitos de un uuid casi siempre
+    # empezaban con 1, 2 o 3 y, con miles de usuarios por corrida, se repetía alguno.
+    return f"+54911{secrets.randbelow(10**10):010d}"
 
 
 def crear_establecimiento(admin, nombre="Establecimiento de prueba"):
