@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import time
 import uuid
 
 import pytest
@@ -24,7 +25,7 @@ def cliente(pool, canal, modelo):
 def webhook_de_texto(telefono, texto, id_canal):
     return {"object": "whatsapp_business_account", "entry": [{"id": "1", "changes": [{"field": "messages", "value": {
         "messaging_product": "whatsapp",
-        "messages": [{"from": telefono.removeprefix("+"), "id": id_canal, "timestamp": "1796300000", "type": "text",
+        "messages": [{"from": telefono.removeprefix("+"), "id": id_canal, "timestamp": str(int(time.time())), "type": "text",
                       "text": {"body": texto}}]}}]}]}
 
 

@@ -128,6 +128,7 @@ def _mismo_insumo(insumo: dict, dicho: str) -> bool:
 
 class Labor:
     tipo = "labor"
+    tabla = "labor"
     nombre = "la labor"
     titulo = "labor"
     ejemplo_correccion = "«fueron 40 ha», «era el lote 5», «2 litros de glifosato» o «fue ayer»"
@@ -314,6 +315,9 @@ class Labor:
         preparado = self._preparar(datos, hoy, self._crear_nuevos(conn, datos))
         self._cerrar_si_hace_falta(conn, datos, hoy)
         return op.guardar_labor(conn, preparado).labor.id
+
+    def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
+        op.anular_labor(conn, registro_id, motivo)
 
     def resumen(self, datos: dict) -> str:
         que = datos.get("tipo_nombre") or datos.get("tipo") or "labor sin definir"
