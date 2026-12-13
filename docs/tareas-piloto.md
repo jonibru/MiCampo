@@ -62,6 +62,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 ### 7. Respaldo diario cifrado
 - Workflow de GitHub Actions diario: `pg_dump` con `DATABASE_ADMIN_URL`, **cifrado** con una clave guardada como secret (`RESPALDO_CLAVE`) y subido como artefacto con retención de 30 días. **El repo es público:** nunca subir el respaldo sin cifrar ni mostrarlo en los logs.
 - Documentar cómo restaurarlo y probarlo una vez.
+- **Hecho el 12/12/2026:** workflow `respaldo.yml` y guía en `docs/respaldo.md`, probado restaurando un respaldo real de la nube en una base local (sin diferencias). Falta cargar el secret `RESPALDO_CLAVE` y mergearlo a `main`.
 
 ## Para después (decidido el 12/12)
 - Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.
