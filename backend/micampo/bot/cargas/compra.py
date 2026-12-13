@@ -138,7 +138,8 @@ class Compra:
             if not e.get("producto"):
                 continue
             nuevo = _item(e)
-            actual = next((i for i in n["items"] if _mismo(i, e["producto"])), None)
+            actual = next((i for i in n["items"] if _mismo(i, e["producto"])), None) \
+                or prod_bot.elegir_entre_opciones(n["items"], e["producto"])
             if actual is None:
                 n["items"].append(nuevo)
                 continue

@@ -42,7 +42,8 @@ import psycopg
 
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import a_decimal, a_texto, elegido, fmt_numero, fmt_plata, numero_suelto, si_o_no
+from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
+                                    numero_suelto, si_o_no)
 from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -85,6 +86,7 @@ def _uuid(valor) -> UUID | None:
 def _norm_lote(texto: str) -> str:
     t = normalizar(texto)
     t = re.sub(r"^(?:el |la )?(?:lote|lt|potrero)\b\s*(?:n|nro|numero|no)?\s*", "", t)
+    t = re.sub(r"^(?:(?:de|del|el|la|los|las)\s+)+", "", t)          # «el lote del molino»
     return t.strip()
 
 
@@ -194,7 +196,8 @@ class Labor:
             if not e.get("producto"):
                 continue
             nuevo = _insumo(e)
-            actual = next((i for i in n["insumos"] if _mismo_insumo(i, e["producto"])), None)
+            actual = next((i for i in n["insumos"] if _mismo_insumo(i, e["producto"])), None) \
+                or prod_bot.elegir_entre_opciones(n["insumos"], e["producto"])
             if actual is None:
                 n["insumos"].append(nuevo)
                 continue
@@ -218,6 +221,8 @@ class Labor:
         n = copy.deepcopy(datos)
         if campo == "lote" and datos.get("opciones_lote"):
             k = elegido(texto, len(datos["opciones_lote"]))
+            if k is None:
+                k = elegido_por_nombre(texto, [o["nombre"] for o in datos["opciones_lote"]])
             if k is None:
                 return None
             n.update(lote_id=datos["opciones_lote"][k]["id"], opciones_lote=None, cerrar_lote=None)

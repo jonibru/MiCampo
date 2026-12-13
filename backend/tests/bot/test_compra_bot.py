@@ -352,3 +352,14 @@ def test_hu03_deshacer_una_compra_le_saca_el_stock(worker, canal, admin, enviar,
     assert compras(admin, est) == [] and stock_y_promedio(admin, est["glifo"])[0] == 0
     assert admin.execute("select anulada_por, motivo_anulacion from compra where establecimiento_id = %s",
                          (est["est"],)).fetchall() == [(est["dueno"], "Deshecha por WhatsApp")]
+
+
+@pytest.mark.parametrize("respuesta", ["Dos.", "Glifosato 66%", "el 66"])
+def test_rb26_en_la_compra_se_elige_con_el_numero_en_palabras_o_el_nombre(worker, canal, pool, enviar, est, modelo,
+                                                                          respuesta):
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    assert "¿cuál?" in conversar(worker, canal, enviar, est["tel_dueno"], GLIFO).texto
+    r = conversar(worker, canal, enviar, est["tel_dueno"], respuesta)
+    assert r.texto.startswith("Compra: 200 l de Glifosato 66% el jueves 3/12/2026.")
