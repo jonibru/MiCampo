@@ -1,0 +1,161 @@
+"""Audios transcriptos por el bot (RB-03, RB-04, RB-25, RNF-12, HU-09, RNF-16).
+
+El audio se baja, se guarda, se transcribe con los nombres del establecimiento como palabras clave y sigue el mismo
+camino que un texto. La transcripción y su costo quedan en el mensaje.
+"""
+from decimal import Decimal
+
+import pytest
+from db.helpers import crear_establecimiento
+from micampo.bot import textos
+from micampo.bot.modelo import Uso
+from micampo.bot.worker import Worker
+
+
+class TranscriptorFalso:
+    version = "falso-stt"
+
+    def __init__(self, textos_por_media: dict[str, str], falla: Exception | None = None):
+        self.textos = textos_por_media
+        self.falla = falla
+        self.llamadas: list[tuple[bytes, str, list[str]]] = []
+
+    def transcribir(self, audio, tipo_mime, palabras_clave=None):
+        self.llamadas.append((audio, tipo_mime, list(palabras_clave or [])))
+        if self.falla:
+            raise self.falla
+        media = audio.decode().removeprefix("audio-")
+        return self.textos.get(media, ""), Uso("elevenlabs", "falso-stt", 0, 0, Decimal("0.000150"), 7)
+
+
+class AlmacenFalso:
+    def __init__(self):
+        self.guardados = {}
+
+    def guardar(self, ruta, datos, tipo_mime):
+        self.guardados[ruta] = datos
+
+    def url_temporal(self, ruta, segundos=600):
+        return ruta
+
+
+@pytest.fixture
+def est(admin):
+    datos = crear_establecimiento(admin, "Bot transcripción")
+    datos["tel"] = admin.execute("select telefono_whatsapp from usuario where id = %s", (datos["dueno"],)).fetchone()[0]
+    return datos
+
+
+@pytest.fixture
+def bajados(canal):
+    lista = []
+
+    def descargar_media(media_id):
+        lista.append(media_id)
+        return f"audio-{media_id}".encode(), "audio/ogg; codecs=opus"
+
+    canal.descargar_media = descargar_media
+    return lista
+
+
+def armar(pool, canal, modelo, reloj, textos_por_media, **kw):
+    transcriptor = TranscriptorFalso(textos_por_media, **kw)
+    almacen = AlmacenFalso()
+    return Worker(pool, canal, modelo, reloj, almacen, transcriptor), transcriptor, almacen
+
+
+def fila(admin, m):
+    return admin.execute("select estado, transcripcion, ruta_audio is not null, version_modelos, costo_usd "
+                         "from mensaje_bot where id = %s", (m,)).fetchone()
+
+
+def test_rb04_un_audio_se_transcribe_y_sigue_como_un_texto(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    worker, transcriptor, almacen = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
+    m = enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    assert canal.ultimo().texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo?"   # RB-25: "ayer" del audio
+    assert bajados == ["m1"]                                    # se baja una sola vez para guardar y transcribir
+    assert len(almacen.guardados) == 1
+    estado, transcripcion, guardado, version, costo = fila(admin, m)
+    assert (estado, transcripcion, guardado, version) == ("esperando_confirmacion", "ayer llovieron 23 mm", True,
+                                                          "falso-1+falso-stt")
+    assert costo > Decimal("0.000150")                          # transcripción más modelo (RNF-12)
+    # HU-09: la línea de tiempo muestra audio, transcripción y borrador.
+    pasos = admin.execute("select paso, detalle from evento_bot where mensaje_id = %s order by creado_en",
+                          (m,)).fetchall()
+    assert [p for p, _ in pasos][:4] == ["recibido", "audio_descargado", "transcripto", "borrador"]
+    detalle = dict(pasos)["transcripto"]
+    assert detalle["texto"] == "ayer llovieron 23 mm" and detalle["costo_usd"] == "0.000150"
+
+    enviar(est["tel"], "Sí")
+    worker.procesar_todo()
+    assert admin.execute("select mensaje_id from lluvia where establecimiento_id = %s",
+                         (est["est"],)).fetchone()[0] == m
+
+
+def test_el_si_tambien_puede_ser_un_audio(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": "hoy cayeron 10 mm", "si": "Sí."})
+    enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    reloj.avanzar(minutes=1)
+    enviar(est["tel"], tipo="audio", media_id="si", enviado_en=reloj())
+    worker.procesar_todo()
+    assert canal.ultimo().texto.startswith("Listo, cargué la lluvia: 10 mm")
+
+
+def test_palabras_clave_del_establecimiento_y_de_ningun_otro(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    otro = crear_establecimiento(admin, "Otro")
+    admin.execute("update lote set nombre = 'Lote ajeno zq' where id = %s", (otro["lote"],))
+    admin.execute("insert into producto (establecimiento_id, nombre, categoria, unidad, creado_por) "
+                  "values (%s, 'Zqherbicida', 'herbicida', 'l', %s)", (est["est"], est["dueno"]))
+    admin.execute("update campo set nombre = 'Campo archivado zq', archivado = true where id = %s", (est["campo"],))
+    nuevo_campo = admin.execute("insert into campo (establecimiento_id, nombre) values (%s, 'La Loma') returning id",
+                                (est["est"],)).fetchone()[0]
+    admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) values (%s, %s, 'El Bajo', 30)",
+                  (est["est"], nuevo_campo))
+    worker, transcriptor, _ = armar(pool, canal, modelo, reloj, {"m1": "hola"})
+    enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    claves = transcriptor.llamadas[0][2]
+    assert {"La Loma", "El Bajo", "Zqherbicida"} <= set(claves)
+    assert "Lote ajeno zq" not in claves and "Campo archivado zq" not in claves
+
+
+def test_un_audio_sin_palabras_no_llama_al_modelo(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": ""})
+    m = enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    assert canal.ultimo().texto == textos.AUDIO_SIN_TEXTO
+    assert modelo.llamadas == []
+    assert fila(admin, m)[:2] == ("rechazado", None)
+
+
+def test_si_falla_la_transcripcion_avisa_y_no_carga_nada(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    worker, _, almacen = armar(pool, canal, modelo, reloj, {}, falla=RuntimeError("ElevenLabs respondió HTTP 500"))
+    m = enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    assert canal.ultimo().texto == textos.ERROR
+    assert fila(admin, m)[0] == "error"
+    assert len(almacen.guardados) == 1                          # el audio quedó guardado igual (RB-03)
+
+
+def test_un_audio_en_espera_no_se_transcribe_dos_veces(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    """HU-22: dos audios grabados sin señal llegan juntos; el segundo espera y después usa su transcripción."""
+    worker, transcriptor, _ = armar(pool, canal, modelo, reloj, {"a1": "ayer llovieron 20 mm",
+                                                                 "a2": "hoy llovieron 5 mm"})
+    momento = reloj()
+    enviar(est["tel"], tipo="audio", media_id="a1", enviado_en=momento)
+    a2 = enviar(est["tel"], tipo="audio", media_id="a2", enviado_en=momento)
+    worker.procesar_todo()
+    assert fila(admin, a2)[:2] == ("en_espera", "hoy llovieron 5 mm")
+    reloj.avanzar(minutes=1)
+    enviar(est["tel"], "Sí", enviado_en=reloj())
+    worker.procesar_todo()
+    assert canal.ultimo().texto == "Lluvia: 5 mm el jueves 3/12/2026.\n¿La cargo?"
+    assert [media.decode() for media, _, _ in transcriptor.llamadas] == ["audio-a1", "audio-a2"]
+
+
+def test_sin_transcriptor_sigue_avisando_que_no_escucha_audios(worker, canal, admin, enviar, est, bajados):
+    enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    assert canal.ultimo().texto == textos.AUDIO_NO_DISPONIBLE

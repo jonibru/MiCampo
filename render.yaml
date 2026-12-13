@@ -43,6 +43,9 @@ services:
         sync: false
       - key: BOT_AUDIOS_PASSWORD
         sync: false
+      # Transcripción de audios (RB-04). Sin la clave, el bot contesta que todavía no escucha audios.
+      - key: ELEVENLABS_API_KEY
+        sync: false
       - key: WHATSAPP_API_VERSION
         value: v23.0
       - key: BOT_WORKER

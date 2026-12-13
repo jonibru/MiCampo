@@ -51,6 +51,12 @@ where email = 'bot-audios@micampo.app';
 
 Si la contraseña se filtra, alcanza con cambiarla en Supabase y en Render: lo más que permite es subir o escuchar audios de esa carpeta.
 
+### Transcripción (RB-04)
+
+Con `ELEVENLABS_API_KEY` en el entorno (Render o `.env`, nunca en el código), cada audio se baja una vez, se guarda y se transcribe con ElevenLabs Scribe v3 (`micampo/bot/transcripcion_elevenlabs.py`, detrás de la interfaz `Transcriptor` de `micampo/bot/modelo.py`). Se le pasan como palabras clave los nombres de los campos, lotes y productos del establecimiento. La transcripción queda en `mensaje_bot.transcripcion`, el paso `transcripto` en la línea de tiempo (con el texto y el costo) y el mensaje sigue el mismo camino que un texto, también para responder "Sí" por audio. El costo de la transcripción se suma al del mensaje (`costo_usd`) y `version_modelos` lleva los dos modelos. Un audio que vuelve a la cola usa la transcripción guardada: no se paga dos veces. Sin la clave, el bot sigue contestando que todavía no escucha audios.
+
+Test real opcional: `ELEVENLABS_API_KEY=... ELEVENLABS_AUDIO_PRUEBA=ruta/a/un/audio.ogg pytest tests/unit/test_transcripcion_elevenlabs.py`. Sin las dos variables, se saltea.
+
 ## Correr el servicio
 
 Con las variables de `.env` (ver `Config` en `micampo/config.py`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y `ANTHROPIC_API_KEY`. Opcionales: `WHATSAPP_API_VERSION` (por defecto `v23.0`) y `BOT_WORKER=0` para levantar la API sin el worker.

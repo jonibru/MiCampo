@@ -20,7 +20,7 @@ from psycopg_pool import ConnectionPool
 
 from micampo.bot.audios import Almacen
 from micampo.bot.canal import Canal
-from micampo.bot.modelo import ModeloLenguaje
+from micampo.bot.modelo import ModeloLenguaje, Transcriptor
 from micampo.bot.whatsapp import parsear_webhook, verificar_firma
 from micampo.bot.worker import Worker
 from micampo.db import transaccion
@@ -34,11 +34,11 @@ log = logging.getLogger(__name__)
 def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secreto_app: str, verify_token: str,
               con_worker: bool = True, verificador: VerificadorTokens | None = None,
               origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora,
-              almacen: Almacen | None = None) -> FastAPI:
+              almacen: Almacen | None = None, transcriptor: Transcriptor | None = None) -> FastAPI:
     """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
     el mismo origen."""
     aviso, parar = threading.Event(), threading.Event()
-    worker = Worker(pool, canal, modelo, reloj, almacen)
+    worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor)
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
@@ -106,6 +106,7 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
 def crear_app_desde_entorno() -> FastAPI:
     from micampo.bot.audios import AlmacenSupabase
     from micampo.bot.modelo_claude import ModeloClaude
+    from micampo.bot.transcripcion_elevenlabs import TranscriptorElevenLabs
     from micampo.bot.whatsapp import CanalWhatsApp
     from micampo.config import Config, cargar_env_local
     from micampo.db import crear_pool
@@ -120,6 +121,9 @@ def crear_app_desde_entorno() -> FastAPI:
     else:
         log.warning("los audios del bot no se guardan: faltan SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, "
                     "BOT_AUDIOS_EMAIL o BOT_AUDIOS_PASSWORD")
+    transcriptor = TranscriptorElevenLabs(config.elevenlabs_api_key) if config.elevenlabs_api_key else None
+    if transcriptor is None:
+        log.warning("los audios no se transcriben: falta ELEVENLABS_API_KEY")
     return crear_app(
         pool=crear_pool(config.database_url),
         canal=CanalWhatsApp(config.whatsapp_token, config.whatsapp_phone_number_id, config.whatsapp_api_version),
@@ -130,5 +134,6 @@ def crear_app_desde_entorno() -> FastAPI:
         verificador=VerificadorTokens(config.supabase_url, config.supabase_jwt_secret),
         origenes_panel=config.origenes_panel,
         almacen=almacen,
+        transcriptor=transcriptor,
     )
 

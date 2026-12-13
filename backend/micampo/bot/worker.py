@@ -7,6 +7,8 @@
 - Un borrador en confirmación por vez por persona. Lo que llega mientras tanto y no es la respuesta queda en espera
   y se confirma después, en el orden en que se mandó (RB-22). La pregunta vence a los 30 minutos (RB-22).
 - El estado vive en mensaje_bot (estado y borrador) y cada paso queda en evento_bot (HU-09).
+- Audios (RB-03, RB-04): con transcriptor, el audio se baja, se guarda, se transcribe una sola vez (queda en
+  mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
 
@@ -42,7 +44,7 @@ from micampo.bot.cargas import TipoCarga
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.labor import Labor
 from micampo.bot.cargas.lluvia import Lluvia
-from micampo.bot.modelo import ModeloLenguaje, Uso
+from micampo.bot.modelo import ModeloLenguaje, Transcriptor, Uso
 from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
@@ -73,12 +75,14 @@ class Contexto:
 
 class Worker:
     def __init__(self, pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje,
-                 reloj: Callable[[], datetime] = ahora, almacen: Almacen | None = None):
+                 reloj: Callable[[], datetime] = ahora, almacen: Almacen | None = None,
+                 transcriptor: Transcriptor | None = None):
         self.pool = pool
         self.canal = canal
         self.modelo = modelo
         self.reloj = reloj
         self.almacen = almacen      # sin almacén configurado, los audios no se guardan (se avisa al arrancar)
+        self.transcriptor = transcriptor   # sin transcriptor, el bot contesta que todavía no escucha audios
 
     # Cola --------------------------------------------------------------------------------------------------------
 
@@ -139,6 +143,8 @@ class Worker:
             self._cerrar_sin_contexto(m, "rechazado", textos.SIN_ESTABLECIMIENTO, "sin establecimiento activo")
             return
         c = Contexto(m, m["usuario_id"], m["establecimiento_id"])
+        if m["tipo"] == "audio" and self.transcriptor is not None and not self._transcribir(c):
+            return
         pendiente = self._pendiente(c)
         if pendiente is not None and self._vencido(pendiente):
             salida = self._vencer(c, pendiente)
@@ -155,7 +161,7 @@ class Worker:
 
     def _mensaje_nuevo(self, c: Contexto) -> None:
         m = c.mensaje
-        if m["tipo"] == "audio":
+        if m["tipo"] == "audio" and m.get("texto") is None:
             self._guardar_audio(c)
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
             return
@@ -240,7 +246,7 @@ class Worker:
             with self._tx(c, m["id"]) as conn:
                 self._guardar(conn, c, m["id"], "en_espera")
             return
-        if m["tipo"] == "audio":
+        if m["tipo"] == "audio" and m.get("texto") is None:
             self._guardar_audio(c)
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
             return
@@ -422,7 +428,47 @@ class Worker:
 
     # Base y canal ------------------------------------------------------------------------------------------------
 
-    def _guardar_audio(self, c: Contexto) -> None:
+    def _transcribir(self, c: Contexto) -> bool:
+        """RB-04: baja el audio, lo guarda (RB-03) y lo transcribe con los nombres del establecimiento como palabras
+        clave. La transcripción queda en el mensaje y el mensaje sigue como un texto. Un audio que vuelve a la cola
+        (en espera) usa la transcripción guardada: no se paga dos veces. Devuelve False si no hay nada que procesar."""
+        m = c.mensaje
+        if m.get("transcripcion"):
+            m["texto"] = m["transcripcion"]
+            return True
+        datos, tipo = self.canal.descargar_media(m["media_id"])
+        self._guardar_audio(c, datos, tipo)
+        with self._tx(c, m["id"]) as conn:
+            claves = self._palabras_clave(conn)
+        inicio = time.monotonic()
+        texto, uso = self.transcriptor.transcribir(datos, tipo, claves)
+        c.uso = c.uso.sumar(uso)            # el costo de la transcripción va en el del mensaje (RNF-12)
+        with self._tx(c, m["id"]) as conn:
+            self._evento(c, m["id"], "transcripto",
+                         {"texto": texto, "proveedor": uso.proveedor, "version": self.transcriptor.version,
+                          "costo_usd": str(uso.costo_usd), "palabras_clave": len(claves)}, inicio, conn=conn)
+            if texto:
+                conn.execute("select app.actualizar_mensaje(%s, p_transcripcion => %s)", (m["id"], texto))
+        if not texto:
+            self._cerrar(c, "rechazado", Salida([textos.AUDIO_SIN_TEXTO]), error="audio sin palabras")
+            return False
+        m["transcripcion"] = m["texto"] = texto
+        return True
+
+    @staticmethod
+    def _palabras_clave(conn) -> list[str]:
+        """Los nombres que más se equivocan al transcribir: campos y lotes en uso y productos activos."""
+        filas = conn.execute(
+            "select nombre from campo where establecimiento_id = app.establecimiento_id() and not archivado "
+            "union all "
+            "select l.nombre from lote l join campo c on c.id = l.campo_id "
+            "where l.establecimiento_id = app.establecimiento_id() and not c.archivado "
+            "union all "
+            "(select nombre from producto where establecimiento_id = app.establecimiento_id() and activo "
+            " order by creado_en desc)").fetchall()
+        return [f[0] for f in filas]
+
+    def _guardar_audio(self, c: Contexto, datos: bytes | None = None, tipo: str | None = None) -> None:
         """Baja el audio de WhatsApp y lo guarda en la carpeta privada (RB-03): el id de Meta vence a los pocos
         días y el audio original tiene que quedar para revisarlo después (HU-09, RF-38). Si falla, queda en la
         línea de tiempo y el mensaje sigue su curso: no se le hace esperar a la persona por esto."""
@@ -431,7 +477,8 @@ class Worker:
             return
         inicio = time.monotonic()
         try:
-            datos, tipo = self.canal.descargar_media(m["media_id"])
+            if datos is None:
+                datos, tipo = self.canal.descargar_media(m["media_id"])
             ruta = ruta_audio(c.establecimiento, m["id"], m["enviado_en"], tipo)
             self.almacen.guardar(ruta, datos, tipo)
         except Exception as e:  # noqa: BLE001
@@ -467,7 +514,10 @@ class Worker:
                  correcciones: list | None = None, error: str | None = None) -> None:
         metricas = None
         if mensaje_id == c.mensaje["id"] and c.uso.modelo:
-            metricas = {"version_prompt": self.modelo.version_prompt, "version_modelos": self.modelo.version_modelos,
+            version = self.modelo.version_modelos
+            if c.mensaje["tipo"] == "audio" and self.transcriptor is not None:
+                version += f"+{self.transcriptor.version}"
+            metricas = {"version_prompt": self.modelo.version_prompt, "version_modelos": version,
                         "proveedor": c.uso.proveedor, "tokens_entrada": c.uso.tokens_entrada,
                         "tokens_salida": c.uso.tokens_salida, "costo_usd": str(c.uso.costo_usd),
                         "duracion_ms": c.uso.duracion_ms}

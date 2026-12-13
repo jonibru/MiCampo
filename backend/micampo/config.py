@@ -33,6 +33,7 @@ class Config:
     supabase_clave_publicable: str | None = None
     bot_audios_email: str | None = None
     bot_audios_password: str | None = None
+    elevenlabs_api_key: str | None = None
 
     @property
     def guarda_audios(self) -> bool:
@@ -65,4 +66,6 @@ class Config:
             supabase_clave_publicable=os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip() or None,
             bot_audios_email=os.environ.get("BOT_AUDIOS_EMAIL", "").strip() or None,
             bot_audios_password=os.environ.get("BOT_AUDIOS_PASSWORD", "").strip() or None,
+            # Transcripción de audios (RB-04). Sin la clave, el bot contesta que todavía no escucha audios.
+            elevenlabs_api_key=os.environ.get("ELEVENLABS_API_KEY", "").strip() or None,
         )
