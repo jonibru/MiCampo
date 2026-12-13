@@ -87,10 +87,13 @@ def test_un_periodo_sin_sentido_no_se_adivina(worker, canal, enviar, est):
     assert canal.ultimo().texto == consultas.NO_ENTENDI_PERIODO
 
 
-def test_la_consulta_cuenta_hasta_el_dia_en_que_se_mando(worker, canal, enviar, est, pool):
-    """Una lluvia cargada después (con fecha posterior al mensaje) no entra en "este mes" de ese mensaje."""
+def test_la_consulta_cuenta_hasta_el_dia_en_que_se_mando(worker, canal, enviar, est, pool, reloj):
+    """Una lluvia cargada después (con fecha posterior al mensaje) no entra en "este mes" de ese mensaje.
+
+    Mandado el 1/12 a las 23:50 y procesado el 2/12 (dentro de los 30 minutos de la regla de mensajes demorados)."""
     from datetime import datetime
     from micampo.fechas import ZONA
-    enviar(est["tel_dueno"], "¿cuánto llovió este mes?", enviado_en=datetime(2026, 12, 1, 20, 0, tzinfo=ZONA))
+    reloj.momento = datetime(2026, 12, 2, 0, 10, tzinfo=ZONA)
+    enviar(est["tel_dueno"], "¿cuánto llovió este mes?", enviado_en=datetime(2026, 12, 1, 23, 50, tzinfo=ZONA))
     worker.procesar_todo()
     assert canal.ultimo().texto == "Este mes (el 1/12) llovieron 12,5 mm en 1 día."

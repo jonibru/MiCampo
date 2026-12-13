@@ -18,7 +18,7 @@ API, operaciones del sistema y bot (Python, FastAPI).
 3. El sistema revisa el borrador con reglas fijas, pregunta lo que falta y pide confirmación con Sí, Corregir o Cancelar.
 4. Con el "Sí", la carga se ejecuta en una sola transacción, unida al mensaje (`mensaje_id`). Cada paso queda en `evento_bot`.
 
-Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
+Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que el bot toma más de 30 minutos después de enviado (por ejemplo, un reintento de Meta con el servicio dormido) no se procesa ni se contesta: queda como `rechazado` con el motivo (decisión del 8/12/2026). Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 
 Por ahora el bot carga por texto lluvias, labores y compras de gasoil (`micampo/bot/cargas/`), y responde cuánto llovió en un período (`micampo/bot/consultas.py`: el modelo elige la consulta y el período de una lista fija; las fechas y el total los calcula el sistema). Los audios se guardan (ver "Audios del bot") pero todavía no se transcriben: el bot contesta que por ahora no los escucha. Las compras de productos vienen después.
 

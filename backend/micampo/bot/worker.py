@@ -50,6 +50,10 @@ from micampo.fechas import ahora, fecha_local
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
+# Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
+# no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
+# WhatsApp al recibirlo (un mensaje escrito sin señal llega con la hora en que vuelve la conexión).
+EDAD_MAXIMA = timedelta(minutes=30)
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible()}
@@ -132,6 +136,9 @@ class Worker:
     # Flujo -------------------------------------------------------------------------------------------------------
 
     def _procesar(self, m: dict) -> None:
+        if self.reloj() - m["enviado_en"] > EDAD_MAXIMA:
+            self._descartar(m)
+            return
         if m["usuario_id"] is None:
             self._cerrar_sin_contexto(m, "rechazado", textos.NO_REGISTRADO, "número no registrado")
             return
@@ -497,6 +504,15 @@ class Worker:
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
             conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
         self._enviar_a(m["telefono"], Salida([texto]), m["id"], None)
+
+    def _descartar(self, m: dict) -> None:
+        """Mensaje demorado: queda registrado como rechazado, sin procesar y sin responder. Nada se guarda."""
+        minutos = int((self.reloj() - m["enviado_en"]).total_seconds() // 60)
+        log.info("mensaje %s de %s descartado: llegó %d minutos después de enviado", m["id"],
+                 enmascarar(m["telefono"]), minutos)
+        with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
+            conn.execute("select app.actualizar_mensaje(%s, 'rechazado', p_error => %s)",
+                         (m["id"], f"mensaje demorado: llegó {minutos} minutos después de enviado"))
 
     def _marcar_error(self, m: dict, e: Exception) -> None:
         try:
