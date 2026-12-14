@@ -4,7 +4,8 @@ import { ErrorApi } from "./api/cliente";
 import { Entrar } from "./pantallas/Entrar";
 import { Campos } from "./pantallas/Campos";
 import { Configurar } from "./pantallas/Configurar";
-import { Historial, Inicio } from "./pantallas/Inicio";
+import { Historial } from "./pantallas/Historial";
+import { Inicio } from "./pantallas/Inicio";
 import { Labores } from "./pantallas/Labores";
 import { CargarLabor } from "./pantallas/labores/CargarLabor";
 import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
@@ -85,7 +86,8 @@ function Marco() {
     <ProveedorCargaEnCurso>
     <div className="app">
       <main className="contenido">
-        <Outlet />
+        {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
+        <div key={pathname} className="pantalla-entra"><Outlet /></div>
       </main>
       <button type="button" className={`cargar${bajando ? " cargar--chico" : ""}`} aria-label="Cargar datos" onClick={() => setCargando(true)}>
         <Icono nombre="mas" />

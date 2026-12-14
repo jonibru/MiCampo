@@ -28,7 +28,7 @@ export function DetalleLabor() {
   // Una vez anulada, la labor ya no viene en la lista: se sigue mostrando lo que se vio, marcado como anulada.
   const [anulacion, setAnulacion] = useState<Anulacion | null>(null);
   const [pidiendo, setPidiendo] = useState(false);
-  const volver = { a: "/labores", texto: "Labores" };
+  const volver = { a: "/historial", texto: "Historial" };
 
   // Lo último que se vio de la labor: mientras se anula, la lista se vuelve a pedir y ya no la trae.
   const vista = useRef<Labor | null>(null);

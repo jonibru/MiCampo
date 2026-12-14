@@ -29,6 +29,12 @@
   --sombra-hoja: 0 2px 6px rgb(4 20 11 / 0.12), 0 12px 28px -14px rgb(4 20 11 / 0.35);
   --amarillo-oscuro: #e2bd3f; /* amarillo apretado o con el puntero encima */
   --curva: cubic-bezier(0.22, 1, 0.36, 1); /* salida rápida y suave */
+  /* "Luz de mañana" (elegido el 14/12/2026): degradé de verde oscuro arriba a verde medio abajo, con un resplandor
+     amarillo arriba a la derecha. El verde de abajo mantiene contraste AA con el texto blanco. */
+  --fondo-arriba: #1f5530;
+  --fondo-abajo: #3f8050;
+  --luz: rgb(240 206 90 / 0.35);
+  --hoja-abajo: #f7fbf5;
 
   /* Surcos por cultivo (Inicio y lotes) */
   --surco-soja: #2f7d36;
@@ -67,7 +73,14 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; font-size: var(--letra); line-height: 1.4; background: var(--fondo); caret-color: var(--verde); }
+body { margin: 0; font-size: var(--letra); line-height: 1.4; caret-color: var(--verde); } /* sin fondo propio: lo pinta el degradé de abajo */
+/* El degradé queda fijo detrás de todo (no se mueve al bajar), en una capa propia para no repintar al desplazarse. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(120% 60% at 85% -10%, var(--luz), transparent 60%),
+    linear-gradient(180deg, var(--fondo-arriba) 0%, var(--fondo) 45%, var(--fondo-abajo) 100%);
+}
 ::selection { background: var(--pastilla); color: var(--texto); }
 h1, h2 { text-wrap: balance; }
 ::placeholder { color: var(--texto-suave); font-weight: 500; opacity: 1; }
@@ -99,7 +112,7 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .titulo-seccion { color: var(--sobre-fondo); font-size: var(--letra-grande); font-weight: 800; margin: 1.75rem 0.25rem 0.75rem; }
 
 /* Hoja blanca: el contenido de cada pantalla va sobre una o varias */
-.hoja { background: var(--blanco); color: var(--texto); border-radius: var(--radio); padding: 1.125rem var(--espacio) var(--espacio); margin-bottom: var(--espacio); box-shadow: var(--sombra-hoja); }
+.hoja { background: linear-gradient(180deg, var(--blanco) 0%, var(--hoja-abajo) 100%); color: var(--texto); border-radius: var(--radio); padding: 1.125rem var(--espacio) var(--espacio); margin-bottom: var(--espacio); box-shadow: var(--sombra-hoja); }
 .hoja--apagada { background: #f4f7f3; }
 .hoja__cabeza { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.25rem; }
 .hoja__titulo { font-size: 1.375rem; font-weight: 800; margin: 0 0 0.5rem; line-height: 1.2; }
@@ -117,11 +130,20 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .hoja h1 { color: var(--texto); }
 .hoja > .tarjeta:only-child { border: 0; padding: 0; margin: 0; }
 
+/* Al cambiar de pantalla, el contenido entra subiendo un poco y aparece; las hojas, una tras otra (elegido el 14/12/2026) */
+.pantalla-entra > * { animation: entrar 260ms var(--curva) backwards; }
+.pantalla-entra > :nth-child(2) { animation-delay: 30ms; }
+.pantalla-entra > :nth-child(3) { animation-delay: 60ms; }
+.pantalla-entra > :nth-child(4) { animation-delay: 90ms; }
+.pantalla-entra > :nth-child(n + 5) { animation-delay: 120ms; }
+@keyframes entrar { from { opacity: 0; transform: translateY(0.75rem); } }
+
 /* Barra de abajo, al alcance del pulgar */
 .barra {
+  background-image: linear-gradient(180deg, var(--blanco), #f3f8f1);
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; align-items: center;
   min-height: var(--alto-barra); padding-bottom: env(safe-area-inset-bottom);
-  background: var(--blanco); border-radius: 1.625rem 1.625rem 0 0; box-shadow: var(--sombra);
+  background-color: var(--blanco); border-radius: 1.625rem 1.625rem 0 0; box-shadow: var(--sombra);
 }
 .barra a {
   flex: 1; min-height: 4rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -162,6 +184,7 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .menu__circulo--claro { background: var(--verde-claro); color: var(--verde-oscuro); }
 .menu__opcion { box-shadow: var(--sombra-hoja); transition: transform 120ms ease-out, background-color 150ms ease-out; }
 .menu__opcion--claro { box-shadow: none; }
+.menu__opcion:not(.menu__opcion--claro) { background: linear-gradient(180deg, var(--blanco) 0%, var(--hoja-abajo) 100%); }
 .menu__opcion:active { transform: scale(0.99); background: var(--verde-claro); }
 .menu__opcion--claro:active { background: #dcefd6; }
 .menu__opcion > svg { flex: none; color: var(--texto-suave); }
@@ -277,7 +300,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .total { font-size: var(--letra-grande); font-weight: 700; color: var(--verde-oscuro); }
 .suave { color: var(--texto-suave); font-size: var(--letra-chica); }
 .vacio { color: var(--texto-suave); text-align: center; padding: 1.5rem 0; }
-.app .contenido > .vacio, .centrado .vacio { color: var(--sobre-fondo); }
+.app .contenido > .vacio, .pantalla-entra > .vacio, .centrado .vacio { color: var(--sobre-fondo); }
 
 /* Calendario de lluvias: celdas grandes para el dedo; verde = llovió, borde amarillo = hoy */
 .calendario__encabezado { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
@@ -334,3 +357,30 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .producto__stock { font-weight: 700; color: var(--verde-oscuro); }
 .producto__stock--negativo { color: var(--rojo); }
 .lista__item.producto > .boton { flex: none; }
+
+/* Historial: cargas agrupadas por día; cada una se amplía al tocarla */
+.historial__dia + .historial__dia { margin-top: 1.25rem; }
+.historial__fecha { font-size: var(--letra-chica); font-weight: 800; color: var(--verde-oscuro); margin: 0 0 0.25rem; }
+.carga { border-bottom: 1px solid var(--borde); }
+.carga:last-child { border-bottom: 0; }
+.carga__boton {
+  width: 100%; min-height: var(--toque); padding: 0.75rem 0; display: flex; align-items: center; gap: 0.75rem; text-align: left;
+  border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: var(--radio-chico);
+}
+.carga__textos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.carga__detalle { padding: 0 0 1rem 3.375rem; }
+.carga__detalle .datos dd { text-align: right; }
+@media (hover: hover) { .carga__boton:hover .lista__principal { text-decoration: underline; text-underline-offset: 0.2em; } }
+
+/* Plegable: se abre corriendo la altura, sin saltos (filas de grilla de 0 a 1fr) */
+.plegable { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms var(--curva); }
+.plegable[data-abierto="true"] { grid-template-rows: 1fr; }
+.plegable__adentro { overflow: hidden; min-height: 0; }
+.plegable[data-abierto="true"] .plegable__adentro > * { animation: entrar 240ms var(--curva) backwards; }
+.plegable__flecha { display: flex; color: var(--texto-suave); transition: transform 240ms var(--curva); }
+[aria-expanded="true"] > .plegable__flecha { transform: rotate(90deg); }
+.plegable__boton {
+  width: 100%; min-height: 4.25rem; display: flex; align-items: center; gap: 0.875rem; text-align: left;
+  border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; border-radius: var(--radio-chico);
+}
+.plegable__contenido { padding-top: var(--espacio); }

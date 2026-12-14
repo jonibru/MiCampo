@@ -170,7 +170,7 @@ describe("permisos (RB-18)", () => {
   it("Inicio e Historial no muestran montos al encargado", async () => {
     for (const ruta of ["/inicio", "/historial"]) {
       const { unmount } = abrir("encargado", ruta);
-      await screen.findByRole("link", { name: /^Labores/ });
+      await screen.findByRole(ruta === "/inicio" ? "link" : "button", { name: ruta === "/inicio" ? /^Labores/ : /^Pulverización con mosquito/ });
       expect(screen.queryByText(/US\$|\$/)).not.toBeInTheDocument();
       unmount();
     }

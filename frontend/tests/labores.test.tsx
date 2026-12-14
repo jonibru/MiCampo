@@ -376,8 +376,11 @@ describe("anular (RN-09, RN-35, HU-03)", () => {
     await usuario.type(screen.getByLabelText("Motivo (opcional)"), "  Me equivoqué de lote ");
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     expect(await screen.findByText(/^Anulada\. El stock y el costo se revirtieron\./)).toBeInTheDocument();
-    expect(await within(await irALista(usuario)).findByText(/Disco/)).toBeInTheDocument();
-    expect(within(lista()).queryByText(/Pulverización con mosquito/)).not.toBeInTheDocument();
+    // El detalle vuelve al Historial: la anulada ya no está y la otra sí.
+    await usuario.click(screen.getByRole("link", { name: "Historial", current: false }));
+    const cargas = await screen.findByRole("region", { name: "Cargas" });
+    expect(within(cargas).getByText("Disco")).toBeInTheDocument();
+    expect(within(cargas).queryByText(/Pulverización con mosquito/)).not.toBeInTheDocument();
     const la = e.labores.find((l) => l.id === "la-1")!;
     expect(la.anulada_por).toBe("u-dueno");
     expect(la.motivo_anulacion).toContain("Me equivoqué de lote");

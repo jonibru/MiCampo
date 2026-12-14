@@ -24,7 +24,7 @@ export function Lluvias() {
  * El día de hoy en Argentina, que se mantiene al día si la pantalla queda abierta y pasa la medianoche: se revisa
  * cada minuto, al volver a la pestaña y cuando se pide (por ejemplo, después de guardar).
  */
-function useHoy(): [string, () => void] {
+export function useHoy(): [string, () => void] {
   const [valor, setValor] = useState(hoy);
   const refrescar = useCallback(() => setValor(hoy()), []);
   useEffect(() => {
@@ -193,7 +193,7 @@ const DIAS_SEMANA = ["lu", "ma", "mi", "ju", "vi", "sá", "do"];
 const DIAS_LARGOS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 
 /** Calendario del mes con los mm de cada día y, debajo, las cargas del mes o del día tocado (RF-35). */
-function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
+export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
   const mesActual = mesDe(hoyAr);
   const [mes, setMes] = useState(mesActual);
   const [dia, setDia] = useState<string | null>(null);
@@ -296,7 +296,7 @@ function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
   );
 }
 
-function DialogoAnular({ lluvia, alCerrar }: { lluvia: Lluvia; alCerrar: () => void }) {
+export function DialogoAnular({ lluvia, alCerrar }: { lluvia: Lluvia; alCerrar: () => void }) {
   const [motivo, setMotivo] = useState("");
   const anular = useAnularLluvia();
   const enCurso = useRef(false);

@@ -4,8 +4,8 @@ import { Encabezado } from "../ui/comunes";
 import { Icono } from "../ui/iconos";
 
 /**
- * PROVISORIO hasta la tarea 5 del rediseño: Inicio (RF-43) e Historial (RF-38) todavía no tienen su API. Mientras
- * tanto llevan a las listas que ya existen, para no perder ninguna función.
+ * PROVISORIO hasta la tarea 5 del rediseño: Inicio (RF-43) todavía no tiene su API. Mientras tanto lleva a las listas
+ * que ya existen, para no perder ninguna función.
  */
 function Accesos() {
   return (
@@ -39,15 +39,6 @@ export function Inicio() {
   return (
     <>
       <Encabezado titulo={`${yo.data?.establecimiento.nombre ?? ""} hoy`} />
-      <Accesos />
-    </>
-  );
-}
-
-export function Historial() {
-  return (
-    <>
-      <Encabezado titulo="Historial" />
       <Accesos />
     </>
   );

@@ -27,15 +27,12 @@ describe("barra de abajo", () => {
     expect(barra().getByRole("link", { name: "Configurar" })).not.toHaveAttribute("aria-current");
   });
 
-  it("desde Historial se llega a Labores y Lluvias, y se vuelve", async () => {
-    const { usuario } = abrir("encargado", "/historial");
-    await usuario.click(await screen.findByRole("link", { name: /^Lluvias/ }));
+  it("desde Lluvias se vuelve al Historial, que sigue marcado en la barra", async () => {
+    const { usuario } = abrir("encargado", "/lluvias");
     expect(await screen.findByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
     expect(barra().getByRole("link", { name: "Historial" })).toHaveAttribute("aria-current", "page");
     await usuario.click(screen.getByRole("link", { name: "Historial" , current: false }));
     expect(await screen.findByRole("heading", { name: "Historial" })).toBeInTheDocument();
-    await usuario.click(screen.getByRole("link", { name: /^Labores/ }));
-    expect(await screen.findByRole("heading", { name: "Labores" })).toBeInTheDocument();
   });
 
   it("una ruta desconocida lleva a Inicio", async () => {
