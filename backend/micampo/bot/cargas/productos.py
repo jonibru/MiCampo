@@ -11,7 +11,7 @@ Mientras se elige: "opciones" y "ofrecer_nuevo".
 """
 import re
 
-from micampo.bot.cargas.comun import a_texto, elegido, fmt_numero
+from micampo.bot.cargas.comun import a_texto, elegido, elegido_por_nombre, fmt_numero
 from micampo.bot.textos import normalizar
 from micampo.operaciones.productos import RESULTADOS, buscar_productos
 
@@ -53,6 +53,19 @@ def texto_opcion(o: dict) -> str:
     return o["nombre"] + precio
 
 
+_LIQUIDOS, _SOLIDOS = {"l", "cc"}, {"kg", "g", "t"}
+
+
+def unidad_compatible(dicha: str | None, del_producto: str) -> bool:
+    """Si la unidad dicha puede ser la del producto: «2,5 litros» no es un producto en kilos. Una semilla en bolsas
+    se acepta en kilos (RN-13)."""
+    if dicha in _LIQUIDOS:
+        return del_producto == "l"
+    if dicha in _SOLIDOS:
+        return del_producto in ("kg", "bolsa")
+    return True
+
+
 def resolver(conn, item: dict, nuevo) -> bool:
     """Busca el producto dicho. Devuelve True si hay que preguntar cuál es (lista numerada). `nuevo(item)` arma el
     producto nuevo cuando no está en ningún lado."""
@@ -60,7 +73,9 @@ def resolver(conn, item: dict, nuevo) -> bool:
         return False
     if item.get("opciones"):
         return True
-    encontrados = buscar_productos(conn, item["producto_dicho"])
+    descartados = set(item.get("descartados") or [])        # los que la persona ya dijo que no eran
+    encontrados = [e for e in buscar_productos(conn, item["producto_dicho"])
+                   if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
     exactos = [e for e in encontrados if e.similitud >= 1]
     if len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
         elegir_producto(item, como_opcion(exactos[0] if exactos else encontrados[0]))
@@ -74,12 +89,54 @@ def resolver(conn, item: dict, nuevo) -> bool:
     return False
 
 
+EN_UNIDAD = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades"}
+
+
+def con_equivalencia(item: dict, nombre: str) -> str:
+    """El producto como lo dijo la persona cuando se llama distinto (una marca o un alias): «Roundup (equivale a
+    Glifosato 79%)». Así se ve qué se tomó por qué."""
+    dicho = " ".join((item.get("producto_dicho") or "").split())
+    if not nombre or not normalizar(dicho) or normalizar(dicho) in normalizar(nombre):
+        return nombre
+    return f"{dicho[:1].upper() + dicho[1:]} (equivale a {nombre})"
+
+
+def heredar_rechazado(nuevo: dict, quitados: list[dict], pares: tuple[tuple[str, ...], ...]) -> None:
+    """«No te dije glifosato, te dije Roundup»: el ítem que vuelve con el mismo nombre dicho no repite el producto
+    rechazado, y conserva lo que ya se había dicho (`pares`: grupos de claves que van juntas, como dosis y total)."""
+    d = normalizar(nuevo.get("producto_dicho") or "")
+    for q in quitados:
+        if d and normalizar(q.get("producto_dicho") or "") == d:
+            nuevo["descartados"] = list(q.get("descartados") or []) + [
+                x for x in (q.get("producto_id"), q.get("catalogo_id")) if x]
+            for claves in pares:
+                if all(nuevo.get(k) is None for k in claves):
+                    nuevo.update({k: q.get(k) for k in claves})
+            return
+
+
+def elegir_entre_opciones(items: list[dict], dicho: str) -> dict | None:
+    """Un producto que el modelo entendió en la respuesta a «¿cuál?» es la elección de esa lista, no otro producto
+    más. Devuelve el ítem elegido, si lo hay."""
+    for item in items:
+        opciones = item.get("opciones") or []
+        k = elegido_por_nombre(dicho, [o["nombre"] for o in opciones]) if opciones else None
+        if k is not None:
+            elegir_producto(item, opciones[k])
+            return item
+    return None
+
+
 def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
     """La respuesta a la pregunta por un producto: el número de la lista (que=None), la categoría o la unidad del
     producto nuevo. Devuelve True si la tomó."""
     if que is None:
         opciones = item.get("opciones") or []
         k = elegido(texto, len(opciones) + (1 if item.get("ofrecer_nuevo") else 0))
+        if k is None and item.get("ofrecer_nuevo") and re.match(r"ningun[oa]?\b", normalizar(texto)):
+            k = len(opciones)
+        if k is None:
+            k = elegido_por_nombre(texto, [o["nombre"] for o in opciones])
         if k is None:
             return False
         if k == len(opciones):                                # "Ninguno, crearlo nuevo" (RB-28)

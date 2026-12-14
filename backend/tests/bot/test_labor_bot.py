@@ -168,7 +168,7 @@ def test_pregunta_la_dosis_de_un_insumo(worker, canal, admin, enviar, est, model
     modelo.extracciones["800 cc por ha"] = extraccion(insumos=[{"producto": "glifosato", "dosis_ha": 800,
                                                                 "unidad": "cc"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], "fumigué el lote 1, 50 ha, con glifosato")
-    assert r.texto == "¿Cuánto Glifosato 48% se usó? Decime la dosis por ha o el total."
+    assert r.texto == "¿Cuánto Glifosato 48% se usó? Decime la dosis por ha o el total, en litros."
     r = conversar(worker, canal, enviar, est["tel_dueno"], "800 cc por ha")
     assert "- Glifosato 48%: 0,8 l/ha (40 l en total)." in r.texto      # los cc se pasan a litros
 
@@ -226,6 +226,37 @@ def test_rb26_varias_concentraciones_lista_numerada_con_precio(worker, canal, ad
     assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto       # la elección se ve en la confirmación
 
 
+@pytest.mark.parametrize("respuesta", ["Dos.", "la segunda", "Glifosato 66%", "Glifosato, 66 por ciento.",
+                                       "el 66"])
+def test_rb26_se_elige_con_el_numero_en_palabras_o_el_nombre(worker, canal, pool, enviar, est, modelo, respuesta):
+    """Desde un audio la respuesta llega como «Dos.» o con el nombre: no puede quedar trabada en la lista."""
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
+    llamadas = len(modelo.llamadas)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], respuesta)
+    assert len(modelo.llamadas) == llamadas                       # reglas fijas, sin el modelo
+    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto
+
+
+def test_rb26_el_nombre_que_entiende_el_modelo_elige_la_opcion_y_no_suma_otro_insumo(
+        worker, canal, admin, pool, enviar, est, modelo):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
+    texto = "ese que compramos la semana pasada, el sesenta y seis"
+    modelo.extracciones[texto] = extraccion(insumos=[{"producto": "Glifosato 66%", "dosis_ha": None,
+                                                      "cantidad": None, "unidad": None}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto
+    assert r.texto.count("\n- ") == 1                             # un solo insumo
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert admin.execute("select count(*) from labor_insumo i join labor l on l.id = i.labor_id "
+                         "where l.establecimiento_id = %s", (est["est"],)).fetchone()[0] == 1
+
+
 def test_rb26_el_encargado_sin_costos_ve_la_lista_sin_precios(worker, canal, admin, pool, enviar, est):
     with como(pool, est) as conn:
         prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
@@ -249,6 +280,62 @@ def test_rb19_producto_del_catalogo_se_usa_y_se_agrega_al_cargar(worker, canal, 
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert admin.execute("select count(*) from producto where catalogo_id = %s and establecimiento_id = %s",
                          (cat, est["est"])).fetchone()[0] == 1
+
+
+def _marca_en_kilos(admin):
+    """Como «Roundup Control Max» en el catálogo: un alias de un glifosato granulado, en kilos."""
+    s = uuid.uuid4().hex[:6]
+    nombre, marca = f"Zqgranulado{s}", f"zqmarca{s}"
+    admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, precio_referencia_usd, alias) "
+                  "values (%s, %s, 'herbicida', 'kg', 7, %s)", (codigo_libre(admin, "herbicida"), nombre,
+                                                                   [f"{marca} control max"]))
+    return nombre, marca
+
+
+def test_una_marca_dicha_en_litros_que_va_en_kilos_se_pregunta_en_kilos(worker, canal, admin, enviar, est, modelo):
+    """13/12: «2,5 litros de Roundup» y el Roundup (glifosato granulado) va en kilos. Antes se bloqueaba la carga;
+    ahora se pregunta la dosis en su unidad, una vez, y la respuesta corta no pasa por el modelo."""
+    nombre, marca = _marca_en_kilos(admin)
+    texto = f"pulvericé el lote 1, 10 ha, 2,5 litros por ha de {marca}"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10, insumos=[
+        {"producto": marca, "dosis_ha": 2.5, "unidad": "l", "categoria": "herbicida"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto == (f"{nombre} se carga en kilos. ¿Cuánto {nombre} se usó? Decime la dosis por ha o el total, "
+                       f"en kilos.")
+    llamadas = len(modelo.llamadas)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "eh, 2,5 kilos por hectárea")
+    assert len(modelo.llamadas) == llamadas
+    assert f"- {marca.capitalize()} (equivale a {nombre}): 2,5 kg/ha (25 kg en total)." in r.texto
+
+
+def test_rb28_no_te_dije_eso_no_vuelve_a_proponer_el_mismo_y_conserva_la_dosis(worker, canal, admin, enviar, est,
+                                                                              modelo):
+    nombre, marca = _marca_en_kilos(admin)
+    texto = f"pulvericé el lote 1, 10 ha, 2 kilos por ha de {marca}"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10, insumos=[
+        {"producto": marca, "dosis_ha": 2, "unidad": "kg", "categoria": "herbicida"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    # Elegido por el alias: se muestra lo que dijo para que se vea qué se tomó por qué.
+    assert f"- {marca.capitalize()} (equivale a {nombre}): 2 kg/ha (20 kg en total)." in r.texto
+    rechazo = f"no te dije {nombre.lower()}, te dije {marca}"
+    modelo.extracciones[rechazo] = extraccion(insumos=[{"producto": marca, "dosis_ha": None, "cantidad": None,
+                                                        "unidad": None}], insumos_quitar=[nombre.lower()])
+    conversar(worker, canal, enviar, est["tel_dueno"], "Corregir")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], rechazo)
+    assert f"- {marca.capitalize()}: 2 kg/ha (20 kg en total). Producto nuevo: herbicida, en kilos" in r.texto
+    assert nombre not in r.texto
+
+
+def test_el_lote_dicho_con_el_campo_adentro(worker, canal, admin, enviar, est, modelo):
+    """13/12: «el lote de Sánchez 1» es el Lote 1 del Campo Sánchez."""
+    campo = admin.execute("insert into campo (establecimiento_id, nombre) values (%s, 'Campo Sánchez') returning id",
+                          (est["est"],)).fetchone()[0]
+    admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias, ha_monte) "
+                  "values (%s, %s, 'Lote 1', 50, 0)", (est["est"], campo))
+    texto = "disco en el lote de sánchez 1, 20 ha"
+    modelo.extracciones[texto] = extraccion(lote="Sánchez 1", tipo="disco", ha=20)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.startswith("Labor: Disco en Lote 1 (Campo Sánchez), 20 ha")
 
 
 # Reglas de la base como preguntas -----------------------------------------------------------------------------------

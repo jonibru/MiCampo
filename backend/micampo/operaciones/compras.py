@@ -1,15 +1,16 @@
-"""Compras de insumos: suman stock y actualizan el precio promedio (RF-04, RF-05, RN-01, RN-04, RN-16, RB-29).
+"""Compras de insumos: suman stock y fijan el precio de referencia (RF-04, RF-05, RN-01, RN-04, RN-16, RB-29).
 
 Una compra tiene fecha, moneda (dólares o pesos) y uno o más productos con su cantidad y, si se dice, su precio por
-unidad en la moneda de la compra. El precio es opcional: sin precio suma stock y el promedio no cambia (RN-04). En
-pesos, la base usa el tipo de cambio actual y guarda el original (RN-01, RN-16). El stock y el promedio los calcula
-la base con los movimientos (app.compra_item_despues_de_insertar).
+unidad en la moneda de la compra. Precio de referencia (decisión del 13/12/2026, docs/decisiones-13-12.md): con
+precio, el de referencia pasa a ser ese; sin precio, la línea se valúa al de referencia, que no cambia. En pesos, la
+base usa el tipo de cambio actual y guarda el original (RN-01, RN-16). El stock y el precio de referencia los calcula
+la base (app.compra_item_antes_de_insertar, app.recalcular_precio_promedio).
 
 Un producto del catálogo se agrega al establecimiento en la misma compra (RB-19); uno nuevo lo crea quien llama,
 en la misma transacción, antes de cargar la compra (RB-28). Para corregir una compra se anula y se vuelve a cargar
-(RN-09): anularla revierte el stock y recalcula el promedio.
+(RN-09): anularla revierte el stock y el precio de referencia vuelve al anterior.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -86,7 +87,9 @@ class ItemCargado:
     precio_unitario: Decimal | None  # en la moneda de la compra
     precio_unitario_usd: Decimal | None
     stock: Decimal                   # el stock del producto después de la compra
-    precio_promedio_usd: Decimal | None
+    precio_promedio_usd: Decimal | None  # el precio de referencia después de la compra (decisión del 13/12/2026)
+    precio_de_referencia: bool = False   # sin precio dicho: se valuó al de referencia
+    referencia_anterior_usd: Decimal | None = None   # solo al revisar: el de referencia antes de la compra
 
 
 @dataclass(frozen=True)
@@ -115,12 +118,16 @@ def revisar_compra(conn: psycopg.Connection, datos: DatosCompra) -> tuple[Compra
     resultado = []
     with conn.transaction() as punto:
         avisos: list[AvisoPrecio] = []
-        resultado.append((obtener_compra(conn, _cargar(conn, datos, avisos)), avisos))
+        anteriores: dict[UUID, Decimal | None] = {}
+        compra = obtener_compra(conn, _cargar(conn, datos, avisos, anteriores))
+        items = tuple(replace(i, referencia_anterior_usd=anteriores.get(i.producto_id)) for i in compra.items)
+        resultado.append((replace(compra, items=items), avisos))
         raise psycopg.Rollback(punto)
     return resultado[0]
 
 
-def _cargar(conn: psycopg.Connection, datos: DatosCompra, avisos: list[AvisoPrecio] | None) -> UUID:
+def _cargar(conn: psycopg.Connection, datos: DatosCompra, avisos: list[AvisoPrecio] | None,
+            anteriores: dict | None = None) -> UUID:
     with errores_de_la_base(campo="moneda"):     # "todavía no hay tipo de cambio" o un número que desborda
         compra, tipo_cambio = conn.execute(
             "insert into compra (establecimiento_id, fecha, moneda, proveedor) "
@@ -128,6 +135,9 @@ def _cargar(conn: psycopg.Connection, datos: DatosCompra, avisos: list[AvisoPrec
             (datos.fecha, datos.moneda, datos.proveedor)).fetchone()
     for n, item in enumerate(datos.items):
         producto = item.producto_id or agregar_desde_catalogo(conn, item.catalogo_id)
+        if anteriores is not None and producto not in anteriores:
+            anteriores[producto] = conn.execute("select precio_promedio_usd from producto where id = %s",
+                                                (producto,)).fetchone()[0]
         if avisos is not None and item.precio_unitario is not None:
             # RB-29, antes de cargar la línea: después el promedio ya incluye este precio.
             en_usd = item.precio_unitario / tipo_cambio if tipo_cambio else item.precio_unitario
@@ -155,7 +165,8 @@ def obtener_compra(conn: psycopg.Connection, compra_id: UUID) -> CompraCargada:
         raise NoExiste("La compra no existe o ya está anulada.")
     items = conn.execute(
         "select i.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, i.cantidad, "
-        "       i.precio_unitario, i.precio_unitario_usd, coalesce(s.stock, 0), p.precio_promedio_usd "
+        "       i.precio_unitario, i.precio_unitario_usd, coalesce(s.stock, 0), p.precio_promedio_usd, "
+        "       i.precio_de_referencia "
         "from compra_item i join producto p on p.id = i.producto_id "
         "left join stock_producto s on s.producto_id = i.producto_id "
         # En el orden en que se cargaron (dentro de una transacción todas tienen la misma hora): el del movimiento.

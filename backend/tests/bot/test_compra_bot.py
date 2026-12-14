@@ -83,7 +83,7 @@ def test_compra_con_precio_se_confirma_y_suma_stock(worker, canal, admin, enviar
     worker.procesar_todo()
     pregunta = canal.ultimo()
     assert pregunta.texto == ("Compra: 200 l de Glifosato 48% el jueves 3/12/2026.\n"
-                              "- Glifosato 48%: a US$ 4,5 el litro.\n"
+                              "- Glifosato 48%: a US$ 4,5 el litro; el precio de referencia pasa de US$ 4 a US$ 4,5.\n"
                               "Total: US$ 900.\n"
                               "¿La cargo?")
     assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
@@ -97,11 +97,12 @@ def test_compra_con_precio_se_confirma_y_suma_stock(worker, canal, admin, enviar
                          (m,)).fetchone()[0] >= 1
 
 
-def test_sin_precio_no_se_pregunta_y_el_promedio_no_cambia(worker, canal, admin, enviar, est, modelo):
-    """RN-04: el precio es opcional."""
+def test_sin_precio_se_usa_el_de_referencia_y_no_cambia(worker, canal, admin, enviar, est, modelo):
+    """RF-04 y decisión del 13/12/2026: sin precio se valúa al de referencia y se dice cuál, para corregirlo."""
     modelo.extracciones["compré 50 litros de glifosato"] = extraccion(item("glifosato", cantidad=50, unidad="l"))
     r = conversar(worker, canal, enviar, est["tel_dueno"], "compré 50 litros de glifosato")
-    assert r.texto == "Compra: 50 l de Glifosato 48% el jueves 3/12/2026.\n¿La cargo?"
+    assert r.texto == ("Compra: 50 l de Glifosato 48% el jueves 3/12/2026.\n"
+                       "- Glifosato 48%: a US$ 4 el litro (precio de referencia).\nTotal: US$ 200.\n¿La cargo?")
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert stock_y_promedio(admin, est["glifo"]) == (Decimal("50.000"), Decimal("4.0000"))
 
@@ -112,7 +113,7 @@ def test_en_pesos_toma_el_tipo_de_cambio_actual(worker, canal, admin, enviar, es
     modelo.extracciones[texto] = extraccion(item("glifosato", cantidad=10, unidad="l", precio=5000,
                                                  precio_por="unidad"), moneda="ARS")
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert "- Glifosato 48%: a $ 5.000 el litro.\nTotal: $ 50.000 (US$ 50)." in r.texto
+    assert "- Glifosato 48%: a $ 5.000 el litro; el precio de referencia pasa de US$ 4 a US$ 5.\nTotal: $ 50.000 (US$ 50)." in r.texto
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert compras(admin, est)[0][1:4] == ("ARS", Decimal("50.00"), Decimal("50000.00"))
 
@@ -122,7 +123,7 @@ def test_el_precio_total_se_divide_por_la_cantidad(worker, canal, admin, enviar,
     modelo.extracciones[texto] = extraccion(item("glifosato", cantidad=200, unidad="l", precio=1000,
                                                  precio_por="total"), moneda="USD")
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert "- Glifosato 48%: US$ 1.000 en total.\nTotal: US$ 1.000." in r.texto
+    assert "- Glifosato 48%: US$ 1.000 en total; el precio de referencia pasa de US$ 4 a US$ 5.\nTotal: US$ 1.000." in r.texto
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert stock_y_promedio(admin, est["glifo"]) == (Decimal("200.000"), Decimal("5.0000"))
 
@@ -136,7 +137,9 @@ def test_varios_productos_y_unidades_que_se_convierten(worker, canal, admin, env
                                             item("urea", cantidad=2, unidad="t"), proveedor="la cooperativa")
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
     assert r.texto == ("Compra: 20 l de Glifosato 48% y 2.000 kg de Urea el jueves 3/12/2026.\n"
-                       "Proveedor: la cooperativa.\n¿La cargo?")
+                       "- Glifosato 48%: a US$ 4 el litro (precio de referencia).\n"
+                       "- Urea: a US$ 0,5 el kilo (precio de referencia).\n"
+                       "Proveedor: la cooperativa.\nTotal: US$ 1.080.\n¿La cargo?")
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert stock_y_promedio(admin, urea)[0] == Decimal("2000.000")
     assert admin.execute("select proveedor from compra where establecimiento_id = %s",
@@ -211,7 +214,7 @@ def test_rb19_producto_del_catalogo_se_agrega_con_la_compra(worker, canal, admin
     texto = f"compré 10 litros de {nombre.lower()}"
     modelo.extracciones[texto] = extraccion(item(nombre.lower(), cantidad=10, unidad="l"))
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert f"- {nombre}: lo agrego del catálogo a US$ 8 por litro." in r.texto
+    assert f"- {nombre}: lo agrego del catálogo a US$ 8 por litro (precio de referencia)." in r.texto
     assert admin.execute("select count(*) from producto where catalogo_id = %s", (cat,)).fetchone()[0] == 0
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     nuevo = admin.execute("select id from producto where catalogo_id = %s and establecimiento_id = %s",
@@ -352,3 +355,51 @@ def test_hu03_deshacer_una_compra_le_saca_el_stock(worker, canal, admin, enviar,
     assert compras(admin, est) == [] and stock_y_promedio(admin, est["glifo"])[0] == 0
     assert admin.execute("select anulada_por, motivo_anulacion from compra where establecimiento_id = %s",
                          (est["est"],)).fetchall() == [(est["dueno"], "Deshecha por WhatsApp")]
+
+
+@pytest.mark.parametrize("respuesta", ["Dos.", "Glifosato 66%", "el 66"])
+def test_rb26_en_la_compra_se_elige_con_el_numero_en_palabras_o_el_nombre(worker, canal, pool, enviar, est, modelo,
+                                                                          respuesta):
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    assert "¿cuál?" in conversar(worker, canal, enviar, est["tel_dueno"], GLIFO).texto
+    r = conversar(worker, canal, enviar, est["tel_dueno"], respuesta)
+    assert r.texto.startswith("Compra: 200 l de Glifosato 66% el jueves 3/12/2026.")
+
+
+def test_una_marca_en_litros_que_va_en_kilos_se_compra_en_kilos(worker, canal, admin, enviar, est, modelo):
+    s = uuid.uuid4().hex[:6]
+    nombre, marca = f"Zqgranulado{s}", f"zqmarca{s}"
+    admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, precio_referencia_usd, alias) "
+                  "values (%s, %s, 'herbicida', 'kg', 7, %s)", (codigo_libre(admin, "herbicida"), nombre,
+                                                                   [f"{marca} control max"]))
+    texto = f"compré 20 litros de {marca}"
+    modelo.extracciones[texto] = extraccion(item(marca, cantidad=20, unidad="l", categoria="herbicida"))
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto == f"{nombre} se cuenta en kilos. ¿Cuánto {nombre} compraste? Decime la cantidad en kilos."
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "20")
+    assert r.texto.startswith(f"Compra: 20 kg de {marca.capitalize()} (equivale a {nombre}) el jueves 3/12/2026.")
+
+
+def test_sin_precio_el_de_referencia_se_corrige_antes_del_si(worker, canal, admin, enviar, est, modelo):
+    """Decisión del 13/12/2026: en la confirmación se puede cambiar; entonces pasa a ser una compra con precio."""
+    modelo.extracciones["compré 50 litros de glifosato"] = extraccion(item("glifosato", cantidad=50, unidad="l"))
+    modelo.extracciones["a 5 dólares el litro"] = extraccion(item("glifosato", precio=5, precio_por="unidad"),
+                                                            moneda="USD")
+    conversar(worker, canal, enviar, est["tel_dueno"], "compré 50 litros de glifosato", "Corregir")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "a 5 dólares el litro")
+    assert "- Glifosato 48%: a US$ 5 el litro; el precio de referencia pasa de US$ 4 a US$ 5." in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert stock_y_promedio(admin, est["glifo"]) == (Decimal("50.000"), Decimal("5.0000"))
+
+
+def test_el_encargado_sin_costos_no_ve_el_precio_de_referencia(worker, canal, admin, enviar, est, modelo):
+    """RB-18: ni el de referencia ni su cambio; solo lo que dijo."""
+    modelo.extracciones["compré 50 litros de glifosato"] = extraccion(item("glifosato", cantidad=50, unidad="l"))
+    r = conversar(worker, canal, enviar, est["tel_encargado"], "compré 50 litros de glifosato")
+    assert r.texto == "Compra: 50 l de Glifosato 48% el jueves 3/12/2026.\n¿La cargo?"
+    r = conversar(worker, canal, enviar, est["tel_encargado"], "Cancelar")
+    r = conversar(worker, canal, enviar, est["tel_encargado"], GLIFO)
+    assert "a US$ 4,5 el litro." in r.texto                       # lo que dijo, sí
+    assert "referencia" not in r.texto and "Total" not in r.texto

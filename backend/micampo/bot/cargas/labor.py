@@ -42,7 +42,8 @@ import psycopg
 
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import a_decimal, a_texto, elegido, fmt_numero, fmt_plata, numero_suelto, si_o_no
+from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
+                                    numero_suelto, si_o_no)
 from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -85,6 +86,7 @@ def _uuid(valor) -> UUID | None:
 def _norm_lote(texto: str) -> str:
     t = normalizar(texto)
     t = re.sub(r"^(?:el |la )?(?:lote|lt|potrero)\b\s*(?:n|nro|numero|no)?\s*", "", t)
+    t = re.sub(r"^(?:(?:de|del|el|la|los|las)\s+)+", "", t)          # «el lote del molino»
     return t.strip()
 
 
@@ -118,6 +120,31 @@ def _temporales(e) -> dict | None:
     personas = a_decimal(e.get("personas"))
     return {"personas": int(personas) if personas is not None and personas == int(personas) else None,
             "dias": a_texto(e.get("dias")), "pago_dia": a_texto(e.get("pago_dia")), "moneda": _moneda(e.get("moneda"))}
+
+
+_UNIDADES_DOSIS = (("cc", r"cc|centimetros? cubicos?"), ("g", r"g|gr|gramos?"), ("l", r"l|lts?|litros?"),
+                   ("kg", r"kg|kgs|kilos?|kilogramos?"), ("bolsa", r"bolsas?"))
+_POR_HA = r"(?:por|x|/|cada)\s*(?:ha|has|hectareas?)"
+_EN_TOTAL = r"(?:en\s+)?total|en\s+todo|en\s+todo\s+el\s+lote"
+
+
+def _dosis_dicha(datos: dict, n: int, texto: str) -> dict | None:
+    """La respuesta a «¿Cuánto X se usó?»: «2,5 kilos por ha» es la dosis; «25 kilos en total», la cantidad. Sin
+    «por ha» ni «total» no se adivina (pasa al modelo)."""
+    t = normalizar(texto)
+    por_ha, total = re.search(_POR_HA, t), re.search(_EN_TOTAL, t)
+    if bool(por_ha) == bool(total):
+        return None
+    unidad = next((u for u, patron in _UNIDADES_DOSIS if re.search(rf"\b(?:{patron})\b", t)), None)
+    palabras = rf"{_POR_HA}|{_EN_TOTAL}|\b(?:{'|'.join(p for _, p in _UNIDADES_DOSIS)}|de|son|fueron|se|usaron|uso|unos?|unas?|eh|y)\b"
+    cantidad = numero_suelto(texto, palabras)
+    if cantidad is None or cantidad <= 0:
+        return None
+    insumo = datos["insumos"][n]
+    insumo.update(dosis_ha=a_texto(cantidad) if por_ha else None, cantidad=None if por_ha else a_texto(cantidad))
+    if unidad:
+        insumo["unidad"] = unidad
+    return datos
 
 
 def _mismo_insumo(insumo: dict, dicho: str) -> bool:
@@ -188,13 +215,17 @@ class Labor:
         if _temporales(extraido.get("temporales")):
             nuevos = _temporales(extraido["temporales"])
             n["temporales"] = {**(n.get("temporales") or {}), **{k: v for k, v in nuevos.items() if v is not None}}
+        quitados = []
         for dicho in extraido.get("insumos_quitar") or []:
+            quitados += [i for i in n["insumos"] if _mismo_insumo(i, dicho)]
             n["insumos"] = [i for i in n["insumos"] if not _mismo_insumo(i, dicho)]
         for e in extraido.get("insumos") or []:
             if not e.get("producto"):
                 continue
             nuevo = _insumo(e)
-            actual = next((i for i in n["insumos"] if _mismo_insumo(i, e["producto"])), None)
+            prod_bot.heredar_rechazado(nuevo, quitados, (("dosis_ha", "cantidad"), ("unidad",), ("categoria",)))
+            actual = next((i for i in n["insumos"] if _mismo_insumo(i, e["producto"])), None) \
+                or prod_bot.elegir_entre_opciones(n["insumos"], e["producto"])
             if actual is None:
                 n["insumos"].append(nuevo)
                 continue
@@ -219,6 +250,8 @@ class Labor:
         if campo == "lote" and datos.get("opciones_lote"):
             k = elegido(texto, len(datos["opciones_lote"]))
             if k is None:
+                k = elegido_por_nombre(texto, [o["nombre"] for o in datos["opciones_lote"]])
+            if k is None:
                 return None
             n.update(lote_id=datos["opciones_lote"][k]["id"], opciones_lote=None, cerrar_lote=None)
             return n
@@ -237,6 +270,9 @@ class Labor:
             return {**n, campo: respuesta} if respuesta is not None else None
         if campo == "descripcion" and texto.strip():
             return {**n, "descripcion": texto.strip()}
+        m = re.fullmatch(r"insumo\.(\d+)\.dosis", campo)
+        if m:
+            return _dosis_dicha(n, int(m.group(1)), texto)
         m = re.fullmatch(r"insumo\.(\d+)(?:\.(categoria|unidad))?", campo)
         if not m:
             return None
@@ -301,7 +337,9 @@ class Labor:
             que = m.group(2) if m else None
             nombre = insumo.get("nombre") or (insumo.get("nuevo") or {}).get("nombre") or insumo.get("producto_dicho")
             if que == "dosis":
-                texto = f"¿Cuánto {nombre} se usó? Decime la dosis por ha o el total."
+                propia = insumo.get("unidad_producto") or (insumo.get("nuevo") or {}).get("unidad")
+                en = f", en {prod_bot.EN_UNIDAD[propia]}" if propia in prod_bot.EN_UNIDAD else ""
+                texto = f"¿Cuánto {nombre} se usó? Decime la dosis por ha o el total{en}."
             else:
                 texto = prod_bot.pregunta(insumo, que)
         return f"{revision.error} {texto}" if revision.error else texto
@@ -374,7 +412,16 @@ class Labor:
         exactos = [l for l, _ in lotes if _norm_lote(l.nombre) == d]
         if exactos:
             return exactos
-        return [l for l, _ in lotes if f" {d} " in f" {_norm_lote(l.nombre)} "]
+        parecidos = [l for l, _ in lotes if f" {d} " in f" {_norm_lote(l.nombre)} "]
+        if parecidos or campo_dicho:
+            return parecidos
+        # «El lote de Sánchez 1»: el campo dicho junto con el lote.
+        for c in {_norm_campo(campo) for _, campo in lotes}:
+            if c and f" {c} " in f" {d} ":
+                resto = f" {d} ".replace(f" {c} ", " ").strip()
+                if resto:
+                    return Labor._buscar_lote(lotes, resto, c)
+        return []
 
     @staticmethod
     def _nombre_lote(lote: str, campo: str, lotes) -> str:
@@ -407,6 +454,12 @@ class Labor:
         for n, insumo in enumerate(datos["insumos"]):
             if prod_bot.resolver(conn, insumo, self._nuevo):     # RB-19, RB-26, RB-28
                 return Revision(falta=f"insumo.{n}")
+            propia = insumo.get("unidad_producto")
+            if propia and not prod_bot.unidad_compatible(insumo.get("unidad"), propia):
+                # «2,5 litros de Roundup» y el Roundup va en kilos: se pregunta en su unidad, sin bloquear la carga.
+                insumo.update(dosis_ha=None, cantidad=None, unidad=None)
+                return Revision(falta=f"insumo.{n}.dosis",
+                                error=f"{insumo['nombre']} se carga en {prod_bot.EN_UNIDAD.get(propia, propia)}.")
             if insumo.get("dosis_ha") is None and insumo.get("cantidad") is None:
                 return Revision(falta=f"insumo.{n}.dosis")
         return None
@@ -598,7 +651,7 @@ class Labor:
         lineas = []
         for i, dicho in zip(labor.insumos, datos["insumos"], strict=True):   # en el mismo orden en que se cargan
             total = f"{fmt_numero(i.cantidad_producto)} {_UNIDAD.get(i.unidad_producto, i.unidad_producto)}"
-            linea = (f"- {i.producto}: {fmt_numero(i.dosis_ha, 4)} {_UNIDAD.get(i.unidad, i.unidad)}/ha "
+            linea = (f"- {prod_bot.con_equivalencia(dicho, i.producto)}: {fmt_numero(i.dosis_ha, 4)} {_UNIDAD.get(i.unidad, i.unidad)}/ha "
                      f"({total} en total).")
             nuevo = dicho.get("nuevo")
             if nuevo:

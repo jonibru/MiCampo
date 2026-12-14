@@ -54,7 +54,7 @@ def test_rf04_rf05_la_compra_suma_stock_y_el_precio_actualiza_el_promedio(pool, 
     with como(pool, est) as conn:
         c = op.cargar_compra(conn, compra([(est["glifo"], None, 100, "7")], proveedor="La cooperativa"))
         cargada = op.obtener_compra(conn, c)
-    assert stock_y_promedio(admin, est["glifo"]) == (Decimal("200.000"), Decimal("6.0000"))   # ponderado
+    assert stock_y_promedio(admin, est["glifo"]) == (Decimal("200.000"), Decimal("7.0000"))   # el último
     assert (cargada.total_usd, cargada.moneda, cargada.proveedor, cargada.origen) == (
         Decimal("700.00"), "USD", "La cooperativa", "panel")
     assert cargada.items[0].producto == "Glifosato 48%" and cargada.items[0].stock == Decimal("200.000")

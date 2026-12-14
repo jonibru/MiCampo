@@ -77,6 +77,19 @@ def buscar_productos(conn: psycopg.Connection, texto_buscado: str | None, catego
     return [_completar(conn, *f[:7], costos, f[7]) for f in filas]
 
 
+def listar_productos(conn: psycopg.Connection) -> list[tuple[Encontrado, Decimal]]:
+    """Los productos del establecimiento con su stock y su precio de referencia (sin precio para quien no ve costos,
+    RB-18), por categoría y nombre: la pantalla donde se cambia el precio (RN-30, decisión del 13/12/2026)."""
+    costos = ve_costos(conn)
+    filas = conn.execute(
+        "select p.id, p.catalogo_id, 'propio', app.nombre_visible(p.nombre, p.concentracion_pct), p.categoria, "
+        "       p.unidad, p.precio_promedio_usd, coalesce(s.stock, 0) "
+        "from producto p left join stock_producto s on s.producto_id = p.id "
+        "where p.establecimiento_id = app.establecimiento_id() "
+        "order by p.categoria, lower(app.nombre_visible(p.nombre, p.concentracion_pct))").fetchall()
+    return [(_completar(conn, *f[:7], costos), f[7]) for f in filas]
+
+
 def obtener_producto(conn: psycopg.Connection, producto_id: UUID) -> Encontrado:
     """Un producto del establecimiento en el formato de la búsqueda."""
     fila = conn.execute(
@@ -175,6 +188,19 @@ def fijar_precio_pendiente(conn: psycopg.Connection, producto_id: UUID, precio_u
         if "ya tiene precio" in str(e):
             raise ErrorValidacion("El producto ya tiene precio.", "precio_usd") from None
         raise
+
+
+def cambiar_precio(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> None:
+    """Cambia el precio de referencia de un producto, tenga precio o esté pendiente (RN-30; decisión del 13/12/2026).
+    El dueño, o el encargado con los costos habilitados. Queda una fila por cambio (precio_producto); la base completa
+    las labores que se cargaron sin precio y no toca las que ya tenían (RN-10)."""
+    precio = numero(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
+    obtener_producto(conn, producto_id)          # 404 si no existe o es de otro establecimiento
+    try:
+        with errores_de_la_base():
+            conn.execute("select app.cambiar_precio_producto(%s, %s)", (producto_id, precio))
+    except SinPermiso:
+        raise SinPermiso("Solo el dueño o quien ve los costos puede cambiar el precio de un producto.") from None
 
 
 def avisos_precio(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> list[str]:
