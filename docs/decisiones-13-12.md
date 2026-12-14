@@ -23,9 +23,9 @@ Las tomó el equipo el 13/12/2026. Este archivo es la constancia hasta que se re
 Criterio general: cada pregunta de más le cuesta tiempo a quien carga, mensajes y tokens. Se ajustan estos casos, vistos en las pruebas del 13/12:
 
 - **Respuestas a una lista:** valen el número en cifras o en palabras ("uno", "la segunda") y el nombre de la opción ("Glifosato 66%", "el 66"). Antes solo valía "1".
-- **Producto dicho que no coincide con lo encontrado:** si el nombre coincide con un producto, pero la unidad dicha no es la del producto (dijo litros y el producto va en kilos), no se elige solo. Se ofrecen los parecidos y "Ninguno, crearlo nuevo" (RB-28).
+- **Marca o alias:** si lo dicho es una marca o un alias de un producto (por ejemplo, "Roundup" es el Glifosato 79%), se toma ese producto y la confirmación aclara la equivalencia: "Roundup (equivale a Glifosato 79%)".
+- **Unidad que no es la del producto:** si dijo litros y el producto va en kilos, no se bloquea la carga. Se pregunta una vez la dosis en su unidad ("Glifosato 79% se carga en kilos. ¿Cuánto se usó? … en kilos"), y una respuesta como "2,5 kilos por hectárea" se toma sin pasar por el modelo.
 - **"No dije X, dije Y":** si la persona rechaza el producto elegido, ese producto no se vuelve a proponer, y se ofrece crear el que dijo con su nombre. Se conserva la dosis que ya había dicho.
-- **El nombre dicho se ve:** cuando el producto elegido se llama distinto de lo que dijo la persona, la confirmación muestra los dos, por ejemplo "Glifosato 79% (dijiste «Roundup»)".
 - **Lote con el campo adentro:** "el lote de Sánchez 1" encuentra el Lote 1 del Campo Sánchez.
 
 ## 3. Dominio propio desde el principio (propuesta, a decidir)

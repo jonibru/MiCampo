@@ -77,17 +77,9 @@ def resolver(conn, item: dict, nuevo) -> bool:
     encontrados = [e for e in buscar_productos(conn, item["producto_dicho"])
                    if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
     exactos = [e for e in encontrados if e.similitud >= 1]
-    # Parecido (una marca, un alias a medias) y con otra unidad que la dicha: puede no ser el que nombró, así que no
-    # se elige solo y se ofrece junto a crearlo nuevo (RB-28). Con el nombre exacto se pregunta en su unidad.
-    otra_unidad = bool(encontrados) and not exactos and not any(
-        unidad_compatible(item.get("unidad"), e.unidad) for e in encontrados)
-    if not otra_unidad and (len(encontrados) == 1 or len(exactos) == 1):   # RB-26: una sola coincidencia, directo
+    if len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
         elegir_producto(item, como_opcion(exactos[0] if exactos else encontrados[0]))
         return False
-    if otra_unidad:
-        item["opciones"] = [como_opcion(e) for e in encontrados[:RESULTADOS]]
-        item["ofrecer_nuevo"] = True
-        return True
     if encontrados:
         # RB-26: varios con ese nombre. RB-28: si ninguno es exacto, también "Ninguno, crearlo nuevo".
         item["opciones"] = [como_opcion(e) for e in encontrados[:RESULTADOS]]
@@ -97,13 +89,16 @@ def resolver(conn, item: dict, nuevo) -> bool:
     return False
 
 
-def dijo(item: dict) -> str:
-    """Lo que dijo la persona, cuando el producto elegido se llama distinto (un alias o una marca): así se ve qué
-    se tomó por qué."""
-    dicho, nombre = item.get("producto_dicho") or "", item.get("nombre") or ""
+EN_UNIDAD = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades"}
+
+
+def con_equivalencia(item: dict, nombre: str) -> str:
+    """El producto como lo dijo la persona cuando se llama distinto (una marca o un alias): «Roundup (equivale a
+    Glifosato 79%)». Así se ve qué se tomó por qué."""
+    dicho = " ".join((item.get("producto_dicho") or "").split())
     if not nombre or not normalizar(dicho) or normalizar(dicho) in normalizar(nombre):
-        return ""
-    return f" (dijiste «{dicho.strip()}»)"
+        return nombre
+    return f"{dicho[:1].upper() + dicho[1:]} (equivale a {nombre})"
 
 
 def heredar_rechazado(nuevo: dict, quitados: list[dict], pares: tuple[tuple[str, ...], ...]) -> None:
