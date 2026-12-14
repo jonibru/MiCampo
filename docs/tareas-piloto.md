@@ -74,6 +74,21 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 - **Dominio propio** (propuesta): por ejemplo `micampo.com.ar`, con el panel en `panel.`. Más adelante, la página web con la información y el contacto para contratarlo.
 - **Gasoil sin precio:** se valúa al precio de referencia del gasoil (el último precio por litro cargado) y la confirmación lo muestra (decidido el 13/12). Hoy el precio es obligatorio: falta implementarlo.
 
+## Tareas del 14/12: para dejar operativo el piloto (en orden)
+
+- **Hecho:** el bot interpreta cada respuesta con la pregunta que hizo, corta a las dos respuestas sin avance y responde una ayuda fija (#41, pasado a `main` en #42). Guía viva del bot en `docs/guia-bot.md`.
+1. **Respaldo diario:** el workflow pide el secret `RESPALDO_CLAVE` y en GitHub está cargado como `RESPALDO_BASE`. Crear `RESPALDO_CLAVE` con el mismo valor (al menos 32 caracteres; es la clave guardada para descifrar), borrar `RESPALDO_BASE` y correr el workflow a mano.
+2. **Tipo de cambio:** GitHub demora mucho las corridas programadas (las del 10 al 12/12 salieron de madrugada) y el 14/12 todavía no había corrido; se lanzó a mano. Revisar que corra los días hábiles; si sigue demorándose, mover el horario o correrlo desde el backend.
+3. **ElevenLabs sin saldo:** la clave está cargada en Render pero la cuenta no tiene crédito. Sin crédito los audios fallan. Cargar saldo antes de probar audios.
+4. **Probar por WhatsApp** los casos de `docs/guia-bot.md` con el deploy de `main` y anotar en su registro lo que falle.
+5. **Gasoil sin precio:** usar el precio de referencia del gasoil (el último precio por litro cargado, sin anular) y mostrarlo en la confirmación para corregirlo. Hoy `preparar_combustible` exige el precio. Con tests.
+6. **Panel (con la skill `impeccable`):** pantalla de productos para ver el stock y cambiar el precio de referencia (API ya hecha); vincular el usuario de la nube con su cuenta de acceso (`auth_user_id` vacío, no puede iniciar sesión). La publicación en Cloudflare Pages va en otra sesión.
+7. **Google Doc de diseño:** pasar `docs/decisiones-13-12.md` y la ayuda fija del bot (amplía RB-27). Lo hace el equipo.
+8. **Último:** alta de los clientes del piloto (hasta 5) con `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
+
+## Futuras implementaciones
+- Foto de perfil del establecimiento.
+
 ## Para después (decidido el 12/12)
 - Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.
 - Panel funcional y publicado: cuando se integre el bot y se prueben los audios.
