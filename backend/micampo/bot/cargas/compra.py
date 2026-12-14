@@ -132,12 +132,16 @@ class Compra:
             n["moneda"] = extraido["moneda"]
         if extraido.get("proveedor"):
             n["proveedor"] = extraido["proveedor"]
+        quitados = []
         for dicho in extraido.get("items_quitar") or []:
+            quitados += [i for i in n["items"] if _mismo(i, dicho)]
             n["items"] = [i for i in n["items"] if not _mismo(i, dicho)]
         for e in extraido.get("items") or []:
             if not e.get("producto"):
                 continue
             nuevo = _item(e)
+            prod_bot.heredar_rechazado(nuevo, quitados, (("cantidad", "unidad"), ("precio", "precio_por"),
+                                                         ("categoria",)))
             actual = next((i for i in n["items"] if _mismo(i, e["producto"])), None) \
                 or prod_bot.elegir_entre_opciones(n["items"], e["producto"])
             if actual is None:
@@ -300,7 +304,7 @@ class Compra:
             unidad = unidad or _unidad(item)
             cuanto = f"{fmt_numero(cantidad)} {prod_bot.UNIDAD_TEXTO.get(unidad, unidad or '')}".strip() \
                 if cantidad is not None else "?"
-            partes.append(f"{cuanto} de {nombre}")
+            partes.append(f"{cuanto} de {nombre}{prod_bot.dijo(item)}")
         que = ", ".join(partes[:-1]) + f" y {partes[-1]}" if len(partes) > 1 else (partes[0] if partes else "?")
         fecha = formatear_fecha(date.fromisoformat(datos["fecha"])) if datos.get("fecha") else "fecha sin definir"
         return f"{que} el {fecha}"
