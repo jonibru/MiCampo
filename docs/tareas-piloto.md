@@ -78,7 +78,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 
 - **Hecho:** el bot interpreta cada respuesta con la pregunta que hizo, corta a las dos respuestas sin avance y responde una ayuda fija (#41, pasado a `main` en #42). Guía viva del bot en `docs/guia-bot.md`.
 1. **Respaldo diario:** el workflow pide el secret `RESPALDO_CLAVE` y en GitHub está cargado como `RESPALDO_BASE`. Crear `RESPALDO_CLAVE` con el mismo valor (al menos 32 caracteres; es la clave guardada para descifrar), borrar `RESPALDO_BASE` y correr el workflow a mano.
-2. **Tipo de cambio:** GitHub demora mucho las corridas programadas (las del 10 al 12/12 salieron de madrugada) y el 14/12 todavía no había corrido; se lanzó a mano. Revisar que corra los días hábiles; si sigue demorándose, mover el horario o correrlo desde el backend.
+2. **Tipo de cambio:** GitHub demoraba o salteaba las corridas programadas. **Desde el 14/12 lo corre la base con pg_cron** (10:05 y 14:55, días hábiles; ver `backend/README.md`). GitHub Actions queda de respaldo. Falta aplicar la migración en la nube y mirar la primera corrida en `cron.job_run_details`.
 3. **ElevenLabs sin saldo:** la clave está cargada en Render pero la cuenta no tiene crédito. Sin crédito los audios fallan. Cargar saldo antes de probar audios.
 4. **Probar por WhatsApp** los casos de `docs/guia-bot.md` con el deploy de `main` y anotar en su registro lo que falle.
 5. **Hecho, gasoil sin precio:** el bot usa el último precio por litro cargado (sin anular, por fecha de la compra) y lo muestra en la confirmación a quien ve costos; al encargado sin costos le dice "el último que se cargó", sin el número (RB-18). Si nunca se cargó gasoil, lo pregunta. El panel sigue pidiendo el precio.
@@ -94,5 +94,4 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 - Panel funcional y publicado: cuando se integre el bot y se prueben los audios.
 - Consultas del bot más allá de la lluvia (RB-17): en la etapa de pruebas.
 - Seguridad: token y clave expuestos en el chat, no se rotan por ahora (decisión del equipo).
-- Revisar el horario en que GitHub corre el tipo de cambio.
 - Alta de los clientes del piloto (hasta 5): por SQL, con las funciones `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
