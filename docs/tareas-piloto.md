@@ -72,7 +72,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 - **Menos repreguntas:** revisar con las conversaciones reales del piloto qué preguntas se repiten y proponer cambios con casos concretos.
 - **Registros de errores:** que el backend guarde en la base los errores de envío a WhatsApp y de los servicios externos, para revisarlos sin entrar a Render (propuesta, a confirmar).
 - **Dominio propio** (propuesta): por ejemplo `micampo.com.ar`, con el panel en `panel.`. Más adelante, la página web con la información y el contacto para contratarlo.
-- **Gasoil sin precio:** se valúa al último precio por litro cargado y la confirmación lo muestra (decidido el 13/12). Hoy el precio es obligatorio: falta implementarlo.
+- **Gasoil sin precio:** se valúa al precio de referencia del gasoil (el último precio por litro cargado) y la confirmación lo muestra (decidido el 13/12). Hoy el precio es obligatorio: falta implementarlo.
 
 ## Para después (decidido el 12/12)
 - Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.
