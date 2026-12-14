@@ -27,7 +27,9 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "campo": "mm",                         el dato preguntado, si espera == "dato"
      "preguntado_en": "...",                hora de la última pregunta (vencimiento de 30 minutos, RB-22)
      "preguntado_en_base": "...",           la misma, con el reloj de la base (para saber qué llegó después)
-     "omitidas": ["compra"]}                cargas del mensaje que el bot todavía no hace
+     "omitidas": ["compra"],                cargas del mensaje que el bot todavía no hace
+     "pregunta": "...",                     el texto de la última pregunta: el modelo interpreta la respuesta con ella
+     "intentos": 1}                         respuestas seguidas que no cambiaron nada (a la segunda, la salida)
 Las respuestas ("Sí", una corrección) son otros mensajes: llevan {"respuesta_a": id, "accion": ...}.
 """
 import json
@@ -67,6 +69,7 @@ LIMITE_DIARIO = 50      # mensajes por persona por día de Argentina (RB-12)
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
+OPCIONES_SALIDA = [Opcion("cancelar", "Cancelar")]
 MOTIVO_DESHACER = "Deshecha por WhatsApp"
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
                                "compra": Compra()}
@@ -212,6 +215,10 @@ class Worker:
         if clasificacion.intencion == "consulta":
             self._consulta(c, inicio)
             return
+        if clasificacion.intencion == "ayuda":
+            self._evento(c, m["id"], "borrador", {"intencion": "ayuda"}, inicio)
+            self._cerrar(c, "consulta_respondida", Salida([textos.AYUDA]))
+            return
 
         referencia = fecha_local(m["enviado_en"])
         cargas, omitidas, extracciones = [], [], []
@@ -320,25 +327,29 @@ class Worker:
         if b["espera"] == "dato":
             nuevos = tipo.respuesta_directa(carga["datos"], b["campo"], m["texto"], referencia)
         inicio = time.monotonic()
-        extraido = None
+        extraido, accion = None, "responde"
         if nuevos is None:
-            extraido, uso = self.modelo.extraer(carga["tipo"], m["texto"], carga["datos"])
+            # La misma llamada de siempre, con la pregunta que se hizo: el modelo interpreta la respuesta en su
+            # contexto y dice si eligió una opción de la lista o si no quiere seguir. Las reglas deciden qué se hace.
+            extraido, uso = self.modelo.extraer(carga["tipo"], m["texto"], carga["datos"], pregunta=b.get("pregunta"))
             c.uso = c.uso.sumar(uso)
-            nuevos, cambios = tipo.corregir(carga["datos"], extraido, referencia)
+            accion = extraido.get("accion") or "responde"
+            if accion == "cancelar":
+                self._cancelar(c, p)
+                return
+            base, elegida = carga["datos"], self._opcion_elegida(b, tipo, carga["datos"], extraido, referencia)
+            if elegida is not None:
+                base = elegida
+            nuevos, cambios = tipo.corregir(base, extraido, referencia)
+            if elegida is not None:
+                cambios = [{"campo": b["campo"], "antes": None, "despues": f"opción {extraido['opcion']}"}] + cambios
         else:
             cambios = [{"campo": k, "antes": carga["datos"].get(k), "despues": v}
                        for k, v in nuevos.items() if carga["datos"].get(k) != v and k != "fecha_dicha"]
         if not cambios:
-            if b["espera"] == "confirmacion":
-                self._responder(c, p, b, "sin_cambios", Salida([textos.NO_ENTENDI], OPCIONES_CONFIRMACION))
-                return
-            with self._tx(c, p["id"]) as conn:
-                salida = Salida()
-                self._preguntar(conn, c, p["id"], b, salida, prefijo="No te entendí.")
-                self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
-                self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "sin_cambios"})
-            self._enviar(c, salida)
+            self._sin_avance(c, p, accion, extraido, inicio)
             return
+        b["intentos"] = 0
         carga["datos"] = nuevos
         correcciones = (p["correcciones"] or []) + [
             {**cambio, "texto": m["texto"], "mensaje_id": str(m["id"]), "tipo": carga["tipo"]} for cambio in cambios]
@@ -351,6 +362,56 @@ class Worker:
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b, correcciones=correcciones)
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "correccion"})
         self._enviar(c, salida)
+
+    @staticmethod
+    def _opcion_elegida(b: dict, tipo: TipoCarga, datos: dict, extraido: dict, referencia) -> dict | None:
+        """La opción de la lista que el modelo entendió («el del molino», «el de 66»), tomada como si hubiera
+        respondido ese número. Solo si la pregunta tenía una lista numerada: un número suelto no es una dosis."""
+        opcion = extraido.get("opcion")
+        if (not isinstance(opcion, int) or isinstance(opcion, bool) or b["espera"] != "dato" or not b.get("campo")
+                or "\n1. " not in (b.get("pregunta") or "")):
+            return None
+        return tipo.respuesta_directa(datos, b["campo"], str(opcion), referencia)
+
+    def _sin_avance(self, c: Contexto, p: dict, accion: str, extraido: dict | None, inicio: float) -> None:
+        """Una respuesta que no cambió nada. La primera vez se repite la pregunta; desde la segunda, un mensaje con
+        lo que hay, lo que falta y la salida, para que nadie quede dando vueltas sin saber por qué."""
+        m, b = c.mensaje, p["borrador"]
+        carga = b["cargas"][b["actual"]]
+        tipo = TIPOS[carga["tipo"]]
+        b["intentos"] = b.get("intentos", 0) + 1
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "sin_cambios", "interpretacion": accion,
+                          "extraido": extraido, "intentos": b["intentos"]}, inicio, conn=conn)
+            salida = Salida()
+            resumen = f"{tipo.titulo.capitalize()}: {tipo.resumen(carga['datos'])}"
+            if b["espera"] == "confirmacion":
+                texto = (textos.SIN_AVANCE_CONFIRMACION.format(resumen=resumen) if b["intentos"] >= 2
+                         else textos.NO_ENTENDI)
+                salida.textos.append(texto)
+                salida.opciones = OPCIONES_CONFIRMACION
+                self._marcar_pregunta(conn, b, b.get("pregunta"))   # el modelo sigue viendo lo que se confirma
+                self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": [o.id for o in salida.opciones]},
+                             conn=conn)
+            elif b["intentos"] >= 2:
+                texto = textos.SIN_AVANCE_DATO.format(resumen=resumen, pregunta=b.get("pregunta") or "")
+                salida.textos.append(texto)
+                salida.opciones = OPCIONES_SALIDA
+                self._marcar_pregunta(conn, b, b.get("pregunta"))   # la respuesta se sigue leyendo con la pregunta
+                self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": ["cancelar"]}, conn=conn)
+            else:
+                prefijo = textos.AYUDA_PREGUNTA if accion == "ayuda" else "No te entendí."
+                self._preguntar(conn, c, p["id"], b, salida, prefijo=prefijo)
+            self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "sin_cambios"})
+        self._enviar(c, salida)
+
+    def _marcar_pregunta(self, conn, b: dict, texto: str | None) -> None:
+        """Anota la pregunta y su hora: el plazo de 30 minutos vuelve a contar (RB-22)."""
+        b["pregunta"] = texto
+        b["preguntado_en"] = self.reloj().isoformat()
+        b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
 
     def _repreguntar(self, c: Contexto, p: dict, accion: str) -> None:
         b = p["borrador"]
@@ -531,6 +592,7 @@ class Worker:
         else:
             b["espera"], b["campo"] = "confirmacion", None
             texto, opciones = tipo.confirmacion(carga["datos"], revision), OPCIONES_CONFIRMACION
+        b["pregunta"] = texto
         pendientes = sum(1 for x in b["cargas"] if x["estado"] == "pendiente")
         if len(b["cargas"]) > 1 and pendientes:
             texto = f"Carga {b['actual'] + 1} de {len(b['cargas'])}. {texto}"
@@ -544,9 +606,12 @@ class Worker:
 
     def _responder(self, c: Contexto, p: dict, b: dict, accion: str, salida: Salida) -> None:
         """Respuesta que no cambia los datos (Corregir, "no"): la pregunta se renueva y vuelve a contar el plazo."""
-        b["preguntado_en"] = self.reloj().isoformat()
         with self._tx(c, p["id"]) as conn:
-            b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+            if "cargas" in b:
+                self._marcar_pregunta(conn, b, salida.textos[-1])
+            else:
+                b["preguntado_en"] = self.reloj().isoformat()
+                b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
             self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(c.mensaje["id"]), "accion": accion}, conn=conn)
             self._evento(c, p["id"], "pregunta", {"texto": salida.textos[-1]}, conn=conn)
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b)

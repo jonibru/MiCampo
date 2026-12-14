@@ -55,7 +55,9 @@ class ModeloFalso:
     version_modelos: str = "falso-1"
     clasificaciones: dict[str, Clasificacion] = field(default_factory=dict)
     extracciones: dict[str, dict] = field(default_factory=dict)
+    interpretaciones: dict[str, dict] = field(default_factory=dict)   # accion y opcion por texto de respuesta
     llamadas: list[tuple] = field(default_factory=list)
+    preguntas: list[str | None] = field(default_factory=list)          # la pregunta que recibió cada extracción
     falla: Exception | None = None
 
     def _uso(self):
@@ -76,6 +78,8 @@ class ModeloFalso:
             return Clasificacion("carga", [FragmentoCarga("cosecha", texto)]), self._uso()
         if "compr" in t:
             return Clasificacion("carga", [FragmentoCarga("compra", texto)]), self._uso()
+        if re.search(r"qu[eé] puedo cargar|^ayuda", t):
+            return Clasificacion("ayuda"), self._uso()
         if "cuánto" in t or "cuanto" in t:
             return Clasificacion("consulta"), self._uso()
         if re.search(r"llovi|llovió|\bmm\b|cayeron", t):
@@ -98,15 +102,20 @@ class ModeloFalso:
             eleccion.update(periodo="anio", anio=2030)
         return eleccion, self._uso()
 
-    def extraer(self, tipo, texto, actual=None):
+    def extraer(self, tipo, texto, actual=None, pregunta=None):
         self.llamadas.append(("extraer", tipo, texto, actual))
+        self.preguntas.append(pregunta)
         if tipo != "lluvia":
-            return dict(self.extracciones.get(texto, {})), self._uso()
-        fecha = _FECHA_BARRA.search(texto) or _FECHA.search(texto)
-        sin_fecha = _FECHA.sub(" ", _FECHA_BARRA.sub(" ", texto))
-        mm = _MM.search(sin_fecha)
-        return {"mm": float(mm.group(1).replace(",", ".")) if mm else None,
-                "fecha_dicha": fecha.group(1) if fecha else None}, self._uso()
+            datos = dict(self.extracciones.get(texto, {}))
+        else:
+            fecha = _FECHA_BARRA.search(texto) or _FECHA.search(texto)
+            sin_fecha = _FECHA.sub(" ", _FECHA_BARRA.sub(" ", texto))
+            mm = _MM.search(sin_fecha)
+            datos = {"mm": float(mm.group(1).replace(",", ".")) if mm else None,
+                     "fecha_dicha": fecha.group(1) if fecha else None}
+        if pregunta is not None:
+            datos = {"accion": "responde", "opcion": None, **datos, **self.interpretaciones.get(texto, {})}
+        return datos, self._uso()
 
 
 class Reloj:

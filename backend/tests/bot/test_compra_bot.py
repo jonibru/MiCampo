@@ -206,6 +206,21 @@ def test_rb26_varios_productos_con_ese_nombre_lista_numerada(worker, canal, admi
     assert stock_y_promedio(admin, g66)[0] == Decimal("200.000")
 
 
+def test_la_opcion_y_el_precio_en_la_misma_respuesta(worker, canal, pool, enviar, est, modelo):
+    """«El sesenta y seis, pero lo pagué 4 dólares»: el modelo entiende la opción de la lista y el precio va como
+    corrección, en la misma respuesta (intérprete en contexto, 14/12)."""
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="6",
+                            concentracion_pct="66")
+    texto = "el sesenta y seis, pero lo pagué 4 dólares el litro"
+    modelo.extracciones[texto] = extraccion(item("glifosato 66", precio=4, precio_por="unidad"), moneda="USD")
+    modelo.interpretaciones[texto] = {"opcion": 2}
+    r = conversar(worker, canal, enviar, est["tel_dueno"], GLIFO, texto)
+    assert r.texto.startswith("Compra: 200 l de Glifosato 66%")
+    assert "US$ 4 " in r.texto and "4,5" not in r.texto
+    assert r.texto.count("\n- ") <= 1
+
+
 def test_rb19_producto_del_catalogo_se_agrega_con_la_compra(worker, canal, admin, enviar, est, modelo):
     nombre = f"Zqcompra{uuid.uuid4().hex[:6]}"
     cat = admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, precio_referencia_usd) "

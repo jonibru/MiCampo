@@ -67,12 +67,12 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 ## Tareas del 13/12 (decisiones en `docs/decisiones-13-12.md`)
 
 - **Hecho:** el bot entiende la elección de una lista en palabras o por nombre (#36). Un producto rechazado no se vuelve a proponer, el lote se encuentra con el campo adentro (#37). La marca se aclara como equivalencia y la unidad se pregunta sin bloquear (#38).
-- **Hecho:** el precio de referencia es el último informado (#39). Falta aplicar la migración `20261213120000_precio_referencia.sql` en la nube y pasar `development` a `main`.
+- **Hecho:** el precio de referencia es el último informado (#39). Migración aplicada en la nube y `development` pasado a `main` (#40).
 - **Panel:** pantalla de productos para ver el stock y cambiar el precio de referencia (`GET /api/productos` y `POST /api/productos/{id}/precio` ya están en el backend).
 - **Menos repreguntas:** revisar con las conversaciones reales del piloto qué preguntas se repiten y proponer cambios con casos concretos.
 - **Registros de errores:** que el backend guarde en la base los errores de envío a WhatsApp y de los servicios externos, para revisarlos sin entrar a Render (propuesta, a confirmar).
 - **Dominio propio** (propuesta): por ejemplo `micampo.com.ar`, con el panel en `panel.`. Más adelante, la página web con la información y el contacto para contratarlo.
-- **Gasoil:** confirmar si la compra de gasoil sin precio también toma un precio de referencia, como los productos.
+- **Gasoil sin precio:** se valúa al precio de referencia del gasoil (el último precio por litro cargado) y la confirmación lo muestra (decidido el 13/12). Hoy el precio es obligatorio: falta implementarlo.
 
 ## Para después (decidido el 12/12)
 - Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.

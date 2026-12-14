@@ -12,7 +12,8 @@ Las tomó el equipo el 13/12/2026. Este archivo es la constancia hasta que se re
 - **Los costos ya cargados no cambian** (RN-10): una labor queda con el precio vigente al cargarla.
 - **Anular la compra que fijó el precio** vuelve al precio de referencia anterior.
 - **El cambio manual del precio de referencia** de cualquier producto o servicio se hace desde el panel, en cualquier momento (dueño, o encargado con costos habilitados). Por el bot queda como limitación: se agrega más adelante si hace falta.
-- **Orden:** vale lo último que se informó, sea una compra con precio o un cambio manual: por la fecha de la compra (un cambio manual cuenta con el día en que se hizo) y, el mismo día, lo último cargado. Así, una factura vieja cargada tarde no pisa un precio más nuevo.
+- **Orden:** vale lo último que se informó, sea una compra con precio o un cambio manual: por la fecha de la compra (un cambio manual cuenta con el día en que se hizo) y, el mismo día, lo último cargado. Así, una factura vieja cargada tarde no pisa un precio más nuevo. (Confirmado por el equipo el 13/12.)
+- **Gasoil:** la compra de gasoil sin precio también se valúa al precio de referencia del gasoil, que es el último precio por litro cargado, y la confirmación lo muestra para poder corregirlo. Hoy el precio es obligatorio (pendiente de implementar).
 
 **Motivo:** con precios que suben (por ejemplo, un 30% después de seis meses de compras), el promedio ponderado tarda en alcanzar el precio real y los costos quedan por debajo. El último precio es el valor de reposición y se entiende sin explicación.
 
