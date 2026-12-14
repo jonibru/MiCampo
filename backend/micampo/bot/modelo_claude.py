@@ -76,11 +76,19 @@ class ModeloClaude:
     def elegir_consulta(self, texto: str) -> tuple[dict, Uso]:
         return self._llamar(prompts.SELECTOR_CONSULTA, texto, prompts.ESQUEMA_CONSULTA)
 
-    def extraer(self, tipo: str, texto: str, actual: dict | None = None) -> tuple[dict, Uso]:
+    def extraer(self, tipo: str, texto: str, actual: dict | None = None,
+                pregunta: str | None = None) -> tuple[dict, Uso]:
         if tipo not in prompts.EXTRACTORES:
             raise ValueError(f"no hay extractor para {tipo}")
         sistema, esquema = prompts.EXTRACTORES[tipo]
-        contenido = texto if actual is None else (
-            f"Borrador actual:\n{json.dumps(actual, ensure_ascii=False, sort_keys=True)}\n\nCorrección:\n{texto}")
+        if actual is None:
+            contenido = texto
+        else:
+            borrador = json.dumps(actual, ensure_ascii=False, sort_keys=True)
+            contenido = f"Borrador actual:\n{borrador}\n\nCorrección:\n{texto}"
+            if pregunta:
+                # La misma llamada de la corrección, con la pregunta: interpreta la respuesta en su contexto.
+                sistema, esquema = sistema + prompts.INTERPRETACION, prompts.con_interpretacion(esquema)
+                contenido = f"Pregunta del bot:\n{pregunta}\n\nBorrador actual:\n{borrador}\n\nRespuesta:\n{texto}"
         datos, uso = self._llamar(sistema, contenido, esquema)
         return completar_omitidos(esquema, datos), uso
