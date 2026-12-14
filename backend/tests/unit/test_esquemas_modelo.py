@@ -16,6 +16,7 @@ MAX_UNIONES = 16
 MAX_OPCIONALES = 24
 
 ESQUEMAS = {**{f"extractor {k}": e for k, (_, e) in prompts.EXTRACTORES.items()},
+            **{f"corrección {k}": prompts.con_interpretacion(e) for k, (_, e) in prompts.EXTRACTORES.items()},
             "clasificador": prompts.ESQUEMA_CLASIFICACION, "consulta": prompts.ESQUEMA_CONSULTA}
 
 
@@ -109,3 +110,24 @@ def test_el_esquema_de_compras_deja_margen():
 
 def test_la_version_del_prompt_cambia_con_el_esquema():
     assert prompts.VERSION_PROMPT not in ("2026-12-06.2", "2026-12-08.1")
+
+
+def test_la_interpretacion_suma_accion_y_opcion_sin_tocar_el_original():
+    original = prompts.EXTRACTORES["compra"][1]
+    esquema = prompts.con_interpretacion(original)
+    assert esquema["properties"]["accion"] == {"type": "string",
+                                               "enum": ["responde", "cancelar", "ayuda", "no_se_entiende"]}
+    assert esquema["properties"]["opcion"] == {"type": "integer"}
+    assert "accion" in esquema["required"] and "opcion" not in esquema["required"]
+    assert "accion" not in original["properties"] and "accion" not in original["required"]
+    assert contar(esquema)[0] == contar(original)[0]          # no suma uniones
+
+
+def test_una_opcion_omitida_vuelve_como_none():
+    esquema = prompts.con_interpretacion(prompts.EXTRACTORES["lluvia"][1])
+    datos = completar_omitidos(esquema, {"mm": None, "fecha_dicha": None, "accion": "cancelar"})
+    assert datos["opcion"] is None and datos["accion"] == "cancelar"
+
+
+def test_el_clasificador_reconoce_la_ayuda():
+    assert "ayuda" in prompts.ESQUEMA_CLASIFICACION["properties"]["intencion"]["enum"]

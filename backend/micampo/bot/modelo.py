@@ -38,7 +38,7 @@ class FragmentoCarga:
 
 @dataclass(frozen=True)
 class Clasificacion:
-    intencion: Literal["carga", "consulta", "otro"]
+    intencion: Literal["carga", "consulta", "ayuda", "otro"]
     cargas: list[FragmentoCarga] = field(default_factory=list)
 
 
@@ -50,9 +50,13 @@ class ModeloLenguaje(Protocol):
         """Carga, consulta u otra cosa; si es carga, una entrada por cada carga del mensaje (RB-05)."""
         ...
 
-    def extraer(self, tipo: str, texto: str, actual: dict | None = None) -> tuple[dict, Uso]:
+    def extraer(self, tipo: str, texto: str, actual: dict | None = None,
+                pregunta: str | None = None) -> tuple[dict, Uso]:
         """Datos de una carga en el esquema fijo de su tipo. Con `actual`, el texto es una corrección: devuelve
-        solo lo que cambia y None en el resto (RB-08, HU-02)."""
+        solo lo que cambia y None en el resto (RB-08, HU-02). Con `pregunta` (lo último que preguntó el bot), el
+        texto es la respuesta a esa pregunta y vienen además "accion" ("responde", "cancelar", "ayuda" o
+        "no_se_entiende") y "opcion" (el número elegido de una lista de la pregunta, o None). El sistema decide qué
+        hacer con eso; el modelo nunca confirma una carga."""
         ...
 
     def elegir_consulta(self, texto: str) -> tuple[dict, Uso]:

@@ -5,7 +5,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 """
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-12.1"
+VERSION_PROMPT = "2026-12-14.1"
 
 CLASIFICADOR = """\
 Sos el clasificador de mensajes de Mi Campo, un sistema de gestión agropecuaria de Argentina. Te llega un mensaje
@@ -16,6 +16,8 @@ Devolvé:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
     un lote, una compra de gasoil, una cosecha, un envío de grano, una venta de grano).
   - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, ventas).
+  - "ayuda": la persona pregunta qué puede hacer con el bot o cómo usarlo ("¿qué puedo cargar?", "¿qué labores
+    entendés?", "ayuda", "¿cómo te mando una compra?").
   - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron.
   Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
@@ -36,7 +38,7 @@ No inventes datos ni completes lo que no se dijo."""
 ESQUEMA_CLASIFICACION = {
     "type": "object",
     "properties": {
-        "intencion": {"type": "string", "enum": ["carga", "consulta", "otro"]},
+        "intencion": {"type": "string", "enum": ["carga", "consulta", "ayuda", "otro"]},
         "cargas": {
             "type": "array",
             "items": {
@@ -249,3 +251,28 @@ En una corrección, en items va solo el producto que cambia, con lo que cambia."
         "items_quitar": {"type": "array", "items": {"type": "string"}},
     }),
 )
+
+
+INTERPRETACION = """
+
+Además te llega la pregunta que le hizo el bot a la persona: el mensaje es la respuesta a esa pregunta. Puede venir
+de un audio transcripto, con palabras cambiadas o en otro orden; interpretalo por el sentido y por lo que se
+preguntó. Devolvé también:
+- accion: "responde" si contesta la pregunta o corrige algún dato; "cancelar" si no quiere hacer la carga ("dejá",
+  "no la cargues", "olvidate"); "ayuda" si pregunta qué tiene que contestar o cómo; "no_se_entiende" si no tiene
+  que ver con la pregunta ni con la carga.
+- opcion: si la pregunta trae una lista numerada y la persona elige una de esas opciones (por el número, en
+  palabras, por el nombre completo o en parte, o describiéndola: "el del molino", "el de 66", "el primero"), el
+  número de esa opción. Se omite si no elige ninguna o no está claro cuál.
+Si además dice otros datos (un precio, una dosis, una fecha), van en sus campos como siempre."""
+
+
+def con_interpretacion(esquema: dict) -> dict:
+    """El esquema de una corrección con la pregunta del bot: suma "accion" (obligatoria) y "opcion" (se omite si no
+    elige ninguna). No suma uniones: entra en los límites de la API igual que el original."""
+    return {**esquema,
+            "properties": {**esquema["properties"],
+                           "accion": {"type": "string",
+                                      "enum": ["responde", "cancelar", "ayuda", "no_se_entiende"]},
+                           "opcion": {"type": "integer"}},
+            "required": [*esquema["required"], "accion"]}

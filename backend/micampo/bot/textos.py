@@ -34,6 +34,20 @@ EN_PAUSA = ("El bot está en pausa por un rato y no estoy cargando nada. Tus men
 LIMITE_DIARIO = ("Llegaste al límite de {n} mensajes de hoy. Mañana seguimos; lo que mandes hasta entonces no lo "
                  "voy a cargar.")
 VARIAS_EN_COLA = "Tengo {n} cargas tuyas. La primera:"
+# Dos respuestas seguidas sin avance: lo que hay, lo que falta y la salida, en vez de repetir la misma pregunta.
+SIN_AVANCE_DATO = ("Sigo sin entenderte. Tengo esto:\n{resumen}.\nMe falta: {pregunta}\n"
+                   "Respondé solo eso, o Cancelar y la cargás desde el panel.")
+SIN_AVANCE_CONFIRMACION = ("Sigo sin entenderte. Tengo esto:\n{resumen}.\n"
+                           "Si está bien, Sí. Si hay que cambiar algo, Corregir. Si no la querés, Cancelar.")
+AYUDA_PREGUNTA = "Para seguir con la carga necesito este dato. Si no la querés, respondé Cancelar."
+AYUDA = ("Mandame un audio o un texto con lo que pasó y lo cargo. Antes de guardar te muestro lo que entendí para "
+         "que lo confirmes.\n"
+         "- Lluvias: «llovieron 20 mm ayer».\n"
+         "- Labores (siembra, pulverización, fertilización, carpidor, disco, rastra, rolo, carpida u otra): "
+         "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea».\n"
+         "- Compras de productos: «compré 200 litros de glifosato a 4,5 dólares».\n"
+         "- Gasoil: «trajeron 5000 litros a 2050 pesos el litro».\n"
+         "También te digo cuánto llovió («¿cuánto llovió este mes?»). Para anular lo último que cargaste: «deshacer».")
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
                 "combustible": "gasoil",
