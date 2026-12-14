@@ -168,7 +168,7 @@ def test_pregunta_la_dosis_de_un_insumo(worker, canal, admin, enviar, est, model
     modelo.extracciones["800 cc por ha"] = extraccion(insumos=[{"producto": "glifosato", "dosis_ha": 800,
                                                                 "unidad": "cc"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], "fumigué el lote 1, 50 ha, con glifosato")
-    assert r.texto == "¿Cuánto Glifosato 48% se usó? Decime la dosis por ha o el total."
+    assert r.texto == "¿Cuánto Glifosato 48% se usó? Decime la dosis por ha o el total, en litros."
     r = conversar(worker, canal, enviar, est["tel_dueno"], "800 cc por ha")
     assert "- Glifosato 48%: 0,8 l/ha (40 l en total)." in r.texto      # los cc se pasan a litros
 
@@ -292,17 +292,20 @@ def _marca_en_kilos(admin):
     return nombre, marca
 
 
-def test_rb28_una_marca_dicha_en_litros_no_se_toma_como_el_producto_en_kilos(worker, canal, admin, enviar, est,
-                                                                            modelo):
-    """13/12: «Roundup» en litros se tomaba como el glifosato granulado (en kilos) y no había forma de salir."""
+def test_una_marca_dicha_en_litros_que_va_en_kilos_se_pregunta_en_kilos(worker, canal, admin, enviar, est, modelo):
+    """13/12: «2,5 litros de Roundup» y el Roundup (glifosato granulado) va en kilos. Antes se bloqueaba la carga;
+    ahora se pregunta la dosis en su unidad, una vez, y la respuesta corta no pasa por el modelo."""
     nombre, marca = _marca_en_kilos(admin)
     texto = f"pulvericé el lote 1, 10 ha, 2,5 litros por ha de {marca}"
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10, insumos=[
         {"producto": marca, "dosis_ha": 2.5, "unidad": "l", "categoria": "herbicida"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto == (f"«{marca}»: ¿cuál?\n1. {nombre} (US$ 7 por kilo)\n2. Ninguno, crearlo nuevo")
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "Ninguno.")
-    assert f"- {marca.capitalize()}: 2,5 l/ha (25 l en total). Producto nuevo: herbicida, en litros" in r.texto
+    assert r.texto == (f"{nombre} se carga en kilos. ¿Cuánto {nombre} se usó? Decime la dosis por ha o el total, "
+                       f"en kilos.")
+    llamadas = len(modelo.llamadas)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "eh, 2,5 kilos por hectárea")
+    assert len(modelo.llamadas) == llamadas
+    assert f"- {marca.capitalize()} (equivale a {nombre}): 2,5 kg/ha (25 kg en total)." in r.texto
 
 
 def test_rb28_no_te_dije_eso_no_vuelve_a_proponer_el_mismo_y_conserva_la_dosis(worker, canal, admin, enviar, est,
@@ -313,7 +316,7 @@ def test_rb28_no_te_dije_eso_no_vuelve_a_proponer_el_mismo_y_conserva_la_dosis(w
         {"producto": marca, "dosis_ha": 2, "unidad": "kg", "categoria": "herbicida"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
     # Elegido por el alias: se muestra lo que dijo para que se vea qué se tomó por qué.
-    assert f"- {nombre} (dijiste «{marca}»): 2 kg/ha (20 kg en total)." in r.texto
+    assert f"- {marca.capitalize()} (equivale a {nombre}): 2 kg/ha (20 kg en total)." in r.texto
     rechazo = f"no te dije {nombre.lower()}, te dije {marca}"
     modelo.extracciones[rechazo] = extraccion(insumos=[{"producto": marca, "dosis_ha": None, "cantidad": None,
                                                         "unidad": None}], insumos_quitar=[nombre.lower()])

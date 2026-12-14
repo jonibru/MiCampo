@@ -365,7 +365,7 @@ def test_rb26_en_la_compra_se_elige_con_el_numero_en_palabras_o_el_nombre(worker
     assert r.texto.startswith("Compra: 200 l de Glifosato 66% el jueves 3/12/2026.")
 
 
-def test_rb28_una_marca_en_litros_no_se_compra_como_el_producto_en_kilos(worker, canal, admin, enviar, est, modelo):
+def test_una_marca_en_litros_que_va_en_kilos_se_compra_en_kilos(worker, canal, admin, enviar, est, modelo):
     s = uuid.uuid4().hex[:6]
     nombre, marca = f"Zqgranulado{s}", f"zqmarca{s}"
     admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, precio_referencia_usd, alias) "
@@ -374,6 +374,6 @@ def test_rb28_una_marca_en_litros_no_se_compra_como_el_producto_en_kilos(worker,
     texto = f"compré 20 litros de {marca}"
     modelo.extracciones[texto] = extraccion(item(marca, cantidad=20, unidad="l", categoria="herbicida"))
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto.endswith(f"1. {nombre} (US$ 7 por kilo)\n2. Ninguno, crearlo nuevo")
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "2")
-    assert r.texto.startswith(f"Compra: 20 l de {marca.capitalize()} el jueves 3/12/2026.")
+    assert r.texto == f"{nombre} se cuenta en kilos. ¿Cuánto {nombre} compraste? Decime la cantidad en kilos."
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "20")
+    assert r.texto.startswith(f"Compra: 20 kg de {marca.capitalize()} (equivale a {nombre}) el jueves 3/12/2026.")

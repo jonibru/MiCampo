@@ -304,7 +304,7 @@ class Compra:
             unidad = unidad or _unidad(item)
             cuanto = f"{fmt_numero(cantidad)} {prod_bot.UNIDAD_TEXTO.get(unidad, unidad or '')}".strip() \
                 if cantidad is not None else "?"
-            partes.append(f"{cuanto} de {nombre}{prod_bot.dijo(item)}")
+            partes.append(f"{cuanto} de {prod_bot.con_equivalencia(item, nombre)}")
         que = ", ".join(partes[:-1]) + f" y {partes[-1]}" if len(partes) > 1 else (partes[0] if partes else "?")
         fecha = formatear_fecha(date.fromisoformat(datos["fecha"])) if datos.get("fecha") else "fecha sin definir"
         return f"{que} el {fecha}"
