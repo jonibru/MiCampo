@@ -153,17 +153,90 @@ def test_el_catalogo_es_de_solo_lectura(app, admin, m):
     falla(app, psycopg.errors.InsufficientPrivilege, "update catalogo_producto set precio_referencia_usd = 1")
 
 
-# Precio promedio (RN-04) ---------------------------------------------------------------------
+# Precio de referencia: el último informado (decisión del 13/12/2026; antes, promedio ponderado RN-04) -------------
 
-def test_compras_con_precio_promedio_ponderado(app, m):
+def test_la_compra_con_precio_fija_el_precio_de_referencia(app, m):
+    """Con precios que suben, el promedio tardaba en alcanzar el real: vale el de la última compra."""
     ctx(app, m["dueno"], m["est"])
     p = producto(app, m, precio=10)
-    compra(app, m, [(p, 100, 12)])          # stock en 0: el promedio pasa a ser el precio de la compra
+    compra(app, m, [(p, 100, 12)])
     assert (stock(app, p), promedio(app, p)) == (100, 12)
     compra(app, m, [(p, 100, 14)], fecha="2026-11-21")
-    assert (stock(app, p), promedio(app, p)) == (200, 13)
-    compra(app, m, [(p, 50, 18)], fecha="2026-11-22")   # (200*13 + 50*18) / 250 = 14
-    assert promedio(app, p) == 14
+    assert (stock(app, p), promedio(app, p)) == (200, 14)
+    compra(app, m, [(p, 50, 18)], fecha="2026-11-22")
+    assert promedio(app, p) == 18
+
+
+def test_la_compra_sin_precio_se_valua_al_de_referencia_y_no_lo_cambia(app, m):
+    ctx(app, m["dueno"], m["est"])
+    p = producto(app, m, precio=10)
+    c = compra(app, m, [(p, 40, None)])
+    assert filas(app, "select precio_unitario, precio_unitario_usd, precio_de_referencia from compra_item "
+                      "where compra_id = %s", c) == [(10, 10, True)]
+    assert (uno(app, "select total_usd from compra where id = %s", c), promedio(app, p)) == (400, 10)
+    compra(app, m, [(p, 10, 12)], fecha="2026-11-21")
+    compra(app, m, [(p, 10, None)], fecha="2026-11-22")     # valuada a 12: no es «la última informada»
+    assert promedio(app, p) == 12
+
+
+def test_no_se_puede_declarar_un_precio_como_de_referencia(app, m):
+    ctx(app, m["dueno"], m["est"])
+    p = producto(app, m, precio=10)
+    c = uno(app, "insert into compra (establecimiento_id, fecha, moneda) values (%s, '2026-11-20', 'USD') returning id",
+            m["est"])
+    # Lo pone el sistema: el backend ni siquiera puede escribir la columna.
+    falla(app, psycopg.errors.InsufficientPrivilege,
+          "insert into compra_item (establecimiento_id, compra_id, producto_id, cantidad, precio_unitario, "
+          "precio_de_referencia) values (%s, %s, %s, 5, 30, true)", m["est"], c, p)
+
+
+def test_el_cambio_manual_fija_el_precio_y_queda_cada_cambio(app, m):
+    ctx(app, m["dueno"], m["est"])
+    p = producto(app, m, precio=10)
+    compra(app, m, [(p, 100, 12)], fecha="2026-01-10")
+    app.execute("select app.cambiar_precio_producto(%s, 15)", (p,))
+    app.execute("select app.cambiar_precio_producto(%s, 16)", (p,))
+    assert promedio(app, p) == 16
+    assert [f[0] for f in filas(app, "select precio_usd from precio_producto where producto_id = %s order by orden",
+                                p)] == [15, 16]                                   # no se pisa el anterior
+    compra(app, m, [(p, 10, 17)], fecha=uno(app, "select (now() at time zone 'America/Argentina/Buenos_Aires')::date"))
+    assert promedio(app, p) == 17                                                   # el mismo día, lo último cargado
+    falla(app, psycopg.errors.InsufficientPrivilege,                                # solo con la función
+          "insert into precio_producto (establecimiento_id, producto_id, precio_usd) values (%s, %s, 1)", m["est"], p)
+
+
+def test_cambiar_el_precio_no_toca_los_costos_ya_cargados(app, m):
+    """RN-10: la salida guarda el precio del momento."""
+    ctx(app, m["dueno"], m["est"])
+    p = producto(app, m, "Correa", "repuesto", "unidad", 15, tipo_repuesto="correa", modelo="B52")
+    uso = salida(app, m, p, 2)
+    app.execute("select app.cambiar_precio_producto(%s, 40)", (p,))
+    assert (uno(app, "select precio_unitario_usd from movimiento_stock where id = %s", uso), promedio(app, p)) == (15, 40)
+
+
+def test_quien_cambia_el_precio(app, m):
+    """RN-30: el dueño, o el encargado con los costos habilitados."""
+    ctx(app, m["dueno"], m["est"])
+    p = producto(app, m, precio=10)
+    ctx(app, m["encargado"], m["est"])
+    falla(app, psycopg.errors.InsufficientPrivilege, "select app.cambiar_precio_producto(%s, 11)", p)
+    ctx(app, m["dueno"], m["est"])
+    app.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (m["est"],))
+    ctx(app, m["encargado"], m["est"])
+    app.execute("select app.cambiar_precio_producto(%s, 11)", (p,))
+    assert promedio(app, p) == 11
+    for malo in ("-1", "NaN"):
+        falla(app, psycopg.errors.InvalidParameterValue, f"select app.cambiar_precio_producto(%s, '{malo}')", p)
+
+
+def test_el_precio_de_otro_establecimiento_no_se_cambia(app, m, admin):
+    otro = crear_establecimiento(admin, "Otro precio")
+    ctx(app, otro["dueno"], otro["est"])
+    ajeno = producto(app, otro, precio=10)
+    ctx(app, m["dueno"], m["est"])
+    falla(app, psycopg.errors.InvalidParameterValue, "select app.cambiar_precio_producto(%s, 99)", ajeno)
+    ctx(app, otro["dueno"], otro["est"])
+    assert promedio(app, ajeno) == 10
 
 
 def test_compra_sin_precio_suma_stock_y_mantiene_el_promedio(app, m):
@@ -209,9 +282,10 @@ def test_compra_en_pesos_se_guarda_en_dolares_con_el_original(app, m, dolar_actu
     ctx(app, m["dueno"], m["est"])
     p = producto(app, m, precio=10)
     c = compra(app, m, [(p, 100, 12000), (p, 50, None)], moneda="ARS")
-    assert uno(app, "select precio_unitario_usd from compra_item where compra_id = %s and precio_unitario is not null", c) == 12
+    assert uno(app, "select precio_unitario_usd from compra_item where compra_id = %s and not precio_de_referencia", c) == 12
+    # La línea sin precio va al de referencia (12, el de la línea anterior), también en pesos.
     assert filas(app, "select total_usd, monto_ars, tipo_cambio, tipo_cambio_fuente from compra where id = %s", c) == [
-        (D("1200.00"), D("1200000.00"), 1000, "automatico")]
+        (D("1800.00"), D("1800000.00"), 1000, "automatico")]
     assert promedio(app, p) == 12
 
 
@@ -242,17 +316,17 @@ def test_items_de_una_misma_compra_se_procesan_en_el_orden_de_carga(app, m):
     ctx(app, m["dueno"], m["est"])
     for _ in range(5):
         p = producto(app, m, nombre=f"P{uno(app, 'select gen_random_uuid()')}", precio=10)
-        compra(app, m, [(p, 100, 12), (p, 50, None), (p, 50, 20)])
-        # 100 a 12 (stock 0 -> 12); 50 sin precio (sigue 12); 50 a 20 -> (150*12 + 50*20) / 200 = 14
-        assert promedio(app, p) == 14
+        compra(app, m, [(p, 100, 12), (p, 50, None), (p, 50, 20), (p, 10, None)])
+        # 12; sin precio (sigue 12); 20; sin precio (sigue 20): la última con precio de la misma compra
+        assert promedio(app, p) == 20
 
 
-def test_una_compra_hacia_atras_en_el_tiempo_recalcula_en_orden_de_fecha(app, m):
+def test_una_factura_vieja_cargada_tarde_no_pisa_el_precio_mas_nuevo(app, m):
     ctx(app, m["dueno"], m["est"])
     p = producto(app, m)
     compra(app, m, [(p, 100, 20)], fecha="2026-11-20")
     compra(app, m, [(p, 100, 10)], fecha="2026-11-01")   # cargada después, pero ocurrió antes
-    assert (stock(app, p), promedio(app, p)) == (200, 15)
+    assert (stock(app, p), promedio(app, p)) == (200, 20)
 
 
 # Anulación (RN-09, RF-13) ---------------------------------------------------------------------
@@ -262,8 +336,8 @@ def test_anular_una_compra_revierte_el_stock_y_recalcula_el_promedio(app, m):
     p = producto(app, m)
     compra(app, m, [(p, 100, 10)])
     c2 = compra(app, m, [(p, 100, 20)], fecha="2026-11-21")
-    assert promedio(app, p) == 15
-    anular(app, "compra", c2, m["dueno"])
+    assert promedio(app, p) == 20
+    anular(app, "compra", c2, m["dueno"])                     # vuelve al de la compra anterior
     assert (stock(app, p), promedio(app, p)) == (100, 10)
     assert uno(app, "select count(*) from movimiento_stock where anulada_en is not null") == 1
 

@@ -168,6 +168,12 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
 
     # Productos (RF-03, RN-30) --------------------------------------------------------------------------------------
 
+    @rutas.get("/productos")
+    def get_productos(request: Request):
+        with sesion(request) as (conn, _s):
+            return {"productos": [{**_encontrado(e), "stock": _texto(stock)}
+                                  for e, stock in op_productos.listar_productos(conn)]}
+
     @rutas.get("/productos/buscar")
     def buscar(request: Request, texto: str | None = None, categoria: str | None = None):
         with sesion(request) as (conn, _s):
@@ -200,7 +206,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     async def post_precio(request: Request, producto_id: str):
         def operacion(conn, cuerpo):
             precio = numero_texto(objeto(cuerpo).get("precio_usd"), "precio_usd", "el precio")
-            op_productos.fijar_precio_pendiente(conn, uuid_de(producto_id), precio)
+            op_productos.cambiar_precio(conn, uuid_de(producto_id), precio)   # RN-30, decisión del 13/12/2026
         return await con_cuerpo(request, operacion, estado=204)
 
     # Labores (RF-08 a RF-10, RF-27) --------------------------------------------------------------------------------

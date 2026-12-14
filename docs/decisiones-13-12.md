@@ -12,7 +12,7 @@ Las tomó el equipo el 13/12/2026. Este archivo es la constancia hasta que se re
 - **Los costos ya cargados no cambian** (RN-10): una labor queda con el precio vigente al cargarla.
 - **Anular la compra que fijó el precio** vuelve al precio de referencia anterior.
 - **El cambio manual del precio de referencia** de cualquier producto o servicio se hace desde el panel, en cualquier momento (dueño, o encargado con costos habilitados). Por el bot queda como limitación: se agrega más adelante si hace falta.
-- **Orden:** vale lo último que se informó, sea una compra con precio o un cambio manual, por orden de carga.
+- **Orden:** vale lo último que se informó, sea una compra con precio o un cambio manual: por la fecha de la compra (un cambio manual cuenta con el día en que se hizo) y, el mismo día, lo último cargado. Así, una factura vieja cargada tarde no pisa un precio más nuevo.
 
 **Motivo:** con precios que suben (por ejemplo, un 30% después de seis meses de compras), el promedio ponderado tarda en alcanzar el precio real y los costos quedan por debajo. El último precio es el valor de reposición y se entiende sin explicación.
 

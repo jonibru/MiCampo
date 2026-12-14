@@ -354,9 +354,15 @@ Agrega un producto propio que no está en el catálogo (HU-13). En el panel se v
 
 Un producto **del catálogo** no se agrega aparte: la labor lo manda con `catalogo_id` y el backend lo copia al establecimiento en la misma transacción (`app.producto_desde_catalogo`).
 
-### `POST /api/productos/{id}/precio` · propuesto
+### `GET /api/productos` · implementado (13/12/2026)
 
-Fija el precio de un producto que lo tiene pendiente: solo el dueño (`app.fijar_precio_pendiente`). `{ "precio_usd": "5.1" }` → 204. Las labores con ese insumo sin precio lo toman (RN-10). Errores: 403 "Solo el dueño puede fijar el precio de un producto.", 422 "El producto ya tiene precio." / "El precio no puede ser negativo.".
+Los productos del establecimiento, por categoría y nombre, para la pantalla de precios: `{ "productos": [ ... ] }`. Cada uno con los campos de `buscar` más `stock` (texto). `precio_usd` es el **precio de referencia**; `precio_usd` y `precio_pendiente` no vienen para quien no ve costos (RB-18).
+
+### `POST /api/productos/{id}/precio` · implementado (13/12/2026)
+
+Cambia el **precio de referencia** de un producto cuando se quiera, tenga precio o esté pendiente (RN-30; decisión del 13/12/2026, `docs/decisiones-13-12.md`). Pueden el dueño y el encargado con costos habilitados (`app.cambiar_precio_producto`). `{ "precio_usd": "5.1" }` → 204. Cada cambio queda como una fila nueva (`precio_producto`). Las labores cargadas sin precio lo toman; las que ya tenían precio no cambian (RN-10). Errores: 403 "Solo el dueño o quien ve los costos puede cambiar el precio de un producto.", 422 "El precio no puede ser negativo.".
+
+**Precio de referencia (decisión del 13/12/2026):** ya no es un promedio ponderado. Es lo último informado: una compra con precio o un cambio desde esta pantalla (por fecha de la compra y, el mismo día, lo último cargado). Una compra sin precio se valúa al de referencia.
 
 ## Labores (RF-08 a RF-10, RF-27, RN-11, RN-13, RN-17, RN-34 a RN-36) · pantalla 4
 
