@@ -1,6 +1,6 @@
 // Entrar, salir y acceso: rol por membresía (RF-28), baja que corta el acceso en el momento y caché que no
 // sobrevive a la sesión (RB-18, HU-08).
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
@@ -25,7 +25,7 @@ describe("entrar", () => {
     expect(await screen.findByText("El email o la contraseña no coinciden.")).toBeInTheDocument();
   });
 
-  it("al entrar ve el Inicio de su establecimiento, y en Configurar su rol", async () => {
+  it("al entrar ve el Inicio de su establecimiento, y en Configurar su cuenta", async () => {
     const { usuario } = abrir(null, "/");
     await usuario.type(await screen.findByLabelText("Email"), "Encargado@Prueba.com ");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
@@ -33,7 +33,9 @@ describe("entrar", () => {
 
     expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
     await usuario.click(screen.getByRole("link", { name: "Configurar" }));
-    expect(await screen.findByText("Encargado de La Esperanza")).toBeInTheDocument();
+    const cuenta = await screen.findByRole("region", { name: "Mi cuenta" });
+    expect(within(cuenta).getByText("Pedro Gómez")).toBeInTheDocument();
+    expect(within(cuenta).getByText("La Esperanza")).toBeInTheDocument();
   });
 });
 
@@ -104,7 +106,8 @@ describe("salir", () => {
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
     await usuario.click(await screen.findByRole("link", { name: "Configurar" }));
-    expect(await screen.findByText("Encargado de La Esperanza")).toBeInTheDocument();
-    expect(screen.queryByText(/^Dueño/)).not.toBeInTheDocument();
+    const cuenta = await screen.findByRole("region", { name: "Mi cuenta" });
+    expect(within(cuenta).getByText("Pedro Gómez")).toBeInTheDocument();
+    expect(screen.queryByText("Juan Pérez")).not.toBeInTheDocument();
   });
 });

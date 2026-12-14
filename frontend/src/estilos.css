@@ -384,3 +384,30 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; border-radius: var(--radio-chico);
 }
 .plegable__contenido { padding-top: var(--espacio); }
+
+/* Cargando: chimango que carga soja en la tolva de un camión (pedido del 14/12/2026). Funciona sobre el verde y
+   sobre una hoja. */
+.cargando { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: var(--texto-suave); font-weight: 700; }
+.pantalla-entra > .cargando, #raiz > .cargando { color: var(--sobre-fondo); }
+.cargando__pata { stroke: #10301c; stroke-width: 3; stroke-linecap: round; }
+.cargando__tubo { stroke: #10301c; stroke-width: 9; stroke-linecap: round; }
+.cargando__sinfin { stroke: #9fb8a6; stroke-width: 4; stroke-dasharray: 3 4; animation: sinfin 600ms linear infinite; }
+.cargando__boca { fill: #10301c; }
+.cargando__fondo-tolva { fill: #fff; }
+.cargando__tolva { fill: none; stroke: #10301c; stroke-width: 3; stroke-linejoin: round; }
+.cargando__borde { stroke: #10301c; stroke-width: 3; stroke-linecap: round; }
+.cargando__cabina { fill: var(--amarillo); stroke: #10301c; stroke-width: 3; stroke-linejoin: round; }
+.cargando__ventana { fill: #cfe3f0; stroke: #10301c; stroke-width: 1.5; stroke-linejoin: round; }
+.cargando__rueda { fill: #10301c; stroke: #fff; stroke-width: 1.5; }
+.cargando__soja { fill: #e3c27a; transform-box: fill-box; transform-origin: bottom; animation: llenar 3s ease-in-out infinite; }
+.cargando__grano { fill: #e3c27a; stroke: #8a6d2c; stroke-width: 0.8; animation: caer 700ms ease-in infinite; }
+.cargando__grano--2 { animation-delay: 230ms; }
+.cargando__grano--3 { animation-delay: 460ms; }
+@keyframes sinfin { to { stroke-dashoffset: -7; } }
+@keyframes caer { from { transform: translateY(0); opacity: 1; } 85% { opacity: 1; } to { transform: translateY(18px); opacity: 0; } }
+@keyframes llenar { 0% { transform: scaleY(0.15); } 85% { transform: scaleY(0.95); } 100% { transform: scaleY(0.15); } }
+@media (prefers-reduced-motion: reduce) {
+  .cargando * { animation: none !important; }
+  .cargando__soja { transform: scaleY(0.6); }
+  .cargando__grano--2, .cargando__grano--3 { display: none; }
+}

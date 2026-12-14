@@ -37,7 +37,7 @@ export function Configurar() {
       <section className="hoja" aria-label="Mi cuenta">
         <div className="lista__principal">{yo.data?.usuario.nombre}</div>
         <div className="suave" style={{ marginBottom: "var(--espacio)" }}>
-          {yo.data?.rol === "dueno" ? "Dueño" : "Encargado"} de {yo.data?.establecimiento.nombre}
+          {yo.data?.establecimiento.nombre}
         </div>
         <button type="button" className="boton" style={{ width: "100%" }} onClick={() => void salir()}>Salir</button>
       </section>

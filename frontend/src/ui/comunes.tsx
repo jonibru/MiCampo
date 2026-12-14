@@ -88,8 +88,47 @@ export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: string
   );
 }
 
+/**
+ * Mientras se espera: un chimango que carga soja en la tolva de un camión (pedido del 14/12/2026), con el texto abajo. El dibujo es
+ * decorativo; lo que se anuncia es el texto. Con "reducir movimiento" queda quieto.
+ */
 export function Cargando({ texto = "Cargando…" }: { texto?: string }) {
-  return <p className="vacio" role="status">{texto}</p>;
+  // Id propio: puede haber dos a la vez (por ejemplo, labores y lluvias en el Historial).
+  const recorte = `tolva-${useId().replace(/:/g, "")}`;
+  return (
+    <div className="cargando" role="status">
+      <svg className="cargando__dibujo" viewBox="0 0 160 80" width="192" height="96" aria-hidden="true" focusable="false">
+        <defs>
+          <clipPath id={recorte}><path d="M44 28h80l-6 28H50z" /></clipPath>
+        </defs>
+        {/* Chimango: tubo inclinado con el sinfín que gira, pata y boca que cae sobre la tolva */}
+        <line x1="22" y1="74" x2="30" y2="48" className="cargando__pata" />
+        <line x1="4" y1="74" x2="58" y2="12" className="cargando__tubo" />
+        <line x1="4" y1="74" x2="58" y2="12" className="cargando__sinfin" />
+        <path d="M56 10l7 3-3 9h-5z" className="cargando__boca" />
+        {/* Tolva horizontal: se va llenando de soja */}
+        <path d="M44 28h80l-6 28H50z" className="cargando__fondo-tolva" />
+        <g clipPath={`url(#${recorte})`}>
+          <rect x="40" y="28" width="90" height="28" className="cargando__soja" />
+        </g>
+        {/* Granos que caen de la boca a la tolva */}
+        <circle cx="58" cy="24" r="2.6" className="cargando__grano" />
+        <circle cx="60" cy="24" r="2.6" className="cargando__grano cargando__grano--2" />
+        <circle cx="57" cy="24" r="2.6" className="cargando__grano cargando__grano--3" />
+        <path d="M44 28h80l-6 28H50z" className="cargando__tolva" />
+        <line x1="42" y1="28" x2="126" y2="28" className="cargando__borde" />
+        {/* Camión adelante: chasis, cabina con su ventana y ruedas */}
+        <line x1="48" y1="61" x2="154" y2="61" className="cargando__borde" />
+        <path d="M126 61V38a5 5 0 0 1 5-5h12l11 13v15z" className="cargando__cabina" />
+        <path d="M132 38h10l7 8h-17z" className="cargando__ventana" />
+        <circle cx="60" cy="66" r="6" className="cargando__rueda" />
+        <circle cx="75" cy="66" r="6" className="cargando__rueda" />
+        <circle cx="112" cy="66" r="6" className="cargando__rueda" />
+        <circle cx="145" cy="66" r="6" className="cargando__rueda" />
+      </svg>
+      <span>{texto}</span>
+    </div>
+  );
 }
 
 /**

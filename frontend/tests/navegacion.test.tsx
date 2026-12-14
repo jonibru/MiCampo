@@ -99,10 +99,12 @@ describe("Configurar", () => {
     expect(await screen.findByRole("heading", { name: "Valores de referencia" })).toBeInTheDocument();
   });
 
-  it("muestra quién es, con qué rol, y deja salir", async () => {
+  it("muestra quién es y su establecimiento, sin el rol, y deja salir", async () => {
     const { usuario } = abrir("encargado", "/configurar");
     expect(await screen.findByText("Pedro Gómez")).toBeInTheDocument();
-    expect(screen.getByText("Encargado de La Esperanza")).toBeInTheDocument();
+    const cuenta = screen.getByRole("region", { name: "Mi cuenta" });
+    expect(within(cuenta).getByText("La Esperanza")).toBeInTheDocument();
+    expect(within(cuenta).queryByText(/Encargado|Dueño/)).not.toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Salir" }));
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeInTheDocument();
   });
