@@ -506,4 +506,32 @@ def test_mensaje_403_del_precio_como_el_contrato(cliente, est):
     pendiente = crear_producto(cliente, est, "Pendiente 403", precio=None)
     r = cliente.post(f"/api/productos/{pendiente['producto_id']}/precio", json={"precio_usd": "5"},
                      headers=est["h_encargado"])
-    assert (r.status_code, r.json()["mensaje"]) == (403, "Solo el dueño puede fijar el precio de un producto.")
+    assert (r.status_code, r.json()["mensaje"]) == (
+        403, "Solo el dueño o quien ve los costos puede cambiar el precio de un producto.")
+
+
+# Precio de referencia (RN-30; decisión del 13/12/2026) ------------------------------------------------------------
+
+def test_el_precio_de_referencia_se_cambia_cuando_se_quiera_y_se_ve_en_la_lista(cliente, est):
+    p = crear_producto(cliente, est, "Precio cambiable", precio="4")
+    for precio in ("4.5", "5"):                                    # ya tiene precio: igual se cambia
+        assert cliente.post(f"/api/productos/{p['producto_id']}/precio", json={"precio_usd": precio},
+                            headers=est["h_dueno"]).status_code == 204
+    lista = ok(cliente.get("/api/productos", headers=est["h_dueno"]))["productos"]
+    fila = next(x for x in lista if x["producto_id"] == p["producto_id"])
+    assert (fila["nombre"], fila["precio_usd"], fila["precio_pendiente"], fila["stock"]) == (
+        "Precio cambiable", "5.0000", False, "0.000")
+
+
+def test_el_encargado_sin_costos_ve_la_lista_sin_precios(cliente, est):
+    crear_producto(cliente, est, "Sin precio a la vista", precio="4")
+    lista = ok(cliente.get("/api/productos", headers=est["h_encargado"]))["productos"]
+    fila = next(x for x in lista if x["nombre"] == "Sin precio a la vista")
+    assert "precio_usd" not in fila and "precio_pendiente" not in fila
+
+
+def test_la_lista_es_solo_del_establecimiento(cliente, est, admin):
+    crear_producto(cliente, est, "Solo de este", precio="4")
+    otro = {"dueno": crear_establecimiento(admin, "Otro lista")["dueno"]}
+    h = con_cuenta(admin, otro["dueno"])
+    assert all(x["nombre"] != "Solo de este" for x in ok(cliente.get("/api/productos", headers=h))["productos"])

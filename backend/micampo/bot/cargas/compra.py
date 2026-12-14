@@ -352,10 +352,19 @@ class Compra:
         lineas = []
         for item, cargado in zip(datos["items"], compra.items, strict=True):
             partes = []
+            por = _POR_UNIDAD.get(cargado.unidad, "por unidad")
             if item.get("precio") is not None:
                 partes.append(f"{fmt_plata(item['precio'], moneda)} en total" if item["precio_por"] == "total"
-                              else f"a {fmt_plata(_precio_unitario(item), moneda)} "
-                                   f"{_POR_UNIDAD.get(cargado.unidad, 'por unidad')}")
+                              else f"a {fmt_plata(_precio_unitario(item), moneda)} {por}")
+                antes, despues = cargado.referencia_anterior_usd, cargado.precio_promedio_usd
+                if costos and antes is not None and despues is not None and antes != despues:
+                    # Decisión del 13/12/2026: la compra con precio fija el de referencia; se avisa antes del Sí.
+                    partes.append(f"el precio de referencia pasa de US$ {fmt_numero(antes)} a "
+                                  f"US$ {fmt_numero(despues)}")
+            elif costos and cargado.precio_de_referencia and cargado.precio_unitario_usd is not None \
+                    and not (item.get("catalogo_id") and not item.get("producto_id")):
+                # Sin precio: se valúa al de referencia y se dice cuál, para corregirlo antes del Sí si no es.
+                partes.append(f"a US$ {fmt_numero(cargado.precio_unitario_usd)} {por} (precio de referencia)")
             nuevo = item.get("nuevo")
             if nuevo:
                 como = (f"semilla de {nuevo['cultivo_nombre']}, en bolsas de {fmt_numero(nuevo['kg_por_bolsa'])} kg"
@@ -366,6 +375,7 @@ class Compra:
                 partes.append(f"producto nuevo: {como}, {precio}")
             elif item.get("catalogo_id") and not item.get("producto_id"):
                 referencia = (f" a US$ {fmt_numero(item['precio_usd'])} por {prod_bot.POR.get(cargado.unidad)}"
+                              + (" (precio de referencia)" if item.get("precio") is None else "")
                               if costos and item.get("precio_usd") is not None else "")
                 partes.append(f"lo agrego del catálogo{referencia}")
             if partes:
