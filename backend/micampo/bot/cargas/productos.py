@@ -53,6 +53,19 @@ def texto_opcion(o: dict) -> str:
     return o["nombre"] + precio
 
 
+_LIQUIDOS, _SOLIDOS = {"l", "cc"}, {"kg", "g", "t"}
+
+
+def unidad_compatible(dicha: str | None, del_producto: str) -> bool:
+    """Si la unidad dicha puede ser la del producto: «2,5 litros» no es un producto en kilos. Una semilla en bolsas
+    se acepta en kilos (RN-13)."""
+    if dicha in _LIQUIDOS:
+        return del_producto == "l"
+    if dicha in _SOLIDOS:
+        return del_producto in ("kg", "bolsa")
+    return True
+
+
 def resolver(conn, item: dict, nuevo) -> bool:
     """Busca el producto dicho. Devuelve True si hay que preguntar cuál es (lista numerada). `nuevo(item)` arma el
     producto nuevo cuando no está en ningún lado."""
@@ -60,11 +73,21 @@ def resolver(conn, item: dict, nuevo) -> bool:
         return False
     if item.get("opciones"):
         return True
-    encontrados = buscar_productos(conn, item["producto_dicho"])
+    descartados = set(item.get("descartados") or [])        # los que la persona ya dijo que no eran
+    encontrados = [e for e in buscar_productos(conn, item["producto_dicho"])
+                   if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
     exactos = [e for e in encontrados if e.similitud >= 1]
-    if len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
+    # Parecido (una marca, un alias a medias) y con otra unidad que la dicha: puede no ser el que nombró, así que no
+    # se elige solo y se ofrece junto a crearlo nuevo (RB-28). Con el nombre exacto se pregunta en su unidad.
+    otra_unidad = bool(encontrados) and not exactos and not any(
+        unidad_compatible(item.get("unidad"), e.unidad) for e in encontrados)
+    if not otra_unidad and (len(encontrados) == 1 or len(exactos) == 1):   # RB-26: una sola coincidencia, directo
         elegir_producto(item, como_opcion(exactos[0] if exactos else encontrados[0]))
         return False
+    if otra_unidad:
+        item["opciones"] = [como_opcion(e) for e in encontrados[:RESULTADOS]]
+        item["ofrecer_nuevo"] = True
+        return True
     if encontrados:
         # RB-26: varios con ese nombre. RB-28: si ninguno es exacto, también "Ninguno, crearlo nuevo".
         item["opciones"] = [como_opcion(e) for e in encontrados[:RESULTADOS]]
@@ -72,6 +95,29 @@ def resolver(conn, item: dict, nuevo) -> bool:
         return True
     item["nuevo"] = nuevo(item)                               # RB-28: no está en ningún lado, se crea
     return False
+
+
+def dijo(item: dict) -> str:
+    """Lo que dijo la persona, cuando el producto elegido se llama distinto (un alias o una marca): así se ve qué
+    se tomó por qué."""
+    dicho, nombre = item.get("producto_dicho") or "", item.get("nombre") or ""
+    if not nombre or not normalizar(dicho) or normalizar(dicho) in normalizar(nombre):
+        return ""
+    return f" (dijiste «{dicho.strip()}»)"
+
+
+def heredar_rechazado(nuevo: dict, quitados: list[dict], pares: tuple[tuple[str, ...], ...]) -> None:
+    """«No te dije glifosato, te dije Roundup»: el ítem que vuelve con el mismo nombre dicho no repite el producto
+    rechazado, y conserva lo que ya se había dicho (`pares`: grupos de claves que van juntas, como dosis y total)."""
+    d = normalizar(nuevo.get("producto_dicho") or "")
+    for q in quitados:
+        if d and normalizar(q.get("producto_dicho") or "") == d:
+            nuevo["descartados"] = list(q.get("descartados") or []) + [
+                x for x in (q.get("producto_id"), q.get("catalogo_id")) if x]
+            for claves in pares:
+                if all(nuevo.get(k) is None for k in claves):
+                    nuevo.update({k: q.get(k) for k in claves})
+            return
 
 
 def elegir_entre_opciones(items: list[dict], dicho: str) -> dict | None:

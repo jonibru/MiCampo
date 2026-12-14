@@ -190,12 +190,15 @@ class Labor:
         if _temporales(extraido.get("temporales")):
             nuevos = _temporales(extraido["temporales"])
             n["temporales"] = {**(n.get("temporales") or {}), **{k: v for k, v in nuevos.items() if v is not None}}
+        quitados = []
         for dicho in extraido.get("insumos_quitar") or []:
+            quitados += [i for i in n["insumos"] if _mismo_insumo(i, dicho)]
             n["insumos"] = [i for i in n["insumos"] if not _mismo_insumo(i, dicho)]
         for e in extraido.get("insumos") or []:
             if not e.get("producto"):
                 continue
             nuevo = _insumo(e)
+            prod_bot.heredar_rechazado(nuevo, quitados, (("dosis_ha", "cantidad"), ("unidad",), ("categoria",)))
             actual = next((i for i in n["insumos"] if _mismo_insumo(i, e["producto"])), None) \
                 or prod_bot.elegir_entre_opciones(n["insumos"], e["producto"])
             if actual is None:
@@ -379,7 +382,16 @@ class Labor:
         exactos = [l for l, _ in lotes if _norm_lote(l.nombre) == d]
         if exactos:
             return exactos
-        return [l for l, _ in lotes if f" {d} " in f" {_norm_lote(l.nombre)} "]
+        parecidos = [l for l, _ in lotes if f" {d} " in f" {_norm_lote(l.nombre)} "]
+        if parecidos or campo_dicho:
+            return parecidos
+        # «El lote de Sánchez 1»: el campo dicho junto con el lote.
+        for c in {_norm_campo(campo) for _, campo in lotes}:
+            if c and f" {c} " in f" {d} ":
+                resto = f" {d} ".replace(f" {c} ", " ").strip()
+                if resto:
+                    return Labor._buscar_lote(lotes, resto, c)
+        return []
 
     @staticmethod
     def _nombre_lote(lote: str, campo: str, lotes) -> str:
@@ -603,7 +615,7 @@ class Labor:
         lineas = []
         for i, dicho in zip(labor.insumos, datos["insumos"], strict=True):   # en el mismo orden en que se cargan
             total = f"{fmt_numero(i.cantidad_producto)} {_UNIDAD.get(i.unidad_producto, i.unidad_producto)}"
-            linea = (f"- {i.producto}: {fmt_numero(i.dosis_ha, 4)} {_UNIDAD.get(i.unidad, i.unidad)}/ha "
+            linea = (f"- {i.producto}{prod_bot.dijo(dicho)}: {fmt_numero(i.dosis_ha, 4)} {_UNIDAD.get(i.unidad, i.unidad)}/ha "
                      f"({total} en total).")
             nuevo = dicho.get("nuevo")
             if nuevo:
