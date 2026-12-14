@@ -127,11 +127,15 @@ export function Valores() {
         <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
         {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}
         {general && <Aviso tipo="error">{general}</Aviso>}
-        {filas.map((f) => {
+        {filas.map((f, n) => {
           const id = `valor-${f.clave.replace(/\W+/g, "-")}`;
           const error = errores[f.clave];
+          // Dos grupos: los servicios (US$ por ha) y el pago de los temporales (pesos).
+          const titulo = n === 0 ? "Servicios" : f.pagoDia ? "Temporales" : null;
           return (
-            <div key={f.clave} className="campo">
+            <div key={f.clave}>
+            {titulo && <h2 className="hoja__titulo hoja__titulo--grupo">{titulo}</h2>}
+            <div className="campo">
               <label htmlFor={id}>{f.etiqueta}</label>
               {esDueno ? (
                 <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="Sin cargar" value={texto(f)}
@@ -146,6 +150,7 @@ export function Valores() {
                   ` · se usa US$ ${formatearSinCeros(f.pagoDia.valor_usd)} (dólar a $ ${formatearSinCeros(f.pagoDia.tipo_cambio)} al cargarlo)`}
               </span>
               {error && <span id={`${id}-error`} className="campo__error">{error}</span>}
+            </div>
             </div>
           );
         })}

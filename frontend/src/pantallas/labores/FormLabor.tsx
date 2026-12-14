@@ -5,6 +5,7 @@ import { useCargarLabor, useCerrarLote, useRevisarLabor } from "../../api/labore
 import type {
   CostoRealCarga, DatosLabor, Equipo, InsumoCarga, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor, Temporales, UnidadInsumo,
 } from "../../api/tipos";
+import { surcoDe } from "../../ui/surco";
 import { Aviso, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
@@ -482,19 +483,6 @@ export function FormLabor({ alGuardar }: Props) {
       <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Revisar y guardar"}</button>
     </form>
   );
-}
-
-/**
- * Color de los surcos del lote: tierra si está en preparación o sin ciclo; si no, según el cultivo (soja verde, maíz
- * amarillo, trigo naranja clarito, sorgo marrón, algodón gris clarito, girasol naranja fuerte) y verde cualquier otro.
- */
-const SURCOS = ["soja", "maiz", "trigo", "sorgo", "algodon", "girasol"] as const;
-type Surco = (typeof SURCOS)[number] | "preparacion";
-
-function surcoDe(lote: Lote): Surco {
-  if (lote.ciclo?.estado !== "abierto") return "preparacion";
-  const nombre = (lote.ciclo.cultivo?.nombre ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
-  return SURCOS.find((c) => c === nombre) ?? "soja";
 }
 
 function cicloDe(lote: Lote): string {

@@ -18,7 +18,7 @@ export function Labores() {
     <>
       <Encabezado titulo="Labores" volver={{ a: "/historial", texto: "Historial" }} />
       <section className="hoja">
-      <Link className="boton boton--principal" style={{ display: "flex", alignItems: "center", justifyContent: "center", marginBottom: "var(--espacio)" }} to="/labores/nueva">
+      <Link className="boton boton--principal" style={{ marginBottom: "0.5rem" }} to="/labores/nueva">
         Cargar labor
       </Link>
 
@@ -64,7 +64,7 @@ function ItemLabor({ labor: l }: { labor: Labor }) {
             {!(costos.costo_incompleto && Number(costos.costo_total_usd) === 0) && (
               <>US$ {formatearSinCeros(costos.costo_total_usd)} · US$ {formatearSinCeros(costos.costo_total_ha_usd)} por ha</>
             )}
-            {costos.costo_incompleto && <>{Number(costos.costo_total_usd) === 0 ? "" : " · "}<span className="etiqueta">Costo incompleto</span></>}
+            {costos.costo_incompleto && <>{Number(costos.costo_total_usd) === 0 ? "" : " · "}<span className="etiqueta etiqueta--atencion">Costo incompleto</span></>}
           </div>
         )}
         <div className="lista__secundario">{l.creado_por.nombre ?? "otra persona"} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>

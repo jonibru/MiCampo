@@ -26,6 +26,9 @@
   --rojo: #b3261e;
   --rojo-claro: #fdecea;
   --sombra: 0 -2px 12px rgb(16 48 28 / 0.18);
+  --sombra-hoja: 0 2px 6px rgb(4 20 11 / 0.12), 0 12px 28px -14px rgb(4 20 11 / 0.35);
+  --amarillo-oscuro: #e2bd3f; /* amarillo apretado o con el puntero encima */
+  --curva: cubic-bezier(0.22, 1, 0.36, 1); /* salida rápida y suave */
 
   /* Surcos por cultivo (Inicio y lotes) */
   --surco-soja: #2f7d36;
@@ -64,7 +67,12 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; font-size: var(--letra); line-height: 1.4; background: var(--fondo); }
+body { margin: 0; font-size: var(--letra); line-height: 1.4; background: var(--fondo); caret-color: var(--verde); }
+::selection { background: var(--pastilla); color: var(--texto); }
+h1, h2 { text-wrap: balance; }
+::placeholder { color: var(--texto-suave); font-weight: 500; opacity: 1; }
+/* Cifras del mismo ancho: los mm, las ha y los importes quedan alineados al leerlos en columna. */
+.numero, .total, .campo__numero, .datos dd, .lote-opcion__ha, .calendario__mm, .calendario__numero { font-variant-numeric: tabular-nums; }
 h1 { font-size: var(--letra-titulo); font-weight: 800; margin: 0 0 var(--espacio); color: var(--sobre-fondo); line-height: 1.15; }
 h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 
@@ -88,10 +96,24 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; margin-bottom: 0.25rem;
   color: var(--sobre-fondo); font-weight: 700; font-size: var(--letra-chica); text-decoration: none;
 }
-.titulo-seccion { color: var(--sobre-fondo); font-size: var(--letra-grande); font-weight: 800; margin: 0.5rem 0.25rem 0.75rem; }
+.titulo-seccion { color: var(--sobre-fondo); font-size: var(--letra-grande); font-weight: 800; margin: 1.75rem 0.25rem 0.75rem; }
 
 /* Hoja blanca: el contenido de cada pantalla va sobre una o varias */
-.hoja { background: var(--blanco); color: var(--texto); border-radius: var(--radio); padding: var(--espacio); margin-bottom: var(--espacio); }
+.hoja { background: var(--blanco); color: var(--texto); border-radius: var(--radio); padding: 1.125rem var(--espacio) var(--espacio); margin-bottom: var(--espacio); box-shadow: var(--sombra-hoja); }
+.hoja--apagada { background: #f4f7f3; }
+.hoja__cabeza { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.25rem; }
+.hoja__titulo { font-size: 1.375rem; font-weight: 800; margin: 0 0 0.5rem; line-height: 1.2; }
+.hoja__cabeza .hoja__titulo { margin: 0; }
+.hoja__titulo--grupo { margin: 1.5rem 0 0.875rem; padding-top: 1.25rem; border-top: 2px solid var(--verde-claro); }
+.campo__numero::placeholder { font-size: var(--letra); }
+.hoja > p + div > .hoja__titulo--grupo, .hoja > .aviso + div > .hoja__titulo--grupo { border-top: 0; padding-top: 0; margin-top: 1.25rem; }
+/* Texto suelto sobre el fondo verde, entre hojas */
+.nota-fondo { color: var(--sobre-fondo); font-size: var(--letra-chica); font-weight: 500; margin: -0.25rem 0.25rem var(--espacio); }
+/* Botones de arriba de una pantalla: la acción principal a lo ancho y las secundarias chicas, a la derecha */
+.acciones-pantalla { display: flex; align-items: center; gap: 0.625rem; margin-bottom: var(--espacio); }
+.acciones-pantalla .boton--principal { flex: 1; width: auto; }
+.acciones-pantalla .boton--chico { flex: none; min-height: var(--toque); }
+.acciones-pantalla .boton--chico { background: transparent; color: var(--sobre-fondo); border-color: var(--sobre-fondo); }
 .hoja h1 { color: var(--texto); }
 .hoja > .tarjeta:only-child { border: 0; padding: 0; margin: 0; }
 
@@ -108,6 +130,8 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .barra__icono { display: flex; padding: 3px 18px; border-radius: 1rem; }
 .barra a[aria-current="page"] { font-weight: 800; }
 .barra a[aria-current="page"] .barra__icono { background: var(--pastilla); }
+.barra__icono { transition: background-color 200ms var(--curva); }
+.barra a:active .barra__icono { background: var(--verde-claro); }
 
 /* Botón flotante "Cargar datos": se achica a "+" al bajar */
 .cargar {
@@ -117,6 +141,8 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   font: inherit; font-size: 1.125rem; font-weight: 800; white-space: nowrap; cursor: pointer;
 }
 .cargar--chico { padding: 0; }
+.cargar { box-shadow: 0 4px 14px -4px rgb(4 20 11 / 0.45); transition: padding 200ms var(--curva), background-color 150ms ease-out, transform 120ms ease-out; }
+.cargar:active { transform: translateY(1px) scale(0.98); background: var(--amarillo-oscuro); }
 
 /* Menús de opciones (Configurar, "¿Qué querés cargar?") */
 .menu { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.625rem; }
@@ -133,6 +159,12 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   width: 2.625rem; height: 2.625rem; flex: none; border-radius: 50%; background: var(--amarillo); color: var(--texto);
   display: flex; align-items: center; justify-content: center;
 }
+.menu__circulo--claro { background: var(--verde-claro); color: var(--verde-oscuro); }
+.menu__opcion { box-shadow: var(--sombra-hoja); transition: transform 120ms ease-out, background-color 150ms ease-out; }
+.menu__opcion--claro { box-shadow: none; }
+.menu__opcion:active { transform: scale(0.99); background: var(--verde-claro); }
+.menu__opcion--claro:active { background: #dcefd6; }
+.menu__opcion > svg { flex: none; color: var(--texto-suave); }
 
 /* Secciones de un formulario largo (la labor): cada una en su hoja, con el título como pregunta */
 .seccion { border: 0; margin: 0 0 var(--espacio); min-width: 0; }
@@ -154,6 +186,10 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .surco--algodon { background: repeating-linear-gradient(115deg, var(--surco-algodon) 0 6px, var(--surco-algodon-claro) 6px 9px); }
 .surco--girasol { background: repeating-linear-gradient(115deg, var(--surco-girasol) 0 6px, var(--surco-girasol-claro) 6px 9px); }
 .surco--preparacion { background: repeating-linear-gradient(115deg, var(--surco-preparacion) 0 6px, var(--surco-preparacion-claro) 6px 9px); }
+/* Lote en la lista de campos: surcos del color del cultivo, datos y, debajo, sus acciones */
+.lista__item.lote { align-items: stretch; justify-content: flex-start; }
+.lote__cuerpo { flex: 1; min-width: 0; }
+.lote__acciones { margin-top: 0.5rem; }
 .insumo { border: 2px solid var(--borde); border-radius: 1rem; padding: 0.75rem; margin-bottom: 0.75rem; }
 
 /* Detalle de una actividad: pares dato / valor */
@@ -172,6 +208,12 @@ input, select, textarea {
   border: 2px solid var(--borde); border-radius: var(--radio-chico); background: var(--blanco); color: var(--texto); width: 100%;
 }
 input[aria-invalid="true"] { border-color: var(--rojo); }
+input:hover:not(:focus):not(:disabled), select:hover:not(:focus):not(:disabled), textarea:hover:not(:focus):not(:disabled) { border-color: var(--texto-suave); }
+input, select, textarea { transition: border-color 150ms ease-out; }
+/* Número con su unidad al lado, dentro del mismo campo */
+.con-unidad { position: relative; display: flex; align-items: center; }
+.con-unidad input { padding-right: 6.5rem; }
+.con-unidad__texto { position: absolute; right: 0.875rem; color: var(--texto-suave); font-size: var(--letra-minima); font-weight: 600; pointer-events: none; }
 .campo__error { color: var(--rojo); font-size: var(--letra-chica); font-weight: 600; }
 .campo__numero { font-size: var(--letra-grande); font-weight: 700; }
 
@@ -181,13 +223,36 @@ input[aria-invalid="true"] { border-color: var(--rojo); }
 .boton {
   font: inherit; font-weight: 800; min-height: var(--toque); padding: 0 1.25rem; border-radius: var(--radio-boton);
   border: 2px solid var(--verde); background: var(--blanco); color: var(--verde-oscuro); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; text-align: center; text-decoration: none;
+  line-height: 1.2; transition: background-color 150ms ease-out, border-color 150ms ease-out, transform 120ms ease-out;
 }
+.boton:active:not(:disabled) { transform: translateY(1px); background: var(--verde-claro); }
+.boton--ancho { width: 100%; }
 .boton--principal { background: var(--amarillo); border-color: var(--texto); color: var(--texto); width: 100%; }
 .boton--elegido { background: var(--verde); border-color: var(--verde); color: var(--blanco); }
 .boton--peligro { border-color: var(--rojo); color: var(--rojo); }
 .boton--peligro.boton--principal { background: var(--rojo); border-color: var(--rojo); color: var(--blanco); }
 .boton--chico { min-height: 2.75rem; padding: 0 0.875rem; font-size: var(--letra-chica); }
 .boton:disabled { opacity: 0.55; cursor: default; }
+.boton--principal:active:not(:disabled) { background: var(--amarillo-oscuro); }
+.boton--elegido:active:not(:disabled) { background: var(--verde-oscuro); }
+.boton--peligro:active:not(:disabled) { background: var(--rojo-claro); }
+.boton--peligro.boton--principal:active:not(:disabled) { background: #8f1e18; }
+/* Con mouse (la compu), el puntero encima adelanta el toque */
+@media (hover: hover) {
+  .boton:hover:not(:disabled) { background: var(--verde-claro); }
+  .boton--principal:hover:not(:disabled) { background: var(--amarillo-oscuro); }
+  .boton--elegido:hover:not(:disabled) { background: var(--verde-oscuro); }
+  .boton--peligro:hover:not(:disabled) { background: var(--rojo-claro); }
+  .boton--peligro.boton--principal:hover:not(:disabled) { background: #8f1e18; }
+  .acciones-pantalla .boton--chico:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
+  .menu__opcion:hover { background: #f6faf4; }
+  .menu__opcion--claro:hover { background: #e3f1de; }
+  .lista__enlace:hover .lista__principal { text-decoration: underline; text-underline-offset: 0.2em; }
+  .lote-opcion:hover { border-color: var(--borde); }
+  .calendario__dia:hover:not(:disabled) { border-color: var(--verde); }
+  .cargar:hover { background: var(--amarillo-oscuro); }
+}
 .botones { display: flex; gap: 0.75rem; }
 .botones > .boton { flex: 1; }
 
@@ -243,6 +308,14 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   border-radius: 1.75rem 1.75rem 0 0; padding: 1.25rem var(--espacio) calc(1.5rem + env(safe-area-inset-bottom));
 }
 .dialogo h2 { font-size: 1.375rem; }
+/* El diálogo sube desde abajo y el fondo se oscurece: corto, para no hacer esperar */
+.fondo-dialogo { animation: aparecer 180ms ease-out; }
+.dialogo { animation: subir 240ms var(--curva); box-shadow: 0 -8px 30px -12px rgb(4 20 11 / 0.5); }
+@keyframes aparecer { from { background: rgb(4 20 11 / 0); } }
+@keyframes subir { from { transform: translateY(2.5rem); opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
 
 .centrado { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: var(--espacio); max-width: 28rem; margin: 0 auto; }
 .centrado > .boton:not(.boton--principal) { background: var(--blanco); }
@@ -252,3 +325,12 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 
 /* Etiqueta chica junto a un nombre (por ejemplo, "Archivado") */
 .etiqueta { display: inline-block; font-size: var(--letra-minima); font-weight: 600; color: var(--texto-suave); border: 2px solid var(--borde); border-radius: var(--radio-boton); padding: 0 0.5rem; vertical-align: middle; }
+.etiqueta--alerta { color: var(--rojo); background: var(--rojo-claro); border-color: var(--rojo); }
+.etiqueta--atencion { color: var(--texto); background: var(--amarillo-claro); border-color: var(--amarillo); }
+
+/* Productos: nombre, stock grande y, para quien ve costos, el precio de referencia */
+.lista__item.producto { align-items: flex-start; }
+.producto__textos { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; }
+.producto__stock { font-weight: 700; color: var(--verde-oscuro); }
+.producto__stock--negativo { color: var(--rojo); }
+.lista__item.producto > .boton { flex: none; }

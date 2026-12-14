@@ -130,7 +130,7 @@ function Datos({ labor: l }: { labor: Labor }) {
 
       {costos && (
         <section className="hoja" aria-label="Costo">
-          {costos.costo_incompleto && <p style={{ marginTop: 0 }}><span className="etiqueta">Costo incompleto</span></p>}
+          {costos.costo_incompleto && <p style={{ marginTop: 0 }}><span className="etiqueta etiqueta--atencion">Costo incompleto</span></p>}
           {!(costos.costo_incompleto && Number(costos.costo_total_usd) === 0) && (
             <dl className="datos">
               <dt>Costo por hectárea</dt><dd className="total">US$ {formatearSinCeros(costos.costo_total_ha_usd)}</dd>

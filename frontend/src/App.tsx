@@ -9,6 +9,7 @@ import { Labores } from "./pantallas/Labores";
 import { CargarLabor } from "./pantallas/labores/CargarLabor";
 import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
+import { Productos } from "./pantallas/Productos";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
@@ -17,7 +18,7 @@ import { Icono, type NombreIcono } from "./ui/iconos";
 
 /** Barra de abajo (RF-43). `tambien`: rutas que dependen de esa sección y la dejan marcada. */
 const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: string[] }[] = [
-  { ruta: "/configurar", texto: "Configurar", icono: "configurar", tambien: ["/campos", "/valores"] },
+  { ruta: "/configurar", texto: "Configurar", icono: "configurar", tambien: ["/campos", "/valores", "/productos"] },
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias"] },
 ];
@@ -65,6 +66,7 @@ function ConSesion() {
         <Route path="/lluvias" element={<Lluvias />} />
         <Route path="/campos" element={<Campos />} />
         <Route path="/valores" element={<Valores />} />
+        <Route path="/productos" element={<Productos />} />
         <Route path="*" element={<Navigate to="/inicio" replace />} />
       </Route>
     </Routes>

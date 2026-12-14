@@ -151,6 +151,8 @@ export interface CambioValor {
 // Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
 
 export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "otro";
+/** La lista de productos trae también los repuestos (RF-19), que no se usan como insumo. */
+export type CategoriaListada = CategoriaProducto | "repuesto";
 export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad";
 /** Unidad en que se dice una dosis o cantidad: la del producto o, en semillas, kg o semillas por ha. */
 export type UnidadInsumo = UnidadProducto | "semilla";
@@ -169,6 +171,12 @@ export interface ResultadoProducto {
   /** Se omiten si el rol no ve costos (RB-18). */
   precio_usd?: string | null;
   precio_pendiente?: boolean;
+}
+
+/** Un producto del establecimiento con su stock (`GET /api/productos`). El stock es texto y puede ser negativo (RN-32). */
+export interface ProductoConStock extends Omit<ResultadoProducto, "categoria"> {
+  categoria: CategoriaListada;
+  stock: string;
 }
 
 export interface DatosProducto {
