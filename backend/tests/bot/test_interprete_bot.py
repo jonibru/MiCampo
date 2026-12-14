@@ -131,6 +131,8 @@ def test_el_modelo_no_confirma(worker, canal, admin, enviar, est, modelo):
     assert r.texto.startswith("Sigo sin entenderte. Tengo esto:\nLabor: Pulverización")
     assert r.opciones == ["Sí", "Corregir", "Cancelar"]
     assert labores(admin, est) == []
+    conversar(worker, canal, enviar, est["tel_dueno"], "y bueno")
+    assert modelo.preguntas[-1].startswith("Labor: Pulverización")   # la confirmación, no el «no te entendí»
 
 
 def test_un_borrador_sin_pregunta_guardada_sigue_andando(worker, canal, admin, enviar, con_lista):

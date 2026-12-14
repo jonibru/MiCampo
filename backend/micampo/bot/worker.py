@@ -391,7 +391,7 @@ class Worker:
                          else textos.NO_ENTENDI)
                 salida.textos.append(texto)
                 salida.opciones = OPCIONES_CONFIRMACION
-                self._marcar_pregunta(conn, b, texto)
+                self._marcar_pregunta(conn, b, b.get("pregunta"))   # el modelo sigue viendo lo que se confirma
                 self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": [o.id for o in salida.opciones]},
                              conn=conn)
             elif b["intentos"] >= 2:
