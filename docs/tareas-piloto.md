@@ -72,7 +72,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 - **Menos repreguntas:** revisar con las conversaciones reales del piloto qué preguntas se repiten y proponer cambios con casos concretos.
 - **Registros de errores:** que el backend guarde en la base los errores de envío a WhatsApp y de los servicios externos, para revisarlos sin entrar a Render (propuesta, a confirmar).
 - **Dominio propio** (propuesta): por ejemplo `micampo.com.ar`, con el panel en `panel.`. Más adelante, la página web con la información y el contacto para contratarlo.
-- **Gasoil sin precio:** se valúa al precio de referencia del gasoil (el último precio por litro cargado) y la confirmación lo muestra (decidido el 13/12). Hoy el precio es obligatorio: falta implementarlo.
+- **Gasoil sin precio:** se valúa al precio de referencia del gasoil (el último precio por litro cargado) y la confirmación lo muestra (decidido el 13/12). Hecho el 14/12 (ver abajo).
 
 ## Tareas del 14/12: para dejar operativo el piloto (en orden)
 
@@ -81,7 +81,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 2. **Tipo de cambio:** GitHub demora mucho las corridas programadas (las del 10 al 12/12 salieron de madrugada) y el 14/12 todavía no había corrido; se lanzó a mano. Revisar que corra los días hábiles; si sigue demorándose, mover el horario o correrlo desde el backend.
 3. **ElevenLabs sin saldo:** la clave está cargada en Render pero la cuenta no tiene crédito. Sin crédito los audios fallan. Cargar saldo antes de probar audios.
 4. **Probar por WhatsApp** los casos de `docs/guia-bot.md` con el deploy de `main` y anotar en su registro lo que falle.
-5. **Gasoil sin precio:** usar el precio de referencia del gasoil (el último precio por litro cargado, sin anular) y mostrarlo en la confirmación para corregirlo. Hoy `preparar_combustible` exige el precio. Con tests.
+5. **Hecho, gasoil sin precio:** el bot usa el último precio por litro cargado (sin anular, por fecha de la compra) y lo muestra en la confirmación a quien ve costos; al encargado sin costos le dice "el último que se cargó", sin el número (RB-18). Si nunca se cargó gasoil, lo pregunta. El panel sigue pidiendo el precio.
 6. **Panel (con la skill `impeccable`):** pantalla de productos para ver el stock y cambiar el precio de referencia (API ya hecha); vincular el usuario de la nube con su cuenta de acceso (`auth_user_id` vacío, no puede iniciar sesión). La publicación en Cloudflare Pages va en otra sesión.
 7. **Google Doc de diseño:** pasar `docs/decisiones-13-12.md` y la ayuda fija del bot (amplía RB-27). Lo hace el equipo.
 8. **Último:** alta de los clientes del piloto (hasta 5) con `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.

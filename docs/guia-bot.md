@@ -26,7 +26,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 | Lluvia | "Llovieron 27 mm ayer" | los mm |
 | Labor | "Ayer fumigamos el lote 3 con mosquito, 2 litros de glifosato 66 por hectárea" | lote, tipo de labor, hectáreas (o "todo el lote"), dosis de cada producto, si fue contratada |
 | Compra de productos | "Compré 200 litros de glifosato 66 a 4,5 dólares el litro en la cooperativa" | cantidad y unidad, producto si hay varios parecidos |
-| Gasoil | "Trajeron 5000 litros de gasoil a 2050 pesos el litro" | litros y precio (por litro o total) |
+| Gasoil | "Trajeron 5000 litros de gasoil a 2050 pesos el litro" | litros; el precio, solo si nunca se cargó gasoil |
 
 **Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano (con temporales: personas, días y pago por día) y "otra" (con descripción).
 
@@ -40,6 +40,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 - **Compra con precio:** usa ese precio, y el precio de referencia del producto pasa a ser ese. Quien ve costos lo ve en la confirmación ("pasa de US$ 4 a US$ 4,5").
 - **Compra sin precio:** usa el precio de referencia y lo muestra en la confirmación, para corregirlo antes del "Sí".
 - Los costos ya cargados no cambian.
+- **Gasoil sin precio:** usa el último precio por litro cargado (por fecha de la compra, sin las anuladas). Quien ve costos lo ve en la confirmación ("$ 2.000 el litro, el último cargado (del miércoles 2/12/2026)") y lo corrige con "Corregir"; el encargado sin costos ve "Precio: el último que se cargó.". Si nunca se cargó gasoil, pregunta el precio.
 - El encargado sin permiso de costos no ve precios.
 
 ## Consultas
@@ -51,7 +52,6 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 
 - Cosechas, envíos y ventas de grano: guarda el mensaje para el piloto 2.
 - Cambiar el precio de referencia por el bot: se hace desde el panel.
-- Gasoil sin precio: hoy lo pregunta. Pendiente: que use el último precio cargado.
 - Charla o preguntas generales (el pronóstico, consejos): no conversa (RB-27).
 - Deshacer algo que no sea la última carga propia: desde el panel.
 - Mensajes que llegan más de 30 minutos después de mandados (por ejemplo, sin señal): los descarta sin responder.
