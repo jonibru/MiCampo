@@ -180,6 +180,19 @@ export interface Lote {
   ciclo: CicloResumen | null;
 }
 
+/** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */
+export type CargaDeLote =
+  | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }
+  | { tipo: "labor"; fecha: string; labor: Labor }
+  | { tipo: "desmonte"; fecha: string; desmonte: Desmonte };
+
+export interface HistorialLote {
+  lote: { id: string; campo_id: string; campo: string; nombre: string; ha_limpias: string; ha_monte: string; ha_totales: string; ciclo: CicloResumen | null };
+  desde: string;
+  hasta: string;
+  cargas: CargaDeLote[];
+}
+
 export interface Campo {
   id: string;
   nombre: string;

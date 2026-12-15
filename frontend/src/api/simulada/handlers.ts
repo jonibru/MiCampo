@@ -1,15 +1,15 @@
 // API simulada (MSW): cumple docs/api-panel.md con un estado en memoria. Se usa al desarrollar (VITE_API_SIMULADA=1)
 // y en los tests. Cuando el backend real exista, el panel no cambia: solo deja de usarse esto.
 import { http, HttpResponse } from "msw";
-import type { Lluvia, ListaLluvias, Yo } from "../tipos";
+import type { CargaDeLote, HistorialLote, Lluvia, ListaLluvias, Yo } from "../tipos";
 import { sumarDias } from "../../util/fechas";
-import { aDecimos, deDecimos, estadoInicial, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } from "./estado";
-import { error, horaArgentina, invalido, leerCuerpo, quienDe, validarFecha } from "./comun";
-import { handlersCampos } from "./campos";
+import { TIPOS_LABOR, aDecimos, deDecimos, estadoInicial, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } from "./estado";
+import { error, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, validarFecha } from "./comun";
+import { aLote, handlersCampos } from "./campos";
 import { handlersCombustible } from "./combustible";
-import { handlersDesmontes } from "./desmontes";
+import { aDesmonte, handlersDesmontes } from "./desmontes";
 import { handlersValores } from "./valores";
-import { handlersLabores } from "./labores";
+import { aLabor, handlersLabores } from "./labores";
 import { handlersProductos } from "./productos";
 
 let estado: EstadoSim = estadoInicial();
@@ -108,6 +108,44 @@ export const handlers = [
       hasta,
       total_mm: deDecimos(lista.reduce((s, l) => s + l.decimos, 0)),
       lluvias: lista.map((l) => aLluvia(l, u)),
+    };
+    return HttpResponse.json(cuerpo);
+  }),
+
+  // Cargas de un lote (docs/api-panel.md, "GET /api/lotes/{id}/historial"): labores y desmontes del lote y las lluvias
+  // del establecimiento, sin anuladas, de la más nueva a la más vieja; el mismo día, lluvia, labores y desmonte.
+  http.get("*/api/lotes/:id/historial", ({ request, params }) => {
+    const u = quien(request);
+    if (u instanceof Response) return u;
+    const lote = estado.lotes.find((l) => l.id === params.id);
+    if (!lote) return noExiste("El lote no existe.");
+    const url = new URL(request.url);
+    const pHasta = url.searchParams.get("hasta");
+    const hasta = pHasta ? validarFecha(pHasta, "hasta") : estado.hoy;
+    if (hasta instanceof Response) return hasta;
+    const pDesde = url.searchParams.get("desde");
+    const desde = pDesde ? validarFecha(pDesde, "desde") : sumarDias(hasta, -365);
+    if (desde instanceof Response) return desde;
+    if (desde > hasta) return invalido("La fecha desde no puede ser posterior a la fecha hasta.", "desde");
+    const tipoLabor = url.searchParams.get("tipo_labor");
+    if (tipoLabor && !TIPOS_LABOR.some((t) => t.codigo === tipoLabor || (tipoLabor === "pulverizacion" && t.codigo.startsWith("pulverizacion")))) {
+      return invalido("Ese tipo de labor no existe.", "tipo_labor");
+    }
+    const enPeriodo = (f: string) => f >= desde && f <= hasta;
+    const orden = { lluvia: 0, labor: 1, desmonte: 2 } as const;
+    const cargas: (CargaDeLote & { creado_en: string })[] = [
+      ...(tipoLabor ? [] : vigentes().filter((l) => enPeriodo(l.fecha)).map((l): CargaDeLote & { creado_en: string } => ({ tipo: "lluvia", fecha: l.fecha, creado_en: l.creado_en, lluvia: aLluvia(l, u) }))),
+      ...estado.labores
+        .filter((l) => !l.anulada_en && l.lote_id === lote.id && enPeriodo(l.fecha) && (!tipoLabor || l.tipo === tipoLabor || (tipoLabor === "pulverizacion" && l.tipo.startsWith("pulverizacion"))))
+        .map((l): CargaDeLote & { creado_en: string } => ({ tipo: "labor", fecha: l.fecha, creado_en: l.creado_en, labor: aLabor(estado, l, u) })),
+      ...(tipoLabor ? [] : estado.desmontes.filter((d) => !d.anulada_en && d.lote_id === lote.id && enPeriodo(d.fecha))
+        .map((d): CargaDeLote & { creado_en: string } => ({ tipo: "desmonte", fecha: d.fecha, creado_en: d.creado_en, desmonte: aDesmonte(estado, d, u) }))),
+    ].sort((a, b) => b.fecha.localeCompare(a.fecha) || orden[a.tipo] - orden[b.tipo] || b.creado_en.localeCompare(a.creado_en));
+    const campo = estado.campos.find((c) => c.id === lote.campo_id)!;
+    const cuerpo: HistorialLote = {
+      lote: { ...aLote(lote), campo_id: campo.id, campo: campo.nombre },
+      desde, hasta,
+      cargas: cargas.map(({ creado_en: _omitido, ...c }) => c as CargaDeLote),
     };
     return HttpResponse.json(cuerpo);
   }),

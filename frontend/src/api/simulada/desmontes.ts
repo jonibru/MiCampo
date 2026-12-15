@@ -61,7 +61,7 @@ function costoUsd(r: { ha: string; costo: CostoDesmonte }): string {
   return aTexto(mulDiv(usd, 1n, pot10(2)), 2);
 }
 
-function aDesmonte(estado: EstadoSim, d: DesmonteSim, u: UsuarioSim): Desmonte {
+export function aDesmonte(estado: EstadoSim, d: DesmonteSim, u: UsuarioSim): Desmonte {
   const lote = estado.lotes.find((l) => l.id === d.lote_id)!;
   const campo = estado.campos.find((c) => c.id === lote.campo_id)!;
   const base: Desmonte = {

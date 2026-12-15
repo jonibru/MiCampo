@@ -70,6 +70,36 @@ function esTexto(v: unknown): v is string {
 }
 const vacio = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());
 
+export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
+  const lote = estado.lotes.find((x) => x.id === l.lote_id)!;
+  const campo = estado.campos.find((x) => x.id === lote.campo_id)!;
+  const tipo = TIPOS_LABOR.find((t) => t.codigo === l.tipo)!;
+  const actual = lote.ciclo?.id === l.ciclo_id ? lote.ciclo : undefined;
+  const cerrado = lote.cerrados.find((k) => k.id === l.ciclo_id);
+  const ciclo = actual ? { id: actual.id, nombre: actual.nombre, estado: actual.estado } : { id: l.ciclo_id, nombre: cerrado?.nombre ?? "", estado: "cerrado" as const };
+  const ve = veCostos(estado, u);
+  return {
+    id: l.id, fecha: l.fecha, lote: { id: lote.id, nombre: lote.nombre, campo: campo.nombre }, ciclo,
+    tipo: { codigo: tipo.codigo, nombre: tipo.nombre, equipo: tipo.equipo }, ha: l.ha, descripcion: l.descripcion,
+    contratado: l.contratado, personal_propio: l.personal_propio,
+    // El pago, la moneda, el tipo de cambio y el costo de los temporales no le llegan a quien no ve costos (RB-18).
+    temporales: l.temporales && (ve ? l.temporales : { personas: l.temporales.personas, dias: l.temporales.dias }),
+    insumos: l.insumos.map((i) => {
+      const p = estado.productos.find((x) => x.id === i.producto_id)!;
+      return {
+        producto: { id: p.id, nombre: p.nombre, unidad: p.unidad }, dosis_ha: i.dosis_ha, cantidad_producto: i.cantidad_producto,
+        ...(ve ? { precio_unitario_usd: i.precio_unitario, costo_usd: i.costo } : {}),
+      };
+    }),
+    ...(ve ? { costos: { costo_servicio_usd: l.costos.costo_servicio_usd, costo_insumos_usd: l.costos.costo_insumos_usd, costo_total_usd: l.costos.costo_total_usd, costo_total_ha_usd: l.costos.costo_total_ha_usd, costo_incompleto: l.costos.costo_incompleto }, costo_real: l.costo_real } : {}),
+    origen: l.origen,
+    creado_por: { id: l.creado_por, nombre: estado.usuarios[l.creado_por]?.nombre ?? null },
+    creado_en: l.creado_en,
+    // El dueño anula cualquiera; el encargado, solo las suyas; nadie si el ciclo está cerrado.
+    puede_anular: ciclo.estado !== "cerrado" && (u.rol === "dueno" || l.creado_por === u.id),
+  };
+}
+
 export function handlersLabores(obtener: () => EstadoSim) {
   function infoDe(estado: EstadoSim, raw: Record<string, unknown>, base: string): Info | Response {
     const pid = esTexto(raw.producto_id) ? raw.producto_id : null;
@@ -311,36 +341,6 @@ export function handlersLabores(obtener: () => EstadoSim) {
       })),
       ...(ve ? { costos: ev.costos } : {}),
       avisos: ev.avisos,
-    };
-  }
-
-  function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
-    const lote = estado.lotes.find((x) => x.id === l.lote_id)!;
-    const campo = estado.campos.find((x) => x.id === lote.campo_id)!;
-    const tipo = TIPOS_LABOR.find((t) => t.codigo === l.tipo)!;
-    const actual = lote.ciclo?.id === l.ciclo_id ? lote.ciclo : undefined;
-    const cerrado = lote.cerrados.find((k) => k.id === l.ciclo_id);
-    const ciclo = actual ? { id: actual.id, nombre: actual.nombre, estado: actual.estado } : { id: l.ciclo_id, nombre: cerrado?.nombre ?? "", estado: "cerrado" as const };
-    const ve = veCostos(estado, u);
-    return {
-      id: l.id, fecha: l.fecha, lote: { id: lote.id, nombre: lote.nombre, campo: campo.nombre }, ciclo,
-      tipo: { codigo: tipo.codigo, nombre: tipo.nombre, equipo: tipo.equipo }, ha: l.ha, descripcion: l.descripcion,
-      contratado: l.contratado, personal_propio: l.personal_propio,
-      // El pago, la moneda, el tipo de cambio y el costo de los temporales no le llegan a quien no ve costos (RB-18).
-      temporales: l.temporales && (ve ? l.temporales : { personas: l.temporales.personas, dias: l.temporales.dias }),
-      insumos: l.insumos.map((i) => {
-        const p = estado.productos.find((x) => x.id === i.producto_id)!;
-        return {
-          producto: { id: p.id, nombre: p.nombre, unidad: p.unidad }, dosis_ha: i.dosis_ha, cantidad_producto: i.cantidad_producto,
-          ...(ve ? { precio_unitario_usd: i.precio_unitario, costo_usd: i.costo } : {}),
-        };
-      }),
-      ...(ve ? { costos: { costo_servicio_usd: l.costos.costo_servicio_usd, costo_insumos_usd: l.costos.costo_insumos_usd, costo_total_usd: l.costos.costo_total_usd, costo_total_ha_usd: l.costos.costo_total_ha_usd, costo_incompleto: l.costos.costo_incompleto }, costo_real: l.costo_real } : {}),
-      origen: l.origen,
-      creado_por: { id: l.creado_por, nombre: estado.usuarios[l.creado_por]?.nombre ?? null },
-      creado_en: l.creado_en,
-      // El dueño anula cualquiera; el encargado, solo las suyas; nadie si el ciclo está cerrado.
-      puede_anular: ciclo.estado !== "cerrado" && (u.rol === "dueno" || l.creado_por === u.id),
     };
   }
 
