@@ -116,7 +116,7 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 **Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Reemplaza la barra de la decisión del 4/12; RF-43 ya está actualizado en el Google Doc. Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria.
 
 **Pantallas que faltan, en orden:**
-1. **Gasoil y desmonte** (F3): reemplazan a las provisorias de `/gasoil/nuevo` y `/desmontes/nuevo`. Las APIs ya están.
+1. ~~Gasoil y desmonte (F3)~~: **hecho el 15/12**, con lista, formulario y anulación, y aparecen en el Historial con un ícono por tipo de carga.
 2. **Lotes** (F4): lista de lotes por campo y detalle de cada lote (RF-44) con sus cargas (`GET /api/lotes/{id}/historial`, B2). Después, el gasto del lote para quien ve costos (B3).
 3. **Compras** (F5): pantalla y opción "Compra" en "+ Cargar" (RF-04, RF-43). Depende de B4.
 4. **Cuenta:** "Olvidé mi contraseña" en el login y en Más (RF-23, decisión del 3/12), y vincular el usuario de la nube con su cuenta de acceso.
@@ -151,7 +151,7 @@ Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y 
 | B4 | back | API de compras para el panel (`/api/compras`) | |
 | F1 | front | Sesión que no se mantiene: el panel vuelve a pedir el login; según el diseño (3/12) solo se pide la primera vez. Investigar y arreglar, con tests que reproduzcan la falla. | |
 | F2 | front | Navegación y mapa de pantallas, con `impeccable`. Las decisiones de estilo se consultan. Al terminar, anotar acá la lista de pantallas que faltan. | |
-| F3 | front | Pantallas de gasoil y desmonte (las APIs ya están) | F2 |
+| F3 | front | Pantallas de gasoil y desmonte (las APIs ya están). **Hecho el 15/12.** | F2 |
 | F4 | front | Lista de lotes e historial de cada lote | F2, B2 |
 | F5 | front | Pantalla de compras | F2, B4 |
 

@@ -24,13 +24,3 @@ export function Equipos() {
   const volver = useVolver({ a: "/mas", texto: "Más" });
   return <Provisoria titulo="Equipos" detalle="Va a mostrar los equipos propios de pulverización." volver={volver} />;
 }
-
-export function CargarGasoil() {
-  const volver = useVolver({ a: "/inicio", texto: "Inicio" });
-  return <Provisoria titulo="Cargar gasoil" detalle="Mientras tanto, se puede cargar por el bot." volver={volver} />;
-}
-
-export function CargarDesmonte() {
-  const volver = useVolver({ a: "/inicio", texto: "Inicio" });
-  return <Provisoria titulo="Cargar desmonte" detalle="Mientras tanto, se puede cargar por el bot." volver={volver} />;
-}

@@ -23,6 +23,41 @@ export interface LluviaSim {
   motivo_anulacion: string | null;
 }
 
+/** Una compra de gasoil (RF-45): costo del establecimiento, no stock. Importes en centavos y décimas de milésima, como texto. */
+export interface CombustibleSim {
+  id: string;
+  fecha: string;
+  litros: string;
+  moneda: Moneda;
+  precio_litro: string;
+  importe_total: string;
+  tipo_cambio: string | null;
+  total_usd: string;
+  precio_litro_usd: string;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
+/** Un desmonte (RF-02): pasa ha de monte a limpias. Su costo va al establecimiento (RN-18). */
+export interface DesmonteSim {
+  id: string;
+  lote_id: string;
+  fecha: string;
+  ha: string;
+  costo: { importe: string; por: "ha" | "total"; moneda: Moneda; tipo_cambio: string | null };
+  costo_usd: string;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
 export interface CicloSim {
   id: string;
   estado: "en_preparacion" | "abierto";
@@ -147,6 +182,8 @@ export interface EstadoSim {
   /** token → id de usuario */
   tokens: Record<string, string>;
   lluvias: LluviaSim[];
+  combustible: CombustibleSim[];
+  desmontes: DesmonteSim[];
   campos: CampoSim[];
   lotes: LoteSim[];
   productos: ProductoSim[];
@@ -183,6 +220,8 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     },
     tokens: { "sim-dueno": "u-dueno", "sim-encargado": "u-encargado", "sim-baja": "u-baja" },
     lluvias: [],
+    combustible: [],
+    desmontes: [],
     campos: [
       { id: "ca-1", nombre: "La Loma", archivado: false },
       { id: "ca-2", nombre: "El Bajo", archivado: false },

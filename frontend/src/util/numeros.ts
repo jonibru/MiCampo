@@ -93,3 +93,8 @@ export function formatearMm(texto: string): string {
   const t = texto.replace(/\.0+$/, "");
   return formatearNumero(t === "-0" ? "0" : t);
 }
+
+/** Un importe con su moneda, sin ceros de más: "2050.0000" en pesos → "$ 2.050"; "1.2500" en dólares → "US$ 1,25". */
+export function formatearImporte(texto: string, moneda: "ARS" | "USD"): string {
+  return `${moneda === "USD" ? "US$" : "$"} ${formatearSinCeros(texto)}`;
+}

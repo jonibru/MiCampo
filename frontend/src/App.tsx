@@ -5,6 +5,10 @@ import { GuardiaSalida } from "./ui/GuardiaSalida";
 import { ErrorApi } from "./api/cliente";
 import { Entrar } from "./pantallas/Entrar";
 import { Campos } from "./pantallas/Campos";
+import { CargarDesmonte } from "./pantallas/CargarDesmonte";
+import { CargarGasoil } from "./pantallas/CargarGasoil";
+import { Desmontes } from "./pantallas/Desmontes";
+import { Gasoil } from "./pantallas/Gasoil";
 import { Historial } from "./pantallas/Historial";
 import { Inicio } from "./pantallas/Inicio";
 import { Labores } from "./pantallas/Labores";
@@ -13,7 +17,7 @@ import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
 import { Mas } from "./pantallas/Mas";
 import { Productos } from "./pantallas/Productos";
-import { CargarDesmonte, CargarGasoil, Equipos, Lotes } from "./pantallas/Provisorias";
+import { Equipos, Lotes } from "./pantallas/Provisorias";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
@@ -27,7 +31,7 @@ import { Icono, type NombreIcono } from "./ui/iconos";
 const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: string[] }[] = [
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
-  { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias"] },
+  { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias", "/gasoil", "/desmontes"] },
   { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/equipos"] },
 ];
 
@@ -75,7 +79,9 @@ function ConSesion() {
         <Route path="/mas" element={<Mas />} />
         <Route path="/configurar" element={<Navigate to="/mas" replace />} />
         <Route path="/equipos" element={<Equipos />} />
+        <Route path="/gasoil" element={<Gasoil />} />
         <Route path="/gasoil/nuevo" element={<CargarGasoil />} />
+        <Route path="/desmontes" element={<Desmontes />} />
         <Route path="/desmontes/nuevo" element={<CargarDesmonte />} />
         <Route path="/labores" element={<Labores />} />
         <Route path="/labores/nueva" element={<CargarLabor />} />
