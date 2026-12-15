@@ -2,11 +2,13 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ErrorApi } from "../api/cliente";
-import { useGastoLote, useHistorialLote } from "../api/lotes";
+import { useGastoLote } from "../api/gastos";
+import { useHistorialLote } from "../api/lotes";
 import type { CargaDeLote } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto } from "../ui/gasto";
 import { surcoDe } from "../ui/surco";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
@@ -113,37 +115,14 @@ function GastoDelLote({ id }: { id: string }) {
       ) : (
         <>
           <p className="suave" style={{ marginTop: 0 }}>{ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : ciclo.estado === "abierto" ? ciclo.nombre : "Ciclo en preparación"}</p>
-          {/* Lo que más se mira es cuánto cuesta cada hectárea: va primero y en grande; el total, abajo y más chico. */}
-          {ciclo.total_ha_usd && <p className="gasto__principal">{formatearImporte(ciclo.total_ha_usd, "USD")} por ha</p>}
-          <p className={ciclo.total_ha_usd ? "gasto__secundario" : "gasto__principal"}>Total: {formatearImporte(ciclo.total_usd, "USD")}</p>
-          {ciclo.incompletas > 0 && (
-            <p>
-              <span className="etiqueta etiqueta--atencion">
-                {ciclo.incompletas === 1 ? "1 labor con costo incompleto" : `${ciclo.incompletas} labores con costo incompleto`}
-              </span>{" "}
-              <span className="suave">El total puede ser mayor.</span>
-            </p>
-          )}
+          <CostoGrande porHa={ciclo.total_ha_usd} total={ciclo.total_usd} />
+          <AvisoIncompletas cantidad={ciclo.incompletas} />
           <dl className="datos">
             <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
             <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
           </dl>
-          {ciclo.por_labor.length > 0 && (
-            <>
-              <h3 className="historial__fecha" style={{ marginTop: "1rem" }}>Por tipo de labor</h3>
-              <ul className="lista" aria-label="Gasto por tipo de labor">
-                {ciclo.por_labor.map((t) => (
-                  <li key={t.tipo_labor} className="lista__item">
-                    <div>
-                      <div className="lista__principal">{t.nombre}</div>
-                      <div className="lista__secundario">{t.labores === 1 ? "1 labor" : `${t.labores} labores`}{t.incompletas > 0 && " · costo incompleto"}</div>
-                    </div>
-                    <strong>{formatearImporte(t.total_usd, "USD")}</strong>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <GastoPorTipo lista={ciclo.por_labor} />
+          <PendientesDeCosto pendientes={ciclo.pendientes} />
           {ciclo.desmontes.length > 0 && (
             <p className="suave" style={{ marginBottom: 0 }}>
               Aparte, no suma al lote: desmonte de {formatearSinCeros(sumarTextos(ciclo.desmontes.map((d) => d.ha)))} ha por{" "}

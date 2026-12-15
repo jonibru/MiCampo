@@ -20,6 +20,9 @@ import { Lluvias } from "./pantallas/Lluvias";
 import { Mas } from "./pantallas/Mas";
 import { Productos } from "./pantallas/Productos";
 import { Equipos } from "./pantallas/Provisorias";
+import { Gastos } from "./pantallas/Gastos";
+import { GastoCampana } from "./pantallas/GastoCampana";
+import { GastoPeriodo } from "./pantallas/GastoPeriodo";
 import { Lotes } from "./pantallas/Lotes";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
@@ -36,7 +39,7 @@ const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: str
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
   { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias", "/gasoil", "/desmontes"] },
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/equipos", "/compras"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/equipos", "/compras", "/gastos"] },
 ];
 
 /** Lo que abre "Cargar". */
@@ -100,6 +103,9 @@ function ConSesion() {
         <Route path="/mas" element={<Mas />} />
         <Route path="/configurar" element={<Navigate to="/mas" replace />} />
         <Route path="/equipos" element={<Equipos />} />
+        <Route path="/gastos" element={<Gastos />} />
+        <Route path="/gastos/periodo" element={<GastoPeriodo />} />
+        <Route path="/gastos/campana/:cultivoId/:campana" element={<GastoCampana />} />
         <Route path="/gasoil" element={<Gasoil />} />
         <Route path="/gasoil/nuevo" element={<CargarGasoil />} />
         <Route path="/desmontes" element={<Desmontes />} />

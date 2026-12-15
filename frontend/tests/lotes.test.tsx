@@ -167,11 +167,11 @@ describe("gasto del lote", () => {
     abrir("dueno", "/lotes/lo-1");
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
     // Pulverización 2.700 (servicio 1.440 e insumos 1.260) y un disco sin precio: 2.700 sobre 120 ha.
-    expect(await within(gasto).findByText("US$ 22,5 por ha")).toBeInTheDocument();
-    expect(within(gasto).getByText("Total: US$ 2.700")).toBeInTheDocument();
+    await within(gasto).findByText("Total: US$ 2.700");
+    const grande = gasto.querySelector(".gasto__principal")!;
+    expect(grande).toHaveTextContent("US$ 22,5 por ha");
     // Primero lo que cuesta cada hectárea, y el total debajo.
-    expect(within(gasto).getByText("US$ 22,5 por ha").compareDocumentPosition(within(gasto).getByText("Total: US$ 2.700"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(within(gasto).getByText("US$ 22,5 por ha")).toHaveClass("gasto__principal");
+    expect(grande.compareDocumentPosition(within(gasto).getByText("Total: US$ 2.700"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(within(gasto).getByText("Total: US$ 2.700")).toHaveClass("gasto__secundario");
     expect(gasto).toHaveTextContent("Soja 2026/27");
     expect(gasto).toHaveTextContent("Servicios");
@@ -227,6 +227,41 @@ describe("gasto del lote", () => {
     abrir("encargado", "/lotes/lo-1");
     await screen.findByRole("region", { name: "Historial del lote" });
     expect(vistos.some((p) => p.endsWith("/gasto"))).toBe(false);
+  });
+});
+
+describe("costo por ha de cada labor y lo que falta cargar", () => {
+  it("cada tipo de labor muestra su costo por ha", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const porTipo = await screen.findByRole("list", { name: "Gasto por tipo de labor" });
+    // 2.700 sobre las 120 ha del ciclo; el disco no tiene precio: cero.
+    expect(porTipo).toHaveTextContent("US$ 22,5 por ha");
+    expect(porTipo).toHaveTextContent("US$ 0 por ha");
+  });
+
+  it("lista las labores con el costo incompleto, qué les falta y a dónde ir a cargarlo", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const falta = await screen.findByRole("region", { name: "Lo que falta cargar" });
+    expect(within(falta).getByText(/^Disco · Lote 1 · /)).toBeInTheDocument();
+    expect(falta).toHaveTextContent("Falta el valor de referencia de Disco");
+    expect(within(falta).getByRole("link", { name: "Cargar el valor" })).toHaveAttribute("href", "/valores");
+  });
+
+  it("si no falta nada, no aparece la lista", async () => {
+    estadoSimulada().labores.find((l) => l.id === "la-2")!.anulada_en = `${HOY}T09:00:00-03:00`;
+    abrir("dueno", "/lotes/lo-1");
+    await screen.findByText("Total: US$ 2.700");
+    expect(screen.queryByRole("region", { name: "Lo que falta cargar" })).not.toBeInTheDocument();
+  });
+
+  it("falta el precio de un insumo: lleva a los productos", async () => {
+    const la1 = estadoSimulada().labores.find((l) => l.id === "la-1")!;
+    la1.insumos[0].precio_unitario = null;
+    la1.costos.costo_incompleto = true;
+    abrir("dueno", "/lotes/lo-1");
+    const falta = await screen.findByRole("region", { name: "Lo que falta cargar" });
+    expect(falta).toHaveTextContent("Falta el precio de Glifosato 66%");
+    expect(within(falta).getByRole("link", { name: "Cargar el precio" })).toHaveAttribute("href", "/productos");
   });
 });
 
