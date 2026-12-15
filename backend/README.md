@@ -181,7 +181,21 @@ python -m micampo.tipo_cambio --manual 1625,50  # carga una a mano (es la actual
 
 Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local): el backend solo puede leer el tipo de cambio.
 
-**Tarea programada:** 5 minutos después de que abre el mercado mayorista (10 h) y 5 antes de que cierre (15 h), de lunes a viernes. Corre en GitHub Actions (`.github/workflows/tipo-cambio.yml`, gratis por ser un repo público), con horarios `5 13 * * 1-5` y `55 17 * * 1-5` (10:05 y 14:55 de Argentina; GitHub usa UTC y puede atrasarse unos minutos). GitHub corre las tareas programadas solo desde la rama por defecto, así que el archivo tiene que estar en `main`; el código que ejecuta es el de `development`. Necesita el secret `DATABASE_ADMIN_URL` (Settings → Secrets and variables → Actions), y se puede correr a mano con "Run workflow". Si la descarga falla, o la fuente trae una cotización de hace más de 10 días, el comando sale con error (GitHub lo marca y avisa por mail) y sigue valiendo el último cargado. En un repo público, GitHub pausa las tareas programadas tras 60 días sin actividad. Correrlo de más no duplica nada (un feriado vuelve a traer la del último día hábil, que ya estaba).
+**Tarea programada (desde el 14/12/2026):** la corre la base misma con **pg_cron**, 5 minutos después de que abre el mercado mayorista (10 h) y 5 antes de que cierre (15 h), de lunes a viernes: los trabajos `tipo-cambio-apertura` (`5 13 * * 1-5`) y `tipo-cambio-cierre` (`55 17 * * 1-5`), en UTC. Llaman a `app.actualizar_tipo_cambio()`, que pide la cotización con la extensión `http` (en el esquema `red`, que solo usa el administrador) y la guarda con `app.guardar_cotizacion_dolarapi`, con las mismas reglas que el comando de Python. Se programa en la migración `20261214230205_tipo_cambio_pg_cron.sql` y solo en la base donde está pg_cron (en Supabase, `postgres`; no en las de los tests). Se pasó de GitHub Actions a pg_cron porque GitHub demoraba o salteaba las corridas.
+
+Para ver cómo anduvo (en el editor SQL de Supabase):
+
+```sql
+select j.jobname, d.status, d.return_message, d.start_time
+from cron.job_run_details d join cron.job j using (jobid)
+where j.jobname like 'tipo-cambio%' order by d.start_time desc limit 10;
+
+select app.actualizar_tipo_cambio();   -- correrlo a mano
+```
+
+Si la descarga falla, o la fuente trae una cotización de hace más de 10 días, la corrida queda como `failed` con el motivo y sigue valiendo el último cargado. Correrlo de más no duplica nada (un feriado vuelve a traer la del último día hábil, que ya estaba).
+
+**Respaldo en GitHub Actions:** `.github/workflows/tipo-cambio.yml` sigue programado con los mismos horarios. Si corre, no duplica nada; si falla, GitHub avisa por mail. Se puede correr a mano con "Run workflow". Necesita el secret `DATABASE_ADMIN_URL`, y el archivo tiene que estar en `main`, aunque el código que ejecuta es el de `development`.
 
 ## Respaldo diario
 
