@@ -180,6 +180,48 @@ export interface Lote {
   ciclo: CicloResumen | null;
 }
 
+/** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */
+export type CargaDeLote =
+  | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }
+  | { tipo: "labor"; fecha: string; labor: Labor }
+  | { tipo: "desmonte"; fecha: string; desmonte: Desmonte };
+
+export interface HistorialLote {
+  lote: { id: string; campo_id: string; campo: string; nombre: string; ha_limpias: string; ha_monte: string; ha_totales: string; ciclo: CicloResumen | null };
+  desde: string;
+  hasta: string;
+  cargas: CargaDeLote[];
+}
+
+/** Gasto de un ciclo (GET /api/lotes/{id}/gasto): servicio e insumos de sus labores vigentes, en US$ (RN-10, RN-18). */
+export interface GastoCiclo {
+  id: string;
+  nombre: string;
+  estado: "en_preparacion" | "abierto" | "cerrado";
+  cultivo: { id: string; nombre: string } | null;
+  campana: number | null;
+  fecha_inicio: string;
+  fecha_cierre: string | null;
+  servicios_usd: string;
+  insumos_usd: string;
+  embolsado_usd: string;
+  total_usd: string;
+  /** Sobre las ha limpias del ciclo; null con 0 ha. */
+  total_ha_usd: string | null;
+  ha_limpias: string;
+  labores: number;
+  /** Cuántas labores tienen el costo incompleto: el total puede ser mayor. */
+  incompletas: number;
+  por_labor: { tipo_labor: string; nombre: string; labores: number; total_usd: string; incompletas: number }[];
+  /** El desmonte no suma al gasto del lote (RN-18): viene aparte. */
+  desmontes: { id: string; fecha: string; ha: string; costo_usd: string }[];
+}
+
+export interface GastoLote {
+  lote: { id: string; campo: string; nombre: string };
+  ciclos: GastoCiclo[];
+}
+
 export interface Campo {
   id: string;
   nombre: string;

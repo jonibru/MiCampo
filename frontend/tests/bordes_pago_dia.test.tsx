@@ -193,7 +193,7 @@ describe("el panel nunca manda tipo de cambio", () => {
     await usuario.click(screen.getByRole("button", { name: "Temporales" }));
     await usuario.type(screen.getByLabelText("Personas"), "3");
     await usuario.type(screen.getByLabelText("Días"), "1,5");
-    await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), "25000,5");
+    await usuario.type(screen.getByLabelText("Pago por día y persona ($)"), "25000,5");
     await revisarYGuardar(usuario);
     await screen.findByText(/^Listo: carpida manual/);
     const l = estadoSimulada().labores.at(-1)!;

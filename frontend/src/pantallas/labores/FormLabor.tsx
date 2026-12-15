@@ -466,7 +466,7 @@ export function FormLabor({ alGuardar }: Props) {
             <div style={{ marginTop: "var(--espacio)" }}>
               <Num id="temp-personas" etiqueta="Personas" valor={personas} poner={setPersonas} error={errores["temporales.personas"]} />
               <Num id="temp-dias" etiqueta="Días" valor={dias} poner={setDias} error={errores["temporales.dias"]} />
-              <Num id="temp-pago" etiqueta="Pago por día de cada persona ($)" valor={pago} poner={setPago} error={errores["temporales.pago_dia"] ?? errores["temporales.moneda"]} ayuda="Opcional: si lo dejás vacío se usa el de referencia." />
+              <Num id="temp-pago" etiqueta="Pago por día y persona ($)" valor={pago} poner={setPago} error={errores["temporales.pago_dia"] ?? errores["temporales.moneda"]} ayuda="Opcional: si lo dejás vacío se usa el de referencia." />
               {totalTemporales && <p className="lista__principal" role="status" style={{ margin: 0 }}>{totalTemporales}</p>}
             </div>
           )}

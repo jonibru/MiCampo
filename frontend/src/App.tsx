@@ -17,7 +17,9 @@ import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
 import { Mas } from "./pantallas/Mas";
 import { Productos } from "./pantallas/Productos";
-import { Equipos, Lotes } from "./pantallas/Provisorias";
+import { Equipos } from "./pantallas/Provisorias";
+import { Lotes } from "./pantallas/Lotes";
+import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
@@ -76,6 +78,7 @@ function ConSesion() {
         <Route path="/inicio" element={<Inicio />} />
         <Route path="/historial" element={<Historial />} />
         <Route path="/lotes" element={<Lotes />} />
+        <Route path="/lotes/:id" element={<DetalleLote />} />
         <Route path="/mas" element={<Mas />} />
         <Route path="/configurar" element={<Navigate to="/mas" replace />} />
         <Route path="/equipos" element={<Equipos />} />

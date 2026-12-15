@@ -36,7 +36,8 @@ export function useOrigen(): (destino?: string) => { de: Origen } | unknown {
   return (destino) => {
     // Ir a la misma pantalla (por ejemplo, "Cargar datos" en ella) conserva el origen que ya tenía.
     if (destino === pathname) return state;
-    const texto = NOMBRE_PANTALLA[pathname];
+    // El detalle de un lote (/lotes/:id) se nombra como "Lote": desde ahí se abre una labor y se vuelve.
+    const texto = NOMBRE_PANTALLA[pathname] ?? (pathname.startsWith("/lotes/") ? "Lote" : undefined);
     return texto ? { de: { a: pathname, texto, estado: state } } : undefined;
   };
 }

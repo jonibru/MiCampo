@@ -228,3 +228,64 @@ describe("desmontes: la simulada contra el contrato (docs/api-panel.md, \"Desmon
     expect((await pedir("POST", `/api/desmontes/${a.id}/anular`, {})).status).toBe(404);
   });
 });
+
+describe("historial del lote (GET /api/lotes/{id}/historial)", () => {
+  it("devuelve labores, lluvias y desmonte del lote, lo más nuevo primero, con el lote adentro", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/historial");
+    expect(r.status).toBe(200);
+    expect(r.cuerpo.lote).toMatchObject({ id: "lo-1", campo: "La Loma", nombre: "Lote 1", ha_totales: "150.00" });
+    const fechas = r.cuerpo.cargas.map((c: { fecha: string }) => c.fecha);
+    expect(fechas).toEqual([...fechas].sort().reverse());
+    // El mismo día: primero la lluvia y después la labor.
+    expect(r.cuerpo.cargas.slice(0, 2).map((c: { tipo: string }) => c.tipo)).toEqual(["lluvia", "labor"]);
+    expect(r.cuerpo.hasta).toBe(estadoSimulada().hoy);
+  });
+
+  it("tipo_labor deja solo esas labores, sin lluvias ni desmontes", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/historial?tipo_labor=pulverizacion");
+    expect(r.cuerpo.cargas.map((c: { tipo: string }) => c.tipo)).toEqual(["labor"]);
+  });
+
+  it("el encargado sin costos recibe las labores sin costos (RB-18)", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/historial", undefined, "sim-encargado");
+    const labor = r.cuerpo.cargas.find((c: { tipo: string }) => c.tipo === "labor").labor;
+    expect(labor.costos).toBeUndefined();
+    expect(JSON.stringify(r.cuerpo)).not.toMatch(/costo_usd|precio_unitario/);
+  });
+
+  it.each([
+    ["/api/lotes/no-existe/historial", 404, "El lote no existe."],
+    ["/api/lotes/lo-1/historial?tipo_labor=nada", 422, "Ese tipo de labor no existe."],
+    ["/api/lotes/lo-1/historial?desde=2026-12-02&hasta=2026-12-01", 422, "La fecha desde no puede ser posterior a la fecha hasta."],
+    ["/api/lotes/lo-1/historial?desde=ayer", 422, "La fecha tiene que ser AAAA-MM-DD."],
+  ])("%s → %i", async (ruta, status, mensaje) => {
+    const r = await pedir("GET", ruta);
+    expect(r.status).toBe(status);
+    expect(JSON.stringify(r.cuerpo)).toContain(mensaje);
+  });
+});
+
+describe("gasto del lote (GET /api/lotes/{id}/gasto)", () => {
+  it("suma servicio e insumos de las labores vigentes del ciclo, en US$", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/gasto");
+    expect(r.status).toBe(200);
+    expect(r.cuerpo.ciclos).toHaveLength(1);
+    expect(r.cuerpo.ciclos[0]).toMatchObject({ servicios_usd: "1440.00", insumos_usd: "1260.00", total_usd: "2700.00", total_ha_usd: "22.50", labores: 2, incompletas: 1, embolsado_usd: "0" });
+    expect(r.cuerpo.ciclos[0].por_labor[0]).toMatchObject({ tipo_labor: "pulverizacion_mosquito", total_usd: "2700.00" });
+  });
+
+  it("un lote sin ciclo ni cerrados no tiene ciclos", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-3/gasto");
+    expect(r.cuerpo.ciclos).toEqual([]);
+  });
+
+  it("el encargado sin costos recibe 403 con el texto del bot (RB-18)", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/gasto", undefined, "sim-encargado");
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.cuerpo)).toContain("No tenés permiso para ver costos. Pedile al dueño que te los habilite.");
+  });
+
+  it("un lote que no existe da 404", async () => {
+    expect((await pedir("GET", "/api/lotes/no-existe/gasto")).status).toBe(404);
+  });
+});

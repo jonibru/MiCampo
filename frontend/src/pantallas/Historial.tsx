@@ -122,7 +122,7 @@ export function Historial() {
   );
 }
 
-function diaTitulo(fecha: string, hoyAr: string): string {
+export function diaTitulo(fecha: string, hoyAr: string): string {
   const relativa = fechaRelativa(fecha, hoyAr);
   const larga = fechaLarga(fecha, hoyAr);
   return relativa === "hoy" || relativa === "ayer" ? `${relativa[0].toUpperCase()}${relativa.slice(1)} · ${larga}` : larga;
@@ -158,7 +158,7 @@ function Ampliable({ icono, titulo, resumen, segundo, etiqueta, children }: {
   );
 }
 
-function ItemLabor({ labor: l }: { labor: Labor }) {
+export function ItemLabor({ labor: l }: { labor: Labor }) {
   const yo = useYo();
   const origen = useOrigen();
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
@@ -184,13 +184,13 @@ function ItemLabor({ labor: l }: { labor: Labor }) {
       {l.descripcion && <p className="suave">{l.descripcion}</p>}
       {costos?.costo_incompleto && <p><span className="etiqueta etiqueta--atencion">Costo incompleto</span></p>}
       <Link className="boton boton--chico" to={`/labores/${l.id}`} state={origen()} style={{ marginTop: "0.75rem" }}>
-        Ver la labor completa{l.puede_anular ? " o anularla" : ""}
+        Ver la labor
       </Link>
     </Ampliable>
   );
 }
 
-function ItemLluvia({ lluvia: l, alAnular }: { lluvia: Lluvia; alAnular: () => void }) {
+export function ItemLluvia({ lluvia: l, alAnular }: { lluvia: Lluvia; alAnular: () => void }) {
   const [anulando, setAnulando] = useState(false);
   return (
     <Ampliable icono="lluvia" titulo={`Lluvia de ${formatearMm(l.mm)} mm`} resumen={quien(l)} etiqueta={`Lluvia de ${formatearMm(l.mm)} mm`}>
@@ -237,7 +237,7 @@ function ItemGasoil({ gasoil: g, alAnular }: { gasoil: Combustible; alAnular: ()
   );
 }
 
-function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; alAnular: () => void }) {
+export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; alAnular: () => void }) {
   const [anulando, setAnulando] = useState(false);
   const anulacion = useAnularDesmonte();
   const origen = useOrigen();

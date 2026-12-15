@@ -16,10 +16,6 @@ function Provisoria({ titulo, detalle, volver }: { titulo: string; detalle: stri
   );
 }
 
-export function Lotes() {
-  return <Provisoria titulo="Lotes" detalle="Va a mostrar los lotes de cada campo y lo que se hizo en cada uno." />;
-}
-
 export function Equipos() {
   const volver = useVolver({ a: "/mas", texto: "Más" });
   return <Provisoria titulo="Equipos" detalle="Va a mostrar los equipos propios de pulverización." volver={volver} />;
