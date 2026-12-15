@@ -74,6 +74,8 @@ Si la contraseña se filtra, alcanza con cambiarla en Supabase y en Render: lo m
 
 Con `ELEVENLABS_API_KEY` en el entorno (Render o `.env`, nunca en el código), cada audio se baja una vez, se guarda y se transcribe con ElevenLabs Scribe v3 (`micampo/bot/transcripcion_elevenlabs.py`, detrás de la interfaz `Transcriptor` de `micampo/bot/modelo.py`). Se le pasan como palabras clave los nombres de los campos, lotes y productos del establecimiento. La transcripción queda en `mensaje_bot.transcripcion`, el paso `transcripto` en la línea de tiempo (con el texto y el costo) y el mensaje sigue el mismo camino que un texto, también para responder "Sí" por audio. El costo de la transcripción se suma al del mensaje (`costo_usd`) y `version_modelos` lleva los dos modelos. Un audio que vuelve a la cola usa la transcripción guardada: no se paga dos veces. Sin la clave, el bot sigue contestando que todavía no escucha audios.
 
+**Audios largos o pesados.** Un audio de más de 3 minutos (`DURACION_MAXIMA_AUDIO` en `micampo/bot/worker.py`) se guarda pero no se transcribe: el mensaje queda `rechazado` y el bot pide que se mande en partes (`textos.AUDIO_LARGO`). La duración se lee de los encabezados del .ogg, sin decodificarlo (`micampo/bot/duracion_audio.py`); si no se puede leer (otro formato), el audio sigue. Un archivo de más de 25 MB (`TAMANO_MAXIMO_AUDIO`, igual que la carpeta de audios) ni se baja entero.
+
 Test real opcional: `ELEVENLABS_API_KEY=... ELEVENLABS_AUDIO_PRUEBA=ruta/a/un/audio.ogg pytest tests/unit/test_transcripcion_elevenlabs.py`. Sin las dos variables, se saltea.
 
 ## Correr el servicio

@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from micampo.bot.canal import MensajeEntrante, Opcion
+from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, MensajeEntrante, Opcion
 
 log = logging.getLogger(__name__)
 
@@ -154,5 +154,10 @@ class CanalWhatsApp:
         pedido = urllib.request.Request(f"{self._url}/{media_id}", headers=cabeceras)
         with _abrir(pedido, self._timeout) as respuesta:
             datos = json.loads(respuesta.read())
+        if int(datos.get("file_size") or 0) > TAMANO_MAXIMO_AUDIO:       # lo que informa Meta: ni se baja
+            raise AudioMuyGrande()
         with _abrir(urllib.request.Request(datos["url"], headers=cabeceras), self._timeout) as respuesta:
-            return respuesta.read(), datos.get("mime_type", "application/octet-stream")
+            contenido = respuesta.read(TAMANO_MAXIMO_AUDIO + 1)           # nunca más que el tope, diga lo que diga
+        if len(contenido) > TAMANO_MAXIMO_AUDIO:
+            raise AudioMuyGrande()
+        return contenido, datos.get("mime_type", "application/octet-stream")

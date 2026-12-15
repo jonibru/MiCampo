@@ -39,6 +39,8 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 | 403 | `sin_acceso` | El usuario no tiene membresía activa (dado de baja): "Tu usuario no tiene acceso a ningún establecimiento." |
 | 403 | `sin_permiso` | El rol no puede hacer eso (por ejemplo, un encargado anula una carga ajena) |
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
+| 413 | `pedido_grande` | El cuerpo del pedido pasa 1 MB (también el webhook): "El pedido es demasiado grande." |
+| 429 | `demasiados_pedidos` | La cuenta hizo más de 60 pedidos en el último minuto: "Demasiados pedidos. Esperá un momento." Trae `Retry-After: 60`. No se ejecuta nada. El límite es por cuenta, no por IP (`micampo/panel/limites.py`) |
 | 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
 | 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
 
