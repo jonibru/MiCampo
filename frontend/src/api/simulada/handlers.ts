@@ -1,16 +1,15 @@
 // API simulada (MSW): cumple docs/api-panel.md con un estado en memoria. Se usa al desarrollar (VITE_API_SIMULADA=1)
 // y en los tests. Cuando el backend real exista, el panel no cambia: solo deja de usarse esto.
 import { http, HttpResponse } from "msw";
-import type { CargaDeLote, GastoCiclo, GastoLote, HistorialLote, Lluvia, ListaLluvias, Yo } from "../tipos";
+import type { CargaDeLote, HistorialLote, Lluvia, ListaLluvias, Yo } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { TIPOS_LABOR, aDecimos, deDecimos, estadoInicial, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } from "./estado";
-import { error, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
+import { error, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, validarFecha } from "./comun";
 import { aLote, handlersCampos } from "./campos";
-import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
-import { veCostos } from "./productos";
 import { handlersCombustible } from "./combustible";
 import { aDesmonte, handlersDesmontes } from "./desmontes";
 import { handlersCompras } from "./compras";
+import { handlersGastos } from "./gastos";
 import { handlersValores } from "./valores";
 import { aLabor, handlersLabores } from "./labores";
 import { handlersProductos } from "./productos";
@@ -78,6 +77,7 @@ export const handlers = [
   ...handlersCombustible(() => estado),
   ...handlersDesmontes(() => estado),
   ...handlersCompras(() => estado),
+  ...handlersGastos(() => estado),
 
   http.get("*/api/yo", ({ request }) => {
     const u = quien(request);
@@ -151,53 +151,6 @@ export const handlers = [
       desde, hasta,
       cargas: cargas.map(({ creado_en: _omitido, ...c }) => c as CargaDeLote),
     };
-    return HttpResponse.json(cuerpo);
-  }),
-
-  // Gasto de un lote (docs/api-panel.md, "GET /api/lotes/{id}/gasto"): el ciclo abierto o en preparación, o el último
-  // cerrado. Servicio más insumos de las labores vigentes; el desmonte viene aparte (RN-18). Solo con costos (RB-18).
-  http.get("*/api/lotes/:id/gasto", ({ request, params }) => {
-    const u = quien(request);
-    if (u instanceof Response) return u;
-    const lote = estado.lotes.find((l) => l.id === params.id);
-    if (!lote) return noExiste("El lote no existe.");
-    if (!veCostos(estado, u)) return sinPermiso("No tenés permiso para ver costos. Pedile al dueño que te los habilite.");
-    const campo = estado.campos.find((c) => c.id === lote.campo_id)!;
-    const ultimoCerrado = [...lote.cerrados].sort((a, b) => b.fecha_cierre.localeCompare(a.fecha_cierre))[0];
-    const base = lote.ciclo
-      ? { id: lote.ciclo.id, nombre: lote.ciclo.nombre, estado: lote.ciclo.estado, cultivo: lote.ciclo.cultivo, fecha_inicio: lote.ciclo.fecha_inicio, fecha_cierre: null as string | null, ha_limpias: lote.ciclo.ha_limpias }
-      : ultimoCerrado
-        ? { id: ultimoCerrado.id, nombre: ultimoCerrado.nombre, estado: "cerrado" as const, cultivo: null, fecha_inicio: ultimoCerrado.fecha_inicio, fecha_cierre: ultimoCerrado.fecha_cierre as string | null, ha_limpias: ultimoCerrado.ha_limpias }
-        : null;
-    const cuerpo: GastoLote = { lote: { id: lote.id, campo: campo.nombre, nombre: lote.nombre }, ciclos: [] };
-    if (!base) return HttpResponse.json(cuerpo);
-    const labores = estado.labores.filter((l) => !l.anulada_en && l.lote_id === lote.id && l.ciclo_id === base.id);
-    const suma = (f: (l: (typeof labores)[number]) => string | null) => labores.reduce((s, l) => s + (aBig(f(l) ?? "0", 2) ?? 0n), 0n);
-    const servicios = suma((l) => l.costos.costo_servicio_usd), insumos = suma((l) => l.costos.costo_insumos_usd);
-    const total = servicios + insumos;
-    const ha = aBig(base.ha_limpias, 2)!;
-    const porTipo = new Map<string, GastoCiclo["por_labor"][number]>();
-    for (const l of labores) {
-      const t = TIPOS_LABOR.find((x) => x.codigo === l.tipo)!;
-      const antes = porTipo.get(l.tipo) ?? { tipo_labor: l.tipo, nombre: t.nombre, labores: 0, total_usd: "0", incompletas: 0 };
-      porTipo.set(l.tipo, {
-        ...antes, labores: antes.labores + 1, incompletas: antes.incompletas + (l.costos.costo_incompleto ? 1 : 0),
-        total_usd: aTexto((aBig(antes.total_usd, 2) ?? 0n) + (aBig(l.costos.costo_total_usd, 2) ?? 0n), 2),
-      });
-    }
-    // Los desmontes del lote desde el cierre del ciclo anterior hasta el cierre de este.
-    const anterior = lote.cerrados.filter((c) => c.fecha_cierre <= base.fecha_inicio).map((c) => c.fecha_cierre).sort().pop() ?? "";
-    const tope = base.fecha_cierre ?? estado.hoy;
-    const ciclo: GastoCiclo = {
-      ...base, campana: base.cultivo || base.estado === "cerrado" ? Number(base.fecha_inicio.slice(0, 4)) : null,
-      servicios_usd: aTexto(servicios, 2), insumos_usd: aTexto(insumos, 2), embolsado_usd: "0", total_usd: aTexto(total, 2),
-      total_ha_usd: ha === 0n ? null : aTexto(mulDiv(total, pot10(2), ha), 2), ha_limpias: base.ha_limpias,
-      labores: labores.length, incompletas: labores.filter((l) => l.costos.costo_incompleto).length,
-      por_labor: [...porTipo.values()].sort((a, b) => Number(b.total_usd) - Number(a.total_usd)),
-      desmontes: estado.desmontes.filter((d) => !d.anulada_en && d.lote_id === lote.id && d.fecha > anterior && d.fecha <= tope)
-        .map((d) => ({ id: d.id, fecha: d.fecha, ha: d.ha, costo_usd: d.costo_usd })),
-    };
-    cuerpo.ciclos = [ciclo];
     return HttpResponse.json(cuerpo);
   }),
 

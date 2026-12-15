@@ -501,3 +501,6 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* Gasto del lote: el total grande, y debajo lo que lo compone */
 .gasto__principal { margin: 0; font-size: 2rem; font-weight: 800; line-height: 1.1; }
 .gasto__secundario { margin: 0.25rem 0 0.75rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 600; }
+
+.gasto__importe { display: flex; flex-direction: column; align-items: flex-end; text-align: right; flex: none; }
+.pendiente__falta { list-style: none; margin: 0; padding: 0; }
