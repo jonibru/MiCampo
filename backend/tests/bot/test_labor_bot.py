@@ -96,7 +96,7 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
         "Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
         "- Glifosato 48%: 2 l/ha (100 l en total).\n"
         "Ciclo: en preparación, sin cultivo.\n"
-        "Costo: US$ 900 (US$ 18 por ha).\n"
+        "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
         "Ojo: el stock de Glifosato 48% queda en -100 l.\n"
         "¿La cargo?")
     assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
@@ -123,7 +123,7 @@ def test_hu01_hu08_el_encargado_sin_costos_ve_cantidades_nunca_costos(worker, ca
 
 def test_el_encargado_con_costos_ve_el_costo(worker, canal, admin, enviar, est):
     admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
-    assert "Costo: US$ 900 (US$ 18 por ha)." in conversar(worker, canal, enviar, est["tel_encargado"],
+    assert "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400." in conversar(worker, canal, enviar, est["tel_encargado"],
                                                            PULVERIZACION).texto
 
 
@@ -654,3 +654,28 @@ def test_rb19_el_catalogo_se_avisa_con_precio_solo_a_quien_ve_costos(worker, can
     conversar(worker, canal, enviar, est["tel_dueno"], "Cancelar")
     r = conversar(worker, canal, enviar, est["tel_encargado"], texto)
     assert "Lo agrego del catálogo." in r.texto and "US$" not in r.texto
+
+
+# De dónde sale el costo (logs del 15/12/2026: "¿de dónde sacás ese costo?") --------------------------------------
+
+@pytest.mark.parametrize("texto, extraido, costo", [
+    ("ayer pulvericé el lote 1, 50 ha, con 2 litros de glifosato, me cobraron 12 dólares la hectárea",
+     extraccion(lote="lote 1", tipo="pulverizacion", fecha_dicha="ayer", ha=50, contratado=True,
+                costo={"importe": 12, "por": "ha", "moneda": "USD"},
+                insumos=[{"producto": "glifosato", "dosis_ha": 2, "cantidad": None, "unidad": "l"}]),
+     "Costo: US$ 1.000 (US$ 20 por ha): servicio US$ 600 (lo que dijiste) + insumos US$ 400."),
+    ("ayer pulvericé el lote 1, 50 ha, sin productos",
+     extraccion(lote="lote 1", tipo="pulverizacion", fecha_dicha="ayer", ha=50),
+     "Costo: US$ 500 (US$ 10 por ha): servicio US$ 500 (valor de referencia)."),
+    ("ayer carpimos a mano el lote 1, 50 ha, 3 personas 2 días",
+     extraccion(lote="lote 1", tipo="carpida", fecha_dicha="ayer", ha=50, temporales={"personas": 3, "dias": 2}),
+     "(temporales, con el pago por día de referencia)."),
+])
+def test_la_confirmacion_dice_de_donde_sale_el_costo(worker, canal, enviar, est, modelo, texto, extraido, costo):
+    modelo.extracciones[texto] = extraido
+    assert costo in conversar(worker, canal, enviar, est["tel_dueno"], texto).texto
+
+
+def test_el_encargado_sin_costos_tampoco_ve_de_donde_sale(worker, canal, enviar, est):
+    texto = conversar(worker, canal, enviar, est["tel_encargado"], PULVERIZACION).texto
+    assert "servicio" not in texto and "valor de referencia" not in texto
