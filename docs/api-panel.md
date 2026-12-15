@@ -280,6 +280,64 @@ Cada carga trae el cuerpo de su listado, con la misma clave que su `tipo`. Así 
 
 Errores: 404 "El lote no existe." (también si es de otro establecimiento, RNF-16, o si el id no es un UUID). 422 "Ese tipo de labor no existe." (`tipo_labor`), "La fecha desde no puede ser posterior a la fecha hasta." (`desde`), "La fecha tiene que ser AAAA-MM-DD." (`desde` o `hasta`).
 
+## Gasto por lote y por campaña (RN-10, RN-15, RN-18, RN-20, RF-39, RB-18, HU-08) · detalle del lote
+
+Cuánto se lleva gastado en producción. Usa la misma operación que el bot (`micampo/operaciones/gastos.py`): el panel y el bot dan los mismos números (HU-07). Decisiones del 15/12/2026, contrastadas con el diseño:
+
+- El gasto de un ciclo es la suma del servicio y los insumos de sus labores vigentes, con el costo guardado al cargarlas (RN-10), más el embolsado de sus cosechas (RN-20, piloto 2: hoy da 0). Las anuladas no cuentan.
+- Una labor con costo incompleto suma lo que tiene; `incompletas` cuenta cuántas hay, para avisar que el total puede ser mayor.
+- El gasoil y las compras son del establecimiento (RN-15): las compras cuentan cuando el producto se aplica en una labor.
+- **El desmonte no suma** (RN-18, RF-02: es gasto del establecimiento). Viene aparte en `desmontes`: los del lote desde el cierre del ciclo anterior hasta el cierre de este, para mostrarlos como "aparte".
+- Los importes son texto con punto decimal, en US$. `total_ha_usd` es sobre las ha limpias del ciclo (RN-12), redondeado a centavos; `null` con 0 ha.
+- **Solo el dueño o el encargado con costos habilitados** (`costos` o `todo`). Si no: 403 `sin_permiso` "No tenés permiso para ver costos. Pedile al dueño que te los habilite." (el mismo texto que el bot). Márgenes y ventas quedan para el piloto 2.
+
+### `GET /api/lotes/{id}/gasto?campana=2026&cultivo_id=uuid` · implementado
+
+- Sin `campana` ni `cultivo_id`: el ciclo abierto o en preparación del lote; si no tiene, el último cerrado. `ciclos` tiene uno solo, o ninguno si el lote nunca tuvo labores.
+- Con `campana` (el año en que empieza: 2026 es la 2026/27) o `cultivo_id`: cada ciclo del lote que coincide, del más nuevo al más viejo.
+
+```json
+{
+  "lote": { "id": "uuid", "campo": "La Loma", "nombre": "Lote 1", "...": "como en GET /api/lotes/{id}/historial" },
+  "ciclos": [
+    {
+      "id": "uuid", "nombre": "Soja 2026/27", "estado": "abierto",
+      "lote": { "id": "uuid", "nombre": "Lote 1", "campo": "La Loma" },
+      "cultivo": { "id": "uuid", "nombre": "Soja" }, "campana": 2026,
+      "fecha_inicio": "2026-11-15", "fecha_cierre": null,
+      "servicios_usd": "1500.00", "insumos_usd": "800.00", "embolsado_usd": "0", "total_usd": "2300.00",
+      "total_ha_usd": "21.90", "ha_limpias": "105.00", "labores": 3, "incompletas": 1,
+      "por_labor": [
+        { "tipo_labor": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "labores": 1, "total_usd": "1300.00", "incompletas": 0 },
+        { "tipo_labor": "siembra", "nombre": "Siembra", "labores": 1, "total_usd": "1000.00", "incompletas": 0 },
+        { "tipo_labor": "disco", "nombre": "Disco", "labores": 1, "total_usd": "0", "incompletas": 1 }
+      ],
+      "desmontes": [ { "id": "uuid", "fecha": "2026-05-10", "ha": "5.00", "costo_usd": "500.00" } ]
+    }
+  ]
+}
+```
+
+`por_labor` va de mayor a menor gasto. `cultivo` y `campana` son `null` en un ciclo en preparación sin cultivo.
+
+Errores: 404 "El lote no existe." (también de otro establecimiento, RNF-16). 422 "La campaña es el año en que empieza, por ejemplo 2026 para la 2026/27." (`campana`), "Ese cultivo no existe." (`cultivo_id`). 403 sin costos habilitados.
+
+### `GET /api/campanas/gasto?cultivo_id=uuid&campana=2026` · implementado
+
+Todos los ciclos de un grano en un año agrícola (RF-39), por lote y en total. No hay campaña sin grano: no se suman granos distintos (decisión del 15/12/2026).
+
+```json
+{
+  "cultivo": { "id": "uuid", "nombre": "Soja" }, "campana": 2026, "nombre": "Soja 2026/27",
+  "servicios_usd": "2000.00", "insumos_usd": "800.00", "embolsado_usd": "0", "total_usd": "2800.00",
+  "total_ha_usd": "18.06", "ha_limpias": "155.00", "labores": 4, "incompletas": 1,
+  "por_labor": [ { "...": "como en el gasto del lote, sumado entre lotes" } ],
+  "ciclos": [ { "...": "cada ciclo como en GET /api/lotes/{id}/gasto, ordenados por campo y lote" } ]
+}
+```
+
+Sin ciclos de esa campaña: 200 con `ciclos` vacío y totales en `"0"`. Errores: 422 "Falta el cultivo." / "Ese cultivo no existe." (`cultivo_id`), "Falta la campaña." / "La campaña es el año en que empieza, ..." (`campana`). 403 sin costos habilitados.
+
 ## Valores de referencia (RF-37, RN-29) · pantalla 3
 
 Piloto 1: precio del servicio de cada labor por ha y de la pulverización por equipo, en US$, y pago por día y por persona de los temporales, solo en pesos.

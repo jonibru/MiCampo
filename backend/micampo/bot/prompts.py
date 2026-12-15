@@ -3,7 +3,7 @@
 Cambiar un prompt o un esquema obliga a subir VERSION_PROMPT: cada mensaje guarda la versión con la que se
 procesó, para comparar antes y después (Parte 2, observabilidad).
 """
-from micampo.bot import consulta_lote
+from micampo.bot import consulta_gasto, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
 VERSION_PROMPT = "2026-12-14.1"
@@ -80,7 +80,13 @@ Consultas disponibles:
   En tipo_labor, la labor si la nombra: siembra, pulverizacion (aplicación, fumigación o pulverización, con
   mosquito, dron o avión: "aplicamos", "fumigamos", "pulverizamos", "¿cuándo se fumigó?"), fertilizacion, carpidor, disco, rastra_cadena, rolo_picador, carpida (a mano), otra. null si no nombra
   ninguna. El período, como en lluvia, solo si lo dice; si no, null.
-- no_disponible: cualquier otra consulta (compras, costos, ventas, el pronóstico).
+- gasto: cuánto se gastó o se lleva gastado ("¿cuánto se va gastando en el lote 3?", "¿cuánto llevo gastado en la
+  campaña de soja 26/27?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto me costó el maíz?"). Poné lote y
+  campo como en historial (ninguno si no nombra ninguno). En cultivo, el grano si lo dice ("soja", "maíz"); si no,
+  null. En campana: actual ("este año", "esta campaña"), anterior ("el año pasado", "la campaña pasada") o anio
+  ("la 26/27", "la campaña 2025/26", "en 2025": poné en anio el año en que empieza, con cuatro cifras: 2026 para la
+  26/27); null si no la dice.
+- no_disponible: cualquier otra consulta (compras, ventas, márgenes, el pronóstico).
 
 Períodos (para lluvia, gasoil e historial):
 - hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
@@ -88,13 +94,13 @@ Períodos (para lluvia, gasoil e historial):
 - mes: un mes nombrado ("en octubre"); poné el número de mes en mes y el año en anio solo si lo dice.
 - anio: un año nombrado ("en 2025"); poné el año en anio.
 Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null (producto solo se usa
-en stock y repuestos; lote, campo, pregunta y tipo_labor, solo en historial; el período, en lluvia, gasoil e
-historial)."""
+en stock y repuestos; lote y campo, en historial y gasto; pregunta y tipo_labor, solo en historial; cultivo y
+campana, solo en gasto; el período, en lluvia, gasoil e historial; anio, en el período o en la campaña)."""
 
 ESQUEMA_CONSULTA = {
     "type": "object",
     "properties": {
-        "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "historial",
+        "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "historial", "gasto",
                                                    "no_disponible"]},
         "producto": {"type": ["string", "null"]},
         "lote": {"type": ["string", "null"]},
@@ -109,9 +115,11 @@ ESQUEMA_CONSULTA = {
         "mes": {"type": ["integer", "null"]},
         "anio": {"type": ["integer", "null"]},
         "dias": {"type": ["integer", "null"]},
+        "cultivo": {"type": ["string", "null"]},
+        "campana": {"anyOf": [{"type": "string", "enum": list(consulta_gasto.CAMPANAS)}, {"type": "null"}]},
     },
     "required": ["consulta", "producto", "lote", "campo", "pregunta", "tipo_labor", "periodo", "mes", "anio",
-                 "dias"],
+                 "dias", "cultivo", "campana"],
     "additionalProperties": False,
 }
 

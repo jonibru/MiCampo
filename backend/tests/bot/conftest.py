@@ -91,10 +91,11 @@ class ModeloFalso:
         self.llamadas.append(("elegir_consulta", texto))
         t = texto.lower()
         eleccion = {"consulta": "lluvia", "producto": None, "periodo": "este_mes", "mes": None, "anio": None,
-                    "dias": None, "lote": None, "campo": None, "pregunta": None, "tipo_labor": None}
+                    "dias": None, "lote": None, "campo": None, "pregunta": None, "tipo_labor": None,
+                    "cultivo": None, "campana": None}
         if texto in self.consultas:                       # el modelo elige lo que el test le dice
             eleccion.update({"periodo": None, **self.consultas[texto]})
-        elif "gast" in t or "costo" in t:
+        elif "vend" in t or "margen" in t:
             eleccion.update(consulta="no_disponible", periodo=None)
         elif "mes pasado" in t:
             eleccion["periodo"] = "mes_pasado"

@@ -77,13 +77,15 @@ def _lugar_lote(lote, campo: str, pares) -> Lugar:
     return Lugar([lote.id], nombre, f"de {nombre}", False)
 
 
-def _ejemplo(lote, campo: str) -> str:
+def _ejemplo(lote, campo: str, pregunta: str) -> str:
     articulo = "el " if normalizar(lote.nombre).startswith("lote") else ""
-    return f"«¿qué se hizo en {articulo}{lote.nombre} de {campo}?»"
+    return f"«{pregunta} {articulo}{lote.nombre} de {campo}?»"
 
 
-def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho) -> Lugar | str:
-    """El lote o el campo de la consulta, o el texto para responder si no se puede saber cuál es."""
+def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho, *, falta: str = FALTA_LOTE,
+                   pregunta: str = "¿qué se hizo en") -> Lugar | str:
+    """El lote o el campo de la consulta, o el texto para responder si no se puede saber cuál es. `falta` es la
+    respuesta si no se nombra ninguno; `pregunta`, cómo empieza el ejemplo de consulta completa."""
     campos = listar_campos(conn)                     # sin los archivados, como en las cargas (RF-01)
     pares = [(l, c.nombre) for c in campos for l in c.lotes]
     nombre = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
@@ -91,7 +93,7 @@ def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho) -> Lugar |
     if not lote_d and not campo_d:
         if len(pares) == 1:                          # un solo lote: no hace falta nombrarlo
             return _lugar_lote(*pares[0], pares)
-        return FALTA_LOTE
+        return falta
     if lote_d and campo_d:
         dicho, encontrados = f"{lote_d} de {campo_d}", CargaLabor._buscar_lote(pares, lote_d, campo_d)
     else:
@@ -111,7 +113,7 @@ def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho) -> Lugar |
         posibles = sorted(encontrados, key=lambda l: normalizar(nombre[l.id]))
         primero = posibles[0]
         return (f"Hay más de un «{dicho}»: {', '.join(nombre[l.id] for l in posibles)}. Preguntame de nuevo con el "
-                f"campo, por ejemplo {_ejemplo(primero, next(c for l, c in pares if l.id == primero.id))}.")
+                f"campo, por ejemplo {_ejemplo(primero, next(c for l, c in pares if l.id == primero.id), pregunta)}.")
     texto = f"No encontré «{dicho}» entre tus lotes ni tus campos."
     if 0 < len(pares) <= MAX_LOTES:
         texto += " Tus lotes: " + ", ".join(sorted(nombre.values(), key=normalizar)) + "."
