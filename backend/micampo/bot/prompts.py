@@ -294,9 +294,12 @@ INTERPRETACION = """
 Además te llega la pregunta que le hizo el bot a la persona: el mensaje es la respuesta a esa pregunta. Puede venir
 de un audio transcripto, con palabras cambiadas o en otro orden; interpretalo por el sentido y por lo que se
 preguntó. Devolvé también:
-- accion: "responde" si contesta la pregunta o corrige algún dato; "cancelar" si no quiere hacer la carga ("dejá",
-  "no la cargues", "olvidate"); "ayuda" si pregunta qué tiene que contestar o cómo; "no_se_entiende" si no tiene
-  que ver con la pregunta ni con la carga.
+- accion: "responde" si contesta la pregunta o corrige algún dato; "confirmar" si la pregunta es si se carga y la
+  persona dice que sí, que está bien, sin cambiar nada ("sí, sí", "dale, mandala nomás", aunque nombre a alguien o
+  tenga muletillas); "cancelar" si no quiere hacer la carga ("dejá", "no la cargues", "olvidate"); "ayuda" si
+  pregunta qué tiene que contestar, cómo, o de dónde sale un dato de la carga ("¿de dónde sacás ese costo?");
+  "otra_cosa" si el mensaje no responde a la pregunta sino que es otra carga distinta (otra labor, otra lluvia,
+  una compra) o una consulta ("¿cuánto llovió?"); "no_se_entiende" si no tiene que ver con nada de eso.
 - opcion: si la pregunta trae una lista numerada y la persona elige una de esas opciones (por el número, en
   palabras, por el nombre completo o en parte, o describiéndola: "el del molino", "el de 66", "el primero"), el
   número de esa opción. Se omite si no elige ninguna o no está claro cuál.
@@ -309,6 +312,7 @@ def con_interpretacion(esquema: dict) -> dict:
     return {**esquema,
             "properties": {**esquema["properties"],
                            "accion": {"type": "string",
-                                      "enum": ["responde", "cancelar", "ayuda", "no_se_entiende"]},
+                                      "enum": ["responde", "confirmar", "cancelar", "ayuda", "otra_cosa",
+                                               "no_se_entiende"]},
                            "opcion": {"type": "integer"}},
             "required": [*esquema["required"], "accion"]}

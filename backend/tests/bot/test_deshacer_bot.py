@@ -94,7 +94,7 @@ def test_hu03_deshacer_muestra_la_carga_y_la_anula_con_el_si(worker, canal, mode
     assert admin.execute("select estado from mensaje_bot where id = %s", (pedido,)).fetchone()[0] == "ejecutado"
     assert [p for (p,) in admin.execute("select paso from evento_bot where mensaje_id = %s order by creado_en",
                                         (pedido,)).fetchall()] == [
-        "recibido", "borrador", "pregunta", "respuesta_usuario", "confirmado", "ejecutado"]
+        "recibido", "borrador", "pregunta", "respuesta", "respuesta_usuario", "confirmado", "ejecutado"]
 
 
 def test_hu03_deshacer_una_labor_devuelve_el_stock_y_saca_el_costo(worker, canal, admin, enviar, est):

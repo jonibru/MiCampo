@@ -127,7 +127,8 @@ def test_el_modelo_no_confirma(worker, canal, admin, enviar, est, modelo):
     conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "re bien todo eso che")
     assert r.texto == textos.NO_ENTENDI
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "joya joya")
+    # «joya joya» ya es un Sí por reglas (decisión del 15/12/2026: el sí repetido o con muletillas).
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "a ver qué onda")
     assert r.texto.startswith("Sigo sin entenderte. Tengo esto:\nLabor: Pulverización")
     assert r.opciones == ["Sí", "Corregir", "Cancelar"]
     assert labores(admin, est) == []

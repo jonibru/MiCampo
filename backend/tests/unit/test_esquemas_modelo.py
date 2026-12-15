@@ -116,7 +116,8 @@ def test_la_interpretacion_suma_accion_y_opcion_sin_tocar_el_original():
     original = prompts.EXTRACTORES["compra"][1]
     esquema = prompts.con_interpretacion(original)
     assert esquema["properties"]["accion"] == {"type": "string",
-                                               "enum": ["responde", "cancelar", "ayuda", "no_se_entiende"]}
+                                               "enum": ["responde", "confirmar", "cancelar", "ayuda",
+                                                                        "otra_cosa", "no_se_entiende"]}
     assert esquema["properties"]["opcion"] == {"type": "integer"}
     assert "accion" in esquema["required"] and "opcion" not in esquema["required"]
     assert "accion" not in original["properties"] and "accion" not in original["required"]
