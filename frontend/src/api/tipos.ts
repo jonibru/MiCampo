@@ -46,6 +46,87 @@ export interface RevisionLluvia {
   avisos: string[];
 }
 
+// Combustible (RF-45) y desmonte (RF-02). Contrato: docs/api-panel.md. Los importes no los recibe quien no ve costos (RB-18).
+
+export type Moneda = "USD" | "ARS";
+
+export interface Combustible {
+  id: string;
+  fecha: string;
+  litros: string;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+  /** Desde acá, solo para quien ve costos: el encargado sin costos no los recibe. */
+  moneda?: Moneda;
+  precio_litro?: string;
+  importe_total?: string;
+  tipo_cambio?: string | null;
+  total_usd?: string;
+  precio_litro_usd?: string;
+}
+
+export interface ListaCombustible {
+  desde: string;
+  hasta: string;
+  litros: string;
+  total_usd?: string;
+  cargas: Combustible[];
+}
+
+/** Va el precio por litro o el total de la factura, uno de los dos. */
+export interface DatosCombustible {
+  fecha: string;
+  litros: string;
+  precio_litro: string | null;
+  importe_total: string | null;
+  moneda: Moneda;
+}
+
+export interface RevisionCombustible {
+  fecha: string;
+  litros: string;
+  moneda: Moneda;
+  precio_litro: string | null;
+  importe_total: string | null;
+}
+
+export interface CostoDesmonte {
+  importe: string;
+  por: "ha" | "total";
+  moneda: Moneda;
+}
+
+export interface Desmonte {
+  id: string;
+  lote: { id: string; nombre: string; campo: string };
+  fecha: string;
+  ha: string;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+  /** Solo para quien ve costos. */
+  costo?: CostoDesmonte & { tipo_cambio: string | null };
+  costo_usd?: string;
+}
+
+export interface ListaDesmontes {
+  desde: string;
+  hasta: string;
+  ha: string;
+  costo_usd?: string;
+  desmontes: Desmonte[];
+}
+
+export interface DatosDesmonte {
+  lote_id: string;
+  fecha: string;
+  ha: string;
+  costo: CostoDesmonte;
+}
+
 export type CodigoError =
   | "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "no_disponible" | "sin_conexion" | "servidor";
 
@@ -120,8 +201,6 @@ export interface ValorReferencia {
   valor: string | null;
   vigente_desde: string | null;
 }
-
-export type Moneda = "USD" | "ARS";
 
 /**
  * Pago por día y por persona de los temporales (RN-17): `valor` es lo cargado, en `moneda`; `valor_usd`, lo que usan

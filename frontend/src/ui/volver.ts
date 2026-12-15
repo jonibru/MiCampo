@@ -20,6 +20,8 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/valores": "Valores de referencia",
   "/labores": "Labores",
   "/lluvias": "Lluvias",
+  "/gasoil": "Gasoil",
+  "/desmontes": "Desmontes",
 };
 
 /** El "volver" de esta pantalla: de donde se vino o, si se entró directo, `porDefecto`. */

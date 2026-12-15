@@ -93,13 +93,13 @@ describe("Cargar", () => {
     expect(screen.getByLabelText("Milímetros")).toBeInTheDocument();
   });
 
-  it("Gasoil y Desmonte llevan a sus pantallas (provisorias), y Volver regresa de donde se vino", async () => {
+  it("Gasoil y Desmonte llevan a su formulario, y Volver regresa de donde se vino", async () => {
     const { usuario } = abrir("encargado", "/inicio");
-    for (const [opcion, titulo] of [["Gasoil", "Cargar gasoil"], ["Desmonte", "Cargar desmonte"]]) {
+    for (const [opcion, formulario] of [["Gasoil", "Cargar gasoil"], ["Desmonte", "Cargar desmonte"]]) {
       await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
       await usuario.click(screen.getByRole("button", { name: new RegExp(`^${opcion}`) }));
-      const encabezado = (await screen.findByRole("heading", { name: titulo })).closest("header")!;
-      expect(screen.getByText(/en preparación/)).toBeInTheDocument();
+      const encabezado = (await screen.findByRole("heading", { name: formulario })).closest("header")!;
+      expect(screen.getByRole("form", { name: formulario })).toBeInTheDocument();
       await usuario.click(within(encabezado).getByRole("link", { name: "Inicio" }));
       expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
     }
