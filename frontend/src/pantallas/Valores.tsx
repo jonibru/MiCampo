@@ -126,35 +126,37 @@ export function Valores() {
   return (
     <>
       <Encabezado titulo="Valores de referencia" volver={{ a: "/mas", texto: "Más" }} />
-      <form className="hoja" onSubmit={enviar} noValidate aria-label="Valores de referencia">
-        <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
-        {filas.map((f, n) => {
-          const id = `valor-${f.clave.replace(/\W+/g, "-")}`;
-          const error = errores[f.clave];
-          // Dos grupos: los servicios (US$ por ha) y el pago de los temporales (pesos).
-          const titulo = n === 0 ? "Servicios" : f.pagoDia ? "Temporales" : null;
-          return (
-            <div key={f.clave}>
-            {titulo && <h2 className="hoja__titulo hoja__titulo--grupo">{titulo}</h2>}
-            <div className="campo">
-              <label htmlFor={id}>{f.etiqueta}</label>
-              {esDueno ? (
-                <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="Sin cargar" value={texto(f)}
-                  onChange={(e) => escribir(f.clave, e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : `${id}-ayuda`} />
-              ) : (
-                <div id={id} className="campo__numero">{vigente(f) === null ? "Sin cargar" : formatearSinCeros(vigente(f)!)}</div>
-              )}
-              <span id={`${id}-ayuda`} className="suave">
-                {f.unidad}
-                {f.actual.vigente_desde && ` · desde el ${fechaCorta(f.actual.vigente_desde)}`}
-                {f.pagoDia?.moneda === "ARS" && f.pagoDia.valor_usd !== null && f.pagoDia.tipo_cambio !== null &&
-                  ` · se usa US$ ${formatearSinCeros(f.pagoDia.valor_usd)} (dólar a $ ${formatearSinCeros(f.pagoDia.tipo_cambio)} al cargarlo)`}
-              </span>
-              {error && <span id={`${id}-error`} className="campo__error">{error}</span>}
-            </div>
-            </div>
-          );
-        })}
+      <form onSubmit={enviar} noValidate aria-label="Valores de referencia">
+        {[{ titulo: "Servicios", filas: filas.filter((f) => !f.pagoDia), intro: true }, { titulo: "Temporales", filas: filas.filter((f) => f.pagoDia), intro: false }]
+          .filter((g) => g.filas.length > 0).map((g) => (
+          <section key={g.titulo} className="hoja" aria-label={g.titulo}>
+            <h2 className="hoja__titulo">{g.titulo}</h2>
+            {g.intro && <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>}
+            {g.filas.map((f) => {
+              const id = `valor-${f.clave.replace(/\W+/g, "-")}`;
+              const error = errores[f.clave];
+              return (
+                <div key={f.clave} className="campo">
+                  <label htmlFor={id}>{f.etiqueta}</label>
+                  {esDueno ? (
+                    <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="Sin cargar" value={texto(f)}
+                      onChange={(e) => escribir(f.clave, e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : `${id}-ayuda`} />
+                  ) : (
+                    <div id={id} className="campo__numero">{vigente(f) === null ? "Sin cargar" : formatearSinCeros(vigente(f)!)}</div>
+                  )}
+                  <span id={`${id}-ayuda`} className="suave">
+                    {f.unidad}
+                    {f.actual.vigente_desde && ` · desde el ${fechaCorta(f.actual.vigente_desde)}`}
+                    {f.pagoDia?.moneda === "ARS" && f.pagoDia.valor_usd !== null && f.pagoDia.tipo_cambio !== null &&
+                      ` · se usa US$ ${formatearSinCeros(f.pagoDia.valor_usd)} (dólar a $ ${formatearSinCeros(f.pagoDia.tipo_cambio)} al cargarlo)`}
+                  </span>
+                  {error && <span id={`${id}-error`} className="campo__error">{error}</span>}
+                </div>
+              );
+            })}
+          </section>
+        ))}
+        <section className="hoja">
         {/* El resultado va junto al botón: el formulario es largo y arriba no se vería (critique del 14/12/2026, F2). */}
         {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}
         {general && <Aviso tipo="error">{general}</Aviso>}
@@ -165,6 +167,7 @@ export function Valores() {
         ) : (
           <p className="suave">Los cambia el dueño.</p>
         )}
+        </section>
       </form>
     </>
   );

@@ -16,7 +16,7 @@ describe("dibujo de cada cultivo", () => {
 describe("composición de cultivos en Inicio", () => {
   it("cada cultivo lleva su dibujo, y la preparación un tractor", async () => {
     abrir("dueno", "/inicio");
-    const seccion = (await screen.findByRole("heading", { name: /^\d+ ha$/ })).closest("section")!;
+    const seccion = (await screen.findByRole("heading", { name: "Composición" })).closest("section")!;
     const nombres = await within(seccion).findAllByText(/Soja|Preparación/);
     expect(nombres.length).toBe(2);
     expect(seccion).toHaveTextContent("🌱Soja");
@@ -30,7 +30,7 @@ describe("composición de cultivos en Inicio", () => {
       id: "ci-9", estado: "abierto", nombre: "Maíz 2026/27", cultivo: { id: "cu-2", nombre: "Maíz" }, fecha_inicio: "2026-11-20", ha_limpias: "50.00",
     };
     abrir("dueno", "/inicio");
-    const seccion = (await screen.findByRole("heading", { name: /^\d+ ha$/ })).closest("section")!;
+    const seccion = (await screen.findByRole("heading", { name: "Composición" })).closest("section")!;
     await within(seccion).findByText(/Maíz/);
     expect(seccion.querySelector(".barras__barra--soja")).not.toBeNull();
     expect(seccion.querySelector(".barras__barra--maiz")).not.toBeNull();

@@ -10,7 +10,7 @@ const marcadas = () => barra().getAllByRole("link").filter((l) => l.getAttribute
 describe("barra de abajo", () => {
   it("tiene Inicio, Lotes, Historial y Más, en ese orden, y entra a Inicio", async () => {
     abrir("dueno", "/");
-    expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
     expect(screen.queryByText(/^Hola/)).not.toBeInTheDocument();
     expect(barra().getAllByRole("link").map((l) => l.textContent)).toEqual(["Inicio", "Lotes", "Historial", "Más"]);
     expect(marcadas()).toEqual(["Inicio"]);
@@ -57,7 +57,7 @@ describe("barra de abajo", () => {
 
   it("una ruta desconocida lleva a Inicio", async () => {
     abrir("encargado", "/no-existe");
-    expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
   });
 });
 
@@ -128,7 +128,7 @@ describe("Cargar", () => {
       const encabezado = (await screen.findByRole("heading", { name: formulario })).closest("header")!;
       expect(screen.getByRole("form", { name: formulario })).toBeInTheDocument();
       await usuario.click(within(encabezado).getByRole("link", { name: "Inicio" }));
-      expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
     }
   });
 
@@ -140,7 +140,7 @@ describe("Cargar", () => {
     await usuario.click(screen.getByRole("button", { name: "Cargar datos" }));
     await usuario.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
   });
 });
 

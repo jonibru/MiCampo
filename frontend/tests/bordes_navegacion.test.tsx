@@ -52,7 +52,7 @@ describe("Cargar datos → Labor", () => {
     await usuario.click(screen.getByRole("link", { name: "Labores" }));
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
     await usuario.click(barra().getByRole("link", { name: "Inicio" }));
-    await screen.findByRole("heading", { name: "La Esperanza hoy" });
+    await screen.findByRole("heading", { name: "La Esperanza HOY" });
     atras();
     await screen.findByRole("heading", { name: "Labores" });
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();

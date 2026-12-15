@@ -108,7 +108,6 @@ export function Historial() {
           <span className="menu__circulo menu__circulo--claro"><Icono nombre="lluvia" tamano={24} /></span>
           <span className="menu__textos">
             <span className="menu__titulo">Calendario de lluvias</span>
-            <span className="menu__detalle">Los mm de cada día, mes por mes</span>
           </span>
           <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
         </button>
