@@ -48,7 +48,9 @@ AYUDA = ("Mandame un audio o un texto con lo que pasó y lo cargo. Antes de guar
          "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea».\n"
          "- Compras de productos: «compré 200 litros de glifosato a 4,5 dólares».\n"
          "- Gasoil: «trajeron 5000 litros a 2050 pesos el litro».\n"
-         "También te digo cuánto llovió («¿cuánto llovió este mes?»). Para anular lo último que cargaste: «deshacer».")
+         "También te cuento cuánto llovió («¿cuánto llovió este mes?»), cuánto stock tenés de un producto («¿cuánto "
+         "glifosato me queda?») y qué repuestos hay de una máquina («¿qué repuestos hay para el John Deere?»). "
+         "Para anular lo último que cargaste: «deshacer».")
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
                 "combustible": "gasoil",

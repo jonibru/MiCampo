@@ -56,6 +56,7 @@ class ModeloFalso:
     clasificaciones: dict[str, Clasificacion] = field(default_factory=dict)
     extracciones: dict[str, dict] = field(default_factory=dict)
     interpretaciones: dict[str, dict] = field(default_factory=dict)   # accion y opcion por texto de respuesta
+    consultas: dict[str, dict] = field(default_factory=dict)          # consulta y producto elegidos por texto
     llamadas: list[tuple] = field(default_factory=list)
     preguntas: list[str | None] = field(default_factory=list)          # la pregunta que recibió cada extracción
     falla: Exception | None = None
@@ -80,7 +81,7 @@ class ModeloFalso:
             return Clasificacion("carga", [FragmentoCarga("compra", texto)]), self._uso()
         if re.search(r"qu[eé] puedo cargar|^ayuda", t):
             return Clasificacion("ayuda"), self._uso()
-        if "cuánto" in t or "cuanto" in t:
+        if "cuánto" in t or "cuanto" in t or re.search(r"stock|repuestos|qu[eé] hay", t):
             return Clasificacion("consulta"), self._uso()
         if re.search(r"llovi|llovió|\bmm\b|cayeron", t):
             return Clasificacion("carga", [FragmentoCarga("lluvia", texto)]), self._uso()
@@ -89,8 +90,11 @@ class ModeloFalso:
     def elegir_consulta(self, texto):
         self.llamadas.append(("elegir_consulta", texto))
         t = texto.lower()
-        eleccion = {"consulta": "lluvia", "periodo": "este_mes", "mes": None, "anio": None, "dias": None}
-        if "stock" in t or "quedan" in t:
+        eleccion = {"consulta": "lluvia", "producto": None, "periodo": "este_mes", "mes": None, "anio": None,
+                    "dias": None}
+        if texto in self.consultas:                       # el modelo elige lo que el test le dice
+            eleccion.update(periodo=None, **self.consultas[texto])
+        elif "gast" in t or "costo" in t:
             eleccion.update(consulta="no_disponible", periodo=None)
         elif "mes pasado" in t:
             eleccion["periodo"] = "mes_pasado"

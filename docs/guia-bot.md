@@ -2,7 +2,7 @@
 
 Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al final está el registro de lo que falló y en qué quedó.
 
-Última actualización: 14/12/2026 (intérprete de respuestas).
+Última actualización: 15/12/2026 (consulta de stock).
 
 ## Cómo se usa
 
@@ -46,7 +46,11 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 ## Consultas
 
 - **Lluvias:** "¿Cuánto llovió este mes?", "¿cuánto llovió en octubre?", "los últimos 10 días".
-- Cualquier otra consulta (stock, costos por lote, labores, compras) **todavía no**: responde que no está disponible.
+- **Stock de un producto:** "¿Qué stock hay de glifosato?", "¿cuánto Roundup queda?". Lo ven el dueño y el encargado, sin importes (RB-18). Si el producto se nombra por una marca, la respuesta dice la equivalencia ("Roundup (equivale a Glifosato 79%)"). Si hay varios parecidos, los lista con su stock y pide el nombre del que se quiere. Si no hay ninguno, lo dice.
+- **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
+- **Stock negativo (RB-32):** se informa tal cual ("-10 l") y se avisa que conviene revisarlo.
+- **Gasoil:** no se lleva como stock (decisión del 4/12/2026, RN-15). Si se pregunta cuánto queda, responde que solo se registra lo comprado, como gasto.
+- Cualquier otra consulta (costos por lote, labores, compras) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía
 
@@ -76,4 +80,25 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 | 13/12 | "lote Sánchez 1" | No encontraba el lote con el campo en el nombre | Corregido (#37) |
 | 13/12 | "Glifosato 66, pero cambiar el precio, lo compré a 4 dólares" (en una labor) | No lo tomó; quedó en la lista | Corregido (intérprete en contexto): toma la opción y el precio |
 | 14/12 | "¿Qué labores puedo cargar?" | Lo tomó como consulta y respondió que no está disponible | Corregido: responde la ayuda fija |
+| 15/12 | "¿Cuánto stock de glifosato me queda?" | Respondía que no está disponible | Corregido (B1): responde el stock |
 | 13/12 | "Resumen de los lotes y sus costos acumulados" | Respondió que no está disponible | Esperado: consultas más allá de la lluvia, en la etapa de pruebas |
+
+## Casos de prueba de las consultas de stock (B1)
+
+Automáticos en `backend/tests/bot/test_consulta_stock.py`; para probar a mano por WhatsApp con un producto con stock cargado:
+
+| # | Se dice | Resultado esperado |
+|---|---|---|
+| 1 | "¿Qué stock hay de glifosato?" (un solo glifosato, 120 l) | "Stock de Glifosato 66%: 120 l." |
+| 2 | Lo mismo, desde el número del encargado (con o sin costos habilitados) | La misma respuesta, sin importes |
+| 3 | Un producto sin movimientos o con el stock en cero | "…: 0 l." |
+| 4 | "¿Cuánto Roundup queda?" (marca que es alias de un producto del catálogo) | "Stock de Roundup (equivale a …): 25 kg." |
+| 5 | Producto en negativo | "…: -10 l. Está en negativo: conviene revisarlo (puede faltar cargar una compra)." |
+| 6 | Dos glifosatos (66% y 79%) | Los lista con su stock y pide el nombre |
+| 7 | Un producto que no existe, o que solo está en el catálogo | "No encontré «…» entre tus productos." |
+| 8 | "¿Cuánto stock tengo?" (sin producto) | Pide el producto con un ejemplo |
+| 9 | "¿Cuánto gasoil queda?" | Explica que el gasoil no se lleva como stock |
+| 10 | "¿Qué repuestos hay para el John Deere?" | Lista los repuestos de ese modelo con su stock; no mezcla otras máquinas |
+| 11 | Un repuesto en negativo | Lo marca "(en negativo, revisalo)" |
+| 12 | Desde otro establecimiento | No aparece nada del primero (RNF-16) |
+| 13 | Comparar con la pantalla de productos | El mismo número que `GET /api/productos` |
