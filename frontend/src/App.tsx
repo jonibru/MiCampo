@@ -44,7 +44,7 @@ function ConSesion() {
   const yo = useYo();
   const { salir } = useSesion();
 
-  if (yo.isPending) return <Cargando />;
+  if (yo.isPending) return <CargandoCuenta />;
   if (yo.isError) {
     const sinAcceso = yo.error instanceof ErrorApi && yo.error.codigo === "sin_acceso";
     return (
@@ -73,6 +73,19 @@ function ConSesion() {
       </Route>
     </Routes>
   );
+}
+
+/**
+ * Lo primero que se le pide al backend. Si estuvo sin uso, el servidor se duerme y tarda en despertarse (hasta un
+ * minuto): pasado un rato, la pantalla lo dice en vez de quedar muda.
+ */
+function CargandoCuenta() {
+  const [demora, setDemora] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDemora(true), 5000);
+    return () => clearTimeout(t);
+  }, []);
+  return <Cargando texto={demora ? "Conectando con el sistema… Si estuvo un rato sin uso, puede tardar hasta un minuto." : undefined} />;
 }
 
 function Marco() {

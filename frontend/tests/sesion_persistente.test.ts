@@ -1,8 +1,10 @@
 // La sesión del panel queda abierta en cada celular hasta que esa persona sale o vence en Supabase (decisión del
 // 3/12, RNF-19). Salir en un aparato no cierra los demás, y un token recién vencido se renueva antes de echar a nadie.
+import { act, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { crearCliente } from "../src/api/cliente";
+import { abrir } from "./abrir";
 import { servidor } from "./preparar";
 
 const auth = vi.hoisted(() => ({
@@ -46,6 +48,20 @@ describe("renovar", () => {
   it("sin señal no da la sesión por perdida: falla como error de conexión", async () => {
     auth.refreshSession.mockResolvedValue({ data: { session: null }, error: new AuthRetryableFetchError("Failed to fetch", 0) });
     await expect(a().renovar()).rejects.toThrow();
+  });
+});
+
+describe("pantalla de carga con el backend dormido", () => {
+  it("si la cuenta tarda en llegar, a los 5 segundos dice que puede tardar hasta un minuto", async () => {
+    servidor.use(http.get("*/api/yo", () => new Promise<Response>(() => {})));
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    abrir("dueno");
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando…");
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Conectando con el sistema… Si estuvo un rato sin uso, puede tardar hasta un minuto.",
+    );
   });
 });
 
