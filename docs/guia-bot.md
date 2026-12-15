@@ -2,7 +2,7 @@
 
 Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al final está el registro de lo que falló y en qué quedó.
 
-Última actualización: 16/12/2026 (aplicación y fumigación como sinónimos de pulverización).
+Última actualización: 15/12/2026 (consulta de gasto por lote y campaña).
 
 ## Cómo se usa
 
@@ -50,8 +50,15 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 - **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
 - **Stock negativo (RB-32):** se informa tal cual ("-10 l") y se avisa que conviene revisarlo.
 - **Gasoil:** "¿Cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?", "en octubre". Suma las cargas del período (sin período, el último año) y lista las 5 más recientes con fecha y litros. El gasto en dólares, solo para quien ve costos (RB-18). No se lleva stock (decisión del 4/12/2026, RN-15): a "¿cuánto gasoil queda?" responde eso y sugiere qué preguntar.
-- **Lotes y campos (historial):** "¿Cuándo arrancó la siembra en el lote 3?" (la primera de esa labor en el ciclo abierto), "¿cuándo se fumigó en La Loma?" (las 3 últimas, con fecha y productos), "¿qué se hizo en el lote 5 este mes?" (labores, desmontes y las lluvias del establecimiento; sin período, los últimos 30 días). Un nombre suelto se busca primero como campo y después como lote. Si el lote es ambiguo, no existe o no se nombra ("este lote"), el bot lista los posibles y da un ejemplo de la consulta completa: no queda esperando respuesta. Sin importes para nadie (los costos son otra consulta).
-- Cualquier otra consulta (costos por lote, compras) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
+- **Lotes y campos (historial):** "¿Cuándo arrancó la siembra en el lote 3?" (la primera de esa labor en el ciclo abierto), "¿cuándo se fumigó en La Loma?" (las 3 últimas, con fecha y productos), "¿qué se hizo en el lote 5 este mes?" (labores, desmontes y las lluvias del establecimiento; sin período, los últimos 30 días). Un nombre suelto se busca primero como campo y después como lote. Si el lote es ambiguo, no existe o no se nombra ("este lote"), el bot lista los posibles y da un ejemplo de la consulta completa: no queda esperando respuesta. Sin importes para nadie (los costos son la consulta de gasto).
+- **Gasto por lote y campaña:** "¿Cuánto se va gastando en el lote 3?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto llevo gastado en la campaña de soja 26/27?", "¿cuánto me costó el maíz?". Solo el dueño o el encargado con costos habilitados; si no, responde que no tiene permiso (HU-08).
+  - El gasto es el de producción: servicio e insumos de las labores, con el costo guardado al cargarlas (RN-10), y el embolsado. Las anuladas no cuentan. Da el total, por ha limpia, por labor y cuánto es de insumos y cuánto de servicios.
+  - Un lote sin campaña: su ciclo en curso o, si no tiene, el último cerrado. "El año pasado" es la campaña anterior; "este año", la actual (año agrícola de mayo a abril). Un campo: el ciclo de cada lote, con el total solo si todos son del mismo grano y campaña.
+  - Un cultivo sin lote: la campaña de ese grano (sin año, la actual), por lote y en total. "La campaña 26/27" sin grano: pregunta de qué grano, nunca suma granos distintos.
+  - Si hay labores con el costo incompleto, suma lo que tienen y avisa que el total puede ser mayor.
+  - El desmonte es gasto del establecimiento (RN-18): lo menciona aparte ("no suma al lote"). El gasoil y las compras tampoco suman: las compras cuentan cuando el producto se aplica.
+  - Lote ambiguo, inexistente o "este lote": igual que en el historial, lista los posibles y da un ejemplo de la consulta completa.
+- Cualquier otra consulta (compras, ventas, márgenes) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía
 
@@ -139,3 +146,21 @@ Automáticos en `backend/tests/bot/test_consulta_lote.py` (campos La Loma, con L
 | 11 | Encargado, con o sin costos | La misma respuesta que el dueño, sin importes |
 | 12 | Desde otro establecimiento | No encuentra los lotes del primero (RNF-16) |
 | 13 | Comparar con el historial del lote en el panel | Las mismas cargas y fechas que `GET /api/lotes/{id}/historial` |
+
+Automáticos en `backend/tests/bot/test_consulta_gasto.py` (La Loma: Lote 1 con Soja 2025/26 cerrada, un desmonte y Soja 2026/27; Lote 2 con Soja 2026/27; Lote 3 con Maíz 2026/27):
+
+| # | Se dice | Resultado esperado |
+|---|---|---|
+| 1 | "¿Cuánto se va gastando en el lote 1?" | Total del ciclo en curso, por ha, por labor, insumos y servicios; aviso de la labor con costo incompleto; el desmonte aparte, sin sumar |
+| 2 | "¿Cuánto se gastó en el lote 1 el año pasado?" | La Soja 2025/26 (cerrada), con el embolsado |
+| 3 | El lote 1 sin ciclo en curso | El último ciclo cerrado |
+| 4 | "¿Cuánto se gastó en La Loma?" | Cada lote con su ciclo; sin total, porque hay soja y maíz, y un ejemplo para preguntar por campaña |
+| 5 | "¿Cuánto llevo gastado en la campaña de soja 26/27?" | Total de los lotes de soja, por lote y por labor; el maíz no entra |
+| 6 | "¿Cuánto llevo gastado en el maíz?" | La campaña actual de maíz |
+| 7 | "¿Cuánto gasté en la campaña 26/27?" | Pregunta de qué grano y nombra los que hay |
+| 8 | "¿Cuánto gasté en el arroz?" | "No conozco el cultivo «arroz»." y la lista |
+| 9 | "¿Cuánto se gastó en este lote?" o lote ambiguo | Pide el lote o la campaña, con ejemplos |
+| 10 | Encargado sin costos | "No tenés permiso para ver costos. Pedile al dueño que te los habilite." |
+| 11 | Encargado con costos | La misma respuesta que el dueño |
+| 12 | Desde otro establecimiento | No ve los números del primero (RNF-16) |
+| 13 | Comparar con el panel | Los mismos números que `GET /api/lotes/{id}/gasto` y `GET /api/campanas/gasto` (HU-07) |
