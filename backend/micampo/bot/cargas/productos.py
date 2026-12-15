@@ -66,6 +66,27 @@ def unidad_compatible(dicha: str | None, del_producto: str) -> bool:
     return True
 
 
+def los_que_empiezan(conn, dicho: str, encontrados: list) -> list:
+    """Si lo dicho es el comienzo de una palabra del nombre o de un alias de algunos ("glifo" de "Glifosato 66%" o
+    de "glifo 69"), solo esos: los otros se parecen por las letras pero son otra cosa ("glufo", Glufosinato; logs
+    del 15/12/2026). Si no es el comienzo de ninguno (un nombre mal dicho), van todos los parecidos."""
+    buscado = normalizar(dicho or "")
+    if not buscado or len(encontrados) < 2:
+        return encontrados
+    propios = [e.producto_id for e in encontrados if e.producto_id]
+    catalogo = [e.catalogo_id for e in encontrados if e.catalogo_id and not e.producto_id]
+    alias = {i: a or [] for i, a in conn.execute(
+        "select id, alias from producto where id = any(%s) union all "
+        "select id, alias from catalogo_producto where id = any(%s)", (propios, catalogo)).fetchall()}
+
+    def empieza(e) -> bool:
+        textos = [e.nombre, *alias.get(e.producto_id or e.catalogo_id, [])]
+        return any(f" {buscado}" in f" {normalizar(t)}" for t in textos)
+
+    elegidos = [e for e in encontrados if empieza(e)]
+    return elegidos or encontrados
+
+
 def resolver(conn, item: dict, nuevo) -> bool:
     """Busca el producto dicho. Devuelve True si hay que preguntar cuál es (lista numerada). `nuevo(item)` arma el
     producto nuevo cuando no está en ningún lado."""
@@ -76,6 +97,7 @@ def resolver(conn, item: dict, nuevo) -> bool:
     descartados = set(item.get("descartados") or [])        # los que la persona ya dijo que no eran
     encontrados = [e for e in buscar_productos(conn, item["producto_dicho"])
                    if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
+    encontrados = los_que_empiezan(conn, item["producto_dicho"], encontrados)
     exactos = [e for e in encontrados if e.similitud >= 1]
     if len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
         elegir_producto(item, como_opcion(exactos[0] if exactos else encontrados[0]))

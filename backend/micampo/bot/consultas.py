@@ -25,7 +25,7 @@ import psycopg
 
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.cargas.comun import fmt_numero, fmt_plata
-from micampo.bot.cargas.productos import con_equivalencia
+from micampo.bot.cargas.productos import con_equivalencia, los_que_empiezan
 from micampo.bot.textos import normalizar
 from micampo.fechas import MESES
 from micampo.operaciones.combustible import listar_combustible
@@ -133,7 +133,7 @@ def _stock(conn: psycopg.Connection, dicho) -> tuple[str, dict]:
         return NO_ENTENDI_PRODUCTO, detalle
     if re.search(r"\b(gasoil|gas oil|combustible|nafta)\b", normalizar(texto)):
         return GASOIL_SIN_STOCK, {**detalle, "resultado": "gasoil"}
-    propios = [e for e in buscar_productos(conn, texto) if e.producto_id is not None]
+    propios = los_que_empiezan(conn, texto, [e for e in buscar_productos(conn, texto) if e.producto_id is not None])
     if not propios:
         repuestos = _repuestos_que_coinciden(conn, texto)     # «cubiertas», «filtros»: también son productos
         if repuestos:

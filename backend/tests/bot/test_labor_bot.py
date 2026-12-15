@@ -679,3 +679,35 @@ def test_la_confirmacion_dice_de_donde_sale_el_costo(worker, canal, enviar, est,
 def test_el_encargado_sin_costos_tampoco_ve_de_donde_sale(worker, canal, enviar, est):
     texto = conversar(worker, canal, enviar, est["tel_encargado"], PULVERIZACION).texto
     assert "servicio" not in texto and "valor de referencia" not in texto
+
+
+# «glifo» son los glifosatos (logs del 15/12/2026: también ofrecía Glufosinato) -----------------------------------
+
+@pytest.fixture
+def glifos(admin):
+    ids = [admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, concentracion_pct, "
+                         "precio_referencia_usd, alias) values (%s, %s, 'herbicida', 'l', %s, 6, %s) returning id",
+                         (codigo_libre(admin, "herbicida"), nombre, pct, alias)).fetchone()[0]
+           for nombre, pct, alias in (("Glifosato", 69, ["glifo 69"]), ("Glufosinato", None, ["Liberty", "glufo"]))]
+    yield
+    admin.execute("update producto set catalogo_id = null where catalogo_id = any(%s)", (ids,))
+    admin.execute("delete from catalogo_producto where id = any(%s)", (ids,))
+
+
+def test_glifo_ofrece_solo_los_glifosatos(worker, canal, enviar, est, modelo, glifos):
+    texto = "hoy aplicamos glifo, 1,5 litros por hectárea en el lote 1, 50 ha"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", fecha_dicha="hoy", ha=50, insumos=[
+        {"producto": "glifo", "dosis_ha": 1.5, "unidad": "l"}])
+    modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("labor", texto)])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto).texto
+    assert r.startswith("«glifo»: ¿cuál?\n1. Glifosato ") and "Glifosato 69%" in r and "Glifosato 48%" in r
+    assert "Glufosinato" not in r
+
+
+def test_un_nombre_mal_dicho_sigue_ofreciendo_los_parecidos(worker, canal, enviar, est, modelo, glifos):
+    """Si lo dicho no es el comienzo de ningún nombre ni alias, no se filtra: se ofrecen los parecidos."""
+    texto = "hoy aplicamos glufosinatto, 2 litros por hectárea en el lote 1, 50 ha"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", fecha_dicha="hoy", ha=50, insumos=[
+        {"producto": "glufosinatto", "dosis_ha": 2, "unidad": "l"}])
+    modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("labor", texto)])
+    assert "Glufosinato" in conversar(worker, canal, enviar, est["tel_dueno"], texto).texto
