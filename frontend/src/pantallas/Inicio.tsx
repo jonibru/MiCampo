@@ -74,7 +74,15 @@ function Seccion({ titulo, consultas, children }: { titulo: string; consultas: C
   );
 }
 
-type Barra = { clave: string; nombre: string; valor: number; texto: string; color: Surco | "lluvia"; pie?: string };
+type Barra = { clave: string; nombre: string; valor: number; texto: string; color: Surco | "lluvia"; pie?: string; emoji?: string };
+
+/** Un dibujo al lado del cultivo para reconocerlo de un vistazo; la preparación, un cuadrado marrón de tierra. */
+const EMOJI_CULTIVO: Record<string, string> = { soja: "🫘", maiz: "🌽", girasol: "🌻", algodon: "☁️", trigo: "🌾", sorgo: "🌾" };
+export function emojiDe(nombre: string): string {
+  const clave = nombre.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+  if (clave === "preparacion") return "🟫";
+  return EMOJI_CULTIVO[clave] ?? "🌱";
+}
 
 /** Barras verticales: la altura es proporcional a la mayor. El número va escrito, no depende de la barra. */
 function Barras({ items }: { items: Barra[] }) {
@@ -87,7 +95,7 @@ function Barras({ items }: { items: Barra[] }) {
           <span className="barras__caja" aria-hidden="true">
             <span className={`barras__barra barras__barra--${i.color}`} style={{ height: `${(i.valor / mayor) * 100}%` }} />
           </span>
-          <span className="barras__nombre">{i.nombre}</span>
+          <span className="barras__nombre">{i.emoji && <span className="barras__emoji" aria-hidden="true">{i.emoji}</span>}{i.nombre}</span>
           {i.pie && <span className="barras__pie">{i.pie}</span>}
         </li>
       ))}
@@ -110,7 +118,7 @@ function Cultivos({ consulta }: { consulta: ReturnType<typeof useCampos> }) {
     <Seccion titulo={lista.length ? `${formatearSinCeros(total)} ha por cultivo` : "Hectáreas por cultivo"} consultas={[consulta]}>
       {lista.length === 0 ? <p className="vacio">Todavía no hay lotes cargados.</p> : (
         <Barras items={lista.map((g) => ({
-          clave: g.nombre, nombre: g.nombre, valor: Number(g.ha), color: g.color,
+          clave: g.nombre, nombre: g.nombre, valor: Number(g.ha), color: g.color, emoji: emojiDe(g.nombre),
           texto: `${formatearSinCeros(g.ha)} ha`, pie: `${Math.round((Number(g.ha) / Number(total)) * 100)}%`,
         }))} />
       )}
