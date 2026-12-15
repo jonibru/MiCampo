@@ -689,6 +689,81 @@ Por defecto, los últimos 30 días. `{ "desde", "hasta", "litros": "5000.00", "t
 
 `{ "motivo": "..." }` (opcional) → 204. 404 "La carga de combustible no existe o ya está anulada." · 403 "Solo podés anular las cargas de combustible que hiciste vos.".
 
+## Compras de insumos (RF-04, RF-05, RN-01, RN-04, RN-09, RN-16, RB-18, RB-19, RB-28, RB-29) · carga de compras
+
+Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su cantidad y, si se dice, su precio por unidad. Usa las mismas operaciones y validaciones que el bot (`micampo/operaciones/compras.py`): los mismos números (HU-07). Suma stock y, con precio, el precio de referencia del producto pasa a ser ese; sin precio, la línea se valúa al de referencia (RN-04, decisión del 13/12/2026). En pesos, la base usa el tipo de cambio actual y guarda el monto original (RN-01, RN-16). Lo cargan el dueño y el encargado. Para corregir una compra se anula y se vuelve a cargar (RN-09).
+
+### Cuerpo
+
+```json
+{
+  "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur",
+  "items": [
+    { "producto_id": "uuid", "cantidad": "200", "precio_unitario": "4.5" },
+    { "catalogo_id": "uuid", "cantidad": "10" },
+    { "nuevo": { "nombre": "Zorzal", "categoria": "insecticida", "unidad": "l" }, "cantidad": "5", "precio_unitario": "12" }
+  ]
+}
+```
+
+- `moneda`: `USD` por defecto, o `ARS`. No se manda `tipo_cambio` (422 "El tipo de cambio no se carga: se usa el actual."). Fecha sin futuro. `proveedor` es opcional (hasta lo que acepte la base; vacío = `null`). Hasta 50 productos.
+- Cada renglón lleva **uno** de: `producto_id` (del establecimiento), `catalogo_id` (se agrega al establecimiento al cargar, RB-19) o `nuevo` (se crea en la misma transacción que la compra, **sin precio**: queda pendiente para el dueño, RB-28, RN-30). Con `precio_unitario` en una compra, el precio del producto nuevo pasa a ser ese. `nuevo` lleva lo mismo que `POST /api/productos` sin `precio_usd`: `nombre`, `categoria`, `unidad` y, según la categoría, `cultivo_id`, `kg_por_bolsa`, `semillas_por_bolsa`, `variedad`, `concentracion_pct`.
+- `cantidad` va en la unidad del producto (litros, kilos, bolsas), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto.
+
+### `POST /api/compras/revisar` · implementado
+
+200 con lo que quedaría, sin guardar nada (ni la compra ni los productos nuevos):
+
+```json
+{
+  "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur", "tipo_cambio": null, "monto_ars": null, "total_usd": "900.00",
+  "items": [
+    { "producto": { "id": "uuid", "nombre": "Glifosato 48%", "unidad": "l" }, "cantidad": "200.000",
+      "precio_unitario": "4.5000", "precio_unitario_usd": "4.5000", "precio_de_referencia": false,
+      "stock": "200.000", "precio_promedio_usd": "4.5000", "referencia_anterior_usd": "4.0000", "alta": null }
+  ],
+  "avisos": [ { "producto": "Glifosato 48%", "texto": "Glifosato 48%: ¿US$ 40,00 por litro? El promedio es US$ 4,00." } ]
+}
+```
+
+- `stock` y `precio_promedio_usd`: cómo quedan después de la compra; `referencia_anterior_usd`, el precio de referencia de antes (para mostrar "pasa de US$ 4 a US$ 4,5").
+- `precio_de_referencia`: `true` si no se dijo precio y la línea se valuó al de referencia.
+- `alta`: `"catalogo"` (se agrega del catálogo, RB-19), `"nuevo"` (se crea, RB-28) o `null` (ya estaba): para decirlo en la confirmación.
+- `avisos` (RB-29): un precio que se aleja más de 5 veces, arriba o abajo, del promedio (o del catálogo si no hay promedio). **No frena la carga.** Para quien no ve costos, el texto es "El precio de Glifosato 48% se aleja mucho de lo habitual." (sin la referencia).
+- Errores 422: "Falta al menos un producto." / "Los productos tienen que ir en una lista." / "Una compra lleva hasta 50 productos." (`items`) · "Falta el producto." / "Va un producto, uno del catálogo o uno nuevo; no más de uno." (`items.N.producto`) · "El producto no existe." (`items.N`, `items.N.producto_id` o `items.N.catalogo_id`; también si es de otro establecimiento) · "Falta la cantidad." / "La cantidad tiene que ser más que cero." (`items.N.cantidad`) · "El precio no puede ser negativo." (`items.N.precio_unitario`) · los errores del producto nuevo con el campo `items.N.nuevo.<campo>` (por ejemplo "Falta el cultivo de la semilla." en `items.N.nuevo.cultivo_id`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la compra no puede ser futura." / "Falta la fecha." (`fecha`) · "Todavía no hay tipo de cambio cargado." (`moneda`).
+
+### `POST /api/compras` · implementado (con clave contra duplicados)
+
+201 con la compra (`Idempotency-Key` obligatorio, como en las demás cargas):
+
+```json
+{
+  "id": "uuid", "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur", "tipo_cambio": null, "monto_ars": null, "total_usd": "900.00",
+  "items": [ { "producto": { "id": "uuid", "nombre": "Glifosato 48%", "unidad": "l" }, "cantidad": "200.000", "precio_unitario": "4.5000", "precio_unitario_usd": "4.5000", "precio_de_referencia": false, "stock": "200.000", "precio_promedio_usd": "4.5000" } ],
+  "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-03T10:00:00-03:00", "puede_anular": true
+}
+```
+
+En pesos: `moneda` `"ARS"`, `tipo_cambio` el actual y `monto_ars` el original; `precio_unitario` es en pesos y `precio_unitario_usd`, en dólares. `stock` es el de ahora (no el de entonces).
+
+### `GET /api/compras?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
+
+Por defecto, los últimos 30 días. `{ "desde", "hasta", "total_usd": "900.00", "compras": [...] }`, cada una como arriba, de la más nueva a la más vieja, sin anuladas. 422 "La fecha desde no puede ser posterior a la fecha hasta.".
+
+### `POST /api/compras/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204. Revierte el stock de cada producto y el precio de referencia vuelve al anterior (RN-04, RN-09; lo hace la base). Los productos que se crearon o agregaron con la compra **quedan** en el establecimiento. 404 "La compra no existe o ya está anulada." · 403 `sin_permiso` "Solo podés anular las compras que cargaste vos." · 422 "El motivo tiene que ser un texto.".
+
+### Sin costos (RB-18)
+
+El encargado sin costos (`sin_costos`) carga y ve las compras, los productos y las cantidades, pero no `moneda`, `tipo_cambio`, `monto_ars`, `total_usd`, `precio_unitario`, `precio_unitario_usd`, `precio_promedio_usd`, `referencia_anterior_usd` ni `precio_de_referencia`. Si manda `precio_unitario`, se guarda igual (es su dato), pero no lo ve de vuelta. Un reintento con la misma clave sale sin importes si quien reintenta ya no los ve.
+
+### Para front
+
+- La API simulada (`frontend/src/api/simulada`) todavía no tiene compras: hay que sumar los cuatro endpoints con datos coherentes con los ejemplos de arriba (de back no se toca ese código).
+- Hace falta un buscador de producto en el renglón: ya existe `GET /api/productos/buscar` (devuelve `producto_id` o `catalogo_id`, y `origen`); si no hay resultado, ofrecer "Crear producto nuevo" con categoría y unidad (y cultivo y peso por bolsa en semillas) y mandarlo como `nuevo`.
+- La confirmación muestra `avisos` y, para quien ve costos, el precio de referencia que se va a pisar (`referencia_anterior_usd` → `precio_promedio_usd`).
+
 ## Desmonte (RF-02, RN-18, RN-15, RN-01, RN-16) · desmontar un lote
 
 Pasa ha de monte a limpias en el lote, como máximo las ha de monte que quedan. Su costo va al **establecimiento**, no al lote ni a su ciclo (RN-18): no entra en el margen por lote. Solo antes de la siembra: con el lote sin ciclo o con el ciclo en preparación (el ciclo en preparación toma las ha nuevas); con el ciclo abierto se rechaza. Al anularlo se revierte. Lo cargan el dueño y el encargado (aunque el encargado no edite lotes). El encargado sin costos (`sin_costos`) ve los desmontes, el lote y las ha, pero no `costo` ni `costo_usd` (RB-18).
