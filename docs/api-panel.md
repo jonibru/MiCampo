@@ -255,6 +255,31 @@ Cierra el ciclo abierto del lote: "terminé de cosechar". Dueño o encargado. Cu
 
 No lleva revisar ni `Idempotency-Key`: cerrar dos veces da el primer error.
 
+### `GET /api/lotes/{id}/historial?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&tipo_labor=codigo` · implementado (RB-18, RB-25)
+
+Las cargas de un lote, para la pantalla de historial del lote: labores, desmontes y las **lluvias del establecimiento** (se registran por establecimiento, RF-35; decisión del 15/12/2026), sin anuladas, de la más nueva a la más vieja por la fecha de la carga. El mismo día va primero la lluvia, después las labores y después el desmonte. Dueño y encargado. Usa la misma operación que el bot (`micampo/operaciones/historial.py`). El "quién cargó qué" con correcciones y anulaciones (RF-38) es otra pantalla, solo del dueño.
+
+- Sin `hasta`: hoy. Sin `desde`: un año antes de `hasta`.
+- `tipo_labor` (opcional): un código de tipo de labor (`siembra`, `pulverizacion_dron`, ...) o la familia `pulverizacion` (mosquito, dron y avión). Con `tipo_labor` vienen solo esas labores, sin lluvias ni desmontes.
+
+```json
+{
+  "lote": { "id": "uuid", "campo_id": "uuid", "campo": "La Loma", "nombre": "Lote 3", "ha_limpias": "100.00",
+            "ha_monte": "20.00", "ha_totales": "120.00", "ciclo": { "id": "uuid", "estado": "abierto", "...": "como en GET /api/campos" } },
+  "desde": "2025-12-04",
+  "hasta": "2026-12-04",
+  "cargas": [
+    { "tipo": "lluvia", "fecha": "2026-12-03", "lluvia": { "...": "como cada lluvia de GET /api/lluvias" } },
+    { "tipo": "labor", "fecha": "2026-12-02", "labor": { "...": "como cada labor de GET /api/labores" } },
+    { "tipo": "desmonte", "fecha": "2026-11-10", "desmonte": { "...": "como cada desmonte de GET /api/desmontes" } }
+  ]
+}
+```
+
+Cada carga trae el cuerpo de su listado, con la misma clave que su `tipo`. Así el panel reusa cómo muestra cada una y los botones de anular (`puede_anular`). Los permisos son los mismos que en cada listado: el encargado sin costos recibe las labores sin `costos` ni importes de insumos y los desmontes sin `costo` ni `costo_usd` (RB-18).
+
+Errores: 404 "El lote no existe." (también si es de otro establecimiento, RNF-16, o si el id no es un UUID). 422 "Ese tipo de labor no existe." (`tipo_labor`), "La fecha desde no puede ser posterior a la fecha hasta." (`desde`), "La fecha tiene que ser AAAA-MM-DD." (`desde` o `hasta`).
+
 ## Valores de referencia (RF-37, RN-29) · pantalla 3
 
 Piloto 1: precio del servicio de cada labor por ha y de la pulverización por equipo, en US$, y pago por día y por persona de los temporales, solo en pesos.

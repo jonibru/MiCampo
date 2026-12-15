@@ -91,7 +91,7 @@ class ModeloFalso:
         self.llamadas.append(("elegir_consulta", texto))
         t = texto.lower()
         eleccion = {"consulta": "lluvia", "producto": None, "periodo": "este_mes", "mes": None, "anio": None,
-                    "dias": None}
+                    "dias": None, "lote": None, "campo": None, "pregunta": None, "tipo_labor": None}
         if texto in self.consultas:                       # el modelo elige lo que el test le dice
             eleccion.update({"periodo": None, **self.consultas[texto]})
         elif "gast" in t or "costo" in t:
