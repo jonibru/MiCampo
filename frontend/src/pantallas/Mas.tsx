@@ -9,6 +9,7 @@ import { Icono, type NombreIcono } from "../ui/iconos";
  */
 const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
   { a: "/productos", titulo: "Productos y stock", detalle: "Cuánto queda y precio de referencia", icono: "producto" },
+  { a: "/compras", titulo: "Compras de insumos", detalle: "Lo que compraste y cargar una compra", icono: "producto" },
   { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios y pago de temporales", icono: "precio" },
   { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
   { a: "/equipos", titulo: "Equipos", detalle: "Equipos propios de pulverización", icono: "equipo" },

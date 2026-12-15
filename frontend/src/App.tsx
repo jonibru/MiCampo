@@ -8,6 +8,8 @@ import { Campos } from "./pantallas/Campos";
 import { CargarDesmonte } from "./pantallas/CargarDesmonte";
 import { CargarGasoil } from "./pantallas/CargarGasoil";
 import { Desmontes } from "./pantallas/Desmontes";
+import { Compras } from "./pantallas/Compras";
+import { CargarCompra } from "./pantallas/CargarCompra";
 import { Gasoil } from "./pantallas/Gasoil";
 import { Historial } from "./pantallas/Historial";
 import { Inicio } from "./pantallas/Inicio";
@@ -34,19 +36,20 @@ const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: str
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
   { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias", "/gasoil", "/desmontes"] },
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/equipos"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/equipos", "/compras"] },
 ];
 
-/** Lo que abre "Cargar". Compra se suma cuando exista su pantalla. */
+/** Lo que abre "Cargar". */
 const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
   { tipo: "labor", a: "/labores/nueva", titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" },
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
   { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil", detalle: "Litros que trajeron", icono: "gasoil" },
   { tipo: "desmonte", a: "/desmontes/nuevo", titulo: "Desmonte", detalle: "Hectáreas desmontadas", icono: "desmonte" },
+  { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos que compraste", icono: "producto" },
 ];
 
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
-const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo"];
+const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "/compras/nueva"];
 
 
 export function App() {
@@ -86,6 +89,8 @@ function ConSesion() {
         <Route path="/gasoil/nuevo" element={<CargarGasoil />} />
         <Route path="/desmontes" element={<Desmontes />} />
         <Route path="/desmontes/nuevo" element={<CargarDesmonte />} />
+        <Route path="/compras" element={<Compras />} />
+        <Route path="/compras/nueva" element={<CargarCompra />} />
         <Route path="/labores" element={<Labores />} />
         <Route path="/labores/nueva" element={<CargarLabor />} />
         <Route path="/labores/:id" element={<DetalleLabor />} />
