@@ -40,7 +40,7 @@ ELECCIONES = {
     FUMIGO: {"campo": "La Loma", "pregunta": "ultimas", "tipo_labor": "pulverizacion"},
     LOTE5: {"lote": "lote 5", "pregunta": "que_se_hizo", "periodo": "este_mes"},
     LOTE3: {"lote": "lote 3", "pregunta": "que_se_hizo"},
-    ESTE_LOTE: {"pregunta": "que_se_hizo"},
+    ESTE_LOTE: {"pregunta": "que_se_hizo", "lote": "este"},
     LOTE9: {"lote": "lote 9", "pregunta": "que_se_hizo"},
     GUTIERREZ: {"lote": "lote de Gutiérrez", "pregunta": "ultimas", "tipo_labor": "pulverizacion"},
     SANCHEZ: {"lote": "Sánchez", "pregunta": "que_se_hizo", "periodo": "mes", "mes": 11},
@@ -177,6 +177,21 @@ def test_lote_ambiguo_lista_los_posibles_y_pide_la_consulta_completa(worker, can
     assert preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3) == (
         "Hay más de un «lote 3»: Lote 3 (Gutiérrez), Lote 3 (La Loma). Preguntame de nuevo con el campo, "
         "por ejemplo «¿qué se hizo en el Lote 3 de Gutiérrez?».")
+
+
+@pytest.mark.parametrize("eleccion", [{"campo": "el campo"}, {}, {"lote": "todos los lotes"},
+                                      {"campo": "el establecimiento"}])
+def test_sin_nombrar_un_lugar_es_todo_el_establecimiento(worker, canal, enviar, est, modelo, eleccion):
+    """Logs del 15/12/2026: «¿qué se hizo esta semana en el campo?», «en el campo en general». Cada línea dice el
+    lote con su campo (hay un Lote 3 en cada campo)."""
+    texto = "¿qué se hizo esta semana en el campo?"
+    modelo.consultas[texto] = {"consulta": "historial", "pregunta": "que_se_hizo", "periodo": "esta_semana",
+                               **eleccion}
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == (
+        "En el establecimiento esta semana (del 30/11 al 3/12):\n"
+        "- 2/12/2026, Lote 3 (La Loma): Pulverización con dron, 10 ha.\n"
+        "- 1/12/2026: llovieron 12 mm (en el establecimiento).\n"
+        "- 1/12/2026, Lote 5 (La Loma): Fertilización, 50 ha.")
 
 
 def test_este_lote_sin_nombre_pide_el_lote(worker, canal, enviar, est):

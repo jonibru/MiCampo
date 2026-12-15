@@ -101,6 +101,7 @@ class ModeloClaude:
                 sistema, esquema = sistema + prompts.INTERPRETACION, prompts.con_interpretacion(esquema)
                 contenido = f"Pregunta del bot:\n{pregunta}\n\nBorrador actual:\n{borrador}\n\nRespuesta:\n{texto}"
         if contexto:
+            sistema += prompts.CONTEXTO
             contenido = con_contexto(contexto, contenido if actual is not None else f"Mensaje:\n{texto}")
         datos, uso = self._llamar(sistema, contenido, esquema)
         return completar_omitidos(esquema, datos), uso

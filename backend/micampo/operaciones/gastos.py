@@ -13,6 +13,16 @@ Decisiones del 15/12/2026, contrastadas con el diseño:
 - La campaña es grano + año agrícola (RF-39): no se suman granos distintos.
 - Solo el dueño o el encargado con costos habilitados (app.visibilidad); si no, SinPermiso.
 
+Pedido del 15/12/2026 (mejoras sugeridas después de B3, aprobadas):
+- Cada tipo de labor lleva también su costo por ha (sobre las mismas ha que el total).
+- Cada labor con costo incompleto dice qué le falta: el precio de un producto, el valor de referencia de la labor o
+  el pago por día de los temporales, para completarlo.
+- El gasto del establecimiento en una campaña (año agrícola, del 1/5 al 30/4): cada grano por separado, los lotes
+  en preparación (barbechos que todavía no tienen cultivo) y los gastos del establecimiento de esas fechas: gasoil y
+  desmontes (RN-15, RN-18). El total los junta; por ha, sobre las ha de los ciclos con cultivo.
+- El gasto de un período, por fecha de cada carga: de uno o varios lotes (labores; los desmontes se informan aparte)
+  o de todo el establecimiento (labores, embolsado, gasoil y desmontes).
+
 Las sumas se hacen en la base, en NUMERIC; acá solo se suman Decimal (nunca float).
 """
 from dataclasses import dataclass
@@ -37,6 +47,18 @@ class RubroLabor:
     labores: int
     total_usd: Decimal
     incompletas: int = 0                         # de esas labores, cuántas tienen el costo incompleto
+    total_ha_usd: Decimal | None = None          # sobre las ha del ciclo, la campaña o el período
+
+
+@dataclass(frozen=True)
+class Pendiente:
+    """Una labor con costo incompleto y lo que le falta para completarlo."""
+    labor_id: UUID
+    fecha: date
+    tipo_labor: str                              # el nombre: "Disco", "Pulverización con mosquito"
+    lote_id: UUID
+    lote: str
+    falta: list[str]                             # "el precio de Randap", "el valor de referencia de Disco"
 
 
 @dataclass(frozen=True)
@@ -70,6 +92,7 @@ class GastoCiclo:
     incompletas: int                             # cargas con costo incompleto: el total puede ser mayor
     por_labor: list[RubroLabor]
     desmontes: list[DesmonteDelLote]             # gasto del establecimiento: no suma (RN-18)
+    pendientes: list[Pendiente]                  # qué le falta a cada labor con costo incompleto
 
 
 @dataclass(frozen=True)
@@ -88,6 +111,49 @@ class GastoCampana:
     labores: int
     incompletas: int
     por_labor: list[RubroLabor]
+    pendientes: list[Pendiente]
+
+
+@dataclass(frozen=True)
+class GastoEstablecimiento:
+    campana_anio: int
+    nombre: str                                  # "2026/27"
+    desde: date                                  # 1/5 del año de la campaña
+    hasta: date                                  # 30/4 del año siguiente
+    campanas: list[GastoCampana]                 # cada grano, de mayor a menor gasto
+    en_preparacion: list[GastoCiclo]             # sin cultivo todavía, empezados en esas fechas
+    produccion_usd: Decimal                      # granos + lotes en preparación
+    gasoil_usd: Decimal
+    gasoil_litros: Decimal
+    gasoil_cargas: int
+    desmontes_usd: Decimal
+    desmontes_ha: Decimal
+    total_usd: Decimal
+    ha: Decimal                                  # ha limpias de los ciclos con cultivo
+    total_ha_usd: Decimal | None
+    incompletas: int
+    pendientes: list[Pendiente]
+
+
+@dataclass(frozen=True)
+class GastoPeriodo:
+    desde: date
+    hasta: date
+    lote_ids: list[UUID] | None                  # None: todo el establecimiento
+    servicios_usd: Decimal
+    insumos_usd: Decimal
+    embolsado_usd: Decimal
+    labores_usd: Decimal                         # servicios + insumos + embolsado
+    gasoil_usd: Decimal                          # solo en todo el establecimiento
+    desmontes_usd: Decimal                       # solo en todo el establecimiento (de un lote, va aparte)
+    total_usd: Decimal
+    ha: Decimal                                  # ha limpias actuales de los lotes
+    total_ha_usd: Decimal | None
+    labores: int
+    incompletas: int
+    por_labor: list[RubroLabor]
+    pendientes: list[Pendiente]
+    desmontes: list[DesmonteDelLote]             # de los lotes pedidos (no suman a un lote)
 
 
 def _controlar(conn: psycopg.Connection) -> None:
@@ -104,8 +170,56 @@ def nombre_campana(cultivo: str, anio: int) -> str:
     return f"{cultivo} {anio}/{(anio + 1) % 100:02d}"
 
 
-def _ordenar(rubros: list[RubroLabor]) -> list[RubroLabor]:
+def _ordenar(rubros: list[RubroLabor], ha: Decimal | None = None) -> list[RubroLabor]:
+    """De mayor a menor gasto; con `ha`, cada uno con su costo por ha."""
+    if ha is not None:
+        rubros = [RubroLabor(r.tipo_labor, r.nombre, r.labores, r.total_usd, r.incompletas,
+                             _por_ha(r.total_usd, ha)) for r in rubros]
     return sorted(rubros, key=lambda r: (-r.total_usd, r.nombre))
+
+
+def _juntar(rubros: list[RubroLabor]) -> list[RubroLabor]:
+    """Los mismos tipos de labor de varios ciclos, sumados."""
+    juntos: dict[str, RubroLabor] = {}
+    for r in rubros:
+        a = juntos.get(r.tipo_labor)
+        juntos[r.tipo_labor] = r if a is None else RubroLabor(r.tipo_labor, r.nombre, a.labores + r.labores,
+                                                              a.total_usd + r.total_usd, a.incompletas + r.incompletas)
+    return list(juntos.values())
+
+
+_PENDIENTES = """
+    select l.id, l.fecha, t.nombre, l.lote_id, lo.nombre, t.costeo, l.costo_servicio_usd is null,
+           exists (select 1 from carpida ca where ca.labor_id = l.id),
+           coalesce((select array_agg(app.nombre_visible(p.nombre, p.concentracion_pct) order by m.orden)
+                       from labor_insumo i join producto p on p.id = i.producto_id
+                       join movimiento_stock m on m.labor_insumo_id = i.id
+                      where i.labor_id = l.id and i.precio_unitario_usd is null), '{}')
+      from labor l join tipo_labor t on t.id = l.tipo_labor_id join lote lo on lo.id = l.lote_id
+     where l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null and l.costo_incompleto"""
+
+
+def _pendiente(fila) -> Pendiente:
+    labor_id, fecha, tipo, lote_id, lote, costeo, sin_servicio, temporales, productos = fila
+    falta = [f"el precio de {nombre}" for nombre in productos]
+    if sin_servicio:
+        if costeo == "por_ha":
+            falta.append(f"el valor de referencia de {tipo}")
+        elif temporales:
+            falta.append("el pago por día de los temporales")
+        else:
+            falta.append("el costo del servicio (temporales, costo o personal propio)")
+    return Pendiente(labor_id, fecha, tipo, lote_id, lote, falta)
+
+
+def _pendientes(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> dict[UUID, list[Pendiente]]:
+    """Por ciclo, sus labores con costo incompleto, de la más vieja a la más nueva."""
+    salida: dict[UUID, list[Pendiente]] = {}
+    for fila in conn.execute(
+            _PENDIENTES.replace("select l.id,", "select l.ciclo_id, l.id,") + " and l.ciclo_id = any(%s) "
+            "order by l.fecha, l.creado_en", (list(ciclo_ids),)).fetchall():
+        salida.setdefault(fila[0], []).append(_pendiente(fila[1:]))
+    return salida
 
 
 def _gasto_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> list[GastoCiclo]:
@@ -150,6 +264,7 @@ def _gasto_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> list[Gasto
                  from cosecha
                 where establecimiento_id = app.establecimiento_id() and anulada_en is null and ciclo_id = any(%s)
                 group by ciclo_id""", (ids,)).fetchall()}
+    pendientes = _pendientes(conn, ids)
     desmontes: dict[UUID, list[DesmonteDelLote]] = {i: [] for i in ids}
     for f in ciclos:
         filas = conn.execute(
@@ -165,7 +280,8 @@ def _gasto_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> list[Gasto
         total = servicios + insumos + emb
         gastos[cid] = GastoCiclo(cid, nombre, estado, lote_id, lote, campo, cultivo_id, cultivo, anio, ha, inicio,
                                  cierre, servicios, insumos, emb, total, _por_ha(total, ha), n,
-                                 incompletas + emb_incompletas, _ordenar(rubros[cid]), desmontes[cid])
+                                 incompletas + emb_incompletas, _ordenar(rubros[cid], ha), desmontes[cid],
+                                 pendientes.get(cid, []))
     return [gastos[i] for i in ciclo_ids if i in gastos]
 
 
@@ -198,21 +314,123 @@ def gasto_campana(conn: psycopg.Connection, cultivo_id: UUID, campana_anio: int)
         """select c.id from ciclo c join lote lo on lo.id = c.lote_id join campo ca on ca.id = lo.campo_id
             where c.establecimiento_id = app.establecimiento_id() and c.cultivo_id = %s and c.campana_anio = %s
             order by ca.nombre, lo.nombre, c.fecha_inicio""", (cultivo_id, campana_anio)).fetchall()]
-    ciclos = _gasto_ciclos(conn, ids)
-    rubros: dict[str, RubroLabor] = {}
-    for x in ciclos:
-        for r in x.por_labor:
-            a = rubros.get(r.tipo_labor)
-            rubros[r.tipo_labor] = r if a is None else RubroLabor(r.tipo_labor, r.nombre, a.labores + r.labores,
-                                                                   a.total_usd + r.total_usd,
-                                                                   a.incompletas + r.incompletas)
+    return _campana(conn, cultivo_id, nombre_cultivo, campana_anio, _gasto_ciclos(conn, ids))
+
+
+def _campana(conn, cultivo_id: UUID, nombre_cultivo: str, campana_anio: int, ciclos: list[GastoCiclo]) -> GastoCampana:
     total = sum((x.total_usd for x in ciclos), CERO)
     ha = sum((x.ha_limpias for x in ciclos), CERO)
     return GastoCampana(cultivo_id, nombre_cultivo, campana_anio, nombre_campana(nombre_cultivo, campana_anio),
                         ciclos, sum((x.servicios_usd for x in ciclos), CERO),
                         sum((x.insumos_usd for x in ciclos), CERO), sum((x.embolsado_usd for x in ciclos), CERO),
                         total, ha, _por_ha(total, ha), sum(x.labores for x in ciclos),
-                        sum(x.incompletas for x in ciclos), _ordenar(list(rubros.values())))
+                        sum(x.incompletas for x in ciclos),
+                        _ordenar(_juntar([r for x in ciclos for r in x.por_labor]), ha),
+                        sorted((p for x in ciclos for p in x.pendientes), key=lambda p: p.fecha))
+
+
+def fechas_campana(campana_anio: int) -> tuple[date, date]:
+    """El año agrícola (RF-39): del 1/5 al 30/4 del año siguiente."""
+    return date(campana_anio, 5, 1), date(campana_anio + 1, 4, 30)
+
+
+def _gasoil_y_desmontes(conn, desde: date, hasta: date) -> tuple[Decimal, Decimal, int, Decimal, Decimal]:
+    litros, usd, cargas = conn.execute(
+        """select coalesce(sum(litros), 0), coalesce(sum(total_usd), 0), count(*) from combustible
+            where establecimiento_id = app.establecimiento_id() and anulada_en is null
+              and fecha between %s and %s""", (desde, hasta)).fetchone()
+    des_usd, des_ha = conn.execute(
+        """select coalesce(sum(costo_usd), 0), coalesce(sum(ha), 0) from desmonte
+            where establecimiento_id = app.establecimiento_id() and anulada_en is null
+              and fecha between %s and %s""", (desde, hasta)).fetchone()
+    return usd, litros, cargas, des_usd, des_ha
+
+
+def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoEstablecimiento:
+    """Lo gastado en el establecimiento en un año agrícola: cada grano, los lotes en preparación y el gasoil y los
+    desmontes de esas fechas."""
+    _controlar(conn)
+    desde, hasta = fechas_campana(campana_anio)
+    filas = conn.execute(
+        """select c.id, c.cultivo_id, cu.nombre from ciclo c
+             join lote lo on lo.id = c.lote_id join campo ca on ca.id = lo.campo_id
+             left join cultivo cu on cu.id = c.cultivo_id
+            where c.establecimiento_id = app.establecimiento_id()
+              and (c.campana_anio = %s
+                   or c.campana_anio is null and c.estado = 'en_preparacion' and c.fecha_inicio between %s and %s)
+            order by ca.nombre, lo.nombre, c.fecha_inicio""", (campana_anio, desde, hasta)).fetchall()
+    gastos = {g.ciclo_id: g for g in _gasto_ciclos(conn, [f[0] for f in filas])}
+    granos: dict[UUID, tuple[str, list[GastoCiclo]]] = {}
+    preparacion = []
+    for ciclo_id, cultivo_id, cultivo in filas:
+        g = gastos.get(ciclo_id)
+        if g is None:
+            continue
+        if cultivo_id is not None and g.campana_anio == campana_anio:
+            granos.setdefault(cultivo_id, (cultivo, []))[1].append(g)
+        else:
+            preparacion.append(g)
+    campanas = sorted((_campana(conn, cid, nombre, campana_anio, ciclos) for cid, (nombre, ciclos) in granos.items()),
+                      key=lambda x: (-x.total_usd, x.cultivo))
+    produccion = sum((x.total_usd for x in campanas), CERO) + sum((x.total_usd for x in preparacion), CERO)
+    gasoil_usd, litros, cargas, des_usd, des_ha = _gasoil_y_desmontes(conn, desde, hasta)
+    total = produccion + gasoil_usd + des_usd
+    ha = sum((x.ha_limpias for x in campanas), CERO)
+    pendientes = sorted([p for x in campanas for p in x.pendientes] + [p for x in preparacion for p in x.pendientes],
+                        key=lambda p: p.fecha)
+    return GastoEstablecimiento(campana_anio, f"{campana_anio}/{(campana_anio + 1) % 100:02d}", desde, hasta,
+                                campanas, preparacion, produccion, gasoil_usd, litros, cargas, des_usd, des_ha,
+                                total, ha, _por_ha(total, ha),
+                                sum(x.incompletas for x in campanas) + sum(x.incompletas for x in preparacion),
+                                pendientes)
+
+
+def gasto_periodo(conn: psycopg.Connection, desde: date, hasta: date, *,
+                  lote_ids: list[UUID] | None = None) -> GastoPeriodo:
+    """Lo gastado entre dos fechas (inclusive), por la fecha de cada carga. De los lotes pedidos, sus labores y el
+    embolsado de sus cosechas (los desmontes se informan aparte); sin lotes, todo el establecimiento, con el gasoil
+    y los desmontes."""
+    _controlar(conn)
+    lotes = list(lote_ids) if lote_ids is not None else None
+    rubros, servicios, insumos, n, incompletas = [], CERO, CERO, 0, 0
+    for codigo, nombre, cant, serv, ins, total, inc in conn.execute(
+            """select t.codigo, t.nombre, count(*), coalesce(sum(l.costo_servicio_usd), 0), sum(l.costo_insumos_usd),
+                      sum(coalesce(l.costo_servicio_usd, 0) + l.costo_insumos_usd),
+                      count(*) filter (where l.costo_incompleto)
+                 from labor l join tipo_labor t on t.id = l.tipo_labor_id
+                where l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null
+                  and l.fecha between %s and %s and (%s::uuid[] is null or l.lote_id = any(%s::uuid[]))
+                group by t.codigo, t.nombre""", (desde, hasta, lotes, lotes)).fetchall():
+        rubros.append(RubroLabor(codigo, nombre, cant, total, inc))
+        servicios, insumos, n, incompletas = servicios + serv, insumos + ins, n + cant, incompletas + inc
+    embolsado = conn.execute(
+        """select coalesce(sum(co.costo_embolsado_usd), 0) from cosecha co join ciclo c on c.id = co.ciclo_id
+            where co.establecimiento_id = app.establecimiento_id() and co.anulada_en is null
+              and co.fecha between %s and %s and (%s::uuid[] is null or c.lote_id = any(%s::uuid[]))""",
+        (desde, hasta, lotes, lotes)).fetchone()[0]
+    pendientes = [_pendiente(f) for f in conn.execute(
+        _PENDIENTES + " and l.fecha between %s and %s and (%s::uuid[] is null or l.lote_id = any(%s::uuid[])) "
+        "order by l.fecha, l.creado_en", (desde, hasta, lotes, lotes)).fetchall()]
+    ha = conn.execute(
+        """select coalesce(sum(coalesce(c.ha_limpias, l.ha_limpias)), 0) from lote l
+             join campo ca on ca.id = l.campo_id
+             left join ciclo c on c.lote_id = l.id and c.estado <> 'cerrado'
+            where l.establecimiento_id = app.establecimiento_id()
+              and (%s::uuid[] is null and not ca.archivado or l.id = any(%s::uuid[]))""", (lotes, lotes)).fetchone()[0]
+    labores_usd = servicios + insumos + embolsado
+    if lotes is None:
+        gasoil_usd, _l, _c, des_usd, _h = _gasoil_y_desmontes(conn, desde, hasta)
+        desmontes = []
+    else:
+        gasoil_usd, des_usd = CERO, CERO
+        desmontes = [DesmonteDelLote(*f) for f in conn.execute(
+            """select id, fecha, ha, costo_usd from desmonte
+                where establecimiento_id = app.establecimiento_id() and anulada_en is null
+                  and fecha between %s and %s and lote_id = any(%s::uuid[]) order by fecha, creado_en""",
+            (desde, hasta, lotes)).fetchall()]
+    total = labores_usd + gasoil_usd + des_usd
+    return GastoPeriodo(desde, hasta, lotes, servicios, insumos, embolsado, labores_usd, gasoil_usd, des_usd, total,
+                        ha, _por_ha(total, ha), n, incompletas, _ordenar(rubros, ha), pendientes, desmontes)
 
 
 def cultivos_de_la_campana(conn: psycopg.Connection, campana_anio: int) -> list[tuple[UUID, str]]:

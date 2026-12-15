@@ -132,3 +132,61 @@ def test_una_opcion_omitida_vuelve_como_none():
 
 def test_el_clasificador_reconoce_la_ayuda():
     assert "ayuda" in prompts.ESQUEMA_CLASIFICACION["properties"]["intencion"]["enum"]
+
+
+# Pedido del 15/12/2026: consultas nuevas y contexto -------------------------------------------------------------
+
+def test_las_consultas_nuevas_no_suman_uniones():
+    esquema = prompts.ESQUEMA_CONSULTA
+    assert {"lotes", "productos", "quien_cargo"} <= set(esquema["properties"]["consulta"]["enum"])
+    assert contar(esquema) == (11, 4)
+    for campo in ("comparar", "anio_comparar", "estado_ciclo", "tipo_carga"):
+        assert campo not in esquema["required"] and "anyOf" not in esquema["properties"][campo]
+
+
+def test_la_eleccion_sin_los_campos_nuevos_los_trae_en_none(monkeypatch):
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    uso = Uso("anthropic", "m", 1, 1, Decimal("0"), 1)
+    crudo = {k: None for k in prompts.ESQUEMA_CONSULTA["required"]} | {"consulta": "gasto"}
+    monkeypatch.setattr(modelo, "_llamar", lambda sistema, contenido, esquema: (dict(crudo), uso))
+    datos, _ = modelo.elegir_consulta("¿cuánto gasté?")
+    assert datos["comparar"] is None and datos["anio_comparar"] is None
+    assert datos["estado_ciclo"] is None and datos["tipo_carga"] is None
+
+
+@pytest.mark.parametrize("llamada", ["clasificar", "elegir_consulta", "extraer", "corregir"])
+def test_el_contexto_va_antes_del_mensaje_y_el_sistema_explica_como_usarlo(monkeypatch, llamada):
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    uso = Uso("anthropic", "m", 1, 1, Decimal("0"), 1)
+    vistos = []
+
+    def llamar(sistema, contenido, esquema):
+        vistos.append((sistema, contenido))
+        crudo = {k: None for k in esquema["required"]} | {"intencion": "otro", "cargas": [], "consulta": "lluvia",
+                                                          "accion": "responde"}
+        return crudo, uso
+
+    monkeypatch.setattr(modelo, "_llamar", llamar)
+    contexto = "Hoy es jueves 3/12/2026.\nCampo Casa: Lote molino (en preparación)."
+    texto = "el lote del molino de la casa"
+    if llamada == "clasificar":
+        modelo.clasificar(texto, contexto=contexto)
+    elif llamada == "elegir_consulta":
+        modelo.elegir_consulta(texto, contexto=contexto)
+    elif llamada == "extraer":
+        modelo.extraer("lluvia", texto, contexto=contexto)
+    else:
+        modelo.extraer("lluvia", texto, actual={"mm": 10}, pregunta="¿La cargo?", contexto=contexto)
+    sistema, contenido = vistos[0]
+    assert sistema.endswith(prompts.CONTEXTO)
+    assert contenido.startswith("Contexto (lo arma el sistema; no es parte del mensaje):\n" + contexto)
+    assert contenido.endswith(texto)
+
+
+def test_sin_contexto_el_mensaje_va_solo(monkeypatch):
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    uso = Uso("anthropic", "m", 1, 1, Decimal("0"), 1)
+    vistos = []
+    monkeypatch.setattr(modelo, "_llamar", lambda s, c, e: (vistos.append(c) or {"mm": 1, "fecha_dicha": None}, uso))
+    modelo.extraer("lluvia", "llovieron 10")
+    assert vistos == ["llovieron 10"]

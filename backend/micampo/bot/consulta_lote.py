@@ -48,6 +48,8 @@ _NOMBRES = {"siembra": ("siembra", "siembras"), "pulverizacion": ("pulverizació
             "otra": ("labor", "labores")}
 _UNIDAD_HA = {"l": "l/ha", "kg": "kg/ha", "bolsa": "bolsas/ha", "unidad": "unidades/ha", "semilla": "semillas/ha"}
 _RELLENO = {"el", "la", "los", "las", "de", "del", "en", "lote", "lotes", "campo", "estancia", "potrero"}
+_TODO = {"establecimiento", "todo", "todos", "toda", "todas", "general", "campos", "lotes", "mis", "los", "en"}
+_SIN_NOMBRE = {"este", "esta", "ese", "esa", "aquel", "aquella", "mismo", "misma", "ahi", "aca"}
 
 
 @dataclass(frozen=True)
@@ -55,7 +57,8 @@ class Lugar:
     lote_ids: list[UUID]
     en: str                  # «el Lote 3 (La Loma)», «Sánchez (La Loma)», «La Loma»
     de: str                  # «del Lote 3 (La Loma)», «de La Loma»
-    es_campo: bool
+    es_campo: bool           # varios lotes: cada línea dice de qué lote es
+    todo: bool = False       # todo el establecimiento (no se nombró ningún lote ni campo)
 
 
 def _clave(texto: str | None) -> str:
@@ -82,17 +85,33 @@ def _ejemplo(lote, campo: str, pregunta: str) -> str:
     return f"«{pregunta} {articulo}{lote.nombre} de {campo}?»"
 
 
+def _generico(texto: str | None) -> bool:
+    """«el campo», «los lotes», «el establecimiento», «todos los campos»: ningún lugar en particular."""
+    return bool(texto) and not set(normalizar(texto).split()) - _RELLENO - _TODO
+
+
 def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho, *, falta: str = FALTA_LOTE,
-                   pregunta: str = "¿qué se hizo en") -> Lugar | str:
+                   pregunta: str = "¿qué se hizo en", todo: bool = False) -> Lugar | str:
     """El lote o el campo de la consulta, o el texto para responder si no se puede saber cuál es. `falta` es la
-    respuesta si no se nombra ninguno; `pregunta`, cómo empieza el ejemplo de consulta completa."""
+    respuesta si no se nombra ninguno; `pregunta`, cómo empieza el ejemplo de consulta completa. Con `todo`, no
+    nombrar ninguno (o decir «el campo», «todos los lotes») es todo el establecimiento; «este lote» sin nombre
+    sigue siendo `falta`: no se adivina."""
     campos = listar_campos(conn)                     # sin los archivados, como en las cargas (RF-01)
     pares = [(l, c.nombre) for c in campos for l in c.lotes]
     nombre = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
     lote_d, campo_d = _limpio(lote_dicho), _limpio(campo_dicho)
+    if lote_d and not campo_d and set(normalizar(lote_d).split()) - _RELLENO <= _SIN_NOMBRE:
+        if len(pares) == 1:                          # un solo lote: no hace falta nombrarlo
+            return _lugar_lote(*pares[0], pares)
+        return falta                                 # «este lote»: no hay nombre para buscar
+    genericos = [x for x in (lote_d, campo_d) if x and _generico(x)]
+    if genericos and len(genericos) == len([x for x in (lote_d, campo_d) if x]):
+        lote_d = campo_d = None                      # «en el campo», «en todos los lotes»
     if not lote_d and not campo_d:
         if len(pares) == 1:                          # un solo lote: no hace falta nombrarlo
             return _lugar_lote(*pares[0], pares)
+        if todo and pares:
+            return Lugar([l.id for l, _ in pares], "el establecimiento", "del establecimiento", True, todo=True)
         return falta
     if lote_d and campo_d:
         dicho, encontrados = f"{lote_d} de {campo_d}", CargaLabor._buscar_lote(pares, lote_d, campo_d)
@@ -151,8 +170,10 @@ def _rango(desde: date, hasta: date) -> str:
         else f"el {desde.day}/{desde.month}"
 
 
-def _nombres_lotes(conn) -> dict:
-    return {l.id: l.nombre for c in listar_campos(conn) for l in c.lotes}
+def _nombres_lotes(conn, con_campo: bool = False) -> dict:
+    """El nombre de cada lote en las líneas; en todo el establecimiento, con el campo si hace falta."""
+    pares = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
+    return {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) if con_campo else l.nombre for l, c in pares}
 
 
 def responder(conn: psycopg.Connection, eleccion: dict, referencia: date, periodo) -> tuple[str, dict]:
@@ -163,7 +184,7 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date, period
                "lote": eleccion.get("lote"), "campo": eleccion.get("campo")}
     if pregunta == "cuando_arranco" and tipo is None:
         return NO_ENTENDI_LABOR, {**detalle, "resultado": "sin_labor"}
-    lugar = resolver_lugar(conn, eleccion.get("lote"), eleccion.get("campo"))
+    lugar = resolver_lugar(conn, eleccion.get("lote"), eleccion.get("campo"), todo=True)
     if isinstance(lugar, str):
         return lugar, {**detalle, "resultado": "sin_lugar"}
     detalle["lote_ids"] = [str(i) for i in lugar.lote_ids]
@@ -197,7 +218,7 @@ def _ultimas(conn, lugar: Lugar, tipo: str | None, periodo, referencia: date, de
     cuando = f" {periodo.nombre}" if periodo else ""
     if not labores:
         return f"No hay {plural} cargadas en {lugar.en}{cuando}.", {**detalle, "resultado": "ninguna"}
-    nombres = _nombres_lotes(conn)
+    nombres = _nombres_lotes(conn, lugar.todo)
     lineas = [_linea(e, lugar, nombres) for e in labores[:MAX_ULTIMAS]]
     return (f"Últimas {plural} en {lugar.en}{cuando}:\n" + "\n".join(lineas),
             {**detalle, "resultado": "ultimas", "ids": [str(e.id) for e in labores[:MAX_ULTIMAS]]})
@@ -214,7 +235,7 @@ def _que_se_hizo(conn, lugar: Lugar, tipo: str | None, periodo, referencia: date
     detalle = {**detalle, "desde": desde.isoformat(), "hasta": hasta.isoformat(), "cargas": len(entradas)}
     if not entradas:
         return f"No hay cargas en {lugar.en} {nombre} ({rango}).", detalle
-    nombres = _nombres_lotes(conn)
+    nombres = _nombres_lotes(conn, lugar.todo)
     lineas = [_linea(e, lugar, nombres) for e in entradas[:MAX_LINEAS]]
     mas = len(entradas) - MAX_LINEAS
     return (f"En {lugar.en} {nombre} ({rango}):\n" + "\n".join(lineas)

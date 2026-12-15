@@ -185,3 +185,102 @@ def test_aislamiento_entre_establecimientos(pool, admin, est):
         assert g.gasto_lote(conn, est["lote"]) == []
         vacia = g.gasto_campana(conn, est["soja"], 2026)
     assert (vacia.ciclos, vacia.total_usd, vacia.total_ha_usd) == ([], Decimal("0"), None)
+
+
+# Costo por ha de cada labor (pedido del 15/12/2026) ---------------------------------------------------------------
+
+def test_cada_labor_tiene_su_costo_por_ha(pool, est):
+    """Sobre las ha limpias del ciclo o de la campaña, como el total."""
+    with como(pool, est) as conn:
+        [ciclo] = g.gasto_lote(conn, est["lote"])
+        soja = g.gasto_campana(conn, est["soja"], 2026)
+    assert [(r.nombre, r.total_ha_usd) for r in ciclo.por_labor] == [
+        ("Pulverización con mosquito", Decimal("12.38")), ("Siembra", Decimal("9.52")), ("Disco", Decimal("0.00"))]
+    assert [(r.nombre, r.total_ha_usd) for r in soja.por_labor][0] == ("Siembra", Decimal("9.68"))   # 1500 / 155
+
+
+# Qué le falta a cada labor con costo incompleto (mejora 2) --------------------------------------------------------
+
+def test_las_incompletas_dicen_que_les_falta(pool, est):
+    with como(pool, est) as conn:
+        randap = p.crear_producto(conn, nombre="Randap", categoria="herbicida", unidad="l")     # sin precio
+        pulv = labor(conn, est["lote"], "pulverizacion_mosquito", date(2026, 11, 28), "100", contratado=True,
+                     precio_ha_declarado="5", insumos=[lab.preparar_insumo(0, randap, None, "l", "1")])
+        [ciclo] = g.gasto_lote(conn, est["lote"])
+        soja = g.gasto_campana(conn, est["soja"], 2026)
+    assert ciclo.incompletas == 2
+    assert [(x.labor_id, x.fecha, x.tipo_labor, x.lote, x.falta) for x in ciclo.pendientes] == [
+        (est["disco"], date(2026, 11, 25), "Disco", "Lote 1", ["el valor de referencia de Disco"]),
+        (pulv, date(2026, 11, 28), "Pulverización con mosquito", "Lote 1", ["el precio de Randap"])]
+    assert [x.labor_id for x in soja.pendientes] == [est["disco"], pulv]
+
+
+# Gasto del establecimiento en una campaña (mejora 1) --------------------------------------------------------------
+
+def gasoil(conn, fecha, litros, precio):
+    from micampo.operaciones import combustible as comb
+    return comb.cargar_combustible(conn, comb.preparar_combustible(hoy=HOY, fecha=fecha, litros=litros,
+                                                                   precio_litro=precio, moneda="USD"))
+
+
+def test_gasto_del_establecimiento_en_la_campana(pool, est):
+    """Todos los granos de la campaña más los gastos del establecimiento del año agrícola (1/5 al 30/4): el gasoil
+    y los desmontes (RN-15, RN-18). Cada grano va aparte; el total los junta."""
+    with como(pool, est) as conn:
+        gasoil(conn, date(2026, 6, 1), "1000", "1")
+        gasoil(conn, date(2026, 4, 30), "500", "1")                     # de la campaña anterior
+        e = g.gasto_establecimiento(conn, 2026)
+        anterior = g.gasto_establecimiento(conn, 2025)
+    assert (e.nombre, e.desde, e.hasta) == ("2026/27", date(2026, 5, 1), date(2027, 4, 30))
+    assert [(x.nombre, x.total_usd) for x in e.campanas] == [("Soja 2026/27", Decimal("2800.00")),
+                                                             ("Maíz 2026/27", Decimal("600.00"))]
+    assert e.produccion_usd == Decimal("3400.00")
+    assert (e.gasoil_usd, e.gasoil_litros, e.gasoil_cargas) == (Decimal("1000.00"), Decimal("1000.00"), 1)
+    assert (e.desmontes_usd, e.desmontes_ha) == (Decimal("500.00"), Decimal("5.00"))
+    assert e.total_usd == Decimal("4900.00")
+    assert e.ha == Decimal("185.00")
+    assert e.total_ha_usd == Decimal("26.49")                           # 4900 / 185
+    assert e.incompletas == 1
+    assert (anterior.total_usd, anterior.gasoil_usd, anterior.desmontes_usd) == (Decimal("1450.00"),
+                                                                                 Decimal("500.00"), Decimal("0"))
+
+
+def test_gasto_del_establecimiento_suma_los_lotes_en_preparacion(pool, est):
+    """Un barbecho en un lote sin cultivo todavía es gasto de la campaña en que se hace."""
+    with como(pool, est) as conn:
+        lote4 = c.crear_lote(conn, est["campo"], "Lote 4", "40")
+        labor(conn, lote4, "pulverizacion_mosquito", date(2026, 11, 30), "40", contratado=True,
+              precio_ha_declarado="5")
+        e = g.gasto_establecimiento(conn, 2026)
+    assert [(x.lote, x.total_usd) for x in e.en_preparacion] == [("Lote 4", Decimal("200.00"))]
+    assert e.produccion_usd == Decimal("3600.00")
+
+
+# Gasto de un período (logs: «los costos de este mes del lote molino») ---------------------------------------------
+
+def test_gasto_de_un_lote_en_un_periodo(pool, est):
+    with como(pool, est) as conn:
+        noviembre = g.gasto_periodo(conn, date(2026, 11, 1), date(2026, 11, 30), lote_ids=[est["lote"]])
+        diciembre = g.gasto_periodo(conn, date(2026, 12, 1), date(2026, 12, 3), lote_ids=[est["lote"]])
+    assert noviembre.total_usd == Decimal("2300.00")
+    assert (noviembre.ha, noviembre.total_ha_usd) == (Decimal("105.00"), Decimal("21.90"))
+    assert [r.nombre for r in noviembre.por_labor] == ["Pulverización con mosquito", "Siembra", "Disco"]
+    assert (noviembre.gasoil_usd, noviembre.desmontes_usd) == (Decimal("0"), Decimal("0"))
+    assert diciembre.total_usd == Decimal("0") and diciembre.labores == 0
+
+
+def test_gasto_del_establecimiento_en_un_periodo_suma_gasoil_y_desmontes(pool, est):
+    with como(pool, est) as conn:
+        gasoil(conn, date(2026, 11, 2), "100", "1")
+        mayo_a_noviembre = g.gasto_periodo(conn, date(2026, 5, 1), date(2026, 11, 30))
+    assert mayo_a_noviembre.labores_usd == Decimal("3400.00")
+    assert (mayo_a_noviembre.gasoil_usd, mayo_a_noviembre.desmontes_usd) == (Decimal("100.00"), Decimal("500.00"))
+    assert mayo_a_noviembre.total_usd == Decimal("4000.00")
+
+
+def test_los_gastos_nuevos_piden_ver_costos(pool, admin, est):
+    for llamada in (lambda conn: g.gasto_establecimiento(conn, 2026),
+                    lambda conn: g.gasto_periodo(conn, date(2026, 11, 1), date(2026, 11, 30))):
+        with pytest.raises(SinPermiso):
+            with como(pool, est, "encargado") as conn:
+                llamada(conn)

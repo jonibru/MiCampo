@@ -91,7 +91,14 @@ def _norm_lote(texto: str) -> str:
 
 
 def _norm_campo(texto: str) -> str:
-    return re.sub(r"^(?:el |la |los |las )?(?:campo|estancia)\b\s*", "", normalizar(texto)).strip()
+    """«el campo de la Casa», «la casa», «Campo Casa» y «Casa» son lo mismo."""
+    t = normalizar(texto)
+    t = re.sub(r"^(?:(?:el|la|los|las|de|del)\s+)*(?:(?:campo|estancia)\b\s*)?(?:(?:de|del|el|la|los|las)\s+)*", "", t)
+    return t.strip()
+
+
+# Lo que queda colgando al separar el campo del lote: «molino de la» de «molino de la casa».
+_COLA = re.compile(r"(?:\s+(?:de|del|el|la|los|las|en|campo|estancia))+$")
 
 
 def _insumo(e: dict) -> dict:
@@ -418,7 +425,7 @@ class Labor:
         # «El lote de Sánchez 1»: el campo dicho junto con el lote.
         for c in {_norm_campo(campo) for _, campo in lotes}:
             if c and f" {c} " in f" {d} ":
-                resto = f" {d} ".replace(f" {c} ", " ").strip()
+                resto = _COLA.sub("", f" {d} ".replace(f" {c} ", " ").rstrip()).strip()
                 if resto:
                     return Labor._buscar_lote(lotes, resto, c)
         return []
