@@ -14,9 +14,11 @@ from micampo.db import transaccion
 
 
 class ErrorApi(Exception):
-    def __init__(self, estado: int, error: str, mensaje: str, campo: str | None = None):
+    def __init__(self, estado: int, error: str, mensaje: str, campo: str | None = None,
+                 cabeceras: dict[str, str] | None = None):
         super().__init__(mensaje)
         self.estado, self.error, self.mensaje, self.campo = estado, error, mensaje, campo
+        self.cabeceras = cabeceras
 
 
 def sin_sesion() -> ErrorApi:

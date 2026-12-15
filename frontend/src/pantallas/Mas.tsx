@@ -4,21 +4,22 @@ import { Encabezado } from "../ui/comunes";
 import { Icono, type NombreIcono } from "../ui/iconos";
 
 /**
- * Configurar (RF-43): agrupa las pantallas de configuración que ya existen y la cuenta.
- * Equipos, establecimiento y personas se suman cuando exista su pantalla.
+ * Más (RF-43, decisión del 15/12/2026): el stock, la configuración del establecimiento y la cuenta. Lo de todos los
+ * días (Inicio, Lotes, Historial) tiene su pestaña; acá queda lo que se consulta o se cambia de vez en cuando.
  */
 const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
-  { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
-  { a: "/productos", titulo: "Productos", detalle: "Stock y precio de referencia", icono: "producto" },
+  { a: "/productos", titulo: "Productos y stock", detalle: "Cuánto queda y precio de referencia", icono: "producto" },
   { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios y pago de temporales", icono: "precio" },
+  { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
+  { a: "/equipos", titulo: "Equipos", detalle: "Equipos propios de pulverización", icono: "equipo" },
 ];
 
-export function Configurar() {
+export function Mas() {
   const yo = useYo();
   const { salir } = useSesion();
   return (
     <>
-      <Encabezado titulo="Configurar" />
+      <Encabezado titulo="Más" />
       <ul className="menu">
         {OPCIONES.map((o) => (
           <li key={o.a}>

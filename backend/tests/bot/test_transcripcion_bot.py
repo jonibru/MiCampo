@@ -159,3 +159,54 @@ def test_sin_transcriptor_sigue_avisando_que_no_escucha_audios(worker, canal, ad
     enviar(est["tel"], tipo="audio", media_id="m1")
     worker.procesar_todo()
     assert canal.ultimo().texto == textos.AUDIO_NO_DISPONIBLE
+
+
+# Audios largos o pesados (auditoría de seguridad 14/12/2026; decisión del equipo: hasta 3 minutos) ---------------
+
+def nota_de_voz(segundos: float) -> bytes:
+    """Un .ogg Opus mínimo que dice durar `segundos` (ver tests/unit/test_duracion_audio.py)."""
+    from unit.test_duracion_audio import opus
+    return opus(segundos)
+
+
+def con_audio(canal, datos: bytes | None = None, falla: Exception | None = None):
+    def descargar_media(media_id):
+        if falla:
+            raise falla
+        return datos, "audio/ogg; codecs=opus"
+    canal.descargar_media = descargar_media
+
+
+def test_un_audio_de_mas_de_3_minutos_no_se_transcribe_y_se_avisa(pool, canal, modelo, reloj, admin, enviar, est):
+    worker, transcriptor, almacen = armar(pool, canal, modelo, reloj, {})
+    con_audio(canal, nota_de_voz(181))
+    m = enviar(est["tel"], tipo="audio", media_id="largo")
+    worker.procesar_todo()
+    assert canal.ultimo().texto == textos.AUDIO_LARGO
+    assert "3 minutos" in textos.AUDIO_LARGO
+    assert transcriptor.llamadas == [] and modelo.llamadas == []     # no se paga la transcripción
+    assert len(almacen.guardados) == 1                               # el audio queda guardado igual (RB-03)
+    estado, error = admin.execute("select estado, error from mensaje_bot where id = %s", (m,)).fetchone()
+    assert estado == "rechazado" and error == "audio de 181 s: pasa los 180 s"
+
+
+def test_un_audio_de_hasta_3_minutos_se_transcribe(pool, canal, modelo, reloj, admin, enviar, est):
+    worker, transcriptor, _ = armar(pool, canal, modelo, reloj, {})
+    con_audio(canal, nota_de_voz(179))
+    enviar(est["tel"], tipo="audio", media_id="justo")
+    transcriptor.transcribir = lambda audio, tipo, claves=None: (
+        "ayer llovieron 23 mm", Uso("elevenlabs", "falso-stt", 0, 0, Decimal("0"), 7))
+    worker.procesar_todo()
+    assert canal.ultimo().texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo?"
+
+
+def test_un_audio_demasiado_pesado_no_se_baja_y_se_avisa(pool, canal, modelo, reloj, admin, enviar, est):
+    from micampo.bot.canal import AudioMuyGrande
+    worker, transcriptor, almacen = armar(pool, canal, modelo, reloj, {})
+    con_audio(canal, falla=AudioMuyGrande())
+    m = enviar(est["tel"], tipo="audio", media_id="pesado")
+    worker.procesar_todo()
+    assert canal.ultimo().texto == textos.AUDIO_LARGO
+    assert transcriptor.llamadas == [] and almacen.guardados == {}
+    estado, error = admin.execute("select estado, error from mensaje_bot where id = %s", (m,)).fetchone()
+    assert estado == "rechazado" and error == "audio de más de 25 MB"

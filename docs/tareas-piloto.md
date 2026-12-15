@@ -86,12 +86,92 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 7. **Google Doc de diseño:** pasar `docs/decisiones-13-12.md` y la ayuda fija del bot (amplía RB-27). Lo hace el equipo.
 8. **Último:** alta de los clientes del piloto (hasta 5) con `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
 
+## Siguientes tareas (agregadas el 14/12)
+
+Van después de dejar operativo el piloto (lista de arriba).
+
+### Más consultas por el bot (RB-17, RB-18, HU-08)
+Hoy el bot solo contesta lluvias (`backend/micampo/bot/consultas.py`). Cada consulta nueva sigue el mismo esquema: el modelo elige la consulta y sus parámetros, el sistema calcula con la misma operación que el panel (HU-07) y revisa el permiso por rol antes de responder.
+
+En tres etapas, cada una con su rama y su PR:
+
+1. **Stock de productos** ("¿cuánto glifosato me queda?"): incluye repuestos por modelo (HU-12) y avisa el stock negativo (RB-32). Ya están la vista `stock_producto` y `listar_productos`. La ven dueño y encargado.
+2. **Cargas y lotes** ("¿qué se hizo en el lote 3?", "¿cuándo fue la última pulverización?"): ya se pueden listar labores, lluvias, combustible y desmontes; falta unirlos por lote y listar compras. Sin costos para quien no los tiene habilitados.
+3. **Costos** ("¿cuánto gasté en este lote?", "¿cuánto gasté en la campaña?"): falta la operación que suma costos por lote, ciclo y campaña; la usan el bot y el panel. Solo dueño, o encargado con costos habilitados; si no, responde que no tiene permiso.
+
+Márgenes, utilidad y ventas quedan para el piloto 2.
+
+Tests de cada consulta: permisos por rol, aislamiento entre establecimientos, mismos números que el panel y período o lote que no se entiende.
+
+**Decidido el 15/12/2026** (el equipo; contrastar con las reglas de costos del diseño antes de implementar y consultar si algo choca):
+- **"El historial" en el bot:** las cargas de un lote o de un período (labores, lluvias, desmonte). Lo más habitual es por lote. El "quién cargó qué" (RF-38) sigue siendo del panel y solo del dueño.
+- **Lluvias en el historial:** se registran por establecimiento (RF-35), así que el historial de cualquier lote suma las lluvias del establecimiento, aclarado. En lenguaje natural "el campo" a veces es el establecimiento.
+- **Lote o campo:** la gente dice "campo" por lote y "lote" por campo. Un nombre suelto se busca primero como campo (todos sus lotes: "el lote de Gutiérrez" con un campo Gutiérrez) y, si no hay campo con ese nombre, como lote.
+- **Lote ambiguo, inexistente o sin nombrar ("este lote"):** el bot no deja una pregunta pendiente; ayuda a hacer la consulta completa (lista los posibles y da un ejemplo). Vale también para B3. El estado de conversación para consultas queda para más adelante (ver "Futuras implementaciones").
+- **"La campaña":** es grano + año agrícola (RF-39). Si alguien dice "la campaña 26/27" sin el grano, el bot pregunta de qué grano; no se suman granos distintos.
+- **Gasto de un lote:** el del ciclo abierto: labores (servicio + insumos aplicados, con el costo guardado al cargarlas, RN-10) y embolsado (RN-20). El gasoil y las compras son gasto del establecimiento: las compras van al stock y cuentan cuando el producto se aplica. Si dicen "este lote" sin nombrarlo, el bot pide la consulta completa.
+- **Corregido el 15/12/2026 (B3), al contrastar con el diseño:** el desmonte **no** suma al gasto del lote: es gasto del establecimiento (RN-18, RF-02, RN-15). Se informa aparte ("no suma al lote"). Además: un lote sin ciclo en curso responde el último cerrado; se entiende "el año pasado" (campaña anterior), "este año" y el cultivo, porque en los audios se dice más "campaña", "año" o el grano que "ciclo"; las labores con costo incompleto suman lo que tienen y se avisa; el embolsado ya se suma (hoy da 0).
+
+Las preguntas libres con un agente (comparar campañas, combinar datos) siguen siendo opcionales y no se hacen sin pedido.
+
+### Panel
+- Seguir mejorando el frontend, con la skill `impeccable`. Las pantallas y los problemas están detallados en el plan de abajo (tareas F1 a F5), además de la pantalla de productos (punto 6 de arriba).
+
+**Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Reemplaza la barra de la decisión del 4/12; RF-43 ya está actualizado en el Google Doc. Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria.
+
+**Pantallas que faltan, en orden:**
+1. ~~Gasoil y desmonte (F3)~~: **hecho el 15/12**, con lista, formulario y anulación, y aparecen en el Historial con un ícono por tipo de carga.
+2. **Lotes** (F4): lista de lotes por campo y detalle de cada lote (RF-44) con sus cargas (`GET /api/lotes/{id}/historial`, B2). Después, el gasto del lote para quien ve costos (B3).
+3. **Compras** (F5): pantalla y opción "Compra" en "+ Cargar" (RF-04, RF-43). Depende de B4.
+4. **Cuenta:** "Olvidé mi contraseña" en el login y en Más (RF-23, decisión del 3/12), y vincular el usuario de la nube con su cuenta de acceso.
+5. **Equipos:** los equipos propios de pulverización (`PUT /api/configuracion/equipos`); reemplaza a la provisoria.
+6. **Personas:** invitar encargados, dar de baja un número y elegir qué ven los encargados (RF-23, RF-28).
+7. **Historial con filtros** por persona, tipo, fecha y lote (RF-38). Labores y Lluvias pasan a ser filtros del Historial en vez de listados aparte (crítica del 15/12, F6).
+8. **Tipo de cambio cargado a mano** (RF-21).
+9. **En el detalle de lote:** reabrir el ciclo, solo el dueño, y cambiar la campaña (RF-34, RF-39).
+10. **Repuestos y su uso, y ajustes de stock** del encargado, dentro de Productos y stock (RF-19).
+11. **Lista de granos** con humedad base y precio de referencia (RF-33).
+12. **Administrador:** elegir el establecimiento (RF-42) y ver las trazas del bot.
+13. **Exportar a Excel** (RF-22).
+
+Piloto 2: cosecha, envíos, ventas, stock de granos, rinde y márgenes.
+
+**Arreglos chicos pendientes de la crítica del 15/12:**
+- Productos, Valores y Campos tienen el "Volver" fijo en Más: tiene que volver a la pantalla de origen (`useVolver`).
+- El enlace "Ver las labores" del detalle de labor no pasa el origen.
+- Las alertas de Inicio llevan a la lista entera, sin filtrar.
+- Sin conexión, cada sección de Inicio falla por separado: hace falta un aviso único.
+
+### Plan de tareas en paralelo (15/12/2026)
+
+Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y **panel** en `MiCampo-front`. Cada tarea va en su rama, creada desde `development` actualizado, y entra por pull request. El contrato entre las dos es `docs/api-panel.md`. Las decisiones de arriba valen para B2 y B3.
+
+| # | Sesión | Tarea | Depende de |
+|---|---|---|---|
+| A1 | back | Mantener despierto el backend: la base llama a `/salud` cada 10 minutos con pg_cron (Render free se duerme a los 15 minutos y el panel tarda ~20 s en abrir). **Propuesta, a aprobar por el equipo.** | |
+| B1 | back | Bot: consulta de stock ("¿qué stock hay de glifosato?") | |
+| B2 | back | Bot y API: cargas por lote ("¿cuándo arrancó la siembra en el lote 3?", "¿cuándo se fumigó en La Loma?") y `GET /api/lotes/{id}/historial` | B1 |
+| B3 | back | Bot y API: gasto por lote, ciclo y campaña ("¿cuánto se va gastando en este lote?") | B2 |
+| B4 | back | API de compras para el panel (`/api/compras`) | |
+| F1 | front | Sesión que no se mantiene: el panel vuelve a pedir el login; según el diseño (3/12) solo se pide la primera vez. Investigar y arreglar, con tests que reproduzcan la falla. | |
+| F2 | front | Navegación y mapa de pantallas, con `impeccable`. Las decisiones de estilo se consultan. Al terminar, anotar acá la lista de pantallas que faltan. | |
+| F3 | front | Pantallas de gasoil y desmonte (las APIs ya están). **Hecho el 15/12.** | F2 |
+| F4 | front | Lista de lotes e historial de cada lote | F2, B2 |
+| F5 | front | Pantalla de compras | F2, B4 |
+
+Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube con su cuenta de acceso (RF-23).
+
+## Limitaciones conocidas
+- **Equipo propio en la pulverización (RN-11):** si la pulverización es con dron o avión y el establecimiento no los tiene cargados como propios, el backend la rechaza con "El establecimiento no tiene dron propio: ¿la pulverización fue contratada?". Es una limitación porque quien tiene dron y no lo cargó queda castigado. El panel (y su API simulada) ya no hace ese chequeo desde el 15/12, pero con el backend real el error sigue y el panel ya no ofrece el botón "Fue contratada".
+
 ## Futuras implementaciones
+- **Sacar el chequeo del equipo propio** (decidido el 15/12): migración que lo quite de `20261125160000_labores.sql`, cambios en `backend/micampo/operaciones/labores.py` y en el bot, tests, y actualizar RN-11 en el Documento de Diseño. Hasta entonces, la limitación de arriba sigue vigente.
 - Foto de perfil del establecimiento.
+- Estado de conversación para las consultas del bot (decisión del 15/12/2026): que una consulta con varios candidatos (productos parecidos, lote ambiguo) deje una pregunta pendiente y la respuesta ("el 2", "el de La Loma") se tome en su contexto, como en las cargas. Hoy el bot lista los posibles y pide la consulta completa.
 
 ## Para después (decidido el 12/12)
 - Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.
 - Panel funcional y publicado: cuando se integre el bot y se prueben los audios.
-- Consultas del bot más allá de la lluvia (RB-17): en la etapa de pruebas.
+- Consultas del bot más allá de la lluvia (RB-17): ver "Siguientes tareas".
 - Seguridad: token y clave expuestos en el chat, no se rotan por ahora (decisión del equipo).
 - Alta de los clientes del piloto (hasta 5): por SQL, con las funciones `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.

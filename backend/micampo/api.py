@@ -27,6 +27,7 @@ from micampo.db import transaccion
 from micampo.fechas import ahora
 from micampo.panel import rutas as rutas_panel
 from micampo.panel.auth import VerificadorTokens
+from micampo.panel.limites import LimiteCuerpo, LimitePedidos
 
 log = logging.getLogger(__name__)
 
@@ -34,9 +35,10 @@ log = logging.getLogger(__name__)
 def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secreto_app: str, verify_token: str,
               con_worker: bool = True, verificador: VerificadorTokens | None = None,
               origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora,
-              almacen: Almacen | None = None, transcriptor: Transcriptor | None = None) -> FastAPI:
+              almacen: Almacen | None = None, transcriptor: Transcriptor | None = None,
+              limite_pedidos: LimitePedidos | None = None) -> FastAPI:
     """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
-    el mismo origen."""
+    el mismo origen. limite_pedidos: por cuenta del panel; por defecto, 60 por minuto (micampo.panel.limites)."""
     aviso, parar = threading.Event(), threading.Event()
     worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor)
 
@@ -58,7 +60,8 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
     if origenes_panel:
         app.add_middleware(CORSMiddleware, allow_origins=list(origenes_panel), allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                            allow_headers=["Authorization", "Content-Type", "X-Establecimiento-Id", "Idempotency-Key"])
-    rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj)
+    app.add_middleware(LimiteCuerpo)            # 1 MB por pedido, también el webhook
+    rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj, limite_pedidos or LimitePedidos())
 
     @app.get("/salud")
     def salud():

@@ -119,3 +119,112 @@ describe("propiedad: el total es la suma exacta de las vigentes del período", (
     expect([...fechas].sort().reverse()).toEqual(fechas);
   });
 });
+
+describe("combustible: la simulada contra el contrato (docs/api-panel.md, \"Combustible\")", () => {
+  const ok = { fecha: "2026-12-03", litros: "5000", precio_litro: "2050", moneda: "ARS" };
+
+  it.each([
+    [{ ...ok, precio_litro: undefined }, "Falta el precio: por litro o total.", "precio_litro"],
+    [{ ...ok, importe_total: "100" }, "Va el precio por litro o el total, no los dos.", "precio_litro"],
+    [{ ...ok, precio_litro: "0" }, "El precio por litro tiene que ser más que cero.", "precio_litro"],
+    [{ ...ok, precio_litro: undefined, importe_total: "0" }, "El total tiene que ser más que cero.", "importe_total"],
+    [{ ...ok, litros: "" }, "Faltan los litros.", "litros"],
+    [{ ...ok, litros: "0" }, "Los litros tienen que ser más que cero.", "litros"],
+    [{ ...ok, litros: "mucho" }, "Los litros tienen que ser un número.", "litros"],
+    [{ ...ok, moneda: "EUR" }, "Elegí la moneda del precio.", "moneda"],
+    [{ ...ok, fecha: "2026-12-04" }, "La fecha de la carga no puede ser futura.", "fecha"],
+    [{ ...ok, fecha: undefined }, "Falta la fecha.", "fecha"],
+    [{ ...ok, tipo_cambio: "1500" }, "El tipo de cambio no se carga: se usa el actual.", "tipo_cambio"],
+  ])("revisar %j: 422 '%s'", async (cuerpo, mensaje, campo) => {
+    const r = await pedir("POST", "/api/combustible/revisar", cuerpo);
+    expect(r.status).toBe(422);
+    expect(r.cuerpo).toMatchObject({ error: "validacion", mensaje, campo });
+  });
+
+  it("la moneda es ARS por defecto, y guardar devuelve el precio por litro y el total, el dicho y el calculado", async () => {
+    const r = await pedir("POST", "/api/combustible", { fecha: "2026-12-03", litros: "5000", importe_total: "10250000" });
+    expect(r.status).toBe(201);
+    expect(r.cuerpo).toMatchObject({ moneda: "ARS", litros: "5000.00", precio_litro: "2050.0000", importe_total: "10250000.00", tipo_cambio: "1000.0000", total_usd: "10250.00", precio_litro_usd: "2.0500" });
+  });
+
+  it("al encargado sin costos no le manda ningún importe (RB-18)", async () => {
+    const r = await pedir("POST", "/api/combustible", ok, "sim-encargado");
+    expect(r.status).toBe(201);
+    for (const campo of ["moneda", "precio_litro", "importe_total", "tipo_cambio", "total_usd", "precio_litro_usd"]) expect(r.cuerpo).not.toHaveProperty(campo);
+    const lista = await pedir("GET", "/api/combustible", undefined, "sim-encargado");
+    expect(lista.cuerpo).not.toHaveProperty("total_usd");
+    expect(lista.cuerpo.litros).toBe("5000.00");
+  });
+
+  it("la misma clave contra duplicados no carga dos veces", async () => {
+    const enviar = () => fetch("http://localhost/api/combustible", {
+      method: "POST", headers: { Authorization: "Bearer sim-dueno", "Content-Type": "application/json", "Idempotency-Key": "k-1" }, body: JSON.stringify(ok),
+    });
+    const a = await (await enviar()).json();
+    const b = await (await enviar()).json();
+    expect(b.id).toBe(a.id);
+    expect(estadoSimulada().combustible).toHaveLength(1);
+  });
+});
+
+describe("desmontes: la simulada contra el contrato (docs/api-panel.md, \"Desmonte\")", () => {
+  const ok = { lote_id: "lo-3", fecha: "2026-12-03", ha: "5", costo: { importe: "2000", por: "ha", moneda: "USD" } };
+
+  it.each([
+    [{ ...ok, lote_id: undefined }, 422, "Falta el lote.", "lote_id"],
+    [{ ...ok, lote_id: "lo-1" }, 422, "El lote ya está sembrado: el desmonte se carga antes de la siembra.", "lote_id"],
+    [{ ...ok, ha: "0" }, 422, "Las ha tienen que ser más que cero.", "ha"],
+    [{ ...ok, ha: "x" }, 422, "Las ha tienen que ser un número.", "ha"],
+    [{ ...ok, ha: "11" }, 422, "El lote tiene 10 ha de monte: no se pueden desmontar 11.", "ha"],
+    [{ ...ok, costo: undefined }, 422, "Falta el costo.", "costo.importe"],
+    [{ ...ok, costo: { ...ok.costo, importe: "-1" } }, 422, "El importe no puede ser negativo.", "costo.importe"],
+    [{ ...ok, costo: { ...ok.costo, por: "mes" } }, 422, "Elegí si el costo es por ha o total.", "costo.por"],
+    [{ ...ok, costo: { ...ok.costo, moneda: "EUR" } }, 422, "Elegí la moneda del costo.", "costo.moneda"],
+    [{ ...ok, costo: { ...ok.costo, tipo_cambio: "1500" } }, 422, "El tipo de cambio no se carga: se usa el actual.", "costo.tipo_cambio"],
+    [{ ...ok, fecha: "2026-12-04" }, 422, "La fecha del desmonte no puede ser futura.", "fecha"],
+    [{ ...ok, lote_id: "no-existe" }, 404, "El lote no existe.", undefined],
+  ])("revisar %j: %i '%s'", async (cuerpo, estado, mensaje, campo) => {
+    const r = await pedir("POST", "/api/desmontes/revisar", cuerpo);
+    expect(r.status).toBe(estado);
+    expect(r.cuerpo).toMatchObject({ mensaje, ...(campo ? { campo } : {}) });
+  });
+
+  it("el costo por ha se multiplica por las ha, y en pesos se pasa a dólares con el tipo de cambio actual", async () => {
+    const r = await pedir("POST", "/api/desmontes", { ...ok, costo: { importe: "2000000", por: "ha", moneda: "ARS" } });
+    expect(r.status).toBe(201);
+    expect(r.cuerpo).toMatchObject({ ha: "5.00", costo_usd: "10000.00", costo: { moneda: "ARS", tipo_cambio: "1000.0000" } });
+  });
+
+  it("con el ciclo en preparación, las ha nuevas pasan también al ciclo", async () => {
+    const e = estadoSimulada();
+    const l = e.lotes.find((x) => x.id === "lo-2")!;
+    l.ha_monte = "10.00";
+    const r = await pedir("POST", "/api/desmontes", { ...ok, lote_id: "lo-2", ha: "4" });
+    expect(r.status).toBe(201);
+    expect(l.ha_limpias).toBe("84.00");
+    expect(l.ciclo?.ha_limpias).toBe("84.00");
+  });
+
+  it("al encargado sin costos no le manda costos (RB-18)", async () => {
+    const r = await pedir("POST", "/api/desmontes", ok, "sim-encargado");
+    expect(r.status).toBe(201);
+    expect(r.cuerpo).not.toHaveProperty("costo");
+    expect(r.cuerpo).not.toHaveProperty("costo_usd");
+    const lista = await pedir("GET", "/api/desmontes", undefined, "sim-encargado");
+    expect(lista.cuerpo).not.toHaveProperty("costo_usd");
+    expect(lista.cuerpo.ha).toBe("5.00");
+  });
+
+  it("anular y la misma clave contra duplicados", async () => {
+    const enviar = () => fetch("http://localhost/api/desmontes", {
+      method: "POST", headers: { Authorization: "Bearer sim-dueno", "Content-Type": "application/json", "Idempotency-Key": "k-2" }, body: JSON.stringify(ok),
+    });
+    const a = await (await enviar()).json();
+    expect((await (await enviar()).json()).id).toBe(a.id);
+    expect(estadoSimulada().desmontes).toHaveLength(1);
+    expect((await pedir("POST", `/api/desmontes/${a.id}/anular`, { motivo: "  " })).status).toBe(204);
+    expect(estadoSimulada().desmontes[0].motivo_anulacion).toBeNull();
+    expect(estadoSimulada().lotes.find((l) => l.id === "lo-3")).toMatchObject({ ha_limpias: "50.00", ha_monte: "10.00" });
+    expect((await pedir("POST", `/api/desmontes/${a.id}/anular`, {})).status).toBe(404);
+  });
+});

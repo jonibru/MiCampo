@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { useAnularLluvia, useCargarLluvia, useLluvias, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
-import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
+import { Aviso, Cargando, Dialogo, Encabezado, useIrAlError } from "../ui/comunes";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
 import { useVolver } from "../ui/volver";
@@ -51,6 +51,7 @@ function FormLluvia({ alGuardar }: { alGuardar: () => void }) {
   const [mm, setMmTexto] = useState("");
   useMarcarCarga("lluvia", mm.trim() !== "");
   const [errores, setErrores] = useState<Errores>({});
+  useIrAlError(errores);
   const [avisos, setAvisos] = useState<{ datos: DatosLluvia; avisos: string[] } | null>(null);
   // Cada cambio en un campo invalida la revisión en curso o el aviso a la vista: lo que se guarda es lo que se ve.
   const version = useRef(0);

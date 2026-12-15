@@ -72,7 +72,7 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 
 /**
  * Encabezado de una pantalla sobre el fondo verde. Con `volver`, un enlace arriba para regresar (por ejemplo, a
- * Configurar). El contenido va después, en una o varias `.hoja` blancas.
+ * Más). El contenido va después, en una o varias `.hoja` blancas.
  */
 export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: string; saludo?: string; detalle?: string; volver?: Origen }) {
   return (
@@ -147,4 +147,19 @@ export function useUnaVez(): (accion: () => Promise<void>) => Promise<void> {
       enCurso.current = false;
     }
   }, []);
+}
+
+/**
+ * Cuando un formulario devuelve errores, lleva la vista al primero (el aviso de arriba o el campo con problema)
+ * para que quien carga se entere de que no se guardó y por qué. Corre con cada juego nuevo de errores,
+ * también si el mensaje es el mismo que la vez anterior.
+ */
+export function useIrAlError(errores: object) {
+  useEffect(() => {
+    if (Object.keys(errores).length === 0) return;
+    const primero = document.querySelector<HTMLElement>('.aviso--error, [aria-invalid="true"], .campo__error');
+    if (!primero) return;
+    primero.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    if (primero.matches("input, select, textarea")) primero.focus({ preventScroll: true });
+  }, [errores]);
 }

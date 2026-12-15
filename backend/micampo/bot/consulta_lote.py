@@ -1,0 +1,221 @@
+"""Consultas por lote del bot: «¿cuándo arrancó la siembra en el lote 3?», «¿cuándo se fumigó en La Loma?»,
+«¿qué se hizo en el lote 5 este mes?» (RB-17, RB-18, RB-25; decisiones del 15/12/2026).
+
+El modelo solo elige la pregunta, el lote o campo dicho, el tipo de labor y el período. Las cargas salen de
+micampo.operaciones.historial, la misma operación de GET /api/lotes/{id}/historial.
+
+- Dónde: un nombre suelto se busca primero como campo (todos sus lotes: «el lote de Gutiérrez» con un campo
+  Gutiérrez) y, si no hay campo con ese nombre, como lote (con la misma búsqueda que las cargas de labores).
+- Si el lote es ambiguo, no existe o no se nombra («este lote»), el bot ayuda a hacer la consulta completa; no
+  queda una pregunta pendiente (el estado de conversación para consultas queda para más adelante).
+- Las lluvias son del establecimiento (RF-35): entran en «¿qué se hizo?» de cualquier lote, aclarado.
+- Sin importes: los costos son otra consulta (RB-18).
+"""
+from dataclasses import dataclass
+from datetime import date, timedelta
+from uuid import UUID
+
+import psycopg
+
+from micampo.bot.cargas.comun import fmt_numero
+from micampo.bot.cargas.labor import Labor as CargaLabor
+from micampo.bot.textos import normalizar
+from micampo.fechas import formatear_fecha
+from micampo.operaciones import ErrorValidacion
+from micampo.operaciones.campos import listar_campos
+from micampo.operaciones.historial import Entrada, historial
+
+PREGUNTAS = ("cuando_arranco", "ultimas", "que_se_hizo")
+TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador", "carpida",
+         "otra")
+MAX_LINEAS = 10
+MAX_ULTIMAS = 3
+MAX_LOTES = 10
+DIAS_POR_DEFECTO = 30
+DESDE_SIEMPRE = date(2000, 1, 1)
+
+FALTA_LOTE = ("¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿qué se hizo en "
+              "el lote 3 este mes?».")
+NO_ENTENDI_LABOR = ("¿De qué labor? Preguntame de nuevo con la labor, por ejemplo «¿cuándo arrancó la siembra en el "
+                    "lote 3?».")
+
+# (singular, plural) de cada tipo, como se dice en la respuesta. Todos femeninos: «cargada».
+_NOMBRES = {"siembra": ("siembra", "siembras"), "pulverizacion": ("pulverización", "pulverizaciones"),
+            "fertilizacion": ("fertilización", "fertilizaciones"),
+            "carpidor": ("pasada de carpidor", "pasadas de carpidor"), "disco": ("pasada de disco", "pasadas de disco"),
+            "rastra_cadena": ("pasada de rastra", "pasadas de rastra"),
+            "rolo_picador": ("pasada de rolo", "pasadas de rolo"), "carpida": ("carpida", "carpidas"),
+            "otra": ("labor", "labores")}
+_UNIDAD_HA = {"l": "l/ha", "kg": "kg/ha", "bolsa": "bolsas/ha", "unidad": "unidades/ha", "semilla": "semillas/ha"}
+_RELLENO = {"el", "la", "los", "las", "de", "del", "en", "lote", "lotes", "campo", "estancia", "potrero"}
+
+
+@dataclass(frozen=True)
+class Lugar:
+    lote_ids: list[UUID]
+    en: str                  # «el Lote 3 (La Loma)», «Sánchez (La Loma)», «La Loma»
+    de: str                  # «del Lote 3 (La Loma)», «de La Loma»
+    es_campo: bool
+
+
+def _clave(texto: str | None) -> str:
+    """Sin artículos ni las palabras lote o campo: «el lote de Gutiérrez» y «Gutiérrez» son lo mismo."""
+    palabras = normalizar(texto or "").split()
+    while palabras and palabras[0] in _RELLENO:
+        palabras.pop(0)
+    return " ".join(palabras)
+
+
+def _limpio(texto) -> str | None:
+    return " ".join(texto.split()) if isinstance(texto, str) and texto.strip() else None
+
+
+def _lugar_lote(lote, campo: str, pares) -> Lugar:
+    nombre = CargaLabor._nombre_lote(lote.nombre, campo, pares)
+    if normalizar(lote.nombre).startswith("lote"):
+        return Lugar([lote.id], f"el {nombre}", f"del {nombre}", False)
+    return Lugar([lote.id], nombre, f"de {nombre}", False)
+
+
+def _ejemplo(lote, campo: str, pregunta: str) -> str:
+    articulo = "el " if normalizar(lote.nombre).startswith("lote") else ""
+    return f"«{pregunta} {articulo}{lote.nombre} de {campo}?»"
+
+
+def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho, *, falta: str = FALTA_LOTE,
+                   pregunta: str = "¿qué se hizo en") -> Lugar | str:
+    """El lote o el campo de la consulta, o el texto para responder si no se puede saber cuál es. `falta` es la
+    respuesta si no se nombra ninguno; `pregunta`, cómo empieza el ejemplo de consulta completa."""
+    campos = listar_campos(conn)                     # sin los archivados, como en las cargas (RF-01)
+    pares = [(l, c.nombre) for c in campos for l in c.lotes]
+    nombre = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
+    lote_d, campo_d = _limpio(lote_dicho), _limpio(campo_dicho)
+    if not lote_d and not campo_d:
+        if len(pares) == 1:                          # un solo lote: no hace falta nombrarlo
+            return _lugar_lote(*pares[0], pares)
+        return falta
+    if lote_d and campo_d:
+        dicho, encontrados = f"{lote_d} de {campo_d}", CargaLabor._buscar_lote(pares, lote_d, campo_d)
+    else:
+        dicho = lote_d or campo_d
+        clave = _clave(dicho)
+        del_campo = [c for c in campos if clave and _clave(c.nombre) == clave]
+        if del_campo:                                # primero como campo: todos sus lotes
+            ids = [l.id for c in del_campo for l in c.lotes]
+            if not ids:
+                return f"«{del_campo[0].nombre}» no tiene lotes cargados."
+            return Lugar(ids, del_campo[0].nombre, f"de {del_campo[0].nombre}", True)
+        encontrados = CargaLabor._buscar_lote(pares, dicho, None)
+    if len(encontrados) == 1:
+        lote = encontrados[0]
+        return _lugar_lote(lote, next(c for l, c in pares if l.id == lote.id), pares)
+    if encontrados:
+        posibles = sorted(encontrados, key=lambda l: normalizar(nombre[l.id]))
+        primero = posibles[0]
+        return (f"Hay más de un «{dicho}»: {', '.join(nombre[l.id] for l in posibles)}. Preguntame de nuevo con el "
+                f"campo, por ejemplo {_ejemplo(primero, next(c for l, c in pares if l.id == primero.id), pregunta)}.")
+    texto = f"No encontré «{dicho}» entre tus lotes ni tus campos."
+    if 0 < len(pares) <= MAX_LOTES:
+        texto += " Tus lotes: " + ", ".join(sorted(nombre.values(), key=normalizar)) + "."
+    return texto
+
+
+# Respuestas -----------------------------------------------------------------------------------------------------
+
+def _mm(valor) -> str:
+    return fmt_numero(valor, 1)
+
+
+def _linea(e: Entrada, lugar: Lugar, lotes_nombre: dict) -> str:
+    """Una carga en una línea: fecha, el lote si la consulta es de un campo, y qué se hizo (sin importes)."""
+    if e.tipo == "lluvia":
+        return f"- {_fecha(e.fecha)}: llovieron {_mm(e.lluvia.mm)} mm (en el establecimiento)."
+    donde = f", {lotes_nombre[e.labor.lote_id if e.labor else e.desmonte.lote_id]}" if lugar.es_campo else ""
+    if e.tipo == "desmonte":
+        return f"- {_fecha(e.fecha)}{donde}: Desmonte de {fmt_numero(e.desmonte.ha)} ha."
+    l = e.labor
+    que = l.tipo_labor_nombre + (f" ({l.descripcion})" if l.descripcion else "")
+    texto = f"- {_fecha(e.fecha)}{donde}: {que}, {fmt_numero(l.ha)} ha."
+    if l.insumos:
+        texto += " " + ", ".join(f"{i.producto}: {fmt_numero(i.dosis_ha, 3)} {_UNIDAD_HA.get(i.unidad, i.unidad)}"
+                                 for i in l.insumos) + "."
+    return texto
+
+
+def _fecha(d: date) -> str:
+    return f"{d.day}/{d.month}/{d.year}"
+
+
+def _rango(desde: date, hasta: date) -> str:
+    return f"del {desde.day}/{desde.month} al {hasta.day}/{hasta.month}" if desde != hasta \
+        else f"el {desde.day}/{desde.month}"
+
+
+def _nombres_lotes(conn) -> dict:
+    return {l.id: l.nombre for c in listar_campos(conn) for l in c.lotes}
+
+
+def responder(conn: psycopg.Connection, eleccion: dict, referencia: date, periodo) -> tuple[str, dict]:
+    """`periodo` ya resuelto (micampo.bot.consultas.Periodo), o None si no se dijo."""
+    pregunta = eleccion.get("pregunta") if eleccion.get("pregunta") in PREGUNTAS else "que_se_hizo"
+    tipo = eleccion.get("tipo_labor") if eleccion.get("tipo_labor") in TIPOS else None
+    detalle = {"consulta": "historial", "pregunta": pregunta, "tipo_labor": tipo,
+               "lote": eleccion.get("lote"), "campo": eleccion.get("campo")}
+    if pregunta == "cuando_arranco" and tipo is None:
+        return NO_ENTENDI_LABOR, {**detalle, "resultado": "sin_labor"}
+    lugar = resolver_lugar(conn, eleccion.get("lote"), eleccion.get("campo"))
+    if isinstance(lugar, str):
+        return lugar, {**detalle, "resultado": "sin_lugar"}
+    detalle["lote_ids"] = [str(i) for i in lugar.lote_ids]
+    try:
+        if pregunta == "cuando_arranco":
+            return _cuando_arranco(conn, lugar, tipo, referencia, detalle)
+        if pregunta == "ultimas":
+            return _ultimas(conn, lugar, tipo, periodo, referencia, detalle)
+        return _que_se_hizo(conn, lugar, tipo, periodo, referencia, detalle)
+    except ErrorValidacion:                          # un tipo de labor que la base no tiene
+        return NO_ENTENDI_LABOR, {**detalle, "resultado": "sin_labor"}
+
+
+def _cuando_arranco(conn, lugar: Lugar, tipo: str, referencia: date, detalle: dict) -> tuple[str, dict]:
+    """La primera labor de ese tipo en el ciclo abierto (o en preparación) del lote."""
+    singular = _NOMBRES[tipo][0]
+    labores = historial(conn, lugar.lote_ids, DESDE_SIEMPRE, referencia, tipo_labor=tipo, ciclo_abierto=True)
+    if not labores:
+        return (f"No hay {singular} cargada en el ciclo abierto {lugar.de}.", {**detalle, "resultado": "ninguna"})
+    primera = labores[-1].labor
+    en_lote = f" en el {primera.lote}" if lugar.es_campo else ""
+    texto = f"La {singular} en {lugar.en} arrancó el {formatear_fecha(primera.fecha)}{en_lote} (ciclo {primera.ciclo})."
+    return texto, {**detalle, "resultado": "primera", "labor_id": str(primera.id), "fecha": primera.fecha.isoformat()}
+
+
+def _ultimas(conn, lugar: Lugar, tipo: str | None, periodo, referencia: date, detalle: dict) -> tuple[str, dict]:
+    plural = _NOMBRES[tipo][1] if tipo else "labores"
+    desde, hasta = (periodo.desde, periodo.hasta) if periodo else (DESDE_SIEMPRE, referencia)
+    labores = historial(conn, lugar.lote_ids, desde, hasta, tipo_labor=tipo) if tipo else \
+        [e for e in historial(conn, lugar.lote_ids, desde, hasta) if e.tipo == "labor"]
+    cuando = f" {periodo.nombre}" if periodo else ""
+    if not labores:
+        return f"No hay {plural} cargadas en {lugar.en}{cuando}.", {**detalle, "resultado": "ninguna"}
+    nombres = _nombres_lotes(conn)
+    lineas = [_linea(e, lugar, nombres) for e in labores[:MAX_ULTIMAS]]
+    return (f"Últimas {plural} en {lugar.en}{cuando}:\n" + "\n".join(lineas),
+            {**detalle, "resultado": "ultimas", "ids": [str(e.id) for e in labores[:MAX_ULTIMAS]]})
+
+
+def _que_se_hizo(conn, lugar: Lugar, tipo: str | None, periodo, referencia: date, detalle: dict) -> tuple[str, dict]:
+    if periodo is None:
+        desde, hasta, nombre = referencia - timedelta(days=DIAS_POR_DEFECTO - 1), referencia, \
+            f"en los últimos {DIAS_POR_DEFECTO} días"
+    else:
+        desde, hasta, nombre = periodo.desde, periodo.hasta, periodo.nombre
+    entradas = historial(conn, lugar.lote_ids, desde, hasta, tipo_labor=tipo)
+    rango = _rango(desde, hasta)
+    detalle = {**detalle, "desde": desde.isoformat(), "hasta": hasta.isoformat(), "cargas": len(entradas)}
+    if not entradas:
+        return f"No hay cargas en {lugar.en} {nombre} ({rango}).", detalle
+    nombres = _nombres_lotes(conn)
+    lineas = [_linea(e, lugar, nombres) for e in entradas[:MAX_LINEAS]]
+    mas = len(entradas) - MAX_LINEAS
+    return (f"En {lugar.en} {nombre} ({rango}):\n" + "\n".join(lineas)
+            + (f"\nY {mas} más en el panel." if mas > 0 else ""), detalle)

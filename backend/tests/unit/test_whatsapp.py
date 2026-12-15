@@ -133,3 +133,49 @@ def test_el_envio_exitoso_sigue_igual(monkeypatch):
     CanalWhatsApp("T", "123").enviar_texto("+5493735533546", "hola")
     assert pedidos[0].full_url.endswith("/123/messages")
     assert b'"to": "543735533546"' in pedidos[0].data
+
+
+def _bajar(monkeypatch, metadatos: dict, audio: bytes, *, maximo: int | None = None):
+    """Simula Meta: primero los datos del archivo (con la URL) y después el archivo. Devuelve lo leído."""
+    import io
+    import json as _json
+    leidos = []
+
+    class Respuesta(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            leidos.append(n)
+            return super().read(n)
+
+    def abrir(pedido, timeout=None):
+        if pedido.full_url.endswith("/media-1"):
+            return Respuesta(_json.dumps(metadatos).encode())
+        return Respuesta(audio)
+
+    monkeypatch.setattr("urllib.request.urlopen", abrir)
+    if maximo is not None:
+        monkeypatch.setattr("micampo.bot.whatsapp.TAMANO_MAXIMO_AUDIO", maximo)
+    return CanalWhatsApp("TOKEN", "123").descargar_media("media-1"), leidos
+
+
+def test_un_audio_normal_se_baja_entero(monkeypatch):
+    (datos, tipo), _ = _bajar(monkeypatch, {"url": "https://meta.test/a", "mime_type": "audio/ogg",
+                                            "file_size": 5}, b"12345", maximo=10)
+    assert (datos, tipo) == (b"12345", "audio/ogg")
+
+
+def test_un_audio_que_meta_informa_enorme_no_se_baja(monkeypatch):
+    from micampo.bot.canal import AudioMuyGrande
+    with pytest.raises(AudioMuyGrande):
+        _bajar(monkeypatch, {"url": "https://meta.test/a", "mime_type": "audio/ogg", "file_size": 11}, b"x", maximo=10)
+
+
+def test_un_audio_mas_grande_de_lo_que_dice_se_corta_sin_leerlo_entero(monkeypatch):
+    from micampo.bot.canal import AudioMuyGrande
+    with pytest.raises(AudioMuyGrande):
+        _bajar(monkeypatch, {"url": "https://meta.test/a", "mime_type": "audio/ogg"}, b"x" * 50, maximo=10)

@@ -19,7 +19,12 @@ export interface OpcionesCliente {
   /** URL del backend; vacío = mismo origen que el panel. */
   baseUrl?: string;
   obtenerToken: () => Promise<string | null>;
-  /** Se llama ante un 401: la sesión venció o no es válida. */
+  /**
+   * Ante un 401, un token nuevo para repetir el pedido una vez (null: la sesión no se puede renovar; si falla, no
+   * hay señal). El backend verifica el token antes de mirar nada más, así que un 401 nunca dejó nada cargado.
+   */
+  renovar: () => Promise<string | null>;
+  /** Se llama ante un 401 que no se arregla renovando: la sesión venció o no es válida. */
   alPerderSesion: () => void;
   /** Se llama ante un 403 sin_acceso: la membresía se dio de baja (el acceso se corta en el momento). */
   alPerderAcceso: () => void;
@@ -59,23 +64,38 @@ const MENSAJE_SESION = "Tu sesión venció. Volvé a entrar.";
  */
 const MENSAJE_INCIERTO = "No sabemos si se guardó: se cortó la conexión. Fijate en la lista antes de volver a cargarla.";
 
-export function crearCliente({ baseUrl, obtenerToken, alPerderSesion, alPerderAcceso }: OpcionesCliente): Cliente {
+export function crearCliente({ baseUrl, obtenerToken, renovar, alPerderSesion, alPerderAcceso }: OpcionesCliente): Cliente {
   return {
     async pedir<T>(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>, opciones?: OpcionesPedido) {
       const url = new URL(ruta, baseUrl || window.location.origin);
       for (const [clave, valor] of Object.entries(consulta ?? {})) if (valor !== undefined) url.searchParams.set(clave, valor);
 
-      const token = await obtenerToken();
-      const encabezados: Record<string, string> = { Accept: "application/json" };
-      if (token) encabezados.Authorization = `Bearer ${token}`;
-      if (cuerpo !== undefined) encabezados["Content-Type"] = "application/json";
-      if (opciones?.clave) encabezados["Idempotency-Key"] = opciones.clave;
+      const enviar = async (token: string | null) => {
+        const encabezados: Record<string, string> = { Accept: "application/json" };
+        if (token) encabezados.Authorization = `Bearer ${token}`;
+        if (cuerpo !== undefined) encabezados["Content-Type"] = "application/json";
+        if (opciones?.clave) encabezados["Idempotency-Key"] = opciones.clave;
+        try {
+          return await fetch(url, { method: metodo, headers: encabezados, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+        } catch {
+          throw new ErrorApi(0, "sin_conexion", metodo === "GET" ? MENSAJE_SIN_CONEXION : MENSAJE_INCIERTO);
+        }
+      };
 
-      let respuesta: Response;
-      try {
-        respuesta = await fetch(url, { method: metodo, headers: encabezados, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
-      } catch {
-        throw new ErrorApi(0, "sin_conexion", metodo === "GET" ? MENSAJE_SIN_CONEXION : MENSAJE_INCIERTO);
+      const token = await obtenerToken();
+      let respuesta = await enviar(token);
+      // Un 401 con sesión guardada suele ser un token que venció en el camino (el celular estuvo dormido, el backend
+      // tardó en despertarse): se renueva una vez y se repite. Solo si Supabase ya no la renueva se vuelve a Entrar.
+      if (respuesta.status === 401) {
+        let nuevo: string | null;
+        try {
+          nuevo = await renovar();
+        } catch {
+          // Sin señal no se sabe si la sesión sigue: no se la cierra. Un 401 no dejó nada cargado.
+          throw new ErrorApi(0, "sin_conexion", MENSAJE_SIN_CONEXION);
+        }
+        // El mismo token de nuevo daría el mismo 401: se repite solo con uno distinto.
+        if (nuevo && nuevo !== token) respuesta = await enviar(nuevo);
       }
 
       if (respuesta.ok) {

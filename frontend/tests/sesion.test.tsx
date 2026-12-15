@@ -25,14 +25,14 @@ describe("entrar", () => {
     expect(await screen.findByText("El email o la contraseña no coinciden.")).toBeInTheDocument();
   });
 
-  it("al entrar ve el Inicio de su establecimiento, y en Configurar su cuenta", async () => {
+  it("al entrar ve el Inicio de su establecimiento, y en Más su cuenta", async () => {
     const { usuario } = abrir(null, "/");
     await usuario.type(await screen.findByLabelText("Email"), "Encargado@Prueba.com ");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
 
     expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
-    await usuario.click(screen.getByRole("link", { name: "Configurar" }));
+    await usuario.click(screen.getByRole("link", { name: "Más" }));
     const cuenta = await screen.findByRole("region", { name: "Mi cuenta" });
     expect(within(cuenta).getByText("Pedro Gómez")).toBeInTheDocument();
     expect(within(cuenta).getByText("La Esperanza")).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe("salir", () => {
     await usuario.type(screen.getByLabelText("Email"), "encargado@prueba.com");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
-    await usuario.click(await screen.findByRole("link", { name: "Configurar" }));
+    await usuario.click(await screen.findByRole("link", { name: "Más" }));
     const cuenta = await screen.findByRole("region", { name: "Mi cuenta" });
     expect(within(cuenta).getByText("Pedro Gómez")).toBeInTheDocument();
     expect(screen.queryByText("Juan Pérez")).not.toBeInTheDocument();

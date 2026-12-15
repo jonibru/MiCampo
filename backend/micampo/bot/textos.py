@@ -10,6 +10,7 @@ FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consult
                  "lluvias, costos y ventas.")
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
 AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
+AUDIO_LARGO = "El audio es muy largo. Mandámelo en partes de hasta 3 minutos, o por escrito."
 PILOTO_2 = ("Las cosechas, los envíos y las ventas todavía no se pueden cargar. Guardé tu mensaje para cargarlo "
             "cuando esté disponible.")
 NO_DISPONIBLE = "Todavía no puedo cargar {que} por acá. Cargalo desde el panel."
@@ -47,7 +48,12 @@ AYUDA = ("Mandame un audio o un texto con lo que pasó y lo cargo. Antes de guar
          "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea».\n"
          "- Compras de productos: «compré 200 litros de glifosato a 4,5 dólares».\n"
          "- Gasoil: «trajeron 5000 litros a 2050 pesos el litro».\n"
-         "También te digo cuánto llovió («¿cuánto llovió este mes?»). Para anular lo último que cargaste: «deshacer».")
+         "También te cuento cuánto llovió («¿cuánto llovió este mes?»), cuánto stock tenés de un producto («¿cuánto "
+         "glifosato me queda?»), cuánto gasoil se cargó («¿cuánto gasoil se cargó este año?»), qué repuestos hay de una máquina («¿qué repuestos hay para el John Deere?») y qué se hizo en un lote o un "
+         "campo («¿qué se hizo en el lote 5 este mes?», «¿cuándo arrancó la siembra en el lote 3?», «¿cuándo se fumigó "
+         "en La Loma?») y cuánto se lleva gastado en un lote o una campaña («¿cuánto se va gastando en el lote 3?», "
+         "«¿cuánto llevo gastado en la soja 26/27?»). "
+         "Para anular lo último que cargaste: «deshacer».")
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
                 "combustible": "gasoil",

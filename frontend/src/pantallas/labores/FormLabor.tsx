@@ -6,7 +6,7 @@ import type {
   CostoRealCarga, DatosLabor, Equipo, InsumoCarga, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor, Temporales, UnidadInsumo,
 } from "../../api/tipos";
 import { surcoDe } from "../../ui/surco";
-import { Aviso, useUnaVez } from "../../ui/comunes";
+import { Aviso, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, multiplicarTextos, normalizarNumero } from "../../util/numeros";
@@ -107,6 +107,7 @@ export function FormLabor({ alGuardar }: Props) {
   const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, costeo, importe, por, moneda, personas, dias, pago, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
+  useIrAlError(errores);
   const setErrores = (e: Errores, c: string | null = null) => setFallo({ firma: firmaForm, errores: e, caso: c });
 
   /** Lo escrito listo para mandar, o los errores para mostrar. */
@@ -292,11 +293,11 @@ export function FormLabor({ alGuardar }: Props) {
   }
 
   return (
-    <form onSubmit={enviar} noValidate aria-label="Cargar labor">
+    <form onSubmit={enviar} noValidate aria-label="Cargar labor" className="pasos">
       {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
 
-      <fieldset className="hoja seccion">
-        <legend className="seccion__titulo">¿En qué lote?</legend>
+      <fieldset className="hoja seccion hoja--paso">
+        <legend className="seccion__titulo paso">¿En qué lote?</legend>
         <div className="lotes">
           {lotes.length === 0 && campos.isPending && <span className="suave">Cargando lotes…</span>}
           {lotes.map((x) => (
@@ -317,8 +318,8 @@ export function FormLabor({ alGuardar }: Props) {
         )}
       </fieldset>
 
-      <fieldset className="hoja seccion">
-        <legend className="seccion__titulo">¿Cuándo?</legend>
+      <fieldset className="hoja seccion hoja--paso">
+        <legend className="seccion__titulo paso">¿Cuándo?</legend>
         <div className="opciones">
           <button type="button" className={`boton boton--chico${!otroDia && fecha === hoyAr ? " boton--elegido" : ""}`} aria-pressed={!otroDia && fecha === hoyAr} onClick={() => { setOtroDia(false); setFechaElegida(null); }}>Hoy</button>
           <button type="button" className={`boton boton--chico${!otroDia && fecha === ayer ? " boton--elegido" : ""}`} aria-pressed={!otroDia && fecha === ayer} onClick={() => { setOtroDia(false); setFechaElegida(ayer); }}>Ayer</button>
@@ -333,17 +334,14 @@ export function FormLabor({ alGuardar }: Props) {
         {errorDe("fecha")}
       </fieldset>
 
-      <section className="hoja seccion">
+      <section className="hoja seccion hoja--paso">
         <div className="campo">
-          <label htmlFor="labor-tipo" className="seccion__titulo">¿Qué se hizo?</label>
+          <label htmlFor="labor-tipo" className="seccion__titulo paso">¿Qué se hizo?</label>
           <select id="labor-tipo" value={grupo} onChange={(e) => setGrupo(e.target.value)} aria-invalid={!!errores.tipo}>
             <option value="">Elegí la labor…</option>
             {opcionesTipo.map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
           </select>
           {errorDe("tipo")}
-          {caso === "equipo_no_propio" && (
-            <button type="button" className="boton boton--chico" onClick={() => { setContratado(true); }}>Fue contratada</button>
-          )}
         </div>
 
         {esPulverizacion && (
@@ -387,8 +385,8 @@ export function FormLabor({ alGuardar }: Props) {
         </div>
       </section>
 
-      <section className="hoja seccion" aria-label="Insumos">
-        <h2 className="seccion__titulo">Insumos</h2>
+      <section className="hoja seccion hoja--paso" aria-label="Insumos">
+        <h2 className="seccion__titulo paso">Insumos</h2>
         {insumos.map((i, n) => {
           const esSemilla = i.producto.categoria === "semilla";
           const etiqueta = i.modo === "dosis" ? `Dosis por ha de ${i.producto.nombre}` : `Cantidad total de ${i.producto.nombre}`;
@@ -440,7 +438,8 @@ export function FormLabor({ alGuardar }: Props) {
       </section>
 
       {tipo && !temporalesTipo && (
-        <section className="hoja seccion" aria-label="Servicio">
+        <section className="hoja seccion hoja--paso" aria-label="Servicio">
+          <h2 className="seccion__titulo paso">Servicio</h2>
           <label className="opciones" style={{ alignItems: "center", fontWeight: 600 }}>
             <input type="checkbox" checked={contratado} onChange={(e) => setContratado(e.target.checked)} style={{ width: "1.5rem", height: "1.5rem" }} />
             Contraté el servicio
@@ -455,8 +454,8 @@ export function FormLabor({ alGuardar }: Props) {
       )}
 
       {tipo && temporalesTipo && (
-        <fieldset className="hoja seccion">
-          <legend className="seccion__titulo">¿Cómo se costea?</legend>
+        <fieldset className="hoja seccion hoja--paso">
+          <legend className="seccion__titulo paso">¿Cómo se costea?</legend>
           <div className="opciones">
             {([["temporales", "Temporales"], ["costo", "Un costo"], ["propio", "Personal propio"]] as [Costeo, string][]).map(([v, t]) => (
               <button key={v} type="button" className={`boton boton--chico${costeo === v ? " boton--elegido" : ""}`} aria-pressed={costeo === v}

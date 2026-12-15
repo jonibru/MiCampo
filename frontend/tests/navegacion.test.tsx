@@ -1,38 +1,58 @@
-// Navegación del rediseño (RF-43): barra de abajo con Configurar, Inicio e Historial, botón flotante "Cargar datos"
-// y Configurar que agrupa las pantallas de configuración.
+// Navegación (RF-43, decisión del 15/12/2026): barra de abajo con Inicio, Lotes, Historial y Más, botón flotante
+// "+ Cargar" con labor, lluvia, gasoil y desmonte, y Más que agrupa stock, configuración y la cuenta.
 import { act, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { abrir } from "./abrir";
 
 const barra = () => within(screen.getByRole("navigation", { name: "Secciones" }));
+const marcadas = () => barra().getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent);
 
 describe("barra de abajo", () => {
-  it("tiene Configurar, Inicio e Historial, en ese orden, y entra a Inicio", async () => {
+  it("tiene Inicio, Lotes, Historial y Más, en ese orden, y entra a Inicio", async () => {
     abrir("dueno", "/");
     expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
     expect(screen.queryByText(/^Hola/)).not.toBeInTheDocument();
-    expect(barra().getAllByRole("link").map((l) => l.textContent)).toEqual(["Configurar", "Inicio", "Historial"]);
-    expect(barra().getByRole("link", { name: "Inicio" })).toHaveAttribute("aria-current", "page");
+    expect(barra().getAllByRole("link").map((l) => l.textContent)).toEqual(["Inicio", "Lotes", "Historial", "Más"]);
+    expect(marcadas()).toEqual(["Inicio"]);
   });
 
-  it("marca la sección de la pantalla abierta, también en las que dependen de ella", async () => {
-    const { usuario } = abrir("dueno", "/campos");
-    await screen.findByRole("heading", { name: "Campos y lotes" });
-    expect(barra().getByRole("link", { name: "Configurar" })).toHaveAttribute("aria-current", "page");
-    expect(barra().getByRole("link", { name: "Inicio" })).not.toHaveAttribute("aria-current");
+  it("Lotes abre su pantalla y queda marcada", async () => {
+    const { usuario } = abrir("dueno", "/inicio");
+    await usuario.click(await screen.findByRole("link", { name: "Lotes" }));
+    expect(await screen.findByRole("heading", { name: "Lotes" })).toBeInTheDocument();
+    expect(marcadas()).toEqual(["Lotes"]);
+  });
 
-    await usuario.click(barra().getByRole("link", { name: "Historial" }));
-    expect(await screen.findByRole("heading", { name: "Historial" })).toBeInTheDocument();
-    expect(barra().getByRole("link", { name: "Historial" })).toHaveAttribute("aria-current", "page");
-    expect(barra().getByRole("link", { name: "Configurar" })).not.toHaveAttribute("aria-current");
+  it("marca Más en las pantallas que cuelgan de ella", async () => {
+    for (const [ruta, titulo] of [["/campos", "Campos y lotes"], ["/productos", "Productos"], ["/valores", "Valores de referencia"], ["/equipos", "Equipos"]]) {
+      const { unmount } = abrir("dueno", ruta);
+      await screen.findByRole("heading", { name: titulo });
+      expect(marcadas()).toEqual(["Más"]);
+      unmount();
+    }
   });
 
   it("desde Lluvias se vuelve al Historial, que sigue marcado en la barra", async () => {
     const { usuario } = abrir("encargado", "/lluvias");
     expect(await screen.findByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
-    expect(barra().getByRole("link", { name: "Historial" })).toHaveAttribute("aria-current", "page");
-    await usuario.click(screen.getByRole("link", { name: "Historial" , current: false }));
+    expect(marcadas()).toEqual(["Historial"]);
+    await usuario.click(screen.getByRole("link", { name: "Historial", current: false }));
     expect(await screen.findByRole("heading", { name: "Historial" })).toBeInTheDocument();
+  });
+
+  it("las pantallas de carga no marcan ninguna sección: cargar no es consultar", async () => {
+    for (const [ruta, nombre] of [["/labores/nueva", "Cargar labor"], ["/gasoil/nuevo", "Cargar gasoil"], ["/desmontes/nuevo", "Cargar desmonte"]]) {
+      const { unmount } = abrir("dueno", ruta);
+      await screen.findByRole(ruta === "/labores/nueva" ? "form" : "heading", { name: nombre });
+      expect(marcadas()).toEqual([]);
+      unmount();
+    }
+  });
+
+  it("la dirección vieja /configurar lleva a Más", async () => {
+    abrir("dueno", "/configurar");
+    expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
+    expect(marcadas()).toEqual(["Más"]);
   });
 
   it("una ruta desconocida lleva a Inicio", async () => {
@@ -41,13 +61,25 @@ describe("barra de abajo", () => {
   });
 });
 
-describe("Cargar datos", () => {
-  it("abre Labor y Lluvia; Labor llega con el formulario abierto", async () => {
+describe("Cargar", () => {
+  it("dice \"Cargar\" y no se achica al bajar", async () => {
+    abrir("dueno", "/inicio");
+    const boton = await screen.findByRole("button", { name: "Cargar datos" });
+    expect(boton).toHaveTextContent("Cargar");
+    act(() => {
+      Object.defineProperty(window, "scrollY", { value: 300, configurable: true });
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(boton).toHaveTextContent("Cargar");
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+  });
+
+  it("ofrece Labor, Lluvia, Gasoil y Desmonte; Labor llega con el formulario abierto", async () => {
     const { usuario } = abrir("dueno", "/inicio");
     await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
     const menu = within(screen.getByRole("dialog", { name: "¿Qué querés cargar?" }));
     expect(menu.getAllByRole("button").map((b) => b.querySelector(".menu__titulo")?.textContent ?? b.textContent))
-      .toEqual(["Labor", "Lluvia", "Cancelar"]);
+      .toEqual(["Labor", "Lluvia", "Gasoil", "Desmonte", "Cancelar"]);
     await usuario.click(menu.getByRole("button", { name: /^Labor/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByRole("form", { name: "Cargar labor" })).toBeInTheDocument();
@@ -61,6 +93,18 @@ describe("Cargar datos", () => {
     expect(screen.getByLabelText("Milímetros")).toBeInTheDocument();
   });
 
+  it("Gasoil y Desmonte llevan a su formulario, y Volver regresa de donde se vino", async () => {
+    const { usuario } = abrir("encargado", "/inicio");
+    for (const [opcion, formulario] of [["Gasoil", "Cargar gasoil"], ["Desmonte", "Cargar desmonte"]]) {
+      await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
+      await usuario.click(screen.getByRole("button", { name: new RegExp(`^${opcion}`) }));
+      const encabezado = (await screen.findByRole("heading", { name: formulario })).closest("header")!;
+      expect(screen.getByRole("form", { name: formulario })).toBeInTheDocument();
+      await usuario.click(within(encabezado).getByRole("link", { name: "Inicio" }));
+      expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    }
+  });
+
   it("Cancelar y Escape cierran sin moverse de pantalla", async () => {
     const { usuario } = abrir("dueno", "/inicio");
     await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
@@ -71,36 +115,25 @@ describe("Cargar datos", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
   });
-
-  it("se achica a \"+\" al bajar y vuelve a crecer al subir, sin perder su nombre", async () => {
-    abrir("dueno", "/inicio");
-    const boton = await screen.findByRole("button", { name: "Cargar datos" });
-    expect(boton).toHaveTextContent("Cargar datos");
-    const mover = (y: number) => act(() => {
-      Object.defineProperty(window, "scrollY", { value: y, configurable: true });
-      window.dispatchEvent(new Event("scroll"));
-    });
-    mover(300);
-    expect(boton).not.toHaveTextContent("Cargar datos");
-    expect(boton).toHaveAccessibleName("Cargar datos");
-    mover(100);
-    expect(boton).toHaveTextContent("Cargar datos");
-    mover(0);
-  });
 });
 
-describe("Configurar", () => {
-  it("agrupa campos y lotes y valores de referencia, y cada una vuelve a Configurar", async () => {
-    const { usuario } = abrir("dueno", "/configurar");
-    await usuario.click(await screen.findByRole("link", { name: /^Campos y lotes/ }));
-    expect(await screen.findByRole("heading", { name: "Campos y lotes" })).toBeInTheDocument();
-    await usuario.click(screen.getByRole("link", { name: "Configurar", current: false }));
-    await usuario.click(await screen.findByRole("link", { name: /^Valores de referencia/ }));
-    expect(await screen.findByRole("heading", { name: "Valores de referencia" })).toBeInTheDocument();
+describe("Más", () => {
+  it("agrupa productos y stock, valores de referencia, campos y lotes y equipos, y cada una vuelve a Más", async () => {
+    const { usuario } = abrir("dueno", "/mas");
+    expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
+    const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion"));
+    expect(opciones.map((l) => l.querySelector(".menu__titulo")?.textContent))
+      .toEqual(["Productos y stock", "Valores de referencia", "Campos y lotes", "Equipos"]);
+    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Valores de referencia", "Valores de referencia"], ["Campos y lotes", "Campos y lotes"], ["Equipos", "Equipos"]]) {
+      await usuario.click(await screen.findByRole("link", { name: new RegExp(`^${opcion}`) }));
+      expect(await screen.findByRole("heading", { name: titulo })).toBeInTheDocument();
+      await usuario.click(screen.getByRole("link", { name: "Más", current: false }));
+      expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
+    }
   });
 
   it("muestra quién es y su establecimiento, sin el rol, y deja salir", async () => {
-    const { usuario } = abrir("encargado", "/configurar");
+    const { usuario } = abrir("encargado", "/mas");
     expect(await screen.findByText("Pedro Gómez")).toBeInTheDocument();
     const cuenta = screen.getByRole("region", { name: "Mi cuenta" });
     expect(within(cuenta).getByText("La Esperanza")).toBeInTheDocument();
@@ -110,7 +143,7 @@ describe("Configurar", () => {
   });
 });
 
-describe("Cargar datos al cambiar de pantalla", () => {
+describe("Cargar al cambiar de pantalla", () => {
   it("el menú se cierra si se cambia de pantalla con el menú abierto (botón Atrás)", async () => {
     const { usuario } = abrir("dueno", "/inicio");
     await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));

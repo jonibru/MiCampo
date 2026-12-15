@@ -22,33 +22,39 @@ from micampo.operaciones.comun import sin_importes, ve_costos
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, cargar_lluvia, listar_lluvias,
                                          obtener_lluvia, validar_lluvia)
 from micampo.panel import idempotencia
-from micampo.panel import rutas_combustible, rutas_desmontes, rutas_labores
+from micampo.panel import rutas_combustible, rutas_desmontes, rutas_gastos, rutas_historial, rutas_labores
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, uuid_de as _uuid
+from micampo.panel.limites import LimitePedidos
 from micampo.panel.sesion import ErrorApi, abrir_sesion, sin_sesion
 
 DIAS_POR_DEFECTO = 30
 
 
-def _error(estado: int, error: str, mensaje: str, campo: str | None = None, codigo: str | None = None
-           ) -> JSONResponse:
+def _error(estado: int, error: str, mensaje: str, campo: str | None = None, codigo: str | None = None,
+           cabeceras: dict[str, str] | None = None) -> JSONResponse:
     """Siempre el mismo cuerpo; `codigo` solo cuando hay una marca fija de la regla (docs/api-panel.md)."""
     cuerpo = {"error": error, "mensaje": mensaje, "campo": campo}
     if codigo:
         cuerpo["codigo"] = codigo
-    return JSONResponse(cuerpo, status_code=estado)
+    return JSONResponse(cuerpo, status_code=estado, headers=cabeceras)
 
 
-def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens, reloj: Callable[[], datetime]) -> None:
+def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens, reloj: Callable[[], datetime],
+             limite: LimitePedidos) -> None:
     rutas = APIRouter(prefix="/api")
 
     def cuenta(request: Request) -> UUID:
-        """El token primero: sin sesión válida no se mira nada más del pedido."""
+        """El token primero: sin sesión válida no se mira nada más del pedido. Después, el límite de pedidos de
+        esa cuenta: el que se pasa no llega a la base."""
         encabezado = request.headers.get("authorization", "")
         token = encabezado[7:].strip() if encabezado[:7].lower() == "bearer " else None
         auth_id = verificador.auth_user_id(token)
         if auth_id is None:
             raise sin_sesion()
+        if not limite.permitir(auth_id):
+            raise ErrorApi(429, "demasiados_pedidos", "Demasiados pedidos. Esperá un momento.",
+                           cabeceras={"Retry-After": str(int(limite.ventana))})
         return auth_id
 
     def sesion(request: Request):
@@ -155,13 +161,15 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     rutas_labores.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_desmontes.instalar(rutas, sesion, con_cuerpo, hoy)
+    rutas_historial.instalar(rutas, sesion, hoy, _lluvia)
+    rutas_gastos.instalar(rutas, sesion)
     app.include_router(rutas)
 
     # Errores, siempre con el mismo cuerpo -----------------------------------------------------------------------
 
     @app.exception_handler(ErrorApi)
     def _error_api(_r, e: ErrorApi):
-        return _error(e.estado, e.error, e.mensaje, e.campo)
+        return _error(e.estado, e.error, e.mensaje, e.campo, cabeceras=e.cabeceras)
 
     @app.exception_handler(NoExiste)
     def _no_existe(_r, e: NoExiste):

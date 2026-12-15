@@ -1,7 +1,7 @@
 // Pantalla de labores (RF-08 a RF-10, RF-27, RF-03, RF-34, RN-02, RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36,
 // RB-18, HU-08): cargar con revisión previa, ver, anular y cerrar lote, con las mismas reglas y avisos que el bot.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { stockDe } from "../src/api/simulada/productos";
 import { abrir, revisarYGuardar } from "./abrir";
@@ -162,20 +162,38 @@ describe("cargar una labor", () => {
     expect(estadoSimulada().labores).toHaveLength(2);
   });
 
-  it("una pulverización con un equipo que no es propio ofrece 'Fue contratada' y queda con costo incompleto sin precio (RN-11, RN-10)", async () => {
+  it("una pulverización con dron se carga aunque el establecimiento no lo tenga cargado como propio: no se lo castiga (RN-11, decidido el 15/12)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Pulverización");
-    expect(screen.getByRole("button", { name: "Mosquito" })).toHaveAttribute("aria-pressed", "true");
     await usuario.click(screen.getByRole("button", { name: "Dron" }));
+    expect(screen.queryByRole("button", { name: "Fue contratada" })).not.toBeInTheDocument();
     await guardar(usuario);
-    expect(await screen.findByText("El establecimiento no tiene dron propio: ¿la pulverización fue contratada?")).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Fue contratada" }));
-    expect(screen.getByLabelText("Contraté el servicio")).toBeChecked();
-    await guardar(usuario);
-    expect(await screen.findByText(/No hay precio de referencia para Pulverización con dron/)).toBeInTheDocument();
+    expect(screen.queryByText(/no tiene dron propio/)).not.toBeInTheDocument();
+    await screen.findByText(/No hay precio de referencia para Pulverización con dron/);
     await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
     await screen.findByText("Listo: pulverización con dron en Lote 1, 120 ha.");
-    expect(laborNueva()).toMatchObject({ tipo: "pulverizacion_dron", contratado: true, costos: { costo_incompleto: true } });
+    expect(laborNueva()).toMatchObject({ tipo: "pulverizacion_dron", costos: { costo_incompleto: true } });
+  });
+
+  it("los pasos del formulario van numerados con la pregunta de cada uno", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Fertilización");
+    const form = screen.getByRole("form", { name: "Cargar labor" });
+    expect(form).toHaveClass("pasos");
+    const titulos = Array.from(form.querySelectorAll(".paso")).map((e) => e.textContent);
+    expect(titulos).toEqual(["¿En qué lote?", "¿Cuándo?", "¿Qué se hizo?", "Insumos", "Servicio"]);
+  });
+
+  it("si no se pudo guardar, la vista va al error y el campo con problema recibe el foco", async () => {
+    const llevar = vi.fn();
+    Element.prototype.scrollIntoView = llevar;
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Fertilización");
+    await usuario.clear(screen.getByLabelText("Hectáreas trabajadas"));
+    await guardar(usuario);
+    await screen.findByText(/Escribí las ha/);
+    expect(llevar).toHaveBeenCalled();
+    expect(screen.getByLabelText("Hectáreas trabajadas")).toHaveFocus();
   });
 
   it("contraté el servicio con el costo real en pesos: se guarda en US$ al tipo de cambio (RN-01, RF-10)", async () => {

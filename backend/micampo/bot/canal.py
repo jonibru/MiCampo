@@ -19,6 +19,15 @@ class MensajeEntrante:
     enviado_en: datetime       # hora que pone el canal (con zona), no la de llegada (RB-25)
 
 
+# Lo más grande que se baja de un audio: lo mismo que acepta la carpeta de audios (25 MB, migración
+# 20261208120000_audios_bot.sql). Frena un archivo enorme antes de que llene la memoria del servicio.
+TAMANO_MAXIMO_AUDIO = 25 * 1024 * 1024
+
+
+class AudioMuyGrande(Exception):
+    """El audio pesa más que TAMANO_MAXIMO_AUDIO: no se baja entero."""
+
+
 @dataclass(frozen=True)
 class Opcion:
     id: str
@@ -35,5 +44,5 @@ class Canal(Protocol):
         ...
 
     def descargar_media(self, media_id: str) -> tuple[bytes, str]:
-        """Devuelve el contenido y su tipo (por ejemplo audio/ogg)."""
+        """Devuelve el contenido y su tipo (por ejemplo audio/ogg). AudioMuyGrande si pasa TAMANO_MAXIMO_AUDIO."""
         ...

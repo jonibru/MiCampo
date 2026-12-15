@@ -6,6 +6,8 @@ import { sumarDias } from "../../util/fechas";
 import { aDecimos, deDecimos, estadoInicial, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } from "./estado";
 import { error, horaArgentina, invalido, leerCuerpo, quienDe, validarFecha } from "./comun";
 import { handlersCampos } from "./campos";
+import { handlersCombustible } from "./combustible";
+import { handlersDesmontes } from "./desmontes";
 import { handlersValores } from "./valores";
 import { handlersLabores } from "./labores";
 import { handlersProductos } from "./productos";
@@ -70,6 +72,8 @@ export const handlers = [
   ...handlersValores(() => estado),
   ...handlersProductos(() => estado),
   ...handlersLabores(() => estado),
+  ...handlersCombustible(() => estado),
+  ...handlersDesmontes(() => estado),
 
   http.get("*/api/yo", ({ request }) => {
     const u = quien(request);

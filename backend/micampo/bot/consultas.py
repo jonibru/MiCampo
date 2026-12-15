@@ -4,25 +4,51 @@ El modelo solo elige la consulta y sus parámetros (por ejemplo, "lluvia" y "est
 fechas acá, con reglas fijas, y el número sale de la misma operación que usa el panel: el bot responde con los
 mismos números que el panel (HU-07).
 
-Permisos por rol (RB-18): las lluvias las ven el dueño y el encargado. Las consultas de costos, márgenes y ventas,
-cuando se sumen, tienen que pasar por app.visibilidad antes de responder.
+Permisos por rol (RB-18): las lluvias y el stock los ven el dueño y el encargado; el stock se dice en cantidades,
+nunca con importes. El gasto por lote y campaña (consulta_gasto) pasa por app.visibilidad antes de responder;
+márgenes y ventas quedan para el piloto 2.
+
+Gasoil (RN-15): no es stock, son cargas sueltas como gasto del establecimiento. Se responde con las mismas cargas
+que lista el panel (listar_combustible): fechas y litros para los dos roles; el gasto en dólares, solo para quien ve
+costos (RB-18).
+
+Stock (HU-12, RB-32): el producto se busca como en las cargas (nombre, marca o alias; app.buscar_productos) y el
+número sale de listar_productos, la misma operación de GET /api/productos. Si hay varios parecidos se listan todos
+con su stock y se pide que se diga cuál; si no hay ninguno, se dice.
 """
+import re
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 import psycopg
 
+from micampo.bot import consulta_gasto, consulta_lote
+from micampo.bot.cargas.comun import fmt_numero, fmt_plata
+from micampo.bot.cargas.productos import con_equivalencia
+from micampo.bot.textos import normalizar
 from micampo.fechas import MESES
+from micampo.operaciones.combustible import listar_combustible
+from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.lluvias import resumen_lluvia
+from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_productos, listar_repuestos
 
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
             "este_anio", "anio")
-CONSULTAS = ("lluvia", "no_disponible")
+CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "no_disponible")
+MAX_CARGAS_GASOIL = 5
 MAX_DIAS_DETALLE = 7
+MAX_REPUESTOS = 10
 
-NO_DISPONIBLE = "Por ahora solo te puedo decir cuánto llovió. Lo demás fijate en el panel."
+NO_DISPONIBLE = ("Por ahora te puedo decir cuánto llovió, cuánto gasoil se cargó, cuánto stock tenés de un "
+                 "producto o de los repuestos de una máquina, qué se hizo en un lote o un campo y cuánto se lleva "
+                 "gastado en un lote o una campaña. Lo demás fijate en el panel.")
 NO_ENTENDI_PERIODO = "No entendí de qué período. Probá, por ejemplo: «¿cuánto llovió este mes?»."
+FALTA_LOTE = consulta_lote.FALTA_LOTE
+NO_ENTENDI_LABOR = consulta_lote.NO_ENTENDI_LABOR
+NO_ENTENDI_PRODUCTO = "No entendí de qué producto. Probá, por ejemplo: «¿cuánto glifosato me queda?»."
+GASOIL_SIN_STOCK = ("El gasoil no lo llevo como stock: solo anoto cada carga, como gasto. Preguntame cuándo se "
+                    "cargó o cuánto se cargó, por ejemplo «¿cuánto gasoil se cargó este año?».")
 
 
 @dataclass(frozen=True)
@@ -84,8 +110,132 @@ def _mm(valor) -> str:
     return f"{valor:.1f}".removesuffix(".0").replace(".", ",")
 
 
+_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades")}
+
+
+def _cantidad(stock, unidad: str) -> str:
+    """«120 l», «1 bolsa», «-5 kg»."""
+    uno, varias = _UNIDADES.get(unidad, (unidad, unidad))
+    return f"{fmt_numero(stock, 3)} {uno if stock == 1 else varias}"
+
+
+def _sufijo_negativo(stock) -> str:
+    """RB-32: el stock negativo se permite, pero se avisa que hay que revisarlo."""
+    return " Está en negativo: conviene revisarlo (puede faltar cargar una compra)." if stock < 0 else ""
+
+
+def _stock(conn: psycopg.Connection, dicho) -> tuple[str, dict]:
+    texto = " ".join(dicho.split()) if isinstance(dicho, str) else ""
+    detalle = {"consulta": "stock", "producto": texto or None}
+    if len(normalizar(texto)) < 2:
+        return NO_ENTENDI_PRODUCTO, detalle
+    if re.search(r"\b(gasoil|gas oil|combustible|nafta)\b", normalizar(texto)):
+        return GASOIL_SIN_STOCK, {**detalle, "resultado": "gasoil"}
+    propios = [e for e in buscar_productos(conn, texto) if e.producto_id is not None]
+    if not propios:
+        repuestos = _repuestos_que_coinciden(conn, texto)     # «cubiertas», «filtros»: también son productos
+        if repuestos:
+            return _lista_repuestos(repuestos, f"los repuestos que coinciden con «{texto}»", detalle)
+        return f"No encontré «{texto}» entre tus productos.", {**detalle, "resultado": "sin_producto"}
+    stocks = {e.producto_id: s for e, s in listar_productos(conn)}
+    exactos = [e for e in propios if e.similitud >= 1]
+    if len(propios) == 1 or len(exactos) == 1:
+        e = exactos[0] if exactos else propios[0]
+        s = stocks[e.producto_id]
+        nombre = con_equivalencia({"producto_dicho": texto}, e.nombre)
+        return (f"Stock de {nombre}: {_cantidad(s, e.unidad)}." + _sufijo_negativo(s),
+                {**detalle, "resultado": "uno", "producto_id": str(e.producto_id), "stock": str(s)})
+    lineas = [f"- {con_equivalencia({'producto_dicho': texto}, e.nombre)}: {_cantidad(stocks[e.producto_id], e.unidad)}"
+              + (" (en negativo, revisalo)" if stocks[e.producto_id] < 0 else "") for e in propios[:RESULTADOS]]
+    return (f"Tengo varios parecidos a «{texto}»:\n" + "\n".join(lineas) + 
+            f"\nSi querés uno solo, decime el nombre completo, por ejemplo «{propios[0].nombre}».",
+            {**detalle, "resultado": "varios", "productos": [str(e.producto_id) for e in propios[:RESULTADOS]]})
+
+
+def _repuestos_que_coinciden(conn: psycopg.Connection, dicho) -> list:
+    """Repuestos cuyo nombre, tipo, modelo o rodado nombran todas las palabras dichas («filtros del john deere»);
+    sin texto, todos. Las palabras sueltas de relleno no cuentan."""
+    palabras = [p for p in normalizar(dicho if isinstance(dicho, str) else "").split()
+                if p not in {"de", "del", "la", "el", "los", "las", "para", "un", "una", "mi", "mis", "que", "hay"}]
+    todos = listar_repuestos(conn)
+    if not palabras:
+        return todos
+    def coincide(r) -> bool:
+        pajar = normalizar(f"{r.nombre} {r.tipo_repuesto} {r.modelo} {r.rodado or ''}")
+        return all(p in pajar or p.removesuffix("es") in pajar or p.removesuffix("s") in pajar for p in palabras)
+    return [r for r in todos if coincide(r)]
+
+
+def _lista_repuestos(repuestos: list, que: str, detalle: dict) -> tuple[str, dict]:
+    lineas = [f"- {r.nombre} ({r.modelo}{', ' + r.rodado if r.rodado else ''}): {_cantidad(r.stock, 'unidad')}"
+              + (" (en negativo, revisalo)" if r.stock < 0 else "") for r in repuestos[:MAX_REPUESTOS]]
+    mas = len(repuestos) - MAX_REPUESTOS
+    texto = f"Stock de {que}:\n" + "\n".join(lineas) + (f"\nY {mas} más en el panel." if mas > 0 else "")
+    return texto, {**detalle, "resultado": "repuestos", "repuestos": [str(r.producto_id) for r in repuestos]}
+
+
+def _repuestos(conn: psycopg.Connection, dicho) -> tuple[str, dict]:
+    texto = " ".join(dicho.split()) if isinstance(dicho, str) else ""
+    detalle = {"consulta": "repuestos", "producto": texto or None}
+    encontrados = _repuestos_que_coinciden(conn, texto)
+    if not encontrados:
+        return (f"No tengo repuestos cargados para «{texto}»." if texto else "No tenés repuestos cargados.",
+                {**detalle, "resultado": "sin_repuestos"})
+    return _lista_repuestos(encontrados, f"repuestos para «{texto}»" if texto else "tus repuestos", detalle)
+
+
+def _gasoil(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tuple[str, dict]:
+    """Cuándo y cuánto gasoil se cargó. Sin período, el último año (para «¿cuándo se cargó?»)."""
+    if eleccion.get("periodo") is None:
+        periodo = Periodo(referencia - timedelta(days=364), referencia, "en el último año")
+    else:
+        periodo = resolver_periodo(eleccion, referencia)
+        if periodo is None:
+            return NO_ENTENDI_PERIODO, {"consulta": "gasoil", "periodo": None}
+    cargas = listar_combustible(conn, periodo.desde, periodo.hasta)
+    if periodo.desde.year != periodo.hasta.year:         # «del 4/12 al 3/12» no se entiende sin el año
+        rango = f"del {_fmt(periodo.desde)}/{periodo.desde.year} al {_fmt(periodo.hasta)}/{periodo.hasta.year}"
+    else:
+        rango = (f"del {_fmt(periodo.desde)} al {_fmt(periodo.hasta)}" if periodo.desde != periodo.hasta
+                 else f"el {_fmt(periodo.desde)}")
+    litros = sum(c.litros for c in cargas)
+    detalle = {"consulta": "gasoil", "desde": periodo.desde.isoformat(), "hasta": periodo.hasta.isoformat(),
+               "litros": str(litros), "cargas": len(cargas)}
+    if not cargas:
+        return f"No hay cargas de gasoil {periodo.nombre} ({rango}).", detalle
+    n = "1 carga" if len(cargas) == 1 else f"{len(cargas)} cargas"
+    texto = f"Gasoil {periodo.nombre} ({rango}): {fmt_numero(litros)} l en {n}"
+    if len(cargas) > 1:
+        recientes = cargas[:MAX_CARGAS_GASOIL]
+        texto += ": " + ", ".join(f"{_fmt(c.fecha)} {fmt_numero(c.litros)} l" for c in recientes)
+        texto += f" y {len(cargas) - len(recientes)} más" if len(cargas) > len(recientes) else ""
+    else:
+        texto += f", el {_fmt(cargas[0].fecha)}"
+    texto += "."
+    if ve_costos(conn):                                   # RB-18: el gasto, solo para quien ve costos
+        gasto = sum(c.total_usd for c in cargas)
+        texto += f" Gasto: {fmt_plata(gasto, 'USD')}."
+        detalle["total_usd"] = str(gasto)
+    return texto, detalle
+
+
 def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tuple[str, dict]:
     """Calcula y arma la respuesta. Devuelve el texto y el detalle para la traza del mensaje."""
+    if eleccion.get("consulta") == "stock":
+        return _stock(conn, eleccion.get("producto"))
+    if eleccion.get("consulta") == "historial":
+        periodo = None
+        if eleccion.get("periodo") is not None:
+            periodo = resolver_periodo(eleccion, referencia)
+            if periodo is None:
+                return NO_ENTENDI_PERIODO, {"consulta": "historial", "periodo": None}
+        return consulta_lote.responder(conn, eleccion, referencia, periodo)
+    if eleccion.get("consulta") == "gasoil":
+        return _gasoil(conn, eleccion, referencia)
+    if eleccion.get("consulta") == "gasto":
+        return consulta_gasto.responder(conn, eleccion, referencia)
+    if eleccion.get("consulta") == "repuestos":
+        return _repuestos(conn, eleccion.get("producto"))
     if eleccion.get("consulta") != "lluvia":
         return NO_DISPONIBLE, {"consulta": eleccion.get("consulta")}
     periodo = resolver_periodo(eleccion, referencia)
