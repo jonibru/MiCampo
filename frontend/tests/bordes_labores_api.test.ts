@@ -205,15 +205,19 @@ describe("permisos y aislamiento (RB-18)", () => {
     }
   });
 
-  it("encargado sin costos: ninguna respuesta de labores ni de productos trae claves de importes", async () => {
+  it("encargado sin costos: ninguna respuesta de labores ni de productos trae importes; de productos, solo el precio de referencia", async () => {
     const insumos = [{ producto_id: "pr-2", cantidad: "10", unidad: "kg" }, { catalogo_id: "cat-2", cantidad: "1", unidad: "l" }];
     const rev = await pedir(E, "/api/labores/revisar", { ...base, tipo: "pulverizacion_mosquito", insumos });
     const gu = await pedir(E, "/api/labores", { ...base, tipo: "pulverizacion_mosquito", insumos }, { "Idempotency-Key": "e1" });
     const li = await pedir(E, "/api/labores");
     const bu = await pedir(E, "/api/productos/buscar?texto=urea");
     const nu = await pedir(E, "/api/productos", { nombre: "Producto X", categoria: "otro", unidad: "l" });
-    for (const r of [rev, gu, li, bu, nu]) {
+    for (const r of [rev, gu, li]) {
       expect(claves(r.cuerpo).filter((k) => /costo|precio|importe|usd/i.test(k))).toEqual([]);
+    }
+    // El precio de referencia de cada producto sí lo ve (HU-08; decisión del 14/12/2026); ningún otro importe.
+    for (const r of [bu, nu]) {
+      expect(claves(r.cuerpo).filter((k) => /costo|precio|importe|usd/i.test(k) && k !== "precio_usd" && k !== "precio_pendiente")).toEqual([]);
     }
     for (const a of rev.cuerpo.avisos as string[]) expect(a).not.toMatch(/US\$|\d+[.,]\d{2}\b/);
   });

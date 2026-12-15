@@ -1,0 +1,38 @@
+import { useLocation } from "react-router-dom";
+
+// "Volver" lleva a la pantalla de donde se vino (critique del 14/12/2026, F7): el enlace que abre una pantalla guarda
+// su origen en el estado del router, y el origen guarda a su vez el suyo para no perder la cadena.
+
+export interface Origen {
+  a: string;
+  texto: string;
+  estado?: unknown;
+}
+
+const NOMBRE_PANTALLA: Record<string, string> = {
+  "/inicio": "Inicio",
+  "/historial": "Historial",
+  "/configurar": "Configurar",
+  "/campos": "Campos y lotes",
+  "/productos": "Productos",
+  "/valores": "Valores",
+  "/labores": "Labores",
+  "/lluvias": "Lluvias",
+};
+
+/** El "volver" de esta pantalla: de donde se vino o, si se entró directo, `porDefecto`. */
+export function useVolver(porDefecto: Origen): Origen {
+  const { state } = useLocation();
+  return (state as { de?: Origen } | null)?.de ?? porDefecto;
+}
+
+/** Para el `state` de un enlace o navegación que sale de esta pantalla. Sin nombre conocido, no guarda nada. */
+export function useOrigen(): (destino?: string) => { de: Origen } | unknown {
+  const { pathname, state } = useLocation();
+  return (destino) => {
+    // Ir a la misma pantalla (por ejemplo, "Cargar datos" en ella) conserva el origen que ya tenía.
+    if (destino === pathname) return state;
+    const texto = NOMBRE_PANTALLA[pathname];
+    return texto ? { de: { a: pathname, texto, estado: state } } : undefined;
+  };
+}

@@ -5,15 +5,17 @@ import type { DatosLluvia, Lluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
+import { useVolver } from "../ui/volver";
 import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/numeros";
 
 // Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09).
 
 export function Lluvias() {
   const [hoyAr, refrescarHoy] = useHoy();
+  const volver = useVolver({ a: "/historial", texto: "Historial" });
   return (
     <>
-      <Encabezado titulo="Lluvias" volver={{ a: "/historial", texto: "Historial" }} />
+      <Encabezado titulo="Lluvias" volver={volver} />
       <section className="hoja"><FormLluvia alGuardar={refrescarHoy} /></section>
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
     </>
@@ -24,7 +26,7 @@ export function Lluvias() {
  * El día de hoy en Argentina, que se mantiene al día si la pantalla queda abierta y pasa la medianoche: se revisa
  * cada minuto, al volver a la pestaña y cuando se pide (por ejemplo, después de guardar).
  */
-function useHoy(): [string, () => void] {
+export function useHoy(): [string, () => void] {
   const [valor, setValor] = useState(hoy);
   const refrescar = useCallback(() => setValor(hoy()), []);
   useEffect(() => {
@@ -193,11 +195,12 @@ const DIAS_SEMANA = ["lu", "ma", "mi", "ju", "vi", "sá", "do"];
 const DIAS_LARGOS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 
 /** Calendario del mes con los mm de cada día y, debajo, las cargas del mes o del día tocado (RF-35). */
-function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
+export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
   const mesActual = mesDe(hoyAr);
   const [mes, setMes] = useState(mesActual);
   const [dia, setDia] = useState<string | null>(null);
   const [aAnular, setAAnular] = useState<Lluvia | null>(null);
+  const [anulada, setAnulada] = useState<Lluvia | null>(null);
   const { desde, hasta } = limitesDelMes(mes);
   const consulta = useLluvias(desde, hasta);
 
@@ -209,6 +212,7 @@ function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
   function cambiarMes(meses: number) {
     setMes(sumarMeses(mes, meses));
     setDia(null);
+    setAnulada(null);
   }
 
   const visibles = (consulta.data?.lluvias ?? []).filter((l) => dia === null || l.fecha === dia);
@@ -269,6 +273,8 @@ function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
             </div>
           )}
 
+          {anulada && <AvisoLluviaAnulada lluvia={anulada} />}
+
           {visibles.length === 0 ? (
             <p className="vacio">{dia === null ? "No hay lluvias cargadas este mes." : "No hay lluvias cargadas ese día."}</p>
           ) : (
@@ -291,12 +297,24 @@ function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
           )}
         </>
       )}
-      {aAnular && <DialogoAnular lluvia={aAnular} alCerrar={() => setAAnular(null)} />}
+      {aAnular && <DialogoAnular lluvia={aAnular} alCerrar={() => setAAnular(null)} alAnular={() => setAnulada(aAnular)} />}
     </section>
   );
 }
 
-function DialogoAnular({ lluvia, alCerrar }: { lluvia: Lluvia; alCerrar: () => void }) {
+/** La fila anulada desaparece de la lista: sin este aviso no se sabe si se anuló (critique del 14/12/2026, F9). */
+export function AvisoLluviaAnulada({ lluvia }: { lluvia: Lluvia }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Puede quedar fuera de la vista si se anuló desde abajo de la lista.
+  useEffect(() => ref.current?.scrollIntoView?.({ block: "nearest" }), [lluvia]);
+  return (
+    <div ref={ref}>
+      <Aviso tipo="ok">Listo: anulaste los {formatearMm(lluvia.mm)} mm del {fechaCorta(lluvia.fecha)}.</Aviso>
+    </div>
+  );
+}
+
+export function DialogoAnular({ lluvia, alCerrar, alAnular }: { lluvia: Lluvia; alCerrar: () => void; alAnular?: () => void }) {
   const [motivo, setMotivo] = useState("");
   const anular = useAnularLluvia();
   const enCurso = useRef(false);
@@ -307,6 +325,7 @@ function DialogoAnular({ lluvia, alCerrar }: { lluvia: Lluvia; alCerrar: () => v
     try {
       // Un motivo en blanco va nulo, nunca vacío.
       await anular.mutateAsync({ id: lluvia.id, motivo: motivo.trim() || null });
+      alAnular?.();
       alCerrar();
     } catch {
       /* el error se muestra abajo */

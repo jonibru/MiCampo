@@ -53,7 +53,7 @@ describe("Cargar datos → Labor", () => {
   });
 
   it("al volver con Atrás a la lista de Labores, no abre el formulario", async () => {
-    const { usuario, atras } = abrirConHistoria("dueno", "/inicio");
+    const { usuario, atras } = abrirConHistoria("dueno", "/labores");
     await elegir(usuario, /^Labor/);
     await screen.findByRole("form", { name: "Cargar labor" });
     await usuario.click(screen.getByRole("link", { name: "Labores" }));
@@ -143,11 +143,11 @@ describe("barra de abajo: aria-current", () => {
 });
 
 describe("permisos (RB-18)", () => {
-  it("el encargado ve en Configurar solo lo que ya veía (Campos y Valores), sin gestión nueva", async () => {
+  it("el encargado ve en Configurar Campos, Productos (solo el stock) y Valores, sin gestión nueva ni importes", async () => {
     abrir("encargado", "/configurar");
     await screen.findByText("Pedro Gómez");
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion")).map((l) => l.getAttribute("href"));
-    expect(opciones).toEqual(["/campos", "/valores"]);
+    expect(opciones).toEqual(["/campos", "/productos", "/valores"]);
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
   });
 
@@ -170,7 +170,7 @@ describe("permisos (RB-18)", () => {
   it("Inicio e Historial no muestran montos al encargado", async () => {
     for (const ruta of ["/inicio", "/historial"]) {
       const { unmount } = abrir("encargado", ruta);
-      await screen.findByRole("link", { name: /^Labores/ });
+      await screen.findByRole(ruta === "/inicio" ? "link" : "button", { name: ruta === "/inicio" ? /^Labores/ : /^Pulverización con mosquito/ });
       expect(screen.queryByText(/US\$|\$/)).not.toBeInTheDocument();
       unmount();
     }

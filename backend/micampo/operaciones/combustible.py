@@ -106,6 +106,26 @@ def obtener_combustible(conn: psycopg.Connection, combustible_id: UUID) -> Combu
     return CombustibleCargado(*fila)
 
 
+@dataclass(frozen=True)
+class PrecioGasoil:
+    precio_litro: Decimal       # en la moneda de esa carga; si se cargó el total, total / litros
+    moneda: str
+    fecha: date                 # de la carga de donde sale
+
+
+def precio_referencia_gasoil(conn: psycopg.Connection) -> PrecioGasoil | None:
+    """El precio de referencia del gasoil: el último precio por litro cargado, sin anular (decisión del 13/12/2026).
+
+    Mismo orden que el precio de referencia de los productos: por la fecha de la compra y, el mismo día, lo último
+    cargado. None si todavía no hay ninguna carga de gasoil.
+    """
+    fila = conn.execute(
+        "select coalesce(precio_litro, round(total / litros, 4)), moneda, fecha from combustible "
+        "where establecimiento_id = app.establecimiento_id() and anulada_en is null "
+        "order by fecha desc, creado_en desc limit 1").fetchone()
+    return PrecioGasoil(*fila) if fila else None
+
+
 def anular_combustible(conn: psycopg.Connection, combustible_id: UUID, motivo: str | None = None) -> None:
     """Anula una carga (RN-09): no se borra, queda marcada con quién, cuándo y por qué. El encargado, solo las suyas."""
     try:

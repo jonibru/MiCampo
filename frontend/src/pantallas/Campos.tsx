@@ -7,6 +7,7 @@ import { useCerrarLote } from "../api/labores";
 import type { Campo, DatosLote, Lote } from "../api/tipos";
 import { useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
+import { surcoDe } from "../ui/surco";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 
@@ -30,11 +31,11 @@ export function Campos() {
     <>
       <Encabezado titulo="Campos y lotes" volver={{ a: "/configurar", texto: "Configurar" }} />
       {esDueno && (
-        <div className="opciones" style={{ marginBottom: "var(--espacio)" }}>
-          <button type="button" className="boton boton--principal" style={{ width: "auto", flex: 1 }} onClick={() => setAbierto({ tipo: "campo-nuevo" })}>
+        <div className="acciones-pantalla">
+          <button type="button" className="boton boton--principal" onClick={() => setAbierto({ tipo: "campo-nuevo" })}>
             Nuevo campo
           </button>
-          <button type="button" className="boton" aria-pressed={archivados} onClick={() => setArchivados(!archivados)}>
+          <button type="button" className="boton boton--chico" aria-pressed={archivados} onClick={() => setArchivados(!archivados)}>
             {archivados ? "Ocultar archivados" : "Ver archivados"}
           </button>
         </div>
@@ -64,9 +65,9 @@ export function Campos() {
 function TarjetaCampo({ campo, esDueno, abrir }: { campo: Campo; esDueno: boolean; abrir: (a: Abierto) => void }) {
   const desarchivar = useArchivarCampo();
   return (
-    <section className="tarjeta" aria-label={`Campo ${campo.nombre}`}>
-      <div className="lista__item" style={{ borderBottom: 0, paddingTop: 0 }}>
-        <h2 style={{ margin: 0 }}>
+    <section className={`hoja${campo.archivado ? " hoja--apagada" : ""}`} aria-label={`Campo ${campo.nombre}`}>
+      <div className="hoja__cabeza">
+        <h2 className="hoja__titulo">
           {campo.nombre} {campo.archivado && <span className="etiqueta">Archivado</span>}
         </h2>
         {esDueno && (
@@ -81,37 +82,38 @@ function TarjetaCampo({ campo, esDueno, abrir }: { campo: Campo; esDueno: boolea
       ) : (
         <ul className="lista" aria-label={`Lotes de ${campo.nombre}`}>
           {campo.lotes.map((l) => (
-            <li key={l.id} className="lista__item">
-              <div>
+            <li key={l.id} className="lista__item lote">
+              <span className={`surco surco--${surcoDe(l)}`} aria-hidden="true" />
+              <div className="lote__cuerpo">
                 <div className="lista__principal">{l.nombre}</div>
                 <div className="lista__secundario">
                   {formatearSinCeros(l.ha_limpias)} ha limpias
                   {l.ha_monte !== "0.00" && ` · ${formatearSinCeros(l.ha_monte)} ha de monte`}
                 </div>
                 <div className="lista__secundario">{l.ciclo ? (l.ciclo.estado === "abierto" ? `Ciclo: ${l.ciclo.nombre}` : "En preparación") : "Sin ciclo"}</div>
+                {!campo.archivado && (l.ciclo || esDueno) && (
+                  <div className="opciones lote__acciones">
+                    {l.ciclo && (
+                      // Dueño o encargado avisan que terminó la cosecha (RF-34); solo el dueño reabre.
+                      <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "cerrar", lote: l })} aria-label={`Cerrar lote ${l.nombre}`}>
+                        Cerrar lote
+                      </button>
+                    )}
+                    {esDueno && (
+                      <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "lote", campo, lote: l })} aria-label={`Editar lote ${l.nombre}`}>
+                        Editar
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-              {!campo.archivado && (
-                <div className="opciones">
-                  {l.ciclo && (
-                    // Dueño o encargado avisan que terminó la cosecha (RF-34); solo el dueño reabre.
-                    <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "cerrar", lote: l })} aria-label={`Cerrar lote ${l.nombre}`}>
-                      Cerrar lote
-                    </button>
-                  )}
-                  {esDueno && (
-                    <button type="button" className="boton boton--chico" onClick={() => abrir({ tipo: "lote", campo, lote: l })} aria-label={`Editar lote ${l.nombre}`}>
-                      Editar
-                    </button>
-                  )}
-                </div>
-              )}
             </li>
           ))}
         </ul>
       )}
 
       {esDueno && !campo.archivado && (
-        <button type="button" className="boton" style={{ width: "100%", marginTop: "0.5rem" }} onClick={() => abrir({ tipo: "lote", campo, lote: null })}>
+        <button type="button" className="boton boton--ancho" style={{ marginTop: "0.5rem" }} onClick={() => abrir({ tipo: "lote", campo, lote: null })}>
           Agregar lote a {campo.nombre}
         </button>
       )}

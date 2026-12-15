@@ -6,6 +6,11 @@ cargar_combustible); acá se arma el borrador y se pregunta lo que falta.
 Datos del borrador: {"fecha", "fecha_dicha", "litros", "precio_litro", "total", "moneda"}; importes como texto y
 moneda "ARS", "USD" o None (pesos, como en el panel). Va el precio por litro o el total, uno de los dos.
 
+Sin precio, se valúa al precio de referencia del gasoil, el último por litro cargado (decisión del 13/12/2026): la
+revisión lo completa en el borrador con "precio_referencia" (la fecha de la carga de donde sale), así queda fijo
+hasta el Sí. Solo si no hay ninguna carga anterior se pregunta el precio. Quien ve costos ve ese precio para
+corregirlo; al encargado sin costos no se le muestra el número, porque no lo dijo él (RB-18).
+
 Antes del Sí la carga se hace de verdad en un punto de guardado y se deshace, como la revisión de la labor: así un
 error de la base (todavía no hay tipo de cambio) aparece antes de confirmar, y quien ve costos ve el total en US$.
 Al encargado sin costos se le repite solo lo que dijo, nunca lo calculado (RB-18; decisión del 6/12/2026).
@@ -17,12 +22,12 @@ from uuid import UUID
 import psycopg
 
 from micampo.bot.cargas import Revision
-from micampo.bot.cargas.comun import a_texto, fmt_numero, fmt_plata, numero_suelto
+from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
 from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones.combustible import (anular_combustible, cargar_combustible, obtener_combustible,
-                                             preparar_combustible)
+                                             precio_referencia_gasoil, preparar_combustible)
 from micampo.operaciones.comun import ve_costos
 
 _LITROS = r"\b(?:son|fueron|trajeron|cargaron|litros?|lts?|l|de|gasoil|gasoleo)\b"
@@ -57,12 +62,18 @@ class Combustible:
         nuevos = dict(datos)
         if extraido.get("litros") is not None:
             nuevos["litros"] = a_texto(extraido["litros"])
-        # Un precio nuevo reemplaza al anterior, sea por litro o total.
-        if extraido.get("precio_litro") is not None:
-            nuevos["precio_litro"], nuevos["total"] = a_texto(extraido["precio_litro"]), None
-        elif extraido.get("total") is not None:
-            nuevos["precio_litro"], nuevos["total"] = None, a_texto(extraido["total"])
-        if _moneda(extraido.get("moneda")):
+        # Un precio nuevo reemplaza al anterior, sea por litro o total. El mismo precio que ya estaba (el modelo
+        # puede repetir el del borrador) no cuenta como dicho: el de referencia sigue siéndolo.
+        precio, total = a_texto(extraido.get("precio_litro")), a_texto(extraido.get("total"))
+        if precio is not None and a_decimal(precio) != a_decimal(datos.get("precio_litro")):
+            nuevos["precio_litro"], nuevos["total"] = precio, None
+        elif precio is None and total is not None and a_decimal(total) != a_decimal(datos.get("total")):
+            nuevos["precio_litro"], nuevos["total"] = None, total
+        if (nuevos.get("precio_litro"), nuevos.get("total")) != (datos.get("precio_litro"), datos.get("total")) \
+                and nuevos.pop("precio_referencia", None):
+            # La moneda era la del precio de referencia: el precio dicho va en la que diga, o en pesos.
+            nuevos["moneda"] = _moneda(extraido.get("moneda"))
+        elif _moneda(extraido.get("moneda")) and not nuevos.get("precio_referencia"):
             nuevos["moneda"] = extraido["moneda"]
         if extraido.get("fecha_dicha"):
             fecha = resolver_fecha(extraido["fecha_dicha"], referencia)
@@ -86,10 +97,12 @@ class Combustible:
                 return None
             t = normalizar(texto)
             moneda = "USD" if re.search(r"\b(dolares|dolar|usd|us|u s)\b", t) or "US$" in texto else (
-                "ARS" if re.search(r"\bpesos?\b", t) else datos.get("moneda"))
+                "ARS" if re.search(r"\bpesos?\b", t) else None if datos.get("precio_referencia") else datos.get("moneda"))
             total = re.search(r"\b(total|en total)\b", t) is not None
-            return {**datos, "precio_litro": None if total else a_texto(n), "total": a_texto(n) if total else None,
-                    "moneda": moneda}
+            nuevos = {**datos, "precio_litro": None if total else a_texto(n), "total": a_texto(n) if total else None,
+                      "moneda": moneda}
+            nuevos.pop("precio_referencia", None)
+            return nuevos
         return None
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
@@ -99,7 +112,12 @@ class Combustible:
         if datos.get("litros") is None:
             return Revision(falta="litros")
         if datos.get("precio_litro") is None and datos.get("total") is None:
-            return Revision(falta="precio")
+            referencia = precio_referencia_gasoil(conn)
+            if referencia is None:
+                return Revision(falta="precio")
+            # Queda en el borrador: lo que se confirma es lo que se carga, aunque después entre otra compra.
+            datos.update(precio_litro=a_texto(referencia.precio_litro), total=None, moneda=referencia.moneda,
+                         precio_referencia=referencia.fecha.isoformat())
         try:
             preparado = self._preparar(datos, hoy)
             # Lo que pasaría al guardar, sin guardar: se carga en un punto de guardado y se deshace.
@@ -112,7 +130,13 @@ class Combustible:
             return Revision(falta=_CAMPO_DEL_ERROR.get(e.campo, "precio"), error=str(e))
         cargado = resultado[0]
         detalle = []
-        if ve_costos(conn):                       # RB-18: lo calculado, solo para quien ve costos
+        costos = ve_costos(conn)
+        if datos.get("precio_referencia"):
+            fecha = formatear_fecha(date.fromisoformat(datos["precio_referencia"]))
+            # RB-18: el número no lo dijo el encargado; solo quien ve costos lo ve, para corregirlo.
+            detalle.append(f"Precio: {fmt_plata(datos['precio_litro'], datos['moneda'])} el litro, el último "
+                           f"cargado (del {fecha})." if costos else "Precio: el último que se cargó.")
+        if costos:                                # RB-18: lo calculado, solo para quien ve costos
             en_usd = f"US$ {fmt_numero(cargado.total_usd)}"
             if datos.get("precio_litro") is not None:
                 total = fmt_plata(cargado.importe_total, cargado.moneda)
@@ -132,7 +156,8 @@ class Combustible:
         return f"{revision.error} {texto}" if revision.error else texto
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
-        lineas = [f"Gasoil: {self.resumen(datos)}.", self._precio(datos) + "."] + revision.detalle + revision.avisos
+        precio = [] if datos.get("precio_referencia") else [self._precio(datos) + "."]   # ya va en el detalle
+        lineas = [f"Gasoil: {self.resumen(datos)}."] + precio + revision.detalle + revision.avisos
         return "\n".join(lineas + ["¿La cargo?"])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:

@@ -323,7 +323,7 @@ Busca en los productos del establecimiento y en el catálogo, por nombre o alias
 - `origen`: `propio` (ya está en el establecimiento: trae `producto_id`) o `catalogo` (todavía no: `producto_id` es `null`).
 - `nombre`: el nombre visible de `buscar_productos` (con concentración y, si hace falta, formulación).
 - `cultivo`, `kg_por_bolsa`, `semillas_por_bolsa`: solo semillas; el panel los usa para ofrecer kg/ha, bolsas/ha o semillas/ha y para avisar que la semilla va en una siembra de su cultivo (RN-13, RN-36). **Hoy `buscar_productos` no los devuelve: ver "Para back".**
-- `precio_usd` y `precio_pendiente`: se omiten si `visibilidad` es `sin_costos` (RB-18, RB-26).
+- `precio_usd` y `precio_pendiente`: van para todos, también para el encargado sin costos (HU-08; decisión del 14/12/2026). Son el precio de referencia por unidad, no un costo: los costos totales siguen ocultos (RB-18). **Para back:** hoy se omiten si `visibilidad` es `sin_costos`.
 - No devuelve repuestos cuando lo pide el formulario de labores (`categoria` ausente excluye `repuesto`; RN-36).
 
 ### `POST /api/productos` · propuesto
@@ -356,7 +356,7 @@ Un producto **del catálogo** no se agrega aparte: la labor lo manda con `catalo
 
 ### `GET /api/productos` · implementado (13/12/2026)
 
-Los productos del establecimiento, por categoría y nombre, para la pantalla de precios: `{ "productos": [ ... ] }`. Cada uno con los campos de `buscar` más `stock` (texto). `precio_usd` es el **precio de referencia**; `precio_usd` y `precio_pendiente` no vienen para quien no ve costos (RB-18).
+Los productos del establecimiento, por categoría y nombre, para la pantalla de precios: `{ "productos": [ ... ] }`. Cada uno con los campos de `buscar` más `stock` (texto). `precio_usd` es el **precio de referencia**; `precio_usd` y `precio_pendiente` vienen para todos (decisión del 14/12/2026, ver "Para back"). Cambiarlo sigue siendo solo del dueño o del encargado con costos.
 
 ### `POST /api/productos/{id}/precio` · implementado (13/12/2026)
 
@@ -628,6 +628,8 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - Archivar campos: `campo` no tiene la marca. Hace falta una columna `archivado` (o `activo`), con permiso de actualización para el dueño, y que `listar` y los formularios la respeten.
 - `PATCH /api/lotes/{id}` con ha limpias: hoy `ciclo` no admite cambiar `ha_limpias` desde el backend. Hace falta una función en `app` que corrija las ha limpias del lote y las del ciclo abierto o en preparación en la misma transacción, validando contra las labores del ciclo.
 - RN-30: el dueño (o el encargado con costos) "puede cambiar el precio de su producto cuando quiera". Hoy solo existe `fijar_precio_pendiente`, para un precio pendiente; cambiar un precio ya fijado necesita una función nueva en la base. No entra en este contrato hasta que esté.
+
+- **El encargado ve el precio de referencia de los productos (decisión del 14/12/2026, HU-08):** `buscar` y `GET /api/productos` mandan `precio_usd` y `precio_pendiente` a todos, como ya pasa con los valores de referencia. Sigue oculto todo importe calculado: costos de labores, `precio_unitario_usd` y `costo_usd` del detalle, totales, márgenes (RB-18). Ponerlo o cambiarlo sigue siendo del dueño o del encargado con costos. Hoy `_completar` y `listar` en `backend/micampo/operaciones/productos.py` lo sacan si no ve costos; el bot sigue igual hasta que el equipo decida si lo dice.
 
 ## Decidido (4/12/2026)
 
