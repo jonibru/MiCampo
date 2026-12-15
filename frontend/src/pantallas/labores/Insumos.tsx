@@ -187,7 +187,7 @@ function ProductoNuevo({ nombreInicial, alCrear, alCancelar }: { nombreInicial: 
       )}
       {verCostos && (
         <div className="campo">
-          <label htmlFor="prod-precio">Precio en US$ (opcional)</label>
+          <label htmlFor="prod-precio">Precio en US$ por {({ l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" } as Record<string, string>)[unidad] ?? "unidad de medida"} (opcional)</label>
           <input id="prod-precio" className="campo__numero" inputMode="decimal" autoComplete="off" value={precio} onChange={(e) => setPrecio(e.target.value)} />
           <span className="suave">Si no lo sabés, queda pendiente para el dueño.</span>
           {error("precio_usd")}
