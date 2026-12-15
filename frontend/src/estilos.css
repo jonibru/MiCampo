@@ -441,3 +441,12 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   .menu__opcion:not(.menu__opcion--claro):hover { background: var(--verde-claro); box-shadow: inset 0 0 0 2px var(--verde), var(--sombra-hoja); }
   .menu__opcion.menu__opcion--claro:hover { background: #d3ead0; box-shadow: inset 0 0 0 2px var(--verde); }
 }
+
+/* Pasos de un formulario de carga: numerados y con una franja al costado, para distinguirlos de lo que solo informa */
+.pasos { counter-reset: paso; }
+.hoja--paso { border-left: 0.5rem solid var(--verde); }
+.paso::before {
+  counter-increment: paso; content: counter(paso);
+  display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; margin-right: 0.625rem;
+  border-radius: 50%; background: var(--verde); color: var(--blanco); font-size: 1rem; font-weight: 800; vertical-align: 0.1em;
+}

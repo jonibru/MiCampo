@@ -122,10 +122,6 @@ export function handlersLabores(obtener: () => EstadoSim) {
     const descripcion = esTexto(c.descripcion) && c.descripcion.trim() ? c.descripcion.trim() : null;
     if (tipo.codigo === "otra" && !descripcion) return invalido('Una labor "otra" lleva una descripción de lo que se hizo.', "descripcion");
     if (tipo.costeo === "por_ha" && !contratado && costoReal) return invalido("El costo real del servicio se carga solo si la labor fue contratada.", "costo_real");
-    if (tipo.equipo && !contratado && !estado.equipos.includes(tipo.equipo)) {
-      const nombre = tipo.equipo === "avion" ? "avión" : tipo.equipo;
-      return invalido(`El establecimiento no tiene ${nombre} propio: ¿la pulverización fue contratada?`, "tipo", "equipo_no_propio");
-    }
     if (tipo.costeo === "por_ha" && (personal || temp)) return invalido('Solo una carpida o una labor "otra" se hace con personal propio o temporales.', "temporales");
     if (costoReal && temp) return invalido("Va el costo o los temporales, no los dos.", "temporales");
     if (personal && (costoReal || temp)) return invalido("La labor la hizo personal propio: no lleva temporales ni costo.", "personal_propio");

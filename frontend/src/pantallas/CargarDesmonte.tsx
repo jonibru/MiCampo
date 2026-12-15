@@ -5,7 +5,7 @@ import { useCargarDesmonte, useRevisarDesmonte } from "../api/desmontes";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosDesmonte, Desmonte, Moneda } from "../api/tipos";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
-import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
+import { Aviso, Cargando, Encabezado, useIrAlError, useUnaVez } from "../ui/comunes";
 import { useOrigen, useVolver } from "../ui/volver";
 import { hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, normalizarNumero } from "../util/numeros";
@@ -67,6 +67,7 @@ function FormDesmonte({ alGuardar }: { alGuardar: (d: Desmonte) => void }) {
   const [moneda, setMoneda] = useState<Moneda>("USD");
   useMarcarCarga("desmonte", haTexto.trim() !== "" || importe.trim() !== "");
   const [errores, setErrores] = useState<Errores>({});
+  useIrAlError(errores);
   const revisar = useRevisarDesmonte();
   const cargar = useCargarDesmonte();
   const ocupado = revisar.isPending || cargar.isPending;
