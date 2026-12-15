@@ -31,7 +31,7 @@ describe("entrar", () => {
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
 
-    expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
     await usuario.click(screen.getByRole("link", { name: "Más" }));
     const cuenta = await screen.findByRole("region", { name: "Mi cuenta" });
     expect(within(cuenta).getByText("Pedro Gómez")).toBeInTheDocument();

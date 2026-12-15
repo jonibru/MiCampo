@@ -209,7 +209,7 @@ describe("compras por rol (RB-18)", () => {
   });
 
   it("la compra aparece en el menú Cargar", async () => {
-    const { usuario } = abrir("encargado", "/");
+    const { usuario } = abrir("encargado", "/inicio");
     await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
     await usuario.click(screen.getByRole("button", { name: /^Compra/ }));
     expect(await screen.findByRole("form", { name: "Cargar compra" })).toBeInTheDocument();

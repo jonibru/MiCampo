@@ -187,3 +187,8 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 - Consultas del bot más allá de la lluvia (RB-17): ver "Siguientes tareas".
 - Seguridad: token y clave expuestos en el chat, no se rotan por ahora (decisión del equipo).
 - Alta de los clientes del piloto (hasta 5): por SQL, con las funciones `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
+
+## Temporales: a repensar
+
+- **16/12/2026:** se sacó del panel el "Pago por día de temporales" de Valores de referencia. Idea a estudiar: trabajar solo con la carpida manual y el costo de esa labor, sin modelar a los empleados temporales (personas, días, pago por día).
+- **Hecho solo en el front.** Siguen igual el backend (`pago_dia_temporal` en valores de referencia, `temporales` en la labor), la base, el bot y el formulario de labor (carpida con "Temporales"). Cuando se decida, hay que cambiar todo junto y actualizar el documento de diseño.

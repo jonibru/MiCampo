@@ -48,6 +48,21 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos que compraste", icono: "producto" },
 ];
 
+/** Pantallas donde "Cargar" no va: la configuración y lo que se consulta desde Más. */
+const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/equipos", "/compras", "/gastos"];
+
+/** Verdadero cuando la pantalla ya bajó un poco: ahí "Cargar" se achica a un "+". */
+function useBajando() {
+  const [bajando, setBajando] = useState(false);
+  useEffect(() => {
+    const mirar = () => setBajando(window.scrollY > 40);
+    mirar();
+    window.addEventListener("scroll", mirar, { passive: true });
+    return () => window.removeEventListener("scroll", mirar);
+  }, []);
+  return bajando;
+}
+
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
 const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "/compras/nueva"];
 
@@ -122,6 +137,9 @@ function Marco() {
   const pathname = useLocation().pathname.replace(/\/+$/, "").toLowerCase();
   const [cargando, setCargando] = useState(false);
   const enCarga = RUTAS_DE_CARGA.includes(pathname);
+  // "Cargar" solo donde tiene sentido: no mientras se carga algo, ni en Más y lo que cuelga de ahí, ni en un detalle.
+  const conCargar = !enCarga && !SIN_CARGAR.some((r) => pathname === r || pathname.startsWith(`${r}/`)) && pathname.split("/").length <= 2;
+  const compacto = useBajando();
   // Al cambiar de pantalla (por ejemplo, con el botón Atrás del celular) el menú de cargar no queda abierto.
   useEffect(() => setCargando(false), [pathname]);
 
@@ -132,10 +150,12 @@ function Marco() {
         {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
         <div key={pathname} className="pantalla-entra"><Outlet /></div>
       </main>
-      <button type="button" className="cargar" aria-label="Cargar datos" onClick={() => setCargando(true)}>
-        <Icono nombre="mas" />
-        <span aria-hidden="true">Cargar</span>
-      </button>
+      {conCargar && (
+        <button type="button" className={`cargar${compacto ? " cargar--compacto" : ""}`} aria-label="Cargar datos" onClick={() => setCargando(true)}>
+          <Icono nombre="mas" />
+          <span className="cargar__texto" aria-hidden="true">Cargar</span>
+        </button>
+      )}
       <nav className="barra" aria-label="Secciones">
         {SECCIONES.map((s) => {
           const activa = !enCarga && [s.ruta, ...s.tambien].some((r) => pathname === r || pathname.startsWith(`${r}/`));

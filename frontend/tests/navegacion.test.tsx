@@ -10,7 +10,7 @@ const marcadas = () => barra().getAllByRole("link").filter((l) => l.getAttribute
 describe("barra de abajo", () => {
   it("tiene Inicio, Lotes, Historial y Más, en ese orden, y entra a Inicio", async () => {
     abrir("dueno", "/");
-    expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
     expect(screen.queryByText(/^Hola/)).not.toBeInTheDocument();
     expect(barra().getAllByRole("link").map((l) => l.textContent)).toEqual(["Inicio", "Lotes", "Historial", "Más"]);
     expect(marcadas()).toEqual(["Inicio"]);
@@ -57,21 +57,48 @@ describe("barra de abajo", () => {
 
   it("una ruta desconocida lleva a Inicio", async () => {
     abrir("encargado", "/no-existe");
-    expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
   });
 });
 
 describe("Cargar", () => {
-  it("dice \"Cargar\" y no se achica al bajar", async () => {
+  it("dice \"Cargar\" arriba y al bajar queda como un +, sin perder su nombre", async () => {
     abrir("dueno", "/inicio");
     const boton = await screen.findByRole("button", { name: "Cargar datos" });
     expect(boton).toHaveTextContent("Cargar");
+    expect(boton).not.toHaveClass("cargar--compacto");
     act(() => {
       Object.defineProperty(window, "scrollY", { value: 300, configurable: true });
       window.dispatchEvent(new Event("scroll"));
     });
-    expect(boton).toHaveTextContent("Cargar");
-    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+    expect(boton).toHaveClass("cargar--compacto");
+    expect(screen.getByRole("button", { name: "Cargar datos" })).toBeInTheDocument();
+    act(() => {
+      Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(boton).not.toHaveClass("cargar--compacto");
+  });
+
+  it("no aparece mientras se carga algo, ni en Más y sus pantallas, ni en un detalle", async () => {
+    for (const ruta of ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "/mas", "/productos", "/valores", "/campos", "/equipos"]) {
+      const { unmount } = abrir("dueno", ruta);
+      await screen.findByRole("heading", { level: 1 });
+      expect(screen.queryByRole("button", { name: "Cargar datos" }), ruta).not.toBeInTheDocument();
+      unmount();
+    }
+    const { unmount } = abrir("dueno", "/labores/la-1");
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("button", { name: "Cargar datos" })).not.toBeInTheDocument();
+    unmount();
+  });
+
+  it("sí aparece en Inicio, Historial y las listas", async () => {
+    for (const ruta of ["/inicio", "/historial", "/labores", "/lotes"]) {
+      const { unmount } = abrir("dueno", ruta);
+      expect(await screen.findByRole("button", { name: "Cargar datos" }), ruta).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("ofrece Labor, Lluvia, Gasoil, Desmonte y Compra; Labor llega con el formulario abierto", async () => {
@@ -101,7 +128,7 @@ describe("Cargar", () => {
       const encabezado = (await screen.findByRole("heading", { name: formulario })).closest("header")!;
       expect(screen.getByRole("form", { name: formulario })).toBeInTheDocument();
       await usuario.click(within(encabezado).getByRole("link", { name: "Inicio" }));
-      expect(await screen.findByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
     }
   });
 
@@ -113,7 +140,7 @@ describe("Cargar", () => {
     await usuario.click(screen.getByRole("button", { name: "Cargar datos" }));
     await usuario.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "La Esperanza hoy" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
   });
 });
 

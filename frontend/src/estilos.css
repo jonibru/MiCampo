@@ -54,9 +54,9 @@
   --surco-girasol-claro: #f28a35;
 
   --fuente: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --letra: 1.125rem;         /* 18 px: base grande, se lee al sol */
-  --letra-chica: 1rem;       /* 16 px */
-  --letra-minima: 1rem;      /* 16 px: ningún texto más chico */
+  --letra: 1.0625rem;        /* 17 px: base grande, se lee al sol */
+  --letra-chica: 0.9375rem;  /* 15 px */
+  --letra-minima: 0.875rem;  /* 14 px: ningún texto más chico */
   --letra-grande: 1.5rem;
   --letra-titulo: 1.75rem;
   --toque: 3.25rem;          /* 52 px: alto mínimo de todo lo que se toca */
@@ -162,9 +162,14 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   position: fixed; right: 1.125rem; bottom: calc(var(--alto-barra) + 1rem + env(safe-area-inset-bottom)); z-index: 6;
   min-height: 3.25rem; min-width: 3.25rem; padding: 0 1rem; display: flex; align-items: center; justify-content: center; gap: 0.375rem;
   border: 3px solid var(--texto); border-radius: 2rem; background: var(--amarillo); color: var(--texto);
-  font: inherit; font-size: 1rem; font-weight: 800; white-space: nowrap; cursor: pointer;
+  font: inherit; font-size: 0.9375rem; font-weight: 800; white-space: nowrap; cursor: pointer;
 }
 .cargar { box-shadow: 0 4px 14px -4px rgb(4 20 11 / 0.45); transition: background-color 150ms ease-out, transform 120ms ease-out; }
+/* Al bajar se achica a un "+" para no tapar el contenido */
+.cargar__texto { display: inline-block; max-width: 5rem; overflow: hidden; transition: max-width 200ms var(--curva), opacity 150ms; }
+.cargar--compacto { padding: 0; }
+.cargar--compacto .cargar__texto { max-width: 0; opacity: 0; }
+.cargar--compacto { gap: 0; }
 .cargar:active { transform: translateY(1px) scale(0.98); background: var(--amarillo-oscuro); }
 
 /* Menús de opciones (Más, "¿Qué querés cargar?") */
@@ -219,6 +224,12 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 /* Detalle de una actividad: pares dato / valor */
 .datos { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0; }
 .datos dt { color: var(--texto-suave); }
+/* Detalle de una carga: cada dato en su renglón, nombre a la izquierda y valor a la derecha, sin líneas verticales */
+.tabla-datos { width: 100%; border-collapse: collapse; border: 0; }
+.tabla-datos th, .tabla-datos td { border: 0; padding: 0.3rem 0; vertical-align: top; font-size: var(--letra-chica); }
+.tabla-datos th { text-align: left; font-weight: 400; color: var(--texto-suave); padding-right: 1rem; white-space: nowrap; }
+.tabla-datos td { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tabla-datos tr + tr > * { border-top: 1px solid var(--borde); }
 .datos dd { margin: 0; font-weight: 700; text-align: right; }
 
 .tarjeta { background: var(--blanco); border: 2px solid var(--borde); border-radius: var(--radio); padding: var(--espacio); margin-bottom: var(--espacio); }
@@ -245,7 +256,7 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 
 /* Botones */
 .boton {
-  font: inherit; font-weight: 800; min-height: var(--toque); padding: 0 1.25rem; border-radius: var(--radio-boton);
+  font: inherit; font-size: 0.9375rem; font-weight: 800; min-height: var(--toque); padding: 0 1.25rem; border-radius: var(--radio-boton);
   border: 2px solid var(--verde); background: var(--blanco); color: var(--verde-oscuro); cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; text-align: center; text-decoration: none;
   line-height: 1.2; transition: background-color 150ms ease-out, border-color 150ms ease-out, transform 120ms ease-out;
@@ -259,7 +270,7 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 .boton--elegido { background: var(--verde); border-color: var(--verde); color: var(--blanco); }
 .boton--peligro { border-color: var(--rojo); color: var(--rojo); }
 .boton--peligro.boton--principal { background: var(--rojo); border-color: var(--rojo); color: var(--blanco); }
-.boton--chico { min-height: var(--toque); padding: 0 0.875rem; font-size: var(--letra-chica); }
+.boton--chico { min-height: var(--toque); padding: 0 0.875rem; font-size: 0.875rem; }
 .boton:disabled { opacity: 0.55; cursor: default; }
 .boton--principal:active:not(:disabled) { background: var(--amarillo-oscuro); }
 .boton--elegido:active:not(:disabled) { background: var(--verde-oscuro); }
@@ -308,14 +319,15 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 
 /* Calendario de lluvias: celdas grandes para el dedo; verde = llovió, borde amarillo = hoy */
 .calendario__encabezado { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
-.calendario__encabezado .boton { min-width: var(--toque); font-size: var(--letra-grande); }
+.calendario__encabezado .boton { min-width: var(--toque); font-size: var(--letra-grande); border-radius: 0.375rem; }
+.hoja--plegable { border-radius: 0.5rem; }
 .calendario__mes { margin: 0; text-transform: capitalize; }
 .calendario { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; margin-bottom: var(--espacio); }
 .calendario th { font-size: var(--letra-minima); color: var(--texto-suave); font-weight: 600; padding-bottom: 0.25rem; }
 .calendario td { padding: 0; }
 .calendario__dia {
   width: 100%; min-height: 3.25rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  border: 2px solid transparent; border-radius: 0.625rem; background: var(--blanco); color: var(--texto); font: inherit; padding: 0.125rem; cursor: pointer;
+  border: 2px solid transparent; border-radius: 0.25rem; background: var(--blanco); color: var(--texto); font: inherit; padding: 0.125rem; cursor: pointer;
 }
 .calendario__dia:disabled { color: var(--borde); cursor: default; }
 .calendario__dia--lluvia { background: var(--verde-claro); border-color: var(--verde); }
@@ -420,35 +432,39 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 }
 
 /* Inicio: barras de ha por cultivo y de lluvia por mes. */
-.barras { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-end; gap: 0.625rem; }
+.barras { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-end; gap: 0.5rem; }
 .barras li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
-.barras__valor { font-weight: 800; }
-.barras__caja { display: flex; align-items: flex-end; width: 100%; height: 7.5rem; }
-.barras__barra { display: block; width: 100%; min-height: 3px; border-radius: 0.75rem 0.75rem 0.25rem 0.25rem; background: var(--surco-soja); transform-origin: bottom; animation: crecer 600ms var(--curva) backwards; }
-/* Las barras de cultivo llevan surcos como los lotes (no un color liso) y una luz suave arriba; la preparación, tierra con terrones */
-.barras__barra--soja, .barras__barra--maiz, .barras__barra--trigo, .barras__barra--sorgo, .barras__barra--algodon, .barras__barra--girasol, .barras__barra--preparacion {
-  box-shadow: inset 0 0.75rem 0.75rem -0.5rem rgb(255 255 255 / 0.28), inset 0 -0.5rem 0.5rem -0.375rem rgb(0 0 0 / 0.18);
-}
-.barras__barra--soja { background: repeating-linear-gradient(115deg, var(--surco-soja) 0 9px, var(--surco-soja-claro) 9px 14px); }
-.barras__barra--maiz { background: repeating-linear-gradient(115deg, var(--surco-maiz) 0 9px, var(--surco-maiz-claro) 9px 14px); }
-.barras__barra--trigo { background: repeating-linear-gradient(115deg, var(--surco-trigo) 0 9px, var(--surco-trigo-claro) 9px 14px); }
-.barras__barra--sorgo { background: repeating-linear-gradient(115deg, var(--surco-sorgo) 0 9px, var(--surco-sorgo-claro) 9px 14px); }
-.barras__barra--algodon { background: repeating-linear-gradient(115deg, var(--surco-algodon) 0 9px, var(--surco-algodon-claro) 9px 14px); }
-.barras__barra--girasol { background: repeating-linear-gradient(115deg, var(--surco-girasol) 0 9px, var(--surco-girasol-claro) 9px 14px); }
-.barras__barra--preparacion {
-  background: radial-gradient(circle at 30% 25%, rgb(255 255 255 / 0.22) 0 2px, transparent 3px) 0 0 / 14px 14px,
-              radial-gradient(circle at 75% 70%, rgb(0 0 0 / 0.2) 0 2.5px, transparent 3.5px) 0 0 / 17px 17px,
-              var(--surco-preparacion);
-}
+.barras__valor { font-weight: 800; font-size: var(--letra-chica); }
+.barras__caja { display: flex; align-items: flex-end; width: 100%; height: 5rem; margin: 0.25rem 0; }
+.barras__barra { display: block; width: 100%; min-height: 3px; border-radius: 0.5rem 0.5rem 0.2rem 0.2rem; background: var(--surco-soja); transform-origin: bottom; animation: crecer 600ms var(--curva) backwards; }
+/* Barras lisas, del color del cultivo (los surcos quedan para los lotes) */
+.barras__barra--soja { background: var(--surco-soja); }
+.barras__barra--maiz { background: var(--surco-maiz); }
+.barras__barra--trigo { background: var(--surco-trigo); }
+.barras__barra--sorgo { background: var(--surco-sorgo); }
+.barras__barra--algodon { background: var(--surco-algodon); }
+.barras__barra--girasol { background: var(--surco-girasol); }
+.barras__barra--preparacion { background: var(--surco-preparacion); }
 .barras__barra--lluvia { background: #3b7a8c; }
-.barras__emoji { margin-right: 0.25rem; }
-.barras__nombre { font-weight: 700; font-size: var(--letra-minima); overflow-wrap: anywhere; }
+.barras__emoji { display: block; line-height: 1.2; }
+/* Una palabra no se parte nunca en dos renglones: si no entra, la letra se achica con la pantalla */
+.barras__nombre { font-weight: 700; font-size: clamp(0.75rem, 3.4vw, var(--letra-minima)); overflow-wrap: normal; word-break: keep-all; hyphens: none; white-space: nowrap; }
 .barras__pie { font-size: var(--letra-minima); color: var(--texto-suave); }
 @keyframes crecer { from { transform: scaleY(0); } }
 @media (prefers-reduced-motion: reduce) { .barras__barra { animation: none; } }
 .inicio__ver { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); margin-top: 0.5rem; color: var(--verde-oscuro); font-weight: 700; }
-.inicio__revisar { margin: 0.25rem 0 0; padding-left: 1.25rem; }
-.inicio__revisar a { display: inline-flex; align-items: center; min-height: var(--toque); color: inherit; font-weight: 700; }
+/* "Para revisar": una caja casi cuadrada con solo el título; el detalle se abre en una pestaña flotante */
+.inicio__revisar-caja {
+  width: 100%; min-height: var(--toque); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  margin-bottom: 1.5rem; padding: 0 var(--espacio); border: 2px solid var(--amarillo); border-radius: 0.25rem;
+  background: var(--amarillo-claro); color: var(--texto); font: inherit; font-size: var(--letra); cursor: pointer; text-align: left;
+}
+.inicio__revisar-caja:active { background: var(--amarillo); }
+.inicio__total { margin: 0 0 0.5rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 600; }
+.inicio__revisar { list-style: none; margin: 0.5rem 0 1.5rem; padding: 0; border-top: 1px solid var(--borde); }
+.inicio__revisar a { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--toque); color: inherit; font-weight: 700; text-decoration: none; }
+.inicio__revisar li + li { border-top: 1px solid var(--borde); }
+.inicio__revisar svg { flex: none; color: var(--texto-suave); }
 .inicio__carga { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
 
 /* El resaltado queda mientras el puntero está encima: el color de base va debajo del degradé para que no parpadee. */

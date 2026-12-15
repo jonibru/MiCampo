@@ -45,13 +45,6 @@ describe("Cargar datos → Labor", () => {
     expect(await screen.findByRole("form", { name: "Cargar labor" }, { timeout: 500 })).toBeInTheDocument();
   });
 
-  it("estando en Labores con el formulario abierto, no lo pierde", async () => {
-    const { usuario } = abrir("dueno", "/labores/nueva");
-    await usuario.type(await screen.findByLabelText("Hectáreas trabajadas"), "12");
-    await elegir(usuario, /^Labor/);
-    expect(screen.getByLabelText("Hectáreas trabajadas")).toHaveValue("12");
-  });
-
   it("al volver con Atrás a la lista de Labores, no abre el formulario", async () => {
     const { usuario, atras } = abrirConHistoria("dueno", "/labores");
     await elegir(usuario, /^Labor/);
@@ -59,7 +52,7 @@ describe("Cargar datos → Labor", () => {
     await usuario.click(screen.getByRole("link", { name: "Labores" }));
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
     await usuario.click(barra().getByRole("link", { name: "Inicio" }));
-    await screen.findByRole("heading", { name: "La Esperanza hoy" });
+    await screen.findByRole("heading", { name: "La Esperanza HOY" });
     atras();
     await screen.findByRole("heading", { name: "Labores" });
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
@@ -75,20 +68,6 @@ describe("Cargar datos → Labor", () => {
 });
 
 describe("pérdida de lo escrito", () => {
-  it("una labor a medio cargar pregunta antes de descartarse al elegir Cargar datos → Lluvia", async () => {
-    const { usuario } = abrir("dueno", "/labores/nueva");
-    await usuario.type(await screen.findByLabelText("Hectáreas trabajadas"), "12");
-    await elegir(usuario, /^Lluvia/);
-    const pregunta = screen.getByRole("dialog", { name: "¿Descartar una labor sin guardar?" });
-    await usuario.click(within(pregunta).getByRole("button", { name: "Seguir con una labor" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Hectáreas trabajadas")).toHaveValue("12");
-
-    await elegir(usuario, /^Lluvia/);
-    await usuario.click(screen.getByRole("button", { name: "Descartar y cargar una lluvia" }));
-    expect(await screen.findByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
-  });
-
   it("unos milímetros sin guardar preguntan antes de ir a Labor; sin nada escrito no pregunta", async () => {
     const { usuario } = abrir("encargado", "/lluvias");
     await usuario.type(await screen.findByLabelText("Milímetros"), "15");
