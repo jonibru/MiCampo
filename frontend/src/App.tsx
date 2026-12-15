@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { GuardiaSalida } from "./ui/GuardiaSalida";
 import { ErrorApi } from "./api/cliente";
 import { Entrar } from "./pantallas/Entrar";
 import { Campos } from "./pantallas/Campos";
@@ -14,7 +15,7 @@ import { Productos } from "./pantallas/Productos";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
-import { ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
+import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
 
 /** Barra de abajo (RF-43). `tambien`: rutas que dependen de esa sección y la dejan marcada. */
@@ -30,7 +31,6 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
 ];
 
-const NOMBRE_CARGA: Record<TipoCarga, string> = { labor: "una labor", lluvia: "una lluvia" };
 
 export function App() {
   const { haySesion } = useSesion();
@@ -105,6 +105,7 @@ function Marco() {
         })}
       </nav>
       {cargando && <CargarDatos alCerrar={() => setCargando(false)} />}
+      <GuardiaSalida />
     </div>
     </ProveedorCargaEnCurso>
   );
