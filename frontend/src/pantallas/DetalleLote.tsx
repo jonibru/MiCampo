@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ErrorApi } from "../api/cliente";
-import { useHistorialLote } from "../api/lotes";
+import { useGastoLote, useHistorialLote } from "../api/lotes";
 import type { CargaDeLote } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
@@ -10,7 +10,7 @@ import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { surcoDe } from "../ui/surco";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
-import { formatearMm, formatearSinCeros } from "../util/numeros";
+import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { ha } from "./Desmontes";
 import { diaTitulo, ItemDesmonte, ItemLabor, ItemLluvia } from "./Historial";
 import { estadoDelLote } from "./Lotes";
@@ -64,10 +64,7 @@ export function DetalleLote() {
       </section>
 
       {verCostos && (
-        <section className="hoja" aria-label="Gasto del lote">
-          <h2 className="hoja__titulo">Gasto del lote</h2>
-          <p className="suave" style={{ margin: 0 }}>Acá va a aparecer cuánto se lleva gastado en este lote.</p>
-        </section>
+        <GastoDelLote id={lote.id} />
       )}
 
       <section className="hoja" aria-label="Historial del lote">
@@ -94,5 +91,66 @@ export function DetalleLote() {
         )}
       </section>
     </>
+  );
+}
+
+/** Cuánto se lleva gastado en el ciclo del lote (RN-10, RN-18). Solo para quien ve costos: el backend lo exige (RB-18). */
+function GastoDelLote({ id }: { id: string }) {
+  const consulta = useGastoLote(id, true);
+  const ciclo = consulta.data?.ciclos[0];
+  return (
+    <section className="hoja" aria-label="Gasto del lote">
+      <h2 className="hoja__titulo">Gasto del lote</h2>
+      {consulta.isPending ? (
+        <Cargando />
+      ) : consulta.isError ? (
+        <Aviso tipo="error">
+          {consulta.error.message}{" "}
+          <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
+        </Aviso>
+      ) : !ciclo ? (
+        <p className="suave" style={{ margin: 0 }}>Todavía no hay labores en este lote, así que no hay gasto para mostrar.</p>
+      ) : (
+        <>
+          <p className="suave" style={{ marginTop: 0 }}>{ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : ciclo.estado === "abierto" ? ciclo.nombre : "Ciclo en preparación"}</p>
+          <p className="gasto__total" aria-label={`Total gastado: ${formatearImporte(ciclo.total_usd, "USD")}`}>{formatearImporte(ciclo.total_usd, "USD")}</p>
+          {ciclo.total_ha_usd && <p className="gasto__ha">{formatearImporte(ciclo.total_ha_usd, "USD")} por ha</p>}
+          {ciclo.incompletas > 0 && (
+            <p>
+              <span className="etiqueta etiqueta--atencion">
+                {ciclo.incompletas === 1 ? "1 labor con costo incompleto" : `${ciclo.incompletas} labores con costo incompleto`}
+              </span>{" "}
+              <span className="suave">El total puede ser mayor.</span>
+            </p>
+          )}
+          <dl className="datos">
+            <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
+            <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
+          </dl>
+          {ciclo.por_labor.length > 0 && (
+            <>
+              <h3 className="historial__fecha" style={{ marginTop: "1rem" }}>Por tipo de labor</h3>
+              <ul className="lista" aria-label="Gasto por tipo de labor">
+                {ciclo.por_labor.map((t) => (
+                  <li key={t.tipo_labor} className="lista__item">
+                    <div>
+                      <div className="lista__principal">{t.nombre}</div>
+                      <div className="lista__secundario">{t.labores === 1 ? "1 labor" : `${t.labores} labores`}{t.incompletas > 0 && " · costo incompleto"}</div>
+                    </div>
+                    <strong>{formatearImporte(t.total_usd, "USD")}</strong>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {ciclo.desmontes.length > 0 && (
+            <p className="suave" style={{ marginBottom: 0 }}>
+              Aparte, no suma al lote: desmonte de {formatearSinCeros(sumarTextos(ciclo.desmontes.map((d) => d.ha)))} ha por{" "}
+              {formatearImporte(sumarTextos(ciclo.desmontes.map((d) => d.costo_usd)), "USD")}. Es un costo del establecimiento.
+            </p>
+          )}
+        </>
+      )}
+    </section>
   );
 }

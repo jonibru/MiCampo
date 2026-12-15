@@ -453,7 +453,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 
 /* Lotes (F4): cada campo con su cabecera de color, para distinguir un campo del otro, y sus lotes como filas tocables */
 .campo-lotes { margin-bottom: var(--espacio); border-radius: var(--radio); background: var(--blanco); box-shadow: var(--sombra-hoja); overflow: hidden; }
-.campo-lotes__cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.875rem var(--espacio); background: var(--verde); color: var(--blanco); }
+.campo-lotes__cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.875rem var(--espacio); background: var(--pastilla); color: var(--texto); border-bottom: 3px solid var(--amarillo); }
 .campo-lotes__nombre { margin: 0; font-size: 1.375rem; font-weight: 800; line-height: 1.2; }
 .campo-lotes__resumen { font-size: var(--letra-chica); font-weight: 600; }
 .campo-lotes__vacio { margin: 0; padding: var(--espacio); }
@@ -465,3 +465,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .campo-lotes li + li { border-top: 1px solid var(--borde); }
 .resumen-lote { display: flex; gap: 0.875rem; align-items: stretch; }
 .resumen-lote .datos { flex: 1; align-content: center; }
+
+/* Gasto del lote: el total grande, y debajo lo que lo compone */
+.gasto__total { margin: 0; font-size: 2rem; font-weight: 800; line-height: 1.1; }
+.gasto__ha { margin: 0.125rem 0 0.75rem; color: var(--texto-suave); font-weight: 600; }

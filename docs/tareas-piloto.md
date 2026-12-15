@@ -121,7 +121,7 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 
 **Pantallas que faltan, en orden:**
 1. ~~Gasoil y desmonte (F3)~~: **hecho el 15/12**, con lista, formulario y anulación, y aparecen en el Historial con un ícono por tipo de carga.
-2. ~~Lotes (F4)~~: **hecho el 15/12**: lista por campo y detalle de cada lote (RF-44) con sus cargas (`GET /api/lotes/{id}/historial`, B2). **Falta** mostrar el gasto del lote (`GET /api/lotes/{id}/gasto`, B3, ya implementado) en el lugar que quedó reservado, solo para quien ve costos.
+2. ~~Lotes (F4)~~: **hecho el 15/12**: lista por campo y detalle de cada lote (RF-44) con sus cargas (`GET /api/lotes/{id}/historial`, B2). El detalle muestra además el gasto del ciclo (`GET /api/lotes/{id}/gasto`, B3), solo para quien ve costos.
 3. **Compras** (F5): pantalla y opción "Compra" en "+ Cargar" (RF-04, RF-43). Depende de B4.
 4. **Cuenta:** "Olvidé mi contraseña" en el login y en Más (RF-23, decisión del 3/12), y vincular el usuario de la nube con su cuenta de acceso.
 5. **Equipos:** los equipos propios de pulverización (`PUT /api/configuracion/equipos`); reemplaza a la provisoria.
@@ -156,7 +156,7 @@ Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y 
 | F1 | front | Sesión que no se mantiene: el panel vuelve a pedir el login; según el diseño (3/12) solo se pide la primera vez. Investigar y arreglar, con tests que reproduzcan la falla. | |
 | F2 | front | Navegación y mapa de pantallas, con `impeccable`. Las decisiones de estilo se consultan. Al terminar, anotar acá la lista de pantallas que faltan. | |
 | F3 | front | Pantallas de gasoil y desmonte (las APIs ya están). **Hecho el 15/12.** | F2 |
-| F4 | front | Lista de lotes e historial de cada lote. **Hecho el 15/12** (falta el gasto, que ya tiene API) | F2, B2 |
+| F4 | front | Lista de lotes e historial de cada lote. **Hecho el 15/12**, con el gasto del lote | F2, B2 |
 | F5 | front | Pantalla de compras | F2, B4 |
 
 Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube con su cuenta de acceso (RF-23).

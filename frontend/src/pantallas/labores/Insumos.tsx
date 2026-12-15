@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
 import { useConfiguracion } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
-import { useBuscarProductos, useCrearProducto } from "../../api/productos";
+import { useLabores } from "../../api/labores";
+import { useBuscarProductos, useCrearProducto, useProductos } from "../../api/productos";
 import type { CategoriaProducto, ResultadoProducto, UnidadProducto } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, useUnaVez } from "../../ui/comunes";
+import { hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numeros";
 
 // Búsqueda de productos del catálogo y alta de uno nuevo (RF-03, HU-13, RN-30, RN-36).
@@ -25,6 +27,31 @@ function useRetrasado(valor: string, ms = 250): string {
   return v;
 }
 
+/**
+ * Los productos que el establecimiento ya usó en alguna labor del último año, el de uso más reciente primero: para
+ * elegir con un toque sin tener que escribir el nombre.
+ */
+function useProductosUsados(): ResultadoProducto[] {
+  const hastaHoy = hoy();
+  const labores = useLabores(sumarDias(hastaHoy, -365), hastaHoy);
+  const productos = useProductos();
+  return useMemo(() => {
+    const porId = new Map((productos.data?.productos ?? []).map((p) => [p.producto_id, p]));
+    const vistos = new Set<string>();
+    const usados: ResultadoProducto[] = [];
+    // Las labores vienen de la más nueva a la más vieja.
+    for (const l of labores.data?.labores ?? []) {
+      for (const i of l.insumos) {
+        const p = porId.get(i.producto.id);
+        if (!p || vistos.has(i.producto.id) || p.categoria === "repuesto") continue;
+        vistos.add(i.producto.id);
+        usados.push({ ...p, categoria: p.categoria });
+      }
+    }
+    return usados;
+  }, [labores.data, productos.data]);
+}
+
 interface PropsBuscador {
   /** Esconde las semillas que no van en esta labor (RN-36): solo en una siembra y del cultivo elegido. */
   admite: (p: ResultadoProducto) => boolean;
@@ -37,6 +64,10 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
   const consulta = useBuscarProductos(buscado);
   const [nuevo, setNuevo] = useState(false);
   const resultados = (consulta.data?.resultados ?? []).filter(admite);
+  // Al tocar el campo, antes de escribir, se despliegan los que ya se usaron alguna vez.
+  const [abierto, setAbierto] = useState(false);
+  const usados = useProductosUsados().filter(admite);
+  const muestraUsados = abierto && texto.trim().length < 2 && usados.length > 0;
   const esperando = texto.trim() !== buscado.trim() || consulta.isFetching;
 
   if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alCancelar={() => setNuevo(false)} />;
@@ -45,8 +76,31 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
     <div className="buscador" onKeyDown={sinEnviar}>
       <div className="campo">
         <label htmlFor="buscar-producto">Buscar producto</label>
-        <input id="buscar-producto" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" placeholder="Por ejemplo: glifosato" />
+        <input id="buscar-producto" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" placeholder="Por ejemplo: glifosato"
+          role="combobox" aria-expanded={muestraUsados} aria-controls="productos-usados" aria-autocomplete="list"
+          onFocus={() => setAbierto(true)} onClick={() => setAbierto(true)}
+          onBlur={(e: FocusEvent<HTMLInputElement>) => { if (!e.relatedTarget) setAbierto(false); }} />
       </div>
+      {muestraUsados && (
+        // Sin quitarle el foco al campo al tocar: si no, la lista se cerraría antes de registrar el toque.
+        <div id="productos-usados" onMouseDown={(e) => e.preventDefault()}>
+          <p className="suave" style={{ margin: "0 0 0.25rem" }}>Los que ya usaste</p>
+          <ul className="lista" aria-label="Productos que ya usaste">
+            {usados.map((p) => (
+              <li key={p.producto_id} className="lista__item">
+                <button type="button" className="boton boton--chico" style={{ width: "100%", justifyContent: "space-between", textAlign: "left" }} onClick={() => { setAbierto(false); alElegir(p); }}>
+                  <span>
+                    {p.nombre}
+                    <span className="lista__secundario" style={{ display: "block" }}>
+                      {ETIQUETA_UNIDAD[p.unidad]}{p.precio_usd != null && ` · US$ ${formatearSinCeros(p.precio_usd)}`}{p.precio_pendiente && " · precio pendiente"}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {texto.trim().length >= 2 && (
         <>
           {resultados.length > 0 && (

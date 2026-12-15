@@ -162,6 +162,70 @@ describe("detalle de un lote", () => {
   });
 });
 
+describe("gasto del lote", () => {
+  it("muestra el total, por ha, servicios e insumos y el gasto por tipo de labor", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    // Pulverización 2.700 (servicio 1.440 e insumos 1.260) y un disco sin precio: 2.700 sobre 120 ha.
+    expect(await within(gasto).findByLabelText("Total gastado: US$ 2.700")).toBeInTheDocument();
+    expect(gasto).toHaveTextContent("US$ 22,5 por ha");
+    expect(gasto).toHaveTextContent("Soja 2026/27");
+    expect(gasto).toHaveTextContent("Servicios");
+    expect(gasto).toHaveTextContent("US$ 1.440");
+    expect(gasto).toHaveTextContent("US$ 1.260");
+    const porTipo = within(gasto).getByRole("list", { name: "Gasto por tipo de labor" });
+    expect(within(porTipo).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
+      expect.stringContaining("Pulverización con mosquito"), expect.stringContaining("Disco"),
+    ]);
+    expect(porTipo).toHaveTextContent("costo incompleto");
+  });
+
+  it("avisa cuántas labores tienen el costo incompleto: el total puede ser mayor", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    expect(await within(gasto).findByText("1 labor con costo incompleto")).toBeInTheDocument();
+    expect(gasto).toHaveTextContent("El total puede ser mayor.");
+  });
+
+  it("una labor anulada no cuenta", async () => {
+    estadoSimulada().labores.find((l) => l.id === "la-1")!.anulada_en = `${HOY}T09:00:00-03:00`;
+    abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    expect(await within(gasto).findByLabelText("Total gastado: US$ 0")).toBeInTheDocument();
+  });
+
+  it("el desmonte no suma al lote: va aparte", async () => {
+    estadoSimulada().desmontes.push(desmonte({ id: "de-1", lote_id: "lo-1", fecha: HOY }));
+    abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    expect(await within(gasto).findByLabelText("Total gastado: US$ 2.700")).toBeInTheDocument();
+    expect(gasto).toHaveTextContent("Aparte, no suma al lote: desmonte de 5 ha por US$ 10.000");
+  });
+
+  it("un lote sin labores lo dice en vez de quedar vacío", async () => {
+    abrir("dueno", "/lotes/lo-3");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    expect(await within(gasto).findByText(/Todavía no hay labores en este lote/)).toBeInTheDocument();
+  });
+
+  it("si falla, permite reintentar", async () => {
+    servidor.use(http.get("*/api/lotes/:id/gasto", () => HttpResponse.json({ error: "x", mensaje: "Sin conexión." }, { status: 403 }), { once: true }));
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    await within(gasto).findByRole("alert");
+    await usuario.click(within(gasto).getByRole("button", { name: "Reintentar" }));
+    expect(await within(gasto).findByLabelText("Total gastado: US$ 2.700")).toBeInTheDocument();
+  });
+
+  it("el encargado sin costos no lo pide: el backend lo rechazaría", async () => {
+    const vistos: string[] = [];
+    servidor.events.on("request:start", ({ request }) => { vistos.push(new URL(request.url).pathname); });
+    abrir("encargado", "/lotes/lo-1");
+    await screen.findByRole("region", { name: "Historial del lote" });
+    expect(vistos.some((p) => p.endsWith("/gasto"))).toBe(false);
+  });
+});
+
 describe("por rol (RB-18)", () => {
   it("el dueño ve el lugar del gasto del lote", async () => {
     abrir("dueno", "/lotes/lo-1");
