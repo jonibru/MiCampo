@@ -93,7 +93,7 @@ class ModeloFalso:
         eleccion = {"consulta": "lluvia", "producto": None, "periodo": "este_mes", "mes": None, "anio": None,
                     "dias": None}
         if texto in self.consultas:                       # el modelo elige lo que el test le dice
-            eleccion.update(periodo=None, **self.consultas[texto])
+            eleccion.update({"periodo": None, **self.consultas[texto]})
         elif "gast" in t or "costo" in t:
             eleccion.update(consulta="no_disponible", periodo=None)
         elif "mes pasado" in t:

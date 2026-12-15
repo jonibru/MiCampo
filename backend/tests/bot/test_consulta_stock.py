@@ -140,7 +140,7 @@ def test_varios_parecidos_se_listan_con_su_stock_y_se_pregunta_cual(worker, cana
     ajustar(admin, est, otro, 5)
     texto = preguntar(worker, canal, enviar, est["tel_dueno"], STOCK_GLIFO)
     assert texto == ("Tengo varios parecidos a «glifosato»:\n- Glifosato 66%: 120 l\n- Glifosato 79%: 5 kg\n"
-                     "¿De cuál querés saber? Decime el nombre.")
+                     "Si querés uno solo, decime el nombre completo, por ejemplo «Glifosato 66%».")
 
 
 def test_un_producto_que_no_existe_se_dice(worker, canal, enviar, est, modelo):
@@ -232,5 +232,5 @@ def test_mismo_numero_que_get_api_productos(worker, canal, admin, pool, enviar, 
 
 
 def test_la_ayuda_nombra_lo_que_se_puede_preguntar():
-    assert "stock" in textos.AYUDA and "repuestos" in textos.AYUDA and "llovió" in textos.AYUDA
-    assert "stock" in consultas.NO_DISPONIBLE and "llovió" in consultas.NO_DISPONIBLE
+    for palabra in ("stock", "repuestos", "llovió", "gasoil"):
+        assert palabra in textos.AYUDA and palabra in consultas.NO_DISPONIBLE
