@@ -23,6 +23,7 @@ from datetime import date, timedelta
 
 import psycopg
 
+from micampo.bot import consulta_lote
 from micampo.bot.cargas.comun import fmt_numero, fmt_plata
 from micampo.bot.cargas.productos import con_equivalencia
 from micampo.bot.textos import normalizar
@@ -34,14 +35,17 @@ from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_p
 
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
             "este_anio", "anio")
-CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "no_disponible")
+CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "no_disponible")
 MAX_CARGAS_GASOIL = 5
 MAX_DIAS_DETALLE = 7
 MAX_REPUESTOS = 10
 
-NO_DISPONIBLE = ("Por ahora te puedo decir cuánto llovió, cuánto gasoil se cargó, y cuánto stock tenés de un "
-                 "producto o de los repuestos de una máquina. Lo demás fijate en el panel.")
+NO_DISPONIBLE = ("Por ahora te puedo decir cuánto llovió, cuánto gasoil se cargó, cuánto stock tenés de un "
+                 "producto o de los repuestos de una máquina, y qué se hizo en un lote o un campo. Lo demás fijate en "
+                 "el panel.")
 NO_ENTENDI_PERIODO = "No entendí de qué período. Probá, por ejemplo: «¿cuánto llovió este mes?»."
+FALTA_LOTE = consulta_lote.FALTA_LOTE
+NO_ENTENDI_LABOR = consulta_lote.NO_ENTENDI_LABOR
 NO_ENTENDI_PRODUCTO = "No entendí de qué producto. Probá, por ejemplo: «¿cuánto glifosato me queda?»."
 GASOIL_SIN_STOCK = ("El gasoil no lo llevo como stock: solo anoto cada carga, como gasto. Preguntame cuándo se "
                     "cargó o cuánto se cargó, por ejemplo «¿cuánto gasoil se cargó este año?».")
@@ -219,6 +223,13 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
     """Calcula y arma la respuesta. Devuelve el texto y el detalle para la traza del mensaje."""
     if eleccion.get("consulta") == "stock":
         return _stock(conn, eleccion.get("producto"))
+    if eleccion.get("consulta") == "historial":
+        periodo = None
+        if eleccion.get("periodo") is not None:
+            periodo = resolver_periodo(eleccion, referencia)
+            if periodo is None:
+                return NO_ENTENDI_PERIODO, {"consulta": "historial", "periodo": None}
+        return consulta_lote.responder(conn, eleccion, referencia, periodo)
     if eleccion.get("consulta") == "gasoil":
         return _gasoil(conn, eleccion, referencia)
     if eleccion.get("consulta") == "repuestos":

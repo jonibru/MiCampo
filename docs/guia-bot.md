@@ -2,7 +2,7 @@
 
 Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al final está el registro de lo que falló y en qué quedó.
 
-Última actualización: 15/12/2026 (consulta de stock).
+Última actualización: 15/12/2026 (consultas por lote).
 
 ## Cómo se usa
 
@@ -50,7 +50,8 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 - **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
 - **Stock negativo (RB-32):** se informa tal cual ("-10 l") y se avisa que conviene revisarlo.
 - **Gasoil:** "¿Cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?", "en octubre". Suma las cargas del período (sin período, el último año) y lista las 5 más recientes con fecha y litros. El gasto en dólares, solo para quien ve costos (RB-18). No se lleva stock (decisión del 4/12/2026, RN-15): a "¿cuánto gasoil queda?" responde eso y sugiere qué preguntar.
-- Cualquier otra consulta (costos por lote, labores, compras) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
+- **Lotes y campos (historial):** "¿Cuándo arrancó la siembra en el lote 3?" (la primera de esa labor en el ciclo abierto), "¿cuándo se fumigó en La Loma?" (las 3 últimas, con fecha y productos), "¿qué se hizo en el lote 5 este mes?" (labores, desmontes y las lluvias del establecimiento; sin período, los últimos 30 días). Un nombre suelto se busca primero como campo y después como lote. Si el lote es ambiguo, no existe o no se nombra ("este lote"), el bot lista los posibles y da un ejemplo de la consulta completa: no queda esperando respuesta. Sin importes para nadie (los costos son otra consulta).
+- Cualquier otra consulta (costos por lote, compras) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía
 
@@ -118,3 +119,23 @@ Automáticos en `backend/tests/bot/test_consulta_gasoil.py`:
 | 7 | Encargado sin costos | Fechas y litros, sin el gasto; con costos habilitados, con el gasto |
 | 8 | Desde otro establecimiento | No ve nada del primero (RNF-16) |
 | 9 | Comparar con la pantalla de gasoil | Los mismos litros y el mismo total que `GET /api/combustible` |
+
+## Casos de prueba de las consultas por lote (B2)
+
+Automáticos en `backend/tests/bot/test_consulta_lote.py` (campos La Loma, con Lote 3, Lote 5 y Sánchez, y Gutiérrez, con Lote 3):
+
+| # | Se dice | Resultado esperado |
+|---|---|---|
+| 1 | "¿Cuándo arrancó la siembra en el lote 3 de La Loma?" | "La siembra en el Lote 3 (La Loma) arrancó el domingo 15/11/2026 (ciclo Soja 2026/27)." |
+| 2 | "¿Cuándo se fumigó en La Loma?" | Las últimas pulverizaciones de los lotes de La Loma, con lote, equipo, ha y productos con su dosis; nada de Gutiérrez |
+| 3 | "¿Qué se hizo en el lote 5 este mes?" | Labores, desmontes y las lluvias del establecimiento ("en el establecimiento") del período |
+| 4 | "¿Cuándo se fumigó en el lote de Gutiérrez?" (hay un campo Gutiérrez) | Las pulverizaciones de los lotes de Gutiérrez |
+| 5 | "¿Qué se hizo en Sánchez?" (no hay campo Sánchez, sí un lote) | El historial de ese lote |
+| 6 | "¿Qué se hizo en el lote 3?" (hay dos) | Lista los dos con su campo y da un ejemplo de la consulta completa |
+| 7 | "¿Qué se hizo en este lote?" | Pide el lote o el campo, con un ejemplo (con un solo lote en el establecimiento, responde de ese) |
+| 8 | Un lote que no existe | "No encontré «…» entre tus lotes ni tus campos." y la lista de lotes |
+| 9 | "¿Cuándo arrancó la siembra?" en un lote sin siembra en el ciclo abierto | "No hay siembra cargada en el ciclo abierto del …" |
+| 10 | Una labor anulada | No aparece |
+| 11 | Encargado, con o sin costos | La misma respuesta que el dueño, sin importes |
+| 12 | Desde otro establecimiento | No encuentra los lotes del primero (RNF-16) |
+| 13 | Comparar con el historial del lote en el panel | Las mismas cargas y fechas que `GET /api/lotes/{id}/historial` |

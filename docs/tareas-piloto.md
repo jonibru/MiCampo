@@ -105,6 +105,9 @@ Tests de cada consulta: permisos por rol, aislamiento entre establecimientos, mi
 
 **Decidido el 15/12/2026** (el equipo; contrastar con las reglas de costos del diseño antes de implementar y consultar si algo choca):
 - **"El historial" en el bot:** las cargas de un lote o de un período (labores, lluvias, desmonte). Lo más habitual es por lote. El "quién cargó qué" (RF-38) sigue siendo del panel y solo del dueño.
+- **Lluvias en el historial:** se registran por establecimiento (RF-35), así que el historial de cualquier lote suma las lluvias del establecimiento, aclarado. En lenguaje natural "el campo" a veces es el establecimiento.
+- **Lote o campo:** la gente dice "campo" por lote y "lote" por campo. Un nombre suelto se busca primero como campo (todos sus lotes: "el lote de Gutiérrez" con un campo Gutiérrez) y, si no hay campo con ese nombre, como lote.
+- **Lote ambiguo, inexistente o sin nombrar ("este lote"):** el bot no deja una pregunta pendiente; ayuda a hacer la consulta completa (lista los posibles y da un ejemplo). Vale también para B3. El estado de conversación para consultas queda para más adelante (ver "Futuras implementaciones").
 - **"La campaña":** es grano + año agrícola (RF-39). Si alguien dice "la campaña 26/27" sin el grano, el bot pregunta de qué grano; no se suman granos distintos.
 - **Gasto de un lote:** el del ciclo abierto: labores (servicio + insumos aplicados, con el costo guardado al cargarlas, RN-10) y desmonte. El gasoil y las compras son gasto del establecimiento: las compras van al stock y cuentan cuando el producto se aplica. Si dicen "este lote" sin nombrarlo, el bot pregunta cuál.
 
@@ -159,6 +162,7 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 
 ## Futuras implementaciones
 - Foto de perfil del establecimiento.
+- Estado de conversación para las consultas del bot (decisión del 15/12/2026): que una consulta con varios candidatos (productos parecidos, lote ambiguo) deje una pregunta pendiente y la respuesta ("el 2", "el de La Loma") se tome en su contexto, como en las cargas. Hoy el bot lista los posibles y pide la consulta completa.
 
 ## Para después (decidido el 12/12)
 - Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.
