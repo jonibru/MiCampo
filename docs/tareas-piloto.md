@@ -113,7 +113,7 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 ### Panel
 - Seguir mejorando el frontend, con la skill `impeccable`. Las pantallas y los problemas están detallados en el plan de abajo (tareas F1 a F5), además de la pantalla de productos (punto 6 de arriba).
 
-**Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Cambia la barra de RF-43 (decisión del 4/12): **falta actualizar RF-43 en el Google Doc.** Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria.
+**Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Reemplaza la barra de la decisión del 4/12; RF-43 ya está actualizado en el Google Doc. Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria.
 
 **Pantallas que faltan, en orden:**
 1. **Gasoil y desmonte** (F3): reemplazan a las provisorias de `/gasoil/nuevo` y `/desmontes/nuevo`. Las APIs ya están.
