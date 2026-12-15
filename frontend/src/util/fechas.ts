@@ -94,3 +94,13 @@ export function momento(iso: string, referencia: string = hoy()): string {
   const dia = fechaRelativa(hoy(instante), referencia);
   return `${dia[0].toUpperCase()}${dia.slice(1)}, ${reloj.format(instante)}`;
 }
+
+/** El año agrícola va del 1/5 al 30/4: la campaña es el año en que empieza (2026 es la 2026/27). */
+export function campanaDeFecha(fecha: string): number {
+  return Number(fecha.slice(5, 7)) >= 5 ? Number(fecha.slice(0, 4)) : Number(fecha.slice(0, 4)) - 1;
+}
+
+/** "2026/27" para la campaña 2026. */
+export function nombreCampana(campana: number): string {
+  return `${campana}/${String(campana + 1).slice(2)}`;
+}

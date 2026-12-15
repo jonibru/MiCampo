@@ -192,3 +192,6 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 
 - **16/12/2026:** se sacó del panel el "Pago por día de temporales" de Valores de referencia. Idea a estudiar: trabajar solo con la carpida manual y el costo de esa labor, sin modelar a los empleados temporales (personas, días, pago por día).
 - **Hecho solo en el front.** Siguen igual el backend (`pago_dia_temporal` en valores de referencia, `temporales` en la labor), la base, el bot y el formulario de labor (carpida con "Temporales"). Cuando se decida, hay que cambiar todo junto y actualizar el documento de diseño.
+
+## Gastos en el panel (15/12/2026)
+Hecho en `frontend/gastos`: Más › Gastos (año agrícola del establecimiento, con gasoil y desmonte sumados), campaña de un grano (`/gastos/campana/:cultivo/:año`), gasto por período (`/gastos/periodo`), y en el detalle de un lote el costo por ha de cada labor y lo que falta cargar. Solo para quien ve costos (RB-18). Queda sin atajo desde Inicio: se decidió dejarlo solo en Más.

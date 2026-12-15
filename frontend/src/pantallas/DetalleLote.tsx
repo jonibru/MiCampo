@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ErrorApi } from "../api/cliente";
 import { useGastoLote } from "../api/gastos";
 import { useHistorialLote } from "../api/lotes";
-import type { CargaDeLote, PendienteGasto } from "../api/tipos";
+import type { CargaDeLote } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto } from "../ui/gasto";
 import { surcoDe } from "../ui/surco";
-import { useOrigen, useVolver } from "../ui/volver";
+import { useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { ha } from "./Desmontes";
@@ -114,40 +115,13 @@ function GastoDelLote({ id }: { id: string }) {
       ) : (
         <>
           <p className="suave" style={{ marginTop: 0 }}>{ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : ciclo.estado === "abierto" ? ciclo.nombre : "Ciclo en preparación"}</p>
-          {/* Lo que más se mira es cuánto cuesta cada hectárea: va primero y en grande; el total, abajo y más chico. */}
-          {ciclo.total_ha_usd && <p className="gasto__principal">{formatearImporte(ciclo.total_ha_usd, "USD")} por ha</p>}
-          <p className={ciclo.total_ha_usd ? "gasto__secundario" : "gasto__principal"}>Total: {formatearImporte(ciclo.total_usd, "USD")}</p>
-          {ciclo.incompletas > 0 && (
-            <p>
-              <span className="etiqueta etiqueta--atencion">
-                {ciclo.incompletas === 1 ? "1 labor con costo incompleto" : `${ciclo.incompletas} labores con costo incompleto`}
-              </span>{" "}
-              <span className="suave">El total puede ser mayor.</span>
-            </p>
-          )}
+          <CostoGrande porHa={ciclo.total_ha_usd} total={ciclo.total_usd} />
+          <AvisoIncompletas cantidad={ciclo.incompletas} />
           <dl className="datos">
             <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
             <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
           </dl>
-          {ciclo.por_labor.length > 0 && (
-            <>
-              <h3 className="historial__fecha" style={{ marginTop: "1rem" }}>Por tipo de labor</h3>
-              <ul className="lista" aria-label="Gasto por tipo de labor">
-                {ciclo.por_labor.map((t) => (
-                  <li key={t.tipo_labor} className="lista__item">
-                    <div>
-                      <div className="lista__principal">{t.nombre}</div>
-                      <div className="lista__secundario">{t.labores === 1 ? "1 labor" : `${t.labores} labores`}{t.incompletas > 0 && " · costo incompleto"}</div>
-                    </div>
-                    <div className="gasto__importe">
-                      <strong>{formatearImporte(t.total_usd, "USD")}</strong>
-                      {t.total_ha_usd && <span className="lista__secundario">{formatearImporte(t.total_ha_usd, "USD")} por ha</span>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+          <GastoPorTipo lista={ciclo.por_labor} />
           <PendientesDeCosto pendientes={ciclo.pendientes} />
           {ciclo.desmontes.length > 0 && (
             <p className="suave" style={{ marginBottom: 0 }}>
@@ -157,45 +131,6 @@ function GastoDelLote({ id }: { id: string }) {
           )}
         </>
       )}
-    </section>
-  );
-}
-
-/** A dónde se va a cargar lo que falta: el valor de referencia de una labor, o el precio de un producto. */
-export function dondeSeCarga(falta: string): { a: string; texto: string } | null {
-  if (/^el valor de referencia|^el pago por día/.test(falta)) return { a: "/valores", texto: "Cargar el valor" };
-  if (/^el precio de/.test(falta)) return { a: "/productos", texto: "Cargar el precio" };
-  return null;
-}
-
-/** Las labores con el costo incompleto y qué le falta a cada una, con el atajo a la pantalla donde se completa. */
-export function PendientesDeCosto({ pendientes }: { pendientes: PendienteGasto[] }) {
-  const origen = useOrigen();
-  const hoyAr = hoy();
-  if (pendientes.length === 0) return null;
-  return (
-    <section aria-label="Lo que falta cargar" style={{ marginTop: "1rem" }}>
-      <h3 className="historial__fecha">Lo que falta cargar</h3>
-      <ul className="lista" aria-label="Labores con el costo incompleto">
-        {pendientes.map((p) => (
-          <li key={p.labor_id} className="lista__item pendiente">
-            <div>
-              <div className="lista__principal">{p.tipo_labor} · {p.lote.nombre} · {fechaCorta(p.fecha, hoyAr)}</div>
-              <ul className="pendiente__falta">
-                {p.falta.map((f) => {
-                  const donde = dondeSeCarga(f);
-                  return (
-                    <li key={f} className="lista__secundario">
-                      Falta {f}
-                      {donde && <>{" · "}<Link to={donde.a} state={origen()}>{donde.texto}</Link></>}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }

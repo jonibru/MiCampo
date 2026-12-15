@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useSesion, useYo } from "../sesion";
+import { puedeVerCostos, useSesion, useYo } from "../sesion";
 import { Encabezado } from "../ui/comunes";
 import { Icono, type NombreIcono } from "../ui/iconos";
 
@@ -7,10 +7,11 @@ import { Icono, type NombreIcono } from "../ui/iconos";
  * Más (RF-43, decisión del 15/12/2026): el stock, la configuración del establecimiento y la cuenta. Lo de todos los
  * días (Inicio, Lotes, Historial) tiene su pestaña; acá queda lo que se consulta o se cambia de vez en cuando.
  */
-const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
+const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono; soloConCostos?: boolean }[] = [
   { a: "/productos", titulo: "Productos y stock", detalle: "Cuánto queda y precio de referencia", icono: "producto" },
   { a: "/compras", titulo: "Compras de insumos", detalle: "Lo que compraste y cargar una compra", icono: "producto" },
   { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios y pago de temporales", icono: "precio" },
+  { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "precio", soloConCostos: true },
   { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
   { a: "/equipos", titulo: "Equipos", detalle: "Equipos propios de trabajo", icono: "equipo" },
 ];
@@ -22,7 +23,8 @@ export function Mas() {
     <>
       <Encabezado titulo="Más" />
       <ul className="menu">
-        {OPCIONES.map((o) => (
+        {/* Los gastos son costos: solo los ve quien tiene los costos habilitados (RB-18). */}
+        {OPCIONES.filter((o) => !o.soloConCostos || (!!yo.data && puedeVerCostos(yo.data))).map((o) => (
           <li key={o.a}>
             <Link className="menu__opcion" to={o.a}>
               <span className="menu__circulo menu__circulo--claro"><Icono nombre={o.icono} tamano={24} /></span>
