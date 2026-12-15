@@ -4,7 +4,7 @@ import { useCargarCombustible, useRevisarCombustible } from "../api/combustible"
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { Combustible, DatosCombustible, Moneda } from "../api/tipos";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
-import { Aviso, Encabezado, useUnaVez } from "../ui/comunes";
+import { Aviso, Encabezado, useIrAlError, useUnaVez } from "../ui/comunes";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, normalizarNumero } from "../util/numeros";
@@ -61,6 +61,7 @@ function FormGasoil({ alGuardar }: { alGuardar: (c: Combustible) => void }) {
   const [moneda, setMoneda] = useState<Moneda>("ARS");
   useMarcarCarga("gasoil", litrosTexto.trim() !== "" || importe.trim() !== "");
   const [errores, setErrores] = useState<Errores>({});
+  useIrAlError(errores);
   const revisar = useRevisarCombustible();
   const cargar = useCargarCombustible();
   const ocupado = revisar.isPending || cargar.isPending;
