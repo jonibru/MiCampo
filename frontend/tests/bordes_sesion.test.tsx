@@ -134,7 +134,7 @@ describe("datos entre sesiones (RB-18)", () => {
     await screen.findByText("Listo: 8 mm el jue 3/12.");
     await usuario.type(screen.getByLabelText("Milímetros"), "99");
     // Salir con la lluvia a medio cargar pide confirmación (no perder una carga, critique F1).
-    await usuario.click(screen.getByRole("link", { name: "Configurar" }));
+    await usuario.click(screen.getByRole("link", { name: "Más" }));
     await usuario.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Descartar y salir" }));
     await usuario.click(await screen.findByRole("button", { name: "Salir" }));
     await usuario.type(await screen.findByLabelText("Email"), "encargado@prueba.com");

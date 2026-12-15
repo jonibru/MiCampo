@@ -157,18 +157,17 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .barra__icono { transition: background-color 200ms var(--curva); }
 .barra a:active .barra__icono { background: var(--verde-claro); }
 
-/* Botón flotante "Cargar datos": se achica a "+" al bajar */
+/* Botón flotante "+ Cargar" (decisión del 15/12/2026): más chico que el de RF-43, porque la carga va casi toda por el bot */
 .cargar {
   position: fixed; right: 1.125rem; bottom: calc(var(--alto-barra) + 1rem + env(safe-area-inset-bottom)); z-index: 6;
-  min-height: 4rem; min-width: 4rem; padding: 0 1.1875rem; display: flex; align-items: center; justify-content: center; gap: 0.625rem;
+  min-height: 3.25rem; min-width: 3.25rem; padding: 0 1rem; display: flex; align-items: center; justify-content: center; gap: 0.375rem;
   border: 3px solid var(--texto); border-radius: 2rem; background: var(--amarillo); color: var(--texto);
-  font: inherit; font-size: 1.125rem; font-weight: 800; white-space: nowrap; cursor: pointer;
+  font: inherit; font-size: 1rem; font-weight: 800; white-space: nowrap; cursor: pointer;
 }
-.cargar--chico { padding: 0; }
-.cargar { box-shadow: 0 4px 14px -4px rgb(4 20 11 / 0.45); transition: padding 200ms var(--curva), background-color 150ms ease-out, transform 120ms ease-out; }
+.cargar { box-shadow: 0 4px 14px -4px rgb(4 20 11 / 0.45); transition: background-color 150ms ease-out, transform 120ms ease-out; }
 .cargar:active { transform: translateY(1px) scale(0.98); background: var(--amarillo-oscuro); }
 
-/* Menús de opciones (Configurar, "¿Qué querés cargar?") */
+/* Menús de opciones (Más, "¿Qué querés cargar?") */
 .menu { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.625rem; }
 .menu__opcion {
   width: 100%; min-height: 4.25rem; padding: 0.625rem var(--espacio); border: 0; border-radius: var(--radio);

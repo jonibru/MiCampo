@@ -38,7 +38,7 @@ export function Productos() {
   return (
     <>
       <Encabezado titulo="Productos" detalle="Stock y precio de referencia"
-        volver={{ a: "/configurar", texto: "Configurar" }} />
+        volver={{ a: "/mas", texto: "Más" }} />
 
       {consulta.isPending ? (
         <Cargando />

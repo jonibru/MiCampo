@@ -1,6 +1,5 @@
 /** Íconos de trazo, de los prototipos (docs/prototipos). Siempre decorativos: el texto va al lado o en aria-label. */
 const TRAZOS = {
-  configurar: <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>,
   inicio: <path d="M3 11l9-8 9 8M5 10v10h14V10" />,
   historial: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 4v4h4M12 8v4l3 2" /></>,
   mas: <path d="M12 5v14M5 12h14" />,
@@ -11,6 +10,15 @@ const TRAZOS = {
   campo: <path d="M2 20h20L18 6H6L2 20zM5.5 15h13M8 10h8M12 6v14" />,
   precio: <><path d="M3 12V4h8l10 10-8 8L3 12z" /><circle cx="7.5" cy="8.5" r="1.5" /></>,
   producto: <><path d="M4 8l8-4 8 4v8l-8 4-8-4V8z" /><path d="M4 8l8 4 8-4M12 12v8" /></>,
+  /** "Más" en la barra: tres puntos (el "+" es del botón Cargar). */
+  puntos: <><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></>,
+  /** Lotes: un campo dividido en parcelas. */
+  lotes: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 12h18M11 4v16" /></>,
+  /** Gasoil: bidón con su pico. */
+  gasoil: <><path d="M5 8l3-4h8a2 2 0 0 1 2 2v14H5V8z" /><path d="M9 4v3M18 9l2-1v6" /><path d="M9 13h5" /></>,
+  /** Desmonte: un árbol y el suelo limpio al lado. */
+  desmonte: <><path d="M7 21V12M7 12a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" /><path d="M2 21h20M14 17h7" /></>,
+  equipo: <><circle cx="6" cy="17" r="3" /><path d="M9 17h6M3 14V9h9l2 5h5a2 2 0 0 1 2 2v1M18 14V7M15 7h6" /></>,
 } as const;
 
 export type NombreIcono = keyof typeof TRAZOS;
