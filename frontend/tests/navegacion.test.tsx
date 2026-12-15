@@ -62,16 +62,43 @@ describe("barra de abajo", () => {
 });
 
 describe("Cargar", () => {
-  it("dice \"Cargar\" y no se achica al bajar", async () => {
+  it("dice \"Cargar\" arriba y al bajar queda como un +, sin perder su nombre", async () => {
     abrir("dueno", "/inicio");
     const boton = await screen.findByRole("button", { name: "Cargar datos" });
     expect(boton).toHaveTextContent("Cargar");
+    expect(boton).not.toHaveClass("cargar--compacto");
     act(() => {
       Object.defineProperty(window, "scrollY", { value: 300, configurable: true });
       window.dispatchEvent(new Event("scroll"));
     });
-    expect(boton).toHaveTextContent("Cargar");
-    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+    expect(boton).toHaveClass("cargar--compacto");
+    expect(screen.getByRole("button", { name: "Cargar datos" })).toBeInTheDocument();
+    act(() => {
+      Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(boton).not.toHaveClass("cargar--compacto");
+  });
+
+  it("no aparece mientras se carga algo, ni en Más y sus pantallas, ni en un detalle", async () => {
+    for (const ruta of ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "/mas", "/productos", "/valores", "/campos", "/equipos"]) {
+      const { unmount } = abrir("dueno", ruta);
+      await screen.findByRole("heading", { level: 1 });
+      expect(screen.queryByRole("button", { name: "Cargar datos" }), ruta).not.toBeInTheDocument();
+      unmount();
+    }
+    const { unmount } = abrir("dueno", "/labores/la-1");
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("button", { name: "Cargar datos" })).not.toBeInTheDocument();
+    unmount();
+  });
+
+  it("sí aparece en Inicio, Historial y las listas", async () => {
+    for (const ruta of ["/inicio", "/historial", "/labores", "/lotes"]) {
+      const { unmount } = abrir("dueno", ruta);
+      expect(await screen.findByRole("button", { name: "Cargar datos" }), ruta).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("ofrece Labor, Lluvia, Gasoil y Desmonte; Labor llega con el formulario abierto", async () => {

@@ -76,11 +76,11 @@ function Seccion({ titulo, consultas, children }: { titulo: string; consultas: C
 
 type Barra = { clave: string; nombre: string; valor: number; texto: string; color: Surco | "lluvia"; pie?: string; emoji?: string };
 
-/** Un dibujo al lado del cultivo para reconocerlo de un vistazo; la preparación, un cuadrado marrón de tierra. */
+/** Un dibujo al lado del cultivo para reconocerlo de un vistazo; la preparación, un tractor. */
 const EMOJI_CULTIVO: Record<string, string> = { soja: "🌱", maiz: "🌽", girasol: "🌻", algodon: "☁️", trigo: "🌾", sorgo: "🌾" };
 export function emojiDe(nombre: string): string {
   const clave = nombre.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
-  if (clave === "preparacion") return "🟫";
+  if (clave === "preparacion") return "🚜";
   return EMOJI_CULTIVO[clave] ?? "🌿";
 }
 
@@ -115,7 +115,7 @@ function Cultivos({ consulta }: { consulta: ReturnType<typeof useCampos> }) {
   const lista = [...grupos].map(([nombre, g]) => ({ nombre, color: g.color, ha: sumarTextos(g.ha) })).sort((a, b) => Number(b.ha) - Number(a.ha));
   const total = sumarTextos(lista.map((g) => g.ha));
   return (
-    <Seccion titulo={lista.length ? `${formatearSinCeros(total)} ha por cultivo` : "Hectáreas por cultivo"} consultas={[consulta]}>
+    <Seccion titulo={lista.length ? `${formatearSinCeros(total)} ha` : "Hectáreas por cultivo"} consultas={[consulta]}>
       {lista.length === 0 ? <p className="vacio">Todavía no hay lotes cargados.</p> : (
         <Barras items={lista.map((g) => ({
           clave: g.nombre, nombre: g.nombre, valor: Number(g.ha), color: g.color, emoji: emojiDe(g.nombre),
