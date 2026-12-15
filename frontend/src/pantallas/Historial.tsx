@@ -132,7 +132,7 @@ const quien = (c: { creado_por: { nombre: string | null }; origen: string }) =>
 
 /** Una fila que se amplía al tocarla: el resumen siempre a la vista y el detalle abajo. */
 function Ampliable({ icono, titulo, resumen, etiqueta, children }: {
-  icono: NombreIcono; titulo: string; resumen?: string; etiqueta: string; children: ReactNode;
+  icono: NombreIcono; titulo: string; resumen?: ReactNode; etiqueta: string; children: ReactNode;
 }) {
   const [abierto, setAbierto] = useState(false);
   const id = useId();
@@ -143,7 +143,7 @@ function Ampliable({ icono, titulo, resumen, etiqueta, children }: {
         <span className="menu__circulo menu__circulo--claro" data-icono={icono}><Icono nombre={icono} tamano={22} /></span>
         <span className="carga__textos">
           <span className="lista__principal">{titulo}</span>
-          {resumen && <span className="lista__secundario">{resumen}</span>}
+          {resumen && <span className="carga__donde">{resumen}</span>}
         </span>
         <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
       </button>
@@ -162,7 +162,7 @@ export function ItemLabor({ labor: l }: { labor: Labor }) {
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
   const costos = yo.data && puedeVerCostos(yo.data) ? l.costos : undefined;
   return (
-    <Ampliable icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre} resumen={`${l.lote.campo} · ${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha`}
+    <Ampliable icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre} resumen={<><strong>{l.lote.nombre}</strong> · {l.lote.campo} · {formatearSinCeros(l.ha)} ha</>}
       etiqueta={`${l.tipo.nombre} en ${l.lote.nombre}, ${formatearSinCeros(l.ha)} ha`}>
       <table className="tabla-datos">
         <tbody>
@@ -244,7 +244,7 @@ export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; al
   const origen = useOrigen();
   const costo = costoDe(d);
   return (
-    <Ampliable icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={`${d.lote.campo} · ${d.lote.nombre}`}
+    <Ampliable icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={<><strong>{d.lote.nombre}</strong> · {d.lote.campo}</>}
       etiqueta={`Desmonte de ${ha(d.ha)} en ${d.lote.nombre}`}>
       <table className="tabla-datos">
         <tbody>

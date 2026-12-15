@@ -3,7 +3,7 @@ import { useConfiguracion } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
 import { useLabores } from "../../api/labores";
 import { useBuscarProductos, useCrearProducto, useProductos } from "../../api/productos";
-import type { CategoriaProducto, ResultadoProducto, UnidadProducto } from "../../api/tipos";
+import type { CategoriaProducto, ItemDatosCompra, ResultadoProducto, UnidadProducto } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, useUnaVez } from "../../ui/comunes";
 import { hoy, sumarDias } from "../../util/fechas";
@@ -56,9 +56,14 @@ interface PropsBuscador {
   /** Esconde las semillas que no van en esta labor (RN-36): solo en una siembra y del cultivo elegido. */
   admite: (p: ResultadoProducto) => boolean;
   alElegir: (p: ResultadoProducto) => void;
+  /**
+   * En una compra, un producto que no está se arma acá y se manda como `nuevo` dentro de la compra (RB-28): se crea en la
+   * misma transacción, sin precio. Sin esto (en una labor), se crea enseguida con `POST /api/productos`.
+   */
+  alArmarNuevo?: (datos: NonNullable<ItemDatosCompra["nuevo"]>) => void;
 }
 
-export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
+export function BuscadorProducto({ admite, alElegir, alArmarNuevo }: PropsBuscador) {
   const [texto, setTexto] = useState("");
   const buscado = useRetrasado(texto);
   const consulta = useBuscarProductos(buscado);
@@ -67,10 +72,11 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
   // Al tocar el campo, antes de escribir, se despliegan los que ya se usaron alguna vez.
   const [abierto, setAbierto] = useState(false);
   const usados = useProductosUsados().filter(admite);
-  const muestraUsados = abierto && texto.trim().length < 2 && usados.length > 0;
+  // Los usados en labores ayudan a cargar una labor; en una compra se busca por nombre.
+  const muestraUsados = !alArmarNuevo && abierto && texto.trim().length < 2 && usados.length > 0;
   const esperando = texto.trim() !== buscado.trim() || consulta.isFetching;
 
-  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alCancelar={() => setNuevo(false)} />;
+  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alArmar={alArmarNuevo} alCancelar={() => setNuevo(false)} />;
 
   return (
     <div className="buscador" onKeyDown={sinEnviar}>
@@ -143,9 +149,14 @@ const UNIDADES: { valor: UnidadProducto; texto: string }[] = [
 ];
 
 /** Alta de un producto que no está en el catálogo: a la vista solo nombre, categoría y unidad (RF-03). */
-function ProductoNuevo({ nombreInicial, alCrear, alCancelar }: { nombreInicial: string; alCrear: (p: ResultadoProducto) => void; alCancelar: () => void }) {
+function ProductoNuevo({ nombreInicial, alCrear, alArmar, alCancelar }: {
+  nombreInicial: string; alCrear: (p: ResultadoProducto) => void; alCancelar: () => void;
+  /** Si viene, no se crea: se devuelven los datos para mandarlos dentro de la compra. */
+  alArmar?: (datos: NonNullable<ItemDatosCompra["nuevo"]>) => void;
+}) {
   const yo = useYo();
-  const verCostos = yo.data ? puedeVerCostos(yo.data) : false;
+  // En una compra el producto nuevo va sin precio: el precio es el de la compra o queda pendiente (RB-28, RN-30).
+  const verCostos = yo.data && !alArmar ? puedeVerCostos(yo.data) : false;
   const config = useConfiguracion();
   const crear = useCrearProducto();
   const unaVez = useUnaVez();
@@ -183,6 +194,10 @@ function ProductoNuevo({ nombreInicial, alCrear, alCancelar }: { nombreInicial: 
       }
       setErrores(nuevos);
       if (Object.keys(nuevos).length) return;
+      if (alArmar) {
+        alArmar({ nombre: nombre.trim(), categoria: categoria as CategoriaProducto, unidad: unidad as UnidadProducto, ...(esSemilla ? { cultivo_id: cultivo, kg_por_bolsa: kgN } : {}) });
+        return;
+      }
       try {
         const p = await crear.mutateAsync({
           nombre: nombre.trim(), categoria: categoria as CategoriaProducto, unidad: unidad as UnidadProducto,

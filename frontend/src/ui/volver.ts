@@ -21,6 +21,7 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/labores": "Labores",
   "/lluvias": "Lluvias",
   "/gasoil": "Gasoil",
+  "/compras": "Compras",
   "/desmontes": "Desmontes",
 };
 

@@ -384,6 +384,9 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: var(--radio-chico);
 }
 .carga__textos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* Dónde se hizo: el lote primero y en fuerte, con el campo y las ha más suaves (qué, dónde y cuándo se leen de un vistazo) */
+.carga__donde { color: var(--texto); font-size: var(--letra-chica); }
+.carga__donde strong { font-weight: 700; font-size: 1rem; }
 .carga__detalle { padding: 0 0 1rem 3.375rem; }
 .carga__detalle .datos dd { text-align: right; }
 @media (hover: hover) { .carga__boton:hover .lista__principal { text-decoration: underline; text-underline-offset: 0.2em; } }

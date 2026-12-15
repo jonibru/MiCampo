@@ -101,12 +101,12 @@ describe("Cargar", () => {
     }
   });
 
-  it("ofrece Labor, Lluvia, Gasoil y Desmonte; Labor llega con el formulario abierto", async () => {
+  it("ofrece Labor, Lluvia, Gasoil, Desmonte y Compra; Labor llega con el formulario abierto", async () => {
     const { usuario } = abrir("dueno", "/inicio");
     await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
     const menu = within(screen.getByRole("dialog", { name: "¿Qué querés cargar?" }));
     expect(menu.getAllByRole("button").map((b) => b.querySelector(".menu__titulo")?.textContent ?? b.textContent))
-      .toEqual(["Labor", "Lluvia", "Gasoil", "Desmonte", "Cancelar"]);
+      .toEqual(["Labor", "Lluvia", "Gasoil", "Desmonte", "Compra", "Cancelar"]);
     await usuario.click(menu.getByRole("button", { name: /^Labor/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByRole("form", { name: "Cargar labor" })).toBeInTheDocument();
@@ -150,8 +150,8 @@ describe("Más", () => {
     expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion"));
     expect(opciones.map((l) => l.querySelector(".menu__titulo")?.textContent))
-      .toEqual(["Productos y stock", "Valores de referencia", "Campos y lotes", "Equipos"]);
-    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Valores de referencia", "Valores de referencia"], ["Campos y lotes", "Campos y lotes"], ["Equipos", "Equipos"]]) {
+      .toEqual(["Productos y stock", "Compras de insumos", "Valores de referencia", "Campos y lotes", "Equipos"]);
+    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras de insumos", "Compras"], ["Valores de referencia", "Valores de referencia"], ["Campos y lotes", "Campos y lotes"], ["Equipos", "Equipos"]]) {
       await usuario.click(await screen.findByRole("link", { name: new RegExp(`^${opcion}`) }));
       expect(await screen.findByRole("heading", { name: titulo })).toBeInTheDocument();
       await usuario.click(screen.getByRole("link", { name: "Más", current: false }));
