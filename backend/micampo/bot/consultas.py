@@ -35,6 +35,8 @@ from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_p
 
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
             "este_anio", "anio")
+# Las consultas que pueden quedar esperando que se elija un lote de una lista (consulta_lote.Elegir).
+CON_LUGAR = ("historial", "gasto", "quien_cargo")
 CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "lotes", "productos", "quien_cargo",
              "no_disponible")
 MAX_CARGAS_GASOIL = 5

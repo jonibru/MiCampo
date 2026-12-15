@@ -11,6 +11,9 @@
   mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
+- Una consulta con varios lotes posibles los lista numerados y guarda las opciones en su borrador ("elegir"). Si
+  el mensaje siguiente de la persona elige uno ("el 2", "el de La Loma"), se responde con ese; si no, sigue su
+  camino: la consulta no bloquea nada (pedido del 15/12/2026).
 - "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
   (ver micampo/bot/deshacer.py).
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
@@ -44,10 +47,11 @@ from uuid import UUID
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consultas, contexto, deshacer, textos
+from micampo.bot import consulta_lote, consultas, contexto, deshacer, textos
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import TipoCarga
+from micampo.bot.cargas.comun import elegido, elegido_por_nombre
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor
@@ -62,6 +66,7 @@ from micampo.operaciones import ErrorValidacion, SinPermiso
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
+PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
 # WhatsApp al recibirlo (un mensaje escrito sin señal llega con la hora en que vuelve la conexión).
@@ -206,6 +211,8 @@ class Worker:
         if deshacer.es_deshacer(texto):
             self._pedir_deshacer(c)
             return
+        if self._eleccion_de_consulta(c):
+            return
         if textos.interpretar_respuesta(texto) is not None:
             self._cerrar(c, "rechazado", Salida([textos.NADA_PENDIENTE]), error="respuesta sin carga pendiente")
             return
@@ -274,14 +281,55 @@ class Worker:
         with self._tx(c, m["id"]) as conn:
             self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion}, inicio, conn=conn)
             texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
+            borrador = {"consulta": eleccion}
+            if isinstance(texto, consulta_lote.Elegir):
+                if recordar is None and eleccion.get("consulta") in consultas.CON_LUGAR:
+                    borrador["elegir"] = {"opciones": [n for n, _ in texto.opciones],
+                                          "ids": [i for _, i in texto.opciones],
+                                          "preguntado_en": self.reloj().isoformat()}
+                    detalle = {**detalle, "opciones": borrador["elegir"]["opciones"]}
+                else:                           # hay una carga esperando respuesta: no se esperan dos cosas
+                    texto = texto.sin_elegir
+            texto = str(texto)
             self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
-            self._guardar(conn, c, m["id"], "consulta_respondida", {"consulta": eleccion})
+            self._guardar(conn, c, m["id"], "consulta_respondida", borrador)
         salida = Salida([texto])
         if recordar is not None:
             b = recordar["borrador"]
             salida.textos.append(f"{textos.SIGO_ESPERANDO} {b.get('pregunta') or ''}".strip())
             salida.opciones = OPCIONES_CONFIRMACION if b.get("espera") == "confirmacion" else None
         self._enviar(c, salida)
+
+    def _eleccion_de_consulta(self, c: Contexto) -> bool:
+        """Si el mensaje anterior de la persona fue una consulta que ofreció lotes y este elige uno (por el número o
+        por el nombre), responde la misma consulta con ese lote. Devuelve False si no es una elección."""
+        m = c.mensaje
+        with self._tx(c, m["id"]) as conn:
+            anterior = conn.cursor(row_factory=dict_row).execute(
+                "select id, estado, borrador from mensaje_bot where usuario_id = %s and id <> %s and creado_en < %s "
+                "order by creado_en desc limit 1", (c.usuario, m["id"], m["creado_en"])).fetchone()
+        e = ((anterior or {}).get("borrador") or {}).get("elegir")
+        if not e or anterior["estado"] != "consulta_respondida":
+            return False
+        if self.reloj() - datetime.fromisoformat(e["preguntado_en"]) > VENCIMIENTO:
+            return False
+        k = elegido(m["texto"], len(e["opciones"]))
+        if k is None and len(textos.normalizar(m["texto"]).split()) <= PALABRAS_ELEGIR:
+            k = elegido_por_nombre(m["texto"], e["opciones"])
+        if k is None:
+            return False
+        eleccion = {**anterior["borrador"]["consulta"], "lote": consulta_lote.POR_ID + e["ids"][k], "campo": None}
+        inicio = time.monotonic()
+        with self._tx(c, m["id"]) as conn:
+            self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion, "opcion": k + 1,
+                                                  "respuesta_a": str(anterior["id"])}, inicio, conn=conn)
+            texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
+            texto = str(getattr(texto, "sin_elegir", texto))
+            self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
+            self._guardar(conn, c, m["id"], "consulta_respondida",
+                          {"consulta": eleccion, "respuesta_a": str(anterior["id"])})
+        self._enviar(c, Salida([texto]))
+        return True
 
     def _responder_pendiente(self, c: Contexto, p: dict) -> None:
         m = c.mensaje

@@ -13,7 +13,7 @@ from micampo.db import transaccion
 from micampo.operaciones import campos as c
 
 NO_ENCONTRE = "¿cuánto se gastó en el lote del molino de la Loma?"
-SIGUE = "El lote molino del campo Casa."
+SIGUE = "Te digo el Lote molino, el que está en el Campo Casa."     # largo: no es elegir de la lista
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ def test_un_mensaje_que_sigue_a_otro_llega_con_la_charla(worker, canal, enviar, 
     enviar(est["tel"], SIGUE)
     worker.procesar_todo()
     _, texto = modelo.contextos[-1]
-    assert f"Persona: {NO_ENCONTRE}\nBot: {no_encontre}" in texto
+    assert f"Persona: {NO_ENCONTRE}\nBot: {' '.join(no_encontre.split())}" in texto    # en un renglón
     assert canal.ultimo().texto == "No hay gastos cargados en el Lote molino (Campo Casa)."
     assert modelo.contextos[-1][0] == "elegir_consulta"
 
@@ -94,3 +94,16 @@ def test_la_extraccion_de_una_carga_tambien_recibe_el_contexto(worker, enviar, e
     worker.procesar_todo()
     llamada, texto = next(x for x in modelo.contextos if x[0] == "extraer")
     assert "Lote molino" in texto
+
+
+def test_la_respuesta_corta_con_el_nombre_elige_de_la_lista_sin_llamar_al_modelo(worker, canal, enviar, est, modelo):
+    """Logs del 15/12/2026: después de «no encontré», la persona dijo «El Lote molino del Campo Casa.»."""
+    modelo.clasificaciones[NO_ENCONTRE] = Clasificacion("consulta")
+    modelo.consultas[NO_ENCONTRE] = {"consulta": "gasto", "lote": "del molino de la Loma"}
+    enviar(est["tel"], NO_ENCONTRE)
+    worker.procesar_todo()
+    llamadas = len(modelo.contextos)
+    enviar(est["tel"], "El Lote molino del Campo Casa.")
+    worker.procesar_todo()
+    assert canal.ultimo().texto == "No hay gastos cargados en el Lote molino (Campo Casa)."
+    assert len(modelo.contextos) == llamadas

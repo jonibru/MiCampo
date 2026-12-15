@@ -3,7 +3,8 @@
 
 - El historial del bot son las cargas de un lote o de un campo: labores, desmonte y las lluvias del establecimiento.
 - Un nombre suelto se busca primero como campo (todos sus lotes) y después como lote.
-- Lote ambiguo, inexistente o sin nombrar: el bot ayuda a hacer la consulta completa (sin estado de conversación).
+- Lote ambiguo, inexistente o sin nombrar: el bot lista los lotes numerados y, si el mensaje siguiente elige uno
+  («2», «el de La Loma»), responde con ese (pedido del 15/12/2026). Si no, el mensaje sigue su camino.
 - Las respuestas no llevan importes (los costos son la consulta de la etapa 3).
 """
 from datetime import date, datetime
@@ -14,7 +15,7 @@ from db.helpers import crear_establecimiento
 from fastapi.testclient import TestClient
 from micampo.api import crear_app
 from micampo.bot import consultas, textos
-from micampo.bot.modelo import Clasificacion
+from micampo.bot.modelo import Clasificacion, FragmentoCarga
 from micampo.db import transaccion
 from micampo.fechas import ZONA
 from micampo.operaciones import campos as c
@@ -173,10 +174,50 @@ def test_cuando_arranco_sin_decir_la_labor(worker, canal, enviar, est, modelo):
 
 # Lote ambiguo, sin nombre o inexistente: ayudar a completar la consulta -----------------------------------------
 
-def test_lote_ambiguo_lista_los_posibles_y_pide_la_consulta_completa(worker, canal, enviar, est):
-    assert preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3) == (
-        "Hay más de un «lote 3»: Lote 3 (Gutiérrez), Lote 3 (La Loma). Preguntame de nuevo con el campo, "
-        "por ejemplo «¿qué se hizo en el Lote 3 de Gutiérrez?».")
+LOTE3_CUAL = ("Hay más de un «lote 3»:\n1. Lote 3 (Gutiérrez)\n2. Lote 3 (La Loma)\n"
+              "¿Cuál? Respondé con el número o el nombre.")
+
+
+def test_lote_ambiguo_lista_los_posibles_numerados(worker, canal, enviar, est):
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3) == LOTE3_CUAL
+
+
+@pytest.mark.parametrize("respuesta", ["2", "el dos", "Lote 3 de La Loma", "el de La Loma"])
+def test_se_elige_el_lote_de_la_lista_sin_repetir_la_consulta(worker, canal, enviar, est, modelo, respuesta):
+    preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3)
+    directo = "¿qué se hizo en el lote 3 de La Loma?"
+    modelo.consultas[directo] = {"consulta": "historial", "lote": "lote 3", "campo": "La Loma",
+                                 "pregunta": "que_se_hizo"}
+    modelo.clasificaciones[directo] = Clasificacion("consulta")
+    esperado = preguntar(worker, canal, enviar, est["tel_encargado"], directo)
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], respuesta) == esperado
+    assert esperado.startswith("En el Lote 3 (La Loma)")
+
+
+def test_la_eleccion_vale_una_sola_vez(worker, canal, enviar, est, modelo):
+    preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3)
+    preguntar(worker, canal, enviar, est["tel_dueno"], "1")
+    assert not preguntar(worker, canal, enviar, est["tel_dueno"], "2").startswith("En el Lote 3")
+
+
+def test_otro_mensaje_despues_de_la_lista_sigue_su_camino(worker, canal, enviar, est, modelo):
+    """La lista no bloquea: si el mensaje siguiente no elige ninguno, se procesa como siempre."""
+    preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3)
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], FUMIGO).startswith("Últimas")
+
+
+def test_una_carga_larga_que_nombra_un_lote_no_es_una_eleccion(worker, canal, enviar, est, modelo):
+    preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3)
+    texto = "ayer pasamos el disco en todo el lote 3 de la loma"
+    modelo.clasificaciones[texto] = Clasificacion("otro")
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == textos.FUERA_DE_TEMA
+
+
+def test_la_lista_vence_a_los_30_minutos(worker, canal, enviar, admin, est, modelo):
+    preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3)
+    admin.execute("update mensaje_bot set borrador = jsonb_set(borrador, '{elegir,preguntado_en}', "
+                  "'\"2026-12-03T09:00:00-03:00\"') where borrador ? 'elegir' and usuario_id = %s", (est["dueno"],))
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], "2") == textos.FUERA_DE_TEMA
 
 
 @pytest.mark.parametrize("eleccion", [{"campo": "el campo"}, {}, {"lote": "todos los lotes"},
@@ -194,14 +235,32 @@ def test_sin_nombrar_un_lugar_es_todo_el_establecimiento(worker, canal, enviar, 
         "- 1/12/2026, Lote 5 (La Loma): Fertilización, 50 ha.")
 
 
+TODOS = ("1. Lote 1 (Campo)\n2. Lote 3 (Gutiérrez)\n3. Lote 3 (La Loma)\n4. Lote 5 (La Loma)\n5. Sánchez (La Loma)\n"
+         "¿Cuál? Respondé con el número o el nombre.")
+
+
 def test_este_lote_sin_nombre_pide_el_lote(worker, canal, enviar, est):
-    assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_LOTE) == consultas.FALTA_LOTE
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_LOTE) == "¿De qué lote?\n" + TODOS
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], "Sánchez").startswith("En Sánchez (La Loma)")
 
 
 def test_un_lote_que_no_existe(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], LOTE9) == (
-        "No encontré «lote 9» entre tus lotes ni tus campos. Tus lotes: Lote 1 (Campo), Lote 3 (Gutiérrez), "
-        "Lote 3 (La Loma), Lote 5 (La Loma), Sánchez (La Loma).")
+        "No encontré «lote 9» entre tus lotes ni tus campos. ¿Es alguno de estos?\n" + TODOS)
+
+
+def test_con_una_carga_esperando_no_queda_esperando_la_eleccion(worker, canal, enviar, est, modelo):
+    """Si la consulta llega mientras se confirma una carga, la respuesta es la de antes (pide la consulta completa):
+    el «2» siguiente tiene que ir a la carga."""
+    carga = "llovieron 20 mm ayer"
+    modelo.clasificaciones[carga] = Clasificacion("carga", [FragmentoCarga("lluvia", carga)])
+    modelo.extracciones[carga] = {"mm": 20, "fecha_dicha": "ayer"}
+    preguntar(worker, canal, enviar, est["tel_dueno"], carga)
+    modelo.interpretaciones[LOTE3] = {"accion": "otra_cosa"}
+    enviar(est["tel_dueno"], LOTE3)
+    worker.procesar_todo()
+    textos_enviados = [e.texto for e in canal.enviados[-2:]]
+    assert textos_enviados[0].startswith("Hay más de un «lote 3»: Lote 3 (Gutiérrez), Lote 3 (La Loma). Preguntame")
 
 
 def test_con_un_solo_lote_no_hace_falta_nombrarlo(worker, canal, enviar, admin, modelo):

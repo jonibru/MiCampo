@@ -36,6 +36,9 @@ DESDE_SIEMPRE = date(2000, 1, 1)
 
 FALTA_LOTE = ("¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿qué se hizo en "
               "el lote 3 este mes?».")
+CUAL = "¿Cuál? Respondé con el número o el nombre."
+POR_ID = "id:"           # el lote elegido de una lista: lo pone el sistema, nunca el modelo
+
 NO_ENTENDI_LABOR = ("¿De qué labor? Preguntame de nuevo con la labor, por ejemplo «¿cuándo arrancó la siembra en el "
                     "lote 3?».")
 
@@ -73,6 +76,23 @@ def _limpio(texto) -> str | None:
     return " ".join(texto.split()) if isinstance(texto, str) and texto.strip() else None
 
 
+class Elegir(str):
+    """Una respuesta que ofrece lotes para elegir (logs del 15/12/2026: el productor contestaba «el lote molino del
+    campo Casa» y no se entendía). El texto es la lista numerada; si el bot no puede quedar esperando la elección
+    (hay una carga sin confirmar), usa `sin_elegir`, que pide la consulta completa."""
+    opciones: list[tuple[str, str]]          # (nombre como se muestra, lote_id)
+    sin_elegir: str
+
+
+def _elegir(intro: str, posibles, nombre: dict, sin_elegir: str) -> str:
+    if not 1 < len(posibles) <= MAX_LOTES:
+        return sin_elegir
+    e = Elegir("\n".join([intro, *(f"{k}. {nombre[l.id]}" for k, l in enumerate(posibles, 1)), CUAL]))
+    e.opciones = [(nombre[l.id], str(l.id)) for l in posibles]
+    e.sin_elegir = sin_elegir
+    return e
+
+
 def _lugar_lote(lote, campo: str, pares) -> Lugar:
     nombre = CargaLabor._nombre_lote(lote.nombre, campo, pares)
     if normalizar(lote.nombre).startswith("lote"):
@@ -99,11 +119,15 @@ def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho, *, falta: 
     campos = listar_campos(conn)                     # sin los archivados, como en las cargas (RF-01)
     pares = [(l, c.nombre) for c in campos for l in c.lotes]
     nombre = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
+    todos = sorted((l for l, _ in pares), key=lambda l: normalizar(nombre[l.id]))
+    if isinstance(lote_dicho, str) and lote_dicho.startswith(POR_ID):    # elegido de una lista
+        par = next(((l, c) for l, c in pares if str(l.id) == lote_dicho[len(POR_ID):]), None)
+        return _lugar_lote(*par, pares) if par else falta
     lote_d, campo_d = _limpio(lote_dicho), _limpio(campo_dicho)
     if lote_d and not campo_d and set(normalizar(lote_d).split()) - _RELLENO <= _SIN_NOMBRE:
         if len(pares) == 1:                          # un solo lote: no hace falta nombrarlo
             return _lugar_lote(*pares[0], pares)
-        return falta                                 # «este lote»: no hay nombre para buscar
+        return _elegir(falta.split("?")[0] + "?", todos, nombre, falta)     # «este lote»: no hay nombre para buscar
     genericos = [x for x in (lote_d, campo_d) if x and _generico(x)]
     if genericos and len(genericos) == len([x for x in (lote_d, campo_d) if x]):
         lote_d = campo_d = None                      # «en el campo», «en todos los lotes»
@@ -112,7 +136,7 @@ def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho, *, falta: 
             return _lugar_lote(*pares[0], pares)
         if todo and pares:
             return Lugar([l.id for l, _ in pares], "el establecimiento", "del establecimiento", True, todo=True)
-        return falta
+        return _elegir(falta.split("?")[0] + "?", todos, nombre, falta)
     if lote_d and campo_d:
         dicho, encontrados = f"{lote_d} de {campo_d}", CargaLabor._buscar_lote(pares, lote_d, campo_d)
     else:
@@ -131,11 +155,13 @@ def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho, *, falta: 
     if encontrados:
         posibles = sorted(encontrados, key=lambda l: normalizar(nombre[l.id]))
         primero = posibles[0]
-        return (f"Hay más de un «{dicho}»: {', '.join(nombre[l.id] for l in posibles)}. Preguntame de nuevo con el "
-                f"campo, por ejemplo {_ejemplo(primero, next(c for l, c in pares if l.id == primero.id), pregunta)}.")
+        return _elegir(f"Hay más de un «{dicho}»:", posibles, nombre, (
+            f"Hay más de un «{dicho}»: {', '.join(nombre[l.id] for l in posibles)}. Preguntame de nuevo con el "
+            f"campo, por ejemplo {_ejemplo(primero, next(c for l, c in pares if l.id == primero.id), pregunta)}."))
     texto = f"No encontré «{dicho}» entre tus lotes ni tus campos."
     if 0 < len(pares) <= MAX_LOTES:
-        texto += " Tus lotes: " + ", ".join(sorted(nombre.values(), key=normalizar)) + "."
+        return _elegir(f"{texto} ¿Es alguno de estos?", todos, nombre,
+                       texto + " Tus lotes: " + ", ".join(sorted(nombre.values(), key=normalizar)) + ".")
     return texto
 
 

@@ -163,12 +163,15 @@ def test_lote_ambiguo_pide_la_consulta_completa(worker, canal, enviar, est, pool
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
         c.crear_lote(conn, c.crear_campo(conn, "Gutiérrez"), "Lote 1", "10")
     assert preguntar(worker, canal, enviar, est["tel_dueno"], LOTE1) == (
-        "Hay más de un «lote 1»: Lote 1 (Gutiérrez), Lote 1 (La Loma). Preguntame de nuevo con el campo, por ejemplo "
-        "«¿cuánto se gastó en el Lote 1 de Gutiérrez?».")
+        "Hay más de un «lote 1»:\n1. Lote 1 (Gutiérrez)\n2. Lote 1 (La Loma)\n"
+        "¿Cuál? Respondé con el número o el nombre.")
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], "el de La Loma").startswith(
+        "Gasto en el Lote 1 (La Loma), Soja 2026/27 (en curso): US$ 2.300")
 
 
 def test_este_lote_sin_nombre_pide_lote_o_campana(worker, canal, enviar, est):
-    assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_LOTE) == consulta_gasto.FALTA_LOTE_O_CAMPANA
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_LOTE) == (
+        "¿De qué lote o campaña?\n1. Lote 1\n2. Lote 2\n3. Lote 3\n¿Cuál? Respondé con el número o el nombre.")
 
 
 # Campaña ----------------------------------------------------------------------------------------------------------

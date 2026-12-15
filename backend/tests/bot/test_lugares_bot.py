@@ -45,7 +45,10 @@ def test_el_campo_dicho_con_articulos(pool, est, campo):
 @pytest.mark.parametrize("dicho", ["este", "este lote", "ese lote"])
 def test_este_lote_sin_nombre_no_se_adivina(pool, est, dicho):
     with transaccion(pool, est["dueno"], est["est"], "bot") as conn:
-        assert consulta_lote.resolver_lugar(conn, dicho, None) == consulta_lote.FALTA_LOTE
+        lugar = consulta_lote.resolver_lugar(conn, dicho, None)
+    assert lugar.sin_elegir == consulta_lote.FALTA_LOTE                  # no se adivina: se ofrece la lista
+    assert [n for n, _ in lugar.opciones] == ["Lote 1 (Campo Sanchez)", "Lote frente (Campo Casa)",
+                                              "Lote molino (Campo Casa)"]
 
 
 def test_la_carga_de_una_labor_tambien_lo_encuentra(pool, est):
