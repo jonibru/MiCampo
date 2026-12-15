@@ -300,6 +300,74 @@ export interface ProductoConStock extends Omit<ResultadoProducto, "categoria"> {
   stock: string;
 }
 
+/** Un renglón de una compra (RF-04). Sin costos (RB-18) no llegan los importes. */
+export interface ItemCompra {
+  producto: { id: string | null; nombre: string; unidad: UnidadProducto };
+  cantidad: string;
+  /** Por unidad del producto y en la moneda de la compra. */
+  precio_unitario?: string | null;
+  precio_unitario_usd?: string | null;
+  /** true si no se dijo precio y el renglón se valuó al de referencia. */
+  precio_de_referencia?: boolean;
+  /** Cómo queda el stock (en la revisión) o el de ahora (en la compra guardada). */
+  stock: string;
+  precio_promedio_usd?: string | null;
+  /** Solo en la revisión: el precio de referencia de antes, para mostrar "pasa de US$ 4 a US$ 4,5". */
+  referencia_anterior_usd?: string | null;
+  /** Solo en la revisión: de dónde sale el producto (RB-19, RB-28). */
+  alta?: "catalogo" | "nuevo" | null;
+}
+
+export interface Compra {
+  id: string;
+  fecha: string;
+  moneda?: Moneda;
+  proveedor: string | null;
+  tipo_cambio?: string | null;
+  monto_ars?: string | null;
+  total_usd?: string;
+  items: ItemCompra[];
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaCompras {
+  desde: string;
+  hasta: string;
+  total_usd?: string;
+  compras: Compra[];
+}
+
+/** Un renglón para mandar: un producto del establecimiento, uno del catálogo o uno nuevo (RB-19, RB-28). */
+export interface ItemDatosCompra {
+  producto_id?: string;
+  catalogo_id?: string;
+  nuevo?: { nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; cultivo_id?: string | null; kg_por_bolsa?: string | null };
+  cantidad: string;
+  precio_unitario?: string | null;
+}
+
+export interface DatosCompra {
+  fecha: string;
+  moneda?: Moneda;
+  proveedor?: string | null;
+  items: ItemDatosCompra[];
+}
+
+export interface RevisionCompra {
+  fecha: string;
+  moneda?: Moneda;
+  proveedor: string | null;
+  tipo_cambio?: string | null;
+  monto_ars?: string | null;
+  total_usd?: string;
+  items: ItemCompra[];
+  /** Un precio que se aleja más de 5 veces del promedio (RB-29): avisa y no frena la carga. */
+  avisos: { producto: string; texto: string }[];
+}
+
 export interface DatosProducto {
   nombre: string;
   categoria: CategoriaProducto;

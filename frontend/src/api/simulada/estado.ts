@@ -42,6 +42,32 @@ export interface CombustibleSim {
   motivo_anulacion: string | null;
 }
 
+/** Una compra de insumos (RF-04): suma stock y, con precio, pasa a ser el de referencia del producto (RN-04). */
+export interface CompraSim {
+  id: string;
+  fecha: string;
+  moneda: Moneda;
+  proveedor: string | null;
+  tipo_cambio: string | null;
+  monto_ars: string | null;
+  total_usd: string;
+  items: {
+    producto_id: string;
+    cantidad: string; // 3 decimales
+    precio_unitario: string | null; // 4 decimales, en la moneda de la compra
+    precio_unitario_usd: string | null;
+    precio_de_referencia: boolean;
+    /** El precio de referencia del producto antes de la compra, para volver a él al anularla (RN-04). */
+    referencia_anterior: string | null;
+  }[];
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
 /** Un desmonte (RF-02): pasa ha de monte a limpias. Su costo va al establecimiento (RN-18). */
 export interface DesmonteSim {
   id: string;
@@ -184,6 +210,7 @@ export interface EstadoSim {
   lluvias: LluviaSim[];
   combustible: CombustibleSim[];
   desmontes: DesmonteSim[];
+  compras: CompraSim[];
   campos: CampoSim[];
   lotes: LoteSim[];
   productos: ProductoSim[];
@@ -222,6 +249,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     lluvias: [],
     combustible: [],
     desmontes: [],
+    compras: [],
     campos: [
       { id: "ca-1", nombre: "La Loma", archivado: false },
       { id: "ca-2", nombre: "El Bajo", archivado: false },

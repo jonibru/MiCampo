@@ -164,7 +164,7 @@ Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y 
 | F2 | front | Navegación y mapa de pantallas, con `impeccable`. Las decisiones de estilo se consultan. Al terminar, anotar acá la lista de pantallas que faltan. | |
 | F3 | front | Pantallas de gasoil y desmonte (las APIs ya están). **Hecho el 15/12.** | F2 |
 | F4 | front | Lista de lotes e historial de cada lote. **Hecho el 15/12**, con el gasto del lote | F2, B2 |
-| F5 | front | Pantalla de compras | F2, B4 |
+| F5 | front | Pantalla de compras. **Hecha el 15/12** (rama `frontend/compras`): lista, carga con varios productos, producto nuevo y aviso de precio, anular con motivo; en "+ Cargar" y en Más. Falta sumarlas al Historial | F2, B4 |
 
 Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube con su cuenta de acceso (RF-23).
 

@@ -10,6 +10,7 @@ import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { veCostos } from "./productos";
 import { handlersCombustible } from "./combustible";
 import { aDesmonte, handlersDesmontes } from "./desmontes";
+import { handlersCompras } from "./compras";
 import { handlersValores } from "./valores";
 import { aLabor, handlersLabores } from "./labores";
 import { handlersProductos } from "./productos";
@@ -76,6 +77,7 @@ export const handlers = [
   ...handlersLabores(() => estado),
   ...handlersCombustible(() => estado),
   ...handlersDesmontes(() => estado),
+  ...handlersCompras(() => estado),
 
   http.get("*/api/yo", ({ request }) => {
     const u = quien(request);
