@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
 import { useConfiguracion } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
-import { useBuscarProductos, useCrearProducto } from "../../api/productos";
-import type { CategoriaProducto, ResultadoProducto, UnidadProducto } from "../../api/tipos";
+import { useLabores } from "../../api/labores";
+import { useBuscarProductos, useCrearProducto, useProductos } from "../../api/productos";
+import type { CategoriaProducto, ItemDatosCompra, ResultadoProducto, UnidadProducto } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, useUnaVez } from "../../ui/comunes";
+import { hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numeros";
 
 // Búsqueda de productos del catálogo y alta de uno nuevo (RF-03, HU-13, RN-30, RN-36).
@@ -25,35 +27,93 @@ function useRetrasado(valor: string, ms = 250): string {
   return v;
 }
 
+/**
+ * Los productos que el establecimiento ya usó en alguna labor del último año, el de uso más reciente primero: para
+ * elegir con un toque sin tener que escribir el nombre.
+ */
+function useProductosUsados(): ResultadoProducto[] {
+  const hastaHoy = hoy();
+  const labores = useLabores(sumarDias(hastaHoy, -365), hastaHoy);
+  const productos = useProductos();
+  return useMemo(() => {
+    const porId = new Map((productos.data?.productos ?? []).map((p) => [p.producto_id, p]));
+    const vistos = new Set<string>();
+    const usados: ResultadoProducto[] = [];
+    // Las labores vienen de la más nueva a la más vieja.
+    for (const l of labores.data?.labores ?? []) {
+      for (const i of l.insumos) {
+        const p = porId.get(i.producto.id);
+        if (!p || vistos.has(i.producto.id) || p.categoria === "repuesto") continue;
+        vistos.add(i.producto.id);
+        usados.push({ ...p, categoria: p.categoria });
+      }
+    }
+    return usados;
+  }, [labores.data, productos.data]);
+}
+
 interface PropsBuscador {
   /** Esconde las semillas que no van en esta labor (RN-36): solo en una siembra y del cultivo elegido. */
   admite: (p: ResultadoProducto) => boolean;
   alElegir: (p: ResultadoProducto) => void;
+  /**
+   * En una compra, un producto que no está se arma acá y se manda como `nuevo` dentro de la compra (RB-28): se crea en la
+   * misma transacción, sin precio. Sin esto (en una labor), se crea enseguida con `POST /api/productos`.
+   */
+  alArmarNuevo?: (datos: NonNullable<ItemDatosCompra["nuevo"]>) => void;
 }
 
-export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
+export function BuscadorProducto({ admite, alElegir, alArmarNuevo }: PropsBuscador) {
   const [texto, setTexto] = useState("");
   const buscado = useRetrasado(texto);
   const consulta = useBuscarProductos(buscado);
   const [nuevo, setNuevo] = useState(false);
   const resultados = (consulta.data?.resultados ?? []).filter(admite);
+  // Al tocar el campo, antes de escribir, se despliegan los que ya se usaron alguna vez.
+  const [abierto, setAbierto] = useState(false);
+  const usados = useProductosUsados().filter(admite);
+  // Los usados en labores ayudan a cargar una labor; en una compra se busca por nombre.
+  const muestraUsados = !alArmarNuevo && abierto && texto.trim().length < 2 && usados.length > 0;
   const esperando = texto.trim() !== buscado.trim() || consulta.isFetching;
 
-  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alCancelar={() => setNuevo(false)} />;
+  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alArmar={alArmarNuevo} alCancelar={() => setNuevo(false)} />;
 
   return (
     <div className="buscador" onKeyDown={sinEnviar}>
       <div className="campo">
         <label htmlFor="buscar-producto">Buscar producto</label>
-        <input id="buscar-producto" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" placeholder="Por ejemplo: glifosato" />
+        <input id="buscar-producto" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" placeholder="Por ejemplo: glifosato"
+          role="combobox" aria-expanded={muestraUsados} aria-controls="productos-usados" aria-autocomplete="list"
+          onFocus={() => setAbierto(true)} onClick={() => setAbierto(true)}
+          onBlur={(e: FocusEvent<HTMLInputElement>) => { if (!e.relatedTarget) setAbierto(false); }} />
       </div>
+      {muestraUsados && (
+        // Sin quitarle el foco al campo al tocar: si no, la lista se cerraría antes de registrar el toque.
+        <div id="productos-usados" onMouseDown={(e) => e.preventDefault()}>
+          <p className="suave" style={{ margin: "0 0 0.25rem" }}>Los que ya usaste</p>
+          <ul className="lista" aria-label="Productos que ya usaste">
+            {usados.map((p) => (
+              <li key={p.producto_id} className="lista__item">
+                <button type="button" className="boton boton--chico boton--texto" style={{ width: "100%", justifyContent: "space-between" }} onClick={() => { setAbierto(false); alElegir(p); }}>
+                  <span>
+                    {p.nombre}
+                    <span className="lista__secundario" style={{ display: "block" }}>
+                      {ETIQUETA_UNIDAD[p.unidad]}{p.precio_usd != null && ` · US$ ${formatearSinCeros(p.precio_usd)}`}{p.precio_pendiente && " · precio pendiente"}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {texto.trim().length >= 2 && (
         <>
           {resultados.length > 0 && (
             <ul className="lista" aria-label="Productos encontrados">
               {resultados.map((p) => (
                 <li key={p.producto_id ?? p.catalogo_id} className="lista__item">
-                  <button type="button" className="boton boton--chico" style={{ width: "100%", justifyContent: "space-between", textAlign: "left" }} onClick={() => alElegir(p)}>
+                  <button type="button" className="boton boton--chico boton--texto" style={{ width: "100%", justifyContent: "space-between" }} onClick={() => alElegir(p)}>
                     <span>
                       {p.nombre}
                       <span className="lista__secundario" style={{ display: "block" }}>
@@ -70,7 +130,7 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
           )}
           {!esperando && resultados.length === 0 && <p className="suave">No hay ningún producto con ese nombre.</p>}
           {!esperando && (
-            <button type="button" className="boton boton--chico" onClick={() => setNuevo(true)}>
+            <button type="button" className="boton boton--chico boton--texto" onClick={() => setNuevo(true)}>
               No está: agregar «{texto.trim()}»
             </button>
           )}
@@ -89,9 +149,14 @@ const UNIDADES: { valor: UnidadProducto; texto: string }[] = [
 ];
 
 /** Alta de un producto que no está en el catálogo: a la vista solo nombre, categoría y unidad (RF-03). */
-function ProductoNuevo({ nombreInicial, alCrear, alCancelar }: { nombreInicial: string; alCrear: (p: ResultadoProducto) => void; alCancelar: () => void }) {
+function ProductoNuevo({ nombreInicial, alCrear, alArmar, alCancelar }: {
+  nombreInicial: string; alCrear: (p: ResultadoProducto) => void; alCancelar: () => void;
+  /** Si viene, no se crea: se devuelven los datos para mandarlos dentro de la compra. */
+  alArmar?: (datos: NonNullable<ItemDatosCompra["nuevo"]>) => void;
+}) {
   const yo = useYo();
-  const verCostos = yo.data ? puedeVerCostos(yo.data) : false;
+  // En una compra el producto nuevo va sin precio: el precio es el de la compra o queda pendiente (RB-28, RN-30).
+  const verCostos = yo.data && !alArmar ? puedeVerCostos(yo.data) : false;
   const config = useConfiguracion();
   const crear = useCrearProducto();
   const unaVez = useUnaVez();
@@ -129,6 +194,10 @@ function ProductoNuevo({ nombreInicial, alCrear, alCancelar }: { nombreInicial: 
       }
       setErrores(nuevos);
       if (Object.keys(nuevos).length) return;
+      if (alArmar) {
+        alArmar({ nombre: nombre.trim(), categoria: categoria as CategoriaProducto, unidad: unidad as UnidadProducto, ...(esSemilla ? { cultivo_id: cultivo, kg_por_bolsa: kgN } : {}) });
+        return;
+      }
       try {
         const p = await crear.mutateAsync({
           nombre: nombre.trim(), categoria: categoria as CategoriaProducto, unidad: unidad as UnidadProducto,

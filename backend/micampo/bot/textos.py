@@ -30,6 +30,9 @@ DESHACER_VENCIDO = "Se venció el pedido para deshacer ({resumen}) y no anulé n
 DESHACER_CON_PENDIENTE = ("Tengo una carga esperando que la confirmes. Si no la querés, respondé Cancelar; "
                           "después podés deshacer la anterior.")
 SI_O_CANCELAR = "No te entendí. Respondé Sí o Cancelar."
+# Otra carga o una consulta mientras se espera la respuesta de una carga (RB-22; decisión del 15/12/2026).
+OTRA_CARGA_EN_ESPERA = "Eso parece otra carga: la anoto y la vemos apenas terminemos con esta."
+SIGO_ESPERANDO = "Sigo esperando tu respuesta."
 EN_PAUSA = ("El bot está en pausa por un rato y no estoy cargando nada. Tus mensajes quedan guardados; cuando "
             "vuelva, mandá de nuevo lo que quieras cargar.")
 LIMITE_DIARIO = ("Llegaste al límite de {n} mensajes de hoy. Mañana seguimos; lo que mandes hasta entonces no lo "
@@ -48,11 +51,17 @@ AYUDA = ("Mandame un audio o un texto con lo que pasó y lo cargo. Antes de guar
          "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea».\n"
          "- Compras de productos: «compré 200 litros de glifosato a 4,5 dólares».\n"
          "- Gasoil: «trajeron 5000 litros a 2050 pesos el litro».\n"
-         "También te cuento cuánto llovió («¿cuánto llovió este mes?»), cuánto stock tenés de un producto («¿cuánto "
-         "glifosato me queda?»), cuánto gasoil se cargó («¿cuánto gasoil se cargó este año?»), qué repuestos hay de una máquina («¿qué repuestos hay para el John Deere?») y qué se hizo en un lote o un "
-         "campo («¿qué se hizo en el lote 5 este mes?», «¿cuándo arrancó la siembra en el lote 3?», «¿cuándo se fumigó "
-         "en La Loma?») y cuánto se lleva gastado en un lote o una campaña («¿cuánto se va gastando en el lote 3?», "
-         "«¿cuánto llevo gastado en la soja 26/27?»). "
+         "También te cuento:\n"
+         "- Cuánto llovió: «¿cuánto llovió este mes?».\n"
+         "- El stock y los repuestos: «¿cuánto glifosato me queda?», «¿qué repuestos hay para el John Deere?», «pasame "
+         "los productos que tengo».\n"
+         "- Cuánto gasoil se cargó: «¿cuánto gasoil se cargó este año?».\n"
+         "- Qué se hizo en un lote o un campo: «¿qué se hizo en el lote 5 este mes?», «¿cuándo arrancó la siembra en "
+         "el lote 3?», «¿cuándo se fumigó en La Loma?».\n"
+         "- Tus lotes: «pasame los lotes con soja», «¿qué lotes están en preparación?».\n"
+         "- Cuánto se lleva gastado en un lote, una campaña o el establecimiento: «¿cuánto se va gastando en el lote "
+         "3?», «¿cuánto llevo gastado en la soja 26/27?», «costos de este mes», «comparame con el año pasado».\n"
+         "- Quién cargó algo: «¿quién cargó la pulverización de hoy del lote frente?».\n"
          "Para anular lo último que cargaste: «deshacer».")
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
@@ -74,12 +83,46 @@ _CORREGIR = {"corregir", "corrijo", "corregi", "corrige", "corregila", "cambiar"
 _NO = {"no", "nop", "negativo"}
 
 
+# Muletillas de los audios: no cambian lo que se responde («eh, sí», «bueno, dale»).
+_RELLENO = {"eh", "ehh", "ehm", "em", "mm", "mmm", "ah", "este", "bueno", "che", "y", "pues", "entonces", "igual",
+            "nomas", "noma", "ya", "vos", "bien"}
+# Un Sí puede ser solo estas palabras, en cualquier orden y repetidas («sisi cargalo», «si si dale cargala»), con al
+# menos una de _AFIRMA. Cualquier otra palabra (un número, un lote, «pero») ya no es solo un Sí: lo lee el modelo.
+_AFIRMA = {"si", "sii", "sisi", "dale", "ok", "okey", "oka", "okas", "confirmo", "confirmado", "correcto", "perfecto",
+           "joya", "listo", "cargala", "cargalo", "cargalas", "cargalos", "mandala", "mandalo", "metele", "exacto",
+           "genial", "buenisimo", "guardala", "guardalo", "hacelo", "hacela", "va"}
+_SOLO_SI = _AFIRMA | {"de", "una", "esta", "todo", "asi", "es", "eso", "carga", "cargar", "confirmar", "confirma"}
+# Lo mismo para cancelar («no no, dejalo», «eh, no, cancelala»).
+_CANCELA = {"cancelar", "cancela", "cancelala", "cancelalo", "dejalo", "dejala", "deja", "anula", "anulala",
+            "olvidalo", "olvidala", "olvidate", "cargues"}
+_SOLO_CANCELAR = _CANCELA | {"no", "la", "lo", "nada", "gracias", "mejor"}
+_NIEGA = {"no", "nop", "nunca", "pero", "cancela", "cancelar", "cancelala", "espera", "corregir", "corregi", "mal"}
+
+
+def _palabras(texto: str) -> list[str]:
+    """Normalizado, sin muletillas y sin repetir la misma palabra seguida («sí, sí» es «sí»)."""
+    palabras = [p for p in normalizar(texto).split() if p not in _RELLENO]
+    return [p for i, p in enumerate(palabras) if i == 0 or p != palabras[i - 1]]
+
+
 def interpretar_respuesta(texto: str | None) -> str | None:
     """Respuesta a una confirmación, con reglas fijas: 'si', 'cancelar', 'corregir', 'no' o None (otra cosa)."""
     if not texto:
         return None
-    t = normalizar(texto)
-    for valor, palabras in (("si", _SI), ("cancelar", _CANCELAR), ("corregir", _CORREGIR), ("no", _NO)):
-        if t in palabras:
-            return valor
+    palabras = _palabras(texto)
+    for t in dict.fromkeys((normalizar(texto), " ".join(palabras))):
+        for valor, frases in (("si", _SI), ("cancelar", _CANCELAR), ("corregir", _CORREGIR), ("no", _NO)):
+            if t in frases:
+                return valor
+    if palabras and set(palabras) <= _SOLO_SI and _AFIRMA & set(palabras):
+        return "si"
+    if palabras and set(palabras) <= _SOLO_CANCELAR and _CANCELA & set(palabras):
+        return "cancelar"
     return None
+
+
+def afirma(texto: str | None) -> bool:
+    """Si el mensaje tiene una palabra de sí y ninguna de no. El modelo puede entender un Sí que las reglas no
+    («Eh, sí, sí, Carlos»), pero solo se ejecuta si además pasa esta regla fija (RB-07, RB-09)."""
+    palabras = set(_palabras(texto or ""))
+    return bool(palabras & _AFIRMA) and not palabras & _NIEGA

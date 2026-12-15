@@ -50,8 +50,8 @@ def test_carga_completa_con_confirmacion(worker, canal, admin, enviar, est):
     assert canal.ultimo().texto == "Listo, cargué la lluvia: 23 mm el miércoles 2/12/2026."
     assert lluvias(admin, est) == [(date(2026, 12, 2), Decimal("23.0"), est["dueno"], "bot", m, None)]
     assert (estado(admin, m), estado(admin, si)) == ("ejecutado", "ejecutado")
-    assert pasos(admin, m) == ["recibido", "borrador", "validacion", "pregunta", "respuesta_usuario", "confirmado",
-                               "ejecutado"]
+    assert pasos(admin, m) == ["recibido", "borrador", "validacion", "pregunta", "respuesta", "respuesta_usuario",
+                               "confirmado", "ejecutado"]
     # La auditoría queda unida al mensaje (RNF-05).
     assert admin.execute("select count(*) from auditoria where tabla = 'lluvia' and mensaje_id = %s and origen = 'bot'",
                          (m,)).fetchone()[0] == 1
@@ -388,7 +388,8 @@ def test_si_falla_el_envio_la_carga_igual_queda_y_se_anota(worker, canal, admin,
     assert len(lluvias(admin, est)) == 1
     assert estado(admin, m) == "ejecutado"
     # El error de envío queda en la línea de tiempo del mensaje que no recibió respuesta.
-    assert pasos(admin, si) == ["recibido", "error"]
+    # La respuesta queda anotada aunque no haya llegado: así se ve qué se le quiso decir.
+    assert pasos(admin, si) == ["recibido", "respuesta", "error"]
 
 
 def test_audio_todavia_no(worker, canal, admin, enviar, est):

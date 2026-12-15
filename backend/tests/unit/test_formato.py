@@ -1,0 +1,97 @@
+"""Formato de WhatsApp de las respuestas (pedido del 15/12/2026): negritas y como mucho dos emojis por mensaje."""
+import io
+import json
+
+import pytest
+
+from micampo.bot.canal import Opcion
+from micampo.bot.formato import formatear
+from micampo.bot.whatsapp import CanalWhatsApp
+
+CONFIRMACION = (
+    "Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+    "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+    "Ciclo: en preparación, sin cultivo.\n"
+    "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
+    "Ojo: el stock de Glifosato 48% queda en -100 l.\n"
+    "¿La cargo?")
+
+
+def emojis(texto: str) -> int:
+    return sum(texto.count(e) for e in ("✅", "⚠️", "🚜", "🌧️", "🛒", "⛽", "🌳", "💰", "📦", "👤", "📋"))
+
+
+def test_la_confirmacion_de_una_carga():
+    assert formatear(CONFIRMACION) == (
+        "🚜 *Labor:* Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+        "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+        "*Ciclo:* en preparación, sin cultivo.\n"
+        "*Costo:* US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
+        "⚠️ *Ojo:* el stock de Glifosato 48% queda en -100 l.\n"
+        "*¿La cargo?*")
+
+
+def test_lo_cargado():
+    assert formatear("Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha.") == \
+        "✅ Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha."
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    ("Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027): US$ 3.900.\n- Soja: US$ 2.800",
+     "💰 *Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027):* US$ 3.900.\n- Soja: US$ 2.800"),
+    ("Lotes en preparación: 2, 147 ha.\n- Lote frente (Campo Casa): en preparación, 77 ha",
+     "📋 *Lotes en preparación:* 2, 147 ha.\n- Lote frente (Campo Casa): en preparación, 77 ha"),
+    ("Pulverización con mosquito del 3/12/2026 en el Lote frente (Campo Casa): la cargó Encargado desde el panel, "
+     "el 3/12 a las 10:30.",
+     "👤 *Pulverización con mosquito del 3/12/2026 en el Lote frente (Campo Casa):* la cargó Encargado desde el "
+     "panel, el 3/12 a las 10:30."),
+    ("Tus productos: 2.\n- Glifosato: -140 l", "📦 *Tus productos:* 2.\n- Glifosato: -140 l"),
+    ("En el establecimiento esta semana (del 30/11 al 3/12):\n- 2/12/2026, Lote 3 (La Loma): Pulverización",
+     "📋 *En el establecimiento esta semana (del 30/11 al 3/12):*\n- 2/12/2026, Lote 3 (La Loma): Pulverización"),
+])
+def test_el_titulo_de_una_consulta_lleva_su_emoji_y_va_en_negrita(texto, esperado):
+    assert formatear(texto) == esperado
+
+
+@pytest.mark.parametrize("texto", [
+    "No hay lluvias cargadas este mes (del 1/12 al 3/12).",
+    "No te entendí. ¿Me lo repetís?",
+    "¿En qué lote? Decime el nombre.",
+    "",
+])
+def test_lo_negativo_y_las_preguntas_van_sin_emoji(texto):
+    assert formatear(texto) == texto
+
+
+def test_como_mucho_dos_emojis_y_un_solo_aviso():
+    texto = formatear("Gasto en el Lote 1: US$ 2.300.\nOjo: una cosa.\nOjo: otra cosa.")
+    assert emojis(texto) == 2 and texto.count("*Ojo:*") == 2
+
+
+def test_no_se_formatea_dos_veces():
+    una = formatear(CONFIRMACION)
+    assert formatear(una) == una
+
+
+def test_los_rotulos_solo_al_principio_del_renglon():
+    texto = formatear("Gasto en el Lote 1: US$ 2.300.\n- Siembra: Costo: algo")
+    assert texto.endswith("- Siembra: Costo: algo")
+
+
+class _Respuesta(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_el_canal_de_whatsapp_manda_el_texto_con_formato(monkeypatch):
+    cuerpos = []
+    monkeypatch.setattr("urllib.request.urlopen",
+                        lambda pedido, timeout=None: cuerpos.append(json.loads(pedido.data)) or _Respuesta(b"{}"))
+    canal = CanalWhatsApp("T", "123")
+    canal.enviar_texto("+5493735533546", "Listo, cargué la lluvia.")
+    canal.enviar_opciones("+5493735533546", CONFIRMACION, [Opcion("si", "Sí")])
+    assert cuerpos[0]["text"]["body"] == "✅ Listo, cargué la lluvia."
+    assert cuerpos[1]["interactive"]["body"]["text"] == formatear(CONFIRMACION)

@@ -265,6 +265,31 @@ describe("siembra y semillas (RN-13, RN-36)", () => {
     expect(e.productos.find((p) => p.catalogo_id === "cat-3")).toMatchObject({ nombre: "Soja DM 46i20", precio: "55.0000" });
   });
 
+  it("al tocar el buscador se despliegan los productos que ya se usaron, y se elige uno con un toque", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
+    expect(screen.queryByRole("list", { name: "Productos que ya usaste" })).not.toBeInTheDocument();
+    await usuario.click(screen.getByLabelText("Buscar producto"));
+    const usados = await screen.findByRole("list", { name: "Productos que ya usaste" });
+    // Glifosato está en una labor cargada; la urea es del establecimiento pero nunca se usó.
+    expect(within(usados).getByRole("button", { name: /^Glifosato 66%/ })).toBeInTheDocument();
+    expect(within(usados).queryByRole("button", { name: /Urea/ })).not.toBeInTheDocument();
+    await usuario.click(within(usados).getByRole("button", { name: /^Glifosato 66%/ }));
+    expect(await screen.findByLabelText(/^Dosis por ha de Glifosato 66%/)).toBeInTheDocument();
+  });
+
+  it("al escribir, la lista de usados deja lugar a la búsqueda", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
+    await usuario.click(screen.getByLabelText("Buscar producto"));
+    await screen.findByRole("list", { name: "Productos que ya usaste" });
+    await usuario.type(screen.getByLabelText("Buscar producto"), "urea");
+    expect(screen.queryByRole("list", { name: "Productos que ya usaste" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Urea granulada/ })).toBeInTheDocument();
+  });
+
   it("la semilla solo aparece en una siembra y del cultivo elegido", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Fertilización");
@@ -317,7 +342,7 @@ describe("carpida y otras labores (RF-27, RN-17)", () => {
     await usuario.type(screen.getByLabelText("Personas"), "3");
     await usuario.type(screen.getByLabelText("Días"), "2");
     expect(screen.queryByRole("group", { name: /moneda/i })).not.toBeInTheDocument();
-    await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), "20000");
+    await usuario.type(screen.getByLabelText("Pago por día y persona ($)"), "20000");
     await guardar(usuario);
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
     expect(laborNueva()).toMatchObject({

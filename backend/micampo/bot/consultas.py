@@ -23,9 +23,9 @@ from datetime import date, timedelta
 
 import psycopg
 
-from micampo.bot import consulta_gasto, consulta_lote
+from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.cargas.comun import fmt_numero, fmt_plata
-from micampo.bot.cargas.productos import con_equivalencia
+from micampo.bot.cargas.productos import con_equivalencia, los_que_empiezan
 from micampo.bot.textos import normalizar
 from micampo.fechas import MESES
 from micampo.operaciones.combustible import listar_combustible
@@ -35,14 +35,18 @@ from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_p
 
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
             "este_anio", "anio")
-CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "no_disponible")
+# Las consultas que pueden quedar esperando que se elija un lote de una lista (consulta_lote.Elegir).
+CON_LUGAR = ("historial", "gasto", "quien_cargo")
+CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "lotes", "productos", "quien_cargo",
+             "no_disponible")
 MAX_CARGAS_GASOIL = 5
 MAX_DIAS_DETALLE = 7
 MAX_REPUESTOS = 10
 
 NO_DISPONIBLE = ("Por ahora te puedo decir cuánto llovió, cuánto gasoil se cargó, cuánto stock tenés de un "
-                 "producto o de los repuestos de una máquina, qué se hizo en un lote o un campo y cuánto se lleva "
-                 "gastado en un lote o una campaña. Lo demás fijate en el panel.")
+                 "producto o de los repuestos de una máquina, la lista de tus lotes o de tus productos, qué se hizo "
+                 "en un lote o un campo, quién cargó algo y cuánto se lleva gastado en un lote, una campaña o el "
+                 "establecimiento. Lo demás fijate en el panel.")
 NO_ENTENDI_PERIODO = "No entendí de qué período. Probá, por ejemplo: «¿cuánto llovió este mes?»."
 FALTA_LOTE = consulta_lote.FALTA_LOTE
 NO_ENTENDI_LABOR = consulta_lote.NO_ENTENDI_LABOR
@@ -131,7 +135,7 @@ def _stock(conn: psycopg.Connection, dicho) -> tuple[str, dict]:
         return NO_ENTENDI_PRODUCTO, detalle
     if re.search(r"\b(gasoil|gas oil|combustible|nafta)\b", normalizar(texto)):
         return GASOIL_SIN_STOCK, {**detalle, "resultado": "gasoil"}
-    propios = [e for e in buscar_productos(conn, texto) if e.producto_id is not None]
+    propios = los_que_empiezan(conn, texto, [e for e in buscar_productos(conn, texto) if e.producto_id is not None])
     if not propios:
         repuestos = _repuestos_que_coinciden(conn, texto)     # «cubiertas», «filtros»: también son productos
         if repuestos:
@@ -233,9 +237,25 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
     if eleccion.get("consulta") == "gasoil":
         return _gasoil(conn, eleccion, referencia)
     if eleccion.get("consulta") == "gasto":
-        return consulta_gasto.responder(conn, eleccion, referencia)
+        periodo = None
+        if eleccion.get("periodo") is not None:
+            periodo = resolver_periodo(eleccion, referencia)
+            if periodo is None:
+                return NO_ENTENDI_PERIODO, {"consulta": "gasto", "periodo": None}
+        return consulta_gasto.responder(conn, eleccion, referencia, periodo)
     if eleccion.get("consulta") == "repuestos":
         return _repuestos(conn, eleccion.get("producto"))
+    if eleccion.get("consulta") == "lotes":
+        return consulta_listas.lotes(conn, eleccion)
+    if eleccion.get("consulta") == "productos":
+        return consulta_listas.productos(conn, eleccion)
+    if eleccion.get("consulta") == "quien_cargo":
+        periodo = None
+        if eleccion.get("periodo") is not None:
+            periodo = resolver_periodo(eleccion, referencia)
+            if periodo is None:
+                return NO_ENTENDI_PERIODO, {"consulta": "quien_cargo", "periodo": None}
+        return consulta_listas.quien(conn, eleccion, referencia, periodo)
     if eleccion.get("consulta") != "lluvia":
         return NO_DISPONIBLE, {"consulta": eleccion.get("consulta")}
     periodo = resolver_periodo(eleccion, referencia)

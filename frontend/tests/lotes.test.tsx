@@ -1,0 +1,300 @@
+// Lotes (RF-44, F4): la lista por campo, el detalle de un lote con lo que se hizo, y el lugar del gasto solo para quien
+// ve costos (RB-18). El historial viene de GET /api/lotes/{id}/historial.
+import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+import { estadoSimulada } from "../src/api/simulada/handlers";
+import type { DesmonteSim } from "../src/api/simulada/estado";
+import { abrir } from "./abrir";
+import { HOY, servidor } from "./preparar";
+
+// Simulada: La Loma tiene Lote 1 (soja abierta, 120 ha, con las labores la-1 pulverización y la-2 disco) y Lote 2
+// (en preparación, 80 ha); El Bajo tiene Lote 3 (sin ciclo, 50 ha). Campo Viejo está archivado. Hay tres lluvias.
+
+function desmonte(d: Partial<DesmonteSim> & { id: string }): DesmonteSim {
+  return {
+    lote_id: "lo-3", fecha: HOY, ha: "5.00", costo: { importe: "2000.0000", por: "ha", moneda: "USD", tipo_cambio: null }, costo_usd: "10000.00",
+    origen: "bot", creado_por: "u-dueno", creado_en: `${HOY}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null, ...d,
+  };
+}
+
+/** El "Volver" del encabezado (la barra de abajo también tiene un enlace "Lotes"). */
+const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volver")!;
+
+describe("lista de lotes", () => {
+  it("agrupa los lotes por campo, cada campo con su cabecera, y deja afuera los archivados", async () => {
+    abrir("dueno", "/lotes");
+    const loma = await screen.findByRole("region", { name: "Campo La Loma" });
+    const bajo = screen.getByRole("region", { name: "Campo El Bajo" });
+    expect(screen.queryByRole("region", { name: "Campo Campo Viejo" })).not.toBeInTheDocument();
+    expect(within(loma).getByRole("heading", { level: 2, name: "La Loma" })).toBeInTheDocument();
+    expect(loma).toHaveTextContent("2 lotes · 200 ha");
+    expect(bajo).toHaveTextContent("1 lote · 50 ha");
+    expect(within(loma).getAllByRole("link").map((l) => l.textContent)).toEqual([
+      expect.stringContaining("Lote 1"), expect.stringContaining("Lote 2"),
+    ]);
+  });
+
+  it("cada lote muestra sus ha, el cultivo y desde cuándo, o en qué está si no se sembró", async () => {
+    abrir("dueno", "/lotes");
+    const loma = await screen.findByRole("region", { name: "Campo La Loma" });
+    expect(within(loma).getByRole("link", { name: /^Lote 1, La Loma, 120 ha\. Soja · desde / })).toBeInTheDocument();
+    expect(within(loma).getByRole("link", { name: "Lote 2, La Loma, 80 ha. En preparación" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Campo El Bajo" })).getByRole("link", { name: "Lote 3, El Bajo, 50 ha. Sin ciclo" })).toBeInTheDocument();
+  });
+
+  it("la sección Lotes queda marcada en la barra", async () => {
+    abrir("dueno", "/lotes");
+    await screen.findByRole("region", { name: "Campo La Loma" });
+    expect(within(screen.getByRole("navigation", { name: "Secciones" })).getByRole("link", { name: "Lotes" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("sin campos, lo dice y orienta al dueño", async () => {
+    estadoSimulada().campos = [];
+    estadoSimulada().lotes = [];
+    abrir("dueno", "/lotes");
+    expect(await screen.findByText("Todavía no hay campos cargados.")).toBeInTheDocument();
+  });
+
+  it("un campo sin lotes lo dice", async () => {
+    estadoSimulada().lotes = estadoSimulada().lotes.filter((l) => l.campo_id !== "ca-2");
+    abrir("dueno", "/lotes");
+    const bajo = await screen.findByRole("region", { name: "Campo El Bajo" });
+    expect(bajo).toHaveTextContent("Sin lotes");
+    expect(bajo).toHaveTextContent("Este campo todavía no tiene lotes.");
+  });
+
+  it("si falla, muestra el error y permite reintentar", async () => {
+    servidor.use(http.get("*/api/campos", () => HttpResponse.json({ error: "x", mensaje: "No se pudo cargar." }, { status: 403 }), { once: true }));
+    const { usuario } = abrir("dueno", "/lotes");
+    await screen.findByRole("alert");
+    await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("region", { name: "Campo La Loma" })).toBeInTheDocument();
+  });
+
+  it("el encargado ve los mismos lotes", async () => {
+    abrir("encargado", "/lotes");
+    expect(await screen.findByRole("region", { name: "Campo La Loma" })).toBeInTheDocument();
+  });
+});
+
+describe("detalle de un lote", () => {
+  it("tocar un lote abre su detalle con sus datos y lo que se hizo, lo más nuevo arriba, con las lluvias", async () => {
+    const { usuario } = abrir("dueno", "/lotes");
+    await usuario.click(await screen.findByRole("link", { name: /^Lote 1, La Loma/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Lote 1" })).toBeInTheDocument();
+    const datos = screen.getByRole("region", { name: "Datos del lote" });
+    expect(datos).toHaveTextContent("120 ha");
+    expect(datos).toHaveTextContent("30 ha");
+    expect(datos).toHaveTextContent("Soja 2026/27");
+    const historial = await screen.findByRole("region", { name: "Historial del lote" });
+    const filas = await within(historial).findAllByRole("button", { name: /^(Pulverización|Disco|Lluvia)/ });
+    // Ayer: la lluvia primero y después la labor; antes, el disco; más atrás, las lluvias viejas.
+    expect(filas.map((f) => f.getAttribute("aria-label")?.split(", ")[0])).toEqual([
+      "Lluvia de 25 mm", "Pulverización con mosquito en Lote 1", "Disco en Lote 1", "Lluvia de 12,5 mm", "Lluvia de 40 mm",
+    ]);
+  });
+
+  it("una labor lleva a su detalle y Volver regresa al lote, y de ahí a Lotes", async () => {
+    const { usuario } = abrir("dueno", "/lotes");
+    await usuario.click(await screen.findByRole("link", { name: /^Lote 1, La Loma/ }));
+    await usuario.click(await screen.findByRole("button", { name: /^Pulverización con mosquito/ }));
+    await usuario.click(screen.getByRole("link", { name: /^Ver la labor/ }));
+    await screen.findByRole("heading", { level: 1, name: /Pulverización con mosquito/ });
+    expect(volver()).toHaveTextContent("Lote");
+    await usuario.click(volver());
+    expect(await screen.findByRole("heading", { level: 1, name: "Lote 1" })).toBeInTheDocument();
+    expect(volver()).toHaveTextContent("Lotes");
+    await usuario.click(volver());
+    expect(await screen.findByRole("region", { name: "Campo La Loma" })).toBeInTheDocument();
+  });
+
+  it("entrando directo, Volver lleva a Lotes", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    await screen.findByRole("heading", { level: 1, name: "Lote 1" });
+    expect(volver()).toHaveAttribute("href", "/lotes");
+  });
+
+  it("muestra el desmonte del lote y no el de otro", async () => {
+    estadoSimulada().desmontes.push(desmonte({ id: "de-1", lote_id: "lo-3" }), desmonte({ id: "de-2", lote_id: "lo-2", ha: "1.00" }));
+    abrir("dueno", "/lotes/lo-3");
+    const historial = await screen.findByRole("region", { name: "Historial del lote" });
+    expect(await within(historial).findByRole("button", { name: /^Desmonte de 5 ha en Lote 3/ })).toBeInTheDocument();
+    expect(within(historial).queryByRole("button", { name: /Lote 2/ })).not.toBeInTheDocument();
+  });
+
+  it("no muestra lo anulado", async () => {
+    estadoSimulada().labores.find((l) => l.id === "la-2")!.anulada_en = `${HOY}T09:00:00-03:00`;
+    abrir("dueno", "/lotes/lo-1");
+    const historial = await screen.findByRole("region", { name: "Historial del lote" });
+    await within(historial).findByRole("button", { name: /^Pulverización/ });
+    expect(within(historial).queryByRole("button", { name: /^Disco/ })).not.toBeInTheDocument();
+  });
+
+  it("una lluvia se anula desde el lote y se avisa", async () => {
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    await usuario.click(await screen.findByRole("button", { name: /^Lluvia de 40 mm/ }));
+    await usuario.click(screen.getByRole("button", { name: "Anular esta lluvia" }));
+    await usuario.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Anular" }));
+    expect(await screen.findByText(/Listo: anulaste los 40 mm/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Lluvia de 40 mm/ })).not.toBeInTheDocument());
+  });
+
+  it("un lote sin cargas lo dice (las lluvias del establecimiento no cuentan)", async () => {
+    estadoSimulada().lluvias = [];
+    abrir("dueno", "/lotes/lo-3");
+    expect(await screen.findByText("Este lote todavía no tiene cargas en el último año.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Datos del lote" })).toHaveTextContent("Sin ciclo");
+  });
+
+  it("un lote que no existe dice que no existe, sin reintentar", async () => {
+    abrir("dueno", "/lotes/no-existe");
+    expect(await screen.findByText("El lote no existe.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).not.toBeInTheDocument();
+  });
+
+  it("si falla, permite reintentar", async () => {
+    servidor.use(http.get("*/api/lotes/:id/historial", () => HttpResponse.json({ error: "x", mensaje: "Sin conexión." }, { status: 403 }), { once: true }));
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    await screen.findByRole("alert");
+    await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("region", { name: "Historial del lote" })).toBeInTheDocument();
+  });
+});
+
+describe("gasto del lote", () => {
+  it("muestra el total, por ha, servicios e insumos y el gasto por tipo de labor", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    // Pulverización 2.700 (servicio 1.440 e insumos 1.260) y un disco sin precio: 2.700 sobre 120 ha.
+    await within(gasto).findByText("Total: US$ 2.700");
+    const grande = gasto.querySelector(".gasto__principal")!;
+    expect(grande).toHaveTextContent("US$ 22,5 por ha");
+    // Primero lo que cuesta cada hectárea, y el total debajo.
+    expect(grande.compareDocumentPosition(within(gasto).getByText("Total: US$ 2.700"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(gasto).getByText("Total: US$ 2.700")).toHaveClass("gasto__secundario");
+    expect(gasto).toHaveTextContent("Soja 2026/27");
+    expect(gasto).toHaveTextContent("Servicios");
+    expect(gasto).toHaveTextContent("US$ 1.440");
+    expect(gasto).toHaveTextContent("US$ 1.260");
+    const porTipo = within(gasto).getByRole("list", { name: "Gasto por tipo de labor" });
+    expect(within(porTipo).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
+      expect.stringContaining("Pulverización con mosquito"), expect.stringContaining("Disco"),
+    ]);
+    expect(porTipo).toHaveTextContent("costo incompleto");
+  });
+
+  it("avisa cuántas labores tienen el costo incompleto: el total puede ser mayor", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    expect(await within(gasto).findByText("1 labor con costo incompleto")).toBeInTheDocument();
+    expect(gasto).toHaveTextContent("El total puede ser mayor.");
+  });
+
+  it("una labor anulada no cuenta", async () => {
+    estadoSimulada().labores.find((l) => l.id === "la-1")!.anulada_en = `${HOY}T09:00:00-03:00`;
+    abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    expect(await within(gasto).findByText("Total: US$ 0")).toBeInTheDocument();
+  });
+
+  it("el desmonte no suma al lote: va aparte", async () => {
+    estadoSimulada().desmontes.push(desmonte({ id: "de-1", lote_id: "lo-1", fecha: HOY }));
+    abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    expect(await within(gasto).findByText("Total: US$ 2.700")).toBeInTheDocument();
+    expect(gasto).toHaveTextContent("Aparte, no suma al lote: desmonte de 5 ha por US$ 10.000");
+  });
+
+  it("un lote sin labores lo dice en vez de quedar vacío", async () => {
+    abrir("dueno", "/lotes/lo-3");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    expect(await within(gasto).findByText(/Todavía no hay labores en este lote/)).toBeInTheDocument();
+  });
+
+  it("si falla, permite reintentar", async () => {
+    servidor.use(http.get("*/api/lotes/:id/gasto", () => HttpResponse.json({ error: "x", mensaje: "Sin conexión." }, { status: 403 }), { once: true }));
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
+    await within(gasto).findByRole("alert");
+    await usuario.click(within(gasto).getByRole("button", { name: "Reintentar" }));
+    expect(await within(gasto).findByText("Total: US$ 2.700")).toBeInTheDocument();
+  });
+
+  it("el encargado sin costos no lo pide: el backend lo rechazaría", async () => {
+    const vistos: string[] = [];
+    servidor.events.on("request:start", ({ request }) => { vistos.push(new URL(request.url).pathname); });
+    abrir("encargado", "/lotes/lo-1");
+    await screen.findByRole("region", { name: "Historial del lote" });
+    expect(vistos.some((p) => p.endsWith("/gasto"))).toBe(false);
+  });
+});
+
+describe("costo por ha de cada labor y lo que falta cargar", () => {
+  it("cada tipo de labor muestra su costo por ha", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const porTipo = await screen.findByRole("list", { name: "Gasto por tipo de labor" });
+    // 2.700 sobre las 120 ha del ciclo; el disco no tiene precio: cero.
+    expect(porTipo).toHaveTextContent("US$ 22,5 por ha");
+    expect(porTipo).toHaveTextContent("US$ 0 por ha");
+  });
+
+  it("lista las labores con el costo incompleto, qué les falta y a dónde ir a cargarlo", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const falta = await screen.findByRole("region", { name: "Lo que falta cargar" });
+    expect(within(falta).getByText(/^Disco · Lote 1 · /)).toBeInTheDocument();
+    expect(falta).toHaveTextContent("Falta el valor de referencia de Disco");
+    expect(within(falta).getByRole("link", { name: "Cargar el valor" })).toHaveAttribute("href", "/valores");
+  });
+
+  it("si no falta nada, no aparece la lista", async () => {
+    estadoSimulada().labores.find((l) => l.id === "la-2")!.anulada_en = `${HOY}T09:00:00-03:00`;
+    abrir("dueno", "/lotes/lo-1");
+    await screen.findByText("Total: US$ 2.700");
+    expect(screen.queryByRole("region", { name: "Lo que falta cargar" })).not.toBeInTheDocument();
+  });
+
+  it("falta el precio de un insumo: lleva a los productos", async () => {
+    const la1 = estadoSimulada().labores.find((l) => l.id === "la-1")!;
+    la1.insumos[0].precio_unitario = null;
+    la1.costos.costo_incompleto = true;
+    abrir("dueno", "/lotes/lo-1");
+    const falta = await screen.findByRole("region", { name: "Lo que falta cargar" });
+    expect(falta).toHaveTextContent("Falta el precio de Glifosato 66%");
+    expect(within(falta).getByRole("link", { name: "Cargar el precio" })).toHaveAttribute("href", "/productos");
+  });
+});
+
+describe("por rol (RB-18)", () => {
+  it("el dueño ve el lugar del gasto del lote", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    expect(await screen.findByRole("region", { name: "Gasto del lote" })).toBeInTheDocument();
+  });
+
+  it("el encargado con costos también", async () => {
+    estadoSimulada().establecimiento.visibilidad_encargado = "costos";
+    abrir("encargado", "/lotes/lo-1");
+    expect(await screen.findByRole("region", { name: "Gasto del lote" })).toBeInTheDocument();
+  });
+
+  it("el encargado sin costos no ve el gasto ni ningún importe, tampoco al ampliar una labor", async () => {
+    const { usuario } = abrir("encargado", "/lotes/lo-1");
+    await usuario.click(await screen.findByRole("button", { name: /^Pulverización con mosquito/ }));
+    expect(screen.queryByRole("region", { name: "Gasto del lote" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
+  });
+
+  it("el encargado sin costos no ve el costo de un desmonte del lote", async () => {
+    estadoSimulada().desmontes.push(desmonte({ id: "de-1" }));
+    const { usuario } = abrir("encargado", "/lotes/lo-3");
+    await usuario.click(await screen.findByRole("button", { name: /^Desmonte de 5 ha/ }));
+    expect(screen.queryByText(/US\$|Costo/)).not.toBeInTheDocument();
+  });
+
+  it("el dueño ve el costo del desmonte, con su aclaración", async () => {
+    estadoSimulada().desmontes.push(desmonte({ id: "de-1" }));
+    const { usuario } = abrir("dueno", "/lotes/lo-3");
+    await usuario.click(await screen.findByRole("button", { name: /^Desmonte de 5 ha/ }));
+    expect(screen.getByText("El costo va al establecimiento, no al lote.")).toBeInTheDocument();
+  });
+});

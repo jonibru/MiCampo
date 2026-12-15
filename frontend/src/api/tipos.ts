@@ -180,6 +180,133 @@ export interface Lote {
   ciclo: CicloResumen | null;
 }
 
+/** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */
+export type CargaDeLote =
+  | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }
+  | { tipo: "labor"; fecha: string; labor: Labor }
+  | { tipo: "desmonte"; fecha: string; desmonte: Desmonte };
+
+export interface HistorialLote {
+  lote: { id: string; campo_id: string; campo: string; nombre: string; ha_limpias: string; ha_monte: string; ha_totales: string; ciclo: CicloResumen | null };
+  desde: string;
+  hasta: string;
+  cargas: CargaDeLote[];
+}
+
+/** Lo que le falta a una labor para tener su costo completo (por ejemplo "el valor de referencia de Disco"). */
+export interface PendienteGasto {
+  labor_id: string;
+  fecha: string;
+  /** El nombre del tipo de labor, listo para mostrar. */
+  tipo_labor: string;
+  lote: { id: string; nombre: string };
+  falta: string[];
+}
+
+/** Gasto de un tipo de labor; `total_ha_usd` es sobre las mismas ha que el total. */
+export interface GastoPorLabor {
+  tipo_labor: string;
+  nombre: string;
+  labores: number;
+  total_usd: string;
+  total_ha_usd: string | null;
+  incompletas: number;
+}
+
+export interface DesmonteDeGasto { id: string; fecha: string; ha: string; costo_usd: string }
+
+/** Gasto de un ciclo (GET /api/lotes/{id}/gasto): servicio e insumos de sus labores vigentes, en US$ (RN-10, RN-18). */
+export interface GastoCiclo {
+  id: string;
+  nombre: string;
+  estado: "en_preparacion" | "abierto" | "cerrado";
+  lote?: { id: string; nombre: string; campo: string };
+  cultivo: { id: string; nombre: string } | null;
+  campana: number | null;
+  fecha_inicio: string;
+  fecha_cierre: string | null;
+  servicios_usd: string;
+  insumos_usd: string;
+  embolsado_usd: string;
+  total_usd: string;
+  /** Sobre las ha limpias del ciclo; null con 0 ha. */
+  total_ha_usd: string | null;
+  ha_limpias: string;
+  labores: number;
+  /** Cuántas labores tienen el costo incompleto: el total puede ser mayor. */
+  incompletas: number;
+  por_labor: GastoPorLabor[];
+  pendientes: PendienteGasto[];
+  /** El desmonte no suma al gasto del lote (RN-18): viene aparte. */
+  desmontes: DesmonteDeGasto[];
+}
+
+export interface GastoLote {
+  lote: { id: string; campo: string; nombre: string };
+  ciclos: GastoCiclo[];
+}
+
+/** Todos los ciclos de un grano en un año agrícola (GET /api/campanas/gasto, RF-39). */
+export interface GastoCampana {
+  cultivo: { id: string; nombre: string };
+  campana: number;
+  nombre: string;
+  servicios_usd: string;
+  insumos_usd: string;
+  embolsado_usd: string;
+  total_usd: string;
+  total_ha_usd: string | null;
+  ha_limpias: string;
+  labores: number;
+  incompletas: number;
+  por_labor: GastoPorLabor[];
+  /** No viene dentro del gasto del establecimiento. */
+  ciclos?: GastoCiclo[];
+}
+
+/** Todo lo gastado en un año agrícola, del 1/5 al 30/4 (GET /api/establecimiento/gasto). Acá el gasoil y los desmontes sí suman. */
+export interface GastoEstablecimiento {
+  campana: number;
+  nombre: string;
+  desde: string;
+  hasta: string;
+  produccion_usd: string;
+  gasoil_usd: string;
+  gasoil_litros: string;
+  gasoil_cargas: number;
+  desmontes_usd: string;
+  desmontes_ha: string;
+  total_usd: string;
+  /** Las ha de los ciclos con cultivo. */
+  ha: string;
+  total_ha_usd: string | null;
+  incompletas: number;
+  pendientes: PendienteGasto[];
+  campanas: GastoCampana[];
+  en_preparacion: GastoCiclo[];
+}
+
+/** Lo gastado entre dos fechas (GET /api/gasto). Con lote, los desmontes vienen aparte y no suman. */
+export interface GastoPeriodo {
+  desde: string;
+  hasta: string;
+  lote: { id: string; nombre: string; campo: string } | null;
+  servicios_usd: string;
+  insumos_usd: string;
+  embolsado_usd: string;
+  labores_usd: string;
+  gasoil_usd: string;
+  desmontes_usd: string;
+  total_usd: string;
+  ha: string;
+  total_ha_usd: string | null;
+  labores: number;
+  incompletas: number;
+  por_labor: GastoPorLabor[];
+  pendientes: PendienteGasto[];
+  desmontes: DesmonteDeGasto[];
+}
+
 export interface Campo {
   id: string;
   nombre: string;
@@ -256,6 +383,74 @@ export interface ResultadoProducto {
 export interface ProductoConStock extends Omit<ResultadoProducto, "categoria"> {
   categoria: CategoriaListada;
   stock: string;
+}
+
+/** Un renglón de una compra (RF-04). Sin costos (RB-18) no llegan los importes. */
+export interface ItemCompra {
+  producto: { id: string | null; nombre: string; unidad: UnidadProducto };
+  cantidad: string;
+  /** Por unidad del producto y en la moneda de la compra. */
+  precio_unitario?: string | null;
+  precio_unitario_usd?: string | null;
+  /** true si no se dijo precio y el renglón se valuó al de referencia. */
+  precio_de_referencia?: boolean;
+  /** Cómo queda el stock (en la revisión) o el de ahora (en la compra guardada). */
+  stock: string;
+  precio_promedio_usd?: string | null;
+  /** Solo en la revisión: el precio de referencia de antes, para mostrar "pasa de US$ 4 a US$ 4,5". */
+  referencia_anterior_usd?: string | null;
+  /** Solo en la revisión: de dónde sale el producto (RB-19, RB-28). */
+  alta?: "catalogo" | "nuevo" | null;
+}
+
+export interface Compra {
+  id: string;
+  fecha: string;
+  moneda?: Moneda;
+  proveedor: string | null;
+  tipo_cambio?: string | null;
+  monto_ars?: string | null;
+  total_usd?: string;
+  items: ItemCompra[];
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaCompras {
+  desde: string;
+  hasta: string;
+  total_usd?: string;
+  compras: Compra[];
+}
+
+/** Un renglón para mandar: un producto del establecimiento, uno del catálogo o uno nuevo (RB-19, RB-28). */
+export interface ItemDatosCompra {
+  producto_id?: string;
+  catalogo_id?: string;
+  nuevo?: { nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; cultivo_id?: string | null; kg_por_bolsa?: string | null };
+  cantidad: string;
+  precio_unitario?: string | null;
+}
+
+export interface DatosCompra {
+  fecha: string;
+  moneda?: Moneda;
+  proveedor?: string | null;
+  items: ItemDatosCompra[];
+}
+
+export interface RevisionCompra {
+  fecha: string;
+  moneda?: Moneda;
+  proveedor: string | null;
+  tipo_cambio?: string | null;
+  monto_ars?: string | null;
+  total_usd?: string;
+  items: ItemCompra[];
+  /** Un precio que se aleja más de 5 veces del promedio (RB-29): avisa y no frena la carga. */
+  avisos: { producto: string; texto: string }[];
 }
 
 export interface DatosProducto {

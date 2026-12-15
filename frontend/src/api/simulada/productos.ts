@@ -17,6 +17,11 @@ export function stockDe(estado: EstadoSim, p: ProductoSim): bigint {
     if (l.anulada_en) continue;
     for (const i of l.insumos) if (i.producto_id === p.id) stock -= aBig(i.cantidad_producto, 3)!;
   }
+  // Las compras vigentes suman stock (RF-04).
+  for (const c of estado.compras) {
+    if (c.anulada_en) continue;
+    for (const i of c.items) if (i.producto_id === p.id) stock += aBig(i.cantidad, 3)!;
+  }
   return stock;
 }
 

@@ -1,0 +1,107 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useGastoEstablecimiento } from "../api/gastos";
+import type { GastoCiclo, GastoEstablecimiento } from "../api/tipos";
+import { puedeVerCostos, useYo } from "../sesion";
+import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { AvisoIncompletas, CostoGrande, PendientesDeCosto } from "../ui/gasto";
+import { Icono } from "../ui/iconos";
+import { useOrigen, useVolver } from "../ui/volver";
+import { campanaDeFecha, hoy, nombreCampana } from "../util/fechas";
+import { formatearImporte, formatearSinCeros } from "../util/numeros";
+import { emojiDe } from "./Inicio";
+
+// Gasto del establecimiento (RN-15, RN-18, RF-39, HU-07, HU-08): todo lo gastado en un año agrícola (1/5 al 30/4).
+// Acá el gasoil y los desmontes sí suman, porque es el gasto del establecimiento. Solo para quien ve costos (RB-18).
+
+export function Gastos() {
+  const yo = useYo();
+  const volver = useVolver({ a: "/mas", texto: "Más" });
+  const verCostos = !!yo.data && puedeVerCostos(yo.data);
+  const actual = campanaDeFecha(hoy());
+  const [campana, setCampana] = useState<number | null>(null);
+  const consulta = useGastoEstablecimiento(campana, verCostos);
+  const mostrada = consulta.data?.campana ?? campana ?? actual;
+
+  return (
+    <>
+      <Encabezado titulo="Gastos" detalle="Todo lo gastado en el año agrícola" volver={volver} />
+      {yo.isPending ? <Cargando /> : !verCostos ? (
+        <Aviso tipo="atencion">No tenés permiso para ver costos. Pedile al dueño que te los habilite.</Aviso>
+      ) : (
+        <>
+          <nav className="campana" aria-label="Año agrícola">
+            <button type="button" className="boton boton--chico" aria-label="Campaña anterior" onClick={() => setCampana(mostrada - 1)}>‹</button>
+            <strong aria-live="polite">{nombreCampana(mostrada)}</strong>
+            <button type="button" className="boton boton--chico" aria-label="Campaña siguiente" disabled={mostrada >= actual} onClick={() => setCampana(mostrada + 1)}>›</button>
+          </nav>
+          {consulta.isPending ? <Cargando /> : consulta.isError ? (
+            <Aviso tipo="error">
+              {consulta.error.message}{" "}
+              <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
+            </Aviso>
+          ) : <Resumen g={consulta.data} />}
+          <Link className="boton boton--ancho" to="/gastos/periodo" state={{ de: { a: "/gastos", texto: "Gastos" } }}>Gasto por período</Link>
+        </>
+      )}
+    </>
+  );
+}
+
+function Resumen({ g }: { g: GastoEstablecimiento }) {
+  const origen = useOrigen();
+  const vacio = Number(g.total_usd) === 0 && g.campanas.length === 0 && g.en_preparacion.length === 0;
+  return (
+    <section className="hoja" aria-label={`Gasto ${g.nombre}`}>
+      {vacio ? (
+        <p className="vacio" style={{ paddingBottom: 0 }}>No hay gastos cargados en la campaña {g.nombre}.</p>
+      ) : (
+        <>
+          <CostoGrande porHa={g.total_ha_usd} total={g.total_usd} />
+          {Number(g.ha) > 0 && <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(g.ha)} ha con cultivo.</p>}
+          <AvisoIncompletas cantidad={g.incompletas} />
+          <ul className="lista" aria-label="De dónde sale el gasto">
+            {g.campanas.map((c) => (
+              <Fila key={c.cultivo.id} a={`/gastos/campana/${encodeURIComponent(c.cultivo.id)}/${c.campana}`} estado={origen()}
+                emoji={emojiDe(c.cultivo.nombre)} titulo={c.nombre}
+                detalle={`${formatearSinCeros(c.ha_limpias)} ha${c.incompletas > 0 ? " · costo incompleto" : ""}`} usd={c.total_usd} porHa={c.total_ha_usd} />
+            ))}
+            {g.en_preparacion.map((c: GastoCiclo) => (
+              <Fila key={c.id} a={`/lotes/${encodeURIComponent(c.lote?.id ?? "")}`} estado={origen()} emoji={emojiDe("Preparación")}
+                titulo={`En preparación · ${c.lote?.nombre ?? ""}`} detalle={c.lote?.campo ?? ""} usd={c.total_usd} porHa={c.total_ha_usd} />
+            ))}
+            {Number(g.gasoil_usd) > 0 && (
+              <Fila a="/gasoil" estado={origen()} emoji="⛽" titulo="Gasoil" detalle={`${formatearSinCeros(g.gasoil_litros)} l · ${g.gasoil_cargas === 1 ? "1 carga" : `${g.gasoil_cargas} cargas`}`} usd={g.gasoil_usd} />
+            )}
+            {Number(g.desmontes_usd) > 0 && (
+              <Fila a="/desmontes" estado={origen()} emoji="🪓" titulo="Desmonte" detalle={`${formatearSinCeros(g.desmontes_ha)} ha`} usd={g.desmontes_usd} />
+            )}
+          </ul>
+          <PendientesDeCosto pendientes={g.pendientes} />
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Un renglón del gasto: su dibujo, qué es, cuánto fue y a dónde lleva. */
+export function Fila({ a, estado, emoji, titulo, detalle, usd, porHa }: {
+  a: string; estado: unknown; emoji: string; titulo: string; detalle: string; usd: string; porHa?: string | null;
+}) {
+  return (
+    <li>
+      <Link className="gasto__fila" to={a} state={estado}>
+        <span className="gasto__emoji" aria-hidden="true">{emoji}</span>
+        <span className="gasto__textos">
+          <span className="lista__principal">{titulo}</span>
+          <span className="lista__secundario">{detalle}</span>
+        </span>
+        <span className="gasto__importe">
+          <strong>{formatearImporte(usd, "USD")}</strong>
+          {porHa && <span className="lista__secundario">{formatearImporte(porHa, "USD")} por ha</span>}
+        </span>
+        <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
+      </Link>
+    </li>
+  );
+}

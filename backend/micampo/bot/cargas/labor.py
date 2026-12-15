@@ -91,7 +91,14 @@ def _norm_lote(texto: str) -> str:
 
 
 def _norm_campo(texto: str) -> str:
-    return re.sub(r"^(?:el |la |los |las )?(?:campo|estancia)\b\s*", "", normalizar(texto)).strip()
+    """«el campo de la Casa», «la casa», «Campo Casa» y «Casa» son lo mismo."""
+    t = normalizar(texto)
+    t = re.sub(r"^(?:(?:el|la|los|las|de|del)\s+)*(?:(?:campo|estancia)\b\s*)?(?:(?:de|del|el|la|los|las)\s+)*", "", t)
+    return t.strip()
+
+
+# Lo que queda colgando al separar el campo del lote: «molino de la» de «molino de la casa».
+_COLA = re.compile(r"(?:\s+(?:de|del|el|la|los|las|en|campo|estancia))+$")
 
 
 def _insumo(e: dict) -> dict:
@@ -418,7 +425,7 @@ class Labor:
         # «El lote de Sánchez 1»: el campo dicho junto con el lote.
         for c in {_norm_campo(campo) for _, campo in lotes}:
             if c and f" {c} " in f" {d} ":
-                resto = f" {d} ".replace(f" {c} ", " ").strip()
+                resto = _COLA.sub("", f" {d} ".replace(f" {c} ", " ").rstrip()).strip()
                 if resto:
                     return Labor._buscar_lote(lotes, resto, c)
         return []
@@ -676,5 +683,25 @@ class Labor:
             lineas.append(f"Ciclo: {labor.ciclo}, en preparación.")
         if labor.costos is not None and not labor.costos.costo_incompleto:     # RB-18, HU-01, HU-08
             lineas.append(f"Costo: US$ {fmt_numero(labor.costos.costo_total_usd)} "
-                          f"(US$ {fmt_numero(labor.costos.costo_total_ha_usd)} por ha).")
+                          f"(US$ {fmt_numero(labor.costos.costo_total_ha_usd)} por ha){Labor._origen(labor, datos)}.")
         return lineas
+
+    @staticmethod
+    def _origen(labor: op.Labor, datos: dict) -> str:
+        """De dónde sale el costo (logs del 15/12: "¿de dónde sacás ese costo?"): el servicio, de lo que dijo la
+        persona o del valor de referencia; los insumos, del precio de cada producto."""
+        c = labor.costos
+        partes = []
+        if c.costo_servicio_usd:
+            t = datos.get("temporales") or {}
+            if datos.get("costo"):
+                fuente = "lo que dijiste"
+            elif t:
+                fuente = "temporales, con el pago que dijiste" if t.get("pago_dia") else \
+                    "temporales, con el pago por día de referencia"
+            else:
+                fuente = "valor de referencia"
+            partes.append(f"servicio US$ {fmt_numero(c.costo_servicio_usd)} ({fuente})")
+        if c.costo_insumos_usd:
+            partes.append(f"insumos US$ {fmt_numero(c.costo_insumos_usd)}")
+        return ": " + " + ".join(partes) if partes else ""

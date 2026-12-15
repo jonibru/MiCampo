@@ -62,7 +62,7 @@ def test_guarda_el_audio_y_deja_la_ruta_en_el_mensaje(pool, canal, modelo, reloj
     ruta = f"{est['est']}/2026/12/{m}.ogg"
     assert almacen.guardados == {ruta: (b"OggS-audio-media-1", "audio/ogg; codecs=opus")}
     assert mensaje(admin, m) == ("rechazado", ruta)            # sin transcriptor todavía, pero el audio quedó
-    assert pasos(admin, m) == ["recibido", "audio_descargado"]
+    assert pasos(admin, m) == ["recibido", "audio_descargado", "respuesta"]
     assert canal.ultimo().texto == textos.AUDIO_NO_DISPONIBLE
     assert modelo.llamadas == []
 
@@ -84,7 +84,7 @@ def test_si_no_se_puede_guardar_queda_anotado_y_la_persona_recibe_respuesta(pool
     worker.procesar_todo()
 
     assert mensaje(admin, m) == ("rechazado", None)
-    assert pasos(admin, m) == ["recibido", "error"]
+    assert pasos(admin, m) == ["recibido", "error", "respuesta"]
     detalle = admin.execute("select detalle from evento_bot where mensaje_id = %s and paso = 'error'", (m,)).fetchone()[0]
     assert "Storage caído" in detalle["audio"]
     assert canal.ultimo().texto == textos.AUDIO_NO_DISPONIBLE

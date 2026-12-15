@@ -33,7 +33,7 @@ def test_cuanto_llovio_este_mes(worker, canal, admin, enviar, est, modelo):
     # El modelo solo eligió la consulta; no hubo extracción ni carga.
     assert [llamada[0] for llamada in modelo.llamadas] == ["clasificar", "elegir_consulta"]
     pasos = [r[0] for r in admin.execute("select paso from evento_bot where mensaje_id = %s order by creado_en", (m,))]
-    assert pasos == ["recibido", "borrador", "ejecutado"]
+    assert pasos == ["recibido", "borrador", "ejecutado", "respuesta"]   # lo que se respondió
 
 
 def test_el_encargado_tambien_consulta_lluvias(worker, canal, enviar, est):

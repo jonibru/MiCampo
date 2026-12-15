@@ -3,10 +3,21 @@
 Cambiar un prompt o un esquema obliga a subir VERSION_PROMPT: cada mensaje guarda la versión con la que se
 procesó, para comparar antes y después (Parte 2, observabilidad).
 """
-from micampo.bot import consulta_gasto, consulta_lote
+from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-14.1"
+VERSION_PROMPT = "2026-12-15.1"
+
+CONTEXTO = """
+
+A veces, antes del mensaje, te llega un contexto que arma el sistema: la fecha de hoy, la campaña actual, los
+campos con sus lotes (y qué tienen sembrado o si están en preparación), los cultivos y la charla reciente con esta
+persona. No es parte del mensaje: usalo solo para entenderlo.
+- Si el mensaje sigue la charla ("¿y en el lote 5?", "el del molino", "¿y el año pasado?"), completá lo que falta
+  con lo que se habló antes, sin inventar nada que no se haya dicho.
+- Si nombra un lote o un campo a medias o con otras palabras ("el lote del molino de la casa"), usá el nombre como
+  figura en el contexto ("molino", campo "Casa"). Si no podés saber cuál es, dejalo como lo dijo.
+- Nunca saques del contexto números ni datos que la persona no dijo (precios, mm, litros, dosis)."""
 
 CLASIFICADOR = """\
 Sos el clasificador de mensajes de Mi Campo, un sistema de gestión agropecuaria de Argentina. Te llega un mensaje
@@ -16,9 +27,11 @@ Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
     un lote, una compra de gasoil, una cosecha, un envío de grano, una venta de grano).
-  - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, ventas).
+  - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, la
+    lista de sus lotes o productos, quién cargó algo). También lo que sigue a una consulta reciente de la charla
+    ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "ayuda": la persona pregunta qué puede hacer con el bot o cómo usarlo ("¿qué puedo cargar?", "¿qué labores
-    entendés?", "ayuda", "¿cómo te mando una compra?").
+    entendés?", "¿qué labores puedo cargar?", "ayuda", "¿cómo te mando una compra?").
   - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron.
   Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
@@ -35,7 +48,7 @@ Tipos de carga:
 - venta: venta de grano.
 - otra_carga: algo para registrar que no es ninguno de los anteriores.
 
-No inventes datos ni completes lo que no se dijo."""
+No inventes datos ni completes lo que no se dijo.""" + CONTEXTO
 
 ESQUEMA_CLASIFICACION = {
     "type": "object",
@@ -72,7 +85,8 @@ Consultas disponibles:
   nombra ninguno ("¿qué repuestos tengo?").
 - historial: qué se hizo en un lote o un campo. Poné en lote el lote como lo dice ("lote 3", "el bajo", "Sánchez")
   y en campo el campo si lo nombra ("de La Loma"); si nombra un solo lugar y no sabés si es lote o campo, ponelo en
-  lote. Ninguno de los dos si dice "este lote" o no nombra ninguno. En pregunta:
+  lote. Si dice "este lote" o "ese lote" sin que el contexto aclare cuál, poné "este" en lote. Ninguno de los dos si
+  no nombra ningún lugar o habla de todo ("en el campo", "en el establecimiento"). En pregunta:
   - cuando_arranco: cuándo empezó una labor ("¿cuándo arrancó la siembra en el lote 3?").
   - ultimas: cuándo se hizo una labor por última vez ("¿cuándo se fumigó en La Loma?", "¿qué se aplicó en el lote
     5?").
@@ -85,23 +99,39 @@ Consultas disponibles:
   campo como en historial (ninguno si no nombra ninguno). En cultivo, el grano si lo dice ("soja", "maíz"); si no,
   null. En campana: actual ("este año", "esta campaña"), anterior ("el año pasado", "la campaña pasada") o anio
   ("la 26/27", "la campaña 2025/26", "en 2025": poné en anio el año en que empieza, con cuatro cifras: 2026 para la
-  26/27); null si no la dice.
+  26/27); null si no la dice. Sin lote, campo ni cultivo es el gasto de todo el establecimiento ("costos totales del
+  establecimiento esta campaña"). Si pregunta por un período y no por una campaña ("este mes", "en noviembre", "esta
+  semana"), poné el período como en lluvia y campana en null. Si quiere comparar con otra campaña ("comparame con
+  el año pasado", "¿gasté más que en la 25/26?"), poné comparar: anterior (la campaña anterior) o anio (una campaña
+  nombrada, con su año de inicio en anio_comparar); si no compara, null.
+- lotes: la lista de sus lotes, con o sin filtro ("pasame los lotes con soja", "¿qué lotes están en preparación?",
+  "¿qué lotes no tienen nada?", "los lotes de La Loma"). En estado_ciclo: en_preparacion, abierto (con un cultivo
+  en curso) o sin_ciclo; null si no filtra por eso. En cultivo, el grano si lo nombra; en campo, el campo.
+- productos: la lista de sus productos o insumos, con su stock ("mandame los productos que tenés", "¿qué
+  herbicidas tengo?"). En producto, la categoría o el nombre por el que filtra ("herbicidas", "glifosato"); null si
+  pide todos.
+- quien_cargo: quién cargó algo ("¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia
+  de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil o desmonte; null si no se sabe. En
+  tipo_labor, la labor como en historial; lote y campo como en historial; en producto, el producto si lo nombra;
+  el período si lo dice ("de hoy", "de ayer").
 - no_disponible: cualquier otra consulta (compras, ventas, márgenes, el pronóstico).
 
-Períodos (para lluvia, gasoil e historial):
+Períodos (para lluvia, gasoil, historial, gasto y quien_cargo):
 - hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
 - ultimos_dias: "los últimos N días"; poné N en dias.
 - mes: un mes nombrado ("en octubre"); poné el número de mes en mes y el año en anio solo si lo dice.
 - anio: un año nombrado ("en 2025"); poné el año en anio.
-Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null (producto solo se usa
-en stock y repuestos; lote y campo, en historial y gasto; pregunta y tipo_labor, solo en historial; cultivo y
-campana, solo en gasto; el período, en lluvia, gasoil e historial; anio, en el período o en la campaña)."""
+Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null o se omiten (producto
+se usa en stock, repuestos, productos y quien_cargo; lote y campo, en historial, gasto, lotes y quien_cargo;
+pregunta, solo en historial; tipo_labor, en historial y quien_cargo; cultivo, en gasto y lotes; campana, comparar
+y anio_comparar, solo en gasto; estado_ciclo, solo en lotes; tipo_carga, solo en quien_cargo; anio, en el período
+o en la campaña).""" + CONTEXTO
 
 ESQUEMA_CONSULTA = {
     "type": "object",
     "properties": {
         "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "historial", "gasto",
-                                                   "no_disponible"]},
+                                                   "lotes", "productos", "quien_cargo", "no_disponible"]},
         "producto": {"type": ["string", "null"]},
         "lote": {"type": ["string", "null"]},
         "campo": {"type": ["string", "null"]},
@@ -117,6 +147,11 @@ ESQUEMA_CONSULTA = {
         "dias": {"type": ["integer", "null"]},
         "cultivo": {"type": ["string", "null"]},
         "campana": {"anyOf": [{"type": "string", "enum": list(consulta_gasto.CAMPANAS)}, {"type": "null"}]},
+        # Opcionales sin unión (la API limita las uniones): si el modelo no los usa, los omite y valen None.
+        "comparar": {"type": "string", "enum": list(consulta_gasto.COMPARAR)},
+        "anio_comparar": {"type": "integer"},
+        "estado_ciclo": {"type": "string", "enum": list(consulta_listas.ESTADOS)},
+        "tipo_carga": {"type": "string", "enum": list(consulta_listas.TIPOS_CARGA)},
     },
     "required": ["consulta", "producto", "lote", "campo", "pregunta", "tipo_labor", "periodo", "mes", "anio",
                  "dias", "cultivo", "campana"],
@@ -294,9 +329,12 @@ INTERPRETACION = """
 Además te llega la pregunta que le hizo el bot a la persona: el mensaje es la respuesta a esa pregunta. Puede venir
 de un audio transcripto, con palabras cambiadas o en otro orden; interpretalo por el sentido y por lo que se
 preguntó. Devolvé también:
-- accion: "responde" si contesta la pregunta o corrige algún dato; "cancelar" si no quiere hacer la carga ("dejá",
-  "no la cargues", "olvidate"); "ayuda" si pregunta qué tiene que contestar o cómo; "no_se_entiende" si no tiene
-  que ver con la pregunta ni con la carga.
+- accion: "responde" si contesta la pregunta o corrige algún dato; "confirmar" si la pregunta es si se carga y la
+  persona dice que sí, que está bien, sin cambiar nada ("sí, sí", "dale, mandala nomás", aunque nombre a alguien o
+  tenga muletillas); "cancelar" si no quiere hacer la carga ("dejá", "no la cargues", "olvidate"); "ayuda" si
+  pregunta qué tiene que contestar, cómo, o de dónde sale un dato de la carga ("¿de dónde sacás ese costo?");
+  "otra_cosa" si el mensaje no responde a la pregunta sino que es otra carga distinta (otra labor, otra lluvia,
+  una compra) o una consulta ("¿cuánto llovió?"); "no_se_entiende" si no tiene que ver con nada de eso.
 - opcion: si la pregunta trae una lista numerada y la persona elige una de esas opciones (por el número, en
   palabras, por el nombre completo o en parte, o describiéndola: "el del molino", "el de 66", "el primero"), el
   número de esa opción. Se omite si no elige ninguna o no está claro cuál.
@@ -309,6 +347,7 @@ def con_interpretacion(esquema: dict) -> dict:
     return {**esquema,
             "properties": {**esquema["properties"],
                            "accion": {"type": "string",
-                                      "enum": ["responde", "cancelar", "ayuda", "no_se_entiende"]},
+                                      "enum": ["responde", "confirmar", "cancelar", "ayuda", "otra_cosa",
+                                               "no_se_entiende"]},
                            "opcion": {"type": "integer"}},
             "required": [*esquema["required"], "accion"]}

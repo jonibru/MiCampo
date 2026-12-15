@@ -36,17 +36,17 @@ describe("volver", () => {
   it("desde el Historial, la labor vuelve al Historial", async () => {
     const { usuario } = abrir("dueno", "/historial");
     await usuario.click(await screen.findByRole("button", { name: /^Pulverización con mosquito/ }));
-    await usuario.click(screen.getByRole("link", { name: /^Ver la labor completa/ }));
+    await usuario.click(screen.getByRole("link", { name: /^Ver la labor/ }));
     await screen.findByRole("button", { name: "Anular labor" });
     expect(volver()).toHaveTextContent("Historial");
   });
 
-  it("cargar una labor desde Campos vuelve a Campos y lotes", async () => {
-    const { usuario } = abrir("dueno", "/campos");
-    await screen.findByRole("heading", { name: "Campos y lotes" });
+  it("cargar una labor desde Historial vuelve a Historial", async () => {
+    const { usuario } = abrir("dueno", "/historial");
+    await screen.findByRole("heading", { name: "Historial" });
     await usuario.click(screen.getByRole("button", { name: "Cargar datos" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: /labor/i }));
     await screen.findByRole("heading", { name: "Cargar labor" });
-    expect(volver()).toHaveTextContent("Campos y lotes");
+    expect(volver()).toHaveTextContent("Historial");
   });
 });

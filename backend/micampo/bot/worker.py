@@ -11,6 +11,9 @@
   mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
+- Una consulta con varios lotes posibles los lista numerados y guarda las opciones en su borrador ("elegir"). Si
+  el mensaje siguiente de la persona elige uno ("el 2", "el de La Loma"), se responde con ese; si no, sigue su
+  camino: la consulta no bloquea nada (pedido del 15/12/2026).
 - "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
   (ver micampo/bot/deshacer.py).
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
@@ -44,10 +47,11 @@ from uuid import UUID
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consultas, deshacer, textos
+from micampo.bot import consulta_lote, consultas, contexto, deshacer, textos
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import TipoCarga
+from micampo.bot.cargas.comun import elegido, elegido_por_nombre
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor
@@ -62,6 +66,7 @@ from micampo.operaciones import ErrorValidacion, SinPermiso
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
+PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
 # WhatsApp al recibirlo (un mensaje escrito sin señal llega con la hora en que vuelve la conexión).
@@ -93,6 +98,7 @@ class Contexto:
     usuario: UUID
     establecimiento: UUID
     uso: Uso = field(default_factory=Uso)
+    contexto: str | None = None     # lo que recibe el modelo además del mensaje (micampo.bot.contexto)
 
 
 def _resumen(d: dict) -> str:
@@ -205,12 +211,14 @@ class Worker:
         if deshacer.es_deshacer(texto):
             self._pedir_deshacer(c)
             return
+        if self._eleccion_de_consulta(c):
+            return
         if textos.interpretar_respuesta(texto) is not None:
             self._cerrar(c, "rechazado", Salida([textos.NADA_PENDIENTE]), error="respuesta sin carga pendiente")
             return
 
         inicio = time.monotonic()
-        clasificacion, uso = self.modelo.clasificar(texto)
+        clasificacion, uso = self.modelo.clasificar(texto, contexto=self._contexto(c))
         c.uso = c.uso.sumar(uso)
         if clasificacion.intencion == "otro":
             self._evento(c, m["id"], "borrador", {"intencion": "otro"}, inicio)
@@ -231,7 +239,7 @@ class Worker:
             if tipo is None:
                 omitidas.append(fragmento.tipo)
                 continue
-            extraido, uso = self.modelo.extraer(fragmento.tipo, fragmento.fragmento)
+            extraido, uso = self.modelo.extraer(fragmento.tipo, fragmento.fragmento, contexto=self._contexto(c))
             c.uso = c.uso.sumar(uso)
             extracciones.append({"tipo": fragmento.tipo, "fragmento": fragmento.fragmento, "extraido": extraido})
             cargas.append({"tipo": fragmento.tipo, "datos": tipo.desde_extraccion(extraido, referencia),
@@ -264,17 +272,64 @@ class Worker:
             self._guardar(conn, c, m["id"], "esperando_confirmacion", borrador)
         self._enviar(c, salida)
 
-    def _consulta(self, c: Contexto, inicio: float) -> None:
-        """RB-17: el modelo elige la consulta y el período; el sistema calcula con la operación del panel."""
+    def _consulta(self, c: Contexto, inicio: float, recordar: dict | None = None) -> None:
+        """RB-17: el modelo elige la consulta y el período; el sistema calcula con la operación del panel.
+        `recordar`: la carga pendiente, si la consulta llegó en el medio; se repite su pregunta al final."""
         m = c.mensaje
-        eleccion, uso = self.modelo.elegir_consulta(m["texto"])
+        eleccion, uso = self.modelo.elegir_consulta(m["texto"], contexto=self._contexto(c))
         c.uso = c.uso.sumar(uso)
         with self._tx(c, m["id"]) as conn:
             self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion}, inicio, conn=conn)
             texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
+            borrador = {"consulta": eleccion}
+            if isinstance(texto, consulta_lote.Elegir):
+                if recordar is None and eleccion.get("consulta") in consultas.CON_LUGAR:
+                    borrador["elegir"] = {"opciones": [n for n, _ in texto.opciones],
+                                          "ids": [i for _, i in texto.opciones],
+                                          "preguntado_en": self.reloj().isoformat()}
+                    detalle = {**detalle, "opciones": borrador["elegir"]["opciones"]}
+                else:                           # hay una carga esperando respuesta: no se esperan dos cosas
+                    texto = texto.sin_elegir
+            texto = str(texto)
             self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
-            self._guardar(conn, c, m["id"], "consulta_respondida", {"consulta": eleccion})
+            self._guardar(conn, c, m["id"], "consulta_respondida", borrador)
+        salida = Salida([texto])
+        if recordar is not None:
+            b = recordar["borrador"]
+            salida.textos.append(f"{textos.SIGO_ESPERANDO} {b.get('pregunta') or ''}".strip())
+            salida.opciones = OPCIONES_CONFIRMACION if b.get("espera") == "confirmacion" else None
+        self._enviar(c, salida)
+
+    def _eleccion_de_consulta(self, c: Contexto) -> bool:
+        """Si el mensaje anterior de la persona fue una consulta que ofreció lotes y este elige uno (por el número o
+        por el nombre), responde la misma consulta con ese lote. Devuelve False si no es una elección."""
+        m = c.mensaje
+        with self._tx(c, m["id"]) as conn:
+            anterior = conn.cursor(row_factory=dict_row).execute(
+                "select id, estado, borrador from mensaje_bot where usuario_id = %s and id <> %s and creado_en < %s "
+                "order by creado_en desc limit 1", (c.usuario, m["id"], m["creado_en"])).fetchone()
+        e = ((anterior or {}).get("borrador") or {}).get("elegir")
+        if not e or anterior["estado"] != "consulta_respondida":
+            return False
+        if self.reloj() - datetime.fromisoformat(e["preguntado_en"]) > VENCIMIENTO:
+            return False
+        k = elegido(m["texto"], len(e["opciones"]))
+        if k is None and len(textos.normalizar(m["texto"]).split()) <= PALABRAS_ELEGIR:
+            k = elegido_por_nombre(m["texto"], e["opciones"])
+        if k is None:
+            return False
+        eleccion = {**anterior["borrador"]["consulta"], "lote": consulta_lote.POR_ID + e["ids"][k], "campo": None}
+        inicio = time.monotonic()
+        with self._tx(c, m["id"]) as conn:
+            self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion, "opcion": k + 1,
+                                                  "respuesta_a": str(anterior["id"])}, inicio, conn=conn)
+            texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
+            texto = str(getattr(texto, "sin_elegir", texto))
+            self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
+            self._guardar(conn, c, m["id"], "consulta_respondida",
+                          {"consulta": eleccion, "respuesta_a": str(anterior["id"])})
         self._enviar(c, Salida([texto]))
+        return True
 
     def _responder_pendiente(self, c: Contexto, p: dict) -> None:
         m = c.mensaje
@@ -335,11 +390,14 @@ class Worker:
         if nuevos is None:
             # La misma llamada de siempre, con la pregunta que se hizo: el modelo interpreta la respuesta en su
             # contexto y dice si eligió una opción de la lista o si no quiere seguir. Las reglas deciden qué se hace.
-            extraido, uso = self.modelo.extraer(carga["tipo"], m["texto"], carga["datos"], pregunta=b.get("pregunta"))
+            extraido, uso = self.modelo.extraer(carga["tipo"], m["texto"], carga["datos"], pregunta=b.get("pregunta"),
+                                                contexto=self._contexto(c))
             c.uso = c.uso.sumar(uso)
             accion = extraido.get("accion") or "responde"
             if accion == "cancelar":
                 self._cancelar(c, p)
+                return
+            if accion == "otra_cosa" and self._otra_cosa(c, p, inicio):
                 return
             base, elegida = carga["datos"], self._opcion_elegida(b, tipo, carga["datos"], extraido, referencia)
             if elegida is not None:
@@ -350,6 +408,10 @@ class Worker:
         else:
             cambios = [{"campo": k, "antes": carga["datos"].get(k), "despues": v}
                        for k, v in nuevos.items() if carga["datos"].get(k) != v and k != "fecha_dicha"]
+        if not cambios and accion == "confirmar" and b["espera"] == "confirmacion" and textos.afirma(m["texto"]):
+            # El modelo entendió un Sí que las reglas no («Eh, sí, sí, Carlos»), y el mensaje dice sí y no dice no.
+            self._ejecutar(c, p)
+            return
         if not cambios:
             self._sin_avance(c, p, accion, extraido, inicio)
             return
@@ -366,6 +428,29 @@ class Worker:
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b, correcciones=correcciones)
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "correccion"})
         self._enviar(c, salida)
+
+    def _otra_cosa(self, c: Contexto, p: dict, inicio: float) -> bool:
+        """El mensaje no responde a la pregunta: es otra carga o una consulta (RB-22). Otra carga queda en espera
+        y se hace después de esta; una consulta se responde y se vuelve a la carga pendiente. Si no es ninguna de
+        las dos, devuelve False y sigue como una respuesta que no se entendió."""
+        m, b = c.mensaje, p["borrador"]
+        clasificacion, uso = self.modelo.clasificar(m["texto"], contexto=self._contexto(c))
+        c.uso = c.uso.sumar(uso)
+        if clasificacion.intencion == "consulta":
+            self._consulta(c, inicio, recordar=p)
+            return True
+        if clasificacion.intencion != "carga":
+            return False
+        opciones = OPCIONES_CONFIRMACION if b["espera"] == "confirmacion" else None
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "otra_carga"},
+                         inicio, conn=conn)
+            self._marcar_pregunta(conn, b, b.get("pregunta"))      # vuelve a contar el plazo (RB-22)
+            self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            # Vuelve a la cola cuando se resuelva la carga pendiente, como lo que llega antes de la pregunta.
+            self._guardar(conn, c, m["id"], "en_espera")
+        self._enviar(c, Salida([textos.OTRA_CARGA_EN_ESPERA, b.get("pregunta") or ""], opciones))
+        return True
 
     @staticmethod
     def _opcion_elegida(b: dict, tipo: TipoCarga, datos: dict, extraido: dict, referencia) -> dict | None:
@@ -697,6 +782,13 @@ class Worker:
                          inicio, conn=conn)
         m["ruta_audio"] = ruta
 
+    def _contexto(self, c: Contexto) -> str:
+        """Lo arma una vez por mensaje: la fecha del mensaje, los lotes y la charla reciente."""
+        if c.contexto is None:
+            with self._tx(c, c.mensaje["id"]) as conn:
+                c.contexto = contexto.armar(conn, c.usuario, c.mensaje["id"], fecha_local(c.mensaje["enviado_en"]))
+        return c.contexto
+
     def _tx(self, c: Contexto, mensaje_id: UUID):
         return transaccion(self.pool, c.usuario, c.establecimiento, "bot", mensaje_id)
 
@@ -791,7 +883,13 @@ class Worker:
         self._enviar_a(c.mensaje["telefono"], salida, c.mensaje["id"], c)
 
     def _enviar_a(self, telefono: str, salida: Salida, mensaje_id: UUID, c: Contexto | None) -> None:
-        """Manda la respuesta después de guardar. Si el canal falla, queda anotado; lo guardado no se deshace."""
+        """Manda la respuesta después de guardar. Si el canal falla, queda anotado; lo guardado no se deshace. Lo
+        que se responde queda en la línea de tiempo (paso 'respuesta'): también es la charla que ve el modelo."""
+        if c is not None and salida.textos:
+            try:
+                self._evento(c, mensaje_id, "respuesta", {"textos": salida.textos})
+            except Exception:  # noqa: BLE001 - no anotar la respuesta no impide mandarla
+                log.exception("no se pudo anotar la respuesta del mensaje %s", mensaje_id)
         for i, texto in enumerate(salida.textos):
             try:
                 if i == len(salida.textos) - 1 and salida.opciones:

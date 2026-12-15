@@ -228,3 +228,145 @@ describe("desmontes: la simulada contra el contrato (docs/api-panel.md, \"Desmon
     expect((await pedir("POST", `/api/desmontes/${a.id}/anular`, {})).status).toBe(404);
   });
 });
+
+describe("historial del lote (GET /api/lotes/{id}/historial)", () => {
+  it("devuelve labores, lluvias y desmonte del lote, lo más nuevo primero, con el lote adentro", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/historial");
+    expect(r.status).toBe(200);
+    expect(r.cuerpo.lote).toMatchObject({ id: "lo-1", campo: "La Loma", nombre: "Lote 1", ha_totales: "150.00" });
+    const fechas = r.cuerpo.cargas.map((c: { fecha: string }) => c.fecha);
+    expect(fechas).toEqual([...fechas].sort().reverse());
+    // El mismo día: primero la lluvia y después la labor.
+    expect(r.cuerpo.cargas.slice(0, 2).map((c: { tipo: string }) => c.tipo)).toEqual(["lluvia", "labor"]);
+    expect(r.cuerpo.hasta).toBe(estadoSimulada().hoy);
+  });
+
+  it("tipo_labor deja solo esas labores, sin lluvias ni desmontes", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/historial?tipo_labor=pulverizacion");
+    expect(r.cuerpo.cargas.map((c: { tipo: string }) => c.tipo)).toEqual(["labor"]);
+  });
+
+  it("el encargado sin costos recibe las labores sin costos (RB-18)", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/historial", undefined, "sim-encargado");
+    const labor = r.cuerpo.cargas.find((c: { tipo: string }) => c.tipo === "labor").labor;
+    expect(labor.costos).toBeUndefined();
+    expect(JSON.stringify(r.cuerpo)).not.toMatch(/costo_usd|precio_unitario/);
+  });
+
+  it.each([
+    ["/api/lotes/no-existe/historial", 404, "El lote no existe."],
+    ["/api/lotes/lo-1/historial?tipo_labor=nada", 422, "Ese tipo de labor no existe."],
+    ["/api/lotes/lo-1/historial?desde=2026-12-02&hasta=2026-12-01", 422, "La fecha desde no puede ser posterior a la fecha hasta."],
+    ["/api/lotes/lo-1/historial?desde=ayer", 422, "La fecha tiene que ser AAAA-MM-DD."],
+  ])("%s → %i", async (ruta, status, mensaje) => {
+    const r = await pedir("GET", ruta);
+    expect(r.status).toBe(status);
+    expect(JSON.stringify(r.cuerpo)).toContain(mensaje);
+  });
+});
+
+describe("gasto del lote (GET /api/lotes/{id}/gasto)", () => {
+  it("suma servicio e insumos de las labores vigentes del ciclo, en US$", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/gasto");
+    expect(r.status).toBe(200);
+    expect(r.cuerpo.ciclos).toHaveLength(1);
+    expect(r.cuerpo.ciclos[0]).toMatchObject({ servicios_usd: "1440.00", insumos_usd: "1260.00", total_usd: "2700.00", total_ha_usd: "22.50", labores: 2, incompletas: 1, embolsado_usd: "0" });
+    expect(r.cuerpo.ciclos[0].por_labor[0]).toMatchObject({ tipo_labor: "pulverizacion_mosquito", total_usd: "2700.00" });
+  });
+
+  it("un lote sin ciclo ni cerrados no tiene ciclos", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-3/gasto");
+    expect(r.cuerpo.ciclos).toEqual([]);
+  });
+
+  it("el encargado sin costos recibe 403 con el texto del bot (RB-18)", async () => {
+    const r = await pedir("GET", "/api/lotes/lo-1/gasto", undefined, "sim-encargado");
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.cuerpo)).toContain("No tenés permiso para ver costos. Pedile al dueño que te los habilite.");
+  });
+
+  it("un lote que no existe da 404", async () => {
+    expect((await pedir("GET", "/api/lotes/no-existe/gasto")).status).toBe(404);
+  });
+});
+
+describe("gasto de campaña, establecimiento y período", () => {
+  it("el gasto del lote trae el costo por ha de cada labor y lo que falta", async () => {
+    const c = (await pedir("GET", "/api/lotes/lo-1/gasto")).cuerpo.ciclos[0];
+    expect(c.por_labor[0]).toMatchObject({ tipo_labor: "pulverizacion_mosquito", total_usd: "2700.00", total_ha_usd: "22.50" });
+    expect(c.por_labor[1]).toMatchObject({ tipo_labor: "disco", total_usd: "0", total_ha_usd: "0.00", incompletas: 1 });
+    expect(c.pendientes).toEqual([expect.objectContaining({ labor_id: "la-2", tipo_labor: "Disco", lote: { id: "lo-1", nombre: "Lote 1" }, falta: ["el valor de referencia de Disco"] })]);
+  });
+
+  it("campaña: todos los ciclos de un grano en el año, con el total y por labor", async () => {
+    const r = await pedir("GET", "/api/campanas/gasto?cultivo_id=cu-1&campana=2026");
+    expect(r.status).toBe(200);
+    expect(r.cuerpo).toMatchObject({ cultivo: { id: "cu-1", nombre: "Soja" }, campana: 2026, nombre: "Soja 2026/27", total_usd: "2700.00", ha_limpias: "120.00", labores: 2, incompletas: 1 });
+    expect(r.cuerpo.ciclos).toHaveLength(1);
+  });
+
+  it("campaña sin ciclos: 200 con ciclos vacíos y totales en cero", async () => {
+    const r = await pedir("GET", "/api/campanas/gasto?cultivo_id=cu-4&campana=2026");
+    expect(r.status).toBe(200);
+    expect(r.cuerpo).toMatchObject({ ciclos: [], total_usd: "0", labores: 0 });
+  });
+
+  it.each([
+    ["/api/campanas/gasto?campana=2026", "Falta el cultivo."],
+    ["/api/campanas/gasto?cultivo_id=nada&campana=2026", "Ese cultivo no existe."],
+    ["/api/campanas/gasto?cultivo_id=cu-1", "Falta la campaña."],
+    ["/api/campanas/gasto?cultivo_id=cu-1&campana=26", "La campaña es el año en que empieza"],
+    ["/api/establecimiento/gasto?campana=abc", "La campaña es el año en que empieza"],
+  ])("%s → 422", async (ruta, mensaje) => {
+    const r = await pedir("GET", ruta);
+    expect(r.status).toBe(422);
+    expect(JSON.stringify(r.cuerpo)).toContain(mensaje);
+  });
+
+  it("establecimiento: el gasoil y los desmontes suman; el costo por ha es sobre las ha con cultivo", async () => {
+    const e = estadoSimulada();
+    e.combustible.push({ id: "co-1", fecha: e.hoy, litros: "1000.00", moneda: "USD", precio_litro: "1.0000", importe_total: "1000.0000", tipo_cambio: null, total_usd: "1000.00", precio_litro_usd: "1.0000", origen: "panel", creado_por: "u-dueno", creado_en: `${e.hoy}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
+    e.desmontes.push({ id: "de-1", lote_id: "lo-3", fecha: e.hoy, ha: "5.00", costo: { importe: "100.0000", por: "ha", moneda: "USD", tipo_cambio: null }, costo_usd: "500.00", origen: "panel", creado_por: "u-dueno", creado_en: `${e.hoy}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
+    const r = await pedir("GET", "/api/establecimiento/gasto");
+    expect(r.cuerpo).toMatchObject({
+      campana: 2026, nombre: "2026/27", desde: "2026-05-01", hasta: "2027-04-30", produccion_usd: "2700.00", gasoil_usd: "1000.00", gasoil_cargas: 1,
+      desmontes_usd: "500.00", desmontes_ha: "5.00", total_usd: "4200.00", ha: "120.00", total_ha_usd: "35.00", incompletas: 1,
+    });
+    expect(r.cuerpo.campanas).toHaveLength(1);
+    expect(r.cuerpo.campanas[0].ciclos).toBeUndefined();
+    expect(r.cuerpo.en_preparacion.map((c: { id: string }) => c.id)).toEqual(["ci-2"]);
+    expect(r.cuerpo.pendientes).toHaveLength(1);
+  });
+
+  it("período sin lote: todo el establecimiento; con lote, los desmontes vienen aparte y no suman", async () => {
+    const e = estadoSimulada();
+    e.desmontes.push({ id: "de-1", lote_id: "lo-1", fecha: e.hoy, ha: "5.00", costo: { importe: "100.0000", por: "ha", moneda: "USD", tipo_cambio: null }, costo_usd: "500.00", origen: "panel", creado_por: "u-dueno", creado_en: `${e.hoy}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
+    const todo = await pedir("GET", `/api/gasto?desde=${e.hoy.slice(0, 4)}-11-01`);
+    expect(todo.cuerpo).toMatchObject({ lote: null, labores_usd: "2700.00", desmontes_usd: "500.00", total_usd: "3200.00", labores: 2, incompletas: 1 });
+    const lote = await pedir("GET", `/api/gasto?desde=${e.hoy.slice(0, 4)}-11-01&lote_id=lo-1`);
+    expect(lote.cuerpo).toMatchObject({ lote: { id: "lo-1", nombre: "Lote 1", campo: "La Loma" }, desmontes_usd: "0", total_usd: "2700.00", ha: "120.00", total_ha_usd: "22.50" });
+    expect(lote.cuerpo.desmontes).toEqual([{ id: "de-1", fecha: e.hoy, ha: "5.00", costo_usd: "500.00" }]);
+  });
+
+  it.each([
+    ["/api/gasto", "Falta la fecha desde.", "desde"],
+    ["/api/gasto?desde=ayer", "La fecha tiene que ser AAAA-MM-DD.", "desde"],
+    ["/api/gasto?desde=2026-02-30", "Esa fecha no existe.", "desde"],
+    ["/api/gasto?desde=2026-12-02&hasta=2026-12-01", "La fecha desde no puede ser posterior a la fecha hasta.", "desde"],
+    ["/api/gasto?desde=2020-01-01", "El período puede ser de hasta tres años.", "hasta"],
+    ["/api/gasto?desde=2026-11-01&hasta=2026-1-1", "La fecha tiene que ser AAAA-MM-DD.", "hasta"],
+    ["/api/gasto?desde=2026-11-01&lote_id=nada", "Ese lote no existe.", "lote_id"],
+  ])("%s → 422 en %s", async (ruta, mensaje, campo) => {
+    const r = await pedir("GET", ruta);
+    expect(r.status).toBe(422);
+    expect(JSON.stringify(r.cuerpo)).toContain(mensaje);
+    expect(JSON.stringify(r.cuerpo)).toContain(campo);
+  });
+
+  it.each(["/api/campanas/gasto?cultivo_id=cu-1&campana=2026", "/api/establecimiento/gasto", "/api/gasto?desde=2026-11-01", "/api/lotes/lo-1/gasto"])(
+    "el encargado sin costos recibe 403 en %s (RB-18)", async (ruta) => {
+      const r = await pedir("GET", ruta, undefined, "sim-encargado");
+      expect(r.status).toBe(403);
+      expect(JSON.stringify(r.cuerpo)).toContain("No tenés permiso para ver costos.");
+    });
+});

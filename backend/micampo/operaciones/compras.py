@@ -105,6 +105,8 @@ class CompraCargada:
     origen: str
     creado_por: UUID
     creado_en: datetime
+    creado_por_nombre: str | None = None
+    puede_anular: bool = False       # el dueño anula todas; el encargado, solo las suyas (RN-09)
 
 
 def cargar_compra(conn: psycopg.Connection, datos: DatosCompra) -> UUID:
@@ -136,8 +138,11 @@ def _cargar(conn: psycopg.Connection, datos: DatosCompra, avisos: list[AvisoPrec
     for n, item in enumerate(datos.items):
         producto = item.producto_id or agregar_desde_catalogo(conn, item.catalogo_id)
         if anteriores is not None and producto not in anteriores:
-            anteriores[producto] = conn.execute("select precio_promedio_usd from producto where id = %s",
-                                                (producto,)).fetchone()[0]
+            fila = conn.execute("select precio_promedio_usd from producto where id = %s and "
+                                "establecimiento_id = app.establecimiento_id()", (producto,)).fetchone()
+            if fila is None:                     # de otro establecimiento o inexistente: igual que al cargar
+                raise NoExiste("El producto no existe.", f"items.{n}")
+            anteriores[producto] = fila[0]
         if avisos is not None and item.precio_unitario is not None:
             # RB-29, antes de cargar la línea: después el promedio ya incluye este precio.
             en_usd = item.precio_unitario / tipo_cambio if tipo_cambio else item.precio_unitario
@@ -156,11 +161,24 @@ def _nombre(conn, producto: UUID) -> str:
                         (producto,)).fetchone()[0]
 
 
+_COLUMNAS = """
+    c.id, c.fecha, c.moneda, c.proveedor, c.tipo_cambio, c.total_usd, c.monto_ars, c.origen, c.creado_por,
+    c.creado_en, case when c.origen = 'administrador' then 'Administrador' else u.nombre end,
+    (app.es_dueno() or c.creado_por = app.usuario_id())
+  from compra c left join usuario u on u.id = c.creado_por
+  where c.establecimiento_id = app.establecimiento_id() and c.anulada_en is null"""
+
+
+def listar_compras(conn: psycopg.Connection, desde: date, hasta: date) -> list[CompraCargada]:
+    """Las compras vigentes entre dos fechas (inclusive), de la más nueva a la más vieja, con sus productos."""
+    ids = [f[0] for f in conn.execute(
+        "select c.id from compra c where c.establecimiento_id = app.establecimiento_id() and c.anulada_en is null "
+        "and c.fecha between %s and %s order by c.fecha desc, c.creado_en desc", (desde, hasta)).fetchall()]
+    return [obtener_compra(conn, i) for i in ids]
+
+
 def obtener_compra(conn: psycopg.Connection, compra_id: UUID) -> CompraCargada:
-    fila = conn.execute(
-        "select id, fecha, moneda, proveedor, tipo_cambio, total_usd, monto_ars, origen, creado_por, creado_en "
-        "from compra where id = %s and establecimiento_id = app.establecimiento_id() and anulada_en is null",
-        (compra_id,)).fetchone()
+    fila = conn.execute(f"select {_COLUMNAS} and c.id = %s", (compra_id,)).fetchone()
     if fila is None:
         raise NoExiste("La compra no existe o ya está anulada.")
     items = conn.execute(
@@ -172,9 +190,9 @@ def obtener_compra(conn: psycopg.Connection, compra_id: UUID) -> CompraCargada:
         # En el orden en que se cargaron (dentro de una transacción todas tienen la misma hora): el del movimiento.
         "join movimiento_stock m on m.compra_item_id = i.id "
         "where i.compra_id = %s order by m.orden", (compra_id,)).fetchall()
-    id_, fecha, moneda, proveedor, tc, total, ars, origen, creado_por, creado_en = fila
+    id_, fecha, moneda, proveedor, tc, total, ars, origen, creado_por, creado_en, quien, puede = fila
     return CompraCargada(id_, fecha, moneda, proveedor, tc, total, ars, tuple(ItemCargado(*i) for i in items),
-                         origen, creado_por, creado_en)
+                         origen, creado_por, creado_en, quien, puede)
 
 
 def anular_compra(conn: psycopg.Connection, compra_id: UUID, motivo: str | None = None) -> None:
