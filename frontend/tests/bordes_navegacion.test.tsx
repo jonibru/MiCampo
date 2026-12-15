@@ -53,7 +53,7 @@ describe("Cargar datos → Labor", () => {
   });
 
   it("al volver con Atrás a la lista de Labores, no abre el formulario", async () => {
-    const { usuario, atras } = abrirConHistoria("dueno", "/inicio");
+    const { usuario, atras } = abrirConHistoria("dueno", "/labores");
     await elegir(usuario, /^Labor/);
     await screen.findByRole("form", { name: "Cargar labor" });
     await usuario.click(screen.getByRole("link", { name: "Labores" }));

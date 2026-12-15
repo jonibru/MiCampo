@@ -379,8 +379,8 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .plegable[data-abierto="true"] { grid-template-rows: 1fr; }
 .plegable__adentro { overflow: hidden; min-height: 0; }
 .plegable[data-abierto="true"] .plegable__adentro > * { animation: entrar 240ms var(--curva) backwards; }
-.plegable__flecha { display: flex; color: var(--texto-suave); transition: transform 240ms var(--curva); }
-[aria-expanded="true"] > .plegable__flecha { transform: rotate(90deg); }
+.plegable__flecha { display: flex; color: var(--texto-suave); transform: rotate(90deg); transition: transform 240ms var(--curva); }
+[aria-expanded="true"] > .plegable__flecha { transform: rotate(-90deg); }
 .plegable__boton {
   width: 100%; min-height: 4.25rem; display: flex; align-items: center; gap: 0.875rem; text-align: left;
   border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; border-radius: var(--radio-chico);

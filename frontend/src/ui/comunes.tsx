@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Icono } from "./iconos";
+import type { Origen } from "./volver";
 
 type TipoAviso = "atencion" | "ok" | "error";
 
@@ -73,11 +74,11 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
  * Encabezado de una pantalla sobre el fondo verde. Con `volver`, un enlace arriba para regresar (por ejemplo, a
  * Configurar). El contenido va después, en una o varias `.hoja` blancas.
  */
-export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: string; saludo?: string; detalle?: string; volver?: { a: string; texto: string } }) {
+export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: string; saludo?: string; detalle?: string; volver?: Origen }) {
   return (
     <header className="pantalla__encabezado">
       {volver && (
-        <Link className="pantalla__volver" to={volver.a}>
+        <Link className="pantalla__volver" to={volver.a} state={volver.estado}>
           <Icono nombre="volver" tamano={22} />{volver.texto}
         </Link>
       )}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { useOrigen } from "./ui/volver";
 import { GuardiaSalida } from "./ui/GuardiaSalida";
 import { ErrorApi } from "./api/cliente";
 import { Entrar } from "./pantallas/Entrar";
@@ -113,10 +114,11 @@ function Marco() {
 
 function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
   const navegar = useNavigate();
+  const origen = useOrigen();
   const sinGuardar = useCargaSinGuardar();
   // Elegir otra carga con una a medias pregunta antes de descartarla.
   const [aDescartar, setADescartar] = useState<{ carga: (typeof CARGAS)[number]; perdida: TipoCarga } | null>(null);
-  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.a); };
+  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.a, { state: origen(c.a) }); };
 
   if (aDescartar) {
     return (

@@ -56,6 +56,14 @@ describe("lista de cargas", () => {
     await usuario.click(within(dialogo).getByRole("button", { name: "Anular" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(estadoSimulada().lluvias.some((l) => l.anulada_en)).toBe(true);
+    // La fila desaparece: sin este aviso no se sabe si se anuló (critique F9).
+    expect(await screen.findByText(/^Listo: anulaste los .* mm del /)).toBeInTheDocument();
+  });
+
+  it("la fila de una labor dice quién la cargó sin tener que ampliarla (critique F13)", async () => {
+    abrir("dueno", "/historial");
+    const labor = await screen.findByRole("button", { name: /^Pulverización con mosquito/ });
+    expect(labor).toHaveTextContent("Juan Pérez · por WhatsApp");
   });
 
   it("sin cargas en los últimos 30 días lo dice", async () => {

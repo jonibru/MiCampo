@@ -4,6 +4,7 @@ import type { Labor } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { Icono } from "../ui/iconos";
+import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
 import { formatearSinCeros } from "../util/numeros";
 import { ETIQUETA_UNIDAD } from "./labores/Insumos";
@@ -13,12 +14,14 @@ import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 
 export function Labores() {
   const consulta = useLabores();
+  const volver = useVolver({ a: "/historial", texto: "Historial" });
+  const origen = useOrigen();
 
   return (
     <>
-      <Encabezado titulo="Labores" volver={{ a: "/historial", texto: "Historial" }} />
+      <Encabezado titulo="Labores" volver={volver} />
       <section className="hoja">
-      <Link className="boton boton--principal" style={{ marginBottom: "0.5rem" }} to="/labores/nueva">
+      <Link className="boton boton--principal" style={{ marginBottom: "0.5rem" }} to="/labores/nueva" state={origen()}>
         Cargar labor
       </Link>
 
@@ -44,11 +47,12 @@ export function Labores() {
 /** Cada labor lleva a su detalle, donde se anula (RF-13). */
 function ItemLabor({ labor: l }: { labor: Labor }) {
   const yo = useYo();
+  const origen = useOrigen();
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
   const costos = yo.data && puedeVerCostos(yo.data) ? l.costos : undefined;
   return (
     <li>
-      <Link className="lista__item lista__enlace" to={`/labores/${l.id}`} aria-label={`${l.tipo.nombre} del ${fechaCorta(l.fecha)} en ${l.lote.nombre}`}>
+      <Link className="lista__item lista__enlace" to={`/labores/${l.id}`} state={origen()} aria-label={`${l.tipo.nombre} del ${fechaCorta(l.fecha)} en ${l.lote.nombre}`}>
       <div>
         <div className="lista__principal">{l.tipo.nombre} · {fechaRelativa(l.fecha)}</div>
         <div className="lista__secundario">{l.lote.campo} · {l.lote.nombre} · {formatearSinCeros(l.ha)} ha</div>

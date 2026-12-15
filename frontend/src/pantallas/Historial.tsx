@@ -6,10 +6,11 @@ import type { Labor, Lluvia } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { Icono } from "../ui/iconos";
+import { useOrigen } from "../ui/volver";
 import { fechaLarga, fechaRelativa, momento, sumarDias } from "../util/fechas";
 import { formatearMm, formatearSinCeros } from "../util/numeros";
 import { ETIQUETA_UNIDAD } from "./labores/Insumos";
-import { CalendarioDeLluvias, DialogoAnular, useHoy } from "./Lluvias";
+import { AvisoLluviaAnulada, CalendarioDeLluvias, DialogoAnular, useHoy } from "./Lluvias";
 
 // Historial (RF-38, RF-43; pedido del 14/12/2026): las cargas de los últimos 30 días agrupadas por día, cada una se
 // amplía al tocarla, y abajo el calendario de lluvias para desplegar. Hoy junta labores y lluvias, que son las cargas
@@ -25,6 +26,7 @@ export function Historial() {
   const labores = useLabores();
   const lluvias = useLluvias(desde, hoyAr);
   const [calendario, setCalendario] = useState(false);
+  const [anulada, setAnulada] = useState<Lluvia | null>(null);
   const idCalendario = useId();
 
   const cargando = labores.isPending || lluvias.isPending;
@@ -42,6 +44,8 @@ export function Historial() {
   return (
     <>
       <Encabezado titulo="Historial" detalle={`Lo cargado en los últimos ${DIAS} días`} />
+
+      {anulada && <AvisoLluviaAnulada lluvia={anulada} />}
 
       {cargando ? (
         <Cargando />
@@ -63,7 +67,7 @@ export function Historial() {
               <ul className="lista" aria-label={`Cargas del ${fechaLarga(fecha, hoyAr)}`}>
                 {delDia.map((c) => c.tipo === "labor"
                   ? <ItemLabor key={`l-${c.labor.id}`} labor={c.labor} />
-                  : <ItemLluvia key={`ll-${c.lluvia.id}`} lluvia={c.lluvia} />)}
+                  : <ItemLluvia key={`ll-${c.lluvia.id}`} lluvia={c.lluvia} alAnular={() => setAnulada(c.lluvia)} />)}
               </ul>
             </div>
           ))}
@@ -100,8 +104,8 @@ const quien = (c: { creado_por: { nombre: string | null }; origen: string }) =>
   `${c.creado_por.nombre ?? "otra persona"} · ${c.origen === "bot" ? "por WhatsApp" : "en el panel"}`;
 
 /** Una fila que se amplía al tocarla: el resumen siempre a la vista y el detalle abajo. */
-function Ampliable({ icono, titulo, resumen, etiqueta, children }: {
-  icono: "labor" | "lluvia"; titulo: string; resumen: string; etiqueta: string; children: ReactNode;
+function Ampliable({ icono, titulo, resumen, segundo, etiqueta, children }: {
+  icono: "labor" | "lluvia"; titulo: string; resumen: string; segundo?: string; etiqueta: string; children: ReactNode;
 }) {
   const [abierto, setAbierto] = useState(false);
   const id = useId();
@@ -113,6 +117,7 @@ function Ampliable({ icono, titulo, resumen, etiqueta, children }: {
         <span className="carga__textos">
           <span className="lista__principal">{titulo}</span>
           <span className="lista__secundario">{resumen}</span>
+          {segundo && <span className="lista__secundario">{segundo}</span>}
         </span>
         <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
       </button>
@@ -127,10 +132,12 @@ function Ampliable({ icono, titulo, resumen, etiqueta, children }: {
 
 function ItemLabor({ labor: l }: { labor: Labor }) {
   const yo = useYo();
+  const origen = useOrigen();
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
   const costos = yo.data && puedeVerCostos(yo.data) ? l.costos : undefined;
   return (
     <Ampliable icono="labor" titulo={l.tipo.nombre} resumen={`${l.lote.campo} · ${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha`}
+      segundo={quien(l)}
       etiqueta={`${l.tipo.nombre} en ${l.lote.nombre}, ${formatearSinCeros(l.ha)} ha`}>
       <dl className="datos">
         <dt>Lote</dt><dd>{l.lote.campo} · {l.lote.nombre}</dd>
@@ -148,14 +155,14 @@ function ItemLabor({ labor: l }: { labor: Labor }) {
       </dl>
       {l.descripcion && <p className="suave">{l.descripcion}</p>}
       {costos?.costo_incompleto && <p><span className="etiqueta etiqueta--atencion">Costo incompleto</span></p>}
-      <Link className="boton boton--chico" to={`/labores/${l.id}`} style={{ marginTop: "0.75rem" }}>
+      <Link className="boton boton--chico" to={`/labores/${l.id}`} state={origen()} style={{ marginTop: "0.75rem" }}>
         Ver la labor completa{l.puede_anular ? " o anularla" : ""}
       </Link>
     </Ampliable>
   );
 }
 
-function ItemLluvia({ lluvia: l }: { lluvia: Lluvia }) {
+function ItemLluvia({ lluvia: l, alAnular }: { lluvia: Lluvia; alAnular: () => void }) {
   const [anulando, setAnulando] = useState(false);
   return (
     <Ampliable icono="lluvia" titulo={`Lluvia de ${formatearMm(l.mm)} mm`} resumen={quien(l)} etiqueta={`Lluvia de ${formatearMm(l.mm)} mm`}>
@@ -169,7 +176,7 @@ function ItemLluvia({ lluvia: l }: { lluvia: Lluvia }) {
           Anular esta lluvia
         </button>
       )}
-      {anulando && <DialogoAnular lluvia={l} alCerrar={() => setAnulando(false)} />}
+      {anulando && <DialogoAnular lluvia={l} alCerrar={() => setAnulando(false)} alAnular={alAnular} />}
     </Ampliable>
   );
 }

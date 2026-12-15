@@ -7,6 +7,7 @@ import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../../ui/comunes";
 import { fechaLarga, momento } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
+import { useVolver } from "../../ui/volver";
 import { ETIQUETA_UNIDAD } from "./Insumos";
 
 // Detalle de una labor y su anulación (RF-13, RN-35; docs/prototipos/actividad.dc.html). Por ahora sale de la lista
@@ -28,7 +29,7 @@ export function DetalleLabor() {
   // Una vez anulada, la labor ya no viene en la lista: se sigue mostrando lo que se vio, marcado como anulada.
   const [anulacion, setAnulacion] = useState<Anulacion | null>(null);
   const [pidiendo, setPidiendo] = useState(false);
-  const volver = { a: "/historial", texto: "Historial" };
+  const volver = useVolver({ a: "/historial", texto: "Historial" });
 
   // Lo último que se vio de la labor: mientras se anula, la lista se vuelve a pedir y ya no la trae.
   const vista = useRef<Labor | null>(null);
