@@ -113,6 +113,31 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 ### Panel
 - Seguir mejorando el frontend, con la skill `impeccable`. Las pantallas y los problemas están detallados en el plan de abajo (tareas F1 a F5), además de la pantalla de productos (punto 6 de arriba).
 
+**Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Reemplaza la barra de la decisión del 4/12; RF-43 ya está actualizado en el Google Doc. Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria.
+
+**Pantallas que faltan, en orden:**
+1. **Gasoil y desmonte** (F3): reemplazan a las provisorias de `/gasoil/nuevo` y `/desmontes/nuevo`. Las APIs ya están.
+2. **Lotes** (F4): lista de lotes por campo y detalle de cada lote (RF-44) con sus cargas (`GET /api/lotes/{id}/historial`, B2). Después, el gasto del lote para quien ve costos (B3).
+3. **Compras** (F5): pantalla y opción "Compra" en "+ Cargar" (RF-04, RF-43). Depende de B4.
+4. **Cuenta:** "Olvidé mi contraseña" en el login y en Más (RF-23, decisión del 3/12), y vincular el usuario de la nube con su cuenta de acceso.
+5. **Equipos:** los equipos propios de pulverización (`PUT /api/configuracion/equipos`); reemplaza a la provisoria.
+6. **Personas:** invitar encargados, dar de baja un número y elegir qué ven los encargados (RF-23, RF-28).
+7. **Historial con filtros** por persona, tipo, fecha y lote (RF-38). Labores y Lluvias pasan a ser filtros del Historial en vez de listados aparte (crítica del 15/12, F6).
+8. **Tipo de cambio cargado a mano** (RF-21).
+9. **En el detalle de lote:** reabrir el ciclo, solo el dueño, y cambiar la campaña (RF-34, RF-39).
+10. **Repuestos y su uso, y ajustes de stock** del encargado, dentro de Productos y stock (RF-19).
+11. **Lista de granos** con humedad base y precio de referencia (RF-33).
+12. **Administrador:** elegir el establecimiento (RF-42) y ver las trazas del bot.
+13. **Exportar a Excel** (RF-22).
+
+Piloto 2: cosecha, envíos, ventas, stock de granos, rinde y márgenes.
+
+**Arreglos chicos pendientes de la crítica del 15/12:**
+- Productos, Valores y Campos tienen el "Volver" fijo en Más: tiene que volver a la pantalla de origen (`useVolver`).
+- El enlace "Ver las labores" del detalle de labor no pasa el origen.
+- Las alertas de Inicio llevan a la lista entera, sin filtrar.
+- Sin conexión, cada sección de Inicio falla por separado: hace falta un aviso único.
+
 ### Plan de tareas en paralelo (15/12/2026)
 
 Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y **panel** en `MiCampo-front`. Cada tarea va en su rama, creada desde `development` actualizado, y entra por pull request. El contrato entre las dos es `docs/api-panel.md`. Las decisiones de arriba valen para B2 y B3.

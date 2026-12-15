@@ -28,9 +28,9 @@ export function abrir(como: Como, ruta = "/lluvias") {
 
 type Usuario = ReturnType<typeof userEvent.setup>;
 
-/** Sale como lo hace la persona: Configurar → Mi cuenta → Salir (RF-43). */
+/** Sale como lo hace la persona: Más → Mi cuenta → Salir (RF-43). */
 export async function salir(usuario: Usuario) {
-  await usuario.click(screen.getByRole("link", { name: "Configurar" }));
+  await usuario.click(screen.getByRole("link", { name: "Más" }));
   await usuario.click(await screen.findByRole("button", { name: "Salir" }));
 }
 

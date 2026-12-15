@@ -12,12 +12,12 @@ import { servidor } from "./preparar";
 const fila = (nombre: string) => screen.getByText(nombre).closest("li")!;
 
 describe("ver productos", () => {
-  it("se llega desde Configurar y muestra cada producto por categoría con su stock y su precio", async () => {
-    const { usuario } = abrir("dueno", "/configurar");
+  it("se llega desde Más y muestra cada producto por categoría con su stock y su precio", async () => {
+    const { usuario } = abrir("dueno", "/mas");
     await usuario.click(await screen.findByRole("link", { name: /Productos/ }));
     expect(await screen.findByRole("heading", { name: "Productos", level: 1 })).toBeInTheDocument();
     const barra = screen.getByRole("navigation", { name: "Secciones" });
-    expect(within(barra).getByRole("link", { name: "Configurar" })).toHaveAttribute("aria-current", "page");
+    expect(within(barra).getByRole("link", { name: "Más" })).toHaveAttribute("aria-current", "page");
 
     const herbicidas = screen.getByRole("list", { name: "Herbicidas" });
     expect(within(herbicidas).getByText("Glifosato 66%")).toBeInTheDocument();

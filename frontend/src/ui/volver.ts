@@ -12,10 +12,12 @@ export interface Origen {
 const NOMBRE_PANTALLA: Record<string, string> = {
   "/inicio": "Inicio",
   "/historial": "Historial",
-  "/configurar": "Configurar",
+  "/lotes": "Lotes",
+  "/mas": "Más",
+  "/equipos": "Equipos",
   "/campos": "Campos y lotes",
   "/productos": "Productos",
-  "/valores": "Valores",
+  "/valores": "Valores de referencia",
   "/labores": "Labores",
   "/lluvias": "Lluvias",
 };

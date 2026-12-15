@@ -29,7 +29,7 @@ export function Campos() {
 
   return (
     <>
-      <Encabezado titulo="Campos y lotes" volver={{ a: "/configurar", texto: "Configurar" }} />
+      <Encabezado titulo="Campos y lotes" volver={{ a: "/mas", texto: "Más" }} />
       {esDueno && (
         <div className="acciones-pantalla">
           <button type="button" className="boton boton--principal" onClick={() => setAbierto({ tipo: "campo-nuevo" })}>
