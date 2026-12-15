@@ -1,16 +1,17 @@
-"""Gasto por lote y por campaña para el panel (contrato: docs/api-panel.md; RN-10, RN-18, RF-39, RB-18, RNF-16).
+"""Gasto por lote, campaña, establecimiento y período para el panel (contrato: docs/api-panel.md; RN-10, RN-18, RF-39, RB-18, RNF-16).
 
 Usa la misma operación que el bot (micampo.operaciones.gastos): los mismos números (HU-07). Sin costos habilitados
 responde 403 (SinPermiso), con el mismo mensaje que el bot.
 """
 from collections.abc import Callable
+from datetime import date
 
 from fastapi import APIRouter, Request
 
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones import campos as op_campos
 from micampo.operaciones import gastos as op
-from micampo.panel.datos import uuid_de
+from micampo.panel.datos import fecha, uuid_de
 from micampo.panel.rutas_labores import _lote
 
 
@@ -33,17 +34,33 @@ def _cultivo(valor: str | None, obligatorio: bool):
         raise ErrorValidacion("Ese cultivo no existe.", "cultivo_id") from None
 
 
+MAX_DIAS = 3 * 366          # un período del panel: hasta tres años
+
+
+def _usd(x) -> str | None:
+    return str(x) if x is not None else None
+
+
 def _rubro(r: op.RubroLabor) -> dict:
     return {"tipo_labor": r.tipo_labor, "nombre": r.nombre, "labores": r.labores, "total_usd": str(r.total_usd),
-            "incompletas": r.incompletas}
+            "total_ha_usd": _usd(r.total_ha_usd), "incompletas": r.incompletas}
+
+
+def _pendiente(p: op.Pendiente) -> dict:
+    return {"labor_id": str(p.labor_id), "fecha": p.fecha.isoformat(), "tipo_labor": p.tipo_labor,
+            "lote": {"id": str(p.lote_id), "nombre": p.lote}, "falta": p.falta}
+
+
+def _desmonte(d: op.DesmonteDelLote) -> dict:
+    return {"id": str(d.id), "fecha": d.fecha.isoformat(), "ha": str(d.ha), "costo_usd": str(d.costo_usd)}
 
 
 def _totales(x) -> dict:
     return {"servicios_usd": str(x.servicios_usd), "insumos_usd": str(x.insumos_usd),
             "embolsado_usd": str(x.embolsado_usd), "total_usd": str(x.total_usd),
-            "total_ha_usd": str(x.total_ha_usd) if x.total_ha_usd is not None else None,
+            "total_ha_usd": _usd(x.total_ha_usd),
             "ha_limpias": str(x.ha_limpias), "labores": x.labores, "incompletas": x.incompletas,
-            "por_labor": [_rubro(r) for r in x.por_labor]}
+            "por_labor": [_rubro(r) for r in x.por_labor], "pendientes": [_pendiente(p) for p in x.pendientes]}
 
 
 def _ciclo(c: op.GastoCiclo) -> dict:
@@ -52,11 +69,16 @@ def _ciclo(c: op.GastoCiclo) -> dict:
             "cultivo": {"id": str(c.cultivo_id), "nombre": c.cultivo} if c.cultivo_id else None,
             "campana": c.campana_anio, "fecha_inicio": c.fecha_inicio.isoformat(),
             "fecha_cierre": c.fecha_cierre.isoformat() if c.fecha_cierre else None, **_totales(c),
-            "desmontes": [{"id": str(d.id), "fecha": d.fecha.isoformat(), "ha": str(d.ha),
-                           "costo_usd": str(d.costo_usd)} for d in c.desmontes]}
+            "desmontes": [_desmonte(d) for d in c.desmontes]}
 
 
-def instalar(rutas: APIRouter, sesion: Callable) -> None:
+def _campana_dict(c: op.GastoCampana, con_ciclos: bool = True) -> dict:
+    salida = {"cultivo": {"id": str(c.cultivo_id), "nombre": c.cultivo}, "campana": c.campana_anio,
+              "nombre": c.nombre, **_totales(c)}
+    return {**salida, "ciclos": [_ciclo(x) for x in c.ciclos]} if con_ciclos else salida
+
+
+def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date]) -> None:
 
     @rutas.get("/lotes/{lote_id}/gasto")
     def gasto_lote(request: Request, lote_id: str, campana: str | None = None, cultivo_id: str | None = None):
@@ -73,6 +95,51 @@ def instalar(rutas: APIRouter, sesion: Callable) -> None:
             anio = _campana(campana)
             if anio is None:
                 raise ErrorValidacion("Falta la campaña.", "campana")
-            c = op.gasto_campana(conn, cultivo, anio)
-            return {"cultivo": {"id": str(c.cultivo_id), "nombre": c.cultivo}, "campana": c.campana_anio,
-                    "nombre": c.nombre, **_totales(c), "ciclos": [_ciclo(x) for x in c.ciclos]}
+            return _campana_dict(op.gasto_campana(conn, cultivo, anio))
+
+    @rutas.get("/establecimiento/gasto")
+    def gasto_establecimiento(request: Request, campana: str | None = None):
+        """Todo el año agrícola: cada grano, los lotes en preparación, el gasoil y los desmontes (pedido 15/12)."""
+        with sesion(request) as (conn, _s):
+            anio = _campana(campana) or op.campana_actual(hoy())
+            e = op.gasto_establecimiento(conn, anio)
+            return {"campana": e.campana_anio, "nombre": e.nombre, "desde": e.desde.isoformat(),
+                    "hasta": e.hasta.isoformat(), "produccion_usd": str(e.produccion_usd),
+                    "gasoil_usd": str(e.gasoil_usd), "gasoil_litros": str(e.gasoil_litros),
+                    "gasoil_cargas": e.gasoil_cargas, "desmontes_usd": str(e.desmontes_usd),
+                    "desmontes_ha": str(e.desmontes_ha), "total_usd": str(e.total_usd), "ha": str(e.ha),
+                    "total_ha_usd": _usd(e.total_ha_usd), "incompletas": e.incompletas,
+                    "pendientes": [_pendiente(p) for p in e.pendientes],
+                    "campanas": [_campana_dict(c, con_ciclos=False) for c in e.campanas],
+                    "en_preparacion": [_ciclo(c) for c in e.en_preparacion]}
+
+    @rutas.get("/gasto")
+    def gasto_periodo(request: Request, desde: str | None = None, hasta: str | None = None,
+                      lote_id: str | None = None):
+        """Lo gastado entre dos fechas, de un lote o de todo el establecimiento (pedido 15/12)."""
+        with sesion(request) as (conn, _s):
+            if not desde:
+                raise ErrorValidacion("Falta la fecha desde.", "desde")
+            d = fecha(desde, "desde")
+            h = fecha(hasta, "hasta") if hasta else hoy()
+            if d > h:
+                raise ErrorValidacion("La fecha desde no puede ser posterior a la fecha hasta.", "desde")
+            if (h - d).days > MAX_DIAS:
+                raise ErrorValidacion("El período puede ser de hasta tres años.", "desde")
+            lote = None
+            if lote_id:
+                try:
+                    lote = op_campos.obtener_lote(conn, uuid_de(lote_id))
+                except NoExiste:
+                    raise ErrorValidacion("Ese lote no existe.", "lote_id") from None
+            g = op.gasto_periodo(conn, d, h, lote_ids=[lote.id] if lote else None)
+            return {"desde": g.desde.isoformat(), "hasta": g.hasta.isoformat(),
+                    "lote": {"id": str(lote.id), "nombre": lote.nombre, "campo": lote.campo} if lote else None,
+                    "servicios_usd": str(g.servicios_usd), "insumos_usd": str(g.insumos_usd),
+                    "embolsado_usd": str(g.embolsado_usd), "labores_usd": str(g.labores_usd),
+                    "gasoil_usd": str(g.gasoil_usd), "desmontes_usd": str(g.desmontes_usd),
+                    "total_usd": str(g.total_usd), "ha": str(g.ha), "total_ha_usd": _usd(g.total_ha_usd),
+                    "labores": g.labores, "incompletas": g.incompletas,
+                    "por_labor": [_rubro(r) for r in g.por_labor],
+                    "pendientes": [_pendiente(p) for p in g.pendientes],
+                    "desmontes": [_desmonte(x) for x in g.desmontes]}

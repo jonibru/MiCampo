@@ -280,7 +280,7 @@ Cada carga trae el cuerpo de su listado, con la misma clave que su `tipo`. Así 
 
 Errores: 404 "El lote no existe." (también si es de otro establecimiento, RNF-16, o si el id no es un UUID). 422 "Ese tipo de labor no existe." (`tipo_labor`), "La fecha desde no puede ser posterior a la fecha hasta." (`desde`), "La fecha tiene que ser AAAA-MM-DD." (`desde` o `hasta`).
 
-## Gasto por lote y por campaña (RN-10, RN-15, RN-18, RN-20, RF-39, RB-18, HU-08) · detalle del lote
+## Gasto por lote, campaña, establecimiento y período (RN-10, RN-15, RN-18, RN-20, RF-39, RB-18, HU-08) · detalle del lote
 
 Cuánto se lleva gastado en producción. Usa la misma operación que el bot (`micampo/operaciones/gastos.py`): el panel y el bot dan los mismos números (HU-07). Decisiones del 15/12/2026, contrastadas con el diseño:
 
@@ -308,9 +308,13 @@ Cuánto se lleva gastado en producción. Usa la misma operación que el bot (`mi
       "servicios_usd": "1500.00", "insumos_usd": "800.00", "embolsado_usd": "0", "total_usd": "2300.00",
       "total_ha_usd": "21.90", "ha_limpias": "105.00", "labores": 3, "incompletas": 1,
       "por_labor": [
-        { "tipo_labor": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "labores": 1, "total_usd": "1300.00", "incompletas": 0 },
-        { "tipo_labor": "siembra", "nombre": "Siembra", "labores": 1, "total_usd": "1000.00", "incompletas": 0 },
-        { "tipo_labor": "disco", "nombre": "Disco", "labores": 1, "total_usd": "0", "incompletas": 1 }
+        { "tipo_labor": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "labores": 1, "total_usd": "1300.00", "total_ha_usd": "12.38", "incompletas": 0 },
+        { "tipo_labor": "siembra", "nombre": "Siembra", "labores": 1, "total_usd": "1000.00", "total_ha_usd": "9.52", "incompletas": 0 },
+        { "tipo_labor": "disco", "nombre": "Disco", "labores": 1, "total_usd": "0", "total_ha_usd": "0.00", "incompletas": 1 }
+      ],
+      "pendientes": [
+        { "labor_id": "uuid", "fecha": "2026-11-25", "tipo_labor": "Disco", "lote": { "id": "uuid", "nombre": "Lote 1" },
+          "falta": ["el valor de referencia de Disco"] }
       ],
       "desmontes": [ { "id": "uuid", "fecha": "2026-05-10", "ha": "5.00", "costo_usd": "500.00" } ]
     }
@@ -318,7 +322,7 @@ Cuánto se lleva gastado en producción. Usa la misma operación que el bot (`mi
 }
 ```
 
-`por_labor` va de mayor a menor gasto. `cultivo` y `campana` son `null` en un ciclo en preparación sin cultivo.
+`por_labor` va de mayor a menor gasto; su `total_ha_usd` es sobre las mismas ha que el total (pedido del 15/12/2026). `pendientes` dice, por cada labor con costo incompleto, qué le falta: "el precio de X", "el valor de referencia de X", "el pago por día de los temporales" o "el costo del servicio (…)". `cultivo` y `campana` son `null` en un ciclo en preparación sin cultivo.
 
 Errores: 404 "El lote no existe." (también de otro establecimiento, RNF-16). 422 "La campaña es el año en que empieza, por ejemplo 2026 para la 2026/27." (`campana`), "Ese cultivo no existe." (`cultivo_id`). 403 sin costos habilitados.
 
@@ -337,6 +341,42 @@ Todos los ciclos de un grano en un año agrícola (RF-39), por lote y en total. 
 ```
 
 Sin ciclos de esa campaña: 200 con `ciclos` vacío y totales en `"0"`. Errores: 422 "Falta el cultivo." / "Ese cultivo no existe." (`cultivo_id`), "Falta la campaña." / "La campaña es el año en que empieza, ..." (`campana`). 403 sin costos habilitados.
+
+### `GET /api/establecimiento/gasto?campana=2026` · implementado
+
+Todo lo gastado en un año agrícola (del 1/5 al 30/4), pedido del 15/12/2026: cada grano, los lotes en preparación empezados en esas fechas, el gasoil cargado y los desmontes. Acá el gasoil y los desmontes **sí suman**, porque es el gasto del establecimiento (RN-15, RN-18). Sin `campana`, la actual. `total_ha_usd` es sobre las ha de los ciclos con cultivo.
+
+```json
+{
+  "campana": 2026, "nombre": "2026/27", "desde": "2026-05-01", "hasta": "2027-04-30",
+  "produccion_usd": "2300.00", "gasoil_usd": "0", "gasoil_litros": "0", "gasoil_cargas": 0,
+  "desmontes_usd": "500.00", "desmontes_ha": "5.00", "total_usd": "2800.00",
+  "ha": "105.00", "total_ha_usd": "26.67", "incompletas": 1,
+  "pendientes": [ { "...": "como en el gasto del lote" } ],
+  "campanas": [ { "...": "cada grano como en GET /api/campanas/gasto, sin ciclos; de mayor a menor gasto" } ],
+  "en_preparacion": [ { "...": "cada ciclo en preparación como en GET /api/lotes/{id}/gasto" } ]
+}
+```
+
+Errores: 422 en `campana` como arriba. 403 sin costos habilitados.
+
+### `GET /api/gasto?desde=2026-11-01&hasta=2026-11-30&lote_id=uuid` · implementado
+
+Lo gastado entre dos fechas (inclusive), por la fecha de cada carga. Con `lote_id`: las labores del lote y el embolsado de sus cosechas; los desmontes del lote vienen aparte en `desmontes` y no suman. Sin `lote_id`: todo el establecimiento, con el gasoil y los desmontes sumados. `hasta` es hoy si no viene. `total_ha_usd` es sobre las ha limpias actuales (de los lotes de campos no archivados, sin `lote_id`).
+
+```json
+{
+  "desde": "2026-11-01", "hasta": "2026-11-30", "lote": { "id": "uuid", "nombre": "Lote 1", "campo": "La Loma" },
+  "servicios_usd": "1500.00", "insumos_usd": "800.00", "embolsado_usd": "0", "labores_usd": "2300.00",
+  "gasoil_usd": "0", "desmontes_usd": "0", "total_usd": "2300.00", "ha": "105.00", "total_ha_usd": "21.90",
+  "labores": 3, "incompletas": 1,
+  "por_labor": [ { "...": "como en el gasto del lote" } ],
+  "pendientes": [ { "...": "como en el gasto del lote" } ],
+  "desmontes": [ { "id": "uuid", "fecha": "2026-11-10", "ha": "5.00", "costo_usd": "500.00" } ]
+}
+```
+
+Errores: 422 "Falta la fecha desde.", "La fecha tiene que ser AAAA-MM-DD.", "Esa fecha no existe.", "La fecha desde no puede ser posterior a la fecha hasta.", "El período puede ser de hasta tres años." (`desde` o `hasta`), "Ese lote no existe." (`lote_id`, también de otro establecimiento). 403 sin costos habilitados.
 
 ## Valores de referencia (RF-37, RN-29) · pantalla 3
 

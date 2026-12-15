@@ -162,7 +162,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_desmontes.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_historial.instalar(rutas, sesion, hoy, _lluvia)
-    rutas_gastos.instalar(rutas, sesion)
+    rutas_gastos.instalar(rutas, sesion, hoy)
     app.include_router(rutas)
 
     # Errores, siempre con el mismo cuerpo -----------------------------------------------------------------------
