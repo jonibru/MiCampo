@@ -342,7 +342,7 @@ describe("carpida y otras labores (RF-27, RN-17)", () => {
     await usuario.type(screen.getByLabelText("Personas"), "3");
     await usuario.type(screen.getByLabelText("Días"), "2");
     expect(screen.queryByRole("group", { name: /moneda/i })).not.toBeInTheDocument();
-    await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), "20000");
+    await usuario.type(screen.getByLabelText("Pago por día y persona ($)"), "20000");
     await guardar(usuario);
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
     expect(laborNueva()).toMatchObject({

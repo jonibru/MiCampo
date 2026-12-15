@@ -35,7 +35,7 @@ describe("lista de cargas", () => {
     expect(detalle).toHaveTextContent("Glifosato 66%300 l");
     expect(detalle).toHaveTextContent(/US\$ 2\.700/);
     expect(detalle).toHaveTextContent("Juan Pérez · por WhatsApp");
-    expect(within(detalle).getByRole("link", { name: /^Ver la labor completa/ })).toHaveAttribute("href", "/labores/la-1");
+    expect(within(detalle).getByRole("link", { name: /^Ver la labor/ })).toHaveAttribute("href", "/labores/la-1");
     await usuario.click(labor);
     expect(labor).toHaveAttribute("aria-expanded", "false");
   });

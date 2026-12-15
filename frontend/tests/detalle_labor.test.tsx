@@ -171,7 +171,7 @@ describe("cargar labor en una sola pantalla", () => {
     await usuario.type(screen.getByLabelText("Personas"), "3");
     await usuario.type(screen.getByLabelText("Días"), "2");
     expect(screen.getByText("Se usa el pago por día de referencia.")).toBeInTheDocument();
-    await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), "25000");
+    await usuario.type(screen.getByLabelText("Pago por día y persona ($)"), "25000");
     expect(screen.getByText("Total: $ 150.000")).toBeInTheDocument();
     // Tocar de nuevo la opción elegida la deja sin elegir: costo incompleto hasta que se cargue.
     await usuario.click(screen.getByRole("button", { name: "Temporales" }));

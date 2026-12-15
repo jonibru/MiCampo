@@ -184,7 +184,7 @@ export function ItemLabor({ labor: l }: { labor: Labor }) {
       {l.descripcion && <p className="suave">{l.descripcion}</p>}
       {costos?.costo_incompleto && <p><span className="etiqueta etiqueta--atencion">Costo incompleto</span></p>}
       <Link className="boton boton--chico" to={`/labores/${l.id}`} state={origen()} style={{ marginTop: "0.75rem" }}>
-        Ver la labor completa{l.puede_anular ? " o anularla" : ""}
+        Ver la labor
       </Link>
     </Ampliable>
   );

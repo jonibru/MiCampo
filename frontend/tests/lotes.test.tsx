@@ -99,7 +99,7 @@ describe("detalle de un lote", () => {
     const { usuario } = abrir("dueno", "/lotes");
     await usuario.click(await screen.findByRole("link", { name: /^Lote 1, La Loma/ }));
     await usuario.click(await screen.findByRole("button", { name: /^Pulverización con mosquito/ }));
-    await usuario.click(screen.getByRole("link", { name: /^Ver la labor completa/ }));
+    await usuario.click(screen.getByRole("link", { name: /^Ver la labor/ }));
     await screen.findByRole("heading", { level: 1, name: /Pulverización con mosquito/ });
     expect(volver()).toHaveTextContent("Lote");
     await usuario.click(volver());

@@ -7,7 +7,7 @@ import { abrir } from "./abrir";
 
 describe("dibujo de cada cultivo", () => {
   it.each([
-    ["Soja", "🫘"], ["Maíz", "🌽"], ["maiz", "🌽"], ["Girasol", "🌻"], ["Algodón", "☁️"], ["Trigo", "🌾"], ["Preparación", "🟫"], ["Otro", "🌱"],
+    ["Soja", "🌱"], ["Maíz", "🌽"], ["maiz", "🌽"], ["Girasol", "🌻"], ["Algodón", "☁️"], ["Trigo", "🌾"], ["Preparación", "🟫"], ["Otro", "🌿"],
   ])("%s → %s", (nombre, emoji) => {
     expect(emojiDe(nombre)).toBe(emoji);
   });
@@ -19,7 +19,7 @@ describe("composición de cultivos en Inicio", () => {
     const seccion = (await screen.findByText(/ha por cultivo/)).closest("section")!;
     const nombres = await within(seccion).findAllByText(/Soja|Preparación/);
     expect(nombres.length).toBe(2);
-    expect(seccion).toHaveTextContent("🫘Soja");
+    expect(seccion).toHaveTextContent("🌱Soja");
     expect(seccion).toHaveTextContent("🟫Preparación");
     // El dibujo es decorativo: el nombre accesible sigue siendo solo el del cultivo.
     seccion.querySelectorAll(".barras__emoji").forEach((e) => expect(e).toHaveAttribute("aria-hidden", "true"));

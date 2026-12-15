@@ -113,14 +113,14 @@ function TarjetaCampo({ campo, esDueno, abrir }: { campo: Campo; esDueno: boolea
       )}
 
       {esDueno && !campo.archivado && (
-        <button type="button" className="boton boton--ancho" style={{ marginTop: "0.5rem" }} onClick={() => abrir({ tipo: "lote", campo, lote: null })}>
+        <button type="button" className="boton boton--ancho boton--texto" style={{ marginTop: "0.5rem" }} onClick={() => abrir({ tipo: "lote", campo, lote: null })}>
           Agregar lote a {campo.nombre}
         </button>
       )}
       {esDueno && campo.archivado && (
         <>
           {desarchivar.isError && <Aviso tipo="error">{desarchivar.error.message}</Aviso>}
-          <button type="button" className="boton" style={{ width: "100%" }} disabled={desarchivar.isPending}
+          <button type="button" className="boton boton--texto" style={{ width: "100%" }} disabled={desarchivar.isPending}
             onClick={() => desarchivar.mutate({ id: campo.id, archivar: false })}>
             Desarchivar {campo.nombre}
           </button>

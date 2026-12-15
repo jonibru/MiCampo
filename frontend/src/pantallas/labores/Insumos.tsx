@@ -88,7 +88,7 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
           <ul className="lista" aria-label="Productos que ya usaste">
             {usados.map((p) => (
               <li key={p.producto_id} className="lista__item">
-                <button type="button" className="boton boton--chico" style={{ width: "100%", justifyContent: "space-between", textAlign: "left" }} onClick={() => { setAbierto(false); alElegir(p); }}>
+                <button type="button" className="boton boton--chico boton--texto" style={{ width: "100%", justifyContent: "space-between" }} onClick={() => { setAbierto(false); alElegir(p); }}>
                   <span>
                     {p.nombre}
                     <span className="lista__secundario" style={{ display: "block" }}>
@@ -107,7 +107,7 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
             <ul className="lista" aria-label="Productos encontrados">
               {resultados.map((p) => (
                 <li key={p.producto_id ?? p.catalogo_id} className="lista__item">
-                  <button type="button" className="boton boton--chico" style={{ width: "100%", justifyContent: "space-between", textAlign: "left" }} onClick={() => alElegir(p)}>
+                  <button type="button" className="boton boton--chico boton--texto" style={{ width: "100%", justifyContent: "space-between" }} onClick={() => alElegir(p)}>
                     <span>
                       {p.nombre}
                       <span className="lista__secundario" style={{ display: "block" }}>
@@ -124,7 +124,7 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
           )}
           {!esperando && resultados.length === 0 && <p className="suave">No hay ningún producto con ese nombre.</p>}
           {!esperando && (
-            <button type="button" className="boton boton--chico" onClick={() => setNuevo(true)}>
+            <button type="button" className="boton boton--chico boton--texto" onClick={() => setNuevo(true)}>
               No está: agregar «{texto.trim()}»
             </button>
           )}

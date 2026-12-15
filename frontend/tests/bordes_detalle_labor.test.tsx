@@ -14,7 +14,7 @@ async function carpidaConTemporales(usuario: Usuario, personas: string, dias: st
   await usuario.click(screen.getByRole("button", { name: "Temporales" }));
   await usuario.type(screen.getByLabelText("Personas"), personas);
   await usuario.type(screen.getByLabelText("Días"), dias);
-  if (pago) await usuario.type(screen.getByLabelText("Pago por día de cada persona ($)"), pago);
+  if (pago) await usuario.type(screen.getByLabelText("Pago por día y persona ($)"), pago);
   await revisarYGuardar(usuario);
   await screen.findByText(/^Listo: carpida/);
   return estadoSimulada().labores.at(-1)!.id;

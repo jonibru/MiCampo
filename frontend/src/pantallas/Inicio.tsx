@@ -77,11 +77,11 @@ function Seccion({ titulo, consultas, children }: { titulo: string; consultas: C
 type Barra = { clave: string; nombre: string; valor: number; texto: string; color: Surco | "lluvia"; pie?: string; emoji?: string };
 
 /** Un dibujo al lado del cultivo para reconocerlo de un vistazo; la preparación, un cuadrado marrón de tierra. */
-const EMOJI_CULTIVO: Record<string, string> = { soja: "🫘", maiz: "🌽", girasol: "🌻", algodon: "☁️", trigo: "🌾", sorgo: "🌾" };
+const EMOJI_CULTIVO: Record<string, string> = { soja: "🌱", maiz: "🌽", girasol: "🌻", algodon: "☁️", trigo: "🌾", sorgo: "🌾" };
 export function emojiDe(nombre: string): string {
   const clave = nombre.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
   if (clave === "preparacion") return "🟫";
-  return EMOJI_CULTIVO[clave] ?? "🌱";
+  return EMOJI_CULTIVO[clave] ?? "🌿";
 }
 
 /** Barras verticales: la altura es proporcional a la mayor. El número va escrito, no depende de la barra. */

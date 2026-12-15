@@ -36,7 +36,7 @@ describe("volver", () => {
   it("desde el Historial, la labor vuelve al Historial", async () => {
     const { usuario } = abrir("dueno", "/historial");
     await usuario.click(await screen.findByRole("button", { name: /^Pulverización con mosquito/ }));
-    await usuario.click(screen.getByRole("link", { name: /^Ver la labor completa/ }));
+    await usuario.click(screen.getByRole("link", { name: /^Ver la labor/ }));
     await screen.findByRole("button", { name: "Anular labor" });
     expect(volver()).toHaveTextContent("Historial");
   });

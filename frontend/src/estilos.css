@@ -252,6 +252,9 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 }
 .boton:active:not(:disabled) { transform: translateY(1px); background: var(--verde-claro); }
 .boton--ancho { width: 100%; }
+/* Un botón no parte su texto en dos líneas: los rótulos son cortos. Los que llevan texto largo (un producto, un nombre) usan boton--texto. */
+.boton:not(.boton--texto) { white-space: nowrap; }
+.boton--texto { white-space: normal; text-align: left; line-height: 1.25; padding-block: 0.5rem; }
 .boton--principal { background: var(--amarillo); border-color: var(--texto); color: var(--texto); width: 100%; }
 .boton--elegido { background: var(--verde); border-color: var(--verde); color: var(--blanco); }
 .boton--peligro { border-color: var(--rojo); color: var(--rojo); }
