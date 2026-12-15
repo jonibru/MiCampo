@@ -46,6 +46,87 @@ export interface RevisionLluvia {
   avisos: string[];
 }
 
+// Combustible (RF-45) y desmonte (RF-02). Contrato: docs/api-panel.md. Los importes no los recibe quien no ve costos (RB-18).
+
+export type Moneda = "USD" | "ARS";
+
+export interface Combustible {
+  id: string;
+  fecha: string;
+  litros: string;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+  /** Desde acá, solo para quien ve costos: el encargado sin costos no los recibe. */
+  moneda?: Moneda;
+  precio_litro?: string;
+  importe_total?: string;
+  tipo_cambio?: string | null;
+  total_usd?: string;
+  precio_litro_usd?: string;
+}
+
+export interface ListaCombustible {
+  desde: string;
+  hasta: string;
+  litros: string;
+  total_usd?: string;
+  cargas: Combustible[];
+}
+
+/** Va el precio por litro o el total de la factura, uno de los dos. */
+export interface DatosCombustible {
+  fecha: string;
+  litros: string;
+  precio_litro: string | null;
+  importe_total: string | null;
+  moneda: Moneda;
+}
+
+export interface RevisionCombustible {
+  fecha: string;
+  litros: string;
+  moneda: Moneda;
+  precio_litro: string | null;
+  importe_total: string | null;
+}
+
+export interface CostoDesmonte {
+  importe: string;
+  por: "ha" | "total";
+  moneda: Moneda;
+}
+
+export interface Desmonte {
+  id: string;
+  lote: { id: string; nombre: string; campo: string };
+  fecha: string;
+  ha: string;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+  /** Solo para quien ve costos. */
+  costo?: CostoDesmonte & { tipo_cambio: string | null };
+  costo_usd?: string;
+}
+
+export interface ListaDesmontes {
+  desde: string;
+  hasta: string;
+  ha: string;
+  costo_usd?: string;
+  desmontes: Desmonte[];
+}
+
+export interface DatosDesmonte {
+  lote_id: string;
+  fecha: string;
+  ha: string;
+  costo: CostoDesmonte;
+}
+
 export type CodigoError =
   | "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "no_disponible" | "sin_conexion" | "servidor";
 
@@ -121,8 +202,6 @@ export interface ValorReferencia {
   vigente_desde: string | null;
 }
 
-export type Moneda = "USD" | "ARS";
-
 /**
  * Pago por día y por persona de los temporales (RN-17): `valor` es lo cargado, en `moneda`; `valor_usd`, lo que usan
  * los costos (la base lo pasa con el tipo de cambio actual al guardarlo y queda fijo); `tipo_cambio`, null si fue en US$.
@@ -151,6 +230,8 @@ export interface CambioValor {
 // Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
 
 export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "otro";
+/** La lista de productos trae también los repuestos (RF-19), que no se usan como insumo. */
+export type CategoriaListada = CategoriaProducto | "repuesto";
 export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad";
 /** Unidad en que se dice una dosis o cantidad: la del producto o, en semillas, kg o semillas por ha. */
 export type UnidadInsumo = UnidadProducto | "semilla";
@@ -169,6 +250,12 @@ export interface ResultadoProducto {
   /** Se omiten si el rol no ve costos (RB-18). */
   precio_usd?: string | null;
   precio_pendiente?: boolean;
+}
+
+/** Un producto del establecimiento con su stock (`GET /api/productos`). El stock es texto y puede ser negativo (RN-32). */
+export interface ProductoConStock extends Omit<ResultadoProducto, "categoria"> {
+  categoria: CategoriaListada;
+  stock: string;
 }
 
 export interface DatosProducto {

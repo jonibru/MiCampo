@@ -1,8 +1,8 @@
 // API simulada: productos y catálogo (docs/api-panel.md, "Productos y catálogo"). Mensajes del contrato.
 import { http, HttpResponse } from "msw";
 import type { CategoriaProducto, ResultadoProducto, UnidadProducto } from "../tipos";
-import { esObjeto, invalido, leerCuerpo, quienDe, sinPermiso } from "./comun";
-import { aBig } from "./decimal";
+import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
+import { aBig, aTexto } from "./decimal";
 import { CULTIVOS, nuevoId, normalizarEscala, type CatalogoSim, type EstadoSim, type ProductoSim, type UsuarioSim } from "./estado";
 
 /** RB-18: el encargado sin costos habilitados no ve precios ni importes. */
@@ -25,7 +25,7 @@ const normal = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerC
 const CATEGORIAS: CategoriaProducto[] = ["herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "otro"];
 const UNIDADES: UnidadProducto[] = ["l", "kg", "bolsa", "unidad"];
 
-export function aResultado(estado: EstadoSim, u: UsuarioSim, p: ProductoSim | CatalogoSim, propio: boolean): ResultadoProducto {
+export function aResultado(_estado: EstadoSim, _u: UsuarioSim, p: ProductoSim | CatalogoSim, propio: boolean): ResultadoProducto {
   const cultivo = CULTIVOS.find((c) => c.id === p.cultivo_id);
   const r: ResultadoProducto = {
     producto_id: propio ? p.id : null,
@@ -38,15 +38,45 @@ export function aResultado(estado: EstadoSim, u: UsuarioSim, p: ProductoSim | Ca
     kg_por_bolsa: p.kg_por_bolsa,
     semillas_por_bolsa: p.semillas_por_bolsa,
   };
-  if (veCostos(estado, u)) {
-    r.precio_usd = p.precio;
-    r.precio_pendiente = p.precio === null;
-  }
+  // El precio de referencia va para todos (HU-08; decisión del 14/12/2026). Los costos totales siguen ocultos (RB-18).
+  r.precio_usd = p.precio;
+  r.precio_pendiente = p.precio === null;
   return r;
 }
 
 export function handlersProductos(obtener: () => EstadoSim) {
   return [
+    // Lista con stock (RN-32: puede quedar negativo), por categoría y nombre, como el backend.
+    http.get("*/api/productos", ({ request }) => {
+      const estado = obtener();
+      const u = quienDe(estado, request);
+      if (u instanceof Response) return u;
+      const productos = [...estado.productos]
+        .sort((a, b) => a.categoria.localeCompare(b.categoria) || a.nombre.localeCompare(b.nombre, "es"))
+        .map((p) => ({ ...aResultado(estado, u, p, true), stock: aTexto(stockDe(estado, p), 3) }));
+      return HttpResponse.json({ productos });
+    }),
+
+    // Cambio del precio de referencia (RN-30, decisión del 13/12/2026). Mensajes del backend (operaciones/comun.py).
+    http.post("*/api/productos/:id/precio", async ({ request, params }) => {
+      const estado = obtener();
+      const u = quienDe(estado, request);
+      if (u instanceof Response) return u;
+      const c = await leerCuerpo(request);
+      if (!esObjeto(c)) return invalido("El pedido no es válido.");
+      const v = c.precio_usd;
+      if (v === undefined || v === null || (typeof v === "string" && !v.trim())) return invalido("Falta el precio.", "precio_usd");
+      const n = typeof v === "string" || typeof v === "number" ? normalizarEscala(String(v), 4) : null;
+      if (n === null) return invalido("El precio tiene que ser un número.", "precio_usd");
+      if (n.startsWith("-")) return invalido("El precio no puede ser negativo.", "precio_usd");
+      if (Number(n) > 9999999999) return invalido("El precio es demasiado grande.", "precio_usd");
+      const p = estado.productos.find((x) => x.id === params.id);
+      if (!p) return noExiste("El producto no existe.");
+      if (!veCostos(estado, u)) return sinPermiso("Solo el dueño o quien ve los costos puede cambiar el precio de un producto.");
+      p.precio = n;
+      return new HttpResponse(null, { status: 204 });
+    }),
+
     http.get("*/api/productos/buscar", ({ request }) => {
       const estado = obtener();
       const u = quienDe(estado, request);

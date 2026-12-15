@@ -23,6 +23,41 @@ export interface LluviaSim {
   motivo_anulacion: string | null;
 }
 
+/** Una compra de gasoil (RF-45): costo del establecimiento, no stock. Importes en centavos y décimas de milésima, como texto. */
+export interface CombustibleSim {
+  id: string;
+  fecha: string;
+  litros: string;
+  moneda: Moneda;
+  precio_litro: string;
+  importe_total: string;
+  tipo_cambio: string | null;
+  total_usd: string;
+  precio_litro_usd: string;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
+/** Un desmonte (RF-02): pasa ha de monte a limpias. Su costo va al establecimiento (RN-18). */
+export interface DesmonteSim {
+  id: string;
+  lote_id: string;
+  fecha: string;
+  ha: string;
+  costo: { importe: string; por: "ha" | "total"; moneda: Moneda; tipo_cambio: string | null };
+  costo_usd: string;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
 export interface CicloSim {
   id: string;
   estado: "en_preparacion" | "abierto";
@@ -102,7 +137,9 @@ export interface LaborSim {
 }
 
 /** Tipo de cambio de la simulada: fijo, el "actual" para toda carga en pesos (RN-01, RN-16). */
-export const TC_SIM = "1000.0000";
+// Dólar de mentira de la API simulada. Los tests usan 1.000 para que las cuentas den redondo.
+const EN_TESTS = import.meta.env.MODE === "test";
+export const TC_SIM = EN_TESTS ? "1000.0000" : "1600.0000";
 
 export interface ValorSim {
   /** En US$: lo que usan los costos. */
@@ -145,6 +182,8 @@ export interface EstadoSim {
   /** token → id de usuario */
   tokens: Record<string, string>;
   lluvias: LluviaSim[];
+  combustible: CombustibleSim[];
+  desmontes: DesmonteSim[];
   campos: CampoSim[];
   lotes: LoteSim[];
   productos: ProductoSim[];
@@ -181,6 +220,8 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     },
     tokens: { "sim-dueno": "u-dueno", "sim-encargado": "u-encargado", "sim-baja": "u-baja" },
     lluvias: [],
+    combustible: [],
+    desmontes: [],
     campos: [
       { id: "ca-1", nombre: "La Loma", archivado: false },
       { id: "ca-2", nombre: "El Bajo", archivado: false },
@@ -217,7 +258,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       "servicio:pulverizacion_mosquito": { valor: "12.0000", vigente_desde: sumarDias(fechaHoy, -9) },
       "servicio:fertilizacion": { valor: "15.5000", vigente_desde: sumarDias(fechaHoy, -9) },
       pago_dia_temporal: {
-        valor: "30.0000", vigente_desde: sumarDias(fechaHoy, -9), original: { valor: "30000.0000", moneda: "ARS", tipo_cambio: TC_SIM },
+        valor: EN_TESTS ? "30.0000" : "18.7500", vigente_desde: sumarDias(fechaHoy, -9), original: { valor: "30000.0000", moneda: "ARS", tipo_cambio: TC_SIM },
       },
     },
     claves: {},

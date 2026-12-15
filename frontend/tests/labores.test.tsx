@@ -1,7 +1,7 @@
 // Pantalla de labores (RF-08 a RF-10, RF-27, RF-03, RF-34, RN-02, RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36,
 // RB-18, HU-08): cargar con revisión previa, ver, anular y cerrar lote, con las mismas reglas y avisos que el bot.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { stockDe } from "../src/api/simulada/productos";
 import { abrir, revisarYGuardar } from "./abrir";
@@ -162,20 +162,38 @@ describe("cargar una labor", () => {
     expect(estadoSimulada().labores).toHaveLength(2);
   });
 
-  it("una pulverización con un equipo que no es propio ofrece 'Fue contratada' y queda con costo incompleto sin precio (RN-11, RN-10)", async () => {
+  it("una pulverización con dron se carga aunque el establecimiento no lo tenga cargado como propio: no se lo castiga (RN-11, decidido el 15/12)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Pulverización");
-    expect(screen.getByRole("button", { name: "Mosquito" })).toHaveAttribute("aria-pressed", "true");
     await usuario.click(screen.getByRole("button", { name: "Dron" }));
+    expect(screen.queryByRole("button", { name: "Fue contratada" })).not.toBeInTheDocument();
     await guardar(usuario);
-    expect(await screen.findByText("El establecimiento no tiene dron propio: ¿la pulverización fue contratada?")).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Fue contratada" }));
-    expect(screen.getByLabelText("Contraté el servicio")).toBeChecked();
-    await guardar(usuario);
-    expect(await screen.findByText(/No hay precio de referencia para Pulverización con dron/)).toBeInTheDocument();
+    expect(screen.queryByText(/no tiene dron propio/)).not.toBeInTheDocument();
+    await screen.findByText(/No hay precio de referencia para Pulverización con dron/);
     await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
     await screen.findByText("Listo: pulverización con dron en Lote 1, 120 ha.");
-    expect(laborNueva()).toMatchObject({ tipo: "pulverizacion_dron", contratado: true, costos: { costo_incompleto: true } });
+    expect(laborNueva()).toMatchObject({ tipo: "pulverizacion_dron", costos: { costo_incompleto: true } });
+  });
+
+  it("los pasos del formulario van numerados con la pregunta de cada uno", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Fertilización");
+    const form = screen.getByRole("form", { name: "Cargar labor" });
+    expect(form).toHaveClass("pasos");
+    const titulos = Array.from(form.querySelectorAll(".paso")).map((e) => e.textContent);
+    expect(titulos).toEqual(["¿En qué lote?", "¿Cuándo?", "¿Qué se hizo?", "Insumos", "Servicio"]);
+  });
+
+  it("si no se pudo guardar, la vista va al error y el campo con problema recibe el foco", async () => {
+    const llevar = vi.fn();
+    Element.prototype.scrollIntoView = llevar;
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Fertilización");
+    await usuario.clear(screen.getByLabelText("Hectáreas trabajadas"));
+    await guardar(usuario);
+    await screen.findByText(/Escribí las ha/);
+    expect(llevar).toHaveBeenCalled();
+    expect(screen.getByLabelText("Hectáreas trabajadas")).toHaveFocus();
   });
 
   it("contraté el servicio con el costo real en pesos: se guarda en US$ al tipo de cambio (RN-01, RF-10)", async () => {
@@ -355,13 +373,13 @@ describe("productos nuevos (RF-03, HU-13, RN-30)", () => {
     expect(laborNueva()).toMatchObject({ costos: { costo_incompleto: true } });
   });
 
-  it("el encargado sin costos no ve precios en la búsqueda ni puede ponerlos al crear (RB-18)", async () => {
+  it("el encargado sin costos ve el precio de referencia en la búsqueda pero no puede ponerlo al crear (HU-08, RB-18)", async () => {
     const { usuario } = await abrirFormulario("encargado");
     await llenar(usuario, "La Loma · Lote 1", "Pulverización");
     await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
     await usuario.type(screen.getByLabelText("Buscar producto"), "glifo");
     const resultado = await screen.findByRole("button", { name: /^Glifosato 66%/ });
-    expect(resultado).not.toHaveTextContent("US$");
+    expect(resultado).toHaveTextContent("US$ 4,2");
     await usuario.click(screen.getByRole("button", { name: /No está: agregar/ }));
     expect(screen.queryByLabelText(/Precio en US\$/)).not.toBeInTheDocument();
   });
@@ -376,8 +394,11 @@ describe("anular (RN-09, RN-35, HU-03)", () => {
     await usuario.type(screen.getByLabelText("Motivo (opcional)"), "  Me equivoqué de lote ");
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     expect(await screen.findByText(/^Anulada\. El stock y el costo se revirtieron\./)).toBeInTheDocument();
-    expect(await within(await irALista(usuario)).findByText(/Disco/)).toBeInTheDocument();
-    expect(within(lista()).queryByText(/Pulverización con mosquito/)).not.toBeInTheDocument();
+    // El detalle vuelve al Historial: la anulada ya no está y la otra sí.
+    await usuario.click(screen.getByRole("link", { name: "Historial", current: false }));
+    const cargas = await screen.findByRole("region", { name: "Cargas" });
+    expect(within(cargas).getByText("Disco")).toBeInTheDocument();
+    expect(within(cargas).queryByText(/Pulverización con mosquito/)).not.toBeInTheDocument();
     const la = e.labores.find((l) => l.id === "la-1")!;
     expect(la.anulada_por).toBe("u-dueno");
     expect(la.motivo_anulacion).toContain("Me equivoqué de lote");
@@ -412,8 +433,10 @@ describe("permisos en el backend (RB-18)", () => {
     expect(encargado.cuerpo).not.toHaveProperty("costos");
     const listaEnc = await pedir("sim-encargado", "/api/labores");
     expect(JSON.stringify(listaEnc.cuerpo)).not.toMatch(/costo|precio/);
+    // Del producto ve el precio de referencia (HU-08; decisión del 14/12/2026), nunca un costo.
     const buscar = await pedir("sim-encargado", "/api/productos/buscar?texto=glifo");
-    expect(JSON.stringify(buscar.cuerpo)).not.toMatch(/precio/);
+    expect(buscar.cuerpo.resultados[0].precio_usd).toBe("4.2000");
+    expect(JSON.stringify(buscar.cuerpo)).not.toMatch(/costo/);
   });
 
   it("un encargado no anula la labor de otra persona", async () => {

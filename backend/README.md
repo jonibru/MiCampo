@@ -74,6 +74,8 @@ Si la contraseña se filtra, alcanza con cambiarla en Supabase y en Render: lo m
 
 Con `ELEVENLABS_API_KEY` en el entorno (Render o `.env`, nunca en el código), cada audio se baja una vez, se guarda y se transcribe con ElevenLabs Scribe v3 (`micampo/bot/transcripcion_elevenlabs.py`, detrás de la interfaz `Transcriptor` de `micampo/bot/modelo.py`). Se le pasan como palabras clave los nombres de los campos, lotes y productos del establecimiento. La transcripción queda en `mensaje_bot.transcripcion`, el paso `transcripto` en la línea de tiempo (con el texto y el costo) y el mensaje sigue el mismo camino que un texto, también para responder "Sí" por audio. El costo de la transcripción se suma al del mensaje (`costo_usd`) y `version_modelos` lleva los dos modelos. Un audio que vuelve a la cola usa la transcripción guardada: no se paga dos veces. Sin la clave, el bot sigue contestando que todavía no escucha audios.
 
+**Audios largos o pesados.** Un audio de más de 3 minutos (`DURACION_MAXIMA_AUDIO` en `micampo/bot/worker.py`) se guarda pero no se transcribe: el mensaje queda `rechazado` y el bot pide que se mande en partes (`textos.AUDIO_LARGO`). La duración se lee de los encabezados del .ogg, sin decodificarlo (`micampo/bot/duracion_audio.py`); si no se puede leer (otro formato), el audio sigue. Un archivo de más de 25 MB (`TAMANO_MAXIMO_AUDIO`, igual que la carpeta de audios) ni se baja entero.
+
 Test real opcional: `ELEVENLABS_API_KEY=... ELEVENLABS_AUDIO_PRUEBA=ruta/a/un/audio.ogg pytest tests/unit/test_transcripcion_elevenlabs.py`. Sin las dos variables, se saltea.
 
 ## Correr el servicio
@@ -196,6 +198,29 @@ select app.actualizar_tipo_cambio();   -- correrlo a mano
 Si la descarga falla, o la fuente trae una cotización de hace más de 10 días, la corrida queda como `failed` con el motivo y sigue valiendo el último cargado. Correrlo de más no duplica nada (un feriado vuelve a traer la del último día hábil, que ya estaba).
 
 **Respaldo en GitHub Actions:** `.github/workflows/tipo-cambio.yml` sigue programado con los mismos horarios. Si corre, no duplica nada; si falla, GitHub avisa por mail. Se puede correr a mano con "Run workflow". Necesita el secret `DATABASE_ADMIN_URL`, y el archivo tiene que estar en `main`, aunque el código que ejecuta es el de `development`.
+
+## Backend despierto en Render (piloto)
+
+Render, en el plan free, apaga el servicio a los 15 minutos sin tráfico, y al despertar tarda unos 20 a 40 segundos (el panel demora en abrir y el bot en dar la primera respuesta). Para evitarlo, la base le pide `/salud` cada 10 minutos de 7 a 0 h de Argentina con **pg_cron**: el trabajo `mantener-despierto` (`*/10 0-2,10-23 * * *`, en UTC: de 7:00 a 23:50 de Argentina) llama a `app.despertar_backend('https://micampo-backend.onrender.com/salud')`, que hace el pedido con la misma extensión `http` del tipo de cambio. Se programa en la migración `20261215145143_mantener_despierto_backend.sql`, solo en la base donde está pg_cron.
+
+Si el backend no responde (caído, tiempo agotado, un 503), no es un error: la función devuelve el motivo como texto (se ve al correrla a mano; pg_cron no lo guarda) y la corrida queda como `succeeded`. Solo falla si la URL está mal escrita. Cada trabajo de pg_cron corre en su propia conexión, así que no afecta al tipo de cambio.
+
+De noche se deja dormir: el primero que use el panel o el bot después de las 0 h espera el arranque (20 a 40 s). Es por las horas del plan free: Render da 750 horas por mes, sumando todos los servicios web gratuitos de la cuenta, y cuenta las horas que el servicio está prendido, no cuántas personas lo usan. Despierto de 7 a 0 h son unas 17 horas por día, unas 530 por mes; cada uso de noche lo prende al menos 15 minutos más, así que sobra margen. Despierto todo el día serían 744 y no quedaría lugar para otro servicio web gratuito.
+
+En el editor SQL de Supabase:
+
+```sql
+select app.despertar_backend('https://micampo-backend.onrender.com/salud');   -- probarlo a mano: dice qué respondió
+
+-- Cambiar la URL: programarlo de nuevo con el mismo nombre (reemplaza al anterior)
+select cron.schedule('mantener-despierto', '*/10 0-2,10-23 * * *',
+                     $$select app.despertar_backend('https://otra-url/salud')$$);
+
+-- Apagarlo (al pasar a Fly.io, que no duerme el servicio)
+select cron.unschedule('mantener-despierto');
+```
+
+Al pasar a Fly.io, además de sacar el trabajo en la nube, conviene una migración nueva con el mismo `cron.unschedule`, para que una base armada desde cero no lo vuelva a programar.
 
 ## Respaldo diario
 

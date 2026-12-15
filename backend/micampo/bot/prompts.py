@@ -3,6 +3,7 @@
 Cambiar un prompt o un esquema obliga a subir VERSION_PROMPT: cada mensaje guarda la versión con la que se
 procesó, para comparar antes y después (Parte 2, observabilidad).
 """
+from micampo.bot import consulta_gasto, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
 VERSION_PROMPT = "2026-12-14.1"
@@ -26,7 +27,8 @@ Devolvé:
 Tipos de carga:
 - lluvia: cuánto llovió (mm).
 - compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, repuestos).
-- labor: trabajo en un lote (siembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra).
+- labor: trabajo en un lote (siembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra). Aplicación,
+  fumigación y pulverización son la misma labor ("aplicamos", "fumigamos", "pulverizamos").
 - combustible: compra o descarga de gasoil ("trajeron 5000 litros de gasoil"). No es una compra de productos.
 - cosecha: kilos cosechados de un lote.
 - envio: grano mandado del bolsón a un acopio.
@@ -62,19 +64,49 @@ consultas disponibles es y su período. No respondas la consulta: solo elegí.
 
 Consultas disponibles:
 - lluvia: cuánto llovió en un período.
-- no_disponible: cualquier otra consulta (stock, labores, compras, costos, ventas, el pronóstico).
+- gasoil: cuándo o cuánto gasoil se cargó ("¿cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?"). Usa
+  el período; si no lo dice, null. El gasoil no tiene stock: "¿cuánto gasoil queda?" es stock con producto "gasoil".
+- stock: cuánto hay o queda de un producto ("¿cuánto glifosato me queda?", "¿qué stock hay de Roundup?"). Poné en producto el nombre o la marca tal como lo dijo, sin "stock" ni "cuánto".
+- repuestos: qué repuestos hay, o cuántos, de una máquina, un modelo o un tipo ("¿qué repuestos hay para el John
+  Deere?", "¿cuántos filtros de aceite tengo?"). Poné en producto la máquina, el modelo o el tipo; null si no
+  nombra ninguno ("¿qué repuestos tengo?").
+- historial: qué se hizo en un lote o un campo. Poné en lote el lote como lo dice ("lote 3", "el bajo", "Sánchez")
+  y en campo el campo si lo nombra ("de La Loma"); si nombra un solo lugar y no sabés si es lote o campo, ponelo en
+  lote. Ninguno de los dos si dice "este lote" o no nombra ninguno. En pregunta:
+  - cuando_arranco: cuándo empezó una labor ("¿cuándo arrancó la siembra en el lote 3?").
+  - ultimas: cuándo se hizo una labor por última vez ("¿cuándo se fumigó en La Loma?", "¿qué se aplicó en el lote
+    5?").
+  - que_se_hizo: todo lo que se hizo en un período ("¿qué se hizo en el lote 5 este mes?").
+  En tipo_labor, la labor si la nombra: siembra, pulverizacion (aplicación, fumigación o pulverización, con
+  mosquito, dron o avión: "aplicamos", "fumigamos", "pulverizamos", "¿cuándo se fumigó?"), fertilizacion, carpidor, disco, rastra_cadena, rolo_picador, carpida (a mano), otra. null si no nombra
+  ninguna. El período, como en lluvia, solo si lo dice; si no, null.
+- gasto: cuánto se gastó o se lleva gastado ("¿cuánto se va gastando en el lote 3?", "¿cuánto llevo gastado en la
+  campaña de soja 26/27?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto me costó el maíz?"). Poné lote y
+  campo como en historial (ninguno si no nombra ninguno). En cultivo, el grano si lo dice ("soja", "maíz"); si no,
+  null. En campana: actual ("este año", "esta campaña"), anterior ("el año pasado", "la campaña pasada") o anio
+  ("la 26/27", "la campaña 2025/26", "en 2025": poné en anio el año en que empieza, con cuatro cifras: 2026 para la
+  26/27); null si no la dice.
+- no_disponible: cualquier otra consulta (compras, ventas, márgenes, el pronóstico).
 
-Períodos (solo para lluvia):
+Períodos (para lluvia, gasoil e historial):
 - hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
 - ultimos_dias: "los últimos N días"; poné N en dias.
 - mes: un mes nombrado ("en octubre"); poné el número de mes en mes y el año en anio solo si lo dice.
 - anio: un año nombrado ("en 2025"); poné el año en anio.
-Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null."""
+Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null (producto solo se usa
+en stock y repuestos; lote y campo, en historial y gasto; pregunta y tipo_labor, solo en historial; cultivo y
+campana, solo en gasto; el período, en lluvia, gasoil e historial; anio, en el período o en la campaña)."""
 
 ESQUEMA_CONSULTA = {
     "type": "object",
     "properties": {
-        "consulta": {"type": "string", "enum": ["lluvia", "no_disponible"]},
+        "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "historial", "gasto",
+                                                   "no_disponible"]},
+        "producto": {"type": ["string", "null"]},
+        "lote": {"type": ["string", "null"]},
+        "campo": {"type": ["string", "null"]},
+        "pregunta": {"anyOf": [{"type": "string", "enum": list(consulta_lote.PREGUNTAS)}, {"type": "null"}]},
+        "tipo_labor": {"anyOf": [{"type": "string", "enum": list(consulta_lote.TIPOS)}, {"type": "null"}]},
         "periodo": {"anyOf": [
             {"type": "string", "enum": ["hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes",
                                         "mes_pasado", "mes", "este_anio", "anio"]},
@@ -83,8 +115,11 @@ ESQUEMA_CONSULTA = {
         "mes": {"type": ["integer", "null"]},
         "anio": {"type": ["integer", "null"]},
         "dias": {"type": ["integer", "null"]},
+        "cultivo": {"type": ["string", "null"]},
+        "campana": {"anyOf": [{"type": "string", "enum": list(consulta_gasto.CAMPANAS)}, {"type": "null"}]},
     },
-    "required": ["consulta", "periodo", "mes", "anio", "dias"],
+    "required": ["consulta", "producto", "lote", "campo", "pregunta", "tipo_labor", "periodo", "mes", "anio",
+                 "dias", "cultivo", "campana"],
     "additionalProperties": False,
 }
 
@@ -154,8 +189,9 @@ rioplatense.
 - campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
 - tipo: siembra, pulverizacion, fertilizacion, carpidor (implemento), disco, rastra_cadena, rolo_picador,
   carpida (carpida manual, a mano, con temporales o con la gente) u otra (cualquier otro trabajo). null si no se
-  entiende cuál. "Fumigué", "pulvericé", "aplicamos" son pulverizacion. "Pasé el carpidor" es carpidor; "carpimos a
-  mano" es carpida.
+  entiende cuál. Aplicación, fumigación y pulverización son lo mismo: pulverizacion ("fumigué", "pulvericé",
+  "aplicamos", "fumigamos", "pulverizamos", "hicimos una aplicación", "la fumigación"). "Pasé el carpidor" es
+  carpidor; "carpimos a mano" es carpida.
 - equipo: solo en pulverizacion, y solo si se dice: mosquito, dron o avion. null si no se dice.
 - ha: las hectáreas trabajadas. null si no se dicen.
 - todo_el_lote: true si dice que se trabajó todo el lote ("todo el lote", "el lote entero") sin decir las ha;

@@ -75,7 +75,7 @@ def test_las_lluvias_anuladas_no_cuentan(worker, canal, enviar, est, admin):
 
 
 def test_una_consulta_que_todavia_no_existe(worker, canal, admin, enviar, est):
-    m = enviar(est["tel_dueno"], "¿cuánto stock de glifosato me quedan?")
+    m = enviar(est["tel_dueno"], "¿cuánto vendí este año?")              # ventas: piloto 2
     worker.procesar_todo()
     assert canal.ultimo().texto == consultas.NO_DISPONIBLE
     assert estado(admin, m) == "consulta_respondida"

@@ -39,6 +39,8 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 | 403 | `sin_acceso` | El usuario no tiene membresía activa (dado de baja): "Tu usuario no tiene acceso a ningún establecimiento." |
 | 403 | `sin_permiso` | El rol no puede hacer eso (por ejemplo, un encargado anula una carga ajena) |
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
+| 413 | `pedido_grande` | El cuerpo del pedido pasa 1 MB (también el webhook): "El pedido es demasiado grande." |
+| 429 | `demasiados_pedidos` | La cuenta hizo más de 60 pedidos en el último minuto: "Demasiados pedidos. Esperá un momento." Trae `Retry-After: 60`. No se ejecuta nada. El límite es por cuenta, no por IP (`micampo/panel/limites.py`) |
 | 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
 | 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
 
@@ -253,6 +255,89 @@ Cierra el ciclo abierto del lote: "terminé de cosechar". Dueño o encargado. Cu
 
 No lleva revisar ni `Idempotency-Key`: cerrar dos veces da el primer error.
 
+### `GET /api/lotes/{id}/historial?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&tipo_labor=codigo` · implementado (RB-18, RB-25)
+
+Las cargas de un lote, para la pantalla de historial del lote: labores, desmontes y las **lluvias del establecimiento** (se registran por establecimiento, RF-35; decisión del 15/12/2026), sin anuladas, de la más nueva a la más vieja por la fecha de la carga. El mismo día va primero la lluvia, después las labores y después el desmonte. Dueño y encargado. Usa la misma operación que el bot (`micampo/operaciones/historial.py`). El "quién cargó qué" con correcciones y anulaciones (RF-38) es otra pantalla, solo del dueño.
+
+- Sin `hasta`: hoy. Sin `desde`: un año antes de `hasta`.
+- `tipo_labor` (opcional): un código de tipo de labor (`siembra`, `pulverizacion_dron`, ...) o la familia `pulverizacion` (mosquito, dron y avión). Con `tipo_labor` vienen solo esas labores, sin lluvias ni desmontes.
+
+```json
+{
+  "lote": { "id": "uuid", "campo_id": "uuid", "campo": "La Loma", "nombre": "Lote 3", "ha_limpias": "100.00",
+            "ha_monte": "20.00", "ha_totales": "120.00", "ciclo": { "id": "uuid", "estado": "abierto", "...": "como en GET /api/campos" } },
+  "desde": "2025-12-04",
+  "hasta": "2026-12-04",
+  "cargas": [
+    { "tipo": "lluvia", "fecha": "2026-12-03", "lluvia": { "...": "como cada lluvia de GET /api/lluvias" } },
+    { "tipo": "labor", "fecha": "2026-12-02", "labor": { "...": "como cada labor de GET /api/labores" } },
+    { "tipo": "desmonte", "fecha": "2026-11-10", "desmonte": { "...": "como cada desmonte de GET /api/desmontes" } }
+  ]
+}
+```
+
+Cada carga trae el cuerpo de su listado, con la misma clave que su `tipo`. Así el panel reusa cómo muestra cada una y los botones de anular (`puede_anular`). Los permisos son los mismos que en cada listado: el encargado sin costos recibe las labores sin `costos` ni importes de insumos y los desmontes sin `costo` ni `costo_usd` (RB-18).
+
+Errores: 404 "El lote no existe." (también si es de otro establecimiento, RNF-16, o si el id no es un UUID). 422 "Ese tipo de labor no existe." (`tipo_labor`), "La fecha desde no puede ser posterior a la fecha hasta." (`desde`), "La fecha tiene que ser AAAA-MM-DD." (`desde` o `hasta`).
+
+## Gasto por lote y por campaña (RN-10, RN-15, RN-18, RN-20, RF-39, RB-18, HU-08) · detalle del lote
+
+Cuánto se lleva gastado en producción. Usa la misma operación que el bot (`micampo/operaciones/gastos.py`): el panel y el bot dan los mismos números (HU-07). Decisiones del 15/12/2026, contrastadas con el diseño:
+
+- El gasto de un ciclo es la suma del servicio y los insumos de sus labores vigentes, con el costo guardado al cargarlas (RN-10), más el embolsado de sus cosechas (RN-20, piloto 2: hoy da 0). Las anuladas no cuentan.
+- Una labor con costo incompleto suma lo que tiene; `incompletas` cuenta cuántas hay, para avisar que el total puede ser mayor.
+- El gasoil y las compras son del establecimiento (RN-15): las compras cuentan cuando el producto se aplica en una labor.
+- **El desmonte no suma** (RN-18, RF-02: es gasto del establecimiento). Viene aparte en `desmontes`: los del lote desde el cierre del ciclo anterior hasta el cierre de este, para mostrarlos como "aparte".
+- Los importes son texto con punto decimal, en US$. `total_ha_usd` es sobre las ha limpias del ciclo (RN-12), redondeado a centavos; `null` con 0 ha.
+- **Solo el dueño o el encargado con costos habilitados** (`costos` o `todo`). Si no: 403 `sin_permiso` "No tenés permiso para ver costos. Pedile al dueño que te los habilite." (el mismo texto que el bot). Márgenes y ventas quedan para el piloto 2.
+
+### `GET /api/lotes/{id}/gasto?campana=2026&cultivo_id=uuid` · implementado
+
+- Sin `campana` ni `cultivo_id`: el ciclo abierto o en preparación del lote; si no tiene, el último cerrado. `ciclos` tiene uno solo, o ninguno si el lote nunca tuvo labores.
+- Con `campana` (el año en que empieza: 2026 es la 2026/27) o `cultivo_id`: cada ciclo del lote que coincide, del más nuevo al más viejo.
+
+```json
+{
+  "lote": { "id": "uuid", "campo": "La Loma", "nombre": "Lote 1", "...": "como en GET /api/lotes/{id}/historial" },
+  "ciclos": [
+    {
+      "id": "uuid", "nombre": "Soja 2026/27", "estado": "abierto",
+      "lote": { "id": "uuid", "nombre": "Lote 1", "campo": "La Loma" },
+      "cultivo": { "id": "uuid", "nombre": "Soja" }, "campana": 2026,
+      "fecha_inicio": "2026-11-15", "fecha_cierre": null,
+      "servicios_usd": "1500.00", "insumos_usd": "800.00", "embolsado_usd": "0", "total_usd": "2300.00",
+      "total_ha_usd": "21.90", "ha_limpias": "105.00", "labores": 3, "incompletas": 1,
+      "por_labor": [
+        { "tipo_labor": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "labores": 1, "total_usd": "1300.00", "incompletas": 0 },
+        { "tipo_labor": "siembra", "nombre": "Siembra", "labores": 1, "total_usd": "1000.00", "incompletas": 0 },
+        { "tipo_labor": "disco", "nombre": "Disco", "labores": 1, "total_usd": "0", "incompletas": 1 }
+      ],
+      "desmontes": [ { "id": "uuid", "fecha": "2026-05-10", "ha": "5.00", "costo_usd": "500.00" } ]
+    }
+  ]
+}
+```
+
+`por_labor` va de mayor a menor gasto. `cultivo` y `campana` son `null` en un ciclo en preparación sin cultivo.
+
+Errores: 404 "El lote no existe." (también de otro establecimiento, RNF-16). 422 "La campaña es el año en que empieza, por ejemplo 2026 para la 2026/27." (`campana`), "Ese cultivo no existe." (`cultivo_id`). 403 sin costos habilitados.
+
+### `GET /api/campanas/gasto?cultivo_id=uuid&campana=2026` · implementado
+
+Todos los ciclos de un grano en un año agrícola (RF-39), por lote y en total. No hay campaña sin grano: no se suman granos distintos (decisión del 15/12/2026).
+
+```json
+{
+  "cultivo": { "id": "uuid", "nombre": "Soja" }, "campana": 2026, "nombre": "Soja 2026/27",
+  "servicios_usd": "2000.00", "insumos_usd": "800.00", "embolsado_usd": "0", "total_usd": "2800.00",
+  "total_ha_usd": "18.06", "ha_limpias": "155.00", "labores": 4, "incompletas": 1,
+  "por_labor": [ { "...": "como en el gasto del lote, sumado entre lotes" } ],
+  "ciclos": [ { "...": "cada ciclo como en GET /api/lotes/{id}/gasto, ordenados por campo y lote" } ]
+}
+```
+
+Sin ciclos de esa campaña: 200 con `ciclos` vacío y totales en `"0"`. Errores: 422 "Falta el cultivo." / "Ese cultivo no existe." (`cultivo_id`), "Falta la campaña." / "La campaña es el año en que empieza, ..." (`campana`). 403 sin costos habilitados.
+
 ## Valores de referencia (RF-37, RN-29) · pantalla 3
 
 Piloto 1: precio del servicio de cada labor por ha y de la pulverización por equipo, en US$, y pago por día y por persona de los temporales, solo en pesos.
@@ -323,7 +408,7 @@ Busca en los productos del establecimiento y en el catálogo, por nombre o alias
 - `origen`: `propio` (ya está en el establecimiento: trae `producto_id`) o `catalogo` (todavía no: `producto_id` es `null`).
 - `nombre`: el nombre visible de `buscar_productos` (con concentración y, si hace falta, formulación).
 - `cultivo`, `kg_por_bolsa`, `semillas_por_bolsa`: solo semillas; el panel los usa para ofrecer kg/ha, bolsas/ha o semillas/ha y para avisar que la semilla va en una siembra de su cultivo (RN-13, RN-36). **Hoy `buscar_productos` no los devuelve: ver "Para back".**
-- `precio_usd` y `precio_pendiente`: se omiten si `visibilidad` es `sin_costos` (RB-18, RB-26).
+- `precio_usd` y `precio_pendiente`: van para todos, también para el encargado sin costos (HU-08; decisión del 14/12/2026). Son el precio de referencia por unidad, no un costo: los costos totales siguen ocultos (RB-18). **Para back:** hoy se omiten si `visibilidad` es `sin_costos`.
 - No devuelve repuestos cuando lo pide el formulario de labores (`categoria` ausente excluye `repuesto`; RN-36).
 
 ### `POST /api/productos` · propuesto
@@ -356,7 +441,7 @@ Un producto **del catálogo** no se agrega aparte: la labor lo manda con `catalo
 
 ### `GET /api/productos` · implementado (13/12/2026)
 
-Los productos del establecimiento, por categoría y nombre, para la pantalla de precios: `{ "productos": [ ... ] }`. Cada uno con los campos de `buscar` más `stock` (texto). `precio_usd` es el **precio de referencia**; `precio_usd` y `precio_pendiente` no vienen para quien no ve costos (RB-18).
+Los productos del establecimiento, por categoría y nombre, para la pantalla de precios: `{ "productos": [ ... ] }`. Cada uno con los campos de `buscar` más `stock` (texto). `precio_usd` es el **precio de referencia**; `precio_usd` y `precio_pendiente` vienen para todos (decisión del 14/12/2026, ver "Para back"). Cambiarlo sigue siendo solo del dueño o del encargado con costos.
 
 ### `POST /api/productos/{id}/precio` · implementado (13/12/2026)
 
@@ -628,6 +713,8 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - Archivar campos: `campo` no tiene la marca. Hace falta una columna `archivado` (o `activo`), con permiso de actualización para el dueño, y que `listar` y los formularios la respeten.
 - `PATCH /api/lotes/{id}` con ha limpias: hoy `ciclo` no admite cambiar `ha_limpias` desde el backend. Hace falta una función en `app` que corrija las ha limpias del lote y las del ciclo abierto o en preparación en la misma transacción, validando contra las labores del ciclo.
 - RN-30: el dueño (o el encargado con costos) "puede cambiar el precio de su producto cuando quiera". Hoy solo existe `fijar_precio_pendiente`, para un precio pendiente; cambiar un precio ya fijado necesita una función nueva en la base. No entra en este contrato hasta que esté.
+
+- **El encargado ve el precio de referencia de los productos (decisión del 14/12/2026, HU-08):** `buscar` y `GET /api/productos` mandan `precio_usd` y `precio_pendiente` a todos, como ya pasa con los valores de referencia. Sigue oculto todo importe calculado: costos de labores, `precio_unitario_usd` y `costo_usd` del detalle, totales, márgenes (RB-18). Ponerlo o cambiarlo sigue siendo del dueño o del encargado con costos. Hoy `_completar` y `listar` en `backend/micampo/operaciones/productos.py` lo sacan si no ve costos; el bot sigue igual hasta que el equipo decida si lo dice.
 
 ## Decidido (4/12/2026)
 

@@ -1,4 +1,4 @@
-// Casos borde de la navegación del rediseño (RF-43): Cargar datos, barra de abajo, Configurar y permisos (RB-18).
+// Casos borde de la navegación del rediseño (RF-43): Cargar datos, barra de abajo, Más y permisos (RB-18).
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router-dom";
@@ -53,7 +53,7 @@ describe("Cargar datos → Labor", () => {
   });
 
   it("al volver con Atrás a la lista de Labores, no abre el formulario", async () => {
-    const { usuario, atras } = abrirConHistoria("dueno", "/inicio");
+    const { usuario, atras } = abrirConHistoria("dueno", "/labores");
     await elegir(usuario, /^Labor/);
     await screen.findByRole("form", { name: "Cargar labor" });
     await usuario.click(screen.getByRole("link", { name: "Labores" }));
@@ -133,7 +133,7 @@ describe("barra de abajo: aria-current", () => {
   });
 
   it("una sola sección marcada en cada pantalla", async () => {
-    for (const ruta of ["/inicio", "/historial", "/configurar", "/labores", "/lluvias", "/campos", "/valores"]) {
+    for (const ruta of ["/inicio", "/historial", "/mas", "/lotes", "/equipos", "/productos", "/labores", "/lluvias", "/campos", "/valores"]) {
       const { unmount } = abrir("dueno", ruta);
       await screen.findByRole("navigation", { name: "Secciones" });
       expect(barra().getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page")).toHaveLength(1);
@@ -143,16 +143,16 @@ describe("barra de abajo: aria-current", () => {
 });
 
 describe("permisos (RB-18)", () => {
-  it("el encargado ve en Configurar solo lo que ya veía (Campos y Valores), sin gestión nueva", async () => {
-    abrir("encargado", "/configurar");
+  it("el encargado ve en Más Productos (solo el stock), Valores, Campos y Equipos, sin gestión nueva ni importes", async () => {
+    abrir("encargado", "/mas");
     await screen.findByText("Pedro Gómez");
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion")).map((l) => l.getAttribute("href"));
-    expect(opciones).toEqual(["/campos", "/valores"]);
+    expect(opciones).toEqual(["/productos", "/valores", "/campos", "/equipos"]);
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
   });
 
   it("el encargado sigue viendo Valores sin poder cambiarlos", async () => {
-    const { usuario } = abrir("encargado", "/configurar");
+    const { usuario } = abrir("encargado", "/mas");
     await usuario.click(await screen.findByRole("link", { name: /^Valores de referencia/ }));
     await screen.findByRole("heading", { name: "Valores de referencia" });
     expect(await screen.findByText("Los cambia el dueño.")).toBeInTheDocument();
@@ -160,8 +160,8 @@ describe("permisos (RB-18)", () => {
     expect(screen.queryByRole("button", { name: "Guardar cambios" })).not.toBeInTheDocument();
   });
 
-  it("el encargado no ve botones de dueño en Campos al entrar desde Configurar", async () => {
-    const { usuario } = abrir("encargado", "/configurar");
+  it("el encargado no ve botones de dueño en Campos al entrar desde Más", async () => {
+    const { usuario } = abrir("encargado", "/mas");
     await usuario.click(await screen.findByRole("link", { name: /^Campos y lotes/ }));
     await screen.findByRole("heading", { name: "Campos y lotes" });
     expect(screen.queryByRole("button", { name: /Agregar|Nuevo/i })).not.toBeInTheDocument();
@@ -170,7 +170,7 @@ describe("permisos (RB-18)", () => {
   it("Inicio e Historial no muestran montos al encargado", async () => {
     for (const ruta of ["/inicio", "/historial"]) {
       const { unmount } = abrir("encargado", ruta);
-      await screen.findByRole("link", { name: /^Labores/ });
+      await screen.findByRole(ruta === "/inicio" ? "link" : "button", { name: ruta === "/inicio" ? /^Labores/ : /^Pulverización con mosquito/ });
       expect(screen.queryByText(/US\$|\$/)).not.toBeInTheDocument();
       unmount();
     }

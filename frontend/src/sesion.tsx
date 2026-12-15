@@ -63,6 +63,7 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
     const api = crearCliente({
       baseUrl,
       obtenerToken: () => auth.token(),
+      renovar: () => auth.renovar(),
       alPerderSesion: () => void salir(),
       // Se vuelve a pedir /api/yo: responde sin_acceso y la pantalla entera pasa al aviso de acceso cortado.
       alPerderAcceso: () => void consultas.invalidateQueries({ queryKey: ["yo"] }),
