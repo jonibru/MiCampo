@@ -201,7 +201,7 @@ Si la descarga falla, o la fuente trae una cotización de hace más de 10 días,
 
 ## Backend despierto en Render (piloto)
 
-Render, en el plan free, apaga el servicio a los 15 minutos sin tráfico, y al despertar tarda unos 20 a 40 segundos (el panel demora en abrir y el bot en dar la primera respuesta). Para evitarlo, la base le pide `/salud` cada 10 minutos de 7 a 0 h de Argentina con **pg_cron**: el trabajo `mantener-despierto` (`*/10 0-2,10-23 * * *`, en UTC: de 7:00 a 23:50 de Argentina) llama a `app.despertar_backend('https://micampo-backend.onrender.com/salud')`, que hace el pedido con la misma extensión `http` del tipo de cambio. Se programa en la migración `20261215120000_mantener_despierto_backend.sql`, solo en la base donde está pg_cron.
+Render, en el plan free, apaga el servicio a los 15 minutos sin tráfico, y al despertar tarda unos 20 a 40 segundos (el panel demora en abrir y el bot en dar la primera respuesta). Para evitarlo, la base le pide `/salud` cada 10 minutos de 7 a 0 h de Argentina con **pg_cron**: el trabajo `mantener-despierto` (`*/10 0-2,10-23 * * *`, en UTC: de 7:00 a 23:50 de Argentina) llama a `app.despertar_backend('https://micampo-backend.onrender.com/salud')`, que hace el pedido con la misma extensión `http` del tipo de cambio. Se programa en la migración `20261215145143_mantener_despierto_backend.sql`, solo en la base donde está pg_cron.
 
 Si el backend no responde (caído, tiempo agotado, un 503), no es un error: la función devuelve el motivo como texto (se ve al correrla a mano; pg_cron no lo guarda) y la corrida queda como `succeeded`. Solo falla si la URL está mal escrita. Cada trabajo de pg_cron corre en su propia conexión, así que no afecta al tipo de cambio.
 
