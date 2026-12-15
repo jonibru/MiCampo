@@ -4,6 +4,7 @@ import type { CambioValor, ValorPagoDia, ValorReferencia } from "../api/tipos";
 import { useGuardarValores, useValores } from "../api/valores";
 import { useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
+import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 
@@ -44,6 +45,8 @@ export function Valores() {
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [general, setGeneral] = useState<string | null>(null);
   const [listo, setListo] = useState(false);
+  // Cambios escritos sin guardar: no se pierden sin preguntar al salir (critique del 14/12/2026, F1).
+  useMarcarCarga("valores", Object.keys(escritos).length > 0);
 
   if (consulta.isPending) return <Cargando />;
   if (consulta.isError) {
@@ -125,13 +128,15 @@ export function Valores() {
       <Encabezado titulo="Valores de referencia" volver={{ a: "/configurar", texto: "Configurar" }} />
       <form className="hoja" onSubmit={enviar} noValidate aria-label="Valores de referencia">
         <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
-        {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}
-        {general && <Aviso tipo="error">{general}</Aviso>}
-        {filas.map((f) => {
+        {filas.map((f, n) => {
           const id = `valor-${f.clave.replace(/\W+/g, "-")}`;
           const error = errores[f.clave];
+          // Dos grupos: los servicios (US$ por ha) y el pago de los temporales (pesos).
+          const titulo = n === 0 ? "Servicios" : f.pagoDia ? "Temporales" : null;
           return (
-            <div key={f.clave} className="campo">
+            <div key={f.clave}>
+            {titulo && <h2 className="hoja__titulo hoja__titulo--grupo">{titulo}</h2>}
+            <div className="campo">
               <label htmlFor={id}>{f.etiqueta}</label>
               {esDueno ? (
                 <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="Sin cargar" value={texto(f)}
@@ -147,8 +152,12 @@ export function Valores() {
               </span>
               {error && <span id={`${id}-error`} className="campo__error">{error}</span>}
             </div>
+            </div>
           );
         })}
+        {/* El resultado va junto al botón: el formulario es largo y arriba no se vería (critique del 14/12/2026, F2). */}
+        {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}
+        {general && <Aviso tipo="error">{general}</Aviso>}
         {esDueno ? (
           <button type="submit" className="boton boton--principal" disabled={guardar.isPending}>
             {guardar.isPending ? "Guardando…" : "Guardar cambios"}

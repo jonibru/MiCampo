@@ -32,8 +32,6 @@ interface PropsBuscador {
 }
 
 export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
-  const yo = useYo();
-  const verCostos = yo.data ? puedeVerCostos(yo.data) : false;
   const [texto, setTexto] = useState("");
   const buscado = useRetrasado(texto);
   const consulta = useBuscarProductos(buscado);
@@ -60,8 +58,9 @@ export function BuscadorProducto({ admite, alElegir }: PropsBuscador) {
                       {p.nombre}
                       <span className="lista__secundario" style={{ display: "block" }}>
                         {p.origen === "catalogo" ? "Del catálogo" : "En tu establecimiento"} · {ETIQUETA_UNIDAD[p.unidad]}
-                        {verCostos && p.precio_usd != null && ` · US$ ${formatearSinCeros(p.precio_usd)}`}
-                        {verCostos && p.precio_pendiente && " · precio pendiente"}
+                        {/* El precio de referencia lo ve también el encargado (HU-08; decisión del 14/12/2026). */}
+                        {p.precio_usd != null && ` · US$ ${formatearSinCeros(p.precio_usd)}`}
+                        {p.precio_pendiente && " · precio pendiente"}
                       </span>
                     </span>
                   </button>
@@ -188,7 +187,7 @@ function ProductoNuevo({ nombreInicial, alCrear, alCancelar }: { nombreInicial: 
       )}
       {verCostos && (
         <div className="campo">
-          <label htmlFor="prod-precio">Precio en US$ (opcional)</label>
+          <label htmlFor="prod-precio">Precio en US$ por {({ l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" } as Record<string, string>)[unidad] ?? "unidad de medida"} (opcional)</label>
           <input id="prod-precio" className="campo__numero" inputMode="decimal" autoComplete="off" value={precio} onChange={(e) => setPrecio(e.target.value)} />
           <span className="suave">Si no lo sabés, queda pendiente para el dueño.</span>
           {error("precio_usd")}

@@ -102,7 +102,9 @@ export interface LaborSim {
 }
 
 /** Tipo de cambio de la simulada: fijo, el "actual" para toda carga en pesos (RN-01, RN-16). */
-export const TC_SIM = "1000.0000";
+// Dólar de mentira de la API simulada. Los tests usan 1.000 para que las cuentas den redondo.
+const EN_TESTS = import.meta.env.MODE === "test";
+export const TC_SIM = EN_TESTS ? "1000.0000" : "1600.0000";
 
 export interface ValorSim {
   /** En US$: lo que usan los costos. */
@@ -217,7 +219,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       "servicio:pulverizacion_mosquito": { valor: "12.0000", vigente_desde: sumarDias(fechaHoy, -9) },
       "servicio:fertilizacion": { valor: "15.5000", vigente_desde: sumarDias(fechaHoy, -9) },
       pago_dia_temporal: {
-        valor: "30.0000", vigente_desde: sumarDias(fechaHoy, -9), original: { valor: "30000.0000", moneda: "ARS", tipo_cambio: TC_SIM },
+        valor: EN_TESTS ? "30.0000" : "18.7500", vigente_desde: sumarDias(fechaHoy, -9), original: { valor: "30000.0000", moneda: "ARS", tipo_cambio: TC_SIM },
       },
     },
     claves: {},

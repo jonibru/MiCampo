@@ -1,23 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { useOrigen } from "./ui/volver";
+import { GuardiaSalida } from "./ui/GuardiaSalida";
 import { ErrorApi } from "./api/cliente";
 import { Entrar } from "./pantallas/Entrar";
 import { Campos } from "./pantallas/Campos";
 import { Configurar } from "./pantallas/Configurar";
-import { Historial, Inicio } from "./pantallas/Inicio";
+import { Historial } from "./pantallas/Historial";
+import { Inicio } from "./pantallas/Inicio";
 import { Labores } from "./pantallas/Labores";
 import { CargarLabor } from "./pantallas/labores/CargarLabor";
 import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
+import { Productos } from "./pantallas/Productos";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
-import { ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
+import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
 
 /** Barra de abajo (RF-43). `tambien`: rutas que dependen de esa sección y la dejan marcada. */
 const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: string[] }[] = [
-  { ruta: "/configurar", texto: "Configurar", icono: "configurar", tambien: ["/campos", "/valores"] },
+  { ruta: "/configurar", texto: "Configurar", icono: "configurar", tambien: ["/campos", "/valores", "/productos"] },
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias"] },
 ];
@@ -28,7 +32,6 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
 ];
 
-const NOMBRE_CARGA: Record<TipoCarga, string> = { labor: "una labor", lluvia: "una lluvia" };
 
 export function App() {
   const { haySesion } = useSesion();
@@ -65,6 +68,7 @@ function ConSesion() {
         <Route path="/lluvias" element={<Lluvias />} />
         <Route path="/campos" element={<Campos />} />
         <Route path="/valores" element={<Valores />} />
+        <Route path="/productos" element={<Productos />} />
         <Route path="*" element={<Navigate to="/inicio" replace />} />
       </Route>
     </Routes>
@@ -83,7 +87,8 @@ function Marco() {
     <ProveedorCargaEnCurso>
     <div className="app">
       <main className="contenido">
-        <Outlet />
+        {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
+        <div key={pathname} className="pantalla-entra"><Outlet /></div>
       </main>
       <button type="button" className={`cargar${bajando ? " cargar--chico" : ""}`} aria-label="Cargar datos" onClick={() => setCargando(true)}>
         <Icono nombre="mas" />
@@ -101,6 +106,7 @@ function Marco() {
         })}
       </nav>
       {cargando && <CargarDatos alCerrar={() => setCargando(false)} />}
+      <GuardiaSalida />
     </div>
     </ProveedorCargaEnCurso>
   );
@@ -108,10 +114,11 @@ function Marco() {
 
 function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
   const navegar = useNavigate();
+  const origen = useOrigen();
   const sinGuardar = useCargaSinGuardar();
   // Elegir otra carga con una a medias pregunta antes de descartarla.
   const [aDescartar, setADescartar] = useState<{ carga: (typeof CARGAS)[number]; perdida: TipoCarga } | null>(null);
-  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.a); };
+  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.a, { state: origen(c.a) }); };
 
   if (aDescartar) {
     return (
