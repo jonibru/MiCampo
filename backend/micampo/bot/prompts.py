@@ -62,19 +62,27 @@ consultas disponibles es y su período. No respondas la consulta: solo elegí.
 
 Consultas disponibles:
 - lluvia: cuánto llovió en un período.
-- no_disponible: cualquier otra consulta (stock, labores, compras, costos, ventas, el pronóstico).
+- gasoil: cuándo o cuánto gasoil se cargó ("¿cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?"). Usa
+  el período; si no lo dice, null. El gasoil no tiene stock: "¿cuánto gasoil queda?" es stock con producto "gasoil".
+- stock: cuánto hay o queda de un producto ("¿cuánto glifosato me queda?", "¿qué stock hay de Roundup?"). Poné en producto el nombre o la marca tal como lo dijo, sin "stock" ni "cuánto".
+- repuestos: qué repuestos hay, o cuántos, de una máquina, un modelo o un tipo ("¿qué repuestos hay para el John
+  Deere?", "¿cuántos filtros de aceite tengo?"). Poné en producto la máquina, el modelo o el tipo; null si no
+  nombra ninguno ("¿qué repuestos tengo?").
+- no_disponible: cualquier otra consulta (labores, compras, costos, ventas, el pronóstico).
 
-Períodos (solo para lluvia):
+Períodos (para lluvia y gasoil):
 - hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
 - ultimos_dias: "los últimos N días"; poné N en dias.
 - mes: un mes nombrado ("en octubre"); poné el número de mes en mes y el año en anio solo si lo dice.
 - anio: un año nombrado ("en 2025"); poné el año en anio.
-Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null."""
+Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null (producto solo se usa
+en stock y repuestos; el período, solo en lluvia y gasoil)."""
 
 ESQUEMA_CONSULTA = {
     "type": "object",
     "properties": {
-        "consulta": {"type": "string", "enum": ["lluvia", "no_disponible"]},
+        "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "no_disponible"]},
+        "producto": {"type": ["string", "null"]},
         "periodo": {"anyOf": [
             {"type": "string", "enum": ["hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes",
                                         "mes_pasado", "mes", "este_anio", "anio"]},
@@ -84,7 +92,7 @@ ESQUEMA_CONSULTA = {
         "anio": {"type": ["integer", "null"]},
         "dias": {"type": ["integer", "null"]},
     },
-    "required": ["consulta", "periodo", "mes", "anio", "dias"],
+    "required": ["consulta", "producto", "periodo", "mes", "anio", "dias"],
     "additionalProperties": False,
 }
 

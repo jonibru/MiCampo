@@ -90,6 +90,28 @@ def listar_productos(conn: psycopg.Connection) -> list[tuple[Encontrado, Decimal
     return [(_completar(conn, *f[:7], costos), f[7]) for f in filas]
 
 
+@dataclass(frozen=True)
+class Repuesto:
+    """Un repuesto con su stock: tipo, modelo y, en las cubiertas, el rodado (HU-12)."""
+    producto_id: UUID
+    nombre: str
+    tipo_repuesto: str
+    modelo: str
+    rodado: str | None
+    stock: Decimal
+
+
+def listar_repuestos(conn: psycopg.Connection) -> list[Repuesto]:
+    """Los repuestos del establecimiento con su stock (la misma vista que usa listar_productos), por tipo y modelo.
+    El filtro por máquina o modelo lo hace quien llama: el texto del modelo es libre (RF-19)."""
+    filas = conn.execute(
+        "select p.id, p.nombre, p.tipo_repuesto, p.modelo, p.rodado, coalesce(s.stock, 0) "
+        "from producto p left join stock_producto s on s.producto_id = p.id "
+        "where p.establecimiento_id = app.establecimiento_id() and p.categoria = 'repuesto' "
+        "order by p.tipo_repuesto, lower(p.modelo), lower(p.nombre)").fetchall()
+    return [Repuesto(*f) for f in filas]
+
+
 def obtener_producto(conn: psycopg.Connection, producto_id: UUID) -> Encontrado:
     """Un producto del establecimiento en el formato de la búsqueda."""
     fila = conn.execute(
