@@ -1,7 +1,7 @@
 """Interfaces intercambiables del modelo de lenguaje y de la transcripción (RB-04, RNF-13).
 
-El modelo solo clasifica el mensaje y extrae datos en un esquema fijo. No ve la base, no arma consultas y no
-escribe: lo que devuelve es un borrador que el sistema valida con reglas fijas (RB-05, RB-06, RB-17).
+El modelo solo clasifica el mensaje y extrae datos en un esquema fijo. No ve la base (solo un contexto armado por el
+sistema: la fecha, los nombres de lotes y campos y la charla reciente), no arma consultas y no escribe: lo que devuelve es un borrador que el sistema valida con reglas fijas (RB-05, RB-06, RB-17).
 """
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -46,20 +46,21 @@ class ModeloLenguaje(Protocol):
     version_prompt: str
     version_modelos: str
 
-    def clasificar(self, texto: str) -> tuple[Clasificacion, Uso]:
-        """Carga, consulta u otra cosa; si es carga, una entrada por cada carga del mensaje (RB-05)."""
+    def clasificar(self, texto: str, contexto: str | None = None) -> tuple[Clasificacion, Uso]:
+        """Carga, consulta u otra cosa; si es carga, una entrada por cada carga del mensaje (RB-05). `contexto`
+        (micampo.bot.contexto): la fecha, los lotes y la charla reciente, para entender el mensaje; no es parte de él."""
         ...
 
     def extraer(self, tipo: str, texto: str, actual: dict | None = None,
-                pregunta: str | None = None) -> tuple[dict, Uso]:
+                pregunta: str | None = None, contexto: str | None = None) -> tuple[dict, Uso]:
         """Datos de una carga en el esquema fijo de su tipo. Con `actual`, el texto es una corrección: devuelve
         solo lo que cambia y None en el resto (RB-08, HU-02). Con `pregunta` (lo último que preguntó el bot), el
         texto es la respuesta a esa pregunta y vienen además "accion" ("responde", "cancelar", "ayuda" o
-        "no_se_entiende") y "opcion" (el número elegido de una lista de la pregunta, o None). El sistema decide qué
+        "no_se_entiende", más "confirmar" y "otra_cosa") y "opcion" (el número elegido de una lista de la pregunta, o None). El sistema decide qué
         hacer con eso; el modelo nunca confirma una carga."""
         ...
 
-    def elegir_consulta(self, texto: str) -> tuple[dict, Uso]:
+    def elegir_consulta(self, texto: str, contexto: str | None = None) -> tuple[dict, Uso]:
         """Cuál consulta del conjunto fijo y con qué parámetros (RB-17). No responde: el sistema calcula."""
         ...
 

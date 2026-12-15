@@ -71,7 +71,8 @@ def test_gasto_del_lote(cliente, est):
         "embolsado_usd": "0", "total_usd": "2300.00", "total_ha_usd": "21.90", "ha_limpias": "105.00",
         "labores": 3, "incompletas": 1}
     assert ciclo["por_labor"][0] == {"tipo_labor": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito",
-                                     "labores": 1, "total_usd": "1300.00", "incompletas": 0}
+                                     "labores": 1, "total_usd": "1300.00", "total_ha_usd": "12.38",
+                                     "incompletas": 0}
     assert ciclo["cultivo"] == {"id": est["soja"], "nombre": "Soja"} and ciclo["campana"] == 2026
     assert ciclo["desmontes"] == [{"id": str(est["desmonte"]), "fecha": "2026-11-10", "ha": "5.00",
                                    "costo_usd": "500.00"}]
@@ -128,3 +129,75 @@ def test_aislamiento(cliente, admin, est):
     assert cliente.get(f"/api/lotes/{est['lote']}/gasto", headers=h).status_code == 404
     r = cliente.get("/api/campanas/gasto", params={"cultivo_id": est["soja"], "campana": "2026"}, headers=h)
     assert r.status_code == 200 and (r.json()["ciclos"], r.json()["total_usd"]) == ([], "0")
+
+
+# Pedido del 15/12/2026: costo por ha de cada labor, qué falta, establecimiento y período ------------------------
+
+def test_cada_labor_trae_su_costo_por_ha_y_lo_que_falta(cliente, est):
+    [ciclo] = cliente.get(f"/api/lotes/{est['lote']}/gasto", headers=est["h_dueno"]).json()["ciclos"]
+    assert [(r["nombre"], r["total_ha_usd"]) for r in ciclo["por_labor"]] == [
+        ("Pulverización con mosquito", "12.38"), ("Siembra", "9.52"), ("Disco", "0.00")]
+    [pendiente] = ciclo["pendientes"]
+    assert (pendiente["fecha"], pendiente["tipo_labor"], pendiente["lote"]["nombre"], pendiente["falta"]) == (
+        "2026-11-25", "Disco", "Lote 1", ["el valor de referencia de Disco"])
+
+
+def test_gasto_del_establecimiento(cliente, est):
+    for params in ({}, {"campana": "2026"}):
+        r = cliente.get("/api/establecimiento/gasto", params=params, headers=est["h_dueno"])
+        assert r.status_code == 200, r.text
+        e = r.json()
+        assert (e["nombre"], e["desde"], e["hasta"]) == ("2026/27", "2026-05-01", "2027-04-30")
+        assert (e["produccion_usd"], e["gasoil_usd"], e["desmontes_usd"], e["desmontes_ha"], e["total_usd"],
+                e["ha"], e["total_ha_usd"], e["incompletas"]) == (
+            "2300.00", "0", "500.00", "5.00", "2800.00", "105.00", "26.67", 1)
+        assert [c["nombre"] for c in e["campanas"]] == ["Soja 2026/27"] and "ciclos" not in e["campanas"][0]
+        assert e["en_preparacion"] == [] and len(e["pendientes"]) == 1
+    r = cliente.get("/api/establecimiento/gasto", params={"campana": "2025"}, headers=est["h_dueno"])
+    assert (r.json()["total_usd"], r.json()["campanas"]) == ("0", [])
+
+
+def test_gasto_por_periodo(cliente, est):
+    r = cliente.get("/api/gasto", params={"desde": "2026-11-01", "hasta": "2026-11-30", "lote_id": est["lote"]},
+                    headers=est["h_dueno"])
+    assert r.status_code == 200, r.text
+    g = r.json()
+    assert g["lote"]["nombre"] == "Lote 1"
+    assert (g["labores_usd"], g["desmontes_usd"], g["total_usd"], g["labores"], g["incompletas"]) == (
+        "2300.00", "0", "2300.00", 3, 1)
+    assert [d["costo_usd"] for d in g["desmontes"]] == ["500.00"]          # del lote: aparte, no suma (RN-18)
+    r = cliente.get("/api/gasto", params={"desde": "2026-11-01"}, headers=est["h_dueno"])
+    g = r.json()
+    assert (g["lote"], g["hasta"], g["desmontes_usd"], g["total_usd"]) == (None, "2026-12-04", "500.00", "2800.00")
+    r = cliente.get("/api/gasto", params={"desde": "2026-11-21", "hasta": "2026-11-30"}, headers=est["h_dueno"])
+    assert (r.json()["total_usd"], r.json()["labores"]) == ("0.00", 1)       # solo el disco, sin precio
+
+
+@pytest.mark.parametrize("params, campo", [({}, "desde"), ({"desde": "ayer"}, "desde"),
+                                           ({"desde": "2026-12-01", "hasta": "2026-11-01"}, "desde"),
+                                           ({"desde": "2020-01-01", "hasta": "2026-11-01"}, "desde"),
+                                           ({"desde": "2026-11-01", "hasta": "2026-02-30"}, "hasta"),
+                                           ({"desde": "2026-11-01", "lote_id": "x"}, "lote_id"),
+                                           ({"desde": "2026-11-01",
+                                             "lote_id": "00000000-0000-0000-0000-000000000000"}, "lote_id")])
+def test_periodo_con_datos_invalidos(cliente, est, params, campo):
+    r = cliente.get("/api/gasto", params=params, headers=est["h_dueno"])
+    assert r.status_code == 422, r.text
+    assert r.json()["campo"] == campo
+
+
+@pytest.mark.parametrize("visibilidad, estado", [("sin_costos", 403), ("costos", 200)])
+def test_permisos_del_encargado_en_establecimiento_y_periodo(cliente, admin, est, visibilidad, estado):
+    admin.execute("update establecimiento set visibilidad_encargado = %s where id = %s", (visibilidad, est["est"]))
+    for url, params in (("/api/establecimiento/gasto", {}), ("/api/gasto", {"desde": "2026-11-01"})):
+        r = cliente.get(url, params=params, headers=est["h_encargado"])
+        assert r.status_code == estado, r.text
+
+
+def test_aislamiento_del_establecimiento_y_el_periodo(cliente, admin, est):
+    otro = crear_establecimiento(admin, "Panel gastos vecino 2")
+    h = con_cuenta(admin, otro["dueno"])
+    assert cliente.get("/api/establecimiento/gasto", headers=h).json()["total_usd"] == "0"
+    assert cliente.get("/api/gasto", params={"desde": "2026-11-01"}, headers=h).json()["total_usd"] == "0"
+    r = cliente.get("/api/gasto", params={"desde": "2026-11-01", "lote_id": est["lote"]}, headers=h)
+    assert r.status_code == 422 and r.json()["campo"] == "lote_id"

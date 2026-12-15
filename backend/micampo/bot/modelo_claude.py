@@ -33,6 +33,13 @@ def completar_omitidos(esquema: dict, valor):
     return valor
 
 
+def con_contexto(contexto: str | None, contenido: str) -> str:
+    """El contexto del sistema va antes y separado: el modelo lo usa para entender, pero no es parte del mensaje."""
+    if not contexto:
+        return contenido
+    return f"Contexto (lo arma el sistema; no es parte del mensaje):\n{contexto}\n\n{contenido}"
+
+
 class ModeloClaude:
     version_prompt = prompts.VERSION_PROMPT
 
@@ -68,16 +75,19 @@ class ModeloClaude:
                   int((time.monotonic() - inicio) * 1000))
         return datos, uso
 
-    def clasificar(self, texto: str) -> tuple[Clasificacion, Uso]:
-        datos, uso = self._llamar(prompts.CLASIFICADOR, texto, prompts.ESQUEMA_CLASIFICACION)
+    def clasificar(self, texto: str, contexto: str | None = None) -> tuple[Clasificacion, Uso]:
+        contenido = con_contexto(contexto, f"Mensaje:\n{texto}") if contexto else texto
+        datos, uso = self._llamar(prompts.CLASIFICADOR, contenido, prompts.ESQUEMA_CLASIFICACION)
         cargas = [FragmentoCarga(c["tipo"], c["fragmento"]) for c in datos["cargas"]] if datos["intencion"] == "carga" else []
         return Clasificacion(datos["intencion"], cargas), uso
 
-    def elegir_consulta(self, texto: str) -> tuple[dict, Uso]:
-        return self._llamar(prompts.SELECTOR_CONSULTA, texto, prompts.ESQUEMA_CONSULTA)
+    def elegir_consulta(self, texto: str, contexto: str | None = None) -> tuple[dict, Uso]:
+        contenido = con_contexto(contexto, f"Consulta:\n{texto}") if contexto else texto
+        datos, uso = self._llamar(prompts.SELECTOR_CONSULTA, contenido, prompts.ESQUEMA_CONSULTA)
+        return completar_omitidos(prompts.ESQUEMA_CONSULTA, datos), uso
 
     def extraer(self, tipo: str, texto: str, actual: dict | None = None,
-                pregunta: str | None = None) -> tuple[dict, Uso]:
+                pregunta: str | None = None, contexto: str | None = None) -> tuple[dict, Uso]:
         if tipo not in prompts.EXTRACTORES:
             raise ValueError(f"no hay extractor para {tipo}")
         sistema, esquema = prompts.EXTRACTORES[tipo]
@@ -90,5 +100,8 @@ class ModeloClaude:
                 # La misma llamada de la corrección, con la pregunta: interpreta la respuesta en su contexto.
                 sistema, esquema = sistema + prompts.INTERPRETACION, prompts.con_interpretacion(esquema)
                 contenido = f"Pregunta del bot:\n{pregunta}\n\nBorrador actual:\n{borrador}\n\nRespuesta:\n{texto}"
+        if contexto:
+            sistema += prompts.CONTEXTO
+            contenido = con_contexto(contexto, contenido if actual is not None else f"Mensaje:\n{texto}")
         datos, uso = self._llamar(sistema, contenido, esquema)
         return completar_omitidos(esquema, datos), uso

@@ -44,7 +44,7 @@ ELECCIONES = {
     CAMPANA_SOJA: {"cultivo": "soja", "campana": "anio", "anio": 2026},
     CAMPANA_SIN_GRANO: {"campana": "anio", "anio": 2026},
     MAIZ: {"cultivo": "maíz"},
-    ESTE_LOTE: {},
+    ESTE_LOTE: {"lote": "este"},
     CAMPO: {"campo": "La Loma"},
     ARROZ: {"cultivo": "arroz"},
     VIEJA: {"lote": "lote 1", "campana": "anio", "anio": 2024},
@@ -52,12 +52,14 @@ ELECCIONES = {
 
 GASTO_LOTE1 = (
     "Gasto en el Lote 1, Soja 2026/27 (en curso): US$ 2.300 (US$ 21,9/ha en 105 ha).\n"
-    "- Pulverización con mosquito: US$ 1.300\n"
-    "- Siembra: US$ 1.000\n"
+    "- Pulverización con mosquito: US$ 1.300 (US$ 12,38/ha)\n"
+    "- Siembra: US$ 1.000 (US$ 9,52/ha)\n"
     "- Disco: US$ 0 (con el costo incompleto)\n"
     "Insumos US$ 800 y servicios US$ 1.500.\n"
-    "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor.\n"
+    "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n"
+    "- Disco del 25/11/2026: falta el valor de referencia de Disco.\n"
     "Aparte, el desmonte de 5 ha del 10/5/2026: US$ 500, gasto del establecimiento (no suma al lote).")
+DISCO = "- Disco del 25/11/2026 en el Lote 1: falta el valor de referencia de Disco."
 
 
 def labor(conn, lote, tipo, fecha, ha, **kw):
@@ -130,7 +132,7 @@ def test_gasto_del_lote_en_curso(worker, canal, admin, enviar, est, modelo):
 def test_el_ano_pasado_es_la_campana_anterior_con_el_embolsado(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], ANIO_PASADO) == (
         "Gasto en el Lote 1, Soja 2025/26 (cerrado el 10/4/2026): US$ 950 (US$ 9,5/ha en 100 ha).\n"
-        "- Siembra: US$ 800\n"
+        "- Siembra: US$ 800 (US$ 8/ha)\n"
         "Servicios US$ 800 y embolsado US$ 150.")
 
 
@@ -149,24 +151,27 @@ def test_sin_ciclo_en_curso_responde_el_ultimo_cerrado(worker, canal, enviar, es
 def test_un_campo_lista_sus_lotes_sin_sumar_granos_distintos(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPO) == (
         "Gasto en La Loma, por lote:\n"
-        "- Lote 1, Soja 2026/27 (en curso): US$ 2.300\n"
-        "- Lote 2, Soja 2026/27 (en curso): US$ 500\n"
-        "- Lote 3, Maíz 2026/27 (en curso): US$ 600\n"
+        "- Lote 1, Soja 2026/27 (en curso): US$ 2.300 (US$ 21,9/ha)\n"
+        "- Lote 2, Soja 2026/27 (en curso): US$ 500 (US$ 10/ha)\n"
+        "- Lote 3, Maíz 2026/27 (en curso): US$ 600 (US$ 20/ha)\n"
         "No sumo cultivos distintos: para un total, preguntame por la campaña, por ejemplo «¿cuánto llevo gastado en "
         "la soja 2026/27?».\n"
-        "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor.")
+        "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n" + DISCO)
 
 
 def test_lote_ambiguo_pide_la_consulta_completa(worker, canal, enviar, est, pool):
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
         c.crear_lote(conn, c.crear_campo(conn, "Gutiérrez"), "Lote 1", "10")
     assert preguntar(worker, canal, enviar, est["tel_dueno"], LOTE1) == (
-        "Hay más de un «lote 1»: Lote 1 (Gutiérrez), Lote 1 (La Loma). Preguntame de nuevo con el campo, por ejemplo "
-        "«¿cuánto se gastó en el Lote 1 de Gutiérrez?».")
+        "Hay más de un «lote 1»:\n1. Lote 1 (Gutiérrez)\n2. Lote 1 (La Loma)\n"
+        "¿Cuál? Respondé con el número o el nombre.")
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], "el de La Loma").startswith(
+        "Gasto en el Lote 1 (La Loma), Soja 2026/27 (en curso): US$ 2.300")
 
 
 def test_este_lote_sin_nombre_pide_lote_o_campana(worker, canal, enviar, est):
-    assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_LOTE) == consulta_gasto.FALTA_LOTE_O_CAMPANA
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_LOTE) == (
+        "¿De qué lote o campaña?\n1. Lote 1\n2. Lote 2\n3. Lote 3\n¿Cuál? Respondé con el número o el nombre.")
 
 
 # Campaña ----------------------------------------------------------------------------------------------------------
@@ -174,25 +179,37 @@ def test_este_lote_sin_nombre_pide_lote_o_campana(worker, canal, enviar, est):
 def test_gasto_de_la_campana_de_soja(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SOJA) == (
         "Gasto en la campaña Soja 2026/27: US$ 2.800 (US$ 18,06/ha en 155 ha), en 2 lotes.\n"
-        "- Lote 1: US$ 2.300\n"
-        "- Lote 2: US$ 500\n"
-        "Por labor: Siembra US$ 1.500, Pulverización con mosquito US$ 1.300, Disco US$ 0.\n"
+        "- Lote 1: US$ 2.300 (US$ 21,9/ha)\n"
+        "- Lote 2: US$ 500 (US$ 10/ha)\n"
+        "Por labor:\n"
+        "- Siembra: US$ 1.500 (US$ 9,68/ha)\n"
+        "- Pulverización con mosquito: US$ 1.300 (US$ 8,39/ha)\n"
+        "- Disco: US$ 0 (con el costo incompleto)\n"
         "Insumos US$ 800 y servicios US$ 2.000.\n"
-        "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor.")
+        "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n" + DISCO)
 
 
 def test_cultivo_sin_campana_es_la_campana_actual(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], MAIZ) == (
         "Gasto en la campaña Maíz 2026/27: US$ 600 (US$ 20/ha en 30 ha), en 1 lote.\n"
-        "- Lote 3: US$ 600\n"
-        "Por labor: Siembra US$ 600.\n"
+        "- Lote 3: US$ 600 (US$ 20/ha)\n"
+        "Por labor:\n"
+        "- Siembra: US$ 600 (US$ 20/ha)\n"
         "Servicios US$ 600.")
 
 
-def test_la_campana_sin_grano_pide_el_grano(worker, canal, enviar, est):
-    assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO) == (
-        "¿De qué cultivo? No sumo cultivos distintos. En la campaña 2026/27 tenés Maíz y Soja: preguntame de nuevo "
-        "con el cultivo, por ejemplo «¿cuánto llevo gastado en el maíz 2026/27?».")
+GASTO_ESTABLECIMIENTO = (
+    "Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027): US$ 3.900 (US$ 21,08/ha en 185 ha)."
+    "\n- Soja 2026/27: US$ 2.800 (US$ 18,06/ha en 155 ha)\n"
+    "- Maíz 2026/27: US$ 600 (US$ 20/ha en 30 ha)\n"
+    "- Desmontes: US$ 500 (5 ha)\n"
+    "El costo por ha es sobre las ha sembradas.\n"
+    "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n" + DISCO)
+
+
+def test_la_campana_sin_grano_es_el_gasto_del_establecimiento(worker, canal, enviar, est):
+    """Mejora 1 (pedido del 15/12/2026): cada grano por separado, más los gastos del establecimiento."""
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO) == GASTO_ESTABLECIMIENTO
 
 
 def test_un_cultivo_que_no_existe(worker, canal, enviar, est):
@@ -265,3 +282,88 @@ def test_el_modelo_puede_elegir_la_consulta_de_gasto():
 
 def test_la_ayuda_nombra_la_consulta_de_gasto():
     assert "gast" in textos.AYUDA and "gast" in consultas.NO_DISPONIBLE
+
+
+# Establecimiento, período y comparación (pedido del 15/12/2026) ---------------------------------------------------
+
+def elegir(modelo, texto, eleccion):
+    modelo.consultas[texto] = {"consulta": "gasto", **eleccion}
+    modelo.clasificaciones[texto] = Clasificacion("consulta")
+    return texto
+
+
+@pytest.mark.parametrize("eleccion", [{"campana": "actual"}, {}, {"campo": "el establecimiento"}])
+def test_los_costos_totales_del_establecimiento(worker, canal, enviar, est, modelo, eleccion):
+    """Logs del 15/12: «Pasame los costos totales del establecimiento esta campaña» pedía el grano."""
+    texto = elegir(modelo, "Pasame los costos totales del establecimiento esta campaña.", eleccion)
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == GASTO_ESTABLECIMIENTO
+
+
+def test_gasto_de_un_lote_en_un_periodo(worker, canal, enviar, est, modelo):
+    """Logs del 15/12: «los costos de este mes del lote molino» ignoraba el mes."""
+    texto = elegir(modelo, "Pasame los costos de noviembre del lote 1.", {"lote": "lote 1", "periodo": "mes",
+                                                                         "mes": 11})
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == (
+        "Gasto en el Lote 1 en noviembre de 2026 (del 1/11 al 30/11): US$ 2.300 (US$ 21,9/ha en 105 ha).\n"
+        "- Pulverización con mosquito: US$ 1.300 (US$ 12,38/ha)\n"
+        "- Siembra: US$ 1.000 (US$ 9,52/ha)\n"
+        "- Disco: US$ 0 (con el costo incompleto)\n"
+        "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n"
+        "- Disco del 25/11/2026: falta el valor de referencia de Disco.")
+
+
+def test_gasto_del_establecimiento_en_un_periodo(worker, canal, enviar, est, modelo):
+    texto = elegir(modelo, "¿cuánto se gastó este mes?", {"periodo": "este_mes"})
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == \
+        "No hay gastos cargados del establecimiento este mes (del 1/12 al 3/12)."
+
+
+def test_comparar_el_lote_con_la_campana_anterior(worker, canal, enviar, est, modelo):
+    texto = elegir(modelo, "comparame el lote 1 con el año pasado", {"lote": "lote 1", "comparar": "anterior"})
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == (
+        "Gasto en el Lote 1, Soja 2026/27 contra Soja 2025/26:\n"
+        "- Soja 2026/27: US$ 2.300 (US$ 21,9/ha en 105 ha)\n"
+        "- Soja 2025/26: US$ 950 (US$ 9,5/ha en 100 ha)\n"
+        "Por ha: US$ 12,4 más (+130,5%).\n"
+        "Por labor, por ha:\n"
+        "- Pulverización con mosquito: US$ 12,38 contra US$ 0\n"
+        "- Siembra: US$ 9,52 contra US$ 8\n"
+        "- Disco: US$ 0 contra US$ 0")
+
+
+def test_comparar_una_campana_de_un_grano_con_otra(worker, canal, enviar, est, modelo):
+    texto = elegir(modelo, "comparame la soja 26/27 con la 25/26",
+                   {"cultivo": "soja", "campana": "anio", "anio": 2026, "comparar": "anio", "anio_comparar": 2025})
+    respuesta = preguntar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert respuesta.startswith("Gasto en Soja 2026/27 contra Soja 2025/26:\n"
+                                "- Soja 2026/27: US$ 2.800 (US$ 18,06/ha en 155 ha)\n"
+                                "- Soja 2025/26: US$ 950 (US$ 9,5/ha en 100 ha)\n"
+                                "Por ha: US$ 8,56 más (+90,1%).")
+
+
+def test_comparar_el_establecimiento(worker, canal, enviar, est, modelo):
+    texto = elegir(modelo, "¿gasté más que el año pasado?", {"comparar": "anterior"})
+    respuesta = preguntar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert respuesta.startswith(
+        "Gasto del establecimiento, campaña 2026/27 contra 2025/26 (con gasoil y desmontes):\n"
+        "- Campaña 2026/27: US$ 3.900 (US$ 21,08/ha en 185 ha)\n"
+        "- Campaña 2025/26: US$ 950 (US$ 9,5/ha en 100 ha)\n")
+
+
+@pytest.mark.parametrize("eleccion", [{"comparar": "anio", "anio_comparar": None},
+                                      {"comparar": "anio", "anio_comparar": 2030},
+                                      {"campana": "actual", "comparar": "anio", "anio_comparar": 2026}])
+def test_comparar_sin_otra_campana_clara_no_se_adivina(worker, canal, enviar, est, modelo, eleccion):
+    texto = elegir(modelo, "comparame el gasto", eleccion)
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == consulta_gasto.NO_ENTENDI_COMPARAR
+
+
+def test_comparar_sin_datos_de_la_otra_campana(worker, canal, enviar, est, modelo):
+    texto = elegir(modelo, "comparame el maíz con el año pasado", {"cultivo": "maíz", "comparar": "anterior"})
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == "No hay lotes con Maíz 2025/26 para comparar."
+
+
+def test_el_encargado_sin_costos_tampoco_ve_el_establecimiento_ni_la_comparacion(worker, canal, enviar, est, modelo):
+    for texto, eleccion in (("total", {}), ("comparar", {"comparar": "anterior"}), ("mes", {"periodo": "este_mes"})):
+        assert preguntar(worker, canal, enviar, est["tel_encargado"], elegir(modelo, texto, eleccion)) == \
+            gastos.SIN_PERMISO

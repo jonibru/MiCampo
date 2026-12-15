@@ -114,6 +114,13 @@ Tests de cada consulta: permisos por rol, aislamiento entre establecimientos, mi
 
 Las preguntas libres con un agente (comparar campañas, combinar datos) siguen siendo opcionales y no se hacen sin pedido.
 
+**Pedido del 15/12/2026 (correcciones del bot, rama `backend/bot-comprension`).** Cambia tres decisiones de arriba, por pedido explícito:
+- **"Quién cargó qué" (RF-38) ahora también por el bot**, solo para el dueño. El encargado recibe "Quién cargó cada cosa lo ve solo el dueño.".
+- **"La campaña 26/27" sin grano** ya no pregunta el grano: responde el gasto del establecimiento, con cada grano por separado, los lotes en preparación, el gasoil y los desmontes (que acá sí suman, porque es el gasto del establecimiento). Los granos no se mezclan en el costo de una campaña.
+- **Comparar campañas** (un lote, un grano o el establecimiento) ya está, con cálculo fijo: el modelo solo elige qué comparar.
+- Además: costo por ha en cada línea; qué le falta a cada labor con costo incompleto; gasto por período; listas de lotes y de productos; "el lote del molino de la casa"; "en el campo" es todo el establecimiento en el historial; el modelo recibe el contexto (campos, lotes, cultivos y charla reciente); "sisi cargalo" confirma; una carga que llega durante otra confirmación queda en espera; la confirmación de una labor dice de dónde sale el costo; formato de WhatsApp con negritas y un par de emojis.
+- **Para aplicar en la nube:** la migración `20261216120000_bot_respuesta.sql` (suma el paso `respuesta` a `evento_bot`).
+
 ### Panel
 - Seguir mejorando el frontend, con la skill `impeccable`. Las pantallas y los problemas están detallados en el plan de abajo (tareas F1 a F5), además de la pantalla de productos (punto 6 de arriba).
 
@@ -167,7 +174,12 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 ## Futuras implementaciones
 - **Sacar el chequeo del equipo propio** (decidido el 15/12): migración que lo quite de `20261125160000_labores.sql`, cambios en `backend/micampo/operaciones/labores.py` y en el bot, tests, y actualizar RN-11 en el Documento de Diseño. Hasta entonces, la limitación de arriba sigue vigente.
 - Foto de perfil del establecimiento.
-- Estado de conversación para las consultas del bot (decisión del 15/12/2026): que una consulta con varios candidatos (productos parecidos, lote ambiguo) deje una pregunta pendiente y la respuesta ("el 2", "el de La Loma") se tome en su contexto, como en las cargas. Hoy el bot lista los posibles y pide la consulta completa.
+- ~~Estado de conversación para las consultas del bot~~: **hecho el 15/12** para el lote (historial, gasto y quién cargó): la lista numerada queda esperando la elección sin bloquear. Falta para los productos parecidos del stock (hoy la respuesta ya trae el stock de cada uno).
+- **Correcciones de productos en una labor (logs del 15/12, cadena de Randap).** Cómo hacerlo:
+  1. *Cantidad sin producto* ("150 litros en total"): hoy el extractor la devuelve como un insumo nuevo y el bot buscó un producto y agregó un Glifosato 79% que nadie nombró. Regla fija en `cargas/labor.py`: un insumo de una corrección sin producto dicho no se agrega; si la labor tiene un solo insumo, la cantidad o la dosis van a ese; si tiene varios, se pregunta "¿de qué producto?" con la lista numerada. Sumar al prompt de corrección: "una cantidad sin producto corrige un insumo que ya está, no agrega uno". Tests con el borrador de un insumo y de dos.
+  2. *Precio dicho de un producto nuevo* ("Randap, a 8 dólares el litro"): hoy se ignora y el producto queda sin precio (pendiente para el dueño). Guardar el precio dicho en el producto nuevo y mostrarlo en la confirmación. **A consultar con el equipo antes:** si el encargado puede fijar el precio de un producto nuevo o si queda como "precio dicho, a confirmar por el dueño" (RN-30, RB-18).
+  3. *Marca nueva parecida a una existente* ("Randap" y Roundup): ofrecer "¿es Roundup (Glifosato 79%)?" antes de crear uno nuevo.
+- **Revisar los alias del catálogo (pedido del 15/12).** "glifo" ofrecía también Glufosinato porque "glufo" se parece por las letras (ya corregido: si lo dicho es el comienzo de un nombre o alias, solo esos). Falta: (a) buscar en `supabase/catalogo/catalogo_base.csv` alias de productos distintos que se parezcan entre sí (por ejemplo, similitud de 0,3 o más, como mide `app.buscar_productos`) y decidir cuáles se sacan o se cambian; (b) decidir si elegir un producto de la lista enseña ese alias al establecimiento (hoy no: la elección no guarda nada) y (c) quién puede agregar o borrar alias desde el panel.
 
 ## Para después (decidido el 12/12)
 - Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.

@@ -59,13 +59,15 @@ class ModeloFalso:
     consultas: dict[str, dict] = field(default_factory=dict)          # consulta y producto elegidos por texto
     llamadas: list[tuple] = field(default_factory=list)
     preguntas: list[str | None] = field(default_factory=list)          # la pregunta que recibió cada extracción
+    contextos: list[tuple[str, str | None]] = field(default_factory=list)   # (llamada, contexto que recibió)
     falla: Exception | None = None
 
     def _uso(self):
         return Uso("falso", "falso-1", 100, 10, __import__("decimal").Decimal("0.000015"), 5)
 
-    def clasificar(self, texto):
+    def clasificar(self, texto, contexto=None):
         self.llamadas.append(("clasificar", texto))
+        self.contextos.append(("clasificar", contexto))
         if self.falla:
             raise self.falla
         if texto in self.clasificaciones:
@@ -87,12 +89,14 @@ class ModeloFalso:
             return Clasificacion("carga", [FragmentoCarga("lluvia", texto)]), self._uso()
         return Clasificacion("otro"), self._uso()
 
-    def elegir_consulta(self, texto):
+    def elegir_consulta(self, texto, contexto=None):
         self.llamadas.append(("elegir_consulta", texto))
+        self.contextos.append(("elegir_consulta", contexto))
         t = texto.lower()
         eleccion = {"consulta": "lluvia", "producto": None, "periodo": "este_mes", "mes": None, "anio": None,
                     "dias": None, "lote": None, "campo": None, "pregunta": None, "tipo_labor": None,
-                    "cultivo": None, "campana": None}
+                    "cultivo": None, "campana": None, "estado_ciclo": None, "tipo_carga": None, "comparar": None,
+                    "anio_comparar": None}
         if texto in self.consultas:                       # el modelo elige lo que el test le dice
             eleccion.update({"periodo": None, **self.consultas[texto]})
         elif "vend" in t or "margen" in t:
@@ -107,8 +111,9 @@ class ModeloFalso:
             eleccion.update(periodo="anio", anio=2030)
         return eleccion, self._uso()
 
-    def extraer(self, tipo, texto, actual=None, pregunta=None):
+    def extraer(self, tipo, texto, actual=None, pregunta=None, contexto=None):
         self.llamadas.append(("extraer", tipo, texto, actual))
+        self.contextos.append(("extraer", contexto))
         self.preguntas.append(pregunta)
         if tipo != "lluvia":
             datos = dict(self.extracciones.get(texto, {}))
