@@ -46,12 +46,13 @@ from psycopg_pool import ConnectionPool
 
 from micampo.bot import consultas, deshacer, textos
 from micampo.bot.audios import Almacen, ruta_audio
-from micampo.bot.canal import Canal, Opcion
+from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import TipoCarga
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor
 from micampo.bot.cargas.lluvia import Lluvia
+from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.modelo import ModeloLenguaje, Transcriptor, Uso
 from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
@@ -66,6 +67,9 @@ VENCIMIENTO = timedelta(minutes=30)
 # WhatsApp al recibirlo (un mensaje escrito sin señal llega con la hora en que vuelve la conexión).
 EDAD_MAXIMA = timedelta(minutes=30)
 LIMITE_DIARIO = 50      # mensajes por persona por día de Argentina (RB-12)
+# Un audio más largo no se transcribe: se guarda (RB-03) y se pide en partes (decisión del equipo, 14/12/2026).
+# Si se cambia, cambiar también textos.AUDIO_LARGO.
+DURACION_MAXIMA_AUDIO = 180     # segundos
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
@@ -628,8 +632,18 @@ class Worker:
         if m.get("transcripcion"):
             m["texto"] = m["transcripcion"]
             return True
-        datos, tipo = self.canal.descargar_media(m["media_id"])
+        try:
+            datos, tipo = self.canal.descargar_media(m["media_id"])
+        except AudioMuyGrande:
+            self._cerrar(c, "rechazado", Salida([textos.AUDIO_LARGO]),
+                         error=f"audio de más de {TAMANO_MAXIMO_AUDIO // (1024 * 1024)} MB")
+            return False
         self._guardar_audio(c, datos, tipo)
+        segundos = duracion_audio(datos, tipo)
+        if segundos is not None and segundos > DURACION_MAXIMA_AUDIO:
+            self._cerrar(c, "rechazado", Salida([textos.AUDIO_LARGO]),
+                         error=f"audio de {segundos:.0f} s: pasa los {DURACION_MAXIMA_AUDIO} s")
+            return False
         with self._tx(c, m["id"]) as conn:
             claves = self._palabras_clave(conn)
         inicio = time.monotonic()

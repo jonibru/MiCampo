@@ -56,6 +56,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 - Deshacer algo que no sea la última carga propia: desde el panel.
 - Mensajes que llegan más de 30 minutos después de mandados (por ejemplo, sin señal): los descarta sin responder.
 - Límite: 50 mensajes por persona por día.
+- Audios de más de 3 minutos (o de más de 25 MB): los guarda pero no los transcribe, y pide que se manden en partes o por escrito.
 
 ## Cómo probar
 
