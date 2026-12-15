@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
  * El login va detrás de esta interfaz: en producción, Supabase Auth (contraseñas, confirmación de email,
@@ -9,7 +9,13 @@ export interface Autenticacion {
   token(): Promise<string | null>;
   /** Id de quien tiene la sesión (el de Supabase Auth), o null sin sesión. */
   usuario(): Promise<string | null>;
+  /**
+   * Pide un token nuevo a Supabase (cuando el backend rechazó el que había). null si la sesión ya no se puede
+   * renovar (venció o la cerraron); sin señal, lanza un error: eso no es perder la sesión.
+   */
+  renovar(): Promise<string | null>;
   entrar(email: string, clave: string): Promise<void>;
+  /** Cierra la sesión de este aparato. Las de otros celulares o computadoras siguen abiertas (decisión del 3/12). */
   salir(): Promise<void>;
   /**
    * Avisa cada vez que cambia quién tiene la sesión: al entrar, al salir y cuando otra pestaña del mismo navegador
@@ -41,12 +47,20 @@ export function autenticacionSupabase(url: string, clavePublica: string): Autent
       const { data } = await supabase.auth.getSession();
       return data.session?.user.id ?? null;
     },
+    async renovar() {
+      const { data, error } = await supabase.auth.refreshSession();
+      if (data.session) return data.session.access_token;
+      if (isAuthRetryableFetchError(error)) throw new Error("No se pudo renovar la sesión: sin conexión con Supabase.");
+      return null;
+    },
     async entrar(email, clave) {
       const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: clave });
       if (error) throw new ErrorLogin(mensajeLogin(error));
     },
     async salir() {
-      await supabase.auth.signOut();
+      // "local": revoca en Supabase solo la sesión de este aparato. La opción por defecto ("global") cerraba la
+      // sesión de la persona en todos sus aparatos: salir en la computadora la sacaba del celular.
+      await supabase.auth.signOut({ scope: "local" });
     },
     escuchar(alCambiar) {
       const { data } = supabase.auth.onAuthStateChange((_evento, sesion) => alCambiar(sesion?.user.id ?? null));
@@ -69,6 +83,9 @@ export function autenticacionSimulada(cuentas: Record<string, string>, inicial: 
       return token;
     },
     async usuario() {
+      return token;
+    },
+    async renovar() {
       return token;
     },
     async entrar(email, clave) {
