@@ -69,7 +69,7 @@ export function DetalleLote() {
 
       <section className="hoja" aria-label="Historial del lote">
         <h2 className="hoja__titulo">Lo que se hizo</h2>
-        <p className="suave" style={{ marginTop: 0 }}>El último año. Incluye las lluvias, que se cargan por establecimiento.</p>
+        <p className="suave" style={{ marginTop: 0 }}>El último año, con las lluvias.</p>
         {anulada && <AvisoAnulada texto={anulada} />}
         {cargas.length === 0 ? (
           <p className="vacio" style={{ paddingBottom: 0 }}>Este lote todavía no tiene cargas en el último año.</p>
@@ -113,8 +113,9 @@ function GastoDelLote({ id }: { id: string }) {
       ) : (
         <>
           <p className="suave" style={{ marginTop: 0 }}>{ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : ciclo.estado === "abierto" ? ciclo.nombre : "Ciclo en preparación"}</p>
-          <p className="gasto__total" aria-label={`Total gastado: ${formatearImporte(ciclo.total_usd, "USD")}`}>{formatearImporte(ciclo.total_usd, "USD")}</p>
-          {ciclo.total_ha_usd && <p className="gasto__ha">{formatearImporte(ciclo.total_ha_usd, "USD")} por ha</p>}
+          {/* Lo que más se mira es cuánto cuesta cada hectárea: va primero y en grande; el total, abajo y más chico. */}
+          {ciclo.total_ha_usd && <p className="gasto__principal">{formatearImporte(ciclo.total_ha_usd, "USD")} por ha</p>}
+          <p className={ciclo.total_ha_usd ? "gasto__secundario" : "gasto__principal"}>Total: {formatearImporte(ciclo.total_usd, "USD")}</p>
           {ciclo.incompletas > 0 && (
             <p>
               <span className="etiqueta etiqueta--atencion">

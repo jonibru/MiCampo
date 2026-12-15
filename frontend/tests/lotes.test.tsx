@@ -167,8 +167,12 @@ describe("gasto del lote", () => {
     abrir("dueno", "/lotes/lo-1");
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
     // Pulverización 2.700 (servicio 1.440 e insumos 1.260) y un disco sin precio: 2.700 sobre 120 ha.
-    expect(await within(gasto).findByLabelText("Total gastado: US$ 2.700")).toBeInTheDocument();
-    expect(gasto).toHaveTextContent("US$ 22,5 por ha");
+    expect(await within(gasto).findByText("US$ 22,5 por ha")).toBeInTheDocument();
+    expect(within(gasto).getByText("Total: US$ 2.700")).toBeInTheDocument();
+    // Primero lo que cuesta cada hectárea, y el total debajo.
+    expect(within(gasto).getByText("US$ 22,5 por ha").compareDocumentPosition(within(gasto).getByText("Total: US$ 2.700"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(gasto).getByText("US$ 22,5 por ha")).toHaveClass("gasto__principal");
+    expect(within(gasto).getByText("Total: US$ 2.700")).toHaveClass("gasto__secundario");
     expect(gasto).toHaveTextContent("Soja 2026/27");
     expect(gasto).toHaveTextContent("Servicios");
     expect(gasto).toHaveTextContent("US$ 1.440");
@@ -191,14 +195,14 @@ describe("gasto del lote", () => {
     estadoSimulada().labores.find((l) => l.id === "la-1")!.anulada_en = `${HOY}T09:00:00-03:00`;
     abrir("dueno", "/lotes/lo-1");
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
-    expect(await within(gasto).findByLabelText("Total gastado: US$ 0")).toBeInTheDocument();
+    expect(await within(gasto).findByText("Total: US$ 0")).toBeInTheDocument();
   });
 
   it("el desmonte no suma al lote: va aparte", async () => {
     estadoSimulada().desmontes.push(desmonte({ id: "de-1", lote_id: "lo-1", fecha: HOY }));
     abrir("dueno", "/lotes/lo-1");
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
-    expect(await within(gasto).findByLabelText("Total gastado: US$ 2.700")).toBeInTheDocument();
+    expect(await within(gasto).findByText("Total: US$ 2.700")).toBeInTheDocument();
     expect(gasto).toHaveTextContent("Aparte, no suma al lote: desmonte de 5 ha por US$ 10.000");
   });
 
@@ -214,7 +218,7 @@ describe("gasto del lote", () => {
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
     await within(gasto).findByRole("alert");
     await usuario.click(within(gasto).getByRole("button", { name: "Reintentar" }));
-    expect(await within(gasto).findByLabelText("Total gastado: US$ 2.700")).toBeInTheDocument();
+    expect(await within(gasto).findByText("Total: US$ 2.700")).toBeInTheDocument();
   });
 
   it("el encargado sin costos no lo pide: el backend lo rechazaría", async () => {
