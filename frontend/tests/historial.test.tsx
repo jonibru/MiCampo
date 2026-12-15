@@ -60,10 +60,13 @@ describe("lista de cargas", () => {
     expect(await screen.findByText(/^Listo: anulaste los .* mm del /)).toBeInTheDocument();
   });
 
-  it("la fila de una labor dice quién la cargó sin tener que ampliarla (critique F13)", async () => {
-    abrir("dueno", "/historial");
+  it("la fila no dice quién cargó: eso queda solo en el detalle", async () => {
+    const { usuario } = abrir("dueno", "/historial");
     const labor = await screen.findByRole("button", { name: /^Pulverización con mosquito/ });
-    expect(labor).toHaveTextContent("Juan Pérez · por WhatsApp");
+    expect(labor).not.toHaveTextContent("Juan Pérez");
+    await usuario.click(labor);
+    expect(await screen.findByRole("rowheader", { name: "Cargó" })).toHaveTextContent("Cargó");
+    expect(screen.getByRole("rowheader", { name: "Cargó" }).closest("tr")).toHaveTextContent("Juan Pérez · por WhatsApp");
   });
 
   it("sin cargas en los últimos 30 días lo dice", async () => {

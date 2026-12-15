@@ -131,8 +131,8 @@ const quien = (c: { creado_por: { nombre: string | null }; origen: string }) =>
   `${c.creado_por.nombre ?? "otra persona"} · ${c.origen === "bot" ? "por WhatsApp" : "en el panel"}`;
 
 /** Una fila que se amplía al tocarla: el resumen siempre a la vista y el detalle abajo. */
-function Ampliable({ icono, titulo, resumen, segundo, etiqueta, children }: {
-  icono: NombreIcono; titulo: string; resumen: string; segundo?: string; etiqueta: string; children: ReactNode;
+function Ampliable({ icono, titulo, resumen, etiqueta, children }: {
+  icono: NombreIcono; titulo: string; resumen?: string; etiqueta: string; children: ReactNode;
 }) {
   const [abierto, setAbierto] = useState(false);
   const id = useId();
@@ -143,8 +143,7 @@ function Ampliable({ icono, titulo, resumen, segundo, etiqueta, children }: {
         <span className="menu__circulo menu__circulo--claro" data-icono={icono}><Icono nombre={icono} tamano={22} /></span>
         <span className="carga__textos">
           <span className="lista__principal">{titulo}</span>
-          <span className="lista__secundario">{resumen}</span>
-          {segundo && <span className="lista__secundario">{segundo}</span>}
+          {resumen && <span className="lista__secundario">{resumen}</span>}
         </span>
         <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
       </button>
@@ -164,7 +163,6 @@ export function ItemLabor({ labor: l }: { labor: Labor }) {
   const costos = yo.data && puedeVerCostos(yo.data) ? l.costos : undefined;
   return (
     <Ampliable icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre} resumen={`${l.lote.campo} · ${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha`}
-      segundo={quien(l)}
       etiqueta={`${l.tipo.nombre} en ${l.lote.nombre}, ${formatearSinCeros(l.ha)} ha`}>
       <table className="tabla-datos">
         <tbody>
@@ -192,7 +190,7 @@ export function ItemLabor({ labor: l }: { labor: Labor }) {
 export function ItemLluvia({ lluvia: l, alAnular }: { lluvia: Lluvia; alAnular: () => void }) {
   const [anulando, setAnulando] = useState(false);
   return (
-    <Ampliable icono="lluvia" titulo={`Lluvia de ${formatearMm(l.mm)} mm`} resumen={quien(l)} etiqueta={`Lluvia de ${formatearMm(l.mm)} mm`}>
+    <Ampliable icono="lluvia" titulo={`Lluvia de ${formatearMm(l.mm)} mm`} etiqueta={`Lluvia de ${formatearMm(l.mm)} mm`}>
       <table className="tabla-datos">
         <tbody>
           <tr><th scope="row">Milímetros</th><td>{formatearMm(l.mm)} mm</td></tr>
@@ -216,7 +214,7 @@ function ItemGasoil({ gasoil: g, alAnular }: { gasoil: Combustible; alAnular: ()
   const origen = useOrigen();
   const precio = precioDe(g);
   return (
-    <Ampliable icono="gasoil" titulo={`Gasoil · ${litros(g.litros)}`} resumen={quien(g)} etiqueta={`Gasoil, ${litros(g.litros)}`}>
+    <Ampliable icono="gasoil" titulo={`Gasoil · ${litros(g.litros)}`} etiqueta={`Gasoil, ${litros(g.litros)}`}>
       <table className="tabla-datos">
         <tbody>
           <tr><th scope="row">Litros</th><td>{litros(g.litros)}</td></tr>
@@ -246,7 +244,7 @@ export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; al
   const origen = useOrigen();
   const costo = costoDe(d);
   return (
-    <Ampliable icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={`${d.lote.campo} · ${d.lote.nombre}`} segundo={quien(d)}
+    <Ampliable icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={`${d.lote.campo} · ${d.lote.nombre}`}
       etiqueta={`Desmonte de ${ha(d.ha)} en ${d.lote.nombre}`}>
       <table className="tabla-datos">
         <tbody>
