@@ -114,6 +114,13 @@ Tests de cada consulta: permisos por rol, aislamiento entre establecimientos, mi
 
 Las preguntas libres con un agente (comparar campañas, combinar datos) siguen siendo opcionales y no se hacen sin pedido.
 
+**Pedido del 15/12/2026 (correcciones del bot, rama `backend/bot-comprension`).** Cambia tres decisiones de arriba, por pedido explícito:
+- **"Quién cargó qué" (RF-38) ahora también por el bot**, solo para el dueño. El encargado recibe "Quién cargó cada cosa lo ve solo el dueño.".
+- **"La campaña 26/27" sin grano** ya no pregunta el grano: responde el gasto del establecimiento, con cada grano por separado, los lotes en preparación, el gasoil y los desmontes (que acá sí suman, porque es el gasto del establecimiento). Los granos no se mezclan en el costo de una campaña.
+- **Comparar campañas** (un lote, un grano o el establecimiento) ya está, con cálculo fijo: el modelo solo elige qué comparar.
+- Además: costo por ha en cada línea; qué le falta a cada labor con costo incompleto; gasto por período; listas de lotes y de productos; "el lote del molino de la casa"; "en el campo" es todo el establecimiento en el historial; el modelo recibe el contexto (campos, lotes, cultivos y charla reciente); "sisi cargalo" confirma; una carga que llega durante otra confirmación queda en espera; la confirmación de una labor dice de dónde sale el costo; formato de WhatsApp con negritas y un par de emojis.
+- **Para aplicar en la nube:** la migración `20261216120000_bot_respuesta.sql` (suma el paso `respuesta` a `evento_bot`).
+
 ### Panel
 - Seguir mejorando el frontend, con la skill `impeccable`. Las pantallas y los problemas están detallados en el plan de abajo (tareas F1 a F5), además de la pantalla de productos (punto 6 de arriba).
 

@@ -50,14 +50,23 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 - **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
 - **Stock negativo (RB-32):** se informa tal cual ("-10 l") y se avisa que conviene revisarlo.
 - **Gasoil:** "¿Cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?", "en octubre". Suma las cargas del período (sin período, el último año) y lista las 5 más recientes con fecha y litros. El gasto en dólares, solo para quien ve costos (RB-18). No se lleva stock (decisión del 4/12/2026, RN-15): a "¿cuánto gasoil queda?" responde eso y sugiere qué preguntar.
-- **Lotes y campos (historial):** "¿Cuándo arrancó la siembra en el lote 3?" (la primera de esa labor en el ciclo abierto), "¿cuándo se fumigó en La Loma?" (las 3 últimas, con fecha y productos), "¿qué se hizo en el lote 5 este mes?" (labores, desmontes y las lluvias del establecimiento; sin período, los últimos 30 días). Un nombre suelto se busca primero como campo y después como lote. Si el lote es ambiguo, no existe o no se nombra ("este lote"), el bot lista los posibles y da un ejemplo de la consulta completa: no queda esperando respuesta. Sin importes para nadie (los costos son la consulta de gasto).
-- **Gasto por lote y campaña:** "¿Cuánto se va gastando en el lote 3?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto llevo gastado en la campaña de soja 26/27?", "¿cuánto me costó el maíz?". Solo el dueño o el encargado con costos habilitados; si no, responde que no tiene permiso (HU-08).
+- **Lotes y campos (historial):** "¿Cuándo arrancó la siembra en el lote 3?" (la primera de esa labor en el ciclo abierto), "¿cuándo se fumigó en La Loma?" (las 3 últimas, con fecha y productos), "¿qué se hizo en el lote 5 este mes?" (labores, desmontes y las lluvias del establecimiento; sin período, los últimos 30 días). Un nombre suelto se busca primero como campo y después como lote. "El lote del molino de la casa" se entiende como el Lote molino del Campo Casa (sin artículos ni "campo"/"estancia"). "¿Qué se hizo esta semana en el campo?", "en el establecimiento" o sin nombrar un lugar: todo el establecimiento, con el campo de cada lote. Si el lote es ambiguo, no existe o no se nombra ("este lote"), el bot lista los posibles y da un ejemplo de la consulta completa: no queda esperando respuesta. Sin importes para nadie (los costos son la consulta de gasto).
+- **Gasto por lote, campaña, establecimiento y período:** "¿Cuánto se va gastando en el lote 3?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto llevo gastado en la campaña de soja 26/27?", "¿cuánto me costó el maíz?". Solo el dueño o el encargado con costos habilitados; si no, responde que no tiene permiso (HU-08).
   - El gasto es el de producción: servicio e insumos de las labores, con el costo guardado al cargarlas (RN-10), y el embolsado. Las anuladas no cuentan. Da el total, por ha limpia, por labor y cuánto es de insumos y cuánto de servicios.
   - Un lote sin campaña: su ciclo en curso o, si no tiene, el último cerrado. "El año pasado" es la campaña anterior; "este año", la actual (año agrícola de mayo a abril). Un campo: el ciclo de cada lote, con el total solo si todos son del mismo grano y campaña.
-  - Un cultivo sin lote: la campaña de ese grano (sin año, la actual), por lote y en total. "La campaña 26/27" sin grano: pregunta de qué grano, nunca suma granos distintos.
-  - Si hay labores con el costo incompleto, suma lo que tienen y avisa que el total puede ser mayor.
+  - Un cultivo sin lote: la campaña de ese grano (sin año, la actual), por lote y en total.
+  - Sin lote ni cultivo ("costos totales del establecimiento esta campaña", "la campaña 26/27"): el gasto del establecimiento en el año agrícola, con cada grano por separado, los lotes en preparación, el gasoil y los desmontes. Acá el gasoil y los desmontes sí suman, porque es el gasto del establecimiento. El costo por ha es sobre las ha sembradas (pedido del 15/12/2026).
+  - Con un período ("los costos de este mes del lote molino", "¿cuánto gasté en noviembre?"): lo cargado entre esas fechas. De un lote, sus labores (el desmonte aparte); del establecimiento, también el gasoil y los desmontes.
+  - Comparar ("comparame el lote 3 con el año pasado", "¿gasté más que en la 25/26?"): un lote, un grano o el establecimiento, en dos campañas, con la diferencia por ha y por labor. Si no queda claro con qué campaña, lo pide; no adivina.
+  - Cada línea lleva el costo por ha. Si hay labores con el costo incompleto, suma lo que tienen, avisa que el total puede ser mayor y dice qué le falta a cada una ("falta el precio de Randap", "falta el valor de referencia de Disco"), hasta 5.
   - El desmonte es gasto del establecimiento (RN-18): lo menciona aparte ("no suma al lote"). El gasoil y las compras tampoco suman: las compras cuentan cuando el producto se aplica.
   - Lote ambiguo, inexistente o "este lote": igual que en el historial, lista los posibles y da un ejemplo de la consulta completa.
+- **Lista de lotes:** "pasame los lotes con soja", "¿qué lotes están en preparación?", "¿qué lotes no tienen nada?", "los lotes de La Loma". Con su campo, estado y ha; hasta 25.
+- **Lista de productos:** "mandame los productos que tenés", "¿qué herbicidas tengo?". Con su stock, sin precios (la ven dueño y encargado); hasta 20, sin los repuestos.
+- **Quién cargó algo (RF-38):** "¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia de ayer?". Quién, desde dónde (bot o panel) y cuándo; sin período, los últimos 60 días. **Solo el dueño** (pedido del 15/12/2026): al encargado le responde que eso lo ve solo el dueño.
+- **Charla reciente:** el modelo recibe los campos con sus lotes, los cultivos, la fecha y los últimos mensajes de la misma persona (30 minutos, hasta 6), para entender lo que sigue a una pregunta ("¿y en el lote 5?", "el lote molino del campo Casa"). Los números siempre los calcula el sistema (RB-17).
+- **Respuestas durante una confirmación:** "sisi cargalo", "eh, sí, sí, Carlos" o "no no, dejalo" se entienden. Si llega otra carga, queda anotada para después de la que se está confirmando; si llega una consulta, se responde y se recuerda la pregunta pendiente.
+- **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y como mucho dos emojis (✅ lo cargado, uno del tema y ⚠️ en el aviso). El texto que queda en la base es el liso.
 - Cualquier otra consulta (compras, ventas, márgenes) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía
@@ -157,7 +166,22 @@ Automáticos en `backend/tests/bot/test_consulta_gasto.py` (La Loma: Lote 1 con 
 | 4 | "¿Cuánto se gastó en La Loma?" | Cada lote con su ciclo; sin total, porque hay soja y maíz, y un ejemplo para preguntar por campaña |
 | 5 | "¿Cuánto llevo gastado en la campaña de soja 26/27?" | Total de los lotes de soja, por lote y por labor; el maíz no entra |
 | 6 | "¿Cuánto llevo gastado en el maíz?" | La campaña actual de maíz |
-| 7 | "¿Cuánto gasté en la campaña 26/27?" | Pregunta de qué grano y nombra los que hay |
+| 7 | "¿Cuánto gasté en la campaña 26/27?" | El gasto del establecimiento en la 2026/27: cada grano, los desmontes y el gasoil, con el costo por ha sobre las ha sembradas |
+| 8 | "Pasame los costos de noviembre del lote 1" | Lo cargado del 1/11 al 30/11 en el lote, por labor, con lo que le falta a la incompleta |
+| 9 | "Comparame el lote 1 con el año pasado" | Soja 2026/27 contra Soja 2025/26: total, por ha, la diferencia y cada labor por ha |
+| 10 | "Comparame el maíz con el año pasado" sin maíz 2025/26 | "No hay lotes con Maíz 2025/26 para comparar." |
+| 11 | Encargado sin costos: establecimiento, período o comparación | Que no tiene permiso (HU-08) |
+
+Automáticos en `backend/tests/bot/test_consulta_listas.py` y `test_lugares_bot.py`:
+
+| # | Se dice | Resultado esperado |
+|---|---|---|
+| 1 | "Pasame la lista de lotes en preparación" | Los lotes en preparación con su campo y ha, y el total |
+| 2 | "Los lotes con soja" | Solo los que tienen un ciclo de soja abierto |
+| 3 | "Mandame los productos que tenés" | Los productos con su stock, sin precios; el stock negativo marcado para revisar |
+| 4 | "¿Quién cargó la pulverización de hoy del lote frente?" (dueño) | Quién, desde el bot o el panel, y a qué hora |
+| 5 | Lo mismo, el encargado | "Quién cargó cada cosa lo ve solo el dueño." |
+| 6 | "¿Qué se hizo en el lote del molino de la casa?" | El Lote molino del Campo Casa |
 | 8 | "¿Cuánto gasté en el arroz?" | "No conozco el cultivo «arroz»." y la lista |
 | 9 | "¿Cuánto se gastó en este lote?" o lote ambiguo | Pide el lote o la campaña, con ejemplos |
 | 10 | Encargado sin costos | "No tenés permiso para ver costos. Pedile al dueño que te los habilite." |
