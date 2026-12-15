@@ -38,14 +38,12 @@ describe("ver productos", () => {
     expect(within(fila("Glifosato 66%")).queryByText("Stock negativo: revisar")).not.toBeInTheDocument();
   });
 
-  it("el encargado sin costos ve el stock pero ningún precio ni botón para cambiarlo (RB-18)", async () => {
+  it("el encargado sin costos ve el stock y el precio de referencia, pero no lo puede cambiar (HU-08, decisión del 14/12/2026)", async () => {
     abrir("encargado", "/productos");
     await screen.findByText("Glifosato 66%");
     expect(fila("Glifosato 66%")).toHaveTextContent("200 l en stock");
-    expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Precio pendiente")).not.toBeInTheDocument();
+    expect(fila("Glifosato 66%")).toHaveTextContent("US$ 4,2 por litro");
     expect(screen.queryByRole("button", { name: /precio/i })).not.toBeInTheDocument();
-    expect(screen.getByText("Stock de cada producto")).toBeInTheDocument();
   });
 
   it("sin productos explica cómo se agregan", async () => {

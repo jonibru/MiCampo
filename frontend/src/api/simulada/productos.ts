@@ -25,7 +25,7 @@ const normal = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerC
 const CATEGORIAS: CategoriaProducto[] = ["herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "otro"];
 const UNIDADES: UnidadProducto[] = ["l", "kg", "bolsa", "unidad"];
 
-export function aResultado(estado: EstadoSim, u: UsuarioSim, p: ProductoSim | CatalogoSim, propio: boolean): ResultadoProducto {
+export function aResultado(_estado: EstadoSim, _u: UsuarioSim, p: ProductoSim | CatalogoSim, propio: boolean): ResultadoProducto {
   const cultivo = CULTIVOS.find((c) => c.id === p.cultivo_id);
   const r: ResultadoProducto = {
     producto_id: propio ? p.id : null,
@@ -38,10 +38,9 @@ export function aResultado(estado: EstadoSim, u: UsuarioSim, p: ProductoSim | Ca
     kg_por_bolsa: p.kg_por_bolsa,
     semillas_por_bolsa: p.semillas_por_bolsa,
   };
-  if (veCostos(estado, u)) {
-    r.precio_usd = p.precio;
-    r.precio_pendiente = p.precio === null;
-  }
+  // El precio de referencia va para todos (HU-08; decisión del 14/12/2026). Los costos totales siguen ocultos (RB-18).
+  r.precio_usd = p.precio;
+  r.precio_pendiente = p.precio === null;
   return r;
 }
 

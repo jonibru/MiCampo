@@ -9,7 +9,8 @@ import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 
 // Productos (RF-03, RN-30, RN-32; decisión del 13/12/2026): el stock de cada producto y su precio de referencia, que
 // se cambia acá. El stock es la suma de movimientos y puede quedar negativo: se muestra y se marca para revisar. El
-// precio lo ven y lo cambian el dueño y el encargado con costos habilitados (RB-18); el resto ve solo el stock.
+// precio de referencia lo ven todos (HU-08; decisión del 14/12/2026: el encargado ve los precios, no los costos totales)
+// y lo cambian el dueño y el encargado con costos habilitados.
 
 const GRUPO: Record<CategoriaListada, string> = {
   herbicida: "Herbicidas", insecticida: "Insecticidas", fungicida: "Fungicidas", coadyuvante: "Coadyuvantes",
@@ -36,7 +37,7 @@ export function Productos() {
 
   return (
     <>
-      <Encabezado titulo="Productos" detalle={costos ? "Stock y precio de referencia" : "Stock de cada producto"}
+      <Encabezado titulo="Productos" detalle="Stock y precio de referencia"
         volver={{ a: "/configurar", texto: "Configurar" }} />
 
       {consulta.isPending ? (
@@ -54,7 +55,7 @@ export function Productos() {
       ) : (
         <>
           {listo && <Aviso tipo="ok">{listo}</Aviso>}
-          {costos && <p className="nota-fondo">El precio de referencia se usa para costear lo que se carga sin precio. Cambiarlo no toca los costos ya cargados.</p>}
+          <p className="nota-fondo">El precio de referencia se usa para costear lo que se carga sin precio. Cambiarlo no toca los costos ya cargados.</p>
           {agrupar(consulta.data.productos).map(([categoria, lista]) => (
             <section key={categoria} className="hoja" aria-labelledby={`grupo-${categoria}`}>
               <h2 id={`grupo-${categoria}`} className="hoja__titulo">{GRUPO[categoria] ?? categoria}</h2>
@@ -80,9 +81,8 @@ export function Productos() {
 function ItemProducto({ producto: p, costos, alCambiar }: { producto: ProductoConStock; costos: boolean; alCambiar: () => void }) {
   const unidad = ETIQUETA_UNIDAD[p.unidad] ?? p.unidad;
   const bajoCero = negativo(p.stock);
-  // RB-18: además de que el backend no lo manda, se oculta acá por si llegara.
-  const precio = costos && p.precio_usd ? p.precio_usd : null;
-  const pendiente = costos && (p.precio_pendiente || !p.precio_usd);
+  const precio = p.precio_usd ? p.precio_usd : null;
+  const pendiente = p.precio_pendiente || !p.precio_usd;
   return (
     <li className="lista__item producto">
       <div className="producto__textos">

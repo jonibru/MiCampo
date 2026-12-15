@@ -355,13 +355,13 @@ describe("productos nuevos (RF-03, HU-13, RN-30)", () => {
     expect(laborNueva()).toMatchObject({ costos: { costo_incompleto: true } });
   });
 
-  it("el encargado sin costos no ve precios en la búsqueda ni puede ponerlos al crear (RB-18)", async () => {
+  it("el encargado sin costos ve el precio de referencia en la búsqueda pero no puede ponerlo al crear (HU-08, RB-18)", async () => {
     const { usuario } = await abrirFormulario("encargado");
     await llenar(usuario, "La Loma · Lote 1", "Pulverización");
     await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
     await usuario.type(screen.getByLabelText("Buscar producto"), "glifo");
     const resultado = await screen.findByRole("button", { name: /^Glifosato 66%/ });
-    expect(resultado).not.toHaveTextContent("US$");
+    expect(resultado).toHaveTextContent("US$ 4,2");
     await usuario.click(screen.getByRole("button", { name: /No está: agregar/ }));
     expect(screen.queryByLabelText(/Precio en US\$/)).not.toBeInTheDocument();
   });
@@ -415,8 +415,10 @@ describe("permisos en el backend (RB-18)", () => {
     expect(encargado.cuerpo).not.toHaveProperty("costos");
     const listaEnc = await pedir("sim-encargado", "/api/labores");
     expect(JSON.stringify(listaEnc.cuerpo)).not.toMatch(/costo|precio/);
+    // Del producto ve el precio de referencia (HU-08; decisión del 14/12/2026), nunca un costo.
     const buscar = await pedir("sim-encargado", "/api/productos/buscar?texto=glifo");
-    expect(JSON.stringify(buscar.cuerpo)).not.toMatch(/precio/);
+    expect(buscar.cuerpo.resultados[0].precio_usd).toBe("4.2000");
+    expect(JSON.stringify(buscar.cuerpo)).not.toMatch(/costo/);
   });
 
   it("un encargado no anula la labor de otra persona", async () => {
