@@ -51,11 +51,17 @@ AYUDA = ("Mandame un audio o un texto con lo que pasó y lo cargo. Antes de guar
          "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea».\n"
          "- Compras de productos: «compré 200 litros de glifosato a 4,5 dólares».\n"
          "- Gasoil: «trajeron 5000 litros a 2050 pesos el litro».\n"
-         "También te cuento cuánto llovió («¿cuánto llovió este mes?»), cuánto stock tenés de un producto («¿cuánto "
-         "glifosato me queda?»), cuánto gasoil se cargó («¿cuánto gasoil se cargó este año?»), qué repuestos hay de una máquina («¿qué repuestos hay para el John Deere?») y qué se hizo en un lote o un "
-         "campo («¿qué se hizo en el lote 5 este mes?», «¿cuándo arrancó la siembra en el lote 3?», «¿cuándo se fumigó "
-         "en La Loma?») y cuánto se lleva gastado en un lote o una campaña («¿cuánto se va gastando en el lote 3?», "
-         "«¿cuánto llevo gastado en la soja 26/27?»). "
+         "También te cuento:\n"
+         "- Cuánto llovió: «¿cuánto llovió este mes?».\n"
+         "- El stock y los repuestos: «¿cuánto glifosato me queda?», «¿qué repuestos hay para el John Deere?», «pasame "
+         "los productos que tengo».\n"
+         "- Cuánto gasoil se cargó: «¿cuánto gasoil se cargó este año?».\n"
+         "- Qué se hizo en un lote o un campo: «¿qué se hizo en el lote 5 este mes?», «¿cuándo arrancó la siembra en "
+         "el lote 3?», «¿cuándo se fumigó en La Loma?».\n"
+         "- Tus lotes: «pasame los lotes con soja», «¿qué lotes están en preparación?».\n"
+         "- Cuánto se lleva gastado en un lote, una campaña o el establecimiento: «¿cuánto se va gastando en el lote "
+         "3?», «¿cuánto llevo gastado en la soja 26/27?», «costos de este mes», «comparame con el año pasado».\n"
+         "- Quién cargó algo: «¿quién cargó la pulverización de hoy del lote frente?».\n"
          "Para anular lo último que cargaste: «deshacer».")
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",

@@ -3,6 +3,7 @@
 - Cada webhook se verifica con la firma X-Hub-Signature-256 (HMAC-SHA256 del cuerpo con el secreto de la app).
 - Del webhook se toman solo los mensajes; los avisos de entrega y lectura se ignoran.
 - Las respuestas de los botones llegan como texto (el título del botón), igual que si la persona lo escribiera.
+- Al mandar, el texto liso del bot se pasa a formato de WhatsApp (micampo.bot.formato).
 """
 import hashlib
 import hmac
@@ -13,6 +14,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, MensajeEntrante, Opcion
+from micampo.bot.formato import formatear
 
 log = logging.getLogger(__name__)
 
@@ -141,13 +143,13 @@ class CanalWhatsApp:
 
     def enviar_texto(self, telefono: str, texto: str) -> None:
         self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "text",
-                    "text": {"body": texto[:4096]}})
+                    "text": {"body": formatear(texto)[:4096]}})
 
     def enviar_opciones(self, telefono: str, texto: str, opciones: list[Opcion]) -> None:
         # WhatsApp admite hasta 3 botones, de hasta 20 caracteres, y un cuerpo de hasta 1024.
         botones = [{"type": "reply", "reply": {"id": o.id, "title": o.titulo[:20]}} for o in opciones[:3]]
         self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "interactive",
-                    "interactive": {"type": "button", "body": {"text": texto[:1024]}, "action": {"buttons": botones}}})
+                    "interactive": {"type": "button", "body": {"text": formatear(texto)[:1024]}, "action": {"buttons": botones}}})
 
     def descargar_media(self, media_id: str) -> tuple[bytes, str]:
         cabeceras = {"Authorization": f"Bearer {self._token}"}
