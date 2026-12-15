@@ -193,11 +193,13 @@ export function ItemLluvia({ lluvia: l, alAnular }: { lluvia: Lluvia; alAnular: 
   const [anulando, setAnulando] = useState(false);
   return (
     <Ampliable icono="lluvia" titulo={`Lluvia de ${formatearMm(l.mm)} mm`} resumen={quien(l)} etiqueta={`Lluvia de ${formatearMm(l.mm)} mm`}>
-      <dl className="datos">
-        <dt>Milímetros</dt><dd>{formatearMm(l.mm)} mm</dd>
-        <dt>Cargó</dt><dd>{quien(l)}</dd>
-        <dt>Cuándo</dt><dd>{momento(l.creado_en)}</dd>
-      </dl>
+      <table className="tabla-datos">
+        <tbody>
+          <tr><th scope="row">Milímetros</th><td>{formatearMm(l.mm)} mm</td></tr>
+          <tr><th scope="row">Cargó</th><td>{quien(l)}</td></tr>
+          <tr><th scope="row">Cuándo</th><td>{momento(l.creado_en)}</td></tr>
+        </tbody>
+      </table>
       {l.puede_anular && (
         <button type="button" className="boton boton--chico boton--peligro" style={{ marginTop: "0.75rem" }} onClick={() => setAnulando(true)}>
           Anular esta lluvia
@@ -215,14 +217,16 @@ function ItemGasoil({ gasoil: g, alAnular }: { gasoil: Combustible; alAnular: ()
   const precio = precioDe(g);
   return (
     <Ampliable icono="gasoil" titulo={`Gasoil · ${litros(g.litros)}`} resumen={quien(g)} etiqueta={`Gasoil, ${litros(g.litros)}`}>
-      <dl className="datos">
-        <dt>Litros</dt><dd>{litros(g.litros)}</dd>
-        {g.moneda && g.precio_litro && <><dt>Precio por litro</dt><dd>{formatearImporte(g.precio_litro, g.moneda)}</dd></>}
-        {g.moneda && g.importe_total && <><dt>Total</dt><dd>{formatearImporte(g.importe_total, g.moneda)}</dd></>}
-        {g.total_usd && g.moneda === "ARS" && <><dt>Total en dólares</dt><dd>US$ {formatearSinCeros(g.total_usd)}</dd></>}
-        <dt>Cargó</dt><dd>{quien(g)}</dd>
-        <dt>Cuándo</dt><dd>{momento(g.creado_en)}</dd>
-      </dl>
+      <table className="tabla-datos">
+        <tbody>
+          <tr><th scope="row">Litros</th><td>{litros(g.litros)}</td></tr>
+          {g.moneda && g.precio_litro && <tr><th scope="row">Precio por litro</th><td>{formatearImporte(g.precio_litro, g.moneda)}</td></tr>}
+          {g.moneda && g.importe_total && <tr><th scope="row">Total</th><td>{formatearImporte(g.importe_total, g.moneda)}</td></tr>}
+          {g.total_usd && g.moneda === "ARS" && <tr><th scope="row">Total en dólares</th><td>US$ {formatearSinCeros(g.total_usd)}</td></tr>}
+          <tr><th scope="row">Cargó</th><td>{quien(g)}</td></tr>
+          <tr><th scope="row">Cuándo</th><td>{momento(g.creado_en)}</td></tr>
+        </tbody>
+      </table>
       {precio === null ? null : <p className="suave" style={{ marginBottom: 0 }}>El gasoil es un costo del establecimiento: no se descuenta del stock.</p>}
       <div className="botones" style={{ marginTop: "0.75rem" }}>
         <Link className="boton boton--chico" to="/gasoil" state={origen()}>Ver todo el gasoil</Link>
@@ -244,13 +248,15 @@ export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; al
   return (
     <Ampliable icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={`${d.lote.campo} · ${d.lote.nombre}`} segundo={quien(d)}
       etiqueta={`Desmonte de ${ha(d.ha)} en ${d.lote.nombre}`}>
-      <dl className="datos">
-        <dt>Lote</dt><dd>{d.lote.campo} · {d.lote.nombre}</dd>
-        <dt>Hectáreas</dt><dd>{ha(d.ha)}</dd>
-        {costo && <><dt>Costo</dt><dd>{costo}</dd></>}
-        <dt>Cargó</dt><dd>{quien(d)}</dd>
-        <dt>Cuándo</dt><dd>{momento(d.creado_en)}</dd>
-      </dl>
+      <table className="tabla-datos">
+        <tbody>
+          <tr><th scope="row">Lote</th><td>{d.lote.campo} · {d.lote.nombre}</td></tr>
+          <tr><th scope="row">Hectáreas</th><td>{ha(d.ha)}</td></tr>
+          {costo && <tr><th scope="row">Costo</th><td>{costo}</td></tr>}
+          <tr><th scope="row">Cargó</th><td>{quien(d)}</td></tr>
+          <tr><th scope="row">Cuándo</th><td>{momento(d.creado_en)}</td></tr>
+        </tbody>
+      </table>
       {costo && <p className="suave" style={{ marginBottom: 0 }}>El costo va al establecimiento, no al lote.</p>}
       <div className="botones" style={{ marginTop: "0.75rem" }}>
         <Link className="boton boton--chico" to="/desmontes" state={origen()}>Ver los desmontes</Link>

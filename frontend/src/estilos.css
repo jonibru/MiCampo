@@ -453,12 +453,12 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* "Para revisar": una caja casi cuadrada con solo el título; el detalle se abre en una pestaña flotante */
 .inicio__revisar-caja {
   width: 100%; min-height: var(--toque); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  margin-bottom: var(--espacio); padding: 0 var(--espacio); border: 2px solid var(--amarillo); border-radius: 0.25rem;
+  margin-bottom: 1.5rem; padding: 0 var(--espacio); border: 2px solid var(--amarillo); border-radius: 0.25rem;
   background: var(--amarillo-claro); color: var(--texto); font: inherit; font-size: var(--letra); cursor: pointer; text-align: left;
 }
 .inicio__revisar-caja:active { background: var(--amarillo); }
 .inicio__total { margin: 0 0 0.5rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 600; }
-.inicio__revisar { list-style: none; margin: 0.25rem 0 var(--espacio); padding: 0; }
+.inicio__revisar { list-style: none; margin: 0.25rem 0 1.5rem; padding: 0; }
 .inicio__revisar a { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--toque); color: inherit; font-weight: 700; text-decoration: none; }
 .inicio__revisar li + li { border-top: 1px solid var(--borde); }
 .inicio__revisar svg { flex: none; color: var(--texto-suave); }
