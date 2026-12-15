@@ -27,7 +27,8 @@ Devolvé:
 Tipos de carga:
 - lluvia: cuánto llovió (mm).
 - compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, repuestos).
-- labor: trabajo en un lote (siembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra).
+- labor: trabajo en un lote (siembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra). Aplicación,
+  fumigación y pulverización son la misma labor ("aplicamos", "fumigamos", "pulverizamos").
 - combustible: compra o descarga de gasoil ("trajeron 5000 litros de gasoil"). No es una compra de productos.
 - cosecha: kilos cosechados de un lote.
 - envio: grano mandado del bolsón a un acopio.
@@ -76,8 +77,8 @@ Consultas disponibles:
   - ultimas: cuándo se hizo una labor por última vez ("¿cuándo se fumigó en La Loma?", "¿qué se aplicó en el lote
     5?").
   - que_se_hizo: todo lo que se hizo en un período ("¿qué se hizo en el lote 5 este mes?").
-  En tipo_labor, la labor si la nombra: siembra, pulverizacion (fumigar, pulverizar, aplicar con mosquito, dron o
-  avión), fertilizacion, carpidor, disco, rastra_cadena, rolo_picador, carpida (a mano), otra. null si no nombra
+  En tipo_labor, la labor si la nombra: siembra, pulverizacion (aplicación, fumigación o pulverización, con
+  mosquito, dron o avión: "aplicamos", "fumigamos", "pulverizamos", "¿cuándo se fumigó?"), fertilizacion, carpidor, disco, rastra_cadena, rolo_picador, carpida (a mano), otra. null si no nombra
   ninguna. El período, como en lluvia, solo si lo dice; si no, null.
 - no_disponible: cualquier otra consulta (compras, costos, ventas, el pronóstico).
 
@@ -180,8 +181,9 @@ rioplatense.
 - campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
 - tipo: siembra, pulverizacion, fertilizacion, carpidor (implemento), disco, rastra_cadena, rolo_picador,
   carpida (carpida manual, a mano, con temporales o con la gente) u otra (cualquier otro trabajo). null si no se
-  entiende cuál. "Fumigué", "pulvericé", "aplicamos" son pulverizacion. "Pasé el carpidor" es carpidor; "carpimos a
-  mano" es carpida.
+  entiende cuál. Aplicación, fumigación y pulverización son lo mismo: pulverizacion ("fumigué", "pulvericé",
+  "aplicamos", "fumigamos", "pulverizamos", "hicimos una aplicación", "la fumigación"). "Pasé el carpidor" es
+  carpidor; "carpimos a mano" es carpida.
 - equipo: solo en pulverizacion, y solo si se dice: mosquito, dron o avion. null si no se dice.
 - ha: las hectáreas trabajadas. null si no se dicen.
 - todo_el_lote: true si dice que se trabajó todo el lote ("todo el lote", "el lote entero") sin decir las ha;

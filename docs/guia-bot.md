@@ -2,7 +2,7 @@
 
 Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al final está el registro de lo que falló y en qué quedó.
 
-Última actualización: 15/12/2026 (consultas por lote).
+Última actualización: 16/12/2026 (aplicación y fumigación como sinónimos de pulverización).
 
 ## Cómo se usa
 
@@ -28,7 +28,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 | Compra de productos | "Compré 200 litros de glifosato 66 a 4,5 dólares el litro en la cooperativa" | cantidad y unidad, producto si hay varios parecidos |
 | Gasoil | "Trajeron 5000 litros de gasoil a 2050 pesos el litro" | litros; el precio, solo si nunca se cargó gasoil |
 
-**Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano (con temporales: personas, días y pago por día) y "otra" (con descripción).
+**Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano (con temporales: personas, días y pago por día) y "otra" (con descripción).
 
 **Productos:**
 - Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno.
