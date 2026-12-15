@@ -201,11 +201,11 @@ Si la descarga falla, o la fuente trae una cotización de hace más de 10 días,
 
 ## Backend despierto en Render (piloto)
 
-Render, en el plan free, apaga el servicio a los 15 minutos sin tráfico, y al despertar tarda unos 20 a 40 segundos (el panel demora en abrir y el bot en dar la primera respuesta). Para evitarlo, la base le pide `/salud` cada 10 minutos con **pg_cron**: el trabajo `mantener-despierto` (`*/10 * * * *`) llama a `app.despertar_backend('https://micampo-backend.onrender.com/salud')`, que hace el pedido con la misma extensión `http` del tipo de cambio. Se programa en la migración `20261215120000_mantener_despierto_backend.sql`, solo en la base donde está pg_cron.
+Render, en el plan free, apaga el servicio a los 15 minutos sin tráfico, y al despertar tarda unos 20 a 40 segundos (el panel demora en abrir y el bot en dar la primera respuesta). Para evitarlo, la base le pide `/salud` cada 10 minutos de 7 a 0 h de Argentina con **pg_cron**: el trabajo `mantener-despierto` (`*/10 0-2,10-23 * * *`, en UTC: de 7:00 a 23:50 de Argentina) llama a `app.despertar_backend('https://micampo-backend.onrender.com/salud')`, que hace el pedido con la misma extensión `http` del tipo de cambio. Se programa en la migración `20261215120000_mantener_despierto_backend.sql`, solo en la base donde está pg_cron.
 
 Si el backend no responde (caído, tiempo agotado, un 503), no es un error: la función devuelve el motivo como texto (se ve al correrla a mano; pg_cron no lo guarda) y la corrida queda como `succeeded`. Solo falla si la URL está mal escrita. Cada trabajo de pg_cron corre en su propia conexión, así que no afecta al tipo de cambio.
 
-Ojo con las horas del plan free: Render da 750 horas por mes para todos los servicios web gratuitos de la cuenta, y uno despierto todo el mes usa hasta 744. Con un segundo servicio web gratuito no alcanzan.
+De noche se deja dormir: el primero que use el panel o el bot después de las 0 h espera el arranque (20 a 40 s). Es por las horas del plan free: Render da 750 horas por mes, sumando todos los servicios web gratuitos de la cuenta, y cuenta las horas que el servicio está prendido, no cuántas personas lo usan. Despierto de 7 a 0 h son unas 17 horas por día, unas 530 por mes; cada uso de noche lo prende al menos 15 minutos más, así que sobra margen. Despierto todo el día serían 744 y no quedaría lugar para otro servicio web gratuito.
 
 En el editor SQL de Supabase:
 
@@ -213,7 +213,7 @@ En el editor SQL de Supabase:
 select app.despertar_backend('https://micampo-backend.onrender.com/salud');   -- probarlo a mano: dice qué respondió
 
 -- Cambiar la URL: programarlo de nuevo con el mismo nombre (reemplaza al anterior)
-select cron.schedule('mantener-despierto', '*/10 * * * *',
+select cron.schedule('mantener-despierto', '*/10 0-2,10-23 * * *',
                      $$select app.despertar_backend('https://otra-url/salud')$$);
 
 -- Apagarlo (al pasar a Fly.io, que no duerme el servicio)
