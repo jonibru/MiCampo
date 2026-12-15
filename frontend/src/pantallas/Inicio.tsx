@@ -148,7 +148,7 @@ function ParaRevisar({ negativos, sinPrecio, incompletos }: { negativos: number;
       {abierto && (
         <Dialogo titulo="Para revisar" alCerrar={() => setAbierto(false)}>
           <ul className="inicio__revisar">
-            {cosas.map((c) => <li key={c.texto}><Link to={c.a} state={origen()}>{c.texto}</Link></li>)}
+            {cosas.map((c) => <li key={c.texto}><Link to={c.a} state={origen()}><span>{c.texto}</span><Icono nombre="seguir" tamano={22} /></Link></li>)}
           </ul>
           <button type="button" className="boton boton--principal" onClick={() => setAbierto(false)}>Volver</button>
         </Dialogo>

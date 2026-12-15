@@ -12,8 +12,7 @@ describe("ver valores", () => {
     abrir("dueno", "/valores");
     expect(await screen.findByLabelText("Siembra")).toHaveValue("45");
     expect(screen.getByLabelText("Fertilización")).toHaveValue("15,5");
-    expect(screen.getByLabelText("Pago por día de temporales")).toHaveValue("30000");
-    expect(screen.getByLabelText("Pago por día de temporales")).toHaveAccessibleDescription(/^Pesos por día y por persona/);
+    expect(screen.queryByLabelText(/temporales/i)).not.toBeInTheDocument(); // se sacó del panel (16/12/2026)
     expect(screen.queryByLabelText(/hora/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Pulverización con dron")).toHaveValue("");
     expect(screen.getByLabelText("Pulverización con dron")).toHaveAttribute("placeholder", "Sin cargar");
@@ -71,7 +70,7 @@ describe("cambiar valores", () => {
     const siembra = await screen.findByLabelText("Siembra");
     await usuario.clear(siembra);
     await usuario.type(siembra, "50");
-    const pago = screen.getByLabelText("Pago por día de temporales");
+    const pago = screen.getByLabelText("Fertilización");
     await usuario.clear(pago);
     await usuario.type(pago, "-5");
     await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
@@ -93,35 +92,7 @@ describe("cambiar valores", () => {
   });
 });
 
-describe("pago por día de temporales (RN-17, decisión del 4/12/2026)", () => {
-  it("en pesos, con lo que se usa en US$; el encargado solo lo ve", async () => {
-    abrir("encargado", "/valores");
-    expect(await screen.findByText("Pago por día de temporales")).toBeInTheDocument();
-    expect(screen.getByText(/Pesos por día y por persona/)).toHaveTextContent("se usa US$ 30 (dólar a $ 1.000 al cargarlo)");
-    expect(screen.queryByRole("group", { name: "Moneda del pago por día" })).not.toBeInTheDocument();
-  });
-
-  it("va solo en pesos: lo pasa a US$ con el tipo de cambio actual y no lo pide (decisión del 4/12/2026)", async () => {
-    const { usuario } = abrir("dueno", "/valores");
-    const pago = await screen.findByLabelText("Pago por día de temporales");
-    expect(pago).toHaveValue("30000");
-    expect(screen.queryByRole("group", { name: /moneda/i })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/tipo de cambio|pesos por us\$/i)).not.toBeInTheDocument();
-    await usuario.clear(pago);
-    await usuario.type(pago, "36000");
-    await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    await screen.findByText("Listo: los valores nuevos rigen desde hoy.");
-    expect(estadoSimulada().valores.pago_dia_temporal).toMatchObject({
-      valor: "36.0000", original: { valor: "36000.0000", moneda: "ARS", tipo_cambio: "1000.0000" },
-    });
-  });
-
-  it("un pago que había quedado en US$ no se muestra como pesos: figura sin cargar", async () => {
-    estadoSimulada().valores.pago_dia_temporal = { valor: "25.0000", vigente_desde: "2026-11-24", original: { valor: "25.0000", moneda: "USD", tipo_cambio: null } };
-    abrir("dueno", "/valores");
-    expect(await screen.findByLabelText("Pago por día de temporales")).toHaveValue("");
-  });
-
+describe("API simulada de valores: el pago por día de temporales sigue en el backend (RN-17), pero ya no está en el panel", () => {
   it("la API rechaza moneda en un servicio y una moneda que no existe", async () => {
     const pedir = (valores: unknown) => fetch("http://localhost/api/valores-referencia", {
       method: "POST", headers: { Authorization: "Bearer sim-dueno", "Content-Type": "application/json" }, body: JSON.stringify({ valores }),

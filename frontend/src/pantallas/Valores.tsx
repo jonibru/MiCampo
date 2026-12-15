@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ErrorApi } from "../api/cliente";
-import type { CambioValor, ValorPagoDia, ValorReferencia } from "../api/tipos";
+import type { CambioValor, ValorReferencia } from "../api/tipos";
 import { useGuardarValores, useValores } from "../api/valores";
 import { useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
@@ -8,9 +8,9 @@ import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 
-// Valores de referencia (RF-37, RN-29): lo que se usa solo al costear. Los servicios van en US$; el pago por día de
-// los temporales, solo en pesos (decisión del 4/12/2026), y la base lo pasa a US$ al guardarlo con el tipo de cambio
-// actual, que nunca se pide (RN-01, RN-16). Los ve cualquiera; los cambia el dueño, y un cambio crea un valor nuevo que rige
+// Valores de referencia (RF-37, RN-29): lo que se usa solo al costear; los servicios van en US$ por ha. El pago por día
+// de los temporales se sacó del panel (16/12/2026): se estudia trabajar solo con la carpida manual y su costo, sin
+// modelar a los temporales (docs/tareas-piloto.md). Los ve cualquiera; los cambia el dueño, y un cambio crea un valor nuevo que rige
 // desde hoy (no se pisa el anterior).
 
 interface Fila {
@@ -18,8 +18,6 @@ interface Fila {
   etiqueta: string;
   unidad: string;
   actual: ValorReferencia;
-  /** Solo el pago por día de temporales, que va en pesos. */
-  pagoDia?: ValorPagoDia;
   cambio: (valor: string) => CambioValor;
 }
 
@@ -67,15 +65,8 @@ export function Valores() {
       actual: s,
       cambio: (valor) => ({ concepto: s.tipo_labor.codigo.startsWith("pulverizacion") ? "pulverizacion" : "servicio_labor", tipo_labor: s.tipo_labor.codigo, valor }),
     })),
-    {
-      clave: "pago_dia_temporal", etiqueta: "Pago por día de temporales", actual: v.pago_dia_temporal, pagoDia: v.pago_dia_temporal,
-      unidad: "Pesos por día y por persona",
-      cambio: (valor) => ({ concepto: "pago_dia_temporal", valor, moneda: "ARS" }),
-    },
   ];
-  // Un pago por día que quedó en US$ (de antes de la decisión) no se muestra como si fuera en pesos: hay que cargarlo.
-  const enOtraMoneda = (f: Fila) => !!f.pagoDia && f.pagoDia.moneda !== null && f.pagoDia.moneda !== "ARS";
-  const vigente = (f: Fila) => (enOtraMoneda(f) ? null : f.actual.valor);
+  const vigente = (f: Fila) => f.actual.valor;
 
   const texto = (f: Fila) => escritos[f.clave] ?? (vigente(f) === null ? "" : paraEditar(vigente(f)!));
 
@@ -127,12 +118,9 @@ export function Valores() {
     <>
       <Encabezado titulo="Valores de referencia" volver={{ a: "/mas", texto: "Más" }} />
       <form onSubmit={enviar} noValidate aria-label="Valores de referencia">
-        {[{ titulo: "Servicios", filas: filas.filter((f) => !f.pagoDia), intro: true }, { titulo: "Temporales", filas: filas.filter((f) => f.pagoDia), intro: false }]
-          .filter((g) => g.filas.length > 0).map((g) => (
-          <section key={g.titulo} className="hoja" aria-label={g.titulo}>
-            <h2 className="hoja__titulo">{g.titulo}</h2>
-            {g.intro && <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>}
-            {g.filas.map((f) => {
+        <section className="hoja" aria-label="Servicios">
+            <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
+            {filas.map((f) => {
               const id = `valor-${f.clave.replace(/\W+/g, "-")}`;
               const error = errores[f.clave];
               return (
@@ -147,15 +135,12 @@ export function Valores() {
                   <span id={`${id}-ayuda`} className="suave">
                     {f.unidad}
                     {f.actual.vigente_desde && ` · desde el ${fechaCorta(f.actual.vigente_desde)}`}
-                    {f.pagoDia?.moneda === "ARS" && f.pagoDia.valor_usd !== null && f.pagoDia.tipo_cambio !== null &&
-                      ` · se usa US$ ${formatearSinCeros(f.pagoDia.valor_usd)} (dólar a $ ${formatearSinCeros(f.pagoDia.tipo_cambio)} al cargarlo)`}
                   </span>
                   {error && <span id={`${id}-error`} className="campo__error">{error}</span>}
                 </div>
               );
             })}
-          </section>
-        ))}
+        </section>
         <section className="hoja">
         {/* El resultado va junto al botón: el formulario es largo y arriba no se vería (critique del 14/12/2026, F2). */}
         {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}

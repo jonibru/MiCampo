@@ -1,5 +1,5 @@
 // Inicio: título "{establecimiento} HOY", "Composición" y "Para revisar" que abre una pestaña flotante; Valores con
-// Temporales en su propia hoja; el calendario de lluvias del Historial lleva solo el título.
+// sin Temporales en Valores; el calendario de lluvias del Historial lleva solo el título.
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { abrir } from "./abrir";
@@ -25,14 +25,32 @@ describe("Inicio", () => {
   });
 });
 
+describe("detalles", () => {
+  it("el detalle de una labor en el Historial es una tabla: nombre y valor en el mismo renglón", async () => {
+    const { usuario } = abrir("dueno", "/historial");
+    await usuario.click(await screen.findByRole("button", { name: /^Pulverización con mosquito en Lote 1/ }));
+    const tabla = await screen.findByRole("table");
+    const fila = (nombre: string) => within(tabla).getByRole("rowheader", { name: nombre }).closest("tr")!;
+    expect(fila("Lote")).toHaveTextContent("La Loma · Lote 1");
+    expect(fila("Hectáreas")).toHaveTextContent("120 ha");
+    expect(fila("Glifosato 66%")).toHaveTextContent("300 l");
+    expect(fila("Cuándo")).toBeInTheDocument();
+  });
+
+  it("cada ítem de Para revisar lleva una flecha que indica que se toca para ir al detalle", async () => {
+    const { usuario } = abrir("dueno", "/inicio");
+    await usuario.click(await screen.findByRole("button", { name: "Para revisar" }));
+    const enlace = within(screen.getByRole("dialog")).getByRole("link", { name: /producto sin precio/ });
+    expect(enlace.querySelector("svg")).not.toBeNull();
+  });
+});
+
 describe("Valores de referencia", () => {
-  it("Temporales va en su propia hoja, aparte de Servicios", async () => {
+  it("no tiene la sección de Temporales: solo los servicios", async () => {
     abrir("dueno", "/valores");
-    const temporales = await screen.findByRole("region", { name: "Temporales" });
-    const servicios = screen.getByRole("region", { name: "Servicios" });
-    expect(temporales).not.toBe(servicios);
-    expect(within(temporales).getByLabelText(/Pago por día/)).toBeInTheDocument();
-    expect(within(servicios).queryByLabelText(/Pago por día/)).not.toBeInTheDocument();
+    await screen.findByRole("region", { name: "Servicios" });
+    expect(screen.queryByRole("region", { name: "Temporales" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/temporales/i)).not.toBeInTheDocument();
   });
 });
 

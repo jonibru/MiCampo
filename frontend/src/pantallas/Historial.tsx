@@ -1,4 +1,4 @@
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useLabores } from "../api/labores";
 import { useAnularCombustible, useCombustible } from "../api/combustible";
@@ -166,20 +166,20 @@ export function ItemLabor({ labor: l }: { labor: Labor }) {
     <Ampliable icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre} resumen={`${l.lote.campo} · ${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha`}
       segundo={quien(l)}
       etiqueta={`${l.tipo.nombre} en ${l.lote.nombre}, ${formatearSinCeros(l.ha)} ha`}>
-      <dl className="datos">
-        <dt>Lote</dt><dd>{l.lote.campo} · {l.lote.nombre}</dd>
-        <dt>Hectáreas</dt><dd>{formatearSinCeros(l.ha)} ha</dd>
-        {l.insumos.map((i) => (
-          <Fragment key={i.producto.id}>
-            <dt>{i.producto.nombre}</dt><dd>{formatearSinCeros(i.cantidad_producto)} {ETIQUETA_UNIDAD[i.producto.unidad]}</dd>
-          </Fragment>
-        ))}
-        {costos && !(costos.costo_incompleto && Number(costos.costo_total_usd) === 0) && (
-          <><dt>Costo</dt><dd>US$ {formatearSinCeros(costos.costo_total_usd)} · US$ {formatearSinCeros(costos.costo_total_ha_usd)} por ha</dd></>
-        )}
-        <dt>Cargó</dt><dd>{quien(l)}</dd>
-        <dt>Cuándo</dt><dd>{momento(l.creado_en)}</dd>
-      </dl>
+      <table className="tabla-datos">
+        <tbody>
+          <tr><th scope="row">Lote</th><td>{l.lote.campo} · {l.lote.nombre}</td></tr>
+          <tr><th scope="row">Hectáreas</th><td>{formatearSinCeros(l.ha)} ha</td></tr>
+          {l.insumos.map((i) => (
+            <tr key={i.producto.id}><th scope="row">{i.producto.nombre}</th><td>{formatearSinCeros(i.cantidad_producto)} {ETIQUETA_UNIDAD[i.producto.unidad]}</td></tr>
+          ))}
+          {costos && !(costos.costo_incompleto && Number(costos.costo_total_usd) === 0) && (
+            <tr><th scope="row">Costo</th><td>US$ {formatearSinCeros(costos.costo_total_usd)} · US$ {formatearSinCeros(costos.costo_total_ha_usd)} por ha</td></tr>
+          )}
+          <tr><th scope="row">Cargó</th><td>{quien(l)}</td></tr>
+          <tr><th scope="row">Cuándo</th><td>{momento(l.creado_en)}</td></tr>
+        </tbody>
+      </table>
       {l.descripcion && <p className="suave">{l.descripcion}</p>}
       {costos?.costo_incompleto && <p><span className="etiqueta etiqueta--atencion">Costo incompleto</span></p>}
       <Link className="boton boton--chico" to={`/labores/${l.id}`} state={origen()} style={{ marginTop: "0.75rem" }}>

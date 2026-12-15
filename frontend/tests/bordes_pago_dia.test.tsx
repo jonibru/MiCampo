@@ -205,31 +205,10 @@ describe("el panel nunca manda tipo de cambio", () => {
     expect(posts.at(-1)!.cuerpo).toMatchObject({ temporales: { personas: 3, dias: "1.5", pago_dia: "25000.5", moneda: "ARS" }, costo_real: null });
   });
 
-  it("valores: el pago por día en pesos se manda sin tipo de cambio", async () => {
-    const cuerpos = espiar();
-    const { usuario } = abrir("dueno", "/valores");
-    const pago = await screen.findByLabelText("Pago por día de temporales");
-    await usuario.clear(pago);
-    await usuario.type(pago, "45000");
-    await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    await screen.findByText("Listo: los valores nuevos rigen desde hoy.");
-    const post = cuerpos.find((c) => c.ruta === "/api/valores-referencia")!;
-    expect(post.cuerpo).toEqual({ valores: [{ concepto: "pago_dia_temporal", valor: "45000", moneda: "ARS" }] });
-  });
-
-  it("valores: escribir '30.000' (miles con punto) en el pago en pesos se frena, no se guarda 30", async () => {
-    const { usuario } = abrir("dueno", "/valores");
-    const pago = await screen.findByLabelText("Pago por día de temporales");
-    await usuario.clear(pago);
-    await usuario.type(pago, "45.000");
-    await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(await screen.findByText(/¿45\.000 son miles\?/)).toBeInTheDocument();
-    expect(estadoSimulada().valores.pago_dia_temporal.valor).toBe("30.0000");
-  });
-
-  it("Valores no ofrece moneda para el pago por día: va en pesos", async () => {
+  it("Valores ya no muestra el pago por día de temporales ni moneda alguna (se sacó del panel el 16/12/2026)", async () => {
     abrir("dueno", "/valores");
-    expect(await screen.findByLabelText("Pago por día de temporales")).toHaveAccessibleDescription(/^Pesos por día y por persona/);
+    await screen.findByLabelText("Siembra");
+    expect(screen.queryByLabelText(/temporales/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /moneda/i })).not.toBeInTheDocument();
   });
 });
