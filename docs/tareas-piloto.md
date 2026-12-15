@@ -157,7 +157,11 @@ Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y 
 
 Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube con su cuenta de acceso (RF-23).
 
+## Limitaciones conocidas
+- **Equipo propio en la pulverización (RN-11):** si la pulverización es con dron o avión y el establecimiento no los tiene cargados como propios, el backend la rechaza con "El establecimiento no tiene dron propio: ¿la pulverización fue contratada?". Es una limitación porque quien tiene dron y no lo cargó queda castigado. El panel (y su API simulada) ya no hace ese chequeo desde el 15/12, pero con el backend real el error sigue y el panel ya no ofrece el botón "Fue contratada".
+
 ## Futuras implementaciones
+- **Sacar el chequeo del equipo propio** (decidido el 15/12): migración que lo quite de `20261125160000_labores.sql`, cambios en `backend/micampo/operaciones/labores.py` y en el bot, tests, y actualizar RN-11 en el Documento de Diseño. Hasta entonces, la limitación de arriba sigue vigente.
 - Foto de perfil del establecimiento.
 
 ## Para después (decidido el 12/12)
