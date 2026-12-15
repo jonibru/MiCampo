@@ -1,47 +1,154 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useYo } from "../sesion";
-import { Encabezado } from "../ui/comunes";
+import { useCampos } from "../api/campos";
+import { useLabores } from "../api/labores";
+import { useLluvias } from "../api/lluvias";
+import { useProductos } from "../api/productos";
+import { puedeVerCostos, useYo } from "../sesion";
+import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { Icono } from "../ui/iconos";
+import { surcoDe, type Surco } from "../ui/surco";
 import { useOrigen } from "../ui/volver";
+import { fechaRelativa, limitesDelMes, mesDe, nombreMes, sumarMeses } from "../util/fechas";
+import { formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
+import { useHoy } from "./Lluvias";
 
-/**
- * PROVISORIO hasta la tarea 5 del rediseño: Inicio (RF-43) todavía no tiene su API. Mientras tanto lleva a las listas
- * que ya existen, para no perder ninguna función.
- */
-function Accesos() {
+// Inicio (RF-43; docs/prototipos/prototipos-panel): el campo de un vistazo, con las ha por cultivo, lo que hay que
+// revisar, la lluvia de los últimos meses y lo último cargado. Las barras salen con CSS, sin librerías.
+
+const MESES = 4;
+
+export function Inicio() {
+  const yo = useYo();
+  const [hoyAr] = useHoy();
   const origen = useOrigen();
+  const meses = Array.from({ length: MESES }, (_, i) => sumarMeses(mesDe(hoyAr), i - (MESES - 1)));
+  const campos = useCampos();
+  const labores = useLabores();
+  const lluvias = useLluvias(limitesDelMes(meses[0]).desde, hoyAr);
+  const productos = useProductos();
+
   return (
-    <ul className="menu">
-      <li>
-        <Link className="menu__opcion" to="/labores" state={origen()}>
-          <span className="menu__circulo menu__circulo--claro"><Icono nombre="labor" tamano={24} /></span>
-          <span className="menu__textos">
-            <span className="menu__titulo">Labores</span>
-            <span className="menu__detalle">Las de los últimos 30 días</span>
+    <>
+      <Encabezado titulo={`${yo.data?.establecimiento.nombre ?? ""} hoy`} />
+      <Cultivos consulta={campos} />
+      <ParaRevisar
+        negativos={productos.data?.productos.filter((p) => p.stock.startsWith("-")).length ?? 0}
+        sinPrecio={productos.data?.productos.filter((p) => p.precio_pendiente).length ?? 0}
+        incompletos={yo.data && puedeVerCostos(yo.data) ? labores.data?.labores.filter((l) => l.costos?.costo_incompleto).length ?? 0 : 0}
+      />
+
+      <Seccion titulo="Lluvia por mes (mm)" consultas={[lluvias]}>
+        <Barras items={meses.map((mes) => {
+          const mm = sumarTextos((lluvias.data?.lluvias ?? []).filter((l) => mesDe(l.fecha) === mes).map((l) => l.mm));
+          return { clave: mes, nombre: nombreMes(mes).slice(0, 3), valor: Number(mm), texto: formatearMm(mm), color: "lluvia" };
+        })} />
+        <Link className="inicio__ver" to="/lluvias" state={origen()}>Lluvias y calendario <Icono nombre="seguir" tamano={20} /></Link>
+      </Seccion>
+
+      <Seccion titulo="Lo último en el campo" consultas={[labores, lluvias]}>
+        <Ultimas hoyAr={hoyAr} cargas={[
+          ...(labores.data?.labores ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "labor" as const, titulo: l.tipo.nombre, detalle: `${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha` })),
+          ...(lluvias.data?.lluvias ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "lluvia" as const, titulo: `Lluvia de ${formatearMm(l.mm)} mm`, detalle: l.creado_por.nombre ?? "otra persona" })),
+        ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en)).slice(0, 3)} />
+        <Link className="inicio__ver" to="/labores" state={origen()}>Labores de los últimos 30 días <Icono nombre="seguir" tamano={20} /></Link>
+      </Seccion>
+    </>
+  );
+}
+
+interface Consulta { isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown }
+
+function Seccion({ titulo, consultas, children }: { titulo: string; consultas: Consulta[]; children: ReactNode }) {
+  const fallo = consultas.find((c) => c.isError);
+  return (
+    <section className="hoja" aria-label={titulo}>
+      <h2 className="hoja__titulo">{titulo}</h2>
+      {fallo ? (
+        <Aviso tipo="error">
+          {fallo.error!.message}{" "}
+          <button type="button" className="boton boton--chico" onClick={() => consultas.forEach((c) => void c.refetch())}>Reintentar</button>
+        </Aviso>
+      ) : consultas.some((c) => c.isPending) ? <Cargando /> : children}
+    </section>
+  );
+}
+
+type Barra = { clave: string; nombre: string; valor: number; texto: string; color: Surco | "lluvia"; pie?: string };
+
+/** Barras verticales: la altura es proporcional a la mayor. El número va escrito, no depende de la barra. */
+function Barras({ items }: { items: Barra[] }) {
+  const mayor = Math.max(...items.map((i) => i.valor), 1);
+  return (
+    <ul className="barras">
+      {items.map((i) => (
+        <li key={i.clave}>
+          <span className="barras__valor numero">{i.texto}</span>
+          <span className="barras__caja" aria-hidden="true">
+            <span className={`barras__barra barras__barra--${i.color}`} style={{ height: `${(i.valor / mayor) * 100}%` }} />
           </span>
-          <Icono nombre="seguir" tamano={22} />
-        </Link>
-      </li>
-      <li>
-        <Link className="menu__opcion" to="/lluvias" state={origen()}>
-          <span className="menu__circulo menu__circulo--claro"><Icono nombre="lluvia" tamano={24} /></span>
-          <span className="menu__textos">
-            <span className="menu__titulo">Lluvias</span>
-            <span className="menu__detalle">Calendario del mes</span>
-          </span>
-          <Icono nombre="seguir" tamano={22} />
-        </Link>
-      </li>
+          <span className="barras__nombre">{i.nombre}</span>
+          {i.pie && <span className="barras__pie">{i.pie}</span>}
+        </li>
+      ))}
     </ul>
   );
 }
 
-export function Inicio() {
-  const yo = useYo();
+function Cultivos({ consulta }: { consulta: ReturnType<typeof useCampos> }) {
+  const grupos = new Map<string, { ha: string[]; color: Surco }>();
+  for (const lote of (consulta.data?.campos ?? []).flatMap((c) => c.lotes)) {
+    const abierto = lote.ciclo?.estado === "abierto" ? lote.ciclo : null;
+    const nombre = abierto ? abierto.cultivo?.nombre ?? "Otro" : "Preparación";
+    const grupo = grupos.get(nombre) ?? { ha: [], color: surcoDe(lote) };
+    grupo.ha.push(abierto?.ha_limpias ?? lote.ha_limpias);
+    grupos.set(nombre, grupo);
+  }
+  const lista = [...grupos].map(([nombre, g]) => ({ nombre, color: g.color, ha: sumarTextos(g.ha) })).sort((a, b) => Number(b.ha) - Number(a.ha));
+  const total = sumarTextos(lista.map((g) => g.ha));
   return (
-    <>
-      <Encabezado titulo={`${yo.data?.establecimiento.nombre ?? ""} hoy`} />
-      <Accesos />
-    </>
+    <Seccion titulo={lista.length ? `${formatearSinCeros(total)} ha por cultivo` : "Hectáreas por cultivo"} consultas={[consulta]}>
+      {lista.length === 0 ? <p className="vacio">Todavía no hay lotes cargados.</p> : (
+        <Barras items={lista.map((g) => ({
+          clave: g.nombre, nombre: g.nombre, valor: Number(g.ha), color: g.color,
+          texto: `${formatearSinCeros(g.ha)} ha`, pie: `${Math.round((Number(g.ha) / Number(total)) * 100)}%`,
+        }))} />
+      )}
+    </Seccion>
+  );
+}
+
+function ParaRevisar({ negativos, sinPrecio, incompletos }: { negativos: number; sinPrecio: number; incompletos: number }) {
+  const cosas = [
+    negativos && { texto: `${negativos} ${negativos === 1 ? "producto" : "productos"} con stock negativo`, a: "/productos" },
+    sinPrecio && { texto: `${sinPrecio} ${sinPrecio === 1 ? "producto" : "productos"} sin precio`, a: "/productos" },
+    incompletos && { texto: `${incompletos} ${incompletos === 1 ? "labor" : "labores"} con costo incompleto`, a: "/labores" },
+  ].filter((c): c is { texto: string; a: string } => !!c);
+  const origen = useOrigen();
+  if (cosas.length === 0) return null;
+  return (
+    <section className="aviso aviso--atencion" aria-label="Para revisar">
+      <strong>Para revisar</strong>
+      <ul className="inicio__revisar">
+        {cosas.map((c) => <li key={c.texto}><Link to={c.a} state={origen()}>{c.texto}</Link></li>)}
+      </ul>
+    </section>
+  );
+}
+
+function Ultimas({ hoyAr, cargas }: { hoyAr: string; cargas: { id: string; fecha: string; icono: "labor" | "lluvia"; titulo: string; detalle: string }[] }) {
+  if (cargas.length === 0) return <p className="vacio">Todavía no hay cargas.</p>;
+  return (
+    <ul className="lista">
+      {cargas.map((c) => (
+        <li key={c.id} className="inicio__carga">
+          <span className="menu__circulo menu__circulo--claro"><Icono nombre={c.icono} tamano={22} /></span>
+          <span className="carga__textos">
+            <span className="lista__principal">{c.titulo}</span>
+            <span className="lista__secundario">{c.detalle} · {fechaRelativa(c.fecha, hoyAr)}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

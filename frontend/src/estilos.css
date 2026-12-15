@@ -413,3 +413,32 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   .cargando__soja { transform: scaleY(0.6); }
   .cargando__grano--2, .cargando__grano--3 { display: none; }
 }
+
+/* Inicio: barras de ha por cultivo y de lluvia por mes. */
+.barras { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-end; gap: 0.625rem; }
+.barras li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.barras__valor { font-weight: 800; }
+.barras__caja { display: flex; align-items: flex-end; width: 100%; height: 7.5rem; }
+.barras__barra { display: block; width: 100%; min-height: 3px; border-radius: 0.75rem 0.75rem 0.25rem 0.25rem; background: #2f7d36; transform-origin: bottom; animation: crecer 600ms var(--curva) backwards; }
+.barras__barra--lluvia { background: #3b7a8c; }
+.barras__barra--preparacion { background: #7a6a3a; }
+.barras__barra--maiz { background: #c9a000; }
+.barras__barra--trigo { background: #e0a85c; }
+.barras__barra--sorgo { background: #8a4b2a; }
+.barras__barra--algodon { background: #a9b0ac; }
+.barras__barra--girasol { background: #dd7a00; }
+.barras__nombre { font-weight: 700; font-size: var(--letra-minima); overflow-wrap: anywhere; }
+.barras__pie { font-size: var(--letra-minima); color: var(--texto-suave); }
+@keyframes crecer { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) { .barras__barra { animation: none; } }
+.inicio__ver { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); margin-top: 0.5rem; color: var(--verde-oscuro); font-weight: 700; }
+.inicio__revisar { margin: 0.25rem 0 0; padding-left: 1.25rem; }
+.inicio__revisar a { display: inline-flex; align-items: center; min-height: var(--toque); color: inherit; font-weight: 700; }
+.inicio__carga { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
+
+/* El resaltado queda mientras el puntero está encima: el color de base va debajo del degradé para que no parpadee. */
+.menu__opcion:not(.menu__opcion--claro) { background: linear-gradient(180deg, var(--blanco) 0%, var(--hoja-abajo) 100%) var(--blanco); }
+@media (hover: hover) {
+  .menu__opcion:not(.menu__opcion--claro):hover { background: var(--verde-claro); box-shadow: inset 0 0 0 2px var(--verde), var(--sombra-hoja); }
+  .menu__opcion.menu__opcion--claro:hover { background: #d3ead0; box-shadow: inset 0 0 0 2px var(--verde); }
+}
