@@ -99,6 +99,7 @@ class Contexto:
     establecimiento: UUID
     uso: Uso = field(default_factory=Uso)
     contexto: str | None = None     # lo que recibe el modelo además del mensaje (micampo.bot.contexto)
+    saludo: str | None = None       # nombre con el que se saluda; se gasta en la primera respuesta que sale
 
 
 def _resumen(d: dict) -> str:
@@ -110,13 +111,15 @@ def _resumen(d: dict) -> str:
 class Worker:
     def __init__(self, pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje,
                  reloj: Callable[[], datetime] = ahora, almacen: Almacen | None = None,
-                 transcriptor: Transcriptor | None = None):
+                 transcriptor: Transcriptor | None = None, panel_url: str | None = None, saludar: bool = False):
         self.pool = pool
         self.canal = canal
         self.modelo = modelo
         self.reloj = reloj
         self.almacen = almacen      # sin almacén configurado, los audios no se guardan (se avisa al arrancar)
         self.transcriptor = transcriptor   # sin transcriptor, el bot contesta que todavía no escucha audios
+        self.panel_url = panel_url         # la ayuda lo nombra; sin él, no
+        self.saludar = saludar             # el primer mensaje del día empieza con "Hola {nombre}"
 
     # Cola --------------------------------------------------------------------------------------------------------
 
@@ -182,6 +185,8 @@ class Worker:
             self._cerrar_sin_contexto(m, "rechazado", textos.SIN_ESTABLECIMIENTO, "sin establecimiento activo")
             return
         c = Contexto(m, m["usuario_id"], m["establecimiento_id"])
+        if self.saludar:
+            c.saludo = self._nombre_para_saludar(c)
         if m["tipo"] == "audio" and self.transcriptor is not None and not self._transcribir(c):
             return
         pendiente = self._pendiente(c)
@@ -211,6 +216,9 @@ class Worker:
         if deshacer.es_deshacer(texto):
             self._pedir_deshacer(c)
             return
+        if textos.es_saludo(texto):          # «hola»: una bienvenida fija, sin modelo
+            self._cerrar(c, "consulta_respondida", Salida([textos.BIENVENIDA]))
+            return
         if self._eleccion_de_consulta(c):
             return
         if textos.interpretar_respuesta(texto) is not None:
@@ -229,7 +237,11 @@ class Worker:
             return
         if clasificacion.intencion == "ayuda":
             self._evento(c, m["id"], "borrador", {"intencion": "ayuda"}, inicio)
-            self._cerrar(c, "consulta_respondida", Salida([textos.AYUDA]))
+            with self._tx(c, m["id"]) as conn:
+                establecimiento = conn.execute("select nombre from establecimiento where id = app.establecimiento_id()"
+                                               ).fetchone()
+            self._cerrar(c, "consulta_respondida",
+                         Salida([textos.ayuda(establecimiento[0] if establecimiento else None, self.panel_url)]))
             return
 
         referencia = fecha_local(m["enviado_en"])
@@ -880,7 +892,26 @@ class Worker:
         self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None)
 
     def _enviar(self, c: Contexto, salida: Salida) -> None:
+        if c.saludo and salida.textos:
+            salida.textos[0] = textos.saludar(c.saludo, salida.textos[0])
+            c.saludo = None
         self._enviar_a(c.mensaje["telefono"], salida, c.mensaje["id"], c)
+
+    def _nombre_para_saludar(self, c: Contexto) -> str | None:
+        """El primer nombre de la persona si este es su primer mensaje del día (día de Argentina), si no None. No
+        cuentan los mensajes que no recibieron respuesta: los demorados y los que frenó la pausa o el límite."""
+        m = c.mensaje
+        with self._tx(c, m["id"]) as conn:
+            hubo = conn.execute(
+                "select exists (select 1 from mensaje_bot where usuario_id = %s and id <> %s and frenado_por is null "
+                "and (enviado_en at time zone 'America/Argentina/Buenos_Aires')::date = %s "
+                "and (creado_en, id) < (%s, %s) and coalesce(error, '') not like 'mensaje demorado%%')",
+                (c.usuario, m["id"], fecha_local(m["enviado_en"]), m["creado_en"], m["id"])).fetchone()[0]
+            if hubo:
+                return None
+            fila = conn.execute("select nombre from usuario where id = app.usuario_id()").fetchone()
+        partes = fila[0].split() if fila else []
+        return partes[0] if partes else None
 
     def _enviar_a(self, telefono: str, salida: Salida, mensaje_id: UUID, c: Contexto | None) -> None:
         """Manda la respuesta después de guardar. Si el canal falla, queda anotado; lo guardado no se deshace. Lo
