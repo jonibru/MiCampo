@@ -22,6 +22,7 @@ _TEMAS = (("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoi
           ("en el ", "📋"), ("en la ", "📋"), ("últimas", "📋"))
 
 _EMOJIS = ("✅", "⚠️", *_CARGAS.values(), *(e for _, e in _TEMAS))
+_SALUDO = re.compile(r"^Hola [^\n]{1,60} 👋\n\n")      # el primer mensaje del día (textos.saludar)
 _HASTA_DOS_PUNTOS = re.compile(r"^(.+?):(?=\s|$)")
 
 
@@ -37,6 +38,9 @@ def _tema(primero: str) -> str | None:
 
 def formatear(texto: str) -> str:
     """El texto con formato de WhatsApp. Lo que ya tiene formato (negritas o un emoji nuestro) va como está."""
+    saludo = _SALUDO.match(texto or "")
+    if saludo:                                   # "Hola María 👋" va como está; el resto se formatea solo
+        return saludo.group(0) + formatear(texto[saludo.end():])
     if not texto or "*" in texto or texto.startswith(_EMOJIS):
         return texto
     lineas = texto.split("\n")
