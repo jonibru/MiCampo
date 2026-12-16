@@ -36,11 +36,13 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
               con_worker: bool = True, verificador: VerificadorTokens | None = None,
               origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora,
               almacen: Almacen | None = None, transcriptor: Transcriptor | None = None,
-              limite_pedidos: LimitePedidos | None = None) -> FastAPI:
+              limite_pedidos: LimitePedidos | None = None, panel_url: str | None = None,
+              saludar: bool = False) -> FastAPI:
     """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
-    el mismo origen. limite_pedidos: por cuenta del panel; por defecto, 60 por minuto (micampo.panel.limites)."""
+    el mismo origen. panel_url: el link que nombra la ayuda del bot. saludar: el primer mensaje del día empieza con
+    "Hola {nombre}". limite_pedidos: por cuenta del panel; por defecto, 60 por minuto (micampo.panel.limites)."""
     aviso, parar = threading.Event(), threading.Event()
-    worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor)
+    worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor, panel_url, saludar)
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
@@ -138,5 +140,7 @@ def crear_app_desde_entorno() -> FastAPI:
         origenes_panel=config.origenes_panel,
         almacen=almacen,
         transcriptor=transcriptor,
+        panel_url=config.panel_url,
+        saludar=True,
     )
 

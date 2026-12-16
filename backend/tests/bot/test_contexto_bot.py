@@ -32,7 +32,7 @@ def est(admin, pool):
 
 
 def test_el_modelo_recibe_la_fecha_los_lotes_y_los_cultivos(worker, enviar, est, modelo):
-    enviar(est["tel"], "hola")
+    enviar(est["tel"], "cómo está el clima")
     worker.procesar_todo()
     llamada, texto = modelo.contextos[-1]
     assert llamada == "clasificar"
