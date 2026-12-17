@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from db.helpers import codigo_libre, crear_establecimiento
+from db.helpers import codigo_libre, crear_establecimiento, labor_vieja_con_temporales
 from micampo.db import crear_pool, transaccion
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones import campos as c
@@ -164,29 +164,23 @@ def test_aislamiento_de_campos_y_lotes(pool, est, otro):
 def test_valores_de_referencia_vigentes(pool, est):
     valor(pool, est, "servicio_labor", "45", "siembra")
     valor(pool, est, "pulverizacion", "8.5", "pulverizacion_dron")
-    valor(pool, est, "pago_dia_temporal", "30", moneda="USD")
+    valor(pool, est, "servicio_labor", "12", "carpida")                 # por ha desde el 17/12/2026
     with como(pool, est, "encargado") as conn:          # RB-18: el encargado ve los valores de referencia
         vig = v.valores_vigentes(conn, HOY)
     servicios = {t.codigo: x.valor for t, x in vig.servicios}
     assert servicios["siembra"] == Decimal("45") and servicios["pulverizacion_dron"] == Decimal("8.5")
-    assert servicios["disco"] is None and "carpida" not in servicios
-    t = vig.pago_dia_temporal
-    assert (t.valor, t.moneda, t.valor_usd, t.tipo_cambio) == (30, "USD", 30, None)
+    assert servicios["carpida"] == Decimal("12") and servicios["disco"] is None
+    assert "otra" not in servicios                                     # "otra" va solo con el costo dicho
 
 
-def test_pago_por_dia_de_referencia_en_pesos_por_defecto(pool, est, dolar_hoy):
-    """RN-01, RN-16: en pesos, la base guarda lo dicho y lo pasa a US$ con el tipo de cambio del día."""
-    valor(pool, est, "pago_dia_temporal", "30000")
-    with como(pool, est) as conn:
-        t = v.valores_vigentes(conn, HOY).pago_dia_temporal
-        l = lab.guardar_labor(conn, datos(est, "carpida", temporales=lab.preparar_temporales(2, "3"))).labor
-    assert (t.valor, t.moneda, t.tipo_cambio, t.valor_usd) == (30000, "ARS", dolar_hoy, Decimal("25"))
-    assert l.temporales.costo_usd == Decimal("150.00")         # 2 × 3 × 30.000 / 1200
-    assert l.temporales.moneda == "USD" and l.temporales.pago_dia is None  # la labor no dijo nada en pesos
+def test_el_pago_por_dia_de_los_temporales_ya_no_se_carga(pool, est):
+    with pytest.raises(ErrorValidacion, match="ya no se carga") as e:
+        valor(pool, est, "pago_dia_temporal", "30000")
+    assert e.value.campo == "valores.0.concepto"
 
 
 @pytest.mark.parametrize("concepto, val, tipo, error", [
-    ("servicio_labor", "10", "carpida", "no tiene precio por ha"),
+    ("servicio_labor", "10", "otra", "no tiene precio por ha"),
     ("horas_dia_temporal", "8", None, "no existe"),          # ya no existe (4/12/2026)
     ("pago_hora_temporal", "4", None, "no existe"),
     ("servicio_labor", "-1", "disco", "no puede ser negativo"),
@@ -200,7 +194,7 @@ def test_valores_invalidos(pool, est, concepto, val, tipo, error):
 def test_solo_el_dueno_cambia_valores_y_equipos(pool, est):
     with pytest.raises(SinPermiso, match="Solo el dueño puede cambiar los valores de referencia"):
         with como(pool, est, "encargado") as conn:
-            v.cargar_valores(conn, [v.ValorNuevo("pago_dia_temporal", "5000")])
+            v.cargar_valores(conn, [v.ValorNuevo("servicio_labor", "5", "carpida")])
     with pytest.raises(SinPermiso, match="equipos propios"):
         with como(pool, est, "encargado") as conn:
             v.fijar_equipos_propios(conn, ["dron"])
@@ -362,19 +356,35 @@ def test_siembra_con_otro_ciclo_abierto(pool, admin, est):
     assert e.value.codigo == "otro_ciclo_abierto"
 
 
-def test_carpida_con_temporales_y_sin_forma_de_costeo(pool, est):
-    """RN-17, RF-27: temporales con valores de referencia; sin nada, costo incompleto con aviso."""
+def test_carpida_por_ha_con_referencia_costo_dicho_o_incompleta(pool, est, dolar_actual):
+    """RN-17, RF-27 (17/12/2026): la carpida va con el precio por ha de referencia o con el costo dicho, sin exigir
+    "contratada" (RF-10 no aplica). Sin ninguno, costo incompleto con el aviso de las labores por ha."""
+    dolar_actual(1000)
     with como(pool, est) as conn:
-        sin = lab.revisar_labor(conn, datos(est, "carpida"))
-        sin_ref = lab.revisar_labor(conn, datos(est, "carpida", temporales=lab.preparar_temporales(3, "2")))
-    assert sin.avisos == ["La labor queda con costo incompleto: no tiene temporales, costo ni personal propio."]
-    assert "No hay pago por día de referencia" in sin_ref.avisos[0]
-    valor(pool, est, "pago_dia_temporal", "32", moneda="USD")
+        sin = lab.revisar_labor(conn, datos(est, "carpida", ha="20"))
+    assert sin.avisos == ["No hay precio de referencia para Carpida manual: la labor queda con costo incompleto hasta "
+                          "que se cargue."]
+    assert sin.labor.costeo == "por_ha" and sin.labor.costos.costo_incompleto
+    valor(pool, est, "servicio_labor", "15", "carpida")
+    with como(pool, est, "encargado") as conn:
+        ref = lab.guardar_labor(conn, datos(est, "carpida", ha="20")).labor
+        dicho = lab.guardar_labor(conn, datos(est, "carpida", ha="20", moneda="ARS", costo_declarado="400000")).labor
     with como(pool, est) as conn:
-        l = lab.guardar_labor(conn, datos(est, "carpida", temporales=lab.preparar_temporales(3, "2"))).labor
-        propio = lab.guardar_labor(conn, datos(est, "carpida", personal_propio=True)).labor
-    assert l.temporales.costo_usd == Decimal("192.00") and l.costos.costo_servicio_usd == Decimal("192.00")
-    assert propio.costos.costo_servicio_usd == 0 and not propio.costos.costo_incompleto
+        ref, dicho = lab.obtener_labor(conn, ref.id), lab.obtener_labor(conn, dicho.id)
+    assert (ref.costos.precio_servicio_ha_usd, ref.costos.costo_servicio_usd) == (Decimal("15"), Decimal("300.00"))
+    assert dicho.costos.costo_servicio_usd == Decimal("400.00") and not dicho.contratado
+    assert (dicho.costo_real.importe, dicho.costo_real.por, dicho.costo_real.moneda) == (Decimal("400000.00"),
+                                                                                          "total", "ARS")
+    assert ref.temporales is None and not ref.personal_propio
+
+
+def test_otra_solo_con_costo_dicho(pool, est):
+    with como(pool, est) as conn:
+        sin = lab.revisar_labor(conn, datos(est, "otra", ha="5", descripcion="juntar palos"))
+        con = lab.revisar_labor(conn, datos(est, "otra", ha="5", descripcion="juntar palos", costo_declarado="90"))
+    assert sin.avisos == ["La labor queda con costo incompleto: falta el costo de lo que se hizo."]
+    assert sin.labor.costeo == "costo_dicho"
+    assert con.avisos == [] and con.labor.costos.costo_servicio_usd == Decimal("90.00")
 
 
 def test_sin_valor_de_referencia_avisa_costo_incompleto(pool, est):
@@ -384,12 +394,33 @@ def test_sin_valor_de_referencia_avisa_costo_incompleto(pool, est):
                         "cargue."]
 
 
-def test_temporales_y_costo_juntos_o_en_otra_labor(pool, est):
-    with pytest.raises(ErrorValidacion, match="Va el costo o los temporales"):
-        datos(est, "carpida", costo_declarado="5", temporales=lab.preparar_temporales(1, "1"))
-    with pytest.raises(ErrorValidacion, match="Solo una carpida o una labor"):
-        with como(pool, est) as conn:
-            lab.cargar_labor(conn, datos(est, "disco", temporales=lab.preparar_temporales(1, "1")))
+def test_ya_no_se_cargan_temporales_ni_personal_propio():
+    """La operación ya no los recibe (decisión del 17/12/2026); el panel y el bot los rechazan antes."""
+    for kw in ({"temporales": None}, {"personal_propio": True}):
+        with pytest.raises(TypeError):
+            lab.preparar_labor(hoy=HOY, lote_id=None, tipo_labor="carpida", fecha=HOY, ha="1", **kw)
+    assert not hasattr(lab, "preparar_temporales")
+
+
+def test_una_carpida_vieja_con_temporales_se_lee_con_su_costo(pool, admin, est):
+    """RN-10: el detalle de los temporales y el costo guardado siguen visibles, solo para leer."""
+    with como(pool, est) as conn:
+        ciclo = lab.guardar_labor(conn, datos(est, "disco", ha="10")).labor.ciclo_id
+    vieja = labor_vieja_con_temporales(admin, est, ciclo, personas=3, dias=2, pago_dia=30000, tipo_cambio=1000)
+    with como(pool, est) as conn:
+        l = lab.obtener_labor(conn, vieja)
+        listada = next(x for x in lab.listar_labores(conn, date(2026, 11, 1), HOY) if x.id == vieja)
+    t = l.temporales
+    assert (t.personas, t.dias, t.pago_dia, t.moneda, t.tipo_cambio, t.costo_usd) == (
+        3, Decimal("2.00"), Decimal("30000.0000"), "ARS", Decimal("1000.0000"), Decimal("180.00"))
+    assert l.costos.costo_servicio_usd == Decimal("180.00") and listada.temporales == t
+    with como(pool, est, "encargado") as conn:                         # RB-18: sin importes
+        t = lab.obtener_labor(conn, vieja).temporales
+    assert (t.personas, t.pago_dia, t.costo_usd) == (3, None, None)
+    valor(pool, est, "servicio_labor", "50", "carpida")                 # un valor nuevo no la toca
+    with como(pool, est) as conn:
+        assert lab.obtener_labor(conn, vieja).costos.costo_servicio_usd == Decimal("180.00")
+        lab.anular_labor(conn, vieja, "prueba")                         # se anula como cualquier labor
 
 
 def test_el_encargado_sin_costos_no_recibe_importes(pool, est):
@@ -482,28 +513,10 @@ def test_aviso_de_precio_raro(pool, est):
         assert p.avisos_precio(conn, sin, "1000") == []
 
 
-def test_temporales_en_pesos_se_guardan_en_dolares(pool, est, dolar_actual):
-    """RN-01, RF-27: el pago por día dicho va en pesos por defecto; el costo, en US$ con el tipo de cambio actual.
-    También se puede decir en US$."""
-    dolar_actual(1000)
-    with como(pool, est) as conn:
-        l = lab.guardar_labor(conn, datos(est, "carpida",
-                                          temporales=lab.preparar_temporales(2, "1", pago_dia="40000"))).labor
-        u = lab.guardar_labor(conn, datos(est, "carpida",
-                                          temporales=lab.preparar_temporales(2, "1", "30", "USD"))).labor
-    t = l.temporales
-    assert (t.pago_dia, t.moneda, t.tipo_cambio, t.costo_usd) == (Decimal("40000"), "ARS", Decimal("1000"),
-                                                                   Decimal("80.00"))
-    assert (u.temporales.pago_dia, u.temporales.moneda, u.temporales.costo_usd) == (Decimal("30"), "USD",
-                                                                                     Decimal("60.00"))
+def test_los_valores_van_en_dolares(pool, est):
+    for moneda in ("ARS", "EUR"):
+        with pytest.raises(ErrorValidacion, match="Este valor va en US\\$") as e:
+            valor(pool, est, "servicio_labor", "1000", "carpida", moneda)
+        assert e.value.campo == "valores.0.moneda"
+    valor(pool, est, "servicio_labor", "10", "carpida", "USD")
 
-
-def test_moneda_de_valores_y_temporales(pool, est):
-    with pytest.raises(ErrorValidacion, match="Este valor va en US\\$") as e:
-        valor(pool, est, "servicio_labor", "1000", "disco", "ARS")
-    assert e.value.campo == "valores.0.moneda"
-    with pytest.raises(ErrorValidacion, match="Elegí la moneda del valor"):
-        valor(pool, est, "pago_dia_temporal", "10", moneda="EUR")
-    with pytest.raises(ErrorValidacion, match="Elegí la moneda del pago") as e:
-        lab.preparar_temporales(1, "1", "10", "EUR")
-    assert e.value.campo == "temporales.moneda"

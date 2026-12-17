@@ -142,7 +142,6 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         return {
             "servicios": [{"tipo_labor": {"codigo": t.codigo, "nombre": t.nombre}, **_vigente(x)}
                           for t, x in v.servicios],
-            "pago_dia_temporal": _vigente_en_moneda(v.pago_dia_temporal),
         }
 
     @rutas.get("/valores-referencia")
@@ -259,6 +258,12 @@ def _como_dato_invalido(f: Callable[[], Any]) -> Any:
         raise ErrorValidacion(str(e), e.campo) from None
 
 
+_SIN_TEMPORALES = ("Los temporales ya no se cargan: la carpida manual va con el costo o con su precio por ha de "
+                   "referencia.")
+_SIN_PERSONAL_PROPIO = ("El personal propio ya no se carga: la carpida manual va con el costo o con su precio por ha "
+                        "de referencia.")
+
+
 def _sin_tipo_de_cambio(d: dict, campo: str) -> None:
     """El tipo de cambio no se dice en una labor: la base usa el actual (RN-16; decisión del 4/12/2026)."""
     tc = d.get("tipo_cambio")
@@ -290,13 +295,11 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
             raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
         _sin_tipo_de_cambio(real, "costo_real.tipo_cambio")
         precio_ha, costo = (importe, None) if real["por"] == "ha" else (None, importe)
-    temporales = None
+    # Decisión del 17/12/2026: la carpida se costea por ha; ya no se cargan temporales ni personal propio.
     if d.get("temporales") is not None:
-        t = objeto(d["temporales"])
-        _sin_tipo_de_cambio(t, "temporales.tipo_cambio")
-        temporales = op_labores.preparar_temporales(
-            t.get("personas"), numero_texto(t.get("dias"), "temporales.dias", "los días"),
-            numero_texto(t.get("pago_dia"), "temporales.pago_dia", "el pago por día"), t.get("moneda"))
+        raise ErrorValidacion(_SIN_TEMPORALES, "temporales")
+    if booleano(d.get("personal_propio"), "personal_propio"):
+        raise ErrorValidacion(_SIN_PERSONAL_PROPIO, "personal_propio")
     lista = d.get("insumos") or []
     if not isinstance(lista, list):
         raise ErrorValidacion("Los insumos tienen que ir en una lista.", "insumos")
@@ -313,11 +316,10 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
         hoy=hoy, lote_id=lote, tipo_labor=tipo, fecha=fecha(d["fecha"], "fecha"),
         ha=numero_texto(ha, "ha", "las ha"),
         contratado=booleano(d.get("contratado"), "contratado"),
-        personal_propio=booleano(d.get("personal_propio"), "personal_propio"),
         cultivo_id=referencia(d.get("cultivo_id"), "cultivo_id", "El cultivo no existe."),
         descripcion=texto_o_nada(d.get("descripcion"), "descripcion", "la descripción"),
         moneda=moneda, precio_ha_declarado=precio_ha, costo_declarado=costo,
-        insumos=insumos, temporales=temporales)
+        insumos=insumos)
 
 
 # Respuestas -------------------------------------------------------------------------------------------------------
@@ -339,12 +341,6 @@ def _lote(l: op_campos.Lote) -> dict:
 
 def _vigente(v: op_valores.Vigente) -> dict:
     return {"valor": _texto(v.valor), "vigente_desde": v.vigente_desde.isoformat() if v.vigente_desde else None}
-
-
-def _vigente_en_moneda(v: op_valores.VigenteEnMoneda) -> dict:
-    return {"valor": _texto(v.valor), "moneda": v.moneda, "valor_usd": _texto(v.valor_usd),
-            "tipo_cambio": _texto(v.tipo_cambio),
-            "vigente_desde": v.vigente_desde.isoformat() if v.vigente_desde else None}
 
 
 def _encontrado(e: op_productos.Encontrado) -> dict:
@@ -379,6 +375,7 @@ def _costos(l: op_labores.Labor, con_precio_servicio: bool = False) -> dict | No
 
 
 def _temporales(l: op_labores.Labor) -> dict | None:
+    """Solo en labores de antes del 17/12/2026, para leer."""
     t = l.temporales
     if t is None:
         return None

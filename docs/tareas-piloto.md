@@ -57,7 +57,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 | Disco | US$ 35/ha |
 | Rastra cadena | US$ 15/ha |
 | Rolo picador | US$ 22/ha |
-| Pago por día de un temporal (carpida manual, otra) | $ 40.000 (US$ 24,55 al cambio de 1.629) |
+| Pago por día de un temporal (carpida manual, otra) | $ 40.000 (US$ 24,55 al cambio de 1.629). **Archivado el 17/12/2026**: la carpida pasó a precio por ha, que todavía no se cargó |
 
 ### 7. Respaldo diario cifrado
 - Workflow de GitHub Actions diario: `pg_dump` con `DATABASE_ADMIN_URL`, **cifrado** con una clave guardada como secret (`RESPALDO_CLAVE`) y subido como artefacto con retención de 30 días. **El repo es público:** nunca subir el respaldo sin cifrar ni mostrarlo en los logs.
@@ -188,10 +188,11 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 - Seguridad: token y clave expuestos en el chat, no se rotan por ahora (decisión del equipo).
 - Alta de los clientes del piloto (hasta 5): por SQL, con las funciones `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
 
-## Temporales: a repensar
+## Temporales: resuelto (17/12/2026)
 
-- **16/12/2026:** se sacó del panel el "Pago por día de temporales" de Valores de referencia. Idea a estudiar: trabajar solo con la carpida manual y el costo de esa labor, sin modelar a los empleados temporales (personas, días, pago por día).
-- **Hecho solo en el front.** Siguen igual el backend (`pago_dia_temporal` en valores de referencia, `temporales` en la labor), la base, el bot y el formulario de labor (carpida con "Temporales"). Cuando se decida, hay que cambiar todo junto y actualizar el documento de diseño.
+- **16/12/2026:** se sacó del panel el "Pago por día de temporales" de Valores de referencia.
+- **17/12/2026, decisión del equipo:** sin temporales. La carpida manual se costea por ha (precio de referencia vigente a su fecha o costo dicho, sin exigir "contratada"); "otra", solo con el costo dicho; ya no se carga personal propio. Las labores viejas conservan su detalle y su costo (RN-10). El pago por día de referencia que había en la nube (uno, de La Victoria) queda archivado. Al 17/12 no había carpidas ni labores "otra" cargadas en la nube.
+- **Hecho en `backend/carpida-por-ha`:** base (migración `20261217120000_carpida_por_ha.sql`), operaciones, API, bot y contrato (`docs/api-panel.md`, "Decidido (17/12/2026)"). Falta: el panel (lo implementa la sesión del front con el contrato), pasar al Google Doc el texto de `docs/decisiones-17-12.md` y cargar el precio por ha de la carpida en La Victoria.
 
 ## Gastos en el panel (15/12/2026)
 Hecho en `frontend/gastos`: Más › Gastos (año agrícola del establecimiento, con gasoil y desmonte sumados), campaña de un grano (`/gastos/campana/:cultivo/:año`), gasto por período (`/gastos/periodo`), y en el detalle de un lote el costo por ha de cada labor y lo que falta cargar. Solo para quien ve costos (RB-18). Queda sin atajo desde Inicio: se decidió dejarlo solo en Más.

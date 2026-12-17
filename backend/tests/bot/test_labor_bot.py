@@ -39,8 +39,7 @@ def est(admin, pool, dolar_actual):
     with como(pool, datos) as conn:
         val.cargar_valores(conn, [val.ValorNuevo("pulverizacion", "10", "pulverizacion_mosquito"),
                                   val.ValorNuevo("pulverizacion", "12", "pulverizacion_dron"),
-                                  val.ValorNuevo("servicio_labor", "45", "siembra"),
-                                  val.ValorNuevo("pago_dia_temporal", "15000")])
+                                  val.ValorNuevo("servicio_labor", "45", "siembra")])
         datos["glifo"] = prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l",
                                              precio_usd="4", concentracion_pct="48")
     return datos
@@ -48,7 +47,7 @@ def est(admin, pool, dolar_actual):
 
 def extraccion(**kw):
     base = {"lote": None, "campo": None, "tipo": None, "equipo": None, "fecha_dicha": None, "ha": None,
-            "cultivo": None, "contratado": None, "personal_propio": None, "descripcion": None, "costo": None,
+            "cultivo": None, "contratado": None, "descripcion": None, "costo": None,
             "temporales": None, "insumos": [], "insumos_quitar": []}
     return {**base, **kw}
 
@@ -438,7 +437,7 @@ def test_rn02_si_no_termino_de_cosechar_no_se_carga(worker, canal, admin, pool, 
     assert len(labores(admin, est)) == 1
 
 
-# Siembra y semillas (RN-13), carpida (RN-17) -----------------------------------------------------------------------
+# Siembra y semillas (RN-13) -------------------------------------------------------------------------------------
 
 def test_siembra_el_cultivo_sale_de_la_semilla_y_se_ven_kg_y_bolsas(worker, canal, admin, pool, enviar, est, modelo):
     with como(pool, est) as conn:
@@ -452,28 +451,118 @@ def test_siembra_el_cultivo_sale_de_la_semilla_y_se_ven_kg_y_bolsas(worker, cana
                               "- DM 46i20: 70 kg/ha (175 bolsas en total).\n")
 
 
-def test_carpida_con_temporales(worker, canal, admin, enviar, est, modelo):
-    texto = "carpimos a mano el lote 1, 20 ha, 3 personas 2 días a 15000 pesos"
-    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="carpida", ha=20,
-                                            temporales={"personas": 3, "dias": 2, "pago_dia": 15000,
-                                                        "moneda": None})
-    r = conversar(worker, canal, enviar, est["tel_encargado"], texto)
+# Carpida manual y "otra" (decisión del 17/12/2026): el bot no calcula con temporales ----------------------------
+
+CARPIDA = "carpimos a mano el lote 1, 20 ha, 3 temporales 2 días a 15000 pesos"
+SIN_CALCULO = "No calculo el costo con los temporales."
+PREGUNTA_COSTO = ("¿Cuánto costó? Decime el importe, si es por ha o total, y si es en pesos o dólares. Si no sabés, "
+                  "decime «no sé» y queda con costo incompleto.")
+
+
+def precio_carpida(pool, est, valor="8"):
+    with como(pool, est) as conn:
+        val.cargar_valores(conn, [val.ValorNuevo("servicio_labor", valor, "carpida")])
+
+
+def carpida_de(admin, est):
+    return admin.execute("select costo_servicio_usd, costo_incompleto, precio_ha_declarado, costo_declarado, "
+                         "moneda from labor l join tipo_labor t on t.id = l.tipo_labor_id "
+                         "where l.establecimiento_id = %s and t.codigo = 'carpida'", (est["est"],)).fetchall()
+
+
+def test_carpida_con_temporales_usa_el_precio_por_ha_de_referencia(worker, canal, admin, pool, enviar, est, modelo):
+    precio_carpida(pool, est)
+    modelo.extracciones[CARPIDA] = extraccion(lote="lote 1", tipo="carpida", ha=20, temporales=True)
+    r = conversar(worker, canal, enviar, est["tel_encargado"], CARPIDA)
     assert r.texto.startswith("Labor: Carpida manual en Lote 1, 20 ha, el jueves 3/12/2026.\n"
-                              "Temporales: 3 personas, 2 días, $ 15.000 por día cada una.\n")
-    assert "US$" not in r.texto
+                              "Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si "
+                              "sabés cuánto costó, decímelo.\n")
+    assert "US$" not in r.texto and "15.000" not in r.texto              # RB-18: el encargado no ve costos
     conversar(worker, canal, enviar, est["tel_encargado"], "si")
-    assert admin.execute("select c.personas, c.dias, c.pago_dia from carpida c join labor l on l.id = c.labor_id "
-                         "where l.establecimiento_id = %s", (est["est"],)).fetchone() == (3, Decimal("2.00"),
-                                                                                          Decimal("15000"))
+    assert carpida_de(admin, est) == [(Decimal("160.00"), False, None, None, "USD")]    # 20 ha × US$ 8
+    assert admin.execute("select count(*) from carpida where establecimiento_id = %s",
+                         (est["est"],)).fetchone()[0] == 0
+
+
+def test_el_dueno_ve_que_el_costo_sale_del_valor_de_referencia(worker, canal, pool, enviar, est, modelo):
+    precio_carpida(pool, est)
+    modelo.extracciones[CARPIDA] = extraccion(lote="lote 1", tipo="carpida", ha=20, temporales=True)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], CARPIDA)
+    assert "Costo: US$ 160 (US$ 8 por ha): servicio US$ 160 (valor de referencia)." in r.texto
+
+
+def test_carpida_con_temporales_sin_referencia_pregunta_el_costo(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones[CARPIDA] = extraccion(lote="lote 1", tipo="carpida", ha=20, temporales=True)
+    modelo.extracciones["120 mil pesos en total"] = extraccion(costo={"importe": 120000, "por": "total",
+                                                                      "moneda": "ARS"})
+    r = conversar(worker, canal, enviar, est["tel_encargado"], CARPIDA)
+    assert r.texto == f"{SIN_CALCULO} {PREGUNTA_COSTO}"
+    r = conversar(worker, canal, enviar, est["tel_encargado"], "120 mil pesos en total")
+    assert "Costo: $ 120.000 en total." in r.texto and "Temporales" not in r.texto
+    conversar(worker, canal, enviar, est["tel_encargado"], "si")
+    costo, incompleto, por_ha, total, moneda = carpida_de(admin, est)[0]
+    assert (incompleto, por_ha, total, moneda) == (False, None, Decimal("120000.00"), "ARS")
+    assert costo == round(Decimal(120000) / 1200, 2)                     # con el dólar actual (RN-16)
+
+
+@pytest.mark.parametrize("no_se", ["no sé", "No se.", "ni idea"])
+def test_carpida_sin_costo_y_sin_referencia_queda_incompleta(worker, canal, admin, enviar, est, modelo, no_se):
+    modelo.extracciones[CARPIDA] = extraccion(lote="lote 1", tipo="carpida", ha=20, temporales=True)
+    conversar(worker, canal, enviar, est["tel_dueno"], CARPIDA)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], no_se)
+    assert ("No hay precio de referencia para Carpida manual: la labor queda con costo incompleto hasta que se "
+            "cargue.") in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert carpida_de(admin, est) == [(None, True, None, None, "USD")]
+
+
+def test_carpida_sin_temporales_ni_referencia_no_pregunta(worker, canal, admin, enviar, est, modelo):
+    """Como cualquier labor por ha: sin precio queda incompleta, con el aviso; no se pregunta nada."""
+    texto = "carpimos a mano el lote 1, 20 ha"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="carpida", ha=20)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.endswith("No hay precio de referencia para Carpida manual: la labor queda con costo incompleto "
+                            "hasta que se cargue.\n¿La cargo?")
+
+
+def test_carpida_con_costo_dicho_no_pide_contratada(worker, canal, admin, pool, enviar, est, modelo):
+    precio_carpida(pool, est)
+    texto = "carpimos a mano el lote 1, 20 ha, 3 temporales, nos salió 10 dólares la hectárea"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="carpida", ha=20, temporales=True,
+                                            costo={"importe": 10, "por": "ha", "moneda": "USD"})
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert "Costo: US$ 10 por ha." in r.texto and "Temporales" not in r.texto
+    assert "servicio US$ 200 (lo que dijiste)" in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert carpida_de(admin, est) == [(Decimal("200.00"), False, Decimal("10.0000"), None, "USD")]
+
+
+def test_otra_con_temporales_pregunta_el_costo(worker, canal, enviar, est, modelo):
+    texto = "otra labor en el lote 1, 5 ha, juntar palos, 2 temporales un día"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="otra", ha=5, descripcion="juntar palos",
+                                            temporales=True)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto == f"{SIN_CALCULO} {PREGUNTA_COSTO}"
+
+
+def test_un_borrador_viejo_con_temporales_no_calcula_nada(worker, canal, admin, pool, enviar, est, modelo):
+    """Un borrador de antes del 17/12 trae los números de los temporales: cuentan solo como mención."""
+    precio_carpida(pool, est)
+    modelo.extracciones[CARPIDA] = extraccion(lote="lote 1", tipo="carpida", ha=20,
+                                              temporales={"personas": 3, "dias": 2, "pago_dia": 15000})
+    r = conversar(worker, canal, enviar, est["tel_dueno"], CARPIDA)
+    assert "Temporales: no calculo con eso" in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert carpida_de(admin, est)[0][0] == Decimal("160.00")
 
 
 def test_otra_pide_que_se_hizo(worker, canal, admin, enviar, est, modelo):
-    modelo.extracciones["hicimos otra labor en el lote 1, 5 ha"] = extraccion(lote="lote 1", tipo="otra", ha=5,
-                                                                             personal_propio=True)
+    modelo.extracciones["hicimos otra labor en el lote 1, 5 ha"] = extraccion(lote="lote 1", tipo="otra", ha=5)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "hicimos otra labor en el lote 1, 5 ha")
     assert r.texto == "¿Qué se hizo? Contámelo en pocas palabras."
     r = conversar(worker, canal, enviar, est["tel_dueno"], "arreglo de alambrado")
-    assert "Con personal propio.\nQué se hizo: arreglo de alambrado." in r.texto
+    assert "Qué se hizo: arreglo de alambrado." in r.texto
+    assert "La labor queda con costo incompleto: falta el costo de lo que se hizo." in r.texto
 
 
 # HU-02: corregir sin repetir todo ------------------------------------------------------------------------------------
@@ -667,9 +756,10 @@ def test_rb19_el_catalogo_se_avisa_con_precio_solo_a_quien_ve_costos(worker, can
     ("ayer pulvericé el lote 1, 50 ha, sin productos",
      extraccion(lote="lote 1", tipo="pulverizacion", fecha_dicha="ayer", ha=50),
      "Costo: US$ 500 (US$ 10 por ha): servicio US$ 500 (valor de referencia)."),
-    ("ayer carpimos a mano el lote 1, 50 ha, 3 personas 2 días",
-     extraccion(lote="lote 1", tipo="carpida", fecha_dicha="ayer", ha=50, temporales={"personas": 3, "dias": 2}),
-     "(temporales, con el pago por día de referencia)."),
+    ("ayer carpimos a mano el lote 1, 50 ha, 3 personas 2 días, nos salió 600 dólares",
+     extraccion(lote="lote 1", tipo="carpida", fecha_dicha="ayer", ha=50, temporales=True,
+                costo={"importe": 600, "por": "total", "moneda": "USD"}),
+     "Costo: US$ 600 (US$ 12 por ha): servicio US$ 600 (lo que dijiste)."),
 ])
 def test_la_confirmacion_dice_de_donde_sale_el_costo(worker, canal, enviar, est, modelo, texto, extraido, costo):
     modelo.extracciones[texto] = extraido

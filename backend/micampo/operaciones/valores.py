@@ -1,11 +1,9 @@
 """Configuración de las labores: tipos, cultivos, equipos propios y valores de referencia (RF-37, RN-11, RN-29).
 
-Valores del piloto 1: el servicio por ha de cada labor sin equipo, la pulverización por equipo (mosquito, dron,
-avión), en US$, y el pago por día de un temporal de la carpida, en pesos (por defecto) o en US$. Precio de grano,
-flete y embolsado son del piloto 2.
-
-Un valor en pesos lo pasa a US$ la base al cargarlo, con el tipo de cambio vigente ese día (RN-01, RN-16; decisión
-del 4/12/2026): todo lo que lo usa lo lee en US$.
+Valores del piloto 1, todos en US$: el servicio por ha de cada labor sin equipo (carpida manual incluida) y la
+pulverización por equipo (mosquito, dron, avión). "Otra" no tiene valor: se costea con lo que dice el usuario. El pago
+por día de los temporales ya no existe (decisión del 17/12/2026): sus filas quedaron archivadas en la base. Precio de
+grano, flete y embolsado son del piloto 2.
 
 Un cambio es una fila nueva que rige desde el día en que se carga; la base pone esa fecha y deja cargar solo al
 dueño. Al cargarse, la base completa las labores que habían quedado con costo incompleto por falta de ese valor
@@ -34,7 +32,7 @@ class TipoLabor:
     codigo: str
     nombre: str
     equipo: str | None
-    costeo: str                                  # 'por_ha' o 'temporales'
+    costeo: str                                  # 'por_ha' o 'costo_dicho' (solo "otra")
 
 
 @dataclass(frozen=True)
@@ -51,19 +49,8 @@ class Vigente:
 
 
 @dataclass(frozen=True)
-class VigenteEnMoneda:
-    """Un valor que se carga en pesos o en US$: lo dicho, y en US$ (lo que usan los costos)."""
-    valor: Decimal | None                        # lo dicho, en `moneda`; None: todavía no se cargó
-    moneda: str | None
-    valor_usd: Decimal | None
-    tipo_cambio: Decimal | None                  # solo en pesos
-    vigente_desde: date | None
-
-
-@dataclass(frozen=True)
 class ValoresVigentes:
     servicios: list[tuple[TipoLabor, Vigente]]   # uno por tipo de labor con precio por ha
-    pago_dia_temporal: VigenteEnMoneda
 
 
 def listar_tipos_labor(conn: psycopg.Connection) -> list[TipoLabor]:
@@ -76,14 +63,9 @@ def listar_cultivos(conn: psycopg.Connection) -> list[Cultivo]:
 
 
 def valores_vigentes(conn: psycopg.Connection, fecha: date) -> ValoresVigentes:
-    """El valor que rige en una fecha para cada labor con precio por ha y para los temporales."""
-    servicios = [(t, _vigente(conn, "pulverizacion" if t.equipo else "servicio_labor", fecha, t.id))
-                 for t in listar_tipos_labor(conn) if t.costeo == "por_ha"]
-    fila = conn.execute(
-        "select coalesce(r.valor_ars, r.valor), r.moneda, r.valor, r.tipo_cambio, r.vigente_desde "
-        "from app.valor_referencia_vigente('pago_dia_temporal', %s) v join valor_referencia r on r.id = v.id",
-        (fecha,)).fetchone()
-    return ValoresVigentes(servicios, VigenteEnMoneda(*fila) if fila else VigenteEnMoneda(None, None, None, None, None))
+    """El valor que rige en una fecha para cada labor con precio por ha."""
+    return ValoresVigentes([(t, _vigente(conn, "pulverizacion" if t.equipo else "servicio_labor", fecha, t.id))
+                            for t in listar_tipos_labor(conn) if t.costeo == "por_ha"])
 
 
 def _vigente(conn, concepto: str, fecha: date, tipo_labor_id: UUID | None) -> Vigente:
@@ -98,15 +80,13 @@ class ValorNuevo:
     concepto: str
     valor: object
     tipo_labor: str | None = None
-    moneda: str | None = None                    # solo en el pago por día de los temporales; por defecto, pesos
+    moneda: str | None = None                    # solo US$ (u omitida)
 
 
 def cargar_valores(conn: psycopg.Connection, valores: list[ValorNuevo]) -> None:
     """Carga varios valores juntos (la pantalla de alta los manda todos), en la misma transacción. Solo el dueño."""
     if not valores:
         raise ErrorValidacion("No hay ningún valor para guardar.", "valores")
-    # La base también lo frena, pero en pesos antes busca el tipo de cambio: sin este control, al encargado le
-    # llegaría "no hay tipo de cambio" en vez de que no puede.
     if not es_dueno(conn):
         raise SinPermiso("Solo el dueño puede cambiar los valores de referencia.")
     tipos = {t.codigo: t for t in listar_tipos_labor(conn)}
@@ -124,27 +104,20 @@ def cargar_valores(conn: psycopg.Connection, valores: list[ValorNuevo]) -> None:
                 raise ErrorValidacion("Ese tipo de labor va como " + ("pulverización." if t.equipo else "servicio."),
                                       f"{campo}.concepto")
         elif v.concepto == "pago_dia_temporal":
-            if v.tipo_labor is not None:
-                raise ErrorValidacion("Los temporales no van con un tipo de labor.", f"{campo}.tipo_labor")
-            concepto, tipo_id = v.concepto, None
+            raise ErrorValidacion("El pago por día de los temporales ya no se carga: la carpida manual va con su "
+                                  "precio por ha.", f"{campo}.concepto")
         else:
             raise ErrorValidacion("Ese valor de referencia no existe.", f"{campo}.concepto")
-        moneda = v.moneda if v.moneda is not None else ("ARS" if concepto == "pago_dia_temporal" else "USD")
-        if moneda not in ("USD", "ARS"):
-            raise ErrorValidacion("Elegí la moneda del valor.", f"{campo}.moneda")
-        if moneda == "ARS" and concepto != "pago_dia_temporal":
+        if v.moneda is not None and v.moneda != "USD":
             raise ErrorValidacion("Este valor va en US$.", f"{campo}.moneda")
         valor = numero(v.valor, f"{campo}.valor", "el valor", cero=True, maximo=VALOR_MAXIMO)
-        filas.append((campo, concepto, tipo_id, moneda, valor))
+        filas.append((campo, concepto, tipo_id, valor))
     try:
-        for campo, concepto, tipo_id, moneda, valor in filas:
-            # En pesos se manda solo lo dicho: la base pone el tipo de cambio del día y el valor en US$.
+        for campo, concepto, tipo_id, valor in filas:
             with errores_de_la_base(campo=f"{campo}.valor"):
                 conn.execute(
-                    "insert into valor_referencia (establecimiento_id, concepto, tipo_labor_id, moneda, valor, "
-                    "valor_ars) values (app.establecimiento_id(), %s, %s, %s, %s, %s)",
-                    (concepto, tipo_id, moneda, None if moneda == "ARS" else valor,
-                     valor if moneda == "ARS" else None))
+                    "insert into valor_referencia (establecimiento_id, concepto, tipo_labor_id, valor) "
+                    "values (app.establecimiento_id(), %s, %s, %s)", (concepto, tipo_id, valor))
     except SinPermiso:
         raise SinPermiso("Solo el dueño puede cambiar los valores de referencia.") from None
 

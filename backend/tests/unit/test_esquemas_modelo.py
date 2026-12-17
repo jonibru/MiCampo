@@ -50,7 +50,7 @@ def test_cada_esquema_entra_en_los_limites_de_la_api(nombre):
 
 def test_el_esquema_de_labores_deja_margen():
     uniones, opcionales = contar(prompts.EXTRACTORES["labor"][1])
-    assert (uniones, opcionales) == (12, 10)
+    assert (uniones, opcionales) == (11, 6)               # temporales es un sí/no desde el 17/12/2026
 
 
 def test_los_datos_opcionales_no_aceptan_null_ni_son_obligatorios():
@@ -64,7 +64,7 @@ def test_los_datos_opcionales_no_aceptan_null_ni_son_obligatorios():
 def test_un_dato_omitido_vuelve_como_none():
     esquema = prompts.EXTRACTORES["labor"][1]
     datos = {"lote": "1", "campo": "Sanchez", "tipo": "pulverizacion", "equipo": None, "fecha_dicha": "hoy",
-             "ha": None, "todo_el_lote": False, "cultivo": None, "contratado": None, "personal_propio": None,
+             "ha": None, "todo_el_lote": False, "cultivo": None, "contratado": None,
              "descripcion": None, "temporales": None, "insumos_quitar": [],
              "costo": {"importe": Decimal("100"), "por": "ha"},
              "insumos": [{"producto": "glifosato 66", "dosis_ha": Decimal("2"), "unidad": "l"},
@@ -79,21 +79,18 @@ def test_un_dato_omitido_vuelve_como_none():
     assert datos["lote"] == "1" and datos["equipo"] is None and datos["temporales"] is None
 
 
-def test_temporales_omitidos_vuelven_como_none():
-    esquema = prompts.EXTRACTORES["labor"][1]
-    datos = {"lote": None, "campo": None, "tipo": "carpida", "equipo": None, "fecha_dicha": None, "ha": None,
-             "todo_el_lote": False, "cultivo": None, "contratado": None, "personal_propio": True,
-             "descripcion": None, "costo": None, "insumos": [], "insumos_quitar": [],
-             "temporales": {"personas": 3, "dias": Decimal("2")}}
-    completar_omitidos(esquema, datos)
-    assert datos["temporales"] == {"personas": 3, "dias": Decimal("2"), "pago_dia": None, "moneda": None}
+def test_temporales_es_solo_una_mencion_sin_numeros():
+    """Decisión del 17/12/2026: el bot no calcula con temporales; el modelo solo dice si se habló de ellos."""
+    propiedades = prompts.EXTRACTORES["labor"][1]["properties"]
+    assert propiedades["temporales"] == {"type": ["boolean", "null"]}
+    assert "personal_propio" not in propiedades
 
 
 def test_extraer_devuelve_los_omitidos_como_none(monkeypatch):
     modelo = ModeloClaude(api_key="clave-de-prueba")
     uso = Uso("anthropic", "m", 1, 1, Decimal("0"), 1)
     crudo = {"lote": "1", "campo": None, "tipo": "pulverizacion", "equipo": None, "fecha_dicha": "hoy", "ha": None,
-             "todo_el_lote": True, "cultivo": None, "contratado": None, "personal_propio": None, "descripcion": None,
+             "todo_el_lote": True, "cultivo": None, "contratado": None, "descripcion": None,
              "costo": None, "temporales": None, "insumos_quitar": [],
              "insumos": [{"producto": "glifosato 66", "dosis_ha": Decimal("2"), "unidad": "l"}]}
     monkeypatch.setattr(modelo, "_llamar", lambda sistema, contenido, esquema: (crudo, uso))
