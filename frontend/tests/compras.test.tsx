@@ -1,7 +1,7 @@
 // Compras de insumos (RF-04, RF-05): cargar varios productos, en pesos o dólares (RN-01), con producto nuevo dentro de la
 // compra (RB-28) y aviso de precio fuera de lo habitual (RB-29); ver la lista y anular con motivo (RN-09).
 // Sin importes para el encargado sin costos (RB-18).
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { stockDe } from "../src/api/simulada/productos";
@@ -213,5 +213,61 @@ describe("compras por rol (RB-18)", () => {
     await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
     await usuario.click(screen.getByRole("button", { name: /^Compra/ }));
     expect(await screen.findByRole("form", { name: "Cargar compra" })).toBeInTheDocument();
+  });
+});
+
+describe("compras en el Historial (RF-38)", () => {
+  it("aparece con su ícono propio, productos y proveedor; se amplía y se anula desde ahí", async () => {
+    estadoSimulada().compras.push(compra({ id: "c1" }));
+    const { usuario } = abrir("dueno", "/historial");
+    const fila = await screen.findByRole("button", { name: "Compra, 200 l de Glifosato 66%" });
+    expect(fila.querySelector("[data-icono]")).toHaveAttribute("data-icono", "compra");
+    expect(fila).toHaveTextContent("Agro Sur");
+    await usuario.click(fila);
+    expect(screen.getByText("Glifosato 66%").nextSibling).toHaveTextContent("200 l · US$ 4,2 por litro");
+    expect(screen.getByText("Total").nextSibling).toHaveTextContent("US$ 840");
+    expect(screen.getByRole("link", { name: "Ver las compras" })).toHaveAttribute("href", "/compras");
+    await usuario.click(screen.getByRole("button", { name: "Anular esta compra" }));
+    await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
+    expect(await screen.findByText(/Listo: anulaste la compra del /)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Compra,/ })).not.toBeInTheDocument());
+  });
+
+  it("con varios productos los nombra uno tras otro", async () => {
+    estadoSimulada().compras.push(compra({
+      id: "c2", proveedor: null,
+      items: [
+        { producto_id: "pr-1", cantidad: "200.000", precio_unitario: "4.2000", precio_unitario_usd: "4.2000", precio_de_referencia: false, referencia_anterior: "4.2000" },
+        { producto_id: "pr-2", cantidad: "1000.000", precio_unitario: "0.5000", precio_unitario_usd: "0.5000", precio_de_referencia: false, referencia_anterior: null },
+      ],
+    }));
+    abrir("dueno", "/historial");
+    expect(await screen.findByRole("button", { name: "Compra, 2 productos: Glifosato 66%, Urea granulada" })).toBeInTheDocument();
+  });
+
+  it("el encargado sin costos ve las cantidades y ningún importe (RB-18)", async () => {
+    estadoSimulada().compras.push(compra({ id: "c1" }));
+    const { usuario } = abrir("encargado", "/historial");
+    await usuario.click(await screen.findByRole("button", { name: "Compra, 200 l de Glifosato 66%" }));
+    expect(screen.getByText("Glifosato 66%").nextSibling).toHaveTextContent("200 l");
+    expect(screen.queryByText("Total")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/US\$|\$ \d/);
+  });
+
+  it("una compra anulada no aparece", async () => {
+    estadoSimulada().compras.push(compra({ id: "c1", anulada_en: `${HOY}T11:00:00-03:00`, anulada_por: "u-dueno" }));
+    abrir("dueno", "/historial");
+    await screen.findByRole("heading", { name: "Historial" });
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /^Compra,/ })).not.toBeInTheDocument();
+  });
+
+  it("el ícono de compra es el mismo en Cargar datos y en Más", async () => {
+    const { usuario } = abrir("dueno", "/mas");
+    const opcion = await screen.findByRole("link", { name: /^Compras de insumos/ });
+    expect(opcion.querySelector("[data-icono]")).toHaveAttribute("data-icono", "compra");
+    await usuario.click(screen.getByRole("link", { name: "Inicio" }));
+    await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
+    expect(screen.getByRole("button", { name: /^Compra/ }).querySelector("[data-icono]")).toHaveAttribute("data-icono", "compra");
   });
 });

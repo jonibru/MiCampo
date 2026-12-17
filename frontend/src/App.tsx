@@ -47,7 +47,7 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
   { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil", detalle: "Litros que trajeron", icono: "gasoil" },
   { tipo: "desmonte", a: "/desmontes/nuevo", titulo: "Desmonte", detalle: "Hectáreas desmontadas", icono: "desmonte" },
-  { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos que compraste", icono: "producto" },
+  { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos que compraste", icono: "compra" },
 ];
 
 /** Pantallas donde "Cargar" no va: la configuración y lo que se consulta desde Más. */
