@@ -52,7 +52,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 ## Consultas
 
 - **Lluvias:** "¿Cuánto llovió este mes?", "¿cuánto llovió en octubre?", "los últimos 10 días".
-- **Stock de un producto:** "¿Qué stock hay de glifosato?", "¿cuánto Roundup queda?". Si lo dicho es el comienzo del nombre o de un alias de algunos productos ("glifo"), solo esos: no los que se parecen por las letras (Glufosinato). Lo mismo en las cargas. Lo ven el dueño y el encargado, sin importes (RB-18). Si el producto se nombra por una marca, la respuesta dice la equivalencia ("Roundup (equivale a Glifosato 79%)"). Si hay varios parecidos, los lista con su stock y pide el nombre del que se quiere. Si no hay ninguno, lo dice.
+- **Stock de un producto:** "¿Qué stock hay de glifosato?", "¿cuánto Roundup queda?". Si lo dicho es el comienzo del nombre o de un alias de algunos productos ("glifo"), solo esos: no los que se parecen por las letras (Glufosinato). Lo mismo en las cargas. Lo ven el dueño y el encargado, sin importes (RB-18). Si el producto se nombra por una marca, la respuesta dice la equivalencia ("Roundup (equivale a Glifosato 79%)"). Si hay varios parecidos, los lista numerados con su stock y espera la elección: "2", "el dos", "el 79" o el nombre ("Glifosato 79%") responde con ese, sin preguntar de nuevo. La lista no bloquea: si lo que sigue es otra consulta o una carga, se atiende normal, y vence a los 30 minutos, igual que la de los lotes. Si hay una carga esperando el "Sí", la lista va sin números y pide el nombre completo. Si no hay ninguno, lo dice.
 - **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
 - **Stock negativo (RB-32):** se informa tal cual ("-10 l") y se avisa que conviene revisarlo.
 - **Gasoil:** "¿Cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?", "en octubre". Suma las cargas del período (sin período, el último año) y lista las 5 más recientes con fecha y litros. El gasto en dólares, solo para quien ve costos (RB-18). No se lleva stock (decisión del 4/12/2026, RN-15): a "¿cuánto gasoil queda?" responde eso y sugiere qué preguntar.
@@ -134,7 +134,7 @@ Automáticos en `backend/tests/bot/test_consulta_stock.py`; para probar a mano p
 | 3 | Un producto sin movimientos o con el stock en cero | "…: 0 l." |
 | 4 | "¿Cuánto Roundup queda?" (marca que es alias de un producto del catálogo) | "Stock de Roundup (equivale a …): 25 kg." |
 | 5 | Producto en negativo | "…: -10 l. Está en negativo: conviene revisarlo (puede faltar cargar una compra)." |
-| 6 | Dos glifosatos (66% y 79%) | Los lista con su stock y sugiere decir el nombre completo para uno solo |
+| 6 | Dos glifosatos (66% y 79%) | Los lista numerados con su stock y termina con "¿Cuál? Respondé con el número o el nombre." |
 | 7 | Un producto que no existe, o que solo está en el catálogo | "No encontré «…» entre tus productos." |
 | 8 | "¿Cuánto stock tengo?" (sin producto) | Pide el producto con un ejemplo |
 | 9 | "¿Cuánto gasoil queda?" | Explica que el gasoil no se lleva como stock y qué se puede preguntar |
@@ -142,6 +142,21 @@ Automáticos en `backend/tests/bot/test_consulta_stock.py`; para probar a mano p
 | 11 | Un repuesto en negativo | Lo marca "(en negativo, revisalo)" |
 | 12 | Desde otro establecimiento | No aparece nada del primero (RNF-16) |
 | 13 | Comparar con la pantalla de productos | El mismo número que `GET /api/productos` |
+
+Elegir de la lista (tarea 9, con los dos glifosatos del caso 6):
+
+| # | Se dice después de la lista | Resultado esperado |
+|---|---|---|
+| 14 | "2", "el dos" o "la segunda" | "Stock de Glifosato 79%: 5 kg." (sin volver a llamar al modelo) |
+| 15 | "Glifosato 79%" o "el 79" | Lo mismo |
+| 16 | "1" o "el de 66" | "Stock de Glifosato 66%: 120 l." |
+| 17 | "¿Cuánto llovió este mes?" o "llovieron 20 mm" | Se responde la consulta o se arma la carga, como siempre: la lista no bloquea |
+| 18 | "el 3" (no hay tercera opción) | No elige nada: sigue como un mensaje cualquiera |
+| 19 | "1" y después "2" | El "2" ya no elige: la elección vale una sola vez |
+| 20 | "2" después de 30 minutos | No elige: la lista venció |
+| 21 | Desde el número del encargado (con o sin costos habilitados) | La lista y la elección iguales, sin importes |
+| 22 | "¿Qué stock hay de glifosato?" con una carga esperando el "Sí" | La lista sin números, pide el nombre completo y vuelve a la carga pendiente |
+| 23 | "2" desde otro establecimiento, después de la lista de este | No elige nada (RNF-16) |
 
 ## Casos de prueba de las consultas de gasoil
 

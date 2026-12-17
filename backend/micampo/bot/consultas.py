@@ -13,8 +13,9 @@ que lista el panel (listar_combustible): fechas y litros para los dos roles; el 
 costos (RB-18).
 
 Stock (HU-12, RB-32): el producto se busca como en las cargas (nombre, marca o alias; app.buscar_productos) y el
-número sale de listar_productos, la misma operación de GET /api/productos. Si hay varios parecidos se listan todos
-con su stock y se pide que se diga cuál; si no hay ninguno, se dice.
+número sale de listar_productos, la misma operación de GET /api/productos. Si hay varios parecidos se listan
+numerados con su stock y la consulta queda esperando la elección («el 2», «el 66», «Glifosato 79%»), como la de los
+lotes (consulta_lote.Elegir): no bloquea nada y vence a los 30 minutos. Si no hay ninguno, se dice.
 """
 import re
 from calendar import monthrange
@@ -35,8 +36,8 @@ from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_p
 
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
             "este_anio", "anio")
-# Las consultas que pueden quedar esperando que se elija un lote de una lista (consulta_lote.Elegir).
-CON_LUGAR = ("historial", "gasto", "quien_cargo")
+# Las consultas que pueden quedar esperando que se elija de una lista (consulta_lote.Elegir): un lote o un producto.
+CON_ELECCION = ("historial", "gasto", "quien_cargo", "stock")
 CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "lotes", "productos", "quien_cargo",
              "no_disponible")
 MAX_CARGAS_GASOIL = 5
@@ -128,9 +129,21 @@ def _sufijo_negativo(stock) -> str:
     return " Está en negativo: conviene revisarlo (puede faltar cargar una compra)." if stock < 0 else ""
 
 
+def _stock_elegido(conn: psycopg.Connection, producto_id: str, detalle: dict) -> tuple[str, dict]:
+    """El producto elegido de la lista: su stock, con el mismo número que GET /api/productos."""
+    stock = next(((e, s) for e, s in listar_productos(conn) if str(e.producto_id) == producto_id), None)
+    if stock is None:                                # lo borraron, o el id no es de este establecimiento
+        return "Ese producto ya no está entre tus productos.", {**detalle, "resultado": "sin_producto"}
+    e, s = stock
+    return (f"Stock de {e.nombre}: {_cantidad(s, e.unidad)}." + _sufijo_negativo(s),
+            {**detalle, "resultado": "uno", "producto_id": str(e.producto_id), "stock": str(s)})
+
+
 def _stock(conn: psycopg.Connection, dicho) -> tuple[str, dict]:
     texto = " ".join(dicho.split()) if isinstance(dicho, str) else ""
     detalle = {"consulta": "stock", "producto": texto or None}
+    if texto.startswith(consulta_lote.POR_ID):       # elegido de una lista: lo pone el sistema, nunca el modelo
+        return _stock_elegido(conn, texto[len(consulta_lote.POR_ID):], detalle)
     if len(normalizar(texto)) < 2:
         return NO_ENTENDI_PRODUCTO, detalle
     if re.search(r"\b(gasoil|gas oil|combustible|nafta)\b", normalizar(texto)):
@@ -149,11 +162,17 @@ def _stock(conn: psycopg.Connection, dicho) -> tuple[str, dict]:
         nombre = con_equivalencia({"producto_dicho": texto}, e.nombre)
         return (f"Stock de {nombre}: {_cantidad(s, e.unidad)}." + _sufijo_negativo(s),
                 {**detalle, "resultado": "uno", "producto_id": str(e.producto_id), "stock": str(s)})
-    lineas = [f"- {con_equivalencia({'producto_dicho': texto}, e.nombre)}: {_cantidad(stocks[e.producto_id], e.unidad)}"
-              + (" (en negativo, revisalo)" if stocks[e.producto_id] < 0 else "") for e in propios[:RESULTADOS]]
-    return (f"Tengo varios parecidos a «{texto}»:\n" + "\n".join(lineas) + 
-            f"\nSi querés uno solo, decime el nombre completo, por ejemplo «{propios[0].nombre}».",
-            {**detalle, "resultado": "varios", "productos": [str(e.producto_id) for e in propios[:RESULTADOS]]})
+    varios = propios[:RESULTADOS]
+    lineas = [f"{con_equivalencia({'producto_dicho': texto}, e.nombre)}: {_cantidad(stocks[e.producto_id], e.unidad)}"
+              + (" (en negativo, revisalo)" if stocks[e.producto_id] < 0 else "") for e in varios]
+    intro = f"Tengo varios parecidos a «{texto}»:"
+    respuesta = consulta_lote.Elegir("\n".join([intro, *(f"{k}. {l}" for k, l in enumerate(lineas, 1)),
+                                                 consulta_lote.CUAL]))
+    respuesta.opciones = [(e.nombre, str(e.producto_id)) for e in varios]
+    # Si no puede quedar esperando (hay una carga sin confirmar), la lista sin números y el nombre completo.
+    respuesta.sin_elegir = (intro + "\n" + "\n".join(f"- {l}" for l in lineas)
+                            + f"\nSi querés uno solo, decime el nombre completo, por ejemplo «{varios[0].nombre}».")
+    return respuesta, {**detalle, "resultado": "varios", "productos": [str(e.producto_id) for e in varios]}
 
 
 def _repuestos_que_coinciden(conn: psycopg.Connection, dicho) -> list:

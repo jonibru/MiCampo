@@ -11,9 +11,9 @@
   mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
-- Una consulta con varios lotes posibles los lista numerados y guarda las opciones en su borrador ("elegir"). Si
-  el mensaje siguiente de la persona elige uno ("el 2", "el de La Loma"), se responde con ese; si no, sigue su
-  camino: la consulta no bloquea nada (pedido del 15/12/2026).
+- Una consulta con varios lotes o productos posibles los lista numerados y guarda las opciones en su borrador
+  ("elegir"). Si el mensaje siguiente de la persona elige uno ("el 2", "el de La Loma", "el 66"), se responde con
+  ese; si no, sigue su camino: la consulta no bloquea nada (pedido del 15/12/2026; el stock, tarea 9).
 - Errores de los servicios externos (WhatsApp, modelo, transcripción, descarga y guardado del audio): quedan en
   evento_bot, paso 'error', con {servicio, estado, mensaje} y sin secretos, en una transacción propia: si la carga se
   revierte, el error queda. Los que no tienen mensaje (el bucle) van a error_sistema (micampo.bot.errores).
@@ -301,7 +301,7 @@ class Worker:
             texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
             borrador = {"consulta": eleccion}
             if isinstance(texto, consulta_lote.Elegir):
-                if recordar is None and eleccion.get("consulta") in consultas.CON_LUGAR:
+                if recordar is None and eleccion.get("consulta") in consultas.CON_ELECCION:
                     borrador["elegir"] = {"opciones": [n for n, _ in texto.opciones],
                                           "ids": [i for _, i in texto.opciones],
                                           "preguntado_en": self.reloj().isoformat()}
@@ -319,8 +319,8 @@ class Worker:
         self._enviar(c, salida)
 
     def _eleccion_de_consulta(self, c: Contexto) -> bool:
-        """Si el mensaje anterior de la persona fue una consulta que ofreció lotes y este elige uno (por el número o
-        por el nombre), responde la misma consulta con ese lote. Devuelve False si no es una elección."""
+        """Si el mensaje anterior de la persona fue una consulta que ofreció lotes o productos y este elige uno (por
+        el número o por el nombre), responde la misma consulta con ese. Devuelve False si no es una elección."""
         m = c.mensaje
         with self._tx(c, m["id"]) as conn:
             anterior = conn.cursor(row_factory=dict_row).execute(
@@ -336,7 +336,11 @@ class Worker:
             k = elegido_por_nombre(m["texto"], e["opciones"])
         if k is None:
             return False
-        eleccion = {**anterior["borrador"]["consulta"], "lote": consulta_lote.POR_ID + e["ids"][k], "campo": None}
+        consulta = anterior["borrador"]["consulta"]
+        if consulta.get("consulta") == "stock":
+            eleccion = {**consulta, "producto": consulta_lote.POR_ID + e["ids"][k]}
+        else:
+            eleccion = {**consulta, "lote": consulta_lote.POR_ID + e["ids"][k], "campo": None}
         inicio = time.monotonic()
         with self._tx(c, m["id"]) as conn:
             self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion, "opcion": k + 1,
