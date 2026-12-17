@@ -12,7 +12,8 @@ export type Como = "dueno" | "encargado" | "baja" | null;
 const TOKENS: Record<Exclude<Como, null>, string> = { dueno: "sim-dueno", encargado: "sim-encargado", baja: "sim-baja" };
 
 /** Abre el panel como lo vería esa persona (o sin sesión), en la ruta dada. */
-export function abrir(como: Como, ruta = "/lluvias") {
+/** `ruta` puede llevar estado del router: por ejemplo, el origen de "Volver" (`{ pathname, state: { de } }`). */
+export function abrir(como: Como, ruta: string | { pathname: string; search?: string; state?: unknown } = "/lluvias") {
   const auth = autenticacionSimulada(CUENTAS_PRUEBA, como ? TOKENS[como] : null);
   const consultas = crearClienteConsultas();
   const usuario = userEvent.setup();

@@ -144,10 +144,10 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 Piloto 2: cosecha, envíos, ventas, stock de granos, rinde y márgenes.
 
 **Arreglos chicos pendientes de la crítica del 15/12:**
-- Productos, Valores y Campos tienen el "Volver" fijo en Más: tiene que volver a la pantalla de origen (`useVolver`).
-- El enlace "Ver las labores" del detalle de labor no pasa el origen.
-- Las alertas de Inicio llevan a la lista entera, sin filtrar.
-- Sin conexión, cada sección de Inicio falla por separado: hace falta un aviso único.
+- ~~Productos, Valores y Campos tienen el "Volver" fijo en Más~~: **hecho el 17/12**, vuelven a la pantalla de origen.
+- ~~El enlace "Ver las labores" del detalle de labor no pasa el origen~~: **hecho el 17/12**.
+- ~~Las alertas de Inicio llevan a la lista entera~~: **hecho el 17/12**: llevan a la lista filtrada (`?ver=negativos`, `?ver=sin-precio`, `?ver=costo-incompleto`), con un aviso y "Ver todos" (decisión del 17/12).
+- ~~Sin conexión, cada sección de Inicio falla por separado~~: **hecho el 17/12**: un solo aviso arriba con Reintentar; las secciones muestran lo que ya tenían o quedan vacías.
 
 ### Plan de tareas en paralelo (15/12/2026)
 

@@ -48,7 +48,7 @@ export function DetalleLabor() {
         ) : (
           <section className="hoja">
             <p style={{ marginTop: 0 }}>No encontramos esa labor entre las de los últimos 30 días.</p>
-            <Link className="boton" to="/labores" style={{ display: "inline-flex", alignItems: "center" }}>Ver las labores</Link>
+            <Link className="boton" to="/labores" state={{ de: volver }} style={{ display: "inline-flex", alignItems: "center" }}>Ver las labores</Link>
           </section>
         )}
       </>
