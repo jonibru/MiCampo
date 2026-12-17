@@ -7,6 +7,7 @@ import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
+import { useVolver } from "../ui/volver";
 
 // Valores de referencia (RF-37, RN-29): lo que se usa solo al costear; los servicios van en US$ por ha. El pago por día
 // de los temporales se sacó del panel (16/12/2026): se estudia trabajar solo con la carpida manual y su costo, sin
@@ -33,6 +34,7 @@ function paraEditar(valor: string): string {
 }
 
 export function Valores() {
+  const volver = useVolver({ a: "/mas", texto: "Más" });
   const yo = useYo();
   const esDueno = yo.data?.rol === "dueno";
   const consulta = useValores();
@@ -116,7 +118,7 @@ export function Valores() {
 
   return (
     <>
-      <Encabezado titulo="Valores de referencia" volver={{ a: "/mas", texto: "Más" }} />
+      <Encabezado titulo="Valores de referencia" volver={volver} />
       <form onSubmit={enviar} noValidate aria-label="Valores de referencia">
         <section className="hoja" aria-label="Servicios">
             <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>

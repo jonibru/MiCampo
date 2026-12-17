@@ -122,6 +122,13 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .campo__numero::placeholder { font-size: var(--letra); }
 .hoja > p + div > .hoja__titulo--grupo, .hoja > .aviso + div > .hoja__titulo--grupo { border-top: 0; padding-top: 0; margin-top: 1.25rem; }
 /* Texto suelto sobre el fondo verde, entre hojas */
+/* Lista filtrada desde una alerta de Inicio: qué se ve y "Ver todos" */
+.filtro {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  background: var(--blanco); color: var(--texto); border-radius: var(--radio); padding: 0.5rem 0.5rem 0.5rem var(--espacio);
+  margin-bottom: var(--espacio); font-weight: 700;
+}
+.filtro .boton { flex: none; }
 .nota-fondo { color: var(--sobre-fondo); font-size: var(--letra-chica); font-weight: 500; margin: -0.25rem 0.25rem var(--espacio); }
 /* Botones de arriba de una pantalla: la acción principal a lo ancho y las secundarias chicas, a la derecha */
 .acciones-pantalla { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; margin-bottom: var(--espacio); }

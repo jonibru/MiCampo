@@ -19,7 +19,7 @@ describe("Inicio", () => {
     expect(screen.queryByText(/sin precio/)).not.toBeInTheDocument();
     await usuario.click(caja);
     const pestana = within(screen.getByRole("dialog", { name: "Para revisar" }));
-    expect(pestana.getByRole("link", { name: /producto sin precio/ })).toHaveAttribute("href", "/productos");
+    expect(pestana.getByRole("link", { name: /producto sin precio/ })).toHaveAttribute("href", "/productos?ver=sin-precio");
     await usuario.click(pestana.getByRole("button", { name: "Volver" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

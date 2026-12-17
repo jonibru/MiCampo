@@ -5,7 +5,9 @@ import { useLabores } from "../api/labores";
 import { useLluvias } from "../api/lluvias";
 import { useProductos } from "../api/productos";
 import { puedeVerCostos, useYo } from "../sesion";
+import { ErrorApi } from "../api/cliente";
 import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
+import { conStockNegativo, sinPrecio as esSinPrecio } from "./Productos";
 import { Icono } from "../ui/iconos";
 import { surcoDe, type Surco } from "../ui/surco";
 import { useOrigen } from "../ui/volver";
@@ -27,14 +29,23 @@ export function Inicio() {
   const labores = useLabores();
   const lluvias = useLluvias(limitesDelMes(meses[0]).desde, hoyAr);
   const productos = useProductos();
+  // Sin conexión, un solo aviso arriba en vez de un error por sección (crítica del 15/12; decisión del 17/12).
+  const todas = [campos, labores, lluvias, productos];
+  const sinConexion = todas.some(esSinConexion);
 
   return (
     <>
       <Encabezado titulo={`${yo.data?.establecimiento.nombre ?? ""} HOY`} />
+      {sinConexion && (
+        <Aviso tipo="error">
+          No hay conexión. Revisá la señal y probá de nuevo.{" "}
+          <button type="button" className="boton boton--chico" onClick={() => todas.forEach((c) => void c.refetch())}>Reintentar</button>
+        </Aviso>
+      )}
       <Cultivos consulta={campos} />
       <ParaRevisar
-        negativos={productos.data?.productos.filter((p) => p.stock.startsWith("-")).length ?? 0}
-        sinPrecio={productos.data?.productos.filter((p) => p.precio_pendiente).length ?? 0}
+        negativos={productos.data?.productos.filter(conStockNegativo).length ?? 0}
+        sinPrecio={productos.data?.productos.filter(esSinPrecio).length ?? 0}
         incompletos={yo.data && puedeVerCostos(yo.data) ? labores.data?.labores.filter((l) => l.costos?.costo_incompleto).length ?? 0 : 0}
       />
 
@@ -57,9 +68,20 @@ export function Inicio() {
   );
 }
 
-interface Consulta { isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown }
+interface Consulta { isPending: boolean; isError: boolean; error: Error | null; data: unknown; refetch: () => unknown }
+
+const esSinConexion = (c: Consulta) => c.isError && c.error instanceof ErrorApi && c.error.codigo === "sin_conexion";
 
 function Seccion({ titulo, consultas, children }: { titulo: string; consultas: Consulta[]; children: ReactNode }) {
+  // Sin conexión lo avisa una sola vez Inicio: la sección muestra lo que ya tenía o queda vacía, sin otro error.
+  if (consultas.some(esSinConexion)) {
+    return (
+      <section className="hoja" aria-label={titulo}>
+        <h2 className="hoja__titulo">{titulo}</h2>
+        {consultas.every((c) => c.data !== undefined) ? children : <p className="vacio">Sin datos por ahora.</p>}
+      </section>
+    );
+  }
   const fallo = consultas.find((c) => c.isError);
   return (
     <section className="hoja" aria-label={titulo}>
@@ -131,9 +153,9 @@ function Cultivos({ consulta }: { consulta: ReturnType<typeof useCampos> }) {
 
 function ParaRevisar({ negativos, sinPrecio, incompletos }: { negativos: number; sinPrecio: number; incompletos: number }) {
   const cosas = [
-    negativos && { texto: `${negativos} ${negativos === 1 ? "producto" : "productos"} con stock negativo`, a: "/productos" },
-    sinPrecio && { texto: `${sinPrecio} ${sinPrecio === 1 ? "producto" : "productos"} sin precio`, a: "/productos" },
-    incompletos && { texto: `${incompletos} ${incompletos === 1 ? "labor" : "labores"} con costo incompleto`, a: "/labores" },
+    negativos && { texto: `${negativos} ${negativos === 1 ? "producto" : "productos"} con stock negativo`, a: "/productos?ver=negativos" },
+    sinPrecio && { texto: `${sinPrecio} ${sinPrecio === 1 ? "producto" : "productos"} sin precio`, a: "/productos?ver=sin-precio" },
+    incompletos && { texto: `${incompletos} ${incompletos === 1 ? "labor" : "labores"} con costo incompleto`, a: "/labores?ver=costo-incompleto" },
   ].filter((c): c is { texto: string; a: string } => !!c);
   const origen = useOrigen();
   const [abierto, setAbierto] = useState(false);
