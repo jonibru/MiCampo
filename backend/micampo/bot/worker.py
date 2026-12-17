@@ -829,15 +829,29 @@ class Worker:
 
     @staticmethod
     def _palabras_clave(conn) -> list[str]:
-        """Los nombres que más se equivocan al transcribir: campos y lotes en uso y productos activos."""
+        """Los nombres que más se equivocan al transcribir, en orden de prioridad (el servicio acepta hasta 100 y
+        corta el resto): campos y lotes en uso, productos activos del establecimiento, nombres del catálogo y las
+        marcas del catálogo (sus alias que empiezan con mayúscula: «Roundup Control Max», «Karate»; los que van en
+        minúscula son abreviaturas, «glifo 66», «cleto»). Del catálogo, solo lo que el establecimiento todavía no
+        tiene como propio. Así «cipermetrina» o «Gesaprim» se escriben bien aunque nunca se hayan cargado (17/12)."""
         filas = conn.execute(
-            "select nombre from campo where establecimiento_id = app.establecimiento_id() and not archivado "
-            "union all "
-            "select l.nombre from lote l join campo c on c.id = l.campo_id "
-            "where l.establecimiento_id = app.establecimiento_id() and not c.archivado "
-            "union all "
-            "(select nombre from producto where establecimiento_id = app.establecimiento_id() and activo "
-            " order by creado_en desc)").fetchall()
+            "with propios as (select catalogo_id from producto "
+            "                 where establecimiento_id = app.establecimiento_id() and catalogo_id is not null), "
+            "catalogo as (select * from catalogo_producto c "
+            "             where c.activo and c.categoria <> 'repuesto' and c.id not in (select catalogo_id from propios)) "
+            "select nombre from ("
+            " select 1 as orden, nombre, null::timestamptz as creado, '' as codigo from campo "
+            " where establecimiento_id = app.establecimiento_id() and not archivado "
+            " union all "
+            " select 2, l.nombre, null, '' from lote l join campo c on c.id = l.campo_id "
+            " where l.establecimiento_id = app.establecimiento_id() and not c.archivado "
+            " union all "
+            " select 3, nombre, creado_en, '' from producto where establecimiento_id = app.establecimiento_id() and activo "
+            " union all "
+            " select 4, nombre, null, codigo::text from catalogo "
+            " union all "
+            " select 5, a, null, codigo::text from catalogo, unnest(alias) a where a ~ '^[[:upper:]]'"
+            ") x order by orden, creado desc nulls last, codigo, nombre").fetchall()
         return [f[0] for f in filas]
 
     def _guardar_audio(self, c: Contexto, datos: bytes | None = None, tipo: str | None = None) -> None:
