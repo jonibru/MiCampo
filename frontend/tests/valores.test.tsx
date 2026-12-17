@@ -85,22 +85,22 @@ describe("cambiar valores", () => {
     const r = await fetch("http://localhost/api/valores-referencia", {
       method: "POST",
       headers: { Authorization: "Bearer sim-encargado", "Content-Type": "application/json" },
-      body: JSON.stringify({ valores: [{ concepto: "pago_dia_temporal", valor: "5" }] }),
+      body: JSON.stringify({ valores: [{ concepto: "servicio_labor", tipo_labor: "siembra", valor: "5" }] }),
     });
     expect(r.status).toBe(403);
-    await waitFor(() => expect(estadoSimulada().valores.pago_dia_temporal.valor).toBe("30.0000"));
+    await waitFor(() => expect(estadoSimulada().valores["servicio:siembra"].valor).toBe("45.0000"));
   });
 });
 
-describe("API simulada de valores: el pago por día de temporales sigue en el backend (RN-17), pero ya no está en el panel", () => {
-  it("la API rechaza moneda en un servicio y una moneda que no existe", async () => {
+describe("API simulada de valores: sin pago por día de temporales (17/12/2026)", () => {
+  it("la API rechaza moneda que no sea US$, el pago por día de temporales y un valor que no existe", async () => {
     const pedir = (valores: unknown) => fetch("http://localhost/api/valores-referencia", {
       method: "POST", headers: { Authorization: "Bearer sim-dueno", "Content-Type": "application/json" }, body: JSON.stringify({ valores }),
     }).then(async (r) => ({ estado: r.status, cuerpo: await r.json() }));
     expect(await pedir([{ concepto: "servicio_labor", tipo_labor: "siembra", valor: "5", moneda: "ARS" }]))
       .toMatchObject({ estado: 422, cuerpo: { mensaje: "Este valor va en US$.", campo: "valores.0.moneda" } });
-    expect(await pedir([{ concepto: "pago_dia_temporal", valor: "5", moneda: "EUR" }]))
-      .toMatchObject({ estado: 422, cuerpo: { mensaje: "Elegí la moneda del valor.", campo: "valores.0.moneda" } });
+    expect(await pedir([{ concepto: "pago_dia_temporal", valor: "5" }]))
+      .toMatchObject({ estado: 422, cuerpo: { campo: "valores.0.concepto" } });
     expect(await pedir([{ concepto: "pago_hora_temporal", valor: "5" }]))
       .toMatchObject({ estado: 422, cuerpo: { mensaje: "Ese valor de referencia no existe." } });
   });

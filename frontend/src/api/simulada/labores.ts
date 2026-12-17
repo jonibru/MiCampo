@@ -1,7 +1,7 @@
 // API simulada: labores y cierre de lote (docs/api-panel.md, "Labores"). Calcula costos y stock como la base
 // (RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36), con aritmética exacta, y copia sus mensajes.
 import { http, HttpResponse } from "msw";
-import type { CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TemporalesLabor, TipoLabor } from "../tipos";
+import type { CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TipoLabor } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
@@ -58,8 +58,8 @@ interface Evaluacion {
   tipo: TipoLabor;
   ha: bigint; // 2 decimales
   cicloExistente: CicloSim | null;
-  /** Lo cargado, ya con lo que la base completa: tipo de cambio actual y costo de los temporales. */
-  datos: Omit<DatosLabor, "costo_real" | "temporales"> & { costo_real: CostoReal | null; temporales: Required<TemporalesLabor> | null };
+  /** Lo cargado, ya con lo que la base completa: el tipo de cambio actual. */
+  datos: Omit<DatosLabor, "costo_real"> & { costo_real: CostoReal | null };
   insumos: InsumoEv[];
   costos: LaborSim["costos"];
   avisos: string[];
@@ -142,19 +142,18 @@ export function handlersLabores(obtener: () => EstadoSim) {
     if (ha <= 0n) return invalido("Las ha tienen que ser más que cero.", "ha");
 
     const contratado = c.contratado === true;
-    const personal = c.personal_propio === true;
     const costoReal = esObjeto(c.costo_real) ? c.costo_real : null;
-    const temp = esObjeto(c.temporales) ? c.temporales : null;
     const esSiembra = tipo.codigo === "siembra";
     const cultivo = CULTIVOS.find((x) => x.id === c.cultivo_id);
     if (esSiembra && !cultivo) return invalido("Falta el cultivo de la siembra.", "cultivo_id");
     if (!esSiembra && !vacio(c.cultivo_id)) return invalido("El cultivo se indica solo en la siembra.", "cultivo_id");
     const descripcion = esTexto(c.descripcion) && c.descripcion.trim() ? c.descripcion.trim() : null;
     if (tipo.codigo === "otra" && !descripcion) return invalido('Una labor "otra" lleva una descripción de lo que se hizo.', "descripcion");
-    if (tipo.costeo === "por_ha" && !contratado && costoReal) return invalido("El costo real del servicio se carga solo si la labor fue contratada.", "costo_real");
-    if (tipo.costeo === "por_ha" && (personal || temp)) return invalido('Solo una carpida o una labor "otra" se hace con personal propio o temporales.', "temporales");
-    if (costoReal && temp) return invalido("Va el costo o los temporales, no los dos.", "temporales");
-    if (personal && (costoReal || temp)) return invalido("La labor la hizo personal propio: no lleva temporales ni costo.", "personal_propio");
+    // Desde el 17/12/2026 no se cargan temporales ni personal propio; la carpida y "otra" llevan el costo sin "contraté".
+    if (!vacio(c.temporales)) return invalido("Los temporales ya no se cargan: la carpida manual va con el costo o con su precio por ha de referencia.", "temporales");
+    if (c.personal_propio === true) return invalido("El personal propio ya no se carga: la carpida manual va con el costo o con su precio por ha de referencia.", "personal_propio");
+    const sinContratar = tipo.costeo === "costo_dicho" || tipo.codigo === "carpida";
+    if (!sinContratar && !contratado && costoReal) return invalido("El costo real del servicio se carga solo si la labor fue contratada.", "costo_real");
 
     // costo real dicho
     let real: CostoReal | null = null;
@@ -170,30 +169,6 @@ export function handlersLabores(obtener: () => EstadoSim) {
       realUsd = costoReal.moneda === "USD" ? mulDiv(base6, 1n, pot10(4)) : mulDiv(base6, 1n, TC);
       real = { importe: costoReal.importe, por: costoReal.por, moneda: costoReal.moneda, tipo_cambio: costoReal.moneda === "ARS" ? TC_SIM : null };
     }
-    let temporales: Required<TemporalesLabor> | null = null;
-    if (temp) {
-      if (typeof temp.personas !== "number" || !Number.isInteger(temp.personas) || temp.personas <= 0) return invalido("Las personas tienen que ser un número entero más que cero.", "temporales.personas");
-      const dias = esTexto(temp.dias) ? aBig(temp.dias, 2) : null;
-      if (dias === null || dias <= 0n) return invalido("Los días tienen que ser un número más que cero.", "temporales.dias");
-      if (!vacio(temp.pago_dia)) {
-        const p = esTexto(temp.pago_dia) ? aBig(temp.pago_dia, 4) : null;
-        if (p === null || p < 0n) return invalido("El pago por día tiene que ser un número, de 0 en adelante.", "temporales.pago_dia");
-      }
-      const monedaPago = vacio(temp.moneda) ? "ARS" : temp.moneda;
-      if (monedaPago !== "ARS" && monedaPago !== "USD") return invalido("Elegí la moneda del pago.", "temporales.moneda");
-      // Solo en pesos (decisión del 4/12/2026).
-      if (monedaPago === "USD") return invalido("El pago de los temporales va en pesos.", "temporales.moneda");
-      if (!vacio(temp.tipo_cambio)) return invalido(NO_SE_CARGA_TC, "temporales.tipo_cambio");
-      // Vuelve normalizado, con punto y 4 decimales, como el valor de referencia (los números viajan como texto con punto).
-      const dicho = vacio(temp.pago_dia) ? null : aTexto(aBig(temp.pago_dia as string, 4)!, 4);
-      // Con el pago de referencia, el costo sale en US$ (el valor de referencia ya se pasó a US$ al cargarlo).
-      const enPesos = dicho !== null && monedaPago === "ARS";
-      temporales = {
-        personas: temp.personas, dias: aTexto(dias, 2), pago_dia: dicho, moneda: dicho === null ? "USD" : monedaPago,
-        tipo_cambio: enPesos ? TC_SIM : null, costo_usd: null,
-      };
-    }
-
     // Ciclo (RN-02): cerrados, otro ciclo abierto, ha del ciclo (RN-34).
     const ultimoCierre = lote.cerrados.reduce((m, x) => (x.fecha_cierre > m ? x.fecha_cierre : m), "");
     if (ultimoCierre && fecha < ultimoCierre) {
@@ -256,7 +231,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
     let precioHa: bigint | null = null;
     let incompleto = false;
     if (tipo.costeo === "por_ha") {
-      if (contratado && realUsd !== null) {
+      if ((contratado || sinContratar) && realUsd !== null) {
         servicio = realUsd;
         precioHa = mulDiv(realUsd, pot10(4), ha);
       } else {
@@ -269,25 +244,11 @@ export function handlersLabores(obtener: () => EstadoSim) {
           avisos.push(`No hay precio de referencia para ${tipo.nombre}: la labor queda con costo incompleto hasta que se cargue.`);
         }
       }
-    } else if (personal) {
-      servicio = 0n;
-    } else if (temporales) {
-      // Costo = personas × días × pago por día (RN-17). El pago dicho en pesos se pasa con el tipo de cambio actual.
-      const ref = valorA(estado, "pago_dia_temporal", fecha);
-      const pago = temporales.pago_dia !== null ? aBig(temporales.pago_dia, 4)! : ref !== null ? aBig(ref, 4)! : null;
-      if (pago === null) {
-        incompleto = true;
-        avisos.push("La labor queda con costo incompleto: falta el pago por día de referencia de los temporales.");
-      } else {
-        const base8 = BigInt(temporales.personas) * aBig(temporales.dias, 2)! * pago * 100n; // escala 8
-        servicio = mulDiv(base8, 1n, temporales.tipo_cambio !== null ? TC * pot10(2) : pot10(6));
-        temporales.costo_usd = aTexto(servicio, 2);
-      }
     } else if (realUsd !== null) {
       servicio = realUsd;
     } else {
       incompleto = true;
-      avisos.push("La labor queda con costo incompleto: no tiene temporales, costo ni personal propio.");
+      avisos.push("La labor queda con costo incompleto: falta el costo de lo que se hizo.");
     }
     const sinPrecio = new Set<string>();
     for (const i of insumos) {
@@ -311,7 +272,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
       lote, campoNombre: campo.nombre, fecha, tipo, ha, cicloExistente: ciclo, insumos, avisos,
       datos: {
         lote_id: lote.id, fecha, tipo: tipo.codigo, ha: aTexto(ha, 2), cultivo_id: esSiembra ? cultivo!.id : null, descripcion,
-        contratado, costo_real: real, personal_propio: personal, temporales, insumos: [],
+        contratado, costo_real: real, insumos: [],
       },
       costos: {
         precio_servicio_ha_usd: precioHa === null ? null : aTexto(precioHa, 4),
@@ -396,8 +357,8 @@ export function handlersLabores(obtener: () => EstadoSim) {
       });
       const nueva: LaborSim = {
         id: nuevoId(), fecha: ev.fecha, lote_id: lote.id, ciclo_id: ciclo.id, tipo: ev.tipo.codigo, ha: aTexto(ev.ha, 2),
-        descripcion: ev.datos.descripcion, contratado: ev.datos.contratado, personal_propio: ev.datos.personal_propio,
-        temporales: ev.datos.temporales, costo_real: ev.datos.costo_real, insumos: lineas, costos: ev.costos,
+        descripcion: ev.datos.descripcion, contratado: ev.datos.contratado, personal_propio: false,
+        temporales: null, costo_real: ev.datos.costo_real, insumos: lineas, costos: ev.costos,
         origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };
       estado.labores.push(nueva);

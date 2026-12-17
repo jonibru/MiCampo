@@ -148,6 +148,7 @@ export interface LaborSim {
   ha: string;
   descripcion: string | null;
   contratado: boolean;
+  /** Solo en labores de antes del 17/12/2026 (para leer): las nuevas no los llevan. */
   personal_propio: boolean;
   /** Con todos los importes; el GET los quita si el rol no ve costos. */
   temporales: Required<TemporalesLabor> | null;
@@ -171,8 +172,6 @@ export interface ValorSim {
   /** En US$: lo que usan los costos. */
   valor: string;
   vigente_desde: string;
-  /** Pago por día de temporales: lo cargado, en su moneda, y el tipo de cambio con que se pasó a US$. */
-  original?: { valor: string; moneda: Moneda; tipo_cambio: string | null };
   /** Valores anteriores, del más viejo al más nuevo: un cambio no pisa el historial (RN-29). */
   anteriores?: { valor: string; vigente_desde: string }[];
 }
@@ -198,8 +197,8 @@ export const TIPOS_LABOR: TipoLabor[] = [
   { id: "tl-disco", codigo: "disco", nombre: "Disco", equipo: null, costeo: "por_ha" },
   { id: "tl-rastra", codigo: "rastra_cadena", nombre: "Rastra cadena", equipo: null, costeo: "por_ha" },
   { id: "tl-rolo", codigo: "rolo_picador", nombre: "Rolo picador", equipo: null, costeo: "por_ha" },
-  { id: "tl-carpida", codigo: "carpida", nombre: "Carpida manual", equipo: null, costeo: "temporales" },
-  { id: "tl-otra", codigo: "otra", nombre: "Otra", equipo: null, costeo: "temporales" },
+  { id: "tl-carpida", codigo: "carpida", nombre: "Carpida manual", equipo: null, costeo: "por_ha" },
+  { id: "tl-otra", codigo: "otra", nombre: "Otra", equipo: null, costeo: "costo_dicho" },
 ];
 
 export interface EstadoSim {
@@ -217,7 +216,7 @@ export interface EstadoSim {
   /** Catálogo base (global): lo que todavía no está en el establecimiento se copia al usarlo. */
   catalogo: CatalogoSim[];
   labores: LaborSim[];
-  /** Valor de referencia vigente: "servicio:<código del tipo de labor>" o "pago_dia_temporal". */
+  /** Valor de referencia vigente: "servicio:<código del tipo de labor>". */
   valores: Record<string, ValorSim>;
   /** "usuario:clave" → id de la carga: la clave contra duplicados (Idempotency-Key). */
   claves: Record<string, string>;
@@ -282,9 +281,6 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       "servicio:siembra": { valor: "45.0000", vigente_desde: sumarDias(fechaHoy, -9) },
       "servicio:pulverizacion_mosquito": { valor: "12.0000", vigente_desde: sumarDias(fechaHoy, -9) },
       "servicio:fertilizacion": { valor: "15.5000", vigente_desde: sumarDias(fechaHoy, -9) },
-      pago_dia_temporal: {
-        valor: EN_TESTS ? "30.0000" : "18.7500", vigente_desde: sumarDias(fechaHoy, -9), original: { valor: "30000.0000", moneda: "ARS", tipo_cambio: TC_SIM },
-      },
     },
     claves: {},
     hoy: fechaHoy,

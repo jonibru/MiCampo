@@ -162,22 +162,6 @@ describe("cargar labor en una sola pantalla", () => {
     expect(screen.getByText("l por ha · 300 l en total")).toBeInTheDocument();
   });
 
-  it("los temporales muestran el total en pesos, o que se usa el pago de referencia", async () => {
-    const { usuario } = abrir("dueno", "/labores/nueva");
-    await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 1" }));
-    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Carpida manual");
-    expect(screen.queryByRole("button", { name: "Después" })).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Temporales" }));
-    await usuario.type(screen.getByLabelText("Personas"), "3");
-    await usuario.type(screen.getByLabelText("Días"), "2");
-    expect(screen.getByText("Se usa el pago por día de referencia.")).toBeInTheDocument();
-    await usuario.type(screen.getByLabelText("Pago por día y persona ($)"), "25000");
-    expect(screen.getByText("Total: $ 150.000")).toBeInTheDocument();
-    // Tocar de nuevo la opción elegida la deja sin elegir: costo incompleto hasta que se cargue.
-    await usuario.click(screen.getByRole("button", { name: "Temporales" }));
-    expect(screen.getByText("Queda con costo incompleto hasta que se cargue.")).toBeInTheDocument();
-  });
-
   it("después de Listo, 'Cargar otra labor' arranca de cero", async () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
