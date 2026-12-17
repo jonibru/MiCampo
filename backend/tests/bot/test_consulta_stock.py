@@ -133,14 +133,136 @@ def test_stock_negativo_se_informa_y_se_avisa_que_hay_que_revisarlo(worker, cana
 
 # Varios candidatos y ninguno ------------------------------------------------------------------------------------
 
-def test_varios_parecidos_se_listan_con_su_stock_y_se_pregunta_cual(worker, canal, admin, enviar, est, pool):
+GLIFOS_CUAL = ("Tengo varios parecidos a «glifosato»:\n1. Glifosato 66%: 120 l\n2. Glifosato 79%: 5 kg\n"
+               "¿Cuál? Respondé con el número o el nombre.")
+
+
+@pytest.fixture
+def dos_glifos(admin, pool, est):
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
-        otro = prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="kg", precio_usd="9",
-                                   concentracion_pct="79")
-    ajustar(admin, est, otro, 5)
-    texto = preguntar(worker, canal, enviar, est["tel_dueno"], STOCK_GLIFO)
-    assert texto == ("Tengo varios parecidos a «glifosato»:\n- Glifosato 66%: 120 l\n- Glifosato 79%: 5 kg\n"
-                     "Si querés uno solo, decime el nombre completo, por ejemplo «Glifosato 66%».")
+        est["glifo79"] = prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="kg",
+                                             precio_usd="9", concentracion_pct="79")
+    ajustar(admin, est, est["glifo79"], 5)
+    return est
+
+
+def test_varios_parecidos_se_listan_numerados_con_su_stock(worker, canal, admin, enviar, dos_glifos):
+    m = enviar(dos_glifos["tel_dueno"], STOCK_GLIFO)
+    worker.procesar_todo()
+    assert canal.ultimo().texto == GLIFOS_CUAL
+    borrador = admin.execute("select borrador from mensaje_bot where id = %s", (m,)).fetchone()[0]
+    assert borrador["elegir"]["opciones"] == ["Glifosato 66%", "Glifosato 79%"]
+    assert borrador["elegir"]["ids"] == [str(dos_glifos["glifo"]), str(dos_glifos["glifo79"])]
+
+
+@pytest.mark.parametrize("respuesta, esperado", [
+    ("2", "Stock de Glifosato 79%: 5 kg."), ("el dos", "Stock de Glifosato 79%: 5 kg."),
+    ("la segunda", "Stock de Glifosato 79%: 5 kg."), ("Glifosato 79%", "Stock de Glifosato 79%: 5 kg."),
+    ("el 79", "Stock de Glifosato 79%: 5 kg."), ("1", "Stock de Glifosato 66%: 120 l."),
+    ("el de 66", "Stock de Glifosato 66%: 120 l."),
+])
+def test_se_elige_el_producto_por_numero_nombre_o_palabra(worker, canal, admin, enviar, dos_glifos, modelo,
+                                                          respuesta, esperado):
+    preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], STOCK_GLIFO)
+    llamadas = len(modelo.llamadas)
+    m = enviar(dos_glifos["tel_dueno"], respuesta)
+    worker.procesar_todo()
+    assert canal.ultimo().texto == esperado
+    assert len(modelo.llamadas) == llamadas                   # la elección no pasa por el modelo (RB-17)
+    estado, borrador = admin.execute("select estado, borrador from mensaje_bot where id = %s", (m,)).fetchone()
+    assert estado == "consulta_respondida" and "respuesta_a" in borrador
+    traza = admin.execute("select detalle from evento_bot where mensaje_id = %s and paso = 'borrador'", (m,)).fetchone()[0]
+    assert traza["eleccion"]["producto"].startswith("id:") and traza["opcion"] in (1, 2)
+
+
+def test_la_eleccion_da_el_mismo_numero_que_get_api_productos(worker, canal, admin, pool, enviar, dos_glifos):
+    ajustar(admin, dos_glifos, dos_glifos["glifo79"], -7.25)
+    verificador = VerificadorTokens(secreto_hs256=SECRETO, clave_publica=CLAVE.public_key(), emisor=EMISOR)
+    app = crear_app(pool, canal=None, modelo=None, secreto_app="x", verify_token="x", con_worker=False,
+                    verificador=verificador, reloj=lambda: datetime(2026, 12, 3, 10, 0, tzinfo=ZONA))
+    with TestClient(app) as cliente:
+        r = cliente.get("/api/productos", headers=con_cuenta(admin, dos_glifos["dueno"]))
+    panel = {p["producto_id"]: p["stock"] for p in r.json()["productos"]}
+    assert panel[str(dos_glifos["glifo79"])] == "-2.250"
+    preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], STOCK_GLIFO)
+    assert preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], "2") == (
+        "Stock de Glifosato 79%: -2,25 kg. Está en negativo: conviene revisarlo (puede faltar cargar una compra).")
+
+
+def test_el_encargado_elige_y_no_ve_importes(worker, canal, admin, enviar, dos_glifos):
+    """RB-18: la lista y la elección son cantidades, también con los costos habilitados."""
+    admin.execute("update establecimiento set visibilidad_encargado = 'todo' where id = %s", (dos_glifos["est"],))
+    lista = preguntar(worker, canal, enviar, dos_glifos["tel_encargado"], STOCK_GLIFO)
+    elegido = preguntar(worker, canal, enviar, dos_glifos["tel_encargado"], "2")
+    assert (lista, elegido) == (GLIFOS_CUAL, "Stock de Glifosato 79%: 5 kg.")
+    assert "$" not in lista + elegido
+
+
+def test_un_mensaje_que_no_es_eleccion_sigue_su_camino(worker, canal, enviar, dos_glifos, modelo):
+    """La lista no bloquea (RB-22): otra consulta o una carga se atienden como siempre."""
+    tel = dos_glifos["tel_dueno"]
+    preguntar(worker, canal, enviar, tel, STOCK_GLIFO)
+    assert preguntar(worker, canal, enviar, tel, "¿cuánto llovió este mes?").startswith("No hay lluvias cargadas este mes")
+    preguntar(worker, canal, enviar, tel, STOCK_GLIFO)
+    enviar(tel, "llovieron 20 mm")
+    worker.procesar_todo()
+    assert canal.ultimo().opciones == ["Sí", "Corregir", "Cancelar"]    # la carga sigue: pide confirmación
+
+
+def test_una_respuesta_que_no_es_ninguna_opcion_no_elige(worker, canal, enviar, dos_glifos, modelo):
+    preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], STOCK_GLIFO)
+    modelo.clasificaciones["el 3"] = Clasificacion("otro")
+    assert preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], "el 3") == textos.FUERA_DE_TEMA
+
+
+def test_la_eleccion_vale_una_sola_vez(worker, canal, enviar, dos_glifos, modelo):
+    preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], STOCK_GLIFO)
+    preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], "1")
+    modelo.clasificaciones["2"] = Clasificacion("otro")
+    assert preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], "2") == textos.FUERA_DE_TEMA
+
+
+def test_la_lista_vence_a_los_30_minutos(worker, canal, admin, enviar, dos_glifos, modelo, reloj):
+    preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], STOCK_GLIFO)
+    reloj.avanzar(minutes=31)
+    modelo.clasificaciones["2"] = Clasificacion("otro")
+    assert preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], "2") == textos.FUERA_DE_TEMA
+
+
+def test_con_una_carga_sin_confirmar_la_lista_no_queda_esperando(worker, canal, admin, enviar, dos_glifos, modelo):
+    """Un borrador por vez (RB-22): con una carga esperando el «Sí», la lista va sin números y pide el nombre."""
+    tel = dos_glifos["tel_dueno"]
+    preguntar(worker, canal, enviar, tel, "llovieron 20 mm")
+    modelo.interpretaciones[STOCK_GLIFO] = {"accion": "otra_cosa"}
+    m = enviar(tel, STOCK_GLIFO)
+    worker.procesar_todo()
+    assert canal.textos(tel)[-2] == ("Tengo varios parecidos a «glifosato»:\n- Glifosato 66%: 120 l\n"
+                                     "- Glifosato 79%: 5 kg\nSi querés uno solo, decime el nombre completo, por "
+                                     "ejemplo «Glifosato 66%».")
+    assert "elegir" not in admin.execute("select borrador from mensaje_bot where id = %s", (m,)).fetchone()[0]
+
+
+def test_otro_establecimiento_no_elige_de_la_lista_ajena(worker, canal, admin, enviar, dos_glifos, modelo):
+    otro = crear_establecimiento(admin, "Bot stock vecino eleccion")
+    tel = admin.execute("select telefono_whatsapp from usuario where id = %s", (otro["dueno"],)).fetchone()[0]
+    preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], STOCK_GLIFO)
+    modelo.clasificaciones["2"] = Clasificacion("otro")
+    assert preguntar(worker, canal, enviar, tel, "2") == textos.FUERA_DE_TEMA
+
+
+def test_un_id_de_otro_establecimiento_en_la_lista_no_muestra_su_stock(worker, canal, admin, enviar, dos_glifos,
+                                                                      pool):
+    """Aunque el borrador tuviera el id de un producto ajeno, el stock sale con RLS (RNF-16)."""
+    otro = crear_establecimiento(admin, "Bot stock ajeno")
+    with transaccion(pool, otro["dueno"], otro["est"], "panel") as conn:
+        ajeno = prod.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="4",
+                                    concentracion_pct="48")
+    ajustar(admin, otro, ajeno, 999)
+    m = enviar(dos_glifos["tel_dueno"], STOCK_GLIFO)
+    worker.procesar_todo()
+    admin.execute("update mensaje_bot set borrador = jsonb_set(borrador, '{elegir,ids,1}', to_jsonb(%s::text)) "
+                  "where id = %s", (str(ajeno), m))
+    assert preguntar(worker, canal, enviar, dos_glifos["tel_dueno"], "2") == "Ese producto ya no está entre tus productos."
 
 
 def test_un_producto_que_no_existe_se_dice(worker, canal, enviar, est, modelo):
