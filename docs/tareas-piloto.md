@@ -160,7 +160,7 @@ Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y 
 | B2 | back | Bot y API: cargas por lote ("¿cuándo arrancó la siembra en el lote 3?", "¿cuándo se fumigó en La Loma?") y `GET /api/lotes/{id}/historial` | B1 |
 | B3 | back | Bot y API: gasto por lote, ciclo y campaña ("¿cuánto se va gastando en este lote?") | B2 |
 | B4 | back | API de compras para el panel (`/api/compras`) | |
-| F1 | front | Sesión que no se mantiene: el panel vuelve a pedir el login; según el diseño (3/12) solo se pide la primera vez. Investigar y arreglar, con tests que reproduzcan la falla. | |
+| F1 | front | Sesión que no se mantiene: el panel vuelve a pedir el login; según el diseño (3/12) solo se pide la primera vez. Investigar y arreglar, con tests que reproduzcan la falla. **Hecho el 17/12** (rama `frontend/sesion-se-mantiene`): al abrir el panel con el token vencido y sin señal, supabase-js decía "sin sesión" aunque estaba guardada y se mostraba Entrar; ahora avisa la falta de conexión y entra solo con señal. Antes (9f5234a): "Salir" cierra solo ese aparato y un 401 renueva el token antes de echar. | |
 | F2 | front | Navegación y mapa de pantallas, con `impeccable`. Las decisiones de estilo se consultan. Al terminar, anotar acá la lista de pantallas que faltan. | |
 | F3 | front | Pantallas de gasoil y desmonte (las APIs ya están). **Hecho el 15/12.** | F2 |
 | F4 | front | Lista de lotes e historial de cada lote. **Hecho el 15/12**, con el gasto del lote | F2, B2 |
