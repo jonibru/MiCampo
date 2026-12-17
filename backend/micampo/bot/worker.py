@@ -363,6 +363,9 @@ class Worker:
             # juntos): no puede ser la respuesta. Queda en espera y vuelve a la cola cuando se resuelva la carga
             # pendiente (RB-22). Las dos horas son de la base, así no importa si los relojes están corridos.
             with self._tx(c, m["id"]) as conn:
+                # Queda en la línea de tiempo: si no, un mensaje esperando no deja rastro (métricas, 17/12/2026).
+                self._evento(c, m["id"], "en_espera", {"motivo": "llego_antes_de_la_pregunta",
+                                                       "pendiente": str(p["id"])}, conn=conn)
                 self._guardar(conn, c, m["id"], "en_espera")
             return
         if m["tipo"] == "audio" and m.get("texto") is None:
@@ -473,6 +476,7 @@ class Worker:
             self._marcar_pregunta(conn, b, b.get("pregunta"))      # vuelve a contar el plazo (RB-22)
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
             # Vuelve a la cola cuando se resuelva la carga pendiente, como lo que llega antes de la pregunta.
+            self._evento(c, m["id"], "en_espera", {"motivo": "otra_carga", "pendiente": str(p["id"])}, conn=conn)
             self._guardar(conn, c, m["id"], "en_espera")
         self._enviar(c, Salida([textos.OTRA_CARGA_EN_ESPERA, b.get("pregunta") or ""], opciones))
         return True
