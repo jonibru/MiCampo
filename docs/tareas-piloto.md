@@ -182,6 +182,8 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
   3. *Marca nueva parecida a una existente* ("Randap" y Roundup): ofrecer "¿es Roundup (Glifosato 79%)?" antes de crear uno nuevo.
 - **Revisar los alias del catálogo (pedido del 15/12).** "glifo" ofrecía también Glufosinato porque "glufo" se parece por las letras (ya corregido: si lo dicho es el comienzo de un nombre o alias, solo esos). Falta: (a) buscar en `supabase/catalogo/catalogo_base.csv` alias de productos distintos que se parezcan entre sí (por ejemplo, similitud de 0,3 o más, como mide `app.buscar_productos`) y decidir cuáles se sacan o se cambian; (b) decidir si elegir un producto de la lista enseña ese alias al establecimiento (hoy no: la elección no guarda nada) y (c) quién puede agregar o borrar alias desde el panel.
 
+- **Distancia entre surcos en la siembra (pedido del 17/12, piloto 1).** Dato opcional en cm (por ejemplo 52 o 38), solo en siembra. El bot lo anota si se dice en el audio y lo muestra en la confirmación; no lo pregunta. En el panel, campo opcional en el formulario de siembra (estilo a consultar). No cambia costos ni stock. Necesita migración nueva, operación, bot, panel y tests, y sumarlo al Documento de Diseño.
+
 ## Para después (decidido el 12/12)
 - Migrar el backend a Fly.io (región `gru`, unos US$ 3,50 a 6 por mes): cuando se prueben el bot y los audios.
 - Panel funcional y publicado: cuando se integre el bot y se prueben los audios.
