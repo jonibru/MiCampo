@@ -29,6 +29,7 @@ import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
+import logo from "./ui/logo-mi-campo.png";
 
 /**
  * Barra de abajo (RF-43, decisión del 15/12/2026): el panel es para ver y encontrar; la carga va casi toda por el bot.
@@ -150,6 +151,11 @@ function Marco() {
   return (
     <ProveedorCargaEnCurso>
     <div className="app">
+      {/* El logo arriba solo en pantallas anchas (estilos.css, .cabecera); en el celular no se muestra. No es <header>:
+          ese lugar es del encabezado de cada pantalla. */}
+      <div className="cabecera">
+        <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" /></div>
+      </div>
       <main className="contenido">
         {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
         <div key={pathname} className="pantalla-entra"><Outlet /></div>
