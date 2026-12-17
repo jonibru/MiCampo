@@ -58,7 +58,7 @@ def test_elige_la_opcion_que_entendio_el_modelo(worker, canal, admin, enviar, co
     texto = "el que es más fuerte, ese"
     modelo.interpretaciones[texto] = {"opcion": 2}
     r = conversar(worker, canal, enviar, con_lista["tel_dueno"], PULVERIZACION, texto)
-    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto and r.texto.endswith("¿La cargo?")
+    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto and r.texto.endswith("¿La cargo? Si algo está mal, decime qué cambia.")
     assert r.texto.count("\n- ") == 1                         # el elegido no se suma como otro insumo
     conversar(worker, canal, enviar, con_lista["tel_dueno"], "Sí")
     assert len(labores(admin, con_lista)) == 1
@@ -89,7 +89,7 @@ def test_cancelar_dicho_con_otras_palabras(worker, canal, admin, enviar, con_lis
 
 def test_dos_respuestas_sin_avance_dan_la_salida(worker, canal, admin, enviar, con_lista):
     r = conversar(worker, canal, enviar, con_lista["tel_dueno"], PULVERIZACION, "qué se yo")
-    assert r.texto.startswith("No te entendí. «glifosato»: ¿cuál?")
+    assert r.texto.startswith("No entendí «qué se yo». «glifosato»: ¿cuál?")
     r = conversar(worker, canal, enviar, con_lista["tel_dueno"], "eh, ni idea")
     assert r.texto.startswith("Sigo sin entenderte. Tengo esto:\nLabor: ")
     assert "Me falta: «glifosato»: ¿cuál?\n1. Glifosato 48%" in r.texto
@@ -105,7 +105,7 @@ def test_dos_respuestas_sin_avance_dan_la_salida(worker, canal, admin, enviar, c
 def test_un_dato_que_avanza_vuelve_a_contar_desde_cero(worker, canal, enviar, con_lista):
     conversar(worker, canal, enviar, con_lista["tel_dueno"], PULVERIZACION, "qué se yo", "2")
     r = conversar(worker, canal, enviar, con_lista["tel_dueno"], "mmm")
-    assert r.texto == textos.NO_ENTENDI                          # primera vez en la confirmación, no la salida
+    assert r.texto == textos.no_entendi("mmm")                         # primera vez en la confirmación, no la salida
 
 
 def test_la_ayuda_en_medio_de_una_pregunta(worker, canal, enviar, con_lista, modelo):
@@ -118,7 +118,7 @@ def test_la_ayuda_en_medio_de_una_pregunta(worker, canal, enviar, con_lista, mod
 def test_la_opcion_fuera_de_rango_no_rompe(worker, canal, enviar, con_lista, modelo):
     modelo.interpretaciones["la novena"] = {"opcion": 9}
     r = conversar(worker, canal, enviar, con_lista["tel_dueno"], PULVERIZACION, "la novena")
-    assert r.texto.startswith("No te entendí. «glifosato»: ¿cuál?")
+    assert r.texto.startswith("No entendí «la novena». «glifosato»: ¿cuál?")
 
 
 def test_el_modelo_no_confirma(worker, canal, admin, enviar, est, modelo):
@@ -126,7 +126,7 @@ def test_el_modelo_no_confirma(worker, canal, admin, enviar, est, modelo):
     tres botones; nada se guarda."""
     conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "re bien todo eso che")
-    assert r.texto == textos.NO_ENTENDI
+    assert r.texto == textos.no_entendi("re bien todo eso che")
     # «joya joya» ya es un Sí por reglas (decisión del 15/12/2026: el sí repetido o con muletillas).
     r = conversar(worker, canal, enviar, est["tel_dueno"], "a ver qué onda")
     assert r.texto.startswith("Sigo sin entenderte. Tengo esto:\nLabor: Pulverización")

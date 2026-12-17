@@ -33,6 +33,17 @@ def completar_omitidos(esquema: dict, valor):
     return valor
 
 
+def motivo_error_api(e: anthropic.APIError) -> tuple[str, int | None]:
+    """El motivo corto de un error de la API (el tipo que informa Anthropic) y el estado HTTP. Sin el cuerpo entero:
+    va a la base (micampo.bot.errores)."""
+    estado = getattr(e, "status_code", None)
+    cuerpo = getattr(e, "body", None)
+    error = cuerpo.get("error") if isinstance(cuerpo, dict) else None
+    tipo = error.get("type") if isinstance(error, dict) else None
+    motivo = type(e).__name__ + (f" ({tipo})" if isinstance(tipo, str) else "")
+    return motivo, estado if isinstance(estado, int) else None
+
+
 def con_contexto(contexto: str | None, contenido: str) -> str:
     """El contexto del sistema va antes y separado: el modelo lo usa para entender, pero no es parte del mensaje."""
     if not contexto:
@@ -59,7 +70,7 @@ class ModeloClaude:
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": esquema}},
             )
         except anthropic.APIError as e:
-            raise ErrorModelo(f"{type(e).__name__}: {e}") from e
+            raise ErrorModelo(*motivo_error_api(e)) from e
         if respuesta.stop_reason != "end_turn":
             raise ErrorModelo(f"respuesta sin terminar: {respuesta.stop_reason}")
         texto = next((b.text for b in respuesta.content if b.type == "text"), None)

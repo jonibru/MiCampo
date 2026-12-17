@@ -48,7 +48,8 @@ function faltaDe(estado: EstadoSim, l: LaborSim): string[] {
   const tipo = TIPOS_LABOR.find((t) => t.codigo === l.tipo)!;
   const falta: string[] = [];
   if (tipo.costeo === "por_ha" && l.costos.precio_servicio_ha_usd === null && !l.costo_real) falta.push(`el valor de referencia de ${tipo.nombre}`);
-  if (tipo.costeo === "temporales" && !l.personal_propio && !l.temporales && !l.costo_real) falta.push("el costo del servicio (temporales, un costo o personal propio)");
+  if (tipo.costeo === "costo_dicho" && !l.costo_real) falta.push("el costo del servicio");
+  if (l.temporales && !l.personal_propio && !l.costo_real && l.costos.costo_servicio_usd === null) falta.push("el costo del servicio (tiene temporales sin pago: anulala y cargala de nuevo)");
   for (const i of l.insumos) {
     if (i.precio_unitario === null) falta.push(`el precio de ${estado.productos.find((p) => p.id === i.producto_id)?.nombre ?? "un insumo"}`);
   }

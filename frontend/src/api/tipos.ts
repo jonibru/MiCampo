@@ -153,11 +153,10 @@ export interface TipoLabor {
   codigo: string;
   nombre: string;
   equipo: Equipo | null;
-  costeo: "por_ha" | "temporales";
+  costeo: "por_ha" | "costo_dicho";
 }
 
 export interface Configuracion {
-  equipos_pulverizacion: Equipo[];
   cultivos: Cultivo[];
   tipos_labor: TipoLabor[];
 }
@@ -329,29 +328,16 @@ export interface ValorReferencia {
   vigente_desde: string | null;
 }
 
-/**
- * Pago por día y por persona de los temporales (RN-17): `valor` es lo cargado, en `moneda`; `valor_usd`, lo que usan
- * los costos (la base lo pasa con el tipo de cambio actual al guardarlo y queda fijo); `tipo_cambio`, null si fue en US$.
- */
-export interface ValorPagoDia extends ValorReferencia {
-  moneda: Moneda | null;
-  valor_usd: string | null;
-  tipo_cambio: string | null;
-}
-
 export interface ValoresReferencia {
   servicios: (ValorReferencia & { tipo_labor: { codigo: string; nombre: string } })[];
-  pago_dia_temporal: ValorPagoDia;
 }
 
-export type ConceptoValor = "servicio_labor" | "pulverizacion" | "pago_dia_temporal";
+export type ConceptoValor = "servicio_labor" | "pulverizacion";
 
 export interface CambioValor {
   concepto: ConceptoValor;
   tipo_labor?: string;
   valor: string;
-  /** Solo en `pago_dia_temporal`: ARS por defecto. */
-  moneda?: Moneda;
 }
 
 // Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
@@ -482,16 +468,7 @@ export interface CostoReal extends CostoRealCarga {
   tipo_cambio: string | null;
 }
 
-/** Temporales de una carpida u "otra": costo = personas × días × pago por día (RN-17). */
-export interface Temporales {
-  personas: number;
-  dias: string;
-  /** null: sale del valor de referencia vigente a la fecha de la labor (RF-27). */
-  pago_dia: string | null;
-  moneda: Moneda;
-}
-
-/** Temporales de una labor guardada. Sin importes si el rol no ve costos (RB-18). */
+/** Temporales de una labor cargada antes del 17/12/2026, solo para leer (RN-10). Sin importes si el rol no ve costos (RB-18). */
 export interface TemporalesLabor {
   personas: number;
   dias: string;
@@ -510,8 +487,6 @@ export interface DatosLabor {
   descripcion: string | null;
   contratado: boolean;
   costo_real: CostoRealCarga | null;
-  personal_propio: boolean;
-  temporales: Temporales | null;
   insumos: InsumoCarga[];
 }
 

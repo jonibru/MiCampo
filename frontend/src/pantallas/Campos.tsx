@@ -10,6 +10,7 @@ import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { surcoDe } from "../ui/surco";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
+import { useVolver } from "../ui/volver";
 
 // Campos y lotes (RF-01): ver todo, y el dueño crea, edita, archiva y borra (lo que no está en uso, RN-07).
 
@@ -27,9 +28,10 @@ export function Campos() {
   const [abierto, setAbierto] = useState<Abierto | null>(null);
   const cerrar = () => setAbierto(null);
 
+  const volver = useVolver({ a: "/mas", texto: "Más" });
   return (
     <>
-      <Encabezado titulo="Campos y lotes" volver={{ a: "/mas", texto: "Más" }} />
+      <Encabezado titulo="Campos y lotes" volver={volver} />
       {esDueno && (
         <div className="acciones-pantalla">
           <button type="button" className="boton boton--principal" onClick={() => setAbierto({ tipo: "campo-nuevo" })}>

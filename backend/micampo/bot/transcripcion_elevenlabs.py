@@ -25,7 +25,11 @@ MAX_LARGO_CLAVE = 50
 
 
 class ErrorTranscripcion(Exception):
-    """El servicio no devolvió una transcripción usable."""
+    """El servicio no devolvió una transcripción usable. `estado` es el HTTP, si lo hubo (micampo.bot.errores)."""
+
+    def __init__(self, detalle: str, estado: int | None = None):
+        super().__init__(detalle)
+        self.estado = estado
 
 
 def _formulario(campos: list[tuple[str, str]], audio: bytes, tipo_mime: str) -> tuple[bytes, str]:
@@ -70,7 +74,7 @@ class TranscriptorElevenLabs:
                 return json.loads(respuesta.read())
         except urllib.error.HTTPError as e:
             # Sin el cuerpo completo en el error: puede traer datos del pedido.
-            raise ErrorTranscripcion(f"ElevenLabs respondió HTTP {e.code}") from None
+            raise ErrorTranscripcion(f"ElevenLabs respondió HTTP {e.code}", e.code) from None
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
             raise ErrorTranscripcion(f"ElevenLabs no respondió: {type(e).__name__}") from None
 

@@ -14,7 +14,6 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/historial": "Historial",
   "/lotes": "Lotes",
   "/mas": "Más",
-  "/equipos": "Equipos",
   "/campos": "Campos y lotes",
   "/productos": "Productos",
   "/valores": "Valores de referencia",

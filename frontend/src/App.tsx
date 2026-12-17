@@ -19,7 +19,6 @@ import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
 import { Mas } from "./pantallas/Mas";
 import { Productos } from "./pantallas/Productos";
-import { Equipos } from "./pantallas/Provisorias";
 import { Gastos } from "./pantallas/Gastos";
 import { GastoCampana } from "./pantallas/GastoCampana";
 import { GastoPeriodo } from "./pantallas/GastoPeriodo";
@@ -30,6 +29,7 @@ import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
+import logo from "./ui/logo-mi-campo.png";
 
 /**
  * Barra de abajo (RF-43, decisión del 15/12/2026): el panel es para ver y encontrar; la carga va casi toda por el bot.
@@ -39,7 +39,7 @@ const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: str
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
   { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias", "/gasoil", "/desmontes"] },
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/equipos", "/compras", "/gastos"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/compras", "/gastos"] },
 ];
 
 /** Lo que abre "Cargar". */
@@ -48,11 +48,11 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
   { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil", detalle: "Litros que trajeron", icono: "gasoil" },
   { tipo: "desmonte", a: "/desmontes/nuevo", titulo: "Desmonte", detalle: "Hectáreas desmontadas", icono: "desmonte" },
-  { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos que compraste", icono: "producto" },
+  { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos que compraste", icono: "compra" },
 ];
 
 /** Pantallas donde "Cargar" no va: la configuración y lo que se consulta desde Más. */
-const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/equipos", "/compras", "/gastos"];
+const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/compras", "/gastos"];
 
 /** Verdadero cuando la pantalla ya bajó un poco: ahí "Cargar" se achica a un "+". */
 function useBajando() {
@@ -102,7 +102,6 @@ function ConSesion() {
         <Route path="/lotes/:id" element={<DetalleLote />} />
         <Route path="/mas" element={<Mas />} />
         <Route path="/configurar" element={<Navigate to="/mas" replace />} />
-        <Route path="/equipos" element={<Equipos />} />
         <Route path="/gastos" element={<Gastos />} />
         <Route path="/gastos/periodo" element={<GastoPeriodo />} />
         <Route path="/gastos/campana/:cultivoId/:campana" element={<GastoCampana />} />
@@ -152,6 +151,11 @@ function Marco() {
   return (
     <ProveedorCargaEnCurso>
     <div className="app">
+      {/* El logo arriba solo en pantallas anchas (estilos.css, .cabecera); en el celular no se muestra. No es <header>:
+          ese lugar es del encabezado de cada pantalla. */}
+      <div className="cabecera">
+        <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" /></div>
+      </div>
       <main className="contenido">
         {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
         <div key={pathname} className="pantalla-entra"><Outlet /></div>

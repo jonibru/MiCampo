@@ -11,9 +11,12 @@
   mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
-- Una consulta con varios lotes posibles los lista numerados y guarda las opciones en su borrador ("elegir"). Si
-  el mensaje siguiente de la persona elige uno ("el 2", "el de La Loma"), se responde con ese; si no, sigue su
-  camino: la consulta no bloquea nada (pedido del 15/12/2026).
+- Una consulta con varios lotes o productos posibles los lista numerados y guarda las opciones en su borrador
+  ("elegir"). Si el mensaje siguiente de la persona elige uno ("el 2", "el de La Loma", "el 66"), se responde con
+  ese; si no, sigue su camino: la consulta no bloquea nada (pedido del 15/12/2026; el stock, tarea 9).
+- Errores de los servicios externos (WhatsApp, modelo, transcripción, descarga y guardado del audio): quedan en
+  evento_bot, paso 'error', con {servicio, estado, mensaje} y sin secretos, en una transacción propia: si la carga se
+  revierte, el error queda. Los que no tienen mensaje (el bucle) van a error_sistema (micampo.bot.errores).
 - "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
   (ver micampo/bot/deshacer.py).
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
@@ -32,11 +35,13 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "preguntado_en_base": "...",           la misma, con el reloj de la base (para saber qué llegó después)
      "omitidas": ["compra"],                cargas del mensaje que el bot todavía no hace
      "pregunta": "...",                     el texto de la última pregunta: el modelo interpreta la respuesta con ella
-     "intentos": 1}                         respuestas seguidas que no cambiaron nada (a la segunda, la salida)
+     "intentos": 1,                         respuestas seguidas que no cambiaron nada (a la segunda, la salida)
+     "mapa": [2, 3, 5]}                     si la lista se achicó: el número original de cada opción que quedó
 Las respuestas ("Sí", una corrección) son otros mensajes: llevan {"respuesta_a": id, "accion": ...}.
 """
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -47,16 +52,17 @@ from uuid import UUID
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consulta_lote, consultas, contexto, deshacer, textos
+from micampo.bot import consulta_lote, consultas, contexto, deshacer, errores, textos
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import TipoCarga
-from micampo.bot.cargas.comun import elegido, elegido_por_nombre
+from micampo.bot.cargas.comun import candidatos_por_nombre, elegido, elegido_por_nombre
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor
 from micampo.bot.cargas.lluvia import Lluvia
 from micampo.bot.duracion_audio import duracion_audio
+from micampo.bot.errores import ErroresSinMensaje, FallaServicio
 from micampo.bot.modelo import ModeloLenguaje, Transcriptor, Uso
 from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
@@ -120,6 +126,7 @@ class Worker:
         self.transcriptor = transcriptor   # sin transcriptor, el bot contesta que todavía no escucha audios
         self.panel_url = panel_url         # la ayuda lo nombra; sin él, no
         self.saludar = saludar             # el primer mensaje del día empieza con "Hola {nombre}"
+        self.errores_sistema = ErroresSinMensaje(pool)   # errores sin mensaje; también los usa el webhook
 
     # Cola --------------------------------------------------------------------------------------------------------
 
@@ -165,8 +172,9 @@ class Worker:
                     ultimo_rescate = time.monotonic()
                 if self.procesar_todo():
                     continue
-            except Exception:  # noqa: BLE001 - el bucle no se cae por un error de base
+            except Exception as e:  # noqa: BLE001 - el bucle no se cae por un error de base
                 log.exception("error en el bucle del worker")
+                self.errores_sistema.registrar("worker", f"bucle: {type(e).__name__}")
             aviso.wait(espera)
             aviso.clear()
 
@@ -295,7 +303,7 @@ class Worker:
             texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
             borrador = {"consulta": eleccion}
             if isinstance(texto, consulta_lote.Elegir):
-                if recordar is None and eleccion.get("consulta") in consultas.CON_LUGAR:
+                if recordar is None and eleccion.get("consulta") in consultas.CON_ELECCION:
                     borrador["elegir"] = {"opciones": [n for n, _ in texto.opciones],
                                           "ids": [i for _, i in texto.opciones],
                                           "preguntado_en": self.reloj().isoformat()}
@@ -313,8 +321,8 @@ class Worker:
         self._enviar(c, salida)
 
     def _eleccion_de_consulta(self, c: Contexto) -> bool:
-        """Si el mensaje anterior de la persona fue una consulta que ofreció lotes y este elige uno (por el número o
-        por el nombre), responde la misma consulta con ese lote. Devuelve False si no es una elección."""
+        """Si el mensaje anterior de la persona fue una consulta que ofreció lotes o productos y este elige uno (por
+        el número o por el nombre), responde la misma consulta con ese. Devuelve False si no es una elección."""
         m = c.mensaje
         with self._tx(c, m["id"]) as conn:
             anterior = conn.cursor(row_factory=dict_row).execute(
@@ -330,7 +338,11 @@ class Worker:
             k = elegido_por_nombre(m["texto"], e["opciones"])
         if k is None:
             return False
-        eleccion = {**anterior["borrador"]["consulta"], "lote": consulta_lote.POR_ID + e["ids"][k], "campo": None}
+        consulta = anterior["borrador"]["consulta"]
+        if consulta.get("consulta") == "stock":
+            eleccion = {**consulta, "producto": consulta_lote.POR_ID + e["ids"][k]}
+        else:
+            eleccion = {**consulta, "lote": consulta_lote.POR_ID + e["ids"][k], "campo": None}
         inicio = time.monotonic()
         with self._tx(c, m["id"]) as conn:
             self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion, "opcion": k + 1,
@@ -396,7 +408,8 @@ class Worker:
         referencia = datetime.fromisoformat(b["referencia"]).date()
         nuevos = None
         if b["espera"] == "dato":
-            nuevos = tipo.respuesta_directa(carga["datos"], b["campo"], m["texto"], referencia)
+            nuevos = tipo.respuesta_directa(carga["datos"], b["campo"], self._numero_original(b, m["texto"]),
+                                            referencia)
         inicio = time.monotonic()
         extraido, accion = None, "responde"
         if nuevos is None:
@@ -472,7 +485,42 @@ class Worker:
         if (not isinstance(opcion, int) or isinstance(opcion, bool) or b["espera"] != "dato" or not b.get("campo")
                 or "\n1. " not in (b.get("pregunta") or "")):
             return None
+        if b.get("mapa"):                       # la lista achicada se numera de nuevo: vuelve al número original
+            if not 1 <= opcion <= len(b["mapa"]):
+                return None
+            opcion = b["mapa"][opcion - 1]
         return tipo.respuesta_directa(datos, b["campo"], str(opcion), referencia)
+
+    @staticmethod
+    def _numero_original(b: dict, texto: str) -> str:
+        """Un número de la lista achicada («2») pasado al de la lista original, que es la que conoce la carga."""
+        mapa = b.get("mapa")
+        if not mapa:
+            return texto
+        k = elegido(texto, len(mapa))
+        if k is not None:
+            return str(mapa[k])
+        # «el tercero» con dos en la lista achicada: no se busca en la original, que la persona ya no ve.
+        return "0" if elegido(texto, 99) is not None else texto
+
+    def _achicar_lista(self, b: dict, texto: str) -> str | None:
+        """Si la respuesta descarta opciones de la lista pero deja más de una («Glifosato» entre tres glifosatos y un
+        glufosinato), la pregunta con las que quedan, numeradas de nuevo; «Ninguno, crearlo nuevo» sigue al final.
+        Anota en el borrador a qué número original va cada una. None si la respuesta no achica la lista."""
+        lineas = re.findall(r"^(\d+)\. (.+)$", b.get("pregunta") or "", re.M)
+        if not lineas:
+            return None
+        mapa = b.get("mapa") or [int(n) for n, _ in lineas]
+        opciones = [(mapa[int(n) - 1] if int(n) <= len(mapa) else int(n), t) for n, t in lineas]
+        nuevo = [o for o in opciones if textos.normalizar(o[1]).startswith("ninguno")]
+        elegibles = [o for o in opciones if o not in nuevo]
+        quedan = [elegibles[k] for k in candidatos_por_nombre(texto, [t for _, t in elegibles])]
+        if not 1 < len(quedan) < len(elegibles):
+            return None
+        lista = quedan + nuevo
+        b["mapa"] = [n for n, _ in lista]
+        return "\n".join([textos.QUEDAN.format(dicho=textos.citar(texto), n=len(quedan)),
+                          *(f"{k}. {t}" for k, (_, t) in enumerate(lista, 1))])
 
     def _sin_avance(self, c: Contexto, p: dict, accion: str, extraido: dict | None, inicio: float) -> None:
         """Una respuesta que no cambió nada. La primera vez se repite la pregunta; desde la segunda, un mensaje con
@@ -487,9 +535,16 @@ class Worker:
                           "extraido": extraido, "intentos": b["intentos"]}, inicio, conn=conn)
             salida = Salida()
             resumen = f"{tipo.titulo.capitalize()}: {tipo.resumen(carga['datos'])}"
-            if b["espera"] == "confirmacion":
+            achicada = self._achicar_lista(b, m["texto"]) if b["espera"] == "dato" else None
+            if achicada:
+                b["intentos"] = 0                                  # descartó opciones: es un avance
+                salida.textos.append(achicada)
+                self._marcar_pregunta(conn, b, achicada)
+                self._evento(c, p["id"], "pregunta", {"texto": achicada, "opciones": [], "mapa": b["mapa"]},
+                             conn=conn)
+            elif b["espera"] == "confirmacion":
                 texto = (textos.SIN_AVANCE_CONFIRMACION.format(resumen=resumen) if b["intentos"] >= 2
-                         else textos.NO_ENTENDI)
+                         else textos.no_entendi(m["texto"]))
                 salida.textos.append(texto)
                 salida.opciones = OPCIONES_CONFIRMACION
                 self._marcar_pregunta(conn, b, b.get("pregunta"))   # el modelo sigue viendo lo que se confirma
@@ -502,8 +557,16 @@ class Worker:
                 self._marcar_pregunta(conn, b, b.get("pregunta"))   # la respuesta se sigue leyendo con la pregunta
                 self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": ["cancelar"]}, conn=conn)
             else:
-                prefijo = textos.AYUDA_PREGUNTA if accion == "ayuda" else "No te entendí."
-                self._preguntar(conn, c, p["id"], b, salida, prefijo=prefijo)
+                prefijo = (textos.AYUDA_PREGUNTA if accion == "ayuda"
+                           else textos.NO_ENTENDI_DATO.format(dicho=textos.citar(m["texto"])))
+                if b.get("mapa"):                                  # se repite la lista achicada, no la entera
+                    texto = f"{prefijo} {b['pregunta']}"
+                    salida.textos.append(texto)
+                    self._marcar_pregunta(conn, b, b.get("pregunta"))
+                    self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": [], "mapa": b["mapa"]},
+                                 conn=conn)
+                else:
+                    self._preguntar(conn, c, p["id"], b, salida, prefijo=prefijo)
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "sin_cambios"})
         self._enviar(c, salida)
@@ -681,6 +744,7 @@ class Worker:
 
     def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
         """Revisa la carga actual con reglas fijas y arma la pregunta: el dato que falta o la confirmación."""
+        b.pop("mapa", None)                    # una pregunta nueva trae su lista completa
         carga = b["cargas"][b["actual"]]
         tipo = TIPOS[carga["tipo"]]
         revision = tipo.revisar(conn, carga["datos"], fecha_local(self.reloj()))
@@ -735,6 +799,8 @@ class Worker:
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_LARGO]),
                          error=f"audio de más de {TAMANO_MAXIMO_AUDIO // (1024 * 1024)} MB")
             return False
+        except Exception as e:  # noqa: BLE001 - llega al worker como falla de la descarga (micampo.bot.errores)
+            raise FallaServicio("descarga_audio", e) from e
         self._guardar_audio(c, datos, tipo)
         segundos = duracion_audio(datos, tipo)
         if segundos is not None and segundos > DURACION_MAXIMA_AUDIO:
@@ -744,7 +810,10 @@ class Worker:
         with self._tx(c, m["id"]) as conn:
             claves = self._palabras_clave(conn)
         inicio = time.monotonic()
-        texto, uso = self.transcriptor.transcribir(datos, tipo, claves)
+        try:
+            texto, uso = self.transcriptor.transcribir(datos, tipo, claves)
+        except Exception as e:  # noqa: BLE001
+            raise FallaServicio("transcripcion", e) from e
         c.uso = c.uso.sumar(uso)            # el costo de la transcripción va en el del mensaje (RNF-12)
         with self._tx(c, m["id"]) as conn:
             self._evento(c, m["id"], "transcripto",
@@ -779,14 +848,16 @@ class Worker:
         if self.almacen is None or m.get("ruta_audio"):
             return
         inicio = time.monotonic()
+        servicio = "descarga_audio"
         try:
             if datos is None:
                 datos, tipo = self.canal.descargar_media(m["media_id"])
+            servicio = "almacen"
             ruta = ruta_audio(c.establecimiento, m["id"], m["enviado_en"], tipo)
             self.almacen.guardar(ruta, datos, tipo)
         except Exception as e:  # noqa: BLE001
             log.exception("no se pudo guardar el audio del mensaje %s", m["id"])
-            self._evento(c, m["id"], "error", {"audio": f"{type(e).__name__}: {e}"}, inicio)
+            errores.registrar_en_mensaje(self.pool, m, servicio, e, int((time.monotonic() - inicio) * 1000))
             return
         with self._tx(c, m["id"]) as conn:
             conn.execute("select app.actualizar_mensaje(%s, p_ruta_audio => %s)", (m["id"], ruta))
@@ -813,9 +884,9 @@ class Worker:
             return False
         log.info("mensaje %s de %s frenado: %s", m["id"], enmascarar(m["telefono"]), decision)
         if decision == "pausa_avisar":
-            self._enviar_a(m["telefono"], Salida([textos.EN_PAUSA]), m["id"], None)
+            self._enviar_a(m["telefono"], Salida([textos.EN_PAUSA]), m["id"], None, m)
         elif decision == "limite_avisar":
-            self._enviar_a(m["telefono"], Salida([textos.LIMITE_DIARIO.format(n=LIMITE_DIARIO)]), m["id"], None)
+            self._enviar_a(m["telefono"], Salida([textos.LIMITE_DIARIO.format(n=LIMITE_DIARIO)]), m["id"], None, m)
         return True
 
     def _es_miembro(self, m: dict) -> bool:
@@ -870,7 +941,7 @@ class Worker:
         """Número desconocido o sin establecimiento activo: se anota con lo que el mensaje ya tenía."""
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
             conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
-        self._enviar_a(m["telefono"], Salida([texto]), m["id"], None)
+        self._enviar_a(m["telefono"], Salida([texto]), m["id"], None, m)
 
     def _descartar(self, m: dict) -> None:
         """Mensaje demorado: queda registrado como rechazado, sin procesar y sin responder. Nada se guarda."""
@@ -882,20 +953,23 @@ class Worker:
                          (m["id"], f"mensaje demorado: llegó {minutos} minutos después de enviado"))
 
     def _marcar_error(self, m: dict, e: Exception) -> None:
+        """La transacción de lo que se estaba haciendo ya se revirtió. El error se anota primero, en su propia
+        transacción, así queda aunque marcar el mensaje falle (por ejemplo, si ya había terminado)."""
+        servicio = errores.servicio_de(e)
+        errores.registrar_en_mensaje(self.pool, m, servicio, e)
         try:
             with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
-                conn.execute("select app.actualizar_mensaje(%s, 'error', p_error => %s)", (m["id"], f"{type(e).__name__}: {e}"))
-                conn.execute("select app.registrar_evento(%s, 'error', %s::jsonb)",
-                             (m["id"], json.dumps({"error": f"{type(e).__name__}: {e}"})))
+                conn.execute("select app.actualizar_mensaje(%s, 'error', p_error => %s)",
+                             (m["id"], errores.detalle(servicio, e)["mensaje"]))
         except Exception:  # noqa: BLE001
             log.exception("no se pudo marcar el error del mensaje %s", m["id"])
-        self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None)
+        self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None, m)
 
     def _enviar(self, c: Contexto, salida: Salida) -> None:
         if c.saludo and salida.textos:
             salida.textos[0] = textos.saludar(c.saludo, salida.textos[0])
             c.saludo = None
-        self._enviar_a(c.mensaje["telefono"], salida, c.mensaje["id"], c)
+        self._enviar_a(c.mensaje["telefono"], salida, c.mensaje["id"], c, c.mensaje)
 
     def _nombre_para_saludar(self, c: Contexto) -> str | None:
         """El primer nombre de la persona si este es su primer mensaje del día (día de Argentina), si no None. No
@@ -913,9 +987,10 @@ class Worker:
         partes = fila[0].split() if fila else []
         return partes[0] if partes else None
 
-    def _enviar_a(self, telefono: str, salida: Salida, mensaje_id: UUID, c: Contexto | None) -> None:
-        """Manda la respuesta después de guardar. Si el canal falla, queda anotado; lo guardado no se deshace. Lo
-        que se responde queda en la línea de tiempo (paso 'respuesta'): también es la charla que ve el modelo."""
+    def _enviar_a(self, telefono: str, salida: Salida, mensaje_id: UUID, c: Contexto | None, m: dict) -> None:
+        """Manda la respuesta después de guardar. Si el canal falla, el error queda en la línea de tiempo del
+        mensaje `m` (también el de un número desconocido o un aviso de pausa); lo guardado no se deshace. Lo que se
+        responde queda en la línea de tiempo (paso 'respuesta'): también es la charla que ve el modelo."""
         if c is not None and salida.textos:
             try:
                 self._evento(c, mensaje_id, "respuesta", {"textos": salida.textos})
@@ -929,9 +1004,5 @@ class Worker:
                     self.canal.enviar_texto(telefono, texto)
             except Exception as e:  # noqa: BLE001
                 log.exception("no se pudo enviar la respuesta a %s", enmascarar(telefono))
-                if c is not None:
-                    try:
-                        self._evento(c, mensaje_id, "error", {"envio": f"{type(e).__name__}: {e}"})
-                    except Exception:  # noqa: BLE001
-                        log.exception("no se pudo anotar el error de envío")
+                errores.registrar_en_mensaje(self.pool, m, "whatsapp", e)
                 return

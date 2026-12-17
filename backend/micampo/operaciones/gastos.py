@@ -16,7 +16,9 @@ Decisiones del 15/12/2026, contrastadas con el diseño:
 Pedido del 15/12/2026 (mejoras sugeridas después de B3, aprobadas):
 - Cada tipo de labor lleva también su costo por ha (sobre las mismas ha que el total).
 - Cada labor con costo incompleto dice qué le falta: el precio de un producto, el valor de referencia de la labor o
-  el pago por día de los temporales, para completarlo.
+  el costo del servicio ("otra"), para completarlo. Desde el 17/12/2026 no hay temporales: una labor vieja con
+  temporales sin pago ya no se completa sola (el pago por día de referencia no se carga más); hay que anularla y
+  cargarla de nuevo.
 - El gasto del establecimiento en una campaña (año agrícola, del 1/5 al 30/4): cada grano por separado, los lotes
   en preparación (barbechos que todavía no tienen cultivo) y los gastos del establecimiento de esas fechas: gasoil y
   desmontes (RN-15, RN-18). El total los junta; por ha, sobre las ha de los ciclos con cultivo.
@@ -203,12 +205,12 @@ def _pendiente(fila) -> Pendiente:
     labor_id, fecha, tipo, lote_id, lote, costeo, sin_servicio, temporales, productos = fila
     falta = [f"el precio de {nombre}" for nombre in productos]
     if sin_servicio:
-        if costeo == "por_ha":
+        if temporales:                           # anterior al 17/12/2026
+            falta.append("el costo del servicio (tiene temporales sin pago: anulala y cargala de nuevo)")
+        elif costeo == "por_ha":
             falta.append(f"el valor de referencia de {tipo}")
-        elif temporales:
-            falta.append("el pago por día de los temporales")
         else:
-            falta.append("el costo del servicio (temporales, costo o personal propio)")
+            falta.append("el costo del servicio")
     return Pendiente(labor_id, fecha, tipo, lote_id, lote, falta)
 
 

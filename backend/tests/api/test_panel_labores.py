@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pytest
 from api.test_panel_lluvias import CLAVE, EMISOR, SECRETO, con_cuenta
-from db.helpers import crear_establecimiento
+from db.helpers import crear_establecimiento, labor_vieja_con_temporales
 from fastapi.testclient import TestClient
 from micampo.api import crear_app
 from micampo.db import crear_pool
@@ -69,23 +69,46 @@ def test_configuracion_y_equipos(cliente, est):
 
 
 def test_valores_de_referencia(cliente, est):
-    r = cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "pago_dia_temporal", "valor": "5"}]},
-                     headers=est["h_encargado"])
+    r = cliente.post("/api/valores-referencia", json={"valores": [
+        {"concepto": "servicio_labor", "tipo_labor": "carpida", "valor": "5"}]}, headers=est["h_encargado"])
     assert r.status_code == 403 and r.json()["mensaje"] == "Solo el dueño puede cambiar los valores de referencia."
-    r = cliente.post("/api/valores-referencia", json={"valores": [{"concepto": "pago_dia_temporal", "valor": 5}]},
-                     headers=est["h_dueno"])
+    r = cliente.post("/api/valores-referencia", json={"valores": [
+        {"concepto": "servicio_labor", "tipo_labor": "carpida", "valor": 5}]}, headers=est["h_dueno"])
     assert r.status_code == 422 and r.json()["campo"] == "valores.0.valor"
     assert cliente.post("/api/valores-referencia", json={"valores": []},
                         headers=est["h_dueno"]).json()["mensaje"] == "No hay ningún valor para guardar."
     v = ok(cliente.post("/api/valores-referencia", json={"valores": [
         {"concepto": "servicio_labor", "tipo_labor": "siembra", "valor": "48"},
-        {"concepto": "pago_dia_temporal", "valor": "35", "moneda": "USD"}]}, headers=est["h_dueno"]))
-    assert v["servicios"][0] == {"tipo_labor": {"codigo": "siembra", "nombre": "Siembra"}, "valor": "48.0000",
-                                 "vigente_desde": "2026-12-04"} or v["servicios"][0]["valor"] == "48.0000"
-    assert v["pago_dia_temporal"] == {"valor": "35.0000", "moneda": "USD", "valor_usd": "35.0000", "tipo_cambio": None,
-                                      "vigente_desde": v["pago_dia_temporal"]["vigente_desde"]}
-    assert "horas_dia_temporal" not in v and "pago_hora_temporal" not in v
+        {"concepto": "servicio_labor", "tipo_labor": "carpida", "valor": "12", "moneda": "USD"}]},
+        headers=est["h_dueno"]))
+    servicios = {s["tipo_labor"]["codigo"]: s for s in v["servicios"]}
+    assert servicios["siembra"] == {"tipo_labor": {"codigo": "siembra", "nombre": "Siembra"}, "valor": "48.0000",
+                                    "vigente_desde": "2026-12-04"} or servicios["siembra"]["valor"] == "48.0000"
+    assert servicios["carpida"]["tipo_labor"] == {"codigo": "carpida", "nombre": "Carpida manual"}
+    assert servicios["carpida"]["valor"] == "12.0000" and "otra" not in servicios
+    assert set(v) == {"servicios"}                                     # sin pago_dia_temporal (17/12/2026)
     assert ok(cliente.get("/api/valores-referencia", headers=est["h_encargado"])) == v   # RB-18: los ve
+
+
+def test_tipos_de_labor_con_su_costeo(cliente, est):
+    """Decisión del 17/12/2026: la carpida va por ha; "otra", con el costo dicho."""
+    tipos = {t["codigo"]: t["costeo"] for t in ok(cliente.get("/api/configuracion", headers=est["h_dueno"]))[
+        "tipos_labor"]}
+    assert tipos["carpida"] == "por_ha" and tipos["otra"] == "costo_dicho"
+    assert set(tipos.values()) == {"por_ha", "costo_dicho"}
+
+
+@pytest.mark.parametrize("cuerpo, campo, mensaje", [
+    ({"concepto": "pago_dia_temporal", "valor": "30000"}, "valores.0.concepto",
+     "El pago por día de los temporales ya no se carga: la carpida manual va con su precio por ha."),
+    ({"concepto": "servicio_labor", "tipo_labor": "carpida", "valor": "30000", "moneda": "ARS"}, "valores.0.moneda",
+     "Este valor va en US$."),
+    ({"concepto": "servicio_labor", "tipo_labor": "otra", "valor": "3"}, "valores.0.tipo_labor",
+     "Ese tipo de labor no tiene precio por ha."),
+])
+def test_valores_que_ya_no_van(cliente, est, cuerpo, campo, mensaje):
+    r = cliente.post("/api/valores-referencia", json={"valores": [cuerpo]}, headers=est["h_dueno"])
+    assert (r.status_code, r.json()["campo"], r.json()["mensaje"]) == (422, campo, mensaje)
 
 
 # Campos y lotes -------------------------------------------------------------------------------------------------
@@ -227,43 +250,86 @@ def test_mensajes_de_ha_del_lote(cliente, est):
         assert (r.json()["mensaje"], r.json()["campo"]) == (mensaje, "ha_limpias")
 
 
-def test_temporales_en_pesos(cliente, est, dolar_actual):
-    """RN-01: pago por día en pesos (por defecto), costo guardado en US$ con el tipo de cambio actual (RN-16)."""
+def test_carpida_con_el_precio_por_ha_o_con_el_costo_dicho(cliente, est, dolar_actual):
+    """RN-17, RF-27 (17/12/2026): la carpida usa el precio por ha de referencia vigente a su fecha, o el costo dicho
+    (por ha o total) sin marcar "contraté"."""
     dolar_actual(1000)
-    temporales = {"personas": 2, "dias": "1", "pago_dia": "40000"}
-    guardada = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", temporales=temporales),
-                               headers=est["h_dueno"]), 201)
-    assert guardada["temporales"] == {"personas": 2, "dias": "1.00", "pago_dia": "40000.0000",
-                                      "moneda": "ARS", "tipo_cambio": "1000.0000", "costo_usd": "80.00"}
-    en_dolares = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", temporales={
-        "personas": 2, "dias": "1", "pago_dia": "30", "moneda": "USD"}), headers=est["h_dueno"]), 201)
-    assert en_dolares["temporales"] == {"personas": 2, "dias": "1.00", "pago_dia": "30.0000", "moneda": "USD",
-                                        "tipo_cambio": None, "costo_usd": "60.00"}
-    assert guardada["costo_real"] is None
+    sin = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", ha="20"), headers=est["h_dueno"]), 201)
+    assert sin["costos"]["costo_incompleto"] is True and sin["temporales"] is None
+    ok(cliente.post("/api/valores-referencia", json={"valores": [
+        {"concepto": "servicio_labor", "tipo_labor": "carpida", "valor": "15"}]}, headers=est["h_dueno"]))
+    ref = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", ha="20"), headers=est["h_dueno"]), 201)
+    assert (ref["costos"]["costo_servicio_usd"], ref["costos"]["costo_incompleto"]) == ("300.00", False)
+    dicho = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", ha="20", costo_real={
+        "importe": "400000", "por": "total", "moneda": "ARS"}), headers=est["h_dueno"]), 201)
+    assert dicho["costos"]["costo_servicio_usd"] == "400.00" and dicho["contratado"] is False
+    assert dicho["costo_real"] == {"importe": "400000.00", "por": "total", "moneda": "ARS", "tipo_cambio": "1000.0000"}
+
+
+@pytest.mark.parametrize("cuerpo, campo, mensaje", [
+    ({"temporales": {"personas": 3, "dias": "2"}}, "temporales",
+     "Los temporales ya no se cargan: la carpida manual va con el costo o con su precio por ha de referencia."),
+    ({"temporales": {}}, "temporales",
+     "Los temporales ya no se cargan: la carpida manual va con el costo o con su precio por ha de referencia."),
+    ({"personal_propio": True}, "personal_propio",
+     "El personal propio ya no se carga: la carpida manual va con el costo o con su precio por ha de referencia."),
+    ({"personal_propio": "si"}, "personal_propio", "Tiene que ser sí o no."),
+])
+@pytest.mark.parametrize("ruta", ["/api/labores/revisar", "/api/labores"])
+def test_temporales_y_personal_propio_dan_422(cliente, admin, est, ruta, cuerpo, campo, mensaje):
+    r = cliente.post(ruta, json=labor(est, tipo="carpida", **cuerpo), headers=est["h_dueno"])
+    assert (r.status_code, r.json()["campo"], r.json()["mensaje"]) == (422, campo, mensaje)
+    assert admin.execute("select count(*) from labor where establecimiento_id = %s", (est["est"],)).fetchone()[0] == 0
+
+
+def test_temporales_nulos_y_personal_propio_falso_se_aceptan(cliente, est):
+    """Lo que el panel mandaba por defecto sigue entrando: null y false son "no hay"."""
+    ok(cliente.post("/api/labores/revisar", json=labor(est, tipo="carpida", temporales=None, personal_propio=False),
+                    headers=est["h_dueno"]))
+
+
+def test_una_carpida_vieja_trae_sus_temporales_para_leer(cliente, admin, est):
+    """RN-10: la lista y el historial del lote traen el detalle de los temporales de una labor de antes del
+    17/12/2026 y su costo guardado; sin costos, solo personas y días (RB-18)."""
+    disco = ok(cliente.post("/api/labores", json=labor(est, tipo="disco", ha="10"), headers=est["h_dueno"]), 201)
+    vieja = str(labor_vieja_con_temporales(admin, est, disco["ciclo"]["id"], personas=2, dias=1, pago_dia=40000,
+                                           tipo_cambio=1000))
+
+    def de_la_lista(headers):
+        return next(x for x in ok(cliente.get("/api/labores?desde=2026-11-01&hasta=2026-12-04", headers=headers))["labores"] if x["id"] == vieja)
+    con = de_la_lista(est["h_dueno"])
+    assert con["temporales"] == {"personas": 2, "dias": "1.00", "pago_dia": "40000.0000", "moneda": "ARS",
+                                 "tipo_cambio": "1000.0000", "costo_usd": "80.00"}
+    assert con["costos"]["costo_servicio_usd"] == "80.00" and con["tipo"]["codigo"] == "carpida"
+    historial = ok(cliente.get(f"/api/lotes/{est['lote']}/historial?desde=2026-11-01&hasta=2026-12-04",
+                               headers=est["h_dueno"]))["cargas"]
+    assert next(c["labor"] for c in historial if c["tipo"] == "labor" and c["labor"]["id"] == vieja) == con
+    sin = de_la_lista(est["h_encargado"])
+    assert sin["temporales"] == {"personas": 2, "dias": "1.00"} and "costos" not in sin
 
 
 def test_revisar_devuelve_la_confirmacion_completa(cliente, est, dolar_actual):
-    """La confirmación sale entera del backend (decisión del 4/12/2026): temporales, personal propio, descripción y
-    costo real, además de lo de siempre."""
+    """La confirmación sale entera del backend (decisión del 4/12/2026): descripción y costo real, además de lo de
+    siempre. `temporales` y `personal_propio` van siempre vacíos en una labor nueva (17/12/2026)."""
     dolar_actual(1000)
     rev = ok(cliente.post("/api/labores/revisar", json=labor(
-        est, tipo="carpida", descripcion=None,
-        temporales={"personas": 2, "dias": "1", "pago_dia": "40000"}),
+        est, tipo="carpida", descripcion=None, costo_real={"importe": "80000", "por": "total", "moneda": "ARS"}),
         headers=est["h_dueno"]))
-    assert rev["temporales"]["personas"] == 2 and rev["temporales"]["costo_usd"] == "80.00"
-    assert rev["personal_propio"] is False and rev["descripcion"] is None and rev["costo_real"] is None
+    assert rev["temporales"] is None and rev["personal_propio"] is False and rev["descripcion"] is None
+    assert rev["costos"]["costo_servicio_usd"] == "80.00"
+    assert rev["costo_real"] == {"importe": "80000.00", "por": "total", "moneda": "ARS", "tipo_cambio": "1000.0000"}
     real = ok(cliente.post("/api/labores/revisar", json=labor(
         est, tipo="pulverizacion_dron", contratado=True,
         costo_real={"importe": "9", "por": "ha", "moneda": "USD"}), headers=est["h_dueno"]))
     assert real["costo_real"] == {"importe": "9.0000", "por": "ha", "moneda": "USD", "tipo_cambio": None}
-    propio = ok(cliente.post("/api/labores/revisar", json=labor(est, tipo="otra", descripcion="Reparar alambrado",
-                                                                  personal_propio=True), headers=est["h_dueno"]))
-    assert propio["personal_propio"] is True and propio["descripcion"] == "Reparar alambrado"
+    otra = ok(cliente.post("/api/labores/revisar", json=labor(est, tipo="otra", descripcion="Reparar alambrado"),
+                           headers=est["h_dueno"]))
+    assert otra["descripcion"] == "Reparar alambrado"
+    assert otra["avisos"] == ["La labor queda con costo incompleto: falta el costo de lo que se hizo."]
     sin = ok(cliente.post("/api/labores/revisar", json=labor(
-        est, tipo="carpida", temporales={"personas": 2, "dias": "1", "pago_dia": "40000"}),
+        est, tipo="carpida", costo_real={"importe": "80000", "por": "total", "moneda": "ARS"}),
         headers=est["h_encargado"]))                       # RB-18: sin importes
     assert "costos" not in sin and "costo_real" not in sin
-    assert sin["temporales"] == {"personas": 2, "dias": "1.00"}
 
 
 @pytest.mark.parametrize("cuerpo, campo, mensaje", [
@@ -277,21 +343,9 @@ def test_revisar_devuelve_la_confirmacion_completa(cliente, est, dolar_actual):
      "El tipo de cambio no se carga: se usa el actual."),
     ({"costo_real": {"importe": "5", "por": "ha", "moneda": "ARS", "tipo_cambio": "0"}}, "costo_real.tipo_cambio",
      "El tipo de cambio no se carga: se usa el actual."),
-    ({"temporales": {"personas": 0, "dias": "1"}}, "temporales.personas",
-     "Las personas tienen que ser un número entero más que cero."),
-    ({"temporales": {"personas": 1, "dias": "0"}}, "temporales.dias", "Los días tienen que ser un número más que cero."),
-    ({"temporales": {"personas": 1, "dias": "1", "pago_dia": "-1"}}, "temporales.pago_dia",
-     "El pago por día tiene que ser un número, de 0 en adelante."),
-    ({"temporales": {"personas": 1, "dias": "1", "pago_dia": "10", "moneda": "EUR"}}, "temporales.moneda",
-     "Elegí la moneda del pago."),
-    ({"temporales": {"personas": 1, "dias": "1", "pago_dia": "10", "moneda": "USD", "tipo_cambio": "1000"}},
-     "temporales.tipo_cambio", "El tipo de cambio no se carga: se usa el actual."),
-    ({"temporales": {"personas": 1, "dias": "1", "pago_dia": "40000", "tipo_cambio": "1000"}},
-     "temporales.tipo_cambio", "El tipo de cambio no se carga: se usa el actual."),
 ])
 def test_mensajes_del_contrato(cliente, est, cuerpo, campo, mensaje):
-    tipo = "carpida" if "temporales" in cuerpo else "disco"
-    r = cliente.post("/api/labores/revisar", json=labor(est, tipo=tipo, contratado=True, **cuerpo),
+    r = cliente.post("/api/labores/revisar", json=labor(est, tipo="disco", contratado=True, **cuerpo),
                      headers=est["h_dueno"])
     assert (r.status_code, r.json()["campo"], r.json()["mensaje"]) == (422, campo, mensaje)
 
@@ -334,20 +388,12 @@ def test_cors_deja_editar_y_borrar_desde_el_panel(pool, metodo, ruta):
         assert "access-control-allow-origin" not in otro.headers
 
 
-def test_pago_por_dia_de_referencia_en_pesos(cliente, admin, est):
-    """RN-01, RN-16, RN-17: el pago por día de referencia va en pesos por defecto; la base lo pasa a US$ con el
-    tipo de cambio del día y la carpida lo usa en US$ (decisión del 4/12/2026)."""
-    tc = admin.execute("insert into tipo_cambio (fecha_hora, valor, fuente) values (now() - interval '1 second', "
-                       "1250, 'automatico') returning id").fetchone()[0]
-    try:
-        v = ok(cliente.post("/api/valores-referencia", json={"valores": [
-            {"concepto": "pago_dia_temporal", "valor": "50000"}]}, headers=est["h_dueno"]))
-        p = v["pago_dia_temporal"]
-        assert (p["valor"], p["moneda"], p["valor_usd"], p["tipo_cambio"]) == ("50000.0000", "ARS", "40.0000",
-                                                                               "1250.0000")
-        carpida = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", temporales={
-            "personas": 3, "dias": "2"}), headers=est["h_dueno"]), 201)
-        assert carpida["temporales"]["costo_usd"] == "240.00"           # 3 × 2 × 40
-        assert carpida["costos"]["costo_incompleto"] is False
-    finally:
-        admin.execute("delete from tipo_cambio where id = %s", (tc,))
+def test_un_valor_de_carpida_nuevo_completa_las_carpidas_sin_precio(cliente, est):
+    """RN-10 (excepción): la carpida que quedó sin precio toma el valor que se carga después; después queda fija."""
+    c = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", ha="20"), headers=est["h_encargado"]), 201)
+    for valor in ("12", "30"):
+        ok(cliente.post("/api/valores-referencia", json={"valores": [
+            {"concepto": "servicio_labor", "tipo_labor": "carpida", "valor": valor}]}, headers=est["h_dueno"]))
+    lista = ok(cliente.get("/api/labores?desde=2026-11-01&hasta=2026-12-04", headers=est["h_dueno"]))["labores"]
+    costos = next(x for x in lista if x["id"] == c["id"])["costos"]
+    assert (costos["costo_servicio_usd"], costos["costo_incompleto"]) == ("240.00", False)

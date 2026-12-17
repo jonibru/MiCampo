@@ -4,6 +4,8 @@ import { useCambiarPrecio, useProductos } from "../api/productos";
 import type { CategoriaListada, ProductoConStock } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
+import { FiltroActivo, useFiltro } from "../ui/filtro";
+import { useVolver } from "../ui/volver";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 
@@ -28,17 +30,29 @@ function agrupar(productos: ProductoConStock[]): [CategoriaListada, ProductoConS
 
 const negativo = (stock: string) => stock.trim().startsWith("-") && Number(stock) !== 0;
 
+/** Las alertas de Inicio cuentan con estas mismas reglas, y llevan acá filtrado por ellas. */
+export const conStockNegativo = (p: ProductoConStock) => negativo(p.stock);
+export const sinPrecio = (p: ProductoConStock) => p.precio_pendiente;
+
+const FILTROS = {
+  negativos: { regla: conStockNegativo, aviso: "Solo los productos con stock negativo", vacio: "No hay productos con stock negativo." },
+  "sin-precio": { regla: sinPrecio, aviso: "Solo los productos sin precio", vacio: "No hay productos sin precio." },
+} as const;
+
 export function Productos() {
   const yo = useYo();
   const costos = yo.data ? puedeVerCostos(yo.data) : false;
   const consulta = useProductos();
   const [editando, setEditando] = useState<ProductoConStock | null>(null);
   const [listo, setListo] = useState<string | null>(null);
+  const volver = useVolver({ a: "/mas", texto: "Más" });
+  const [filtro, quitarFiltro] = useFiltro(Object.keys(FILTROS) as (keyof typeof FILTROS)[]);
+  const elegidos = (consulta.data?.productos ?? []).filter((p) => !filtro || FILTROS[filtro].regla(p));
 
   return (
     <>
-      <Encabezado titulo="Productos" detalle="Stock y precio de referencia"
-        volver={{ a: "/mas", texto: "Más" }} />
+      <Encabezado titulo="Productos" detalle="Stock y precio de referencia" volver={volver} />
+      {filtro && <FiltroActivo texto={FILTROS[filtro].aviso} alQuitar={quitarFiltro} />}
 
       {consulta.isPending ? (
         <Cargando />
@@ -47,6 +61,8 @@ export function Productos() {
           {consulta.error.message}{" "}
           <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
         </Aviso>
+      ) : filtro && elegidos.length === 0 ? (
+        <section className="hoja"><p className="vacio" style={{ paddingBottom: 0 }}>{FILTROS[filtro].vacio}</p></section>
       ) : consulta.data.productos.length === 0 ? (
         <section className="hoja">
           <p className="vacio" style={{ paddingBottom: 0 }}>Todavía no hay productos.</p>
@@ -56,7 +72,7 @@ export function Productos() {
         <>
           {listo && <Aviso tipo="ok">{listo}</Aviso>}
           <p className="nota-fondo">El precio de referencia se usa para costear lo que se carga sin precio. Cambiarlo no toca los costos ya cargados.</p>
-          {agrupar(consulta.data.productos).map(([categoria, lista]) => (
+          {agrupar(elegidos).map(([categoria, lista]) => (
             <section key={categoria} className="hoja" aria-labelledby={`grupo-${categoria}`}>
               <h2 id={`grupo-${categoria}`} className="hoja__titulo">{GRUPO[categoria] ?? categoria}</h2>
               <ul className="lista" aria-label={GRUPO[categoria] ?? categoria}>

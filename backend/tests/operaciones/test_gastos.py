@@ -11,7 +11,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from db.helpers import crear_establecimiento
+from db.helpers import crear_establecimiento, labor_vieja_con_temporales
 from micampo.db import crear_pool, transaccion
 from micampo.operaciones import SinPermiso
 from micampo.operaciones import campos as c
@@ -213,6 +213,25 @@ def test_las_incompletas_dicen_que_les_falta(pool, est):
         (est["disco"], date(2026, 11, 25), "Disco", "Lote 1", ["el valor de referencia de Disco"]),
         (pulv, date(2026, 11, 28), "Pulverización con mosquito", "Lote 1", ["el precio de Randap"])]
     assert [x.labor_id for x in soja.pendientes] == [est["disco"], pulv]
+
+
+def test_carpida_y_otra_incompletas_dicen_que_les_falta(pool, admin, est):
+    """Decisión del 17/12/2026: la carpida pide su valor de referencia; "otra", el costo; una carpida vieja con
+    temporales sin pago ya no se completa con un valor de referencia: hay que anularla y cargarla de nuevo."""
+    with como(pool, est) as conn:
+        carpida = labor(conn, est["lote2"], "carpida", date(2026, 11, 26), "10")
+        otra = labor(conn, est["lote2"], "otra", date(2026, 11, 27), "10", descripcion="juntar palos")
+        ciclo = lab.obtener_labor(conn, carpida).ciclo_id
+    vieja = labor_vieja_con_temporales(admin, est, ciclo, fecha="2026-11-28", ha=10, lote=est["lote2"])
+    admin.execute("update carpida set pago_dia_usd = null where labor_id = %s", (vieja,))   # sin pago: incompleta
+    admin.execute("update labor set costo_servicio_usd = null, costo_total_usd = 0, costo_total_ha_usd = 0, "
+                  "costo_incompleto = true where id = %s", (vieja,))
+    with como(pool, est) as conn:
+        [ciclo] = g.gasto_lote(conn, est["lote2"])
+    assert [(x.labor_id, x.falta) for x in ciclo.pendientes] == [
+        (carpida, ["el valor de referencia de Carpida manual"]),
+        (otra, ["el costo del servicio"]),
+        (vieja, ["el costo del servicio (tiene temporales sin pago: anulala y cargala de nuevo)"])]
 
 
 # Gasto del establecimiento en una campaña (mejora 1) --------------------------------------------------------------

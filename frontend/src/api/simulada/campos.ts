@@ -1,15 +1,15 @@
 // API simulada: configuración, campos y lotes (docs/api-panel.md, "Configuración" y "Campos y lotes"). Las reglas y
 // los mensajes copian los del contrato.
 import { http, HttpResponse } from "msw";
-import type { Campo, Configuracion, Equipo, Lote } from "../tipos";
+import type { Campo, Configuracion, Lote } from "../tipos";
 import { formatearSinCeros, sumarTextos } from "../../util/numeros";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { CULTIVOS, TIPOS_LABOR, nuevoId, normalizarEscala, type CampoSim, type EstadoSim, type LoteSim, type UsuarioSim } from "./estado";
 
 const SOLO_DUENO = "Solo el dueño puede crear, cambiar o borrar campos y lotes.";
 
-export function configuracion(estado: EstadoSim): Configuracion {
-  return { equipos_pulverizacion: [...estado.equipos], cultivos: CULTIVOS, tipos_labor: TIPOS_LABOR };
+export function configuracion(): Configuracion {
+  return { cultivos: CULTIVOS, tipos_labor: TIPOS_LABOR };
 }
 
 export function aLote(l: LoteSim): Lote {
@@ -53,19 +53,7 @@ export function handlersCampos(obtener: () => EstadoSim) {
     http.get("*/api/configuracion", ({ request }) => {
       const e = entrar(request);
       if (e instanceof Response) return e;
-      return HttpResponse.json(configuracion(e.estado));
-    }),
-
-    http.put("*/api/configuracion/equipos", async ({ request }) => {
-      const e = entrar(request);
-      if (e instanceof Response) return e;
-      if (e.u.rol !== "dueno") return sinPermiso("Solo el dueño puede cambiar los equipos propios.");
-      const cuerpo = await leerCuerpo(request);
-      if (!esObjeto(cuerpo) || !Array.isArray(cuerpo.equipos)) return invalido("El pedido no es válido.");
-      const validos = ["mosquito", "dron", "avion"];
-      if (!cuerpo.equipos.every((q) => typeof q === "string" && validos.includes(q))) return invalido("Ese equipo no existe.", "equipos");
-      e.estado.equipos = validos.filter((q) => (cuerpo.equipos as string[]).includes(q)) as Equipo[];
-      return HttpResponse.json(configuracion(e.estado));
+      return HttpResponse.json(configuracion());
     }),
 
     http.get("*/api/campos", ({ request }) => {

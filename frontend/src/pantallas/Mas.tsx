@@ -9,11 +9,10 @@ import { Icono, type NombreIcono } from "../ui/iconos";
  */
 const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono; soloConCostos?: boolean }[] = [
   { a: "/productos", titulo: "Productos y stock", detalle: "Cuánto queda y precio de referencia", icono: "producto" },
-  { a: "/compras", titulo: "Compras de insumos", detalle: "Lo que compraste y cargar una compra", icono: "producto" },
-  { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios y pago de temporales", icono: "precio" },
+  { a: "/compras", titulo: "Compras de insumos", detalle: "Lo que compraste y cargar una compra", icono: "compra" },
+  { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios por ha", icono: "precio" },
   { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "precio", soloConCostos: true },
   { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
-  { a: "/equipos", titulo: "Equipos", detalle: "Equipos propios de trabajo", icono: "equipo" },
 ];
 
 export function Mas() {

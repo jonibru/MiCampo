@@ -11,6 +11,10 @@ convierte en la pregunta que corresponde:
 - siembra con otro cultivo abierto en el lote (RN-02): "¿terminaste de cosechar?". Con el sí, se cierra el lote en
   la fecha de la siembra y se carga la siembra, en la misma transacción.
 
+Carpida manual y "otra" (decisión del 17/12/2026): el bot no calcula con temporales. Si la persona habla de temporales
+("3 temporales 2 días") sin decir el costo, en la carpida va el precio por ha de referencia, y la confirmación lo
+aclara; si no hay referencia (o es "otra"), se pregunta el costo. Con «no sé», queda con costo incompleto.
+
 El lote, el cultivo y los productos se dicen por nombre y se buscan con reglas fijas, solo en el establecimiento (y
 en el catálogo, los productos). Si hay varios posibles, se manda la lista numerada y se responde con el número
 (RB-26); la elección queda en el borrador y se ve en la confirmación. Un producto del catálogo se agrega al
@@ -23,9 +27,10 @@ Datos del borrador (números como texto, ids como texto):
     {"lote_dicho", "campo_dicho", "lote_id", "lote_nombre", "lote_ha", "opciones_lote": [{"id", "nombre"}] | None,
      "tipo": "siembra" | "pulverizacion" | ..., "equipo": "mosquito" | "dron" | "avion" | None, "tipo_nombre",
      "fecha", "fecha_dicha", "ha", "todo_el_lote": bool, "cultivo_dicho", "cultivo_id", "cultivo_nombre",
-     "contratado": bool | None (None: no se dijo), "personal_propio": bool | None, "descripcion",
+     "contratado": bool | None (None: no se dijo), "descripcion",
      "costo": {"importe", "por": "ha" | "total", "moneda"} | None,
-     "temporales": {"personas", "dias", "pago_dia", "moneda"} | None,
+     "temporales": bool | None (habló de temporales; no se calcula nada con eso), "sin_costo": bool (dijo que no
+     sabe el costo), "temporales_por_referencia": bool (lo pone la revisión: va el precio por ha de referencia),
      "insumos": [{"producto_dicho", "dosis_ha", "cantidad", "unidad", "producto_id", "catalogo_id", "nombre",
                   "unidad_producto", "cultivo_id", "precio_usd", "categoria", "kg_por_bolsa",
                   "opciones": [...] | None, "ofrecer_nuevo": bool,
@@ -42,9 +47,9 @@ import psycopg
 
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
+from micampo.bot.cargas.comun import (a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
-from micampo.bot.textos import normalizar
+from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op
@@ -121,12 +126,14 @@ def _costo(e) -> dict | None:
             "moneda": _moneda(e.get("moneda"))}
 
 
-def _temporales(e) -> dict | None:
-    if not isinstance(e, dict) or all(e.get(k) is None for k in ("personas", "dias", "pago_dia")):
-        return None
-    personas = a_decimal(e.get("personas"))
-    return {"personas": int(personas) if personas is not None and personas == int(personas) else None,
-            "dias": a_texto(e.get("dias")), "pago_dia": a_texto(e.get("pago_dia")), "moneda": _moneda(e.get("moneda"))}
+def _temporales(e) -> bool | None:
+    """Si se habló de temporales. Un borrador de antes del 17/12/2026 traía sus números: cuentan solo como mención."""
+    return True if e is True or (isinstance(e, dict) and any(v is not None for v in e.values())) else None
+
+
+# «No sé» como respuesta al costo: la labor queda con costo incompleto.
+_NO_SE = re.compile(r"no|no se|no lo se|no sabemos|no se cuanto(?: costo| salio| fue)?|ni idea|no tengo idea"
+                    r"|despues te digo|despues lo cargo")
 
 
 _UNIDADES_DOSIS = (("cc", r"cc|centimetros? cubicos?"), ("g", r"g|gr|gramos?"), ("l", r"l|lts?|litros?"),
@@ -184,7 +191,6 @@ class Labor:
             "todo_el_lote": extraido.get("todo_el_lote") is True and a_texto(extraido.get("ha")) is None,
             "cultivo_dicho": extraido.get("cultivo"), "cultivo_id": None, "cultivo_nombre": None,
             "contratado": _bool(extraido.get("contratado")),
-            "personal_propio": _bool(extraido.get("personal_propio")),
             "descripcion": extraido.get("descripcion"),
             "costo": _costo(extraido.get("costo")), "temporales": _temporales(extraido.get("temporales")),
             "insumos": [_insumo(e) for e in extraido.get("insumos") or [] if e.get("producto")],
@@ -212,16 +218,14 @@ class Labor:
             n["ha"], n["todo_el_lote"] = None, True
         if extraido.get("cultivo"):
             n.update(cultivo_dicho=extraido["cultivo"], cultivo_id=None, cultivo_nombre=None)
-        for clave in ("contratado", "personal_propio"):
-            if _bool(extraido.get(clave)) is not None:
-                n[clave] = extraido[clave]
+        if _bool(extraido.get("contratado")) is not None:
+            n["contratado"] = extraido["contratado"]
         if extraido.get("descripcion"):
             n["descripcion"] = extraido["descripcion"]
         if _costo(extraido.get("costo")):
             n["costo"] = _costo(extraido["costo"])
         if _temporales(extraido.get("temporales")):
-            nuevos = _temporales(extraido["temporales"])
-            n["temporales"] = {**(n.get("temporales") or {}), **{k: v for k, v in nuevos.items() if v is not None}}
+            n["temporales"] = True
         quitados = []
         for dicho in extraido.get("insumos_quitar") or []:
             quitados += [i for i in n["insumos"] if _mismo_insumo(i, dicho)]
@@ -248,7 +252,7 @@ class Labor:
                         if clave == "categoria":
                             actual["nuevo"]["unidad"] = _unidad_nuevo(nuevo[clave], actual.get("unidad"))
         claves = ("lote_dicho", "campo_dicho", "tipo", "equipo", "fecha", "ha", "cultivo_dicho", "contratado",
-                  "personal_propio", "descripcion", "costo", "temporales", "insumos")
+                  "descripcion", "costo", "temporales", "insumos")
         cambios = [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
         return n, cambios
 
@@ -277,6 +281,8 @@ class Labor:
             return {**n, campo: respuesta} if respuesta is not None else None
         if campo == "descripcion" and texto.strip():
             return {**n, "descripcion": texto.strip()}
+        if campo == "costo" and _NO_SE.fullmatch(normalizar(texto).strip(" .!")):
+            return {**n, "sin_costo": True}
         m = re.fullmatch(r"insumo\.(\d+)\.dosis", campo)
         if m:
             return _dosis_dicha(n, int(m.group(1)), texto)
@@ -290,7 +296,8 @@ class Labor:
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
         revision = (self._resolver_lote(conn, datos) or self._resolver_tipo(conn, datos)
-                    or self._faltantes(datos) or self._resolver_insumos(conn, datos)
+                    or self._faltantes(datos) or self._costo_de_temporales(conn, datos)
+                    or self._resolver_insumos(conn, datos)
                     or self._resolver_cultivo(conn, datos) or self._resolver_nuevos(conn, datos))
         if revision is not None:
             return revision
@@ -328,10 +335,10 @@ class Labor:
             texto = "¿Qué cultivo sembraste?"
         elif falta == "descripcion":
             texto = "¿Qué se hizo? Contámelo en pocas palabras."
-        elif falta == "temporales":
-            texto = "¿Cuántas personas y cuántos días trabajaron?"
         elif falta == "costo":
             texto = "¿Cuánto costó? Decime el importe, si es por ha o total, y si es en pesos o dólares."
+            if datos.get("temporales"):
+                texto += " Si no sabés, decime «no sé» y queda con costo incompleto."
         elif falta in self.campos_si_no:
             texto = ("¿Terminaste de cosechar? Si me decís que sí, cierro el lote el "
                      f"{formatear_fecha(date.fromisoformat(datos['fecha']))} y cargo la siembra."
@@ -353,7 +360,7 @@ class Labor:
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
         lineas = [f"Labor: {self.resumen(datos)}."] + self._dicho(datos) + revision.detalle + revision.avisos
-        return "\n".join(lineas + ["¿La cargo?"])
+        return "\n".join(lineas + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
         """Todo en la transacción del Sí: los productos nuevos (RB-28), el cierre del lote (RN-02) y la labor."""
@@ -456,6 +463,22 @@ class Labor:
         if datos["tipo"] == "otra" and not (datos.get("descripcion") or "").strip():
             return Revision(falta="descripcion")
         return None
+
+    def _costo_de_temporales(self, conn, datos: dict) -> Revision | None:
+        """Decisión del 17/12/2026: con temporales no se calcula nada. Sin costo dicho, la carpida va con el precio por
+        ha de referencia vigente a su fecha (RN-29); si no hay (o es "otra", que no tiene), se pregunta el costo."""
+        datos["temporales_por_referencia"] = False
+        if (not datos.get("temporales") or datos.get("costo") or datos.get("sin_costo")
+                or datos["tipo"] not in ("carpida", "otra")):
+            return None
+        hay = datos["tipo"] == "carpida" and conn.execute(
+            "select exists (select 1 from app.valor_referencia_vigente('servicio_labor', %s, "
+            "(select id from tipo_labor where codigo = 'carpida')))", (date.fromisoformat(datos["fecha"]),)
+        ).fetchone()[0]
+        if hay:
+            datos["temporales_por_referencia"] = True
+            return None
+        return Revision(falta="costo", error="No calculo el costo con los temporales.")
 
     def _resolver_insumos(self, conn, datos: dict) -> Revision | None:
         for n, insumo in enumerate(datos["insumos"]):
@@ -568,20 +591,16 @@ class Labor:
             producto = nuevos.get(n) or _uuid(i.get("producto_id"))
             insumos.append(op.preparar_insumo(n, producto, None if producto else _uuid(i.get("catalogo_id")), unidad,
                                               dosis, cantidad))
-        temporales = None
-        if datos.get("temporales"):
-            t = datos["temporales"]
-            temporales = op.preparar_temporales(t.get("personas"), t.get("dias"), t.get("pago_dia"), t.get("moneda"))
         costo = datos.get("costo") or {}
         return op.preparar_labor(
             hoy=hoy, lote_id=_uuid(datos.get("lote_id")), tipo_labor=self._codigo(datos),
             fecha=date.fromisoformat(datos["fecha"]), ha=datos.get("ha"),
-            contratado=bool(datos.get("contratado")), personal_propio=bool(datos.get("personal_propio")),
+            contratado=bool(datos.get("contratado")),
             cultivo_id=_uuid(datos.get("cultivo_id")) if datos["tipo"] == "siembra" else None,
             descripcion=datos.get("descripcion"), moneda=costo.get("moneda") or "USD",
             precio_ha_declarado=costo.get("importe") if costo.get("por") == "ha" else None,
             costo_declarado=costo.get("importe") if costo.get("por") == "total" else None,
-            insumos=insumos, temporales=temporales)
+            insumos=insumos)
 
     @staticmethod
     def _cerrar_si_hace_falta(conn, datos: dict, hoy: date) -> str | None:
@@ -618,8 +637,6 @@ class Labor:
         m = re.fullmatch(r"insumos\.(\d+)\.(dosis_ha|cantidad|unidad)", campo)
         if m:
             return Revision(falta=f"insumo.{m.group(1)}.dosis", error=error)
-        if campo.startswith("temporales"):
-            return Revision(falta="temporales", error=error)
         if campo.startswith("costo_real"):
             return Revision(falta="costo", error=error)
         return Revision(falta="bloqueo", error=error)
@@ -638,15 +655,9 @@ class Labor:
             lineas.append(f"Contratada{dicho}.")
         elif costo:
             lineas.append(f"Costo{dicho}.")
-        if datos.get("personal_propio"):
-            lineas.append("Con personal propio.")
-        t = datos.get("temporales")
-        if t:
-            partes = [f"{t['personas']} personas" if t.get("personas") else None,
-                      f"{fmt_numero(t['dias'])} días" if t.get("dias") else None,
-                      f"{fmt_plata(t['pago_dia'], t.get('moneda') or 'ARS')} por día cada una"
-                      if t.get("pago_dia") else None]
-            lineas.append("Temporales: " + ", ".join(p for p in partes if p) + ".")
+        if datos.get("temporales_por_referencia") and not costo:
+            lineas.append("Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés "
+                          "cuánto costó, decímelo.")
         if datos.get("tipo") == "otra" and datos.get("descripcion"):
             lineas.append(f"Qué se hizo: {datos['descripcion']}.")
         return lineas
@@ -693,14 +704,7 @@ class Labor:
         c = labor.costos
         partes = []
         if c.costo_servicio_usd:
-            t = datos.get("temporales") or {}
-            if datos.get("costo"):
-                fuente = "lo que dijiste"
-            elif t:
-                fuente = "temporales, con el pago que dijiste" if t.get("pago_dia") else \
-                    "temporales, con el pago por día de referencia"
-            else:
-                fuente = "valor de referencia"
+            fuente = "lo que dijiste" if datos.get("costo") else "valor de referencia"
             partes.append(f"servicio US$ {fmt_numero(c.costo_servicio_usd)} ({fuente})")
         if c.costo_insumos_usd:
             partes.append(f"insumos US$ {fmt_numero(c.costo_insumos_usd)}")

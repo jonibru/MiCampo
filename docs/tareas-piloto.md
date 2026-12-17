@@ -57,7 +57,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 | Disco | US$ 35/ha |
 | Rastra cadena | US$ 15/ha |
 | Rolo picador | US$ 22/ha |
-| Pago por día de un temporal (carpida manual, otra) | $ 40.000 (US$ 24,55 al cambio de 1.629) |
+| Pago por día de un temporal (carpida manual, otra) | $ 40.000 (US$ 24,55 al cambio de 1.629). **Archivado el 17/12/2026**: la carpida pasó a precio por ha, que todavía no se cargó |
 
 ### 7. Respaldo diario cifrado
 - Workflow de GitHub Actions diario: `pg_dump` con `DATABASE_ADMIN_URL`, **cifrado** con una clave guardada como secret (`RESPALDO_CLAVE`) y subido como artefacto con retención de 30 días. **El repo es público:** nunca subir el respaldo sin cifrar ni mostrarlo en los logs.
@@ -124,14 +124,14 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 ### Panel
 - Seguir mejorando el frontend, con la skill `impeccable`. Las pantallas y los problemas están detallados en el plan de abajo (tareas F1 a F5), además de la pantalla de productos (punto 6 de arriba).
 
-**Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Reemplaza la barra de la decisión del 4/12; RF-43 ya está actualizado en el Google Doc. Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria.
+**Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Reemplaza la barra de la decisión del 4/12; RF-43 ya está actualizado en el Google Doc. Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria. **El 17/12 se sacó Equipos del panel** (ruta, opción en Más y pantalla provisoria): queda para después.
 
 **Pantallas que faltan, en orden:**
 1. ~~Gasoil y desmonte (F3)~~: **hecho el 15/12**, con lista, formulario y anulación, y aparecen en el Historial con un ícono por tipo de carga.
 2. ~~Lotes (F4)~~: **hecho el 15/12**: lista por campo y detalle de cada lote (RF-44) con sus cargas (`GET /api/lotes/{id}/historial`, B2). El detalle muestra además el gasto del ciclo (`GET /api/lotes/{id}/gasto`, B3), solo para quien ve costos.
-3. **Compras** (F5): pantalla y opción "Compra" en "+ Cargar" (RF-04, RF-43). Depende de B4.
+3. ~~Compras (F5)~~: **hecho el 15/12**; en el Historial desde el 17/12, con ícono propio (bolsa).
 4. **Cuenta:** "Olvidé mi contraseña" en el login y en Más (RF-23, decisión del 3/12), y vincular el usuario de la nube con su cuenta de acceso.
-5. **Equipos:** los equipos propios de pulverización (`PUT /api/configuracion/equipos`); reemplaza a la provisoria.
+5. ~~Equipos~~: **sacado del panel el 17/12**, no es urgente. Los equipos propios de pulverización (`PUT /api/configuracion/equipos`) quedan para después; si antes hace falta algo de maquinaria, va primero el stock de repuestos (punto 10).
 6. **Personas:** invitar encargados, dar de baja un número y elegir qué ven los encargados (RF-23, RF-28).
 7. **Historial con filtros** por persona, tipo, fecha y lote (RF-38). Labores y Lluvias pasan a ser filtros del Historial en vez de listados aparte (crítica del 15/12, F6).
 8. **Tipo de cambio cargado a mano** (RF-21).
@@ -144,10 +144,10 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 Piloto 2: cosecha, envíos, ventas, stock de granos, rinde y márgenes.
 
 **Arreglos chicos pendientes de la crítica del 15/12:**
-- Productos, Valores y Campos tienen el "Volver" fijo en Más: tiene que volver a la pantalla de origen (`useVolver`).
-- El enlace "Ver las labores" del detalle de labor no pasa el origen.
-- Las alertas de Inicio llevan a la lista entera, sin filtrar.
-- Sin conexión, cada sección de Inicio falla por separado: hace falta un aviso único.
+- ~~Productos, Valores y Campos tienen el "Volver" fijo en Más~~: **hecho el 17/12**, vuelven a la pantalla de origen.
+- ~~El enlace "Ver las labores" del detalle de labor no pasa el origen~~: **hecho el 17/12**.
+- ~~Las alertas de Inicio llevan a la lista entera~~: **hecho el 17/12**: llevan a la lista filtrada (`?ver=negativos`, `?ver=sin-precio`, `?ver=costo-incompleto`), con un aviso y "Ver todos" (decisión del 17/12).
+- ~~Sin conexión, cada sección de Inicio falla por separado~~: **hecho el 17/12**: un solo aviso arriba con Reintentar; las secciones muestran lo que ya tenían o quedan vacías.
 
 ### Plan de tareas en paralelo (15/12/2026)
 
@@ -160,11 +160,11 @@ Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y 
 | B2 | back | Bot y API: cargas por lote ("¿cuándo arrancó la siembra en el lote 3?", "¿cuándo se fumigó en La Loma?") y `GET /api/lotes/{id}/historial` | B1 |
 | B3 | back | Bot y API: gasto por lote, ciclo y campaña ("¿cuánto se va gastando en este lote?") | B2 |
 | B4 | back | API de compras para el panel (`/api/compras`) | |
-| F1 | front | Sesión que no se mantiene: el panel vuelve a pedir el login; según el diseño (3/12) solo se pide la primera vez. Investigar y arreglar, con tests que reproduzcan la falla. | |
+| F1 | front | Sesión que no se mantiene: el panel vuelve a pedir el login; según el diseño (3/12) solo se pide la primera vez. Investigar y arreglar, con tests que reproduzcan la falla. **Hecho el 17/12** (rama `frontend/sesion-se-mantiene`): al abrir el panel con el token vencido y sin señal, supabase-js decía "sin sesión" aunque estaba guardada y se mostraba Entrar; ahora avisa la falta de conexión y entra solo con señal. Antes (9f5234a): "Salir" cierra solo ese aparato y un 401 renueva el token antes de echar. | |
 | F2 | front | Navegación y mapa de pantallas, con `impeccable`. Las decisiones de estilo se consultan. Al terminar, anotar acá la lista de pantallas que faltan. | |
 | F3 | front | Pantallas de gasoil y desmonte (las APIs ya están). **Hecho el 15/12.** | F2 |
 | F4 | front | Lista de lotes e historial de cada lote. **Hecho el 15/12**, con el gasto del lote | F2, B2 |
-| F5 | front | Pantalla de compras. **Hecha el 15/12** (rama `frontend/compras`): lista, carga con varios productos, producto nuevo y aviso de precio, anular con motivo; en "+ Cargar" y en Más. Falta sumarlas al Historial | F2, B4 |
+| F5 | front | Pantalla de compras. **Hecha el 15/12** (rama `frontend/compras`): lista, carga con varios productos, producto nuevo y aviso de precio, anular con motivo; en "+ Cargar" y en Más. **En el Historial desde el 17/12** (rama `frontend/compras-historial`), con ícono propio (bolsa), que también usan "+ Cargar" y Más | F2, B4 |
 
 Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube con su cuenta de acceso (RF-23).
 
@@ -188,10 +188,11 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 - Seguridad: token y clave expuestos en el chat, no se rotan por ahora (decisión del equipo).
 - Alta de los clientes del piloto (hasta 5): por SQL, con las funciones `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
 
-## Temporales: a repensar
+## Temporales: resuelto (17/12/2026)
 
-- **16/12/2026:** se sacó del panel el "Pago por día de temporales" de Valores de referencia. Idea a estudiar: trabajar solo con la carpida manual y el costo de esa labor, sin modelar a los empleados temporales (personas, días, pago por día).
-- **Hecho solo en el front.** Siguen igual el backend (`pago_dia_temporal` en valores de referencia, `temporales` en la labor), la base, el bot y el formulario de labor (carpida con "Temporales"). Cuando se decida, hay que cambiar todo junto y actualizar el documento de diseño.
+- **16/12/2026:** se sacó del panel el "Pago por día de temporales" de Valores de referencia.
+- **17/12/2026, decisión del equipo:** sin temporales. La carpida manual se costea por ha (precio de referencia vigente a su fecha o costo dicho, sin exigir "contratada"); "otra", solo con el costo dicho; ya no se carga personal propio. Las labores viejas conservan su detalle y su costo (RN-10). El pago por día de referencia que había en la nube (uno, de La Victoria) queda archivado. Al 17/12 no había carpidas ni labores "otra" cargadas en la nube.
+- **Hecho en `backend/carpida-por-ha`:** base (migración `20261217120000_carpida_por_ha.sql`), operaciones, API, bot y contrato (`docs/api-panel.md`, "Decidido (17/12/2026)"). **Panel hecho el 17/12/2026 en `frontend/carpida-por-ha`** (formulario de labor sin temporales ni personal propio, la carpida con su costo opcional o el precio por ha, "otra" con su costo, precio por ha de la carpida en Valores, la simulada con el contrato nuevo; las labores viejas siguen mostrando sus temporales, solo para leer). Falta: pasar al Google Doc el texto de `docs/decisiones-17-12.md` y cargar el precio por ha de la carpida en La Victoria.
 
 ## Gastos en el panel (15/12/2026)
 Hecho en `frontend/gastos`: Más › Gastos (año agrícola del establecimiento, con gasoil y desmonte sumados), campaña de un grano (`/gastos/campana/:cultivo/:año`), gasto por período (`/gastos/periodo`), y en el detalle de un lote el costo por ha de cada labor y lo que falta cargar. Solo para quien ve costos (RB-18). Queda sin atajo desde Inicio: se decidió dejarlo solo en Más.

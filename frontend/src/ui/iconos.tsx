@@ -18,11 +18,12 @@ const TRAZOS = {
   gasoil: <><path d="M5 8l3-4h8a2 2 0 0 1 2 2v14H5V8z" /><path d="M9 4v3M18 9l2-1v6" /><path d="M9 13h5" /></>,
   /** Desmonte: un árbol y el suelo limpio al lado. */
   desmonte: <><path d="M7 21V12M7 12a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" /><path d="M2 21h20M14 17h7" /></>,
+  /** Compra: una bolsa con su manija. */
+  compra: <><path d="M5 8h14l-1.2 12.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8L5 8z" /><path d="M9 11V6a3 3 0 0 1 6 0v5" /></>,
   /** Siembra: un brote que sale de la tierra. */
   siembra: <><path d="M12 21v-8M5 21h14" /><path d="M12 13c0-4 3-6.5 7-6.5 0 4-3 6.5-7 6.5z" /><path d="M12 16c0-3-2.2-5-6-5 0 3 2.2 5 6 5z" /></>,
   /** Aplicación o fumigación: la barra del pulverizador con sus gotas. */
   pulverizacion: <><path d="M3 5h18M6 5v3M12 5v3M18 5v3" /><path d="M6 11c-1.1 1.7-1.5 2.4-1.5 3.1a1.5 1.5 0 0 0 3 0c0-.7-.4-1.4-1.5-3.1zM12 11c-1.1 1.7-1.5 2.4-1.5 3.1a1.5 1.5 0 0 0 3 0c0-.7-.4-1.4-1.5-3.1zM18 11c-1.1 1.7-1.5 2.4-1.5 3.1a1.5 1.5 0 0 0 3 0c0-.7-.4-1.4-1.5-3.1z" /><path d="M9 18.5v.5M15 18.5v.5" /></>,
-  equipo: <><circle cx="6" cy="17" r="3" /><path d="M9 17h6M3 14V9h9l2 5h5a2 2 0 0 1 2 2v1M18 14V7M15 7h6" /></>,
 } as const;
 
 export type NombreIcono = keyof typeof TRAZOS;
@@ -30,7 +31,7 @@ export type NombreIcono = keyof typeof TRAZOS;
 export function Icono({ nombre, tamano = 26 }: { nombre: NombreIcono; tamano?: number }) {
   return (
     <svg width={tamano} height={tamano} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" data-icono={nombre}>
       {TRAZOS[nombre]}
     </svg>
   );

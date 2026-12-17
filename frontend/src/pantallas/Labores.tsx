@@ -3,6 +3,7 @@ import { useLabores } from "../api/labores";
 import type { Labor } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { FiltroActivo, useFiltro } from "../ui/filtro";
 import { Icono } from "../ui/iconos";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
@@ -16,10 +17,15 @@ export function Labores() {
   const consulta = useLabores();
   const volver = useVolver({ a: "/historial", texto: "Historial" });
   const origen = useOrigen();
+  const yo = useYo();
+  // Solo quien ve costos filtra por costo incompleto (RB-18): es la alerta de Inicio que solo ve él.
+  const [filtro, quitarFiltro] = useFiltro(["costo-incompleto"] as const, !!yo.data && puedeVerCostos(yo.data));
+  const labores = (consulta.data?.labores ?? []).filter((l) => !filtro || l.costos?.costo_incompleto);
 
   return (
     <>
       <Encabezado titulo="Labores" volver={volver} />
+      {filtro && <FiltroActivo texto="Solo las labores con costo incompleto" alQuitar={quitarFiltro} />}
       <section className="hoja">
       <Link className="boton boton--principal" style={{ marginBottom: "0.5rem" }} to="/labores/nueva" state={origen()}>
         Cargar labor
@@ -32,11 +38,11 @@ export function Labores() {
           {consulta.error.message}{" "}
           <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
         </Aviso>
-      ) : consulta.data.labores.length === 0 ? (
-        <p className="vacio">No hay labores cargadas en los últimos 30 días.</p>
+      ) : labores.length === 0 ? (
+        <p className="vacio">{filtro ? "No hay labores con costo incompleto." : "No hay labores cargadas en los últimos 30 días."}</p>
       ) : (
         <ul className="lista" aria-label="Labores cargadas">
-          {consulta.data.labores.map((l) => <ItemLabor key={l.id} labor={l} />)}
+          {labores.map((l) => <ItemLabor key={l.id} labor={l} />)}
         </ul>
       )}
       </section>

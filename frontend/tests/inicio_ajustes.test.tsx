@@ -7,7 +7,10 @@ import { abrir } from "./abrir";
 describe("Inicio", () => {
   it("el título dice HOY y la sección del gráfico se llama Composición", async () => {
     abrir("dueno", "/inicio");
-    expect(await screen.findByRole("heading", { level: 1, name: "La Esperanza HOY" })).toBeInTheDocument();
+    const titulo = await screen.findByRole("heading", { level: 1, name: "La Esperanza HOY" });
+    // El nombre y "HOY" van aparte, para que el nombre se destaque (pedido del 17/12).
+    expect(titulo.querySelector(".inicio__establecimiento")).toHaveTextContent(/^La Esperanza$/);
+    expect(titulo.querySelector(".inicio__hoy")).toHaveTextContent(/^HOY$/);
     const seccion = (await screen.findByRole("heading", { name: "Composición" })).closest("section")!;
     expect(within(seccion).getByText(/ha en total/)).toBeInTheDocument();
   });
@@ -19,7 +22,7 @@ describe("Inicio", () => {
     expect(screen.queryByText(/sin precio/)).not.toBeInTheDocument();
     await usuario.click(caja);
     const pestana = within(screen.getByRole("dialog", { name: "Para revisar" }));
-    expect(pestana.getByRole("link", { name: /producto sin precio/ })).toHaveAttribute("href", "/productos");
+    expect(pestana.getByRole("link", { name: /producto sin precio/ })).toHaveAttribute("href", "/productos?ver=sin-precio");
     await usuario.click(pestana.getByRole("button", { name: "Volver" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

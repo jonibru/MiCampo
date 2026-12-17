@@ -320,56 +320,48 @@ describe("siembra y semillas (RN-13, RN-36)", () => {
 });
 
 describe("carpida y otras labores (RF-27, RN-17)", () => {
-  it("con temporales y sin pago dicho: personas × días × pago por día de referencia", async () => {
+  it("sin costo dicho usa el precio por ha de referencia de la carpida", async () => {
+    estadoSimulada().valores["servicio:carpida"] = { valor: "15.0000", vigente_desde: estadoSimulada().hoy };
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
-    expect(screen.getByText("Queda con costo incompleto hasta que se cargue.")).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Temporales" }));
-    expect(screen.queryByLabelText(/hora/i)).not.toBeInTheDocument();
-    await usuario.type(screen.getByLabelText("Personas"), "3");
-    await usuario.type(screen.getByLabelText("Días"), "2");
+    expect(screen.queryByRole("button", { name: "Temporales" })).not.toBeInTheDocument();
     await guardar(usuario);
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
-    // Referencia: $ 30.000 por día al cambio de 1000 = US$ 30. 3 × 2 × US$ 30 = US$ 180.
-    expect(laborNueva()).toMatchObject({ temporales: { personas: 3, dias: "2.00", pago_dia: null }, costos: { costo_servicio_usd: "180.00", costo_incompleto: false } });
-    expect(await within(await irALista(usuario)).findByText(/US\$ 180 · US\$ 1,5 por ha/)).toBeInTheDocument();
+    // Referencia: US$ 15 por ha × 120 ha = US$ 1.800.
+    expect(laborNueva()).toMatchObject({ temporales: null, personal_propio: false, costos: { costo_servicio_usd: "1800.00", costo_incompleto: false } });
+    expect(await within(await irALista(usuario)).findByText(/US\$ 1\.800 · US\$ 15 por ha/)).toBeInTheDocument();
   });
 
-  it("con temporales y pago por día dicho: solo en pesos (RN-17, decisión del 4/12/2026)", async () => {
+  it("con el costo dicho, en pesos y por ha: se usa el tipo de cambio actual", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
-    await usuario.click(screen.getByRole("button", { name: "Temporales" }));
-    await usuario.type(screen.getByLabelText("Personas"), "3");
-    await usuario.type(screen.getByLabelText("Días"), "2");
-    expect(screen.queryByRole("group", { name: /moneda/i })).not.toBeInTheDocument();
-    await usuario.type(screen.getByLabelText("Pago por día y persona ($)"), "20000");
+    await usuario.type(screen.getByLabelText(/Cuánto costó/), "20000");
+    await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     await guardar(usuario);
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
     expect(laborNueva()).toMatchObject({
-      temporales: { personas: 3, dias: "2.00", pago_dia: "20000.0000", moneda: "ARS", tipo_cambio: "1000.0000" },
-      costos: { costo_servicio_usd: "120.00" },
+      costo_real: { importe: "20000", por: "ha", moneda: "ARS", tipo_cambio: "1000.0000" },
+      costos: { costo_servicio_usd: "2400.00" },
     });
   });
 
-  it("sin forma de costear queda con costo incompleto, avisando; 'personal propio' deja el servicio en cero", async () => {
+  it("sin precio de referencia ni costo queda con costo incompleto, avisando", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
     await guardar(usuario);
-    expect(await screen.findByText("La labor queda con costo incompleto: no tiene temporales, costo ni personal propio.")).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Corregir" }));
-    await usuario.click(screen.getByRole("button", { name: "Personal propio" }));
-    await guardar(usuario);
+    expect(await screen.findByText(/No hay precio de referencia para Carpida manual/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
-    expect(laborNueva()).toMatchObject({ personal_propio: true, costos: { costo_servicio_usd: "0.00", costo_incompleto: false } });
+    expect(laborNueva()).toMatchObject({ costos: { costo_incompleto: true } });
   });
 
   it("una labor 'otra' lleva una descripción", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 1", "Otra");
-    await usuario.click(screen.getByRole("button", { name: "Personal propio" }));
     await guardar(usuario);
     expect(await screen.findByText("Contá qué se hizo.")).toBeInTheDocument();
     await usuario.type(screen.getByLabelText("Contá qué se hizo"), "Arreglo de alambrado");
+    await usuario.type(screen.getByLabelText(/Cuánto costó/), "300");
     await guardar(usuario);
     await screen.findByText("Listo: otra en Lote 1, 120 ha.");
     expect(laborNueva().descripcion).toBe("Arreglo de alambrado");

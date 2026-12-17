@@ -2,17 +2,20 @@
 
 Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al final está el registro de lo que falló y en qué quedó.
 
-Última actualización: 15/12/2026 (consulta de gasto por lote y campaña).
+Última actualización: 17/12/2026 (análisis de repreguntas: se cita lo que no se entiende, la lista se achica y la confirmación invita a corregir directo).
 
 ## Cómo se usa
 
 - Se le manda un **audio o un texto** al número del bot. El número tiene que estar dado de alta en un establecimiento.
 - Un mensaje puede traer **varias cargas** ("llovieron 20 mm y fumigamos el lote 3 con glifosato"). El bot las confirma **de a una** ("Carga 1 de 2").
 - Antes de guardar, el bot **siempre muestra lo que entendió y pide confirmación**, con tres botones: **Sí**, **Corregir**, **Cancelar**. Nada se guarda sin el "Sí".
+- Para corregir no hace falta el botón: la confirmación termina con "Si algo está mal, decime qué cambia" y alcanza con decir el dato ("fueron 40 ha", "era el lote 5").
 - Si falta un dato o algo no coincide con la base (un lote, un producto), **pregunta solo eso**. Se contesta con lo que falta, sin repetir todo.
 - Las respuestas a una lista se pueden dar con el **número** ("2"), **en palabras** ("la segunda"), con el **nombre** ("el del molino") o describiéndola ("el de 66", "el más fuerte"). En la misma respuesta se puede agregar otro dato: "el de 66, pero lo pagué 4 dólares".
+- Si la respuesta descarta opciones pero no alcanza para elegir una ("Glifosato" entre tres glifosatos y un glufosinato), el bot **achica la lista**: "Entendí «Glifosato», pero hay 3 que coinciden. ¿Cuál?", numerada de nuevo desde 1. "Ninguno, crearlo nuevo" sigue al final.
 - El bot interpreta cada respuesta sabiendo qué preguntó, aunque el audio se haya transcripto con palabras cambiadas o en otro orden.
 - Para no seguir con una carga alcanza con decirlo como salga ("olvidate", "dejá, la cargo después"): la cancela.
+- Lo que no entiende lo **cita** ("No entendí «uh, no sé»."): así se ve qué escuchó, por ejemplo si el audio se transcribió mal.
 - Si no entiende dos respuestas seguidas, no repite la pregunta: manda lo que tiene, lo que le falta y el botón Cancelar (o cargarla desde el panel).
 - La **fecha** sale de lo que se dice ("ayer", "el martes", "el 3"). Si no se dice, vale el día del mensaje.
 - Una pregunta sin responder **vence a los 30 minutos** y la carga no se guarda (el bot avisa).
@@ -28,7 +31,13 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 | Compra de productos | "Compré 200 litros de glifosato 66 a 4,5 dólares el litro en la cooperativa" | cantidad y unidad, producto si hay varios parecidos |
 | Gasoil | "Trajeron 5000 litros de gasoil a 2050 pesos el litro" | litros; el precio, solo si nunca se cargó gasoil |
 
-**Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano (con temporales: personas, días y pago por día) y "otra" (con descripción).
+**Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano y "otra" (con descripción).
+
+**Carpida a mano y "otra" (desde el 17/12):**
+- La carpida a mano se costea como las demás labores por ha: con el precio por ha de referencia de la carpida, vigente a la fecha de la labor, o con el costo que diga la persona ("nos salió 10 dólares la hectárea", "120 mil pesos en total"). No hace falta decir que fue contratada.
+- "Otra" se costea solo con el costo que diga la persona. Sin costo, queda con costo incompleto.
+- El bot **no calcula con temporales**. Si alguien dice "3 temporales 2 días a 15 mil", no multiplica nada: usa el precio por ha de referencia y lo aclara en la confirmación ("Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés cuánto costó, decímelo."). Si no hay precio de referencia (o es "otra"), pregunta cuánto costó; con "no sé", la labor queda con costo incompleto.
+- Ya no se carga "personal propio". Una carpida hecha por la gente propia va con el precio de referencia o con costo 0, si así se dice.
 
 **Productos:**
 - Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno.
@@ -46,7 +55,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 ## Consultas
 
 - **Lluvias:** "¿Cuánto llovió este mes?", "¿cuánto llovió en octubre?", "los últimos 10 días".
-- **Stock de un producto:** "¿Qué stock hay de glifosato?", "¿cuánto Roundup queda?". Si lo dicho es el comienzo del nombre o de un alias de algunos productos ("glifo"), solo esos: no los que se parecen por las letras (Glufosinato). Lo mismo en las cargas. Lo ven el dueño y el encargado, sin importes (RB-18). Si el producto se nombra por una marca, la respuesta dice la equivalencia ("Roundup (equivale a Glifosato 79%)"). Si hay varios parecidos, los lista con su stock y pide el nombre del que se quiere. Si no hay ninguno, lo dice.
+- **Stock de un producto:** "¿Qué stock hay de glifosato?", "¿cuánto Roundup queda?". Si lo dicho es el comienzo del nombre o de un alias de algunos productos ("glifo"), solo esos: no los que se parecen por las letras (Glufosinato). Lo mismo en las cargas. Lo ven el dueño y el encargado, sin importes (RB-18). Si el producto se nombra por una marca, la respuesta dice la equivalencia ("Roundup (equivale a Glifosato 79%)"). Si hay varios parecidos, los lista numerados con su stock y espera la elección: "2", "el dos", "el 79" o el nombre ("Glifosato 79%") responde con ese, sin preguntar de nuevo. La lista no bloquea: si lo que sigue es otra consulta o una carga, se atiende normal, y vence a los 30 minutos, igual que la de los lotes. Si hay una carga esperando el "Sí", la lista va sin números y pide el nombre completo. Si no hay ninguno, lo dice.
 - **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
 - **Stock negativo (RB-32):** se informa tal cual ("-10 l") y se avisa que conviene revisarlo.
 - **Gasoil:** "¿Cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?", "en octubre". Suma las cargas del período (sin período, el último año) y lista las 5 más recientes con fecha y litros. El gasto en dólares, solo para quien ve costos (RB-18). No se lleva stock (decisión del 4/12/2026, RN-15): a "¿cuánto gasoil queda?" responde eso y sugiere qué preguntar.
@@ -100,6 +109,23 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 | 15/12 | "¿Cuánto stock de glifosato me queda?" | Respondía que no está disponible | Corregido (B1): responde el stock |
 | 13/12 | "Resumen de los lotes y sus costos acumulados" | Respondió que no está disponible | Esperado: consultas más allá de la lluvia, en la etapa de pruebas |
 
+## Casos de prueba de la carpida a mano y "otra" (decisión del 17/12)
+
+Automáticos en `backend/tests/bot/test_labor_bot.py`. Para probar a mano: un establecimiento con el precio por ha de la carpida cargado (Valores de referencia) y otro sin él.
+
+| # | Se dice | Resultado esperado |
+|---|---|---|
+| 1 | "Carpimos a mano el lote 1, 20 ha, 3 temporales 2 días a 15000 pesos" (con precio de referencia) | Confirmación con "Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés cuánto costó, decímelo." Quien ve costos ve "servicio US$ … (valor de referencia)". No aparece ningún cálculo con 3 × 2 × 15.000 |
+| 2 | Lo mismo, sin precio de referencia de la carpida | "No calculo el costo con los temporales. ¿Cuánto costó? … Si no sabés, decime «no sé» y queda con costo incompleto." |
+| 3 | Responder "120 mil pesos en total" | Confirmación con "Costo: $ 120.000 en total."; se guarda en US$ con el tipo de cambio actual |
+| 4 | Responder "no sé" (o "ni idea") | Confirmación con el aviso "No hay precio de referencia para Carpida manual: la labor queda con costo incompleto hasta que se cargue." |
+| 5 | "Carpimos a mano el lote 1, 20 ha" (sin temporales, sin precio) | No pregunta nada: confirma con el aviso de costo incompleto |
+| 6 | "Carpimos a mano el lote 1, 20 ha, nos salió 10 dólares la hectárea" | Toma el costo dicho sin preguntar si fue contratada |
+| 7 | "Otra labor en el lote 1, 5 ha, juntar palos, 2 temporales un día" | Pregunta cuánto costó |
+| 8 | "Hicimos otra labor en el lote 1" y "arreglo de alambrado" | Confirma con "Qué se hizo: …" y el aviso "falta el costo de lo que se hizo" |
+| 9 | Desde el encargado sin costos | Nunca ve importes calculados; sí el costo que él mismo dijo |
+| 10 | Cargar después el precio por ha de la carpida en el panel | Las carpidas que quedaron sin costo lo toman solas; las que ya tenían costo no cambian (RN-10) |
+
 ## Casos de prueba de las consultas de stock (B1)
 
 Automáticos en `backend/tests/bot/test_consulta_stock.py`; para probar a mano por WhatsApp con un producto con stock cargado:
@@ -111,7 +137,7 @@ Automáticos en `backend/tests/bot/test_consulta_stock.py`; para probar a mano p
 | 3 | Un producto sin movimientos o con el stock en cero | "…: 0 l." |
 | 4 | "¿Cuánto Roundup queda?" (marca que es alias de un producto del catálogo) | "Stock de Roundup (equivale a …): 25 kg." |
 | 5 | Producto en negativo | "…: -10 l. Está en negativo: conviene revisarlo (puede faltar cargar una compra)." |
-| 6 | Dos glifosatos (66% y 79%) | Los lista con su stock y sugiere decir el nombre completo para uno solo |
+| 6 | Dos glifosatos (66% y 79%) | Los lista numerados con su stock y termina con "¿Cuál? Respondé con el número o el nombre." |
 | 7 | Un producto que no existe, o que solo está en el catálogo | "No encontré «…» entre tus productos." |
 | 8 | "¿Cuánto stock tengo?" (sin producto) | Pide el producto con un ejemplo |
 | 9 | "¿Cuánto gasoil queda?" | Explica que el gasoil no se lleva como stock y qué se puede preguntar |
@@ -119,6 +145,21 @@ Automáticos en `backend/tests/bot/test_consulta_stock.py`; para probar a mano p
 | 11 | Un repuesto en negativo | Lo marca "(en negativo, revisalo)" |
 | 12 | Desde otro establecimiento | No aparece nada del primero (RNF-16) |
 | 13 | Comparar con la pantalla de productos | El mismo número que `GET /api/productos` |
+
+Elegir de la lista (tarea 9, con los dos glifosatos del caso 6):
+
+| # | Se dice después de la lista | Resultado esperado |
+|---|---|---|
+| 14 | "2", "el dos" o "la segunda" | "Stock de Glifosato 79%: 5 kg." (sin volver a llamar al modelo) |
+| 15 | "Glifosato 79%" o "el 79" | Lo mismo |
+| 16 | "1" o "el de 66" | "Stock de Glifosato 66%: 120 l." |
+| 17 | "¿Cuánto llovió este mes?" o "llovieron 20 mm" | Se responde la consulta o se arma la carga, como siempre: la lista no bloquea |
+| 18 | "el 3" (no hay tercera opción) | No elige nada: sigue como un mensaje cualquiera |
+| 19 | "1" y después "2" | El "2" ya no elige: la elección vale una sola vez |
+| 20 | "2" después de 30 minutos | No elige: la lista venció |
+| 21 | Desde el número del encargado (con o sin costos habilitados) | La lista y la elección iguales, sin importes |
+| 22 | "¿Qué stock hay de glifosato?" con una carga esperando el "Sí" | La lista sin números, pide el nombre completo y vuelve a la carga pendiente |
+| 23 | "2" desde otro establecimiento, después de la lista de este | No elige nada (RNF-16) |
 
 ## Casos de prueba de las consultas de gasoil
 
@@ -188,3 +229,37 @@ Automáticos en `backend/tests/bot/test_consulta_listas.py` y `test_lugares_bot.
 | 11 | Encargado con costos | La misma respuesta que el dueño |
 | 12 | Desde otro establecimiento | No ve los números del primero (RNF-16) |
 | 13 | Comparar con el panel | Los mismos números que `GET /api/lotes/{id}/gasto` y `GET /api/campanas/gasto` (HU-07) |
+
+## Repreguntas (análisis del 17/12)
+
+Análisis de solo lectura de `mensaje_bot` y `evento_bot` desde el 4/12 (el primer mensaje es del 5/12). **La muestra es chica y casi todo son pruebas del equipo**: un usuario, un establecimiento, 17 conversaciones de carga y 26 consultas. Muchas pruebas fueron a propósito (corregir los mm, elegir un producto raro), y el bot cambió en el medio (#36 a #38 el 13/12, intérprete el 14/12, consultas por lote y gasto el 15/12). Lo que pasó una sola vez es una pista, no una conclusión. Lo decidido y hecho está en «Estado al 17/12», debajo de la tabla.
+
+**Cargas, en números:** 4 se confirmaron con el primer "Sí", 4 con una respuesta y el "Sí", 5 necesitaron más de dos idas y vueltas, 3 vencieron sin cargarse (las tres, labores con producto) y 1 se canceló (prueba del botón).
+
+Ordenadas de mayor a menor beneficio:
+
+| # | Repregunta | Veces | Por qué pasa | Propuesta | Riesgo |
+|---|---|---|---|---|---|
+| 1 | Consulta de costos: "lote del molino de la casa" → «No encontré…». La persona contesta solo "el Lote molino del Campo Casa" y el bot lo toma como fuera de tema: tiene que repetir la pregunta entera. | 2 (15/12), 4 mensajes de más | Búsqueda de lote (`Labor._buscar_lote`, la usan cargas y consultas): no saca el "la" de un campo nombrado sin la palabra "campo" ("la casa") ni el "de la" que queda al separar el campo del lote. Además, la consulta no guarda estado: la respuesta suelta no se une a la pregunta anterior. | a) Normalizar esos artículos y conectores (sirve también para las cargas). b) Que una respuesta suelta, pocos minutos después de una consulta que pidió el lote, complete esa consulta. | a) Bajo, con tests de la búsqueda. b) Medio: suma estado a las consultas (RB-17); lo decide el equipo. |
+| 2 | Un audio con una carga nueva llega mientras hay una confirmación pendiente ("arrancó la siembra en el lote 1…" con un gasoil sin confirmar): se toma como respuesta, "No te entendí" y la carga se pierde. Hubo que mandarla de nuevo. En la misma ráfaga, un "Sí" quedó rechazado ("sin carga pendiente") aunque había una pendiente. | 1 (15/12) | El texto que llega en espera se interpreta siempre como respuesta. El "Sí" rechazado parece una carrera entre dos mensajes procesados casi juntos. | Que el intérprete marque "carga nueva" y el mensaje se encole como uno aparte, como pide RB-22 para varios audios. Investigar el "Sí" rechazado como error aparte. | Medio: una corrección leída como carga nueva duplicaría la carga (la frena el "Sí", pero confunde). Precisa RB-22: lo decide el equipo. |
+| 3 | "¿«Randap» se mide en litros o en kilos?" después de que la persona dijo "150 litros por ha". | 1 conversación, 4 veces la misma pregunta (venció) | Validación: para un producto nuevo se pregunta la unidad aunque la dosis ya vino en litros. | Tomar la unidad dicha (l o kg) como unidad del producto nuevo y mostrarla en la confirmación. | Bajo: la confirmación lo muestra y se corrige antes del "Sí". |
+| 4 | "Se echó randap" (Roundup mal transcripto) crea un producto nuevo "Randap". Después, "Roundup" como respuesta suma un segundo producto en vez de reemplazar el primero. | 1 (14/12) | Dato faltante: "Randap" no se parece lo bastante a ningún alias del catálogo ("Roundup Control Max") y se ofrece crear uno nuevo. | Antes de "crear nuevo", ofrecer en la lista los alias parecidos por sonido o escritura ("¿Roundup Control Max?"), nunca elegirlos solo. | Medio: parecidos falsos; queda acotado porque es una opción a elegir. |
+| 5 | "¿Cuánto Randap se usó?" cuando el primer mensaje decía "150 litros en total" sin nombrar producto. | 1 (14/12) | Validación: una cantidad sin producto se descarta. La confirmación salió sin producto y sin los 150 l. Ese mensaje tampoco preguntó las ha (tomó las 70 del lote): revisar. | Si hay una cantidad sin producto en una pulverización, preguntar "¿De qué producto fueron los 150 litros?" y guardar la cantidad. | Bajo. |
+| 6 | «glifo»: ¿cuál? con cuatro opciones, en dos conversaciones. Al contestar "Glifosato" (todavía ambiguo) el bot responde "No te entendí" en vez de achicar la lista. | 2 (13/12 y 15/12) | El catálogo tiene tres glifosatos y "glifo" no es alias de ninguno. Una respuesta que descarta opciones cuenta como "sin avance". | a) Si la respuesta achica las opciones, mostrar solo las que quedan. b) Poner primero los productos que el establecimiento ya compró o usó. | a) Bajo. b) Bajo si solo ordena; no debe elegir solo. |
+| 7 | Consultas que piden un dato que no hace falta: "¿De qué cultivo?" con un solo cultivo en la campaña, y "¿De qué lote?" dos veces seguidas cuando se pidió "el campo en general". | 3 (15/12) | La consulta de gasto no suma cultivos distintos y pide el cultivo aunque haya uno solo. No hay consulta del establecimiento entero. | Con un solo cultivo, responder directo diciendo cuál. Lo del establecimiento entero sería una consulta nueva (RB-17): lo decide el equipo. | Bajo para lo primero. |
+| 8 | "No te entendí" en la confirmación ante "¿De dónde sacás ese costo?" y ante "sí, sí" seguido de un nombre. | 1 y 1 (15/12) | El costo no dice de dónde sale. El "sí" con un nombre detrás no se lee como "Sí". | Para quien ve costos, decir en la confirmación de dónde sale ("precio de referencia de Siembra"). Aceptar "sí" seguido solo de un nombre. | Bajo lo primero. Lo segundo, medio: "sí, pero eran 30" no puede tomarse como "Sí". |
+| 9 | El botón Corregir siempre suma una vuelta ("Decime el dato correcto…") antes del dato. | 5 | Así está diseñado el botón. | En la confirmación, agregar "o decime directamente qué cambia". | Bajo; alarga un poco el mensaje. |
+
+### Estado al 17/12
+
+- **1, 2 y 7:** ya estaban resueltos en `development` cuando se hizo el análisis (los mensajes analizados son anteriores): la consulta ofrece los lotes para elegir y toma la respuesta suelta, la búsqueda encuentra "del molino de la casa", otra carga en el medio queda en espera y se hace después, y el gasto sin lote ni cultivo es el del establecimiento. Queda por investigar el "Sí" rechazado ("sin carga pendiente") que llegó casi junto con otro mensaje.
+- **3, 4 y 5:** aprobadas el 17/12, sin implementar todavía.
+- **6:** la lista achicada está hecha (a). Ordenar primero los productos ya usados (b) no está decidido.
+- **8:** el "sí, sí" con un nombre ya se toma como Sí. Lo que no se entiende ahora se cita ("No entendí «¿De dónde sacás ese costo?»…"). Decir de dónde sale el costo en la confirmación no está decidido.
+- **9:** hecha: la confirmación termina con "¿La cargo? Si algo está mal, decime qué cambia.".
+
+Otras ideas para que el bot sea más conversacional con menos mensajes, **sin decidir**: preguntar todo lo que falta en un solo mensaje (hoy pregunta de a un dato), ofrecer guardar como alias el nombre con el que alguien eligió un producto ("¿cuando digas glifo es siempre este?") y que una carga vencida quede como borrador para terminarla en el panel en vez de perderse (hoy vence, RB-22).
+
+**Ya corregido, sin acción:** lote "del molino" y "Sánchez 1" en cargas (#36, #37), "glifo" que repetía la lista (#36), Roundup tomado como Glifosato 79% en kilos (#38), y los errores del 8/12 (esquema del modelo rechazado: 3 cargas perdidas; envíos de WhatsApp con 401 y 400).
+
+**Sin repregunta evitable:** el precio del gasoil la primera vez (así está diseñado), las ha cuando no se dijo "todo" y las correcciones de mm y de fecha en las lluvias (pruebas a propósito).

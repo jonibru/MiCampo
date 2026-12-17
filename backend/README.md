@@ -26,7 +26,7 @@ Por ahora el bot carga por texto lluvias, labores, compras de gasoil y compras d
 - **Lote, cultivo y productos** se dicen por nombre y se buscan con reglas fijas, solo en el establecimiento (los productos, también en el catálogo, con `app.buscar_productos`). Si hay varios posibles, va una lista numerada y se responde con el número (RB-26). Un producto del catálogo se agrega al cargar (RB-19); uno que no está en ningún lado se crea en la misma carga, sin precio, pendiente para el dueño (RB-28): la categoría y la unidad salen de lo dicho o se preguntan, y una semilla toma el cultivo de la siembra y el peso por bolsa típico de ese cultivo en el catálogo, sin preguntarlo (decisión del 6/12/2026).
 - **Compras de insumos** (`cargas/compra.py`, RF-04, RF-05, HU-13): `preparar_compra`, `revisar_compra` y `cargar_compra` (`operaciones/compras.py`), las mismas que va a usar el panel. Suman stock y fijan el **precio de referencia** (decisión del 13/12/2026, `docs/decisiones-13-12.md`): con precio, el de referencia pasa a ser ese y la confirmación lo avisa («pasa de US$ 4 a US$ 4,5»); sin precio, se valúa al de referencia y la confirmación dice cuál, para corregirlo antes del Sí. El precio es opcional y no se pregunta. El cambio manual se hace desde el panel (`POST /api/productos/{id}/precio`). Va por unidad o total, en dólares salvo que se digan pesos (tipo de cambio actual, RN-16). Los productos se resuelven como en las labores (`cargas/productos.py`, RB-19, RB-26, RB-28); una semilla nueva pregunta el cultivo si no se dijo. Un precio 5 veces fuera del de referencia se avisa antes del Sí (RB-29); al encargado sin costos, sin la referencia. Los repuestos todavía no se compran por el bot.
 - **Gasoil** (`cargas/combustible.py`): `preparar_combustible` y `cargar_combustible`, en pesos salvo que se diga dólares.
-- **Permisos (RB-18):** a quien no ve costos no se le muestra nada calculado (costo de la labor, total en US$, precios de la lista). Los importes que la persona dijo (costo de un servicio contratado, pago de temporales, precio del gasoil) se le repiten igual, para que pueda corregir uno mal entendido (decisión del 6/12/2026).
+- **Permisos (RB-18):** a quien no ve costos no se le muestra nada calculado (costo de la labor, total en US$, precios de la lista). Los importes que la persona dijo (costo de un servicio, precio del gasoil) se le repiten igual, para que pueda corregir uno mal entendido (decisión del 6/12/2026).
 - Lo que se contesta a una pregunta puntual (un número, una fecha, "sí", el número de una lista, "todo" para las ha de todo el lote) lo toma el sistema sin pasar por el modelo.
 - **Deshacer** (`deshacer.py`, RB-10, HU-03): "deshacer", "deshacé la última", "borrá la última carga" y variantes se reconocen con reglas fijas. Se busca la última carga que la persona confirmó por el bot en ese establecimiento, se muestra y, con el Sí, se anula con la misma operación del panel (`anular_*`), que revierte stock y costos y deja registro. Antes de preguntar se prueba la anulación y se descarta, así no se ofrece lo que la base no deja anular (un ciclo cerrado). Si la última ya está anulada, se avisa y no se pasa a la anterior. Con una carga esperando confirmación, no se adivina: se pide responder Cancelar primero.
 
@@ -46,6 +46,42 @@ select app.bot_encendido();                                        -- ver cómo 
 ```
 
 Desde el backend, solo un usuario con `es_administrador` puede llamar a `app.cambiar_interruptor_bot`.
+
+### Errores de los servicios externos
+
+Los errores de WhatsApp (al responder y al bajar un audio), del modelo, de la transcripción y del guardado del audio quedan en la base, para revisarlos sin entrar a Render (`micampo/bot/errores.py`, migración `20261217130000_registro_errores.sql`):
+
+- **Atados a un mensaje:** paso `error` de `evento_bot`, con `{"servicio", "estado", "mensaje"}`. `servicio` es `whatsapp`, `descarga_audio`, `almacen`, `transcripcion`, `modelo` o `interno`; `estado` es el HTTP, si lo hubo; `mensaje` es una línea corta. Llevan el establecimiento del mensaje, con las mismas reglas de acceso que el resto de la línea de tiempo (el dueño y quien mandó el mensaje). Los de un número desconocido quedan sin establecimiento y solo se ven por SQL.
+- **Sin mensaje:** firma inválida o cuerpo roto en el webhook, fallas al encolar y fallas del bucle del worker van a `error_sistema`, una fila por día, servicio y motivo, con la cantidad (`veces`). Solo se ve por SQL.
+
+Nunca se guardan tokens, claves, encabezados ni cuerpos: de los clientes de Mi Campo va su motivo corto; de cualquier otra excepción, solo el tipo. Cada error se guarda en una transacción propia, así queda aunque la carga se revierta, y si guardarlo falla, el bot sigue (queda en el log).
+
+Para ver los errores de los últimos 7 días, en el editor SQL de Supabase:
+
+```sql
+-- Errores de los mensajes del bot
+select e.creado_en at time zone 'America/Argentina/Buenos_Aires' as hora,
+       es.nombre as establecimiento,
+       e.detalle ->> 'servicio' as servicio,
+       e.detalle ->> 'estado' as http,
+       coalesce(e.detalle ->> 'mensaje', e.detalle::text) as mensaje,
+       m.estado as estado_mensaje, e.mensaje_id
+from evento_bot e
+join mensaje_bot m on m.id = e.mensaje_id
+left join establecimiento es on es.id = e.establecimiento_id
+where e.paso = 'error' and e.creado_en > now() - interval '7 days'
+order by e.creado_en desc;
+
+-- Errores sin mensaje (webhook, bucle del worker)
+select dia, servicio, motivo, estado_http, veces,
+       primero_en at time zone 'America/Argentina/Buenos_Aires' as primero,
+       ultimo_en at time zone 'America/Argentina/Buenos_Aires' as ultimo
+from error_sistema
+where dia > current_date - 7
+order by ultimo_en desc;
+```
+
+Los pasos `error` anteriores al 17/12/2026 tienen otro formato (`{"audio": ...}`, `{"envio": ...}`, `{"error": ...}`): por eso el `coalesce`. También son pasos `error` una carga vencida sin respuesta y un "deshacer" rechazado, que no son de un servicio externo y no llevan `servicio`.
 
 ## Audios del bot (RB-03)
 

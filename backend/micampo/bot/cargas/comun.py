@@ -103,6 +103,13 @@ def elegido_por_nombre(texto: str, nombres: list[str]) -> int | None:
     return contienen[0] if len(contienen) == 1 else None
 
 
+def candidatos_por_nombre(texto: str, nombres: list[str]) -> list[int]:
+    """Las opciones que siguen en juego con lo dicho: las que contienen todo lo que distingue la respuesta
+    («Glifosato» deja los tres glifosatos y saca el glufosinato). Vacía si lo dicho no distingue nada. Base 0."""
+    clave = _palabras(texto) - _RELLENO
+    return [k for k, n in enumerate(nombres) if clave and clave <= _palabras(n)] if clave else []
+
+
 def fmt_numero(valor, decimales: int = 2) -> str:
     """Como se lee acá: punto de miles y coma decimal, sin ceros de más (5.000 · 12,5 · 0,75)."""
     n = Decimal(valor).quantize(Decimal(1).scaleb(-decimales), ROUND_HALF_UP)
