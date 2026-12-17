@@ -11,7 +11,13 @@ TIPOS_CARGA = ("lluvia", "compra", "labor", "combustible", "cosecha", "envio", "
 
 
 class ErrorModelo(Exception):
-    """El proveedor no devolvió una respuesta usable (caído, rechazo, respuesta cortada)."""
+    """El proveedor no devolvió una respuesta usable (caído, rechazo, respuesta cortada). El texto es corto y sin el
+    cuerpo de la respuesta; `estado` es el HTTP, si lo hubo (micampo.bot.errores)."""
+
+    def __init__(self, detalle: str, estado: int | None = None):
+        super().__init__(detalle)
+        self.detalle = detalle
+        self.estado = estado
 
 
 @dataclass

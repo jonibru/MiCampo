@@ -14,6 +14,9 @@
 - Una consulta con varios lotes posibles los lista numerados y guarda las opciones en su borrador ("elegir"). Si
   el mensaje siguiente de la persona elige uno ("el 2", "el de La Loma"), se responde con ese; si no, sigue su
   camino: la consulta no bloquea nada (pedido del 15/12/2026).
+- Errores de los servicios externos (WhatsApp, modelo, transcripción, descarga y guardado del audio): quedan en
+  evento_bot, paso 'error', con {servicio, estado, mensaje} y sin secretos, en una transacción propia: si la carga se
+  revierte, el error queda. Los que no tienen mensaje (el bucle) van a error_sistema (micampo.bot.errores).
 - "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
   (ver micampo/bot/deshacer.py).
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
@@ -47,7 +50,7 @@ from uuid import UUID
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consulta_lote, consultas, contexto, deshacer, textos
+from micampo.bot import consulta_lote, consultas, contexto, deshacer, errores, textos
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import TipoCarga
@@ -57,6 +60,7 @@ from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor
 from micampo.bot.cargas.lluvia import Lluvia
 from micampo.bot.duracion_audio import duracion_audio
+from micampo.bot.errores import ErroresSinMensaje, FallaServicio
 from micampo.bot.modelo import ModeloLenguaje, Transcriptor, Uso
 from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
@@ -120,6 +124,7 @@ class Worker:
         self.transcriptor = transcriptor   # sin transcriptor, el bot contesta que todavía no escucha audios
         self.panel_url = panel_url         # la ayuda lo nombra; sin él, no
         self.saludar = saludar             # el primer mensaje del día empieza con "Hola {nombre}"
+        self.errores_sistema = ErroresSinMensaje(pool)   # errores sin mensaje; también los usa el webhook
 
     # Cola --------------------------------------------------------------------------------------------------------
 
@@ -165,8 +170,9 @@ class Worker:
                     ultimo_rescate = time.monotonic()
                 if self.procesar_todo():
                     continue
-            except Exception:  # noqa: BLE001 - el bucle no se cae por un error de base
+            except Exception as e:  # noqa: BLE001 - el bucle no se cae por un error de base
                 log.exception("error en el bucle del worker")
+                self.errores_sistema.registrar("worker", f"bucle: {type(e).__name__}")
             aviso.wait(espera)
             aviso.clear()
 
@@ -735,6 +741,8 @@ class Worker:
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_LARGO]),
                          error=f"audio de más de {TAMANO_MAXIMO_AUDIO // (1024 * 1024)} MB")
             return False
+        except Exception as e:  # noqa: BLE001 - llega al worker como falla de la descarga (micampo.bot.errores)
+            raise FallaServicio("descarga_audio", e) from e
         self._guardar_audio(c, datos, tipo)
         segundos = duracion_audio(datos, tipo)
         if segundos is not None and segundos > DURACION_MAXIMA_AUDIO:
@@ -744,7 +752,10 @@ class Worker:
         with self._tx(c, m["id"]) as conn:
             claves = self._palabras_clave(conn)
         inicio = time.monotonic()
-        texto, uso = self.transcriptor.transcribir(datos, tipo, claves)
+        try:
+            texto, uso = self.transcriptor.transcribir(datos, tipo, claves)
+        except Exception as e:  # noqa: BLE001
+            raise FallaServicio("transcripcion", e) from e
         c.uso = c.uso.sumar(uso)            # el costo de la transcripción va en el del mensaje (RNF-12)
         with self._tx(c, m["id"]) as conn:
             self._evento(c, m["id"], "transcripto",
@@ -779,14 +790,16 @@ class Worker:
         if self.almacen is None or m.get("ruta_audio"):
             return
         inicio = time.monotonic()
+        servicio = "descarga_audio"
         try:
             if datos is None:
                 datos, tipo = self.canal.descargar_media(m["media_id"])
+            servicio = "almacen"
             ruta = ruta_audio(c.establecimiento, m["id"], m["enviado_en"], tipo)
             self.almacen.guardar(ruta, datos, tipo)
         except Exception as e:  # noqa: BLE001
             log.exception("no se pudo guardar el audio del mensaje %s", m["id"])
-            self._evento(c, m["id"], "error", {"audio": f"{type(e).__name__}: {e}"}, inicio)
+            errores.registrar_en_mensaje(self.pool, m, servicio, e, int((time.monotonic() - inicio) * 1000))
             return
         with self._tx(c, m["id"]) as conn:
             conn.execute("select app.actualizar_mensaje(%s, p_ruta_audio => %s)", (m["id"], ruta))
@@ -813,9 +826,9 @@ class Worker:
             return False
         log.info("mensaje %s de %s frenado: %s", m["id"], enmascarar(m["telefono"]), decision)
         if decision == "pausa_avisar":
-            self._enviar_a(m["telefono"], Salida([textos.EN_PAUSA]), m["id"], None)
+            self._enviar_a(m["telefono"], Salida([textos.EN_PAUSA]), m["id"], None, m)
         elif decision == "limite_avisar":
-            self._enviar_a(m["telefono"], Salida([textos.LIMITE_DIARIO.format(n=LIMITE_DIARIO)]), m["id"], None)
+            self._enviar_a(m["telefono"], Salida([textos.LIMITE_DIARIO.format(n=LIMITE_DIARIO)]), m["id"], None, m)
         return True
 
     def _es_miembro(self, m: dict) -> bool:
@@ -870,7 +883,7 @@ class Worker:
         """Número desconocido o sin establecimiento activo: se anota con lo que el mensaje ya tenía."""
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
             conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
-        self._enviar_a(m["telefono"], Salida([texto]), m["id"], None)
+        self._enviar_a(m["telefono"], Salida([texto]), m["id"], None, m)
 
     def _descartar(self, m: dict) -> None:
         """Mensaje demorado: queda registrado como rechazado, sin procesar y sin responder. Nada se guarda."""
@@ -882,20 +895,23 @@ class Worker:
                          (m["id"], f"mensaje demorado: llegó {minutos} minutos después de enviado"))
 
     def _marcar_error(self, m: dict, e: Exception) -> None:
+        """La transacción de lo que se estaba haciendo ya se revirtió. El error se anota primero, en su propia
+        transacción, así queda aunque marcar el mensaje falle (por ejemplo, si ya había terminado)."""
+        servicio = errores.servicio_de(e)
+        errores.registrar_en_mensaje(self.pool, m, servicio, e)
         try:
             with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
-                conn.execute("select app.actualizar_mensaje(%s, 'error', p_error => %s)", (m["id"], f"{type(e).__name__}: {e}"))
-                conn.execute("select app.registrar_evento(%s, 'error', %s::jsonb)",
-                             (m["id"], json.dumps({"error": f"{type(e).__name__}: {e}"})))
+                conn.execute("select app.actualizar_mensaje(%s, 'error', p_error => %s)",
+                             (m["id"], errores.detalle(servicio, e)["mensaje"]))
         except Exception:  # noqa: BLE001
             log.exception("no se pudo marcar el error del mensaje %s", m["id"])
-        self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None)
+        self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None, m)
 
     def _enviar(self, c: Contexto, salida: Salida) -> None:
         if c.saludo and salida.textos:
             salida.textos[0] = textos.saludar(c.saludo, salida.textos[0])
             c.saludo = None
-        self._enviar_a(c.mensaje["telefono"], salida, c.mensaje["id"], c)
+        self._enviar_a(c.mensaje["telefono"], salida, c.mensaje["id"], c, c.mensaje)
 
     def _nombre_para_saludar(self, c: Contexto) -> str | None:
         """El primer nombre de la persona si este es su primer mensaje del día (día de Argentina), si no None. No
@@ -913,9 +929,10 @@ class Worker:
         partes = fila[0].split() if fila else []
         return partes[0] if partes else None
 
-    def _enviar_a(self, telefono: str, salida: Salida, mensaje_id: UUID, c: Contexto | None) -> None:
-        """Manda la respuesta después de guardar. Si el canal falla, queda anotado; lo guardado no se deshace. Lo
-        que se responde queda en la línea de tiempo (paso 'respuesta'): también es la charla que ve el modelo."""
+    def _enviar_a(self, telefono: str, salida: Salida, mensaje_id: UUID, c: Contexto | None, m: dict) -> None:
+        """Manda la respuesta después de guardar. Si el canal falla, el error queda en la línea de tiempo del
+        mensaje `m` (también el de un número desconocido o un aviso de pausa); lo guardado no se deshace. Lo que se
+        responde queda en la línea de tiempo (paso 'respuesta'): también es la charla que ve el modelo."""
         if c is not None and salida.textos:
             try:
                 self._evento(c, mensaje_id, "respuesta", {"textos": salida.textos})
@@ -929,9 +946,5 @@ class Worker:
                     self.canal.enviar_texto(telefono, texto)
             except Exception as e:  # noqa: BLE001
                 log.exception("no se pudo enviar la respuesta a %s", enmascarar(telefono))
-                if c is not None:
-                    try:
-                        self._evento(c, mensaje_id, "error", {"envio": f"{type(e).__name__}: {e}"})
-                    except Exception:  # noqa: BLE001
-                        log.exception("no se pudo anotar el error de envío")
+                errores.registrar_en_mensaje(self.pool, m, "whatsapp", e)
                 return

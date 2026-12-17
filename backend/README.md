@@ -47,6 +47,42 @@ select app.bot_encendido();                                        -- ver cómo 
 
 Desde el backend, solo un usuario con `es_administrador` puede llamar a `app.cambiar_interruptor_bot`.
 
+### Errores de los servicios externos
+
+Los errores de WhatsApp (al responder y al bajar un audio), del modelo, de la transcripción y del guardado del audio quedan en la base, para revisarlos sin entrar a Render (`micampo/bot/errores.py`, migración `20261217130000_registro_errores.sql`):
+
+- **Atados a un mensaje:** paso `error` de `evento_bot`, con `{"servicio", "estado", "mensaje"}`. `servicio` es `whatsapp`, `descarga_audio`, `almacen`, `transcripcion`, `modelo` o `interno`; `estado` es el HTTP, si lo hubo; `mensaje` es una línea corta. Llevan el establecimiento del mensaje, con las mismas reglas de acceso que el resto de la línea de tiempo (el dueño y quien mandó el mensaje). Los de un número desconocido quedan sin establecimiento y solo se ven por SQL.
+- **Sin mensaje:** firma inválida o cuerpo roto en el webhook, fallas al encolar y fallas del bucle del worker van a `error_sistema`, una fila por día, servicio y motivo, con la cantidad (`veces`). Solo se ve por SQL.
+
+Nunca se guardan tokens, claves, encabezados ni cuerpos: de los clientes de Mi Campo va su motivo corto; de cualquier otra excepción, solo el tipo. Cada error se guarda en una transacción propia, así queda aunque la carga se revierta, y si guardarlo falla, el bot sigue (queda en el log).
+
+Para ver los errores de los últimos 7 días, en el editor SQL de Supabase:
+
+```sql
+-- Errores de los mensajes del bot
+select e.creado_en at time zone 'America/Argentina/Buenos_Aires' as hora,
+       es.nombre as establecimiento,
+       e.detalle ->> 'servicio' as servicio,
+       e.detalle ->> 'estado' as http,
+       coalesce(e.detalle ->> 'mensaje', e.detalle::text) as mensaje,
+       m.estado as estado_mensaje, e.mensaje_id
+from evento_bot e
+join mensaje_bot m on m.id = e.mensaje_id
+left join establecimiento es on es.id = e.establecimiento_id
+where e.paso = 'error' and e.creado_en > now() - interval '7 days'
+order by e.creado_en desc;
+
+-- Errores sin mensaje (webhook, bucle del worker)
+select dia, servicio, motivo, estado_http, veces,
+       primero_en at time zone 'America/Argentina/Buenos_Aires' as primero,
+       ultimo_en at time zone 'America/Argentina/Buenos_Aires' as ultimo
+from error_sistema
+where dia > current_date - 7
+order by ultimo_en desc;
+```
+
+Los pasos `error` anteriores al 17/12/2026 tienen otro formato (`{"audio": ...}`, `{"envio": ...}`, `{"error": ...}`): por eso el `coalesce`. También son pasos `error` una carga vencida sin respuesta y un "deshacer" rechazado, que no son de un servicio externo y no llevan `servicio`.
+
 ## Audios del bot (RB-03)
 
 Cada audio que llega de un número registrado se baja de WhatsApp y se guarda en la carpeta privada `audios-whatsapp` de Supabase Storage, como `<establecimiento>/<año>/<mes>/<id del mensaje>.ogg` (`micampo/bot/audios.py`). La ruta queda en `mensaje_bot.ruta_audio` y el paso `audio_descargado` en la línea de tiempo. Si no se puede guardar, queda un paso `error` y el mensaje sigue igual: la persona no espera por eso. Los audios no se reemplazan ni se borran.

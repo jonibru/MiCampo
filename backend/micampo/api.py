@@ -2,7 +2,8 @@
 
 El webhook verifica la firma, encola los mensajes y responde 200 enseguida; el worker los procesa en segundo plano,
 en el mismo servicio (Parte 2, sección 1). Si la base falla al encolar, responde 500 para que Meta reintente
-(RNF-08); la cola no repite un mismo id de mensaje (RB-02).
+(RNF-08); la cola no repite un mismo id de mensaje (RB-02). Los rechazos (firma inválida, cuerpo roto) y las fallas al
+encolar quedan en error_sistema, agrupados por día y motivo (micampo.bot.errores).
 
 Para correrlo:  uvicorn --factory micampo.api:crear_app_desde_entorno
 """
@@ -88,10 +89,13 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
         cuerpo = await request.body()
         if not verificar_firma(cuerpo, request.headers.get("x-hub-signature-256"), secreto_app):
             log.warning("webhook con firma inválida")
+            worker.errores_sistema.registrar("webhook", "firma inválida", 401)
             return Response(status_code=401)
         try:
             mensajes = parsear_webhook(json.loads(cuerpo))
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError) as e:
+            log.warning("webhook con un cuerpo que no se puede leer: %s", type(e).__name__)
+            worker.errores_sistema.registrar("webhook", f"cuerpo que no se puede leer: {type(e).__name__}", 400)
             return Response(status_code=400)
         if mensajes:
             try:
@@ -99,8 +103,9 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
                     for m in mensajes:
                         conn.execute("select * from app.encolar_mensaje(%s, %s, %s, %s, %s, %s, %s)",
                                      ("whatsapp", m.id_canal, m.telefono, m.tipo, m.texto, m.media_id, m.enviado_en))
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 log.exception("no se pudieron encolar los mensajes")
+                worker.errores_sistema.registrar("webhook", f"no se pudieron encolar los mensajes: {type(e).__name__}", 500)
                 return Response(status_code=500)
             aviso.set()
         return {"ok": True}
