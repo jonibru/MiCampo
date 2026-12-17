@@ -34,9 +34,25 @@ function mensajeLogin(error: { message?: string; code?: string }): string {
   return "No se pudo entrar. Revisá la señal y probá de nuevo.";
 }
 
+/**
+ * Quién tiene la sesión guardada en este aparato, aunque su token haya vencido. Se lee directo: supabase-js, si no
+ * puede renovar el token, dice "sin sesión" aunque la sesión siga guardada.
+ */
+function usuarioGuardado(clave: string): string | null {
+  try {
+    const guardada = JSON.parse(localStorage.getItem(clave) ?? "null") as { refresh_token?: unknown; user?: { id?: unknown } } | null;
+    return guardada && typeof guardada.refresh_token === "string" && typeof guardada.user?.id === "string" ? guardada.user.id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function autenticacionSupabase(url: string, clavePublica: string): Autenticacion {
+  // La misma clave que supabase-js usa por defecto (las sesiones ya abiertas siguen valiendo), dicha acá para poder
+  // leer la sesión guardada.
+  const claveGuardada = `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
   const supabase: SupabaseClient = createClient(url, clavePublica, {
-    auth: { persistSession: true, autoRefreshToken: true },
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: claveGuardada },
   });
   return {
     async token() {
@@ -44,8 +60,13 @@ export function autenticacionSupabase(url: string, clavePublica: string): Autent
       return data.session?.access_token ?? null;
     },
     async usuario() {
-      const { data } = await supabase.auth.getSession();
-      return data.session?.user.id ?? null;
+      const { data, error } = await supabase.auth.getSession();
+      if (data.session) return data.session.user.id;
+      // Al abrir el panel con el token vencido (el celular estuvo dormido más de una hora) y sin señal, la renovación
+      // falla por red pero la sesión sigue guardada: es de la persona. No se la manda a Entrar (decisión del 3/12);
+      // el primer pedido avisa la falta de conexión y, con señal, se renueva solo.
+      if (isAuthRetryableFetchError(error)) return usuarioGuardado(claveGuardada);
+      return null;
     },
     async renovar() {
       const { data, error } = await supabase.auth.refreshSession();
@@ -63,7 +84,11 @@ export function autenticacionSupabase(url: string, clavePublica: string): Autent
       await supabase.auth.signOut({ scope: "local" });
     },
     escuchar(alCambiar) {
-      const { data } = supabase.auth.onAuthStateChange((_evento, sesion) => alCambiar(sesion?.user.id ?? null));
+      const { data } = supabase.auth.onAuthStateChange((evento, sesion) => {
+        // El aviso inicial repite lo que ya dice usuario(), pero sin señal trae "sin sesión" aunque haya una guardada.
+        if (evento === "INITIAL_SESSION") return;
+        alCambiar(sesion?.user.id ?? null);
+      });
       return () => data.subscription.unsubscribe();
     },
   };
