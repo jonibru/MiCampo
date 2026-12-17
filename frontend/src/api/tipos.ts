@@ -157,7 +157,6 @@ export interface TipoLabor {
 }
 
 export interface Configuracion {
-  equipos_pulverizacion: Equipo[];
   cultivos: Cultivo[];
   tipos_labor: TipoLabor[];
 }

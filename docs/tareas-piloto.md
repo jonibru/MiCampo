@@ -124,14 +124,14 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 ### Panel
 - Seguir mejorando el frontend, con la skill `impeccable`. Las pantallas y los problemas están detallados en el plan de abajo (tareas F1 a F5), además de la pantalla de productos (punto 6 de arriba).
 
-**Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Reemplaza la barra de la decisión del 4/12; RF-43 ya está actualizado en el Google Doc. Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria.
+**Navegación (decidido el 15/12/2026, F2):** barra de abajo con **Inicio · Lotes · Historial · Más** y botón flotante **"+ Cargar"** más chico, en el mismo amarillo, que no se achica al bajar. Ofrece labor, lluvia, gasoil y desmonte, y compra cuando exista. En **Más** van Productos y stock, Valores de referencia, Campos y lotes, Equipos y la cuenta. Las pantallas de carga no marcan ninguna pestaña. Reemplaza la barra de la decisión del 4/12; RF-43 ya está actualizado en el Google Doc. Lotes, Equipos, Gasoil y Desmonte ya tienen su ruta, con una pantalla provisoria. **El 17/12 se sacó Equipos del panel** (ruta, opción en Más y pantalla provisoria): queda para después.
 
 **Pantallas que faltan, en orden:**
 1. ~~Gasoil y desmonte (F3)~~: **hecho el 15/12**, con lista, formulario y anulación, y aparecen en el Historial con un ícono por tipo de carga.
 2. ~~Lotes (F4)~~: **hecho el 15/12**: lista por campo y detalle de cada lote (RF-44) con sus cargas (`GET /api/lotes/{id}/historial`, B2). El detalle muestra además el gasto del ciclo (`GET /api/lotes/{id}/gasto`, B3), solo para quien ve costos.
 3. **Compras** (F5): pantalla y opción "Compra" en "+ Cargar" (RF-04, RF-43). Depende de B4.
 4. **Cuenta:** "Olvidé mi contraseña" en el login y en Más (RF-23, decisión del 3/12), y vincular el usuario de la nube con su cuenta de acceso.
-5. **Equipos:** los equipos propios de pulverización (`PUT /api/configuracion/equipos`); reemplaza a la provisoria.
+5. ~~Equipos~~: **sacado del panel el 17/12**, no es urgente. Los equipos propios de pulverización (`PUT /api/configuracion/equipos`) quedan para después; si antes hace falta algo de maquinaria, va primero el stock de repuestos (punto 10).
 6. **Personas:** invitar encargados, dar de baja un número y elegir qué ven los encargados (RF-23, RF-28).
 7. **Historial con filtros** por persona, tipo, fecha y lote (RF-38). Labores y Lluvias pasan a ser filtros del Historial en vez de listados aparte (crítica del 15/12, F6).
 8. **Tipo de cambio cargado a mano** (RF-21).

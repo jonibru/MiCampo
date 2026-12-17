@@ -22,7 +22,6 @@ const TRAZOS = {
   siembra: <><path d="M12 21v-8M5 21h14" /><path d="M12 13c0-4 3-6.5 7-6.5 0 4-3 6.5-7 6.5z" /><path d="M12 16c0-3-2.2-5-6-5 0 3 2.2 5 6 5z" /></>,
   /** Aplicación o fumigación: la barra del pulverizador con sus gotas. */
   pulverizacion: <><path d="M3 5h18M6 5v3M12 5v3M18 5v3" /><path d="M6 11c-1.1 1.7-1.5 2.4-1.5 3.1a1.5 1.5 0 0 0 3 0c0-.7-.4-1.4-1.5-3.1zM12 11c-1.1 1.7-1.5 2.4-1.5 3.1a1.5 1.5 0 0 0 3 0c0-.7-.4-1.4-1.5-3.1zM18 11c-1.1 1.7-1.5 2.4-1.5 3.1a1.5 1.5 0 0 0 3 0c0-.7-.4-1.4-1.5-3.1z" /><path d="M9 18.5v.5M15 18.5v.5" /></>,
-  equipo: <><circle cx="6" cy="17" r="3" /><path d="M9 17h6M3 14V9h9l2 5h5a2 2 0 0 1 2 2v1M18 14V7M15 7h6" /></>,
 } as const;
 
 export type NombreIcono = keyof typeof TRAZOS;

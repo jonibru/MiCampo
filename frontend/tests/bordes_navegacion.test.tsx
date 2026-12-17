@@ -1,5 +1,5 @@
 // Casos borde de la navegación del rediseño (RF-43): Cargar datos, barra de abajo, Más y permisos (RB-18).
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router-dom";
 import { describe, expect, it } from "vitest";
@@ -112,7 +112,7 @@ describe("barra de abajo: aria-current", () => {
   });
 
   it("una sola sección marcada en cada pantalla", async () => {
-    for (const ruta of ["/inicio", "/historial", "/mas", "/lotes", "/equipos", "/productos", "/labores", "/lluvias", "/campos", "/valores"]) {
+    for (const ruta of ["/inicio", "/historial", "/mas", "/lotes", "/productos", "/labores", "/lluvias", "/campos", "/valores"]) {
       const { unmount } = abrir("dueno", ruta);
       await screen.findByRole("navigation", { name: "Secciones" });
       expect(barra().getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page")).toHaveLength(1);
@@ -122,12 +122,18 @@ describe("barra de abajo: aria-current", () => {
 });
 
 describe("permisos (RB-18)", () => {
-  it("el encargado ve en Más Productos (solo el stock), Compras, Valores, Campos y Equipos, sin gestión nueva ni importes", async () => {
+  it("el encargado ve en Más Productos (solo el stock), Compras, Valores y Campos, sin gestión nueva ni importes", async () => {
     abrir("encargado", "/mas");
     await screen.findByText("Pedro Gómez");
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion")).map((l) => l.getAttribute("href"));
-    expect(opciones).toEqual(["/productos", "/compras", "/valores", "/campos", "/equipos"]);
+    expect(opciones).toEqual(["/productos", "/compras", "/valores", "/campos"]);
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
+  });
+
+  it("Equipos queda para después (decisión del 17/12): /equipos no es una pantalla y lleva a Inicio", async () => {
+    abrir("dueno", "/equipos");
+    await waitFor(() => expect(barra().getByRole("link", { name: "Inicio" })).toHaveAttribute("aria-current", "page"));
+    expect(screen.queryByRole("heading", { name: "Equipos" })).not.toBeInTheDocument();
   });
 
   it("el encargado sigue viendo Valores sin poder cambiarlos", async () => {

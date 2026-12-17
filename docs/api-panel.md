@@ -161,10 +161,12 @@ Lo que el panel necesita para armar los formularios. Se pide al entrar y se guar
 }
 ```
 
-- `equipos_pulverizacion`: los equipos propios (`establecimiento.equipos_pulverizacion`; por defecto, mosquito). RN-11.
+- `equipos_pulverizacion`: los equipos propios (`establecimiento.equipos_pulverizacion`; por defecto, mosquito). RN-11. El panel no lo usa desde el 17/12 (Equipos queda para después).
 - `tipos_labor` y `cultivos`: tablas globales `tipo_labor` y `cultivo`, en el orden en que se cargaron.
 
-### `PUT /api/configuracion/equipos` · propuesto
+### `PUT /api/configuracion/equipos` · postergado (17/12)
+
+No se implementa por ahora: Equipos salió del panel y queda para después. Lo que sigue es la propuesta, para cuando se retome.
 
 Solo el dueño (403 `sin_permiso` "Solo el dueño puede cambiar los equipos propios."). Cuerpo `{ "equipos": ["mosquito", "dron"] }`, cualquier subconjunto de `mosquito`, `dron`, `avion` (vacío = todas las pulverizaciones son contratadas). Respuesta 200 con el `GET /api/configuracion` actualizado. Error 422: "Ese equipo no existe." (campo `equipos`).
 
