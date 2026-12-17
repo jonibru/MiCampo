@@ -2,9 +2,10 @@ import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useLabores } from "../api/labores";
 import { useAnularCombustible, useCombustible } from "../api/combustible";
+import { useAnularCompra, useCompras } from "../api/compras";
 import { useAnularDesmonte, useDesmontes } from "../api/desmontes";
 import { useLluvias } from "../api/lluvias";
-import type { Combustible, Desmonte, Labor, Lluvia } from "../api/tipos";
+import type { Combustible, Compra, Desmonte, Labor, Lluvia } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
@@ -12,6 +13,7 @@ import { Icono, type NombreIcono } from "../ui/iconos";
 import { useOrigen } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, momento, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
+import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
 import { costoDe, ha } from "./Desmontes";
 import { litros, precioDe } from "./Gasoil";
 import { ETIQUETA_UNIDAD } from "./labores/Insumos";
@@ -26,9 +28,10 @@ type Carga =
   | (Base & { tipo: "labor"; labor: Labor })
   | (Base & { tipo: "lluvia"; lluvia: Lluvia })
   | (Base & { tipo: "gasoil"; gasoil: Combustible })
-  | (Base & { tipo: "desmonte"; desmonte: Desmonte });
+  | (Base & { tipo: "desmonte"; desmonte: Desmonte })
+  | (Base & { tipo: "compra"; compra: Compra });
 
-/** Cada tipo de carga con su ícono, para reconocerlo de un vistazo: siembra, aplicación, otra labor, gasoil, lluvia y desmonte. */
+/** Cada tipo de carga con su ícono, para reconocerlo de un vistazo: siembra, aplicación, otra labor, gasoil, lluvia, desmonte y compra. */
 function iconoDeLabor(codigo: string): NombreIcono {
   if (codigo === "siembra") return "siembra";
   if (codigo.startsWith("pulverizacion") || codigo === "fertilizacion") return "pulverizacion";
@@ -45,11 +48,12 @@ export function Historial() {
   const [calendario, setCalendario] = useState(false);
   const gasoil = useCombustible(desde, hoyAr);
   const desmontes = useDesmontes(desde, hoyAr);
+  const compras = useCompras(desde, hoyAr);
   // Lo último que se anuló desde acá: la fila desaparece de la lista y sin este aviso no se sabe si se anuló.
   const [anulada, setAnulada] = useState<string | null>(null);
   const idCalendario = useId();
 
-  const consultas = [labores, lluvias, gasoil, desmontes];
+  const consultas = [labores, lluvias, gasoil, desmontes, compras];
   const cargando = consultas.some((c) => c.isPending);
   const fallo = consultas.find((c) => c.isError) ?? null;
 
@@ -59,6 +63,7 @@ export function Historial() {
     ...(lluvias.data?.lluvias ?? []).map((l): Carga => ({ tipo: "lluvia", fecha: l.fecha, creado_en: l.creado_en, lluvia: l })),
     ...(gasoil.data?.cargas ?? []).map((c): Carga => ({ tipo: "gasoil", fecha: c.fecha, creado_en: c.creado_en, gasoil: c })),
     ...(desmontes.data?.desmontes ?? []).map((d): Carga => ({ tipo: "desmonte", fecha: d.fecha, creado_en: d.creado_en, desmonte: d })),
+    ...(compras.data?.compras ?? []).map((c): Carga => ({ tipo: "compra", fecha: c.fecha, creado_en: c.creado_en, compra: c })),
   ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en));
 
   const dias = new Map<string, Carga[]>();
@@ -93,6 +98,7 @@ export function Historial() {
                     case "labor": return <ItemLabor key={`l-${c.labor.id}`} labor={c.labor} />;
                     case "lluvia": return <ItemLluvia key={`ll-${c.lluvia.id}`} lluvia={c.lluvia} alAnular={() => setAnulada(`Listo: anulaste los ${formatearMm(c.lluvia.mm)} mm del ${fechaCorta(c.lluvia.fecha)}.`)} />;
                     case "gasoil": return <ItemGasoil key={`g-${c.gasoil.id}`} gasoil={c.gasoil} alAnular={() => setAnulada(`Listo: anulaste los ${litros(c.gasoil.litros)} de gasoil del ${fechaCorta(c.gasoil.fecha)}.`)} />;
+                    case "compra": return <ItemCompra key={`c-${c.compra.id}`} compra={c.compra} alAnular={() => setAnulada(`Listo: anulaste la compra del ${fechaCorta(c.compra.fecha)}. El stock vuelve a lo de antes.`)} />;
                     case "desmonte": return <ItemDesmonte key={`d-${c.desmonte.id}`} desmonte={c.desmonte} alAnular={() => setAnulada(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
                   }
                 })}
@@ -263,6 +269,47 @@ export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; al
       {anulando && (
         <DialogoAnularCarga titulo={`¿Anular el desmonte de ${ha(d.ha)} en ${d.lote.nombre}?`} id={d.id} anulacion={anulacion}
           detalle="Las ha vuelven a ser de monte." alCerrar={() => setAnulando(false)} alAnular={alAnular} />
+      )}
+    </Ampliable>
+  );
+}
+
+function ItemCompra({ compra: c, alAnular }: { compra: Compra; alAnular: () => void }) {
+  const [anulando, setAnulando] = useState(false);
+  const anulacion = useAnularCompra();
+  const origen = useOrigen();
+  const yo = useYo();
+  // El backend no manda importes a quien no ve costos (RB-18); además se ocultan acá por si llegaran.
+  const verCostos = !!yo.data && puedeVerCostos(yo.data);
+  const total = verCostos ? costoDeCompra(c) : null;
+  const resumen = resumenDe(c);
+  return (
+    <Ampliable icono="compra" titulo={`Compra · ${resumen}`} resumen={c.proveedor ?? undefined} etiqueta={`Compra, ${resumen}`}>
+      <table className="tabla-datos">
+        <tbody>
+          {c.items.map((i, n) => (
+            <tr key={`${i.producto.id ?? "nuevo"}-${n}`}>
+              <th scope="row">{i.producto.nombre}</th>
+              <td>
+                {formatearSinCeros(i.cantidad)} {ETIQUETA_UNIDAD[i.producto.unidad]}
+                {verCostos && c.moneda && i.precio_unitario && ` · ${formatearImporte(i.precio_unitario, c.moneda)} por ${POR_UNIDAD[i.producto.unidad]}`}
+              </td>
+            </tr>
+          ))}
+          {c.proveedor && <tr><th scope="row">Proveedor</th><td>{c.proveedor}</td></tr>}
+          {total && <tr><th scope="row">Total</th><td>{total}</td></tr>}
+          <tr><th scope="row">Cargó</th><td>{quien(c)}</td></tr>
+          <tr><th scope="row">Cuándo</th><td>{momento(c.creado_en)}</td></tr>
+        </tbody>
+      </table>
+      <div className="botones" style={{ marginTop: "0.75rem" }}>
+        <Link className="boton boton--chico" to="/compras" state={origen()}>Ver las compras</Link>
+        {c.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta compra</button>}
+      </div>
+      {anulando && (
+        <DialogoAnularCarga titulo={`¿Anular la compra del ${fechaCorta(c.fecha)}?`} id={c.id} anulacion={anulacion}
+          detalle="El stock vuelve a lo de antes y el precio de referencia, al anterior. Los productos que se agregaron con la compra quedan."
+          alCerrar={() => setAnulando(false)} alAnular={alAnular} />
       )}
     </Ampliable>
   );
