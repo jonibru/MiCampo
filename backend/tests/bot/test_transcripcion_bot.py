@@ -73,7 +73,7 @@ def test_rb04_un_audio_se_transcribe_y_sigue_como_un_texto(pool, canal, modelo, 
     worker, transcriptor, almacen = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
     m = enviar(est["tel"], tipo="audio", media_id="m1")
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo?"   # RB-25: "ayer" del audio
+    assert canal.ultimo().texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."   # RB-25: "ayer" del audio
     assert bajados == ["m1"]                                    # se baja una sola vez para guardar y transcribir
     assert len(almacen.guardados) == 1
     estado, transcripcion, guardado, version, costo = fila(admin, m)
@@ -151,7 +151,7 @@ def test_un_audio_en_espera_no_se_transcribe_dos_veces(pool, canal, modelo, relo
     reloj.avanzar(minutes=1)
     enviar(est["tel"], "Sí", enviado_en=reloj())
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 5 mm el jueves 3/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 5 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
     assert [media.decode() for media, _, _ in transcriptor.llamadas] == ["audio-a1", "audio-a2"]
 
 
@@ -197,7 +197,7 @@ def test_un_audio_de_hasta_3_minutos_se_transcribe(pool, canal, modelo, reloj, a
     transcriptor.transcribir = lambda audio, tipo, claves=None: (
         "ayer llovieron 23 mm", Uso("elevenlabs", "falso-stt", 0, 0, Decimal("0"), 7))
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
 
 
 def test_un_audio_demasiado_pesado_no_se_baja_y_se_avisa(pool, canal, modelo, reloj, admin, enviar, est):

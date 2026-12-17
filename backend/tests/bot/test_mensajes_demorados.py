@@ -33,7 +33,7 @@ def test_justo_dentro_de_los_30_minutos_se_procesa_normal(worker, canal, admin, 
     m = enviar(est["tel"], "llovieron 30 mm hoy", enviado_en=reloj() - timedelta(minutes=29))
     worker.procesar_todo()
     assert fila(admin, m)[0] == "esperando_confirmacion"
-    assert "¿La cargo?" in canal.ultimo().texto
+    assert "¿La cargo? Si algo está mal, decime qué cambia." in canal.ultimo().texto
 
 
 def test_un_si_demorado_no_confirma_la_carga(worker, canal, admin, enviar, est, reloj):

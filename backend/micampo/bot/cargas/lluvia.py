@@ -12,6 +12,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.bot.cargas import Revision
+from micampo.bot.textos import LA_CARGO
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones.lluvias import anular_lluvia, avisos_lluvia, cargar_lluvia, normalizar_mm, validar_lluvia
@@ -90,7 +91,7 @@ class Lluvia:
         return f"{revision.error} {texto}" if revision.error else texto
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
-        lineas = [f"Lluvia: {self.resumen(datos)}."] + revision.avisos + ["¿La cargo?"]
+        lineas = [f"Lluvia: {self.resumen(datos)}."] + revision.avisos + [LA_CARGO]
         return "\n".join(lineas)
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:

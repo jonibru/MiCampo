@@ -97,7 +97,7 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
         "Ciclo: en preparación, sin cultivo.\n"
         "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
         "Ojo: el stock de Glifosato 48% queda en -100 l.\n"
-        "¿La cargo?")
+        "¿La cargo? Si algo está mal, decime qué cambia.")
     assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
     assert labores(admin, est) == [] and stock(admin, est["glifo"]) == 0
 
@@ -379,7 +379,7 @@ def test_costo_contratado_dicho_se_repite_tambien_al_encargado(worker, canal, ad
                                             costo={"importe": 20, "por": "ha", "moneda": "USD"})
     r = conversar(worker, canal, enviar, est["tel_encargado"], texto)
     assert r.texto == ("Labor: Disco en Lote 1, 40 ha, el jueves 3/12/2026.\nContratada: US$ 20 por ha.\n"
-                       "Ciclo: en preparación, sin cultivo.\n¿La cargo?")
+                       "Ciclo: en preparación, sin cultivo.\n¿La cargo? Si algo está mal, decime qué cambia.")
 
 
 def test_hu20_rb23_labor_en_un_ciclo_cerrado(worker, canal, admin, pool, enviar, est, modelo):
@@ -522,7 +522,7 @@ def test_carpida_sin_temporales_ni_referencia_no_pregunta(worker, canal, admin, 
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="carpida", ha=20)
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
     assert r.texto.endswith("No hay precio de referencia para Carpida manual: la labor queda con costo incompleto "
-                            "hasta que se cargue.\n¿La cargo?")
+                            "hasta que se cargue.\n¿La cargo? Si algo está mal, decime qué cambia.")
 
 
 def test_carpida_con_costo_dicho_no_pide_contratada(worker, canal, admin, pool, enviar, est, modelo):
