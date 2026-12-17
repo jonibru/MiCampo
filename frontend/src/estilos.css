@@ -117,6 +117,9 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   display: inline-flex; align-items: center; gap: 0.25rem; min-height: var(--toque); margin-bottom: 0.25rem;
   color: var(--sobre-fondo); font-weight: 700; font-size: var(--letra-chica); text-decoration: none;
 }
+/* Título de Inicio: el nombre del establecimiento grande y "HOY" como un sello amarillo, más chico */
+.inicio__establecimiento { font-size: 2.25rem; letter-spacing: -0.02em; }
+.inicio__hoy { font-size: 1.125rem; margin-left: 0.2em; color: var(--amarillo); letter-spacing: 0.22em; white-space: nowrap; }
 .titulo-seccion { color: var(--sobre-fondo); font-size: var(--letra-grande); font-weight: 800; margin: 1.75rem 0.25rem 0.75rem; }
 
 /* Hoja blanca: el contenido de cada pantalla va sobre una o varias */
