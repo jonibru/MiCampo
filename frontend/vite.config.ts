@@ -50,7 +50,7 @@ export default defineConfig(({ mode }) => {
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["icono.svg"],
+      includeAssets: ["favicon-48.png", "apple-touch-icon.png"],
       manifest: {
         name: "Mi Campo",
         short_name: "Mi Campo",
@@ -60,7 +60,12 @@ export default defineConfig(({ mode }) => {
         display: "standalone",
         background_color: "#3a7a4c",
         theme_color: "#3a7a4c",
-        icons: [{ src: "icono.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" }],
+        // MiC: el logo cuadrado. "maskable" lleva margen para que Android lo recorte en círculo sin cortar las letras.
+        icons: [
+          { src: "icono-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "icono-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "icono-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
       },
       workbox: {
         // RNF-20: red primero. Con internet siempre baja la versión nueva; lo guardado solo se usa sin conexión.

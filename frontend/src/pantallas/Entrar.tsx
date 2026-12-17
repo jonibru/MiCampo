@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ErrorLogin } from "../auth/autenticacion";
 import { useSesion } from "../sesion";
 import { Aviso } from "../ui/comunes";
+import logo from "../ui/logo-mi-campo.png";
 
 export function Entrar() {
   const { auth } = useSesion();
@@ -28,7 +29,7 @@ export function Entrar() {
 
   return (
     <main className="centrado">
-      <div className="marca">Mi <span>Campo</span></div>
+      <h1 className="marca"><img src={logo} alt="Mi Campo" /></h1>
       <form className="hoja" onSubmit={enviar} noValidate>
         {error && <Aviso tipo="error">{error}</Aviso>}
         <div className="campo">
