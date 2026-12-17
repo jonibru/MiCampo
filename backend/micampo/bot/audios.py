@@ -27,7 +27,11 @@ EXTENSIONES = {"audio/ogg": "ogg", "audio/opus": "opus", "audio/mpeg": "mp3", "a
 
 
 class ErrorAlmacen(Exception):
-    """Storage o Auth no aceptaron el pedido."""
+    """Storage o Auth no aceptaron el pedido. Sin el cuerpo de la respuesta; `estado` es el HTTP, si lo hubo."""
+
+    def __init__(self, detalle: str, estado: int | None = None):
+        super().__init__(detalle)
+        self.estado = estado
 
 
 class Almacen(Protocol):
@@ -83,7 +87,7 @@ class AlmacenSupabase:
             json.dumps({"email": self._email, "password": self._password}).encode(),
             {"Content-Type": "application/json"})
         if estado != 200:
-            raise ErrorAlmacen(f"no se pudo entrar como usuario técnico de audios (HTTP {estado})")
+            raise ErrorAlmacen(f"no se pudo entrar como usuario técnico de audios (HTTP {estado})", estado)
         datos = json.loads(cuerpo)
         self._token = datos["access_token"]
         # Un minuto de margen para que no venza en medio de un pedido.
@@ -119,12 +123,12 @@ class AlmacenSupabase:
         if estado in (400, 409) and b"exists" in respuesta.lower():
             log.info("el audio %s ya estaba guardado", ruta)        # reintento del mismo mensaje (RB-02)
             return
-        raise ErrorAlmacen(f"Storage no guardó el audio (HTTP {estado}): {respuesta[:200].decode(errors='replace')}")
+        raise ErrorAlmacen(f"Storage no guardó el audio (HTTP {estado})", estado)
 
     def url_temporal(self, ruta: str, segundos: int = 600) -> str:
         estado, respuesta = self._con_sesion("POST", f"/storage/v1/object/sign/{self._objeto(ruta)}",
                                              json.dumps({"expiresIn": segundos}).encode(),
                                              {"Content-Type": "application/json"})
         if estado != 200:
-            raise ErrorAlmacen(f"Storage no dio el enlace temporal (HTTP {estado})")
+            raise ErrorAlmacen(f"Storage no dio el enlace temporal (HTTP {estado})", estado)
         return f"{self._url}/storage/v1{json.loads(respuesta)['signedURL']}"

@@ -86,7 +86,7 @@ def test_si_no_se_puede_guardar_queda_anotado_y_la_persona_recibe_respuesta(pool
     assert mensaje(admin, m) == ("rechazado", None)
     assert pasos(admin, m) == ["recibido", "error", "respuesta"]
     detalle = admin.execute("select detalle from evento_bot where mensaje_id = %s and paso = 'error'", (m,)).fetchone()[0]
-    assert "Storage caído" in detalle["audio"]
+    assert detalle == {"servicio": "almacen", "estado": None, "mensaje": "ErrorAlmacen: Storage caído"}
     assert canal.ultimo().texto == textos.AUDIO_NO_DISPONIBLE
 
 
