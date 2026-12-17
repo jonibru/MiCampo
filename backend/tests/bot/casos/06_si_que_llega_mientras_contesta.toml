@@ -1,0 +1,22 @@
+nombre = "Un Sí que llega mientras el bot contesta otro mensaje no queda esperando sin respuesta"
+origen = "Conversación del 17/12/2026 14:29, ESTANCIA VICTORIA (el Sí de las 14:29:08 se respondió a las 14:47)"
+causa = "flujo"
+estado = "falla_conocida"
+nota = "Al volver a preguntar se renueva la hora de la pregunta y el Sí, mandado antes, queda en espera sin aviso"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Compramos 200 litros de cipermetrina a 3 dólares el litro en la Angelotti."
+contiene = ["200 l", "¿La cargo?"]
+
+[[turnos]]
+persona = ["Te quedó otra consulta pendiente en el medio.", "Sí"]
+contiene = ["Listo, cargué la compra"]
+
+[resultado]
+cargadas = { compra = 1 }
+productos_creados = []

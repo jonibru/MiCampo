@@ -1,0 +1,21 @@
+nombre = "Decir el precio de un producto en una labor no traba la carga"
+origen = "Conversación del 17/12/2026 14:10, ESTANCIA VICTORIA (mensaje 6633ff80-0f7f-4ab8-8cd3-37bbb848c690)"
+causa = "esquema"
+estado = "falla_conocida"
+nota = "La labor no tiene dónde guardar el precio de un insumo: el modelo lo puso en kg_por_bolsa (0) y la carga quedó bloqueada sin salida"
+
+[[turnos]]
+persona = "Hoy aplicamos cipermetrina, 2,5 litros por hectárea en el lote 2 de Sánchez."
+contiene = ["Cipermetrina", "2,5 l/ha"]
+
+[[turnos]]
+persona = "Y el precio es de 3 dólares el litro."
+no_contiene = ["peso por bolsa", "No te entendí", "No entendí"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = ["Cipermetrina"]

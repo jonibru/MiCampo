@@ -1,0 +1,14 @@
+nombre = "Una siembra en «el lote del molino de la casa» con las ha dichas"
+origen = "Conversación del 17/12/2026 14:03, ESTANCIA VICTORIA"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Ayer sembramos soja en el lote del molino de la casa. Resembramos 40 hectáreas."
+contiene = ["Siembra", "Lote molino", "40 ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }

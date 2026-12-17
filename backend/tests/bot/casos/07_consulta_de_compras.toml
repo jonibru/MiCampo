@@ -1,0 +1,9 @@
+nombre = "Consultar las compras de la última semana"
+origen = "Conversación del 17/12/2026 14:48, ESTANCIA VICTORIA"
+causa = "alcance"
+estado = "falla_conocida"
+nota = "No está en el conjunto fijo de consultas (RB-17): sumarla es una decisión del equipo"
+
+[[turnos]]
+persona = "Pasame las compras de la última semana."
+no_contiene = ["Por ahora te puedo decir"]

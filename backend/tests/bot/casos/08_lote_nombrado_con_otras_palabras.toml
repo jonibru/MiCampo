@@ -1,0 +1,8 @@
+nombre = "«El lote del molino de la casa» es el Lote molino del Campo Casa"
+origen = "Consulta de costos del 15/12/2026 (guía del bot, repreguntas #1)"
+causa = "regla"
+
+[[turnos]]
+persona = "¿Cuánto se va gastando en el lote del molino de la casa?"
+contiene = ["Lote molino"]
+no_contiene = ["No encontré"]

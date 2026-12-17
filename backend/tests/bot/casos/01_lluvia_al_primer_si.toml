@@ -1,0 +1,15 @@
+nombre = "Una lluvia sale con el primer Sí"
+origen = "Base: la carga más simple; tiene que andar siempre"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Anoche cayeron 23 milímetros."
+contiene = ["Lluvia: 23 mm", "¿La cargo?"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la lluvia"]
+
+[resultado]
+cargadas = { lluvia = 1 }
+productos_creados = []
