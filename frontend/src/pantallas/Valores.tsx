@@ -9,10 +9,9 @@ import { fechaCorta } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 import { useVolver } from "../ui/volver";
 
-// Valores de referencia (RF-37, RN-29): lo que se usa solo al costear; los servicios van en US$ por ha. El pago por día
-// de los temporales se sacó del panel (16/12/2026): se estudia trabajar solo con la carpida manual y su costo, sin
-// modelar a los temporales (docs/tareas-piloto.md). Los ve cualquiera; los cambia el dueño, y un cambio crea un valor nuevo que rige
-// desde hoy (no se pisa el anterior).
+// Valores de referencia (RF-37, RN-29): lo que se usa solo al costear; los servicios van en US$ por ha, la carpida manual
+// incluida (sin pago por día de temporales, decisión del 17/12/2026). Los ve cualquiera; los cambia el dueño, y un
+// cambio crea un valor nuevo que rige desde hoy (no se pisa el anterior).
 
 interface Fila {
   clave: string;

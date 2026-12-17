@@ -84,17 +84,6 @@ describe("bordes del formulario (panel)", () => {
     expect(estadoSimulada().labores).toHaveLength(2);
   });
 
-  it("temporales: personas decimales o cero se rechazan en el panel", async () => {
-    const { usuario } = await abrirFormulario();
-    await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
-    await usuario.click(screen.getByRole("button", { name: "Temporales" }));
-    await usuario.type(screen.getByLabelText("Personas"), "2,5");
-    await usuario.type(screen.getByLabelText("Días"), "1");
-    await guardar(usuario);
-    expect(await screen.findByText("Escribí cuántas personas, por ejemplo 3.")).toBeInTheDocument();
-    expect(estadoSimulada().labores).toHaveLength(2);
-  });
-
   it("cambiar de Siembra a otra labor con una semilla ya agregada: el backend la rechaza y no se guarda nada (RN-36)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Siembra");
@@ -109,10 +98,10 @@ describe("bordes del formulario (panel)", () => {
   });
 
   // Decidido el 4/12/2026: el encargado carga importes aunque no los vea (HU-08: "puedo cargar todo").
-  it("encargado sin costos: el formulario sí le ofrece cargar 'Costo dicho' (cargar sí, ver no)", async () => {
+  it("encargado sin costos: el formulario sí le ofrece cargar el costo de la carpida (cargar sí, ver no)", async () => {
     const { usuario } = await abrirFormulario("encargado");
     await llenar(usuario, "La Loma · Lote 1", "Carpida manual");
-    expect(screen.getByRole("button", { name: "Un costo" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Cuánto costó/)).toBeInTheDocument();
   });
 });
 

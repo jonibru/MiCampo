@@ -3,7 +3,7 @@ import { useCampos, useConfiguracion } from "../../api/campos";
 import { ErrorApi, nuevaClave } from "../../api/cliente";
 import { useCargarLabor, useCerrarLote, useRevisarLabor } from "../../api/labores";
 import type {
-  CostoRealCarga, DatosLabor, Equipo, InsumoCarga, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor, Temporales, UnidadInsumo,
+  CostoRealCarga, DatosLabor, Equipo, InsumoCarga, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor, UnidadInsumo,
 } from "../../api/tipos";
 import { surcoDe } from "../../ui/surco";
 import { Aviso, useIrAlError, useUnaVez } from "../../ui/comunes";
@@ -17,7 +17,6 @@ import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
 // (RN-35). Toda carga se revisa antes de guardar, con los mismos avisos que el bot: siempre se ve el resumen, con
 // "Guardar labor" (o "Guardar igual" si hay avisos) y "Corregir". Nunca se pide tipo de cambio.
 
-type Costeo = "ninguno" | "temporales" | "costo" | "propio";
 type Errores = Record<string, string>;
 
 interface InsumoForm {
@@ -29,8 +28,7 @@ interface InsumoForm {
 }
 
 // Campos del backend que el formulario muestra junto a su dato (los de insumos van en cada insumo).
-const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "descripcion", "ha", "costo_real.importe",
-  "temporales.personas", "temporales.dias", "temporales.pago_dia", "temporales.moneda"]);
+const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "descripcion", "ha", "costo_real.importe"]);
 
 const EQUIPOS: { valor: Equipo; texto: string }[] = [
   { valor: "mosquito", texto: "Mosquito" }, { valor: "dron", texto: "Dron" }, { valor: "avion", texto: "Avión" },
@@ -67,13 +65,9 @@ export function FormLabor({ alGuardar }: Props) {
   const [cultivoElegido, setCultivoElegido] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [contratado, setContratado] = useState(false);
-  const [costeo, setCosteo] = useState<Costeo>("ninguno");
   const [importe, setImporte] = useState("");
   const [por, setPor] = useState<"ha" | "total">("ha");
   const [moneda, setMoneda] = useState<"USD" | "ARS">("USD");
-  const [personas, setPersonas] = useState("");
-  const [dias, setDias] = useState("");
-  const [pago, setPago] = useState("");
   const [insumos, setInsumos] = useState<InsumoForm[]>([]);
   const [agregando, setAgregando] = useState(false);
   const siguiente = useRef(1);
@@ -83,7 +77,7 @@ export function FormLabor({ alGuardar }: Props) {
   const [revision, setRevision] = useState<{ firma: string; datos: DatosLabor; r: RevisionLabor } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
   useMarcarCarga("labor", !!(loteId || fechaElegida || grupo || haEscrita || cultivoElegido || descripcion || contratado
-    || importe || personas || dias || pago || insumos.length > 0));
+    || importe || insumos.length > 0));
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
   const lote = lotes.find((x) => x.lote.id === loteId)?.lote;
@@ -92,7 +86,10 @@ export function FormLabor({ alGuardar }: Props) {
   const codigo = esPulverizacion ? `pulverizacion_${equipo}` : grupo;
   const tipo = tipos.find((t) => t.codigo === codigo);
   const esSiembra = codigo === "siembra";
-  const temporalesTipo = tipo?.costeo === "temporales";
+  // La carpida manual y "otra" se costean con lo que cuesta, sin "contraté el servicio" (17/12/2026): la carpida, si no
+  // se dice, con su precio por ha de referencia; "otra", sin valor de referencia.
+  const costoDicho = tipo?.costeo === "costo_dicho";
+  const sinContratar = costoDicho || codigo === "carpida";
 
   const haDefecto = lote ? formatearSinCeros(lote.ciclo?.ha_limpias ?? lote.ha_limpias) : "";
   const ha = haEscrita ?? haDefecto;
@@ -104,7 +101,7 @@ export function FormLabor({ alGuardar }: Props) {
   const antesDe = opcionesTipo.findIndex((o) => o.valor === "fertilizacion");
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
-  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, costeo, importe, por, moneda, personas, dias, pago, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
+  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, importe, por, moneda, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
   useIrAlError(errores);
@@ -123,27 +120,12 @@ export function FormLabor({ alGuardar }: Props) {
     if (codigo === "otra" && !descripcion.trim()) e.descripcion = "Contá qué se hizo.";
 
     let costoReal: CostoRealCarga | null = null;
-    let temporales: Temporales | null = null;
-    const quiereCosto = (temporalesTipo && costeo === "costo") || (!temporalesTipo && contratado && importe.trim() !== "");
+    const quiereCosto = importe.trim() !== "" && (sinContratar || contratado);
     if (quiereCosto) {
       const i = numero(importe, "Escribí el importe, por ejemplo 12 o 12,5.");
       if ("error" in i) e["costo_real.importe"] = i.error;
       // En pesos, la base usa el tipo de cambio actual: no se pide (RN-01, RN-16).
       else costoReal = { importe: i.ok, por, moneda };
-    }
-    if (temporalesTipo && costeo === "temporales") {
-      const p = Number(personas.trim());
-      if (!/^\d+$/.test(personas.trim()) || p <= 0) e["temporales.personas"] = "Escribí cuántas personas, por ejemplo 3.";
-      const d = numero(dias, "Escribí los días, por ejemplo 2 o 1,5.");
-      if ("error" in d) e["temporales.dias"] = d.error;
-      // Pago por día y por persona, opcional: si falta, el de referencia a la fecha de la labor (RF-27).
-      let pN: string | null = null;
-      if (pago.trim()) {
-        const x = numero(pago, "Escribí el pago por día de cada persona, por ejemplo 30000.");
-        if ("error" in x) e["temporales.pago_dia"] = x.error;
-        else pN = x.ok;
-      }
-      if (!e["temporales.personas"] && !("error" in d)) temporales = { personas: p, dias: d.ok, pago_dia: pN, moneda: "ARS" }; // solo en pesos (decisión del 4/12/2026)
     }
 
     const lista: InsumoCarga[] = [];
@@ -162,8 +144,7 @@ export function FormLabor({ alGuardar }: Props) {
     return {
       datos: {
         lote_id: loteId, fecha, tipo: codigo, ha: haN, cultivo_id: esSiembra ? cultivoId : null,
-        descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !temporalesTipo && contratado, costo_real: costoReal,
-        personal_propio: temporalesTipo && costeo === "propio", temporales, insumos: lista,
+        descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !sinContratar && contratado, costo_real: costoReal, insumos: lista,
       },
     };
   }
@@ -246,19 +227,9 @@ export function FormLabor({ alGuardar }: Props) {
   const admiteProducto = (p: ResultadoProducto) => p.categoria !== "semilla" || (esSiembra && (!cultivoId || p.cultivo?.id === cultivoId));
 
   const haLimpias = lote ? formatearSinCeros(lote.ciclo?.ha_limpias ?? lote.ha_limpias) : null;
-  // Solo para mostrar mientras se escribe; el costo lo calcula la base (RN-17).
-  const totalTemporales = (() => {
-    const p = normalizarNumero(personas), d = normalizarNumero(dias), g = normalizarNumero(pago);
-    if (!p || !d) return null;
-    if (!pago.trim()) return "Se usa el pago por día de referencia.";
-    const t = g && multiplicarTextos([p, d, g], 2);
-    return t ? `Total: $ ${formatearSinCeros(t)}` : null;
-  })();
-
   if (revisionVigente) {
     const r = revisionVigente.r;
     const d = revisionVigente.datos;
-    const t = d.temporales;
     return (
       <section className="hoja" aria-label="Revisá antes de guardar">
         <h2>Revisá antes de guardar</h2>
@@ -277,10 +248,6 @@ export function FormLabor({ alGuardar }: Props) {
         {d.costo_real && (
           <p>{d.contratado ? "Servicio" : "Costo"}: {d.costo_real.moneda === "ARS" ? "$" : "US$"} {formatearSinCeros(d.costo_real.importe)} {d.costo_real.por === "ha" ? "por ha" : "en total"}</p>
         )}
-        {t && (
-          <p>Temporales: {t.personas} {t.personas === 1 ? "persona" : "personas"}, {formatearSinCeros(t.dias)} {Number(t.dias) === 1 ? "día" : "días"}{t.pago_dia ? `, $ ${formatearSinCeros(t.pago_dia)} por día` : ", con el pago por día de referencia"}</p>
-        )}
-        {d.personal_propio && <p>Hecha por personal propio.</p>}
         {r.avisos.length > 0 && <Aviso tipo="atencion"><ul>{r.avisos.map((a) => <li key={a}>{a}</li>)}</ul></Aviso>}
         <div className="botones">
           <button type="button" className="boton" onClick={() => setRevision(null)} disabled={ocupado}>Corregir</button>
@@ -437,7 +404,7 @@ export function FormLabor({ alGuardar }: Props) {
         )}
       </section>
 
-      {tipo && !temporalesTipo && (
+      {tipo && !sinContratar && (
         <section className="hoja seccion hoja--paso" aria-label="Servicio">
           <h2 className="seccion__titulo paso">Servicio</h2>
           <label className="opciones" style={{ alignItems: "center", fontWeight: 600 }}>
@@ -453,30 +420,15 @@ export function FormLabor({ alGuardar }: Props) {
         </section>
       )}
 
-      {tipo && temporalesTipo && (
-        <fieldset className="hoja seccion hoja--paso">
-          <legend className="seccion__titulo paso">¿Cómo se costea?</legend>
-          <div className="opciones">
-            {([["temporales", "Temporales"], ["costo", "Un costo"], ["propio", "Personal propio"]] as [Costeo, string][]).map(([v, t]) => (
-              <button key={v} type="button" className={`boton boton--chico${costeo === v ? " boton--elegido" : ""}`} aria-pressed={costeo === v}
-                onClick={() => setCosteo(costeo === v ? "ninguno" : v)}>{t}</button>
-            ))}
-          </div>
-          {costeo === "temporales" && (
-            <div style={{ marginTop: "var(--espacio)" }}>
-              <Num id="temp-personas" etiqueta="Personas" valor={personas} poner={setPersonas} error={errores["temporales.personas"]} />
-              <Num id="temp-dias" etiqueta="Días" valor={dias} poner={setDias} error={errores["temporales.dias"]} />
-              <Num id="temp-pago" etiqueta="Pago por día y persona ($)" valor={pago} poner={setPago} error={errores["temporales.pago_dia"] ?? errores["temporales.moneda"]} ayuda="Opcional: si lo dejás vacío se usa el de referencia." />
-              {totalTemporales && <p className="lista__principal" role="status" style={{ margin: 0 }}>{totalTemporales}</p>}
-            </div>
-          )}
-          {costeo === "costo" && (
-            <div style={{ marginTop: "var(--espacio)" }}>
-              <CostoDicho etiqueta="Cuánto costó" importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda} error={errores["costo_real.importe"]} />
-            </div>
-          )}
-          {costeo === "ninguno" && <p className="suave" style={{ marginBottom: 0 }}>Queda con costo incompleto hasta que se cargue.</p>}
-        </fieldset>
+      {tipo && sinContratar && (
+        <section className="hoja seccion hoja--paso" aria-label="Costo">
+          <h2 className="seccion__titulo paso">Costo</h2>
+          <CostoDicho
+            etiqueta="Cuánto costó (opcional)" importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda}
+            error={errores["costo_real.importe"]}
+            ayuda={costoDicho ? "Si lo dejás vacío, queda con costo incompleto hasta que se cargue." : "Si lo dejás vacío se usa el precio por ha de referencia de la carpida."}
+          />
+        </section>
       )}
 
       <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Revisar y guardar"}</button>

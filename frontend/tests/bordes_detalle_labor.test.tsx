@@ -8,16 +8,16 @@ import { servidor } from "./preparar";
 
 type Usuario = ReturnType<typeof abrir>["usuario"];
 
-async function carpidaConTemporales(usuario: Usuario, personas: string, dias: string, pago: string) {
+/** Una carpida vieja, de antes del 17/12/2026: ya no se carga con temporales, pero se sigue leyendo (RN-10). */
+async function carpidaVieja(usuario: Usuario, personas: number, dias: string, pago: string) {
+  estadoSimulada().valores["servicio:carpida"] = { valor: "5.0000", vigente_desde: estadoSimulada().hoy };
   await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 1" }));
   await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Carpida manual");
-  await usuario.click(screen.getByRole("button", { name: "Temporales" }));
-  await usuario.type(screen.getByLabelText("Personas"), personas);
-  await usuario.type(screen.getByLabelText("Días"), dias);
-  if (pago) await usuario.type(screen.getByLabelText("Pago por día y persona ($)"), pago);
   await revisarYGuardar(usuario);
   await screen.findByText(/^Listo: carpida/);
-  return estadoSimulada().labores.at(-1)!.id;
+  const l = estadoSimulada().labores.at(-1)!;
+  l.temporales = { personas, dias, pago_dia: pago, moneda: "ARS", tipo_cambio: "1000.0000", costo_usd: "50.00" };
+  return l.id;
 }
 
 describe("formulario: errores del backend que no tienen dónde mostrarse", () => {
@@ -53,10 +53,10 @@ describe("revisión antes de guardar", () => {
   });
 });
 
-describe("detalle: temporales", () => {
+describe("detalle: temporales de una labor vieja", () => {
   it("1 día se escribe en singular ('1 persona, 1 día'), no '1 días'", async () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
-    const id = await carpidaConTemporales(usuario, "1", "1", "20000");
+    const id = await carpidaVieja(usuario, 1, "1.00", "20000.0000");
     cleanup();
     abrir("dueno", `/labores/${id}`);
     const dd = await screen.findByText(/^1 persona, 1 d/); // hoy dice "1 persona, 1 días"
@@ -65,7 +65,7 @@ describe("detalle: temporales", () => {
 
   it("el encargado sin costos ve personas y días, pero no el pago por día que dijo el dueño (RB-18)", async () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
-    const id = await carpidaConTemporales(usuario, "3", "2", "25000");
+    const id = await carpidaVieja(usuario, 3, "2.00", "25000.0000");
     cleanup();
     abrir("encargado", `/labores/${id}`);
     expect(await screen.findByText("3 personas, 2 días")).toBeInTheDocument();
