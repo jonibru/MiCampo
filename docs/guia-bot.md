@@ -28,7 +28,13 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 | Compra de productos | "Compré 200 litros de glifosato 66 a 4,5 dólares el litro en la cooperativa" | cantidad y unidad, producto si hay varios parecidos |
 | Gasoil | "Trajeron 5000 litros de gasoil a 2050 pesos el litro" | litros; el precio, solo si nunca se cargó gasoil |
 
-**Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano (con temporales: personas, días y pago por día) y "otra" (con descripción).
+**Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano y "otra" (con descripción).
+
+**Carpida a mano y "otra" (desde el 17/12):**
+- La carpida a mano se costea como las demás labores por ha: con el precio por ha de referencia de la carpida, vigente a la fecha de la labor, o con el costo que diga la persona ("nos salió 10 dólares la hectárea", "120 mil pesos en total"). No hace falta decir que fue contratada.
+- "Otra" se costea solo con el costo que diga la persona. Sin costo, queda con costo incompleto.
+- El bot **no calcula con temporales**. Si alguien dice "3 temporales 2 días a 15 mil", no multiplica nada: usa el precio por ha de referencia y lo aclara en la confirmación ("Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés cuánto costó, decímelo."). Si no hay precio de referencia (o es "otra"), pregunta cuánto costó; con "no sé", la labor queda con costo incompleto.
+- Ya no se carga "personal propio". Una carpida hecha por la gente propia va con el precio de referencia o con costo 0, si así se dice.
 
 **Productos:**
 - Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno.
@@ -99,6 +105,23 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 | 14/12 | "¿Qué labores puedo cargar?" | Lo tomó como consulta y respondió que no está disponible | Corregido: responde la ayuda fija |
 | 15/12 | "¿Cuánto stock de glifosato me queda?" | Respondía que no está disponible | Corregido (B1): responde el stock |
 | 13/12 | "Resumen de los lotes y sus costos acumulados" | Respondió que no está disponible | Esperado: consultas más allá de la lluvia, en la etapa de pruebas |
+
+## Casos de prueba de la carpida a mano y "otra" (decisión del 17/12)
+
+Automáticos en `backend/tests/bot/test_labor_bot.py`. Para probar a mano: un establecimiento con el precio por ha de la carpida cargado (Valores de referencia) y otro sin él.
+
+| # | Se dice | Resultado esperado |
+|---|---|---|
+| 1 | "Carpimos a mano el lote 1, 20 ha, 3 temporales 2 días a 15000 pesos" (con precio de referencia) | Confirmación con "Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés cuánto costó, decímelo." Quien ve costos ve "servicio US$ … (valor de referencia)". No aparece ningún cálculo con 3 × 2 × 15.000 |
+| 2 | Lo mismo, sin precio de referencia de la carpida | "No calculo el costo con los temporales. ¿Cuánto costó? … Si no sabés, decime «no sé» y queda con costo incompleto." |
+| 3 | Responder "120 mil pesos en total" | Confirmación con "Costo: $ 120.000 en total."; se guarda en US$ con el tipo de cambio actual |
+| 4 | Responder "no sé" (o "ni idea") | Confirmación con el aviso "No hay precio de referencia para Carpida manual: la labor queda con costo incompleto hasta que se cargue." |
+| 5 | "Carpimos a mano el lote 1, 20 ha" (sin temporales, sin precio) | No pregunta nada: confirma con el aviso de costo incompleto |
+| 6 | "Carpimos a mano el lote 1, 20 ha, nos salió 10 dólares la hectárea" | Toma el costo dicho sin preguntar si fue contratada |
+| 7 | "Otra labor en el lote 1, 5 ha, juntar palos, 2 temporales un día" | Pregunta cuánto costó |
+| 8 | "Hicimos otra labor en el lote 1" y "arreglo de alambrado" | Confirma con "Qué se hizo: …" y el aviso "falta el costo de lo que se hizo" |
+| 9 | Desde el encargado sin costos | Nunca ve importes calculados; sí el costo que él mismo dijo |
+| 10 | Cargar después el precio por ha de la carpida en el panel | Las carpidas que quedaron sin costo lo toman solas; las que ya tenían costo no cambian (RN-10) |
 
 ## Casos de prueba de las consultas de stock (B1)
 
