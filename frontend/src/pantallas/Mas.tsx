@@ -13,7 +13,6 @@ const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono
   { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios y pago de temporales", icono: "precio" },
   { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "precio", soloConCostos: true },
   { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
-  { a: "/equipos", titulo: "Equipos", detalle: "Equipos propios de trabajo", icono: "equipo" },
 ];
 
 export function Mas() {

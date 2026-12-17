@@ -24,7 +24,7 @@ describe("barra de abajo", () => {
   });
 
   it("marca Más en las pantallas que cuelgan de ella", async () => {
-    for (const [ruta, titulo] of [["/campos", "Campos y lotes"], ["/productos", "Productos"], ["/valores", "Valores de referencia"], ["/equipos", "Equipos"]]) {
+    for (const [ruta, titulo] of [["/campos", "Campos y lotes"], ["/productos", "Productos"], ["/valores", "Valores de referencia"]]) {
       const { unmount } = abrir("dueno", ruta);
       await screen.findByRole("heading", { name: titulo });
       expect(marcadas()).toEqual(["Más"]);
@@ -81,7 +81,7 @@ describe("Cargar", () => {
   });
 
   it("no aparece mientras se carga algo, ni en Más y sus pantallas, ni en un detalle", async () => {
-    for (const ruta of ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "/mas", "/productos", "/valores", "/campos", "/equipos"]) {
+    for (const ruta of ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "/mas", "/productos", "/valores", "/campos"]) {
       const { unmount } = abrir("dueno", ruta);
       await screen.findByRole("heading", { level: 1 });
       expect(screen.queryByRole("button", { name: "Cargar datos" }), ruta).not.toBeInTheDocument();
@@ -145,13 +145,13 @@ describe("Cargar", () => {
 });
 
 describe("Más", () => {
-  it("agrupa productos y stock, valores de referencia, gastos, campos y lotes y equipos, y cada una vuelve a Más", async () => {
+  it("agrupa productos y stock, valores de referencia, gastos y campos y lotes, y cada una vuelve a Más", async () => {
     const { usuario } = abrir("dueno", "/mas");
     expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion"));
     expect(opciones.map((l) => l.querySelector(".menu__titulo")?.textContent))
-      .toEqual(["Productos y stock", "Compras de insumos", "Valores de referencia", "Gastos", "Campos y lotes", "Equipos"]);
-    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras de insumos", "Compras"], ["Valores de referencia", "Valores de referencia"], ["Gastos", "Gastos"], ["Campos y lotes", "Campos y lotes"], ["Equipos", "Equipos"]]) {
+      .toEqual(["Productos y stock", "Compras de insumos", "Valores de referencia", "Gastos", "Campos y lotes"]);
+    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras de insumos", "Compras"], ["Valores de referencia", "Valores de referencia"], ["Gastos", "Gastos"], ["Campos y lotes", "Campos y lotes"]]) {
       await usuario.click(await screen.findByRole("link", { name: new RegExp(`^${opcion}`) }));
       expect(await screen.findByRole("heading", { name: titulo })).toBeInTheDocument();
       await usuario.click(screen.getByRole("link", { name: "Más", current: false }));
