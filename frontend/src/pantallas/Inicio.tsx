@@ -35,7 +35,11 @@ export function Inicio() {
 
   return (
     <>
-      <Encabezado titulo={`${yo.data?.establecimiento.nombre ?? ""} HOY`} />
+      {/* El nombre del establecimiento manda; "HOY" va más chico, en amarillo y espaciado (pedido del 17/12). */}
+      <Encabezado titulo={<>
+        <span className="inicio__establecimiento">{yo.data?.establecimiento.nombre ?? ""}</span>{" "}
+        <span className="inicio__hoy">HOY</span>
+      </>} />
       {sinConexion && (
         <Aviso tipo="error">
           No hay conexión. Revisá la señal y probá de nuevo.{" "}
