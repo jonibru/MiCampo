@@ -78,7 +78,7 @@ def test_el_modelo_no_confirma_sin_un_si_dicho(worker, canal, admin, enviar, est
     enviar(est["tel"], texto)
     worker.procesar_todo()
     assert lluvias(admin, est) == []
-    assert canal.ultimo().texto == textos.NO_ENTENDI
+    assert canal.ultimo().texto == textos.no_entendi(texto)
 
 
 def test_otra_carga_en_el_medio_queda_en_espera_y_se_hace_despues(worker, canal, admin, enviar, est, modelo):
@@ -92,13 +92,13 @@ def test_otra_carga_en_el_medio_queda_en_espera_y_se_hace_despues(worker, canal,
     assert estado(admin, m) == "en_espera"
     respuesta = canal.enviados[-2:]
     assert respuesta[0].texto == textos.OTRA_CARGA_EN_ESPERA
-    assert respuesta[1].texto == "Lluvia: 12 mm el jueves 3/12/2026.\n¿La cargo?"
+    assert respuesta[1].texto == "Lluvia: 12 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
     assert respuesta[1].opciones == ["Sí", "Corregir", "Cancelar"]
     enviar(est["tel"], "Sí")
     worker.procesar_todo()
     assert lluvias(admin, est) == [12]
     # La que quedó en espera sigue sola: se pide su confirmación.
-    assert canal.ultimo().texto == "Lluvia: 30 mm el miércoles 2/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 30 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
     enviar(est["tel"], "dale")
     worker.procesar_todo()
     assert lluvias(admin, est) == [12, 30]
@@ -114,7 +114,7 @@ def test_una_consulta_en_el_medio_se_responde_y_se_vuelve_a_la_carga(worker, can
     assert estado(admin, m) == "consulta_respondida"
     respuesta = canal.enviados[-2:]
     assert respuesta[0].texto.startswith("No hay lluvias cargadas este mes")
-    assert respuesta[1].texto == "Sigo esperando tu respuesta. Lluvia: 12 mm el jueves 3/12/2026.\n¿La cargo?"
+    assert respuesta[1].texto == "Sigo esperando tu respuesta. Lluvia: 12 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
     assert respuesta[1].opciones == ["Sí", "Corregir", "Cancelar"]
     enviar(est["tel"], "Sí")
     worker.procesar_todo()

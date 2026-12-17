@@ -35,11 +35,13 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "preguntado_en_base": "...",           la misma, con el reloj de la base (para saber qué llegó después)
      "omitidas": ["compra"],                cargas del mensaje que el bot todavía no hace
      "pregunta": "...",                     el texto de la última pregunta: el modelo interpreta la respuesta con ella
-     "intentos": 1}                         respuestas seguidas que no cambiaron nada (a la segunda, la salida)
+     "intentos": 1,                         respuestas seguidas que no cambiaron nada (a la segunda, la salida)
+     "mapa": [2, 3, 5]}                     si la lista se achicó: el número original de cada opción que quedó
 Las respuestas ("Sí", una corrección) son otros mensajes: llevan {"respuesta_a": id, "accion": ...}.
 """
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -54,7 +56,7 @@ from micampo.bot import consulta_lote, consultas, contexto, deshacer, errores, t
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import TipoCarga
-from micampo.bot.cargas.comun import elegido, elegido_por_nombre
+from micampo.bot.cargas.comun import candidatos_por_nombre, elegido, elegido_por_nombre
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor
@@ -402,7 +404,8 @@ class Worker:
         referencia = datetime.fromisoformat(b["referencia"]).date()
         nuevos = None
         if b["espera"] == "dato":
-            nuevos = tipo.respuesta_directa(carga["datos"], b["campo"], m["texto"], referencia)
+            nuevos = tipo.respuesta_directa(carga["datos"], b["campo"], self._numero_original(b, m["texto"]),
+                                            referencia)
         inicio = time.monotonic()
         extraido, accion = None, "responde"
         if nuevos is None:
@@ -478,7 +481,42 @@ class Worker:
         if (not isinstance(opcion, int) or isinstance(opcion, bool) or b["espera"] != "dato" or not b.get("campo")
                 or "\n1. " not in (b.get("pregunta") or "")):
             return None
+        if b.get("mapa"):                       # la lista achicada se numera de nuevo: vuelve al número original
+            if not 1 <= opcion <= len(b["mapa"]):
+                return None
+            opcion = b["mapa"][opcion - 1]
         return tipo.respuesta_directa(datos, b["campo"], str(opcion), referencia)
+
+    @staticmethod
+    def _numero_original(b: dict, texto: str) -> str:
+        """Un número de la lista achicada («2») pasado al de la lista original, que es la que conoce la carga."""
+        mapa = b.get("mapa")
+        if not mapa:
+            return texto
+        k = elegido(texto, len(mapa))
+        if k is not None:
+            return str(mapa[k])
+        # «el tercero» con dos en la lista achicada: no se busca en la original, que la persona ya no ve.
+        return "0" if elegido(texto, 99) is not None else texto
+
+    def _achicar_lista(self, b: dict, texto: str) -> str | None:
+        """Si la respuesta descarta opciones de la lista pero deja más de una («Glifosato» entre tres glifosatos y un
+        glufosinato), la pregunta con las que quedan, numeradas de nuevo; «Ninguno, crearlo nuevo» sigue al final.
+        Anota en el borrador a qué número original va cada una. None si la respuesta no achica la lista."""
+        lineas = re.findall(r"^(\d+)\. (.+)$", b.get("pregunta") or "", re.M)
+        if not lineas:
+            return None
+        mapa = b.get("mapa") or [int(n) for n, _ in lineas]
+        opciones = [(mapa[int(n) - 1] if int(n) <= len(mapa) else int(n), t) for n, t in lineas]
+        nuevo = [o for o in opciones if textos.normalizar(o[1]).startswith("ninguno")]
+        elegibles = [o for o in opciones if o not in nuevo]
+        quedan = [elegibles[k] for k in candidatos_por_nombre(texto, [t for _, t in elegibles])]
+        if not 1 < len(quedan) < len(elegibles):
+            return None
+        lista = quedan + nuevo
+        b["mapa"] = [n for n, _ in lista]
+        return "\n".join([textos.QUEDAN.format(dicho=textos.citar(texto), n=len(quedan)),
+                          *(f"{k}. {t}" for k, (_, t) in enumerate(lista, 1))])
 
     def _sin_avance(self, c: Contexto, p: dict, accion: str, extraido: dict | None, inicio: float) -> None:
         """Una respuesta que no cambió nada. La primera vez se repite la pregunta; desde la segunda, un mensaje con
@@ -493,9 +531,16 @@ class Worker:
                           "extraido": extraido, "intentos": b["intentos"]}, inicio, conn=conn)
             salida = Salida()
             resumen = f"{tipo.titulo.capitalize()}: {tipo.resumen(carga['datos'])}"
-            if b["espera"] == "confirmacion":
+            achicada = self._achicar_lista(b, m["texto"]) if b["espera"] == "dato" else None
+            if achicada:
+                b["intentos"] = 0                                  # descartó opciones: es un avance
+                salida.textos.append(achicada)
+                self._marcar_pregunta(conn, b, achicada)
+                self._evento(c, p["id"], "pregunta", {"texto": achicada, "opciones": [], "mapa": b["mapa"]},
+                             conn=conn)
+            elif b["espera"] == "confirmacion":
                 texto = (textos.SIN_AVANCE_CONFIRMACION.format(resumen=resumen) if b["intentos"] >= 2
-                         else textos.NO_ENTENDI)
+                         else textos.no_entendi(m["texto"]))
                 salida.textos.append(texto)
                 salida.opciones = OPCIONES_CONFIRMACION
                 self._marcar_pregunta(conn, b, b.get("pregunta"))   # el modelo sigue viendo lo que se confirma
@@ -508,8 +553,16 @@ class Worker:
                 self._marcar_pregunta(conn, b, b.get("pregunta"))   # la respuesta se sigue leyendo con la pregunta
                 self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": ["cancelar"]}, conn=conn)
             else:
-                prefijo = textos.AYUDA_PREGUNTA if accion == "ayuda" else "No te entendí."
-                self._preguntar(conn, c, p["id"], b, salida, prefijo=prefijo)
+                prefijo = (textos.AYUDA_PREGUNTA if accion == "ayuda"
+                           else textos.NO_ENTENDI_DATO.format(dicho=textos.citar(m["texto"])))
+                if b.get("mapa"):                                  # se repite la lista achicada, no la entera
+                    texto = f"{prefijo} {b['pregunta']}"
+                    salida.textos.append(texto)
+                    self._marcar_pregunta(conn, b, b.get("pregunta"))
+                    self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": [], "mapa": b["mapa"]},
+                                 conn=conn)
+                else:
+                    self._preguntar(conn, c, p["id"], b, salida, prefijo=prefijo)
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "sin_cambios"})
         self._enviar(c, salida)
@@ -687,6 +740,7 @@ class Worker:
 
     def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
         """Revisa la carga actual con reglas fijas y arma la pregunta: el dato que falta o la confirmación."""
+        b.pop("mapa", None)                    # una pregunta nueva trae su lista completa
         carga = b["cargas"][b["actual"]]
         tipo = TIPOS[carga["tipo"]]
         revision = tipo.revisar(conn, carga["datos"], fecha_local(self.reloj()))

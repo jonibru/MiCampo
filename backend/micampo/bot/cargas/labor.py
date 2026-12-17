@@ -49,7 +49,7 @@ from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import (a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
-from micampo.bot.textos import normalizar
+from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op
@@ -360,7 +360,7 @@ class Labor:
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
         lineas = [f"Labor: {self.resumen(datos)}."] + self._dicho(datos) + revision.detalle + revision.avisos
-        return "\n".join(lineas + ["¿La cargo?"])
+        return "\n".join(lineas + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
         """Todo en la transacción del Sí: los productos nuevos (RB-28), el cierre del lote (RN-02) y la labor."""

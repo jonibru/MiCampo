@@ -17,7 +17,14 @@ NO_DISPONIBLE = "Todavía no puedo cargar {que} por acá. Cargalo desde el panel
 NADA_PENDIENTE = "No tengo ninguna carga esperando confirmación."
 CANCELADO = "Listo, no la cargué."
 PEDIR_CORRECCION = "Decime el dato correcto. Por ejemplo: {ejemplo}."
-NO_ENTENDI = "No te entendí. Respondé Sí, Corregir o Cancelar."
+# La confirmación invita a corregir diciendo el dato, sin pasar por el botón (análisis del 17/12/2026).
+LA_CARGO = "¿La cargo? Si algo está mal, decime qué cambia."
+# Lo que no se entendió se cita, así la persona ve qué escuchó el bot (un audio mal transcripto se nota enseguida).
+NO_ENTENDI = ("No entendí «{dicho}». Si está bien, respondé Sí; si algo está mal, decime qué cambia; si no la querés, "
+              "Cancelar.")
+NO_ENTENDI_DATO = "No entendí «{dicho}»."
+# Una respuesta que descarta opciones de la lista pero no alcanza para elegir una («Glifosato» entre tres glifosatos).
+QUEDAN = "Entendí «{dicho}», pero hay {n} que coinciden. ¿Cuál?"
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
 ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
@@ -45,6 +52,21 @@ SIN_AVANCE_CONFIRMACION = ("Sigo sin entenderte. Tengo esto:\n{resumen}.\n"
                            "Si está bien, Sí. Si hay que cambiar algo, Corregir. Si no la querés, Cancelar.")
 AYUDA_PREGUNTA = "Para seguir con la carga necesito este dato. Si no la querés, respondé Cancelar."
 SALUDO = "Hola {nombre} 👋"
+
+
+def citar(texto: str | None, maximo: int = 50) -> str:
+    """Lo que dijo la persona, en una línea y corto, para repetírselo: corta en una palabra y agrega «…»."""
+    t = " ".join((texto or "").split()).strip(" .")
+    if len(t) <= maximo:
+        return t
+    corto = t[:maximo]
+    if t[maximo] != " " and " " in corto:              # no se corta una palabra por la mitad
+        corto = corto.rsplit(" ", 1)[0]
+    return corto.rstrip(" ,.;:") + "…"
+
+
+def no_entendi(texto: str | None) -> str:
+    return NO_ENTENDI.format(dicho=citar(texto))
 
 
 def saludar(nombre: str | None, texto: str) -> str:

@@ -40,7 +40,7 @@ def test_carga_completa_con_confirmacion(worker, canal, admin, enviar, est):
     m = enviar(tel, "ayer llovieron 23 mm")
     assert worker.procesar_todo() == 1
     pregunta = canal.ultimo()
-    assert pregunta.texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo?"
+    assert pregunta.texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
     assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
     assert estado(admin, m) == "esperando_confirmacion"
     assert lluvias(admin, est) == []                       # nada se guarda antes del Sí
@@ -106,7 +106,7 @@ def test_corregir_pregunta_solo_el_dato_y_vuelve_a_confirmar(worker, canal, admi
     assert canal.ultimo().texto == "Decime el dato correcto. Por ejemplo: «fueron 25 mm» o «fue ayer»."
     enviar(tel, "fueron 25")
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 25 mm el miércoles 2/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 25 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
     # El extractor recibió el borrador actual para devolver solo lo que cambia.
     assert modelo.llamadas[-1][3] == {"mm": "23.0", "fecha": "2026-12-02", "fecha_dicha": "ayer"}
     enviar(tel, "si")
@@ -122,7 +122,7 @@ def test_una_correccion_escrita_directamente_tambien_vale(worker, canal, admin, 
     worker.procesar_todo()
     enviar(tel, "no, fue ayer")
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 23 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
 
 
 def test_un_no_solo_ofrece_corregir_o_cancelar(worker, canal, enviar, est):
@@ -140,7 +140,7 @@ def test_algo_que_no_se_entiende_mientras_espera_vuelve_a_pedir_la_respuesta(wor
     worker.procesar_todo()
     enviar(tel, "uh, no sé")
     worker.procesar_todo()
-    assert (canal.ultimo().texto, canal.ultimo().opciones) == (textos.NO_ENTENDI, ["Sí", "Corregir", "Cancelar"])
+    assert (canal.ultimo().texto, canal.ultimo().opciones) == (textos.no_entendi("uh, no sé"), ["Sí", "Corregir", "Cancelar"])
     assert estado(admin, m) == "esperando_confirmacion"
 
 
@@ -155,7 +155,7 @@ def test_sin_mm_pregunta_solo_eso_y_toma_el_numero_sin_el_modelo(worker, canal, 
     enviar(tel, "18,5")
     worker.procesar_todo()
     assert len(modelo.llamadas) == llamadas
-    assert canal.ultimo().texto == "Lluvia: 18,5 mm el miércoles 2/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 18,5 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
 
 
 def test_una_fecha_que_no_se_entiende_se_pregunta(worker, canal, enviar, est):
@@ -165,7 +165,7 @@ def test_una_fecha_que_no_se_entiende_se_pregunta(worker, canal, enviar, est):
     assert canal.ultimo().texto.startswith("No entendí la fecha «la semana que viene». ¿Qué día fue la lluvia?")
     enviar(tel, "anteayer")
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 10 mm el martes 1/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 10 mm el martes 1/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
 
 
 def test_sin_fecha_dicha_vale_el_dia_del_mensaje_no_el_de_llegada(worker, canal, enviar, reloj, est):
@@ -176,7 +176,7 @@ def test_sin_fecha_dicha_vale_el_dia_del_mensaje_no_el_de_llegada(worker, canal,
     reloj.momento = datetime(2026, 12, 3, 0, 10, tzinfo=ZONA)
     enviar(tel, "llovieron 12 mm", enviado_en=datetime(2026, 12, 2, 23, 50, tzinfo=ZONA))
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 12 mm el miércoles 2/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 12 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
 
 
 def test_ayer_se_cuenta_desde_el_dia_en_que_se_mando(worker, canal, enviar, reloj, est):
@@ -185,7 +185,7 @@ def test_ayer_se_cuenta_desde_el_dia_en_que_se_mando(worker, canal, enviar, relo
     reloj.momento = datetime(2026, 12, 2, 0, 10, tzinfo=ZONA)
     enviar(tel, "ayer llovieron 12 mm", enviado_en=datetime(2026, 12, 1, 23, 55, tzinfo=ZONA))
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 12 mm el lunes 30/11/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 12 mm el lunes 30/11/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
 
 
 @pytest.mark.parametrize("texto, error", [("llovieron 1500 mm", "No puede haber más de 1000 mm en una lluvia."),
@@ -209,7 +209,7 @@ def test_si_ese_dia_ya_hay_lluvia_avisa_sin_frenar(worker, canal, admin, enviar,
     enviar(tel, "ayer llovieron 20 mm")
     worker.procesar_todo()
     assert canal.ultimo().texto == ("Lluvia: 20 mm el miércoles 2/12/2026.\nOjo: ese día ya hay 20 mm cargados.\n"
-                                    "¿La cargo?")
+                                    "¿La cargo? Si algo está mal, decime qué cambia.")
     enviar(tel, "si")
     worker.procesar_todo()
     assert len(lluvias(admin, est)) == 2
@@ -223,10 +223,10 @@ def test_un_mensaje_con_dos_lluvias_se_confirma_de_a_una(worker, canal, admin, e
                                                             FragmentoCarga("lluvia", "hoy 5")])
     m = enviar(tel, texto)
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Carga 1 de 2. Lluvia: 10 mm el miércoles 2/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Carga 1 de 2. Lluvia: 10 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
     enviar(tel, "Cancelar")
     worker.procesar_todo()
-    assert canal.textos()[-2:] == [textos.CANCELADO, "Carga 2 de 2. Lluvia: 5 mm el jueves 3/12/2026.\n¿La cargo?"]
+    assert canal.textos()[-2:] == [textos.CANCELADO, "Carga 2 de 2. Lluvia: 5 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."]
     enviar(tel, "Sí")
     worker.procesar_todo()
     assert [(f, mm) for f, mm, *_ in lluvias(admin, est)] == [(date(2026, 12, 3), Decimal("5.0"))]
@@ -241,13 +241,13 @@ def test_mensajes_que_llegan_juntos_se_confirman_de_a_uno_y_en_orden(worker, can
     primero = enviar(tel, "anoche llovieron 30 mm", enviado_en=base)
     worker.procesar_todo()
     assert canal.textos() == ["Tengo 2 cargas tuyas. La primera:",
-                              "Lluvia: 30 mm el miércoles 2/12/2026.\n¿La cargo?"]
+                              "Lluvia: 30 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."]
     assert (estado(admin, primero), estado(admin, segundo)) == ("esperando_confirmacion", "en_espera")
     enviar(tel, "Sí")
     worker.procesar_todo()
     # Resuelto el primero, sigue el segundo, con su propia fecha (la del mensaje: hace 10 minutos, mismo día).
     assert canal.textos()[-2:] == ["Listo, cargué la lluvia: 30 mm el miércoles 2/12/2026.",
-                                   "Lluvia: 7 mm el jueves 3/12/2026.\n¿La cargo?"]
+                                   "Lluvia: 7 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."]
     enviar(tel, "Sí")
     worker.procesar_todo()
     assert [mm for _, mm, *_ in lluvias(admin, est)] == [Decimal("30.0"), Decimal("7.0")]
@@ -274,7 +274,7 @@ def test_despues_de_vencer_un_mensaje_nuevo_se_procesa_normal(worker, canal, adm
     enviar(tel, "hoy llovieron 4 mm", enviado_en=reloj())
     worker.procesar_todo()
     assert canal.textos()[-2:] == [textos.VENCIDO.format(resumen="lluvia: 9 mm el jueves 3/12/2026"),
-                                   "Lluvia: 4 mm el jueves 3/12/2026.\n¿La cargo?"]
+                                   "Lluvia: 4 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."]
 
 
 def test_cada_persona_tiene_su_propio_borrador(worker, canal, admin, enviar, est):
@@ -406,4 +406,4 @@ def test_un_mensaje_trabado_vuelve_a_la_cola_y_se_procesa(worker, canal, admin, 
     assert worker.procesar_todo() == 0          # trabado: la persona no tiene nada para tomar
     assert worker.liberar_trabados() == 1
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Lluvia: 2 mm el jueves 3/12/2026.\n¿La cargo?"
+    assert canal.ultimo().texto == "Lluvia: 2 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
