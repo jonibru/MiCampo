@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-15.1"
+VERSION_PROMPT = "2026-12-17.1"
 
 CONTEXTO = """
 
@@ -223,10 +223,10 @@ rioplatense.
   null si no lo dice.
 - campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
 - tipo: siembra, pulverizacion, fertilizacion, carpidor (implemento), disco, rastra_cadena, rolo_picador,
-  carpida (carpida manual, a mano, con temporales o con la gente) u otra (cualquier otro trabajo). null si no se
-  entiende cuál. Aplicación, fumigación y pulverización son lo mismo: pulverizacion ("fumigué", "pulvericé",
-  "aplicamos", "fumigamos", "pulverizamos", "hicimos una aplicación", "la fumigación"). "Pasé el carpidor" es
-  carpidor; "carpimos a mano" es carpida.
+  carpida (carpida manual, a mano, con temporales, jornaleros o con la gente) u otra (cualquier otro trabajo).
+  null si no se entiende cuál. Aplicación, fumigación y pulverización son lo mismo: pulverizacion ("fumigué",
+  "pulvericé", "aplicamos", "fumigamos", "pulverizamos", "hicimos una aplicación", "la fumigación"). "Pasé el
+  carpidor" es carpidor; "carpimos a mano" es carpida.
 - equipo: solo en pulverizacion, y solo si se dice: mosquito, dron o avion. null si no se dice.
 - ha: las hectáreas trabajadas. null si no se dicen.
 - todo_el_lote: true si dice que se trabajó todo el lote ("todo el lote", "el lote entero") sin decir las ha;
@@ -234,12 +234,12 @@ rioplatense.
 - cultivo: en una siembra, lo que se sembró ("soja", "maíz"). null si no se dice.
 - contratado: true si dice que el servicio fue contratado ("vino el contratista", "contraté", "lo hizo Pérez");
   false si dice que lo hicieron con equipo propio; null si no dice nada de eso.
-- personal_propio: en una carpida u otra, true si la hizo la gente propia (empleados, "los muchachos"); null si no.
 - descripcion: en "otra", qué se hizo, en pocas palabras. null en las demás.
 - costo: lo que costó el servicio, si se dice: importe, por ("ha" si es por hectárea, "total" si es el total) y
-  moneda (ARS si dice pesos, USD si dice dólares, null si no dice). null si no se dice ningún costo.
-- temporales: en una carpida u otra con temporales: personas, dias y pago_dia (lo que se paga por día a cada
-  persona) y su moneda. null si no hay temporales.
+  moneda (ARS si dice pesos, USD si dice dólares, null si no dice). null si no se dice ningún costo. Lo que se paga
+  por día o por persona (el jornal de un temporal) no es el costo: no lo pongas acá ni lo multipliques.
+- temporales: true si habla de temporales, jornaleros o de cuántas personas o días trabajaron; null si no. No se
+  anotan personas, días ni pagos por día: el sistema no calcula con eso.
 - insumos: cada producto usado, con producto (el nombre como lo dice, con la concentración si la dice:
   "glifosato 66"), y la dosis por hectárea (dosis_ha) o la cantidad total usada (cantidad), una de las dos, y la
   unidad (l, cc, kg, g, bolsa o semilla para semillas por ha). Además, la categoría del producto si se dice o si el
@@ -247,7 +247,7 @@ rioplatense.
   null; y en semillas, los kg por bolsa si se dicen. Lista vacía si no se nombra ningún producto.
 - insumos_quitar: solo en una corrección, los productos que la persona dice que no se usaron. Lista vacía si no.
 
-Dentro de insumos, costo y temporales, un dato que no se dice no se escribe (se omite); no va en null.""" +
+Dentro de insumos y costo, un dato que no se dice no se escribe (se omite); no va en null.""" +
     _FECHA + _NUMEROS + _CORRECCION + """
 En una corrección, en insumos va solo el producto que cambia, con lo que cambia.""",
     _objeto({
@@ -257,17 +257,13 @@ En una corrección, en insumos va solo el producto que cambia, con lo que cambia
                                                         "otra"]}, {"type": "null"}]},
         "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron", "avion"]}, {"type": "null"}]},
         "fecha_dicha": _TEXTO, "ha": _NUMERO, "todo_el_lote": {"type": "boolean"}, "cultivo": _TEXTO,
-        "contratado": {"type": ["boolean", "null"]}, "personal_propio": {"type": ["boolean", "null"]},
+        "contratado": {"type": ["boolean", "null"]},
         "descripcion": _TEXTO,
         "costo": {"anyOf": [_objeto({"importe": {"type": "number"},
                                      "por": {"type": "string", "enum": ["ha", "total"]},
                                      "moneda": {"type": "string", "enum": ["ARS", "USD"]}},
                                     opcionales=("moneda",)), {"type": "null"}]},
-        "temporales": {"anyOf": [_objeto({"personas": {"type": "integer"}, "dias": {"type": "number"},
-                                          "pago_dia": {"type": "number"},
-                                          "moneda": {"type": "string", "enum": ["ARS", "USD"]}},
-                                         opcionales=("personas", "dias", "pago_dia", "moneda")),
-                                 {"type": "null"}]},
+        "temporales": {"type": ["boolean", "null"]},
         "insumos": {"type": "array", "items": _INSUMO},
         "insumos_quitar": {"type": "array", "items": {"type": "string"}},
     }),

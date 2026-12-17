@@ -1,5 +1,6 @@
 """Funciones auxiliares de los tests de base de datos."""
 import secrets
+from decimal import Decimal
 
 import pytest
 
@@ -66,3 +67,25 @@ def codigo_libre(admin, categoria: str) -> int:
         "select coalesce(max(codigo), %s) + 1 from catalogo_producto where codigo between %s and %s",
         (base, base + 1, base + 999),
     ).fetchone()[0]
+
+
+def labor_vieja_con_temporales(admin, e, ciclo_id, ha=20, personas=3, dias=2, pago_dia=30000, tipo_cambio=1000,
+                               fecha="2026-12-01", tipo="carpida", descripcion=None, lote=None):
+    """Una carpida (u "otra") con temporales en pesos, como se cargaban antes del 17/12/2026. Hoy la base ya no deja
+    cargarla: se arma como administrador, sin triggers, con el costo que había calculado la base (RN-10)."""
+    pago_usd = round(Decimal(pago_dia) / Decimal(tipo_cambio), 4)
+    costo = round(personas * Decimal(dias) * pago_usd, 2)
+    admin.execute("set session_replication_role = replica")
+    try:
+        labor = admin.execute(
+            "insert into labor (establecimiento_id, lote_id, ciclo_id, tipo_labor_id, fecha, ha, descripcion, moneda, "
+            "tipo_cambio, tipo_cambio_fuente, costo_servicio_usd, costo_total_usd, costo_total_ha_usd, "
+            "costo_incompleto, creado_por, origen) values (%s, %s, %s, (select id from tipo_labor where codigo = %s), "
+            "%s, %s, %s, 'ARS', %s, 'automatico', %s, %s, %s, false, %s, 'bot') returning id",
+            (e["est"], lote or e["lote"], ciclo_id, tipo, fecha, ha, descripcion, tipo_cambio, costo, costo,
+             round(costo / Decimal(ha), 2), e["dueno"])).fetchone()[0]
+        admin.execute("insert into carpida (establecimiento_id, labor_id, personas, dias, pago_dia, pago_dia_usd) "
+                      "values (%s, %s, %s, %s, %s, %s)", (e["est"], labor, personas, dias, pago_dia, pago_usd))
+    finally:
+        admin.execute("set session_replication_role = origin")
+    return labor

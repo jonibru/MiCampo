@@ -1,8 +1,12 @@
 """Labores (RF-08 a RF-10, RF-13, RF-27, RF-34; RN-02, RN-10, RN-11, RN-17, RN-32, RN-34 a RN-36).
 
 La base hace casi todo al insertar: elige o crea el ciclo según la fecha, controla las ha limpias, el equipo propio,
-la siembra y las semillas, calcula y fija los costos (servicio, insumos, temporales), descuenta el stock y, al anular,
-lo devuelve. Acá se revisa la forma de los datos, se inserta todo en la misma transacción (RNF-01) y se arman los
+la siembra y las semillas, calcula y fija los costos (servicio e insumos), descuenta el stock y, al anular, lo
+devuelve.
+
+Costeo (decisión del 17/12/2026): las labores por ha, carpida manual incluida, usan el valor de referencia vigente a su
+fecha o el costo dicho; "otra", solo el costo dicho. Ya no se cargan temporales ni personal propio: las labores viejas
+que los tienen los muestran, solo para leer, con el costo que quedó guardado (RN-10). Acá se revisa la forma de los datos, se inserta todo en la misma transacción (RNF-01) y se arman los
 avisos que no frenan la carga: stock negativo (RN-32), dosis rara (RB-29) y costo incompleto (RN-10, RN-17).
 
 Para revisar antes de guardar, la carga se hace de verdad dentro de un punto de guardado y se deshace: así lo que
@@ -39,30 +43,18 @@ class Insumo:
 
 
 @dataclass(frozen=True)
-class Temporales:
-    """Carpida manual u "otra" con temporales (RN-17, RF-27): costo = personas × días × pago por día. El pago por día,
-    si no se dice, sale del valor de referencia (en US$); si se dice, va en `moneda` (pesos por defecto)."""
-    personas: int
-    dias: Decimal
-    pago_dia: Decimal | None = None
-    moneda: str = "ARS"
-
-
-@dataclass(frozen=True)
 class DatosLabor:
     lote_id: UUID
     tipo_labor: str                              # código: 'siembra', 'pulverizacion_mosquito', 'carpida', ...
     fecha: date
     ha: Decimal
     contratado: bool = False
-    personal_propio: bool = False
     cultivo_id: UUID | None = None               # solo en la siembra
     descripcion: str | None = None               # obligatoria en "otra"
     moneda: str = "USD"                          # en pesos, la base usa el tipo de cambio actual (RN-16)
     precio_ha_declarado: Decimal | None = None   # costo real (o dicho), por ha o total (no los dos)
     costo_declarado: Decimal | None = None
     insumos: list[Insumo] = field(default_factory=list)
-    temporales: Temporales | None = None
 
 
 def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, unidad: str | None, dosis_ha=None,
@@ -82,41 +74,10 @@ def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, 
     return Insumo(producto_id, catalogo_id, unidad, dosis, total)
 
 
-def _numero_con_mensaje(valor, campo: str, mensaje: str, obligatorio: bool = True, **kw) -> Decimal | None:
-    """Un número cuyo único error posible es `mensaje` (los textos que usa el panel, docs/api-panel.md)."""
-    if not obligatorio and (valor is None or (isinstance(valor, str) and not valor.strip())):
-        return None
-    try:
-        return numero(valor, campo, "x", **kw)
-    except ErrorValidacion:
-        raise ErrorValidacion(mensaje, campo) from None
-
-
-def preparar_temporales(personas, dias, pago_dia=None, moneda: str | None = None) -> Temporales:
-    """El pago por día, si se dice, va en pesos salvo que se diga US$; si es en pesos, la base lo pasa a US$ con el
-    tipo de cambio actual (RN-01, RN-16; decisiones del 4/12/2026). Si no se dice, sale del valor de referencia,
-    que la base guarda en US$."""
-    if isinstance(personas, bool) or not isinstance(personas, int) or not 0 < personas <= 100000:
-        raise ErrorValidacion("Las personas tienen que ser un número entero más que cero.", "temporales.personas")
-    d = _numero_con_mensaje(dias, "temporales.dias", "Los días tienen que ser un número más que cero.",
-                            maximo=Decimal(9999)).quantize(Decimal("0.01"), ROUND_HALF_UP)
-    if d <= 0:                                   # la base guarda los días con 2 decimales
-        raise ErrorValidacion("Los días tienen que ser un número más que cero.", "temporales.dias")
-    moneda = "ARS" if moneda is None else moneda
-    if moneda not in MONEDAS:
-        raise ErrorValidacion("Elegí la moneda del pago.", "temporales.moneda")
-    return Temporales(
-        personas, d,
-        _numero_con_mensaje(pago_dia, "temporales.pago_dia", "El pago por día tiene que ser un número, de 0 en "
-                            "adelante.", obligatorio=False, cero=True, maximo=NUMERO_MAXIMO),
-        moneda)
-
-
 def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, fecha: date | None, ha,
-                   contratado: bool = False, personal_propio: bool = False, cultivo_id: UUID | None = None,
-                   descripcion: str | None = None, moneda: str = "USD", precio_ha_declarado=None,
-                   costo_declarado=None, insumos: list[Insumo] | None = None,
-                   temporales: Temporales | None = None) -> DatosLabor:
+                   contratado: bool = False, cultivo_id: UUID | None = None, descripcion: str | None = None,
+                   moneda: str = "USD", precio_ha_declarado=None, costo_declarado=None,
+                   insumos: list[Insumo] | None = None) -> DatosLabor:
     """Revisa la forma de los datos. Las reglas de negocio (ciclo, ha limpias, equipo, semillas, costeo) las aplica
     la base al cargar; acá solo se adelantan las que dependen nada más que del pedido, con un mensaje claro."""
     if lote_id is None:
@@ -131,43 +92,32 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
         raise ErrorValidacion("Falta el cultivo de la siembra.", "cultivo_id")
     if tipo_labor != "siembra" and cultivo_id is not None:
         raise ErrorValidacion("El cultivo se indica solo en la siembra.", "cultivo_id")
-    if temporales is not None and temporales.pago_dia is not None:
-        moneda = temporales.moneda               # el pago por día dicho: en pesos, salvo que se diga US$
     if moneda not in MONEDAS:
         raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
     precio = numero_opcional(precio_ha_declarado, "costo_real.importe", "el importe", cero=True, maximo=NUMERO_MAXIMO)
     costo = numero_opcional(costo_declarado, "costo_real.importe", "el importe", cero=True, maximo=NUMERO_MAXIMO)
     if precio is not None and costo is not None:
         raise ErrorValidacion("El costo va por ha o total, no los dos.", "costo_real.por")
-    if temporales is not None and (precio is not None or costo is not None):
-        raise ErrorValidacion("Va el costo o los temporales, no los dos.", "temporales")
-    if personal_propio and (temporales is not None or precio is not None or costo is not None):
-        raise ErrorValidacion("Con personal propio no van costo ni temporales.", "personal_propio")
-    return DatosLabor(lote_id, tipo_labor, fecha, ha, bool(contratado), bool(personal_propio), cultivo_id,
-                      texto_opcional(descripcion, "descripcion"), moneda, precio, costo, list(insumos or []),
-                      temporales)
+    return DatosLabor(lote_id, tipo_labor, fecha, ha, bool(contratado), cultivo_id,
+                      texto_opcional(descripcion, "descripcion"), moneda, precio, costo, list(insumos or []))
 
 
 # Cargar --------------------------------------------------------------------------------------------------------
 
 def cargar_labor(conn: psycopg.Connection, datos: DatosLabor) -> UUID:
-    """Carga la labor con sus insumos y temporales. Todo o nada (RNF-01): si una regla de la base la rechaza, la
-    transacción queda abortada y quien llama la descarta."""
-    tipo = conn.execute("select id, costeo from tipo_labor where codigo = %s", (datos.tipo_labor,)).fetchone()
+    """Carga la labor con sus insumos. Todo o nada (RNF-01): si una regla de la base la rechaza, la transacción
+    queda abortada y quien llama la descarta."""
+    tipo = conn.execute("select id from tipo_labor where codigo = %s", (datos.tipo_labor,)).fetchone()
     if tipo is None:
         raise ErrorValidacion("Ese tipo de labor no existe.", "tipo")
-    if datos.personal_propio and tipo[1] != "temporales" or datos.temporales is not None and tipo[1] != "temporales":
-        raise ErrorValidacion('Solo una carpida o una labor "otra" se hace con personal propio o temporales.',
-                              "personal_propio" if datos.personal_propio else "temporales")
     try:
         with errores_de_la_base(no_existe="El cultivo no existe."):
             labor_id = conn.execute(
-                "insert into labor (establecimiento_id, lote_id, tipo_labor_id, fecha, ha, contratado, personal_propio, "
-                "cultivo_id, descripcion, moneda, precio_ha_declarado, costo_declarado) values "
-                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
-                (datos.lote_id, tipo[0], datos.fecha, datos.ha, datos.contratado, datos.personal_propio,
-                 datos.cultivo_id, datos.descripcion, datos.moneda, datos.precio_ha_declarado,
-                 datos.costo_declarado)).fetchone()[0]
+                "insert into labor (establecimiento_id, lote_id, tipo_labor_id, fecha, ha, contratado, cultivo_id, "
+                "descripcion, moneda, precio_ha_declarado, costo_declarado) values "
+                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+                (datos.lote_id, tipo[0], datos.fecha, datos.ha, datos.contratado, datos.cultivo_id,
+                 datos.descripcion, datos.moneda, datos.precio_ha_declarado, datos.costo_declarado)).fetchone()[0]
     except ErrorValidacion as e:
         if str(e).startswith("No hay tipo de cambio cargado"):  # solo antes de la primera descarga
             raise ErrorValidacion("Todavía no hay tipo de cambio cargado.", "costo_real.moneda") from None
@@ -187,13 +137,6 @@ def cargar_labor(conn: psycopg.Connection, datos: DatosLabor) -> UUID:
                 "insert into labor_insumo (establecimiento_id, labor_id, producto_id, dosis_ha, cantidad, unidad) "
                 "values (app.establecimiento_id(), %s, %s, %s, %s, %s)",
                 (labor_id, producto_id, i.dosis_ha, i.cantidad, i.unidad))
-    if datos.temporales is not None:
-        t = datos.temporales
-        with errores_de_la_base(campo="temporales"):
-            conn.execute(
-                "insert into carpida (establecimiento_id, labor_id, personas, dias, pago_dia) "
-                "values (app.establecimiento_id(), %s, %s, %s, %s)",
-                (labor_id, t.personas, t.dias, t.pago_dia))
     return labor_id
 
 
@@ -216,6 +159,7 @@ class InsumoCargado:
 
 @dataclass(frozen=True)
 class TemporalesCargados:
+    """Temporales de una labor de antes del 17/12/2026, solo para leer (RN-10)."""
     personas: int
     dias: Decimal
     pago_dia: Decimal | None                     # lo dicho, en `moneda`; None si salió de la referencia o si el
@@ -258,10 +202,10 @@ class Labor:
     tipo_labor: str
     tipo_labor_nombre: str
     equipo: str | None
-    costeo: str
+    costeo: str                                  # 'por_ha' o 'costo_dicho'
     ha: Decimal
     contratado: bool
-    personal_propio: bool
+    personal_propio: bool                        # solo en labores de antes del 17/12/2026
     cultivo_id: UUID | None
     cultivo: str | None
     descripcion: str | None
@@ -272,7 +216,7 @@ class Labor:
     creado_en: datetime
     puede_anular: bool
     insumos: list[InsumoCargado]
-    temporales: TemporalesCargados | None
+    temporales: TemporalesCargados | None        # solo en labores de antes del 17/12/2026
     costos: Costos | None                        # None si el rol no ve costos (RB-18)
     costo_real: CostoReal | None                 # None si no se dijo o si el rol no ve costos
 
@@ -348,7 +292,7 @@ def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
 
     - Stock que queda negativo (RN-32).
     - Dosis por ha a más de 5 veces del promedio de lo usado antes con ese producto (RB-29; decisión del 4/12/2026).
-    - Costo incompleto (RN-10, RN-17): insumo sin precio, sin valor de referencia o sin forma de costear.
+    - Costo incompleto (RN-10, RN-17): insumo sin precio, sin valor de referencia o sin costo dicho.
     """
     avisos = []
     for i in labor.insumos:
@@ -377,11 +321,8 @@ def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
         if labor.costeo == "por_ha":
             avisos.append(f"No hay precio de referencia para {labor.tipo_labor_nombre}: la labor queda con costo "
                           "incompleto hasta que se cargue.")
-        elif labor.temporales is not None:
-            avisos.append("No hay pago por día de referencia para los temporales: la labor queda con costo "
-                          "incompleto hasta que se cargue.")
         else:
-            avisos.append("La labor queda con costo incompleto: no tiene temporales, costo ni personal propio.")
+            avisos.append("La labor queda con costo incompleto: falta el costo de lo que se hizo.")
     return avisos
 
 

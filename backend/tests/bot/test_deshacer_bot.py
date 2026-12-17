@@ -42,7 +42,7 @@ def est(admin, pool, dolar_actual):
 @pytest.fixture(autouse=True)
 def _frases(modelo):
     base = {"lote": None, "campo": None, "tipo": None, "equipo": None, "fecha_dicha": None, "ha": None,
-            "cultivo": None, "contratado": None, "personal_propio": None, "descripcion": None, "costo": None,
+            "cultivo": None, "contratado": None, "descripcion": None, "costo": None,
             "temporales": None, "insumos": [], "insumos_quitar": []}
     modelo.extracciones.update({
         PULVERIZACION: {**base, "lote": "lote 1", "tipo": "pulverizacion", "fecha_dicha": "ayer", "ha": 50,
