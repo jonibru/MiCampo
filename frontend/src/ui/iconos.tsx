@@ -5,6 +5,10 @@ const TRAZOS = {
   mas: <path d="M12 5v14M5 12h14" />,
   seguir: <path d="M9 6l6 6-6 6" />,
   volver: <path d="M15 6l-6 6 6 6" />,
+  /** Se despliega una lista (el nombre del establecimiento, con varios). */
+  abajo: <path d="M6 9l6 6 6-6" />,
+  /** El elegido de una lista. */
+  listo: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   labor: <><circle cx="7" cy="16" r="4" /><circle cx="18" cy="17" r="3" /><path d="M7 12V6h6l2 6h3a2 2 0 0 1 2 2v1M11 16h4M13 6v6" /></>,
   lluvia: <path d="M7 15a4 4 0 0 1 0-8 5 5 0 0 1 9.6 1.5A3.5 3.5 0 0 1 17 15zM8 18l-1 3M12 18l-1 3M16 18l-1 3" />,
   campo: <path d="M2 20h20L18 6H6L2 20zM5.5 15h13M8 10h8M12 6v14" />,

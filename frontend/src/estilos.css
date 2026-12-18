@@ -506,6 +506,12 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .inicio__revisar a { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--toque); color: inherit; font-weight: 700; text-decoration: none; }
 .inicio__revisar li + li { border-top: 1px solid var(--borde); }
 .inicio__revisar svg { flex: none; color: var(--texto-suave); }
+/* El nombre del establecimiento, con varios (RF-28): se toca para elegir otro. Mismo estilo que el nombre solo. */
+.inicio__elegir { display: inline-flex; align-items: center; gap: 0.15em; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
+.inicio__elegir svg { flex: none; -webkit-text-stroke: 0; color: var(--amarillo); }
+.inicio__establecimientos button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--toque); padding: 0.5rem 0; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.inicio__establecimientos small { display: block; font-weight: 400; color: var(--texto-suave); }
+.inicio__establecimientos [aria-current] svg { color: var(--verde); }
 .inicio__carga { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
 
 /* El resaltado queda mientras el puntero está encima: el color de base va debajo del degradé para que no parpadee. */

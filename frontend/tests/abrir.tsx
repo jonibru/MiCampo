@@ -7,9 +7,11 @@ import { crearClienteConsultas } from "../src/api/consultas";
 import { CUENTAS_PRUEBA } from "../src/api/simulada/estado";
 import { ProveedorSesion } from "../src/sesion";
 
-export type Como = "dueno" | "encargado" | "baja" | null;
+export type Como = "dueno" | "encargado" | "baja" | "varios" | null;
 
-const TOKENS: Record<Exclude<Como, null>, string> = { dueno: "sim-dueno", encargado: "sim-encargado", baja: "sim-baja" };
+const TOKENS: Record<Exclude<Como, null>, string> = {
+  dueno: "sim-dueno", encargado: "sim-encargado", baja: "sim-baja", varios: "sim-varios",
+};
 
 /** Abre el panel como lo vería esa persona (o sin sesión), en la ruta dada. */
 /** `ruta` puede llevar estado del router: por ejemplo, el origen de "Volver" (`{ pathname, state: { de } }`). */

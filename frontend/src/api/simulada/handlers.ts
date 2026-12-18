@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import type { CargaDeLote, HistorialLote, Lluvia, ListaLluvias, Yo } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { TIPOS_LABOR, aDecimos, deDecimos, estadoInicial, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } from "./estado";
-import { error, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, validarFecha } from "./comun";
+import { error, esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, validarFecha } from "./comun";
 import { aLote, handlersCampos } from "./campos";
 import { handlersCombustible } from "./combustible";
 import { aDesmonte, handlersDesmontes } from "./desmontes";
@@ -27,6 +27,24 @@ export function estadoSimulada(): EstadoSim {
 }
 
 /** Identifica al usuario por el token. */
+function establecimientosDe(u: UsuarioSim): Yo["establecimientos"] {
+  const todos = [{ id: estado.establecimiento.id, nombre: estado.establecimiento.nombre, rol: u.rol }, ...(u.otros ?? [])];
+  return todos.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+function yoDe(u: UsuarioSim): Yo {
+  const lista = establecimientosDe(u);
+  const actual = lista.find((e) => e.id === u.elegido) ?? lista.find((e) => e.id === estado.establecimiento.id)!;
+  return {
+    usuario: { id: u.id, nombre: u.nombre },
+    establecimiento: { id: actual.id, nombre: actual.nombre },
+    rol: actual.rol,
+    visibilidad: actual.rol === "dueno" ? "todo" : estado.establecimiento.visibilidad_encargado,
+    es_administrador: false,
+    establecimientos: lista,
+  };
+}
+
 function quien(request: Request): UsuarioSim | Response {
   return quienDe(estado, request);
 }
@@ -82,14 +100,22 @@ export const handlers = [
   http.get("*/api/yo", ({ request }) => {
     const u = quien(request);
     if (u instanceof Response) return u;
-    const yo: Yo = {
-      usuario: { id: u.id, nombre: u.nombre },
-      establecimiento: { id: estado.establecimiento.id, nombre: estado.establecimiento.nombre },
-      rol: u.rol,
-      visibilidad: u.rol === "dueno" ? "todo" : estado.establecimiento.visibilidad_encargado,
-      es_administrador: false,
-    };
-    return HttpResponse.json(yo);
+    return HttpResponse.json(yoDe(u));
+  }),
+
+  // Como rutas.py: solo uno de sus establecimientos activos; otro, o uno que no existe, da 404 y no cambia nada.
+  http.post("*/api/yo/establecimiento", async ({ request }) => {
+    const u = quien(request);
+    if (u instanceof Response) return u;
+    const cuerpo = await leerCuerpo(request);
+    if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
+    const id = cuerpo.establecimiento_id;
+    if (id === undefined || id === null) return invalido("Falta el establecimiento.", "establecimiento_id");
+    if (!establecimientosDe(u).some((e) => e.id === id)) {
+      return error(404, { error: "no_existe", mensaje: "Ese establecimiento no existe.", campo: "establecimiento_id" });
+    }
+    u.elegido = String(id);
+    return HttpResponse.json(yoDe(u));
   }),
 
   http.get("*/api/lluvias", ({ request }) => {
