@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../../api/consultas";
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorApi } from "../../api/cliente";
@@ -40,7 +41,7 @@ export function DetalleLabor() {
     return (
       <>
         <Encabezado titulo="Labor" volver={volver} />
-        {consulta.isPending ? <Cargando /> : consulta.isError ? (
+        {consulta.isPending ? <Cargando /> : falloSinDatos(consulta) ? (
           <Aviso tipo="error">
             {consulta.error.message}{" "}
             <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>

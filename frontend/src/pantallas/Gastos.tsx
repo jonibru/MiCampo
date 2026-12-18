@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useGastoEstablecimiento } from "../api/gastos";
@@ -35,7 +36,7 @@ export function Gastos() {
             <strong aria-live="polite">{nombreCampana(mostrada)}</strong>
             <button type="button" className="boton boton--chico" aria-label="Campaña siguiente" disabled={mostrada >= actual} onClick={() => setCampana(mostrada + 1)}>›</button>
           </nav>
-          {consulta.isPending ? <Cargando /> : consulta.isError ? (
+          {consulta.isPending ? <Cargando /> : falloSinDatos(consulta) ? (
             <Aviso tipo="error">
               {consulta.error.message}{" "}
               <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>

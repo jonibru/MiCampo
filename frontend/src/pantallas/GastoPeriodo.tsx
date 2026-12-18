@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useState } from "react";
 import { useCampos } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
@@ -27,7 +28,7 @@ export function GastoPeriodo() {
   const error = consulta.error instanceof ErrorApi ? consulta.error : null;
   const errorEn = (campo: string) => error?.campo === campo ? error.message : null;
   // Un error sin campo propio en el formulario se muestra arriba, nunca se pierde.
-  const errorGeneral = consulta.isError && !["desde", "hasta", "lote_id"].includes(error?.campo ?? "") ? consulta.error.message : null;
+  const errorGeneral = falloSinDatos(consulta) && !["desde", "hasta", "lote_id"].includes(error?.campo ?? "") ? consulta.error.message : null;
 
   return (
     <>

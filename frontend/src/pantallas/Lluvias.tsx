@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useAnularLluvia, useCargarLluvia, useLluvias, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
@@ -228,7 +229,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
 
       {consulta.isPending ? (
         <Cargando />
-      ) : consulta.isError ? (
+      ) : falloSinDatos(consulta) ? (
         <Aviso tipo="error">
           {consulta.error.message}{" "}
           <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>

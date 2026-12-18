@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useCampos } from "../api/campos";
@@ -74,7 +75,7 @@ export function Inicio() {
 
 interface Consulta { isPending: boolean; isError: boolean; error: Error | null; data: unknown; refetch: () => unknown }
 
-const esSinConexion = (c: Consulta) => c.isError && c.error instanceof ErrorApi && c.error.codigo === "sin_conexion";
+const esSinConexion = (c: Consulta) => falloSinDatos(c) && c.error instanceof ErrorApi && c.error.codigo === "sin_conexion";
 
 /**
  * El nombre del establecimiento. A quien tiene más de uno (RF-28), tocarlo le abre la lista para pasar a otro: el
@@ -139,7 +140,7 @@ function Seccion({ titulo, consultas, children }: { titulo: string; consultas: C
       </section>
     );
   }
-  const fallo = consultas.find((c) => c.isError);
+  const fallo = consultas.find(falloSinDatos);
   return (
     <section className="hoja" aria-label={titulo}>
       <h2 className="hoja__titulo">{titulo}</h2>

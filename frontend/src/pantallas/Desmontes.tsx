@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useAnularDesmonte, useDesmontes } from "../api/desmontes";
@@ -45,7 +46,7 @@ export function Desmontes() {
 
         {consulta.isPending ? (
           <Cargando />
-        ) : consulta.isError ? (
+        ) : falloSinDatos(consulta) ? (
           <Aviso tipo="error">
             {consulta.error.message}{" "}
             <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>

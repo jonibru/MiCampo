@@ -3,6 +3,8 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 
 import { useOrigen } from "./ui/volver";
 import { GuardiaSalida } from "./ui/GuardiaSalida";
 import { ErrorApi } from "./api/cliente";
+import { falloSinDatos } from "./api/consultas";
+import { DatosGuardados } from "./ui/DatosGuardados";
 import { Entrar } from "./pantallas/Entrar";
 import { Campos } from "./pantallas/Campos";
 import { CargarDesmonte } from "./pantallas/CargarDesmonte";
@@ -82,7 +84,8 @@ function ConSesion() {
   const { salir } = useSesion();
 
   if (yo.isPending) return <CargandoCuenta />;
-  if (yo.isError) {
+  // Sin señal, con la cuenta guardada en el celular, se entra igual con lo guardado.
+  if (falloSinDatos(yo)) {
     const sinAcceso = yo.error instanceof ErrorApi && yo.error.codigo === "sin_acceso";
     return (
       <main className="centrado">
@@ -157,6 +160,7 @@ function Marco() {
         <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" /></div>
       </div>
       <main className="contenido">
+        <DatosGuardados />
         {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
         <div key={pathname} className="pantalla-entra"><Outlet /></div>
       </main>
