@@ -321,7 +321,7 @@ def test_insumo_del_catalogo_se_copia_al_cargar(pool, admin, est):
 
 @pytest.mark.parametrize("kw, mensaje, campo, codigo", [
     ({"ha": "101"}, "El lote tiene 100 ha limpias en este ciclo y la labor dice 101 ha", "ha", "ha_de_mas"),
-    ({"tipo": "pulverizacion_dron"}, "no tiene dron propio", "contratado", "equipo_no_propio"),
+    ({"tipo": "pulverizacion_dron", "precio_ha_declarado": "9"}, "solo si la labor fue contratada", None, None),
     ({"tipo": "siembra"}, "Falta el cultivo de la siembra", "cultivo_id", None),
     ({"tipo": "otra"}, "lleva una descripción", None, None),
     ({"tipo": "inexistente"}, "Ese tipo de labor no existe", "tipo", None),
@@ -343,6 +343,14 @@ def test_pulverizacion_contratada_con_equipo_ajeno_y_costo_real(pool, est):
                                           precio_ha_declarado="9")).labor
     assert l.costos.costo_servicio_usd == Decimal("450.00")
     assert (l.costo_real.importe, l.costo_real.por, l.costo_real.moneda) == (Decimal("9"), "ha", "USD")
+
+
+@pytest.mark.parametrize("tipo", ["pulverizacion_dron", "pulverizacion_avion"])
+def test_pulverizacion_con_un_equipo_que_no_es_propio(pool, est, tipo):
+    """RN-11 (decidido el 15/12/2026): se carga sin marcarla contratada; el equipo queda en el tipo."""
+    with como(pool, est) as conn:
+        l = lab.guardar_labor(conn, datos(est, tipo)).labor
+    assert (l.tipo_labor, l.contratado) == (tipo, False)
 
 
 def test_siembra_con_otro_ciclo_abierto(pool, admin, est):

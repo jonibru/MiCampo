@@ -128,7 +128,8 @@ def equipos_propios(conn: psycopg.Connection) -> list[str]:
 
 
 def fijar_equipos_propios(conn: psycopg.Connection, equipos: list[str]) -> list[str]:
-    """Los equipos de pulverización que tiene el establecimiento (RN-11); vacío: todo se contrata. Solo el dueño."""
+    """Los equipos de pulverización que tiene el establecimiento. Informativo: no limita qué se carga (RN-11, decidido el
+    15/12/2026). Solo el dueño."""
     if not isinstance(equipos, list):
         raise ErrorValidacion("Los equipos tienen que ir en una lista.", "equipos")
     if any(e not in EQUIPOS for e in equipos):

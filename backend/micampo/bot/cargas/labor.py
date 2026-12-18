@@ -7,7 +7,6 @@ convierte en la pregunta que corresponde:
 
 - ha de más (RN-34): se preguntan las ha.
 - ciclo cerrado (RB-23, HU-20): se avisa que solo el dueño lo reabre y se pregunta la fecha.
-- pulverización con un equipo que no es propio (RN-11): "¿fue contratada?". Si es que no, no se puede cargar así.
 - siembra con otro cultivo abierto en el lote (RN-02): "¿terminaste de cosechar?". Con el sí, se cierra el lote en
   la fecha de la siembra y se carga la siembra, en la misma transacción.
 
@@ -634,10 +633,6 @@ class Labor:
     def _revision_del_error(self, datos: dict, e: ErrorValidacion) -> Revision:
         """La regla que rechazó la carga, como pregunta (RB-08)."""
         error = str(e)
-        if e.codigo == "equipo_no_propio":
-            if datos.get("contratado") is None:
-                return Revision(falta="contratado", error=error)
-            return Revision(falta="bloqueo", error=error.split(":")[0] + ": sin contratar no se puede cargar.")
         if e.codigo == "otro_ciclo_abierto" and datos["tipo"] == "siembra":
             if datos.get("cerrar_lote") is None:
                 return Revision(falta="cerrar_lote", error=error)

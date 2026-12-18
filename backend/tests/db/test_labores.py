@@ -408,17 +408,19 @@ def test_una_labor_cargada_tarde_usa_el_valor_que_regia_en_su_fecha(app, m, admi
     assert fila(app, "labor", labor(app, m, "disco", "2026-12-05", ha=10))["costo_servicio_usd"] == 350
 
 
-def test_pulverizacion_por_equipo_y_solo_con_equipos_propios(app, m):
+def test_pulverizacion_por_equipo_sin_exigir_equipo_propio(app, m):
+    """RN-11 (decidido el 15/12/2026): el precio va por equipo, y no hace falta tenerlo cargado como propio."""
     ctx(app, m["dueno"], m["est"])
     ref(app, m, "pulverizacion", 8, tipo_labor="pulverizacion_mosquito")
     ref(app, m, "pulverizacion", 12, tipo_labor="pulverizacion_dron")
     assert fila(app, "labor", labor(app, m, "pulverizacion_mosquito"))["costo_servicio_usd"] == 400
-    rechaza(app, "el establecimiento no tiene dron propio: ¿la pulverización fue contratada?",
-            sql_labor() + ")", m["est"], m["lote"], "pulverizacion_dron", "2026-11-20", 50)
-    contratada = labor(app, m, "pulverizacion_dron", contratado=True)
-    assert fila(app, "labor", contratada)["costo_servicio_usd"] == 600
-    app.execute("update establecimiento set equipos_pulverizacion = array['mosquito', 'dron'] where id = %s", (m["est"],))
-    assert fila(app, "labor", labor(app, m, "pulverizacion_dron"))["costo_servicio_usd"] == 600
+    assert uno(app, "select equipos_pulverizacion from establecimiento where id = %s", m["est"]) == ["mosquito"]
+    sin_decir = fila(app, "labor", labor(app, m, "pulverizacion_dron"))
+    assert (sin_decir["costo_servicio_usd"], sin_decir["contratado"]) == (600, False)
+    assert fila(app, "labor", labor(app, m, "pulverizacion_dron", contratado=True))["costo_servicio_usd"] == 600
+    # RF-10 no cambia: el costo real sigue pidiendo "contratada", también con un equipo que no es propio.
+    rechaza(app, "solo si la labor fue contratada", sql_labor(", precio_ha_declarado") + ", 9)",
+            m["est"], m["lote"], "pulverizacion_dron", "2026-11-20", 50)
 
 
 def test_contratada_con_costo_real_por_ha_o_total(app, m):

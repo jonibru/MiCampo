@@ -108,7 +108,7 @@ def errores_de_la_base(*, duplicado: str | None = None, en_uso: str | None = Non
 
 
 def _con_punto(mensaje: str) -> str:
-    """Punto final, salvo que el mensaje ya termine en una pregunta ("¿la pulverización fue contratada?")."""
+    """Punto final, salvo que el mensaje ya termine en una pregunta ("¿terminaste de cosechar?")."""
     return mensaje if mensaje.endswith(("?", "!", ".")) else mensaje + "."
 
 

@@ -10,7 +10,7 @@ class ErrorValidacion(Exception):
     """Un dato no cumple una regla fija. El mensaje se le puede mostrar a la persona tal cual.
 
     `campo` dice qué dato falló (por ejemplo "mm"), para que el panel lo marque; puede faltar.
-    `codigo` es la marca fija de algunas reglas de la base (por ejemplo "equipo_no_propio" u "otro_ciclo_abierto"),
+    `codigo` es la marca fija de algunas reglas de la base (por ejemplo "ha_de_mas" u "otro_ciclo_abierto"),
     para que el panel o el bot sepan qué preguntar; puede faltar.
     """
 
