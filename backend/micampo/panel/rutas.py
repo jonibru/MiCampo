@@ -24,9 +24,9 @@ from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_ll
 from micampo.panel import idempotencia
 from micampo.panel import rutas_combustible, rutas_compras, rutas_desmontes, rutas_gastos, rutas_historial, rutas_labores
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
-from micampo.panel.datos import fecha as _fecha, objeto as _objeto, uuid_de as _uuid
+from micampo.panel.datos import fecha as _fecha, objeto as _objeto, referencia as _referencia, uuid_de as _uuid
 from micampo.panel.limites import LimitePedidos
-from micampo.panel.sesion import ErrorApi, abrir_sesion, sin_sesion
+from micampo.panel.sesion import ErrorApi, abrir_sesion, elegir_establecimiento, sin_sesion
 
 DIAS_POR_DEFECTO = 30
 
@@ -60,6 +60,13 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     def sesion(request: Request):
         return abrir_sesion(pool, cuenta(request))
 
+    async def leer_json(request: Request) -> Any:
+        crudo = await request.body()
+        try:
+            return json.loads(crudo) if crudo.strip() else None
+        except (ValueError, RecursionError):     # RecursionError: un JSON anidado de más
+            raise ErrorValidacion("El pedido no es válido.") from None
+
     async def con_cuerpo(request: Request, operacion: Callable[[Any, Any], Any], estado: int = 200,
                          es_carga: bool = False) -> Response:
         """Para los POST: token, después el cuerpo (JSON leído a mano, para que un cuerpo roto sin sesión dé 401 y
@@ -70,11 +77,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
         respuesta sin volver a cargar."""
         auth_id = await run_in_threadpool(cuenta, request)
         clave = idempotencia.validar_clave(request.headers.get(idempotencia.ENCABEZADO)) if es_carga else None
-        crudo = await request.body()
-        try:
-            cuerpo = json.loads(crudo) if crudo.strip() else None
-        except (ValueError, RecursionError):     # RecursionError: un JSON anidado de más
-            raise ErrorValidacion("El pedido no es válido.") from None
+        cuerpo = await leer_json(request)
         pedido = f"{request.method} {request.url.path}"
 
         def correr() -> tuple[int, Any]:
@@ -106,16 +109,37 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
 
     # Sesión ---------------------------------------------------------------------------------------------------------
 
+    def _yo(s) -> dict:
+        return {
+            "usuario": {"id": str(s.usuario), "nombre": s.nombre},
+            "establecimiento": {"id": str(s.establecimiento), "nombre": s.establecimiento_nombre},
+            "rol": s.rol,
+            "visibilidad": s.visibilidad,
+            "es_administrador": s.es_administrador,
+            "establecimientos": [{"id": str(i), "nombre": n, "rol": r} for i, n, r in s.establecimientos],
+        }
+
     @rutas.get("/yo")
     def yo(request: Request):
         with sesion(request) as (_conn, s):
-            return {
-                "usuario": {"id": str(s.usuario), "nombre": s.nombre},
-                "establecimiento": {"id": str(s.establecimiento), "nombre": s.establecimiento_nombre},
-                "rol": s.rol,
-                "visibilidad": s.visibilidad,
-                "es_administrador": s.es_administrador,
-            }
+            return _yo(s)
+
+    @rutas.post("/yo/establecimiento")
+    async def cambiar_establecimiento(request: Request):
+        """RF-28: el usuario con varios establecimientos pasa a otro suyo. Devuelve la sesión nueva, como /yo."""
+        auth_id = await run_in_threadpool(cuenta, request)
+        cuerpo = _objeto(await leer_json(request))
+        elegido = _referencia(cuerpo.get("establecimiento_id"), "establecimiento_id", "Ese establecimiento no existe.")
+        if elegido is None:
+            raise ErrorValidacion("Falta el establecimiento.", "establecimiento_id")
+
+        def correr():
+            with abrir_sesion(pool, auth_id) as (conn, s):
+                elegir_establecimiento(conn, s, elegido)
+            with abrir_sesion(pool, auth_id) as (_conn, s):
+                return _yo(s)
+
+        return await run_in_threadpool(correr)
 
     # Lluvias (RF-35) ------------------------------------------------------------------------------------------------
 

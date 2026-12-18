@@ -36,6 +36,25 @@ def _tema(primero: str) -> str | None:
     return next((e for palabra, e in _TEMAS if palabra in bajo), None)
 
 
+_NUMERADO = re.compile(r"^(\d{1,2})\. ")
+_PREGUNTA = re.compile(r"^(¿[^?]*\?)")
+
+
+def _por_parrafos(texto: str) -> str:
+    """Varias cargas juntas (17/12/2026): cada párrafo «1. Lluvia: …» lleva su número en negrita y el formato de su
+    carga; el título y la pregunta del final, en negrita."""
+    parrafos = texto.split("\n\n")
+    for i, p in enumerate(parrafos):
+        numero = _NUMERADO.match(p)
+        if numero:
+            parrafos[i] = f"*{numero.group(1)}.* " + formatear(p[numero.end():])
+        elif p.startswith("¿"):          # la pregunta y las respuestas posibles, en negrita
+            parrafos[i] = re.sub(r"(?<= )(Sí|Cancelar)(?= )", r"*\1*", _PREGUNTA.sub(r"*\1*", p, count=1))
+        elif p.endswith(":") and "\n" not in p:
+            parrafos[i] = f"*{p}*"
+    return "\n\n".join(parrafos)
+
+
 def formatear(texto: str) -> str:
     """El texto con formato de WhatsApp. Lo que ya tiene formato (negritas o un emoji nuestro) va como está."""
     saludo = _SALUDO.match(texto or "")
@@ -43,6 +62,8 @@ def formatear(texto: str) -> str:
         return saludo.group(0) + formatear(texto[saludo.end():])
     if not texto or "*" in texto or texto.startswith(_EMOJIS):
         return texto
+    if "\n\n" in texto and any(_NUMERADO.match(p) for p in texto.split("\n\n")):
+        return _por_parrafos(texto)
     lineas = texto.split("\n")
     primero = lineas[0]
     emoji = "✅" if primero.startswith("Listo") else _tema(primero)

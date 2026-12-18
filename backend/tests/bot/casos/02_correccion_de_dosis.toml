@@ -1,0 +1,24 @@
+nombre = "Corregir la dosis antes del Sí recalcula el total"
+origen = "Conversación del 17/12/2026 14:09, ESTANCIA VICTORIA («Perdón, es 2,5 litros por hectárea»)"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Hoy aplicamos cipermetrina, eh, 2,3 litros por hectárea en el lote 2 de Sánchez."
+contiene = ["Lote 2", "Cipermetrina", "2,3 l/ha"]
+
+[[turnos]]
+persona = "Perdón, es 2,5 litros por hectárea."
+contiene = ["2,5 l/ha", "175 l"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = []

@@ -1,0 +1,20 @@
+nombre = "Un costo de servicio sin decir si fue contratado se pregunta, no se bloquea"
+origen = "Prueba de Maximiliano, 17/12/2026 19:52, Viento Norte («el costo real solo si fue contratada» lo trabó)"
+causa = "regla"
+
+[[turnos]]
+persona = "Hoy pulverizamos con dron Power Plus a 2 litros por hectárea en Las 80, salió 10 dólares la hectárea."
+contiene = ["contratada"]
+no_contiene = ["Corregí el dato o cancelá"]
+
+[[turnos]]
+persona = "Sí, contratada."
+contiene = ["Glifosato 66%"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = ["Glifosato"]

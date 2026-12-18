@@ -3,10 +3,11 @@
 El audio se baja, se guarda, se transcribe con los nombres del establecimiento como palabras clave y sigue el mismo
 camino que un texto. La transcripción y su costo quedan en el mensaje.
 """
+import uuid
 from decimal import Decimal
 
 import pytest
-from db.helpers import crear_establecimiento
+from db.helpers import codigo_libre, crear_establecimiento
 from micampo.bot import textos
 from micampo.bot.modelo import Uso
 from micampo.bot.worker import Worker
@@ -119,6 +120,39 @@ def test_palabras_clave_del_establecimiento_y_de_ningun_otro(pool, canal, modelo
     claves = transcriptor.llamadas[0][2]
     assert {"La Loma", "El Bajo", "Zqherbicida"} <= set(claves)
     assert "Lote ajeno zq" not in claves and "Campo archivado zq" not in claves
+
+
+def test_palabras_clave_suman_nombres_y_marcas_del_catalogo(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    """Pedido del 17/12/2026: «cipermetrina» se transcribió «hipermetrina» porque el transcriptor solo conocía los
+    productos propios. Van primero los del establecimiento; del catálogo, el nombre y las marcas (alias con
+    mayúscula), sin abreviaturas, sin los dados de baja y sin lo que el establecimiento ya tiene como propio."""
+    s = uuid.uuid4().hex[:6]
+    nuevos = []
+    try:
+        def catalogo(nombre, alias, activo=True):
+            nuevos.append(admin.execute(
+                "insert into catalogo_producto (codigo, nombre, categoria, unidad, alias, activo) "
+                "values (%s, %s, 'insecticida', 'l', %s, %s) returning id",
+                (codigo_libre(admin, "insecticida"), nombre, alias, activo)).fetchone()[0])
+            return nuevos[-1]
+
+        catalogo(f"Zqcipermetrina{s}", [f"Zqmarca{s}", f"zqabrev{s}"])
+        catalogo(f"Zqbaja{s}", [], activo=False)
+        ya_propio = catalogo(f"Zqpropio{s}", [f"Zqmarcapropia{s}"])
+        admin.execute("insert into producto (establecimiento_id, nombre, categoria, unidad, catalogo_id, creado_por) "
+                      "values (%s, %s, 'insecticida', 'l', %s, %s)", (est["est"], f"Zqpropio{s}", ya_propio,
+                                                                       est["dueno"]))
+        worker, transcriptor, _ = armar(pool, canal, modelo, reloj, {"m1": "hola"})
+        enviar(est["tel"], tipo="audio", media_id="m1")
+        worker.procesar_todo()
+        claves = transcriptor.llamadas[0][2]
+        assert {f"Zqcipermetrina{s}", f"Zqmarca{s}", f"Zqpropio{s}"} <= set(claves)
+        assert not {f"zqabrev{s}", f"Zqbaja{s}", f"Zqmarcapropia{s}"} & set(claves)
+        # Lo propio va antes que el catálogo: si hay más de 100, se corta lo menos importante.
+        assert claves.index(f"Zqpropio{s}") < claves.index(f"Zqcipermetrina{s}") < claves.index(f"Zqmarca{s}")
+    finally:
+        admin.execute("delete from producto where catalogo_id = any(%s)", (nuevos,))
+        admin.execute("delete from catalogo_producto where id = any(%s)", (nuevos,))
 
 
 def test_un_audio_sin_palabras_no_llama_al_modelo(pool, canal, modelo, reloj, admin, enviar, est, bajados):

@@ -1,0 +1,18 @@
+nombre = "«Cargalo como producto nuevo» es una indicación, no otra carga"
+origen = "Conversación del 17/12/2026 14:09, ESTANCIA VICTORIA"
+causa = "clasificador"
+estado = "falla_conocida"
+nota = "El clasificador a veces separa «Cargalo como producto nuevo» como una carga «otra» y el bot responde que no puede cargarla (en la prueba del 17/12 falló una vez de dos)"
+
+[[turnos]]
+persona = "Hoy aplicamos cipermetrina, eh, 2,3 litros por hectárea en el lote 2 de Sánchez. Cargalo como producto nuevo."
+contiene = ["Cipermetrina", "2,3 l/ha"]
+no_contiene = ["Todavía no puedo cargar"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = ["Cipermetrina"]

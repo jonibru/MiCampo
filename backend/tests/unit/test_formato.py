@@ -95,3 +95,43 @@ def test_el_canal_de_whatsapp_manda_el_texto_con_formato(monkeypatch):
     canal.enviar_opciones("+5493735533546", CONFIRMACION, [Opcion("si", "Sí")])
     assert cuerpos[0]["text"]["body"] == "✅ Listo, cargué la lluvia."
     assert cuerpos[1]["interactive"]["body"]["text"] == formatear(CONFIRMACION)
+
+
+GRUPO = ("Entendí 2 cargas. Revisalas:\n\n"
+         "1. Lluvia: 15 mm el miércoles 2/12/2026.\n\n"
+         "2. Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+         "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+         "Ojo: el stock de Glifosato 48% queda en -100 l.\n\n"
+         "¿Las cargo? Sí carga las 2. Si alguna está mal, decime cuál. Cancelar no carga ninguna.")
+
+
+def test_varias_cargas_juntas_cada_una_con_su_formato():
+    """17/12/2026: número en negrita y el formato de cada carga; título y pregunta en negrita."""
+    assert formatear(GRUPO) == (
+        "*Entendí 2 cargas. Revisalas:*\n\n"
+        "*1.* 🌧️ *Lluvia:* 15 mm el miércoles 2/12/2026.\n\n"
+        "*2.* 🚜 *Labor:* Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+        "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+        "⚠️ *Ojo:* el stock de Glifosato 48% queda en -100 l.\n\n"
+        "*¿Las cargo?* *Sí* carga las 2. Si alguna está mal, decime cuál. *Cancelar* no carga ninguna.")
+
+
+def test_una_lista_numerada_comun_no_cambia():
+    texto = "«glifosato»: ¿cuál?\n1. Glifosato 66%\n2. Glifosato 69%"
+    assert formatear(texto) == texto
+
+
+def test_un_texto_largo_con_botones_no_se_corta(monkeypatch):
+    """WhatsApp corta el cuerpo de los botones en 1024: lo que sobra va antes, como texto, por párrafos."""
+    cuerpos = []
+    monkeypatch.setattr("urllib.request.urlopen",
+                        lambda pedido, timeout=None: cuerpos.append(json.loads(pedido.data)) or _Respuesta(b"{}"))
+    largo = "\n\n".join(f"{k}. Lluvia: {k} mm el miércoles 2/12/2026." + " x" * 60 for k in range(1, 9))
+    texto = "Entendí 8 cargas. Revisalas:\n\n" + largo + "\n\n¿Las cargo? Sí carga las 8."
+    CanalWhatsApp("T", "123").enviar_opciones("+5493735533546", texto, [Opcion("si", "Sí")])
+    assert len(cuerpos) > 1
+    assert all(c["type"] == "text" for c in cuerpos[:-1])
+    ultimo = cuerpos[-1]["interactive"]["body"]["text"]
+    assert len(ultimo) <= 1024 and ultimo.endswith("*Sí* carga las 8.")
+    enviado = "\n\n".join([c["text"]["body"] for c in cuerpos[:-1]] + [ultimo])
+    assert enviado == formatear(texto)

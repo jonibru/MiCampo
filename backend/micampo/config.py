@@ -35,6 +35,7 @@ class Config:
     bot_audios_password: str | None = None
     elevenlabs_api_key: str | None = None
     panel_url: str = "https://micampo-panel.pages.dev/inicio"   # el bot lo nombra en su ayuda
+    modelo: str = "claude-sonnet-5-5"                              # MICAMPO_MODELO: uno de modelo_claude.PRECIOS
 
     @property
     def guarda_audios(self) -> bool:
@@ -70,4 +71,5 @@ class Config:
             # Transcripción de audios (RB-04). Sin la clave, el bot contesta que todavía no escucha audios.
             elevenlabs_api_key=os.environ.get("ELEVENLABS_API_KEY", "").strip() or None,
             panel_url=os.environ.get("PANEL_URL", "").strip() or cls.panel_url,
+            modelo=os.environ.get("MICAMPO_MODELO", "").strip() or cls.modelo,
         )

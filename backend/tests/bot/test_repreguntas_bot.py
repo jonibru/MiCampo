@@ -116,8 +116,9 @@ def test_la_confirmacion_invita_a_corregir_directo(worker, canal, admin, enviar,
 def test_en_la_confirmacion_lo_que_no_se_entiende_se_cita(worker, canal, enviar, est):
     conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "¿De dónde sacás ese costo?")
-    assert r.texto == ("No entendí «¿De dónde sacás ese costo?». Si está bien, respondé Sí; si algo está mal, "
-                       "decime qué cambia; si no la querés, Cancelar.")
+    assert r.texto.startswith("No entendí «¿De dónde sacás ese costo?». Tengo esto:\nLabor: Pulverización")
+    assert r.texto.endswith(".\nSi está bien, respondé Sí; si algo está mal, decime qué cambia; si no la querés, "
+                            "Cancelar.")
     assert r.opciones == ["Sí", "Corregir", "Cancelar"]
 
 

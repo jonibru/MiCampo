@@ -2,7 +2,7 @@
 from datetime import date, datetime, timezone
 
 import pytest
-from micampo.fechas import fecha_local, formatear_fecha, resolver_fecha
+from micampo.fechas import es_relativa, fecha_local, formatear_fecha, nota_fecha, resolver_fecha
 
 # Jueves 3 de diciembre de 2026.
 REF = date(2026, 12, 3)
@@ -66,3 +66,41 @@ def test_el_dia_del_mensaje_es_el_de_argentina():
 
 def test_formato_de_la_confirmacion():
     assert formatear_fecha(REF) == "jueves 3/12/2026"
+
+
+# Fechas relativas y aproximadas (pedido del 17/12/2026: «hace 4 días» no se entendía) -------------------------------
+
+@pytest.mark.parametrize("dicho, esperada", [
+    ("hace 4 días", date(2026, 11, 29)),
+    ("Hace 4 dias", date(2026, 11, 29)),
+    ("4 días atrás", date(2026, 11, 29)),
+    ("hace una semana", date(2026, 11, 26)),
+    ("hace más o menos 2 semanas", date(2026, 11, 19)),
+    ("hace un par de semanas", date(2026, 11, 19)),
+    ("hace una semana y media", date(2026, 11, 23)),
+    ("hace un mes", date(2026, 11, 3)),
+    ("hace más o menos un mes y medio", date(2026, 10, 19)),
+    ("hace como 3 meses", date(2026, 9, 3)),
+    ("hace quince días", date(2026, 11, 18)),
+    ("más o menos el 15 de septiembre", date(2026, 9, 15)),
+    ("jueves 3/12/2026", REF),                  # como lo escribe el bot en la confirmación
+])
+def test_fechas_relativas(dicho, esperada):
+    assert resolver_fecha(dicho, REF) == esperada
+
+
+@pytest.mark.parametrize("dicho", ["hace unos días", "hace un tiempo", "esta semana", "hace medio día"])
+def test_lo_relativo_sin_numero_se_pregunta(dicho):
+    assert resolver_fecha(dicho, REF) is None
+
+
+def test_un_mes_atras_desde_un_dia_que_no_existe_va_al_ultimo_del_mes():
+    assert resolver_fecha("hace un mes", date(2027, 3, 31)) == date(2027, 2, 28)
+
+
+def test_la_confirmacion_aclara_una_fecha_calculada():
+    assert es_relativa("hace 4 días") and es_relativa("más o menos el 15") and not es_relativa("ayer")
+    assert nota_fecha({"fecha": "2026-11-29", "fecha_dicha": "hace  4 días"}) == [
+        "La fecha la calculé de «hace 4 días»: si no es esa, decime qué día fue."]
+    assert nota_fecha({"fecha": "2026-12-02", "fecha_dicha": "ayer"}) == []
+    assert nota_fecha({"fecha": None, "fecha_dicha": "hace unos días"}) == []

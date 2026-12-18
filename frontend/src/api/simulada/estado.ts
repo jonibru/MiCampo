@@ -8,6 +8,11 @@ export interface UsuarioSim {
   nombre: string;
   rol: Rol;
   activa: boolean;
+  /** Otros establecimientos suyos (RF-28). La simulada tiene los datos de uno solo: al cambiar, solo cambian el
+   * nombre y el rol que devuelve /api/yo. */
+  otros?: { id: string; nombre: string; rol: Rol }[];
+  /** El establecimiento elegido; sin valor, el principal. */
+  elegido?: string;
 }
 
 export interface LluviaSim {
@@ -227,6 +232,7 @@ export const CUENTAS_PRUEBA: Record<string, string> = {
   "dueno@prueba.com": "sim-dueno",
   "encargado@prueba.com": "sim-encargado",
   "baja@prueba.com": "sim-baja",
+  "varios@prueba.com": "sim-varios",
 };
 
 let siguiente = 1;
@@ -241,8 +247,10 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       "u-dueno": { id: "u-dueno", nombre: "Juan Pérez", rol: "dueno", activa: true },
       "u-encargado": { id: "u-encargado", nombre: "Pedro Gómez", rol: "encargado", activa: true },
       "u-baja": { id: "u-baja", nombre: "Ana Baja", rol: "encargado", activa: false },
+      "u-varios": { id: "u-varios", nombre: "Lucía Varios", rol: "dueno", activa: true,
+                    otros: [{ id: "est-2", nombre: "El Ombú", rol: "encargado" }] },
     },
-    tokens: { "sim-dueno": "u-dueno", "sim-encargado": "u-encargado", "sim-baja": "u-baja" },
+    tokens: { "sim-dueno": "u-dueno", "sim-encargado": "u-encargado", "sim-baja": "u-baja", "sim-varios": "u-varios" },
     lluvias: [],
     combustible: [],
     desmontes: [],

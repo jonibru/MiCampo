@@ -1,0 +1,33 @@
+nombre = "Cuando no entiende en una confirmación, repite qué está confirmando"
+origen = "Conversación del 17/12/2026 14:17 a 14:29, ESTANCIA VICTORIA; nota de Jonathan de las 14:47"
+causa = "texto"
+nota = "Arreglado el 17/12/2026: «No entendí» repite la carga que está esperando el Sí"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Eh, hoy aplicamos cipermetrina en el lote 2 de Sánchez. Aplicamos, eh, 2,2 litros por hectárea."
+contiene = ["Lote 2", "2,2 l/ha"]
+
+[[turnos]]
+persona = "Después cargá una compra de cipermetrina, eh, de la Angelotti. Compramos 200 litros a 3, eh, dólares el litro."
+contiene = ["otra carga", "2,2 l/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor", "200 l"]
+
+[[turnos]]
+persona = "Te quedó otra consulta pendiente en el medio, después de la carga de la labor."
+contiene = ["200 l"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la compra"]
+
+[resultado]
+cargadas = { labor = 1, compra = 1 }
+productos_creados = []

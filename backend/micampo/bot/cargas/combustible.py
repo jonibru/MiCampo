@@ -24,7 +24,7 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
 from micampo.bot.textos import LA_CARGO, normalizar
-from micampo.fechas import formatear_fecha, resolver_fecha
+from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones.combustible import (anular_combustible, cargar_combustible, obtener_combustible,
                                              precio_referencia_gasoil, preparar_combustible)
@@ -157,7 +157,7 @@ class Combustible:
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
         precio = [] if datos.get("precio_referencia") else [self._precio(datos) + "."]   # ya va en el detalle
-        lineas = [f"Gasoil: {self.resumen(datos)}."] + precio + revision.detalle + revision.avisos
+        lineas = [f"Gasoil: {self.resumen(datos)}."] + nota_fecha(datos) + precio + revision.detalle + revision.avisos
         return "\n".join(lineas + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
