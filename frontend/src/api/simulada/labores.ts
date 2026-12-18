@@ -80,7 +80,7 @@ export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
   const ve = veCostos(estado, u);
   return {
     id: l.id, fecha: l.fecha, lote: { id: lote.id, nombre: lote.nombre, campo: campo.nombre }, ciclo,
-    tipo: { codigo: tipo.codigo, nombre: tipo.nombre, equipo: tipo.equipo }, ha: l.ha, descripcion: l.descripcion,
+    tipo: { codigo: tipo.codigo, nombre: tipo.nombre, equipo: tipo.equipo }, ha: l.ha, distancia_surcos_cm: l.distancia_surcos_cm, descripcion: l.descripcion,
     contratado: l.contratado, personal_propio: l.personal_propio,
     // El pago, la moneda, el tipo de cambio y el costo de los temporales no le llegan a quien no ve costos (RB-18).
     temporales: l.temporales && (ve ? l.temporales : { personas: l.temporales.personas, dias: l.temporales.dias }),
@@ -147,6 +147,17 @@ export function handlersLabores(obtener: () => EstadoSim) {
     const cultivo = CULTIVOS.find((x) => x.id === c.cultivo_id);
     if (esSiembra && !cultivo) return invalido("Falta el cultivo de la siembra.", "cultivo_id");
     if (!esSiembra && !vacio(c.cultivo_id)) return invalido("El cultivo se indica solo en la siembra.", "cultivo_id");
+    // Distancia entre surcos: opcional, en cm, solo en la siembra. No cambia costos ni stock.
+    let distancia: string | null = null;
+    if (!vacio(c.distancia_surcos_cm)) {
+      const campoSurcos = "distancia_surcos_cm";
+      if (!esTexto(c.distancia_surcos_cm)) return invalido('La distancia entre surcos tiene que ir como texto, por ejemplo "12.5".', campoSurcos);
+      const exacta = aBig(c.distancia_surcos_cm, 4);
+      if (exacta === null) return invalido("La distancia entre surcos tiene que ser un número.", campoSurcos);
+      if (!esSiembra) return invalido("La distancia entre surcos se indica solo en la siembra.", campoSurcos);
+      if (exacta < 15n * pot10(4) || exacta > 100n * pot10(4)) return invalido("La distancia entre surcos va de 15 a 100 cm.", campoSurcos);
+      distancia = aTexto(aBig(c.distancia_surcos_cm, 1)!, 1);
+    }
     const descripcion = esTexto(c.descripcion) && c.descripcion.trim() ? c.descripcion.trim() : null;
     if (tipo.codigo === "otra" && !descripcion) return invalido('Una labor "otra" lleva una descripción de lo que se hizo.', "descripcion");
     // Desde el 17/12/2026 no se cargan temporales ni personal propio; la carpida y "otra" llevan el costo sin "contraté".
@@ -273,7 +284,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
     return {
       lote, campoNombre: campo.nombre, fecha, tipo, ha, cicloExistente: ciclo, insumos, avisos,
       datos: {
-        lote_id: lote.id, fecha, tipo: tipo.codigo, ha: aTexto(ha, 2), cultivo_id: esSiembra ? cultivo!.id : null, descripcion,
+        lote_id: lote.id, fecha, tipo: tipo.codigo, ha: aTexto(ha, 2), cultivo_id: esSiembra ? cultivo!.id : null, distancia_surcos_cm: distancia, descripcion,
         contratado, costo_real: real, insumos: [],
       },
       costos: {
@@ -295,6 +306,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
       fecha: ev.fecha,
       tipo: { codigo: ev.tipo.codigo, nombre: ev.tipo.nombre, equipo: ev.tipo.equipo },
       ha: aTexto(ev.ha, 2),
+      distancia_surcos_cm: ev.datos.distancia_surcos_cm,
       ciclo: { nombre: ciclo?.nombre ?? "en preparación", ha_limpias: ciclo?.ha_limpias ?? ev.lote.ha_limpias, nuevo: ciclo === null },
       contratado: ev.datos.contratado,
       insumos: ev.insumos.map((i) => ({
@@ -359,7 +371,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
       });
       const nueva: LaborSim = {
         id: nuevoId(), fecha: ev.fecha, lote_id: lote.id, ciclo_id: ciclo.id, tipo: ev.tipo.codigo, ha: aTexto(ev.ha, 2),
-        descripcion: ev.datos.descripcion, contratado: ev.datos.contratado, personal_propio: false,
+        distancia_surcos_cm: ev.datos.distancia_surcos_cm, descripcion: ev.datos.descripcion, contratado: ev.datos.contratado, personal_propio: false,
         temporales: null, costo_real: ev.datos.costo_real, insumos: lineas, costos: ev.costos,
         origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };

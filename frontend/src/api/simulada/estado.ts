@@ -151,6 +151,7 @@ export interface LaborSim {
   ciclo_id: string;
   tipo: string;
   ha: string;
+  distancia_surcos_cm: string | null;
   descripcion: string | null;
   contratado: boolean;
   /** Solo en labores de antes del 17/12/2026 (para leer): las nuevas no los llevan. */
@@ -302,13 +303,13 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     estado.labores.push(
       {
         id: "la-1", fecha: sumarDias(fechaHoy, -1), lote_id: "lo-1", ciclo_id: "ci-1", tipo: "pulverizacion_mosquito", ha: "120.00",
-        descripcion: null, contratado: false, personal_propio: false, temporales: null, costo_real: null, insumos: [insumo],
+        distancia_surcos_cm: null, descripcion: null, contratado: false, personal_propio: false, temporales: null, costo_real: null, insumos: [insumo],
         costos: { precio_servicio_ha_usd: "12.0000", costo_servicio_usd: "1440.00", costo_insumos_usd: "1260.00", costo_total_usd: "2700.00", costo_total_ha_usd: "22.50", costo_incompleto: false },
         origen: "bot", creado_por: "u-dueno", creado_en: `${sumarDias(fechaHoy, -1)}T19:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
       },
       {
         id: "la-2", fecha: sumarDias(fechaHoy, -2), lote_id: "lo-1", ciclo_id: "ci-1", tipo: "disco", ha: "60.00",
-        descripcion: null, contratado: false, personal_propio: false, temporales: null, costo_real: null, insumos: [],
+        distancia_surcos_cm: null, descripcion: null, contratado: false, personal_propio: false, temporales: null, costo_real: null, insumos: [],
         costos: { precio_servicio_ha_usd: null, costo_servicio_usd: null, costo_insumos_usd: "0.00", costo_total_usd: "0.00", costo_total_ha_usd: "0.00", costo_incompleto: true },
         origen: "panel", creado_por: "u-encargado", creado_en: `${sumarDias(fechaHoy, -2)}T18:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
       },

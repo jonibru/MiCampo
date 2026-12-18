@@ -319,7 +319,9 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
         cultivo_id=referencia(d.get("cultivo_id"), "cultivo_id", "El cultivo no existe."),
         descripcion=texto_o_nada(d.get("descripcion"), "descripcion", "la descripción"),
         moneda=moneda, precio_ha_declarado=precio_ha, costo_declarado=costo,
-        insumos=insumos)
+        insumos=insumos,
+        distancia_surcos_cm=numero_texto(d.get("distancia_surcos_cm"), "distancia_surcos_cm",
+                                         "la distancia entre surcos"))
 
 
 # Respuestas -------------------------------------------------------------------------------------------------------
@@ -396,6 +398,7 @@ def _labor(l: op_labores.Labor) -> dict:
         "ciclo": {"id": str(l.ciclo_id), "nombre": l.ciclo, "estado": l.ciclo_estado},
         "tipo": _tipo(l),
         "ha": str(l.ha),
+        "distancia_surcos_cm": _texto(l.distancia_surcos_cm),
         "cultivo": {"id": str(l.cultivo_id), "nombre": l.cultivo} if l.cultivo_id else None,
         "descripcion": l.descripcion,
         "contratado": l.contratado,
@@ -443,6 +446,7 @@ def _revision(r: op_labores.Revision, pedido: dict) -> dict:
         "fecha": l.fecha.isoformat(),
         "tipo": _tipo(l),
         "ha": str(l.ha),
+        "distancia_surcos_cm": _texto(l.distancia_surcos_cm),
         "descripcion": l.descripcion,
         "personal_propio": l.personal_propio,
         "temporales": _temporales(l),

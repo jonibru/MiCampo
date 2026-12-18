@@ -104,7 +104,7 @@ function Datos({ labor: l }: { labor: Labor }) {
       <section className="hoja" aria-label="Datos de la labor">
         <dl className="datos">
           <dt>Lote</dt><dd>{l.lote.campo} · {l.lote.nombre}</dd>
-          <dt>Hectáreas</dt><dd>{formatearSinCeros(l.ha)} ha</dd>
+          <dt>Hectáreas</dt><dd>{formatearSinCeros(l.ha)} ha{l.distancia_surcos_cm && `, a ${formatearSinCeros(l.distancia_surcos_cm)} cm`}</dd>
           {l.tipo.equipo && <><dt>Equipo</dt><dd>{EQUIPO[l.tipo.equipo]}</dd></>}
           {l.descripcion && <><dt>Qué se hizo</dt><dd>{l.descripcion}</dd></>}
           {l.personal_propio && <><dt>Hecha por</dt><dd>Personal propio</dd></>}
