@@ -146,7 +146,12 @@ class CanalWhatsApp:
                     "text": {"body": formatear(texto)[:4096]}})
 
     def enviar_opciones(self, telefono: str, texto: str, opciones: list[Opcion]) -> None:
-        # WhatsApp admite hasta 3 botones, de hasta 20 caracteres, y un cuerpo de hasta 1024.
+        # WhatsApp admite hasta 3 botones, de hasta 20 caracteres, y un cuerpo de hasta 1024. Un texto más largo (varias
+        # cargas juntas, una labor con muchos productos) no se corta: va como texto y los botones con su último párrafo.
+        texto = formatear(texto)
+        while len(texto) > 1024 and "\n\n" in texto:
+            antes, texto = texto.split("\n\n", 1)
+            self.enviar_texto(telefono, antes)
         botones = [{"type": "reply", "reply": {"id": o.id, "title": o.titulo[:20]}} for o in opciones[:3]]
         self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "interactive",
                     "interactive": {"type": "button", "body": {"text": formatear(texto)[:1024]}, "action": {"buttons": botones}}})

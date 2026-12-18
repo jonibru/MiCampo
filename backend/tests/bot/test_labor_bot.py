@@ -591,15 +591,15 @@ def test_hu02_corregir_el_lote_vuelve_a_buscarlo(worker, canal, admin, enviar, e
 
 # HU-21: varias cargas en un mensaje ----------------------------------------------------------------------------------
 
-def test_hu21_lluvia_y_labor_en_un_mensaje_se_confirman_de_a_una(worker, canal, admin, enviar, est, modelo):
+def test_hu21_lluvia_y_labor_en_un_mensaje_se_confirman_juntas(worker, canal, admin, enviar, est, modelo):
     texto = "llovieron 20 mm y después pulvericé el lote 1"
     modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("lluvia", "llovieron 20 mm"),
                                                             FragmentoCarga("labor", PULVERIZACION)])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto.startswith("Carga 1 de 2. Lluvia: 20 mm")
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "Cancelar")
-    assert r.texto.startswith("Carga 2 de 2. Labor: Pulverización con mosquito en Lote 1")
-    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert r.texto.startswith("Entendí 2 cargas. Revisalas:\n\n1. Lluvia: 20 mm")
+    assert "\n\n2. Labor: Pulverización con mosquito en Lote 1" in r.texto
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "Sí, cargar todas")
+    assert r.texto.startswith("Listo, cargué las 2:\n- Lluvia: 20 mm")
     assert len(labores(admin, est)) == 1
 
 

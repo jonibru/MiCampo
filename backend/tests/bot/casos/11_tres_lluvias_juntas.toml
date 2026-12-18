@@ -1,0 +1,15 @@
+nombre = "Varias lluvias en un audio se confirman juntas en un solo mensaje"
+origen = "Prueba de Maximiliano, 17/12/2026 19:36, Viento Norte («hace 4 días», cargar varias de una vez)"
+causa = "flujo"
+
+[[turnos]]
+persona = "Llovieron 25 milímetros hace 4 días en Las 80, 12 milímetros ayer en el lote 2 de Sánchez y hoy 8 milímetros en el lote molino."
+contiene = ["3 cargas", "29/11/2026", "25 mm", "12 mm", "8 mm"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 3"]
+
+[resultado]
+cargadas = { lluvia = 3 }
+productos_creados = []

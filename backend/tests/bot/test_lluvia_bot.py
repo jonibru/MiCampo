@@ -140,7 +140,8 @@ def test_algo_que_no_se_entiende_mientras_espera_vuelve_a_pedir_la_respuesta(wor
     worker.procesar_todo()
     enviar(tel, "uh, no sé")
     worker.procesar_todo()
-    assert (canal.ultimo().texto, canal.ultimo().opciones) == (textos.no_entendi("uh, no sé"), ["Sí", "Corregir", "Cancelar"])
+    assert (canal.ultimo().texto, canal.ultimo().opciones) == (textos.no_entendi("uh, no sé", "Lluvia: 23 mm el jueves 3/12/2026"),
+                                                                ["Sí", "Corregir", "Cancelar"])
     assert estado(admin, m) == "esperando_confirmacion"
 
 
@@ -215,18 +216,20 @@ def test_si_ese_dia_ya_hay_lluvia_avisa_sin_frenar(worker, canal, admin, enviar,
     assert len(lluvias(admin, est)) == 2
 
 
-def test_un_mensaje_con_dos_lluvias_se_confirma_de_a_una(worker, canal, admin, enviar, est, modelo):
-    """HU-21: el bot las separa y confirma de a una; si cancelo una, las otras siguen."""
+def test_un_mensaje_con_dos_lluvias_se_confirma_junto_y_se_puede_sacar_una(worker, canal, admin, enviar, est, modelo):
+    """HU-21 con la decisión del 17/12/2026: el bot las separa y las muestra juntas; si saco una, la otra sigue."""
     tel = est["tel_dueno"]
     texto = "ayer llovieron 10 y hoy 5"
     modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("lluvia", "ayer llovieron 10"),
                                                             FragmentoCarga("lluvia", "hoy 5")])
     m = enviar(tel, texto)
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Carga 1 de 2. Lluvia: 10 mm el miércoles 2/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."
-    enviar(tel, "Cancelar")
+    assert canal.ultimo().texto == ("Entendí 2 cargas. Revisalas:\n\n1. Lluvia: 10 mm el miércoles 2/12/2026.\n\n"
+                                    "2. Lluvia: 5 mm el jueves 3/12/2026.\n\n" + textos.CONFIRMAR_GRUPO.format(n=2))
+    assert canal.ultimo().opciones == ["Sí, cargar todas", "Corregir", "Cancelar todas"]
+    enviar(tel, "la 1 no")
     worker.procesar_todo()
-    assert canal.textos()[-2:] == [textos.CANCELADO, "Carga 2 de 2. Lluvia: 5 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."]
+    assert canal.textos()[-2:] == [textos.QUITADA.format(k=1), "Lluvia: 5 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia."]
     enviar(tel, "Sí")
     worker.procesar_todo()
     assert [(f, mm) for f, mm, *_ in lluvias(admin, est)] == [(date(2026, 12, 3), Decimal("5.0"))]

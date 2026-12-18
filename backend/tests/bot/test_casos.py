@@ -18,7 +18,13 @@ Los casos están en tests/bot/casos/*.toml (formato en casos/LEEME.md). Hay dos 
   modelo no responde siempre igual: cuando pasa varias veces seguidas, se cambia a "pasa". Para ver por qué fallan:
 
       MICAMPO_EVAL=1 MICAMPO_EVAL_DETALLE=1 pytest tests/bot/test_casos.py -k "precio" -v
+
+Para comparar modelos (17/12/2026): MICAMPO_EVAL_MODELO elige uno de modelo_claude.PRECIOS (por defecto, el del
+bot) y MICAMPO_EVAL_SALIDA=archivo.jsonl anota por caso si pasó, sus fallas, el costo y la demora del modelo:
+
+      MICAMPO_EVAL=1 MICAMPO_EVAL_MODELO=claude-sonnet-5-5 MICAMPO_EVAL_SALIDA=sonnet.jsonl pytest tests/bot/test_casos.py
 """
+import json
 import os
 import pathlib
 import tomllib
@@ -209,7 +215,8 @@ def claude():
     cargar_env_local()
     if not os.environ.get("ANTHROPIC_API_KEY"):
         pytest.skip("falta ANTHROPIC_API_KEY (backend/.env)")
-    return ModeloClaude(os.environ["ANTHROPIC_API_KEY"])
+    from micampo.bot.modelo_claude import MODELO
+    return ModeloClaude(os.environ["ANTHROPIC_API_KEY"], modelo=os.environ.get("MICAMPO_EVAL_MODELO") or MODELO)
 
 
 def _parametros():
@@ -226,6 +233,14 @@ def test_caso_con_claude(caso, pool, canal, reloj, admin, enviar, catalogo_base,
     est = armar_establecimiento(admin, caso)
     reloj.avanzar(seconds=1)
     fallas = correr_caso(caso, Worker(pool, canal, claude, reloj), canal, enviar, reloj, admin, est)
+    if os.environ.get("MICAMPO_EVAL_SALIDA"):
+        costo, demora, mensajes = admin.execute(
+            "select coalesce(sum(costo_usd), 0), coalesce(sum(duracion_ms), 0), count(*) from mensaje_bot "
+            "where establecimiento_id = %s", (est["est"],)).fetchone()
+        with open(os.environ["MICAMPO_EVAL_SALIDA"], "a", encoding="utf-8") as salida:
+            salida.write(json.dumps({"caso": caso["nombre"], "modelo": claude.version_modelos, "paso": not fallas,
+                                     "fallas": fallas, "costo_usd": str(costo), "modelo_ms": demora,
+                                     "mensajes": mensajes}, ensure_ascii=False) + "\n")
     assert not fallas, f"{caso['nombre']}\n\n" + "\n\n".join(fallas)
 
 

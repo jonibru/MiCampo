@@ -33,7 +33,7 @@ from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
 from micampo.bot.textos import LA_CARGO, normalizar
-from micampo.fechas import formatear_fecha, resolver_fecha
+from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import compras as op
 from micampo.operaciones.comun import ve_costos
@@ -286,7 +286,7 @@ class Compra:
         return f"{revision.error} {texto}" if revision.error else texto
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
-        lineas = [f"Compra: {self.resumen(datos)}."] + revision.detalle + revision.avisos
+        lineas = [f"Compra: {self.resumen(datos)}."] + nota_fecha(datos) + revision.detalle + revision.avisos
         return "\n".join(lineas + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:

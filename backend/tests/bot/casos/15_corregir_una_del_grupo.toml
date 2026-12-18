@@ -1,0 +1,19 @@
+nombre = "En una confirmación de varias, «la 2 fueron 5 mm» corrige solo esa"
+origen = "Pedido del 17/12/2026: elegir cuál corregir cuando el bot entendió varias cargas"
+causa = "flujo"
+
+[[turnos]]
+persona = "Ayer llovieron 20 milímetros en Las 80 y 15 en el lote 1 de Sánchez."
+contiene = ["2 cargas", "20 mm", "15 mm"]
+
+[[turnos]]
+persona = "La 2 fueron 5 milímetros."
+contiene = ["5 mm", "20 mm"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué las 2"]
+
+[resultado]
+cargadas = { lluvia = 2 }
+productos_creados = []

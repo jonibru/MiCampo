@@ -105,7 +105,9 @@ def test_dos_respuestas_sin_avance_dan_la_salida(worker, canal, admin, enviar, c
 def test_un_dato_que_avanza_vuelve_a_contar_desde_cero(worker, canal, enviar, con_lista):
     conversar(worker, canal, enviar, con_lista["tel_dueno"], PULVERIZACION, "qué se yo", "2")
     r = conversar(worker, canal, enviar, con_lista["tel_dueno"], "mmm")
-    assert r.texto == textos.no_entendi("mmm")                         # primera vez en la confirmación, no la salida
+    # Primera vez en la confirmación, no la salida; repite qué se confirma (nota del 17/12/2026).
+    assert r.texto.startswith("No entendí «mmm». Tengo esto:\nLabor: Pulverización")
+    assert r.texto.endswith("si no la querés, Cancelar.")
 
 
 def test_la_ayuda_en_medio_de_una_pregunta(worker, canal, enviar, con_lista, modelo):
@@ -126,7 +128,7 @@ def test_el_modelo_no_confirma(worker, canal, admin, enviar, est, modelo):
     tres botones; nada se guarda."""
     conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "re bien todo eso che")
-    assert r.texto == textos.no_entendi("re bien todo eso che")
+    assert r.texto.startswith("No entendí «re bien todo eso che». Tengo esto:\nLabor: Pulverización")
     # «joya joya» ya es un Sí por reglas (decisión del 15/12/2026: el sí repetido o con muletillas).
     r = conversar(worker, canal, enviar, est["tel_dueno"], "a ver qué onda")
     assert r.texto.startswith("Sigo sin entenderte. Tengo esto:\nLabor: Pulverización")

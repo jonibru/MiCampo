@@ -49,8 +49,8 @@ from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import (a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
-from micampo.bot.textos import LA_CARGO, normalizar
-from micampo.fechas import formatear_fecha, resolver_fecha
+from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, normalizar
+from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op
 from micampo.operaciones.campos import listar_campos, obtener_lote
@@ -220,10 +220,12 @@ class Labor:
             n.update(cultivo_dicho=extraido["cultivo"], cultivo_id=None, cultivo_nombre=None)
         if _bool(extraido.get("contratado")) is not None:
             n["contratado"] = extraido["contratado"]
+            if n["contratado"] and not n.get("costo") and n.get("costo_no_usado"):   # era contratada, al final
+                n["costo"] = n.pop("costo_no_usado")
         if extraido.get("descripcion"):
             n["descripcion"] = extraido["descripcion"]
         if _costo(extraido.get("costo")):
-            n["costo"] = _costo(extraido["costo"])
+            n["costo"], n["costo_no_usado"] = _costo(extraido["costo"]), None
         if _temporales(extraido.get("temporales")):
             n["temporales"] = True
         quitados = []
@@ -296,7 +298,8 @@ class Labor:
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
         revision = (self._resolver_lote(conn, datos) or self._resolver_tipo(conn, datos)
-                    or self._faltantes(datos) or self._costo_de_temporales(conn, datos)
+                    or self._faltantes(datos) or self._costo_sin_contratar(datos)
+                    or self._costo_de_temporales(conn, datos)
                     or self._resolver_insumos(conn, datos)
                     or self._resolver_cultivo(conn, datos) or self._resolver_nuevos(conn, datos))
         if revision is not None:
@@ -359,7 +362,7 @@ class Labor:
         return f"{revision.error} {texto}" if revision.error else texto
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
-        lineas = [f"Labor: {self.resumen(datos)}."] + self._dicho(datos) + revision.detalle + revision.avisos
+        lineas = [f"Labor: {self.resumen(datos)}."] + nota_fecha(datos) + self._dicho(datos) + revision.detalle + revision.avisos
         return "\n".join(lineas + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
@@ -462,6 +465,19 @@ class Labor:
             return Revision(falta="ha")
         if datos["tipo"] == "otra" and not (datos.get("descripcion") or "").strip():
             return Revision(falta="descripcion")
+        return None
+
+    @staticmethod
+    def _costo_sin_contratar(datos: dict) -> Revision | None:
+        """RF-10: en las labores con precio por ha, el costo dicho del servicio vale solo si fue contratada (la carpida
+        manual y "otra" lo aceptan siempre). Si no se dijo si fue contratada, se pregunta en vez de frenar la carga; si
+        se dijo que no (equipo propio), el costo dicho no se usa: va el valor de referencia, y la confirmación lo dice
+        (logs del 17/12/2026: «fue con dron, 10 dólares la ha» quedaba trabado en "Corregí el dato o cancelá")."""
+        if not datos.get("costo") or datos["tipo"] in ("carpida", "otra") or datos.get("contratado"):
+            return None
+        if datos.get("contratado") is None:
+            return Revision(falta="contratado", error=COSTO_SIN_CONTRATAR)
+        datos["costo_no_usado"], datos["costo"] = datos["costo"], None
         return None
 
     def _costo_de_temporales(self, conn, datos: dict) -> Revision | None:
@@ -655,6 +671,11 @@ class Labor:
             lineas.append(f"Contratada{dicho}.")
         elif costo:
             lineas.append(f"Costo{dicho}.")
+        no_usado = datos.get("costo_no_usado")
+        if no_usado and not costo:
+            lineas.append(f"Con equipo propio no uso el costo que dijiste "
+                          f"({fmt_plata(no_usado['importe'], no_usado.get('moneda') or 'USD')}"
+                          f"{' por ha' if no_usado['por'] == 'ha' else ' en total'}): va el valor de referencia.")
         if datos.get("temporales_por_referencia") and not costo:
             lineas.append("Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés "
                           "cuánto costó, decímelo.")

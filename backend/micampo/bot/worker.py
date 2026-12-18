@@ -19,6 +19,13 @@
   revierte, el error queda. Los que no tienen mensaje (el bucle) van a error_sistema (micampo.bot.errores).
 - "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
   (ver micampo/bot/deshacer.py).
+- Varias cargas de un mismo mensaje se confirman juntas, en un solo mensaje numerado: "Sí" carga todas, «la 2 fue
+  ayer» corrige esa, «la 2 no» la saca, "Cancelar" no carga ninguna. Antes se completa lo que le falta a cada una,
+  de a una pregunta (decisión del 17/12/2026; los mensajes distintos siguen en cola, de a uno, RB-22).
+- Corregir o anular una carga reciente (decisión del 17/12/2026, amplía RB-10): «me equivoqué, fue con dron», «borrá
+  la otra». El modelo elige cuál de las últimas cargas de la persona (7 días) y qué quiere; el sistema muestra cómo
+  queda y, con el "Sí", anula la anterior y carga la corregida en la misma transacción (RF-13). Si no se sabe cuál,
+  se pregunta con la lista.
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
   (app.controlar_mensaje). Con el bot apagado o pasados los 50 mensajes del día, no se llama al modelo y se avisa
   una sola vez.
@@ -36,7 +43,10 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "omitidas": ["compra"],                cargas del mensaje que el bot todavía no hace
      "pregunta": "...",                     el texto de la última pregunta: el modelo interpreta la respuesta con ella
      "intentos": 1,                         respuestas seguidas que no cambiaron nada (a la segunda, la salida)
-     "mapa": [2, 3, 5]}                     si la lista se achicó: el número original de cada opción que quedó
+     "mapa": [2, 3, 5],                     si la lista se achicó: el número original de cada opción que quedó
+     "grupo": true,                         se están confirmando juntas todas las pendientes
+     "elegida": 1}                          la carga del grupo que la persona nombró sin decir qué cambia
+Una carga que corrige otra ya hecha lleva "reemplaza": {"tipo", "registro_id", "resumen"}.
 Las respuestas ("Sí", una corrección) son otros mensajes: llevan {"respuesta_a": id, "accion": ...}.
 """
 import json
@@ -55,7 +65,7 @@ from psycopg_pool import ConnectionPool
 from micampo.bot import consulta_lote, consultas, contexto, deshacer, errores, textos
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
-from micampo.bot.cargas import TipoCarga
+from micampo.bot.cargas import Revision, TipoCarga
 from micampo.bot.cargas.comun import candidatos_por_nombre, elegido, elegido_por_nombre
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
@@ -85,7 +95,21 @@ OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Op
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
 OPCIONES_SALIDA = [Opcion("cancelar", "Cancelar")]
+OPCIONES_GRUPO = [Opcion("si", "Sí, cargar todas"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar todas")]
 MOTIVO_DESHACER = "Deshecha por WhatsApp"
+MOTIVO_CORREGIDA = "Corregida por WhatsApp"
+DIAS_MODIFICAR = 7          # cuánto para atrás se puede corregir o anular por el bot
+_ORDINALES = {"primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5, "sexta": 6, "septima": 7,
+              "octava": 8}
+_NUM_CARGA = r"(\d{1,2}|" + "|".join(_ORDINALES) + r")"
+# «la 2 fue ayer», «en la segunda son 30 mm», «carga 3: …», «cancelá la 2», «sacá la tercera»
+_REFERENCIA = re.compile(r"^(?:(?P<quitar>cancela|cancelala|saca|sacala|quita|quitala|borra|borrala|elimina)\s+)?"
+                         r"(?:en\s+)?(?:la|carga)\s+(?:carga\s+)?(?:numero\s+|nro\s+)?" + _NUM_CARGA + r"\b\s*(?P<resto>.*)$")
+_PREFIJO_ORIGINAL = re.compile(r"^\W*(?:en\s+)?(?:la|carga)\s+(?:carga\s+)?(?:n[uú]mero\s+|nro\.?\s+)?"
+                               r"(?:\d{1,2}|primera|segunda|tercera|cuarta|quinta|sexta|s[eé]ptima|octava)\b[\s:,.\-]*",
+                               re.IGNORECASE)
+_SACAR = {"no", "no va", "no la cargues", "no la quiero", "no se carga", "afuera", "sacala", "cancelala", "esa no",
+          "borrala", "quitala", "no la cargues nada", "no esa no"}
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
                                "compra": Compra()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
@@ -243,6 +267,9 @@ class Worker:
         if clasificacion.intencion == "consulta":
             self._consulta(c, inicio)
             return
+        if clasificacion.intencion == "modificar":
+            self._modificar(c, inicio)
+            return
         if clasificacion.intencion == "ayuda":
             self._evento(c, m["id"], "borrador", {"intencion": "ayuda"}, inicio)
             with self._tx(c, m["id"]) as conn:
@@ -317,7 +344,7 @@ class Worker:
         if recordar is not None:
             b = recordar["borrador"]
             salida.textos.append(f"{textos.SIGO_ESPERANDO} {b.get('pregunta') or ''}".strip())
-            salida.opciones = OPCIONES_CONFIRMACION if b.get("espera") == "confirmacion" else None
+            salida.opciones = self._opciones(b)
         self._enviar(c, salida)
 
     def _eleccion_de_consulta(self, c: Contexto) -> bool:
@@ -376,6 +403,9 @@ class Worker:
         if "deshacer" in b:
             self._responder_deshacer(c, p)
             return
+        if "modificar" in b:
+            self._responder_modificar(c, p)
+            return
         accion = textos.interpretar_respuesta(m["texto"])
         espera = b["espera"]
         tipo = TIPOS[b["cargas"][b["actual"]]["tipo"]]
@@ -384,7 +414,9 @@ class Worker:
             self._responder(c, p, b, "deshacer", Salida(
                 [textos.DESHACER_CON_PENDIENTE], OPCIONES_CONFIRMACION if espera == "confirmacion" else None))
             return
-        if accion == "si" and espera == "dato" and b.get("campo") in tipo.campos_si_no:
+        if b.get("grupo") and espera in ("confirmacion", "correccion"):
+            self._responder_grupo(c, p, accion)
+        elif accion == "si" and espera == "dato" and b.get("campo") in tipo.campos_si_no:
             self._corregir(c, p)              # "¿Fue contratada?" -> "Sí": es el dato, no la confirmación
         elif accion == "cancelar":
             self._cancelar(c, p)
@@ -438,7 +470,7 @@ class Worker:
                        for k, v in nuevos.items() if carga["datos"].get(k) != v and k != "fecha_dicha"]
         if not cambios and accion == "confirmar" and b["espera"] == "confirmacion" and textos.afirma(m["texto"]):
             # El modelo entendió un Sí que las reglas no («Eh, sí, sí, Carlos»), y el mensaje dice sí y no dice no.
-            self._ejecutar(c, p)
+            self._ejecutar_grupo(c, p) if b.get("grupo") else self._ejecutar(c, p)
             return
         if not cambios:
             self._sin_avance(c, p, accion, extraido, inicio)
@@ -467,9 +499,13 @@ class Worker:
         if clasificacion.intencion == "consulta":
             self._consulta(c, inicio, recordar=p)
             return True
+        if clasificacion.intencion == "modificar":      # una carga ya hecha: después de resolver esta
+            self._responder(c, p, b, "modificar", Salida([textos.MODIFICAR_CON_PENDIENTE, b.get("pregunta") or ""],
+                                                         self._opciones(b)))
+            return True
         if clasificacion.intencion != "carga":
             return False
-        opciones = OPCIONES_CONFIRMACION if b["espera"] == "confirmacion" else None
+        opciones = self._opciones(b)
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "otra_carga"},
                          inicio, conn=conn)
@@ -546,9 +582,19 @@ class Worker:
                 self._marcar_pregunta(conn, b, achicada)
                 self._evento(c, p["id"], "pregunta", {"texto": achicada, "opciones": [], "mapa": b["mapa"]},
                              conn=conn)
+            elif b.get("grupo"):
+                # Se repiten todas: «no entendí» solo no dice qué hay que confirmar (nota del 17/12/2026).
+                grupo = b.get("texto_grupo") or b.get("pregunta") or ""
+                texto = textos.NO_ENTENDI_GRUPO.format(dicho=textos.citar(m["texto"]), grupo=grupo)
+                b.pop("elegida", None)
+                salida.textos.append(texto)
+                salida.opciones = OPCIONES_GRUPO
+                self._marcar_pregunta(conn, b, grupo)
+                self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": [o.id for o in salida.opciones]},
+                             conn=conn)
             elif b["espera"] == "confirmacion":
                 texto = (textos.SIN_AVANCE_CONFIRMACION.format(resumen=resumen) if b["intentos"] >= 2
-                         else textos.no_entendi(m["texto"]))
+                         else textos.no_entendi(m["texto"], resumen))
                 salida.textos.append(texto)
                 salida.opciones = OPCIONES_CONFIRMACION
                 self._marcar_pregunta(conn, b, b.get("pregunta"))   # el modelo sigue viendo lo que se confirma
@@ -605,7 +651,7 @@ class Worker:
                               error="la carga ya no estaba pendiente")
                 salida.textos.append(textos.NADA_PENDIENTE)
             else:
-                revision = tipo.revisar(conn, carga["datos"], hoy)
+                revision = self._revisar(conn, carga, hoy)
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
                 if revision.falta:
                     # Algo dejó de valer entre la pregunta y el "Sí" (raro): se vuelve a preguntar.
@@ -615,22 +661,25 @@ class Worker:
                     self._evento(c, p["id"], "confirmado", {"carga": b["actual"]}, conn=conn)
                     # El contexto de esta transacción lleva el id del mensaje con el borrador: la carga queda
                     # unida a ese mensaje (mensaje_id) y a su audio o texto original.
-                    registro = tipo.ejecutar(conn, carga["datos"], hoy)
-                    carga["estado"], carga["registro_id"] = "ejecutada", str(registro)
-                    self._evento(c, p["id"], "ejecutado", {"carga": b["actual"], "tipo": carga["tipo"],
-                                                           "registro_id": str(registro)}, conn=conn)
-                    salida.textos.append(f"Listo, cargué {tipo.nombre}: {tipo.resumen(carga['datos'])}.")
+                    registro = self._ejecutar_carga(conn, c, p["id"], b["actual"], carga, hoy)
+                    salida.textos.append(
+                        textos.CORREGIDA.format(nombre=tipo.nombre, resumen=tipo.resumen(carga["datos"]))
+                        if carga.get("reemplaza") else f"Listo, cargué {tipo.nombre}: {tipo.resumen(carga['datos'])}.")
                     self._siguiente(conn, c, p, b, salida)
                 self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
         self._enviar(c, salida)
 
     def _cancelar(self, c: Contexto, p: dict) -> None:
+        """Cancela la carga que se está confirmando; si se confirmaban juntas, todas (las que quedaban pendientes)."""
         b = p["borrador"]
-        b["cargas"][b["actual"]]["estado"] = "cancelada"
+        canceladas = self._pendientes(b) if b.get("grupo") else [b["actual"]]
+        for i in canceladas:
+            b["cargas"][i]["estado"] = "cancelada"
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "respuesta_usuario",
-                         {"mensaje_id": str(c.mensaje["id"]), "accion": "cancelar", "carga": b["actual"]}, conn=conn)
-            salida = Salida([textos.CANCELADO])
+                         {"mensaje_id": str(c.mensaje["id"]), "accion": "cancelar", "carga": b["actual"],
+                          "cargas": canceladas}, conn=conn)
+            salida = Salida([textos.NINGUNA_CARGADA if len(canceladas) > 1 else textos.CANCELADO])
             self._siguiente(conn, c, p, b, salida)
             self._guardar(conn, c, c.mensaje["id"], "cancelado", {"respuesta_a": str(p["id"]), "accion": "cancelar"})
         self._enviar(c, salida)
@@ -654,9 +703,12 @@ class Worker:
             self._guardar(conn, c, p["id"], "vencido", b)
         if "deshacer" in b:
             return Salida([textos.DESHACER_VENCIDO.format(resumen=_resumen(b["deshacer"]))])
-        carga = b["cargas"][b["actual"]]
-        tipo = TIPOS[carga["tipo"]]
-        return Salida([textos.VENCIDO.format(resumen=f"{tipo.titulo}: {tipo.resumen(carga['datos'])}")])
+        if "modificar" in b:
+            return Salida([textos.MODIFICAR_VENCIDO])
+        indices = self._pendientes(b) if b.get("grupo") else [b["actual"]]
+        resumen = "; ".join(f"{TIPOS[b['cargas'][i]['tipo']].titulo}: "
+                            f"{TIPOS[b['cargas'][i]['tipo']].resumen(b['cargas'][i]['datos'])}" for i in indices)
+        return Salida([textos.VENCIDO.format(resumen=resumen)])
 
     # Deshacer (RB-10, HU-03) ---------------------------------------------------------------------------------------
 
@@ -747,24 +799,40 @@ class Worker:
         self._enviar(c, salida)
 
     def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
-        """Revisa la carga actual con reglas fijas y arma la pregunta: el dato que falta o la confirmación."""
+        """Revisa las cargas pendientes con reglas fijas y arma la pregunta: el dato que le falta a la primera que esté
+        incompleta o, si están todas completas, la confirmación (de todas juntas si son varias, 17/12/2026)."""
         b.pop("mapa", None)                    # una pregunta nueva trae su lista completa
-        carga = b["cargas"][b["actual"]]
-        tipo = TIPOS[carga["tipo"]]
-        revision = tipo.revisar(conn, carga["datos"], fecha_local(self.reloj()))
-        self._evento(c, mensaje_id, "validacion",
-                     {"carga": b["actual"], "falta": revision.falta, "error": revision.error, "avisos": revision.avisos},
-                     conn=conn)
-        if revision.falta:
-            b["espera"], b["campo"] = "dato", revision.falta
-            texto, opciones = tipo.pregunta(carga["datos"], revision), None
+        hoy = fecha_local(self.reloj())
+        pendientes = self._pendientes(b)
+        revisiones = {}
+        for i in pendientes:
+            carga = b["cargas"][i]
+            revision = self._revisar(conn, carga, hoy)
+            self._evento(c, mensaje_id, "validacion",
+                         {"carga": i, "falta": revision.falta, "error": revision.error, "avisos": revision.avisos},
+                         conn=conn)
+            if revision.falta:
+                tipo = TIPOS[carga["tipo"]]
+                b.update(actual=i, grupo=False, espera="dato", campo=revision.falta)
+                b.pop("elegida", None)
+                texto = b["pregunta"] = tipo.pregunta(carga["datos"], revision)
+                if len(b["cargas"]) > 1:
+                    texto = f"Carga {i + 1} de {len(b['cargas'])}. {texto}"
+                self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, None, prefijo)
+                return
+            revisiones[i] = revision
+        b.update(espera="confirmacion", campo=None, actual=pendientes[0], grupo=len(pendientes) > 1)
+        b.pop("elegida", None)
+        if b["grupo"]:
+            texto = b["pregunta"] = b["texto_grupo"] = self._texto_grupo(b, pendientes, revisiones)
+            opciones = OPCIONES_GRUPO
         else:
-            b["espera"], b["campo"] = "confirmacion", None
-            texto, opciones = tipo.confirmacion(carga["datos"], revision), OPCIONES_CONFIRMACION
-        b["pregunta"] = texto
-        pendientes = sum(1 for x in b["cargas"] if x["estado"] == "pendiente")
-        if len(b["cargas"]) > 1 and pendientes:
-            texto = f"Carga {b['actual'] + 1} de {len(b['cargas'])}. {texto}"
+            texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], revisiones[pendientes[0]])
+            opciones = OPCIONES_CONFIRMACION
+        self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, opciones, prefijo)
+
+    def _hacer_pregunta(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, texto: str,
+                        opciones: list[Opcion] | None, prefijo: str | None) -> None:
         if prefijo:
             texto = f"{prefijo} {texto}"
         b["preguntado_en"] = self.reloj().isoformat()
@@ -772,6 +840,323 @@ class Worker:
         salida.textos.append(texto)
         salida.opciones = opciones
         self._evento(c, mensaje_id, "pregunta", {"texto": texto, "opciones": [o.id for o in opciones or []]}, conn=conn)
+
+    @staticmethod
+    def _pendientes(b: dict) -> list[int]:
+        return [i for i, carga in enumerate(b["cargas"]) if carga["estado"] == "pendiente"]
+
+    @staticmethod
+    def _opciones(b: dict) -> list[Opcion] | None:
+        """Los botones de la pregunta que está esperando respuesta."""
+        if b.get("espera") != "confirmacion":
+            return None
+        return OPCIONES_GRUPO if b.get("grupo") else OPCIONES_CONFIRMACION
+
+    def _revisar(self, conn, carga: dict, hoy) -> Revision:
+        """La revisión de reglas fijas de una carga. La que corrige una carga ya hecha se revisa como si la anterior ya
+        estuviera anulada (si no, por ejemplo, el stock o las ha se contarían dos veces) y sin dejar nada hecho."""
+        tipo = TIPOS[carga["tipo"]]
+        anterior = carga.get("reemplaza")
+        if not anterior:
+            return tipo.revisar(conn, carga["datos"], hoy)
+        try:
+            with conn.transaction(force_rollback=True):
+                TIPOS[anterior["tipo"]].anular(conn, UUID(anterior["registro_id"]), MOTIVO_CORREGIDA)
+                return tipo.revisar(conn, carga["datos"], hoy)
+        except (ErrorValidacion, SinPermiso) as e:
+            return Revision(falta="bloqueo", error=f"No puedo corregir esa carga: {e}")
+
+    def _ejecutar_carga(self, conn, c: Contexto, mensaje_id: UUID, i: int, carga: dict, hoy) -> UUID:
+        """Ejecuta una carga confirmada. Si corrige una ya hecha, primero anula esa, en la misma transacción (RF-13)."""
+        anterior = carga.get("reemplaza")
+        if anterior:
+            TIPOS[anterior["tipo"]].anular(conn, UUID(anterior["registro_id"]), MOTIVO_CORREGIDA)
+        registro = TIPOS[carga["tipo"]].ejecutar(conn, carga["datos"], hoy)
+        carga["estado"], carga["registro_id"] = "ejecutada", str(registro)
+        detalle = {"carga": i, "tipo": carga["tipo"], "registro_id": str(registro)}
+        if anterior:
+            detalle["anulada"] = anterior["registro_id"]
+        self._evento(c, mensaje_id, "ejecutado", detalle, conn=conn)
+        return registro
+
+    @staticmethod
+    def _confirmacion(carga: dict, revision: Revision) -> str:
+        tipo = TIPOS[carga["tipo"]]
+        texto = tipo.confirmacion(carga["datos"], revision)
+        anterior = carga.get("reemplaza")
+        if anterior:
+            texto = (textos.CORRECCION_DE.format(nombre=tipo.nombre, resumen=anterior["resumen"]) + "\n"
+                     + texto.removesuffix(textos.LA_CARGO) + textos.CORRIJO)
+        return texto
+
+    def _texto_grupo(self, b: dict, pendientes: list[int], revisiones: dict) -> str:
+        """Todas las cargas pendientes en un mensaje, numeradas como en el mensaje original, con un renglón en blanco
+        entre cada una (pedido del 17/12/2026: legible, para cargar todo junto o elegir cuál corregir). Va liso: el
+        formato de WhatsApp (negritas, emoji de cada carga) lo pone el canal (micampo.bot.formato)."""
+        partes = [textos.GRUPO_TITULO.format(n=len(pendientes))]
+        for i in pendientes:
+            carga = b["cargas"][i]
+            texto = self._confirmacion(carga, revisiones[i])
+            for cierre in (textos.LA_CARGO, textos.CORRIJO):
+                texto = texto.removesuffix(cierre).rstrip("\n")
+            partes.append(f"{i + 1}. {texto}")
+        partes.append(textos.CONFIRMAR_GRUPO.format(n=len(pendientes)))
+        return "\n\n".join(partes)
+
+    # Varias cargas juntas (decisión del 17/12/2026) -----------------------------------------------------------------
+
+    def _responder_grupo(self, c: Contexto, p: dict, accion: str | None) -> None:
+        """La respuesta a la confirmación de varias cargas juntas. Las reglas fijas primero (Sí, Cancelar, «la 2 no»,
+        «la 2 fue ayer»); si no alcanzan, el modelo dice a cuál se refiere y qué quiere, y el sistema lo revisa."""
+        m, b = c.mensaje, p["borrador"]
+        pendientes = self._pendientes(b)
+        if accion == "si":
+            self._ejecutar_grupo(c, p)
+            return
+        if accion == "cancelar":
+            self._cancelar(c, p)
+            return
+        if accion == "corregir":
+            b["espera"] = "correccion"
+            self._responder(c, p, b, "corregir", Salida([textos.PEDIR_CORRECCION_GRUPO]))
+            return
+        if accion == "no":
+            self._responder(c, p, b, "no", Salida([textos.CORREGIR_O_CANCELAR_GRUPO], OPCIONES_NO))
+            return
+        inicio = time.monotonic()
+        texto = m["texto"]
+        k, quitar, resto = self._referencia(texto, len(b["cargas"]))
+        if k is not None and k in pendientes:
+            if quitar or textos.normalizar(resto) in _SACAR:
+                self._quitar(c, p, [k], inicio)
+            elif not resto.strip():
+                b["elegida"] = k
+                carga = b["cargas"][k]
+                pregunta = textos.QUE_CAMBIA.format(k=k + 1, resumen=_resumen(carga))
+                b["espera"] = "correccion"
+                self._responder(c, p, b, "elegir", Salida([pregunta]))
+            else:
+                self._corregir_grupo(c, p, [k], resto, inicio)
+            return
+        if b.get("elegida") in pendientes:
+            self._corregir_grupo(c, p, [b["elegida"]], texto, inicio)
+            return
+        lista = [f"{_resumen(carga)}" + ("" if carga["estado"] == "pendiente" else " (ya no va)")
+                 for carga in b["cargas"]]
+        eleccion, uso = self.modelo.elegir_cargas(texto, lista, "pendientes", contexto=self._contexto(c))
+        c.uso = c.uso.sumar(uso)
+        elegidas = [n - 1 for n in eleccion.get("cargas") or []
+                    if isinstance(n, int) and not isinstance(n, bool) and n - 1 in pendientes]
+        que = eleccion.get("accion")
+        if que == "confirmar" and textos.afirma(texto):
+            self._ejecutar_grupo(c, p)
+        elif que == "quitar" and elegidas:
+            self._quitar(c, p, elegidas, inicio)
+        elif que == "corregir" and elegidas:
+            self._corregir_grupo(c, p, elegidas, texto, inicio)
+        elif que == "otra_cosa" and self._otra_cosa(c, p, inicio):
+            return
+        else:
+            self._sin_avance(c, p, que or "no_se_entiende", eleccion, inicio)
+
+    @staticmethod
+    def _referencia(texto: str, n: int) -> tuple[int | None, bool, str]:
+        """«la 2 fue ayer» -> (1, False, "fue ayer"); «sacá la 3» -> (2, True, ""). El resto sale del texto original,
+        con sus comas y puntos («la 1 fueron 2,5 litros»)."""
+        m = _REFERENCIA.match(textos.normalizar(texto))
+        if not m:
+            return None, False, ""
+        numero = m.group(2)
+        k = int(numero) if numero.isdigit() else _ORDINALES[numero]
+        if not 1 <= k <= n:
+            return None, False, ""
+        sin_verbo = re.sub(r"^\W*(?:cancel[aá](?:la)?|sac[aá](?:la)?|quit[aá](?:la)?|borr[aá](?:la)?|elimin[aá])\s+", "",
+                           texto, flags=re.IGNORECASE)
+        resto = _PREFIJO_ORIGINAL.sub("", sin_verbo, count=1).strip()
+        return k - 1, bool(m.group("quitar")), resto
+
+    def _quitar(self, c: Contexto, p: dict, indices: list[int], inicio: float) -> None:
+        """Saca del grupo las cargas que la persona no quiere; las demás siguen (HU-21)."""
+        m, b = c.mensaje, p["borrador"]
+        for i in indices:
+            b["cargas"][i]["estado"] = "cancelada"
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "quitar", "cargas": indices}, inicio, conn=conn)
+            salida = Salida([textos.QUITADA.format(k=", ".join(str(i + 1) for i in indices))])
+            if self._pendientes(b):
+                self._preguntar(conn, c, p["id"], b, salida)
+                self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            else:
+                salida.textos[-1] = textos.NINGUNA_CARGADA
+                self._siguiente(conn, c, p, b, salida)
+            self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "quitar"})
+        self._enviar(c, salida)
+
+    def _corregir_grupo(self, c: Contexto, p: dict, indices: list[int], texto: str, inicio: float) -> None:
+        """Corrige una o más cargas del grupo con lo que dijo la persona y vuelve a mostrar todas."""
+        m, b = c.mensaje, p["borrador"]
+        referencia = datetime.fromisoformat(b["referencia"]).date()
+        cambios = []
+        for i in indices:
+            carga = b["cargas"][i]
+            tipo = TIPOS[carga["tipo"]]
+            extraido, uso = self.modelo.extraer(carga["tipo"], texto, carga["datos"], contexto=self._contexto(c))
+            c.uso = c.uso.sumar(uso)
+            nuevos, hechos = tipo.corregir(carga["datos"], extraido, referencia)
+            if hechos:
+                carga["datos"] = nuevos
+                cambios += [{**cambio, "carga": i} for cambio in hechos]
+        if not cambios:
+            self._sin_avance(c, p, "responde", None, inicio)
+            return
+        b["intentos"] = 0
+        correcciones = (p["correcciones"] or []) + [
+            {**cambio, "texto": m["texto"], "mensaje_id": str(m["id"]), "tipo": b["cargas"][cambio["carga"]]["tipo"]}
+            for cambio in cambios]
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "correccion", "cambios": cambios}, inicio, conn=conn)
+            salida = Salida()
+            self._preguntar(conn, c, p["id"], b, salida)
+            self._guardar(conn, c, p["id"], "esperando_confirmacion", b, correcciones=correcciones)
+            self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "correccion"})
+        self._enviar(c, salida)
+
+    def _ejecutar_grupo(self, c: Contexto, p: dict) -> None:
+        """El "Sí" a varias cargas: se cargan todas en una sola transacción; si una dejó de valer, no se carga ninguna
+        y se pregunta lo que le falta (RB-09, RNF-01)."""
+        m, b = c.mensaje, p["borrador"]
+        hoy = fecha_local(self.reloj())
+        salida = Salida()
+        with self._tx(c, p["id"]) as conn:
+            estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
+            pendientes = self._pendientes(b)
+            if estado != "esperando_confirmacion" or not pendientes:
+                self._guardar(conn, c, m["id"], "rechazado", {"respuesta_a": str(p["id"]), "accion": "si"},
+                              error="la carga ya no estaba pendiente")
+                salida.textos.append(textos.NADA_PENDIENTE)
+            else:
+                self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si",
+                                                               "cargas": pendientes}, conn=conn)
+                if any(self._revisar(conn, b["cargas"][i], hoy).falta for i in pendientes):
+                    self._preguntar(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
+                    self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+                else:
+                    lineas = []
+                    for i in pendientes:
+                        carga = b["cargas"][i]
+                        tipo = TIPOS[carga["tipo"]]
+                        self._evento(c, p["id"], "confirmado", {"carga": i}, conn=conn)
+                        self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
+                        lineas.append(f"- {tipo.titulo.capitalize()}: {tipo.resumen(carga['datos'])}.")
+                    salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))] + lineas))
+                    self._siguiente(conn, c, p, b, salida)
+                self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
+        self._enviar(c, salida)
+
+    # Corregir o anular una carga ya hecha (decisión del 17/12/2026, amplía RB-10) -------------------------------------
+
+    def _modificar(self, c: Contexto, inicio: float) -> None:
+        """«me equivoqué, fue con dron», «borrá la otra»: el modelo elige cuál de las últimas cargas y qué quiere hacer;
+        si no se sabe cuál, se pregunta con la lista."""
+        m = c.mensaje
+        with self._tx(c, m["id"]) as conn:
+            recientes = deshacer.recientes(conn, c.usuario, {t: tipo.tabla for t, tipo in TIPOS.items()},
+                                           DIAS_MODIFICAR)
+        if not recientes:
+            self._evento(c, m["id"], "borrador", {"intencion": "modificar", "recientes": 0}, inicio)
+            self._cerrar(c, "rechazado", Salida([textos.NADA_PARA_MODIFICAR.format(dias=DIAS_MODIFICAR)]),
+                         error="no hay cargas recientes para modificar")
+            return
+        opciones = [{"tipo": r.tipo, "registro_id": str(r.registro_id), "mensaje_id": str(r.mensaje_id),
+                     "datos": r.datos} for r in recientes]
+        eleccion, uso = self.modelo.elegir_cargas(m["texto"], [_resumen(d) for d in opciones], "cargadas",
+                                                  contexto=self._contexto(c))
+        c.uso = c.uso.sumar(uso)
+        accion = eleccion.get("accion") if eleccion.get("accion") in ("corregir", "anular") else None
+        numeros = [n for n in eleccion.get("cargas") or []
+                   if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(opciones)]
+        self._evento(c, m["id"], "borrador", {"intencion": "modificar", "eleccion": eleccion,
+                                              "recientes": len(opciones)}, inicio)
+        if accion and len(numeros) == 1:
+            self._modificar_carga(c, accion, opciones[numeros[0] - 1], m["texto"])
+            return
+        que = {"anular": "anular", "corregir": "corregir"}.get(accion, "cambiar")
+        pregunta = "\n".join([textos.CUAL_MODIFICAR.format(que=que)]
+                             + [f"{k}. {_resumen(d)}" for k, d in enumerate(opciones, 1)] + [textos.RESPONDE_NUMERO])
+        b = {"modificar": {"accion": accion, "texto": m["texto"], "opciones": opciones}, "espera": "dato",
+             "pregunta": pregunta}
+        with self._tx(c, m["id"]) as conn:
+            self._marcar_pregunta(conn, b, pregunta)
+            self._evento(c, m["id"], "pregunta", {"texto": pregunta, "opciones": []}, conn=conn)
+            self._guardar(conn, c, m["id"], "esperando_confirmacion", b)
+        self._enviar(c, Salida([pregunta]))
+
+    def _responder_modificar(self, c: Contexto, p: dict) -> None:
+        """La respuesta a «¿cuál querés cambiar?». Si no elige ninguna, se deja eso y el mensaje sigue como nuevo."""
+        m, b = c.mensaje, p["borrador"]
+        mod = b["modificar"]
+        opciones = mod["opciones"]
+        k = elegido(m["texto"], len(opciones))
+        if k is None and len(textos.normalizar(m["texto"]).split()) <= PALABRAS_ELEGIR:
+            k = elegido_por_nombre(m["texto"], [_resumen(d) for d in opciones])
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "elegir", "opcion": None if k is None else k + 1},
+                         conn=conn)
+            self._guardar(conn, c, p["id"], "ejecutado" if k is not None else "cancelado", b)
+        if k is None and textos.interpretar_respuesta(m["texto"]) in ("cancelar", "no"):
+            self._cerrar(c, "cancelado", Salida([textos.NADA_CAMBIADO]))
+            return
+        if k is None:
+            self._mensaje_nuevo(c)
+            return
+        accion = mod["accion"] or ("anular" if re.search(r"borr|anul|elimin|sac[aá]|dos veces|repetid",
+                                                         textos.normalizar(mod["texto"])) else "corregir")
+        self._modificar_carga(c, accion, opciones[k], mod["texto"])
+
+    def _modificar_carga(self, c: Contexto, accion: str, d: dict, texto: str) -> None:
+        """Anular: se confirma como "deshacer". Corregir: un borrador nuevo con la carga corregida, que anula la
+        anterior al confirmarse; si no se entiende qué cambia, se muestra igual y se pide la corrección."""
+        m = c.mensaje
+        if accion == "anular":
+            with self._tx(c, m["id"]) as conn:
+                problema = self._probar_anulacion(conn, d)
+                if problema:
+                    self._guardar(conn, c, m["id"], "rechazado", error=f"no se puede anular: {problema}")
+                    salida = Salida([textos.NO_SE_PUEDE_DESHACER.format(resumen=_resumen(d), motivo=problema)
+                                     .replace("tu última carga", "esa carga")])
+                else:
+                    b = {"deshacer": d, "espera": "confirmacion"}
+                    texto_pregunta = textos.CONFIRMAR_ANULAR.format(resumen=_resumen(d))
+                    self._marcar_pregunta(conn, b, texto_pregunta)
+                    self._evento(c, m["id"], "pregunta", {"texto": texto_pregunta, "opciones": ["si", "cancelar"]},
+                                 conn=conn)
+                    self._guardar(conn, c, m["id"], "esperando_confirmacion", b)
+                    salida = Salida([texto_pregunta], OPCIONES_DESHACER)
+            self._enviar(c, salida)
+            return
+        tipo = TIPOS[d["tipo"]]
+        referencia = fecha_local(m["enviado_en"])
+        inicio = time.monotonic()
+        extraido, uso = self.modelo.extraer(d["tipo"], texto, d["datos"], contexto=self._contexto(c))
+        c.uso = c.uso.sumar(uso)
+        nuevos, cambios = tipo.corregir(d["datos"], extraido, referencia)
+        carga = {"tipo": d["tipo"], "datos": nuevos, "estado": "pendiente",
+                 "reemplaza": {"tipo": d["tipo"], "registro_id": d["registro_id"], "resumen": tipo.resumen(d["datos"])}}
+        borrador = {"referencia": referencia.isoformat(), "cargas": [carga], "actual": 0, "omitidas": []}
+        correcciones = [{**cambio, "texto": texto, "mensaje_id": str(m["id"]), "tipo": d["tipo"],
+                         "reemplaza": d["registro_id"]} for cambio in cambios]
+        with self._tx(c, m["id"]) as conn:
+            self._evento(c, m["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "correccion", "reemplaza": d["registro_id"],
+                          "extraido": extraido, "cambios": cambios}, inicio, conn=conn)
+            salida = Salida()
+            self._preguntar(conn, c, m["id"], borrador, salida,
+                            prefijo=None if cambios else textos.NO_ENTENDI_DATO.format(dicho=textos.citar(texto)))
+            self._guardar(conn, c, m["id"], "esperando_confirmacion", borrador, correcciones=correcciones or None)
+        self._enviar(c, salida)
 
     def _responder(self, c: Contexto, p: dict, b: dict, accion: str, salida: Salida) -> None:
         """Respuesta que no cambia los datos (Corregir, "no"): la pregunta se renueva y vuelve a contar el plazo."""

@@ -137,7 +137,7 @@ def crear_app_desde_entorno() -> FastAPI:
     return crear_app(
         pool=crear_pool(config.database_url),
         canal=CanalWhatsApp(config.whatsapp_token, config.whatsapp_phone_number_id, config.whatsapp_api_version),
-        modelo=ModeloClaude(config.anthropic_api_key),
+        modelo=ModeloClaude(config.anthropic_api_key, modelo=config.modelo),
         secreto_app=config.whatsapp_app_secret,
         verify_token=config.whatsapp_verify_token,
         con_worker=config.worker,

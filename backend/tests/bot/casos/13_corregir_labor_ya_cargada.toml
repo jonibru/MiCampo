@@ -1,0 +1,24 @@
+nombre = "«Me equivoqué, fue con dron» corrige la labor ya cargada en vez de cargar otra"
+origen = "Prueba de Maximiliano, 17/12/2026 19:50, Viento Norte (quedó la labor duplicada: mosquito y dron)"
+causa = "flujo"
+
+[[turnos]]
+persona = "Hoy pulverizamos con el mosquito Power Plus a 2 litros por hectárea en Las 80."
+contiene = ["Glifosato 66%", "2 l/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[[turnos]]
+persona = "Me equivoqué, no fue con el mosquito, fue con dron. Contratado, 10 dólares la hectárea."
+contiene = ["Corrijo", "dron"]
+no_contiene = ["No te puedo responder", "¿Qué labor fue?", "Corregí el dato o cancelá"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = ["Glifosato"]

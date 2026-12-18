@@ -1,0 +1,33 @@
+nombre = "«Cargaste dos veces, borrá la otra» anula la carga elegida"
+origen = "Prueba de Maximiliano, 17/12/2026 20:05, Viento Norte («borrá la otra» se respondió como fuera de tema)"
+causa = "clasificador"
+nota = "Pasa con Sonnet 5.5. Con Haiku 5.5 (17/12/2026) fallaba: la segunda pulverización, contada como nueva, se toma como corrección de la primera"
+
+[[turnos]]
+persona = "Hoy pulverizamos con el mosquito Power Plus a 2 litros por hectárea en Las 80."
+contiene = ["Glifosato 66%"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[[turnos]]
+persona = "Hoy pulverizamos con dron, contratado a 10 dólares la hectárea, Power Plus a 2 litros por hectárea en Las 80."
+contiene = ["Glifosato 66%"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[[turnos]]
+persona = "Creo que cargaste 2 veces la pulverización. Borrá la otra, la de mosquito."
+contiene = ["Anulo"]
+no_contiene = ["No te puedo responder"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = ["Glifosato"]

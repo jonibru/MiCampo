@@ -1,8 +1,7 @@
 nombre = "Cuando no entiende en una confirmación, repite qué está confirmando"
 origen = "Conversación del 17/12/2026 14:17 a 14:29, ESTANCIA VICTORIA; nota de Jonathan de las 14:47"
 causa = "texto"
-estado = "falla_conocida"
-nota = "«No entendí … Si está bien, respondé Sí» no dice qué tiene que estar bien: la persona se pierde"
+nota = "Arreglado el 17/12/2026: «No entendí» repite la carga que está esperando el Sí"
 
 [[productos]]
 nombre = "Cipermetrina"

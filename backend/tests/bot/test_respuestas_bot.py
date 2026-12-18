@@ -78,7 +78,7 @@ def test_el_modelo_no_confirma_sin_un_si_dicho(worker, canal, admin, enviar, est
     enviar(est["tel"], texto)
     worker.procesar_todo()
     assert lluvias(admin, est) == []
-    assert canal.ultimo().texto == textos.no_entendi(texto)
+    assert canal.ultimo().texto == textos.no_entendi(texto, "Lluvia: 12 mm el jueves 3/12/2026")
 
 
 def test_otra_carga_en_el_medio_queda_en_espera_y_se_hace_despues(worker, canal, admin, enviar, est, modelo):

@@ -1,4 +1,9 @@
-"""Modelo de lenguaje con Claude (Anthropic). Diseño: Claude Haiku 5.5 (Parte 2, sección 6).
+"""Modelo de lenguaje con Claude (Anthropic). Desde el 17/12/2026, Claude Sonnet 5.5: en el banco de casos acertó más
+que Haiku 5.5 (Parte 2, sección 6) con la misma demora. Se puede elegir otro de PRECIOS con MICAMPO_MODELO.
+
+Respaldo automático (fallbacks "default"): si el modelo se niega a responder por sus filtros de seguridad, la API
+reintenta en el mismo pedido con el modelo de respaldo que recomienda Anthropic. En un modelo sin respaldo, el pedido
+corre igual que siempre.
 
 Salida en JSON con esquema fijo (structured outputs): la respuesta siempre valida contra el esquema.
 """
@@ -11,10 +16,14 @@ import anthropic
 from micampo.bot import prompts
 from micampo.bot.modelo import Clasificacion, ErrorModelo, FragmentoCarga, Uso
 
-MODELO = "claude-haiku-5-5"
-# US$ por millón de tokens de entrada y de salida (diseño, Parte 2, sección 6). Solo para las métricas.
-PRECIO_ENTRADA = Decimal("0.10")
-PRECIO_SALIDA = Decimal("0.50")
+MODELO = "claude-sonnet-5-5"
+# US$ por millón de tokens de entrada y de salida de cada modelo (precios de lista). Solo para las métricas.
+PRECIOS = {"claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
+           "claude-sonnet-5-5": (Decimal("2"), Decimal("10"))}
+# Un intento del respaldo con un modelo que no está en PRECIOS se cuenta al precio más alto de los posibles.
+PRECIO_RESPALDO = (Decimal("5"), Decimal("25"))
+BETA_RESPALDO = "server-side-fallback-2026-07-01"
+PRECIO_ENTRADA, PRECIO_SALIDA = PRECIOS[MODELO]
 
 
 def completar_omitidos(esquema: dict, valor):
@@ -55,6 +64,9 @@ class ModeloClaude:
     version_prompt = prompts.VERSION_PROMPT
 
     def __init__(self, api_key: str | None = None, modelo: str = MODELO, timeout: float = 20.0):
+        if modelo not in PRECIOS:
+            raise ValueError(f"modelo sin precio cargado: {modelo}")
+        self._precio_entrada, self._precio_salida = PRECIOS[modelo]
         self._cliente = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=2)
         self._modelo = modelo
         self.version_modelos = modelo
@@ -62,9 +74,11 @@ class ModeloClaude:
     def _llamar(self, sistema: str, contenido: str, esquema: dict) -> tuple[dict, Uso]:
         inicio = time.monotonic()
         try:
-            respuesta = self._cliente.messages.create(
+            respuesta = self._cliente.beta.messages.create(
                 model=self._modelo,
-                max_tokens=2048,
+                betas=[BETA_RESPALDO],
+                fallbacks="default",
+                max_tokens=4096,         # el razonamiento de Sonnet también cuenta
                 system=sistema,
                 messages=[{"role": "user", "content": contenido}],
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": esquema}},
@@ -80,11 +94,22 @@ class ModeloClaude:
             datos = json.loads(texto, parse_float=Decimal)   # importes exactos, sin coma flotante
         except json.JSONDecodeError as e:
             raise ErrorModelo("respuesta que no es JSON") from e
-        entrada, salida = respuesta.usage.input_tokens, respuesta.usage.output_tokens
-        uso = Uso("anthropic", self._modelo, entrada, salida,
-                  (PRECIO_ENTRADA * entrada + PRECIO_SALIDA * salida) / Decimal(1_000_000),
+        entrada, salida, costo = self._consumo(respuesta.usage)
+        uso = Uso("anthropic", respuesta.model or self._modelo, entrada, salida, costo,
                   int((time.monotonic() - inicio) * 1000))
         return datos, uso
+
+    def _consumo(self, usage) -> tuple[int, int, Decimal]:
+        """Tokens y costo del pedido. Con respaldo, usage.iterations trae cada intento (el que se negó y el que
+        respondió), cada uno al precio de su modelo; sin él, usage es el único intento."""
+        intentos = [(i.model, i.input_tokens, i.output_tokens) for i in (getattr(usage, "iterations", None) or [])]
+        if not intentos:
+            intentos = [(self._modelo, usage.input_tokens, usage.output_tokens)]
+        costo = Decimal(0)
+        for modelo, entrada, salida in intentos:
+            precio_entrada, precio_salida = PRECIOS.get(modelo or self._modelo, PRECIO_RESPALDO)
+            costo += precio_entrada * entrada + precio_salida * salida
+        return (sum(e for _, e, _ in intentos), sum(s for _, _, s in intentos), costo / Decimal(1_000_000))
 
     def clasificar(self, texto: str, contexto: str | None = None) -> tuple[Clasificacion, Uso]:
         contenido = con_contexto(contexto, f"Mensaje:\n{texto}") if contexto else texto
@@ -96,6 +121,17 @@ class ModeloClaude:
         contenido = con_contexto(contexto, f"Consulta:\n{texto}") if contexto else texto
         datos, uso = self._llamar(prompts.SELECTOR_CONSULTA, contenido, prompts.ESQUEMA_CONSULTA)
         return completar_omitidos(prompts.ESQUEMA_CONSULTA, datos), uso
+
+    def elegir_cargas(self, texto: str, cargas: list[str], modo: str,
+                      contexto: str | None = None) -> tuple[dict, Uso]:
+        sistema, esquema = ((prompts.ELEGIR_PENDIENTES, prompts.ESQUEMA_ELEGIR_PENDIENTES) if modo == "pendientes"
+                            else (prompts.ELEGIR_CARGADAS, prompts.ESQUEMA_ELEGIR_CARGADAS))
+        lista = "\n\n".join(f"{k}. {c}" for k, c in enumerate(cargas, 1))
+        contenido = f"Cargas:\n{lista}\n\nMensaje:\n{texto}"
+        if contexto:
+            sistema += prompts.CONTEXTO
+            contenido = con_contexto(contexto, contenido)
+        return self._llamar(sistema, contenido, esquema)
 
     def extraer(self, tipo: str, texto: str, actual: dict | None = None,
                 pregunta: str | None = None, contexto: str | None = None) -> tuple[dict, Uso]:
