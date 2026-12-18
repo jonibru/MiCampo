@@ -117,8 +117,9 @@ describe("un ícono para cada tipo de carga", () => {
       id: "d1", lote_id: "lo-3", fecha: "2026-12-03", ha: "5.00", costo: { importe: "1.0000", por: "ha", moneda: "USD", tipo_cambio: null }, costo_usd: "5.00",
       origen: "bot", creado_por: "u-dueno", creado_en: "2026-12-03T11:00:00-03:00", anulada_en: null, anulada_por: null, motivo_anulacion: null,
     });
-    abrir("dueno", "/historial");
+    const { usuario } = abrir("dueno", "/historial");
     await screen.findByRole("region", { name: "Cargas" });
+    await usuario.click(within(cargas()).getByRole("button", { name: /anteriores/ }));
     const por = (nombre: RegExp) => within(cargas()).getAllByRole("button", { name: nombre });
 
     expect(por(/^Siembra/).map(icono)).toEqual(["siembra"]);
@@ -128,5 +129,36 @@ describe("un ícono para cada tipo de carga", () => {
     expect(por(/^Gasoil/).map(icono)).toEqual(["gasoil"]);
     expect(por(/^Desmonte/).map(icono)).toEqual(["desmonte"]);
     expect(new Set(por(/^Lluvia de/).map(icono))).toEqual(new Set(["lluvia"]));
+  });
+});
+
+describe("últimas cargas y el resto desplegable (pedido del 17/12/2026)", () => {
+  const filas = () => within(cargas()).getAllByRole("button", { expanded: false }).filter((b) => b.classList.contains("carga__boton"));
+
+  it("se ven las últimas 3; la flecha despliega las anteriores y las vuelve a esconder", async () => {
+    const e = estadoSimulada();
+    const total = e.labores.length + e.lluvias.length + e.combustible.length + e.desmontes.length + e.compras.length;
+    expect(total).toBeGreaterThan(3);
+    const { usuario } = abrir("dueno", "/historial");
+    await screen.findByRole("region", { name: "Cargas" });
+    await waitFor(() => expect(filas()).toHaveLength(3));
+    const flecha = within(cargas()).getByRole("button", { name: /^Ver las \d+ anteriores$/ });
+    expect(flecha).toHaveAttribute("aria-expanded", "false");
+    await usuario.click(flecha);
+    expect(flecha).toHaveAttribute("aria-expanded", "true");
+    expect(flecha).toHaveTextContent("Ver solo las últimas");
+    expect(filas().length).toBeGreaterThan(3);
+    await usuario.click(flecha);
+    expect(filas()).toHaveLength(3);
+    // El calendario de lluvias sigue abajo, como antes.
+    expect(screen.getByRole("button", { name: "Calendario de lluvias" })).toBeInTheDocument();
+  });
+
+  it("cada labor muestra campo, lote y ha, en ese orden", async () => {
+    const { usuario } = abrir("dueno", "/historial");
+    await screen.findByRole("region", { name: "Cargas" });
+    await usuario.click(within(cargas()).getByRole("button", { name: /anteriores/ }));
+    const fila = within(cargas()).getAllByRole("button", { name: /^Pulverización con mosquito en Lote 1/ })[0];
+    expect(fila.querySelector(".carga__donde")).toHaveTextContent(/^La Loma · Lote 1 · 120 ha$/);
   });
 });
