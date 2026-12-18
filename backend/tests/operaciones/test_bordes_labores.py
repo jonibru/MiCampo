@@ -187,7 +187,7 @@ def test_semilla_en_semillas_por_ha(pool, admin, est):
     assert l.insumos[0].cantidad_producto == Decimal("50") and l.insumos[0].costo_usd == Decimal("10000.00")
 
 
-def test_semilla_con_peso_raro_redondea_a_3_decimales(pool, admin, est):
+def test_semilla_con_peso_raro_redondea_a_bolsas_enteras(pool, admin, est):
     soja = cultivo(admin, "Soja")
     sem = producto(pool, est, "Semilla rara", precio="7", categoria="semilla", unidad="bolsa", cultivo_id=soja,
                    kg_por_bolsa="33.33")
@@ -195,10 +195,10 @@ def test_semilla_con_peso_raro_redondea_a_3_decimales(pool, admin, est):
         l = lab.guardar_labor(conn, datos(est, "siembra", cultivo_id=soja,
                                           insumos=[insumo(sem, unidad="kg", cantidad="1000")])).labor
     i = l.insumos[0]
-    assert i.cantidad_producto == Decimal("30.003")            # 1000 / 33,33
+    assert i.cantidad_producto == Decimal("31")                # 1000 / 33,33 = 30,003 → 31 (bolsas enteras, 17/12)
     assert i.dosis_ha == Decimal("20.0000")                    # en kg, como se cargó
-    assert i.costo_usd == Decimal("210.02")                    # 30,003 × 7
-    assert stock(admin, sem) == Decimal("-30.003")
+    assert i.costo_usd == Decimal("217.00")                    # 31 × 7
+    assert stock(admin, sem) == Decimal("-31")
 
 
 def test_dos_siembras_anular_una_deja_el_ciclo_abierto(pool, admin, est):
