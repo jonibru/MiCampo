@@ -16,13 +16,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg_pool import ConnectionPool
 
+from micampo.cuentas_auth import Cuentas
 from micampo.fechas import ZONA, fecha_local
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones.comun import sin_importes, ve_costos
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, cargar_lluvia, listar_lluvias,
                                          obtener_lluvia, validar_lluvia)
 from micampo.panel import idempotencia
-from micampo.panel import rutas_combustible, rutas_compras, rutas_desmontes, rutas_gastos, rutas_historial, rutas_labores
+from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_historial,
+                           rutas_labores)
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, referencia as _referencia, uuid_de as _uuid
 from micampo.panel.limites import LimitePedidos
@@ -41,7 +43,8 @@ def _error(estado: int, error: str, mensaje: str, campo: str | None = None, codi
 
 
 def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens, reloj: Callable[[], datetime],
-             limite: LimitePedidos) -> None:
+             limite: LimitePedidos, cuentas: Cuentas | None, limite_altas: LimitePedidos,
+             bot_telefono: str | None) -> None:
     rutas = APIRouter(prefix="/api")
 
     def cuenta(request: Request) -> UUID:
@@ -116,6 +119,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             "rol": s.rol,
             "visibilidad": s.visibilidad,
             "es_administrador": s.es_administrador,
+            "telefono_por_verificar": s.telefono_por_verificar,
             "establecimientos": [{"id": str(i), "nombre": n, "rol": r} for i, n, r in s.establecimientos],
         }
 
@@ -182,6 +186,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             anular_lluvia(conn, _uuid(lluvia_id), motivo)
         return await con_cuerpo(request, operacion, estado=204, es_carga=True)
 
+    rutas_cuenta.instalar(rutas, pool, leer_json, con_cuerpo, cuentas, limite_altas, bot_telefono)
     rutas_labores.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_compras.instalar(rutas, sesion, con_cuerpo, hoy)

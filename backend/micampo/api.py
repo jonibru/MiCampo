@@ -24,11 +24,12 @@ from micampo.bot.canal import Canal
 from micampo.bot.modelo import ModeloLenguaje, Transcriptor
 from micampo.bot.whatsapp import parsear_webhook, verificar_firma
 from micampo.bot.worker import Worker
+from micampo.cuentas_auth import Cuentas
 from micampo.db import transaccion
 from micampo.fechas import ahora
 from micampo.panel import rutas as rutas_panel
 from micampo.panel.auth import VerificadorTokens
-from micampo.panel.limites import LimiteCuerpo, LimitePedidos
+from micampo.panel.limites import MAXIMO_ALTAS, VENTANA_ALTAS, LimiteCuerpo, LimitePedidos
 
 log = logging.getLogger(__name__)
 
@@ -38,10 +39,13 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
               origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora,
               almacen: Almacen | None = None, transcriptor: Transcriptor | None = None,
               limite_pedidos: LimitePedidos | None = None, panel_url: str | None = None,
-              saludar: bool = False) -> FastAPI:
+              saludar: bool = False, cuentas: Cuentas | None = None, limite_altas: LimitePedidos | None = None,
+              bot_telefono: str | None = None) -> FastAPI:
     """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
     el mismo origen. panel_url: el link que nombra la ayuda del bot. saludar: el primer mensaje del día empieza con
-    "Hola {nombre}". limite_pedidos: por cuenta del panel; por defecto, 60 por minuto (micampo.panel.limites)."""
+    "Hola {nombre}". limite_pedidos: por cuenta del panel; por defecto, 60 por minuto (micampo.panel.limites).
+    cuentas: crea las cuentas de Supabase Auth; sin ella no hay altas (RF-23). limite_altas: intentos de alta, entre
+    todos. bot_telefono: el número del bot, para el link de WhatsApp del panel."""
     aviso, parar = threading.Event(), threading.Event()
     worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor, panel_url, saludar)
 
@@ -64,7 +68,8 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
         app.add_middleware(CORSMiddleware, allow_origins=list(origenes_panel), allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                            allow_headers=["Authorization", "Content-Type", "X-Establecimiento-Id", "Idempotency-Key"])
     app.add_middleware(LimiteCuerpo)            # 1 MB por pedido, también el webhook
-    rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj, limite_pedidos or LimitePedidos())
+    rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj, limite_pedidos or LimitePedidos(),
+                         cuentas, limite_altas or LimitePedidos(MAXIMO_ALTAS, VENTANA_ALTAS), bot_telefono)
 
     @app.get("/salud")
     def salud():
@@ -119,6 +124,7 @@ def crear_app_desde_entorno() -> FastAPI:
     from micampo.bot.transcripcion_elevenlabs import TranscriptorElevenLabs
     from micampo.bot.whatsapp import CanalWhatsApp
     from micampo.config import Config, cargar_env_local
+    from micampo.cuentas_auth import CuentasSupabase
     from micampo.db import crear_pool
 
     logging.basicConfig(level=logging.INFO, format='{"nivel": "%(levelname)s", "origen": "%(name)s", "mensaje": "%(message)s"}')
@@ -134,6 +140,11 @@ def crear_app_desde_entorno() -> FastAPI:
     transcriptor = TranscriptorElevenLabs(config.elevenlabs_api_key) if config.elevenlabs_api_key else None
     if transcriptor is None:
         log.warning("los audios no se transcriben: falta ELEVENLABS_API_KEY")
+    cuentas = None
+    if config.supabase_url and config.supabase_clave_secreta:
+        cuentas = CuentasSupabase(config.supabase_url, config.supabase_clave_secreta)
+    else:
+        log.warning("no se pueden crear cuentas desde el panel: faltan SUPABASE_URL o SUPABASE_SECRET_KEY")
     return crear_app(
         pool=crear_pool(config.database_url),
         canal=CanalWhatsApp(config.whatsapp_token, config.whatsapp_phone_number_id, config.whatsapp_api_version),
@@ -147,5 +158,7 @@ def crear_app_desde_entorno() -> FastAPI:
         transcriptor=transcriptor,
         panel_url=config.panel_url,
         saludar=True,
+        cuentas=cuentas,
+        bot_telefono=config.bot_telefono,
     )
 

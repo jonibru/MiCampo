@@ -11,7 +11,7 @@ begin
 end
 $$;
 create schema if not exists auth;
-create table if not exists auth.users (id uuid primary key);
+create table if not exists auth.users (id uuid primary key, email text unique, raw_app_meta_data jsonb);
 create schema if not exists extensions;
 
 -- Storage: lo mínimo para las reglas de la carpeta de audios. auth.jwt() lee los claims como en Supabase.

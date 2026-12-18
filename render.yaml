@@ -46,6 +46,13 @@ services:
       # Transcripción de audios (RB-04). Sin la clave, el bot contesta que todavía no escucha audios.
       - key: ELEVENLABS_API_KEY
         sync: false
+      # Crear cuentas con código de invitación (RF-23). Una clave secreta propia (sb_secret_...), solo para esto: saltea
+      # RLS, así que no va a ningún otro lado. Sin ella no se crean cuentas; lo demás sigue igual.
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      # El número del bot (con + y código de país), para el botón "Abrir WhatsApp" del panel.
+      - key: BOT_TELEFONO
+        sync: false
       - key: WHATSAPP_API_VERSION
         value: v23.0
       - key: BOT_WORKER
