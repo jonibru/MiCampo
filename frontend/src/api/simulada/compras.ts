@@ -90,7 +90,9 @@ function resolver(estado: EstadoSim, x: unknown, n: number): Renglon | Response 
     if (p.startsWith("-")) return invalido("El precio no puede ser negativo.", `${campo}.precio_unitario`);
     precio = p;
   }
-  return { producto, alta, cantidad, precio };
+  // Como la base: las bolsas van enteras, para arriba (decisión del 17/12/2026).
+  const entera = producto.unidad === "bolsa" ? aTexto(((aBig(cantidad, 3)! + 999n) / 1000n) * 1000n, 3) : cantidad;
+  return { producto, alta, cantidad: entera, precio };
 }
 
 function validar(estado: EstadoSim, cuerpo: unknown): Revisada | Response {

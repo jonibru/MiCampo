@@ -217,6 +217,8 @@ export function handlersLabores(obtener: () => EstadoSim) {
       let cantidad = total3;
       if (unidad === "kg" && info.categoria === "semilla") cantidad = mulDiv(total3, 100n, aBig(info.kg_por_bolsa!, 2)!);
       if (unidad === "semilla") cantidad = mulDiv(total3, 1n, BigInt(info.semillas_por_bolsa!));
+      // Como la base: las bolsas van enteras, para arriba (decisión del 17/12/2026).
+      if (info.unidad === "bolsa") cantidad = ((cantidad + 999n) / 1000n) * 1000n;
       if (cantidad === 0n) return invalido("La cantidad es demasiado chica.", `${base}.${nombreCampo}`);
       const precio = info.precio === null ? null : aBig(info.precio, 4)!;
       const costo = precio === null ? null : mulDiv(cantidad, precio, pot10(5));

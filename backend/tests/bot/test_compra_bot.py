@@ -418,3 +418,20 @@ def test_el_encargado_sin_costos_no_ve_el_precio_de_referencia(worker, canal, ad
     r = conversar(worker, canal, enviar, est["tel_encargado"], GLIFO)
     assert "a US$ 4,5 el litro." in r.texto                       # lo que dijo, sí
     assert "referencia" not in r.texto and "Total" not in r.texto
+
+
+def test_bolsas_con_fraccion_se_confirman_enteras_y_el_total_dicho_no_cambia(worker, canal, admin, enviar, est, modelo):
+    """Decisión del 17/12/2026: las bolsas van enteras, para arriba. Lo que se confirma es lo que se guarda."""
+    soja = admin.execute("select id from cultivo where nombre = 'Soja'").fetchone()[0]
+    sem = admin.execute("insert into producto (establecimiento_id, nombre, categoria, unidad, cultivo_id, kg_por_bolsa, "
+                        "creado_por) values (%s, 'Zqsoja', 'semilla', 'bolsa', %s, 40, %s) returning id",
+                        (est["est"], soja, est["dueno"])).fetchone()[0]
+    texto = "compré 10 bolsas y media de zqsoja, pagué 1100 dólares"
+    modelo.extracciones[texto] = extraccion(item("zqsoja", cantidad="10.5", unidad="bolsa", precio=1100,
+                                                 precio_por="total"), moneda="USD")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.startswith("Compra: 11 bolsas de Zqsoja")
+    assert "Total: US$ 1.100." in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert stock_y_promedio(admin, sem) == (Decimal("11.000"), Decimal("100.0000"))
+    assert compras(admin, est)[-1][2] == Decimal("1100.00")
