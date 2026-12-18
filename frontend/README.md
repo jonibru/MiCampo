@@ -29,7 +29,7 @@ La API simulada corre en el servidor de desarrollo (`vite.config.ts`), sin servi
 - **Fechas de Argentina:** `util/fechas.ts`. "Hoy" lo decide el backend al guardar.
 - **Revisar y guardar:** toda carga pasa primero por `.../revisar` (mismos avisos que el bot) y después se guarda.
 - **Cargas sin duplicados:** una carga nunca se reintenta sola y el botón frena el doble toque.
-- **Caché solo en memoria:** frescura de 30 s para cargas, 5 min para configuración y 30 min para catálogo. Se vuelve a pedir al volver a la pestaña y después de cada carga o anulación, y se borra al salir. El service worker no guarda nada de `/api`.
+- **Caché en memoria y en el celular:** frescura de 30 s para cargas, 5 min para configuración y 30 min para catálogo. Se vuelve a pedir al volver a la pestaña y después de cada carga o anulación. Lo que se vio también se guarda en el celular (`src/api/guardado.ts`, `localStorage`, por persona, hasta 7 días): al abrir se muestra al instante y se actualiza atrás, con la línea "Datos de… · actualizando…" (`src/ui/DatosGuardados.tsx`); sin señal se ven esos datos en vez de un error. Al salir o entrar otra cuenta se borra. El service worker no guarda nada de `/api`.
 - **Permisos por rol (RB-18):** el backend no manda lo que el rol no puede ver; el panel además lo oculta según `visibilidad` (`puedeVerCostos`, `puedeVerTodo` en `sesion.tsx`).
 - **Todo con tests:** cada pantalla tiene los suyos en `tests/`, con los criterios de aceptación de las HU como casos.
 

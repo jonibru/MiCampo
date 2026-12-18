@@ -13,6 +13,8 @@ export const servidor = setupServer(...handlers);
 
 beforeAll(() => servidor.listen());
 beforeEach(() => {
+  // Lo guardado en el celular (api/guardado.ts) no pasa de un test a otro.
+  localStorage.clear();
   // Solo se finge la fecha: los temporizadores siguen reales para no trabar las promesas.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(AHORA);

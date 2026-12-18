@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { Link } from "react-router-dom";
 import { useCampos } from "../api/campos";
 import type { Campo, Lote } from "../api/tipos";
@@ -26,7 +27,7 @@ export function Lotes() {
       <Encabezado titulo="Lotes" detalle="Tocá un lote para ver lo que se hizo en él" />
       {consulta.isPending ? (
         <Cargando />
-      ) : consulta.isError ? (
+      ) : falloSinDatos(consulta) ? (
         <Aviso tipo="error">
           {consulta.error.message}{" "}
           <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>

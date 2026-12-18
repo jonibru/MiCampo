@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useParams } from "react-router-dom";
 import { useGastoCampana } from "../api/gastos";
 import { puedeVerCostos, useYo } from "../sesion";
@@ -30,7 +31,7 @@ export function GastoCampana() {
       <Encabezado titulo={g?.nombre ?? "Campaña"} detalle="Todos los lotes de este grano" volver={volver} />
       {anio === null ? <Aviso tipo="error">La campaña es el año en que empieza, por ejemplo 2026 para la 2026/27.</Aviso>
         : consulta.isPending ? <Cargando />
-        : consulta.isError ? (
+        : falloSinDatos(consulta) ? (
           <Aviso tipo="error">
             {consulta.error.message}{" "}
             <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
