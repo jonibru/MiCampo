@@ -35,7 +35,7 @@ class Config:
     bot_audios_password: str | None = None
     elevenlabs_api_key: str | None = None
     panel_url: str = "https://micampo-panel.pages.dev/inicio"   # el bot lo nombra en su ayuda
-    modelo: str = "claude-haiku-5-5"                              # MICAMPO_MODELO: uno de modelo_claude.PRECIOS
+    modelo: str = "claude-sonnet-5-5"                              # MICAMPO_MODELO: uno de modelo_claude.PRECIOS
 
     @property
     def guarda_audios(self) -> bool:

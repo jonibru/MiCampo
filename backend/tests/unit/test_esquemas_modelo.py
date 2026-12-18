@@ -187,3 +187,60 @@ def test_sin_contexto_el_mensaje_va_solo(monkeypatch):
     monkeypatch.setattr(modelo, "_llamar", lambda s, c, e: (vistos.append(c) or {"mm": 1, "fecha_dicha": None}, uso))
     modelo.extraer("lluvia", "llovieron 10")
     assert vistos == ["llovieron 10"]
+
+
+# Sonnet 5.5 con respaldo automático (17/12/2026) ------------------------------------------------------------------
+
+class _Respuesta:
+    def __init__(self, usage, model="claude-sonnet-5-5", stop_reason="end_turn"):
+        from types import SimpleNamespace
+        self.usage, self.model, self.stop_reason = usage, model, stop_reason
+        self.content = [SimpleNamespace(type="text", text='{"mm": 12.5, "fecha_dicha": null}')]
+
+
+def _con_respuesta(monkeypatch, modelo, respuesta):
+    pedidos = []
+
+    def crear(**kwargs):
+        pedidos.append(kwargs)
+        return respuesta
+    monkeypatch.setattr(modelo._cliente.beta.messages, "create", crear)
+    return pedidos
+
+
+def test_el_bot_usa_sonnet_con_respaldo_automatico(monkeypatch):
+    from types import SimpleNamespace
+    from micampo.bot.modelo_claude import BETA_RESPALDO, MODELO
+    from micampo.config import Config
+    assert MODELO == Config.modelo == "claude-sonnet-5-5"
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    pedidos = _con_respuesta(monkeypatch, modelo, _Respuesta(
+        SimpleNamespace(input_tokens=1000, output_tokens=100, iterations=None)))
+    datos, uso = modelo.extraer("lluvia", "llovieron 12 y medio")
+    assert pedidos[0]["model"] == "claude-sonnet-5-5"
+    assert pedidos[0]["fallbacks"] == "default" and pedidos[0]["betas"] == [BETA_RESPALDO]
+    assert datos["mm"] == Decimal("12.5")
+    assert uso.costo_usd == (Decimal("2") * 1000 + Decimal("10") * 100) / Decimal(1_000_000)
+
+
+def test_con_respaldo_cada_intento_se_cobra_a_su_precio(monkeypatch):
+    from types import SimpleNamespace as N
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    intentos = [N(model="claude-sonnet-5-5", input_tokens=1000, output_tokens=0),
+                N(model="claude-opus-4-8", input_tokens=1000, output_tokens=100)]
+    _con_respuesta(monkeypatch, modelo, _Respuesta(N(input_tokens=1000, output_tokens=100, iterations=intentos),
+                                                   model="claude-opus-4-8"))
+    _, uso = modelo.extraer("lluvia", "llovieron 12 y medio")
+    assert uso.modelo == "claude-opus-4-8"
+    assert (uso.tokens_entrada, uso.tokens_salida) == (2000, 100)
+    assert uso.costo_usd == (Decimal("2") * 1000 + Decimal("5") * 1000 + Decimal("25") * 100) / Decimal(1_000_000)
+
+
+def test_si_tambien_el_respaldo_se_niega_es_un_error_del_modelo(monkeypatch):
+    from types import SimpleNamespace
+    from micampo.bot.modelo import ErrorModelo
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    _con_respuesta(monkeypatch, modelo, _Respuesta(SimpleNamespace(input_tokens=1, output_tokens=0, iterations=None),
+                                                   stop_reason="refusal"))
+    with pytest.raises(ErrorModelo):
+        modelo.extraer("lluvia", "llovieron 10")

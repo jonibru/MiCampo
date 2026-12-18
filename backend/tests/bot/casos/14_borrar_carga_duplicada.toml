@@ -1,8 +1,7 @@
 nombre = "«Cargaste dos veces, borrá la otra» anula la carga elegida"
 origen = "Prueba de Maximiliano, 17/12/2026 20:05, Viento Norte («borrá la otra» se respondió como fuera de tema)"
 causa = "clasificador"
-estado = "falla_conocida"
-nota = "Con Haiku (17/12/2026) la segunda pulverización, contada como nueva, se toma como corrección de la primera. Con Sonnet pasa"
+nota = "Pasa con Sonnet 5.5. Con Haiku 5.5 (17/12/2026) fallaba: la segunda pulverización, contada como nueva, se toma como corrección de la primera"
 
 [[turnos]]
 persona = "Hoy pulverizamos con el mosquito Power Plus a 2 litros por hectárea en Las 80."

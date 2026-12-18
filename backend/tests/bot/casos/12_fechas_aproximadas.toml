@@ -1,8 +1,7 @@
 nombre = "Las fechas aproximadas («hace más o menos un mes y medio») se calculan y se avisa de dónde salen"
 origen = "Prueba de Maximiliano, 17/12/2026, Viento Norte (cargar labores viejas con fechas relativas)"
 causa = "regla"
-estado = "falla_conocida"
-nota = "Con Haiku (17/12/2026) la rastra queda sin lote aunque dice «en Las 80». Con Sonnet pasa"
+nota = "Pasa con Sonnet 5.5. Con Haiku 5.5 (17/12/2026) fallaba: la rastra queda sin lote aunque dice «en Las 80»"
 
 [[turnos]]
 persona = "Hace más o menos un mes y medio pasamos la rastra de discos en Las 80, y hace 2 semanas hicimos un barbecho con paraquat 27,6 a 2 litros por hectárea, también en Las 80."

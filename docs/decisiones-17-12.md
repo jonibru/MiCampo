@@ -74,7 +74,7 @@ El equipo tomó estas decisiones el 17/12/2026. Este archivo deja constancia de 
 
 ## Bot: varias cargas en un mensaje, corregir lo ya cargado, fechas aproximadas y costo sin "contratado"
 
-Salen de la prueba de Maximiliano en Viento Norte (17/12/2026, 19:36 a 20:10) y las aprobó Jonathan el mismo día. Faltan sus textos en el Google Doc: hay que ajustar RB-22, HU-21, RB-10, RB-25 y RF-10 con lo que sigue.
+Salen de la prueba de Maximiliano en Viento Norte (17/12/2026, 19:36 a 20:10) y las aprobó Jonathan el mismo día. Ya están en el Google Doc (17/12/2026): RB-22, HU-21, RB-10, RB-25, RF-10, la Parte 2, sección 6 y dos filas del registro de decisiones.
 
 **Decisión:**
 
@@ -89,3 +89,11 @@ Salen de la prueba de Maximiliano en Viento Norte (17/12/2026, 19:36 a 20:10) y 
 ### Para después (no se hace ahora)
 
 - **Pantalla de cálculos financieros:** calculadora de margen proyectado por lote. Queda para el piloto 2.
+
+## El bot pasa a Claude Sonnet 5.5, con respaldo automático
+
+**Decisión:** el modelo de lenguaje del bot pasa de Claude Haiku 5.5 a Claude Sonnet 5.5. Si Sonnet se niega a responder un pedido por sus filtros de seguridad, la API lo reintenta en el momento con el modelo de respaldo que recomienda Anthropic (`fallbacks: "default"`). Se puede volver a Haiku sin tocar código, con la variable `MICAMPO_MODELO=claude-haiku-5-5`.
+
+**Motivo:** en el banco de casos (16 conversaciones de las pruebas, 17/12/2026), Sonnet acertó 12 y Haiku 10. Las 4 que fallan con los dos son fallas conocidas del sistema, no del modelo. Haiku dejó sin lote una labor que lo decía y tomó una carga nueva como corrección de otra. La demora es la misma (unos 1,6 s por mensaje) y el costo sube de unos US$ 0,0005 a unos US$ 0,0076 por mensaje, unos US$ 7,60 cada mil mensajes.
+
+**Cambia:** la Parte 2, sección 6 del Doc (modelo de lenguaje). Ya está actualizada en el Doc.
