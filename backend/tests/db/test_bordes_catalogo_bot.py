@@ -82,7 +82,7 @@ def siembra(app, m, cultivo_codigo, ha):
     (68000, D("0.5"), 80000, D("170")),
     (80000, D("99.99"), 80000, D("170")),
 ])
-def test_semillas_por_ha_redondea_poco_y_el_costo_sale_de_las_bolsas_guardadas(app, admin, m, sufijo, dosis, ha, semillas_bolsa, precio):
+def test_semillas_por_ha_redondea_a_bolsas_enteras_y_el_costo_sale_de_las_bolsas_guardadas(app, admin, m, sufijo, dosis, ha, semillas_bolsa, precio):
     maiz = uno(admin, "select id from cultivo where codigo = 2")
     cat = catalogo(admin, f"Maíz B{sufijo}", "semilla", "bolsa", cultivo_id=maiz, kg_por_bolsa=22,
                    semillas_por_bolsa=semillas_bolsa, precio_referencia_usd=precio)
@@ -95,9 +95,9 @@ def test_semillas_por_ha_redondea_poco_y_el_costo_sale_de_las_bolsas_guardadas(a
         cantidad, bolsas, costo = filas(app, "select cantidad, cantidad_producto, costo_usd from labor_insumo where id = %s", i)[0]
         exacto = D(dosis) * ha / semillas_bolsa
         assert cantidad == D(dosis) * ha
-        assert abs(bolsas - exacto) <= D("0.0005")
+        # Bolsas enteras, para arriba (decisión del 17/12/2026): nunca menos de lo usado ni una bolsa de más.
+        assert bolsas == bolsas.to_integral_value() and exacto <= bolsas < exacto + 1
         assert costo == round(bolsas * precio, 2)
-        assert abs(costo - exacto * precio) <= D("0.0005") * precio + D("0.005")
     finally:
         app.rollback()
         admin.execute("delete from catalogo_producto where id = %s", (cat,))
