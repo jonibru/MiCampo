@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { Link } from "react-router-dom";
 import { useLabores } from "../api/labores";
 import type { Labor } from "../api/tipos";
@@ -33,7 +34,7 @@ export function Labores() {
 
       {consulta.isPending ? (
         <Cargando />
-      ) : consulta.isError ? (
+      ) : falloSinDatos(consulta) ? (
         <Aviso tipo="error">
           {consulta.error.message}{" "}
           <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>

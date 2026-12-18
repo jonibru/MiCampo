@@ -3,6 +3,7 @@ import { QueryClientProvider, useMutation, useQuery, useQueryClient, type QueryC
 import type { Autenticacion } from "./auth/autenticacion";
 import { crearCliente, type Cliente } from "./api/cliente";
 import { FRESCURA } from "./api/consultas";
+import { borrarGuardado, guardar, restaurar } from "./api/guardado";
 import type { Yo } from "./api/tipos";
 
 interface ContextoSesion {
@@ -44,6 +45,11 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       // Si cambia la persona (salió, o en otra pestaña entró otra cuenta), se borra todo lo guardado: nadie ve datos
       // de la sesión anterior (RB-18, RNF-16).
       if (anterior.current !== undefined && anterior.current !== u) consultas.clear();
+      // Lo guardado en el celular: el de esta persona vuelve a la caché antes de mostrar nada; sin sesión, se borra.
+      if (anterior.current !== u) {
+        if (u) restaurar(consultas, u);
+        else borrarGuardado();
+      }
       anterior.current = u;
       setUsuario(u);
     };
@@ -55,8 +61,44 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
     };
   }, [auth, consultas]);
 
+  // Lo que llega se guarda en el celular, un momento después (varias respuestas juntas se guardan una vez) y
+  // enseguida si la app pasa a segundo plano, que es cuando el celular puede cerrarla.
+  useEffect(() => {
+    if (!usuario) return;
+    let espera: ReturnType<typeof setTimeout> | undefined;
+    const ahora = () => {
+      clearTimeout(espera);
+      espera = undefined;
+      guardar(consultas, usuario);
+    };
+    const programar = () => {
+      if (espera === undefined) espera = setTimeout(ahora, 1000);
+    };
+    let cuenta = cuentaDe(consultas.getQueryData<Yo>(["yo"]));
+    const dejar = consultas.getQueryCache().subscribe((evento) => {
+      if (evento.type === "removed") return programar();
+      if (evento.type !== "updated" || evento.action.type !== "success") return;
+      // Si /api/yo dice otro establecimiento u otro permiso que lo guardado (se cambió desde otro aparato), lo demás
+      // era de antes: se descarta y se pide de nuevo (RB-18, RNF-16).
+      if (evento.query.queryKey[0] === "yo") {
+        const nueva = cuentaDe(evento.query.state.data as Yo | undefined);
+        if (cuenta !== undefined && nueva !== cuenta) void consultas.resetQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
+        cuenta = nueva;
+      }
+      programar();
+    });
+    const alOcultar = () => document.visibilityState === "hidden" && espera !== undefined && ahora();
+    document.addEventListener("visibilitychange", alOcultar);
+    return () => {
+      dejar();
+      document.removeEventListener("visibilitychange", alOcultar);
+      clearTimeout(espera);
+    };
+  }, [consultas, usuario]);
+
   const valor = useMemo<ContextoSesion>(() => {
     const salir = async () => {
+      borrarGuardado();
       consultas.clear();
       await auth.salir();
     };
@@ -79,6 +121,11 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       </Contexto.Provider>
     </QueryClientProvider>
   );
+}
+
+/** El establecimiento y lo que puede ver la persona: si cambia, lo guardado de antes no sirve. */
+function cuentaDe(yo: Yo | undefined): string | undefined {
+  return yo && `${yo.establecimiento.id}|${yo.visibilidad}`;
 }
 
 /** Quién soy: usuario, establecimiento, rol y qué puedo ver (GET /api/yo). */

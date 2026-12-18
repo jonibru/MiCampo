@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useCampos } from "../api/campos";
@@ -123,7 +124,7 @@ function FormDesmonte({ alGuardar }: { alGuardar: (d: Desmonte) => void }) {
         <label htmlFor="desmonte-lote">Lote</label>
         {campos.isPending ? (
           <Cargando texto="Cargando lotes…" />
-        ) : campos.isError ? (
+        ) : falloSinDatos(campos) ? (
           <Aviso tipo="error">
             {campos.error.message}{" "}
             <button type="button" className="boton boton--chico" onClick={() => campos.refetch()}>Reintentar</button>

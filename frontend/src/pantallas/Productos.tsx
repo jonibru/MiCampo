@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useState, type FormEvent } from "react";
 import { ErrorApi } from "../api/cliente";
 import { useCambiarPrecio, useProductos } from "../api/productos";
@@ -56,7 +57,7 @@ export function Productos() {
 
       {consulta.isPending ? (
         <Cargando />
-      ) : consulta.isError ? (
+      ) : falloSinDatos(consulta) ? (
         <Aviso tipo="error">
           {consulta.error.message}{" "}
           <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>

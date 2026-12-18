@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useLabores } from "../api/labores";
@@ -58,7 +59,7 @@ export function Historial() {
 
   const consultas = [labores, lluvias, gasoil, desmontes, compras];
   const cargando = consultas.some((c) => c.isPending);
-  const fallo = consultas.find((c) => c.isError) ?? null;
+  const fallo = consultas.find(falloSinDatos) ?? null;
 
   // Lo más nuevo arriba: por fecha de la carga y, el mismo día, por cuándo se cargó.
   const cargas: Carga[] = [

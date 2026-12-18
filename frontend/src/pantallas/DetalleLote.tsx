@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -32,7 +33,7 @@ export function DetalleLote() {
   const verCostos = !!yo.data && puedeVerCostos(yo.data);
 
   if (consulta.isPending) return <><Encabezado titulo="Lote" volver={volver} /><Cargando /></>;
-  if (consulta.isError) {
+  if (falloSinDatos(consulta)) {
     const noExiste = consulta.error instanceof ErrorApi && consulta.error.estado === 404;
     return (
       <>
@@ -105,7 +106,7 @@ function GastoDelLote({ id }: { id: string }) {
       <h2 className="hoja__titulo">Gasto del lote</h2>
       {consulta.isPending ? (
         <Cargando />
-      ) : consulta.isError ? (
+      ) : falloSinDatos(consulta) ? (
         <Aviso tipo="error">
           {consulta.error.message}{" "}
           <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>

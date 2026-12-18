@@ -3,7 +3,8 @@ import { ErrorApi } from "./cliente";
 
 /**
  * Cuánto se considera fresco cada dato antes de volver a pedirlo. Pasado ese tiempo, lo guardado se muestra al
- * instante y se pide lo nuevo atrás. La caché vive solo en la memoria de la pestaña y se borra al cerrar sesión.
+ * instante y se pide lo nuevo atrás. La caché también se guarda en el celular para la próxima apertura
+ * (api/guardado.ts) y se borra al cerrar sesión.
  */
 export const FRESCURA = {
   /** Tipos de labor, cultivos, catálogo: casi nunca cambian. */
@@ -19,16 +20,31 @@ export function crearClienteConsultas(): QueryClient {
     defaultOptions: {
       queries: {
         staleTime: FRESCURA.cargas,
+        // Lo que se vio queda en memoria todo el día, para guardarlo en el celular aunque no esté en pantalla.
+        gcTime: 24 * 60 * 60_000,
         // Una carga hecha por el bot no avisa al panel: al volver a la pestaña se pide lo que esté vencido.
         refetchOnWindowFocus: true,
         refetchOnReconnect: true,
         // Solo se reintentan lecturas que fallaron por señal o por el servidor; un 4xx no cambia reintentando.
-        retry: (intentos, error) =>
-          intentos < 2 && error instanceof ErrorApi &&
-          (error.codigo === "sin_conexion" || error.codigo === "servidor" || error.codigo === "no_disponible"),
+        retry: (intentos, error) => intentos < 2 && esTransitorio(error),
       },
       // Una carga nunca se reintenta sola: un reintento automático podría duplicarla (RNF-01).
       mutations: { retry: false },
     },
   });
+}
+
+/** Un error que pasa solo: sin señal o el servidor caído. Un 4xx (sin permiso, no existe) no lo es. */
+export function esTransitorio(error: unknown): boolean {
+  return error instanceof ErrorApi && (error.codigo === "sin_conexion" || error.codigo === "servidor" || error.codigo === "no_disponible");
+}
+
+/**
+ * Si la pantalla tiene que mostrar el error en vez de los datos. Con datos ya guardados y un error que pasa solo,
+ * se muestran los datos: la línea de arriba (ui/DatosGuardados) dice de cuándo son.
+ */
+export function falloSinDatos<T extends { isError: boolean; error: unknown; data: unknown }>(
+  consulta: T,
+): consulta is T & { isError: true; error: NonNullable<T["error"]> } {
+  return consulta.isError && !(consulta.data !== undefined && esTransitorio(consulta.error));
 }

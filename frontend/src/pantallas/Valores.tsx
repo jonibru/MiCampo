@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useState, type FormEvent } from "react";
 import { ErrorApi } from "../api/cliente";
 import type { CambioValor, ValorReferencia } from "../api/tipos";
@@ -48,7 +49,7 @@ export function Valores() {
   useMarcarCarga("valores", Object.keys(escritos).length > 0);
 
   if (consulta.isPending) return <Cargando />;
-  if (consulta.isError) {
+  if (falloSinDatos(consulta)) {
     return (
       <Aviso tipo="error">
         {consulta.error.message}{" "}

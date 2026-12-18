@@ -1,3 +1,4 @@
+import { falloSinDatos } from "../api/consultas";
 import { useState, type FormEvent } from "react";
 import {
   useArchivarCampo, useBorrarCampo, useBorrarLote, useCampos, useCrearCampo, useCrearLote, useEditarLote, useRenombrarCampo,
@@ -45,7 +46,7 @@ export function Campos() {
 
       {consulta.isPending ? (
         <Cargando />
-      ) : consulta.isError ? (
+      ) : falloSinDatos(consulta) ? (
         <Aviso tipo="error">
           {consulta.error.message}{" "}
           <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
