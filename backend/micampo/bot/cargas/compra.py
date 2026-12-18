@@ -24,7 +24,7 @@ Datos del borrador (números como texto, ids como texto):
 import copy
 import re
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 import psycopg
@@ -76,8 +76,12 @@ def _unidad(item: dict) -> str | None:
 
 
 def _en_base(item: dict) -> tuple[Decimal | None, str | None, Decimal]:
-    """La cantidad dicha en litros o kilos (800 cc son 0,8 l; 2 t son 2000 kg), la unidad y el factor."""
+    """La cantidad dicha en litros o kilos (800 cc son 0,8 l; 2 t son 2000 kg), la unidad y el factor. Las bolsas van
+    enteras, para arriba (decisión del 17/12/2026): 10,5 bolsas se confirman y se guardan como 11, y un precio dicho
+    en total se reparte entre las 11, así el total no cambia."""
     cantidad = a_decimal(item.get("cantidad"))
+    if cantidad is not None and _unidad(item) == "bolsa":
+        cantidad = cantidad.to_integral_value(ROUND_CEILING)
     unidad = item.get("unidad")
     if unidad in _CONVERSION:
         unidad, factor = _CONVERSION[unidad]

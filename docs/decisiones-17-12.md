@@ -97,3 +97,19 @@ Salen de la prueba de Maximiliano en Viento Norte (17/12/2026, 19:36 a 20:10) y 
 **Motivo:** en el banco de casos (16 conversaciones de las pruebas, 17/12/2026), Sonnet acertó 12 y Haiku 10. Las 4 que fallan con los dos son fallas conocidas del sistema, no del modelo. Haiku dejó sin lote una labor que lo decía y tomó una carga nueva como corrección de otra. La demora es la misma (unos 1,6 s por mensaje) y el costo sube de unos US$ 0,0005 a unos US$ 0,0076 por mensaje, unos US$ 7,60 cada mil mensajes.
 
 **Cambia:** la Parte 2, sección 6 del Doc (modelo de lenguaje). Ya está actualizada en el Doc.
+
+## Las bolsas van enteras, redondeadas para arriba
+
+**Decisión:** no hay fracciones de bolsa. Todo producto que se cuenta en bolsas mueve bolsas enteras, y cualquier fracción se redondea para arriba.
+
+- **En una labor:** la dosis queda como se dijo, por ejemplo 60 kg/ha. Lo que sale del stock es el total de esa carga pasado a bolsas y redondeado para arriba. Por ejemplo, 60 kg/ha en 77 ha con bolsas de 40 kg dan 115,5 bolsas, que se descuentan como 116. El costo sale de las 116 (RN-10).
+- **En una compra:** una cantidad con fracción también se redondea para arriba (10,5 → 11). Si el precio se dijo en total, se reparte entre las 11, así el total no cambia.
+- **Lo ya cargado** no cambia solo: se corrige anulando la carga y volviéndola a cargar.
+
+**Motivo:** en el campo no existen media bolsa ni una bolsa abierta en el stock, y lo que se usa de una bolsa empezada se pierde.
+
+**Hecho en `database/bolsas-enteras`:** migración `20261218120000_bolsas_enteras.sql`, el bot de compras, la API simulada del panel y sus tests.
+
+### RN-13 (Productos), se agrega al final
+
+**Nuevo:** Las bolsas van enteras: el total de cada carga se redondea para arriba. En una labor la dosis queda como se dijo y se descuentan las bolsas enteras, de las que sale el costo. En una compra, una cantidad con fracción se redondea para arriba y un precio dicho en total se reparte entre las bolsas enteras.

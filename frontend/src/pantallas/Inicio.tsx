@@ -88,6 +88,8 @@ function NombreEstablecimiento() {
   const nombre = yo.data?.establecimiento.nombre ?? "";
   const lista = yo.data?.establecimientos ?? [];
   if (lista.length < 2) return <span className="inicio__establecimiento">{nombre}</span>;
+  const corte = nombre.lastIndexOf(" ");
+  const [antes, ultima] = corte < 0 ? ["", nombre] : [nombre.slice(0, corte), nombre.slice(corte + 1)];
   const cerrar = () => {
     if (cambiar.isPending) return;
     cambiar.reset();
@@ -95,13 +97,17 @@ function NombreEstablecimiento() {
   };
   return (
     <>
-      <button type="button" className="inicio__establecimiento inicio__elegir" aria-haspopup="dialog"
-              aria-label={`${nombre}, cambiar de establecimiento`} onClick={() => setAbierto(true)}>
-        {nombre}<Icono nombre="abajo" tamano={22} />
-      </button>
+      {/* El nombre queda como el texto solo (pedido del 17/12); la flecha, pegada a la última palabra, es el botón.
+          Tocar el nombre también abre la lista. */}
+      <span className="inicio__establecimiento" onClick={() => setAbierto(true)}>
+        {antes && `${antes} `}<span className="inicio__elegir-fin">{ultima}<button type="button" className="inicio__elegir"
+          aria-haspopup="dialog" aria-label="Cambiar de establecimiento" onClick={(e) => { e.stopPropagation(); setAbierto(true); }}>
+          <Icono nombre="abajo" tamano={22} />
+        </button></span>
+      </span>
       {abierto && (
         <Dialogo titulo="Establecimiento" alCerrar={cerrar} bloqueado={cambiar.isPending}>
-          <p>Lo que cargues por el panel o por audio va al que elijas.</p>
+          <p className="inicio__elegir-nota">Lo que cargues por el panel o por audio va al que elijas.</p>
           {cambiar.isError && <Aviso tipo="error">{cambiar.error instanceof ErrorApi ? cambiar.error.message : "No se pudo cambiar. Probá de nuevo."}</Aviso>}
           <ul className="inicio__revisar inicio__establecimientos">
             {lista.map((e) => {
