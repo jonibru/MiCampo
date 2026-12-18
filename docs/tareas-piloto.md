@@ -36,6 +36,7 @@ Modo de trabajo elegido: **directamente** (hacer completo y contar al final). Co
 - Registrar el costo de la transcripción por mensaje. Tests con un transcriptor falso; un test real opcional que se saltea sin clave.
 
 ### 5. Términos y condiciones por el bot
+- **Retomado el 18/12/2026:** no los pide el bot, se aceptan al crear la cuenta en el panel (ver "Crear cuenta con código de invitación"). Lo de abajo queda como registro.
 - **Postergado (decisión del 12/12/2026, más tarde):** por ahora no se hace. El equipo informa a las personas del piloto por mensaje y las da de alta directamente. Plazo de retención de audios propuesto: **30 días, a confirmar**. Lo de abajo queda para cuando se retome.
 - Decisión del 12/12/2026: **el bot los pide en el primer mensaje**. Manda un texto breve (uso del servicio, que es una prueba, y consentimiento para guardar los audios con su plazo de retención) y espera "Acepto". Hasta entonces no procesa nada ni llama al modelo. Queda registrado quién aceptó, cuándo y qué versión del texto.
 - **Consultar antes:** el diseño (RF-23) pone la aceptación en el alta del dueño en el panel. Esto la adelanta al bot para el piloto. Registrarlo como decisión en el Google Doc.
@@ -168,6 +169,19 @@ Dos sesiones, cada una en su carpeta de git: **back y bot** en `MiCampo-back` y 
 
 Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube con su cuenta de acceso (RF-23).
 
+## Crear cuenta con código de invitación (18/12/2026, RF-23, RNF-04, RNF-19)
+
+Hecho en `backend/crear-cuenta`: la persona crea su cuenta y su establecimiento en el panel y activa su WhatsApp mandándole un código al bot. Decisiones y texto para el Google Doc en `docs/decisiones-18-12-cuenta.md`; puesta en marcha y alta de una persona en `backend/README.md`, "Crear cuentas". Falta:
+
+- [ ] **Aprobar el texto de los términos.** El PR no se mergea antes.
+- [ ] Aplicar en la nube la migración `20261218170000_crear_cuenta.sql`, antes de desplegar.
+- [ ] Supabase: cerrar el registro público (al 18/12 está abierto) y crear la clave secreta para el alta.
+- [ ] Render: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO`.
+- [ ] Meta: agregar cada teléfono nuevo. La lista del número de prueba admite 5.
+- [ ] **Audios en la nube:** al 18/12 hay 70 audios recibidos y transcriptos, y ninguno guardado en Storage. Revisar en Render las cuatro variables de "Audios del bot" (`backend/README.md`).
+- [ ] Armar y probar cómo se borran a pedido la cuenta, los mensajes y los audios de una persona: los términos lo ofrecen y hoy no hay procedimiento.
+- [ ] Consulta con el abogado (RNF-04) y plazo de retención de los audios: sigue pendiente.
+
 ## Limitaciones conocidas
 - ~~Equipo propio en la pulverización (RN-11)~~: **resuelto el 18/12** (rama `backend/pulverizacion-y-correcciones`): dron y avión se cargan sin tenerlos como propios ni marcar "contratada". El costo real sigue pidiendo "contratada" (RF-10).
 
@@ -189,7 +203,7 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 - Panel funcional y publicado: cuando se integre el bot y se prueben los audios.
 - Consultas del bot más allá de la lluvia (RB-17): ver "Siguientes tareas".
 - Seguridad: token y clave expuestos en el chat, no se rotan por ahora (decisión del equipo).
-- Alta de los clientes del piloto (hasta 5): por SQL, con las funciones `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
+- Alta de los clientes del piloto (hasta 5): desde el 18/12, con código de invitación (arriba). Antes, por SQL, con las funciones `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
 
 ## Temporales: resuelto (17/12/2026)
 

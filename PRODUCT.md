@@ -46,7 +46,7 @@ Va bien si el productor carga sin pensar en la herramienta y confía en los núm
 - El stock es la suma de movimientos y puede quedar negativo: se permite, se avisa y se marca para revisar (RN-32).
 - Es una PWA instalable, pensada primero para el celular. No funciona sin conexión (el bot ya requiere internet).
 - **Terminología:** campo, lote, ha limpias y ha de monte, ciclo, campaña, labor, insumo, producto, valor de referencia, precio de referencia, temporales, anular, encargado, dueño, establecimiento.
-- **Sin decidir:** la organización de la navegación (en revisión desde el 14/12/2026), la pantalla de alta del dueño con los términos y condiciones (postergada en el piloto) y el plazo de retención de los audios (propuesto en 30 días).
+- **Sin decidir:** la organización de la navegación (en revisión desde el 14/12/2026) y el plazo de retención de los audios (propuesto en 30 días; hoy no se borran solos y los términos lo dicen). El alta del dueño se resolvió el 18/12/2026 (`docs/decisiones-18-12-cuenta.md`).
 
 ## Brand Commitments
 
