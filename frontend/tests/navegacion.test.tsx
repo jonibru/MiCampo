@@ -1,5 +1,4 @@
-// Navegación (RF-43, decisión del 15/12/2026): barra de abajo con Inicio, Lotes, Historial y Más, botón flotante
-// "+ Cargar" con labor, lluvia, gasoil y desmonte, y Más que agrupa stock, configuración y la cuenta.
+// Navegación (RF-43): barra inferior o lateral con Inicio, Lotes, Historial y Más, y botón flotante "+ Cargar".
 import { act, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { abrir } from "./abrir";
@@ -7,7 +6,26 @@ import { abrir } from "./abrir";
 const barra = () => within(screen.getByRole("navigation", { name: "Secciones" }));
 const marcadas = () => barra().getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent);
 
-describe("barra de abajo", () => {
+describe("barra de secciones", () => {
+  it("con teclado recorre una sola barra, conserva el foco y marca únicamente el destino", async () => {
+    const { usuario } = abrir("dueno", "/inicio");
+    const nav = await screen.findByRole("navigation", { name: "Secciones" });
+    const [inicio, lotes, historial, mas] = within(nav).getAllByRole("link");
+    inicio.focus();
+    await usuario.tab();
+    expect(lotes).toHaveFocus();
+    await usuario.keyboard("{Enter}");
+    await screen.findByRole("heading", { name: "Lotes" });
+    expect(lotes).toHaveFocus();
+    expect(marcadas()).toEqual(["Lotes"]);
+    await usuario.tab();
+    expect(historial).toHaveFocus();
+    await usuario.tab();
+    expect(mas).toHaveFocus();
+    await usuario.tab({ shift: true });
+    expect(historial).toHaveFocus();
+  });
+
   it("tiene Inicio, Lotes, Historial y Más, en ese orden, y entra a Inicio", async () => {
     abrir("dueno", "/");
     expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
@@ -140,6 +158,7 @@ describe("Cargar", () => {
     await usuario.click(screen.getByRole("button", { name: "Cargar datos" }));
     await usuario.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cargar datos" })).toHaveFocus();
     expect(screen.getByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
   });
 });

@@ -241,6 +241,10 @@ rioplatense.
 - todo_el_lote: true si dice que se trabajó todo el lote ("todo el lote", "el lote entero") sin decir las ha;
   false si no.
 - cultivo: en una siembra, lo que se sembró ("soja", "maíz"). null si no se dice.
+- distancia_surcos_cm: en una siembra, la distancia entre surcos (o entre hileras, o entre líneas), en centímetros:
+  "a 52" o "a 52 centímetros" es 52, "a 17 y medio" es 17.5, "a 0,52 metros" es 52. No la confundas con las ha, la
+  dosis ni un precio ("a 52 dólares" no es la distancia). null si no se dice. En una corrección, 0 si la persona
+  pide sacar ese dato.
 - contratado: true si dice que el servicio fue contratado ("vino el contratista", "contraté", "lo hizo Pérez");
   false si dice que lo hicieron con equipo propio ("con nuestro dron", "con el mosquito nuestro"); null si no dice
   nada de eso. Nombrar el equipo ("fue con dron", "con el mosquito") no dice si fue contratado: null.
@@ -270,7 +274,7 @@ que la persona no nombró, aunque esté en el borrador; el sistema sabe cuál es
                                                         "otra"]}, {"type": "null"}]},
         "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron", "avion"]}, {"type": "null"}]},
         "fecha_dicha": _TEXTO, "ha": _NUMERO, "todo_el_lote": {"type": "boolean"}, "cultivo": _TEXTO,
-        "contratado": {"type": ["boolean", "null"]},
+        "distancia_surcos_cm": _NUMERO, "contratado": {"type": ["boolean", "null"]},
         "descripcion": _TEXTO,
         "costo": {"anyOf": [_objeto({"importe": {"type": "number"},
                                      "por": {"type": "string", "enum": ["ha", "total"]},

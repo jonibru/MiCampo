@@ -486,6 +486,8 @@ export interface DatosLabor {
   tipo: string;
   ha: string;
   cultivo_id: string | null;
+  /** En cm, opcional y solo en la siembra. */
+  distancia_surcos_cm: string | null;
   descripcion: string | null;
   contratado: boolean;
   costo_real: CostoRealCarga | null;
@@ -522,6 +524,7 @@ export interface RevisionLabor {
   fecha: string;
   tipo: TipoLaborResumen;
   ha: string;
+  distancia_surcos_cm: string | null;
   ciclo: { nombre: string; ha_limpias: string; nuevo: boolean };
   contratado: boolean;
   insumos: InsumoRevisado[];
@@ -537,6 +540,8 @@ export interface Labor {
   ciclo: { id: string; nombre: string; estado: "en_preparacion" | "abierto" | "cerrado" };
   tipo: TipoLaborResumen;
   ha: string;
+  /** En cm; solo en una siembra, si se dijo. */
+  distancia_surcos_cm: string | null;
   descripcion: string | null;
   contratado: boolean;
   personal_propio: boolean;

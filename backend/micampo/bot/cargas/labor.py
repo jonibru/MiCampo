@@ -22,11 +22,14 @@ categoría y la unidad salen de lo dicho (si no, se preguntan con una lista), la
 el peso por bolsa más común de ese cultivo en el catálogo (sin preguntarlo), y queda sin precio, pendiente para
 el dueño (RN-30). Si hay parecidos pero ninguno exacto, la lista suma "Ninguno, crearlo nuevo".
 
+La distancia entre surcos (pedido del 17/12/2026) es opcional y solo de la siembra: si se dice, se anota y se ve en la
+confirmación; si no se dice, no se pregunta. Solo se vuelve a preguntar si lo dicho está fuera de rango.
+
 Datos del borrador (números como texto, ids como texto):
     {"lote_dicho", "campo_dicho", "lote_id", "lote_nombre", "lote_ha", "opciones_lote": [{"id", "nombre"}] | None,
      "tipo": "siembra" | "pulverizacion" | ..., "equipo": "mosquito" | "dron" | "avion" | None, "tipo_nombre",
      "fecha", "fecha_dicha", "ha", "todo_el_lote": bool, "cultivo_dicho", "cultivo_id", "cultivo_nombre",
-     "contratado": bool | None (None: no se dijo), "descripcion",
+     "distancia_surcos_cm" (None: no se dijo), "contratado": bool | None (None: no se dijo), "descripcion",
      "costo": {"importe", "por": "ha" | "total", "moneda"} | None,
      "temporales": bool | None (habló de temporales; no se calcula nada con eso), "sin_costo": bool (dijo que no
      sabe el costo), "temporales_por_referencia": bool (lo pone la revisión: va el precio por ha de referencia),
@@ -48,7 +51,7 @@ import psycopg
 
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import (a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
+from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
 from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
@@ -137,6 +140,10 @@ _NO_SE = re.compile(r"no|no se|no lo se|no sabemos|no se cuanto(?: costo| salio|
                     r"|despues te digo|despues lo cargo")
 
 
+# Lo que acompaña al número al contestar la distancia entre surcos («a 52 cm», «son 17,5 centímetros»).
+_CM = r"\b(?:a|de|es|era|son|eran|fue|fueron|cm|cms|centimetros?|entre|surcos?)\b"
+
+
 _UNIDADES_DOSIS = (("cc", r"cc|centimetros? cubicos?"), ("g", r"g|gr|gramos?"), ("l", r"l|lts?|litros?"),
                    ("kg", r"kg|kgs|kilos?|kilogramos?"), ("bolsa", r"bolsas?"))
 _POR_HA = r"(?:por|x|/|cada)\s*(?:ha|has|hectareas?)"
@@ -207,6 +214,7 @@ class Labor:
             "ha": a_texto(extraido.get("ha")),
             "todo_el_lote": extraido.get("todo_el_lote") is True and a_texto(extraido.get("ha")) is None,
             "cultivo_dicho": extraido.get("cultivo"), "cultivo_id": None, "cultivo_nombre": None,
+            "distancia_surcos_cm": a_texto(extraido.get("distancia_surcos_cm")),
             "contratado": _bool(extraido.get("contratado")),
             "descripcion": extraido.get("descripcion"),
             "costo": _costo(extraido.get("costo")), "temporales": _temporales(extraido.get("temporales")),
@@ -236,6 +244,9 @@ class Labor:
             n["ha"], n["todo_el_lote"] = None, True
         if extraido.get("cultivo"):
             n.update(cultivo_dicho=extraido["cultivo"], cultivo_id=None, cultivo_nombre=None)
+        distancia = a_decimal(extraido.get("distancia_surcos_cm"))
+        if distancia is not None:
+            n["distancia_surcos_cm"] = a_texto(distancia) if distancia else None      # 0: pidió sacarla
         if _bool(extraido.get("contratado")) is not None:
             n["contratado"] = extraido["contratado"]
             if n["contratado"] and not n.get("costo") and n.get("costo_no_usado"):   # era contratada, al final
@@ -290,8 +301,8 @@ class Labor:
             if destino is not None:
                 _poner_cantidad(destino, suelta)
             n["cantidad_suelta"] = None if destino is not None else suelta
-        claves = ("lote_dicho", "campo_dicho", "tipo", "equipo", "fecha", "ha", "cultivo_dicho", "contratado",
-                  "descripcion", "costo", "temporales", "insumos", "cantidad_suelta")
+        claves = ("lote_dicho", "campo_dicho", "tipo", "equipo", "fecha", "ha", "cultivo_dicho", "distancia_surcos_cm",
+                  "contratado", "descripcion", "costo", "temporales", "insumos", "cantidad_suelta")
         cambios = [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
         return n, cambios
 
@@ -320,6 +331,11 @@ class Labor:
             return {**n, campo: respuesta} if respuesta is not None else None
         if campo == "descripcion" and texto.strip():
             return {**n, "descripcion": texto.strip()}
+        if campo == "distancia_surcos":
+            if _NO_SE.fullmatch(normalizar(texto).strip(" .!")):
+                return {**n, "distancia_surcos_cm": None}
+            distancia = numero_suelto(texto, _CM)
+            return {**n, "distancia_surcos_cm": a_texto(distancia)} if distancia is not None else None
         if campo == "costo" and _NO_SE.fullmatch(normalizar(texto).strip(" .!")):
             return {**n, "sin_costo": True}
         if campo == "cantidad_suelta":
@@ -386,6 +402,8 @@ class Labor:
                 if datos.get("lote_ha") else "")
         elif falta == "cultivo":
             texto = "¿Qué cultivo sembraste?"
+        elif falta == "distancia_surcos":
+            texto = "¿A cuántos cm entre surcos? Si no sabés, decime «no sé» y va sin ese dato."
         elif falta == "descripcion":
             texto = "¿Qué se hizo? Contámelo en pocas palabras."
         elif falta == "costo":
@@ -437,6 +455,8 @@ class Labor:
             que += f" de {datos['cultivo_nombre']}"
         donde = datos.get("lote_nombre") or datos.get("lote_dicho") or "lote sin definir"
         ha = f"{fmt_numero(datos['ha'])} ha" if datos.get("ha") else "? ha"
+        if datos.get("tipo") == "siembra" and datos.get("distancia_surcos_cm"):
+            ha += f", a {fmt_numero(datos['distancia_surcos_cm'], 1)} cm entre surcos"
         fecha = formatear_fecha(date.fromisoformat(datos["fecha"])) if datos.get("fecha") else "fecha sin definir"
         return f"{que} en {donde}, {ha}, el {fecha}"
 
@@ -673,7 +693,8 @@ class Labor:
             descripcion=datos.get("descripcion"), moneda=costo.get("moneda") or "USD",
             precio_ha_declarado=costo.get("importe") if costo.get("por") == "ha" else None,
             costo_declarado=costo.get("importe") if costo.get("por") == "total" else None,
-            insumos=insumos)
+            insumos=insumos,
+            distancia_surcos_cm=datos.get("distancia_surcos_cm") if datos["tipo"] == "siembra" else None)
 
     @staticmethod
     def _cerrar_si_hace_falta(conn, datos: dict, hoy: date) -> str | None:
@@ -700,6 +721,8 @@ class Labor:
         campo = e.campo or ""
         if campo in ("fecha", "ha", "descripcion"):
             return Revision(falta=campo, error=error)
+        if campo == "distancia_surcos_cm":
+            return Revision(falta="distancia_surcos", error=error)
         if campo == "cultivo_id":
             datos.update(cultivo_id=None, cultivo_nombre=None)
             return Revision(falta="cultivo", error=error)
@@ -732,6 +755,8 @@ class Labor:
         if datos.get("temporales_por_referencia") and not costo:
             lineas.append("Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés "
                           "cuánto costó, decímelo.")
+        if datos.get("tipo") != "siembra" and datos.get("distancia_surcos_cm"):
+            lineas.append("La distancia entre surcos va solo en la siembra: no la anoto.")
         if datos.get("tipo") == "otra" and datos.get("descripcion"):
             lineas.append(f"Qué se hizo: {datos['descripcion']}.")
         return lineas

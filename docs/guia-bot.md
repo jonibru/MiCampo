@@ -33,6 +33,8 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 
 **Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano y "otra" (con descripción).
 
+**Distancia entre surcos (solo en la siembra, opcional):** si se dice ("sembramos soja en el lote 3, a 52"), el bot la anota en cm y la muestra en la confirmación ("a 52 cm entre surcos"). Si no se dice, no la pregunta. Se corrige como cualquier dato ("era a 38") y se puede sacar ("sacá la distancia"). Va de 15 a 100 cm: si lo dicho está fuera de eso, pregunta; con "no sé", la siembra va sin el dato. En otra labor no se anota, y la confirmación lo avisa.
+
 **Carpida a mano y "otra" (desde el 17/12):**
 - La carpida a mano se costea como las demás labores por ha: con el precio por ha de referencia de la carpida, vigente a la fecha de la labor, o con el costo que diga la persona ("nos salió 10 dólares la hectárea", "120 mil pesos en total"). No hace falta decir que fue contratada.
 - "Otra" se costea solo con el costo que diga la persona. Sin costo, queda con costo incompleto.

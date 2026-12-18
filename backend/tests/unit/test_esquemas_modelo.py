@@ -50,7 +50,8 @@ def test_cada_esquema_entra_en_los_limites_de_la_api(nombre):
 
 def test_el_esquema_de_labores_deja_margen():
     uniones, opcionales = contar(prompts.EXTRACTORES["labor"][1])
-    assert (uniones, opcionales) == (11, 7)               # el producto de un insumo se omite si no se nombra (18/12/2026)
+    # 18/12/2026: la distancia entre surcos sumó una unión, y el producto de un insumo pasó a ser opcional.
+    assert (uniones, opcionales) == (12, 7)
 
 
 def test_los_datos_opcionales_no_aceptan_null_ni_son_obligatorios():

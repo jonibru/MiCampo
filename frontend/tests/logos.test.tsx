@@ -1,10 +1,13 @@
 // Logos (17/12/2026): "MiC" es el ícono cuadrado (pestaña del navegador, app instalada, iPhone) y "Mi Campo" el logo
-// del panel: en Entrar y en la barra de arriba, que solo se ve en pantallas anchas.
+// del panel: en Entrar, en la espera inicial y en la cabecera del panel en pantallas anchas.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { delay, http } from "msw";
+import { describe, expect, it, vi } from "vitest";
+import { Cargando } from "../src/ui/comunes";
 import { abrir } from "./abrir";
+import { servidor } from "./preparar";
 
 const raiz = resolve(__dirname, "..");
 const publico = (archivo: string) => resolve(raiz, "public", archivo.replace(/^\//, ""));
@@ -16,9 +19,39 @@ describe("logo Mi Campo", () => {
     expect(within(titulo).getByRole("img", { name: "Mi Campo" })).toBeInTheDocument();
   });
 
+  it("acompaña la espera de sesión y de cuenta, incluso si se demora", async () => {
+    servidor.use(http.get("*/api/yo", async () => { await delay(6000); }));
+    vi.useFakeTimers();
+    abrir("dueno", "/inicio");
+    const comprobarEspera = () => {
+      expect(screen.getByRole("img", { name: "Mi Campo" })).toBeInTheDocument();
+      expect(within(screen.getByRole("main")).getByRole("status")).toHaveTextContent("Cargando…");
+      expect(screen.queryByRole("navigation")).toBeNull();
+    };
+    comprobarEspera();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(() => vi.advanceTimersByTimeAsync(4999));
+    comprobarEspera();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByRole("status")).toHaveTextContent("Conectando con el sistema…");
+    expect(screen.getByRole("img", { name: "Mi Campo" })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    expect(screen.getByRole("navigation", { name: "Secciones" })).toBeInTheDocument();
+  });
+
+  it("dos esperas de sección no agregan banners ni comparten el recorte de la tolva", () => {
+    const { container } = render(<><Cargando /><Cargando /></>);
+    expect(screen.getAllByRole("status")).toHaveLength(2);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("main")).toBeNull();
+    const ids = Array.from(container.querySelectorAll("clipPath"), (p) => p.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+
   it("en la barra de arriba del panel", async () => {
     abrir("dueno", "/inicio");
-    const logo = await screen.findByRole("img", { name: "Mi Campo" });
+    await screen.findByRole("navigation", { name: "Secciones" });
+    const logo = screen.getByRole("img", { name: "Mi Campo" });
     expect(logo.closest(".cabecera")).not.toBeNull();
   });
 });

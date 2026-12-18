@@ -47,7 +47,7 @@ def est(admin, pool, dolar_actual):
 
 def extraccion(**kw):
     base = {"lote": None, "campo": None, "tipo": None, "equipo": None, "fecha_dicha": None, "ha": None,
-            "cultivo": None, "contratado": None, "descripcion": None, "costo": None,
+            "cultivo": None, "distancia_surcos_cm": None, "contratado": None, "descripcion": None, "costo": None,
             "temporales": None, "insumos": [], "insumos_quitar": []}
     return {**base, **kw}
 
@@ -440,6 +440,87 @@ def test_siembra_el_cultivo_sale_de_la_semilla_y_se_ven_kg_y_bolsas(worker, cana
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
     assert r.texto.startswith("Labor: Siembra de Soja en Lote 1, 100 ha, el jueves 3/12/2026.\n"
                               "- DM 46i20: 70 kg/ha (175 bolsas en total).\n")
+
+
+# Distancia entre surcos (pedido del 17/12/2026): opcional, solo en la siembra -------------------------------------
+
+SIEMBRA = "ayer sembramos soja en el lote 1, 100 ha, a 52"
+
+
+def siembra(modelo, distancia=52, texto=SIEMBRA, **kw):
+    modelo.extracciones[texto] = extraccion(**{"lote": "lote 1", "tipo": "siembra", "cultivo": "soja", "ha": 100,
+                                               "fecha_dicha": "ayer", "distancia_surcos_cm": distancia, **kw})
+    return texto
+
+
+def distancias(admin, est):
+    return [f[0] for f in admin.execute("select distancia_surcos_cm from labor where establecimiento_id = %s "
+                                        "and anulada_en is null", (est["est"],)).fetchall()]
+
+
+@pytest.mark.parametrize("dicha, texto, guardada", [(52, "52", "52.0"), (Decimal("17.5"), "17,5", "17.5")])
+def test_surcos_lo_dicho_se_ve_en_la_confirmacion_y_se_guarda(worker, canal, admin, enviar, est, modelo, dicha, texto,
+                                                              guardada):
+    r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo, dicha))
+    resumen = f"Siembra de Soja en Lote 1, 100 ha, a {texto} cm entre surcos, el miércoles 2/12/2026."
+    assert r.texto.startswith(f"Labor: {resumen}\n")
+    assert distancias(admin, est) == []
+    assert conversar(worker, canal, enviar, est["tel_dueno"], "Sí").texto == f"Listo, cargué la labor: {resumen}"
+    assert distancias(admin, est) == [Decimal(guardada)]
+
+
+def test_surcos_si_no_se_dice_no_se_pregunta_ni_se_nombra(worker, canal, admin, enviar, est, modelo):
+    r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo, None))
+    assert r.texto.startswith("Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\n")
+    assert r.texto.endswith("¿La cargo? Si algo está mal, decime qué cambia.") and "surcos" not in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert distancias(admin, est) == [None]
+
+
+@pytest.mark.parametrize("correccion, ahora, guardada", [(38, "100 ha, a 38 cm entre surcos, el", Decimal("38.0")),
+                                                         (0, "100 ha, el", None)])
+def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, correccion, ahora, guardada):
+    modelo.extracciones["la distancia está mal"] = extraccion(distancia_surcos_cm=correccion)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo), "la distancia está mal")
+    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, {ahora} miércoles")
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert distancias(admin, est) == [guardada]
+
+
+def test_surcos_corregir_otro_dato_no_la_borra(worker, canal, enviar, est, modelo):
+    modelo.extracciones["fueron 40 ha"] = extraccion(ha=40)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo), "fueron 40 ha")
+    assert "40 ha, a 52 cm entre surcos" in r.texto
+
+
+@pytest.mark.parametrize("dicha", [Decimal("0.52"), Decimal("14.9"), Decimal("100.1"), 5200, -52])
+@pytest.mark.parametrize("respuesta, guardada", [("52 cm", Decimal("52.0")), ("a 17,5", Decimal("17.5")),
+                                                 ("no sé", None)])
+def test_surcos_un_valor_absurdo_se_pregunta_y_no_traba_la_carga(worker, canal, admin, enviar, est, modelo, dicha,
+                                                                 respuesta, guardada):
+    r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo, dicha))
+    assert r.texto == ("La distancia entre surcos va de 15 a 100 cm. ¿A cuántos cm entre surcos? Si no sabés, decime "
+                       "«no sé» y va sin ese dato.")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], respuesta)
+    assert r.texto.startswith("Labor: Siembra de Soja") and "¿La cargo?" in r.texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert distancias(admin, est) == [guardada]
+
+
+def test_surcos_fuera_de_la_siembra_no_se_anota_y_se_avisa(worker, canal, admin, enviar, est, modelo):
+    texto = siembra(modelo, tipo="fertilizacion", cultivo=None, texto="fertilizamos el lote 1 a 52")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.startswith("Labor: Fertilización en Lote 1, 100 ha, el miércoles 2/12/2026.\n"
+                              "La distancia entre surcos va solo en la siembra: no la anoto.\n")
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert distancias(admin, est) == [None]
+
+
+def test_surcos_el_encargado_tambien_la_carga_y_la_ve(worker, canal, admin, enviar, est, modelo):
+    r = conversar(worker, canal, enviar, est["tel_encargado"], siembra(modelo))
+    assert "a 52 cm entre surcos" in r.texto and "US$" not in r.texto
+    conversar(worker, canal, enviar, est["tel_encargado"], "Sí")
+    assert distancias(admin, est) == [Decimal("52.0")]
 
 
 # Carpida manual y "otra" (decisión del 17/12/2026): el bot no calcula con temporales ----------------------------

@@ -34,7 +34,7 @@ import { Icono, type NombreIcono } from "./ui/iconos";
 import logo from "./ui/logo-mi-campo.png";
 
 /**
- * Barra de abajo (RF-43, decisión del 15/12/2026): el panel es para ver y encontrar; la carga va casi toda por el bot.
+ * Secciones (RF-43): la misma barra va abajo en el celular y a la izquierda en pantallas anchas.
  * `tambien`: rutas que dependen de esa sección y la dejan marcada.
  */
 const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: string[] }[] = [
@@ -74,7 +74,7 @@ const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "
 
 export function App() {
   const { haySesion } = useSesion();
-  if (haySesion === null) return <Cargando />;
+  if (haySesion === null) return <EsperaInicial />;
   if (!haySesion) return <Entrar />;
   return <ConSesion />;
 }
@@ -127,6 +127,24 @@ function ConSesion() {
   );
 }
 
+function Cabecera() {
+  return (
+    <div className="cabecera">
+      <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" /></div>
+    </div>
+  );
+}
+
+/** Solo mientras se abre el panel. Cada sección conserva su propio Cargando. */
+function EsperaInicial({ texto }: { texto?: string }) {
+  return (
+    <main className="espera-inicial">
+      <Cabecera />
+      <Cargando texto={texto} />
+    </main>
+  );
+}
+
 /**
  * Lo primero que se le pide al backend. Si estuvo sin uso, el servidor se duerme y tarda en despertarse (hasta un
  * minuto): pasado un rato, la pantalla lo dice en vez de quedar muda.
@@ -137,7 +155,7 @@ function CargandoCuenta() {
     const t = setTimeout(() => setDemora(true), 5000);
     return () => clearTimeout(t);
   }, []);
-  return <Cargando texto={demora ? "Conectando con el sistema… Si estuvo un rato sin uso, puede tardar hasta un minuto." : undefined} />;
+  return <EsperaInicial texto={demora ? "Conectando con el sistema… Si estuvo un rato sin uso, puede tardar hasta un minuto." : undefined} />;
 }
 
 function Marco() {
@@ -154,11 +172,7 @@ function Marco() {
   return (
     <ProveedorCargaEnCurso>
     <div className="app">
-      {/* El logo arriba solo en pantallas anchas (estilos.css, .cabecera); en el celular no se muestra. No es <header>:
-          ese lugar es del encabezado de cada pantalla. */}
-      <div className="cabecera">
-        <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" /></div>
-      </div>
+      <Cabecera />
       <main className="contenido">
         <DatosGuardados />
         {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}

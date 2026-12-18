@@ -521,6 +521,7 @@ Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas
   "tipo": "pulverizacion_mosquito",
   "ha": "120",
   "cultivo_id": null,
+  "distancia_surcos_cm": null,
   "descripcion": null,
   "contratado": false,
   "costo_real": null,
@@ -535,6 +536,7 @@ Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas
 | `tipo` | `codigo` de `tipo_labor`. En pulverización el panel muestra "Pulverización" con el equipo aparte (mosquito marcado por defecto) y manda el código del equipo elegido (RN-11). Dron o avión se cargan sin tenerlos como propios ni marcar "contratada" (decidido el 15/12/2026). |
 | `ha` | Texto. El panel propone las ha limpias del ciclo del lote; como máximo esas (RN-34). |
 | `cultivo_id` | Solo y obligatorio en la siembra. El panel lo completa con el cultivo de la semilla si hay una. |
+| `distancia_surcos_cm` | Opcional, solo en la siembra: texto, en cm, de 15 a 100, con un decimal (`"52"`, `"17.5"`). Sin el dato, `null` u omitido. No cambia costos ni stock (pedido del 17/12/2026). |
 | `descripcion` | Obligatoria en "otra"; en las demás, `null`. |
 | `contratado` | "Contraté el servicio". Habilita `costo_real` en las labores por ha con implemento y permite pulverizar con un equipo que el establecimiento no tiene. |
 | `costo_real` | `{ "importe": "12", "por": "ha" \| "total", "moneda": "USD" \| "ARS", "tipo_cambio": null }`. En las labores por ha, solo si `contratado`, **salvo la carpida manual**, que lo acepta siempre (17/12/2026). En "otra" es la única forma de costearla. No se manda `tipo_cambio`: en pesos va siempre el tipo de cambio actual, sea cual sea la fecha de la labor (RN-01, RN-16; decisión del 4/12/2026). Si viene con valor, 422. Va a `precio_ha_declarado` o `costo_declarado`. |
@@ -556,6 +558,7 @@ Valida todo sin escribir y devuelve lo que se va a guardar, para mostrarlo antes
   "fecha": "2026-12-02",
   "tipo": { "codigo": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "equipo": "mosquito" },
   "ha": "120.00",
+  "distancia_surcos_cm": null,
   "ciclo": { "nombre": "Soja 2026/27", "ha_limpias": "120.00", "nuevo": false },
   "contratado": false,
   "insumos": [
@@ -604,6 +607,7 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 | Sin ha / mal escritas / cero o negativas | Faltan las ha. / Las ha tienen que ir como texto, por ejemplo "12.5". / Las ha tienen que ser más que cero. | |
 | Más ha que las limpias (RN-34) | El lote tiene 120 ha limpias en este ciclo y la labor dice 130 ha. | `ha_de_mas` |
 | Siembra sin cultivo / cultivo en otra labor | Falta el cultivo de la siembra. / El cultivo se indica solo en la siembra. | |
+| Distancia entre surcos en otra labor / fuera de rango / mal escrita (`distancia_surcos_cm`) | La distancia entre surcos se indica solo en la siembra. / La distancia entre surcos va de 15 a 100 cm. / La distancia entre surcos tiene que ser un número. / La distancia entre surcos tiene que ir como texto, por ejemplo "12.5". | |
 | "Otra" sin descripción | Una labor "otra" lleva una descripción de lo que se hizo. | |
 | Costo real sin "contraté" (no aplica a la carpida manual ni a "otra") | El costo real del servicio se carga solo si la labor fue contratada. | |
 | `temporales` con algún valor (17/12/2026) | Los temporales ya no se cargan: la carpida manual va con el costo o con su precio por ha de referencia. | |
@@ -642,6 +646,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
       "ciclo": { "id": "uuid", "nombre": "Soja 2026/27", "estado": "abierto" },
       "tipo": { "codigo": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "equipo": "mosquito" },
       "ha": "120.00",
+      "distancia_surcos_cm": null,
       "descripcion": null,
       "contratado": false,
       "personal_propio": false,
@@ -662,6 +667,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 
 - `temporales` y `personal_propio`: **solo en labores cargadas antes del 17/12/2026, para leer** (RN-10: su costo quedó fijo). En las nuevas, `null` y `false`. `temporales`: `{ "personas": 3, "dias": "2.00", "pago_dia": "30000.0000", "moneda": "ARS", "tipo_cambio": "1200.0000", "costo_usd": "50.00" }`. `pago_dia` es lo dicho en la labor (`null` si salió del pago por día de referencia de entonces); `moneda` y `tipo_cambio`, los de la labor. El panel las muestra tal cual ("3 temporales, 2 días, $ 30.000 por día"), sin dejar cargarlas ni cambiarlas. Lo mismo en el historial del lote.
 - Sin costos (`sin_costos`): se omiten `costos`, `costo_real`, en los temporales `pago_dia`, `moneda`, `tipo_cambio` y `costo_usd`, y en los insumos `precio_unitario_usd` y `costo_usd`.
+- `distancia_surcos_cm`: solo en una siembra, si se dijo (`"52.0"`); si no, `null`. La ven todos los roles. También viene en `revisar` y en el historial del lote.
 - `costo_real`: lo dicho en la carga (`importe`, `por`, `moneda`, `tipo_cambio`), para que se vea el original en pesos (RN-01).
 - `puede_anular`: el dueño, cualquiera; el encargado, solo las suyas; nadie si el ciclo está cerrado.
 - `creado_por`: igual que en lluvias.
