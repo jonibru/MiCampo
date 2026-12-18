@@ -173,7 +173,7 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 
 ## Futuras implementaciones
 - **Invitar a otro dueño (propuesta del 16/12, sin decidir).** Hoy un establecimiento puede tener varios dueños (nada lo impide y hay test en `backend/tests/bot/test_dos_duenos.py`), pero `app.invitar_encargado` solo crea encargados: al segundo dueño lo da de alta el equipo por SQL. Propuesta: `app.invitar_dueno(nombre, telefono)` (solo la usa un dueño) y, en Ajustes del panel, una pantalla "Personas" con el rol de cada una y un botón Invitar. A decidir por el equipo: (a) si un dueño puede dar de baja o degradar a otro (sugerido: sí, pero nunca dejar el establecimiento sin dueño); (b) si los dueños son iguales o hay un titular (sugerido: iguales); (c) si queda registrado quién invitó a quién (ya queda en `auditoria`).
-- ~~Sacar el chequeo del equipo propio~~: **hecho el 18/12** (migración `20261218130000_sin_chequeo_equipo_propio.sql`). Falta aplicarla en la nube y pegar en el Google Doc el texto de `docs/decisiones-15-12.md`.
+- ~~Sacar el chequeo del equipo propio~~: **hecho el 18/12** (migración `20261218130000_sin_chequeo_equipo_propio.sql`). Aplicada en la nube el 18/12. Falta pegar en el Google Doc el texto de `docs/decisiones-15-12.md`.
 - Foto de perfil del establecimiento.
 - ~~Estado de conversación para las consultas del bot~~: **hecho el 15/12** para el lote (historial, gasto y quién cargó): la lista numerada queda esperando la elección sin bloquear. Falta para los productos parecidos del stock (hoy la respuesta ya trae el stock de cada uno).
 - **Correcciones de productos en una labor (logs del 15/12, cadena de Randap).** Cómo hacerlo:
