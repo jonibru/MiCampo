@@ -10,6 +10,8 @@ export interface Yo {
   rol: Rol;
   visibilidad: Visibilidad;
   es_administrador: boolean;
+  /** Los de sus membresías activas (RF-28). Con más de uno, Inicio ofrece cambiar. */
+  establecimientos: { id: string; nombre: string; rol: Rol }[];
 }
 
 export interface Persona {

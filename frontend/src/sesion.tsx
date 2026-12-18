@@ -1,5 +1,5 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Autenticacion } from "./auth/autenticacion";
 import { crearCliente, type Cliente } from "./api/cliente";
 import { FRESCURA } from "./api/consultas";
@@ -89,6 +89,22 @@ export function useYo() {
     queryFn: () => api.pedir<Yo>("GET", "/api/yo"),
     enabled: haySesion === true,
     staleTime: FRESCURA.configuracion,
+  });
+}
+
+/**
+ * Pasa a otro establecimiento propio (RF-28; POST /api/yo/establecimiento). Lo de antes se descarta: nada del
+ * establecimiento anterior queda a la vista (RNF-16) y lo que está en pantalla se vuelve a pedir.
+ */
+export function useCambiarEstablecimiento() {
+  const api = useApi();
+  const consultas = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.pedir<Yo>("POST", "/api/yo/establecimiento", { establecimiento_id: id }),
+    onSuccess: async (yo) => {
+      consultas.setQueryData(["yo"], yo);
+      await consultas.resetQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
+    },
   });
 }
 
