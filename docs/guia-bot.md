@@ -42,6 +42,8 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 **Productos:**
 - Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno.
 - Una marca registrada como alias se muestra como equivalencia: "Roundup (equivale a Glifosato 79%)".
+- Si no encuentra el producto pero hay uno que suena igual ("randap"), **pregunta antes de crearlo**: "¿Es Roundup (Glifosato 79%)?". Se contesta "Sí", o "No" para crearlo nuevo. Vale en labores y compras.
+- Al corregir una labor, **una cantidad sin decir el producto** ("150 litros en total") va al único producto de la labor; si hay varios, el bot pregunta de cuál es con una lista numerada.
 - Si el producto no está en la lista, se elige **"Ninguno, crearlo nuevo"** y el bot lo agrega al catálogo.
 - Si la unidad dicha no es la del producto (litros contra kilos), pregunta una vez en la unidad del producto.
 

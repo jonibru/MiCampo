@@ -48,7 +48,8 @@ class Lluvia:
         return {"mm": _mm_texto(extraido.get("mm")), "fecha": fecha.isoformat() if fecha else None,
                 "fecha_dicha": fecha_dicha}
 
-    def corregir(self, datos: dict, extraido: dict, referencia: date) -> tuple[dict, list[dict]]:
+    def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
+                 campo: str | None = None) -> tuple[dict, list[dict]]:
         nuevos = dict(datos)
         if extraido.get("mm") is not None:
             nuevos["mm"] = _mm_texto(extraido["mm"])

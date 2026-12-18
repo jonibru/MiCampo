@@ -58,7 +58,8 @@ class Combustible:
                 "litros": a_texto(extraido.get("litros")), "precio_litro": a_texto(extraido.get("precio_litro")),
                 "total": a_texto(extraido.get("total")), "moneda": _moneda(extraido.get("moneda"))}
 
-    def corregir(self, datos: dict, extraido: dict, referencia: date) -> tuple[dict, list[dict]]:
+    def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
+                 campo: str | None = None) -> tuple[dict, list[dict]]:
         nuevos = dict(datos)
         if extraido.get("litros") is not None:
             nuevos["litros"] = a_texto(extraido["litros"])

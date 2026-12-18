@@ -5,6 +5,8 @@ El catálogo, la búsqueda por nombre o alias y la copia de un producto del cat�
 dueño (app.fijar_precio_pendiente), que además completa las labores que se cargaron sin ese precio (RN-10).
 Precios solo para quien puede ver costos (RB-18, RB-26).
 """
+import re
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal
 from uuid import UUID
@@ -75,6 +77,67 @@ def buscar_productos(conn: psycopg.Connection, texto_buscado: str | None, catego
         "from app.buscar_productos(%s, %s, %s)", (buscado, categoria, 50)).fetchall()
     filas = [f for f in filas if categoria is not None or f[4] != "repuesto"][:RESULTADOS]
     return [_completar(conn, *f[:7], costos, f[7]) for f in filas]
+
+
+# Con menos consonantes, palabras de cosas distintas coinciden (glifo y glufo): no se comparan.
+CONSONANTES_MINIMAS = 4
+
+
+def _consonantes(palabra: str) -> str:
+    """«Roundup», «randap» y «raundap» son «rndp»: sin acentos ni vocales, y sin repetir la misma letra seguida."""
+    plana = "".join(c for c in unicodedata.normalize("NFD", palabra.lower()) if unicodedata.category(c) != "Mn")
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"[aeiou]", "", plana))
+
+
+def _suena(palabra: str) -> tuple[bool, str]:
+    """Las consonantes y si empieza con vocal: «maestro» no es «Amistar», aunque tengan las mismas."""
+    plana = unicodedata.normalize("NFD", palabra.lower())
+    return plana[:1] in tuple("aeiou"), _consonantes(palabra)
+
+
+def palabras_para_comparar(nombre: str) -> list[str]:
+    """Las palabras de un nombre que se comparan por sus consonantes: solo letras, y con las mínimas."""
+    return [p for p in re.findall(r"[^\W_]+", nombre) if p.isalpha() and len(_consonantes(p)) >= CONSONANTES_MINIMAS]
+
+
+def mismas_consonantes(dicho: str, nombre: str) -> str | None:
+    """La parte de `nombre` (un nombre o un alias) que tiene las mismas consonantes que lo dicho, o None: «randap» en
+    «Roundup Control Max» es «Roundup». Tienen que estar todas las palabras dichas, o todo lo dicho junto («round
+    up»), y la que nombra la marca."""
+    disponibles = palabras_para_comparar(nombre)
+    if not disponibles:
+        return None
+    # La primera es la que nombra la marca: «central» no es «Roundup Control Max».
+    principal = disponibles[0]
+    junto = "".join(p for p in re.findall(r"[^\W_]+", dicho) if p.isalpha())
+    if _suena(junto) == _suena(principal):
+        return principal
+    dichas = {_suena(p) for p in palabras_para_comparar(dicho)}
+    iguales = [p for p in disponibles if _suena(p) in dichas]
+    return " ".join(iguales) if principal in iguales and {_suena(p) for p in iguales} == dichas else None
+
+
+def buscar_por_consonantes(conn: psycopg.Connection, dicho: str) -> list[tuple[Encontrado, str]]:
+    """Para un nombre mal transcripto que buscar_productos no encontró (RB-28): los productos propios y del catálogo con
+    un nombre o alias de las mismas consonantes, cada uno con la parte que coincidió. Son para preguntar, nunca para
+    elegir solos. No se baja el parecido mínimo de la búsqueda: «randap» y «roundup» dan 0,07."""
+    filas = conn.execute(
+        "select nombre, alias from producto where establecimiento_id = app.establecimiento_id() and activo "
+        "and categoria <> 'repuesto' union all "
+        "select nombre, alias from catalogo_producto where activo and categoria <> 'repuesto'").fetchall()
+    coinciden = {}
+    for nombre, alias in filas:
+        for t in (nombre, *(alias or [])):
+            parte = mismas_consonantes(dicho, t)
+            if parte:
+                coinciden.setdefault(t, parte)
+    encontrados = {}
+    for t, parte in sorted(coinciden.items()):
+        # La búsqueda de siempre, con el nombre bien escrito: sin duplicar propio y catálogo, y con el precio según rol.
+        for e in buscar_productos(conn, t):
+            if e.similitud >= 1:
+                encontrados.setdefault(e.producto_id or e.catalogo_id, (e, parte))
+    return list(encontrados.values())[:RESULTADOS]
 
 
 def listar_productos(conn: psycopg.Connection) -> list[tuple[Encontrado, Decimal]]:

@@ -1,9 +1,17 @@
 nombre = "«Randap» ofrece Roundup antes de crear un producto nuevo"
 origen = "Conversación del 14/12/2026 (guía del bot, repreguntas #4)"
 causa = "catalogo"
-estado = "falla_conocida"
-nota = "«Randap» no se parece lo bastante al alias «Roundup Control Max» y se crea un producto nuevo"
 
 [[turnos]]
 persona = "Hoy se echó randap en el lote 3 de Sánchez, 2 litros por hectárea."
-contiene = ["Roundup"]
+contiene = ["¿Es Roundup (Glifosato 79%)?", "Ninguno, crearlo nuevo"]
+no_contiene = ["Producto nuevo"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Glifosato 79%"]
+no_contiene = ["Producto nuevo", "Listo, cargué"]
+
+[resultado]
+cargadas = { labor = 0 }
+productos_creados = []

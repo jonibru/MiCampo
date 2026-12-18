@@ -1,0 +1,20 @@
+nombre = "«Raundap» en una compra también ofrece Roundup antes de crear un producto nuevo"
+origen = "Variante del caso 09 para compras (pedido del 18/12/2026)"
+causa = "catalogo"
+
+[[turnos]]
+persona = "Compré 50 kilos de raundap a 7 dólares el kilo."
+contiene = ["¿Es Roundup (Glifosato 79%)?", "Ninguno, crearlo nuevo"]
+
+[[turnos]]
+persona = "Sí, es ese"
+contiene = ["50 kg", "Glifosato 79%"]
+no_contiene = ["producto nuevo"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la compra"]
+
+[resultado]
+cargadas = { compra = 1 }
+productos_creados = ["Glifosato"]

@@ -33,8 +33,10 @@ class TipoCarga(Protocol):
 
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict: ...
 
-    def corregir(self, datos: dict, extraido: dict, referencia: date) -> tuple[dict, list[dict]]:
-        """Aplica una corrección (solo los campos no nulos). Devuelve los datos nuevos y los cambios."""
+    def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
+                 campo: str | None = None) -> tuple[dict, list[dict]]:
+        """Aplica una corrección (solo los campos no nulos). Devuelve los datos nuevos y los cambios. `texto` es lo que
+        dijo la persona y `campo`, el dato que se le había preguntado, si se le preguntó uno."""
         ...
 
     def respuesta_directa(self, datos: dict, campo: str, texto: str, referencia: date) -> dict | None:
