@@ -81,14 +81,16 @@ class CombustibleCargado:
     puede_anular: bool
 
 
-_COLUMNAS = """
+_CON_ANULADAS = """
     c.id, c.fecha, c.litros, c.moneda,
     coalesce(c.precio_litro, round(c.total / c.litros, 4)), coalesce(c.total, round(c.litros * c.precio_litro, 2)),
     c.tipo_cambio, c.total_usd, c.precio_litro_usd, c.origen, c.creado_por,
     case when c.origen = 'administrador' then 'Administrador' else u.nombre end, c.creado_en,
     (app.es_dueno() or c.creado_por = app.usuario_id())
   from combustible c left join usuario u on u.id = c.creado_por
-  where c.establecimiento_id = app.establecimiento_id() and c.anulada_en is null"""
+  where c.establecimiento_id = app.establecimiento_id()"""
+
+_COLUMNAS = f"{_CON_ANULADAS} and c.anulada_en is null"
 
 
 def listar_combustible(conn: psycopg.Connection, desde: date, hasta: date) -> list[CombustibleCargado]:
@@ -97,6 +99,12 @@ def listar_combustible(conn: psycopg.Connection, desde: date, hasta: date) -> li
         f"select {_COLUMNAS} and c.fecha between %s and %s order by c.fecha desc, c.creado_en desc", (desde, hasta)
     ).fetchall()
     return [CombustibleCargado(*f) for f in filas]
+
+
+def combustible_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[CombustibleCargado]:
+    """Las cargas con esos ids, también las anuladas, sin un orden. Para el historial (operaciones/historial.py)."""
+    return [CombustibleCargado(*f)
+            for f in conn.execute(f"select {_CON_ANULADAS} and c.id = any(%s)", (ids,)).fetchall()]
 
 
 def obtener_combustible(conn: psycopg.Connection, combustible_id: UUID) -> CombustibleCargado:

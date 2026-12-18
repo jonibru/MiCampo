@@ -13,12 +13,9 @@ import psycopg
 from micampo.operaciones import SinPermiso
 from micampo.operaciones.combustible import listar_combustible
 from micampo.operaciones.desmontes import listar_desmontes
-from micampo.operaciones.historial import tipos_de_labor
+from micampo.operaciones.historial import SOLO_DUENO, TIPOS, tipos_de_labor
 from micampo.operaciones.labores import listar_labores
 from micampo.operaciones.lluvias import listar_lluvias
-
-TIPOS = ("labor", "lluvia", "compra", "gasoil", "desmonte")
-SOLO_DUENO = "Quién cargó cada cosa lo ve solo el dueño."
 
 
 @dataclass(frozen=True)
