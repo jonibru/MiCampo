@@ -77,6 +77,7 @@ def test_yo(cliente, est):
         "usuario": {"id": str(est["dueno"]), "nombre": "Dueño"},
         "establecimiento": {"id": str(est["est"]), "nombre": "Panel lluvias"},
         "rol": "dueno", "visibilidad": "todo", "es_administrador": False,
+        "establecimientos": [{"id": str(est["est"]), "nombre": "Panel lluvias", "rol": "dueno"}],
     }
     yo = cliente.get("/api/yo", headers=est["h_encargado"]).json()
     assert (yo["rol"], yo["visibilidad"]) == ("encargado", "sin_costos")

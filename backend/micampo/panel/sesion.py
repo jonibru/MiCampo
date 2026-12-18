@@ -1,7 +1,8 @@
 """Sesión del panel: de la cuenta de Supabase Auth al usuario, su establecimiento y su rol (RNF-16).
 
-El panel nunca elige el establecimiento: para un usuario común sale de su membresía activa (en el piloto, una; si
-tuviera varias, el último que usó). Todo pasa en una sola transacción, la misma en la que corre la operación, para
+El panel nunca elige el establecimiento: para un usuario común sale de su membresía activa (si tiene varias, el
+último que usó). Quien tiene varias lo cambia con elegir_establecimiento, que solo acepta una membresía activa suya
+(RF-28, RNF-16). Todo pasa en una sola transacción, la misma en la que corre la operación, para
 que una baja de membresía no deje una ventana entre "puede entrar" y "hace la carga".
 """
 from contextlib import contextmanager
@@ -38,6 +39,7 @@ class Sesion:
     rol: str
     visibilidad: str
     es_administrador: bool
+    establecimientos: tuple[tuple[UUID, str, str], ...] = ()   # (id, nombre, rol) de sus membresías activas
 
 
 @contextmanager
@@ -60,5 +62,13 @@ def abrir_sesion(pool: ConnectionPool, auth_user_id: UUID | None):
         est, est_nombre, rol = next((m for m in membresias if m[0] == ultimo), membresias[0])
         conn.execute("select app.fijar_contexto(%s, %s, 'panel')", (usuario, est))
         visibilidad, admin = conn.execute("select app.visibilidad(), app.soy_administrador()").fetchone()
-        yield conn, Sesion(usuario, nombre, est, est_nombre, rol, visibilidad, admin)
+        yield conn, Sesion(usuario, nombre, est, est_nombre, rol, visibilidad, admin, tuple(membresias))
+
+
+def elegir_establecimiento(conn, s: Sesion, establecimiento: UUID | None) -> None:
+    """Pasa la sesión a otro establecimiento del usuario: queda como el último usado, el que toman el panel y el bot.
+    Uno ajeno, o con la membresía dada de baja, no existe para él (404, sin distinguir)."""
+    if establecimiento is None or establecimiento not in {m[0] for m in s.establecimientos}:
+        raise ErrorApi(404, "no_existe", "Ese establecimiento no existe.", "establecimiento_id")
+    conn.execute("update usuario set ultimo_establecimiento_id = %s where id = %s", (establecimiento, s.usuario))
 
