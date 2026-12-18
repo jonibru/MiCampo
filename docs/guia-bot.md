@@ -33,6 +33,8 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 
 **Labores que entiende:** siembra (con cultivo y semilla), pulverización (mosquito, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco, rastra de cadena, rolo picador, carpida a mano y "otra" (con descripción).
 
+**Distancia entre surcos (solo en la siembra, opcional):** si se dice ("sembramos soja en el lote 3, a 52"), el bot la anota en cm y la muestra en la confirmación ("a 52 cm entre surcos"). Si no se dice, no la pregunta. Se corrige como cualquier dato ("era a 38") y se puede sacar ("sacá la distancia"). Va de 15 a 100 cm: si lo dicho está fuera de eso, pregunta; con "no sé", la siembra va sin el dato. En otra labor no se anota, y la confirmación lo avisa.
+
 **Carpida a mano y "otra" (desde el 17/12):**
 - La carpida a mano se costea como las demás labores por ha: con el precio por ha de referencia de la carpida, vigente a la fecha de la labor, o con el costo que diga la persona ("nos salió 10 dólares la hectárea", "120 mil pesos en total"). No hace falta decir que fue contratada.
 - "Otra" se costea solo con el costo que diga la persona. Sin costo, queda con costo incompleto.
@@ -41,7 +43,10 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 
 **Productos:**
 - Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno.
-- Una marca registrada como alias se muestra como equivalencia: "Roundup (equivale a Glifosato 79%)".
+- Una marca registrada como alias se muestra como equivalencia: "Roundup (equivale a Glifosato 66%)". "Roundup" a secas es el líquido; "Roundup Control Max", el Glifosato 79% granulado (18/12).
+- Un apodo que vale para dos productos ("cleto", "flumi", "imazeta", "fosfato") no elige solo: el bot lista los dos. Con el número ("cleto 36") va directo.
+- Si no encuentra el producto pero hay alguno que suena igual, **pregunta antes de crearlo**: si es uno solo, "¿Es Karate (Lambdacialotrina 25%)?", y se contesta "Sí", o "No" para crearlo nuevo; si son varios, una lista ("randap" ofrece el Roundup líquido, Glifosato 66%, y el granulado, 79%). Vale en labores y compras.
+- Al corregir una labor, **una cantidad sin decir el producto** ("150 litros en total") va al único producto de la labor; si hay varios, el bot pregunta de cuál es con una lista numerada.
 - Si el producto no está en la lista, se elige **"Ninguno, crearlo nuevo"** y el bot lo agrega al catálogo.
 - Si la unidad dicha no es la del producto (litros contra kilos), pregunta una vez en la unidad del producto.
 
@@ -101,7 +106,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 |---|---|---|---|
 | 13/12 | "glifo" en una labor, después el nombre completo o el número de la opción | Repetía la lista sin aceptar la respuesta | Corregido (#36) |
 | 13/12 | "lote del molino" | No lo encontraba; había que elegirlo de la lista | Corregido (#36) |
-| 13/12 | "Roundup … 2,5 litros por hectárea" | Lo tomaba como Glifosato 79% (en kg) y bloqueaba la carga | Corregido (#38): muestra la equivalencia y pregunta la dosis en kilos |
+| 13/12 | "Roundup … 2,5 litros por hectárea" | Lo tomaba como Glifosato 79% (en kg) y bloqueaba la carga | Corregido (#38): muestra la equivalencia y pregunta la dosis en kilos. Desde el 18/12, "Roundup" a secas es el Glifosato 66%, en litros |
 | 13/12 | "No te dije glifosato, te dije Roundup" | Volvía a proponer el mismo producto y perdía la dosis | Corregido (#37) |
 | 13/12 | "lote Sánchez 1" | No encontraba el lote con el campo en el nombre | Corregido (#37) |
 | 13/12 | "Glifosato 66, pero cambiar el precio, lo compré a 4 dólares" (en una labor) | No lo tomó; quedó en la lista | Corregido (intérprete en contexto): toma la opción y el precio |

@@ -321,7 +321,7 @@ def test_insumo_del_catalogo_se_copia_al_cargar(pool, admin, est):
 
 @pytest.mark.parametrize("kw, mensaje, campo, codigo", [
     ({"ha": "101"}, "El lote tiene 100 ha limpias en este ciclo y la labor dice 101 ha", "ha", "ha_de_mas"),
-    ({"tipo": "pulverizacion_dron"}, "no tiene dron propio", "contratado", "equipo_no_propio"),
+    ({"tipo": "pulverizacion_dron", "precio_ha_declarado": "9"}, "solo si la labor fue contratada", None, None),
     ({"tipo": "siembra"}, "Falta el cultivo de la siembra", "cultivo_id", None),
     ({"tipo": "otra"}, "lleva una descripción", None, None),
     ({"tipo": "inexistente"}, "Ese tipo de labor no existe", "tipo", None),
@@ -343,6 +343,14 @@ def test_pulverizacion_contratada_con_equipo_ajeno_y_costo_real(pool, est):
                                           precio_ha_declarado="9")).labor
     assert l.costos.costo_servicio_usd == Decimal("450.00")
     assert (l.costo_real.importe, l.costo_real.por, l.costo_real.moneda) == (Decimal("9"), "ha", "USD")
+
+
+@pytest.mark.parametrize("tipo", ["pulverizacion_dron", "pulverizacion_avion"])
+def test_pulverizacion_con_un_equipo_que_no_es_propio(pool, est, tipo):
+    """RN-11 (decidido el 15/12/2026): se carga sin marcarla contratada; el equipo queda en el tipo."""
+    with como(pool, est) as conn:
+        l = lab.guardar_labor(conn, datos(est, tipo)).labor
+    assert (l.tipo_labor, l.contratado) == (tipo, False)
 
 
 def test_siembra_con_otro_ciclo_abierto(pool, admin, est):
@@ -520,3 +528,47 @@ def test_los_valores_van_en_dolares(pool, est):
         assert e.value.campo == "valores.0.moneda"
     valor(pool, est, "servicio_labor", "10", "carpida", "USD")
 
+
+
+# Distancia entre surcos (pedido del 17/12/2026): opcional, solo en la siembra ---------------------------------------
+
+@pytest.mark.parametrize("dicha, queda", [(None, None), ("", None), ("52", "52.0"), ("17,5", "17.5"),
+                                          ("52.55", "52.6"), ("15", "15.0"), ("100", "100.0")])
+def test_surcos_dato_opcional_con_un_decimal(admin, pool, est, dicha, queda):
+    d = datos(est, "siembra", cultivo_id=soja(admin), distancia_surcos_cm=dicha)
+    with como(pool, est) as conn:
+        assert lab.revisar_labor(conn, d).labor.distancia_surcos_cm == (queda and Decimal(queda))
+        l = lab.guardar_labor(conn, d).labor
+        assert lab.obtener_labor(conn, l.id).distancia_surcos_cm == (queda and Decimal(queda))
+
+
+@pytest.mark.parametrize("dicha", ["0", "-52", "0.52", "5.2", "14.99", "100.01", "520", "1e30"])
+def test_surcos_valores_absurdos(admin, est, dicha):
+    with pytest.raises(ErrorValidacion) as e:
+        datos(est, "siembra", cultivo_id=soja(admin), distancia_surcos_cm=dicha)
+    assert (str(e.value), e.value.campo) == ("La distancia entre surcos va de 15 a 100 cm.", "distancia_surcos_cm")
+
+
+@pytest.mark.parametrize("dicha", ["cincuenta", "NaN", "Infinity", True])
+def test_surcos_lo_que_no_es_un_numero(admin, est, dicha):
+    with pytest.raises(ErrorValidacion, match="La distancia entre surcos tiene que ser un número.") as e:
+        datos(est, "siembra", cultivo_id=soja(admin), distancia_surcos_cm=dicha)
+    assert e.value.campo == "distancia_surcos_cm"
+
+
+@pytest.mark.parametrize("tipo", ["fertilizacion", "pulverizacion_mosquito", "disco", "carpida"])
+def test_surcos_fuera_de_la_siembra_se_rechaza(est, tipo):
+    with pytest.raises(ErrorValidacion, match="se indica solo en la siembra") as e:
+        datos(est, tipo, distancia_surcos_cm="52")
+    assert e.value.campo == "distancia_surcos_cm"
+
+
+def test_surcos_no_cambia_costos_ni_stock(admin, pool, est):
+    valor(pool, est, "servicio_labor", "45", "siembra")
+    semilla = producto(pool, est, "DM 46i20", "30", categoria="semilla", unidad="bolsa", cultivo_id=soja(admin),
+                       kg_por_bolsa="40")
+    with como(pool, est) as conn:
+        sin, con = (lab.revisar_labor(conn, datos(est, "siembra", cultivo_id=soja(admin), distancia_surcos_cm=x,
+                                                  insumos=[insumo(semilla, "70", "kg")])) for x in (None, "52"))
+    assert con.labor.costos == sin.labor.costos and con.labor.costos.costo_total_usd > 0
+    assert con.labor.insumos == sin.labor.insumos and con.avisos == sin.avisos

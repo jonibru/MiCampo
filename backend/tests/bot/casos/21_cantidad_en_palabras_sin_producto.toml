@@ -1,0 +1,33 @@
+nombre = "La cantidad en palabras y sin producto, con dos productos, también pregunta de cuál es"
+origen = "Variante del caso 18: las reglas fijas no leen el número en palabras, lo tiene que separar el modelo"
+causa = "extractor"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[productos]]
+nombre = "Zeta aceite"
+categoria = "coadyuvante"
+unidad = "l"
+
+[[turnos]]
+persona = "Hoy aplicamos cipermetrina, 2 litros por hectárea, y zeta aceite, 1 litro por hectárea, en el lote 2 de Sánchez."
+contiene = ["Cipermetrina", "Zeta aceite"]
+
+[[turnos]]
+persona = "Me equivoqué, le pusimos como ciento cincuenta litros en total."
+contiene = ["¿de qué producto?", "1. Cipermetrina", "2. Zeta aceite"]
+
+[[turnos]]
+persona = "Del aceite"
+contiene = ["Zeta aceite", "150 l en total", "140 l en total"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = []

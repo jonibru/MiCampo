@@ -193,9 +193,13 @@ def test_revisar_guardar_listar_y_anular(cliente, est):
     assert cliente.post(f"/api/labores/{guardada['id']}/anular", headers=est["h_dueno"]).status_code == 404
 
 
+def test_pulverizacion_con_un_equipo_que_no_es_propio_no_se_rechaza(cliente, est):
+    """RN-11 (decidido el 15/12/2026)."""
+    ok(cliente.post("/api/labores/revisar", json=labor(est, tipo="pulverizacion_avion"), headers=est["h_dueno"]))
+
+
 @pytest.mark.parametrize("cambios, campo, codigo", [
     ({"ha": "101"}, "ha", "ha_de_mas"),
-    ({"tipo": "pulverizacion_avion"}, "contratado", "equipo_no_propio"),
     ({"ha": 50}, "ha", None),
     ({"fecha": "2026-12-05"}, "fecha", None),
     ({"lote_id": str(uuid.uuid4())}, "lote_id", None),
@@ -397,3 +401,40 @@ def test_un_valor_de_carpida_nuevo_completa_las_carpidas_sin_precio(cliente, est
     lista = ok(cliente.get("/api/labores?desde=2026-11-01&hasta=2026-12-04", headers=est["h_dueno"]))["labores"]
     costos = next(x for x in lista if x["id"] == c["id"])["costos"]
     assert (costos["costo_servicio_usd"], costos["costo_incompleto"]) == ("240.00", False)
+
+
+# Distancia entre surcos (pedido del 17/12/2026) ----------------------------------------------------------------------
+
+def siembra(cliente, est, **kw):
+    cultivos = ok(cliente.get("/api/configuracion", headers=est["h_dueno"]))["cultivos"]
+    return labor(est, tipo="siembra", cultivo_id=cultivos[0]["id"], **kw)
+
+
+@pytest.mark.parametrize("quien", ["h_dueno", "h_encargado"])
+def test_surcos_se_revisa_se_guarda_y_se_lista(cliente, est, quien):
+    cuerpo = siembra(cliente, est, distancia_surcos_cm="17.5")
+    assert ok(cliente.post("/api/labores/revisar", json=cuerpo, headers=est[quien]))["distancia_surcos_cm"] == "17.5"
+    assert ok(cliente.post("/api/labores", json=cuerpo, headers=est[quien]), 201)["distancia_surcos_cm"] == "17.5"
+    lista = ok(cliente.get("/api/labores", headers=est[quien]))["labores"]
+    assert [l["distancia_surcos_cm"] for l in lista] == ["17.5"]
+
+
+def test_surcos_sin_el_dato_vuelve_null(cliente, est):
+    for cuerpo in (siembra(cliente, est), siembra(cliente, est, distancia_surcos_cm=None)):
+        r = ok(cliente.post("/api/labores/revisar", json=cuerpo, headers=est["h_dueno"]))
+        assert r["distancia_surcos_cm"] is None
+
+
+@pytest.mark.parametrize("valor, mensaje", [
+    ("520", "La distancia entre surcos va de 15 a 100 cm."), ("0", "La distancia entre surcos va de 15 a 100 cm."),
+    (52, 'La distancia entre surcos tiene que ir como texto, por ejemplo "12.5".'),
+    ("mucho", "La distancia entre surcos tiene que ser un número.")])
+def test_surcos_valores_invalidos(cliente, est, valor, mensaje):
+    r = cliente.post("/api/labores", json=siembra(cliente, est, distancia_surcos_cm=valor), headers=est["h_dueno"])
+    assert (r.status_code, r.json()["mensaje"], r.json()["campo"]) == (422, mensaje, "distancia_surcos_cm")
+
+
+def test_surcos_fuera_de_la_siembra(cliente, est):
+    r = cliente.post("/api/labores", json=labor(est, distancia_surcos_cm="52"), headers=est["h_dueno"])
+    assert (r.status_code, r.json()["mensaje"], r.json()["campo"]) == (
+        422, "La distancia entre surcos se indica solo en la siembra.", "distancia_surcos_cm")

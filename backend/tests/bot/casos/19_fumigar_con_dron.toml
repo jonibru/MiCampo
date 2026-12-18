@@ -1,0 +1,16 @@
+nombre = "«Fumigué con dron» se carga sin preguntar si fue contratada"
+origen = "Decisión del 15/12/2026 (RN-11, docs/decisiones-15-12.md)"
+causa = "regla"
+
+[[turnos]]
+persona = "Hoy fumigué con dron el lote 2 de Sánchez."
+contiene = ["Pulverización con dron", "Lote 2", "70 ha"]
+no_contiene = ["contratada", "propio"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = []

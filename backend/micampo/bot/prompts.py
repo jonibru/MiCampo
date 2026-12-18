@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-17.2"
+VERSION_PROMPT = "2026-12-18.1"
 
 CONTEXTO = """
 
@@ -221,7 +221,7 @@ _INSUMO = _objeto({
     "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
                                              "fertilizante", "semilla", "otro"]},
     "kg_por_bolsa": {"type": "number"},
-}, opcionales=("dosis_ha", "cantidad", "unidad", "categoria", "kg_por_bolsa"))
+}, opcionales=("producto", "dosis_ha", "cantidad", "unidad", "categoria", "kg_por_bolsa"))
 
 EXTRACTORES["labor"] = (
     """\
@@ -241,6 +241,10 @@ rioplatense.
 - todo_el_lote: true si dice que se trabajó todo el lote ("todo el lote", "el lote entero") sin decir las ha;
   false si no.
 - cultivo: en una siembra, lo que se sembró ("soja", "maíz"). null si no se dice.
+- distancia_surcos_cm: en una siembra, la distancia entre surcos (o entre hileras, o entre líneas), en centímetros:
+  "a 52" o "a 52 centímetros" es 52, "a 17 y medio" es 17.5, "a 0,52 metros" es 52. No la confundas con las ha, la
+  dosis ni un precio ("a 52 dólares" no es la distancia). null si no se dice. En una corrección, 0 si la persona
+  pide sacar ese dato.
 - contratado: true si dice que el servicio fue contratado ("vino el contratista", "contraté", "lo hizo Pérez");
   false si dice que lo hicieron con equipo propio ("con nuestro dron", "con el mosquito nuestro"); null si no dice
   nada de eso. Nombrar el equipo ("fue con dron", "con el mosquito") no dice si fue contratado: null.
@@ -259,7 +263,10 @@ rioplatense.
 
 Dentro de insumos y costo, un dato que no se dice no se escribe (se omite); no va en null.""" +
     _FECHA + _NUMEROS + _CORRECCION + """
-En una corrección, en insumos va solo el producto que cambia, con lo que cambia.""",
+En una corrección, en insumos va solo el producto que cambia, con lo que cambia. Una dosis o una cantidad dicha sin
+nombrar el producto ("150 litros en total", "eran 3 litros por hectárea") corrige un producto que ya está en el
+borrador, no agrega otro: devolvé un insumo con esa dosis o cantidad y sin producto (se omite). No pongas un producto
+que la persona no nombró, aunque esté en el borrador; el sistema sabe cuál es o lo pregunta.""",
     _objeto({
         "lote": _TEXTO, "campo": _TEXTO,
         "tipo": {"anyOf": [{"type": "string", "enum": ["siembra", "pulverizacion", "fertilizacion", "carpidor",
@@ -267,7 +274,7 @@ En una corrección, en insumos va solo el producto que cambia, con lo que cambia
                                                         "otra"]}, {"type": "null"}]},
         "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron", "avion"]}, {"type": "null"}]},
         "fecha_dicha": _TEXTO, "ha": _NUMERO, "todo_el_lote": {"type": "boolean"}, "cultivo": _TEXTO,
-        "contratado": {"type": ["boolean", "null"]},
+        "distancia_surcos_cm": _NUMERO, "contratado": {"type": ["boolean", "null"]},
         "descripcion": _TEXTO,
         "costo": {"anyOf": [_objeto({"importe": {"type": "number"},
                                      "por": {"type": "string", "enum": ["ha", "total"]},

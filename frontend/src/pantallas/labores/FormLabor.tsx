@@ -28,11 +28,14 @@ interface InsumoForm {
 }
 
 // Campos del backend que el formulario muestra junto a su dato (los de insumos van en cada insumo).
-const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "descripcion", "ha", "costo_real.importe"]);
+const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "distancia_surcos_cm", "descripcion", "ha", "costo_real.importe"]);
 
 const EQUIPOS: { valor: Equipo; texto: string }[] = [
   { valor: "mosquito", texto: "Mosquito" }, { valor: "dron", texto: "Dron" }, { valor: "avion", texto: "Avión" },
 ];
+
+/** Distancias entre surcos más comunes, en cm (pedido del 17/12/2026). Cualquier otra se escribe. */
+const DISTANCIAS = ["17.5", "38", "52", "70"];
 
 /** Un número escrito o el texto del error para mostrar. */
 function numero(texto: string, error: string): { ok: string } | { error: string } {
@@ -63,6 +66,8 @@ export function FormLabor({ alGuardar }: Props) {
   const [equipo, setEquipo] = useState<Equipo>("mosquito");
   const [haEscrita, setHaEscrita] = useState<string | null>(null);
   const [cultivoElegido, setCultivoElegido] = useState("");
+  const [distancia, setDistancia] = useState<string>(""); // una de DISTANCIAS, "otra" (se escribe) o "" (no se dice)
+  const [distanciaEscrita, setDistanciaEscrita] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [contratado, setContratado] = useState(false);
   const [importe, setImporte] = useState("");
@@ -76,7 +81,7 @@ export function FormLabor({ alGuardar }: Props) {
   const [fallo, setFallo] = useState<{ firma: string; errores: Errores; caso: string | null } | null>(null);
   const [revision, setRevision] = useState<{ firma: string; datos: DatosLabor; r: RevisionLabor } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
-  useMarcarCarga("labor", !!(loteId || fechaElegida || grupo || haEscrita || cultivoElegido || descripcion || contratado
+  useMarcarCarga("labor", !!(loteId || fechaElegida || grupo || haEscrita || cultivoElegido || distancia || descripcion || contratado
     || importe || insumos.length > 0));
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
@@ -101,7 +106,7 @@ export function FormLabor({ alGuardar }: Props) {
   const antesDe = opcionesTipo.findIndex((o) => o.valor === "fertilizacion");
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
-  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, descripcion, contratado, importe, por, moneda, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
+  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, distancia, distanciaEscrita, descripcion, contratado, importe, por, moneda, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
   useIrAlError(errores);
@@ -117,6 +122,12 @@ export function FormLabor({ alGuardar }: Props) {
     if ("error" in h) e.ha = h.error;
     else haN = h.ok;
     if (esSiembra && !cultivoId) e.cultivo_id = "Elegí el cultivo que se sembró.";
+    let surcos: string | null = null;
+    if (esSiembra && distancia === "otra" && distanciaEscrita.trim()) {
+      const s = numero(distanciaEscrita, "Escribí los cm, por ejemplo 42 o 52,5.");
+      if ("error" in s) e.distancia_surcos_cm = s.error;
+      else surcos = s.ok;
+    } else if (esSiembra && distancia !== "otra") surcos = distancia || null;
     if (codigo === "otra" && !descripcion.trim()) e.descripcion = "Contá qué se hizo.";
 
     let costoReal: CostoRealCarga | null = null;
@@ -143,7 +154,7 @@ export function FormLabor({ alGuardar }: Props) {
     if (Object.keys(e).length) return { errores: e };
     return {
       datos: {
-        lote_id: loteId, fecha, tipo: codigo, ha: haN, cultivo_id: esSiembra ? cultivoId : null,
+        lote_id: loteId, fecha, tipo: codigo, ha: haN, cultivo_id: esSiembra ? cultivoId : null, distancia_surcos_cm: surcos,
         descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !sinContratar && contratado, costo_real: costoReal, insumos: lista,
       },
     };
@@ -234,7 +245,7 @@ export function FormLabor({ alGuardar }: Props) {
       <section className="hoja" aria-label="Revisá antes de guardar">
         <h2>Revisá antes de guardar</h2>
         <p className="lista__principal" style={{ margin: 0 }}>{r.tipo.nombre}</p>
-        <p style={{ marginTop: 0 }}>{r.lote.nombre}, {formatearSinCeros(r.ha)} ha, {fechaCorta(r.fecha)}</p>
+        <p style={{ marginTop: 0 }}>{r.lote.nombre}, {formatearSinCeros(r.ha)} ha{r.distancia_surcos_cm && ` a ${formatearSinCeros(r.distancia_surcos_cm)} cm`}, {fechaCorta(r.fecha)}</p>
         {r.insumos.length > 0 && (
           <ul className="lista" aria-label="Insumos de la labor">
             {r.insumos.map((i, n) => (
@@ -333,6 +344,28 @@ export function FormLabor({ alGuardar }: Props) {
             </select>
             {errorDe("cultivo_id")}
           </div>
+        )}
+
+        {esSiembra && (
+          <fieldset className="campo">
+            <legend>Distancia entre surcos, en cm (opcional)</legend>
+            <div className="opciones">
+              {/* Tocar la elegida la saca: el dato es opcional. */}
+              {[...DISTANCIAS, "otra"].map((d) => (
+                <button key={d} type="button" className={`boton boton--chico${distancia === d ? " boton--elegido" : ""}`} aria-pressed={distancia === d} onClick={() => setDistancia(distancia === d ? "" : d)}>
+                  {d === "otra" ? "Otra" : formatearSinCeros(d)}
+                </button>
+              ))}
+            </div>
+            {distancia === "otra" && (
+              <div className="campo" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+                <label htmlFor="labor-distancia">Otra distancia, en cm</label>
+                <input id="labor-distancia" className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="0" value={distanciaEscrita}
+                  onChange={(e) => setDistanciaEscrita(e.target.value)} aria-invalid={!!errores.distancia_surcos_cm} />
+              </div>
+            )}
+            {errorDe("distancia_surcos_cm")}
+          </fieldset>
         )}
 
         {codigo === "otra" && (

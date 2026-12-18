@@ -416,8 +416,9 @@ class Worker:
             return
         if b.get("grupo") and espera in ("confirmacion", "correccion"):
             self._responder_grupo(c, p, accion)
-        elif accion == "si" and espera == "dato" and b.get("campo") in tipo.campos_si_no:
-            self._corregir(c, p)              # "¿Fue contratada?" -> "Sí": es el dato, no la confirmación
+        elif accion == "si" and espera == "dato" and (b.get("campo") in tipo.campos_si_no
+                                                      or (b.get("campo") or "").endswith(".parecido")):
+            self._corregir(c, p)              # "¿Fue contratada?", "¿Es Roundup?" -> "Sí": es el dato, no confirma
         elif accion == "cancelar":
             self._cancelar(c, p)
         elif accion == "si" and espera == "confirmacion":
@@ -462,7 +463,8 @@ class Worker:
             base, elegida = carga["datos"], self._opcion_elegida(b, tipo, carga["datos"], extraido, referencia)
             if elegida is not None:
                 base = elegida
-            nuevos, cambios = tipo.corregir(base, extraido, referencia)
+            nuevos, cambios = tipo.corregir(base, extraido, referencia, texto=m["texto"],
+                                            campo=b.get("campo") if b["espera"] == "dato" else None)
             if elegida is not None:
                 cambios = [{"campo": b["campo"], "antes": None, "despues": f"opción {extraido['opcion']}"}] + cambios
         else:
@@ -1003,7 +1005,7 @@ class Worker:
             tipo = TIPOS[carga["tipo"]]
             extraido, uso = self.modelo.extraer(carga["tipo"], texto, carga["datos"], contexto=self._contexto(c))
             c.uso = c.uso.sumar(uso)
-            nuevos, hechos = tipo.corregir(carga["datos"], extraido, referencia)
+            nuevos, hechos = tipo.corregir(carga["datos"], extraido, referencia, texto=texto)
             if hechos:
                 carga["datos"] = nuevos
                 cambios += [{**cambio, "carga": i} for cambio in hechos]
@@ -1142,7 +1144,7 @@ class Worker:
         inicio = time.monotonic()
         extraido, uso = self.modelo.extraer(d["tipo"], texto, d["datos"], contexto=self._contexto(c))
         c.uso = c.uso.sumar(uso)
-        nuevos, cambios = tipo.corregir(d["datos"], extraido, referencia)
+        nuevos, cambios = tipo.corregir(d["datos"], extraido, referencia, texto=texto)
         carga = {"tipo": d["tipo"], "datos": nuevos, "estado": "pendiente",
                  "reemplaza": {"tipo": d["tipo"], "registro_id": d["registro_id"], "resumen": tipo.resumen(d["datos"])}}
         borrador = {"referencia": referencia.isoformat(), "cargas": [carga], "actual": 0, "omitidas": []}
