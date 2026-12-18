@@ -4,6 +4,13 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { abrir } from "./abrir";
 
+/** El nombre del establecimiento en el título de Inicio (va partido: la última palabra lleva la flecha). */
+const nombreEn = (texto: string) => async () => {
+  const el = await screen.findByRole("heading", { level: 1 });
+  await waitFor(() => expect(el.querySelector(".inicio__establecimiento")).toHaveTextContent(new RegExp(`^${texto}$`)));
+  return el.querySelector<HTMLElement>(".inicio__establecimiento")!;
+};
+
 describe("Selector de establecimiento", () => {
   it("con un solo establecimiento, el nombre es solo texto: no hay nada para tocar", async () => {
     abrir("dueno", "/inicio");
@@ -13,9 +20,10 @@ describe("Selector de establecimiento", () => {
 
   it("con varios, el nombre se toca y abre la lista con el actual marcado y el rol de cada uno", async () => {
     const { usuario } = abrir("varios", "/inicio");
-    const nombre = await screen.findByRole("button", { name: "La Esperanza, cambiar de establecimiento" });
-    expect(nombre).toHaveTextContent(/^La Esperanza$/);
-    await usuario.click(nombre);
+    const titulo = await screen.findByRole("heading", { level: 1 });
+    // El nombre queda como texto, igual que con uno solo; el botón es la flecha.
+    await waitFor(() => expect(titulo.querySelector(".inicio__establecimiento")).toHaveTextContent(/^La Esperanza$/));
+    await usuario.click(within(titulo).getByRole("button", { name: "Cambiar de establecimiento" }));
     const lista = within(screen.getByRole("dialog", { name: "Establecimiento" }));
     const actual = lista.getByRole("button", { name: /La Esperanza/ });
     expect(actual).toHaveAttribute("aria-current", "true");
@@ -26,9 +34,9 @@ describe("Selector de establecimiento", () => {
 
   it("al elegir otro, Inicio pasa a ese y con el rol de ese (encargado: sin costos)", async () => {
     const { usuario, consultas } = abrir("varios", "/inicio");
-    await usuario.click(await screen.findByRole("button", { name: /cambiar de establecimiento/ }));
+    await usuario.click(await screen.findByRole("button", { name: "Cambiar de establecimiento" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: /El Ombú/ }));
-    await screen.findByRole("button", { name: "El Ombú, cambiar de establecimiento" });
+    await nombreEn("El Ombú")();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const yo = consultas.getQueryData<{ rol: string; visibilidad: string }>(["yo"]);
     expect([yo?.rol, yo?.visibilidad]).toEqual(["encargado", "sin_costos"]);
@@ -36,27 +44,33 @@ describe("Selector de establecimiento", () => {
 
   it("al elegir otro, se descarta lo guardado del anterior y lo que está a la vista se vuelve a pedir", async () => {
     const { usuario, consultas } = abrir("varios", "/inicio");
-    await usuario.click(await screen.findByRole("button", { name: /cambiar de establecimiento/ }));
+    await usuario.click(await screen.findByRole("button", { name: "Cambiar de establecimiento" }));
     await waitFor(() => expect(consultas.getQueryCache().findAll({ queryKey: ["campos"] }).some((q) => q.state.data)).toBe(true));
     // Una consulta que no está en pantalla (de otra pestaña) no tiene que sobrevivir al cambio.
     consultas.setQueryData(["de-otra-pantalla"], "dato del anterior");
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: /El Ombú/ }));
-    await screen.findByRole("button", { name: "El Ombú, cambiar de establecimiento" });
+    await nombreEn("El Ombú")();
     expect(consultas.getQueryData(["de-otra-pantalla"])).toBeUndefined();
     await waitFor(() => expect(consultas.getQueryCache().findAll({ queryKey: ["campos"] }).some((q) => q.state.data)).toBe(true));
   });
 
   it("tocar el actual cierra la lista sin cambiar nada", async () => {
     const { usuario } = abrir("varios", "/inicio");
-    await usuario.click(await screen.findByRole("button", { name: /cambiar de establecimiento/ }));
+    await usuario.click(await screen.findByRole("button", { name: "Cambiar de establecimiento" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: /La Esperanza/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "La Esperanza, cambiar de establecimiento" })).toBeInTheDocument();
+    await nombreEn("La Esperanza")();
+  });
+
+  it("tocar el nombre también abre la lista", async () => {
+    const { usuario } = abrir("varios", "/inicio");
+    await usuario.click(await nombreEn("La Esperanza")());
+    expect(screen.getByRole("dialog", { name: "Establecimiento" })).toBeInTheDocument();
   });
 
   it("Volver cierra la lista", async () => {
     const { usuario } = abrir("varios", "/inicio");
-    await usuario.click(await screen.findByRole("button", { name: /cambiar de establecimiento/ }));
+    await usuario.click(await screen.findByRole("button", { name: "Cambiar de establecimiento" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Volver" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
