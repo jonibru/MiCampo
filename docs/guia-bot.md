@@ -45,6 +45,8 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 - Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno.
 - Una marca registrada como alias se muestra como equivalencia: "Roundup (equivale a Glifosato 66%)". "Roundup" a secas es el líquido; "Roundup Control Max", el Glifosato 79% granulado (18/12).
 - Un apodo que vale para dos productos ("cleto", "flumi", "imazeta", "fosfato") no elige solo: el bot lista los dos. Con el número ("cleto 36") va directo.
+- Si no encuentra el producto pero hay alguno que suena igual, **pregunta antes de crearlo**: si es uno solo, "¿Es Karate (Lambdacialotrina 25%)?", y se contesta "Sí", o "No" para crearlo nuevo; si son varios, una lista ("randap" ofrece el Roundup líquido, Glifosato 66%, y el granulado, 79%). Vale en labores y compras.
+- Al corregir una labor, **una cantidad sin decir el producto** ("150 litros en total") va al único producto de la labor; si hay varios, el bot pregunta de cuál es con una lista numerada.
 - Si el producto no está en la lista, se elige **"Ninguno, crearlo nuevo"** y el bot lo agrega al catálogo.
 - Si la unidad dicha no es la del producto (litros contra kilos), pregunta una vez en la unidad del producto.
 

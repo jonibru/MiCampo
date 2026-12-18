@@ -4,6 +4,7 @@ from base_prueba import RAIZ
 from helpers import crear_establecimiento, ctx, filas, uno
 
 from micampo.catalogo import importar, leer_csv
+from micampo.operaciones.productos import buscar_por_consonantes
 
 MIGRACION = RAIZ / "supabase" / "migrations" / "20261218160000_alias_ambiguos.sql"
 CSV = RAIZ / "supabase" / "catalogo" / "catalogo_base.csv"
@@ -76,6 +77,14 @@ def test_roundup_es_el_liquido_y_control_max_el_granulado(catalogo):
     ctx(catalogo, m["dueno"], m["est"])
     assert [(f[0], f[2]) for f in buscar(catalogo, "roundup") if f[1] >= 1] == [("Glifosato 66%", "l")]
     assert [(f[0], f[2]) for f in buscar(catalogo, "roundup control max") if f[1] >= 1] == [("Glifosato 79%", "kg")]
+
+
+def test_randap_ofrece_los_dos_roundup(catalogo):
+    """RB-28: suena como los dos, así que el bot los lista, primero el líquido."""
+    m = crear_establecimiento(catalogo)
+    ctx(catalogo, m["dueno"], m["est"])
+    assert [(e.nombre, marca) for e, marca in buscar_por_consonantes(catalogo, "randap")] == [
+        ("Glifosato 66%", "Roundup"), ("Glifosato 79%", "Roundup")]
 
 
 def test_la_migracion_deja_el_catalogo_igual_que_el_csv(catalogo):

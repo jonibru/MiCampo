@@ -18,7 +18,11 @@ function conGasoilYDesmonte() {
 describe("entrada desde Más", () => {
   it("el dueño ve Gastos en Más y entra", async () => {
     const { usuario } = abrir("dueno", "/mas");
-    await usuario.click(await screen.findByRole("link", { name: /^Gastos/ }));
+    const gastos = await screen.findByRole("link", { name: /^Gastos/ });
+    const valores = screen.getByRole("link", { name: /^Valores de referencia/ });
+    expect(gastos.querySelector('[data-icono="dolar"]')).toBeInTheDocument();
+    expect(valores.querySelector('[data-icono="precio"]')).toBeInTheDocument();
+    await usuario.click(gastos);
     expect(await screen.findByRole("heading", { level: 1, name: "Gastos" })).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Secciones" })).getByRole("link", { name: "Más" })).toHaveAttribute("aria-current", "page");
   });

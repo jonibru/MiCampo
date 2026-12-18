@@ -1,0 +1,25 @@
+nombre = "«150 litros en total» corrige el único producto de la labor y no agrega otro"
+origen = "Logs del 15/12/2026, cadena de Randap («150 litros en total» agregó un Glifosato 79% que nadie nombró)"
+causa = "extractor"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Hoy aplicamos cipermetrina, 2 litros por hectárea en el lote 2 de Sánchez."
+contiene = ["Cipermetrina", "2 l/ha"]
+
+[[turnos]]
+persona = "Fueron 150 litros en total."
+contiene = ["Cipermetrina", "150 l en total"]
+no_contiene = ["¿cuál?", "Glifosato", "producto nuevo"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = []

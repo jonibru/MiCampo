@@ -221,7 +221,7 @@ _INSUMO = _objeto({
     "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
                                              "fertilizante", "semilla", "otro"]},
     "kg_por_bolsa": {"type": "number"},
-}, opcionales=("dosis_ha", "cantidad", "unidad", "categoria", "kg_por_bolsa"))
+}, opcionales=("producto", "dosis_ha", "cantidad", "unidad", "categoria", "kg_por_bolsa"))
 
 EXTRACTORES["labor"] = (
     """\
@@ -263,7 +263,10 @@ rioplatense.
 
 Dentro de insumos y costo, un dato que no se dice no se escribe (se omite); no va en null.""" +
     _FECHA + _NUMEROS + _CORRECCION + """
-En una corrección, en insumos va solo el producto que cambia, con lo que cambia.""",
+En una corrección, en insumos va solo el producto que cambia, con lo que cambia. Una dosis o una cantidad dicha sin
+nombrar el producto ("150 litros en total", "eran 3 litros por hectárea") corrige un producto que ya está en el
+borrador, no agrega otro: devolvé un insumo con esa dosis o cantidad y sin producto (se omite). No pongas un producto
+que la persona no nombró, aunque esté en el borrador; el sistema sabe cuál es o lo pregunta.""",
     _objeto({
         "lote": _TEXTO, "campo": _TEXTO,
         "tipo": {"anyOf": [{"type": "string", "enum": ["siembra", "pulverizacion", "fertilizacion", "carpidor",

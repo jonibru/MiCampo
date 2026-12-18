@@ -127,7 +127,8 @@ class Compra:
                 "moneda": _moneda(extraido.get("moneda")), "proveedor": extraido.get("proveedor"),
                 "items": [_item(e) for e in extraido.get("items") or [] if e.get("producto")]}
 
-    def corregir(self, datos: dict, extraido: dict, referencia: date) -> tuple[dict, list[dict]]:
+    def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
+                 campo: str | None = None) -> tuple[dict, list[dict]]:
         n = copy.deepcopy(datos)
         if extraido.get("fecha_dicha"):
             fecha = resolver_fecha(extraido["fecha_dicha"], referencia)
@@ -176,7 +177,7 @@ class Compra:
         if campo == "fecha":
             fecha = resolver_fecha(texto, referencia) if texto.strip() else None
             return {**n, "fecha": fecha.isoformat(), "fecha_dicha": texto.strip()} if fecha else None
-        m = re.fullmatch(r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo))?", campo)
+        m = re.fullmatch(r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo|parecido))?", campo)
         if not m:
             return None
         item, que = n["items"][int(m.group(1))], m.group(2)
@@ -221,7 +222,7 @@ class Compra:
     def _resolver_items(self, conn, datos: dict) -> Revision | None:
         for n, item in enumerate(datos["items"]):
             if prod_bot.resolver(conn, item, _nuevo):            # RB-19, RB-26, RB-28
-                return Revision(falta=f"item.{n}")
+                return Revision(falta=prod_bot.campo_eleccion(f"item.{n}", item))
             nuevo = item.get("nuevo")
             if nuevo is not None:
                 revision = self._completar_nuevo(conn, n, item, nuevo)
@@ -275,7 +276,7 @@ class Compra:
         elif falta == "bloqueo":
             texto = "Corregí el dato o cancelá la carga."
         else:
-            m = re.fullmatch(r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo))?", falta or "")
+            m = re.fullmatch(r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo|parecido))?", falta or "")
             item = datos["items"][int(m.group(1))] if m else {}
             que = m.group(2) if m else None
             nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")

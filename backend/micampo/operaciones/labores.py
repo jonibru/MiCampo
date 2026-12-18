@@ -1,6 +1,6 @@
 """Labores (RF-08 a RF-10, RF-13, RF-27, RF-34; RN-02, RN-10, RN-11, RN-17, RN-32, RN-34 a RN-36).
 
-La base hace casi todo al insertar: elige o crea el ciclo según la fecha, controla las ha limpias, el equipo propio,
+La base hace casi todo al insertar: elige o crea el ciclo según la fecha, controla las ha limpias,
 la siembra y las semillas, calcula y fija los costos (servicio e insumos), descuenta el stock y, al anular, lo
 devuelve.
 
@@ -28,8 +28,7 @@ MONEDAS = ("USD", "ARS")
 NUMERO_MAXIMO = Decimal("9999999999")
 DISTANCIA_SURCOS_CM = (Decimal(15), Decimal(100))   # las mismas que exige la base
 # Dato del formulario que corresponde a cada regla de la base con marca fija.
-_CAMPO_DEL_CODIGO = {"ha_de_mas": "ha", "equipo_no_propio": "contratado", "ciclo_cerrado": "fecha",
-                     "otro_ciclo_abierto": "cultivo_id"}
+_CAMPO_DEL_CODIGO = {"ha_de_mas": "ha", "ciclo_cerrado": "fecha", "otro_ciclo_abierto": "cultivo_id"}
 
 
 # Lo que dice quien carga ---------------------------------------------------------------------------------------
