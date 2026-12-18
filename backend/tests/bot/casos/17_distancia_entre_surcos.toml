@@ -1,0 +1,18 @@
+nombre = "La distancia entre surcos dicha en la siembra se anota, y se corrige"
+origen = "Pedido del 17/12/2026 (frase armada, no es de una conversación real)"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Ayer sembramos soja en el lote molino de Casa, 40 hectáreas, a 52."
+contiene = ["Siembra", "40 ha", "a 52 cm entre surcos"]
+
+[[turnos]]
+persona = "No, era a 38 centímetros"
+contiene = ["40 ha", "a 38 cm entre surcos"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }

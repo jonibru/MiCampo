@@ -50,7 +50,7 @@ def test_cada_esquema_entra_en_los_limites_de_la_api(nombre):
 
 def test_el_esquema_de_labores_deja_margen():
     uniones, opcionales = contar(prompts.EXTRACTORES["labor"][1])
-    assert (uniones, opcionales) == (11, 6)               # temporales es un sí/no desde el 17/12/2026
+    assert (uniones, opcionales) == (12, 6)               # la distancia entre surcos sumó una (18/12/2026)
 
 
 def test_los_datos_opcionales_no_aceptan_null_ni_son_obligatorios():

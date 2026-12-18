@@ -890,3 +890,33 @@ def test_las_labores_no_cruzan_establecimientos(app, admin):
     # B no anula labores de A
     assert app.execute("update labor set anulada_en = now(), anulada_por = %s where id = %s",
                        (b["dueno"], lab_a)).rowcount == 0
+
+
+# Distancia entre surcos (pedido del 17/12/2026): la base la exige en rango y solo en la siembra ---------------------
+
+@pytest.mark.parametrize("cm", [None, 15, D("17.5"), 52, 100])
+def test_distancia_entre_surcos_en_una_siembra(app, m, cm):
+    ctx(app, m["dueno"], m["est"])
+    lab = labor(app, m, "siembra", cultivo_id=cultivo(app, "Soja"), distancia_surcos_cm=cm)
+    assert uno(app, "select distancia_surcos_cm from labor where id = %s", lab) == cm
+
+
+@pytest.mark.parametrize("cm", [0, -52, D("0.52"), D("14.9"), D("100.1"), 520, "NaN"])
+def test_distancia_entre_surcos_absurda_se_rechaza(app, m, cm):
+    ctx(app, m["dueno"], m["est"])
+    with pytest.raises(psycopg.errors.CheckViolation):
+        labor(app, m, "siembra", cultivo_id=cultivo(app, "Soja"), distancia_surcos_cm=cm)
+
+
+def test_distancia_entre_surcos_fuera_de_la_siembra_se_rechaza(app, m):
+    ctx(app, m["dueno"], m["est"])
+    with pytest.raises(psycopg.errors.CheckViolation) as e:
+        labor(app, m, "fertilizacion", distancia_surcos_cm=52)
+    assert e.value.diag.constraint_name == "labor_distancia_surcos_siembra"
+
+
+def test_distancia_entre_surcos_no_se_edita_despues(app, m):
+    ctx(app, m["dueno"], m["est"])
+    lab = labor(app, m, "siembra", cultivo_id=cultivo(app, "Soja"), distancia_surcos_cm=52)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        app.execute("update labor set distancia_surcos_cm = 38 where id = %s", (lab,))
