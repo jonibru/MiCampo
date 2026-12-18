@@ -43,7 +43,8 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 
 **Productos:**
 - Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno.
-- Una marca registrada como alias se muestra como equivalencia: "Roundup (equivale a Glifosato 79%)".
+- Una marca registrada como alias se muestra como equivalencia: "Roundup (equivale a Glifosato 66%)". "Roundup" a secas es el líquido; "Roundup Control Max", el Glifosato 79% granulado (18/12).
+- Un apodo que vale para dos productos ("cleto", "flumi", "imazeta", "fosfato") no elige solo: el bot lista los dos. Con el número ("cleto 36") va directo.
 - Si el producto no está en la lista, se elige **"Ninguno, crearlo nuevo"** y el bot lo agrega al catálogo.
 - Si la unidad dicha no es la del producto (litros contra kilos), pregunta una vez en la unidad del producto.
 
@@ -103,7 +104,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 |---|---|---|---|
 | 13/12 | "glifo" en una labor, después el nombre completo o el número de la opción | Repetía la lista sin aceptar la respuesta | Corregido (#36) |
 | 13/12 | "lote del molino" | No lo encontraba; había que elegirlo de la lista | Corregido (#36) |
-| 13/12 | "Roundup … 2,5 litros por hectárea" | Lo tomaba como Glifosato 79% (en kg) y bloqueaba la carga | Corregido (#38): muestra la equivalencia y pregunta la dosis en kilos |
+| 13/12 | "Roundup … 2,5 litros por hectárea" | Lo tomaba como Glifosato 79% (en kg) y bloqueaba la carga | Corregido (#38): muestra la equivalencia y pregunta la dosis en kilos. Desde el 18/12, "Roundup" a secas es el Glifosato 66%, en litros |
 | 13/12 | "No te dije glifosato, te dije Roundup" | Volvía a proponer el mismo producto y perdía la dosis | Corregido (#37) |
 | 13/12 | "lote Sánchez 1" | No encontraba el lote con el campo en el nombre | Corregido (#37) |
 | 13/12 | "Glifosato 66, pero cambiar el precio, lo compré a 4 dólares" (en una labor) | No lo tomó; quedó en la lista | Corregido (intérprete en contexto): toma la opción y el precio |
