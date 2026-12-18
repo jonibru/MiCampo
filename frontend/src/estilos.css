@@ -318,6 +318,26 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 .con-unidad__texto { position: absolute; right: 0.875rem; color: var(--texto-suave); font-size: var(--letra-minima); font-weight: 600; pointer-events: none; }
 .campo__error { color: var(--rojo); font-size: var(--letra-chica); font-weight: 600; }
 .campo__numero { font-size: var(--letra-grande); font-weight: 700; }
+.campo__ayuda { color: var(--texto-suave); font-size: var(--letra-chica); }
+/* Contraseña con "Ver" dentro del mismo campo */
+.con-ver { position: relative; }
+.con-ver input { padding-right: 5.75rem; }
+.con-ver__boton {
+  position: absolute; right: 0; top: 0; height: 100%; min-width: var(--toque); padding: 0 0.875rem; border: 0; border-radius: var(--radio-chico);
+  background: none; color: var(--verde-oscuro); font: inherit; font-size: var(--letra-chica); font-weight: 700; cursor: pointer;
+}
+
+/* Crear cuenta: los términos, plegados arriba del botón */
+.terminos { margin-bottom: 0.75rem; }
+.terminos__linea { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.terminos__linea p { margin: 0; font-size: var(--letra-chica); }
+.terminos__leer {
+  flex: none; display: inline-flex; align-items: center; gap: 0.25rem; min-height: var(--toque); padding: 0 0.25rem; border: 0; border-radius: var(--radio-chico);
+  background: none; color: var(--verde-oscuro); font: inherit; font-size: var(--letra-chica); font-weight: 700; cursor: pointer;
+}
+.terminos__texto { padding: 0.25rem 0 0.5rem; font-size: var(--letra-chica); }
+.terminos__texto h2 { margin: 0.75rem 0 0.125rem; font-size: var(--letra-chica); }
+.terminos__texto p { margin: 0; }
 
 .opciones { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
@@ -439,6 +459,10 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* Logo "Mi Campo" (sin fondo, sobre el verde) en la pantalla de Entrar */
 .marca { margin: 0 0 1.5rem; text-align: center; line-height: 0; }
 .marca img { width: min(17.5rem, 80%); height: auto; }
+.centrado h1.hoja__titulo { margin-bottom: 0.875rem; }
+/* El enlace a la otra pantalla de ingreso, sobre el verde */
+.centrado__enlace { margin: 0; color: var(--sobre-fondo); text-align: center; }
+.centrado__enlace a { display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 0.375rem; color: inherit; font-weight: 800; text-underline-offset: 0.2em; }
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Etiqueta chica junto a un nombre (por ejemplo, "Archivado") */
@@ -540,6 +564,13 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 @keyframes crecer { from { transform: scaleY(0); } }
 @media (prefers-reduced-motion: reduce) { .barras__barra { animation: none; } }
 .inicio__ver { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); margin-top: 0.5rem; color: var(--verde-oscuro); font-weight: 700; }
+/* Activar el WhatsApp de una cuenta nueva: el código manda */
+.activar p { margin: 0; }
+.activar__telefono { white-space: nowrap; }
+.activar .activar__codigo { margin-top: 0.75rem; font-size: 2.5rem; font-weight: 800; line-height: 1.15; letter-spacing: 0.04em; text-align: center; }
+.activar .activar__vence { color: var(--texto-suave); font-size: var(--letra-chica); text-align: center; }
+.activar__botones { display: flex; flex-direction: column; gap: 0.75rem; margin: var(--espacio) 0 0.75rem; }
+.activar .activar__nota { color: var(--texto-suave); font-size: var(--letra-minima); }
 /* "Para revisar": una caja casi cuadrada con solo el título; el detalle se abre en una pestaña flotante */
 .inicio__revisar-caja {
   width: 100%; min-height: var(--toque); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;

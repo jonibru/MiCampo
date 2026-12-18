@@ -9,6 +9,7 @@ import { aLote, handlersCampos } from "./campos";
 import { handlersCombustible } from "./combustible";
 import { aDesmonte, handlersDesmontes } from "./desmontes";
 import { handlersCompras } from "./compras";
+import { handlersCuenta } from "./cuenta";
 import { handlersGastos } from "./gastos";
 import { handlersValores } from "./valores";
 import { aLabor, handlersLabores } from "./labores";
@@ -26,15 +27,16 @@ export function estadoSimulada(): EstadoSim {
   return estado;
 }
 
-/** Identifica al usuario por el token. */
+const principalDe = (u: UsuarioSim) => u.propio ?? estado.establecimiento;
+
 function establecimientosDe(u: UsuarioSim): Yo["establecimientos"] {
-  const todos = [{ id: estado.establecimiento.id, nombre: estado.establecimiento.nombre, rol: u.rol }, ...(u.otros ?? [])];
+  const todos = [{ id: principalDe(u).id, nombre: principalDe(u).nombre, rol: u.rol }, ...(u.otros ?? [])];
   return todos.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 }
 
 function yoDe(u: UsuarioSim): Yo {
   const lista = establecimientosDe(u);
-  const actual = lista.find((e) => e.id === u.elegido) ?? lista.find((e) => e.id === estado.establecimiento.id)!;
+  const actual = lista.find((e) => e.id === u.elegido) ?? lista.find((e) => e.id === principalDe(u).id)!;
   return {
     usuario: { id: u.id, nombre: u.nombre },
     establecimiento: { id: actual.id, nombre: actual.nombre },
@@ -42,9 +44,11 @@ function yoDe(u: UsuarioSim): Yo {
     visibilidad: actual.rol === "dueno" ? "todo" : estado.establecimiento.visibilidad_encargado,
     es_administrador: false,
     establecimientos: lista,
+    telefono_por_verificar: u.telefono_por_verificar ? u.telefono ?? null : null,
   };
 }
 
+/** Identifica al usuario por el token. */
 function quien(request: Request): UsuarioSim | Response {
   return quienDe(estado, request);
 }
@@ -88,6 +92,7 @@ function fmtMm(decimos: number): string {
 }
 
 export const handlers = [
+  ...handlersCuenta(() => estado),
   ...handlersCampos(() => estado),
   ...handlersValores(() => estado),
   ...handlersProductos(() => estado),
