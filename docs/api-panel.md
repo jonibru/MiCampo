@@ -58,14 +58,32 @@ Quién soy y qué puedo ver. El panel lo pide al entrar.
   "establecimiento": { "id": "uuid", "nombre": "La Esperanza" },
   "rol": "dueno",
   "visibilidad": "todo",
-  "es_administrador": false
+  "es_administrador": false,
+  "establecimientos": [
+    { "id": "uuid", "nombre": "La Esperanza", "rol": "dueno" },
+    { "id": "uuid", "nombre": "El Ombú", "rol": "encargado" }
+  ]
 }
 ```
 
 - `rol`: `dueno` o `encargado`.
 - `visibilidad`: `app.visibilidad()`: `todo` para el dueño; para el encargado, lo que habilitó el dueño (`sin_costos`, `costos` o `todo`).
 - `es_administrador`: la marca de administrador de `usuario` (RF-42).
+- `establecimientos`: los de sus membresías activas, con su rol en cada uno, ordenados por nombre. Si hay más de uno, el panel ofrece cambiar (RF-28).
 - 403 `sin_acceso` si no tiene membresía activa.
+
+### `POST /api/yo/establecimiento` · implementado
+
+Pasa la sesión a otro establecimiento del usuario (RF-28). Queda como su último establecimiento usado: lo toman el panel y también el bot, para los audios que mande desde ahí.
+
+```json
+{ "establecimiento_id": "uuid" }
+```
+
+Devuelve lo mismo que `GET /api/yo`, ya con el establecimiento elegido, su rol y su visibilidad. El panel descarta lo que tenía cargado del anterior.
+
+- 404 `no_existe` ("Ese establecimiento no existe.", campo `establecimiento_id`) si no es uno suyo con membresía activa: un establecimiento ajeno y uno que no existe dan lo mismo, y la sesión no se mueve (RNF-16).
+- 422 `validacion`: "Falta el establecimiento." o "Ese establecimiento no existe." si el id no es un UUID.
 
 ## Lluvias (RF-35) · pantalla 1
 
