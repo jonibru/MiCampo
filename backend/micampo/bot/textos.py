@@ -20,8 +20,9 @@ PEDIR_CORRECCION = "Decime el dato correcto. Por ejemplo: {ejemplo}."
 # La confirmación invita a corregir diciendo el dato, sin pasar por el botón (análisis del 17/12/2026).
 LA_CARGO = "¿La cargo? Si algo está mal, decime qué cambia."
 # Lo que no se entendió se cita, así la persona ve qué escuchó el bot (un audio mal transcripto se nota enseguida).
-NO_ENTENDI = ("No entendí «{dicho}». Si está bien, respondé Sí; si algo está mal, decime qué cambia; si no la querés, "
-              "Cancelar.")
+# Repite lo que se confirma: si no, la persona no sabe qué tiene que estar bien (nota del 17/12/2026).
+NO_ENTENDI = ("No entendí «{dicho}». Tengo esto:\n{resumen}.\nSi está bien, respondé Sí; si algo está mal, decime "
+              "qué cambia; si no la querés, Cancelar.")
 NO_ENTENDI_DATO = "No entendí «{dicho}»."
 # Una respuesta que descarta opciones de la lista pero no alcanza para elegir una («Glifosato» entre tres glifosatos).
 QUEDAN = "Entendí «{dicho}», pero hay {n} que coinciden. ¿Cuál?"
@@ -53,6 +54,34 @@ SIN_AVANCE_CONFIRMACION = ("Sigo sin entenderte. Tengo esto:\n{resumen}.\n"
 AYUDA_PREGUNTA = "Para seguir con la carga necesito este dato. Si no la querés, respondé Cancelar."
 SALUDO = "Hola {nombre} 👋"
 
+# Varias cargas de un mensaje se confirman juntas (decisión del 17/12/2026: reemplaza "confirmar de a una" de RB-22 y
+# HU-21 dentro de un mismo mensaje; los mensajes distintos siguen en cola, de a uno).
+GRUPO_TITULO = "Entendí {n} cargas. Revisalas:"
+CONFIRMAR_GRUPO = ("¿Las cargo? Sí carga las {n}. Si alguna está mal, decime cuál y qué cambia (por ejemplo: "
+                   "«la 2 fue ayer»). Para sacar una: «la 2 no». Cancelar no carga ninguna.")
+CARGADAS_GRUPO = "Listo, cargué las {n}:"
+NINGUNA_CARGADA = "Listo, no cargué ninguna."
+QUITADA = "Listo, saco la {k}."
+PEDIR_CORRECCION_GRUPO = "Decime cuál y qué cambia. Por ejemplo: «la 2 fue ayer» o «la 1 fueron 30 mm»."
+QUE_CAMBIA = "¿Qué cambia en la {k}? ({resumen})"
+CORREGIR_O_CANCELAR_GRUPO = "¿Querés corregir alguna o cancelar todas?"
+NO_ENTENDI_GRUPO = "No entendí «{dicho}». Te las repito:\n\n{grupo}"
+# Corregir o anular por el bot una carga ya hecha (decisión del 17/12/2026: amplía RB-10 a las cargas recientes).
+CORRIJO = "¿La corrijo así? Si algo está mal, decime qué cambia."
+CORRECCION_DE = "✏️ Corrijo {nombre} que cargaste ({resumen}). Así queda:"
+CORREGIDA = "Listo, corregí {nombre}: {resumen}."
+CONFIRMAR_ANULAR = "Anulo esta carga:\n{resumen}.\n¿La anulo?"
+NADA_PARA_MODIFICAR = ("No encontré cargas tuyas hechas por acá en los últimos {dias} días. Para cambiar otra, "
+                       "entrá al panel.")
+CUAL_MODIFICAR = "¿Cuál de tus últimas cargas querés {que}?"
+RESPONDE_NUMERO = "Respondé con el número."
+MODIFICAR_VENCIDO = "Se venció la pregunta y no cambié nada."
+NADA_CAMBIADO = "Listo, no cambié nada."
+MODIFICAR_CON_PENDIENTE = ("Tengo una carga esperando que la confirmes. Terminemos con esta y después decime qué querés "
+                           "cambiar de la anterior.")
+# Un costo de servicio dicho en una labor que no fue contratada (logs del 17/12/2026: «fue con dron, 10 dólares»).
+COSTO_SIN_CONTRATAR = "Me dijiste lo que costó el servicio: ¿la labor fue contratada?"
+
 
 def citar(texto: str | None, maximo: int = 50) -> str:
     """Lo que dijo la persona, en una línea y corto, para repetírselo: corta en una palabra y agrega «…»."""
@@ -65,8 +94,8 @@ def citar(texto: str | None, maximo: int = 50) -> str:
     return corto.rstrip(" ,.;:") + "…"
 
 
-def no_entendi(texto: str | None) -> str:
-    return NO_ENTENDI.format(dicho=citar(texto))
+def no_entendi(texto: str | None, resumen: str) -> str:
+    return NO_ENTENDI.format(dicho=citar(texto), resumen=resumen)
 
 
 def saludar(nombre: str | None, texto: str) -> str:
@@ -144,11 +173,12 @@ _RELLENO = {"eh", "ehh", "ehm", "em", "mm", "mmm", "ah", "este", "bueno", "che",
 _AFIRMA = {"si", "sii", "sisi", "dale", "ok", "okey", "oka", "okas", "confirmo", "confirmado", "correcto", "perfecto",
            "joya", "listo", "cargala", "cargalo", "cargalas", "cargalos", "mandala", "mandalo", "metele", "exacto",
            "genial", "buenisimo", "guardala", "guardalo", "hacelo", "hacela", "va"}
-_SOLO_SI = _AFIRMA | {"de", "una", "esta", "todo", "asi", "es", "eso", "carga", "cargar", "confirmar", "confirma"}
+_SOLO_SI = _AFIRMA | {"de", "una", "esta", "todo", "asi", "es", "eso", "carga", "cargar", "confirmar", "confirma",
+                      "todas", "todos", "las", "los", "estan"}       # «Sí, cargar todas» (botón de varias cargas)
 # Lo mismo para cancelar («no no, dejalo», «eh, no, cancelala»).
 _CANCELA = {"cancelar", "cancela", "cancelala", "cancelalo", "dejalo", "dejala", "deja", "anula", "anulala",
             "olvidalo", "olvidala", "olvidate", "cargues"}
-_SOLO_CANCELAR = _CANCELA | {"no", "la", "lo", "nada", "gracias", "mejor"}
+_SOLO_CANCELAR = _CANCELA | {"no", "la", "lo", "nada", "gracias", "mejor", "todas", "todo", "ninguna", "las"}
 _NIEGA = {"no", "nop", "nunca", "pero", "cancela", "cancelar", "cancelala", "espera", "corregir", "corregi", "mal"}
 
 

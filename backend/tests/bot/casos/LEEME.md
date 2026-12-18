@@ -7,6 +7,12 @@ cd backend
 MICAMPO_EVAL=1 pytest tests/bot/test_casos.py -v
 ```
 
+Para probar con otro modelo y anotar, por caso, si pasó, el costo y la demora del modelo (una línea JSON por caso):
+
+```
+MICAMPO_EVAL=1 MICAMPO_EVAL_MODELO=claude-sonnet-5-5 MICAMPO_EVAL_SALIDA=sonnet.jsonl pytest tests/bot/test_casos.py
+```
+
 Sin `MICAMPO_EVAL=1` solo se revisa que los casos estén bien escritos (eso corre siempre, también en CI).
 
 ## De dónde salen

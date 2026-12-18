@@ -66,6 +66,53 @@ def _dia_y_mes(dia: int, mes: int, anio_dicho: str | None, referencia: date) -> 
         return None
 
 
+_NUMEROS = {"un": 1, "una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7,
+            "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15,
+            "veinte": 20, "treinta": 30, "un par de": 2}
+# «más o menos», «como», «unos»: la fecha se calcula igual y la confirmación dice de dónde salió.
+_APROXIMADO = re.compile(r"\b(?:mas o menos|aproximadamente|aprox|por ahi|alrededor de|casi|como|unos|unas)\b")
+_HACE = re.compile(
+    r"(?:hace\s+)?(?P<n>\d{1,3}|" + "|".join(sorted(_NUMEROS, key=len, reverse=True)) + r")\s+"
+    r"(?P<unidad>dias?|semanas?|mes|meses)(?P<medio>\s+y\s+medi[oa])?(?:\s+atras)?")
+
+
+def _restar_meses(fecha: date, meses: int) -> date:
+    """El mismo día, `meses` antes; si ese mes es más corto, su último día (31/3 menos un mes es 28 o 29/2)."""
+    total = fecha.year * 12 + fecha.month - 1 - meses
+    anio, mes = divmod(total, 12)
+    for dia in range(fecha.day, 27, -1):
+        try:
+            return date(anio, mes + 1, dia)
+        except ValueError:
+            continue
+    return date(anio, mes + 1, min(fecha.day, 28))
+
+
+def _relativa(t: str, referencia: date) -> date | None:
+    """«hace 4 días», «hace un mes y medio», «2 semanas atrás», «hace más o menos 15 días» (pedido del 17/12/2026).
+    Medio mes son 15 días; media semana, 3."""
+    t = re.sub(r"\s+", " ", _APROXIMADO.sub(" ", t)).strip()
+    m = _HACE.fullmatch(t)
+    if not m or not (t.startswith("hace") or t.endswith("atras")):
+        return None
+    n = int(m.group("n")) if m.group("n").isdigit() else _NUMEROS[m.group("n")]
+    unidad, medio = m.group("unidad"), bool(m.group("medio"))
+    if unidad.startswith("dia"):
+        return None if medio else referencia - timedelta(days=n)
+    if unidad.startswith("semana"):
+        return referencia - timedelta(days=7 * n + (3 if medio else 0))
+    return _restar_meses(referencia, n) - timedelta(days=15 if medio else 0)
+
+
+def es_relativa(dicho: str | None) -> bool:
+    """Si la fecha se calculó de algo relativo o aproximado («hace 4 días», «más o menos el 15»): la confirmación lo
+    dice, así la persona ve qué día quedó y lo corrige si no es."""
+    if not dicho:
+        return False
+    t = _normalizar(dicho)
+    return bool(re.search(r"\bhace\b|\batras\b", t) or _APROXIMADO.search(t))
+
+
 def resolver_fecha(dicho: str | None, referencia: date) -> date | None:
     """Convierte lo que dijo la persona en una fecha. Devuelve None si no se entiende (el bot pregunta, RB-08).
 
@@ -74,6 +121,10 @@ def resolver_fecha(dicho: str | None, referencia: date) -> date | None:
     if dicho is None or not dicho.strip():
         return referencia
     t = _normalizar(dicho)
+    relativa = _relativa(t, referencia)
+    if relativa is not None:
+        return relativa
+    t = re.sub(r"\s+", " ", _APROXIMADO.sub(" ", t)).strip()      # «más o menos el 15 de septiembre»
     t = re.sub(r"^(el|la|este|esta|del|de|en el|fue el|fue)\s+", "", t)
     t = re.sub(r"\s+(pasado|pasada|que paso)$", "", t)
 
@@ -91,7 +142,7 @@ def resolver_fecha(dicho: str | None, referencia: date) -> date | None:
         return referencia - timedelta(days=atras)
 
     # 3/12, 3-12, 3/12/26, 3/12/2026
-    m = re.fullmatch(r"(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2}|\d{4}))?", t)
+    m = re.fullmatch(r"(?:(?:" + "|".join(DIAS_SEMANA) + r")\s+)?(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2}|\d{4}))?", t)
     if m:
         return _dia_y_mes(int(m.group(1)), int(m.group(2)), m.group(3), referencia)
 
@@ -112,3 +163,11 @@ def resolver_fecha(dicho: str | None, referencia: date) -> date | None:
 def formatear_fecha(fecha: date) -> str:
     """Como se muestra en las confirmaciones: "jueves 3/12/2026"."""
     return f"{NOMBRES_DIA[fecha.weekday()]} {fecha.day}/{fecha.month}/{fecha.year}"
+
+
+def nota_fecha(datos: dict) -> list[str]:
+    """La línea que aclara una fecha calculada de algo relativo o aproximado, para la confirmación (o ninguna)."""
+    dicho = datos.get("fecha_dicha")
+    if not datos.get("fecha") or not es_relativa(dicho):
+        return []
+    return [f"La fecha la calculé de «{' '.join(dicho.split())}»: si no es esa, decime qué día fue."]

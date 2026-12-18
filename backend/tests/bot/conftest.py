@@ -41,7 +41,7 @@ class CanalFalso:
         return self.enviados[-1]
 
 
-_FECHA = re.compile(r"\b(\d{1,2}/\d{1,2}(?:/\d{2,4})?|hoy|ayer|anoche|anteayer|la semana que viene|"
+_FECHA = re.compile(r"\b(\d{1,2}/\d{1,2}(?:/\d{2,4})?|hoy|ayer|anoche|anteayer|la semana que viene|hace \d+ d[ií]as|"
                     r"el (?:lunes|martes|miércoles|jueves|viernes|sábado|domingo|\d{1,2}))\b", re.IGNORECASE)
 _FECHA_BARRA = re.compile(r"\b(\d{1,2}/\d{1,2}(?:/\d{2,4})?)\b")
 _MM = re.compile(r"(\d+(?:[.,]\d+)?)")
@@ -57,6 +57,8 @@ class ModeloFalso:
     extracciones: dict[str, dict] = field(default_factory=dict)
     interpretaciones: dict[str, dict] = field(default_factory=dict)   # accion y opcion por texto de respuesta
     consultas: dict[str, dict] = field(default_factory=dict)          # consulta y producto elegidos por texto
+    elecciones: dict[str, dict] = field(default_factory=dict)         # accion y cargas elegidas por texto
+    listas: list[tuple[str, list[str]]] = field(default_factory=list)  # (modo, lista) que recibió elegir_cargas
     llamadas: list[tuple] = field(default_factory=list)
     preguntas: list[str | None] = field(default_factory=list)          # la pregunta que recibió cada extracción
     contextos: list[tuple[str, str | None]] = field(default_factory=list)   # (llamada, contexto que recibió)
@@ -73,6 +75,8 @@ class ModeloFalso:
         if texto in self.clasificaciones:
             return self.clasificaciones[texto], self._uso()
         t = texto.lower()
+        if re.search(r"me equivoqu|borr[aá] la|cargaste|correg[ií] la", t):
+            return Clasificacion("modificar"), self._uso()
         if "gasoil" in t:
             return Clasificacion("carga", [FragmentoCarga("combustible", texto)]), self._uso()
         if re.search(r"pulveri|fumig|sembr|fertiliz|carpi|disco|rastra|rolo|labor", t):
@@ -110,6 +114,18 @@ class ModeloFalso:
         elif "en 2030" in t:
             eleccion.update(periodo="anio", anio=2030)
         return eleccion, self._uso()
+
+    def elegir_cargas(self, texto, cargas, modo, contexto=None):
+        """Lo que diga `elecciones`; si no, «la N» o «el N» es la carga N (corregir) y si no, no se sabe."""
+        self.llamadas.append(("elegir_cargas", modo, texto))
+        self.contextos.append(("elegir_cargas", contexto))
+        self.listas.append((modo, list(cargas)))
+        if texto in self.elecciones:
+            return dict(self.elecciones[texto]), self._uso()
+        n = re.search(r"\b(?:la|el) (\d)\b", texto.lower())
+        if n:
+            return {"accion": "corregir", "cargas": [int(n.group(1))]}, self._uso()
+        return {"accion": "no_se_entiende" if modo == "pendientes" else "no_se_sabe", "cargas": []}, self._uso()
 
     def extraer(self, tipo, texto, actual=None, pregunta=None, contexto=None):
         self.llamadas.append(("extraer", tipo, texto, actual))

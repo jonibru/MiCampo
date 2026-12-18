@@ -1,0 +1,17 @@
+nombre = "Las fechas aproximadas («hace más o menos un mes y medio») se calculan y se avisa de dónde salen"
+origen = "Prueba de Maximiliano, 17/12/2026, Viento Norte (cargar labores viejas con fechas relativas)"
+causa = "regla"
+estado = "falla_conocida"
+nota = "Con Haiku (17/12/2026) la rastra queda sin lote aunque dice «en Las 80». Con Sonnet pasa"
+
+[[turnos]]
+persona = "Hace más o menos un mes y medio pasamos la rastra de discos en Las 80, y hace 2 semanas hicimos un barbecho con paraquat 27,6 a 2 litros por hectárea, también en Las 80."
+contiene = ["19/10/2026", "19/11/2026", "Paraquat 27,6%"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo"]
+
+[resultado]
+cargadas = { labor = 2 }
+productos_creados = ["Paraquat"]

@@ -1,4 +1,5 @@
-"""Modelo de lenguaje con Claude (Anthropic). Diseño: Claude Haiku 5.5 (Parte 2, sección 6).
+"""Modelo de lenguaje con Claude (Anthropic). Diseño: Claude Haiku 5.5 (Parte 2, sección 6). Se puede elegir otro de
+PRECIOS con MICAMPO_MODELO (para comparar con el banco de casos, 17/12/2026).
 
 Salida en JSON con esquema fijo (structured outputs): la respuesta siempre valida contra el esquema.
 """
@@ -12,9 +13,10 @@ from micampo.bot import prompts
 from micampo.bot.modelo import Clasificacion, ErrorModelo, FragmentoCarga, Uso
 
 MODELO = "claude-haiku-5-5"
-# US$ por millón de tokens de entrada y de salida (diseño, Parte 2, sección 6). Solo para las métricas.
-PRECIO_ENTRADA = Decimal("0.10")
-PRECIO_SALIDA = Decimal("0.50")
+# US$ por millón de tokens de entrada y de salida de cada modelo (precios de lista). Solo para las métricas.
+PRECIOS = {"claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")),
+           "claude-sonnet-5-5": (Decimal("2"), Decimal("10"))}
+PRECIO_ENTRADA, PRECIO_SALIDA = PRECIOS[MODELO]
 
 
 def completar_omitidos(esquema: dict, valor):
@@ -55,6 +57,9 @@ class ModeloClaude:
     version_prompt = prompts.VERSION_PROMPT
 
     def __init__(self, api_key: str | None = None, modelo: str = MODELO, timeout: float = 20.0):
+        if modelo not in PRECIOS:
+            raise ValueError(f"modelo sin precio cargado: {modelo}")
+        self._precio_entrada, self._precio_salida = PRECIOS[modelo]
         self._cliente = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=2)
         self._modelo = modelo
         self.version_modelos = modelo
@@ -64,7 +69,7 @@ class ModeloClaude:
         try:
             respuesta = self._cliente.messages.create(
                 model=self._modelo,
-                max_tokens=2048,
+                max_tokens=4096,         # el razonamiento de Sonnet también cuenta
                 system=sistema,
                 messages=[{"role": "user", "content": contenido}],
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": esquema}},
@@ -82,7 +87,7 @@ class ModeloClaude:
             raise ErrorModelo("respuesta que no es JSON") from e
         entrada, salida = respuesta.usage.input_tokens, respuesta.usage.output_tokens
         uso = Uso("anthropic", self._modelo, entrada, salida,
-                  (PRECIO_ENTRADA * entrada + PRECIO_SALIDA * salida) / Decimal(1_000_000),
+                  (self._precio_entrada * entrada + self._precio_salida * salida) / Decimal(1_000_000),
                   int((time.monotonic() - inicio) * 1000))
         return datos, uso
 
@@ -96,6 +101,17 @@ class ModeloClaude:
         contenido = con_contexto(contexto, f"Consulta:\n{texto}") if contexto else texto
         datos, uso = self._llamar(prompts.SELECTOR_CONSULTA, contenido, prompts.ESQUEMA_CONSULTA)
         return completar_omitidos(prompts.ESQUEMA_CONSULTA, datos), uso
+
+    def elegir_cargas(self, texto: str, cargas: list[str], modo: str,
+                      contexto: str | None = None) -> tuple[dict, Uso]:
+        sistema, esquema = ((prompts.ELEGIR_PENDIENTES, prompts.ESQUEMA_ELEGIR_PENDIENTES) if modo == "pendientes"
+                            else (prompts.ELEGIR_CARGADAS, prompts.ESQUEMA_ELEGIR_CARGADAS))
+        lista = "\n\n".join(f"{k}. {c}" for k, c in enumerate(cargas, 1))
+        contenido = f"Cargas:\n{lista}\n\nMensaje:\n{texto}"
+        if contexto:
+            sistema += prompts.CONTEXTO
+            contenido = con_contexto(contexto, contenido)
+        return self._llamar(sistema, contenido, esquema)
 
     def extraer(self, tipo: str, texto: str, actual: dict | None = None,
                 pregunta: str | None = None, contexto: str | None = None) -> tuple[dict, Uso]:

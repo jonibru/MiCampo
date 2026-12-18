@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-17.1"
+VERSION_PROMPT = "2026-12-17.2"
 
 CONTEXTO = """
 
@@ -17,7 +17,8 @@ persona. No es parte del mensaje: usalo solo para entenderlo.
   con lo que se habló antes, sin inventar nada que no se haya dicho.
 - Si nombra un lote o un campo a medias o con otras palabras ("el lote del molino de la casa"), usá el nombre como
   figura en el contexto ("molino", campo "Casa"). Si no podés saber cuál es, dejalo como lo dijo.
-- Nunca saques del contexto números ni datos que la persona no dijo (precios, mm, litros, dosis)."""
+- Nunca saques del contexto números ni datos que la persona no dijo (precios, mm, litros, dosis). Tampoco la
+  fecha: fecha_dicha sale solo de este mensaje, nunca de la charla ni de lo que respondió el bot."""
 
 CLASIFICADOR = """\
 Sos el clasificador de mensajes de Mi Campo, un sistema de gestión agropecuaria de Argentina. Te llega un mensaje
@@ -30,10 +31,16 @@ Devolvé:
   - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, la
     lista de sus lotes o productos, quién cargó algo). También lo que sigue a una consulta reciente de la charla
     ("¿y en el lote 5?", "el lote molino del campo Casa").
+  - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
+    equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
+    fumigación, borrá una", "anulá la compra de glifosato". Contar algo que pasó, sin referirse a una carga ya hecha,
+    es "carga".
   - "ayuda": la persona pregunta qué puede hacer con el bot o cómo usarlo ("¿qué puedo cargar?", "¿qué labores
     entendés?", "¿qué labores puedo cargar?", "ayuda", "¿cómo te mando una compra?").
   - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
-- cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron.
+- cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron. Lo
+  que agrega datos a la misma carga (las hectáreas, la dosis, el precio, "resembramos 40 ha") va en el mismo
+  fragmento, no en otra carga.
   Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
   Si no es "carga", la lista va vacía.
 
@@ -53,7 +60,7 @@ No inventes datos ni completes lo que no se dijo.""" + CONTEXTO
 ESQUEMA_CLASIFICACION = {
     "type": "object",
     "properties": {
-        "intencion": {"type": "string", "enum": ["carga", "consulta", "ayuda", "otro"]},
+        "intencion": {"type": "string", "enum": ["carga", "consulta", "modificar", "ayuda", "otro"]},
         "cargas": {
             "type": "array",
             "items": {
@@ -170,7 +177,8 @@ Extraé los datos de una lluvia de un mensaje de WhatsApp en español rioplatens
 - mm: los milímetros que llovieron, como número ("veinte" es 20, "doce y medio" es 12.5). null si no se dicen o si
   no queda claro un solo número.
 - fecha_dicha: las palabras con que la persona dice el día, copiadas tal cual ("ayer", "anoche", "el martes",
-  "el 3", "el 2/12"). null si no dice el día. No calcules ni conviertas fechas.""" + _CORRECCION,
+  "el 3", "el 2/12", "hace 4 días", "hace un mes y medio", "esta semana"). null si no dice el día. No calcules ni
+  conviertas fechas.""" + _CORRECCION,
         {
             "type": "object",
             "properties": {
@@ -185,7 +193,8 @@ Extraé los datos de una lluvia de un mensaje de WhatsApp en español rioplatens
 
 _FECHA = """
 - fecha_dicha: las palabras con que la persona dice el día, copiadas tal cual ("ayer", "el martes", "el 3",
-  "el 2/12"). null si no dice el día. No calcules ni conviertas fechas."""
+  "el 2/12", "hace 4 días", "hace más o menos un mes y medio", "esta semana"). null si no dice el día. No calcules
+  ni conviertas fechas."""
 
 _NUMEROS = """
 Los números van como número: "cinco mil" es 5000, "dos mil cincuenta" es 2050, "5.000" es 5000 y "12,5" es 12.5.
@@ -233,7 +242,8 @@ rioplatense.
   false si no.
 - cultivo: en una siembra, lo que se sembró ("soja", "maíz"). null si no se dice.
 - contratado: true si dice que el servicio fue contratado ("vino el contratista", "contraté", "lo hizo Pérez");
-  false si dice que lo hicieron con equipo propio; null si no dice nada de eso.
+  false si dice que lo hicieron con equipo propio ("con nuestro dron", "con el mosquito nuestro"); null si no dice
+  nada de eso. Nombrar el equipo ("fue con dron", "con el mosquito") no dice si fue contratado: null.
 - descripcion: en "otra", qué se hizo, en pocas palabras. null en las demás.
 - costo: lo que costó el servicio, si se dice: importe, por ("ha" si es por hectárea, "total" si es el total) y
   moneda (ARS si dice pesos, USD si dice dólares, null si no dice). null si no se dice ningún costo. Lo que se paga
@@ -347,3 +357,56 @@ def con_interpretacion(esquema: dict) -> dict:
                                                "no_se_entiende"]},
                            "opcion": {"type": "integer"}},
             "required": [*esquema["required"], "accion"]}
+
+
+# Elegir a qué carga se refiere la persona (decisiones del 17/12/2026) ------------------------------------------------
+
+ELEGIR_PENDIENTES = """\
+Sos parte del bot de Mi Campo, un sistema de gestión agropecuaria de Argentina. El bot le mostró a la persona varias
+cargas numeradas para que las confirme juntas (te llega la lista). Te llega su respuesta (escrita o transcripta de un
+audio, en español rioplatense). Decidí qué quiere:
+- accion:
+  - "confirmar": están bien, que las cargue ("sí", "dale, todas", "cargalas").
+  - "cancelar": no quiere cargar ninguna ("cancelá todo", "no cargues nada").
+  - "corregir": cambia algún dato de una o más cargas ("la 2 fueron 5 mm", "el disco fue el 15 de septiembre",
+    "la lluvia del lunes eran 30"). En cargas, el número de cada carga que cambia.
+  - "quitar": no quiere cargar una o algunas, pero sí las demás ("la 3 no", "sacá la lluvia de ayer"). En cargas,
+    los números de las que saca.
+  - "otra_cosa": no responde a la lista: es otra carga distinta o una consulta.
+  - "no_se_entiende": no se entiende qué quiere.
+- cargas: los números de la lista a los que se refiere (lista vacía si no se refiere a ninguna en particular). Si
+  describe la carga en vez de dar el número ("la de Paraquat", "la lluvia de ayer"), poné el número de esa. Si no
+  podés saber cuál es, dejala vacía."""
+
+ELEGIR_CARGADAS = """\
+Sos parte del bot de Mi Campo, un sistema de gestión agropecuaria de Argentina. La persona quiere cambiar o borrar
+algo que ya cargó por el bot. Te llega la lista numerada de sus últimas cargas (de la más nueva a la más vieja) y
+su mensaje (escrito o transcripto de un audio, en español rioplatense). Decidí:
+- accion:
+  - "corregir": quiere cambiar datos de una carga ("fue con dron", "eran 30 mm", "fueron 40 ha").
+  - "anular": quiere borrarla o anularla ("borrá la otra", "cargaste dos veces, sacá una", "anulá la compra").
+  - "no_se_sabe": no se entiende qué quiere hacer.
+- cargas: el número de la carga de la lista a la que se refiere (una sola). Usá lo que dice y la charla reciente:
+  "la de recién" es la más nueva; si dice que una quedó repetida y que se quede la que tiene algo ("la del dron"),
+  la que hay que anular es la otra. Lista vacía si no podés saber cuál es."""
+
+ESQUEMA_ELEGIR_PENDIENTES = {
+    "type": "object",
+    "properties": {
+        "accion": {"type": "string", "enum": ["confirmar", "cancelar", "corregir", "quitar", "otra_cosa",
+                                              "no_se_entiende"]},
+        "cargas": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["accion", "cargas"],
+    "additionalProperties": False,
+}
+
+ESQUEMA_ELEGIR_CARGADAS = {
+    "type": "object",
+    "properties": {
+        "accion": {"type": "string", "enum": ["corregir", "anular", "no_se_sabe"]},
+        "cargas": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["accion", "cargas"],
+    "additionalProperties": False,
+}
