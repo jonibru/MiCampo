@@ -22,14 +22,15 @@ describe("volver", () => {
     expect(volver()).toHaveTextContent("Historial");
   });
 
-  it("Inicio → Labores → detalle → volver a Labores, y de ahí todavía a Inicio", async () => {
+  it("Inicio → labores del Historial → detalle → volver a las labores, y de ahí todavía a Inicio", async () => {
     const { usuario } = abrir("dueno", "/inicio");
     await usuario.click(await screen.findByRole("link", { name: /^Labores/ }));
-    await usuario.click(await screen.findByRole("link", { name: /^Pulverización con mosquito/ }));
+    await usuario.click(await screen.findByRole("button", { name: /^Pulverización con mosquito/ }));
+    await usuario.click(screen.getByRole("link", { name: "Ver la labor" }));
     await screen.findByRole("button", { name: "Anular labor" });
-    expect(volver()).toHaveTextContent("Labores");
+    expect(volver()).toHaveTextContent("Historial");
     await usuario.click(volver());
-    await screen.findByRole("list", { name: "Labores cargadas" });
+    expect(await screen.findByRole("button", { name: "Sacar el filtro Labor" })).toBeInTheDocument();
     expect(volver()).toHaveTextContent("Inicio");
   });
 

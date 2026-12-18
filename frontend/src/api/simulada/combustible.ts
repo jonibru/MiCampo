@@ -51,7 +51,7 @@ function validar(estado: EstadoSim, cuerpo: unknown): Revisado | Response {
 }
 
 /** La carga como la ve esa persona: sin importes si no ve costos (RB-18). */
-function aCombustible(estado: EstadoSim, c: CombustibleSim, u: UsuarioSim): Combustible {
+export function aCombustible(estado: EstadoSim, c: CombustibleSim, u: UsuarioSim): Combustible {
   const base: Combustible = {
     id: c.id,
     fecha: c.fecha,

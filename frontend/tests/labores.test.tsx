@@ -14,12 +14,12 @@ import { abrir, revisarYGuardar } from "./abrir";
 //   Productos: Glifosato 66% (500 l, queda 200), Urea granulada (sin precio). Catálogo: 2,4-D, Soja DM 46i20, Maíz DK 7210
 //   Valores: siembra 45, mosquito 12, fertilización 15,5, pago por hora 4,5, 8 horas por día; disco y dron sin cargar
 
-const lista = () => screen.getByRole("list", { name: "Labores cargadas" });
-
-/** Desde "Listo", vuelve a la lista de labores (el enlace del encabezado). */
-async function irALista(usuario: ReturnType<typeof abrir>["usuario"]) {
-  await usuario.click(screen.getByRole("link", { name: "Labores" }));
-  return screen.findByRole("list", { name: "Labores cargadas" });
+/** Desde "Listo", vuelve al Historial (el enlace del encabezado) y abre la carga más nueva. */
+async function irALaUltima(usuario: ReturnType<typeof abrir>["usuario"], nombre: RegExp) {
+  await usuario.click(within(screen.getByRole("banner")).getByRole("link", { name: "Historial" }));
+  const cargas = await screen.findByRole("region", { name: "Cargas" });
+  await usuario.click(await within(cargas).findByRole("button", { name: nombre }));
+  return cargas;
 }
 
 async function abrirFormulario(como: "dueno" | "encargado" = "dueno") {
@@ -46,26 +46,29 @@ const guardar = revisarYGuardar;
 const laborNueva = () => estadoSimulada().labores.at(-1)!;
 
 describe("ver labores", () => {
+  // Labores es el Historial filtrado por tipo (decisión del 18/12/2026): /labores sigue andando y lleva ahí.
   it("el dueño ve las labores con lote, ha, insumos, costo total y por ha, quién la cargó y por dónde", async () => {
-    abrir("dueno", "/labores");
-    const items = within(await screen.findByRole("list", { name: "Labores cargadas" })).getAllByRole("listitem");
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("Pulverización con mosquito · ayer");
+    const { usuario } = abrir("dueno", "/labores");
+    const cargas = await screen.findByRole("region", { name: "Cargas" });
+    const botones = within(cargas).getAllByRole("button");
+    expect(botones.map((b) => b.getAttribute("aria-label"))).toEqual(["Pulverización con mosquito en Lote 1, 120 ha", "Disco en Lote 1, 60 ha"]);
+    for (const b of botones) await usuario.click(b);
+    const items = within(cargas).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("La Loma · Lote 1 · 120 ha");
-    expect(items[0]).toHaveTextContent("Glifosato 66% 300 l");
+    expect(items[0]).toHaveTextContent("Glifosato 66%300 l");
     expect(items[0]).toHaveTextContent("US$ 2.700 · US$ 22,5 por ha");
     expect(items[0]).toHaveTextContent("Juan Pérez · por WhatsApp");
-    expect(items[1]).toHaveTextContent("Disco");
     expect(items[1]).toHaveTextContent("Costo incompleto");
     expect(items[1]).toHaveTextContent("Pedro Gómez · en el panel");
   });
 
   it("el encargado sin costos habilitados ve cantidades, nunca costos (RB-18, HU-08)", async () => {
-    abrir("encargado", "/labores");
-    const items = within(await screen.findByRole("list", { name: "Labores cargadas" })).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("Glifosato 66% 300 l");
-    expect(lista()).not.toHaveTextContent("US$");
-    expect(lista()).not.toHaveTextContent("Costo incompleto");
+    const { usuario } = abrir("encargado", "/labores");
+    const cargas = await screen.findByRole("region", { name: "Cargas" });
+    for (const b of within(cargas).getAllByRole("button")) await usuario.click(b);
+    expect(cargas).toHaveTextContent("Glifosato 66%300 l");
+    expect(cargas).not.toHaveTextContent("US$");
+    expect(cargas).not.toHaveTextContent("Costo incompleto");
   });
 
   it("solo ofrece anular lo que la persona puede anular: el dueño todo, el encargado lo suyo", async () => {
@@ -78,11 +81,11 @@ describe("ver labores", () => {
     }
   });
 
-  it("la lista no anula: cada labor lleva a su detalle", async () => {
+  it("una labor no se anula desde la lista: lleva a su detalle", async () => {
     const { usuario } = abrir("dueno", "/labores");
-    await screen.findByRole("list", { name: "Labores cargadas" });
+    await usuario.click(await screen.findByRole("button", { name: /^Disco/ }));
     expect(screen.queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("link", { name: /^Disco del/ }));
+    await usuario.click(screen.getByRole("link", { name: "Ver la labor" }));
     expect(await screen.findByRole("heading", { name: "Disco" })).toBeInTheDocument();
   });
 });
@@ -96,7 +99,7 @@ describe("cargar una labor", () => {
     expect(await screen.findByText("Listo: fertilización en Lote 2, 80 ha.")).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
     expect(laborNueva()).toMatchObject({ tipo: "fertilizacion", ha: "80.00", origen: "panel", costos: { costo_servicio_usd: "1240.00", costo_incompleto: false } });
-    expect(await within(await irALista(usuario)).findByText(/Fertilización · hoy/)).toBeInTheDocument();
+    expect(await irALaUltima(usuario, /^Fertilización/)).toHaveTextContent(/Hoy · .*Fertilización/);
   });
 
   it("pide lo que falta antes de pedir nada al backend", async () => {
@@ -329,7 +332,7 @@ describe("carpida y otras labores (RF-27, RN-17)", () => {
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
     // Referencia: US$ 15 por ha × 120 ha = US$ 1.800.
     expect(laborNueva()).toMatchObject({ temporales: null, personal_propio: false, costos: { costo_servicio_usd: "1800.00", costo_incompleto: false } });
-    expect(await within(await irALista(usuario)).findByText(/US\$ 1\.800 · US\$ 15 por ha/)).toBeInTheDocument();
+    expect(await irALaUltima(usuario, /^Carpida manual/)).toHaveTextContent("US$ 1.800 · US$ 15 por ha");
   });
 
   it("con el costo dicho, en pesos y por ha: se usa el tipo de cambio actual", async () => {

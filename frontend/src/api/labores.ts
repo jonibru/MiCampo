@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
+import { CLAVE_HISTORIAL } from "./historial";
 import type { DatosLabor, ListaLabores, Labor, Lote, RevisionLabor } from "./tipos";
 
 // Labores (RF-08 a RF-10, RF-27) y cierre de lote (RF-34). Contrato: docs/api-panel.md, "Labores".
@@ -25,7 +26,7 @@ export function useRevisarLabor() {
 function useInvalidarTodo() {
   const consultas = useQueryClient();
   return () =>
-    Promise.all(["labores", "campos", "productos"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
+    Promise.all([LABORES, CLAVE_HISTORIAL, "campos", "productos"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
 }
 
 export function useCargarLabor() {

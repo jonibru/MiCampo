@@ -17,7 +17,6 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/campos": "Campos y lotes",
   "/productos": "Productos",
   "/valores": "Valores de referencia",
-  "/labores": "Labores",
   "/lluvias": "Lluvias",
   "/gasoil": "Gasoil",
   "/compras": "Compras",
@@ -33,12 +32,13 @@ export function useVolver(porDefecto: Origen): Origen {
 
 /** Para el `state` de un enlace o navegación que sale de esta pantalla. Sin nombre conocido, no guarda nada. */
 export function useOrigen(): (destino?: string) => { de: Origen } | unknown {
-  const { pathname, state } = useLocation();
+  const { pathname, search, state } = useLocation();
   return (destino) => {
     // Ir a la misma pantalla (por ejemplo, "Cargar datos" en ella) conserva el origen que ya tenía.
     if (destino === pathname) return state;
     // El detalle de un lote (/lotes/:id) se nombra como "Lote": desde ahí se abre una labor y se vuelve.
     const texto = NOMBRE_PANTALLA[pathname] ?? (pathname.startsWith("/lotes/") ? "Lote" : undefined);
-    return texto ? { de: { a: pathname, texto, estado: state } } : undefined;
+    // Con la búsqueda: al volver, la lista sigue filtrada (por ejemplo, el Historial).
+    return texto ? { de: { a: pathname + search, texto, estado: state } } : undefined;
   };
 }

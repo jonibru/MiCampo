@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
+import { CLAVE_HISTORIAL } from "./historial";
 import type { DatosProducto, ProductoConStock, ResultadoProducto } from "./tipos";
 
 // Productos y catálogo (RF-03, RN-30). Contrato: docs/api-panel.md, "Productos y catálogo".
@@ -46,6 +47,6 @@ export function useCambiarPrecio() {
   return useMutation({
     mutationFn: ({ id, precio_usd }: { id: string; precio_usd: string }) =>
       api.pedir<void>("POST", `/api/productos/${encodeURIComponent(id)}/precio`, { precio_usd }),
-    onSettled: () => Promise.all(["productos", "labores"].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
+    onSettled: () => Promise.all(["productos", "labores", CLAVE_HISTORIAL].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
   });
 }

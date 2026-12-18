@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
+import { CLAVE_HISTORIAL } from "./historial";
 import type { Compra, DatosCompra, ListaCompras, RevisionCompra } from "./tipos";
 
 // Compras de insumos (RF-04, RF-05). Contrato: docs/api-panel.md, "Compras de insumos".
@@ -24,7 +25,7 @@ export function useRevisarCompra() {
 /** Una compra suma stock, puede agregar productos y cambia el precio de referencia: también se piden de nuevo los productos. */
 function useInvalidar() {
   const consultas = useQueryClient();
-  return () => Promise.all([CLAVE, "productos"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
+  return () => Promise.all([CLAVE, CLAVE_HISTORIAL, "productos"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
 }
 
 export function useCargarCompra() {

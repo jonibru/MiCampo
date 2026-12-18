@@ -100,7 +100,7 @@ describe("detalle: anulación", () => {
     await usuario.click(await screen.findByRole("button", { name: "Anular labor" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await new Promise((r) => setTimeout(r, 300));
-    expect(screen.queryByText("No encontramos esa labor entre las de los últimos 30 días.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^No encontramos esa labor/)).not.toBeInTheDocument();
     expect(screen.getByText(/anulada/i)).toBeInTheDocument();
   });
 });

@@ -96,12 +96,14 @@ class LluviaCargada:
     puede_anular: bool
 
 
-_COLUMNAS = """
+_CON_ANULADAS = """
     l.id, l.fecha, l.mm, l.origen, l.creado_por,
     case when l.origen = 'administrador' then 'Administrador' else u.nombre end, l.creado_en,
     (app.es_dueno() or l.creado_por = app.usuario_id())
   from lluvia l left join usuario u on u.id = l.creado_por
-  where l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null"""
+  where l.establecimiento_id = app.establecimiento_id()"""
+
+_COLUMNAS = f"{_CON_ANULADAS} and l.anulada_en is null"
 
 
 def listar_lluvias(conn: psycopg.Connection, desde: date, hasta: date) -> list[LluviaCargada]:
@@ -115,6 +117,11 @@ def listar_lluvias(conn: psycopg.Connection, desde: date, hasta: date) -> list[L
         f"select {_COLUMNAS} and l.fecha between %s and %s order by l.fecha desc, l.creado_en desc", (desde, hasta)
     ).fetchall()
     return [LluviaCargada(*f) for f in filas]
+
+
+def lluvias_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[LluviaCargada]:
+    """Las lluvias con esos ids, también las anuladas, sin un orden. Para el historial (operaciones/historial.py)."""
+    return [LluviaCargada(*f) for f in conn.execute(f"select {_CON_ANULADAS} and l.id = any(%s)", (ids,)).fetchall()]
 
 
 def obtener_lluvia(conn: psycopg.Connection, lluvia_id: UUID) -> LluviaCargada:
