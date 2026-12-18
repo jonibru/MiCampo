@@ -193,9 +193,13 @@ def test_revisar_guardar_listar_y_anular(cliente, est):
     assert cliente.post(f"/api/labores/{guardada['id']}/anular", headers=est["h_dueno"]).status_code == 404
 
 
+def test_pulverizacion_con_un_equipo_que_no_es_propio_no_se_rechaza(cliente, est):
+    """RN-11 (decidido el 15/12/2026)."""
+    ok(cliente.post("/api/labores/revisar", json=labor(est, tipo="pulverizacion_avion"), headers=est["h_dueno"]))
+
+
 @pytest.mark.parametrize("cambios, campo, codigo", [
     ({"ha": "101"}, "ha", "ha_de_mas"),
-    ({"tipo": "pulverizacion_avion"}, "contratado", "equipo_no_propio"),
     ({"ha": 50}, "ha", None),
     ({"fecha": "2026-12-05"}, "fecha", None),
     ({"lote_id": str(uuid.uuid4())}, "lote_id", None),

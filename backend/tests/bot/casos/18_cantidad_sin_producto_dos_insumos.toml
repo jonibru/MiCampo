@@ -1,0 +1,33 @@
+nombre = "«150 litros en total» con dos productos pregunta de cuál es"
+origen = "Logs del 15/12/2026, cadena de Randap (variante con dos productos)"
+causa = "extractor"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[productos]]
+nombre = "Zeta aceite"
+categoria = "coadyuvante"
+unidad = "l"
+
+[[turnos]]
+persona = "Hoy aplicamos cipermetrina, 2 litros por hectárea, y zeta aceite, 1 litro por hectárea, en el lote 2 de Sánchez."
+contiene = ["Cipermetrina", "Zeta aceite"]
+
+[[turnos]]
+persona = "Fueron 150 litros en total."
+contiene = ["¿de qué producto?", "1. Cipermetrina", "2. Zeta aceite"]
+
+[[turnos]]
+persona = "Del aceite"
+contiene = ["Zeta aceite", "150 l en total", "140 l en total"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = []

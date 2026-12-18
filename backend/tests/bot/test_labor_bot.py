@@ -348,27 +348,18 @@ def test_rn34_mas_ha_que_las_limpias_se_vuelve_a_preguntar(worker, canal, admin,
     assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha")
 
 
-def test_rn11_pulverizacion_con_dron_no_propio_pregunta_si_fue_contratada(worker, canal, admin, enviar, est, modelo):
-    modelo.extracciones["pulvericé con dron el lote 1, 20 ha"] = extraccion(
+@pytest.mark.parametrize("quien", ["dueno", "encargado"])
+def test_rn11_fumigar_con_dron_se_carga_sin_preguntar(worker, canal, admin, enviar, est, modelo, quien):
+    """Decidido el 15/12/2026: el establecimiento no tiene dron cargado como propio y no se lo pregunta. La
+    confirmación muestra el equipo."""
+    modelo.extracciones["fumigué con dron el lote 1, 20 ha"] = extraccion(
         lote="lote 1", tipo="pulverizacion", equipo="dron", ha=20)
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "pulvericé con dron el lote 1, 20 ha")
-    assert r.texto == "El establecimiento no tiene dron propio: ¿la pulverización fue contratada? Respondé Sí o No."
-    assert r.opciones is None
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "Sí")       # es la respuesta, no la confirmación
-    assert r.texto.startswith("Labor: Pulverización con dron en Lote 1, 20 ha, el jueves 3/12/2026.\nContratada.")
-    assert labores(admin, est) == []
-    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
-    assert labores(admin, est)[0][1:4] == ("pulverizacion_dron", Decimal("20.00"), True)
-
-
-def test_rn11_si_no_fue_contratada_no_se_puede_cargar_asi(worker, canal, admin, enviar, est, modelo):
-    modelo.extracciones["pulvericé con dron el lote 1, 20 ha"] = extraccion(
-        lote="lote 1", tipo="pulverizacion", equipo="dron", ha=20)
-    conversar(worker, canal, enviar, est["tel_dueno"], "pulvericé con dron el lote 1, 20 ha")
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "no")
-    assert r.texto == ("El establecimiento no tiene dron propio: sin contratar no se puede cargar. "
-                       "Corregí el dato o cancelá la carga.")
-    assert labores(admin, est) == []
+    r = conversar(worker, canal, enviar, est["tel_" + quien], "fumigué con dron el lote 1, 20 ha")
+    assert r.texto.startswith("Labor: Pulverización con dron en Lote 1, 20 ha, el jueves 3/12/2026.\nCiclo:")
+    assert "contratada" not in r.texto.lower() and "propio" not in r.texto
+    assert r.opciones == ["Sí", "Corregir", "Cancelar"] and labores(admin, est) == []
+    conversar(worker, canal, enviar, est["tel_" + quien], "Sí")
+    assert labores(admin, est)[0][1:4] == ("pulverizacion_dron", Decimal("20.00"), False)
 
 
 def test_costo_contratado_dicho_se_repite_tambien_al_encargado(worker, canal, admin, enviar, est, modelo):

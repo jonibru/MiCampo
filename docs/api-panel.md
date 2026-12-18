@@ -31,7 +31,7 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 { "error": "validacion", "mensaje": "Los mm no pueden ser negativos.", "campo": "mm" }
 ```
 
-`codigo` (opcional, **propuesto** con labores): cuando el panel puede ofrecer una salida, nombra el caso (`otro_ciclo_abierto`, `ciclo_cerrado`, `equipo_no_propio`, `ha_de_mas`). Sale del `hint` que ya levanta la base.
+`codigo` (opcional, **propuesto** con labores): cuando el panel puede ofrecer una salida, nombra el caso (`otro_ciclo_abierto`, `ciclo_cerrado`, `ha_de_mas`). Sale del `hint` que ya levanta la base.
 
 | Código | `error` | Cuándo |
 |---|---|---|
@@ -533,7 +533,7 @@ Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas
 
 | Campo | Cuándo |
 |---|---|
-| `tipo` | `codigo` de `tipo_labor`. En pulverización el panel muestra "Pulverización" con el equipo aparte (mosquito marcado por defecto) y manda el código del equipo elegido (RN-11). |
+| `tipo` | `codigo` de `tipo_labor`. En pulverización el panel muestra "Pulverización" con el equipo aparte (mosquito marcado por defecto) y manda el código del equipo elegido (RN-11). Dron o avión se cargan sin tenerlos como propios ni marcar "contratada" (decidido el 15/12/2026). |
 | `ha` | Texto. El panel propone las ha limpias del ciclo del lote; como máximo esas (RN-34). |
 | `cultivo_id` | Solo y obligatorio en la siembra. El panel lo completa con el cultivo de la semilla si hay una. |
 | `distancia_surcos_cm` | Opcional, solo en la siembra: texto, en cm, de 15 a 100, con un decimal (`"52"`, `"17.5"`). Sin el dato, `null` u omitido. No cambia costos ni stock (pedido del 17/12/2026). |
@@ -610,7 +610,6 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 | Distancia entre surcos en otra labor / fuera de rango / mal escrita (`distancia_surcos_cm`) | La distancia entre surcos se indica solo en la siembra. / La distancia entre surcos va de 15 a 100 cm. / La distancia entre surcos tiene que ser un número. / La distancia entre surcos tiene que ir como texto, por ejemplo "12.5". | |
 | "Otra" sin descripción | Una labor "otra" lleva una descripción de lo que se hizo. | |
 | Costo real sin "contraté" (no aplica a la carpida manual ni a "otra") | El costo real del servicio se carga solo si la labor fue contratada. | |
-| Equipo que no es propio (RN-11) | El establecimiento no tiene dron propio: ¿la pulverización fue contratada? | `equipo_no_propio` |
 | `temporales` con algún valor (17/12/2026) | Los temporales ya no se cargan: la carpida manual va con el costo o con su precio por ha de referencia. | |
 | `personal_propio: true` (17/12/2026) | El personal propio ya no se carga: la carpida manual va con el costo o con su precio por ha de referencia. | |
 | Pesos sin ninguna cotización (antes de la primera descarga) | Todavía no hay tipo de cambio cargado. | `costo_real.moneda` |
