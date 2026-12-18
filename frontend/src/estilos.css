@@ -417,6 +417,8 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 
 /* Historial: cargas agrupadas por día; cada una se amplía al tocarla */
 .historial__dia + .historial__dia { margin-top: 1.25rem; }
+/* "Ver las N anteriores": el resto de las cargas, debajo de las últimas (pedido del 17/12) */
+.historial__mas { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--toque); margin-top: 0.75rem; padding: 0.25rem 0; border: 0; border-top: 1px solid var(--borde); background: none; color: var(--verde-oscuro); font: inherit; font-weight: 800; text-align: left; cursor: pointer; }
 .historial__fecha { font-size: var(--letra-chica); font-weight: 800; color: var(--verde-oscuro); margin: 0 0 0.25rem; }
 .carga { border-bottom: 1px solid var(--borde); }
 .carga:last-child { border-bottom: 0; }

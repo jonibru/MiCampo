@@ -39,6 +39,8 @@ function iconoDeLabor(codigo: string): NombreIcono {
 }
 
 const DIAS = 30;
+/** Cuántas cargas se ven sin desplegar (pedido del 17/12/2026); el resto, con la flecha. */
+const A_LA_VISTA = 3;
 
 export function Historial() {
   const [hoyAr] = useHoy();
@@ -52,6 +54,7 @@ export function Historial() {
   // Lo último que se anuló desde acá: la fila desaparece de la lista y sin este aviso no se sabe si se anuló.
   const [anulada, setAnulada] = useState<string | null>(null);
   const idCalendario = useId();
+  const [todas, setTodas] = useState(false);
 
   const consultas = [labores, lluvias, gasoil, desmontes, compras];
   const cargando = consultas.some((c) => c.isPending);
@@ -66,8 +69,9 @@ export function Historial() {
     ...(compras.data?.compras ?? []).map((c): Carga => ({ tipo: "compra", fecha: c.fecha, creado_en: c.creado_en, compra: c })),
   ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en));
 
+  const resto = Math.max(cargas.length - A_LA_VISTA, 0);
   const dias = new Map<string, Carga[]>();
-  for (const c of cargas) dias.set(c.fecha, [...(dias.get(c.fecha) ?? []), c]);
+  for (const c of todas ? cargas : cargas.slice(0, A_LA_VISTA)) dias.set(c.fecha, [...(dias.get(c.fecha) ?? []), c]);
 
   return (
     <>
@@ -105,6 +109,12 @@ export function Historial() {
               </ul>
             </div>
           ))}
+          {resto > 0 && (
+            <button type="button" className="historial__mas" aria-expanded={todas} onClick={() => setTodas(!todas)}>
+              <span>{todas ? "Ver solo las últimas" : `Ver ${resto === 1 ? "la anterior" : `las ${resto} anteriores`}`}</span>
+              <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
+            </button>
+          )}
         </section>
       )}
 
@@ -168,7 +178,7 @@ export function ItemLabor({ labor: l }: { labor: Labor }) {
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
   const costos = yo.data && puedeVerCostos(yo.data) ? l.costos : undefined;
   return (
-    <Ampliable icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre} resumen={<><strong>{l.lote.nombre}</strong> · {l.lote.campo} · {formatearSinCeros(l.ha)} ha</>}
+    <Ampliable icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre} resumen={<>{l.lote.campo} · <strong>{l.lote.nombre}</strong> · {formatearSinCeros(l.ha)} ha</>}
       etiqueta={`${l.tipo.nombre} en ${l.lote.nombre}, ${formatearSinCeros(l.ha)} ha`}>
       <table className="tabla-datos">
         <tbody>
@@ -250,7 +260,7 @@ export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; al
   const origen = useOrigen();
   const costo = costoDe(d);
   return (
-    <Ampliable icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={<><strong>{d.lote.nombre}</strong> · {d.lote.campo}</>}
+    <Ampliable icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={<>{d.lote.campo} · <strong>{d.lote.nombre}</strong></>}
       etiqueta={`Desmonte de ${ha(d.ha)} en ${d.lote.nombre}`}>
       <table className="tabla-datos">
         <tbody>
