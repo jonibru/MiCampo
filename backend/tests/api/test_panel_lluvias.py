@@ -77,6 +77,7 @@ def test_yo(cliente, est):
         "usuario": {"id": str(est["dueno"]), "nombre": "Dueño"},
         "establecimiento": {"id": str(est["est"]), "nombre": "Panel lluvias"},
         "rol": "dueno", "visibilidad": "todo", "es_administrador": False,
+        "telefono_por_verificar": None,
         "establecimientos": [{"id": str(est["est"]), "nombre": "Panel lluvias", "rol": "dueno"}],
     }
     yo = cliente.get("/api/yo", headers=est["h_encargado"]).json()

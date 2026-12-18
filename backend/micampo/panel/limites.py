@@ -3,6 +3,7 @@
 - LimitePedidos: hasta 60 pedidos por minuto por cuenta del panel (ventana deslizante). Es por cuenta y no por IP:
   así no se esquiva cambiando de IP y no depende de los encabezados del proxy. Vive en la memoria del proceso, que
   hoy es uno solo (--workers 1). Con varias instancias, cada una contaría aparte: habría que pasarlo a la base.
+- Altas (RF-23): hasta 20 intentos cada 10 minutos entre todos, porque todavía no hay cuenta con la cual contar.
 - LimiteCuerpo: ningún pedido trae un cuerpo de más de 1 MB (413), ni la API ni el webhook. Se corta apenas se pasa,
   aunque el pedido no declare su largo, para que nadie llene la memoria del servicio.
 """
@@ -14,6 +15,8 @@ from collections.abc import Callable, Hashable
 
 MAXIMO_PEDIDOS = 60
 VENTANA_SEGUNDOS = 60
+MAXIMO_ALTAS = 20
+VENTANA_ALTAS = 600
 MAXIMO_CUERPO = 1024 * 1024
 
 

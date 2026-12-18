@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { ErrorLogin } from "../auth/autenticacion";
 import { useSesion } from "../sesion";
 import { Aviso } from "../ui/comunes";
@@ -44,6 +45,7 @@ export function Entrar() {
           {enviando ? "Entrando…" : "Entrar"}
         </button>
       </form>
+      <p className="centrado__enlace">¿Tenés un código de invitación? <Link to="/crear-cuenta">Crear cuenta</Link></p>
     </main>
   );
 }
