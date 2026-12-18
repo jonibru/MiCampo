@@ -47,7 +47,8 @@ def test_mismas_consonantes(dicho, texto, marca):
 
 
 @pytest.mark.parametrize("dicho, esperado", [
-    ("randap", {"Glifosato 79%"}), ("raundap", {"Glifosato 79%"}), ("gramozone", set()),
+    ("randap", {"Glifosato 66%", "Glifosato 79%"}), ("raundap", {"Glifosato 66%", "Glifosato 79%"}),
+    ("gramozone", set()),
     ("gramoxan", {"Paraquat 27.6%"}), ("banvil", {"Dicamba 57.8%"}), ("galent", {"Haloxifop 54%"}),
     ("lorsbon", {"Clorpirifós"}),
 ])

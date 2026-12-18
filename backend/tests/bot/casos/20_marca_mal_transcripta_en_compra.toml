@@ -4,10 +4,10 @@ causa = "catalogo"
 
 [[turnos]]
 persona = "Compré 50 kilos de raundap a 7 dólares el kilo."
-contiene = ["¿Es Roundup (Glifosato 79%)?", "Ninguno, crearlo nuevo"]
+contiene = ["1. Roundup (Glifosato 66%)", "2. Roundup (Glifosato 79%)", "Ninguno, crearlo nuevo"]
 
 [[turnos]]
-persona = "Sí, es ese"
+persona = "2"
 contiene = ["50 kg", "Glifosato 79%"]
 no_contiene = ["producto nuevo"]
 
