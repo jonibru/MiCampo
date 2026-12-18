@@ -1,5 +1,24 @@
 import { useEffect, useRef, useState } from "react";
+import type { AnulacionCarga, OrigenAnulacion } from "../api/tipos";
+import { momento } from "../util/fechas";
 import { Aviso, Dialogo, useUnaVez } from "./comunes";
+
+/** " · por WhatsApp" o " · en el panel". El administrador ya va en el nombre (RF-42). */
+export function desdeDonde(origen: OrigenAnulacion | null): string {
+  return origen === "bot" ? " · por WhatsApp" : origen === "panel" ? " · en el panel" : "";
+}
+
+/** Los renglones de una carga anulada: quién, cuándo y por qué (RF-38). Solo le llegan al dueño. */
+export function FilasAnulacion({ anulacion: a }: { anulacion?: AnulacionCarga }) {
+  if (!a) return null;
+  return (
+    <>
+      <tr><th scope="row">Anuló</th><td>{a.anulada_por.nombre ?? "otra persona"}{desdeDonde(a.origen)}</td></tr>
+      <tr><th scope="row">Se anuló</th><td>{momento(a.anulada_en)}</td></tr>
+      <tr><th scope="row">Motivo</th><td>{a.motivo ?? "Sin motivo"}</td></tr>
+    </>
+  );
+}
 
 /** Una anulación en curso: lo que necesita el diálogo de cualquier mutación `{ id, motivo }` (RF-13, RN-09). */
 interface Anulacion {
