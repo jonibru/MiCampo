@@ -106,6 +106,22 @@ def _norm_campo(texto: str) -> str:
     return t.strip()
 
 
+def _singular(texto: str) -> str:
+    """«montes» y «monte» son el mismo lote: el transcriptor agrega o saca la «s» (log del 18/12/2026)."""
+    return " ".join(p[:-1] if len(p) > 3 and p.endswith("s") else p for p in texto.split())
+
+
+# «cosecha de girasol», «la cosechamos», «se trilló»: no es una labor, tiene su propia carga (RB-24). Solo si empieza
+# así: «arreglo de la cosechadora» o «limpieza después de la cosecha» sí son labores.
+_COSECHA = re.compile(r"(?:(?:la|una|se|lo|fue|es|era|hicimos|hizo|hicieron)\s+)*"
+                      r"(?:cosech(?:a|as|ar|o|e|amos|aron|ado|ando)|trill(?:a|as|ar|o|e|amos|aron|ado|ando))\b")
+
+
+def es_cosecha(datos: dict) -> bool:
+    """Una labor «otra» que en realidad es una cosecha. Sirve para lo extraído y para los datos del borrador."""
+    return datos.get("tipo") == "otra" and bool(_COSECHA.match(normalizar(datos.get("descripcion") or "")))
+
+
 # Lo que queda colgando al separar el campo del lote: «molino de la» de «molino de la casa».
 _COLA = re.compile(r"(?:\s+(?:de|del|el|la|los|las|en|campo|estancia))+$")
 
@@ -463,7 +479,8 @@ class Labor:
     # Resolver nombres contra la base ------------------------------------------------------------------------------
 
     def _resolver_lote(self, conn, datos: dict) -> Revision | None:
-        lotes = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]   # sin campos archivados (RF-01)
+        campos = listar_campos(conn)                                            # sin campos archivados (RF-01)
+        lotes = [(l, c.nombre) for c in campos for l in c.lotes]
         if datos.get("lote_id"):
             lote = next((l for l, _ in lotes if str(l.id) == datos["lote_id"]), None)
             if lote is None:                     # se archivó o borró mientras tanto
@@ -477,13 +494,16 @@ class Labor:
         if datos.get("opciones_lote"):
             return Revision(falta="lote")
         todos = [{"id": str(l.id), "nombre": self._nombre_lote(l.nombre, c, lotes)} for l, c in lotes]
+        encontrados = []
         if not datos.get("lote_dicho"):
+            encontrados = self._lote_dicho_como_campo(lotes, [c.nombre for c in campos], datos.get("campo_dicho"))
+        if not datos.get("lote_dicho") and not encontrados:
             datos["opciones_lote"] = todos if 1 < len(todos) <= MAX_LOTES_EN_LISTA else None
             if len(todos) == 1:                  # un solo lote en el establecimiento: no hay nada que preguntar
                 datos["lote_id"] = todos[0]["id"]
                 return self._resolver_lote(conn, datos)
             return Revision(falta="lote")
-        encontrados = self._buscar_lote(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
+        encontrados = encontrados or self._buscar_lote(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
         if len(encontrados) == 1:
             datos["lote_id"] = str(encontrados[0].id)
             return self._resolver_lote(conn, datos)
@@ -496,6 +516,15 @@ class Labor:
         return Revision(falta="lote", error=f"No encontré el lote «{dicho}».")
 
     @staticmethod
+    def _lote_dicho_como_campo(lotes, campos: list[str], campo_dicho: str | None) -> list:
+        """«El campo de Montes» cuando no hay ningún campo así pero sí un lote Monte: en el campo se dice de las dos
+        formas. Si hay un campo con ese nombre, manda el campo y se pregunta el lote."""
+        c = _norm_campo(campo_dicho or "")
+        if not c or any(_singular(c) in _singular(_norm_campo(campo)) for campo in campos):
+            return []
+        return Labor._buscar_lote(lotes, c, None)
+
+    @staticmethod
     def _buscar_lote(lotes, dicho: str, campo_dicho: str | None) -> list:
         d = _norm_lote(dicho)
         if not d:
@@ -506,7 +535,8 @@ class Labor:
         exactos = [l for l, _ in lotes if _norm_lote(l.nombre) == d]
         if exactos:
             return exactos
-        parecidos = [l for l, _ in lotes if f" {d} " in f" {_norm_lote(l.nombre)} "]
+        parecidos = [l for l, _ in lotes if f" {d} " in f" {_norm_lote(l.nombre)} "] \
+            or [l for l, _ in lotes if f" {_singular(d)} " in f" {_singular(_norm_lote(l.nombre))} "]
         if parecidos or campo_dicho:
             return parecidos
         # «El lote de Sánchez 1»: el campo dicho junto con el lote.

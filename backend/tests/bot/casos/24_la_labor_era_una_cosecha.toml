@@ -1,0 +1,15 @@
+nombre = "Contestar «fue cosecha de girasol» a «¿qué labor fue?» no carga una labor «otra»"
+origen = "Conversación del 18/12/2026 18:22, Establecimiento Zago (mensaje 44866cf9-…); el primer turno es armado"
+causa = "regla"
+
+[[turnos]]
+persona = "Hoy se trabajaron 30 hectáreas en el lote molino."
+contiene = ["¿Qué labor fue?"]
+
+[[turnos]]
+persona = "Fue cosecha de girasol."
+contiene = ["Las cosechas, los envíos y las ventas todavía no se pueden cargar"]
+no_contiene = ["¿La cargo?"]
+
+[resultado]
+cargadas = { labor = 0 }

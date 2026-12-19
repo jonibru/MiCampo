@@ -69,7 +69,7 @@ from micampo.bot.cargas import Revision, TipoCarga
 from micampo.bot.cargas.comun import candidatos_por_nombre, elegido, elegido_por_nombre
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
-from micampo.bot.cargas.labor import Labor
+from micampo.bot.cargas.labor import Labor, es_cosecha
 from micampo.bot.cargas.lluvia import Lluvia
 from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
@@ -289,15 +289,18 @@ class Worker:
             extraido, uso = self.modelo.extraer(fragmento.tipo, fragmento.fragmento, contexto=self._contexto(c))
             c.uso = c.uso.sumar(uso)
             extracciones.append({"tipo": fragmento.tipo, "fragmento": fragmento.fragmento, "extraido": extraido})
+            if fragmento.tipo == "labor" and es_cosecha(extraido):
+                omitidas.append("cosecha")           # no se carga como labor «otra» (RB-24)
+                continue
             cargas.append({"tipo": fragmento.tipo, "datos": tipo.desde_extraccion(extraido, referencia),
                            "estado": "pendiente"})
         self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": extracciones, "omitidas": omitidas},
                      inicio)
 
         if not cargas:
-            if omitidas and all(t in TIPOS_PILOTO_2 for t in omitidas):
+            if TIPOS_PILOTO_2 & set(omitidas):
                 # RB-24: se avisa y el mensaje queda guardado para cargarlo en el piloto 2.
-                self._cerrar(c, "pendiente_piloto2", Salida([textos.PILOTO_2]))
+                self._cerrar(c, "pendiente_piloto2", Salida(self._avisos_omitidas(omitidas)))
             else:
                 que = ", ".join(textos.NOMBRES_TIPO.get(t, t) for t in dict.fromkeys(omitidas)) or "eso"
                 self._cerrar(c, "rechazado", Salida([textos.NO_DISPONIBLE.format(que=que)]),
@@ -305,10 +308,7 @@ class Worker:
             return
 
         borrador = {"referencia": referencia.isoformat(), "cargas": cargas, "actual": 0, "omitidas": omitidas}
-        salida = Salida()
-        if omitidas:
-            que = ", ".join(textos.NOMBRES_TIPO.get(t, t) for t in dict.fromkeys(omitidas))
-            salida.textos.append(f"Todavía no puedo cargar {que} por acá: eso cargalo desde el panel.")
+        salida = Salida(self._avisos_omitidas(omitidas))
         with self._tx(c, m["id"]) as conn:
             en_cola = conn.execute(
                 "select count(*) from mensaje_bot where usuario_id = %s and estado in ('recibido', 'en_espera') "
@@ -318,6 +318,39 @@ class Worker:
             self._preguntar(conn, c, m["id"], borrador, salida)
             self._guardar(conn, c, m["id"], "esperando_confirmacion", borrador)
         self._enviar(c, salida)
+
+    @staticmethod
+    def _avisos_omitidas(omitidas: list[str]) -> list[str]:
+        """Lo que el bot no carga de un mensaje. La cosecha, los envíos y las ventas no están tampoco en el panel: se
+        avisa que el mensaje quedó guardado (RB-24; el borrador las deja anotadas en «omitidas»)."""
+        avisos = [textos.PILOTO_2] if TIPOS_PILOTO_2 & set(omitidas) else []
+        otras = [t for t in dict.fromkeys(omitidas) if t not in TIPOS_PILOTO_2]
+        if otras:
+            que = ", ".join(textos.NOMBRES_TIPO.get(t, t) for t in otras)
+            avisos.append(f"Todavía no puedo cargar {que} por acá: eso cargalo desde el panel.")
+        return avisos
+
+    @staticmethod
+    def _apartar_cosechas(b: dict) -> bool:
+        """Al contestar o corregir, una labor pendiente resultó ser una cosecha («fue cosecha de girasol»): no se
+        carga como labor «otra»; queda anotada para el piloto 2 (RB-24). Devuelve si apartó alguna."""
+        cosechas = [carga for carga in b["cargas"] if carga["estado"] == "pendiente" and carga["tipo"] == "labor"
+                    and es_cosecha(carga["datos"])]
+        for carga in cosechas:
+            carga["estado"] = "cancelada"
+        if cosechas:
+            b["omitidas"] = [*(b.get("omitidas") or []), "cosecha"]
+        return bool(cosechas)
+
+    def _seguir_corregido(self, conn, c: Contexto, p: dict, b: dict, salida: Salida, correcciones: list) -> None:
+        """Después de una corrección: vuelve a preguntar, o sigue con lo que quede si se apartó una cosecha."""
+        if self._apartar_cosechas(b):
+            salida.textos.append(textos.PILOTO_2)
+            if not self._pendientes(b):
+                self._siguiente(conn, c, p, b, salida)
+                return
+        self._preguntar(conn, c, p["id"], b, salida)
+        self._guardar(conn, c, p["id"], "esperando_confirmacion", b, correcciones=correcciones)
 
     def _consulta(self, c: Contexto, inicio: float, recordar: dict | None = None) -> None:
         """RB-17: el modelo elige la consulta y el período; el sistema calcula con la operación del panel.
@@ -486,8 +519,7 @@ class Worker:
                          {"mensaje_id": str(m["id"]), "accion": "correccion", "extraido": extraido, "cambios": cambios},
                          inicio, conn=conn)
             salida = Salida()
-            self._preguntar(conn, c, p["id"], b, salida)
-            self._guardar(conn, c, p["id"], "esperando_confirmacion", b, correcciones=correcciones)
+            self._seguir_corregido(conn, c, p, b, salida, correcciones)
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "correccion"})
         self._enviar(c, salida)
 
@@ -695,7 +727,8 @@ class Worker:
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
             return
         alguna = any(carga["estado"] == "ejecutada" for carga in b["cargas"])
-        self._guardar(conn, c, p["id"], "ejecutado" if alguna else "cancelado", b)
+        piloto_2 = TIPOS_PILOTO_2 & set(b.get("omitidas") or [])      # sigue guardado para cargarlo después (RB-24)
+        self._guardar(conn, c, p["id"], "ejecutado" if alguna else "pendiente_piloto2" if piloto_2 else "cancelado", b)
 
     def _vencer(self, c: Contexto, p: dict) -> Salida:
         b = p["borrador"]
@@ -1020,8 +1053,7 @@ class Worker:
             self._evento(c, p["id"], "respuesta_usuario",
                          {"mensaje_id": str(m["id"]), "accion": "correccion", "cambios": cambios}, inicio, conn=conn)
             salida = Salida()
-            self._preguntar(conn, c, p["id"], b, salida)
-            self._guardar(conn, c, p["id"], "esperando_confirmacion", b, correcciones=correcciones)
+            self._seguir_corregido(conn, c, p, b, salida, correcciones)
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "correccion"})
         self._enviar(c, salida)
 

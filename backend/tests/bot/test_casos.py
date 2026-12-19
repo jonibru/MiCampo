@@ -46,7 +46,7 @@ CAUSAS = {"transcripcion", "clasificador", "extractor", "esquema", "regla", "tex
           "ninguna"}
 ESTADOS = {"pasa", "falla_conocida"}
 TABLAS = {"lluvia": "lluvia", "labor": "labor", "compra": "compra", "combustible": "combustible"}
-CLAVES_CASO = {"nombre", "origen", "causa", "estado", "nota", "turnos", "resultado", "productos"}
+CLAVES_CASO = {"nombre", "origen", "causa", "estado", "nota", "turnos", "resultado", "productos", "lotes"}
 CLAVES_TURNO = {"persona", "contiene", "no_contiene"}
 CLAVES_RESULTADO = {"cargadas", "productos_creados"}
 
@@ -83,6 +83,9 @@ def problemas_de_formato(caso: dict) -> list[str]:
         for clave in ("contiene", "no_contiene"):
             if not all(isinstance(x, str) and x.strip() for x in t.get(clave, [])):
                 p.append(f"turno {i}: {clave} tiene que ser una lista de textos")
+    for i, l in enumerate(caso.get("lotes", []), 1):
+        if set(l) != {"campo", "nombre", "ha"} or l["campo"] not in ESCENARIO:
+            p.append(f"lote {i}: lleva campo (uno de {sorted(ESCENARIO)}), nombre y ha")
     resultado = caso.get("resultado", {})
     p += [f"resultado: clave desconocida: {k}" for k in set(resultado) - CLAVES_RESULTADO]
     p += [f"resultado.cargadas: tipo desconocido: {k}" for k in set(resultado.get("cargadas", {})) - set(TABLAS)]
@@ -100,6 +103,10 @@ def armar_establecimiento(admin, caso: dict) -> dict:
         for lote, ha in lotes:
             admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) values (%s, %s, %s, %s)",
                           (est["est"], campo_id, lote, ha))
+    for l in caso.get("lotes", []):                  # además de los del escenario, en un campo que ya está
+        admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) "
+                      "select establecimiento_id, id, %s, %s from campo where establecimiento_id = %s and nombre = %s",
+                      (l["nombre"], l["ha"], est["est"], l["campo"]))
     for p in caso.get("productos", []):
         admin.execute("insert into producto (establecimiento_id, nombre, categoria, unidad, creado_por) "
                       "values (%s, %s, %s, %s, %s)", (est["est"], p["nombre"], p["categoria"], p["unidad"],
@@ -144,6 +151,15 @@ def correr_caso(caso: dict, worker, canal, enviar, reloj, admin, est) -> list[st
         if creados != sorted(resultado["productos_creados"]):
             fallas.append(f"productos creados: {creados}, se esperaban {sorted(resultado['productos_creados'])}")
     return fallas
+
+
+def test_un_lote_de_mas_en_un_caso(admin):
+    caso = {"lotes": [{"campo": "Campo Casa", "nombre": "Monte", "ha": 80}]}
+    est = armar_establecimiento(admin, caso)
+    assert admin.execute("select c.nombre, l.ha_limpias from lote l join campo c on c.id = l.campo_id "
+                         "where l.establecimiento_id = %s and l.nombre = 'Monte'", (est["est"],)).fetchall() == [
+        ("Campo Casa", 80)]
+    assert "lote 1: lleva campo" in " ".join(problemas_de_formato({"lotes": [{"campo": "Otro", "nombre": "x", "ha": 1}]}))
 
 
 # Siempre -----------------------------------------------------------------------------------------------------------
