@@ -16,7 +16,7 @@ import { fechaRelativa, limitesDelMes, mesDe, nombreMes, sumarMeses } from "../u
 import { formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { useHoy } from "./Lluvias";
 
-// Inicio (RF-43; docs/prototipos/prototipos-panel): el campo de un vistazo, con las ha por cultivo, lo que hay que
+// Inicio (RF-43): el campo de un vistazo, con las ha por cultivo, lo que hay que
 // revisar, la lluvia de los últimos meses y lo último cargado. Las barras salen con CSS, sin librerías.
 
 const MESES = 4;

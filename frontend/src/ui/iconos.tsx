@@ -1,4 +1,4 @@
-/** Íconos de trazo, de los prototipos (docs/prototipos). Siempre decorativos: el texto va al lado o en aria-label. */
+/** Íconos de trazo. Siempre decorativos: el texto va al lado o en aria-label. */
 const TRAZOS = {
   inicio: <path d="M3 11l9-8 9 8M5 10v10h14V10" />,
   historial: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 4v4h4M12 8v4l3 2" /></>,

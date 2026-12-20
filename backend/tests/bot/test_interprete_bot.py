@@ -1,7 +1,6 @@
 """El bot interpreta cada respuesta con la pregunta que hizo, corta las vueltas sin avance y responde una ayuda fija.
 
-RB-05, RB-07 a RB-09, RB-22, RB-26, RB-27 (ayuda con texto fijo); HU-02. Diseño en
-docs/superpowers/specs/2026-12-14-interprete-respuestas-design.md.
+RB-05, RB-07 a RB-09, RB-22, RB-26, RB-27 (ayuda con texto fijo); HU-02.
 """
 import json
 from datetime import date

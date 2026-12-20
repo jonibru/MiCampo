@@ -12,7 +12,7 @@ import { formatearSinCeros } from "../../util/numeros";
 import { useVolver } from "../../ui/volver";
 import { ETIQUETA_UNIDAD } from "./Insumos";
 
-// Detalle de una labor y su anulación (RF-13, RN-35; docs/prototipos/actividad.dc.html), de cualquier
+// Detalle de una labor y su anulación (RF-13, RN-35), de cualquier
 // fecha. El dueño abre también una anulada, con quién, cuándo y por qué (RF-38).
 
 const EQUIPO: Record<Equipo, string> = { mosquito: "Mosquito", dron: "Dron", avion: "Avión" };

@@ -1,7 +1,7 @@
 """Compras de insumos: suman stock y fijan el precio de referencia (RF-04, RF-05, RN-01, RN-04, RN-16, RB-29).
 
 Una compra tiene fecha, moneda (dólares o pesos) y uno o más productos con su cantidad y, si se dice, su precio por
-unidad en la moneda de la compra. Precio de referencia (decisión del 13/12/2026, docs/decisiones-13-12.md): con
+unidad en la moneda de la compra. Precio de referencia (decisión del 13/12/2026, docs/decisiones-para-el-google-doc.md): con
 precio, el de referencia pasa a ser ese; sin precio, la línea se valúa al de referencia, que no cambia. En pesos, la
 base usa el tipo de cambio actual y guarda el original (RN-01, RN-16). El stock y el precio de referencia los calcula
 la base (app.compra_item_antes_de_insertar, app.recalcular_precio_promedio).
