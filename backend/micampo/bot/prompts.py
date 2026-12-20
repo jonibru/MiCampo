@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-18.1"
+VERSION_PROMPT = "2026-12-18.2"
 
 CONTEXTO = """
 
@@ -42,6 +42,8 @@ Devolvé:
   que agrega datos a la misma carga (las hectáreas, la dosis, el precio, "resembramos 40 ha") va en el mismo
   fragmento, no en otra carga.
   Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
+  Lo que confirma o da una instrucción sobre una carga de la que ya se habló no es una carga: en "sí, cargalo y
+  agregá la cosecha de girasol" hay una sola, la cosecha.
   Si no es "carga", la lista va vacía.
 
 Tipos de carga:
@@ -50,7 +52,11 @@ Tipos de carga:
 - labor: trabajo en un lote (siembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra). Aplicación,
   fumigación y pulverización son la misma labor ("aplicamos", "fumigamos", "pulverizamos").
 - combustible: compra o descarga de gasoil ("trajeron 5000 litros de gasoil"). No es una compra de productos.
-- cosecha: kilos cosechados de un lote.
+- cosecha: la cosecha o trilla de un lote, aunque no diga los kilos ("cosechamos el girasol", "agregá la cosecha de
+  girasol en 30 hectáreas"). Nunca es labor ni otra_carga. Si el mensaje cuenta otra carga y además da un dato de la
+  cosecha (hectáreas, kilos), son dos cargas: "pasamos el rolo en 30 hectáreas después de la cosecha de girasol, que
+  fueron 25" es una labor y una cosecha, cada una con su fragmento. Si solo la nombra para ubicar cuándo fue, sin
+  ningún dato ("sembramos maíz después de la cosecha"), no es una carga.
 - envio: grano mandado del bolsón a un acopio.
 - venta: venta de grano.
 - otra_carga: algo para registrar que no es ninguno de los anteriores.

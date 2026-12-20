@@ -85,7 +85,7 @@ Documento vivo. Se actualiza cada vez que se prueba el bot o se corrige algo. Al
 
 ## Qué no hace todavía
 
-- Cosechas, envíos y ventas de grano: guarda el mensaje para el piloto 2.
+- Cosechas, envíos y ventas de grano: avisa y guarda el mensaje para el piloto 2, también si vienen en el mismo audio que otra carga (quedan anotadas en `omitidas` del borrador). Una cosecha nunca se carga como labor "otra".
 - Cambiar el precio de referencia por el bot: se hace desde el panel.
 - Charla o preguntas generales (el pronóstico, consejos): no conversa (RB-27).
 - Deshacer algo que no sea la última carga propia: desde el panel.
