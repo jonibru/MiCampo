@@ -239,7 +239,7 @@ class Labor:
     distancia_surcos_cm: Decimal | None          # solo en la siembra, si se dijo
 
 
-_COLUMNAS = """
+_CON_ANULADAS = """
     l.id, l.fecha, l.lote_id, lo.nombre, ca.nombre, l.ciclo_id, app.nombre_ciclo(l.ciclo_id), ci.estado,
     ci.ha_limpias, ci.creado_en = now(), t.codigo, t.nombre, t.equipo, t.costeo, l.ha, l.contratado,
     l.personal_propio, l.cultivo_id, cu.nombre, l.descripcion, l.costo_incompleto, l.origen, l.creado_por,
@@ -254,7 +254,9 @@ _COLUMNAS = """
   join ciclo ci on ci.id = l.ciclo_id
   left join cultivo cu on cu.id = l.cultivo_id
   left join usuario u on u.id = l.creado_por
-  where l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null"""
+  where l.establecimiento_id = app.establecimiento_id()"""
+
+_COLUMNAS = f"{_CON_ANULADAS} and l.anulada_en is null"
 
 
 def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
@@ -286,6 +288,11 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
         c = Costos(*f[26:31], f[20]) if costos else None
         labores.append(Labor(*f[:26], insumos[f[0]], temporales.get(f[0]), c, real, f[35]))
     return labores
+
+
+def labores_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[Labor]:
+    """Las labores con esos ids, también las anuladas, sin un orden. Para el historial (operaciones/historial.py)."""
+    return _armar(conn, conn.execute(f"select {_CON_ANULADAS} and l.id = any(%s)", (ids,)).fetchall())
 
 
 def obtener_labor(conn: psycopg.Connection, labor_id: UUID) -> Labor:

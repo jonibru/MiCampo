@@ -7,6 +7,10 @@ const TRAZOS = {
   volver: <path d="M15 6l-6 6 6 6" />,
   /** Se despliega una lista (el nombre del establecimiento, con varios). */
   abajo: <path d="M6 9l6 6 6-6" />,
+  /** Filtrar una lista: un embudo. */
+  filtrar: <path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z" />,
+  /** Sacar un filtro. */
+  cerrar: <path d="M6 6l12 12M18 6L6 18" />,
   /** El elegido de una lista. */
   listo: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   labor: <><circle cx="7" cy="16" r="4" /><circle cx="18" cy="17" r="3" /><path d="M7 12V6h6l2 6h3a2 2 0 0 1 2 2v1M11 16h4M13 6v6" /></>,

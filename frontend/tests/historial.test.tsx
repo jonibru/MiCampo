@@ -77,7 +77,7 @@ describe("lista de cargas", () => {
   });
 
   it("si falla, lo dice y deja reintentar", async () => {
-    servidor.use(http.get("*/api/labores", () => HttpResponse.json({ error: "validacion", mensaje: "No anda." }, { status: 422 }), { once: true }));
+    servidor.use(http.get("*/api/historial", () => HttpResponse.json({ error: "validacion", mensaje: "No anda." }, { status: 422 }), { once: true }));
     const { usuario } = abrir("dueno", "/historial");
     expect(await screen.findByRole("alert")).toHaveTextContent("No anda.");
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));

@@ -172,7 +172,7 @@ function aItem(estado: EstadoSim, l: ReturnType<typeof valuar>["lineas"][number]
   };
 }
 
-function aCompra(estado: EstadoSim, c: CompraSim, u: UsuarioSim): Compra {
+export function aCompra(estado: EstadoSim, c: CompraSim, u: UsuarioSim): Compra {
   const ve = veCostos(estado, u);
   const base: Compra = {
     id: c.id, fecha: c.fecha, proveedor: c.proveedor,

@@ -110,7 +110,7 @@ class DesmonteCargado:
     puede_anular: bool
 
 
-_COLUMNAS = """
+_CON_ANULADAS = """
     d.id, d.lote_id, l.nombre, c.nombre, d.fecha, d.ha, d.moneda, d.costo_ha,
     coalesce(d.costo_total, round(d.ha * d.costo_ha, 2)), d.tipo_cambio, d.costo_usd, d.origen, d.creado_por,
     case when d.origen = 'administrador' then 'Administrador' else u.nombre end, d.creado_en,
@@ -119,7 +119,9 @@ _COLUMNAS = """
   join lote l on l.id = d.lote_id
   join campo c on c.id = l.campo_id
   left join usuario u on u.id = d.creado_por
-  where d.establecimiento_id = app.establecimiento_id() and d.anulada_en is null"""
+  where d.establecimiento_id = app.establecimiento_id()"""
+
+_COLUMNAS = f"{_CON_ANULADAS} and d.anulada_en is null"
 
 
 def listar_desmontes(conn: psycopg.Connection, desde: date, hasta: date,
@@ -129,6 +131,11 @@ def listar_desmontes(conn: psycopg.Connection, desde: date, hasta: date,
         f"select {_COLUMNAS} and d.fecha between %s and %s and (%s::uuid is null or d.lote_id = %s::uuid) "
         "order by d.fecha desc, d.creado_en desc", (desde, hasta, lote_id, lote_id)).fetchall()
     return [DesmonteCargado(*f) for f in filas]
+
+
+def desmontes_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[DesmonteCargado]:
+    """Los desmontes con esos ids, también los anulados, sin un orden. Para el historial (operaciones/historial.py)."""
+    return [DesmonteCargado(*f) for f in conn.execute(f"select {_CON_ANULADAS} and d.id = any(%s)", (ids,)).fetchall()]
 
 
 def obtener_desmonte(conn: psycopg.Connection, desmonte_id: UUID) -> DesmonteCargado:

@@ -40,21 +40,22 @@ describe("Cargar datos → Labor", () => {
   it("estando ya en Labores (con la lista), abre el formulario", async () => {
     // ERROR: misma ruta, Labores no se vuelve a montar y useState(desdeCargar) ignora el estado nuevo.
     const { usuario } = abrir("dueno", "/labores");
-    await screen.findByRole("heading", { name: "Labores" });
+    await screen.findByRole("button", { name: "Sacar el filtro Labor" });
     await elegir(usuario, /^Labor/);
     expect(await screen.findByRole("form", { name: "Cargar labor" }, { timeout: 500 })).toBeInTheDocument();
   });
 
   it("al volver con Atrás a la lista de Labores, no abre el formulario", async () => {
     const { usuario, atras } = abrirConHistoria("dueno", "/labores");
+    await screen.findByRole("button", { name: "Sacar el filtro Labor" });
     await elegir(usuario, /^Labor/);
     await screen.findByRole("form", { name: "Cargar labor" });
-    await usuario.click(screen.getByRole("link", { name: "Labores" }));
+    await usuario.click(within(screen.getByRole("banner")).getByRole("link", { name: "Historial" }));
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
     await usuario.click(barra().getByRole("link", { name: "Inicio" }));
     await screen.findByRole("heading", { name: "La Esperanza HOY" });
     atras();
-    await screen.findByRole("heading", { name: "Labores" });
+    await screen.findByRole("button", { name: "Sacar el filtro Labor" });
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
   });
 
@@ -107,7 +108,7 @@ describe("barra de abajo: aria-current", () => {
   it("marca Historial también con barra final (/labores/)", async () => {
     // ERROR menor: la ruta coincide (React Router tolera la barra final) pero la comparación es exacta con pathname.
     abrir("dueno", "/labores/");
-    await screen.findByRole("heading", { name: "Labores" });
+    await screen.findByRole("button", { name: "Sacar el filtro Labor" });
     expect(barra().getByRole("link", { name: "Historial" })).toHaveAttribute("aria-current", "page");
   });
 

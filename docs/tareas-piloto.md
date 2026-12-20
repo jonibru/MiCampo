@@ -134,7 +134,7 @@ Las preguntas libres con un agente (comparar campañas, combinar datos) siguen s
 4. **Cuenta:** "Olvidé mi contraseña" en el login y en Más (RF-23, decisión del 3/12), y vincular el usuario de la nube con su cuenta de acceso.
 5. ~~Equipos~~: **sacado del panel el 17/12**, no es urgente. Los equipos propios de pulverización (`PUT /api/configuracion/equipos`) quedan para después; si antes hace falta algo de maquinaria, va primero el stock de repuestos (punto 10).
 6. **Personas:** invitar encargados, dar de baja un número y elegir qué ven los encargados (RF-23, RF-28).
-7. **Historial con filtros** por persona, tipo, fecha y lote (RF-38). Labores y Lluvias pasan a ser filtros del Historial en vez de listados aparte (crítica del 15/12, F6).
+7. ~~Historial con filtros~~ por persona, tipo, fecha y lote (RF-38, HU-19): **hecho el 18/12** en `backend/historial-filtros`, con las anuladas para el dueño. Labores pasa a ser un filtro del Historial; Lluvias queda aparte, por la carga y el calendario (F6, decisiones del 18/12 en `docs/decisiones-18-12-historial.md`). Sin migración. Queda pendiente escuchar el audio original desde el historial.
 8. **Tipo de cambio cargado a mano** (RF-21).
 9. **En el detalle de lote:** reabrir el ciclo, solo el dueño, y cambiar la campaña (RF-34, RF-39).
 10. **Repuestos y su uso, y ajustes de stock** del encargado, dentro de Productos y stock (RF-19).

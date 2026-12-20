@@ -333,7 +333,7 @@ No lleva revisar ni `Idempotency-Key`: cerrar dos veces da el primer error.
 
 ### `GET /api/lotes/{id}/historial?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&tipo_labor=codigo` · implementado (RB-18, RB-25)
 
-Las cargas de un lote, para la pantalla de historial del lote: labores, desmontes y las **lluvias del establecimiento** (se registran por establecimiento, RF-35; decisión del 15/12/2026), sin anuladas, de la más nueva a la más vieja por la fecha de la carga. El mismo día va primero la lluvia, después las labores y después el desmonte. Dueño y encargado. Usa la misma operación que el bot (`micampo/operaciones/historial.py`). El "quién cargó qué" con correcciones y anulaciones (RF-38) es otra pantalla, solo del dueño.
+Las cargas de un lote, para la pantalla de historial del lote: labores, desmontes y las **lluvias del establecimiento** (se registran por establecimiento, RF-35; decisión del 15/12/2026), sin anuladas, de la más nueva a la más vieja por la fecha de la carga. El mismo día va primero la lluvia, después las labores y después el desmonte. Dueño y encargado. Usa la misma operación que el bot (`micampo/operaciones/historial.py`). El de todo el establecimiento, con filtros, quién cargó y anuladas (RF-38), está en "Historial con filtros".
 
 - Sin `hasta`: hoy. Sin `desde`: un año antes de `hasta`.
 - `tipo_labor` (opcional): un código de tipo de labor (`siembra`, `pulverizacion_dron`, ...) o la familia `pulverizacion` (mosquito, dron y avión). Con `tipo_labor` vienen solo esas labores, sin lluvias ni desmontes.
@@ -355,6 +355,57 @@ Las cargas de un lote, para la pantalla de historial del lote: labores, desmonte
 Cada carga trae el cuerpo de su listado, con la misma clave que su `tipo`. Así el panel reusa cómo muestra cada una y los botones de anular (`puede_anular`). Los permisos son los mismos que en cada listado: el encargado sin costos recibe las labores sin `costos` ni importes de insumos y los desmontes sin `costo` ni `costo_usd` (RB-18).
 
 Errores: 404 "El lote no existe." (también si es de otro establecimiento, RNF-16, o si el id no es un UUID). 422 "Ese tipo de labor no existe." (`tipo_labor`), "La fecha desde no puede ser posterior a la fecha hasta." (`desde`), "La fecha tiene que ser AAAA-MM-DD." (`desde` o `hasta`).
+
+## Historial con filtros (RF-38, HU-19, RB-18, RB-25, RN-09) · pantalla Historial
+
+Todas las cargas del establecimiento, con filtros que se combinan. Operación: `buscar_cargas` (`micampo/operaciones/historial.py`). No hay migración: usa lo que la base ya guarda.
+
+### `GET /api/historial` · implementado (18/12/2026)
+
+| Parámetro | Qué filtra |
+|---|---|
+| `desde`, `hasta` | La fecha de la carga (RB-25), inclusive. Sin `hasta`: hoy. Sin `desde`: 30 días antes |
+| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte` o `compra` |
+| `lote` | Las labores y los desmontes de ese lote y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil y las compras no entran |
+| `persona` | Quién la cargó: un id de `GET /api/historial/personas`, o `administrador`. **Solo el dueño** |
+| `anuladas` | `sin` (por defecto), `con` o `solo`. `con` y `solo`, **solo el dueño** |
+| `ver` | `costo-incompleto`: las labores a las que les falta algún costo (la alerta de Inicio). Solo quien ve costos |
+| `limite` | Cargas por página, de 1 a 100. Por defecto 30 |
+| `cursor` | El `siguiente` de la página anterior, tal cual. Los demás filtros van iguales |
+
+```json
+{
+  "desde": "2026-11-18", "hasta": "2026-12-18",
+  "total": 42,
+  "cargas": [
+    { "tipo": "labor", "fecha": "2026-12-17", "labor": { "...": "como cada labor de GET /api/labores" } },
+    { "tipo": "gasoil", "fecha": "2026-12-16", "gasoil": { "...": "como cada carga de GET /api/combustible" },
+      "anulacion": { "anulada_en": "2026-12-17T09:30:00-03:00", "anulada_por": { "id": "uuid", "nombre": "Juan Pérez" },
+                     "origen": "bot", "motivo": "Estaba repetida" } }
+  ],
+  "siguiente": "MjAyNi0xMi0xNnwy..."
+}
+```
+
+- Cada carga lleva el mismo cuerpo que en su listado, en una clave con el nombre del tipo, y con los mismos permisos (sin importes para quien no ve costos).
+- Orden: por la fecha de la carga y, el mismo día, la última cargada primero. Es el mismo que usa el bot en "¿quién cargó…?".
+- `total`: todas las que cumplen los filtros. `siguiente`: `null` en la última página.
+- El paginado sigue desde la última carga vista, así que una carga o una anulación hecha en el medio no repite ni saltea ninguna.
+- `anulacion` viene solo en las anuladas (las vigentes no traen la clave). `origen`: `bot`, `panel` o `administrador`. `motivo`: `null` si no se dijo. `puede_anular` es `false`.
+- **Correcciones:** una carga no se edita (RN-35), se anula y se vuelve a cargar. Una corrección se ve como la anulada, con su motivo, y la nueva. No hay un vínculo guardado entre las dos.
+- Lo que cargó o anuló el administrador (RF-42) figura como "Administrador" y se filtra con `persona=administrador`.
+- Un lote o una persona de otro establecimiento, o que no existe, no devuelve nada: 200 con la lista vacía (RNF-16).
+- Errores: 403 `sin_permiso` "Quién cargó cada cosa lo ve solo el dueño." · "Las cargas anuladas las ve solo el dueño." · "No tenés permiso para ver costos." 422 "Ese tipo de carga no existe." (`tipo`) · "Esa persona no existe." (`persona`) y "El lote no existe." (`lote`), si no son un id · "Las anuladas van sin, con o solo." (`anuladas`) · "Ese filtro no existe." (`ver`) · "El límite tiene que ser un número entre 1 y 100." (`limite`) · "Esa página no existe." (`cursor`) · las de fechas, como en lluvias.
+
+### `GET /api/historial/personas` · implementado (18/12/2026)
+
+Por quién se puede filtrar. Solo el dueño; al encargado, 403 `sin_permiso`.
+
+`{ "personas": [{ "id": "uuid", "nombre": "Juan Pérez", "activa": true }] }`: los miembros del establecimiento, primero los que tienen acceso (`activa: false` si se dio de baja: lo que cargó sigue en el historial). Si el administrador cargó algo, al final `{ "id": "administrador", "nombre": "Administrador", "activa": true }`.
+
+### `GET /api/labores/{id}` · implementado (18/12/2026)
+
+Una labor de cualquier fecha, para su detalle: `{ "labor": { "...": "como en GET /api/labores" }, "anulacion": null }`. Si está anulada, el dueño la recibe con su `anulacion` (como arriba); para el encargado no existe: 404 "La labor no existe o ya está anulada."
 
 ## Gasto por lote, campaña, establecimiento y período (RN-10, RN-15, RN-18, RN-20, RF-39, RB-18, HU-08) · detalle del lote
 
@@ -899,8 +950,8 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
 - El tipo de cambio actual es fijo (1000): nunca da "Todavía no hay tipo de cambio cargado." ni "No hay tipo de cambio cargado para el …".
 - Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
-- No tiene combustible ni desmonte.
 - Crear cuenta: normaliza el teléfono más simple que el backend, no vence los códigos y no tiene límite de intentos. Una cuenta nueva ve el nombre de su establecimiento pero los datos del único que hay. No hay bot que active el WhatsApp: la tarjeta queda en Inicio.
+- En el historial, toda anulación figura hecha desde el panel y no hay cargas del administrador.
 
 ## Para back (base de datos)
 

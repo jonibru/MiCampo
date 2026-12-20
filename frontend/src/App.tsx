@@ -16,7 +16,6 @@ import { CargarCompra } from "./pantallas/CargarCompra";
 import { Gasoil } from "./pantallas/Gasoil";
 import { Historial } from "./pantallas/Historial";
 import { Inicio } from "./pantallas/Inicio";
-import { Labores } from "./pantallas/Labores";
 import { CargarLabor } from "./pantallas/labores/CargarLabor";
 import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
@@ -87,6 +86,16 @@ export function App() {
   return <ConSesion />;
 }
 
+/**
+ * Labores dejó de ser un listado aparte: es el Historial filtrado (crítica del 15/12, F6; decisión del 18/12/2026).
+ * Los enlaces viejos, también el de la alerta de Inicio (?ver=costo-incompleto), siguen andando.
+ */
+function LaboresEnHistorial() {
+  const { search, state } = useLocation();
+  const ver = new URLSearchParams(search).get("ver");
+  return <Navigate to={ver ? `/historial?ver=${encodeURIComponent(ver)}` : "/historial?tipo=labor"} state={state} replace />;
+}
+
 function ConSesion() {
   const yo = useYo();
   const { salir } = useSesion();
@@ -122,7 +131,7 @@ function ConSesion() {
         <Route path="/desmontes/nuevo" element={<CargarDesmonte />} />
         <Route path="/compras" element={<Compras />} />
         <Route path="/compras/nueva" element={<CargarCompra />} />
-        <Route path="/labores" element={<Labores />} />
+        <Route path="/labores" element={<LaboresEnHistorial />} />
         <Route path="/labores/nueva" element={<CargarLabor />} />
         <Route path="/labores/:id" element={<DetalleLabor />} />
         <Route path="/lluvias" element={<Lluvias />} />
