@@ -6,6 +6,7 @@ import { ErrorApi } from "./api/cliente";
 import { falloSinDatos } from "./api/consultas";
 import { DatosGuardados } from "./ui/DatosGuardados";
 import { Entrar } from "./pantallas/Entrar";
+import { CrearCuenta } from "./pantallas/CrearCuenta";
 import { Campos } from "./pantallas/Campos";
 import { CargarDesmonte } from "./pantallas/CargarDesmonte";
 import { CargarGasoil } from "./pantallas/CargarGasoil";
@@ -74,7 +75,14 @@ const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "
 export function App() {
   const { haySesion } = useSesion();
   if (haySesion === null) return <EsperaInicial />;
-  if (!haySesion) return <Entrar />;
+  if (!haySesion) {
+    return (
+      <Routes>
+        <Route path="/crear-cuenta" element={<CrearCuenta />} />
+        <Route path="*" element={<Entrar />} />
+      </Routes>
+    );
+  }
   return <ConSesion />;
 }
 

@@ -12,6 +12,16 @@ export interface Yo {
   es_administrador: boolean;
   /** Los de sus membresías activas (RF-28). Con más de uno, Inicio ofrece cambiar. */
   establecimientos: { id: string; nombre: string; rol: Rol }[];
+  /** El WhatsApp que falta activar en una cuenta nueva; null si no hay nada que activar (RF-23). */
+  telefono_por_verificar: string | null;
+}
+
+/** El código que la persona le manda al bot para activar su WhatsApp (POST /api/cuenta/codigo-telefono). */
+export interface CodigoTelefono {
+  codigo: string;
+  vence_en: string;
+  /** El número del bot, o null si el backend no lo tiene configurado. */
+  bot_telefono: string | null;
 }
 
 export interface Persona {
@@ -130,7 +140,7 @@ export interface DatosDesmonte {
 }
 
 export type CodigoError =
-  | "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "no_disponible" | "sin_conexion" | "servidor";
+  | "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "no_disponible" | "demasiados_pedidos" | "sin_conexion" | "servidor";
 
 export interface CuerpoError {
   error: CodigoError;

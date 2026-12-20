@@ -1,0 +1,21 @@
+nombre = "«El campo de Montes» es el lote Monte, y la cosecha dicha en el mismo audio se avisa"
+origen = "Conversación del 18/12/2026 18:19, Establecimiento Zago (mensaje 801e779f-…)"
+causa = "regla"
+nota = "Preguntó el lote y no dijo nada de la cosecha"
+
+[[lotes]]
+campo = "Campo Casa"
+nombre = "Monte"
+ha = 80
+
+[[turnos]]
+persona = "Quiero agregar en la aplicación que en el campo de Montes se hicieron 30 hectáreas de rolo picador posterior a, eh, la cosecha de girasol, que fueron, eh, 25 hectáreas."
+contiene = ["Las cosechas, los envíos y las ventas todavía no se pueden cargar", "Rolo picador en Monte", "30 ha"]
+no_contiene = ["¿En qué lote?"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }

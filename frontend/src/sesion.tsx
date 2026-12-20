@@ -128,14 +128,18 @@ function cuentaDe(yo: Yo | undefined): string | undefined {
   return yo && `${yo.establecimiento.id}|${yo.visibilidad}`;
 }
 
-/** Quién soy: usuario, establecimiento, rol y qué puedo ver (GET /api/yo). */
-export function useYo() {
+/**
+ * Quién soy: usuario, establecimiento, rol y qué puedo ver (GET /api/yo). Con `cada`, se vuelve a pedir cada tantos ms
+ * mientras la pantalla está a la vista (solo para esperar que el bot active el WhatsApp).
+ */
+export function useYo(cada?: number) {
   const { api, haySesion } = useSesion();
   return useQuery({
     queryKey: ["yo"],
     queryFn: () => api.pedir<Yo>("GET", "/api/yo"),
     enabled: haySesion === true,
     staleTime: FRESCURA.configuracion,
+    refetchInterval: cada ?? false,
   });
 }
 

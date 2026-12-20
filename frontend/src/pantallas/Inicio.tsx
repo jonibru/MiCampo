@@ -7,6 +7,7 @@ import { useLluvias } from "../api/lluvias";
 import { useProductos } from "../api/productos";
 import { puedeVerCostos, useCambiarEstablecimiento, useYo } from "../sesion";
 import { ErrorApi } from "../api/cliente";
+import { ActivarWhatsApp } from "../ui/ActivarWhatsApp";
 import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
 import { conStockNegativo, sinPrecio as esSinPrecio } from "./Productos";
 import { Icono } from "../ui/iconos";
@@ -41,6 +42,7 @@ export function Inicio() {
         <NombreEstablecimiento />{" "}
         <span className="inicio__hoy">HOY</span>
       </>} />
+      <ActivarWhatsApp />
       {sinConexion && (
         <Aviso tipo="error">
           No hay conexión. Revisá la señal y probá de nuevo.{" "}

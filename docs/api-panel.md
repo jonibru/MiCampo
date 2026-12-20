@@ -41,6 +41,7 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
 | 413 | `pedido_grande` | El cuerpo del pedido pasa 1 MB (también el webhook): "El pedido es demasiado grande." |
 | 429 | `demasiados_pedidos` | La cuenta hizo más de 60 pedidos en el último minuto: "Demasiados pedidos. Esperá un momento." Trae `Retry-After: 60`. No se ejecuta nada. El límite es por cuenta, no por IP (`micampo/panel/limites.py`) |
+| 429 | `demasiados_pedidos` | En `POST /api/cuenta`: más de 20 intentos en 10 minutos entre todas las personas. Trae `Retry-After: 600` |
 | 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
 | 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
 
@@ -62,7 +63,8 @@ Quién soy y qué puedo ver. El panel lo pide al entrar.
   "establecimientos": [
     { "id": "uuid", "nombre": "La Esperanza", "rol": "dueno" },
     { "id": "uuid", "nombre": "El Ombú", "rol": "encargado" }
-  ]
+  ],
+  "telefono_por_verificar": null
 }
 ```
 
@@ -70,6 +72,7 @@ Quién soy y qué puedo ver. El panel lo pide al entrar.
 - `visibilidad`: `app.visibilidad()`: `todo` para el dueño; para el encargado, lo que habilitó el dueño (`sin_costos`, `costos` o `todo`).
 - `es_administrador`: la marca de administrador de `usuario` (RF-42).
 - `establecimientos`: los de sus membresías activas, con su rol en cada uno, ordenados por nombre. Si hay más de uno, el panel ofrece cambiar (RF-28).
+- `telefono_por_verificar`: el WhatsApp que falta activar en una cuenta nueva (`"+5493735401122"`), o `null` si no hay nada que activar (RF-23). Mientras tenga valor, Inicio muestra la tarjeta para activarlo y vuelve a pedir `/api/yo` cada 5 segundos.
 - 403 `sin_acceso` si no tiene membresía activa.
 
 ### `POST /api/yo/establecimiento` · implementado
@@ -84,6 +87,57 @@ Devuelve lo mismo que `GET /api/yo`, ya con el establecimiento elegido, su rol y
 
 - 404 `no_existe` ("Ese establecimiento no existe.", campo `establecimiento_id`) si no es uno suyo con membresía activa: un establecimiento ajeno y uno que no existe dan lo mismo, y la sesión no se mueve (RNF-16).
 - 422 `validacion`: "Falta el establecimiento." o "Ese establecimiento no existe." si el id no es un UUID.
+
+## Cuenta (RF-23, RNF-04, RNF-19) · crear la cuenta y activar el WhatsApp
+
+Decisiones en `docs/decisiones-para-el-google-doc.md`.
+
+### `POST /api/cuenta` · implementado
+
+Crea la cuenta de acceso, el usuario y su establecimiento con un código de invitación. Es el único pedido **sin sesión**.
+
+```json
+{
+  "codigo": "K8GW-55SH-KC58",
+  "establecimiento": "La Nueva",
+  "nombre": "Juana Pérez",
+  "telefono": "3735 401122",
+  "email": "juana@ejemplo.com",
+  "clave": "…",
+  "terminos_version": "2026-12-19"
+}
+```
+
+Responde 201 con el teléfono como quedó guardado: `{ "telefono": "+5493735401122" }`. Después el panel entra con el email y la contraseña.
+
+- `codigo`: da igual con o sin guiones, en mayúsculas o minúsculas.
+- `telefono`: de Argentina, escrito de cualquiera de las formas usuales (con 0, con 15, con +54); de otro país, con `+` y el código.
+- `terminos_version`: la del texto que se mostró (`frontend/src/terminos.ts`). Se guarda con la fecha.
+- Se crea todo o nada. Con cualquier error el código sigue sirviendo.
+
+| Código | `campo` | Mensaje |
+|---|---|---|
+| 422 | `codigo` | "Ese código no sirve: está mal escrito, ya se usó o venció. Revisalo o pedinos otro." (el mismo para los tres casos) |
+| 422 | `telefono` | "No podemos usar ese teléfono. Revisá el número o escribinos." (ya está en el sistema; no se dice de quién es) |
+| 422 | `email` | "No podemos usar ese email. Revisalo o escribinos." |
+| 422 | `clave` | "La contraseña tiene que tener 8 caracteres o más." · "Esa contraseña es fácil de adivinar. Probá con otra." |
+| 422 | `terminos_version` | "Los términos cambiaron. Cerrá y volvé a abrir la pantalla." |
+| 429 | | "Hubo demasiados intentos. Esperá unos minutos y probá de nuevo." |
+| 503 | | "No pudimos crear la cuenta. Tu código sigue sirviendo: probá de nuevo en un rato." · sin la clave configurada: "Por ahora no se pueden crear cuentas. Escribinos." |
+
+Si se corta la conexión, el panel no sabe si la cuenta se creó: le dice a la persona que pruebe entrar.
+
+### `POST /api/cuenta/codigo-telefono` · implementado
+
+Un código nuevo para activar el WhatsApp, que reemplaza al anterior. La persona se lo manda al bot desde ese teléfono. Con sesión y sin cuerpo.
+
+```json
+{ "codigo": "482913", "vence_en": "2026-12-18T15:30:00-03:00", "bot_telefono": "+15550001111" }
+```
+
+- Vence a los 30 minutos y admite 5 intentos. El panel muestra el mismo hasta que vence o se pide otro.
+- `bot_telefono`: para el botón "Abrir WhatsApp"; `null` si el backend no lo tiene configurado (`BOT_TELEFONO`).
+- 422 "Tu WhatsApp ya está activado." si no hay nada que activar.
 
 ## Lluvias (RF-35) · pantalla 1
 
@@ -895,6 +949,7 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
 - El tipo de cambio actual es fijo (1000): nunca da "Todavía no hay tipo de cambio cargado." ni "No hay tipo de cambio cargado para el …".
 - Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
+- Crear cuenta: normaliza el teléfono más simple que el backend, no vence los códigos y no tiene límite de intentos. Una cuenta nueva ve el nombre de su establecimiento pero los datos del único que hay. No hay bot que active el WhatsApp: la tarjeta queda en Inicio.
 - En el historial, toda anulación figura hecha desde el panel y no hay cargas del administrador.
 
 ## Decidido (4/12/2026)

@@ -4,20 +4,25 @@ Solo lo que falta. Al terminar algo se borra de acá (el detalle de lo hecho que
 
 ## En curso
 
-- **Crear cuenta con código de invitación** (PR #102, RF-23). Antes de desplegar:
-  - [ ] Ver cómo se concilia con la decisión del 4/12 del Google Doc: "registrarse no da acceso hasta que el administrador habilita la cuenta" (RF-23). Si el código de invitación la reemplaza, anotarlo en el Doc.
-  - [ ] Aplicar en la nube la migración `20261218170000_crear_cuenta.sql`.
-  - [ ] Supabase: cerrar el registro público (al 18/12 está abierto) y crear la clave secreta para el alta.
-  - [ ] Render: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO`.
-  - [ ] Meta: agregar cada teléfono nuevo (el número de prueba admite 5).
-  - [ ] Armar y probar el borrado a pedido de la cuenta, los mensajes y los audios de una persona: los términos lo ofrecen.
-- **Cosecha y lotes en el bot** (PR #103). Falta repetir con Claude los casos 11 a 21.
 - **Precio dicho de un producto nuevo** ("Randap, a 8 dólares el litro"): hoy se ignora. A decidir: si el encargado sin costos puede fijarlo o queda para que lo confirme el dueño (RN-30, RB-18).
 
 ## Para hacer
 
+### Antes de pasar `development` a `main`
+
+- [ ] Aplicar en la nube la migración `20261218170000_crear_cuenta.sql`.
+- [ ] Supabase: cerrar el registro público (al 18/12 está abierto) y crear la clave secreta para el alta.
+- [ ] Render: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO`.
+
+### Cuentas
+
+- [ ] Meta: agregar cada teléfono nuevo (el número de prueba admite 5).
+- [ ] Armar y probar el borrado a pedido de la cuenta, los mensajes y los audios de una persona: los términos lo ofrecen.
+- [ ] Conciliar con el Google Doc, que dice que el administrador habilita cada cuenta (RF-23, decisión del 4/12): hoy alcanza con el código de invitación.
+
 ### Cargas y bot
 
+- [ ] Repetir con Claude los casos 11 a 21 del banco: quedaron cortados por falta de crédito en la API.
 - [ ] **Inoculante en la siembra, en litros por kilo de semilla.** El inoculante se suele medir así, y hoy la labor solo acepta la dosis por hectárea o el total. Hay que sumar esa forma en la labor (base, bot y panel). Falta definir la unidad exacta (l o cm³, por kg o por cada 100 kg) y de dónde salen los kilos de semilla (la siembra carga semilla en bolsas).
 - [ ] Decidir si elegir un producto de la lista enseña ese apodo al establecimiento, y quién puede agregar o borrar apodos.
 - [ ] Ordenar primero en las listas los productos que ya se usaron (sin elegirlos solos).

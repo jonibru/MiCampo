@@ -34,6 +34,12 @@ nombre = "Zq producto"
 categoria = "herbicida"
 unidad = "l"
 
+# Opcional: lotes además de los del escenario, en uno de sus campos.
+[[lotes]]
+campo = "Campo Casa"
+nombre = "Monte"
+ha = 80
+
 [[turnos]]
 persona = "Hoy aplicamos cipermetrina, 2,5 litros por hectárea en el lote 2 de Sánchez."
 contiene = ["Cipermetrina", "2,5 l/ha"]      # todo esto tiene que aparecer en lo que responde el bot

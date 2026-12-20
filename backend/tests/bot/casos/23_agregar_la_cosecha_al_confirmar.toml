@@ -1,0 +1,24 @@
+nombre = "«Cargalo y agregá la cosecha»: avisa que la cosecha todavía no se carga, sin preguntar lote ni labor"
+origen = "Conversación del 18/12/2026 18:20, Establecimiento Zago (mensaje 6c4fefd4-…)"
+causa = "clasificador"
+nota = "Se tomó como una labor sin datos: preguntó el lote y qué labor fue, y terminó como labor «otra»"
+
+[[lotes]]
+campo = "Campo Casa"
+nombre = "Monte"
+ha = 80
+
+[[turnos]]
+persona = "Hoy se hicieron 30 hectáreas de rolo picador en el lote Monte."
+contiene = ["Rolo picador en Monte", "30 ha"]
+
+[[turnos]]
+persona = "Sí, quiero que lo cargues y agregues, eh, cosecha de girasol en esas mismas cantidad de hectáreas."
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor", "Las cosechas, los envíos y las ventas todavía no se pueden cargar"]
+no_contiene = ["¿En qué lote?", "¿Qué labor fue?"]
+
+[resultado]
+cargadas = { labor = 1 }

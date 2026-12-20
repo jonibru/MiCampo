@@ -18,7 +18,7 @@ npm test                  # todos los tests
 npm run build             # verifica tipos y arma dist/ (sitio estático)
 ```
 
-La API simulada corre en el servidor de desarrollo (`vite.config.ts`), sin service worker: funciona también desde el celular por http. Su estado vive en el servidor: se mantiene al recargar y vuelve al inicial al reiniciar `npm run dev`. Se entra con `dueno@prueba.com` o `encargado@prueba.com` y cualquier contraseña de 8 caracteres o más. `baja@prueba.com` muestra el acceso dado de baja.
+La API simulada corre en el servidor de desarrollo (`vite.config.ts`), sin service worker: funciona también desde el celular por http. Su estado vive en el servidor: se mantiene al recargar y vuelve al inicial al reiniciar `npm run dev`. Se entra con `dueno@prueba.com` o `encargado@prueba.com` y cualquier contraseña de 8 caracteres o más. `baja@prueba.com` muestra el acceso dado de baja. Para probar Crear cuenta, el código es `CAMP-7878-WXYZ` (sirve una vez por arranque).
 
 ## Reglas del panel
 
@@ -31,6 +31,7 @@ La API simulada corre en el servidor de desarrollo (`vite.config.ts`), sin servi
 - **Cargas sin duplicados:** una carga nunca se reintenta sola y el botón frena el doble toque.
 - **Caché en memoria y en el celular:** frescura de 30 s para cargas, 5 min para configuración y 30 min para catálogo. Se vuelve a pedir al volver a la pestaña y después de cada carga o anulación. Lo que se vio también se guarda en el celular (`src/api/guardado.ts`, `localStorage`, por persona, hasta 7 días): al abrir se muestra al instante y se actualiza atrás, con la línea "Datos de… · actualizando…" (`src/ui/DatosGuardados.tsx`); sin señal se ven esos datos en vez de un error. Al salir o entrar otra cuenta se borra. El service worker no guarda nada de `/api`.
 - **Permisos por rol (RB-18):** el backend no manda lo que el rol no puede ver; el panel además lo oculta según `visibilidad` (`puedeVerCostos`, `puedeVerTodo` en `sesion.tsx`).
+- **Crear cuenta (RF-23):** `/crear-cuenta`, sin sesión, enlazada desde Entrar. El texto de los términos está en `src/terminos.ts`: si cambia una palabra, cambia la versión, ahí y en el backend. La tarjeta para activar el WhatsApp (`src/ui/ActivarWhatsApp.tsx`) sale en Inicio mientras falte.
 - **Todo con tests:** cada pantalla tiene los suyos en `tests/`, con los criterios de aceptación de las HU como casos.
 
 ## Estructura

@@ -1,7 +1,7 @@
 """Configuración por variables de entorno (RNF-21). Ninguna clave va en el código."""
 import os
 import pathlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 def cargar_env_local(ruta: pathlib.Path | None = None) -> None:
@@ -34,6 +34,8 @@ class Config:
     bot_audios_email: str | None = None
     bot_audios_password: str | None = None
     elevenlabs_api_key: str | None = None
+    supabase_clave_secreta: str | None = field(default=None, repr=False)
+    bot_telefono: str | None = None
     panel_url: str = "https://micampo-panel.pages.dev/inicio"   # el bot lo nombra en su ayuda
     modelo: str = "claude-sonnet-5-5"                              # MICAMPO_MODELO: uno de modelo_claude.PRECIOS
 
@@ -70,6 +72,11 @@ class Config:
             bot_audios_password=os.environ.get("BOT_AUDIOS_PASSWORD", "").strip() or None,
             # Transcripción de audios (RB-04). Sin la clave, el bot contesta que todavía no escucha audios.
             elevenlabs_api_key=os.environ.get("ELEVENLABS_API_KEY", "").strip() or None,
+            # Crear cuentas (RF-23): la clave secreta (sb_secret_...), que usa solo micampo.cuentas_auth. Sin ella, el
+            # panel avisa que por ahora no se pueden crear cuentas.
+            supabase_clave_secreta=os.environ.get("SUPABASE_SECRET_KEY", "").strip() or None,
+            # El número del bot, para el botón "Abrir WhatsApp" del panel. Sin él, el panel muestra solo el código.
+            bot_telefono=os.environ.get("BOT_TELEFONO", "").strip() or None,
             panel_url=os.environ.get("PANEL_URL", "").strip() or cls.panel_url,
             modelo=os.environ.get("MICAMPO_MODELO", "").strip() or cls.modelo,
         )

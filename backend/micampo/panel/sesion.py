@@ -40,6 +40,7 @@ class Sesion:
     visibilidad: str
     es_administrador: bool
     establecimientos: tuple[tuple[UUID, str, str], ...] = ()   # (id, nombre, rol) de sus membresías activas
+    telefono_por_verificar: str | None = None      # el de WhatsApp, si todavía no lo activó (RF-23)
 
 
 @contextmanager
@@ -52,8 +53,9 @@ def abrir_sesion(pool: ConnectionPool, auth_user_id: UUID | None):
         if usuario is None:                       # cuenta sin usuario de Mi Campo, o dado de baja
             raise sin_acceso()
         conn.execute("select app.fijar_contexto(%s, null, 'panel')", (usuario,))
-        nombre, ultimo = conn.execute(
-            "select nombre, ultimo_establecimiento_id from usuario where id = %s", (usuario,)).fetchone()
+        nombre, ultimo, sin_verificar = conn.execute(
+            "select nombre, ultimo_establecimiento_id, case when telefono_por_verificar then telefono_whatsapp end "
+            "from usuario where id = %s", (usuario,)).fetchone()
         membresias = conn.execute(
             "select establecimiento_id, nombre, rol from app.membresias_de(%s) order by nombre, establecimiento_id",
             (usuario,)).fetchall()
@@ -62,7 +64,8 @@ def abrir_sesion(pool: ConnectionPool, auth_user_id: UUID | None):
         est, est_nombre, rol = next((m for m in membresias if m[0] == ultimo), membresias[0])
         conn.execute("select app.fijar_contexto(%s, %s, 'panel')", (usuario, est))
         visibilidad, admin = conn.execute("select app.visibilidad(), app.soy_administrador()").fetchone()
-        yield conn, Sesion(usuario, nombre, est, est_nombre, rol, visibilidad, admin, tuple(membresias))
+        yield conn, Sesion(usuario, nombre, est, est_nombre, rol, visibilidad, admin, tuple(membresias),
+                           sin_verificar)
 
 
 def elegir_establecimiento(conn, s: Sesion, establecimiento: UUID | None) -> None:
