@@ -207,7 +207,8 @@ def test_ninguna_tabla_de_un_establecimiento_audita_en_modo_global(admin):
     con_global = {r[0] for r in filas(admin, """
         select t.tgrelid::regclass::text from pg_trigger t join pg_proc p on p.oid = t.tgfoid
         where p.proname = 'auditar' and not t.tgisinternal and t.tgnargs > 0""")}
-    assert con_global == {"catalogo_producto", "tipo_cambio", "cultivo", "tipo_labor", "interruptor_bot", "error_sistema"}
+    assert con_global == {"catalogo_producto", "tipo_cambio", "cultivo", "tipo_labor", "interruptor_bot", "error_sistema",
+                          "invitacion"}
 
 
 def _auditoria(conn, tabla, registro, acciones=("insert", "update", "delete")):

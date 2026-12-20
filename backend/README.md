@@ -116,7 +116,7 @@ Test real opcional: `ELEVENLABS_API_KEY=... ELEVENLABS_AUDIO_PRUEBA=ruta/a/un/au
 
 ## Correr el servicio
 
-Con las variables de `.env` (ver `Config` en `micampo/config.py`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y `ANTHROPIC_API_KEY`. Opcionales: `WHATSAPP_API_VERSION` (por defecto `v23.0`) y `BOT_WORKER=0` para levantar la API sin el worker.
+Con las variables de `.env` (ver `Config` en `micampo/config.py`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y `ANTHROPIC_API_KEY`. Para crear cuentas: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO` (ver "Crear cuentas"). Opcionales: `WHATSAPP_API_VERSION` (por defecto `v23.0`) y `BOT_WORKER=0` para levantar la API sin el worker.
 
 Para el panel: `SUPABASE_URL` (la del proyecto; con ella se verifican los tokens contra su JWKS), `SUPABASE_JWT_SECRET` solo si el proyecto todavía firma los tokens con el secreto compartido (HS256), y `PANEL_ORIGENES` con las direcciones del panel separadas por coma (por ejemplo `https://panel.micampo.app`), para que el navegador pueda llamar a la API. Sin `SUPABASE_URL` ni `SUPABASE_JWT_SECRET`, todo pedido a `/api` responde 401.
 
@@ -185,6 +185,46 @@ pytest
 Por defecto usa el Supabase local (`postgresql://postgres:postgres@127.0.0.1:54322/postgres`). Para otra base, definí `TEST_ADMIN_URL`.
 
 Si agregás una tabla y no la protegés con `app.proteger_tabla(...)`, `tests/db/test_contrato.py` falla.
+
+## Crear cuentas (RF-23, RNF-19)
+
+La persona crea su cuenta y su establecimiento en el panel (Entrar → Crear cuenta) con un código de invitación. Decisiones en `docs/decisiones-18-12-cuenta.md`.
+
+**Preparar el entorno, una vez:**
+
+1. Aplicar la migración `20261218170000_crear_cuenta.sql`.
+2. En Supabase, **Authentication → Sign In / Providers**: apagar **Allow new users to sign up**. Si queda prendido, cualquiera puede crear una cuenta de acceso sin código (no vería datos de nadie, pero ocuparía el email). Esto no afecta a las cuentas que crea el backend.
+3. En Supabase, **Settings → API Keys**: crear una clave secreta nueva (`sb_secret_…`) solo para esto, por ejemplo `alta_cuentas`.
+4. En Render: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+` y código de país). Sin la clave el servicio arranca igual y no deja crear cuentas.
+
+**La clave secreta saltea todas las reglas de acceso.** Va solo en la variable de Render: nunca en el panel, en el repo, en un chat ni en los logs. La usa solo `micampo/cuentas_auth.py`, para crear la cuenta de acceso y para borrarla si el alta falla. Si se filtra, se borra en Supabase y se crea otra: las claves de los demás servicios no cambian.
+
+**Dar de alta a una persona:**
+
+1. Generar el código. Se muestra una sola vez; en la base queda su hash:
+
+```bash
+python -m micampo.invitacion --para "Juan Pérez"            # vence en 7 días
+python -m micampo.invitacion --para "Juan Pérez" --dias 2
+```
+
+   Escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local). La última línea dice en qué base quedó.
+2. **Con el número de prueba de Meta, agregar su teléfono a mano:** en Meta for Developers, la app → WhatsApp → Configuración de la API (API Setup) → campo "Para" ("To") → administrar la lista de teléfonos. A la persona le llega un código por WhatsApp y hay que cargarlo ahí. Sin este paso el bot recibe su mensaje pero la respuesta no le llega. **La lista admite 5 teléfonos**; para más hace falta el número propio (anexo del diseño).
+3. Mandarle la dirección del panel y el código.
+4. Ya adentro, Inicio le muestra un código de 6 números para mandarle al bot desde su WhatsApp. Hasta que lo haga, para el bot es un número desconocido: no toma cargas, no baja audios y no llama al modelo.
+
+**Arreglos a mano** (editor SQL de Supabase, como administrador):
+
+```sql
+-- Anular un código que no se usó
+update public.invitacion set vence_en = now() where para = 'Juan Pérez' and usada_en is null;
+
+-- Corregir un teléfono mal escrito, antes de activarlo (después, la persona pide un código nuevo en Inicio)
+update public.usuario set telefono_whatsapp = '+5493735401122'
+where email = 'juan@ejemplo.com' and telefono_por_verificar;
+```
+
+**Si algo se corta en el medio** no queda nada a medias: el código se gasta en la misma transacción que crea el usuario, y se confirma recién cuando existe la cuenta de acceso. Si el servidor se apaga justo entre las dos, puede quedar una cuenta de acceso suelta, sin datos; se borra sola cuando la persona reintenta.
 
 ## Catálogo base de productos
 
@@ -272,7 +312,7 @@ with conn.transaction():
     # ... la operación completa, en esta misma transacción ...
 ```
 
-Antes de tener contexto (el bot recibe un mensaje) se usan `app.identificar_usuario(telefono)` y `app.membresias_de(usuario)`. Para altas: `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
+Antes de tener contexto (el bot recibe un mensaje) se usan `app.identificar_usuario(telefono)` y `app.membresias_de(usuario)`. Para altas: desde el panel, `app.abrir_alta` y `app.vincular_alta` (ver "Crear cuentas"); por SQL, `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
 
 ## Rol del backend en la nube
 

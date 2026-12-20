@@ -94,9 +94,16 @@ export function autenticacionSupabase(url: string, clavePublica: string): Autent
   };
 }
 
+async function cuentaCreada(email: string): Promise<string | null> {
+  const token = `sim:${email}`;
+  const r = await fetch(new URL("/api/yo", window.location.origin), { headers: { Authorization: `Bearer ${token}` } });
+  return r.ok ? token : null;
+}
+
 /**
  * Login simulado: acepta los emails de las cuentas de prueba de la API simulada con cualquier contraseña de
- * 8 caracteres o más. El token dice quién es, y la API simulada lo usa para saber el rol.
+ * 8 caracteres o más. El token dice quién es, y la API simulada lo usa para saber el rol. Una cuenta creada en la API
+ * simulada tiene el token "sim:<email>": se reconoce preguntándole a ella.
  */
 export function autenticacionSimulada(cuentas: Record<string, string>, inicial: string | null = null): Autenticacion {
   // En la simulada el token identifica a la persona: sirve de id de usuario.
@@ -114,7 +121,8 @@ export function autenticacionSimulada(cuentas: Record<string, string>, inicial: 
       return token;
     },
     async entrar(email, clave) {
-      const t = cuentas[email.trim().toLowerCase()];
+      const limpio = email.trim().toLowerCase();
+      const t = cuentas[limpio] ?? (await cuentaCreada(limpio));
       if (!t || clave.length < 8) throw new ErrorLogin("El email o la contraseña no coinciden.");
       token = t;
       avisar();

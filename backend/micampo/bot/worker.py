@@ -211,7 +211,7 @@ class Worker:
         if self._frenado(m):
             return
         if m["usuario_id"] is None:
-            self._cerrar_sin_contexto(m, "rechazado", textos.NO_REGISTRADO, "número no registrado")
+            self._numero_desconocido(m)
             return
         if m["establecimiento_id"] is None or not self._es_miembro(m):
             self._cerrar_sin_contexto(m, "rechazado", textos.SIN_ESTABLECIMIENTO, "sin establecimiento activo")
@@ -1379,6 +1379,16 @@ class Worker:
         with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
             conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
         self._enviar_a(m["telefono"], Salida([texto]), m["id"], None, m)
+
+    def _numero_desconocido(self, m: dict) -> None:
+        """Puede ser el código con el que se activa el WhatsApp de una cuenta nueva (RF-23). Lo decide la base, sin
+        modelo; hasta que se activa, ese número es un desconocido más: no se bajan audios ni se carga nada."""
+        with transaccion(self.pool, mensaje=m["id"]) as conn:
+            resultado = conn.execute("select app.verificar_telefono(%s)", (m["id"],)).fetchone()[0]
+            estado, error = ("ejecutado", None) if resultado == "verificado" else (
+                "rechazado", "número no registrado" if resultado == "nada" else f"teléfono sin verificar: {resultado}")
+            conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
+        self._enviar_a(m["telefono"], Salida([textos.VERIFICACION[resultado]]), m["id"], None, m)
 
     def _descartar(self, m: dict) -> None:
         """Mensaje demorado: queda registrado como rechazado, sin procesar y sin responder. Nada se guarda."""
