@@ -28,6 +28,7 @@
 }
 
 :root {
+  color-scheme: only light;  /* sin oscurecido automático del navegador */
   --fondo: #3a7a4c;          /* verde medio, fondo de toda la app */
   --sobre-fondo: #ffffff;    /* títulos y textos sobre el fondo */
   --blanco: #ffffff;

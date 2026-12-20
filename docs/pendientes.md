@@ -8,11 +8,13 @@ Solo lo que falta. Al terminar algo se borra de acá (el detalle de lo hecho que
 
 ## Para hacer
 
-### Antes de pasar `development` a `main`
+### Para que funcione "Crear cuenta" (quedó para después, 20/12)
 
-- [ ] Aplicar en la nube la migración `20261218170000_crear_cuenta.sql`.
-- [ ] Supabase: cerrar el registro público (al 18/12 está abierto) y crear la clave secreta para el alta.
-- [ ] Render: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO`.
+El código ya está publicado y la migración aplicada; hasta hacer esto, el botón no puede crear cuentas.
+
+- [ ] Supabase → Authentication → Sign In / Providers: apagar **Allow new users to sign up** (al 18/12 está abierto).
+- [ ] Supabase → Settings → API Keys: crear una clave secreta solo para el alta.
+- [ ] Render → `micampo-backend` → Environment: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+`). Los pasos están en `backend/README.md`, "Crear cuentas".
 
 ### Cuentas
 

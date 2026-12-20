@@ -14,6 +14,18 @@ describe("entrar", () => {
     expect(screen.queryByText("Lluvias")).not.toBeInTheDocument();
   });
 
+  it("la contraseña se puede ver y volver a ocultar sin perder lo escrito", async () => {
+    const { usuario } = abrir(null);
+    const campo = await screen.findByLabelText("Contraseña");
+    await usuario.type(campo, "una-clave-larga");
+    expect(campo).toHaveAttribute("type", "password");
+    await usuario.click(screen.getByRole("button", { name: "Ver la contraseña" }));
+    expect(campo).toHaveAttribute("type", "text");
+    expect(campo).toHaveValue("una-clave-larga");
+    await usuario.click(screen.getByRole("button", { name: "Ver la contraseña" }));
+    expect(campo).toHaveAttribute("type", "password");
+  });
+
   it("con datos incompletos o equivocados no entra y lo dice", async () => {
     const { usuario } = abrir(null);
     await usuario.click(await screen.findByRole("button", { name: "Entrar" }));
