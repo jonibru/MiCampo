@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
+import { CLAVE_HISTORIAL } from "./historial";
 import type { DatosDesmonte, Desmonte, ListaDesmontes } from "./tipos";
 
 // Desmonte (RF-02): pasa ha de monte a limpias en un lote. Contrato: docs/api-panel.md, "Desmonte".
@@ -19,7 +20,7 @@ export function useDesmontes(desde?: string, hasta?: string) {
 /** Un desmonte (o su anulación) cambia las ha de monte y limpias del lote: también se vuelven a pedir los campos. */
 function useRefrescar() {
   const consultas = useQueryClient();
-  return () => Promise.all([consultas.invalidateQueries({ queryKey: [CLAVE] }), consultas.invalidateQueries({ queryKey: ["campos"] })]);
+  return () => Promise.all([CLAVE, CLAVE_HISTORIAL, "campos"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
 }
 
 export function useRevisarDesmonte() {

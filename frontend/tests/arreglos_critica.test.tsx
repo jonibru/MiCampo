@@ -29,10 +29,10 @@ describe("Volver a la pantalla de origen", () => {
 });
 
 describe("Ver las labores", () => {
-  it("desde una labor que no se encuentra, la lista de labores vuelve a donde se vino", async () => {
+  it("desde una labor que no se encuentra, las labores del Historial vuelven a donde se vino", async () => {
     const { usuario } = abrir("dueno", desde("/labores/no-existe", "/lotes", "Lotes"));
     await usuario.click(await screen.findByRole("link", { name: "Ver las labores" }));
-    await screen.findByRole("list", { name: "Labores cargadas" });
+    await screen.findByRole("button", { name: "Sacar el filtro Labor" });
     expect(volver()).toHaveTextContent("Lotes");
   });
 });
@@ -69,9 +69,14 @@ describe("alertas de Inicio, filtradas", () => {
     const { usuario } = abrir("dueno", "/inicio");
     await alerta(usuario, /labor con costo incompleto/);
     expect(await screen.findByText("Solo las labores con costo incompleto")).toBeInTheDocument();
-    const lista = screen.getByRole("list", { name: "Labores cargadas" });
+    const lista = await screen.findByRole("region", { name: "Cargas" });
     expect(within(lista).getAllByRole("listitem")).toHaveLength(1);
+    await usuario.click(within(lista).getByRole("button", { name: /^Disco/ }));
     expect(within(lista).getByText("Costo incompleto")).toBeInTheDocument();
+    expect(volver()).toHaveTextContent("Inicio");
+    await usuario.click(screen.getByRole("button", { name: "Ver todos" }));
+    expect(await screen.findByRole("button", { name: /^Pulverización con mosquito/ })).toBeInTheDocument();
+    expect(screen.queryByText("Solo las labores con costo incompleto")).not.toBeInTheDocument();
   });
 
   it("un filtro que ya no tiene nada lo dice y deja ver todos", async () => {
@@ -89,7 +94,7 @@ describe("alertas de Inicio, filtradas", () => {
 
   it("el encargado sin costos no puede filtrar por costo incompleto: ve todas", async () => {
     abrir("encargado", "/labores?ver=costo-incompleto");
-    const lista = await screen.findByRole("list", { name: "Labores cargadas" });
+    const lista = await screen.findByRole("region", { name: "Cargas" });
     expect(within(lista).getAllByRole("listitem").length).toBeGreaterThan(1);
     expect(screen.queryByRole("button", { name: "Ver todos" })).not.toBeInTheDocument();
   });

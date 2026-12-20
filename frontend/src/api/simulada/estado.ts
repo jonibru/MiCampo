@@ -13,6 +13,12 @@ export interface UsuarioSim {
   otros?: { id: string; nombre: string; rol: Rol }[];
   /** El establecimiento elegido; sin valor, el principal. */
   elegido?: string;
+  telefono?: string;
+  /** Cuenta nueva que todavía no activó su WhatsApp (RF-23). */
+  telefono_por_verificar?: boolean;
+  /** El establecimiento de una cuenta creada acá, en vez del principal. Igual que con `otros`, los datos que se ven
+   * son los del principal: la simulada tiene uno solo. */
+  propio?: { id: string; nombre: string };
 }
 
 export interface LluviaSim {
@@ -226,6 +232,8 @@ export interface EstadoSim {
   valores: Record<string, ValorSim>;
   /** "usuario:clave" → id de la carga: la clave contra duplicados (Idempotency-Key). */
   claves: Record<string, string>;
+  /** Códigos de invitación, sin guiones. */
+  invitaciones: Record<string, "sin_usar" | "usada">;
   hoy: string;
 }
 
@@ -235,6 +243,9 @@ export const CUENTAS_PRUEBA: Record<string, string> = {
   "baja@prueba.com": "sim-baja",
   "varios@prueba.com": "sim-varios",
 };
+
+/** Con este código se puede crear una cuenta en la simulada, una vez por arranque. */
+export const INVITACION_PRUEBA = "CAMP-7878-WXYZ";
 
 let siguiente = 1;
 export function nuevoId(): string {
@@ -292,6 +303,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       "servicio:fertilizacion": { valor: "15.5000", vigente_desde: sumarDias(fechaHoy, -9) },
     },
     claves: {},
+    invitaciones: { [INVITACION_PRUEBA.replaceAll("-", "")]: "sin_usar" },
     hoy: fechaHoy,
   };
   if (conLluvias) {

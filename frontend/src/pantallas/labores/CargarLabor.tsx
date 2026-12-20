@@ -10,7 +10,7 @@ export function CargarLabor() {
   const [hecha, setHecha] = useState<Labor | null>(null);
   // Cambia con "Cargar otra labor": el formulario arranca de cero.
   const [vuelta, setVuelta] = useState(0);
-  const volver = useVolver({ a: "/labores", texto: "Labores" });
+  const volver = useVolver({ a: "/historial", texto: "Historial" });
 
   return (
     <>

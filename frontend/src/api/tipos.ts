@@ -12,6 +12,16 @@ export interface Yo {
   es_administrador: boolean;
   /** Los de sus membresías activas (RF-28). Con más de uno, Inicio ofrece cambiar. */
   establecimientos: { id: string; nombre: string; rol: Rol }[];
+  /** El WhatsApp que falta activar en una cuenta nueva; null si no hay nada que activar (RF-23). */
+  telefono_por_verificar: string | null;
+}
+
+/** El código que la persona le manda al bot para activar su WhatsApp (POST /api/cuenta/codigo-telefono). */
+export interface CodigoTelefono {
+  codigo: string;
+  vence_en: string;
+  /** El número del bot, o null si el backend no lo tiene configurado. */
+  bot_telefono: string | null;
 }
 
 export interface Persona {
@@ -130,7 +140,7 @@ export interface DatosDesmonte {
 }
 
 export type CodigoError =
-  | "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "no_disponible" | "sin_conexion" | "servidor";
+  | "sin_sesion" | "sin_acceso" | "sin_permiso" | "no_existe" | "validacion" | "no_disponible" | "demasiados_pedidos" | "sin_conexion" | "servidor";
 
 export interface CuerpoError {
   error: CodigoError;
@@ -186,6 +196,65 @@ export type CargaDeLote =
   | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }
   | { tipo: "labor"; fecha: string; labor: Labor }
   | { tipo: "desmonte"; fecha: string; desmonte: Desmonte };
+
+/** Desde dónde se hizo: el administrador es el equipo, cuando corrige un dato (RF-42). */
+export type OrigenAnulacion = Origen | "administrador";
+
+/** Quién anuló la carga, cuándo, desde dónde y por qué (RF-38). Solo le llega al dueño. */
+export interface AnulacionCarga {
+  anulada_en: string;
+  anulada_por: Persona;
+  origen: OrigenAnulacion | null;
+  motivo: string | null;
+}
+
+export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra";
+
+/** Una carga del historial: el mismo cuerpo que en su listado y, si está anulada, los datos de la anulación. */
+export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
+  | { tipo: "labor"; labor: Labor }
+  | { tipo: "lluvia"; lluvia: Lluvia }
+  | { tipo: "gasoil"; gasoil: Combustible }
+  | { tipo: "desmonte"; desmonte: Desmonte }
+  | { tipo: "compra"; compra: Compra }
+);
+
+/** Los filtros del historial, como van a la API: lo que no está no filtra. */
+export type FiltrosHistorial = {
+  desde?: string;
+  hasta?: string;
+  tipo?: TipoCargaHistorial;
+  lote?: string;
+  persona?: string;
+  anuladas?: "con" | "solo";
+  ver?: "costo-incompleto";
+};
+
+export interface HistorialFiltrado {
+  desde: string;
+  hasta: string;
+  /** Todas las que cumplen los filtros, no solo las de esta página. */
+  total: number;
+  cargas: CargaHistorial[];
+  /** Para pedir la página que sigue; null en la última. */
+  siguiente: string | null;
+}
+
+export interface PersonaHistorial {
+  id: string;
+  nombre: string | null;
+  /** false si ya no tiene acceso: lo que cargó sigue en el historial. */
+  activa: boolean;
+}
+
+export interface ListaPersonas {
+  personas: PersonaHistorial[];
+}
+
+export interface DetalleLaborApi {
+  labor: Labor;
+  anulacion: AnulacionCarga | null;
+}
 
 export interface HistorialLote {
   lote: { id: string; campo_id: string; campo: string; nombre: string; ha_limpias: string; ha_monte: string; ha_totales: string; ciclo: CicloResumen | null };

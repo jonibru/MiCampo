@@ -26,11 +26,25 @@ El modelo de lenguaje nunca escribe en la base: propone, el sistema valida y eje
 ## Estructura del repo
 
 ```
-supabase/migrations/   Esquema de la base (archivos .sql versionados)
-backend/               API, operaciones, bot y tests
-frontend/              Panel web (PWA)
-docs/                  Documentación
+backend/           API, operaciones, bot y tests (ver backend/README.md)
+frontend/          Panel web (PWA; ver frontend/README.md)
+supabase/          Migraciones, catálogo base de productos y configuración local
+docs/              Pendientes, guía del bot, contrato de la API, diseño y respaldo
+.github/           Tareas programadas y plantillas de issues y pull requests
+.claude/agents/    Ayudantes de Claude Code
 ```
+
+En `docs/`:
+
+| Archivo | Qué tiene |
+|---|---|
+| `pendientes.md` | Lo que falta hacer |
+| `guia-bot.md` | Cómo se usa el bot, qué entiende y cómo probarlo |
+| `api-panel.md` | Contrato entre el panel y el backend |
+| `diseno.md` | Copia de lectura del Google Doc de diseño |
+| `decisiones-para-el-google-doc.md` | Lo decidido que todavía no está en el Google Doc |
+| `respaldo.md` | Respaldo diario y cómo restaurarlo |
+| `diagramas/`, `marca/` | Diagramas del diseño y logos originales |
 
 El diseño completo está en el Google Doc "MiC - Documento de Diseño". Los requisitos se citan por ID (RN-10, RF-19, RB-05).
 
@@ -122,4 +136,4 @@ Para publicar, se abre un pull request de `development` a `main`.
 
 ## Estado
 
-Piloto 1 (todo menos cosecha y granos): antes del 15 de diciembre de 2026. Piloto 2 (cosecha, envíos, ventas y márgenes): primera quincena de enero.
+El piloto 1 (todo menos cosecha y granos) está funcionando: el bot y el panel están desplegados. El piloto 2 (cosecha, envíos, ventas y márgenes) va en la primera quincena de enero de 2027. Lo que falta está en `docs/pendientes.md`.

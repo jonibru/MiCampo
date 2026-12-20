@@ -1,7 +1,7 @@
 """Compras de insumos: suman stock y fijan el precio de referencia (RF-04, RF-05, RN-01, RN-04, RN-16, RB-29).
 
 Una compra tiene fecha, moneda (dólares o pesos) y uno o más productos con su cantidad y, si se dice, su precio por
-unidad en la moneda de la compra. Precio de referencia (decisión del 13/12/2026, docs/decisiones-13-12.md): con
+unidad en la moneda de la compra. Precio de referencia (decisión del 13/12/2026, docs/decisiones-para-el-google-doc.md): con
 precio, el de referencia pasa a ser ese; sin precio, la línea se valúa al de referencia, que no cambia. En pesos, la
 base usa el tipo de cambio actual y guarda el original (RN-01, RN-16). El stock y el precio de referencia los calcula
 la base (app.compra_item_antes_de_insertar, app.recalcular_precio_promedio).
@@ -161,38 +161,50 @@ def _nombre(conn, producto: UUID) -> str:
                         (producto,)).fetchone()[0]
 
 
-_COLUMNAS = """
+_CON_ANULADAS = """
     c.id, c.fecha, c.moneda, c.proveedor, c.tipo_cambio, c.total_usd, c.monto_ars, c.origen, c.creado_por,
     c.creado_en, case when c.origen = 'administrador' then 'Administrador' else u.nombre end,
     (app.es_dueno() or c.creado_por = app.usuario_id())
   from compra c left join usuario u on u.id = c.creado_por
-  where c.establecimiento_id = app.establecimiento_id() and c.anulada_en is null"""
+  where c.establecimiento_id = app.establecimiento_id()"""
+
+_COLUMNAS = f"{_CON_ANULADAS} and c.anulada_en is null"
+
+
+def _armar(conn: psycopg.Connection, filas) -> list[CompraCargada]:
+    if not filas:
+        return []
+    items: dict[UUID, list[ItemCargado]] = {f[0]: [] for f in filas}
+    for f in conn.execute(
+            "select i.compra_id, i.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, "
+            "       i.cantidad, i.precio_unitario, i.precio_unitario_usd, coalesce(s.stock, 0), p.precio_promedio_usd, "
+            "       i.precio_de_referencia "
+            "from compra_item i join producto p on p.id = i.producto_id "
+            "left join stock_producto s on s.producto_id = i.producto_id "
+            # En el orden en que se cargaron (dentro de una transacción todas tienen la misma hora): el del movimiento.
+            "join movimiento_stock m on m.compra_item_id = i.id "
+            "where i.compra_id = any(%s) order by m.orden", (list(items),)).fetchall():
+        items[f[0]].append(ItemCargado(*f[1:]))
+    return [CompraCargada(*f[:7], tuple(items[f[0]]), *f[7:]) for f in filas]
 
 
 def listar_compras(conn: psycopg.Connection, desde: date, hasta: date) -> list[CompraCargada]:
     """Las compras vigentes entre dos fechas (inclusive), de la más nueva a la más vieja, con sus productos."""
-    ids = [f[0] for f in conn.execute(
-        "select c.id from compra c where c.establecimiento_id = app.establecimiento_id() and c.anulada_en is null "
-        "and c.fecha between %s and %s order by c.fecha desc, c.creado_en desc", (desde, hasta)).fetchall()]
-    return [obtener_compra(conn, i) for i in ids]
+    return _armar(conn, conn.execute(
+        f"select {_COLUMNAS} and c.fecha between %s and %s order by c.fecha desc, c.creado_en desc",
+        (desde, hasta)).fetchall())
+
+
+def compras_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[CompraCargada]:
+    """Las compras con esos ids, también las anuladas, sin un orden. Para el historial (operaciones/historial.py)."""
+    return _armar(conn, conn.execute(f"select {_CON_ANULADAS} and c.id = any(%s)", (ids,)).fetchall())
 
 
 def obtener_compra(conn: psycopg.Connection, compra_id: UUID) -> CompraCargada:
-    fila = conn.execute(f"select {_COLUMNAS} and c.id = %s", (compra_id,)).fetchone()
-    if fila is None:
+    filas = conn.execute(f"select {_COLUMNAS} and c.id = %s", (compra_id,)).fetchall()
+    if not filas:
         raise NoExiste("La compra no existe o ya está anulada.")
-    items = conn.execute(
-        "select i.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, i.cantidad, "
-        "       i.precio_unitario, i.precio_unitario_usd, coalesce(s.stock, 0), p.precio_promedio_usd, "
-        "       i.precio_de_referencia "
-        "from compra_item i join producto p on p.id = i.producto_id "
-        "left join stock_producto s on s.producto_id = i.producto_id "
-        # En el orden en que se cargaron (dentro de una transacción todas tienen la misma hora): el del movimiento.
-        "join movimiento_stock m on m.compra_item_id = i.id "
-        "where i.compra_id = %s order by m.orden", (compra_id,)).fetchall()
-    id_, fecha, moneda, proveedor, tc, total, ars, origen, creado_por, creado_en, quien, puede = fila
-    return CompraCargada(id_, fecha, moneda, proveedor, tc, total, ars, tuple(ItemCargado(*i) for i in items),
-                         origen, creado_por, creado_en, quien, puede)
+    return _armar(conn, filas)[0]
 
 
 def anular_compra(conn: psycopg.Connection, compra_id: UUID, motivo: str | None = None) -> None:

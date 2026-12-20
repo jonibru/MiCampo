@@ -1,36 +1,28 @@
 import { falloSinDatos } from "../api/consultas";
 import { useId, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { useLabores } from "../api/labores";
-import { useAnularCombustible, useCombustible } from "../api/combustible";
-import { useAnularCompra, useCompras } from "../api/compras";
-import { useAnularDesmonte, useDesmontes } from "../api/desmontes";
-import { useLluvias } from "../api/lluvias";
-import type { Combustible, Compra, Desmonte, Labor, Lluvia } from "../api/tipos";
+import { Link, useLocation } from "react-router-dom";
+import { useAnularCombustible } from "../api/combustible";
+import { useAnularCompra } from "../api/compras";
+import { useAnularDesmonte } from "../api/desmontes";
+import { useHistorial } from "../api/historial";
+import type { AnulacionCarga, CargaHistorial, Combustible, Compra, Desmonte, FiltrosHistorial, Labor, Lluvia } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
-import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
+import { AvisoAnulada, DialogoAnularCarga, FilasAnulacion } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { FiltroActivo } from "../ui/filtro";
 import { Icono, type NombreIcono } from "../ui/iconos";
-import { useOrigen } from "../ui/volver";
+import { useOrigen, type Origen } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, momento, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
 import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
 import { costoDe, ha } from "./Desmontes";
 import { litros, precioDe } from "./Gasoil";
+import { BarraFiltros, textoPeriodo, useFiltrosHistorial } from "./historial/Filtros";
 import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 import { CalendarioDeLluvias, DialogoAnular, useHoy } from "./Lluvias";
 
-// Historial (RF-38, RF-43; pedido del 14/12/2026): las cargas de los últimos 30 días agrupadas por día, cada una se
-// amplía al tocarla, y abajo el calendario de lluvias para desplegar. Hoy junta labores y lluvias, que son las cargas
-// que el panel ya tiene; las anulaciones y el filtro por persona llegan con la API del historial.
-
-type Base = { fecha: string; creado_en: string };
-type Carga =
-  | (Base & { tipo: "labor"; labor: Labor })
-  | (Base & { tipo: "lluvia"; lluvia: Lluvia })
-  | (Base & { tipo: "gasoil"; gasoil: Combustible })
-  | (Base & { tipo: "desmonte"; desmonte: Desmonte })
-  | (Base & { tipo: "compra"; compra: Compra });
+// Historial (RF-38, RF-43, HU-19): las cargas agrupadas por día, de la más nueva a la más vieja, con filtros; cada una
+// se amplía al tocarla. Sin filtros muestra los últimos 30 días. Abajo, el calendario de lluvias para desplegar.
 
 /** Cada tipo de carga con su ícono, para reconocerlo de un vistazo: siembra, aplicación, otra labor, gasoil, lluvia, desmonte y compra. */
 function iconoDeLabor(codigo: string): NombreIcono {
@@ -40,77 +32,77 @@ function iconoDeLabor(codigo: string): NombreIcono {
 }
 
 const DIAS = 30;
-/** Cuántas cargas se ven sin desplegar (pedido del 17/12/2026); el resto, con la flecha. */
+/** Cuántas cargas se ven sin desplegar (pedido del 17/12/2026); el resto, con la flecha. Con filtros se ven todas. */
 const A_LA_VISTA = 3;
 
 export function Historial() {
   const [hoyAr] = useHoy();
-  const desde = sumarDias(hoyAr, -(DIAS - 1));
-  const labores = useLabores();
-  const lluvias = useLluvias(desde, hoyAr);
+  const { filtros, aplicar, dueno } = useFiltrosHistorial();
+  const filtrado = Object.keys(filtros).length > 0;
+  // Las fechas van siempre: el período no cambia entre una página y otra aunque pase la medianoche.
+  const consulta = useHistorial({ ...filtros, desde: filtros.desde ?? sumarDias(hoyAr, -DIAS), hasta: filtros.hasta ?? hoyAr });
   const [calendario, setCalendario] = useState(false);
-  const gasoil = useCombustible(desde, hoyAr);
-  const desmontes = useDesmontes(desde, hoyAr);
-  const compras = useCompras(desde, hoyAr);
   // Lo último que se anuló desde acá: la fila desaparece de la lista y sin este aviso no se sabe si se anuló.
   const [anulada, setAnulada] = useState<string | null>(null);
   const idCalendario = useId();
   const [todas, setTodas] = useState(false);
+  // Es una sección de la barra: solo muestra "Volver" si se llegó desde otra pantalla (una alerta de Inicio).
+  const volver = (useLocation().state as { de?: Origen } | null)?.de;
 
-  const consultas = [labores, lluvias, gasoil, desmontes, compras];
-  const cargando = consultas.some((c) => c.isPending);
-  const fallo = consultas.find(falloSinDatos) ?? null;
-
-  // Lo más nuevo arriba: por fecha de la carga y, el mismo día, por cuándo se cargó.
-  const cargas: Carga[] = [
-    ...(labores.data?.labores ?? []).map((l): Carga => ({ tipo: "labor", fecha: l.fecha, creado_en: l.creado_en, labor: l })),
-    ...(lluvias.data?.lluvias ?? []).map((l): Carga => ({ tipo: "lluvia", fecha: l.fecha, creado_en: l.creado_en, lluvia: l })),
-    ...(gasoil.data?.cargas ?? []).map((c): Carga => ({ tipo: "gasoil", fecha: c.fecha, creado_en: c.creado_en, gasoil: c })),
-    ...(desmontes.data?.desmontes ?? []).map((d): Carga => ({ tipo: "desmonte", fecha: d.fecha, creado_en: d.creado_en, desmonte: d })),
-    ...(compras.data?.compras ?? []).map((c): Carga => ({ tipo: "compra", fecha: c.fecha, creado_en: c.creado_en, compra: c })),
-  ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en));
-
-  const resto = Math.max(cargas.length - A_LA_VISTA, 0);
-  const dias = new Map<string, Carga[]>();
-  for (const c of todas ? cargas : cargas.slice(0, A_LA_VISTA)) dias.set(c.fecha, [...(dias.get(c.fecha) ?? []), c]);
+  const cambiarFiltros = (f: FiltrosHistorial) => { setAnulada(null); aplicar(f); };
+  const paginas = consulta.data?.pages ?? [];
+  const cargas = paginas.flatMap((p) => p.cargas);
+  const total = paginas.at(-1)?.total ?? 0;
+  const entero = filtrado || todas;
+  const aLaVista = entero ? cargas : cargas.slice(0, A_LA_VISTA);
+  const resto = Math.max(total - A_LA_VISTA, 0);
+  const dias = new Map<string, CargaHistorial[]>();
+  for (const c of aLaVista) dias.set(c.fecha, [...(dias.get(c.fecha) ?? []), c]);
 
   return (
     <>
-      <Encabezado titulo="Historial" detalle={`Lo cargado en los últimos ${DIAS} días`} />
+      <Encabezado titulo="Historial" volver={volver}
+        detalle={filtros.desde ? `Lo cargado: ${textoPeriodo(filtros, hoyAr).toLowerCase()}` : `Lo cargado en los últimos ${DIAS} días`} />
 
+      <BarraFiltros filtros={filtros} aplicar={cambiarFiltros} dueno={dueno} hoyAr={hoyAr} />
+      {filtros.ver && <FiltroActivo texto="Solo las labores con costo incompleto" alQuitar={() => cambiarFiltros({})} />}
       {anulada && <AvisoAnulada texto={anulada} />}
 
-      {cargando ? (
+      {consulta.isPending ? (
         <Cargando />
-      ) : fallo ? (
+      ) : falloSinDatos(consulta) ? (
         <Aviso tipo="error">
-          {fallo.error!.message}{" "}
-          <button type="button" className="boton boton--chico" onClick={() => consultas.forEach((c) => void c.refetch())}>Reintentar</button>
+          {consulta.error.message}{" "}
+          <button type="button" className="boton boton--chico" onClick={() => void consulta.refetch()}>Reintentar</button>
         </Aviso>
       ) : cargas.length === 0 ? (
-        <section className="hoja">
-          <p className="vacio" style={{ paddingBottom: 0 }}>Todavía no hay cargas en los últimos {DIAS} días.</p>
-          <p className="suave" style={{ textAlign: "center", marginBottom: 0 }}>Lo que se carga por WhatsApp o con "Cargar datos" aparece acá.</p>
-        </section>
+        filtrado ? <SinResultados filtros={filtros} aplicar={cambiarFiltros} /> : (
+          <section className="hoja">
+            <p className="vacio" style={{ paddingBottom: 0 }}>Todavía no hay cargas en los últimos {DIAS} días.</p>
+            <p className="suave" style={{ textAlign: "center", marginBottom: 0 }}>Lo que se carga por WhatsApp o con "Cargar datos" aparece acá.</p>
+          </section>
+        )
       ) : (
         <section className="hoja" aria-label="Cargas">
+          {filtrado && <p className="historial__total" role="status">{total === 1 ? "1 carga" : `${total} cargas`}</p>}
           {[...dias].map(([fecha, delDia]) => (
             <div key={fecha} className="historial__dia">
               <h2 className="historial__fecha">{diaTitulo(fecha, hoyAr)}</h2>
               <ul className="lista" aria-label={`Cargas del ${fechaLarga(fecha, hoyAr)}`}>
-                {delDia.map((c) => {
-                  switch (c.tipo) {
-                    case "labor": return <ItemLabor key={`l-${c.labor.id}`} labor={c.labor} />;
-                    case "lluvia": return <ItemLluvia key={`ll-${c.lluvia.id}`} lluvia={c.lluvia} alAnular={() => setAnulada(`Listo: anulaste los ${formatearMm(c.lluvia.mm)} mm del ${fechaCorta(c.lluvia.fecha)}.`)} />;
-                    case "gasoil": return <ItemGasoil key={`g-${c.gasoil.id}`} gasoil={c.gasoil} alAnular={() => setAnulada(`Listo: anulaste los ${litros(c.gasoil.litros)} de gasoil del ${fechaCorta(c.gasoil.fecha)}.`)} />;
-                    case "compra": return <ItemCompra key={`c-${c.compra.id}`} compra={c.compra} alAnular={() => setAnulada(`Listo: anulaste la compra del ${fechaCorta(c.compra.fecha)}. El stock vuelve a lo de antes.`)} />;
-                    case "desmonte": return <ItemDesmonte key={`d-${c.desmonte.id}`} desmonte={c.desmonte} alAnular={() => setAnulada(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
-                  }
-                })}
+                {delDia.map((c) => <ItemCarga key={`${c.tipo}-${idDe(c)}`} carga={c} porLote={!!filtros.lote} alAnular={setAnulada} />)}
               </ul>
             </div>
           ))}
-          {resto > 0 && (
+          {entero && consulta.hasNextPage && (
+            <>
+              {consulta.isFetchNextPageError && <Aviso tipo="error">No se pudieron traer las que siguen. Probá de nuevo.</Aviso>}
+              <button type="button" className="boton boton--ancho" style={{ marginTop: "0.75rem" }} disabled={consulta.isFetchingNextPage}
+                onClick={() => void consulta.fetchNextPage()}>
+                {consulta.isFetchingNextPage ? "Trayendo…" : `Ver más (${total === cargas.length + 1 ? "queda 1" : `quedan ${total - cargas.length}`})`}
+              </button>
+            </>
+          )}
+          {!filtrado && resto > 0 && (
             <button type="button" className="historial__mas" aria-expanded={todas} onClick={() => setTodas(!todas)}>
               <span>{todas ? "Ver solo las últimas" : `Ver ${resto === 1 ? "la anterior" : `las ${resto} anteriores`}`}</span>
               <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
@@ -138,6 +130,55 @@ export function Historial() {
   );
 }
 
+/** Nada con esos filtros: se dice por qué, si se sabe, y cómo seguir. */
+function SinResultados({ filtros, aplicar }: { filtros: FiltrosHistorial; aplicar: (f: FiltrosHistorial) => void }) {
+  // El gasoil y las compras no son de un lote (decisión del 18/12/2026): con un lote elegido nunca hay.
+  const delEstablecimiento = filtros.lote && (filtros.tipo === "gasoil" || filtros.tipo === "compra");
+  const { lote: _lote, ...sinLote } = filtros;
+  return (
+    <section className="hoja historial__nada" role="status">
+      <p>
+        {delEstablecimiento ? `${filtros.tipo === "gasoil" ? "El gasoil es" : "Las compras son"} de todo el establecimiento, no de un lote.`
+          : filtros.ver ? "No hay labores con costo incompleto."
+          : filtros.anuladas === "solo" ? "No hay cargas anuladas con esos filtros."
+          : "No hay cargas con esos filtros."}
+      </p>
+      {!delEstablecimiento && !filtros.ver && <p className="suave">Probá con otras fechas o sacá algún filtro.</p>}
+      {!filtros.ver && (
+        <button type="button" className="boton" onClick={() => aplicar(delEstablecimiento ? sinLote : {})}>
+          {delEstablecimiento ? "Sacar el lote" : "Limpiar los filtros"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function idDe(c: CargaHistorial): string {
+  switch (c.tipo) {
+    case "labor": return c.labor.id;
+    case "lluvia": return c.lluvia.id;
+    case "gasoil": return c.gasoil.id;
+    case "desmonte": return c.desmonte.id;
+    case "compra": return c.compra.id;
+  }
+}
+
+function ItemCarga({ carga: c, porLote, alAnular }: { carga: CargaHistorial; porLote: boolean; alAnular: (aviso: string) => void }) {
+  const anulacion = c.anulacion;
+  switch (c.tipo) {
+    case "labor": return <ItemLabor labor={c.labor} anulacion={anulacion} />;
+    // Con un lote elegido, la lluvia aclara que no es solo de ese lote (RF-35).
+    case "lluvia": return <ItemLluvia lluvia={c.lluvia} anulacion={anulacion} resumen={porLote ? "De todo el establecimiento" : undefined}
+      alAnular={() => alAnular(`Listo: anulaste los ${formatearMm(c.lluvia.mm)} mm del ${fechaCorta(c.lluvia.fecha)}.`)} />;
+    case "gasoil": return <ItemGasoil gasoil={c.gasoil} anulacion={anulacion}
+      alAnular={() => alAnular(`Listo: anulaste los ${litros(c.gasoil.litros)} de gasoil del ${fechaCorta(c.gasoil.fecha)}.`)} />;
+    case "compra": return <ItemCompra compra={c.compra} anulacion={anulacion}
+      alAnular={() => alAnular(`Listo: anulaste la compra del ${fechaCorta(c.compra.fecha)}. El stock vuelve a lo de antes.`)} />;
+    case "desmonte": return <ItemDesmonte desmonte={c.desmonte} anulacion={anulacion}
+      alAnular={() => alAnular(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
+  }
+}
+
 export function diaTitulo(fecha: string, hoyAr: string): string {
   const relativa = fechaRelativa(fecha, hoyAr);
   const larga = fechaLarga(fecha, hoyAr);
@@ -148,18 +189,19 @@ const quien = (c: { creado_por: { nombre: string | null }; origen: string }) =>
   `${c.creado_por.nombre ?? "otra persona"} · ${c.origen === "bot" ? "por WhatsApp" : "en el panel"}`;
 
 /** Una fila que se amplía al tocarla: el resumen siempre a la vista y el detalle abajo. */
-function Ampliable({ icono, titulo, resumen, etiqueta, children }: {
-  icono: NombreIcono; titulo: string; resumen?: ReactNode; etiqueta: string; children: ReactNode;
+function Ampliable({ icono, titulo, resumen, etiqueta, anulada = false, children }: {
+  icono: NombreIcono; titulo: string; resumen?: ReactNode; etiqueta: string; anulada?: boolean; children: ReactNode;
 }) {
   const [abierto, setAbierto] = useState(false);
   const id = useId();
   return (
-    <li className="carga" data-abierto={abierto}>
-      <button type="button" className="carga__boton" aria-expanded={abierto} aria-controls={id} aria-label={etiqueta}
+    <li className="carga" data-abierto={abierto} data-anulada={anulada || undefined}>
+      <button type="button" className="carga__boton" aria-expanded={abierto} aria-controls={id} aria-label={anulada ? `${etiqueta}, anulada` : etiqueta}
         onClick={() => setAbierto(!abierto)}>
         <span className="menu__circulo menu__circulo--claro" data-icono={icono}><Icono nombre={icono} tamano={22} /></span>
         <span className="carga__textos">
           <span className="lista__principal">{titulo}</span>
+          {anulada && <span><span className="etiqueta etiqueta--alerta">Anulada</span></span>}
           {resumen && <span className="carga__donde">{resumen}</span>}
         </span>
         <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
@@ -173,13 +215,13 @@ function Ampliable({ icono, titulo, resumen, etiqueta, children }: {
   );
 }
 
-export function ItemLabor({ labor: l }: { labor: Labor }) {
+export function ItemLabor({ labor: l, anulacion }: { labor: Labor; anulacion?: AnulacionCarga }) {
   const yo = useYo();
   const origen = useOrigen();
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
   const costos = yo.data && puedeVerCostos(yo.data) ? l.costos : undefined;
   return (
-    <Ampliable icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre} resumen={<>{l.lote.campo} · <strong>{l.lote.nombre}</strong> · {formatearSinCeros(l.ha)} ha</>}
+    <Ampliable anulada={!!anulacion} icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre} resumen={<>{l.lote.campo} · <strong>{l.lote.nombre}</strong> · {formatearSinCeros(l.ha)} ha</>}
       etiqueta={`${l.tipo.nombre} en ${l.lote.nombre}, ${formatearSinCeros(l.ha)} ha`}>
       <table className="tabla-datos">
         <tbody>
@@ -193,6 +235,7 @@ export function ItemLabor({ labor: l }: { labor: Labor }) {
           )}
           <tr><th scope="row">Cargó</th><td>{quien(l)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(l.creado_en)}</td></tr>
+          <FilasAnulacion anulacion={anulacion} />
         </tbody>
       </table>
       {l.descripcion && <p className="suave">{l.descripcion}</p>}
@@ -204,15 +247,16 @@ export function ItemLabor({ labor: l }: { labor: Labor }) {
   );
 }
 
-export function ItemLluvia({ lluvia: l, alAnular }: { lluvia: Lluvia; alAnular: () => void }) {
+export function ItemLluvia({ lluvia: l, alAnular, resumen, anulacion }: { lluvia: Lluvia; alAnular: () => void; resumen?: string; anulacion?: AnulacionCarga }) {
   const [anulando, setAnulando] = useState(false);
   return (
-    <Ampliable icono="lluvia" titulo={`Lluvia de ${formatearMm(l.mm)} mm`} etiqueta={`Lluvia de ${formatearMm(l.mm)} mm`}>
+    <Ampliable anulada={!!anulacion} icono="lluvia" resumen={resumen} titulo={`Lluvia de ${formatearMm(l.mm)} mm`} etiqueta={`Lluvia de ${formatearMm(l.mm)} mm`}>
       <table className="tabla-datos">
         <tbody>
           <tr><th scope="row">Milímetros</th><td>{formatearMm(l.mm)} mm</td></tr>
           <tr><th scope="row">Cargó</th><td>{quien(l)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(l.creado_en)}</td></tr>
+          <FilasAnulacion anulacion={anulacion} />
         </tbody>
       </table>
       {l.puede_anular && (
@@ -225,13 +269,13 @@ export function ItemLluvia({ lluvia: l, alAnular }: { lluvia: Lluvia; alAnular: 
   );
 }
 
-function ItemGasoil({ gasoil: g, alAnular }: { gasoil: Combustible; alAnular: () => void }) {
+function ItemGasoil({ gasoil: g, alAnular, anulacion }: { gasoil: Combustible; alAnular: () => void; anulacion?: AnulacionCarga }) {
   const [anulando, setAnulando] = useState(false);
-  const anulacion = useAnularCombustible();
+  const mutacion = useAnularCombustible();
   const origen = useOrigen();
   const precio = precioDe(g);
   return (
-    <Ampliable icono="gasoil" titulo={`Gasoil · ${litros(g.litros)}`} etiqueta={`Gasoil, ${litros(g.litros)}`}>
+    <Ampliable anulada={!!anulacion} icono="gasoil" titulo={`Gasoil · ${litros(g.litros)}`} etiqueta={`Gasoil, ${litros(g.litros)}`}>
       <table className="tabla-datos">
         <tbody>
           <tr><th scope="row">Litros</th><td>{litros(g.litros)}</td></tr>
@@ -240,6 +284,7 @@ function ItemGasoil({ gasoil: g, alAnular }: { gasoil: Combustible; alAnular: ()
           {g.total_usd && g.moneda === "ARS" && <tr><th scope="row">Total en dólares</th><td>US$ {formatearSinCeros(g.total_usd)}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(g)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(g.creado_en)}</td></tr>
+          <FilasAnulacion anulacion={anulacion} />
         </tbody>
       </table>
       {precio === null ? null : <p className="suave" style={{ marginBottom: 0 }}>El gasoil es un costo del establecimiento: no se descuenta del stock.</p>}
@@ -248,20 +293,20 @@ function ItemGasoil({ gasoil: g, alAnular }: { gasoil: Combustible; alAnular: ()
         {g.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta carga</button>}
       </div>
       {anulando && (
-        <DialogoAnularCarga titulo={`¿Anular ${litros(g.litros)} del ${fechaCorta(g.fecha)}?`} id={g.id} anulacion={anulacion}
+        <DialogoAnularCarga titulo={`¿Anular ${litros(g.litros)} del ${fechaCorta(g.fecha)}?`} id={g.id} anulacion={mutacion}
           alCerrar={() => setAnulando(false)} alAnular={alAnular} />
       )}
     </Ampliable>
   );
 }
 
-export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; alAnular: () => void }) {
+export function ItemDesmonte({ desmonte: d, alAnular, anulacion }: { desmonte: Desmonte; alAnular: () => void; anulacion?: AnulacionCarga }) {
   const [anulando, setAnulando] = useState(false);
-  const anulacion = useAnularDesmonte();
+  const mutacion = useAnularDesmonte();
   const origen = useOrigen();
   const costo = costoDe(d);
   return (
-    <Ampliable icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={<>{d.lote.campo} · <strong>{d.lote.nombre}</strong></>}
+    <Ampliable anulada={!!anulacion} icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={<>{d.lote.campo} · <strong>{d.lote.nombre}</strong></>}
       etiqueta={`Desmonte de ${ha(d.ha)} en ${d.lote.nombre}`}>
       <table className="tabla-datos">
         <tbody>
@@ -270,6 +315,7 @@ export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; al
           {costo && <tr><th scope="row">Costo</th><td>{costo}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(d)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(d.creado_en)}</td></tr>
+          <FilasAnulacion anulacion={anulacion} />
         </tbody>
       </table>
       {costo && <p className="suave" style={{ marginBottom: 0 }}>El costo va al establecimiento, no al lote.</p>}
@@ -278,16 +324,16 @@ export function ItemDesmonte({ desmonte: d, alAnular }: { desmonte: Desmonte; al
         {d.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular este desmonte</button>}
       </div>
       {anulando && (
-        <DialogoAnularCarga titulo={`¿Anular el desmonte de ${ha(d.ha)} en ${d.lote.nombre}?`} id={d.id} anulacion={anulacion}
+        <DialogoAnularCarga titulo={`¿Anular el desmonte de ${ha(d.ha)} en ${d.lote.nombre}?`} id={d.id} anulacion={mutacion}
           detalle="Las ha vuelven a ser de monte." alCerrar={() => setAnulando(false)} alAnular={alAnular} />
       )}
     </Ampliable>
   );
 }
 
-function ItemCompra({ compra: c, alAnular }: { compra: Compra; alAnular: () => void }) {
+function ItemCompra({ compra: c, alAnular, anulacion }: { compra: Compra; alAnular: () => void; anulacion?: AnulacionCarga }) {
   const [anulando, setAnulando] = useState(false);
-  const anulacion = useAnularCompra();
+  const mutacion = useAnularCompra();
   const origen = useOrigen();
   const yo = useYo();
   // El backend no manda importes a quien no ve costos (RB-18); además se ocultan acá por si llegaran.
@@ -295,7 +341,7 @@ function ItemCompra({ compra: c, alAnular }: { compra: Compra; alAnular: () => v
   const total = verCostos ? costoDeCompra(c) : null;
   const resumen = resumenDe(c);
   return (
-    <Ampliable icono="compra" titulo={`Compra · ${resumen}`} resumen={c.proveedor ?? undefined} etiqueta={`Compra, ${resumen}`}>
+    <Ampliable anulada={!!anulacion} icono="compra" titulo={`Compra · ${resumen}`} resumen={c.proveedor ?? undefined} etiqueta={`Compra, ${resumen}`}>
       <table className="tabla-datos">
         <tbody>
           {c.items.map((i, n) => (
@@ -311,6 +357,7 @@ function ItemCompra({ compra: c, alAnular }: { compra: Compra; alAnular: () => v
           {total && <tr><th scope="row">Total</th><td>{total}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(c)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(c.creado_en)}</td></tr>
+          <FilasAnulacion anulacion={anulacion} />
         </tbody>
       </table>
       <div className="botones" style={{ marginTop: "0.75rem" }}>
@@ -318,7 +365,7 @@ function ItemCompra({ compra: c, alAnular }: { compra: Compra; alAnular: () => v
         {c.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta compra</button>}
       </div>
       {anulando && (
-        <DialogoAnularCarga titulo={`¿Anular la compra del ${fechaCorta(c.fecha)}?`} id={c.id} anulacion={anulacion}
+        <DialogoAnularCarga titulo={`¿Anular la compra del ${fechaCorta(c.fecha)}?`} id={c.id} anulacion={mutacion}
           detalle="El stock vuelve a lo de antes y el precio de referencia, al anterior. Los productos que se agregaron con la compra quedan."
           alCerrar={() => setAnulando(false)} alAnular={alAnular} />
       )}

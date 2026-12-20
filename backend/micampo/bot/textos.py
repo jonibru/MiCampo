@@ -4,6 +4,17 @@ import unicodedata
 
 NO_REGISTRADO = ("Este número no está registrado en Mi Campo. Pedile al dueño del establecimiento que te invite "
                  "desde el panel.")
+# Activar el WhatsApp de una cuenta nueva (RF-23), según lo que responde app.verificar_telefono.
+VERIFICACION = {
+    "nada": NO_REGISTRADO,
+    "verificado": ("Listo, tu WhatsApp quedó activado. Ya podés mandarme audios o mensajes. Por ejemplo: "
+                   "«ayer llovieron 20 mm»."),
+    "falta": ("Antes de empezar hay que activar este WhatsApp. Mandame el código de 6 números que te muestra el panel, "
+              "en Inicio."),
+    "incorrecto": "Ese no es el código. Fijate en el Inicio del panel y mandámelo de nuevo.",
+    "vencido": "Ese código venció. Pedí uno nuevo en el Inicio del panel y mandámelo.",
+    "bloqueado": "Fueron muchos intentos con ese código. Pedí uno nuevo en el Inicio del panel y mandámelo.",
+}
 SIN_ESTABLECIMIENTO = "Tu número no está asociado a ningún establecimiento activo de Mi Campo."
 # RB-27 (texto del diseño). Por ahora se responde cada vez; responder una sola vez es para después.
 FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consultas sobre tus lotes, labores, stock, "

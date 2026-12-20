@@ -12,7 +12,7 @@ import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, multiplicarTextos, normalizarNumero } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
 
-// Formulario de una labor en una sola pantalla (RF-08 a RF-10, RF-27, RF-44; docs/prototipos/labor.dc.html): lote,
+// Formulario de una labor en una sola pantalla (RF-08 a RF-10, RF-27, RF-44): lote,
 // cuándo, qué se hizo (desplegable), hectáreas, insumos y costo. Una labor no se edita: se anula y se vuelve a cargar
 // (RN-35). Toda carga se revisa antes de guardar, con los mismos avisos que el bot: siempre se ve el resumen, con
 // "Guardar labor" (o "Guardar igual" si hay avisos) y "Corregir". Nunca se pide tipo de cambio.

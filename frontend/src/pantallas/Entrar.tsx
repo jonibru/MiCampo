@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { ErrorLogin } from "../auth/autenticacion";
 import { useSesion } from "../sesion";
 import { Aviso } from "../ui/comunes";
@@ -8,6 +9,7 @@ export function Entrar() {
   const { auth } = useSesion();
   const [email, setEmail] = useState("");
   const [clave, setClave] = useState("");
+  const [verClave, setVerClave] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -38,12 +40,19 @@ export function Entrar() {
         </div>
         <div className="campo">
           <label htmlFor="clave">Contraseña</label>
-          <input id="clave" type="password" autoComplete="current-password" value={clave} onChange={(e) => setClave(e.target.value)} />
+          <div className="con-ver">
+            <input id="clave" type={verClave ? "text" : "password"} autoComplete="current-password" autoCapitalize="none" spellCheck={false}
+              value={clave} onChange={(e) => setClave(e.target.value)} />
+            <button type="button" className="con-ver__boton" aria-pressed={verClave} aria-label="Ver la contraseña" onClick={() => setVerClave(!verClave)}>
+              {verClave ? "Ocultar" : "Ver"}
+            </button>
+          </div>
         </div>
         <button className="boton boton--principal" type="submit" disabled={enviando}>
           {enviando ? "Entrando…" : "Entrar"}
         </button>
       </form>
+      <p className="centrado__enlace">¿Tenés un código de invitación? <Link to="/crear-cuenta">Crear cuenta</Link></p>
     </main>
   );
 }

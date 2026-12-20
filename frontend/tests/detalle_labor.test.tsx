@@ -69,10 +69,10 @@ describe("detalle de una labor", () => {
     expect(document.body).not.toHaveTextContent("US$");
   });
 
-  it("una labor que no está entre las de los últimos 30 días lo dice y ofrece volver", async () => {
+  it("una labor que no se encuentra lo dice y ofrece ver las labores", async () => {
     abrir("dueno", "/labores/no-existe");
-    expect(await screen.findByText("No encontramos esa labor entre las de los últimos 30 días.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver las labores" })).toHaveAttribute("href", "/labores");
+    expect(await screen.findByText("No encontramos esa labor. Puede estar anulada.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver las labores" })).toHaveAttribute("href", "/historial?tipo=labor");
   });
 });
 

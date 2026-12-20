@@ -2,8 +2,9 @@ import { falloSinDatos } from "../../api/consultas";
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorApi } from "../../api/cliente";
-import { useAnularLabor, useLabores } from "../../api/labores";
-import type { Equipo, Labor } from "../../api/tipos";
+import { useLabor } from "../../api/historial";
+import { useAnularLabor } from "../../api/labores";
+import type { AnulacionCarga, Equipo, Labor } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../../ui/comunes";
 import { fechaLarga, momento } from "../../util/fechas";
@@ -11,8 +12,8 @@ import { formatearSinCeros } from "../../util/numeros";
 import { useVolver } from "../../ui/volver";
 import { ETIQUETA_UNIDAD } from "./Insumos";
 
-// Detalle de una labor y su anulación (RF-13, RN-35; docs/prototipos/actividad.dc.html). Por ahora sale de la lista
-// de los últimos 30 días: el detalle de una actividad más vieja llega con la API de Historial.
+// Detalle de una labor y su anulación (RF-13, RN-35), de cualquier
+// fecha. El dueño abre también una anulada, con quién, cuándo y por qué (RF-38).
 
 const EQUIPO: Record<Equipo, string> = { mosquito: "Mosquito", dron: "Dron", avion: "Avión" };
 
@@ -25,31 +26,33 @@ interface Anulacion {
 }
 
 export function DetalleLabor() {
-  const { id } = useParams();
-  const consulta = useLabores();
-  // Una vez anulada, la labor ya no viene en la lista: se sigue mostrando lo que se vio, marcado como anulada.
+  const { id = "" } = useParams();
+  const consulta = useLabor(id);
+  // Al encargado el backend ya no le da una labor anulada: se sigue mostrando lo que se vio, marcado como anulada.
   const [anulacion, setAnulacion] = useState<Anulacion | null>(null);
   const [pidiendo, setPidiendo] = useState(false);
   const volver = useVolver({ a: "/historial", texto: "Historial" });
 
-  // Lo último que se vio de la labor: mientras se anula, la lista se vuelve a pedir y ya no la trae.
+  // Lo último que se vio de la labor: mientras se anula, se vuelve a pedir y puede no venir.
   const vista = useRef<Labor | null>(null);
-  const enLista = consulta.data?.labores.find((l) => l.id === id);
-  if (enLista) vista.current = enLista;
-  const labor = anulacion?.labor ?? enLista ?? (pidiendo ? vista.current : null);
+  const noExiste = consulta.error instanceof ErrorApi && consulta.error.estado === 404;
+  const traida = noExiste ? null : consulta.data?.labor ?? null;
+  if (traida) vista.current = traida;
+  const labor = anulacion?.labor ?? traida ?? (pidiendo ? vista.current : null);
+  const registrada = consulta.data?.anulacion ?? null;
   if (!labor) {
     return (
       <>
         <Encabezado titulo="Labor" volver={volver} />
-        {consulta.isPending ? <Cargando /> : falloSinDatos(consulta) ? (
+        {consulta.isPending ? <Cargando /> : !noExiste && falloSinDatos(consulta) ? (
           <Aviso tipo="error">
             {consulta.error.message}{" "}
             <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
           </Aviso>
         ) : (
           <section className="hoja">
-            <p style={{ marginTop: 0 }}>No encontramos esa labor entre las de los últimos 30 días.</p>
-            <Link className="boton" to="/labores" state={{ de: volver }} style={{ display: "inline-flex", alignItems: "center" }}>Ver las labores</Link>
+            <p style={{ marginTop: 0 }}>No encontramos esa labor. Puede estar anulada.</p>
+            <Link className="boton" to="/historial?tipo=labor" state={{ de: volver }} style={{ display: "inline-flex", alignItems: "center" }}>Ver las labores</Link>
           </section>
         )}
       </>
@@ -59,9 +62,9 @@ export function DetalleLabor() {
   return (
     <>
       <Encabezado titulo={labor.tipo.nombre} detalle={fechaLarga(labor.fecha)} volver={volver} />
-      {anulacion && <AnuladaAviso anulacion={anulacion} />}
+      {(anulacion || registrada) && <AnuladaAviso anulacion={anulacion} registrada={registrada} />}
       <Datos labor={labor} />
-      {labor.puede_anular && !anulacion && (
+      {labor.puede_anular && !anulacion && !registrada && (
         <button type="button" className="boton boton--peligro" style={{ width: "100%", background: "var(--blanco)" }} onClick={() => setPidiendo(true)}>
           Anular labor
         </button>
@@ -74,17 +77,21 @@ export function DetalleLabor() {
   );
 }
 
-function AnuladaAviso({ anulacion }: { anulacion: Anulacion }) {
+/** `anulacion` es la que se acaba de hacer desde acá; `registrada`, la que guardó el sistema (solo le llega al dueño). */
+function AnuladaAviso({ anulacion, registrada }: { anulacion: Anulacion | null; registrada: AnulacionCarga | null }) {
   const yo = useYo();
-  if (anulacion.yaEstaba) return <Aviso tipo="atencion">Esta labor ya estaba anulada.</Aviso>;
+  // Quién anuló y por qué: lo ve el dueño (RF-38).
+  const datos = yo.data?.rol !== "dueno" ? null
+    : registrada ? { quien: registrada.anulada_por.nombre ?? "Otra persona", cuando: registrada.anulada_en, motivo: registrada.motivo, origen: registrada.origen }
+    : anulacion && !anulacion.yaEstaba ? { quien: yo.data.usuario.nombre, cuando: anulacion.cuando, motivo: anulacion.motivo, origen: "panel" } : null;
   return (
     <Aviso tipo="atencion">
-      Anulada. El stock y el costo se revirtieron.
-      {/* Quién anuló y por qué: lo ve el dueño (RF-38). */}
-      {yo.data?.rol === "dueno" && (
+      {anulacion?.yaEstaba ? "Esta labor ya estaba anulada." : "Anulada. El stock y el costo se revirtieron."}
+      {datos && (
         <dl className="datos" style={{ marginTop: "0.5rem" }}>
-          <dt>Anuló</dt><dd>{yo.data.usuario.nombre}, {momento(anulacion.cuando).toLowerCase()}</dd>
-          <dt>Motivo</dt><dd>{anulacion.motivo ?? "Sin motivo"}</dd>
+          <dt>Anuló</dt><dd>{datos.quien}, {momento(datos.cuando).toLowerCase()}</dd>
+          {(datos.origen === "bot" || datos.origen === "panel") && <><dt>Desde</dt><dd>{datos.origen === "bot" ? "WhatsApp" : "El panel"}</dd></>}
+          <dt>Motivo</dt><dd>{datos.motivo ?? "Sin motivo"}</dd>
         </dl>
       )}
     </Aviso>

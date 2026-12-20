@@ -26,13 +26,13 @@ Va bien si el productor carga sin pensar en la herramienta y confía en los núm
 ## Positioning
 
 - **Se carga hablando por WhatsApp**, sin aprender una app: el bot propone la carga, la persona dice "Sí" y queda guardada.
-- **Los costos salen solos:** los valores de referencia (servicio de cada labor, pago de temporales, precio de los productos) se cargan una vez y se usan en cada carga. Quien quiere más precisión dice el valor real en esa carga.
+- **Los costos salen solos:** los valores de referencia (servicio de cada labor y precio de los productos) se cargan una vez y se usan en cada carga. Quien quiere más precisión dice el valor real en esa carga.
 - **Confianza:** nada se borra. Se anula, se revierte el efecto en stock y costos, y queda registrado quién cargó qué, cuándo, por dónde (bot o panel) y qué se corrigió.
 
 ## Operating Context
 
 - El dueño revisa en el panel lo que se cargó durante el día o la semana, sobre todo por WhatsApp.
-- Moneda: todo se guarda en dólares, con el monto original en pesos y el tipo de cambio usado. El pago de temporales va en pesos.
+- Moneda: todo se guarda en dólares, con el monto original en pesos y el tipo de cambio usado.
 - Fechas de Argentina. La fecha de una carga es la del trabajo, no la de cuándo se cargó.
 - Ciclos por lote y campañas (grano y año agrícola, de mayo a abril; por ejemplo, Soja 2026/27).
 - Piloto con hasta 5 productores, desde la siembra de soja de diciembre de 2026. Un establecimiento por usuario.
@@ -45,8 +45,8 @@ Va bien si el productor carga sin pensar en la herramienta y confía en los núm
 - Toda carga pasa por una revisión con los mismos avisos que el bot antes de guardarse. Una carga es completa o no se guarda, y nunca se duplica.
 - El stock es la suma de movimientos y puede quedar negativo: se permite, se avisa y se marca para revisar (RN-32).
 - Es una PWA instalable, pensada primero para el celular. No funciona sin conexión (el bot ya requiere internet).
-- **Terminología:** campo, lote, ha limpias y ha de monte, ciclo, campaña, labor, insumo, producto, valor de referencia, precio de referencia, temporales, anular, encargado, dueño, establecimiento.
-- **Sin decidir:** la organización de la navegación (en revisión desde el 14/12/2026), la pantalla de alta del dueño con los términos y condiciones (postergada en el piloto) y el plazo de retención de los audios (propuesto en 30 días).
+- **Terminología:** campo, lote, ha limpias y ha de monte, ciclo, campaña, labor, insumo, producto, valor de referencia, precio de referencia, anular, encargado, dueño, establecimiento.
+- **Sin decidir:** el plazo de retención de los audios (propuesto en 30 días; hoy no se borran solos y los términos lo dicen).
 
 ## Brand Commitments
 
@@ -56,7 +56,6 @@ Va bien si el productor carga sin pensar en la herramienta y confía en los núm
 
 ## Evidence on Hand
 
-- Prototipos del rediseño del panel en `docs/prototipos/` (4/12/2026).
 - Datos de prueba en la API simulada del panel (`frontend/src/api/simulada/`), con un establecimiento inventado ("La Esperanza").
 - No hay testimonios, métricas de uso ni capturas de clientes reales: no se inventan.
 

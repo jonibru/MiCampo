@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
+import { CLAVE_HISTORIAL } from "./historial";
 import type { Combustible, DatosCombustible, ListaCombustible, RevisionCombustible } from "./tipos";
 
 // Combustible (RF-45): compras de gasoil como costo del establecimiento. Contrato: docs/api-panel.md, "Combustible".
@@ -30,7 +31,7 @@ export function useCargarCombustible() {
     mutationFn: ({ datos, clave }: { datos: DatosCombustible; clave: string }) =>
       api.pedir<Combustible>("POST", "/api/combustible", datos, undefined, { clave }),
     // También si falla: un corte puede llegar después de que el backend guardó, y la lista tiene que mostrarlo.
-    onSettled: () => consultas.invalidateQueries({ queryKey: [CLAVE] }),
+    onSettled: () => Promise.all([CLAVE, CLAVE_HISTORIAL].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
   });
 }
 
@@ -41,6 +42,6 @@ export function useAnularCombustible() {
     mutationFn: ({ id, motivo }: { id: string; motivo: string | null }) =>
       api.pedir<void>("POST", `/api/combustible/${encodeURIComponent(id)}/anular`, { motivo }),
     // También si falla: un 404 puede ser que otra persona (o el bot) ya la anuló.
-    onSettled: () => consultas.invalidateQueries({ queryKey: [CLAVE] }),
+    onSettled: () => Promise.all([CLAVE, CLAVE_HISTORIAL].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
   });
 }

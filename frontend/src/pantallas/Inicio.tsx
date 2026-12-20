@@ -7,6 +7,7 @@ import { useLluvias } from "../api/lluvias";
 import { useProductos } from "../api/productos";
 import { puedeVerCostos, useCambiarEstablecimiento, useYo } from "../sesion";
 import { ErrorApi } from "../api/cliente";
+import { ActivarWhatsApp } from "../ui/ActivarWhatsApp";
 import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
 import { conStockNegativo, sinPrecio as esSinPrecio } from "./Productos";
 import { Icono } from "../ui/iconos";
@@ -16,7 +17,7 @@ import { fechaRelativa, limitesDelMes, mesDe, nombreMes, sumarMeses } from "../u
 import { formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { useHoy } from "./Lluvias";
 
-// Inicio (RF-43; docs/prototipos/prototipos-panel): el campo de un vistazo, con las ha por cultivo, lo que hay que
+// Inicio (RF-43): el campo de un vistazo, con las ha por cultivo, lo que hay que
 // revisar, la lluvia de los últimos meses y lo último cargado. Las barras salen con CSS, sin librerías.
 
 const MESES = 4;
@@ -41,6 +42,7 @@ export function Inicio() {
         <NombreEstablecimiento />{" "}
         <span className="inicio__hoy">HOY</span>
       </>} />
+      <ActivarWhatsApp />
       {sinConexion && (
         <Aviso tipo="error">
           No hay conexión. Revisá la señal y probá de nuevo.{" "}
@@ -67,7 +69,7 @@ export function Inicio() {
           ...(labores.data?.labores ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "labor" as const, titulo: l.tipo.nombre, detalle: `${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha` })),
           ...(lluvias.data?.lluvias ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "lluvia" as const, titulo: `Lluvia de ${formatearMm(l.mm)} mm`, detalle: l.creado_por.nombre ?? "otra persona" })),
         ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en)).slice(0, 3)} />
-        <Link className="inicio__ver" to="/labores" state={origen()}>Labores de los últimos 30 días <Icono nombre="seguir" tamano={20} /></Link>
+        <Link className="inicio__ver" to="/historial?tipo=labor" state={origen()}>Labores de los últimos 30 días <Icono nombre="seguir" tamano={20} /></Link>
       </Seccion>
     </>
   );
@@ -213,7 +215,7 @@ function ParaRevisar({ negativos, sinPrecio, incompletos }: { negativos: number;
   const cosas = [
     negativos && { texto: `${negativos} ${negativos === 1 ? "producto" : "productos"} con stock negativo`, a: "/productos?ver=negativos" },
     sinPrecio && { texto: `${sinPrecio} ${sinPrecio === 1 ? "producto" : "productos"} sin precio`, a: "/productos?ver=sin-precio" },
-    incompletos && { texto: `${incompletos} ${incompletos === 1 ? "labor" : "labores"} con costo incompleto`, a: "/labores?ver=costo-incompleto" },
+    incompletos && { texto: `${incompletos} ${incompletos === 1 ? "labor" : "labores"} con costo incompleto`, a: "/historial?ver=costo-incompleto" },
   ].filter((c): c is { texto: string; a: string } => !!c);
   const origen = useOrigen();
   const [abierto, setAbierto] = useState(false);

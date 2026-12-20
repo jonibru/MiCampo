@@ -4,10 +4,10 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 ## Estructura
 
-- `micampo/operaciones/`: las operaciones del sistema (hoy, lluvias). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
-- `micampo/bot/`: el bot. `whatsapp.py` es el adaptador de canal (firma del webhook, mensajes y respuestas); `modelo.py` es la interfaz del modelo de lenguaje y de la transcripción, y `modelo_claude.py` la implementación con Claude Haiku 5.5; `prompts.py` son los prompts y esquemas fijos (si cambiás uno, subí `VERSION_PROMPT`); `cargas/` tiene un módulo por tipo de carga; `worker.py` es el flujo fijo.
+- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
+- `micampo/bot/`: el bot. `whatsapp.py` es el adaptador de canal (firma del webhook, mensajes y respuestas); `modelo.py` es la interfaz del modelo de lenguaje y de la transcripción, y `modelo_claude.py` la implementación con Claude Sonnet 5.5 (se puede volver a Haiku con `MICAMPO_MODELO`); `prompts.py` son los prompts y esquemas fijos (si cambiás uno, subí `VERSION_PROMPT`); `cargas/` tiene un módulo por tipo de carga; `worker.py` es el flujo fijo.
 - `micampo/api.py`: webhook de WhatsApp, API del panel, `/salud` y el worker en el mismo servicio.
-- `micampo/panel/`: API del panel (`/api/...`). El contrato lo escribe la sesión del panel en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.
+- `micampo/panel/`: API del panel (`/api/...`). El contrato está en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.
   Las cargas del panel respetan el encabezado `Idempotency-Key` (`idempotencia.py`, tabla `clave_idempotencia`): si el panel reintenta con la misma clave dentro de las 72 horas, recibe la misma respuesta y no se carga dos veces. El worker borra las claves vencidas.
 - `tests/db/`: tests de la base. `tests/operaciones/`, `tests/bot/`, `tests/api/`: tests contra la misma base descartable. `tests/unit/`: tests sin base.
 
@@ -20,11 +20,11 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que el bot toma más de 30 minutos después de enviado (por ejemplo, un reintento de Meta con el servicio dormido) no se procesa ni se contesta: queda como `rechazado` con el motivo (decisión del 8/12/2026). Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 
-Por ahora el bot carga por texto lluvias, labores, compras de gasoil y compras de insumos (`micampo/bot/cargas/`), y responde cuánto llovió en un período (`micampo/bot/consultas.py`: el modelo elige la consulta y el período de una lista fija; las fechas y el total los calcula el sistema). Los audios se guardan (ver "Audios del bot") pero todavía no se transcriben: el bot contesta que por ahora no los escucha.
+El bot carga, por texto o audio, lluvias, labores, compras de gasoil y compras de insumos (`micampo/bot/cargas/`), y responde consultas de lluvias, stock, gasoil, historial, gasto y listas (`micampo/bot/consulta*.py`): el modelo elige la consulta y sus parámetros de un conjunto fijo; los números los calcula el sistema. Qué entiende, en detalle, está en `docs/guia-bot.md`.
 
 - **Labores** (`cargas/labor.py`): usan `preparar_labor` y `revisar_labor`, las mismas del panel. Antes del Sí la labor se carga en un punto de guardado y se deshace, así la confirmación muestra lo que va a quedar (insumos con dosis y total, ciclo, costo para quien lo ve) y los avisos. Lo que la base rechaza vuelve como pregunta: ha de más, ciclo cerrado (solo el dueño lo reabre) y siembra con otro cultivo abierto ("¿terminaste de cosechar?": con el Sí se cierra el lote en la fecha de la siembra, en la misma transacción).
 - **Lote, cultivo y productos** se dicen por nombre y se buscan con reglas fijas, solo en el establecimiento (los productos, también en el catálogo, con `app.buscar_productos`). Si hay varios posibles, va una lista numerada y se responde con el número (RB-26). Un producto del catálogo se agrega al cargar (RB-19); uno que no está en ningún lado se crea en la misma carga, sin precio, pendiente para el dueño (RB-28), salvo que haya uno con las mismas consonantes («randap», Roundup; `buscar_por_consonantes`): ahí primero se pregunta si es ese. La categoría y la unidad salen de lo dicho o se preguntan, y una semilla toma el cultivo de la siembra y el peso por bolsa típico de ese cultivo en el catálogo, sin preguntarlo (decisión del 6/12/2026).
-- **Compras de insumos** (`cargas/compra.py`, RF-04, RF-05, HU-13): `preparar_compra`, `revisar_compra` y `cargar_compra` (`operaciones/compras.py`), las mismas que va a usar el panel. Suman stock y fijan el **precio de referencia** (decisión del 13/12/2026, `docs/decisiones-13-12.md`): con precio, el de referencia pasa a ser ese y la confirmación lo avisa («pasa de US$ 4 a US$ 4,5»); sin precio, se valúa al de referencia y la confirmación dice cuál, para corregirlo antes del Sí. El precio es opcional y no se pregunta. El cambio manual se hace desde el panel (`POST /api/productos/{id}/precio`). Va por unidad o total, en dólares salvo que se digan pesos (tipo de cambio actual, RN-16). Los productos se resuelven como en las labores (`cargas/productos.py`, RB-19, RB-26, RB-28); una semilla nueva pregunta el cultivo si no se dijo. Un precio 5 veces fuera del de referencia se avisa antes del Sí (RB-29); al encargado sin costos, sin la referencia. Los repuestos todavía no se compran por el bot.
+- **Compras de insumos** (`cargas/compra.py`, RF-04, RF-05, HU-13): `preparar_compra`, `revisar_compra` y `cargar_compra` (`operaciones/compras.py`), las mismas del panel. Suman stock y fijan el **precio de referencia** (decisión del 13/12/2026, `docs/decisiones-para-el-google-doc.md`): con precio, el de referencia pasa a ser ese y la confirmación lo avisa («pasa de US$ 4 a US$ 4,5»); sin precio, se valúa al de referencia y la confirmación dice cuál, para corregirlo antes del Sí. El precio es opcional y no se pregunta. El cambio manual se hace desde el panel (`POST /api/productos/{id}/precio`). Va por unidad o total, en dólares salvo que se digan pesos (tipo de cambio actual, RN-16). Los productos se resuelven como en las labores (`cargas/productos.py`, RB-19, RB-26, RB-28); una semilla nueva pregunta el cultivo si no se dijo. Un precio 5 veces fuera del de referencia se avisa antes del Sí (RB-29); al encargado sin costos, sin la referencia. Los repuestos todavía no se compran por el bot.
 - **Gasoil** (`cargas/combustible.py`): `preparar_combustible` y `cargar_combustible`, en pesos salvo que se diga dólares.
 - **Permisos (RB-18):** a quien no ve costos no se le muestra nada calculado (costo de la labor, total en US$, precios de la lista). Los importes que la persona dijo (costo de un servicio, precio del gasoil) se le repiten igual, para que pueda corregir uno mal entendido (decisión del 6/12/2026).
 - Lo que se contesta a una pregunta puntual (un número, una fecha, "sí", el número de una lista, "todo" para las ha de todo el lote) lo toma el sistema sin pasar por el modelo.
@@ -116,7 +116,7 @@ Test real opcional: `ELEVENLABS_API_KEY=... ELEVENLABS_AUDIO_PRUEBA=ruta/a/un/au
 
 ## Correr el servicio
 
-Con las variables de `.env` (ver `Config` en `micampo/config.py`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y `ANTHROPIC_API_KEY`. Opcionales: `WHATSAPP_API_VERSION` (por defecto `v23.0`) y `BOT_WORKER=0` para levantar la API sin el worker.
+Con las variables de `.env` (ver `Config` en `micampo/config.py`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y `ANTHROPIC_API_KEY`. Para crear cuentas: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO` (ver "Crear cuentas"). Opcionales: `WHATSAPP_API_VERSION` (por defecto `v23.0`) y `BOT_WORKER=0` para levantar la API sin el worker.
 
 Para el panel: `SUPABASE_URL` (la del proyecto; con ella se verifican los tokens contra su JWKS), `SUPABASE_JWT_SECRET` solo si el proyecto todavía firma los tokens con el secreto compartido (HS256), y `PANEL_ORIGENES` con las direcciones del panel separadas por coma (por ejemplo `https://panel.micampo.app`), para que el navegador pueda llamar a la API. Sin `SUPABASE_URL` ni `SUPABASE_JWT_SECRET`, todo pedido a `/api` responde 401.
 
@@ -152,6 +152,10 @@ Cada merge a `main` vuelve a desplegar solo. `render.yaml` tiene que declarar to
 
 **Plan free:** el servicio se duerme tras unos 15 minutos sin pedidos y tarda alrededor de un minuto en despertar. El primer mensaje después de un rato puede tardar más en responderse: Meta reintenta el webhook y la cola no repite un mismo mensaje (RB-02), así que no se pierde ni se duplica. Mientras duerme, el worker tampoco corre (vencimientos de preguntas, mensajes trabados): se ponen al día al despertar. En producción va a Fly.io con el mismo Dockerfile.
 
+## Métricas del bot
+
+`herramientas/metricas_bot.py` resume cómo anda el bot (uso, respuestas y costo). Ver las opciones al principio del archivo.
+
 ## Comparar servicios de transcripción
 
 `herramientas/comparar_transcripcion.py` manda los mismos audios reales a ElevenLabs Scribe v3 y a OpenAI gpt-transcribe, y mide cuál se equivoca menos (RB-04). No es parte del servicio: no se despliega ni toca la base.
@@ -185,6 +189,46 @@ pytest
 Por defecto usa el Supabase local (`postgresql://postgres:postgres@127.0.0.1:54322/postgres`). Para otra base, definí `TEST_ADMIN_URL`.
 
 Si agregás una tabla y no la protegés con `app.proteger_tabla(...)`, `tests/db/test_contrato.py` falla.
+
+## Crear cuentas (RF-23, RNF-19)
+
+La persona crea su cuenta y su establecimiento en el panel (Entrar → Crear cuenta) con un código de invitación. Decisiones en `docs/decisiones-para-el-google-doc.md`.
+
+**Preparar el entorno, una vez:**
+
+1. Aplicar la migración `20261218170000_crear_cuenta.sql`.
+2. En Supabase, **Authentication → Sign In / Providers**: apagar **Allow new users to sign up**. Si queda prendido, cualquiera puede crear una cuenta de acceso sin código (no vería datos de nadie, pero ocuparía el email). Esto no afecta a las cuentas que crea el backend.
+3. En Supabase, **Settings → API Keys**: crear una clave secreta nueva (`sb_secret_…`) solo para esto, por ejemplo `alta_cuentas`.
+4. En Render: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+` y código de país). Sin la clave el servicio arranca igual y no deja crear cuentas.
+
+**La clave secreta saltea todas las reglas de acceso.** Va solo en la variable de Render: nunca en el panel, en el repo, en un chat ni en los logs. La usa solo `micampo/cuentas_auth.py`, para crear la cuenta de acceso y para borrarla si el alta falla. Si se filtra, se borra en Supabase y se crea otra: las claves de los demás servicios no cambian.
+
+**Dar de alta a una persona:**
+
+1. Generar el código. Se muestra una sola vez; en la base queda su hash:
+
+```bash
+python -m micampo.invitacion --para "Juan Pérez"            # vence en 7 días
+python -m micampo.invitacion --para "Juan Pérez" --dias 2
+```
+
+   Escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local). La última línea dice en qué base quedó.
+2. **Con el número de prueba de Meta, agregar su teléfono a mano:** en Meta for Developers, la app → WhatsApp → Configuración de la API (API Setup) → campo "Para" ("To") → administrar la lista de teléfonos. A la persona le llega un código por WhatsApp y hay que cargarlo ahí. Sin este paso el bot recibe su mensaje pero la respuesta no le llega. **La lista admite 5 teléfonos**; para más hace falta el número propio (anexo del diseño).
+3. Mandarle la dirección del panel y el código.
+4. Ya adentro, Inicio le muestra un código de 6 números para mandarle al bot desde su WhatsApp. Hasta que lo haga, para el bot es un número desconocido: no toma cargas, no baja audios y no llama al modelo.
+
+**Arreglos a mano** (editor SQL de Supabase, como administrador):
+
+```sql
+-- Anular un código que no se usó
+update public.invitacion set vence_en = now() where para = 'Juan Pérez' and usada_en is null;
+
+-- Corregir un teléfono mal escrito, antes de activarlo (después, la persona pide un código nuevo en Inicio)
+update public.usuario set telefono_whatsapp = '+5493735401122'
+where email = 'juan@ejemplo.com' and telefono_por_verificar;
+```
+
+**Si algo se corta en el medio** no queda nada a medias: el código se gasta en la misma transacción que crea el usuario, y se confirma recién cuando existe la cuenta de acceso. Si el servidor se apaga justo entre las dos, puede quedar una cuenta de acceso suelta, sin datos; se borra sola cuando la persona reintenta.
 
 ## Catálogo base de productos
 
@@ -272,7 +316,7 @@ with conn.transaction():
     # ... la operación completa, en esta misma transacción ...
 ```
 
-Antes de tener contexto (el bot recibe un mensaje) se usan `app.identificar_usuario(telefono)` y `app.membresias_de(usuario)`. Para altas: `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
+Antes de tener contexto (el bot recibe un mensaje) se usan `app.identificar_usuario(telefono)` y `app.membresias_de(usuario)`. Para altas: desde el panel, `app.abrir_alta` y `app.vincular_alta` (ver "Crear cuentas"); por SQL, `app.crear_usuario`, `app.crear_establecimiento` y `app.invitar_encargado`.
 
 ## Rol del backend en la nube
 
