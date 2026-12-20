@@ -29,7 +29,7 @@ from micampo.operaciones.comun import texto
 log = logging.getLogger(__name__)
 
 # La versión del texto de frontend/src/terminos.ts. Si cambia el texto, cambian las dos (lo controla un test).
-TERMINOS_VERSION = "2026-12-18"
+TERMINOS_VERSION = "2026-12-19"
 # Sin 0/O, 1/I/L ni U/V: se dictan y se copian a mano.
 ALFABETO = "23456789ABCDEFGHJKMNPQRSTWXYZ"
 LARGO_CODIGO = 12

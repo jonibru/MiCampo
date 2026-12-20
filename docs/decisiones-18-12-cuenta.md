@@ -1,6 +1,6 @@
 # Crear cuenta con código de invitación: para pasar al documento de diseño
 
-Pedido y decidido el 18/12/2026 para el piloto 1. Este archivo deja constancia hasta que se registre en el Google Doc "MiC - Documento de Diseño", que es el que manda. El texto de cada punto está listo para pegar. **El texto de los términos falta aprobarlo** (está al final).
+Pedido y decidido el 18/12/2026 para el piloto 1. Este archivo deja constancia hasta que se registre en el Google Doc "MiC - Documento de Diseño", que es el que manda. El texto de cada punto está listo para pegar. El texto de los términos, aprobado el 19/12/2026, está al final.
 
 **Decisión:**
 
@@ -46,7 +46,7 @@ Pedido y decidido el 18/12/2026 para el piloto 1. Este archivo deja constancia h
 | 18 Dic 2026 | Los términos se aceptan al crear la cuenta, con un texto corto junto al botón y sin casilla; se guarda quién, cuándo y qué versión (RF-23, RNF-04) | Menos pasos, y queda registro de qué texto aceptó cada persona |
 | 18 Dic 2026 | El backend usa una clave secreta de Supabase propia, solo para crear la cuenta de acceso en el alta (RNF-16) | Permite cerrar el registro público de Supabase; los datos siguen pasando por RLS |
 
-## Texto de los términos (versión 2026-12-18, falta aprobarlo)
+## Texto de los términos (versión 2026-12-19, aprobado el 19/12/2026)
 
 Al lado del botón: *Al crear la cuenta aceptás los términos y que guardemos tus audios.* **Leer**
 
@@ -56,7 +56,7 @@ Al lado del botón: *Al crear la cuenta aceptás los términos y que guardemos t
 >
 > **Para qué.** Para cargar tus datos, responderte y corregir errores. No los vendemos ni los usamos para publicidad.
 >
-> **Quién los ve.** Vos, las personas de tu establecimiento y el equipo de Mi Campo cuando hace falta revisar o corregir algo. Para funcionar usamos servicios de otras empresas (WhatsApp, alojamiento, transcripción e inteligencia artificial), algunos fuera del país.
+> **Quién los ve.** Vos, las personas de tu establecimiento y el equipo de Mi Campo cuando hace falta revisar o corregir algo. Para funcionar usamos servicios de otras empresas.
 >
 > **Cuánto tiempo.** Mientras dure la prueba. No se borran solos.
 >

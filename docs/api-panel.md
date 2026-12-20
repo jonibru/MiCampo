@@ -104,7 +104,7 @@ Crea la cuenta de acceso, el usuario y su establecimiento con un código de invi
   "telefono": "3735 401122",
   "email": "juana@ejemplo.com",
   "clave": "…",
-  "terminos_version": "2026-12-18"
+  "terminos_version": "2026-12-19"
 }
 ```
 

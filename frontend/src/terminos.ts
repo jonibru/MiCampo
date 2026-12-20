@@ -3,7 +3,7 @@
  * también la versión, acá y en backend/micampo/operaciones/cuenta.py: con cada cuenta se guarda qué versión aceptó.
  * Dicen solo lo que el sistema hace hoy: los audios no se borran solos (decisión del 18/12/2026).
  */
-export const TERMINOS_VERSION = "2026-12-18";
+export const TERMINOS_VERSION = "2026-12-19";
 
 export const TERMINOS: { titulo: string; texto: string }[] = [
   {
@@ -20,7 +20,7 @@ export const TERMINOS: { titulo: string; texto: string }[] = [
   },
   {
     titulo: "Quién los ve",
-    texto: "Vos, las personas de tu establecimiento y el equipo de Mi Campo cuando hace falta revisar o corregir algo. Para funcionar usamos servicios de otras empresas (WhatsApp, alojamiento, transcripción e inteligencia artificial), algunos fuera del país.",
+    texto: "Vos, las personas de tu establecimiento y el equipo de Mi Campo cuando hace falta revisar o corregir algo. Para funcionar usamos servicios de otras empresas.",
   },
   {
     titulo: "Cuánto tiempo",

@@ -173,7 +173,7 @@ Sin tarea todavía: "olvidé mi contraseña" y vincular el usuario de la nube co
 
 Hecho en `backend/crear-cuenta`: la persona crea su cuenta y su establecimiento en el panel y activa su WhatsApp mandándole un código al bot. Decisiones y texto para el Google Doc en `docs/decisiones-18-12-cuenta.md`; puesta en marcha y alta de una persona en `backend/README.md`, "Crear cuentas". Falta:
 
-- [ ] **Aprobar el texto de los términos.** El PR no se mergea antes.
+- [x] **Texto de los términos:** aprobado el 19/12.
 - [ ] Aplicar en la nube la migración `20261218170000_crear_cuenta.sql`, antes de desplegar.
 - [ ] Supabase: cerrar el registro público (al 18/12 está abierto) y crear la clave secreta para el alta.
 - [ ] Render: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO`.
