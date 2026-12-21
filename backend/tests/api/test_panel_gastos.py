@@ -136,10 +136,10 @@ def test_aislamiento(cliente, admin, est):
 def test_cada_labor_trae_su_costo_por_ha_y_lo_que_falta(cliente, est):
     [ciclo] = cliente.get(f"/api/lotes/{est['lote']}/gasto", headers=est["h_dueno"]).json()["ciclos"]
     assert [(r["nombre"], r["total_ha_usd"]) for r in ciclo["por_labor"]] == [
-        ("Pulverización con mosquito", "12.38"), ("Siembra", "9.52"), ("Disco", "0.00")]
+        ("Pulverización con mosquito", "12.38"), ("Siembra", "9.52"), ("Disco desencontrado", "0.00")]
     [pendiente] = ciclo["pendientes"]
     assert (pendiente["fecha"], pendiente["tipo_labor"], pendiente["lote"]["nombre"], pendiente["falta"]) == (
-        "2026-11-25", "Disco", "Lote 1", ["el valor de referencia de Disco"])
+        "2026-11-25", "Disco desencontrado", "Lote 1", ["el valor de referencia de Disco desencontrado"])
 
 
 def test_gasto_del_establecimiento(cliente, est):

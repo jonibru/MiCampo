@@ -17,6 +17,17 @@ export function useBuscarProductos(texto: string) {
   });
 }
 
+/** Todos los insumos para elegir sin escribir: los del establecimiento y los del catálogo que todavía no tiene. */
+export function useProductosParaElegir(pedir: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["productos", "para-elegir"],
+    queryFn: () => api.pedir<{ productos: ResultadoProducto[] }>("GET", "/api/productos/para-elegir"),
+    enabled: pedir,
+    staleTime: FRESCURA.configuracion,
+  });
+}
+
 export function useCrearProducto() {
   const api = useApi();
   const consultas = useQueryClient();

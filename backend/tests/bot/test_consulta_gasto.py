@@ -54,12 +54,12 @@ GASTO_LOTE1 = (
     "Gasto en el Lote 1, Soja 2026/27 (en curso): US$ 2.300 (US$ 21,9/ha en 105 ha).\n"
     "- Pulverización con mosquito: US$ 1.300 (US$ 12,38/ha)\n"
     "- Siembra: US$ 1.000 (US$ 9,52/ha)\n"
-    "- Disco: US$ 0 (con el costo incompleto)\n"
+    "- Disco desencontrado: US$ 0 (con el costo incompleto)\n"
     "Insumos US$ 800 y servicios US$ 1.500.\n"
     "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n"
-    "- Disco del 25/11/2026: falta el valor de referencia de Disco.\n"
+    "- Disco desencontrado del 25/11/2026: falta el valor de referencia de Disco desencontrado.\n"
     "Aparte, el desmonte de 5 ha del 10/5/2026: US$ 500, gasto del establecimiento (no suma al lote).")
-DISCO = "- Disco del 25/11/2026 en el Lote 1: falta el valor de referencia de Disco."
+DISCO = "- Disco desencontrado del 25/11/2026 en el Lote 1: falta el valor de referencia de Disco desencontrado."
 
 
 def labor(conn, lote, tipo, fecha, ha, **kw):
@@ -184,7 +184,7 @@ def test_gasto_de_la_campana_de_soja(worker, canal, enviar, est):
         "Por labor:\n"
         "- Siembra: US$ 1.500 (US$ 9,68/ha)\n"
         "- Pulverización con mosquito: US$ 1.300 (US$ 8,39/ha)\n"
-        "- Disco: US$ 0 (con el costo incompleto)\n"
+        "- Disco desencontrado: US$ 0 (con el costo incompleto)\n"
         "Insumos US$ 800 y servicios US$ 2.000.\n"
         "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n" + DISCO)
 
@@ -307,9 +307,9 @@ def test_gasto_de_un_lote_en_un_periodo(worker, canal, enviar, est, modelo):
         "Gasto en el Lote 1 en noviembre de 2026 (del 1/11 al 30/11): US$ 2.300 (US$ 21,9/ha en 105 ha).\n"
         "- Pulverización con mosquito: US$ 1.300 (US$ 12,38/ha)\n"
         "- Siembra: US$ 1.000 (US$ 9,52/ha)\n"
-        "- Disco: US$ 0 (con el costo incompleto)\n"
+        "- Disco desencontrado: US$ 0 (con el costo incompleto)\n"
         "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n"
-        "- Disco del 25/11/2026: falta el valor de referencia de Disco.")
+        "- Disco desencontrado del 25/11/2026: falta el valor de referencia de Disco desencontrado.")
 
 
 def test_gasto_del_establecimiento_en_un_periodo(worker, canal, enviar, est, modelo):
@@ -328,7 +328,7 @@ def test_comparar_el_lote_con_la_campana_anterior(worker, canal, enviar, est, mo
         "Por labor, por ha:\n"
         "- Pulverización con mosquito: US$ 12,38 contra US$ 0\n"
         "- Siembra: US$ 9,52 contra US$ 8\n"
-        "- Disco: US$ 0 contra US$ 0")
+        "- Disco desencontrado: US$ 0 contra US$ 0")
 
 
 def test_comparar_una_campana_de_un_grano_con_otra(worker, canal, enviar, est, modelo):

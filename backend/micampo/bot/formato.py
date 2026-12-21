@@ -4,6 +4,9 @@ lean más fácil.
 Se aplica en el canal de WhatsApp, al mandar: el bot arma siempre el texto liso (es el que queda en evento_bot y el
 que miran los tests), y acá se le agrega el formato con reglas fijas. Como mucho dos emojis por mensaje: uno al
 principio (✅ en lo que se cargó, o el del tema) y ⚠️ en el primer «Ojo:».
+
+También separa con un renglón en blanco las partes del mensaje (pedido del 20/12/2026): el título, las listas, los
+avisos y la pregunta. Varias cargas juntas ya vienen separadas entre sí, y cada una va compacta.
 """
 import re
 
@@ -40,6 +43,21 @@ _NUMERADO = re.compile(r"^(\d{1,2})\. ")
 _PREGUNTA = re.compile(r"^(¿[^?]*\?)")
 
 
+_ITEM = re.compile(r"^(?:- |\d{1,2}\. )")
+
+
+def _va_separada(antes: str, linea: str, *, segunda: bool, ultima: bool) -> bool:
+    """Si entre dos renglones seguidos va uno en blanco."""
+    if not antes or not linea:
+        return False
+    rotulo = _ROTULO.match(antes)
+    return (bool(_ITEM.match(antes)) != bool(_ITEM.match(linea))                        # antes y después de una lista
+            or (segunda and (antes.startswith("✏️") or bool(rotulo and rotulo.group(1) in _CARGAS)))      # el título
+            or (rotulo is not None and not _ROTULO.match(linea))                        # del ciclo y el costo a los avisos
+            or (linea.startswith("Ojo:") and not antes.startswith("Ojo:"))
+            or (ultima and linea.startswith("¿")))                                      # la pregunta del final
+
+
 def _por_parrafos(texto: str) -> str:
     """Varias cargas juntas (17/12/2026): cada párrafo «1. Lluvia: …» lleva su número en negrita y el formato de su
     carga; el título y la pregunta del final, en negrita."""
@@ -47,7 +65,7 @@ def _por_parrafos(texto: str) -> str:
     for i, p in enumerate(parrafos):
         numero = _NUMERADO.match(p)
         if numero:
-            parrafos[i] = f"*{numero.group(1)}.* " + formatear(p[numero.end():])
+            parrafos[i] = f"*{numero.group(1)}.* " + _formatear(p[numero.end():], separar=False)
         elif p.startswith("¿"):          # la pregunta y las respuestas posibles, en negrita
             parrafos[i] = re.sub(r"(?<= )(Sí|Cancelar)(?= )", r"*\1*", _PREGUNTA.sub(r"*\1*", p, count=1))
         elif p.endswith(":") and "\n" not in p:
@@ -57,15 +75,21 @@ def _por_parrafos(texto: str) -> str:
 
 def formatear(texto: str) -> str:
     """El texto con formato de WhatsApp. Lo que ya tiene formato (negritas o un emoji nuestro) va como está."""
+    return _formatear(texto, separar=True)
+
+
+def _formatear(texto: str, *, separar: bool) -> str:
     saludo = _SALUDO.match(texto or "")
     if saludo:                                   # "Hola María 👋" va como está; el resto se formatea solo
-        return saludo.group(0) + formatear(texto[saludo.end():])
+        return saludo.group(0) + _formatear(texto[saludo.end():], separar=separar)
     if not texto or "*" in texto or texto.startswith(_EMOJIS):
         return texto
     if "\n\n" in texto and any(_NUMERADO.match(p) for p in texto.split("\n\n")):
         return _por_parrafos(texto)
     lineas = texto.split("\n")
     primero = lineas[0]
+    cortes = [separar and i > 0 and _va_separada(lineas[i - 1], linea, segunda=i == 1, ultima=i == len(lineas) - 1)
+              for i, linea in enumerate(lineas)]
     emoji = "✅" if primero.startswith("Listo") else _tema(primero)
     ojo = False
     for i, linea in enumerate(lineas):
@@ -80,4 +104,4 @@ def formatear(texto: str) -> str:
         lineas[0] = _HASTA_DOS_PUNTOS.sub(r"*\1:*", lineas[0], count=1)    # el título de una consulta
     if emoji:
         lineas[0] = f"{emoji} {lineas[0]}"
-    return "\n".join(lineas)
+    return "\n".join(("\n" if corte else "") + linea for corte, linea in zip(cortes, lineas, strict=True))

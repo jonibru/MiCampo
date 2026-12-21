@@ -76,7 +76,7 @@ describe("bordes del formulario (panel)", () => {
 
   it("fecha borrada: pide la fecha y no guarda", async () => {
     const { usuario } = await abrirFormulario();
-    await llenar(usuario, "La Loma · Lote 2", "Disco");
+    await llenar(usuario, "La Loma · Lote 2", "Disco desencontrado");
     await usuario.click(screen.getByRole("button", { name: "Otro día" }));
     fireEvent.change(screen.getByLabelText("Fecha de la labor"), { target: { value: "" } });
     await guardar(usuario);

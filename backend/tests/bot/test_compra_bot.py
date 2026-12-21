@@ -362,7 +362,7 @@ def test_hu03_deshacer_una_compra_le_saca_el_stock(worker, canal, admin, enviar,
     conversar(worker, canal, enviar, tel, GLIFO, "Sí")
     assert stock_y_promedio(admin, est["glifo"])[0] == 200
     pregunta = conversar(worker, canal, enviar, tel, "deshacer")
-    assert pregunta.texto.startswith("Tu última carga fue:\nCompra")
+    assert pregunta.texto.startswith("Tu última carga fue:\n\nCompra")
     assert pregunta.texto.endswith("¿La anulo?")
     assert pregunta.opciones == ["Sí", "Cancelar"]
     conversar(worker, canal, enviar, tel, "Sí")

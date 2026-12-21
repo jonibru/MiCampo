@@ -239,3 +239,53 @@ Al lado del botón: *Al crear la cuenta aceptás los términos y que guardemos t
 El sistema no borra audios: no hay ninguna tarea que lo haga y el bot no tiene permiso. Por eso el texto no promete un plazo. El borrado a pedido lo hace el equipo a mano, con acceso de administrador; **falta armar y probar ese procedimiento** antes de que alguien lo pida.
 
 Para cambiar el texto: `frontend/src/terminos.ts`, y la versión ahí y en `backend/micampo/operaciones/cuenta.py` (un test controla que coincidan).
+
+## 21/12 · Labores nuevas, resiembra y avisos de stock
+
+### Qué cambia
+
+- **Un solo disco:** el "disco" es el desencontrado. En el panel y en el bot se llama "Disco desencontrado".
+- **Labores nuevas:** rolo desterronador y pulverización selectiva. La selectiva se hace con mosquito y tiene su propio precio por ha, un poco más alto.
+- **Resiembra:** es la misma carga que una siembra, con una marca. Se nombra "Resiembra" en el bot y en el panel, va al mismo ciclo y cuesta lo mismo por ha que la siembra. Suele ser de una parte del lote, así que las hectáreas se preguntan en vez de asumir todo el lote.
+- **Stock negativo:** se sigue permitiendo y queda marcado para revisar, pero el aviso va solo en el panel, no en los mensajes de WhatsApp.
+- **Elegir un producto sin escribir:** el panel suma una lista desplegable por categoría, cerrada hasta que la persona la abre.
+
+### Texto nuevo para el Google Doc
+
+#### RN-11 (Labores), se agrega al final
+
+> La pulverización selectiva se hace con mosquito y tiene su propio precio de referencia por ha.
+
+#### RF-08 (Labores), se agrega al final
+
+> La resiembra se carga como una siembra marcada: mismo ciclo y mismo precio por ha. Si no se dicen las hectáreas, se preguntan.
+
+#### RN-32 (Stock): el aviso
+
+> El stock puede quedar negativo: se permite, se avisa en el panel y se marca para revisar. El bot no lo avisa al cargar.
+
+#### Modelo de datos
+
+> `labor.resiembra` (sí o no, solo en la siembra). `tipo_labor` suma `pulverizacion_selectiva` y `rolo_desterronador`; `disco` pasa a llamarse "Disco desencontrado".
+
+#### Registro de decisiones, filas nuevas
+
+| 21 Dic 2026 | La resiembra es una siembra marcada, no una labor aparte (RF-08) | Mismas reglas y precio; se distingue de una siembra repetida por error |
+|---|---|---|
+| 21 Dic 2026 | El stock negativo se avisa solo en el panel (RN-32) | Los mensajes del bot quedaban largos y confusos |
+
+---
+
+## 21/12 · Excepción única: costos de 9 labores de La Victoria
+
+**No cambia ninguna regla.** RN-10 (los costos cargados quedan fijos) y RNF-16 (sin SQL directo) siguen vigentes.
+
+- Los valores de referencia de La Victoria estaban mal y se corrigieron el 20/12 a las 16:42. Con confirmación expresa, el 21/12 se recalculó por SQL, en producción, el servicio de las 9 labores vigentes que habían quedado con los valores viejos.
+- **Siembra** (20 → 25 US$/ha): Este, Lote 3, Lote 4 y Lote 5. **Pulverización con mosquito** (4 → 3 US$/ha): Este, Lote 2, Lote 3, Lote 4 y Lote 5.
+- El servicio de esas labores pasó de US$ 11.948 a US$ 13.761 (+1.813). No cambiaron los insumos, el stock, las labores anuladas ni las demás.
+- En la auditoría está el valor anterior y el nuevo de cada una, con origen "sistema" y sin usuario, porque en producción no hay ningún usuario marcado como administrador.
+
+#### Registro de decisiones, fila nueva
+
+| 21 Dic 2026 | Se recalculó por única vez el servicio de 9 labores de La Victoria, cargadas con valores de referencia equivocados (excepción a RN-10 y RNF-16) | Anular y volver a cargar movía stock y ciclos, con más riesgo de error |
+|---|---|---|

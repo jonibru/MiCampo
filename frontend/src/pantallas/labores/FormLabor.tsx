@@ -3,7 +3,7 @@ import { useCampos, useConfiguracion } from "../../api/campos";
 import { ErrorApi, nuevaClave } from "../../api/cliente";
 import { useCargarLabor, useCerrarLote, useRevisarLabor } from "../../api/labores";
 import type {
-  CostoRealCarga, DatosLabor, Equipo, InsumoCarga, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor, UnidadInsumo,
+  CostoRealCarga, DatosLabor, InsumoCarga, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor, UnidadInsumo,
 } from "../../api/tipos";
 import { surcoDe } from "../../ui/surco";
 import { Aviso, useIrAlError, useUnaVez } from "../../ui/comunes";
@@ -30,8 +30,10 @@ interface InsumoForm {
 // Campos del backend que el formulario muestra junto a su dato (los de insumos van en cada insumo).
 const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "distancia_surcos_cm", "descripcion", "ha", "costo_real.importe"]);
 
-const EQUIPOS: { valor: Equipo; texto: string }[] = [
-  { valor: "mosquito", texto: "Mosquito" }, { valor: "dron", texto: "Dron" }, { valor: "avion", texto: "Avión" },
+/** Cómo se pulverizó: el final del código del tipo de labor. La selectiva va con mosquito, con su propio precio. */
+type Pulverizacion = "mosquito" | "selectiva" | "dron" | "avion";
+const EQUIPOS: { valor: Pulverizacion; texto: string }[] = [
+  { valor: "mosquito", texto: "Mosquito" }, { valor: "selectiva", texto: "Selectiva" }, { valor: "dron", texto: "Dron" }, { valor: "avion", texto: "Avión" },
 ];
 
 /** Distancias entre surcos más comunes, en cm (pedido del 17/12/2026). Cualquier otra se escribe. */
@@ -62,8 +64,8 @@ export function FormLabor({ alGuardar }: Props) {
   const fecha = fechaElegida ?? hoyAr;
   const ayer = sumarDias(hoyAr, -1);
   const [otroDia, setOtroDia] = useState(false);
-  const [grupo, setGrupo] = useState(""); // código del tipo; "pulverizacion" agrupa los tres equipos
-  const [equipo, setEquipo] = useState<Equipo>("mosquito");
+  const [grupo, setGrupo] = useState(""); // código del tipo; "pulverizacion" agrupa los equipos y "resiembra" es una siembra marcada
+  const [equipo, setEquipo] = useState<Pulverizacion>("mosquito");
   const [haEscrita, setHaEscrita] = useState<string | null>(null);
   const [cultivoElegido, setCultivoElegido] = useState("");
   const [distancia, setDistancia] = useState<string>(""); // una de DISTANCIAS, "otra" (se escribe) o "" (no se dice)
@@ -88,7 +90,8 @@ export function FormLabor({ alGuardar }: Props) {
   const lote = lotes.find((x) => x.lote.id === loteId)?.lote;
   const tipos = config.data?.tipos_labor ?? [];
   const esPulverizacion = grupo === "pulverizacion";
-  const codigo = esPulverizacion ? `pulverizacion_${equipo}` : grupo;
+  const esResiembra = grupo === "resiembra";
+  const codigo = esPulverizacion ? `pulverizacion_${equipo}` : esResiembra ? "siembra" : grupo;
   const tipo = tipos.find((t) => t.codigo === codigo);
   const esSiembra = codigo === "siembra";
   // La carpida manual y "otra" se costean con lo que cuesta, sin "contraté el servicio" (17/12/2026): la carpida, si no
@@ -97,12 +100,15 @@ export function FormLabor({ alGuardar }: Props) {
   const sinContratar = costoDicho || codigo === "carpida";
 
   const haDefecto = lote ? formatearSinCeros(lote.ciclo?.ha_limpias ?? lote.ha_limpias) : "";
-  const ha = haEscrita ?? haDefecto;
+  // Una resiembra suele ser de una parte del lote: las ha se escriben, no se proponen todas.
+  const ha = haEscrita ?? (esResiembra ? "" : haDefecto);
   const semilla = insumos.find((i) => i.producto.categoria === "semilla")?.producto;
   const cultivoId = esSiembra ? cultivoElegido || semilla?.cultivo?.id || "" : "";
 
   // "Pulverización" es una sola opción; el equipo se elige aparte (RN-11).
   const opcionesTipo = tipos.filter((t) => !t.equipo).map((t) => ({ valor: t.codigo, texto: t.nombre }));
+  const siembra = opcionesTipo.findIndex((o) => o.valor === "siembra");
+  if (siembra >= 0) opcionesTipo.splice(siembra + 1, 0, { valor: "resiembra", texto: "Resiembra" });
   const antesDe = opcionesTipo.findIndex((o) => o.valor === "fertilizacion");
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
@@ -154,7 +160,7 @@ export function FormLabor({ alGuardar }: Props) {
     if (Object.keys(e).length) return { errores: e };
     return {
       datos: {
-        lote_id: loteId, fecha, tipo: codigo, ha: haN, cultivo_id: esSiembra ? cultivoId : null, distancia_surcos_cm: surcos,
+        lote_id: loteId, fecha, tipo: codigo, ha: haN, cultivo_id: esSiembra ? cultivoId : null, distancia_surcos_cm: surcos, resiembra: esResiembra,
         descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !sinContratar && contratado, costo_real: costoReal, insumos: lista,
       },
     };

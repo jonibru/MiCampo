@@ -77,7 +77,7 @@ describe("datos guardados en el celular", () => {
     abrir("dueno");
     await waitFor(() => expect(localStorage.getItem(CLAVE_DUENO)).toBeNull());
     // Mientras lluvias no responde, no hay nada viejo a la vista.
-    expect(await screen.findByText("Cargando…")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Cargando…")).toBeInTheDocument()); // el de la sesión se cambia por el de lluvias
     expect(screen.queryByText(/Total del mes/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Datos del/)).not.toBeInTheDocument();
     soltar();

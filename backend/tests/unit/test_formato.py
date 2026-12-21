@@ -23,11 +23,11 @@ def emojis(texto: str) -> int:
 
 def test_la_confirmacion_de_una_carga():
     assert formatear(CONFIRMACION) == (
-        "🚜 *Labor:* Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
-        "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+        "🚜 *Labor:* Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n\n"
+        "- Glifosato 48%: 2 l/ha (100 l en total).\n\n"
         "*Ciclo:* en preparación, sin cultivo.\n"
-        "*Costo:* US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
-        "⚠️ *Ojo:* el stock de Glifosato 48% queda en -100 l.\n"
+        "*Costo:* US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n\n"
+        "⚠️ *Ojo:* el stock de Glifosato 48% queda en -100 l.\n\n"
         "*¿La cargo?*")
 
 
@@ -38,16 +38,16 @@ def test_lo_cargado():
 
 @pytest.mark.parametrize("texto, esperado", [
     ("Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027): US$ 3.900.\n- Soja: US$ 2.800",
-     "💰 *Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027):* US$ 3.900.\n- Soja: US$ 2.800"),
+     "💰 *Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027):* US$ 3.900.\n\n- Soja: US$ 2.800"),
     ("Lotes en preparación: 2, 147 ha.\n- Lote frente (Campo Casa): en preparación, 77 ha",
-     "📋 *Lotes en preparación:* 2, 147 ha.\n- Lote frente (Campo Casa): en preparación, 77 ha"),
+     "📋 *Lotes en preparación:* 2, 147 ha.\n\n- Lote frente (Campo Casa): en preparación, 77 ha"),
     ("Pulverización con mosquito del 3/12/2026 en el Lote frente (Campo Casa): la cargó Encargado desde el panel, "
      "el 3/12 a las 10:30.",
      "👤 *Pulverización con mosquito del 3/12/2026 en el Lote frente (Campo Casa):* la cargó Encargado desde el "
      "panel, el 3/12 a las 10:30."),
-    ("Tus productos: 2.\n- Glifosato: -140 l", "📦 *Tus productos:* 2.\n- Glifosato: -140 l"),
+    ("Tus productos: 2.\n- Glifosato: -140 l", "📦 *Tus productos:* 2.\n\n- Glifosato: -140 l"),
     ("En el establecimiento esta semana (del 30/11 al 3/12):\n- 2/12/2026, Lote 3 (La Loma): Pulverización",
-     "📋 *En el establecimiento esta semana (del 30/11 al 3/12):*\n- 2/12/2026, Lote 3 (La Loma): Pulverización"),
+     "📋 *En el establecimiento esta semana (del 30/11 al 3/12):*\n\n- 2/12/2026, Lote 3 (La Loma): Pulverización"),
 ])
 def test_el_titulo_de_una_consulta_lleva_su_emoji_y_va_en_negrita(texto, esperado):
     assert formatear(texto) == esperado
@@ -116,9 +116,9 @@ def test_varias_cargas_juntas_cada_una_con_su_formato():
         "*¿Las cargo?* *Sí* carga las 2. Si alguna está mal, decime cuál. *Cancelar* no carga ninguna.")
 
 
-def test_una_lista_numerada_comun_no_cambia():
-    texto = "«glifosato»: ¿cuál?\n1. Glifosato 66%\n2. Glifosato 69%"
-    assert formatear(texto) == texto
+def test_una_lista_numerada_comun_solo_se_separa_de_la_pregunta():
+    assert formatear("«glifosato»: ¿cuál?\n1. Glifosato 66%\n2. Glifosato 69%") == \
+        "«glifosato»: ¿cuál?\n\n1. Glifosato 66%\n2. Glifosato 69%"
 
 
 def test_un_texto_largo_con_botones_no_se_corta(monkeypatch):

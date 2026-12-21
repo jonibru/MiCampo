@@ -295,7 +295,7 @@ describe("gasto de campaña, establecimiento y período", () => {
     const c = (await pedir("GET", "/api/lotes/lo-1/gasto")).cuerpo.ciclos[0];
     expect(c.por_labor[0]).toMatchObject({ tipo_labor: "pulverizacion_mosquito", total_usd: "2700.00", total_ha_usd: "22.50" });
     expect(c.por_labor[1]).toMatchObject({ tipo_labor: "disco", total_usd: "0", total_ha_usd: "0.00", incompletas: 1 });
-    expect(c.pendientes).toEqual([expect.objectContaining({ labor_id: "la-2", tipo_labor: "Disco", lote: { id: "lo-1", nombre: "Lote 1" }, falta: ["el valor de referencia de Disco"] })]);
+    expect(c.pendientes).toEqual([expect.objectContaining({ labor_id: "la-2", tipo_labor: "Disco desencontrado", lote: { id: "lo-1", nombre: "Lote 1" }, falta: ["el valor de referencia de Disco desencontrado"] })]);
   });
 
   it("campaña: todos los ciclos de un grano en el año, con el total y por labor", async () => {

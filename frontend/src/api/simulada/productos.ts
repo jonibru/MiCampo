@@ -104,6 +104,18 @@ export function handlersProductos(obtener: () => EstadoSim) {
       return HttpResponse.json({ resultados });
     }),
 
+    // Los insumos para elegir de la lista, por categoría y nombre, sin repetir lo del catálogo que ya está.
+    http.get("*/api/productos/para-elegir", ({ request }) => {
+      const estado = obtener();
+      const u = quienDe(estado, request);
+      if (u instanceof Response) return u;
+      const productos = [
+        ...estado.productos.map((p) => aResultado(estado, u, p, true)),
+        ...estado.catalogo.filter((c) => !estado.productos.some((p) => p.catalogo_id === c.id)).map((c) => aResultado(estado, u, c, false)),
+      ].sort((a, b) => a.categoria.localeCompare(b.categoria) || a.nombre.localeCompare(b.nombre, "es"));
+      return HttpResponse.json({ productos });
+    }),
+
     http.post("*/api/productos", async ({ request }) => {
       const estado = obtener();
       const u = quienDe(estado, request);

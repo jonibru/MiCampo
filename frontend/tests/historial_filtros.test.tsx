@@ -67,7 +67,7 @@ describe("elegir filtros", () => {
       await usuario.selectOptions(dialogo().getByLabelText("Lote"), "lo-1");
       await usuario.selectOptions(await dialogo().findByRole("option", { name: "Pedro Gómez" }).then(() => dialogo().getByLabelText("Quién cargó")), "u-encargado");
     });
-    await waitFor(async () => expect(await nombres()).toEqual(["Disco en Lote 1, 60 ha"]));
+    await waitFor(async () => expect(await nombres()).toEqual(["Disco desencontrado en Lote 1, 60 ha"]));
     expect(Object.fromEntries(vistos.at(-1)!)).toEqual({ tipo: "labor", lote: "lo-1", persona: "u-encargado", desde: "2026-11-03", hasta: "2026-12-03" });
     const pastillas = within(screen.getByRole("list", { name: "Filtros elegidos" })).getAllByRole("button").map((b) => b.textContent);
     expect(pastillas).toEqual(["Labor", "La Loma · Lote 1", "Pedro Gómez"]);
@@ -87,7 +87,7 @@ describe("elegir filtros", () => {
       await usuario.type(dialogo().getByLabelText("Hasta (vacío: hoy)"), "2026-12-01");
     });
     await waitFor(() => expect([vistos.at(-1)!.get("desde"), vistos.at(-1)!.get("hasta")]).toEqual(["2026-11-20", "2026-12-01"]));
-    await waitFor(async () => expect(await nombres()).toEqual(["Disco en Lote 1, 60 ha", "Lluvia de 12,5 mm"]));
+    await waitFor(async () => expect(await nombres()).toEqual(["Disco desencontrado en Lote 1, 60 ha", "Lluvia de 12,5 mm"]));
   });
 
   it("fechas al revés o sin desde: lo dice y no cierra", async () => {
@@ -126,7 +126,7 @@ describe("los filtros se mantienen", () => {
     await screen.findByRole("button", { name: "Anular labor" });
     await usuario.click(within(screen.getByRole("banner")).getByRole("link", { name: "Historial" }));
     expect(await screen.findByRole("button", { name: "Sacar el filtro Pedro Gómez" })).toBeInTheDocument();
-    expect(await nombres()).toEqual(["Disco en Lote 1, 60 ha"]);
+    expect(await nombres()).toEqual(["Disco desencontrado en Lote 1, 60 ha"]);
   });
 
   it("lo que no vale en la dirección se ignora", async () => {

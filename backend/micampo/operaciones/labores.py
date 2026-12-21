@@ -56,6 +56,7 @@ class DatosLabor:
     costo_declarado: Decimal | None = None
     insumos: list[Insumo] = field(default_factory=list)
     distancia_surcos_cm: Decimal | None = None   # opcional, solo en la siembra; no cambia costos ni stock
+    resiembra: bool = False                      # una siembra que se nombra "Resiembra" (21/12/2026)
 
 
 def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, unidad: str | None, dosis_ha=None,
@@ -78,7 +79,8 @@ def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, 
 def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, fecha: date | None, ha,
                    contratado: bool = False, cultivo_id: UUID | None = None, descripcion: str | None = None,
                    moneda: str = "USD", precio_ha_declarado=None, costo_declarado=None,
-                   insumos: list[Insumo] | None = None, distancia_surcos_cm=None) -> DatosLabor:
+                   insumos: list[Insumo] | None = None, distancia_surcos_cm=None,
+                   resiembra: bool = False) -> DatosLabor:
     """Revisa la forma de los datos. Las reglas de negocio (ciclo, ha limpias, equipo, semillas, costeo) las aplica
     la base al cargar; acá solo se adelantan las que dependen nada más que del pedido, con un mensaje claro."""
     if lote_id is None:
@@ -94,6 +96,8 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
     if tipo_labor != "siembra" and cultivo_id is not None:
         raise ErrorValidacion("El cultivo se indica solo en la siembra.", "cultivo_id")
     distancia = _distancia_surcos(distancia_surcos_cm, tipo_labor)
+    if resiembra and tipo_labor != "siembra":
+        raise ErrorValidacion("La resiembra se indica solo en la siembra.", "resiembra")
     if moneda not in MONEDAS:
         raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
     precio = numero_opcional(precio_ha_declarado, "costo_real.importe", "el importe", cero=True, maximo=NUMERO_MAXIMO)
@@ -102,7 +106,7 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
         raise ErrorValidacion("El costo va por ha o total, no los dos.", "costo_real.por")
     return DatosLabor(lote_id, tipo_labor, fecha, ha, bool(contratado), cultivo_id,
                       texto_opcional(descripcion, "descripcion"), moneda, precio, costo, list(insumos or []),
-                      distancia)
+                      distancia, bool(resiembra))
 
 
 def _distancia_surcos(valor, tipo_labor: str) -> Decimal | None:
@@ -130,11 +134,11 @@ def cargar_labor(conn: psycopg.Connection, datos: DatosLabor) -> UUID:
         with errores_de_la_base(no_existe="El cultivo no existe."):
             labor_id = conn.execute(
                 "insert into labor (establecimiento_id, lote_id, tipo_labor_id, fecha, ha, contratado, cultivo_id, "
-                "descripcion, moneda, precio_ha_declarado, costo_declarado, distancia_surcos_cm) values "
-                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+                "descripcion, moneda, precio_ha_declarado, costo_declarado, distancia_surcos_cm, resiembra) values "
+                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
                 (datos.lote_id, tipo[0], datos.fecha, datos.ha, datos.contratado, datos.cultivo_id,
                  datos.descripcion, datos.moneda, datos.precio_ha_declarado, datos.costo_declarado,
-                 datos.distancia_surcos_cm)).fetchone()[0]
+                 datos.distancia_surcos_cm, datos.resiembra)).fetchone()[0]
     except ErrorValidacion as e:
         if str(e).startswith("No hay tipo de cambio cargado"):  # solo antes de la primera descarga
             raise ErrorValidacion("Todavía no hay tipo de cambio cargado.", "costo_real.moneda") from None
@@ -217,7 +221,7 @@ class Labor:
     ciclo_ha_limpias: Decimal
     ciclo_nuevo: bool                            # la labor abrió un ciclo nuevo (en esta transacción)
     tipo_labor: str
-    tipo_labor_nombre: str
+    tipo_labor_nombre: str                       # "Resiembra" en una siembra marcada así
     equipo: str | None
     costeo: str                                  # 'por_ha' o 'costo_dicho'
     ha: Decimal
@@ -237,16 +241,19 @@ class Labor:
     costos: Costos | None                        # None si el rol no ve costos (RB-18)
     costo_real: CostoReal | None                 # None si no se dijo o si el rol no ve costos
     distancia_surcos_cm: Decimal | None          # solo en la siembra, si se dijo
+    resiembra: bool
 
 
 _CON_ANULADAS = """
     l.id, l.fecha, l.lote_id, lo.nombre, ca.nombre, l.ciclo_id, app.nombre_ciclo(l.ciclo_id), ci.estado,
-    ci.ha_limpias, ci.creado_en = now(), t.codigo, t.nombre, t.equipo, t.costeo, l.ha, l.contratado,
+    ci.ha_limpias, ci.creado_en = now(), t.codigo,
+    case when l.resiembra then 'Resiembra' else t.nombre end, t.equipo, t.costeo, l.ha, l.contratado,
     l.personal_propio, l.cultivo_id, cu.nombre, l.descripcion, l.costo_incompleto, l.origen, l.creado_por,
     case when l.origen = 'administrador' then 'Administrador' else u.nombre end, l.creado_en,
     (app.es_dueno() or l.creado_por = app.usuario_id()) and ci.estado <> 'cerrado',
     l.precio_servicio_ha_usd, l.costo_servicio_usd, l.costo_insumos_usd, l.costo_total_usd, l.costo_total_ha_usd,
-    l.precio_ha_declarado, l.costo_declarado, l.moneda, l.tipo_cambio, l.distancia_surcos_cm
+    l.precio_ha_declarado, l.costo_declarado, l.moneda, l.tipo_cambio, l.distancia_surcos_cm,
+    l.resiembra
   from labor l
   join tipo_labor t on t.id = l.tipo_labor_id
   join lote lo on lo.id = l.lote_id
@@ -286,7 +293,7 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
             real = CostoReal(precio_ha if precio_ha is not None else costo_dicho,
                              "ha" if precio_ha is not None else "total", moneda, tc)
         c = Costos(*f[26:31], f[20]) if costos else None
-        labores.append(Labor(*f[:26], insumos[f[0]], temporales.get(f[0]), c, real, f[35]))
+        labores.append(Labor(*f[:26], insumos[f[0]], temporales.get(f[0]), c, real, f[35], f[36]))
     return labores
 
 
@@ -312,6 +319,12 @@ def listar_labores(conn: psycopg.Connection, desde: date, hasta: date, lote_id: 
 
 # Avisos que no frenan la carga ---------------------------------------------------------------------------------
 
+def avisos_stock(labor: Labor) -> list[str]:
+    """El stock que queda negativo (RN-32). Aparte: el panel los muestra y el bot no (pedido del 20/12/2026)."""
+    return [f"Ojo: el stock de {i.producto} queda en {_numero(i.stock_despues)} {_unidad(i.unidad_producto)}."
+            for i in labor.insumos if i.stock_despues < 0]
+
+
 def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
     """Avisos de una labor ya cargada (en la transacción). Sin importes: los ve también quien no ve costos.
 
@@ -319,11 +332,7 @@ def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
     - Dosis por ha a más de 5 veces del promedio de lo usado antes con ese producto (RB-29; decisión del 4/12/2026).
     - Costo incompleto (RN-10, RN-17): insumo sin precio, sin valor de referencia o sin costo dicho.
     """
-    avisos = []
-    for i in labor.insumos:
-        if i.stock_despues < 0:
-            avisos.append(f"Ojo: el stock de {i.producto} queda en {_numero(i.stock_despues)} "
-                          f"{_unidad(i.unidad_producto)}.")
+    avisos = avisos_stock(labor)
     for nombre, unidad, dosis, promedio in conn.execute(
             """select app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad,
                       i.cantidad_producto / l.ha,
@@ -344,7 +353,8 @@ def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
                                   (labor.id,)).fetchone()[0]
     if servicio_vacio:
         if labor.costeo == "por_ha":
-            avisos.append(f"No hay precio de referencia para {labor.tipo_labor_nombre}: la labor queda con costo "
+            nombre = "Siembra" if labor.resiembra else labor.tipo_labor_nombre      # lleva el precio de la siembra
+            avisos.append(f"No hay precio de referencia para {nombre}: la labor queda con costo "
                           "incompleto hasta que se cargue.")
         else:
             avisos.append("La labor queda con costo incompleto: falta el costo de lo que se hizo.")
