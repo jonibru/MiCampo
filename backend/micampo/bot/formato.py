@@ -12,7 +12,7 @@ import re
 
 # Rótulos al principio de un renglón que van en negrita.
 _ROTULOS = ("Labor", "Lluvia", "Compra", "Gasoil", "Desmonte", "Ciclo", "Costo", "Contratada", "Temporales",
-            "Qué se hizo", "Precio", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
+            "Qué se hizo", "Notas", "Precio", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
             "Por ha")
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"):(?=\s|$)")
 
@@ -66,6 +66,8 @@ def _por_parrafos(texto: str) -> str:
         numero = _NUMERADO.match(p)
         if numero:
             parrafos[i] = f"*{numero.group(1)}.* " + _formatear(p[numero.end():], separar=False)
+        elif i and p.startswith("Labor:"):       # una labor en varios lotes: un bloque con su propia lista
+            parrafos[i] = _formatear(p, separar=False)
         elif p.startswith("¿"):          # la pregunta y las respuestas posibles, en negrita
             parrafos[i] = re.sub(r"(?<= )(Sí|Cancelar)(?= )", r"*\1*", _PREGUNTA.sub(r"*\1*", p, count=1))
         elif p.endswith(":") and "\n" not in p:
@@ -84,7 +86,8 @@ def _formatear(texto: str, *, separar: bool) -> str:
         return saludo.group(0) + _formatear(texto[saludo.end():], separar=separar)
     if not texto or "*" in texto or texto.startswith(_EMOJIS):
         return texto
-    if "\n\n" in texto and any(_NUMERADO.match(p) for p in texto.split("\n\n")):
+    if any(_NUMERADO.match(p) or (i and p.startswith("Labor:")) for i, p in enumerate(texto.split("\n\n"))) \
+            and "\n\n" in texto:
         return _por_parrafos(texto)
     lineas = texto.split("\n")
     primero = lineas[0]

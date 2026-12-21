@@ -327,7 +327,8 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
         insumos=insumos,
         distancia_surcos_cm=numero_texto(d.get("distancia_surcos_cm"), "distancia_surcos_cm",
                                          "la distancia entre surcos"),
-        resiembra=booleano(d.get("resiembra"), "resiembra"))
+        resiembra=booleano(d.get("resiembra"), "resiembra"),
+        notas=texto_o_nada(d.get("notas"), "notas", "las notas"))
 
 
 # Respuestas -------------------------------------------------------------------------------------------------------
@@ -406,6 +407,7 @@ def _labor(l: op_labores.Labor) -> dict:
         "ha": str(l.ha),
         "distancia_surcos_cm": _texto(l.distancia_surcos_cm),
         "resiembra": l.resiembra,
+        "notas": l.notas,
         "cultivo": {"id": str(l.cultivo_id), "nombre": l.cultivo} if l.cultivo_id else None,
         "descripcion": l.descripcion,
         "contratado": l.contratado,
@@ -455,6 +457,7 @@ def _revision(r: op_labores.Revision, pedido: dict) -> dict:
         "ha": str(l.ha),
         "distancia_surcos_cm": _texto(l.distancia_surcos_cm),
         "resiembra": l.resiembra,
+        "notas": l.notas,
         "descripcion": l.descripcion,
         "personal_propio": l.personal_propio,
         "temporales": _temporales(l),

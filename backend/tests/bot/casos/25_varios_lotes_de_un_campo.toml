@@ -1,0 +1,14 @@
+nombre = "«Lote 1 y 2 de Sánchez» son dos lotes del mismo campo, con las notas de la siembra"
+origen = "Pedido del 21/12/2026 (frase armada, no es de una conversación real)"
+causa = "clasificador"
+
+[[turnos]]
+persona = "Ayer sembré soja en el lote 1 y 2 de Sánchez, a 52 centímetros, 11 semillas por metro."
+contiene = ["en 2 lotes, 120 ha en total", "Lote 1 (Campo Sanchez)", "Lote 2 (Campo Sanchez)", "a 52 cm entre surcos, 11 semillas por metro"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué las 2"]
+
+[resultado]
+cargadas = { labor = 2 }

@@ -28,7 +28,7 @@ interface InsumoForm {
 }
 
 // Campos del backend que el formulario muestra junto a su dato (los de insumos van en cada insumo).
-const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "distancia_surcos_cm", "descripcion", "ha", "costo_real.importe"]);
+const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "distancia_surcos_cm", "notas", "descripcion", "ha", "costo_real.importe"]);
 
 /** Cómo se pulverizó: el final del código del tipo de labor. La selectiva va con mosquito, con su propio precio. */
 type Pulverizacion = "mosquito" | "selectiva" | "dron" | "avion";
@@ -70,6 +70,7 @@ export function FormLabor({ alGuardar }: Props) {
   const [cultivoElegido, setCultivoElegido] = useState("");
   const [distancia, setDistancia] = useState<string>(""); // una de DISTANCIAS, "otra" (se escribe) o "" (no se dice)
   const [distanciaEscrita, setDistanciaEscrita] = useState("");
+  const [notas, setNotas] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [contratado, setContratado] = useState(false);
   const [importe, setImporte] = useState("");
@@ -83,7 +84,7 @@ export function FormLabor({ alGuardar }: Props) {
   const [fallo, setFallo] = useState<{ firma: string; errores: Errores; caso: string | null } | null>(null);
   const [revision, setRevision] = useState<{ firma: string; datos: DatosLabor; r: RevisionLabor } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
-  useMarcarCarga("labor", !!(loteId || fechaElegida || grupo || haEscrita || cultivoElegido || distancia || descripcion || contratado
+  useMarcarCarga("labor", !!(loteId || fechaElegida || grupo || haEscrita || cultivoElegido || distancia || notas || descripcion || contratado
     || importe || insumos.length > 0));
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
@@ -112,7 +113,7 @@ export function FormLabor({ alGuardar }: Props) {
   const antesDe = opcionesTipo.findIndex((o) => o.valor === "fertilizacion");
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
-  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, distancia, distanciaEscrita, descripcion, contratado, importe, por, moneda, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
+  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, distancia, distanciaEscrita, notas, descripcion, contratado, importe, por, moneda, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
   useIrAlError(errores);
@@ -161,6 +162,7 @@ export function FormLabor({ alGuardar }: Props) {
     return {
       datos: {
         lote_id: loteId, fecha, tipo: codigo, ha: haN, cultivo_id: esSiembra ? cultivoId : null, distancia_surcos_cm: surcos, resiembra: esResiembra,
+        notas: esSiembra ? notas.trim() || null : null,
         descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !sinContratar && contratado, costo_real: costoReal, insumos: lista,
       },
     };
@@ -252,6 +254,7 @@ export function FormLabor({ alGuardar }: Props) {
         <h2>Revisá antes de guardar</h2>
         <p className="lista__principal" style={{ margin: 0 }}>{r.tipo.nombre}</p>
         <p style={{ marginTop: 0 }}>{r.lote.nombre}, {formatearSinCeros(r.ha)} ha{r.distancia_surcos_cm && ` a ${formatearSinCeros(r.distancia_surcos_cm)} cm`}, {fechaCorta(r.fecha)}</p>
+        {r.notas && <p className="suave">Notas: {r.notas}</p>}
         {r.insumos.length > 0 && (
           <ul className="lista" aria-label="Insumos de la labor">
             {r.insumos.map((i, n) => (
@@ -372,6 +375,15 @@ export function FormLabor({ alGuardar }: Props) {
             )}
             {errorDe("distancia_surcos_cm")}
           </fieldset>
+        )}
+
+        {esSiembra && (
+          <div className="campo">
+            <label htmlFor="labor-notas">Notas (opcional)</label>
+            <input id="labor-notas" value={notas} onChange={(e) => setNotas(e.target.value)} autoComplete="off" maxLength={500}
+              placeholder="Por ejemplo, 11 semillas por metro" aria-invalid={!!errores.notas} />
+            {errorDe("notas")}
+          </div>
         )}
 
         {codigo === "otra" && (

@@ -926,6 +926,32 @@ def test_distancia_entre_surcos_no_se_edita_despues(app, m):
         app.execute("update labor set distancia_surcos_cm = 38 where id = %s", (lab,))
 
 
+# Notas de la siembra (pedido del 21/12/2026) ------------------------------------------------------------------------
+
+def test_notas_de_la_siembra(app, m):
+    ctx(app, m["dueno"], m["est"])
+    lab = labor(app, m, "siembra", cultivo_id=cultivo(app, "Soja"), notas="11 semillas por metro")
+    assert uno(app, "select notas from labor where id = %s", lab) == "11 semillas por metro"
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        app.execute("update labor set notas = 'otra' where id = %s", (lab,))
+
+
+@pytest.mark.parametrize("notas, regla", [("", "labor_notas_visible"), (" \u200b\u00a0", "labor_notas_visible"),
+                                          ("x" * 501, "labor_notas_largo")])
+def test_notas_vacias_o_muy_largas_se_rechazan(app, m, notas, regla):
+    ctx(app, m["dueno"], m["est"])
+    with pytest.raises(psycopg.errors.CheckViolation) as e:
+        labor(app, m, "siembra", cultivo_id=cultivo(app, "Soja"), notas=notas)
+    assert e.value.diag.constraint_name == regla
+
+
+def test_notas_fuera_de_la_siembra_se_rechazan(app, m):
+    ctx(app, m["dueno"], m["est"])
+    with pytest.raises(psycopg.errors.CheckViolation) as e:
+        labor(app, m, "fertilizacion", notas="algo")
+    assert e.value.diag.constraint_name == "labor_notas_siembra"
+
+
 # Resiembra (pedido del 20/12/2026): una siembra con una marca -------------------------------------------------------
 
 def test_la_resiembra_es_una_siembra_marcada_y_va_al_mismo_ciclo(app, m):

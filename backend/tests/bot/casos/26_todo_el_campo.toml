@@ -1,0 +1,18 @@
+nombre = "«Todo el campo de Sanches»: una carga por lote, aunque el nombre esté escrito como suena"
+origen = "Conversación del 20/12/2026 (Zago): «se sembró soja en todos los lotes de Kuzmac»"
+causa = "clasificador"
+
+[[turnos]]
+persona = "Hoy sembramos todo el campo de Sanches con soja."
+contiene = ["en 3 lotes, 200 ha en total"]
+
+[[turnos]]
+persona = "la 2 no"
+contiene = ["en 2 lotes, 130 ha en total"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué las 2"]
+
+[resultado]
+cargadas = { labor = 2 }

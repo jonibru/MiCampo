@@ -34,7 +34,18 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 
 **Resiembra (desde el 21/12):** es una siembra con la marca "resiembra": mismo precio y mismo ciclo, y el bot la nombra así. Como suele ser de una parte del lote, si no se dicen las hectáreas las pregunta; "todo" es el lote entero.
 
-**Distancia entre surcos (solo en la siembra, opcional):** si se dice ("sembramos soja en el lote 3, a 52"), el bot la anota en cm y la muestra en la confirmación ("a 52 cm entre surcos"). Si no se dice, no la pregunta. Se corrige como cualquier dato ("era a 38") y se puede sacar ("sacá la distancia"). Va de 15 a 100 cm: si lo dicho está fuera de eso, pregunta; con "no sé", la siembra va sin el dato. En otra labor no se anota, y la confirmación lo avisa.
+**Varios lotes en un mensaje (desde el 21/12):** "ayer sembré soja en el lote 4 y 5 de Sánchez", "del 2 al 5", "todo el campo de Kusmac" o "todo Sánchez menos el 3". Arma una carga por lote y las muestra juntas, con las hectáreas de cada uno: "Sí" carga todas, "la 2 no" saca ese lote y "la 2 fueron 40 ha" corrige ese. Lo que falte (la dosis, la variedad) se pregunta una sola vez.
+- Si un lote no se encuentra, pregunta: no carga los demás en silencio.
+- Un total para todos ("270 bolsas entre los dos") no se reparte solo: pregunta si va parejo por hectárea.
+- Si cada lote lleva algo distinto ("40 ha en el 4 y 30 en el 5"), cada uno queda con lo suyo.
+
+**"Misma dosis que el lote 5" (desde el 21/12):** el sistema copia los productos y las dosis de la última labor de ese tipo en ese lote ("la misma que la anterior" es la última que cargó la persona) y dice de dónde los copió. Se puede cambiar algo ("pero con 3 litros de paraquat"). Si no la encuentra, pregunta. Una pulverización o fertilización sin productos siempre lo avisa antes de cargar.
+
+**Un campo con un solo lote:** alcanza con nombrar el campo ("lote Bambi").
+
+**Notas de la siembra (opcional):** la distancia entre surcos y las semillas por metro, si se dicen ("a 52, 11 semillas por metro"). Se ven en el renglón "Notas" y se pueden corregir o sacar. Si no se dicen, no se preguntan.
+
+**Distancia entre surcos (solo en la siembra, opcional):** si se dice ("sembramos soja en el lote 3, a 52"), el bot la anota en cm y la muestra en las notas de la confirmación ("a 52 cm entre surcos"). Si no se dice, no la pregunta. Se corrige como cualquier dato ("era a 38") y se puede sacar ("sacá la distancia"). Va de 15 a 100 cm: si lo dicho está fuera de eso, pregunta; con "no sé", la siembra va sin el dato. En otra labor no se anota, y la confirmación lo avisa.
 
 **Carpida a mano y "otra" (desde el 17/12):**
 - La carpida a mano se costea como las demás labores por ha: con el precio por ha de referencia de la carpida, vigente a la fecha de la labor, o con el costo que diga la persona ("nos salió 10 dólares la hectárea", "120 mil pesos en total"). No hace falta decir que fue contratada.

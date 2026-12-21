@@ -159,6 +159,7 @@ export interface LaborSim {
   ha: string;
   distancia_surcos_cm: string | null;
   resiembra?: boolean;
+  notas?: string | null;
   descripcion: string | null;
   contratado: boolean;
   /** Solo en labores de antes del 17/12/2026 (para leer): las nuevas no los llevan. */

@@ -1,0 +1,15 @@
+nombre = "«Resistente a glufosinato» describe la semilla, no es un producto usado"
+origen = "Conversación del 21/12/2026 08:03, La Victoria"
+causa = "extractor"
+
+[[turnos]]
+persona = "Se sembró soja, lote 2 de Sánchez, variedad 75i75, resistente a Glufosinato, a 52 centímetros de separación entre líneas, 50 kilogramos por hectárea."
+contiene = ["Siembra de Soja en Lote 2", "Soja DM 75i75", "50 kg/ha"]
+no_contiene = ["Glufosinato"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }

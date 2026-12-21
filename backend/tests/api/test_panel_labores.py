@@ -411,6 +411,24 @@ def siembra(cliente, est, **kw):
 
 
 @pytest.mark.parametrize("quien", ["h_dueno", "h_encargado"])
+def test_notas_de_la_siembra(cliente, est, quien):
+    cuerpo = siembra(cliente, est, notas=" 11 semillas por metro ")
+    assert ok(cliente.post("/api/labores/revisar", json=cuerpo, headers=est[quien]))["notas"] == "11 semillas por metro"
+    assert ok(cliente.post("/api/labores", json=cuerpo, headers=est[quien]), 201)["notas"] == "11 semillas por metro"
+    assert [l["notas"] for l in ok(cliente.get("/api/labores", headers=est[quien]))["labores"]] == ["11 semillas por metro"]
+    for vacias in ("", "  ", None):
+        assert ok(cliente.post("/api/labores/revisar", json=siembra(cliente, est, notas=vacias), headers=est[quien])
+                  )["notas"] is None
+
+
+def test_notas_invalidas(cliente, est):
+    for cuerpo, mensaje in ((labor(est, notas="algo"), "Las notas se indican solo en la siembra."),
+                            (siembra(cliente, est, notas="x" * 501), "Las notas pueden tener hasta 500 caracteres.")):
+        r = cliente.post("/api/labores", json=cuerpo, headers=est["h_dueno"])
+        assert (r.status_code, r.json()["mensaje"], r.json()["campo"]) == (422, mensaje, "notas")
+
+
+@pytest.mark.parametrize("quien", ["h_dueno", "h_encargado"])
 def test_surcos_se_revisa_se_guarda_y_se_lista(cliente, est, quien):
     cuerpo = siembra(cliente, est, distancia_surcos_cm="17.5")
     assert ok(cliente.post("/api/labores/revisar", json=cuerpo, headers=est[quien]))["distancia_surcos_cm"] == "17.5"
