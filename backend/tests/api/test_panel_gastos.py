@@ -148,9 +148,10 @@ def test_gasto_del_establecimiento(cliente, est):
         assert r.status_code == 200, r.text
         e = r.json()
         assert (e["nombre"], e["desde"], e["hasta"]) == ("2026/27", "2026-05-01", "2027-04-30")
-        assert (e["produccion_usd"], e["gasoil_usd"], e["desmontes_usd"], e["desmontes_ha"], e["total_usd"],
+        assert (e["produccion_usd"], e["desmontes_usd"], e["desmontes_ha"], e["total_usd"],
                 e["ha"], e["total_ha_usd"], e["incompletas"]) == (
-            "2300.00", "0", "500.00", "5.00", "2800.00", "105.00", "26.67", 1)
+            "2300.00", "500.00", "5.00", "2800.00", "105.00", "26.67", 1)
+        assert not any("gasoil" in k for k in e)
         assert [c["nombre"] for c in e["campanas"]] == ["Soja 2026/27"] and "ciclos" not in e["campanas"][0]
         assert e["en_preparacion"] == [] and len(e["pendientes"]) == 1
     r = cliente.get("/api/establecimiento/gasto", params={"campana": "2025"}, headers=est["h_dueno"])

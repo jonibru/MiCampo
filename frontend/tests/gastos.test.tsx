@@ -41,17 +41,16 @@ describe("entrada desde Más", () => {
 });
 
 describe("gasto del establecimiento", () => {
-  it("muestra el costo por ha en grande, el total debajo, y de dónde sale (con gasoil y desmonte sumados)", async () => {
+  it("muestra el costo por ha en grande, el total debajo, y de dónde sale; el gasoil no suma (21/12/2026)", async () => {
     conGasoilYDesmonte();
     abrir("dueno", "/gastos");
     const g = await screen.findByRole("region", { name: "Gasto 2026/27" });
-    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 35 por ha");
-    expect(within(g).getByText("Total: US$ 4.200")).toHaveClass("gasto__secundario");
+    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 26,67 por ha");
+    expect(within(g).getByText("Total: US$ 3.200")).toHaveClass("gasto__secundario");
     const fuentes = within(g).getByRole("list", { name: "De dónde sale el gasto" });
     expect(fuentes).toHaveTextContent("Soja 2026/27");
     expect(fuentes).toHaveTextContent("En preparación · Lote 2");
-    expect(fuentes).toHaveTextContent("Gasoil");
-    expect(fuentes).toHaveTextContent("1.000 l · 1 carga");
+    expect(fuentes).not.toHaveTextContent("Gasoil");
     expect(fuentes).toHaveTextContent("Desmonte");
     expect(g).toHaveTextContent("1 labor con costo incompleto");
   });
@@ -136,15 +135,21 @@ describe("gasto de una campaña", () => {
 });
 
 describe("gasto de un período", () => {
-  it("arranca desde el 1.º del mes y muestra todo el establecimiento, con gasoil y desmonte sumados", async () => {
+  it("arranca desde el 1.º del mes y muestra todo el establecimiento, sin el gasoil", async () => {
     conGasoilYDesmonte();
     abrir("dueno", "/gastos/periodo");
     const g = await screen.findByRole("region", { name: "Gasto del período" });
     expect(screen.getByLabelText("Desde")).toHaveValue(`${HOY.slice(0, 8)}01`);
-    expect(await within(g).findByText("Total: US$ 4.200")).toBeInTheDocument();
+    expect(await within(g).findByText("Total: US$ 3.200")).toBeInTheDocument();
     expect(g).toHaveTextContent("todo el establecimiento");
-    expect(g).toHaveTextContent("Gasoil");
-    expect(g).toHaveTextContent("Desmontes");
+    expect(g).not.toHaveTextContent("Gasoil");
+  });
+
+  it("sin desmontes no los nombra", async () => {
+    abrir("dueno", "/gastos/periodo");
+    const g = await screen.findByRole("region", { name: "Gasto del período" });
+    await within(g).findByText("Total: US$ 2.700");
+    expect(g).not.toHaveTextContent("esmonte");
   });
 
   it("con un lote, el desmonte va aparte y no suma", async () => {

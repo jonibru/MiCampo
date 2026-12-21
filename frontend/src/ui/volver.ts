@@ -21,7 +21,6 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/gasoil": "Gasoil",
   "/compras": "Compras",
   "/gastos": "Gastos",
-  "/desmontes": "Desmontes",
 };
 
 /** El "volver" de esta pantalla: de donde se vino o, si se entró directo, `porDefecto`. */

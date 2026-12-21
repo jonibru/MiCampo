@@ -1,7 +1,9 @@
-"""Combustible: compras de gasoil como costo del establecimiento, no como stock (decisión del 4/12/2026; RN-15).
+"""Combustible: cargas de gasoil como nota informativa, ni costo ni stock (RF-45; decisión del 21/12/2026).
 
-"Hoy trajeron 5000 litros de gasoil a 2050 pesos el litro." El precio va por litro o total, en pesos por defecto o en
-US$; en pesos, la base usa el tipo de cambio actual (RN-01, RN-16). No se descuenta ni se sabe cuánto queda.
+"Hoy trajeron 5000 litros de gasoil." El precio de referencia de cada labor ya incluye el combustible (RN-11): sumar
+además la compra lo contaría dos veces. Por eso no entra en ningún gasto (operaciones/gastos.py). El precio es
+opcional, por litro o total, en pesos por defecto o en US$; en pesos, la base usa el tipo de cambio actual (RN-01,
+RN-16). No se descuenta ni se sabe cuánto queda.
 """
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -23,7 +25,7 @@ class DatosCombustible:
     fecha: date
     litros: Decimal
     moneda: str
-    precio_litro: Decimal | None    # uno de los dos
+    precio_litro: Decimal | None    # uno de los dos, o ninguno
     total: Decimal | None
 
 
@@ -41,8 +43,6 @@ def preparar_combustible(*, hoy: date, fecha: date | None, litros, precio_litro=
     tot = numero_opcional(total, "importe_total", "el total", maximo=IMPORTE_MAXIMO)
     if precio is not None and tot is not None:
         raise ErrorValidacion("Va el precio por litro o el total, no los dos.", "precio_litro")
-    if precio is None and tot is None:
-        raise ErrorValidacion("Falta el precio: por litro o total.", "precio_litro")
     if precio is not None:
         precio = precio.quantize(Decimal("0.0001"), ROUND_HALF_UP)
         if precio <= 0:
@@ -69,11 +69,11 @@ class CombustibleCargado:
     fecha: date
     litros: Decimal
     moneda: str
-    precio_litro: Decimal       # lo dicho o calculado (total / litros), en la moneda de la carga
-    importe_total: Decimal      # en la moneda de la carga
+    precio_litro: Decimal | None     # lo dicho o calculado (total / litros), en la moneda de la carga; None sin precio
+    importe_total: Decimal | None    # en la moneda de la carga
     tipo_cambio: Decimal | None
-    total_usd: Decimal
-    precio_litro_usd: Decimal
+    total_usd: Decimal | None        # informativo: no suma a ningún costo
+    precio_litro_usd: Decimal | None
     origen: str
     creado_por: UUID
     creado_por_nombre: str | None
@@ -112,26 +112,6 @@ def obtener_combustible(conn: psycopg.Connection, combustible_id: UUID) -> Combu
     if fila is None:
         raise NoExiste("La carga de combustible no existe o ya está anulada.")
     return CombustibleCargado(*fila)
-
-
-@dataclass(frozen=True)
-class PrecioGasoil:
-    precio_litro: Decimal       # en la moneda de esa carga; si se cargó el total, total / litros
-    moneda: str
-    fecha: date                 # de la carga de donde sale
-
-
-def precio_referencia_gasoil(conn: psycopg.Connection) -> PrecioGasoil | None:
-    """El precio de referencia del gasoil: el último precio por litro cargado, sin anular (decisión del 13/12/2026).
-
-    Mismo orden que el precio de referencia de los productos: por la fecha de la compra y, el mismo día, lo último
-    cargado. None si todavía no hay ninguna carga de gasoil.
-    """
-    fila = conn.execute(
-        "select coalesce(precio_litro, round(total / litros, 4)), moneda, fecha from combustible "
-        "where establecimiento_id = app.establecimiento_id() and anulada_en is null "
-        "order by fecha desc, creado_en desc limit 1").fetchone()
-    return PrecioGasoil(*fila) if fila else None
 
 
 def anular_combustible(conn: psycopg.Connection, combustible_id: UUID, motivo: str | None = None) -> None:

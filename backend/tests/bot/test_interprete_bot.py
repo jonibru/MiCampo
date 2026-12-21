@@ -57,7 +57,7 @@ def test_elige_la_opcion_que_entendio_el_modelo(worker, canal, admin, enviar, co
     texto = "el que es más fuerte, ese"
     modelo.interpretaciones[texto] = {"opcion": 2}
     r = conversar(worker, canal, enviar, con_lista["tel_dueno"], PULVERIZACION, texto)
-    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto and r.texto.endswith("¿La cargo? Si algo está mal, decime qué cambia.")
+    assert "- Glifosato 66%: 2 l/ha." in r.texto and r.texto.endswith("¿La cargo? Si algo está mal, decime qué cambia.")
     assert r.texto.count("\n- ") == 1                         # el elegido no se suma como otro insumo
     conversar(worker, canal, enviar, con_lista["tel_dueno"], "Sí")
     assert len(labores(admin, con_lista)) == 1
@@ -95,7 +95,7 @@ def test_dos_respuestas_sin_avance_dan_la_salida(worker, canal, admin, enviar, c
     assert r.texto.endswith("Respondé solo eso, o Cancelar y la cargás desde el panel.")
     assert r.opciones == ["Cancelar"]
     r = conversar(worker, canal, enviar, con_lista["tel_dueno"], "2")   # se puede seguir respondiendo
-    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto
+    assert "- Glifosato 66%: 2 l/ha." in r.texto
     estado = admin.execute("select estado from mensaje_bot where usuario_id = %s order by creado_en limit 1",
                            (con_lista["dueno"],)).fetchone()[0]
     assert estado == "esperando_confirmacion"

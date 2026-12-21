@@ -1,5 +1,5 @@
-// API simulada: combustible (docs/api-panel.md, "Combustible"; RF-45, RN-15, RN-01, RN-16). Solo gasoil, como costo del
-// establecimiento: no hay stock. Mismos mensajes que el backend; los importes no pasan por coma flotante.
+// API simulada: combustible (docs/api-panel.md, "Combustible"; RF-45, RN-01, RN-16). Solo gasoil: ni
+// costo ni stock, con el precio opcional. Mismos mensajes que el backend; los importes no pasan por coma flotante.
 import { http, HttpResponse } from "msw";
 import type { Combustible, ListaCombustible, Moneda } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, periodo, quienDe, sinPermiso, validarFecha } from "./comun";
@@ -38,7 +38,7 @@ function validar(estado: EstadoSim, cuerpo: unknown): Revisado | Response {
 
   const hayLitro = cuerpo.precio_litro !== undefined && cuerpo.precio_litro !== null && cuerpo.precio_litro !== "";
   const hayTotal = cuerpo.importe_total !== undefined && cuerpo.importe_total !== null && cuerpo.importe_total !== "";
-  if (!hayLitro && !hayTotal) return invalido("Falta el precio: por litro o total.", "precio_litro");
+  if (!hayLitro && !hayTotal) return { fecha, litros, moneda, precio_litro: null, importe_total: null };
   if (hayLitro && hayTotal) return invalido("Va el precio por litro o el total, no los dos.", "precio_litro");
   if (hayLitro) {
     const p = typeof cuerpo.precio_litro === "string" ? normalizarEscala(cuerpo.precio_litro, 4) : null;
@@ -88,7 +88,7 @@ export function handlersCombustible(estado: () => EstadoSim) {
         litros: aTexto(lista.reduce((s, c) => s + aBig(c.litros, 2)!, 0n), 2),
         cargas: lista.map((c) => aCombustible(e, c, u)),
       };
-      if (veCostos(e, u)) cuerpo.total_usd = aTexto(lista.reduce((s, c) => s + aBig(c.total_usd, 2)!, 0n), 2);
+      if (veCostos(e, u)) cuerpo.total_usd = aTexto(lista.reduce((s, c) => s + (c.total_usd === null ? 0n : aBig(c.total_usd, 2)!), 0n), 2);
       return HttpResponse.json(cuerpo);
     }),
 
@@ -113,13 +113,19 @@ export function handlersCombustible(estado: () => EstadoSim) {
 
       const litros = aBig(v.litros, 2)!;
       // El total (2 decimales) y el precio por litro (4): el dicho y el calculado, en la moneda de la carga.
-      const total = v.importe_total !== null ? aBig(v.importe_total, 2)! : mulDiv(litros, aBig(v.precio_litro!, 4)!, pot10(4));
-      const porLitro = v.precio_litro !== null ? aBig(v.precio_litro, 4)! : mulDiv(total, pot10(4), litros);
-      const enPesos = v.moneda === "ARS";
-      const totalUsd = enPesos ? mulDiv(total, pot10(4), TC) : total;
+      const importes = () => {
+        if (v.importe_total === null && v.precio_litro === null) return { precio_litro: null, importe_total: null, tipo_cambio: null, total_usd: null, precio_litro_usd: null };
+        const total = v.importe_total !== null ? aBig(v.importe_total, 2)! : mulDiv(litros, aBig(v.precio_litro!, 4)!, pot10(4));
+        const porLitro = v.precio_litro !== null ? aBig(v.precio_litro, 4)! : mulDiv(total, pot10(4), litros);
+        const enPesos = v.moneda === "ARS";
+        const totalUsd = enPesos ? mulDiv(total, pot10(4), TC) : total;
+        return {
+          precio_litro: aTexto(porLitro, 4), importe_total: aTexto(total, 2), tipo_cambio: enPesos ? TC_SIM : null,
+          total_usd: aTexto(totalUsd, 2), precio_litro_usd: aTexto(mulDiv(totalUsd, pot10(4), litros), 4),
+        };
+      };
       const nueva: CombustibleSim = {
-        id: nuevoId(), fecha: v.fecha, litros: v.litros, moneda: v.moneda, precio_litro: aTexto(porLitro, 4), importe_total: aTexto(total, 2),
-        tipo_cambio: enPesos ? TC_SIM : null, total_usd: aTexto(totalUsd, 2), precio_litro_usd: aTexto(mulDiv(totalUsd, pot10(4), litros), 4),
+        id: nuevoId(), fecha: v.fecha, litros: v.litros, moneda: v.moneda, ...importes(),
         origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };
       e.combustible.push(nueva);

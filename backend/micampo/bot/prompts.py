@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-21.2"
+VERSION_PROMPT = "2026-12-21.3"
 
 CONTEXTO = """
 
@@ -134,7 +134,7 @@ Consultas disponibles:
   herbicidas tengo?"). En producto, la categoría o el nombre por el que filtra ("herbicidas", "glifosato"); null si
   pide todos.
 - quien_cargo: quién cargó algo ("¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia
-  de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil o desmonte; null si no se sabe. En
+  de ayer?"). En tipo_carga: labor, lluvia, compra o gasoil; null si no se sabe. En
   tipo_labor, la labor como en historial; lote y campo como en historial; en producto, el producto si lo nombra;
   el período si lo dice ("de hoy", "de ayer").
 - no_disponible: cualquier otra consulta (compras, ventas, márgenes, el pronóstico).

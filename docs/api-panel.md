@@ -413,7 +413,7 @@ Cuánto se lleva gastado en producción. Usa la misma operación que el bot (`mi
 
 - El gasto de un ciclo es la suma del servicio y los insumos de sus labores vigentes, con el costo guardado al cargarlas (RN-10), más el embolsado de sus cosechas (RN-20, piloto 2: hoy da 0). Las anuladas no cuentan.
 - Una labor con costo incompleto suma lo que tiene; `incompletas` cuenta cuántas hay, para avisar que el total puede ser mayor.
-- El gasoil y las compras son del establecimiento (RN-15): las compras cuentan cuando el producto se aplica en una labor.
+- Las compras cuentan cuando el producto se aplica en una labor. El gasoil no suma en ningún gasto (21/12/2026).
 - **El desmonte no suma** (RN-18, RF-02: es gasto del establecimiento). Viene aparte en `desmontes`: los del lote desde el cierre del ciclo anterior hasta el cierre de este, para mostrarlos como "aparte".
 - Los importes son texto con punto decimal, en US$. `total_ha_usd` es sobre las ha limpias del ciclo (RN-12), redondeado a centavos; `null` con 0 ha.
 - **Solo el dueño o el encargado con costos habilitados** (`costos` o `todo`). Si no: 403 `sin_permiso` "No tenés permiso para ver costos. Pedile al dueño que te los habilite." (el mismo texto que el bot). Márgenes y ventas quedan para el piloto 2.
@@ -471,12 +471,12 @@ Sin ciclos de esa campaña: 200 con `ciclos` vacío y totales en `"0"`. Errores:
 
 ### `GET /api/establecimiento/gasto?campana=2026` · implementado
 
-Todo lo gastado en un año agrícola (del 1/5 al 30/4), pedido del 15/12/2026: cada grano, los lotes en preparación empezados en esas fechas, el gasoil cargado y los desmontes. Acá el gasoil y los desmontes **sí suman**, porque es el gasto del establecimiento (RN-15, RN-18). Sin `campana`, la actual. `total_ha_usd` es sobre las ha de los ciclos con cultivo.
+Todo lo gastado en un año agrícola (del 1/5 al 30/4), pedido del 15/12/2026: cada grano, los lotes en preparación empezados en esas fechas y los desmontes, que acá **sí suman** (RN-15, RN-18). El gasoil **no suma** (decisión del 21/12/2026): el precio de cada labor ya lo incluye. Sin `campana`, la actual. `total_ha_usd` es sobre las ha de los ciclos con cultivo.
 
 ```json
 {
   "campana": 2026, "nombre": "2026/27", "desde": "2026-05-01", "hasta": "2027-04-30",
-  "produccion_usd": "2300.00", "gasoil_usd": "0", "gasoil_litros": "0", "gasoil_cargas": 0,
+  "produccion_usd": "2300.00",
   "desmontes_usd": "500.00", "desmontes_ha": "5.00", "total_usd": "2800.00",
   "ha": "105.00", "total_ha_usd": "26.67", "incompletas": 1,
   "pendientes": [ { "...": "como en el gasto del lote" } ],
@@ -489,13 +489,13 @@ Errores: 422 en `campana` como arriba. 403 sin costos habilitados.
 
 ### `GET /api/gasto?desde=2026-11-01&hasta=2026-11-30&lote_id=uuid` · implementado
 
-Lo gastado entre dos fechas (inclusive), por la fecha de cada carga. Con `lote_id`: las labores del lote y el embolsado de sus cosechas; los desmontes del lote vienen aparte en `desmontes` y no suman. Sin `lote_id`: todo el establecimiento, con el gasoil y los desmontes sumados. `hasta` es hoy si no viene. `total_ha_usd` es sobre las ha limpias actuales (de los lotes de campos no archivados, sin `lote_id`).
+Lo gastado entre dos fechas (inclusive), por la fecha de cada carga. Con `lote_id`: las labores del lote y el embolsado de sus cosechas; los desmontes del lote vienen aparte en `desmontes` y no suman. Sin `lote_id`: todo el establecimiento, con los desmontes sumados y sin el gasoil. `hasta` es hoy si no viene. `total_ha_usd` es sobre las ha limpias actuales (de los lotes de campos no archivados, sin `lote_id`).
 
 ```json
 {
   "desde": "2026-11-01", "hasta": "2026-11-30", "lote": { "id": "uuid", "nombre": "Lote 1", "campo": "La Loma" },
   "servicios_usd": "1500.00", "insumos_usd": "800.00", "embolsado_usd": "0", "labores_usd": "2300.00",
-  "gasoil_usd": "0", "desmontes_usd": "0", "total_usd": "2300.00", "ha": "105.00", "total_ha_usd": "21.90",
+  "desmontes_usd": "0", "total_usd": "2300.00", "ha": "105.00", "total_ha_usd": "21.90",
   "labores": 3, "incompletas": 1,
   "por_labor": [ { "...": "como en el gasto del lote" } ],
   "pendientes": [ { "...": "como en el gasto del lote" } ],
@@ -792,9 +792,9 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 
 Si al anular el stock de un insumo queda negativo, el backend no avisa: la base lo marca para revisar (RN-32), y se verá en la pantalla de stock.
 
-## Combustible (decisión del 4/12/2026; RN-15, RN-01, RN-16) · carga de gasoil
+## Combustible (decisiones del 4/12 y 21/12/2026; RF-45, RN-01, RN-16) · carga de gasoil
 
-Las compras de gasoil son un **costo del establecimiento**, no stock: no se descuentan ni se sabe cuánto queda, y no entran en el costo de las labores ni en el margen por lote. Solo gasoil. Lo cargan el dueño y el encargado. El encargado sin costos (`sin_costos`) ve las cargas y los litros, pero no `moneda`, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` ni `precio_litro_usd` (RB-18).
+Una carga de gasoil es una **nota informativa**: litros y fecha, con el precio opcional. No es stock ni **suma a ningún costo**, porque el precio de referencia de cada labor ya incluye el combustible (RN-11). Solo gasoil. Lo cargan el dueño y el encargado. El encargado sin costos (`sin_costos`) ve las cargas y los litros, pero no `moneda`, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` ni `precio_litro_usd` (RB-18).
 
 ### Cuerpo
 
@@ -802,11 +802,11 @@ Las compras de gasoil son un **costo del establecimiento**, no stock: no se desc
 { "fecha": "2026-12-04", "litros": "5000", "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
 ```
 
-Va `precio_litro` o `importe_total` (el de la factura), uno de los dos. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
+El precio es opcional: `precio_litro` o `importe_total` (el de la factura), uno de los dos o ninguno. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
 
 ### `POST /api/combustible/revisar` · implementado
 
-200 con lo que se va a guardar: `{ "fecha", "litros": "5000.00", "moneda", "precio_litro": "2050.0000", "importe_total": null }`. Errores 422: "Falta el precio: por litro o total." / "Va el precio por litro o el total, no los dos." / "El precio por litro tiene que ser más que cero." (`precio_litro`) · "El total tiene que ser más que cero." (`importe_total`) · "Faltan los litros." / "Los litros tienen que ser más que cero." / "Los litros tienen que ser un número." (`litros`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la carga no puede ser futura." / "Falta la fecha." (`fecha`) · "El tipo de cambio no se carga: se usa el actual." (`tipo_cambio`) · "Todavía no hay tipo de cambio cargado." (`moneda`, solo antes de la primera descarga).
+200 con lo que se va a guardar: `{ "fecha", "litros": "5000.00", "moneda", "precio_litro": "2050.0000", "importe_total": null }`. Errores 422: "Va el precio por litro o el total, no los dos." / "El precio por litro tiene que ser más que cero." (`precio_litro`) · "El total tiene que ser más que cero." (`importe_total`) · "Faltan los litros." / "Los litros tienen que ser más que cero." / "Los litros tienen que ser un número." (`litros`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la carga no puede ser futura." / "Falta la fecha." (`fecha`) · "El tipo de cambio no se carga: se usa el actual." (`tipo_cambio`) · "Todavía no hay tipo de cambio cargado." (`moneda`, solo antes de la primera descarga).
 
 ### `POST /api/combustible` · implementado (con clave contra duplicados)
 
@@ -819,11 +819,11 @@ Va `precio_litro` o `importe_total` (el de la factura), uno de los dos. `moneda`
   "puede_anular": true }
 ```
 
-`precio_litro` e `importe_total` van siempre, el dicho y el calculado, en la moneda de la carga.
+`precio_litro` e `importe_total` van los dos, el dicho y el calculado, en la moneda de la carga. Sin precio, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` y `precio_litro_usd` van en `null`.
 
 ### `GET /api/combustible?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
 
-Por defecto, los últimos 30 días. `{ "desde", "hasta", "litros": "5000.00", "total_usd": "6250.00", "cargas": [...] }`, de la más nueva a la más vieja, sin anuladas.
+Por defecto, los últimos 30 días. `{ "desde", "hasta", "litros": "5000.00", "total_usd": "6250.00", "cargas": [...] }`, de la más nueva a la más vieja, sin anuladas. `total_usd` suma solo las que tienen precio.
 
 ### `POST /api/combustible/{id}/anular` · implementado
 
@@ -904,6 +904,8 @@ El encargado sin costos (`sin_costos`) carga y ve las compras, los productos y l
 - La confirmación muestra `avisos` y, para quien ve costos, el precio de referencia que se va a pisar (`referencia_anterior_usd` → `precio_promedio_usd`).
 
 ## Desmonte (RF-02, RN-18, RN-15, RN-01, RN-16) · desmontar un lote
+
+> **Fuera del panel y del bot por ahora** (21/12/2026). La API y la base siguen; el panel no lo ofrece para cargar ni para filtrar.
 
 Pasa ha de monte a limpias en el lote, como máximo las ha de monte que quedan. Su costo va al **establecimiento**, no al lote ni a su ciclo (RN-18): no entra en el margen por lote. Solo antes de la siembra: con el lote sin ciclo o con el ciclo en preparación (el ciclo en preparación toma las ha nuevas); con el ciclo abierto se rechaza. Al anularlo se revierte. Lo cargan el dueño y el encargado (aunque el encargado no edite lotes). El encargado sin costos (`sin_costos`) ve los desmontes, el lote y las ha, pero no `costo` ni `costo_usd` (RB-18).
 

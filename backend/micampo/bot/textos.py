@@ -124,7 +124,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "🚜 *Labores* (siembra, resiembra, pulverización, fertilización, carpidor, disco, rastra, rolo, carpida u otra)\n"
              "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea»\n\n"
              "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares»\n\n"
-             "⛽ *Gasoil*\n«trajeron 5000 litros a 2050 pesos el litro»\n\n"
+             "⛽ *Gasoil*\n«trajeron 5000 litros de gasoil»\n\n"
              "↩️ *Deshacer lo último*\nEscribime «deshacer» y anulo lo último que cargaste.\n\n"
              "*CONSULTAR INFORMACIÓN* 🔎\n\n"
              "🌧️ *Lluvias*\n«¿cuánto llovió este mes?»\n\n"

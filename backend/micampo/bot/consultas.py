@@ -8,8 +8,8 @@ Permisos por rol (RB-18): las lluvias y el stock los ven el dueño y el encargad
 nunca con importes. El gasto por lote y campaña (consulta_gasto) pasa por app.visibilidad antes de responder;
 márgenes y ventas quedan para el piloto 2.
 
-Gasoil (RN-15): no es stock, son cargas sueltas como gasto del establecimiento. Se responde con las mismas cargas
-que lista el panel (listar_combustible): fechas y litros para los dos roles; el gasto en dólares, solo para quien ve
+Gasoil (RF-45): ni stock ni costo, son cargas sueltas con el precio opcional. Se responde con las mismas cargas
+que lista el panel (listar_combustible): fechas y litros para los dos roles; el precio anotado, solo para quien ve
 costos (RB-18).
 
 Stock (HU-12, RB-32): el producto se busca como en las cargas (nombre, marca o alias; app.buscar_productos) y el
@@ -52,7 +52,7 @@ NO_ENTENDI_PERIODO = "No entendí de qué período. Probá, por ejemplo: «¿cu�
 FALTA_LOTE = consulta_lote.FALTA_LOTE
 NO_ENTENDI_LABOR = consulta_lote.NO_ENTENDI_LABOR
 NO_ENTENDI_PRODUCTO = "No entendí de qué producto. Probá, por ejemplo: «¿cuánto glifosato me queda?»."
-GASOIL_SIN_STOCK = ("El gasoil no lo llevo como stock: solo anoto cada carga, como gasto. Preguntame cuándo se "
+GASOIL_SIN_STOCK = ("El gasoil no lo llevo como stock: solo anoto cada carga. Preguntame cuándo se "
                     "cargó o cuánto se cargó, por ejemplo «¿cuánto gasoil se cargó este año?».")
 
 
@@ -230,15 +230,16 @@ def _gasoil(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tuple
     texto = f"Gasoil {periodo.nombre} ({rango}): {fmt_numero(litros)} l en {n}"
     if len(cargas) > 1:
         recientes = cargas[:MAX_CARGAS_GASOIL]
-        texto += ": " + ", ".join(f"{_fmt(c.fecha)} {fmt_numero(c.litros)} l" for c in recientes)
-        texto += f" y {len(cargas) - len(recientes)} más" if len(cargas) > len(recientes) else ""
+        texto += ":" + "".join(f"\n- {_fmt(c.fecha)}: {fmt_numero(c.litros)} l" for c in recientes)
+        texto += f"\nY {len(cargas) - len(recientes)} más en el panel." if len(cargas) > len(recientes) else ""
     else:
-        texto += f", el {_fmt(cargas[0].fecha)}"
-    texto += "."
-    if ve_costos(conn):                                   # RB-18: el gasto, solo para quien ve costos
-        gasto = sum(c.total_usd for c in cargas)
-        texto += f" Gasto: {fmt_plata(gasto, 'USD')}."
-        detalle["total_usd"] = str(gasto)
+        texto += f", el {_fmt(cargas[0].fecha)}."
+    con_precio = [c.total_usd for c in cargas if c.total_usd is not None]
+    if con_precio and ve_costos(conn):                    # RB-18: los importes, solo para quien ve costos
+        anotado = sum(con_precio)
+        en = f" (en {len(con_precio)} de {len(cargas)} cargas)" if len(con_precio) < len(cargas) else ""
+        texto += f"\nPrecio anotado: {fmt_plata(anotado, 'USD')}{en}, no suma a los costos."
+        detalle["total_usd"] = str(anotado)
     return texto, detalle
 
 
@@ -290,5 +291,5 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
     dias = "1 día" if len(r.dias) == 1 else f"{len(r.dias)} días"
     texto = f"{periodo.nombre[0].upper()}{periodo.nombre[1:]} ({rango}) llovieron {_mm(r.total_mm)} mm en {dias}"
     if 1 < len(r.dias) <= MAX_DIAS_DETALLE:
-        texto += ": " + ", ".join(f"{_fmt(f)} {_mm(mm)} mm" for f, mm in r.dias)
+        return texto + ":" + "".join(f"\n- {_fmt(f)}: {_mm(mm)} mm" for f, mm in r.dias), detalle
     return texto + ".", detalle

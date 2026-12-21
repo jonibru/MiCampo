@@ -93,7 +93,7 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
     pregunta = canal.ultimo()
     assert pregunta.texto == (
         "Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
-        "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+        "- Glifosato 48%: 2 l/ha.\n"
         "Ciclo: en preparación, sin cultivo.\n"
         "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
         "¿La cargo? Si algo está mal, decime qué cambia.")
@@ -113,7 +113,7 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
 
 def test_hu01_hu08_el_encargado_sin_costos_ve_cantidades_nunca_costos(worker, canal, admin, enviar, est):
     texto = conversar(worker, canal, enviar, est["tel_encargado"], PULVERIZACION).texto
-    assert "- Glifosato 48%: 2 l/ha (100 l en total)." in texto
+    assert "- Glifosato 48%: 2 l/ha." in texto
     assert "US$" not in texto and "Costo" not in texto
     conversar(worker, canal, enviar, est["tel_encargado"], "si")
     assert labores(admin, est)[0][4] == est["encargado"]
@@ -168,7 +168,7 @@ def test_pregunta_la_dosis_de_un_insumo(worker, canal, admin, enviar, est, model
     r = conversar(worker, canal, enviar, est["tel_dueno"], "fumigué el lote 1, 50 ha, con glifosato")
     assert r.texto == "¿Cuánto Glifosato 48% se usó? Decime la dosis por ha o el total, en litros."
     r = conversar(worker, canal, enviar, est["tel_dueno"], "800 cc por ha")
-    assert "- Glifosato 48%: 0,8 l/ha (40 l en total)." in r.texto      # los cc se pasan a litros
+    assert "- Glifosato 48%: 0,8 l/ha." in r.texto      # los cc se pasan a litros
 
 
 # Lote y productos por nombre (RB-06, RB-26) -------------------------------------------------------------------------
@@ -221,7 +221,7 @@ def test_rb26_varias_concentraciones_lista_numerada_con_precio(worker, canal, ad
     assert r.texto == ("«glifosato»: ¿cuál?\n1. Glifosato 48% (US$ 4 por litro)\n"
                        "2. Glifosato 66% (US$ 6 por litro)")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "2")
-    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto       # la elección se ve en la confirmación
+    assert "- Glifosato 66%: 2 l/ha." in r.texto       # la elección se ve en la confirmación
 
 
 @pytest.mark.parametrize("respuesta", ["Dos.", "la segunda", "Glifosato 66%", "Glifosato, 66 por ciento.",
@@ -235,7 +235,7 @@ def test_rb26_se_elige_con_el_numero_en_palabras_o_el_nombre(worker, canal, pool
     llamadas = len(modelo.llamadas)
     r = conversar(worker, canal, enviar, est["tel_dueno"], respuesta)
     assert len(modelo.llamadas) == llamadas                       # reglas fijas, sin el modelo
-    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto
+    assert "- Glifosato 66%: 2 l/ha." in r.texto
 
 
 def test_rb26_el_nombre_que_entiende_el_modelo_elige_la_opcion_y_no_suma_otro_insumo(
@@ -248,7 +248,7 @@ def test_rb26_el_nombre_que_entiende_el_modelo_elige_la_opcion_y_no_suma_otro_in
     modelo.extracciones[texto] = extraccion(insumos=[{"producto": "Glifosato 66%", "dosis_ha": None,
                                                       "cantidad": None, "unidad": None}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert "- Glifosato 66%: 2 l/ha (100 l en total)." in r.texto
+    assert "- Glifosato 66%: 2 l/ha." in r.texto
     assert r.texto.count("\n- ") == 1                             # un solo insumo
     conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
     assert admin.execute("select count(*) from labor_insumo i join labor l on l.id = i.labor_id "
@@ -273,7 +273,7 @@ def test_rb19_producto_del_catalogo_se_usa_y_se_agrega_al_cargar(worker, canal, 
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10,
                                             insumos=[{"producto": nombre.lower(), "dosis_ha": 1, "unidad": "l"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert f"- {nombre}: 1 l/ha (10 l en total)." in r.texto
+    assert f"- {nombre}: 1 l/ha." in r.texto
     assert admin.execute("select count(*) from producto where catalogo_id = %s", (cat,)).fetchone()[0] == 0
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert admin.execute("select count(*) from producto where catalogo_id = %s and establecimiento_id = %s",
@@ -303,7 +303,7 @@ def test_una_marca_dicha_en_litros_que_va_en_kilos_se_pregunta_en_kilos(worker, 
     llamadas = len(modelo.llamadas)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "eh, 2,5 kilos por hectárea")
     assert len(modelo.llamadas) == llamadas
-    assert f"- {marca.capitalize()} (equivale a {nombre}): 2,5 kg/ha (25 kg en total)." in r.texto
+    assert f"- {marca.capitalize()} (equivale a {nombre}): 2,5 kg/ha." in r.texto
 
 
 def test_rb28_no_te_dije_eso_no_vuelve_a_proponer_el_mismo_y_conserva_la_dosis(worker, canal, admin, enviar, est,
@@ -314,13 +314,13 @@ def test_rb28_no_te_dije_eso_no_vuelve_a_proponer_el_mismo_y_conserva_la_dosis(w
         {"producto": marca, "dosis_ha": 2, "unidad": "kg", "categoria": "herbicida"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
     # Elegido por el alias: se muestra lo que dijo para que se vea qué se tomó por qué.
-    assert f"- {marca.capitalize()} (equivale a {nombre}): 2 kg/ha (20 kg en total)." in r.texto
+    assert f"- {marca.capitalize()} (equivale a {nombre}): 2 kg/ha." in r.texto
     rechazo = f"no te dije {nombre.lower()}, te dije {marca}"
     modelo.extracciones[rechazo] = extraccion(insumos=[{"producto": marca, "dosis_ha": None, "cantidad": None,
                                                         "unidad": None}], insumos_quitar=[nombre.lower()])
     conversar(worker, canal, enviar, est["tel_dueno"], "Corregir")
     r = conversar(worker, canal, enviar, est["tel_dueno"], rechazo)
-    assert f"- {marca.capitalize()}: 2 kg/ha (20 kg en total). Producto nuevo: herbicida, en kilos" in r.texto
+    assert f"- {marca.capitalize()}: 2 kg/ha. Producto nuevo: herbicida, en kilos" in r.texto
     assert nombre not in r.texto
 
 
@@ -438,7 +438,7 @@ def test_siembra_el_cultivo_sale_de_la_semilla_y_se_ven_kg_y_bolsas(worker, cana
                                             insumos=[{"producto": "dm 46i20", "dosis_ha": 70, "unidad": "kg"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
     assert r.texto.startswith("Labor: Siembra de Soja en Lote 1, 100 ha, el jueves 3/12/2026.\n"
-                              "- DM 46i20: 70 kg/ha (175 bolsas en total).\n")
+                              "- DM 46i20: 70 kg/ha.\n")
 
 
 # Distancia entre surcos (pedido del 17/12/2026): opcional, solo en la siembra -------------------------------------
@@ -462,7 +462,9 @@ def test_surcos_lo_dicho_se_ve_en_la_confirmacion_y_se_guarda(worker, canal, adm
                                                               guardada):
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo, dicha))
     resumen = "Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026."
-    assert r.texto.startswith(f"Labor: {resumen}\nNotas: a {texto} cm entre surcos.\n")
+    # Las notas van al final, justo antes de la pregunta: primero la variedad, las cantidades y el costo.
+    assert r.texto.startswith(f"Labor: {resumen}\nCiclo: Soja 2026/27.\n")
+    assert f"\nNotas: a {texto} cm entre surcos.\n¿La cargo?" in r.texto
     assert distancias(admin, est) == []
     assert conversar(worker, canal, enviar, est["tel_dueno"], "Sí").texto == f"Listo, cargué la labor: {resumen}"
     assert distancias(admin, est) == [Decimal(guardada)]
@@ -476,12 +478,13 @@ def test_surcos_si_no_se_dice_no_se_pregunta_ni_se_nombra(worker, canal, admin, 
     assert distancias(admin, est) == [None]
 
 
-@pytest.mark.parametrize("correccion, ahora, guardada", [(38, "Notas: a 38 cm entre surcos.", Decimal("38.0")),
-                                                         (0, "Ciclo: Soja 2026/27.", None)])
-def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, correccion, ahora, guardada):
+@pytest.mark.parametrize("correccion, notas, guardada", [(38, "Notas: a 38 cm entre surcos.\n", Decimal("38.0")),
+                                                         (0, "", None)])
+def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, correccion, notas, guardada):
     modelo.extracciones["la distancia está mal"] = extraccion(distancia_surcos_cm=correccion)
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo), "la distancia está mal")
-    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\n{ahora}\n")
+    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\nCiclo: Soja 2026/27.\n")
+    assert f"\n{notas}¿La cargo?" in r.texto and ("Notas:" in r.texto) == bool(notas)
     conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
     assert distancias(admin, est) == [guardada]
 
@@ -646,7 +649,7 @@ def test_hu02_corregir_la_dosis_de_un_insumo(worker, canal, admin, enviar, est, 
     assert r.texto.startswith("Decime el dato correcto.")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "eran 3 litros de glifosato")
     assert r.texto.startswith("Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
-                              "- Glifosato 48%: 3 l/ha (150 l en total).")
+                              "- Glifosato 48%: 3 l/ha.")
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert stock(admin, est["glifo"]) == Decimal("-150")
 
@@ -688,7 +691,7 @@ def test_hu13_producto_nuevo_con_categoria_y_unidad_deducidas(worker, canal, adm
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="pulverizacion", ha=10, insumos=[
         {"producto": "zqengeo", "dosis_ha": 0.2, "unidad": "l", "categoria": "insecticida"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert ("- Zqengeo: 0,2 l/ha (2 l en total). Producto nuevo: insecticida, en litros, sin precio (queda pendiente "
+    assert ("- Zqengeo: 0,2 l/ha. Producto nuevo: insecticida, en litros, sin precio (queda pendiente "
             "para el dueño).") in r.texto
     assert "Zqengeo no tiene precio: la labor queda con costo incompleto hasta que el dueño lo cargue." in r.texto
     assert producto_creado(admin, est, "Zqengeo") is None                 # nada se crea antes del Sí
@@ -716,7 +719,7 @@ def test_rb28_categoria_y_unidad_que_no_se_deducen_se_preguntan_con_lista(worker
     r = conversar(worker, canal, enviar, est["tel_dueno"], "3")
     assert r.texto == "¿«Zqcosa» se mide en litros o en kilos?\n1. Litros\n2. Kilos"
     r = conversar(worker, canal, enviar, est["tel_dueno"], "kilos")
-    assert "- Zqcosa: 2 kg/ha (20 kg en total). Producto nuevo: fungicida, en kilos" in r.texto
+    assert "- Zqcosa: 2 kg/ha. Producto nuevo: fungicida, en kilos" in r.texto
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert producto_creado(admin, est, "Zqcosa")[:2] == ("fungicida", "kg")
 
@@ -733,7 +736,7 @@ def test_rb28_parecidos_sin_uno_exacto_ofrecen_crearlo_nuevo(worker, canal, admi
     assert r.texto == ("«zqbtrz»: ¿cuál?\n1. Zqbtrzina 50% (US$ 5 por litro)\n2. Zqbtrzina 90% (US$ 5 por litro)\n"
                        "3. Ninguno, crearlo nuevo")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "3")
-    assert "- Zqbtrz: 1 l/ha (10 l en total). Producto nuevo: herbicida, en litros" in r.texto
+    assert "- Zqbtrz: 1 l/ha. Producto nuevo: herbicida, en litros" in r.texto
 
 
 def test_rb26_con_varios_exactos_no_se_ofrece_crear(worker, canal, admin, pool, enviar, est):
@@ -754,7 +757,7 @@ def test_rb28_semilla_nueva_toma_el_cultivo_y_el_peso_tipico_del_catalogo(worker
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", cultivo="algodón", ha=50, insumos=[
         {"producto": "zqfibra", "dosis_ha": 10, "unidad": "kg", "categoria": "semilla"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert ("- Zqfibra: 10 kg/ha (20 bolsas en total). Producto nuevo: semilla de Algodón, en bolsas de 25 kg, el "
+    assert ("- Zqfibra: 10 kg/ha. Producto nuevo: semilla de Algodón, en bolsas de 25 kg, el "
             "peso típico de Algodón, sin precio (queda pendiente para el dueño).") in r.texto
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert producto_creado(admin, est, "Zqfibra") == ("semilla", "bolsa", None, algodon, Decimal("25.00"))
@@ -773,7 +776,7 @@ def test_rb28_semilla_nueva_no_pregunta_los_kg_por_bolsa(worker, canal, admin, e
                        "carga.")
     assert "¿Cuántos kg" not in r.texto
     r = conversar(worker, canal, enviar, est["tel_dueno"], "la bolsa trae 50 kg")
-    assert "(100 bolsas en total). Producto nuevo: semilla de Cebada, en bolsas de 50 kg, sin precio" in r.texto
+    assert "100 kg/ha. Producto nuevo: semilla de Cebada, en bolsas de 50 kg, sin precio" in r.texto
 
 
 def test_sin_ha_en_otro_lote_toma_las_ha_del_lote_elegido(worker, canal, admin, enviar, est, modelo):

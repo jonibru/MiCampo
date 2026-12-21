@@ -10,9 +10,9 @@ import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, normalizarNumero } from "../util/numeros";
 import { litros, precioDe } from "./Gasoil";
 
-// Cargar gasoil (RF-45): fecha, litros y el precio, por litro o el total de la factura, en pesos o en dólares. Revisar y
-// guardar, como las lluvias: sin avisos se guarda directo. El panel pide el precio; el último precio por litro lo usa
-// solo el bot. El gasoil es un costo del establecimiento, no stock.
+// Cargar gasoil (RF-45): fecha, litros y, si se quiere, el precio, por litro o el total de la factura, en pesos o en
+// dólares. Revisar y guardar, como las lluvias: sin avisos se guarda directo. El precio es una nota: no suma a los costos,
+// porque el de cada labor ya incluye el gasoil (decisión del 21/12/2026). Tampoco es stock.
 
 type Cobro = "litro" | "total";
 type Errores = { fecha?: string; litros?: string; precio?: string; general?: string };
@@ -95,7 +95,9 @@ function FormGasoil({ alGuardar }: { alGuardar: (c: Combustible) => void }) {
       setErrores({});
       const l = leer(litrosTexto, "Escribí los litros", "5000");
       if ("error" in l) return setErrores({ litros: l.error });
-      const p = leer(importe, cobro === "litro" ? "Escribí el precio por litro" : "Escribí el total de la factura", cobro === "litro" ? "2050" : "10250000");
+      // El precio es opcional; si se escribió algo, tiene que entenderse.
+      const p = importe.trim() === "" ? { valor: null }
+        : leer(importe, cobro === "litro" ? "Escribí el precio por litro" : "Escribí el total de la factura", cobro === "litro" ? "2050" : "10250000");
       if ("error" in p) return setErrores({ precio: p.error });
       const datos: DatosCombustible = {
         fecha: fechaElegida ?? hoy(), litros: l.valor, moneda,
@@ -145,7 +147,7 @@ function FormGasoil({ alGuardar }: { alGuardar: (c: Combustible) => void }) {
 
       <div className="campo">
         <fieldset>
-          <legend>El precio es</legend>
+          <legend>Precio (opcional)</legend>
           <div className="opciones">
             <button type="button" className={`boton boton--chico${cobro === "litro" ? " boton--elegido" : ""}`} aria-pressed={cobro === "litro"} onClick={() => setCobro("litro")}>Por litro</button>
             <button type="button" className={`boton boton--chico${cobro === "total" ? " boton--elegido" : ""}`} aria-pressed={cobro === "total"} onClick={() => setCobro("total")}>Total de la factura</button>
@@ -158,8 +160,9 @@ function FormGasoil({ alGuardar }: { alGuardar: (c: Combustible) => void }) {
         <input
           id="gasoil-precio" className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="0"
           value={importe} onChange={(e) => setImporte(e.target.value)}
-          aria-invalid={!!errores.precio} aria-describedby={errores.precio ? "gasoil-precio-error" : undefined}
+          aria-invalid={!!errores.precio} aria-describedby={errores.precio ? "gasoil-precio-ayuda gasoil-precio-error" : "gasoil-precio-ayuda"}
         />
+        <span id="gasoil-precio-ayuda" className="campo__ayuda">Es solo para tenerlo anotado: no suma a los costos.</span>
         {errores.precio && <span id="gasoil-precio-error" className="campo__error">{errores.precio}</span>}
       </div>
 
