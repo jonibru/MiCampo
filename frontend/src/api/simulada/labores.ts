@@ -80,7 +80,7 @@ export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
   const ve = veCostos(estado, u);
   return {
     id: l.id, fecha: l.fecha, lote: { id: lote.id, nombre: lote.nombre, campo: campo.nombre }, ciclo,
-    tipo: { codigo: tipo.codigo, nombre: tipo.nombre, equipo: tipo.equipo }, ha: l.ha, distancia_surcos_cm: l.distancia_surcos_cm, descripcion: l.descripcion,
+    tipo: { codigo: tipo.codigo, nombre: l.resiembra ? "Resiembra" : tipo.nombre, equipo: tipo.equipo }, ha: l.ha, distancia_surcos_cm: l.distancia_surcos_cm, resiembra: !!l.resiembra, descripcion: l.descripcion,
     contratado: l.contratado, personal_propio: l.personal_propio,
     // El pago, la moneda, el tipo de cambio y el costo de los temporales no le llegan a quien no ve costos (RB-18).
     temporales: l.temporales && (ve ? l.temporales : { personas: l.temporales.personas, dias: l.temporales.dias }),
@@ -158,6 +158,8 @@ export function handlersLabores(obtener: () => EstadoSim) {
       if (exacta < 15n * pot10(4) || exacta > 100n * pot10(4)) return invalido("La distancia entre surcos va de 15 a 100 cm.", campoSurcos);
       distancia = aTexto(aBig(c.distancia_surcos_cm, 1)!, 1);
     }
+    const resiembra = c.resiembra === true;
+    if (resiembra && !esSiembra) return invalido("La resiembra se indica solo en la siembra.", "resiembra");
     const descripcion = esTexto(c.descripcion) && c.descripcion.trim() ? c.descripcion.trim() : null;
     if (tipo.codigo === "otra" && !descripcion) return invalido('Una labor "otra" lleva una descripción de lo que se hizo.', "descripcion");
     // Desde el 17/12/2026 no se cargan temporales ni personal propio; la carpida y "otra" llevan el costo sin "contraté".
@@ -284,7 +286,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
     return {
       lote, campoNombre: campo.nombre, fecha, tipo, ha, cicloExistente: ciclo, insumos, avisos,
       datos: {
-        lote_id: lote.id, fecha, tipo: tipo.codigo, ha: aTexto(ha, 2), cultivo_id: esSiembra ? cultivo!.id : null, distancia_surcos_cm: distancia, descripcion,
+        lote_id: lote.id, fecha, tipo: tipo.codigo, ha: aTexto(ha, 2), cultivo_id: esSiembra ? cultivo!.id : null, distancia_surcos_cm: distancia, resiembra, descripcion,
         contratado, costo_real: real, insumos: [],
       },
       costos: {
@@ -304,9 +306,10 @@ export function handlersLabores(obtener: () => EstadoSim) {
     return {
       lote: { id: ev.lote.id, nombre: ev.lote.nombre, campo: ev.campoNombre },
       fecha: ev.fecha,
-      tipo: { codigo: ev.tipo.codigo, nombre: ev.tipo.nombre, equipo: ev.tipo.equipo },
+      tipo: { codigo: ev.tipo.codigo, nombre: ev.datos.resiembra ? "Resiembra" : ev.tipo.nombre, equipo: ev.tipo.equipo },
       ha: aTexto(ev.ha, 2),
       distancia_surcos_cm: ev.datos.distancia_surcos_cm,
+      resiembra: ev.datos.resiembra,
       ciclo: { nombre: ciclo?.nombre ?? "en preparación", ha_limpias: ciclo?.ha_limpias ?? ev.lote.ha_limpias, nuevo: ciclo === null },
       contratado: ev.datos.contratado,
       insumos: ev.insumos.map((i) => ({
@@ -371,7 +374,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
       });
       const nueva: LaborSim = {
         id: nuevoId(), fecha: ev.fecha, lote_id: lote.id, ciclo_id: ciclo.id, tipo: ev.tipo.codigo, ha: aTexto(ev.ha, 2),
-        distancia_surcos_cm: ev.datos.distancia_surcos_cm, descripcion: ev.datos.descripcion, contratado: ev.datos.contratado, personal_propio: false,
+        distancia_surcos_cm: ev.datos.distancia_surcos_cm, resiembra: ev.datos.resiembra, descripcion: ev.datos.descripcion, contratado: ev.datos.contratado, personal_propio: false,
         temporales: null, costo_real: ev.datos.costo_real, insumos: lineas, costos: ev.costos,
         origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };

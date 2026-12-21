@@ -398,8 +398,8 @@ def test_otra_solo_con_costo_dicho(pool, est):
 def test_sin_valor_de_referencia_avisa_costo_incompleto(pool, est):
     with como(pool, est) as conn:
         r = lab.revisar_labor(conn, datos(est, "disco"))
-    assert r.avisos == ["No hay precio de referencia para Disco: la labor queda con costo incompleto hasta que se "
-                        "cargue."]
+    assert r.avisos == ["No hay precio de referencia para Disco desencontrado: la labor queda con costo incompleto "
+                        "hasta que se cargue."]
 
 
 def test_ya_no_se_cargan_temporales_ni_personal_propio():
@@ -572,3 +572,60 @@ def test_surcos_no_cambia_costos_ni_stock(admin, pool, est):
                                                   insumos=[insumo(semilla, "70", "kg")])) for x in (None, "52"))
     assert con.labor.costos == sin.labor.costos and con.labor.costos.costo_total_usd > 0
     assert con.labor.insumos == sin.labor.insumos and con.avisos == sin.avisos
+
+
+# Resiembra (pedido del 20/12/2026) -----------------------------------------------------------------------------------
+
+def test_la_resiembra_se_nombra_asi_y_cuesta_como_una_siembra(admin, pool, est):
+    valor(pool, est, "servicio_labor", "45", "siembra")
+    with como(pool, est) as conn:
+        lab.cargar_labor(conn, datos(est, "siembra", cultivo_id=soja(admin), ha="100", fecha=date(2026, 11, 20)))
+        x = lab.obtener_labor(conn, lab.cargar_labor(
+            conn, datos(est, "siembra", cultivo_id=soja(admin), ha="20", resiembra=True)))
+        lista = lab.listar_labores(conn, date(2026, 11, 1), HOY)
+    assert (x.tipo_labor, x.tipo_labor_nombre, x.resiembra) == ("siembra", "Resiembra", True)
+    assert x.costos.costo_servicio_usd == Decimal("900.00")
+    assert sorted(y.tipo_labor_nombre for y in lista) == ["Resiembra", "Siembra"]
+
+
+def test_el_precio_que_le_falta_a_una_resiembra_es_el_de_la_siembra(admin, pool, est):
+    with como(pool, est) as conn:
+        r = lab.revisar_labor(conn, datos(est, "siembra", cultivo_id=soja(admin), ha="20", resiembra=True))
+    assert any(a.startswith("No hay precio de referencia para Siembra:") for a in r.avisos)
+
+
+@pytest.mark.parametrize("tipo", ["disco", "fertilizacion", "pulverizacion_mosquito"])
+def test_la_resiembra_solo_va_en_la_siembra(est, tipo):
+    with pytest.raises(ErrorValidacion, match="La resiembra se indica solo en la siembra") as e:
+        datos(est, tipo, resiembra=True)
+    assert e.value.campo == "resiembra"
+
+
+@pytest.mark.parametrize("tipo, concepto, precio", [("pulverizacion_selectiva", "pulverizacion", "4.5"),
+                                                    ("rolo_desterronador", "servicio_labor", "7"),
+                                                    ("disco", "servicio_labor", "25")])
+def test_las_labores_del_20_12_se_costean_por_ha(pool, est, tipo, concepto, precio):
+    valor(pool, est, concepto, precio, tipo)
+    with como(pool, est) as conn:
+        x = lab.obtener_labor(conn, lab.cargar_labor(conn, datos(est, tipo, ha="10")))
+    assert (x.costos.costo_servicio_usd, x.costos.costo_incompleto) == (Decimal(precio) * 10, False)
+
+
+# Productos para elegir de la lista (pedido del 20/12/2026) -------------------------------------------------------------
+
+def test_productos_para_elegir_sin_repetir_repuestos_ni_lo_de_otro_establecimiento(pool, admin, est, otro):
+    cat = admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, precio_referencia_usd) "
+                        "values (%s, 'Zeta de catálogo', 'fungicida', 'l', 5) returning id",
+                        (codigo_libre(admin, "fungicida"),)).fetchone()[0]
+    producto(pool, est, "Propio Uno")
+    producto(pool, otro, "Ajeno")
+    with como(pool, est) as conn:
+        antes = p.productos_para_elegir(conn)
+        lab.cargar_labor(conn, datos(est, insumos=[insumo(None, catalogo_id=cat)]))
+        despues = p.productos_para_elegir(conn)
+    nombres = [x.nombre for x in antes]
+    assert "Propio Uno" in nombres and "Ajeno" not in nombres
+    assert all(x.categoria != "repuesto" for x in antes)
+    assert [(x.categoria, x.nombre) for x in antes if x.catalogo_id == cat] == [("fungicida", "Zeta de catálogo")]
+    zetas = [x for x in despues if x.nombre == "Zeta de catálogo"]
+    assert len(zetas) == 1 and zetas[0].producto_id is not None      # el que ya es del establecimiento, una sola vez

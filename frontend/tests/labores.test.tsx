@@ -51,7 +51,7 @@ describe("ver labores", () => {
     const { usuario } = abrir("dueno", "/labores");
     const cargas = await screen.findByRole("region", { name: "Cargas" });
     const botones = within(cargas).getAllByRole("button");
-    expect(botones.map((b) => b.getAttribute("aria-label"))).toEqual(["Pulverización con mosquito en Lote 1, 120 ha", "Disco en Lote 1, 60 ha"]);
+    expect(botones.map((b) => b.getAttribute("aria-label"))).toEqual(["Pulverización con mosquito en Lote 1, 120 ha", "Disco desencontrado en Lote 1, 60 ha"]);
     for (const b of botones) await usuario.click(b);
     const items = within(cargas).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("La Loma · Lote 1 · 120 ha");
@@ -86,7 +86,7 @@ describe("ver labores", () => {
     await usuario.click(await screen.findByRole("button", { name: /^Disco/ }));
     expect(screen.queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument();
     await usuario.click(screen.getByRole("link", { name: "Ver la labor" }));
-    expect(await screen.findByRole("heading", { name: "Disco" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Disco desencontrado" })).toBeInTheDocument();
   });
 });
 
@@ -157,7 +157,7 @@ describe("cargar una labor", () => {
 
   it("las ha no pueden superar las limpias del ciclo (RN-34): el mensaje queda en el campo", async () => {
     const { usuario } = await abrirFormulario();
-    await llenar(usuario, "La Loma · Lote 1", "Disco");
+    await llenar(usuario, "La Loma · Lote 1", "Disco desencontrado");
     await usuario.clear(screen.getByLabelText("Hectáreas trabajadas"));
     await usuario.type(screen.getByLabelText("Hectáreas trabajadas"), "130");
     await guardar(usuario);
@@ -417,7 +417,7 @@ describe("anular (RN-09, RN-35, HU-03)", () => {
     // El detalle vuelve al Historial: la anulada ya no está y la otra sí.
     await usuario.click(screen.getByRole("link", { name: "Historial", current: false }));
     const cargas = await screen.findByRole("region", { name: "Cargas" });
-    expect(within(cargas).getByText("Disco")).toBeInTheDocument();
+    expect(within(cargas).getByText("Disco desencontrado")).toBeInTheDocument();
     expect(within(cargas).queryByText(/Pulverización con mosquito/)).not.toBeInTheDocument();
     const la = e.labores.find((l) => l.id === "la-1")!;
     expect(la.anulada_por).toBe("u-dueno");

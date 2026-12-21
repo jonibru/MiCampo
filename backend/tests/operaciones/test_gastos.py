@@ -96,7 +96,7 @@ def test_gasto_del_lote_es_el_del_ciclo_en_curso(pool, est):
     assert ciclo.total_ha_usd == Decimal("21.90")                     # 2300 / 105, redondeado
     assert [(r.nombre, r.labores, r.total_usd) for r in ciclo.por_labor] == [
         ("Pulverización con mosquito", 1, Decimal("1300.00")), ("Siembra", 1, Decimal("1000.00")),
-        ("Disco", 1, Decimal("0"))]
+        ("Disco desencontrado", 1, Decimal("0"))]
     assert all(isinstance(x, Decimal) for x in (ciclo.total_usd, ciclo.servicios_usd, ciclo.insumos_usd))
 
 
@@ -154,7 +154,7 @@ def test_gasto_de_la_campana_suma_los_lotes_de_ese_grano(pool, est):
     assert soja.total_ha_usd == Decimal("18.06")                        # 2800 / 155
     assert (soja.labores, soja.incompletas) == (4, 1)
     assert [(r.nombre, r.total_usd) for r in soja.por_labor] == [
-        ("Siembra", Decimal("1500.00")), ("Pulverización con mosquito", Decimal("1300.00")), ("Disco", Decimal("0"))]
+        ("Siembra", Decimal("1500.00")), ("Pulverización con mosquito", Decimal("1300.00")), ("Disco desencontrado", Decimal("0"))]
     assert (maiz.nombre, maiz.total_usd) == ("Maíz 2026/27", Decimal("600.00"))
 
 
@@ -195,7 +195,7 @@ def test_cada_labor_tiene_su_costo_por_ha(pool, est):
         [ciclo] = g.gasto_lote(conn, est["lote"])
         soja = g.gasto_campana(conn, est["soja"], 2026)
     assert [(r.nombre, r.total_ha_usd) for r in ciclo.por_labor] == [
-        ("Pulverización con mosquito", Decimal("12.38")), ("Siembra", Decimal("9.52")), ("Disco", Decimal("0.00"))]
+        ("Pulverización con mosquito", Decimal("12.38")), ("Siembra", Decimal("9.52")), ("Disco desencontrado", Decimal("0.00"))]
     assert [(r.nombre, r.total_ha_usd) for r in soja.por_labor][0] == ("Siembra", Decimal("9.68"))   # 1500 / 155
 
 
@@ -210,7 +210,7 @@ def test_las_incompletas_dicen_que_les_falta(pool, est):
         soja = g.gasto_campana(conn, est["soja"], 2026)
     assert ciclo.incompletas == 2
     assert [(x.labor_id, x.fecha, x.tipo_labor, x.lote, x.falta) for x in ciclo.pendientes] == [
-        (est["disco"], date(2026, 11, 25), "Disco", "Lote 1", ["el valor de referencia de Disco"]),
+        (est["disco"], date(2026, 11, 25), "Disco desencontrado", "Lote 1", ["el valor de referencia de Disco desencontrado"]),
         (pulv, date(2026, 11, 28), "Pulverización con mosquito", "Lote 1", ["el precio de Randap"])]
     assert [x.labor_id for x in soja.pendientes] == [est["disco"], pulv]
 
@@ -283,7 +283,7 @@ def test_gasto_de_un_lote_en_un_periodo(pool, est):
         diciembre = g.gasto_periodo(conn, date(2026, 12, 1), date(2026, 12, 3), lote_ids=[est["lote"]])
     assert noviembre.total_usd == Decimal("2300.00")
     assert (noviembre.ha, noviembre.total_ha_usd) == (Decimal("105.00"), Decimal("21.90"))
-    assert [r.nombre for r in noviembre.por_labor] == ["Pulverización con mosquito", "Siembra", "Disco"]
+    assert [r.nombre for r in noviembre.por_labor] == ["Pulverización con mosquito", "Siembra", "Disco desencontrado"]
     assert (noviembre.gasoil_usd, noviembre.desmontes_usd) == (Decimal("0"), Decimal("0"))
     assert diciembre.total_usd == Decimal("0") and diciembre.labores == 0
 

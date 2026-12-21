@@ -178,6 +178,11 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         with sesion(request) as (conn, _s):
             return {"resultados": [_encontrado(e) for e in op_productos.buscar_productos(conn, texto, categoria)]}
 
+    @rutas.get("/productos/para-elegir")
+    def para_elegir(request: Request):
+        with sesion(request) as (conn, _s):
+            return {"productos": [_encontrado(e) for e in op_productos.productos_para_elegir(conn)]}
+
     @rutas.post("/productos", status_code=201)
     async def post_producto(request: Request):
         def operacion(conn, cuerpo):
@@ -321,7 +326,8 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
         moneda=moneda, precio_ha_declarado=precio_ha, costo_declarado=costo,
         insumos=insumos,
         distancia_surcos_cm=numero_texto(d.get("distancia_surcos_cm"), "distancia_surcos_cm",
-                                         "la distancia entre surcos"))
+                                         "la distancia entre surcos"),
+        resiembra=booleano(d.get("resiembra"), "resiembra"))
 
 
 # Respuestas -------------------------------------------------------------------------------------------------------
@@ -399,6 +405,7 @@ def _labor(l: op_labores.Labor) -> dict:
         "tipo": _tipo(l),
         "ha": str(l.ha),
         "distancia_surcos_cm": _texto(l.distancia_surcos_cm),
+        "resiembra": l.resiembra,
         "cultivo": {"id": str(l.cultivo_id), "nombre": l.cultivo} if l.cultivo_id else None,
         "descripcion": l.descripcion,
         "contratado": l.contratado,
@@ -447,6 +454,7 @@ def _revision(r: op_labores.Revision, pedido: dict) -> dict:
         "tipo": _tipo(l),
         "ha": str(l.ha),
         "distancia_surcos_cm": _texto(l.distancia_surcos_cm),
+        "resiembra": l.resiembra,
         "descripcion": l.descripcion,
         "personal_propio": l.personal_propio,
         "temporales": _temporales(l),

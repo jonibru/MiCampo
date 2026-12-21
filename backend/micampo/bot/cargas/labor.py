@@ -25,9 +25,13 @@ el dueño (RN-30). Si hay parecidos pero ninguno exacto, la lista suma "Ninguno,
 La distancia entre surcos (pedido del 17/12/2026) es opcional y solo de la siembra: si se dice, se anota y se ve en la
 confirmación; si no se dice, no se pregunta. Solo se vuelve a preguntar si lo dicho está fuera de rango.
 
+La resiembra (pedido del 20/12/2026) es una siembra con una marca: mismas reglas, y se nombra "Resiembra". Como suele
+ser de una parte del lote, si no se dicen las ha se preguntan, en vez de asumir todo el lote.
+
 Datos del borrador (números como texto, ids como texto):
     {"lote_dicho", "campo_dicho", "lote_id", "lote_nombre", "lote_ha", "opciones_lote": [{"id", "nombre"}] | None,
-     "tipo": "siembra" | "pulverizacion" | ..., "equipo": "mosquito" | "dron" | "avion" | None, "tipo_nombre",
+     "tipo": "siembra" | "pulverizacion" | ..., "equipo": uno de EQUIPOS | None, "tipo_nombre",
+     "resiembra": bool (solo con tipo "siembra"),
      "fecha", "fecha_dicha", "ha", "todo_el_lote": bool, "cultivo_dicho", "cultivo_id", "cultivo_nombre",
      "distancia_surcos_cm" (None: no se dijo), "contratado": bool | None (None: no se dijo), "descripcion",
      "costo": {"importe", "por": "ha" | "total", "moneda"} | None,
@@ -63,8 +67,9 @@ from micampo.operaciones.productos import crear_producto
 from micampo.operaciones.valores import listar_cultivos
 
 TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador",
-         "carpida", "otra")
-EQUIPOS = ("mosquito", "dron", "avion")
+         "rolo_desterronador", "carpida", "otra")
+EQUIPOS = ("mosquito", "dron", "avion", "selectiva")   # selectiva: con mosquito, con su propio precio
+RESIEMBRA = "resiembra"
 UNIDADES_DICHAS = ("l", "cc", "kg", "g", "bolsa", "semilla")
 _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001"))}
 MAX_LOTES_EN_LISTA = 10
@@ -124,6 +129,13 @@ def es_cosecha(datos: dict) -> bool:
 
 # Lo que queda colgando al separar el campo del lote: «molino de la» de «molino de la casa».
 _COLA = re.compile(r"(?:\s+(?:de|del|el|la|los|las|en|campo|estancia))+$")
+
+
+def _tipo_dicho(extraido: dict) -> tuple[str | None, bool]:
+    """El tipo de labor y si es una resiembra: el modelo la devuelve como un tipo más, pero es una siembra."""
+    if extraido.get("tipo") == RESIEMBRA:
+        return "siembra", True
+    return (extraido.get("tipo") if extraido.get("tipo") in TIPOS else None), False
 
 
 def _insumo(e: dict) -> dict:
@@ -220,11 +232,11 @@ class Labor:
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
         fecha_dicha = extraido.get("fecha_dicha")
         fecha = resolver_fecha(fecha_dicha, referencia)
-        tipo = extraido.get("tipo") if extraido.get("tipo") in TIPOS else None
+        tipo, resiembra = _tipo_dicho(extraido)
         return {
             "lote_dicho": extraido.get("lote"), "campo_dicho": extraido.get("campo"), "lote_id": None,
             "lote_nombre": None, "lote_ha": None, "opciones_lote": None,
-            "tipo": tipo, "equipo": extraido.get("equipo") if extraido.get("equipo") in EQUIPOS else None,
+            "tipo": tipo, "resiembra": resiembra, "equipo": extraido.get("equipo") if extraido.get("equipo") in EQUIPOS else None,
             "tipo_nombre": None,
             "fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
             "ha": a_texto(extraido.get("ha")),
@@ -247,8 +259,9 @@ class Labor:
             n.update(lote_id=None, lote_nombre=None, lote_ha=None, opciones_lote=None, cerrar_lote=None)
             if n.get("todo_el_lote"):
                 n["ha"] = None                  # eran las ha del otro lote: se toman las del nuevo
-        if extraido.get("tipo") in TIPOS:
-            n["tipo"] = extraido["tipo"]
+        tipo, resiembra = _tipo_dicho(extraido)
+        if tipo:
+            n["tipo"], n["resiembra"] = tipo, resiembra
         if extraido.get("equipo") in EQUIPOS:
             n["equipo"] = extraido["equipo"]
         if extraido.get("fecha_dicha"):
@@ -317,7 +330,7 @@ class Labor:
             if destino is not None:
                 _poner_cantidad(destino, suelta)
             n["cantidad_suelta"] = None if destino is not None else suelta
-        claves = ("lote_dicho", "campo_dicho", "tipo", "equipo", "fecha", "ha", "cultivo_dicho", "distancia_surcos_cm",
+        claves = ("lote_dicho", "campo_dicho", "tipo", "resiembra", "equipo", "fecha", "ha", "cultivo_dicho", "distancia_surcos_cm",
                   "contratado", "descripcion", "costo", "temporales", "insumos", "cantidad_suelta")
         cambios = [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
         return n, cambios
@@ -397,7 +410,9 @@ class Labor:
         except ErrorValidacion as e:
             return self._revision_del_error(datos, e)
         r, cerrado = resultado[0]
-        return Revision(avisos=r.avisos, detalle=self._detalle(r.labor, cerrado, datos, ve_costos(conn)))
+        # El stock negativo se avisa solo en el panel (pedido del 20/12/2026; RN-32).
+        avisos = [a for a in r.avisos if a not in op.avisos_stock(r.labor)]
+        return Revision(avisos=avisos, detalle=self._detalle(r.labor, cerrado, datos, ve_costos(conn)))
 
     def pregunta(self, datos: dict, revision: Revision) -> str:
         falta = revision.falta
@@ -408,12 +423,12 @@ class Labor:
             else:
                 texto = "¿En qué lote fue? Decime el lote y, si hace falta, el campo."
         elif falta == "tipo":
-            texto = ("¿Qué labor fue? (siembra, pulverización, fertilización, carpidor, disco, rastra cadena, "
-                     "rolo picador, carpida manual u otra)")
+            texto = ("¿Qué labor fue? (siembra, resiembra, pulverización, fertilización, carpidor, disco, rastra cadena, "
+                     "rolo picador, rolo desterronador, carpida manual u otra)")
         elif falta == "fecha":
             texto = "¿Qué día fue la labor? (por ejemplo: hoy, ayer, el martes o 2/12)"
         elif falta == "ha":
-            texto = "¿Cuántas ha se trabajaron?" + (
+            texto = f"¿Cuántas ha se {'resembraron' if datos.get('resiembra') else 'trabajaron'}?" + (
                 f" {datos['lote_nombre']} tiene {fmt_numero(datos['lote_ha'])} ha limpias: si fue todo, decime «todo»."
                 if datos.get("lote_ha") else "")
         elif falta == "cultivo":
@@ -556,7 +571,7 @@ class Labor:
         if datos.get("tipo") is None:
             return Revision(falta="tipo")
         fila = conn.execute("select nombre from tipo_labor where codigo = %s", (self._codigo(datos),)).fetchone()
-        datos["tipo_nombre"] = fila[0] if fila else None
+        datos["tipo_nombre"] = "Resiembra" if datos.get("resiembra") else fila[0] if fila else None
         return None
 
     @staticmethod
@@ -564,7 +579,8 @@ class Labor:
         if datos.get("fecha") is None:
             error = f"No entendí la fecha «{datos['fecha_dicha']}»." if datos.get("fecha_dicha") else None
             return Revision(falta="fecha", error=error)
-        if datos.get("ha") is None and datos.get("lote_ha"):
+        una_parte = datos.get("resiembra") and not datos.get("todo_el_lote")       # suele ser de una parte: se pregunta
+        if datos.get("ha") is None and datos.get("lote_ha") and not una_parte:
             # Sin ha dichas se asume todo el lote (las ha limpias de su ciclo): casi siempre es así. Si fue una parte,
             # se corrige ("fueron 30 ha"); la confirmación muestra las ha. Solo se pregunta si el lote no tiene ha.
             datos["ha"], datos["todo_el_lote"] = datos["lote_ha"], True
@@ -724,7 +740,8 @@ class Labor:
             precio_ha_declarado=costo.get("importe") if costo.get("por") == "ha" else None,
             costo_declarado=costo.get("importe") if costo.get("por") == "total" else None,
             insumos=insumos,
-            distancia_surcos_cm=datos.get("distancia_surcos_cm") if datos["tipo"] == "siembra" else None)
+            distancia_surcos_cm=datos.get("distancia_surcos_cm") if datos["tipo"] == "siembra" else None,
+            resiembra=bool(datos.get("resiembra")) and datos["tipo"] == "siembra")
 
     @staticmethod
     def _cerrar_si_hace_falta(conn, datos: dict, hoy: date) -> str | None:

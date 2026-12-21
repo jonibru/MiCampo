@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useState, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
 import { useConfiguracion } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
 import { useLabores } from "../../api/labores";
-import { useBuscarProductos, useCrearProducto, useProductos } from "../../api/productos";
+import { useBuscarProductos, useCrearProducto, useProductos, useProductosParaElegir } from "../../api/productos";
 import type { CategoriaProducto, ItemDatosCompra, ResultadoProducto, UnidadProducto } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, useUnaVez } from "../../ui/comunes";
+import { Icono } from "../../ui/iconos";
 import { hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numeros";
 
@@ -135,6 +136,63 @@ export function BuscadorProducto({ admite, alElegir, alArmarNuevo }: PropsBuscad
             </button>
           )}
         </>
+      )}
+      {texto.trim().length < 2 && <ElegirDeLaLista admite={admite} alElegir={alElegir} />}
+    </div>
+  );
+}
+
+const TITULO_CATEGORIA: Partial<Record<CategoriaProducto, string>> = {
+  semilla: "Semillas", herbicida: "Herbicidas", insecticida: "Insecticidas", fungicida: "Fungicidas",
+  coadyuvante: "Coadyuvantes", fertilizante: "Fertilizantes", otro: "Otros",
+};
+
+/**
+ * Para elegir sin escribir (pedido del 20/12/2026): una lista cerrada que se abre al tocarla, con una categoría por
+ * renglón que también se abre al tocarla. Así nunca queda una lista larga a la vista. Las categorías vacías no van.
+ */
+function ElegirDeLaLista({ admite, alElegir }: Pick<PropsBuscador, "admite" | "alElegir">) {
+  const id = useId();
+  const [abierta, setAbierta] = useState(false);
+  const [categoria, setCategoria] = useState<CategoriaProducto | null>(null);
+  const consulta = useProductosParaElegir(abierta);
+  const productos = (consulta.data?.productos ?? []).filter(admite);
+  const grupos = (Object.keys(TITULO_CATEGORIA) as CategoriaProducto[])
+    .map((c) => ({ c, titulo: TITULO_CATEGORIA[c]!, productos: productos.filter((p) => p.categoria === c) }))
+    .filter((g) => g.productos.length > 0);
+  return (
+    <div className="elegir">
+      <button type="button" className="elegir__boton" aria-expanded={abierta} aria-controls={id} onClick={() => setAbierta(!abierta)}>
+        Elegir de la lista<span className="plegable__flecha"><Icono nombre="seguir" tamano={20} /></span>
+      </button>
+      {abierta && (
+        <div id={id} className="elegir__categorias">
+          {consulta.isPending && <p className="suave">Cargando productos…</p>}
+          {consulta.isError && !consulta.data && <p className="campo__error" role="alert">No se pudo cargar la lista. Buscá el producto por su nombre.</p>}
+          {grupos.map((g) => (
+            <div key={g.c}>
+              <button type="button" className="elegir__boton" aria-expanded={categoria === g.c} aria-controls={`${id}-${g.c}`} onClick={() => setCategoria(categoria === g.c ? null : g.c)}>
+                {g.titulo}<span className="plegable__flecha"><Icono nombre="seguir" tamano={20} /></span>
+              </button>
+              {categoria === g.c && (
+                <ul id={`${id}-${g.c}`} className="lista" aria-label={g.titulo}>
+                  {g.productos.map((p) => (
+                    <li key={p.producto_id ?? p.catalogo_id} className="lista__item">
+                      <button type="button" className="boton boton--chico boton--texto" style={{ width: "100%", justifyContent: "space-between" }} onClick={() => alElegir(p)}>
+                        <span>
+                          {p.nombre}
+                          <span className="lista__secundario" style={{ display: "block" }}>
+                            {ETIQUETA_UNIDAD[p.unidad]}{p.precio_usd != null && ` · US$ ${formatearSinCeros(p.precio_usd)}`}{p.precio_pendiente && " · precio pendiente"}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

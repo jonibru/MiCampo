@@ -73,7 +73,7 @@ def test_cultivo_y_tipo_de_labor_quedan_auditados_sin_establecimiento(admin):
             r = auditoria(admin, "cultivo", nuevo)["insert"]
             assert (r[1], r[2]["nombre"], r[3]) == (None, "Colza", None)
             r = auditoria(admin, "tipo_labor", disco)["update"]
-            assert (r[1]["nombre"], r[2]["nombre"], r[3]) == ("Disco", "Disco doble", None)
+            assert (r[1]["nombre"], r[2]["nombre"], r[3]) == ("Disco desencontrado", "Disco doble", None)
             raise _Deshacer
 
 

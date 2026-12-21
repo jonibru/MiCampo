@@ -50,7 +50,7 @@ def buscar(conn, texto):
 
 
 @pytest.mark.parametrize("dicho, esperados", [
-    ("cleto", {"Cletodim 24%", "Cletodim 36%"}),
+    ("cleto", {"Cletodim 24%", "Cletodim 36%", "Cletodim 48%"}),
     ("flumi", {"Flumioxazin 30%", "Flumioxazin 48%"}),
     ("fosfato", {"Fosfato diamónico", "Fosfato monoamónico"}),
 ])

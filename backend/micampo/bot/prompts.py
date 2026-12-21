@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-18.2"
+VERSION_PROMPT = "2026-12-21.1"
 
 CONTEXTO = """
 
@@ -39,8 +39,8 @@ Devolvé:
     entendés?", "¿qué labores puedo cargar?", "ayuda", "¿cómo te mando una compra?").
   - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron. Lo
-  que agrega datos a la misma carga (las hectáreas, la dosis, el precio, "resembramos 40 ha") va en el mismo
-  fragmento, no en otra carga.
+  que agrega datos a la misma carga (las hectáreas, la dosis, el precio) va en el mismo fragmento, no en otra
+  carga. Una resiembra ("resembramos 40 ha del lote 3") es una labor aparte de la siembra.
   Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
   Lo que confirma o da una instrucción sobre una carga de la que ya se habló no es una carga: en "sí, cargalo y
   agregá la cosecha de girasol" hay una sola, la cosecha.
@@ -49,7 +49,7 @@ Devolvé:
 Tipos de carga:
 - lluvia: cuánto llovió (mm).
 - compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, repuestos).
-- labor: trabajo en un lote (siembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra). Aplicación,
+- labor: trabajo en un lote (siembra, resiembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra). Aplicación,
   fumigación y pulverización son la misma labor ("aplicamos", "fumigamos", "pulverizamos").
 - combustible: compra o descarga de gasoil ("trajeron 5000 litros de gasoil"). No es una compra de productos.
 - cosecha: la cosecha o trilla de un lote, aunque no diga los kilos ("cosechamos el girasol", "agregá la cosecha de
@@ -105,7 +105,8 @@ Consultas disponibles:
     5?").
   - que_se_hizo: todo lo que se hizo en un período ("¿qué se hizo en el lote 5 este mes?").
   En tipo_labor, la labor si la nombra: siembra, pulverizacion (aplicación, fumigación o pulverización, con
-  mosquito, dron o avión: "aplicamos", "fumigamos", "pulverizamos", "¿cuándo se fumigó?"), fertilizacion, carpidor, disco, rastra_cadena, rolo_picador, carpida (a mano), otra. null si no nombra
+  mosquito, dron o avión: "aplicamos", "fumigamos", "pulverizamos", "¿cuándo se fumigó?"), fertilizacion, carpidor, disco, rastra_cadena, rolo_picador,
+  rolo_desterronador, carpida (a mano), otra. Una resiembra o una aplicación selectiva van como siembra y pulverizacion. null si no nombra
   ninguna. El período, como en lluvia, solo si lo dice; si no, null.
 - gasto: cuánto se gastó o se lleva gastado ("¿cuánto se va gastando en el lote 3?", "¿cuánto llevo gastado en la
   campaña de soja 26/27?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto me costó el maíz?"). Poné lote y
@@ -237,16 +238,18 @@ rioplatense.
 - lote: el lote como lo nombra la persona, sin el campo ("lote 4", "el bajo", "la 7"). Los números, en cifras.
   null si no lo dice.
 - campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
-- tipo: siembra, pulverizacion, fertilizacion, carpidor (implemento), disco, rastra_cadena, rolo_picador,
-  carpida (carpida manual, a mano, con temporales, jornaleros o con la gente) u otra (cualquier otro trabajo).
+- tipo: siembra, resiembra (se volvió a sembrar: "resembramos", "la resiembra"), pulverizacion, fertilizacion,
+  carpidor (implemento), disco (también "disco desencontrado"), rastra_cadena, rolo_picador ("el rolo", sin decir
+  cuál), rolo_desterronador (solo si dice desterronador), carpida (carpida manual, a mano, con temporales, jornaleros o con la gente) u otra (cualquier otro trabajo).
   null si no se entiende cuál. Aplicación, fumigación y pulverización son lo mismo: pulverizacion ("fumigué",
   "pulvericé", "aplicamos", "fumigamos", "pulverizamos", "hicimos una aplicación", "la fumigación"). "Pasé el
   carpidor" es carpidor; "carpimos a mano" es carpida.
-- equipo: solo en pulverizacion, y solo si se dice: mosquito, dron o avion. null si no se dice.
+- equipo: solo en pulverizacion, y solo si se dice: mosquito, dron, avion o selectiva ("aplicación selectiva",
+  "pulverización selectiva", aunque diga que fue con el mosquito). null si no se dice.
 - ha: las hectáreas trabajadas. null si no se dicen.
 - todo_el_lote: true si dice que se trabajó todo el lote ("todo el lote", "el lote entero") sin decir las ha;
   false si no.
-- cultivo: en una siembra, lo que se sembró ("soja", "maíz"). null si no se dice.
+- cultivo: en una siembra o resiembra, lo que se sembró ("soja", "maíz"). null si no se dice.
 - distancia_surcos_cm: en una siembra, la distancia entre surcos (o entre hileras, o entre líneas), en centímetros:
   "a 52" o "a 52 centímetros" es 52, "a 17 y medio" es 17.5, "a 0,52 metros" es 52. No la confundas con las ha, la
   dosis ni un precio ("a 52 dólares" no es la distancia). null si no se dice. En una corrección, 0 si la persona
@@ -275,10 +278,10 @@ borrador, no agrega otro: devolvé un insumo con esa dosis o cantidad y sin prod
 que la persona no nombró, aunque esté en el borrador; el sistema sabe cuál es o lo pregunta.""",
     _objeto({
         "lote": _TEXTO, "campo": _TEXTO,
-        "tipo": {"anyOf": [{"type": "string", "enum": ["siembra", "pulverizacion", "fertilizacion", "carpidor",
-                                                        "disco", "rastra_cadena", "rolo_picador", "carpida",
-                                                        "otra"]}, {"type": "null"}]},
-        "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron", "avion"]}, {"type": "null"}]},
+        "tipo": {"anyOf": [{"type": "string", "enum": ["siembra", "resiembra", "pulverizacion", "fertilizacion",
+                                                        "carpidor", "disco", "rastra_cadena", "rolo_picador",
+                                                        "rolo_desterronador", "carpida", "otra"]}, {"type": "null"}]},
+        "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron", "avion", "selectiva"]}, {"type": "null"}]},
         "fecha_dicha": _TEXTO, "ha": _NUMERO, "todo_el_lote": {"type": "boolean"}, "cultivo": _TEXTO,
         "distancia_surcos_cm": _NUMERO, "contratado": {"type": ["boolean", "null"]},
         "descripcion": _TEXTO,
