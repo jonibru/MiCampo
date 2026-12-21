@@ -8,7 +8,8 @@
   y se confirma después, en el orden en que se mandó (RB-22). La pregunta vence a los 30 minutos (RB-22).
 - El estado vive en mensaje_bot (estado y borrador) y cada paso queda en evento_bot (HU-09).
 - Audios (RB-03, RB-04): con transcriptor, el audio se baja, se guarda, se transcribe una sola vez (queda en
-  mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
+  mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa. Apenas se
+  toma un audio se manda "Procesando el audio..." (pedido del 21/12/2026), mientras se baja y se transcribe.
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
 - Una consulta con varios lotes o productos posibles los lista numerados y guarda las opciones en su borrador
@@ -130,6 +131,7 @@ class Contexto:
     uso: Uso = field(default_factory=Uso)
     contexto: str | None = None     # lo que recibe el modelo además del mensaje (micampo.bot.contexto)
     saludo: str | None = None       # nombre con el que se saluda; se gasta en la primera respuesta que sale
+    aviso: threading.Thread | None = None   # el envío de "Procesando el audio...": la respuesta sale después
 
 
 def _resumen(d: dict) -> str:
@@ -217,6 +219,15 @@ class Worker:
             self._cerrar_sin_contexto(m, "rechazado", textos.SIN_ESTABLECIMIENTO, "sin establecimiento activo")
             return
         c = Contexto(m, m["usuario_id"], m["establecimiento_id"])
+        if m["tipo"] == "audio" and self.transcriptor is not None and not m.get("transcripcion"):
+            self._avisar_audio(c)
+        try:
+            self._atender(c)
+        finally:
+            self._esperar_aviso(c)      # si algo falló, el mensaje de error también sale después del aviso
+
+    def _atender(self, c: Contexto) -> None:
+        m = c.mensaje
         if self.saludar:
             c.saludo = self._nombre_para_saludar(c)
         if m["tipo"] == "audio" and self.transcriptor is not None and not self._transcribir(c):
@@ -1262,6 +1273,26 @@ class Worker:
 
     # Base y canal ------------------------------------------------------------------------------------------------
 
+    def _avisar_audio(self, c: Contexto) -> None:
+        """Manda "Procesando el audio..." en paralelo, para no sumarle demora a la respuesta. No queda como paso
+        'respuesta': no es parte de la charla que ve el modelo ni cuenta en la demora de las métricas. Si falla, el
+        error queda en la línea de tiempo y el mensaje sigue."""
+        def mandar() -> None:
+            try:
+                self.canal.enviar_texto(c.mensaje["telefono"], textos.AUDIO_PROCESANDO)
+            except Exception as e:  # noqa: BLE001
+                log.exception("no se pudo avisar que se procesa el audio %s", c.mensaje["id"])
+                errores.registrar_en_mensaje(self.pool, c.mensaje, "whatsapp", e)
+
+        c.aviso = threading.Thread(target=mandar, name="aviso-audio", daemon=True)
+        c.aviso.start()
+
+    @staticmethod
+    def _esperar_aviso(c: Contexto) -> None:
+        if c.aviso is not None:
+            c.aviso.join()
+            c.aviso = None
+
     def _transcribir(self, c: Contexto) -> bool:
         """RB-04: baja el audio, lo guarda (RB-03) y lo transcribe con los nombres del establecimiento como palabras
         clave. La transcripción queda en el mensaje y el mensaje sigue como un texto. Un audio que vuelve a la cola
@@ -1467,6 +1498,7 @@ class Worker:
         self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None, m)
 
     def _enviar(self, c: Contexto, salida: Salida) -> None:
+        self._esperar_aviso(c)
         if c.saludo and salida.textos:
             salida.textos[0] = textos.saludar(c.saludo, salida.textos[0])
             c.saludo = None
