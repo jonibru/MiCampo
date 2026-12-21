@@ -21,6 +21,7 @@ class Revision:
     error: str | None = None          # por qué se pregunta (dato inválido)
     avisos: list[str] = field(default_factory=list)
     detalle: list[str] = field(default_factory=list)   # lo calculado para la confirmación (ciclo, costo según rol)
+    hecho: object | None = None       # cómo quedaría la carga según la base (para juntar varias en un solo bloque)
 
 
 class TipoCarga(Protocol):

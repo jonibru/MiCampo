@@ -26,6 +26,7 @@ from micampo.operaciones.productos import FACTOR_RARO, agregar_desde_catalogo
 UNIDADES_INSUMO = ("l", "kg", "bolsa", "unidad", "semilla")
 MONEDAS = ("USD", "ARS")
 NUMERO_MAXIMO = Decimal("9999999999")
+NOTAS_MAXIMO = 500                                  # el mismo que exige la base
 DISTANCIA_SURCOS_CM = (Decimal(15), Decimal(100))   # las mismas que exige la base
 # Dato del formulario que corresponde a cada regla de la base con marca fija.
 _CAMPO_DEL_CODIGO = {"ha_de_mas": "ha", "ciclo_cerrado": "fecha", "otro_ciclo_abierto": "cultivo_id"}
@@ -57,6 +58,7 @@ class DatosLabor:
     insumos: list[Insumo] = field(default_factory=list)
     distancia_surcos_cm: Decimal | None = None   # opcional, solo en la siembra; no cambia costos ni stock
     resiembra: bool = False                      # una siembra que se nombra "Resiembra" (21/12/2026)
+    notas: str | None = None                     # opcional, solo en la siembra; no cambia costos ni stock (21/12/2026)
 
 
 def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, unidad: str | None, dosis_ha=None,
@@ -80,7 +82,7 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
                    contratado: bool = False, cultivo_id: UUID | None = None, descripcion: str | None = None,
                    moneda: str = "USD", precio_ha_declarado=None, costo_declarado=None,
                    insumos: list[Insumo] | None = None, distancia_surcos_cm=None,
-                   resiembra: bool = False) -> DatosLabor:
+                   resiembra: bool = False, notas: str | None = None) -> DatosLabor:
     """Revisa la forma de los datos. Las reglas de negocio (ciclo, ha limpias, equipo, semillas, costeo) las aplica
     la base al cargar; acá solo se adelantan las que dependen nada más que del pedido, con un mensaje claro."""
     if lote_id is None:
@@ -98,6 +100,11 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
     distancia = _distancia_surcos(distancia_surcos_cm, tipo_labor)
     if resiembra and tipo_labor != "siembra":
         raise ErrorValidacion("La resiembra se indica solo en la siembra.", "resiembra")
+    notas = texto_opcional(notas, "notas")
+    if notas and tipo_labor != "siembra":
+        raise ErrorValidacion("Las notas se indican solo en la siembra.", "notas")
+    if notas and len(notas) > NOTAS_MAXIMO:
+        raise ErrorValidacion(f"Las notas pueden tener hasta {NOTAS_MAXIMO} caracteres.", "notas")
     if moneda not in MONEDAS:
         raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
     precio = numero_opcional(precio_ha_declarado, "costo_real.importe", "el importe", cero=True, maximo=NUMERO_MAXIMO)
@@ -106,7 +113,7 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
         raise ErrorValidacion("El costo va por ha o total, no los dos.", "costo_real.por")
     return DatosLabor(lote_id, tipo_labor, fecha, ha, bool(contratado), cultivo_id,
                       texto_opcional(descripcion, "descripcion"), moneda, precio, costo, list(insumos or []),
-                      distancia, bool(resiembra))
+                      distancia, bool(resiembra), notas)
 
 
 def _distancia_surcos(valor, tipo_labor: str) -> Decimal | None:
@@ -134,11 +141,11 @@ def cargar_labor(conn: psycopg.Connection, datos: DatosLabor) -> UUID:
         with errores_de_la_base(no_existe="El cultivo no existe."):
             labor_id = conn.execute(
                 "insert into labor (establecimiento_id, lote_id, tipo_labor_id, fecha, ha, contratado, cultivo_id, "
-                "descripcion, moneda, precio_ha_declarado, costo_declarado, distancia_surcos_cm, resiembra) values "
-                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+                "descripcion, moneda, precio_ha_declarado, costo_declarado, distancia_surcos_cm, resiembra, notas) values "
+                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
                 (datos.lote_id, tipo[0], datos.fecha, datos.ha, datos.contratado, datos.cultivo_id,
                  datos.descripcion, datos.moneda, datos.precio_ha_declarado, datos.costo_declarado,
-                 datos.distancia_surcos_cm, datos.resiembra)).fetchone()[0]
+                 datos.distancia_surcos_cm, datos.resiembra, datos.notas)).fetchone()[0]
     except ErrorValidacion as e:
         if str(e).startswith("No hay tipo de cambio cargado"):  # solo antes de la primera descarga
             raise ErrorValidacion("Todavía no hay tipo de cambio cargado.", "costo_real.moneda") from None
@@ -242,6 +249,7 @@ class Labor:
     costo_real: CostoReal | None                 # None si no se dijo o si el rol no ve costos
     distancia_surcos_cm: Decimal | None          # solo en la siembra, si se dijo
     resiembra: bool
+    notas: str | None                            # solo en la siembra, si hay
 
 
 _CON_ANULADAS = """
@@ -253,7 +261,7 @@ _CON_ANULADAS = """
     (app.es_dueno() or l.creado_por = app.usuario_id()) and ci.estado <> 'cerrado',
     l.precio_servicio_ha_usd, l.costo_servicio_usd, l.costo_insumos_usd, l.costo_total_usd, l.costo_total_ha_usd,
     l.precio_ha_declarado, l.costo_declarado, l.moneda, l.tipo_cambio, l.distancia_surcos_cm,
-    l.resiembra
+    l.resiembra, l.notas
   from labor l
   join tipo_labor t on t.id = l.tipo_labor_id
   join lote lo on lo.id = l.lote_id
@@ -293,7 +301,7 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
             real = CostoReal(precio_ha if precio_ha is not None else costo_dicho,
                              "ha" if precio_ha is not None else "total", moneda, tc)
         c = Costos(*f[26:31], f[20]) if costos else None
-        labores.append(Labor(*f[:26], insumos[f[0]], temporales.get(f[0]), c, real, f[35], f[36]))
+        labores.append(Labor(*f[:26], insumos[f[0]], temporales.get(f[0]), c, real, f[35], f[36], f[37]))
     return labores
 
 

@@ -461,8 +461,8 @@ def distancias(admin, est):
 def test_surcos_lo_dicho_se_ve_en_la_confirmacion_y_se_guarda(worker, canal, admin, enviar, est, modelo, dicha, texto,
                                                               guardada):
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo, dicha))
-    resumen = f"Siembra de Soja en Lote 1, 100 ha, a {texto} cm entre surcos, el miércoles 2/12/2026."
-    assert r.texto.startswith(f"Labor: {resumen}\n")
+    resumen = "Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026."
+    assert r.texto.startswith(f"Labor: {resumen}\nNotas: a {texto} cm entre surcos.\n")
     assert distancias(admin, est) == []
     assert conversar(worker, canal, enviar, est["tel_dueno"], "Sí").texto == f"Listo, cargué la labor: {resumen}"
     assert distancias(admin, est) == [Decimal(guardada)]
@@ -476,12 +476,12 @@ def test_surcos_si_no_se_dice_no_se_pregunta_ni_se_nombra(worker, canal, admin, 
     assert distancias(admin, est) == [None]
 
 
-@pytest.mark.parametrize("correccion, ahora, guardada", [(38, "100 ha, a 38 cm entre surcos, el", Decimal("38.0")),
-                                                         (0, "100 ha, el", None)])
+@pytest.mark.parametrize("correccion, ahora, guardada", [(38, "Notas: a 38 cm entre surcos.", Decimal("38.0")),
+                                                         (0, "Ciclo: Soja 2026/27.", None)])
 def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, correccion, ahora, guardada):
     modelo.extracciones["la distancia está mal"] = extraccion(distancia_surcos_cm=correccion)
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo), "la distancia está mal")
-    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, {ahora} miércoles")
+    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\n{ahora}\n")
     conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
     assert distancias(admin, est) == [guardada]
 
@@ -489,7 +489,7 @@ def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, 
 def test_surcos_corregir_otro_dato_no_la_borra(worker, canal, enviar, est, modelo):
     modelo.extracciones["fueron 40 ha"] = extraccion(ha=40)
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo), "fueron 40 ha")
-    assert "40 ha, a 52 cm entre surcos" in r.texto
+    assert "40 ha, el" in r.texto and "Notas: a 52 cm entre surcos." in r.texto
 
 
 @pytest.mark.parametrize("dicha", [Decimal("0.52"), Decimal("14.9"), Decimal("100.1"), 5200, -52])

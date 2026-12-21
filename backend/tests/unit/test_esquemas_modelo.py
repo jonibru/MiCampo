@@ -51,7 +51,8 @@ def test_cada_esquema_entra_en_los_limites_de_la_api(nombre):
 def test_el_esquema_de_labores_deja_margen():
     uniones, opcionales = contar(prompts.EXTRACTORES["labor"][1])
     # 18/12/2026: la distancia entre surcos sumó una unión, y el producto de un insumo pasó a ser opcional.
-    assert (uniones, opcionales) == (12, 7)
+    # 21/12/2026: igual_que sumó una unión, y semillas_metro, un opcional.
+    assert (uniones, opcionales) == (13, 8)
 
 
 def test_los_datos_opcionales_no_aceptan_null_ni_son_obligatorios():
@@ -235,6 +236,30 @@ def test_con_respaldo_cada_intento_se_cobra_a_su_precio(monkeypatch):
     assert uso.modelo == "claude-opus-4-8"
     assert (uso.tokens_entrada, uso.tokens_salida) == (2000, 100)
     assert uso.costo_usd == (Decimal("2") * 1000 + Decimal("5") * 1000 + Decimal("25") * 100) / Decimal(1_000_000)
+
+
+def test_las_instrucciones_van_con_cache_y_el_mensaje_aparte(monkeypatch):
+    """21/12/2026: lo que cambia en cada mensaje no va en la parte guardada; si no, nunca se reutilizaría."""
+    from types import SimpleNamespace as N
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    pedidos = _con_respuesta(monkeypatch, modelo, _Respuesta(N(input_tokens=1, output_tokens=1, iterations=None)))
+    for texto, contexto in (("llovieron 12", "Hoy es lunes."), ("llovieron 30", "Hoy es martes.")):
+        modelo.extraer("lluvia", texto, contexto=contexto)
+    (a,), (b,) = pedidos[0]["system"], pedidos[1]["system"]
+    assert a == b and a["cache_control"] == {"type": "ephemeral"}
+    assert "llovieron 12" not in a["text"] and "llovieron 12" in pedidos[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("escritos, leidos, costo", [(4000, 0, "10000"), (0, 4000, "400"), (None, None, "0")])
+def test_el_costo_cuenta_la_cache(monkeypatch, escritos, leidos, costo):
+    from types import SimpleNamespace as N
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    _con_respuesta(monkeypatch, modelo, _Respuesta(N(
+        input_tokens=500, output_tokens=100, cache_creation_input_tokens=escritos, cache_read_input_tokens=leidos,
+        iterations=None)))
+    _, uso = modelo.extraer("lluvia", "llovieron 12")
+    assert uso.tokens_entrada == 500 + (escritos or 0) + (leidos or 0)
+    assert uso.costo_usd == (Decimal(2) * 500 + Decimal(10) * 100 + Decimal(costo)) / Decimal(1_000_000)
 
 
 def test_si_tambien_el_respaldo_se_niega_es_un_error_del_modelo(monkeypatch):

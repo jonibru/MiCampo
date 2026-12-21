@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-21.1"
+VERSION_PROMPT = "2026-12-21.2"
 
 CONTEXTO = """
 
@@ -27,7 +27,8 @@ de WhatsApp de un productor o de su encargado (escrito o transcripto de un audio
 Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
-    un lote, una compra de gasoil, una cosecha, un envío de grano, una venta de grano).
+    un lote, una compra de gasoil, una cosecha, un envío de grano, una venta de grano), o avisa que quiere cargar algo,
+    aunque todavía no dé los datos ("quiero cargar una siembra").
   - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, la
     lista de sus lotes o productos, quién cargó algo). También lo que sigue a una consulta reciente de la charla
     ("¿y en el lote 5?", "el lote molino del campo Casa").
@@ -40,7 +41,7 @@ Devolvé:
   - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron. Lo
   que agrega datos a la misma carga (las hectáreas, la dosis, el precio) va en el mismo fragmento, no en otra
-  carga. Una resiembra ("resembramos 40 ha del lote 3") es una labor aparte de la siembra.
+  carga. Dos lluvias con distintos mm o distinto día son dos cargas ("20 milímetros en el molino y 15 en el lote 1").
   Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
   Lo que confirma o da una instrucción sobre una carga de la que ya se habló no es una carga: en "sí, cargalo y
   agregá la cosecha de girasol" hay una sola, la cosecha.
@@ -50,7 +51,15 @@ Tipos de carga:
 - lluvia: cuánto llovió (mm).
 - compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, repuestos).
 - labor: trabajo en un lote (siembra, resiembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra). Aplicación,
-  fumigación y pulverización son la misma labor ("aplicamos", "fumigamos", "pulverizamos").
+  fumigación y pulverización son la misma labor ("aplicamos", "fumigamos", "pulverizamos"). La misma labor en varios lotes o en todo un campo ("sembré soja en el lote 4 y el 5", "sembramos todo el
+  campo de Aranda") es una sola carga, con todos los lotes en el fragmento. Si dice algo distinto de cada lote (las
+  hectáreas, la dosis, los productos), es una carga por lote, y en el fragmento de cada una repetí lo que vale para todas (qué se hizo, el día, el producto y su unidad):
+  "ayer sembré soja, 40 ha en el lote 4 y 30 en el 5" son "ayer sembré soja, 40 ha en el lote 4" y "ayer sembré soja, 30
+  ha en el lote 5"; de "fumigué, 90 litros de glifosato en el 4 y 60 en el 5", la segunda es "fumigué, 60 litros de
+  glifosato en el lote 5". Contar que se sembró y enseguida que se
+  resembró, sin decir otro lote, otro día ni las hectáreas de cada cosa ("ayer sembramos soja en el lote 3. Resembramos
+  40 hectáreas"), también es una sola carga, con las dos frases en el fragmento. Si dice hectáreas de las dos o son
+  lotes distintos, son dos.
 - combustible: compra o descarga de gasoil ("trajeron 5000 litros de gasoil"). No es una compra de productos.
 - cosecha: la cosecha o trilla de un lote, aunque no diga los kilos ("cosechamos el girasol", "agregá la cosecha de
   girasol en 30 hectáreas"). Nunca es labor ni otra_carga. Si el mensaje cuenta otra carga y además da un dato de la
@@ -236,8 +245,11 @@ Extraé los datos de una labor hecha en un lote (un trabajo de campo), de un men
 rioplatense.
 
 - lote: el lote como lo nombra la persona, sin el campo ("lote 4", "el bajo", "la 7"). Los números, en cifras.
-  null si no lo dice.
+  null si no lo dice. Si nombra varios, van todos juntos, como los dice ("4 y 5", "2, 3 y 6", "del 2 al 5", "4 de
+  Sánchez y 2 de Aranda", "todos menos el 3").
 - campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
+- todo_el_campo: true solo si dice que fue en todo un campo o en todos sus lotes ("todo el campo de Aranda", "todos los
+  lotes de Sánchez"): el campo va en campo, y lote y ha, en null. false si no.
 - tipo: siembra, resiembra (se volvió a sembrar: "resembramos", "la resiembra"), pulverizacion, fertilizacion,
   carpidor (implemento), disco (también "disco desencontrado"), rastra_cadena, rolo_picador ("el rolo", sin decir
   cuál), rolo_desterronador (solo si dice desterronador), carpida (carpida manual, a mano, con temporales, jornaleros o con la gente) u otra (cualquier otro trabajo).
@@ -254,6 +266,9 @@ rioplatense.
   "a 52" o "a 52 centímetros" es 52, "a 17 y medio" es 17.5, "a 0,52 metros" es 52. No la confundas con las ha, la
   dosis ni un precio ("a 52 dólares" no es la distancia). null si no se dice. En una corrección, 0 si la persona
   pide sacar ese dato.
+- semillas_metro: en una siembra, cuántas semillas (o plantas) por metro se echaron: "11 semillas por metro" u "11
+  plantas por metro" es 11. No es una dosis ni un insumo. Se omite si no se dice. En una corrección, 0 si la persona pide
+  sacar ese dato.
 - contratado: true si dice que el servicio fue contratado ("vino el contratista", "contraté", "lo hizo Pérez");
   false si dice que lo hicieron con equipo propio ("con nuestro dron", "con el mosquito nuestro"); null si no dice
   nada de eso. Nombrar el equipo ("fue con dron", "con el mosquito") no dice si fue contratado: null.
@@ -267,7 +282,13 @@ rioplatense.
   "glifosato 66"), y la dosis por hectárea (dosis_ha) o la cantidad total usada (cantidad), una de las dos, y la
   unidad (l, cc, kg, g, bolsa o semilla para semillas por ha). Además, la categoría del producto si se dice o si el
   nombre la deja clara ("glifosato" es herbicida, "urea" es fertilizante, la semilla de una siembra es semilla), o
-  null; y en semillas, los kg por bolsa si se dicen. Lista vacía si no se nombra ningún producto.
+  null; y en semillas, los kg por bolsa si se dicen. Una característica de la variedad ("resistente a glufosinato",
+  "RR") no es un producto usado ni parte del nombre: se deja afuera. Lista vacía si no se nombra ningún producto.
+- igual_que: solo si dice que se usó lo mismo que en otra labor ("misma dosis que el lote 5", "lo mismo que en el lote
+  4 de Sánchez", "la misma carga que la anterior"): el lote de esa otra labor como lo dice, con su campo si lo nombra
+  ("lote 5", "lote 4 de Sánchez"), o "anterior" si es la última que cargó. null si no. El sistema copia de esa labor
+  los productos y las dosis: no los pongas en insumos aunque figuren en la charla. En insumos va solo lo que la persona
+  dice distinto ("misma dosis que el lote 5 pero con 3 litros de paraquat").
 - insumos_quitar: solo en una corrección, los productos que la persona dice que no se usaron. Lista vacía si no.
 
 Dentro de insumos y costo, un dato que no se dice no se escribe (se omite); no va en null.""" +
@@ -283,6 +304,7 @@ que la persona no nombró, aunque esté en el borrador; el sistema sabe cuál es
                                                         "rolo_desterronador", "carpida", "otra"]}, {"type": "null"}]},
         "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron", "avion", "selectiva"]}, {"type": "null"}]},
         "fecha_dicha": _TEXTO, "ha": _NUMERO, "todo_el_lote": {"type": "boolean"}, "cultivo": _TEXTO,
+        "todo_el_campo": {"type": "boolean"}, "semillas_metro": {"type": "number"},
         "distancia_surcos_cm": _NUMERO, "contratado": {"type": ["boolean", "null"]},
         "descripcion": _TEXTO,
         "costo": {"anyOf": [_objeto({"importe": {"type": "number"},
@@ -290,9 +312,10 @@ que la persona no nombró, aunque esté en el borrador; el sistema sabe cuál es
                                      "moneda": {"type": "string", "enum": ["ARS", "USD"]}},
                                     opcionales=("moneda",)), {"type": "null"}]},
         "temporales": {"type": ["boolean", "null"]},
+        "igual_que": _TEXTO,             # obligatorio: siendo opcional, el modelo lo omitía aunque se dijera (21/12/2026)
         "insumos": {"type": "array", "items": _INSUMO},
         "insumos_quitar": {"type": "array", "items": {"type": "string"}},
-    }),
+    }, opcionales=("semillas_metro",)),
 )
 
 EXTRACTORES["combustible"] = (

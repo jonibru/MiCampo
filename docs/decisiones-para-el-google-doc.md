@@ -289,3 +289,34 @@ Para cambiar el texto: `frontend/src/terminos.ts`, y la versión ahí y en `back
 
 | 21 Dic 2026 | Se recalculó por única vez el servicio de 9 labores de La Victoria, cargadas con valores de referencia equivocados (excepción a RN-10 y RNF-16) | Anular y volver a cargar movía stock y ciclos, con más riesgo de error |
 |---|---|---|
+
+---
+
+## 21/12 · Varios lotes en un mensaje, "misma dosis" y notas de la siembra
+
+### Qué cambia
+
+- **Varios lotes en un mensaje:** "el lote 4 y 5 de Sánchez" o "todo el campo de Kusmac" arman una carga por lote, con una sola confirmación. Un total dicho para todos se reparte por hectárea solo si la persona dice que sí.
+- **"Misma dosis que el lote 5":** el sistema copia los productos y las dosis de la última labor de ese tipo en ese lote y muestra de dónde salieron. El modelo de lenguaje no copia números.
+- **Pulverización o fertilización sin productos:** se avisa siempre en la confirmación.
+- **Notas de la siembra:** texto opcional, en el bot y en el panel. Por el bot se anotan las semillas por metro; la distancia entre surcos sigue siendo un dato aparte y se muestra en el mismo renglón.
+
+### Texto nuevo para el Google Doc
+
+#### RF-08 (Labores), se agrega al final
+
+> Una misma labor se puede cargar en varios lotes, o en todo un campo, con un solo mensaje: queda una carga por lote y se confirman juntas. La siembra lleva notas opcionales (por ejemplo, semillas por metro), que no cambian costos ni stock.
+
+#### RB-05 (Confirmación), se agrega al final
+
+> Si se pide repetir los productos de otra labor ("misma dosis que el lote 5"), el sistema los copia y la confirmación dice de cuál. Un total dicho para varios lotes no se reparte sin preguntar.
+
+#### Modelo de datos
+
+> `labor.notas` (texto opcional de hasta 500 caracteres, solo en la siembra).
+
+#### Registro de decisiones, filas nuevas
+
+| 21 Dic 2026 | Una labor en varios lotes es una carga por lote (RF-08) | Cada lote tiene su ciclo y sus costos; se puede corregir o anular uno sin tocar los demás |
+|---|---|---|
+| 21 Dic 2026 | Las notas van solo en la siembra (RF-08) | Es donde se pidieron: distancia entre surcos y semillas por metro |

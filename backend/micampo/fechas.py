@@ -31,7 +31,8 @@ def fecha_local(momento: datetime) -> date:
 
 def _normalizar(texto: str) -> str:
     sin_acentos = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
-    return re.sub(r"\s+", " ", sin_acentos).strip(" .,;:!?¿¡")
+    t = re.sub(r"\s+", " ", re.sub(r"[,;]", " ", sin_acentos)).strip(" .,;:!?¿¡")
+    return re.sub(r"\b([a-z]+)(?: \1\b)+", r"\1", t)             # «ayer, ayer»: repetido al hablar
 
 
 def _dia_del_mes(dia: int, referencia: date) -> date | None:
@@ -125,8 +126,9 @@ def resolver_fecha(dicho: str | None, referencia: date) -> date | None:
     if relativa is not None:
         return relativa
     t = re.sub(r"\s+", " ", _APROXIMADO.sub(" ", t)).strip()      # «más o menos el 15 de septiembre»
-    t = re.sub(r"^(el|la|este|esta|del|de|en el|fue el|fue)\s+", "", t)
+    t = re.sub(r"^(en el|fue el|el|la|este|esta|del|de|fue)\s+", "", t)
     t = re.sub(r"\s+(pasado|pasada|que paso)$", "", t)
+    t = re.sub(r"^dia\s+(?:de\s+)?(?=[a-z])", "", t)               # «el día de ayer», «en el día martes»
 
     if t in ("hoy", "esta manana", "esta tarde", "esta noche", "recien", "ahora", "ahora mismo", "hoy a la manana",
              "hoy a la tarde", "hoy a la noche", "hoy temprano"):
@@ -151,6 +153,12 @@ def resolver_fecha(dicho: str | None, referencia: date) -> date | None:
                      + r")(?:\s+(?:de|del)\s+(\d{4}))?", t)
     if m:
         return _dia_y_mes(int(m.group(1)), MESES.index(m.group(2)) + 1, m.group(3), referencia)
+
+    # 20 del 12, 20 del 12 del 2026 (como se dicta en un audio)
+    m = re.fullmatch(r"(?:(?:" + "|".join(DIAS_SEMANA) + r")\s+)?(\d{1,2})\s+del?\s+(?:mes\s+)?(\d{1,2})"
+                     r"(?:\s+(?:del?\s+)?(?:ano\s+)?(\d{2}|\d{4}))?", t)
+    if m:
+        return _dia_y_mes(int(m.group(1)), int(m.group(2)), m.group(3), referencia)
 
     # el 3, martes 3, el dia 3
     m = re.fullmatch(r"(?:dia\s+|(?:" + "|".join(DIAS_SEMANA) + r")\s+)?(\d{1,2})", t)
