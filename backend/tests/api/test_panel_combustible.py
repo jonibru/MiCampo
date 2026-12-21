@@ -1,5 +1,5 @@
-"""API del panel: combustible como costo del establecimiento, no stock (decisión del 4/12/2026; RN-15, RN-01, RN-16,
-RB-18, RN-09). Contrato: docs/api-panel.md."""
+"""API del panel: gasoil como nota, ni costo ni stock, con el precio opcional (decisión del 21/12/2026; RF-45, RN-01,
+RN-16, RB-18, RN-09). Contrato: docs/api-panel.md."""
 import uuid
 from datetime import datetime
 
@@ -76,8 +76,23 @@ def test_con_el_total_o_en_dolares(cliente, est, dolar_actual):
     assert (usd["tipo_cambio"], usd["total_usd"]) == (None, "6250.00")
 
 
+def test_sin_precio(cliente, est, dolar_actual):
+    """Solo litros y fecha. En la lista, el total anotado suma las que tienen precio."""
+    dolar_actual(1000)
+    rev = ok(cliente.post("/api/combustible/revisar", json=carga(precio_litro=None), headers=est["h_dueno"]))
+    assert (rev["litros"], rev["precio_litro"], rev["importe_total"]) == ("5000.00", None, None)
+    c = ok(cliente.post("/api/combustible", json={"fecha": "2026-12-04", "litros": "15000"},
+                        headers=con_clave(est["h_dueno"])), 201)
+    assert c["litros"] == "15000.00"
+    assert [c[k] for k in ("precio_litro", "importe_total", "tipo_cambio", "total_usd", "precio_litro_usd")] == [None] * 5
+    ok(cliente.post("/api/combustible", json=carga(), headers=con_clave(est["h_dueno"])), 201)
+    lista = ok(cliente.get("/api/combustible", headers=est["h_dueno"]))
+    assert (lista["litros"], lista["total_usd"], len(lista["cargas"])) == ("20000.00", "10250.00", 2)
+    historial = ok(cliente.get("/api/historial", headers=est["h_dueno"]))
+    assert {x["gasoil"]["total_usd"] for x in historial["cargas"]} == {None, "10250.00"}
+
+
 @pytest.mark.parametrize("cuerpo, campo, mensaje", [
-    (carga(precio_litro=None), "precio_litro", "Falta el precio: por litro o total."),
     (carga(importe_total="100"), "precio_litro", "Va el precio por litro o el total, no los dos."),
     (carga(litros=None), "litros", "Faltan los litros."),
     (carga(litros="0"), "litros", "Los litros tienen que ser más que cero."),

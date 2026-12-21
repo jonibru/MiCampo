@@ -8,9 +8,7 @@ import { DatosGuardados } from "./ui/DatosGuardados";
 import { Entrar } from "./pantallas/Entrar";
 import { CrearCuenta } from "./pantallas/CrearCuenta";
 import { Campos } from "./pantallas/Campos";
-import { CargarDesmonte } from "./pantallas/CargarDesmonte";
 import { CargarGasoil } from "./pantallas/CargarGasoil";
-import { Desmontes } from "./pantallas/Desmontes";
 import { Compras } from "./pantallas/Compras";
 import { CargarCompra } from "./pantallas/CargarCompra";
 import { Gasoil } from "./pantallas/Gasoil";
@@ -40,7 +38,7 @@ import logo from "./ui/logo-mi-campo.png";
 const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: string[] }[] = [
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
-  { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias", "/gasoil", "/desmontes"] },
+  { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias", "/gasoil"] },
   { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/compras", "/gastos"] },
 ];
 
@@ -49,7 +47,6 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "labor", a: "/labores/nueva", titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" },
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
   { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil", detalle: "Litros que trajeron", icono: "gasoil" },
-  { tipo: "desmonte", a: "/desmontes/nuevo", titulo: "Desmonte", detalle: "Hectáreas desmontadas", icono: "desmonte" },
   { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos que compraste", icono: "compra" },
 ];
 
@@ -69,7 +66,7 @@ function useBajando() {
 }
 
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
-const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/desmontes/nuevo", "/compras/nueva"];
+const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva"];
 
 
 export function App() {
@@ -127,8 +124,6 @@ function ConSesion() {
         <Route path="/gastos/campana/:cultivoId/:campana" element={<GastoCampana />} />
         <Route path="/gasoil" element={<Gasoil />} />
         <Route path="/gasoil/nuevo" element={<CargarGasoil />} />
-        <Route path="/desmontes" element={<Desmontes />} />
-        <Route path="/desmontes/nuevo" element={<CargarDesmonte />} />
         <Route path="/compras" element={<Compras />} />
         <Route path="/compras/nueva" element={<CargarCompra />} />
         <Route path="/labores" element={<LaboresEnHistorial />} />

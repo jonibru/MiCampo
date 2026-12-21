@@ -77,6 +77,7 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 
 - Piloto 2 (enero): cosecha, envíos, stock de granos, ventas, rinde y márgenes.
 - Calculadora de margen proyectado por lote (piloto 2).
+- Desmonte en el panel y en el bot (sacado el 21/12). La base, las operaciones y la API siguen; las pantallas están en el historial de git (`CargarDesmonte.tsx` y `Desmontes.tsx`).
 - Dominio propio (por ejemplo, el panel en `panel.micampo.com.ar`) y página web.
 - Mudar el backend a Fly.io.
 - Foto de perfil del establecimiento.

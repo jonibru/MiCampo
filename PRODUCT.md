@@ -39,7 +39,7 @@ Va bien si el productor carga sin pensar en la herramienta y confía en los núm
 
 ## Capabilities and Constraints
 
-- **Piloto 1** (antes del 15/12/2026): campos y lotes, ciclos y cierre de lote, desmonte, lluvias, valores de referencia, tipo de cambio, productos y stock, compras, labores con insumos y costo, anulación, historial y exportación.
+- **Piloto 1** (antes del 15/12/2026): campos y lotes, ciclos y cierre de lote, lluvias, valores de referencia, tipo de cambio, productos y stock, compras, labores con insumos y costo, anulación, historial y exportación.
 - **Piloto 2** (primera quincena de enero de 2027): cosecha, envíos, stock de granos, ventas, rinde y márgenes.
 - **Permisos por rol (RB-18):** el encargado no ve costos totales, márgenes, utilidad ni ventas salvo que el dueño se lo habilite. El backend no manda lo que el rol no puede ver y el panel además lo oculta.
 - Toda carga pasa por una revisión con los mismos avisos que el bot antes de guardarse. Una carga es completa o no se guarda, y nunca se duplica.

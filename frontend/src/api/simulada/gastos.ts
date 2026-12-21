@@ -1,6 +1,6 @@
 // API simulada: gasto (docs/api-panel.md, "Gasto por lote, campaña, establecimiento y período"; RN-10, RN-15, RN-18,
 // RF-39, RB-18). Mismas reglas que micampo/operaciones/gastos.py: el gasto de un ciclo es servicio más insumos de sus
-// labores vigentes con el costo guardado al cargarlas; el desmonte y el gasoil son del establecimiento.
+// labores vigentes con el costo guardado al cargarlas; el desmonte es del establecimiento y el gasoil no suma.
 import { http, HttpResponse } from "msw";
 import type {
   DesmonteDeGasto, GastoCampana, GastoCiclo, GastoEstablecimiento, GastoLote, GastoPeriodo, GastoPorLabor, PendienteGasto,
@@ -196,15 +196,13 @@ export function handlersGastos(obtener: () => EstadoSim) {
       const campanas = [...new Map(conCultivo.map((c) => [c.cultivo!.id, c.cultivo!])).values()]
         .map((cu) => agrupar(conCultivo.filter((c) => c.cultivo!.id === cu.id), cu, campana, false)).sort((a, b) => Number(b.total_usd) - Number(a.total_usd));
       const enPreparacion = ciclos.filter((c) => !c.cultivo && c.estado === "en_preparacion");
-      const gasoil = estado.combustible.filter((c) => !c.anulada_en && dentro(c.fecha));
       const desmontes = desmontesDe(estado, (d) => dentro(d.fecha));
       const produccion = suma([...campanas.map((c) => c.total_usd), ...enPreparacion.map((c) => c.total_usd)]);
-      const gasoilUsd = suma(gasoil.map((g) => g.total_usd)), desmUsd = suma(desmontes.map((d) => d.costo_usd));
-      const total = produccion + gasoilUsd + desmUsd, ha = suma(conCultivo.map((c) => c.ha_limpias));
+      const desmUsd = suma(desmontes.map((d) => d.costo_usd));
+      const total = produccion + desmUsd, ha = suma(conCultivo.map((c) => c.ha_limpias));
       const cuerpo: GastoEstablecimiento = {
         campana, nombre: `${campana}/${String(campana + 1).slice(2)}`, desde, hasta,
-        produccion_usd: produccion === 0n ? "0" : aTexto(produccion, 2), gasoil_usd: gasoilUsd === 0n ? "0" : aTexto(gasoilUsd, 2),
-        gasoil_litros: gasoil.length ? aTexto(suma(gasoil.map((g) => g.litros), 2), 2) : "0", gasoil_cargas: gasoil.length,
+        produccion_usd: produccion === 0n ? "0" : aTexto(produccion, 2),
         desmontes_usd: desmUsd === 0n ? "0" : aTexto(desmUsd, 2), desmontes_ha: desmontes.length ? aTexto(suma(desmontes.map((d) => d.ha)), 2) : "0",
         total_usd: total === 0n ? "0" : aTexto(total, 2), ha: ha === 0n ? "0" : aTexto(ha, 2), total_ha_usd: porHa(total, ha),
         incompletas: ciclos.reduce((s, c) => s + c.incompletas, 0), pendientes: ciclos.flatMap((c) => c.pendientes), campanas, en_preparacion: enPreparacion,
@@ -234,14 +232,13 @@ export function handlersGastos(obtener: () => EstadoSim) {
       const ha = lote ? aBig(lote.ha_limpias, 2)! : suma(estado.lotes.filter((l) => activos.has(l.campo_id)).map((l) => l.ha_limpias));
       const servicios = suma(labores.map((l) => l.costos.costo_servicio_usd)), insumos = suma(labores.map((l) => l.costos.costo_insumos_usd));
       const desm = desmontesDe(estado, (d) => d.fecha >= desde && d.fecha <= hasta && (!lote || d.lote_id === lote.id));
-      // Con lote, el desmonte viene aparte y no suma; sin lote es todo el establecimiento, con gasoil y desmontes.
-      const gasoilUsd = lote ? 0n : suma(estado.combustible.filter((c) => !c.anulada_en && c.fecha >= desde && c.fecha <= hasta).map((c) => c.total_usd));
+      // Con lote, el desmonte viene aparte y no suma; sin lote es todo el establecimiento, con los desmontes.
       const desmUsd = lote ? 0n : suma(desm.map((d) => d.costo_usd));
-      const total = servicios + insumos + gasoilUsd + desmUsd;
+      const total = servicios + insumos + desmUsd;
       const cuerpo: GastoPeriodo = {
         desde, hasta, lote: lote ? { id: lote.id, nombre: lote.nombre, campo: estado.campos.find((c) => c.id === lote.campo_id)!.nombre } : null,
         servicios_usd: aTexto(servicios, 2), insumos_usd: aTexto(insumos, 2), embolsado_usd: "0", labores_usd: aTexto(servicios + insumos, 2),
-        gasoil_usd: gasoilUsd === 0n ? "0" : aTexto(gasoilUsd, 2), desmontes_usd: desmUsd === 0n ? "0" : aTexto(desmUsd, 2),
+        desmontes_usd: desmUsd === 0n ? "0" : aTexto(desmUsd, 2),
         total_usd: aTexto(total, 2), ha: aTexto(ha, 2), total_ha_usd: porHa(total, ha), labores: labores.length,
         incompletas: labores.filter((l) => l.costos.costo_incompleto).length, por_labor: porLaborDe(labores, ha), pendientes: pendientesDe(estado, labores),
         desmontes: lote ? desm : [],

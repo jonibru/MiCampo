@@ -12,7 +12,7 @@ import { fechaCorta, hoy } from "../util/fechas";
 import { formatearImporte, formatearSinCeros, sumarTextos } from "../util/numeros";
 
 // Gasto de un período (RN-15, RN-18, HU-07, HU-08): lo gastado entre dos fechas, de todo el establecimiento o de un
-// lote. Con un lote, el desmonte va aparte y no suma; sin lote suman el gasoil y los desmontes. Solo con costos (RB-18).
+// lote. Con un lote, el desmonte va aparte y no suma; sin lote suma. El gasoil no suma nunca (21/12/2026). Solo con costos (RB-18).
 
 export function GastoPeriodo() {
   const yo = useYo();
@@ -85,8 +85,7 @@ function Resultado({ g, hoyAr }: { g: Periodo; hoyAr: string }) {
           <dl className="datos">
             <dt>Servicios</dt><dd>{formatearImporte(g.servicios_usd, "USD")}</dd>
             <dt>Insumos</dt><dd>{formatearImporte(g.insumos_usd, "USD")}</dd>
-            {sinLote && <><dt>Gasoil</dt><dd>{formatearImporte(g.gasoil_usd, "USD")}</dd></>}
-            {sinLote && <><dt>Desmontes</dt><dd>{formatearImporte(g.desmontes_usd, "USD")}</dd></>}
+            {sinLote && Number(g.desmontes_usd) > 0 && <><dt>Desmontes</dt><dd>{formatearImporte(g.desmontes_usd, "USD")}</dd></>}
           </dl>
           <GastoPorTipo lista={g.por_labor} />
           <PendientesDeCosto pendientes={g.pendientes} />

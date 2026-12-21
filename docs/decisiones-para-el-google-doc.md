@@ -17,7 +17,7 @@ Las migraciones que nombran `decisiones-13-12.md`, `decisiones-15-12.md`, `decis
 - **Anular la compra que fijó el precio** vuelve al precio de referencia anterior.
 - **El cambio manual del precio de referencia** de cualquier producto o servicio se hace desde el panel, en cualquier momento (dueño, o encargado con costos habilitados). Por el bot queda como limitación: se agrega más adelante si hace falta.
 - **Orden:** vale lo último que se informó, sea una compra con precio o un cambio manual: por la fecha de la compra (un cambio manual cuenta con el día en que se hizo) y, el mismo día, lo último cargado. Así, una factura vieja cargada tarde no pisa un precio más nuevo. (Confirmado por el equipo el 13/12.)
-- **Gasoil:** la compra de gasoil sin precio también se valúa al precio de referencia del gasoil, que es el último precio por litro cargado, y la confirmación lo muestra para poder corregirlo.
+- **Gasoil:** ya no se valúa ni suma a los costos (ver "21/12 · El gasoil no es un costo").
 
 **Motivo:** con precios que suben (por ejemplo, un 30% después de seis meses de compras), el promedio ponderado tarda en alcanzar el precio real y los costos quedan por debajo. El último precio es el valor de reposición y se entiende sin explicación.
 
@@ -320,3 +320,36 @@ Para cambiar el texto: `frontend/src/terminos.ts`, y la versión ahí y en `back
 | 21 Dic 2026 | Una labor en varios lotes es una carga por lote (RF-08) | Cada lote tiene su ciclo y sus costos; se puede corregir o anular uno sin tocar los demás |
 |---|---|---|
 | 21 Dic 2026 | Las notas van solo en la siembra (RF-08) | Es donde se pidieron: distancia entre surcos y semillas por metro |
+
+---
+
+## 21/12 · El gasoil no es un costo, y el desmonte queda para más adelante
+
+### Qué cambia
+
+- **Gasoil:** cargar gasoil deja una nota: fecha y litros. El precio es opcional (por litro o total) y queda solo como información. No suma al gasto del establecimiento, ni en el panel ni en el bot. Si no se dice, el bot no lo pregunta ni usa el último cargado.
+- **Desmonte:** sale del panel (cargar, listar y filtrar) y de las consultas del bot. La tabla y las operaciones quedan. Al 21/12 no había ninguno cargado.
+
+### Texto nuevo para el Google Doc
+
+#### RF-45 (Combustible), reemplaza al actual
+
+> Cargar gasoil como nota informativa: fecha y litros, con el precio opcional, por litro o total, en pesos por defecto o en dólares (RN-01, RN-16). No es stock ni costo. Lo cargan el dueño y el encargado; el encargado sin costos habilitados ve la carga sin importes (RB-18). Se ve en el historial.
+
+#### RN-15 (Costos del establecimiento)
+
+> Sacar "combustible (RF-45)" de la lista y agregar: el combustible no es un costo aparte, porque el precio de referencia de cada labor ya lo incluye (RN-11).
+
+También hay que sacar el combustible de los costos del establecimiento en el glosario, en "Costos e ingresos" y en el modelo de datos (`combustible`, `costo_general`).
+
+#### RF-02 y RN-18 (Desmonte)
+
+> Pasan de Piloto 1 a "más adelante".
+
+RF-43: "+ Cargar" ofrece labor, lluvia, gasoil y compra.
+
+#### Registro de decisiones, filas nuevas
+
+| 21 Dic 2026 | El gasoil es una nota informativa con precio opcional; no suma a ningún costo (RF-45, RN-15). Reemplaza la decisión del 4/12 | El precio de cada labor ya incluye el gasoil del tractor: sumarlo lo contaba dos veces |
+|---|---|---|
+| 21 Dic 2026 | El desmonte sale del panel y del bot por ahora (RF-02, RN-18) | Se retoma más adelante |

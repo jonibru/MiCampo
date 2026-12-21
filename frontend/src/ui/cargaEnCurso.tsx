@@ -4,14 +4,13 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from "re
  * Qué formularios tienen algo escrito sin guardar. "Cargar datos" y la guardia de salida (`GuardiaSalida` en App.tsx)
  * lo consultan para no descartar una carga a medias sin preguntar (RF-43; critique del 14/12/2026, F1).
  */
-export type TipoCarga = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "valores";
+export type TipoCarga = "labor" | "lluvia" | "gasoil" | "compra" | "valores";
 
 /** Cómo se nombra lo que se perdería: "¿Descartar {nombre} sin guardar?". */
 export const NOMBRE_CARGA: Record<TipoCarga, string> = {
   labor: "una labor",
   lluvia: "una lluvia",
   gasoil: "una carga de gasoil",
-  desmonte: "un desmonte",
   compra: "una compra",
   valores: "los cambios de los valores",
 };

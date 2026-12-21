@@ -13,7 +13,7 @@ import { formatearImporte, formatearSinCeros } from "../util/numeros";
 import { emojiDe } from "./Inicio";
 
 // Gasto del establecimiento (RN-15, RN-18, RF-39, HU-07, HU-08): todo lo gastado en un año agrícola (1/5 al 30/4).
-// Acá el gasoil y los desmontes sí suman, porque es el gasto del establecimiento. Solo para quien ve costos (RB-18).
+// El gasoil no suma: el precio de cada labor ya lo incluye (decisión del 21/12/2026). Solo para quien ve costos (RB-18).
 
 export function Gastos() {
   const yo = useYo();
@@ -71,11 +71,8 @@ function Resumen({ g }: { g: GastoEstablecimiento }) {
               <Fila key={c.id} a={`/lotes/${encodeURIComponent(c.lote?.id ?? "")}`} estado={origen()} emoji={emojiDe("Preparación")}
                 titulo={`En preparación · ${c.lote?.nombre ?? ""}`} detalle={c.lote?.campo ?? ""} usd={c.total_usd} porHa={c.total_ha_usd} />
             ))}
-            {Number(g.gasoil_usd) > 0 && (
-              <Fila a="/gasoil" estado={origen()} emoji="⛽" titulo="Gasoil" detalle={`${formatearSinCeros(g.gasoil_litros)} l · ${g.gasoil_cargas === 1 ? "1 carga" : `${g.gasoil_cargas} cargas`}`} usd={g.gasoil_usd} />
-            )}
             {Number(g.desmontes_usd) > 0 && (
-              <Fila a="/desmontes" estado={origen()} emoji="🪓" titulo="Desmonte" detalle={`${formatearSinCeros(g.desmontes_ha)} ha`} usd={g.desmontes_usd} />
+              <Fila a="/historial" estado={origen()} emoji="🪓" titulo="Desmonte" detalle={`${formatearSinCeros(g.desmontes_ha)} ha`} usd={g.desmontes_usd} />
             )}
           </ul>
           <PendientesDeCosto pendientes={g.pendientes} />

@@ -24,7 +24,7 @@ from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.productos import listar_productos
 
 ESTADOS = ("en_preparacion", "abierto", "sin_ciclo")
-TIPOS_CARGA = ("labor", "lluvia", "compra", "gasoil", "desmonte")
+TIPOS_CARGA = ("labor", "lluvia", "compra", "gasoil")   # sin desmonte por ahora (21/12/2026)
 MAX_LOTES = 25
 MAX_PRODUCTOS = 20
 MAX_CARGAS = 3

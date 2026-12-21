@@ -1,5 +1,5 @@
 """Consulta de gasoil por el bot: «¿cuándo se cargó gasoil?», «¿cuánto gasoil se cargó este año?»
-(RN-15, decisión del 4/12/2026: no es stock, son cargas sueltas como gasto del establecimiento; RB-17, RB-18, RNF-16).
+(RF-45, decisión del 21/12/2026: ni stock ni costo, son cargas sueltas con el precio opcional; RB-17, RB-18, RNF-16).
 
 El número sale de listar_combustible, la operación de GET /api/combustible.
 """
@@ -58,7 +58,7 @@ def test_cuanto_gasoil_se_cargo_este_anio(worker, canal, admin, enviar, est, mod
     m = enviar(est["tel_dueno"], ESTE_ANIO)
     worker.procesar_todo()
     assert canal.ultimo().texto == ("Gasoil en lo que va de 2026 (del 1/1 al 3/12): 8.000 l en 3 cargas: "
-                                    "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Gasto: US$ 16.300.")
+                                    "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Precio anotado: US$ 16.300, no suma a los costos.")
     assert admin.execute("select estado from mensaje_bot where id = %s", (m,)).fetchone()[0] == "consulta_respondida"
     assert [x[0] for x in modelo.llamadas] == ["clasificar", "elegir_consulta"]     # RB-17: no hay carga
 
@@ -66,12 +66,24 @@ def test_cuanto_gasoil_se_cargo_este_anio(worker, canal, admin, enviar, est, mod
 def test_cuando_se_cargo_sin_periodo_mira_el_ultimo_anio(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], CUANDO) == (
         "Gasoil en el último año (del 4/12/2025 al 3/12/2026): 8.000 l en 3 cargas: "
-        "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Gasto: US$ 16.300.")
+        "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Precio anotado: US$ 16.300, no suma a los costos.")
 
 
 def test_un_mes_con_una_sola_carga(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], EN_OCTUBRE) == \
-        "Gasoil en octubre de 2026 (del 1/10 al 31/10): 5.000 l en 1 carga, el 1/10. Gasto: US$ 10.000."
+        "Gasoil en octubre de 2026 (del 1/10 al 31/10): 5.000 l en 1 carga, el 1/10. Precio anotado: US$ 10.000, no suma a los costos."
+
+
+def test_las_cargas_sin_precio_se_cuentan_en_litros(worker, canal, enviar, est, pool):
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        cargar_combustible(conn, preparar_combustible(hoy=HOY, fecha=date(2026, 10, 5), litros=15000))
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], EN_OCTUBRE) == (
+        "Gasoil en octubre de 2026 (del 1/10 al 31/10): 20.000 l en 2 cargas: 5/10 15.000 l, 1/10 5.000 l. "
+        "Precio anotado en 1 de 2 cargas: US$ 10.000, no suma a los costos.")
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        cargar_combustible(conn, preparar_combustible(hoy=HOY, fecha=date(2026, 8, 5), litros=100))
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], EN_AGOSTO) == \
+        "Gasoil en agosto de 2026 (del 1/8 al 31/8): 100 l en 1 carga, el 5/8."
 
 
 def test_un_periodo_sin_cargas(worker, canal, enviar, est):
@@ -111,7 +123,7 @@ def test_el_encargado_ve_fechas_y_litros_sin_el_gasto(worker, canal, enviar, est
 
 def test_el_encargado_con_costos_habilitados_ve_el_gasto(worker, canal, admin, enviar, est):
     admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
-    assert preguntar(worker, canal, enviar, est["tel_encargado"], EN_OCTUBRE).endswith(" Gasto: US$ 10.000.")
+    assert preguntar(worker, canal, enviar, est["tel_encargado"], EN_OCTUBRE).endswith(" Precio anotado: US$ 10.000, no suma a los costos.")
 
 
 # Aislamiento (RNF-16) y mismo número que el panel ---------------------------------------------------------------
@@ -133,4 +145,4 @@ def test_mismo_numero_que_get_api_combustible(worker, canal, admin, pool, enviar
     assert r.status_code == 200, r.text
     assert (r.json()["litros"], r.json()["total_usd"], len(r.json()["cargas"])) == ("8000.00", "16300.00", 3)
     assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_ANIO).endswith("8.000 l en 3 cargas: "
-        "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Gasto: US$ 16.300.")
+        "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Precio anotado: US$ 16.300, no suma a los costos.")

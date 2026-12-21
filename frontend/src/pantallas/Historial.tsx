@@ -15,7 +15,6 @@ import { useOrigen, type Origen } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, momento, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
 import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
-import { costoDe, ha } from "./Desmontes";
 import { litros, precioDe } from "./Gasoil";
 import { BarraFiltros, textoPeriodo, useFiltrosHistorial } from "./historial/Filtros";
 import { ETIQUETA_UNIDAD } from "./labores/Insumos";
@@ -23,6 +22,18 @@ import { CalendarioDeLluvias, DialogoAnular, useHoy } from "./Lluvias";
 
 // Historial (RF-38, RF-43, HU-19): las cargas agrupadas por día, de la más nueva a la más vieja, con filtros; cada una
 // se amplía al tocarla. Sin filtros muestra los últimos 30 días. Abajo, el calendario de lluvias para desplegar.
+
+export const ha = (h: string) => `${formatearSinCeros(h)} ha`;
+
+/** "US$ 2.000 por ha · US$ 30.000 en total": lo que dijo la persona y lo que suma, en dólares. Vacío sin permiso (RB-18). */
+function costoDe(d: Desmonte): string | null {
+  if (!d.costo || d.costo_usd === undefined) return null;
+  const partes: string[] = [];
+  if (d.costo.por === "ha") partes.push(`${formatearImporte(d.costo.importe, d.costo.moneda)} por ha`);
+  else if (d.costo.moneda === "ARS") partes.push(formatearImporte(d.costo.importe, "ARS"));
+  partes.push(`US$ ${formatearSinCeros(d.costo_usd)} en total`);
+  return partes.join(" · ");
+}
 
 /** Cada tipo de carga con su ícono, para reconocerlo de un vistazo: siembra, aplicación, otra labor, gasoil, lluvia, desmonte y compra. */
 function iconoDeLabor(codigo: string): NombreIcono {
@@ -287,7 +298,7 @@ function ItemGasoil({ gasoil: g, alAnular, anulacion }: { gasoil: Combustible; a
           <FilasAnulacion anulacion={anulacion} />
         </tbody>
       </table>
-      {precio === null ? null : <p className="suave" style={{ marginBottom: 0 }}>El gasoil es un costo del establecimiento: no se descuenta del stock.</p>}
+      {precio === null ? null : <p className="suave" style={{ marginBottom: 0 }}>El precio es solo informativo: no suma a los costos.</p>}
       <div className="botones" style={{ marginTop: "0.75rem" }}>
         <Link className="boton boton--chico" to="/gasoil" state={origen()}>Ver todo el gasoil</Link>
         {g.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta carga</button>}
@@ -303,7 +314,6 @@ function ItemGasoil({ gasoil: g, alAnular, anulacion }: { gasoil: Combustible; a
 export function ItemDesmonte({ desmonte: d, alAnular, anulacion }: { desmonte: Desmonte; alAnular: () => void; anulacion?: AnulacionCarga }) {
   const [anulando, setAnulando] = useState(false);
   const mutacion = useAnularDesmonte();
-  const origen = useOrigen();
   const costo = costoDe(d);
   return (
     <Ampliable anulada={!!anulacion} icono="desmonte" titulo={`Desmonte · ${ha(d.ha)}`} resumen={<>{d.lote.campo} · <strong>{d.lote.nombre}</strong></>}
@@ -320,7 +330,6 @@ export function ItemDesmonte({ desmonte: d, alAnular, anulacion }: { desmonte: D
       </table>
       {costo && <p className="suave" style={{ marginBottom: 0 }}>El costo va al establecimiento, no al lote.</p>}
       <div className="botones" style={{ marginTop: "0.75rem" }}>
-        <Link className="boton boton--chico" to="/desmontes" state={origen()}>Ver los desmontes</Link>
         {d.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular este desmonte</button>}
       </div>
       {anulando && (

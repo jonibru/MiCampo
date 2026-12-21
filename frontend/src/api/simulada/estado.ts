@@ -34,17 +34,17 @@ export interface LluviaSim {
   motivo_anulacion: string | null;
 }
 
-/** Una compra de gasoil (RF-45): costo del establecimiento, no stock. Importes en centavos y décimas de milésima, como texto. */
+/** Una carga de gasoil (RF-45): ni costo ni stock. Sin precio, los importes van nulos. Importes en centavos y décimas de milésima, como texto. */
 export interface CombustibleSim {
   id: string;
   fecha: string;
   litros: string;
   moneda: Moneda;
-  precio_litro: string;
-  importe_total: string;
+  precio_litro: string | null;
+  importe_total: string | null;
   tipo_cambio: string | null;
-  total_usd: string;
-  precio_litro_usd: string;
+  total_usd: string | null;
+  precio_litro_usd: string | null;
   origen: Origen;
   creado_por: string;
   creado_en: string;

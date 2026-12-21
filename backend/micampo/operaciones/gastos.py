@@ -6,7 +6,8 @@ Decisiones del 15/12/2026, contrastadas con el diseño:
 - El gasto de un ciclo son sus costos de producción: el servicio y los insumos de cada labor vigente, con el costo
   guardado al cargarla (RN-10), y el embolsado de sus cosechas (RN-20). Las anuladas no cuentan.
 - Una labor con costo incompleto suma lo que tiene; se cuenta aparte para avisar que el total puede ser mayor.
-- El gasoil y las compras son del establecimiento: las compras van al stock y cuentan cuando el producto se aplica.
+- Las compras van al stock y cuentan cuando el producto se aplica.
+- El gasoil no suma en ningún lado (decisión del 21/12/2026): el precio de cada labor ya lo incluye (RN-11).
 - El desmonte es gasto del establecimiento (RN-18, RF-02): no suma. Se informa junto al ciclo para el que se hizo
   (los del lote desde el cierre del ciclo anterior hasta el cierre de este), porque es plata que se puso en el lote.
 - Sin filtro, el gasto de un lote es el de su ciclo abierto o en preparación; si no tiene, el del último cerrado.
@@ -20,10 +21,10 @@ Pedido del 15/12/2026 (mejoras sugeridas después de B3, aprobadas):
   temporales sin pago ya no se completa sola (el pago por día de referencia no se carga más); hay que anularla y
   cargarla de nuevo.
 - El gasto del establecimiento en una campaña (año agrícola, del 1/5 al 30/4): cada grano por separado, los lotes
-  en preparación (barbechos que todavía no tienen cultivo) y los gastos del establecimiento de esas fechas: gasoil y
-  desmontes (RN-15, RN-18). El total los junta; por ha, sobre las ha de los ciclos con cultivo.
+  en preparación (barbechos que todavía no tienen cultivo) y los desmontes de esas fechas (RN-15, RN-18). El total
+  los junta; por ha, sobre las ha de los ciclos con cultivo.
 - El gasto de un período, por fecha de cada carga: de uno o varios lotes (labores; los desmontes se informan aparte)
-  o de todo el establecimiento (labores, embolsado, gasoil y desmontes).
+  o de todo el establecimiento (labores, embolsado y desmontes).
 
 Las sumas se hacen en la base, en NUMERIC; acá solo se suman Decimal (nunca float).
 """
@@ -125,9 +126,6 @@ class GastoEstablecimiento:
     campanas: list[GastoCampana]                 # cada grano, de mayor a menor gasto
     en_preparacion: list[GastoCiclo]             # sin cultivo todavía, empezados en esas fechas
     produccion_usd: Decimal                      # granos + lotes en preparación
-    gasoil_usd: Decimal
-    gasoil_litros: Decimal
-    gasoil_cargas: int
     desmontes_usd: Decimal
     desmontes_ha: Decimal
     total_usd: Decimal
@@ -146,7 +144,6 @@ class GastoPeriodo:
     insumos_usd: Decimal
     embolsado_usd: Decimal
     labores_usd: Decimal                         # servicios + insumos + embolsado
-    gasoil_usd: Decimal                          # solo en todo el establecimiento
     desmontes_usd: Decimal                       # solo en todo el establecimiento (de un lote, va aparte)
     total_usd: Decimal
     ha: Decimal                                  # ha limpias actuales de los lotes
@@ -337,20 +334,15 @@ def fechas_campana(campana_anio: int) -> tuple[date, date]:
     return date(campana_anio, 5, 1), date(campana_anio + 1, 4, 30)
 
 
-def _gasoil_y_desmontes(conn, desde: date, hasta: date) -> tuple[Decimal, Decimal, int, Decimal, Decimal]:
-    litros, usd, cargas = conn.execute(
-        """select coalesce(sum(litros), 0), coalesce(sum(total_usd), 0), count(*) from combustible
-            where establecimiento_id = app.establecimiento_id() and anulada_en is null
-              and fecha between %s and %s""", (desde, hasta)).fetchone()
-    des_usd, des_ha = conn.execute(
+def _desmontes(conn, desde: date, hasta: date) -> tuple[Decimal, Decimal]:
+    return conn.execute(
         """select coalesce(sum(costo_usd), 0), coalesce(sum(ha), 0) from desmonte
             where establecimiento_id = app.establecimiento_id() and anulada_en is null
               and fecha between %s and %s""", (desde, hasta)).fetchone()
-    return usd, litros, cargas, des_usd, des_ha
 
 
 def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoEstablecimiento:
-    """Lo gastado en el establecimiento en un año agrícola: cada grano, los lotes en preparación y el gasoil y los
+    """Lo gastado en el establecimiento en un año agrícola: cada grano, los lotes en preparación y los
     desmontes de esas fechas."""
     _controlar(conn)
     desde, hasta = fechas_campana(campana_anio)
@@ -376,13 +368,13 @@ def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoE
     campanas = sorted((_campana(conn, cid, nombre, campana_anio, ciclos) for cid, (nombre, ciclos) in granos.items()),
                       key=lambda x: (-x.total_usd, x.cultivo))
     produccion = sum((x.total_usd for x in campanas), CERO) + sum((x.total_usd for x in preparacion), CERO)
-    gasoil_usd, litros, cargas, des_usd, des_ha = _gasoil_y_desmontes(conn, desde, hasta)
-    total = produccion + gasoil_usd + des_usd
+    des_usd, des_ha = _desmontes(conn, desde, hasta)
+    total = produccion + des_usd
     ha = sum((x.ha_limpias for x in campanas), CERO)
     pendientes = sorted([p for x in campanas for p in x.pendientes] + [p for x in preparacion for p in x.pendientes],
                         key=lambda p: p.fecha)
     return GastoEstablecimiento(campana_anio, f"{campana_anio}/{(campana_anio + 1) % 100:02d}", desde, hasta,
-                                campanas, preparacion, produccion, gasoil_usd, litros, cargas, des_usd, des_ha,
+                                campanas, preparacion, produccion, des_usd, des_ha,
                                 total, ha, _por_ha(total, ha),
                                 sum(x.incompletas for x in campanas) + sum(x.incompletas for x in preparacion),
                                 pendientes)
@@ -391,8 +383,8 @@ def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoE
 def gasto_periodo(conn: psycopg.Connection, desde: date, hasta: date, *,
                   lote_ids: list[UUID] | None = None) -> GastoPeriodo:
     """Lo gastado entre dos fechas (inclusive), por la fecha de cada carga. De los lotes pedidos, sus labores y el
-    embolsado de sus cosechas (los desmontes se informan aparte); sin lotes, todo el establecimiento, con el gasoil
-    y los desmontes."""
+    embolsado de sus cosechas (los desmontes se informan aparte); sin lotes, todo el establecimiento, con los
+    desmontes."""
     _controlar(conn)
     lotes = list(lote_ids) if lote_ids is not None else None
     rubros, servicios, insumos, n, incompletas = [], CERO, CERO, 0, 0
@@ -422,17 +414,17 @@ def gasto_periodo(conn: psycopg.Connection, desde: date, hasta: date, *,
               and (%s::uuid[] is null and not ca.archivado or l.id = any(%s::uuid[]))""", (lotes, lotes)).fetchone()[0]
     labores_usd = servicios + insumos + embolsado
     if lotes is None:
-        gasoil_usd, _l, _c, des_usd, _h = _gasoil_y_desmontes(conn, desde, hasta)
+        des_usd, _h = _desmontes(conn, desde, hasta)
         desmontes = []
     else:
-        gasoil_usd, des_usd = CERO, CERO
+        des_usd = CERO
         desmontes = [DesmonteDelLote(*f) for f in conn.execute(
             """select id, fecha, ha, costo_usd from desmonte
                 where establecimiento_id = app.establecimiento_id() and anulada_en is null
                   and fecha between %s and %s and lote_id = any(%s::uuid[]) order by fecha, creado_en""",
             (desde, hasta, lotes)).fetchall()]
-    total = labores_usd + gasoil_usd + des_usd
-    return GastoPeriodo(desde, hasta, lotes, servicios, insumos, embolsado, labores_usd, gasoil_usd, des_usd, total,
+    total = labores_usd + des_usd
+    return GastoPeriodo(desde, hasta, lotes, servicios, insumos, embolsado, labores_usd, des_usd, total,
                         ha, _por_ha(total, ha), n, incompletas, _ordenar(rubros, ha), pendientes, desmontes)
 
 

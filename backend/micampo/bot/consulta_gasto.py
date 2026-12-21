@@ -13,7 +13,8 @@ dijeron. Los números salen de micampo.operaciones.gastos, la misma operación d
 - Un lote sin campaña ni cultivo: el ciclo en curso o, si no tiene, el último cerrado. Un campo: cada lote.
 - Un cultivo: su campaña (cada grano por separado, RF-39).
 - Sin lote, campo ni cultivo («los costos totales», «el establecimiento»): el gasto del establecimiento en la
-  campaña, con cada grano, los lotes en preparación, el gasoil y los desmontes (RN-15, RN-18).
+  campaña, con cada grano, los lotes en preparación y los desmontes (RN-15, RN-18). El gasoil no suma: el precio de
+  cada labor ya lo incluye (decisión del 21/12/2026).
 - Con período («este mes»): lo cargado en esas fechas, del lugar o de todo el establecimiento.
 - Con comparar: dos campañas del mismo lote, cultivo o establecimiento, lado a lado y por ha.
 - Lote ambiguo, inexistente o «este lote» sin nombre: se ayuda a hacer la consulta completa.
@@ -284,8 +285,6 @@ def _establecimiento(conn, anio: int, detalle) -> tuple[str, dict]:
         n = "1 lote" if len(e.en_preparacion) == 1 else f"{len(e.en_preparacion)} lotes"
         total = sum((g.total_usd for g in e.en_preparacion), Decimal(0))
         lineas.append(f"- Lotes en preparación: {_usd(total)} ({n})")
-    if e.gasoil_cargas:
-        lineas.append(f"- Gasoil: {_usd(e.gasoil_usd)} ({fmt_numero(e.gasoil_litros)} l)")
     if e.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(e.desmontes_usd)} ({fmt_numero(e.desmontes_ha)} ha)")
     if e.ha and e.total_ha_usd is not None:
@@ -308,8 +307,6 @@ def _periodo(conn, lugar: consulta_lote.Lugar | None, periodo, detalle) -> tuple
     lineas += _rubros(g.por_labor)
     if g.embolsado_usd:
         lineas.append(f"- Embolsado: {_usd(g.embolsado_usd)}")
-    if lugar is None and g.gasoil_usd:
-        lineas.append(f"- Gasoil: {_usd(g.gasoil_usd)}")
     if lugar is None and g.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(g.desmontes_usd)}")
     nombres = _nombres_lotes(conn) if lugar is None or lugar.es_campo else None
@@ -385,8 +382,7 @@ def _comparar(conn, lugar, cultivo, anio: int, otro: int, detalle) -> tuple[str,
             e = op.gasto_establecimiento(conn, x)
             rubros = op._ordenar(op._juntar([r for c in e.campanas for r in c.por_labor]), e.ha)
             lado.append((f"Campaña {e.nombre}", e.total_usd, e.total_ha_usd, e.ha, rubros))
-        titulo = (f"Gasto del establecimiento, campaña {_campana_nombre(anio)} contra {_campana_nombre(otro)} "
-                  f"(con gasoil y desmontes):")
+        titulo = (f"Gasto del establecimiento, campaña {_campana_nombre(anio)} contra {_campana_nombre(otro)}:")
     return _comparacion(titulo, *lado), detalle
 
 
