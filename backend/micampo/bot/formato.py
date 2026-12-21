@@ -76,6 +76,7 @@ def _va_separada(antes: str, linea: str, *, segunda: bool, ultima: bool) -> bool
             or (segunda and (antes.startswith("✏️") or bool(rotulo and rotulo.group(1) in _CARGAS)))      # el título
             or (rotulo is not None and not _ROTULO.match(linea))                        # del ciclo y el costo a los avisos
             or (linea.startswith("Ojo:") and not antes.startswith("Ojo:"))
+            or linea.startswith("Notas:")                                               # van aparte, al final
             or (ultima and linea.startswith("¿")))                                      # la pregunta del final
 
 

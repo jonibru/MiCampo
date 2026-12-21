@@ -462,7 +462,9 @@ def test_surcos_lo_dicho_se_ve_en_la_confirmacion_y_se_guarda(worker, canal, adm
                                                               guardada):
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo, dicha))
     resumen = "Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026."
-    assert r.texto.startswith(f"Labor: {resumen}\nNotas: a {texto} cm entre surcos.\n")
+    # Las notas van al final, justo antes de la pregunta: primero la variedad, las cantidades y el costo.
+    assert r.texto.startswith(f"Labor: {resumen}\nCiclo: Soja 2026/27.\n")
+    assert f"\nNotas: a {texto} cm entre surcos.\n¿La cargo?" in r.texto
     assert distancias(admin, est) == []
     assert conversar(worker, canal, enviar, est["tel_dueno"], "Sí").texto == f"Listo, cargué la labor: {resumen}"
     assert distancias(admin, est) == [Decimal(guardada)]
@@ -476,12 +478,13 @@ def test_surcos_si_no_se_dice_no_se_pregunta_ni_se_nombra(worker, canal, admin, 
     assert distancias(admin, est) == [None]
 
 
-@pytest.mark.parametrize("correccion, ahora, guardada", [(38, "Notas: a 38 cm entre surcos.", Decimal("38.0")),
-                                                         (0, "Ciclo: Soja 2026/27.", None)])
-def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, correccion, ahora, guardada):
+@pytest.mark.parametrize("correccion, notas, guardada", [(38, "Notas: a 38 cm entre surcos.\n", Decimal("38.0")),
+                                                         (0, "", None)])
+def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, correccion, notas, guardada):
     modelo.extracciones["la distancia está mal"] = extraccion(distancia_surcos_cm=correccion)
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo), "la distancia está mal")
-    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\n{ahora}\n")
+    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\nCiclo: Soja 2026/27.\n")
+    assert f"\n{notas}¿La cargo?" in r.texto and ("Notas:" in r.texto) == bool(notas)
     conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
     assert distancias(admin, est) == [guardada]
 

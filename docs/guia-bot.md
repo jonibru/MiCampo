@@ -43,7 +43,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 
 **Un campo con un solo lote:** alcanza con nombrar el campo ("lote Bambi").
 
-**Notas de la siembra (opcional):** la distancia entre surcos y las semillas por metro, si se dicen ("a 52, 11 semillas por metro"). Se ven en el renglón "Notas" y se pueden corregir o sacar. Si no se dicen, no se preguntan.
+**Notas de la siembra (opcional):** la distancia entre surcos y las semillas por metro, si se dicen ("a 52, 11 semillas por metro"). Se ven en el renglón "Notas", al final, justo antes de "¿La cargo?" (primero van los productos, las cantidades y el costo), y se pueden corregir o sacar. Si no se dicen, no se preguntan.
 
 **Distancia entre surcos (solo en la siembra, opcional):** si se dice ("sembramos soja en el lote 3, a 52"), el bot la anota en cm y la muestra en las notas de la confirmación ("a 52 cm entre surcos"). Si no se dice, no la pregunta. Se corrige como cualquier dato ("era a 38") y se puede sacar ("sacá la distancia"). Va de 15 a 100 cm: si lo dicho está fuera de eso, pregunta; con "no sé", la siembra va sin el dato. En otra labor no se anota, y la confirmación lo avisa.
 

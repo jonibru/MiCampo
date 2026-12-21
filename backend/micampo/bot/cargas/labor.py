@@ -588,7 +588,7 @@ class Labor:
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
         lineas = [f"Labor: {self.resumen(datos)}."] + nota_fecha(datos) + self._dicho(datos) + revision.detalle + revision.avisos
-        return "\n".join(lineas + [LA_CARGO])
+        return "\n".join(lineas + self._renglon_notas(datos) + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
         """Todo en la transacción del Sí: los productos nuevos (RB-28), el cierre del lote (RN-02) y la labor."""
@@ -1168,24 +1168,28 @@ class Labor:
                           "cuánto costó, decímelo.")
         if datos.get("copiado_de") and datos["insumos"]:
             lineas.append(f"Copié los productos y las dosis de: {datos['copiado_de']}.")
-        if datos.get("tipo") == "siembra":
-            surcos = datos.get("distancia_surcos_cm")
-            notas = [f"a {fmt_numero(surcos, 1)} cm entre surcos"] if surcos else []
-            notas += [_notas(datos)] if _notas(datos) else []
-            if notas:
-                lineas.append(f"Notas: {', '.join(notas)}.")
         if datos.get("tipo") != "siembra" and datos.get("distancia_surcos_cm"):
             lineas.append("La distancia entre surcos va solo en la siembra: no la anoto.")
         if datos.get("tipo") == "otra" and datos.get("descripcion"):
             lineas.append(f"Qué se hizo: {datos['descripcion']}.")
         return lineas
 
+    @staticmethod
+    def _renglon_notas(datos: dict) -> list[str]:
+        """Las notas de la siembra, al final, justo antes de la pregunta: importan menos que los productos (21/12/2026)."""
+        if datos.get("tipo") != "siembra":
+            return []
+        surcos = datos.get("distancia_surcos_cm")
+        notas = [f"a {fmt_numero(surcos, 1)} cm entre surcos"] if surcos else []
+        notas += [_notas(datos)] if _notas(datos) else []
+        return [f"Notas: {', '.join(notas)}."] if notas else []
+
     def confirmacion_varios(self, cargas: list[tuple[int, dict, Revision]]) -> str | None:
         """La misma labor en varios lotes, en un solo bloque: lo común una vez y un renglón por lote, con el número de la
         carga. None si alguna ya no es igual a las otras (se corrigió): entonces va cada una completa."""
         def comun(d: dict, r: Revision) -> tuple:
-            return (d["tipo_nombre"], d.get("cultivo_nombre"), d["fecha"], self._dicho(d), r.avisos, r.hecho.ciclo,
-                    r.hecho.ciclo_estado, [x for x in r.detalle if x.startswith("Antes cierro")],
+            return (d["tipo_nombre"], d.get("cultivo_nombre"), d["fecha"], self._dicho(d) + self._renglon_notas(d), r.avisos,
+                    r.hecho.ciclo, r.hecho.ciclo_estado, [x for x in r.detalle if x.startswith("Antes cierro")],
                     [(i.producto, i.dosis_ha, i.unidad) for i in r.hecho.insumos])
         _, datos, revision = cargas[0]
         if any(comun(d, r) != comun(datos, revision) for _, d, r in cargas):
@@ -1205,7 +1209,7 @@ class Labor:
         if con_costo:
             total = sum(l.costos.costo_total_usd for l in labores)
             lineas.append(f"Costo: US$ {fmt_numero(total)} en total (US$ {fmt_numero(total / ha)} por ha).")
-        return "\n".join(lineas + revision.avisos)
+        return "\n".join(lineas + revision.avisos + self._renglon_notas(datos))
 
     @staticmethod
     def _detalle(labor: op.Labor, cerrado: str | None, datos: dict, costos: bool) -> list[str]:

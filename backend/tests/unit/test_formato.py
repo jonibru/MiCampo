@@ -140,6 +140,14 @@ def test_varias_cargas_juntas_cada_una_con_su_formato():
         "👉 *¿Las cargo?* *Sí* carga las 2. Si alguna está mal, decime cuál. *Cancelar* no carga ninguna.")
 
 
+def test_las_notas_van_aparte_justo_antes_de_la_pregunta():
+    r = formatear("Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\n- DM 46i20: 2 bolsas/ha.\n"
+                  "Costo: US$ 45 por ha.\nNotas: a 52 cm entre surcos.\n¿La cargo? Si algo está mal, decime qué cambia.")
+    bloques = r.split("\n\n")
+    assert "Notas:" in bloques[-2] and "\n" not in bloques[-2] and "¿La cargo?" in bloques[-1]
+    assert r.index("DM 46i20") < r.index("Costo") < r.index("Notas")
+
+
 def test_una_lista_numerada_comun_solo_se_separa_de_la_pregunta():
     assert formatear("«glifosato»: ¿cuál?\n1. Glifosato 66%\n2. Glifosato 69%") == \
         "«glifosato»: ¿cuál?\n\n1. Glifosato 66%\n2. Glifosato 69%"
