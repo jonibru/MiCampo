@@ -50,7 +50,6 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 
 ### Precios del catálogo
 
-- [ ] Revisar en el panel los productos que ya tenían su precio: el catálogo no pisa el de un establecimiento. Al 21/12 siguen con el precio viejo: La Victoria (aceite 13,90; paraquat 3,90; sulfentrazone 22,50), Viento Norte (aceite 13,90; glifosato 66% 5,30; sulfentrazone 22,50), Zago (sulfentrazone 22,50) y Venado (glifosato 66% 5,30; glufosinato 7). Las labores ya cargadas no cambian de costo (RN-10).
 - [ ] 2,4-D Dedalo a US$ 3,80 el litro: confirmar la concentración en el bidón antes de cargarlo como producto aparte del 2,4-D 89% (US$ 4,95).
 
 ### Varias personas en un establecimiento
