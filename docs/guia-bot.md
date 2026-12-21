@@ -11,6 +11,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - Si falta un dato o algo no coincide con la base (un lote, un producto), **pregunta solo eso**. Se contesta con lo que falta, sin repetir todo.
 - Las respuestas a una lista se pueden dar con el **número** ("2"), **en palabras** ("la segunda"), con el **nombre** ("el del molino") o describiéndola ("el de 66", "el más fuerte"). En la misma respuesta se puede agregar otro dato: "el de 66, pero lo pagué 4 dólares".
 - Si la respuesta descarta opciones pero no alcanza para elegir una ("Glifosato" entre tres glifosatos y un glufosinato), el bot **achica la lista**: "Entendí «Glifosato», pero hay 3 que coinciden. ¿Cuál?", numerada de nuevo desde 1. "Ninguno, crearlo nuevo" sigue al final.
+- A cada audio contesta enseguida "Procesando el audio..." y después manda la respuesta. Con los textos no.
 - El bot interpreta cada respuesta sabiendo qué preguntó, aunque el audio se haya transcripto con palabras cambiadas o en otro orden.
 - Para no seguir con una carga alcanza con decirlo como salga ("olvidate", "dejá, la cargo después"): la cancela.
 - Lo que no entiende lo **cita** ("No entendí «uh, no sé»."): así se ve qué escuchó, por ejemplo si el audio se transcribió mal.
