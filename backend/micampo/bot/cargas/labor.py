@@ -1200,11 +1200,7 @@ class Labor:
             costo = f", US$ {fmt_numero(l.costos.costo_total_usd)}" if con_costo else ""
             lineas.append(f"{k}. {d['lote_nombre']}: {fmt_numero(l.ha)} ha{costo}.")
         lineas += nota_fecha(datos) + self._dicho(datos)
-        for n, i in enumerate(revision.hecho.insumos):       # los renglones de siempre, con el total de todos los lotes
-            unidad = _UNIDAD.get(i.unidad_producto, i.unidad_producto)
-            total = sum(l.insumos[n].cantidad_producto for l in labores)
-            lineas.append(revision.detalle[n].replace(f"({fmt_numero(i.cantidad_producto)} {unidad} en total)",
-                                                      f"({fmt_numero(total)} {unidad} en total)", 1))
+        lineas += revision.detalle[:len(revision.hecho.insumos)]       # los productos, por ha: valen para todos los lotes
         lineas += [x for x in revision.detalle if x.startswith(("Antes cierro", "Ciclo:"))]
         if con_costo:
             total = sum(l.costos.costo_total_usd for l in labores)
@@ -1213,13 +1209,13 @@ class Labor:
 
     @staticmethod
     def _detalle(labor: op.Labor, cerrado: str | None, datos: dict, costos: bool) -> list[str]:
-        """Cómo queda, según la base: insumos con dosis y total (RN-13) y cómo queda guardado un producto que se
+        """Cómo queda, según la base: insumos con su dosis por ha (el total se guarda, pero no se
+        muestra: pedido del 21/12/2026) y cómo queda guardado un producto que se
         agrega (RB-19, RB-28), ciclo y, para quien ve costos, el costo."""
         lineas = []
         for i, dicho in zip(labor.insumos, datos["insumos"], strict=True):   # en el mismo orden en que se cargan
-            total = f"{fmt_numero(i.cantidad_producto)} {_UNIDAD.get(i.unidad_producto, i.unidad_producto)}"
-            linea = (f"- {prod_bot.con_equivalencia(dicho, i.producto)}: {fmt_numero(i.dosis_ha, 4)} {_UNIDAD.get(i.unidad, i.unidad)}/ha "
-                     f"({total} en total).")
+            linea = (f"- {prod_bot.con_equivalencia(dicho, i.producto)}: {fmt_numero(i.dosis_ha, 4)} "
+                     f"{_UNIDAD.get(i.unidad, i.unidad)}/ha.")
             nuevo = dicho.get("nuevo")
             if nuevo:
                 tipico = f", el peso típico de {datos['cultivo_nombre']}" if nuevo.get("kg_tipico") else ""

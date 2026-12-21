@@ -353,3 +353,12 @@ RF-43: "+ Cargar" ofrece labor, lluvia, gasoil y compra.
 | 21 Dic 2026 | El gasoil es una nota informativa con precio opcional; no suma a ningún costo (RF-45, RN-15). Reemplaza la decisión del 4/12 | El precio de cada labor ya incluye el gasoil del tractor: sumarlo lo contaba dos veces |
 |---|---|---|
 | 21 Dic 2026 | El desmonte sale del panel y del bot por ahora (RF-02, RN-18) | Se retoma más adelante |
+
+---
+
+## 21/12 · La confirmación muestra los productos solo por hectárea
+
+**Modifica RN-13:** donde dice "la confirmación muestra las dos", va: "la confirmación muestra solo la dosis por hectárea; el total se guarda y descuenta el stock igual".
+
+| 21 Dic 2026 | El bot ya no muestra el total de litros, kilos o bolsas usados en una labor (RN-13) | Mensajes más cortos y fáciles de leer |
+|---|---|---|

@@ -93,7 +93,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - **Quién cargó algo (RF-38):** "¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia de ayer?". Quién, desde dónde (bot o panel) y cuándo; sin período, los últimos 60 días. **Solo el dueño** (pedido del 15/12/2026): al encargado le responde que eso lo ve solo el dueño.
 - **Charla reciente:** el modelo recibe los campos con sus lotes, los cultivos, la fecha y los últimos mensajes de la misma persona (30 minutos, hasta 6), para entender lo que sigue a una pregunta ("¿y en el lote 5?", "el lote molino del campo Casa"). Los números siempre los calcula el sistema (RB-17).
 - **Respuestas durante una confirmación:** "sisi cargalo", "eh, sí, sí, Carlos" o "no no, dejalo" se entienden. Si llega otra carga, queda anotada para después de la que se está confirmando; si llega una consulta, se responde y se recuerda la pregunta pendiente.
-- **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y como mucho dos emojis (✅ lo cargado, uno del tema y ⚠️ en el aviso). El texto que queda en la base es el liso.
+- **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y unos pocos emojis: uno del tema (🌱 siembra, 💦 pulverización, 🌿 fertilización, 🚜 otras labores, 🌧️, 🛒, ⛽), ✅ en lo cargado, ⚠️ en el aviso y como mucho dos más (🗓️ período, 💰 plata, 🚜 detalle por labor, 👉 lo que hay que contestar o dónde seguir). Los productos de una labor se muestran solo por hectárea, sin el total usado (21/12/2026). El texto que queda en la base es el liso.
 - Cualquier otra consulta (compras, ventas, márgenes) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía

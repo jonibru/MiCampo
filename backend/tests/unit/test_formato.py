@@ -1,4 +1,4 @@
-"""Formato de WhatsApp de las respuestas (pedido del 15/12/2026): negritas y como mucho dos emojis por mensaje."""
+"""Formato de WhatsApp de las respuestas (pedido del 15/12/2026): negritas y unos pocos emojis (pedido del 21/12/2026)."""
 import io
 import json
 
@@ -10,7 +10,7 @@ from micampo.bot.whatsapp import CanalWhatsApp
 
 CONFIRMACION = (
     "Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
-    "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+    "- Glifosato 48%: 2 l/ha.\n"
     "Ciclo: en preparación, sin cultivo.\n"
     "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
     "Ojo: el stock de Glifosato 48% queda en -100 l.\n"
@@ -18,36 +18,40 @@ CONFIRMACION = (
 
 
 def emojis(texto: str) -> int:
-    return sum(texto.count(e) for e in ("✅", "⚠️", "🚜", "🌧️", "🛒", "⛽", "🌳", "💰", "📦", "👤", "📋"))
+    return sum(texto.count(e) for e in ("✅", "⚠️", "🚜", "🌧️", "🛒", "⛽", "🌳", "💰", "📦", "👤", "📋", "🗓️", "👉", "🌱", "💦", "🌿"))
 
 
 def test_la_confirmacion_de_una_carga():
     assert formatear(CONFIRMACION) == (
-        "🚜 *Labor:* Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n\n"
-        "- Glifosato 48%: 2 l/ha (100 l en total).\n\n"
+        "💦 *Labor:* Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n\n"
+        "- Glifosato 48%: 2 l/ha.\n\n"
         "*Ciclo:* en preparación, sin cultivo.\n"
-        "*Costo:* US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n\n"
+        "💰 *Costo:* US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n\n"
         "⚠️ *Ojo:* el stock de Glifosato 48% queda en -100 l.\n\n"
-        "*¿La cargo?*")
+        "👉 *¿La cargo?*")
 
 
 def test_lo_cargado():
     assert formatear("Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha.") == \
-        "✅ Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha."
+        "✅ Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha. 💦"
+    assert formatear("Listo, anulé el gasoil: 100 litros.") == "✅ Listo, anulé el gasoil: 100 litros. ⛽"
+    assert formatear("Listo, no la cargué.") == "✅ Listo, no la cargué."
 
 
 @pytest.mark.parametrize("texto, esperado", [
     ("Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027): US$ 3.900.\n- Soja: US$ 2.800",
-     "💰 *Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027):* US$ 3.900.\n\n- Soja: US$ 2.800"),
+     "💰 *Gasto del establecimiento en la campaña 2026/27 🗓️ (del 1/5/2026 al 30/4/2027):* US$ 3.900.\n\n- Soja: US$ 2.800"),
     ("Lotes en preparación: 2, 147 ha.\n- Lote frente (Campo Casa): en preparación, 77 ha",
      "📋 *Lotes en preparación:* 2, 147 ha.\n\n- Lote frente (Campo Casa): en preparación, 77 ha"),
     ("Pulverización con mosquito del 3/12/2026 en el Lote frente (Campo Casa): la cargó Encargado desde el panel, "
      "el 3/12 a las 10:30.",
      "👤 *Pulverización con mosquito del 3/12/2026 en el Lote frente (Campo Casa):* la cargó Encargado desde el "
      "panel, el 3/12 a las 10:30."),
+    ("En Lote 5 este mes (del 1/12 al 3/12):\n- 2/12/2026: Siembra, 80 ha.",
+     "📋 *En Lote 5 este mes 🗓️ (del 1/12 al 3/12):*\n\n- 2/12/2026: Siembra, 80 ha."),
     ("Tus productos: 2.\n- Glifosato: -140 l", "📦 *Tus productos:* 2.\n\n- Glifosato: -140 l"),
     ("En el establecimiento esta semana (del 30/11 al 3/12):\n- 2/12/2026, Lote 3 (La Loma): Pulverización",
-     "📋 *En el establecimiento esta semana (del 30/11 al 3/12):*\n\n- 2/12/2026, Lote 3 (La Loma): Pulverización"),
+     "📋 *En el establecimiento esta semana 🗓️ (del 30/11 al 3/12):*\n\n- 2/12/2026, Lote 3 (La Loma): Pulverización"),
 ])
 def test_el_titulo_de_una_consulta_lleva_su_emoji_y_va_en_negrita(texto, esperado):
     assert formatear(texto) == esperado
@@ -63,7 +67,27 @@ def test_lo_negativo_y_las_preguntas_van_sin_emoji(texto):
     assert formatear(texto) == texto
 
 
-def test_como_mucho_dos_emojis_y_un_solo_aviso():
+@pytest.mark.parametrize("que, emoji", [
+    ("Siembra de Soja", "🌱"), ("Resiembra de Soja", "🌱"), ("Pulverización selectiva", "💦"), ("Fertilización", "🌿"),
+    ("Disco desencontrado", "🚜")])
+def test_cada_labor_con_su_emoji(que, emoji):
+    """Cuenta qué se hizo, no el nombre del lote."""
+    assert formatear(f"Labor: {que} en Lote Siembra, 50 ha.").startswith(f"{emoji} *Labor:*")
+
+
+def test_como_mucho_dos_emojis_de_mas():
+    texto = formatear("Gasto en el Lote 1, este mes (del 1/12 al 3/12): US$ 2.300.\n- Soja: US$ 1\nPor labor:\n- Siembra: US$ 1\n"
+                      "Total: US$ 2\n- Y 3 más en el panel.\nOjo: una cosa.")
+    assert emojis(texto) == 4 and "🗓️ (del" in texto and "🚜 *Por labor:*" in texto and "👉" not in texto
+    texto = formatear("Gasoil este año (del 1/1 al 3/12): 100 l en 7 cargas:\n- 3/12: 10 l\nY 2 más en el panel.\n"
+                      "Precio anotado: US$ 10, no suma a los costos.")
+    assert emojis(texto) == 3
+    # La pregunta y la plata nunca se quedan sin marca en una confirmación.
+    texto = formatear("Compra: 2 productos.\nPrecio: $ 1.\nTotal: $ 2.\nOjo: algo.\n¿La cargo?")
+    assert texto.count("💰") == 1 and texto.endswith("👉 *¿La cargo?*") and emojis(texto) == 4
+
+
+def test_un_solo_aviso():
     texto = formatear("Gasto en el Lote 1: US$ 2.300.\nOjo: una cosa.\nOjo: otra cosa.")
     assert emojis(texto) == 2 and texto.count("*Ojo:*") == 2
 
@@ -93,14 +117,14 @@ def test_el_canal_de_whatsapp_manda_el_texto_con_formato(monkeypatch):
     canal = CanalWhatsApp("T", "123")
     canal.enviar_texto("+5493735533546", "Listo, cargué la lluvia.")
     canal.enviar_opciones("+5493735533546", CONFIRMACION, [Opcion("si", "Sí")])
-    assert cuerpos[0]["text"]["body"] == "✅ Listo, cargué la lluvia."
+    assert cuerpos[0]["text"]["body"] == "✅ Listo, cargué la lluvia. 🌧️"
     assert cuerpos[1]["interactive"]["body"]["text"] == formatear(CONFIRMACION)
 
 
 GRUPO = ("Entendí 2 cargas. Revisalas:\n\n"
          "1. Lluvia: 15 mm el miércoles 2/12/2026.\n\n"
          "2. Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
-         "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+         "- Glifosato 48%: 2 l/ha.\n"
          "Ojo: el stock de Glifosato 48% queda en -100 l.\n\n"
          "¿Las cargo? Sí carga las 2. Si alguna está mal, decime cuál. Cancelar no carga ninguna.")
 
@@ -110,10 +134,10 @@ def test_varias_cargas_juntas_cada_una_con_su_formato():
     assert formatear(GRUPO) == (
         "*Entendí 2 cargas. Revisalas:*\n\n"
         "*1.* 🌧️ *Lluvia:* 15 mm el miércoles 2/12/2026.\n\n"
-        "*2.* 🚜 *Labor:* Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
-        "- Glifosato 48%: 2 l/ha (100 l en total).\n"
+        "*2.* 💦 *Labor:* Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+        "- Glifosato 48%: 2 l/ha.\n"
         "⚠️ *Ojo:* el stock de Glifosato 48% queda en -100 l.\n\n"
-        "*¿Las cargo?* *Sí* carga las 2. Si alguna está mal, decime cuál. *Cancelar* no carga ninguna.")
+        "👉 *¿Las cargo?* *Sí* carga las 2. Si alguna está mal, decime cuál. *Cancelar* no carga ninguna.")
 
 
 def test_una_lista_numerada_comun_solo_se_separa_de_la_pregunta():

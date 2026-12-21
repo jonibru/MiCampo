@@ -28,7 +28,7 @@ def estado(admin, mensaje):
 def test_cuanto_llovio_este_mes(worker, canal, admin, enviar, est, modelo):
     m = enviar(est["tel_dueno"], "¿cuánto llovió este mes?")
     worker.procesar_todo()
-    assert canal.ultimo().texto == "Este mes (del 1/12 al 3/12) llovieron 32,5 mm en 2 días: 1/12 12,5 mm, 2/12 20 mm."
+    assert canal.ultimo().texto == "Este mes (del 1/12 al 3/12) llovieron 32,5 mm en 2 días:\n- 1/12: 12,5 mm\n- 2/12: 20 mm"
     assert estado(admin, m) == "consulta_respondida"
     # El modelo solo eligió la consulta; no hubo extracción ni carga.
     assert [llamada[0] for llamada in modelo.llamadas] == ["clasificar", "elegir_consulta"]

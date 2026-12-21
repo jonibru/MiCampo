@@ -162,7 +162,7 @@ def test_lo_que_falta_se_pregunta_una_sola_vez(decir, admin, est):
               fecha_dicha="hoy", insumos=[{"producto": "glifosato"}])
     assert r.startswith("¿Cuánto Glifosato 48% se usó?")
     r = decir("2 litros por ha")
-    assert "- Glifosato 48%: 2 l/ha (300 l en total)." in r and r.count("Glifosato") == 1
+    assert "- Glifosato 48%: 2 l/ha." in r and r.count("Glifosato") == 1
     decir("Sí")
     assert admin.execute("select sum(cantidad) from movimiento_stock where producto_id = %s", (est["glifo"],)
                          ).fetchone()[0] == Decimal(-300)
@@ -181,10 +181,10 @@ def test_un_total_para_varios_lotes_no_se_reparte_sin_preguntar(decir, admin, es
     r = decir("300 litros de glifosato entre el 4 y el 5", **pedido)
     assert r == "Son 2 lotes, 150 ha en total. ¿Reparto parejo 300 l de Glifosato 48% (2 por ha)? Respondé Sí o No."
     assert decir("No").startswith("Son 2 lotes: decime cuánto fue por ha")
-    assert "3 l/ha (450 l en total)" in decir("3 litros por ha")
+    assert "3 l/ha" in decir("3 litros por ha")
     decir("Cancelar")
     decir("300 litros de glifosato entre el 4 y el 5", **pedido)
-    assert "2 l/ha (300 l en total)" in decir("Sí")
+    assert "2 l/ha" in decir("Sí")
     assert labores(admin, est) == []                        # ese Sí contestó el reparto, no confirmó
 
 
@@ -276,7 +276,7 @@ def test_corregir_una_labor_cargada_a_dos_lotes(decir, admin, est, modelo):
 def test_el_formato_de_whatsapp_de_varios_lotes(decir, est):
     r = formatear(decir("sembré 4 y 5", lote="4 y 5", campo="Sánchez", tipo="siembra", cultivo="soja", fecha_dicha="hoy",
                         semillas_metro=11))
-    assert "🚜 *Labor:* Siembra de Soja en 2 lotes" in r and "\n1. Lote 4" in r and "*Notas:* 11 semillas" in r
+    assert "🌱 *Labor:* Siembra de Soja en 2 lotes" in r and "\n1. Lote 4" in r and "*Notas:* 11 semillas" in r
 
 
 def test_los_lotes_de_otro_establecimiento_no_se_tocan(decir, admin, est):
@@ -313,13 +313,13 @@ def test_misma_dosis_que_otro_lote(decir, admin, est, fumigado, igual):
     r = decir("pulvericé el 4, misma dosis que el lote 5", lote="4", campo="Sánchez", tipo="pulverizacion",
               fecha_dicha="hoy", igual_que=igual)
     assert "Copié los productos y las dosis de: Pulverización con mosquito en Lote 5 (Campo Sanchez), del miércoles" in r
-    assert "- Glifosato 48%: 2 l/ha (200 l en total)." in r
+    assert "- Glifosato 48%: 2 l/ha." in r
 
 
 def test_misma_dosis_con_un_cambio(decir, est, fumigado):
     r = decir("el 4 igual que el 5 pero con 3 litros", lote="4", campo="Sánchez", fecha_dicha="hoy", igual_que="lote 5",
               insumos=[{**GLIFO, "dosis_ha": 3}])
-    assert "Pulverización" in r and "- Glifosato 48%: 3 l/ha (300 l en total)." in r and r.count("Glifosato") == 1
+    assert "Pulverización" in r and "- Glifosato 48%: 3 l/ha." in r and r.count("Glifosato") == 1
 
 
 def test_misma_dosis_sin_de_donde_copiar_se_pregunta(decir, admin, est):
@@ -358,7 +358,7 @@ def test_la_segunda_labor_toma_el_lote_el_dia_y_los_productos_de_la_primera(deci
     r = decir(texto)
     assert "2. Labor: Disco desencontrado en Lote 5 (Campo Sanchez), 50 ha, el miércoles 2/12/2026." in r
     assert "3. Labor: Pulverización con mosquito en Lote 4 (Campo Sanchez), 100 ha, el miércoles 2/12/2026." in r
-    assert "- Glifosato 48%: 2 l/ha (200 l en total)." in r
+    assert "- Glifosato 48%: 2 l/ha." in r
 
 
 # Notas de la siembra ------------------------------------------------------------------------------------------------

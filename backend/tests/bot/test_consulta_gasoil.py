@@ -57,29 +57,29 @@ def preguntar(worker, canal, enviar, tel, texto):
 def test_cuanto_gasoil_se_cargo_este_anio(worker, canal, admin, enviar, est, modelo):
     m = enviar(est["tel_dueno"], ESTE_ANIO)
     worker.procesar_todo()
-    assert canal.ultimo().texto == ("Gasoil en lo que va de 2026 (del 1/1 al 3/12): 8.000 l en 3 cargas: "
-                                    "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Precio anotado: US$ 16.300, no suma a los costos.")
+    assert canal.ultimo().texto == ("Gasoil en lo que va de 2026 (del 1/1 al 3/12): 8.000 l en 3 cargas:"
+                                    "\n- 3/12: 2.000 l\n- 1/10: 5.000 l\n- 15/1: 1.000 l\nPrecio anotado: US$ 16.300, no suma a los costos.")
     assert admin.execute("select estado from mensaje_bot where id = %s", (m,)).fetchone()[0] == "consulta_respondida"
     assert [x[0] for x in modelo.llamadas] == ["clasificar", "elegir_consulta"]     # RB-17: no hay carga
 
 
 def test_cuando_se_cargo_sin_periodo_mira_el_ultimo_anio(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], CUANDO) == (
-        "Gasoil en el último año (del 4/12/2025 al 3/12/2026): 8.000 l en 3 cargas: "
-        "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Precio anotado: US$ 16.300, no suma a los costos.")
+        "Gasoil en el último año (del 4/12/2025 al 3/12/2026): 8.000 l en 3 cargas:"
+        "\n- 3/12: 2.000 l\n- 1/10: 5.000 l\n- 15/1: 1.000 l\nPrecio anotado: US$ 16.300, no suma a los costos.")
 
 
 def test_un_mes_con_una_sola_carga(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], EN_OCTUBRE) == \
-        "Gasoil en octubre de 2026 (del 1/10 al 31/10): 5.000 l en 1 carga, el 1/10. Precio anotado: US$ 10.000, no suma a los costos."
+        "Gasoil en octubre de 2026 (del 1/10 al 31/10): 5.000 l en 1 carga, el 1/10.\nPrecio anotado: US$ 10.000, no suma a los costos."
 
 
 def test_las_cargas_sin_precio_se_cuentan_en_litros(worker, canal, enviar, est, pool):
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
         cargar_combustible(conn, preparar_combustible(hoy=HOY, fecha=date(2026, 10, 5), litros=15000))
     assert preguntar(worker, canal, enviar, est["tel_dueno"], EN_OCTUBRE) == (
-        "Gasoil en octubre de 2026 (del 1/10 al 31/10): 20.000 l en 2 cargas: 5/10 15.000 l, 1/10 5.000 l. "
-        "Precio anotado en 1 de 2 cargas: US$ 10.000, no suma a los costos.")
+        "Gasoil en octubre de 2026 (del 1/10 al 31/10): 20.000 l en 2 cargas:\n- 5/10: 15.000 l\n- 1/10: 5.000 l"
+        "\nPrecio anotado: US$ 10.000 (en 1 de 2 cargas), no suma a los costos.")
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
         cargar_combustible(conn, preparar_combustible(hoy=HOY, fecha=date(2026, 8, 5), litros=100))
     assert preguntar(worker, canal, enviar, est["tel_dueno"], EN_AGOSTO) == \
@@ -97,8 +97,9 @@ def test_mas_de_cinco_cargas_se_resumen(worker, canal, enviar, est, pool):
             cargar_combustible(conn, preparar_combustible(hoy=HOY, fecha=date(2026, 11, dia), litros=100,
                                                           precio_litro=2000))
     texto = preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_ANIO)
-    assert texto.startswith("Gasoil en lo que va de 2026 (del 1/1 al 3/12): 8.400 l en 7 cargas: "
-                            "3/12 2.000 l, 4/11 100 l, 3/11 100 l, 2/11 100 l, 1/11 100 l y 2 más.")
+    assert texto.startswith("Gasoil en lo que va de 2026 (del 1/1 al 3/12): 8.400 l en 7 cargas:"
+                            "\n- 3/12: 2.000 l\n- 4/11: 100 l\n- 3/11: 100 l\n- 2/11: 100 l\n- 1/11: 100 l\n"
+                            "Y 2 más en el panel.")
 
 
 def test_las_cargas_anuladas_no_cuentan(worker, canal, admin, enviar, est):
@@ -123,7 +124,7 @@ def test_el_encargado_ve_fechas_y_litros_sin_el_gasto(worker, canal, enviar, est
 
 def test_el_encargado_con_costos_habilitados_ve_el_gasto(worker, canal, admin, enviar, est):
     admin.execute("update establecimiento set visibilidad_encargado = 'costos' where id = %s", (est["est"],))
-    assert preguntar(worker, canal, enviar, est["tel_encargado"], EN_OCTUBRE).endswith(" Precio anotado: US$ 10.000, no suma a los costos.")
+    assert preguntar(worker, canal, enviar, est["tel_encargado"], EN_OCTUBRE).endswith("\nPrecio anotado: US$ 10.000, no suma a los costos.")
 
 
 # Aislamiento (RNF-16) y mismo número que el panel ---------------------------------------------------------------
@@ -144,5 +145,5 @@ def test_mismo_numero_que_get_api_combustible(worker, canal, admin, pool, enviar
                         headers=con_cuenta(admin, est["dueno"]))
     assert r.status_code == 200, r.text
     assert (r.json()["litros"], r.json()["total_usd"], len(r.json()["cargas"])) == ("8000.00", "16300.00", 3)
-    assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_ANIO).endswith("8.000 l en 3 cargas: "
-        "3/12 2.000 l, 1/10 5.000 l, 15/1 1.000 l. Precio anotado: US$ 16.300, no suma a los costos.")
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], ESTE_ANIO).endswith("8.000 l en 3 cargas:"
+        "\n- 3/12: 2.000 l\n- 1/10: 5.000 l\n- 15/1: 1.000 l\nPrecio anotado: US$ 16.300, no suma a los costos.")
