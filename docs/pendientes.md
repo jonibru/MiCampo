@@ -29,12 +29,9 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 - [ ] **Avisar cuando una carga queda sin confirmar** (alta, riesgo medio). El vencimiento de 30 minutos (RB-22) solo se mira cuando la persona vuelve a escribir: la siembra de Kovalchuk (Zago, 19/12) quedó sin cargar y nadie se enteró. Aprobado: recordatorio a los 30 minutos. Cómo: el worker revisa cada tanto las preguntas sin respuesta y manda un recordatorio único, dentro de las 24 h de WhatsApp. Cuidar que no avise dos veces ni choque con un "Sí" que llega en ese momento.
 - [ ] **No volver a preguntar la variedad si ya se dijo** (alta, riesgo bajo). "Soja 60i62" y "soja 67i70" muestran la lista; "67i70" solo, no. Cómo: en `cargas/productos.py`, si una sola opción contiene todas las palabras dichas (sin "variedad", "semilla" ni el cultivo), elegirla. Si coinciden dos, se sigue preguntando (RB-26).
 - [ ] **"60 y 62" es 60i62** (alta, riesgo bajo). La transcripción lo separó y el bot armó dos semillas. Cómo: en siembras, unir "NN y NN" solo si esa variedad existe en el catálogo o en el establecimiento. Además, si un mismo producto queda dos veces en una labor, preguntar en vez de sumarlo.
-- [ ] **"Misma dosis que el lote X"** (alta, riesgo medio). Anduvo en dos lotes; en otro cargó la pulverización sin productos y sin avisar. Cómo: el modelo solo indica de qué lote copiar y el sistema copia los productos de la última labor de ese tipo, mostrándolos antes del Sí. Una pulverización o fertilización sin productos se avisa siempre en la confirmación.
-- [ ] **Varios lotes en un mensaje** (alta, riesgo medio): "lote 4 y 5", "se sembró soja en todos los lotes de Kuzmac". Hoy responde que no encuentra el lote. Cómo: separarlo en una carga por lote y usar la confirmación en grupo que ya existe (RB-05), con la lista de lotes y hectáreas a la vista. Si se dice un total ("270 bolsas entre los dos"), preguntar cómo se reparte.
 - [ ] **Avisar posibles cargas duplicadas** (alta, riesgo bajo). Si el lote ya tiene una labor del mismo tipo en los 3 días anteriores o posteriores, decirlo en la confirmación con fecha, productos y quién la cargó. Avisa, no bloquea. Mismas reglas en el panel. Caso a revisar: Zago, Lote 152, tiene dos siembras vigentes (17/12 y 20/12) y el mismo Cletodim (140 l) en dos labores.
 - [ ] **Respuestas más cortas** (alta, riesgo bajo). Ya van separadas con renglones en blanco y sin el aviso de stock negativo (21/12). Falta acortar: un renglón por producto y un solo renglón cuando falta el precio de varios. Acordar antes el formato con ejemplos.
 - [ ] **"No me cargaste los productos"** después de cargar (media, riesgo medio): mostró la misma labor sin preguntar cuáles. Cómo: tomarlo como corrección y pedir los productos que faltan.
-- [ ] **Datos dichos que el bot no guarda** (baja, riesgo bajo): "11 plantas por metro" se ignoró sin avisar. Cómo: una línea "No lo anoté: …".
 - [ ] **Revisar dos cargas juntas** (media, riesgo bajo): probar dos cargas en un audio y dos audios seguidos, y corregir o sacar una antes del Sí (HU-21, RB-22).
 
 ### Cargas y bot
@@ -42,7 +39,6 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 - [ ] **Partes bajas de un lote** (baja, riesgo alto si se hace completo). Propuesta: no crear sublotes por ahora; cargar la labor con las hectáreas trabajadas y, a lo sumo, una nota "parte baja". Separarlas de verdad cambia ciclos, costos y rinde.
 - [ ] **Inoculante en la siembra** (media, riesgo medio). Falta que el equipo confirme cómo se carga. Se mide en litros por kilo de semilla o por "dosis", que son los litros cada 50 kg; hoy la labor solo acepta la dosis por hectárea o el total. Hay que sumar esas dos formas (base, bot y panel). Falta definir de dónde salen los kilos de semilla (la siembra la carga en bolsas) y crear la categoría "inoculante" con sus productos.
 - [ ] **Instructivo "Cómo arrancar a usarlo"** (alta, riesgo bajo): primero crear todos los lotes en el panel y después, idealmente, los valores de referencia de todas las labores. Cómo: un mensaje corto la primera vez que la persona escribe, repetible con "ayuda", y los mismos pasos en el panel. Al 20/12, Zago y Viento Norte no tienen ningún valor de referencia y sus labores quedan sin costo de servicio.
-- [ ] Repetir con Claude los casos 11 a 21 del banco: quedaron cortados por falta de crédito en la API. Sumar los casos del 20/12.
 - [ ] Decidir si elegir un producto de la lista enseña ese apodo al establecimiento, y quién puede agregar o borrar apodos.
 - [ ] Ordenar primero en las listas los productos que ya se usaron (sin elegirlos solos).
 - [ ] Decir en la confirmación de dónde sale el costo, para todas las cargas.
@@ -81,6 +77,7 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 
 - Piloto 2 (enero): cosecha, envíos, stock de granos, ventas, rinde y márgenes.
 - Calculadora de margen proyectado por lote (piloto 2).
+- Desmonte en el panel y en el bot (sacado el 21/12). La base, las operaciones y la API siguen; las pantallas están en el historial de git (`CargarDesmonte.tsx` y `Desmontes.tsx`).
 - Dominio propio (por ejemplo, el panel en `panel.micampo.com.ar`) y página web.
 - Mudar el backend a Fly.io.
 - Foto de perfil del establecimiento.

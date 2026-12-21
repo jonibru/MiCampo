@@ -39,14 +39,14 @@ RESPUESTAS = {"sin producto": [insumo(cantidad=150, unidad="l")],
 def test_con_un_solo_insumo_la_cantidad_va_a_ese(worker, canal, enviar, est, modelo, devuelve):  # noqa: F811
     modelo.extracciones[TOTAL] = extraccion(insumos=devuelve)
     r = conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION, TOTAL)
-    assert "- Glifosato 48%: 3 l/ha (150 l en total)." in r.texto
+    assert "- Glifosato 48%: 3 l/ha." in r.texto
     assert r.texto.count("\n- ") == 1 and r.opciones == ["Sí", "Corregir", "Cancelar"]
 
 
 def test_con_un_solo_insumo_la_dosis_va_a_ese(worker, canal, enviar, est, modelo):  # noqa: F811
     modelo.extracciones["eran tres litros"] = extraccion(insumos=[insumo(dosis_ha=3, unidad="l")])
     r = conversar(worker, canal, enviar, est["tel_dueno"], PULVERIZACION, "eran tres litros")
-    assert "- Glifosato 48%: 3 l/ha (150 l en total)." in r.texto and r.texto.count("\n- ") == 1
+    assert "- Glifosato 48%: 3 l/ha." in r.texto and r.texto.count("\n- ") == 1
 
 
 @pytest.mark.parametrize("devuelve", RESPUESTAS.values(), ids=RESPUESTAS)
@@ -61,8 +61,8 @@ def test_con_dos_insumos_pregunta_de_que_producto(worker, canal, enviar, est, mo
 def test_con_dos_insumos_se_elige_y_el_otro_no_cambia(worker, canal, enviar, est, modelo, respuesta):  # noqa: F811
     modelo.extracciones[TOTAL] = extraccion(insumos=[insumo(cantidad=150, unidad="l")])
     r = conversar(worker, canal, enviar, est["tel_dueno"], DOS, TOTAL, respuesta)
-    assert "- Glifosato 48%: 2 l/ha (100 l en total)." in r.texto
-    assert "- Aceite metilado: 3 l/ha (150 l en total)." in r.texto
+    assert "- Glifosato 48%: 2 l/ha." in r.texto
+    assert "- Aceite metilado: 3 l/ha." in r.texto
     assert r.texto.count("\n- ") == 2
 
 
@@ -71,7 +71,7 @@ def test_la_dosis_suelta_se_pregunta_como_dosis(worker, canal, enviar, est, mode
     r = conversar(worker, canal, enviar, est["tel_dueno"], DOS, "2,5 litros por ha")
     assert r.texto.startswith("2,5 l/ha: ¿de qué producto?\n1. ")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "1")
-    assert "- Glifosato 48%: 2,5 l/ha (125 l en total)." in r.texto
+    assert "- Glifosato 48%: 2,5 l/ha." in r.texto
 
 
 def test_la_respuesta_que_entiende_el_modelo_toma_la_cantidad_pendiente(worker, canal, enviar, est,  # noqa: F811
@@ -80,7 +80,7 @@ def test_la_respuesta_que_entiende_el_modelo_toma_la_cantidad_pendiente(worker, 
     frase = "eso fue lo que le pusimos de aceite, sí"
     modelo.extracciones[frase] = extraccion(insumos=[insumo("aceite")])
     r = conversar(worker, canal, enviar, est["tel_dueno"], DOS, TOTAL, frase)
-    assert "- Aceite metilado: 3 l/ha (150 l en total)." in r.texto
+    assert "- Aceite metilado: 3 l/ha." in r.texto
 
 
 def test_si_dice_todas_las_cantidades_la_pendiente_no_queda(worker, canal, enviar, est, modelo):  # noqa: F811
@@ -89,7 +89,7 @@ def test_si_dice_todas_las_cantidades_la_pendiente_no_queda(worker, canal, envia
     modelo.extracciones[frase] = extraccion(insumos=[insumo("glifosato", cantidad=150, unidad="l"),
                                                      insumo("aceite", cantidad=70, unidad="l")])
     r = conversar(worker, canal, enviar, est["tel_dueno"], DOS, TOTAL, frase)
-    assert "(150 l en total)" in r.texto and "(70 l en total)" in r.texto and "¿de qué producto?" not in r.texto
+    assert "3 l/ha" in r.texto and "1,4 l/ha" in r.texto and "¿de qué producto?" not in r.texto
 
 
 def test_un_producto_nombrado_en_la_correccion_se_sigue_agregando(worker, canal, enviar, est, modelo):  # noqa: F811

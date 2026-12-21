@@ -1,0 +1,8 @@
+nombre = "«Quiero cargar una siembra» arranca la carga aunque no traiga datos"
+origen = "Conversación del 20/12/2026 10:56, La Victoria"
+causa = "clasificador"
+
+[[turnos]]
+persona = "Hola, quiero cargar una siembra."
+contiene = ["¿En qué lote"]
+no_contiene = ["No te puedo responder eso"]

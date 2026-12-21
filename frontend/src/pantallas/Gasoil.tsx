@@ -10,12 +10,12 @@ import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../util/numeros";
 
-// Gasoil (RF-45): las cargas de los últimos 30 días, con los litros y, para quien ve costos, lo que costaron. El gasoil
-// es un costo del establecimiento, no stock: no se descuenta ni se sabe cuánto queda. Se carga en /gasoil/nuevo.
+// Gasoil (RF-45): las cargas de los últimos 30 días, con los litros y, si se anotó, el precio para quien ve costos.
+// Es una nota: no es stock ni suma a los costos, porque el precio de cada labor ya lo incluye (21/12/2026). Se carga en /gasoil/nuevo.
 
 export const litros = (l: string) => `${formatearSinCeros(l)} l`;
 
-/** "$ 2.050 por litro · total $ 10.250.000": lo que dijo la persona, en la moneda de la carga. Vacío sin permiso (RB-18). */
+/** "$ 2.050 por litro · total $ 10.250.000": lo que dijo la persona, en la moneda de la carga. Vacío sin precio o sin permiso (RB-18). */
 export function precioDe(c: Combustible): string | null {
   if (!c.moneda || !c.precio_litro || !c.importe_total) return null;
   return `${formatearImporte(c.precio_litro, c.moneda)} por litro · total ${formatearImporte(c.importe_total, c.moneda)}`;
@@ -56,7 +56,7 @@ export function Gasoil() {
               <>
                 <p className="total">
                   Últimos 30 días: {litros(consulta.data.litros)}
-                  {verCostos && consulta.data.total_usd && <> · US$ {formatearSinCeros(consulta.data.total_usd)}</>}
+                  {verCostos && Number(consulta.data.total_usd) > 0 && <> · US$ {formatearSinCeros(consulta.data.total_usd!)} anotados, no suman a los costos</>}
                 </p>
                 <ul className="lista" aria-label="Gasoil cargado">
                   {consulta.data.cargas.map((c) => (

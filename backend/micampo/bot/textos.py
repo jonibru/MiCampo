@@ -19,6 +19,7 @@ SIN_ESTABLECIMIENTO = "Tu número no está asociado a ningún establecimiento ac
 # RB-27 (texto del diseño). Por ahora se responde cada vez; responder una sola vez es para después.
 FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consultas sobre tus lotes, labores, stock, "
                  "lluvias, costos y ventas.")
+AUDIO_PROCESANDO = "Procesando el audio..."
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
 AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
 AUDIO_LARGO = "El audio es muy largo. Mandámelo en partes de hasta 3 minutos, o por escrito."
@@ -124,7 +125,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "🚜 *Labores* (siembra, resiembra, pulverización, fertilización, carpidor, disco, rastra, rolo, carpida u otra)\n"
              "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea»\n\n"
              "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares»\n\n"
-             "⛽ *Gasoil*\n«trajeron 5000 litros a 2050 pesos el litro»\n\n"
+             "⛽ *Gasoil*\n«trajeron 5000 litros de gasoil»\n\n"
              "↩️ *Deshacer lo último*\nEscribime «deshacer» y anulo lo último que cargaste.\n\n"
              "*CONSULTAR INFORMACIÓN* 🔎\n\n"
              "🌧️ *Lluvias*\n«¿cuánto llovió este mes?»\n\n"

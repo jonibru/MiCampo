@@ -21,6 +21,7 @@ from micampo.db import transaccion
 from micampo.fechas import ZONA
 from micampo.operaciones import campos as c
 from micampo.operaciones import desmontes as des
+from micampo.operaciones.combustible import cargar_combustible, preparar_combustible
 from micampo.operaciones import gastos
 from micampo.operaciones import labores as lab
 from micampo.operaciones import productos as p
@@ -212,6 +213,14 @@ def test_la_campana_sin_grano_es_el_gasto_del_establecimiento(worker, canal, env
     assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO) == GASTO_ESTABLECIMIENTO
 
 
+def test_el_gasoil_no_cambia_el_gasto_del_establecimiento(worker, canal, enviar, pool, est):
+    """Decisión del 21/12/2026: el precio de cada labor ya incluye el gasoil; sumarlo lo contaría dos veces."""
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        cargar_combustible(conn, preparar_combustible(hoy=date(2026, 12, 3), fecha=date(2026, 11, 20), litros=5000,
+                                                      precio_litro=2, moneda="USD"))
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO) == GASTO_ESTABLECIMIENTO
+
+
 def test_un_cultivo_que_no_existe(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], ARROZ) == (
         "No conozco el cultivo «arroz». Los cultivos son Algodón, Cebada, Girasol, Maíz, Soja, Sorgo y Trigo.")
@@ -345,7 +354,7 @@ def test_comparar_el_establecimiento(worker, canal, enviar, est, modelo):
     texto = elegir(modelo, "¿gasté más que el año pasado?", {"comparar": "anterior"})
     respuesta = preguntar(worker, canal, enviar, est["tel_dueno"], texto)
     assert respuesta.startswith(
-        "Gasto del establecimiento, campaña 2026/27 contra 2025/26 (con gasoil y desmontes):\n"
+        "Gasto del establecimiento, campaña 2026/27 contra 2025/26:\n"
         "- Campaña 2026/27: US$ 3.900 (US$ 21,08/ha en 185 ha)\n"
         "- Campaña 2025/26: US$ 950 (US$ 9,5/ha en 100 ha)\n")
 

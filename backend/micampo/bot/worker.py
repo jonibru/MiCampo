@@ -8,7 +8,8 @@
   y se confirma después, en el orden en que se mandó (RB-22). La pregunta vence a los 30 minutos (RB-22).
 - El estado vive en mensaje_bot (estado y borrador) y cada paso queda en evento_bot (HU-09).
 - Audios (RB-03, RB-04): con transcriptor, el audio se baja, se guarda, se transcribe una sola vez (queda en
-  mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
+  mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa. Apenas se
+  toma un audio se manda "Procesando el audio..." (pedido del 21/12/2026), mientras se baja y se transcribe.
 - Idempotencia: la cola no repite un id de mensaje (app.encolar_mensaje) y la carga se ejecuta en la misma
   transacción que marca el borrador como ejecutado (RB-02).
 - Una consulta con varios lotes o productos posibles los lista numerados y guarda las opciones en su borrador
@@ -19,7 +20,7 @@
   revierte, el error queda. Los que no tienen mensaje (el bucle) van a error_sistema (micampo.bot.errores).
 - "Deshacer" (RB-10, HU-03) anula la última carga de la persona después de mostrarla y recibir el "Sí"
   (ver micampo/bot/deshacer.py).
-- Varias cargas de un mismo mensaje se confirman juntas, en un solo mensaje numerado: "Sí" carga todas, «la 2 fue
+- Varias cargas de un mismo mensaje (o una labor en varios lotes) se confirman juntas, en un solo mensaje numerado: "Sí" carga todas, «la 2 fue
   ayer» corrige esa, «la 2 no» la saca, "Cancelar" no carga ninguna. Antes se completa lo que le falta a cada una,
   de a una pregunta (decisión del 17/12/2026; los mensajes distintos siguen en cola, de a uno, RB-22).
 - Corregir o anular una carga reciente (decisión del 17/12/2026, amplía RB-10): «me equivoqué, fue con dron», «borrá
@@ -69,7 +70,7 @@ from micampo.bot.cargas import Revision, TipoCarga
 from micampo.bot.cargas.comun import candidatos_por_nombre, elegido, elegido_por_nombre
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
-from micampo.bot.cargas.labor import Labor, es_cosecha
+from micampo.bot.cargas.labor import Labor, es_cosecha, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
 from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
@@ -130,6 +131,7 @@ class Contexto:
     uso: Uso = field(default_factory=Uso)
     contexto: str | None = None     # lo que recibe el modelo además del mensaje (micampo.bot.contexto)
     saludo: str | None = None       # nombre con el que se saluda; se gasta en la primera respuesta que sale
+    aviso: threading.Thread | None = None   # el envío de "Procesando el audio...": la respuesta sale después
 
 
 def _resumen(d: dict) -> str:
@@ -217,6 +219,15 @@ class Worker:
             self._cerrar_sin_contexto(m, "rechazado", textos.SIN_ESTABLECIMIENTO, "sin establecimiento activo")
             return
         c = Contexto(m, m["usuario_id"], m["establecimiento_id"])
+        if m["tipo"] == "audio" and self.transcriptor is not None and not m.get("transcripcion"):
+            self._avisar_audio(c)
+        try:
+            self._atender(c)
+        finally:
+            self._esperar_aviso(c)      # si algo falló, el mensaje de error también sale después del aviso
+
+    def _atender(self, c: Contexto) -> None:
+        m = c.mensaje
         if self.saludar:
             c.saludo = self._nombre_para_saludar(c)
         if m["tipo"] == "audio" and self.transcriptor is not None and not self._transcribir(c):
@@ -294,6 +305,7 @@ class Worker:
                 continue
             cargas.append({"tipo": fragmento.tipo, "datos": tipo.desde_extraccion(extraido, referencia),
                            "estado": "pendiente"})
+        relacionar([carga["datos"] for carga in cargas if carga["tipo"] == "labor"])
         self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": extracciones, "omitidas": omitidas},
                      inicio)
 
@@ -855,6 +867,9 @@ class Worker:
                     texto = f"Carga {i + 1} de {len(b['cargas'])}. {texto}"
                 self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, None, prefijo)
                 return
+            if self._separar(b, i):              # una labor en varios lotes: una carga por lote, y se revisan todas
+                self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
+                return
             revisiones[i] = revision
         b.update(espera="confirmacion", campo=None, actual=pendientes[0], grupo=len(pendientes) > 1)
         b.pop("elegida", None)
@@ -865,6 +880,18 @@ class Worker:
             texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], revisiones[pendientes[0]])
             opciones = OPCIONES_CONFIRMACION
         self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, opciones, prefijo)
+
+    @staticmethod
+    def _separar(b: dict, i: int) -> bool:
+        """Pasa la carga i, si es de varios lotes, a una por lote (pedido del 21/12/2026). Si corrige una ya hecha, la
+        primera la reemplaza y las otras son nuevas."""
+        carga = b["cargas"][i]
+        separadas = TIPOS["labor"].separar(carga["datos"]) if carga["tipo"] == "labor" else None
+        if not separadas:
+            return False
+        b["cargas"][i:i + 1] = [{**(carga if n == 0 else {"tipo": "labor", "estado": "pendiente"}), "datos": datos}
+                                for n, datos in enumerate(separadas)]
+        return True
 
     def _hacer_pregunta(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, texto: str,
                         opciones: list[Opcion] | None, prefijo: str | None) -> None:
@@ -929,7 +956,11 @@ class Worker:
         entre cada una (pedido del 17/12/2026: legible, para cargar todo junto o elegir cuál corregir). Va liso: el
         formato de WhatsApp (negritas, emoji de cada carga) lo pone el canal (micampo.bot.formato)."""
         partes = [textos.GRUPO_TITULO.format(n=len(pendientes))]
+        juntas = self._varios_lotes(b, pendientes, revisiones)
         for i in pendientes:
+            if i in juntas:                      # una labor en varios lotes: un solo bloque, en lugar de la primera
+                partes += [juntas[i]] if juntas[i] else []
+                continue
             carga = b["cargas"][i]
             texto = self._confirmacion(carga, revisiones[i])
             for cierre in (textos.LA_CARGO, textos.CORRIJO):
@@ -937,6 +968,23 @@ class Worker:
             partes.append(f"{i + 1}. {texto}")
         partes.append(textos.CONFIRMAR_GRUPO.format(n=len(pendientes)))
         return "\n\n".join(partes)
+
+    @staticmethod
+    def _varios_lotes(b: dict, pendientes: list[int], revisiones: dict) -> dict[int, str]:
+        """El bloque de cada labor en varios lotes, en su primera carga; las otras van con un texto vacío. Si se corrigió
+        alguna y ya no son iguales, no hay bloque: cada una va completa."""
+        juntas = {}
+        for i in pendientes:
+            varios = b["cargas"][i]["datos"].get("varios")
+            bloque = [k for k in pendientes if varios and b["cargas"][k]["datos"].get("varios") == varios]
+            if len(bloque) < 2 or i != bloque[0] or any(b["cargas"][k].get("reemplaza") for k in bloque):
+                continue
+            texto = TIPOS["labor"].confirmacion_varios([(k + 1, b["cargas"][k]["datos"], revisiones[k])
+                                                        for k in bloque])
+            if texto:
+                juntas.update({k: "" for k in bloque})
+                juntas[i] = texto
+        return juntas
 
     # Varias cargas juntas (decisión del 17/12/2026) -----------------------------------------------------------------
 
@@ -983,6 +1031,11 @@ class Worker:
         elegidas = [n - 1 for n in eleccion.get("cargas") or []
                     if isinstance(n, int) and not isinstance(n, bool) and n - 1 in pendientes]
         que = eleccion.get("accion")
+        if que == "corregir" and not elegidas:
+            varios = {b["cargas"][i]["datos"].get("varios") for i in pendientes}
+            if len(varios) == 1 and None not in varios:       # una labor en varios lotes: «fue ayer» vale para todos
+                self._corregir_grupo(c, p, pendientes, texto, inicio, sin_decir_cual=True)
+                return
         if que == "confirmar" and textos.afirma(texto):
             self._ejecutar_grupo(c, p)
         elif que == "quitar" and elegidas:
@@ -1028,16 +1081,28 @@ class Worker:
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "quitar"})
         self._enviar(c, salida)
 
-    def _corregir_grupo(self, c: Contexto, p: dict, indices: list[int], texto: str, inicio: float) -> None:
-        """Corrige una o más cargas del grupo con lo que dijo la persona y vuelve a mostrar todas."""
+    def _corregir_grupo(self, c: Contexto, p: dict, indices: list[int], texto: str, inicio: float,
+                        sin_decir_cual: bool = False) -> None:
+        """Corrige una o más cargas del grupo con lo que dijo la persona y vuelve a mostrar todas. `sin_decir_cual`: es
+        una labor en varios lotes y se corrigen todos, salvo que el cambio sea propio de un lote (sus ha): ahí se
+        pregunta cuál."""
         m, b = c.mensaje, p["borrador"]
         referencia = datetime.fromisoformat(b["referencia"]).date()
-        cambios = []
+        cambios, leidos = [], {}
         for i in indices:
             carga = b["cargas"][i]
             tipo = TIPOS[carga["tipo"]]
-            extraido, uso = self.modelo.extraer(carga["tipo"], texto, carga["datos"], contexto=self._contexto(c))
-            c.uso = c.uso.sumar(uso)
+            varios = carga["datos"].get("varios")
+            extraido = leidos.get(varios)        # los lotes de una misma labor: lo que vale para todos se lee una vez
+            if extraido is None:
+                extraido, uso = self.modelo.extraer(carga["tipo"], texto, carga["datos"], contexto=self._contexto(c))
+                c.uso = c.uso.sumar(uso)
+                if varios and not TIPOS["labor"].de_un_lote(extraido):
+                    leidos[varios] = extraido
+                elif sin_decir_cual:
+                    b["espera"] = "correccion"
+                    self._responder(c, p, b, "corregir", Salida([textos.PEDIR_CORRECCION_GRUPO]))
+                    return
             nuevos, hechos = tipo.corregir(carga["datos"], extraido, referencia, texto=texto)
             if hechos:
                 carga["datos"] = nuevos
@@ -1207,6 +1272,26 @@ class Worker:
         self._enviar(c, salida)
 
     # Base y canal ------------------------------------------------------------------------------------------------
+
+    def _avisar_audio(self, c: Contexto) -> None:
+        """Manda "Procesando el audio..." en paralelo, para no sumarle demora a la respuesta. No queda como paso
+        'respuesta': no es parte de la charla que ve el modelo ni cuenta en la demora de las métricas. Si falla, el
+        error queda en la línea de tiempo y el mensaje sigue."""
+        def mandar() -> None:
+            try:
+                self.canal.enviar_texto(c.mensaje["telefono"], textos.AUDIO_PROCESANDO)
+            except Exception as e:  # noqa: BLE001
+                log.exception("no se pudo avisar que se procesa el audio %s", c.mensaje["id"])
+                errores.registrar_en_mensaje(self.pool, c.mensaje, "whatsapp", e)
+
+        c.aviso = threading.Thread(target=mandar, name="aviso-audio", daemon=True)
+        c.aviso.start()
+
+    @staticmethod
+    def _esperar_aviso(c: Contexto) -> None:
+        if c.aviso is not None:
+            c.aviso.join()
+            c.aviso = None
 
     def _transcribir(self, c: Contexto) -> bool:
         """RB-04: baja el audio, lo guarda (RB-03) y lo transcribe con los nombres del establecimiento como palabras
@@ -1413,6 +1498,7 @@ class Worker:
         self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None, m)
 
     def _enviar(self, c: Contexto, salida: Salida) -> None:
+        self._esperar_aviso(c)
         if c.saludo and salida.textos:
             salida.textos[0] = textos.saludar(c.saludo, salida.textos[0])
             c.saludo = None

@@ -99,14 +99,13 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date]) -> Non
 
     @rutas.get("/establecimiento/gasto")
     def gasto_establecimiento(request: Request, campana: str | None = None):
-        """Todo el año agrícola: cada grano, los lotes en preparación, el gasoil y los desmontes (pedido 15/12)."""
+        """Todo el año agrícola: cada grano, los lotes en preparación y los desmontes (pedido 15/12); sin el gasoil."""
         with sesion(request) as (conn, _s):
             anio = _campana(campana) or op.campana_actual(hoy())
             e = op.gasto_establecimiento(conn, anio)
             return {"campana": e.campana_anio, "nombre": e.nombre, "desde": e.desde.isoformat(),
                     "hasta": e.hasta.isoformat(), "produccion_usd": str(e.produccion_usd),
-                    "gasoil_usd": str(e.gasoil_usd), "gasoil_litros": str(e.gasoil_litros),
-                    "gasoil_cargas": e.gasoil_cargas, "desmontes_usd": str(e.desmontes_usd),
+                    "desmontes_usd": str(e.desmontes_usd),
                     "desmontes_ha": str(e.desmontes_ha), "total_usd": str(e.total_usd), "ha": str(e.ha),
                     "total_ha_usd": _usd(e.total_ha_usd), "incompletas": e.incompletas,
                     "pendientes": [_pendiente(p) for p in e.pendientes],
@@ -137,7 +136,7 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date]) -> Non
                     "lote": {"id": str(lote.id), "nombre": lote.nombre, "campo": lote.campo} if lote else None,
                     "servicios_usd": str(g.servicios_usd), "insumos_usd": str(g.insumos_usd),
                     "embolsado_usd": str(g.embolsado_usd), "labores_usd": str(g.labores_usd),
-                    "gasoil_usd": str(g.gasoil_usd), "desmontes_usd": str(g.desmontes_usd),
+                    "desmontes_usd": str(g.desmontes_usd),
                     "total_usd": str(g.total_usd), "ha": str(g.ha), "total_ha_usd": _usd(g.total_ha_usd),
                     "labores": g.labores, "incompletas": g.incompletas,
                     "por_labor": [_rubro(r) for r in g.por_labor],

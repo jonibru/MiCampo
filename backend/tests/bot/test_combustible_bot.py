@@ -1,6 +1,6 @@
 """Compras de gasoil por el bot: borrador, confirmación, lo que falta, corrección, permisos por rol e idempotencia.
 
-RF-45, RN-01, RN-15, RN-16; RB-02, RB-07, RB-08, RB-09, RB-18, RB-25; HU-02, HU-04, HU-08.
+RF-45, RN-01, RN-11, RN-16; RB-02, RB-07, RB-08, RB-09, RB-18, RB-25; HU-02, HU-04, HU-08.
 """
 from datetime import date
 from decimal import Decimal
@@ -48,7 +48,7 @@ def test_carga_completa_con_confirmacion_del_dueno(worker, canal, admin, enviar,
     worker.procesar_todo()
     pregunta = canal.ultimo()
     assert pregunta.texto == ("Gasoil: 5.000 litros el jueves 3/12/2026.\nPrecio: $ 2.050 el litro.\n"
-                              "Total: $ 10.250.000 (US$ 8.541,67).\n¿La cargo? Si algo está mal, decime qué cambia.")
+                              "Total: $ 10.250.000 (US$ 8.541,67).\nEl precio queda como nota: no suma a los costos.\n¿La cargo? Si algo está mal, decime qué cambia.")
     assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
     assert cargas(admin, est) == []
 
@@ -66,7 +66,7 @@ def test_el_encargado_sin_costos_ve_lo_que_dijo_y_nada_calculado(worker, canal, 
     enviar(est["tel_encargado"], FRASE)
     worker.procesar_todo()
     texto = canal.ultimo().texto
-    assert texto == "Gasoil: 5.000 litros el jueves 3/12/2026.\nPrecio: $ 2.050 el litro.\n¿La cargo? Si algo está mal, decime qué cambia."
+    assert texto == "Gasoil: 5.000 litros el jueves 3/12/2026.\nPrecio: $ 2.050 el litro.\nEl precio queda como nota: no suma a los costos.\n¿La cargo? Si algo está mal, decime qué cambia."
     assert "US$" not in texto and "Total" not in texto
     enviar(est["tel_encargado"], "si")
     worker.procesar_todo()
@@ -82,37 +82,54 @@ def test_el_encargado_con_costos_ve_el_total(worker, canal, admin, enviar, est):
 
 
 def test_pregunta_solo_lo_que_falta(worker, canal, admin, enviar, est):
-    """RB-08: falta litros y precio. Se responde con el número solo, sin pasar por el modelo."""
+    """RB-08: faltan los litros. El precio es opcional: no se pregunta (decisión del 21/12/2026)."""
     tel = est["tel_dueno"]
     enviar(tel, "ayer trajeron gasoil")
     worker.procesar_todo()
     assert canal.ultimo().texto == "¿Cuántos litros de gasoil?"
     enviar(tel, "5.000 litros")
     worker.procesar_todo()
-    assert canal.ultimo().texto.startswith("¿A cuánto el litro?")
-    enviar(tel, "total 10.250.000")
-    worker.procesar_todo()
     assert canal.ultimo().texto == ("Gasoil: 5.000 litros el miércoles 2/12/2026.\n"
-                                    "Total de la factura: $ 10.250.000.\nEn dólares: US$ 8.541,67.\n¿La cargo? Si algo está mal, decime qué cambia.")
+                                    "¿La cargo? Si algo está mal, decime qué cambia.")
     enviar(tel, "dale")
     worker.procesar_todo()
-    assert cargas(admin, est)[0][:5] == (date(2026, 12, 2), Decimal("5000.00"), "ARS", None, Decimal("10250000.00"))
+    assert cargas(admin, est)[0][:6] == (date(2026, 12, 2), Decimal("5000.00"), "ARS", None, None, None)
 
 
-def test_precio_por_litro_respondido_en_dolares(worker, canal, admin, enviar, est):
-    tel = est["tel_dueno"]
-    enviar(tel, "trajeron 3000 litros de gasoil")
+def test_con_el_total_de_la_factura(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["5000 litros de gasoil, total 10.250.000"] = {"litros": 5000, "total": 10250000}
+    enviar(est["tel_dueno"], "5000 litros de gasoil, total 10.250.000")
     worker.procesar_todo()
-    enviar(tel, "a 1,30 dólares el litro")
+    assert canal.ultimo().texto == ("Gasoil: 5.000 litros el jueves 3/12/2026.\n"
+                                    "Total de la factura: $ 10.250.000.\nEn dólares: US$ 8.541,67.\n"
+                                    "El precio queda como nota: no suma a los costos.\n"
+                                    "¿La cargo? Si algo está mal, decime qué cambia.")
+    enviar(est["tel_dueno"], "dale")
     worker.procesar_todo()
-    assert canal.ultimo().texto.startswith("Gasoil: 3.000 litros el jueves 3/12/2026.\nPrecio: US$ 1,3 el litro.")
+    assert cargas(admin, est)[0][3:6] == (None, Decimal("10250000.00"), Decimal("8541.67"))
+
+
+@pytest.mark.parametrize("respuesta, esperado", [
+    ("a 1,30 dólares el litro", "Gasoil: 3.000 litros el jueves 3/12/2026.\nPrecio: US$ 1,3 el litro."),
+    ("total 10.250.000", "Gasoil: 3.000 litros el jueves 3/12/2026.\nTotal de la factura: $ 10.250.000."),
+    ("sin precio", "Gasoil: 3.000 litros el jueves 3/12/2026.\n¿La cargo?"),
+])
+def test_un_precio_invalido_se_pregunta_y_se_puede_dejar_sin_precio(worker, canal, enviar, est, modelo, respuesta,
+                                                                   esperado):
+    modelo.extracciones["3000 litros de gasoil a 0 pesos"] = {"litros": 3000, "precio_litro": 0}
+    enviar(est["tel_dueno"], "3000 litros de gasoil a 0 pesos")
+    worker.procesar_todo()
+    assert canal.ultimo().texto.startswith("El precio por litro tiene que ser más que cero. ¿A cuánto el litro?")
+    enviar(est["tel_dueno"], respuesta)
+    worker.procesar_todo()
+    assert canal.ultimo().texto.startswith(esperado)
 
 
 def test_en_dolares(worker, canal, admin, enviar, est):
     enviar(est["tel_dueno"], "300 litros de gasoil a 1,25 dólares")
     worker.procesar_todo()
     assert canal.ultimo().texto == ("Gasoil: 300 litros el jueves 3/12/2026.\nPrecio: US$ 1,25 el litro.\n"
-                                    "Total: US$ 375.\n¿La cargo? Si algo está mal, decime qué cambia.")
+                                    "Total: US$ 375.\nEl precio queda como nota: no suma a los costos.\n¿La cargo? Si algo está mal, decime qué cambia.")
     enviar(est["tel_dueno"], "si")
     worker.procesar_todo()
     assert cargas(admin, est)[0][2:6] == ("USD", Decimal("1.2500"), None, Decimal("375.00"))
@@ -166,7 +183,7 @@ def test_cancelar_no_carga_nada(worker, canal, admin, enviar, est):
     assert cargas(admin, est) == []
 
 
-# ---- Sin precio: precio de referencia del gasoil (decisión del 13/12/2026) ------------------------------------------
+# ---- Sin precio: no se pregunta ni se inventa (decisión del 21/12/2026) ---------------------------------------------
 
 SIN_PRECIO = "trajeron 3000 litros de gasoil"
 
@@ -178,135 +195,29 @@ def cargar(worker, enviar, tel, frase):
     worker.procesar_todo()
 
 
-@pytest.fixture
-def frases_anteriores(modelo):
-    modelo.extracciones.update({
-        "el 1/12 trajeron 1000 litros de gasoil a 1900": {"litros": 1000, "precio_litro": 1900, "moneda": "ARS",
-                                                "fecha_dicha": "1/12"},
-        "el 2/12 trajeron 1000 litros de gasoil a 2000": {"litros": 1000, "precio_litro": 2000, "moneda": "ARS",
-                                                "fecha_dicha": "2/12"},
-        "el 1/12 trajeron 1000 litros de gasoil a 2500": {"litros": 1000, "precio_litro": 2500, "moneda": "ARS",
-                                                "fecha_dicha": "1/12"},
-        "ayer 400 litros de gasoil, total 500 dólares": {"litros": 400, "total": 500, "moneda": "USD", "fecha_dicha": "ayer"},
-        "a 2100 el litro": {"precio_litro": 2100},
-        "eran 2500 litros": {"litros": 2500, "precio_litro": "2000.0000", "moneda": "ARS"},   # repite el borrador
-    })
-
-
-def test_sin_precio_se_valua_al_ultimo_precio_cargado(worker, canal, admin, enviar, est, frases_anteriores):
-    """El dueño ve el precio de referencia y de qué carga sale, para corregirlo; se carga con ese precio."""
-    tel = est["tel_dueno"]
-    cargar(worker, enviar, tel, "el 1/12 trajeron 1000 litros de gasoil a 1900")
-    cargar(worker, enviar, tel, "el 2/12 trajeron 1000 litros de gasoil a 2000")
-    enviar(tel, SIN_PRECIO)
+@pytest.mark.parametrize("rol", ["dueno", "encargado"])
+def test_sin_precio_se_carga_directo_aunque_haya_un_precio_anterior(worker, canal, admin, enviar, est, rol):
+    cargar(worker, enviar, est["tel_dueno"], FRASE)
+    enviar(est["tel_" + rol], SIN_PRECIO)
     worker.procesar_todo()
     assert canal.ultimo().texto == ("Gasoil: 3.000 litros el jueves 3/12/2026.\n"
-                                    "Precio: $ 2.000 el litro, el último cargado (del miércoles 2/12/2026).\n"
-                                    "Total: $ 6.000.000 (US$ 5.000).\n¿La cargo? Si algo está mal, decime qué cambia.")
-    enviar(tel, "si")
-    worker.procesar_todo()
-    assert cargas(admin, est)[-1][1:5] == (Decimal("3000.00"), "ARS", Decimal("2000.0000"), None)
-
-
-def test_el_encargado_sin_costos_no_ve_el_precio_de_referencia(worker, canal, admin, enviar, est,
-                                                              frases_anteriores):
-    """RB-18: el número no lo dijo él, así que no se le muestra; la carga igual se valúa."""
-    cargar(worker, enviar, est["tel_dueno"], "el 2/12 trajeron 1000 litros de gasoil a 2000")
-    enviar(est["tel_encargado"], SIN_PRECIO)
-    worker.procesar_todo()
-    texto = canal.ultimo().texto
-    assert texto == "Gasoil: 3.000 litros el jueves 3/12/2026.\nPrecio: el último que se cargó.\n¿La cargo? Si algo está mal, decime qué cambia."
-    enviar(est["tel_encargado"], "si")
-    worker.procesar_todo()
-    assert cargas(admin, est)[-1][3:7] == (Decimal("2000.0000"), None, Decimal("5000.00"), est["encargado"])
-
-
-def test_sin_cargas_anteriores_pregunta_el_precio(worker, canal, admin, enviar, est):
-    enviar(est["tel_dueno"], SIN_PRECIO)
-    worker.procesar_todo()
-    assert canal.ultimo().texto.startswith("¿A cuánto el litro?")
-
-
-def test_el_orden_es_por_fecha_de_la_compra(worker, canal, admin, enviar, est, frases_anteriores):
-    """Como en los productos: una factura vieja cargada tarde no pisa un precio más nuevo."""
-    tel = est["tel_dueno"]
-    cargar(worker, enviar, tel, "el 2/12 trajeron 1000 litros de gasoil a 2000")
-    cargar(worker, enviar, tel, "el 1/12 trajeron 1000 litros de gasoil a 2500")
-    enviar(tel, SIN_PRECIO)
-    worker.procesar_todo()
-    assert "Precio: $ 2.000 el litro" in canal.ultimo().texto
-
-
-def test_una_carga_anulada_no_cuenta(worker, canal, admin, enviar, est, frases_anteriores):
-    tel = est["tel_dueno"]
-    cargar(worker, enviar, tel, "el 1/12 trajeron 1000 litros de gasoil a 1900")
-    cargar(worker, enviar, tel, "el 2/12 trajeron 1000 litros de gasoil a 2000")
-    admin.execute("update combustible set anulada_en = now(), anulada_por = %s, motivo_anulacion = 'error' "
-                  "where establecimiento_id = %s and precio_litro = 2000", (est["dueno"], est["est"]))
-    enviar(tel, SIN_PRECIO)
-    worker.procesar_todo()
-    assert "Precio: $ 1.900 el litro" in canal.ultimo().texto
-
-
-def test_de_una_carga_con_total_sale_el_precio_por_litro_en_su_moneda(worker, canal, admin, enviar, est,
-                                                                      frases_anteriores):
-    tel = est["tel_dueno"]
-    cargar(worker, enviar, tel, "ayer 400 litros de gasoil, total 500 dólares")
-    enviar(tel, SIN_PRECIO)
-    worker.procesar_todo()
-    assert canal.ultimo().texto == ("Gasoil: 3.000 litros el jueves 3/12/2026.\n"
-                                    "Precio: US$ 1,25 el litro, el último cargado (del miércoles 2/12/2026).\n"
-                                    "Total: US$ 3.750.\n¿La cargo? Si algo está mal, decime qué cambia.")
-
-
-def test_corregir_el_precio_de_referencia(worker, canal, admin, enviar, est, frases_anteriores):
-    """El precio dicho reemplaza al de referencia, en pesos aunque el de referencia estuviera en dólares."""
-    tel = est["tel_dueno"]
-    cargar(worker, enviar, tel, "ayer 400 litros de gasoil, total 500 dólares")
-    enviar(tel, SIN_PRECIO)
-    worker.procesar_todo()
-    enviar(tel, "Corregir")
-    worker.procesar_todo()
-    enviar(tel, "a 2100 el litro")
-    worker.procesar_todo()
-    assert canal.ultimo().texto == ("Gasoil: 3.000 litros el jueves 3/12/2026.\nPrecio: $ 2.100 el litro.\n"
-                                    "Total: $ 6.300.000 (US$ 5.250).\n¿La cargo? Si algo está mal, decime qué cambia.")
-    enviar(tel, "si")
-    worker.procesar_todo()
-    assert cargas(admin, est)[-1][2:5] == ("ARS", Decimal("2100.0000"), None)
-
-
-def test_el_modelo_repite_el_precio_del_borrador_y_sigue_siendo_de_referencia(worker, canal, admin, enviar, est,
-                                                                              frases_anteriores):
-    """Si al corregir otro dato el modelo devuelve el mismo precio, no se toma como dicho por el encargado."""
-    cargar(worker, enviar, est["tel_dueno"], "el 2/12 trajeron 1000 litros de gasoil a 2000")
-    tel = est["tel_encargado"]
-    enviar(tel, SIN_PRECIO)
-    worker.procesar_todo()
-    enviar(tel, "Corregir")
-    worker.procesar_todo()
-    enviar(tel, "eran 2500 litros")
-    worker.procesar_todo()
-    assert canal.ultimo().texto == ("Gasoil: 2.500 litros el jueves 3/12/2026.\nPrecio: el último que se cargó.\n"
                                     "¿La cargo? Si algo está mal, decime qué cambia.")
-
-
-def test_el_precio_confirmado_no_cambia_si_entra_otra_compra(worker, canal, admin, enviar, est, frases_anteriores):
-    """Lo que se muestra es lo que se carga: el precio queda fijo en el borrador hasta el Sí."""
-    cargar(worker, enviar, est["tel_dueno"], "el 2/12 trajeron 1000 litros de gasoil a 2000")
-    enviar(est["tel_encargado"], SIN_PRECIO)
+    enviar(est["tel_" + rol], "si")
     worker.procesar_todo()
-    cargar(worker, enviar, est["tel_dueno"], FRASE)        # 2050, del 3/12
-    enviar(est["tel_encargado"], "si")
-    worker.procesar_todo()
-    assert cargas(admin, est)[-1][3] == Decimal("2000.0000")
+    assert cargas(admin, est)[-1][1:7] == (Decimal("3000.00"), "ARS", None, None, None, est[rol])
 
 
-def test_no_usa_el_precio_de_otro_establecimiento(worker, canal, admin, enviar, est, frases_anteriores):
-    """RNF-16: el gasoil de otro establecimiento no cuenta."""
-    otro = crear_establecimiento(admin, "Bot gasoil otro")
-    tel_otro = admin.execute("select telefono_whatsapp from usuario where id = %s", (otro["dueno"],)).fetchone()[0]
-    cargar(worker, enviar, tel_otro, "el 2/12 trajeron 1000 litros de gasoil a 2000")
-    enviar(est["tel_dueno"], SIN_PRECIO)
+def test_agregar_el_precio_al_corregir_y_sacarlo(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones.update({"a 2100 el litro": {"precio_litro": 2100}, "sacale el precio": {"precio_litro": 2100}})
+    tel = est["tel_dueno"]
+    for texto in (SIN_PRECIO, "Corregir", "a 2100 el litro"):
+        enviar(tel, texto)
+        worker.procesar_todo()
+    assert "Precio: $ 2.100 el litro.\nTotal: $ 6.300.000 (US$ 5.250)." in canal.ultimo().texto
+    for texto in ("Corregir", "sacale el precio"):
+        enviar(tel, texto)
+        worker.procesar_todo()
+    assert "recio" not in canal.ultimo().texto and "Total" not in canal.ultimo().texto
+    enviar(tel, "si")
     worker.procesar_todo()
-    assert canal.ultimo().texto.startswith("¿A cuánto el litro?")
+    assert cargas(admin, est)[-1][2:6] == ("ARS", None, None, None)

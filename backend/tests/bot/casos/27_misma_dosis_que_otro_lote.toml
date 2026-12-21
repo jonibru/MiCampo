@@ -1,0 +1,22 @@
+nombre = "«Misma dosis que el lote 1» copia los productos de esa labor"
+origen = "Conversación del 20/12/2026 (Zago)"
+causa = "extractor"
+
+[[turnos]]
+persona = "El día de ayer pulverizamos el lote 1 de Sánchez con 2 litros de Paraquat por hectárea."
+contiene = ["Lote 1 (Campo Sanchez)", "2 l/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[[turnos]]
+persona = "También se pulverizó ayer el lote 2 de Sánchez, misma dosis que el lote 1."
+contiene = ["Copié los productos y las dosis de", "2 l/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 2 }

@@ -1,4 +1,4 @@
-// Gasoil (RF-45): cargar con el precio por litro o el total, en pesos o dólares; ver la lista y anular con motivo (RN-09).
+// Gasoil (RF-45): cargar los litros, con precio opcional por litro o total, en pesos o dólares; ver la lista y anular con motivo (RN-09).
 // Sin importes para el encargado sin costos (RB-18). Mismas validaciones que el bot.
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -48,6 +48,20 @@ describe("cargar gasoil", () => {
     expect(estadoSimulada().combustible[0]).toMatchObject({ origen: "panel", total_usd: "10250.00" });
   });
 
+  it("sin precio guarda solo los litros: es opcional y no suma a los costos (21/12/2026)", async () => {
+    const guardados = pedidos("POST", /^\/api\/combustible$/);
+    const { usuario } = abrir("dueno", "/gasoil/nuevo");
+    await usuario.type(await screen.findByLabelText("Litros"), "15000");
+    expect(screen.getByRole("group", { name: "Precio (opcional)" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Precio por litro")).toHaveAccessibleDescription("Es solo para tenerlo anotado: no suma a los costos.");
+    await usuario.click(screen.getByRole("button", { name: "Guardar gasoil" }));
+    expect(await screen.findByText(/Listo: 15\.000 l el /)).not.toHaveTextContent("$");
+    expect(guardados[0].cuerpo).toEqual({ fecha: HOY, litros: "15000.00", moneda: "ARS", precio_litro: null, importe_total: null });
+    await usuario.click(screen.getByRole("link", { name: "Ver el gasoil cargado" }));
+    expect(await screen.findByText("Últimos 30 días: 15.000 l")).toBeInTheDocument();
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
   it("con el total de la factura manda el total y no el precio por litro", async () => {
     const guardados = pedidos("POST", /^\/api\/combustible$/);
     const { usuario } = abrir("dueno", "/gasoil/nuevo");
@@ -79,7 +93,7 @@ describe("cargar gasoil", () => {
     expect((guardados[0].cuerpo as { fecha: string }).fecha).toBe("2026-12-02");
   });
 
-  it("sin litros o sin precio, o con un número ambiguo, lo dice en su campo y no pide nada al backend", async () => {
+  it("sin litros o con un número ambiguo, lo dice en su campo y no pide nada al backend", async () => {
     const pedidosBackend = pedidos("POST", /^\/api\/combustible/);
     const { usuario } = abrir("dueno", "/gasoil/nuevo");
     await usuario.click(await screen.findByRole("button", { name: "Guardar gasoil" }));
@@ -87,9 +101,11 @@ describe("cargar gasoil", () => {
     expect(screen.getByLabelText("Litros")).toBeInvalid();
 
     await usuario.type(screen.getByLabelText("Litros"), "5000");
+    await usuario.type(screen.getByLabelText("Precio por litro"), "caro");
     await usuario.click(screen.getByRole("button", { name: "Guardar gasoil" }));
     expect(screen.getByText("Escribí el precio por litro, por ejemplo 2050.")).toBeInTheDocument();
 
+    await usuario.clear(screen.getByLabelText("Precio por litro"));
     await usuario.type(screen.getByLabelText("Precio por litro"), "2.050");
     await usuario.click(screen.getByRole("button", { name: "Guardar gasoil" }));
     expect(screen.getByText(/¿2\.050 son miles\?/)).toBeInTheDocument();
@@ -146,7 +162,7 @@ describe("ver el gasoil cargado", () => {
     expect(items[0]).toHaveTextContent("$ 2.050 por litro · total $ 10.250.000");
     expect(items[0]).toHaveTextContent("Juan Pérez · por WhatsApp");
     expect(items[1]).toHaveTextContent("3.000 l");
-    expect(screen.getByText(/Últimos 30 días: 8\.000 l · US\$ 16\.250/)).toBeInTheDocument();
+    expect(screen.getByText(/Últimos 30 días: 8\.000 l · US\$ 16\.250 anotados, no suman a los costos/)).toBeInTheDocument();
   });
 
   it("sin cargas, lo dice, y ofrece cargar", async () => {

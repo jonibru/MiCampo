@@ -1,0 +1,14 @@
+nombre = "Cantidades distintas en cada lote son una carga por lote, cada una con lo suyo"
+origen = "Frase armada el 21/12/2026, al sumar varios lotes en un mensaje"
+causa = "clasificador"
+
+[[turnos]]
+persona = "Ayer sembré soja, 40 hectáreas en el lote 1 y 30 en el lote 2 de Sánchez."
+contiene = ["Lote 1 (Campo Sanchez), 40 ha", "Lote 2 (Campo Sanchez), 30 ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué las 2"]
+
+[resultado]
+cargadas = { labor = 2 }

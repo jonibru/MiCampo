@@ -1,5 +1,5 @@
-"""Endpoints del combustible (contrato: docs/api-panel.md). Compras de gasoil como costo del establecimiento, no
-stock (decisión del 4/12/2026; RN-15). El encargado sin costos ve las cargas sin importes (RB-18)."""
+"""Endpoints del combustible (contrato: docs/api-panel.md). Cargas de gasoil como nota informativa,
+ni costo ni stock, con el precio opcional (decisión del 21/12/2026; RF-45). El encargado sin costos ve las cargas sin importes (RB-18)."""
 from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
@@ -27,7 +27,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             lista = op.listar_combustible(conn, d, h)
             r = {"desde": d.isoformat(), "hasta": h.isoformat(),
                  "litros": str(sum((c.litros for c in lista), start=Decimal("0.00"))),
-                 "total_usd": str(sum((c.total_usd for c in lista), start=Decimal("0.00"))),
+                 "total_usd": str(sum((c.total_usd for c in lista if c.total_usd is not None), start=Decimal("0.00"))),
                  "cargas": [_carga(c) for c in lista]}
             return r if ve_costos(conn) else sin_importes(r)
 
@@ -77,11 +77,11 @@ def _carga(c: op.CombustibleCargado) -> dict:
         "fecha": c.fecha.isoformat(),
         "litros": str(c.litros),
         "moneda": c.moneda,
-        "precio_litro": str(c.precio_litro),
-        "importe_total": str(c.importe_total),
+        "precio_litro": _texto(c.precio_litro),
+        "importe_total": _texto(c.importe_total),
         "tipo_cambio": _texto(c.tipo_cambio),
-        "total_usd": str(c.total_usd),
-        "precio_litro_usd": str(c.precio_litro_usd),
+        "total_usd": _texto(c.total_usd),
+        "precio_litro_usd": _texto(c.precio_litro_usd),
         "origen": c.origen,
         "creado_por": {"id": str(c.creado_por), "nombre": c.creado_por_nombre},
         "creado_en": c.creado_en.astimezone(ZONA).isoformat(timespec="seconds"),

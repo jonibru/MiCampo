@@ -97,7 +97,7 @@ def test_sin_saludar_activado_el_bot_no_saluda(worker, canal, enviar, est):
 
 def test_el_saludo_no_le_saca_el_formato_a_la_respuesta():
     from micampo.bot.formato import formatear
-    assert formatear("Hola María 👋\n\nListo, cargué la lluvia: 20 mm.") == "Hola María 👋\n\n✅ Listo, cargué la lluvia: 20 mm."
+    assert formatear("Hola María 👋\n\nListo, cargué la lluvia: 20 mm.") == "Hola María 👋\n\n✅ Listo, cargué la lluvia: 20 mm. 🌧️"
     assert formatear("Hola María 👋\n\nLluvia: 20 mm.\n¿La cargo? Si algo está mal, decime qué cambia.").startswith("Hola María 👋\n\n🌧️ *Lluvia:* 20 mm.")
 
 

@@ -36,6 +36,14 @@ REF = date(2026, 12, 3)
     ("1 de diciembre", date(2026, 12, 1)),
     ("miércoles 2 de diciembre", date(2026, 12, 2)),
     ("30 de noviembre de 2026", date(2026, 11, 30)),
+    ("el día de ayer", date(2026, 12, 2)),               # conversaciones del 20 y 21/12/2026
+    ("en el día de ayer", date(2026, 12, 2)),
+    ("el día de hoy", REF),
+    ("el día martes", date(2026, 12, 1)),
+    ("ayer, ayer", date(2026, 12, 2)),
+    ("20 del 11 del 2026", date(2026, 11, 20)),
+    ("20 del 11", date(2026, 11, 20)),
+    ("el 2 del 12 de 2026", date(2026, 12, 2)),
 ])
 def test_resuelve_lo_que_dice_la_persona(dicho, esperada):
     assert resolver_fecha(dicho, REF) == esperada

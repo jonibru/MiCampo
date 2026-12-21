@@ -1,0 +1,14 @@
+nombre = "«Lote Belgrano»: Belgrano es un campo con un solo lote"
+origen = "Conversación del 20/12/2026 (La Victoria): «se sembró lote Bambi soja»"
+causa = "regla"
+
+[[turnos]]
+persona = "El 20 del 11 del 2026 se sembró lote Belgrano soja, 38 centímetros de separación."
+contiene = ["Las 80 (Belgrano), 80 ha", "20/11/2026", "a 38 cm entre surcos"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }

@@ -72,11 +72,12 @@ export interface Combustible {
   puede_anular: boolean;
   /** Desde acá, solo para quien ve costos: el encargado sin costos no los recibe. */
   moneda?: Moneda;
-  precio_litro?: string;
-  importe_total?: string;
+  /** Los importes van nulos si se cargó sin precio. */
+  precio_litro?: string | null;
+  importe_total?: string | null;
   tipo_cambio?: string | null;
-  total_usd?: string;
-  precio_litro_usd?: string;
+  total_usd?: string | null;
+  precio_litro_usd?: string | null;
 }
 
 export interface ListaCombustible {
@@ -87,7 +88,7 @@ export interface ListaCombustible {
   cargas: Combustible[];
 }
 
-/** Va el precio por litro o el total de la factura, uno de los dos. */
+/** El precio es opcional: por litro o el total de la factura, uno de los dos. No suma a los costos. */
 export interface DatosCombustible {
   fecha: string;
   litros: string;
@@ -334,16 +335,13 @@ export interface GastoCampana {
   ciclos?: GastoCiclo[];
 }
 
-/** Todo lo gastado en un año agrícola, del 1/5 al 30/4 (GET /api/establecimiento/gasto). Acá el gasoil y los desmontes sí suman. */
+/** Todo lo gastado en un año agrícola, del 1/5 al 30/4 (GET /api/establecimiento/gasto). Los desmontes suman; el gasoil no. */
 export interface GastoEstablecimiento {
   campana: number;
   nombre: string;
   desde: string;
   hasta: string;
   produccion_usd: string;
-  gasoil_usd: string;
-  gasoil_litros: string;
-  gasoil_cargas: number;
   desmontes_usd: string;
   desmontes_ha: string;
   total_usd: string;
@@ -365,7 +363,6 @@ export interface GastoPeriodo {
   insumos_usd: string;
   embolsado_usd: string;
   labores_usd: string;
-  gasoil_usd: string;
   desmontes_usd: string;
   total_usd: string;
   ha: string;
@@ -559,6 +556,8 @@ export interface DatosLabor {
   distancia_surcos_cm: string | null;
   /** Una siembra que se nombra "Resiembra": `tipo.nombre` ya viene así. */
   resiembra: boolean;
+  /** Solo en la siembra, si hay. */
+  notas: string | null;
   descripcion: string | null;
   contratado: boolean;
   costo_real: CostoRealCarga | null;
@@ -598,6 +597,8 @@ export interface RevisionLabor {
   distancia_surcos_cm: string | null;
   /** Una siembra que se nombra "Resiembra": `tipo.nombre` ya viene así. */
   resiembra: boolean;
+  /** Solo en la siembra, si hay. */
+  notas: string | null;
   ciclo: { nombre: string; ha_limpias: string; nuevo: boolean };
   contratado: boolean;
   insumos: InsumoRevisado[];
@@ -617,6 +618,8 @@ export interface Labor {
   distancia_surcos_cm: string | null;
   /** Una siembra que se nombra "Resiembra": `tipo.nombre` ya viene así. */
   resiembra: boolean;
+  /** Solo en la siembra, si hay. */
+  notas: string | null;
   descripcion: string | null;
   contratado: boolean;
   personal_propio: boolean;

@@ -14,8 +14,7 @@ import { surcoDe } from "../ui/surco";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
-import { ha } from "./Desmontes";
-import { diaTitulo, ItemDesmonte, ItemLabor, ItemLluvia } from "./Historial";
+import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia } from "./Historial";
 import { estadoDelLote } from "./Lotes";
 
 // Detalle de un lote (RF-44, F4): sus datos, el lugar del gasto (solo para quien ve costos, RB-18) y lo que se hizo,

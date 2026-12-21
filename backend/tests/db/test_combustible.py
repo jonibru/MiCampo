@@ -1,4 +1,4 @@
-"""Combustible en la base: costo del establecimiento, no stock (decisión del 4/12/2026; RN-15, RN-01, RN-16, RN-09)."""
+"""Gasoil en la base: ni costo ni stock, con el precio opcional (decisión del 21/12/2026; RF-45, RN-01, RN-16, RN-09)."""
 from decimal import Decimal as D
 
 import psycopg
@@ -44,8 +44,22 @@ def test_en_dolares_sin_tipo_de_cambio(app, m):
     assert fila(app, c) == (5000, "USD", D("1.2"), None, None, None, D("6000.00"), D("1.2000"))
 
 
+@pytest.mark.parametrize("moneda", ["ARS", "USD"])
+def test_sin_precio_queda_sin_importes(app, m, dolar_actual, moneda):
+    """El precio es opcional: sin precio no hay tipo de cambio ni dólares."""
+    dolar_actual(1000)
+    ctx(app, m["encargado"], m["est"])
+    assert fila(app, cargar(app, m, moneda=moneda)) == (5000, moneda, None, None, None, None, None, None)
+
+
+def test_sin_precio_no_hace_falta_la_cotizacion(admin, m):
+    with admin.transaction(force_rollback=True):
+        admin.execute("delete from tipo_cambio")
+        admin.execute("insert into combustible (establecimiento_id, fecha, litros, creado_por, origen) "
+                      "values (%s, '2026-12-04', 10, %s, 'administrador')", (m["est"], m["dueno"]))
+
+
 @pytest.mark.parametrize("extra", [
-    {},                                                         # sin precio
     {"precio_litro": 2050, "total": 10_250_000},                # los dos
     {"precio_litro": 0}, {"total": 0}, {"precio_litro": -1},
     {"precio_litro": 2050, "litros": 0},

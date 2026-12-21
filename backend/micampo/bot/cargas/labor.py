@@ -28,6 +28,17 @@ confirmación; si no se dice, no se pregunta. Solo se vuelve a preguntar si lo d
 La resiembra (pedido del 20/12/2026) es una siembra con una marca: mismas reglas, y se nombra "Resiembra". Como suele
 ser de una parte del lote, si no se dicen las ha se preguntan, en vez de asumir todo el lote.
 
+Pedidos del 21/12/2026:
+
+- Varios lotes en un mensaje («sembré el lote 4 y 5 de Sánchez», «todo el campo de Kusmac»): el modelo copia los lotes
+  como los dijo la persona y las reglas los separan. Lo que falte se pregunta una sola vez, para todos; cuando está
+  completa, `separar` arma una carga por lote y se confirman juntas. Un total dicho para todos («270 bolsas entre los
+  dos») no se reparte sin preguntar (`reparto`).
+- «Misma dosis que el lote 5»: el modelo solo dice de qué lote; el sistema copia los productos y las dosis de la última
+  labor de ese tipo en ese lote, y la confirmación dice de dónde salieron. Si no la encuentra, pregunta.
+- Notas de la siembra: la distancia entre surcos y las semillas por metro, si se dicen.
+- Un campo con un solo lote alcanza para saber el lote («el lote Bambi»: el único del campo Bambi).
+
 Datos del borrador (números como texto, ids como texto):
     {"lote_dicho", "campo_dicho", "lote_id", "lote_nombre", "lote_ha", "opciones_lote": [{"id", "nombre"}] | None,
      "tipo": "siembra" | "pulverizacion" | ..., "equipo": uno de EQUIPOS | None, "tipo_nombre",
@@ -43,13 +54,18 @@ Datos del borrador (números como texto, ids como texto):
                   "nuevo": {"nombre", "categoria", "unidad", "cultivo_id", "kg_por_bolsa", "kg_tipico"} | None}],
      "cantidad_suelta": {"dosis_ha", "cantidad", "unidad"} | None (dicha en una corrección sin decir de qué producto, con
      varios insumos: se pregunta de cuál es),
-     "cerrar_lote": bool | None}
+     "cerrar_lote": bool | None, "semillas_metro",
+     "todo_el_campo": bool, "lotes": [{"id", "nombre", "ha"}] | None (varios lotes, hasta que se separan; mientras tanto
+     se revisa con el primero), "varios": str (la misma marca en las cargas que salieron de una sola),
+     "reparto": bool | None (si se reparten parejo los totales dichos para varios lotes), "ha_dichas": str | None (las
+     dichas para varios lotes, si no son la suma de todos: se preguntan por lote),
+     "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron)}
 """
 import copy
 import re
 from datetime import date
-from decimal import Decimal
-from uuid import UUID
+from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID, uuid4
 
 import psycopg
 
@@ -82,6 +98,7 @@ _TODO_EL_LOTE = re.compile(
     r"(?:(?:fue|fueron|se hizo|se hicieron|en)\s+)?(?:todo|toda|todas|todos|completo|entero)"
     r"(?:\s+(?:el|la)\s+(?:lote|potrero))?(?:\s+(?:entero|completo))?"
     r"|(?:el\s+)?(?:lote|potrero)\s+(?:entero|completo)")
+SEMILLAS_METRO_MAXIMO = 200          # más que eso es otra cosa mal entendida (kilos, semillas por ha)
 _HA = r"\b(?:ha|has|hectareas?|hectarea|son|fueron|de|en)\b"
 
 
@@ -99,7 +116,7 @@ def _uuid(valor) -> UUID | None:
 
 def _norm_lote(texto: str) -> str:
     t = normalizar(texto)
-    t = re.sub(r"^(?:el |la )?(?:lote|lt|potrero)\b\s*(?:n|nro|numero|no)?\s*", "", t)
+    t = re.sub(r"^(?:el |la |los )?(?:lotes?|lt|potreros?)\b\s*(?:n|nro|numero|no)?\s*", "", t)
     t = re.sub(r"^(?:(?:de|del|el|la|los|las)\s+)+", "", t)          # «el lote del molino»
     return t.strip()
 
@@ -219,13 +236,82 @@ def _mismo_insumo(insumo: dict, dicho: str) -> bool:
                         or normalizar(insumo.get("nombre") or "").startswith(d))
 
 
+def _notas(datos: dict) -> str | None:
+    """Lo que se guarda en las notas de la siembra. La distancia entre surcos tiene su propia columna."""
+    if datos.get("tipo") != "siembra" or not datos.get("semillas_metro"):
+        return None
+    return f"{fmt_numero(datos['semillas_metro'], 1)} semillas por metro"
+
+
+def _semillas_metro(valor) -> str | None:
+    n = a_decimal(valor)
+    return a_texto(n) if n is not None and 0 < n <= SEMILLAS_METRO_MAXIMO else None
+
+
+_SEPARADORES = re.compile(r"\s*(?:[,;/+]|\b[ye]\b)\s*")
+_MENOS = re.compile(r"\b(?:menos|salvo|excepto)\b")
+_RANGO = re.compile(r"(?:(?:los )?lotes? )?(?:del|desde el|de) (?:lote )?(\d{1,3}) (?:al|hasta el|a) (?:lote )?"
+                    r"(\d{1,3})\b(.*)")
+_ANTERIOR = re.compile(r"\b(?:anterior|ultim[ao]|recien|antes|vez pasada)\b")
+_SIN_PRODUCTOS = re.compile(r"no|nada|ninguno|ninguna|ningun producto|sin productos?|no llevo(?: nada| productos?)?")
+
+
+def _sonido(texto: str) -> str:
+    """Cómo suena un nombre: «Kuzmac» y «Kusmac» son el mismo campo (los audios se transcriben de oído)."""
+    t = texto
+    for de, a in (("ce", "se"), ("ci", "si"), ("ch", "#"), ("qu", "k"), ("h", ""), ("z", "s"), ("c", "k"), ("v", "b"),
+                  ("ll", "y")):
+        t = t.replace(de, a)
+    return re.sub(r"(.)\1+", r"\1", _singular(t))
+
+
+def _campos_llamados(campos: list[str], dicho: str | None) -> list[str]:
+    """Los campos con ese nombre: el exacto si está; si no, los que lo contienen o suenan igual."""
+    d = _norm_campo(dicho or "")
+    if not d:
+        return []
+    return [n for n in campos if _norm_campo(n) == d] or [n for n in campos if f" {d} " in f" {_norm_campo(n)} "] \
+        or [n for n in campos if _sonido(_norm_campo(n)) == _sonido(d)]
+
+
+def _encima(insumos: list[dict], propios: list[dict]) -> None:
+    """Lo que la persona dijo distinto, sobre los productos copiados de otra labor."""
+    for propio in propios:
+        actual = next((i for i in insumos if _mismo_insumo(i, propio["producto_dicho"])), None)
+        if actual is None:
+            insumos.append(propio)
+        else:
+            _poner_cantidad(actual, propio)
+
+
+def relacionar(labores: list[dict]) -> None:
+    """Las labores de un mismo mensaje. «En el lote 152 se sembró soja y se echó Cletodim» son dos, y la segunda es en el
+    lote y el día de la primera, si no dice otros. «…y el lote 5 con lo mismo» lleva los productos de la primera."""
+    for n, datos in enumerate(labores[1:], 1):
+        previa = labores[n - 1]
+        if not datos["lote_dicho"] and not datos["campo_dicho"] and not datos["todo_el_campo"]:
+            for clave in ("lote_dicho", "campo_dicho", "todo_el_campo"):
+                datos[clave] = previa[clave]
+        if not datos["fecha_dicha"] and previa["fecha_dicha"]:
+            datos["fecha_dicha"], datos["fecha"] = previa["fecha_dicha"], previa["fecha"]
+        if not datos["igual_que"]:
+            continue
+        otro = _norm_lote(datos["igual_que"])
+        origen = next((p for p in reversed(labores[:n]) if p["insumos"] and p["tipo"] in (datos["tipo"] or p["tipo"],)
+                       and (_ANTERIOR.search(otro) or otro == _norm_lote(p["lote_dicho"] or ""))), None)
+        if origen is not None:
+            propios, datos["insumos"] = datos["insumos"], copy.deepcopy(origen["insumos"])
+            _encima(datos["insumos"], propios)
+            datos.update(tipo=origen["tipo"], igual_que=None)
+
+
 class Labor:
     tipo = "labor"
     tabla = "labor"
     nombre = "la labor"
     titulo = "labor"
     ejemplo_correccion = "«fueron 40 ha», «era el lote 5», «2 litros de glifosato» o «fue ayer»"
-    campos_si_no = frozenset({"contratado", "cerrar_lote"})
+    campos_si_no = frozenset({"contratado", "cerrar_lote", "reparto"})
 
     # Borrador ----------------------------------------------------------------------------------------------------
 
@@ -247,16 +333,26 @@ class Labor:
             "descripcion": extraido.get("descripcion"),
             "costo": _costo(extraido.get("costo")), "temporales": _temporales(extraido.get("temporales")),
             "insumos": [_insumo(e) for e in extraido.get("insumos") or [] if e.get("producto")],
-            "cerrar_lote": None,
+            "cerrar_lote": None, "semillas_metro": _semillas_metro(extraido.get("semillas_metro")),
+            "todo_el_campo": extraido.get("todo_el_campo") is True,
+            "igual_que": (extraido.get("igual_que") or "").strip() or None,
         }
+
+    @staticmethod
+    def de_un_lote(extraido: dict) -> bool:
+        """Si una corrección es propia de un lote (sus ha, un total): en una labor de varios no vale para todos."""
+        return bool(extraido.get("lote") or extraido.get("campo") or extraido.get("ha") is not None
+                    or (extraido.get("costo") or {}).get("por") == "total"
+                    or any(e.get("cantidad") is not None for e in extraido.get("insumos") or []))
 
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:
         n = copy.deepcopy(datos)
-        if extraido.get("lote") or extraido.get("campo"):
-            n["lote_dicho"] = extraido.get("lote") or n.get("lote_dicho")
-            n["campo_dicho"] = extraido.get("campo")
-            n.update(lote_id=None, lote_nombre=None, lote_ha=None, opciones_lote=None, cerrar_lote=None)
+        todo_el_campo = extraido.get("todo_el_campo") is True
+        if extraido.get("lote") or extraido.get("campo") or todo_el_campo:
+            n["lote_dicho"] = extraido.get("lote") or (None if todo_el_campo else n.get("lote_dicho"))
+            n["campo_dicho"] = extraido.get("campo") or (n.get("campo_dicho") if todo_el_campo else None)
+            n.update(todo_el_campo=todo_el_campo, lotes=None, reparto=None, ha_dichas=None, lote_id=None, lote_nombre=None, lote_ha=None, opciones_lote=None, cerrar_lote=None)
             if n.get("todo_el_lote"):
                 n["ha"] = None                  # eran las ha del otro lote: se toman las del nuevo
         tipo, resiembra = _tipo_dicho(extraido)
@@ -276,6 +372,8 @@ class Labor:
         distancia = a_decimal(extraido.get("distancia_surcos_cm"))
         if distancia is not None:
             n["distancia_surcos_cm"] = a_texto(distancia) if distancia else None      # 0: pidió sacarla
+        if a_decimal(extraido.get("semillas_metro")) is not None:
+            n["semillas_metro"] = _semillas_metro(extraido["semillas_metro"])             # 0: pidió sacarlas
         if _bool(extraido.get("contratado")) is not None:
             n["contratado"] = extraido["contratado"]
             if n["contratado"] and not n.get("costo") and n.get("costo_no_usado"):   # era contratada, al final
@@ -286,6 +384,10 @@ class Labor:
             n["costo"], n["costo_no_usado"] = _costo(extraido["costo"]), None
         if _temporales(extraido.get("temporales")):
             n["temporales"] = True
+        if (extraido.get("igual_que") or "").strip():       # los productos pasan a ser los de la otra labor
+            n.update(igual_que=extraido["igual_que"].strip(), copiado_de=None, insumos=[])
+        elif extraido.get("insumos") or extraido.get("insumos_quitar"):
+            n.update(igual_que=None, copiado_de=None)       # dijo cuáles: ya no son los de la otra
         m = re.fullmatch(r"insumo\.(\d+)\.dosis", campo or "")
         preguntado = n["insumos"][int(m.group(1))] if m else None       # se le preguntó cuánto se usó de este
         quitados = []
@@ -330,7 +432,7 @@ class Labor:
             if destino is not None:
                 _poner_cantidad(destino, suelta)
             n["cantidad_suelta"] = None if destino is not None else suelta
-        claves = ("lote_dicho", "campo_dicho", "tipo", "resiembra", "equipo", "fecha", "ha", "cultivo_dicho", "distancia_surcos_cm",
+        claves = ("lote_dicho", "campo_dicho", "todo_el_campo", "semillas_metro", "igual_que", "tipo", "resiembra", "equipo", "fecha", "ha", "cultivo_dicho", "distancia_surcos_cm",
                   "contratado", "descripcion", "costo", "temporales", "insumos", "cantidad_suelta")
         cambios = [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
         return n, cambios
@@ -355,7 +457,11 @@ class Labor:
             return {**n, "ha": a_texto(ha)} if ha is not None else None
         if campo == "cultivo" and len(texto.split()) <= 3:
             return {**n, "cultivo_dicho": texto.strip(), "cultivo_id": None, "cultivo_nombre": None}
-        if campo in ("contratado", "cerrar_lote"):
+        if campo == "campo" and len(texto.split()) <= 5:
+            return {**n, "campo_dicho": texto.strip()}
+        if campo == "igual_que" and _SIN_PRODUCTOS.fullmatch(normalizar(texto).strip(" .!")):
+            return {**n, "igual_que": None}
+        if campo in self.campos_si_no:
             respuesta = si_o_no(texto)
             return {**n, campo: respuesta} if respuesta is not None else None
         if campo == "descripcion" and texto.strip():
@@ -391,12 +497,14 @@ class Labor:
     # Revisión ----------------------------------------------------------------------------------------------------
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
-        revision = (self._resolver_lote(conn, datos) or self._resolver_tipo(conn, datos)
+        revision = (self._resolver_lote(conn, datos) or self._copiar_de_otra(conn, datos)
+                    or self._resolver_tipo(conn, datos)
                     or self._faltantes(datos) or self._costo_sin_contratar(datos)
                     or self._costo_de_temporales(conn, datos)
                     or (Revision(falta="cantidad_suelta") if datos.get("cantidad_suelta") else None)
                     or self._resolver_insumos(conn, datos)
-                    or self._resolver_cultivo(conn, datos) or self._resolver_nuevos(conn, datos))
+                    or self._resolver_cultivo(conn, datos) or self._resolver_nuevos(conn, datos)
+                    or self._repartir(datos))
         if revision is not None:
             return revision
         try:
@@ -408,11 +516,16 @@ class Labor:
                 resultado.append((op.revisar_labor(conn, preparado), cerrado))
                 raise psycopg.Rollback(punto)
         except ErrorValidacion as e:
-            return self._revision_del_error(datos, e)
+            rechazo = self._revision_del_error(datos, e)
+            if datos.get("lotes") and (rechazo.falta in ("cerrar_lote", "ha") or e.codigo == "ciclo_cerrado"):
+                return Revision()                # es de ese lote, no de todos: se pregunta al separarlos
+            return rechazo
         r, cerrado = resultado[0]
         # El stock negativo se avisa solo en el panel (pedido del 20/12/2026; RN-32).
         avisos = [a for a in r.avisos if a not in op.avisos_stock(r.labor)]
-        return Revision(avisos=avisos, detalle=self._detalle(r.labor, cerrado, datos, ve_costos(conn)))
+        if datos["tipo"] in ("pulverizacion", "fertilizacion") and not datos["insumos"]:
+            avisos.insert(0, "Ojo: va sin productos. Si se usó alguno, decime cuál y la dosis.")
+        return Revision(avisos=avisos, detalle=self._detalle(r.labor, cerrado, datos, ve_costos(conn)), hecho=r.labor)
 
     def pregunta(self, datos: dict, revision: Revision) -> str:
         falta = revision.falta
@@ -422,6 +535,12 @@ class Labor:
                                                      for k, o in enumerate(datos["opciones_lote"], 1))
             else:
                 texto = "¿En qué lote fue? Decime el lote y, si hace falta, el campo."
+        elif falta == "campo":
+            texto = "¿En todo qué campo fue? " + ", ".join(datos["opciones_campo"]) + "."
+        elif falta == "igual_que":
+            texto = "¿Qué productos se usaron y con qué dosis? Si no llevó ninguno, decime «ninguno»."
+        elif falta == "reparto":
+            texto = self._pregunta_reparto(datos)
         elif falta == "tipo":
             texto = ("¿Qué labor fue? (siembra, resiembra, pulverización, fertilización, carpidor, disco, rastra cadena, "
                      "rolo picador, rolo desterronador, carpida manual u otra)")
@@ -469,7 +588,7 @@ class Labor:
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
         lineas = [f"Labor: {self.resumen(datos)}."] + nota_fecha(datos) + self._dicho(datos) + revision.detalle + revision.avisos
-        return "\n".join(lineas + [LA_CARGO])
+        return "\n".join(lineas + self._renglon_notas(datos) + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
         """Todo en la transacción del Sí: los productos nuevos (RB-28), el cierre del lote (RN-02) y la labor."""
@@ -485,9 +604,11 @@ class Labor:
         if datos.get("tipo") == "siembra" and datos.get("cultivo_nombre"):
             que += f" de {datos['cultivo_nombre']}"
         donde = datos.get("lote_nombre") or datos.get("lote_dicho") or "lote sin definir"
-        ha = f"{fmt_numero(datos['ha'])} ha" if datos.get("ha") else "? ha"
-        if datos.get("tipo") == "siembra" and datos.get("distancia_surcos_cm"):
-            ha += f", a {fmt_numero(datos['distancia_surcos_cm'], 1)} cm entre surcos"
+        cuantas = datos.get("ha")
+        if datos.get("lotes"):
+            donde = f"{len(datos['lotes'])} lotes ({', '.join(o['nombre'] for o in datos['lotes'])})"
+            cuantas = cuantas or self._ha_de(datos["lotes"])
+        ha = f"{fmt_numero(cuantas)} ha" if cuantas else "? ha"
         fecha = formatear_fecha(date.fromisoformat(datos["fecha"])) if datos.get("fecha") else "fecha sin definir"
         return f"{que} en {donde}, {ha}, el {fecha}"
 
@@ -496,6 +617,11 @@ class Labor:
     def _resolver_lote(self, conn, datos: dict) -> Revision | None:
         campos = listar_campos(conn)                                            # sin campos archivados (RF-01)
         lotes = [(l, c.nombre) for c in campos for l in c.lotes]
+        if datos.get("lotes"):
+            vigentes = {str(l.id) for l, _ in lotes}
+            if all(o["id"] in vigentes for o in datos["lotes"]):
+                return None
+            datos["lotes"] = None                # se archivó o borró alguno mientras tanto: se buscan de nuevo
         if datos.get("lote_id"):
             lote = next((l for l, _ in lotes if str(l.id) == datos["lote_id"]), None)
             if lote is None:                     # se archivó o borró mientras tanto
@@ -510,15 +636,38 @@ class Labor:
             return Revision(falta="lote")
         todos = [{"id": str(l.id), "nombre": self._nombre_lote(l.nombre, c, lotes)} for l, c in lotes]
         encontrados = []
+        if datos.get("todo_el_campo"):
+            nombres = [c.nombre for c in campos if c.lotes]
+            dicho = datos.get("campo_dicho") or datos.get("lote_dicho")
+            llamados = _campos_llamados(nombres, dicho) if dicho else nombres
+            if len(llamados) == 1:
+                return self._tomar_varios(conn, datos, [l for l, c in lotes if c == llamados[0]], lotes)
+            unico = self._buscar_lote(lotes, dicho, None) if dicho and not llamados else []
+            if len(unico) == 1:                  # «todo el campo del Monte», y Monte es un lote
+                return self._tomar_varios(conn, datos, unico, lotes)
+            if nombres:                          # no se sabe cuál: se pregunta, no se carga en todos
+                datos.update(opciones_campo=llamados or nombres, campo_dicho=None, lote_dicho=None)
+                return Revision(falta="campo", error=f"No encontré el campo «{dicho}»." if dicho and not llamados
+                                else None)
         if not datos.get("lote_dicho"):
-            encontrados = self._lote_dicho_como_campo(lotes, [c.nombre for c in campos], datos.get("campo_dicho"))
+            encontrados = self._lote_dicho_como_campo(lotes, [c.nombre for c in campos], datos.get("campo_dicho")) \
+                or self._lotes_del_campo(lotes, datos.get("campo_dicho"), None)
         if not datos.get("lote_dicho") and not encontrados:
             datos["opciones_lote"] = todos if 1 < len(todos) <= MAX_LOTES_EN_LISTA else None
             if len(todos) == 1:                  # un solo lote en el establecimiento: no hay nada que preguntar
                 datos["lote_id"] = todos[0]["id"]
                 return self._resolver_lote(conn, datos)
             return Revision(falta="lote")
-        encontrados = encontrados or self._buscar_lote(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
+        if not encontrados:
+            encontrados = self._buscar_lote(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
+        if not encontrados:
+            varios, sin_lote = self._varios_lotes(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
+            if sin_lote:
+                return Revision(falta="lote", error=f"De los lotes que dijiste, no sé cuál es «{sin_lote}». Decime todos "
+                                                    "de nuevo, por favor.")
+            if varios:
+                return self._tomar_varios(conn, datos, varios, lotes)
+            encontrados = self._lotes_del_campo(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
         if len(encontrados) == 1:
             datos["lote_id"] = str(encontrados[0].id)
             return self._resolver_lote(conn, datos)
@@ -529,6 +678,202 @@ class Labor:
         datos["opciones_lote"] = todos if len(todos) <= MAX_LOTES_EN_LISTA else None
         dicho = datos["lote_dicho"] + (f" de {datos['campo_dicho']}" if datos.get("campo_dicho") else "")
         return Revision(falta="lote", error=f"No encontré el lote «{dicho}».")
+
+    # Varios lotes y «lo mismo que en otro» (21/12/2026) -------------------------------------------------------------
+
+    def _tomar_varios(self, conn, datos: dict, elegidos: list, lotes) -> Revision | None:
+        """Los lotes que se dijeron. Uno solo es una labor común; varios se revisan con el primero y después se separan
+        en una carga por lote."""
+        if len(elegidos) == 1:
+            datos.update(lote_id=str(elegidos[0].id), todo_el_campo=False)
+            return self._resolver_lote(conn, datos)
+        ids = {l.id for l in elegidos}
+        datos["lotes"] = [{"id": str(l.id), "nombre": self._nombre_lote(l.nombre, c, lotes),
+                           "ha": format(l.ciclo.ha_limpias if l.ciclo else l.ha_limpias, "f")}
+                          for l, c in lotes if l.id in ids]
+        return None
+
+    @staticmethod
+    def _lotes_del_campo(lotes, dicho: str | None, campo_dicho: str | None) -> list:
+        """«El lote Bambi» cuando Bambi es un campo: sus lotes. Si tiene uno solo, es ese; si no, se pregunta cuál."""
+        llamados = _campos_llamados(list(dict.fromkeys(c for _, c in lotes)), _norm_lote(dicho or ""))
+        if campo_dicho:
+            llamados = _campos_llamados(llamados, campo_dicho)
+        return [l for l, c in lotes if c in llamados]
+
+    @staticmethod
+    def _varios_lotes(lotes, dicho: str, campo_dicho: str | None) -> tuple[list, str | None]:
+        """Los lotes de «4 y 5», «2, 3 y 6», «del 2 al 5», «4 de Sánchez y 2 de Aranda» o «todos menos el 3», con reglas
+        fijas. Devuelve (los lotes, None), ([], el que no se encontró) o ([], None) si no es una lista de lotes."""
+        nombres = list(dict.fromkeys(c for _, c in lotes))
+        menos = _MENOS.split(normalizar(dicho), maxsplit=1)
+        if len(menos) == 2:
+            delante = re.sub(r"\b(?:tod[oa]s?|los|lotes?|el|campo|de|del)\b", " ", menos[0]).strip()
+            llamados = _campos_llamados(nombres, campo_dicho or delante) or (nombres if len(nombres) == 1 else [])
+            if len(llamados) != 1:
+                return [], dicho
+            sacados = Labor._buscar_lote(lotes, menos[1], llamados[0])
+            sin_lote = None
+            if not sacados:
+                sacados, sin_lote = Labor._varios_lotes(lotes, menos[1], llamados[0])
+            elif len(sacados) > 1:
+                sacados = []
+            if not sacados:
+                return [], sin_lote or menos[1].strip()
+            return [l for l, c in lotes if c == llamados[0] and l not in sacados], None
+        rango = _RANGO.fullmatch(normalizar(dicho))
+        if rango and int(rango.group(1)) < int(rango.group(2)):
+            partes = [f"{n}{rango.group(3)}" for n in range(int(rango.group(1)), int(rango.group(2)) + 1)]
+        else:
+            partes = [p.strip() for p in _SEPARADORES.split(dicho.strip(" .")) if p.strip()]
+        if len(partes) < 2:
+            return [], None
+        # El campo de cada parte: «4 y 5 de Sánchez» son los dos de Sánchez; «4 de Sánchez y 2 de Aranda», cada uno.
+        leidas = []
+        for parte in partes:
+            p, propio = _norm_lote(parte), None
+            for nombre in sorted(nombres, key=len, reverse=True):
+                c = _norm_campo(nombre)
+                if c and f" {c} " in f" {p} ":
+                    propio, p = nombre, _COLA.sub("", f" {p} ".replace(f" {c} ", " ").rstrip()).strip()
+                    break
+            if propio and not p and leidas and leidas[-1]["campo"] is None:      # «4 y 5, Sánchez»
+                leidas[-1]["campo"] = propio
+            else:
+                leidas.append({"lote": p, "campo": propio, "dicho": parte})
+        for a, b in zip(reversed(leidas[:-1]), reversed(leidas[1:]), strict=True):    # el de la derecha
+            a["campo"] = a["campo"] or b["campo"]
+        for a, b in zip(leidas[:-1], leidas[1:], strict=True):                        # si no hay, el de la izquierda
+            b["campo"] = b["campo"] or (None if campo_dicho else a["campo"])
+        elegidos, sin_lote = [], None
+        for leida in leidas:
+            campo = leida["campo"] or campo_dicho
+            hallados = Labor._buscar_lote(lotes, leida["lote"], campo) if leida["lote"] \
+                else [l for l, c in lotes if c == campo]
+            if len(hallados) == 1:
+                elegidos += [l for l in hallados if l not in elegidos]
+            else:
+                sin_lote = sin_lote or leida["dicho"]
+        if not elegidos:                         # ninguna parte es un lote: era un solo nombre, con «y» o una coma
+            return [], None
+        return ([], sin_lote) if sin_lote else (elegidos, None)
+
+    @staticmethod
+    def _ha_de(lotes: list[dict]) -> Decimal:
+        return sum((Decimal(o["ha"]) for o in lotes), Decimal(0))
+
+    def _ha_a_repartir(self, datos: dict) -> Decimal:
+        """Las ha de todos los lotes juntos. 0 si no se saben: una resiembra suele ser de una parte de cada uno."""
+        if datos.get("ha"):
+            return Decimal(datos["ha"])
+        return Decimal(0) if datos.get("resiembra") and not self._enteros(datos) else self._ha_de(datos["lotes"])
+
+    @staticmethod
+    def _enteros(datos: dict) -> bool:
+        return bool(datos.get("todo_el_lote") or datos.get("todo_el_campo"))
+
+    @staticmethod
+    def _por_ha(total: str, ha: Decimal) -> Decimal:
+        return (Decimal(total) / ha).quantize(Decimal("0.0001"), ROUND_HALF_UP)
+
+    def _repartir(self, datos: dict) -> Revision | None:
+        """Un total dicho para varios lotes («270 bolsas entre los dos») se reparte parejo por ha solo con el sí."""
+        nombres = [_nombre_insumo(i) for i in datos["insumos"]]
+        repetido = next((n for n in nombres if nombres.count(n) > 1), None)
+        if datos.get("lotes") and repetido:      # «2 litros en el 1 y 3 en el 2»: no va todo en los dos
+            return Revision(falta="bloqueo", error=f"Nombraste {repetido} más de una vez y son {len(datos['lotes'])} lotes: "
+                                                   "no sé cuánto va en cada uno. Cargá cada lote por separado.")
+        costo = datos.get("costo") or {}
+        totales = [i for i in datos["insumos"] if i.get("cantidad") is not None]
+        if not datos.get("lotes") or not (totales or costo.get("por") == "total"):
+            return None
+        ha = self._ha_a_repartir(datos)
+        if not datos.get("reparto") or ha <= 0:
+            return Revision(falta="reparto")
+        for i in totales:
+            i.update(dosis_ha=format(self._por_ha(i["cantidad"], ha), "f"), cantidad=None)
+        if costo.get("por") == "total":
+            datos["costo"] = {**costo, "por": "ha", "importe": format(self._por_ha(costo["importe"], ha), "f")}
+        return None
+
+    def _pregunta_reparto(self, datos: dict) -> str:
+        n, ha, costo = len(datos["lotes"]), self._ha_a_repartir(datos), datos.get("costo") or {}
+        if datos.get("reparto") is False or ha <= 0:
+            return (f"Son {n} lotes: decime cuánto fue por ha, si fue igual en todos. Si no, respondé Cancelar y cargá cada "
+                    "lote por separado.")
+        partes = []
+        for i in datos["insumos"]:
+            if i.get("cantidad") is not None:
+                unidad = i.get("unidad") or i.get("unidad_producto") or (i.get("nuevo") or {}).get("unidad")
+                partes.append(f"{fmt_numero(i['cantidad'])} {_UNIDAD.get(unidad, unidad or '')} de {_nombre_insumo(i)} "
+                              f"({fmt_numero(self._por_ha(i['cantidad'], ha), 4)} por ha)")
+        if costo.get("por") == "total":
+            moneda = costo.get("moneda") or "USD"
+            partes.append(f"{fmt_plata(costo['importe'], moneda)} de costo "
+                          f"({fmt_plata(self._por_ha(costo['importe'], ha), moneda)} por ha)")
+        return f"Son {n} lotes, {fmt_numero(ha)} ha en total. ¿Reparto parejo {' y '.join(partes)}? Respondé Sí o No."
+
+    def separar(self, datos: dict) -> list[dict] | None:
+        """Una carga por lote, cuando la labor es de varios y no le falta nada en común. None si es de uno solo."""
+        lotes = datos.get("lotes")
+        if not lotes:
+            return None
+        varios, dichas = uuid4().hex[:8], datos.get("ha")
+        if dichas and Decimal(dichas) == self._ha_de(lotes):       # «lote 4 y 5, 223 ha»: enteros
+            dichas, enteros = None, True
+        else:
+            enteros = not dichas and (not datos.get("resiembra") or self._enteros(datos))
+        return [{**copy.deepcopy(datos), "lote_id": o["id"], "lote_nombre": o["nombre"], "lote_ha": o["ha"], "lotes": None,
+                 "opciones_lote": None, "todo_el_campo": False, "ha": None, "ha_dichas": dichas, "todo_el_lote": enteros,
+                 "varios": varios} for o in lotes]
+
+    def _copiar_de_otra(self, conn, datos: dict) -> Revision | None:
+        """«Misma dosis que el lote 5», «la misma carga que la anterior»: los productos y las dosis de la última labor de
+        ese tipo en ese lote (o la última que cargó la persona), copiados por el sistema."""
+        dicho = datos.get("igual_que")
+        if not dicho:
+            return None
+        lote_id = None
+        if not _ANTERIOR.search(normalizar(dicho)):
+            lotes = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
+            aca = datos.get("lote_id") or datos["lotes"][0]["id"]
+            hallados = self._buscar_lote(lotes, dicho, None)
+            if len(hallados) > 1:                # «el lote 5» en dos campos: el del campo donde se trabajó
+                hallados = self._buscar_lote(lotes, dicho, next(c for l, c in lotes if str(l.id) == aca))
+            hallados = hallados or self._lotes_del_campo(lotes, dicho, None)
+            if len(hallados) != 1:
+                return Revision(falta="igual_que", error=f"No sé cuál es «{dicho}» para copiar lo que se usó.")
+            lote_id = hallados[0].id
+        tipo = datos.get("tipo")
+        filtro, orden = ("l.lote_id = %(lote)s", "l.fecha desc, l.creado_en desc") if lote_id \
+            else ("l.creado_por = app.usuario_id()", "l.creado_en desc")
+        fila = conn.execute(
+            "select l.id from labor l join tipo_labor t on t.id = l.tipo_labor_id "
+            f"where l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null and {filtro} "
+            "and (%(tipo)s::text is null or t.codigo = %(tipo)s "
+            "or (%(tipo)s = 'pulverizacion' and t.codigo like 'pulverizacion%%')) "
+            f"order by {orden}, l.id limit 1", {"lote": lote_id, "tipo": tipo}).fetchone()
+        otra = op.obtener_labor(conn, fila[0]) if fila else None
+        if otra is None or not otra.insumos:
+            return Revision(falta="igual_que", error="No encontré una labor así con productos para copiar.")
+        copiados = []
+        for i in otra.insumos:
+            nuevo = _insumo({"producto": i.producto, "dosis_ha": i.dosis_ha, "unidad": i.unidad})
+            nuevo.update(producto_id=str(i.producto_id), nombre=i.producto, unidad_producto=i.unidad_producto)
+            copiados.append(nuevo)
+        _encima(copiados, datos["insumos"])
+        datos["insumos"] = copiados
+        if tipo is None:
+            pulverizacion = otra.tipo_labor.startswith("pulverizacion_")
+            datos.update(tipo="pulverizacion" if pulverizacion else otra.tipo_labor, resiembra=otra.resiembra,
+                         descripcion=datos.get("descripcion") or otra.descripcion)
+            if pulverizacion:
+                datos["equipo"] = datos.get("equipo") or otra.tipo_labor.removeprefix("pulverizacion_")
+        if datos["tipo"] == "siembra" and not datos.get("cultivo_dicho") and otra.cultivo_id:
+            datos.update(cultivo_dicho=otra.cultivo, cultivo_id=str(otra.cultivo_id), cultivo_nombre=otra.cultivo)
+        datos["igual_que"] = None
+        datos["copiado_de"] = f"{otra.tipo_labor_nombre} en {otra.lote} ({otra.campo}), del {formatear_fecha(otra.fecha)}"
+        return None
 
     @staticmethod
     def _lote_dicho_como_campo(lotes, campos: list[str], campo_dicho: str | None) -> list:
@@ -546,7 +891,8 @@ class Labor:
             return []
         if campo_dicho:
             c = _norm_campo(campo_dicho)
-            lotes = [(l, campo) for l, campo in lotes if c and (_norm_campo(campo) == c or c in _norm_campo(campo))]
+            llamados = _campos_llamados(list(dict.fromkeys(campo for _, campo in lotes)), campo_dicho)
+            lotes = [(l, campo) for l, campo in lotes if c and (c in _norm_campo(campo) or campo in llamados)]
         exactos = [l for l, _ in lotes if _norm_lote(l.nombre) == d]
         if exactos:
             return exactos
@@ -579,12 +925,15 @@ class Labor:
         if datos.get("fecha") is None:
             error = f"No entendí la fecha «{datos['fecha_dicha']}»." if datos.get("fecha_dicha") else None
             return Revision(falta="fecha", error=error)
+        if datos.get("ha") is None and datos.get("ha_dichas"):
+            return Revision(falta="ha", error=f"Dijiste {fmt_numero(datos['ha_dichas'])} ha y son varios lotes. En "
+                                              f"{datos['lote_nombre']}:")
         una_parte = datos.get("resiembra") and not datos.get("todo_el_lote")       # suele ser de una parte: se pregunta
         if datos.get("ha") is None and datos.get("lote_ha") and not una_parte:
             # Sin ha dichas se asume todo el lote (las ha limpias de su ciclo): casi siempre es así. Si fue una parte,
             # se corrige ("fueron 30 ha"); la confirmación muestra las ha. Solo se pregunta si el lote no tiene ha.
             datos["ha"], datos["todo_el_lote"] = datos["lote_ha"], True
-        if datos.get("ha") is None:
+        if datos.get("ha") is None and not datos.get("lotes"):       # las de varios lotes van al separarlos
             return Revision(falta="ha")
         if datos["tipo"] == "otra" and not (datos.get("descripcion") or "").strip():
             return Revision(falta="descripcion")
@@ -693,6 +1042,17 @@ class Labor:
         return None
 
     @staticmethod
+    def _recien_creado(conn, nuevo: dict) -> UUID | None:
+        """El mismo producto nuevo en otra carga que se confirmó junto con esta (varios lotes): se crea una sola vez.
+        now() es la hora de la transacción: solo encuentra lo creado en esta."""
+        fila = conn.execute(
+            "select id from producto where establecimiento_id = app.establecimiento_id() "
+            "and app.normalizar(nombre) = app.normalizar(%s) and categoria = %s and unidad = %s "
+            "and cultivo_id is not distinct from %s and creado_en = now()",
+            (nuevo["nombre"], nuevo["categoria"], nuevo["unidad"], _uuid(nuevo.get("cultivo_id")))).fetchone()
+        return fila[0] if fila else None
+
+    @staticmethod
     def _crear_nuevos(conn, datos: dict) -> dict[int, UUID]:
         """Crea los productos nuevos, sin precio: quedan pendientes para el dueño (RN-30, RB-19). Devuelve sus ids
         por número de insumo. Va en la misma transacción que la labor (RB-28)."""
@@ -700,6 +1060,9 @@ class Labor:
         for n, insumo in enumerate(datos["insumos"]):
             nuevo = insumo.get("nuevo")
             if nuevo is None:
+                continue
+            ids[n] = Labor._recien_creado(conn, nuevo)
+            if ids[n]:
                 continue
             try:
                 ids[n] = crear_producto(conn, nombre=nuevo["nombre"], categoria=nuevo["categoria"],
@@ -731,9 +1094,10 @@ class Labor:
             insumos.append(op.preparar_insumo(n, producto, None if producto else _uuid(i.get("catalogo_id")), unidad,
                                               dosis, cantidad))
         costo = datos.get("costo") or {}
+        primero = (datos.get("lotes") or [None])[0]          # de varios lotes, se prueba con el primero
         return op.preparar_labor(
-            hoy=hoy, lote_id=_uuid(datos.get("lote_id")), tipo_labor=self._codigo(datos),
-            fecha=date.fromisoformat(datos["fecha"]), ha=datos.get("ha"),
+            hoy=hoy, lote_id=_uuid(primero["id"] if primero else datos.get("lote_id")), tipo_labor=self._codigo(datos),
+            fecha=date.fromisoformat(datos["fecha"]), ha=primero["ha"] if primero else datos.get("ha"),
             contratado=bool(datos.get("contratado")),
             cultivo_id=_uuid(datos.get("cultivo_id")) if datos["tipo"] == "siembra" else None,
             descripcion=datos.get("descripcion"), moneda=costo.get("moneda") or "USD",
@@ -741,7 +1105,7 @@ class Labor:
             costo_declarado=costo.get("importe") if costo.get("por") == "total" else None,
             insumos=insumos,
             distancia_surcos_cm=datos.get("distancia_surcos_cm") if datos["tipo"] == "siembra" else None,
-            resiembra=bool(datos.get("resiembra")) and datos["tipo"] == "siembra")
+            resiembra=bool(datos.get("resiembra")) and datos["tipo"] == "siembra", notas=_notas(datos))
 
     @staticmethod
     def _cerrar_si_hace_falta(conn, datos: dict, hoy: date) -> str | None:
@@ -802,6 +1166,8 @@ class Labor:
         if datos.get("temporales_por_referencia") and not costo:
             lineas.append("Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés "
                           "cuánto costó, decímelo.")
+        if datos.get("copiado_de") and datos["insumos"]:
+            lineas.append(f"Copié los productos y las dosis de: {datos['copiado_de']}.")
         if datos.get("tipo") != "siembra" and datos.get("distancia_surcos_cm"):
             lineas.append("La distancia entre surcos va solo en la siembra: no la anoto.")
         if datos.get("tipo") == "otra" and datos.get("descripcion"):
@@ -809,14 +1175,51 @@ class Labor:
         return lineas
 
     @staticmethod
+    def _renglon_notas(datos: dict) -> list[str]:
+        """Las notas de la siembra, al final, justo antes de la pregunta: importan menos que los productos (21/12/2026)."""
+        if datos.get("tipo") != "siembra":
+            return []
+        surcos = datos.get("distancia_surcos_cm")
+        notas = [f"a {fmt_numero(surcos, 1)} cm entre surcos"] if surcos else []
+        notas += [_notas(datos)] if _notas(datos) else []
+        return [f"Notas: {', '.join(notas)}."] if notas else []
+
+    def confirmacion_varios(self, cargas: list[tuple[int, dict, Revision]]) -> str | None:
+        """La misma labor en varios lotes, en un solo bloque: lo común una vez y un renglón por lote, con el número de la
+        carga. None si alguna ya no es igual a las otras (se corrigió): entonces va cada una completa."""
+        def comun(d: dict, r: Revision) -> tuple:
+            return (d["tipo_nombre"], d.get("cultivo_nombre"), d["fecha"], self._dicho(d) + self._renglon_notas(d), r.avisos,
+                    r.hecho.ciclo, r.hecho.ciclo_estado, [x for x in r.detalle if x.startswith("Antes cierro")],
+                    [(i.producto, i.dosis_ha, i.unidad) for i in r.hecho.insumos])
+        _, datos, revision = cargas[0]
+        if any(comun(d, r) != comun(datos, revision) for _, d, r in cargas):
+            return None
+        labores = [r.hecho for _, _, r in cargas]
+        ha = sum(l.ha for l in labores)
+        que = datos["tipo_nombre"] + (f" de {datos['cultivo_nombre']}" if datos["tipo"] == "siembra" else "")
+        lineas = [f"Labor: {que} en {len(cargas)} lotes, {fmt_numero(ha)} ha en total, el "
+                  f"{formatear_fecha(date.fromisoformat(datos['fecha']))}."]
+        con_costo = all(l.costos is not None and not l.costos.costo_incompleto for l in labores)
+        for (k, d, _), l in zip(cargas, labores, strict=True):
+            costo = f", US$ {fmt_numero(l.costos.costo_total_usd)}" if con_costo else ""
+            lineas.append(f"{k}. {d['lote_nombre']}: {fmt_numero(l.ha)} ha{costo}.")
+        lineas += nota_fecha(datos) + self._dicho(datos)
+        lineas += revision.detalle[:len(revision.hecho.insumos)]       # los productos, por ha: valen para todos los lotes
+        lineas += [x for x in revision.detalle if x.startswith(("Antes cierro", "Ciclo:"))]
+        if con_costo:
+            total = sum(l.costos.costo_total_usd for l in labores)
+            lineas.append(f"Costo: US$ {fmt_numero(total)} en total (US$ {fmt_numero(total / ha)} por ha).")
+        return "\n".join(lineas + revision.avisos + self._renglon_notas(datos))
+
+    @staticmethod
     def _detalle(labor: op.Labor, cerrado: str | None, datos: dict, costos: bool) -> list[str]:
-        """Cómo queda, según la base: insumos con dosis y total (RN-13) y cómo queda guardado un producto que se
+        """Cómo queda, según la base: insumos con su dosis por ha (el total se guarda, pero no se
+        muestra: pedido del 21/12/2026) y cómo queda guardado un producto que se
         agrega (RB-19, RB-28), ciclo y, para quien ve costos, el costo."""
         lineas = []
         for i, dicho in zip(labor.insumos, datos["insumos"], strict=True):   # en el mismo orden en que se cargan
-            total = f"{fmt_numero(i.cantidad_producto)} {_UNIDAD.get(i.unidad_producto, i.unidad_producto)}"
-            linea = (f"- {prod_bot.con_equivalencia(dicho, i.producto)}: {fmt_numero(i.dosis_ha, 4)} {_UNIDAD.get(i.unidad, i.unidad)}/ha "
-                     f"({total} en total).")
+            linea = (f"- {prod_bot.con_equivalencia(dicho, i.producto)}: {fmt_numero(i.dosis_ha, 4)} "
+                     f"{_UNIDAD.get(i.unidad, i.unidad)}/ha.")
             nuevo = dicho.get("nuevo")
             if nuevo:
                 tipico = f", el peso típico de {datos['cultivo_nombre']}" if nuevo.get("kg_tipico") else ""
