@@ -158,6 +158,7 @@ export interface LaborSim {
   tipo: string;
   ha: string;
   distancia_surcos_cm: string | null;
+  resiembra?: boolean;
   descripcion: string | null;
   contratado: boolean;
   /** Solo en labores de antes del 17/12/2026 (para leer): las nuevas no los llevan. */
@@ -204,11 +205,13 @@ export const TIPOS_LABOR: TipoLabor[] = [
   { id: "tl-mosquito", codigo: "pulverizacion_mosquito", nombre: "Pulverización con mosquito", equipo: "mosquito", costeo: "por_ha" },
   { id: "tl-dron", codigo: "pulverizacion_dron", nombre: "Pulverización con dron", equipo: "dron", costeo: "por_ha" },
   { id: "tl-avion", codigo: "pulverizacion_avion", nombre: "Pulverización con avión", equipo: "avion", costeo: "por_ha" },
+  { id: "tl-selectiva", codigo: "pulverizacion_selectiva", nombre: "Pulverización selectiva", equipo: "mosquito", costeo: "por_ha" },
   { id: "tl-fertilizacion", codigo: "fertilizacion", nombre: "Fertilización", equipo: null, costeo: "por_ha" },
   { id: "tl-carpidor", codigo: "carpidor", nombre: "Carpidor", equipo: null, costeo: "por_ha" },
-  { id: "tl-disco", codigo: "disco", nombre: "Disco", equipo: null, costeo: "por_ha" },
+  { id: "tl-disco", codigo: "disco", nombre: "Disco desencontrado", equipo: null, costeo: "por_ha" },
   { id: "tl-rastra", codigo: "rastra_cadena", nombre: "Rastra cadena", equipo: null, costeo: "por_ha" },
   { id: "tl-rolo", codigo: "rolo_picador", nombre: "Rolo picador", equipo: null, costeo: "por_ha" },
+  { id: "tl-desterronador", codigo: "rolo_desterronador", nombre: "Rolo desterronador", equipo: null, costeo: "por_ha" },
   { id: "tl-carpida", codigo: "carpida", nombre: "Carpida manual", equipo: null, costeo: "por_ha" },
   { id: "tl-otra", codigo: "otra", nombre: "Otra", equipo: null, costeo: "costo_dicho" },
 ];

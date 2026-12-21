@@ -32,7 +32,7 @@ PEDIR_CORRECCION = "Decime el dato correcto. Por ejemplo: {ejemplo}."
 LA_CARGO = "¿La cargo? Si algo está mal, decime qué cambia."
 # Lo que no se entendió se cita, así la persona ve qué escuchó el bot (un audio mal transcripto se nota enseguida).
 # Repite lo que se confirma: si no, la persona no sabe qué tiene que estar bien (nota del 17/12/2026).
-NO_ENTENDI = ("No entendí «{dicho}». Tengo esto:\n{resumen}.\nSi está bien, respondé Sí; si algo está mal, decime "
+NO_ENTENDI = ("No entendí «{dicho}». Tengo esto:\n\n{resumen}.\n\nSi está bien, respondé Sí; si algo está mal, decime "
               "qué cambia; si no la querés, Cancelar.")
 NO_ENTENDI_DATO = "No entendí «{dicho}»."
 # Una respuesta que descarta opciones de la lista pero no alcanza para elegir una («Glifosato» entre tres glifosatos).
@@ -40,7 +40,7 @@ QUEDAN = "Entendí «{dicho}», pero hay {n} que coinciden. ¿Cuál?"
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
 ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
-CONFIRMAR_DESHACER = "Tu última carga fue:\n{resumen}.\n¿La anulo?"
+CONFIRMAR_DESHACER = "Tu última carga fue:\n\n{resumen}.\n\n¿La anulo?"
 DESHACER_CANCELADO = "Listo, no anulé nada."
 NADA_PARA_DESHACER = "No encontré ninguna carga tuya hecha por acá para deshacer."
 YA_DESHECHA = "Tu última carga ({resumen}) ya está anulada."
@@ -58,9 +58,9 @@ LIMITE_DIARIO = ("Llegaste al límite de {n} mensajes de hoy. Mañana seguimos; 
                  "voy a cargar.")
 VARIAS_EN_COLA = "Tengo {n} cargas tuyas. La primera:"
 # Dos respuestas seguidas sin avance: lo que hay, lo que falta y la salida, en vez de repetir la misma pregunta.
-SIN_AVANCE_DATO = ("Sigo sin entenderte. Tengo esto:\n{resumen}.\nMe falta: {pregunta}\n"
+SIN_AVANCE_DATO = ("Sigo sin entenderte. Tengo esto:\n\n{resumen}.\n\nMe falta: {pregunta}\n\n"
                    "Respondé solo eso, o Cancelar y la cargás desde el panel.")
-SIN_AVANCE_CONFIRMACION = ("Sigo sin entenderte. Tengo esto:\n{resumen}.\n"
+SIN_AVANCE_CONFIRMACION = ("Sigo sin entenderte. Tengo esto:\n\n{resumen}.\n\n"
                            "Si está bien, Sí. Si hay que cambiar algo, Corregir. Si no la querés, Cancelar.")
 AYUDA_PREGUNTA = "Para seguir con la carga necesito este dato. Si no la querés, respondé Cancelar."
 SALUDO = "Hola {nombre} 👋"
@@ -81,7 +81,7 @@ NO_ENTENDI_GRUPO = "No entendí «{dicho}». Te las repito:\n\n{grupo}"
 CORRIJO = "¿La corrijo así? Si algo está mal, decime qué cambia."
 CORRECCION_DE = "✏️ Corrijo {nombre} que cargaste ({resumen}). Así queda:"
 CORREGIDA = "Listo, corregí {nombre}: {resumen}."
-CONFIRMAR_ANULAR = "Anulo esta carga:\n{resumen}.\n¿La anulo?"
+CONFIRMAR_ANULAR = "Anulo esta carga:\n\n{resumen}.\n\n¿La anulo?"
 NADA_PARA_MODIFICAR = ("No encontré cargas tuyas hechas por acá en los últimos {dias} días. Para cambiar otra, "
                        "entrá al panel.")
 CUAL_MODIFICAR = "¿Cuál de tus últimas cargas querés {que}?"
@@ -121,7 +121,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "Mandame un audio o un texto con lo que pasó y lo cargo. Antes de guardar te muestro lo que entendí "
              "para que lo confirmes.\n\n"
              "🌧️ *Lluvias*\n«llovieron 20 mm ayer»\n\n"
-             "🚜 *Labores* (siembra, pulverización, fertilización, carpidor, disco, rastra, rolo, carpida u otra)\n"
+             "🚜 *Labores* (siembra, resiembra, pulverización, fertilización, carpidor, disco, rastra, rolo, carpida u otra)\n"
              "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea»\n\n"
              "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares»\n\n"
              "⛽ *Gasoil*\n«trajeron 5000 litros a 2050 pesos el litro»\n\n"

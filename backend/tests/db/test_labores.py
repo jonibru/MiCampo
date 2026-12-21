@@ -240,10 +240,12 @@ def test_tipos_de_labor_precargados_y_de_solo_lectura(app, mundo):
     obtenido = {c: (e, k) for c, e, k in filas(app, "select codigo, equipo, costeo from tipo_labor")}
     assert obtenido == {
         "siembra": (None, "por_ha"), "pulverizacion_mosquito": ("mosquito", "por_ha"),
+        "pulverizacion_selectiva": ("mosquito", "por_ha"),
         "pulverizacion_dron": ("dron", "por_ha"), "pulverizacion_avion": ("avion", "por_ha"),
         "fertilizacion": (None, "por_ha"),
         "carpidor": (None, "por_ha"), "disco": (None, "por_ha"), "rastra_cadena": (None, "por_ha"),
-        "rolo_picador": (None, "por_ha"), "carpida": (None, "por_ha"), "otra": (None, "costo_dicho"),
+        "rolo_picador": (None, "por_ha"), "rolo_desterronador": (None, "por_ha"),
+        "carpida": (None, "por_ha"), "otra": (None, "costo_dicho"),
     }
     falla(app, psycopg.errors.InsufficientPrivilege, "insert into tipo_labor (codigo, nombre, costeo) values ('x', 'X', 'por_ha')")
     falla(app, psycopg.errors.InsufficientPrivilege, "update tipo_labor set costeo = 'costo_dicho'")
@@ -922,3 +924,20 @@ def test_distancia_entre_surcos_no_se_edita_despues(app, m):
     lab = labor(app, m, "siembra", cultivo_id=cultivo(app, "Soja"), distancia_surcos_cm=52)
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         app.execute("update labor set distancia_surcos_cm = 38 where id = %s", (lab,))
+
+
+# Resiembra (pedido del 20/12/2026): una siembra con una marca -------------------------------------------------------
+
+def test_la_resiembra_es_una_siembra_marcada_y_va_al_mismo_ciclo(app, m):
+    ctx(app, m["encargado"], m["est"])
+    soja = cultivo(app, "Soja")
+    siembra = labor(app, m, "siembra", "2026-11-01", cultivo_id=soja)
+    otra = labor(app, m, "siembra", "2026-11-15", ha=10, cultivo_id=soja, resiembra=True)
+    assert filas(app, "select resiembra from labor where id in (%s, %s) order by fecha", siembra, otra) == [(False,), (True,)]
+    assert ciclo(app, otra)["id"] == ciclo(app, siembra)["id"]
+
+
+def test_una_resiembra_sin_cultivo_se_rechaza(app, m):
+    ctx(app, m["dueno"], m["est"])
+    falla(app, psycopg.errors.CheckViolation, sql_labor(", resiembra") + ", %s)",
+          m["est"], m["lote"], "disco", "2026-12-01", 50, True)

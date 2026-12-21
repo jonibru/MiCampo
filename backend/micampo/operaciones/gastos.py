@@ -191,7 +191,8 @@ def _juntar(rubros: list[RubroLabor]) -> list[RubroLabor]:
 
 
 _PENDIENTES = """
-    select l.id, l.fecha, t.nombre, l.lote_id, lo.nombre, t.costeo, l.costo_servicio_usd is null,
+    select l.id, l.fecha, case when l.resiembra then 'Resiembra' else t.nombre end, l.lote_id,
+           lo.nombre, t.costeo, l.costo_servicio_usd is null,
            exists (select 1 from carpida ca where ca.labor_id = l.id),
            coalesce((select array_agg(app.nombre_visible(p.nombre, p.concentracion_pct) order by m.orden)
                        from labor_insumo i join producto p on p.id = i.producto_id
@@ -208,7 +209,7 @@ def _pendiente(fila) -> Pendiente:
         if temporales:                           # anterior al 17/12/2026
             falta.append("el costo del servicio (tiene temporales sin pago: anulala y cargala de nuevo)")
         elif costeo == "por_ha":
-            falta.append(f"el valor de referencia de {tipo}")
+            falta.append(f"el valor de referencia de {'Siembra' if tipo == 'Resiembra' else tipo}")
         else:
             falta.append("el costo del servicio")
     return Pendiente(labor_id, fecha, tipo, lote_id, lote, falta)

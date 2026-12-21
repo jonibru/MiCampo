@@ -96,7 +96,6 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
         "- Glifosato 48%: 2 l/ha (100 l en total).\n"
         "Ciclo: en preparación, sin cultivo.\n"
         "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
-        "Ojo: el stock de Glifosato 48% queda en -100 l.\n"
         "¿La cargo? Si algo está mal, decime qué cambia.")
     assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
     assert labores(admin, est) == [] and stock(admin, est["glifo"]) == 0
@@ -145,9 +144,9 @@ def test_sin_ha_dichas_se_asume_todo_el_lote_y_se_puede_corregir(worker, canal, 
     modelo.extracciones["fueron 80 ha"] = extraccion(ha=80)
     r = conversar(worker, canal, enviar, est["tel_dueno"], "pasé el disco en el lote 1")
     assert "¿Cuántas ha" not in r.texto
-    assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha, el jueves 3/12/2026.")
+    assert r.texto.startswith("Labor: Disco desencontrado en Lote 1, 100 ha, el jueves 3/12/2026.")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "fueron 80 ha")
-    assert r.texto.startswith("Labor: Disco en Lote 1, 80 ha, el jueves 3/12/2026.")
+    assert r.texto.startswith("Labor: Disco desencontrado en Lote 1, 80 ha, el jueves 3/12/2026.")
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert labores(admin, est)[0][2] == Decimal("80")             # la columna ha
 
@@ -192,7 +191,7 @@ def test_lote_que_no_existe(worker, canal, admin, enviar, est, modelo):
     r = conversar(worker, canal, enviar, est["tel_dueno"], "disco en el lote 9, 10 ha")
     assert r.texto == "No encontré el lote «lote 9». ¿En qué lote?\n1. Lote 1"
     r = conversar(worker, canal, enviar, est["tel_dueno"], "1")
-    assert r.texto.startswith("Labor: Disco en Lote 1, 10 ha")
+    assert r.texto.startswith("Labor: Disco desencontrado en Lote 1, 10 ha")
 
 
 def test_rnf16_no_se_encuentran_lotes_ni_productos_de_otro_establecimiento(worker, canal, admin, pool, enviar, est,
@@ -334,7 +333,7 @@ def test_el_lote_dicho_con_el_campo_adentro(worker, canal, admin, enviar, est, m
     texto = "disco en el lote de sánchez 1, 20 ha"
     modelo.extracciones[texto] = extraccion(lote="Sánchez 1", tipo="disco", ha=20)
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto.startswith("Labor: Disco en Lote 1 (Campo Sánchez), 20 ha")
+    assert r.texto.startswith("Labor: Disco desencontrado en Lote 1 (Campo Sánchez), 20 ha")
 
 
 # Reglas de la base como preguntas -----------------------------------------------------------------------------------
@@ -345,7 +344,7 @@ def test_rn34_mas_ha_que_las_limpias_se_vuelve_a_preguntar(worker, canal, admin,
     assert r.texto.endswith("¿Cuántas ha se trabajaron? Lote 1 tiene 100 ha limpias: si fue todo, decime «todo».")
     assert "150" in r.texto
     r = conversar(worker, canal, enviar, est["tel_dueno"], "100")
-    assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha")
+    assert r.texto.startswith("Labor: Disco desencontrado en Lote 1, 100 ha")
 
 
 @pytest.mark.parametrize("quien", ["dueno", "encargado"])
@@ -369,7 +368,7 @@ def test_costo_contratado_dicho_se_repite_tambien_al_encargado(worker, canal, ad
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="disco", ha=40, contratado=True,
                                             costo={"importe": 20, "por": "ha", "moneda": "USD"})
     r = conversar(worker, canal, enviar, est["tel_encargado"], texto)
-    assert r.texto == ("Labor: Disco en Lote 1, 40 ha, el jueves 3/12/2026.\nContratada: US$ 20 por ha.\n"
+    assert r.texto == ("Labor: Disco desencontrado en Lote 1, 40 ha, el jueves 3/12/2026.\nContratada: US$ 20 por ha.\n"
                        "Ciclo: en preparación, sin cultivo.\n¿La cargo? Si algo está mal, decime qué cambia.")
 
 
@@ -387,7 +386,7 @@ def test_hu20_rb23_labor_en_un_ciclo_cerrado(worker, canal, admin, pool, enviar,
     assert "solo el dueño puede reabrirlo" in r.texto and r.texto.endswith("¿Qué día fue la labor? (por ejemplo: "
                                                                           "hoy, ayer, el martes o 2/12)")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "hoy")
-    assert r.texto.startswith("Labor: Disco en Lote 1, 10 ha, el jueves 3/12/2026.")
+    assert r.texto.startswith("Labor: Disco desencontrado en Lote 1, 10 ha, el jueves 3/12/2026.")
 
 
 def test_rn02_siembra_con_otro_cultivo_abierto_pregunta_y_cierra_el_lote(worker, canal, admin, pool, enviar, est,
@@ -797,9 +796,9 @@ def test_todo_el_lote_dicho_en_el_mensaje_toma_las_ha_limpias(worker, canal, adm
                                                                         todo_el_lote=True)
     modelo.extracciones["era el lote 2"] = extraccion(lote="lote 2")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "pasé el disco en todo el lote 1")
-    assert r.texto.startswith("Labor: Disco en Lote 1, 100 ha,")
+    assert r.texto.startswith("Labor: Disco desencontrado en Lote 1, 100 ha,")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "era el lote 2")
-    assert r.texto.startswith("Labor: Disco en Lote 2, 80 ha,")
+    assert r.texto.startswith("Labor: Disco desencontrado en Lote 2, 80 ha,")
 
 
 def test_rb19_el_catalogo_se_avisa_con_precio_solo_a_quien_ve_costos(worker, canal, admin, enviar, est, modelo):
@@ -873,3 +872,60 @@ def test_un_nombre_mal_dicho_sigue_ofreciendo_los_parecidos(worker, canal, envia
         {"producto": "glufosinatto", "dosis_ha": 2, "unidad": "l"}])
     modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("labor", texto)])
     assert "Glufosinato" in conversar(worker, canal, enviar, est["tel_dueno"], texto).texto
+
+
+# Resiembra, labores nuevas y stock negativo (pedidos del 20/12/2026) -----------------------------------------------
+
+RESIEMBRA = "ayer resembramos soja en el lote 1"
+
+
+def resiembras(admin, est):
+    return admin.execute("select t.codigo, l.resiembra, l.ha from labor l join tipo_labor t on t.id = l.tipo_labor_id "
+                         "where l.establecimiento_id = %s and l.anulada_en is null", (est["est"],)).fetchall()
+
+
+def test_resiembra_se_nombra_asi_y_pregunta_las_ha(worker, canal, admin, enviar, est, modelo):
+    """Suele ser de una parte del lote: sin ha dichas no se asume todo."""
+    texto = siembra(modelo, None, RESIEMBRA, tipo="resiembra", ha=None)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert "¿Cuántas ha se resembraron?" in r.texto
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "30")
+    assert r.texto.startswith("Labor: Resiembra de Soja en Lote 1, 30 ha, el miércoles 2/12/2026.")
+    assert "US$ 1.350" in r.texto                                                  # al precio de la siembra: 45 por ha
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert r.texto.startswith("Listo, cargué la labor: Resiembra de Soja en Lote 1, 30 ha")
+    assert resiembras(admin, est) == [("siembra", True, Decimal("30.00"))]
+
+
+def test_resiembra_de_todo_el_lote(worker, canal, admin, enviar, est, modelo):
+    texto = siembra(modelo, None, RESIEMBRA, tipo="resiembra", ha=None)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto, "todo")
+    assert r.texto.startswith("Labor: Resiembra de Soja en Lote 1, 100 ha")
+
+
+def test_una_siembra_se_corrige_a_resiembra(worker, canal, admin, enviar, est, modelo):
+    modelo.extracciones["fue una resiembra"] = extraccion(tipo="resiembra")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo, None), "fue una resiembra")
+    assert r.texto.startswith("Labor: Resiembra de Soja en Lote 1, 100 ha")
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert resiembras(admin, est) == [("siembra", True, Decimal("100.00"))]
+
+
+@pytest.mark.parametrize("dicho, nombre, codigo", [
+    ({"tipo": "pulverizacion", "equipo": "selectiva"}, "Pulverización selectiva", "pulverizacion_selectiva"),
+    ({"tipo": "rolo_desterronador"}, "Rolo desterronador", "rolo_desterronador"),
+    ({"tipo": "disco"}, "Disco desencontrado", "disco")])
+def test_labores_nuevas(worker, canal, admin, enviar, est, modelo, dicho, nombre, codigo):
+    texto = f"hicimos {nombre} en el lote 1"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", fecha_dicha="ayer", ha=50, **dicho)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.startswith(f"Labor: {nombre} en Lote 1, 50 ha")
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert resiembras(admin, est) == [(codigo, False, Decimal("50.00"))]
+
+
+def test_el_stock_negativo_no_se_avisa_por_whatsapp(worker, canal, admin, enviar, est):
+    """RN-32: se permite y queda marcado en el panel; el bot no lo nombra, ni al preguntar ni al cargar."""
+    for mensaje in (PULVERIZACION, "Sí"):
+        assert "stock" not in conversar(worker, canal, enviar, est["tel_dueno"], mensaje).texto
+    assert stock(admin, est["glifo"]) == Decimal("-100")

@@ -91,7 +91,7 @@ describe("detalle de un lote", () => {
     const filas = await within(historial).findAllByRole("button", { name: /^(Pulverización|Disco|Lluvia)/ });
     // Ayer: la lluvia primero y después la labor; antes, el disco; más atrás, las lluvias viejas.
     expect(filas.map((f) => f.getAttribute("aria-label")?.split(", ")[0])).toEqual([
-      "Lluvia de 25 mm", "Pulverización con mosquito en Lote 1", "Disco en Lote 1", "Lluvia de 12,5 mm", "Lluvia de 40 mm",
+      "Lluvia de 25 mm", "Pulverización con mosquito en Lote 1", "Disco desencontrado en Lote 1", "Lluvia de 12,5 mm", "Lluvia de 40 mm",
     ]);
   });
 
@@ -179,7 +179,7 @@ describe("gasto del lote", () => {
     expect(gasto).toHaveTextContent("US$ 1.260");
     const porTipo = within(gasto).getByRole("list", { name: "Gasto por tipo de labor" });
     expect(within(porTipo).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-      expect.stringContaining("Pulverización con mosquito"), expect.stringContaining("Disco"),
+      expect.stringContaining("Pulverización con mosquito"), expect.stringContaining("Disco desencontrado"),
     ]);
     expect(porTipo).toHaveTextContent("costo incompleto");
   });
@@ -242,8 +242,8 @@ describe("costo por ha de cada labor y lo que falta cargar", () => {
   it("lista las labores con el costo incompleto, qué les falta y a dónde ir a cargarlo", async () => {
     abrir("dueno", "/lotes/lo-1");
     const falta = await screen.findByRole("region", { name: "Lo que falta cargar" });
-    expect(within(falta).getByText(/^Disco · Lote 1 · /)).toBeInTheDocument();
-    expect(falta).toHaveTextContent("Falta el valor de referencia de Disco");
+    expect(within(falta).getByText(/^Disco desencontrado · Lote 1 · /)).toBeInTheDocument();
+    expect(falta).toHaveTextContent("Falta el valor de referencia de Disco desencontrado");
     expect(within(falta).getByRole("link", { name: "Cargar el valor" })).toHaveAttribute("href", "/valores");
   });
 

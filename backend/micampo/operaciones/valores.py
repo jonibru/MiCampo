@@ -21,9 +21,10 @@ from micampo.operaciones.comun import errores_de_la_base, es_dueno, numero
 
 EQUIPOS = ("mosquito", "dron", "avion")
 VALOR_MAXIMO = Decimal("9999999999.9999")
-# Orden en que la migración cargó los tipos de labor (todos tienen la misma fecha de creación).
-ORDEN_TIPOS = ("siembra", "pulverizacion_mosquito", "pulverizacion_dron", "pulverizacion_avion", "fertilizacion",
-               "carpidor", "disco", "rastra_cadena", "rolo_picador", "carpida", "otra")
+# Orden en que se muestran los tipos de labor.
+ORDEN_TIPOS = ("siembra", "pulverizacion_mosquito", "pulverizacion_dron", "pulverizacion_avion",
+               "pulverizacion_selectiva", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador",
+               "rolo_desterronador", "carpida", "otra")
 
 
 @dataclass(frozen=True)

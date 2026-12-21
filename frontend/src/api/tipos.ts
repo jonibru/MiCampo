@@ -557,6 +557,8 @@ export interface DatosLabor {
   cultivo_id: string | null;
   /** En cm, opcional y solo en la siembra. */
   distancia_surcos_cm: string | null;
+  /** Una siembra que se nombra "Resiembra": `tipo.nombre` ya viene así. */
+  resiembra: boolean;
   descripcion: string | null;
   contratado: boolean;
   costo_real: CostoRealCarga | null;
@@ -594,6 +596,8 @@ export interface RevisionLabor {
   tipo: TipoLaborResumen;
   ha: string;
   distancia_surcos_cm: string | null;
+  /** Una siembra que se nombra "Resiembra": `tipo.nombre` ya viene así. */
+  resiembra: boolean;
   ciclo: { nombre: string; ha_limpias: string; nuevo: boolean };
   contratado: boolean;
   insumos: InsumoRevisado[];
@@ -611,6 +615,8 @@ export interface Labor {
   ha: string;
   /** En cm; solo en una siembra, si se dijo. */
   distancia_surcos_cm: string | null;
+  /** Una siembra que se nombra "Resiembra": `tipo.nombre` ya viene así. */
+  resiembra: boolean;
   descripcion: string | null;
   contratado: boolean;
   personal_propio: boolean;

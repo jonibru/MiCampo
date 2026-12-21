@@ -26,8 +26,8 @@ from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.historial import Entrada, historial
 
 PREGUNTAS = ("cuando_arranco", "ultimas", "que_se_hizo")
-TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador", "carpida",
-         "otra")
+TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador",
+         "rolo_desterronador", "carpida", "otra")
 MAX_LINEAS = 10
 MAX_ULTIMAS = 3
 MAX_LOTES = 10
@@ -47,7 +47,8 @@ _NOMBRES = {"siembra": ("siembra", "siembras"), "pulverizacion": ("pulverizació
             "fertilizacion": ("fertilización", "fertilizaciones"),
             "carpidor": ("pasada de carpidor", "pasadas de carpidor"), "disco": ("pasada de disco", "pasadas de disco"),
             "rastra_cadena": ("pasada de rastra", "pasadas de rastra"),
-            "rolo_picador": ("pasada de rolo", "pasadas de rolo"), "carpida": ("carpida", "carpidas"),
+            "rolo_picador": ("pasada de rolo picador", "pasadas de rolo picador"),
+            "rolo_desterronador": ("pasada de rolo desterronador", "pasadas de rolo desterronador"), "carpida": ("carpida", "carpidas"),
             "otra": ("labor", "labores")}
 _UNIDAD_HA = {"l": "l/ha", "kg": "kg/ha", "bolsa": "bolsas/ha", "unidad": "unidades/ha", "semilla": "semillas/ha"}
 _RELLENO = {"el", "la", "los", "las", "de", "del", "en", "lote", "lotes", "campo", "estancia", "potrero"}

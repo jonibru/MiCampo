@@ -438,3 +438,38 @@ def test_surcos_fuera_de_la_siembra(cliente, est):
     r = cliente.post("/api/labores", json=labor(est, distancia_surcos_cm="52"), headers=est["h_dueno"])
     assert (r.status_code, r.json()["mensaje"], r.json()["campo"]) == (
         422, "La distancia entre surcos se indica solo en la siembra.", "distancia_surcos_cm")
+
+
+# Resiembra y productos para elegir (pedidos del 20/12/2026) --------------------------------------------------------------
+
+@pytest.mark.parametrize("quien", ["h_dueno", "h_encargado"])
+def test_resiembra_se_revisa_se_guarda_y_se_lista(cliente, est, quien):
+    cuerpo = siembra(cliente, est, ha="20", resiembra=True)
+    rev = ok(cliente.post("/api/labores/revisar", json=cuerpo, headers=est[quien]))
+    assert rev["resiembra"] is True
+    guardada = ok(cliente.post("/api/labores", json=cuerpo, headers=est[quien]), 201)
+    lista = ok(cliente.get("/api/labores", headers=est[quien]))["labores"]
+    assert [(x["id"], x["resiembra"], x["tipo"]["nombre"]) for x in lista] == [(guardada["id"], True, "Resiembra")]
+
+
+def test_sin_decirlo_no_es_resiembra(cliente, est):
+    assert ok(cliente.post("/api/labores", json=siembra(cliente, est), headers=est["h_dueno"]), 201)["resiembra"] is False
+
+
+def test_resiembra_fuera_de_la_siembra(cliente, est):
+    r = cliente.post("/api/labores", json=labor(est, resiembra=True), headers=est["h_dueno"])
+    assert (r.status_code, r.json()["mensaje"], r.json()["campo"]) == (
+        422, "La resiembra se indica solo en la siembra.", "resiembra")
+
+
+def test_productos_para_elegir_por_rol_y_por_establecimiento(cliente, admin, est):
+    crear_producto(cliente, est, "Herbicida Panel")
+    ajeno = crear_establecimiento(admin, "Ajeno")
+    ajeno["h_dueno"] = con_cuenta(admin, ajeno["dueno"])
+
+    def lista(h):
+        return {x["nombre"]: x for x in ok(cliente.get("/api/productos/para-elegir", headers=h))["productos"]}
+    assert lista(est["h_dueno"])["Herbicida Panel"]["precio_usd"] is not None
+    assert "precio_usd" not in lista(est["h_encargado"])["Herbicida Panel"]         # RB-18
+    assert "Herbicida Panel" not in lista(ajeno["h_dueno"])                         # RNF-16
+    assert cliente.get("/api/productos/para-elegir").status_code == 401

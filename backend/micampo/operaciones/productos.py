@@ -153,6 +153,24 @@ def listar_productos(conn: psycopg.Connection) -> list[tuple[Encontrado, Decimal
     return [(_completar(conn, *f[:7], costos), f[7]) for f in filas]
 
 
+def productos_para_elegir(conn: psycopg.Connection) -> list[Encontrado]:
+    """Los insumos que se pueden elegir sin escribir el nombre (pedido del 20/12/2026): los del establecimiento y los del
+    catálogo que todavía no tiene, por categoría y nombre. Sin repuestos (RN-36)."""
+    costos = ve_costos(conn)
+    filas = conn.execute(
+        "select p.id, p.catalogo_id, 'propio', app.nombre_visible(p.nombre, p.concentracion_pct) as visible, "
+        "       p.categoria, p.unidad, p.precio_promedio_usd "
+        "from producto p where p.establecimiento_id = app.establecimiento_id() and p.activo "
+        "and p.categoria <> 'repuesto' "
+        "union all "
+        "select null, c.id, 'catalogo', app.nombre_visible(c.nombre, c.concentracion_pct), c.categoria, c.unidad, "
+        "       c.precio_referencia_usd "
+        "from catalogo_producto c where c.activo and c.categoria <> 'repuesto' and not exists ("
+        "  select 1 from producto p where p.establecimiento_id = app.establecimiento_id() and p.catalogo_id = c.id) "
+        "order by 5, 4").fetchall()
+    return [_completar(conn, *f, costos) for f in filas]
+
+
 @dataclass(frozen=True)
 class Repuesto:
     """Un repuesto con su stock: tipo, modelo y, en las cubiertas, el rodado (HU-12)."""

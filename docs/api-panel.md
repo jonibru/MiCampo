@@ -437,11 +437,11 @@ Cuánto se lleva gastado en producción. Usa la misma operación que el bot (`mi
       "por_labor": [
         { "tipo_labor": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "labores": 1, "total_usd": "1300.00", "total_ha_usd": "12.38", "incompletas": 0 },
         { "tipo_labor": "siembra", "nombre": "Siembra", "labores": 1, "total_usd": "1000.00", "total_ha_usd": "9.52", "incompletas": 0 },
-        { "tipo_labor": "disco", "nombre": "Disco", "labores": 1, "total_usd": "0", "total_ha_usd": "0.00", "incompletas": 1 }
+        { "tipo_labor": "disco", "nombre": "Disco desencontrado", "labores": 1, "total_usd": "0", "total_ha_usd": "0.00", "incompletas": 1 }
       ],
       "pendientes": [
-        { "labor_id": "uuid", "fecha": "2026-11-25", "tipo_labor": "Disco", "lote": { "id": "uuid", "nombre": "Lote 1" },
-          "falta": ["el valor de referencia de Disco"] }
+        { "labor_id": "uuid", "fecha": "2026-11-25", "tipo_labor": "Disco desencontrado", "lote": { "id": "uuid", "nombre": "Lote 1" },
+          "falta": ["el valor de referencia de Disco desencontrado"] }
       ],
       "desmontes": [ { "id": "uuid", "fecha": "2026-05-10", "ha": "5.00", "costo_usd": "500.00" } ]
     }
@@ -575,6 +575,10 @@ Busca en los productos del establecimiento y en el catálogo, por nombre o alias
 - `precio_usd` y `precio_pendiente`: van para todos, también para el encargado sin costos (HU-08; decisión del 14/12/2026). Son el precio de referencia por unidad, no un costo: los costos totales siguen ocultos (RB-18). **Para back:** hoy se omiten si `visibilidad` es `sin_costos`.
 - No devuelve repuestos cuando lo pide el formulario de labores (`categoria` ausente excluye `repuesto`; RN-36).
 
+### `GET /api/productos/para-elegir` · implementado (21/12/2026)
+
+Todos los insumos que se pueden elegir sin escribir el nombre, para la lista desplegable por categoría de labores y compras: `{ "productos": [ ... ] }`, con los mismos campos y permisos que `buscar`. Trae los productos activos del establecimiento y los del catálogo que todavía no tiene, por categoría y nombre, sin repuestos (RN-36). El panel la pide recién cuando la persona abre la lista.
+
 ### `POST /api/productos` · implementado
 
 Agrega un producto propio que no está en el catálogo (HU-13). En el panel se ven solo nombre, categoría y unidad; el resto es opcional (RF-03).
@@ -627,6 +631,7 @@ Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas
   "ha": "120",
   "cultivo_id": null,
   "distancia_surcos_cm": null,
+  "resiembra": false,
   "descripcion": null,
   "contratado": false,
   "costo_real": null,
@@ -638,10 +643,11 @@ Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas
 
 | Campo | Cuándo |
 |---|---|
-| `tipo` | `codigo` de `tipo_labor`. En pulverización el panel muestra "Pulverización" con el equipo aparte (mosquito marcado por defecto) y manda el código del equipo elegido (RN-11). Dron o avión se cargan sin tenerlos como propios ni marcar "contratada" (decidido el 15/12/2026). |
+| `tipo` | `codigo` de `tipo_labor`. En pulverización el panel muestra "Pulverización" con el equipo aparte (mosquito marcado por defecto, selectiva, dron o avión; la selectiva es `pulverizacion_selectiva`, con mosquito y su propio precio) y manda el código del equipo elegido (RN-11). Dron o avión se cargan sin tenerlos como propios ni marcar "contratada" (decidido el 15/12/2026). |
 | `ha` | Texto. El panel propone las ha limpias del ciclo del lote; como máximo esas (RN-34). |
 | `cultivo_id` | Solo y obligatorio en la siembra. El panel lo completa con el cultivo de la semilla si hay una. |
 | `distancia_surcos_cm` | Opcional, solo en la siembra: texto, en cm, de 15 a 100, con un decimal (`"52"`, `"17.5"`). Sin el dato, `null` u omitido. No cambia costos ni stock (pedido del 17/12/2026). |
+| `resiembra` | Opcional, `false` si falta. Solo con `tipo` `siembra`: marca que es una resiembra (pedido del 20/12/2026). Mismas reglas, precio y ciclo que la siembra; `tipo.nombre` vuelve "Resiembra". En el panel es una opción propia de "¿Qué se hizo?" y las ha se escriben, no se propone todo el lote. En otra labor: 422 "La resiembra se indica solo en la siembra." (`resiembra`). |
 | `descripcion` | Obligatoria en "otra"; en las demás, `null`. |
 | `contratado` | "Contraté el servicio". Habilita `costo_real` en las labores por ha con implemento y permite pulverizar con un equipo que el establecimiento no tiene. |
 | `costo_real` | `{ "importe": "12", "por": "ha" \| "total", "moneda": "USD" \| "ARS", "tipo_cambio": null }`. En las labores por ha, solo si `contratado`, **salvo la carpida manual**, que lo acepta siempre (17/12/2026). En "otra" es la única forma de costearla. No se manda `tipo_cambio`: en pesos va siempre el tipo de cambio actual, sea cual sea la fecha de la labor (RN-01, RN-16; decisión del 4/12/2026). Si viene con valor, 422. Va a `precio_ha_declarado` o `costo_declarado`. |
@@ -752,6 +758,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
       "tipo": { "codigo": "pulverizacion_mosquito", "nombre": "Pulverización con mosquito", "equipo": "mosquito" },
       "ha": "120.00",
       "distancia_surcos_cm": null,
+      "resiembra": false,
       "descripcion": null,
       "contratado": false,
       "personal_propio": false,

@@ -81,7 +81,7 @@ def test_hu03_deshacer_muestra_la_carga_y_la_anula_con_el_si(worker, canal, mode
     worker.procesar_todo()
     assert len(modelo.llamadas) == llamadas                         # reglas fijas, sin el modelo
     pregunta = canal.ultimo()
-    assert pregunta.texto == "Tu última carga fue:\nLluvia: 23 mm el miércoles 2/12/2026.\n¿La anulo?"
+    assert pregunta.texto == "Tu última carga fue:\n\nLluvia: 23 mm el miércoles 2/12/2026.\n\n¿La anulo?"
     assert pregunta.opciones == ["Sí", "Cancelar"]
     assert anulacion(admin, "lluvia", est) == [(None, None)]        # nada se anula antes del Sí
 
@@ -102,8 +102,8 @@ def test_hu03_deshacer_una_labor_devuelve_el_stock_y_saca_el_costo(worker, canal
     conversar(worker, canal, enviar, tel, PULVERIZACION, "Sí")
     assert stock(admin, est["glifo"]) == -100
     pregunta = conversar(worker, canal, enviar, tel, "deshacé la última")
-    assert pregunta.texto == ("Tu última carga fue:\nLabor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles "
-                              "2/12/2026.\n¿La anulo?")
+    assert pregunta.texto == ("Tu última carga fue:\n\nLabor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles "
+                              "2/12/2026.\n\n¿La anulo?")
     conversar(worker, canal, enviar, tel, "si")
     assert canal.ultimo().texto.startswith("Listo, anulé la labor: Pulverización con mosquito en Lote 1")
     assert stock(admin, est["glifo"]) == 0
@@ -117,7 +117,7 @@ def test_hu03_deshacer_el_gasoil(worker, canal, admin, enviar, est):
     tel = est["tel_dueno"]
     conversar(worker, canal, enviar, tel, GASOIL, "Sí")
     assert conversar(worker, canal, enviar, tel, "borrá la última carga").texto == (
-        "Tu última carga fue:\nGasoil: 5.000 litros el jueves 3/12/2026.\n¿La anulo?")
+        "Tu última carga fue:\n\nGasoil: 5.000 litros el jueves 3/12/2026.\n\n¿La anulo?")
     conversar(worker, canal, enviar, tel, "Sí")
     assert anulacion(admin, "combustible", est) == [(est["dueno"], "Deshecha por WhatsApp")]
 
@@ -166,7 +166,7 @@ def test_sin_cargas_no_hay_nada_para_deshacer(worker, canal, modelo, enviar, est
 def test_una_carga_cancelada_no_cuenta(worker, canal, admin, enviar, est):
     tel = est["tel_dueno"]
     conversar(worker, canal, enviar, tel, LLUVIA, "Sí", GASOIL, "Cancelar", "deshacer")
-    assert canal.ultimo().texto.startswith("Tu última carga fue:\nLluvia")
+    assert canal.ultimo().texto.startswith("Tu última carga fue:\n\nLluvia")
 
 
 def test_el_si_repetido_anula_una_sola_vez(worker, canal, admin, enviar, est):
@@ -188,7 +188,7 @@ def test_el_encargado_solo_deshace_lo_suyo(worker, canal, admin, enviar, est):
     conversar(worker, canal, enviar, est["tel_encargado"], LLUVIA, "Sí")
     conversar(worker, canal, enviar, est["tel_dueno"], GASOIL, "Sí")
     assert conversar(worker, canal, enviar, est["tel_encargado"], "deshacer").texto.startswith(
-        "Tu última carga fue:\nLluvia")
+        "Tu última carga fue:\n\nLluvia")
     conversar(worker, canal, enviar, est["tel_encargado"], "Sí")
     assert anulacion(admin, "lluvia", est) == [(est["encargado"], "Deshecha por WhatsApp")]
     assert anulacion(admin, "combustible", est) == [(None, None)]
