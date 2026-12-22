@@ -15,6 +15,7 @@ import { handlersHistorial } from "./historial";
 import { handlersValores } from "./valores";
 import { aLabor, handlersLabores } from "./labores";
 import { handlersProductos } from "./productos";
+import { handlersPuntosLluvia, mmPorDia } from "./puntosLluvia";
 
 let estado: EstadoSim = estadoInicial();
 
@@ -54,11 +55,17 @@ function quien(request: Request): UsuarioSim | Response {
   return quienDe(estado, request);
 }
 
+function puntoDe(l: LluviaSim): Lluvia["punto"] {
+  const p = estado.puntos.find((x) => x.id === l.punto_id);
+  return p ? { id: p.id, nombre: p.nombre } : null;
+}
+
 function aLluvia(l: LluviaSim, u: UsuarioSim): Lluvia {
   return {
     id: l.id,
     fecha: l.fecha,
     mm: deDecimos(l.decimos),
+    punto: puntoDe(l),
     origen: l.origen,
     creado_por: { id: l.creado_por, nombre: estado.usuarios[l.creado_por]?.nombre ?? "?" },
     creado_en: l.creado_en,
@@ -96,6 +103,7 @@ export const handlers = [
   ...handlersCuenta(() => estado),
   ...handlersCampos(() => estado),
   ...handlersValores(() => estado),
+  ...handlersPuntosLluvia(() => estado, validarLluvia, aLluvia),
   ...handlersProductos(() => estado),
   ...handlersLabores(() => estado),
   ...handlersCombustible(() => estado),
@@ -140,10 +148,12 @@ export const handlers = [
     const lista = vigentes()
       .filter((l) => l.fecha >= desde && l.fecha <= hasta)
       .sort((a, b) => (a.fecha === b.fecha ? b.creado_en.localeCompare(a.creado_en) : b.fecha.localeCompare(a.fecha)));
+    const dias = mmPorDia(lista);
     const cuerpo: ListaLluvias = {
       desde,
       hasta,
-      total_mm: deDecimos(lista.reduce((s, l) => s + l.decimos, 0)),
+      total_mm: deDecimos(dias.reduce((s, d) => s + d.decimos, 0)),
+      dias: dias.map((d) => ({ fecha: d.fecha, mm: deDecimos(d.decimos) })),
       lluvias: lista.map((l) => aLluvia(l, u)),
     };
     return HttpResponse.json(cuerpo);

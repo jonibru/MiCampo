@@ -96,7 +96,7 @@ describe("otra cuenta en el mismo navegador (RNF-16, RB-18)", () => {
     await act(() => auth.entrar("encargado@prueba.com", "una-clave-larga"));
 
     await waitFor(() => expect(consultas.getQueryData<{ rol: string }>(["yo"])?.rol).toBe("encargado"));
-    expect(screen.getByLabelText("Milímetros")).toHaveValue("");
+    expect(await screen.findByLabelText("Milímetros")).toHaveValue("");
     await screen.findByText("Total del mes: 25 mm");
     // Lo que queda guardado es solo lo pedido con la sesión nueva.
     const yo = consultas.getQueryData<{ rol: string }>(["yo"]);

@@ -13,6 +13,7 @@ const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono
   { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios por ha", icono: "precio" },
   { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "dolar", soloConCostos: true },
   { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
+  { a: "/puntos-lluvia", titulo: "Puntos de lluvia", detalle: "Los lugares donde medís", icono: "lluvia" },
 ];
 
 export function Mas() {

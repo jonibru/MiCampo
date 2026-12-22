@@ -131,7 +131,7 @@ class ModeloFalso:
         self.llamadas.append(("extraer", tipo, texto, actual))
         self.contextos.append(("extraer", contexto))
         self.preguntas.append(pregunta)
-        if tipo != "lluvia":
+        if tipo != "lluvia" or texto in self.extracciones:
             datos = dict(self.extracciones.get(texto, {}))
         else:
             fecha = _FECHA_BARRA.search(texto) or _FECHA.search(texto)

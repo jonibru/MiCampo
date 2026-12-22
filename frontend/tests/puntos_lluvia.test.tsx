@@ -1,0 +1,110 @@
+// Puntos de lluvia (RF-35, pedido del 22/12/2026): administrarlos, cargar por punto y ver el promedio del día.
+import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it } from "vitest";
+import { estadoSimulada } from "../src/api/simulada/handlers";
+import { abrir } from "./abrir";
+import { HOY, servidor } from "./preparar";
+
+const NOMBRES = ["Casa", "Rivas", "Estancia", "Gustavo"];
+const conPuntos = () => estadoSimulada().puntos.push(...NOMBRES.map((nombre) => ({ id: `p-${nombre}`, nombre, archivado: false })));
+
+async function cargar(usuario: ReturnType<typeof abrir>["usuario"], mm: Record<string, string>) {
+  for (const [punto, valor] of Object.entries(mm)) await usuario.type(await screen.findByLabelText(punto), valor);
+  await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+}
+
+describe("cargar por punto", () => {
+  beforeEach(conPuntos);
+
+  it("un casillero por punto; el día muestra el promedio y, al tocarlo, lo de cada uno", async () => {
+    const { usuario } = abrir("dueno");
+    await cargar(usuario, { Casa: "15", Rivas: "20", Estancia: "40", Gustavo: "15" });
+    expect(await screen.findByText("Listo: 22,5 mm de promedio en 4 puntos el jue 3/12.")).toBeInTheDocument();
+    expect(await screen.findByText("Total del mes: 47,5 mm")).toBeInTheDocument();     // 22,5 de hoy y 25 de ayer
+    await usuario.click(screen.getByRole("button", { name: "jueves 3: 22,5 mm" }));
+    expect(screen.getByText("jue 3/12: 22,5 mm (promedio de 4 puntos)")).toBeInTheDocument();
+    const lista = screen.getByRole("list", { name: "Lluvias cargadas" });
+    expect(within(lista).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(lista).getByText("20 mm en Rivas · hoy")).toBeInTheDocument();
+    expect(screen.getByLabelText("Casa")).toHaveValue("");
+  });
+
+  it("los vacíos no se cargan y el 0 sí", async () => {
+    const { usuario } = abrir("dueno");
+    await cargar(usuario, { Casa: "10", Rivas: "0" });
+    expect(await screen.findByText("Listo: 5 mm de promedio en 2 puntos el jue 3/12.")).toBeInTheDocument();
+    expect(estadoSimulada().lluvias.filter((l) => l.fecha === HOY).map((l) => l.punto_id)).toEqual(["p-Casa", "p-Rivas"]);
+  });
+
+  it("sin ningún número no guarda, y un número mal escrito se marca en su punto", async () => {
+    const { usuario } = abrir("dueno");
+    await screen.findByLabelText("Casa");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(await screen.findByText("Escribí los mm de al menos un punto.")).toBeInTheDocument();
+    await cargar(usuario, { Casa: "10", Rivas: "2000" });
+    expect(await screen.findByText("No puede haber más de 1000 mm en una lluvia.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Rivas")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Casa")).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("si ese punto ya tiene mm ese día, avisa y deja guardar igual", async () => {
+    const { usuario } = abrir("dueno");
+    await cargar(usuario, { Casa: "15" });
+    await screen.findByText(/^Listo:/);
+    await cargar(usuario, { Casa: "5" });
+    expect(await screen.findByText("Ojo: ese día ya hay 15 mm cargados en Casa.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
+    await waitFor(() => expect(estadoSimulada().lluvias.filter((l) => l.fecha === HOY)).toHaveLength(2));
+  });
+
+  it("si se corta la señal, el reintento lleva la misma clave", async () => {
+    const claves: (string | null)[] = [];
+    servidor.use(http.post("*/api/lluvias/mediciones", ({ request }) => {
+      claves.push(request.headers.get("Idempotency-Key"));
+      return claves.length === 1 ? HttpResponse.error() : undefined;
+    }));
+    const { usuario } = abrir("dueno");
+    await cargar(usuario, { Casa: "15" });
+    await waitFor(() => expect(claves).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Guardar lluvia" })).toBeEnabled());
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    await screen.findByText(/^Listo:/);
+    expect(claves[1]).toBe(claves[0]);
+  });
+});
+
+describe("sin puntos", () => {
+  it("la carga sigue con un solo casillero", async () => {
+    abrir("dueno");
+    expect(await screen.findByLabelText("Milímetros")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Agregá los puntos/ })).toHaveAttribute("href", "/puntos-lluvia");
+  });
+});
+
+describe("administrar los puntos", () => {
+  it("el dueño agrega, renombra y archiva", async () => {
+    const { usuario } = abrir("dueno", "/puntos-lluvia");
+    await screen.findByText(/Todavía no hay puntos/);
+    await usuario.click(screen.getByRole("button", { name: "Nuevo punto" }));
+    await usuario.type(screen.getByLabelText("Nombre del punto"), "Casa");
+    await usuario.click(screen.getByRole("button", { name: "Guardar" }));
+    await usuario.click(await screen.findByRole("button", { name: "Editar Casa" }));
+    await usuario.type(screen.getByLabelText("Nombre del punto"), " nueva");
+    await usuario.click(screen.getByRole("button", { name: "Guardar" }));
+    await usuario.click(await screen.findByRole("button", { name: "Editar Casa nueva" }));
+    await usuario.click(screen.getByRole("button", { name: "Archivar" }));
+    expect(await screen.findByText(/Todavía no hay puntos/)).toBeInTheDocument();
+  });
+
+  it("un nombre repetido se marca y el encargado agrega pero no edita", async () => {
+    conPuntos();
+    const { usuario } = abrir("encargado", "/puntos-lluvia");
+    await screen.findByText("Casa");
+    expect(screen.queryByRole("button", { name: "Editar Casa" })).toBeNull();
+    await usuario.click(screen.getByRole("button", { name: "Nuevo punto" }));
+    await usuario.type(screen.getByLabelText("Nombre del punto"), "casa");
+    await usuario.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Ya hay un punto de lluvia con ese nombre.")).toBeInTheDocument();
+  });
+});

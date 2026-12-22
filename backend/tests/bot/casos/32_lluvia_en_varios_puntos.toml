@@ -1,0 +1,23 @@
+nombre = "Lo que llovió el mismo día en varios puntos va junto, con el promedio"
+origen = "Pedido de Jonathan, 22/12/2026 (puntos de lluvia: casa, Gustavo, Rivas, estancia)"
+causa = "alcance"
+
+[[turnos]]
+persona = "En la casa llovió 15, en Rivas 20, en estancia 40 y en lo de Gustavo 15."
+contiene = ["promedio 22,5 mm", "Casa: 15 mm", "Rivas: 20 mm", "Estancia: 40 mm", "Gustavo: 15 mm", "los agrego"]
+
+[[turnos]]
+persona = "En Rivas fueron 25"
+contiene = ["Rivas: 25 mm", "promedio 23,8 mm", "Casa: 15 mm"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 4"]
+
+[[turnos]]
+persona = "¿Cuánto llovió hoy en Rivas?"
+contiene = ["25 mm en Rivas"]
+
+[resultado]
+cargadas = { lluvia = 4 }
+productos_creados = []

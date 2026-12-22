@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useCampos } from "../api/campos";
 import { useLabores } from "../api/labores";
-import { useLluvias } from "../api/lluvias";
+import { mmPorDia, useLluvias } from "../api/lluvias";
 import { useProductos } from "../api/productos";
 import { puedeVerCostos, useCambiarEstablecimiento, useYo } from "../sesion";
 import { ErrorApi } from "../api/cliente";
@@ -15,7 +15,7 @@ import { surcoDe, type Surco } from "../ui/surco";
 import { useOrigen } from "../ui/volver";
 import { fechaRelativa, limitesDelMes, mesDe, nombreMes, sumarMeses } from "../util/fechas";
 import { formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
-import { useHoy } from "./Lluvias";
+import { tituloLluvia, useHoy } from "./Lluvias";
 
 // Inicio (RF-43): el campo de un vistazo, con las ha por cultivo, lo que hay que
 // revisar, la lluvia de los últimos meses y lo último cargado. Las barras salen con CSS, sin librerías.
@@ -58,7 +58,7 @@ export function Inicio() {
 
       <Seccion titulo="Lluvia por mes (mm)" consultas={[lluvias]}>
         <Barras items={meses.map((mes) => {
-          const mm = sumarTextos((lluvias.data?.lluvias ?? []).filter((l) => mesDe(l.fecha) === mes).map((l) => l.mm));
+          const mm = sumarTextos(mmPorDia(lluvias.data).filter((d) => mesDe(d.fecha) === mes).map((d) => d.mm));
           return { clave: mes, nombre: nombreMes(mes).slice(0, 3), valor: Number(mm), texto: formatearMm(mm), color: "lluvia" };
         })} />
         <Link className="inicio__ver" to="/lluvias" state={origen()}>Lluvias y calendario <Icono nombre="seguir" tamano={20} /></Link>
@@ -67,7 +67,7 @@ export function Inicio() {
       <Seccion titulo="Lo último en el campo" consultas={[labores, lluvias]}>
         <Ultimas hoyAr={hoyAr} cargas={[
           ...(labores.data?.labores ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "labor" as const, titulo: l.tipo.nombre, detalle: `${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha` })),
-          ...(lluvias.data?.lluvias ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "lluvia" as const, titulo: `Lluvia de ${formatearMm(l.mm)} mm`, detalle: l.creado_por.nombre ?? "otra persona" })),
+          ...(lluvias.data?.lluvias ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "lluvia" as const, titulo: tituloLluvia(l), detalle: l.creado_por.nombre ?? "otra persona" })),
         ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en)).slice(0, 3)} />
         <Link className="inicio__ver" to="/historial?tipo=labor" state={origen()}>Labores de los últimos 30 días <Icono nombre="seguir" tamano={20} /></Link>
       </Seccion>
