@@ -57,7 +57,7 @@ Hace falta `gpg` (viene con Git para Windows) y las herramientas de PostgreSQL 1
    - El `session_replication_role = replica` apaga los triggers mientras se cargan los datos. Si no se apagan, se volvería a calcular el stock, se duplicaría la auditoría y las reglas de carga rechazarían filas anuladas. Los datos ya vienen calculados como estaban.
    - El `truncate` vacía las filas que cargan las propias migraciones (catálogo, tipos de labor, cultivos), para que no choquen con las del respaldo.
 
-5. **Apuntar el sistema a la base nueva.** Actualizar `DATABASE_URL` y `DATABASE_ADMIN_URL` (en `.env`, en Render y en el secret de GitHub) y `SUPABASE_URL`, `SUPABASE_JWT_SECRET` y `SUPABASE_PUBLISHABLE_KEY`. Las cuentas del panel siguen andando con la misma contraseña.
+5. **Apuntar el sistema a la base nueva.** Actualizar `DATABASE_URL` y `DATABASE_ADMIN_URL` (en `.env`, en Fly.io, en Render mientras siga de respaldo, y en el secret de GitHub) y `SUPABASE_URL`, `SUPABASE_JWT_SECRET` y `SUPABASE_PUBLISHABLE_KEY`. Las cuentas del panel siguen andando con la misma contraseña.
 
 ## Prueba hecha (12/12/2026)
 

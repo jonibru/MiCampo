@@ -67,7 +67,8 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 
 ### Del equipo
 
-- [ ] **Audios en la nube:** al 18/12 había 70 audios transcriptos y ninguno guardado en Storage. Revisar en Render las cuatro variables de "Audios del bot" (`backend/README.md`).
+- [ ] **Audios en la nube (RB-03):** al 22/12, 157 audios y ninguno guardado. El usuario técnico está bien creado y nunca inició sesión: en Render falta `SUPABASE_PUBLISHABLE_KEY`, `BOT_AUDIOS_EMAIL` o `BOT_AUDIOS_PASSWORD`. Cómo resolverlo: `mudanza-san-pablo.md`, "Antes".
+- [ ] **Mudar el backend a Fly.io, en São Paulo:** la configuración está lista; faltan los pasos en las consolas (`mudanza-san-pablo.md`).
 - [ ] Pasar al Google Doc lo que está en `decisiones-para-el-google-doc.md`.
 - [ ] Revisar con el dueño los precios de referencia de Venado: son aproximados, del 12/12. El mosquito está a 9 US$/ha y la selectiva a 4,5: la selectiva tendría que ser un poco más cara. Zago y Viento Norte solo tienen los tres precios del 21/12 (disco 25, desterronador 7, selectiva 4,5).
 - [ ] Confirmar en el bidón la concentración del Roundup líquido (hoy se toma como Glifosato 66%).
@@ -79,6 +80,5 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 - Calculadora de margen proyectado por lote (piloto 2).
 - Desmonte en el panel y en el bot (sacado el 21/12). La base, las operaciones y la API siguen; las pantallas están en el historial de git (`CargarDesmonte.tsx` y `Desmontes.tsx`).
 - Dominio propio (por ejemplo, el panel en `panel.micampo.com.ar`) y página web.
-- Mudar el backend a Fly.io.
 - Foto de perfil del establecimiento.
 - Cambiar el precio de referencia por el bot (hoy, desde el panel).

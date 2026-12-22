@@ -1,0 +1,42 @@
+# Despliega el backend en Fly.io (São Paulo) con cada cambio en main. Ver backend/README.md, "Desplegar en Fly.io".
+#
+# El repo es público: no se despliega desde pull requests, y la clave solo sirve para esta app.
+# Necesita el secret FLY_API_TOKEN (Settings → Secrets and variables → Actions): `fly tokens create deploy`.
+name: Desplegar backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "!backend/tests/**"
+      - "!backend/README.md"
+      - ".github/workflows/desplegar.yml"
+  workflow_dispatch:           # botón "Run workflow" para desplegar a mano
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desplegar-backend     # de a uno, sin cortar el que está en curso
+
+jobs:
+  desplegar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - name: Controlar el secret
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::Falta el secret FLY_API_TOKEN (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1  # 1.6
+      - name: Desplegar
+        working-directory: backend
+        # --ha=false: una sola máquina, porque el worker del bot vive adentro. Termina cuando /salud da bien.
+        run: flyctl deploy --remote-only --ha=false
