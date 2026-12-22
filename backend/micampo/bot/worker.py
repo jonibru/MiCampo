@@ -92,6 +92,9 @@ LIMITE_DIARIO = 150     # mensajes por persona por día de Argentina (RB-12)
 # Un audio más largo no se transcribe: se guarda (RB-03) y se pide en partes (decisión del equipo, 14/12/2026).
 # Si se cambia, cambiar también textos.AUDIO_LARGO.
 DURACION_MAXIMA_AUDIO = 180     # segundos
+# Mensajes que se atienden a la vez, de personas distintas (22/12/2026). Los de una misma persona van de a uno: lo
+# cuida la base (app.tomar_mensaje). Cada hilo usa una conexión: si se sube, subir también el máximo de db.crear_pool.
+HILOS = 4
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
@@ -165,12 +168,15 @@ class Worker:
         with transaccion(self.pool) as conn:
             return conn.execute("select app.limpiar_claves_idempotencia()").fetchone()[0]
 
-    def procesar_siguiente(self) -> bool:
-        """Procesa un mensaje de la cola. Devuelve False si no había ninguno."""
+    def procesar_siguiente(self, aviso: threading.Event | None = None) -> bool:
+        """Procesa un mensaje de la cola. Devuelve False si no había ninguno. Al tomar uno prende `aviso`, para que
+        otro hilo libre mire si hay más mientras este trabaja."""
         with transaccion(self.pool) as conn:
             mensaje = conn.cursor(row_factory=dict_row).execute("select * from app.tomar_mensaje()").fetchone()
         if mensaje is None:
             return False
+        if aviso is not None:
+            aviso.set()
         inicio = time.monotonic()
         try:
             self._procesar(mensaje)
@@ -187,16 +193,26 @@ class Worker:
             cantidad += 1
         return cantidad
 
-    def correr(self, aviso: threading.Event, parar: threading.Event, espera: float = 2.0) -> None:
-        """Bucle del worker en el mismo servicio que la API. El webhook lo despierta con `aviso`."""
+    def arrancar(self, aviso: threading.Event, parar: threading.Event) -> list[threading.Thread]:
+        """Prende los HILOS del worker en el mismo servicio que la API. Se apagan con `parar` y `aviso`."""
+        hilos = [threading.Thread(target=self.correr, args=(aviso, parar), kwargs={"mantener": n == 0},
+                                  name=f"worker-bot-{n + 1}", daemon=True) for n in range(HILOS)]
+        for hilo in hilos:
+            hilo.start()
+        return hilos
+
+    def correr(self, aviso: threading.Event, parar: threading.Event, espera: float = 2.0,
+               mantener: bool = True) -> None:
+        """Bucle de un hilo del worker. El webhook lo despierta con `aviso`. `mantener`: además hace el mantenimiento
+        de cada minuto (lo hace uno solo). Al apagar termina el mensaje en curso y no toma otro."""
         ultimo_rescate = 0.0
         while not parar.is_set():
             try:
-                if time.monotonic() - ultimo_rescate > 60:
+                if mantener and (not ultimo_rescate or time.monotonic() - ultimo_rescate > 60):
                     self.liberar_trabados()
                     self.limpiar_claves()
                     ultimo_rescate = time.monotonic()
-                if self.procesar_todo():
+                if self.procesar_siguiente(aviso):
                     continue
             except Exception as e:  # noqa: BLE001 - el bucle no se cae por un error de base
                 log.exception("error en el bucle del worker")
@@ -691,6 +707,7 @@ class Worker:
         salida = Salida()
         with self._tx(c, p["id"]) as conn:
             # Se vuelve a mirar dentro de la transacción: si ya se ejecutó, no se carga dos veces (RB-02).
+            self._tomar_turno(conn)
             estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
             if estado != "esperando_confirmacion" or carga["estado"] != "pendiente":
                 self._guardar(conn, c, m["id"], "rechazado", {"respuesta_a": str(p["id"]), "accion": "si"},
@@ -822,6 +839,7 @@ class Worker:
         d = b["deshacer"]
         tipo = TIPOS[d["tipo"]]
         with self._tx(c, p["id"]) as conn:
+            self._tomar_turno(conn)
             estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
             if estado != "esperando_confirmacion":
                 self._guardar(conn, c, m["id"], "rechazado", {"respuesta_a": str(p["id"]), "accion": "si"},
@@ -1129,6 +1147,7 @@ class Worker:
         hoy = fecha_local(self.reloj())
         salida = Salida()
         with self._tx(c, p["id"]) as conn:
+            self._tomar_turno(conn)
             estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
             pendientes = self._pendientes(b)
             if estado != "esperando_confirmacion" or not pendientes:
@@ -1393,6 +1412,13 @@ class Worker:
             with self._tx(c, c.mensaje["id"]) as conn:
                 c.contexto = contexto.armar(conn, c.usuario, c.mensaje["id"], fecha_local(c.mensaje["enviado_en"]))
         return c.contexto
+
+    @staticmethod
+    def _tomar_turno(conn) -> None:
+        """Los "Sí" de un mismo establecimiento se ejecutan de a uno; el turno se suelta al terminar la transacción. Una
+        confirmación puede tocar varios lotes: si dos personas confirman los mismos en distinto orden, cada una
+        esperaría el lote que tiene la otra y la base cortaría a una. No frena al panel ni a otros establecimientos."""
+        conn.execute("select pg_advisory_xact_lock(hashtextextended('cargas:' || app.establecimiento_id()::text, 0))")
 
     def _tx(self, c: Contexto, mensaje_id: UUID):
         return transaccion(self.pool, c.usuario, c.establecimiento, "bot", mensaje_id)

@@ -12,7 +12,8 @@ import psycopg
 from psycopg_pool import ConnectionPool
 
 
-def crear_pool(url: str, minimo: int = 1, maximo: int = 5) -> ConnectionPool:
+def crear_pool(url: str, minimo: int = 1, maximo: int = 8) -> ConnectionPool:
+    """El máximo alcanza para los hilos del worker (micampo.bot.worker.HILOS) y otro tanto para el panel y el webhook."""
     return ConnectionPool(url, min_size=minimo, max_size=maximo, open=True, kwargs={"autocommit": False})
 
 

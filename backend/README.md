@@ -18,6 +18,8 @@ API, operaciones del sistema y bot (Python, FastAPI).
 3. El sistema revisa el borrador con reglas fijas, pregunta lo que falta y pide confirmación con Sí, Corregir o Cancelar.
 4. Con el "Sí", la carga se ejecuta en una sola transacción, unida al mensaje (`mensaje_id`). Cada paso queda en `evento_bot`.
 
+**Varias personas a la vez (22/12/2026).** El worker atiende hasta 4 mensajes en paralelo (`HILOS` en `micampo/bot/worker.py`), en hilos del mismo proceso, para que nadie espere a que el bot termine con otro. Los de una misma persona siguen de a uno y en orden: lo cuida la base (RB-22). Los "Sí" de un mismo establecimiento se ejecutan de a uno (`_tomar_turno`): si no, dos personas que confirman los mismos lotes en distinto orden se trabarían entre sí. Cada hilo usa una conexión; el máximo está en `crear_pool` (8, con lugar para el panel). Tests: `tests/bot/test_varias_personas.py`.
+
 Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que el bot toma más de 30 minutos después de enviado (por ejemplo, un reintento de Meta con el servicio dormido) no se procesa ni se contesta: queda como `rechazado` con el motivo (decisión del 8/12/2026). Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 
 El bot carga, por texto o audio, lluvias, labores, cargas de gasoil y compras de insumos (`micampo/bot/cargas/`), y responde consultas de lluvias, stock, gasoil, historial, gasto y listas (`micampo/bot/consulta*.py`): el modelo elige la consulta y sus parámetros de un conjunto fijo; los números los calcula el sistema. Qué entiende, en detalle, está en `docs/guia-bot.md`.
