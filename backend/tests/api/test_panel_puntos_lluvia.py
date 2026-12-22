@@ -1,0 +1,90 @@
+"""API del panel: puntos de lluvia y mediciones por punto (docs/api-panel.md; RF-35, RNF-01, RNF-16)."""
+import uuid
+
+import pytest
+from api.test_panel_lluvias import cliente, con_cuenta, est, pool  # noqa: F401  (fixtures)
+from db.helpers import crear_establecimiento
+
+HOY = "2026-12-03"
+
+
+def crear(cliente, h, nombre):
+    r = cliente.post("/api/puntos-lluvia", json={"nombre": nombre}, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+@pytest.fixture
+def puntos(cliente, est):
+    return {n: crear(cliente, est["h_dueno"], n) for n in ("Casa", "Rivas", "Estancia", "Gustavo")}
+
+
+def cuerpo(puntos, **mm):
+    return {"fecha": HOY, "mediciones": [{"punto_id": puntos.get(n), "mm": v} for n, v in mm.items()]}
+
+
+def test_puntos_crear_listar_renombrar_y_archivar(cliente, est, puntos):
+    h = est["h_dueno"]
+    assert [p["nombre"] for p in cliente.get("/api/puntos-lluvia", headers=h).json()["puntos"]] == [
+        "Casa", "Estancia", "Gustavo", "Rivas"]
+    r = cliente.patch(f"/api/puntos-lluvia/{puntos['Rivas']}", json={"nombre": "Lo de Rivas"}, headers=h)
+    assert r.json() == {"id": puntos["Rivas"], "nombre": "Lo de Rivas", "archivado": False}
+    assert cliente.post(f"/api/puntos-lluvia/{puntos['Casa']}/archivar", headers=h).json()["archivado"] is True
+    assert len(cliente.get("/api/puntos-lluvia", headers=h).json()["puntos"]) == 3
+    assert len(cliente.get("/api/puntos-lluvia?archivados=1", headers=h).json()["puntos"]) == 4
+    assert cliente.post(f"/api/puntos-lluvia/{puntos['Casa']}/desarchivar", headers=h).json()["archivado"] is False
+
+
+def test_errores_de_los_puntos(cliente, est, puntos):
+    h = est["h_dueno"]
+    r = cliente.post("/api/puntos-lluvia", json={"nombre": "casa"}, headers=h)
+    assert (r.status_code, r.json()["campo"], r.json()["mensaje"]) == (422, "nombre", "Ya hay un punto de lluvia con ese nombre.")
+    assert cliente.post("/api/puntos-lluvia", json={"nombre": 3}, headers=h).status_code == 422
+    assert cliente.patch(f"/api/puntos-lluvia/{uuid.uuid4()}", json={"nombre": "X"}, headers=h).status_code == 404
+    assert cliente.get("/api/puntos-lluvia").status_code == 401
+
+
+def test_el_encargado_crea_y_carga_pero_no_archiva(cliente, est):
+    punto = crear(cliente, est["h_encargado"], "Molino")
+    r = cliente.post(f"/api/puntos-lluvia/{punto}/archivar", headers=est["h_encargado"])
+    assert (r.status_code, r.json()["error"]) == (403, "sin_permiso")
+
+
+def test_revisar_y_guardar_mediciones(cliente, est, puntos):
+    h, datos = est["h_dueno"], cuerpo(puntos, Casa="15", Rivas="20", Estancia="40", Gustavo="15")
+    r = cliente.post("/api/lluvias/mediciones/revisar", json=datos, headers=h).json()
+    assert (r["promedio_mm"], r["avisos"], r["mediciones"][0]) == ("22.5", [], {"punto_id": puntos["Casa"], "mm": "15.0"})
+    r = cliente.post("/api/lluvias/mediciones", json=datos, headers=h)
+    assert r.status_code == 201 and r.json()["promedio_mm"] == "22.5"
+    assert r.json()["lluvias"][0]["punto"] == {"id": puntos["Casa"], "nombre": "Casa"}
+    lista = cliente.get("/api/lluvias", headers=h).json()
+    assert (lista["total_mm"], lista["dias"], len(lista["lluvias"])) == ("22.5", [{"fecha": HOY, "mm": "22.5"}], 4)
+    r = cliente.post("/api/lluvias/mediciones/revisar", json=cuerpo(puntos, Casa="3"), headers=h).json()
+    assert r["avisos"] == ["Ojo: ese día ya hay 15 mm cargados en Casa."]
+
+
+def test_la_misma_clave_no_carga_dos_veces(cliente, est, puntos):
+    h = {**est["h_dueno"], "Idempotency-Key": str(uuid.uuid4())}
+    datos = cuerpo(puntos, Casa="15", Rivas="20")
+    primera, segunda = (cliente.post("/api/lluvias/mediciones", json=datos, headers=h) for _ in range(2))
+    assert primera.json() == segunda.json()
+    assert len(cliente.get("/api/lluvias", headers=h).json()["lluvias"]) == 2
+
+
+@pytest.mark.parametrize("mediciones, campo", [
+    ([], "mediciones"), ("x", "mediciones"), ([3], "mediciones"), ([{"punto_id": None}], "mediciones.0.mm"),
+    ([{"punto_id": None, "mm": 5}], "mediciones.0.mm"), ([{"punto_id": "x", "mm": "5"}], "mediciones.0.punto_id"),
+    ([{"punto_id": None, "mm": "5"}, {"punto_id": str(uuid.uuid4()), "mm": "5"}], "mediciones.1.punto_id"),
+    ([{"punto_id": None, "mm": "1001"}], "mediciones.0.mm")])
+def test_mediciones_que_no_valen(cliente, est, mediciones, campo):
+    r = cliente.post("/api/lluvias/mediciones", json={"fecha": HOY, "mediciones": mediciones}, headers=est["h_dueno"])
+    assert (r.status_code, r.json()["campo"]) == (422, campo)
+    assert cliente.get("/api/lluvias", headers=est["h_dueno"]).json()["lluvias"] == []
+
+
+def test_no_se_ven_ni_se_usan_los_puntos_de_otro_establecimiento(cliente, admin, est, puntos):
+    otro = crear_establecimiento(admin, "Puntos API vecino")
+    h = con_cuenta(admin, otro["dueno"])
+    assert cliente.get("/api/puntos-lluvia?archivados=1", headers=h).json() == {"puntos": []}
+    assert cliente.patch(f"/api/puntos-lluvia/{puntos['Casa']}", json={"nombre": "X"}, headers=h).status_code == 404
+    assert cliente.post("/api/lluvias/mediciones", json=cuerpo(puntos, Casa="5"), headers=h).status_code == 422
