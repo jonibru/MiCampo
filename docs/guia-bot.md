@@ -104,7 +104,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - Charla o preguntas generales (el pronóstico, consejos): no conversa (RB-27).
 - Corregir cargas de otra persona, hechas en el panel o de hace más de 7 días: desde el panel.
 - Mensajes que llegan más de 30 minutos después de mandados (por ejemplo, sin señal): los descarta sin responder.
-- Límite: 50 mensajes por persona por día.
+- Límite: 150 mensajes por persona por día.
 - Audios de más de 3 minutos (o de más de 25 MB): los guarda pero no los transcribe, y pide que se manden en partes o por escrito.
 
 ## Cómo probar
