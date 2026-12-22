@@ -28,7 +28,7 @@
   queda y, con el "Sí", anula la anterior y carga la corregida en la misma transacción (RF-13). Si no se sabe cuál,
   se pregunta con la lista.
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
-  (app.controlar_mensaje). Con el bot apagado o pasados los 50 mensajes del día, no se llama al modelo y se avisa
+  (app.controlar_mensaje). Con el bot apagado o pasados los 150 mensajes del día, no se llama al modelo y se avisa
   una sola vez.
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
@@ -88,7 +88,7 @@ PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino de
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
 # WhatsApp al recibirlo (un mensaje escrito sin señal llega con la hora en que vuelve la conexión).
 EDAD_MAXIMA = timedelta(minutes=30)
-LIMITE_DIARIO = 50      # mensajes por persona por día de Argentina (RB-12)
+LIMITE_DIARIO = 150     # mensajes por persona por día de Argentina (RB-12)
 # Un audio más largo no se transcribe: se guarda (RB-03) y se pide en partes (decisión del equipo, 14/12/2026).
 # Si se cambia, cambiar también textos.AUDIO_LARGO.
 DURACION_MAXIMA_AUDIO = 180     # segundos

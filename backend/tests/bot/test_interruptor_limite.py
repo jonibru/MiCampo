@@ -145,22 +145,22 @@ def test_solo_un_administrador_maneja_el_interruptor_desde_el_backend(app, admin
 
 # Límite diario -------------------------------------------------------------------------------------------------
 
-def test_el_mensaje_51_recibe_el_aviso_sin_modelo_y_los_siguientes_quedan_rechazados(worker, canal, modelo, admin,
+def test_el_mensaje_pasado_el_limite_recibe_el_aviso_sin_modelo_y_los_siguientes_quedan_rechazados(worker, canal, modelo, admin,
                                                                                       enviar, est):
     tel = est["tel_dueno"]
     for i in range(LIMITE_DIARIO):
         enviar(tel, f"hola {i}")
-    assert worker.procesar_todo() == LIMITE_DIARIO
-    assert len(canal.textos(tel)) == LIMITE_DIARIO               # los 50 se procesaron (fuera de tema)
+    assert worker.procesar_todo(maximo=LIMITE_DIARIO) == LIMITE_DIARIO
+    assert len(canal.textos(tel)) == LIMITE_DIARIO               # los del límite se procesaron (fuera de tema)
     llamadas = len(modelo.llamadas)
 
-    m51 = enviar(tel, "ayer llovieron 23 mm")
-    m52 = enviar(tel, "hoy cayeron 10 mm")
+    m_extra = enviar(tel, "ayer llovieron 23 mm")
+    m_otro = enviar(tel, "hoy cayeron 10 mm")
     worker.procesar_todo()
     assert len(modelo.llamadas) == llamadas                      # no se llamó al modelo
     assert canal.textos(tel)[LIMITE_DIARIO:] == [AVISO_LIMITE]   # un solo aviso
-    assert mensaje(admin, m51) == ("rechazado", "limite", True, "ayer llovieron 23 mm", "límite diario de mensajes")
-    assert mensaje(admin, m52)[:3] == ("rechazado", "limite", False)
+    assert mensaje(admin, m_extra) == ("rechazado", "limite", True, "ayer llovieron 23 mm", "límite diario de mensajes")
+    assert mensaje(admin, m_otro)[:3] == ("rechazado", "limite", False)
 
 
 def test_el_contador_se_reinicia_a_la_medianoche_de_argentina(worker, canal, modelo, admin, enviar, est, reloj):

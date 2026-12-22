@@ -35,7 +35,7 @@ El bot carga, por texto o audio, lluvias, labores, cargas de gasoil y compras de
 Antes de procesar cada mensaje, la base decide si sigue (`app.controlar_mensaje`):
 
 - **Bot apagado:** el mensaje queda guardado como rechazado (`frenado_por = 'pausa'`), sin modelo y sin cargar nada. Cada teléfono recibe el aviso de pausa una sola vez por apagada.
-- **Límite:** 50 mensajes por persona por día de Argentina (por la hora de envío, en todos sus establecimientos). El 51 recibe "llegaste al límite de hoy", sin modelo; los siguientes quedan rechazados sin respuesta. Los mensajes frenados por la pausa no cuentan.
+- **Límite:** 150 mensajes por persona por día de Argentina (por la hora de envío, en todos sus establecimientos). El 151 recibe "llegaste al límite de hoy", sin modelo; los siguientes quedan rechazados sin respuesta. Los mensajes frenados por la pausa no cuentan.
 
 Para apagarlo o prenderlo sin desplegar, el administrador corre en el editor SQL de Supabase (cada cambio queda como una fila nueva de `interruptor_bot`, auditada):
 
