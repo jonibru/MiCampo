@@ -141,7 +141,7 @@ describe("datos entre sesiones (RB-18)", () => {
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
     await screen.findByRole("heading", { name: "Lluvias" });
-    expect(screen.getByLabelText("Milímetros")).toHaveValue("");
+    expect(await screen.findByLabelText("Milímetros")).toHaveValue("");
     expect(screen.queryByText(/Listo:/)).not.toBeInTheDocument();
   });
 

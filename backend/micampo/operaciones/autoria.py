@@ -61,7 +61,7 @@ def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str
                                       d.campo_nombre, d.creado_por_nombre, d.origen, d.creado_en))
     if lotes is None and not buscado:
         if "lluvia" in tipos:
-            salida += [Autoria("lluvia", x.id, x.fecha, f"Lluvia de {x.mm.normalize():f} mm", None, None, None,
+            salida += [Autoria("lluvia", x.id, x.fecha, f"Lluvia de {x.mm.normalize():f} mm" + (f" en {x.punto}" if x.punto else ""), None, None, None,
                                x.creado_por_nombre, x.origen, x.creado_en) for x in listar_lluvias(conn, desde, hasta)]
         if "gasoil" in tipos:
             salida += [Autoria("gasoil", x.id, x.fecha, f"Gasoil, {x.litros.normalize():f} litros", None, None, None,

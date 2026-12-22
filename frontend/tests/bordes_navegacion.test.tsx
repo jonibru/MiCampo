@@ -127,7 +127,7 @@ describe("permisos (RB-18)", () => {
     abrir("encargado", "/mas");
     await screen.findByText("Pedro Gómez");
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion")).map((l) => l.getAttribute("href"));
-    expect(opciones).toEqual(["/productos", "/compras", "/valores", "/campos"]);
+    expect(opciones).toEqual(["/productos", "/compras", "/valores", "/campos", "/puntos-lluvia"]);
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
   });
 

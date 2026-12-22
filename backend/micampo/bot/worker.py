@@ -83,6 +83,7 @@ from micampo.operaciones import ErrorValidacion, SinPermiso
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
+EN_VARIOS = ("labor", "lluvia")     # una carga dicha para varios lotes o puntos de lluvia, que se separa
 PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
@@ -886,10 +887,10 @@ class Worker:
         """Pasa la carga i, si es de varios lotes, a una por lote (pedido del 21/12/2026). Si corrige una ya hecha, la
         primera la reemplaza y las otras son nuevas."""
         carga = b["cargas"][i]
-        separadas = TIPOS["labor"].separar(carga["datos"]) if carga["tipo"] == "labor" else None
+        separadas = TIPOS[carga["tipo"]].separar(carga["datos"]) if carga["tipo"] in EN_VARIOS else None
         if not separadas:
             return False
-        b["cargas"][i:i + 1] = [{**(carga if n == 0 else {"tipo": "labor", "estado": "pendiente"}), "datos": datos}
+        b["cargas"][i:i + 1] = [{**(carga if n == 0 else {"tipo": carga["tipo"], "estado": "pendiente"}), "datos": datos}
                                 for n, datos in enumerate(separadas)]
         return True
 
@@ -979,7 +980,7 @@ class Worker:
             bloque = [k for k in pendientes if varios and b["cargas"][k]["datos"].get("varios") == varios]
             if len(bloque) < 2 or i != bloque[0] or any(b["cargas"][k].get("reemplaza") for k in bloque):
                 continue
-            texto = TIPOS["labor"].confirmacion_varios([(k + 1, b["cargas"][k]["datos"], revisiones[k])
+            texto = TIPOS[b["cargas"][i]["tipo"]].confirmacion_varios([(k + 1, b["cargas"][k]["datos"], revisiones[k])
                                                         for k in bloque])
             if texto:
                 juntas.update({k: "" for k in bloque})
@@ -1097,7 +1098,7 @@ class Worker:
             if extraido is None:
                 extraido, uso = self.modelo.extraer(carga["tipo"], texto, carga["datos"], contexto=self._contexto(c))
                 c.uso = c.uso.sumar(uso)
-                if varios and not TIPOS["labor"].de_un_lote(extraido):
+                if varios and not tipo.de_un_lote(extraido):
                     leidos[varios] = extraido
                 elif sin_decir_cual:
                     b["espera"] = "correccion"
@@ -1353,6 +1354,9 @@ class Worker:
             " union all "
             " select 2, l.nombre, null, '' from lote l join campo c on c.id = l.campo_id "
             " where l.establecimiento_id = app.establecimiento_id() and not c.archivado "
+            " union all "
+            " select 2, nombre, null, '' from punto_lluvia "
+            " where establecimiento_id = app.establecimiento_id() and not archivado "
             " union all "
             " select 3, nombre, creado_en, '' from producto where establecimiento_id = app.establecimiento_id() and activo "
             " union all "

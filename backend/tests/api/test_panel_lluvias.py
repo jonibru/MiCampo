@@ -190,7 +190,7 @@ def test_cargar_y_listar(cliente, est):
 
 def test_lista_vacia(cliente, est):
     r = cliente.get("/api/lluvias?desde=2026-12-01&hasta=2026-12-01", headers=est["h_dueno"]).json()
-    assert r == {"desde": "2026-12-01", "hasta": "2026-12-01", "total_mm": "0.0", "lluvias": []}
+    assert r == {"desde": "2026-12-01", "hasta": "2026-12-01", "total_mm": "0.0", "dias": [], "lluvias": []}
 
 
 @pytest.mark.parametrize("consulta, campo", [

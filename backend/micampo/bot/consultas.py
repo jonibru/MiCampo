@@ -31,7 +31,8 @@ from micampo.bot.textos import normalizar
 from micampo.fechas import MESES
 from micampo.operaciones.combustible import listar_combustible
 from micampo.operaciones.comun import ve_costos
-from micampo.operaciones.lluvias import resumen_lluvia
+from micampo.operaciones.lluvias import por_punto, resumen_lluvia
+from micampo.operaciones.puntos_lluvia import buscar_punto, es_general, listar_puntos
 from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_productos, listar_repuestos
 
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
@@ -281,15 +282,29 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
     periodo = resolver_periodo(eleccion, referencia)
     if periodo is None:
         return NO_ENTENDI_PERIODO, {"consulta": "lluvia", "periodo": None}
-    r = resumen_lluvia(conn, periodo.desde, periodo.hasta)
+    punto, dicho = None, eleccion.get("punto")
+    if dicho and not es_general(dicho):
+        punto = buscar_punto(conn, dicho)
+        if punto is None:
+            hay = ", ".join(p.nombre for p in listar_puntos(conn))
+            return (f"No tengo un punto de lluvia «{dicho}». " + (f"Los que hay: {hay}." if hay else "Todavía no hay ninguno."),
+                    {"consulta": "lluvia", "punto": dicho, "resultado": "sin_punto"})
+    en = f" en {punto.nombre}" if punto else ""
+    r = resumen_lluvia(conn, periodo.desde, periodo.hasta, punto.id if punto else None)
     rango = (f"del {_fmt(periodo.desde)} al {_fmt(periodo.hasta)}" if periodo.desde != periodo.hasta
              else f"el {_fmt(periodo.desde)}")
     detalle = {"consulta": "lluvia", "desde": periodo.desde.isoformat(), "hasta": periodo.hasta.isoformat(),
                "total_mm": str(r.total_mm), "dias": len(r.dias)}
     if not r.dias:
-        return f"No hay lluvias cargadas {periodo.nombre} ({rango}).", detalle
+        return f"No hay lluvias cargadas{en} {periodo.nombre} ({rango}).", detalle
+    puntos = [] if punto else por_punto(conn, periodo.desde, periodo.hasta)
+    media = " de promedio" if len(puntos) > 1 else ""
+    if punto:
+        detalle["punto"] = str(punto.id)
     dias = "1 día" if len(r.dias) == 1 else f"{len(r.dias)} días"
-    texto = f"{periodo.nombre[0].upper()}{periodo.nombre[1:]} ({rango}) llovieron {_mm(r.total_mm)} mm en {dias}"
+    texto = f"{periodo.nombre[0].upper()}{periodo.nombre[1:]} ({rango}) llovieron {_mm(r.total_mm)} mm{en}{media} en {dias}"
+    if len(r.dias) == 1 and media:
+        return texto + ":" + "".join(f"\n- {nombre}: {_mm(mm)} mm" for _, nombre, mm in puntos), detalle
     if 1 < len(r.dias) <= MAX_DIAS_DETALLE:
         return texto + ":" + "".join(f"\n- {_fmt(f)}: {_mm(mm)} mm" for f, mm in r.dias), detalle
     return texto + ".", detalle

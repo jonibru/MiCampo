@@ -4,7 +4,7 @@ Para que el modelo interprete más del mensaje y no dependa de frases fijas, rec
 - la fecha y la campaña actual;
 - los campos y lotes del establecimiento, con el cultivo y el estado del ciclo de cada lote (así entiende «el lote
   del molino de la casa» como el Lote molino del Campo Casa);
-- los cultivos;
+- los puntos donde se mide la lluvia y los cultivos;
 - los últimos mensajes de la persona (de la última media hora) con lo que respondió el bot, para entender un mensaje
   que sigue a otro («el lote molino del campo casa» después de «no encontré ese lote»).
 
@@ -21,10 +21,12 @@ import psycopg
 from micampo.fechas import formatear_fecha
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.gastos import campana_actual
+from micampo.operaciones.puntos_lluvia import listar_puntos
 
 MAX_MENSAJES = 6           # mensajes anteriores de la charla
 MINUTOS = 30               # lo que tiene más de media hora ya no es la misma charla (como el vencimiento, RB-22)
 MAX_LOTES = 80
+MAX_PUNTOS = 40
 MAX_TEXTO = 500            # de cada mensaje y de cada respuesta
 
 
@@ -72,6 +74,9 @@ def armar(conn: psycopg.Connection, usuario: UUID, mensaje_id: UUID, referencia:
     lineas = [f"Hoy es {formatear_fecha(referencia)}. Campaña actual: {anio}/{(anio + 1) % 100:02d}.",
               "Campos del establecimiento y sus lotes (entre paréntesis, el cultivo o el estado del ciclo):"]
     lineas += _lugares(conn) or ["- (no hay campos cargados)"]
+    puntos = [p.nombre for p in listar_puntos(conn)[:MAX_PUNTOS]]
+    if puntos:
+        lineas.append("Puntos de lluvia: " + ", ".join(puntos) + ".")
     cultivos = [f[0] for f in conn.execute("select nombre from cultivo order by nombre").fetchall()]
     if cultivos:
         lineas.append("Cultivos: " + ", ".join(cultivos) + ".")

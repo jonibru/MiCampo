@@ -1,0 +1,16 @@
+nombre = "Una lluvia en todo el campo no crea un punto"
+origen = "Pedido del 22/12/2026 (puntos de lluvia)"
+causa = "alcance"
+
+[[turnos]]
+persona = "Ayer llovieron 20 milímetros en todo el campo"
+contiene = ["20 mm", "2/12/2026"]
+no_contiene = ["punto", "promedio"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la lluvia"]
+
+[resultado]
+cargadas = { lluvia = 1 }
+productos_creados = []
