@@ -65,7 +65,7 @@ time nc -z -w 5 aws-0-sa-east-1.pooler.supabase.com 5432
 6. Puerto: `8000`, HTTP, **público**.
 7. Recursos: plan `nf-compute-20` (0,2 vCPU y 512 MB) y **1 instancia**.
 8. Chequeos (Health checks), los dos HTTP, puerto 8000 y ruta `/salud`:
-   - **Startup:** cada 5 s, con 24 intentos (el arranque tarda unos 20 s).
+   - **Startup:** cada 10 s (Northflank no permite menos), con 12 intentos (el arranque tarda unos 20 s).
    - **Readiness:** cada 30 s, con 5 s de espera. No poner Liveness.
 9. Crear, y esperar a que el armado termine y la instancia quede corriendo.
 
