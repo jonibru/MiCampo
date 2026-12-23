@@ -39,7 +39,7 @@ describe("Ver las labores", () => {
 
 describe("alertas de Inicio, filtradas", () => {
   async function alerta(usuario: ReturnType<typeof abrir>["usuario"], nombre: RegExp) {
-    await usuario.click(await screen.findByRole("button", { name: "Para revisar" }));
+    await usuario.click(await screen.findByRole("button", { name: /^Para revisar \(\d+\)$/ }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("link", { name: nombre }));
   }
 

@@ -45,6 +45,7 @@ export function Lluvias() {
   return (
     <>
       <Encabezado titulo="Lluvias" volver={volver} />
+      <div className="dos-columnas">
       <section className="hoja">
         {/* Hasta saber si hay puntos no se muestra ninguno: cambiar de formulario borraría lo escrito. Si no se pueden
             leer, queda la carga de siempre. */}
@@ -58,6 +59,7 @@ export function Lluvias() {
         )}
       </section>
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
+      </div>
     </>
   );
 }
