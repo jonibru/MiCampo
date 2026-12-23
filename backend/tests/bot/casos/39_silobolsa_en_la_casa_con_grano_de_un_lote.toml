@@ -1,0 +1,15 @@
+nombre = "El lote de la cosecha es de dónde salió el grano, no dónde está la bolsa"
+origen = "Prueba del 23/12/2026 con Claude: la silobolsa quedaba en el lote en vez de la casa"
+causa = "clasificador"
+
+[[turnos]]
+persona = "Cosechamos el lote 3 de Sánchez y armamos una silobolsa de 150 toneladas de girasol en la casa"
+contiene = ["150 t de girasol en la casa", "Grano del lote: Lote 3"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la silobolsa"]
+
+[resultado]
+cargadas = { silobolsa = 1 }
+productos_creados = []

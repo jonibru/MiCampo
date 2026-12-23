@@ -43,7 +43,8 @@ Devolvé:
   que agrega datos a la misma carga (las hectáreas, la dosis, el precio) va en el mismo fragmento, no en otra
   carga. Dos lluvias de distinto día son dos cargas. Lo que llovió el mismo día en
   varios lugares ("en la casa llovió 15, en Rivas 20 y en la estancia 40") es una sola, con todos los lugares en el fragmento.
-  Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
+  Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir (la
+  única excepción es la silobolsa que se llenó con una cosecha del mismo mensaje: ver silobolsa).
   Lo que confirma o da una instrucción sobre una carga de la que ya se habló no es una carga: en "sí, cargalo y
   agregá la cosecha de girasol" hay una sola, la cosecha.
   Si no es "carga", la lista va vacía.
@@ -64,9 +65,12 @@ Tipos de carga:
 - combustible: compra o descarga de gasoil ("trajeron 5000 litros de gasoil"). No es una compra de productos.
 - silobolsa: grano guardado en una silobolsa ("armamos una silobolsa en el lote 5 con 120 toneladas de girasol",
   "llenamos otra bolsa de sorgo en la casa", "embolsamos 200 toneladas de soja"). Varias iguales ("dos silobolsas de 120
-  toneladas") son una sola carga; si dice algo distinto de cada una, es una carga por silobolsa. No es una cosecha: "cosechamos el
-  lote 5 y armamos una silobolsa de 120 toneladas" son dos, una cosecha y una silobolsa, y si el grano o el lote se dijo una sola
-  vez va en los dos fragmentos. Sacar o vender grano de una silobolsa no es armarla: es envio o venta. Las bolsas de semilla o de
+  toneladas") son una sola carga; si dice algo distinto de cada una, es una carga por silobolsa. No es una cosecha, y si el
+  mensaje cuenta las dos cosas son dos cargas. En ese caso, al fragmento de la silobolsa se le suma, en una frase aparte, qué
+  grano es y de qué lote: "cosechamos el girasol del lote 5 y armamos una silobolsa en la casa con 120 toneladas" es una cosecha
+  ("cosechamos el girasol del lote 5") y una silobolsa ("armamos una silobolsa en la casa con 120 toneladas. El grano es girasol
+  del lote 5"). Si la bolsa quedó "ahí", "ahí mismo" o "en el lote", cambialo por el lote que se cosechó: "cosechamos soja
+  en el lote 5 y dejamos dos silobolsas ahí mismo" da "dejamos dos silobolsas en el lote 5. El grano es soja del lote 5". Sacar o vender grano de una silobolsa no es armarla: es envio o venta. Las bolsas de semilla o de
   fertilizante que se compran son compra.
 - cosecha: la cosecha o trilla de un lote, aunque no diga los kilos ("cosechamos el girasol", "agregá la cosecha de
   girasol en 30 hectáreas"). Nunca es labor ni otra_carga. Si el mensaje cuenta otra carga y además da un dato de la
@@ -365,27 +369,27 @@ rioplatense ("armamos la silobolsa 3 en el lote 5 con 120 toneladas de girasol")
 - grano: el grano ("girasol", "soja"), sin la variedad.
 - variedad: la variedad o el híbrido, si se dice ("DK 72-10", "alto oleico").
 - cantidad y unidad: cuánto grano tiene, tal como se dijo, sin convertir: t (toneladas), kg (kilos) o qq (quintales). Si no
-  dice la unidad, unidad se omite.
+  dice la unidad, unidad va en null.
 - cuantas: solo si son varias bolsas iguales ("dos silobolsas de 120 toneladas" es 2).
 - cantidad_es_total: true solo si son varias bolsas y la cantidad es la de todas juntas ("200 toneladas en dos
-  silobolsas"). Si es la de cada una, se omite.
+  silobolsas"). Si es la de cada una, false.
 - humedad: el porcentaje de humedad del grano ("humedad 10 y medio" es 10.5).
 - lote_origen: el lote del que salió el grano, solo si se dice aparte del lugar donde está la bolsa ("en la casa, con girasol del
-  lote 5" es "lote 5"; "cosechamos el lote 5 y lo embolsamos en la casa", también).
+  lote 5" es "lote 5"; "el grano es girasol del lote 5", también).
 - campo_origen: el campo de ese lote, si lo nombra.
-- sin_lote_origen: true si dice que el grano es de varios lotes o que no se sabe de cuál es. En ese caso lote_origen se omite.""" + _FECHA + """
-Los números van como número: "ciento veinte" es 120, "ciento veinte mil" es 120000, "12,5" es 12.5. Lo que no se dice se
-omite (fecha_dicha va en null): no inventes datos ni completes con valores típicos.
-Si además te llega el borrador actual, el mensaje es una corrección de ese borrador: devolvé solo los campos que la
-persona cambia y omití todos los demás. "Está en la casa" cambia el lugar; "el grano es del lote 4", el lote_origen.""",
-    _objeto({"nombre": {"type": "string"}, "en_la_casa": {"type": "boolean"}, "lote": {"type": "string"},
-             "campo": {"type": "string"}, "grano": {"type": "string"}, "variedad": {"type": "string"},
-             "cantidad": {"type": "number"}, "unidad": {"type": "string", "enum": ["t", "kg", "qq"]},
-             "cuantas": {"type": "integer"}, "cantidad_es_total": {"type": "boolean"}, "humedad": {"type": "number"},
-             "lote_origen": {"type": "string"}, "campo_origen": {"type": "string"},
-             "sin_lote_origen": {"type": "boolean"}, "fecha_dicha": _TEXTO},
-            opcionales=("nombre", "en_la_casa", "lote", "campo", "grano", "variedad", "cantidad", "unidad", "cuantas",
-                        "cantidad_es_total", "humedad", "lote_origen", "campo_origen", "sin_lote_origen")),
+- sin_lote_origen: true si dice que el grano es de varios lotes o que no se sabe de cuál es. En ese caso, sin lote_origen.""" + _FECHA + """
+Los números van como número: "ciento veinte" es 120, "ciento veinte mil" es 120000, "12,5" es 12.5. Lo que no se dice va en
+null, y los que son sí o no, en false. No inventes datos ni completes con valores típicos.
+Si además te llega el borrador actual, el mensaje es una corrección de ese borrador: devolvé solo lo que la persona cambia, y
+todo lo demás como si no se hubiera dicho. "Está en la casa" cambia el lugar; "el grano es del lote 4", el lote_origen.""",
+    # Ninguno opcional: así el modelo contesta todos (los opcionales a veces los salteaba aunque se dijeran), y con 12
+    # opcionales en un mismo objeto la API rechaza el pedido ("Schema is too complex", 23/12/2026).
+    _objeto({"nombre": _TEXTO, "en_la_casa": {"type": "boolean"}, "lote": _TEXTO, "campo": _TEXTO, "grano": _TEXTO,
+             "variedad": _TEXTO, "cantidad": _NUMERO,
+             "unidad": {"anyOf": [{"type": "string", "enum": ["t", "kg", "qq"]}, {"type": "null"}]},
+             "cuantas": {"type": ["integer", "null"]}, "cantidad_es_total": {"type": "boolean"}, "humedad": _NUMERO,
+             "lote_origen": _TEXTO, "campo_origen": _TEXTO, "sin_lote_origen": {"type": "boolean"},
+             "fecha_dicha": _TEXTO}),
 )
 
 _ITEM_COMPRA = _objeto({
