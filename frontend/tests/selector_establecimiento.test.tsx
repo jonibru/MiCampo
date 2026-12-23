@@ -32,6 +32,12 @@ describe("Selector de establecimiento", () => {
     expect(lista.getByText(/por audio va al que elijas/)).toBeInTheDocument();
   });
 
+  it("la lista va fuera del título de Inicio: si no, hereda su letra ancha y las opciones se ven estiradas", async () => {
+    const { usuario } = abrir("varios", "/inicio");
+    await usuario.click(await screen.findByRole("button", { name: "Cambiar de establecimiento" }));
+    expect(screen.getByRole("dialog", { name: "Establecimiento" }).closest("h1")).toBeNull();
+  });
+
   it("al elegir otro, Inicio pasa a ese y con el rol de ese (encargado: sin costos)", async () => {
     const { usuario, consultas } = abrir("varios", "/inicio");
     await usuario.click(await screen.findByRole("button", { name: "Cambiar de establecimiento" }));
