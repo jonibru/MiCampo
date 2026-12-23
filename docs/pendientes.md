@@ -8,6 +8,18 @@ Solo lo que falta. Al terminar algo se borra de acá (el detalle de lo hecho que
 
 ## Para hacer
 
+### Mejoras de diciembre (calculadora de margen, orden de trabajo, granos)
+
+Diseño, decisiones y orden en `docs/mejoras-diciembre/diseno.md`. Una sesión por punto.
+
+- [ ] A. Cargar silobolsa (panel y WhatsApp): en el PR #120
+- [ ] B. Orden de trabajo para el plaguero, con PDF
+- [ ] 1. Precio usado en cada labor
+- [ ] 2. Calculadora de margen (incluye alquiler, rinde de empate y precio del grano)
+- [ ] 3. Resto de granos: sacar kilos, entregas y plata en granos
+- [ ] 4. Campaña que viene
+- [ ] Dato que falta: 9 tarifas de labores.
+
 ### Para que funcione "Crear cuenta" (quedó para después, 20/12)
 
 El código ya está publicado y la migración aplicada; hasta hacer esto, el botón no puede crear cuentas.
@@ -79,6 +91,7 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 
 - Piloto 2 (enero): cosecha, envíos, stock de granos, ventas, rinde y márgenes.
 - Calculadora de margen proyectado por lote (piloto 2).
+- Ranking de lotes (idea del 22/12): margen y rinde de varias campañas, para ver cuáles rinden y cuáles conviene dejar de alquilar. Necesita la cosecha del piloto 2 y el alquiler.
 - Desmonte en el panel y en el bot (sacado el 21/12). La base, las operaciones y la API siguen; las pantallas están en el historial de git (`CargarDesmonte.tsx` y `Desmontes.tsx`).
 - Dominio propio (por ejemplo, el panel en `panel.micampo.com.ar`) y página web.
 - Foto de perfil del establecimiento.

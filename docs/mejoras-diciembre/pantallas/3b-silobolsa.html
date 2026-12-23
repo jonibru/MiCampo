@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Silobolsa 1</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0;font-family:Archivo,sans-serif;color:#14301e}
+a{color:#1f6b38}a:hover{color:#14301e}
+button{font:inherit;color:inherit}
+.card{background:#fff;border-radius:22px;padding:18px 16px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-size:18px;font-weight:700}
+.row{display:flex;justify-content:space-between;gap:12px;font-size:15px;line-height:1.4}
+.row strong{text-align:right}
+.nav{margin-top:auto;background:#f7faf7;border-radius:22px 22px 0 0;display:grid;grid-template-columns:repeat(5,1fr);padding:10px 6px 14px;font-size:13px;text-align:center}
+.nav a{min-height:44px;display:grid;place-items:center;text-decoration:none;color:#14301e;font-weight:500;border-radius:14px}
+.nav a.on{background:#fbe9ae;font-weight:700}
+</style>
+</helmet>
+<div style="width: 390px; height: 1012px; box-sizing: border-box; background: linear-gradient(165deg,#1f5c33,#3f8250); display: flex; flex-direction: column; overflow: hidden">
+<header style="padding: 18px 20px 16px; color: #fff"><a href="Granos.dc.html" style="color: #fff; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; min-height: 44px">Volver a Granos</a><h1 style="margin: 0; font-size: 29px; font-weight: 800">Silobolsa 1</h1><p style="margin: 4px 0 0; font-size: 15px">Girasol · En el Lote 5</p></header>
+<div style="padding: 0 12px 20px; display: flex; flex-direction: column; gap: 14px">
+<section class="card">
+<svg viewBox="0 0 326 74" width="100%" role="img" aria-label="Queda el 75% de la bolsa"><rect x="0" y="66" width="326" height="8" rx="4" fill="#b98f56"></rect><path d="M4 66C4 28 20 10 48 10H278C306 10 322 28 322 66Z" fill="#e3e9e5"></path><path d="M4 66C4 28 20 10 48 10H243V66Z" fill="#efcd5b"></path><path d="M30 24C36 19 42 18 50 18H235" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".7"></path></svg>
+<div><div style="font-size: 32px; font-weight: 800; line-height: 1.1">90.000 kg</div><div style="font-size: 15px; color: #3c5545">quedan de 120.000 kg</div></div>
+</section>
+<section class="card">
+<h2>Datos</h2>
+<div class="row"><span>Cosechado</span><strong>12/12/2026</strong></div>
+<div class="row"><span>Lote de origen</span><strong>Lote 5</strong></div>
+<div class="row"><span>Humedad promedio</span><strong>10,5%</strong></div>
+</section>
+<section class="card">
+<h2>Cuánta plata hay</h2>
+<div class="row"><span>Valor a US$ 300 neto por tn</span><strong>US$ 27.000</strong></div>
+<div class="row"><span>Lo que costó producirlo</span><strong>US$ 15.000</strong></div>
+<div class="row" style="border-top: 1px solid #d5e0d8; padding-top: 12px; font-size: 17px; font-weight: 700"><span>Ganancia estimada</span><strong style="color: #1a5c30">US$ 12.000</strong></div>
+</section>
+<section class="card">
+<h2>Movimientos</h2>
+<div class="row"><span>19/12 · A Unión Agrícola<br><span style="font-size: 14px; color: #3c5545">Precio a fijar</span></span><strong>−30.000 kg</strong></div>
+<div class="row" style="border-top: 1px solid #d5e0d8; padding-top: 12px"><span>12/12 · Cosecha<br><span style="font-size: 14px; color: #3c5545">Se armó la bolsa</span></span><strong>+120.000 kg</strong></div>
+</section>
+<button style="min-height: 54px; border: 2px solid #14301e; border-radius: 27px; background: #efcd5b; font-weight: 700; font-size: 17px">Sacar kilos</button>
+</div>
+<nav class="nav" aria-label="Secciones"><a href="#">Inicio</a><a href="#">Lotes</a><a class="on" href="Granos.dc.html">Granos</a><a href="Main.dc.html">Números</a><a href="#">Más</a></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1012}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

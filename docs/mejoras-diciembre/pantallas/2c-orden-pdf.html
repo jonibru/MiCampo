@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Orden de trabajo en PDF</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0;font-family:Archivo,sans-serif;color:#14301e}
+a{color:#1f6b38}a:hover{color:#14301e}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:18px}
+.t th,.t td{padding:15px 12px;border-bottom:1px solid #b9c9be;text-align:right}
+.t th:first-child{text-align:left}
+.t thead th{background:#1f5c33;color:#fff;font-size:16px;line-height:1.25;vertical-align:bottom}
+dl{margin:0;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+dt{font-size:16px;color:#3c5545}dd{margin:2px 0 0;font-size:20px;font-weight:700}
+</style>
+</helmet>
+<div style="width: 794px; height: 1123px; box-sizing: border-box; background: #fff; padding: 56px; display: flex; flex-direction: column; gap: 30px">
+<header style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 4px solid #1f5c33; padding-bottom: 18px"><div><h1 style="margin: 0; font-size: 38px; font-weight: 800; line-height: 1.1">Orden de pulverización</h1><p style="margin: 6px 0 0; font-size: 18px">Viento Norte</p></div><p style="margin: 0; font-size: 18px; text-align: right"><strong>Orden 001</strong><br>22/12/2026</p></header>
+<dl><div><dt>Campo</dt><dd>Belgrano</dd></div><div><dt>Lote</dt><dd>Las 80</dd></div><div><dt>Superficie</dt><dd>80 ha</dd></div><div><dt>Equipo</dt><dd>Mosquito propio</dd></div><div><dt>Tanque</dt><dd>3.000 l</dd></div><div><dt>Caldo</dt><dd>100 l/ha</dd></div></dl>
+<div style="background: #fbf0c8; border-radius: 14px; padding: 18px 22px; font-size: 25px; font-weight: 800">2 tachadas de 30 ha y 1 de 20 ha</div>
+<table class="t">
+<thead><tr><th scope="col" style="width: 32%">Producto</th><th scope="col" style="width: 15%">Dosis por ha</th><th scope="col" style="width: 19%">Tachadas 1 y 2 (cada una)</th><th scope="col" style="width: 17%">Tachada 3</th><th scope="col" style="width: 17%">Total</th></tr></thead>
+<tbody>
+<tr><th scope="row">Glifosato 66%</th><td>2,5 l</td><td><strong>75 l</strong></td><td><strong>50 l</strong></td><td>200 l</td></tr>
+<tr><th scope="row">Sulfentrazone 50%</th><td>1 l</td><td><strong>30 l</strong></td><td><strong>20 l</strong></td><td>80 l</td></tr>
+<tr><th scope="row">Aceite metilado</th><td>1 l</td><td><strong>30 l</strong></td><td><strong>20 l</strong></td><td>80 l</td></tr>
+<tr><th scope="row">Agua</th><td>95,5 l</td><td><strong>2.865 l</strong></td><td><strong>1.910 l</strong></td><td>7.640 l</td></tr>
+</tbody>
+</table>
+<section><h2 style="margin: 0 0 8px; font-size: 20px">Observaciones</h2><div style="border-bottom: 1px solid #7f9687; height: 34px"></div><div style="border-bottom: 1px solid #7f9687; height: 38px"></div></section>
+<footer style="margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; font-size: 16px"><div style="border-top: 2px solid #14301e; padding-top: 8px">Fecha y hora de aplicación</div><div style="border-top: 2px solid #14301e; padding-top: 8px">Viento y temperatura</div><div style="border-top: 2px solid #14301e; padding-top: 8px">Firma del aplicador</div></footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":794,"height":1123}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>
