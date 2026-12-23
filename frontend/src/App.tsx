@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useOrigen } from "./ui/volver";
 import { GuardiaSalida } from "./ui/GuardiaSalida";
+import { PantallaConError } from "./ui/PantallaConError";
 import { ErrorApi } from "./api/cliente";
 import { falloSinDatos } from "./api/consultas";
 import { DatosGuardados } from "./ui/DatosGuardados";
@@ -201,7 +202,7 @@ function Marco() {
       <main className="contenido">
         <DatosGuardados />
         {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
-        <div key={pathname} className="pantalla-entra"><Outlet /></div>
+        <div key={pathname} className="pantalla-entra"><PantallaConError><Outlet /></PantallaConError></div>
       </main>
       {conCargar && (
         <button type="button" className={`cargar${compacto ? " cargar--compacto" : ""}${chico ? " cargar--chico" : ""}`} aria-label="Cargar datos" onClick={() => setCargando(true)}>

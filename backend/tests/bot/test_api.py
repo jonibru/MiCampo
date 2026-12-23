@@ -116,4 +116,22 @@ def test_verificacion_de_la_url_por_meta(cliente):
 
 
 def test_salud(cliente):
-    assert cliente.get("/salud").json() == {"ok": True}
+    """Sin saber qué commit corre (en la compu de cada uno), la versión va nula."""
+    assert cliente.get("/salud").json() == {"ok": True, "version": None}
+
+
+def test_la_salud_dice_que_version_corre(pool, canal, modelo):
+    """Un backend viejo también contesta ok: con el commit se sabe si lo publicado es lo último (RNF-08, RNF-21)."""
+    app = crear_app(pool, canal, modelo, SECRETO, VERIFY, con_worker=False, version="7b34079")
+    with TestClient(app) as c:
+        assert c.get("/salud").json() == {"ok": True, "version": "7b34079"}
+
+
+def test_la_salud_dice_la_version_aunque_la_base_no_responda(canal, modelo):
+    class PoolCaido:
+        def connection(self, *_a, **_k):
+            raise RuntimeError("sin base")
+
+    app = crear_app(PoolCaido(), canal, modelo, SECRETO, VERIFY, con_worker=False, version="7b34079")
+    r = TestClient(app).get("/salud")
+    assert (r.status_code, r.json()) == (503, {"ok": False, "version": "7b34079"})

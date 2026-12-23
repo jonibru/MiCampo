@@ -152,12 +152,19 @@ Con el Supabase local, en `DATABASE_URL` el host es `host.docker.internal` en lu
 
 ### Desplegar en Northflank (RNF-08, RNF-21)
 
-El backend va en Northflank, región South America - East (São Paulo), al lado de la base: un servicio con una sola instancia siempre prendida. Se configura en su web, y cada cambio del backend que llega a `main` se arma y se publica solo. La puesta en marcha, el corte y la vuelta atrás: [docs/mudanza-san-pablo.md](../docs/mudanza-san-pablo.md). Hasta hacer el corte, atiende Render: donde esta guía dice Northflank, las claves van también ahí.
+El backend va en Northflank, región South America - East (São Paulo), al lado de la base: un servicio con una sola instancia siempre prendida. Se configura en su web. La puesta en marcha, el corte y la vuelta atrás: [docs/mudanza-san-pablo.md](../docs/mudanza-san-pablo.md). Hasta hacer el corte, atiende Render: donde esta guía dice Northflank, las claves van también ahí.
 
 - **Variables:** servicio → Environment. La lista completa está en `backend/variables-nube.txt`, sin valores; `tests/unit/test_despliegue.py` controla que pida lo mismo que `render.yaml` y `Config`.
 - **Una sola instancia:** el worker del bot vive adentro. Al publicar, la nueva y la anterior pueden convivir unos segundos; no se duplica nada, porque la base reparte cada mensaje a un solo worker (`app.tomar_mensaje`).
 - **`/salud` va como chequeo de disponibilidad (readiness), no de vida (liveness):** si la base no responde, el servicio deja de recibir pedidos hasta que vuelva, sin reiniciarse en vano.
 - **Apagar el bot sin apagar el panel:** `BOT_WORKER=0`. Los mensajes quedan en la cola.
+
+#### Publicar en Northflank
+
+Cada merge a `main` se publica solo. La acción "Publicar backend" (`.github/workflows/publicar-backend.yml`) le da 2 minutos a Northflank para armarlo por su cuenta; si no lo hizo, se lo pide, y espera hasta 10 minutos a que `/salud` diga ese commit. Si no queda publicado, la acción falla y GitHub manda un correo. Hace falta porque el 23/12/2026 un merge no llegó a Northflank, con el armado automático prendido, y el panel nuevo quedó hablándole al backend viejo.
+
+- **Qué versión corre:** `curl.exe https://DIRECCION/salud` contesta `{"ok":true,"version":"<commit>"}`. En la compu de cada uno, `version` va en `null`.
+- **`NORTHFLANK_TOKEN`:** el secret de GitHub con el que la acción pide el armado (Settings → Secrets and variables → Actions). Es un token de la API de Northflank que solo necesita leer y actualizar servicios (Project → Services → General → Read y Update). Sin él, la acción solo controla y avisa.
 
 ### Render (respaldo, RNF-21)
 

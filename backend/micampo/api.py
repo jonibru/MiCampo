@@ -41,12 +41,13 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
               almacen: Almacen | None = None, transcriptor: Transcriptor | None = None,
               limite_pedidos: LimitePedidos | None = None, panel_url: str | None = None,
               saludar: bool = False, cuentas: Cuentas | None = None, limite_altas: LimitePedidos | None = None,
-              bot_telefono: str | None = None) -> FastAPI:
+              bot_telefono: str | None = None, version: str | None = None) -> FastAPI:
     """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
     el mismo origen. panel_url: el link que nombra la ayuda del bot. saludar: el primer mensaje del día empieza con
     "Hola {nombre}". limite_pedidos: por cuenta del panel; por defecto, 60 por minuto (micampo.panel.limites).
     cuentas: crea las cuentas de Supabase Auth; sin ella no hay altas (RF-23). limite_altas: intentos de alta, entre
-    todos. bot_telefono: el número del bot, para el link de WhatsApp del panel."""
+    todos. bot_telefono: el número del bot, para el link de WhatsApp del panel. version: el commit que corre, para
+    /salud."""
     aviso, parar = threading.Event(), threading.Event()
     worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor, panel_url, saludar)
 
@@ -72,13 +73,15 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
 
     @app.get("/salud")
     def salud():
+        """Si la base responde, y qué commit corre: un backend viejo también contesta ok. Lo mira la acción que
+        publica (herramientas/publicar_backend.py)."""
         try:
             with transaccion(pool) as conn:
                 conn.execute("select 1")
         except Exception:  # noqa: BLE001
             log.exception("la base no responde")
-            return JSONResponse({"ok": False}, status_code=503)
-        return {"ok": True}
+            return JSONResponse({"ok": False, "version": version}, status_code=503)
+        return {"ok": True, "version": version}
 
     @app.get("/webhook/whatsapp")
     def verificar_webhook(request: Request):
@@ -162,5 +165,6 @@ def crear_app_desde_entorno() -> FastAPI:
         saludar=True,
         cuentas=cuentas,
         bot_telefono=config.bot_telefono,
+        version=config.version,
     )
 
