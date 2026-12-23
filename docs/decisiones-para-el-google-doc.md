@@ -453,3 +453,22 @@ Modelo de datos:
 | 23 Dic 2026 | Cada silobolsa se sigue por separado, en lugar de un solo bolsón por grano (RN-33) | Es como se manejan en el campo: hay que saber qué hay en cada una y dónde está |
 |---|---|---|
 | 23 Dic 2026 | La silobolsa guarda el lote de origen, opcional (RN-33) | Hace falta para calcular después el costo por kilo de lo guardado |
+
+---
+
+## 23/12 · El bot muestra "escribiendo…" y responde antes (RNF-07, RB-03, RNF-12)
+
+**Antes:** a cada audio contestaba "Procesando el audio..." y después mandaba la respuesta.
+
+**Nuevo:** en lugar de ese mensaje, WhatsApp muestra "escribiendo…" hasta que llega la respuesta, también con los textos que pasan por el modelo. El mensaje de la persona queda marcado como leído.
+
+Para responder antes, el bot hace varias cosas a la vez:
+
+- Lee los datos de la carga mientras clasifica el mensaje, si las palabras dan una pista. Se usa solo si coincide con lo que dice la clasificación, así que el resultado no cambia. Cuando no coincide, esa llamada se paga igual: cerca de 1 de cada 5 mensajes, y va en el costo por mensaje (RNF-12).
+- Lee juntas las cargas de un mismo mensaje.
+- Guarda el audio (RB-03) mientras responde.
+
+#### Registro de decisiones, fila nueva
+
+| 23 Dic 2026 | El bot muestra "escribiendo…" en lugar de mandar "Procesando el audio...", y hace a la vez lo que antes hacía de a un paso (RNF-07) | La espera se notaba. Se aceptan algunas llamadas de más al modelo a cambio de unos 2 segundos menos |
+|---|---|---|

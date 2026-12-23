@@ -20,6 +20,15 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 **Varias personas a la vez (22/12/2026).** El worker atiende hasta 4 mensajes en paralelo (`HILOS` en `micampo/bot/worker.py`), en hilos del mismo proceso, para que nadie espere a que el bot termine con otro. Los de una misma persona siguen de a uno y en orden: lo cuida la base (RB-22). Los "Sí" de un mismo establecimiento se ejecutan de a uno (`_tomar_turno`): si no, dos personas que confirman los mismos lotes en distinto orden se trabarían entre sí. Cada hilo usa una conexión; el máximo está en `crear_pool` (8, con lugar para el panel). Tests: `tests/bot/test_varias_personas.py`.
 
+**Responder antes (23/12/2026, RNF-07).** Dentro de un mensaje hay trabajo que corre a la vez, sin usar más conexiones a la base:
+
+- **Las dos llamadas al modelo.** Si las palabras del mensaje dan una pista ("sembramos", "compré", una pregunta), la lectura de los datos se pide junto con la clasificación (`micampo/bot/adelanto.py`). Se usa solo si es exactamente la llamada que correspondía (mismo tipo y mismo texto): el resultado no cambia. Si no, se descarta y su costo se suma al del mensaje. En el log queda "se usó lo adelantado" o "se descartó lo adelantado".
+- **Varias cargas en un mensaje** se leen todas juntas, de a 4 como mucho.
+- **El audio** se guarda en Storage mientras se responde, y se baja con el enlace que ya trae el webhook. Si ese enlace no sirve, se baja como antes y queda un aviso en el log.
+- **"escribiendo…"** sale en paralelo, y la respuesta siempre después.
+
+Tests: `tests/bot/test_adelanto_bot.py`, `tests/bot/test_transcripcion_bot.py` y `tests/unit/test_whatsapp.py`.
+
 Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que el bot toma más de 30 minutos después de enviado (por ejemplo, un reintento de Meta con el servicio dormido) no se procesa ni se contesta: queda como `rechazado` con el motivo (decisión del 8/12/2026). Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 
 El bot carga, por texto o audio, lluvias, labores, cargas de gasoil, compras de insumos y silobolsas (`micampo/bot/cargas/`), y responde consultas de lluvias, stock, gasoil, silobolsas, historial, gasto y listas (`micampo/bot/consulta*.py`): el modelo elige la consulta y sus parámetros de un conjunto fijo; los números los calcula el sistema. Qué entiende, en detalle, está en `docs/guia-bot.md`.
@@ -88,7 +97,7 @@ Los pasos `error` anteriores al 17/12/2026 tienen otro formato (`{"audio": ...}`
 
 ## Audios del bot (RB-03)
 
-Cada audio que llega de un número registrado se baja de WhatsApp y se guarda en la carpeta privada `audios-whatsapp` de Supabase Storage, como `<establecimiento>/<año>/<mes>/<id del mensaje>.ogg` (`micampo/bot/audios.py`). La ruta queda en `mensaje_bot.ruta_audio` y el paso `audio_descargado` en la línea de tiempo. Si no se puede guardar, queda un paso `error` y el mensaje sigue igual: la persona no espera por eso. Los audios no se reemplazan ni se borran.
+Cada audio que llega de un número registrado se baja de WhatsApp y se guarda en la carpeta privada `audios-whatsapp` de Supabase Storage, como `<establecimiento>/<año>/<mes>/<id del mensaje>.ogg` (`micampo/bot/audios.py`). La ruta queda en `mensaje_bot.ruta_audio` y el paso `audio_descargado` en la línea de tiempo (después de la respuesta: se guarda mientras el bot contesta). Si no se puede guardar, queda un paso `error` y el mensaje sigue igual: la persona no espera por eso. Los audios no se reemplazan ni se borran.
 
 **Sin la clave secreta de Supabase.** Esa clave saltea todas las reglas de acceso: con ella el servidor podría leer y cambiar todo, de todos los establecimientos. El bot entra a Storage como un **usuario técnico** que solo puede subir y leer en esa carpeta (migración `20261208120000_audios_bot.sql`, tests en `tests/db/test_audios_storage.py`). Ese usuario no tiene usuario de Mi Campo, así que el panel lo rechaza, y no tiene permisos sobre ninguna tabla.
 
