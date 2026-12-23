@@ -63,6 +63,30 @@ def test_el_mismo_webhook_dos_veces_encola_una_sola_vez(cliente, admin, tel):
     assert contar(admin, id_canal) == 1
 
 
+def webhook_de_audio(telefono, id_canal, **audio):
+    p = webhook_de_texto(telefono, "", id_canal)
+    mensaje = p["entry"][0]["changes"][0]["value"]["messages"][0]
+    del mensaje["text"]
+    mensaje.update(type="audio", audio={"id": "media-9", "mime_type": "audio/ogg; codecs=opus", **audio})
+    return p
+
+
+def test_el_enlace_del_audio_llega_al_canal_antes_de_que_lo_tome_el_worker(cliente, admin, canal, tel):
+    """Si se anotara después de encolar, un worker libre podría tomar el mensaje sin el enlace."""
+    encolados = []
+    canal.recordar_audio = lambda *args: encolados.append((args, contar(admin, id_canal)))
+    id_canal, url = f"wamid.{uuid.uuid4().hex}", "https://lookaside.fbsbx.com/a"
+    assert post(cliente, webhook_de_audio(tel, id_canal, url=url)).status_code == 200
+    assert encolados == [(("media-9", url, "audio/ogg; codecs=opus"), 0)] and contar(admin, id_canal) == 1
+
+
+def test_un_audio_sin_enlace_entra_igual(cliente, admin, canal, tel):
+    canal.recordar_audio = lambda *args: pytest.fail("no hay enlace que anotar")
+    id_canal = f"wamid.{uuid.uuid4().hex}"
+    assert post(cliente, webhook_de_audio(tel, id_canal)).status_code == 200
+    assert contar(admin, id_canal) == 1
+
+
 def test_sin_firma_o_con_firma_falsa_no_entra_nada(cliente, admin, tel):
     id_canal = f"wamid.{uuid.uuid4().hex}"
     assert post(cliente, webhook_de_texto(tel, "llovieron 20 mm", id_canal), secreto="otro").status_code == 401

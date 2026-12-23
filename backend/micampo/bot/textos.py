@@ -19,7 +19,6 @@ SIN_ESTABLECIMIENTO = "Tu número no está asociado a ningún establecimiento ac
 # RB-27 (texto del diseño). Por ahora se responde cada vez; responder una sola vez es para después.
 FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consultas sobre tus lotes, labores, stock, "
                  "lluvias, costos y ventas.")
-AUDIO_PROCESANDO = "Procesando el audio..."
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
 AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
 AUDIO_LARGO = "El audio es muy largo. Mandámelo en partes de hasta 3 minutos, o por escrito."
