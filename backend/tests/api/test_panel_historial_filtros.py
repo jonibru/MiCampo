@@ -16,6 +16,7 @@ from micampo.operaciones import compras as com
 from micampo.operaciones import desmontes as des
 from micampo.operaciones import labores as lab
 from micampo.operaciones import productos as p
+from micampo.operaciones import silobolsas as sil
 from micampo.operaciones.autoria import quien_cargo
 from micampo.operaciones.campos import crear_lote
 from micampo.operaciones.lluvias import anular_lluvia, cargar_lluvia
@@ -23,7 +24,8 @@ from micampo.panel.auth import VerificadorTokens
 
 HOY = date(2026, 12, 4)
 TODO = {"desde": "2026-10-01", "hasta": "2026-12-04"}
-TIPOS = ("labor", "lluvia", "gasoil", "desmonte", "compra")
+TIPOS = ("labor", "lluvia", "gasoil", "desmonte", "compra", "silobolsa")
+DEL_LOTE = ("labor", "desmonte", "silobolsa")
 
 
 @pytest.fixture(scope="module")
@@ -59,6 +61,9 @@ def cargar(conn, e, tipo, fecha, lote=None):
         return com.cargar_compra(conn, com.preparar_compra(
             hoy=HOY, fecha=fecha, moneda="USD", proveedor="Agro Sur",
             items=[com.preparar_item(0, e["glifo"], None, "50", "4")]))
+    if tipo == "silobolsa":
+        return sil.cargar_silobolsa(conn, sil.preparar_silobolsa(
+            hoy=HOY, fecha=fecha, nombre=sil.nombre_sugerido(conn), cultivo_id=e["soja"], toneladas="120", lote_id=lote))
     return cargar_lluvia(conn, fecha, 12, HOY)
 
 
@@ -69,17 +74,18 @@ def est(admin, pool, dolar_actual):
     e = crear_establecimiento(admin, "Panel historial filtros")
     e["h_dueno"] = con_cuenta(admin, e["dueno"])
     e["h_encargado"] = con_cuenta(admin, e["encargado"])
+    e["soja"] = admin.execute("select id from cultivo where nombre = 'Soja'").fetchone()[0]
     with transaccion(pool, e["dueno"], e["est"], "panel") as conn:
         e["glifo"] = p.crear_producto(conn, nombre="Glifosato", categoria="herbicida", unidad="l", precio_usd="4")
         e["lote2"] = crear_lote(conn, e["campo"], "Lote 2", "50", "20")
     e["cargas"] = []                             # (tipo, id, fecha, quién, lote)
     dias = {"labor": date(2026, 11, 20), "lluvia": date(2026, 11, 22), "gasoil": date(2026, 11, 24),
-            "desmonte": date(2026, 11, 10), "compra": date(2026, 11, 5)}
+            "desmonte": date(2026, 11, 10), "compra": date(2026, 11, 5), "silobolsa": date(2026, 11, 14)}
     for quien, lote, mas in (("dueno", e["lote"], 0), ("encargado", e["lote2"], 2)):
         with transaccion(pool, e[quien], e["est"], "panel" if quien == "dueno" else "bot") as conn:
             for tipo in TIPOS:
                 dia = dias[tipo] + timedelta(days=mas)
-                con_lote = lote if tipo in ("labor", "desmonte") else None
+                con_lote = lote if tipo in DEL_LOTE else None
                 e["cargas"].append((tipo, str(cargar(conn, e, tipo, dia, lote)), dia, quien, con_lote))
     return e
 
@@ -99,7 +105,7 @@ def ids(cuerpo):
 
 def anular(cliente, e, tipo, id_, quien="h_dueno", motivo="Estaba repetida"):
     ruta = {"labor": "labores", "lluvia": "lluvias", "gasoil": "combustible", "desmonte": "desmontes",
-            "compra": "compras"}[tipo]
+            "compra": "compras", "silobolsa": "silobolsas"}[tipo]
     ok(cliente.post(f"/api/{ruta}/{id_}/anular", json={"motivo": motivo}, headers=e[quien]), 204)
 
 
@@ -112,7 +118,7 @@ def de(e, tipo, quien="dueno"):
 def test_todas_las_cargas_de_la_mas_nueva_a_la_mas_vieja(cliente, est):
     cuerpo = ok(get(cliente, est, **TODO))
     assert (cuerpo["desde"], cuerpo["hasta"], cuerpo["total"], cuerpo["siguiente"]) == (
-        "2026-10-01", "2026-12-04", 10, None)
+        "2026-10-01", "2026-12-04", 12, None)
     # El mismo día, primero la última cargada (el encargado cargó después que el dueño).
     esperado = [c for _n, c in sorted(enumerate(est["cargas"]), key=lambda x: (x[1][2], x[0]), reverse=True)]
     assert [(c["tipo"], c["fecha"]) for c in cuerpo["cargas"]] == [(c[0], c[2].isoformat()) for c in esperado]
@@ -123,7 +129,7 @@ def test_todas_las_cargas_de_la_mas_nueva_a_la_mas_vieja(cliente, est):
 def test_sin_fechas_son_los_ultimos_30_dias(cliente, est):
     cuerpo = ok(get(cliente, est))
     assert (cuerpo["desde"], cuerpo["hasta"]) == ("2026-11-04", "2026-12-04")
-    assert cuerpo["total"] == 10
+    assert cuerpo["total"] == 12
 
 
 @pytest.mark.parametrize("quien", ["h_dueno", "h_encargado"])
@@ -132,7 +138,7 @@ def test_cada_carga_trae_el_mismo_cuerpo_que_su_listado(cliente, est, quien):
     cargas = ok(get(cliente, est, quien, **TODO))["cargas"]
     for tipo, ruta, clave in (("labor", "labores", "labores"), ("lluvia", "lluvias", "lluvias"),
                               ("gasoil", "combustible", "cargas"), ("desmonte", "desmontes", "desmontes"),
-                              ("compra", "compras", "compras")):
+                              ("compra", "compras", "compras"), ("silobolsa", "silobolsas", "silobolsas")):
         listado = ok(get(cliente, est, quien, f"/api/{ruta}", **TODO))[clave]
         assert len(listado) == 2
         assert [c[tipo] for c in cargas if c["tipo"] == tipo] == listado
@@ -142,8 +148,8 @@ def test_cada_carga_trae_el_mismo_cuerpo_que_su_listado(cliente, est, quien):
     (None, *TIPOS), (None, "dueno", "encargado"), (None, "lote", "lote2"),
     (None, (date(2026, 11, 10), date(2026, 11, 22))))))
 def test_los_filtros_se_combinan(cliente, est, tipo, quien, lote, rango):
-    """Cada combinación da exactamente las cargas que cumplen todo. Con un lote entran sus labores y desmontes y las
-    lluvias, que son del establecimiento; el gasoil y las compras no (decisión del 18/12/2026)."""
+    """Cada combinación da exactamente las cargas que cumplen todo. Con un lote entran sus labores y desmontes, las
+    silobolsas que están ahí y las lluvias, que son del establecimiento; el gasoil y las compras no (decisión del 18/12/2026)."""
     params = dict(TODO)
     if tipo:
         params["tipo"] = tipo
@@ -240,10 +246,10 @@ def mismo_dia(est, pool):
     return est
 
 
-@pytest.mark.parametrize("limite", [1, 2, 3, 7, 24, 25, 100])
+@pytest.mark.parametrize("limite", [1, 2, 3, 7, 29, 30, 100])
 def test_el_paginado_no_repite_ni_saltea(cliente, mismo_dia, limite):
     todas = ids(ok(get(cliente, mismo_dia, limite=100, **TODO)))
-    assert len(todas) == len(set(todas)) == 25
+    assert len(todas) == len(set(todas)) == 30
     assert paginas(cliente, mismo_dia, limite, **TODO) == todas
 
 
@@ -274,7 +280,7 @@ def test_las_anuladas_con_quien_cuando_y_por_que(cliente, est, tipo):
     anular(cliente, est, tipo, id_)
     assert id_ not in ids(ok(get(cliente, est, **TODO)))            # por defecto, solo lo vigente
     con = ok(get(cliente, est, anuladas="con", **TODO))
-    assert con["total"] == 10
+    assert con["total"] == 12
     solo = ok(get(cliente, est, anuladas="solo", **TODO))
     assert ids(solo) == [id_] and solo["total"] == 1
     [c] = solo["cargas"]
@@ -345,11 +351,11 @@ def test_el_encargado_no_filtra_por_persona_ni_ve_anuladas(cliente, est, admin, 
 def test_el_encargado_conserva_los_demas_filtros_y_no_ve_anuladas(cliente, est):
     anular(cliente, est, "labor", de(est, "labor"))
     cuerpo = ok(get(cliente, est, "h_encargado", **TODO))
-    assert cuerpo["total"] == 9 and de(est, "labor") not in ids(cuerpo)
+    assert cuerpo["total"] == 11 and de(est, "labor") not in ids(cuerpo)
     assert all("anulacion" not in c for c in cuerpo["cargas"])
     assert ids(ok(get(cliente, est, "h_encargado", tipo="gasoil", **TODO))) == [
         de(est, "gasoil", "encargado"), de(est, "gasoil")]
-    assert ok(get(cliente, est, "h_encargado", anuladas="sin", **TODO))["total"] == 9
+    assert ok(get(cliente, est, "h_encargado", anuladas="sin", **TODO))["total"] == 11
     assert get(cliente, est, "h_encargado", ruta="/api/historial/personas").status_code == 403
 
 
@@ -420,7 +426,7 @@ def test_personas_del_establecimiento_tambien_las_dadas_de_baja(cliente, est, ad
         {"id": str(est["encargado"]), "nombre": "Encargado", "activa": False}]
     # Lo que cargó sigue en el historial, con su nombre.
     cargas = ok(get(cliente, est, persona=str(est["encargado"]), **TODO))["cargas"]
-    assert len(cargas) == 5 and {c[c["tipo"]]["creado_por"]["nombre"] for c in cargas} == {"Encargado"}
+    assert len(cargas) == 6 and {c[c["tipo"]]["creado_por"]["nombre"] for c in cargas} == {"Encargado"}
 
 
 def test_una_labor_por_su_id_aunque_sea_vieja(cliente, est, pool):
