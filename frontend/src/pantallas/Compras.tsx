@@ -106,7 +106,7 @@ export function Compras() {
                   ))}
                 </ul>
                 {gasoil.data.cargas.some((c) => c.tipo !== "entrega") && (
-                  <Link className="boton boton--ancho" style={{ marginTop: "0.75rem" }} to="/gasoil" state={origen()}>Ver cuánto gasoil tenés a favor</Link>
+                  <Link className="boton boton--ancho" style={{ marginTop: "0.75rem" }} to="/gasoil" state={origen()}>Ver cuánto gasoil tenés</Link>
                 )}
               </>
             )}

@@ -251,7 +251,7 @@ Lisas, del color del cultivo, con las hectáreas, el dibujo, el nombre y el porc
 
 ### Camión de gasoil (componente propio)
 
-Un camión cisterna de perfil, solo en Gasoil. El tanque va amarillo hasta donde quedan litros a favor, comparado con lo que había en la última compra; sin nada a favor queda vacío. Los litros van siempre escritos en grande, al lado o arriba. Debajo, cada carga lleva a la derecha lo que sumó o restó y lo que quedaba.
+Un camión cisterna de perfil, largo y casi todo tanque, solo en Gasoil. El tanque va amarillo hasta donde quedan litros a favor, comparado con lo que había en la última compra, y se vacía de derecha a izquierda; sin nada a favor queda blanco. Los litros van siempre escritos en grande, al lado o arriba. Debajo, cada carga lleva a la derecha lo que sumó o restó y lo que quedaba.
 
 ### Chips
 

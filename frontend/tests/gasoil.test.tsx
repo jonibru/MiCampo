@@ -291,7 +291,7 @@ describe("cuánto queda a favor", () => {
     expect(saldo.getByText(rotulo).nextSibling).toHaveTextContent(new RegExp(`^${litros.replace(".", "\\.")}$`));
     const dibujo = saldo.getByRole("img", { name: camion });
     const nivel = Number(/(\d+) %/.exec(camion)?.[1] ?? 0) / 100;
-    expect(dibujo.querySelector<SVGElement>(".camion__gasoil")!.style.transform).toBe(`scaleY(${nivel})`);
+    expect(dibujo.querySelector<SVGElement>(".camion__gasoil")!.style.transform).toBe(`scaleX(${nivel && Math.max(0.04, nivel)})`);
   });
 
   it("dice cuánto se compró y cuánto trajeron, que no es lo que hay en el tanque, y ofrece cargar las dos cosas", async () => {
@@ -332,7 +332,7 @@ describe("cuánto queda a favor", () => {
   it("está en Más, con su ícono", async () => {
     const { usuario } = abrir("encargado", "/mas");
     const opcion = await screen.findByRole("link", { name: /^Gasoil/ });
-    expect(opcion).toHaveTextContent("Cuánto tenés a favor y el historial");
+    expect(opcion).toHaveTextContent("Cuánto tenés y el historial");
     expect(opcion.querySelector("[data-icono]")).toHaveAttribute("data-icono", "gasoil");
     await usuario.click(opcion);
     expect(await screen.findByRole("heading", { name: "Gasoil" })).toBeInTheDocument();
@@ -488,7 +488,7 @@ describe("gasoil en Compras", () => {
     expect(filas[0]).toHaveTextContent("$ 2.050 por litro · total $ 10.250.000");
     expect(filas[1]).toHaveTextContent("200 l de Glifosato 66%");
     expect(screen.getByText("Últimos 30 días: US$ 840 en insumos")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver cuánto gasoil tenés a favor" })).toHaveAttribute("href", "/gasoil");
+    expect(screen.getByRole("link", { name: "Ver cuánto gasoil tenés" })).toHaveAttribute("href", "/gasoil");
 
     await usuario.click(screen.getByRole("button", { name: /^Anular la compra de 5\.000\sl/ }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
