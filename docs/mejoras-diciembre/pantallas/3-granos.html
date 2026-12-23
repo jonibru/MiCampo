@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Granos en stock</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0;font-family:Archivo,sans-serif;color:#14301e}
+a{color:#1f6b38}a:hover{color:#14301e}
+button{font:inherit;color:inherit}
+.nav{margin-top:auto;background:#f7faf7;border-radius:22px 22px 0 0;display:grid;grid-template-columns:repeat(5,1fr);padding:10px 6px 14px;font-size:13px;text-align:center}
+.nav a{min-height:44px;display:grid;place-items:center;text-decoration:none;color:#14301e;font-weight:500;border-radius:14px}
+.nav a.on{background:#fbe9ae;font-weight:700}
+</style>
+</helmet>
+<div style="width: 390px; height: 980px; box-sizing: border-box; background: linear-gradient(165deg,#1f5c33,#3f8250); display: flex; flex-direction: column; overflow: hidden">
+<header style="padding: 28px 20px 16px; color: #fff"><h1 style="margin: 0; font-size: 29px; font-weight: 800">Granos</h1><p style="margin: 4px 0 0; font-size: 15px">Lo que tenés guardado y entregado</p></header>
+<div style="padding: 0 12px 20px; display: flex; flex-direction: column; gap: 14px">
+<section style="background: #fff; border-radius: 22px; padding: 18px 16px">
+<div style="font-size: 15px">Plata en granos · {{ cual }}</div>
+<div style="font-size: 36px; font-weight: 800; line-height: 1.15">US$ {{ total }}</div>
+<div style="font-size: 15px; color: #3c5545">{{ tn }} toneladas, a precio neto de hoy</div>
+<div style="display: flex; height: 16px; border-radius: 8px; overflow: hidden; margin: 16px 0 10px; background: #e8f1ea" aria-hidden="true"><div style="width: {{ wCampo }}; background: #1f6b38"></div><div style="width: {{ wAc }}; background: #efcd5b"></div></div>
+<div style="display: flex; justify-content: space-between; font-size: 15px"><span>En el campo<br><strong>US$ {{ campo }}</strong></span><span style="text-align: right">En el acopio<br><strong>US$ {{ acopio }}</strong></span></div>
+</section>
+<div style="display: flex; gap: 6px">
+<sc-for list="{{ chips }}" as="c" hint-placeholder-count="4">
+<button aria-pressed="{{ c.on }}" onClick="{{ c.pick }}" style="flex: 1 1 auto; min-height: 44px; border: 0; border-radius: 22px; padding: 0 12px; font-size: 15px; font-weight: 600; background: {{ c.bg }}; color: #14301e; cursor: pointer">{{ c.name }}</button>
+</sc-for>
+</div>
+<section style="background: #fff; border-radius: 22px; padding: 4px 16px">
+<sc-for list="{{ items }}" as="i" hint-placeholder-count="4">
+<a href="{{ i.href }}" style="display: flex; justify-content: space-between; gap: 12px; padding: 15px 0; border-bottom: 1px solid #d5e0d8; color: #14301e; text-decoration: none"><span style="min-width: 0"><strong style="font-size: 16px">{{ i.name }}</strong><br><span style="font-size: 14px; line-height: 1.45; color: #3c5545">{{ i.where }}<br>{{ i.info }}</span><br><span style="display: inline-block; margin-top: 6px; background: {{ i.bg }}; border-radius: 10px; padding: 3px 9px; font-size: 13px; font-weight: 600">{{ i.st }}</span></span><span style="text-align: right; flex: none"><strong style="font-size: 17px">{{ i.t }} tn</strong><br><span style="font-size: 14px; color: #3c5545">US$ {{ i.v }}</span></span></a>
+</sc-for>
+</section>
+<button style="min-height: 54px; border: 2px solid #14301e; border-radius: 27px; background: #efcd5b; font-weight: 700; font-size: 17px">Cargar silobolsa o entrega</button>
+</div>
+<nav class="nav" aria-label="Secciones"><a href="#">Inicio</a><a href="#">Lotes</a><a class="on" href="Granos.dc.html">Granos</a><a href="Main.dc.html">Números</a><a href="#">Más</a></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":980}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { g: 'Todos' }; }
+renderVals() {
+const D = [
+['Girasol', 'Silobolsa 1 · Girasol', 'En el Lote 5', 'Cosechado 12/12/26, humedad 10,5%', 90, 300, 0, 'Sin vender'],
+['Sorgo', 'Silobolsa 2 · Sorgo', 'En la casa', 'Cosechado 18/6/26, humedad 14%', 150, 130, 0, 'Sin vender'],
+['Girasol', 'Girasol entregado', 'Unión Agrícola de Avellaneda', 'Entregado 19/12/26', 30, 320, 1, 'Precio a fijar'],
+['Soja', 'Soja entregada', 'AFA', 'Entregada 20/5/26', 40, 310, 1, 'Precio fijado']];
+const f = (x) => String(Math.round(x)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const g = this.state.g, L = D.filter((d) => g === 'Todos' || d[0] === g);
+const sum = (a) => a.reduce((t, d) => t + d[4] * d[5], 0);
+const T = sum(L), C = sum(L.filter((d) => !d[6]));
+const bg = { 'Sin vender': '#e8f1ea', 'Precio a fijar': '#fbe9ae', 'Precio fijado': '#cfe6d5' };
+return { cual: g === 'Todos' ? 'todo' : g.toLowerCase(), total: f(T), tn: f(L.reduce((t, d) => t + d[4], 0)), campo: f(C), acopio: f(T - C), wCampo: (T ? C / T * 100 : 0) + '%', wAc: (T ? 100 - C / T * 100 : 0) + '%',
+chips: ['Todos', 'Girasol', 'Sorgo', 'Soja'].map((name) => ({ name, on: name === g, bg: name === g ? '#efcd5b' : '#ffffff', pick: () => this.setState({ g: name }) })),
+items: L.map((d) => ({ name: d[1], where: d[2], info: d[3], t: f(d[4]), v: f(d[4] * d[5]), st: d[7], bg: bg[d[7]], href: d[1].startsWith('Silobolsa 1') ? 'Bolsa.dc.html' : '#' })) };
+}
+}
+</script>
+</body>
+</html>
