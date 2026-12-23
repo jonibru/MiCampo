@@ -153,6 +153,28 @@ def listar_productos(conn: psycopg.Connection) -> list[tuple[Encontrado, Decimal
     return [(_completar(conn, *f[:7], costos), f[7]) for f in filas]
 
 
+@dataclass(frozen=True)
+class StockNegativo:
+    producto_id: UUID
+    nombre: str
+    unidad: str
+    stock: Decimal
+
+
+def pasaron_a_negativo(conn: psycopg.Connection, labores: list[UUID]) -> list[StockNegativo]:
+    """Los productos de esas labores, cargadas en esta misma transacción, que quedaron con stock negativo y antes tenían 0
+    o más (D6). Antes es sin nada de lo que hizo la transacción: now() es su hora, la de todo lo que cargó o anuló."""
+    return [StockNegativo(*f) for f in conn.execute(
+        "select p.id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, s.despues from ("
+        "  select m.producto_id, coalesce(sum(m.cantidad) filter (where m.anulada_en is null), 0) as despues, "
+        "         coalesce(sum(m.cantidad) filter (where m.creado_en <> now() "
+        "                  and (m.anulada_en is null or m.anulada_en = now())), 0) as antes "
+        "  from movimiento_stock m where m.establecimiento_id = app.establecimiento_id() "
+        "  and m.producto_id in (select i.producto_id from labor_insumo i where i.labor_id = any(%s)) "
+        "  group by m.producto_id) s "
+        "join producto p on p.id = s.producto_id where s.despues < 0 and s.antes >= 0 order by 2", (labores,)).fetchall()]
+
+
 def productos_para_elegir(conn: psycopg.Connection) -> list[Encontrado]:
     """Los insumos que se pueden elegir sin escribir el nombre (pedido del 20/12/2026): los del establecimiento y los del
     catálogo que todavía no tiene, por categoría y nombre. Sin repuestos (RN-36)."""

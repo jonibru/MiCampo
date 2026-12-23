@@ -1,0 +1,23 @@
+nombre = "«La orden de Las 80 ya está hecha, fueron 75 ha» toma las ha dichas y lo demás de la orden"
+origen = "Diseño de las mejoras de diciembre, punto B (D1: antes del Sí se corrigen ha, fecha o dosis)"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Zq glifosato"
+categoria = "herbicida"
+unidad = "l"
+
+[[turnos]]
+persona = "Haceme la orden de pulverización para Las 80, mosquito con tanque de 3000, 100 de caldo, zq glifosato 2 litros y medio"
+contiene = ["Belgrano, Las 80: 80 ha", "Zq glifosato: 75 l"]
+
+[[turnos]]
+persona = "La orden de Las 80 ya está hecha, ayer, al final fueron 75 hectáreas"
+contiene = ["Con esto queda hecha la Orden 001", "75 ha", "2/12/2026", "2,5 l/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }

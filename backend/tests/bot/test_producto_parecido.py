@@ -47,8 +47,8 @@ def test_con_el_si_usa_ese_producto(worker, canal, admin, enviar, est, frase, qu
     r = conversar(worker, canal, enviar, est["tel_dueno"], frase, respuesta)
     assert queda in r.texto and "roducto nuevo" not in r.texto
     assert r.opciones == ["Sí", "Corregir", "Cancelar"]                   # el Sí de la pregunta no confirmó la carga
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
-    assert r.texto.startswith("Listo, cargué")
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert canal.textos()[-2 if frase == LABOR else -1].startswith("Listo, cargué")      # la labor suma el aviso de compra (D6)
     assert productos(admin, est) == {"Glifosato"}                          # ninguno llamado Randap
 
 

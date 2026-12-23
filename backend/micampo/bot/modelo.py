@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Literal, Protocol
 
-TIPOS_CARGA = ("lluvia", "compra", "labor", "combustible", "silobolsa", "cosecha", "envio", "venta", "otra_carga")
+TIPOS_CARGA = ("lluvia", "compra", "labor", "combustible", "silobolsa", "orden", "orden_hecha", "cosecha", "envio", "venta",
+               "otra_carga")
 
 
 class ErrorModelo(Exception):

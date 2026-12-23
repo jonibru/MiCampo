@@ -1,0 +1,20 @@
+nombre = "Contar que se aplicó es una labor, aunque se nombre al plaguero"
+origen = "Diseño de las mejoras de diciembre, punto B"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Zq glifosato"
+categoria = "herbicida"
+unidad = "l"
+
+[[turnos]]
+persona = "Ayer fumigamos Las 80 con el mosquito, 2 litros de zq glifosato por hectárea"
+contiene = ["Labor: Pulverización con mosquito en Las 80", "2 l/ha"]
+no_contiene = ["Orden"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }

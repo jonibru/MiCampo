@@ -1,0 +1,674 @@
+"""La orden del plaguero por WhatsApp: pedirla, el PDF, "hecho" y el aviso de compra (24/12/2026; docs/mejoras-diciembre,
+punto B; decisiones D1 y D6).
+
+RN-09, RN-30, RN-32; RB-02, RB-05, RB-07, RB-08, RB-10, RB-18, RB-22, RB-26, RB-28; RNF-01, RNF-16. El reloj de los tests
+está en el jueves 3/12/2026.
+"""
+import io
+from datetime import date, timedelta
+from decimal import Decimal as D
+
+import pytest
+from db.helpers import codigo_libre, crear_establecimiento
+from micampo.bot.cargas.orden import es_hecho
+from micampo.bot.modelo import Clasificacion, FragmentoCarga
+from micampo.db import transaccion
+from micampo.operaciones import campos as c
+from micampo.operaciones import compras as com
+from micampo.operaciones import ordenes as op
+from micampo.operaciones import productos as p
+from pypdf import PdfReader
+
+pytestmark = pytest.mark.usefixtures("catalogo_limpio")
+
+HOY = date(2026, 12, 3)
+PEDIDO = "Armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1"
+PRODUCTOS = [{"producto": "glifosato", "dosis_ha": 2.5}, {"producto": "sulfentrazone", "dosis_ha": 1},
+             {"producto": "aceite", "dosis_ha": 1}]
+TEXTO = """\
+*Orden de pulverización*
+Belgrano, Las 80: 80 ha
+2 tachadas de 30 ha y 1 de 20 ha. Caldo: 100 l/ha
+
+*Tachada llena*
+Glifosato 66%: 75 l
+Sulfentrazone: 30 l
+Aceite metilado: 30 l
+Agua: 2.865 l
+
+*Última tachada*
+Glifosato 66%: 50 l
+Sulfentrazone: 20 l
+Aceite metilado: 20 l
+Agua: 1.910 l"""
+INSTRUCCIONES = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *hecho*."
+CLAVES = ("lote", "campo", "todo_el_campo", "ha", "equipo", "tanque", "caldo", "insumos", "insumos_quitar",
+          "accion", "opcion")
+
+
+def como(pool, e, quien="dueno"):
+    return transaccion(pool, e[quien], e["est"], "panel")
+
+
+@pytest.fixture
+def est(admin, pool):
+    """El campo del ejemplo del diseño, con el tanque y el caldo del mosquito ya cargados por el dueño."""
+    e = crear_establecimiento(admin, "Bot órdenes")
+    for rol in ("dueno", "encargado"):
+        e["tel_" + rol] = admin.execute("select telefono_whatsapp from usuario where id = %s", (e[rol],)).fetchone()[0]
+    admin.execute("update lote set nombre = 'Las 80', ha_limpias = 80 where id = %s", (e["lote"],))
+    admin.execute("update campo set nombre = 'Belgrano' where id = %s", (e["campo"],))
+    with como(pool, e) as conn:
+        e["molino"] = c.crear_lote(conn, e["campo"], "Molino", "45")
+        for clave, nombre, categoria, unidad in (("glifosato", "Glifosato 66%", "herbicida", "l"),
+                                                 ("sulfentrazone", "Sulfentrazone", "herbicida", "l"),
+                                                 ("aceite", "Aceite metilado", "coadyuvante", "l"),
+                                                 ("sal", "Sulfato", "coadyuvante", "kg")):
+            e[clave] = p.crear_producto(conn, nombre=nombre, categoria=categoria, unidad=unidad, precio_usd="4")
+        op.guardar_equipo(conn, "mosquito", "3000", "100")
+    return e
+
+
+@pytest.fixture
+def decir(worker, canal, enviar, est, modelo):
+    """Un mensaje, con lo que extrae el modelo. Devuelve todo lo que mandó el bot en la respuesta."""
+    def _decir(texto, quien="dueno", carga="orden", **extraido):
+        if extraido:
+            assert carga != "orden" or set(extraido) <= set(CLAVES)
+            modelo.extracciones[texto] = extraido
+            modelo.clasificaciones.setdefault(texto, Clasificacion("carga", [FragmentoCarga(carga, texto)]))
+        antes = len(canal.enviados)
+        enviar(est["tel_" + quien], texto)
+        worker.procesar_todo()
+        return canal.enviados[antes:]
+    return _decir
+
+
+@pytest.fixture
+def pedir(decir):
+    """El pedido del diseño; `cambios` pisa lo que extrae el modelo."""
+    def _pedir(quien="dueno", texto=PEDIDO, **cambios):
+        return decir(texto, quien, **{"lote": "Las 80", "equipo": "mosquito", "insumos": PRODUCTOS, **cambios})
+    return _pedir
+
+
+@pytest.fixture
+def comprar(pool, est):
+    def _comprar(**cantidades):
+        with como(pool, est) as conn:
+            com.cargar_compra(conn, com.preparar_compra(hoy=HOY, fecha=HOY, moneda="USD", proveedor=None, items=[
+                com.preparar_item(n, est[clave], None, cantidad, None)
+                for n, (clave, cantidad) in enumerate(cantidades.items())]))
+    return _comprar
+
+
+def ordenes(pool, est, solo_pendientes=False):
+    with como(pool, est) as conn:
+        return op.listar_ordenes(conn, solo_pendientes)
+
+
+def labores(admin, est):
+    return admin.execute(
+        "select l.fecha, t.codigo, l.ha, l.contratado, l.origen, l.orden_id from labor l "
+        "join tipo_labor t on t.id = l.tipo_labor_id where l.establecimiento_id = %s and l.anulada_en is null "
+        "order by l.creado_en", (est["est"],)).fetchall()
+
+
+def stock(admin, producto):
+    return admin.execute("select stock from stock_producto where producto_id = %s", (producto,)).fetchone()[0]
+
+
+def estado(admin, est):
+    """El estado del último mensaje de la persona."""
+    return admin.execute("select estado from mensaje_bot where establecimiento_id = %s order by creado_en desc limit 1",
+                         (est["est"],)).fetchone()[0]
+
+
+# Pedirla -----------------------------------------------------------------------------------------------------------
+
+def test_la_orden_se_guarda_sin_pedir_el_si_y_su_texto_llega_solo(pedir, pool, admin, est):
+    orden, instrucciones = pedir()
+    assert (orden.texto, orden.opciones) == (TEXTO, None)
+    assert (instrucciones.texto, instrucciones.opciones) == (INSTRUCCIONES, ["Mandamela en PDF"])
+    [o] = ordenes(pool, est)
+    assert (o.nombre, o.lote, o.ha, o.equipo, o.tanque_l, o.caldo_l_ha, o.fecha, o.estado, o.origen, o.creado_por) == (
+        "Orden 001", "Las 80", 80, "mosquito", 3000, 100, HOY, "pendiente", "bot", est["dueno"])
+    assert labores(admin, est) == [] and stock(admin, est["glifosato"]) == 0
+    assert estado(admin, est) == "ejecutado"
+
+
+def test_el_saludo_del_dia_no_va_en_el_mensaje_para_reenviar(pedir, worker):
+    worker.saludar = True
+    orden, instrucciones = pedir()
+    assert orden.texto == TEXTO
+    assert instrucciones.texto.startswith("Hola ") and instrucciones.texto.endswith(INSTRUCCIONES)
+
+
+def test_el_encargado_tambien_la_pide_y_no_tiene_importes(pedir, pool, est):
+    enviados = pedir("encargado")
+    assert enviados[0].texto == TEXTO and "US$" not in "".join(e.texto for e in enviados)
+    assert ordenes(pool, est)[0].creado_por == est["encargado"]
+
+
+def test_las_ha_el_tanque_y_el_caldo_dichos_valen_para_esa_orden(pedir, pool, est):
+    assert "1 tachada de 40 ha y 1 de 20 ha. Caldo: 50 l/ha" in pedir(ha=60, tanque=2000, caldo=50)[0].texto
+    assert "2 tachadas de 30 ha" in pedir(texto="otra igual")[0].texto       # la próxima vuelve a lo que cargó el dueño
+
+
+def test_lo_que_falta_se_pregunta_de_a_uno(decir, pool, est):
+    [pregunta] = decir("armame una orden", lote=None)
+    assert pregunta.texto == "¿Para qué lote es?\n1. Las 80\n2. Molino"
+    [pregunta] = decir("Las 80")
+    assert (pregunta.texto, pregunta.opciones) == ("¿Con qué se aplica?", ["Mosquito", "Dron contratado"])
+    [pregunta] = decir("Mosquito")
+    assert pregunta.texto == "¿Qué productos lleva y con qué dosis por ha?"
+    [pregunta] = decir("glifosato y aceite 1", insumos=[{"producto": "glifosato"}, {"producto": "aceite", "dosis_ha": 1}])
+    assert pregunta.texto == "¿Qué dosis de Glifosato 66% por ha? Decímela en litros."
+    orden, _ = decir("2,5")
+    assert "Glifosato 66%: 75 l\nAceite metilado: 30 l\nAgua: 2.895 l" in orden.texto
+    assert len(ordenes(pool, est)) == 1
+
+
+def test_sin_tanque_ni_caldo_los_pregunta_y_quedan_los_del_dueno(pedir, decir, pool, est):
+    """Nunca calcula con el ejemplo del casillero (3.000 y 100; dron, 40 y 10)."""
+    [pregunta] = pedir(equipo="dron")
+    assert pregunta.texto == "¿De cuántos litros es el tanque del dron?"
+    [pregunta] = decir("40 litros")
+    assert pregunta.texto == "¿Cuántos litros de caldo por ha?"
+    orden, instrucciones = decir("10")
+    assert "20 tachadas de 4 ha. Caldo: 10 l/ha" in orden.texto
+    assert instrucciones.texto == INSTRUCCIONES + "\n\nPara las próximas órdenes con dron uso el mismo tanque y caldo."
+    with como(pool, est) as conn:
+        assert op.equipos(conn)["dron"] == op.TanqueCaldo(D(40), D(10))
+    assert len(pedir(texto="otra con el dron", equipo="dron")) == 2             # ya no los pregunta
+
+
+def test_lo_que_pone_el_encargado_no_queda_para_las_proximas(pedir, decir, pool, est):
+    pedir("encargado", equipo="dron")
+    decir("40", "encargado")
+    assert decir("10", "encargado")[1].texto == INSTRUCCIONES
+    with como(pool, est) as conn:
+        assert "dron" not in op.equipos(conn)
+
+
+def test_si_los_productos_no_entran_en_el_caldo_se_pregunta(pedir, decir, pool, est):
+    [pregunta] = pedir(caldo=4)
+    assert pregunta.texto == ("Los productos suman 4,5 litros por ha y el caldo es de 4. Revisá las dosis o el caldo. "
+                              "¿Cuántos litros de caldo por ha?")
+    assert ordenes(pool, est) == []
+    assert decir("100")[0].texto == TEXTO
+
+
+def test_mas_ha_que_las_limpias_se_pregunta(pedir, decir, est):
+    [pregunta] = pedir(ha=90)
+    assert pregunta.texto == "El lote tiene 80 ha limpias. ¿Cuántas ha son?"
+    assert decir("80")[0].texto == TEXTO
+
+
+def test_las_dosis_en_cc_y_en_gramos_se_pasan_a_litros_y_kilos(pedir, pool, est):
+    pedir(insumos=[{"producto": "aceite", "dosis_ha": 500, "unidad": "cc"}, {"producto": "sulfato", "dosis_ha": 800, "unidad": "g"}])
+    assert [(i.producto, i.dosis_ha, i.unidad) for i in ordenes(pool, est)[0].insumos] == [
+        ("Aceite metilado", D("0.5"), "l"), ("Sulfato", D("0.8"), "kg")]
+
+
+def test_un_producto_en_otra_unidad_se_pregunta(pedir, decir, est):
+    [pregunta] = pedir(insumos=[{"producto": "sulfato", "dosis_ha": 2, "unidad": "l"}])
+    assert pregunta.texto == "Sulfato se carga en kilos. ¿Qué dosis de Sulfato por ha? Decímela en kilos."
+    assert "Sulfato: 60 kg" in decir("2 kilos")[0].texto
+
+
+def test_un_total_dicho_se_pasa_a_dosis_por_ha(pedir, decir, pool, est):
+    pedir(insumos=[{"producto": "glifosato"}])
+    decir("200 litros en total")
+    assert ordenes(pool, est)[0].insumos[0].dosis_ha == D("2.5")
+
+
+def test_el_del_catalogo_se_agrega(pedir, admin, pool, est):
+    admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad) values (%s, 'Zqcletodim', "
+                  "'herbicida', 'l')", (codigo_libre(admin, "herbicida"),))
+    assert "Zqcletodim: 30 l" in pedir(insumos=[{"producto": "zqcletodim", "dosis_ha": 1}])[0].texto
+
+
+def test_uno_que_no_esta_en_ningun_lado_se_crea_solo_si_la_persona_lo_confirma(pedir, decir, admin, est):
+    """La orden no pide el Sí: sin esta pregunta, un nombre mal escuchado quedaría como producto nuevo (RB-28)."""
+    def creados():
+        return admin.execute("select nombre, categoria, unidad from producto where establecimiento_id = %s "
+                             "and nombre like 'Zq%%'", (est["est"],)).fetchall()
+    [pregunta] = pedir(insumos=[{"producto": "zqraro", "dosis_ha": 1, "unidad": "l", "categoria": "herbicida"}])
+    assert pregunta.texto == "«Zqraro» no está entre tus productos ni en el catálogo. ¿Lo agrego como herbicida, en litros?"
+    assert pregunta.opciones == ["Sí", "No"] and creados() == []
+    assert "Zqraro: 30 l" in decir("Sí")[0].texto
+    assert creados() == [("Zqraro", "herbicida", "l")]
+
+
+def test_si_no_era_nuevo_se_pregunta_el_nombre(pedir, decir, admin, est):
+    pedir(insumos=[{"producto": "zqraro", "dosis_ha": 1, "unidad": "l", "categoria": "herbicida"}])
+    [pregunta] = decir("No")
+    assert pregunta.texto == "Decime el nombre del producto como figura en el envase, o cancelá la carga."
+    assert "Aceite metilado: 30 l" in decir("aceite")[0].texto
+
+
+def test_varios_lotes_son_una_orden_por_lote(pedir, pool, est):
+    enviados = pedir(lote="Las 80 y Molino")
+    assert [e.texto.split("\n")[1] for e in enviados[:2]] == ["Belgrano, Las 80: 80 ha", "Belgrano, Molino: 45 ha"]
+    assert (enviados[2].texto, enviados[2].opciones) == (
+        "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*.", ["Mandamelas en PDF"])
+    assert len(ordenes(pool, est)) == 2
+
+
+def test_cancelar_mientras_falta_un_dato(pedir, decir, pool, est):
+    pedir(equipo=None)
+    assert decir("cancelar")[0].texto == "Listo, no armé la orden."
+    assert ordenes(pool, est) == []
+
+
+def test_con_otra_carga_en_el_mensaje_la_orden_va_despues_de_confirmarla(decir, modelo, pool, admin, est):
+    texto = "ayer llovieron 20 mm y armame la orden"
+    modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("orden", PEDIDO),
+                                                            FragmentoCarga("lluvia", "ayer llovieron 20 mm")])
+    modelo.extracciones[PEDIDO] = {"lote": "Las 80", "equipo": "mosquito", "insumos": PRODUCTOS}
+    aviso, lluvia = decir(texto)
+    assert aviso.texto == "La orden la armo apenas terminemos con esto."
+    assert lluvia.texto.startswith("Lluvia: 20 mm") and lluvia.opciones == ["Sí", "Corregir", "Cancelar"]
+    assert ordenes(pool, est) == []
+    hecha, orden, instrucciones = decir("Sí")
+    assert hecha.texto.startswith("Listo, cargué la lluvia")
+    assert (orden.texto, instrucciones.texto) == (TEXTO, INSTRUCCIONES)
+    assert len(ordenes(pool, est)) == 1
+
+
+def test_corregirla_anula_esa_y_hace_otra(pedir, decir, modelo, pool, est):
+    pedir()
+    texto = "me equivoqué, el glifosato era 3"
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = {"insumos": [{"producto": "glifosato", "dosis_ha": 3}]}
+    orden, instrucciones = decir(texto)
+    assert "Glifosato 66%: 90 l" in orden.texto
+    assert instrucciones.texto == INSTRUCCIONES + "\n\nReemplaza a la Orden 001, que quedó anulada."
+    assert [(o.nombre, o.insumos[0].dosis_ha) for o in ordenes(pool, est)] == [("Orden 002", 3)]
+
+
+def test_si_no_se_entiende_que_corregir_la_orden_queda_igual(pedir, decir, modelo, pool, est):
+    pedir()
+    texto = "me equivoqué en la orden"
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    [respuesta] = decir(texto)
+    assert respuesta.texto == "¿Qué cambia en la orden? Decímelo completo, por ejemplo: «en la orden el glifosato era 3»."
+    assert [o.nombre for o in ordenes(pool, est)] == ["Orden 001"]
+
+
+def test_deshacer_la_anula(pedir, decir, pool, est):
+    pedir()
+    assert "Orden: Las 80, 80 ha, con mosquito (Orden 001)" in decir("deshacer")[0].texto
+    decir("Sí")
+    assert ordenes(pool, est) == []
+
+
+# El PDF -------------------------------------------------------------------------------------------------------------
+
+def paginas(enviado):
+    return PdfReader(io.BytesIO(enviado.documento[1])).pages[0].extract_text()
+
+
+def test_mandamela_en_pdf_manda_el_archivo_solo(pedir, decir, admin, est):
+    pedir()
+    [archivo] = decir("Mandamela en PDF")
+    assert archivo.documento[0] == "Orden 001.pdf" and archivo.documento[2] == "application/pdf" and archivo.texto == ""
+    assert "Las 80" in paginas(archivo) and "2.865" in paginas(archivo)
+    assert estado(admin, est) == "consulta_respondida"
+
+
+def test_el_boton_manda_la_orden_de_ese_mensaje_aunque_haya_otra_despues(pedir, decir, canal, est):
+    pedir()
+    boton = canal.ultimo().botones[0]
+    pedir(texto="otra para el molino", lote="Molino")
+    assert boton.titulo == "Mandamela en PDF" and boton.id == "texto:Mandame el PDF de la orden 1"
+    [archivo] = decir(boton.id.removeprefix("texto:"))
+    assert archivo.documento[0] == "Orden 001.pdf"
+
+
+def test_las_de_varios_lotes_van_en_un_archivo_cada_una(pedir, decir, canal, est):
+    pedir(lote="Las 80 y Molino")
+    boton = canal.ultimo().botones[0]
+    assert boton.id == "texto:Mandame el PDF de las órdenes 1 y 2"
+    assert [e.documento[0] for e in decir(boton.id.removeprefix("texto:"))] == ["Orden 001.pdf", "Orden 002.pdf"]
+    assert len(decir("pasamelas en pdf")) == 2
+
+
+def test_el_pdf_de_una_orden_por_el_lote(pedir, decir, est):
+    pedir()
+    pedir(texto="otra para el molino", lote="Molino")
+    assert decir("mandame el pdf de Las 80")[0].documento[0] == "Orden 001.pdf"
+
+
+def test_pedir_el_pdf_no_toca_la_carga_que_espera(pedir, decir, est):
+    pedir()
+    decir("ayer llovieron 20 mm")
+    archivo, recordatorio = decir("Mandamela en PDF")
+    assert archivo.documento[0] == "Orden 001.pdf"
+    assert recordatorio.texto.startswith("Sigo esperando tu respuesta. Lluvia: 20 mm")
+    assert recordatorio.opciones == ["Sí", "Corregir", "Cancelar"]
+    assert decir("Sí")[0].texto.startswith("Listo, cargué la lluvia")
+
+
+def test_sin_ordenes_no_hay_pdf(decir, est):
+    assert decir("mandame el pdf")[0].texto == "No tenés ninguna orden pendiente."
+    assert decir("mandame el pdf de la orden 7")[0].texto == "No encontré la Orden 007."
+
+
+def test_si_el_archivo_no_sale_se_avisa(pedir, decir, canal, monkeypatch, est):
+    pedir()
+
+    def falla(*a):
+        raise RuntimeError("Meta no lo aceptó")
+    monkeypatch.setattr(canal, "enviar_documento", falla)
+    assert decir("Mandamela en PDF")[0].texto == "No pude mandarte el PDF. Probá de nuevo en un rato o bajalo del panel."
+
+
+# Hecho --------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("texto", ["hecho", "Hecho.", "ya está hecho", "Listo, hecho", "ya terminó", "terminó el plaguero",
+                                   "la orden ya está hecha", "hecha la orden 3", "Eh, ya está hecha"])
+def test_se_reconoce_hecho(texto):
+    assert es_hecho(texto)
+
+
+@pytest.mark.parametrize("texto", ["listo", "sí", "no está hecho", "hecho, fueron 75 ha", "todavía no terminó",
+                                   "hecha la siembra", "", None])
+def test_no_todo_es_hecho(texto):
+    assert not es_hecho(texto)
+
+
+def test_hecho_muestra_la_labor_de_hoy_y_con_el_si_la_carga(pedir, decir, pool, admin, est, comprar):
+    comprar(glifosato="500", sulfentrazone="500", aceite="500")
+    pedir()
+    [pregunta] = decir("Hecho")
+    assert pregunta.texto.startswith("Labor: Pulverización con mosquito en Las 80, 80 ha, el jueves 3/12/2026.\n"
+                                     "Con esto queda hecha la Orden 001.\n"
+                                     "- Glifosato 66%: 2,5 l/ha.\n- Sulfentrazone: 1 l/ha.\n- Aceite metilado: 1 l/ha.\n")
+    assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
+    assert labores(admin, est) == [] and ordenes(pool, est)[0].estado == "pendiente"
+
+    [respuesta] = decir("Sí")
+    assert respuesta.texto == ("Listo, cargué la labor: Pulverización con mosquito en Las 80, 80 ha, el jueves 3/12/2026. "
+                               "La Orden 001 quedó hecha.")
+    [o] = ordenes(pool, est)
+    assert (o.estado, o.labor_fecha) == ("hecha", HOY)
+    assert labores(admin, est) == [(HOY, "pulverizacion_mosquito", 80, False, "bot", o.id)]
+    assert stock(admin, est["glifosato"]) == 300
+
+
+def test_hecho_lo_dice_el_encargado_sin_ver_costos(pedir, decir, pool, est):
+    pedir()
+    [pregunta] = decir("hecho", "encargado")
+    assert "US$" not in pregunta.texto and "Costo" not in pregunta.texto
+    decir("Sí", "encargado")
+    assert ordenes(pool, est)[0].estado == "hecha"
+
+
+def test_antes_del_si_se_corrigen_las_ha_la_fecha_y_las_dosis(pedir, decir, admin, pool, est):
+    pedir()
+    decir("hecho")
+    [pregunta] = decir("fueron 75 ha ayer, con 3 de glifosato", carga="labor", ha=75, fecha_dicha="ayer",
+                       insumos=[{"producto": "glifosato", "dosis_ha": 3}])
+    assert "75 ha, el miércoles 2/12/2026" in pregunta.texto and "- Glifosato 66%: 3 l/ha." in pregunta.texto
+    assert "- Aceite metilado: 1 l/ha." in pregunta.texto
+    decir("Sí")
+    o = ordenes(pool, est)[0]
+    assert labores(admin, est) == [(date(2026, 12, 2), "pulverizacion_mosquito", 75, False, "bot", o.id)]
+
+
+def test_lo_que_dice_al_avisar_pisa_lo_de_la_orden(pedir, decir, pool, est):
+    pedir()
+    [pregunta] = decir("la orden de Las 80 se hizo ayer, 75 ha", carga="orden_hecha", lote="Las 80", ha=75,
+                       fecha_dicha="ayer")
+    assert "75 ha, el miércoles 2/12/2026" in pregunta.texto and "- Glifosato 66%: 2,5 l/ha." in pregunta.texto
+
+
+def test_la_del_dron_va_como_contratada(pedir, decir, admin, est):
+    pedir(equipo="dron", tanque=40, caldo=10)
+    assert "Contratada." in decir("hecho")[0].texto
+    decir("Sí")
+    assert labores(admin, est)[0][1:4] == ("pulverizacion_dron", 80, True)
+
+
+def test_con_varias_pendientes_pregunta_cual(pedir, decir, pool, est):
+    pedir()
+    pedir(texto="otra para el molino", lote="Molino")
+    [pregunta] = decir("hecho")
+    assert pregunta.texto == ("¿Cuál se hizo?\n1. Molino, 45 ha, con mosquito (Orden 002)\n"
+                              "2. Las 80, 80 ha, con mosquito (Orden 001)")
+    assert "en Las 80, 80 ha" in decir("2")[0].texto
+    decir("Sí")
+    assert [(o.lote, o.estado) for o in ordenes(pool, est)] == [("Molino", "pendiente"), ("Las 80", "hecha")]
+
+
+@pytest.mark.parametrize("respuesta", ["Las 80", "la de Las 80", "1"])
+def test_cual_se_contesta_con_el_nombre_o_el_numero(pedir, decir, est, respuesta):
+    pedir(texto="otra para el molino", lote="Molino")
+    pedir()
+    decir("hecho")
+    assert "en Las 80, 80 ha" in decir(respuesta)[0].texto
+
+
+@pytest.mark.parametrize("texto, extraido", [("la orden de Las 80 ya está hecha", {"lote": "Las 80"}),
+                                             ("hecha la orden 1", {})])
+def test_si_dice_cual_no_se_pregunta(pedir, decir, est, texto, extraido):
+    pedir()
+    pedir(texto="otra para el molino", lote="Molino")
+    kw = {"carga": "orden_hecha", **extraido} if extraido else {}
+    assert "en Las 80, 80 ha" in decir(texto, **kw)[0].texto
+
+
+def test_un_lote_sin_orden_muestra_las_pendientes(pedir, decir, est):
+    pedir()
+    [pregunta] = decir("la orden del molino ya está hecha", carga="orden_hecha", lote="el molino")
+    assert pregunta.texto == ("No encontré una orden pendiente para «el molino». ¿Cuál se hizo?\n"
+                              "1. Las 80, 80 ha, con mosquito (Orden 001)")
+
+
+def test_hecho_sin_ordenes_pendientes(decir, admin, est):
+    assert decir("hecho")[0].texto == "No tenés ninguna orden pendiente."
+    assert decir("ya se hizo la orden de Las 80", carga="orden_hecha", lote="Las 80")[0].texto == \
+        "No tenés ninguna orden pendiente."
+    assert labores(admin, est) == []
+
+
+def test_la_carga_que_espera_confirmacion_va_primero(pedir, decir, pool, est):
+    pedir()
+    decir("ayer llovieron 20 mm")
+    aviso, pregunta = decir("hecho")
+    assert aviso.texto == "Eso parece otra carga: la anoto y la vemos apenas terminemos con esta."
+    assert pregunta.texto.startswith("Lluvia: 20 mm")
+    lluvia, labor = decir("Sí")
+    assert lluvia.texto.startswith("Listo, cargué la lluvia") and "en Las 80, 80 ha" in labor.texto
+    decir("Sí")
+    assert ordenes(pool, est)[0].estado == "hecha"
+
+
+def test_hecho_no_reemplaza_al_si(pedir, decir, admin, est):
+    """El Sí es una respuesta explícita: "hecho" otra vez vuelve a mostrar lo que se confirma."""
+    pedir()
+    decir("hecho")
+    assert decir("hecho")[0].texto.startswith("No entendí «hecho». Tengo esto:")
+    assert labores(admin, est) == []
+
+
+def test_si_la_marcaron_en_el_panel_mientras_tanto_no_se_carga_dos_veces(pedir, decir, pool, admin, est):
+    pedir()
+    decir("hecho")
+    with como(pool, est) as conn:
+        op.hacer_orden(conn, op.listar_ordenes(conn)[0].id, HOY)
+    assert "La orden ya está hecha." in decir("Sí")[0].texto
+    assert len(labores(admin, est)) == 1
+
+
+def test_deshacer_la_labor_deja_la_orden_pendiente_otra_vez(pedir, decir, pool, est):
+    pedir()
+    decir("hecho")
+    decir("Sí")
+    decir("deshacer")
+    decir("Sí")
+    assert ordenes(pool, est)[0].estado == "pendiente"
+
+
+def test_corregir_la_labor_ya_cargada_la_deja_unida_a_la_orden(pedir, decir, modelo, admin, pool, est):
+    pedir()
+    decir("hecho")
+    decir("Sí")
+    texto = "me equivoqué, fueron 70 ha"
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = {"ha": 70}
+    decir(texto)
+    decir("Sí")
+    o = ordenes(pool, est)[0]
+    assert o.estado == "hecha" and labores(admin, est) == [(HOY, "pulverizacion_mosquito", 70, False, "bot", o.id)]
+
+
+def test_nadie_marca_ni_ve_las_ordenes_de_otro_establecimiento(pedir, admin, enviar, worker, canal, est):
+    pedir()
+    otro = crear_establecimiento(admin, "Otro con bot")
+    tel = admin.execute("select telefono_whatsapp from usuario where id = %s", (otro["dueno"],)).fetchone()[0]
+    for texto in ("hecho", "mandame el pdf"):
+        enviar(tel, texto)
+        worker.procesar_todo()
+        assert canal.ultimo().texto == "No tenés ninguna orden pendiente."
+
+
+# El aviso de compra (D6) ----------------------------------------------------------------------------------------------
+
+def test_d6_pregunta_por_lo_que_paso_a_negativo_y_abre_la_compra(pedir, decir, admin, est, comprar):
+    comprar(glifosato="500", sulfentrazone="80")                 # el aceite, en 0; el sulfentrazone queda justo en 0
+    pedir()
+    decir("hecho")
+    hecha, aviso = decir("Sí")
+    assert hecha.texto.startswith("Listo, cargué la labor")
+    assert (aviso.texto, aviso.opciones) == ("Aceite metilado quedó en −80 l. ¿Cargamos la compra?", ["Sí, cargar", "Después"])
+    [pregunta] = decir("Sí, cargar")
+    assert pregunta.texto == "¿Cuánto Aceite metilado compraste? Decime la cantidad en litros."
+    [confirmacion] = decir("200 litros")
+    assert confirmacion.texto.startswith("Compra: 200 l de Aceite metilado el jueves 3/12/2026.")
+    assert decir("Sí")[0].texto.startswith("Listo, cargué la compra")
+    assert stock(admin, est["aceite"]) == 120
+
+
+def test_d6_es_para_cualquier_labor_cargada_por_el_bot(decir, est):
+    decir("fumigué Las 80 con 1 litro de aceite", carga="labor", tipo="pulverizacion", lote="Las 80",
+          insumos=[{"producto": "aceite", "dosis_ha": 1}])
+    assert decir("Sí")[-1].texto == "Aceite metilado quedó en −80 l. ¿Cargamos la compra?"
+
+
+def test_d6_no_avisa_si_ya_estaba_negativo_y_vuelve_a_avisar_si_una_compra_lo_repuso(pedir, decir, est, comprar):
+    solo_aceite = {"insumos": [{"producto": "aceite", "dosis_ha": 1}]}
+
+    def otra(texto):
+        pedir(texto=texto, **solo_aceite)
+        decir("hecho")
+        return [e.texto for e in decir("Sí")][1:]
+    assert otra("la primera") == ["Aceite metilado quedó en −80 l. ¿Cargamos la compra?"]
+    assert otra("la segunda") == []                              # de −80 a −160
+    comprar(aceite="170")                                        # queda en 10
+    assert otra("la tercera") == ["Aceite metilado quedó en −70 l. ¿Cargamos la compra?"]
+
+
+def test_d6_con_varios_productos(pedir, decir, est):
+    pedir()
+    decir("hecho")
+    assert decir("Sí")[1].texto == ("Quedaron en negativo:\n- Aceite metilado: −80 l\n- Glifosato 66%: −200 l\n"
+                                    "- Sulfentrazone: −80 l\n¿Cargamos la compra?")
+    assert decir("dale")[0].texto.startswith("¿Cuánto Aceite metilado compraste?")
+    assert decir("100")[0].texto.startswith("¿Cuánto Glifosato 66% compraste?")
+
+
+def test_d6_despues_no_carga_nada(pedir, decir, canal, admin, est):
+    pedir(insumos=[{"producto": "aceite", "dosis_ha": 1}])
+    decir("hecho")
+    decir("Sí")
+    si, despues = canal.ultimo().botones
+    assert (si.id, despues.id) == ("texto:Sí, cargar la compra de Aceite metilado", "texto:Después cargo la compra")
+    assert decir("Después")[0].texto == "Dale. Cuando la tengas, mandámela."
+    assert decir(despues.id.removeprefix("texto:"))[0].texto == "Dale. Cuando la tengas, mandámela."
+    assert decir("sí")[0].texto == "No tengo ninguna carga esperando confirmación."     # la pregunta ya se contestó
+
+
+def test_d6_el_boton_abre_la_compra(pedir, decir, canal, est):
+    pedir(insumos=[{"producto": "aceite", "dosis_ha": 1}])
+    decir("hecho")
+    decir("Sí")
+    boton = canal.ultimo().botones[0].id.removeprefix("texto:")
+    assert decir(boton)[0].texto.startswith("¿Cuánto Aceite metilado compraste?")
+
+
+def test_d6_no_bloquea_otra_cosa_se_atiende_normal(pedir, decir, est):
+    pedir()
+    decir("hecho")
+    decir("Sí")
+    assert decir("ayer llovieron 20 mm")[0].texto.startswith("Lluvia: 20 mm")
+
+
+def test_d6_vence_a_los_30_minutos(pedir, decir, reloj, est):
+    pedir()
+    decir("hecho")
+    decir("Sí")
+    reloj.avanzar(minutes=31)
+    assert decir("sí")[0].texto == "No tengo ninguna carga esperando confirmación."
+
+
+def test_d6_no_se_pregunta_con_mensajes_en_cola(pedir, decir, enviar, worker, canal, reloj, est):
+    pedir()
+    decir("hecho")
+    antes = len(canal.enviados)
+    enviar(est["tel_dueno"], "Sí")
+    enviar(est["tel_dueno"], "ayer llovieron 20 mm", enviado_en=reloj() + timedelta(seconds=1))
+    worker.procesar_todo()
+    assert not any("¿Cargamos la compra?" in e.texto for e in canal.enviados[antes:])
+
+
+def test_d6_en_una_confirmacion_de_varias_cuenta_el_total(decir, modelo, admin, est, comprar):
+    """Dos labores con el mismo producto: ninguna sola lo deja en negativo, las dos sí."""
+    comprar(aceite="100")
+    texto = "fumigué Las 80 y el Molino con aceite"
+    decir(texto, carga="labor", tipo="pulverizacion", lote="Las 80 y Molino", insumos=[{"producto": "aceite", "dosis_ha": 1}])
+    assert decir("Sí, cargar todas")[-1].texto == "Aceite metilado quedó en −25 l. ¿Cargamos la compra?"
+
+
+def test_d6_el_encargado_tambien(pedir, decir, est):
+    pedir(insumos=[{"producto": "aceite", "dosis_ha": 1}])
+    decir("hecho", "encargado")
+    assert decir("Sí", "encargado")[1].texto == "Aceite metilado quedó en −80 l. ¿Cargamos la compra?"
+
+
+def test_d6_al_corregir_una_labor_cuenta_el_stock_de_antes_de_corregirla(decir, modelo, est, comprar):
+    """Con 100 litros, 80 usados y corregidos a 160: pasa de 20 a −60. Corregir una que ya estaba en negativo no avisa."""
+    comprar(aceite="100")
+    decir("fumigué Las 80 con 1 litro de aceite", carga="labor", tipo="pulverizacion", lote="Las 80",
+          insumos=[{"producto": "aceite", "dosis_ha": 1}])
+    assert len(decir("Sí")) == 1
+
+    def corregir(texto, dosis):
+        modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+        modelo.extracciones[texto] = {"insumos": [{"producto": "aceite", "dosis_ha": dosis}]}
+        decir(texto)
+        return [e.texto for e in decir("Sí")][1:]
+    assert corregir("me equivoqué, eran 2 litros", 2) == ["Aceite metilado quedó en −60 l. ¿Cargamos la compra?"]
+    assert corregir("me equivoqué, eran 3 litros", 3) == []
+
+
+def test_si_el_dueno_carga_el_tanque_en_el_panel_mientras_el_bot_lo_pregunta(pedir, decir, pool, admin, est):
+    pedir(equipo="dron")
+    with como(pool, est) as conn:
+        op.guardar_equipo(conn, "dron", "40", "10")
+    orden, _ = decir("ya lo cargué en el panel")
+    assert "20 tachadas de 4 ha" in orden.texto
+    assert estado(admin, est) == "ejecutado" and len(ordenes(pool, est)) == 1
+    assert decir("ayer llovieron 20 mm")[0].texto.startswith("Lluvia: 20 mm")
+
+
+def test_hecho_mientras_falta_un_dato_de_otra_orden(pedir, decir, pool, est):
+    pedir()
+    pedir(texto="otra", lote="Molino", equipo=None)
+    aviso, pregunta = decir("hecho")
+    assert aviso.texto.startswith("Eso parece otra carga") and pregunta.texto == "¿Con qué se aplica?"
+    enviados = decir("mosquito")
+    assert enviados[0].texto.startswith("*Orden de pulverización*\nBelgrano, Molino")
+    assert enviados[-1].texto.startswith("¿Cuál se hizo?")

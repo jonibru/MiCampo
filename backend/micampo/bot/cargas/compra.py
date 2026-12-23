@@ -127,6 +127,14 @@ class Compra:
                 "moneda": _moneda(extraido.get("moneda")), "proveedor": extraido.get("proveedor"),
                 "items": [_item(e) for e in extraido.get("items") or [] if e.get("producto")]}
 
+    def de_productos(self, productos: list[dict], referencia: date) -> dict:
+        """El borrador con esos productos ({"id", "nombre", "unidad"}) ya puestos; falta cuánto (aviso de compra, D6)."""
+        datos = self.desde_extraccion({"items": [{"producto": p["nombre"]} for p in productos]}, referencia)
+        for item, p in zip(datos["items"], productos, strict=True):
+            prod_bot.elegir_producto(item, {"producto_id": p["id"], "catalogo_id": None, "nombre": p["nombre"],
+                                            "unidad": p["unidad"], "cultivo_id": None})
+        return datos
+
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:
         n = copy.deepcopy(datos)

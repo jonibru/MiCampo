@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-23.1"
+VERSION_PROMPT = "2026-12-24.1"
 
 CONTEXTO = """
 
@@ -28,7 +28,8 @@ Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
     un lote, gasoil que compró o que le trajeron, una silobolsa, una cosecha, un envío de grano, una venta de grano), o avisa que
-    quiere cargar algo, aunque todavía no dé los datos ("quiero cargar una siembra").
+    quiere cargar algo, aunque todavía no dé los datos ("quiero cargar una siembra"). También si pide que le armes la orden de
+    trabajo para el que aplica, o avisa que una orden ya se hizo.
   - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, las
     silobolsas y el grano guardado, la
     lista de sus lotes o productos, quién cargó algo). También lo que sigue a una consulta reciente de la charla
@@ -76,6 +77,15 @@ Tipos de carga:
   del lote 5"). Si la bolsa quedó "ahí", "ahí mismo" o "en el lote", cambialo por el lote que se cosechó: "cosechamos soja
   en el lote 5 y dejamos dos silobolsas ahí mismo" da "dejamos dos silobolsas en el lote 5. El grano es soja del lote 5". Sacar o vender grano de una silobolsa no es armarla: es envio o venta. Las bolsas de semilla o de
   fertilizante que se compran son compra.
+- orden: pide armar una orden de trabajo para el plaguero (lo que tiene que aplicar en un lote y qué va en cada tachada). Es algo
+  que todavía no se hizo: "armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1", "haceme una orden de
+  pulverización para el lote 5", "pasale al plaguero que aplique 2 litros de glifosato en el molino". Si cuenta que ya se
+  aplicó, es labor. Como en labor, la misma orden para varios lotes es una sola carga, y si dice algo distinto de cada lote,
+  una por lote.
+- orden_hecha: avisa que una orden ya se hizo, o que el plaguero terminó ("la orden de Las 80 ya está hecha", "el plaguero
+  terminó el lote 5", "hecho, al final fueron 75 hectáreas"), con todo lo que diga (el lote, el día, las hectáreas, las dosis)
+  en el fragmento. Solo si nombra la orden o al plaguero, o si la charla muestra una orden que el bot armó; si no, contar que
+  se aplicó es labor.
 - cosecha: la cosecha o trilla de un lote, aunque no diga los kilos ("cosechamos el girasol", "agregá la cosecha de
   girasol en 30 hectáreas"). Nunca es labor ni otra_carga. Si el mensaje cuenta otra carga y además da un dato de la
   cosecha (hectáreas, kilos), son dos cargas: "pasamos el rolo en 30 hectáreas después de la cosecha de girasol, que
@@ -346,6 +356,41 @@ que la persona no nombró, aunque esté en el borrador; el sistema sabe cuál es
         "insumos": {"type": "array", "items": _INSUMO},
         "insumos_quitar": {"type": "array", "items": {"type": "string"}},
     }, opcionales=("semillas_metro",)),
+)
+
+EXTRACTORES["orden"] = (
+    """\
+Extraé los datos de una orden de trabajo para el plaguero (lo que tiene que aplicar en un lote), de un mensaje de WhatsApp en
+español rioplatense ("armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1").
+
+- lote: el lote como lo nombra la persona, sin el campo ("lote 4", "Las 80", "el bajo"). Los números, en cifras. null si no lo
+  dice. Si nombra varios, van todos juntos, como los dice ("4 y 5", "del 2 al 5").
+- campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
+- todo_el_campo: true solo si es para todo un campo o todos sus lotes: el campo va en campo, y lote, en null. false si no.
+- ha: las hectáreas a aplicar. null si no se dicen. "Las 80" es el nombre de un lote, no las hectáreas.
+- equipo: mosquito o dron. null si no se dice.
+- tanque: los litros que entran en el tanque del equipo ("con el tanque de 2500"). null si no se dice.
+- caldo: los litros de caldo (o de agua) por hectárea ("a 80 litros de caldo", "con 100 litros de agua por hectárea"). Es para la
+  mezcla entera, no la dosis de un producto. null si no se dice.
+- insumos: cada producto, con producto (el nombre como lo dice, con la concentración si la dice: "glifosato 66"), dosis_ha (la
+  dosis por hectárea: en "glifosato 2,5" es 2.5) y la unidad si la dice (l, cc, kg o g). Además, la categoría si se dice o si el
+  nombre la deja clara ("glifosato" es herbicida, "aceite" es coadyuvante). Un dato que no se dice se omite; no va en null. El
+  agua no es un producto. Lista vacía si no se nombra ningún producto.
+- insumos_quitar: solo en una corrección, los productos que la persona dice que no van. Lista vacía si no.""" + _NUMEROS
+    + _CORRECCION + """
+En una corrección, en insumos va solo el producto que cambia, con lo que cambia. Una dosis dicha sin nombrar el producto es de uno
+que ya está en el borrador: devolvé un insumo con esa dosis y sin producto (se omite).""",
+    _objeto({
+        "lote": _TEXTO, "campo": _TEXTO, "todo_el_campo": {"type": "boolean"}, "ha": _NUMERO,
+        "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron"]}, {"type": "null"}]},
+        "tanque": _NUMERO, "caldo": _NUMERO,
+        "insumos": {"type": "array", "items": _objeto(
+            {"producto": {"type": "string"}, "dosis_ha": {"type": "number"},
+             "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g"]},
+             "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "otro"]}},
+            opcionales=("producto", "dosis_ha", "unidad", "categoria"))},
+        "insumos_quitar": {"type": "array", "items": {"type": "string"}},
+    }),
 )
 
 EXTRACTORES["combustible"] = (

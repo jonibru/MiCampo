@@ -28,6 +28,11 @@ class AudioMuyGrande(Exception):
     """El audio pesa más que TAMANO_MAXIMO_AUDIO: no se baja entero."""
 
 
+# Un botón manda su título, como si la persona lo escribiera. Si su id empieza así, manda lo que sigue: se puede tocar
+# mucho después, y así dice de qué era («Mandame el PDF de la orden 1»).
+CON_TEXTO = "texto:"
+
+
 @dataclass(frozen=True)
 class Opcion:
     id: str
@@ -41,6 +46,10 @@ class Canal(Protocol):
 
     def enviar_opciones(self, telefono: str, texto: str, opciones: list[Opcion]) -> None:
         """Un mensaje con botones de respuesta (por ejemplo Sí, Corregir, Cancelar)."""
+        ...
+
+    def enviar_documento(self, telefono: str, nombre: str, contenido: bytes, tipo_mime: str) -> None:
+        """Un archivo, sin ningún texto: listo para reenviar."""
         ...
 
     def descargar_media(self, media_id: str) -> tuple[bytes, str]:

@@ -179,3 +179,45 @@ def test_un_audio_mas_grande_de_lo_que_dice_se_corta_sin_leerlo_entero(monkeypat
     from micampo.bot.canal import AudioMuyGrande
     with pytest.raises(AudioMuyGrande):
         _bajar(monkeypatch, {"url": "https://meta.test/a", "mime_type": "audio/ogg"}, b"x" * 50, maximo=10)
+
+
+# Documentos y botones con su propio texto (24/12/2026) ----------------------------------------------------------------
+
+def test_un_documento_se_sube_y_se_manda_con_su_nombre(monkeypatch):
+    import io
+    pedidos = []
+
+    class Respuesta(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def abrir(pedido, timeout=None):
+        pedidos.append(pedido)
+        return Respuesta(b'{"id": "MEDIA-1"}' if pedido.full_url.endswith("/media") else b"{}")
+
+    monkeypatch.setattr("urllib.request.urlopen", abrir)
+    CanalWhatsApp("T", "123").enviar_documento("+5493735533546", "Orden 001.pdf", b"%PDF-1.7\r\n\x00\xff", "application/pdf")
+    subida, envio = pedidos
+    assert subida.full_url.endswith("/123/media") and subida.get_header("Authorization") == "Bearer T"
+    separador = subida.get_header("Content-type").removeprefix("multipart/form-data; boundary=")
+    partes = subida.data.split(f"--{separador}".encode())
+    assert partes[0] == b"" and partes[-1] == b"--\r\n" and len(partes) == 5
+    assert partes[1] == b'\r\nContent-Disposition: form-data; name="messaging_product"\r\n\r\nwhatsapp\r\n'
+    assert partes[2] == b'\r\nContent-Disposition: form-data; name="type"\r\n\r\napplication/pdf\r\n'
+    assert partes[3] == (b'\r\nContent-Disposition: form-data; name="file"; filename="Orden 001.pdf"\r\n'
+                         b"Content-Type: application/pdf\r\n\r\n%PDF-1.7\r\n\x00\xff\r\n")
+    assert envio.full_url.endswith("/123/messages")
+    assert json.loads(envio.data) == {"messaging_product": "whatsapp", "to": "543735533546", "type": "document",
+                                      "document": {"id": "MEDIA-1", "filename": "Orden 001.pdf"}}
+
+
+def test_un_boton_puede_decir_mas_que_su_titulo():
+    """Un botón de un mensaje viejo se puede tocar más tarde: el de la orden dice de cuál es."""
+    def boton(id_, titulo):
+        return parsear_webhook(webhook({"id": "w", "from": "549", "timestamp": "1764763200", "type": "interactive",
+                                        "interactive": {"type": "button_reply", "button_reply": {"id": id_, "title": titulo}}}))[0].texto
+    assert boton("texto:Mandame el PDF de la orden 1", "Mandamela en PDF") == "Mandame el PDF de la orden 1"
+    assert boton("si", "Sí") == "Sí"

@@ -102,8 +102,9 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
 
     enviar(est["tel_dueno"], "Sí")
     worker.procesar_todo()
-    assert canal.ultimo().texto == ("Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha, "
-                                    "el miércoles 2/12/2026.")
+    assert canal.textos()[-2:] == ["Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha, "
+                                   "el miércoles 2/12/2026.",
+                                   "Glifosato 48% quedó en −100 l. ¿Cargamos la compra?"]        # D6 (24/12/2026)
     assert labores(admin, est) == [(date(2026, 12, 2), "pulverizacion_mosquito", Decimal("50.00"), False,
                                     est["dueno"], "bot", m, Decimal("900.00"))]
     assert stock(admin, est["glifo"]) == Decimal("-100")
@@ -672,8 +673,8 @@ def test_hu21_lluvia_y_labor_en_un_mensaje_se_confirman_juntas(worker, canal, ad
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
     assert r.texto.startswith("Entendí 2 cargas. Revisalas:\n\n1. Lluvia: 20 mm")
     assert "\n\n2. Labor: Pulverización con mosquito en Lote 1" in r.texto
-    r = conversar(worker, canal, enviar, est["tel_dueno"], "Sí, cargar todas")
-    assert r.texto.startswith("Listo, cargué las 2:\n- Lluvia: 20 mm")
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí, cargar todas")
+    assert canal.textos()[-2].startswith("Listo, cargué las 2:\n- Lluvia: 20 mm")      # el último es el aviso de compra (D6)
     assert len(labores(admin, est)) == 1
 
 
