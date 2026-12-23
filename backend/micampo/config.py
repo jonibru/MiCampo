@@ -38,6 +38,7 @@ class Config:
     bot_telefono: str | None = None
     panel_url: str = "https://micampo-panel.pages.dev/inicio"   # el bot lo nombra en su ayuda
     modelo: str = "claude-sonnet-5-5"                              # MICAMPO_MODELO: uno de modelo_claude.PRECIOS
+    version: str | None = None                                     # el commit que corre; lo dice /salud
 
     @property
     def guarda_audios(self) -> bool:
@@ -79,4 +80,7 @@ class Config:
             bot_telefono=os.environ.get("BOT_TELEFONO", "").strip() or None,
             panel_url=os.environ.get("PANEL_URL", "").strip() or cls.panel_url,
             modelo=os.environ.get("MICAMPO_MODELO", "").strip() or cls.modelo,
+            # Las ponen solos Northflank y Render: no se cargan a mano. En otro lado, la versión queda sin decir.
+            version=(os.environ.get("NF_DEPLOYMENT_SHA", "").strip()
+                     or os.environ.get("RENDER_GIT_COMMIT", "").strip() or None),
         )

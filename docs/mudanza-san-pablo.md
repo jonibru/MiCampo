@@ -60,7 +60,7 @@ time nc -z -w 5 aws-0-sa-east-1.pooler.supabase.com 5432
 1. Create new → Service → **Combined** (arma y publica desde el repo). Nombre `backend`.
 2. Repositorio: conectar GitHub, elegir `MiCampo` y la rama **`main`**.
 3. Build: **Dockerfile**, con ubicación `/backend/Dockerfile` y contexto `/backend`.
-4. Reglas de armado por ruta, para que un cambio del panel no vuelva a publicar el backend: solo `backend/**`.
+4. Reglas de armado por ruta: ninguna. Cada merge a `main` se publica y se controla con la acción "Publicar backend" (`backend/README.md`, "Publicar en Northflank").
 5. Environment → formato ENV: pegar `backend/variables-nube.txt` y completar los valores. Las tres de audios salen de `backend/.env` y el resto, de Render. **`BOT_WORKER` queda en `0`.** Para probar el panel desde la compu, sumar `,http://localhost:5173` a `PANEL_ORIGENES`.
 6. Puerto: `8000`, HTTP, **público**.
 7. Recursos: plan `nf-compute-20` (0,2 vCPU y 512 MB) y **1 instancia**.

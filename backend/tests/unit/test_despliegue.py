@@ -7,6 +7,10 @@ el servicio no arranca: estos tests lo frenan antes.
 import pathlib
 import re
 
+import pytest
+
+from micampo.config import Config
+
 RAIZ = pathlib.Path(__file__).resolve().parents[3]
 BACKEND = RAIZ / "backend"
 
@@ -85,3 +89,37 @@ def test_la_lista_de_la_nube_no_lleva_claves_escritas():
     con_valor = {k: v for k, v in _variables_nube().items() if v.strip()}
     assert con_valor == {"PORT": "8000", "WHATSAPP_API_VERSION": "v23.0", "BOT_WORKER": "0",
                          "PANEL_ORIGENES": "https://micampo-panel.pages.dev"}
+
+
+@pytest.fixture
+def entorno(monkeypatch):
+    for clave in ("DATABASE_URL", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_APP_SECRET",
+                  "WHATSAPP_VERIFY_TOKEN", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(clave, "x")
+    for clave in ("NF_DEPLOYMENT_SHA", "RENDER_GIT_COMMIT"):
+        monkeypatch.delenv(clave, raising=False)
+    return monkeypatch
+
+
+@pytest.mark.parametrize("variable", ["NF_DEPLOYMENT_SHA", "RENDER_GIT_COMMIT"])
+def test_la_version_sale_de_lo_que_ponen_northflank_o_render(entorno, variable):
+    """Las ponen solos: no hay nada que cargar a mano."""
+    entorno.setenv(variable, "7b340798d4affd6330959e8b6413393b2149682e")
+    assert Config.desde_entorno().version == "7b340798d4affd6330959e8b6413393b2149682e"
+
+
+def test_sin_hosting_la_version_queda_nula(entorno):
+    assert Config.desde_entorno().version is None
+
+
+def test_la_app_publicada_recibe_la_version():
+    fuente = (BACKEND / "micampo" / "api.py").read_text(encoding="utf-8")
+    assert "version=config.version" in fuente
+
+
+def test_cada_merge_a_main_controla_que_se_publico():
+    """El 23/12/2026 un merge a main no llegó a Northflank y nadie se enteró hasta que el panel se rompió."""
+    accion = (RAIZ / ".github" / "workflows" / "publicar-backend.yml").read_text(encoding="utf-8")
+    assert re.search(r"push:\s*\n\s*branches: \[main\]", accion)
+    assert "python3 -m herramientas.publicar_backend" in accion
+    assert "secrets.NORTHFLANK_TOKEN" in accion
