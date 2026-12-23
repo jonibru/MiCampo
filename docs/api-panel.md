@@ -817,38 +817,59 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 
 Si al anular el stock de un insumo queda negativo, el backend no avisa: la base lo marca para revisar (RN-32), y se verá en la pantalla de stock.
 
-## Combustible (decisiones del 4/12 y 21/12/2026; RF-45, RN-01, RN-16) · carga de gasoil
+## Combustible (decisiones del 4/12, 21/12 y 23/12/2026; RF-45, RN-01, RN-16, RN-32) · gasoil comprado y traído
 
-Una carga de gasoil es una **nota informativa**: litros y fecha, con el precio opcional. No es stock ni **suma a ningún costo**, porque el precio de referencia de cada labor ya incluye el combustible (RN-11). Solo gasoil. Lo cargan el dueño y el encargado. El encargado sin costos (`sin_costos`) ve las cargas y los litros, pero no `moneda`, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` ni `precio_litro_usd` (RB-18).
+Cada carga dice qué fue (`tipo`):
+
+| `tipo` | Qué es | Saldo a favor |
+|---|---|---|
+| `compra` | Se compró y falta que lo traigan | suma |
+| `entrega` | Lo trajeron, llegó o se retiró | resta |
+| `compra_entregada` | Se compró y lo trajeron en el momento | no cambia |
+
+El **saldo a favor** es lo comprado que falta que traigan: la suma de las cargas vigentes. No es lo que hay en el tanque. Puede ser negativo, si trajeron más de lo cargado como compra: se guarda igual y se avisa (RN-32). Lo cargado antes del 23/12/2026 quedó como `compra_entregada`, salvo dos cargas de La Victoria (migración `20261223180000`).
+
+Es una **nota informativa**: litros y fecha, con el precio opcional en la compra. No es stock ni **suma a ningún costo**, porque el precio de referencia de cada labor ya incluye el combustible (RN-11). Solo gasoil. Lo cargan el dueño y el encargado. El encargado sin costos (`sin_costos`) ve las cargas, los litros y el saldo, pero no `moneda`, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` ni `precio_litro_usd` (RB-18).
 
 ### Cuerpo
 
 ```json
-{ "fecha": "2026-12-04", "litros": "5000", "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
+{ "tipo": "compra", "fecha": "2026-12-04", "litros": "5000", "proveedor": "YPF Agro",
+  "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
 ```
 
-El precio es opcional: `precio_litro` o `importe_total` (el de la factura), uno de los dos o ninguno. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
+`tipo` es obligatorio. `proveedor` es opcional: una nota, el saldo es uno solo. El precio es opcional y va solo en la compra: `precio_litro` o `importe_total` (el de la factura), uno de los dos o ninguno. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
 
 ### `POST /api/combustible/revisar` · implementado
 
-200 con lo que se va a guardar: `{ "fecha", "litros": "5000.00", "moneda", "precio_litro": "2050.0000", "importe_total": null }`. Errores 422: "Va el precio por litro o el total, no los dos." / "El precio por litro tiene que ser más que cero." (`precio_litro`) · "El total tiene que ser más que cero." (`importe_total`) · "Faltan los litros." / "Los litros tienen que ser más que cero." / "Los litros tienen que ser un número." (`litros`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la carga no puede ser futura." / "Falta la fecha." (`fecha`) · "El tipo de cambio no se carga: se usa el actual." (`tipo_cambio`) · "Todavía no hay tipo de cambio cargado." (`moneda`, solo antes de la primera descarga).
+200 con lo que se va a guardar: `{ "tipo", "fecha", "litros": "5000.00", "moneda", "precio_litro": "2050.0000", "importe_total": null, "proveedor" }`. Errores 422: "Decí si compraste el gasoil o si te lo trajeron." (`tipo`) · "El precio va en la compra, no en lo que trajeron." (`precio_litro`) · "El tipo tiene que ser un texto." / "El proveedor tiene que ser un texto." (el campo) · "Va el precio por litro o el total, no los dos." / "El precio por litro tiene que ser más que cero." (`precio_litro`) · "El total tiene que ser más que cero." (`importe_total`) · "Faltan los litros." / "Los litros tienen que ser más que cero." / "Los litros tienen que ser un número." (`litros`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la carga no puede ser futura." / "Falta la fecha." (`fecha`) · "El tipo de cambio no se carga: se usa el actual." (`tipo_cambio`) · "Todavía no hay tipo de cambio cargado." (`moneda`, solo antes de la primera descarga).
 
 ### `POST /api/combustible` · implementado (con clave contra duplicados)
 
 201 con la carga:
 
 ```json
-{ "id": "uuid", "fecha": "2026-12-04", "litros": "5000.00", "moneda": "ARS", "precio_litro": "2050.0000",
+{ "id": "uuid", "tipo": "compra", "fecha": "2026-12-04", "litros": "5000.00", "proveedor": "YPF Agro",
+  "saldo": "8500.00", "moneda": "ARS", "precio_litro": "2050.0000",
   "importe_total": "10250000.00", "tipo_cambio": "1640.0000", "total_usd": "6250.00", "precio_litro_usd": "1.2500",
   "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-04T10:00:00-03:00",
   "puede_anular": true }
 ```
 
-`precio_litro` e `importe_total` van los dos, el dicho y el calculado, en la moneda de la carga. Sin precio, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` y `precio_litro_usd` van en `null`.
+`saldo` es lo que quedaba a favor después de esa carga, por fecha y orden de carga; `null` si está anulada. `precio_litro` e `importe_total` van los dos, el dicho y el calculado, en la moneda de la carga. Sin precio, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` y `precio_litro_usd` van en `null`.
 
 ### `GET /api/combustible?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
 
-Por defecto, los últimos 30 días. `{ "desde", "hasta", "litros": "5000.00", "total_usd": "6250.00", "cargas": [...] }`, de la más nueva a la más vieja, sin anuladas. `total_usd` suma solo las que tienen precio.
+Por defecto, los últimos 30 días. De la más nueva a la más vieja, sin anuladas:
+
+```json
+{ "desde": "2026-11-05", "hasta": "2026-12-04",
+  "saldo": { "a_favor": "45000.00", "comprado": "60000.00", "traido": "15000.00", "tope": "60000.00", "nivel": 75 },
+  "comprado": "60000.00", "traido": "15000.00", "total_usd": "75000.00", "cargas": [] }
+```
+
+- `saldo` es **de siempre**, no del período. `tope` es lo que había a favor después de la última compra y `nivel`, qué parte queda, de 0 a 100 (mínimo 1 si queda algo; 0 sin nada a favor o en negativo): hasta dónde va lleno el camión de la pantalla.
+- `comprado` y `traido` de afuera son del período; una `compra_entregada` cuenta en los dos. `total_usd` suma solo las que tienen precio.
 
 ### `POST /api/combustible/{id}/anular` · implementado
 
