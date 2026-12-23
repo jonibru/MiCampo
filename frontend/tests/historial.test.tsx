@@ -109,7 +109,7 @@ describe("un ícono para cada tipo de carga", () => {
       { ...base, id: "la-fertilizacion", tipo: "fertilizacion", insumos: [] },
     );
     e.combustible.push({
-      id: "g1", fecha: "2026-12-03", litros: "100.00", moneda: "ARS", precio_litro: "2000.0000", importe_total: "200000.00", tipo_cambio: "1000.0000",
+      id: "g1", tipo: "entrega", proveedor: null, fecha: "2026-12-03", litros: "100.00", moneda: "ARS", precio_litro: "2000.0000", importe_total: "200000.00", tipo_cambio: "1000.0000",
       total_usd: "200.00", precio_litro_usd: "2.0000", origen: "bot", creado_por: "u-dueno", creado_en: "2026-12-03T10:00:00-03:00",
       anulada_en: null, anulada_por: null, motivo_anulacion: null,
     });
@@ -126,7 +126,7 @@ describe("un ícono para cada tipo de carga", () => {
     expect(por(/^Pulverización con mosquito/).map(icono)).toEqual(["pulverizacion"]);
     expect(por(/^Fertilización/).map(icono)).toEqual(["pulverizacion"]);
     expect(por(/^Disco/).map(icono)).toEqual(["labor"]);
-    expect(por(/^Gasoil/).map(icono)).toEqual(["gasoil"]);
+    expect(por(/^Gasoil que trajeron/).map(icono)).toEqual(["gasoil"]);
     expect(por(/^Desmonte/).map(icono)).toEqual(["desmonte"]);
     expect(new Set(por(/^Lluvia de/).map(icono))).toEqual(new Set(["lluvia"]));
   });

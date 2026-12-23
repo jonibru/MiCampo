@@ -1,15 +1,21 @@
-// API simulada: combustible (docs/api-panel.md, "Combustible"; RF-45, RN-01, RN-16). Solo gasoil: ni
-// costo ni stock, con el precio opcional. Mismos mensajes que el backend; los importes no pasan por coma flotante.
+// API simulada: combustible (docs/api-panel.md, "Combustible"; RF-45, RN-01, RN-16). Gasoil comprado y traído, con el
+// saldo a favor: ni costo ni stock, con el precio opcional en la compra. Mismos mensajes que el backend; los importes
+// y los litros no pasan por coma flotante.
 import { http, HttpResponse } from "msw";
-import type { Combustible, ListaCombustible, Moneda } from "../tipos";
+import type { Combustible, ListaCombustible, Moneda, SaldoCombustible, TipoCombustible } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, periodo, quienDe, sinPermiso, validarFecha } from "./comun";
 import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { TC_SIM, nuevoId, normalizarEscala, type CombustibleSim, type EstadoSim, type UsuarioSim } from "./estado";
 import { veCostos } from "./productos";
 
 const TC = aBig(TC_SIM, 4)!;
+const PRECIO_EN_ENTREGA = "El precio va en la compra, no en lo que trajeron.";
+
+const TIPOS: TipoCombustible[] = ["compra", "entrega", "compra_entregada"];
 
 interface Revisado {
+  tipo: TipoCombustible;
+  proveedor: string | null;
   fecha: string;
   litros: string; // 2 decimales
   moneda: Moneda;
@@ -22,9 +28,17 @@ function validar(estado: EstadoSim, cuerpo: unknown): Revisado | Response {
   if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
   if (cuerpo.tipo_cambio !== undefined && cuerpo.tipo_cambio !== null) return invalido("El tipo de cambio no se carga: se usa el actual.", "tipo_cambio");
 
+  for (const campo of ["tipo", "proveedor"]) {
+    const v = cuerpo[campo];
+    if (v !== undefined && v !== null && typeof v !== "string") return invalido(`El ${campo} tiene que ser un texto.`, campo);
+  }
+  const proveedor = (cuerpo.proveedor as string | null | undefined)?.trim() || null;
+
   if (cuerpo.fecha === undefined || cuerpo.fecha === null || cuerpo.fecha === "") return invalido("Falta la fecha.", "fecha");
   const fecha = validarFecha(cuerpo.fecha, "fecha");
   if (fecha instanceof Response) return fecha;
+  const tipo = TIPOS.find((x) => x === cuerpo.tipo);
+  if (!tipo) return invalido("Decí si compraste el gasoil o si te lo trajeron.", "tipo");
   if (fecha > estado.hoy) return invalido("La fecha de la carga no puede ser futura.", "fecha");
 
   const textoLitros = typeof cuerpo.litros === "string" ? cuerpo.litros.trim() : cuerpo.litros;
@@ -38,24 +52,55 @@ function validar(estado: EstadoSim, cuerpo: unknown): Revisado | Response {
 
   const hayLitro = cuerpo.precio_litro !== undefined && cuerpo.precio_litro !== null && cuerpo.precio_litro !== "";
   const hayTotal = cuerpo.importe_total !== undefined && cuerpo.importe_total !== null && cuerpo.importe_total !== "";
-  if (!hayLitro && !hayTotal) return { fecha, litros, moneda, precio_litro: null, importe_total: null };
+  const base = { tipo, proveedor, fecha, litros, moneda: moneda as Moneda };
+  if (!hayLitro && !hayTotal) return { ...base, precio_litro: null, importe_total: null };
   if (hayLitro && hayTotal) return invalido("Va el precio por litro o el total, no los dos.", "precio_litro");
   if (hayLitro) {
     const p = typeof cuerpo.precio_litro === "string" ? normalizarEscala(cuerpo.precio_litro, 4) : null;
     if (p === null || aBig(p, 4)! <= 0n) return invalido("El precio por litro tiene que ser más que cero.", "precio_litro");
-    return { fecha, litros, moneda, precio_litro: p, importe_total: null };
+    if (tipo === "entrega") return invalido(PRECIO_EN_ENTREGA, "precio_litro");
+    return { ...base, precio_litro: p, importe_total: null };
   }
   const t = typeof cuerpo.importe_total === "string" ? normalizarEscala(cuerpo.importe_total, 2) : null;
   if (t === null || aBig(t, 2)! <= 0n) return invalido("El total tiene que ser más que cero.", "importe_total");
-  return { fecha, litros, moneda, precio_litro: null, importe_total: t };
+  if (tipo === "entrega") return invalido(PRECIO_EN_ENTREGA, "precio_litro");
+  return { ...base, precio_litro: null, importe_total: t };
+}
+
+/** Lo que cada carga vigente suma o resta, de la más vieja a la más nueva, con lo que quedaba después (_SALDOS). */
+function saldos(estado: EstadoSim): { carga: CombustibleSim; saldo: bigint }[] {
+  let saldo = 0n;
+  return estado.combustible
+    .filter((c) => c.anulada_en === null)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.creado_en.localeCompare(b.creado_en))
+    .map((carga) => {
+      const l = aBig(carga.litros, 2)!;
+      saldo += carga.tipo === "compra" ? l : carga.tipo === "entrega" ? -l : 0n;
+      return { carga, saldo };
+    });
+}
+
+/** saldo_combustible: lo que queda a favor y qué tan lleno va el camión, contra lo que había en la última compra. */
+export function saldoCombustible(estado: EstadoSim): SaldoCombustible {
+  const filas = saldos(estado);
+  const sumar = (sin: TipoCombustible) => filas.reduce((s, f) => (f.carga.tipo === sin ? s : s + aBig(f.carga.litros, 2)!), 0n);
+  const aFavor = filas.at(-1)?.saldo ?? 0n;
+  const tope = filas.filter((f) => f.carga.tipo === "compra").at(-1)?.saldo ?? 0n;
+  return {
+    a_favor: aTexto(aFavor, 2), comprado: aTexto(sumar("entrega"), 2), traido: aTexto(sumar("compra"), 2), tope: aTexto(tope, 2),
+    nivel: aFavor <= 0n ? 0 : Math.max(1, Number(mulDiv(aFavor, 100n, tope))),
+  };
 }
 
 /** La carga como la ve esa persona: sin importes si no ve costos (RB-18). */
 export function aCombustible(estado: EstadoSim, c: CombustibleSim, u: UsuarioSim): Combustible {
   const base: Combustible = {
     id: c.id,
+    tipo: c.tipo,
     fecha: c.fecha,
     litros: c.litros,
+    proveedor: c.proveedor,
+    saldo: c.anulada_en ? null : aTexto(saldos(estado).find((f) => f.carga === c)!.saldo, 2),
     origen: c.origen,
     creado_por: { id: c.creado_por, nombre: estado.usuarios[c.creado_por]?.nombre ?? "?" },
     creado_en: c.creado_en,
@@ -69,6 +114,10 @@ export function aCombustible(estado: EstadoSim, c: CombustibleSim, u: UsuarioSim
     total_usd: c.total_usd, precio_litro_usd: c.precio_litro_usd,
   };
 }
+
+/** Los litros de una lista, sin contar las cargas de ese tipo. */
+const litrosDe = (lista: CombustibleSim[], sin: TipoCombustible) =>
+  aTexto(lista.reduce((s, c) => (c.tipo === sin ? s : s + aBig(c.litros, 2)!), 0n), 2);
 
 export function handlersCombustible(estado: () => EstadoSim) {
   const vigentes = () => estado().combustible.filter((c) => c.anulada_en === null);
@@ -85,7 +134,9 @@ export function handlersCombustible(estado: () => EstadoSim) {
         .sort((a, b) => (a.fecha === b.fecha ? b.creado_en.localeCompare(a.creado_en) : b.fecha.localeCompare(a.fecha)));
       const cuerpo: ListaCombustible = {
         ...p,
-        litros: aTexto(lista.reduce((s, c) => s + aBig(c.litros, 2)!, 0n), 2),
+        saldo: saldoCombustible(e),
+        comprado: litrosDe(lista, "entrega"),
+        traido: litrosDe(lista, "compra"),
         cargas: lista.map((c) => aCombustible(e, c, u)),
       };
       if (veCostos(e, u)) cuerpo.total_usd = aTexto(lista.reduce((s, c) => s + (c.total_usd === null ? 0n : aBig(c.total_usd, 2)!), 0n), 2);
@@ -125,7 +176,7 @@ export function handlersCombustible(estado: () => EstadoSim) {
         };
       };
       const nueva: CombustibleSim = {
-        id: nuevoId(), fecha: v.fecha, litros: v.litros, moneda: v.moneda, ...importes(),
+        id: nuevoId(), tipo: v.tipo, proveedor: v.proveedor, fecha: v.fecha, litros: v.litros, moneda: v.moneda, ...importes(),
         origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };
       e.combustible.push(nueva);

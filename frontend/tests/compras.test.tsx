@@ -196,7 +196,7 @@ describe("compras por rol (RB-18)", () => {
     const { usuario } = abrir("encargado", "/compras/nueva");
     await agregar(usuario, "glifo", /^Glifosato 66%/);
     expect(screen.queryByRole("button", { name: "Pesos" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Precio por/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /^Precio por/ })).not.toBeInTheDocument();
     await usuario.type(tarjeta("Glifosato 66%").getByLabelText(/^Cantidad/), "50");
     await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
     await screen.findByRole("region", { name: "Revisá antes de guardar" });
@@ -264,7 +264,7 @@ describe("compras en el Historial (RF-38)", () => {
 
   it("el ícono de compra es el mismo en Cargar datos y en Más", async () => {
     const { usuario } = abrir("dueno", "/mas");
-    const opcion = await screen.findByRole("link", { name: /^Compras de insumos/ });
+    const opcion = await screen.findByRole("link", { name: /^Compras/ });
     expect(opcion.querySelector("[data-icono]")).toHaveAttribute("data-icono", "compra");
     await usuario.click(screen.getByRole("link", { name: "Inicio" }));
     await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
