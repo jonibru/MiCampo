@@ -52,18 +52,18 @@ describe("cargar lo que trajeron", () => {
     cargadas(compra("c1", "5000.00", "2026-12-01"));
     const guardados = pedidos("POST", /^\/api\/combustible$/);
     const { usuario } = abrir("dueno", TRAJERON);
-    expect(await screen.findByText("Tenés 5.000 l a favor.")).toBeInTheDocument();
+    expect(await screen.findByText("Tenés 5.000 litros a favor.")).toBeInTheDocument();
     expect(screen.queryByLabelText(/precio|factura|proveedor/i)).not.toBeInTheDocument();
     await llenar(usuario, "2000");
-    expect(screen.getByText("Tenés 5.000 l a favor. Con esto te quedan 3.000 l.")).toBeInTheDocument();
+    expect(screen.getByText("Tenés 5.000 litros a favor. Con esto te quedan 3.000 litros.")).toBeInTheDocument();
     await guardar(usuario, "Guardar");
 
-    expect(await screen.findByText(/^Listo: trajeron 2\.000 l el /)).toBeInTheDocument();
+    expect(await screen.findByText(/^Listo: trajeron 2\.000 litros el /)).toBeInTheDocument();
     expect(guardados).toHaveLength(1);
     expect(guardados[0].cuerpo).toEqual({ tipo: "entrega", fecha: HOY, litros: "2000.00", moneda: "ARS", precio_litro: null, importe_total: null, proveedor: null });
     expect(guardados[0].clave).toBeTruthy();
     await usuario.click(screen.getByRole("link", { name: "Ver el gasoil" }));
-    expect((await aFavor()).getByText("3.000 l")).toBeInTheDocument();
+    expect((await aFavor()).getByText("3.000 litros")).toBeInTheDocument();
     expect((await aFavor()).getByRole("img", { name: "Camión de gasoil lleno al 60 %" })).toBeInTheDocument();
   });
 
@@ -71,12 +71,12 @@ describe("cargar lo que trajeron", () => {
     cargadas(compra("c1", "3500.00"));
     const { usuario } = abrir("dueno", TRAJERON);
     await llenar(usuario, "4000");
-    expect(await screen.findByText("Tenés 3.500 l a favor: te trajeron 500 l de más. Fijate si falta cargar una compra.")).toBeInTheDocument();
+    expect(await screen.findByText("Tenés 3.500 litros a favor: te trajeron 500 litros de más. Fijate si falta cargar una compra.")).toBeInTheDocument();
     await guardar(usuario, "Guardar igual");
     await usuario.click(await screen.findByRole("link", { name: "Ver el gasoil" }));
     const saldo = await aFavor();
     expect(saldo.getByText("Trajeron de más")).toBeInTheDocument();
-    expect(saldo.getByText("500 l")).toBeInTheDocument();
+    expect(saldo.getByText("500 litros")).toBeInTheDocument();
     expect(saldo.getByRole("img", { name: "Camión de gasoil vacío" })).toBeInTheDocument();
     expect(saldo.getByText("Te trajeron más de lo que figura comprado. Fijate si falta cargar una compra.")).toBeInTheDocument();
   });
@@ -85,7 +85,7 @@ describe("cargar lo que trajeron", () => {
     cargadas(compra("c1", "5000.00"));
     const alBackend = pedidos("POST", /^\/api\/combustible/);
     const { usuario } = abrir("dueno", TRAJERON);
-    await screen.findByText("Tenés 5.000 l a favor.");
+    await screen.findByText("Tenés 5.000 litros a favor.");
     await guardar(usuario, "Guardar");
     expect(screen.getByText("Escribí los litros, por ejemplo 2000.")).toBeInTheDocument();
     await llenar(usuario, "2.000");
@@ -101,7 +101,7 @@ describe("cargar lo que trajeron", () => {
     const { usuario } = abrir("dueno", TRAJERON);
     await llenar(usuario, "2000");
     await guardar(usuario, "Guardar");
-    expect(await screen.findByText(/^Listo: trajeron 2\.000 l/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Listo: trajeron 2\.000 litros/)).toBeInTheDocument();
   });
 
   it("Cargar otro abre el formulario vacío", async () => {
@@ -123,10 +123,10 @@ describe("cargar la compra, adentro de Cargar compra", () => {
     const form = within(screen.getByRole("form", { name: "Cargar compra de gasoil" }));
     await usuario.type(form.getByLabelText("Proveedor (opcional)"), " YPF Agro ");
     await llenar(usuario, "5000", "2050");
-    expect(screen.getByText("Con esta compra tenés 5.000 l a favor.")).toBeInTheDocument();
+    expect(screen.getByText("Con esta compra tenés 5.000 litros a favor.")).toBeInTheDocument();
     await usuario.click(form.getByRole("button", { name: "Guardar compra" }));
 
-    expect(await screen.findByText(/Listo: compra de 5\.000 l de gasoil el /)).toHaveTextContent("$ 2.050 por litro · total $ 10.250.000");
+    expect(await screen.findByText(/Listo: compra de 5\.000 litros de gasoil el /)).toHaveTextContent("$ 2.050 por litro · total $ 10.250.000");
     expect(guardados[0].cuerpo).toEqual({ tipo: "compra", fecha: HOY, litros: "5000.00", moneda: "ARS", precio_litro: "2050.0000", importe_total: null, proveedor: "YPF Agro" });
     expect(guardados[0].clave).toBeTruthy();
     expect(estadoSimulada().combustible).toHaveLength(1);
@@ -173,11 +173,11 @@ describe("cargar la compra, adentro de Cargar compra", () => {
     await llenar(usuario, "1000");
     const pregunta = within(screen.getByRole("group", { name: "¿Ya te lo trajeron?" }));
     expect(pregunta.getByRole("button", { name: "Todavía no" })).toHaveAttribute("aria-pressed", "true");
-    expect(await screen.findByText("Con esta compra tenés 4.500 l a favor.")).toBeInTheDocument();
+    expect(await screen.findByText("Con esta compra tenés 4.500 litros a favor.")).toBeInTheDocument();
     await usuario.click(pregunta.getByRole("button", { name: "Sí, todo" }));
-    expect(screen.getByText("Seguís con 3.500 l a favor.")).toBeInTheDocument();
+    expect(screen.getByText("Seguís con 3.500 litros a favor.")).toBeInTheDocument();
     await guardar(usuario);
-    await screen.findByText(/Listo: compra de 1\.000 l/);
+    await screen.findByText(/Listo: compra de 1\.000 litros/);
     expect(estadoSimulada().combustible[1]).toMatchObject({ tipo: "compra_entregada", litros: "1000.00" });
   });
 
@@ -188,10 +188,10 @@ describe("cargar la compra, adentro de Cargar compra", () => {
     expect(screen.getByRole("group", { name: "Precio (opcional)" })).toBeInTheDocument();
     expect(screen.getByLabelText("Precio por litro")).toHaveAccessibleDescription("Es solo para tenerlo anotado: no suma a los costos.");
     await guardar(usuario);
-    expect(await screen.findByText(/Listo: compra de 15\.000 l/)).not.toHaveTextContent("$");
+    expect(await screen.findByText(/Listo: compra de 15\.000 litros/)).not.toHaveTextContent("$");
     expect(guardados[0].cuerpo).toEqual({ tipo: "compra", fecha: HOY, litros: "15000.00", moneda: "ARS", precio_litro: null, importe_total: null, proveedor: null });
     await usuario.click(screen.getByRole("link", { name: "Ver el gasoil" }));
-    expect((await aFavor()).getByText("15.000 l")).toBeInTheDocument();
+    expect((await aFavor()).getByText("15.000 litros")).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
   });
 
@@ -201,7 +201,7 @@ describe("cargar la compra, adentro de Cargar compra", () => {
     await usuario.click(await screen.findByRole("button", { name: "Total de la factura" }));
     await llenar(usuario, "4000", "8000000");
     await guardar(usuario);
-    expect(await screen.findByText(/Listo: compra de 4\.000 l/)).toHaveTextContent("$ 2.000 por litro · total $ 8.000.000");
+    expect(await screen.findByText(/Listo: compra de 4\.000 litros/)).toHaveTextContent("$ 2.000 por litro · total $ 8.000.000");
     expect(guardados[0].cuerpo).toMatchObject({ precio_litro: null, importe_total: "8000000.00" });
   });
 
@@ -210,7 +210,7 @@ describe("cargar la compra, adentro de Cargar compra", () => {
     await usuario.click(await screen.findByRole("button", { name: "Dólares" }));
     await llenar(usuario, "1000", "1,25");
     await guardar(usuario);
-    expect(await screen.findByText(/Listo: compra de 1\.000 l/)).toHaveTextContent("US$ 1,25 por litro · total US$ 1.250");
+    expect(await screen.findByText(/Listo: compra de 1\.000 litros/)).toHaveTextContent("US$ 1,25 por litro · total US$ 1.250");
     expect(estadoSimulada().combustible[0]).toMatchObject({ moneda: "USD", tipo_cambio: null, total_usd: "1250.00" });
   });
 
@@ -269,7 +269,7 @@ describe("cargar la compra, adentro de Cargar compra", () => {
     await guardar(usuario);
     expect(await screen.findByText(/No sabemos si se guardó/)).toBeInTheDocument();
     await guardar(usuario);
-    await screen.findByText(/Listo: compra de 5\.000 l/);
+    await screen.findByText(/Listo: compra de 5\.000 litros/);
     expect(guardados).toHaveLength(2);
     expect(guardados[0].clave).toBe(guardados[1].clave);
     expect(estadoSimulada().combustible).toHaveLength(1);
@@ -278,12 +278,12 @@ describe("cargar la compra, adentro de Cargar compra", () => {
 
 describe("cuánto queda a favor", () => {
   it.each([
-    ["recién comprado", [compra("c1", "60000.00")], "Tenés a favor", "60.000 l", "Camión de gasoil lleno al 100 %"],
-    ["trajeron una parte", [compra("c1", "60000.00", "2026-12-01"), entrega("e1", "15000.00")], "Tenés a favor", "45.000 l", "Camión de gasoil lleno al 75 %"],
-    ["queda un resto mínimo: no se ve vacío", [compra("c1", "60000.00", "2026-12-01"), entrega("e1", "59999.00")], "Tenés a favor", "1 l", "Camión de gasoil lleno al 1 %"],
-    ["trajeron todo", [compra("c1", "5000.00", "2026-12-01"), entrega("e1", "5000.00")], "Tenés a favor", "0 l", "Camión de gasoil vacío"],
-    ["trajeron de más", [compra("c1", "5000.00", "2026-12-01"), entrega("e1", "6500.00")], "Trajeron de más", "1.500 l", "Camión de gasoil vacío"],
-    ["se compró de nuevo con un resto: el camión se llena otra vez", [compra("c1", "5000.00", "2026-11-01"), entrega("e1", "4000.00", "2026-11-10"), compra("c2", "3000.00")], "Tenés a favor", "4.000 l", "Camión de gasoil lleno al 100 %"],
+    ["recién comprado", [compra("c1", "60000.00")], "Tenés a favor", "60.000 litros", "Camión de gasoil lleno al 100 %"],
+    ["trajeron una parte", [compra("c1", "60000.00", "2026-12-01"), entrega("e1", "15000.00")], "Tenés a favor", "45.000 litros", "Camión de gasoil lleno al 75 %"],
+    ["queda un resto mínimo: no se ve vacío", [compra("c1", "60000.00", "2026-12-01"), entrega("e1", "59999.00")], "Tenés a favor", "1 litro", "Camión de gasoil lleno al 1 %"],
+    ["trajeron todo", [compra("c1", "5000.00", "2026-12-01"), entrega("e1", "5000.00")], "Tenés a favor", "0 litros", "Camión de gasoil vacío"],
+    ["trajeron de más", [compra("c1", "5000.00", "2026-12-01"), entrega("e1", "6500.00")], "Trajeron de más", "1.500 litros", "Camión de gasoil vacío"],
+    ["se compró de nuevo con un resto: el camión se llena otra vez", [compra("c1", "5000.00", "2026-11-01"), entrega("e1", "4000.00", "2026-11-10"), compra("c2", "3000.00")], "Tenés a favor", "4.000 litros", "Camión de gasoil lleno al 100 %"],
   ])("%s", async (_, cargas, rotulo, litros, camion) => {
     cargadas(...cargas);
     abrir("dueno", "/gasoil");
@@ -298,7 +298,7 @@ describe("cuánto queda a favor", () => {
     cargadas(compra("c1", "5000.00", "2026-12-01"), entrega("e1", "2000.00"), carga({ id: "x1", tipo: "compra_entregada", litros: "1000.00", fecha: "2026-11-01" }));
     abrir("dueno", "/gasoil");
     const saldo = await aFavor();
-    expect(saldo.getByText("Compraste 6.000 l y te trajeron 3.000 l.")).toBeInTheDocument();
+    expect(saldo.getByText("Compraste 6.000 litros y te trajeron 3.000 litros.")).toBeInTheDocument();
     expect(saldo.getByText("Es lo que falta que te traigan, no lo que hay en el tanque.")).toBeInTheDocument();
     expect(saldo.getByRole("link", { name: "Me trajeron gasoil" })).toHaveAttribute("href", "/gasoil/nuevo");
     expect(saldo.getByRole("link", { name: "Cargar una compra" })).toHaveAttribute("href", "/compras/nueva?que=gasoil");
@@ -315,7 +315,7 @@ describe("cuánto queda a favor", () => {
   it("sin cargas invita a cargar una compra", async () => {
     abrir("dueno", "/gasoil");
     const saldo = await aFavor();
-    expect(saldo.getByText("0 l")).toBeInTheDocument();
+    expect(saldo.getByText("0 litros")).toBeInTheDocument();
     expect(saldo.getByText("Cargá una compra y acá ves cuánto falta que te traigan.")).toBeInTheDocument();
     expect(screen.getByText("No hay gasoil cargado en los últimos 12 meses.")).toBeInTheDocument();
   });
@@ -349,11 +349,11 @@ describe("el historial, que se va descontando", () => {
     abrir("dueno", "/gasoil");
     const filas = within(await historial()).getAllByRole("listitem");
     expect(filas.map((f) => f.querySelector(".lista__principal")!.textContent)).toEqual([
-      "Compraste 4.000\u00a0l", "Compraste y te trajeron 1.000\u00a0l", "Te trajeron 500\u00a0l", "Te trajeron 2.000\u00a0l", "Te trajeron 3.000\u00a0l", "Compraste 5.000\u00a0l",
+      "Compraste 4.000\u00a0litros", "Compraste y te trajeron 1.000\u00a0litros", "Te trajeron 500\u00a0litros", "Te trajeron 2.000\u00a0litros", "Te trajeron 3.000\u00a0litros", "Compraste 5.000\u00a0litros",
     ]);
-    expect(filas.map((f) => f.querySelector(".carga__cambio")!.textContent!.replace("\u00a0", " "))).toEqual(["+4.000 l", "sin cambio", "−500 l", "−2.000 l", "−3.000 l", "+5.000 l"]);
+    expect(filas.map((f) => f.querySelector(".carga__cambio")!.textContent!.replace("\u00a0", " "))).toEqual(["+4.000 litros", "sin cambio", "−500 litros", "−2.000 litros", "−3.000 litros", "+5.000 litros"]);
     expect(filas.map((f) => f.querySelector(".carga__queda")!.textContent!.replace("\u00a0", " ")))
-      .toEqual(["quedan 3.500 l", "500 l de más", "500 l de más", "no queda nada", "quedan 2.000 l", "quedan 5.000 l"]);
+      .toEqual(["quedan 3.500 litros", "500 litros de más", "500 litros de más", "no queda nada", "quedan 2.000 litros", "quedan 5.000 litros"]);
     expect(filas[0]).toHaveTextContent("hoy");
     expect(filas[1]).toHaveTextContent("YPF");
   });
@@ -361,7 +361,7 @@ describe("el historial, que se va descontando", () => {
   it("al tocar una carga se ve quién la cargó y el precio anotado, que no suma a los costos", async () => {
     cargadas(carga({ id: "g1", proveedor: "YPF Agro" }));
     const { usuario } = abrir("dueno", "/gasoil");
-    await usuario.click(await screen.findByRole("button", { name: /^Compraste 5\.000\sl hoy, quedan 5\.000\sl/ }));
+    await usuario.click(await screen.findByRole("button", { name: /^Compraste 5\.000\slitros hoy, quedan 5\.000\slitros/ }));
     expect(screen.getByText("Precio por litro").nextSibling).toHaveTextContent("$ 2.050");
     expect(screen.getByText("Total").nextSibling).toHaveTextContent("$ 10.250.000");
     expect(screen.getByText("Proveedor").nextSibling).toHaveTextContent("YPF Agro");
@@ -384,9 +384,9 @@ describe("anular gasoil", () => {
     cargadas(compra("c1", "5000.00", "2026-12-01"), entrega("e1", "2000.00"));
     const anulaciones = pedidos("POST", /\/anular$/);
     const { usuario } = abrir("dueno", "/gasoil");
-    await anular(usuario, /^Te trajeron 2\.000\sl/, "estaba repetida");
-    expect(await screen.findByText(/^Listo: anulaste los 2\.000 l que trajeron el /)).toBeInTheDocument();
-    await waitFor(async () => expect((await aFavor()).getByText("5.000 l")).toBeInTheDocument());
+    await anular(usuario, /^Te trajeron 2\.000\slitros/, "estaba repetida");
+    expect(await screen.findByText(/^Listo: anulaste los 2\.000 litros que trajeron el /)).toBeInTheDocument();
+    await waitFor(async () => expect((await aFavor()).getByText("5.000 litros")).toBeInTheDocument());
     expect(within(await historial()).getAllByRole("listitem")).toHaveLength(1);
     expect(anulaciones[0].cuerpo).toEqual({ motivo: "estaba repetida" });
     expect(estadoSimulada().combustible[1]).toMatchObject({ anulada_por: "u-dueno", motivo_anulacion: "estaba repetida" });
@@ -397,7 +397,7 @@ describe("anular gasoil", () => {
     const anulaciones = pedidos("POST", /\/anular$/);
     const { usuario } = abrir("dueno", "/gasoil");
     await anular(usuario, /^Compraste/);
-    await screen.findByText(/^Listo: anulaste la compra de 5\.000 l del /);
+    await screen.findByText(/^Listo: anulaste la compra de 5\.000 litros del /);
     expect(anulaciones[0].cuerpo).toEqual({ motivo: null });
   });
 
@@ -406,7 +406,7 @@ describe("anular gasoil", () => {
     const { usuario } = abrir("encargado", "/gasoil");
     await usuario.click(await screen.findByRole("button", { name: /^Compraste/ }));
     expect(screen.queryByRole("button", { name: "Anular esta carga" })).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: /^Te trajeron 800\sl/ }));
+    await usuario.click(screen.getByRole("button", { name: /^Te trajeron 800\slitros/ }));
     expect(screen.getByRole("button", { name: "Anular esta carga" })).toBeInTheDocument();
   });
 
@@ -428,16 +428,16 @@ describe("gasoil por rol (RB-18)", () => {
       expect(screen.queryByText("Precio por litro")).not.toBeInTheDocument();
     };
     const primera = abrir("encargado", "/gasoil");
-    await primera.usuario.click(await screen.findByRole("button", { name: /^Compraste 5\.000\sl/ }));
-    expect((await aFavor()).getByText("5.000 l")).toBeInTheDocument();
+    await primera.usuario.click(await screen.findByRole("button", { name: /^Compraste 5\.000\slitros/ }));
+    expect((await aFavor()).getByText("5.000 litros")).toBeInTheDocument();
     sinImportes();
     primera.unmount();
     const segunda = abrir("encargado", "/compras");
-    expect(await screen.findByRole("list", { name: "Compras cargadas" })).toHaveTextContent("5.000 l de gasoil");
+    expect(await screen.findByRole("list", { name: "Compras cargadas" })).toHaveTextContent("5.000 litros de gasoil");
     sinImportes();
     segunda.unmount();
     const { usuario } = abrir("encargado", "/historial");
-    await usuario.click(await screen.findByRole("button", { name: "Compra de gasoil, 5.000\u00a0l" }));
+    await usuario.click(await screen.findByRole("button", { name: "Compra de gasoil, 5.000\u00a0litros" }));
     sinImportes();
   });
 
@@ -445,7 +445,7 @@ describe("gasoil por rol (RB-18)", () => {
     const { usuario } = abrir("encargado", COMPRA);
     await llenar(usuario, "5000", "2050");
     await guardar(usuario);
-    expect(await screen.findByText(/Listo: compra de 5\.000 l/)).not.toHaveTextContent("$");
+    expect(await screen.findByText(/Listo: compra de 5\.000 litros/)).not.toHaveTextContent("$");
     expect(estadoSimulada().combustible[0]).toMatchObject({ precio_litro: "2050.0000", creado_por: "u-encargado" });
   });
 
@@ -483,16 +483,16 @@ describe("gasoil en Compras", () => {
     const { usuario } = abrir("dueno", "/compras");
     const filas = within(await screen.findByRole("list", { name: "Compras cargadas" })).getAllByRole("listitem");
     expect(filas).toHaveLength(2);
-    expect(filas[0]).toHaveTextContent("5.000 l de gasoil");
+    expect(filas[0]).toHaveTextContent("5.000 litros de gasoil");
     expect(filas[0]).toHaveTextContent("YPF Agro");
     expect(filas[0]).toHaveTextContent("$ 2.050 por litro · total $ 10.250.000");
     expect(filas[1]).toHaveTextContent("200 l de Glifosato 66%");
     expect(screen.getByText("Últimos 30 días: US$ 840 en insumos")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver cuánto gasoil tenés" })).toHaveAttribute("href", "/gasoil");
 
-    await usuario.click(screen.getByRole("button", { name: /^Anular la compra de 5\.000\sl/ }));
+    await usuario.click(screen.getByRole("button", { name: /^Anular la compra de 5\.000\slitros/ }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
-    expect(await screen.findByText(/^Listo: anulaste la compra de 5\.000 l del /)).toBeInTheDocument();
+    expect(await screen.findByText(/^Listo: anulaste la compra de 5\.000 litros del /)).toBeInTheDocument();
     expect(estadoSimulada().combustible[0].anulada_por).toBe("u-dueno");
     expect(estadoSimulada().compras[0].anulada_en).toBeNull();
     await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
@@ -505,36 +505,36 @@ describe("gasoil en el Historial", () => {
   ] as const)("%s dice qué es, con su ícono", async (tipo, titulo) => {
     cargadas(carga({ id: "g1", tipo, ...SIN_PRECIO }));
     abrir("dueno", "/historial");
-    const fila = await screen.findByRole("button", { name: `${titulo}, 5.000\u00a0l` });
+    const fila = await screen.findByRole("button", { name: `${titulo}, 5.000\u00a0litros` });
     expect(fila.querySelector("[data-icono]")).toHaveAttribute("data-icono", "gasoil");
   });
 
   it("se amplía y se anula desde ahí", async () => {
     cargadas(carga({ id: "g1" }));
     const { usuario } = abrir("dueno", "/historial");
-    await usuario.click(await screen.findByRole("button", { name: "Compra de gasoil, 5.000\u00a0l" }));
+    await usuario.click(await screen.findByRole("button", { name: "Compra de gasoil, 5.000\u00a0litros" }));
     expect(screen.getByText("Precio por litro").nextSibling).toHaveTextContent("$ 2.050");
     expect(screen.getByRole("link", { name: "Ver todo el gasoil" })).toHaveAttribute("href", "/gasoil");
     await usuario.click(screen.getByRole("button", { name: "Anular esta carga" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
-    expect(await screen.findByText(/Listo: anulaste la compra de 5\.000 l del /)).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Compra de gasoil, 5.000\u00a0l" })).not.toBeInTheDocument());
+    expect(await screen.findByText(/Listo: anulaste la compra de 5\.000 litros del /)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Compra de gasoil, 5.000\u00a0litros" })).not.toBeInTheDocument());
   });
 });
 
 // Las mismas cuentas y los mismos casos que el bot (backend/micampo/bot/cargas/combustible.py).
 describe("cómo queda el saldo", () => {
   it.each([
-    ["compra", "3500.00", "5000", "Con esta compra tenés 8.500 l a favor.", false],
+    ["compra", "3500.00", "5000", "Con esta compra tenés 8.500 litros a favor.", false],
     ["compra", "-500.00", "500", "Con esta compra no te queda nada a favor: ya te la trajeron toda.", false],
-    ["compra", "-900.00", "500", "Aun con esta compra, trajeron 400 l de más. Fijate si falta cargar otra.", true],
-    ["entrega", "3500.00", "2000", "Tenés 3.500 l a favor. Con esto te quedan 1.500 l.", false],
-    ["entrega", "3500.00", "3500", "Tenés 3.500 l a favor. Con esto no te queda nada.", false],
-    ["entrega", "0.30", "0.1", "Tenés 0,3 l a favor. Con esto te quedan 0,2 l.", false],
-    ["entrega", "3500.00", "4000", "Tenés 3.500 l a favor: te trajeron 500 l de más. Fijate si falta cargar una compra.", true],
+    ["compra", "-900.00", "500", "Aun con esta compra, trajeron 400 litros de más. Fijate si falta cargar otra.", true],
+    ["entrega", "3500.00", "2000", "Tenés 3.500 litros a favor. Con esto te quedan 1.500 litros.", false],
+    ["entrega", "3500.00", "3500", "Tenés 3.500 litros a favor. Con esto no te queda nada.", false],
+    ["entrega", "0.30", "0.1", "Tenés 0,3 litros a favor. Con esto te quedan 0,2 litros.", false],
+    ["entrega", "3500.00", "4000", "Tenés 3.500 litros a favor: te trajeron 500 litros de más. Fijate si falta cargar una compra.", true],
     ["entrega", "0.00", "100", "No tenés gasoil a favor. Fijate si falta cargar una compra.", true],
-    ["entrega", "-100.00", "100", "Con esto ya son 200 l que trajeron de más. Fijate si falta cargar una compra.", true],
-    ["compra_entregada", "3500.00", "100", "Seguís con 3.500 l a favor.", false],
+    ["entrega", "-100.00", "100", "Con esto ya son 200 litros que trajeron de más. Fijate si falta cargar una compra.", true],
+    ["compra_entregada", "3500.00", "100", "Seguís con 3.500 litros a favor.", false],
   ] as const)("%s con %s a favor y %s l", (tipo, aFavorAntes, cuantos, texto, deMas) => {
     const r = comoQueda(tipo, aFavorAntes, cuantos)!;
     expect(r.texto.replaceAll("\u00a0", " ")).toBe(texto);

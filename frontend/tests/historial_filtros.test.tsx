@@ -150,7 +150,7 @@ describe("sin resultados", () => {
     const { usuario } = abrir("dueno", "/historial?tipo=gasoil&lote=lo-1");
     expect(await screen.findByText("El gasoil es de todo el establecimiento, no de un lote.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Sacar el lote" }));
-    await waitFor(async () => expect(await nombres()).toEqual(["Compra de gasoil, 100\u00a0l"]));
+    await waitFor(async () => expect(await nombres()).toEqual(["Compra de gasoil, 100\u00a0litros"]));
   });
 
   it("costo incompleto sin ninguna pendiente", async () => {

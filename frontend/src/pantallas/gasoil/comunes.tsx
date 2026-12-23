@@ -9,8 +9,11 @@ import { formatearImporte, formatearSinCeros, sumarTextos } from "../../util/num
 // Lo que comparten las pantallas de gasoil (RF-45, decisión del 23/12/2026): cómo se dicen los litros, el precio y lo que
 // queda a favor. El saldo es lo comprado que falta que traigan; no es lo que hay en el tanque ni un costo.
 
-/** Con espacio duro: la "l" nunca queda sola en otro renglón. */
-export const litros = (l: string) => `${formatearSinCeros(l)}\u00a0l`;
+/** "5.000 litros", con la palabra entera (pedido del 23/12/2026) y espacio duro: la unidad nunca queda sola en otro renglón. */
+export const litros = (l: string) => {
+  const n = formatearSinCeros(l);
+  return `${n}\u00a0${n === "1" ? "litro" : "litros"}`;
+};
 export const sinSigno = (l: string) => l.replace(/^-/, "");
 const negativo = (l: string) => (l.startsWith("-") ? l.slice(1) : `-${l}`);
 const signo = (l: string) => Math.sign(Number(l));
