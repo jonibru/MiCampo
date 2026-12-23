@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Orden de trabajo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0;font-family:Archivo,sans-serif;color:#14301e}
+a{color:#1f6b38}a:hover{color:#14301e}
+button,input{font:inherit;color:inherit}
+.card{background:#fff;border-radius:22px;padding:18px 16px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-size:18px;font-weight:700}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
+.f{display:flex;align-items:center;gap:8px;flex:none}
+.f input{width:84px;height:44px;box-sizing:border-box;border:2px solid #7f9687;border-radius:12px;padding:0 10px;text-align:right;font-size:16px;font-weight:600}
+.u{font-size:13px;color:#4a6353;width:42px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#e8f1ea;border-radius:14px;padding:4px}
+.seg button{border:0;border-radius:11px;min-height:44px;font-weight:600;font-size:15px;cursor:pointer}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:15px}
+.t th,.t td{padding:10px 2px;border-bottom:1px solid #d5e0d8;text-align:right}.t th:first-child{text-align:left}
+.t thead th{font-size:13px;font-weight:600;color:#4a6353}.t tbody tr:last-child>*{border-bottom:0}
+.nav{margin-top:auto;background:#f7faf7;border-radius:22px 22px 0 0;display:grid;grid-template-columns:repeat(5,1fr);padding:10px 6px 14px;font-size:13px;text-align:center}
+.nav a{min-height:44px;display:grid;place-items:center;text-decoration:none;color:#14301e;font-weight:500;border-radius:14px}
+</style>
+</helmet>
+<div style="width: 390px; height: 1233px; box-sizing: border-box; background: linear-gradient(165deg,#1f5c33,#3f8250); display: flex; flex-direction: column; overflow: hidden">
+<header style="padding: 28px 20px 16px; color: #fff">
+<h1 style="margin: 0; font-size: 29px; font-weight: 800">Orden para el plaguero</h1>
+<p style="margin: 4px 0 0; font-size: 15px">Belgrano · Las 80</p>
+</header>
+<div style="padding: 0 12px 20px; display: flex; flex-direction: column; gap: 14px">
+<section class="card">
+<h2>¿Con qué se aplica?</h2>
+<div class="seg"><button aria-pressed="{{ esM }}" style="background: {{ mB }}; color: {{ mT }}" onClick="{{ pickM }}">Mosquito propio</button><button aria-pressed="{{ esD }}" style="background: {{ dB }}; color: {{ dT }}" onClick="{{ pickD }}">Dron contratado</button></div>
+<div class="row"><label for="ha">Hectáreas</label><span class="f"><input id="ha" inputmode="decimal" value="{{ ha }}" onChange="{{ sHa }}"><span class="u">ha</span></span></div>
+<div class="row"><label for="tq">Tanque<br><span style="font-size: 13px; color: #4a6353">Viene de Configuración</span></label><span class="f"><input id="tq" inputmode="decimal" value="{{ tq }}" onChange="{{ sTq }}"><span class="u">litros</span></span></div>
+<div class="row"><label for="ca">Caldo</label><span class="f"><input id="ca" inputmode="decimal" value="{{ ca }}" onChange="{{ sCa }}"><span class="u">l/ha</span></span></div>
+</section>
+<section class="card">
+<h2>Productos</h2>
+<sc-for list="{{ prods }}" as="p" hint-placeholder-count="3">
+<div class="row"><label for="{{ p.id }}">{{ p.name }}</label><span class="f"><input id="{{ p.id }}" inputmode="decimal" value="{{ p.d }}" onChange="{{ p.set }}"><span class="u">l/ha</span></span></div>
+</sc-for>
+<button style="min-height: 46px; border: 2px solid #1f6b38; border-radius: 23px; background: #fff; font-weight: 600; font-size: 15px">Agregar producto</button>
+</section>
+<section class="card">
+<h2>Qué va en cada tachada</h2>
+<p style="margin: 0; background: #fbf0c8; border-radius: 14px; padding: 12px 14px; font-size: 16px; font-weight: 600; line-height: 1.35">{{ resumen }}</p>
+<table class="t">
+<thead><tr><th scope="col" style="width: 40%">Litros</th><th scope="col" style="width: 20%">Llena</th><th scope="col" style="width: 20%">Última</th><th scope="col" style="width: 20%">Total</th></tr></thead>
+<tbody>
+<sc-for list="{{ filas }}" as="r" hint-placeholder-count="4">
+<tr><th scope="row" style="font-weight: 500">{{ r.name }}</th><td style="font-weight: 700">{{ r.a }}</td><td style="font-weight: 700">{{ r.b }}</td><td>{{ r.c }}</td></tr>
+</sc-for>
+</tbody>
+</table>
+</section>
+<button onClick="{{ copiar }}" style="min-height: 54px; box-sizing: border-box; border: 2px solid #14301e; border-radius: 27px; background: #efcd5b; font-weight: 700; font-size: 17px; cursor: pointer">{{ copiaTxt }}</button>
+<a href="OrdenPDF.dc.html" style="min-height: 54px; box-sizing: border-box; border: 2px solid #14301e; border-radius: 27px; background: #fff; color: #14301e; font-weight: 700; font-size: 17px; display: grid; place-items: center; text-decoration: none">Crear PDF</a>
+</div>
+<nav class="nav" aria-label="Secciones"><a href="#">Inicio</a><a href="#">Lotes</a><a href="Granos.dc.html">Granos</a><a href="Main.dc.html">Números</a><a href="#">Más</a></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1233}}'>
+class Component extends DCLogic {
+constructor(p) { super(p); this.state = { m: true, ha: '80', tq: '3000', ca: '100', d: ['2,5', '1', '1'], cp: '' }; }
+renderVals() {
+const s = this.state, n = (x) => parseFloat(String(x).replace(',', '.')) || 0;
+const f = (x) => { const [a, b] = String(Math.round(x * 10) / 10).split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (b ? ',' + b : ''); };
+const set = (k) => (e) => this.setState({ [k]: e.target.value });
+const ha = n(s.ha), per = n(s.ca) ? n(s.tq) / n(s.ca) : 0;
+const full = per ? Math.floor(ha / per + 1e-9) : 0, rest = per ? Math.max(0, Math.round((ha - full * per) * 100) / 100) : 0;
+const names = ['Glifosato 66%', 'Sulfentrazone', 'Aceite metilado'];
+const line = (name, d) => ({ name, a: full ? f(d * per) : '—', b: rest ? f(d * rest) : '—', c: f(d * ha) });
+const sum = s.d.reduce((a, x) => a + n(x), 0);
+const g = '#1f6b38', o = 'transparent', w = '#ffffff', k = '#14301e';
+const tx = (c, h) => c + (c === 1 ? ' tachada' : ' tachadas') + ' de ' + f(h) + ' ha';
+const resumen = !per ? 'Falta el tanque o el caldo' : [full ? tx(full, per) : '', rest ? tx(1, rest) : ''].filter(Boolean).join(' y ');
+const nl = String.fromCharCode(10);
+const filas = [...names.map((x, i) => line(x, n(s.d[i]))), line('Agua', Math.max(0, n(s.ca) - sum))];
+const parte = (t, k) => ['', '*' + t + '*', ...filas.map((r) => r.name + ': ' + r[k] + ' l')];
+const texto = ['*Orden de pulverización*', 'Belgrano, Las 80: ' + f(ha) + ' ha', resumen + '. Caldo: ' + s.ca + ' l/ha', ...(full ? parte('Tachada llena', 'a') : []), ...(rest ? parte('Última tachada', 'b') : [])].join(nl);
+const fin = (cp) => { this.setState({ cp }); setTimeout(() => this.setState({ cp: '' }), 2500); };
+const copiar = () => { try { navigator.clipboard.writeText(texto).then(() => fin('Copiada'), () => fin('No se pudo copiar')); } catch (e) { fin('No se pudo copiar'); } };
+return { copiar, copiaTxt: s.cp || 'Copiar para WhatsApp', filas, ha: s.ha, tq: s.tq, ca: s.ca, sHa: set('ha'), sTq: set('tq'), sCa: set('ca'), resumen,
+prods: names.map((name, i) => ({ name, id: 'dosis' + i, d: s.d[i], set: (e) => { const v = e.target.value; this.setState((q) => ({ d: q.d.map((x, j) => j === i ? v : x) })); } })),
+esM: s.m, esD: !s.m, pickM: () => this.setState({ m: true, tq: '3000', ca: '100' }), pickD: () => this.setState({ m: false, tq: '40', ca: '10' }),
+mB: s.m ? g : o, mT: s.m ? w : k, dB: s.m ? o : g, dT: s.m ? k : w };
+}
+}
+</script>
+</body>
+</html>

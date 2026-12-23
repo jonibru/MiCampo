@@ -1,0 +1,18 @@
+nombre = "Trajeron gasoil con precio: se pregunta si también es la compra"
+origen = "Pedido de Jonathan, 23/12/2026 (distinguir el gasoil comprado del que trajeron, RF-45)"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Hoy trajeron 5000 litros de gasoil a 1,20 dólares el litro"
+contiene = ["el precio va con la compra", "¿Los compraste o te los trajeron?"]
+
+[[turnos]]
+persona = "Las dos cosas"
+contiene = ["Gasoil comprado y traído: 5.000 litros", "Precio: US$ 1,2 el litro"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué el gasoil"]
+
+[resultado]
+cargadas = { combustible = 1 }

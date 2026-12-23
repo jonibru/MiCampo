@@ -186,7 +186,7 @@ def quien(conn: psycopg.Connection, eleccion: dict, referencia: date, periodo) -
         lugar = (f" en {'el ' if normalizar(nombre).startswith('lote') else ''}{nombre}" if a.lote_id else "")
         hora = a.creado_en.astimezone(ZONA)
         persona = a.quien or "alguien que ya no está en el establecimiento"
-        pronombre = "lo" if a.tipo in ("desmonte", "gasoil") else "la"
+        pronombre = "lo" if a.que.startswith(("Desmonte", "Gasoil")) else "la"
         return (f"{a.que} del {_fecha(a.fecha)}{lugar}: {pronombre} cargó {persona} "
                 f"{_ORIGEN.get(a.origen, '')}".rstrip()
                 + f", el {hora.day}/{hora.month} a las {hora:%H:%M}.")

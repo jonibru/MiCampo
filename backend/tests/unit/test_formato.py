@@ -167,3 +167,12 @@ def test_un_texto_largo_con_botones_no_se_corta(monkeypatch):
     assert len(ultimo) <= 1024 and ultimo.endswith("*Sí* carga las 8.")
     enviado = "\n\n".join([c["text"]["body"] for c in cuerpos[:-1]] + [ultimo])
     assert enviado == formatear(texto)
+
+
+def test_las_cargas_de_gasoil_dicen_cual_fue():
+    """Comprado, traído o las dos cosas (23/12/2026): el rótulo en negrita, el surtidor y el saldo aparte."""
+    for rotulo in ("Compra de gasoil", "Gasoil que trajeron", "Gasoil comprado y traído"):
+        assert formatear(f"{rotulo}: 100 litros el jueves 3/12/2026.\nTe quedan 50 l a favor.\n¿La cargo?") == (
+            f"⛽ *{rotulo}:* 100 litros el jueves 3/12/2026.\n\nTe quedan 50 l a favor.\n\n👉 *¿La cargo?*")
+    assert formatear("Tenés 50 l de gasoil a favor: compraste 100 l y te trajeron 50 l.").startswith(
+        "⛽ *Tenés 50 l de gasoil a favor:* compraste")

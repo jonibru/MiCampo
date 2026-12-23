@@ -19,7 +19,7 @@ pytestmark = pytest.mark.usefixtures("catalogo_limpio")
 
 LLUVIA = "ayer llovieron 23 mm"
 PULVERIZACION = "ayer pulvericé el lote 1, 50 ha, con 2 litros de glifosato"
-GASOIL = "hoy trajeron 5000 litros de gasoil a 2050 pesos el litro"
+GASOIL = "hoy compré 5000 litros de gasoil a 2050 pesos el litro"
 
 
 def telefono(admin, usuario):
@@ -47,7 +47,7 @@ def _frases(modelo):
     modelo.extracciones.update({
         PULVERIZACION: {**base, "lote": "lote 1", "tipo": "pulverizacion", "fecha_dicha": "ayer", "ha": 50,
                         "insumos": [{"producto": "glifosato", "dosis_ha": 2, "cantidad": None, "unidad": "l"}]},
-        GASOIL: {"litros": 5000, "precio_litro": 2050, "total": None, "moneda": "ARS", "fecha_dicha": "hoy"},
+        GASOIL: {"movimiento": "compra", "litros": 5000, "precio_litro": 2050, "total": None, "moneda": "ARS", "fecha_dicha": "hoy"},
     })
 
 
@@ -117,7 +117,7 @@ def test_hu03_deshacer_el_gasoil(worker, canal, admin, enviar, est):
     tel = est["tel_dueno"]
     conversar(worker, canal, enviar, tel, GASOIL, "Sí")
     assert conversar(worker, canal, enviar, tel, "borrá la última carga").texto == (
-        "Tu última carga fue:\n\nGasoil: 5.000 litros el jueves 3/12/2026.\n\n¿La anulo?")
+        "Tu última carga fue:\n\nGasoil: compra de 5.000 litros el jueves 3/12/2026.\n\n¿La anulo?")
     conversar(worker, canal, enviar, tel, "Sí")
     assert anulacion(admin, "combustible", est) == [(est["dueno"], "Deshecha por WhatsApp")]
 
@@ -154,7 +154,7 @@ def test_dos_veces_deshacer_no_anula_en_cadena(worker, canal, admin, enviar, est
     tel = est["tel_dueno"]
     conversar(worker, canal, enviar, tel, LLUVIA, "Sí", GASOIL, "Sí", "deshacer", "Sí")
     assert conversar(worker, canal, enviar, tel, "deshacer").texto == (
-        "Tu última carga (Gasoil: 5.000 litros el jueves 3/12/2026) ya está anulada.")
+        "Tu última carga (Gasoil: compra de 5.000 litros el jueves 3/12/2026) ya está anulada.")
     assert anulacion(admin, "lluvia", est) == [(None, None)]
 
 

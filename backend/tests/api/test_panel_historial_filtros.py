@@ -56,7 +56,7 @@ def cargar(conn, e, tipo, fecha, lote=None):
             hoy=HOY, lote_id=lote, fecha=fecha, ha="1", importe="100", por="ha", moneda="USD"))
     if tipo == "gasoil":
         return comb.cargar_combustible(conn, comb.preparar_combustible(
-            hoy=HOY, fecha=fecha, litros="100", precio_litro="1.5", total=None, moneda="USD"))
+            hoy=HOY, tipo="compra", fecha=fecha, litros="100", precio_litro="1.5", total=None, moneda="USD"))
     if tipo == "compra":
         return com.cargar_compra(conn, com.preparar_compra(
             hoy=HOY, fecha=fecha, moneda="USD", proveedor="Agro Sur",

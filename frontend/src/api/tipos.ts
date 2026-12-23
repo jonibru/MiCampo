@@ -94,10 +94,17 @@ export interface RevisionLluvia {
 
 export type Moneda = "USD" | "ARS";
 
+/** compra: se compró y falta que lo traigan. entrega: lo trajeron o se retiró. compra_entregada: las dos cosas a la vez. */
+export type TipoCombustible = "compra" | "entrega" | "compra_entregada";
+
 export interface Combustible {
   id: string;
+  tipo: TipoCombustible;
   fecha: string;
   litros: string;
+  proveedor: string | null;
+  /** Los litros que quedaban a favor después de esta carga; nulo si está anulada. */
+  saldo: string | null;
   origen: Origen;
   creado_por: Persona;
   creado_en: string;
@@ -112,30 +119,39 @@ export interface Combustible {
   precio_litro_usd?: string | null;
 }
 
+/** Lo comprado que falta que traigan (decisión del 23/12/2026): de siempre, no del período. Negativo si trajeron de más. */
+export interface SaldoCombustible {
+  a_favor: string;
+  comprado: string;
+  traido: string;
+  /** Lo que había a favor después de la última compra, y cuánto queda de eso, de 0 a 100: qué tan lleno va el camión. */
+  tope: string;
+  nivel: number;
+}
+
 export interface ListaCombustible {
   desde: string;
   hasta: string;
-  litros: string;
+  saldo: SaldoCombustible;
+  /** Del período pedido. */
+  comprado: string;
+  traido: string;
   total_usd?: string;
   cargas: Combustible[];
 }
 
-/** El precio es opcional: por litro o el total de la factura, uno de los dos. No suma a los costos. */
+/** El precio es opcional y va solo en la compra: por litro o el total de la factura, uno de los dos. No suma a los costos. */
 export interface DatosCombustible {
+  tipo: TipoCombustible;
   fecha: string;
   litros: string;
   precio_litro: string | null;
   importe_total: string | null;
   moneda: Moneda;
+  proveedor: string | null;
 }
 
-export interface RevisionCombustible {
-  fecha: string;
-  litros: string;
-  moneda: Moneda;
-  precio_litro: string | null;
-  importe_total: string | null;
-}
+export type RevisionCombustible = DatosCombustible;
 
 export interface CostoDesmonte {
   importe: string;

@@ -1,9 +1,15 @@
-"""Combustible: cargas de gasoil como nota informativa, ni costo ni stock (RF-45; decisión del 21/12/2026).
+"""Combustible: gasoil comprado y gasoil traído, y cuánto queda a favor (RF-45; decisión del 23/12/2026).
 
-"Hoy trajeron 5000 litros de gasoil." El precio de referencia de cada labor ya incluye el combustible (RN-11): sumar
-además la compra lo contaría dos veces. Por eso no entra en ningún gasto (operaciones/gastos.py). El precio es
+"Compré 5000 litros de gasoil" y "trajeron 5000 litros" son dos cosas: se compra una cantidad y la van trayendo de a
+poco. Cada carga es de un tipo (TIPOS): una compra suma a favor, una entrega (lo trajeron, llegó o se retiró) resta, y lo
+que se compró y trajeron en el momento no mueve el saldo. El saldo a favor es la suma de las cargas vigentes, no una
+columna: lo que falta que traigan, no lo que hay en el tanque. Puede quedar negativo si falta cargar una compra: se
+permite y se avisa (RN-32).
+
+No es un costo: el precio de referencia de cada labor ya incluye el combustible (RN-11) y sumar además la compra lo
+contaría dos veces, así que no entra en ningún gasto (operaciones/gastos.py). El precio va solo en la compra y es
 opcional, por litro o total, en pesos por defecto o en US$; en pesos, la base usa el tipo de cambio actual (RN-01,
-RN-16). No se descuenta ni se sabe cuánto queda.
+RN-16).
 """
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -15,6 +21,7 @@ import psycopg
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
 from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero_opcional, numero
 
+TIPOS = ("compra", "entrega", "compra_entregada")
 MONEDAS = ("ARS", "USD")
 LITROS_MAXIMO = Decimal("9999999999")       # numeric(12, 2)
 IMPORTE_MAXIMO = Decimal("999999999999")    # entra en numeric(16, 4) y numeric(18, 2)
@@ -22,16 +29,20 @@ IMPORTE_MAXIMO = Decimal("999999999999")    # entra en numeric(16, 4) y numeric(
 
 @dataclass(frozen=True)
 class DatosCombustible:
+    tipo: str                       # uno de TIPOS
     fecha: date
     litros: Decimal
     moneda: str
     precio_litro: Decimal | None    # uno de los dos, o ninguno
     total: Decimal | None
+    proveedor: str | None = None    # a quién se compró o quién lo trajo; el saldo es uno solo
 
 
-def preparar_combustible(*, hoy: date, fecha: date | None, litros, precio_litro=None, total=None,
-                         moneda: str | None = None) -> DatosCombustible:
+def preparar_combustible(*, hoy: date, tipo: str | None, fecha: date | None, litros, precio_litro=None, total=None,
+                         moneda: str | None = None, proveedor: str | None = None) -> DatosCombustible:
     """Revisa la forma de los datos, con los mensajes del contrato (docs/api-panel.md)."""
+    if tipo not in TIPOS:
+        raise ErrorValidacion("Decí si compraste el gasoil o si te lo trajeron.", "tipo")
     fecha_pasada(fecha, hoy, "de la carga")
     l = numero(litros, "litros", "los litros", maximo=LITROS_MAXIMO).quantize(Decimal("0.01"), ROUND_HALF_UP)
     if l <= 0:                                   # la base guarda los litros con 2 decimales
@@ -51,21 +62,60 @@ def preparar_combustible(*, hoy: date, fecha: date | None, litros, precio_litro=
         tot = tot.quantize(Decimal("0.01"), ROUND_HALF_UP)
         if tot <= 0:
             raise ErrorValidacion("El total tiene que ser más que cero.", "importe_total")
-    return DatosCombustible(fecha, l, moneda, precio, tot)
+    if tipo == "entrega" and (precio is not None or tot is not None):
+        raise ErrorValidacion("El precio va en la compra, no en lo que trajeron.", "precio_litro")
+    return DatosCombustible(tipo, fecha, l, moneda, precio, tot, texto_opcional(proveedor, "proveedor"))
 
 
 def cargar_combustible(conn: psycopg.Connection, datos: DatosCombustible) -> UUID:
-    """Carga la compra de gasoil. Quién, desde dónde y desde qué mensaje los pone la base con el contexto."""
+    """Carga el gasoil comprado o traído. Quién, desde dónde y desde qué mensaje los pone la base con el contexto."""
     with errores_de_la_base(campo="moneda"):  # solo "todavía no hay tipo de cambio" o un número que desborda
         return conn.execute(
-            "insert into combustible (establecimiento_id, fecha, litros, moneda, precio_litro, total) "
-            "values (app.establecimiento_id(), %s, %s, %s, %s, %s) returning id",
-            (datos.fecha, datos.litros, datos.moneda, datos.precio_litro, datos.total)).fetchone()[0]
+            "insert into combustible (establecimiento_id, tipo, fecha, litros, moneda, precio_litro, total, proveedor) "
+            "values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s) returning id",
+            (datos.tipo, datos.fecha, datos.litros, datos.moneda, datos.precio_litro, datos.total,
+             datos.proveedor)).fetchone()[0]
+
+
+# Lo que cada carga suma al saldo a favor y lo que quedaba después de ella, por la fecha de la carga y, el mismo día, por
+# cuándo se cargó. Cuenta todas las vigentes, así el saldo de una fila no depende de qué período se mire.
+_SALDOS = """
+    select id, tipo, fecha, creado_en, litros,
+           sum(case tipo when 'compra' then litros when 'entrega' then -litros else 0.00 end)
+             over (order by fecha, creado_en, id) as saldo
+      from combustible
+     where establecimiento_id = app.establecimiento_id() and anulada_en is null"""
+
+
+@dataclass(frozen=True)
+class SaldoCombustible:
+    a_favor: Decimal          # comprado - traido; negativo si trajeron más de lo que figura comprado
+    comprado: Decimal         # todo lo comprado, también lo que trajeron en el momento
+    traido: Decimal
+    tope: Decimal             # lo que había a favor después de la última compra: el camión lleno del panel
+    nivel: int                # cuánto queda de ese tope, de 0 a 100 (0 solo si no queda nada)
+
+
+def saldo_combustible(conn: psycopg.Connection) -> SaldoCombustible:
+    """Cuánto gasoil comprado falta que traigan. La misma cuenta para el bot y el panel. Después de la última compra solo
+    hay entregas, así que el saldo nunca pasa del tope."""
+    a_favor, comprado, traido, tope = conn.execute(
+        f"""with saldos as ({_SALDOS})
+            select coalesce(sum(litros) filter (where tipo = 'compra'), 0.00)
+                     - coalesce(sum(litros) filter (where tipo = 'entrega'), 0.00),
+                   coalesce(sum(litros) filter (where tipo <> 'entrega'), 0.00),
+                   coalesce(sum(litros) filter (where tipo <> 'compra'), 0.00),
+                   coalesce((array_agg(saldo order by fecha desc, creado_en desc, id desc)
+                               filter (where tipo = 'compra'))[1], 0.00)
+              from saldos""").fetchone()
+    nivel = 0 if a_favor <= 0 else max(1, int((100 * a_favor / tope).quantize(Decimal(1), ROUND_HALF_UP)))
+    return SaldoCombustible(a_favor, comprado, traido, tope, nivel)
 
 
 @dataclass(frozen=True)
 class CombustibleCargado:
     id: UUID
+    tipo: str                        # uno de TIPOS
     fecha: date
     litros: Decimal
     moneda: str
@@ -74,6 +124,8 @@ class CombustibleCargado:
     tipo_cambio: Decimal | None
     total_usd: Decimal | None        # informativo: no suma a ningún costo
     precio_litro_usd: Decimal | None
+    proveedor: str | None
+    saldo: Decimal | None            # lo que quedaba a favor después de esta carga; None si está anulada
     origen: str
     creado_por: UUID
     creado_por_nombre: str | None
@@ -81,34 +133,33 @@ class CombustibleCargado:
     puede_anular: bool
 
 
-_CON_ANULADAS = """
-    c.id, c.fecha, c.litros, c.moneda,
+# Con las anuladas: cada consulta pide solo las vigentes si hace falta.
+_SELECT = f"""with saldos as ({_SALDOS})
+  select c.id, c.tipo, c.fecha, c.litros, c.moneda,
     coalesce(c.precio_litro, round(c.total / c.litros, 4)), coalesce(c.total, round(c.litros * c.precio_litro, 2)),
-    c.tipo_cambio, c.total_usd, c.precio_litro_usd, c.origen, c.creado_por,
+    c.tipo_cambio, c.total_usd, c.precio_litro_usd, c.proveedor, s.saldo, c.origen, c.creado_por,
     case when c.origen = 'administrador' then 'Administrador' else u.nombre end, c.creado_en,
     (app.es_dueno() or c.creado_por = app.usuario_id())
-  from combustible c left join usuario u on u.id = c.creado_por
+  from combustible c left join usuario u on u.id = c.creado_por left join saldos s on s.id = c.id
   where c.establecimiento_id = app.establecimiento_id()"""
-
-_COLUMNAS = f"{_CON_ANULADAS} and c.anulada_en is null"
 
 
 def listar_combustible(conn: psycopg.Connection, desde: date, hasta: date) -> list[CombustibleCargado]:
     """Las cargas vigentes entre dos fechas (inclusive), de la más nueva a la más vieja."""
     filas = conn.execute(
-        f"select {_COLUMNAS} and c.fecha between %s and %s order by c.fecha desc, c.creado_en desc", (desde, hasta)
-    ).fetchall()
+        f"{_SELECT} and c.anulada_en is null and c.fecha between %s and %s "
+        "order by c.fecha desc, c.creado_en desc, c.id desc", (desde, hasta)).fetchall()
     return [CombustibleCargado(*f) for f in filas]
 
 
 def combustible_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[CombustibleCargado]:
     """Las cargas con esos ids, también las anuladas, sin un orden. Para el historial (operaciones/historial.py)."""
     return [CombustibleCargado(*f)
-            for f in conn.execute(f"select {_CON_ANULADAS} and c.id = any(%s)", (ids,)).fetchall()]
+            for f in conn.execute(f"{_SELECT} and c.id = any(%s)", (ids,)).fetchall()]
 
 
 def obtener_combustible(conn: psycopg.Connection, combustible_id: UUID) -> CombustibleCargado:
-    fila = conn.execute(f"select {_COLUMNAS} and c.id = %s", (combustible_id,)).fetchone()
+    fila = conn.execute(f"{_SELECT} and c.anulada_en is null and c.id = %s", (combustible_id,)).fetchone()
     if fila is None:
         raise NoExiste("La carga de combustible no existe o ya está anulada.")
     return CombustibleCargado(*fila)

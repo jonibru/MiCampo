@@ -1,0 +1,22 @@
+nombre = "Compré 5000 y ya trajeron 2000 son dos cargas; compré y ya los trajeron, una"
+origen = "Pedido de Jonathan, 23/12/2026 (distinguir el gasoil comprado del que trajeron, RF-45)"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Compré 5000 litros de gasoil y ya me trajeron 2000"
+contiene = ["2 cargas", "Compra de gasoil: 5.000 litros", "Gasoil que trajeron: 2.000 litros", "Te quedan 3.000 l a favor"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 2"]
+
+[[turnos]]
+persona = "También compré mil litros de gasoil y ya los trajeron"
+contiene = ["Gasoil comprado y traído: 1.000 litros", "Seguís con 3.000 l a favor"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué el gasoil"]
+
+[resultado]
+cargadas = { combustible = 3 }

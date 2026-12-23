@@ -1,7 +1,6 @@
 import { falloSinDatos } from "../api/consultas";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { useAnularCombustible } from "../api/combustible";
 import { useAnularCompra } from "../api/compras";
 import { useAnularDesmonte } from "../api/desmontes";
 import { useHistorial } from "../api/historial";
@@ -10,6 +9,7 @@ import type { AnulacionCarga, CargaHistorial, Combustible, Compra, Desmonte, Fil
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada, DialogoAnularCarga, FilasAnulacion } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { Ampliable, quien } from "../ui/FilaCarga";
 import { FiltroActivo } from "../ui/filtro";
 import { Icono, type NombreIcono } from "../ui/iconos";
 import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsas";
@@ -17,7 +17,7 @@ import { useOrigen, type Origen } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, momento, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
 import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
-import { litros, precioDe } from "./Gasoil";
+import { DetalleGasoil, DialogoAnularGasoil, litros, tituloAnular } from "./gasoil/comunes";
 import { BarraFiltros, textoPeriodo, useFiltrosHistorial } from "./historial/Filtros";
 import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 import { CalendarioDeLluvias, DialogoAnular, tituloLluvia, useHoy } from "./Lluvias";
@@ -190,7 +190,7 @@ function ItemCarga({ carga: c, porLote, alAnular }: { carga: CargaHistorial; por
     case "lluvia": return <ItemLluvia lluvia={c.lluvia} anulacion={anulacion} resumen={porLote && !c.lluvia.punto ? "De todo el establecimiento" : undefined}
       alAnular={() => alAnular(`Listo: anulaste los ${formatearMm(c.lluvia.mm)} mm del ${fechaCorta(c.lluvia.fecha)}.`)} />;
     case "gasoil": return <ItemGasoil gasoil={c.gasoil} anulacion={anulacion}
-      alAnular={() => alAnular(`Listo: anulaste los ${litros(c.gasoil.litros)} de gasoil del ${fechaCorta(c.gasoil.fecha)}.`)} />;
+      alAnular={() => alAnular(`Listo: anulaste ${tituloAnular(c.gasoil)}.`)} />;
     case "compra": return <ItemCompra compra={c.compra} anulacion={anulacion}
       alAnular={() => alAnular(`Listo: anulaste la compra del ${fechaCorta(c.compra.fecha)}. El stock vuelve a lo de antes.`)} />;
     case "silobolsa": return <ItemSilobolsa silobolsa={c.silobolsa} anulacion={anulacion} alAnular={() => alAnular(silobolsaAnulada(c.silobolsa))} />;
@@ -203,36 +203,6 @@ export function diaTitulo(fecha: string, hoyAr: string): string {
   const relativa = fechaRelativa(fecha, hoyAr);
   const larga = fechaLarga(fecha, hoyAr);
   return relativa === "hoy" || relativa === "ayer" ? `${relativa[0].toUpperCase()}${relativa.slice(1)} · ${larga}` : larga;
-}
-
-const quien = (c: { creado_por: { nombre: string | null }; origen: string }) =>
-  `${c.creado_por.nombre ?? "otra persona"} · ${c.origen === "bot" ? "por WhatsApp" : "en el panel"}`;
-
-/** Una fila que se amplía al tocarla: el resumen siempre a la vista y el detalle abajo. */
-function Ampliable({ icono, titulo, resumen, etiqueta, anulada = false, children }: {
-  icono: NombreIcono; titulo: string; resumen?: ReactNode; etiqueta: string; anulada?: boolean; children: ReactNode;
-}) {
-  const [abierto, setAbierto] = useState(false);
-  const id = useId();
-  return (
-    <li className="carga" data-abierto={abierto} data-anulada={anulada || undefined}>
-      <button type="button" className="carga__boton" aria-expanded={abierto} aria-controls={id} aria-label={anulada ? `${etiqueta}, anulada` : etiqueta}
-        onClick={() => setAbierto(!abierto)}>
-        <span className="menu__circulo menu__circulo--claro" data-icono={icono}><Icono nombre={icono} tamano={22} /></span>
-        <span className="carga__textos">
-          <span className="lista__principal">{titulo}</span>
-          {anulada && <span><span className="etiqueta etiqueta--alerta">Anulada</span></span>}
-          {resumen && <span className="carga__donde">{resumen}</span>}
-        </span>
-        <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
-      </button>
-      <div id={id} className="plegable" data-abierto={abierto}>
-        <div className="plegable__adentro">
-          {abierto && <div className="carga__detalle">{children}</div>}
-        </div>
-      </div>
-    </li>
-  );
 }
 
 export function ItemLabor({ labor: l, anulacion }: { labor: Labor; anulacion?: AnulacionCarga }) {
@@ -274,7 +244,7 @@ export function ItemLluvia({ lluvia: l, alAnular, resumen, anulacion }: { lluvia
       <table className="tabla-datos">
         <tbody>
           <tr><th scope="row">Milímetros</th><td>{formatearMm(l.mm)} mm</td></tr>
-          {l.punto && <tr><th scope="row">Punto</th><td>{l.punto.nombre}</td></tr>}
+          {l.punto && <tr><th scope="row">Zona</th><td>{l.punto.nombre}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(l)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(l.creado_en)}</td></tr>
           <FilasAnulacion anulacion={anulacion} />
@@ -290,33 +260,18 @@ export function ItemLluvia({ lluvia: l, alAnular, resumen, anulacion }: { lluvia
   );
 }
 
+const TITULO_GASOIL = { compra: "Compra de gasoil", entrega: "Gasoil que trajeron", compra_entregada: "Compra de gasoil, ya traído" };
+
 function ItemGasoil({ gasoil: g, alAnular, anulacion }: { gasoil: Combustible; alAnular: () => void; anulacion?: AnulacionCarga }) {
   const [anulando, setAnulando] = useState(false);
-  const mutacion = useAnularCombustible();
   const origen = useOrigen();
-  const precio = precioDe(g);
   return (
-    <Ampliable anulada={!!anulacion} icono="gasoil" titulo={`Gasoil · ${litros(g.litros)}`} etiqueta={`Gasoil, ${litros(g.litros)}`}>
-      <table className="tabla-datos">
-        <tbody>
-          <tr><th scope="row">Litros</th><td>{litros(g.litros)}</td></tr>
-          {g.moneda && g.precio_litro && <tr><th scope="row">Precio por litro</th><td>{formatearImporte(g.precio_litro, g.moneda)}</td></tr>}
-          {g.moneda && g.importe_total && <tr><th scope="row">Total</th><td>{formatearImporte(g.importe_total, g.moneda)}</td></tr>}
-          {g.total_usd && g.moneda === "ARS" && <tr><th scope="row">Total en dólares</th><td>US$ {formatearSinCeros(g.total_usd)}</td></tr>}
-          <tr><th scope="row">Cargó</th><td>{quien(g)}</td></tr>
-          <tr><th scope="row">Cuándo</th><td>{momento(g.creado_en)}</td></tr>
-          <FilasAnulacion anulacion={anulacion} />
-        </tbody>
-      </table>
-      {precio === null ? null : <p className="suave" style={{ marginBottom: 0 }}>El precio es solo informativo: no suma a los costos.</p>}
-      <div className="botones" style={{ marginTop: "0.75rem" }}>
+    <Ampliable anulada={!!anulacion} icono="gasoil" titulo={`${TITULO_GASOIL[g.tipo]} · ${litros(g.litros)}`} resumen={g.proveedor ?? undefined}
+      etiqueta={`${TITULO_GASOIL[g.tipo]}, ${litros(g.litros)}`}>
+      <DetalleGasoil gasoil={g} anulacion={anulacion} alAnular={() => setAnulando(true)}>
         <Link className="boton boton--chico" to="/gasoil" state={origen()}>Ver todo el gasoil</Link>
-        {g.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta carga</button>}
-      </div>
-      {anulando && (
-        <DialogoAnularCarga titulo={`¿Anular ${litros(g.litros)} del ${fechaCorta(g.fecha)}?`} id={g.id} anulacion={mutacion}
-          alCerrar={() => setAnulando(false)} alAnular={alAnular} />
-      )}
+      </DetalleGasoil>
+      {anulando && <DialogoAnularGasoil gasoil={g} alCerrar={() => setAnulando(false)} alAnular={alAnular} />}
     </Ampliable>
   );
 }

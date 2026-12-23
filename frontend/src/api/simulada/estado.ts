@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { CategoriaProducto, CostoReal, Cultivo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia } from "../tipos";
+import type { CategoriaProducto, CostoReal, Cultivo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, TipoCombustible } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -39,6 +39,8 @@ export interface LluviaSim {
 /** Una carga de gasoil (RF-45): ni costo ni stock. Sin precio, los importes van nulos. Importes en centavos y décimas de milésima, como texto. */
 export interface CombustibleSim {
   id: string;
+  tipo: TipoCombustible;
+  proveedor: string | null;
   fecha: string;
   litros: string;
   moneda: Moneda;

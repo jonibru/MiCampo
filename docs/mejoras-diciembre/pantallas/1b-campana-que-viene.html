@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Campaña que viene</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0;font-family:Archivo,sans-serif;color:#14301e}
+a{color:#1f6b38}a:hover{color:#14301e}
+button,input{font:inherit;color:inherit}
+input{height:44px;box-sizing:border-box;border:2px solid #7f9687;border-radius:12px;font-size:16px;font-weight:600;min-width:0;background:#fff}
+.card{background:#fff;border-radius:22px;padding:6px 16px}
+.h{width:100%;min-height:50px;border:0;background:transparent;padding:0;display:flex;align-items:center;gap:12px;font-size:18px;font-weight:700;cursor:pointer;text-align:left}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:#fff;border-radius:14px;padding:4px}
+.seg a{border-radius:11px;min-height:44px;font-weight:600;font-size:15px;line-height:1.15;display:grid;place-items:center;text-align:center;text-decoration:none;color:#14301e}
+.it{display:grid;grid-template-columns:minmax(0,1fr) 62px 62px;gap:8px;align-items:center;font-size:16px}
+.it input{width:62px;text-align:center}
+.nav{margin-top:auto;background:#f7faf7;border-radius:22px 22px 0 0;display:grid;grid-template-columns:repeat(5,1fr);padding:10px 6px 14px;font-size:13px;text-align:center}
+.nav a{min-height:44px;display:grid;place-items:center;text-decoration:none;color:#14301e;font-weight:500;border-radius:14px}
+.nav a.on{background:#fbe9ae;font-weight:700}
+</style>
+</helmet>
+<div style="width: 390px; height: 1050px; box-sizing: border-box; background: linear-gradient(165deg,#1f5c33,#3f8250); display: flex; flex-direction: column; overflow: hidden">
+<header style="padding: 28px 20px 16px; color: #fff">
+<h1 style="margin: 0; font-size: 29px; font-weight: 800">¿Cuánto me deja?</h1>
+<p style="margin: 4px 0 0; font-size: 15px">Las 80 · Soja, campaña que viene · 80 ha</p>
+</header>
+<div style="padding: 0 12px 20px; display: flex; flex-direction: column; gap: 12px">
+<div class="seg"><a href="Main.dc.html">Girasol</a><a href="Main.dc.html">Soja</a><a href="Campana.dc.html" aria-current="page" style="background: #1f6b38; color: #fff">Campaña que viene</a></div>
+<sc-for list="{{ grupos }}" as="g" hint-placeholder-count="4">
+<section class="card">
+<button class="h" aria-expanded="{{ g.open }}" onClick="{{ g.toggle }}"><span style="flex: 1">{{ g.name }}</span><span>US$ {{ g.sum }}</span><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="transform: {{ g.rot }}"><path d="M3 5.5l5 5 5-5" fill="none" stroke="#14301e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+<sc-if value="{{ g.open }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px">
+<div class="it" style="font-size: 13px; color: #4a6353"><span></span><span style="text-align: center">Por ha</span><span style="text-align: center">US$</span></div>
+<sc-for list="{{ g.items }}" as="i" hint-placeholder-count="3">
+<div class="it"><span><span style="font-weight: 600">{{ i.name }}</span><br><span style="font-size: 13px; color: {{ i.col }}">{{ i.src }}</span></span><input aria-label="{{ i.lq }}" inputmode="decimal" value="{{ i.q }}" onChange="{{ i.sq }}"><input aria-label="{{ i.lp }}" inputmode="decimal" value="{{ i.p }}" onChange="{{ i.sp }}" style="background: {{ i.bg }}"></div>
+</sc-for>
+<div style="border-top: 1px solid #d5e0d8; padding-top: 10px"><div style="font-size: 16px; font-weight: 600">Otros</div><div style="font-size: 13px; color: #4a6353; margin-bottom: 6px">Escribí qué es y el costo total por ha</div><div style="display: grid; grid-template-columns: minmax(0, 1fr) 62px; gap: 8px"><input aria-label="{{ g.lo }}" placeholder="Por ejemplo: aceite" value="{{ g.on }}" onChange="{{ g.son }}" style="width: 100%; padding: 0 12px; font-weight: 500"><input aria-label="{{ g.lc }}" inputmode="decimal" placeholder="0" value="{{ g.oc }}" onChange="{{ g.soc }}" style="width: 62px; text-align: center"></div></div>
+</div>
+</sc-if>
+</section>
+</sc-for>
+<section style="background: #14452a; color: #fff; border-radius: 22px; padding: 16px 18px">
+<div style="font-size: 15px">Costo estimado</div>
+<div style="font-size: 27px; font-weight: 800">US$ {{ ha }} por ha</div>
+<div style="font-size: 15px">US$ {{ tot }} el lote, sin alquiler</div>
+</section>
+<a href="Main.dc.html" style="min-height: 54px; box-sizing: border-box; border: 2px solid #14301e; border-radius: 27px; background: #efcd5b; color: #14301e; font-weight: 700; font-size: 17px; display: grid; place-items: center; text-decoration: none">Poner rinde y precio</a>
+</div>
+<nav class="nav" aria-label="Secciones"><a href="#">Inicio</a><a href="#">Lotes</a><a href="Granos.dc.html">Granos</a><a class="on" href="Main.dc.html">Números</a><a href="#">Más</a></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1050}}'>
+class Component extends DCLogic {
+constructor(p) {
+super(p);
+this.state = { open: 0, g: [
+{ name: 'Barbecho', on: 'Aceite metilado', oc: '6', it: [['Glifosato', 'l', '2,5', '4,5', 1], ['Sulfentrazone', 'l', '1', '22', 1], ['Insecticida', 'l', '0,1', '40', 0], ['Mosquito', 'pasada', '1', '5', 0]] },
+{ name: 'Laboreo y siembra', on: 'Rolo desterronador', oc: '7', it: [['Disco', 'pasada', '1', '25', 1], ['Siembra', 'pasada', '1', '18', 0], ['Semilla', 'kg', '60', '0,9', 0]] },
+{ name: 'Fumigación', on: '', oc: '', it: [['Insecticida', 'l', '0,2', '40', 0], ['Mosquito', 'pasada', '2', '5', 0]] },
+{ name: 'Cosecha', on: '', oc: '', it: [['Cosechadora', 'pasada', '1', '45', 0]] }] };
+}
+renderVals() {
+const n = (x) => parseFloat(String(x).replace(',', '.')) || 0;
+const f = (x, d) => { const [a, b] = x.toFixed(d).split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (b ? ',' + b : ''); };
+const G = this.state.g;
+const up = (gi, fn) => this.setState((s) => ({ g: s.g.map((x, j) => j === gi ? fn(x) : x) }));
+const cell = (gi, i, c) => (e) => { const v = e.target.value; up(gi, (x) => ({ ...x, it: x.it.map((r, j) => j === i ? r.map((y, k) => k === c ? v : y) : r) })); };
+const fld = (gi, k) => (e) => { const v = e.target.value; up(gi, (x) => ({ ...x, [k]: v })); };
+const sum = (x) => x.it.reduce((a, r) => a + n(r[2]) * n(r[3]), 0) + n(x.oc);
+const t = G.reduce((a, x) => a + sum(x), 0);
+return { ha: f(t, 2), tot: f(t * 80, 0), grupos: G.map((x, gi) => ({ name: x.name, sum: f(sum(x), 2), open: this.state.open === gi, rot: this.state.open === gi ? 'rotate(180deg)' : 'none',
+toggle: () => this.setState((s) => ({ open: s.open === gi ? -1 : gi })), on: x.on, oc: x.oc, son: fld(gi, 'on'), soc: fld(gi, 'oc'), lo: x.name + ', otro gasto', lc: x.name + ', costo por ha de otros',
+items: x.it.map((r, i) => ({ name: r[0], q: r[2], p: r[3], sq: cell(gi, i, 2), sp: cell(gi, i, 3), lq: r[0] + ', cantidad por ha', lp: r[0] + ', precio', src: (r[1] === 'l' ? 'Litros' : r[1] === 'kg' ? 'Kilos' : 'Pasadas') + (r[4] ? ' · precio de la base' : ' · sin precio cargado'), col: r[4] ? '#4a6353' : '#8a4b00', bg: r[4] ? '#eef5ef' : '#fff4d6' })) })) };
+}
+}
+</script>
+</body>
+</html>

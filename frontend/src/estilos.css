@@ -460,7 +460,7 @@ input, select, textarea { transition: border-color 150ms ease-out; }
   .calendario__dia:hover:not(:disabled) { border-color: var(--verde); }
   .cargar:hover { background: var(--amarillo-oscuro); }
 }
-.botones { display: flex; gap: 0.75rem; }
+.botones { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .botones > .boton { flex: 1; }
 
 /* Mensajes */
@@ -594,6 +594,13 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .carga__donde strong { font-weight: 700; font-size: 1rem; }
 .carga__detalle { padding: 0 0 1rem 3.375rem; }
 .carga__detalle .datos dd { text-align: right; }
+/* Sin ícono y con un dato a la derecha: el historial del gasoil, como un resumen de cuenta (23/12/2026) */
+.carga--sin-icono .carga__detalle { padding-left: 0; }
+.carga__derecha { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.carga__cambio { font-weight: 800; }
+.carga__cambio--compra { color: var(--verde); }
+.carga__cambio--compra_entregada { font-weight: 600; font-size: var(--letra-chica); color: var(--texto-suave); }
+.carga__queda { font-size: var(--letra-chica); color: var(--texto-suave); }
 @media (hover: hover) { .carga__boton:hover .lista__principal { text-decoration: underline; text-underline-offset: 0.2em; } }
 
 /* Plegable: se abre corriendo la altura, sin saltos (filas de grilla de 0 a 1fr) */
@@ -752,3 +759,23 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 .gasto__emoji { font-size: 1.5rem; flex: none; width: 2rem; text-align: center; }
 .gasto__textos { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @media (hover: hover) { .gasto__fila:hover .lista__principal { text-decoration: underline; text-underline-offset: 0.2em; } }
+
+/* Gasoil a favor: los litros y el camión, que se vacía a medida que lo traen (23/12/2026) */
+.saldo-gasoil { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-bottom: 0.75rem; }
+.saldo-gasoil__textos { flex: 1 1 11rem; }
+.saldo-gasoil__textos p { margin: 0; }
+.saldo-gasoil__rotulo { font-weight: 700; }
+.saldo-gasoil__litros { font-size: 2.5rem; font-weight: 800; line-height: 1.1; color: var(--verde-oscuro); font-variant-numeric: tabular-nums; }
+.saldo-gasoil__nota { margin: 0 0 var(--espacio); }
+.camion { flex: 1 1 20rem; min-width: 0; max-width: 30rem; height: auto; }
+.camion__suelo { stroke: var(--borde); stroke-width: 3; stroke-linecap: round; }
+.camion__chasis { fill: var(--verde-oscuro); }
+.camion__hueco { fill: var(--blanco); }
+.camion__gasoil { fill: var(--amarillo); transform-box: fill-box; transform-origin: left; transition: transform 600ms var(--curva); }
+.camion__contorno { fill: none; stroke: var(--verde-oscuro); stroke-width: 5; }
+.camion__zunchos { stroke: var(--verde-oscuro); stroke-width: 2; opacity: 0.35; }
+.camion__cabina { fill: var(--verde); }
+.camion__vidrio { fill: var(--verde-claro); }
+.camion__luz { fill: var(--amarillo); }
+.camion__rueda { fill: var(--texto); }
+.camion__llanta { fill: var(--borde); }

@@ -27,10 +27,11 @@ de WhatsApp de un productor o de su encargado (escrito o transcripto de un audio
 Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
-    un lote, una compra de gasoil, una silobolsa, una cosecha, un envío de grano, una venta de grano), o avisa que quiere cargar algo,
-    aunque todavía no dé los datos ("quiero cargar una siembra").
+    un lote, gasoil que compró o que le trajeron, una silobolsa, una cosecha, un envío de grano, una venta de grano), o avisa que
+    quiere cargar algo, aunque todavía no dé los datos ("quiero cargar una siembra").
   - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, las
-    silobolsas y el grano guardado, la lista de sus lotes o productos, quién cargó algo). También lo que sigue a una consulta reciente de la charla
+    silobolsas y el grano guardado, la
+    lista de sus lotes o productos, quién cargó algo). También lo que sigue a una consulta reciente de la charla
     ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
     equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
@@ -62,7 +63,10 @@ Tipos de carga:
   resembró, sin decir otro lote, otro día ni las hectáreas de cada cosa ("ayer sembramos soja en el lote 3. Resembramos
   40 hectáreas"), también es una sola carga, con las dos frases en el fragmento. Si dice hectáreas de las dos o son
   lotes distintos, son dos.
-- combustible: compra o descarga de gasoil ("trajeron 5000 litros de gasoil"). No es una compra de productos.
+- combustible: gasoil que se compró o que trajeron, llegó o se retiró ("compré 5000 litros de gasoil", "trajeron 2000
+  litros de gasoil"). No es una compra de productos. Si los mismos litros se compraron y ya los trajeron ("compré 1000
+  litros de gasoil y ya los trajeron"), es una sola carga. Si son litros distintos ("compré 5000 litros de gasoil y ya
+  trajeron 2000"), son dos.
 - silobolsa: grano guardado en una silobolsa ("armamos una silobolsa en el lote 5 con 120 toneladas de girasol",
   "llenamos otra bolsa de sorgo en la casa", "embolsamos 200 toneladas de soja"). Varias iguales ("dos silobolsas de 120
   toneladas") son una sola carga; si dice algo distinto de cada una, es una carga por silobolsa. No es una cosecha, y si el
@@ -111,8 +115,9 @@ consultas disponibles es y su período. No respondas la consulta: solo elegí.
 Consultas disponibles:
 - lluvia: cuánto llovió en un período. En punto, el lugar si nombra uno ("¿cuánto llovió en Rivas este mes?"); se omite
   si pregunta en general.
-- gasoil: cuándo o cuánto gasoil se cargó ("¿cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?"). Usa
-  el período; si no lo dice, null. El gasoil no tiene stock: "¿cuánto gasoil queda?" es stock con producto "gasoil".
+- gasoil: cuándo o cuánto gasoil se compró, trajeron o se cargó en un período ("¿cuándo trajeron gasoil?", "¿cuánto
+  gasoil se compró este año?"). Usa el período; si no lo dice, null. Cuánto queda, cuánto tiene a favor o cuánto falta
+  que traigan ("¿cuánto gasoil me queda?", "¿cuánto gasoil tengo a favor?") es stock con producto "gasoil".
 - stock: cuánto hay o queda de un producto ("¿cuánto glifosato me queda?", "¿qué stock hay de Roundup?"). Poné en producto el nombre o la marca tal como lo dijo, sin "stock" ni "cuánto".
 - repuestos: qué repuestos hay, o cuántos, de una máquina, un modelo o un tipo ("¿qué repuestos hay para el John
   Deere?", "¿cuántos filtros de aceite tengo?"). Poné en producto la máquina, el modelo o el tipo; null si no
@@ -345,14 +350,23 @@ que la persona no nombró, aunque esté en el borrador; el sistema sabe cuál es
 
 EXTRACTORES["combustible"] = (
     """\
-Extraé los datos de una compra de gasoil de un mensaje de WhatsApp en español rioplatense ("hoy trajeron 5000
-litros de gasoil a 2050 pesos el litro").
+Extraé los datos de una carga de gasoil de un mensaje de WhatsApp en español rioplatense: gasoil que se compró
+("compré 5000 litros de gasoil a 2050 pesos el litro"), que trajeron ("hoy trajeron 2000 litros de gasoil") o las dos
+cosas. Se compra una cantidad y la van trayendo de a poco, así que importa cuál fue.
 
+- movimiento: "compra" si dice que lo compró, lo encargó o lo pagó; "entrega" si dice que lo trajeron, llegó, lo
+  descargaron, lo entregaron o lo retiró ("retiré 500 litros de la estación"); "compra_entregada" solo si dice las dos
+  cosas de los mismos litros ("compré 1000 litros y ya los trajeron"). null si no dice cuál ("anotá 3000 litros de
+  gasoil", "cargamos 3000 litros de gasoil"): un precio solo no alcanza para saberlo.
 - litros: los litros de gasoil. null si no se dicen.
 - precio_litro: el precio por litro, si se dice. null si no.
 - total: el importe total (de la factura), solo si se dice el total y no el precio por litro. null si no.
-- moneda: ARS si dice pesos, USD si dice dólares, null si no dice.""" + _FECHA + _NUMEROS + _CORRECCION,
-    _objeto({"litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA,
+- moneda: ARS si dice pesos, USD si dice dólares, null si no dice.
+- proveedor: a quién o dónde se compró, o quién lo trajo, si lo nombra ("en la cooperativa", "a YPF"). null si no."""
+    + _FECHA + _NUMEROS + _CORRECCION,
+    _objeto({"movimiento": {"anyOf": [{"type": "string", "enum": ["compra", "entrega", "compra_entregada"]},
+                                      {"type": "null"}]},
+             "litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA, "proveedor": _TEXTO,
              "fecha_dicha": _TEXTO}),
 )
 

@@ -8,6 +8,18 @@ Solo lo que falta. Al terminar algo se borra de acá (el detalle de lo hecho que
 
 ## Para hacer
 
+### Mejoras de diciembre (calculadora de margen, orden de trabajo, granos)
+
+Diseño, decisiones y orden en `docs/mejoras-diciembre/diseno.md`. Una sesión por punto.
+
+- [ ] A. Cargar silobolsa (panel y WhatsApp): en el PR #120
+- [ ] B. Orden de trabajo para el plaguero, con PDF
+- [ ] 1. Precio usado en cada labor
+- [ ] 2. Calculadora de margen (incluye alquiler, rinde de empate y precio del grano)
+- [ ] 3. Resto de granos: sacar kilos, entregas y plata en granos
+- [ ] 4. Campaña que viene
+- [ ] Dato que falta: 9 tarifas de labores.
+
 ### Para que funcione "Crear cuenta" (quedó para después, 20/12)
 
 El código ya está publicado y la migración aplicada; hasta hacer esto, el botón no puede crear cuentas.
@@ -33,6 +45,39 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 - [ ] **Respuestas más cortas** (alta, riesgo bajo). Ya van separadas con renglones en blanco y sin el aviso de stock negativo (21/12). Falta acortar: un renglón por producto y un solo renglón cuando falta el precio de varios. Acordar antes el formato con ejemplos.
 - [ ] **"No me cargaste los productos"** después de cargar (media, riesgo medio): mostró la misma labor sin preguntar cuáles. Cómo: tomarlo como corrección y pedir los productos que faltan.
 - [ ] **Revisar dos cargas juntas** (media, riesgo bajo): probar dos cargas en un audio y dos audios seguidos, y corregir o sacar una antes del Sí (HU-21, RB-22).
+
+### Bot: 4 casos del banco que fallan con Claude de verdad (visto el 23/12)
+
+Listo para darle a un agente. Media, riesgo bajo.
+
+- [ ] **Poner al día los casos 02, 17, 18 y 21** de `backend/tests/bot/casos/`:
+  - `02_correccion_de_dosis.toml`
+  - `17_cantidad_sin_producto_un_insumo.toml` (hay otro archivo que empieza con 17; ese pasa)
+  - `18_cantidad_sin_producto_dos_insumos.toml`
+  - `21_cantidad_en_palabras_sin_producto.toml`
+
+**Qué pasa.** El bot entiende y calcula bien; lo viejo es lo que esperan los casos. El 21/12 se decidió mostrar los productos solo por hectárea en la confirmación (commit `eeb896f`; está en `decisiones-para-el-google-doc.md`, "21/12 · La confirmación muestra los productos solo por hectárea"). El total se sigue guardando. Fallan igual en `development`, antes de las silobolsas y del gasoil. No saltan en la suite común porque estos casos solo corren con `MICAMPO_EVAL=1`.
+
+| Caso | Turno | Espera | El bot contesta (lote de 70 ha) |
+|---|---|---|---|
+| 02 | 2, "Perdón, es 2,5 litros por hectárea" | `175 l` | `Cipermetrina: 2,5 l/ha` |
+| 17 | 2, "Fueron 150 litros en total" | `150 l en total` | `Cipermetrina: 2,1429 l/ha` |
+| 18 y 21 | 3, "Del aceite" | `150 l en total` y `140 l en total` | `Zeta aceite: 2,1429 l/ha` y `Cipermetrina: 2 l/ha` |
+
+**Qué hacer.**
+1. En esos turnos, cambiar `contiene` por la dosis por hectárea de la última columna. En el 02, sacar `175 l` y ajustar el nombre del caso, que habla del total.
+2. No tocar prompts ni el código del bot.
+3. No perder lo que cuida cada caso: que no agregue un producto que nadie nombró (17) y que pregunte de cuál es (18 y 21).
+
+**Preguntar antes, no hacerlo por cuenta propia.** Si la persona dijo un total, ¿conviene repetírselo ("2,1429 l/ha, 150 l en total")? El número por hectárea solo es difícil de reconocer antes del "Sí". Cambia la decisión del 21/12. El renglón se arma en `backend/micampo/bot/cargas/labor.py`.
+
+**Cómo probarlo.** Desde `backend`, con la base local prendida y `ANTHROPIC_API_KEY` en `backend/.env` (unos 5 centavos de dólar por vuelta):
+
+```bash
+MICAMPO_EVAL=1 pytest tests/bot/test_casos.py -k "claude and (02_ or 17_ or 18_ or 21_)" -v
+```
+
+**Terminado cuando** pasan esos casos y `pytest tests/bot` sigue en verde. Trabajar en un worktree nuevo desde `origin/development`; no pushear ni abrir un PR sin preguntar.
 
 ### Cargas y bot
 
@@ -64,10 +109,12 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 - [ ] Administrador: elegir el establecimiento (RF-42) y ver las trazas del bot.
 - [ ] Escuchar el audio original desde el historial y exportar a Excel (RF-38, RF-22).
 - [ ] Equipos propios de pulverización (sacado del panel el 17/12, sin urgencia).
+- [ ] Decir "zona" en vez de "punto de lluvia" también en el backend (mensajes de error de la API, como "Ya hay un punto de lluvia con ese nombre"), en las respuestas del bot y en `docs/guia-bot.md`. El panel ya dice "zona" (PR #118).
 
 ### Del equipo
 
-- [ ] **Audios en la nube:** al 18/12 había 70 audios transcriptos y ninguno guardado en Storage. Revisar en Render las cuatro variables de "Audios del bot" (`backend/README.md`).
+- [ ] **Audios en la nube (RB-03):** al 22/12, 157 audios y ninguno guardado. El usuario técnico está bien creado y nunca inició sesión: en Render falta `SUPABASE_PUBLISHABLE_KEY`, `BOT_AUDIOS_EMAIL` o `BOT_AUDIOS_PASSWORD`. Cómo resolverlo: `mudanza-san-pablo.md`, "Antes".
+- [ ] **Mudar el backend a Northflank, en São Paulo:** la guía está lista; faltan los pasos en las consolas (`mudanza-san-pablo.md`).
 - [ ] Pasar al Google Doc lo que está en `decisiones-para-el-google-doc.md`.
 - [ ] Revisar con el dueño los precios de referencia de Venado: son aproximados, del 12/12. El mosquito está a 9 US$/ha y la selectiva a 4,5: la selectiva tendría que ser un poco más cara. Zago y Viento Norte solo tienen los tres precios del 21/12 (disco 25, desterronador 7, selectiva 4,5).
 - [ ] Confirmar en el bidón la concentración del Roundup líquido (hoy se toma como Glifosato 66%).
@@ -77,8 +124,8 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 
 - Piloto 2 (enero): cosecha, envíos, stock de granos, ventas, rinde y márgenes.
 - Calculadora de margen proyectado por lote (piloto 2).
+- Ranking de lotes (idea del 22/12): margen y rinde de varias campañas, para ver cuáles rinden y cuáles conviene dejar de alquilar. Necesita la cosecha del piloto 2 y el alquiler.
 - Desmonte en el panel y en el bot (sacado el 21/12). La base, las operaciones y la API siguen; las pantallas están en el historial de git (`CargarDesmonte.tsx` y `Desmontes.tsx`).
 - Dominio propio (por ejemplo, el panel en `panel.micampo.com.ar`) y página web.
-- Mudar el backend a Fly.io.
 - Foto de perfil del establecimiento.
 - Cambiar el precio de referencia por el bot (hoy, desde el panel).

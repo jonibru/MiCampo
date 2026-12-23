@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Calculadora de margen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0;font-family:Archivo,sans-serif;color:#14301e}
+a{color:#1f6b38}a:hover{color:#14301e}
+button,input{font:inherit;color:inherit}
+.card{background:#fff;border-radius:22px;padding:18px 16px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-size:18px;font-weight:700}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:16px}
+.f{display:flex;align-items:center;gap:8px;flex:none}
+.f input{width:84px;height:44px;box-sizing:border-box;border:2px solid #7f9687;border-radius:12px;padding:0 10px;text-align:right;font-size:16px;font-weight:600;background:#fff}
+.u{font-size:13px;color:#4a6353;width:52px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:#e8f1ea;border-radius:14px;padding:4px}
+.seg button,.seg a{border:0;border-radius:11px;min-height:44px;font-weight:600;font-size:15px;line-height:1.15;cursor:pointer;padding:0 4px;display:grid;place-items:center;text-align:center;text-decoration:none;color:#14301e}
+.nav{margin-top:auto;background:#f7faf7;border-radius:22px 22px 0 0;display:grid;grid-template-columns:repeat(5,1fr);padding:10px 6px 14px;font-size:13px;text-align:center}
+.nav a{min-height:44px;display:grid;place-items:center;text-decoration:none;color:#14301e;font-weight:500;border-radius:14px}
+.nav a.on{background:#fbe9ae;font-weight:700}
+</style>
+</helmet>
+<div style="width: 390px; height: 1125px; box-sizing: border-box; background: linear-gradient(165deg,#1f5c33,#3f8250); display: flex; flex-direction: column; overflow: hidden">
+<header style="padding: 28px 20px 16px; color: #fff">
+<h1 style="margin: 0; font-size: 29px; font-weight: 800">¿Cuánto me deja?</h1>
+<p style="margin: 4px 0 0; font-size: 15px">{{ sub }}</p>
+</header>
+<div style="padding: 0 12px 20px; display: flex; flex-direction: column; gap: 14px">
+<div class="seg" style="background: #fff"><button aria-pressed="{{ esGir }}" style="background: {{ gB }}; color: {{ gT }}" onClick="{{ pickGir }}">Girasol</button><button aria-pressed="{{ esSoja }}" style="background: {{ sB }}; color: {{ sT }}" onClick="{{ pickSoja }}">Soja</button><a href="Campana.dc.html">Campaña que viene</a></div>
+<section class="card">
+<h2>Si el rinde es</h2>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ esc }}" as="e" hint-placeholder-count="3">
+<div style="background: {{ e.bg }}; border-radius: 16px; padding: 12px 8px; text-align: center">
+<label for="{{ e.id }}" style="font-size: 15px; font-weight: 600">{{ e.name }}</label>
+<input id="{{ e.id }}" inputmode="decimal" value="{{ e.val }}" onChange="{{ e.set }}" style="width: 100%; height: 44px; box-sizing: border-box; margin-top: 6px; border: 2px solid #7f9687; border-radius: 12px; text-align: center; font-size: 17px; font-weight: 700; background: #fff">
+<div style="font-size: 13px; color: #3c5545; margin-top: 3px">kg por ha</div>
+<div style="font-size: 22px; font-weight: 800; margin-top: 12px; color: {{ e.col }}">{{ e.ha }}</div>
+<div style="font-size: 13px; color: #3c5545">US$ por ha</div>
+</div>
+</sc-for>
+</div>
+<div style="background: #14452a; color: #fff; border-radius: 16px; padding: 14px 16px; display: flex; justify-content: space-between; gap: 12px"><div><div style="font-size: 14px">El lote, rinde normal</div><div style="font-size: 21px; font-weight: 800">US$ {{ lote }}</div></div><div style="text-align: right"><div style="font-size: 14px">Para no perder</div><div style="font-size: 21px; font-weight: 800">{{ indif }} kg/ha</div></div></div>
+</section>
+<section class="card">
+<h2>Tus números</h2>
+<div class="row"><label for="precio">Precio de venta</label><span class="f"><input id="precio" inputmode="decimal" value="{{ precio }}" onChange="{{ sPrecio }}"><span class="u">US$/tn</span></span></div>
+<div class="row"><label for="flete">Flete y comisión</label><span class="f"><input id="flete" inputmode="decimal" value="{{ flete }}" onChange="{{ sFlete }}"><span class="u">US$/tn</span></span></div>
+<sc-if value="{{ esSoja }}" hint-placeholder-val="{{ true }}">
+<div class="row" style="min-height: 44px"><span>Ya gastado<br><span style="font-size: 13px; color: #4a6353">Sale solo de lo cargado</span></span><span class="f"><strong style="font-size: 17px">84,65</strong><span class="u">US$/ha</span></span></div>
+<div class="row"><label for="falta">Falta gastar</label><span class="f"><input id="falta" inputmode="decimal" value="{{ falta }}" onChange="{{ sFalta }}"><span class="u">US$/ha</span></span></div>
+</sc-if>
+<sc-if value="{{ esGir }}" hint-placeholder-val="{{ false }}">
+<div class="row"><label for="gast">Gastos de la campaña<br><span style="font-size: 13px; color: #4a6353">Ponelo a mano</span></label><span class="f"><input id="gast" inputmode="decimal" value="{{ gast }}" onChange="{{ sGast }}"><span class="u">US$/ha</span></span></div>
+</sc-if>
+<div class="row"><label for="cos">Cosecha<br><span style="font-size: 13px; color: #4a6353">Propia o contratada</span></label><span class="f"><input id="cos" inputmode="decimal" value="{{ cos }}" onChange="{{ sCos }}"><span class="u">US$/ha</span></span></div>
+<div class="row"><span>Campo</span></div>
+<div class="seg"><button aria-pressed="{{ esProp }}" style="background: {{ pB }}; color: {{ pT }}" onClick="{{ setProp }}">Propio</button><button aria-pressed="{{ esKg }}" style="background: {{ kB }}; color: {{ kT }}" onClick="{{ setKg }}">Alquilado en kilos</button><button aria-pressed="{{ esPc }}" style="background: {{ cB }}; color: {{ cT }}" onClick="{{ setPc }}">Alquilado en %</button></div>
+<sc-if value="{{ esAlq }}" hint-placeholder-val="{{ true }}">
+<div class="row"><label for="alq">Alquiler</label><span class="f"><input id="alq" inputmode="decimal" value="{{ alq }}" onChange="{{ sAlq }}"><span class="u">{{ alqU }}</span></span></div>
+</sc-if>
+</section>
+<button style="min-height: 54px; border: 2px solid #14301e; border-radius: 27px; background: #efcd5b; font-weight: 700; font-size: 17px">Guardar</button>
+</div>
+<nav class="nav" aria-label="Secciones"><a href="#">Inicio</a><a href="#">Lotes</a><a href="Granos.dc.html">Granos</a><a class="on" href="Main.dc.html">Números</a><a href="#">Más</a></nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1125}}'>
+class Component extends DCLogic {
+constructor(p) {
+super(p);
+this.state = { cult: 'soja', precio: '300', flete: '55', falta: '120', gast: '200', cos: '45', am: 'kg', kg: '400', pc: '20', r0: '1500', r1: '2200', r2: '2800' };
+}
+renderVals() {
+const s = this.state, n = (x) => parseFloat(String(x).replace(/\./g, '').replace(',', '.')) || 0;
+const f = (x) => (x < 0 ? '−' : '') + Math.abs(Math.round(x)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const set = (k) => (e) => this.setState({ [k]: e.target.value });
+const go = (o) => () => this.setState(o);
+const B = (c) => c ? '#1f6b38' : 'transparent', T = (c) => c ? '#ffffff' : '#14301e';
+const gir = s.cult === 'gir', kg = s.am === 'kg', pc = s.am === 'pc';
+const k = (n(s.precio) - n(s.flete)) / 1000;
+const cost = (gir ? n(s.gast) : 84.65 + n(s.falta)) + n(s.cos);
+const part = pc ? 1 - n(s.pc) / 100 : 1, kgA = kg ? n(s.kg) : 0;
+const mar = (i) => (n(s['r' + i]) * part - kgA) * k - cost;
+const esc = ['Malo', 'Normal', 'Bueno'].map((name, i) => ({ name, id: 'rinde' + i, val: s['r' + i], set: set('r' + i), ha: f(mar(i)), col: mar(i) < 0 ? '#a32a1c' : '#1a5c30', bg: i === 1 ? '#fbf0c8' : '#eef5ef' }));
+return { esc, lote: f(mar(1) * 80), indif: k > 0 && part > 0 ? f((cost / k + kgA) / part) : '—',
+sub: gir ? 'Lote 5 · Girasol 2026/27 · 80 ha' : 'Las 80 · Soja 2026/27 · 80 ha',
+precio: s.precio, flete: s.flete, falta: s.falta, gast: s.gast, cos: s.cos, alq: kg ? s.kg : s.pc, alqU: kg ? 'kg/ha' : '%',
+sPrecio: set('precio'), sFlete: set('flete'), sFalta: set('falta'), sGast: set('gast'), sCos: set('cos'), sAlq: set(kg ? 'kg' : 'pc'),
+esGir: gir, esSoja: !gir, pickGir: go({ cult: 'gir' }), pickSoja: go({ cult: 'soja' }), gB: B(gir), gT: T(gir), sB: B(!gir), sT: T(!gir),
+esAlq: kg || pc, esProp: !kg && !pc, esKg: kg, esPc: pc, setProp: go({ am: 'no' }), setKg: go({ am: 'kg' }), setPc: go({ am: 'pc' }),
+pB: B(!kg && !pc), pT: T(!kg && !pc), kB: B(kg), kT: T(kg), cB: B(pc), cT: T(pc) };
+}
+}
+</script>
+</body>
+</html>
