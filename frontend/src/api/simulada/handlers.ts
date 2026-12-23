@@ -15,7 +15,7 @@ import { handlersHistorial } from "./historial";
 import { handlersValores } from "./valores";
 import { aLabor, handlersLabores } from "./labores";
 import { handlersProductos } from "./productos";
-import { handlersPuntosLluvia, mmPorDia } from "./puntosLluvia";
+import { avisosGeneral, handlersPuntosLluvia, mmPorDia } from "./puntosLluvia";
 
 let estado: EstadoSim = estadoInicial();
 
@@ -95,10 +95,6 @@ function vigentes(): LluviaSim[] {
   return estado.lluvias.filter((l) => l.anulada_en === null);
 }
 
-function fmtMm(decimos: number): string {
-  return deDecimos(decimos).replace(/\.0$/, "").replace(".", ",");
-}
-
 export const handlers = [
   ...handlersCuenta(() => estado),
   ...handlersCampos(() => estado),
@@ -148,12 +144,12 @@ export const handlers = [
     const lista = vigentes()
       .filter((l) => l.fecha >= desde && l.fecha <= hasta)
       .sort((a, b) => (a.fecha === b.fecha ? b.creado_en.localeCompare(a.creado_en) : b.fecha.localeCompare(a.fecha)));
-    const dias = mmPorDia(lista);
+    const dias = mmPorDia(lista, estado.puntos);
     const cuerpo: ListaLluvias = {
       desde,
       hasta,
       total_mm: deDecimos(dias.reduce((s, d) => s + d.decimos, 0)),
-      dias: dias.map((d) => ({ fecha: d.fecha, mm: deDecimos(d.decimos) })),
+      dias: dias.map((d) => ({ fecha: d.fecha, mm: deDecimos(d.decimos), puntos: d.puntos })),
       lluvias: lista.map((l) => aLluvia(l, u)),
     };
     return HttpResponse.json(cuerpo);
@@ -203,8 +199,7 @@ export const handlers = [
     const v = validarLluvia(await leerCuerpo(request));
     if (v instanceof Response) return v;
     const ya = vigentes().filter((l) => l.fecha === v.fecha);
-    const avisos = ya.length ? [`Ojo: ese día ya hay ${fmtMm(ya.reduce((s, l) => s + l.decimos, 0))} mm cargados.`] : [];
-    return HttpResponse.json({ fecha: v.fecha, mm: deDecimos(v.decimos), avisos });
+    return HttpResponse.json({ fecha: v.fecha, mm: deDecimos(v.decimos), avisos: avisosGeneral(ya, estado.puntos) });
   }),
 
   http.post("*/api/lluvias", async ({ request }) => {

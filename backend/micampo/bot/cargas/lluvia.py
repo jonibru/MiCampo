@@ -7,6 +7,7 @@ Una fecha dicha que no se entiende deja "fecha" en None y se pregunta. Sin fecha
 Puntos de lluvia (pedido del 22/12/2026), solo si se nombra un lugar:
 - "punto_dicho": como lo dijo la persona. `revisar` lo busca y completa "punto_id" y "punto" (el nombre), o
   "punto_nuevo" si no existe: se crea con el Sí, y la confirmación lo avisa.
+- Los puntos que no se nombran cuentan como 0 ese día (pedido del 23/12/2026): la confirmación lo dice, con el promedio.
 - "mediciones": [{"punto_dicho", "mm"}], lo del mismo día en varios lugares, hasta que `separar` lo pasa a una carga por
   lugar, unidas por "varios" (como una labor en varios lotes), que se confirman en un solo bloque con el promedio.
 """
@@ -21,9 +22,9 @@ from micampo.bot.cargas import Revision
 from micampo.bot.textos import LA_CARGO
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
-from micampo.operaciones.lluvias import (anular_lluvia, avisos_lluvia, cargar_lluvia, formatear_mm, normalizar_mm,
-                                         promedio, validar_lluvia)
-from micampo.operaciones.puntos_lluvia import (GENERAL, LARGO_MAXIMO, buscar_punto, clave, crear_punto, es_general)
+from micampo.operaciones.lluvias import (DiaLluvia, anular_lluvia, avisos_lluvia, cargar_lluvia, dia_de_lluvia,
+                                         formatear_mm, normalizar_mm, validar_lluvia)
+from micampo.operaciones.puntos_lluvia import LARGO_MAXIMO, buscar_punto, clave, crear_punto, es_general
 
 _NUMERO = re.compile(r"^\s*(?:fueron|son|cayeron|llovieron|llovio)?\s*(\d+(?:[.,]\d+)?)\s*(?:mm|milimetros?|milímetros?)?\s*$",
                      re.IGNORECASE)
@@ -65,6 +66,11 @@ def _leer_puntos(extraido: dict) -> list[dict]:
     """Los lugares con sus mm que trajo el modelo: los de «puntos» o el único que se nombró."""
     return [{"punto_dicho": p.get("punto"), "mm": _mm_texto(p.get("mm"))} for p in extraido.get("puntos") or []
             if p.get("punto") or p.get("mm") is not None]
+
+
+def _y(nombres: list[str]) -> str:
+    """"Casa, Rivas y Estancia"."""
+    return " y ".join([", ".join(nombres[:-1]), nombres[-1]] if len(nombres) > 1 else nombres)
 
 
 class Lluvia:
@@ -167,7 +173,8 @@ class Lluvia:
         except ErrorValidacion as e:
             return Revision(falta=e.campo or "mm", error=str(e))
         punto_id = UUID(datos["punto_id"]) if datos.get("punto_id") else None
-        return Revision(avisos=avisos_lluvia(conn, fecha, punto_id, en_punto=bool(datos.get("punto_nuevo"))))
+        return Revision(avisos=avisos_lluvia(conn, fecha, punto_id, en_punto=bool(datos.get("punto_nuevo"))),
+                        hecho=dia_de_lluvia(conn, fecha))
 
     @staticmethod
     def _resolver_punto(conn: psycopg.Connection, datos: dict) -> str | None:
@@ -205,22 +212,47 @@ class Lluvia:
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
         lineas = ([f"Lluvia: {self.resumen(datos)}."] + nota_fecha(datos) + self._notas_puntos([datos])
-                  + revision.avisos + [LA_CARGO])
+                  + self._nota_dia([datos], revision.hecho) + revision.avisos + [LA_CARGO])
         return "\n".join(lineas)
 
     def confirmacion_varios(self, cargas: list[tuple[int, dict, Revision]]) -> str | None:
         """Lo de un mismo día en varios puntos, en un solo bloque: el promedio y un renglón por punto, con el número de
         la carga. None si ya no son del mismo día o quedaron en un solo punto: entonces va cada una completa."""
         todos = [d for _, d, _ in cargas]
-        puntos = {clave(d.get("punto") or GENERAL) for d in todos}
-        if len({d["fecha"] for d in todos}) > 1 or len(puntos) < 2:
+        if len({d["fecha"] for d in todos}) > 1 or len({self._clave_punto(d) for d in todos}) < 2:
             return None
-        media = promedio((clave(d.get("punto") or GENERAL), Decimal(d["mm"])) for d in todos)
-        lineas = [f"Lluvia: promedio {formatear_mm(media)} mm en {len(puntos)} puntos el "
+        previo = cargas[0][2].hecho
+        dia = self._asi_queda(todos, previo)
+        lineas = [f"Lluvia: promedio {formatear_mm(dia.mm)} mm en {len(dia.contados)} puntos el "
                   f"{formatear_fecha(date.fromisoformat(todos[0]['fecha']))}."]
-        lineas += [f"{k}. {d.get('punto') or GENERAL}: {_fmt_mm(d['mm'])} mm." for k, d, _ in cargas]
+        lineas += [f"{k}. {d.get('punto') or 'General (en todos los puntos)'}: {_fmt_mm(d['mm'])} mm." for k, d, _ in cargas]
         avisos = dict.fromkeys(a for _, _, r in cargas for a in r.avisos)
-        return "\n".join(lineas + nota_fecha(todos[0]) + self._notas_puntos(todos) + list(avisos))
+        return "\n".join(lineas + nota_fecha(todos[0]) + self._notas_puntos(todos)
+                         + self._otros_puntos(todos, previo) + list(avisos))
+
+    @staticmethod
+    def _clave_punto(datos: dict) -> str | None:
+        """La de DiaLluvia: el id o, si el punto es nuevo, su nombre. None: general."""
+        return datos.get("punto_id") or (clave(datos["punto"]) if datos.get("punto") else None)
+
+    def _asi_queda(self, todos: list[dict], previo: DiaLluvia) -> DiaLluvia:
+        return previo.con((self._clave_punto(d), d.get("punto"), Decimal(d["mm"])) for d in todos)
+
+    def _otros_puntos(self, todos: list[dict], previo: DiaLluvia) -> list[str]:
+        """Qué pasa con los puntos que no se nombraron: ya tenían mm ese día o cuentan como 0."""
+        dia, dichos = self._asi_queda(todos, previo), {self._clave_punto(d) for d in todos}
+        lineas = [f"{dia.contados[k]} ya tenía {formatear_mm(mm)} mm ese día."
+                  for k, mm in previo.propios.items() if k not in dichos]
+        if dia.sin_dato:
+            lineas.append(f"{_y(dia.sin_dato)} {'queda' if len(dia.sin_dato) == 1 else 'quedan'} en 0.")
+        return lineas
+
+    def _nota_dia(self, todos: list[dict], previo: DiaLluvia) -> list[str]:
+        """Con un solo punto dicho, cómo queda el día si hay otros puntos."""
+        dia = self._asi_queda(todos, previo)
+        if self._clave_punto(todos[0]) is None or len(dia.contados) < 2:
+            return []
+        return self._otros_puntos(todos, previo) + [f"Promedio del día: {formatear_mm(dia.mm)} mm."]
 
     @staticmethod
     def _notas_puntos(todos: list[dict]) -> list[str]:
@@ -228,7 +260,7 @@ class Lluvia:
         nuevos = list(dict.fromkeys(d["punto"] for d in todos if d.get("punto_nuevo")))
         notas = []
         if nuevos:
-            juntos = " y ".join([", ".join(nuevos[:-1]), nuevos[-1]] if len(nuevos) > 1 else nuevos)
+            juntos = _y(nuevos)
             notas.append(f"{juntos} es un punto de lluvia nuevo: lo agrego." if len(nuevos) == 1
                          else f"{juntos} son puntos de lluvia nuevos: los agrego.")
         for d in todos:

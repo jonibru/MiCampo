@@ -56,13 +56,17 @@ export interface DatosMediciones {
 }
 
 export interface RevisionMediciones extends DatosMediciones {
+  /** Cómo queda el día, con lo que ya tenía, y entre cuántos puntos se promedia. */
   promedio_mm: string;
+  puntos: number;
   avisos: string[];
 }
 
 export interface MedicionesGuardadas {
   fecha: string;
+  /** Cómo queda el día, con lo que ya tenía, y entre cuántos puntos se promedia. */
   promedio_mm: string;
+  puntos: number;
   lluvias: Lluvia[];
 }
 
@@ -70,8 +74,8 @@ export interface ListaLluvias {
   desde: string;
   hasta: string;
   total_mm: string;
-  /** Los mm de cada día con lluvia: el promedio de los puntos medidos. Los calcula el backend. */
-  dias?: { fecha: string; mm: string }[];
+  /** Los mm de cada día con lluvia y cuántos puntos se promedian (0: solo general). Los calcula el backend. */
+  dias?: { fecha: string; mm: string; puntos?: number }[];
   lluvias: Lluvia[];
 }
 

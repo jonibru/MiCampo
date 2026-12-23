@@ -152,7 +152,7 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
   "desde": "2026-11-03",
   "hasta": "2026-12-03",
   "total_mm": "45.5",
-  "dias": [{ "fecha": "2026-12-02", "mm": "25.0" }],
+  "dias": [{ "fecha": "2026-12-02", "mm": "25.0", "puntos": 4 }],
   "lluvias": [
     {
       "id": "uuid",
@@ -168,8 +168,8 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 }
 ```
 
-- `dias`: los mm de cada día con lluvia, del más viejo al más nuevo. Es el **promedio de los puntos** medidos ese día: primero se suma lo de cada punto y después se promedia. `total_mm` es la suma de `dias`. El panel no vuelve a calcularlos.
-- `punto`: dónde se midió; `null` es la lluvia general, que en el promedio cuenta como un punto más.
+- `dias`: los mm de cada día con lluvia, del más viejo al más nuevo. Es la lluvia general más el **promedio de los puntos** en uso cuando se cargó; el que no tiene dato cuenta como 0. Agregar o archivar un punto no cambia los días ya cargados. `puntos`: entre cuántos se promedia (0: solo general). `total_mm` es la suma de `dias`. El panel no vuelve a calcularlos.
+- `punto`: dónde se midió; `null` es la lluvia general, que cuenta en todos los puntos.
 - `puede_anular`: el dueño puede anular cualquiera; el encargado, solo las suyas (lo mismo que hace cumplir `app.reglas_carga`).
 - `creado_por.nombre`: el nombre de quien cargó; "Administrador" en las cargas del administrador (RF-42); `null` si la persona ya no es visible, y el panel muestra "otra persona".
 - Usa `listar_lluvias`.
@@ -205,13 +205,13 @@ El mismo cuerpo, con `Idempotency-Key`. Respuesta 201 con la lluvia guardada, en
 
 ### `POST /api/lluvias/mediciones/revisar` y `POST /api/lluvias/mediciones` · implementados
 
-Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se guarda una lluvia por punto, todas o ninguna. `mediciones` lleva solo los puntos con dato; un `"0"` cuenta en el promedio.
+Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se guarda una lluvia por punto, todas o ninguna. `mediciones` lleva solo los puntos con dato: los demás en uso cuentan como 0. El panel usa `POST /api/lluvias` para la general.
 
 ```json
 { "fecha": "2026-12-22", "mediciones": [{ "punto_id": "uuid", "mm": "15" }, { "punto_id": null, "mm": "20" }] }
 ```
 
-`revisar` responde 200 con lo mismo normalizado, más `promedio_mm` y `avisos`. El otro lleva `Idempotency-Key` y responde 201 con `fecha`, `promedio_mm` y `lluvias` (como en la lista). Errores (422): los de `POST /api/lluvias`, con `campo` `mediciones.N.mm` o `mediciones.N.punto_id`; "El punto de lluvia no existe.", "El punto Casa está archivado.", y en `mediciones`: "Escribí los mm de al menos un punto." y "Hay un punto repetido.".
+`revisar` responde 200 con lo mismo normalizado, más `avisos`, `promedio_mm` (cómo queda el día, con lo que ya tenía) y `puntos` (entre cuántos se promedia). El otro lleva `Idempotency-Key` y responde 201 con `fecha`, `promedio_mm`, `puntos` y `lluvias` (como en la lista). Errores (422): los de `POST /api/lluvias`, con `campo` `mediciones.N.mm` o `mediciones.N.punto_id`; "El punto de lluvia no existe.", "El punto Casa está archivado.", y en `mediciones`: "Escribí los mm de al menos un punto." y "Hay un punto repetido.".
 
 ### Puntos de lluvia · implementados
 

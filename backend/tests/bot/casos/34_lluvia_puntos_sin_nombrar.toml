@@ -1,0 +1,23 @@
+nombre = "Un punto que no se nombra cuenta como 0, y la general vale para todos"
+origen = "Pedido de Jonathan, 23/12/2026 (lluvia general o por puntos)"
+causa = "alcance"
+
+[[turnos]]
+persona = "En la casa llovió 10 y en Rivas 20."
+contiene = ["promedio 15 mm en 2 puntos"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 2"]
+
+[[turnos]]
+persona = "Ayer en Rivas llovieron 20"
+contiene = ["20 mm en Rivas", "Casa queda en 0", "Promedio del día: 10 mm"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la lluvia"]
+
+[resultado]
+cargadas = { lluvia = 3 }
+productos_creados = []
