@@ -192,9 +192,10 @@ def tipos(admin, est):
                               "and anulada_en is null", (est["est"],)).fetchall())
 
 
-def test_la_victoria_queda_con_una_compra_y_una_entrega(admin, correccion):
+@pytest.mark.parametrize("nombre", ["La Victoria", "Establecimiento La Victoria"])     # el segundo, en la nube
+def test_la_victoria_queda_con_una_compra_y_una_entrega(admin, correccion, nombre):
     with admin.transaction(force_rollback=True):
-        v = victoria(admin, 60000, 15000, 800)
+        v = victoria(admin, 60000, 15000, 800, nombre=nombre)
         otro = victoria(admin, 60000, 15000, nombre="Las Marías")
         admin.execute(correccion)
         assert tipos(admin, v) == {60000: "compra", 15000: "entrega", 800: "compra_entregada"}

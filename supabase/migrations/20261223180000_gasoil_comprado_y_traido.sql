@@ -32,7 +32,7 @@ declare
   c record;
   v_cantidad int;
 begin
-  for v_est in select id from public.establecimiento where app.normalizar(nombre) = 'la victoria' loop
+  for v_est in select id from public.establecimiento where app.normalizar(nombre) in ('la victoria', 'establecimiento la victoria') loop
     for c in select * from (values (60000, 'compra'), (15000, 'entrega')) as x (litros, tipo) loop
       update public.combustible set tipo = c.tipo
       where establecimiento_id = v_est and litros = c.litros and anulada_en is null;
