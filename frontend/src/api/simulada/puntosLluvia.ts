@@ -1,0 +1,141 @@
+// API simulada: puntos de lluvia y mediciones por punto (docs/api-panel.md, "Puntos de lluvia"). Copia las reglas y los
+// mensajes de operaciones/puntos_lluvia.py y operaciones/lluvias.py.
+import { http, HttpResponse } from "msw";
+import type { Lluvia, PuntoLluvia } from "../tipos";
+import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
+import { deDecimos, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } from "./estado";
+
+type Medicion = { punto_id: string | null; decimos: number };
+
+/** El promedio de los puntos, en décimos: primero suma lo de cada punto. Mitad hacia arriba, como la base. */
+function promedio(mediciones: { punto_id?: string | null; decimos: number }[]): number {
+  const porPunto = new Map<string | null, number>();
+  for (const m of mediciones) porPunto.set(m.punto_id ?? null, (porPunto.get(m.punto_id ?? null) ?? 0) + m.decimos);
+  const total = [...porPunto.values()].reduce((s, x) => s + x, 0);
+  return Math.floor((2 * total + porPunto.size) / (2 * porPunto.size));
+}
+
+export function mmPorDia(lluvias: LluviaSim[]): { fecha: string; decimos: number }[] {
+  return [...new Set(lluvias.map((l) => l.fecha))].sort()
+    .map((fecha) => ({ fecha, decimos: promedio(lluvias.filter((l) => l.fecha === fecha)) }));
+}
+
+const plano = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+const mmTexto = (decimos: number) => deDecimos(decimos).replace(/\.0$/, "").replace(".", ",");
+
+export function handlersPuntosLluvia(
+  obtener: () => EstadoSim,
+  validarLluvia: (cuerpo: unknown) => { fecha: string; decimos: number } | Response,
+  aLluvia: (l: LluviaSim, u: UsuarioSim) => Lluvia,
+) {
+  function nombreValido(valor: unknown, propio?: string): string | Response {
+    if (typeof valor !== "string" || !valor.trim()) return invalido("Falta el nombre.", "nombre");
+    if (plano(valor) === "general") return invalido("Ese nombre es para la lluvia general. Elegí otro.", "nombre");
+    if (obtener().puntos.some((p) => p.id !== propio && plano(p.nombre) === plano(valor))) return invalido("Ya hay un punto de lluvia con ese nombre.", "nombre");
+    return valor.trim();
+  }
+
+  function validar(cuerpo: unknown): { fecha: string; mediciones: Medicion[] } | Response {
+    if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
+    if (!Array.isArray(cuerpo.mediciones)) return invalido("El pedido no es válido.", "mediciones");
+    if (!cuerpo.mediciones.length) return invalido("Escribí los mm de al menos un punto.", "mediciones");
+    const mediciones: Medicion[] = [];
+    let fecha = "";
+    for (const [n, m] of (cuerpo.mediciones as { punto_id: string | null; mm: string }[]).entries()) {
+      const punto = m.punto_id === null ? null : obtener().puntos.find((p) => p.id === m.punto_id);
+      if (punto === undefined) return invalido("El punto de lluvia no existe.", `mediciones.${n}.punto_id`);
+      if (punto?.archivado) return invalido(`El punto ${punto.nombre} está archivado.`, `mediciones.${n}.punto_id`);
+      if (mediciones.some((x) => x.punto_id === m.punto_id)) return invalido("Hay un punto repetido.", "mediciones");
+      if (m.mm.startsWith("-")) return invalido("Los mm no pueden ser negativos.", `mediciones.${n}.mm`);
+      if (Number(m.mm) > 1000) return invalido("No puede haber más de 1000 mm en una lluvia.", `mediciones.${n}.mm`);
+      const v = validarLluvia({ fecha: cuerpo.fecha, mm: m.mm });
+      if (v instanceof Response) return v;
+      fecha = v.fecha;
+      mediciones.push({ punto_id: m.punto_id, decimos: v.decimos });
+    }
+    return { fecha, mediciones };
+  }
+
+  function avisos(fecha: string, mediciones: Medicion[]): string[] {
+    const delDia = obtener().lluvias.filter((l) => !l.anulada_en && l.fecha === fecha);
+    const suma = (id: string | null) => delDia.filter((l) => (l.punto_id ?? null) === id).reduce((s, l) => s + l.decimos, 0);
+    const hay = (id: string | null) => delDia.some((l) => (l.punto_id ?? null) === id);
+    const salida = mediciones.flatMap((m) => {
+      if (m.punto_id === null) {
+        const como = delDia.some((l) => l.punto_id) ? " (promedio de los puntos)" : "";
+        return delDia.length ? [`Ojo: ese día ya hay ${mmTexto(promedio(delDia))} mm cargados${como}.`] : [];
+      }
+      const nombre = obtener().puntos.find((p) => p.id === m.punto_id)!.nombre;
+      return [
+        ...(hay(m.punto_id) ? [`Ojo: ese día ya hay ${mmTexto(suma(m.punto_id))} mm cargados en ${nombre}.`] : []),
+        ...(hay(null) ? [`Ojo: ese día ya hay ${mmTexto(suma(null))} mm cargados sin punto, que entran en el promedio.`] : []),
+      ];
+    });
+    return [...new Set(salida)];
+  }
+
+  const respuestas = new Map<string, unknown>();       // por clave contra duplicados
+
+  const cambiar = (cambio: (p: PuntoLluvia, cuerpo: unknown) => Response | void) =>
+    async ({ request, params }: { request: Request; params: Record<string, unknown> }) => {
+      const u = quienDe(obtener(), request);
+      if (u instanceof Response) return u;
+      if (u.rol !== "dueno") return sinPermiso("Solo el dueño puede renombrar o archivar un punto de lluvia.");
+      const p = obtener().puntos.find((x) => x.id === params.id);
+      if (!p) return noExiste("El punto de lluvia no existe.");
+      return cambio(p, await leerCuerpo(request)) ?? HttpResponse.json(p);
+    };
+
+  return [
+    http.get("*/api/puntos-lluvia", ({ request }) => {
+      const u = quienDe(obtener(), request);
+      if (u instanceof Response) return u;
+      const todos = new URL(request.url).searchParams.get("archivados") === "1";
+      return HttpResponse.json({ puntos: obtener().puntos.filter((p) => todos || !p.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")) });
+    }),
+    http.post("*/api/puntos-lluvia", async ({ request }) => {
+      const u = quienDe(obtener(), request);
+      if (u instanceof Response) return u;
+      const cuerpo = await leerCuerpo(request);
+      const nombre = nombreValido(esObjeto(cuerpo) ? cuerpo.nombre : undefined);
+      if (nombre instanceof Response) return nombre;
+      const p: PuntoLluvia = { id: nuevoId(), nombre, archivado: false };
+      obtener().puntos.push(p);
+      return HttpResponse.json(p, { status: 201 });
+    }),
+    http.patch("*/api/puntos-lluvia/:id", cambiar((p, cuerpo) => {
+      const nombre = nombreValido(esObjeto(cuerpo) ? cuerpo.nombre : undefined, p.id);
+      if (nombre instanceof Response) return nombre;
+      p.nombre = nombre;
+    })),
+    http.post("*/api/puntos-lluvia/:id/archivar", cambiar((p) => { p.archivado = true; })),
+    http.post("*/api/puntos-lluvia/:id/desarchivar", cambiar((p) => { p.archivado = false; })),
+
+    http.post("*/api/lluvias/mediciones/revisar", async ({ request }) => {
+      const u = quienDe(obtener(), request);
+      if (u instanceof Response) return u;
+      const v = validar(await leerCuerpo(request));
+      if (v instanceof Response) return v;
+      return HttpResponse.json({
+        fecha: v.fecha, mediciones: v.mediciones.map((m) => ({ punto_id: m.punto_id, mm: deDecimos(m.decimos) })),
+        promedio_mm: deDecimos(promedio(v.mediciones)), avisos: avisos(v.fecha, v.mediciones),
+      });
+    }),
+    http.post("*/api/lluvias/mediciones", async ({ request }) => {
+      const u = quienDe(obtener(), request);
+      if (u instanceof Response) return u;
+      const clave = `${u.id}:${request.headers.get("Idempotency-Key")}`;
+      if (respuestas.has(clave)) return HttpResponse.json(respuestas.get(clave) as object, { status: 201 });
+      const v = validar(await leerCuerpo(request));
+      if (v instanceof Response) return v;
+      const nuevas = v.mediciones.map((m): LluviaSim => ({
+        id: nuevoId(), fecha: v.fecha, decimos: m.decimos, punto_id: m.punto_id, origen: "panel", creado_por: u.id,
+        creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
+      }));
+      obtener().lluvias.push(...nuevas);
+      const r = { fecha: v.fecha, promedio_mm: deDecimos(promedio(v.mediciones)), lluvias: nuevas.map((l) => aLluvia(l, u)) };
+      if (request.headers.get("Idempotency-Key")) respuestas.set(clave, r);
+      return HttpResponse.json(r, { status: 201 });
+    }),
+  ];
+}

@@ -18,7 +18,7 @@ import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
 import { litros, precioDe } from "./Gasoil";
 import { BarraFiltros, textoPeriodo, useFiltrosHistorial } from "./historial/Filtros";
 import { ETIQUETA_UNIDAD } from "./labores/Insumos";
-import { CalendarioDeLluvias, DialogoAnular, useHoy } from "./Lluvias";
+import { CalendarioDeLluvias, DialogoAnular, tituloLluvia, useHoy } from "./Lluvias";
 
 // Historial (RF-38, RF-43, HU-19): las cargas agrupadas por día, de la más nueva a la más vieja, con filtros; cada una
 // se amplía al tocarla. Sin filtros muestra los últimos 30 días. Abajo, el calendario de lluvias para desplegar.
@@ -178,8 +178,8 @@ function ItemCarga({ carga: c, porLote, alAnular }: { carga: CargaHistorial; por
   const anulacion = c.anulacion;
   switch (c.tipo) {
     case "labor": return <ItemLabor labor={c.labor} anulacion={anulacion} />;
-    // Con un lote elegido, la lluvia aclara que no es solo de ese lote (RF-35).
-    case "lluvia": return <ItemLluvia lluvia={c.lluvia} anulacion={anulacion} resumen={porLote ? "De todo el establecimiento" : undefined}
+    // Con un lote elegido, la lluvia sin punto aclara que no es solo de ese lote (RF-35).
+    case "lluvia": return <ItemLluvia lluvia={c.lluvia} anulacion={anulacion} resumen={porLote && !c.lluvia.punto ? "De todo el establecimiento" : undefined}
       alAnular={() => alAnular(`Listo: anulaste los ${formatearMm(c.lluvia.mm)} mm del ${fechaCorta(c.lluvia.fecha)}.`)} />;
     case "gasoil": return <ItemGasoil gasoil={c.gasoil} anulacion={anulacion}
       alAnular={() => alAnular(`Listo: anulaste los ${litros(c.gasoil.litros)} de gasoil del ${fechaCorta(c.gasoil.fecha)}.`)} />;
@@ -261,10 +261,11 @@ export function ItemLabor({ labor: l, anulacion }: { labor: Labor; anulacion?: A
 export function ItemLluvia({ lluvia: l, alAnular, resumen, anulacion }: { lluvia: Lluvia; alAnular: () => void; resumen?: string; anulacion?: AnulacionCarga }) {
   const [anulando, setAnulando] = useState(false);
   return (
-    <Ampliable anulada={!!anulacion} icono="lluvia" resumen={resumen} titulo={`Lluvia de ${formatearMm(l.mm)} mm`} etiqueta={`Lluvia de ${formatearMm(l.mm)} mm`}>
+    <Ampliable anulada={!!anulacion} icono="lluvia" resumen={resumen} titulo={tituloLluvia(l)} etiqueta={tituloLluvia(l)}>
       <table className="tabla-datos">
         <tbody>
           <tr><th scope="row">Milímetros</th><td>{formatearMm(l.mm)} mm</td></tr>
+          {l.punto && <tr><th scope="row">Punto</th><td>{l.punto.nombre}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(l)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(l.creado_en)}</td></tr>
           <FilasAnulacion anulacion={anulacion} />

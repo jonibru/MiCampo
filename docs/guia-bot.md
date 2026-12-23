@@ -26,7 +26,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 
 | Carga | Ejemplo | Qué pregunta si falta |
 |---|---|---|
-| Lluvia | "Llovieron 27 mm ayer" | los mm |
+| Lluvia | "Llovieron 27 mm ayer", "en la casa llovió 15, en Rivas 20 y en la estancia 40" | los mm |
 | Labor | "Ayer fumigamos el lote 3 con mosquito, 2 litros de glifosato 66 por hectárea" | lote, tipo de labor, hectáreas (o "todo el lote"), dosis de cada producto, si fue contratada |
 | Compra de productos | "Compré 200 litros de glifosato 66 a 4,5 dólares el litro en la cooperativa" | cantidad y unidad, producto si hay varios parecidos |
 | Gasoil | "Trajeron 5000 litros de gasoil" | litros; el precio es opcional y no se pregunta |
@@ -71,9 +71,16 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - **Gasoil:** es una nota, no suma a ningún costo, porque el precio de cada labor ya lo incluye (21/12/2026). El precio se puede decir, por litro o el total; si no se dice, se carga sin precio. Con precio, la confirmación aclara "El precio queda como nota: no suma a los costos." Al corregir, "sacale el precio" lo borra.
 - El encargado sin permiso de costos no ve precios.
 
+## Puntos de lluvia
+
+- Los lugares donde se mide (casa, Rivas, estancia). Varios en un mensaje se confirman en un solo bloque, con el **promedio** y un renglón por punto; se puede corregir o sacar uno ("la 2 fueron 25", "la 3 no").
+- Un punto que no existe se agrega con el Sí, y la confirmación lo avisa. Uno casi igual a otro ("Ribas") se toma como ese (Rivas) y también se avisa.
+- Sin lugar, o "en todo el campo", es la lluvia **general**: cuenta como un punto más en el promedio.
+- Un punto sin dato ese día no cuenta. Para que cuente como cero: "en Rivas nada".
+
 ## Consultas
 
-- **Lluvias:** "¿Cuánto llovió este mes?", "¿cuánto llovió en octubre?", "los últimos 10 días".
+- **Lluvias:** "¿Cuánto llovió este mes?", "¿cuánto llovió en octubre?", "los últimos 10 días". Los mm de cada día son el promedio de los puntos medidos. Con un punto ("¿cuánto llovió en Rivas este mes?"), solo lo de ese punto.
 - **Stock de un producto:** "¿Qué stock hay de glifosato?", "¿cuánto Roundup queda?". Si lo dicho es el comienzo del nombre o de un alias de algunos productos ("glifo"), solo esos: no los que se parecen por las letras (Glufosinato). Lo mismo en las cargas. Lo ven el dueño y el encargado, sin importes (RB-18). Si el producto se nombra por una marca, la respuesta dice la equivalencia ("Roundup (equivale a Glifosato 79%)"). Si hay varios parecidos, los lista numerados con su stock y espera la elección: "2", "el dos", "el 79" o el nombre ("Glifosato 79%") responde con ese, sin preguntar de nuevo. La lista no bloquea: si lo que sigue es otra consulta o una carga, se atiende normal, y vence a los 30 minutos, igual que la de los lotes. Si hay una carga esperando el "Sí", la lista va sin números y pide el nombre completo. Si no hay ninguno, lo dice.
 - **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
 - **Stock negativo (RB-32):** en las cargas no se avisa por WhatsApp, solo en el panel (desde el 21/12). Al consultar el stock se informa tal cual ("-10 l") y se avisa que conviene revisarlo.

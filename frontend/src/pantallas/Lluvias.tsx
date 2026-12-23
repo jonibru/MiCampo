@@ -1,23 +1,43 @@
 import { falloSinDatos } from "../api/consultas";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useAnularLluvia, useCargarLluvia, useLluvias, useRevisarLluvia } from "../api/lluvias";
+import { Link } from "react-router-dom";
+import { mmPorDia, useAnularLluvia, useCargarLluvia, useLluvias, usePuntosLluvia, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo, Encabezado, useIrAlError } from "../ui/comunes";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
 import { useVolver } from "../ui/volver";
-import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/numeros";
+import { FormMediciones } from "./FormMediciones";
+import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
 
-// Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09).
+// Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09). Con puntos
+// de lluvia, se carga un casillero por punto y los mm del día son su promedio (pedido del 22/12/2026).
+
+/** "Lluvia de 20 mm en Rivas"; sin punto, "Lluvia de 20 mm". */
+export function tituloLluvia(l: Pick<Lluvia, "mm" | "punto">): string {
+  return `Lluvia de ${formatearMm(l.mm)} mm${l.punto ? ` en ${l.punto.nombre}` : ""}`;
+}
 
 export function Lluvias() {
   const [hoyAr, refrescarHoy] = useHoy();
   const volver = useVolver({ a: "/historial", texto: "Historial" });
+  const puntos = usePuntosLluvia();
   return (
     <>
       <Encabezado titulo="Lluvias" volver={volver} />
-      <section className="hoja"><FormLluvia alGuardar={refrescarHoy} /></section>
+      <section className="hoja">
+        {/* Hasta saber si hay puntos no se muestra ninguno: cambiar de formulario borraría lo escrito. Si no se pueden
+            leer, queda la carga de siempre. */}
+        {!puntos.isPending && (
+          <>
+            {puntos.data?.puntos.length
+              ? <FormMediciones puntos={puntos.data.puntos} alGuardar={refrescarHoy} />
+              : <FormLluvia alGuardar={refrescarHoy} />}
+            <Link className="inicio__ver" to="/puntos-lluvia">{puntos.data?.puntos.length ? "Editar los puntos de lluvia" : "¿Medís en varios lugares? Agregá los puntos"}</Link>
+          </>
+        )}
+      </section>
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
     </>
   );
@@ -206,10 +226,10 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
   const { desde, hasta } = limitesDelMes(mes);
   const consulta = useLluvias(desde, hasta);
 
-  // mm de cada día: suma exacta, como texto, de las cargas vigentes de ese día.
-  const porDia = new Map<string, string[]>();
-  for (const l of consulta.data?.lluvias ?? []) porDia.set(l.fecha, [...(porDia.get(l.fecha) ?? []), l.mm]);
-  const mmDelDia = (f: string) => (porDia.has(f) ? sumarTextos(porDia.get(f)!) : null);
+  // mm de cada día: los calcula el backend (el promedio de los puntos), los mismos que dice el bot.
+  const porDia = new Map(mmPorDia(consulta.data).map((d) => [d.fecha, d.mm]));
+  const mmDelDia = (f: string) => porDia.get(f) ?? null;
+  const puntosDelDia = (f: string) => new Set((consulta.data?.lluvias ?? []).filter((l) => l.fecha === f).map((l) => l.punto?.id ?? null)).size;
 
   function cambiarMes(meses: number) {
     setMes(sumarMeses(mes, meses));
@@ -270,7 +290,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
             <p className="total">Total del mes: {formatearMm(consulta.data.total_mm)} mm</p>
           ) : (
             <div className="calendario__dia-elegido">
-              <p className="total">{fechaCorta(dia)}: {formatearMm(mmDelDia(dia) ?? "0")} mm</p>
+              <p className="total">{fechaCorta(dia)}: {formatearMm(mmDelDia(dia) ?? "0")} mm{puntosDelDia(dia) > 1 && ` (promedio de ${puntosDelDia(dia)} puntos)`}</p>
               <button type="button" className="boton boton--chico" onClick={() => setDia(null)}>Ver todo el mes</button>
             </div>
           )}
@@ -284,12 +304,12 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
               {visibles.map((l) => (
                 <li key={l.id} className="lista__item">
                   <div>
-                    <div className="lista__principal">{formatearMm(l.mm)} mm · {fechaRelativa(l.fecha)}</div>
+                    <div className="lista__principal">{formatearMm(l.mm)} mm{l.punto && ` en ${l.punto.nombre}`} · {fechaRelativa(l.fecha)}</div>
                     <div className="lista__secundario">{l.creado_por.nombre ?? "otra persona"} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
                   </div>
                   {l.puede_anular && (
                     <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAAnular(l)}
-                      aria-label={`Anular ${formatearMm(l.mm)} mm del ${fechaCorta(l.fecha)}`}>
+                      aria-label={`Anular ${formatearMm(l.mm)} mm${l.punto ? ` en ${l.punto.nombre}` : ""} del ${fechaCorta(l.fecha)}`}>
                       Anular
                     </button>
                   )}

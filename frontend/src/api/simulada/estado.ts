@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { CategoriaProducto, CostoReal, Cultivo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad } from "../tipos";
+import type { CategoriaProducto, CostoReal, Cultivo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -26,6 +26,8 @@ export interface LluviaSim {
   fecha: string;
   /** Décimos de mm, entero: evita la coma flotante también en la simulación. */
   decimos: number;
+  /** Dónde se midió; sin punto, general. */
+  punto_id?: string | null;
   origen: Origen;
   creado_por: string;
   creado_en: string;
@@ -223,6 +225,7 @@ export interface EstadoSim {
   /** token → id de usuario */
   tokens: Record<string, string>;
   lluvias: LluviaSim[];
+  puntos: PuntoLluvia[];
   combustible: CombustibleSim[];
   desmontes: DesmonteSim[];
   compras: CompraSim[];
@@ -268,6 +271,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     },
     tokens: { "sim-dueno": "u-dueno", "sim-encargado": "u-encargado", "sim-baja": "u-baja", "sim-varios": "u-varios" },
     lluvias: [],
+    puntos: [],
     combustible: [],
     desmontes: [],
     compras: [],

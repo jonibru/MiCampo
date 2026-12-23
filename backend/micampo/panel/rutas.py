@@ -20,11 +20,12 @@ from micampo.cuentas_auth import Cuentas
 from micampo.fechas import ZONA, fecha_local
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones.comun import sin_importes, ve_costos
-from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, cargar_lluvia, listar_lluvias,
-                                         obtener_lluvia, validar_lluvia)
+from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, avisos_mediciones,
+                                         cargar_lluvia, cargar_mediciones, listar_lluvias, obtener_lluvia, promedio,
+                                         resumen_lluvia, validar_lluvia, validar_mediciones)
 from micampo.panel import idempotencia
 from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_historial,
-                           rutas_labores)
+                           rutas_labores, rutas_puntos_lluvia)
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, referencia as _referencia, uuid_de as _uuid
 from micampo.panel.limites import LimitePedidos
@@ -155,10 +156,12 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             if d > h:
                 raise ErrorValidacion("La fecha desde no puede ser posterior a la fecha hasta.", "desde")
             lista = listar_lluvias(conn, d, h)
+            resumen = resumen_lluvia(conn, d, h)   # los mm de cada día: el promedio de los puntos
             return {
                 "desde": d.isoformat(),
                 "hasta": h.isoformat(),
-                "total_mm": str(sum((l.mm for l in lista), Decimal("0.0"))),
+                "total_mm": str(resumen.total_mm + Decimal("0.0")),
+                "dias": [{"fecha": f.isoformat(), "mm": str(mm)} for f, mm in resumen.dias],
                 "lluvias": [_lluvia(l) for l in lista],
             }
 
@@ -177,6 +180,26 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             return _lluvia(obtener_lluvia(conn, cargar_lluvia(conn, fecha, mm, hoy())))
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
+    @rutas.post("/lluvias/mediciones/revisar")
+    async def revisar_mediciones(request: Request):
+        def operacion(conn, cuerpo):
+            fecha, mediciones = _datos_mediciones(cuerpo)
+            revisadas = validar_mediciones(conn, fecha, mediciones, hoy())
+            return {"fecha": fecha.isoformat(),
+                    "mediciones": [{"punto_id": str(p.id) if p else None, "mm": str(mm)} for p, mm in revisadas],
+                    "promedio_mm": str(promedio((p.id if p else None, mm) for p, mm in revisadas)),
+                    "avisos": avisos_mediciones(conn, fecha, [p.id if p else None for p, _ in revisadas])}
+        return await con_cuerpo(request, operacion)
+
+    @rutas.post("/lluvias/mediciones", status_code=201)
+    async def guardar_mediciones(request: Request):
+        def operacion(conn, cuerpo):
+            fecha, mediciones = _datos_mediciones(cuerpo)
+            lluvias = [obtener_lluvia(conn, i) for i in cargar_mediciones(conn, fecha, mediciones, hoy())]
+            return {"fecha": fecha.isoformat(), "promedio_mm": str(promedio((l.punto_id, l.mm) for l in lluvias)),
+                    "lluvias": [_lluvia(l) for l in lluvias]}
+        return await con_cuerpo(request, operacion, estado=201, es_carga=True)
+
     @rutas.post("/lluvias/{lluvia_id}/anular", status_code=204)
     async def anular(request: Request, lluvia_id: str):
         def operacion(conn, cuerpo):
@@ -188,6 +211,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
 
     rutas_cuenta.instalar(rutas, pool, leer_json, con_cuerpo, cuentas, limite_altas, bot_telefono)
     rutas_labores.instalar(rutas, sesion, con_cuerpo, hoy)
+    rutas_puntos_lluvia.instalar(rutas, sesion, con_cuerpo)
     rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_compras.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_desmontes.instalar(rutas, sesion, con_cuerpo, hoy)
@@ -229,6 +253,7 @@ def _lluvia(l: LluviaCargada) -> dict:
         "id": str(l.id),
         "fecha": l.fecha.isoformat(),
         "mm": str(l.mm),
+        "punto": {"id": str(l.punto_id), "nombre": l.punto} if l.punto_id else None,
         "origen": l.origen,
         "creado_por": {"id": str(l.creado_por), "nombre": l.creado_por_nombre},
         "creado_en": l.creado_en.astimezone(ZONA).isoformat(timespec="seconds"),
@@ -240,12 +265,26 @@ def _datos_lluvia(cuerpo) -> tuple[date, str]:
     datos = _objeto(cuerpo)
     if datos.get("fecha") is None:
         raise ErrorValidacion("Falta la fecha.", "fecha")
-    fecha = _fecha(datos["fecha"], "fecha")
-    mm = datos.get("mm")
+    return _fecha(datos["fecha"], "fecha"), _mm(datos.get("mm"), "mm")
+
+
+def _mm(mm, campo: str) -> str:
     if mm is None or (isinstance(mm, str) and not mm.strip()):
-        raise ErrorValidacion("Faltan los mm.", "mm")
+        raise ErrorValidacion("Faltan los mm.", campo)
     if not isinstance(mm, str):                 # NUMERIC viaja como texto, nunca como número de JSON
-        raise ErrorValidacion("Los mm tienen que ir como texto, por ejemplo \"12.5\".", "mm")
-    return fecha, mm
+        raise ErrorValidacion("Los mm tienen que ir como texto, por ejemplo \"12.5\".", campo)
+    return mm
+
+
+def _datos_mediciones(cuerpo) -> tuple[date, list[tuple[UUID | None, str]]]:
+    datos = _objeto(cuerpo)
+    if datos.get("fecha") is None:
+        raise ErrorValidacion("Falta la fecha.", "fecha")
+    fecha = _fecha(datos["fecha"], "fecha")
+    lista = datos.get("mediciones")
+    if not isinstance(lista, list) or not all(isinstance(m, dict) for m in lista):
+        raise ErrorValidacion("El pedido no es válido.", "mediciones")
+    return fecha, [(_referencia(m.get("punto_id"), f"mediciones.{n}.punto_id", "El punto de lluvia no existe."),
+                    _mm(m.get("mm"), f"mediciones.{n}.mm")) for n, m in enumerate(lista)]
 
 

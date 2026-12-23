@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-21.3"
+VERSION_PROMPT = "2026-12-22.1"
 
 CONTEXTO = """
 
@@ -41,7 +41,8 @@ Devolvé:
   - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron. Lo
   que agrega datos a la misma carga (las hectáreas, la dosis, el precio) va en el mismo fragmento, no en otra
-  carga. Dos lluvias con distintos mm o distinto día son dos cargas ("20 milímetros en el molino y 15 en el lote 1").
+  carga. Dos lluvias de distinto día son dos cargas. Lo que llovió el mismo día en
+  varios lugares ("en la casa llovió 15, en Rivas 20 y en la estancia 40") es una sola, con todos los lugares en el fragmento.
   Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
   Lo que confirma o da una instrucción sobre una carga de la que ya se habló no es una carga: en "sí, cargalo y
   agregá la cosecha de girasol" hay una sola, la cosecha.
@@ -98,7 +99,8 @@ Te llega una consulta de un productor agropecuario de Argentina, en español rio
 consultas disponibles es y su período. No respondas la consulta: solo elegí.
 
 Consultas disponibles:
-- lluvia: cuánto llovió en un período.
+- lluvia: cuánto llovió en un período. En punto, el lugar si nombra uno ("¿cuánto llovió en Rivas este mes?"); se omite
+  si pregunta en general.
 - gasoil: cuándo o cuánto gasoil se cargó ("¿cuándo se cargó gasoil?", "¿cuánto gasoil se cargó este año?"). Usa
   el período; si no lo dice, null. El gasoil no tiene stock: "¿cuánto gasoil queda?" es stock con producto "gasoil".
 - stock: cuánto hay o queda de un producto ("¿cuánto glifosato me queda?", "¿qué stock hay de Roundup?"). Poné en producto el nombre o la marca tal como lo dijo, sin "stock" ni "cuánto".
@@ -175,6 +177,7 @@ ESQUEMA_CONSULTA = {
         "anio_comparar": {"type": "integer"},
         "estado_ciclo": {"type": "string", "enum": list(consulta_listas.ESTADOS)},
         "tipo_carga": {"type": "string", "enum": list(consulta_listas.TIPOS_CARGA)},
+        "punto": {"type": "string"},
     },
     "required": ["consulta", "producto", "lote", "campo", "pregunta", "tipo_labor", "periodo", "mes", "anio",
                  "dias", "cultivo", "campana"],
@@ -194,12 +197,21 @@ Extraé los datos de una lluvia de un mensaje de WhatsApp en español rioplatens
   no queda claro un solo número.
 - fecha_dicha: las palabras con que la persona dice el día, copiadas tal cual ("ayer", "anoche", "el martes",
   "el 3", "el 2/12", "hace 4 días", "hace un mes y medio", "esta semana"). null si no dice el día. No calcules ni
-  conviertas fechas.""" + _CORRECCION,
+  conviertas fechas.
+- punto: el lugar donde se midió, si nombra uno solo: "casa" (de "en la casa"), "Gustavo" (de "en lo de Gustavo"),
+  "lote molino". Si es uno de los puntos de lluvia del contexto, escribilo igual que ahí. Se omite si no nombra un lugar
+  o habla de todo ("en el campo", "en todos lados").
+- puntos: solo si dice los mm de más de un lugar, uno por lugar, con punto y mm ("en la casa y en Rivas 20" son dos, de
+  20 cada uno; "en la estancia nada" es 0). Ahí mm va en null y punto se omite. Si no, se omite.""" + _CORRECCION,
         {
             "type": "object",
             "properties": {
                 "mm": {"type": ["number", "null"]},
                 "fecha_dicha": {"type": ["string", "null"]},
+                "punto": {"type": "string"},
+                "puntos": {"type": "array", "items": {
+                    "type": "object", "properties": {"punto": {"type": "string"}, "mm": {"type": "number"}},
+                    "required": ["punto"], "additionalProperties": False}},
             },
             "required": ["mm", "fecha_dicha"],
             "additionalProperties": False,

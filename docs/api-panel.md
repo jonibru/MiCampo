@@ -152,11 +152,13 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
   "desde": "2026-11-03",
   "hasta": "2026-12-03",
   "total_mm": "45.5",
+  "dias": [{ "fecha": "2026-12-02", "mm": "25.0" }],
   "lluvias": [
     {
       "id": "uuid",
       "fecha": "2026-12-02",
       "mm": "25.0",
+      "punto": { "id": "uuid", "nombre": "Casa" },
       "origen": "bot",
       "creado_por": { "id": "uuid", "nombre": "Juan Pérez" },
       "creado_en": "2026-12-02T21:14:00-03:00",
@@ -166,6 +168,8 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 }
 ```
 
+- `dias`: los mm de cada día con lluvia, del más viejo al más nuevo. Es el **promedio de los puntos** medidos ese día: primero se suma lo de cada punto y después se promedia. `total_mm` es la suma de `dias`. El panel no vuelve a calcularlos.
+- `punto`: dónde se midió; `null` es la lluvia general, que en el promedio cuenta como un punto más.
 - `puede_anular`: el dueño puede anular cualquiera; el encargado, solo las suyas (lo mismo que hace cumplir `app.reglas_carga`).
 - `creado_por.nombre`: el nombre de quien cargó; "Administrador" en las cargas del administrador (RF-42); `null` si la persona ya no es visible, y el panel muestra "otra persona".
 - Usa `listar_lluvias`.
@@ -199,6 +203,27 @@ Respuesta 200, con los mismos avisos que el bot (`validar_lluvia` y `avisos_lluv
 
 El mismo cuerpo, con `Idempotency-Key`. Respuesta 201 con la lluvia guardada, en el mismo formato que un elemento de la lista. Llama a `cargar_lluvia` dentro de una transacción con origen `panel`.
 
+### `POST /api/lluvias/mediciones/revisar` y `POST /api/lluvias/mediciones` · implementados
+
+Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se guarda una lluvia por punto, todas o ninguna. `mediciones` lleva solo los puntos con dato; un `"0"` cuenta en el promedio.
+
+```json
+{ "fecha": "2026-12-22", "mediciones": [{ "punto_id": "uuid", "mm": "15" }, { "punto_id": null, "mm": "20" }] }
+```
+
+`revisar` responde 200 con lo mismo normalizado, más `promedio_mm` y `avisos`. El otro lleva `Idempotency-Key` y responde 201 con `fecha`, `promedio_mm` y `lluvias` (como en la lista). Errores (422): los de `POST /api/lluvias`, con `campo` `mediciones.N.mm` o `mediciones.N.punto_id`; "El punto de lluvia no existe.", "El punto Casa está archivado.", y en `mediciones`: "Escribí los mm de al menos un punto." y "Hay un punto repetido.".
+
+### Puntos de lluvia · implementados
+
+| Pedido | Qué hace |
+|---|---|
+| `GET /api/puntos-lluvia` (`?archivados=1` los suma) | `{ "puntos": [{ "id", "nombre", "archivado" }] }`, por nombre |
+| `POST /api/puntos-lluvia` `{ "nombre" }` | 201 con el punto. Dueño y encargado |
+| `PATCH /api/puntos-lluvia/{id}` `{ "nombre" }` | El punto con el nombre nuevo. Solo el dueño |
+| `POST /api/puntos-lluvia/{id}/archivar` y `/desarchivar` | El punto. Solo el dueño |
+
+No se borran: se archivan, y sus lluvias siguen contando. Errores: 422 en `nombre` ("Falta el nombre.", "Ya hay un punto de lluvia con ese nombre.", "Ese nombre es para la lluvia general. Elegí otro.", "El nombre no puede tener más de 60 letras."), 403 `sin_permiso`, 404 "El punto de lluvia no existe.".
+
 ### `POST /api/lluvias/{id}/anular` · implementado
 
 ```json
@@ -214,7 +239,7 @@ El mismo cuerpo, con `Idempotency-Key`. Respuesta 201 con la lluvia guardada, en
 
 ### Calendario de lluvias
 
-El calendario de la pantalla de lluvias pide un mes entero con el mismo `GET /api/lluvias?desde=<primer día>&hasta=<último día>` y suma los mm de cada día en el panel. No necesita un endpoint nuevo.
+El calendario de la pantalla de lluvias pide un mes entero con el mismo `GET /api/lluvias?desde=<primer día>&hasta=<último día>` y muestra los mm de `dias`. Al tocar un día se ven las mediciones de cada punto.
 
 ## Configuración del establecimiento · pantallas 2 y 3
 

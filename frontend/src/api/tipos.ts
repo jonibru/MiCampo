@@ -34,16 +34,44 @@ export interface Lluvia {
   id: string;
   fecha: string;
   mm: string;
+  /** Dónde se midió; null (o sin el dato) es la lluvia general. */
+  punto?: { id: string; nombre: string } | null;
   origen: Origen;
   creado_por: Persona;
   creado_en: string;
   puede_anular: boolean;
 }
 
+/** Un lugar donde se mide la lluvia (RF-35). */
+export interface PuntoLluvia {
+  id: string;
+  nombre: string;
+  archivado: boolean;
+}
+
+/** Los mm de un día en varios puntos; punto_id null es la general. */
+export interface DatosMediciones {
+  fecha: string;
+  mediciones: { punto_id: string | null; mm: string }[];
+}
+
+export interface RevisionMediciones extends DatosMediciones {
+  promedio_mm: string;
+  avisos: string[];
+}
+
+export interface MedicionesGuardadas {
+  fecha: string;
+  promedio_mm: string;
+  lluvias: Lluvia[];
+}
+
 export interface ListaLluvias {
   desde: string;
   hasta: string;
   total_mm: string;
+  /** Los mm de cada día con lluvia: el promedio de los puntos medidos. Los calcula el backend. */
+  dias?: { fecha: string; mm: string }[];
   lluvias: Lluvia[];
 }
 

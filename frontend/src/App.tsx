@@ -18,6 +18,7 @@ import { CargarLabor } from "./pantallas/labores/CargarLabor";
 import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
 import { Mas } from "./pantallas/Mas";
+import { PuntosLluvia } from "./pantallas/PuntosLluvia";
 import { Productos } from "./pantallas/Productos";
 import { Gastos } from "./pantallas/Gastos";
 import { GastoCampana } from "./pantallas/GastoCampana";
@@ -39,7 +40,7 @@ const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: str
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
   { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias", "/gasoil"] },
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/compras", "/gastos"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gastos"] },
 ];
 
 /** Lo que abre "Cargar". */
@@ -51,7 +52,7 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
 ];
 
 /** Pantallas donde "Cargar" no va: la configuración y lo que se consulta desde Más. */
-const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/compras", "/gastos"];
+const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gastos"];
 
 /** Verdadero cuando la pantalla ya bajó un poco: ahí "Cargar" se achica a un "+". */
 function useBajando() {
@@ -131,6 +132,7 @@ function ConSesion() {
         <Route path="/labores/:id" element={<DetalleLabor />} />
         <Route path="/lluvias" element={<Lluvias />} />
         <Route path="/campos" element={<Campos />} />
+        <Route path="/puntos-lluvia" element={<PuntosLluvia />} />
         <Route path="/valores" element={<Valores />} />
         <Route path="/productos" element={<Productos />} />
         <Route path="*" element={<Navigate to="/inicio" replace />} />

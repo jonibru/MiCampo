@@ -1,12 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
+import { sumarTextos } from "../util/numeros";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
-import type { DatosLluvia, ListaLluvias, Lluvia, RevisionLluvia } from "./tipos";
+import type { DatosLluvia, DatosMediciones, ListaLluvias, Lluvia, MedicionesGuardadas, PuntoLluvia, RevisionLluvia, RevisionMediciones } from "./tipos";
 
 // Lluvias (RF-35). Contrato: docs/api-panel.md, "Lluvias".
 
 const CLAVE = "lluvias";
+const PUNTOS = "puntos-lluvia";
+
+/**
+ * Los mm de cada día, como los calcula el backend. Una respuesta guardada en el celular antes de los puntos de lluvia no
+ * trae `dias`: ahí se suman las cargas, que es lo que valía entonces.
+ */
+export function mmPorDia(lista?: ListaLluvias): { fecha: string; mm: string }[] {
+  if (!lista) return [];
+  return lista.dias ?? [...new Set(lista.lluvias.map((l) => l.fecha))]
+    .map((fecha) => ({ fecha, mm: sumarTextos(lista.lluvias.filter((l) => l.fecha === fecha).map((l) => l.mm)) }));
+}
 
 /** `habilitada` en false no pide nada (por ejemplo, con fechas elegidas incompletas). */
 export function useLluvias(desde?: string, hasta?: string, habilitada = true) {
@@ -37,6 +49,50 @@ export function useCargarLluvia() {
     onSettled: () => Promise.all([CLAVE, CLAVE_HISTORIAL].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
   });
 }
+
+export function useRevisarMediciones() {
+  const api = useApi();
+  return useMutation({
+    mutationFn: (datos: DatosMediciones) => api.pedir<RevisionMediciones>("POST", "/api/lluvias/mediciones/revisar", datos),
+  });
+}
+
+export function useCargarMediciones() {
+  const api = useApi();
+  const consultas = useQueryClient();
+  return useMutation({
+    mutationFn: ({ datos, clave }: { datos: DatosMediciones; clave: string }) =>
+      api.pedir<MedicionesGuardadas>("POST", "/api/lluvias/mediciones", datos, undefined, { clave }),
+    onSettled: () => Promise.all([CLAVE, CLAVE_HISTORIAL].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
+  });
+}
+
+export function usePuntosLluvia(archivados = false) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [PUNTOS, archivados],
+    queryFn: () => api.pedir<{ puntos: PuntoLluvia[] }>("GET", "/api/puntos-lluvia", undefined, { archivados: archivados ? "1" : undefined }),
+    staleTime: FRESCURA.configuracion,
+  });
+}
+
+/** Un cambio de nombre también se ve en las lluvias ya cargadas y en el historial. */
+function useCambioPunto<V>(hacer: (api: ReturnType<typeof useApi>, v: V) => Promise<PuntoLluvia>) {
+  const api = useApi();
+  const consultas = useQueryClient();
+  return useMutation({
+    mutationFn: (v: V) => hacer(api, v),
+    onSettled: () => Promise.all([PUNTOS, CLAVE, CLAVE_HISTORIAL].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
+  });
+}
+
+const rutaPunto = (id: string, resto = "") => `/api/puntos-lluvia/${encodeURIComponent(id)}${resto}`;
+
+export const useCrearPunto = () => useCambioPunto((api, nombre: string) => api.pedir("POST", "/api/puntos-lluvia", { nombre }));
+export const useRenombrarPunto = () =>
+  useCambioPunto((api, v: { id: string; nombre: string }) => api.pedir("PATCH", rutaPunto(v.id), { nombre: v.nombre }));
+export const useArchivarPunto = () =>
+  useCambioPunto((api, v: { id: string; archivar: boolean }) => api.pedir("POST", rutaPunto(v.id, v.archivar ? "/archivar" : "/desarchivar")));
 
 export function useAnularLluvia() {
   const api = useApi();
