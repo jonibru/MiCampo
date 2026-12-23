@@ -64,6 +64,7 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 - [ ] Administrador: elegir el establecimiento (RF-42) y ver las trazas del bot.
 - [ ] Escuchar el audio original desde el historial y exportar a Excel (RF-38, RF-22).
 - [ ] Equipos propios de pulverización (sacado del panel el 17/12, sin urgencia).
+- [ ] Decir "zona" en vez de "punto de lluvia" también en el backend (mensajes de error de la API, como "Ya hay un punto de lluvia con ese nombre"), en las respuestas del bot y en `docs/guia-bot.md`. El panel ya dice "zona" (PR #118).
 
 ### Del equipo
 
