@@ -9,12 +9,12 @@ import type { CargaDeLote } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
-import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto } from "../ui/gasto";
+import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { surcoDe } from "../ui/surco";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
-import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia } from "./Historial";
+import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia, ItemSilobolsa, silobolsaAnulada } from "./Historial";
 import { estadoDelLote } from "./Lotes";
 
 // Detalle de un lote (RF-44, F4): sus datos, el lugar del gasto (solo para quien ve costos, RB-18) y lo que se hizo,
@@ -55,6 +55,8 @@ export function DetalleLote() {
     <>
       <Encabezado titulo={lote.nombre} detalle={lote.campo} volver={volver} />
 
+      <div className="dos-columnas">
+      <div>
       <section className="hoja resumen-lote" aria-label="Datos del lote">
         <span className={`surco surco--${surcoDe(lote)}`} aria-hidden="true" />
         <dl className="datos">
@@ -68,6 +70,7 @@ export function DetalleLote() {
       {verCostos && (
         <GastoDelLote id={lote.id} />
       )}
+      </div>
 
       <section className="hoja" aria-label="Historial del lote">
         <h2 className="hoja__titulo">Lo que se hizo</h2>
@@ -84,6 +87,7 @@ export function DetalleLote() {
                   switch (c.tipo) {
                     case "labor": return <ItemLabor key={`l-${c.labor.id}`} labor={c.labor} />;
                     case "lluvia": return <ItemLluvia key={`ll-${c.lluvia.id}`} lluvia={c.lluvia} alAnular={() => alAnular(`Listo: anulaste los ${formatearMm(c.lluvia.mm)} mm del ${fechaCorta(c.lluvia.fecha)}.`)} />;
+                    case "silobolsa": return <ItemSilobolsa key={`s-${c.silobolsa.id}`} silobolsa={c.silobolsa} alAnular={() => alAnular(silobolsaAnulada(c.silobolsa))} />;
                     case "desmonte": return <ItemDesmonte key={`d-${c.desmonte.id}`} desmonte={c.desmonte} alAnular={() => alAnular(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
                   }
                 })}
@@ -92,6 +96,7 @@ export function DetalleLote() {
           ))
         )}
       </section>
+      </div>
     </>
   );
 }
@@ -115,12 +120,14 @@ function GastoDelLote({ id }: { id: string }) {
       ) : (
         <>
           <p className="suave" style={{ marginTop: 0 }}>{ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : ciclo.estado === "abierto" ? ciclo.nombre : "Ciclo en preparación"}</p>
-          <CostoGrande porHa={ciclo.total_ha_usd} total={ciclo.total_usd} />
+          <CostoGrande porHa={ciclo.total_ha_usd} total={ciclo.total_usd} incompletas={ciclo.incompletas} />
           <AvisoIncompletas cantidad={ciclo.incompletas} />
-          <dl className="datos">
-            <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
-            <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
-          </dl>
+          {!sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) && (
+            <dl className="datos">
+              <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
+              <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
+            </dl>
+          )}
           <GastoPorTipo lista={ciclo.por_labor} />
           <PendientesDeCosto pendientes={ciclo.pendientes} />
           {ciclo.desmontes.length > 0 && (

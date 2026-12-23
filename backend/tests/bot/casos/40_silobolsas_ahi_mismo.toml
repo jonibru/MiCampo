@@ -1,0 +1,16 @@
+nombre = "Las silobolsas que quedaron ahí mismo están en el lote que se cosechó"
+origen = "Prueba del 23/12/2026 con Claude: se perdían el lote y el grano"
+causa = "clasificador"
+
+[[turnos]]
+persona = "Hoy cosechamos soja en el lote 1 y dejamos dos silobolsas de 200 toneladas ahí mismo"
+contiene = ["1. Silobolsa 1: 200 t de soja en Lote 1", "2. Silobolsa 2: 200 t de soja en Lote 1"]
+no_contiene = ["¿Dónde está"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué las 2"]
+
+[resultado]
+cargadas = { silobolsa = 2 }
+productos_creados = []

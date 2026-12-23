@@ -152,7 +152,7 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
   "desde": "2026-11-03",
   "hasta": "2026-12-03",
   "total_mm": "45.5",
-  "dias": [{ "fecha": "2026-12-02", "mm": "25.0" }],
+  "dias": [{ "fecha": "2026-12-02", "mm": "25.0", "puntos": 4 }],
   "lluvias": [
     {
       "id": "uuid",
@@ -168,8 +168,8 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 }
 ```
 
-- `dias`: los mm de cada día con lluvia, del más viejo al más nuevo. Es el **promedio de los puntos** medidos ese día: primero se suma lo de cada punto y después se promedia. `total_mm` es la suma de `dias`. El panel no vuelve a calcularlos.
-- `punto`: dónde se midió; `null` es la lluvia general, que en el promedio cuenta como un punto más.
+- `dias`: los mm de cada día con lluvia, del más viejo al más nuevo. Es la lluvia general más el **promedio de los puntos** en uso cuando se cargó; el que no tiene dato cuenta como 0. Agregar o archivar un punto no cambia los días ya cargados. `puntos`: entre cuántos se promedia (0: solo general). `total_mm` es la suma de `dias`. El panel no vuelve a calcularlos.
+- `punto`: dónde se midió; `null` es la lluvia general, que cuenta en todos los puntos.
 - `puede_anular`: el dueño puede anular cualquiera; el encargado, solo las suyas (lo mismo que hace cumplir `app.reglas_carga`).
 - `creado_por.nombre`: el nombre de quien cargó; "Administrador" en las cargas del administrador (RF-42); `null` si la persona ya no es visible, y el panel muestra "otra persona".
 - Usa `listar_lluvias`.
@@ -205,13 +205,13 @@ El mismo cuerpo, con `Idempotency-Key`. Respuesta 201 con la lluvia guardada, en
 
 ### `POST /api/lluvias/mediciones/revisar` y `POST /api/lluvias/mediciones` · implementados
 
-Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se guarda una lluvia por punto, todas o ninguna. `mediciones` lleva solo los puntos con dato; un `"0"` cuenta en el promedio.
+Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se guarda una lluvia por punto, todas o ninguna. `mediciones` lleva solo los puntos con dato: los demás en uso cuentan como 0. El panel usa `POST /api/lluvias` para la general.
 
 ```json
 { "fecha": "2026-12-22", "mediciones": [{ "punto_id": "uuid", "mm": "15" }, { "punto_id": null, "mm": "20" }] }
 ```
 
-`revisar` responde 200 con lo mismo normalizado, más `promedio_mm` y `avisos`. El otro lleva `Idempotency-Key` y responde 201 con `fecha`, `promedio_mm` y `lluvias` (como en la lista). Errores (422): los de `POST /api/lluvias`, con `campo` `mediciones.N.mm` o `mediciones.N.punto_id`; "El punto de lluvia no existe.", "El punto Casa está archivado.", y en `mediciones`: "Escribí los mm de al menos un punto." y "Hay un punto repetido.".
+`revisar` responde 200 con lo mismo normalizado, más `avisos`, `promedio_mm` (cómo queda el día, con lo que ya tenía) y `puntos` (entre cuántos se promedia). El otro lleva `Idempotency-Key` y responde 201 con `fecha`, `promedio_mm`, `puntos` y `lluvias` (como en la lista). Errores (422): los de `POST /api/lluvias`, con `campo` `mediciones.N.mm` o `mediciones.N.punto_id`; "El punto de lluvia no existe.", "El punto Casa está archivado.", y en `mediciones`: "Escribí los mm de al menos un punto." y "Hay un punto repetido.".
 
 ### Puntos de lluvia · implementados
 
@@ -358,10 +358,10 @@ No lleva revisar ni `Idempotency-Key`: cerrar dos veces da el primer error.
 
 ### `GET /api/lotes/{id}/historial?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&tipo_labor=codigo` · implementado (RB-18, RB-25)
 
-Las cargas de un lote, para la pantalla de historial del lote: labores, desmontes y las **lluvias del establecimiento** (se registran por establecimiento, RF-35; decisión del 15/12/2026), sin anuladas, de la más nueva a la más vieja por la fecha de la carga. El mismo día va primero la lluvia, después las labores y después el desmonte. Dueño y encargado. Usa la misma operación que el bot (`micampo/operaciones/historial.py`). El de todo el establecimiento, con filtros, quién cargó y anuladas (RF-38), está en "Historial con filtros".
+Las cargas de un lote, para la pantalla de historial del lote: labores, desmontes, las silobolsas que **están** en el lote (23/12/2026) y las **lluvias del establecimiento** (se registran por establecimiento, RF-35; decisión del 15/12/2026), sin anuladas, de la más nueva a la más vieja por la fecha de la carga. El mismo día va primero la lluvia, después las labores, el desmonte y las silobolsas. Dueño y encargado. Usa la misma operación que el bot (`micampo/operaciones/historial.py`). El de todo el establecimiento, con filtros, quién cargó y anuladas (RF-38), está en "Historial con filtros".
 
 - Sin `hasta`: hoy. Sin `desde`: un año antes de `hasta`.
-- `tipo_labor` (opcional): un código de tipo de labor (`siembra`, `pulverizacion_dron`, ...) o la familia `pulverizacion` (mosquito, dron y avión). Con `tipo_labor` vienen solo esas labores, sin lluvias ni desmontes.
+- `tipo_labor` (opcional): un código de tipo de labor (`siembra`, `pulverizacion_dron`, ...) o la familia `pulverizacion` (mosquito, dron y avión). Con `tipo_labor` vienen solo esas labores, sin lluvias, desmontes ni silobolsas.
 
 ```json
 {
@@ -372,6 +372,7 @@ Las cargas de un lote, para la pantalla de historial del lote: labores, desmonte
   "cargas": [
     { "tipo": "lluvia", "fecha": "2026-12-03", "lluvia": { "...": "como cada lluvia de GET /api/lluvias" } },
     { "tipo": "labor", "fecha": "2026-12-02", "labor": { "...": "como cada labor de GET /api/labores" } },
+    { "tipo": "silobolsa", "fecha": "2026-12-01", "silobolsa": { "...": "como cada una de GET /api/silobolsas" } },
     { "tipo": "desmonte", "fecha": "2026-11-10", "desmonte": { "...": "como cada desmonte de GET /api/desmontes" } }
   ]
 }
@@ -390,8 +391,8 @@ Todas las cargas del establecimiento, con filtros que se combinan. Operación: `
 | Parámetro | Qué filtra |
 |---|---|
 | `desde`, `hasta` | La fecha de la carga (RB-25), inclusive. Sin `hasta`: hoy. Sin `desde`: 30 días antes |
-| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte` o `compra` |
-| `lote` | Las labores y los desmontes de ese lote y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil y las compras no entran |
+| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte`, `compra` o `silobolsa` |
+| `lote` | Las labores y los desmontes de ese lote, las silobolsas que están ahí y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil y las compras no entran |
 | `persona` | Quién la cargó: un id de `GET /api/historial/personas`, o `administrador`. **Solo el dueño** |
 | `anuladas` | `sin` (por defecto), `con` o `solo`. `con` y `solo`, **solo el dueño** |
 | `ver` | `costo-incompleto`: las labores a las que les falta algún costo (la alerta de Inicio). Solo quien ve costos |
@@ -817,38 +818,59 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 
 Si al anular el stock de un insumo queda negativo, el backend no avisa: la base lo marca para revisar (RN-32), y se verá en la pantalla de stock.
 
-## Combustible (decisiones del 4/12 y 21/12/2026; RF-45, RN-01, RN-16) · carga de gasoil
+## Combustible (decisiones del 4/12, 21/12 y 23/12/2026; RF-45, RN-01, RN-16, RN-32) · gasoil comprado y traído
 
-Una carga de gasoil es una **nota informativa**: litros y fecha, con el precio opcional. No es stock ni **suma a ningún costo**, porque el precio de referencia de cada labor ya incluye el combustible (RN-11). Solo gasoil. Lo cargan el dueño y el encargado. El encargado sin costos (`sin_costos`) ve las cargas y los litros, pero no `moneda`, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` ni `precio_litro_usd` (RB-18).
+Cada carga dice qué fue (`tipo`):
+
+| `tipo` | Qué es | Saldo a favor |
+|---|---|---|
+| `compra` | Se compró y falta que lo traigan | suma |
+| `entrega` | Lo trajeron, llegó o se retiró | resta |
+| `compra_entregada` | Se compró y lo trajeron en el momento | no cambia |
+
+El **saldo a favor** es lo comprado que falta que traigan: la suma de las cargas vigentes. No es lo que hay en el tanque. Puede ser negativo, si trajeron más de lo cargado como compra: se guarda igual y se avisa (RN-32). Lo cargado antes del 23/12/2026 quedó como `compra_entregada`, salvo dos cargas de La Victoria (migración `20261223180000`).
+
+Es una **nota informativa**: litros y fecha, con el precio opcional en la compra. No es stock ni **suma a ningún costo**, porque el precio de referencia de cada labor ya incluye el combustible (RN-11). Solo gasoil. Lo cargan el dueño y el encargado. El encargado sin costos (`sin_costos`) ve las cargas, los litros y el saldo, pero no `moneda`, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` ni `precio_litro_usd` (RB-18).
 
 ### Cuerpo
 
 ```json
-{ "fecha": "2026-12-04", "litros": "5000", "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
+{ "tipo": "compra", "fecha": "2026-12-04", "litros": "5000", "proveedor": "YPF Agro",
+  "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
 ```
 
-El precio es opcional: `precio_litro` o `importe_total` (el de la factura), uno de los dos o ninguno. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
+`tipo` es obligatorio. `proveedor` es opcional: una nota, el saldo es uno solo. El precio es opcional y va solo en la compra: `precio_litro` o `importe_total` (el de la factura), uno de los dos o ninguno. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
 
 ### `POST /api/combustible/revisar` · implementado
 
-200 con lo que se va a guardar: `{ "fecha", "litros": "5000.00", "moneda", "precio_litro": "2050.0000", "importe_total": null }`. Errores 422: "Va el precio por litro o el total, no los dos." / "El precio por litro tiene que ser más que cero." (`precio_litro`) · "El total tiene que ser más que cero." (`importe_total`) · "Faltan los litros." / "Los litros tienen que ser más que cero." / "Los litros tienen que ser un número." (`litros`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la carga no puede ser futura." / "Falta la fecha." (`fecha`) · "El tipo de cambio no se carga: se usa el actual." (`tipo_cambio`) · "Todavía no hay tipo de cambio cargado." (`moneda`, solo antes de la primera descarga).
+200 con lo que se va a guardar: `{ "tipo", "fecha", "litros": "5000.00", "moneda", "precio_litro": "2050.0000", "importe_total": null, "proveedor" }`. Errores 422: "Decí si compraste el gasoil o si te lo trajeron." (`tipo`) · "El precio va en la compra, no en lo que trajeron." (`precio_litro`) · "El tipo tiene que ser un texto." / "El proveedor tiene que ser un texto." (el campo) · "Va el precio por litro o el total, no los dos." / "El precio por litro tiene que ser más que cero." (`precio_litro`) · "El total tiene que ser más que cero." (`importe_total`) · "Faltan los litros." / "Los litros tienen que ser más que cero." / "Los litros tienen que ser un número." (`litros`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la carga no puede ser futura." / "Falta la fecha." (`fecha`) · "El tipo de cambio no se carga: se usa el actual." (`tipo_cambio`) · "Todavía no hay tipo de cambio cargado." (`moneda`, solo antes de la primera descarga).
 
 ### `POST /api/combustible` · implementado (con clave contra duplicados)
 
 201 con la carga:
 
 ```json
-{ "id": "uuid", "fecha": "2026-12-04", "litros": "5000.00", "moneda": "ARS", "precio_litro": "2050.0000",
+{ "id": "uuid", "tipo": "compra", "fecha": "2026-12-04", "litros": "5000.00", "proveedor": "YPF Agro",
+  "saldo": "8500.00", "moneda": "ARS", "precio_litro": "2050.0000",
   "importe_total": "10250000.00", "tipo_cambio": "1640.0000", "total_usd": "6250.00", "precio_litro_usd": "1.2500",
   "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-04T10:00:00-03:00",
   "puede_anular": true }
 ```
 
-`precio_litro` e `importe_total` van los dos, el dicho y el calculado, en la moneda de la carga. Sin precio, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` y `precio_litro_usd` van en `null`.
+`saldo` es lo que quedaba a favor después de esa carga, por fecha y orden de carga; `null` si está anulada. `precio_litro` e `importe_total` van los dos, el dicho y el calculado, en la moneda de la carga. Sin precio, `precio_litro`, `importe_total`, `tipo_cambio`, `total_usd` y `precio_litro_usd` van en `null`.
 
 ### `GET /api/combustible?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
 
-Por defecto, los últimos 30 días. `{ "desde", "hasta", "litros": "5000.00", "total_usd": "6250.00", "cargas": [...] }`, de la más nueva a la más vieja, sin anuladas. `total_usd` suma solo las que tienen precio.
+Por defecto, los últimos 30 días. De la más nueva a la más vieja, sin anuladas:
+
+```json
+{ "desde": "2026-11-05", "hasta": "2026-12-04",
+  "saldo": { "a_favor": "45000.00", "comprado": "60000.00", "traido": "15000.00", "tope": "60000.00", "nivel": 75 },
+  "comprado": "60000.00", "traido": "15000.00", "total_usd": "75000.00", "cargas": [] }
+```
+
+- `saldo` es **de siempre**, no del período. `tope` es lo que había a favor después de la última compra y `nivel`, qué parte queda, de 0 a 100 (mínimo 1 si queda algo; 0 sin nada a favor o en negativo): hasta dónde va lleno el camión de la pantalla.
+- `comprado` y `traido` de afuera son del período; una `compra_entregada` cuenta en los dos. `total_usd` suma solo las que tienen precio.
 
 ### `POST /api/combustible/{id}/anular` · implementado
 
@@ -964,6 +986,55 @@ Por defecto, el último año. `{ "desde", "hasta", "ha": "15.00", "costo_usd": "
 ### `POST /api/desmontes/{id}/anular` · implementado
 
 `{ "motivo": "..." }` (opcional) → 204; las ha vuelven a ser de monte. 422 "El lote tiene 5 ha limpias: no se puede deshacer un desmonte de 10 ha." (`ha`) · 404 "El desmonte no existe o ya está anulado." · 403 "Solo podés anular los desmontes que cargaste vos.".
+
+## Silobolsas (23/12/2026; RN-33, RF-43, RN-09, RB-18) · lista, detalle y carga
+
+Cada silobolsa se sigue por separado: dónde está (un lote o la casa), qué grano tiene, cuánto y, si se sabe, la variedad, la humedad y de qué lote salió. No llevan importes: las ven y las cargan el dueño y el encargado. Operación: `micampo/operaciones/silobolsas.py`, la misma del bot. La base crea juntos la bolsa y sus kilos (`movimiento_grano`, tipo `silobolsa`) con `app.cargar_silobolsa`, y al anular la bolsa anula también los kilos.
+
+Todavía no: sacar kilos, entregas, precios ni plata. Por eso `toneladas` es siempre lo que se embolsó.
+
+### `GET /api/silobolsas` · implementado
+
+Todas las vigentes, de la más nueva a la más vieja. Sin fechas: una silobolsa está hasta que se anula.
+
+```json
+{
+  "nombre_sugerido": "Silobolsa 4",
+  "totales": [{ "cultivo": { "id": "uuid", "nombre": "Girasol" }, "toneladas": "209.5", "silobolsas": 2 }],
+  "silobolsas": [
+    { "id": "uuid", "nombre": "Silobolsa 3", "fecha": "2026-12-23",
+      "lote": { "id": "uuid", "nombre": "Lote 5", "campo": "Campo Norte" },
+      "cultivo": { "id": "uuid", "nombre": "Girasol" }, "toneladas": "120", "variedad": "NK 3969", "humedad": "10.5",
+      "lote_origen": { "id": "uuid", "nombre": "Lote 5", "campo": "Campo Norte" },
+      "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-23T10:00:00-03:00",
+      "puede_anular": true }
+  ]
+}
+```
+
+- `lote` es dónde está: `null` es la casa. `lote_origen`, `variedad` y `humedad`: `null` si no se dijeron.
+- `toneladas` va sin ceros de más ("120", "85.5"). La base guarda kilos.
+- `nombre_sugerido`: "Silobolsa N", con el primer número que no use ninguna vigente. Es lo que el formulario pone en Nombre.
+- `totales`: por grano, del que más hay al que menos.
+
+### `GET /api/silobolsas/{id}` · implementado
+
+La silobolsa, con el mismo cuerpo. 404 "La silobolsa no existe o ya está anulada." (también si es de otro establecimiento, RNF-16).
+
+### `POST /api/silobolsas` · implementado (con clave contra duplicados)
+
+```json
+{ "fecha": "2026-12-23", "nombre": "Silobolsa 3", "lote_id": "uuid", "cultivo_id": "uuid", "toneladas": "120",
+  "variedad": "NK 3969", "humedad": "10.5", "lote_origen_id": "uuid" }
+```
+
+201 con la silobolsa. Obligatorios: `fecha`, `nombre`, `cultivo_id` y `toneladas`. `lote_id` en `null` es la casa. No hay `revisar`: ninguna silobolsa lleva avisos.
+
+Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura." (`fecha`) · "Falta el nombre." / "El nombre no puede tener más de 60 letras." / "Ya hay una silobolsa con ese nombre." (`nombre`; se compara sin mayúsculas ni acentos y solo entre las vigentes) · "Elegí el grano." (`cultivo_id`) · "Falta la cantidad." / "La cantidad tiene que ser más que cero." / "La cantidad tiene que ser un número." / "Son más de 500 toneladas para una sola silobolsa. ¿No serán kilos?" (`toneladas`; el último con `codigo` `parecen_kilos`) · "La variedad no puede tener más de 120 letras." (`variedad`) · "La humedad tiene que ser menos de 100 %." / "La humedad no puede ser negativa." (`humedad`). 404 "El lote no existe." (también de otro establecimiento).
+
+### `POST /api/silobolsas/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204. Anula también sus kilos y deja libre el nombre. 404 "La silobolsa no existe o ya está anulada." · 403 "Solo podés anular las silobolsas que cargaste vos.".
 
 ## Mensajes y reglas que la simulada ya aplica
 

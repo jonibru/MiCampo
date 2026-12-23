@@ -4,7 +4,7 @@ import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
 import type { Combustible, DatosCombustible, ListaCombustible, RevisionCombustible } from "./tipos";
 
-// Combustible (RF-45): cargas de gasoil, con precio opcional; no son costo ni stock. Contrato: docs/api-panel.md, "Combustible".
+// Combustible (RF-45): gasoil comprado y traído, con lo que queda a favor; no es costo ni stock. Contrato: docs/api-panel.md, "Combustible".
 
 const CLAVE = "combustible";
 

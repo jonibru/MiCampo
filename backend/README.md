@@ -4,7 +4,7 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 ## Estructura
 
-- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
+- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, silobolsas, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
 - `micampo/bot/`: el bot. `whatsapp.py` es el adaptador de canal (firma del webhook, mensajes y respuestas); `modelo.py` es la interfaz del modelo de lenguaje y de la transcripción, y `modelo_claude.py` la implementación con Claude Sonnet 5.5 (se puede volver a Haiku con `MICAMPO_MODELO`); `prompts.py` son los prompts y esquemas fijos (si cambiás uno, subí `VERSION_PROMPT`); `cargas/` tiene un módulo por tipo de carga; `worker.py` es el flujo fijo.
 - `micampo/api.py`: webhook de WhatsApp, API del panel, `/salud` y el worker en el mismo servicio.
 - `micampo/panel/`: API del panel (`/api/...`). El contrato está en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.
@@ -18,14 +18,17 @@ API, operaciones del sistema y bot (Python, FastAPI).
 3. El sistema revisa el borrador con reglas fijas, pregunta lo que falta y pide confirmación con Sí, Corregir o Cancelar.
 4. Con el "Sí", la carga se ejecuta en una sola transacción, unida al mensaje (`mensaje_id`). Cada paso queda en `evento_bot`.
 
+**Varias personas a la vez (22/12/2026).** El worker atiende hasta 4 mensajes en paralelo (`HILOS` en `micampo/bot/worker.py`), en hilos del mismo proceso, para que nadie espere a que el bot termine con otro. Los de una misma persona siguen de a uno y en orden: lo cuida la base (RB-22). Los "Sí" de un mismo establecimiento se ejecutan de a uno (`_tomar_turno`): si no, dos personas que confirman los mismos lotes en distinto orden se trabarían entre sí. Cada hilo usa una conexión; el máximo está en `crear_pool` (8, con lugar para el panel). Tests: `tests/bot/test_varias_personas.py`.
+
 Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que el bot toma más de 30 minutos después de enviado (por ejemplo, un reintento de Meta con el servicio dormido) no se procesa ni se contesta: queda como `rechazado` con el motivo (decisión del 8/12/2026). Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 
-El bot carga, por texto o audio, lluvias, labores, cargas de gasoil y compras de insumos (`micampo/bot/cargas/`), y responde consultas de lluvias, stock, gasoil, historial, gasto y listas (`micampo/bot/consulta*.py`): el modelo elige la consulta y sus parámetros de un conjunto fijo; los números los calcula el sistema. Qué entiende, en detalle, está en `docs/guia-bot.md`.
+El bot carga, por texto o audio, lluvias, labores, cargas de gasoil, compras de insumos y silobolsas (`micampo/bot/cargas/`), y responde consultas de lluvias, stock, gasoil, silobolsas, historial, gasto y listas (`micampo/bot/consulta*.py`): el modelo elige la consulta y sus parámetros de un conjunto fijo; los números los calcula el sistema. Qué entiende, en detalle, está en `docs/guia-bot.md`.
 
 - **Labores** (`cargas/labor.py`): usan `preparar_labor` y `revisar_labor`, las mismas del panel. Antes del Sí la labor se carga en un punto de guardado y se deshace, así la confirmación muestra lo que va a quedar (insumos con dosis y total, ciclo, costo para quien lo ve) y los avisos. Lo que la base rechaza vuelve como pregunta: ha de más, ciclo cerrado (solo el dueño lo reabre) y siembra con otro cultivo abierto ("¿terminaste de cosechar?": con el Sí se cierra el lote en la fecha de la siembra, en la misma transacción).
 - **Lote, cultivo y productos** se dicen por nombre y se buscan con reglas fijas, solo en el establecimiento (los productos, también en el catálogo, con `app.buscar_productos`). Si hay varios posibles, va una lista numerada y se responde con el número (RB-26). Un producto del catálogo se agrega al cargar (RB-19); uno que no está en ningún lado se crea en la misma carga, sin precio, pendiente para el dueño (RB-28), salvo que haya uno con las mismas consonantes («randap», Roundup; `buscar_por_consonantes`): ahí primero se pregunta si es ese. La categoría y la unidad salen de lo dicho o se preguntan, y una semilla toma el cultivo de la siembra y el peso por bolsa típico de ese cultivo en el catálogo, sin preguntarlo (decisión del 6/12/2026).
 - **Compras de insumos** (`cargas/compra.py`, RF-04, RF-05, HU-13): `preparar_compra`, `revisar_compra` y `cargar_compra` (`operaciones/compras.py`), las mismas del panel. Suman stock y fijan el **precio de referencia** (decisión del 13/12/2026, `docs/decisiones-para-el-google-doc.md`): con precio, el de referencia pasa a ser ese y la confirmación lo avisa («pasa de US$ 4 a US$ 4,5»); sin precio, se valúa al de referencia y la confirmación dice cuál, para corregirlo antes del Sí. El precio es opcional y no se pregunta. El cambio manual se hace desde el panel (`POST /api/productos/{id}/precio`). Va por unidad o total, en dólares salvo que se digan pesos (tipo de cambio actual, RN-16). Los productos se resuelven como en las labores (`cargas/productos.py`, RB-19, RB-26, RB-28); una semilla nueva pregunta el cultivo si no se dijo. Un precio 5 veces fuera del de referencia se avisa antes del Sí (RB-29); al encargado sin costos, sin la referencia. Los repuestos todavía no se compran por el bot.
-- **Gasoil** (`cargas/combustible.py`): `preparar_combustible` y `cargar_combustible`. El precio es opcional, en pesos salvo que se diga dólares, y no suma a los costos.
+- **Gasoil** (`cargas/combustible.py`): `preparar_combustible` y `cargar_combustible`. Cada carga es `compra`, `entrega` o `compra_entregada` (decisión del 23/12/2026); si no queda claro se pregunta con botones. `saldo_combustible` calcula lo que queda a favor (lo comprado menos lo traído, nunca guardado) y la confirmación lo dice, también si trajeron de más (RN-32). El precio va solo en la compra: es opcional, en pesos salvo que se diga dólares, y no suma a los costos.
+- **Silobolsas** (`cargas/silobolsa.py`): `preparar_silobolsa` y `cargar_silobolsa`. Cada una es un registro propio; sus kilos van en `movimiento_grano`. Si el nombre propuesto se ocupa antes del "Sí", se vuelve a mostrar con el que sigue.
 - **Permisos (RB-18):** a quien no ve costos no se le muestra nada calculado (costo de la labor, total en US$, precios de la lista). Los importes que la persona dijo (costo de un servicio, precio del gasoil) se le repiten igual, para que pueda corregir uno mal entendido (decisión del 6/12/2026).
 - Lo que se contesta a una pregunta puntual (un número, una fecha, "sí", el número de una lista, "todo" para las ha de todo el lote) lo toma el sistema sin pasar por el modelo.
 - **Deshacer** (`deshacer.py`, RB-10, HU-03): "deshacer", "deshacé la última", "borrá la última carga" y variantes se reconocen con reglas fijas. Se busca la última carga que la persona confirmó por el bot en ese establecimiento, se muestra y, con el Sí, se anula con la misma operación del panel (`anular_*`), que revierte stock y costos y deja registro. Antes de preguntar se prueba la anulación y se descarta, así no se ofrece lo que la base no deja anular (un ciclo cerrado). Si la última ya está anulada, se avisa y no se pasa a la anterior. Con una carga esperando confirmación, no se adivina: se pide responder Cancelar primero.
@@ -49,7 +52,7 @@ Desde el backend, solo un usuario con `es_administrador` puede llamar a `app.cam
 
 ### Errores de los servicios externos
 
-Los errores de WhatsApp (al responder y al bajar un audio), del modelo, de la transcripción y del guardado del audio quedan en la base, para revisarlos sin entrar a Render (`micampo/bot/errores.py`, migración `20261217130000_registro_errores.sql`):
+Los errores de WhatsApp (al responder y al bajar un audio), del modelo, de la transcripción y del guardado del audio quedan en la base, para revisarlos sin entrar al servidor (`micampo/bot/errores.py`, migración `20261217130000_registro_errores.sql`):
 
 - **Atados a un mensaje:** paso `error` de `evento_bot`, con `{"servicio", "estado", "mensaje"}`. `servicio` es `whatsapp`, `descarga_audio`, `almacen`, `transcripcion`, `modelo` o `interno`; `estado` es el HTTP, si lo hubo; `mensaje` es una línea corta. Llevan el establecimiento del mensaje, con las mismas reglas de acceso que el resto de la línea de tiempo (el dueño y quien mandó el mensaje). Los de un número desconocido quedan sin establecimiento y solo se ven por SQL.
 - **Sin mensaje:** firma inválida o cuerpo roto en el webhook, fallas al encolar y fallas del bucle del worker van a `error_sistema`, una fila por día, servicio y motivo, con la cantidad (`veces`). Solo se ve por SQL.
@@ -101,14 +104,14 @@ set raw_app_meta_data = raw_app_meta_data || '{"micampo": "bot_audios"}'
 where email = 'bot-audios@micampo.app';
 ```
 
-4. En Render (o en `.env`): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (en Supabase, **Settings → API Keys**, la que empieza con `sb_publishable_`), `BOT_AUDIOS_EMAIL` y `BOT_AUDIOS_PASSWORD`. Sin alguna de las cuatro, el servicio arranca igual, avisa en el log y no guarda audios.
+4. En Northflank (o en `.env`): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (en Supabase, **Settings → API Keys**, la que empieza con `sb_publishable_`), `BOT_AUDIOS_EMAIL` y `BOT_AUDIOS_PASSWORD`. Sin alguna de las cuatro, el servicio arranca igual, avisa en el log y no guarda audios.
 5. Para probar: mandar un audio al bot. En la línea de tiempo del mensaje tiene que aparecer `audio_descargado`, y el archivo en Storage.
 
-Si la contraseña se filtra, alcanza con cambiarla en Supabase y en Render: lo más que permite es subir o escuchar audios de esa carpeta.
+Si la contraseña se filtra, alcanza con cambiarla en Supabase y en Northflank: lo más que permite es subir o escuchar audios de esa carpeta.
 
 ### Transcripción (RB-04)
 
-Con `ELEVENLABS_API_KEY` en el entorno (Render o `.env`, nunca en el código), cada audio se baja una vez, se guarda y se transcribe con ElevenLabs Scribe v3 (`micampo/bot/transcripcion_elevenlabs.py`, detrás de la interfaz `Transcriptor` de `micampo/bot/modelo.py`). Se le pasan como palabras clave los nombres de los campos, lotes y productos del establecimiento. La transcripción queda en `mensaje_bot.transcripcion`, el paso `transcripto` en la línea de tiempo (con el texto y el costo) y el mensaje sigue el mismo camino que un texto, también para responder "Sí" por audio. El costo de la transcripción se suma al del mensaje (`costo_usd`) y `version_modelos` lleva los dos modelos. Un audio que vuelve a la cola usa la transcripción guardada: no se paga dos veces. Sin la clave, el bot sigue contestando que todavía no escucha audios.
+Con `ELEVENLABS_API_KEY` en el entorno (Northflank o `.env`, nunca en el código), cada audio se baja una vez, se guarda y se transcribe con ElevenLabs Scribe v3 (`micampo/bot/transcripcion_elevenlabs.py`, detrás de la interfaz `Transcriptor` de `micampo/bot/modelo.py`). Se le pasan como palabras clave los nombres de los campos, lotes y productos del establecimiento. La transcripción queda en `mensaje_bot.transcripcion`, el paso `transcripto` en la línea de tiempo (con el texto y el costo) y el mensaje sigue el mismo camino que un texto, también para responder "Sí" por audio. El costo de la transcripción se suma al del mensaje (`costo_usd`) y `version_modelos` lleva los dos modelos. Un audio que vuelve a la cola usa la transcripción guardada: no se paga dos veces. Sin la clave, el bot sigue contestando que todavía no escucha audios.
 
 **Audios largos o pesados.** Un audio de más de 3 minutos (`DURACION_MAXIMA_AUDIO` en `micampo/bot/worker.py`) se guarda pero no se transcribe: el mensaje queda `rechazado` y el bot pide que se mande en partes (`textos.AUDIO_LARGO`). La duración se lee de los encabezados del .ogg, sin decodificarlo (`micampo/bot/duracion_audio.py`); si no se puede leer (otro formato), el audio sigue. Un archivo de más de 25 MB (`TAMANO_MAXIMO_AUDIO`, igual que la carpeta de audios) ni se baja entero.
 
@@ -138,7 +141,18 @@ docker run --rm -p 8000:8000 --env-file .env micampo-backend
 
 Con el Supabase local, en `DATABASE_URL` el host es `host.docker.internal` en lugar de `127.0.0.1`. La imagen corre un solo proceso a propósito: el worker del bot vive adentro, y dos procesos serían dos workers.
 
-### Desplegar en Render (piloto, RNF-21)
+### Desplegar en Northflank (RNF-08, RNF-21)
+
+El backend va en Northflank, región South America - East (São Paulo), al lado de la base: un servicio con una sola instancia siempre prendida. Se configura en su web, y cada cambio del backend que llega a `main` se arma y se publica solo. La puesta en marcha, el corte y la vuelta atrás: [docs/mudanza-san-pablo.md](../docs/mudanza-san-pablo.md). Hasta hacer el corte, atiende Render: donde esta guía dice Northflank, las claves van también ahí.
+
+- **Variables:** servicio → Environment. La lista completa está en `backend/variables-nube.txt`, sin valores; `tests/unit/test_despliegue.py` controla que pida lo mismo que `render.yaml` y `Config`.
+- **Una sola instancia:** el worker del bot vive adentro. Al publicar, la nueva y la anterior pueden convivir unos segundos; no se duplica nada, porque la base reparte cada mensaje a un solo worker (`app.tomar_mensaje`).
+- **`/salud` va como chequeo de disponibilidad (readiness), no de vida (liveness):** si la base no responde, el servicio deja de recibir pedidos hasta que vuelva, sin reiniciarse en vano.
+- **Apagar el bot sin apagar el panel:** `BOT_WORKER=0`. Los mensajes quedan en la cola.
+
+### Render (respaldo, RNF-21)
+
+Después del corte queda unos días como respaldo, con `BOT_WORKER` en `0`.
 
 El servicio está descripto en `render.yaml`, en la raíz del repo (plan free, despliega la rama `main` y usa `/salud` como chequeo). Para crearlo, una sola vez:
 
@@ -150,7 +164,7 @@ El servicio está descripto en `render.yaml`, en la raíz del repo (plan free, d
 
 Cada merge a `main` vuelve a desplegar solo. `render.yaml` tiene que declarar toda variable obligatoria de `Config`: `tests/unit/test_despliegue.py` lo controla.
 
-**Plan free:** el servicio se duerme tras unos 15 minutos sin pedidos y tarda alrededor de un minuto en despertar. El primer mensaje después de un rato puede tardar más en responderse: Meta reintenta el webhook y la cola no repite un mismo mensaje (RB-02), así que no se pierde ni se duplica. Mientras duerme, el worker tampoco corre (vencimientos de preguntas, mensajes trabados): se ponen al día al despertar. En producción va a Fly.io con el mismo Dockerfile.
+**Plan free:** el servicio se duerme tras unos 15 minutos sin pedidos y tarda alrededor de un minuto en despertar. El primer mensaje después de un rato puede tardar más en responderse: Meta reintenta el webhook y la cola no repite un mismo mensaje (RB-02), así que no se pierde ni se duplica. Mientras duerme, el worker tampoco corre (vencimientos de preguntas, mensajes trabados): se ponen al día al despertar.
 
 ## Métricas del bot
 
@@ -199,9 +213,9 @@ La persona crea su cuenta y su establecimiento en el panel (Entrar → Crear cue
 1. Aplicar la migración `20261218170000_crear_cuenta.sql`.
 2. En Supabase, **Authentication → Sign In / Providers**: apagar **Allow new users to sign up**. Si queda prendido, cualquiera puede crear una cuenta de acceso sin código (no vería datos de nadie, pero ocuparía el email). Esto no afecta a las cuentas que crea el backend.
 3. En Supabase, **Settings → API Keys**: crear una clave secreta nueva (`sb_secret_…`) solo para esto, por ejemplo `alta_cuentas`.
-4. En Render: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+` y código de país). Sin la clave el servicio arranca igual y no deja crear cuentas.
+4. En Northflank → Environment: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+` y código de país). Sin la clave el servicio arranca igual y no deja crear cuentas.
 
-**La clave secreta saltea todas las reglas de acceso.** Va solo en la variable de Render: nunca en el panel, en el repo, en un chat ni en los logs. La usa solo `micampo/cuentas_auth.py`, para crear la cuenta de acceso y para borrarla si el alta falla. Si se filtra, se borra en Supabase y se crea otra: las claves de los demás servicios no cambian.
+**La clave secreta saltea todas las reglas de acceso.** Va solo en las variables de Northflank: nunca en el panel, en el repo, en un chat ni en los logs. La usa solo `micampo/cuentas_auth.py`, para crear la cuenta de acceso y para borrarla si el alta falla. Si se filtra, se borra en Supabase y se crea otra: las claves de los demás servicios no cambian.
 
 **Dar de alta a una persona:**
 
@@ -279,7 +293,9 @@ Si la descarga falla, o la fuente trae una cotización de hace más de 10 días,
 
 **Respaldo en GitHub Actions:** `.github/workflows/tipo-cambio.yml` sigue programado con los mismos horarios. Si corre, no duplica nada; si falla, GitHub avisa por mail. Se puede correr a mano con "Run workflow". Necesita el secret `DATABASE_ADMIN_URL`, y el archivo tiene que estar en `main`, aunque el código que ejecuta es el de `development`.
 
-## Backend despierto en Render (piloto)
+## Backend despierto en Render (respaldo)
+
+Se saca al apagar Render ([docs/mudanza-san-pablo.md](../docs/mudanza-san-pablo.md), paso 7). Northflank no duerme.
 
 Render, en el plan free, apaga el servicio a los 15 minutos sin tráfico, y al despertar tarda unos 20 a 40 segundos (el panel demora en abrir y el bot en dar la primera respuesta). Para evitarlo, la base le pide `/salud` cada 10 minutos de 7 a 0 h de Argentina con **pg_cron**: el trabajo `mantener-despierto` (`*/10 0-2,10-23 * * *`, en UTC: de 7:00 a 23:50 de Argentina) llama a `app.despertar_backend('https://micampo-backend.onrender.com/salud')`, que hace el pedido con la misma extensión `http` del tipo de cambio. Se programa en la migración `20261215145143_mantener_despierto_backend.sql`, solo en la base donde está pg_cron.
 
@@ -296,11 +312,11 @@ select app.despertar_backend('https://micampo-backend.onrender.com/salud');   --
 select cron.schedule('mantener-despierto', '*/10 0-2,10-23 * * *',
                      $$select app.despertar_backend('https://otra-url/salud')$$);
 
--- Apagarlo (al pasar a Fly.io, que no duerme el servicio)
+-- Apagarlo (al pasar a Northflank, que no duerme el servicio)
 select cron.unschedule('mantener-despierto');
 ```
 
-Al pasar a Fly.io, además de sacar el trabajo en la nube, conviene una migración nueva con el mismo `cron.unschedule`, para que una base armada desde cero no lo vuelva a programar.
+Al pasar a Northflank, además de sacar el trabajo en la nube, conviene una migración nueva con el mismo `cron.unschedule`, para que una base armada desde cero no lo vuelva a programar.
 
 ## Respaldo diario
 
@@ -326,4 +342,4 @@ La migración crea el rol `micampo_app` sin login. En local, `supabase/seed.sql`
 alter role micampo_app login password '<contraseña>';
 ```
 
-Guardá la cadena de conexión en `.env` como `DATABASE_URL` (y en Render, en la variable del mismo nombre). Con el pooler de Supabase el usuario es `micampo_app.<id-del-proyecto>`.
+Guardá la cadena de conexión en `.env` como `DATABASE_URL` (y en Northflank, en la variable del mismo nombre). Con el pooler de Supabase el usuario es `micampo_app.<id-del-proyecto>`.

@@ -15,7 +15,8 @@ import { handlersHistorial } from "./historial";
 import { handlersValores } from "./valores";
 import { aLabor, handlersLabores } from "./labores";
 import { handlersProductos } from "./productos";
-import { handlersPuntosLluvia, mmPorDia } from "./puntosLluvia";
+import { aSilobolsa, handlersSilobolsas } from "./silobolsas";
+import { avisosGeneral, handlersPuntosLluvia, mmPorDia } from "./puntosLluvia";
 
 let estado: EstadoSim = estadoInicial();
 
@@ -95,10 +96,6 @@ function vigentes(): LluviaSim[] {
   return estado.lluvias.filter((l) => l.anulada_en === null);
 }
 
-function fmtMm(decimos: number): string {
-  return deDecimos(decimos).replace(/\.0$/, "").replace(".", ",");
-}
-
 export const handlers = [
   ...handlersCuenta(() => estado),
   ...handlersCampos(() => estado),
@@ -108,6 +105,7 @@ export const handlers = [
   ...handlersLabores(() => estado),
   ...handlersCombustible(() => estado),
   ...handlersDesmontes(() => estado),
+  ...handlersSilobolsas(() => estado),
   ...handlersCompras(() => estado),
   ...handlersGastos(() => estado),
   ...handlersHistorial(() => estado, aLluvia),
@@ -148,19 +146,19 @@ export const handlers = [
     const lista = vigentes()
       .filter((l) => l.fecha >= desde && l.fecha <= hasta)
       .sort((a, b) => (a.fecha === b.fecha ? b.creado_en.localeCompare(a.creado_en) : b.fecha.localeCompare(a.fecha)));
-    const dias = mmPorDia(lista);
+    const dias = mmPorDia(lista, estado.puntos);
     const cuerpo: ListaLluvias = {
       desde,
       hasta,
       total_mm: deDecimos(dias.reduce((s, d) => s + d.decimos, 0)),
-      dias: dias.map((d) => ({ fecha: d.fecha, mm: deDecimos(d.decimos) })),
+      dias: dias.map((d) => ({ fecha: d.fecha, mm: deDecimos(d.decimos), puntos: d.puntos })),
       lluvias: lista.map((l) => aLluvia(l, u)),
     };
     return HttpResponse.json(cuerpo);
   }),
 
-  // Cargas de un lote (docs/api-panel.md, "GET /api/lotes/{id}/historial"): labores y desmontes del lote y las lluvias
-  // del establecimiento, sin anuladas, de la más nueva a la más vieja; el mismo día, lluvia, labores y desmonte.
+  // Cargas de un lote (docs/api-panel.md, "GET /api/lotes/{id}/historial"): labores, desmontes y silobolsas del lote y las
+  // lluvias del establecimiento, sin anuladas, de la más nueva a la más vieja; el mismo día, en ese orden y la lluvia primero.
   http.get("*/api/lotes/:id/historial", ({ request, params }) => {
     const u = quien(request);
     if (u instanceof Response) return u;
@@ -179,7 +177,7 @@ export const handlers = [
       return invalido("Ese tipo de labor no existe.", "tipo_labor");
     }
     const enPeriodo = (f: string) => f >= desde && f <= hasta;
-    const orden = { lluvia: 0, labor: 1, desmonte: 2 } as const;
+    const orden = { lluvia: 0, labor: 1, desmonte: 2, silobolsa: 3 } as const;
     const cargas: (CargaDeLote & { creado_en: string })[] = [
       ...(tipoLabor ? [] : vigentes().filter((l) => enPeriodo(l.fecha)).map((l): CargaDeLote & { creado_en: string } => ({ tipo: "lluvia", fecha: l.fecha, creado_en: l.creado_en, lluvia: aLluvia(l, u) }))),
       ...estado.labores
@@ -187,6 +185,8 @@ export const handlers = [
         .map((l): CargaDeLote & { creado_en: string } => ({ tipo: "labor", fecha: l.fecha, creado_en: l.creado_en, labor: aLabor(estado, l, u) })),
       ...(tipoLabor ? [] : estado.desmontes.filter((d) => !d.anulada_en && d.lote_id === lote.id && enPeriodo(d.fecha))
         .map((d): CargaDeLote & { creado_en: string } => ({ tipo: "desmonte", fecha: d.fecha, creado_en: d.creado_en, desmonte: aDesmonte(estado, d, u) }))),
+      ...(tipoLabor ? [] : estado.silobolsas.filter((s) => !s.anulada_en && s.lote_id === lote.id && enPeriodo(s.fecha))
+        .map((s): CargaDeLote & { creado_en: string } => ({ tipo: "silobolsa", fecha: s.fecha, creado_en: s.creado_en, silobolsa: aSilobolsa(estado, s, u) }))),
     ].sort((a, b) => b.fecha.localeCompare(a.fecha) || orden[a.tipo] - orden[b.tipo] || b.creado_en.localeCompare(a.creado_en));
     const campo = estado.campos.find((c) => c.id === lote.campo_id)!;
     const cuerpo: HistorialLote = {
@@ -203,8 +203,7 @@ export const handlers = [
     const v = validarLluvia(await leerCuerpo(request));
     if (v instanceof Response) return v;
     const ya = vigentes().filter((l) => l.fecha === v.fecha);
-    const avisos = ya.length ? [`Ojo: ese día ya hay ${fmtMm(ya.reduce((s, l) => s + l.decimos, 0))} mm cargados.`] : [];
-    return HttpResponse.json({ fecha: v.fecha, mm: deDecimos(v.decimos), avisos });
+    return HttpResponse.json({ fecha: v.fecha, mm: deDecimos(v.decimos), avisos: avisosGeneral(ya, estado.puntos) });
   }),
 
   http.post("*/api/lluvias", async ({ request }) => {

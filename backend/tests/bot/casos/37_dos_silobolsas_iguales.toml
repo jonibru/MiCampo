@@ -1,0 +1,15 @@
+nombre = "Dos silobolsas iguales son dos cargas"
+origen = "Pedido del 23/12/2026 (silobolsas, decisión D2)"
+causa = "alcance"
+
+[[turnos]]
+persona = "Ayer hicimos dos silobolsas de 120 toneladas de soja cada una en el lote frente"
+contiene = ["1. Silobolsa 1: 120 t de soja", "2. Silobolsa 2: 120 t de soja", "2/12/2026"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 2"]
+
+[resultado]
+cargadas = { silobolsa = 2 }
+productos_creados = []

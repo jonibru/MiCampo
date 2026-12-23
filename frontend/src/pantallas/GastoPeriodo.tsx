@@ -6,7 +6,7 @@ import { useGastoPeriodo } from "../api/gastos";
 import type { GastoPeriodo as Periodo } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
-import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto } from "../ui/gasto";
+import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, hoy } from "../util/fechas";
 import { formatearImporte, formatearSinCeros, sumarTextos } from "../util/numeros";
@@ -79,14 +79,14 @@ function Resultado({ g, hoyAr }: { g: Periodo; hoyAr: string }) {
       </p>
       {vacio ? <p className="vacio" style={{ paddingBottom: 0 }}>No hay gastos en ese período.</p> : (
         <>
-          <CostoGrande porHa={g.total_ha_usd} total={g.total_usd} />
-          <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(g.ha)} ha limpias actuales.</p>
+          <CostoGrande porHa={g.total_ha_usd} total={g.total_usd} incompletas={g.incompletas} />
+          {!sinCostoTodavia(g.total_usd, g.incompletas) && <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(g.ha)} ha limpias actuales.</p>}
           <AvisoIncompletas cantidad={g.incompletas} />
-          <dl className="datos">
+          {!sinCostoTodavia(g.total_usd, g.incompletas) && <dl className="datos">
             <dt>Servicios</dt><dd>{formatearImporte(g.servicios_usd, "USD")}</dd>
             <dt>Insumos</dt><dd>{formatearImporte(g.insumos_usd, "USD")}</dd>
             {sinLote && Number(g.desmontes_usd) > 0 && <><dt>Desmontes</dt><dd>{formatearImporte(g.desmontes_usd, "USD")}</dd></>}
-          </dl>
+          </dl>}
           <GastoPorTipo lista={g.por_labor} />
           <PendientesDeCosto pendientes={g.pendientes} />
           {!sinLote && g.desmontes.length > 0 && (

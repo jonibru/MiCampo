@@ -9,11 +9,13 @@ import { Icono, type NombreIcono } from "../ui/iconos";
  */
 const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono; soloConCostos?: boolean }[] = [
   { a: "/productos", titulo: "Productos y stock", detalle: "Cuánto queda y precio de referencia", icono: "producto" },
-  { a: "/compras", titulo: "Compras de insumos", detalle: "Lo que compraste y cargar una compra", icono: "compra" },
+  { a: "/compras", titulo: "Compras", detalle: "Insumos y gasoil que compraste", icono: "compra" },
+  { a: "/gasoil", titulo: "Gasoil", detalle: "Cuánto tenés y el historial", icono: "gasoil" },
+  { a: "/silobolsas", titulo: "Silobolsas", detalle: "Qué grano hay en cada una y dónde está", icono: "silobolsa" },
   { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios por ha", icono: "precio" },
   { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "dolar", soloConCostos: true },
   { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
-  { a: "/puntos-lluvia", titulo: "Puntos de lluvia", detalle: "Los lugares donde medís", icono: "lluvia" },
+  { a: "/puntos-lluvia", titulo: "Zonas de lluvia", detalle: "Los lugares donde medís", icono: "lluvia" },
 ];
 
 export function Mas() {
@@ -22,7 +24,7 @@ export function Mas() {
   return (
     <>
       <Encabezado titulo="Más" />
-      <ul className="menu">
+      <ul className="menu menu--tablero">
         {/* Los gastos son costos: solo los ve quien tiene los costos habilitados (RB-18). */}
         {OPCIONES.filter((o) => !o.soloConCostos || (!!yo.data && puedeVerCostos(yo.data))).map((o) => (
           <li key={o.a}>

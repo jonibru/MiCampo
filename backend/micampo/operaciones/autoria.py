@@ -2,7 +2,7 @@
 
 Pedido del 15/12/2026: el bot responde quién cargó una carga, cuándo y desde dónde (WhatsApp o panel). Como en el
 panel, solo lo ve el dueño (RF-38); el encargado recibe SinPermiso. Se arma con las mismas operaciones que listan
-cada carga en el panel (labores, lluvias, gasoil, desmontes y compras), sin anuladas y sin importes.
+cada carga en el panel (labores, lluvias, gasoil, desmontes, compras y silobolsas), sin anuladas y sin importes.
 """
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -16,6 +16,7 @@ from micampo.operaciones.desmontes import listar_desmontes
 from micampo.operaciones.historial import SOLO_DUENO, TIPOS, tipos_de_labor
 from micampo.operaciones.labores import listar_labores
 from micampo.operaciones.lluvias import listar_lluvias
+from micampo.operaciones.silobolsas import con_rotulo, listar_silobolsas
 
 
 @dataclass(frozen=True)
@@ -32,12 +33,15 @@ class Autoria:
     creado_en: datetime
 
 
+_GASOIL = {"compra": "Compra de gasoil", "entrega": "Gasoil que trajeron", "compra_entregada": "Compra de gasoil"}
+
+
 def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str | None = None,
                 lote_ids: list[UUID] | None = None, tipo_labor: str | None = None,
                 producto: str | None = None) -> list[Autoria]:
     """Las cargas vigentes entre dos fechas que coinciden, de la más nueva a la más vieja, con quién las cargó.
-    `lote_ids` filtra labores y desmontes (las lluvias, el gasoil y las compras son del establecimiento y no
-    entran si se pide un lote). `producto` filtra compras y labores por el nombre de un producto usado."""
+    `lote_ids` filtra labores, desmontes y silobolsas (las lluvias, el gasoil y las compras son del establecimiento
+    y no entran si se pide un lote). `producto` filtra compras y labores por el nombre de un producto usado."""
     if not conn.execute("select app.es_dueno()").fetchone()[0]:
         raise SinPermiso(SOLO_DUENO)
     codigos = tipos_de_labor(conn, tipo_labor) if tipo_labor else None
@@ -59,13 +63,18 @@ def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str
             if lotes is None or d.lote_id in lotes:
                 salida.append(Autoria("desmonte", d.id, d.fecha, "Desmonte", d.lote_id, d.lote_nombre,
                                       d.campo_nombre, d.creado_por_nombre, d.origen, d.creado_en))
+    if "silobolsa" in tipos and not buscado:
+        salida += [Autoria("silobolsa", s.id, s.fecha, f"{con_rotulo(s.nombre)} ({(s.kg / 1000).normalize():f} t de {s.cultivo.lower()})",
+                           s.lote_id, s.lote, s.campo, s.creado_por_nombre, s.origen, s.creado_en)
+                   for s in listar_silobolsas(conn)
+                   if desde <= s.fecha <= hasta and (lotes is None or s.lote_id in lotes)]
     if lotes is None and not buscado:
         if "lluvia" in tipos:
             salida += [Autoria("lluvia", x.id, x.fecha, f"Lluvia de {x.mm.normalize():f} mm" + (f" en {x.punto}" if x.punto else ""), None, None, None,
                                x.creado_por_nombre, x.origen, x.creado_en) for x in listar_lluvias(conn, desde, hasta)]
         if "gasoil" in tipos:
-            salida += [Autoria("gasoil", x.id, x.fecha, f"Gasoil, {x.litros.normalize():f} litros", None, None, None,
-                               x.creado_por_nombre, x.origen, x.creado_en)
+            salida += [Autoria("gasoil", x.id, x.fecha, f"{_GASOIL[x.tipo]}, {x.litros.normalize():f} litros", None, None,
+                               None, x.creado_por_nombre, x.origen, x.creado_en)
                        for x in listar_combustible(conn, desde, hasta)]
     if "compra" in tipos and lotes is None:
         salida += _compras(conn, desde, hasta, buscado)

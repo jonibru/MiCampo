@@ -332,9 +332,7 @@ Para cambiar el texto: `frontend/src/terminos.ts`, y la versión ahí y en `back
 
 ### Texto nuevo para el Google Doc
 
-#### RF-45 (Combustible), reemplaza al actual
-
-> Cargar gasoil como nota informativa: fecha y litros, con el precio opcional, por litro o total, en pesos por defecto o en dólares (RN-01, RN-16). No es stock ni costo. Lo cargan el dueño y el encargado; el encargado sin costos habilitados ve la carga sin importes (RB-18). Se ve en el historial.
+RF-45: el texto nuevo está en "23/12 · Gasoil comprado y gasoil que trajeron", que lo amplía.
 
 #### RN-15 (Costos del establecimiento)
 
@@ -346,7 +344,7 @@ También hay que sacar el combustible de los costos del establecimiento en el gl
 
 > Pasan de Piloto 1 a "más adelante".
 
-RF-43: "+ Cargar" ofrece labor, lluvia, gasoil y compra.
+RF-43: "+ Cargar" ofrece labor, lluvia, gasoil que trajeron y compra (de insumos o de gasoil).
 
 #### Registro de decisiones, filas nuevas
 
@@ -363,21 +361,95 @@ RF-43: "+ Cargar" ofrece labor, lluvia, gasoil y compra.
 | 21 Dic 2026 | El bot ya no muestra el total de litros, kilos o bolsas usados en una labor (RN-13) | Mensajes más cortos y fáciles de leer |
 |---|---|---|
 
-## 22/12 · Puntos de lluvia (RF-35)
+## 22/12 y 23/12 · Puntos de lluvia (RF-35)
 
 **Antes:** la lluvia era una sola para todo el establecimiento y lo cargado el mismo día se sumaba.
 
-**Nuevo:** cada establecimiento tiene sus puntos de lluvia (casa, Rivas, estancia) y cada medición puede llevar uno. Los mm de un día son el promedio de los puntos medidos ese día, y los del mes, la suma de esos promedios.
+**Nuevo:** cada establecimiento tiene sus puntos de lluvia (casa, Rivas, estancia) y la lluvia se carga **general** o **por puntos**. Los mm de un día son el promedio de los puntos, y los del mes, la suma de esos promedios.
 
-- Un punto sin dato ese día no cuenta como cero. Si no llovió ahí, se carga un 0.
+- Al cargar por puntos, el que queda sin cargar cuenta como 0.
 - Dos lluvias del mismo punto en el día se suman antes de promediar.
-- La lluvia sin punto es "general" y cuenta como un punto más. Las cargadas antes quedan así, con los mismos totales.
+- La lluvia general cuenta en todos los puntos. Si un día hay general y por puntos, se suman. Las cargadas antes de los puntos son generales, con los mismos totales.
+- En cada día cuentan los puntos en uso al cargarlo: agregar o archivar uno después no cambia los días ya cargados.
 - Los puntos los crean el dueño y el encargado, en el panel o por el bot con el mismo Sí de la carga. Los renombra y archiva solo el dueño. No se borran.
 
 RF-35:
 
-> Registrar lluvias (fecha y mm), en general o por punto de lluvia; los mm de un día son el promedio de los puntos medidos. Solo como registro; se consultan en el panel y por el bot.
+> Registrar lluvias (fecha y mm), en general o por punto de lluvia; los mm de un día son el promedio de los puntos (el que queda sin cargar cuenta como 0) y la general cuenta en todos. Solo como registro; se consultan en el panel y por el bot.
 
 Modelo de datos:
 
-> `punto_lluvia`: nombre, archivado. `lluvia` suma `punto_id` (nulo: general).
+> `punto_lluvia`: nombre, archivado, archivado_en. `lluvia` suma `punto_id` (nulo: general).
+
+---
+
+## 23/12 · El backend va en Northflank, no en Fly.io
+
+**Modifica "Hosting del backend y portabilidad" (Parte 2, sección 1), RNF-08 y RNF-21, y la tabla de costos:** donde dice Fly.io, va Northflank, región São Paulo: unos US$ 5,40 por mes con 0,2 vCPU y 512 MB, siempre encendido. Render queda unos días como respaldo.
+
+| 23 Dic 2026 | El backend de producción va en Northflank (São Paulo) y no en Fly.io. Reemplaza la decisión del 1/12 | Fly.io dejó de aceptar servidores nuevos en São Paulo y no le quedan regiones en Sudamérica. El contenedor es portable: no cambió el código |
+|---|---|---|
+
+---
+
+## 23/12 · Gasoil comprado y gasoil que trajeron
+
+**Amplía lo del 21/12:** el gasoil sigue sin sumar a los costos ni ser stock.
+
+**Nuevo:** cada carga dice si el gasoil se compró, si lo trajeron o si fueron las dos cosas a la vez. Con eso se sabe cuánto hay **a favor**: lo comprado que falta que traigan.
+
+- Si trajeron más de lo que figura comprado, se guarda igual y se avisa (como en RN-32).
+- El precio va solo en la compra y sigue siendo opcional. Se puede anotar el proveedor; el saldo es uno solo, no por proveedor.
+- **Bot:** "compré" es compra; "trajeron", "retiré", "llegó" o "descargaron" es entrega. Si no queda claro, pregunta.
+- **Panel:** la compra se carga en "Compra", eligiendo Insumos o Gasoil. Lo que trajeron se carga desde "+ Cargar". En Más, "Gasoil" muestra un camión lleno hasta lo que queda a favor y el historial, que se va descontando.
+- **Lo ya cargado** cuenta como comprado y traído, así que no cambia el saldo. Excepción pedida por el dueño: en La Victoria, la carga de 60.000 litros es una compra y la de 15.000 es lo que trajeron (45.000 a favor).
+
+### Texto nuevo para el Google Doc
+
+#### RF-45 (Combustible), reemplaza al actual
+
+> Cargar el gasoil comprado y el que traen o se retira, cada uno con fecha y litros, y ver cuánto queda a favor (comprado y todavía sin traer) con su historial. Es una nota: no es costo ni dice cuánto hay en el tanque, que sigue afuera del alcance. La compra puede llevar proveedor y precio, por litro o total, en pesos por defecto o en dólares (RN-01, RN-16). Si traen más de lo comprado, se avisa y se guarda (RN-32). Lo cargan el dueño y el encargado; el encargado sin costos habilitados ve los litros sin importes (RB-18).
+
+#### Modelo de datos
+
+> `combustible`: tipo (compra, entrega o compra_entregada), fecha, litros, proveedor, precio por litro o total, moneda y tipo de cambio, total en US$. Solo gasoil. El saldo a favor se calcula sumando las cargas, no es una columna. No es costo ni stock del tanque (RF-45).
+
+#### Registro de decisiones, fila nueva
+
+| 23 Dic 2026 | El gasoil se carga como comprado o como traído, y se ve cuánto queda a favor (RF-45). El panel lo muestra con un camión; la compra se carga junto con la de insumos | Se compra una cantidad grande y la van trayendo de a poco: hacía falta saber cuánto falta que traigan |
+|---|---|---|
+
+---
+
+## 23/12 · Silobolsas (RN-33, RF-31, RF-38, RF-43)
+
+**Antes:** el stock de granos tenía un solo bolsón por grano, sin importar lote ni variedad, y todo lo de granos era del piloto 2.
+
+**Nuevo:** cada silobolsa se carga y se sigue por separado, en el panel y por el bot. Ya se puede cargar, ver, consultar y anular. Sacar kilos, entregas, precios y plata en granos van después.
+
+- Datos: nombre, fecha, grano, toneladas y dónde está (un lote o la casa). Opcionales: variedad, humedad y el lote del que salió el grano.
+- El nombre no se repite entre las vigentes. Si no se dice, el sistema propone "Silobolsa N" con el primer número libre.
+- Lote de origen: si la bolsa está en un lote, se propone ese. Si el grano es de varios lotes, queda sin anotar.
+- Más de 500 toneladas en una sola bolsa se rechaza: el bot pregunta si eran kilos.
+- La cargan el dueño y el encargado. El encargado anula solo las suyas.
+- No tiene costo ni precio todavía, así que no cambia ningún gasto ni margen.
+
+RN-33, primera oración:
+
+> El stock de granos está en silobolsas (cada una con su grano, sus kilos y su lugar: un lote o la casa) o en un acopio, sin vender o vendido.
+
+RF-31 suma:
+
+> Ver las silobolsas con el total por grano (desde el 23/12/2026).
+
+RF-38: el historial suma las silobolsas. RF-43: "+ Cargar" suma silobolsa, y Más suma Silobolsas.
+
+Modelo de datos:
+
+> `silobolsa`: nombre, fecha, cultivo, variedad, humedad, lote (nulo: la casa), lote de origen (opcional). Los kilos no están en la tabla: van en `movimiento_grano`, que suma `silobolsa_id` y el tipo "silobolsa" (entra al bolsón).
+
+#### Registro de decisiones, filas nuevas
+
+| 23 Dic 2026 | Cada silobolsa se sigue por separado, en lugar de un solo bolsón por grano (RN-33) | Es como se manejan en el campo: hay que saber qué hay en cada una y dónde está |
+|---|---|---|
+| 23 Dic 2026 | La silobolsa guarda el lote de origen, opcional (RN-33) | Hace falta para calcular después el costo por kilo de lo guardado |

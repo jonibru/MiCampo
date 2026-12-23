@@ -71,7 +71,7 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 }
 
 /**
- * Encabezado de una pantalla sobre el fondo verde. Con `volver`, un enlace arriba para regresar (por ejemplo, a
+ * Encabezado de una pantalla, en la franja verde. Con `volver`, un enlace arriba para regresar (por ejemplo, a
  * Más). El contenido va después, en una o varias `.hoja` blancas.
  */
 export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: ReactNode; saludo?: string; detalle?: string; volver?: Origen }) {
@@ -157,7 +157,8 @@ export function useUnaVez(): (accion: () => Promise<void>) => Promise<void> {
 export function useIrAlError(errores: object) {
   useEffect(() => {
     if (Object.keys(errores).length === 0) return;
-    const primero = document.querySelector<HTMLElement>('.aviso--error, [aria-invalid="true"], .campo__error');
+    // Sin los de un formulario escondido (Cargar compra tiene dos).
+    const primero = [...document.querySelectorAll<HTMLElement>('.aviso--error, [aria-invalid="true"], .campo__error')].find((x) => !x.closest("[hidden]"));
     if (!primero) return;
     primero.scrollIntoView?.({ block: "center", behavior: "smooth" });
     if (primero.matches("input, select, textarea")) primero.focus({ preventScroll: true });

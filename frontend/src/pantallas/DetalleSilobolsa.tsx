@@ -1,0 +1,82 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ErrorApi } from "../api/cliente";
+import { falloSinDatos } from "../api/consultas";
+import { useAnularSilobolsa, useSilobolsa } from "../api/silobolsas";
+import type { Silobolsa } from "../api/tipos";
+import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
+import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsas";
+import { useVolver } from "../ui/volver";
+import { fechaLarga, momento } from "../util/fechas";
+import { formatearSinCeros } from "../util/numeros";
+import { silobolsaAnulada } from "./Historial";
+
+// Detalle de una silobolsa y su anulación (RN-33, RN-09). No se edita: se anula y se vuelve a cargar.
+
+export function DetalleSilobolsa() {
+  const { id = "" } = useParams();
+  const consulta = useSilobolsa(id);
+  const volver = useVolver({ a: "/silobolsas", texto: "Silobolsas" });
+  const donde = useDonde();
+  const nombreDeLote = useNombreDeLote();
+  const anulacion = useAnularSilobolsa();
+  const [pidiendo, setPidiendo] = useState<Silobolsa | null>(null);
+  // Después de anularla el backend ya no la da: se sigue mostrando lo que se vio, marcado como anulada.
+  const [anulada, setAnulada] = useState<Silobolsa | null>(null);
+  const noExiste = consulta.error instanceof ErrorApi && consulta.error.estado === 404;
+  const s = anulada ?? pidiendo ?? (noExiste ? null : consulta.data ?? null);
+
+  if (!s) {
+    return (
+      <>
+        <Encabezado titulo="Silobolsa" volver={volver} />
+        {consulta.isPending ? <Cargando /> : !noExiste && falloSinDatos(consulta) ? (
+          <Aviso tipo="error">
+            {consulta.error.message}{" "}
+            <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
+          </Aviso>
+        ) : (
+          <section className="hoja">
+            <p style={{ marginTop: 0 }}>No encontramos esa silobolsa. Puede estar anulada.</p>
+            <Link className="boton" to="/silobolsas" style={{ display: "inline-flex", alignItems: "center" }}>Ver las silobolsas</Link>
+          </section>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Encabezado titulo={s.nombre} detalle={`${s.cultivo.nombre} · ${donde(s)}`} volver={volver} />
+      {anulada && <AvisoAnulada texto={silobolsaAnulada(anulada)} />}
+      <section className="hoja" aria-label="Datos de la silobolsa">
+        <dl className="datos">
+          <dt>Cantidad</dt><dd className="total">{toneladas(s.toneladas)}</dd>
+          <dt>Dónde está</dt><dd>{s.lote ? `${s.lote.campo} · ${s.lote.nombre}` : "En la casa"}</dd>
+          <dt>Grano</dt><dd>{s.cultivo.nombre}</dd>
+          {s.variedad && <><dt>Variedad</dt><dd>{s.variedad}</dd></>}
+          {s.humedad && <><dt>Humedad</dt><dd>{formatearSinCeros(s.humedad)}%</dd></>}
+          {s.lote_origen && <><dt>Salió del</dt><dd>{nombreDeLote(s.lote_origen)}</dd></>}
+          <dt>Fecha</dt><dd>{fechaLarga(s.fecha)}</dd>
+        </dl>
+      </section>
+      <section className="hoja" aria-label="Quién la cargó">
+        <dl className="datos">
+          <dt>Cargó</dt><dd>{s.creado_por.nombre ?? "Otra persona"}</dd>
+          <dt>Cuándo</dt><dd>{momento(s.creado_en)}</dd>
+          <dt>Desde</dt><dd>{s.origen === "bot" ? "WhatsApp" : "El panel"}</dd>
+        </dl>
+      </section>
+      {s.puede_anular && !anulada && (
+        <button type="button" className="boton boton--peligro" style={{ width: "100%" }} onClick={() => setPidiendo(s)}>
+          Anular silobolsa
+        </button>
+      )}
+      {pidiendo && (
+        <DialogoAnularCarga titulo={`¿Anular ${conRotulo(s.nombre)}?`} id={s.id} anulacion={anulacion}
+          alCerrar={() => setPidiendo(null)} alAnular={() => setAnulada(s)} />
+      )}
+    </>
+  );
+}

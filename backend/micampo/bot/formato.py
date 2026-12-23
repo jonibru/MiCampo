@@ -12,17 +12,19 @@ avisos y la pregunta. Varias cargas juntas ya vienen separadas entre sí, y cada
 import re
 
 # Rótulos al principio de un renglón que van en negrita.
-_ROTULOS = ("Labor", "Lluvia", "Compra", "Gasoil", "Desmonte", "Ciclo", "Costo", "Contratada", "Temporales",
-            "Qué se hizo", "Notas", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
+_GASOIL = ("Gasoil", "Compra de gasoil", "Gasoil que trajeron", "Gasoil comprado y traído")
+_ROTULOS = ("Labor", "Lluvia", "Compra", *_GASOIL, "Desmonte", "Ciclo", "Costo", "Contratada", "Temporales",
+            "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
             "Por ha")
-_ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"):(?=\s|$)")
+# La silobolsa va con su nombre: «Silobolsa 3: 120 t de girasol…».
+_ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silobolsa(?: [^:\n(]{1,70})?):(?=\s|$)")
 
 # El emoji de una carga, por el rótulo con que empieza la confirmación.
-_CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", "Gasoil": "⛽", "Desmonte": "🌳"}
+_CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳", "Silobolsa": "🌾"}
 
 # El de una labor, según cuál es (en este orden); las demás, el tractor.
 _LABORES = (("siembra", "🌱"), ("pulverización", "💦"), ("fertilización", "🌿"))
-_HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvia|compra|gasoil)\b")
+_HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvia|compra|gasoil|silobolsa)\b")
 
 # Los emojis de más, por renglón: los rótulos de plata y los del detalle por labor.
 MAX_EXTRAS = 2
@@ -33,7 +35,7 @@ _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 
 # El emoji de una consulta, por una palabra de su primer renglón (en este orden).
 _TEMAS = (("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
-          ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("cargas", "👤"), ("lotes", "📋"),
+          ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("silobolsa", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
           ("en el ", "📋"), ("en la ", "📋"), ("últimas", "📋"))
 
 _EMOJIS = ("✅", "⚠️", *_CARGAS.values(), *(e for _, e in _TEMAS), *(e for _, e in _LABORES), "👉")
@@ -41,10 +43,15 @@ _SALUDO = re.compile(r"^Hola [^\n]{1,60} 👋\n\n")      # el primer mensaje del
 _HASTA_DOS_PUNTOS = re.compile(r"^(.+?):(?=\s|$)")
 
 
+def _carga(rotulo: str) -> str:
+    """El rótulo sin el nombre de la bolsa: «Silobolsa 3» es una silobolsa."""
+    return "Silobolsa" if rotulo.startswith("Silobolsa ") else rotulo
+
+
 def _de_la_carga(rotulo: str, linea: str) -> str | None:
     """El emoji de una carga; en una labor, el de su tipo («Labor: Siembra de Soja en…»), sin mirar el nombre del lote."""
     if rotulo != "Labor":
-        return _CARGAS.get(rotulo)
+        return _CARGAS.get(_carga(rotulo))
     que = linea.split(":", 1)[-1].split(" en ")[0].lower()
     return next((e for palabra, e in _LABORES if palabra in que), _CARGAS["Labor"])
 
@@ -74,7 +81,7 @@ def _va_separada(antes: str, linea: str, *, segunda: bool, ultima: bool) -> bool
         return False
     rotulo = _ROTULO.match(antes)
     return (bool(_ITEM.match(antes)) != bool(_ITEM.match(linea))                        # antes y después de una lista
-            or (segunda and (antes.startswith("✏️") or bool(rotulo and rotulo.group(1) in _CARGAS)))      # el título
+            or (segunda and (antes.startswith("✏️") or bool(rotulo and _carga(rotulo.group(1)) in _CARGAS)))      # el título
             or (rotulo is not None and not _ROTULO.match(linea))                        # del ciclo y el costo a los avisos
             or (linea.startswith("Ojo:") and not antes.startswith("Ojo:"))
             or linea.startswith("Notas:")                                               # van aparte, al final

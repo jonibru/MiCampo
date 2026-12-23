@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { CategoriaProducto, CostoReal, Cultivo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia } from "../tipos";
+import type { CategoriaProducto, CostoReal, Cultivo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, TipoCombustible } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -39,6 +39,8 @@ export interface LluviaSim {
 /** Una carga de gasoil (RF-45): ni costo ni stock. Sin precio, los importes van nulos. Importes en centavos y décimas de milésima, como texto. */
 export interface CombustibleSim {
   id: string;
+  tipo: TipoCombustible;
+  proveedor: string | null;
   fecha: string;
   litros: string;
   moneda: Moneda;
@@ -89,6 +91,25 @@ export interface DesmonteSim {
   ha: string;
   costo: { importe: string; por: "ha" | "total"; moneda: Moneda; tipo_cambio: string | null };
   costo_usd: string;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
+/** Una silobolsa (RN-33). Las toneladas van sin ceros de más; `lote_id` null es la casa. */
+export interface SilobolsaSim {
+  id: string;
+  nombre: string;
+  fecha: string;
+  lote_id: string | null;
+  cultivo_id: string;
+  toneladas: string;
+  variedad: string | null;
+  humedad: string | null; // 1 decimal
+  lote_origen_id: string | null;
   origen: Origen;
   creado_por: string;
   creado_en: string;
@@ -228,6 +249,7 @@ export interface EstadoSim {
   puntos: PuntoLluvia[];
   combustible: CombustibleSim[];
   desmontes: DesmonteSim[];
+  silobolsas: SilobolsaSim[];
   compras: CompraSim[];
   campos: CampoSim[];
   lotes: LoteSim[];
@@ -274,6 +296,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     puntos: [],
     combustible: [],
     desmontes: [],
+    silobolsas: [],
     compras: [],
     campos: [
       { id: "ca-1", nombre: "La Loma", archivado: false },

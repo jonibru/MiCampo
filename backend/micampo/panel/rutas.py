@@ -21,11 +21,11 @@ from micampo.fechas import ZONA, fecha_local
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones.comun import sin_importes, ve_costos
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, avisos_mediciones,
-                                         cargar_lluvia, cargar_mediciones, listar_lluvias, obtener_lluvia, promedio,
+                                         cargar_lluvia, cargar_mediciones, dia_de_lluvia, listar_lluvias, obtener_lluvia,
                                          resumen_lluvia, validar_lluvia, validar_mediciones)
 from micampo.panel import idempotencia
 from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_historial,
-                           rutas_labores, rutas_puntos_lluvia)
+                           rutas_labores, rutas_puntos_lluvia, rutas_silobolsas)
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, referencia as _referencia, uuid_de as _uuid
 from micampo.panel.limites import LimitePedidos
@@ -161,7 +161,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
                 "desde": d.isoformat(),
                 "hasta": h.isoformat(),
                 "total_mm": str(resumen.total_mm + Decimal("0.0")),
-                "dias": [{"fecha": f.isoformat(), "mm": str(mm)} for f, mm in resumen.dias],
+                "dias": [{"fecha": f.isoformat(), "mm": str(mm), "puntos": resumen.puntos[f]} for f, mm in resumen.dias],
                 "lluvias": [_lluvia(l) for l in lista],
             }
 
@@ -185,9 +185,10 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
         def operacion(conn, cuerpo):
             fecha, mediciones = _datos_mediciones(cuerpo)
             revisadas = validar_mediciones(conn, fecha, mediciones, hoy())
+            dia = dia_de_lluvia(conn, fecha).con((str(p.id) if p else None, p and p.nombre, mm) for p, mm in revisadas)
             return {"fecha": fecha.isoformat(),
                     "mediciones": [{"punto_id": str(p.id) if p else None, "mm": str(mm)} for p, mm in revisadas],
-                    "promedio_mm": str(promedio((p.id if p else None, mm) for p, mm in revisadas)),
+                    "promedio_mm": str(dia.mm), "puntos": len(dia.contados),
                     "avisos": avisos_mediciones(conn, fecha, [p.id if p else None for p, _ in revisadas])}
         return await con_cuerpo(request, operacion)
 
@@ -196,7 +197,8 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
         def operacion(conn, cuerpo):
             fecha, mediciones = _datos_mediciones(cuerpo)
             lluvias = [obtener_lluvia(conn, i) for i in cargar_mediciones(conn, fecha, mediciones, hoy())]
-            return {"fecha": fecha.isoformat(), "promedio_mm": str(promedio((l.punto_id, l.mm) for l in lluvias)),
+            dia = dia_de_lluvia(conn, fecha)
+            return {"fecha": fecha.isoformat(), "promedio_mm": str(dia.mm), "puntos": len(dia.contados),
                     "lluvias": [_lluvia(l) for l in lluvias]}
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
@@ -213,6 +215,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     rutas_labores.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_puntos_lluvia.instalar(rutas, sesion, con_cuerpo)
     rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
+    rutas_silobolsas.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_compras.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_desmontes.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_historial.instalar(rutas, sesion, hoy, _lluvia)

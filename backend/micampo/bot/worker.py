@@ -33,12 +33,13 @@
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra", "datos": {...},
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
      "espera": "confirmacion" | "dato" | "correccion",
      "campo": "mm",                         el dato preguntado, si espera == "dato"
+     "opciones": [["compra", "Los compré"], ...],   los botones de esa pregunta, si tiene
      "preguntado_en": "...",                hora de la última pregunta (vencimiento de 30 minutos, RB-22)
      "preguntado_en_base": "...",           la misma, con el reloj de la base (para saber qué llegó después)
      "omitidas": ["compra"],                cargas del mensaje que el bot todavía no hace
@@ -72,6 +73,7 @@ from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor, es_cosecha, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
+from micampo.bot.cargas.silobolsa import Silobolsa
 from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
 from micampo.bot.modelo import ModeloLenguaje, Transcriptor, Uso
@@ -83,7 +85,7 @@ from micampo.operaciones import ErrorValidacion, SinPermiso
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
-EN_VARIOS = ("labor", "lluvia")     # una carga dicha para varios lotes o puntos de lluvia, que se separa
+EN_VARIOS = ("labor", "lluvia", "silobolsa")     # una carga dicha para varios lotes, puntos de lluvia o bolsas, que se separa
 PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
@@ -93,6 +95,9 @@ LIMITE_DIARIO = 150     # mensajes por persona por día de Argentina (RB-12)
 # Un audio más largo no se transcribe: se guarda (RB-03) y se pide en partes (decisión del equipo, 14/12/2026).
 # Si se cambia, cambiar también textos.AUDIO_LARGO.
 DURACION_MAXIMA_AUDIO = 180     # segundos
+# Mensajes que se atienden a la vez, de personas distintas (22/12/2026). Los de una misma persona van de a uno: lo
+# cuida la base (app.tomar_mensaje). Cada hilo usa una conexión: si se sube, subir también el máximo de db.crear_pool.
+HILOS = 4
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
@@ -113,7 +118,7 @@ _PREFIJO_ORIGINAL = re.compile(r"^\W*(?:en\s+)?(?:la|carga)\s+(?:carga\s+)?(?:n[
 _SACAR = {"no", "no va", "no la cargues", "no la quiero", "no se carga", "afuera", "sacala", "cancelala", "esa no",
           "borrala", "quitala", "no la cargues nada", "no esa no"}
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
-                               "compra": Compra()}
+                               "compra": Compra(), "silobolsa": Silobolsa()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
 
@@ -138,7 +143,8 @@ class Contexto:
 def _resumen(d: dict) -> str:
     """"Lluvia: 23 mm el miércoles 2/12/2026" de la carga a deshacer."""
     tipo = TIPOS[d["tipo"]]
-    return f"{tipo.titulo.capitalize()}: {tipo.resumen(d['datos'])}"
+    titulo, resumen = tipo.titulo.capitalize(), tipo.resumen(d["datos"])
+    return resumen if resumen.startswith(titulo) else f"{titulo}: {resumen}"     # sin repetir «Silobolsa: Silobolsa 3…»
 
 
 class Worker:
@@ -166,12 +172,15 @@ class Worker:
         with transaccion(self.pool) as conn:
             return conn.execute("select app.limpiar_claves_idempotencia()").fetchone()[0]
 
-    def procesar_siguiente(self) -> bool:
-        """Procesa un mensaje de la cola. Devuelve False si no había ninguno."""
+    def procesar_siguiente(self, aviso: threading.Event | None = None) -> bool:
+        """Procesa un mensaje de la cola. Devuelve False si no había ninguno. Al tomar uno prende `aviso`, para que
+        otro hilo libre mire si hay más mientras este trabaja."""
         with transaccion(self.pool) as conn:
             mensaje = conn.cursor(row_factory=dict_row).execute("select * from app.tomar_mensaje()").fetchone()
         if mensaje is None:
             return False
+        if aviso is not None:
+            aviso.set()
         inicio = time.monotonic()
         try:
             self._procesar(mensaje)
@@ -188,16 +197,26 @@ class Worker:
             cantidad += 1
         return cantidad
 
-    def correr(self, aviso: threading.Event, parar: threading.Event, espera: float = 2.0) -> None:
-        """Bucle del worker en el mismo servicio que la API. El webhook lo despierta con `aviso`."""
+    def arrancar(self, aviso: threading.Event, parar: threading.Event) -> list[threading.Thread]:
+        """Prende los HILOS del worker en el mismo servicio que la API. Se apagan con `parar` y `aviso`."""
+        hilos = [threading.Thread(target=self.correr, args=(aviso, parar), kwargs={"mantener": n == 0},
+                                  name=f"worker-bot-{n + 1}", daemon=True) for n in range(HILOS)]
+        for hilo in hilos:
+            hilo.start()
+        return hilos
+
+    def correr(self, aviso: threading.Event, parar: threading.Event, espera: float = 2.0,
+               mantener: bool = True) -> None:
+        """Bucle de un hilo del worker. El webhook lo despierta con `aviso`. `mantener`: además hace el mantenimiento
+        de cada minuto (lo hace uno solo). Al apagar termina el mensaje en curso y no toma otro."""
         ultimo_rescate = 0.0
         while not parar.is_set():
             try:
-                if time.monotonic() - ultimo_rescate > 60:
+                if mantener and (not ultimo_rescate or time.monotonic() - ultimo_rescate > 60):
                     self.liberar_trabados()
                     self.limpiar_claves()
                     ultimo_rescate = time.monotonic()
-                if self.procesar_todo():
+                if self.procesar_siguiente(aviso):
                     continue
             except Exception as e:  # noqa: BLE001 - el bucle no se cae por un error de base
                 log.exception("error en el bucle del worker")
@@ -621,7 +640,7 @@ class Worker:
                          {"mensaje_id": str(m["id"]), "accion": "sin_cambios", "interpretacion": accion,
                           "extraido": extraido, "intentos": b["intentos"]}, inicio, conn=conn)
             salida = Salida()
-            resumen = f"{tipo.titulo.capitalize()}: {tipo.resumen(carga['datos'])}"
+            resumen = _resumen(carga)
             achicada = self._achicar_lista(b, m["texto"]) if b["espera"] == "dato" else None
             if achicada:
                 b["intentos"] = 0                                  # descartó opciones: es un avance
@@ -692,16 +711,18 @@ class Worker:
         salida = Salida()
         with self._tx(c, p["id"]) as conn:
             # Se vuelve a mirar dentro de la transacción: si ya se ejecutó, no se carga dos veces (RB-02).
+            self._tomar_turno(conn)
             estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
             if estado != "esperando_confirmacion" or carga["estado"] != "pendiente":
                 self._guardar(conn, c, m["id"], "rechazado", {"respuesta_a": str(p["id"]), "accion": "si"},
                               error="la carga ya no estaba pendiente")
                 salida.textos.append(textos.NADA_PENDIENTE)
             else:
-                revision = self._revisar(conn, carga, hoy)
+                revision = self._revisar(conn, b, b["actual"], hoy)
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
-                if revision.falta:
+                if revision.falta or revision.cambio:
                     # Algo dejó de valer entre la pregunta y el "Sí" (raro): se vuelve a preguntar.
+                    salida.textos += [revision.cambio] if revision.cambio else []
                     self._preguntar(conn, c, p["id"], b, salida)
                     self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
                 else:
@@ -754,8 +775,7 @@ class Worker:
         if "modificar" in b:
             return Salida([textos.MODIFICAR_VENCIDO])
         indices = self._pendientes(b) if b.get("grupo") else [b["actual"]]
-        resumen = "; ".join(f"{TIPOS[b['cargas'][i]['tipo']].titulo}: "
-                            f"{TIPOS[b['cargas'][i]['tipo']].resumen(b['cargas'][i]['datos'])}" for i in indices)
+        resumen = "; ".join((r := _resumen(b["cargas"][i]))[0].lower() + r[1:] for i in indices)
         return Salida([textos.VENCIDO.format(resumen=resumen)])
 
     # Deshacer (RB-10, HU-03) ---------------------------------------------------------------------------------------
@@ -823,6 +843,7 @@ class Worker:
         d = b["deshacer"]
         tipo = TIPOS[d["tipo"]]
         with self._tx(c, p["id"]) as conn:
+            self._tomar_turno(conn)
             estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
             if estado != "esperando_confirmacion":
                 self._guardar(conn, c, m["id"], "rechazado", {"respuesta_a": str(p["id"]), "accion": "si"},
@@ -849,13 +870,14 @@ class Worker:
     def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
         """Revisa las cargas pendientes con reglas fijas y arma la pregunta: el dato que le falta a la primera que esté
         incompleta o, si están todas completas, la confirmación (de todas juntas si son varias, 17/12/2026)."""
-        b.pop("mapa", None)                    # una pregunta nueva trae su lista completa
+        b.pop("mapa", None)                    # una pregunta nueva trae su lista completa y sus botones
+        b.pop("opciones", None)
         hoy = fecha_local(self.reloj())
         pendientes = self._pendientes(b)
         revisiones = {}
         for i in pendientes:
             carga = b["cargas"][i]
-            revision = self._revisar(conn, carga, hoy)
+            revision = self._revisar(conn, b, i, hoy)
             self._evento(c, mensaje_id, "validacion",
                          {"carga": i, "falta": revision.falta, "error": revision.error, "avisos": revision.avisos},
                          conn=conn)
@@ -866,7 +888,9 @@ class Worker:
                 texto = b["pregunta"] = tipo.pregunta(carga["datos"], revision)
                 if len(b["cargas"]) > 1:
                     texto = f"Carga {i + 1} de {len(b['cargas'])}. {texto}"
-                self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, None, prefijo)
+                if revision.opciones:
+                    b["opciones"] = [list(o) for o in revision.opciones]
+                self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
                 return
             if self._separar(b, i):              # una labor en varios lotes: una carga por lote, y se revisan todas
                 self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
@@ -911,14 +935,21 @@ class Worker:
     @staticmethod
     def _opciones(b: dict) -> list[Opcion] | None:
         """Los botones de la pregunta que está esperando respuesta."""
+        if b.get("espera") == "dato" and b.get("opciones"):
+            return [Opcion(id_, titulo) for id_, titulo in b["opciones"]]
         if b.get("espera") != "confirmacion":
             return None
         return OPCIONES_GRUPO if b.get("grupo") else OPCIONES_CONFIRMACION
 
-    def _revisar(self, conn, carga: dict, hoy) -> Revision:
+    def _revisar(self, conn, b: dict, i: int, hoy) -> Revision:
         """La revisión de reglas fijas de una carga. La que corrige una carga ya hecha se revisa como si la anterior ya
         estuviera anulada (si no, por ejemplo, el stock o las ha se contarían dos veces) y sin dejar nada hecho."""
+        carga = b["cargas"][i]
         tipo = TIPOS[carga["tipo"]]
+        if carga["tipo"] == "silobolsa":           # dos bolsas del mismo mensaje no pueden llevar el mismo nombre
+            carga["datos"]["otros_nombres"] = [otra["datos"]["nombre"] for k, otra in enumerate(b["cargas"])
+                                               if k != i and otra["tipo"] == "silobolsa" and otra["estado"] == "pendiente"
+                                               and otra["datos"].get("nombre")]
         anterior = carga.get("reemplaza")
         if not anterior:
             return tipo.revisar(conn, carga["datos"], hoy)
@@ -958,6 +989,9 @@ class Worker:
         formato de WhatsApp (negritas, emoji de cada carga) lo pone el canal (micampo.bot.formato)."""
         partes = [textos.GRUPO_TITULO.format(n=len(pendientes))]
         juntas = self._varios_lotes(b, pendientes, revisiones)
+        gasoil = [revisiones[i] for i in pendientes if b["cargas"][i]["tipo"] == "combustible"]
+        if len(gasoil) > 1:
+            TIPOS["combustible"].acumular(gasoil)
         for i in pendientes:
             if i in juntas:                      # una labor en varios lotes: un solo bloque, en lugar de la primera
                 partes += [juntas[i]] if juntas[i] else []
@@ -1130,6 +1164,7 @@ class Worker:
         hoy = fecha_local(self.reloj())
         salida = Salida()
         with self._tx(c, p["id"]) as conn:
+            self._tomar_turno(conn)
             estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
             pendientes = self._pendientes(b)
             if estado != "esperando_confirmacion" or not pendientes:
@@ -1139,17 +1174,18 @@ class Worker:
             else:
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si",
                                                                "cargas": pendientes}, conn=conn)
-                if any(self._revisar(conn, b["cargas"][i], hoy).falta for i in pendientes):
+                revisiones = [self._revisar(conn, b, i, hoy) for i in pendientes]
+                if any(r.falta or r.cambio for r in revisiones):
+                    salida.textos += [r.cambio for r in revisiones if r.cambio]
                     self._preguntar(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
                     self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
                 else:
                     lineas = []
                     for i in pendientes:
                         carga = b["cargas"][i]
-                        tipo = TIPOS[carga["tipo"]]
                         self._evento(c, p["id"], "confirmado", {"carga": i}, conn=conn)
                         self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
-                        lineas.append(f"- {tipo.titulo.capitalize()}: {tipo.resumen(carga['datos'])}.")
+                        lineas.append(f"- {_resumen(carga)}.")
                     salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))] + lineas))
                     self._siguiente(conn, c, p, b, salida)
                 self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
@@ -1397,6 +1433,13 @@ class Worker:
             with self._tx(c, c.mensaje["id"]) as conn:
                 c.contexto = contexto.armar(conn, c.usuario, c.mensaje["id"], fecha_local(c.mensaje["enviado_en"]))
         return c.contexto
+
+    @staticmethod
+    def _tomar_turno(conn) -> None:
+        """Los "Sí" de un mismo establecimiento se ejecutan de a uno; el turno se suelta al terminar la transacción. Una
+        confirmación puede tocar varios lotes: si dos personas confirman los mismos en distinto orden, cada una
+        esperaría el lote que tiene la otra y la base cortaría a una. No frena al panel ni a otros establecimientos."""
+        conn.execute("select pg_advisory_xact_lock(hashtextextended('cargas:' || app.establecimiento_id()::text, 0))")
 
     def _tx(self, c: Contexto, mensaje_id: UUID):
         return transaccion(self.pool, c.usuario, c.establecimiento, "bot", mensaje_id)

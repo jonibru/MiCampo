@@ -29,6 +29,8 @@ const TRAZOS = {
   desmonte: <><path d="M7 21V12M7 12a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" /><path d="M2 21h20M14 17h7" /></>,
   /** Compra: una bolsa con su manija. */
   compra: <><path d="M5 8h14l-1.2 12.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8L5 8z" /><path d="M9 11V6a3 3 0 0 1 6 0v5" /></>,
+  /** Silobolsa: la bolsa larga apoyada en el suelo. */
+  silobolsa: <path d="M2 19h20M3.5 19v-4a7 7 0 0 1 7-7h6a4 4 0 0 1 4 4v7M8 8.6V19M13 8v11" />,
   /** Siembra: un brote que sale de la tierra. */
   siembra: <><path d="M12 21v-8M5 21h14" /><path d="M12 13c0-4 3-6.5 7-6.5 0 4-3 6.5-7 6.5z" /><path d="M12 16c0-3-2.2-5-6-5 0 3 2.2 5 6 5z" /></>,
   /** Aplicación o fumigación: la barra del pulverizador con sus gotas. */

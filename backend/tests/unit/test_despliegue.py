@@ -1,7 +1,8 @@
 """El despliegue declara todo lo que el servicio necesita para arrancar (RNF-21).
 
-Si se agrega una variable obligatoria en `Config` y no se suma a `render.yaml`, el servicio no arranca en Render:
-este test lo frena antes.
+Producción es Northflank en São Paulo, que se configura en su web con las variables de `backend/variables-nube.txt`;
+Render (`render.yaml`) queda como respaldo. Si se agrega una variable obligatoria en `Config` y no se suma a los dos,
+el servicio no arranca: estos tests lo frenan antes.
 """
 import pathlib
 import re
@@ -12,6 +13,11 @@ BACKEND = RAIZ / "backend"
 
 def _claves_render() -> set[str]:
     return set(re.findall(r"^\s*-\s*key:\s*(\S+)\s*$", (RAIZ / "render.yaml").read_text(encoding="utf-8"), re.M))
+
+
+def _variables_nube() -> dict[str, str]:
+    texto = (BACKEND / "variables-nube.txt").read_text(encoding="utf-8")
+    return dict(re.findall(r"^([A-Z0-9_]+)=(.*)$", texto, re.M))
 
 
 def _variables_de_config() -> tuple[set[str], set[str]]:
@@ -31,6 +37,13 @@ def test_render_no_declara_variables_que_el_servicio_no_lee():
     requeridas, opcionales = _variables_de_config()
     sobran = _claves_render() - requeridas - opcionales
     assert not sobran, f"render.yaml declara variables que el servicio no usa: {sorted(sobran)}"
+
+
+def test_render_no_vuelve_a_prender_el_worker_solo():
+    """Con un valor escrito, cada sincronización del blueprint lo repondría: Render volvería a tener el worker prendido
+    junto con el de Northflank."""
+    texto = (RAIZ / "render.yaml").read_text(encoding="utf-8")
+    assert re.search(r"-\s*key:\s*BOT_WORKER\s*\n\s*sync:\s*false", texto)
 
 
 def test_render_no_lleva_claves_escritas():
@@ -54,3 +67,21 @@ def test_la_imagen_corre_un_solo_proceso_con_el_puerto_del_entorno():
     assert "--workers 1" in dockerfile
     assert "${PORT}" in dockerfile
 
+
+def test_la_lista_de_la_nube_tiene_todas_las_variables_obligatorias():
+    requeridas, _ = _variables_de_config()
+    faltan = requeridas - set(_variables_nube())
+    assert not faltan, f"faltan en backend/variables-nube.txt: {sorted(faltan)}"
+
+
+def test_la_nube_y_render_piden_las_mismas_variables():
+    """Lo que está en uno y falta en el otro se pierde callado al mudar (así faltaron los audios, RB-03). PORT lo pone
+    Render solo."""
+    assert set(_variables_nube()) - {"PORT"} == _claves_render()
+
+
+def test_la_lista_de_la_nube_no_lleva_claves_escritas():
+    """El repo es público: con valor, solo lo que no es secreto. El worker va apagado: se prende en el corte."""
+    con_valor = {k: v for k, v in _variables_nube().items() if v.strip()}
+    assert con_valor == {"PORT": "8000", "WHATSAPP_API_VERSION": "v23.0", "BOT_WORKER": "0",
+                         "PANEL_ORIGENES": "https://micampo-panel.pages.dev"}

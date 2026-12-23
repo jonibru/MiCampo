@@ -56,13 +56,17 @@ export interface DatosMediciones {
 }
 
 export interface RevisionMediciones extends DatosMediciones {
+  /** Cómo queda el día, con lo que ya tenía, y entre cuántos puntos se promedia. */
   promedio_mm: string;
+  puntos: number;
   avisos: string[];
 }
 
 export interface MedicionesGuardadas {
   fecha: string;
+  /** Cómo queda el día, con lo que ya tenía, y entre cuántos puntos se promedia. */
   promedio_mm: string;
+  puntos: number;
   lluvias: Lluvia[];
 }
 
@@ -70,8 +74,8 @@ export interface ListaLluvias {
   desde: string;
   hasta: string;
   total_mm: string;
-  /** Los mm de cada día con lluvia: el promedio de los puntos medidos. Los calcula el backend. */
-  dias?: { fecha: string; mm: string }[];
+  /** Los mm de cada día con lluvia y cuántos puntos se promedian (0: solo general). Los calcula el backend. */
+  dias?: { fecha: string; mm: string; puntos?: number }[];
   lluvias: Lluvia[];
 }
 
@@ -90,10 +94,17 @@ export interface RevisionLluvia {
 
 export type Moneda = "USD" | "ARS";
 
+/** compra: se compró y falta que lo traigan. entrega: lo trajeron o se retiró. compra_entregada: las dos cosas a la vez. */
+export type TipoCombustible = "compra" | "entrega" | "compra_entregada";
+
 export interface Combustible {
   id: string;
+  tipo: TipoCombustible;
   fecha: string;
   litros: string;
+  proveedor: string | null;
+  /** Los litros que quedaban a favor después de esta carga; nulo si está anulada. */
+  saldo: string | null;
   origen: Origen;
   creado_por: Persona;
   creado_en: string;
@@ -108,30 +119,39 @@ export interface Combustible {
   precio_litro_usd?: string | null;
 }
 
+/** Lo comprado que falta que traigan (decisión del 23/12/2026): de siempre, no del período. Negativo si trajeron de más. */
+export interface SaldoCombustible {
+  a_favor: string;
+  comprado: string;
+  traido: string;
+  /** Lo que había a favor después de la última compra, y cuánto queda de eso, de 0 a 100: qué tan lleno va el camión. */
+  tope: string;
+  nivel: number;
+}
+
 export interface ListaCombustible {
   desde: string;
   hasta: string;
-  litros: string;
+  saldo: SaldoCombustible;
+  /** Del período pedido. */
+  comprado: string;
+  traido: string;
   total_usd?: string;
   cargas: Combustible[];
 }
 
-/** El precio es opcional: por litro o el total de la factura, uno de los dos. No suma a los costos. */
+/** El precio es opcional y va solo en la compra: por litro o el total de la factura, uno de los dos. No suma a los costos. */
 export interface DatosCombustible {
+  tipo: TipoCombustible;
   fecha: string;
   litros: string;
   precio_litro: string | null;
   importe_total: string | null;
   moneda: Moneda;
+  proveedor: string | null;
 }
 
-export interface RevisionCombustible {
-  fecha: string;
-  litros: string;
-  moneda: Moneda;
-  precio_litro: string | null;
-  importe_total: string | null;
-}
+export type RevisionCombustible = DatosCombustible;
 
 export interface CostoDesmonte {
   importe: string;
@@ -220,11 +240,57 @@ export interface Lote {
   ciclo: CicloResumen | null;
 }
 
+/** El lote de una silobolsa, con su campo. */
+export interface LoteDeSilobolsa {
+  id: string;
+  nombre: string;
+  campo: string;
+}
+
+/** Una silobolsa (RN-33): cada una por separado. Sin importes. Contrato: docs/api-panel.md, "Silobolsas". */
+export interface Silobolsa {
+  id: string;
+  nombre: string;
+  fecha: string;
+  /** Dónde está; null es la casa. */
+  lote: LoteDeSilobolsa | null;
+  cultivo: { id: string; nombre: string };
+  toneladas: string;
+  variedad: string | null;
+  humedad: string | null;
+  /** De qué lote salió el grano, si se sabe y es uno solo (D9). */
+  lote_origen: LoteDeSilobolsa | null;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaSilobolsas {
+  /** El primer "Silobolsa N" que no usa ninguna vigente. */
+  nombre_sugerido: string;
+  totales: { cultivo: { id: string; nombre: string }; toneladas: string; silobolsas: number }[];
+  silobolsas: Silobolsa[];
+}
+
+/** Lo que se manda al cargarla: `lote_id` en null es la casa. */
+export interface DatosSilobolsa {
+  fecha: string;
+  nombre: string;
+  lote_id: string | null;
+  cultivo_id: string;
+  toneladas: string;
+  variedad: string | null;
+  humedad: string | null;
+  lote_origen_id: string | null;
+}
+
 /** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */
 export type CargaDeLote =
   | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }
   | { tipo: "labor"; fecha: string; labor: Labor }
-  | { tipo: "desmonte"; fecha: string; desmonte: Desmonte };
+  | { tipo: "desmonte"; fecha: string; desmonte: Desmonte }
+  | { tipo: "silobolsa"; fecha: string; silobolsa: Silobolsa };
 
 /** Desde dónde se hizo: el administrador es el equipo, cuando corrige un dato (RF-42). */
 export type OrigenAnulacion = Origen | "administrador";
@@ -237,7 +303,7 @@ export interface AnulacionCarga {
   motivo: string | null;
 }
 
-export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra";
+export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "silobolsa";
 
 /** Una carga del historial: el mismo cuerpo que en su listado y, si está anulada, los datos de la anulación. */
 export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
@@ -246,6 +312,7 @@ export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
   | { tipo: "gasoil"; gasoil: Combustible }
   | { tipo: "desmonte"; desmonte: Desmonte }
   | { tipo: "compra"; compra: Compra }
+  | { tipo: "silobolsa"; silobolsa: Silobolsa }
 );
 
 /** Los filtros del historial, como van a la API: lo que no está no filtra. */

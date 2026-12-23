@@ -6,6 +6,8 @@
   /api/productos), con el stock y sin precios: la ven el dueño y el encargado.
 - quien_cargo: «¿quién cargó la pulverización de hoy del lote frente?». Sale de operaciones.autoria; solo el dueño
   (RF-38).
+- silobolsas: «¿qué silobolsas tengo?», «¿cuánto girasol tengo guardado?». Sale de listar_silobolsas (GET
+  /api/silobolsas): las toneladas y dónde está cada una, sin importes (RF-43). La ven el dueño y el encargado.
 
 El modelo elige la consulta y sus filtros; la lista la arma el sistema.
 """
@@ -16,17 +18,20 @@ import psycopg
 from micampo.bot import consulta_lote
 from micampo.bot.cargas.comun import fmt_numero
 from micampo.bot.cargas.labor import Labor as CargaLabor
+from micampo.bot.cargas.silobolsa import buscar_grano
 from micampo.bot.textos import normalizar
 from micampo.fechas import ZONA
 from micampo.operaciones import ErrorValidacion, SinPermiso
 from micampo.operaciones.autoria import quien_cargo
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.productos import listar_productos
+from micampo.operaciones.silobolsas import con_rotulo, listar_silobolsas
 
 ESTADOS = ("en_preparacion", "abierto", "sin_ciclo")
-TIPOS_CARGA = ("labor", "lluvia", "compra", "gasoil")   # sin desmonte por ahora (21/12/2026)
+TIPOS_CARGA = ("labor", "lluvia", "compra", "gasoil", "silobolsa")   # sin desmonte por ahora (21/12/2026)
 MAX_LOTES = 25
 MAX_PRODUCTOS = 20
+MAX_SILOBOLSAS = 10
 MAX_CARGAS = 3
 DIAS_QUIEN = 60                  # sin período, lo cargado en los últimos dos meses
 
@@ -114,6 +119,32 @@ def productos(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
     return "\n".join(lineas), {**detalle, "resultado": "lista", "productos": len(todos)}
 
 
+def silobolsas(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
+    dicho = " ".join(eleccion["cultivo"].split()) if isinstance(eleccion.get("cultivo"), str) else ""
+    detalle = {"consulta": "silobolsas", "cultivo": dicho or None}
+    grano = buscar_grano(conn, dicho) if dicho else None
+    if dicho and grano is None:
+        return f"No conozco el grano «{dicho}».", {**detalle, "resultado": "sin_grano"}
+    todas = listar_silobolsas(conn, grano.id if grano else None)
+    detalle["ids"] = [str(s.id) for s in todas[:MAX_SILOBOLSAS]]
+    if not todas:
+        return (f"No tenés {grano.nombre.lower()} en silobolsas." if grano else "No tenés silobolsas cargadas."), \
+            {**detalle, "resultado": "ninguna"}
+    pares = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
+    nombres = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
+    total = f"{fmt_numero(sum(s.kg for s in todas) / 1000, 3)} t"
+    n = len(todas)
+    lineas = [f"{grano.nombre} en silobolsas: {total} en {n}:" if grano
+              else f"Tenés {n} silobolsa{'s' if n > 1 else ''} ({total}):"]
+    for s in todas[:MAX_SILOBOLSAS]:
+        que = f"{fmt_numero(s.kg / 1000, 3)} t" + ("" if grano else f" de {s.cultivo.lower()}")
+        donde = f"en {nombres.get(s.lote_id, s.lote)}" if s.lote_id else "en la casa"
+        lineas.append(f"- {con_rotulo(s.nombre)}: {que}, {donde}")
+    if n > MAX_SILOBOLSAS:
+        lineas.append(f"Y {n - MAX_SILOBOLSAS} más en el panel.")
+    return "\n".join(lineas), {**detalle, "resultado": "lista", "silobolsas": n}
+
+
 def _fecha(d: date) -> str:
     return f"{d.day}/{d.month}/{d.year}"
 
@@ -155,7 +186,7 @@ def quien(conn: psycopg.Connection, eleccion: dict, referencia: date, periodo) -
         lugar = (f" en {'el ' if normalizar(nombre).startswith('lote') else ''}{nombre}" if a.lote_id else "")
         hora = a.creado_en.astimezone(ZONA)
         persona = a.quien or "alguien que ya no está en el establecimiento"
-        pronombre = "lo" if a.tipo in ("desmonte", "gasoil") else "la"
+        pronombre = "lo" if a.que.startswith(("Desmonte", "Gasoil")) else "la"
         return (f"{a.que} del {_fecha(a.fecha)}{lugar}: {pronombre} cargó {persona} "
                 f"{_ORIGEN.get(a.origen, '')}".rstrip()
                 + f", el {hora.day}/{hora.month} a las {hora:%H:%M}.")

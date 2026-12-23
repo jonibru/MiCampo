@@ -1,11 +1,12 @@
-# Blueprint de Render para el piloto (RNF-21). En producción va a Fly.io con el mismo Dockerfile.
+# Blueprint de Render: respaldo del backend (RNF-21). El principal es Northflank en São Paulo, con el mismo
+# Dockerfile (backend/variables-nube.txt). Mientras Northflank atiende, acá BOT_WORKER va en 0. Ver docs/mudanza-san-pablo.md.
 # Las claves NO van acá: las que dicen "sync: false" se cargan a mano en el panel de Render al crear el servicio.
 services:
   - type: web
     name: micampo-backend
     runtime: docker
     plan: free
-    region: virginia  # la más cercana a la base (Supabase en São Paulo)
+    region: virginia  # la más cercana a la base que tiene Render (no hay São Paulo)
     branch: main
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
@@ -16,6 +17,7 @@ services:
       ignoredPaths:
         - backend/tests/**
         - backend/README.md
+        - backend/variables-nube.txt
     healthCheckPath: /salud
     autoDeploy: true
     envVars:
@@ -55,5 +57,6 @@ services:
         sync: false
       - key: WHATSAPP_API_VERSION
         value: v23.0
+      # 1 prendido, 0 apagado. Sin valor escrito: si no, cada sincronización del blueprint lo volvería a prender.
       - key: BOT_WORKER
-        value: "1"
+        sync: false

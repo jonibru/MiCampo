@@ -14,7 +14,7 @@ const PUNTOS = "puntos-lluvia";
  * Los mm de cada día, como los calcula el backend. Una respuesta guardada en el celular antes de los puntos de lluvia no
  * trae `dias`: ahí se suman las cargas, que es lo que valía entonces.
  */
-export function mmPorDia(lista?: ListaLluvias): { fecha: string; mm: string }[] {
+export function mmPorDia(lista?: ListaLluvias): { fecha: string; mm: string; puntos?: number }[] {
   if (!lista) return [];
   return lista.dias ?? [...new Set(lista.lluvias.map((l) => l.fecha))]
     .map((fecha) => ({ fecha, mm: sumarTextos(lista.lluvias.filter((l) => l.fecha === fecha).map((l) => l.mm)) }));

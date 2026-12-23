@@ -1,5 +1,5 @@
 import { falloSinDatos } from "../api/consultas";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { mmPorDia, useAnularLluvia, useCargarLluvia, useLluvias, usePuntosLluvia, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
@@ -12,7 +12,7 @@ import { FormMediciones } from "./FormMediciones";
 import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
 
 // Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09). Con puntos
-// de lluvia, se carga un casillero por punto y los mm del día son su promedio (pedido del 22/12/2026).
+// de lluvia (en pantalla, "zonas": pedido del 23/12/2026), se elige cargar general o por zona (un casillero por cada una).
 
 /** "Lluvia de 20 mm en Rivas"; sin punto, "Lluvia de 20 mm". */
 export function tituloLluvia(l: Pick<Lluvia, "mm" | "punto">): string {
@@ -23,22 +23,43 @@ export function Lluvias() {
   const [hoyAr, refrescarHoy] = useHoy();
   const volver = useVolver({ a: "/historial", texto: "Historial" });
   const puntos = usePuntosLluvia();
+  const hayPuntos = !!puntos.data?.puntos.length;
+  const [general, setGeneral] = useState(false);
+  // Se mantiene al pasar de general a por puntos. null = "hoy", que se calcula al guardar: si la pantalla queda abierta y
+  // pasa la medianoche, sigue siendo hoy (RB-25).
+  const [fechaElegida, setFechaElegida] = useState<string | null>(null);
+  const comunes = { fechaElegida, setFechaElegida, alGuardar: refrescarHoy };
+  const elegir = hayPuntos && (
+    <div className="campo">
+      <fieldset>
+        <legend>¿Cómo la cargás?</legend>
+        <div className="opciones">
+          {[{ texto: "General", valor: true }, { texto: "Por zona", valor: false }].map((o) => (
+            <button key={o.texto} type="button" className={`boton boton--chico${general === o.valor ? " boton--elegido" : ""}`}
+              aria-pressed={general === o.valor} onClick={() => setGeneral(o.valor)}>{o.texto}</button>
+          ))}
+        </div>
+      </fieldset>
+    </div>
+  );
   return (
     <>
       <Encabezado titulo="Lluvias" volver={volver} />
+      <div className="dos-columnas">
       <section className="hoja">
         {/* Hasta saber si hay puntos no se muestra ninguno: cambiar de formulario borraría lo escrito. Si no se pueden
             leer, queda la carga de siempre. */}
         {!puntos.isPending && (
           <>
-            {puntos.data?.puntos.length
-              ? <FormMediciones puntos={puntos.data.puntos} alGuardar={refrescarHoy} />
-              : <FormLluvia alGuardar={refrescarHoy} />}
-            <Link className="inicio__ver" to="/puntos-lluvia">{puntos.data?.puntos.length ? "Editar los puntos de lluvia" : "¿Medís en varios lugares? Agregá los puntos"}</Link>
+            {hayPuntos && !general
+              ? <FormMediciones puntos={puntos.data!.puntos} {...comunes}>{elegir}</FormMediciones>
+              : <FormLluvia nota={hayPuntos ? "Vale para todas las zonas." : undefined} {...comunes}>{elegir}</FormLluvia>}
+            <Link className="inicio__ver" to="/puntos-lluvia">{hayPuntos ? "Editar las zonas de lluvia" : "¿Medís en varios lugares? Agregá las zonas"}</Link>
           </>
         )}
       </section>
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
+      </div>
     </>
   );
 }
@@ -63,11 +84,17 @@ export function useHoy(): [string, () => void] {
 
 type Errores = { fecha?: string; mm?: string; general?: string };
 
-function FormLluvia({ alGuardar }: { alGuardar: () => void }) {
+type PropsForm = {
+  fechaElegida: string | null;
+  setFechaElegida: (f: string | null) => void;
+  alGuardar: () => void;
+  nota?: string;
+  children?: ReactNode;
+};
+
+function FormLluvia({ fechaElegida, setFechaElegida, alGuardar, nota, children }: PropsForm) {
   const hoyAr = hoy();
   const ayer = sumarDias(hoyAr, -1);
-  // null = "hoy", que se calcula al guardar: si la pantalla queda abierta y pasa la medianoche, sigue siendo hoy (RB-25).
-  const [fechaElegida, setFechaElegida] = useState<string | null>(null);
   const fecha = fechaElegida ?? hoyAr;
   const [mm, setMmTexto] = useState("");
   useMarcarCarga("lluvia", mm.trim() !== "");
@@ -164,6 +191,7 @@ function FormLluvia({ alGuardar }: { alGuardar: () => void }) {
 
   return (
     <form className="tarjeta" onSubmit={enviar} noValidate aria-label="Cargar lluvia">
+      {children}
       {listo && <Aviso tipo="ok">{listo}</Aviso>}
       {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
 
@@ -190,6 +218,7 @@ function FormLluvia({ alGuardar }: { alGuardar: () => void }) {
           value={mm} onChange={(e) => setMm(e.target.value)}
           aria-invalid={!!errores.mm} aria-describedby={errores.mm ? "lluvia-mm-error" : undefined}
         />
+        {nota && <span className="suave">{nota}</span>}
         {errores.mm && <span id="lluvia-mm-error" className="campo__error">{errores.mm}</span>}
       </div>
 
@@ -227,9 +256,9 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
   const consulta = useLluvias(desde, hasta);
 
   // mm de cada día: los calcula el backend (el promedio de los puntos), los mismos que dice el bot.
-  const porDia = new Map(mmPorDia(consulta.data).map((d) => [d.fecha, d.mm]));
-  const mmDelDia = (f: string) => porDia.get(f) ?? null;
-  const puntosDelDia = (f: string) => new Set((consulta.data?.lluvias ?? []).filter((l) => l.fecha === f).map((l) => l.punto?.id ?? null)).size;
+  const porDia = new Map(mmPorDia(consulta.data).map((d) => [d.fecha, d]));
+  const mmDelDia = (f: string) => porDia.get(f)?.mm ?? null;
+  const puntosDelDia = (f: string) => porDia.get(f)?.puntos ?? 0;
 
   function cambiarMes(meses: number) {
     setMes(sumarMeses(mes, meses));
@@ -290,7 +319,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
             <p className="total">Total del mes: {formatearMm(consulta.data.total_mm)} mm</p>
           ) : (
             <div className="calendario__dia-elegido">
-              <p className="total">{fechaCorta(dia)}: {formatearMm(mmDelDia(dia) ?? "0")} mm{puntosDelDia(dia) > 1 && ` (promedio de ${puntosDelDia(dia)} puntos)`}</p>
+              <p className="total">{fechaCorta(dia)}: {formatearMm(mmDelDia(dia) ?? "0")} mm{puntosDelDia(dia) > 1 && ` (promedio de ${puntosDelDia(dia)} zonas)`}</p>
               <button type="button" className="boton boton--chico" onClick={() => setDia(null)}>Ver todo el mes</button>
             </div>
           )}

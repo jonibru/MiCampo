@@ -73,7 +73,7 @@ export function Productos() {
         <>
           {listo && <Aviso tipo="ok">{listo}</Aviso>}
           <p className="nota-fondo">El precio de referencia se usa para costear lo que se carga sin precio. Cambiarlo no toca los costos ya cargados.</p>
-          {agrupar(elegidos).map(([categoria, lista]) => (
+          <div className="tablero">{agrupar(elegidos).map(([categoria, lista]) => (
             <section key={categoria} className="hoja" aria-labelledby={`grupo-${categoria}`}>
               <h2 id={`grupo-${categoria}`} className="hoja__titulo">{GRUPO[categoria] ?? categoria}</h2>
               <ul className="lista" aria-label={GRUPO[categoria] ?? categoria}>
@@ -83,7 +83,7 @@ export function Productos() {
                 ))}
               </ul>
             </section>
-          ))}
+          ))}</div>
         </>
       )}
 

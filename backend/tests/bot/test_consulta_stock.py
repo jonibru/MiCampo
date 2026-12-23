@@ -287,9 +287,9 @@ def test_sin_producto_pide_el_producto(worker, canal, enviar, est, modelo):
 
 
 def test_el_gasoil_no_es_stock(worker, canal, enviar, est, modelo):
-    """Decisión del 4/12/2026 (RN-15): el gasoil es un gasto, no se lleva su stock."""
+    """No es un producto: se contesta con lo que queda a favor (RF-45, decisión del 23/12/2026; test_consulta_gasoil)."""
     modelo.clasificaciones[STOCK_GASOIL] = Clasificacion("consulta")
-    assert preguntar(worker, canal, enviar, est["tel_dueno"], STOCK_GASOIL) == consultas.GASOIL_SIN_STOCK
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], STOCK_GASOIL) == consultas.SIN_GASOIL
 
 
 def test_un_repuesto_nombrado_como_producto_tambien_se_encuentra(worker, canal, enviar, est, modelo):

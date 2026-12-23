@@ -24,7 +24,8 @@ from micampo.fechas import formatear_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.historial import Entrada, historial
-from micampo.operaciones.lluvias import promedio
+from micampo.operaciones.lluvias import resumen_lluvia
+from micampo.operaciones.silobolsas import con_rotulo
 
 PREGUNTAS = ("cuando_arranco", "ultimas", "que_se_hizo")
 TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador",
@@ -177,9 +178,12 @@ def _linea(e: Entrada, lugar: Lugar, lotes_nombre: dict) -> str:
     """Una carga en una línea: fecha, el lote si la consulta es de un campo, y qué se hizo (sin importes)."""
     if e.tipo == "lluvia":
         return f"- {_fecha(e.fecha)}: llovieron {_mm(e.lluvia.mm)} mm (en {e.lluvia.punto or 'el establecimiento'})."
-    donde = f", {lotes_nombre[e.labor.lote_id if e.labor else e.desmonte.lote_id]}" if lugar.es_campo else ""
+    donde = f", {lotes_nombre[(e.labor or e.desmonte or e.silobolsa).lote_id]}" if lugar.es_campo else ""
     if e.tipo == "desmonte":
         return f"- {_fecha(e.fecha)}{donde}: Desmonte de {fmt_numero(e.desmonte.ha)} ha."
+    if e.tipo == "silobolsa":
+        s = e.silobolsa
+        return f"- {_fecha(e.fecha)}{donde}: {con_rotulo(s.nombre)}, {fmt_numero(s.kg / 1000, 3)} t de {s.cultivo.lower()}."
     l = e.labor
     que = l.tipo_labor_nombre + (f" ({l.descripcion})" if l.descripcion else "")
     texto = f"- {_fecha(e.fecha)}{donde}: {que}, {fmt_numero(l.ha)} ha."
@@ -189,18 +193,19 @@ def _linea(e: Entrada, lugar: Lugar, lotes_nombre: dict) -> str:
     return texto
 
 
-def _lineas(entradas: list[Entrada], lugar: Lugar, nombres: dict) -> list[str]:
-    """Un renglón por carga; la lluvia de un día en varios puntos, en uno solo con el promedio."""
+def _lineas(conn, entradas: list[Entrada], lugar: Lugar, nombres: dict) -> list[str]:
+    """Un renglón por carga; la lluvia de un día promediada entre varios puntos, en uno solo."""
     lineas, vistos = [], set()
+    fechas = [e.fecha for e in entradas if e.tipo == "lluvia"]
+    lluvia = resumen_lluvia(conn, min(fechas), max(fechas)) if fechas else None
+    mm = dict(lluvia.dias) if lluvia else {}
     for e in entradas:
         if e.tipo == "lluvia":
-            del_dia = [x.lluvia for x in entradas if x.tipo == "lluvia" and x.fecha == e.fecha]
-            puntos = {x.punto_id for x in del_dia}
-            if len(puntos) > 1:
+            puntos = lluvia.puntos.get(e.fecha, 0)
+            if puntos > 1:
                 if e.fecha not in vistos:
                     vistos.add(e.fecha)
-                    media = promedio((x.punto_id, x.mm) for x in del_dia)
-                    lineas.append(f"- {_fecha(e.fecha)}: llovieron {_mm(media)} mm (promedio de {len(puntos)} puntos).")
+                    lineas.append(f"- {_fecha(e.fecha)}: llovieron {_mm(mm[e.fecha])} mm (promedio de {puntos} puntos).")
                 continue
         lineas.append(_linea(e, lugar, nombres))
     return lineas
@@ -281,7 +286,7 @@ def _que_se_hizo(conn, lugar: Lugar, tipo: str | None, periodo, referencia: date
     if not entradas:
         return f"No hay cargas en {lugar.en} {nombre} ({rango}).", detalle
     nombres = _nombres_lotes(conn, lugar.todo)
-    lineas = _lineas(entradas, lugar, nombres)
+    lineas = _lineas(conn, entradas, lugar, nombres)
     mas = len(lineas) - MAX_LINEAS
     return (f"En {lugar.en} {nombre} ({rango}):\n" + "\n".join(lineas[:MAX_LINEAS])
             + (f"\nY {mas} más en el panel." if mas > 0 else ""), detalle)
