@@ -20,10 +20,10 @@ describe("cargar por punto", () => {
   it("un casillero por punto; el día muestra el promedio y, al tocarlo, lo de cada uno", async () => {
     const { usuario } = abrir("dueno");
     await cargar(usuario, { Casa: "15", Rivas: "20", Estancia: "40", Gustavo: "15" });
-    expect(await screen.findByText("Listo: 22,5 mm de promedio en 4 puntos el jue 3/12.")).toBeInTheDocument();
+    expect(await screen.findByText("Listo: 22,5 mm de promedio en 4 zonas el jue 3/12.")).toBeInTheDocument();
     expect(await screen.findByText("Total del mes: 47,5 mm")).toBeInTheDocument();     // 22,5 de hoy y 25 de ayer
     await usuario.click(screen.getByRole("button", { name: "jueves 3: 22,5 mm" }));
-    expect(screen.getByText("jue 3/12: 22,5 mm (promedio de 4 puntos)")).toBeInTheDocument();
+    expect(screen.getByText("jue 3/12: 22,5 mm (promedio de 4 zonas)")).toBeInTheDocument();
     const lista = screen.getByRole("list", { name: "Lluvias cargadas" });
     expect(within(lista).getAllByRole("listitem")).toHaveLength(4);
     expect(within(lista).getByText("20 mm en Rivas · hoy")).toBeInTheDocument();
@@ -33,10 +33,10 @@ describe("cargar por punto", () => {
   it("un punto vacío cuenta como 0 y no se guarda como carga", async () => {
     const { usuario } = abrir("dueno");
     await cargar(usuario, { Casa: "15", Rivas: "20" });
-    expect(await screen.findByText("Listo: 8,8 mm de promedio en 4 puntos el jue 3/12.")).toBeInTheDocument();
+    expect(await screen.findByText("Listo: 8,8 mm de promedio en 4 zonas el jue 3/12.")).toBeInTheDocument();
     expect(estadoSimulada().lluvias.filter((l) => l.fecha === HOY).map((l) => l.punto_id)).toEqual(["p-Casa", "p-Rivas"]);
     await usuario.click(await screen.findByRole("button", { name: "jueves 3: 8,8 mm" }));
-    expect(screen.getByText("jue 3/12: 8,8 mm (promedio de 4 puntos)")).toBeInTheDocument();
+    expect(screen.getByText("jue 3/12: 8,8 mm (promedio de 4 zonas)")).toBeInTheDocument();
   });
 
   it("general: un solo casillero, que vale para todos los puntos", async () => {
@@ -46,7 +46,7 @@ describe("cargar por punto", () => {
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
     await usuario.click(screen.getByRole("button", { name: "General" }));
     expect(screen.queryByLabelText("Casa")).toBeNull();
-    expect(screen.getByText("Vale para todos los puntos.")).toBeInTheDocument();
+    expect(screen.getByText("Vale para todas las zonas.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ayer" })).toHaveAttribute("aria-pressed", "true");   // la fecha se mantiene
     await usuario.click(screen.getByRole("button", { name: "Hoy" }));
     await usuario.type(screen.getByLabelText("Milímetros"), "12");
@@ -72,7 +72,7 @@ describe("cargar por punto", () => {
     const { usuario } = abrir("dueno");
     await screen.findByLabelText("Casa");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
-    expect(await screen.findByText("Escribí los mm de al menos un punto.")).toBeInTheDocument();
+    expect(await screen.findByText("Escribí los mm de al menos una zona.")).toBeInTheDocument();
     await cargar(usuario, { Casa: "10", Rivas: "2000" });
     expect(await screen.findByText("No puede haber más de 1000 mm en una lluvia.")).toBeInTheDocument();
     expect(screen.getByLabelText("Rivas")).toHaveAttribute("aria-invalid", "true");
@@ -110,23 +110,23 @@ describe("sin puntos", () => {
     abrir("dueno");
     expect(await screen.findByLabelText("Milímetros")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Por zona" })).toBeNull();
-    expect(screen.getByRole("link", { name: /Agregá los puntos/ })).toHaveAttribute("href", "/puntos-lluvia");
+    expect(screen.getByRole("link", { name: /Agregá las zonas/ })).toHaveAttribute("href", "/puntos-lluvia");
   });
 });
 
 describe("administrar los puntos", () => {
   it("el dueño agrega, renombra y archiva", async () => {
     const { usuario } = abrir("dueno", "/puntos-lluvia");
-    await screen.findByText(/Todavía no hay puntos/);
-    await usuario.click(screen.getByRole("button", { name: "Nuevo punto" }));
-    await usuario.type(screen.getByLabelText("Nombre del punto"), "Casa");
+    await screen.findByText(/Todavía no hay zonas/);
+    await usuario.click(screen.getByRole("button", { name: "Nueva zona" }));
+    await usuario.type(screen.getByLabelText("Nombre de la zona"), "Casa");
     await usuario.click(screen.getByRole("button", { name: "Guardar" }));
     await usuario.click(await screen.findByRole("button", { name: "Editar Casa" }));
-    await usuario.type(screen.getByLabelText("Nombre del punto"), " nueva");
+    await usuario.type(screen.getByLabelText("Nombre de la zona"), " nueva");
     await usuario.click(screen.getByRole("button", { name: "Guardar" }));
     await usuario.click(await screen.findByRole("button", { name: "Editar Casa nueva" }));
     await usuario.click(screen.getByRole("button", { name: "Archivar" }));
-    expect(await screen.findByText(/Todavía no hay puntos/)).toBeInTheDocument();
+    expect(await screen.findByText(/Todavía no hay zonas/)).toBeInTheDocument();
   });
 
   it("un nombre repetido se marca y el encargado agrega pero no edita", async () => {
@@ -134,8 +134,8 @@ describe("administrar los puntos", () => {
     const { usuario } = abrir("encargado", "/puntos-lluvia");
     await screen.findByText("Casa");
     expect(screen.queryByRole("button", { name: "Editar Casa" })).toBeNull();
-    await usuario.click(screen.getByRole("button", { name: "Nuevo punto" }));
-    await usuario.type(screen.getByLabelText("Nombre del punto"), "casa");
+    await usuario.click(screen.getByRole("button", { name: "Nueva zona" }));
+    await usuario.type(screen.getByLabelText("Nombre de la zona"), "casa");
     await usuario.click(screen.getByRole("button", { name: "Guardar" }));
     expect(await screen.findByText("Ya hay un punto de lluvia con ese nombre.")).toBeInTheDocument();
   });

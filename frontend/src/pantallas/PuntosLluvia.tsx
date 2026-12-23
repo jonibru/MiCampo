@@ -7,7 +7,7 @@ import { useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { useVolver } from "../ui/volver";
 
-// Puntos de lluvia (RF-35): los lugares donde se mide. Los agregan todos; los renombra y archiva el dueño. No se borran.
+// Puntos de lluvia (RF-35), en pantalla "zonas" (pedido del 23/12/2026): los lugares donde se mide. Los agregan todos; los renombra y archiva el dueño. No se borran.
 
 export function PuntosLluvia() {
   const esDueno = useYo().data?.rol === "dueno";
@@ -18,17 +18,17 @@ export function PuntosLluvia() {
   const puntos = consulta.data?.puntos ?? [];
   return (
     <>
-      <Encabezado titulo="Puntos de lluvia" volver={volver} />
+      <Encabezado titulo="Zonas de lluvia" volver={volver} />
       <div className="acciones-pantalla">
-        <button type="button" className="boton boton--principal" onClick={() => setAbierto("nuevo")}>Nuevo punto</button>
+        <button type="button" className="boton boton--principal" onClick={() => setAbierto("nuevo")}>Nueva zona</button>
         {esDueno && (
           <button type="button" className="boton boton--chico" aria-pressed={archivados} onClick={() => setArchivados(!archivados)}>
-            {archivados ? "Ocultar archivados" : "Ver archivados"}
+            {archivados ? "Ocultar archivadas" : "Ver archivadas"}
           </button>
         )}
       </div>
       <section className="hoja">
-        <p className="suave">Los mm de cada día son el promedio de los puntos que cargues ese día.</p>
+        <p className="suave">Los mm de cada día son el promedio de todas las zonas. La que no cargues cuenta como 0.</p>
         {consulta.isPending ? (
           <Cargando />
         ) : falloSinDatos(consulta) ? (
@@ -37,12 +37,12 @@ export function PuntosLluvia() {
             <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
           </Aviso>
         ) : puntos.length === 0 ? (
-          <p className="vacio">Todavía no hay puntos. Por ejemplo: Casa, Estancia.</p>
+          <p className="vacio">Todavía no hay zonas. Por ejemplo: Casa, Estancia.</p>
         ) : (
-          <ul className="lista" aria-label="Puntos de lluvia">
+          <ul className="lista" aria-label="Zonas de lluvia">
             {puntos.map((p) => (
               <li key={p.id} className="lista__item">
-                <div className="lista__principal">{p.nombre} {p.archivado && <span className="etiqueta">Archivado</span>}</div>
+                <div className="lista__principal">{p.nombre} {p.archivado && <span className="etiqueta">Archivada</span>}</div>
                 {esDueno && <button type="button" className="boton boton--chico" onClick={() => setAbierto(p)} aria-label={`Editar ${p.nombre}`}>Editar</button>}
               </li>
             ))}
@@ -77,7 +77,7 @@ function DialogoPunto({ punto, alCerrar }: { punto: PuntoLluvia | null; alCerrar
   function guardar(e: FormEvent) {
     e.preventDefault();
     const n = nombre.trim();
-    if (!n) return setError({ campo: "Escribí el nombre del punto." });
+    if (!n) return setError({ campo: "Escribí el nombre de la zona." });
     hacer(async () => {
       if (punto === null) await crear.mutateAsync(n);
       else if (n !== punto.nombre) await renombrar.mutateAsync({ id: punto.id, nombre: n });
@@ -85,11 +85,11 @@ function DialogoPunto({ punto, alCerrar }: { punto: PuntoLluvia | null; alCerrar
   }
 
   return (
-    <Dialogo titulo={punto ? "Editar punto" : "Nuevo punto"} alCerrar={alCerrar} bloqueado={ocupado}>
+    <Dialogo titulo={punto ? "Editar zona" : "Nueva zona"} alCerrar={alCerrar} bloqueado={ocupado}>
       <form onSubmit={guardar} noValidate>
         {error.general && <Aviso tipo="error">{error.general}</Aviso>}
         <div className="campo">
-          <label htmlFor="punto-nombre">Nombre del punto</label>
+          <label htmlFor="punto-nombre">Nombre de la zona</label>
           <input id="punto-nombre" value={nombre} maxLength={60} onChange={(e) => setNombre(e.target.value)} autoComplete="off"
             aria-invalid={!!error.campo} aria-describedby={error.campo ? "punto-nombre-error" : undefined} />
           {error.campo && <span id="punto-nombre-error" className="campo__error">{error.campo}</span>}

@@ -12,7 +12,7 @@ import { FormMediciones } from "./FormMediciones";
 import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
 
 // Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09). Con puntos
-// de lluvia, se elige cargar general (vale para todos) o por puntos (un casillero por punto; pedido del 23/12/2026).
+// de lluvia (en pantalla, "zonas": pedido del 23/12/2026), se elige cargar general o por zona (un casillero por cada una).
 
 /** "Lluvia de 20 mm en Rivas"; sin punto, "Lluvia de 20 mm". */
 export function tituloLluvia(l: Pick<Lluvia, "mm" | "punto">): string {
@@ -53,8 +53,8 @@ export function Lluvias() {
           <>
             {hayPuntos && !general
               ? <FormMediciones puntos={puntos.data!.puntos} {...comunes}>{elegir}</FormMediciones>
-              : <FormLluvia nota={hayPuntos ? "Vale para todos los puntos." : undefined} {...comunes}>{elegir}</FormLluvia>}
-            <Link className="inicio__ver" to="/puntos-lluvia">{hayPuntos ? "Editar los puntos de lluvia" : "¿Medís en varios lugares? Agregá los puntos"}</Link>
+              : <FormLluvia nota={hayPuntos ? "Vale para todas las zonas." : undefined} {...comunes}>{elegir}</FormLluvia>}
+            <Link className="inicio__ver" to="/puntos-lluvia">{hayPuntos ? "Editar las zonas de lluvia" : "¿Medís en varios lugares? Agregá las zonas"}</Link>
           </>
         )}
       </section>
@@ -319,7 +319,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
             <p className="total">Total del mes: {formatearMm(consulta.data.total_mm)} mm</p>
           ) : (
             <div className="calendario__dia-elegido">
-              <p className="total">{fechaCorta(dia)}: {formatearMm(mmDelDia(dia) ?? "0")} mm{puntosDelDia(dia) > 1 && ` (promedio de ${puntosDelDia(dia)} puntos)`}</p>
+              <p className="total">{fechaCorta(dia)}: {formatearMm(mmDelDia(dia) ?? "0")} mm{puntosDelDia(dia) > 1 && ` (promedio de ${puntosDelDia(dia)} zonas)`}</p>
               <button type="button" className="boton boton--chico" onClick={() => setDia(null)}>Ver todo el mes</button>
             </div>
           )}
