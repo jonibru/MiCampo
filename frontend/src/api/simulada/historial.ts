@@ -9,8 +9,9 @@ import { aCombustible } from "./combustible";
 import { aCompra } from "./compras";
 import { aDesmonte } from "./desmontes";
 import { aLabor } from "./labores";
+import { aSilobolsa } from "./silobolsas";
 
-const TIPOS: TipoCargaHistorial[] = ["labor", "lluvia", "compra", "gasoil", "desmonte"];
+const TIPOS: TipoCargaHistorial[] = ["labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa"];
 const SOLO_DUENO = "Quién cargó cada cosa lo ve solo el dueño.";
 
 interface Fila {
@@ -55,6 +56,7 @@ export function handlersHistorial(obtener: () => EstadoSim, aLluvia: (l: LluviaS
       ...e.compras.map((c) => fila("compra", c, vista(aCompra(e, c, u), !!c.anulada_en))),
       ...e.combustible.map((c) => fila("gasoil", c, vista(aCombustible(e, c, u), !!c.anulada_en))),
       ...e.desmontes.map((d) => fila("desmonte", d, vista(aDesmonte(e, d, u), !!d.anulada_en), { lote_id: d.lote_id })),
+      ...e.silobolsas.map((s) => fila("silobolsa", s, vista(aSilobolsa(e, s, u), !!s.anulada_en), { lote_id: s.lote_id })),
     ];
   }
 
@@ -84,7 +86,7 @@ export function handlersHistorial(obtener: () => EstadoSim, aLluvia: (l: LluviaS
         .filter((f) => f.fecha >= p.desde && f.fecha <= p.hasta)
         .filter((f) => !tipo || f.tipo === tipo)
         .filter((f) => !persona || f.creado_por === persona)
-        // Con un lote: sus labores y desmontes, y las lluvias, que son del establecimiento.
+        // Con un lote: sus labores, desmontes y silobolsas, y las lluvias, que son del establecimiento.
         .filter((f) => loteExiste && (!lote || f.lote_id === lote || f.tipo === "lluvia"))
         .filter((f) => anuladas === "con" || (anuladas === "solo") === (f.anulada_en !== null))
         .filter((f) => !ver || f.incompleta)

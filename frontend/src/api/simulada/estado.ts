@@ -97,6 +97,25 @@ export interface DesmonteSim {
   motivo_anulacion: string | null;
 }
 
+/** Una silobolsa (RN-33). Las toneladas van sin ceros de más; `lote_id` null es la casa. */
+export interface SilobolsaSim {
+  id: string;
+  nombre: string;
+  fecha: string;
+  lote_id: string | null;
+  cultivo_id: string;
+  toneladas: string;
+  variedad: string | null;
+  humedad: string | null; // 1 decimal
+  lote_origen_id: string | null;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
 export interface CicloSim {
   id: string;
   estado: "en_preparacion" | "abierto";
@@ -228,6 +247,7 @@ export interface EstadoSim {
   puntos: PuntoLluvia[];
   combustible: CombustibleSim[];
   desmontes: DesmonteSim[];
+  silobolsas: SilobolsaSim[];
   compras: CompraSim[];
   campos: CampoSim[];
   lotes: LoteSim[];
@@ -274,6 +294,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     puntos: [],
     combustible: [],
     desmontes: [],
+    silobolsas: [],
     compras: [],
     campos: [
       { id: "ca-1", nombre: "La Loma", archivado: false },

@@ -5,12 +5,14 @@ import { useAnularCombustible } from "../api/combustible";
 import { useAnularCompra } from "../api/compras";
 import { useAnularDesmonte } from "../api/desmontes";
 import { useHistorial } from "../api/historial";
-import type { AnulacionCarga, CargaHistorial, Combustible, Compra, Desmonte, FiltrosHistorial, Labor, Lluvia } from "../api/tipos";
+import { useAnularSilobolsa } from "../api/silobolsas";
+import type { AnulacionCarga, CargaHistorial, Combustible, Compra, Desmonte, FiltrosHistorial, Labor, Lluvia, Silobolsa } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada, DialogoAnularCarga, FilasAnulacion } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { FiltroActivo } from "../ui/filtro";
 import { Icono, type NombreIcono } from "../ui/iconos";
+import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsas";
 import { useOrigen, type Origen } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, momento, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
@@ -35,7 +37,7 @@ function costoDe(d: Desmonte): string | null {
   return partes.join(" · ");
 }
 
-/** Cada tipo de carga con su ícono, para reconocerlo de un vistazo: siembra, aplicación, otra labor, gasoil, lluvia, desmonte y compra. */
+/** Cada tipo de carga con su ícono, para reconocerlo de un vistazo: siembra, aplicación, otra labor, gasoil, lluvia, desmonte, compra y silobolsa. */
 function iconoDeLabor(codigo: string): NombreIcono {
   if (codigo === "siembra") return "siembra";
   if (codigo.startsWith("pulverizacion") || codigo === "fertilizacion") return "pulverizacion";
@@ -176,6 +178,7 @@ function idDe(c: CargaHistorial): string {
     case "gasoil": return c.gasoil.id;
     case "desmonte": return c.desmonte.id;
     case "compra": return c.compra.id;
+    case "silobolsa": return c.silobolsa.id;
   }
 }
 
@@ -190,6 +193,7 @@ function ItemCarga({ carga: c, porLote, alAnular }: { carga: CargaHistorial; por
       alAnular={() => alAnular(`Listo: anulaste los ${litros(c.gasoil.litros)} de gasoil del ${fechaCorta(c.gasoil.fecha)}.`)} />;
     case "compra": return <ItemCompra compra={c.compra} anulacion={anulacion}
       alAnular={() => alAnular(`Listo: anulaste la compra del ${fechaCorta(c.compra.fecha)}. El stock vuelve a lo de antes.`)} />;
+    case "silobolsa": return <ItemSilobolsa silobolsa={c.silobolsa} anulacion={anulacion} alAnular={() => alAnular(silobolsaAnulada(c.silobolsa))} />;
     case "desmonte": return <ItemDesmonte desmonte={c.desmonte} anulacion={anulacion}
       alAnular={() => alAnular(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
   }
@@ -341,6 +345,45 @@ export function ItemDesmonte({ desmonte: d, alAnular, anulacion }: { desmonte: D
       {anulando && (
         <DialogoAnularCarga titulo={`¿Anular el desmonte de ${ha(d.ha)} en ${d.lote.nombre}?`} id={d.id} anulacion={mutacion}
           detalle="Las ha vuelven a ser de monte." alCerrar={() => setAnulando(false)} alAnular={alAnular} />
+      )}
+    </Ampliable>
+  );
+}
+
+/** El aviso después de anularla, también desde el detalle del lote. */
+export const silobolsaAnulada = (s: Silobolsa) => `Listo: anulaste ${conRotulo(s.nombre)} (${toneladas(s.toneladas)} de ${s.cultivo.nombre.toLowerCase()}).`;
+
+export function ItemSilobolsa({ silobolsa: s, alAnular, anulacion }: { silobolsa: Silobolsa; alAnular: () => void; anulacion?: AnulacionCarga }) {
+  const [anulando, setAnulando] = useState(false);
+  const mutacion = useAnularSilobolsa();
+  const origen = useOrigen();
+  const donde = useDonde();
+  const nombreDeLote = useNombreDeLote();
+  const nombre = conRotulo(s.nombre);
+  return (
+    <Ampliable anulada={!!anulacion} icono="silobolsa" titulo={`${nombre} · ${toneladas(s.toneladas)}`} resumen={<>{s.cultivo.nombre} · {donde(s)}</>}
+      etiqueta={`${nombre}, ${toneladas(s.toneladas)} de ${s.cultivo.nombre.toLowerCase()} ${donde(s)}`}>
+      <table className="tabla-datos">
+        <tbody>
+          <tr><th scope="row">Cantidad</th><td>{toneladas(s.toneladas)}</td></tr>
+          <tr><th scope="row">Grano</th><td>{s.cultivo.nombre}</td></tr>
+          <tr><th scope="row">Dónde está</th><td>{s.lote ? `${s.lote.campo} · ${s.lote.nombre}` : "En la casa"}</td></tr>
+          {s.variedad && <tr><th scope="row">Variedad</th><td>{s.variedad}</td></tr>}
+          {s.humedad && <tr><th scope="row">Humedad</th><td>{formatearSinCeros(s.humedad)}%</td></tr>}
+          {s.lote_origen && <tr><th scope="row">Salió del</th><td>{nombreDeLote(s.lote_origen)}</td></tr>}
+          <tr><th scope="row">Cargó</th><td>{quien(s)}</td></tr>
+          <tr><th scope="row">Cuándo</th><td>{momento(s.creado_en)}</td></tr>
+          <FilasAnulacion anulacion={anulacion} />
+        </tbody>
+      </table>
+      {!anulacion && (
+        <div className="botones" style={{ marginTop: "0.75rem", flexWrap: "wrap" }}>
+          <Link className="boton boton--chico" to={`/silobolsas/${s.id}`} state={origen()}>Ver la silobolsa</Link>
+          {s.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta silobolsa</button>}
+        </div>
+      )}
+      {anulando && (
+        <DialogoAnularCarga titulo={`¿Anular ${nombre}?`} id={s.id} anulacion={mutacion} alCerrar={() => setAnulando(false)} alAnular={alAnular} />
       )}
     </Ampliable>
   );
