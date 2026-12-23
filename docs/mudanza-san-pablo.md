@@ -34,10 +34,10 @@ Si sigue en `false` y ahora aparece un paso `error` en la línea de tiempo del m
 ## 1. Fly.io: cuenta, app y claves
 
 1. Crear la cuenta en <https://fly.io> y cargar una tarjeta.
-2. Instalar el programa (PowerShell), cerrar y volver a abrir la terminal, y entrar:
+2. Instalar el programa (PowerShell normal, no como administrador), cerrar y volver a abrir la terminal, y entrar:
 
 ```powershell
-powershell -Command "iwr https://fly.io/install.ps1 -useb | iex"
+irm https://fly.io/install.ps1 | iex
 fly auth login
 ```
 
