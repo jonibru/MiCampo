@@ -383,6 +383,15 @@ Modelo de datos:
 
 ---
 
+## 23/12 · El backend va en Northflank, no en Fly.io
+
+**Modifica "Hosting del backend y portabilidad" (Parte 2, sección 1), RNF-08 y RNF-21, y la tabla de costos:** donde dice Fly.io, va Northflank, región São Paulo: unos US$ 5,40 por mes con 0,2 vCPU y 512 MB, siempre encendido. Render queda unos días como respaldo.
+
+| 23 Dic 2026 | El backend de producción va en Northflank (São Paulo) y no en Fly.io. Reemplaza la decisión del 1/12 | Fly.io dejó de aceptar servidores nuevos en São Paulo y no le quedan regiones en Sudamérica. El contenedor es portable: no cambió el código |
+|---|---|---|
+
+---
+
 ## 23/12 · Gasoil comprado y gasoil que trajeron
 
 **Amplía lo del 21/12:** el gasoil sigue sin sumar a los costos ni ser stock.

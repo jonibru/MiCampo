@@ -1,0 +1,30 @@
+# Variables del backend en Northflank (São Paulo) y en Render (respaldo). Se pegan en Environment, en formato ENV.
+# Acá van solo los nombres y los valores que no son secretos: NUNCA completar una clave en este archivo.
+# Tienen que estar todas: si falta una opcional, el servicio arranca igual y esa parte no anda (así faltaron los
+# audios, RB-03). tests/unit/test_despliegue.py controla que esta lista y render.yaml pidan lo mismo.
+
+# Rol micampo_app, por el pooler de Supabase en modo sesión (puerto 5432)
+DATABASE_URL=
+# El permanente, del usuario del sistema
+WHATSAPP_TOKEN=
+WHATSAPP_PHONE_NUMBER_ID=
+WHATSAPP_APP_SECRET=
+WHATSAPP_VERIFY_TOKEN=
+WHATSAPP_API_VERSION=v23.0
+ANTHROPIC_API_KEY=
+SUPABASE_URL=
+# Direcciones del panel, separadas por coma
+PANEL_ORIGENES=https://micampo-panel.pages.dev
+# Audios del bot (RB-03): estas tres y SUPABASE_URL
+SUPABASE_PUBLISHABLE_KEY=
+BOT_AUDIOS_EMAIL=
+BOT_AUDIOS_PASSWORD=
+# Transcripción (RB-04)
+ELEVENLABS_API_KEY=
+# Crear cuentas (RF-23). Pueden faltar mientras no se active
+SUPABASE_SECRET_KEY=
+BOT_TELEFONO=
+# El worker del bot: 1 prendido, 0 apagado. Un solo servicio prendido por vez
+BOT_WORKER=0
+# El puerto en el que escucha el servicio
+PORT=8000

@@ -240,7 +240,7 @@ export function ItemLluvia({ lluvia: l, alAnular, resumen, anulacion }: { lluvia
       <table className="tabla-datos">
         <tbody>
           <tr><th scope="row">Milímetros</th><td>{formatearMm(l.mm)} mm</td></tr>
-          {l.punto && <tr><th scope="row">Punto</th><td>{l.punto.nombre}</td></tr>}
+          {l.punto && <tr><th scope="row">Zona</th><td>{l.punto.nombre}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(l)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(l.creado_en)}</td></tr>
           <FilasAnulacion anulacion={anulacion} />
