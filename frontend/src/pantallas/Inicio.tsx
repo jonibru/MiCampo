@@ -1,5 +1,6 @@
 import { falloSinDatos } from "../api/consultas";
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { useCampos } from "../api/campos";
 import { useLabores } from "../api/labores";
@@ -110,7 +111,8 @@ function NombreEstablecimiento() {
           <Icono nombre="abajo" tamano={22} />
         </button></span>
       </span>
-      {abierto && (
+      {/* Va en el body y no adentro del h1: ahí heredaba la letra ancha y gruesa del título. */}
+      {abierto && createPortal(
         <Dialogo titulo="Establecimiento" alCerrar={cerrar} bloqueado={cambiar.isPending}>
           <p className="inicio__elegir-nota">Lo que cargues por el panel o por audio va al que elijas.</p>
           {cambiar.isError && <Aviso tipo="error">{cambiar.error instanceof ErrorApi ? cambiar.error.message : "No se pudo cambiar. Probá de nuevo."}</Aviso>}
@@ -129,7 +131,8 @@ function NombreEstablecimiento() {
             })}
           </ul>
           <button type="button" className="boton" onClick={cerrar} disabled={cambiar.isPending}>Volver</button>
-        </Dialogo>
+        </Dialogo>,
+        document.body,
       )}
     </>
   );
