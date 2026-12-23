@@ -22,8 +22,8 @@ Propuesta del 23/12/2026, a partir del pedido de la familia y sus pantallas (`pa
 
 | Sesión | Qué | Estado |
 |---|---|---|
-| A | Cargar silobolsa (panel y WhatsApp) | próxima |
-| B | Orden de trabajo para el plaguero, con PDF | después de la A |
+| A | Cargar silobolsa (panel y WhatsApp) | hecha (23/12) |
+| B | Orden de trabajo para el plaguero, con PDF | hecha en su rama (23/12), falta mergear |
 | 1 | Precio usado en cada labor | después |
 | 2 | Calculadora de margen | después |
 | 3 | Resto de granos: sacar kilos, entregas, precio fijado y plata en granos | después; necesita A y 2 |
@@ -75,7 +75,7 @@ Solo anotar la bolsa y verla. Sacar kilos, entregas, precios y plata van despué
 
 ## B. Orden de trabajo para el plaguero, con PDF
 
-Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto las limpias), mosquito propio o dron contratado, productos y dosis por ha, tanque y caldo.
+Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto las limpias), mosquito o dron contratado, productos y dosis por ha, tanque y caldo.
 
 **Cuentas**
 
@@ -101,7 +101,9 @@ Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto 
 
 **Base:** `orden_trabajo` y `orden_insumo`, con la labor que generó; tanque y caldo por defecto en el establecimiento, por equipo.
 
-**Tanque y caldo.** Los carga cada productor. La primera vez el casillero va vacío, con 3.000 l y 100 l/ha (dron: 40 y 10) solo como ejemplo en gris, y por WhatsApp se preguntan. Lo que se pone queda guardado para las próximas órdenes y se puede cambiar en cada una. Nunca se calcula con el ejemplo: un tanque equivocado da mal la mezcla.
+**Tanque y caldo.** Los carga el dueño en Más → Valores de referencia, por equipo (decidido el 23/12). Si no los cargó, la primera vez el casillero va vacío, con 3.000 l y 100 l/ha (dron: 40 y 10) solo como ejemplo en gris, y por WhatsApp se preguntan. Lo que pone el dueño esa primera vez queda guardado para las próximas órdenes; después, lo que se cambia en una orden vale solo para esa. Nunca se calcula con el ejemplo: un tanque equivocado da mal la mezcla.
+
+**Más adelante:** un productor con dos mosquitos distintos, o que contrata uno. Hoy hay un tanque y un caldo por tipo de equipo, y "Mosquito" es siempre el propio.
 
 ---
 

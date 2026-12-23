@@ -104,7 +104,7 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
     worker.procesar_todo()
     assert canal.textos()[-2:] == ["Listo, cargué la labor: Pulverización con mosquito en Lote 1, 50 ha, "
                                    "el miércoles 2/12/2026.",
-                                   "Glifosato 48% quedó en −100 l. ¿Cargamos la compra?"]        # D6 (24/12/2026)
+                                   "Glifosato 48% quedó en −100 l. ¿Cargamos la compra?"]        # D6 (23/12/2026)
     assert labores(admin, est) == [(date(2026, 12, 2), "pulverizacion_mosquito", Decimal("50.00"), False,
                                     est["dueno"], "bot", m, Decimal("900.00"))]
     assert stock(admin, est["glifo"]) == Decimal("-100")

@@ -1,4 +1,4 @@
-"""La orden de trabajo para el plaguero, por WhatsApp (24/12/2026; mejoras de diciembre, punto B; RB-07, RB-08, RB-18, RB-26,
+"""La orden de trabajo para el plaguero, por WhatsApp (23/12/2026; mejoras de diciembre, punto B; RB-07, RB-08, RB-18, RB-26,
 RB-28).
 
 "Armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1." El lote, las ha y los productos se

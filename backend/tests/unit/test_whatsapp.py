@@ -181,7 +181,7 @@ def test_un_audio_mas_grande_de_lo_que_dice_se_corta_sin_leerlo_entero(monkeypat
         _bajar(monkeypatch, {"url": "https://meta.test/a", "mime_type": "audio/ogg"}, b"x" * 50, maximo=10)
 
 
-# Documentos y botones con su propio texto (24/12/2026) ----------------------------------------------------------------
+# Documentos y botones con su propio texto (23/12/2026) ----------------------------------------------------------------
 
 def test_un_documento_se_sube_y_se_manda_con_su_nombre(monkeypatch):
     import io

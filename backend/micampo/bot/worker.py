@@ -27,7 +27,7 @@
   la otra». El modelo elige cuál de las últimas cargas de la persona (7 días) y qué quiere; el sistema muestra cómo
   queda y, con el "Sí", anula la anterior y carga la corregida en la misma transacción (RF-13). Si no se sabe cuál,
   se pregunta con la lista.
-- Órdenes para el plaguero (24/12/2026; mejoras de diciembre, punto B): no mueven stock ni costos, así que se guardan sin
+- Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B): no mueven stock ni costos, así que se guardan sin
   el "Sí", apenas no les falta nada, después de las cargas del mismo mensaje. El texto de la orden va en un mensaje solo,
   para reenviar. "Hecho" carga la labor de la orden, con el "Sí" de siempre (D1).
 - Aviso de compra (D6): si un producto pasó a negativo con una labor recién cargada, se ofrece cargar la compra. No bloquea

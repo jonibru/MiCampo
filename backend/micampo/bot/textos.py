@@ -92,7 +92,7 @@ NADA_CAMBIADO = "Listo, no cambié nada."
 MODIFICAR_CON_PENDIENTE = ("Tengo una carga esperando que la confirmes. Terminemos con esta y después decime qué querés "
                            "cambiar de la anterior.")
 # Un costo de servicio dicho en una labor que no fue contratada (logs del 17/12/2026: «fue con dron, 10 dólares»).
-# Órdenes para el plaguero (24/12/2026; mejoras de diciembre, punto B). El texto de la orden va en un mensaje solo.
+# Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B). El texto de la orden va en un mensaje solo.
 ORDEN_LISTA = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *hecho*."
 ORDENES_LISTAS = "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*."
 ORDEN_REEMPLAZA = "Reemplaza a la {orden}, que quedó anulada."

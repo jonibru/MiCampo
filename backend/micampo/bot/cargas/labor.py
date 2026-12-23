@@ -37,7 +37,7 @@ Pedidos del 21/12/2026:
 - «Misma dosis que el lote 5»: el modelo solo dice de qué lote; el sistema copia los productos y las dosis de la última
   labor de ese tipo en ese lote, y la confirmación dice de dónde salieron. Si no la encuentra, pregunta.
 - Notas de la siembra: la distancia entre surcos y las semillas por metro, si se dicen.
-- «Hecho» (24/12/2026; mejoras de diciembre, punto B): la labor sale de una orden para el plaguero. Se toman su lote, sus ha,
+- «Hecho» (23/12/2026; mejoras de diciembre, punto B): la labor sale de una orden para el plaguero. Se toman su lote, sus ha,
   sus productos y sus dosis, con la fecha de hoy; lo que la persona diga distinto va encima. Si hay varias pendientes y no
   se sabe cuál, se pregunta con la lista.
 - Un campo con un solo lote alcanza para saber el lote («el lote Bambi»: el único del campo Bambi).
@@ -655,7 +655,7 @@ class Labor:
         fecha = formatear_fecha(date.fromisoformat(datos["fecha"])) if datos.get("fecha") else "fecha sin definir"
         return f"{que} en {donde}, {ha}, el {fecha}"
 
-    # La orden que se hizo (24/12/2026) --------------------------------------------------------------------------------
+    # La orden que se hizo (23/12/2026) --------------------------------------------------------------------------------
 
     def _resolver_orden(self, conn, datos: dict) -> Revision | None:
         if not datos.get("de_orden") or datos.get("orden_id"):

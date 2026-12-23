@@ -1,4 +1,4 @@
-"""La orden del plaguero por WhatsApp: pedirla, el PDF, "hecho" y el aviso de compra (24/12/2026; docs/mejoras-diciembre,
+"""La orden del plaguero por WhatsApp: pedirla, el PDF, "hecho" y el aviso de compra (23/12/2026; docs/mejoras-diciembre,
 punto B; decisiones D1 y D6).
 
 RN-09, RN-30, RN-32; RB-02, RB-05, RB-07, RB-08, RB-10, RB-18, RB-22, RB-26, RB-28; RNF-01, RNF-16. El reloj de los tests
