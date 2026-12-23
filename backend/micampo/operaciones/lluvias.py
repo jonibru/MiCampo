@@ -1,12 +1,14 @@
 """Lluvias por establecimiento: fecha, mm y, si se dice, el punto donde se midió; solo como registro (RF-35).
 
-Los mm de un día son el promedio de los puntos medidos ese día (pedido del 22/12/2026): primero se suma lo de cada
-punto, porque puede haber dos chaparrones, y después se promedia. Un punto sin dato ese día no cuenta como cero; si no
-llovió ahí, se carga un 0. La lluvia sin punto («General») es un punto más. El total de un período es la suma de los
-promedios de cada día, redondeados a un decimal, así coincide con el calendario.
+Una lluvia se carga general o por puntos (pedido del 23/12/2026). La general cuenta en todos los puntos. Por puntos, los
+mm del día son el promedio de todos los puntos en uso, y el que quedó sin cargar cuenta como 0. Lo de un mismo día se
+suma: mm del día = general + (suma de los puntos / cantidad de puntos).
+En cada día cuentan los puntos que estaban en uso en su última carga por puntos, más los que tengan dato: así, agregar o
+archivar un punto no cambia los días ya cargados. El total de un período es la suma de los días, redondeados a un
+decimal, y coincide con el calendario.
 """
-from collections.abc import Hashable, Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import UUID
@@ -14,7 +16,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
-from micampo.operaciones.puntos_lluvia import GENERAL, Punto, obtener_punto
+from micampo.operaciones.puntos_lluvia import Punto, listar_puntos, obtener_punto
 
 MM_MAXIMO = Decimal("1000")
 
@@ -90,24 +92,73 @@ def cargar_mediciones(conn: psycopg.Connection, fecha: date, mediciones: list[tu
             for punto, mm in validar_mediciones(conn, fecha, mediciones, hoy)]
 
 
-def promedio(mediciones: Iterable[tuple[Hashable, Decimal]]) -> Decimal:
-    """El promedio de un día: suma lo de cada punto y promedia los puntos (la misma cuenta que _DIAS)."""
-    por_punto: dict[Hashable, Decimal] = {}
-    for punto, mm in mediciones:
-        por_punto[punto] = por_punto.get(punto, Decimal("0")) + Decimal(mm)
-    return (sum(por_punto.values()) / len(por_punto)).quantize(Decimal("0.1"), ROUND_HALF_UP)
+# Los puntos que cuentan cada día con lluvia (`m`), con la general de ese día y lo propio. Parámetros: desde y hasta.
+_MEDIDOS = """
+  with l as (
+    select fecha, punto_id, mm, creado_en from lluvia
+    where establecimiento_id = app.establecimiento_id() and fecha between %s and %s and anulada_en is null
+  ), d as (
+    select fecha, coalesce(sum(mm) filter (where punto_id is null), 0) as general,
+      max(creado_en) filter (where punto_id is not null) as cargada
+    from l group by fecha
+  ), propios as (
+    select fecha, punto_id, sum(mm) as mm from l where punto_id is not null group by fecha, punto_id
+  ), m as (
+    select d.fecha, d.general, p.id as punto_id, p.nombre, x.mm as propio
+    from d join punto_lluvia p on p.establecimiento_id = app.establecimiento_id()
+    left join propios x on x.fecha = d.fecha and x.punto_id = p.id
+    where x.punto_id is not null
+      or (p.creado_en <= d.cargada and (p.archivado_en is null or p.archivado_en > d.cargada))
+  )"""
 
 
-def por_punto(conn: psycopg.Connection, desde: date, hasta: date) -> list[tuple[UUID | None, str, Decimal]]:
-    """(id del punto, nombre, mm sumados) de cada punto con mediciones en el período; «General», al final."""
+@dataclass(frozen=True)
+class DiaLluvia:
+    """Lo cargado un día. Las claves de los puntos son su id (como texto) o, si todavía no se creó, otra cualquiera."""
+    general: Decimal | None = None                            # None: no hay lluvia general
+    propios: dict[str, Decimal] = field(default_factory=dict)  # lo cargado en cada punto
+    contados: dict[str, str] = field(default_factory=dict)     # los puntos que cuentan ese día, con su nombre
+    en_uso: dict[str, str] = field(default_factory=dict)       # los que contarían con una carga más por puntos
+
+    @property
+    def mm(self) -> Decimal:
+        media = sum(self.propios.values(), Decimal("0")) / len(self.contados) if self.contados else Decimal("0")
+        return ((self.general or Decimal("0")) + media).quantize(Decimal("0.1"), ROUND_HALF_UP)
+
+    @property
+    def sin_dato(self) -> list[str]:
+        return [nombre for clave, nombre in self.contados.items() if clave not in self.propios]
+
+    def con(self, nuevas: Iterable[tuple[str | None, str | None, Decimal]]) -> "DiaLluvia":
+        """Cómo quedaría el día al sumar esas lluvias: (clave del punto o None si es general, nombre, mm)."""
+        general, propios, contados = self.general, dict(self.propios), dict(self.contados)
+        for clave, nombre, mm in nuevas:
+            if clave is None:
+                general = (general or Decimal("0")) + mm
+            else:
+                propios[clave] = propios.get(clave, Decimal("0")) + mm
+                contados = {**contados, **self.en_uso, clave: nombre}
+        return DiaLluvia(general, propios, contados, self.en_uso)
+
+
+def dia_de_lluvia(conn: psycopg.Connection, fecha: date) -> DiaLluvia:
+    general = conn.execute("select sum(mm) from lluvia where establecimiento_id = app.establecimiento_id() "
+                           "and fecha = %s and punto_id is null and anulada_en is null", (fecha,)).fetchone()[0]
+    medidos = conn.execute(f"{_MEDIDOS} select punto_id, nombre, propio from m order by lower(nombre)",
+                           (fecha, fecha)).fetchall()
+    return DiaLluvia(general, {str(p): mm for p, _, mm in medidos if mm is not None}, {str(p): n for p, n, _ in medidos},
+                     {str(p.id): p.nombre for p in listar_puntos(conn)})
+
+
+def por_punto(conn: psycopg.Connection, desde: date, hasta: date) -> list[tuple[UUID, str, Decimal]]:
+    """(id, nombre, mm) de cada punto que cuenta en el período: lo suyo más lo general."""
     return conn.execute(
-        "select l.punto_id, coalesce(p.nombre, %s), sum(l.mm) from lluvia l left join punto_lluvia p on p.id = l.punto_id "
-        "where l.establecimiento_id = app.establecimiento_id() and l.fecha between %s and %s and l.anulada_en is null "
-        "group by l.punto_id, p.nombre order by l.punto_id is null, lower(p.nombre)", (GENERAL, desde, hasta)).fetchall()
+        f"{_MEDIDOS} select punto_id, nombre, coalesce(sum(propio), 0) + (select sum(general) from d) from m "
+        "group by punto_id, nombre order by lower(nombre)", (desde, hasta)).fetchall()
 
 
 def mm_cargados_el(conn: psycopg.Connection, fecha: date) -> Decimal | None:
-    """Los mm de ese día (sin anuladas), con el promedio de los puntos. None si no hay nada."""
+    """Los mm de ese día (sin anuladas). None si no hay nada."""
     dias = resumen_lluvia(conn, fecha, fecha).dias
     return dias[0][1] if dias else None
 
@@ -119,18 +170,21 @@ def formatear_mm(valor) -> str:
 
 def avisos_lluvia(conn: psycopg.Connection, fecha: date, punto_id: UUID | None = None, *,
                   en_punto: bool = False) -> list[str]:
-    """Avisos que no frenan la carga, los mismos en el bot y en el panel: ese día ya hay lluvia cargada. En un punto
-    se mira ese punto y la general, que se promedia con él. `en_punto` sin id: un punto que todavía no se creó."""
-    cargados = por_punto(conn, fecha, fecha)
+    """Avisos que no frenan la carga, los mismos en el bot y en el panel: ese día ya hay lluvia cargada. En un punto se
+    miran ese punto y la general, que se suma a todos. `en_punto` sin id: un punto que todavía no se creó."""
+    dia = dia_de_lluvia(conn, fecha)
     if punto_id is None and not en_punto:
-        if not cargados:
+        if dia.general is None and not dia.propios:
             return []
-        como = " (promedio de los puntos)" if any(p for p, _, _ in cargados) else ""
-        return [f"Ojo: ese día ya hay {formatear_mm(mm_cargados_el(conn, fecha))} mm cargados{como}."]
-    avisos = [f"Ojo: ese día ya hay {formatear_mm(mm)} mm cargados en {nombre}."
-              for p, nombre, mm in cargados if p is not None and p == punto_id]
-    return avisos + [f"Ojo: ese día ya hay {formatear_mm(mm)} mm cargados sin punto, que entran en el promedio."
-                     for p, _, mm in cargados if p is None]
+        como = " (promedio de los puntos)" if len(dia.contados) > 1 else ""
+        return [f"Ojo: ese día ya hay {formatear_mm(dia.mm)} mm cargados{como}."]
+    clave, avisos = str(punto_id), []
+    if clave in dia.propios:
+        avisos.append(f"Ojo: ese día ya hay {formatear_mm(dia.propios[clave])} mm cargados en {dia.contados[clave]}.")
+    if dia.general is not None:
+        avisos.append(f"Ojo: ese día ya hay {formatear_mm(dia.general)} mm de lluvia general, que se suman a todos los "
+                      "puntos.")
+    return avisos
 
 
 def avisos_mediciones(conn: psycopg.Connection, fecha: date, puntos: list[UUID | None]) -> list[str]:
@@ -144,19 +198,23 @@ class ResumenLluvia:
     hasta: date
     total_mm: Decimal
     dias: list[tuple[date, Decimal]]
+    puntos: dict[date, int] = field(default_factory=dict)    # cuántos puntos se promedian cada día; 0, solo general
 
 
 def resumen_lluvia(conn: psycopg.Connection, desde: date, hasta: date, punto_id: UUID | None = None) -> ResumenLluvia:
-    """Total y detalle por día entre dos fechas (inclusive), sin anuladas: el promedio de los puntos o, con
-    `punto_id`, solo lo de ese punto."""
-    dias = conn.execute(
-        "select fecha, round(avg(mm), 1) from ("
-        "  select fecha, punto_id, sum(mm) as mm from lluvia where establecimiento_id = app.establecimiento_id() "
-        "  and fecha between %s and %s and anulada_en is null and (%s::uuid is null or punto_id = %s) "
-        "  group by fecha, punto_id) p group by fecha order by fecha",
-        (desde, hasta, punto_id, punto_id),
-    ).fetchall()
-    return ResumenLluvia(desde, hasta, sum((mm for _, mm in dias), Decimal("0")), [(f, mm) for f, mm in dias])
+    """Total y detalle por día entre dos fechas (inclusive), sin anuladas: el promedio de los puntos o, con `punto_id`,
+    lo de ese punto más lo general (los días en que no se cargó ninguno de los dos no figuran)."""
+    if punto_id is None:
+        filas = conn.execute(
+            f"{_MEDIDOS} select d.fecha, round(d.general + coalesce(sum(m.propio), 0) / greatest(count(m.punto_id), 1), 1), "
+            "count(m.punto_id) from d left join m on m.fecha = d.fecha group by d.fecha, d.general order by d.fecha",
+            (desde, hasta)).fetchall()
+    else:
+        filas = conn.execute(
+            f"{_MEDIDOS} select fecha, sum(mm), 1 from l where punto_id is null or punto_id = %s "
+            "group by fecha order by fecha", (desde, hasta, punto_id)).fetchall()
+    return ResumenLluvia(desde, hasta, sum((mm for _, mm, _ in filas), Decimal("0")), [(f, mm) for f, mm, _ in filas],
+                         {f: n for f, _, n in filas})
 
 
 @dataclass(frozen=True)

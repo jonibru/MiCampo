@@ -75,12 +75,13 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 
 - Los lugares donde se mide (casa, Rivas, estancia). Varios en un mensaje se confirman en un solo bloque, con el **promedio** y un renglón por punto; se puede corregir o sacar uno ("la 2 fueron 25", "la 3 no").
 - Un punto que no existe se agrega con el Sí, y la confirmación lo avisa. Uno casi igual a otro ("Ribas") se toma como ese (Rivas) y también se avisa.
-- Sin lugar, o "en todo el campo", es la lluvia **general**: cuenta como un punto más en el promedio.
-- Un punto sin dato ese día no cuenta. Para que cuente como cero: "en Rivas nada".
+- Sin lugar, o "en todo el campo", es la lluvia **general**: vale para todos los puntos. Si ese día también se cargó por puntos, se suman.
+- Los puntos que no se nombran cuentan como 0 ese día. La confirmación los dice ("Estancia y Gustavo quedan en 0") y muestra el promedio del día. Un segundo mensaje del mismo día suma a lo ya cargado.
+- Agregar o archivar un punto no cambia los días ya cargados.
 
 ## Consultas
 
-- **Lluvias:** "¿Cuánto llovió este mes?", "¿cuánto llovió en octubre?", "los últimos 10 días". Los mm de cada día son el promedio de los puntos medidos. Con un punto ("¿cuánto llovió en Rivas este mes?"), solo lo de ese punto.
+- **Lluvias:** "¿Cuánto llovió este mes?", "¿cuánto llovió en octubre?", "los últimos 10 días". Los mm de cada día son el promedio de los puntos. Con un punto ("¿cuánto llovió en Rivas este mes?"), lo de ese punto más lo general.
 - **Stock de un producto:** "¿Qué stock hay de glifosato?", "¿cuánto Roundup queda?". Si lo dicho es el comienzo del nombre o de un alias de algunos productos ("glifo"), solo esos: no los que se parecen por las letras (Glufosinato). Lo mismo en las cargas. Lo ven el dueño y el encargado, sin importes (RB-18). Si el producto se nombra por una marca, la respuesta dice la equivalencia ("Roundup (equivale a Glifosato 79%)"). Si hay varios parecidos, los lista numerados con su stock y espera la elección: "2", "el dos", "el 79" o el nombre ("Glifosato 79%") responde con ese, sin preguntar de nuevo. La lista no bloquea: si lo que sigue es otra consulta o una carga, se atiende normal, y vence a los 30 minutos, igual que la de los lotes. Si hay una carga esperando el "Sí", la lista va sin números y pide el nombre completo. Si no hay ninguno, lo dice.
 - **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
 - **Stock negativo (RB-32):** en las cargas no se avisa por WhatsApp, solo en el panel (desde el 21/12). Al consultar el stock se informa tal cual ("-10 l") y se avisa que conviene revisarlo.

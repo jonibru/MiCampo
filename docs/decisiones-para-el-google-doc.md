@@ -363,24 +363,25 @@ RF-43: "+ Cargar" ofrece labor, lluvia, gasoil y compra.
 | 21 Dic 2026 | El bot ya no muestra el total de litros, kilos o bolsas usados en una labor (RN-13) | Mensajes más cortos y fáciles de leer |
 |---|---|---|
 
-## 22/12 · Puntos de lluvia (RF-35)
+## 22/12 y 23/12 · Puntos de lluvia (RF-35)
 
 **Antes:** la lluvia era una sola para todo el establecimiento y lo cargado el mismo día se sumaba.
 
-**Nuevo:** cada establecimiento tiene sus puntos de lluvia (casa, Rivas, estancia) y cada medición puede llevar uno. Los mm de un día son el promedio de los puntos medidos ese día, y los del mes, la suma de esos promedios.
+**Nuevo:** cada establecimiento tiene sus puntos de lluvia (casa, Rivas, estancia) y la lluvia se carga **general** o **por puntos**. Los mm de un día son el promedio de los puntos, y los del mes, la suma de esos promedios.
 
-- Un punto sin dato ese día no cuenta como cero. Si no llovió ahí, se carga un 0.
+- Al cargar por puntos, el que queda sin cargar cuenta como 0.
 - Dos lluvias del mismo punto en el día se suman antes de promediar.
-- La lluvia sin punto es "general" y cuenta como un punto más. Las cargadas antes quedan así, con los mismos totales.
+- La lluvia general cuenta en todos los puntos. Si un día hay general y por puntos, se suman. Las cargadas antes de los puntos son generales, con los mismos totales.
+- En cada día cuentan los puntos en uso al cargarlo: agregar o archivar uno después no cambia los días ya cargados.
 - Los puntos los crean el dueño y el encargado, en el panel o por el bot con el mismo Sí de la carga. Los renombra y archiva solo el dueño. No se borran.
 
 RF-35:
 
-> Registrar lluvias (fecha y mm), en general o por punto de lluvia; los mm de un día son el promedio de los puntos medidos. Solo como registro; se consultan en el panel y por el bot.
+> Registrar lluvias (fecha y mm), en general o por punto de lluvia; los mm de un día son el promedio de los puntos (el que queda sin cargar cuenta como 0) y la general cuenta en todos. Solo como registro; se consultan en el panel y por el bot.
 
 Modelo de datos:
 
-> `punto_lluvia`: nombre, archivado. `lluvia` suma `punto_id` (nulo: general).
+> `punto_lluvia`: nombre, archivado, archivado_en. `lluvia` suma `punto_id` (nulo: general).
 
 ---
 

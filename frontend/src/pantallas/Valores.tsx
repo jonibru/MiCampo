@@ -120,7 +120,7 @@ export function Valores() {
     <>
       <Encabezado titulo="Valores de referencia" volver={volver} />
       <form onSubmit={enviar} noValidate aria-label="Valores de referencia">
-        <section className="hoja" aria-label="Servicios">
+        <section className="hoja valores" aria-label="Servicios">
             <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
             {filas.map((f) => {
               const id = `valor-${f.clave.replace(/\W+/g, "-")}`;

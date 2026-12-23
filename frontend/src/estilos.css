@@ -1,5 +1,6 @@
-/* Mi Campo: fondo verde medio, tarjetas blancas y amarillo para la acción principal. Pensado primero para el celular.
-   Los colores y medidas son las variables de abajo (tema "verde medio"). */
+/* Mi Campo, "Desde arriba" (elegido el 23/12/2026): el campo visto desde el aire. Una franja verde con el título, fondo salvia, parcelas
+   blancas separadas por caminos, surcos del color de cada cultivo y amarillo para la acción principal. Pensado primero
+   para el celular. Los colores y medidas son las variables de abajo; el sistema completo está en DESIGN.md. */
 
 /* Archivo, servida desde la app: la PWA no depende de Google Fonts. Licencia en fuentes/OFL-archivo.txt. */
 @font-face {
@@ -26,35 +27,49 @@
   src: url("./fuentes/saira-800-italic-latin-ext.woff2") format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
-
+/* Montserrat, para los títulos (elegida el 23/12/2026): letras anchas, que no se confunden. Licencia en fuentes/OFL-montserrat.txt. */
+@font-face {
+  font-family: "Montserrat";
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fuentes/montserrat-latin-800-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Montserrat";
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fuentes/montserrat-latin-ext-800-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 :root {
   color-scheme: only light;  /* sin oscurecido automático del navegador */
-  --fondo: #3a7a4c;          /* verde medio, fondo de toda la app */
-  --sobre-fondo: #ffffff;    /* títulos y textos sobre el fondo */
+  --fondo: #c5d2ab;          /* salvia: el campo visto desde arriba */
+  --camino: #f6f1df;         /* caminos de tierra clara entre los lotes de un campo */
   --blanco: #ffffff;
-  --texto: #10301c;
-  --texto-suave: #43604c;
+  --texto: #16291a;          /* también títulos sobre el fondo y contornos fuertes */
+  --texto-suave: #46573f;
   --verde: #1d6b35;
   --verde-oscuro: #145226;
-  --contorno-titulo: #0f3d1f; /* contorno del nombre del establecimiento en Inicio */
-  --verde-claro: #eef6ea;
-  --amarillo: #f0ce5a;       /* acción principal */
-  --amarillo-claro: #fbf3d3; /* avisos */
-  --pastilla: #fbebb0;       /* sección activa de la barra */
-  --borde: #c9d6cb;          /* separadores y bordes decorativos */
-  --borde-control: #7f9686;  /* borde de campos y casillas: 3:1 sobre blanco (WCAG 1.4.11) */
+  --verde-franja: #1f5c2d;   /* franja del título de cada pantalla */
+  --verde-monte: #16391f;    /* barra de arriba y pantalla de Entrar, detrás del logo */
+  --verde-monte-claro: #1c4526;
+  --verde-claro: #eef3e2;
+  --verde-elegido: #dcefd6;  /* lo elegido o apretado sobre verde claro */
+  --amarillo: #ffd23a;       /* acción principal */
+  --amarillo-oscuro: #efbd14; /* amarillo apretado o con el puntero encima */
+  --amarillo-claro: #fff5d1; /* avisos */
+  --pastilla: #ffe695;       /* sección activa de la barra */
+  --borde: #cbd6b8;          /* separadores y bordes decorativos */
+  --borde-control: #75876c;  /* borde de campos y casillas: 3:1 sobre blanco (WCAG 1.4.11) */
   --rojo: #b3261e;
+  --rojo-oscuro: #8f1e18;
   --rojo-claro: #fdecea;
-  --sombra: 0 -2px 12px rgb(16 48 28 / 0.18);
-  --sombra-hoja: 0 2px 6px rgb(4 20 11 / 0.12), 0 12px 28px -14px rgb(4 20 11 / 0.35);
-  --amarillo-oscuro: #e2bd3f; /* amarillo apretado o con el puntero encima */
+  --lluvia: #2f7487;
+  --lateral: #f3f6ea;        /* barra de secciones en la compu */
+  --sombra-hoja: 0 1px 0 rgb(40 60 20 / 0.14);
+  --sombra-flota: 0 6px 16px -4px rgb(22 41 26 / 0.45); /* solo lo que flota: "Cargar" y los diálogos */
   --curva: cubic-bezier(0.22, 1, 0.36, 1); /* salida rápida y suave */
-  /* "Luz de mañana" (elegido el 14/12/2026): degradé de verde oscuro arriba a verde medio abajo, con un resplandor
-     amarillo arriba a la derecha. El verde de abajo mantiene contraste AA con el texto blanco. */
-  --fondo-arriba: #1f5530;
-  --fondo-abajo: #3f8050;
-  --luz: rgb(240 206 90 / 0.35);
-  --hoja-abajo: #f7fbf5;
 
   /* Surcos por cultivo (Inicio y lotes) */
   --surco-soja: #2f7d36;
@@ -73,15 +88,16 @@
   --surco-girasol-claro: #f28a35;
 
   --fuente: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fuente-titulo: "Montserrat", var(--fuente); /* títulos de pantalla, de hoja y de diálogo */
   --letra: 1.0625rem;        /* 17 px: base grande, se lee al sol */
   --letra-chica: 0.9375rem;  /* 15 px */
   --letra-minima: 0.875rem;  /* 14 px: ningún texto más chico */
   --letra-grande: 1.5rem;
   --letra-titulo: 1.75rem;
   --toque: 3.25rem;          /* 52 px: alto mínimo de todo lo que se toca */
-  --radio: 1.375rem;         /* 22 px: tarjetas */
-  --radio-chico: 0.875rem;   /* campos de formulario */
-  --radio-boton: 1.625rem;   /* botones redondeados */
+  --radio: 0.75rem;          /* 12 px: hojas y avisos */
+  --radio-boton: 0.625rem;   /* 10 px: botones, campos de formulario y filas tocables */
+  --radio-chico: 0.375rem;   /* 6 px: parcelas, etiquetas, días del calendario */
   --espacio: 1rem;
   --alto-barra: 5rem;
   --alto-cabecera: 3.75rem;
@@ -94,20 +110,18 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; font-size: var(--letra); line-height: 1.4; caret-color: var(--verde); } /* sin fondo propio: lo pinta el degradé de abajo */
-/* El degradé queda fijo detrás de todo (no se mueve al bajar), en una capa propia para no repintar al desplazarse. */
-body::before {
-  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(120% 60% at 85% -10%, var(--luz), transparent 60%),
-    linear-gradient(180deg, var(--fondo-arriba) 0%, var(--fondo) 45%, var(--fondo-abajo) 100%);
-}
+body { margin: 0; font-size: var(--letra); line-height: 1.4; caret-color: var(--verde); }
+a { color: var(--verde-oscuro); text-underline-offset: 0.2em; }
 ::selection { background: var(--pastilla); color: var(--texto); }
 h1, h2 { text-wrap: balance; }
+/* Los títulos van con su letra y en color: claros sobre la franja, verdes sobre lo blanco */
+h1, .hoja__titulo, .titulo-seccion, .seccion__titulo, .campo-lotes__nombre, .calendario__mes, .dialogo h2, .hoja > h2 {
+  font-family: var(--fuente-titulo); font-weight: 800; letter-spacing: 0.01em; color: var(--verde);
+}
 ::placeholder { color: var(--texto-suave); font-weight: 500; opacity: 1; }
 /* Cifras del mismo ancho: los mm, las ha y los importes quedan alineados al leerlos en columna. */
 .numero, .total, .campo__numero, .datos dd, .lote-opcion__ha, .calendario__mm, .calendario__numero { font-variant-numeric: tabular-nums; }
-h1 { font-size: var(--letra-titulo); font-weight: 800; margin: 0 0 var(--espacio); color: var(--sobre-fondo); line-height: 1.15; }
+h1 { font-size: var(--letra-titulo); margin: 0 0 var(--espacio); line-height: 1.15; }
 h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 
 /* Foco visible sobre cualquier fondo: anillo oscuro con halo amarillo */
@@ -117,7 +131,7 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 
 .app { min-height: 100dvh; display: flex; flex-direction: column; }
 /* En el celular el banner solo se muestra durante la espera inicial. */
-.cabecera { background: var(--verde-oscuro); box-shadow: 0 2px 10px -4px rgb(4 20 11 / 0.5); }
+.cabecera { background: var(--verde-monte); }
 .cabecera__adentro { max-width: 40rem; margin: 0 auto; padding: 0 var(--espacio); height: var(--alto-cabecera); display: flex; align-items: center; }
 .cabecera img { height: 2.5rem; width: auto; }
 @media (width < 48rem) { .app > .cabecera { display: none; } }
@@ -126,35 +140,39 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   padding: 0 var(--espacio) calc(var(--alto-barra) + 6.5rem + env(safe-area-inset-bottom));
 }
 
-/* Encabezado de cada pantalla, sobre el fondo verde */
-.pantalla__encabezado { padding: 1.5rem 0.25rem 1rem; color: var(--sobre-fondo); }
-.pantalla__encabezado h1 { margin: 0; }
+/* Encabezado de cada pantalla: una franja verde de lado a lado, con el título claro */
+.pantalla__encabezado {
+  --franja: var(--verde-franja);
+  margin: 0 calc(-1 * var(--espacio)) var(--espacio); padding: 1.25rem 1.25rem 1.125rem; background: var(--franja); color: var(--blanco);
+}
+.pantalla__encabezado:has(.pantalla__volver) { padding-top: 0.375rem; }
+.pantalla__encabezado h1 { margin: 0; font-size: 1.95rem; line-height: 1.15; overflow-wrap: break-word; color: var(--amarillo-claro); }
 .pantalla__detalle { margin: 0.25rem 0 0; font-size: var(--letra-chica); font-weight: 600; }
 .pantalla__saludo { font-size: var(--letra-chica); font-weight: 600; }
 .pantalla__volver {
   display: inline-flex; align-items: center; gap: 0.25rem; min-height: var(--toque); margin-bottom: 0.25rem;
-  color: var(--sobre-fondo); font-weight: 700; font-size: var(--letra-chica); text-decoration: none;
+  color: inherit; font-weight: 700; font-size: var(--letra-chica); text-decoration: none;
 }
-/* Título de Inicio: el nombre del establecimiento grande y "HOY" como un sello amarillo, más chico */
-/* Saira itálica con contorno verde oscuro y una sombra corta que lo despega del fondo (17/12) */
-.inicio__establecimiento {
-  font-family: "Saira", var(--fuente); font-style: italic; font-weight: 800; font-size: 2.4rem;
-  -webkit-text-stroke: 0.14em var(--contorno-titulo); paint-order: stroke fill;
-  text-shadow: 0 3px 0 var(--contorno-titulo), 0 6px 12px rgb(0 0 0 / 0.35);
+/* Título de Inicio: el nombre del establecimiento grande y "HOY" más chico y espaciado (17/12) */
+.pantalla__encabezado:has(.inicio__establecimiento) {
+  --franja: var(--verde-monte); --linea: 5px;
+  margin-bottom: calc(var(--espacio) + var(--linea)); box-shadow: 0 var(--linea) 0 var(--amarillo);
 }
-.inicio__hoy { font-size: 1.125rem; margin-left: 0.2em; color: var(--amarillo); letter-spacing: 0.22em; white-space: nowrap; }
-.titulo-seccion { color: var(--sobre-fondo); font-size: var(--letra-grande); font-weight: 800; margin: 1.75rem 0.25rem 0.75rem; }
+.pantalla__encabezado h1:has(.inicio__establecimiento) { font-size: 2.1rem; line-height: 1.1; }
+/* Como el logo: Saira inclinada, blanca sobre verde monte, con la línea amarilla abajo (elegido el 23/12) */
+.inicio__establecimiento { font-family: "Saira", var(--fuente); font-style: italic; font-weight: 800; letter-spacing: 0; color: var(--blanco); }
+.inicio__hoy { font-size: 1rem; margin-left: 0.2em; font-family: "Saira", var(--fuente); font-style: italic; font-weight: 800; color: var(--amarillo); letter-spacing: 0.18em; white-space: nowrap; }
+.titulo-seccion { font-size: 1.375rem; margin: 1.75rem 0.25rem 0.75rem; }
 
 /* Hoja blanca: el contenido de cada pantalla va sobre una o varias */
-.hoja { background: linear-gradient(180deg, var(--blanco) 0%, var(--hoja-abajo) 100%); color: var(--texto); border-radius: var(--radio); padding: 1.125rem var(--espacio) var(--espacio); margin-bottom: var(--espacio); box-shadow: var(--sombra-hoja); }
-.hoja--apagada { background: #f4f7f3; }
+.hoja { background: var(--blanco); color: var(--texto); border-radius: var(--radio); padding: 1.125rem var(--espacio) var(--espacio); margin-bottom: var(--espacio); box-shadow: var(--sombra-hoja); }
+.hoja--apagada { background: var(--lateral); }
 .hoja__cabeza { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.25rem; }
-.hoja__titulo { font-size: 1.25rem; font-weight: 800; margin: 0 0 0.5rem; line-height: 1.2; }
+.hoja__titulo { font-size: 1.2rem; margin: 0 0 0.5rem; line-height: 1.2; }
 .hoja__cabeza .hoja__titulo { margin: 0; }
 .hoja__titulo--grupo { margin: 1.5rem 0 0.875rem; padding-top: 1.25rem; border-top: 2px solid var(--verde-claro); }
 .campo__numero::placeholder { font-size: var(--letra); }
 .hoja > p + div > .hoja__titulo--grupo, .hoja > .aviso + div > .hoja__titulo--grupo { border-top: 0; padding-top: 0; margin-top: 1.25rem; }
-/* Texto suelto sobre el fondo verde, entre hojas */
 /* Lista filtrada desde una alerta de Inicio: qué se ve y "Ver todos" */
 .filtro {
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -162,11 +180,11 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   margin-bottom: var(--espacio); font-weight: 700;
 }
 .filtro .boton { flex: none; }
-/* Filtros del Historial: "Filtrar" y "Limpiar" sobre el fondo verde, y lo elegido en pastillas que se sacan de a una */
+/* Filtros del Historial: "Filtrar" y "Limpiar" sobre el fondo, y lo elegido en pastillas que se sacan de a una */
 .filtros { margin-bottom: var(--espacio); }
 .filtros__acciones { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .filtros__limpiar {
-  min-height: var(--toque); padding: 0 0.75rem; border: 0; border-radius: var(--radio-boton); background: none; color: var(--sobre-fondo);
+  min-height: var(--toque); padding: 0 0.75rem; border: 0; border-radius: var(--radio-boton); background: none; color: var(--texto);
   font: inherit; font-size: 0.9375rem; font-weight: 800; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer;
 }
 .filtros__pastillas { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; list-style: none; margin: 0.5rem 0 0; padding: 0; }
@@ -189,15 +207,15 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   margin: 0 calc(-1 * var(--espacio)) calc(-1 * var(--borde-abajo)); padding: 0.75rem var(--espacio) var(--borde-abajo);
 }
 @media (hover: hover) { .filtros__pastilla:hover { background: var(--amarillo); } }
-.nota-fondo { color: var(--sobre-fondo); font-size: var(--letra-chica); font-weight: 500; margin: -0.25rem 0.25rem var(--espacio); }
+.nota-fondo { color: var(--texto); font-size: var(--letra-chica); font-weight: 500; margin: -0.25rem 0.25rem var(--espacio); }
 /* Botones de arriba de una pantalla: la acción principal a lo ancho y las secundarias chicas, a la derecha */
 .acciones-pantalla { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; margin-bottom: var(--espacio); }
 .acciones-pantalla .boton { white-space: nowrap; }
 .acciones-pantalla .boton--principal { flex: 1 1 auto; width: auto; }
 .acciones-pantalla .boton--chico { flex: none; min-height: var(--toque); }
-.acciones-pantalla .boton--chico { background: transparent; color: var(--sobre-fondo); border-color: var(--sobre-fondo); }
-.hoja h1 { color: var(--texto); }
-.hoja > .tarjeta:only-child { border: 0; padding: 0; margin: 0; }
+.acciones-pantalla .boton--chico { background: transparent; color: var(--texto); border-color: var(--texto); }
+/* Una hoja no lleva otra tarjeta adentro */
+.hoja > .tarjeta { border: 0; padding: 0; margin: 0 0 0.25rem; }
 
 /* Al cambiar de pantalla, el contenido entra subiendo un poco y aparece; las hojas, una tras otra (elegido el 14/12/2026) */
 .pantalla-entra > * { animation: entrar 260ms var(--curva) backwards; }
@@ -209,16 +227,15 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 
 /* Barra de abajo, al alcance del pulgar */
 .barra {
-  background-image: linear-gradient(180deg, var(--blanco), #f3f8f1);
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; align-items: center;
   min-height: var(--alto-barra); padding-bottom: env(safe-area-inset-bottom);
-  background-color: var(--blanco); border-radius: 1.625rem 1.625rem 0 0; box-shadow: var(--sombra);
+  background: var(--blanco); border-top: 1px solid var(--borde);
 }
 .barra a {
   flex: 1; min-height: 4rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   color: var(--texto); text-decoration: none; font-size: var(--letra-minima); font-weight: 600;
 }
-.barra__icono { display: flex; padding: 3px 18px; border-radius: 1rem; }
+.barra__icono { display: flex; padding: 3px 18px; border-radius: var(--radio-boton); }
 .barra a[aria-current="page"] { font-weight: 800; }
 .barra a[aria-current="page"] .barra__icono { background: var(--pastilla); }
 .barra__icono { transition: background-color 200ms var(--curva); }
@@ -228,10 +245,10 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .cargar {
   position: fixed; right: 1.125rem; bottom: calc(var(--alto-barra) + 1rem + env(safe-area-inset-bottom)); z-index: 6;
   min-height: 3.25rem; min-width: 3.25rem; padding: 0 1rem; display: flex; align-items: center; justify-content: center; gap: 0.375rem;
-  border: 3px solid var(--texto); border-radius: 2rem; background: var(--amarillo); color: var(--texto);
+  border: 3px solid var(--texto); border-radius: var(--radio); background: var(--amarillo); color: var(--texto);
   font: inherit; font-size: 0.9375rem; font-weight: 800; white-space: nowrap; cursor: pointer;
 }
-.cargar { box-shadow: 0 4px 14px -4px rgb(4 20 11 / 0.45); transition: background-color 150ms ease-out, transform 120ms ease-out; }
+.cargar { box-shadow: var(--sombra-flota); transition: background-color 150ms ease-out, transform 120ms ease-out; }
 /* Al bajar se achica a un "+" para no tapar el contenido */
 .cargar__texto { display: inline-block; max-width: 5rem; overflow: hidden; transition: max-width 200ms var(--curva), opacity 150ms; }
 .cargar--compacto { padding: 0; }
@@ -249,72 +266,108 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   }
   .app > .cabecera { grid-column: 1 / -1; position: sticky; top: 0; z-index: 6; }
   .app .cabecera__adentro { margin: 0; padding-left: 1.75rem; }
-  .contenido { grid-area: 2 / 2; padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
+  .contenido { grid-area: 2 / 2; max-width: 72rem; margin: 0; padding-inline: 2.5rem; padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
   .contenido :focus-visible { scroll-margin-block: calc(var(--alto-cabecera) + 1rem) 6rem; }
   .barra {
     grid-area: 2 / 1; position: sticky; inset: var(--alto-cabecera) auto auto; align-self: start;
     height: calc(100dvh - var(--alto-cabecera)); min-height: 0; overflow-y: auto;
     flex-direction: column; align-items: stretch; gap: 0.5rem; padding: 1.5rem 0.875rem;
-    border-radius: 0; box-shadow: var(--sombra-hoja);
+    border-top: 0; border-right: 1px solid var(--borde); background: var(--lateral);
   }
   .barra a {
     flex: none; flex-direction: row; justify-content: flex-start; gap: 0.875rem;
-    min-height: var(--toque); padding: 0.5rem 1rem; border-radius: var(--radio-chico); font-size: var(--letra);
+    min-height: var(--toque); padding: 0.5rem 1rem; border-radius: var(--radio-boton); font-size: var(--letra);
   }
   .barra__icono { padding: 0; }
-  .barra a:hover { background: var(--verde-claro); }
+  .barra a[aria-current="page"] .barra__icono, .barra a:active .barra__icono { background: none; }
+  .barra a:hover { background: var(--verde-elegido); }
   .barra a[aria-current="page"] { background: var(--pastilla); }
-  .cargar { bottom: calc(1rem + env(safe-area-inset-bottom)); }
+  .filtros__acciones { justify-content: flex-start; }
+  /* El "+" tiene su propio margen: no se apoya sobre los botones de la derecha */
+  .app:has(> .cargar--chico) .contenido { padding-right: 6rem; }
+  /* La franja llega hasta el borde derecho aunque el contenido no: border-image pinta hacia afuera sin ensanchar la página */
+  .contenido .pantalla__encabezado {
+    max-width: none; margin-inline: -2.5rem; padding-inline: 2.75rem; box-shadow: none;
+    border-image: linear-gradient(to top, var(--amarillo) var(--linea, 0px), var(--franja) var(--linea, 0px)) fill 0 / 0 / 0 100vw var(--linea, 0px) 0;
+  }
+  .contenido .pantalla__encabezado:has(.inicio__establecimiento) { padding-top: 0.5rem; }
+  .cargar { right: 1.75rem; bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
+  /* Lo que va en una columna no se estira: se lee sin mover la cabeza. */
+  .pantalla-entra > :not(.fondo-dialogo), .datos-guardados { max-width: 44rem; }
+  .pantalla-entra > :is(.tablero, .dos-columnas, .inicio__tablero, .menu--tablero, .pasos, form:has(.valores)) { max-width: none; }
+}
+
+/* En la compu, dos columnas donde hay con qué llenarlas. En el celular, una sola y en el mismo orden. */
+@media (min-width: 1100px) {
+  .tablero, .menu.menu--tablero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
+  .menu.menu--tablero { gap: 0.75rem 1.25rem; align-items: stretch; }
+  .menu--tablero .menu__opcion { height: 100%; }
+  .tablero > * { margin-bottom: 0; }
+  .tablero { margin-bottom: 1.25rem; }
+  .dos-columnas, .pasos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 1.25rem; align-items: start; }
+  .pasos > .aviso { grid-column: 1 / -1; }
+  .inicio__tablero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 1.25rem; align-items: start; }
+  .inicio__cultivos { grid-area: 1 / 1 / span 2; }
+  .inicio__pendiente { grid-area: 1 / 2; }
+  .inicio__ultimas { grid-area: 2 / 2 / span 2; }
+  .inicio__lluvia { grid-area: 3 / 1; }
+  .valores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1.5rem; }
+  .valores > p { grid-column: 1 / -1; }
 }
 
 /* Menús de opciones (Más, "¿Qué querés cargar?") */
 .menu { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.625rem; }
 .menu__opcion {
   width: 100%; min-height: 4.25rem; padding: 0.625rem var(--espacio); border: 0; border-radius: var(--radio);
-  display: flex; align-items: center; justify-content: space-between; gap: 0.875rem; text-align: left;
+  display: flex; align-items: center; justify-content: space-between; gap: 0.875rem; text-align: left; box-shadow: var(--sombra-hoja);
+  transition: transform 120ms ease-out, background-color 150ms ease-out;
   background: var(--blanco); color: var(--texto); font: inherit; text-decoration: none; cursor: pointer;
 }
-.menu__opcion--claro { background: var(--verde-claro); min-height: 4.5rem; border-radius: 1.25rem; justify-content: flex-start; }
+.menu__opcion--claro { background: var(--verde-claro); min-height: 4.5rem; justify-content: flex-start; }
 .menu__textos { display: flex; flex-direction: column; flex: 1; }
 .menu__titulo { font-weight: 700; font-size: 1.125rem; }
 .menu__detalle { font-size: var(--letra-minima); color: var(--texto-suave); }
 .menu__circulo {
-  width: 2.625rem; height: 2.625rem; flex: none; border-radius: 50%; background: var(--amarillo); color: var(--texto);
+  width: 2.625rem; height: 2.625rem; flex: none; border-radius: var(--radio-boton); background: var(--amarillo); color: var(--texto);
   display: flex; align-items: center; justify-content: center;
 }
 .menu__circulo--claro { background: var(--verde-claro); color: var(--verde-oscuro); }
-.menu__opcion { box-shadow: var(--sombra-hoja); transition: transform 120ms ease-out, background-color 150ms ease-out; }
 .menu__opcion--claro { box-shadow: none; }
-.menu__opcion:not(.menu__opcion--claro) { background: linear-gradient(180deg, var(--blanco) 0%, var(--hoja-abajo) 100%); }
 .menu__opcion:active { transform: scale(0.99); background: var(--verde-claro); }
-.menu__opcion--claro:active { background: #dcefd6; }
+.menu__opcion--claro:active { background: var(--verde-elegido); }
 .menu__opcion > svg { flex: none; color: var(--texto-suave); }
 
 /* Secciones de un formulario largo (la labor): cada una en su hoja, con el título como pregunta */
 .seccion { border: 0; margin: 0 0 var(--espacio); min-width: 0; }
-.seccion__titulo { display: block; font-size: 1.125rem; font-weight: 800; margin: 0 0 0.75rem; padding: 0; float: left; width: 100%; }
+.seccion__titulo { display: block; font-size: 1.125rem; margin: 0 0 0.75rem; padding: 0; float: left; width: 100%; }
 .seccion__titulo + * { clear: both; }
 .lotes { display: flex; flex-direction: column; gap: 0.5rem; }
 .lote-opcion {
-  display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 3.75rem; padding: 0.5rem 0.75rem; text-align: left;
-  border: 3px solid transparent; border-radius: 1rem; background: var(--verde-claro); color: var(--texto); font: inherit; cursor: pointer;
+  display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 4.25rem; padding: 0 0.75rem 0 0; text-align: left; overflow: hidden;
+  border: 2px solid var(--borde); border-radius: var(--radio-boton); background: var(--blanco); color: var(--texto); font: inherit; cursor: pointer;
 }
-.lote-opcion[aria-pressed="true"] { border-color: var(--verde); background: #dcefd6; }
-.lote-opcion__textos { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.lote-opcion[aria-pressed="true"] { border-color: var(--verde); box-shadow: inset 0 0 0 1px var(--verde); background: var(--verde-elegido); }
+.lote-opcion__textos { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 0.375rem 0; overflow-wrap: anywhere; }
 .lote-opcion__ha { white-space: nowrap; }
-.surco { width: 0.75rem; align-self: stretch; border-radius: 0.375rem; flex: none; }
-.surco--soja { background: repeating-linear-gradient(115deg, var(--surco-soja) 0 6px, var(--surco-soja-claro) 6px 9px); }
-.surco--maiz { background: repeating-linear-gradient(115deg, var(--surco-maiz) 0 6px, var(--surco-maiz-claro) 6px 9px); }
-.surco--trigo { background: repeating-linear-gradient(115deg, var(--surco-trigo) 0 6px, var(--surco-trigo-claro) 6px 9px); }
-.surco--sorgo { background: repeating-linear-gradient(115deg, var(--surco-sorgo) 0 6px, var(--surco-sorgo-claro) 6px 9px); }
-.surco--algodon { background: repeating-linear-gradient(115deg, var(--surco-algodon) 0 6px, var(--surco-algodon-claro) 6px 9px); }
-.surco--girasol { background: repeating-linear-gradient(115deg, var(--surco-girasol) 0 6px, var(--surco-girasol-claro) 6px 9px); }
-.surco--preparacion { background: repeating-linear-gradient(115deg, var(--surco-preparacion) 0 6px, var(--surco-preparacion-claro) 6px 9px); }
+/* La parcela: un pedazo de lote visto desde arriba, con los surcos del color de su cultivo */
+.surco { width: 2.5rem; align-self: stretch; flex: none; background: repeating-linear-gradient(112deg, var(--surco) 0 9px, var(--surco-claro) 9px 14px); }
+.surco--soja, .barras__barra--soja { --surco: var(--surco-soja); --surco-claro: var(--surco-soja-claro); }
+.surco--maiz, .barras__barra--maiz { --surco: var(--surco-maiz); --surco-claro: var(--surco-maiz-claro); }
+.surco--trigo, .barras__barra--trigo { --surco: var(--surco-trigo); --surco-claro: var(--surco-trigo-claro); }
+.surco--sorgo, .barras__barra--sorgo { --surco: var(--surco-sorgo); --surco-claro: var(--surco-sorgo-claro); }
+.surco--algodon, .barras__barra--algodon { --surco: var(--surco-algodon); --surco-claro: var(--surco-algodon-claro); }
+.surco--girasol, .barras__barra--girasol { --surco: var(--surco-girasol); --surco-claro: var(--surco-girasol-claro); }
+.surco--preparacion, .barras__barra--preparacion { --surco: var(--surco-preparacion); --surco-claro: var(--surco-preparacion-claro); }
+.barras__barra--lluvia { --surco: var(--lluvia); }
+/* Al elegir un lote, los surcos se siembran de abajo hacia arriba, como una pasada de sembradora */
+.lote-opcion[aria-pressed="true"] .surco { animation: sembrar 420ms var(--curva); }
+@keyframes sembrar { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
 /* Lote en la lista de campos: surcos del color del cultivo, datos y, debajo, sus acciones */
 .lista__item.lote { align-items: stretch; justify-content: flex-start; }
+.lista__item.lote > .surco { width: 2.5rem; border-radius: var(--radio-chico); }
 .lote__cuerpo { flex: 1; min-width: 0; }
 .lote__acciones { margin-top: 0.5rem; }
-.insumo { border: 2px solid var(--borde); border-radius: 1rem; padding: 0.75rem; margin-bottom: 0.75rem; }
+.insumo { border: 2px solid var(--borde); border-radius: var(--radio-boton); padding: 0.75rem; margin-bottom: 0.75rem; }
 
 /* Detalle de una actividad: pares dato / valor */
 .datos { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; margin: 0; }
@@ -332,10 +385,13 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 /* Formularios */
 .campo { display: flex; flex-direction: column; gap: 0.375rem; margin-bottom: var(--espacio); }
 .campo label, .campo legend { font-weight: 600; }
-.campo fieldset { border: 0; padding: 0; margin: 0; }
+.campo .seccion__titulo { font-weight: 800; }
+.campo fieldset, fieldset.campo { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.campo { margin-bottom: var(--espacio); }
+.campo legend { padding: 0; margin-bottom: 0.375rem; }
 input, select, textarea {
   font: inherit; font-size: var(--letra); min-height: var(--toque); padding: 0.5rem 0.75rem;
-  border: 2px solid var(--borde-control); border-radius: var(--radio-chico); background: var(--blanco); color: var(--texto); width: 100%;
+  border: 2px solid var(--borde-control); border-radius: var(--radio-boton); background: var(--blanco); color: var(--texto); width: 100%;
 }
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--rojo); }
 input:hover:not(:focus):not(:disabled), select:hover:not(:focus):not(:disabled), textarea:hover:not(:focus):not(:disabled) { border-color: var(--texto-suave); }
@@ -376,7 +432,7 @@ input, select, textarea { transition: border-color 150ms ease-out; }
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; text-align: center; text-decoration: none;
   line-height: 1.2; transition: background-color 150ms ease-out, border-color 150ms ease-out, transform 120ms ease-out;
 }
-.boton:active:not(:disabled) { transform: translateY(1px); background: var(--verde-claro); }
+.boton:active:not(:disabled) { transform: translateY(1px); background: var(--verde-elegido); }
 .boton--ancho { width: 100%; }
 /* Un botón no parte su texto en dos líneas: los rótulos son cortos. Los que llevan texto largo (un producto, un nombre) usan boton--texto. */
 .boton:not(.boton--texto) { white-space: nowrap; }
@@ -390,19 +446,17 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 .boton--principal:active:not(:disabled) { background: var(--amarillo-oscuro); }
 .boton--elegido:active:not(:disabled) { background: var(--verde-oscuro); }
 .boton--peligro:active:not(:disabled) { background: var(--rojo-claro); }
-.boton--peligro.boton--principal:active:not(:disabled) { background: #8f1e18; }
+.boton--peligro.boton--principal:active:not(:disabled) { background: var(--rojo-oscuro); }
 /* Con mouse (la compu), el puntero encima adelanta el toque */
 @media (hover: hover) {
   .boton:hover:not(:disabled) { background: var(--verde-claro); }
   .boton--principal:hover:not(:disabled) { background: var(--amarillo-oscuro); }
   .boton--elegido:hover:not(:disabled) { background: var(--verde-oscuro); }
   .boton--peligro:hover:not(:disabled) { background: var(--rojo-claro); }
-  .boton--peligro.boton--principal:hover:not(:disabled) { background: #8f1e18; }
-  .acciones-pantalla .boton--chico:hover:not(:disabled) { background: rgb(255 255 255 / 0.14); }
-  .menu__opcion:hover { background: #f6faf4; }
-  .menu__opcion--claro:hover { background: #e3f1de; }
+  .boton--peligro.boton--principal:hover:not(:disabled) { background: var(--rojo-oscuro); }
+  .acciones-pantalla .boton--chico:hover:not(:disabled) { background: var(--verde-claro); }
   .lista__enlace:hover .lista__principal { text-decoration: underline; text-underline-offset: 0.2em; }
-  .lote-opcion:hover { border-color: var(--borde); }
+  .lote-opcion:hover { border-color: var(--verde); }
   .calendario__dia:hover:not(:disabled) { border-color: var(--verde); }
   .cargar:hover { background: var(--amarillo-oscuro); }
 }
@@ -415,13 +469,15 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 .aviso--ok { background: var(--verde-claro); border: 2px solid var(--verde); }
 .aviso--error { background: var(--rojo-claro); border: 2px solid var(--rojo); color: var(--rojo); }
 .aviso ul { margin: 0; padding-left: 1.25rem; }
+/* El botón de un aviso ("Reintentar") va en su renglón, debajo del mensaje */
+.aviso > .boton { display: flex; margin-top: 0.625rem; }
 
 /* Datos guardados en el celular (17/12): una línea chica sobre el fondo mientras se actualiza; sin señal, amarilla */
 .datos-guardados {
-  padding: 0.5rem 0 0; font-size: 0.875rem; font-weight: 600; color: var(--sobre-fondo); opacity: 0.85;
+  padding: 0.5rem 0 0; margin-bottom: 0.5rem; font-size: 0.875rem; font-weight: 600; color: var(--texto-suave);
 }
 .datos-guardados--sin-conexion {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; opacity: 1;
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
   margin-top: 0.5rem; padding: 0.375rem 0.375rem 0.375rem var(--espacio); border-radius: var(--radio);
   background: var(--amarillo-claro); border: 2px solid var(--amarillo); color: var(--texto);
 }
@@ -441,26 +497,26 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .total { font-size: var(--letra-grande); font-weight: 700; color: var(--verde-oscuro); }
 .suave { color: var(--texto-suave); font-size: var(--letra-chica); }
 .vacio { color: var(--texto-suave); text-align: center; padding: 1.5rem 0; }
-.app .contenido > .vacio, .pantalla-entra > .vacio, .centrado .vacio { color: var(--sobre-fondo); }
+.pantalla-entra > .vacio { color: var(--texto); }
 
-/* Calendario de lluvias: celdas grandes para el dedo; verde = llovió, borde amarillo = hoy */
+/* Calendario de lluvias: celdas grandes para el dedo; verde = llovió, borde oscuro = hoy */
 .calendario__encabezado { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
-.calendario__encabezado .boton { min-width: var(--toque); font-size: var(--letra-grande); border-radius: 0.375rem; }
-.hoja--plegable { border-radius: 0.5rem; }
+.calendario__encabezado .boton { min-width: var(--toque); font-size: var(--letra-grande); }
 .calendario__mes { margin: 0; text-transform: capitalize; }
-.calendario { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; margin-bottom: var(--espacio); }
+.calendario { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; margin-bottom: var(--espacio); }
 .calendario th { font-size: var(--letra-minima); color: var(--texto-suave); font-weight: 600; padding-bottom: 0.25rem; }
 .calendario td { padding: 0; }
 .calendario__dia {
   width: 100%; min-height: 3.25rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  border: 2px solid transparent; border-radius: 0.25rem; background: var(--blanco); color: var(--texto); font: inherit; padding: 0.125rem; cursor: pointer;
+  border: 2px solid transparent; border-radius: var(--radio-chico); background: var(--blanco); color: var(--texto); font: inherit; padding: 0; cursor: pointer;
 }
-.calendario__dia:disabled { color: var(--borde); cursor: default; }
+.calendario__dia:disabled { color: #97a38c; cursor: default; }
 .calendario__dia--lluvia { background: var(--verde-claro); border-color: var(--verde); }
-.calendario__dia--hoy { border-color: var(--amarillo); }
+.calendario__dia--hoy { border-color: var(--texto); background: var(--amarillo-claro); }
+.calendario__dia--hoy .calendario__numero { font-weight: 800; }
 .calendario__dia--elegido { background: var(--verde); color: var(--blanco); border-color: var(--verde-oscuro); }
 .calendario__numero { font-size: var(--letra-minima); line-height: 1; }
-.calendario__mm { font-size: var(--letra-chica); font-weight: 800; line-height: 1.2; color: var(--verde-oscuro); }
+.calendario__mm { font-size: var(--letra-minima); font-weight: 800; line-height: 1.2; letter-spacing: -0.03em; color: var(--verde-oscuro); }
 .calendario__dia--elegido .calendario__mm { color: var(--blanco); }
 .calendario__dia-elegido { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
 
@@ -469,13 +525,18 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   position: fixed; inset: 0; background: rgb(4 20 11 / 0.55); display: flex; align-items: flex-end; justify-content: center; z-index: 10;
 }
 .dialogo {
-  background: var(--blanco); color: var(--texto); width: 100%; max-width: 40rem; max-height: 92dvh; overflow-y: auto;
-  border-radius: 1.75rem 1.75rem 0 0; padding: 1.25rem var(--espacio) calc(1.5rem + env(safe-area-inset-bottom));
+  background: var(--blanco); color: var(--texto); width: 100%; max-width: 40rem; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: 1rem 1rem 0 0; padding: 1.25rem var(--espacio) calc(1.5rem + env(safe-area-inset-bottom));
 }
-.dialogo h2 { font-size: 1.375rem; }
+.dialogo h2 { font-size: 1.3rem; }
 /* El diálogo sube desde abajo y el fondo se oscurece: corto, para no hacer esperar */
 .fondo-dialogo { animation: aparecer 180ms ease-out; }
-.dialogo { animation: subir 240ms var(--curva); box-shadow: 0 -8px 30px -12px rgb(4 20 11 / 0.5); }
+.dialogo { animation: subir 240ms var(--curva); box-shadow: var(--sombra-flota); }
+/* En la compu no hay pulgar: el diálogo va al centro */
+@media (min-width: 900px) {
+  .fondo-dialogo { align-items: center; padding: 1.5rem; }
+  .dialogo { max-width: 34rem; border-radius: 1rem; }
+}
 @keyframes aparecer { from { background: rgb(4 20 11 / 0); } }
 @keyframes subir { from { transform: translateY(2.5rem); opacity: 0.4; } }
 @media (prefers-reduced-motion: reduce) {
@@ -483,18 +544,22 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 }
 
 .centrado { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: var(--espacio); max-width: 28rem; margin: 0 auto; }
+/* Entrar y Crear cuenta: el logo (letras blancas, sin fondo) sobre un lote sembrado visto desde arriba */
+.centrado::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: repeating-linear-gradient(112deg, var(--verde-monte) 0 26px, var(--verde-monte-claro) 26px 40px);
+}
 .centrado > .boton:not(.boton--principal) { background: var(--blanco); }
-/* Logo "Mi Campo" (sin fondo, sobre el verde) en la pantalla de Entrar */
 .marca { margin: 0 0 1.5rem; text-align: center; line-height: 0; }
 .marca img { width: min(17.5rem, 80%); height: auto; }
 .centrado h1.hoja__titulo { margin-bottom: 0.875rem; }
-/* El enlace a la otra pantalla de ingreso, sobre el verde */
-.centrado__enlace { margin: 0; color: var(--sobre-fondo); text-align: center; }
+/* El enlace a la otra pantalla de ingreso, sobre el lote */
+.centrado__enlace { margin: 0; color: var(--blanco); text-align: center; }
 .centrado__enlace a { display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 0.375rem; color: inherit; font-weight: 800; text-underline-offset: 0.2em; }
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Etiqueta chica junto a un nombre (por ejemplo, "Archivado") */
-.etiqueta { display: inline-block; font-size: var(--letra-minima); font-weight: 600; color: var(--texto-suave); border: 2px solid var(--borde); border-radius: var(--radio-boton); padding: 0 0.5rem; vertical-align: middle; }
+.etiqueta { display: inline-block; font-size: var(--letra-minima); font-weight: 600; color: var(--texto-suave); border: 2px solid var(--borde); border-radius: var(--radio-chico); padding: 0 0.5rem; vertical-align: middle; }
 .etiqueta--alerta { color: var(--rojo); background: var(--rojo-claro); border-color: var(--rojo); }
 .etiqueta--atencion { color: var(--texto); background: var(--amarillo-claro); border-color: var(--amarillo); }
 
@@ -551,26 +616,26 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .elegir__categorias > div + div { border-top: 1px solid var(--borde); }
 .elegir__categorias .elegir__boton { color: var(--texto); }
 
-/* Cargando: chimango que carga soja en la tolva de un camión (pedido del 14/12/2026). Funciona sobre el verde y
+/* Cargando: chimango que carga soja en la tolva de un camión (pedido del 14/12/2026). Funciona sobre el fondo y
    sobre una hoja. */
 .cargando { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem 0; color: var(--texto-suave); font-weight: 700; }
-.pantalla-entra > .cargando, .espera-inicial > .cargando { color: var(--sobre-fondo); }
+.pantalla-entra > .cargando, .espera-inicial > .cargando { color: var(--texto); }
 /* Las filas iguales centran el camión y su texto respecto de toda la pantalla. */
 .espera-inicial { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto 1fr; text-align: center; }
 .espera-inicial .cabecera { align-self: start; }
 .espera-inicial .cabecera__adentro { justify-content: center; }
 .espera-inicial .cargando { justify-self: center; max-width: 30rem; padding: var(--espacio); text-wrap: balance; }
 .espera-inicial .cargando__dibujo { width: min(75vw, 18rem); height: auto; }
-.cargando__pata { stroke: #10301c; stroke-width: 3; stroke-linecap: round; }
-.cargando__tubo { stroke: #10301c; stroke-width: 9; stroke-linecap: round; }
+.cargando__pata { stroke: var(--texto); stroke-width: 3; stroke-linecap: round; }
+.cargando__tubo { stroke: var(--texto); stroke-width: 9; stroke-linecap: round; }
 .cargando__sinfin { stroke: #9fb8a6; stroke-width: 4; stroke-dasharray: 3 4; animation: sinfin 600ms linear infinite; }
-.cargando__boca { fill: #10301c; }
+.cargando__boca { fill: var(--texto); }
 .cargando__fondo-tolva { fill: #fff; }
-.cargando__tolva { fill: none; stroke: #10301c; stroke-width: 3; stroke-linejoin: round; }
-.cargando__borde { stroke: #10301c; stroke-width: 3; stroke-linecap: round; }
-.cargando__cabina { fill: var(--amarillo); stroke: #10301c; stroke-width: 3; stroke-linejoin: round; }
-.cargando__ventana { fill: #cfe3f0; stroke: #10301c; stroke-width: 1.5; stroke-linejoin: round; }
-.cargando__rueda { fill: #10301c; stroke: #fff; stroke-width: 1.5; }
+.cargando__tolva { fill: none; stroke: var(--texto); stroke-width: 3; stroke-linejoin: round; }
+.cargando__borde { stroke: var(--texto); stroke-width: 3; stroke-linecap: round; }
+.cargando__cabina { fill: var(--amarillo); stroke: var(--texto); stroke-width: 3; stroke-linejoin: round; }
+.cargando__ventana { fill: #cfe3f0; stroke: var(--texto); stroke-width: 1.5; stroke-linejoin: round; }
+.cargando__rueda { fill: var(--texto); stroke: #fff; stroke-width: 1.5; }
 .cargando__soja { fill: #e3c27a; transform-box: fill-box; transform-origin: bottom; animation: llenar 3s ease-in-out infinite; }
 .cargando__grano { fill: #e3c27a; stroke: #8a6d2c; stroke-width: 0.8; animation: caer 700ms ease-in infinite; }
 .cargando__grano--2 { animation-delay: 230ms; }
@@ -588,22 +653,22 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .barras { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-end; gap: 0.5rem; }
 .barras li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .barras__valor { font-weight: 800; font-size: var(--letra-chica); }
-.barras__caja { display: flex; align-items: flex-end; width: 100%; height: 5rem; margin: 0.25rem 0; }
-.barras__barra { display: block; width: 100%; min-height: 3px; border-radius: 0.5rem 0.5rem 0.2rem 0.2rem; background: var(--surco-soja); transform-origin: bottom; animation: crecer 600ms var(--curva) backwards; }
-/* Barras lisas, del color del cultivo (los surcos quedan para los lotes) */
-.barras__barra--soja { background: var(--surco-soja); }
-.barras__barra--maiz { background: var(--surco-maiz); }
-.barras__barra--trigo { background: var(--surco-trigo); }
-.barras__barra--sorgo { background: var(--surco-sorgo); }
-.barras__barra--algodon { background: var(--surco-algodon); }
-.barras__barra--girasol { background: var(--surco-girasol); }
-.barras__barra--preparacion { background: var(--surco-preparacion); }
-.barras__barra--lluvia { background: #3b7a8c; }
+.barras__caja { display: flex; align-items: flex-end; width: 100%; height: 6rem; margin: 0.25rem 0; }
+/* Barras lisas, del color del cultivo (los surcos quedan para los lotes); el color sale de las parcelas, más arriba */
+.barras__barra { display: block; width: 100%; height: var(--parte); min-height: 3px; border-radius: var(--radio-chico) var(--radio-chico) 0 0; background: var(--surco); transform-origin: bottom; animation: crecer 600ms var(--curva) backwards; }
 .barras__emoji { display: block; line-height: 1.2; }
-/* Una palabra no se parte nunca en dos renglones: si no entra, la letra se achica con la pantalla */
-.barras__nombre { font-weight: 700; font-size: clamp(0.75rem, 3.4vw, var(--letra-minima)); overflow-wrap: normal; word-break: keep-all; hyphens: none; white-space: nowrap; }
+.barras__nombre { font-weight: 700; font-size: var(--letra-minima); white-space: nowrap; }
 .barras__pie { font-size: var(--letra-minima); color: var(--texto-suave); }
 @keyframes crecer { from { transform: scaleY(0); } }
+/* Con cinco cultivos o más, los nombres no entran uno al lado del otro: las barras se acuestan. */
+.barras:has(> :nth-child(5)) { flex-direction: column; align-items: stretch; gap: 0.625rem; }
+.barras:has(> :nth-child(5)) li { flex: none; display: grid; grid-template-columns: 7.25rem 1fr minmax(4.5rem, auto); column-gap: 0.625rem; align-items: center; text-align: left; }
+.barras:has(> :nth-child(5)) .barras__nombre { grid-area: 1 / 1 / span 2; display: flex; gap: 0.375rem; }
+.barras:has(> :nth-child(5)) .barras__caja { grid-area: 1 / 2 / span 2; height: 1.5rem; margin: 0; }
+.barras:has(> :nth-child(5)) .barras__barra { width: var(--parte); height: 100%; min-height: 0; min-width: 3px; border-radius: var(--radio-chico); transform-origin: left; animation-name: crecer-acostada; }
+.barras:has(> :nth-child(5)) .barras__valor { grid-area: 1 / 3; text-align: right; line-height: 1.2; }
+.barras:has(> :nth-child(5)) .barras__pie { grid-area: 2 / 3; text-align: right; line-height: 1.2; }
+@keyframes crecer-acostada { from { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .barras__barra { animation: none; } }
 .inicio__ver { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); margin-top: 0.5rem; color: var(--verde-oscuro); font-weight: 700; }
 /* Activar el WhatsApp de una cuenta nueva: el código manda */
@@ -613,10 +678,10 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .activar .activar__vence { color: var(--texto-suave); font-size: var(--letra-chica); text-align: center; }
 .activar__botones { display: flex; flex-direction: column; gap: 0.75rem; margin: var(--espacio) 0 0.75rem; }
 .activar .activar__nota { color: var(--texto-suave); font-size: var(--letra-minima); }
-/* "Para revisar": una caja casi cuadrada con solo el título; el detalle se abre en una pestaña flotante */
+/* "Para revisar (2)": el título y cuántas cosas hay; el detalle se abre en una pestaña flotante */
 .inicio__revisar-caja {
   width: 100%; min-height: var(--toque); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  margin-bottom: 1.5rem; padding: 0 var(--espacio); border: 2px solid var(--amarillo); border-radius: 0.25rem;
+  margin-bottom: var(--espacio); padding: 0 var(--espacio); border: 2px solid var(--amarillo-oscuro); border-radius: var(--radio);
   background: var(--amarillo-claro); color: var(--texto); font: inherit; font-size: var(--letra); cursor: pointer; text-align: left;
 }
 .inicio__revisar-caja:active { background: var(--amarillo); }
@@ -629,56 +694,61 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .inicio__establecimiento:has(.inicio__elegir) { cursor: pointer; }
 .inicio__elegir-fin { white-space: nowrap; }
 /* Chica a la vista, pero con área de toque grande: el relleno se compensa con margen negativo. */
-.inicio__elegir { display: inline-flex; vertical-align: middle; padding: 0.75rem; margin: -0.75rem -0.75rem -0.75rem -0.5rem; background: none; border: 0; color: var(--amarillo); cursor: pointer; }
+.inicio__elegir { display: inline-flex; vertical-align: middle; padding: 0.75rem; margin: -0.75rem -0.75rem -0.75rem -0.5rem; background: none; border: 0; color: inherit; cursor: pointer; }
 .inicio__elegir-nota { font-size: var(--letra-minima); color: var(--texto-suave); margin: 0 0 0.25rem; }
 .inicio__establecimientos button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--toque); padding: 0.5rem 0; background: none; border: 0; color: inherit; font: inherit; font-size: var(--letra-chica); font-weight: 700; text-align: left; cursor: pointer; }
 .inicio__establecimientos small { display: block; font-size: var(--letra-minima); font-weight: 400; color: var(--texto-suave); }
 .inicio__establecimientos [aria-current] svg { color: var(--verde); }
 .inicio__carga { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0; }
 
-/* El resaltado queda mientras el puntero está encima: el color de base va debajo del degradé para que no parpadee. */
-.menu__opcion:not(.menu__opcion--claro) { background: linear-gradient(180deg, var(--blanco) 0%, var(--hoja-abajo) 100%) var(--blanco); }
 @media (hover: hover) {
-  .menu__opcion:not(.menu__opcion--claro):hover { background: var(--verde-claro); box-shadow: inset 0 0 0 2px var(--verde), var(--sombra-hoja); }
-  .menu__opcion.menu__opcion--claro:hover { background: #d3ead0; box-shadow: inset 0 0 0 2px var(--verde); }
+  .menu__opcion:hover { background: var(--verde-claro); box-shadow: inset 0 0 0 2px var(--verde); }
+  .menu__opcion--claro:hover { background: var(--verde-elegido); }
 }
 
-/* Pasos de un formulario de carga: numerados y con una franja al costado, para distinguirlos de lo que solo informa */
+/* Pasos de un formulario de carga: numerados, para distinguirlos de lo que solo informa */
 .pasos { counter-reset: paso; }
-.hoja--paso { border-left: 0.5rem solid var(--verde); }
 .paso::before {
   counter-increment: paso; content: counter(paso);
   display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; margin-right: 0.625rem;
-  border-radius: 50%; background: var(--verde); color: var(--blanco); font-size: 1rem; font-weight: 800; vertical-align: 0.1em;
+  border-radius: var(--radio-chico); background: var(--texto); color: var(--blanco); font-size: 1rem; font-weight: 800; vertical-align: 0.1em;
 }
 
-/* Lotes (F4): cada campo con su cabecera de color, para distinguir un campo del otro, y sus lotes como filas tocables */
-.campo-lotes { margin-bottom: var(--espacio); border-radius: var(--radio); background: var(--blanco); box-shadow: var(--sombra-hoja); overflow: hidden; }
-.campo-lotes__cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.875rem var(--espacio); background: var(--pastilla); color: var(--texto); border-bottom: 3px solid var(--amarillo); }
-.campo-lotes__nombre { margin: 0; font-size: 1.25rem; font-weight: 800; line-height: 1.2; }
+/* Lotes (F4): cada campo es un pedazo de tierra clara y sus lotes, las parcelas; los separan los caminos */
+.campo-lotes { margin-bottom: var(--espacio); padding: 5px; border-radius: var(--radio); background: var(--camino); }
+.campo-lotes__cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; flex-wrap: wrap; padding: 0.625rem 0.75rem 0.75rem; }
+.campo-lotes__nombre { margin: 0; font-size: 1.2rem; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
 .campo-lotes__resumen { font-size: var(--letra-chica); font-weight: 600; }
-.campo-lotes__vacio { margin: 0; padding: var(--espacio); }
-.campo-lotes .lista { padding: 0.25rem 0.5rem; }
-.lote-fila { display: flex; align-items: center; gap: 0.75rem; min-height: 4rem; padding: 0.5rem; color: inherit; text-decoration: none; border-radius: 1rem; }
-.lote-fila__textos { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.lote-fila:active { background: var(--verde-claro); }
+.campo-lotes__vacio { margin: 0; padding: 0 0.75rem 0.75rem; }
+.campo-lotes .lista { display: grid; gap: 5px; }
+.lote-fila {
+  display: flex; align-items: center; gap: 0.75rem; min-height: 5rem; padding-right: 0.625rem; overflow: hidden; color: inherit; text-decoration: none;
+  background: var(--blanco); border-radius: var(--radio-chico); transition: background-color 150ms ease-out;
+}
+.lote-fila .surco { width: 4.5rem; }
+@media (width < 30rem) { .lote-fila .surco { width: 3.5rem; } }
+.lote-fila__textos { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 0.5rem 0; overflow-wrap: anywhere; }
+.lote-fila:active { background: var(--verde-elegido); }
 @media (hover: hover) { .lote-fila:hover { background: var(--verde-claro); } }
-.campo-lotes li + li { border-top: 1px solid var(--borde); }
-.resumen-lote { display: flex; gap: 0.875rem; align-items: stretch; }
-.resumen-lote .datos { flex: 1; align-content: center; }
+/* Lleva a otra pantalla: apunta a la derecha. La que apunta abajo (.plegable__flecha) es solo de lo que se despliega. */
+.flecha { display: flex; flex: none; color: var(--texto-suave); }
+.resumen-lote { display: flex; align-items: stretch; padding: 0; overflow: hidden; }
+.resumen-lote .datos { flex: 1; align-content: center; padding: 1rem; }
 
 /* Gasto del lote: el total grande, y debajo lo que lo compone */
 .gasto__principal { margin: 0; font-size: 2rem; font-weight: 800; line-height: 1.1; }
 .gasto__secundario { margin: 0.25rem 0 0.75rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 600; }
 
 .gasto__importe { display: flex; flex-direction: column; align-items: flex-end; text-align: right; flex: none; }
+.gasto__importe--falta { max-width: 7rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 700; }
 .pendiente__falta { list-style: none; margin: 0; padding: 0; }
+.pendiente__enlace { display: flex; width: fit-content; align-items: center; gap: 0.25rem; min-height: var(--toque); font-weight: 700; }
 
 /* Gastos: selector de campaña y renglones tocables */
-.campana { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-bottom: var(--espacio); color: var(--sobre-fondo); font-size: var(--letra-grande); }
+.campana { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-bottom: var(--espacio); color: var(--texto); font-size: var(--letra-grande); }
 .campana .boton { min-width: var(--toque); font-size: var(--letra-grande); }
 .gasto__fila { display: flex; align-items: center; gap: 0.75rem; min-height: 4rem; padding: 0.5rem 0; color: inherit; text-decoration: none; border-bottom: 1px solid var(--borde); }
 li:last-child > .gasto__fila { border-bottom: 0; }
 .gasto__emoji { font-size: 1.5rem; flex: none; width: 2rem; text-align: center; }
-.gasto__textos { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.gasto__textos { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 @media (hover: hover) { .gasto__fila:hover .lista__principal { text-decoration: underline; text-underline-offset: 0.2em; } }

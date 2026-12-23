@@ -283,7 +283,8 @@ export function FormLabor({ alGuardar }: Props) {
     <form onSubmit={enviar} noValidate aria-label="Cargar labor" className="pasos">
       {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
 
-      <fieldset className="hoja seccion hoja--paso">
+      <div>
+      <fieldset className="hoja seccion">
         <legend className="seccion__titulo paso">¿En qué lote?</legend>
         <div className="lotes">
           {lotes.length === 0 && campos.isPending && <span className="suave">Cargando lotes…</span>}
@@ -305,7 +306,7 @@ export function FormLabor({ alGuardar }: Props) {
         )}
       </fieldset>
 
-      <fieldset className="hoja seccion hoja--paso">
+      <fieldset className="hoja seccion">
         <legend className="seccion__titulo paso">¿Cuándo?</legend>
         <div className="opciones">
           <button type="button" className={`boton boton--chico${!otroDia && fecha === hoyAr ? " boton--elegido" : ""}`} aria-pressed={!otroDia && fecha === hoyAr} onClick={() => { setOtroDia(false); setFechaElegida(null); }}>Hoy</button>
@@ -321,7 +322,9 @@ export function FormLabor({ alGuardar }: Props) {
         {errorDe("fecha")}
       </fieldset>
 
-      <section className="hoja seccion hoja--paso">
+      </div>
+      <div>
+      <section className="hoja seccion">
         <div className="campo">
           <label htmlFor="labor-tipo" className="seccion__titulo paso">¿Qué se hizo?</label>
           <select id="labor-tipo" value={grupo} onChange={(e) => setGrupo(e.target.value)} aria-invalid={!!errores.tipo}>
@@ -403,7 +406,7 @@ export function FormLabor({ alGuardar }: Props) {
         </div>
       </section>
 
-      <section className="hoja seccion hoja--paso" aria-label="Insumos">
+      <section className="hoja seccion" aria-label="Insumos">
         <h2 className="seccion__titulo paso">Insumos</h2>
         {insumos.map((i, n) => {
           const esSemilla = i.producto.categoria === "semilla";
@@ -456,7 +459,7 @@ export function FormLabor({ alGuardar }: Props) {
       </section>
 
       {tipo && !sinContratar && (
-        <section className="hoja seccion hoja--paso" aria-label="Servicio">
+        <section className="hoja seccion" aria-label="Servicio">
           <h2 className="seccion__titulo paso">Servicio</h2>
           <label className="opciones" style={{ alignItems: "center", fontWeight: 600 }}>
             <input type="checkbox" checked={contratado} onChange={(e) => setContratado(e.target.checked)} style={{ width: "1.5rem", height: "1.5rem" }} />
@@ -472,7 +475,7 @@ export function FormLabor({ alGuardar }: Props) {
       )}
 
       {tipo && sinContratar && (
-        <section className="hoja seccion hoja--paso" aria-label="Costo">
+        <section className="hoja seccion" aria-label="Costo">
           <h2 className="seccion__titulo paso">Costo</h2>
           <CostoDicho
             etiqueta="Cuánto costó (opcional)" importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda}
@@ -483,6 +486,7 @@ export function FormLabor({ alGuardar }: Props) {
       )}
 
       <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Revisar y guardar"}</button>
+      </div>
     </form>
   );
 }

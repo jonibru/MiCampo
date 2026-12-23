@@ -10,6 +10,7 @@ Para correrlo:  uvicorn --factory micampo.api:crear_app_desde_entorno
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -51,15 +52,13 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
-        hilo = None
-        if con_worker:
-            hilo = threading.Thread(target=worker.correr, args=(aviso, parar), name="worker-bot", daemon=True)
-            hilo.start()
+        hilos = worker.arrancar(aviso, parar) if con_worker else []
         yield
         parar.set()
         aviso.set()
-        if hilo is not None:
-            hilo.join(timeout=10)
+        limite = time.monotonic() + 10          # entre todos, para no pasarse de lo que espera el servidor
+        for hilo in hilos:
+            hilo.join(timeout=max(0.0, limite - time.monotonic()))
 
     app = FastAPI(title="Mi Campo", lifespan=ciclo_de_vida)
     app.state.worker = worker

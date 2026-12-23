@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { handlers, reiniciarSimulada } from "../src/api/simulada/handlers";
@@ -10,6 +10,9 @@ export const AHORA = new Date("2026-12-03T15:00:00-03:00");
 export const HOY = "2026-12-03";
 
 export const servidor = setupServer(...handlers);
+
+// Con toda la suite en paralelo, una pantalla puede tardar más del segundo que espera Testing Library por defecto.
+configure({ asyncUtilTimeout: 3000 });
 
 beforeAll(() => servidor.listen());
 beforeEach(() => {

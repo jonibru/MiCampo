@@ -50,7 +50,7 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 
 ### Varias personas en un establecimiento
 
-- [ ] **Revisar que la integración entre varias personas ande bien** (puede que ya esté bien armada). Lo que hay hoy: roles dueño y encargado, permisos de costos (RB-18), cada uno confirma sus cargas por separado y cada carga guarda quién la hizo. Probar con dos o tres teléfonos a la vez: cargas simultáneas, stock compartido, quién puede corregir o anular lo de quién.
+- [ ] **Revisar que la integración entre varias personas ande bien** (puede que ya esté bien armada). Lo que hay hoy: roles dueño y encargado, permisos de costos (RB-18), cada uno confirma sus cargas por separado y cada carga guarda quién la hizo. Las cargas simultáneas y el stock compartido ya tienen tests (22/12). Falta probar con dos o tres teléfonos a la vez, y quién puede corregir o anular lo de quién.
 - [ ] Pantalla **Personas**: invitar encargados, dar de baja un número y elegir qué ven (RF-23, RF-28). Hoy se hace por SQL.
 - [ ] Invitar a otro dueño (propuesta, sin decidir). Hoy puede haber varios, pero el segundo se da de alta por SQL. A decidir: si un dueño puede dar de baja a otro (sin dejar el establecimiento sin dueño) y si hay un titular.
 

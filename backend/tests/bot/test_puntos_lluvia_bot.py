@@ -101,7 +101,7 @@ def test_corregir_dos_puntos_de_una_vez(decir, puntos, modelo):
 def test_sacar_un_punto(decir, admin, est, puntos):
     decir(AUDIO, puntos=CUATRO)
     texto = decir("la 3 no")
-    assert "Estancia" not in texto and "promedio 16,7 mm en 3 puntos" in texto
+    assert "Estancia: 40" not in texto and "promedio 12,5 mm en 4 puntos" in texto and "Estancia queda en 0." in texto
 
 
 def test_falta_la_fecha_se_pregunta_una_sola_vez(decir, puntos):
@@ -112,13 +112,32 @@ def test_falta_la_fecha_se_pregunta_una_sola_vez(decir, puntos):
 def test_faltan_los_mm_de_un_punto(decir, puntos):
     texto = decir("casa 15 y rivas no sé, llovió", puntos=[{"punto": "casa", "mm": 15}, {"punto": "Rivas", "mm": None}])
     assert texto.endswith("¿Cuántos mm llovieron en Rivas el jueves 3/12/2026?")
-    assert "promedio 17,5 mm" in decir("20")
+    texto = decir("20")
+    assert "promedio 8,8 mm en 4 puntos" in texto and "Estancia y Gustavo quedan en 0." in texto
 
 
 def test_un_solo_punto(decir, admin, est, puntos):
     assert decir("en rivas llovieron 20 mm", mm=20, punto="rivas") == (
-        "Lluvia: 20 mm en Rivas el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia.")
+        "Lluvia: 20 mm en Rivas el jueves 3/12/2026.\nCasa, Estancia y Gustavo quedan en 0.\nPromedio del día: 5 mm.\n"
+        "¿La cargo? Si algo está mal, decime qué cambia.")
     assert decir("sí") == "Listo, cargué la lluvia: 20 mm en Rivas el jueves 3/12/2026."
+
+
+def test_un_segundo_mensaje_del_mismo_dia_suma_al_primero(decir, puntos):
+    decir("en rivas llovieron 20 mm", mm=20, punto="rivas")
+    decir("sí")
+    texto = decir("en la casa llovieron 10", mm=10, punto="casa")
+    assert "Rivas ya tenía 20 mm ese día.\nEstancia y Gustavo quedan en 0.\nPromedio del día: 7,5 mm." in texto
+    decir("sí")
+    assert "llovieron 7,5 mm de promedio" in decir("¿cuánto llovió hoy?", {"periodo": "hoy"})
+
+
+def test_la_general_vale_para_todos_los_puntos(decir, puntos):
+    assert decir("llovieron 12 mm", mm=12) == (
+        "Lluvia: 12 mm el jueves 3/12/2026.\n¿La cargo? Si algo está mal, decime qué cambia.")
+    decir("sí")
+    assert "llovieron 12 mm en Rivas" in decir("¿cuánto llovió en rivas?", {"periodo": "este_mes", "punto": "rivas"})
+    assert "12 mm de lluvia general, que se suman a todos los puntos" in decir("en rivas llovieron 5", mm=5, punto="rivas")
 
 
 def test_un_nombre_mal_transcripto_se_avisa(decir, admin, est, puntos):

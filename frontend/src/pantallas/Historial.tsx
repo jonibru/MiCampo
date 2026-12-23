@@ -79,6 +79,8 @@ export function Historial() {
       {filtros.ver && <FiltroActivo texto="Solo las labores con costo incompleto" alQuitar={() => cambiarFiltros({})} />}
       {anulada && <AvisoAnulada texto={anulada} />}
 
+      <div className="dos-columnas">
+      <div>
       {consulta.isPending ? (
         <Cargando />
       ) : falloSinDatos(consulta) ? (
@@ -122,6 +124,8 @@ export function Historial() {
         </section>
       )}
 
+      </div>
+
       <section className="hoja hoja--plegable">
         <button type="button" className="plegable__boton" aria-expanded={calendario} aria-controls={idCalendario}
           onClick={() => setCalendario(!calendario)}>
@@ -137,6 +141,7 @@ export function Historial() {
           </div>
         </div>
       </section>
+      </div>
     </>
   );
 }

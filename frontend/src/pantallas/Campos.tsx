@@ -54,7 +54,7 @@ export function Campos() {
       ) : consulta.data.campos.length === 0 ? (
         <p className="vacio">{esDueno ? "Todavía no hay campos. Empezá creando uno." : "Todavía no hay campos cargados."}</p>
       ) : (
-        consulta.data.campos.map((c) => <TarjetaCampo key={c.id} campo={c} esDueno={esDueno} abrir={setAbierto} />)
+        <div className="tablero">{consulta.data.campos.map((c) => <TarjetaCampo key={c.id} campo={c} esDueno={esDueno} abrir={setAbierto} />)}</div>
       )}
 
       {abierto?.tipo === "campo-nuevo" && <DialogoCampo campo={null} alCerrar={cerrar} />}
