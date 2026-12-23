@@ -101,14 +101,14 @@ set raw_app_meta_data = raw_app_meta_data || '{"micampo": "bot_audios"}'
 where email = 'bot-audios@micampo.app';
 ```
 
-4. En Fly.io con `fly secrets set` (o en `.env`): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (en Supabase, **Settings → API Keys**, la que empieza con `sb_publishable_`), `BOT_AUDIOS_EMAIL` y `BOT_AUDIOS_PASSWORD`. Sin alguna de las cuatro, el servicio arranca igual, avisa en el log y no guarda audios.
+4. En Northflank (o en `.env`): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (en Supabase, **Settings → API Keys**, la que empieza con `sb_publishable_`), `BOT_AUDIOS_EMAIL` y `BOT_AUDIOS_PASSWORD`. Sin alguna de las cuatro, el servicio arranca igual, avisa en el log y no guarda audios.
 5. Para probar: mandar un audio al bot. En la línea de tiempo del mensaje tiene que aparecer `audio_descargado`, y el archivo en Storage.
 
-Si la contraseña se filtra, alcanza con cambiarla en Supabase y en Fly.io: lo más que permite es subir o escuchar audios de esa carpeta.
+Si la contraseña se filtra, alcanza con cambiarla en Supabase y en Northflank: lo más que permite es subir o escuchar audios de esa carpeta.
 
 ### Transcripción (RB-04)
 
-Con `ELEVENLABS_API_KEY` en el entorno (Fly.io o `.env`, nunca en el código), cada audio se baja una vez, se guarda y se transcribe con ElevenLabs Scribe v3 (`micampo/bot/transcripcion_elevenlabs.py`, detrás de la interfaz `Transcriptor` de `micampo/bot/modelo.py`). Se le pasan como palabras clave los nombres de los campos, lotes y productos del establecimiento. La transcripción queda en `mensaje_bot.transcripcion`, el paso `transcripto` en la línea de tiempo (con el texto y el costo) y el mensaje sigue el mismo camino que un texto, también para responder "Sí" por audio. El costo de la transcripción se suma al del mensaje (`costo_usd`) y `version_modelos` lleva los dos modelos. Un audio que vuelve a la cola usa la transcripción guardada: no se paga dos veces. Sin la clave, el bot sigue contestando que todavía no escucha audios.
+Con `ELEVENLABS_API_KEY` en el entorno (Northflank o `.env`, nunca en el código), cada audio se baja una vez, se guarda y se transcribe con ElevenLabs Scribe v3 (`micampo/bot/transcripcion_elevenlabs.py`, detrás de la interfaz `Transcriptor` de `micampo/bot/modelo.py`). Se le pasan como palabras clave los nombres de los campos, lotes y productos del establecimiento. La transcripción queda en `mensaje_bot.transcripcion`, el paso `transcripto` en la línea de tiempo (con el texto y el costo) y el mensaje sigue el mismo camino que un texto, también para responder "Sí" por audio. El costo de la transcripción se suma al del mensaje (`costo_usd`) y `version_modelos` lleva los dos modelos. Un audio que vuelve a la cola usa la transcripción guardada: no se paga dos veces. Sin la clave, el bot sigue contestando que todavía no escucha audios.
 
 **Audios largos o pesados.** Un audio de más de 3 minutos (`DURACION_MAXIMA_AUDIO` en `micampo/bot/worker.py`) se guarda pero no se transcribe: el mensaje queda `rechazado` y el bot pide que se mande en partes (`textos.AUDIO_LARGO`). La duración se lee de los encabezados del .ogg, sin decodificarlo (`micampo/bot/duracion_audio.py`); si no se puede leer (otro formato), el audio sigue. Un archivo de más de 25 MB (`TAMANO_MAXIMO_AUDIO`, igual que la carpeta de audios) ni se baja entero.
 
@@ -138,21 +138,14 @@ docker run --rm -p 8000:8000 --env-file .env micampo-backend
 
 Con el Supabase local, en `DATABASE_URL` el host es `host.docker.internal` en lugar de `127.0.0.1`. La imagen corre un solo proceso a propósito: el worker del bot vive adentro, y dos procesos serían dos workers.
 
-### Desplegar en Fly.io (RNF-08, RNF-21)
+### Desplegar en Northflank (RNF-08, RNF-21)
 
-El backend va en Fly.io, región São Paulo (`gru`), al lado de la base: una sola máquina siempre prendida, descripta en `backend/fly.toml`. Cada merge a `main` que toca el backend la vuelve a desplegar (`.github/workflows/desplegar.yml`, con el secret `FLY_API_TOKEN`). La puesta en marcha, el corte y la vuelta atrás: [docs/mudanza-san-pablo.md](../docs/mudanza-san-pablo.md). Hasta hacer el corte, atiende Render: donde esta guía dice Fly.io, las claves van también ahí.
+El backend va en Northflank, región South America - East (São Paulo), al lado de la base: un servicio con una sola instancia siempre prendida. Se configura en su web, y cada cambio del backend que llega a `main` se arma y se publica solo. La puesta en marcha, el corte y la vuelta atrás: [docs/mudanza-san-pablo.md](../docs/mudanza-san-pablo.md). Hasta hacer el corte, atiende Render: donde esta guía dice Northflank, las claves van también ahí.
 
-```bash
-fly status                       # una sola máquina, en gru, con el chequeo en verde
-fly logs
-fly secrets list                 # los nombres cargados; tienen que estar todos los de fly.toml
-fly secrets set NOMBRE=valor     # cambia una clave y reinicia la máquina
-fly secrets set BOT_WORKER=0     # apaga el worker: los mensajes quedan en la cola
-```
-
-- **Nunca dos máquinas:** serían dos workers. Por eso el despliegue va con `--ha=false` y la estrategia `rolling`, que reemplaza la máquina en vez de sumar otra. Hay un corte breve; Meta reintenta el webhook.
-- **`/salud` en rojo no reinicia la máquina:** Fly.io deja de mandarle pedidos hasta que la base vuelve a responder. Si el proceso se cae, sí la reinicia.
-- `fly.toml` y `render.yaml` tienen que pedir las mismas variables: `tests/unit/test_despliegue.py` lo controla.
+- **Variables:** servicio → Environment. La lista completa está en `backend/variables-nube.txt`, sin valores; `tests/unit/test_despliegue.py` controla que pida lo mismo que `render.yaml` y `Config`.
+- **Una sola instancia:** el worker del bot vive adentro. Al publicar, la nueva y la anterior pueden convivir unos segundos; no se duplica nada, porque la base reparte cada mensaje a un solo worker (`app.tomar_mensaje`).
+- **`/salud` va como chequeo de disponibilidad (readiness), no de vida (liveness):** si la base no responde, el servicio deja de recibir pedidos hasta que vuelva, sin reiniciarse en vano.
+- **Apagar el bot sin apagar el panel:** `BOT_WORKER=0`. Los mensajes quedan en la cola.
 
 ### Render (respaldo, RNF-21)
 
@@ -217,9 +210,9 @@ La persona crea su cuenta y su establecimiento en el panel (Entrar → Crear cue
 1. Aplicar la migración `20261218170000_crear_cuenta.sql`.
 2. En Supabase, **Authentication → Sign In / Providers**: apagar **Allow new users to sign up**. Si queda prendido, cualquiera puede crear una cuenta de acceso sin código (no vería datos de nadie, pero ocuparía el email). Esto no afecta a las cuentas que crea el backend.
 3. En Supabase, **Settings → API Keys**: crear una clave secreta nueva (`sb_secret_…`) solo para esto, por ejemplo `alta_cuentas`.
-4. En Fly.io, con `fly secrets set`: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+` y código de país). Sin la clave el servicio arranca igual y no deja crear cuentas.
+4. En Northflank → Environment: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+` y código de país). Sin la clave el servicio arranca igual y no deja crear cuentas.
 
-**La clave secreta saltea todas las reglas de acceso.** Va solo en el secreto de Fly.io: nunca en el panel, en el repo, en un chat ni en los logs. La usa solo `micampo/cuentas_auth.py`, para crear la cuenta de acceso y para borrarla si el alta falla. Si se filtra, se borra en Supabase y se crea otra: las claves de los demás servicios no cambian.
+**La clave secreta saltea todas las reglas de acceso.** Va solo en las variables de Northflank: nunca en el panel, en el repo, en un chat ni en los logs. La usa solo `micampo/cuentas_auth.py`, para crear la cuenta de acceso y para borrarla si el alta falla. Si se filtra, se borra en Supabase y se crea otra: las claves de los demás servicios no cambian.
 
 **Dar de alta a una persona:**
 
@@ -299,7 +292,7 @@ Si la descarga falla, o la fuente trae una cotización de hace más de 10 días,
 
 ## Backend despierto en Render (respaldo)
 
-Se saca al apagar Render ([docs/mudanza-san-pablo.md](../docs/mudanza-san-pablo.md), paso 6). Fly.io no duerme.
+Se saca al apagar Render ([docs/mudanza-san-pablo.md](../docs/mudanza-san-pablo.md), paso 7). Northflank no duerme.
 
 Render, en el plan free, apaga el servicio a los 15 minutos sin tráfico, y al despertar tarda unos 20 a 40 segundos (el panel demora en abrir y el bot en dar la primera respuesta). Para evitarlo, la base le pide `/salud` cada 10 minutos de 7 a 0 h de Argentina con **pg_cron**: el trabajo `mantener-despierto` (`*/10 0-2,10-23 * * *`, en UTC: de 7:00 a 23:50 de Argentina) llama a `app.despertar_backend('https://micampo-backend.onrender.com/salud')`, que hace el pedido con la misma extensión `http` del tipo de cambio. Se programa en la migración `20261215145143_mantener_despierto_backend.sql`, solo en la base donde está pg_cron.
 
@@ -316,11 +309,11 @@ select app.despertar_backend('https://micampo-backend.onrender.com/salud');   --
 select cron.schedule('mantener-despierto', '*/10 0-2,10-23 * * *',
                      $$select app.despertar_backend('https://otra-url/salud')$$);
 
--- Apagarlo (al pasar a Fly.io, que no duerme el servicio)
+-- Apagarlo (al pasar a Northflank, que no duerme el servicio)
 select cron.unschedule('mantener-despierto');
 ```
 
-Al pasar a Fly.io, además de sacar el trabajo en la nube, conviene una migración nueva con el mismo `cron.unschedule`, para que una base armada desde cero no lo vuelva a programar.
+Al pasar a Northflank, además de sacar el trabajo en la nube, conviene una migración nueva con el mismo `cron.unschedule`, para que una base armada desde cero no lo vuelva a programar.
 
 ## Respaldo diario
 
@@ -346,4 +339,4 @@ La migración crea el rol `micampo_app` sin login. En local, `supabase/seed.sql`
 alter role micampo_app login password '<contraseña>';
 ```
 
-Guardá la cadena de conexión en `.env` como `DATABASE_URL` (y en Fly.io, en el secreto del mismo nombre). Con el pooler de Supabase el usuario es `micampo_app.<id-del-proyecto>`.
+Guardá la cadena de conexión en `.env` como `DATABASE_URL` (y en Northflank, en la variable del mismo nombre). Con el pooler de Supabase el usuario es `micampo_app.<id-del-proyecto>`.
