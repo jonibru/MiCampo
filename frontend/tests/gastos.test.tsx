@@ -55,6 +55,24 @@ describe("gasto del establecimiento", () => {
     expect(g).toHaveTextContent("1 labor con costo incompleto");
   });
 
+  it("sin ningún valor cargado dice \"Sin costo todavía\" en vez de US$ 0; un cero real sigue siendo US$ 0", async () => {
+    abrir("dueno", "/lotes/lo-1");
+    const tipos = await screen.findByRole("list", { name: "Gasto por tipo de labor" });
+    const disco = within(tipos).getByText("Disco desencontrado").closest("li")!;
+    expect(disco).toHaveTextContent("Sin costo todavía");
+    expect(disco).not.toHaveTextContent("US$ 0");
+    expect(within(tipos).getByText("Pulverización con mosquito").closest("li")).toHaveTextContent("US$ 2.700");
+  });
+
+  it("si a todas las labores les falta el costo, el total tampoco es US$ 0", async () => {
+    estadoSimulada().labores = estadoSimulada().labores.filter((l) => l.costos.costo_incompleto);
+    abrir("dueno", "/gastos");
+    const g = await screen.findByRole("region", { name: "Gasto 2026/27" });
+    expect(g.querySelector(".gasto__principal")).toHaveTextContent(/^Sin costo todavía$/);
+    expect(within(g).getByRole("link", { name: /Soja 2026\/27/ })).toHaveTextContent("Sin costo todavía");
+    expect(within(g).getByRole("link", { name: /En preparación/ })).toHaveTextContent("US$ 0");
+  });
+
   it("lista lo que falta cargar y lleva a donde se carga", async () => {
     abrir("dueno", "/gastos");
     const falta = await screen.findByRole("region", { name: "Lo que falta cargar" });

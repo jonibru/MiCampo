@@ -5,11 +5,11 @@ import { useGastoEstablecimiento } from "../api/gastos";
 import type { GastoCiclo, GastoEstablecimiento } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
-import { AvisoIncompletas, CostoGrande, PendientesDeCosto } from "../ui/gasto";
+import { AvisoIncompletas, CostoGrande, ImporteGasto, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
 import { useOrigen, useVolver } from "../ui/volver";
 import { campanaDeFecha, hoy, nombreCampana } from "../util/fechas";
-import { formatearImporte, formatearSinCeros } from "../util/numeros";
+import { formatearSinCeros } from "../util/numeros";
 import { emojiDe } from "./Inicio";
 
 // Gasto del establecimiento (RN-15, RN-18, RF-39, HU-07, HU-08): todo lo gastado en un año agrícola (1/5 al 30/4).
@@ -58,18 +58,18 @@ function Resumen({ g }: { g: GastoEstablecimiento }) {
         <p className="vacio" style={{ paddingBottom: 0 }}>No hay gastos cargados en la campaña {g.nombre}.</p>
       ) : (
         <>
-          <CostoGrande porHa={g.total_ha_usd} total={g.total_usd} />
-          {Number(g.ha) > 0 && <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(g.ha)} ha con cultivo.</p>}
+          <CostoGrande porHa={g.total_ha_usd} total={g.total_usd} incompletas={g.incompletas} />
+          {Number(g.ha) > 0 && !sinCostoTodavia(g.total_usd, g.incompletas) && <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(g.ha)} ha con cultivo.</p>}
           <AvisoIncompletas cantidad={g.incompletas} />
           <ul className="lista" aria-label="De dónde sale el gasto">
             {g.campanas.map((c) => (
               <Fila key={c.cultivo.id} a={`/gastos/campana/${encodeURIComponent(c.cultivo.id)}/${c.campana}`} estado={origen()}
                 emoji={emojiDe(c.cultivo.nombre)} titulo={c.nombre}
-                detalle={`${formatearSinCeros(c.ha_limpias)} ha${c.incompletas > 0 ? " · costo incompleto" : ""}`} usd={c.total_usd} porHa={c.total_ha_usd} />
+                detalle={`${formatearSinCeros(c.ha_limpias)} ha${detalleIncompleto(c)}`} usd={c.total_usd} porHa={c.total_ha_usd} incompletas={c.incompletas} />
             ))}
             {g.en_preparacion.map((c: GastoCiclo) => (
               <Fila key={c.id} a={`/lotes/${encodeURIComponent(c.lote?.id ?? "")}`} estado={origen()} emoji={emojiDe("Preparación")}
-                titulo={`En preparación · ${c.lote?.nombre ?? ""}`} detalle={c.lote?.campo ?? ""} usd={c.total_usd} porHa={c.total_ha_usd} />
+                titulo={`En preparación · ${c.lote?.nombre ?? ""}`} detalle={c.lote?.campo ?? ""} usd={c.total_usd} porHa={c.total_ha_usd} incompletas={c.incompletas} />
             ))}
             {Number(g.desmontes_usd) > 0 && (
               <Fila a="/historial" estado={origen()} emoji="🪓" titulo="Desmonte" detalle={`${formatearSinCeros(g.desmontes_ha)} ha`} usd={g.desmontes_usd} />
@@ -82,9 +82,14 @@ function Resumen({ g }: { g: GastoEstablecimiento }) {
   );
 }
 
+/** " · costo incompleto" si suma solo una parte; sin ningún costo, ya lo dice el importe. */
+export function detalleIncompleto(c: { total_usd: string; incompletas: number }): string {
+  return c.incompletas > 0 && !sinCostoTodavia(c.total_usd, c.incompletas) ? " · costo incompleto" : "";
+}
+
 /** Un renglón del gasto: su dibujo, qué es, cuánto fue y a dónde lleva. */
-export function Fila({ a, estado, emoji, titulo, detalle, usd, porHa }: {
-  a: string; estado: unknown; emoji: string; titulo: string; detalle: string; usd: string; porHa?: string | null;
+export function Fila({ a, estado, emoji, titulo, detalle, usd, porHa, incompletas }: {
+  a: string; estado: unknown; emoji: string; titulo: string; detalle: string; usd: string; porHa?: string | null; incompletas?: number;
 }) {
   return (
     <li>
@@ -94,10 +99,7 @@ export function Fila({ a, estado, emoji, titulo, detalle, usd, porHa }: {
           <span className="lista__principal">{titulo}</span>
           <span className="lista__secundario">{detalle}</span>
         </span>
-        <span className="gasto__importe">
-          <strong>{formatearImporte(usd, "USD")}</strong>
-          {porHa && <span className="lista__secundario">{formatearImporte(porHa, "USD")} por ha</span>}
-        </span>
+        <ImporteGasto total={usd} porHa={porHa} incompletas={incompletas} />
         <span className="flecha"><Icono nombre="seguir" tamano={22} /></span>
       </Link>
     </li>

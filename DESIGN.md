@@ -196,7 +196,7 @@ Primero el celular: se prueba a 360 px de ancho y también entra en 320. Una col
 - **Desde 900px** la navegación pasa a la izquierda (13rem), el contenido se alinea a la izquierda y lo que va en una columna no pasa de 44rem.
 - **Desde 1100px** hay dos columnas donde hay con qué llenarlas (Inicio, Lotes, Campos, Productos, el lote, Historial, Lluvias, Cargar labor) y tres en Valores de referencia. El orden de lectura no cambia. El contenido no pasa de 72rem.
 
-Todo lo que se toca mide 52 px de alto o más. En el celular la navegación y "+ Cargar" quedan abajo, al alcance del pulgar.
+Todo lo que se toca mide 52 px de alto o más. En el celular la navegación y "+ Cargar" quedan abajo, al alcance del pulgar. "+ Cargar" se achica a un "+" al bajar, y siempre en Historial y Lluvias, donde hay botones contra el borde derecho.
 
 ## Elevation & Depth
 
@@ -264,6 +264,7 @@ Entradas cortas (240 a 260 ms) con salida suave `cubic-bezier(0.22, 1, 0.36, 1)`
 - **Do** usar las variables de `estilos.css` para todo color, radio y medida.
 - **Do** reservar los surcos para los lotes; las barras de Inicio son lisas.
 - **Do** escribir siempre el dato que muestra un color o una barra.
+- **Do** decir "Sin costo todavía" cuando falta el valor de referencia; **US$ 0** es solo para un cero real.
 - **Do** probar cada cambio a 360 px y en la compu, con nombres largos y con siete cultivos.
 - **Do** mantener 52 px de alto en todo lo que se toca.
 

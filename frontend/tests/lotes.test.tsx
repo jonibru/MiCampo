@@ -181,7 +181,7 @@ describe("gasto del lote", () => {
     expect(within(porTipo).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       expect.stringContaining("Pulverización con mosquito"), expect.stringContaining("Disco desencontrado"),
     ]);
-    expect(porTipo).toHaveTextContent("costo incompleto");
+    expect(porTipo).toHaveTextContent("Sin costo todavía");
   });
 
   it("avisa cuántas labores tienen el costo incompleto: el total puede ser mayor", async () => {
@@ -195,7 +195,9 @@ describe("gasto del lote", () => {
     estadoSimulada().labores.find((l) => l.id === "la-1")!.anulada_en = `${HOY}T09:00:00-03:00`;
     abrir("dueno", "/lotes/lo-1");
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
-    expect(await within(gasto).findByText("Total: US$ 0")).toBeInTheDocument();
+    // Queda solo el disco, sin valor de referencia: no hay costo para mostrar.
+    expect(await within(gasto).findByText("Sin costo todavía", { selector: ".gasto__principal" })).toBeInTheDocument();
+    expect(gasto).not.toHaveTextContent("2.700");
   });
 
   it("el desmonte no suma al lote: va aparte", async () => {
@@ -234,9 +236,10 @@ describe("costo por ha de cada labor y lo que falta cargar", () => {
   it("cada tipo de labor muestra su costo por ha", async () => {
     abrir("dueno", "/lotes/lo-1");
     const porTipo = await screen.findByRole("list", { name: "Gasto por tipo de labor" });
-    // 2.700 sobre las 120 ha del ciclo; el disco no tiene precio: cero.
+    // 2.700 sobre las 120 ha del ciclo; el disco no tiene precio: lo dice, no muestra cero.
     expect(porTipo).toHaveTextContent("US$ 22,5 por ha");
-    expect(porTipo).toHaveTextContent("US$ 0 por ha");
+    expect(porTipo).toHaveTextContent("Sin costo todavía");
+    expect(porTipo).not.toHaveTextContent("US$ 0");
   });
 
   it("lista las labores con el costo incompleto, qué les falta y a dónde ir a cargarlo", async () => {

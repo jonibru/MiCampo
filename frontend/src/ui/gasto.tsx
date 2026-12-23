@@ -8,8 +8,25 @@ import { useOrigen } from "./volver";
 // Partes que comparten todas las pantallas de gasto (RN-10, RN-15, RN-18, RF-39): el costo por ha en grande con el
 // total debajo, el gasto por tipo de labor y lo que falta cargar. Solo se muestran a quien ve costos (RB-18).
 
+/** Hay labores pero a todas les falta el valor: "US$ 0" parecería un costo real (RN-10, pedido del 23/12/2026). */
+export function sinCostoTodavia(total: string, incompletas: number): boolean {
+  return incompletas > 0 && Number(total) === 0;
+}
+
+/** El importe de un renglón, con su valor por ha debajo; si todavía no se puede saber, lo dice en vez de mostrar 0. */
+export function ImporteGasto({ total, porHa, incompletas = 0 }: { total: string; porHa?: string | null; incompletas?: number }) {
+  if (sinCostoTodavia(total, incompletas)) return <span className="gasto__importe gasto__importe--falta">Sin costo todavía</span>;
+  return (
+    <span className="gasto__importe">
+      <strong>{formatearImporte(total, "USD")}</strong>
+      {porHa && <span className="lista__secundario">{formatearImporte(porHa, "USD")} por ha</span>}
+    </span>
+  );
+}
+
 /** Lo que más se mira es cuánto cuesta cada hectárea: va primero y en grande; el total, abajo y más chico. */
-export function CostoGrande({ porHa, total }: { porHa: string | null; total: string }) {
+export function CostoGrande({ porHa, total, incompletas }: { porHa: string | null; total: string; incompletas: number }) {
+  if (sinCostoTodavia(total, incompletas)) return <p className="gasto__principal">Sin costo todavía</p>;
   return (
     <>
       {porHa && <p className="gasto__principal">{formatearImporte(porHa, "USD")} por ha</p>}
@@ -28,12 +45,9 @@ export function GastoPorTipo({ lista }: { lista: GastoPorLabor[] }) {
           <li key={t.tipo_labor} className="lista__item">
             <div>
               <div className="lista__principal">{t.nombre}</div>
-              <div className="lista__secundario">{t.labores === 1 ? "1 labor" : `${t.labores} labores`}{t.incompletas > 0 && " · costo incompleto"}</div>
+              <div className="lista__secundario">{t.labores === 1 ? "1 labor" : `${t.labores} labores`}{t.incompletas > 0 && !sinCostoTodavia(t.total_usd, t.incompletas) && " · costo incompleto"}</div>
             </div>
-            <div className="gasto__importe">
-              <strong>{formatearImporte(t.total_usd, "USD")}</strong>
-              {t.total_ha_usd && <span className="lista__secundario">{formatearImporte(t.total_ha_usd, "USD")} por ha</span>}
-            </div>
+            <ImporteGasto total={t.total_usd} porHa={t.total_ha_usd} incompletas={t.incompletas} />
           </li>
         ))}
       </ul>

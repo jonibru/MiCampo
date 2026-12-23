@@ -235,6 +235,8 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   .barra a:hover { background: var(--verde-elegido); }
   .barra a[aria-current="page"] { background: var(--pastilla); }
   .filtros__acciones { justify-content: flex-start; }
+  /* El "+" tiene su propio margen: no se apoya sobre los botones de la derecha */
+  .app:has(> .cargar--chico) .contenido { padding-right: 6rem; }
   .cargar { right: 1.75rem; bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
   /* Lo que va en una columna no se estira: se lee sin mover la cabeza. */
   .pantalla-entra > :not(.fondo-dialogo), .datos-guardados { max-width: 44rem; }
@@ -684,6 +686,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .gasto__secundario { margin: 0.25rem 0 0.75rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 600; }
 
 .gasto__importe { display: flex; flex-direction: column; align-items: flex-end; text-align: right; flex: none; }
+.gasto__importe--falta { max-width: 7rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 700; }
 .pendiente__falta { list-style: none; margin: 0; padding: 0; }
 .pendiente__enlace { display: flex; width: fit-content; align-items: center; gap: 0.25rem; min-height: var(--toque); font-weight: 700; }
 

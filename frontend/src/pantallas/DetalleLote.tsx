@@ -9,7 +9,7 @@ import type { CargaDeLote } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
-import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto } from "../ui/gasto";
+import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { surcoDe } from "../ui/surco";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
@@ -119,12 +119,14 @@ function GastoDelLote({ id }: { id: string }) {
       ) : (
         <>
           <p className="suave" style={{ marginTop: 0 }}>{ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : ciclo.estado === "abierto" ? ciclo.nombre : "Ciclo en preparación"}</p>
-          <CostoGrande porHa={ciclo.total_ha_usd} total={ciclo.total_usd} />
+          <CostoGrande porHa={ciclo.total_ha_usd} total={ciclo.total_usd} incompletas={ciclo.incompletas} />
           <AvisoIncompletas cantidad={ciclo.incompletas} />
-          <dl className="datos">
-            <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
-            <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
-          </dl>
+          {!sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) && (
+            <dl className="datos">
+              <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
+              <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
+            </dl>
+          )}
           <GastoPorTipo lista={ciclo.por_labor} />
           <PendientesDeCosto pendientes={ciclo.pendientes} />
           {ciclo.desmontes.length > 0 && (
