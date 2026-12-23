@@ -1,7 +1,7 @@
 """Puntos de lluvia: los lugares donde se mide (RF-35, pedido del 22/12/2026).
 
 Los crean el dueño y el encargado; los renombra y archiva solo el dueño (lo controla la base). No se borran: se
-archivan, y sus mediciones siguen contando (RN-07, RN-09). Una lluvia sin punto es «General».
+archivan, y sus mediciones siguen contando (RN-07, RN-09). Una lluvia sin punto es general: vale para todos.
 """
 import re
 import unicodedata
@@ -14,7 +14,6 @@ import psycopg
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones.comun import errores_de_la_base, texto
 
-GENERAL = "General"
 LARGO_MAXIMO = 60
 _NO_EXISTE = "El punto de lluvia no existe."
 _REPETIDO = "Ya hay un punto de lluvia con ese nombre."

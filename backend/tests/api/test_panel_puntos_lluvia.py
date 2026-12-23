@@ -53,14 +53,22 @@ def test_el_encargado_crea_y_carga_pero_no_archiva(cliente, est):
 def test_revisar_y_guardar_mediciones(cliente, est, puntos):
     h, datos = est["h_dueno"], cuerpo(puntos, Casa="15", Rivas="20", Estancia="40", Gustavo="15")
     r = cliente.post("/api/lluvias/mediciones/revisar", json=datos, headers=h).json()
-    assert (r["promedio_mm"], r["avisos"], r["mediciones"][0]) == ("22.5", [], {"punto_id": puntos["Casa"], "mm": "15.0"})
+    assert (r["promedio_mm"], r["puntos"], r["avisos"], r["mediciones"][0]) == ("22.5", 4, [], {"punto_id": puntos["Casa"], "mm": "15.0"})
     r = cliente.post("/api/lluvias/mediciones", json=datos, headers=h)
-    assert r.status_code == 201 and r.json()["promedio_mm"] == "22.5"
+    assert r.status_code == 201 and (r.json()["promedio_mm"], r.json()["puntos"]) == ("22.5", 4)
     assert r.json()["lluvias"][0]["punto"] == {"id": puntos["Casa"], "nombre": "Casa"}
     lista = cliente.get("/api/lluvias", headers=h).json()
-    assert (lista["total_mm"], lista["dias"], len(lista["lluvias"])) == ("22.5", [{"fecha": HOY, "mm": "22.5"}], 4)
+    assert (lista["total_mm"], lista["dias"], len(lista["lluvias"])) == ("22.5", [{"fecha": HOY, "mm": "22.5", "puntos": 4}], 4)
     r = cliente.post("/api/lluvias/mediciones/revisar", json=cuerpo(puntos, Casa="3"), headers=h).json()
     assert r["avisos"] == ["Ojo: ese día ya hay 15 mm cargados en Casa."]
+
+
+def test_los_puntos_sin_cargar_cuentan_como_cero_y_la_general_en_todos(cliente, est, puntos):
+    h = est["h_dueno"]
+    assert cliente.post("/api/lluvias/mediciones", json=cuerpo(puntos, Casa="20"), headers=h).json()["promedio_mm"] == "5.0"
+    assert cliente.post("/api/lluvias", json={"fecha": HOY, "mm": "3"}, headers=h).status_code == 201
+    lista = cliente.get("/api/lluvias", headers=h).json()
+    assert (lista["dias"], len(lista["lluvias"])) == ([{"fecha": HOY, "mm": "8.0", "puntos": 4}], 2)
 
 
 def test_la_misma_clave_no_carga_dos_veces(cliente, est, puntos):

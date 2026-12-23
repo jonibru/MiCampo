@@ -30,11 +30,42 @@ describe("cargar por punto", () => {
     expect(screen.getByLabelText("Casa")).toHaveValue("");
   });
 
-  it("los vacíos no se cargan y el 0 sí", async () => {
+  it("un punto vacío cuenta como 0 y no se guarda como carga", async () => {
     const { usuario } = abrir("dueno");
-    await cargar(usuario, { Casa: "10", Rivas: "0" });
-    expect(await screen.findByText("Listo: 5 mm de promedio en 2 puntos el jue 3/12.")).toBeInTheDocument();
+    await cargar(usuario, { Casa: "15", Rivas: "20" });
+    expect(await screen.findByText("Listo: 8,8 mm de promedio en 4 puntos el jue 3/12.")).toBeInTheDocument();
     expect(estadoSimulada().lluvias.filter((l) => l.fecha === HOY).map((l) => l.punto_id)).toEqual(["p-Casa", "p-Rivas"]);
+    await usuario.click(await screen.findByRole("button", { name: "jueves 3: 8,8 mm" }));
+    expect(screen.getByText("jue 3/12: 8,8 mm (promedio de 4 puntos)")).toBeInTheDocument();
+  });
+
+  it("general: un solo casillero, que vale para todos los puntos", async () => {
+    const { usuario } = abrir("dueno");
+    await screen.findByLabelText("Casa");
+    expect(screen.getByRole("button", { name: "Por puntos" })).toHaveAttribute("aria-pressed", "true");
+    await usuario.click(screen.getByRole("button", { name: "Ayer" }));
+    await usuario.click(screen.getByRole("button", { name: "General" }));
+    expect(screen.queryByLabelText("Casa")).toBeNull();
+    expect(screen.getByText("Vale para todos los puntos.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ayer" })).toHaveAttribute("aria-pressed", "true");   // la fecha se mantiene
+    await usuario.click(screen.getByRole("button", { name: "Hoy" }));
+    await usuario.type(screen.getByLabelText("Milímetros"), "12");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(await screen.findByText("Listo: 12 mm el jue 3/12.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "jueves 3: 12 mm" })).toBeInTheDocument();
+  });
+
+  it("con lluvia general ese día, avisa que se suma a los puntos", async () => {
+    const { usuario } = abrir("dueno");
+    await usuario.click(await screen.findByRole("button", { name: "General" }));
+    await usuario.type(screen.getByLabelText("Milímetros"), "10");
+    await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    await screen.findByText(/^Listo:/);
+    await usuario.click(screen.getByRole("button", { name: "Por puntos" }));
+    await cargar(usuario, { Casa: "4" });
+    expect(await screen.findByText("Ojo: ese día ya hay 10 mm de lluvia general, que se suman a todos los puntos.")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
+    expect(await screen.findByRole("button", { name: "jueves 3: 11 mm" })).toBeInTheDocument();
   });
 
   it("sin ningún número no guarda, y un número mal escrito se marca en su punto", async () => {
@@ -78,6 +109,7 @@ describe("sin puntos", () => {
   it("la carga sigue con un solo casillero", async () => {
     abrir("dueno");
     expect(await screen.findByLabelText("Milímetros")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Por puntos" })).toBeNull();
     expect(screen.getByRole("link", { name: /Agregá los puntos/ })).toHaveAttribute("href", "/puntos-lluvia");
   });
 });

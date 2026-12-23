@@ -50,3 +50,17 @@ def test_no_se_repite_el_nombre_aunque_cambien_mayusculas_o_acentos(app, est):
     crear(app, est, "Sánchez")
     with pytest.raises(psycopg.errors.UniqueViolation), app.transaction():
         crear(app, est, " sanchez")
+
+
+def test_la_base_anota_cuando_se_archivo(app, est):
+    ctx(app, est["dueno"], est["est"])
+    punto = crear(app, est, "Casa")
+
+    def cambiar(**columnas):
+        sets = ", ".join(f"{c} = %s" for c in columnas)
+        return app.execute(f"update punto_lluvia set {sets} where id = %s returning archivado_en",
+                           (*columnas.values(), punto)).fetchone()[0]
+    archivado = cambiar(archivado=True)
+    assert archivado is not None
+    assert cambiar(nombre="Casa vieja", archivado_en=None) == archivado      # no se pisa a mano
+    assert cambiar(archivado=False) is None

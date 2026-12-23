@@ -7,21 +7,32 @@ import { deDecimos, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } f
 
 type Medicion = { punto_id: string | null; decimos: number };
 
-/** El promedio de los puntos, en décimos: primero suma lo de cada punto. Mitad hacia arriba, como la base. */
-function promedio(mediciones: { punto_id?: string | null; decimos: number }[]): number {
-  const porPunto = new Map<string | null, number>();
-  for (const m of mediciones) porPunto.set(m.punto_id ?? null, (porPunto.get(m.punto_id ?? null) ?? 0) + m.decimos);
-  const total = [...porPunto.values()].reduce((s, x) => s + x, 0);
-  return Math.floor((2 * total + porPunto.size) / (2 * porPunto.size));
+/**
+ * Los mm de un día, en décimos: general + (suma de los puntos / cantidad de puntos), como operaciones/lluvias.py. Cuentan
+ * los puntos en uso, aunque no tengan dato, y los que lo tengan. Simplificado: no mira cuándo se agregó o archivó cada uno.
+ */
+function resumenDelDia(delDia: { punto_id?: string | null; decimos: number }[], puntos: PuntoLluvia[]): { decimos: number; puntos: number } {
+  const suma = (l: typeof delDia) => l.reduce((s, x) => s + x.decimos, 0);
+  const general = suma(delDia.filter((l) => !l.punto_id));
+  const medidos = delDia.filter((l) => l.punto_id);
+  if (!medidos.length) return { decimos: general, puntos: 0 };
+  const n = puntos.filter((p) => !p.archivado || medidos.some((l) => l.punto_id === p.id)).length;
+  return { decimos: general + Math.floor((2 * suma(medidos) + n) / (2 * n)), puntos: n };
 }
 
-export function mmPorDia(lluvias: LluviaSim[]): { fecha: string; decimos: number }[] {
+export function mmPorDia(lluvias: LluviaSim[], puntos: PuntoLluvia[]): { fecha: string; decimos: number; puntos: number }[] {
   return [...new Set(lluvias.map((l) => l.fecha))].sort()
-    .map((fecha) => ({ fecha, decimos: promedio(lluvias.filter((l) => l.fecha === fecha)) }));
+    .map((fecha) => ({ fecha, ...resumenDelDia(lluvias.filter((l) => l.fecha === fecha), puntos) }));
 }
 
 const plano = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const mmTexto = (decimos: number) => deDecimos(decimos).replace(/\.0$/, "").replace(".", ",");
+
+/** El aviso de una lluvia general: ese día ya hay algo cargado (avisos_lluvia). */
+export function avisosGeneral(delDia: LluviaSim[], puntos: PuntoLluvia[]): string[] {
+  const r = resumenDelDia(delDia, puntos);
+  return delDia.length ? [`Ojo: ese día ya hay ${mmTexto(r.decimos)} mm cargados${r.puntos > 1 ? " (promedio de los puntos)" : ""}.`] : [];
+}
 
 export function handlersPuntosLluvia(
   obtener: () => EstadoSim,
@@ -62,17 +73,22 @@ export function handlersPuntosLluvia(
     const hay = (id: string | null) => delDia.some((l) => (l.punto_id ?? null) === id);
     const salida = mediciones.flatMap((m) => {
       if (m.punto_id === null) {
-        const como = delDia.some((l) => l.punto_id) ? " (promedio de los puntos)" : "";
-        return delDia.length ? [`Ojo: ese día ya hay ${mmTexto(promedio(delDia))} mm cargados${como}.`] : [];
+        return avisosGeneral(delDia, obtener().puntos);
       }
       const nombre = obtener().puntos.find((p) => p.id === m.punto_id)!.nombre;
       return [
         ...(hay(m.punto_id) ? [`Ojo: ese día ya hay ${mmTexto(suma(m.punto_id))} mm cargados en ${nombre}.`] : []),
-        ...(hay(null) ? [`Ojo: ese día ya hay ${mmTexto(suma(null))} mm cargados sin punto, que entran en el promedio.`] : []),
+        ...(hay(null) ? [`Ojo: ese día ya hay ${mmTexto(suma(null))} mm de lluvia general, que se suman a todos los puntos.`] : []),
       ];
     });
     return [...new Set(salida)];
   }
+
+  /** Cómo queda el día con esas mediciones, además de lo que ya tenía. */
+  const asiQueda = (fecha: string, nuevas: Medicion[]) => {
+    const r = resumenDelDia([...obtener().lluvias.filter((l) => !l.anulada_en && l.fecha === fecha), ...nuevas], obtener().puntos);
+    return { promedio_mm: deDecimos(r.decimos), puntos: r.puntos };
+  };
 
   const respuestas = new Map<string, unknown>();       // por clave contra duplicados
 
@@ -118,7 +134,7 @@ export function handlersPuntosLluvia(
       if (v instanceof Response) return v;
       return HttpResponse.json({
         fecha: v.fecha, mediciones: v.mediciones.map((m) => ({ punto_id: m.punto_id, mm: deDecimos(m.decimos) })),
-        promedio_mm: deDecimos(promedio(v.mediciones)), avisos: avisos(v.fecha, v.mediciones),
+        ...asiQueda(v.fecha, v.mediciones), avisos: avisos(v.fecha, v.mediciones),
       });
     }),
     http.post("*/api/lluvias/mediciones", async ({ request }) => {
@@ -133,7 +149,7 @@ export function handlersPuntosLluvia(
         creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       }));
       obtener().lluvias.push(...nuevas);
-      const r = { fecha: v.fecha, promedio_mm: deDecimos(promedio(v.mediciones)), lluvias: nuevas.map((l) => aLluvia(l, u)) };
+      const r = { fecha: v.fecha, ...asiQueda(v.fecha, []), lluvias: nuevas.map((l) => aLluvia(l, u)) };
       if (request.headers.get("Idempotency-Key")) respuestas.set(clave, r);
       return HttpResponse.json(r, { status: 201 });
     }),
