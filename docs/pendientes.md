@@ -46,6 +46,39 @@ Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paré
 - [ ] **"No me cargaste los productos"** después de cargar (media, riesgo medio): mostró la misma labor sin preguntar cuáles. Cómo: tomarlo como corrección y pedir los productos que faltan.
 - [ ] **Revisar dos cargas juntas** (media, riesgo bajo): probar dos cargas en un audio y dos audios seguidos, y corregir o sacar una antes del Sí (HU-21, RB-22).
 
+### Bot: 4 casos del banco que fallan con Claude de verdad (visto el 23/12)
+
+Listo para darle a un agente. Media, riesgo bajo.
+
+- [ ] **Poner al día los casos 02, 17, 18 y 21** de `backend/tests/bot/casos/`:
+  - `02_correccion_de_dosis.toml`
+  - `17_cantidad_sin_producto_un_insumo.toml` (hay otro archivo que empieza con 17; ese pasa)
+  - `18_cantidad_sin_producto_dos_insumos.toml`
+  - `21_cantidad_en_palabras_sin_producto.toml`
+
+**Qué pasa.** El bot entiende y calcula bien; lo viejo es lo que esperan los casos. El 21/12 se decidió mostrar los productos solo por hectárea en la confirmación (commit `eeb896f`; está en `decisiones-para-el-google-doc.md`, "21/12 · La confirmación muestra los productos solo por hectárea"). El total se sigue guardando. Fallan igual en `development`, antes de las silobolsas y del gasoil. No saltan en la suite común porque estos casos solo corren con `MICAMPO_EVAL=1`.
+
+| Caso | Turno | Espera | El bot contesta (lote de 70 ha) |
+|---|---|---|---|
+| 02 | 2, "Perdón, es 2,5 litros por hectárea" | `175 l` | `Cipermetrina: 2,5 l/ha` |
+| 17 | 2, "Fueron 150 litros en total" | `150 l en total` | `Cipermetrina: 2,1429 l/ha` |
+| 18 y 21 | 3, "Del aceite" | `150 l en total` y `140 l en total` | `Zeta aceite: 2,1429 l/ha` y `Cipermetrina: 2 l/ha` |
+
+**Qué hacer.**
+1. En esos turnos, cambiar `contiene` por la dosis por hectárea de la última columna. En el 02, sacar `175 l` y ajustar el nombre del caso, que habla del total.
+2. No tocar prompts ni el código del bot.
+3. No perder lo que cuida cada caso: que no agregue un producto que nadie nombró (17) y que pregunte de cuál es (18 y 21).
+
+**Preguntar antes, no hacerlo por cuenta propia.** Si la persona dijo un total, ¿conviene repetírselo ("2,1429 l/ha, 150 l en total")? El número por hectárea solo es difícil de reconocer antes del "Sí". Cambia la decisión del 21/12. El renglón se arma en `backend/micampo/bot/cargas/labor.py`.
+
+**Cómo probarlo.** Desde `backend`, con la base local prendida y `ANTHROPIC_API_KEY` en `backend/.env` (unos 5 centavos de dólar por vuelta):
+
+```bash
+MICAMPO_EVAL=1 pytest tests/bot/test_casos.py -k "claude and (02_ or 17_ or 18_ or 21_)" -v
+```
+
+**Terminado cuando** pasan esos casos y `pytest tests/bot` sigue en verde. Trabajar en un worktree nuevo desde `origin/development`; no pushear ni abrir un PR sin preguntar.
+
 ### Cargas y bot
 
 - [ ] **Partes bajas de un lote** (baja, riesgo alto si se hace completo). Propuesta: no crear sublotes por ahora; cargar la labor con las hectáreas trabajadas y, a lo sumo, una nota "parte baja". Separarlas de verdad cambia ciclos, costos y rinde.
