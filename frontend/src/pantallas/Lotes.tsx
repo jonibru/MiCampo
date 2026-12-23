@@ -38,7 +38,7 @@ export function Lotes() {
           <p className="suave" style={{ textAlign: "center", marginBottom: 0 }}>El dueño los crea en Más, en "Campos y lotes".</p>
         </section>
       ) : (
-        consulta.data.campos.map((c) => <CampoConLotes key={c.id} campo={c} />)
+        <div className="tablero">{consulta.data.campos.map((c) => <CampoConLotes key={c.id} campo={c} />)}</div>
       )}
     </>
   );
@@ -69,7 +69,7 @@ function CampoConLotes({ campo }: { campo: Campo }) {
                   <span className="lista__secundario">{estadoDelLote(l)}</span>
                 </span>
                 <strong className="lote-opcion__ha">{formatearSinCeros(l.ha_limpias)} ha</strong>
-                <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
+                <span className="flecha"><Icono nombre="seguir" tamano={22} /></span>
               </Link>
             </li>
           ))}

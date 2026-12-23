@@ -5,7 +5,7 @@ import { useSesion } from "../sesion";
 import { TERMINOS, TERMINOS_VERSION } from "../terminos";
 import { Aviso, useIrAlError, useUnaVez } from "../ui/comunes";
 import { Icono } from "../ui/iconos";
-import logo from "../ui/logo-mi-campo.png";
+import logo from "../ui/logo-mi-campo.webp";
 
 // Crear la cuenta y el establecimiento con un código de invitación (RF-23, RNF-19), todo en una hoja. Al terminar se
 // entra directo a Inicio, que muestra cómo activar el WhatsApp. El backend valida todo; acá solo se marca lo que falta.

@@ -98,7 +98,7 @@ export function Fila({ a, estado, emoji, titulo, detalle, usd, porHa }: {
           <strong>{formatearImporte(usd, "USD")}</strong>
           {porHa && <span className="lista__secundario">{formatearImporte(porHa, "USD")} por ha</span>}
         </span>
-        <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
+        <span className="flecha"><Icono nombre="seguir" tamano={22} /></span>
       </Link>
     </li>
   );

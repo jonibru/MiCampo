@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ErrorLogin } from "../auth/autenticacion";
 import { useSesion } from "../sesion";
 import { Aviso } from "../ui/comunes";
-import logo from "../ui/logo-mi-campo.png";
+import logo from "../ui/logo-mi-campo.webp";
 
 export function Entrar() {
   const { auth } = useSesion();

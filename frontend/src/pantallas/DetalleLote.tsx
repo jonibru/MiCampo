@@ -55,6 +55,8 @@ export function DetalleLote() {
     <>
       <Encabezado titulo={lote.nombre} detalle={lote.campo} volver={volver} />
 
+      <div className="dos-columnas">
+      <div>
       <section className="hoja resumen-lote" aria-label="Datos del lote">
         <span className={`surco surco--${surcoDe(lote)}`} aria-hidden="true" />
         <dl className="datos">
@@ -68,6 +70,7 @@ export function DetalleLote() {
       {verCostos && (
         <GastoDelLote id={lote.id} />
       )}
+      </div>
 
       <section className="hoja" aria-label="Historial del lote">
         <h2 className="hoja__titulo">Lo que se hizo</h2>
@@ -92,6 +95,7 @@ export function DetalleLote() {
           ))
         )}
       </section>
+      </div>
     </>
   );
 }

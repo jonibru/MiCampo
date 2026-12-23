@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { GastoPorLabor, PendienteGasto } from "../api/tipos";
 import { fechaCorta, hoy } from "../util/fechas";
 import { formatearImporte } from "../util/numeros";
+import { Icono } from "./iconos";
 import { useOrigen } from "./volver";
 
 // Partes que comparten todas las pantallas de gasto (RN-10, RN-15, RN-18, RF-39): el costo por ha en grande con el
@@ -77,7 +78,7 @@ export function PendientesDeCosto({ pendientes }: { pendientes: PendienteGasto[]
                   return (
                     <li key={f} className="lista__secundario">
                       Falta {f}
-                      {donde && <>{" · "}<Link to={donde.a} state={origen()}>{donde.texto}</Link></>}
+                      {donde && <Link className="pendiente__enlace" to={donde.a} state={origen()}>{donde.texto}<Icono nombre="seguir" tamano={20} /></Link>}
                     </li>
                   );
                 })}

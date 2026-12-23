@@ -1,5 +1,5 @@
 import { falloSinDatos } from "../api/consultas";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useCampos } from "../api/campos";
 import { useLabores } from "../api/labores";
@@ -37,7 +37,7 @@ export function Inicio() {
 
   return (
     <>
-      {/* El nombre del establecimiento manda; "HOY" va más chico, en amarillo y espaciado (pedido del 17/12). */}
+      {/* El nombre del establecimiento manda; "HOY" va más chico, en verde y espaciado (pedido del 17/12). */}
       <Encabezado titulo={<>
         <NombreEstablecimiento />{" "}
         <span className="inicio__hoy">HOY</span>
@@ -49,6 +49,8 @@ export function Inicio() {
           <button type="button" className="boton boton--chico" onClick={() => todas.forEach((c) => void c.refetch())}>Reintentar</button>
         </Aviso>
       )}
+      {/* En la compu, dos columnas: el campo y la lluvia a la izquierda; lo pendiente y lo último a la derecha. */}
+      <div className="inicio__tablero">
       <Cultivos consulta={campos} />
       <ParaRevisar
         negativos={productos.data?.productos.filter(conStockNegativo).length ?? 0}
@@ -56,7 +58,7 @@ export function Inicio() {
         incompletos={yo.data && puedeVerCostos(yo.data) ? labores.data?.labores.filter((l) => l.costos?.costo_incompleto).length ?? 0 : 0}
       />
 
-      <Seccion titulo="Lluvia por mes (mm)" consultas={[lluvias]}>
+      <Seccion zona="lluvia" titulo="Lluvia por mes (mm)" consultas={[lluvias]}>
         <Barras items={meses.map((mes) => {
           const mm = sumarTextos(mmPorDia(lluvias.data).filter((d) => mesDe(d.fecha) === mes).map((d) => d.mm));
           return { clave: mes, nombre: nombreMes(mes).slice(0, 3), valor: Number(mm), texto: formatearMm(mm), color: "lluvia" };
@@ -64,13 +66,14 @@ export function Inicio() {
         <Link className="inicio__ver" to="/lluvias" state={origen()}>Lluvias y calendario <Icono nombre="seguir" tamano={20} /></Link>
       </Seccion>
 
-      <Seccion titulo="Lo último en el campo" consultas={[labores, lluvias]}>
+      <Seccion zona="ultimas" titulo="Lo último en el campo" consultas={[labores, lluvias]}>
         <Ultimas hoyAr={hoyAr} cargas={[
           ...(labores.data?.labores ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "labor" as const, titulo: l.tipo.nombre, detalle: `${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha` })),
           ...(lluvias.data?.lluvias ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "lluvia" as const, titulo: tituloLluvia(l), detalle: l.creado_por.nombre ?? "otra persona" })),
         ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en)).slice(0, 3)} />
         <Link className="inicio__ver" to="/historial?tipo=labor" state={origen()}>Labores de los últimos 30 días <Icono nombre="seguir" tamano={20} /></Link>
       </Seccion>
+      </div>
     </>
   );
 }
@@ -132,11 +135,11 @@ function NombreEstablecimiento() {
   );
 }
 
-function Seccion({ titulo, consultas, children }: { titulo: string; consultas: Consulta[]; children: ReactNode }) {
+function Seccion({ zona, titulo, consultas, children }: { zona: "cultivos" | "lluvia" | "ultimas"; titulo: string; consultas: Consulta[]; children: ReactNode }) {
   // Sin conexión lo avisa una sola vez Inicio: la sección muestra lo que ya tenía o queda vacía, sin otro error.
   if (consultas.some(esSinConexion)) {
     return (
-      <section className="hoja" aria-label={titulo}>
+      <section className={`hoja inicio__${zona}`} aria-label={titulo}>
         <h2 className="hoja__titulo">{titulo}</h2>
         {consultas.every((c) => c.data !== undefined) ? children : <p className="vacio">Sin datos por ahora.</p>}
       </section>
@@ -144,7 +147,7 @@ function Seccion({ titulo, consultas, children }: { titulo: string; consultas: C
   }
   const fallo = consultas.find(falloSinDatos);
   return (
-    <section className="hoja" aria-label={titulo}>
+    <section className={`hoja inicio__${zona}`} aria-label={titulo}>
       <h2 className="hoja__titulo">{titulo}</h2>
       {fallo ? (
         <Aviso tipo="error">
@@ -175,7 +178,7 @@ function Barras({ items }: { items: Barra[] }) {
         <li key={i.clave}>
           <span className="barras__valor numero">{i.texto}</span>
           <span className="barras__caja" aria-hidden="true">
-            <span className={`barras__barra barras__barra--${i.color}`} style={{ height: `${(i.valor / mayor) * 100}%` }} />
+            <span className={`barras__barra barras__barra--${i.color}`} style={{ "--parte": `${(i.valor / mayor) * 100}%` } as CSSProperties} />
           </span>
           <span className="barras__nombre">{i.emoji && <span className="barras__emoji" aria-hidden="true">{i.emoji}</span>}{i.nombre}</span>
           {i.pie && <span className="barras__pie">{i.pie}</span>}
@@ -197,7 +200,7 @@ function Cultivos({ consulta }: { consulta: ReturnType<typeof useCampos> }) {
   const lista = [...grupos].map(([nombre, g]) => ({ nombre, color: g.color, ha: sumarTextos(g.ha) })).sort((a, b) => Number(b.ha) - Number(a.ha));
   const total = sumarTextos(lista.map((g) => g.ha));
   return (
-    <Seccion titulo="Composición" consultas={[consulta]}>
+    <Seccion zona="cultivos" titulo="Composición" consultas={[consulta]}>
       {lista.length === 0 ? <p className="vacio">Todavía no hay lotes cargados.</p> : (
         <>
         <p className="inicio__total">{formatearSinCeros(total)} ha en total</p>
@@ -220,11 +223,12 @@ function ParaRevisar({ negativos, sinPrecio, incompletos }: { negativos: number;
   const origen = useOrigen();
   const [abierto, setAbierto] = useState(false);
   if (cosas.length === 0) return null;
-  // Solo el título: el detalle se abre en una pestaña flotante, como los avisos.
+  const cuantas = negativos + sinPrecio + incompletos;
+  // El título y cuántas cosas hay (pedido del 23/12/2026): el detalle se abre en una pestaña flotante, como los avisos.
   return (
-    <>
+    <div className="inicio__pendiente">
       <button type="button" className="inicio__revisar-caja" onClick={() => setAbierto(true)} aria-haspopup="dialog">
-        <strong>Para revisar</strong>
+        <strong>Para revisar ({cuantas})</strong>
         <Icono nombre="seguir" tamano={22} />
       </button>
       {abierto && (
@@ -235,7 +239,7 @@ function ParaRevisar({ negativos, sinPrecio, incompletos }: { negativos: number;
           <button type="button" className="boton boton--principal" onClick={() => setAbierto(false)}>Volver</button>
         </Dialogo>
       )}
-    </>
+    </div>
   );
 }
 

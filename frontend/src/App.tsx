@@ -30,7 +30,7 @@ import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
-import logo from "./ui/logo-mi-campo.png";
+import logo from "./ui/logo-mi-campo.webp";
 
 /**
  * Secciones (RF-43): la misma barra va abajo en el celular y a la izquierda en pantallas anchas.
