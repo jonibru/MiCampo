@@ -10,10 +10,11 @@ dependencies = [
   "uvicorn[standard]>=0.32",
   "anthropic>=1.0",
   "pyjwt[crypto]>=2.8",
+  "fpdf2>=2.9",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pypdf>=6"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -21,3 +22,6 @@ pythonpath = [".", "tests"]
 
 [tool.setuptools.packages.find]
 include = ["micampo*"]
+
+[tool.setuptools.package-data]
+micampo = ["fuentes/*"]

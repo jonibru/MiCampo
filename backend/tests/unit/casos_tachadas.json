@@ -1,0 +1,101 @@
+[
+  {
+    "nombre": "el ejemplo del diseño: 2 llenas y una última",
+    "ha": "80", "tanque": "3000", "caldo": "100",
+    "productos": [["l", "2.5"], ["l", "1"], ["l", "1"]],
+    "resumen": "2 tachadas de 30 ha y 1 de 20 ha",
+    "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
+    "filas": [["75", "50", "200"], ["30", "20", "80"], ["30", "20", "80"]],
+    "agua": ["2865", "1910", "7640"], "agua_ha": "95.5"
+  },
+  {
+    "nombre": "justo tachadas llenas: sin última",
+    "ha": "60", "tanque": "3000", "caldo": "100",
+    "productos": [["l", "2.5"]],
+    "resumen": "2 tachadas de 30 ha",
+    "llenas": 2, "ha_llena": "30", "ha_ultima": null,
+    "filas": [["75", null, "150"]],
+    "agua": ["2925", null, "5850"], "agua_ha": "97.5"
+  },
+  {
+    "nombre": "menos que un tanque: sin llenas",
+    "ha": "20", "tanque": "3000", "caldo": "100",
+    "productos": [["l", "1"]],
+    "resumen": "1 tachada de 20 ha",
+    "llenas": 0, "ha_llena": null, "ha_ultima": "20",
+    "filas": [[null, "20", "20"]],
+    "agua": [null, "1980", "1980"], "agua_ha": "99"
+  },
+  {
+    "nombre": "una sola tachada, llena",
+    "ha": "30", "tanque": "3000", "caldo": "100",
+    "productos": [["l", "1"]],
+    "resumen": "1 tachada de 30 ha",
+    "llenas": 1, "ha_llena": "30", "ha_ultima": null,
+    "filas": [["30", null, "30"]],
+    "agua": ["2970", null, "2970"], "agua_ha": "99"
+  },
+  {
+    "nombre": "los productos en kilos no descuentan agua",
+    "ha": "80", "tanque": "3000", "caldo": "100",
+    "productos": [["l", "2"], ["kg", "1.5"]],
+    "resumen": "2 tachadas de 30 ha y 1 de 20 ha",
+    "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
+    "filas": [["60", "40", "160"], ["45", "30", "120"]],
+    "agua": ["2940", "1960", "7840"], "agua_ha": "98"
+  },
+  {
+    "nombre": "dron, con una dosis en gramos",
+    "ha": "45", "tanque": "40", "caldo": "10",
+    "productos": [["kg", "0.007"], ["l", "0.25"]],
+    "resumen": "11 tachadas de 4 ha y 1 de 1 ha",
+    "llenas": 11, "ha_llena": "4", "ha_ultima": "1",
+    "filas": [["0.028", "0.007", "0.315"], ["1", "0.25", "11.25"]],
+    "agua": ["39", "9.8", "438.8"], "agua_ha": "9.8"
+  },
+  {
+    "nombre": "un caldo que no divide justo",
+    "ha": "80", "tanque": "3000", "caldo": "90",
+    "productos": [["l", "2.5"]],
+    "resumen": "2 tachadas de 33,33 ha y 1 de 13,33 ha",
+    "llenas": 2, "ha_llena": "33.33", "ha_ultima": "13.33",
+    "filas": [["83.333", "33.333", "200"]],
+    "agua": ["2916.7", "1166.7", "7000"], "agua_ha": "87.5"
+  },
+  {
+    "nombre": "tres tercios justos no dejan una última de 0 ha",
+    "ha": "100", "tanque": "3000", "caldo": "90",
+    "productos": [["l", "3"]],
+    "resumen": "3 tachadas de 33,33 ha",
+    "llenas": 3, "ha_llena": "33.33", "ha_ultima": null,
+    "filas": [["100", null, "300"]],
+    "agua": ["2900", null, "8700"], "agua_ha": "87"
+  },
+  {
+    "nombre": "un resto que se lee como 0 ha no es una tachada",
+    "ha": "66.67", "tanque": "3000", "caldo": "90",
+    "productos": [["l", "3"]],
+    "resumen": "2 tachadas de 33,33 ha",
+    "llenas": 2, "ha_llena": "33.33", "ha_ultima": null,
+    "filas": [["100", null, "200.01"]],
+    "agua": ["2900", null, "5800.3"], "agua_ha": "87"
+  },
+  {
+    "nombre": "los productos completan el caldo: sin agua",
+    "ha": "40", "tanque": "40", "caldo": "10",
+    "productos": [["l", "10"]],
+    "resumen": "10 tachadas de 4 ha",
+    "llenas": 10, "ha_llena": "4", "ha_ultima": null,
+    "filas": [["40", null, "400"]],
+    "agua": ["0", null, "0"], "agua_ha": "0"
+  },
+  {
+    "nombre": "miles de hectáreas y punto de miles en el resumen",
+    "ha": "1250.5", "tanque": "3000", "caldo": "2",
+    "productos": [["l", "0.5"]],
+    "resumen": "1 tachada de 1.250,5 ha",
+    "llenas": 0, "ha_llena": null, "ha_ultima": "1250.5",
+    "filas": [[null, "625.25", "625.25"]],
+    "agua": [null, "1875.8", "1875.8"], "agua_ha": "1.5"
+  }
+]

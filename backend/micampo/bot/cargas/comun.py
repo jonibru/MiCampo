@@ -4,9 +4,10 @@ Todo con reglas fijas: lo que la persona contesta a una pregunta puntual (un nú
 el modelo, así la misma respuesta da siempre el mismo dato.
 """
 import re
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation
 
 from micampo.bot.textos import interpretar_respuesta, normalizar
+from micampo.operaciones.comun import numero_legible as fmt_numero
 
 _NUMERO = re.compile(r"\d[\d.,]*")
 _MILES = re.compile(r"\d{1,3}(?:\.\d{3})+")
@@ -108,16 +109,6 @@ def candidatos_por_nombre(texto: str, nombres: list[str]) -> list[int]:
     («Glifosato» deja los tres glifosatos y saca el glufosinato). Vacía si lo dicho no distingue nada. Base 0."""
     clave = _palabras(texto) - _RELLENO
     return [k for k, n in enumerate(nombres) if clave and clave <= _palabras(n)] if clave else []
-
-
-def fmt_numero(valor, decimales: int = 2) -> str:
-    """Como se lee acá: punto de miles y coma decimal, sin ceros de más (5.000 · 12,5 · 0,75)."""
-    n = Decimal(valor).quantize(Decimal(1).scaleb(-decimales), ROUND_HALF_UP)
-    entero, _, dec = f"{n:f}".partition(".")
-    signo, entero = ("-", entero[1:]) if entero.startswith("-") else ("", entero)
-    entero = f"{int(entero):,}".replace(",", ".")
-    dec = dec.rstrip("0")
-    return signo + entero + ("," + dec if dec else "")
 
 
 def fmt_plata(importe, moneda: str) -> str:

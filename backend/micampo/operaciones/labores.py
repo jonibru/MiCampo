@@ -28,6 +28,7 @@ MONEDAS = ("USD", "ARS")
 NUMERO_MAXIMO = Decimal("9999999999")
 NOTAS_MAXIMO = 500                                  # el mismo que exige la base
 DISTANCIA_SURCOS_CM = (Decimal(15), Decimal(100))   # las mismas que exige la base
+ORDEN_HECHA = "La orden ya está hecha."
 # Dato del formulario que corresponde a cada regla de la base con marca fija.
 _CAMPO_DEL_CODIGO = {"ha_de_mas": "ha", "ciclo_cerrado": "fecha", "otro_ciclo_abierto": "cultivo_id"}
 
@@ -59,6 +60,7 @@ class DatosLabor:
     distancia_surcos_cm: Decimal | None = None   # opcional, solo en la siembra; no cambia costos ni stock
     resiembra: bool = False                      # una siembra que se nombra "Resiembra" (21/12/2026)
     notas: str | None = None                     # opcional, solo en la siembra; no cambia costos ni stock (21/12/2026)
+    orden_id: UUID | None = None                 # la orden del plaguero que se hizo con esta labor (operaciones/ordenes.py)
 
 
 def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, unidad: str | None, dosis_ha=None,
@@ -82,7 +84,7 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
                    contratado: bool = False, cultivo_id: UUID | None = None, descripcion: str | None = None,
                    moneda: str = "USD", precio_ha_declarado=None, costo_declarado=None,
                    insumos: list[Insumo] | None = None, distancia_surcos_cm=None,
-                   resiembra: bool = False, notas: str | None = None) -> DatosLabor:
+                   resiembra: bool = False, notas: str | None = None, orden_id: UUID | None = None) -> DatosLabor:
     """Revisa la forma de los datos. Las reglas de negocio (ciclo, ha limpias, equipo, semillas, costeo) las aplica
     la base al cargar; acá solo se adelantan las que dependen nada más que del pedido, con un mensaje claro."""
     if lote_id is None:
@@ -113,7 +115,7 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
         raise ErrorValidacion("El costo va por ha o total, no los dos.", "costo_real.por")
     return DatosLabor(lote_id, tipo_labor, fecha, ha, bool(contratado), cultivo_id,
                       texto_opcional(descripcion, "descripcion"), moneda, precio, costo, list(insumos or []),
-                      distancia, bool(resiembra), notas)
+                      distancia, bool(resiembra), notas, orden_id)
 
 
 def _distancia_surcos(valor, tipo_labor: str) -> Decimal | None:
@@ -138,14 +140,15 @@ def cargar_labor(conn: psycopg.Connection, datos: DatosLabor) -> UUID:
     if tipo is None:
         raise ErrorValidacion("Ese tipo de labor no existe.", "tipo")
     try:
-        with errores_de_la_base(no_existe="El cultivo no existe."):
+        with errores_de_la_base(no_existe="El cultivo no existe.", campo_duplicado=None,
+                                duplicado=ORDEN_HECHA if datos.orden_id else None):
             labor_id = conn.execute(
                 "insert into labor (establecimiento_id, lote_id, tipo_labor_id, fecha, ha, contratado, cultivo_id, "
-                "descripcion, moneda, precio_ha_declarado, costo_declarado, distancia_surcos_cm, resiembra, notas) values "
-                "(app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+                "descripcion, moneda, precio_ha_declarado, costo_declarado, distancia_surcos_cm, resiembra, notas, orden_id) "
+                "values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
                 (datos.lote_id, tipo[0], datos.fecha, datos.ha, datos.contratado, datos.cultivo_id,
                  datos.descripcion, datos.moneda, datos.precio_ha_declarado, datos.costo_declarado,
-                 datos.distancia_surcos_cm, datos.resiembra, datos.notas)).fetchone()[0]
+                 datos.distancia_surcos_cm, datos.resiembra, datos.notas, datos.orden_id)).fetchone()[0]
     except ErrorValidacion as e:
         if str(e).startswith("No hay tipo de cambio cargado"):  # solo antes de la primera descarga
             raise ErrorValidacion("Todavía no hay tipo de cambio cargado.", "costo_real.moneda") from None
