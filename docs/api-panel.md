@@ -1104,7 +1104,9 @@ Errores 422: "Falta el lote." (`lote_id`) · "Las ha tienen que ser más que cer
   "costo_real": { "importe": "9", "por": "ha", "moneda": "USD" } }
 ```
 
-Todo es opcional: lo que no va queda como en la orden, y la fecha es hoy. `costo_real` es solo para el dron, que es contratado; sin él se usa el precio de referencia. `revisar` devuelve lo mismo que `POST /api/labores/revisar` (con los avisos de stock y de costo) y no guarda nada. `hecha` carga la labor y devuelve 201 con la orden, en una sola transacción (RNF-01).
+Todo es opcional: lo que no va queda como en la orden, y la fecha es hoy. `costo_real` es solo para el dron, que es contratado; sin él se usa el precio de referencia. `revisar` devuelve lo mismo que `POST /api/labores/revisar` (con los avisos de stock y de costo) y no guarda nada. `hecha` carga la labor y devuelve 201 con la orden y sus `avisos` (los mismos textos que `revisar`), en una sola transacción (RNF-01).
+
+El panel marca la orden con un solo toque: manda `{}` y muestra los avisos después (decisión del 23/12/2026). Hoy no usa `revisar` ni los datos opcionales: quedan para cuando lo aplicado sea distinto de lo que decía la orden.
 
 Errores: los de una labor, con sus campos, y "La orden ya está hecha." (422, `codigo` `orden_hecha`) · "Ese producto no está en la orden." (`insumos`).
 

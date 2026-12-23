@@ -8,8 +8,7 @@ import type {
 import { surcoDe } from "../../ui/surco";
 import { Aviso, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
-import { ElegirFecha } from "../../ui/ElegirFecha";
-import { fechaCorta, hoy } from "../../util/fechas";
+import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
 import { formatearSinCeros, leerNumero, multiplicarTextos, normalizarNumero } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
 
@@ -56,6 +55,8 @@ export function FormLabor({ alGuardar }: Props) {
   const [loteId, setLoteId] = useState("");
   const [fechaElegida, setFechaElegida] = useState<string | null>(null); // null = "hoy", que se calcula al guardar (RB-25)
   const fecha = fechaElegida ?? hoyAr;
+  const ayer = sumarDias(hoyAr, -1);
+  const [otroDia, setOtroDia] = useState(false);
   const [grupo, setGrupo] = useState(""); // código del tipo; "pulverizacion" agrupa los equipos y "resiembra" es una siembra marcada
   const [equipo, setEquipo] = useState<Pulverizacion>("mosquito");
   const [haEscrita, setHaEscrita] = useState<string | null>(null);
@@ -298,7 +299,21 @@ export function FormLabor({ alGuardar }: Props) {
         )}
       </fieldset>
 
-      <ElegirFecha titulo="¿Cuándo?" id="labor-fecha" etiqueta="Fecha de la labor" elegida={fechaElegida} poner={setFechaElegida} error={errores.fecha} />
+      <fieldset className="hoja seccion">
+        <legend className="seccion__titulo paso">¿Cuándo?</legend>
+        <div className="opciones">
+          <button type="button" className={`boton boton--chico${!otroDia && fecha === hoyAr ? " boton--elegido" : ""}`} aria-pressed={!otroDia && fecha === hoyAr} onClick={() => { setOtroDia(false); setFechaElegida(null); }}>Hoy</button>
+          <button type="button" className={`boton boton--chico${!otroDia && fecha === ayer ? " boton--elegido" : ""}`} aria-pressed={!otroDia && fecha === ayer} onClick={() => { setOtroDia(false); setFechaElegida(ayer); }}>Ayer</button>
+          <button type="button" className={`boton boton--chico${otroDia ? " boton--elegido" : ""}`} aria-pressed={otroDia} onClick={() => setOtroDia(true)}>Otro día</button>
+        </div>
+        {otroDia && (
+          <div className="campo" style={{ marginTop: "0.75rem", marginBottom: 0 }}>
+            <label htmlFor="labor-fecha">Fecha de la labor</label>
+            <input id="labor-fecha" type="date" value={fecha} max={hoyAr} onChange={(e) => setFechaElegida(e.target.value)} aria-invalid={!!errores.fecha} />
+          </div>
+        )}
+        {errorDe("fecha")}
+      </fieldset>
 
       </div>
       <div>
@@ -494,7 +509,7 @@ interface PropsCosto {
 }
 
 /** Costo real dicho: importe, por ha o total, en US$ o en pesos; en pesos, con el tipo de cambio actual (RN-01, RF-10). */
-export function CostoDicho({ etiqueta, importe, setImporte, por, setPor, moneda, setMoneda, error, ayuda }: PropsCosto) {
+function CostoDicho({ etiqueta, importe, setImporte, por, setPor, moneda, setMoneda, error, ayuda }: PropsCosto) {
   return (
     <>
       <Num id="costo-importe" etiqueta={etiqueta} valor={importe} poner={setImporte} error={error} ayuda={ayuda} />

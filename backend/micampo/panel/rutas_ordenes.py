@@ -50,8 +50,8 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     @rutas.post("/ordenes/{orden_id}/hecha", status_code=201)
     async def hecha(request: Request, orden_id: str):
         def operacion(conn, cuerpo):
-            op.hacer_orden(conn, uuid_de(orden_id), hoy(), **_cambios(cuerpo))
-            return _orden(op.obtener_orden(conn, uuid_de(orden_id)))
+            r = op.hacer_orden(conn, uuid_de(orden_id), hoy(), **_cambios(cuerpo))
+            return {**_orden(op.obtener_orden(conn, uuid_de(orden_id))), "avisos": r.avisos}
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
     @rutas.post("/ordenes/{orden_id}/anular", status_code=204)

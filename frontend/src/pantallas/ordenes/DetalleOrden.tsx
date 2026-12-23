@@ -1,18 +1,20 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { ErrorApi } from "../../api/cliente";
+import { ErrorApi, nuevaClave } from "../../api/cliente";
 import { falloSinDatos } from "../../api/consultas";
-import { useAnularOrden, useBajarPdf, useOrden } from "../../api/ordenes";
+import { useAnularOrden, useBajarPdf, useHacerOrden, useOrden } from "../../api/ordenes";
 import type { Orden } from "../../api/tipos";
 import { AvisoAnulada, DialogoAnularCarga } from "../../ui/AnularCarga";
-import { Aviso, Cargando, Encabezado } from "../../ui/comunes";
+import { Aviso, Cargando, Encabezado, useUnaVez } from "../../ui/comunes";
 import { TablaTachadas, useDesdeArriba } from "../../ui/ordenes";
 import { useVolver } from "../../ui/volver";
 import { fechaLarga, momento } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 
 // Una orden guardada: se copia para WhatsApp, se baja en PDF, se marca como hecha o se anula. No se edita: se anula y se
-// hace otra (RN-09). Los números de las tachadas son los del backend, los mismos del mensaje y del PDF.
+// hace otra (RN-09). "Marcar como hecha" carga la labor en el momento, con lo que dice la orden y fecha de hoy, sin otra
+// pantalla (pedido del 23/12/2026); los avisos de stock se muestran después (RN-32). Los números de las tachadas son los
+// del backend, los mismos del mensaje y del PDF.
 
 export function DetalleOrden() {
   const { id = "" } = useParams();
@@ -20,6 +22,19 @@ export function DetalleOrden() {
   const consulta = useOrden(id);
   const volver = useVolver({ a: "/ordenes", texto: "Órdenes" });
   const anulacion = useAnularOrden();
+  const hacer = useHacerOrden();
+  const unaVez = useUnaVez();
+  // La clave contra duplicados se guarda hasta que salga bien: si se cortó la señal, reintentar no la carga dos veces.
+  const clave = useRef<string | null>(null);
+  const marcar = () => void unaVez(async () => {
+    clave.current ??= nuevaClave();
+    try {
+      await hacer.mutateAsync({ id, clave: clave.current });
+      clave.current = null;
+    } catch {
+      // El error se muestra al lado del botón (hacer.error).
+    }
+  });
   const [pidiendo, setPidiendo] = useState<Orden | null>(null);
   // Después de anularla el backend ya no la da: se sigue mostrando lo que se vio, marcada como anulada.
   const [anulada, setAnulada] = useState<Orden | null>(null);
@@ -46,6 +61,8 @@ export function DetalleOrden() {
     );
   }
 
+  // Lo que se acaba de marcar acá; si después se anula esa labor, ya no va.
+  const recien = o.labor && hacer.data?.labor?.id === o.labor.id ? hacer.data : null;
   const deAca = { de: { a: `/ordenes/${o.id}`, texto: o.nombre, estado: state } };
   return (
     <>
@@ -74,14 +91,17 @@ export function DetalleOrden() {
       {!anulada && (o.labor ? (
         <section className="hoja" aria-label="La labor">
           <h2 className="hoja__titulo">La labor</h2>
+          {recien && <Aviso tipo="ok">Listo: se cargó la labor y se descontaron los productos.</Aviso>}
+          {recien && recien.avisos.length > 0 && <Aviso tipo="atencion"><ul>{recien.avisos.map((a) => <li key={a}>{a}</li>)}</ul></Aviso>}
           <p style={{ margin: "0 0 0.75rem" }}>Se cargó con fecha {fechaLarga(o.labor.fecha).toLowerCase()}. Si la anulás, la orden vuelve a quedar pendiente.</p>
           <Link className="boton boton--ancho" to={`/labores/${o.labor.id}`} state={deAca}>Ver la labor</Link>
         </section>
       ) : (
         <section className="hoja" aria-label="Cuando el plaguero termine">
           <h2 className="hoja__titulo">Cuando el plaguero termine</h2>
-          <p style={{ margin: "0 0 0.75rem" }}>Se carga la labor en {o.lote.nombre} y se descuentan los productos.</p>
-          <Link className="boton boton--ancho" to={`/ordenes/${o.id}/hecha`} state={deAca}>Marcar como hecha</Link>
+          <p style={{ margin: "0 0 0.75rem" }}>Se carga la labor en {o.lote.nombre} con fecha de hoy y se descuentan los productos.</p>
+          {hacer.isError && <Aviso tipo="error">{hacer.error.message}</Aviso>}
+          <button type="button" className="boton boton--ancho" onClick={marcar} disabled={hacer.isPending}>{hacer.isPending ? "Cargando la labor…" : "Marcar como hecha"}</button>
         </section>
       ))}
 

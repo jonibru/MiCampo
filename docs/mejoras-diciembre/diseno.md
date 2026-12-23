@@ -8,7 +8,7 @@ Propuesta del 23/12/2026, a partir del pedido de la familia y sus pantallas (`pa
 
 | N.º | Tema | Decisión | Estado |
 |---|---|---|---|
-| D1 | "Hecho" y "saqué 30 toneladas" | Piden el Sí antes de cargar (RB-07), aunque las pantallas 2b y 3c no lo muestren. | confirmada |
+| D1 | "Hecho" y "saqué 30 toneladas" | Por WhatsApp piden el Sí antes de cargar (RB-07), aunque las pantallas 2b y 3c no lo muestren. En el panel, "Marcar como hecha" carga la labor directo, por ahora (23/12). | confirmada |
 | D2 | Silobolsas | Cada una se sigue por separado. Cambia RN-33, que hablaba de un solo bolsón por grano. | confirmada |
 | D3 | Cosecha y alquiler en el margen real | Se restan, igual que en la calculadora. Cambia RN-22. | confirmada |
 | D4 | Valor del grano guardado | Se muestran los dos: el bruto como número principal (RN-24 no cambia) y abajo el neto estimado, porque flete y comisión varían según a dónde se mande. Sin flete y comisión cargados, solo el bruto. | confirmada |
@@ -91,7 +91,7 @@ Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto 
 - **PDF:** una hoja A4 como la pantalla 2c, con observaciones y firma. La genera el backend: se descarga del panel y el bot la manda como archivo. Suma una librería (propuesta: `fpdf2`, liviana y sin programas externos) y el envío de documentos en el canal.
 - **"Hecho":** carga la labor por la operación de siempre y marca la orden como hecha, en una transacción. Si hay varias órdenes pendientes, pregunta cuál. Si hay una carga esperando confirmación, esa va primero. El bot muestra la labor con la fecha de hoy y pide el Sí (D1); antes se corrigen ha, fecha o dosis.
 - "Hecho" lo dice el dueño o el encargado: el plaguero no es usuario.
-- En el panel, la orden pendiente tiene "Marcar como hecha" y "Anular". Anular la labor devuelve la orden a pendiente.
+- En el panel, la orden pendiente tiene "Marcar como hecha" y "Anular". "Marcar como hecha" carga la labor con un solo toque, con los datos de la orden y fecha de hoy, y después muestra los avisos de stock. Si se aplicó otra cosa, se dice por WhatsApp ("hecho, fueron 75 ha") o se anula la labor y se carga a mano. Anular la labor devuelve la orden a pendiente.
 
 **Aviso de compra (D6).** Al final de la pantalla 2b, y para cualquier labor cargada por el bot:
 

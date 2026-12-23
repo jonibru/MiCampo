@@ -344,12 +344,9 @@ export interface DatosOrden {
   insumos: { producto_id: string | null; catalogo_id: string | null; dosis_ha: string }[];
 }
 
-/** Lo que pasó de verdad al marcarla como hecha; el costo, solo si se contrató el dron. */
-export interface DatosOrdenHecha {
-  fecha: string;
-  ha: string;
-  insumos: { producto_id: string; dosis_ha: string }[];
-  costo_real: CostoRealCarga | null;
+/** La orden recién marcada como hecha, con los avisos de la labor que se cargó (stock en negativo, costo incompleto). */
+export interface OrdenHecha extends Orden {
+  avisos: string[];
 }
 
 /** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */

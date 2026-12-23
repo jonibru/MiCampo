@@ -26,7 +26,6 @@ import { GastoCampana } from "./pantallas/GastoCampana";
 import { GastoPeriodo } from "./pantallas/GastoPeriodo";
 import { CargarOrden } from "./pantallas/ordenes/CargarOrden";
 import { DetalleOrden } from "./pantallas/ordenes/DetalleOrden";
-import { MarcarHecha } from "./pantallas/ordenes/MarcarHecha";
 import { Ordenes } from "./pantallas/ordenes/Ordenes";
 import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
 import { DetalleSilobolsa } from "./pantallas/DetalleSilobolsa";
@@ -146,7 +145,6 @@ function ConSesion() {
         <Route path="/ordenes" element={<Ordenes />} />
         <Route path="/ordenes/nueva" element={<CargarOrden />} />
         <Route path="/ordenes/:id" element={<DetalleOrden />} />
-        <Route path="/ordenes/:id/hecha" element={<MarcarHecha />} />
         <Route path="/labores" element={<LaboresEnHistorial />} />
         <Route path="/labores/nueva" element={<CargarLabor />} />
         <Route path="/labores/:id" element={<DetalleLabor />} />

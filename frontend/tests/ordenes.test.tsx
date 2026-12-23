@@ -244,7 +244,7 @@ describe("ver una orden", () => {
     expect(document.body.textContent).not.toMatch(/US\$/);
     // No es suya: no la puede anular (RN-09).
     expect(screen.queryByRole("button", { name: "Anular orden" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Marcar como hecha" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Marcar como hecha" })).toBeInTheDocument();
   });
 
   it("sin última o sin llenas, esa columna no va", async () => {
@@ -304,7 +304,7 @@ describe("ver una orden", () => {
     await usuario.type(dialogo.getByLabelText("Motivo (opcional)"), "era otro lote");
     await usuario.click(dialogo.getByRole("button", { name: "Anular" }));
     expect(await screen.findByText("Listo: anulaste la Orden 001.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Marcar como hecha" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Marcar como hecha" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copiar para WhatsApp" })).not.toBeInTheDocument();
     expect(estadoSimulada().ordenes[0]).toMatchObject({ motivo_anulacion: "era otro lote", anulada_por: "u-dueno" });
     await usuario.click(screen.getByRole("link", { name: "Órdenes" }));
@@ -319,113 +319,111 @@ describe("ver una orden", () => {
 });
 
 describe("marcar como hecha", () => {
-  const cargarLaLabor = (u: Usuario) => u.click(screen.getByRole("button", { name: "Cargar la labor" }));
-  const descuenta = () => within(screen.getByRole("list", { name: "Productos que se descuentan" })).getAllByRole("listitem").map((x) => x.textContent);
-
+  const marcar = (u: Usuario) => u.click(screen.getByRole("button", { name: "Marcar como hecha" }));
   async function abrirla(rol: "dueno" | "encargado" = "dueno") {
     const { usuario } = abrir(rol, "/ordenes/or-1");
-    await usuario.click(await screen.findByRole("link", { name: "Marcar como hecha" }));
-    await screen.findByRole("heading", { level: 1, name: "Marcar como hecha" });
+    await screen.findByRole("button", { name: "Marcar como hecha" });
     return usuario;
   }
 
-  it("avisa el stock que queda en negativo, carga la labor y la orden queda hecha", async () => {
+  it("un toque carga la labor con lo que dice la orden, con fecha de hoy, y avisa el stock en negativo", async () => {
     ejemplo();
     const hechas = pedidos("POST", /^\/api\/ordenes\/or-1\/hecha$/);
     const usuario = await abrirla();
-    expect(descuenta()).toEqual(["Glifosato 66%2,5 l/ha200 l", "Sulfentrazone1 l/ha80 l", "Aceite metilado1 l/ha80 l"]);
-    expect(await screen.findByText("Ojo: el stock de Aceite metilado queda en -80 l.")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Cuánto costó/)).not.toBeInTheDocument(); // el mosquito es propio
-    await cargarLaLabor(usuario);
-    expect(await screen.findByText("Hecha")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Orden 001" })).toBeInTheDocument();
-    expect(hechas).toHaveLength(1);
-    expect(hechas[0].clave).toBeTruthy();
-    expect(hechas[0].cuerpo).toEqual({
-      fecha: HOY, ha: "80", costo_real: null,
-      insumos: [{ producto_id: "pr-1", dosis_ha: "2.5" }, { producto_id: "pr-sulf", dosis_ha: "1" }, { producto_id: "pr-aceite", dosis_ha: "1" }],
-    });
-    const labor = estadoSimulada().labores.at(-1)!;
-    expect(labor).toMatchObject({ lote_id: "lo-2", tipo: "pulverizacion_mosquito", ha: "80.00", fecha: HOY });
+    expect(screen.getByText("Se carga la labor en Lote 2 con fecha de hoy y se descuentan los productos.")).toBeInTheDocument();
+    await marcar(usuario);
+    expect(await screen.findByText("Listo: se cargó la labor y se descontaron los productos.")).toBeInTheDocument();
+    expect(screen.getByText("Hecha")).toBeInTheDocument();
+    expect(screen.getByText("Ojo: el stock de Aceite metilado queda en -80 l.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Marcar como hecha" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Anular orden" })).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("link", { name: "Ver la labor" }));
+    expect(hechas).toHaveLength(1);
+    expect(hechas[0]).toMatchObject({ cuerpo: {}, clave: expect.any(String) });
+    expect(estadoSimulada().labores.at(-1)).toMatchObject({
+      lote_id: "lo-2", tipo: "pulverizacion_mosquito", ha: "80.00", fecha: HOY,
+      insumos: [{ producto_id: "pr-1", cantidad_producto: "200.000" }, { producto_id: "pr-sulf", cantidad_producto: "80.000" }, { producto_id: "pr-aceite", cantidad_producto: "80.000" }],
+    });
+  });
+
+  it("si la labor se anula, la orden vuelve a pendiente y se puede marcar de nuevo", async () => {
+    ejemplo();
+    const hechas = pedidos("POST", /^\/api\/ordenes\/or-1\/hecha$/);
+    const usuario = await abrirla();
+    await marcar(usuario);
+    await usuario.click(await screen.findByRole("link", { name: "Ver la labor" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Pulverización con mosquito" })).toBeInTheDocument();
-    // Anular la labor deja la orden pendiente otra vez.
     await usuario.click(screen.getByRole("button", { name: "Anular labor" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await screen.findByText(/^Anulada\./);
     await usuario.click(screen.getByRole("link", { name: "Orden 001" }));
     expect(await screen.findByText("Pendiente")).toBeInTheDocument();
+    await marcar(usuario);
+    expect(await screen.findByText("Hecha")).toBeInTheDocument();
+    expect(hechas).toHaveLength(2);
+    expect(hechas[0].clave).not.toBe(hechas[1].clave);
   });
 
-  it("se corrigen la fecha, las ha y las dosis, y lo que se descuenta acompaña", async () => {
-    ejemplo();
-    const hechas = pedidos("POST", /^\/api\/ordenes\/or-1\/hecha$/);
-    const usuario = await abrirla("encargado");
-    await usuario.click(screen.getByRole("button", { name: "Ayer" }));
-    await usuario.clear(screen.getByLabelText("Hectáreas aplicadas"));
-    await usuario.type(screen.getByLabelText("Hectáreas aplicadas"), "75");
-    expect(descuenta()[0]).toBe("Glifosato 66%2,5 l/ha187,5 l");
-    await usuario.click(screen.getByRole("button", { name: "Corregir dosis" }));
-    const aceite = screen.getByRole("textbox", { name: /^Aceite metilado/ });
-    expect(aceite).toHaveValue("1");
-    await usuario.clear(aceite);
-    await usuario.type(aceite, "0,8");
-    expect(screen.getByText("60 l en total")).toBeInTheDocument();
-    expect(await screen.findByText("Ojo: el stock de Aceite metilado queda en -60 l.")).toBeInTheDocument();
-    await cargarLaLabor(usuario);
-    await screen.findByText("Hecha");
-    expect(hechas[0].cuerpo).toMatchObject({ fecha: AYER, ha: "75", insumos: [{ dosis_ha: "2.5" }, { dosis_ha: "1" }, { dosis_ha: "0.8" }] });
-  });
-
-  it("un aviso que todavía no se vio frena la primera vez: después se carga igual", async () => {
+  it("mientras carga lo dice, y tocar dos veces no la carga dos veces", async () => {
     ejemplo();
     const hechas = pedidos("POST", /^\/api\/ordenes\/or-1\/hecha$/);
     let soltar = () => {};
     const espera = new Promise<void>((r) => { soltar = r; });
-    servidor.use(http.post("*/api/ordenes/:id/hecha/revisar", async () => { await espera; }));
-    const usuario = await abrirla();
-    const toque = cargarLaLabor(usuario);
+    servidor.use(http.post("*/api/ordenes/:id/hecha", async () => { await espera; }));
+    const usuario = await abrirla("encargado");
+    await usuario.dblClick(screen.getByRole("button", { name: "Marcar como hecha" }));
+    expect(await screen.findByRole("button", { name: "Cargando la labor…" })).toBeDisabled();
     soltar();
-    await toque;
-    expect(await screen.findByText("Ojo: el stock de Aceite metilado queda en -80 l.")).toBeInTheDocument();
-    expect(hechas).toHaveLength(0);
-    await cargarLaLabor(usuario);
-    await screen.findByText("Hecha");
+    expect(await screen.findByText("Hecha")).toBeInTheDocument();
     expect(hechas).toHaveLength(1);
   });
 
-  it("con el dron se puede decir cuánto costó el servicio", async () => {
-    ejemplo({ equipo: "dron", tanque: "40", caldo: "10" });
+  it("si se corta la conexión lo dice al lado del botón, y reintentar manda la misma clave (RNF-01)", async () => {
+    ejemplo();
     const hechas = pedidos("POST", /^\/api\/ordenes\/or-1\/hecha$/);
+    servidor.use(http.post("*/api/ordenes/:id/hecha", () => HttpResponse.error(), { once: true }));
     const usuario = await abrirla();
-    await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "9");
-    await usuario.click(screen.getByRole("button", { name: "Cargar la labor" }));
-    await screen.findByText("Ojo: el stock de Aceite metilado queda en -80 l.");
-    if (screen.queryByRole("button", { name: "Cargar la labor" })) await cargarLaLabor(usuario);
-    await screen.findByText("Hecha");
-    expect(hechas[0].cuerpo).toMatchObject({ costo_real: { importe: "9", por: "ha", moneda: "USD" } });
-    expect(estadoSimulada().labores.at(-1)).toMatchObject({ contratado: true, costos: { costo_servicio_usd: "720.00" } });
+    await marcar(usuario);
+    const seccion = within(screen.getByRole("region", { name: "Cuando el plaguero termine" }));
+    expect(await seccion.findByRole("alert")).toHaveTextContent("No sabemos si se guardó: se cortó la conexión.");
+    await marcar(usuario);
+    expect(await screen.findByText("Hecha")).toBeInTheDocument();
+    expect(hechas).toHaveLength(2);
+    expect(hechas[0].clave).toBe(hechas[1].clave);
   });
 
-  it("más ha que las del lote no se carga: el error va junto al dato", async () => {
+  it("sin conexión lo dice enseguida, sin esperar a que se vuelvan a pedir los datos", async () => {
     ejemplo();
     const usuario = await abrirla();
-    await usuario.clear(screen.getByLabelText("Hectáreas aplicadas"));
-    await usuario.type(screen.getByLabelText("Hectáreas aplicadas"), "90");
-    await cargarLaLabor(usuario);
-    expect(await screen.findByText("El lote tiene 80 ha limpias en este ciclo y la labor dice 90 ha.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Hectáreas aplicadas")).toBeInvalid();
+    servidor.use(http.all("*/api/*", () => HttpResponse.error()), http.all("*/api/*/*", () => HttpResponse.error()), http.all("*/api/ordenes/:id/hecha", () => HttpResponse.error()));
+    await marcar(usuario);
+    expect(await screen.findByRole("alert", {}, { timeout: 800 })).toHaveTextContent("se cortó la conexión");
+    expect(screen.getByRole("button", { name: "Marcar como hecha" })).toBeEnabled();
+  });
+
+  it("la del dron va como contratada, con el precio de referencia", async () => {
+    ejemplo({ equipo: "dron", tanque: "40", caldo: "10" });
+    const usuario = await abrirla();
+    await marcar(usuario);
+    expect(await screen.findByText("Hecha")).toBeInTheDocument();
+    expect(estadoSimulada().labores.at(-1)).toMatchObject({ tipo: "pulverizacion_dron", contratado: true, costo_real: null });
+  });
+
+  it("si el lote ya no tiene esas ha, dice por qué no se cargó y la orden sigue pendiente", async () => {
+    ejemplo();
+    const usuario = await abrirla();
+    estadoSimulada().lotes.find((l) => l.id === "lo-2")!.ciclo!.ha_limpias = "70.00";
+    await marcar(usuario);
+    expect(await screen.findByRole("alert")).toHaveTextContent("El lote tiene 70 ha limpias en este ciclo y la labor dice 80 ha.");
+    expect(screen.getByText("Pendiente")).toBeInTheDocument();
     expect(estadoSimulada().labores).toHaveLength(2);
   });
 
-  it("si otra persona ya la marcó, lleva a la orden hecha y no carga otra labor", async () => {
+  it("si otra persona ya la marcó, queda como hecha y no carga otra labor", async () => {
     const o = ejemplo();
     const usuario = await abrirla();
-    await screen.findByText("Ojo: el stock de Aceite metilado queda en -80 l.");
     estadoSimulada().labores.push({ ...estadoSimulada().labores[0], id: "la-otra", lote_id: "lo-2", ciclo_id: "ci-2" });
     o.labor_id = "la-otra";
-    await cargarLaLabor(usuario);
+    await marcar(usuario);
     expect(await screen.findByText("Hecha")).toBeInTheDocument();
     expect(estadoSimulada().labores).toHaveLength(3);
   });

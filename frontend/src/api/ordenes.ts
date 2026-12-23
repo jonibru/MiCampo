@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
-import type { DatosOrden, DatosOrdenHecha, ListaOrdenes, Orden, RevisionLabor } from "./tipos";
+import type { DatosOrden, ListaOrdenes, Orden, OrdenHecha } from "./tipos";
 
 // Órdenes para el plaguero (mejoras de diciembre, punto B). Sin importes. Contrato: docs/api-panel.md, "Órdenes para el
 // plaguero".
@@ -10,8 +10,11 @@ import type { DatosOrden, DatosOrdenHecha, ListaOrdenes, Orden, RevisionLabor } 
 export const CLAVE_ORDENES = "ordenes";
 const ruta = (id: string, accion = "") => `/api/ordenes/${encodeURIComponent(id)}${accion}`;
 
-const refrescar = (consultas: QueryClient, claves: string[]) =>
-  Promise.all([CLAVE_ORDENES, ...claves].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
+/** Vuelve a pedir lo que pudo cambiar. Si falló no se espera: sin señal, los reintentos demorarían el aviso del error. */
+const refrescar = (consultas: QueryClient, error: Error | null, claves: string[]) => {
+  const pedidos = Promise.all([CLAVE_ORDENES, ...claves].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
+  return error ? undefined : pedidos;
+};
 
 export function useOrdenes() {
   const api = useApi();
@@ -47,27 +50,18 @@ export function useGuardarOrden() {
     onSuccess: (o) => { mostrar(consultas, o); },
     // También si falla: un corte puede llegar después de que el backend guardó. Una orden puede sumar un producto del
     // catálogo y dejar guardados el tanque y el caldo.
-    onSettled: (_o, _e, { datos }) => refrescar(consultas, ["valores-referencia", ...(datos.insumos.some((i) => i.catalogo_id) ? ["productos"] : [])]),
+    onSettled: (_o, error, { datos }) => refrescar(consultas, error, ["valores-referencia", ...(datos.insumos.some((i) => i.catalogo_id) ? ["productos"] : [])]),
   });
 }
 
-/** Cómo quedaría la labor, sin guardar nada: los avisos son los mismos que al cargar una labor. */
-export function useRevisarHecha() {
-  const api = useApi();
-  return useMutation({
-    mutationFn: ({ id, datos }: { id: string; datos: DatosOrdenHecha }) => api.pedir<RevisionLabor>("POST", ruta(id, "/hecha/revisar"), datos),
-  });
-}
-
-/** Marcar como hecha carga la labor: puede cambiar todo lo que cambia una labor. */
+/** Marcar como hecha carga la labor con lo que dice la orden y fecha de hoy: puede cambiar todo lo que cambia una labor. */
 export function useHacerOrden() {
   const api = useApi();
   const consultas = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, datos, clave }: { id: string; datos: DatosOrdenHecha; clave: string }) =>
-      api.pedir<Orden>("POST", ruta(id, "/hecha"), datos, undefined, { clave }),
-    onSuccess: (o) => { mostrar(consultas, o); },
-    onSettled: () => refrescar(consultas, ["labores", CLAVE_HISTORIAL, "campos", "lotes", "productos"]),
+    mutationFn: ({ id, clave }: { id: string; clave: string }) => api.pedir<OrdenHecha>("POST", ruta(id, "/hecha"), {}, undefined, { clave }),
+    onSuccess: ({ avisos: _, ...o }) => { mostrar(consultas, o); },
+    onSettled: (_o, error) => refrescar(consultas, error, ["labores", CLAVE_HISTORIAL, "campos", "lotes", "productos"]),
   });
 }
 
@@ -77,7 +71,7 @@ export function useAnularOrden() {
   return useMutation({
     mutationFn: ({ id, motivo }: { id: string; motivo: string | null }) => api.pedir<void>("POST", ruta(id, "/anular"), { motivo }),
     // También si falla: un 404 puede ser que otra persona (o el bot) ya la anuló.
-    onSettled: () => refrescar(consultas, []),
+    onSettled: (_o, error) => refrescar(consultas, error, []),
   });
 }
 

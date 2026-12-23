@@ -464,7 +464,9 @@ Modelo de datos:
 - La orden no mueve stock ni costos. Por eso el bot la guarda sin pedir el "Sí": es la única carga que no lo pide.
 - Lleva un número correlativo por establecimiento. No se edita: se anula y se hace otra (RN-09).
 - Se manda como texto de WhatsApp o en PDF.
-- Cuando el plaguero termina, el dueño o el encargado dice "hecho" (o la marca en el panel). Eso carga la labor, con el "Sí" y con lo que haya cambiado. Si la labor se anula, la orden vuelve a quedar pendiente.
+- Cuando el plaguero termina, el dueño o el encargado le dice "hecho" al bot. El bot muestra la labor, con lo que haya cambiado, y la carga con el "Sí".
+- En el panel, "Marcar como hecha" carga la labor con un solo toque, con los datos de la orden y fecha de hoy. Por ahora no hay un paso para cambiar lo que se aplicó.
+- Si la labor se anula, la orden vuelve a quedar pendiente.
 - El tanque y el caldo de cada equipo los carga el dueño en Valores de referencia.
 - La arman y la ven el dueño y el encargado, sin importes (RB-18). El encargado anula solo las suyas.
 

@@ -185,13 +185,17 @@ export function handlersOrdenes(obtener: () => EstadoSim) {
       const o = vigente(estado, params.id);
       if (!o) return noExiste(NO_EXISTE);
       const clave = request.headers.get("Idempotency-Key");
+      let avisos: string[] = [];
       if (!clave || !estado.claves[`${u.id}:${clave}`]) {
+        const revision = await pedirLabor(request.clone(), estado, o, "/revisar");
+        if (!revision.ok) return revision;
+        avisos = ((await revision.json()) as { avisos: string[] }).avisos;
         const r = await pedirLabor(request, estado, o, "");
         if (!r.ok) return r;
         o.labor_id = ((await r.json()) as Labor).id;
         if (clave) estado.claves[`${u.id}:${clave}`] = o.id;
       }
-      return HttpResponse.json(aOrden(estado, o, u), { status: 201 });
+      return HttpResponse.json({ ...aOrden(estado, o, u), avisos }, { status: 201 });
     }),
 
     http.post("*/api/ordenes/:id/anular", async ({ request, params }) => {

@@ -145,6 +145,19 @@ def test_revisar_y_marcar_como_hecha(cliente, est):
         (h["labor"]["id"], "75.00", ["187.500", "75.000", "60.000"])]
 
 
+def test_marcarla_sin_decir_nada_mas_carga_lo_de_la_orden_y_devuelve_los_avisos(cliente, est):
+    """El botón del panel: un toque, con la fecha de hoy, y los avisos de lo que quedó en negativo (RN-32)."""
+    o = guardar(cliente, est)
+    avisos = ok(hecha(cliente, est, o["id"], paso="/revisar"))["avisos"]
+    clave = con_clave(est["h_dueno"])
+    h = ok(cliente.post(f"/api/ordenes/{o['id']}/hecha", json={}, headers=clave), 201)
+    assert (h["estado"], h["labor"]["fecha"], h["avisos"]) == ("hecha", "2026-12-23", avisos)
+    assert "Ojo: el stock de Aceite metilado queda en -80 l." in avisos
+    # Reintentar con la misma clave devuelve lo mismo y no carga otra (RNF-01).
+    assert ok(cliente.post(f"/api/ordenes/{o['id']}/hecha", json={}, headers=clave), 201) == h
+    assert "avisos" not in ok(cliente.get(f"/api/ordenes/{o['id']}", headers=est["h_dueno"]))
+
+
 def test_el_dron_acepta_lo_que_costo(cliente, est):
     o = guardar(cliente, est, equipo="dron", tanque="40", caldo="10")
     assert o["equipo"] == {"codigo": "dron", "nombre": "Dron contratado"}
