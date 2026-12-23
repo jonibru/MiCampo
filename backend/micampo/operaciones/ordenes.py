@@ -52,11 +52,12 @@ def equipos(conn: psycopg.Connection) -> dict[str, TanqueCaldo]:
         "where establecimiento_id = app.establecimiento_id() order by equipo, orden desc").fetchall()}
 
 
-def guardar_equipo(conn: psycopg.Connection, equipo: str, tanque, caldo) -> None:
-    """Cambia el tanque y el caldo que se proponen en las órdenes nuevas. Solo el dueño; no cambia las ya hechas."""
+def guardar_equipo(conn: psycopg.Connection, equipo: str, tanque, caldo, prefijo: str = "") -> None:
+    """Cambia el tanque y el caldo que se proponen en las órdenes nuevas. Solo el dueño; no cambia las ya hechas.
+    prefijo: dónde viene en el pedido, para marcar el dato que falla ("equipos.0.")."""
     if equipo not in EQUIPOS:
-        raise ErrorValidacion("Ese equipo no existe.", "equipo")
-    datos = _litros(tanque, "tanque", "el tanque"), _litros(caldo, "caldo", "el caldo")
+        raise ErrorValidacion("Ese equipo no existe.", f"{prefijo}equipo")
+    datos = _litros(tanque, f"{prefijo}tanque", "el tanque"), _litros(caldo, f"{prefijo}caldo", "el caldo")
     try:
         with errores_de_la_base():
             conn.execute("insert into equipo_pulverizador (establecimiento_id, equipo, tanque_l, caldo_l_ha) "
@@ -262,6 +263,8 @@ def datos_de_labor(o: OrdenCargada, hoy: date, *, fecha: date | None = None, ha=
     if o.estado == "hecha":
         raise ErrorValidacion(op_labores.ORDEN_HECHA, codigo="orden_hecha")
     dosis = dosis or {}
+    if not dosis.keys() <= {i.producto_id for i in o.insumos}:
+        raise ErrorValidacion("Ese producto no está en la orden.", "insumos")
     insumos = [op_labores.preparar_insumo(n, i.producto_id, None, i.unidad, dosis.get(i.producto_id, i.dosis_ha))
                for n, i in enumerate(o.insumos)]
     return op_labores.preparar_labor(

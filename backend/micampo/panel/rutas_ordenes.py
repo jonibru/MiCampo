@@ -1,0 +1,127 @@
+"""Endpoints de las órdenes para el plaguero (contrato: docs/api-panel.md; mejoras de diciembre, punto B). No llevan
+importes: las ven, las arman y las marcan como hechas el dueño y el encargado (RB-18). El tanque y el caldo de cada equipo
+van con los valores de referencia (rutas_labores.py)."""
+from collections.abc import Callable
+from datetime import date
+
+from fastapi import APIRouter, Request, Response
+
+from micampo.fechas import ZONA
+from micampo.operaciones import ErrorValidacion
+from micampo.operaciones import ordenes as op
+from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
+from micampo.operaciones.tachadas import resumen
+from micampo.panel.datos import fecha, numero_json, numero_texto, objeto, referencia, uuid_de
+from micampo.panel.rutas_labores import como_dato_invalido, costo_dicho, revision_json
+
+
+def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Callable[[], date]) -> None:
+
+    @rutas.get("/ordenes")
+    def listar(request: Request):
+        with sesion(request) as (conn, _s):
+            return {"ordenes": [_orden(o) for o in op.listar_ordenes(conn)]}
+
+    @rutas.get("/ordenes/{orden_id}")
+    def una(request: Request, orden_id: str):
+        with sesion(request) as (conn, _s):
+            return _orden(op.obtener_orden(conn, uuid_de(orden_id)))
+
+    @rutas.get("/ordenes/{orden_id}/pdf")
+    def pdf(request: Request, orden_id: str):
+        with sesion(request) as (conn, _s):
+            o = op.obtener_orden(conn, uuid_de(orden_id))
+        return Response(generar_pdf(o), media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{nombre_archivo(o)}"', "Cache-Control": "no-store"})
+
+    @rutas.post("/ordenes", status_code=201)
+    async def guardar(request: Request):
+        def operacion(conn, cuerpo):
+            datos = _datos(objeto(cuerpo), hoy())
+            return _orden(op.obtener_orden(conn, como_dato_invalido(lambda: op.cargar_orden(conn, datos))))
+        return await con_cuerpo(request, operacion, estado=201, es_carga=True)
+
+    @rutas.post("/ordenes/{orden_id}/hecha/revisar")
+    async def revisar(request: Request, orden_id: str):
+        def operacion(conn, cuerpo):
+            return revision_json(op.revisar_hecha(conn, uuid_de(orden_id), hoy(), **_cambios(cuerpo)), {})
+        return await con_cuerpo(request, operacion)
+
+    @rutas.post("/ordenes/{orden_id}/hecha", status_code=201)
+    async def hecha(request: Request, orden_id: str):
+        def operacion(conn, cuerpo):
+            op.hacer_orden(conn, uuid_de(orden_id), hoy(), **_cambios(cuerpo))
+            return _orden(op.obtener_orden(conn, uuid_de(orden_id)))
+        return await con_cuerpo(request, operacion, estado=201, es_carga=True)
+
+    @rutas.post("/ordenes/{orden_id}/anular", status_code=204)
+    async def anular(request: Request, orden_id: str):
+        def operacion(conn, cuerpo):
+            motivo = objeto(cuerpo, opcional=True).get("motivo")
+            if motivo is not None and not isinstance(motivo, str):
+                raise ErrorValidacion("El motivo tiene que ser un texto.", "motivo")
+            op.anular_orden(conn, uuid_de(orden_id), motivo)
+        return await con_cuerpo(request, operacion, estado=204, es_carga=True)
+
+
+def _lista(valor) -> list[dict]:
+    if valor is not None and not isinstance(valor, list):
+        raise ErrorValidacion("Los productos tienen que ir en una lista.", "insumos")
+    return [objeto(i) for i in valor or []]
+
+
+def _producto(i: dict, n: int):
+    return referencia(i.get("producto_id"), f"insumos.{n}.producto_id", "El producto no existe.")
+
+
+def _datos(d: dict, hoy: date) -> op.DatosOrden:
+    insumos = [op.preparar_insumo(
+        n, _producto(i, n), referencia(i.get("catalogo_id"), f"insumos.{n}.catalogo_id", "El producto no está en el catálogo."),
+        numero_texto(i.get("dosis_ha"), f"insumos.{n}.dosis_ha", "la dosis por ha"))
+        for n, i in enumerate(_lista(d.get("insumos")))]
+    return op.preparar_orden(
+        hoy=hoy, lote_id=referencia(d.get("lote_id"), "lote_id", "El lote no existe."),
+        ha=numero_texto(d.get("ha"), "ha", "las ha"), equipo=d.get("equipo"),
+        tanque=numero_texto(d.get("tanque"), "tanque", "el tanque"), caldo=numero_texto(d.get("caldo"), "caldo", "el caldo"),
+        insumos=insumos)
+
+
+def _cambios(cuerpo) -> dict:
+    """Lo que pasó distinto de la orden: la fecha (hoy, si no va), las ha, las dosis y lo que costó el servicio."""
+    d = objeto(cuerpo, opcional=True)
+    moneda, precio_ha, costo = costo_dicho(d)
+    return {"fecha": fecha(d["fecha"], "fecha") if d.get("fecha") is not None else None,
+            "ha": numero_texto(d.get("ha"), "ha", "las ha"),
+            "dosis": {_producto(i, n): numero_texto(i.get("dosis_ha"), f"insumos.{n}.dosis_ha", "la dosis por ha")
+                      for n, i in enumerate(_lista(d.get("insumos")))},
+            "moneda": moneda, "precio_ha": precio_ha, "costo": costo}
+
+
+def _orden(o: op.OrdenCargada) -> dict:
+    t = o.tachadas
+    filas = [(i.producto, i.unidad, i.dosis_ha, f) for i, f in zip(o.insumos, t.productos)] + [("Agua", "l", t.agua_ha, t.agua)]
+    return {
+        "id": str(o.id),
+        "numero": o.numero,
+        "nombre": o.nombre,
+        "fecha": o.fecha.isoformat(),
+        "lote": {"id": str(o.lote_id), "nombre": o.lote, "campo": o.campo},
+        "ha": numero_json(o.ha),
+        "equipo": {"codigo": o.equipo, "nombre": op.NOMBRE_EQUIPO[o.equipo]},
+        "tanque": numero_json(o.tanque_l),
+        "caldo": numero_json(o.caldo_l_ha),
+        "estado": o.estado,
+        "labor": {"id": str(o.labor_id), "fecha": o.labor_fecha.isoformat()} if o.labor_id else None,
+        "insumos": [{"producto": {"id": str(i.producto_id), "nombre": i.producto, "unidad": i.unidad},
+                     "dosis_ha": numero_json(i.dosis_ha)} for i in o.insumos],
+        "tachadas": {
+            "resumen": resumen(t), "llenas": t.llenas, "ha_llena": numero_json(t.ha_llena),
+            "ha_ultima": numero_json(t.ha_ultima),
+            "filas": [{"nombre": nombre, "unidad": unidad, "dosis_ha": numero_json(dosis), "llena": numero_json(f.llena),
+                       "ultima": numero_json(f.ultima), "total": numero_json(f.total)} for nombre, unidad, dosis, f in filas]},
+        "texto_whatsapp": op.texto_whatsapp(o),
+        "origen": o.origen,
+        "creado_por": {"id": str(o.creado_por), "nombre": o.creado_por_nombre},
+        "creado_en": o.creado_en.astimezone(ZONA).isoformat(timespec="seconds"),
+        "puede_anular": o.puede_anular,
+    }

@@ -15,9 +15,10 @@ from micampo.fechas import ZONA
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones import campos as op_campos
 from micampo.operaciones import labores as op_labores
+from micampo.operaciones import ordenes as op_ordenes
 from micampo.operaciones import productos as op_productos
 from micampo.operaciones import valores as op_valores
-from micampo.panel.datos import (booleano, fecha, fecha_requerida, numero_texto, objeto, referencia, texto_o_nada,
+from micampo.panel.datos import (booleano, fecha, fecha_requerida, numero_json, numero_texto, objeto, referencia, texto_o_nada,
                                  uuid_de)
 
 DIAS_POR_DEFECTO = 30
@@ -142,6 +143,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         return {
             "servicios": [{"tipo_labor": {"codigo": t.codigo, "nombre": t.nombre}, **_vigente(x)}
                           for t, x in v.servicios],
+            "equipos": _equipos(op_ordenes.equipos(conn)),
         }
 
     @rutas.get("/valores-referencia")
@@ -161,7 +163,16 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
                 nuevos.append(op_valores.ValorNuevo(
                     v.get("concepto"), numero_texto(v.get("valor"), f"valores.{n}.valor", "el valor"),
                     v.get("tipo_labor"), v.get("moneda")))
-            op_valores.cargar_valores(conn, nuevos)
+            equipos = objeto(cuerpo).get("equipos")
+            if equipos is not None and not isinstance(equipos, list):
+                raise ErrorValidacion("Los equipos tienen que ir en una lista.", "equipos")
+            if nuevos or not equipos:            # sin nada para guardar, el error de siempre
+                op_valores.cargar_valores(conn, nuevos)
+            for n, e in enumerate(equipos or []):
+                e = objeto(e)
+                op_ordenes.guardar_equipo(
+                    conn, e.get("equipo"), numero_texto(e.get("tanque"), f"equipos.{n}.tanque", "el tanque"),
+                    numero_texto(e.get("caldo"), f"equipos.{n}.caldo", "el caldo"), prefijo=f"equipos.{n}.")
             return valores(conn)
         return await con_cuerpo(request, operacion)
 
@@ -219,15 +230,15 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     async def revisar(request: Request):
         def operacion(conn, cuerpo):
             d = objeto(cuerpo)
-            r = _como_dato_invalido(lambda: op_labores.revisar_labor(conn, _datos_labor(d, hoy())))
-            return _revision(r, d)
+            r = como_dato_invalido(lambda: op_labores.revisar_labor(conn, _datos_labor(d, hoy())))
+            return revision_json(r, d)
         return await con_cuerpo(request, operacion)
 
     @rutas.post("/labores", status_code=201)
     async def guardar(request: Request):
         def operacion(conn, cuerpo):
             d = objeto(cuerpo)
-            r = _como_dato_invalido(lambda: op_labores.guardar_labor(conn, _datos_labor(d, hoy())))
+            r = como_dato_invalido(lambda: op_labores.guardar_labor(conn, _datos_labor(d, hoy())))
             return _labor(r.labor)
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
@@ -255,7 +266,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
 
 # Cuerpo de una labor ----------------------------------------------------------------------------------------------
 
-def _como_dato_invalido(f: Callable[[], Any]) -> Any:
+def como_dato_invalido(f: Callable[[], Any]) -> Any:
     """En revisar y guardar, lo que "no existe" es un dato del cuerpo (lote, cultivo, producto): 422, no 404."""
     try:
         return f()
@@ -276,6 +287,24 @@ def _sin_tipo_de_cambio(d: dict, campo: str) -> None:
         raise ErrorValidacion("El tipo de cambio no se carga: se usa el actual.", campo)
 
 
+def costo_dicho(d: dict) -> tuple[str, str | None, str | None]:
+    """El `costo_real` del cuerpo: moneda, importe por ha e importe total (uno de los dos, o ninguno si no se dijo)."""
+    real = d.get("costo_real")
+    if real is None:
+        return "USD", None, None
+    real = objeto(real)
+    if real.get("por") not in ("ha", "total"):
+        raise ErrorValidacion("Elegí si el importe es por ha o total.", "costo_real.por")
+    importe = numero_texto(real.get("importe"), "costo_real.importe", "el importe")
+    if importe is None:
+        raise ErrorValidacion("Falta el importe.", "costo_real.importe")
+    moneda = real.get("moneda")
+    if moneda not in ("USD", "ARS"):
+        raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
+    _sin_tipo_de_cambio(real, "costo_real.tipo_cambio")
+    return (moneda, importe, None) if real["por"] == "ha" else (moneda, None, importe)
+
+
 def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
     lote = referencia(d.get("lote_id"), "lote_id", "El lote no existe.")
     if d.get("fecha") is None:
@@ -286,20 +315,7 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
     ha = d.get("ha")
     if ha is None or (isinstance(ha, str) and not ha.strip()):
         raise ErrorValidacion("Faltan las ha.", "ha")
-    real = d.get("costo_real")
-    moneda, precio_ha, costo = "USD", None, None
-    if real is not None:
-        real = objeto(real)
-        if real.get("por") not in ("ha", "total"):
-            raise ErrorValidacion("Elegí si el importe es por ha o total.", "costo_real.por")
-        importe = numero_texto(real.get("importe"), "costo_real.importe", "el importe")
-        if importe is None:
-            raise ErrorValidacion("Falta el importe.", "costo_real.importe")
-        moneda = real.get("moneda")
-        if moneda not in ("USD", "ARS"):
-            raise ErrorValidacion("Elegí la moneda del importe.", "costo_real.moneda")
-        _sin_tipo_de_cambio(real, "costo_real.tipo_cambio")
-        precio_ha, costo = (importe, None) if real["por"] == "ha" else (None, importe)
+    moneda, precio_ha, costo = costo_dicho(d)
     # Decisión del 17/12/2026: la carpida se costea por ha; ya no se cargan temporales ni personal propio.
     if d.get("temporales") is not None:
         raise ErrorValidacion(_SIN_TEMPORALES, "temporales")
@@ -350,6 +366,13 @@ def _lote(l: op_campos.Lote) -> dict:
 
 def _vigente(v: op_valores.Vigente) -> dict:
     return {"valor": _texto(v.valor), "vigente_desde": v.vigente_desde.isoformat() if v.vigente_desde else None}
+
+
+def _equipos(cargados: dict[str, op_ordenes.TanqueCaldo]) -> list[dict]:
+    """El tanque y el caldo de cada equipo, para las órdenes del plaguero; null si el dueño todavía no los cargó."""
+    return [{"equipo": e, "nombre": nombre, "tanque": numero_json(cargados[e].tanque_l) if e in cargados else None,
+             "caldo": numero_json(cargados[e].caldo_l_ha) if e in cargados else None}
+            for e, nombre in op_ordenes.NOMBRE_EQUIPO.items()]
 
 
 def _encontrado(e: op_productos.Encontrado) -> dict:
@@ -437,7 +460,7 @@ def _costo_real(l: op_labores.Labor) -> dict | None:
     return {"importe": str(c.importe), "por": c.por, "moneda": c.moneda, "tipo_cambio": _texto(c.tipo_cambio)}
 
 
-def _revision(r: op_labores.Revision, pedido: dict) -> dict:
+def revision_json(r: op_labores.Revision, pedido: dict) -> dict:
     """Lo que se va a guardar. Un producto que se copia del catálogo todavía no tiene id: va su catalogo_id."""
     l = r.labor
     pedidos = pedido.get("insumos") or []
