@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import { useCargarMediciones, useRevisarMediciones } from "../api/lluvias";
 import type { DatosMediciones, PuntoLluvia, RevisionMediciones } from "../api/tipos";
@@ -7,17 +7,24 @@ import { Aviso, useIrAlError, useUnaVez } from "../ui/comunes";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
 
-// Cargar lo que llovió en cada punto (RF-35, pedido del 22/12/2026): un casillero por punto. Los vacíos no se cargan ni
-// cuentan en el promedio; un 0 sí cuenta. Mismas validaciones y avisos que el bot.
+// Cargar lo que llovió en cada punto (RF-35, pedido del 23/12/2026): un casillero por punto. Los vacíos cuentan como 0 en
+// el promedio del día. Mismas validaciones y avisos que el bot.
 
-const GENERAL = "general";
 type Errores = { fecha?: string; general?: string; puntos?: Record<string, string> };
 
-export function FormMediciones({ puntos, alGuardar }: { puntos: PuntoLluvia[]; alGuardar: () => void }) {
+type Props = {
+  puntos: PuntoLluvia[];
+  /** La fecha elegida, compartida con la carga general; null = "hoy", que se calcula al guardar (RB-25). */
+  fechaElegida: string | null;
+  setFechaElegida: (f: string | null) => void;
+  alGuardar: () => void;
+  /** Lo que va arriba del formulario: elegir general o por puntos. */
+  children?: ReactNode;
+};
+
+export function FormMediciones({ puntos, fechaElegida, setFechaElegida, alGuardar, children }: Props) {
   const hoyAr = hoy();
   const ayer = sumarDias(hoyAr, -1);
-  // null = "hoy", que se calcula al guardar (RB-25), como en la carga sin puntos.
-  const [fechaElegida, setFechaElegida] = useState<string | null>(null);
   const fecha = fechaElegida ?? hoyAr;
   const [mm, setMm] = useState<Record<string, string>>({});
   const [errores, setErrores] = useState<Errores>({});
@@ -33,8 +40,6 @@ export function FormMediciones({ puntos, alGuardar }: { puntos: PuntoLluvia[]; a
   const version = useRef(0);
   // La misma carga reintentada lleva la misma clave: no se duplica (RNF-01).
   const clave = useRef<{ datos: string; clave: string } | null>(null);
-
-  const casilleros = [...puntos.map((p) => ({ id: p.id, nombre: p.nombre })), { id: GENERAL, nombre: "General (sin punto)" }];
 
   function editar() {
     version.current++;
@@ -57,12 +62,12 @@ export function FormMediciones({ puntos, alGuardar }: { puntos: PuntoLluvia[]; a
       const r = await cargar.mutateAsync({ datos, clave: clave.current.clave });
       clave.current = null;
       setRevision(null);
-      setListo(`Listo: ${formatearMm(r.promedio_mm)} mm${r.lluvias.length > 1 ? ` de promedio en ${r.lluvias.length} puntos` : ""} el ${fechaCorta(r.fecha)}.`);
+      setListo(`Listo: ${formatearMm(r.promedio_mm)} mm${r.puntos > 1 ? ` de promedio en ${r.puntos} puntos` : ""} el ${fechaCorta(r.fecha)}.`);
       if (version.current === v) setMm({});
       alGuardar();
     } catch (err) {
       setRevision(null);
-      mostrarError(err, datos.mediciones.map((m) => m.punto_id ?? GENERAL));
+      mostrarError(err, datos.mediciones.map((m) => m.punto_id ?? ""));
     }
   }
 
@@ -75,13 +80,13 @@ export function FormMediciones({ puntos, alGuardar }: { puntos: PuntoLluvia[]; a
       if (!f) return setErrores({ fecha: "Elegí la fecha de la lluvia." });
       const malos: Record<string, string> = {};
       const mediciones: DatosMediciones["mediciones"] = [];
-      for (const c of casilleros) {
+      for (const c of puntos) {
         const texto = mm[c.id] ?? "";
         if (!texto.trim()) continue;
         const n = normalizarNumero(texto);
         if (esAmbiguo(texto)) malos[c.id] = `¿${texto.trim()} son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.`;
         else if (n === null) malos[c.id] = "Escribí los mm, por ejemplo 25 o 12,5.";
-        else mediciones.push({ punto_id: c.id === GENERAL ? null : c.id, mm: n });
+        else mediciones.push({ punto_id: c.id, mm: n });
       }
       if (Object.keys(malos).length) return setErrores({ puntos: malos });
       if (!mediciones.length) return setErrores({ general: "Escribí los mm de al menos un punto." });
@@ -92,13 +97,14 @@ export function FormMediciones({ puntos, alGuardar }: { puntos: PuntoLluvia[]; a
         if (r.avisos.length) setRevision(r);
         else await guardar({ fecha: r.fecha, mediciones: r.mediciones });
       } catch (err) {
-        mostrarError(err, mediciones.map((m) => m.punto_id ?? GENERAL));
+        mostrarError(err, mediciones.map((m) => m.punto_id ?? ""));
       }
     });
   }
 
   return (
     <form className="tarjeta" onSubmit={enviar} noValidate aria-label="Cargar lluvia">
+      {children}
       {listo && <Aviso tipo="ok">{listo}</Aviso>}
       {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
 
@@ -118,13 +124,13 @@ export function FormMediciones({ puntos, alGuardar }: { puntos: PuntoLluvia[]; a
         {errores.fecha && <span id="lluvia-fecha-error" className="campo__error">{errores.fecha}</span>}
       </div>
 
-      <p className="suave">Milímetros en cada punto. Los que dejes vacíos no cuentan en el promedio.</p>
-      {casilleros.map((c) => {
+      <p className="suave">Milímetros en cada punto. Los que dejes vacíos cuentan como 0.</p>
+      {puntos.map((c) => {
         const error = errores.puntos?.[c.id];
         return (
           <div className="campo" key={c.id}>
             <label htmlFor={`lluvia-mm-${c.id}`}>{c.nombre}</label>
-            <input id={`lluvia-mm-${c.id}`} className="campo__numero" inputMode="decimal" autoComplete="off" value={mm[c.id] ?? ""}
+            <input id={`lluvia-mm-${c.id}`} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="0" value={mm[c.id] ?? ""}
               onChange={(e) => { editar(); setMm({ ...mm, [c.id]: e.target.value }); }}
               aria-invalid={!!error} aria-describedby={error ? `lluvia-mm-${c.id}-error` : undefined} />
             {error && <span id={`lluvia-mm-${c.id}-error`} className="campo__error">{error}</span>}
