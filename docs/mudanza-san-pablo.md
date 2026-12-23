@@ -65,10 +65,10 @@ La lista tiene que tener los 15 nombres. `SUPABASE_SECRET_KEY` y `BOT_TELEFONO` 
 
 ## 2. Primer despliegue, con el worker apagado
 
-Desde la carpeta `backend` del repo:
+Con Docker Desktop abierto, desde la carpeta `backend` del repo (`--local-only` arma la imagen en la compu: el armado en la nube de Fly.io la rechazaba con un error 422 de Depot):
 
 ```powershell
-fly deploy --ha=false
+fly deploy --local-only --ha=false
 fly status
 fly ips list
 ```

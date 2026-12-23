@@ -39,4 +39,5 @@ jobs:
       - name: Desplegar
         working-directory: backend
         # --ha=false: una sola máquina, porque el worker del bot vive adentro. Termina cuando /salud da bien.
-        run: flyctl deploy --remote-only --ha=false
+        # --local-only: la imagen se arma acá; el armado en la nube de Fly.io (Depot) rechazaba el pedido (23/12/2026).
+        run: flyctl deploy --local-only --ha=false

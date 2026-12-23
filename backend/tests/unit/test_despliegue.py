@@ -118,7 +118,7 @@ def test_fly_corre_en_san_pablo_sin_dormirse():
 def test_fly_reemplaza_la_maquina_en_vez_de_sumar_otra():
     """bluegreen y canary prenden la nueva antes de apagar la vieja: por un rato habría dos workers."""
     assert _fly()["deploy"]["strategy"] == "rolling"
-    assert "--ha=false" in _workflow()              # sin esto, el primer despliegue crea dos máquinas
+    assert "flyctl deploy --local-only --ha=false" in _workflow()    # sin --ha=false, crea dos máquinas
 
 
 def test_fly_usa_el_puerto_y_el_chequeo_del_servicio():
