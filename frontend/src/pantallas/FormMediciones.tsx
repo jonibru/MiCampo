@@ -18,7 +18,7 @@ type Props = {
   fechaElegida: string | null;
   setFechaElegida: (f: string | null) => void;
   alGuardar: () => void;
-  /** Lo que va arriba del formulario: elegir general o por puntos. */
+  /** Lo que va arriba del formulario: elegir general o por zona. */
   children?: ReactNode;
 };
 
@@ -62,7 +62,7 @@ export function FormMediciones({ puntos, fechaElegida, setFechaElegida, alGuarda
       const r = await cargar.mutateAsync({ datos, clave: clave.current.clave });
       clave.current = null;
       setRevision(null);
-      setListo(`Listo: ${formatearMm(r.promedio_mm)} mm${r.puntos > 1 ? ` de promedio en ${r.puntos} puntos` : ""} el ${fechaCorta(r.fecha)}.`);
+      setListo(`Listo: ${formatearMm(r.promedio_mm)} mm${r.puntos > 1 ? ` de promedio en ${r.puntos} zonas` : ""} el ${fechaCorta(r.fecha)}.`);
       if (version.current === v) setMm({});
       alGuardar();
     } catch (err) {
@@ -89,7 +89,7 @@ export function FormMediciones({ puntos, fechaElegida, setFechaElegida, alGuarda
         else mediciones.push({ punto_id: c.id, mm: n });
       }
       if (Object.keys(malos).length) return setErrores({ puntos: malos });
-      if (!mediciones.length) return setErrores({ general: "Escribí los mm de al menos un punto." });
+      if (!mediciones.length) return setErrores({ general: "Escribí los mm de al menos una zona." });
       const v = version.current;
       try {
         const r = await revisar.mutateAsync({ fecha: f, mediciones });
@@ -124,7 +124,7 @@ export function FormMediciones({ puntos, fechaElegida, setFechaElegida, alGuarda
         {errores.fecha && <span id="lluvia-fecha-error" className="campo__error">{errores.fecha}</span>}
       </div>
 
-      <p className="suave">Milímetros en cada punto. Los que dejes vacíos cuentan como 0.</p>
+      <p className="suave">Milímetros en cada zona. Las que dejes vacías cuentan como 0.</p>
       {puntos.map((c) => {
         const error = errores.puntos?.[c.id];
         return (
