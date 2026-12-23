@@ -69,6 +69,6 @@ Va bien si el productor carga sin pensar en la herramienta y confía en los núm
 
 ## Accessibility & Inclusion
 
-- Letra base de 20 px y ningún texto menor a 16 px. Todo lo que se toca mide 52 px de alto o más. Se prueba a 360 px de ancho.
+- Letra base de 17 px y ningún texto menor a 14 px (confirmado el 23/12/2026). Todo lo que se toca mide 52 px de alto o más. Se prueba a 360 px de ancho.
 - Contraste AA y foco visible sobre cualquier fondo.
 - Con "reducir movimiento" activado en el dispositivo, las animaciones se apagan.

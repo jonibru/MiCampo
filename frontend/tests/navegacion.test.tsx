@@ -98,6 +98,14 @@ describe("Cargar", () => {
     expect(boton).not.toHaveClass("cargar--compacto");
   });
 
+  it("en Historial y en Lluvias es siempre un +, para no tapar los botones de la derecha", async () => {
+    for (const ruta of ["/historial", "/lluvias"]) {
+      const { unmount } = abrir("dueno", ruta);
+      expect(await screen.findByRole("button", { name: "Cargar datos" })).toHaveClass("cargar--compacto");
+      unmount();
+    }
+  });
+
   it("no aparece mientras se carga algo, ni en Más y sus pantallas, ni en un detalle", async () => {
     for (const ruta of ["/labores/nueva", "/gasoil/nuevo", "/gasoil", "/mas", "/productos", "/valores", "/campos"]) {
       const { unmount } = abrir("dueno", ruta);

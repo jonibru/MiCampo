@@ -65,7 +65,7 @@ export function DetalleLabor() {
       {(anulacion || registrada) && <AnuladaAviso anulacion={anulacion} registrada={registrada} />}
       <Datos labor={labor} />
       {labor.puede_anular && !anulacion && !registrada && (
-        <button type="button" className="boton boton--peligro" style={{ width: "100%", background: "var(--blanco)" }} onClick={() => setPidiendo(true)}>
+        <button type="button" className="boton boton--peligro" style={{ width: "100%" }} onClick={() => setPidiendo(true)}>
           Anular labor
         </button>
       )}
@@ -107,7 +107,7 @@ function Datos({ labor: l }: { labor: Labor }) {
   const real = verCostos ? l.costo_real : null;
   const tcPesos = real?.moneda === "ARS" ? real.tipo_cambio : verCostos && t?.moneda === "ARS" ? t.tipo_cambio : null;
   return (
-    <>
+    <div className="tablero">
       <section className="hoja" aria-label="Datos de la labor">
         <dl className="datos">
           <dt>Lote</dt><dd>{l.lote.campo} · {l.lote.nombre}</dd>
@@ -162,7 +162,7 @@ function Datos({ labor: l }: { labor: Labor }) {
           <dt>Desde</dt><dd>{l.origen === "bot" ? "WhatsApp" : "El panel"}</dd>
         </dl>
       </section>
-    </>
+    </div>
   );
 }
 

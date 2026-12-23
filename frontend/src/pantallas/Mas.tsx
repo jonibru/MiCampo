@@ -23,7 +23,7 @@ export function Mas() {
   return (
     <>
       <Encabezado titulo="Más" />
-      <ul className="menu">
+      <ul className="menu menu--tablero">
         {/* Los gastos son costos: solo los ve quien tiene los costos habilitados (RB-18). */}
         {OPCIONES.filter((o) => !o.soloConCostos || (!!yo.data && puedeVerCostos(yo.data))).map((o) => (
           <li key={o.a}>

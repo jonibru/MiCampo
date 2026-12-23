@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ErrorLogin } from "../auth/autenticacion";
 import { useSesion } from "../sesion";
 import { Aviso } from "../ui/comunes";
-import logo from "../ui/logo-mi-campo.png";
+import logo from "../ui/logo-mi-campo.webp";
 
 export function Entrar() {
   const { auth } = useSesion();
@@ -31,7 +31,7 @@ export function Entrar() {
 
   return (
     <main className="centrado">
-      <h1 className="marca"><img src={logo} alt="Mi Campo" /></h1>
+      <h1 className="marca"><img src={logo} alt="Mi Campo" width={840} height={299} /></h1>
       <form className="hoja" onSubmit={enviar} noValidate>
         {error && <Aviso tipo="error">{error}</Aviso>}
         <div className="campo">

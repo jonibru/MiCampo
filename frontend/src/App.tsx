@@ -30,7 +30,7 @@ import { useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
-import logo from "./ui/logo-mi-campo.png";
+import logo from "./ui/logo-mi-campo.webp";
 
 /**
  * Secciones (RF-43): la misma barra va abajo en el celular y a la izquierda en pantallas anchas.
@@ -53,6 +53,9 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
 
 /** Pantallas donde "Cargar" no va: la configuración y lo que se consulta desde Más. */
 const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos"];
+
+/** Pantallas con botones contra el borde derecho ("Anular", las flechas del mes): ahí "Cargar" es siempre un "+". */
+const CARGAR_CHICO = ["/historial", "/lluvias"];
 
 /** Verdadero cuando la pantalla ya bajó un poco: ahí "Cargar" se achica a un "+". */
 function useBajando() {
@@ -144,7 +147,7 @@ function ConSesion() {
 function Cabecera() {
   return (
     <div className="cabecera">
-      <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" /></div>
+      <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" width={840} height={299} /></div>
     </div>
   );
 }
@@ -179,7 +182,8 @@ function Marco() {
   const enCarga = RUTAS_DE_CARGA.includes(pathname);
   // "Cargar" solo donde tiene sentido: no mientras se carga algo, ni en Más y lo que cuelga de ahí, ni en un detalle.
   const conCargar = !enCarga && !SIN_CARGAR.some((r) => pathname === r || pathname.startsWith(`${r}/`)) && pathname.split("/").length <= 2;
-  const compacto = useBajando();
+  const chico = CARGAR_CHICO.includes(pathname);
+  const compacto = useBajando() || chico;
   // Al cambiar de pantalla (por ejemplo, con el botón Atrás del celular) el menú de cargar no queda abierto.
   useEffect(() => setCargando(false), [pathname]);
 
@@ -193,7 +197,7 @@ function Marco() {
         <div key={pathname} className="pantalla-entra"><Outlet /></div>
       </main>
       {conCargar && (
-        <button type="button" className={`cargar${compacto ? " cargar--compacto" : ""}`} aria-label="Cargar datos" onClick={() => setCargando(true)}>
+        <button type="button" className={`cargar${compacto ? " cargar--compacto" : ""}${chico ? " cargar--chico" : ""}`} aria-label="Cargar datos" onClick={() => setCargando(true)}>
           <Icono nombre="mas" />
           <span className="cargar__texto" aria-hidden="true">Cargar</span>
         </button>

@@ -3,11 +3,11 @@ import { useParams } from "react-router-dom";
 import { useGastoCampana } from "../api/gastos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
-import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto } from "../ui/gasto";
+import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { useOrigen, useVolver } from "../ui/volver";
 import { formatearSinCeros } from "../util/numeros";
 import { emojiDe } from "./Inicio";
-import { Fila } from "./Gastos";
+import { Fila, detalleIncompleto } from "./Gastos";
 
 // Gasto de una campaña (RF-39): todos los ciclos de un grano en un año agrícola, por lote y por tipo de labor. No hay
 // campaña sin grano: no se suman granos distintos (decisión del 15/12/2026). Solo para quien ve costos (RB-18).
@@ -42,15 +42,15 @@ export function GastoCampana() {
               <p className="vacio" style={{ paddingBottom: 0 }}>No hay ciclos de {consulta.data.cultivo.nombre} en la campaña {consulta.data.campana}/{String(consulta.data.campana + 1).slice(2)}.</p>
             ) : (
               <>
-                <CostoGrande porHa={consulta.data.total_ha_usd} total={consulta.data.total_usd} />
-                <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(consulta.data.ha_limpias)} ha.</p>
+                <CostoGrande porHa={consulta.data.total_ha_usd} total={consulta.data.total_usd} incompletas={consulta.data.incompletas} />
+                {!sinCostoTodavia(consulta.data.total_usd, consulta.data.incompletas) && <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(consulta.data.ha_limpias)} ha.</p>}
                 <AvisoIncompletas cantidad={consulta.data.incompletas} />
                 <h3 className="historial__fecha">Por lote</h3>
                 <ul className="lista" aria-label="Gasto por lote">
                   {(g?.ciclos ?? []).map((c) => (
                     <Fila key={c.id} a={`/lotes/${encodeURIComponent(c.lote?.id ?? "")}`} estado={origen()} emoji={emojiDe(consulta.data.cultivo.nombre)}
-                      titulo={`${c.lote?.campo ?? ""} · ${c.lote?.nombre ?? ""}`} detalle={`${formatearSinCeros(c.ha_limpias)} ha${c.incompletas > 0 ? " · costo incompleto" : ""}`}
-                      usd={c.total_usd} porHa={c.total_ha_usd} />
+                      titulo={`${c.lote?.campo ?? ""} · ${c.lote?.nombre ?? ""}`} detalle={`${formatearSinCeros(c.ha_limpias)} ha${detalleIncompleto(c)}`}
+                      usd={c.total_usd} porHa={c.total_ha_usd} incompletas={c.incompletas} />
                   ))}
                 </ul>
                 <GastoPorTipo lista={consulta.data.por_labor} />
