@@ -147,7 +147,7 @@ function ConSesion() {
 function Cabecera() {
   return (
     <div className="cabecera">
-      <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" /></div>
+      <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" width={840} height={299} /></div>
     </div>
   );
 }

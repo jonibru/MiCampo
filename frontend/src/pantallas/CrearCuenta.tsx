@@ -72,7 +72,7 @@ export function CrearCuenta() {
 
   return (
     <main className="centrado">
-      <div className="marca"><img src={logo} alt="Mi Campo" /></div>
+      <div className="marca"><img src={logo} alt="Mi Campo" width={840} height={299} /></div>
       {creada ? (
         <section className="hoja">
           <h1 className="hoja__titulo">Cuenta creada</h1>

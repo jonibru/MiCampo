@@ -31,7 +31,7 @@ export function Entrar() {
 
   return (
     <main className="centrado">
-      <h1 className="marca"><img src={logo} alt="Mi Campo" /></h1>
+      <h1 className="marca"><img src={logo} alt="Mi Campo" width={840} height={299} /></h1>
       <form className="hoja" onSubmit={enviar} noValidate>
         {error && <Aviso tipo="error">{error}</Aviso>}
         <div className="campo">

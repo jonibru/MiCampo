@@ -37,7 +37,7 @@ export function Inicio() {
 
   return (
     <>
-      {/* El nombre del establecimiento manda; "HOY" va más chico, en verde y espaciado (pedido del 17/12). */}
+      {/* El nombre del establecimiento manda; "HOY" va más chico, en amarillo y espaciado (pedido del 17/12). */}
       <Encabezado titulo={<>
         <NombreEstablecimiento />{" "}
         <span className="inicio__hoy">HOY</span>

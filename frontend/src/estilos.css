@@ -1,4 +1,4 @@
-/* Mi Campo, "Desde arriba" (elegido el 23/12/2026): el campo visto desde el aire. Fondo verde salvia claro, parcelas
+/* Mi Campo, "Desde arriba" (elegido el 23/12/2026): el campo visto desde el aire. Una franja verde con el título, fondo salvia, parcelas
    blancas separadas por caminos, surcos del color de cada cultivo y amarillo para la acción principal. Pensado primero
    para el celular. Los colores y medidas son las variables de abajo; el sistema completo está en DESIGN.md. */
 
@@ -10,15 +10,48 @@
   font-weight: 100 900;
   src: url("./fuentes/archivo.woff2") format("woff2-variations"), url("./fuentes/archivo.woff2") format("woff2");
 }
+/* Saira itálica, solo para el nombre del establecimiento en Inicio (17/12): acompaña al logo. Licencia en fuentes/OFL-saira.txt. */
+@font-face {
+  font-family: "Saira";
+  font-style: italic;
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fuentes/saira-800-italic-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Saira";
+  font-style: italic;
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fuentes/saira-800-italic-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* Montserrat, para los títulos (elegida el 23/12/2026): letras anchas, que no se confunden. Licencia en fuentes/OFL-montserrat.txt. */
+@font-face {
+  font-family: "Montserrat";
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fuentes/montserrat-latin-800-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Montserrat";
+  font-weight: 800;
+  font-display: swap;
+  src: url("./fuentes/montserrat-latin-ext-800-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 :root {
   color-scheme: only light;  /* sin oscurecido automático del navegador */
-  --fondo: #dde5cd;          /* salvia claro: el campo visto desde arriba */
+  --fondo: #c5d2ab;          /* salvia: el campo visto desde arriba */
   --camino: #f6f1df;         /* caminos de tierra clara entre los lotes de un campo */
   --blanco: #ffffff;
   --texto: #16291a;          /* también títulos sobre el fondo y contornos fuertes */
   --texto-suave: #46573f;
   --verde: #1d6b35;
   --verde-oscuro: #145226;
+  --verde-franja: #1f5c2d;   /* franja del título de cada pantalla */
   --verde-monte: #16391f;    /* barra de arriba y pantalla de Entrar, detrás del logo */
   --verde-monte-claro: #1c4526;
   --verde-claro: #eef3e2;
@@ -55,6 +88,7 @@
   --surco-girasol-claro: #f28a35;
 
   --fuente: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fuente-titulo: "Montserrat", var(--fuente); /* títulos de pantalla, de hoja y de diálogo */
   --letra: 1.0625rem;        /* 17 px: base grande, se lee al sol */
   --letra-chica: 0.9375rem;  /* 15 px */
   --letra-minima: 0.875rem;  /* 14 px: ningún texto más chico */
@@ -80,10 +114,14 @@ body { margin: 0; font-size: var(--letra); line-height: 1.4; caret-color: var(--
 a { color: var(--verde-oscuro); text-underline-offset: 0.2em; }
 ::selection { background: var(--pastilla); color: var(--texto); }
 h1, h2 { text-wrap: balance; }
+/* Los títulos van con su letra y en color: claros sobre la franja, verdes sobre lo blanco */
+h1, .hoja__titulo, .titulo-seccion, .seccion__titulo, .campo-lotes__nombre, .calendario__mes, .dialogo h2, .hoja > h2 {
+  font-family: var(--fuente-titulo); font-weight: 800; letter-spacing: 0.01em; color: var(--verde);
+}
 ::placeholder { color: var(--texto-suave); font-weight: 500; opacity: 1; }
 /* Cifras del mismo ancho: los mm, las ha y los importes quedan alineados al leerlos en columna. */
 .numero, .total, .campo__numero, .datos dd, .lote-opcion__ha, .calendario__mm, .calendario__numero { font-variant-numeric: tabular-nums; }
-h1 { font-size: var(--letra-titulo); font-weight: 850; letter-spacing: -0.02em; margin: 0 0 var(--espacio); color: var(--texto); line-height: 1.15; }
+h1 { font-size: var(--letra-titulo); margin: 0 0 var(--espacio); line-height: 1.15; }
 h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 
 /* Foco visible sobre cualquier fondo: anillo oscuro con halo amarillo */
@@ -102,24 +140,35 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   padding: 0 var(--espacio) calc(var(--alto-barra) + 6.5rem + env(safe-area-inset-bottom));
 }
 
-/* Encabezado de cada pantalla, sobre el fondo */
-.pantalla__encabezado { padding: 1.5rem 0.25rem 1rem; color: var(--texto); }
-.pantalla__encabezado h1 { margin: 0; font-size: 2.1rem; line-height: 1.1; overflow-wrap: break-word; }
+/* Encabezado de cada pantalla: una franja verde de lado a lado, con el título claro */
+.pantalla__encabezado {
+  --franja: var(--verde-franja);
+  margin: 0 calc(-1 * var(--espacio)) var(--espacio); padding: 1.25rem 1.25rem 1.125rem; background: var(--franja); color: var(--blanco);
+}
+.pantalla__encabezado:has(.pantalla__volver) { padding-top: 0.375rem; }
+.pantalla__encabezado h1 { margin: 0; font-size: 1.95rem; line-height: 1.15; overflow-wrap: break-word; color: var(--amarillo-claro); }
 .pantalla__detalle { margin: 0.25rem 0 0; font-size: var(--letra-chica); font-weight: 600; }
 .pantalla__saludo { font-size: var(--letra-chica); font-weight: 600; }
 .pantalla__volver {
   display: inline-flex; align-items: center; gap: 0.25rem; min-height: var(--toque); margin-bottom: 0.25rem;
-  color: var(--texto); font-weight: 700; font-size: var(--letra-chica); text-decoration: none;
+  color: inherit; font-weight: 700; font-size: var(--letra-chica); text-decoration: none;
 }
 /* Título de Inicio: el nombre del establecimiento grande y "HOY" más chico y espaciado (17/12) */
-.inicio__hoy { font-size: 1rem; margin-left: 0.2em; color: var(--verde); letter-spacing: 0.18em; white-space: nowrap; }
-.titulo-seccion { color: var(--texto); font-size: var(--letra-grande); font-weight: 800; margin: 1.75rem 0.25rem 0.75rem; }
+.pantalla__encabezado:has(.inicio__establecimiento) {
+  --franja: var(--verde-monte); --linea: 5px;
+  margin-bottom: calc(var(--espacio) + var(--linea)); box-shadow: 0 var(--linea) 0 var(--amarillo);
+}
+.pantalla__encabezado h1:has(.inicio__establecimiento) { font-size: 2.1rem; line-height: 1.1; }
+/* Como el logo: Saira inclinada, blanca sobre verde monte, con la línea amarilla abajo (elegido el 23/12) */
+.inicio__establecimiento { font-family: "Saira", var(--fuente); font-style: italic; font-weight: 800; letter-spacing: 0; color: var(--blanco); }
+.inicio__hoy { font-size: 1rem; margin-left: 0.2em; font-family: "Saira", var(--fuente); font-style: italic; font-weight: 800; color: var(--amarillo); letter-spacing: 0.18em; white-space: nowrap; }
+.titulo-seccion { font-size: 1.375rem; margin: 1.75rem 0.25rem 0.75rem; }
 
 /* Hoja blanca: el contenido de cada pantalla va sobre una o varias */
 .hoja { background: var(--blanco); color: var(--texto); border-radius: var(--radio); padding: 1.125rem var(--espacio) var(--espacio); margin-bottom: var(--espacio); box-shadow: var(--sombra-hoja); }
 .hoja--apagada { background: var(--lateral); }
 .hoja__cabeza { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.25rem; }
-.hoja__titulo { font-size: 1.25rem; font-weight: 800; margin: 0 0 0.5rem; line-height: 1.2; }
+.hoja__titulo { font-size: 1.2rem; margin: 0 0 0.5rem; line-height: 1.2; }
 .hoja__cabeza .hoja__titulo { margin: 0; }
 .hoja__titulo--grupo { margin: 1.5rem 0 0.875rem; padding-top: 1.25rem; border-top: 2px solid var(--verde-claro); }
 .campo__numero::placeholder { font-size: var(--letra); }
@@ -165,7 +214,6 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .acciones-pantalla .boton--principal { flex: 1 1 auto; width: auto; }
 .acciones-pantalla .boton--chico { flex: none; min-height: var(--toque); }
 .acciones-pantalla .boton--chico { background: transparent; color: var(--texto); border-color: var(--texto); }
-.hoja h1 { color: var(--texto); }
 /* Una hoja no lleva otra tarjeta adentro */
 .hoja > .tarjeta { border: 0; padding: 0; margin: 0 0 0.25rem; }
 
@@ -237,6 +285,12 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
   .filtros__acciones { justify-content: flex-start; }
   /* El "+" tiene su propio margen: no se apoya sobre los botones de la derecha */
   .app:has(> .cargar--chico) .contenido { padding-right: 6rem; }
+  /* La franja llega hasta el borde derecho aunque el contenido no: border-image pinta hacia afuera sin ensanchar la página */
+  .contenido .pantalla__encabezado {
+    max-width: none; margin-inline: -2.5rem; padding-inline: 2.75rem; box-shadow: none;
+    border-image: linear-gradient(to top, var(--amarillo) var(--linea, 0px), var(--franja) var(--linea, 0px)) fill 0 / 0 / 0 100vw var(--linea, 0px) 0;
+  }
+  .contenido .pantalla__encabezado:has(.inicio__establecimiento) { padding-top: 0.5rem; }
   .cargar { right: 1.75rem; bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
   /* Lo que va en una columna no se estira: se lee sin mover la cabeza. */
   .pantalla-entra > :not(.fondo-dialogo), .datos-guardados { max-width: 44rem; }
@@ -285,7 +339,7 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 
 /* Secciones de un formulario largo (la labor): cada una en su hoja, con el título como pregunta */
 .seccion { border: 0; margin: 0 0 var(--espacio); min-width: 0; }
-.seccion__titulo { display: block; font-size: 1.125rem; font-weight: 800; margin: 0 0 0.75rem; padding: 0; float: left; width: 100%; }
+.seccion__titulo { display: block; font-size: 1.125rem; margin: 0 0 0.75rem; padding: 0; float: left; width: 100%; }
 .seccion__titulo + * { clear: both; }
 .lotes { display: flex; flex-direction: column; gap: 0.5rem; }
 .lote-opcion {
@@ -420,7 +474,7 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 
 /* Datos guardados en el celular (17/12): una línea chica sobre el fondo mientras se actualiza; sin señal, amarilla */
 .datos-guardados {
-  padding: 0.5rem 0 0; font-size: 0.875rem; font-weight: 600; color: var(--texto-suave);
+  padding: 0.5rem 0 0; margin-bottom: 0.5rem; font-size: 0.875rem; font-weight: 600; color: var(--texto-suave);
 }
 .datos-guardados--sin-conexion {
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -474,7 +528,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   background: var(--blanco); color: var(--texto); width: 100%; max-width: 40rem; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
   border-radius: 1rem 1rem 0 0; padding: 1.25rem var(--espacio) calc(1.5rem + env(safe-area-inset-bottom));
 }
-.dialogo h2 { font-size: 1.375rem; }
+.dialogo h2 { font-size: 1.3rem; }
 /* El diálogo sube desde abajo y el fondo se oscurece: corto, para no hacer esperar */
 .fondo-dialogo { animation: aparecer 180ms ease-out; }
 .dialogo { animation: subir 240ms var(--curva); box-shadow: var(--sombra-flota); }
@@ -640,7 +694,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .inicio__establecimiento:has(.inicio__elegir) { cursor: pointer; }
 .inicio__elegir-fin { white-space: nowrap; }
 /* Chica a la vista, pero con área de toque grande: el relleno se compensa con margen negativo. */
-.inicio__elegir { display: inline-flex; vertical-align: middle; padding: 0.75rem; margin: -0.75rem -0.75rem -0.75rem -0.5rem; background: none; border: 0; color: var(--verde); cursor: pointer; }
+.inicio__elegir { display: inline-flex; vertical-align: middle; padding: 0.75rem; margin: -0.75rem -0.75rem -0.75rem -0.5rem; background: none; border: 0; color: inherit; cursor: pointer; }
 .inicio__elegir-nota { font-size: var(--letra-minima); color: var(--texto-suave); margin: 0 0 0.25rem; }
 .inicio__establecimientos button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--toque); padding: 0.5rem 0; background: none; border: 0; color: inherit; font: inherit; font-size: var(--letra-chica); font-weight: 700; text-align: left; cursor: pointer; }
 .inicio__establecimientos small { display: block; font-size: var(--letra-minima); font-weight: 400; color: var(--texto-suave); }
@@ -663,7 +717,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* Lotes (F4): cada campo es un pedazo de tierra clara y sus lotes, las parcelas; los separan los caminos */
 .campo-lotes { margin-bottom: var(--espacio); padding: 5px; border-radius: var(--radio); background: var(--camino); }
 .campo-lotes__cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; flex-wrap: wrap; padding: 0.625rem 0.75rem 0.75rem; }
-.campo-lotes__nombre { margin: 0; font-size: 1.25rem; font-weight: 800; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+.campo-lotes__nombre { margin: 0; font-size: 1.2rem; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
 .campo-lotes__resumen { font-size: var(--letra-chica); font-weight: 600; }
 .campo-lotes__vacio { margin: 0; padding: 0 0.75rem 0.75rem; }
 .campo-lotes .lista { display: grid; gap: 5px; }

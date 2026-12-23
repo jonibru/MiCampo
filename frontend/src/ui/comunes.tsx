@@ -71,7 +71,7 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 }
 
 /**
- * Encabezado de una pantalla, sobre el fondo. Con `volver`, un enlace arriba para regresar (por ejemplo, a
+ * Encabezado de una pantalla, en la franja verde. Con `volver`, un enlace arriba para regresar (por ejemplo, a
  * Más). El contenido va después, en una o varias `.hoja` blancas.
  */
 export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: ReactNode; saludo?: string; detalle?: string; volver?: Origen }) {

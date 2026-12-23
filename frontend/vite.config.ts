@@ -59,7 +59,7 @@ export default defineConfig(({ mode }) => {
         start_url: "/",
         display: "standalone",
         background_color: "#16391f",
-        theme_color: "#dde5cd",
+        theme_color: "#16391f",
         // MiC: el logo cuadrado. "maskable" lleva margen para que Android lo recorte en círculo sin cortar las letras.
         icons: [
           { src: "icono-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

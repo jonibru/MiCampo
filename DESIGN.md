@@ -2,13 +2,14 @@
 name: Mi Campo
 description: El campo visto desde arriba. Parcelas, surcos y caminos, para leer al sol y tocar con el pulgar.
 colors:
-  salvia: "#dde5cd"
+  salvia: "#c5d2ab"
   camino: "#f6f1df"
   blanco: "#ffffff"
   tinta: "#16291a"
   tinta-suave: "#46573f"
   verde: "#1d6b35"
   verde-oscuro: "#145226"
+  verde-franja: "#1f5c2d"
   verde-monte: "#16391f"
   verde-monte-claro: "#1c4526"
   verde-claro: "#eef3e2"
@@ -32,21 +33,28 @@ colors:
   surco-girasol: "#e2690f"
   surco-preparacion: "#7a6a3a"
 typography:
-  display:
-    fontFamily: "Archivo, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+  establecimiento:
+    fontFamily: "Saira, Archivo, system-ui, sans-serif"
     fontSize: "2.1rem"
-    fontWeight: 850
-    lineHeight: 1.1
-    letterSpacing: "-0.02em"
-  headline:
-    fontFamily: "Archivo, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-    fontSize: "1.5rem"
     fontWeight: 800
+    lineHeight: 1.1
+  display:
+    fontFamily: "Montserrat, Archivo, system-ui, sans-serif"
+    fontSize: "1.95rem"
+    fontWeight: 800
+    lineHeight: 1.15
+    letterSpacing: "0.01em"
+  headline:
+    fontFamily: "Montserrat, Archivo, system-ui, sans-serif"
+    fontSize: "1.375rem"
+    fontWeight: 800
+    letterSpacing: "0.01em"
   title:
-    fontFamily: "Archivo, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-    fontSize: "1.25rem"
+    fontFamily: "Montserrat, Archivo, system-ui, sans-serif"
+    fontSize: "1.2rem"
     fontWeight: 800
     lineHeight: 1.2
+    letterSpacing: "0.01em"
   body:
     fontFamily: "Archivo, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
     fontSize: "1.0625rem"
@@ -123,14 +131,14 @@ Describe el panel web tal como está construido. Los valores viven en las variab
 
 El productor conoce su campo de dos maneras: parado en el lote y visto desde el aire. El panel usa la segunda. El fondo es el verde salvia del campo a la distancia, cada lote es una parcela con sus surcos en diagonal del color de lo que tiene sembrado, y entre los lotes de un campo corren caminos de tierra clara.
 
-La imagen sirve para leer: el color y los surcos dicen qué hay en cada lote antes de leer el nombre. Todo lo demás es sobrio: hojas blancas, letra pesada en los títulos, números alineados y una sola acción amarilla. Se usa al sol, con una mano y con el dedo grueso; si un recurso visual no ayuda a eso, no va.
+La imagen sirve para leer: el color y los surcos dicen qué hay en cada lote antes de leer el nombre. Todo lo demás es sobrio: una franja verde con el título claro, hojas blancas, números alineados y una sola acción amarilla. Se usa al sol, con una mano y con el dedo grueso; si un recurso visual no ayuda a eso, no va.
 
 **Key Characteristics:**
 
-- Fondo claro parejo, hojas blancas opacas, sin degradados ni transparencias decorativas.
+- Franja verde arriba, fondo salvia parejo, hojas blancas opacas, sin degradados ni transparencias decorativas.
 - Surcos solo donde hay un lote (y en Entrar, que es un lote entero).
 - Amarillo para lo que se hace, verde para lo elegido, rojo para lo que se anula o falla.
-- Una sola familia tipográfica; la jerarquía sale del peso y del tamaño.
+- Una letra para leer (Archivo), una para los títulos (Montserrat) y una para el nombre del establecimiento (Saira).
 
 ## Colors
 
@@ -140,13 +148,14 @@ Verdes de campo y tierra clara, con un amarillo que se ve al sol.
 
 - **Amarillo cosecha** (#ffd23a): la acción principal y "+ Cargar", siempre con contorno y letra en tinta. Apretado o con el puntero encima, #efbd14.
 - **Pastilla** (#ffe695): la sección activa de la navegación y los filtros puestos.
-- **Amarillo claro** (#fff5d1): avisos y "Para revisar".
+- **Amarillo claro** (#fff5d1): título de pantalla sobre la franja, avisos y "Para revisar".
 
 ### Secondary
 
-- **Verde** (#1d6b35): bordes de botones y opción elegida (con letra blanca).
+- **Verde** (#1d6b35): títulos adentro de las hojas, bordes de botones y opción elegida (con letra blanca).
 - **Verde oscuro** (#145226): enlaces, texto de botones secundarios y fechas del Historial.
-- **Verde monte** (#16391f): barra de arriba en la compu y fondo de Entrar, detrás del logo.
+- **Verde franja** (#1f5c2d): la franja del título de cada pantalla.
+- **Verde monte** (#16391f): franja de Inicio, barra de arriba en la compu y fondo de Entrar, detrás del logo.
 - **Verde claro** (#eef3e2) y **verde elegido** (#dcefd6): fondo de íconos y opciones; fila elegida o apretada.
 
 ### Tertiary: los surcos
@@ -155,7 +164,7 @@ Cada cultivo tiene su par de tonos (el segundo es el claro del surco): soja #2f7
 
 ### Neutral
 
-- **Salvia** (#dde5cd): fondo de todas las pantallas.
+- **Salvia** (#c5d2ab): fondo de todas las pantallas.
 - **Camino** (#f6f1df): lo que separa los lotes de un campo en Lotes.
 - **Tinta** (#16291a) y **tinta suave** (#46573f): texto principal y secundario.
 - **Borde** (#cbd6b8): separadores. **Borde de control** (#75876c): campos de formulario.
@@ -167,17 +176,20 @@ Cada cultivo tiene su par de tonos (el segundo es el claro del surco): soja #2f7
 
 **The Un Solo Amarillo Rule.** En cada hoja o diálogo hay una sola acción amarilla: la que sigue.
 
-**The Contraste al Sol Rule.** Texto con contraste de 4,5:1 o más y bordes de control de 3:1 o más. Hoy el texto más justo (verde sobre salvia) está en 5,0:1.
+**The Contraste al Sol Rule.** Texto con contraste de 4,5:1 o más; títulos grandes y bordes de control, de 3:1 o más. Sobre salvia, el texto chico más justo es la tinta suave (4,9:1); el verde (4,1:1) va ahí solo en títulos grandes.
+
+**The Título con Color Rule.** Ningún título va en tinta: claro sobre la franja, verde sobre lo blanco o lo salvia.
 
 ## Typography
 
-**Única familia:** Archivo variable, servida desde la app (`frontend/src/fuentes/archivo.woff2`), con la del sistema de reserva. Firme y sin adornos; pesada en los títulos.
+**Texto:** Archivo variable, firme y sin adornos. **Títulos:** Montserrat 800, de letras anchas que no se confunden. **Nombre del establecimiento:** Saira 800 inclinada, como el logo; no se usa en otro lado. Las tres se sirven desde la app (`frontend/src/fuentes/`), con la del sistema de reserva.
 
 ### Hierarchy
 
-- **Display** (850, 2.1rem, 1.1, -0.02em): el título de cada pantalla, en tinta sobre el fondo.
-- **Headline** (800, 1.5rem): título de una sección sobre el fondo y totales.
-- **Title** (800, 1.25rem, 1.2): título de una hoja y nombre de un campo.
+- **Establecimiento** (Saira 800 inclinada, 2.1rem, 1.1): solo en Inicio, blanco, con HOY en amarillo.
+- **Display** (Montserrat 800, 1.95rem, 1.15, 0.01em): el título de cada pantalla, amarillo claro sobre la franja.
+- **Headline** (Montserrat 800, 1.375rem): título de una sección sobre el fondo, en verde.
+- **Title** (Montserrat 800, 1.2rem, 1.2): título de una hoja, de un diálogo (1.3rem) y nombre de un campo, en verde.
 - **Body** (400, 1.0625rem = 17 px, 1.4): texto base; 700 para el dato que manda en un renglón.
 - **Secondary** (400, 0.9375rem = 15 px): dónde, cuándo, ayudas. También los botones, en 800.
 - **Label** (600, 0.875rem = 14 px): etiquetas, navegación de abajo, unidades. Es el mínimo.
@@ -216,6 +228,10 @@ Tres radios y ninguno más para lo de todos los días: 6 px (parcelas, etiquetas
 **La parcela** (`.surco`) es la forma propia del sistema: un rectángulo con surcos a 112 grados (`repeating-linear-gradient`, 9 px del tono fuerte y 5 px del claro). Va a sangre, pegada al borde izquierdo de la fila. Los caminos entre parcelas miden 5 px.
 
 ## Components
+
+### Franja del título
+
+De lado a lado, pegada arriba (en la compu, debajo de la barra del logo). Lleva el enlace para volver, el título y el detalle, todo claro. En Inicio es verde monte y termina en una línea amarilla de 5 px, como el logo; en las demás es verde franja, sin línea.
 
 ### Buttons
 
@@ -270,7 +286,8 @@ Entradas cortas (240 a 260 ms) con salida suave `cubic-bezier(0.22, 1, 0.36, 1)`
 
 ### Don't:
 
-- **Don't** bajar ningún texto de 14 px ni usar otra familia tipográfica.
+- **Don't** bajar ningún texto de 14 px ni sumar otra familia tipográfica.
+- **Don't** usar Saira ni la línea amarilla fuera del nombre del establecimiento.
 - **Don't** poner una tarjeta adentro de una hoja.
 - **Don't** marcar tarjetas con una franja de color al costado: la parcela con surcos es de los lotes, no un adorno.
 - **Don't** usar degradados suaves, fondos borrosos ni sombras en lo que no flota.
