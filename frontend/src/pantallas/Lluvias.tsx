@@ -34,7 +34,7 @@ export function Lluvias() {
       <fieldset>
         <legend>¿Cómo la cargás?</legend>
         <div className="opciones">
-          {[{ texto: "General", valor: true }, { texto: "Por puntos", valor: false }].map((o) => (
+          {[{ texto: "General", valor: true }, { texto: "Por zona", valor: false }].map((o) => (
             <button key={o.texto} type="button" className={`boton boton--chico${general === o.valor ? " boton--elegido" : ""}`}
               aria-pressed={general === o.valor} onClick={() => setGeneral(o.valor)}>{o.texto}</button>
           ))}

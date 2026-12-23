@@ -42,7 +42,7 @@ describe("cargar por punto", () => {
   it("general: un solo casillero, que vale para todos los puntos", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByLabelText("Casa");
-    expect(screen.getByRole("button", { name: "Por puntos" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Por zona" })).toHaveAttribute("aria-pressed", "true");
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
     await usuario.click(screen.getByRole("button", { name: "General" }));
     expect(screen.queryByLabelText("Casa")).toBeNull();
@@ -61,7 +61,7 @@ describe("cargar por punto", () => {
     await usuario.type(screen.getByLabelText("Milímetros"), "10");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText(/^Listo:/);
-    await usuario.click(screen.getByRole("button", { name: "Por puntos" }));
+    await usuario.click(screen.getByRole("button", { name: "Por zona" }));
     await cargar(usuario, { Casa: "4" });
     expect(await screen.findByText("Ojo: ese día ya hay 10 mm de lluvia general, que se suman a todos los puntos.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Guardar igual" }));
@@ -109,7 +109,7 @@ describe("sin puntos", () => {
   it("la carga sigue con un solo casillero", async () => {
     abrir("dueno");
     expect(await screen.findByLabelText("Milímetros")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Por puntos" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Por zona" })).toBeNull();
     expect(screen.getByRole("link", { name: /Agregá los puntos/ })).toHaveAttribute("href", "/puntos-lluvia");
   });
 });
