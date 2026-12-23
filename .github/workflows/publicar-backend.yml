@@ -1,0 +1,32 @@
+# Después de cada merge a main, controla que Northflank quede con ese commit y, si no lo armó solo, se lo pide. Si no
+# queda publicado, la acción falla y GitHub manda un correo. Ver backend/README.md, "Publicar en Northflank".
+#
+# Secret opcional NORTHFLANK_TOKEN (Settings → Secrets and variables → Actions): sin él solo controla y avisa.
+name: Publicar backend
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Con dos merges seguidos importa solo el último: el anterior ya no se va a publicar.
+concurrency:
+  group: publicar-backend
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controlar y publicar
+        working-directory: backend
+        env:
+          COMMIT: ${{ github.sha }}
+          BACKEND_URL: https://api--backend--tgftqz592h24.code.run
+          NORTHFLANK_SERVICIO: https://api.northflank.com/v1/projects/micampo/services/backend
+          NORTHFLANK_TOKEN: ${{ secrets.NORTHFLANK_TOKEN }}
+        run: python3 -m herramientas.publicar_backend
