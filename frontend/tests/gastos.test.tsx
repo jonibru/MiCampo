@@ -11,7 +11,7 @@ const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volve
 
 function conGasoilYDesmonte() {
   const e = estadoSimulada();
-  e.combustible.push({ id: "co-1", fecha: HOY, litros: "1000.00", moneda: "USD", precio_litro: "1.0000", importe_total: "1000.0000", tipo_cambio: null, total_usd: "1000.00", precio_litro_usd: "1.0000", origen: "panel", creado_por: "u-dueno", creado_en: `${HOY}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
+  e.combustible.push({ id: "co-1", tipo: "compra_entregada", proveedor: null, fecha: HOY, litros: "1000.00", moneda: "USD", precio_litro: "1.0000", importe_total: "1000.0000", tipo_cambio: null, total_usd: "1000.00", precio_litro_usd: "1.0000", origen: "panel", creado_por: "u-dueno", creado_en: `${HOY}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
   e.desmontes.push({ id: "de-1", lote_id: "lo-3", fecha: HOY, ha: "5.00", costo: { importe: "100.0000", por: "ha", moneda: "USD", tipo_cambio: null }, costo_usd: "500.00", origen: "panel", creado_por: "u-dueno", creado_en: `${HOY}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
 }
 
@@ -50,7 +50,7 @@ describe("gasto del establecimiento", () => {
     const fuentes = within(g).getByRole("list", { name: "De dónde sale el gasto" });
     expect(fuentes).toHaveTextContent("Soja 2026/27");
     expect(fuentes).toHaveTextContent("En preparación · Lote 2");
-    expect(fuentes).not.toHaveTextContent("Gasoil");
+    expect(fuentes).not.toHaveTextContent(/gasoil/i);
     expect(fuentes).toHaveTextContent("Desmonte");
     expect(g).toHaveTextContent("1 labor con costo incompleto");
   });

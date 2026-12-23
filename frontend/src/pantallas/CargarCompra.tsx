@@ -1,8 +1,8 @@
-import { useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useCargarCompra, useRevisarCompra } from "../api/compras";
 import { ErrorApi, nuevaClave } from "../api/cliente";
-import type { Compra, DatosCompra, ItemDatosCompra, Moneda, ResultadoProducto, RevisionCompra, UnidadProducto } from "../api/tipos";
+import type { Combustible, Compra, DatosCompra, ItemDatosCompra, Moneda, ResultadoProducto, RevisionCompra, UnidadProducto } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { Aviso, Encabezado, useIrAlError, useUnaVez } from "../ui/comunes";
@@ -10,12 +10,16 @@ import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearImporte, formatearSinCeros, normalizarNumero } from "../util/numeros";
 import { costoDe, POR_UNIDAD, resumenDe } from "./Compras";
+import { litros, precioDe } from "./gasoil/comunes";
+import { FormCompraGasoil } from "./gasoil/FormCompraGasoil";
+import { Eleccion } from "./gasoil/formulario";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./labores/Insumos";
 
 // Cargar una compra de insumos (RF-04, RF-05, RB-19, RB-28, RB-29): fecha, proveedor opcional y uno o más productos con su
 // cantidad y, si se sabe, su precio por unidad, en pesos o en dólares (RN-01). Un producto que no está se agrega ahí
 // mismo y se crea con la compra, sin precio. Siempre se revisa antes de guardar, con los mismos avisos que el bot. El
 // encargado sin costos carga cantidades y no ve ni pone precios (RB-18).
+// Arriba se elige qué se compró: el gasoil también se compra acá, con sus propios datos (FormCompraGasoil, 23/12/2026).
 
 interface Renglon {
   id: number;
@@ -29,38 +33,71 @@ interface Renglon {
 
 type Errores = Record<string, string>;
 
+type Que = "insumos" | "gasoil";
+
 export function CargarCompra() {
-  const [hecha, setHecha] = useState<Compra | null>(null);
-  // Cambia con "Cargar otra": el formulario arranca de cero.
-  const [vuelta, setVuelta] = useState(0);
+  const [parametros] = useSearchParams();
+  const [que, setQue] = useState<Que>(parametros.get("que") === "gasoil" ? "gasoil" : "insumos");
+  const [hecha, setHecha] = useState<{ insumos: Compra } | { gasoil: Combustible } | null>(null);
+  const [revisando, setRevisando] = useState(false);
+  // Cambia al guardar: ese formulario arranca de cero. El otro queda como estaba.
+  const [vueltas, setVueltas] = useState({ insumos: 0, gasoil: 0 });
   const volver = useVolver({ a: "/compras", texto: "Compras" });
   const origen = useOrigen();
   const yo = useYo();
   const verCostos = !!yo.data && puedeVerCostos(yo.data);
 
+  function guardada(cual: Que, h: NonNullable<typeof hecha>) {
+    setHecha(h);
+    setVueltas((v) => ({ ...v, [cual]: v[cual] + 1 }));
+  }
+
   return (
     <>
       <Encabezado titulo="Cargar compra" volver={volver} />
       <section className="hoja">
-        {hecha ? (
+        {hecha && (
           <div aria-label="Listo">
-            <Aviso tipo="ok">
-              Listo: compra del {fechaCorta(hecha.fecha)}, {resumenDe(hecha)}{verCostos && costoDe(hecha) ? ` (${costoDe(hecha)})` : ""}.
-            </Aviso>
+            {"insumos" in hecha ? (
+              <Aviso tipo="ok">
+                Listo: compra del {fechaCorta(hecha.insumos.fecha)}, {resumenDe(hecha.insumos)}{verCostos && costoDe(hecha.insumos) ? ` (${costoDe(hecha.insumos)})` : ""}.
+              </Aviso>
+            ) : (
+              <Aviso tipo="ok">
+                Listo: compra de {litros(hecha.gasoil.litros)} de gasoil el {fechaCorta(hecha.gasoil.fecha)}{verCostos && precioDe(hecha.gasoil) ? ` (${precioDe(hecha.gasoil)})` : ""}.
+              </Aviso>
+            )}
             <div className="botones">
-              <Link className="boton" to="/compras" state={origen()}>Ver las compras</Link>
-              <button type="button" className="boton boton--principal" onClick={() => { setHecha(null); setVuelta(vuelta + 1); }}>Cargar otra</button>
+              {"insumos" in hecha ? <Link className="boton" to="/compras" state={origen()}>Ver las compras</Link>
+                : <Link className="boton" to="/gasoil" state={origen()}>Ver el gasoil</Link>}
+              <button type="button" className="boton boton--principal" onClick={() => setHecha(null)}>Cargar otra</button>
             </div>
           </div>
-        ) : (
-          <FormCompra key={vuelta} verCostos={verCostos} alGuardar={setHecha} />
         )}
+        {!hecha && !revisando && (
+          <div className="campo">
+            <fieldset>
+              <legend>¿Qué compraste?</legend>
+              <div className="opciones">
+                <Eleccion elegido={que === "insumos"} alElegir={() => setQue("insumos")}>Insumos</Eleccion>
+                <Eleccion elegido={que === "gasoil"} alElegir={() => setQue("gasoil")}>Gasoil</Eleccion>
+              </div>
+            </fieldset>
+          </div>
+        )}
+        {/* Los dos quedan montados: si se cambia de uno a otro, lo escrito no se pierde. */}
+        <div hidden={!!hecha || que !== "insumos"}>
+          <FormCompra key={vueltas.insumos} verCostos={verCostos} alRevisar={setRevisando} alGuardar={(c) => guardada("insumos", { insumos: c })} />
+        </div>
+        <div hidden={!!hecha || que !== "gasoil"}>
+          <FormCompraGasoil key={vueltas.gasoil} alGuardar={(c) => guardada("gasoil", { gasoil: c })} />
+        </div>
       </section>
     </>
   );
 }
 
-function FormCompra({ verCostos, alGuardar }: { verCostos: boolean; alGuardar: (c: Compra) => void }) {
+function FormCompra({ verCostos, alRevisar, alGuardar }: { verCostos: boolean; alRevisar: (revisando: boolean) => void; alGuardar: (c: Compra) => void }) {
   const hoyAr = hoy();
   const ayer = sumarDias(hoyAr, -1);
   // null = "hoy", que se calcula al guardar: si la pantalla queda abierta y pasa la medianoche, sigue siendo hoy (RB-25).
@@ -74,6 +111,11 @@ function FormCompra({ verCostos, alGuardar }: { verCostos: boolean; alGuardar: (
   const [errores, setErrores] = useState<Errores>({});
   useIrAlError(errores);
   const [revision, setRevision] = useState<{ datos: DatosCompra; rev: RevisionCompra } | null>(null);
+  // Mientras se revisa no se elige de nuevo qué se compró.
+  useEffect(() => {
+    alRevisar(!!revision);
+    return () => alRevisar(false);
+  }, [revision, alRevisar]);
   const revisar = useRevisarCompra();
   const cargar = useCargarCompra();
   const unaVez = useUnaVez();

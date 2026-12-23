@@ -39,6 +39,7 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "actual": 0,                           la carga que se está confirmando
      "espera": "confirmacion" | "dato" | "correccion",
      "campo": "mm",                         el dato preguntado, si espera == "dato"
+     "opciones": [["compra", "Los compré"], ...],   los botones de esa pregunta, si tiene
      "preguntado_en": "...",                hora de la última pregunta (vencimiento de 30 minutos, RB-22)
      "preguntado_en_base": "...",           la misma, con el reloj de la base (para saber qué llegó después)
      "omitidas": ["compra"],                cargas del mensaje que el bot todavía no hace
@@ -867,7 +868,8 @@ class Worker:
     def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
         """Revisa las cargas pendientes con reglas fijas y arma la pregunta: el dato que le falta a la primera que esté
         incompleta o, si están todas completas, la confirmación (de todas juntas si son varias, 17/12/2026)."""
-        b.pop("mapa", None)                    # una pregunta nueva trae su lista completa
+        b.pop("mapa", None)                    # una pregunta nueva trae su lista completa y sus botones
+        b.pop("opciones", None)
         hoy = fecha_local(self.reloj())
         pendientes = self._pendientes(b)
         revisiones = {}
@@ -884,7 +886,9 @@ class Worker:
                 texto = b["pregunta"] = tipo.pregunta(carga["datos"], revision)
                 if len(b["cargas"]) > 1:
                     texto = f"Carga {i + 1} de {len(b['cargas'])}. {texto}"
-                self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, None, prefijo)
+                if revision.opciones:
+                    b["opciones"] = [list(o) for o in revision.opciones]
+                self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
                 return
             if self._separar(b, i):              # una labor en varios lotes: una carga por lote, y se revisan todas
                 self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
@@ -929,6 +933,8 @@ class Worker:
     @staticmethod
     def _opciones(b: dict) -> list[Opcion] | None:
         """Los botones de la pregunta que está esperando respuesta."""
+        if b.get("espera") == "dato" and b.get("opciones"):
+            return [Opcion(id_, titulo) for id_, titulo in b["opciones"]]
         if b.get("espera") != "confirmacion":
             return None
         return OPCIONES_GRUPO if b.get("grupo") else OPCIONES_CONFIRMACION
@@ -976,6 +982,9 @@ class Worker:
         formato de WhatsApp (negritas, emoji de cada carga) lo pone el canal (micampo.bot.formato)."""
         partes = [textos.GRUPO_TITULO.format(n=len(pendientes))]
         juntas = self._varios_lotes(b, pendientes, revisiones)
+        gasoil = [revisiones[i] for i in pendientes if b["cargas"][i]["tipo"] == "combustible"]
+        if len(gasoil) > 1:
+            TIPOS["combustible"].acumular(gasoil)
         for i in pendientes:
             if i in juntas:                      # una labor en varios lotes: un solo bloque, en lugar de la primera
                 partes += [juntas[i]] if juntas[i] else []

@@ -1,21 +1,26 @@
-"""Cargas de gasoil por el bot (RF-45, RN-01, RN-16; RB-07, RB-08, RB-18, RB-25).
+"""Cargas de gasoil por el bot (RF-45, RN-01, RN-16, RN-32; RB-07, RB-08, RB-18, RB-25).
 
-"Hoy trajeron 5000 litros de gasoil." Las reglas son las del panel (preparar_combustible y cargar_combustible); acá
-se arma el borrador y se pregunta lo que falta.
+"Compré 5000 litros de gasoil" y "hoy trajeron 2000 litros" son dos cosas (decisión del 23/12/2026): la compra suma a
+favor y lo que traen se descuenta. Las reglas son las del panel (preparar_combustible y cargar_combustible); acá se
+arma el borrador y se pregunta lo que falta.
 
-Datos del borrador: {"fecha", "fecha_dicha", "litros", "precio_litro", "total", "moneda"}; importes como texto y
-moneda "ARS", "USD" o None (pesos, como en el panel).
+Datos del borrador: {"movimiento", "fecha", "fecha_dicha", "litros", "precio_litro", "total", "moneda", "proveedor"};
+importes como texto, moneda "ARS", "USD" o None (pesos, como en el panel) y movimiento uno de TIPOS. Si no queda claro
+si lo compró o se lo trajeron, se pregunta con botones: nunca se supone. Los borradores de antes no lo traen.
 
-El precio es opcional (decisión del 21/12/2026): por litro o el total, uno de los dos. Si no se dice, no se pregunta
-ni se completa con el de otra carga. Es una nota: no suma a ningún costo, porque el precio de cada labor ya incluye
-el gasoil (RN-11), y la confirmación lo aclara.
+El precio es opcional (decisión del 21/12/2026) y va con la compra: por litro o el total, uno de los dos. Si no se dice,
+no se pregunta ni se completa con el de otra carga. Es una nota: no suma a ningún costo, porque el precio de cada labor
+ya incluye el gasoil (RN-11), y la confirmación lo aclara.
 
 Antes del Sí la carga se hace de verdad en un punto de guardado y se deshace, como la revisión de la labor: así un
-error de la base (todavía no hay tipo de cambio) aparece antes de confirmar, y quien ve costos ve el total en US$.
-Al encargado sin costos se le repite solo lo que dijo, nunca lo calculado (RB-18; decisión del 6/12/2026).
+error de la base (todavía no hay tipo de cambio) aparece antes de confirmar, quien ve costos ve el total en US$ y se
+dice cuánto queda a favor. Si trajeron más de lo comprado se avisa y se carga igual (RN-32). Al encargado sin costos se
+le repite solo lo que dijo, nunca lo calculado (RB-18; decisión del 6/12/2026); los litros a favor los ve igual.
 """
 import re
+from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 import psycopg
@@ -25,15 +30,28 @@ from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, 
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
-from micampo.operaciones.combustible import (anular_combustible, cargar_combustible, obtener_combustible,
-                                             preparar_combustible)
+from micampo.operaciones.combustible import (TIPOS, anular_combustible, cargar_combustible, obtener_combustible,
+                                             preparar_combustible, saldo_combustible)
 from micampo.operaciones.comun import ve_costos
 
 _LITROS = r"\b(?:son|fueron|trajeron|cargaron|litros?|lts?|l|de|gasoil|gasoleo)\b"
 _PRECIO = r"\b(?:a|el|la|por|litro|lt|l|pesos|peso|dolares|dolar|usd|us|son|fueron|total|de|en)\b"
 _SIN_PRECIO = re.compile(r"\b(sin (el )?precio|(sac\w*|borr\w*|quit\w*) el precio)\b")
 NOTA_PRECIO = "El precio queda como nota: no suma a los costos."
+COMPRA_O_ENTREGA = "¿Los compraste o te los trajeron?"
+PRECIO_EN_ENTREGA = "Me dijiste un precio, y el precio va con la compra."
+SIN_EL_PRECIO = "El precio se anota con la compra: acá no va."
+BOTONES = [("compra", "Los compré"), ("entrega", "Me los trajeron"), ("compra_entregada", "Las dos cosas")]
+_TITULO = {"compra": "Compra de gasoil", "entrega": "Gasoil que trajeron",
+           "compra_entregada": "Gasoil comprado y traído"}
 _CAMPO_DEL_ERROR = {"litros": "litros", "precio_litro": "precio", "importe_total": "precio", "fecha": "fecha"}
+
+# «Los compré», «me los trajeron»: la respuesta a la pregunta, sin el modelo. Con un número, un «no» o un «todavía»
+# («los compré pero no los trajeron») la lee el modelo.
+_COMPRA = re.compile(r"\bcompr\w+")
+_ENTREGA = re.compile(r"\b(?:traj\w+|traid\w+|lleg\w+|retir\w+|entreg\w+|descarg\w+)")
+_LAS_DOS = re.compile(r"\b(?:(?:las|los) dos(?! mil)|ambas|ambos)\b")
+_DUDOSO = re.compile(r"\d|\b(?:no|todavia|falta\w*|pero|parte|mitad)\b")
 
 
 def _moneda(valor) -> str | None:
@@ -44,24 +62,88 @@ def _fecha(datos: dict) -> date | None:
     return date.fromisoformat(datos["fecha"]) if datos.get("fecha") else None
 
 
+def _movimiento(valor) -> str | None:
+    return valor if valor in TIPOS else None
+
+
+def _movimiento_dicho(texto: str) -> str | None:
+    t = normalizar(texto)
+    if _LAS_DOS.search(t):
+        return "compra_entregada"
+    if _DUDOSO.search(t):
+        return None
+    compra, entrega = bool(_COMPRA.search(t)), bool(_ENTREGA.search(t))
+    return "compra_entregada" if compra and entrega else "compra" if compra else "entrega" if entrega else None
+
+
+def _con_movimiento(datos: dict, movimiento: str) -> dict:
+    """Lo que trajeron no lleva precio: si había uno, se saca y la confirmación lo dice."""
+    con_precio = datos.get("precio_litro") is not None or datos.get("total") is not None
+    nuevos = {**datos, "movimiento": movimiento}
+    nuevos.pop("sin_el_precio", None)
+    if movimiento == "entrega" and con_precio:
+        nuevos.update(precio_litro=None, total=None, moneda=None, sin_el_precio=True)
+    return nuevos
+
+
+@dataclass
+class _Saldo:
+    """Los litros a favor antes de la carga y lo que esta suma o resta."""
+    antes: Decimal
+    neto: Decimal
+
+
+def _l(litros: Decimal) -> str:
+    return f"{fmt_numero(abs(litros))} l"
+
+
+def _linea_saldo(movimiento: str, saldo: _Saldo) -> str | None:
+    """Cuánto queda a favor con esta carga, o el aviso si trajeron más de lo comprado (RN-32)."""
+    antes, queda = saldo.antes, saldo.antes + saldo.neto
+    if movimiento == "compra_entregada":
+        return f"Seguís con {_l(queda)} a favor." if queda > 0 else None
+    if movimiento == "compra":
+        if queda > 0:
+            return f"Con esta compra tenés {_l(queda)} a favor."
+        if queda == 0:
+            return "Con esta compra no te queda nada a favor: ya te la trajeron toda."
+        return f"Ojo: aun con esta compra, trajeron {_l(queda)} de más. Fijate si falta cargar otra."
+    if queda > 0:
+        return f"Te quedan {_l(queda)} a favor."
+    if queda == 0:
+        return "No te queda nada a favor."
+    if antes > 0:
+        return f"Ojo: tenías {_l(antes)} a favor, son {_l(queda)} de más. Fijate si falta cargar una compra."
+    if antes == 0:
+        return "Ojo: no tenías gasoil a favor. Fijate si falta cargar una compra."
+    return f"Ojo: con esto ya son {_l(queda)} que trajeron de más. Fijate si falta cargar una compra."
+
+
 class Combustible:
     tipo = "combustible"
     tabla = "combustible"
     nombre = "el gasoil"
     titulo = "gasoil"
-    ejemplo_correccion = "«fueron 4000 litros», «a 2100 el litro» o «fue ayer»"
+    ejemplo_correccion = "«fueron 4000 litros», «no, me los trajeron» o «fue ayer»"
     campos_si_no = frozenset()
 
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
         fecha_dicha = extraido.get("fecha_dicha")
         fecha = resolver_fecha(fecha_dicha, referencia)
-        return {"fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
+        return {"movimiento": _movimiento(extraido.get("movimiento")),
+                "fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
                 "litros": a_texto(extraido.get("litros")), "precio_litro": a_texto(extraido.get("precio_litro")),
-                "total": a_texto(extraido.get("total")), "moneda": _moneda(extraido.get("moneda"))}
+                "total": a_texto(extraido.get("total")), "moneda": _moneda(extraido.get("moneda")),
+                "proveedor": extraido.get("proveedor") or None}
 
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:
         nuevos = dict(datos)
+        # «No, me los trajeron»: vale para lo que ya estaba; un precio dicho junto con eso se vuelve a preguntar.
+        if _movimiento(extraido.get("movimiento")):
+            nuevos = _con_movimiento(nuevos, extraido["movimiento"])
+        if extraido.get("proveedor"):
+            nuevos["proveedor"] = extraido["proveedor"]
         if extraido.get("litros") is not None:
             nuevos["litros"] = a_texto(extraido["litros"])
         # Un precio nuevo reemplaza al anterior, sea por litro o total. El modelo puede repetir el del borrador.
@@ -70,6 +152,8 @@ class Combustible:
             nuevos["precio_litro"], nuevos["total"] = precio, None
         elif precio is None and total is not None and a_decimal(total) != a_decimal(datos.get("total")):
             nuevos["precio_litro"], nuevos["total"] = None, total
+        if nuevos.get("precio_litro") is not None or nuevos.get("total") is not None:
+            nuevos.pop("sin_el_precio", None)
         if _moneda(extraido.get("moneda")):
             nuevos["moneda"] = extraido["moneda"]
         if _SIN_PRECIO.search(normalizar(texto)):
@@ -79,7 +163,8 @@ class Combustible:
             nuevos["fecha_dicha"] = extraido["fecha_dicha"]
             nuevos["fecha"] = fecha.isoformat() if fecha else None
         cambios = [{"campo": c, "antes": datos.get(c), "despues": nuevos.get(c)}
-                   for c in ("fecha", "litros", "precio_litro", "total", "moneda") if nuevos.get(c) != datos.get(c)]
+                   for c in ("movimiento", "fecha", "litros", "precio_litro", "total", "moneda", "proveedor")
+                   if nuevos.get(c) != datos.get(c)]
         return nuevos, cambios
 
     def respuesta_directa(self, datos: dict, campo: str, texto: str, referencia: date) -> dict | None:
@@ -89,6 +174,9 @@ class Combustible:
         if campo == "litros":
             n = numero_suelto(texto, _LITROS)
             return {**datos, "litros": a_texto(n)} if n is not None else None
+        if campo == "movimiento":
+            movimiento = _movimiento_dicho(texto)
+            return _con_movimiento(datos, movimiento) if movimiento else None
         if campo == "precio" and _SIN_PRECIO.search(normalizar(texto)):
             return {**datos, "precio_litro": None, "total": None, "moneda": None}
         if campo == "precio":
@@ -110,8 +198,12 @@ class Combustible:
             return Revision(falta="fecha", error=error)
         if datos.get("litros") is None:
             return Revision(falta="litros")
+        movimiento = _movimiento(datos.get("movimiento"))
+        if movimiento is None or (movimiento == "entrega" and self._precio(datos)):
+            return Revision(falta="movimiento", error=PRECIO_EN_ENTREGA if movimiento else None, opciones=BOTONES)
         try:
             preparado = self._preparar(datos, hoy)
+            antes = saldo_combustible(conn).a_favor
             # Lo que pasaría al guardar, sin guardar: se carga en un punto de guardado y se deshace.
             resultado = []
             with conn.transaction() as punto:
@@ -129,13 +221,26 @@ class Combustible:
                 detalle.append(f"Total: {total}" + (f" ({en_usd})." if cargado.moneda == "ARS" else "."))
             elif cargado.moneda == "ARS":
                 detalle.append(f"En dólares: {en_usd}.")
-        return Revision(detalle=detalle)
+        neto = {"compra": cargado.litros, "entrega": -cargado.litros}.get(movimiento, Decimal(0))
+        return Revision(detalle=detalle, hecho=_Saldo(antes, neto))
+
+    @staticmethod
+    def acumular(revisiones: list[Revision]) -> None:
+        """Varias cargas de gasoil en un mismo mensaje («compré 5000 y ya trajeron 2000»): cada una se revisó sin las
+        otras, así que el saldo va una sola vez, en la última y con todas sumadas."""
+        antes = revisiones[0].hecho.antes
+        netos = [r.hecho.neto for r in revisiones]
+        for r in revisiones[:-1]:
+            r.hecho = None
+        revisiones[-1].hecho = _Saldo(antes + sum(netos[:-1]), netos[-1])
 
     def pregunta(self, datos: dict, revision: Revision) -> str:
         if revision.falta == "fecha":
             texto = "¿Qué día fue la carga de gasoil? (por ejemplo: hoy, ayer, el martes o 2/12)"
         elif revision.falta == "litros":
             texto = "¿Cuántos litros de gasoil?"
+        elif revision.falta == "movimiento":
+            texto = COMPRA_O_ENTREGA
         else:
             texto = ("¿A cuánto el litro? Si tenés el total de la factura, decime «total» y el importe. "
                      "Va en pesos, salvo que digas dólares. Si no lo sabés, decime «sin precio».")
@@ -143,8 +248,12 @@ class Combustible:
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
         precio = self._precio(datos)
-        lineas = [f"Gasoil: {self.resumen(datos)}."] + nota_fecha(datos)
+        lineas = [f"{_TITULO[datos['movimiento']]}: {self._cuanto(datos)}."] + nota_fecha(datos)
+        lineas += [f"Proveedor: {datos['proveedor']}."] if datos.get("proveedor") else []
         lineas += [f"{precio}.", *revision.detalle, NOTA_PRECIO] if precio else []
+        lineas += [SIN_EL_PRECIO] if datos.get("sin_el_precio") else []
+        saldo = _linea_saldo(datos["movimiento"], revision.hecho) if revision.hecho else None
+        lineas += [saldo] if saldo else []
         lineas += revision.avisos
         return "\n".join(lineas + [LA_CARGO])
 
@@ -155,16 +264,29 @@ class Combustible:
         anular_combustible(conn, registro_id, motivo)
 
     def resumen(self, datos: dict) -> str:
-        litros = f"{fmt_numero(datos['litros'])} litros" if datos.get("litros") else "? litros"
-        fecha = formatear_fecha(_fecha(datos)) if datos.get("fecha") else "fecha sin definir"
-        return f"{litros} el {fecha}"
+        """«compra de 5.000 litros el jueves 3/12/2026», «trajeron 5.000 litros el…». Las cargas de antes del 23/12/2026
+        no dicen cuál fue: solo los litros."""
+        movimiento = _movimiento(datos.get("movimiento"))
+        if movimiento is None:
+            return self._cuanto(datos)
+        if movimiento == "entrega":
+            return f"trajeron {self._cuanto(datos)}"
+        return "compra de " + (self._cuanto(datos, ", ya traídos,") if movimiento == "compra_entregada"
+                               else self._cuanto(datos))
 
     # ----------------------------------------------------------------------------------------------------------
 
+    @staticmethod
+    def _cuanto(datos: dict, aclaracion: str = "") -> str:
+        litros = f"{fmt_numero(datos['litros'])} litros" if datos.get("litros") else "? litros"
+        fecha = formatear_fecha(_fecha(datos)) if datos.get("fecha") else "fecha sin definir"
+        return f"{litros}{aclaracion} el {fecha}"
+
     def _preparar(self, datos: dict, hoy: date):
-        return preparar_combustible(hoy=hoy, fecha=_fecha(datos), litros=datos.get("litros"),
-                                    precio_litro=datos.get("precio_litro"), total=datos.get("total"),
-                                    moneda=datos.get("moneda"))
+        return preparar_combustible(hoy=hoy, tipo=datos.get("movimiento"), fecha=_fecha(datos),
+                                    litros=datos.get("litros"), precio_litro=datos.get("precio_litro"),
+                                    total=datos.get("total"), moneda=datos.get("moneda"),
+                                    proveedor=datos.get("proveedor"))
 
     def _precio(self, datos: dict) -> str | None:
         """Lo que dijo la persona, en su moneda (también al encargado sin costos: es su dato)."""

@@ -157,7 +157,8 @@ export function useUnaVez(): (accion: () => Promise<void>) => Promise<void> {
 export function useIrAlError(errores: object) {
   useEffect(() => {
     if (Object.keys(errores).length === 0) return;
-    const primero = document.querySelector<HTMLElement>('.aviso--error, [aria-invalid="true"], .campo__error');
+    // Sin los de un formulario escondido (Cargar compra tiene dos).
+    const primero = [...document.querySelectorAll<HTMLElement>('.aviso--error, [aria-invalid="true"], .campo__error')].find((x) => !x.closest("[hidden]"));
     if (!primero) return;
     primero.scrollIntoView?.({ block: "center", behavior: "smooth" });
     if (primero.matches("input, select, textarea")) primero.focus({ preventScroll: true });

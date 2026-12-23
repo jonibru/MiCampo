@@ -1,0 +1,18 @@
+nombre = "Si no dice si lo compró o se lo trajeron, se pregunta"
+origen = "Pedido de Jonathan, 23/12/2026 (distinguir el gasoil comprado del que trajeron, RF-45)"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Anotá 3000 litros de gasoil"
+contiene = ["¿Los compraste o te los trajeron?"]
+
+[[turnos]]
+persona = "Eh, no, los compré nomás, todavía no vino el camión"
+contiene = ["Compra de gasoil: 3.000 litros"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["compra de 3.000 litros"]
+
+[resultado]
+cargadas = { combustible = 1 }

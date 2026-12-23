@@ -238,8 +238,8 @@ def test_carpida_y_otra_incompletas_dicen_que_les_falta(pool, admin, est):
 
 def gasoil(conn, fecha, litros, precio):
     from micampo.operaciones import combustible as comb
-    return comb.cargar_combustible(conn, comb.preparar_combustible(hoy=HOY, fecha=fecha, litros=litros,
-                                                                   precio_litro=precio, moneda="USD"))
+    return comb.cargar_combustible(conn, comb.preparar_combustible(hoy=HOY, tipo="compra", fecha=fecha,
+                                                                   litros=litros, precio_litro=precio, moneda="USD"))
 
 
 def test_gasto_del_establecimiento_en_la_campana(pool, est):

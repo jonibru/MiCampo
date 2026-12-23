@@ -1,0 +1,27 @@
+nombre = "Comprar gasoil suma a favor y lo que traen se descuenta"
+origen = "Pedido de Jonathan, 23/12/2026 (distinguir el gasoil comprado del que trajeron, RF-45)"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Compré 5000 litros de gasoil a 1,20 dólares el litro en la cooperativa"
+contiene = ["Compra de gasoil: 5.000 litros", "Precio: US$ 1,2 el litro", "cooperativa", "Con esta compra tenés 5.000 l a favor"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué el gasoil: compra de 5.000 litros"]
+
+[[turnos]]
+persona = "Hoy llegaron dos mil litros de gasoil"
+contiene = ["Gasoil que trajeron: 2.000 litros", "Te quedan 3.000 l a favor"]
+
+[[turnos]]
+persona = "dale"
+contiene = ["trajeron 2.000 litros"]
+
+[[turnos]]
+persona = "¿Cuánto gasoil me queda?"
+contiene = ["Tenés 3.000 l de gasoil a favor", "no lo que hay en el tanque"]
+
+[resultado]
+cargadas = { combustible = 2, compra = 0 }
+productos_creados = []

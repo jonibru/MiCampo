@@ -12,13 +12,14 @@ avisos y la pregunta. Varias cargas juntas ya vienen separadas entre sí, y cada
 import re
 
 # Rótulos al principio de un renglón que van en negrita.
-_ROTULOS = ("Labor", "Lluvia", "Compra", "Gasoil", "Desmonte", "Ciclo", "Costo", "Contratada", "Temporales",
+_GASOIL = ("Gasoil", "Compra de gasoil", "Gasoil que trajeron", "Gasoil comprado y traído")
+_ROTULOS = ("Labor", "Lluvia", "Compra", *_GASOIL, "Desmonte", "Ciclo", "Costo", "Contratada", "Temporales",
             "Qué se hizo", "Notas", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
             "Por ha")
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"):(?=\s|$)")
 
 # El emoji de una carga, por el rótulo con que empieza la confirmación.
-_CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", "Gasoil": "⛽", "Desmonte": "🌳"}
+_CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳"}
 
 # El de una labor, según cuál es (en este orden); las demás, el tractor.
 _LABORES = (("siembra", "🌱"), ("pulverización", "💦"), ("fertilización", "🌿"))

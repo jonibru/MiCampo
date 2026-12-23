@@ -216,7 +216,7 @@ def test_la_campana_sin_grano_es_el_gasto_del_establecimiento(worker, canal, env
 def test_el_gasoil_no_cambia_el_gasto_del_establecimiento(worker, canal, enviar, pool, est):
     """Decisión del 21/12/2026: el precio de cada labor ya incluye el gasoil; sumarlo lo contaría dos veces."""
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
-        cargar_combustible(conn, preparar_combustible(hoy=date(2026, 12, 3), fecha=date(2026, 11, 20), litros=5000,
+        cargar_combustible(conn, preparar_combustible(hoy=date(2026, 12, 3), tipo="compra", fecha=date(2026, 11, 20), litros=5000,
                                                       precio_litro=2, moneda="USD"))
     assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO) == GASTO_ESTABLECIMIENTO
 

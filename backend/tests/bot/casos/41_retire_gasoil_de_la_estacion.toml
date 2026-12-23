@@ -1,0 +1,14 @@
+nombre = "Retirar gasoil es lo mismo que si lo trajeron"
+origen = "Pedido de Jonathan, 23/12/2026 (distinguir el gasoil comprado del que trajeron, RF-45)"
+causa = "ninguna"
+
+[[turnos]]
+persona = "ayer retiré 800 litros de gasoil de la estación"
+contiene = ["Gasoil que trajeron: 800 litros", "2/12/2026", "no tenías gasoil a favor"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué el gasoil"]
+
+[resultado]
+cargadas = { combustible = 1 }

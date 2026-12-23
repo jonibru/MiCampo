@@ -332,9 +332,7 @@ Para cambiar el texto: `frontend/src/terminos.ts`, y la versión ahí y en `back
 
 ### Texto nuevo para el Google Doc
 
-#### RF-45 (Combustible), reemplaza al actual
-
-> Cargar gasoil como nota informativa: fecha y litros, con el precio opcional, por litro o total, en pesos por defecto o en dólares (RN-01, RN-16). No es stock ni costo. Lo cargan el dueño y el encargado; el encargado sin costos habilitados ve la carga sin importes (RB-18). Se ve en el historial.
+RF-45: el texto nuevo está en "23/12 · Gasoil comprado y gasoil que trajeron", que lo amplía.
 
 #### RN-15 (Costos del establecimiento)
 
@@ -346,7 +344,7 @@ También hay que sacar el combustible de los costos del establecimiento en el gl
 
 > Pasan de Piloto 1 a "más adelante".
 
-RF-43: "+ Cargar" ofrece labor, lluvia, gasoil y compra.
+RF-43: "+ Cargar" ofrece labor, lluvia, gasoil que trajeron y compra (de insumos o de gasoil).
 
 #### Registro de decisiones, filas nuevas
 
@@ -390,4 +388,33 @@ Modelo de datos:
 **Modifica "Hosting del backend y portabilidad" (Parte 2, sección 1), RNF-08 y RNF-21, y la tabla de costos:** donde dice Fly.io, va Northflank, región São Paulo: unos US$ 5,40 por mes con 0,2 vCPU y 512 MB, siempre encendido. Render queda unos días como respaldo.
 
 | 23 Dic 2026 | El backend de producción va en Northflank (São Paulo) y no en Fly.io. Reemplaza la decisión del 1/12 | Fly.io dejó de aceptar servidores nuevos en São Paulo y no le quedan regiones en Sudamérica. El contenedor es portable: no cambió el código |
+|---|---|---|
+
+---
+
+## 23/12 · Gasoil comprado y gasoil que trajeron
+
+**Amplía lo del 21/12:** el gasoil sigue sin sumar a los costos ni ser stock.
+
+**Nuevo:** cada carga dice si el gasoil se compró, si lo trajeron o si fueron las dos cosas a la vez. Con eso se sabe cuánto hay **a favor**: lo comprado que falta que traigan.
+
+- Si trajeron más de lo que figura comprado, se guarda igual y se avisa (como en RN-32).
+- El precio va solo en la compra y sigue siendo opcional. Se puede anotar el proveedor; el saldo es uno solo, no por proveedor.
+- **Bot:** "compré" es compra; "trajeron", "retiré", "llegó" o "descargaron" es entrega. Si no queda claro, pregunta.
+- **Panel:** la compra se carga en "Compra", eligiendo Insumos o Gasoil. Lo que trajeron se carga desde "+ Cargar". En Más, "Gasoil" muestra un camión lleno hasta lo que queda a favor y el historial, que se va descontando.
+- **Lo ya cargado** cuenta como comprado y traído, así que no cambia el saldo. Excepción pedida por el dueño: en La Victoria, la carga de 60.000 litros es una compra y la de 15.000 es lo que trajeron (45.000 a favor).
+
+### Texto nuevo para el Google Doc
+
+#### RF-45 (Combustible), reemplaza al actual
+
+> Cargar el gasoil comprado y el que traen o se retira, cada uno con fecha y litros, y ver cuánto queda a favor (comprado y todavía sin traer) con su historial. Es una nota: no es costo ni dice cuánto hay en el tanque, que sigue afuera del alcance. La compra puede llevar proveedor y precio, por litro o total, en pesos por defecto o en dólares (RN-01, RN-16). Si traen más de lo comprado, se avisa y se guarda (RN-32). Lo cargan el dueño y el encargado; el encargado sin costos habilitados ve los litros sin importes (RB-18).
+
+#### Modelo de datos
+
+> `combustible`: tipo (compra, entrega o compra_entregada), fecha, litros, proveedor, precio por litro o total, moneda y tipo de cambio, total en US$. Solo gasoil. El saldo a favor se calcula sumando las cargas, no es una columna. No es costo ni stock del tanque (RF-45).
+
+#### Registro de decisiones, fila nueva
+
+| 23 Dic 2026 | El gasoil se carga como comprado o como traído, y se ve cuánto queda a favor (RF-45). El panel lo muestra con un camión; la compra se carga junto con la de insumos | Se compra una cantidad grande y la van trayendo de a poco: hacía falta saber cuánto falta que traigan |
 |---|---|---|

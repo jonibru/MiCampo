@@ -40,7 +40,7 @@ function anularLabor(id: string, motivo: string | null = "Era otro lote") {
 
 function gasoil() {
   estadoSimulada().combustible.push({
-    id: "g1", fecha: "2026-12-03", litros: "100.00", moneda: "ARS", precio_litro: "2000.0000", importe_total: "200000.00", tipo_cambio: "1000.0000",
+    id: "g1", tipo: "compra", proveedor: null, fecha: "2026-12-03", litros: "100.00", moneda: "ARS", precio_litro: "2000.0000", importe_total: "200000.00", tipo_cambio: "1000.0000",
     total_usd: "200.00", precio_litro_usd: "2.0000", origen: "bot", creado_por: "u-dueno", creado_en: "2026-12-03T10:00:00-03:00",
     anulada_en: null, anulada_por: null, motivo_anulacion: null,
   });
@@ -150,7 +150,7 @@ describe("sin resultados", () => {
     const { usuario } = abrir("dueno", "/historial?tipo=gasoil&lote=lo-1");
     expect(await screen.findByText("El gasoil es de todo el establecimiento, no de un lote.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Sacar el lote" }));
-    await waitFor(async () => expect(await nombres()).toEqual(["Gasoil, 100 l"]));
+    await waitFor(async () => expect(await nombres()).toEqual(["Compra de gasoil, 100\u00a0litros"]));
   });
 
   it("costo incompleto sin ninguna pendiente", async () => {
@@ -166,7 +166,7 @@ it("con un lote entran las lluvias, aclaradas; el gasoil no (RF-35)", async () =
   abrir("dueno", "/historial?lote=lo-1");
   const lista = await nombres();
   expect(lista).toHaveLength(5);
-  expect(lista.some((n) => n!.startsWith("Gasoil"))).toBe(false);
+  expect(lista.some((n) => /gasoil/i.test(n!))).toBe(false);
   expect(screen.getByRole("button", { name: "Lluvia de 25 mm" })).toHaveTextContent("De todo el establecimiento");
 });
 

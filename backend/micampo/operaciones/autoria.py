@@ -32,6 +32,9 @@ class Autoria:
     creado_en: datetime
 
 
+_GASOIL = {"compra": "Compra de gasoil", "entrega": "Gasoil que trajeron", "compra_entregada": "Compra de gasoil"}
+
+
 def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str | None = None,
                 lote_ids: list[UUID] | None = None, tipo_labor: str | None = None,
                 producto: str | None = None) -> list[Autoria]:
@@ -64,8 +67,8 @@ def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str
             salida += [Autoria("lluvia", x.id, x.fecha, f"Lluvia de {x.mm.normalize():f} mm" + (f" en {x.punto}" if x.punto else ""), None, None, None,
                                x.creado_por_nombre, x.origen, x.creado_en) for x in listar_lluvias(conn, desde, hasta)]
         if "gasoil" in tipos:
-            salida += [Autoria("gasoil", x.id, x.fecha, f"Gasoil, {x.litros.normalize():f} litros", None, None, None,
-                               x.creado_por_nombre, x.origen, x.creado_en)
+            salida += [Autoria("gasoil", x.id, x.fecha, f"{_GASOIL[x.tipo]}, {x.litros.normalize():f} litros", None, None,
+                               None, x.creado_por_nombre, x.origen, x.creado_en)
                        for x in listar_combustible(conn, desde, hasta)]
     if "compra" in tipos and lotes is None:
         salida += _compras(conn, desde, hasta, buscado)
