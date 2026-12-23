@@ -1,14 +1,18 @@
 // API simulada: valores de referencia (docs/api-panel.md, "Valores de referencia"). Un cambio rige desde hoy.
 import { http, HttpResponse } from "msw";
-import type { ValoresReferencia } from "../tipos";
+import type { EquipoOrden, ValoresReferencia } from "../tipos";
 import { esObjeto, invalido, leerCuerpo, quienDe, sinPermiso } from "./comun";
 import { TIPOS_LABOR, normalizarEscala, type EstadoSim, type ValorSim } from "./estado";
+import { NOMBRE_EQUIPO, positivo } from "./ordenes";
 
 export function valoresDe(estado: EstadoSim): ValoresReferencia {
   const de = (clave: string) => ({ valor: estado.valores[clave]?.valor ?? null, vigente_desde: estado.valores[clave]?.vigente_desde ?? null });
   return {
     servicios: TIPOS_LABOR.filter((t) => t.costeo === "por_ha").map((t) => ({
       tipo_labor: { codigo: t.codigo, nombre: t.nombre }, ...de(`servicio:${t.codigo}`),
+    })),
+    equipos: (Object.keys(NOMBRE_EQUIPO) as EquipoOrden[]).map((equipo) => ({
+      equipo, nombre: NOMBRE_EQUIPO[equipo], tanque: estado.equipos[equipo]?.tanque ?? null, caldo: estado.equipos[equipo]?.caldo ?? null,
     })),
   };
 }
@@ -29,10 +33,12 @@ export function handlersValores(obtener: () => EstadoSim) {
       if (u instanceof Response) return u;
       if (u.rol !== "dueno") return sinPermiso("Solo el dueño puede cambiar los valores de referencia.");
       const cuerpo = await leerCuerpo(request);
-      if (!esObjeto(cuerpo) || !Array.isArray(cuerpo.valores)) return invalido("El pedido no es válido.");
-      if (cuerpo.valores.length === 0) return invalido("No hay ningún valor para guardar.", "valores");
+      if (!esObjeto(cuerpo) || (cuerpo.valores !== undefined && !Array.isArray(cuerpo.valores))) return invalido("El pedido no es válido.");
+      if (cuerpo.equipos !== undefined && !Array.isArray(cuerpo.equipos)) return invalido("Los equipos tienen que ir en una lista.", "equipos");
+      const valores = cuerpo.valores ?? [], pedidos = cuerpo.equipos ?? [];
+      if (valores.length + pedidos.length === 0) return invalido("No hay ningún valor para guardar.", "valores");
       const nuevos: Record<string, Pick<ValorSim, "valor">> = {};
-      for (const [i, v] of cuerpo.valores.entries()) {
+      for (const [i, v] of valores.entries()) {
         const campo = `valores.${i}.valor`;
         if (!esObjeto(v)) return invalido("El pedido no es válido.");
         let clave: string;
@@ -55,12 +61,22 @@ export function handlersValores(obtener: () => EstadoSim) {
         if (valor.startsWith("-")) return invalido("El valor no puede ser negativo.", campo);
         nuevos[clave] = { valor };
       }
+      const equipos: EstadoSim["equipos"] = {};
+      for (const [i, x] of pedidos.entries()) {
+        if (!esObjeto(x) || (x.equipo !== "mosquito" && x.equipo !== "dron")) return invalido("Ese equipo no existe.", `equipos.${i}.equipo`);
+        const tanque = positivo(x.tanque, `equipos.${i}.tanque`, "el tanque", 2);
+        if (tanque instanceof Response) return tanque;
+        const caldo = positivo(x.caldo, `equipos.${i}.caldo`, "el caldo", 2);
+        if (caldo instanceof Response) return caldo;
+        equipos[x.equipo] = { tanque, caldo };
+      }
       // Todo o nada: recién ahora, con todos validados, se guarda.
       for (const [clave, nuevo] of Object.entries(nuevos)) {
         const antes = estado.valores[clave];
         const anteriores = antes ? [...(antes.anteriores ?? []), { valor: antes.valor, vigente_desde: antes.vigente_desde }] : undefined;
         estado.valores[clave] = { ...nuevo, vigente_desde: estado.hoy, ...(anteriores ? { anteriores } : {}) };
       }
+      Object.assign(estado.equipos, equipos);
       return HttpResponse.json(valoresDe(estado));
     }),
   ];

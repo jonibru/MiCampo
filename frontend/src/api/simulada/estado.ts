@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { CategoriaProducto, CostoReal, Cultivo, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, TipoCombustible } from "../tipos";
+import type { CategoriaProducto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, TipoCombustible } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -110,6 +110,26 @@ export interface SilobolsaSim {
   variedad: string | null;
   humedad: string | null; // 1 decimal
   lote_origen_id: string | null;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
+/** Una orden para el plaguero. Los números van sin ceros de más; está hecha si `labor_id` es de una labor vigente. */
+export interface OrdenSim {
+  id: string;
+  numero: number;
+  fecha: string;
+  lote_id: string;
+  ha: string;
+  equipo: EquipoOrden;
+  tanque: string;
+  caldo: string;
+  insumos: { producto_id: string; dosis_ha: string }[];
+  labor_id: string | null;
   origen: Origen;
   creado_por: string;
   creado_en: string;
@@ -250,6 +270,9 @@ export interface EstadoSim {
   combustible: CombustibleSim[];
   desmontes: DesmonteSim[];
   silobolsas: SilobolsaSim[];
+  ordenes: OrdenSim[];
+  /** El tanque y el caldo que cargó el dueño para cada equipo. */
+  equipos: Partial<Record<EquipoOrden, { tanque: string; caldo: string }>>;
   compras: CompraSim[];
   campos: CampoSim[];
   lotes: LoteSim[];
@@ -297,6 +320,8 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     combustible: [],
     desmontes: [],
     silobolsas: [],
+    ordenes: [],
+    equipos: {},
     compras: [],
     campos: [
       { id: "ca-1", nombre: "La Loma", archivado: false },

@@ -42,6 +42,8 @@ export interface OpcionesPedido {
 
 export interface Cliente {
   pedir<T>(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>, opciones?: OpcionesPedido): Promise<T>;
+  /** Baja un archivo (el PDF de una orden): un enlace común no lleva la sesión. */
+  archivo(ruta: string): Promise<Blob>;
 }
 
 /** Una clave nueva para una carga. */
@@ -65,69 +67,83 @@ const MENSAJE_SESION = "Tu sesión venció. Volvé a entrar.";
 const MENSAJE_INCIERTO = "No sabemos si se guardó: se cortó la conexión. Fijate en la lista antes de volver a cargarla.";
 
 export function crearCliente({ baseUrl, obtenerToken, renovar, alPerderSesion, alPerderAcceso }: OpcionesCliente): Cliente {
+  /** La respuesta, si salió bien; si no, el error listo para mostrar. */
+  async function responder(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>, opciones?: OpcionesPedido): Promise<Response> {
+    const url = new URL(ruta, baseUrl || window.location.origin);
+    for (const [clave, valor] of Object.entries(consulta ?? {})) if (valor !== undefined) url.searchParams.set(clave, valor);
+
+    const enviar = async (token: string | null) => {
+      const encabezados: Record<string, string> = { Accept: "application/json" };
+      if (token) encabezados.Authorization = `Bearer ${token}`;
+      if (cuerpo !== undefined) encabezados["Content-Type"] = "application/json";
+      if (opciones?.clave) encabezados["Idempotency-Key"] = opciones.clave;
+      try {
+        return await fetch(url, { method: metodo, headers: encabezados, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+      } catch {
+        throw new ErrorApi(0, "sin_conexion", metodo === "GET" ? MENSAJE_SIN_CONEXION : MENSAJE_INCIERTO);
+      }
+    };
+
+    const token = await obtenerToken();
+    let respuesta = await enviar(token);
+    // Un 401 con sesión guardada suele ser un token que venció en el camino (el celular estuvo dormido, el backend
+    // tardó en despertarse): se renueva una vez y se repite. Solo si Supabase ya no la renueva se vuelve a Entrar.
+    if (respuesta.status === 401) {
+      let nuevo: string | null;
+      try {
+        nuevo = await renovar();
+      } catch {
+        // Sin señal no se sabe si la sesión sigue: no se la cierra. Un 401 no dejó nada cargado.
+        throw new ErrorApi(0, "sin_conexion", MENSAJE_SIN_CONEXION);
+      }
+      // El mismo token de nuevo daría el mismo 401: se repite solo con uno distinto.
+      if (nuevo && nuevo !== token) respuesta = await enviar(nuevo);
+    }
+
+    if (respuesta.ok) return respuesta;
+
+    let error: Partial<CuerpoError> = {};
+    try {
+      error = await respuesta.json();
+    } catch {
+      /* sin cuerpo: se arma un error genérico abajo */
+    }
+    if (respuesta.status === 401) {
+      alPerderSesion();
+      throw new ErrorApi(401, "sin_sesion", error.mensaje ?? MENSAJE_SESION);
+    }
+    // /api/yo no avisa: es justamente el pedido que muestra el acceso cortado (avisar ahí sería un ciclo sin fin).
+    if (respuesta.status === 403 && error.error === "sin_acceso" && !url.pathname.endsWith("/api/yo")) alPerderAcceso();
+    // 503 no_disponible: un servicio del que depende el backend no responde; es pasajero y trae su mensaje.
+    if (respuesta.status === 503 && error.error === "no_disponible") {
+      throw new ErrorApi(503, "no_disponible", error.mensaje ?? MENSAJE_SERVIDOR);
+    }
+    if (respuesta.status >= 500 || !error.error) {
+      throw new ErrorApi(respuesta.status, "servidor", error.mensaje ?? MENSAJE_SERVIDOR);
+    }
+    throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo, error.codigo);
+  }
+
   return {
     async pedir<T>(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>, opciones?: OpcionesPedido) {
-      const url = new URL(ruta, baseUrl || window.location.origin);
-      for (const [clave, valor] of Object.entries(consulta ?? {})) if (valor !== undefined) url.searchParams.set(clave, valor);
-
-      const enviar = async (token: string | null) => {
-        const encabezados: Record<string, string> = { Accept: "application/json" };
-        if (token) encabezados.Authorization = `Bearer ${token}`;
-        if (cuerpo !== undefined) encabezados["Content-Type"] = "application/json";
-        if (opciones?.clave) encabezados["Idempotency-Key"] = opciones.clave;
-        try {
-          return await fetch(url, { method: metodo, headers: encabezados, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
-        } catch {
-          throw new ErrorApi(0, "sin_conexion", metodo === "GET" ? MENSAJE_SIN_CONEXION : MENSAJE_INCIERTO);
-        }
-      };
-
-      const token = await obtenerToken();
-      let respuesta = await enviar(token);
-      // Un 401 con sesión guardada suele ser un token que venció en el camino (el celular estuvo dormido, el backend
-      // tardó en despertarse): se renueva una vez y se repite. Solo si Supabase ya no la renueva se vuelve a Entrar.
-      if (respuesta.status === 401) {
-        let nuevo: string | null;
-        try {
-          nuevo = await renovar();
-        } catch {
-          // Sin señal no se sabe si la sesión sigue: no se la cierra. Un 401 no dejó nada cargado.
-          throw new ErrorApi(0, "sin_conexion", MENSAJE_SIN_CONEXION);
-        }
-        // El mismo token de nuevo daría el mismo 401: se repite solo con uno distinto.
-        if (nuevo && nuevo !== token) respuesta = await enviar(nuevo);
-      }
-
-      if (respuesta.ok) {
-        if (respuesta.status === 204) return undefined as T;
-        try {
-          return (await respuesta.json()) as T;
-        } catch {
-          // Un portal de Wi-Fi o un proxy que devuelve HTML: no es la respuesta del sistema.
-          throw new ErrorApi(respuesta.status, "servidor", metodo === "GET" ? MENSAJE_SERVIDOR : MENSAJE_INCIERTO);
-        }
-      }
-
-      let error: Partial<CuerpoError> = {};
+      const respuesta = await responder(metodo, ruta, cuerpo, consulta, opciones);
+      if (respuesta.status === 204) return undefined as T;
       try {
-        error = await respuesta.json();
+        return (await respuesta.json()) as T;
       } catch {
-        /* sin cuerpo: se arma un error genérico abajo */
+        // Un portal de Wi-Fi o un proxy que devuelve HTML: no es la respuesta del sistema.
+        throw new ErrorApi(respuesta.status, "servidor", metodo === "GET" ? MENSAJE_SERVIDOR : MENSAJE_INCIERTO);
       }
-      if (respuesta.status === 401) {
-        alPerderSesion();
-        throw new ErrorApi(401, "sin_sesion", error.mensaje ?? MENSAJE_SESION);
+    },
+    async archivo(ruta: string) {
+      const respuesta = await responder("GET", ruta);
+      // Lo mismo: con otra cosa no se baja un archivo que después no abre.
+      if (!respuesta.headers.get("Content-Type")?.startsWith("application/pdf")) throw new ErrorApi(respuesta.status, "servidor", MENSAJE_SERVIDOR);
+      try {
+        return await respuesta.blob();
+      } catch {
+        throw new ErrorApi(0, "sin_conexion", MENSAJE_SIN_CONEXION);
       }
-      // /api/yo no avisa: es justamente el pedido que muestra el acceso cortado (avisar ahí sería un ciclo sin fin).
-      if (respuesta.status === 403 && error.error === "sin_acceso" && !url.pathname.endsWith("/api/yo")) alPerderAcceso();
-      // 503 no_disponible: un servicio del que depende el backend no responde; es pasajero y trae su mensaje.
-      if (respuesta.status === 503 && error.error === "no_disponible") {
-        throw new ErrorApi(503, "no_disponible", error.mensaje ?? MENSAJE_SERVIDOR);
-      }
-      if (respuesta.status >= 500 || !error.error) {
-        throw new ErrorApi(respuesta.status, "servidor", error.mensaje ?? MENSAJE_SERVIDOR);
-      }
-      throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo, error.codigo);
     },
   };
 }

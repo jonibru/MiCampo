@@ -779,3 +779,25 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 .camion__luz { fill: var(--amarillo); }
 .camion__rueda { fill: var(--texto); }
 .camion__llanta { fill: var(--borde); }
+
+/* Orden para el plaguero: qué va en cada tachada */
+.tachadas { width: 100%; border-collapse: collapse; margin: 0.75rem 0 1rem; font-variant-numeric: tabular-nums; }
+.tachadas th, .tachadas td { padding: 0.5rem 0 0.5rem 0.5rem; text-align: right; font-size: var(--letra-chica); vertical-align: top; white-space: nowrap; }
+.tachadas th:first-child { padding-left: 0; text-align: left; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.tachadas thead th { color: var(--texto-suave); font-weight: 600; border-bottom: 2px solid var(--verde-claro); }
+.tachadas tbody tr + tr > * { border-top: 1px solid var(--borde); }
+.tachadas td { font-weight: 700; }
+.tachadas small { display: block; font-size: var(--letra-minima); font-weight: 500; color: var(--texto-suave); }
+.tachadas__resumen { margin: 0; line-height: 1.25; }
+.tachadas__resumen span { display: inline-block; }
+/* Una dosis con su "Quitar" al lado, dos números juntos y botones uno abajo del otro */
+.dosis { display: flex; gap: 0.5rem; align-items: center; }
+.dosis .con-unidad { flex: 1; }
+.dosis .con-unidad input { padding-right: 4rem; }
+.dosis__nombre { display: block; margin-bottom: 0.375rem; overflow-wrap: anywhere; }
+.par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 0.75rem; }
+.par .con-unidad input { padding-right: 3.25rem; }
+.par .con-unidad__texto { right: 0.625rem; }
+.pila { display: grid; gap: 0.75rem; }
+.pila .boton { width: 100%; }
+.pila > .aviso, .pila > .campo { margin-bottom: 0; }

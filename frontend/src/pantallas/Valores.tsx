@@ -1,18 +1,24 @@
 import { falloSinDatos } from "../api/consultas";
 import { useState, type FormEvent } from "react";
 import { ErrorApi } from "../api/cliente";
-import type { CambioValor, ValorReferencia } from "../api/tipos";
+import type { CambioEquipo, CambioValor, EquipoOrden, ValorReferencia } from "../api/tipos";
 import { useGuardarValores, useValores } from "../api/valores";
 import { useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta } from "../util/fechas";
-import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
+import { esAmbiguo, formatearSinCeros, leerNumero, normalizarNumero } from "../util/numeros";
+import { CampoNumero, EJEMPLO } from "../ui/ordenes";
 import { useVolver } from "../ui/volver";
 
 // Valores de referencia (RF-37, RN-29): lo que se usa solo al costear; los servicios van en US$ por ha, la carpida manual
 // incluida (sin pago por día de temporales, decisión del 17/12/2026). Los ve cualquiera; los cambia el dueño, y un
-// cambio crea un valor nuevo que rige desde hoy (no se pisa el anterior).
+// cambio crea un valor nuevo que rige desde hoy (no se pisa el anterior). También van el tanque y el caldo de cada equipo,
+// que se proponen en las órdenes del plaguero (mejoras de diciembre, punto B).
+
+type Medida = "tanque" | "caldo";
+const MEDIDAS: { medida: Medida; etiqueta: string; unidad: string }[] = [{ medida: "tanque", etiqueta: "Tanque", unidad: "litros" }, { medida: "caldo", etiqueta: "Caldo", unidad: "l/ha" }];
+const claveEquipo = (equipo: EquipoOrden, medida: Medida) => `equipo:${equipo}:${medida}`;
 
 interface Fila {
   clave: string;
@@ -68,6 +74,7 @@ export function Valores() {
       cambio: (valor) => ({ concepto: s.tipo_labor.codigo.startsWith("pulverizacion") ? "pulverizacion" : "servicio_labor", tipo_labor: s.tipo_labor.codigo, valor }),
     })),
   ];
+  const equipos = v.equipos ?? [];
   const vigente = (f: Fila) => f.actual.valor;
 
   const texto = (f: Fila) => escritos[f.clave] ?? (vigente(f) === null ? "" : paraEditar(vigente(f)!));
@@ -99,18 +106,35 @@ export function Valores() {
         }
         if (canonico(n) !== canonico(vigente(f))) cambios.push({ fila: f, valor: n });
       }
+      // El tanque y el caldo de un equipo van juntos: si se toca uno, el otro va como estaba y, si nunca se cargó, se pide.
+      const deEquipos: CambioEquipo[] = [];
+      for (const e of equipos) {
+        const escrito = (m: Medida) => escritos[claveEquipo(e.equipo, m)]?.trim() ?? "";
+        if (!escrito("tanque") && !escrito("caldo")) continue;
+        const cambio: CambioEquipo = { equipo: e.equipo, tanque: e.tanque ?? "", caldo: e.caldo ?? "" };
+        for (const { medida } of MEDIDAS) {
+          if (!escrito(medida) && e[medida] !== null) continue;
+          const r = leerNumero(escrito(medida), `Escribí el ${medida}, por ejemplo ${EJEMPLO[e.equipo][medida]}.`);
+          if ("error" in r) nuevos[claveEquipo(e.equipo, medida)] = r.error;
+          else cambio[medida] = r.ok;
+        }
+        if (canonico(cambio.tanque) !== canonico(e.tanque) || canonico(cambio.caldo) !== canonico(e.caldo)) deEquipos.push(cambio);
+      }
       setErrores(nuevos);
       if (Object.keys(nuevos).length) return;
-      if (cambios.length === 0) return setGeneral("No cambiaste ningún valor.");
+      if (cambios.length + deEquipos.length === 0) return setGeneral("No cambiaste ningún valor.");
       try {
-        await guardar.mutateAsync(cambios.map((c) => c.fila.cambio(c.valor)));
+        await guardar.mutateAsync({ valores: cambios.map((c) => c.fila.cambio(c.valor)), equipos: deEquipos });
         setEscritos({});
         setListo(true);
       } catch (err) {
         // El backend marca el campo como "valores.<n>.valor": se lo lleva a la fila que se mandó en ese lugar.
         const m = err instanceof ErrorApi ? /^valores\.(\d+)\./.exec(err.campo ?? "") : null;
         const fila = m ? cambios[Number(m[1])]?.fila : undefined;
+        const q = err instanceof ErrorApi ? /^equipos\.(\d+)\.(tanque|caldo)$/.exec(err.campo ?? "") : null;
+        const deEquipo = q ? deEquipos[Number(q[1])] : undefined;
         if (fila && err instanceof Error) setErrores({ [fila.clave]: err.message });
+        else if (deEquipo && err instanceof Error) setErrores({ [claveEquipo(deEquipo.equipo, q![2] as Medida)]: err.message });
         else setGeneral(err instanceof Error ? err.message : "No se pudo guardar.");
       }
     });
@@ -143,6 +167,33 @@ export function Valores() {
               );
             })}
         </section>
+        {equipos.length > 0 && (
+          <section className="hoja" aria-label="Tanque y caldo">
+            <h2 className="hoja__titulo">Tanque y caldo</h2>
+            <p className="suave" style={{ marginTop: 0 }}>Se proponen en cada orden para el plaguero, y ahí se pueden cambiar.</p>
+            {equipos.map((e) => (
+              <fieldset key={e.equipo} className="campo">
+                <legend style={{ fontWeight: 700 }}>{e.nombre}</legend>
+                <div className="par">
+                  {MEDIDAS.map(({ medida, etiqueta, unidad }) => {
+                    const clave = claveEquipo(e.equipo, medida);
+                    const id = `valor-${e.equipo}-${medida}`;
+                    const actual = e[medida];
+                    return esDueno ? (
+                      <CampoNumero key={medida} id={id} etiqueta={etiqueta} aclaracion={`del ${e.nombre.toLowerCase()}`} unidad={unidad} ejemplo={EJEMPLO[e.equipo][medida]} ultimo
+                        valor={escritos[clave] ?? (actual === null ? "" : paraEditar(actual))} poner={(t) => escribir(clave, t)} error={errores[clave] || undefined} />
+                    ) : (
+                      <div key={medida} className="campo" style={{ marginBottom: 0 }}>
+                        <span className="suave">{etiqueta}{actual !== null && `, ${unidad}`}</span>
+                        <div className="campo__numero">{actual === null ? "Sin cargar" : formatearSinCeros(actual)}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            ))}
+          </section>
+        )}
         <section className="hoja">
         {/* El resultado va junto al botón: el formulario es largo y arriba no se vería (critique del 14/12/2026, F2). */}
         {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}

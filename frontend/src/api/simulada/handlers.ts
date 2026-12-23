@@ -14,6 +14,7 @@ import { handlersGastos } from "./gastos";
 import { handlersHistorial } from "./historial";
 import { handlersValores } from "./valores";
 import { aLabor, handlersLabores } from "./labores";
+import { handlersOrdenes } from "./ordenes";
 import { handlersProductos } from "./productos";
 import { aSilobolsa, handlersSilobolsas } from "./silobolsas";
 import { avisosGeneral, handlersPuntosLluvia, mmPorDia } from "./puntosLluvia";
@@ -103,6 +104,7 @@ export const handlers = [
   ...handlersPuntosLluvia(() => estado, validarLluvia, aLluvia),
   ...handlersProductos(() => estado),
   ...handlersLabores(() => estado),
+  ...handlersOrdenes(() => estado),
   ...handlersCombustible(() => estado),
   ...handlersDesmontes(() => estado),
   ...handlersSilobolsas(() => estado),

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { NOMBRE_CARGA, useAlCambiarCargas, useCargaSinGuardar, type TipoCarga } from "./cargaEnCurso";
+import { NOMBRE_CARGA, useAlCambiarCargas, useCargaSinGuardar, usePonerSalida, type TipoCarga } from "./cargaEnCurso";
 import { Dialogo } from "./comunes";
 
 /**
@@ -41,6 +41,13 @@ export function GuardiaSalida() {
     } else {
       sacarCentinela();
     }
+  });
+
+  // Un formulario guardó y pasa a otra pantalla: primero se saca la centinela, y se navega cuando ese "atrás" ya llegó.
+  usePonerSalida((ir) => {
+    sacarCentinela();
+    if (ignorarPop.current) window.addEventListener("popstate", ir, { once: true });
+    else ir();
   });
 
   // Si la pantalla cambió igual (por ejemplo, atrás dos veces seguidas), la pregunta ya no corresponde.

@@ -1,9 +1,10 @@
 // Pantalla de valores de referencia (RF-37, RN-29): los ve cualquiera; los cambia el dueño y rigen desde hoy.
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
-import { HOY } from "./preparar";
+import { HOY, servidor } from "./preparar";
 
 // Estado inicial: siembra 45, mosquito 12, fertilización 15,5, pago por hora 4,5, 8 horas por día; el resto sin cargar.
 
@@ -89,6 +90,66 @@ describe("cambiar valores", () => {
     });
     expect(r.status).toBe(403);
     await waitFor(() => expect(estadoSimulada().valores["servicio:siembra"].valor).toBe("45.0000"));
+  });
+});
+
+describe("tanque y caldo de cada equipo (mejoras de diciembre, punto B)", () => {
+  const campo = (etiqueta: string) => screen.getByLabelText(etiqueta);
+
+  it("el dueño los carga para las órdenes del plaguero, sin tocar los precios", async () => {
+    const { usuario } = abrir("dueno", "/valores");
+    expect(await screen.findByLabelText("Tanque del mosquito")).toHaveValue("");
+    expect(campo("Tanque del mosquito")).toHaveAttribute("placeholder", "Ej.: 3000");
+    expect(campo("Caldo del dron contratado")).toHaveAttribute("placeholder", "Ej.: 10");
+    await usuario.type(campo("Tanque del mosquito"), "3000");
+    await usuario.type(campo("Caldo del mosquito"), "92,5");
+    await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(await screen.findByText("Listo: los valores nuevos rigen desde hoy.")).toBeInTheDocument();
+    expect(estadoSimulada().equipos).toEqual({ mosquito: { tanque: "3000", caldo: "92.5" } });
+    expect(estadoSimulada().valores["servicio:siembra"].vigente_desde).not.toBe(HOY);
+    expect(await screen.findByLabelText("Caldo del mosquito")).toHaveValue("92,5");
+  });
+
+  it("cambiar uno solo manda los dos; el que falta se pide", async () => {
+    estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" };
+    const { usuario } = abrir("dueno", "/valores");
+    await waitFor(() => expect(campo("Tanque del mosquito")).toHaveValue("3000"));
+    await usuario.clear(campo("Caldo del mosquito"));
+    await usuario.type(campo("Caldo del mosquito"), "80");
+    await usuario.type(campo("Tanque del dron contratado"), "40");
+    await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(campo("Caldo del dron contratado")).toHaveAccessibleDescription(/Escribí el caldo, por ejemplo 10\./);
+    expect(estadoSimulada().equipos.mosquito).toEqual({ tanque: "3000", caldo: "100" });
+    await usuario.type(campo("Caldo del dron contratado"), "10");
+    await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(await screen.findByText("Listo: los valores nuevos rigen desde hoy.")).toBeInTheDocument();
+    expect(estadoSimulada().equipos).toEqual({ mosquito: { tanque: "3000", caldo: "80" }, dron: { tanque: "40", caldo: "10" } });
+  });
+
+  it("un valor que no sirve queda marcado y no se guarda nada (todo o nada)", async () => {
+    const { usuario } = abrir("dueno", "/valores");
+    await usuario.type(await screen.findByLabelText("Tanque del mosquito"), "0");
+    await usuario.type(campo("Caldo del mosquito"), "100");
+    await usuario.type(campo("Pulverización con dron"), "20");
+    await usuario.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(await screen.findByText("El tanque tiene que ser más que cero.")).toBeInTheDocument();
+    expect(campo("Tanque del mosquito")).toBeInvalid();
+    expect(estadoSimulada().valores["servicio:pulverizacion_dron"]).toBeUndefined();
+  });
+
+  it("el encargado los ve y no los cambia", async () => {
+    estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" };
+    abrir("encargado", "/valores");
+    const hoja = within(await screen.findByRole("region", { name: "Tanque y caldo" }));
+    expect(hoja.getByText("3.000")).toBeInTheDocument();
+    expect(hoja.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("con lo guardado en el celular de antes, sin los equipos, la pantalla abre igual", async () => {
+    servidor.use(http.get("*/api/valores-referencia", () => HttpResponse.json({ servicios: [] })));
+    abrir("dueno", "/valores");
+    expect(await screen.findByRole("button", { name: "Guardar cambios" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Tanque y caldo" })).not.toBeInTheDocument();
   });
 });
 
