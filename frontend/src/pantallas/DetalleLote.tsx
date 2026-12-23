@@ -14,7 +14,7 @@ import { surcoDe } from "../ui/surco";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
-import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia } from "./Historial";
+import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia, ItemSilobolsa, silobolsaAnulada } from "./Historial";
 import { estadoDelLote } from "./Lotes";
 
 // Detalle de un lote (RF-44, F4): sus datos, el lugar del gasto (solo para quien ve costos, RB-18) y lo que se hizo,
@@ -87,6 +87,7 @@ export function DetalleLote() {
                   switch (c.tipo) {
                     case "labor": return <ItemLabor key={`l-${c.labor.id}`} labor={c.labor} />;
                     case "lluvia": return <ItemLluvia key={`ll-${c.lluvia.id}`} lluvia={c.lluvia} alAnular={() => alAnular(`Listo: anulaste los ${formatearMm(c.lluvia.mm)} mm del ${fechaCorta(c.lluvia.fecha)}.`)} />;
+                    case "silobolsa": return <ItemSilobolsa key={`s-${c.silobolsa.id}`} silobolsa={c.silobolsa} alAnular={() => alAnular(silobolsaAnulada(c.silobolsa))} />;
                     case "desmonte": return <ItemDesmonte key={`d-${c.desmonte.id}`} desmonte={c.desmonte} alAnular={() => alAnular(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
                   }
                 })}

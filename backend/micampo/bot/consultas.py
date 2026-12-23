@@ -39,15 +39,16 @@ PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este
             "este_anio", "anio")
 # Las consultas que pueden quedar esperando que se elija de una lista (consulta_lote.Elegir): un lote o un producto.
 CON_ELECCION = ("historial", "gasto", "quien_cargo", "stock")
-CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "lotes", "productos", "quien_cargo",
-             "no_disponible")
+CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "lotes", "productos", "silobolsas",
+             "quien_cargo", "no_disponible")
 MAX_CARGAS_GASOIL = 5
 MAX_DIAS_DETALLE = 7
 MAX_REPUESTOS = 10
 
 NO_DISPONIBLE = ("Por ahora te puedo decir cuánto llovió, cuánto gasoil tenés a favor o se cargó, cuánto stock tenés de "
-                 "un producto o de los repuestos de una máquina, la lista de tus lotes o de tus productos, qué se hizo "
-                 "en un lote o un campo, quién cargó algo y cuánto se lleva gastado en un lote, una campaña o el "
+                 "un producto o de los repuestos de una máquina, la lista de tus lotes, de tus productos o de tus "
+                 "silobolsas, qué se hizo en un lote o un campo, quién cargó algo y cuánto se lleva gastado en un "
+                 "lote, una campaña o el "
                  "establecimiento. Lo demás fijate en el panel.")
 NO_ENTENDI_PERIODO = "No entendí de qué período. Probá, por ejemplo: «¿cuánto llovió este mes?»."
 FALTA_LOTE = consulta_lote.FALTA_LOTE
@@ -306,6 +307,8 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
         return consulta_listas.lotes(conn, eleccion)
     if eleccion.get("consulta") == "productos":
         return consulta_listas.productos(conn, eleccion)
+    if eleccion.get("consulta") == "silobolsas":
+        return consulta_listas.silobolsas(conn, eleccion)
     if eleccion.get("consulta") == "quien_cargo":
         periodo = None
         if eleccion.get("periodo") is not None:

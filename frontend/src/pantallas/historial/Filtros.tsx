@@ -16,6 +16,7 @@ const TIPOS: { tipo: TipoCargaHistorial; texto: string }[] = [
   { tipo: "lluvia", texto: "Lluvia" },
   { tipo: "gasoil", texto: "Gasoil" },
   { tipo: "compra", texto: "Compra" },
+  { tipo: "silobolsa", texto: "Silobolsa" },
 ];
 const CLAVES = ["tipo", "lote", "persona", "desde", "hasta", "anuladas", "ver"] as const;
 

@@ -11,6 +11,7 @@ const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono
   { a: "/productos", titulo: "Productos y stock", detalle: "Cuánto queda y precio de referencia", icono: "producto" },
   { a: "/compras", titulo: "Compras", detalle: "Insumos y gasoil que compraste", icono: "compra" },
   { a: "/gasoil", titulo: "Gasoil", detalle: "Cuánto tenés y el historial", icono: "gasoil" },
+  { a: "/silobolsas", titulo: "Silobolsas", detalle: "Qué grano hay en cada una y dónde está", icono: "silobolsa" },
   { a: "/valores", titulo: "Valores de referencia", detalle: "Precios de los servicios por ha", icono: "precio" },
   { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "dolar", soloConCostos: true },
   { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },

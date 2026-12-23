@@ -27,9 +27,10 @@ de WhatsApp de un productor o de su encargado (escrito o transcripto de un audio
 Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
-    un lote, gasoil que compró o que le trajeron, una cosecha, un envío de grano, una venta de grano), o avisa que
+    un lote, gasoil que compró o que le trajeron, una silobolsa, una cosecha, un envío de grano, una venta de grano), o avisa que
     quiere cargar algo, aunque todavía no dé los datos ("quiero cargar una siembra").
-  - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, la
+  - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, las
+    silobolsas y el grano guardado, la
     lista de sus lotes o productos, quién cargó algo). También lo que sigue a una consulta reciente de la charla
     ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
@@ -43,7 +44,8 @@ Devolvé:
   que agrega datos a la misma carga (las hectáreas, la dosis, el precio) va en el mismo fragmento, no en otra
   carga. Dos lluvias de distinto día son dos cargas. Lo que llovió el mismo día en
   varios lugares ("en la casa llovió 15, en Rivas 20 y en la estancia 40") es una sola, con todos los lugares en el fragmento.
-  Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
+  Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir (la
+  única excepción es la silobolsa que se llenó con una cosecha del mismo mensaje: ver silobolsa).
   Lo que confirma o da una instrucción sobre una carga de la que ya se habló no es una carga: en "sí, cargalo y
   agregá la cosecha de girasol" hay una sola, la cosecha.
   Si no es "carga", la lista va vacía.
@@ -65,6 +67,15 @@ Tipos de carga:
   litros de gasoil"). No es una compra de productos. Si los mismos litros se compraron y ya los trajeron ("compré 1000
   litros de gasoil y ya los trajeron"), es una sola carga. Si son litros distintos ("compré 5000 litros de gasoil y ya
   trajeron 2000"), son dos.
+- silobolsa: grano guardado en una silobolsa ("armamos una silobolsa en el lote 5 con 120 toneladas de girasol",
+  "llenamos otra bolsa de sorgo en la casa", "embolsamos 200 toneladas de soja"). Varias iguales ("dos silobolsas de 120
+  toneladas") son una sola carga; si dice algo distinto de cada una, es una carga por silobolsa. No es una cosecha, y si el
+  mensaje cuenta las dos cosas son dos cargas. En ese caso, al fragmento de la silobolsa se le suma, en una frase aparte, qué
+  grano es y de qué lote: "cosechamos el girasol del lote 5 y armamos una silobolsa en la casa con 120 toneladas" es una cosecha
+  ("cosechamos el girasol del lote 5") y una silobolsa ("armamos una silobolsa en la casa con 120 toneladas. El grano es girasol
+  del lote 5"). Si la bolsa quedó "ahí", "ahí mismo" o "en el lote", cambialo por el lote que se cosechó: "cosechamos soja
+  en el lote 5 y dejamos dos silobolsas ahí mismo" da "dejamos dos silobolsas en el lote 5. El grano es soja del lote 5". Sacar o vender grano de una silobolsa no es armarla: es envio o venta. Las bolsas de semilla o de
+  fertilizante que se compran son compra.
 - cosecha: la cosecha o trilla de un lote, aunque no diga los kilos ("cosechamos el girasol", "agregá la cosecha de
   girasol en 30 hectáreas"). Nunca es labor ni otra_carga. Si el mensaje cuenta otra carga y además da un dato de la
   cosecha (hectáreas, kilos), son dos cargas: "pasamos el rolo en 30 hectáreas después de la cosecha de girasol, que
@@ -139,8 +150,11 @@ Consultas disponibles:
 - productos: la lista de sus productos o insumos, con su stock ("mandame los productos que tenés", "¿qué
   herbicidas tengo?"). En producto, la categoría o el nombre por el que filtra ("herbicidas", "glifosato"); null si
   pide todos.
+- silobolsas: qué silobolsas tiene, dónde están o cuánto grano hay guardado en ellas ("¿qué silobolsas tengo?", "¿cuánta soja
+  tengo guardada?", "¿dónde está la silobolsa de sorgo?"). En cultivo, el grano si lo nombra. El grano guardado es silobolsas;
+  la semilla y los demás productos son stock.
 - quien_cargo: quién cargó algo ("¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia
-  de ayer?"). En tipo_carga: labor, lluvia, compra o gasoil; null si no se sabe. En
+  de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil o silobolsa; null si no se sabe. En
   tipo_labor, la labor como en historial; lote y campo como en historial; en producto, el producto si lo nombra;
   el período si lo dice ("de hoy", "de ayer").
 - no_disponible: cualquier otra consulta (compras, ventas, márgenes, el pronóstico).
@@ -152,7 +166,7 @@ Períodos (para lluvia, gasoil, historial, gasto y quien_cargo):
 - anio: un año nombrado ("en 2025"); poné el año en anio.
 Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null o se omiten (producto
 se usa en stock, repuestos, productos y quien_cargo; lote y campo, en historial, gasto, lotes y quien_cargo;
-pregunta, solo en historial; tipo_labor, en historial y quien_cargo; cultivo, en gasto y lotes; campana, comparar
+pregunta, solo en historial; tipo_labor, en historial y quien_cargo; cultivo, en gasto, lotes y silobolsas; campana, comparar
 y anio_comparar, solo en gasto; estado_ciclo, solo en lotes; tipo_carga, solo en quien_cargo; anio, en el período
 o en la campaña).""" + CONTEXTO
 
@@ -160,7 +174,7 @@ ESQUEMA_CONSULTA = {
     "type": "object",
     "properties": {
         "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "historial", "gasto",
-                                                   "lotes", "productos", "quien_cargo", "no_disponible"]},
+                                                   "lotes", "productos", "silobolsas", "quien_cargo", "no_disponible"]},
         "producto": {"type": ["string", "null"]},
         "lote": {"type": ["string", "null"]},
         "campo": {"type": ["string", "null"]},
@@ -353,6 +367,42 @@ cosas. Se compra una cantidad y la van trayendo de a poco, así que importa cuá
     _objeto({"movimiento": {"anyOf": [{"type": "string", "enum": ["compra", "entrega", "compra_entregada"]},
                                       {"type": "null"}]},
              "litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA, "proveedor": _TEXTO,
+             "fecha_dicha": _TEXTO}),
+)
+
+EXTRACTORES["silobolsa"] = (
+    """\
+Extraé los datos de una silobolsa que se armó (grano guardado en una bolsa), de un mensaje de WhatsApp en español
+rioplatense ("armamos la silobolsa 3 en el lote 5 con 120 toneladas de girasol").
+
+- nombre: cómo se llama o qué número tiene la bolsa, si se dice ("silobolsa 3", "la del fondo"). El número, en cifras. Un
+  número que es una cantidad de bolsas o de toneladas no es el nombre.
+- en_la_casa: true si la bolsa está en la casa o el casco, sin nombrar un lote.
+- lote: el lote donde está la bolsa, como lo nombra la persona, sin el campo ("lote 5", "el bajo"). Los números, en cifras.
+- campo: el campo de ese lote, si lo nombra ("de La Loma").
+- grano: el grano ("girasol", "soja"), sin la variedad.
+- variedad: la variedad o el híbrido, si se dice ("DK 72-10", "alto oleico").
+- cantidad y unidad: cuánto grano tiene, tal como se dijo, sin convertir: t (toneladas), kg (kilos) o qq (quintales). Si no
+  dice la unidad, unidad va en null.
+- cuantas: solo si son varias bolsas iguales ("dos silobolsas de 120 toneladas" es 2).
+- cantidad_es_total: true solo si son varias bolsas y la cantidad es la de todas juntas ("200 toneladas en dos
+  silobolsas"). Si es la de cada una, false.
+- humedad: el porcentaje de humedad del grano ("humedad 10 y medio" es 10.5).
+- lote_origen: el lote del que salió el grano, solo si se dice aparte del lugar donde está la bolsa ("en la casa, con girasol del
+  lote 5" es "lote 5"; "el grano es girasol del lote 5", también).
+- campo_origen: el campo de ese lote, si lo nombra.
+- sin_lote_origen: true si dice que el grano es de varios lotes o que no se sabe de cuál es. En ese caso, sin lote_origen.""" + _FECHA + """
+Los números van como número: "ciento veinte" es 120, "ciento veinte mil" es 120000, "12,5" es 12.5. Lo que no se dice va en
+null, y los que son sí o no, en false. No inventes datos ni completes con valores típicos.
+Si además te llega el borrador actual, el mensaje es una corrección de ese borrador: devolvé solo lo que la persona cambia, y
+todo lo demás como si no se hubiera dicho. "Está en la casa" cambia el lugar; "el grano es del lote 4", el lote_origen.""",
+    # Ninguno opcional: así el modelo contesta todos (los opcionales a veces los salteaba aunque se dijeran), y con 12
+    # opcionales en un mismo objeto la API rechaza el pedido ("Schema is too complex", 23/12/2026).
+    _objeto({"nombre": _TEXTO, "en_la_casa": {"type": "boolean"}, "lote": _TEXTO, "campo": _TEXTO, "grano": _TEXTO,
+             "variedad": _TEXTO, "cantidad": _NUMERO,
+             "unidad": {"anyOf": [{"type": "string", "enum": ["t", "kg", "qq"]}, {"type": "null"}]},
+             "cuantas": {"type": ["integer", "null"]}, "cantidad_es_total": {"type": "boolean"}, "humedad": _NUMERO,
+             "lote_origen": _TEXTO, "campo_origen": _TEXTO, "sin_lote_origen": {"type": "boolean"},
              "fecha_dicha": _TEXTO}),
 )
 

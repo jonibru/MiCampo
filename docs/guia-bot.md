@@ -31,6 +31,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 | Compra de productos | "Compré 200 litros de glifosato 66 a 4,5 dólares el litro en la cooperativa" | cantidad y unidad, producto si hay varios parecidos |
 | Gasoil comprado | "Compré 5000 litros de gasoil en la cooperativa" | litros; el precio y el proveedor son opcionales y no se preguntan |
 | Gasoil que trajeron | "Hoy trajeron 2000 litros de gasoil", "retiré", "llegó", "descargaron" | litros |
+| Silobolsa | "Armamos una silobolsa en el lote 5 con 120 toneladas de girasol, humedad 10,5" | dónde está (un lote o la casa), qué grano, cuántas toneladas |
 
 **Labores que entiende:** siembra (con cultivo y semilla), resiembra, pulverización (mosquito, selectiva, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco (es el desencontrado, el único que hay), rastra de cadena, rolo picador, rolo desterronador ("el rolo" a secas es el picador), carpida a mano y "otra" (con descripción).
 
@@ -73,6 +74,19 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - **Precio del gasoil:** es una nota, no suma a ningún costo, porque el precio de cada labor ya lo incluye (21/12/2026). Va con la compra, por litro o el total; si no se dice, se carga sin precio. Con precio, la confirmación aclara "El precio queda como nota: no suma a los costos." Al corregir, "sacale el precio" lo borra.
 - El encargado sin permiso de costos no ve precios.
 
+## Silobolsas
+
+Desde el 23/12. Cada silobolsa se carga y se sigue por separado: grano, toneladas y dónde está.
+
+- **Nombre:** el que se diga ("la silobolsa 3", "la del fondo"). Si no se dice, el bot pone el número que sigue y lo muestra. No puede haber dos con el mismo nombre: si ya está, pregunta cómo se llama esta ("cualquiera" pone el que sigue).
+- **Dónde está:** un lote o la casa. "En la casa" es la casa aunque haya un campo que se llame así; "el lote molino de la casa" es ese lote.
+- **Cantidad:** en toneladas; también entiende kilos y quintales. Más de 500 toneladas en una sola bolsa casi seguro son kilos: pregunta "¿Son 120.000 kilos (120 t)?".
+- **Opcionales, no se preguntan:** variedad, humedad y el lote del que salió el grano. Si la bolsa está en un lote, propone ese mismo y lo muestra ("Grano del lote: Lote 5"); "es de varios lotes" lo deja sin anotar. En la casa va sin ese dato, salvo que se diga ("en la casa, con girasol del lote 5").
+- **Varias iguales:** "dos silobolsas de 120 toneladas" las muestra numeradas y se confirman juntas. "200 toneladas en dos silobolsas" pone 100 en cada una.
+- "Cosechamos el lote 5 y armamos una silobolsa": carga la silobolsa y avisa que la cosecha todavía no se puede cargar.
+- Se corrige y se deshace como cualquier carga; al anularla se anulan también sus kilos y el nombre queda libre.
+- Todavía no: sacar kilos, entregar, vender ni ponerle precio.
+
 ## Puntos de lluvia
 
 - Los lugares donde se mide (casa, Rivas, estancia). Varios en un mensaje se confirman en un solo bloque, con el **promedio** y un renglón por punto; se puede corregir o sacar uno ("la 2 fueron 25", "la 3 no").
@@ -101,10 +115,11 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
   - Lote ambiguo, inexistente o "este lote": igual que en el historial, lista los lotes numerados para elegir.
 - **Lista de lotes:** "pasame los lotes con soja", "¿qué lotes están en preparación?", "¿qué lotes no tienen nada?", "los lotes de La Loma". Con su campo, estado y ha; hasta 25.
 - **Lista de productos:** "mandame los productos que tenés", "¿qué herbicidas tengo?". Con su stock, sin precios (la ven dueño y encargado); hasta 20, sin los repuestos.
+- **Silobolsas:** "¿qué silobolsas tengo?" (hasta 10, con el total), "¿cuánto girasol tengo guardado?". Toneladas y dónde está cada una, sin importes; la ven dueño y encargado. La semilla no entra: esa es stock.
 - **Quién cargó algo (RF-38):** "¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia de ayer?". Quién, desde dónde (bot o panel) y cuándo; sin período, los últimos 60 días. **Solo el dueño** (pedido del 15/12/2026): al encargado le responde que eso lo ve solo el dueño.
 - **Charla reciente:** el modelo recibe los campos con sus lotes, los cultivos, la fecha y los últimos mensajes de la misma persona (30 minutos, hasta 6), para entender lo que sigue a una pregunta ("¿y en el lote 5?", "el lote molino del campo Casa"). Los números siempre los calcula el sistema (RB-17).
 - **Respuestas durante una confirmación:** "sisi cargalo", "eh, sí, sí, Carlos" o "no no, dejalo" se entienden. Si llega otra carga, queda anotada para después de la que se está confirmando; si llega una consulta, se responde y se recuerda la pregunta pendiente.
-- **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y unos pocos emojis: uno del tema (🌱 siembra, 💦 pulverización, 🌿 fertilización, 🚜 otras labores, 🌧️, 🛒, ⛽), ✅ en lo cargado, ⚠️ en el aviso y como mucho dos más (🗓️ período, 💰 plata, 🚜 detalle por labor, 👉 lo que hay que contestar o dónde seguir). Los productos de una labor se muestran solo por hectárea, sin el total usado (21/12/2026). El texto que queda en la base es el liso.
+- **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y unos pocos emojis: uno del tema (🌱 siembra, 💦 pulverización, 🌿 fertilización, 🚜 otras labores, 🌧️, 🛒, ⛽, 🌾 silobolsas), ✅ en lo cargado, ⚠️ en el aviso y como mucho dos más (🗓️ período, 💰 plata, 🚜 detalle por labor, 👉 lo que hay que contestar o dónde seguir). Los productos de una labor se muestran solo por hectárea, sin el total usado (21/12/2026). El texto que queda en la base es el liso.
 - Cualquier otra consulta (compras, ventas, márgenes) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía

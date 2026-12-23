@@ -2,7 +2,8 @@
 RF-38, HU-19, RB-18, RB-25, RNF-16).
 
 Usa las mismas operaciones que el bot (micampo.operaciones.historial). Cada carga lleva el mismo cuerpo que su listado
-(GET /api/labores, /api/desmontes, /api/lluvias, /api/combustible y /api/compras), con los mismos permisos.
+(GET /api/labores, /api/desmontes, /api/lluvias, /api/combustible, /api/compras y /api/silobolsas), con los mismos
+permisos.
 """
 import base64
 from collections.abc import Callable
@@ -21,6 +22,7 @@ from micampo.panel.rutas_combustible import _carga as _gasoil
 from micampo.panel.rutas_compras import _compra
 from micampo.panel.rutas_desmontes import _desmonte
 from micampo.panel.rutas_labores import _labor, _lote
+from micampo.panel.rutas_silobolsas import _silobolsa
 
 DIAS_POR_DEFECTO = 365                           # el historial de un lote
 DIAS_HISTORIAL = 30                              # el del establecimiento, como los listados
@@ -46,6 +48,8 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date], lluvia
                     cuerpo = _labor(e.labor)
                 elif e.tipo == "desmonte":
                     cuerpo = _desmonte(e.desmonte) if costos else sin_importes(_desmonte(e.desmonte))
+                elif e.tipo == "silobolsa":
+                    cuerpo = _silobolsa(e.silobolsa)
                 else:
                     cuerpo = lluvia(e.lluvia)
                 cargas.append({"tipo": e.tipo, "fecha": e.fecha.isoformat(), e.tipo: cuerpo})
@@ -83,7 +87,8 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date], lluvia
             return {"desde": d.isoformat(), "hasta": h.isoformat(), "total": pagina.total, "cargas": cargas,
                     "siguiente": _cursor(pagina.siguiente) if pagina.siguiente else None}
 
-    cuerpos = {"labor": _labor, "lluvia": lluvia, "gasoil": _gasoil, "desmonte": _desmonte, "compra": _compra}
+    cuerpos = {"labor": _labor, "lluvia": lluvia, "gasoil": _gasoil, "desmonte": _desmonte, "compra": _compra,
+               "silobolsa": _silobolsa}
 
     @rutas.get("/historial/personas")
     def personas(request: Request):

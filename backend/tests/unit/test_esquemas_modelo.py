@@ -3,6 +3,10 @@
 La API rechaza con 400 un esquema con más de 16 parámetros con unión (tipo o null, anyOf) o más de 24 opcionales
 (los que no están en 'required'). Pasó con el de labores (22 uniones): el bot respondía "tuve un problema". Los
 tests con un modelo simulado no lo ven, por eso se cuentan acá.
+
+Además hay un límite sin número en la documentación ("Schema is too complex"): cada opcional de un mismo objeto casi
+duplica lo que la API tiene que armar. Medido el 23/12/2026 con el de silobolsas: con 10 en un objeto lo acepta, con 12
+lo rechaza.
 """
 from decimal import Decimal
 
@@ -14,6 +18,7 @@ from micampo.bot.modelo_claude import ModeloClaude, completar_omitidos
 
 MAX_UNIONES = 16
 MAX_OPCIONALES = 24
+MAX_OPCIONALES_POR_OBJETO = 10
 
 ESQUEMAS = {**{f"extractor {k}": e for k, (_, e) in prompts.EXTRACTORES.items()},
             **{f"corrección {k}": prompts.con_interpretacion(e) for k, (_, e) in prompts.EXTRACTORES.items()},
@@ -39,6 +44,25 @@ def contar(esquema) -> tuple[int, int]:
 
     recorrer(esquema)
     return uniones, opcionales
+
+
+def objetos(esquema):
+    """Cada objeto del esquema, también los de adentro."""
+    if isinstance(esquema, dict):
+        if esquema.get("type") == "object":
+            yield esquema
+        for v in esquema.values():
+            yield from objetos(v)
+    elif isinstance(esquema, list):
+        for v in esquema:
+            yield from objetos(v)
+
+
+@pytest.mark.parametrize("nombre", ESQUEMAS)
+def test_ningun_objeto_tiene_demasiados_opcionales_juntos(nombre):
+    for objeto in objetos(ESQUEMAS[nombre]):
+        opcionales = sorted(set(objeto["properties"]) - set(objeto["required"]))
+        assert len(opcionales) <= MAX_OPCIONALES_POR_OBJETO, f"{nombre}: {len(opcionales)} opcionales juntos: {opcionales}"
 
 
 @pytest.mark.parametrize("nombre", ESQUEMAS)

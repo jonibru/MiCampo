@@ -240,11 +240,57 @@ export interface Lote {
   ciclo: CicloResumen | null;
 }
 
+/** El lote de una silobolsa, con su campo. */
+export interface LoteDeSilobolsa {
+  id: string;
+  nombre: string;
+  campo: string;
+}
+
+/** Una silobolsa (RN-33): cada una por separado. Sin importes. Contrato: docs/api-panel.md, "Silobolsas". */
+export interface Silobolsa {
+  id: string;
+  nombre: string;
+  fecha: string;
+  /** Dónde está; null es la casa. */
+  lote: LoteDeSilobolsa | null;
+  cultivo: { id: string; nombre: string };
+  toneladas: string;
+  variedad: string | null;
+  humedad: string | null;
+  /** De qué lote salió el grano, si se sabe y es uno solo (D9). */
+  lote_origen: LoteDeSilobolsa | null;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaSilobolsas {
+  /** El primer "Silobolsa N" que no usa ninguna vigente. */
+  nombre_sugerido: string;
+  totales: { cultivo: { id: string; nombre: string }; toneladas: string; silobolsas: number }[];
+  silobolsas: Silobolsa[];
+}
+
+/** Lo que se manda al cargarla: `lote_id` en null es la casa. */
+export interface DatosSilobolsa {
+  fecha: string;
+  nombre: string;
+  lote_id: string | null;
+  cultivo_id: string;
+  toneladas: string;
+  variedad: string | null;
+  humedad: string | null;
+  lote_origen_id: string | null;
+}
+
 /** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */
 export type CargaDeLote =
   | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }
   | { tipo: "labor"; fecha: string; labor: Labor }
-  | { tipo: "desmonte"; fecha: string; desmonte: Desmonte };
+  | { tipo: "desmonte"; fecha: string; desmonte: Desmonte }
+  | { tipo: "silobolsa"; fecha: string; silobolsa: Silobolsa };
 
 /** Desde dónde se hizo: el administrador es el equipo, cuando corrige un dato (RF-42). */
 export type OrigenAnulacion = Origen | "administrador";
@@ -257,7 +303,7 @@ export interface AnulacionCarga {
   motivo: string | null;
 }
 
-export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra";
+export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "silobolsa";
 
 /** Una carga del historial: el mismo cuerpo que en su listado y, si está anulada, los datos de la anulación. */
 export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
@@ -266,6 +312,7 @@ export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
   | { tipo: "gasoil"; gasoil: Combustible }
   | { tipo: "desmonte"; desmonte: Desmonte }
   | { tipo: "compra"; compra: Compra }
+  | { tipo: "silobolsa"; silobolsa: Silobolsa }
 );
 
 /** Los filtros del historial, como van a la API: lo que no está no filtra. */

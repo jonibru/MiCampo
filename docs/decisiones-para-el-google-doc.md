@@ -418,3 +418,38 @@ Modelo de datos:
 
 | 23 Dic 2026 | El gasoil se carga como comprado o como traído, y se ve cuánto queda a favor (RF-45). El panel lo muestra con un camión; la compra se carga junto con la de insumos | Se compra una cantidad grande y la van trayendo de a poco: hacía falta saber cuánto falta que traigan |
 |---|---|---|
+
+---
+
+## 23/12 · Silobolsas (RN-33, RF-31, RF-38, RF-43)
+
+**Antes:** el stock de granos tenía un solo bolsón por grano, sin importar lote ni variedad, y todo lo de granos era del piloto 2.
+
+**Nuevo:** cada silobolsa se carga y se sigue por separado, en el panel y por el bot. Ya se puede cargar, ver, consultar y anular. Sacar kilos, entregas, precios y plata en granos van después.
+
+- Datos: nombre, fecha, grano, toneladas y dónde está (un lote o la casa). Opcionales: variedad, humedad y el lote del que salió el grano.
+- El nombre no se repite entre las vigentes. Si no se dice, el sistema propone "Silobolsa N" con el primer número libre.
+- Lote de origen: si la bolsa está en un lote, se propone ese. Si el grano es de varios lotes, queda sin anotar.
+- Más de 500 toneladas en una sola bolsa se rechaza: el bot pregunta si eran kilos.
+- La cargan el dueño y el encargado. El encargado anula solo las suyas.
+- No tiene costo ni precio todavía, así que no cambia ningún gasto ni margen.
+
+RN-33, primera oración:
+
+> El stock de granos está en silobolsas (cada una con su grano, sus kilos y su lugar: un lote o la casa) o en un acopio, sin vender o vendido.
+
+RF-31 suma:
+
+> Ver las silobolsas con el total por grano (desde el 23/12/2026).
+
+RF-38: el historial suma las silobolsas. RF-43: "+ Cargar" suma silobolsa, y Más suma Silobolsas.
+
+Modelo de datos:
+
+> `silobolsa`: nombre, fecha, cultivo, variedad, humedad, lote (nulo: la casa), lote de origen (opcional). Los kilos no están en la tabla: van en `movimiento_grano`, que suma `silobolsa_id` y el tipo "silobolsa" (entra al bolsón).
+
+#### Registro de decisiones, filas nuevas
+
+| 23 Dic 2026 | Cada silobolsa se sigue por separado, en lugar de un solo bolsón por grano (RN-33) | Es como se manejan en el campo: hay que saber qué hay en cada una y dónde está |
+|---|---|---|
+| 23 Dic 2026 | La silobolsa guarda el lote de origen, opcional (RN-33) | Hace falta para calcular después el costo por kilo de lo guardado |

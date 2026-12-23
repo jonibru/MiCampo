@@ -1,5 +1,5 @@
-"""Historial de lotes: las cargas de uno o varios lotes (labores y desmontes) y las lluvias del establecimiento, sin
-anuladas, de la más nueva a la más vieja por la fecha de la carga (RB-25). La usan el bot y el panel
+"""Historial de lotes: las cargas de uno o varios lotes (labores, desmontes y silobolsas) y las lluvias del
+establecimiento, sin anuladas, de la más nueva a la más vieja por la fecha de la carga (RB-25). La usan el bot y el panel
 (GET /api/lotes/{id}/historial).
 
 Decisión del 15/12/2026: el historial del bot son las cargas de un lote o de un período; el "quién cargó qué"
@@ -25,22 +25,24 @@ from micampo.operaciones.comun import es_dueno, ve_costos
 from micampo.operaciones.desmontes import DesmonteCargado, desmontes_por_id, listar_desmontes
 from micampo.operaciones.labores import Labor, labores_por_id, listar_labores
 from micampo.operaciones.lluvias import LluviaCargada, listar_lluvias, lluvias_por_id
+from micampo.operaciones.silobolsas import SilobolsaCargada, listar_silobolsas, silobolsas_por_id
 
-TIPOS = ("labor", "lluvia", "compra", "gasoil", "desmonte")
+TIPOS = ("labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa")
 ADMINISTRADOR = "administrador"                  # el filtro por persona, para lo que cargó el administrador (RF-42)
 SOLO_DUENO = "Quién cargó cada cosa lo ve solo el dueño."
 
-_ORDEN_TIPO = {"lluvia": 0, "labor": 1, "desmonte": 2}     # el mismo día: la lluvia, la labor, el desmonte
+_ORDEN_TIPO = {"lluvia": 0, "labor": 1, "desmonte": 2, "silobolsa": 3}      # el orden de las de un mismo día
 
 
 @dataclass(frozen=True)
 class Entrada:
-    tipo: str                                    # 'labor', 'desmonte' o 'lluvia'
+    tipo: str                                    # 'labor', 'desmonte', 'lluvia' o 'silobolsa'
     id: UUID
     fecha: date
     labor: Labor | None = None
     desmonte: DesmonteCargado | None = None
     lluvia: LluviaCargada | None = None
+    silobolsa: SilobolsaCargada | None = None    # las que están en el lote, no las que salieron de él
 
 
 def tipos_de_labor(conn: psycopg.Connection, tipo_labor: str) -> set[str]:
@@ -69,16 +71,19 @@ def historial(conn: psycopg.Connection, lote_ids: list[UUID], desde: date, hasta
         entradas += [Entrada("desmonte", d.id, d.fecha, desmonte=d) for d in listar_desmontes(conn, desde, hasta)
                      if d.lote_id in visibles]
         entradas += [Entrada("lluvia", x.id, x.fecha, lluvia=x) for x in listar_lluvias(conn, desde, hasta)]
+        entradas += [Entrada("silobolsa", s.id, s.fecha, silobolsa=s) for s in listar_silobolsas(conn)
+                     if s.lote_id in visibles and desde <= s.fecha <= hasta]
     # Estable: dentro de cada tipo queda el orden de su listado (la carga más nueva primero).
     return sorted(entradas, key=lambda e: (-e.fecha.toordinal(), _ORDEN_TIPO[e.tipo]))
 
 
 # Historial del panel, con filtros (RF-38, HU-19) ----------------------------------------------------------------
 
-_TABLA = {"labor": "labor", "lluvia": "lluvia", "compra": "compra", "gasoil": "combustible", "desmonte": "desmonte"}
+_TABLA = {"labor": "labor", "lluvia": "lluvia", "compra": "compra", "gasoil": "combustible", "desmonte": "desmonte",
+          "silobolsa": "silobolsa"}
 _POR_ID = {"labor": labores_por_id, "lluvia": lluvias_por_id, "compra": compras_por_id,
-           "gasoil": combustible_por_id, "desmonte": desmontes_por_id}
-_DEL_LOTE = ("labor", "desmonte")
+           "gasoil": combustible_por_id, "desmonte": desmontes_por_id, "silobolsa": silobolsas_por_id}
+_DEL_LOTE = ("labor", "desmonte", "silobolsa")
 _ANULADAS = {"sin": "x.anulada_en is null", "con": "true", "solo": "x.anulada_en is not null"}
 
 
@@ -105,7 +110,7 @@ class Posicion:
 class CargaHistorial:
     tipo: str                                    # uno de TIPOS
     posicion: Posicion
-    carga: Labor | LluviaCargada | CompraCargada | CombustibleCargado | DesmonteCargado
+    carga: Labor | LluviaCargada | CompraCargada | CombustibleCargado | DesmonteCargado | SilobolsaCargada
     anulacion: Anulacion | None                  # None si está vigente
 
 
@@ -123,8 +128,8 @@ def buscar_cargas(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: s
     la más vieja: por la fecha de la carga (RB-25) y, el mismo día, por cuándo se cargó.
 
     - `persona`: quien la cargó, o ADMINISTRADOR. Solo el dueño (RF-38).
-    - `lote_id`: sus labores y desmontes, y las lluvias, que son del establecimiento (RF-35); el gasoil y las compras
-      no entran (decisión del 18/12/2026).
+    - `lote_id`: sus labores y desmontes, las silobolsas que están ahí, y las lluvias, que son del establecimiento
+      (RF-35); el gasoil y las compras no entran (decisión del 18/12/2026).
     - `anuladas`: 'sin', 'con' o 'solo'. Solo el dueño las ve.
     - `costo_incompleto`: solo las labores a las que les falta algún costo. Solo quien ve costos (RB-18).
 

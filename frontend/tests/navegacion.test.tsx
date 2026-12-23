@@ -127,12 +127,12 @@ describe("Cargar", () => {
     }
   });
 
-  it("ofrece Labor, Lluvia, Gasoil que trajeron y Compra (sin desmonte por ahora, 21/12/2026); Labor llega con el formulario abierto", async () => {
+  it("ofrece Labor, Lluvia, Gasoil que trajeron, Compra y Silobolsa (sin desmonte por ahora, 21/12/2026); Labor llega con el formulario abierto", async () => {
     const { usuario } = abrir("dueno", "/inicio");
     await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
     const menu = within(screen.getByRole("dialog", { name: "¿Qué querés cargar?" }));
     expect(menu.getAllByRole("button").map((b) => b.querySelector(".menu__titulo")?.textContent ?? b.textContent))
-      .toEqual(["Labor", "Lluvia", "Gasoil que trajeron", "Compra", "Cancelar"]);
+      .toEqual(["Labor", "Lluvia", "Gasoil que trajeron", "Compra", "Silobolsa", "Cancelar"]);
     await usuario.click(menu.getByRole("button", { name: /^Labor/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByRole("form", { name: "Cargar labor" })).toBeInTheDocument();
@@ -146,9 +146,9 @@ describe("Cargar", () => {
     expect(screen.getByLabelText("Milímetros")).toBeInTheDocument();
   });
 
-  it("Gasoil y Compra llevan a su formulario, y Volver regresa de donde se vino", async () => {
+  it("Gasoil, Compra y Silobolsa llevan a su formulario, y Volver regresa de donde se vino", async () => {
     const { usuario } = abrir("encargado", "/inicio");
-    for (const [opcion, formulario] of [["Gasoil que trajeron", "Gasoil que trajeron"], ["Compra", "Cargar compra"]]) {
+    for (const [opcion, formulario] of [["Gasoil que trajeron", "Gasoil que trajeron"], ["Compra", "Cargar compra"], ["Silobolsa", "Cargar silobolsa"]]) {
       await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
       await usuario.click(screen.getByRole("button", { name: new RegExp(`^${opcion}`) }));
       const encabezado = (await screen.findByRole("heading", { name: formulario })).closest("header")!;
@@ -177,8 +177,8 @@ describe("Más", () => {
     expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion"));
     expect(opciones.map((l) => l.querySelector(".menu__titulo")?.textContent))
-      .toEqual(["Productos y stock", "Compras", "Gasoil", "Valores de referencia", "Gastos", "Campos y lotes", "Zonas de lluvia"]);
-    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras", "Compras"], ["Gasoil", "Gasoil"], ["Valores de referencia", "Valores de referencia"], ["Gastos", "Gastos"], ["Campos y lotes", "Campos y lotes"], ["Zonas de lluvia", "Zonas de lluvia"]]) {
+      .toEqual(["Productos y stock", "Compras", "Gasoil", "Silobolsas", "Valores de referencia", "Gastos", "Campos y lotes", "Zonas de lluvia"]);
+    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras", "Compras"], ["Gasoil", "Gasoil"], ["Silobolsas", "Silobolsas"], ["Valores de referencia", "Valores de referencia"], ["Gastos", "Gastos"], ["Campos y lotes", "Campos y lotes"], ["Zonas de lluvia", "Zonas de lluvia"]]) {
       await usuario.click(await screen.findByRole("link", { name: new RegExp(`^${opcion}`) }));
       expect(await screen.findByRole("heading", { name: titulo })).toBeInTheDocument();
       await usuario.click(screen.getByRole("link", { name: "Más", current: false }));
