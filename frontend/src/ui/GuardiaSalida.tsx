@@ -55,9 +55,9 @@ export function GuardiaSalida() {
     setPendiente(null);
   }, [pathname]);
 
-  useEffect(() => {
+  const oyentes = {
     // Enlaces internos: si hay algo sin guardar y el enlace lleva a otra pantalla, se pregunta primero.
-    const alTocar = (e: MouseEvent) => {
+    click(e: MouseEvent) {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const enlace = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!enlace || enlace.target || enlace.closest("[role=dialog]")) return;
@@ -70,9 +70,9 @@ export function GuardiaSalida() {
       e.preventDefault();
       e.stopPropagation();
       setPendiente({ perdida, a: destino });
-    };
+    },
     // Botón atrás: sacó la centinela (misma dirección); si sigue habiendo algo sin guardar, se pregunta.
-    const alVolver = () => {
+    popstate() {
       if (ignorarPop.current) {
         ignorarPop.current = false;
         return;
@@ -81,11 +81,20 @@ export function GuardiaSalida() {
       centinela.current = false;
       const perdida = sinGuardar();
       if (perdida) setPendiente({ perdida, a: null });
-    };
+    },
     // Recargar o cerrar la pestaña: el aviso del navegador.
-    const alIrse = (e: BeforeUnloadEvent) => {
+    beforeunload(e: BeforeUnloadEvent) {
       if (sinGuardar()) e.preventDefault();
-    };
+    },
+  };
+  // Se conectan una sola vez. El "atrás" le llega primero al router, que vuelve a dibujar esta pieza antes de que el
+  // navegador llame al oyente que sigue: si ahí se los diera de baja y de alta, ese "atrás" se perdería (23/12/2026).
+  const ultimos = useRef(oyentes);
+  ultimos.current = oyentes;
+  useEffect(() => {
+    const alTocar = (e: MouseEvent) => ultimos.current.click(e);
+    const alVolver = () => ultimos.current.popstate();
+    const alIrse = (e: BeforeUnloadEvent) => ultimos.current.beforeunload(e);
     document.addEventListener("click", alTocar, true);
     window.addEventListener("popstate", alVolver);
     window.addEventListener("beforeunload", alIrse);
@@ -94,7 +103,7 @@ export function GuardiaSalida() {
       window.removeEventListener("popstate", alVolver);
       window.removeEventListener("beforeunload", alIrse);
     };
-  }, [pathname, sinGuardar]);
+  }, []);
 
   if (!pendiente) return null;
   const nombre = NOMBRE_CARGA[pendiente.perdida];
