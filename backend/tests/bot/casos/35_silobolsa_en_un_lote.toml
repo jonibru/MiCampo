@@ -1,0 +1,16 @@
+nombre = "Una silobolsa en un lote, con su humedad"
+origen = "Pedido del 23/12/2026 (silobolsas, punto A)"
+causa = "alcance"
+
+[[turnos]]
+persona = "Hoy armamos la silobolsa 3 en el lote 2 de Sánchez con 120 toneladas de girasol, humedad 10 y medio"
+contiene = ["Silobolsa 3: 120 t de girasol en Lote 2", "3/12/2026", "Humedad: 10,5%", "Grano del lote: Lote 2"]
+no_contiene = ["cosecha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la silobolsa"]
+
+[resultado]
+cargadas = { silobolsa = 1 }
+productos_creados = []

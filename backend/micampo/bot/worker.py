@@ -33,7 +33,7 @@
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra", "datos": {...},
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
@@ -72,6 +72,7 @@ from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor, es_cosecha, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
+from micampo.bot.cargas.silobolsa import Silobolsa
 from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
 from micampo.bot.modelo import ModeloLenguaje, Transcriptor, Uso
@@ -83,7 +84,7 @@ from micampo.operaciones import ErrorValidacion, SinPermiso
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
-EN_VARIOS = ("labor", "lluvia")     # una carga dicha para varios lotes o puntos de lluvia, que se separa
+EN_VARIOS = ("labor", "lluvia", "silobolsa")     # una carga dicha para varios lotes, puntos de lluvia o bolsas, que se separa
 PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
@@ -116,7 +117,7 @@ _PREFIJO_ORIGINAL = re.compile(r"^\W*(?:en\s+)?(?:la|carga)\s+(?:carga\s+)?(?:n[
 _SACAR = {"no", "no va", "no la cargues", "no la quiero", "no se carga", "afuera", "sacala", "cancelala", "esa no",
           "borrala", "quitala", "no la cargues nada", "no esa no"}
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
-                               "compra": Compra()}
+                               "compra": Compra(), "silobolsa": Silobolsa()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
 
@@ -141,7 +142,8 @@ class Contexto:
 def _resumen(d: dict) -> str:
     """"Lluvia: 23 mm el miércoles 2/12/2026" de la carga a deshacer."""
     tipo = TIPOS[d["tipo"]]
-    return f"{tipo.titulo.capitalize()}: {tipo.resumen(d['datos'])}"
+    titulo, resumen = tipo.titulo.capitalize(), tipo.resumen(d["datos"])
+    return resumen if resumen.startswith(titulo) else f"{titulo}: {resumen}"     # sin repetir «Silobolsa: Silobolsa 3…»
 
 
 class Worker:
@@ -637,7 +639,7 @@ class Worker:
                          {"mensaje_id": str(m["id"]), "accion": "sin_cambios", "interpretacion": accion,
                           "extraido": extraido, "intentos": b["intentos"]}, inicio, conn=conn)
             salida = Salida()
-            resumen = f"{tipo.titulo.capitalize()}: {tipo.resumen(carga['datos'])}"
+            resumen = _resumen(carga)
             achicada = self._achicar_lista(b, m["texto"]) if b["espera"] == "dato" else None
             if achicada:
                 b["intentos"] = 0                                  # descartó opciones: es un avance
@@ -715,10 +717,11 @@ class Worker:
                               error="la carga ya no estaba pendiente")
                 salida.textos.append(textos.NADA_PENDIENTE)
             else:
-                revision = self._revisar(conn, carga, hoy)
+                revision = self._revisar(conn, b, b["actual"], hoy)
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
-                if revision.falta:
+                if revision.falta or revision.cambio:
                     # Algo dejó de valer entre la pregunta y el "Sí" (raro): se vuelve a preguntar.
+                    salida.textos += [revision.cambio] if revision.cambio else []
                     self._preguntar(conn, c, p["id"], b, salida)
                     self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
                 else:
@@ -771,8 +774,7 @@ class Worker:
         if "modificar" in b:
             return Salida([textos.MODIFICAR_VENCIDO])
         indices = self._pendientes(b) if b.get("grupo") else [b["actual"]]
-        resumen = "; ".join(f"{TIPOS[b['cargas'][i]['tipo']].titulo}: "
-                            f"{TIPOS[b['cargas'][i]['tipo']].resumen(b['cargas'][i]['datos'])}" for i in indices)
+        resumen = "; ".join((r := _resumen(b["cargas"][i]))[0].lower() + r[1:] for i in indices)
         return Salida([textos.VENCIDO.format(resumen=resumen)])
 
     # Deshacer (RB-10, HU-03) ---------------------------------------------------------------------------------------
@@ -873,7 +875,7 @@ class Worker:
         revisiones = {}
         for i in pendientes:
             carga = b["cargas"][i]
-            revision = self._revisar(conn, carga, hoy)
+            revision = self._revisar(conn, b, i, hoy)
             self._evento(c, mensaje_id, "validacion",
                          {"carga": i, "falta": revision.falta, "error": revision.error, "avisos": revision.avisos},
                          conn=conn)
@@ -933,10 +935,15 @@ class Worker:
             return None
         return OPCIONES_GRUPO if b.get("grupo") else OPCIONES_CONFIRMACION
 
-    def _revisar(self, conn, carga: dict, hoy) -> Revision:
+    def _revisar(self, conn, b: dict, i: int, hoy) -> Revision:
         """La revisión de reglas fijas de una carga. La que corrige una carga ya hecha se revisa como si la anterior ya
         estuviera anulada (si no, por ejemplo, el stock o las ha se contarían dos veces) y sin dejar nada hecho."""
+        carga = b["cargas"][i]
         tipo = TIPOS[carga["tipo"]]
+        if carga["tipo"] == "silobolsa":           # dos bolsas del mismo mensaje no pueden llevar el mismo nombre
+            carga["datos"]["otros_nombres"] = [otra["datos"]["nombre"] for k, otra in enumerate(b["cargas"])
+                                               if k != i and otra["tipo"] == "silobolsa" and otra["estado"] == "pendiente"
+                                               and otra["datos"].get("nombre")]
         anterior = carga.get("reemplaza")
         if not anterior:
             return tipo.revisar(conn, carga["datos"], hoy)
@@ -1158,17 +1165,18 @@ class Worker:
             else:
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si",
                                                                "cargas": pendientes}, conn=conn)
-                if any(self._revisar(conn, b["cargas"][i], hoy).falta for i in pendientes):
+                revisiones = [self._revisar(conn, b, i, hoy) for i in pendientes]
+                if any(r.falta or r.cambio for r in revisiones):
+                    salida.textos += [r.cambio for r in revisiones if r.cambio]
                     self._preguntar(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
                     self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
                 else:
                     lineas = []
                     for i in pendientes:
                         carga = b["cargas"][i]
-                        tipo = TIPOS[carga["tipo"]]
                         self._evento(c, p["id"], "confirmado", {"carga": i}, conn=conn)
                         self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
-                        lineas.append(f"- {tipo.titulo.capitalize()}: {tipo.resumen(carga['datos'])}.")
+                        lineas.append(f"- {_resumen(carga)}.")
                     salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))] + lineas))
                     self._siguiente(conn, c, p, b, salida)
                 self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})

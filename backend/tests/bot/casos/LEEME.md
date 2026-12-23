@@ -49,7 +49,7 @@ no_contiene = ["Todavía no puedo cargar"]      # y nada de esto
 persona = ["Te quedó otra pendiente", "Sí"]   # una lista: los mensajes llegan juntos, antes de que el bot conteste
 
 [resultado]
-cargadas = { labor = 1, compra = 1 }   # cargas hechas en el establecimiento al final (lluvia, labor, compra, combustible)
+cargadas = { labor = 1, compra = 1 }   # cargas hechas en el establecimiento al final (lluvia, labor, compra, combustible, silobolsa)
 productos_creados = ["Cipermetrina"]   # productos nuevos que tuvo que crear el bot (lista vacía: ninguno)
 ```
 

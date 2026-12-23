@@ -22,6 +22,7 @@ class Revision:
     avisos: list[str] = field(default_factory=list)
     detalle: list[str] = field(default_factory=list)   # lo calculado para la confirmación (ciclo, costo según rol)
     hecho: object | None = None       # cómo quedaría la carga según la base (para juntar varias en un solo bloque)
+    cambio: str | None = None         # qué cambió la revisión de lo que ya se había mostrado: el "Sí" no alcanza (RB-07)
 
 
 class TipoCarga(Protocol):

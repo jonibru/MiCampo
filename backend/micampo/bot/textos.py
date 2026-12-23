@@ -126,12 +126,14 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea»\n\n"
              "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares»\n\n"
              "⛽ *Gasoil*\n«trajeron 5000 litros de gasoil»\n\n"
+             "🌾 *Silobolsas*\n«armamos una silobolsa en el lote 5 con 120 toneladas de girasol»\n\n"
              "↩️ *Deshacer lo último*\nEscribime «deshacer» y anulo lo último que cargaste.\n\n"
              "*CONSULTAR INFORMACIÓN* 🔎\n\n"
              "🌧️ *Lluvias*\n«¿cuánto llovió este mes?»\n\n"
              "📦 *El stock y los repuestos*\n«¿cuánto glifosato me queda?», «¿qué repuestos hay para el John Deere?», "
              "«pasame los productos que tengo»\n\n"
              "⛽ *Gasoil*\n«¿cuánto gasoil se cargó este año?»\n\n"
+             "🌾 *Silobolsas*\n«¿qué silobolsas tengo?», «¿cuánto girasol tengo en silobolsas?»\n\n"
              "📋 *Qué se hizo en un lote o un campo*\n«¿qué se hizo en el lote 5 este mes?», «¿cuándo arrancó la "
              "siembra en el lote 3?», «¿cuándo se fumigó en La Loma?»\n\n"
              "🗺️ *Tus lotes*\n«pasame los lotes con soja», «¿qué lotes están en preparación?»\n\n"
@@ -159,7 +161,7 @@ def es_saludo(texto: str | None) -> bool:
         set(palabras) & {"hola", "holis", "holaa", "holaaa", "ola", "buenas", "buen", "buenos", "hello", "hey", "ey"})
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
-                "combustible": "gasoil",
+                "combustible": "gasoil", "silobolsa": "silobolsas",
                 "cosecha": "cosechas", "envio": "envíos", "venta": "ventas"}
 
 

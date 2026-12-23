@@ -45,7 +45,8 @@ DETALLE = os.environ.get("MICAMPO_EVAL_DETALLE") == "1"
 CAUSAS = {"transcripcion", "clasificador", "extractor", "esquema", "regla", "texto", "flujo", "alcance", "catalogo",
           "ninguna"}
 ESTADOS = {"pasa", "falla_conocida"}
-TABLAS = {"lluvia": "lluvia", "labor": "labor", "compra": "compra", "combustible": "combustible"}
+TABLAS = {"lluvia": "lluvia", "labor": "labor", "compra": "compra", "combustible": "combustible",
+          "silobolsa": "silobolsa"}
 CLAVES_CASO = {"nombre", "origen", "causa", "estado", "nota", "turnos", "resultado", "productos", "lotes"}
 CLAVES_TURNO = {"persona", "contiene", "no_contiene"}
 CLAVES_RESULTADO = {"cargadas", "productos_creados"}

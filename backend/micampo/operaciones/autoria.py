@@ -61,7 +61,7 @@ def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str
                 salida.append(Autoria("desmonte", d.id, d.fecha, "Desmonte", d.lote_id, d.lote_nombre,
                                       d.campo_nombre, d.creado_por_nombre, d.origen, d.creado_en))
     if "silobolsa" in tipos and not buscado:
-        salida += [Autoria("silobolsa", s.id, s.fecha, f"{con_rotulo(s.nombre)}, {(s.kg / 1000).normalize():f} t de {s.cultivo},",
+        salida += [Autoria("silobolsa", s.id, s.fecha, f"{con_rotulo(s.nombre)} ({(s.kg / 1000).normalize():f} t de {s.cultivo.lower()})",
                            s.lote_id, s.lote, s.campo, s.creado_por_nombre, s.origen, s.creado_en)
                    for s in listar_silobolsas(conn)
                    if desde <= s.fecha <= hasta and (lotes is None or s.lote_id in lotes)]

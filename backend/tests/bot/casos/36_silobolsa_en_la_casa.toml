@@ -1,0 +1,21 @@
+nombre = "En la casa no es el lote molino de la casa, y se pregunta lo que falta"
+origen = "Pedido del 23/12/2026 (silobolsas, punto A)"
+causa = "alcance"
+
+[[turnos]]
+persona = "Llenamos una silobolsa de sorgo en la casa"
+contiene = ["¿Cuántas toneladas tiene?"]
+no_contiene = ["¿Dónde"]
+
+[[turnos]]
+persona = "85 mil kilos"
+contiene = ["85 t de sorgo en la casa"]
+no_contiene = ["Grano del lote", "molino"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la silobolsa"]
+
+[resultado]
+cargadas = { silobolsa = 1 }
+productos_creados = []
