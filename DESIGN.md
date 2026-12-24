@@ -206,7 +206,7 @@ Primero el celular: se prueba a 360 px de ancho y también entra en 320. Una col
 
 - **Desde 48rem** aparece la barra de arriba con el logo.
 - **Desde 900px** la navegación pasa a la izquierda (13rem), el contenido se alinea a la izquierda y lo que va en una columna no pasa de 44rem.
-- **Desde 1100px** hay dos columnas donde hay con qué llenarlas (Inicio, Lotes, Campos, Productos, el lote, Historial, Lluvias, Cargar labor) y tres en Valores de referencia. El orden de lectura no cambia. El contenido no pasa de 72rem.
+- **Desde 1100px** hay dos columnas donde hay con qué llenarlas (Inicio, Lotes, Campos, Productos, el lote, Historial, Lluvias, Cargar labor, ¿Cuánto me deja?) y tres en Valores de referencia. El orden de lectura no cambia. El contenido no pasa de 72rem.
 
 Todo lo que se toca mide 52 px de alto o más. En el celular la navegación y "+ Cargar" quedan abajo, al alcance del pulgar. "+ Cargar" se achica a un "+" al bajar, y siempre en Historial y Lluvias, donde hay botones contra el borde derecho.
 
@@ -252,6 +252,10 @@ Lisas, del color del cultivo, con las hectáreas, el dibujo, el nombre y el porc
 ### Camión de gasoil (componente propio)
 
 Un camión cisterna de perfil, largo y casi todo tanque, solo en Gasoil. El tanque va amarillo hasta donde quedan litros a favor, comparado con lo que había en la última compra, y se vacía de derecha a izquierda; sin nada a favor queda blanco. Los litros van siempre escritos en grande, al lado o arriba. Debajo, cada carga lleva a la derecha lo que sumó o restó y lo que quedaba.
+
+### Tres rindes
+
+En «¿Cuánto me deja?», una columna por rinde (malo, normal y bueno): arriba el casillero, abajo lo que deja por ha en grande y lo que deja el lote. Cada renglón lleva su título centrado con la unidad, y los separa una línea de 1 px. Una pérdida lleva el signo menos y va en rojo.
 
 ### Chips
 

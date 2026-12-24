@@ -17,15 +17,18 @@ Propuesta del 23/12/2026, a partir del pedido de la familia y sus pantallas (`pa
 | D7 | Barra del panel | Historial se queda. Números se abre desde el lote y desde Más. | confirmada |
 | D8 | Precio de venta, flete y comisión | Por grano, para todo el establecimiento. Rinde, cosecha y alquiler, por lote. | confirmada |
 | D9 | Lote de origen de la silobolsa | Se guarda, opcional. Si la bolsa está en un lote, se propone ese. | confirmada |
+| D10 | Cómo se ve la calculadora | Los tres rindes en columnas (malo, normal y bueno), cada uno con lo que deja por ha y en el lote. Desde Más se abre una lista de lotes; desde un lote, la suya (24/12). | confirmada |
+| D11 | Quién guarda la calculadora | Solo el dueño. Un encargado que ve todo entra y prueba, sin guardar (24/12). | confirmada |
+| D12 | Kilos para pagar una labor | Al armar una orden del plaguero, y en la orden pendiente, se dice cuántos kg/ha hay que sacar para pagarla. Solo para quien ve todo (24/12). | confirmada |
 
 ## Orden
 
 | Sesión | Qué | Estado |
 |---|---|---|
 | A | Cargar silobolsa (panel y WhatsApp) | hecha (23/12) |
-| B | Orden de trabajo para el plaguero, con PDF | hecha en su rama (23/12), falta mergear |
+| B | Orden de trabajo para el plaguero, con PDF | hecha (23/12) |
 | 1 | Precio usado en cada labor | después |
-| 2 | Calculadora de margen | después |
+| 2 | Calculadora de margen | hecha en su rama (24/12), falta mergear |
 | 3 | Resto de granos: sacar kilos, entregas, precio fijado y plata en granos | después; necesita A y 2 |
 | 4 | Campaña que viene | después; necesita 2 y las tarifas |
 
@@ -145,6 +148,8 @@ Una por lote y campaña. Se elige el lote; el cultivo, la campaña y las ha sale
 - El panel calcula mientras se escribe y el bot calcula en el backend. Los dos se prueban con el mismo archivo de casos.
 
 **Base:** tabla `proyeccion` (una por ciclo, editable y auditada). El precio del grano usa `valor_referencia` (`precio_grano`, RF-33); flete y comisión por tonelada es un concepto nuevo, porque el que existe es por camión.
+
+**En la orden del plaguero (D12):** kilos por ha = costo de la labor por ha (productos más el valor de referencia del equipo) ÷ neto por kilo, para arriba. Con el campo alquilado en % se cuenta solo la parte propia. Si falta un precio, dice cuál.
 
 **Bot (RB-17):** "¿cuánto me deja Las 80?", "¿y si rinde 2.500?", "¿con cuánto empato?". Usa lo guardado; si no hay nada, dice dónde cargarlo.
 

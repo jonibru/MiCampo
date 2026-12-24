@@ -1072,7 +1072,8 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
   },
   "texto_whatsapp": "*Orden de pulverización*\nLa Loma, Las 80: 80 ha\n...",
   "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-24T10:00:00-03:00",
-  "puede_anular": true
+  "puede_anular": true,
+  "para_pagar": { "costo_ha": "22.5", "kg_ha": "92", "grano": "Soja", "falta": [] }
 }
 ```
 
@@ -1080,6 +1081,10 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
 - `estado`: `hecha` si tiene una labor vigente, que va en `labor` (`{ "id", "fecha" }`). Si esa labor se anula, la orden vuelve sola a `pendiente`.
 - `filas`: los productos en el orden en que se cargaron y, siempre al final, el agua. `llena` es `null` si no hay ninguna tachada llena, y `ultima` si no queda resto: esa columna no se muestra. Los productos en kilos no descuentan agua.
 - `texto_whatsapp`: lo que copia el botón, el mismo texto que manda el bot.
+- `para_pagar` (24/12/2026): cuántos kilos por ha hay que sacar para pagar esta labor, con los precios de hoy. Viene solo al abrir una orden, no en la lista ni en las respuestas de los `POST`. Es `null` si la persona no ve todo (RB-18), si la orden ya está hecha o si el lote no tiene cultivo.
+  - `costo_ha`: los productos por su dosis más el valor de referencia del equipo, en US$ por ha. `kg_ha`: ese costo dividido por lo que queda de cada kilo (precio menos flete y comisión, y sin la parte del dueño del campo si el alquiler es en %), en kilos enteros para arriba.
+  - `falta`: lo que hay que cargar para saberlo ("el precio de Glifosato 66%", "el valor de referencia del mosquito", "el precio de venta de soja"). Si falta algo, `kg_ha` es `null`. Con `falta` vacía y `kg_ha` en `null`, el flete se come el precio: no hay rinde que alcance.
+  - Mientras se arma la orden, el panel hace la misma cuenta (`pagoDeLabor`, en `src/util/margen.ts`).
 - 404 "La orden no existe o ya está anulada." (también si es de otro establecimiento, RNF-16).
 
 ### `GET /api/ordenes/{id}/pdf` · implementado
@@ -1113,6 +1118,58 @@ Errores: los de una labor, con sus campos, y "La orden ya está hecha." (422, `c
 ### `POST /api/ordenes/{id}/anular` · implementado
 
 `{ "motivo": "..." }` (opcional) → 204. Una orden no se edita: se anula y se hace otra (RN-09). 403 "Solo podés anular las órdenes que cargaste vos." · 422 si ya está hecha: primero se anula su labor.
+
+## ¿Cuánto me deja? (24/12/2026; mejoras de diciembre, punto 2; RB-18, RN-29) · la calculadora de margen de cada lote
+
+Una por lote y campaña: el cultivo, la campaña y las ha salen del ciclo en curso. Es un margen: la ve quien ve todo (`visibilidad` `todo`) y la guarda solo el dueño. Es una estimación: no cambia costos ni stock. Operación: `micampo/operaciones/proyecciones.py`; las cuentas, en `operaciones/margen.py`.
+
+El panel calcula mientras se escribe, con `src/util/margen.ts`. Las dos cuentas se prueban con el mismo archivo de casos: `backend/tests/unit/casos_margen.json`.
+
+### `GET /api/lotes/{id}/proyeccion` · implementado
+
+```json
+{
+  "lote": { "id": "uuid", "nombre": "Las 80", "campo": "La Loma" },
+  "ciclo": { "id": "uuid", "nombre": "Soja 2026/27" }, "cultivo": { "id": "uuid", "nombre": "Soja" },
+  "ha": "80", "gastado_ha": "84.65", "incompletas": 0, "precio": "300", "flete": "55",
+  "guardada": {
+    "malo": "1500", "normal": "2200", "bueno": "2800", "falta_gastar": "120", "gastos_a_mano": null,
+    "cosecha": "45", "campo": "alquilado_kg", "alquiler": "400"
+  },
+  "cargado_despues": null,
+  "resultado": {
+    "escenarios": [
+      { "nombre": "malo", "rinde": "1500", "por_ha": "19.85", "lote": "1588" },
+      { "nombre": "normal", "rinde": "2200", "por_ha": "191.35", "lote": "15308" },
+      { "nombre": "bueno", "rinde": "2800", "por_ha": "338.35", "lote": "27068" }
+    ],
+    "para_no_perder": "1419"
+  }
+}
+```
+
+- `null` si el lote todavía no tiene cultivo.
+- `gastado_ha`: US$ por ha de las labores cargadas. `incompletas`: cuántas tienen el costo incompleto; lo gastado puede ser mayor.
+- `precio`, y `flete` (con la comisión), en US$ por tonelada. Son del grano: valen para todos sus lotes. `null` si nunca se cargaron.
+- `guardada`: lo que puso el dueño; `null` si nunca guardó. Rindes en kg por ha; `falta_gastar`, `gastos_a_mano` y `cosecha` en US$ por ha. Uno de los dos gastos va siempre en `null`: `gastos_a_mano` reemplaza a lo ya gastado y a lo que falta. `campo`: `propio`, `alquilado_kg` (`alquiler` en kg por ha) o `alquilado_pct` (`alquiler` en %).
+- `cargado_despues`: US$ por ha cargados desde que se guardó. Pueden estar contados también en `falta_gastar`: el panel pide revisarlo.
+- `resultado`: `null` si no hay nada guardado. `para_no_perder`: el rinde que deja el margen en cero; `null` si no hay rinde que alcance.
+- 403 "No tenés permiso para ver los márgenes. Pedile al dueño que te los habilite." · 404 "El lote no existe.".
+
+### `GET /api/proyecciones` · implementado
+
+`{ "lotes": [...], "sin_cultivo": [{ "id", "nombre", "campo" }] }`: las de todos los lotes con cultivo, con la misma forma, por grano, campo y lote; aparte, los lotes que todavía no tienen.
+
+### `PUT /api/lotes/{id}/proyeccion` · implementado
+
+```json
+{ "ciclo_id": "uuid", "malo": "1500", "normal": "2200", "bueno": "2800", "precio": "300", "flete": "55",
+  "falta_gastar": "120", "gastos_a_mano": null, "cosecha": "45", "campo": "alquilado_kg", "alquiler": "400" }
+```
+
+200 con la calculadora. Guardar de nuevo reemplaza lo anterior: la clave es el ciclo, así que no lleva clave contra duplicados. Si cambió el precio o el flete se agrega un valor de referencia nuevo (RN-29), que vale para todos los lotes de ese grano.
+
+Errores 422: "Falta el rinde normal." / "El rinde normal es demasiado grande." (`normal`; lo mismo con `malo` y `bueno`) · "El rinde malo no puede ser más que el normal." (`malo`) · "El rinde bueno no puede ser menos que el normal." (`bueno`) · "Falta el precio de venta." / "El precio de venta tiene que ser más que cero." (`precio`) · "Falta el flete y comisión. Si no pagás, poné 0." (`flete`) · "Falta lo que queda por gastar. Si no queda nada, poné 0." (`falta_gastar`) · "Falta la cosecha. Si no cuesta nada, poné 0." (`cosecha`) · "Elegí si el campo es propio o alquilado." (`campo`) · "Falta el alquiler." / "El alquiler tiene que ser más que cero." / "El alquiler no puede pasar del 100 %." (`alquiler`) · "Falta la campaña." (`ciclo_id`) · "El cultivo que estabas mirando ya no es el que tiene el lote. Volvé a entrar." (`ciclo_id`, `codigo` `otro_ciclo`) · "Este lote todavía no tiene cultivo: se le pone al cargar la siembra." (`codigo` `sin_cultivo`). 403 "Solo el dueño puede guardar la calculadora.".
 
 ## Mensajes y reglas que la simulada ya aplica
 
