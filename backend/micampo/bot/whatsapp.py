@@ -185,15 +185,17 @@ class CanalWhatsApp:
         self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "interactive",
                     "interactive": {"type": "button", "body": {"text": formatear(texto)[:1024]}, "action": {"buttons": botones}}})
 
-    def enviar_documento(self, telefono: str, nombre: str, contenido: bytes, tipo_mime: str) -> None:
+    def subir_documento(self, nombre: str, contenido: bytes, tipo_mime: str) -> str:
         separador = uuid.uuid4().hex
         partes = [(f'name="{campo}"', valor.encode()) for campo, valor in (("messaging_product", "whatsapp"), ("type", tipo_mime))]
         partes.append((f'name="file"; filename="{nombre}"\r\nContent-Type: {tipo_mime}', contenido))
         cuerpo = b"".join(f"--{separador}\r\nContent-Disposition: form-data; {cabecera}\r\n\r\n".encode() + valor + b"\r\n"
                           for cabecera, valor in partes) + f"--{separador}--\r\n".encode()
-        media = json.loads(self._mandar("media", cuerpo, f"multipart/form-data; boundary={separador}"))
+        return json.loads(self._mandar("media", cuerpo, f"multipart/form-data; boundary={separador}"))["id"]
+
+    def enviar_documento(self, telefono: str, nombre: str, documento_id: str) -> None:
         self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "document",
-                    "document": {"id": media["id"], "filename": nombre}})
+                    "document": {"id": documento_id, "filename": nombre}})
 
     def mostrar_escribiendo(self, id_canal: str) -> None:
         # Además marca el mensaje como leído. WhatsApp lo saca al llegar la respuesta o a los 25 segundos.

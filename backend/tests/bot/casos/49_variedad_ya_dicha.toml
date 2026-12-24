@@ -1,0 +1,16 @@
+nombre = "«Soja 60i62» ya dice cuál es la semilla: no se pregunta"
+origen = "Audios del 21/12/2026: mostraba la lista con todas las sojas (RB-26)"
+causa = "regla"
+
+[[turnos]]
+persona = "Ayer sembramos soja 60i62 en el lote 1 de Sánchez, 50 kilos por hectárea."
+contiene = ["Siembra de Soja en Lote 1", "Soja DM 60i62", "50 kg/ha"]
+no_contiene = ["¿cuál?", "Producto nuevo"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = ["Soja DM 60i62"]       # la copia del catálogo; ninguno nuevo

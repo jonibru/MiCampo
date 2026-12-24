@@ -123,6 +123,11 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
     return app
 
 
+def preparar_registros() -> None:
+    logging.basicConfig(level=logging.INFO, format='{"nivel": "%(levelname)s", "origen": "%(name)s", "mensaje": "%(message)s"}')
+    logging.getLogger("fontTools").setLevel(logging.WARNING)      # anota unas 34 líneas por cada PDF
+
+
 def crear_app_desde_entorno() -> FastAPI:
     from micampo.bot.audios import AlmacenSupabase
     from micampo.bot.modelo_claude import ModeloClaude
@@ -132,7 +137,7 @@ def crear_app_desde_entorno() -> FastAPI:
     from micampo.cuentas_auth import CuentasSupabase
     from micampo.db import crear_pool
 
-    logging.basicConfig(level=logging.INFO, format='{"nivel": "%(levelname)s", "origen": "%(name)s", "mensaje": "%(message)s"}')
+    preparar_registros()
     cargar_env_local()
     config = Config.desde_entorno()
     almacen = None
