@@ -32,6 +32,7 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
+from micampo.bot.cargas.variedades import unir_partidas
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -211,6 +212,7 @@ class Compra:
             return Revision(falta="fecha", error=error)
         if not datos["items"]:
             return Revision(falta="items")
+        unir_partidas(conn, datos["items"])                    # «60 y 62» es la 60i62, como en una siembra
         revision = self._resolver_items(conn, datos)
         if revision is not None:
             return revision

@@ -539,7 +539,7 @@ Sale de los audios del 21/12.
 
 #### RB-08 (Preguntar lo que falta), se agrega al final
 
-> En una siembra, "la 60 y 62" es la variedad 60i62 si esa semilla existe y no se dijo una cantidad para cada una. Si un producto queda dos veces en la misma labor, se pregunta cuánto va: no se suma solo.
+> En una siembra o una compra, "la 60 y 62" es la variedad 60i62 si esa semilla existe y no se dijo una cantidad o un precio distinto para cada una. Si un producto queda dos veces en la misma labor, se pregunta cuánto va: no se suma solo.
 
 #### Registro de decisiones, fila nueva
 

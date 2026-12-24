@@ -2,8 +2,8 @@
 
 - «Soja 60i62» no vuelve a preguntar cuál: si una sola opción tiene todo lo dicho, es esa (RB-26). Vale para labores,
   compras y la consulta de stock.
-- «60 y 62» es la variedad 60i62: el transcriptor la separa y el modelo arma dos semillas. En una siembra se unen,
-  solo si esa variedad existe.
+- «60 y 62» es la variedad 60i62: el transcriptor la separa y el modelo arma dos semillas. En una siembra y en
+  una compra se unen, solo si esa variedad existe.
 """
 import pytest
 from db.helpers import codigo_libre
@@ -180,3 +180,51 @@ def test_si_el_modelo_la_devuelve_como_producto_es_la_eleccion(sembrar, worker, 
     modelo.extracciones["le pusimos la 60 y 62"] = extraccion(insumos=[{"producto": "60 y 62", "categoria": "semilla"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], "le pusimos la 60 y 62").texto
     assert SOLA in r and r.count("\n- ") == 1
+
+
+# «60 y 62» en una compra --------------------------------------------------------------------------------------------
+
+def bolsas(producto, cantidad=10, precio=None, **kw):
+    return item(producto, **{"cantidad": cantidad, "unidad": "bolsa", "precio": precio, "categoria": "semilla",
+                             "precio_por": "unidad" if precio is not None else None, **kw})
+
+
+@pytest.fixture
+def comprar(worker, canal, enviar, est, modelo):  # noqa: F811
+    """Manda una compra con esos productos y devuelve lo que contesta el bot."""
+    def _comprar(*items, texto="compré semilla"):
+        modelo.extracciones[texto] = compra(*items, moneda="USD")
+        return conversar(worker, canal, enviar, est["tel_dueno"], texto).texto
+    return _comprar
+
+
+@pytest.mark.parametrize("items", [
+    [bolsas("soja 60 y 62", precio=30)],
+    [bolsas("60 y 62", precio=30, cultivo="soja")],
+    [bolsas("soja 60", precio=30), bolsas("62", precio=30)],
+    [bolsas("soja 60", precio=30), bolsas("soja 62", None)],
+    [bolsas("soja 60", None), bolsas("62", precio=30)],
+    [bolsas("soja 60"), bolsas("62", None, precio=30)],              # la cantidad en una y el precio en la otra
+    [bolsas("soja 60", None, precio=30), bolsas("62")]])
+def test_una_compra_de_60_y_62_es_una_sola_semilla(comprar, items):
+    r = comprar(*items)
+    assert r.startswith("Compra: 10 bolsas de ") and "Soja DM 60i62" in r.splitlines()[0], r
+    assert "a US$ 30 la bolsa" in r and "Total: US$ 300." in r and r.count("\n- ") == 1
+
+
+@pytest.mark.parametrize("items", [
+    [bolsas("soja 60"), bolsas("65")],                               # no hay ninguna 60i65
+    [bolsas("soja 60"), bolsas("62", 20)],                           # cada una con su cantidad
+    [bolsas("soja 60", precio=30), bolsas("62", precio=35)],         # cada una con su precio
+    [bolsas("soja 60", precio=300, precio_por="total"), bolsas("62", precio=300)],
+    [bolsas("60 y 62", cultivo="trigo")],                            # 60i62 es una soja
+    [bolsas("60", cultivo="soja"), bolsas("62", cultivo="trigo")]])
+def test_en_una_compra_lo_que_no_es_esa_variedad_no_se_une(comprar, items):
+    r = comprar(*items)
+    assert "60i62 (equivale" not in r and not r.startswith("Compra: 10 bolsas de Soja DM 60i62 el"), r
+
+
+def test_en_una_compra_otros_productos_no_se_unen(comprar):
+    r = comprar(item("glifosato 66", cantidad=20, unidad="l", categoria="herbicida"),
+                item("glifosato 69", cantidad=20, unidad="l", categoria="herbicida"))
+    assert "20 l de Glifosato 66%" in r and "20 l de Glifosato 69%" in r
