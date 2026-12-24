@@ -32,7 +32,6 @@ El código ya está publicado y la migración aplicada; hasta hacer esto, el bot
 
 - [ ] Meta: agregar cada teléfono nuevo (el número de prueba admite 5).
 - [ ] Armar y probar el borrado a pedido de la cuenta, los mensajes y los audios de una persona: los términos lo ofrecen.
-- [ ] Conciliar con el Google Doc, que dice que el administrador habilita cada cuenta (RF-23, decisión del 4/12): hoy alcanza con el código de invitación.
 
 ### Bot: lo que trabó las cargas del 20/12
 
@@ -116,7 +115,6 @@ MICAMPO_EVAL=1 pytest tests/bot/test_casos.py -k "claude and (02_ or 17_ or 18_ 
 - [ ] **Audios en la nube (RB-03):** al 22/12, 157 audios y ninguno guardado. El usuario técnico está bien creado y nunca inició sesión: en Render falta `SUPABASE_PUBLISHABLE_KEY`, `BOT_AUDIOS_EMAIL` o `BOT_AUDIOS_PASSWORD`. Cómo resolverlo: `mudanza-san-pablo.md`, "Antes".
 - [ ] **Mudar el backend a Northflank, en São Paulo:** la guía está lista; faltan los pasos en las consolas (`mudanza-san-pablo.md`).
 - [ ] **Cargar el secret `NORTHFLANK_TOKEN` en GitHub:** con él, la acción "Publicar backend" le pide el armado a Northflank si un merge a `main` no lo disparó, como el 23/12/2026. Sin él solo controla y avisa. Los permisos del token están en `backend/README.md`, "Publicar en Northflank".
-- [ ] Pasar al Google Doc lo que está en `decisiones-para-el-google-doc.md`.
 - [ ] Revisar con el dueño los precios de referencia de Venado: son aproximados, del 12/12. El mosquito está a 9 US$/ha y la selectiva a 4,5: la selectiva tendría que ser un poco más cara. Zago y Viento Norte solo tienen los tres precios del 21/12 (disco 25, desterronador 7, selectiva 4,5).
 - [ ] Confirmar en el bidón la concentración del Roundup líquido (hoy se toma como Glifosato 66%).
 - [ ] Consulta con el abogado y plazo de retención de los audios (RNF-04). Hoy no se borran solos.
