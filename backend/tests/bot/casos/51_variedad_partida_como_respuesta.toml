@@ -1,0 +1,15 @@
+nombre = "A «¿cuál?» se puede contestar «la 60 y 62»"
+origen = "Armado con los audios del 21/12/2026"
+causa = "transcripcion"
+
+[[turnos]]
+persona = "Sembramos soja en el lote frente, 50 kilos por hectárea."
+contiene = ["¿cuál?", "Soja DM 60i62"]
+
+[[turnos]]
+persona = "Le pusimos la 60 y 62."
+contiene = ["Siembra de Soja en Lote frente", "Soja DM 60i62", "50 kg/ha"]
+no_contiene = ["¿cuál?", "dos veces"]
+
+[resultado]
+cargadas = {}

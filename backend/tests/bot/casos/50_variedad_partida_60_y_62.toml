@@ -1,0 +1,16 @@
+nombre = "«Soja 60 y 62» es la variedad 60i62, no dos semillas"
+origen = "Audios del 21/12/2026: el transcriptor separó el nombre y se cargaron dos semillas (una, creada como nueva)"
+causa = "transcripcion"
+
+[[turnos]]
+persona = "Ayer sembramos soja 60 y 62 en el lote 1 de Sánchez, 50 kilos por hectárea."
+contiene = ["Siembra de Soja en Lote 1", "Soja DM 60i62", "50 kg/ha"]
+no_contiene = ["¿cuál?", "Producto nuevo", "dos veces"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = ["Soja DM 60i62"]       # la copia del catálogo; ninguno nuevo
