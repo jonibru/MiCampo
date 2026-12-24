@@ -29,6 +29,13 @@ export function esAmbiguo(texto: string): boolean {
   return /^-?\d{1,3}(\.\d{3})+$/.test(texto.trim().replace(/\s+/g, ""));
 }
 
+/** Lo que escribió la persona, listo para mandar, o el mensaje para mostrar junto al dato. */
+export function leerNumero(texto: string, error: string): { ok: string } | { error: string } {
+  if (esAmbiguo(texto)) return { error: `¿${texto.trim()} son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.` };
+  const n = normalizarNumero(texto);
+  return n === null ? { error } : { ok: n };
+}
+
 /** Suma números escritos como texto ("25.0", "12.5"), exacta y sin pasar por number. Devuelve texto con punto. */
 export function sumarTextos(valores: string[]): string {
   const validos = valores.filter((v) => DECIMAL.test(v));

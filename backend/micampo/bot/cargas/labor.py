@@ -37,6 +37,9 @@ Pedidos del 21/12/2026:
 - «Misma dosis que el lote 5»: el modelo solo dice de qué lote; el sistema copia los productos y las dosis de la última
   labor de ese tipo en ese lote, y la confirmación dice de dónde salieron. Si no la encuentra, pregunta.
 - Notas de la siembra: la distancia entre surcos y las semillas por metro, si se dicen.
+- «Hecho» (23/12/2026; mejoras de diciembre, punto B): la labor sale de una orden para el plaguero. Se toman su lote, sus ha,
+  sus productos y sus dosis, con la fecha de hoy; lo que la persona diga distinto va encima. Si hay varias pendientes y no
+  se sabe cuál, se pregunta con la lista.
 - Un campo con un solo lote alcanza para saber el lote («el lote Bambi»: el único del campo Bambi).
 
 Datos del borrador (números como texto, ids como texto):
@@ -59,6 +62,8 @@ Datos del borrador (números como texto, ids como texto):
      se revisa con el primero), "varios": str (la misma marca en las cargas que salieron de una sola),
      "reparto": bool | None (si se reparten parejo los totales dichos para varios lotes), "ha_dichas": str | None (las
      dichas para varios lotes, si no son la suma de todos: se preguntan por lote),
+     "de_orden": str (lo que dijo al avisar que una orden está hecha), "opciones_orden": [{"id", "nombre"}] | None,
+     "orden_elegida": id | None, "orden_id", "orden": "Orden 001" (cuando ya se sabe cuál),
      "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron)}
 """
 import copy
@@ -73,10 +78,11 @@ from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
-from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, normalizar
+from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, SIN_ORDENES, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op
+from micampo.operaciones import ordenes as op_ordenes
 from micampo.operaciones.campos import listar_campos, obtener_lote
 from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.productos import crear_producto
@@ -163,6 +169,26 @@ def _insumo(e: dict) -> dict:
             "kg_por_bolsa": a_texto(e.get("kg_por_bolsa")),
             "producto_id": None, "catalogo_id": None, "nombre": None, "unidad_producto": None, "cultivo_id": None,
             "precio_usd": None, "opciones": None, "ofrecer_nuevo": False, "nuevo": None}
+
+
+def _insumo_cargado(producto_id: UUID, nombre: str, dosis_ha: Decimal, unidad: str, unidad_producto: str) -> dict:
+    """Un producto que ya está en otra labor o en una orden, con su dosis."""
+    return {**_insumo({"producto": nombre, "dosis_ha": dosis_ha, "unidad": unidad}), "producto_id": str(producto_id),
+            "nombre": nombre, "unidad_producto": unidad_producto}
+
+
+def nombre_de_orden(o: op_ordenes.OrdenCargada) -> str:
+    """«Las 80, 80 ha, con mosquito (Orden 001)»."""
+    return f"{o.lote}, {fmt_numero(o.ha)} ha, con {o.equipo} ({o.nombre})"
+
+
+_ORDENES_DICHAS = re.compile(r"\bordene?s? (?:numero |nro )?((?:\d{1,6}(?: y)?(?: |$))+)")
+
+
+def numeros_de_orden(texto: str | None) -> list[int]:
+    """Los números de «la orden 3» o «las órdenes 1, 2 y 3». «La orden de Las 80» no dice ninguno."""
+    m = _ORDENES_DICHAS.search(normalizar(texto or ""))
+    return [int(n) for n in re.findall(r"\d+", m.group(1))] if m else []
 
 
 _unidad_nuevo = prod_bot.unidad_nuevo
@@ -338,6 +364,11 @@ class Labor:
             "igual_que": (extraido.get("igual_que") or "").strip() or None,
         }
 
+    def de_una_orden(self, texto: str, extraido: dict, referencia: date) -> dict:
+        """«Hecho»: la labor de una orden pendiente, con lo que se haya dicho distinto. Sin fecha dicha, la de hoy (D1)."""
+        return {**self.desde_extraccion(extraido, referencia), "de_orden": texto,
+                "opciones_orden": None, "orden_elegida": None, "orden_id": None, "orden": None}
+
     @staticmethod
     def de_un_lote(extraido: dict) -> bool:
         """Si una corrección es propia de un lote (sus ha, un total): en una labor de varios no vale para todos."""
@@ -447,6 +478,13 @@ class Labor:
                 return None
             n.update(lote_id=datos["opciones_lote"][k]["id"], opciones_lote=None, cerrar_lote=None)
             return n
+        if campo == "orden":
+            if numeros_de_orden(texto):
+                return {**n, "de_orden": texto, "lote_dicho": None, "campo_dicho": None}
+            k = elegido(texto, len(datos["opciones_orden"]))
+            if k is None:
+                k = elegido_por_nombre(texto, [o["nombre"] for o in datos["opciones_orden"]])
+            return {**n, "orden_elegida": datos["opciones_orden"][k]["id"]} if k is not None else None
         if campo == "fecha":
             fecha = resolver_fecha(texto, referencia) if texto.strip() else None
             return {**n, "fecha": fecha.isoformat(), "fecha_dicha": texto.strip()} if fecha else None
@@ -497,7 +535,8 @@ class Labor:
     # Revisión ----------------------------------------------------------------------------------------------------
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
-        revision = (self._resolver_lote(conn, datos) or self._copiar_de_otra(conn, datos)
+        revision = (self._resolver_orden(conn, datos)
+                    or self._resolver_lote(conn, datos) or self._copiar_de_otra(conn, datos)
                     or self._resolver_tipo(conn, datos)
                     or self._faltantes(datos) or self._costo_sin_contratar(datos)
                     or self._costo_de_temporales(conn, datos)
@@ -535,6 +574,8 @@ class Labor:
                                                      for k, o in enumerate(datos["opciones_lote"], 1))
             else:
                 texto = "¿En qué lote fue? Decime el lote y, si hace falta, el campo."
+        elif falta == "orden":
+            texto = "¿Cuál se hizo?\n" + "\n".join(f"{k}. {o['nombre']}" for k, o in enumerate(datos["opciones_orden"], 1))
         elif falta == "campo":
             texto = "¿En todo qué campo fue? " + ", ".join(datos["opciones_campo"]) + "."
         elif falta == "igual_que":
@@ -587,7 +628,9 @@ class Labor:
         return f"{revision.error} {texto}" if revision.error else texto
 
     def confirmacion(self, datos: dict, revision: Revision) -> str:
-        lineas = [f"Labor: {self.resumen(datos)}."] + nota_fecha(datos) + self._dicho(datos) + revision.detalle + revision.avisos
+        orden = [f"Con esto queda hecha la {datos['orden']}."] if datos.get("orden") else []
+        lineas = ([f"Labor: {self.resumen(datos)}."] + orden + nota_fecha(datos) + self._dicho(datos) + revision.detalle
+                  + revision.avisos)
         return "\n".join(lineas + self._renglon_notas(datos) + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
@@ -611,6 +654,48 @@ class Labor:
         ha = f"{fmt_numero(cuantas)} ha" if cuantas else "? ha"
         fecha = formatear_fecha(date.fromisoformat(datos["fecha"])) if datos.get("fecha") else "fecha sin definir"
         return f"{que} en {donde}, {ha}, el {fecha}"
+
+    # La orden que se hizo (23/12/2026) --------------------------------------------------------------------------------
+
+    def _resolver_orden(self, conn, datos: dict) -> Revision | None:
+        if not datos.get("de_orden") or datos.get("orden_id"):
+            return None
+        pendientes = op_ordenes.listar_ordenes(conn, solo_pendientes=True)
+        if not pendientes:                       # la marcaron o la anularon en el panel mientras tanto
+            return Revision(falta="bloqueo", error=SIN_ORDENES)
+        elegidas = [o for o in pendientes if str(o.id) == datos.get("orden_elegida")] or self._ordenes_dichas(conn, datos, pendientes)
+        if len(elegidas) == 1:
+            self._tomar_orden(datos, elegidas[0])
+            return None
+        datos["opciones_orden"] = [{"id": str(o.id), "nombre": nombre_de_orden(o)}
+                                   for o in (elegidas or pendientes)[:MAX_LOTES_EN_LISTA]]
+        dicho = " de ".join(x for x in (datos.get("lote_dicho"), datos.get("campo_dicho")) if x) or datos["de_orden"]
+        return Revision(falta="orden", error=None if elegidas else f"No encontré una orden pendiente para «{dicho}».")
+
+    def _ordenes_dichas(self, conn, datos: dict, pendientes: list) -> list:
+        """Las pendientes que pueden ser: por el número, por el lote o el campo, o todas si no dijo cuál."""
+        numeros = numeros_de_orden(datos["de_orden"])
+        if numeros:
+            return [o for o in pendientes if o.numero in numeros]
+        dicho, campo = datos.get("lote_dicho"), datos.get("campo_dicho")
+        if not dicho and not campo:
+            return pendientes
+        con_orden = {o.lote_id for o in pendientes}
+        lotes = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes if l.id in con_orden]
+        hallados = (self._buscar_lote(lotes, dicho, campo) if dicho else []) or self._lotes_del_campo(lotes, dicho or campo, campo)
+        return [o for o in pendientes if o.lote_id in {l.id for l in hallados}]
+
+    @staticmethod
+    def _tomar_orden(datos: dict, o: op_ordenes.OrdenCargada) -> None:
+        propios = datos["insumos"]
+        insumos = [_insumo_cargado(i.producto_id, i.producto, i.dosis_ha, i.unidad, i.unidad) for i in o.insumos]
+        _encima(insumos, propios)
+        datos.update(orden_id=str(o.id), orden=o.nombre, opciones_orden=None, insumos=insumos, igual_que=None,
+                     lote_id=str(o.lote_id), lote_nombre=None, lote_ha=None, lote_dicho=o.lote, campo_dicho=o.campo,
+                     lotes=None, todo_el_campo=False, todo_el_lote=False, ha=datos.get("ha") or format(o.ha, "f"),
+                     # Si dijo otro equipo queda el suyo: la labor no pasa y se le avisa, en vez de cargar el de la orden.
+                     tipo="pulverizacion", resiembra=False, equipo=datos.get("equipo") or o.equipo,
+                     contratado=o.equipo == "dron" if datos.get("contratado") is None else datos["contratado"])
 
     # Resolver nombres contra la base ------------------------------------------------------------------------------
 
@@ -856,11 +941,8 @@ class Labor:
         otra = op.obtener_labor(conn, fila[0]) if fila else None
         if otra is None or not otra.insumos:
             return Revision(falta="igual_que", error="No encontré una labor así con productos para copiar.")
-        copiados = []
-        for i in otra.insumos:
-            nuevo = _insumo({"producto": i.producto, "dosis_ha": i.dosis_ha, "unidad": i.unidad})
-            nuevo.update(producto_id=str(i.producto_id), nombre=i.producto, unidad_producto=i.unidad_producto)
-            copiados.append(nuevo)
+        copiados = [_insumo_cargado(i.producto_id, i.producto, i.dosis_ha, i.unidad, i.unidad_producto)
+                    for i in otra.insumos]
         _encima(copiados, datos["insumos"])
         datos["insumos"] = copiados
         if tipo is None:
@@ -1105,7 +1187,8 @@ class Labor:
             costo_declarado=costo.get("importe") if costo.get("por") == "total" else None,
             insumos=insumos,
             distancia_surcos_cm=datos.get("distancia_surcos_cm") if datos["tipo"] == "siembra" else None,
-            resiembra=bool(datos.get("resiembra")) and datos["tipo"] == "siembra", notas=_notas(datos))
+            resiembra=bool(datos.get("resiembra")) and datos["tipo"] == "siembra", notas=_notas(datos),
+            orden_id=_uuid(datos.get("orden_id")))
 
     @staticmethod
     def _cerrar_si_hace_falta(conn, datos: dict, hoy: date) -> str | None:

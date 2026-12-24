@@ -8,7 +8,7 @@ Propuesta del 23/12/2026, a partir del pedido de la familia y sus pantallas (`pa
 
 | N.º | Tema | Decisión | Estado |
 |---|---|---|---|
-| D1 | "Hecho" y "saqué 30 toneladas" | Piden el Sí antes de cargar (RB-07), aunque las pantallas 2b y 3c no lo muestren. | confirmada |
+| D1 | "Hecho" y "saqué 30 toneladas" | Por WhatsApp piden el Sí antes de cargar (RB-07), aunque las pantallas 2b y 3c no lo muestren. En el panel, "Marcar como hecha" carga la labor directo, por ahora (23/12). | confirmada |
 | D2 | Silobolsas | Cada una se sigue por separado. Cambia RN-33, que hablaba de un solo bolsón por grano. | confirmada |
 | D3 | Cosecha y alquiler en el margen real | Se restan, igual que en la calculadora. Cambia RN-22. | confirmada |
 | D4 | Valor del grano guardado | Se muestran los dos: el bruto como número principal (RN-24 no cambia) y abajo el neto estimado, porque flete y comisión varían según a dónde se mande. Sin flete y comisión cargados, solo el bruto. | confirmada |
@@ -22,8 +22,8 @@ Propuesta del 23/12/2026, a partir del pedido de la familia y sus pantallas (`pa
 
 | Sesión | Qué | Estado |
 |---|---|---|
-| A | Cargar silobolsa (panel y WhatsApp) | próxima |
-| B | Orden de trabajo para el plaguero, con PDF | después de la A |
+| A | Cargar silobolsa (panel y WhatsApp) | hecha (23/12) |
+| B | Orden de trabajo para el plaguero, con PDF | hecha en su rama (23/12), falta mergear |
 | 1 | Precio usado en cada labor | después |
 | 2 | Calculadora de margen | después |
 | 3 | Resto de granos: sacar kilos, entregas, precio fijado y plata en granos | después; necesita A y 2 |
@@ -75,7 +75,7 @@ Solo anotar la bolsa y verla. Sacar kilos, entregas, precios y plata van despué
 
 ## B. Orden de trabajo para el plaguero, con PDF
 
-Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto las limpias), mosquito propio o dron contratado, productos y dosis por ha, tanque y caldo.
+Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto las limpias), mosquito o dron contratado, productos y dosis por ha, tanque y caldo.
 
 **Cuentas**
 
@@ -88,10 +88,10 @@ Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto 
 
 - La orden queda pendiente, con número correlativo por establecimiento. No mueve stock ni costos, por eso se guarda sin pedir el Sí.
 - **Copiar para WhatsApp:** texto simple. Por el bot llega en un mensaje solo, sin emojis ni preguntas, listo para reenviar; las instrucciones van en otro, con el botón "Mandamela en PDF".
-- **PDF:** una hoja A4 como la pantalla 2c, con observaciones y firma. La genera el backend: se descarga del panel y el bot la manda como archivo. Suma una librería (propuesta: `fpdf2`, liviana y sin programas externos) y el envío de documentos en el canal.
+- **PDF:** una hoja A4 como la pantalla 2c, con observaciones y firma. La genera el backend: en el celular el panel abre el menú para compartirlo (WhatsApp), en la compu lo descarga, y el bot la manda como archivo. Suma una librería (propuesta: `fpdf2`, liviana y sin programas externos) y el envío de documentos en el canal.
 - **"Hecho":** carga la labor por la operación de siempre y marca la orden como hecha, en una transacción. Si hay varias órdenes pendientes, pregunta cuál. Si hay una carga esperando confirmación, esa va primero. El bot muestra la labor con la fecha de hoy y pide el Sí (D1); antes se corrigen ha, fecha o dosis.
 - "Hecho" lo dice el dueño o el encargado: el plaguero no es usuario.
-- En el panel, la orden pendiente tiene "Marcar como hecha" y "Anular". Anular la labor devuelve la orden a pendiente.
+- En el panel, la orden pendiente tiene "Marcar como hecha" y "Anular". "Marcar como hecha" carga la labor con un solo toque, con los datos de la orden y fecha de hoy, y después muestra los avisos de stock. Si se aplicó otra cosa, se dice por WhatsApp ("hecho, fueron 75 ha") o se anula la labor y se carga a mano. Anular la labor devuelve la orden a pendiente.
 
 **Aviso de compra (D6).** Al final de la pantalla 2b, y para cualquier labor cargada por el bot:
 
@@ -101,7 +101,9 @@ Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto 
 
 **Base:** `orden_trabajo` y `orden_insumo`, con la labor que generó; tanque y caldo por defecto en el establecimiento, por equipo.
 
-**Tanque y caldo.** Los carga cada productor. La primera vez el casillero va vacío, con 3.000 l y 100 l/ha (dron: 40 y 10) solo como ejemplo en gris, y por WhatsApp se preguntan. Lo que se pone queda guardado para las próximas órdenes y se puede cambiar en cada una. Nunca se calcula con el ejemplo: un tanque equivocado da mal la mezcla.
+**Tanque y caldo.** Los carga el dueño en Más → Valores de referencia, por equipo (decidido el 23/12). Si no los cargó, la primera vez el casillero va vacío, con 3.000 l y 100 l/ha (dron: 40 y 10) solo como ejemplo en gris, y por WhatsApp se preguntan. Lo que pone el dueño esa primera vez queda guardado para las próximas órdenes; después, lo que se cambia en una orden vale solo para esa. Nunca se calcula con el ejemplo: un tanque equivocado da mal la mezcla.
+
+**Más adelante:** un productor con dos mosquitos distintos, o que contrata uno. Hoy hay un tanque y un caldo por tipo de equipo, y "Mosquito" es siempre el propio.
 
 ---
 

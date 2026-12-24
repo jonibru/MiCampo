@@ -24,6 +24,9 @@ import { Productos } from "./pantallas/Productos";
 import { Gastos } from "./pantallas/Gastos";
 import { GastoCampana } from "./pantallas/GastoCampana";
 import { GastoPeriodo } from "./pantallas/GastoPeriodo";
+import { CargarOrden } from "./pantallas/ordenes/CargarOrden";
+import { DetalleOrden } from "./pantallas/ordenes/DetalleOrden";
+import { Ordenes } from "./pantallas/ordenes/Ordenes";
 import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
 import { DetalleSilobolsa } from "./pantallas/DetalleSilobolsa";
 import { Silobolsas } from "./pantallas/Silobolsas";
@@ -44,12 +47,13 @@ const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: str
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
   { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias"] },
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas", "/ordenes"] },
 ];
 
 /** Lo que abre "Cargar". */
 const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
   { tipo: "labor", a: "/labores/nueva", titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" },
+  { tipo: "orden", a: "/ordenes/nueva", titulo: "Orden para el plaguero", detalle: "Qué va en cada tachada, para mandarle", icono: "pulverizacion" },
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
   { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil que trajeron", detalle: "Litros que llegaron o retiraste", icono: "gasoil" },
   { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos o gasoil que compraste", icono: "compra" },
@@ -57,7 +61,7 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
 ];
 
 /** Pantallas donde "Cargar" no va: la configuración y lo que se consulta desde Más. */
-const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas"];
+const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas", "/ordenes"];
 
 /** Pantallas con botones contra el borde derecho ("Anular", las flechas del mes): ahí "Cargar" es siempre un "+". */
 const CARGAR_CHICO = ["/historial", "/lluvias"];
@@ -75,7 +79,7 @@ function useBajando() {
 }
 
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
-const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva"];
+const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/ordenes/nueva"];
 
 
 export function App() {
@@ -138,6 +142,9 @@ function ConSesion() {
         <Route path="/silobolsas" element={<Silobolsas />} />
         <Route path="/silobolsas/nueva" element={<CargarSilobolsa />} />
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
+        <Route path="/ordenes" element={<Ordenes />} />
+        <Route path="/ordenes/nueva" element={<CargarOrden />} />
+        <Route path="/ordenes/:id" element={<DetalleOrden />} />
         <Route path="/labores" element={<LaboresEnHistorial />} />
         <Route path="/labores/nueva" element={<CargarLabor />} />
         <Route path="/labores/:id" element={<DetalleLabor />} />

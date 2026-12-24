@@ -19,7 +19,6 @@ SIN_ESTABLECIMIENTO = "Tu número no está asociado a ningún establecimiento ac
 # RB-27 (texto del diseño). Por ahora se responde cada vez; responder una sola vez es para después.
 FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consultas sobre tus lotes, labores, stock, "
                  "lluvias, costos y ventas.")
-AUDIO_PROCESANDO = "Procesando el audio..."
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
 AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
 AUDIO_LARGO = "El audio es muy largo. Mandámelo en partes de hasta 3 minutos, o por escrito."
@@ -92,6 +91,27 @@ NADA_CAMBIADO = "Listo, no cambié nada."
 MODIFICAR_CON_PENDIENTE = ("Tengo una carga esperando que la confirmes. Terminemos con esta y después decime qué querés "
                            "cambiar de la anterior.")
 # Un costo de servicio dicho en una labor que no fue contratada (logs del 17/12/2026: «fue con dron, 10 dólares»).
+# Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B). El texto de la orden va en un mensaje solo.
+ORDEN_LISTA = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *hecho*."
+ORDENES_LISTAS = "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*."
+ORDEN_REEMPLAZA = "Reemplaza a la {orden}, que quedó anulada."
+ORDEN_TANQUE = "Para las próximas órdenes con {equipo} uso el mismo tanque y caldo."
+ORDEN_CANCELADA = "Listo, no armé la orden."
+ORDEN_DESPUES = "La orden la armo apenas terminemos con esto."
+ORDEN_QUE_CAMBIA = "¿Qué cambia en la orden? Decímelo completo, por ejemplo: «en la orden el glifosato era 3»."
+ORDEN_HECHA = " La {orden} quedó hecha."
+SIN_ORDENES = "No tenés ninguna orden pendiente."
+NO_ENCONTRE_ORDEN = "No encontré la Orden {n:03d}."
+QUE_PDF = "¿De qué orden? Decime el lote o el número, por ejemplo: «mandame el PDF de la orden 3»."
+PDF_NO_SALIO = "No pude mandarte el PDF. Probá de nuevo en un rato o bajalo del panel."
+# Aviso de compra (D6): un producto que pasó a negativo con una labor cargada por el bot.
+QUEDO_NEGATIVO = "{producto} quedó en {stock}. ¿Cargamos la compra?"
+QUEDARON_NEGATIVOS = "Quedaron en negativo:\n{lista}\n¿Cargamos la compra?"
+COMPRA_DESPUES = "Dale. Cuando la tengas, mandámela."
+_DESPUES = {"despues", "despues la cargo", "despues cargo la compra", "mas tarde", "luego", "ahora no", "no ahora no",
+            "no despues", "mejor despues", "por ahora no"}
+SI_CARGAR_COMPRA = "Sí, cargar la compra de {productos}"        # lo que dicen los botones del aviso, si se tocan más tarde
+DESPUES_COMPRA = "Después cargo la compra"
 COSTO_SIN_CONTRATAR = "Me dijiste lo que costó el servicio: ¿la labor fue contratada?"
 
 
@@ -115,6 +135,15 @@ def saludar(nombre: str | None, texto: str) -> str:
     return f"{SALUDO.format(nombre=nombre)}\n\n{texto}" if nombre else texto
 
 
+def respuesta_a_la_compra(texto: str | None) -> str | None:
+    """Lo que contestó al aviso de compra: 'si', 'despues' o None (otra cosa: se atiende como un mensaje nuevo)."""
+    t = normalizar(texto or "")
+    if t.startswith("si cargar la compra de "):
+        return "si"
+    accion = "no" if t in _DESPUES else interpretar_respuesta(texto)
+    return {"si": "si", "no": "despues", "cancelar": "despues"}.get(accion)
+
+
 def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> str:
     """Qué sabe hacer el bot (RB-26, RB-27): títulos en negrita (*así* en WhatsApp), un emoji por tipo y un renglón
     en blanco entre cada cosa. Cierra con el panel, si se sabe dónde está."""
@@ -127,6 +156,8 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares»\n\n"
              "⛽ *Gasoil*\n«compré 5000 litros de gasoil», «hoy trajeron 2000 litros de gasoil»\n\n"
              "🌾 *Silobolsas*\n«armamos una silobolsa en el lote 5 con 120 toneladas de girasol»\n\n"
+             "📝 *Orden para el plaguero*\n«armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1». Te digo "
+             "qué va en cada tachada. Cuando termine, escribime «hecho» y cargo la labor.\n\n"
              "↩️ *Deshacer lo último*\nEscribime «deshacer» y anulo lo último que cargaste.\n\n"
              "*CONSULTAR INFORMACIÓN* 🔎\n\n"
              "🌧️ *Lluvias*\n«¿cuánto llovió este mes?»\n\n"

@@ -285,6 +285,70 @@ export interface DatosSilobolsa {
   lote_origen_id: string | null;
 }
 
+// Órdenes para el plaguero (docs/api-panel.md, "Órdenes para el plaguero"). Sin importes: las ven todos (RB-18).
+
+export type EquipoOrden = "mosquito" | "dron";
+
+/** Cuánto va de cada cosa, y al final el agua. `llena` o `ultima` en null: esa clase de tachada no existe en la orden. */
+export interface FilaTachadas {
+  nombre: string;
+  unidad: string;
+  dosis_ha: string;
+  llena: string | null;
+  ultima: string | null;
+  total: string;
+}
+
+export interface Tachadas {
+  /** "2 tachadas de 30 ha y 1 de 20 ha". */
+  resumen: string;
+  llenas: number;
+  ha_llena: string | null;
+  ha_ultima: string | null;
+  filas: FilaTachadas[];
+}
+
+export interface Orden {
+  id: string;
+  numero: number;
+  /** "Orden 001". */
+  nombre: string;
+  fecha: string;
+  lote: { id: string; nombre: string; campo: string };
+  ha: string;
+  equipo: { codigo: EquipoOrden; nombre: string };
+  tanque: string;
+  caldo: string;
+  estado: "pendiente" | "hecha";
+  /** La labor con la que se hizo; null si está pendiente. */
+  labor: { id: string; fecha: string } | null;
+  insumos: { producto: { id: string; nombre: string; unidad: "l" | "kg" }; dosis_ha: string }[];
+  tachadas: Tachadas;
+  texto_whatsapp: string;
+  origen: Origen | "administrador";
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaOrdenes {
+  ordenes: Orden[];
+}
+
+export interface DatosOrden {
+  lote_id: string;
+  ha: string;
+  equipo: EquipoOrden;
+  tanque: string;
+  caldo: string;
+  insumos: { producto_id: string | null; catalogo_id: string | null; dosis_ha: string }[];
+}
+
+/** La orden recién marcada como hecha, con los avisos de la labor que se cargó (stock en negativo, costo incompleto). */
+export interface OrdenHecha extends Orden {
+  avisos: string[];
+}
+
 /** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */
 export type CargaDeLote =
   | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }
@@ -493,6 +557,14 @@ export interface ValorReferencia {
 
 export interface ValoresReferencia {
   servicios: (ValorReferencia & { tipo_labor: { codigo: string; nombre: string } })[];
+  /** El tanque y el caldo de cada equipo, para las órdenes del plaguero. Falta en lo guardado en el celular de antes. */
+  equipos?: { equipo: EquipoOrden; nombre: string; tanque: string | null; caldo: string | null }[];
+}
+
+export interface CambioEquipo {
+  equipo: EquipoOrden;
+  tanque: string;
+  caldo: string;
 }
 
 export type ConceptoValor = "servicio_labor" | "pulverizacion";

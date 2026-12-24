@@ -2,18 +2,24 @@
 
 - Cada webhook se verifica con la firma X-Hub-Signature-256 (HMAC-SHA256 del cuerpo con el secreto de la app).
 - Del webhook se toman solo los mensajes; los avisos de entrega y lectura se ignoran.
-- Las respuestas de los botones llegan como texto (el título del botón), igual que si la persona lo escribiera.
+- Las respuestas de los botones llegan como texto (el título del botón, o el que lleva en su id: canal.CON_TEXTO),
+  igual que si la persona lo escribiera.
+- Un documento se sube primero a Meta y después se manda por su id.
 - Al mandar, el texto liso del bot se pasa a formato de WhatsApp (micampo.bot.formato).
 """
 import hashlib
 import hmac
 import json
 import logging
+import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 
-from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, MensajeEntrante, Opcion
+from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, MensajeEntrante, Opcion
 from micampo.bot.formato import formatear
 
 log = logging.getLogger(__name__)
@@ -21,6 +27,12 @@ log = logging.getLogger(__name__)
 # Mensajes que el bot no interpreta (fotos, ubicaciones, stickers): entran como texto con esta marca, para responder
 # con el texto fijo de fuera de tema sin pasar por el modelo.
 MARCA_NO_SOPORTADO = "[no soportado] "
+
+# El webhook trae el enlace del audio (Meta lo suma desde fines de 2025): bajarlo directo ahorra pedírselo a la API. Se
+# recuerda en memoria, porque el webhook y el worker corren en el mismo servicio. Dura 5 minutos; se usa hasta los 4.
+VALIDEZ_ENLACE = 4 * 60         # segundos
+ENLACES_RECORDADOS = 200
+SERVIDORES_DE_META = (".fbsbx.com", ".facebook.com", ".fbcdn.net", ".whatsapp.net")
 
 
 class ErrorMeta(Exception):
@@ -60,6 +72,17 @@ def _abrir(pedido: urllib.request.Request, timeout: float):
         raise ErrorMeta(e.code, detalle_error_meta(cuerpo)) from e
 
 
+def es_de_meta(url: str) -> bool:
+    """Si el enlace es de un servidor de Meta, por https: con el pedido viaja el token."""
+    if not isinstance(url, str):
+        return False
+    try:
+        partes = urllib.parse.urlsplit(url)
+        return partes.scheme == "https" and (partes.hostname or "").endswith(SERVIDORES_DE_META)
+    except ValueError:
+        return False
+
+
 def verificar_firma(cuerpo: bytes, firma: str | None, secreto: str) -> bool:
     """True si el cuerpo lo firmó Meta con el secreto de la app."""
     if not firma or not secreto or not firma.startswith("sha256="):
@@ -75,7 +98,8 @@ def _texto_del_mensaje(m: dict) -> str | None:
     if tipo == "interactive":
         interactivo = m.get("interactive") or {}
         respuesta = interactivo.get("button_reply") or interactivo.get("list_reply") or {}
-        return respuesta.get("title")
+        id_ = str(respuesta.get("id") or "")
+        return id_.removeprefix(CON_TEXTO) if id_.startswith(CON_TEXTO) else respuesta.get("title")
     if tipo == "button":
         return (m.get("button") or {}).get("text")
     return None
@@ -93,7 +117,9 @@ def parsear_webhook(payload: dict) -> list[MensajeEntrante]:
                     continue
                 enviado_en = datetime.fromtimestamp(int(momento), tz=timezone.utc)
                 if m.get("type") == "audio" and (m.get("audio") or {}).get("id"):
-                    mensajes.append(MensajeEntrante(id_canal, telefono, "audio", None, m["audio"]["id"], enviado_en))
+                    audio = m["audio"]
+                    mensajes.append(MensajeEntrante(id_canal, telefono, "audio", None, audio["id"], enviado_en,
+                                                    audio.get("url"), audio.get("mime_type")))
                     continue
                 texto = _texto_del_mensaje(m)
                 if texto is None or not texto.strip():
@@ -121,21 +147,24 @@ def enmascarar(telefono: str) -> str:
 class CanalWhatsApp:
     nombre = "whatsapp"
 
-    def __init__(self, token: str, phone_number_id: str, version_api: str = "v23.0", timeout: float = 10.0):
+    def __init__(self, token: str, phone_number_id: str, version_api: str = "v23.0", timeout: float = 10.0,
+                 reloj=time.monotonic):
         self._token = token
         self._url = f"https://graph.facebook.com/{version_api}"
         self._phone_number_id = phone_number_id
         self._timeout = timeout
+        self._reloj = reloj
+        self._enlaces: dict[str, tuple[str, str, float]] = {}      # media_id -> (enlace, tipo, cuándo vence)
+        self._candado = threading.Lock()
 
     def _post(self, cuerpo: dict) -> None:
-        pedido = urllib.request.Request(
-            f"{self._url}/{self._phone_number_id}/messages",
-            data=json.dumps(cuerpo).encode(),
-            headers={"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
-            method="POST",
-        )
+        self._mandar("messages", json.dumps(cuerpo).encode(), "application/json")
+
+    def _mandar(self, destino: str, datos: bytes, tipo: str) -> bytes:
+        pedido = urllib.request.Request(f"{self._url}/{self._phone_number_id}/{destino}", data=datos, method="POST",
+                                        headers={"Authorization": f"Bearer {self._token}", "Content-Type": tipo})
         with _abrir(pedido, self._timeout) as respuesta:
-            respuesta.read()
+            return respuesta.read()
 
     @staticmethod
     def _destino(telefono: str) -> str:
@@ -156,15 +185,70 @@ class CanalWhatsApp:
         self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "interactive",
                     "interactive": {"type": "button", "body": {"text": formatear(texto)[:1024]}, "action": {"buttons": botones}}})
 
+    def enviar_documento(self, telefono: str, nombre: str, contenido: bytes, tipo_mime: str) -> None:
+        separador = uuid.uuid4().hex
+        partes = [(f'name="{campo}"', valor.encode()) for campo, valor in (("messaging_product", "whatsapp"), ("type", tipo_mime))]
+        partes.append((f'name="file"; filename="{nombre}"\r\nContent-Type: {tipo_mime}', contenido))
+        cuerpo = b"".join(f"--{separador}\r\nContent-Disposition: form-data; {cabecera}\r\n\r\n".encode() + valor + b"\r\n"
+                          for cabecera, valor in partes) + f"--{separador}--\r\n".encode()
+        media = json.loads(self._mandar("media", cuerpo, f"multipart/form-data; boundary={separador}"))
+        self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "document",
+                    "document": {"id": media["id"], "filename": nombre}})
+
+    def mostrar_escribiendo(self, id_canal: str) -> None:
+        # Además marca el mensaje como leído. WhatsApp lo saca al llegar la respuesta o a los 25 segundos.
+        self._post({"messaging_product": "whatsapp", "status": "read", "message_id": id_canal,
+                    "typing_indicator": {"type": "text"}})
+
+    def recordar_audio(self, media_id: str, url: str, tipo_mime: str) -> None:
+        if not es_de_meta(url):
+            log.warning("el enlace de un audio no es de Meta: no se usa")
+            return
+        with self._candado:
+            self._enlaces[media_id] = (url, tipo_mime, self._reloj() + VALIDEZ_ENLACE)
+            while len(self._enlaces) > ENLACES_RECORDADOS:              # salen los más viejos
+                del self._enlaces[next(iter(self._enlaces))]
+
     def descargar_media(self, media_id: str) -> tuple[bytes, str]:
-        cabeceras = {"Authorization": f"Bearer {self._token}"}
-        pedido = urllib.request.Request(f"{self._url}/{media_id}", headers=cabeceras)
-        with _abrir(pedido, self._timeout) as respuesta:
+        directo = self._bajar_directo(media_id)
+        if directo is not None:
+            return directo
+        with self._pedir(f"{self._url}/{media_id}") as respuesta:
             datos = json.loads(respuesta.read())
         if int(datos.get("file_size") or 0) > TAMANO_MAXIMO_AUDIO:       # lo que informa Meta: ni se baja
             raise AudioMuyGrande()
-        with _abrir(urllib.request.Request(datos["url"], headers=cabeceras), self._timeout) as respuesta:
-            contenido = respuesta.read(TAMANO_MAXIMO_AUDIO + 1)           # nunca más que el tope, diga lo que diga
+        with self._pedir(datos["url"]) as respuesta:
+            contenido = self._leer(respuesta)
+        return contenido, datos.get("mime_type", "application/octet-stream")
+
+    def _bajar_directo(self, media_id: str) -> tuple[bytes, str] | None:
+        """El audio por el enlace que trajo el webhook. None si no hay uno vigente o no sirvió: se baja como siempre."""
+        with self._candado:
+            url, tipo, vence = self._enlaces.pop(media_id, (None, "", 0.0))
+        if url is None or self._reloj() >= vence:
+            return None
+        try:
+            with self._pedir(url) as respuesta:
+                if respuesta.headers.get_content_maintype() == "text" or respuesta.headers.get_content_subtype() == "json":
+                    raise ValueError("no es un audio")
+                contenido = self._leer(respuesta)
+            if not contenido:
+                raise ValueError("vino vacío")
+        except AudioMuyGrande:
+            raise
+        except Exception as e:  # noqa: BLE001 - queda el camino de siempre. El enlace no va al log: abre el audio
+            log.warning("el enlace del webhook no sirvió para bajar el audio (%s, HTTP %s): se pide otro",
+                        type(e).__name__, getattr(e, "estado", None))
+            return None
+        log.info("audio bajado con el enlace del webhook")
+        return contenido, tipo
+
+    def _pedir(self, url: str):
+        return _abrir(urllib.request.Request(url, headers={"Authorization": f"Bearer {self._token}"}), self._timeout)
+
+    @staticmethod
+    def _leer(respuesta) -> bytes:
+        contenido = respuesta.read(TAMANO_MAXIMO_AUDIO + 1)               # nunca más que el tope, diga lo que diga
         if len(contenido) > TAMANO_MAXIMO_AUDIO:
             raise AudioMuyGrande()
-        return contenido, datos.get("mime_type", "application/octet-stream")
+        return contenido

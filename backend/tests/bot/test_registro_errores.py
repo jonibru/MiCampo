@@ -61,6 +61,9 @@ class CanalQueNoEnvia:
     def enviar_opciones(self, telefono, texto, opciones):
         raise self.error
 
+    def mostrar_escribiendo(self, id_canal):
+        raise self.error
+
     def descargar_media(self, media_id):
         return b"audio-" + media_id.encode(), "audio/ogg"
 

@@ -248,11 +248,12 @@ def test_se_puede_sacar_un_lote(decir, admin, est):
     assert [f[2] for f in labores(admin, est)] == ["Lote 3", "Lote 5"]
 
 
-def test_un_producto_nuevo_en_varios_lotes_se_crea_una_sola_vez(decir, admin, est):
+def test_un_producto_nuevo_en_varios_lotes_se_crea_una_sola_vez(decir, canal, admin, est):
     r = decir("pulvericé 4 y 5 con Zurdazo", lote="4 y 5", campo="Sánchez", tipo="pulverizacion", fecha_dicha="hoy",
               insumos=[{"producto": "Zurdazo", "dosis_ha": 1, "unidad": "l", "categoria": "herbicida"}])
     assert "Producto nuevo" in r
-    assert decir("Sí").startswith("Listo, cargué las 2:")
+    assert decir("Sí") == "Zurdazo quedó en −150 l. ¿Cargamos la compra?"            # D6
+    assert canal.textos()[-2].startswith("Listo, cargué las 2:")
     assert admin.execute("select count(*) from producto where establecimiento_id = %s and nombre = 'Zurdazo'",
                          (est["est"],)).fetchone()[0] == 1
 

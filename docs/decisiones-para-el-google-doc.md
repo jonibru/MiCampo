@@ -453,3 +453,69 @@ Modelo de datos:
 | 23 Dic 2026 | Cada silobolsa se sigue por separado, en lugar de un solo bolsón por grano (RN-33) | Es como se manejan en el campo: hay que saber qué hay en cada una y dónde está |
 |---|---|---|
 | 23 Dic 2026 | La silobolsa guarda el lote de origen, opcional (RN-33) | Hace falta para calcular después el costo por kilo de lo guardado |
+
+---
+
+## 23/12 · Orden para el plaguero y aviso de compra (RF-08, RF-37, RF-43, RB-07, RN-32)
+
+**Nuevo:** se puede armar la orden de una pulverización, en el panel o por el bot, para mandársela al plaguero. Dice qué va en cada tachada.
+
+- Datos: lote, ha (por defecto las limpias), mosquito o dron contratado, tanque, caldo y productos con su dosis por ha.
+- La orden no mueve stock ni costos. Por eso el bot la guarda sin pedir el "Sí": es la única carga que no lo pide.
+- Lleva un número correlativo por establecimiento. No se edita: se anula y se hace otra (RN-09).
+- Se manda como texto de WhatsApp o en PDF.
+- Cuando el plaguero termina, el dueño o el encargado le dice "hecho" al bot. El bot muestra la labor, con lo que haya cambiado, y la carga con el "Sí".
+- En el panel, "Marcar como hecha" carga la labor con un solo toque, con los datos de la orden y fecha de hoy. Por ahora no hay un paso para cambiar lo que se aplicó.
+- Si la labor se anula, la orden vuelve a quedar pendiente.
+- El tanque y el caldo de cada equipo los carga el dueño en Valores de referencia.
+- La arman y la ven el dueño y el encargado, sin importes (RB-18). El encargado anula solo las suyas.
+
+**Precisa la decisión del 21/12 sobre el stock negativo:** el bot avisa solo la vez que un producto pasa a negativo con una labor, y ofrece cargar la compra. Si ya estaba negativo, no dice nada.
+
+### Texto nuevo para el Google Doc
+
+#### RF nuevo (Labores): falta ponerle número
+
+> Armar la orden de una pulverización para el plaguero: lote, hectáreas, equipo, tanque, caldo y productos con su dosis. El sistema calcula cuántas tachadas son y qué va en cada una, y la da como texto para WhatsApp o en PDF. No mueve stock ni costos. Al marcarla como hecha se carga la labor.
+
+#### RB-07 (Confirmación), se agrega al final
+
+> Excepción: la orden para el plaguero se guarda sin confirmación, porque no mueve stock ni costos (23/12/2026).
+
+#### RN-32 (Stock), se agrega al final
+
+> Por WhatsApp se avisa solo cuando un producto pasa a negativo con esa carga, y se ofrece cargar la compra (23/12/2026).
+
+#### RF-37 y RF-43
+
+RF-37 suma el tanque y el caldo de cada equipo a los valores de referencia. RF-43: "+ Cargar" suma "Orden para el plaguero", y Más suma Órdenes.
+
+#### Modelo de datos
+
+> `orden_trabajo`: número, lote, fecha, ha, equipo, tanque y caldo. `orden_insumo`: producto y dosis por ha. `equipo_pulverizador`: tanque y caldo por equipo; un cambio es una fila nueva. `labor` suma `orden_id`: la orden está hecha si tiene una labor vigente. Las tachadas se calculan, no se guardan.
+
+#### Registro de decisiones, filas nuevas
+
+| 23 Dic 2026 | La orden para el plaguero se guarda sin pedir el "Sí"; lo que lo pide es "hecho", que carga la labor (RB-07) | La orden no cambia stock ni costos, y si está mal se hace otra |
+|---|---|---|
+| 23 Dic 2026 | El bot avisa el stock negativo solo cuando un producto pasa a negativo, y ofrece cargar la compra (RN-32) | Avisar en cada carga cansaba; avisar una vez sirve para acordarse de cargar la compra |
+| 23 Dic 2026 | El tanque y el caldo los carga el dueño, por equipo, y se pueden cambiar en cada orden (RF-37) | Un tanque equivocado da mal la mezcla: no se calcula con un valor supuesto |
+
+---
+
+## 23/12 · El bot muestra "escribiendo…" y responde antes (RNF-07, RB-03, RNF-12)
+
+**Antes:** a cada audio contestaba "Procesando el audio..." y después mandaba la respuesta.
+
+**Nuevo:** en lugar de ese mensaje, WhatsApp muestra "escribiendo…" hasta que llega la respuesta, también con los textos que pasan por el modelo. El mensaje de la persona queda marcado como leído.
+
+Para responder antes, el bot hace varias cosas a la vez:
+
+- Lee los datos de la carga mientras clasifica el mensaje, si las palabras dan una pista. Se usa solo si coincide con lo que dice la clasificación, así que el resultado no cambia. Cuando no coincide, esa llamada se paga igual: cerca de 1 de cada 5 mensajes, y va en el costo por mensaje (RNF-12).
+- Lee juntas las cargas de un mismo mensaje.
+- Guarda el audio (RB-03) mientras responde.
+
+#### Registro de decisiones, fila nueva
+
+| 23 Dic 2026 | El bot muestra "escribiendo…" en lugar de mandar "Procesando el audio...", y hace a la vez lo que antes hacía de a un paso (RNF-07) | La espera se notaba. Se aceptan algunas llamadas de más al modelo a cambio de unos 2 segundos menos |
+|---|---|---|

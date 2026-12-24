@@ -86,7 +86,7 @@ def test_valores_de_referencia(cliente, est):
                                     "vigente_desde": "2026-12-04"} or servicios["siembra"]["valor"] == "48.0000"
     assert servicios["carpida"]["tipo_labor"] == {"codigo": "carpida", "nombre": "Carpida manual"}
     assert servicios["carpida"]["valor"] == "12.0000" and "otra" not in servicios
-    assert set(v) == {"servicios"}                                     # sin pago_dia_temporal (17/12/2026)
+    assert set(v) == {"servicios", "equipos"}                          # sin pago_dia_temporal (17/12/2026)
     assert ok(cliente.get("/api/valores-referencia", headers=est["h_encargado"])) == v   # RB-18: los ve
 
 

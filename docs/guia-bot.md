@@ -11,7 +11,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - Si falta un dato o algo no coincide con la base (un lote, un producto), **pregunta solo eso**. Se contesta con lo que falta, sin repetir todo.
 - Las respuestas a una lista se pueden dar con el **número** ("2"), **en palabras** ("la segunda"), con el **nombre** ("el del molino") o describiéndola ("el de 66", "el más fuerte"). En la misma respuesta se puede agregar otro dato: "el de 66, pero lo pagué 4 dólares".
 - Si la respuesta descarta opciones pero no alcanza para elegir una ("Glifosato" entre tres glifosatos y un glufosinato), el bot **achica la lista**: "Entendí «Glifosato», pero hay 3 que coinciden. ¿Cuál?", numerada de nuevo desde 1. "Ninguno, crearlo nuevo" sigue al final.
-- A cada audio contesta enseguida "Procesando el audio..." y después manda la respuesta. Con los textos no.
+- Mientras prepara la respuesta, WhatsApp muestra **"escribiendo…"**, con los audios y con los textos. No aparece con lo que contesta en el momento (un "Sí" escrito) ni con un mensaje que queda esperando a que se resuelva el anterior. WhatsApp lo saca al llegar la respuesta, o a los 25 segundos. El mensaje queda con las tildes de leído.
 - El bot interpreta cada respuesta sabiendo qué preguntó, aunque el audio se haya transcripto con palabras cambiadas o en otro orden.
 - Para no seguir con una carga alcanza con decirlo como salga ("olvidate", "dejá, la cargo después"): la cancela.
 - Lo que no entiende lo **cita** ("No entendí «uh, no sé»."): así se ve qué escuchó, por ejemplo si el audio se transcribió mal.
@@ -32,6 +32,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 | Gasoil comprado | "Compré 5000 litros de gasoil en la cooperativa" | litros; el precio y el proveedor son opcionales y no se preguntan |
 | Gasoil que trajeron | "Hoy trajeron 2000 litros de gasoil", "retiré", "llegó", "descargaron" | litros |
 | Silobolsa | "Armamos una silobolsa en el lote 5 con 120 toneladas de girasol, humedad 10,5" | dónde está (un lote o la casa), qué grano, cuántas toneladas |
+| Orden para el plaguero | "Armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1" | lote, equipo, productos y dosis por ha; tanque y caldo, solo si nunca se cargaron |
 
 **Labores que entiende:** siembra (con cultivo y semilla), resiembra, pulverización (mosquito, selectiva, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco (es el desencontrado, el único que hay), rastra de cadena, rolo picador, rolo desterronador ("el rolo" a secas es el picador), carpida a mano y "otra" (con descripción).
 
@@ -87,6 +88,35 @@ Desde el 23/12. Cada silobolsa se carga y se sigue por separado: grano, tonelada
 - Se corrige y se deshace como cualquier carga; al anularla se anulan también sus kilos y el nombre queda libre.
 - Todavía no: sacar kilos, entregar, vender ni ponerle precio.
 
+## Órdenes para el plaguero
+
+Desde el 23/12. El bot calcula qué va en cada tachada y arma el mensaje para reenviarle al plaguero.
+
+- **Se guarda sin pedir el "Sí"**, porque no mueve stock ni costos. Lo único que se confirma es un producto que no está en ningún lado.
+- **Llega en un mensaje solo**, sin emojis ni preguntas, listo para reenviar. Las instrucciones van en otro, con el botón "Mandamela en PDF".
+- **Tanque y caldo:** los que cargó el dueño en Valores de referencia. Si nunca se cargaron, los pregunta; lo que contesta el dueño queda para las próximas, lo que contesta el encargado vale para esa. "Con el tanque de 2500" vale solo para esa orden.
+- **Hectáreas:** las limpias del lote, salvo que se digan otras.
+- **Dosis:** por ha, en litros o kilos; entiende cc y gramos. Un total ("200 litros de glifosato") lo pasa a dosis por ha.
+- **Varios lotes:** arma una orden por lote. Si el mensaje trae además otra carga, la orden va al final.
+- **Corregir:** "en la orden el glifosato era 3" anula esa y hace otra, con otro número. "Deshacer" la anula.
+- **PDF:** con el botón o pidiéndolo ("mandame el PDF de la orden 3", "pasame el PDF de Las 80").
+
+**"Hecho".** Lo dice el dueño o el encargado; el plaguero no es usuario.
+
+- "Hecho", "el plaguero terminó Las 80" o "hecha la orden 3" muestra la labor con la fecha de hoy y pide el "Sí". Con el "Sí" se carga, se descuenta el stock y la orden queda hecha.
+- Se puede decir lo que cambió: "hecho, al final fueron 75 ha", o corregirlo antes del "Sí".
+- Con varias pendientes pregunta cuál. Si hay una carga esperando confirmación, esa va primero.
+- Deshacer la labor deja la orden pendiente otra vez.
+- "Ayer fumigamos el lote 3" sigue siendo una labor: no marca ninguna orden como hecha.
+
+## Aviso de compra
+
+Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativo con esa carga: "Aceite metilado quedó en −80 l. ¿Cargamos la compra?", con "Sí, cargar" y "Después".
+
+- Si ya estaba negativo no dice nada. Si una compra lo repone y vuelve a bajar de 0, avisa otra vez.
+- "Sí, cargar" abre la compra con el producto puesto y pregunta lo que falta.
+- No traba nada: si se manda otra cosa, la atiende normal. Con mensajes en cola no pregunta.
+
 ## Puntos de lluvia
 
 - Los lugares donde se mide (casa, Rivas, estancia). Varios en un mensaje se confirman en un solo bloque, con el **promedio** y un renglón por punto; se puede corregir o sacar uno ("la 2 fueron 25", "la 3 no").
@@ -100,7 +130,7 @@ Desde el 23/12. Cada silobolsa se carga y se sigue por separado: grano, tonelada
 - **Lluvias:** "¿Cuánto llovió este mes?", "¿cuánto llovió en octubre?", "los últimos 10 días". Los mm de cada día son el promedio de los puntos. Con un punto ("¿cuánto llovió en Rivas este mes?"), lo de ese punto más lo general.
 - **Stock de un producto:** "¿Qué stock hay de glifosato?", "¿cuánto Roundup queda?". Si lo dicho es el comienzo del nombre o de un alias de algunos productos ("glifo"), solo esos: no los que se parecen por las letras (Glufosinato). Lo mismo en las cargas. Lo ven el dueño y el encargado, sin importes (RB-18). Si el producto se nombra por una marca, la respuesta dice la equivalencia ("Roundup (equivale a Glifosato 79%)"). Si hay varios parecidos, los lista numerados con su stock y espera la elección: "2", "el dos", "el 79" o el nombre ("Glifosato 79%") responde con ese, sin preguntar de nuevo. La lista no bloquea: si lo que sigue es otra consulta o una carga, se atiende normal, y vence a los 30 minutos, igual que la de los lotes. Si hay una carga esperando el "Sí", la lista va sin números y pide el nombre completo. Si no hay ninguno, lo dice.
 - **Repuestos por máquina o modelo (HU-12):** "¿Qué repuestos hay para el John Deere?", "¿cuántos filtros de aceite tengo?". Lista hasta 10 con su modelo y su stock.
-- **Stock negativo (RB-32):** en las cargas no se avisa por WhatsApp, solo en el panel (desde el 21/12). Al consultar el stock se informa tal cual ("-10 l") y se avisa que conviene revisarlo.
+- **Stock negativo (RB-32):** en las cargas se avisa solo la vez que el producto pasa a negativo (ver "Aviso de compra"). Al consultar el stock se informa tal cual ("-10 l") y se avisa que conviene revisarlo.
 - **Gasoil:** "¿Cuánto gasoil tengo a favor?", "¿cuánto falta que traigan?", "¿cuánto gasoil se compró este año?", "¿cuándo trajeron gasoil?". Dice lo que queda a favor, lo comprado y lo traído en el período (sin período, el último año) y lista las 5 cargas más recientes. El precio anotado, en dólares, solo si alguna carga lo tiene y para quien ve costos (RB-18). Lo que queda a favor es lo que falta que traigan, no lo que hay en el tanque: el stock de combustible sigue afuera, y lo aclara.
 - **Lotes y campos (historial):** "¿Cuándo arrancó la siembra en el lote 3?" (la primera de esa labor en el ciclo abierto), "¿cuándo se fumigó en La Loma?" (las 3 últimas, con fecha y productos), "¿qué se hizo en el lote 5 este mes?" (labores y las lluvias del establecimiento; sin período, los últimos 30 días). Un nombre suelto se busca primero como campo y después como lote. "El lote del molino de la casa" se entiende como el Lote molino del Campo Casa (sin artículos ni "campo"/"estancia"). "¿Qué se hizo esta semana en el campo?", "en el establecimiento" o sin nombrar un lugar: todo el establecimiento, con el campo de cada lote. Si el lote es ambiguo, no existe o no se nombra ("este lote"), el bot lista los lotes numerados (hasta 10) y, si el mensaje siguiente elige uno ("2", "el de La Loma", "el Lote molino del Campo Casa"), responde la misma consulta con ese lote, sin repetirla (pedido del 15/12/2026). No bloquea: si el mensaje siguiente es otra cosa, sigue su camino. La elección por nombre vale con mensajes de hasta 6 palabras (una carga que nombra un lote no se toma como elección) y vence a los 30 minutos. Si hay una carga esperando confirmación, no se queda esperando la elección: pide la consulta completa, como antes. Sin importes para nadie (los costos son la consulta de gasto).
 - **Gasto por lote, campaña, establecimiento y período:** "¿Cuánto se va gastando en el lote 3?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto llevo gastado en la campaña de soja 26/27?", "¿cuánto me costó el maíz?". Solo el dueño o el encargado con costos habilitados; si no, responde que no tiene permiso (HU-08).

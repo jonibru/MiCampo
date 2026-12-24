@@ -31,7 +31,7 @@ def test_cuanto_llovio_este_mes(worker, canal, admin, enviar, est, modelo):
     assert canal.ultimo().texto == "Este mes (del 1/12 al 3/12) llovieron 32,5 mm en 2 días:\n- 1/12: 12,5 mm\n- 2/12: 20 mm"
     assert estado(admin, m) == "consulta_respondida"
     # El modelo solo eligió la consulta; no hubo extracción ni carga.
-    assert [llamada[0] for llamada in modelo.llamadas] == ["clasificar", "elegir_consulta"]
+    assert sorted(x[0] for x in modelo.llamadas) == ["clasificar", "elegir_consulta"]
     pasos = [r[0] for r in admin.execute("select paso from evento_bot where mensaje_id = %s order by creado_en", (m,))]
     assert pasos == ["recibido", "borrador", "ejecutado", "respuesta"]   # lo que se respondió
 

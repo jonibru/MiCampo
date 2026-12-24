@@ -4,6 +4,7 @@ Los números NUMERIC viajan como texto (nunca como número de JSON); las fechas 
 """
 import re
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from micampo.operaciones import ErrorValidacion, NoExiste
@@ -62,6 +63,11 @@ def numero_texto(valor, campo: str, nombre: str):
     plural = nombre.startswith(("las ", "los "))
     raise ErrorValidacion(f"{nombre[:1].upper()}{nombre[1:]} tiene{'n' if plural else ''} que ir como texto, "
                           "por ejemplo \"12.5\".", campo)
+
+
+def numero_json(valor: Decimal | None) -> str | None:
+    """Un NUMERIC para la respuesta: texto con punto decimal y sin ceros de más ("120", "85.5")."""
+    return None if valor is None else f"{valor.normalize():f}"
 
 
 def texto_o_nada(valor, campo: str, nombre: str) -> str | None:

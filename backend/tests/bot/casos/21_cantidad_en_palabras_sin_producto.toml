@@ -22,7 +22,7 @@ contiene = ["¿de qué producto?", "1. Cipermetrina", "2. Zeta aceite"]
 
 [[turnos]]
 persona = "Del aceite"
-contiene = ["Zeta aceite", "150 l en total", "140 l en total"]
+contiene = ["Cipermetrina: 2 l/ha", "Zeta aceite: 2,1429 l/ha"]
 
 [[turnos]]
 persona = "Sí"
