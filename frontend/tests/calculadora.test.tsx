@@ -2,10 +2,11 @@
 // kilos se paga una orden del plaguero. Es un margen: la ve quien ve todo y la guarda solo el dueño.
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DatosCalculadora, ProyeccionGuardada } from "../src/api/tipos";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
+import { enLaCompu } from "./datos";
 import { HOY, servidor } from "./preparar";
 
 type Usuario = ReturnType<typeof abrir>["usuario"];
@@ -91,6 +92,46 @@ describe("quién la ve (RB-18)", () => {
       else expect(await screen.findByText("No tenés permiso para ver los márgenes. Pedile al dueño que te los habilite.")).toBeInTheDocument();
       pantalla.unmount();
     }
+  });
+});
+
+describe("cómo se llega (pedido del 24/12/2026)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  // En Inicio se llama Calculadora; la de la barra de la compu dice solo eso.
+  const enlace = { name: /^(¿Cuánto me deja\?|(Hacer números)?CalculadoraEl margen)/ };
+
+  it.each([["celular", false], ["compu", true]])("desde Inicio y desde Análisis, en %s, y vuelve a donde estaba", async (_, compu) => {
+    if (compu) enLaCompu();
+    for (const [ruta, vuelve] of [["/inicio", "Inicio"], ["/analisis", "Análisis"]]) {
+      const { usuario, unmount } = abrir("dueno", ruta);
+      await usuario.click(await screen.findByRole("link", enlace));
+      expect(await screen.findByRole("heading", { level: 1, name: "¿Cuánto me deja?" })).toBeInTheDocument();
+      expect(document.querySelector(".pantalla__volver")).toHaveTextContent(vuelve);
+      unmount();
+    }
+  });
+
+  it("entrando directo, vuelve a Más en el celular; en la compu está en la barra y no hay a dónde volver", async () => {
+    const celular = abrir("dueno", "/cuanto-me-deja");
+    await screen.findByRole("heading", { level: 1, name: "¿Cuánto me deja?" });
+    expect(document.querySelector(".pantalla__volver")).toHaveTextContent("Más");
+    celular.unmount();
+    enLaCompu();
+    abrir("dueno", "/cuanto-me-deja");
+    await screen.findByRole("heading", { level: 1, name: "¿Cuánto me deja?" });
+    expect(document.querySelector(".pantalla__volver")).toBeNull();
+  });
+
+  it.each([["sin_costos", 0], ["costos", 0], ["todo", 1]] as const)("un encargado con visibilidad %s ve %i enlaces en Inicio y en Análisis (RB-18)", async (visibilidad, cuantos) => {
+    estadoSimulada().establecimiento.visibilidad_encargado = visibilidad;
+    const inicio = abrir("encargado", "/inicio");
+    await screen.findByRole("region", { name: "Planificación" });
+    await screen.findByText("Ayer · Pulverización con mosquito");
+    expect(screen.queryAllByRole("link", enlace)).toHaveLength(cuantos);
+    inicio.unmount();
+    abrir("encargado", "/analisis");
+    await screen.findByText(/^Todavía no hay dos lotes/);
+    expect(screen.queryAllByRole("link", enlace)).toHaveLength(cuantos);
   });
 });
 

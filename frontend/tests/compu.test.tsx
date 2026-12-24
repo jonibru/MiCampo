@@ -13,14 +13,14 @@ describe("la barra de arriba", () => {
   it("tiene todas las secciones y Cargar al final, adentro del encabezado, y es una sola", async () => {
     abrir("dueno", "/inicio");
     const nav = await screen.findByRole("navigation", { name: "Secciones" });
-    expect([...nav.children].map((x) => x.textContent)).toEqual(["Inicio", "Lotes", "Historial", "Lluvias", "Cobertura", "Análisis", "Más", "Cargar"]);
+    expect([...nav.children].map((x) => x.textContent)).toEqual(["Inicio", "Lotes", "Historial", "Lluvias", "Calculadora", "Más", "Cargar"]);
     expect(nav.closest(".cabecera")).not.toBeNull();
   });
 
   it("cada pantalla marca una sola sección", async () => {
     for (const [ruta, seccion] of [
-      ["/inicio", "Inicio"], ["/lotes/lo-1", "Lotes"], ["/labores/la-1", "Historial"], ["/lluvias", "Lluvias"], ["/cobertura", "Cobertura"],
-      ["/analisis", "Análisis"], ["/gastos", "Análisis"], ["/ordenes", "Más"], ["/campos", "Más"],
+      ["/inicio", "Inicio"], ["/lotes/lo-1", "Lotes"], ["/labores/la-1", "Historial"], ["/lluvias", "Lluvias"], ["/cobertura", "Más"],
+      ["/analisis", "Más"], ["/gastos", "Más"], ["/cuanto-me-deja/lo-1", "Calculadora"], ["/ordenes", "Más"], ["/campos", "Más"],
     ]) {
       const { unmount } = abrir("dueno", ruta);
       await screen.findByRole("heading", { level: 1 });
@@ -29,7 +29,7 @@ describe("la barra de arriba", () => {
     }
   });
 
-  it("Lluvias, Cobertura y Análisis están en la barra: no llevan un volver a Más, salvo que se venga de otra pantalla", async () => {
+  it("Lluvias está en la barra: no lleva un volver a Más, salvo que se venga de otra pantalla", async () => {
     const { usuario } = abrir("dueno", "/lluvias");
     await screen.findByRole("heading", { level: 1, name: "Lluvias" });
     expect(document.querySelector(".pantalla__volver")).toBeNull();
@@ -48,6 +48,16 @@ describe("la barra de arriba", () => {
 });
 
 describe("Inicio", () => {
+  it("al final, Planificación con las tres cuentas; quien no ve márgenes tiene dos y no ve la sección arriba (RB-18)", async () => {
+    const titulos = async () => within(await screen.findByRole("region", { name: "Planificación" })).getAllByRole("link").map((l) => l.querySelector(".dato__valor")!.textContent);
+    const { unmount } = abrir("dueno", "/inicio");
+    expect(await titulos()).toEqual(["Calculadora", "¿Para cuántas ha alcanza?", "Comparar lotes"]);
+    unmount();
+    abrir("encargado", "/inicio");
+    expect(await titulos()).toEqual(["¿Para cuántas ha alcanza?", "Comparar lotes"]);
+    expect(barra().queryByRole("link", { name: "Calculadora" })).not.toBeInTheDocument();
+  });
+
   it("el dueño ve la gestión de la campaña: el total y lo que va por ha de cada cultivo", async () => {
     sojaEnElLote2();
     const { usuario } = abrir("dueno", "/inicio");

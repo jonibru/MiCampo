@@ -7,7 +7,7 @@ import { Aviso, Cargando, Encabezado } from "../../ui/comunes";
 import { Icono } from "../../ui/iconos";
 import { conSigno, SIN_PERMISO_MARGEN } from "../../ui/margen";
 import { surcoDeCultivo } from "../../ui/surco";
-import { useOrigen, useVolver } from "../../ui/volver";
+import { useOrigen, useVolverAMas } from "../../ui/volver";
 import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 
 // ¿Cuánto me deja? (mejoras de diciembre, punto 2): los lotes sembrados, juntos por grano, con lo que deja cada uno por ha con
@@ -15,7 +15,7 @@ import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 
 export function Calculadoras() {
   const yo = useYo();
-  const volver = useVolver({ a: "/mas", texto: "Más" });
+  const volver = useVolverAMas();
   const veTodo = !!yo.data && puedeVerTodo(yo.data);
   const consulta = useCalculadoras(veTodo);
   return (

@@ -36,7 +36,7 @@ export function useVolver(porDefecto: Origen): Origen {
 }
 
 /**
- * Lo mismo para Lluvias, Cobertura y Análisis: en la compu tienen su lugar en la barra de arriba y, si no se vino de otra
+ * Lo mismo para Lluvias y la calculadora: en la compu tienen su lugar en la barra de arriba y, si no se vino de otra
  * pantalla, no hay a dónde volver; en el celular se entra por Más.
  */
 export function useVolverAMas(): Origen | undefined {

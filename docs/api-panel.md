@@ -877,7 +877,7 @@ Por defecto, los últimos 30 días. De la más nueva a la más vieja, sin anulad
   "comprado": "60000.00", "traido": "15000.00", "total_usd": "75000.00", "cargas": [] }
 ```
 
-- `saldo` es **de siempre**, no del período. `tope` es lo que había a favor después de la última compra y `nivel`, qué parte queda, de 0 a 100 (mínimo 1 si queda algo; 0 sin nada a favor o en negativo): hasta dónde va lleno el camión de la pantalla.
+- `saldo` es **de siempre**, no del período. `tope` es lo que había a favor después de la última compra y `nivel`, qué parte queda, de 0 a 100 (mínimo 1 si queda algo; 0 sin nada a favor o en negativo): hasta dónde va lleno el tanque de la pantalla.
 - `comprado` y `traido` de afuera son del período; una `compra_entregada` cuenta en los dos. `total_usd` suma solo las que tienen precio.
 
 ### `POST /api/combustible/{id}/anular` · implementado

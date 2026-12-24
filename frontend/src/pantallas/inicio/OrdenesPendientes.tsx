@@ -99,10 +99,10 @@ export function OrdenesPendientes() {
   const faltan = filas.filter((f) => f.momento !== "hecha").length;
   const visibles = filas.filter((f, n) => estaHecha(f) || filas.slice(0, n).filter((x) => !estaHecha(x)).length < MAXIMO);
   return (
-    <section className={`ordenes${varias ? " ordenes--varias" : ""}`} aria-label="Órdenes pendientes">
+    <section className="ordenes" aria-label="Órdenes pendientes">
       {varias && <h2 className="ordenes__titulo">{faltan === 0 ? "Órdenes hechas" : faltan === 1 ? "1 orden pendiente" : `${faltan} órdenes pendientes`}</h2>}
       <ul>
-        {visibles.map((f) => <Renglon key={f.orden.id} fila={f} conDibujo={!varias} marcar={marcar} deshacer={deshacer} />)}
+        {visibles.map((f) => <Renglon key={f.orden.id} fila={f} marcar={marcar} deshacer={deshacer} />)}
       </ul>
       {visibles.length < filas.length && (
         <Link className="ordenes__mas" to="/ordenes" state={origen()}>Ver las {faltan}<Icono nombre="seguir" tamano={20} /></Link>
@@ -111,8 +111,8 @@ export function OrdenesPendientes() {
   );
 }
 
-function Renglon({ fila, conDibujo, marcar, deshacer }: {
-  fila: FilaOrden; conDibujo: boolean; marcar: (o: Orden) => void; deshacer: (o: Orden) => void;
+function Renglon({ fila, marcar, deshacer }: {
+  fila: FilaOrden; marcar: (o: Orden) => void; deshacer: (o: Orden) => void;
 }) {
   const origen = useOrigen();
   const nombre = useNombreDeLote();
@@ -122,21 +122,20 @@ function Renglon({ fila, conDibujo, marcar, deshacer }: {
   return (
     <li className={`orden${hecha ? " orden--hecha" : ""}`}>
       <Link className="orden__enlace" to={`/ordenes/${o.id}`} state={origen()}>
-        {conDibujo && <Dibujo nombre="pulverizadora" />}
+        <Dibujo nombre="pulverizadora" />
         <span className="orden__textos">
           <span className="orden__numero">{o.nombre} · {hecha ? "Hecha" : "Pendiente"}</span>
           <b>{nombre(o.lote)} · {formatearSinCeros(o.ha)}&nbsp;ha</b>
           <small>{primeraMayuscula(o.equipo.codigo)} · {cuantasTachadas(o)}</small>
         </span>
-        {conDibujo && <span className="flecha"><Icono nombre="seguir" /></span>}
       </Link>
       {hecha ? (
         <button type="button" className="boton" onClick={() => deshacer(o)} disabled={momento === "deshaciendo"} aria-label={`Deshacer ${cual}: vuelve a quedar pendiente`}>
           {momento === "deshaciendo" ? "Un momento…" : "Deshacer"}
         </button>
       ) : (
-        <button type="button" className="boton boton--principal" onClick={() => marcar(o)} disabled={momento === "marcando"} aria-label={`Marcar como hecha ${cual}`}>
-          {momento === "marcando" ? "Cargando…" : conDibujo ? "Marcar como hecha" : "Hecha"}
+        <button type="button" className="boton" onClick={() => marcar(o)} disabled={momento === "marcando"} aria-label={`Marcar como hecha ${cual}`}>
+          {momento === "marcando" ? "Cargando…" : "Hecha"}
         </button>
       )}
       <div role="status" className="orden__nota">

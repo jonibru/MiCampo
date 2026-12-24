@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import type { DesmonteSim } from "../src/api/simulada/estado";
 import { abrir } from "./abrir";
+import { sojaEnElLote2 } from "./datos";
 import { HOY, servidor } from "./preparar";
 
 // Simulada: La Loma tiene Lote 1 (soja abierta, 120 ha, con las labores la-1 pulverización y la-2 disco) y Lote 2
@@ -27,10 +28,10 @@ const nombres = () => fichas().map((l) => l.querySelector("strong")!.textContent
 const ficha = (nombre: string) => screen.findByRole("link", { name: new RegExp(`^${nombre}, `) });
 
 describe("lista de lotes", () => {
-  it("una ficha por lote, primero los sembrados, y deja afuera los archivados", async () => {
+  it("una ficha por lote, por nombre, y deja afuera los archivados", async () => {
     abrir("dueno", "/lotes");
     await ficha("Lote 1");
-    expect(nombres()).toEqual(["Lote 1", "Lote 3", "Lote 2"]); // los campos van por nombre: El Bajo y La Loma
+    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
     expect(screen.getByRole("banner")).not.toHaveTextContent("Campo Viejo");
     expect(screen.getByText("3 lotes · 250 ha limpias")).toBeInTheDocument();
   });
@@ -104,6 +105,97 @@ describe("lista de lotes", () => {
     await screen.findByRole("alert");
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(await ficha("Lote 1")).toBeInTheDocument();
+  });
+});
+
+describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
+  const ordenar = () => screen.findByRole("combobox", { name: "Cómo ordenar los lotes" });
+  const opciones = async () => within(await ordenar()).getAllByRole("option").map((o) => o.textContent);
+
+  it("por nombre, con los números como números, y con el mismo nombre por campo", async () => {
+    const lo2 = estadoSimulada().lotes.find((l) => l.id === "lo-2")!;
+    estadoSimulada().lotes.push({ ...lo2, id: "lo-10", nombre: "Lote 10" }, { ...lo2, id: "lo-a", nombre: "el Ñandú" }, { ...lo2, id: "lo-b", nombre: "Lote 2", campo_id: "ca-2" });
+    abrir("dueno", "/lotes");
+    await ficha("Lote 1");
+    expect(nombres()).toEqual(["el Ñandú", "Lote 1", "Lote 2", "Lote 2", "Lote 3", "Lote 10"]);
+    expect(fichas()[2]).toHaveTextContent("El Bajo");
+    expect(await ordenar()).toHaveValue("nombre");
+  });
+
+  it("por actividad, arriba el de la última labor y al final los que no tienen", async () => {
+    sojaEnElLote2();
+    estadoSimulada().labores.at(-1)!.fecha = HOY;
+    const { usuario } = abrir("dueno", "/lotes");
+    await usuario.selectOptions(await ordenar(), "Ordenar por actividad");
+    await ficha("Lote 1");
+    expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
+  });
+
+  it("por costo por ha, arriba el que más lleva gastado por ha, con el total debajo", async () => {
+    sojaEnElLote2();
+    const { usuario } = abrir("dueno", "/lotes");
+    await usuario.selectOptions(await ordenar(), "Ordenar por costo por ha");
+    const primero = await ficha("Lote 2");
+    expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
+    expect(primero).toHaveTextContent("US$ 45/haTotal US$ 3.600");
+    expect(primero).toHaveAccessibleName(/US\$ 45\/ha\. US\$ 3\.600 en total$/);
+    await usuario.selectOptions(await ordenar(), "Ordenar por nombre");
+    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+    expect(await ficha("Lote 2")).not.toHaveTextContent("US$ 3.600");
+  });
+
+  it("lo que ordena es el costo por ha, no el total", async () => {
+    sojaEnElLote2();
+    estadoSimulada().lotes.find((l) => l.id === "lo-2")!.ciclo!.ha_limpias = "200.00";
+    abrir("dueno", "/lotes?orden=costo");
+    expect(await ficha("Lote 2")).toHaveTextContent("US$ 18/haTotal US$ 3.600");
+    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+  });
+
+  it("quien no ve costos no puede ordenar por costo, ni con la dirección (RB-18)", async () => {
+    sojaEnElLote2();
+    abrir("encargado", "/lotes?orden=costo");
+    await ficha("Lote 1");
+    expect(await opciones()).toEqual(["Ordenar por nombre", "Ordenar por actividad"]);
+    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+    expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
+  });
+
+  it("el orden sigue al filtrar, al volver a ver todos y al volver de un lote", async () => {
+    sojaEnElLote2();
+    const { usuario } = abrir("dueno", "/lotes?orden=costo");
+    await ficha("Lote 2");
+    await usuario.click(screen.getByRole("button", { name: "Con cultivo" }));
+    expect(nombres()).toEqual(["Lote 2", "Lote 1"]);
+    await usuario.click(await ficha("Lote 2"));
+    await screen.findByRole("heading", { level: 1, name: "Lote 2" });
+    await usuario.click(volver());
+    await ficha("Lote 2");
+    expect(nombres()).toEqual(["Lote 2", "Lote 1"]);
+    await usuario.click(screen.getByRole("button", { name: "Todos" }));
+    expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
+  });
+
+  it("si no llega el dato que los ordena, lo dice y los deja por nombre", async () => {
+    sojaEnElLote2();
+    servidor.use(http.get("*/api/campanas/gasto", () => HttpResponse.json({ error: "validacion", mensaje: "Algo falló." }, { status: 422 })));
+    abrir("dueno", "/lotes?orden=costo");
+    expect(await screen.findByText("No se pudo cargar el costo: los lotes están por nombre.")).toBeInTheDocument();
+    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+  });
+
+  it("Lotes no lleva a comparar: eso está en Más, en Inicio y en cada lote", async () => {
+    sojaEnElLote2();
+    abrir("dueno", "/lotes");
+    await ficha("Lote 2");
+    expect(screen.queryByRole("link", { name: /Comparar/ })).not.toBeInTheDocument();
+  });
+
+  it("con un solo lote no hay nada que ordenar", async () => {
+    estadoSimulada().lotes = estadoSimulada().lotes.filter((l) => l.id === "lo-1");
+    abrir("dueno", "/lotes");
+    await ficha("Lote 1");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });
 });
 

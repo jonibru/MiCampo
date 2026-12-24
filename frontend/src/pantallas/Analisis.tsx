@@ -6,7 +6,7 @@ import { useGastoCampana } from "../api/gastos";
 import { useLaboresDelAnio } from "../api/labores";
 import { mmDesde, useLluviasDelAnio } from "../api/lluvias";
 import type { GastoCampana, GastoCiclo, Labor } from "../api/tipos";
-import { puedeVerCostos, useYo } from "../sesion";
+import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { BarraDato } from "../ui/BarraDato";
 import { Cargando, Encabezado } from "../ui/comunes";
 import { AvisoReintentar, Dato } from "../ui/Dato";
@@ -14,17 +14,17 @@ import { AvisoIncompletas, sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
 import { comparables, lotesDe, type GrupoComparable } from "../ui/lotes";
 import { surcoDeCultivo } from "../ui/surco";
-import { useOrigen, useVolverAMas } from "../ui/volver";
+import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 
 // Análisis (pedido del 24/12/2026): los lotes del mismo cultivo y la misma campaña, uno al lado del otro. Cuánto llevan
 // gastado por ha y de dónde sale la diferencia, solo para quien ve costos (RB-18); qué se hizo en cada uno, para todos.
-// El margen y el rinde no van acá: son de Números.
+// El margen no va acá: está en "¿Cuánto me deja?", con su enlace al pie.
 
 export function Analisis() {
   const consulta = useCampos();
-  const volver = useVolverAMas();
+  const volver = useVolver({ a: "/mas", texto: "Más" });
   const [parametros, setParametros] = useSearchParams();
   const grupos = comparables(lotesDe(consulta.data?.campos ?? [])).filter((g) => g.lotes.length > 1);
   // Un cultivo puede tener lotes abiertos de dos campañas (la de primera sin cosechar y la nueva ya sembrada).
@@ -66,6 +66,7 @@ function Gastos() {
   if (!yo.data || !puedeVerCostos(yo.data)) return null;
   return (
     <div className="botones ancho" style={{ marginBottom: "var(--espacio)" }}>
+      {puedeVerTodo(yo.data) && <Link className="boton" to="/cuanto-me-deja" state={origen()}>¿Cuánto me deja?<Icono nombre="seguir" tamano={18} /></Link>}
       <Link className="boton" to="/gastos" state={origen()}>Gastos del año<Icono nombre="seguir" tamano={18} /></Link>
       <Link className="boton" to="/gastos/periodo" state={origen()}>Por período<Icono nombre="seguir" tamano={18} /></Link>
     </div>

@@ -12,7 +12,7 @@ import { AvisoReintentar } from "../ui/Dato";
 import { Icono } from "../ui/iconos";
 import { lotesDe } from "../ui/lotes";
 import { CampoNumero, paraEscribir } from "../ui/ordenes";
-import { useVolverAMas } from "../ui/volver";
+import { useVolver } from "../ui/volver";
 import { cobertura, porHa, type Cobertura as Cuenta } from "../util/cobertura";
 import { fechaCorta, hoy } from "../util/fechas";
 import { formatearSinCeros, leerNumero, multiplicarTextos, sumarTextos } from "../util/numeros";
@@ -34,7 +34,7 @@ export function Cobertura() {
   const campos = useCampos();
   const labores = useLaboresDelAnio(hoy());
   const ordenes = useOrdenes();
-  const volver = useVolverAMas();
+  const volver = useVolver({ a: "/mas", texto: "Más" });
   const pendiente = [productos, campos, labores, ordenes].find((c) => c.isPending);
   // Sin las labores ni las órdenes se puede hacer igual la cuenta; sin los productos o los lotes, no.
   const fallo = [productos, campos].find(falloSinDatos);

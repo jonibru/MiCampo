@@ -32,6 +32,13 @@ describe("marcar una orden desde Inicio", () => {
     expect(labores().at(-1)).toMatchObject({ fecha: HOY, lote_id: "lo-2", tipo: "pulverizacion_mosquito", ha: "80.00", creado_por: "u-dueno" });
   });
 
+  it("cada orden lleva el dibujo del mosquito, también cuando hay varias", async () => {
+    orden();
+    orden({ id: "or-2", numero: 2, lote_id: "lo-1", ha: "120" });
+    abrir("dueno", "/inicio");
+    for (const renglon of within(await seccion()).getAllByRole("listitem")) expect(renglon.querySelector(".dibujo")).toBeInTheDocument();
+  });
+
   it("lo demás de Inicio se pone al día: el gasto y los últimos trabajos", async () => {
     orden();
     const { usuario } = abrir("dueno", "/inicio");
@@ -122,6 +129,19 @@ describe("marcar una orden desde Inicio", () => {
     expect(screen.getByRole("button", { name: /^Marcar como hecha/ })).toBeEnabled();
     expect(labores()).toHaveLength(2);
   });
+});
+
+it("Inicio va en el orden pedido el 24/12/2026", async () => {
+  orden();
+  abrir("dueno", "/inicio");
+  const revisar = await screen.findByRole("button", { name: /^Para revisar/ });
+  await seccion();
+  const enPantalla = [
+    ...["Órdenes pendientes", "Estado productivo", "Últimos trabajos"].map((name) => screen.getByRole("region", { name })),
+    ...[/^Lluvias/, /^Gastos/].map((name) => screen.getByRole("link", { name })),
+    revisar, screen.getByRole("region", { name: "Planificación" }),
+  ];
+  enPantalla.slice(1).forEach((x, n) => expect(enPantalla[n].compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
 });
 
 describe("varias, ninguna y quién las ve", () => {
