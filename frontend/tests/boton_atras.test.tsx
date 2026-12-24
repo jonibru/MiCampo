@@ -50,10 +50,11 @@ describe("el botón atrás", () => {
         await usuario.type(screen.getByLabelText("Tanque en litros"), "3000");
         await usuario.type(screen.getByLabelText("Caldo en litros por ha"), "100");
       }
-      await usuario.click(screen.getByRole("button", { name: "Agregar producto" }));
+      await usuario.click(screen.getByRole("button", { name: "Cargar insumo" }));
       await usuario.type(screen.getByLabelText("Buscar producto"), "Glifosato");
       await usuario.click(await screen.findByRole("button", { name: /^Glifosato 66%/ }));
-      await usuario.type(screen.getByRole("textbox", { name: /^Glifosato 66%/ }), "2,5");
+      await usuario.type(screen.getByLabelText(/^Dosis por ha/), "2,5");
+      await usuario.click(screen.getByRole("button", { name: "Confirmar insumo" }));
       await usuario.click(screen.getByRole("button", { name: "Guardar orden" }));
       await screen.findByRole("heading", { level: 1, name: orden });
       await asentar();

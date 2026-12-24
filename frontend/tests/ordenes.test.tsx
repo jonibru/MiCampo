@@ -51,11 +51,22 @@ describe("armar una orden", () => {
     await screen.findByRole("button", { name: "La Loma · Lote 2" }, { timeout: 5000 });
     return usuario;
   }
+  const pestana = () => within(screen.getByRole("dialog", { name: /insumo$/ }));
+  const confirmar = (u: Usuario) => u.click(pestana().getByRole("button", { name: "Confirmar insumo" }));
+  const abrirInsumo = (u: Usuario) => u.click(screen.getByRole("button", { name: /^Cargar (otro )?insumo$/ }));
+  /** Los insumos ya cargados, como se leen en la hoja: nombre y dosis. */
+  const cargados = () => within(screen.getByRole("region", { name: "Insumos" })).queryAllByRole("listitem").map((i) => i.querySelector("p")!.textContent);
+
+  async function buscar(usuario: Usuario, nombre: string) {
+    await abrirInsumo(usuario);
+    await usuario.type(pestana().getByLabelText("Buscar producto"), nombre);
+    await usuario.click(await pestana().findByRole("button", { name: new RegExp(`^${nombre}`) }));
+  }
   async function agregar(usuario: Usuario, nombre: string, dosis: string) {
-    await usuario.click(screen.getByRole("button", { name: "Agregar producto" }));
-    await usuario.type(screen.getByLabelText("Buscar producto"), nombre);
-    await usuario.click(await screen.findByRole("button", { name: new RegExp(`^${nombre}`) }));
-    if (dosis) await usuario.type(screen.getByRole("textbox", { name: new RegExp(`^${nombre}`) }), dosis);
+    await buscar(usuario, nombre);
+    await usuario.type(pestana().getByLabelText(/^Dosis por ha/), dosis);
+    await confirmar(usuario);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   }
 
   it("calcula mientras se escribe, guarda y abre la orden", async () => {
@@ -68,11 +79,10 @@ describe("armar una orden", () => {
     await usuario.click(screen.getByRole("button", { name: "La Loma · Lote 2" }));
     expect(campo("Hectáreas")).toHaveValue("80");
     expect(screen.getByText("El lote tiene 80 ha limpias.")).toBeInTheDocument();
-    expect(cuenta().getByText("Aparece cuando pongas el lote, el tanque, el caldo y los productos.")).toBeInTheDocument();
+    expect(cuenta().getByText("Aparece cuando pongas el lote, el tanque, el caldo y los insumos.")).toBeInTheDocument();
     await agregar(usuario, "Glifosato 66%", "2,5");
-    await agregar(usuario, "Urea granulada", "");
-    expect(cuenta().getByText("Falta la dosis de Urea granulada.")).toBeInTheDocument();
-    await usuario.type(screen.getByRole("textbox", { name: /^Urea granulada/ }), "3");
+    await agregar(usuario, "Urea granulada", "3");
+    expect(cargados()).toEqual(["Glifosato 66%2,5 l/ha", "Urea granulada3 kg/ha"]);
     expect(cuenta().getByText(/2 tachadas de 30 ha/).closest("p")).toHaveTextContent("2 tachadas de 30 ha y 1 de 20 ha");
     expect(tabla()).toEqual([
       ["Producto", "Llena", "Última", "Total"], ["Glifosato 66%2,5 l/ha", "75 l", "50 l", "200 l"], ["Urea granulada3 kg/ha", "90 kg", "60 kg", "240 kg"],
@@ -139,14 +149,13 @@ describe("armar una orden", () => {
     const usuario = await formulario();
     await guardar(usuario);
     expect(screen.getByText("Elegí el lote.")).toBeInTheDocument();
-    expect(screen.getByText("Agregá al menos un producto.")).toBeInTheDocument();
+    expect(screen.getByText("Cargá al menos un insumo.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.type(campo("Tanque en litros"), "3.000");
-    await agregar(usuario, "Glifosato 66%", "");
-    expect(cuenta().getByText("Aparece cuando pongas el lote, el tanque, el caldo y los productos.")).toBeInTheDocument();
+    await agregar(usuario, "Glifosato 66%", "2");
+    expect(cuenta().getByText("Aparece cuando pongas el lote, el tanque, el caldo y los insumos.")).toBeInTheDocument();
     await guardar(usuario);
     expect(screen.getByText("¿3.000 son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.")).toBeInTheDocument();
-    expect(screen.getByText("Escribí la dosis, por ejemplo 2,5.")).toBeInTheDocument();
     expect(guardadas).toHaveLength(0);
   });
 
@@ -180,7 +189,7 @@ describe("armar una orden", () => {
   it("no ofrece semillas ni lo que va en bolsas, ni el que ya está; Quitar lo saca", async () => {
     const usuario = await formulario();
     await agregar(usuario, "Glifosato 66%", "2");
-    await usuario.click(screen.getByRole("button", { name: "Agregar producto" }));
+    await abrirInsumo(usuario);
     await usuario.type(screen.getByLabelText("Buscar producto"), "gli");
     expect(await screen.findByText("No hay ningún producto con ese nombre.")).toBeInTheDocument();
     await usuario.clear(screen.getByLabelText("Buscar producto"));
@@ -188,19 +197,108 @@ describe("armar una orden", () => {
     expect(await screen.findByText("No hay ningún producto con ese nombre.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Cancelar" }));
     await usuario.click(screen.getByRole("button", { name: "Quitar Glifosato 66%" }));
-    expect(screen.queryByRole("textbox", { name: /^Glifosato/ })).not.toBeInTheDocument();
+    expect(cargados()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Cargar insumo" })).toBeInTheDocument();
+  });
+
+  it("Cargar insumo abre su pestaña: se busca o se elige de la lista, y Cancelar o Confirmar la cierran", async () => {
+    const usuario = await formulario();
+    await usuario.click(screen.getByRole("button", { name: "Cargar insumo" }));
+    expect(screen.getByRole("dialog", { name: "Cargar insumo" })).toBeInTheDocument();
+    expect(pestana().getByLabelText("Buscar producto")).toBeInTheDocument();
+    // De la lista, sin escribir nada.
+    await usuario.click(pestana().getByRole("button", { name: "Elegir de la lista" }));
+    await usuario.click(await pestana().findByRole("button", { name: "Herbicidas" }));
+    await usuario.click(pestana().getByRole("button", { name: /^Glifosato 66%/ }));
+    expect(pestana().getByLabelText("Dosis por ha en litros")).toHaveFocus();
+    await usuario.type(pestana().getByLabelText("Dosis por ha en litros"), "2,5");
+    await usuario.click(pestana().getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(cargados()).toEqual([]);
+
+    await agregar(usuario, "Glifosato 66%", "2,5");
+    expect(cargados()).toEqual(["Glifosato 66%2,5 l/ha"]);
+    // Lo que sigue: otro insumo, o seguir para abajo.
+    expect(screen.getByRole("button", { name: "Cargar otro insumo" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Cargar insumo" })).not.toBeInTheDocument();
+  });
+
+  it("no confirma sin insumo ni sin dosis, y dice qué falta", async () => {
+    const usuario = await formulario();
+    await abrirInsumo(usuario);
+    await usuario.type(pestana().getByLabelText("Buscar producto"), "glifo");
+    await confirmar(usuario);
+    expect(pestana().getByRole("alert")).toHaveTextContent("Tocá un insumo de la lista. Si no está, escribí su nombre y agregalo.");
+    await usuario.click(await pestana().findByRole("button", { name: /^Glifosato 66%/ }));
+    expect(pestana().queryByRole("alert")).not.toBeInTheDocument();
+    for (const [dosis, error] of [["", "Escribí la dosis, por ejemplo 2,5."], ["0", "La dosis por ha tiene que ser más que cero."], ["dos", "Escribí la dosis, por ejemplo 2,5."], ["1.500", "¿1.500 son miles?"]]) {
+      await usuario.clear(pestana().getByLabelText(/^Dosis por ha/));
+      if (dosis) await usuario.type(pestana().getByLabelText(/^Dosis por ha/), dosis);
+      await confirmar(usuario);
+      expect(pestana().getByRole("alert")).toHaveTextContent(error);
+    }
+    expect(cargados()).toEqual([]);
+  });
+
+  it("Enter en la dosis confirma el insumo y no guarda la orden", async () => {
+    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
+    const usuario = await formulario();
+    await buscar(usuario, "Glifosato 66%");
+    await usuario.type(pestana().getByLabelText(/^Dosis por ha/), "2{Enter}");
+    expect(cargados()).toEqual(["Glifosato 66%2 l/ha"]);
+    expect(screen.queryByText("Elegí el lote.")).not.toBeInTheDocument();
+    expect(guardadas).toHaveLength(0);
+  });
+
+  it("Cambiar abre el insumo con su dosis; si se elige otro, la dosis se escribe de nuevo", async () => {
+    const usuario = await formulario();
+    await agregar(usuario, "Glifosato 66%", "2,5");
+    await usuario.click(screen.getByRole("button", { name: "Cambiar Glifosato 66%" }));
+    expect(screen.getByRole("dialog", { name: "Cambiar insumo" })).toBeInTheDocument();
+    expect(pestana().getByLabelText(/^Dosis por ha/)).toHaveValue("2,5");
+    await usuario.clear(pestana().getByLabelText(/^Dosis por ha/));
+    await usuario.type(pestana().getByLabelText(/^Dosis por ha/), "3");
+    await confirmar(usuario);
+    expect(cargados()).toEqual(["Glifosato 66%3 l/ha"]);
+
+    await usuario.click(screen.getByRole("button", { name: "Cambiar Glifosato 66%" }));
+    await usuario.click(pestana().getByRole("button", { name: "Elegir otro" }));
+    await usuario.type(pestana().getByLabelText("Buscar producto"), "Urea");
+    await usuario.click(await pestana().findByRole("button", { name: /^Urea granulada/ }));
+    expect(pestana().getByLabelText("Dosis por ha en kilos")).toHaveValue("");
+    await usuario.type(pestana().getByLabelText(/^Dosis por ha/), "80");
+    await confirmar(usuario);
+    expect(cargados()).toEqual(["Urea granulada80 kg/ha"]);
+  });
+
+  it("un insumo que no está se da de alta en la misma pestaña y sigue con la dosis", async () => {
+    const usuario = await formulario();
+    await abrirInsumo(usuario);
+    await usuario.type(pestana().getByLabelText("Buscar producto"), "Aceite mío");
+    await usuario.click(await pestana().findByRole("button", { name: "No está: agregar «Aceite mío»" }));
+    // Mientras se da de alta hay una sola acción para seguir.
+    expect(pestana().queryByRole("button", { name: "Confirmar insumo" })).not.toBeInTheDocument();
+    await usuario.selectOptions(pestana().getByLabelText("Categoría"), "Coadyuvante");
+    await usuario.selectOptions(pestana().getByLabelText("Unidad"), "Litros");
+    await usuario.click(pestana().getByRole("button", { name: "Agregar producto" }));
+    await usuario.type(await pestana().findByLabelText("Dosis por ha en litros"), "0,5");
+    await confirmar(usuario);
+    expect(cargados()).toEqual(["Aceite mío0,5 l/ha"]);
   });
 
   it("un producto nuevo que no va en litros ni en kilos no entra, y lo explica", async () => {
     const usuario = await formulario();
-    await usuario.click(screen.getByRole("button", { name: "Agregar producto" }));
+    await abrirInsumo(usuario);
     await usuario.type(screen.getByLabelText("Buscar producto"), "Pastillas");
     await usuario.click(await screen.findByRole("button", { name: "No está: agregar «Pastillas»" }));
     await usuario.selectOptions(screen.getByLabelText("Categoría"), "Insecticida");
     await usuario.selectOptions(screen.getByLabelText("Unidad"), "Unidades");
     await usuario.click(screen.getByRole("button", { name: "Agregar producto" }));
-    expect(await screen.findByText("Pastillas se cuenta en unidades: en una orden van productos en litros o en kilos.")).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: /^Pastillas/ })).not.toBeInTheDocument();
+    expect(await pestana().findByText("Pastillas se cuenta en unidades: en una orden van productos en litros o en kilos.")).toBeInTheDocument();
+    // Queda para elegir otro.
+    expect(pestana().getByLabelText("Buscar producto")).toHaveValue("");
+    await usuario.click(pestana().getByRole("button", { name: "Cancelar" }));
+    expect(cargados()).toEqual([]);
   });
 
   it("si se corta al guardar, reintentar manda la misma clave y no la duplica (RNF-01)", async () => {

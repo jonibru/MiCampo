@@ -20,17 +20,19 @@ export function useDesdeArriba() {
 }
 
 /** Un número con su unidad adentro del casillero. `aclaracion` completa el nombre para quien usa lector de pantalla. */
-export function CampoNumero({ id, etiqueta, aclaracion, unidad, valor, poner, error, ayuda, descripto, ejemplo, ultimo }: {
+export function CampoNumero({ id, etiqueta, aclaracion, unidad, valor, poner, error, ayuda, descripto, ejemplo, ultimo, enfocar }: {
   id: string; etiqueta: string; aclaracion?: string; unidad: string; valor: string; poner: (t: string) => void; error?: string; ayuda?: string;
   /** El id de una ayuda que comparte con otro campo. */
   descripto?: string;
   ejemplo?: string; ultimo?: boolean;
+  /** Para escribir apenas aparece. */
+  enfocar?: boolean;
 }) {
   return (
     <div className="campo" style={ultimo ? { marginBottom: 0 } : undefined}>
       <label htmlFor={id}>{etiqueta}{aclaracion && <span className="solo-lector"> {aclaracion}</span>}</label>
       <div className="con-unidad">
-        <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder={ejemplo && `Ej.: ${ejemplo}`} value={valor} onChange={(e) => poner(e.target.value)}
+        <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" autoFocus={enfocar} placeholder={ejemplo && `Ej.: ${ejemplo}`} value={valor} onChange={(e) => poner(e.target.value)}
           aria-invalid={!!error} aria-describedby={[descripto, ayuda && `${id}-ayuda`, error && `${id}-error`].filter(Boolean).join(" ") || undefined} />
         <span className="con-unidad__texto" aria-hidden="true">{unidad}</span>
       </div>

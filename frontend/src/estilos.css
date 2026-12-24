@@ -200,8 +200,8 @@ h2 { font-size: var(--letra); margin: 0 0 0.5rem; }
 .filtros__rotulo { font-weight: 600; }
 .filtros__fechas { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0 0.75rem; }
 .filtros__fechas .campo__error { grid-column: 1 / -1; margin: -0.5rem 0 var(--espacio); }
-/* Los botones del diálogo quedan a la vista aunque el celular sea bajo y los filtros se deslicen */
-.filtros__botones {
+/* Los botones del diálogo quedan a la vista aunque el celular sea bajo y lo de arriba se deslice */
+.dialogo__botones {
   --borde-abajo: calc(1.5rem + env(safe-area-inset-bottom));
   position: sticky; bottom: calc(-1 * var(--borde-abajo)); background: var(--blanco);
   margin: 0 calc(-1 * var(--espacio)) calc(-1 * var(--borde-abajo)); padding: 0.75rem var(--espacio) var(--borde-abajo);
@@ -442,6 +442,7 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 .boton--peligro { border-color: var(--rojo); color: var(--rojo); }
 .boton--peligro.boton--principal { background: var(--rojo); border-color: var(--rojo); color: var(--blanco); }
 .boton--chico { min-height: var(--toque); padding: 0 0.875rem; font-size: 0.875rem; }
+.boton--chico.boton--texto { padding-block: 0.5rem; }
 .boton:disabled { opacity: 0.55; cursor: default; }
 .boton--principal:active:not(:disabled) { background: var(--amarillo-oscuro); }
 .boton--elegido:active:not(:disabled) { background: var(--verde-oscuro); }
@@ -790,11 +791,14 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 .tachadas small { display: block; font-size: var(--letra-minima); font-weight: 500; color: var(--texto-suave); }
 .tachadas__resumen { margin: 0; line-height: 1.25; }
 .tachadas__resumen span { display: inline-block; }
-/* Una dosis con su "Quitar" al lado, dos números juntos y botones uno abajo del otro */
-.dosis { display: flex; gap: 0.5rem; align-items: center; }
-.dosis .con-unidad { flex: 1; }
-.dosis .con-unidad input { padding-right: 4rem; }
-.dosis__nombre { display: block; margin-bottom: 0.375rem; overflow-wrap: anywhere; }
+/* Los insumos cargados (nombre, dosis y sus botones), dos números juntos y botones uno abajo del otro */
+.insumos { list-style: none; margin: 0; padding: 0; }
+.insumos__datos, .insumo--elegido { display: flex; justify-content: space-between; gap: 0.75rem; }
+.insumos__datos { margin: 0 0 0.5rem; }
+.insumos__datos > :first-child, .insumo--elegido > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.insumos__datos > :last-child { flex: none; font-weight: 700; }
+.insumo--elegido { align-items: center; }
+.insumo--elegido .boton { flex: none; }
 .par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 0.75rem; }
 .par .con-unidad input { padding-right: 3.25rem; }
 .par .con-unidad__texto { right: 0.625rem; }

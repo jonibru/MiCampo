@@ -234,7 +234,7 @@ function DialogoFiltros({ filtros, aplicar, dueno, hoyAr, alCerrar }: Props & { 
           </div>
         </div>
       )}
-      <div className="botones filtros__botones">
+      <div className="botones dialogo__botones">
         <button type="button" className="boton" onClick={() => aplicar({})}>Limpiar</button>
         <button type="button" className="boton boton--principal" onClick={ver}>Ver cargas</button>
       </div>

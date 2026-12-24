@@ -62,13 +62,16 @@ interface PropsBuscador {
    * misma transacción, sin precio. Sin esto (en una labor), se crea enseguida con `POST /api/productos`.
    */
   alArmarNuevo?: (datos: NonNullable<ItemDatosCompra["nuevo"]>) => void;
+  /** Avisa cuando se abre y se cierra el alta de un producto, que trae sus propios botones. */
+  alCrearNuevo?: (abierta: boolean) => void;
 }
 
-export function BuscadorProducto({ admite, alElegir, alArmarNuevo }: PropsBuscador) {
+export function BuscadorProducto({ admite, alElegir, alArmarNuevo, alCrearNuevo }: PropsBuscador) {
   const [texto, setTexto] = useState("");
   const buscado = useRetrasado(texto);
   const consulta = useBuscarProductos(buscado);
   const [nuevo, setNuevo] = useState(false);
+  const verNuevo = (abierta: boolean) => { setNuevo(abierta); alCrearNuevo?.(abierta); };
   const resultados = (consulta.data?.resultados ?? []).filter(admite);
   // Al tocar el campo, antes de escribir, se despliegan los que ya se usaron alguna vez.
   const [abierto, setAbierto] = useState(false);
@@ -77,7 +80,7 @@ export function BuscadorProducto({ admite, alElegir, alArmarNuevo }: PropsBuscad
   const muestraUsados = !alArmarNuevo && abierto && texto.trim().length < 2 && usados.length > 0;
   const esperando = texto.trim() !== buscado.trim() || consulta.isFetching;
 
-  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alArmar={alArmarNuevo} alCancelar={() => setNuevo(false)} />;
+  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alArmar={alArmarNuevo} alCancelar={() => verNuevo(false)} />;
 
   return (
     <div className="buscador" onKeyDown={sinEnviar}>
@@ -131,7 +134,7 @@ export function BuscadorProducto({ admite, alElegir, alArmarNuevo }: PropsBuscad
           )}
           {!esperando && resultados.length === 0 && <p className="suave">No hay ningún producto con ese nombre.</p>}
           {!esperando && (
-            <button type="button" className="boton boton--chico boton--texto" onClick={() => setNuevo(true)}>
+            <button type="button" className="boton boton--chico boton--texto" onClick={() => verNuevo(true)}>
               No está: agregar «{texto.trim()}»
             </button>
           )}
