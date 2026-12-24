@@ -1078,7 +1078,8 @@ class Labor:
             de_semillas = {i["cultivo_id"] for i in datos["insumos"] if i.get("cultivo_id")}
             if len(de_semillas) != 1:
                 return Revision(falta="cultivo")
-            cultivo = next((c for c in cultivos if str(c.id) == de_semillas.pop()), None)
+            unico = de_semillas.pop()
+            cultivo = next((c for c in cultivos if str(c.id) == unico), None)
             if cultivo is None:
                 return Revision(falta="cultivo")
         datos["cultivo_id"], datos["cultivo_nombre"] = str(cultivo.id), cultivo.nombre

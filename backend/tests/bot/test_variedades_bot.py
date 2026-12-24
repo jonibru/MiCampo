@@ -103,3 +103,9 @@ def test_el_stock_de_una_variedad_dicha_es_el_de_esa(worker, canal, admin, pool,
     modelo.consultas[texto] = {"consulta": "stock", "producto": "soja 60i62"}
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto).texto
     assert r == "Stock de Soja 60i62 (equivale a Soja DM 60i62): 0 bolsas."
+
+
+@pytest.mark.parametrize("dicho, de", [("soja propia", "Soja"), ("trigo propio", "Trigo"), ("ACIS", "Maíz")])
+def test_el_cultivo_sale_de_la_semilla_sea_cual_sea(sembrar, dicho, de):
+    """Sin decir el cultivo, una semilla que no fuera de soja terminaba en «Tuve un problema y no cargué nada»."""
+    assert sembrar(semilla(dicho)).startswith(f"Labor: Siembra de {de} en Lote 1")
