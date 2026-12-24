@@ -3,12 +3,12 @@ origen = "Diseño de las mejoras de diciembre, punto B"
 causa = "ninguna"
 
 [[productos]]
-nombre = "Zq glifosato"
-categoria = "herbicida"
+nombre = "Cipermetrina"
+categoria = "insecticida"
 unidad = "l"
 
 [[turnos]]
-persona = "Armame una orden para el plaguero para el lote molino, zq glifosato dos litros"
+persona = "Armame una orden para el plaguero para el lote molino, cipermetrina dos litros"
 contiene = ["¿Con qué se aplica?"]
 
 [[turnos]]
@@ -21,7 +21,7 @@ contiene = ["¿Cuántos litros de caldo por ha?"]
 
 [[turnos]]
 persona = "Diez"
-contiene = ["Campo Casa, Lote molino: 110 ha", "Zq glifosato: 8 l", "Agua: 32 l"]
+contiene = ["Campo Casa, Lote molino: 110 ha", "Cipermetrina: 8 l", "Agua: 32 l"]
 
 [resultado]
 cargadas = { labor = 0 }

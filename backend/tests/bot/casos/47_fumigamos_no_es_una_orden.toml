@@ -3,12 +3,12 @@ origen = "Diseño de las mejoras de diciembre, punto B"
 causa = "ninguna"
 
 [[productos]]
-nombre = "Zq glifosato"
-categoria = "herbicida"
+nombre = "Cipermetrina"
+categoria = "insecticida"
 unidad = "l"
 
 [[turnos]]
-persona = "Ayer fumigamos Las 80 con el mosquito, 2 litros de zq glifosato por hectárea"
+persona = "Ayer fumigamos Las 80 con el mosquito, 2 litros de cipermetrina por hectárea"
 contiene = ["Labor: Pulverización con mosquito en Las 80", "2 l/ha"]
 no_contiene = ["Orden"]
 

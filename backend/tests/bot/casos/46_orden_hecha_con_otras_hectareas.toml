@@ -3,13 +3,13 @@ origen = "Diseño de las mejoras de diciembre, punto B (D1: antes del Sí se cor
 causa = "ninguna"
 
 [[productos]]
-nombre = "Zq glifosato"
-categoria = "herbicida"
+nombre = "Cipermetrina"
+categoria = "insecticida"
 unidad = "l"
 
 [[turnos]]
-persona = "Haceme la orden de pulverización para Las 80, mosquito con tanque de 3000, 100 de caldo, zq glifosato 2 litros y medio"
-contiene = ["Belgrano, Las 80: 80 ha", "Zq glifosato: 75 l"]
+persona = "Haceme la orden de pulverización para Las 80, mosquito con tanque de 3000, 100 de caldo, cipermetrina 2 litros y medio"
+contiene = ["Belgrano, Las 80: 80 ha", "Cipermetrina: 75 l"]
 
 [[turnos]]
 persona = "La orden de Las 80 ya está hecha, ayer, al final fueron 75 hectáreas"
