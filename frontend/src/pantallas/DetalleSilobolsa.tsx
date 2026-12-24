@@ -6,6 +6,7 @@ import { useAnularSilobolsa, useSilobolsa } from "../api/silobolsas";
 import type { Silobolsa } from "../api/tipos";
 import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { Dibujo } from "../ui/dibujos";
 import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsas";
 import { useVolver } from "../ui/volver";
 import { fechaLarga, momento } from "../util/fechas";
@@ -51,8 +52,11 @@ export function DetalleSilobolsa() {
       <Encabezado titulo={s.nombre} detalle={`${s.cultivo.nombre} · ${donde(s)}`} volver={volver} />
       {anulada && <AvisoAnulada texto={silobolsaAnulada(anulada)} />}
       <section className="hoja" aria-label="Datos de la silobolsa">
+        <div className="hoja__cabeza hoja__cabeza--dibujo">
+          <p className="numero-grande">{toneladas(s.toneladas)}</p>
+          <Dibujo nombre="silobolsas" />
+        </div>
         <dl className="datos">
-          <dt>Cantidad</dt><dd className="total">{toneladas(s.toneladas)}</dd>
           <dt>Dónde está</dt><dd>{s.lote ? `${s.lote.campo} · ${s.lote.nombre}` : "En la casa"}</dd>
           <dt>Grano</dt><dd>{s.cultivo.nombre}</dd>
           {s.variedad && <><dt>Variedad</dt><dd>{s.variedad}</dd></>}
@@ -69,7 +73,7 @@ export function DetalleSilobolsa() {
         </dl>
       </section>
       {s.puede_anular && !anulada && (
-        <button type="button" className="boton boton--peligro" style={{ width: "100%" }} onClick={() => setPidiendo(s)}>
+        <button type="button" className="boton boton--peligro boton--ancho" onClick={() => setPidiendo(s)}>
           Anular silobolsa
         </button>
       )}

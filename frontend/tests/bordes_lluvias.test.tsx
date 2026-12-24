@@ -364,7 +364,9 @@ describe("anular: bordes", () => {
 describe("respuestas lentas o raras al leer", () => {
   it("un 500 sin cuerpo al leer se reintenta y, si se arregla, muestra la lista", async () => {
     let veces = 0;
-    servidor.use(http.get("*/api/lluvias", () => (++veces === 1 ? new HttpResponse(null, { status: 500 }) : undefined)));
+    // Solo el mes del calendario: la pantalla también pide las del último año.
+    servidor.use(http.get("*/api/lluvias", ({ request }) => (
+      new URL(request.url).searchParams.get("hasta") === "2026-12-31" && ++veces === 1 ? new HttpResponse(null, { status: 500 }) : undefined)));
     abrir("dueno");
     expect(await screen.findByText("Total del mes: 25 mm", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(veces).toBe(2);
@@ -372,7 +374,7 @@ describe("respuestas lentas o raras al leer", () => {
 
   it("un 500 que sigue: tres intentos en total y después un mensaje en castellano con Reintentar", async () => {
     let veces = 0;
-    servidor.use(http.get("*/api/lluvias", () => { veces++; return new HttpResponse("<h1>Bad Gateway</h1>", { status: 502 }); }));
+    servidor.use(http.get("*/api/lluvias", ({ request }) => { if (new URL(request.url).searchParams.get("hasta") === "2026-12-31") veces++; return new HttpResponse("<h1>Bad Gateway</h1>", { status: 502 }); }));
     abrir("dueno");
     expect(await screen.findByText(/Algo falló del lado del sistema/, {}, { timeout: 6000 })).toBeInTheDocument();
     expect(veces).toBe(3);
@@ -409,7 +411,7 @@ describe("respuestas lentas o raras al leer", () => {
     servidor.use(http.get("*/api/lluvias", async () => { await delay(400); return undefined; }));
     abrir("dueno");
     await screen.findByRole("heading", { name: "Lluvias" });
-    expect(screen.getByText("Cargando…")).toBeInTheDocument();
+    expect(screen.getAllByText("Cargando…").length).toBeGreaterThan(0);
     expect(await screen.findByText("Total del mes: 25 mm")).toBeInTheDocument();
     expect(within(lista()).getAllByRole("listitem")).toHaveLength(1);
   });

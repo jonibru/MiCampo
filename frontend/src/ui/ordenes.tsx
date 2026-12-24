@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { EquipoOrden, Tachadas } from "../api/tipos";
+import type { EquipoOrden, Orden, Tachadas } from "../api/tipos";
 import { formatearSinCeros } from "../util/numeros";
 
 // Piezas de las órdenes para el plaguero (mejoras de diciembre, punto B).
@@ -11,6 +11,12 @@ export const EJEMPLO: Record<EquipoOrden, { tanque: string; caldo: string }> = {
 
 /** Un número de la API para un campo que se edita: sin punto de miles y con coma. */
 export const paraEscribir = (n: string) => n.replace(".", ",");
+
+/** "3 tachadas": las llenas y, si hay, la última. */
+export function cuantasTachadas(o: Pick<Orden, "tachadas">): string {
+  const n = o.tachadas.llenas + (o.tachadas.ha_ultima ? 1 : 0);
+  return `${n} ${n === 1 ? "tachada" : "tachadas"}`;
+}
 
 export const primeraMayuscula = (t: string) => t[0].toUpperCase() + t.slice(1);
 

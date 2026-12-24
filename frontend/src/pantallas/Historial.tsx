@@ -94,7 +94,7 @@ export function Historial() {
         filtrado ? <SinResultados filtros={filtros} aplicar={cambiarFiltros} /> : (
           <section className="hoja">
             <p className="vacio" style={{ paddingBottom: 0 }}>Todavía no hay cargas en los últimos {DIAS} días.</p>
-            <p className="suave" style={{ textAlign: "center", marginBottom: 0 }}>Lo que se carga por WhatsApp o con "Cargar datos" aparece acá.</p>
+            <p className="suave" style={{ textAlign: "center", marginBottom: 0 }}>Lo que se carga por WhatsApp o con el botón "Cargar" aparece acá.</p>
           </section>
         )
       ) : (
@@ -128,10 +128,10 @@ export function Historial() {
 
       </div>
 
-      <section className="hoja hoja--plegable">
+      <section className="hoja">
         <button type="button" className="plegable__boton" aria-expanded={calendario} aria-controls={idCalendario}
           onClick={() => setCalendario(!calendario)}>
-          <span className="menu__circulo menu__circulo--claro"><Icono nombre="lluvia" tamano={24} /></span>
+          <span className="menu__circulo"><Icono nombre="lluvia" tamano={24} /></span>
           <span className="menu__textos">
             <span className="menu__titulo">Calendario de lluvias</span>
           </span>

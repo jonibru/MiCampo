@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
+import { sumarDias } from "../util/fechas";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
 import { CLAVE_ORDENES } from "./ordenes";
@@ -17,6 +18,9 @@ export function useLabores(desde?: string, hasta?: string) {
     staleTime: FRESCURA.cargas,
   });
 }
+
+/** Las del último año: alcanzan para saber qué se hizo en el ciclo de cada lote. */
+export const useLaboresDelAnio = (hoyAr: string) => useLabores(sumarDias(hoyAr, -364), hoyAr);
 
 export function useRevisarLabor() {
   const api = useApi();

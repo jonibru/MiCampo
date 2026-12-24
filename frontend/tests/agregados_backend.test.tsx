@@ -19,7 +19,9 @@ function unaLluvia(nombre: string | null) {
 describe("503 no_disponible", () => {
   it("al leer se reintenta solo y, si se arregla, muestra los datos", async () => {
     let veces = 0;
-    servidor.use(http.get("*/api/lluvias", () => (++veces === 1 ? HttpResponse.json(NO_DISPONIBLE, { status: 503 }) : undefined)));
+    // La pantalla también pide las del último año, para los totales: acá se cuenta solo el mes del calendario.
+    servidor.use(http.get("*/api/lluvias", ({ request }) => (
+      new URL(request.url).searchParams.get("hasta") === "2026-12-31" && ++veces === 1 ? HttpResponse.json(NO_DISPONIBLE, { status: 503 }) : undefined)));
     abrir("dueno");
     expect(await screen.findByText(/Total del mes/, {}, { timeout: 4000 })).toBeInTheDocument();
     expect(veces).toBe(2);
