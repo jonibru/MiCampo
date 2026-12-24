@@ -64,4 +64,4 @@ def _misma_cantidad(a: dict, b: dict) -> bool:
 def _existe(conn, dicho: str) -> bool:
     """Si hay una semilla que tiene todo lo dicho: «trigo 60i62» no es la soja, aunque sea el mismo número."""
     encontradas = buscar_productos(conn, _VARIEDAD.search(dicho).group(), "semilla")
-    return any(prod_bot.tiene_todo_lo_dicho(dicho, e, textos) for e, textos in prod_bot.con_sus_alias(conn, encontradas))
+    return any(prod_bot.lo_nombra(dicho, textos, e.cultivo) for e, textos in prod_bot.con_sus_alias(conn, encontradas))

@@ -127,6 +127,7 @@ SOLA = "- Soja DM 60i62: 50 kg/ha."
     ([semilla("soja 60 y 62")], UNA),
     ([semilla("soja 60 i 62")], UNA),
     ([semilla("soja 60-62")], UNA),
+    ([semilla("soja 60.62")], UNA),                                # «sesenta y sesenta y dos», dicho en palabras
     ([semilla("60"), semilla("62")], SOLA),
     ([semilla("60 y 62")], SOLA),
     ([semilla("variedad 60"), semilla("variedad 62")], "- Variedad 60i62 (equivale a Soja DM 60i62): 50 kg/ha."),
@@ -136,6 +137,11 @@ def test_60_y_62_es_una_sola_semilla(sembrar, insumos, queda):
     r = sembrar(*insumos)
     assert r.startswith("Labor: Siembra de Soja en Lote 1, 100 ha"), r
     assert queda in r and r.count("\n- ") == 1
+
+
+def test_dos_variedades_partidas_son_dos_semillas(sembrar):
+    r = sembrar(*(semilla(f"soja {n}") for n in (60, 62, 67, 70)))
+    assert UNA in r and "- Soja 67i70 (equivale a Soja DM 67i70): 50 kg/ha." in r and r.count("\n- ") == 2
 
 
 def test_vale_tambien_para_una_variedad_propia(sembrar, admin, pool, est):  # noqa: F811

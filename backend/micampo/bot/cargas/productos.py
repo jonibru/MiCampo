@@ -13,6 +13,7 @@ Mientras se elige: "opciones" y "ofrecer_nuevo" (y "por_consonantes", si saliero
 trae la "marca" que coincidió).
 """
 import re
+from decimal import Decimal
 
 from micampo.bot.cargas.comun import (a_texto, elegido, elegido_por_nombre, fmt_numero, lo_que_distingue, si_o_no,
                                       tiene_todo, variedad_unida)
@@ -27,6 +28,17 @@ ES_ESE = "Sí, es ese"
 UNIDAD_TEXTO = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades", "semilla": "semillas"}
 POR = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}
 _UNIDAD_DICHA = {"l": "l", "cc": "l", "kg": "kg", "g": "kg", "t": "kg"}
+CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001"))}
+
+
+def nombre_de(item: dict) -> str:
+    """El nombre visible del producto; si es nuevo, el que va a tener; si todavía no se sabe cuál es, lo que se dijo."""
+    return item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")
+
+
+def fmt_cantidad(cuanto, unidad: str | None, *, por_ha: bool) -> str:
+    """«2 l/ha», «100 l en total»."""
+    return f"{fmt_numero(cuanto, 4)} {UNIDAD_TEXTO.get(unidad, unidad or '')}".strip() + ("/ha" if por_ha else " en total")
 
 
 def unidad_nuevo(categoria: str | None, unidad_dicha: str | None) -> str | None:
@@ -100,10 +112,10 @@ def con_sus_alias(conn, encontrados: list) -> list[tuple]:
     return [(e, [e.nombre, *alias.get(e.producto_id or e.catalogo_id, [])]) for e in encontrados]
 
 
-def tiene_todo_lo_dicho(dicho: str, e, textos: list[str]) -> bool:
-    """«Soja 60i62» y Soja DM 60i62. No cuentan «semilla», «variedad» ni el cultivo de ese producto: «maíz 67i70» no es
-    una soja."""
-    return tiene_todo(lo_que_distingue(dicho) - _DE_SEMILLA - lo_que_distingue(e.cultivo or ""), textos)
+def lo_nombra(dicho: str, textos: list[str], cultivo: str | None = None) -> bool:
+    """Si entre los nombres de un producto está todo lo dicho: «soja 60i62» y Soja DM 60i62. No cuentan «semilla»,
+    «variedad» ni el cultivo de ese producto: «maíz 67i70» no es una soja."""
+    return tiene_todo(lo_que_distingue(dicho) - _DE_SEMILLA - lo_que_distingue(cultivo or ""), textos)
 
 
 def los_que_coinciden(conn, dicho: str, encontrados: list) -> list:
@@ -119,7 +131,7 @@ def los_que_coinciden(conn, dicho: str, encontrados: list) -> list:
         return encontrados
     todos = con_sus_alias(conn, encontrados)
     return ([e for e, textos in todos if any(f" {buscado}" in f" {normalizar(t)}" for t in textos)]
-            or [e for e, textos in todos if tiene_todo_lo_dicho(dicho, e, textos)]
+            or [e for e, textos in todos if lo_nombra(dicho, textos, e.cultivo)]
             or encontrados)
 
 
@@ -241,7 +253,7 @@ def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
 
 def pregunta(item: dict, que: str | None) -> str:
     """La pregunta por un producto: cuál de la lista, o la categoría o la unidad del nuevo."""
-    nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")
+    nombre = nombre_de(item)
     if que == "categoria":
         return (f"«{nombre}» no está entre tus productos ni en el catálogo: lo agrego como nuevo. ¿Qué es?\n"
                 + "\n".join(f"{k}. {c.capitalize()}" for k, c in enumerate(CATEGORIAS_NUEVO, 1)))

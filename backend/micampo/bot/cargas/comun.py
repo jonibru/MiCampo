@@ -120,7 +120,7 @@ def candidatos_por_nombre(texto: str, nombres: list[str]) -> list[int]:
     return [k for k, n in enumerate(nombres) if tiene_todo(clave, [n])]
 
 
-_PARTIDA = re.compile(r"\b(\d\d)\s*(?:[yei/-]|\s)\s*(\d\d)\b", re.IGNORECASE)
+_PARTIDA = re.compile(r"\b(\d\d)\s*(?:[yei/.,-]|\s)\s*(\d\d)\b", re.IGNORECASE)
 
 
 def variedad_unida(texto: str) -> str:

@@ -1,0 +1,15 @@
+nombre = "«Van las dos» suma las cantidades de un producto repetido"
+origen = "Decidido con los audios del 21/12/2026"
+causa = "regla"
+
+[[turnos]]
+persona = "Ayer fumigamos el lote 2 de Sánchez con 2 litros de Roundup y 1 litro de glifosato 66 por hectárea."
+contiene = ["¿Cuánto va por ha?"]
+
+[[turnos]]
+persona = "Van las dos, le hicimos dos pasadas juntas."
+contiene = ["Pulverización con mosquito en Lote 2", "3 l/ha"]
+no_contiene = ["¿Cuánto va"]
+
+[resultado]
+cargadas = {}
