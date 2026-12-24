@@ -24,12 +24,19 @@ class CanalFalso:
 
     def __init__(self):
         self.enviados: list[Enviado] = []
+        self.escribiendo: list[str] = []        # id de WhatsApp de cada mensaje con "escribiendo…"
 
     def enviar_texto(self, telefono, texto):
         self.enviados.append(Enviado(telefono, texto))
 
     def enviar_opciones(self, telefono, texto, opciones: list[Opcion]):
         self.enviados.append(Enviado(telefono, texto, [o.titulo for o in opciones]))
+
+    def mostrar_escribiendo(self, id_canal):
+        self.escribiendo.append(id_canal)
+
+    def recordar_audio(self, media_id, url, tipo_mime):
+        pass
 
     def descargar_media(self, media_id):
         raise NotImplementedError

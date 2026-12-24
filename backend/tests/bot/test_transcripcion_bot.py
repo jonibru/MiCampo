@@ -3,6 +3,7 @@
 El audio se baja, se guarda, se transcribe con los nombres del establecimiento como palabras clave y sigue el mismo
 camino que un texto. La transcripción y su costo quedan en el mensaje.
 """
+import threading
 import time
 import uuid
 from decimal import Decimal
@@ -85,7 +86,9 @@ def test_rb04_un_audio_se_transcribe_y_sigue_como_un_texto(pool, canal, modelo, 
     # HU-09: la línea de tiempo muestra audio, transcripción y borrador.
     pasos = admin.execute("select paso, detalle from evento_bot where mensaje_id = %s order by creado_en",
                           (m,)).fetchall()
-    assert [p for p, _ in pasos][:4] == ["recibido", "audio_descargado", "transcripto", "borrador"]
+    # El audio se anota al final: se guarda mientras se responde.
+    assert [p for p, _ in pasos] == ["recibido", "transcripto", "borrador", "validacion", "pregunta", "respuesta",
+                                     "audio_descargado"]
     detalle = dict(pasos)["transcripto"]
     assert detalle["texto"] == "ayer llovieron 23 mm" and detalle["costo_usd"] == "0.000150"
 
@@ -174,6 +177,60 @@ def test_si_falla_la_transcripcion_avisa_y_no_carga_nada(pool, canal, modelo, re
     assert len(almacen.guardados) == 1                          # el audio quedó guardado igual (RB-03)
 
 
+# El audio se guarda mientras se responde (RB-03; pedido del 23/12/2026) -----------------------------------------------
+
+def test_guardar_el_audio_no_demora_la_respuesta(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    worker, _, almacen = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
+    respondido, llego_antes = threading.Event(), []
+    mandar, guardar = canal.enviar_opciones, almacen.guardar
+
+    def enviar_opciones(*args):
+        mandar(*args)
+        respondido.set()
+
+    def guardar_lento(*args):               # termina recién cuando la persona ya tiene la respuesta
+        llego_antes.append(respondido.wait(timeout=5))
+        guardar(*args)
+
+    canal.enviar_opciones, almacen.guardar = enviar_opciones, guardar_lento
+    m = enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    assert llego_antes == [True]
+    assert len(almacen.guardados) == 1 and fila(admin, m)[2]    # y el audio igual queda guardado y anotado
+
+
+def test_si_no_se_puede_anotar_el_audio_la_persona_no_recibe_un_error(pool, canal, modelo, reloj, admin, enviar, est,
+                                                                      bajados):
+    """La respuesta ya salió: un problema de la base al anotar la ruta no puede contradecirla."""
+    worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
+    mandar = canal.enviar_opciones
+
+    def sin_base(*args):
+        raise RuntimeError("base caída")
+
+    def enviar_opciones(*args):
+        mandar(*args)
+        worker._tx = sin_base
+
+    canal.enviar_opciones = enviar_opciones
+    m = enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    assert [t.split(":")[0] for t in canal.textos()] == ["Lluvia"]
+    assert fila(admin, m)[0] == "esperando_confirmacion"
+
+
+def test_un_audio_transcripto_que_no_llego_a_guardarse_se_guarda_al_reintentar(pool, canal, modelo, reloj, admin,
+                                                                               enviar, est, bajados):
+    """El servicio se cayó después de transcribir y antes de guardar: el mensaje vuelve a la cola y el audio no se
+    pierde (RB-03), sin pagar otra transcripción."""
+    worker, transcriptor, almacen = armar(pool, canal, modelo, reloj, {"m1": "otra cosa"})
+    m = enviar(est["tel"], tipo="audio", media_id="m1")
+    admin.execute("update mensaje_bot set transcripcion = 'ayer llovieron 23 mm' where id = %s", (m,))
+    worker.procesar_todo()
+    assert canal.ultimo().texto.startswith("Lluvia: 23 mm") and transcriptor.llamadas == []
+    assert len(almacen.guardados) == 1 and fila(admin, m)[2]
+
+
 def test_un_audio_en_espera_no_se_transcribe_dos_veces(pool, canal, modelo, reloj, admin, enviar, est, bajados):
     """HU-22: dos audios grabados sin señal llegan juntos; el segundo espera y después usa su transcripción."""
     worker, transcriptor, _ = armar(pool, canal, modelo, reloj, {"a1": "ayer llovieron 20 mm",
@@ -247,70 +304,89 @@ def test_un_audio_demasiado_pesado_no_se_baja_y_se_avisa(pool, canal, modelo, re
     assert estado == "rechazado" and error == "audio de más de 25 MB"
 
 
-# "Procesando el audio..." (pedido del 21/12/2026) ------------------------------------------------------------------
+# "escribiendo…" de WhatsApp (pedido del 23/12/2026; reemplaza a "Procesando el audio...") --------------------------
 
-def test_avisa_que_procesa_el_audio_antes_de_responder(pool, canal, modelo, reloj, admin, enviar, est, bajados):
-    lento = canal.enviar_texto
+def id_canal(admin, m):
+    return admin.execute("select id_canal from mensaje_bot where id = %s", (m,)).fetchone()[0]
 
-    def enviar_texto(telefono, texto):      # el aviso tarda más que todo lo demás: igual sale primero
-        if texto == textos.AUDIO_PROCESANDO:
-            time.sleep(0.5)
-        lento(telefono, texto)
 
-    canal.enviar_texto = enviar_texto
+def test_un_audio_muestra_escribiendo_y_recibe_un_solo_mensaje(pool, canal, modelo, reloj, admin, enviar, est, bajados):
     worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
     m = enviar(est["tel"], tipo="audio", media_id="m1")
     worker.procesar_todo()
-    assert [t.split(":")[0] for t in canal.textos(est["tel"])] == ["Procesando el audio...", "Lluvia"]
-    respuestas = admin.execute("select detalle::text from evento_bot where mensaje_id = %s and paso = 'respuesta'",
-                               (m,)).fetchall()
-    assert len(respuestas) == 1 and "Procesando" not in respuestas[0][0]    # ni en la charla ni en las métricas
+    assert canal.escribiendo == [id_canal(admin, m)]            # una vez, sobre el mensaje de la persona
+    assert [t.split(":")[0] for t in canal.textos(est["tel"])] == ["Lluvia"]
 
 
-def test_un_texto_no_lleva_el_aviso(pool, canal, modelo, reloj, enviar, est, bajados):
-    worker, _, _ = armar(pool, canal, modelo, reloj, {})
+def test_escribiendo_nunca_llega_despues_de_la_respuesta(pool, canal, modelo, reloj, enviar, est, bajados):
+    """Se borra cuando llega la respuesta: si saliera después, quedaría «escribiendo…» sin que venga nada."""
+    enviados_al_terminar = []
+
+    def lento(id_canal):
+        time.sleep(0.5)
+        enviados_al_terminar.append(len(canal.enviados))
+
+    canal.mostrar_escribiendo = lento
+    worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
+    enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    assert enviados_al_terminar == [0] and len(canal.enviados) == 1
+
+
+def test_un_texto_que_va_al_modelo_muestra_escribiendo(worker, canal, admin, enviar, est):
+    m = enviar(est["tel"], "ayer llovieron 23 mm")
+    worker.procesar_todo()
+    assert canal.escribiendo == [id_canal(admin, m)]
+
+
+def test_un_si_escrito_no_muestra_escribiendo(worker, canal, enviar, est):
+    """Se contesta en el momento, sin el modelo: esperar al indicador solo demoraría la respuesta."""
     enviar(est["tel"], "ayer llovieron 23 mm")
     worker.procesar_todo()
-    assert textos.AUDIO_PROCESANDO not in canal.textos()
-
-
-def test_un_audio_en_espera_avisa_una_sola_vez(pool, canal, modelo, reloj, enviar, est, bajados):
-    worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm", "m2": "hoy cayeron 10 mm"})
-    enviar(est["tel"], tipo="audio", media_id="m1")
-    enviar(est["tel"], tipo="audio", media_id="m2")
+    canal.escribiendo.clear()
+    enviar(est["tel"], "Sí")
     worker.procesar_todo()
+    assert canal.ultimo().texto.startswith("Listo, cargué la lluvia") and canal.escribiendo == []
+
+
+def test_un_audio_que_queda_en_espera_muestra_escribiendo_recien_en_su_turno(pool, canal, modelo, reloj, admin, enviar,
+                                                                             est, bajados):
+    """Mientras espera no hay respuesta en camino: el bot está esperando que la persona conteste la anterior."""
+    worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm", "m2": "hoy cayeron 10 mm"})
+    m1 = enviar(est["tel"], tipo="audio", media_id="m1")
+    m2 = enviar(est["tel"], tipo="audio", media_id="m2")
+    worker.procesar_todo()
+    assert fila(admin, m2)[0] == "en_espera" and canal.escribiendo == [id_canal(admin, m1)]
     reloj.avanzar(minutes=1)
     enviar(est["tel"], "Sí", enviado_en=reloj())
     worker.procesar_todo()
     assert "10 mm" in canal.ultimo().texto
-    assert canal.textos().count(textos.AUDIO_PROCESANDO) == 2
+    assert canal.escribiendo == [id_canal(admin, m1), id_canal(admin, m2)]
 
 
-def test_si_el_aviso_falla_la_carga_sigue(pool, canal, modelo, reloj, admin, enviar, est, bajados):
-    original = canal.enviar_texto
+def test_si_no_se_puede_mostrar_escribiendo_la_carga_sigue(pool, canal, modelo, reloj, admin, enviar, est, bajados):
+    def falla(id_canal):
+        raise OSError("sin conexión")
 
-    def enviar_texto(telefono, texto):
-        if texto == textos.AUDIO_PROCESANDO:
-            raise OSError("sin conexión")
-        original(telefono, texto)
-
-    canal.enviar_texto = enviar_texto
+    canal.mostrar_escribiendo = falla
     worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
     m = enviar(est["tel"], tipo="audio", media_id="m1")
     worker.procesar_todo()
     assert canal.ultimo().texto.startswith("Lluvia: 23 mm")
     assert fila(admin, m)[0] == "esperando_confirmacion"
+    assert admin.execute("select detalle ->> 'servicio' from evento_bot where mensaje_id = %s and paso = 'error'",
+                         (m,)).fetchall() == [("whatsapp",)]
 
 
-def test_si_falla_la_transcripcion_el_aviso_sale_antes_del_error(pool, canal, modelo, reloj, enviar, est, bajados):
+def test_si_falla_la_transcripcion_solo_llega_el_error(pool, canal, modelo, reloj, enviar, est, bajados):
     worker, _, _ = armar(pool, canal, modelo, reloj, {}, falla=RuntimeError("caído"))
     enviar(est["tel"], tipo="audio", media_id="m1")
     worker.procesar_todo()
-    assert canal.textos()[0] == textos.AUDIO_PROCESANDO and len(canal.textos()) == 2
+    assert len(canal.escribiendo) == 1 and canal.textos() == [textos.ERROR]
 
 
-def test_un_numero_desconocido_no_recibe_el_aviso(pool, canal, modelo, reloj, enviar, bajados):
+def test_un_numero_desconocido_no_ve_escribiendo(pool, canal, modelo, reloj, enviar, bajados):
     worker, _, _ = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
     enviar("5490000000199", tipo="audio", media_id="m1")
     worker.procesar_todo()
-    assert textos.AUDIO_PROCESANDO not in canal.textos()
+    assert canal.escribiendo == []

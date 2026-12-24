@@ -117,7 +117,7 @@ def test_cuando_arranco_la_siembra(worker, canal, admin, enviar, est, modelo):
     assert canal.ultimo().texto == ("La siembra en el Lote 3 (La Loma) arrancó el domingo 15/11/2026 "
                                     "(ciclo Soja 2026/27).")
     assert admin.execute("select estado from mensaje_bot where id = %s", (m,)).fetchone()[0] == "consulta_respondida"
-    assert [x[0] for x in modelo.llamadas] == ["clasificar", "elegir_consulta"]      # RB-17: no hay carga
+    assert sorted(x[0] for x in modelo.llamadas) == ["clasificar", "elegir_consulta"]      # RB-17: no hay carga
 
 
 def test_cuando_se_fumigo_en_un_campo_con_fecha_y_productos(worker, canal, enviar, est):

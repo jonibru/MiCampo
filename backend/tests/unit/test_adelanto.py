@@ -1,0 +1,42 @@
+"""Qué se le pide al modelo por adelantado, según las palabras del mensaje (micampo.bot.adelanto)."""
+import pytest
+from micampo.bot.adelanto import adivinar
+
+
+@pytest.mark.parametrize("texto, tipo", [
+    ("Ayer sembramos soja en el lote 3", "labor"),
+    ("Fumigué el lote del fondo con glifosato, 2 litros por hectárea", "labor"),
+    ("Hoy pasamos el disco en 40 hectáreas", "labor"),
+    ("Aplicamos el glifosato que compramos la semana pasada", "labor"),      # habla de una labor, no de la compra
+    ("Compré 200 litros de glifosato a 4 dólares", "compra"),
+    ("Llovieron 23 milímetros anoche", "lluvia"),
+    ("Cayeron 15 mm en la casa", "lluvia"),
+    ("Compré 5000 litros de gasoil", "combustible"),                         # el gasoil no es una compra de insumos
+    ("Armamos una silobolsa de maíz en el lote 2, 180 toneladas", "silobolsa"),
+    ("¿Cuánto llovió este mes?", "consulta"),
+    ("cuánto glifosato queda", "consulta"),
+    ("Qué labores se hicieron en el lote 3", "consulta"),
+    ("Mostrame las compras de octubre", "consulta"),
+])
+def test_adivina_el_tipo_por_las_palabras(texto, tipo):
+    assert adivinar(texto) == tipo
+
+
+@pytest.mark.parametrize("texto", [
+    "Hola, buen día",
+    "¿Qué puedo cargar?",                               # la ayuda se contesta sin una segunda llamada
+    "¿Cómo cargo una lluvia?",
+    "Ayuda",
+    "Me equivoqué, la fumigación fue con dron",         # corregir algo ya cargado es otra llamada
+    "Cargaste dos veces la siembra, borrá la otra",
+    "Cosechamos soja en el lote 3",                     # la cosecha todavía no se carga (RB-24)
+    "",
+])
+def test_si_no_hay_segunda_llamada_o_no_se_sabe_no_adivina(texto):
+    assert adivinar(texto) is None
+
+
+def test_todo_lo_que_adivina_lo_sabe_cargar_el_bot():
+    from micampo.bot.adelanto import PALABRAS
+    from micampo.bot.worker import TIPOS
+    assert {tipo for tipo, _ in PALABRAS if tipo} - {"consulta"} == set(TIPOS)
