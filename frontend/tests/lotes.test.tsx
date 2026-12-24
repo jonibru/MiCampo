@@ -23,22 +23,22 @@ function desmonte(d: Partial<DesmonteSim> & { id: string }): DesmonteSim {
 const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volver")!;
 
 /** Los lotes a la vista, por su nombre y en orden. */
-const fichas = () => within(screen.getByRole("list", { name: "Lotes" })).getAllByRole("link");
+const fichas = () => [...document.querySelectorAll<HTMLElement>(".lote-ficha")];
 const nombres = () => fichas().map((l) => l.querySelector("strong")!.textContent);
 const ficha = (nombre: string) => screen.findByRole("link", { name: new RegExp(`^${nombre}, `) });
 
 describe("lista de lotes", () => {
-  it("una ficha por lote, por nombre, y deja afuera los archivados", async () => {
+  it("una ficha por lote, por campo, y deja afuera los archivados", async () => {
     abrir("dueno", "/lotes");
     await ficha("Lote 1");
-    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+    expect(nombres()).toEqual(["Lote 3", "Lote 1", "Lote 2"]); // El Bajo y La Loma
     expect(screen.getByRole("banner")).not.toHaveTextContent("Campo Viejo");
     expect(screen.getByText("3 lotes · 250 ha limpias")).toBeInTheDocument();
   });
 
   it("cada uno dice su campo, sus ha, el cultivo o que está en preparación, y lo último que se hizo", async () => {
     abrir("dueno", "/lotes");
-    expect(await screen.findByRole("link", { name: /^Lote 1, La Loma, 120 ha\. Soja · desde / })).toHaveTextContent("SojaLote 1La Loma · 120 ha");
+    expect(await screen.findByRole("link", { name: /^Lote 1, La Loma, 120 ha\. Soja · desde / })).toHaveTextContent("SojaLote 1120 ha");
     await waitFor(async () => expect(await ficha("Lote 1")).toHaveTextContent("Ayer · Pulverización con mosquito"));
     expect(await ficha("Lote 2")).toHaveAccessibleName("Lote 2, La Loma, 80 ha. En preparación");
     // Sin ciclo es lo mismo para quien mira: no está sembrado (pedido del 24/12/2026).
@@ -112,14 +112,16 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
   const ordenar = () => screen.findByRole("combobox", { name: "Cómo ordenar los lotes" });
   const opciones = async () => within(await ordenar()).getAllByRole("option").map((o) => o.textContent);
 
-  it("por nombre, con los números como números, y con el mismo nombre por campo", async () => {
+  it("cada campo con sus lotes debajo, todo por nombre y con los números como números", async () => {
     const lo2 = estadoSimulada().lotes.find((l) => l.id === "lo-2")!;
     estadoSimulada().lotes.push({ ...lo2, id: "lo-10", nombre: "Lote 10" }, { ...lo2, id: "lo-a", nombre: "el Ñandú" }, { ...lo2, id: "lo-b", nombre: "Lote 2", campo_id: "ca-2" });
     abrir("dueno", "/lotes");
     await ficha("Lote 1");
-    expect(nombres()).toEqual(["el Ñandú", "Lote 1", "Lote 2", "Lote 2", "Lote 3", "Lote 10"]);
-    expect(fichas()[2]).toHaveTextContent("El Bajo");
-    expect(await ordenar()).toHaveValue("nombre");
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["El Bajo2 lotes · 130 ha limpias", "La Loma4 lotes · 360 ha limpias"]);
+    const de = (campo: string) => within(screen.getByRole("region", { name: campo })).getAllByRole("link").map((l) => l.querySelector("strong")!.textContent);
+    expect(de("El Bajo")).toEqual(["Lote 2", "Lote 3"]);
+    expect(de("La Loma")).toEqual(["el Ñandú", "Lote 1", "Lote 2", "Lote 10"]);
+    expect(await ordenar()).toHaveValue("campo");
   });
 
   it("por actividad, arriba el de la última labor y al final los que no tienen", async () => {
@@ -137,10 +139,12 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
     await usuario.selectOptions(await ordenar(), "Ordenar por costo por ha");
     const primero = await ficha("Lote 2");
     expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
+    expect(screen.queryByRole("region", { name: "La Loma" })).not.toBeInTheDocument();
+    expect(primero).toHaveTextContent("La Loma · 80");
     expect(primero).toHaveTextContent("US$ 45/haTotal US$ 3.600");
     expect(primero).toHaveAccessibleName(/US\$ 45\/ha\. US\$ 3\.600 en total$/);
-    await usuario.selectOptions(await ordenar(), "Ordenar por nombre");
-    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+    await usuario.selectOptions(await ordenar(), "Ordenar por campo");
+    expect(nombres()).toEqual(["Lote 3", "Lote 1", "Lote 2"]);
     expect(await ficha("Lote 2")).not.toHaveTextContent("US$ 3.600");
   });
 
@@ -156,8 +160,8 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
     sojaEnElLote2();
     abrir("encargado", "/lotes?orden=costo");
     await ficha("Lote 1");
-    expect(await opciones()).toEqual(["Ordenar por nombre", "Ordenar por actividad"]);
-    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+    expect(await opciones()).toEqual(["Ordenar por campo", "Ordenar por actividad"]);
+    expect(nombres()).toEqual(["Lote 3", "Lote 1", "Lote 2"]);
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
   });
 
@@ -176,12 +180,12 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
     expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
   });
 
-  it("si no llega el dato que los ordena, lo dice y los deja por nombre", async () => {
+  it("si no llega el dato que los ordena, lo dice y los deja por campo", async () => {
     sojaEnElLote2();
     servidor.use(http.get("*/api/campanas/gasto", () => HttpResponse.json({ error: "validacion", mensaje: "Algo falló." }, { status: 422 })));
     abrir("dueno", "/lotes?orden=costo");
-    expect(await screen.findByText("No se pudo cargar el costo: los lotes están por nombre.")).toBeInTheDocument();
-    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+    expect(await screen.findByText("No se pudo cargar el costo: los lotes están por campo.")).toBeInTheDocument();
+    expect(nombres()).toEqual(["Lote 3", "Lote 1", "Lote 2"]);
   });
 
   it("Lotes no lleva a comparar: eso está en Más, en Inicio y en cada lote", async () => {
