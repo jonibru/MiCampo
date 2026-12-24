@@ -17,6 +17,8 @@ class MensajeEntrante:
     texto: str | None
     media_id: str | None
     enviado_en: datetime       # hora que pone el canal (con zona), no la de llegada (RB-25)
+    media_url: str | None = None    # el enlace para bajar el audio, si el canal ya lo manda con el mensaje
+    media_tipo: str | None = None   # el tipo del audio que informa el canal
 
 
 # Lo más grande que se baja de un audio: lo mismo que acepta la carpeta de audios (25 MB, migración
@@ -50,6 +52,15 @@ class Canal(Protocol):
 
     def enviar_documento(self, telefono: str, nombre: str, contenido: bytes, tipo_mime: str) -> None:
         """Un archivo, sin ningún texto: listo para reenviar."""
+        ...
+
+    def mostrar_escribiendo(self, id_canal: str) -> None:
+        """Muestra "escribiendo…" en el chat hasta que llegue la respuesta. `id_canal`: el mensaje que se responde."""
+        ...
+
+    def recordar_audio(self, media_id: str, url: str, tipo_mime: str) -> None:
+        """Anota el enlace que llegó con el mensaje, para que descargar_media se ahorre pedirlo. Es solo un atajo: si
+        no sirve o se pierde (vive en memoria), el audio se baja igual."""
         ...
 
     def descargar_media(self, media_id: str) -> tuple[bytes, str]:

@@ -127,7 +127,7 @@ def test_gasto_del_lote_en_curso(worker, canal, admin, enviar, est, modelo):
     worker.procesar_todo()
     assert canal.ultimo().texto == GASTO_LOTE1
     assert admin.execute("select estado from mensaje_bot where id = %s", (m,)).fetchone()[0] == "consulta_respondida"
-    assert [x[0] for x in modelo.llamadas] == ["clasificar", "elegir_consulta"]      # RB-17: no hay carga
+    assert sorted(x[0] for x in modelo.llamadas) == ["clasificar", "elegir_consulta"]      # RB-17: no hay carga
 
 
 def test_el_ano_pasado_es_la_campana_anterior_con_el_embolsado(worker, canal, enviar, est):

@@ -26,6 +26,7 @@ class CanalFalso:
 
     def __init__(self):
         self.enviados: list[Enviado] = []
+        self.escribiendo: list[str] = []        # id de WhatsApp de cada mensaje con "escribiendo…"
 
     def enviar_texto(self, telefono, texto):
         self.enviados.append(Enviado(telefono, texto))
@@ -35,6 +36,12 @@ class CanalFalso:
 
     def enviar_documento(self, telefono, nombre, contenido, tipo_mime):
         self.enviados.append(Enviado(telefono, "", documento=(nombre, contenido, tipo_mime)))
+
+    def mostrar_escribiendo(self, id_canal):
+        self.escribiendo.append(id_canal)
+
+    def recordar_audio(self, media_id, url, tipo_mime):
+        pass
 
     def descargar_media(self, media_id):
         raise NotImplementedError

@@ -83,7 +83,7 @@ def test_stock_de_un_producto(worker, canal, admin, enviar, est, modelo):
     assert canal.ultimo().texto == "Stock de Glifosato 66%: 120 l."
     assert admin.execute("select estado from mensaje_bot where id = %s", (m,)).fetchone()[0] == "consulta_respondida"
     # El modelo solo eligió la consulta: ni extracción ni carga (RB-17).
-    assert [x[0] for x in modelo.llamadas] == ["clasificar", "elegir_consulta"]
+    assert sorted(x[0] for x in modelo.llamadas) == ["clasificar", "elegir_consulta"]
     traza = admin.execute("select detalle from evento_bot where mensaje_id = %s and paso = 'ejecutado'", (m,)).fetchone()[0]
     assert traza["resultado"] == "uno" and traza["stock"] == "120.000"
 

@@ -502,3 +502,20 @@ RF-37 suma el tanque y el caldo de cada equipo a los valores de referencia. RF-4
 | 23 Dic 2026 | El tanque y el caldo los carga el dueño, por equipo, y se pueden cambiar en cada orden (RF-37) | Un tanque equivocado da mal la mezcla: no se calcula con un valor supuesto |
 
 ---
+
+## 23/12 · El bot muestra "escribiendo…" y responde antes (RNF-07, RB-03, RNF-12)
+
+**Antes:** a cada audio contestaba "Procesando el audio..." y después mandaba la respuesta.
+
+**Nuevo:** en lugar de ese mensaje, WhatsApp muestra "escribiendo…" hasta que llega la respuesta, también con los textos que pasan por el modelo. El mensaje de la persona queda marcado como leído.
+
+Para responder antes, el bot hace varias cosas a la vez:
+
+- Lee los datos de la carga mientras clasifica el mensaje, si las palabras dan una pista. Se usa solo si coincide con lo que dice la clasificación, así que el resultado no cambia. Cuando no coincide, esa llamada se paga igual: cerca de 1 de cada 5 mensajes, y va en el costo por mensaje (RNF-12).
+- Lee juntas las cargas de un mismo mensaje.
+- Guarda el audio (RB-03) mientras responde.
+
+#### Registro de decisiones, fila nueva
+
+| 23 Dic 2026 | El bot muestra "escribiendo…" en lugar de mandar "Procesando el audio...", y hace a la vez lo que antes hacía de a un paso (RNF-07) | La espera se notaba. Se aceptan algunas llamadas de más al modelo a cambio de unos 2 segundos menos |
+|---|---|---|

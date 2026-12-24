@@ -73,7 +73,7 @@ def test_cuanto_gasoil_se_cargo_este_anio(worker, canal, admin, enviar, est, mod
     worker.procesar_todo()
     assert canal.ultimo().texto == "Gasoil en lo que va de 2026 (del 1/1 al 3/12): " + DEL_ANIO
     assert admin.execute("select estado from mensaje_bot where id = %s", (m,)).fetchone()[0] == "consulta_respondida"
-    assert [x[0] for x in modelo.llamadas] == ["clasificar", "elegir_consulta"]     # RB-17: no hay carga
+    assert sorted(x[0] for x in modelo.llamadas) == ["clasificar", "elegir_consulta"]     # RB-17: no hay carga
 
 
 def test_cuando_se_cargo_sin_periodo_mira_el_ultimo_anio(worker, canal, enviar, est):

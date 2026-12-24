@@ -105,6 +105,9 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
             worker.errores_sistema.registrar("webhook", f"cuerpo que no se puede leer: {type(e).__name__}", 400)
             return Response(status_code=400)
         if mensajes:
+            for m in mensajes:          # antes de encolar: apenas entra a la cola, un worker libre lo toma
+                if m.media_url:
+                    canal.recordar_audio(m.media_id, m.media_url, m.media_tipo or "audio/ogg")
             try:
                 with transaccion(pool) as conn:
                     for m in mensajes:
