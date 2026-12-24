@@ -217,6 +217,8 @@ h1.hoja__titulo { font-size: 1.5rem; }
 /* Elegir qué parte de una lista se ve (los lotes, el grano de las silobolsas) */
 .solapas { display: flex; flex-wrap: wrap; gap: 0.4375rem; margin-bottom: var(--espacio); }
 .solapas .boton { flex: 1 1 auto; padding-inline: 0.75rem; font-size: var(--letra-chica); }
+/* Cómo se ordena una lista: discreto, debajo de los filtros */
+.ordenar { display: block; width: auto; max-width: 100%; margin: 0 0 var(--espacio); font-size: 1rem; }
 
 /* Al cambiar de pantalla, el contenido entra subiendo un poco y aparece; las tarjetas, una tras otra (elegido el 14/12/2026) */
 .pantalla-entra > * { animation: entrar 260ms var(--curva) backwards; }
@@ -733,61 +735,32 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .inicio__ver { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); margin-top: 0.25rem; color: var(--verde); font-weight: 680; }
 
 /* Inicio en la compu: dos columnas con sus tarjetas, cada una con su orden de lectura */
-@media (min-width: 900px) { .inicio__tablero, .inicio__tablero + .tarjetas { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 0 1rem; align-items: start; } }
+@media (min-width: 900px) { .inicio__tablero, .inicio__tablero + .tarjetas { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 0 1rem; align-items: start; } .inicio__tablero + .tarjetas { align-items: stretch; } .inicio__tablero + .tarjetas:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); } .inicio__tablero + .tarjetas .dato__valor { font-size: 1.4rem; } }
 
-/* Las órdenes que faltan hacer: se marcan desde acá con un toque */
-.ordenes { margin-bottom: var(--espacio); border: 1px solid var(--aviso-borde); border-radius: var(--radio); background: var(--aviso); color: var(--aviso-texto); box-shadow: var(--sombra-hoja); }
-.ordenes__titulo { margin: 0; padding: 0.75rem 0.875rem 0; }
+/* Las órdenes que faltan hacer: un renglón cada una, con el mosquito, y se marcan desde acá con un toque */
+.ordenes { margin-bottom: var(--espacio); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--blanco); box-shadow: var(--sombra-hoja); overflow: hidden; }
+.ordenes__titulo { margin: 0; padding: 0.75rem 0.875rem 0.125rem; }
 .ordenes ul { list-style: none; margin: 0; padding: 0; }
-.orden { display: grid; column-gap: 0.75rem; align-items: center; padding: 0.6875rem 0.875rem 0.875rem; }
-.orden--sola { padding-bottom: 0.6875rem; }
-.orden + .orden { border-top: 1px solid var(--aviso-borde); }
+.orden { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.625rem; align-items: center; padding: 0.5rem 0.875rem; }
+.orden + .orden { border-top: 1px solid var(--borde); }
 .orden__enlace { display: flex; align-items: center; gap: 0.625rem; min-height: var(--toque); color: inherit; text-decoration: none; }
-.orden__enlace .dibujo { flex: none; width: 22%; max-width: 4.8rem; }
+.orden__enlace .dibujo { flex: none; width: 3.25rem; }
 .orden__textos { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
-.orden__numero { display: block; color: #6b4a05; font-size: var(--letra-minima); font-weight: 720; letter-spacing: 0.03em; text-transform: uppercase; }
-.orden__textos b { display: block; font-size: 1.15rem; }
-.orden__textos small { display: block; color: var(--aviso-suave); font-size: var(--letra-chica); }
-.orden__enlace .flecha { color: inherit; }
-.orden .boton { margin-top: 0.625rem; }
-/* Con varias, el botón va a la derecha de cada una para que entren sin bajar */
-.ordenes--varias .orden { grid-template-columns: minmax(0, 1fr) auto; }
-.ordenes--varias .orden .boton { width: auto; margin-top: 0; }
-.ordenes--varias .orden__nota { grid-column: 1 / -1; }
-.orden__nota { font-size: var(--letra-chica); font-weight: 600; }
-.orden__nota p { margin: 0.5rem 0 0; }
+.orden__textos :is(.orden__numero, small) { display: block; color: var(--texto-suave); font-size: var(--letra-minima); }
+.orden__textos b { display: block; }
+.orden .boton { width: auto; padding-inline: 0.875rem; }
+.orden__nota { grid-column: 1 / -1; font-size: var(--letra-chica); font-weight: 600; }
+.orden__nota p { margin: 0.375rem 0 0.25rem; }
 .orden__lista { display: flex; align-items: center; gap: 0.375rem; color: var(--verde-oscuro); }
 .orden__lista svg { flex: none; }
-.orden--hecha { background: var(--verde-claro); color: var(--texto); }
-.orden--hecha .orden__numero, .orden--hecha .orden__textos small { color: var(--texto-suave); }
-.ordenes li:first-child.orden--hecha { border-radius: calc(var(--radio) - 1px) calc(var(--radio) - 1px) 0 0; }
-.ordenes li:last-child.orden--hecha { border-radius: 0 0 calc(var(--radio) - 1px) calc(var(--radio) - 1px); }
-.ordenes li:only-child.orden--hecha { border-radius: calc(var(--radio) - 1px); }
-.ordenes__mas { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); border-top: 1px solid var(--aviso-borde); color: inherit; font-weight: 700; text-decoration: none; }
-@media (min-width: 30rem) {
-  .orden:has(.boton) { grid-template-columns: minmax(0, 1fr) auto; }
-  .orden .boton { width: auto; margin-top: 0; }
-  .orden__nota { grid-column: 1 / -1; }
-}
+.orden--hecha { background: var(--verde-claro); }
+@media (min-width: 900px) { .ordenes__titulo { padding: 1rem 1.25rem 0.25rem; } .orden { padding-inline: 1.25rem; } }
+.ordenes__mas { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); border-top: 1px solid var(--borde); color: var(--verde); font-weight: 700; text-decoration: none; }
 /* Estado productivo: el reparto de las ha y cada cultivo, que lleva a sus lotes */
 .estado__resumen { display: none; }
-.estado__cultivos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 0.875rem; list-style: none; margin: 0.25rem 0 0; padding: 0; }
-.estado__cultivos > li:nth-child(n + 3) { border-top: 1px solid var(--borde); }
-.estado__cultivos > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.estado__cultivos .fila { gap: 0.375rem; padding: 0.25rem 0; font-size: var(--letra-chica); }
-.estado__cultivos small { display: none; }
-.estado__cultivos .flecha { display: none; }
-.estado__cultivos .fila__textos b { display: inline; font-weight: 500; }
-@media (width < 22.5rem) { .estado__cultivos { grid-template-columns: 1fr; } .estado__cultivos > li + li { border-top: 1px solid var(--borde); } }
-@media (min-width: 900px) {
-  .estado__resumen { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 0 0 0.75rem; }
-  .estado__cultivos { display: block; margin-top: 0.5rem; }
-  .estado__cultivos > li + li { border-top: 1px solid var(--borde); }
-  .estado__cultivos .fila { gap: 0.625rem; padding: 0.625rem 0; font-size: 1rem; }
-  .estado__cultivos .fila__textos b { display: block; font-weight: 720; }
-  .estado__cultivos small { display: block; }
-  .estado__cultivos .flecha { display: flex; }
-}
+.estado__cultivos { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.estado__cultivos > li + li { border-top: 1px solid var(--borde); }
+@media (min-width: 900px) { .estado__resumen { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 0 0 0.75rem; } }
 .numero-grande { margin: 0; font-size: 1.95rem; font-weight: 780; letter-spacing: -0.035em; line-height: 1.12; }
 /* Mientras llega un dato queda su lugar marcado: la pantalla no salta */
 .hueco { display: grid; gap: 0.75rem; padding: 0.25rem 0; }
@@ -820,7 +793,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .lote-ficha__donde { font-size: var(--letra-chica); }
 .lote-ficha__costo { font-weight: 740; }
 .lote-ficha small { margin-top: auto; padding-top: 0.125rem; color: var(--texto-suave); font-size: var(--letra-minima); }
-@media (width < 23rem) { .lote-ficha { padding: 0.6875rem; } }
+@media (width < 23rem) { .lote-ficha { padding: 0.6875rem; } .lote-ficha .flecha { display: none; } }
 @media (min-width: 900px) { .fichas { grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: 0.75rem; } .lote-ficha { padding: 1.25rem; gap: 0.4375rem; } }
 
 /* Gasto: por ha en grande, el total debajo, y lo que lo compone */
@@ -837,17 +810,18 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 li:last-child > .gasto__fila { border-bottom: 0; }
 .gasto__textos { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
-/* Gasoil a favor: los litros y el camión, que se vacía a medida que lo traen (23/12/2026) */
-.saldo-gasoil { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-bottom: 0.75rem; }
-.saldo-gasoil__textos { flex: 1 1 11rem; }
-.saldo-gasoil__textos p { margin: 0; }
+/* Gasoil a favor: los litros y una barra con forma de tanque, que se vacía a medida que lo traen (24/12/2026) */
+.saldo-gasoil { margin-bottom: 0.75rem; }
+.saldo-gasoil p { margin: 0; }
 .saldo-gasoil__rotulo { font-weight: 700; }
 .saldo-gasoil__litros { font-size: 2.1rem; font-weight: 780; letter-spacing: -0.035em; line-height: 1.12; color: var(--verde); }
 .saldo-gasoil__nota { margin: 0 0 var(--espacio); }
-.camion { flex: 1 1 13rem; min-width: 0; max-width: 17rem; height: auto; }
-.camion__vacio { fill: #eef1e8; }
-.camion__borde { fill: none; stroke: #25583d; stroke-width: 1; }
-.camion__gasoil, .camion__brillo { transform-box: view-box; transform-origin: 5px 0; transition: transform 600ms var(--curva); }
+.tanque { position: relative; margin: 1.25rem 0 1rem; padding-bottom: 0.5rem; }
+/* La boca de carga, arriba, y las dos patas */
+.tanque::before { content: ""; position: absolute; top: -0.5rem; left: 50%; width: 2.75rem; height: 0.75rem; margin-left: -1.375rem; border-radius: 0.25rem 0.25rem 0 0; background: var(--monte); }
+.tanque::after { content: ""; position: absolute; bottom: 0; left: 16%; right: 16%; height: 0.875rem; border: solid var(--monte); border-width: 0 1.25rem; }
+.tanque__cuerpo { position: relative; z-index: 1; display: block; height: 4rem; border: 3px solid var(--monte); border-radius: 1.75rem; background: var(--riel); overflow: hidden; }
+.tanque__gasoil { display: block; height: 100%; background: linear-gradient(#48865a 45%, #25583d 45%); transform-origin: 0 0; transition: transform 600ms var(--curva); }
 
 /* ¿Para cuántas ha alcanza? El resultado manda; cada insumo dice para cuánto da y cuánto falta */
 .resultado { display: grid; gap: 0.25rem; margin-bottom: var(--espacio); padding: 1rem 1.0625rem 1.0625rem; border-radius: var(--radio); background: var(--monte); color: var(--blanco); }
@@ -908,12 +882,21 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 .escenarios .escenarios__nota { padding: 0.25rem 0 0.75rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 400; }
 .escenarios__nota .campo__error { display: block; text-align: left; margin-top: 0.375rem; }
 .escenarios tbody th { padding: 0.75rem 0 0.125rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 600; }
-.escenarios__por-ha td { font-size: clamp(1.125rem, 5.5vw, 1.5rem); font-weight: 800; line-height: 1.2; }
-.escenarios tbody + tbody > tr:first-child > th { border-top: 1px solid var(--borde); }
+/* Lo que deja por ha es el resultado: va como en Cobertura, sobre verde monte */
+/* Con .escenarios adelante, para ganarle el color a la tabla */
+.escenarios .escenarios__por-ha :is(th, td) { background: var(--monte); color: var(--claro-sobre-monte); }
+.escenarios .escenarios__por-ha td { color: var(--amarillo); font-size: clamp(1.125rem, 5.5vw, 1.5rem); font-weight: 800; line-height: 1.2; }
+.escenarios .escenarios__por-ha .negativo { color: #ffc2b3; }
+.escenarios__por-ha th { border-radius: var(--radio-boton) var(--radio-boton) 0 0; }
+.escenarios__por-ha td:first-child { border-radius: 0 0 0 var(--radio-boton); }
+.escenarios__por-ha td:last-child { border-radius: 0 0 var(--radio-boton) 0; }
 .escenarios tbody:nth-of-type(2) > tr:last-child > td { padding-bottom: 0.75rem; }
 .escenarios__pie { margin: 0.5rem 0 0; }
 .margen__nota { margin: -0.5rem 0 var(--espacio); }
 .margen__gastado { margin-bottom: var(--espacio); }
+.margen .opciones .boton { flex: 1 1 auto; }
+/* En la compu el resultado queda a la vista mientras se cambian los números */
+@media (min-width: 900px) { .margen > section:first-child { position: sticky; top: calc(var(--alto-barra) + 0.75rem); } }
 @media (width < 22rem) { .margen__precio { grid-template-columns: minmax(0, 1fr); } }
 .para-pagar p { margin: 0; }
 .para-pagar__titulo { margin: 0; padding-top: 0.75rem; border-top: 1px solid var(--borde); font-size: var(--letra); font-weight: 700; }

@@ -7,6 +7,7 @@ import { Aviso, Cargando, Encabezado } from "../../ui/comunes";
 import { Icono } from "../../ui/iconos";
 import { conSigno, SIN_PERMISO_MARGEN } from "../../ui/margen";
 import { surcoDeCultivo } from "../../ui/surco";
+import { useCompu } from "../../ui/pantalla";
 import { useOrigen, useVolver } from "../../ui/volver";
 import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 
@@ -15,7 +16,8 @@ import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 
 export function Calculadoras() {
   const yo = useYo();
-  const volver = useVolver({ a: "/mas", texto: "Más" });
+  // En la compu está adentro de Análisis, en la barra de arriba; en el celular, en Más.
+  const volver = useVolver(useCompu() ? { a: "/analisis", texto: "Análisis" } : { a: "/mas", texto: "Más" });
   const veTodo = !!yo.data && puedeVerTodo(yo.data);
   const consulta = useCalculadoras(veTodo);
   return (

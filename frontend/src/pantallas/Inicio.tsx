@@ -9,7 +9,7 @@ import { mmPorDia, useLluvias } from "../api/lluvias";
 import { useOrdenes } from "../api/ordenes";
 import { useProductos } from "../api/productos";
 import { useSilobolsas } from "../api/silobolsas";
-import { puedeVerCostos, useYo } from "../sesion";
+import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { ActivarWhatsApp } from "../ui/ActivarWhatsApp";
 import { Aviso, Dialogo, Encabezado } from "../ui/comunes";
 import { AvisoReintentar, Dato, esSinConexion, type Consulta } from "../ui/Dato";
@@ -40,6 +40,7 @@ function useTablero() {
   const yo = useYo();
   const [hoyAr] = useHoy();
   const verCostos = !!yo.data && puedeVerCostos(yo.data);
+  const verMargen = !!yo.data && puedeVerTodo(yo.data);
   const campos = useCampos();
   const lluvias = useLluvias(sumarDias(hoyAr, 1 - DIAS), hoyAr);
   const productos = useProductos();
@@ -49,7 +50,7 @@ function useTablero() {
   const gasoil = useCombustible();
   const gasto = useGastoEstablecimiento(null, verCostos);
   const todas: Consulta[] = [campos, lluvias, productos, labores, ordenes, silobolsas, gasoil, ...(verCostos ? [gasto] : [])];
-  return { hoyAr, verCostos, campos, lluvias, productos, labores, ordenes, silobolsas, gasoil, gasto, todas };
+  return { hoyAr, verCostos, verMargen, campos, lluvias, productos, labores, ordenes, silobolsas, gasoil, gasto, todas };
 }
 type Tablero = ReturnType<typeof useTablero>;
 
@@ -58,6 +59,7 @@ export function Inicio() {
   const compu = useCompu();
   const fecha = `${primeraMayuscula(fechaCorta(t.hoyAr))} · Campaña ${nombreCampana(campanaDeFecha(t.hoyAr))}`;
   const revisar = <ParaRevisar t={t} />;
+  const planificar = PLANIFICAR.filter((p) => !p.margen || t.verMargen);
 
   return (
     <>
@@ -94,7 +96,7 @@ export function Inicio() {
             </div>
           </div>
           <div className="tarjetas">
-            {PLANIFICAR.map((p) => <Tarjeta key={p.a} a={p.a} rotulo={p.rotulo} valor={p.titulo} nota={p.detalle} />)}
+            {planificar.map((p) => <Tarjeta key={p.a} a={p.a} rotulo={p.rotulo} valor={p.titulo} nota={p.detalle} />)}
           </div>
         </>
       ) : (
@@ -110,7 +112,7 @@ export function Inicio() {
           <UltimosTrabajos t={t} />
           <section className="hoja" aria-label="Planificación">
             <h2 className="hoja__titulo">Planificación</h2>
-            <ul className="filas">{PLANIFICAR.map((p) => <Fila key={p.a} a={p.a} titulo={p.titulo} detalle={p.detalle} />)}</ul>
+            <ul className="filas">{planificar.map((p) => <Fila key={p.a} a={p.a} titulo={p.titulo} detalle={p.detalle} />)}</ul>
           </section>
         </>
       )}
@@ -118,8 +120,9 @@ export function Inicio() {
   );
 }
 
-/** Lo que ayuda a decidir. Acá entra también la calculadora de margen (Números), cuando esté. */
-const PLANIFICAR = [
+/** Lo que ayuda a decidir. La calculadora es un margen: solo para quien ve todo (RB-18). */
+const PLANIFICAR: { a: string; rotulo: string; titulo: string; detalle: string; margen?: true }[] = [
+  { a: "/cuanto-me-deja", rotulo: "Hacer números", titulo: "¿Cuánto me deja?", detalle: "El margen de cada lote, según el rinde", margen: true },
   { a: "/cobertura", rotulo: "Planificar insumos", titulo: "¿Para cuántas ha alcanza?", detalle: "Semillas y productos que tenés" },
   { a: "/analisis", rotulo: "Mirar la campaña", titulo: "Comparar lotes", detalle: "Los del mismo cultivo, uno al lado del otro" },
 ];
@@ -148,7 +151,7 @@ function resumenDelCampo(t: Tablero): string | undefined {
   return `${lotes.length} ${lotes.length === 1 ? "lote" : "lotes"} en ${campos} ${campos === 1 ? "campo" : "campos"} · ${formatearSinCeros(sumarTextos(lotes.map((l) => l.ha_limpias)))} ha limpias`;
 }
 
-/** Cuántas ha hay de cada cultivo. Cada uno lleva a sus lotes. */
+/** Cuántas ha hay de cada cultivo, uno debajo del otro. Cada uno lleva a sus lotes. */
 function EstadoProductivo({ t }: { t: Tablero }) {
   const origen = useOrigen();
   const lotes = lotesDe(t.campos.data?.campos ?? []);

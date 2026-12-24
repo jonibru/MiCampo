@@ -156,7 +156,7 @@ function Numeros({ calculadora: c, esDueno }: { calculadora: Calculadora; esDuen
   });
 
   return (
-    <form onSubmit={enviar} noValidate aria-label="¿Cuánto me deja?" className="dos-columnas">
+    <form onSubmit={enviar} noValidate aria-label="¿Cuánto me deja?" className="dos-columnas margen">
       <section className="hoja" aria-label="Los tres rindes">
         <h2 className="hoja__titulo" id="margen-rindes">Si el rinde es</h2>
         <table className="escenarios" aria-labelledby="margen-rindes">

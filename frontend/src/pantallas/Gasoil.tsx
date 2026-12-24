@@ -5,15 +5,15 @@ import { falloSinDatos } from "../api/consultas";
 import type { Combustible, SaldoCombustible } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
-import { CamionGasoil } from "../ui/CamionGasoil";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { Ampliable } from "../ui/FilaCarga";
+import { TanqueGasoil } from "../ui/TanqueGasoil";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaRelativa, hoy, sumarDias } from "../util/fechas";
 import { formatearSinCeros } from "../util/numeros";
 import { DetalleGasoil, DialogoAnularGasoil, litros, sinSigno, tituloAnular } from "./gasoil/comunes";
 
-// Gasoil (RF-45, decisión del 23/12/2026): cuánto queda a favor, con el camión que se vacía a medida que lo traen, y
+// Gasoil (RF-45, decisión del 23/12/2026): cuánto queda a favor, con un tanque que se vacía a medida que lo traen, y
 // debajo lo que se compró y lo que trajeron, como un resumen de cuenta: lo que sumó o restó cada carga y lo que quedaba.
 // No es lo que hay en el tanque ni suma a los costos: el precio, si se anotó, es una nota para quien ve costos (RB-18).
 
@@ -85,18 +85,16 @@ function Saldo({ saldo: s }: { saldo: SaldoCombustible }) {
   return (
     <>
       <div className="saldo-gasoil">
-        <div className="saldo-gasoil__textos">
-          <p className="saldo-gasoil__rotulo">{deMas ? "Trajeron de más" : "Tenés a favor"}</p>
-          <p className="saldo-gasoil__litros">{litros(sinSigno(s.a_favor))}</p>
-          <p className="suave">
-            {nunca ? "Cargá una compra y acá ves cuánto falta que te traigan."
-              : <>Compraste {litros(s.comprado)} y te trajeron {litros(s.traido)}.</>}
-          </p>
-        </div>
-        <CamionGasoil nivel={s.nivel} />
+        <p className="saldo-gasoil__rotulo">{deMas ? "Trajeron de más" : "Tenés a favor"}</p>
+        <p className="saldo-gasoil__litros">{litros(sinSigno(s.a_favor))}</p>
+        <TanqueGasoil nivel={s.nivel} />
+        <p className="suave">
+          {nunca ? "Cargá una compra y acá ves cuánto falta que te traigan."
+            : <>Compraste {litros(s.comprado)} y te trajeron {litros(s.traido)}.</>}
+        </p>
       </div>
       {deMas ? <Aviso tipo="atencion">Te trajeron más de lo que figura comprado. Fijate si falta cargar una compra.</Aviso>
-        : !nunca && <p className="suave saldo-gasoil__nota">Es lo que falta que te traigan, no lo que hay en el tanque.</p>}
+        : !nunca && <p className="suave saldo-gasoil__nota">Es lo que falta que te traigan, no lo que hay en el tanque del campo.</p>}
     </>
   );
 }

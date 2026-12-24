@@ -32,6 +32,13 @@ describe("marcar una orden desde Inicio", () => {
     expect(labores().at(-1)).toMatchObject({ fecha: HOY, lote_id: "lo-2", tipo: "pulverizacion_mosquito", ha: "80.00", creado_por: "u-dueno" });
   });
 
+  it("cada orden lleva el dibujo del mosquito, también cuando hay varias", async () => {
+    orden();
+    orden({ id: "or-2", numero: 2, lote_id: "lo-1", ha: "120" });
+    abrir("dueno", "/inicio");
+    for (const renglon of within(await seccion()).getAllByRole("listitem")) expect(renglon.querySelector(".dibujo")).toBeInTheDocument();
+  });
+
   it("lo demás de Inicio se pone al día: el gasto y los últimos trabajos", async () => {
     orden();
     const { usuario } = abrir("dueno", "/inicio");

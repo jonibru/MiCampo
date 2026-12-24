@@ -162,7 +162,7 @@ Todo lo demás es sobrio: números alineados, un color por cultivo y una acción
 ### Secondary
 
 - **Amarillo** (#ffda59): "Cargar", la sección activa en la compu, la línea que cierra la franja y el renglón de arriba del encabezado. No se usa para otra acción.
-- **Aviso** (#fff1c5, con borde #eacc70 y texto #493610): órdenes pendientes y "Para revisar".
+- **Aviso** (#fff1c5, con borde #eacc70 y texto #493610): "Para revisar" y lo que hay que mirar.
 
 ### Tertiary: los cultivos
 
@@ -252,7 +252,7 @@ La tarjeta (`.hoja`) es el único contenedor. Adentro se separa con espacio y l�
 
 ### Órdenes pendientes (Inicio)
 
-Caja color aviso, arriba de todo. Cada orden se marca como hecha con un toque, sin preguntar. La marcada se pone verde **en el mismo lugar**, dice qué se cargó y ofrece Deshacer: si se moviera, debajo del dedo quedaría el botón de otra. Se ven tres para hacer; el resto, en Órdenes.
+Tarjeta blanca, arriba de todo: un renglón por orden, con el dibujo del mosquito y el botón "Hecha" sin relleno, para que no tape al resto de Inicio. Cada orden se marca como hecha con un toque, sin preguntar. La marcada se pone verde **en el mismo lugar**, dice qué se cargó y ofrece Deshacer: si se moviera, debajo del dedo quedaría el botón de otra. Se ven tres para hacer; el resto, en Órdenes.
 
 ### Color del cultivo
 
@@ -260,15 +260,15 @@ Un punto (`.punto`) al lado del nombre, o su parte de la barra (`.reparto`) en E
 
 ### Tres rindes
 
-En «¿Cuánto me deja?», una columna por rinde (malo, normal y bueno): arriba el casillero, abajo lo que deja por ha en grande y lo que deja el lote. Cada renglón lleva su título centrado con la unidad, y los separa una línea de 1 px. Una pérdida lleva el signo menos y va en rojo.
+En «¿Cuánto me deja?», una columna por rinde (malo, normal y bueno): arriba el casillero, abajo lo que deja por ha en grande y lo que deja el lote. Lo que deja por ha es el resultado: va sobre verde monte con los números en amarillo, como en Cobertura. Cada renglón lleva su título centrado con la unidad. Una pérdida lleva el signo menos y va en rojo (rosado sobre el verde). En la compu, esa tarjeta queda a la vista mientras se cambian los números.
 
 ### Barras
 
 De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, del color del cultivo si es un lote, azul si es lluvia y ocre si algo no alcanza.
 
-### Camión de gasoil
+### Tanque de gasoil
 
-El camión cisterna de perfil, en Gasoil. El tanque se llena hasta donde quedan litros a favor, comparado con lo que había en la última compra. Los litros van siempre escritos.
+En Gasoil, una barra con forma de tanque (`TanqueGasoil`). Se llena hasta donde quedan litros a favor, comparado con lo que había en la última compra. Los litros van siempre escritos. El camión queda como dibujo en Inicio.
 
 ### Dibujos
 
