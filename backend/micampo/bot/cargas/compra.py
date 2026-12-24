@@ -30,6 +30,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.bot.cargas import Revision
+from micampo.bot.cargas import concentraciones
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
 from micampo.bot.textos import LA_CARGO, normalizar
@@ -201,6 +202,9 @@ class Compra:
             item["cultivo_dicho"] = texto.strip()
             item["nuevo"].update(cultivo_id=None, cultivo_nombre=None)
             return n
+        varios = concentraciones.juntos(n["items"], int(m.group(1))) if que is None else {}
+        if varios:
+            return n if concentraciones.responder(n["items"], varios, texto) else None
         return n if prod_bot.responder(item, que, texto, _nuevo) else None
 
     # Revisión ----------------------------------------------------------------------------------------------------
@@ -230,6 +234,7 @@ class Compra:
     def _resolver_items(self, conn, datos: dict) -> Revision | None:
         for n, item in enumerate(datos["items"]):
             if prod_bot.resolver(conn, item, _nuevo):            # RB-19, RB-26, RB-28
+                concentraciones.buscar_los_que_siguen(conn, datos["items"], n, _nuevo)
                 return Revision(falta=prod_bot.campo_eleccion(f"item.{n}", item))
             nuevo = item.get("nuevo")
             if nuevo is not None:
@@ -294,6 +299,8 @@ class Compra:
                     f" Decime la cantidad en {_EN[unidad]}." if unidad else "")
             elif que == "cultivo":
                 texto = f"¿De qué cultivo es la semilla {nombre}?"
+            elif m and que is None and (varios := concentraciones.juntos(datos["items"], int(m.group(1)))):
+                texto = concentraciones.pregunta(varios)
             else:
                 texto = prod_bot.pregunta(item, que)
         return f"{revision.error} {texto}" if revision.error else texto
