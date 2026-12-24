@@ -507,7 +507,7 @@ RF-37 suma el tanque y el caldo de cada equipo a los valores de referencia. RF-4
 
 **Antes:** a cada audio contestaba "Procesando el audio..." y después mandaba la respuesta.
 
-**Nuevo:** en lugar de ese mensaje, WhatsApp muestra "escribiendo…" hasta que llega la respuesta, también con los textos que pasan por el modelo. El mensaje de la persona queda marcado como leído.
+**Nuevo:** en lugar de ese mensaje, WhatsApp muestra "escribiendo…" hasta que llega la respuesta, también con los textos que pasan por el modelo y al pedir el PDF de una orden. El mensaje de la persona queda marcado como leído.
 
 Para responder antes, el bot hace varias cosas a la vez:
 

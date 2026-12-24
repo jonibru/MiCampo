@@ -50,8 +50,12 @@ class Canal(Protocol):
         """Un mensaje con botones de respuesta (por ejemplo Sí, Corregir, Cancelar)."""
         ...
 
-    def enviar_documento(self, telefono: str, nombre: str, contenido: bytes, tipo_mime: str) -> None:
-        """Un archivo, sin ningún texto: listo para reenviar."""
+    def subir_documento(self, nombre: str, contenido: bytes, tipo_mime: str) -> str:
+        """Deja el archivo en el canal y devuelve su id, para `enviar_documento`. La persona todavía no recibe nada."""
+        ...
+
+    def enviar_documento(self, telefono: str, nombre: str, documento_id: str) -> None:
+        """Un archivo ya subido, sin ningún texto: listo para reenviar."""
         ...
 
     def mostrar_escribiendo(self, id_canal: str) -> None:

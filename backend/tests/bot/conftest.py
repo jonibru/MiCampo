@@ -27,15 +27,24 @@ class CanalFalso:
     def __init__(self):
         self.enviados: list[Enviado] = []
         self.escribiendo: list[str] = []        # id de WhatsApp de cada mensaje con "escribiendo…"
+        self.subidos: list[tuple[str, bytes, str]] = []     # nombre, contenido y tipo; el id es su lugar en la lista
+
+    def _mandado(self, enviado: Enviado):
+        self.enviados.append(enviado)
 
     def enviar_texto(self, telefono, texto):
-        self.enviados.append(Enviado(telefono, texto))
+        self._mandado(Enviado(telefono, texto))
 
     def enviar_opciones(self, telefono, texto, opciones: list[Opcion]):
-        self.enviados.append(Enviado(telefono, texto, [o.titulo for o in opciones], list(opciones)))
+        self._mandado(Enviado(telefono, texto, [o.titulo for o in opciones], list(opciones)))
 
-    def enviar_documento(self, telefono, nombre, contenido, tipo_mime):
-        self.enviados.append(Enviado(telefono, "", documento=(nombre, contenido, tipo_mime)))
+    def subir_documento(self, nombre, contenido, tipo_mime):
+        self.subidos.append((nombre, contenido, tipo_mime))
+        return str(len(self.subidos) - 1)
+
+    def enviar_documento(self, telefono, nombre, documento_id):
+        assert self.subidos[int(documento_id)][0] == nombre
+        self._mandado(Enviado(telefono, "", documento=self.subidos[int(documento_id)]))
 
     def mostrar_escribiendo(self, id_canal):
         self.escribiendo.append(id_canal)

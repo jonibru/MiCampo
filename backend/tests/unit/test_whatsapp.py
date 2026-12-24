@@ -222,7 +222,10 @@ def test_un_documento_se_sube_y_se_manda_con_su_nombre(monkeypatch):
         return Respuesta(b'{"id": "MEDIA-1"}' if pedido.full_url.endswith("/media") else b"{}")
 
     monkeypatch.setattr("urllib.request.urlopen", abrir)
-    CanalWhatsApp("T", "123").enviar_documento("+5493735533546", "Orden 001.pdf", b"%PDF-1.7\r\n\x00\xff", "application/pdf")
+    canal = CanalWhatsApp("T", "123")
+    documento = canal.subir_documento("Orden 001.pdf", b"%PDF-1.7\r\n\x00\xff", "application/pdf")
+    assert documento == "MEDIA-1" and len(pedidos) == 1             # todavía no se mandó nada
+    canal.enviar_documento("+5493735533546", "Orden 001.pdf", documento)
     subida, envio = pedidos
     assert subida.full_url.endswith("/123/media") and subida.get_header("Authorization") == "Bearer T"
     separador = subida.get_header("Content-type").removeprefix("multipart/form-data; boundary=")
