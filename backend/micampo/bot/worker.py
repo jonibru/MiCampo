@@ -161,6 +161,7 @@ class Contexto:
     aviso: Tarea | None = None      # el envío de "escribiendo…": la respuesta sale después
     guardado: Tarea | None = None   # el audio que se está guardando mientras se responde
     adelanto: tuple[str, Tarea] | None = None   # (tipo o "consulta", la llamada al modelo que se pidió antes de saber)
+    tomado: float = field(default_factory=time.monotonic)   # cuándo se empezó con el mensaje, para medir la espera
 
 
 def _es_orden(carga: dict) -> bool:
@@ -1222,6 +1223,8 @@ class Worker:
                 elegidas = self._ultimas_ordenes(conn, c, todas)
             pendientes = [o for o in todas if o.estado == "pendiente"]
             elegidas = elegidas or (pendientes if len(pendientes) == 1 and not numeros else [])
+            if elegidas:
+                self._mostrar_escribiendo(c)     # armar y subir el archivo lleva unos segundos
             salida = Salida(archivos=[(nombre_archivo(o), generar_pdf(o)) for o in elegidas])
             if not elegidas:
                 salida.textos.append(textos.NO_ENCONTRE_ORDEN.format(n=numeros[0]) if numeros
@@ -1846,7 +1849,8 @@ class Worker:
         self._enviar_a(m["telefono"], Salida([textos.ERROR]), m["id"], None, m)
 
     def _enviar(self, c: Contexto, salida: Salida) -> None:
-        self._esperar_aviso(c)
+        if not salida.archivos:              # con un archivo, se espera recién después de subirlo (_enviar_a)
+            self._esperar_aviso(c)
         if c.saludo and salida.textos:
             salida.textos[salida.saludo_en] = textos.saludar(c.saludo, salida.textos[salida.saludo_en])
             c.saludo = None
@@ -1878,13 +1882,17 @@ class Worker:
                              {"textos": [f"[{nombre}]" for nombre, _ in salida.archivos] + salida.textos})
             except Exception:  # noqa: BLE001 - no anotar la respuesta no impide mandarla
                 log.exception("no se pudo anotar la respuesta del mensaje %s", mensaje_id)
+        inicio = time.monotonic()
         for nombre, contenido in salida.archivos:
             try:
-                self.canal.enviar_documento(telefono, nombre, contenido, "application/pdf")
+                documento = self.canal.subir_documento(nombre, contenido, "application/pdf")
+                self._esperar_aviso(c)
+                self.canal.enviar_documento(telefono, nombre, documento)
             except Exception as e:  # noqa: BLE001 - puede fallar solo el archivo: se avisa y sigue lo demás
                 log.exception("no se pudo enviar un archivo a %s", enmascarar(telefono))
                 errores.registrar_en_mensaje(self.pool, m, "whatsapp", e)
                 salida.textos.insert(0, textos.PDF_NO_SALIO)
+                self._esperar_aviso(c)
                 break
         for i, texto in enumerate(salida.textos):
             try:
@@ -1896,3 +1904,8 @@ class Worker:
                 log.exception("no se pudo enviar la respuesta a %s", enmascarar(telefono))
                 errores.registrar_en_mensaje(self.pool, m, "whatsapp", e)
                 return
+        if c is not None and (salida.textos or salida.archivos):
+            # Lo que esperó la persona. «procesado en» incluye además lo que se termina después de responder.
+            fin = time.monotonic()
+            log.info("mensaje %s respondido en %d ms, %d de mandar la respuesta", m["id"], int((fin - c.tomado) * 1000),
+                     int((fin - inicio) * 1000))

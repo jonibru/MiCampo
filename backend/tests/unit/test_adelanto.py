@@ -30,6 +30,9 @@ def test_adivina_el_tipo_por_las_palabras(texto, tipo):
     "Ayuda",
     "Me equivoqué, la fumigación fue con dron",         # corregir algo ya cargado es otra llamada
     "Cargaste dos veces la siembra, borrá la otra",
+    "Cancelame esta orden, por favor.",                 # nombra la orden, pero no pide una nueva (audio del 23/12/2026)
+    "Suspendé la orden 3",
+    "Eliminá la última siembra",
     "La orden de Las 80 ya está hecha, fueron 75 ha",
     "Hecho",
     "Mandame el PDF de la orden 3",
