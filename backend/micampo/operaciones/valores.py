@@ -3,7 +3,8 @@
 Valores del piloto 1, todos en US$: el servicio por ha de cada labor sin equipo (carpida manual incluida) y la
 pulverización por equipo (mosquito, dron, avión). "Otra" no tiene valor: se costea con lo que dice el usuario. El pago
 por día de los temporales ya no existe (decisión del 17/12/2026): sus filas quedaron archivadas en la base. Precio de
-grano, flete y embolsado son del piloto 2.
+grano y flete y comisión los usa la calculadora de margen (24/12/2026); el flete por camión y el embolsado son del
+piloto 2.
 
 Un cambio es una fila nueva que rige desde el día en que se carga; la base pone esa fecha y deja cargar solo al
 dueño. Al cargarse, la base completa las labores que habían quedado con costo incompleto por falta de ese valor
@@ -74,6 +75,41 @@ def _vigente(conn, concepto: str, fecha: date, tipo_labor_id: UUID | None) -> Vi
         "select v.valor, r.vigente_desde from app.valor_referencia_vigente(%s, %s, %s) v "
         "join valor_referencia r on r.id = v.id", (concepto, fecha, tipo_labor_id)).fetchone()
     return Vigente(*fila) if fila else Vigente(None, None)
+
+
+def valor_de_labor(conn: psycopg.Connection, tipo_labor: str, fecha: date) -> Decimal | None:
+    """El precio por ha que rige en una fecha para un tipo de labor. None si no se cargó."""
+    t = next(t for t in listar_tipos_labor(conn) if t.codigo == tipo_labor)
+    return _vigente(conn, "pulverizacion" if t.equipo else "servicio_labor", fecha, t.id).valor
+
+
+# El precio del grano --------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class PrecioGrano:
+    precio_t: Decimal | None                     # US$ por tonelada
+    flete_t: Decimal | None                      # flete y comisión, US$ por tonelada
+
+
+def precios_del_grano(conn: psycopg.Connection) -> dict[UUID, PrecioGrano]:
+    """Por cultivo, el último precio y el último flete y comisión cargados, sean de la campaña que sean (RN-24)."""
+    ultimos = {(cultivo, concepto): valor for cultivo, concepto, valor in conn.execute(
+        "select distinct on (cultivo_id, concepto) cultivo_id, concepto, valor from valor_referencia "
+        "where establecimiento_id = app.establecimiento_id() and concepto in ('precio_grano', 'flete_comision') "
+        "and archivado_en is null order by cultivo_id, concepto, orden desc").fetchall()}
+    return {cultivo: PrecioGrano(ultimos.get((cultivo, "precio_grano")), ultimos.get((cultivo, "flete_comision")))
+            for cultivo, _ in ultimos}
+
+
+def cambiar_precio_grano(conn: psycopg.Connection, cultivo_id: UUID, campana_anio: int, precio_t: Decimal,
+                         flete_t: Decimal) -> None:
+    """Carga una fila nueva por cada valor que cambió. Vale para todos los lotes de ese grano. Solo el dueño (la base)."""
+    hoy = precios_del_grano(conn).get(cultivo_id, PrecioGrano(None, None))
+    for concepto, antes, valor in (("precio_grano", hoy.precio_t, precio_t), ("flete_comision", hoy.flete_t, flete_t)):
+        if valor != antes:
+            with errores_de_la_base():
+                conn.execute("insert into valor_referencia (establecimiento_id, concepto, cultivo_id, campana_anio, valor) "
+                             "values (app.establecimiento_id(), %s, %s, %s, %s)", (concepto, cultivo_id, campana_anio, valor))
 
 
 @dataclass(frozen=True)

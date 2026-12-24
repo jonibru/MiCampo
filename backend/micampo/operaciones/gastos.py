@@ -285,6 +285,12 @@ def _gasto_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> list[Gasto
     return [gastos[i] for i in ciclo_ids if i in gastos]
 
 
+def gasto_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> list[GastoCiclo]:
+    """El gasto de cada ciclo pedido, en ese orden."""
+    _controlar(conn)
+    return _gasto_ciclos(conn, ciclo_ids)
+
+
 def gasto_lote(conn: psycopg.Connection, lote_id: UUID, *, campana_anio: int | None = None,
                cultivo_id: UUID | None = None) -> list[GastoCiclo]:
     """El gasto del lote. Sin filtros, el del ciclo en curso o, si no hay, el del último cerrado (una sola entrada).

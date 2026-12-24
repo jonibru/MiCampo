@@ -136,6 +136,11 @@ def ve_costos(conn: psycopg.Connection) -> bool:
     return conn.execute("select app.visibilidad()").fetchone()[0] in ("costos", "todo")
 
 
+def ve_todo(conn: psycopg.Connection) -> bool:
+    """RB-18: además de los costos, los márgenes. El dueño siempre; el encargado, si el dueño se lo habilitó."""
+    return conn.execute("select app.visibilidad()").fetchone()[0] == "todo"
+
+
 # Claves de las respuestas del panel que son importes (RB-18): se omiten para quien no ve costos.
 CLAVES_DE_IMPORTES = frozenset({"costos", "costo_real", "precio_unitario_usd", "costo_usd", "pago_dia", "precio_usd",
                                 "precio_pendiente", "moneda", "tipo_cambio", "precio_litro", "importe_total",
