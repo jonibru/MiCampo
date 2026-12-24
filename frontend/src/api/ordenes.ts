@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
@@ -75,20 +76,50 @@ export function useAnularOrden() {
   });
 }
 
-/** Baja el PDF de la orden con su nombre: "Orden 001.pdf". */
-export function useBajarPdf() {
+/**
+ * En el celular el PDF se comparte: se abre su menú con el archivo puesto y se elige WhatsApp. En la compu, o si el
+ * navegador no sabe compartir archivos (por ejemplo, sin https), se baja.
+ */
+export const comparteArchivos = () =>
+  !!window.matchMedia?.("(pointer: coarse)").matches
+  && !!navigator.canShare?.({ files: [new File([""], "orden.pdf", { type: "application/pdf" })] });
+
+function bajar(archivo: File) {
+  const url = URL.createObjectURL(archivo);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = archivo.name;
+  document.body.append(enlace);
+  enlace.click();
+  enlace.remove();
+  // Con margen: algunos celulares leen el archivo recién cuando la persona acepta bajarlo.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Comparte o baja el PDF de la orden, "Orden 001.pdf". Devuelve "otro toque" si el celular pide tocar de nuevo. */
+export function useMandarPdf() {
   const api = useApi();
+  // El menú solo se abre enseguida de un toque: si el PDF tardó, queda guardado para el próximo.
+  const listo = useRef<File | null>(null);
   return useMutation({
-    mutationFn: async (o: Orden) => {
-      const url = URL.createObjectURL(await api.archivo(ruta(o.id, "/pdf")));
-      const enlace = document.createElement("a");
-      enlace.href = url;
-      enlace.download = `${o.nombre}.pdf`;
-      document.body.append(enlace);
-      enlace.click();
-      enlace.remove();
-      // Con margen: algunos celulares leen el archivo recién cuando la persona acepta bajarlo.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    mutationFn: async (o: Orden): Promise<"otro toque" | null> => {
+      const archivo = listo.current ?? new File([await api.archivo(ruta(o.id, "/pdf"))], `${o.nombre}.pdf`, { type: "application/pdf" });
+      listo.current = null;
+      if (!comparteArchivos()) {
+        bajar(archivo);
+        return null;
+      }
+      try {
+        await navigator.share({ files: [archivo] });
+      } catch (e) {
+        const motivo = e instanceof DOMException ? e.name : "";
+        if (motivo === "NotAllowedError") {
+          listo.current = archivo;
+          return "otro toque";
+        }
+        if (motivo !== "AbortError") bajar(archivo);      // AbortError: cerró el menú sin mandarlo
+      }
+      return null;
     },
   });
 }

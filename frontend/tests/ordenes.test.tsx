@@ -394,6 +394,56 @@ describe("ver una orden", () => {
     vi.unstubAllGlobals();
   });
 
+  describe("en el celular, el PDF se comparte", () => {
+    const compartir = vi.fn<(d: ShareData) => Promise<void>>();
+    const bajar = vi.fn();
+    async function abrirEnCelular() {
+      ejemplo();
+      compartir.mockReset().mockResolvedValue();
+      bajar.mockReset();
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(pointer: coarse)", addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+      Object.assign(navigator, { share: compartir, canShare: (d: ShareData) => !!d.files?.length });
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(bajar);
+      const { usuario } = abrir("dueno", "/ordenes/or-1");
+      return { usuario, boton: await screen.findByRole("button", { name: "Compartir PDF" }) };
+    }
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      for (const k of ["share", "canShare"]) Reflect.deleteProperty(navigator, k);
+    });
+
+    it("abre el menú del celular con el archivo, sin bajarlo", async () => {
+      const { usuario, boton } = await abrirEnCelular();
+      await usuario.click(boton);
+      await waitFor(() => expect(compartir).toHaveBeenCalledTimes(1));
+      const [archivo] = compartir.mock.calls[0][0].files!;
+      expect([archivo.name, archivo.type]).toEqual(["Orden 001.pdf", "application/pdf"]);
+      expect(bajar).not.toHaveBeenCalled();
+    });
+
+    it("cerrar el menú sin mandarlo no es un error", async () => {
+      const { usuario, boton } = await abrirEnCelular();
+      compartir.mockRejectedValue(new DOMException("", "AbortError"));
+      await usuario.click(boton);
+      await waitFor(() => expect(boton).toBeEnabled());
+      expect(compartir).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(bajar).not.toHaveBeenCalled();
+    });
+
+    it("si tardó en llegar y el celular pide otro toque, lo dice y no lo vuelve a pedir", async () => {
+      const pdfs = pedidos("GET", /\/pdf$/);
+      const { usuario, boton } = await abrirEnCelular();
+      compartir.mockRejectedValueOnce(new DOMException("", "NotAllowedError"));
+      await usuario.click(boton);
+      expect(await screen.findByText("El PDF está listo. Tocá de nuevo para compartirlo.")).toBeInTheDocument();
+      await usuario.click(boton);
+      await waitFor(() => expect(compartir).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByText(/^El PDF está listo/)).not.toBeInTheDocument());
+      expect(pdfs).toHaveLength(1);
+    });
+  });
+
   it("se anula con motivo y deja de estar en la lista", async () => {
     ejemplo();
     const { usuario } = abrir("dueno", "/ordenes/or-1");

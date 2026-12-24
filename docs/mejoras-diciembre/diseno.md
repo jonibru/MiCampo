@@ -88,7 +88,7 @@ Pantallas 2, 2b y 2c. Se arma en el panel o por WhatsApp: lote, ha (por defecto 
 
 - La orden queda pendiente, con número correlativo por establecimiento. No mueve stock ni costos, por eso se guarda sin pedir el Sí.
 - **Copiar para WhatsApp:** texto simple. Por el bot llega en un mensaje solo, sin emojis ni preguntas, listo para reenviar; las instrucciones van en otro, con el botón "Mandamela en PDF".
-- **PDF:** una hoja A4 como la pantalla 2c, con observaciones y firma. La genera el backend: se descarga del panel y el bot la manda como archivo. Suma una librería (propuesta: `fpdf2`, liviana y sin programas externos) y el envío de documentos en el canal.
+- **PDF:** una hoja A4 como la pantalla 2c, con observaciones y firma. La genera el backend: en el celular el panel abre el menú para compartirlo (WhatsApp), en la compu lo descarga, y el bot la manda como archivo. Suma una librería (propuesta: `fpdf2`, liviana y sin programas externos) y el envío de documentos en el canal.
 - **"Hecho":** carga la labor por la operación de siempre y marca la orden como hecha, en una transacción. Si hay varias órdenes pendientes, pregunta cuál. Si hay una carga esperando confirmación, esa va primero. El bot muestra la labor con la fecha de hoy y pide el Sí (D1); antes se corrigen ha, fecha o dosis.
 - "Hecho" lo dice el dueño o el encargado: el plaguero no es usuario.
 - En el panel, la orden pendiente tiene "Marcar como hecha" y "Anular". "Marcar como hecha" carga la labor con un solo toque, con los datos de la orden y fecha de hoy, y después muestra los avisos de stock. Si se aplicó otra cosa, se dice por WhatsApp ("hecho, fueron 75 ha") o se anula la labor y se carga a mano. Anular la labor devuelve la orden a pendiente.

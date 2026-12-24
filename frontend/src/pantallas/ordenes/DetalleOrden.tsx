@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ErrorApi, nuevaClave } from "../../api/cliente";
 import { falloSinDatos } from "../../api/consultas";
-import { useAnularOrden, useBajarPdf, useHacerOrden, useOrden } from "../../api/ordenes";
+import { comparteArchivos, useAnularOrden, useHacerOrden, useMandarPdf, useOrden } from "../../api/ordenes";
 import type { Orden } from "../../api/tipos";
 import { AvisoAnulada, DialogoAnularCarga } from "../../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../../ui/comunes";
@@ -122,10 +122,10 @@ export function DetalleOrden() {
   );
 }
 
-/** Copiar el texto o bajar el PDF, para mandárselo al plaguero. */
+/** Copiar el texto, o compartir (en el celular) o bajar el PDF, para mandárselo al plaguero. */
 function Mandar({ orden: o }: { orden: Orden }) {
   const [copia, setCopia] = useState<"lista" | "a mano" | null>(null);
-  const pdf = useBajarPdf();
+  const pdf = useMandarPdf();
   async function copiar() {
     try {
       await navigator.clipboard.writeText(o.texto_whatsapp);
@@ -144,7 +144,8 @@ function Mandar({ orden: o }: { orden: Orden }) {
           <textarea id="orden-texto" readOnly rows={8} value={o.texto_whatsapp} onFocus={(e) => e.target.select()} />
         </div>
       )}
-      <button type="button" className="boton" onClick={() => pdf.mutate(o)} disabled={pdf.isPending}>{pdf.isPending ? "Bajando…" : "Descargar PDF"}</button>
+      <button type="button" className="boton" onClick={() => pdf.mutate(o)} disabled={pdf.isPending}>{pdf.isPending ? "Preparando…" : comparteArchivos() ? "Compartir PDF" : "Descargar PDF"}</button>
+      {pdf.data === "otro toque" && <Aviso tipo="ok">El PDF está listo. Tocá de nuevo para compartirlo.</Aviso>}
       {pdf.isError && <Aviso tipo="error">{pdf.error.message}</Aviso>}
     </div>
   );
