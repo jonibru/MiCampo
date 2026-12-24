@@ -8,6 +8,7 @@ Además hay un límite sin número en la documentación ("Schema is too complex"
 duplica lo que la API tiene que armar. Medido el 23/12/2026 con el de silobolsas: con 10 en un objeto lo acepta, con 12
 lo rechaza.
 """
+import json
 from decimal import Decimal
 
 import pytest
@@ -162,8 +163,8 @@ def test_el_clasificador_reconoce_la_ayuda():
 def test_las_consultas_nuevas_no_suman_uniones():
     esquema = prompts.ESQUEMA_CONSULTA
     assert {"lotes", "productos", "quien_cargo"} <= set(esquema["properties"]["consulta"]["enum"])
-    assert contar(esquema) == (11, 5)
-    for campo in ("comparar", "anio_comparar", "estado_ciclo", "tipo_carga", "punto"):
+    assert contar(esquema) == (11, 7)
+    for campo in ("comparar", "anio_comparar", "estado_ciclo", "tipo_carga", "punto", "rinde", "rinde_unidad"):
         assert campo not in esquema["required"] and "anyOf" not in esquema["properties"][campo]
 
 
@@ -175,6 +176,16 @@ def test_la_eleccion_sin_los_campos_nuevos_los_trae_en_none(monkeypatch):
     datos, _ = modelo.elegir_consulta("¿cuánto gasté?")
     assert datos["comparar"] is None and datos["anio_comparar"] is None
     assert datos["estado_ciclo"] is None and datos["tipo_carga"] is None
+
+
+def test_la_eleccion_se_puede_guardar_en_la_traza(monkeypatch):
+    """«¿y si rinde dos toneladas y media?»: el modelo manda 2.5, que se lee como Decimal y no entra en un JSON."""
+    modelo = ModeloClaude(api_key="clave-de-prueba")
+    crudo = {k: None for k in prompts.ESQUEMA_CONSULTA["required"]} | {"consulta": "margen", "rinde": Decimal("2.5"), "anio": 2026}
+    monkeypatch.setattr(modelo, "_llamar", lambda *_: (crudo, Uso("anthropic", "m", 1, 1, Decimal("0"), 1)))
+    datos, _ = modelo.elegir_consulta("¿y si rinde dos toneladas y media?")
+    assert (datos["rinde"], datos["anio"]) == ("2.5", 2026)
+    json.dumps(datos)
 
 
 @pytest.mark.parametrize("llamada", ["clasificar", "elegir_consulta", "extraer", "corregir"])

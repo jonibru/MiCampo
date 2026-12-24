@@ -1,6 +1,7 @@
 """Endpoints de las órdenes para el plaguero (contrato: docs/api-panel.md; mejoras de diciembre, punto B). No llevan
-importes: las ven, las arman y las marcan como hechas el dueño y el encargado (RB-18). El tanque y el caldo de cada equipo
-van con los valores de referencia (rutas_labores.py)."""
+importes: las ven, las arman y las marcan como hechas el dueño y el encargado (RB-18). Solo al abrir una se dice con cuántos
+kilos se paga, a quien ve márgenes (24/12/2026). El tanque y el caldo de cada equipo van con los valores de referencia
+(rutas_labores.py)."""
 from collections.abc import Callable
 from datetime import date
 
@@ -10,9 +11,11 @@ from micampo.fechas import ZONA
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import ordenes as op
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
+from micampo.operaciones.proyecciones import para_pagar
 from micampo.operaciones.tachadas import resumen
 from micampo.panel.datos import fecha, numero_json, numero_texto, objeto, referencia, uuid_de
 from micampo.panel.rutas_labores import como_dato_invalido, costo_dicho, revision_json
+from micampo.panel.rutas_proyecciones import para_pagar_json
 
 
 def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Callable[[], date]) -> None:
@@ -25,7 +28,8 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     @rutas.get("/ordenes/{orden_id}")
     def una(request: Request, orden_id: str):
         with sesion(request) as (conn, _s):
-            return _orden(op.obtener_orden(conn, uuid_de(orden_id)))
+            o = op.obtener_orden(conn, uuid_de(orden_id))
+            return {**_orden(o), "para_pagar": para_pagar_json(para_pagar(conn, o, hoy()))}
 
     @rutas.get("/ordenes/{orden_id}/pdf")
     def pdf(request: Request, orden_id: str):

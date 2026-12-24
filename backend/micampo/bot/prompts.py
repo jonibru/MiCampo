@@ -3,10 +3,10 @@
 Cambiar un prompt o un esquema obliga a subir VERSION_PROMPT: cada mensaje guarda la versión con la que se
 procesó, para comparar antes y después (Parte 2, observabilidad).
 """
-from micampo.bot import consulta_gasto, consulta_listas, consulta_lote
+from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-23.2"
+VERSION_PROMPT = "2026-12-24.2"
 
 CONTEXTO = """
 
@@ -32,7 +32,8 @@ Devolvé:
     trabajo para el que aplica, o avisa que una orden ya se hizo.
   - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, las
     silobolsas y el grano guardado, la
-    lista de sus lotes o productos, quién cargó algo). También lo que sigue a una consulta reciente de la charla
+    lista de sus lotes o productos, quién cargó algo) o cuánto le deja un lote o un cultivo, también con un rinde que supone
+    ("¿cuánto gano si rinde 25?", "¿cuánto tengo que sacar para no perder?"). También lo que sigue a una consulta reciente de la charla
     ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
     equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
@@ -154,6 +155,10 @@ Consultas disponibles:
   semana"), poné el período como en lluvia y campana en null. Si quiere comparar con otra campaña ("comparame con
   el año pasado", "¿gasté más que en la 25/26?"), poné comparar: anterior (la campaña anterior) o anio (una campaña
   nombrada, con su año de inicio en anio_comparar); si no compara, null.
+- margen: cuánto deja o cuánto se gana con un lote, o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "¿y si rinde
+  2.500?", "¿con cuánto empato en el lote 3?", "¿cuánto tengo que sacar para no perder?"). Poné lote y
+  campo como en historial y cultivo como en gasto. En rinde, el número si dice uno para probar, y en rinde_unidad la unidad
+  si la dice: kg ("2.500 kilos"), qq ("25 quintales") o t ("2 toneladas y media" es 2.5 y t); si no dice la unidad, se omite.
 - lotes: la lista de sus lotes, con o sin filtro ("pasame los lotes con soja", "¿qué lotes están en preparación?",
   "¿qué lotes no tienen nada?", "los lotes de La Loma"). En estado_ciclo: en_preparacion, abierto (con un cultivo
   en curso) o sin_ciclo; null si no filtra por eso. En cultivo, el grano si lo nombra; en campo, el campo.
@@ -167,7 +172,7 @@ Consultas disponibles:
   de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil o silobolsa; null si no se sabe. En
   tipo_labor, la labor como en historial; lote y campo como en historial; en producto, el producto si lo nombra;
   el período si lo dice ("de hoy", "de ayer").
-- no_disponible: cualquier otra consulta (compras, ventas, márgenes, el pronóstico).
+- no_disponible: cualquier otra consulta (compras, ventas, cuánto rindió un lote, el pronóstico).
 
 Períodos (para lluvia, gasoil, historial, gasto y quien_cargo):
 - hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
@@ -175,16 +180,16 @@ Períodos (para lluvia, gasoil, historial, gasto y quien_cargo):
 - mes: un mes nombrado ("en octubre"); poné el número de mes en mes y el año en anio solo si lo dice.
 - anio: un año nombrado ("en 2025"); poné el año en anio.
 Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null o se omiten (producto
-se usa en stock, repuestos, productos y quien_cargo; lote y campo, en historial, gasto, lotes y quien_cargo;
-pregunta, solo en historial; tipo_labor, en historial y quien_cargo; cultivo, en gasto, lotes y silobolsas; campana, comparar
-y anio_comparar, solo en gasto; estado_ciclo, solo en lotes; tipo_carga, solo en quien_cargo; anio, en el período
+se usa en stock, repuestos, productos y quien_cargo; lote y campo, en historial, gasto, margen, lotes y quien_cargo;
+pregunta, solo en historial; tipo_labor, en historial y quien_cargo; cultivo, en gasto, margen, lotes y silobolsas; campana,
+comparar y anio_comparar, solo en gasto; rinde y rinde_unidad, solo en margen; estado_ciclo, solo en lotes; tipo_carga, solo en quien_cargo; anio, en el período
 o en la campaña).""" + CONTEXTO
 
 ESQUEMA_CONSULTA = {
     "type": "object",
     "properties": {
         "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "historial", "gasto",
-                                                   "lotes", "productos", "silobolsas", "quien_cargo", "no_disponible"]},
+                                                   "margen", "lotes", "productos", "silobolsas", "quien_cargo", "no_disponible"]},
         "producto": {"type": ["string", "null"]},
         "lote": {"type": ["string", "null"]},
         "campo": {"type": ["string", "null"]},
@@ -206,6 +211,8 @@ ESQUEMA_CONSULTA = {
         "estado_ciclo": {"type": "string", "enum": list(consulta_listas.ESTADOS)},
         "tipo_carga": {"type": "string", "enum": list(consulta_listas.TIPOS_CARGA)},
         "punto": {"type": "string"},
+        "rinde": {"type": "number"},
+        "rinde_unidad": {"type": "string", "enum": list(consulta_margen.KG)},
     },
     "required": ["consulta", "producto", "lote", "campo", "pregunta", "tipo_labor", "periodo", "mes", "anio",
                  "dias", "cultivo", "campana"],

@@ -81,7 +81,7 @@ def test_se_guarda_se_lista_y_se_abre(cliente, est):
         "origen": "panel", "creado_por": {"id": str(est["encargado"]), "nombre": "Encargado"}, "puede_anular": True}
     lista = ok(cliente.get("/api/ordenes", headers=est["h_dueno"]))["ordenes"]
     assert [x["id"] for x in lista] == [o["id"]]
-    assert ok(cliente.get(f"/api/ordenes/{o['id']}", headers=est["h_dueno"])) == lista[0]
+    assert ok(cliente.get(f"/api/ordenes/{o['id']}", headers=est["h_dueno"])) == {**lista[0], "para_pagar": None}
 
 
 def test_no_lleva_ningun_importe(cliente, est):
