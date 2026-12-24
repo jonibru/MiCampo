@@ -256,7 +256,7 @@ Tarjeta blanca, arriba de todo: un renglón por orden, con el dibujo del mosquit
 
 ### Color del cultivo
 
-Una marca fina y vertical (`.punto`) al lado del nombre, en texto oscuro y sin fondo. En la ficha de un lote el nombre del cultivo va en 13 px: es la única letra de menos de 14 px, para que "En preparación" entre en un renglón. El mismo color va en su parte de la barra (`.reparto`) en Estado productivo.
+Una marca fina y vertical (`.punto`) al lado del nombre, en texto oscuro y sin fondo. En la ficha de un lote el nombre del cultivo va en 13 px: así "En preparación" entra en un renglón. También van en 13 px los campos de Últimos trabajos; el resto, nunca menos de 14 px. El mismo color va en su parte de la barra (`.reparto`) en Estado productivo.
 
 ### Tres rindes
 

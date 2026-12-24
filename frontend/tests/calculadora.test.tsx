@@ -126,7 +126,7 @@ describe("cómo se llega (pedido del 24/12/2026)", () => {
     estadoSimulada().establecimiento.visibilidad_encargado = visibilidad;
     const inicio = abrir("encargado", "/inicio");
     await screen.findByRole("region", { name: "Planificación" });
-    await screen.findByText("Ayer · Pulverización con mosquito");
+    await screen.findByText("Pulverización con mosquito");
     expect(screen.queryAllByRole("link", enlace)).toHaveLength(cuantos);
     inicio.unmount();
     abrir("encargado", "/analisis");
