@@ -25,9 +25,11 @@ API, operaciones del sistema y bot (Python, FastAPI).
 - **Las dos llamadas al modelo.** Si las palabras del mensaje dan una pista ("sembramos", "compré", una pregunta), la lectura de los datos se pide junto con la clasificación (`micampo/bot/adelanto.py`). Se usa solo si es exactamente la llamada que correspondía (mismo tipo y mismo texto): el resultado no cambia. Si no, se descarta y su costo se suma al del mensaje. En el log queda "se usó lo adelantado" o "se descartó lo adelantado".
 - **Varias cargas en un mensaje** se leen todas juntas, de a 4 como mucho.
 - **El audio** se guarda en Storage mientras se responde, y se baja con el enlace que ya trae el webhook. Si ese enlace no sirve, se baja como antes y queda un aviso en el log.
-- **"escribiendo…"** sale en paralelo, y la respuesta siempre después.
+- **"escribiendo…"** sale en paralelo, y la respuesta siempre después. Al pedir un PDF, el archivo se va subiendo mientras tanto.
 
-Tests: `tests/bot/test_adelanto_bot.py`, `tests/bot/test_transcripcion_bot.py` y `tests/unit/test_whatsapp.py`.
+En el log, "respondido en" es lo que esperó la persona desde que el worker tomó el mensaje, y cuánto de eso fue mandar la respuesta. "procesado en" incluye además lo que termina después de responder, como guardar el audio.
+
+Tests: `tests/bot/test_adelanto_bot.py`, `tests/bot/test_transcripcion_bot.py`, `tests/bot/test_ordenes_bot.py` y `tests/unit/test_whatsapp.py`.
 
 Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. La pregunta vence a los 30 minutos. Un mensaje que el bot toma más de 30 minutos después de enviado (por ejemplo, un reintento de Meta con el servicio dormido) no se procesa ni se contesta: queda como `rechazado` con el motivo (decisión del 8/12/2026). Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 

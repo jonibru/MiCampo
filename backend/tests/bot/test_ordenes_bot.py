@@ -5,12 +5,14 @@ RN-09, RN-30, RN-32; RB-02, RB-05, RB-07, RB-08, RB-10, RB-18, RB-22, RB-26, RB-
 está en el jueves 3/12/2026.
 """
 import io
+import threading
+import time
 from datetime import date, timedelta
 from decimal import Decimal as D
 
 import pytest
 from db.helpers import codigo_libre, crear_establecimiento
-from micampo.bot.cargas.orden import es_hecho
+from micampo.bot.cargas.orden import Orden, es_hecho
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
 from micampo.db import transaccion
 from micampo.operaciones import campos as c
@@ -181,6 +183,37 @@ def test_sin_tanque_ni_caldo_los_pregunta_y_quedan_los_del_dueno(pedir, decir, p
     with como(pool, est) as conn:
         assert op.equipos(conn)["dron"] == op.TanqueCaldo(D(40), D(10))
     assert len(pedir(texto="otra con el dron", equipo="dron")) == 2             # ya no los pregunta
+
+
+@pytest.mark.parametrize("campo, texto, litros", [
+    ("tanque", "El tanque del mosquito es de 3.000 litros.", "3000"),       # el audio del 23/12/2026
+    ("tanque", "3000 el del mosquito", "3000"),
+    ("tanque", "son 3.000 litros", "3000"),
+    ("caldo", "60 litros de caldo por hectárea.", "60"),
+    ("caldo", "60 por ha con el mosquito", None),                           # «con» no está: lo lee el modelo
+    ("caldo", "el mosquito, 60 litros por ha", "60"),
+])
+def test_un_numero_con_el_nombre_del_dato_o_del_equipo_no_pasa_por_el_modelo(campo, texto, litros):
+    datos = Orden().respuesta_directa({"equipo": "mosquito", "tanque": None, "caldo": None}, campo, texto, HOY)
+    assert (datos and datos[campo]) == litros
+
+
+@pytest.mark.parametrize("campo, texto", [
+    ("tanque", "el del dron es de 40 litros"),                              # es de otro equipo
+    ("tanque", "60 litros por hectárea"),                                   # es el caldo, no el tanque
+    ("tanque", "el caldo es de 60"),
+    ("caldo", "el tanque es de 3.000 litros"),
+])
+def test_un_numero_de_otro_dato_lo_lee_el_modelo(campo, texto):
+    """Tomarlo como la respuesta daría mal las tachadas, y el tanque queda guardado para las próximas órdenes."""
+    assert Orden().respuesta_directa({"equipo": "mosquito", "tanque": None, "caldo": None}, campo, texto, HOY) is None
+
+
+def test_el_tanque_dicho_con_el_equipo_se_contesta_sin_el_modelo(pedir, decir, modelo, est):
+    pedir(equipo="dron")
+    modelo.llamadas.clear()
+    [pregunta] = decir("El tanque del dron es de 40 litros.")
+    assert pregunta.texto == "¿Cuántos litros de caldo por ha?" and modelo.llamadas == []
 
 
 def test_lo_que_pone_el_encargado_no_queda_para_las_proximas(pedir, decir, pool, est):
@@ -356,12 +389,48 @@ def test_sin_ordenes_no_hay_pdf(decir, est):
     assert decir("mandame el pdf de la orden 7")[0].texto == "No encontré la Orden 007."
 
 
-def test_si_el_archivo_no_sale_se_avisa(pedir, decir, canal, monkeypatch, est):
+def test_mientras_prepara_el_pdf_muestra_escribiendo(pedir, decir, canal, admin, est):
+    """Armarlo y subirlo lleva casi 3 segundos (23/12/2026)."""
+    pedir()
+    canal.escribiendo.clear()
+    decir("Mandamela en PDF")
+    assert canal.escribiendo == [admin.execute("select id_canal from mensaje_bot where establecimiento_id = %s "
+                                               "order by creado_en desc limit 1", (est["est"],)).fetchone()[0]]
+    canal.escribiendo.clear()
+    decir("mandame el pdf de la orden 7")                    # no la encuentra: contesta en el momento
+    assert canal.escribiendo == []
+
+
+@pytest.mark.parametrize("sube", [True, False])
+def test_el_pdf_se_sube_sin_esperar_a_escribiendo_y_se_manda_despues(pedir, decir, canal, monkeypatch, est, sube):
+    pedir()
+    pasos, subiendo = [], threading.Event()
+    subir, mandar = canal.subir_documento, canal._mandado
+
+    def aviso(id_canal):
+        a_tiempo = subiendo.wait(timeout=5)
+        time.sleep(0.4)                                      # el pedido a Meta termina después que la subida
+        pasos.append("aviso" if a_tiempo else "la subida esperó al aviso")
+
+    def subida(*a):
+        subiendo.set()
+        if not sube:
+            raise RuntimeError("Meta no lo aceptó")
+        return subir(*a)
+    monkeypatch.setattr(canal, "mostrar_escribiendo", aviso)
+    monkeypatch.setattr(canal, "subir_documento", subida)
+    monkeypatch.setattr(canal, "_mandado", lambda e: (pasos.append("respuesta"), mandar(e)))
+    [respuesta] = decir("Mandamela en PDF")
+    assert pasos == ["aviso", "respuesta"] and bool(respuesta.documento) == sube
+
+
+@pytest.mark.parametrize("paso", ["subir_documento", "enviar_documento"])
+def test_si_el_archivo_no_sale_se_avisa(pedir, decir, canal, monkeypatch, est, paso):
     pedir()
 
     def falla(*a):
         raise RuntimeError("Meta no lo aceptó")
-    monkeypatch.setattr(canal, "enviar_documento", falla)
+    monkeypatch.setattr(canal, paso, falla)
     assert decir("Mandamela en PDF")[0].texto == "No pude mandarte el PDF. Probá de nuevo en un rato o bajalo del panel."
 
 
