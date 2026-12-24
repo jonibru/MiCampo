@@ -206,8 +206,8 @@ describe("la lista", () => {
       silo({ id: "s3", nombre: "La del fondo" }),
       silo({ id: "s4", nombre: "Anulada", anulada_en: "x", anulada_por: "u-dueno" }));
     const { usuario } = abrir("dueno", "/silobolsas");
-    const totales = await screen.findByRole("group", { name: "Total por grano" });
-    expect([...totales.children].map((x) => x.textContent)).toEqual(["Girasol: 209,5 t", "Sorgo: 150 t"]);
+    const totales = within(await screen.findByRole("region", { name: "Total por grano" }));
+    expect(totales.getAllByRole("button").map((x) => x.textContent)).toEqual(["Todas", "Girasol: 209,5 t", "Sorgo: 150 t"]);
     const filas = within(screen.getByRole("list", { name: "Silobolsas cargadas" })).getAllByRole("listitem");
     expect(filas).toHaveLength(3);
     expect(filas[0]).toHaveTextContent(/^La del fondoGirasol · en el Lote 1Hoy120 t$/);
@@ -217,6 +217,20 @@ describe("la lista", () => {
     expect(await screen.findByRole("heading", { name: "La del fondo" })).toBeInTheDocument();
     await usuario.click(screen.getByRole("link", { name: "Silobolsas" }));
     expect(await screen.findByRole("heading", { name: "Silobolsas" })).toBeInTheDocument();
+  });
+
+  it("tocar un grano deja solo sus silobolsas; Todas las vuelve a mostrar", async () => {
+    estadoSimulada().silobolsas.push(silo({ id: "s1", cultivo_id: "cu-5" }), silo({ id: "s2", nombre: "Silobolsa 2" }));
+    const { usuario } = abrir("dueno", "/silobolsas");
+    const sorgo = await screen.findByRole("button", { name: "Sorgo: 120 t" });
+    const filas = () => within(screen.getByRole("list", { name: "Silobolsas cargadas" })).getAllByRole("listitem");
+    expect(filas()).toHaveLength(2);
+    await usuario.click(sorgo);
+    expect(sorgo).toHaveAttribute("aria-pressed", "true");
+    expect(filas()).toHaveLength(1);
+    expect(filas()[0]).toHaveTextContent("Sorgo");
+    await usuario.click(screen.getByRole("button", { name: "Todas" }));
+    expect(filas()).toHaveLength(2);
   });
 
   it("con dos lotes del mismo nombre, dice de qué campo es", async () => {
@@ -249,8 +263,9 @@ describe("el detalle y anular", () => {
     expect(await screen.findByRole("heading", { name: "Silobolsa 1" })).toBeInTheDocument();
     const datos = screen.getByRole("region", { name: "Datos de la silobolsa" });
     expect([...datos.querySelectorAll("dt")].map((d) => `${d.textContent}: ${d.nextSibling?.textContent}`)).toEqual([
-      "Cantidad: 120 t", "Dónde está: La Loma · Lote 1", "Grano: Girasol", "Variedad: SYN 3970", "Humedad: 10,5%", "Salió del: Lote 1",
+      "Dónde está: La Loma · Lote 1", "Grano: Girasol", "Variedad: SYN 3970", "Humedad: 10,5%", "Salió del: Lote 1",
       "Fecha: Jueves 3 de diciembre"]);
+    expect(datos).toHaveTextContent(/^120 t/);
     expect(screen.getByRole("region", { name: "Quién la cargó" })).toHaveTextContent("Juan Pérez");
     expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
     // La cargó otra persona: el encargado no la anula (RN-09).

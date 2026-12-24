@@ -170,7 +170,7 @@ function FormOrden() {
               {lotes.map((x) => (
                 <button key={x.lote.id} type="button" className="lote-opcion" aria-pressed={x.lote.id === loteId} aria-label={`${x.campo} · ${x.lote.nombre}`}
                   onClick={() => { setLoteId(x.lote.id); setHa(null); }}>
-                  <span className={`surco surco--${surcoDe(x.lote)}`} aria-hidden="true" />
+                  <span className={`punto surco--${surcoDe(x.lote)}`} aria-hidden="true" />
                   <span className="lote-opcion__textos">
                     <strong>{x.lote.nombre}</strong>
                     <span className="suave">{x.campo}{x.lote.ciclo?.cultivo && ` · ${x.lote.ciclo.cultivo.nombre}`}</span>

@@ -1,4 +1,5 @@
 import { useLocation } from "react-router-dom";
+import { useCompu } from "./pantalla";
 
 // "Volver" lleva a la pantalla de donde se vino (critique del 14/12/2026, F7): el enlace que abre una pantalla guarda
 // su origen en el estado del router, y el origen guarda a su vez el suyo para no perder la cadena.
@@ -23,6 +24,8 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/gastos": "Gastos",
   "/silobolsas": "Silobolsas",
   "/ordenes": "Órdenes",
+  "/cobertura": "Cobertura",
+  "/analisis": "Análisis",
   "/cuanto-me-deja": "Todos los lotes",
 };
 
@@ -30,6 +33,16 @@ const NOMBRE_PANTALLA: Record<string, string> = {
 export function useVolver(porDefecto: Origen): Origen {
   const { state } = useLocation();
   return (state as { de?: Origen } | null)?.de ?? porDefecto;
+}
+
+/**
+ * Lo mismo para Lluvias, Cobertura y Análisis: en la compu tienen su lugar en la barra de arriba y, si no se vino de otra
+ * pantalla, no hay a dónde volver; en el celular se entra por Más.
+ */
+export function useVolverAMas(): Origen | undefined {
+  const compu = useCompu();
+  const { state } = useLocation();
+  return (state as { de?: Origen } | null)?.de ?? (compu ? undefined : { a: "/mas", texto: "Más" });
 }
 
 /** Para el `state` de un enlace o navegación que sale de esta pantalla. Sin nombre conocido, no guarda nada. */

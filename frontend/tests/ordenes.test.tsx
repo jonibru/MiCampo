@@ -584,10 +584,11 @@ describe("Más › Órdenes", () => {
     ejemplo({ id: "or-3", numero: 3 });
     const { usuario } = abrir("encargado", "/ordenes");
     const pendientes = within(await screen.findByRole("list", { name: "Pendientes" }));
-    expect(pendientes.getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Lote 2 · 80 haMosquito · Hoy003", "Lote 3 · 50 haDron contratado · Ayer002"]);
+    expect(pendientes.getAllByRole("listitem").map((x) => x.textContent)).toEqual([
+      "Orden 003 · PendienteLote 2 · 80 haMosquito · 3 tachadas · hoy", "Orden 002 · PendienteLote 3 · 50 haDron contratado · 13 tachadas · ayer"]);
     const hechas = within(screen.getByRole("list", { name: "Hechas" }));
     expect(hechas.getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Lote 2 · 80 haMosquito · Mar 1/12001"]);
-    await usuario.click(pendientes.getByRole("link", { name: /^Lote 3/ }));
+    await usuario.click(pendientes.getByRole("link", { name: /Lote 3/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Orden 002" })).toBeInTheDocument();
     await usuario.click(screen.getByRole("link", { name: "Órdenes" }));
     expect(await screen.findByRole("link", { name: "Nueva orden" })).toHaveAttribute("href", "/ordenes/nueva");

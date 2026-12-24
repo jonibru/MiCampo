@@ -255,7 +255,8 @@ describe("el pedido de cada mes y la forma del calendario", () => {
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     await screen.findByText("Total del mes: 52,5 mm");
-    expect(rangos(gets)).toEqual(["2026-12-01..2026-12-31", "2026-11-01..2026-11-30"]);
+    // Además de los números y las barras, que salen de un solo pedido del último año.
+    expect(rangos(gets).sort()).toEqual(["2025-12-04..2026-12-03", "2026-11-01..2026-11-30", "2026-12-01..2026-12-31"]);
   });
 
   it("un mes que empieza en domingo (noviembre 2026): seis huecos antes del 1", async () => {
@@ -312,7 +313,7 @@ describe("el pedido de cada mes y la forma del calendario", () => {
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     expect(await screen.findByText("Total del mes: 40 mm")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "diciembre 2026" })).toBeInTheDocument();
-    expect(rangos(gets)).toEqual(["2027-01-01..2027-01-31", "2026-12-01..2026-12-31"]);
+    expect(rangos(gets).filter((r) => r !== "2026-01-11..2027-01-10")).toEqual(["2027-01-01..2027-01-31", "2026-12-01..2026-12-31"]);
     // Días de diciembre: ninguno futuro (hoy es 10/1/2027).
     expect(dia("jueves 31: sin lluvia")).toBeEnabled();
     // El día elegido de otro año lleva el año.

@@ -124,13 +124,13 @@ describe("cargar labor en una sola pantalla", () => {
   it.each([
     ["Soja", "soja"], ["Maíz", "maiz"], ["Trigo", "trigo"], ["Sorgo", "sorgo"],
     ["Algodón", "algodon"], ["Girasol", "girasol"], ["Arveja", "soja"],
-  ])("la franja del lote con %s va con su color (%s)", async (cultivo, surco) => {
+  ])("el lote con %s va con su color (%s)", async (cultivo, surco) => {
     const lote = estadoSimulada().lotes.find((l) => l.id === "lo-1")!;
     lote.ciclo!.cultivo = { id: "cu-x", nombre: cultivo };
     abrir("dueno", "/labores/nueva");
     const tarjeta = await screen.findByRole("button", { name: "La Loma · Lote 1" });
-    expect(tarjeta.querySelector(".surco")).toHaveClass(`surco--${surco}`);
-    expect(screen.getByRole("button", { name: "La Loma · Lote 2" }).querySelector(".surco")).toHaveClass("surco--preparacion");
+    expect(tarjeta.querySelector(".punto")).toHaveClass(`surco--${surco}`);
+    expect(screen.getByRole("button", { name: "La Loma · Lote 2" }).querySelector(".punto")).toHaveClass("surco--preparacion");
   });
 
   it("qué se hizo es un desplegable", async () => {

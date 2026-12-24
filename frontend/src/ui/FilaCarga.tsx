@@ -16,7 +16,7 @@ export function Ampliable({ icono, titulo, resumen, derecha, etiqueta, anulada =
     <li className={`carga${icono ? "" : " carga--sin-icono"}`} data-abierto={abierto} data-anulada={anulada || undefined}>
       <button type="button" className="carga__boton" aria-expanded={abierto} aria-controls={id} aria-label={anulada ? `${etiqueta}, anulada` : etiqueta}
         onClick={() => setAbierto(!abierto)}>
-        {icono && <span className="menu__circulo menu__circulo--claro" data-icono={icono}><Icono nombre={icono} tamano={22} /></span>}
+        {icono && <span className="menu__circulo" data-icono={icono}><Icono nombre={icono} tamano={22} /></span>}
         <span className="carga__textos">
           <span className="lista__principal">{titulo}</span>
           {anulada && <span><span className="etiqueta etiqueta--alerta">Anulada</span></span>}

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useYo } from "../sesion";
+import { campanaDeFecha, hoy, nombreCampana } from "../util/fechas";
+import { Paisaje } from "./dibujos";
 import { Icono } from "./iconos";
 import type { Origen } from "./volver";
 
@@ -78,20 +81,25 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 }
 
 /**
- * Encabezado de una pantalla, en la franja verde. Con `volver`, un enlace arriba para regresar (por ejemplo, a
- * Más). El contenido va después, en una o varias `.hoja` blancas.
+ * Encabezado de una pantalla: la tarjeta verde con el paisaje. En el renglón amarillo, con `volver`, el enlace para
+ * regresar (por ejemplo, a Más); si no, `donde` o el establecimiento y la campaña.
  */
-export function Encabezado({ titulo, saludo, detalle, volver }: { titulo: ReactNode; saludo?: string; detalle?: string; volver?: Origen }) {
+export function Encabezado({ titulo, detalle, volver, donde }: { titulo: ReactNode; detalle?: ReactNode; volver?: Origen; donde?: string }) {
+  const establecimiento = useYo().data?.establecimiento.nombre;
   return (
     <header className="pantalla__encabezado">
-      {volver && (
-        <Link className="pantalla__volver" to={volver.a} state={volver.estado}>
-          <Icono nombre="volver" tamano={22} />{volver.texto}
-        </Link>
-      )}
-      {saludo && <div className="pantalla__saludo">{saludo}</div>}
-      <h1>{titulo}</h1>
-      {detalle && <p className="pantalla__detalle">{detalle}</p>}
+      <div className="pantalla__textos">
+        {volver ? (
+          <Link className="pantalla__volver" to={volver.a} state={volver.estado}>
+            <Icono nombre="volver" tamano={20} />{volver.texto}
+          </Link>
+        ) : (
+          <p className="pantalla__donde">{donde ?? `${establecimiento ? `${establecimiento} · ` : ""}${nombreCampana(campanaDeFecha(hoy()))}`}</p>
+        )}
+        <h1>{titulo}</h1>
+        {detalle && <p className="pantalla__detalle">{detalle}</p>}
+      </div>
+      <Paisaje />
     </header>
   );
 }

@@ -118,7 +118,6 @@ MICAMPO_EVAL=1 pytest tests/bot/test_casos.py -k "claude and (02_ or 17_ or 18_ 
 ## Más adelante
 
 - Piloto 2 (enero): cosecha, envíos, stock de granos, ventas, rinde y márgenes.
-- Al armar una orden, decir para cuántas ha alcanza lo que hay de cada producto (idea del 24/12, con menos prioridad que los kilos para pagarla).
 - Ranking de lotes (idea del 22/12): margen y rinde de varias campañas, para ver cuáles rinden y cuáles conviene dejar de alquilar. Necesita la cosecha del piloto 2 y el alquiler.
 - Desmonte en el panel y en el bot (sacado el 21/12). La base, las operaciones y la API siguen; las pantallas están en el historial de git (`CargarDesmonte.tsx` y `Desmontes.tsx`).
 - Dominio propio (por ejemplo, el panel en `panel.micampo.com.ar`) y página web.

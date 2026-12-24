@@ -1,35 +1,37 @@
 /**
- * El camión de gasoil (pedido del 23/12/2026): casi todo tanque, que va lleno hasta donde quedan litros a favor y se vacía
- * de derecha a izquierda con cada entrega. `nivel`, de 0 a 100, lo calcula el backend contra lo que había a favor en la
- * última compra. Los litros van siempre escritos al lado: el dibujo solo acompaña.
+ * El camión de gasoil (pedido del 23/12/2026, con el dibujo elegido el 24/12): el tanque va lleno hasta donde quedan litros
+ * a favor y se vacía de derecha a izquierda con cada entrega. `nivel`, de 0 a 100, lo calcula el backend contra lo que
+ * había a favor en la última compra. Los litros van siempre escritos al lado: el dibujo solo acompaña.
  */
 export function CamionGasoil({ nivel }: { nivel: number }) {
   const lleno = Math.min(100, Math.max(0, nivel));
   // Con un resto mínimo se dibuja un 4 %: menos que eso lo tapa la punta redonda del tanque y se vería vacío.
-  const ancho = lleno === 0 ? 0 : Math.max(4, lleno);
+  const parte = { transform: `scaleX(${(lleno === 0 ? 0 : Math.max(4, lleno)) / 100})` };
   return (
-    <svg className="camion" viewBox="0 0 440 116" role="img" aria-label={lleno === 0 ? "Camión de gasoil vacío" : `Camión de gasoil lleno al ${lleno} %`}>
-      <path className="camion__suelo" d="M4 112h432" />
-      <path className="camion__chasis" d="M330 86h80v7h-80z" />
-      <path className="camion__chasis" d="M92 5h28v10H92zM224 5h28v10h-28z" />
-      {/* tanque: el hueco, el gasoil y el contorno con sus zunchos */}
-      <clipPath id="camion-tanque"><rect x="6" y="12" width="340" height="78" rx="30" /></clipPath>
-      <rect className="camion__hueco" x="6" y="12" width="340" height="78" rx="30" />
+    <svg className="camion" viewBox="0 9 96 49" role="img" aria-label={lleno === 0 ? "Camión de gasoil vacío" : `Camión de gasoil lleno al ${lleno} %`}>
+      <path fill="#dbe5d5" d="M3 52Q46 48 94 52Q50 58 3 52Z" />
+      <path fill="#143f30" d="M12 35H90V46H12Z M16 12H28V16H16Z M45 12H54V16H45Z" />
+      {/* El tanque: el hueco, el gasoil que queda y, por afuera, la franja y los zunchos */}
+      <clipPath id="camion-tanque"><path d={TANQUE} /></clipPath>
+      <path className="camion__vacio" d={TANQUE} />
       <g clipPath="url(#camion-tanque)">
-        <rect className="camion__gasoil" x="6" y="12" width="340" height="78" style={{ transform: `scaleX(${ancho / 100})` }} />
+        <rect className="camion__gasoil" fill="#25583d" x="5" y="15" width="60" height="26" style={parte} />
+        <rect className="camion__brillo" fill="#48865a" x="5" y="17" width="60" height="14" style={parte} />
+        <path fill="#efb93f" d="M5 29H65V34H5Z" />
+        <path fill="#bcd19f" d="M18 15H20V41H18Z M49 15H51V41H49Z" />
       </g>
-      <path className="camion__zunchos" d="M74 13v76M142 13v76M210 13v76M278 13v76" />
-      <rect className="camion__contorno" x="6" y="12" width="340" height="78" rx="30" />
-      {/* cabina */}
-      <path className="camion__cabina" d="M354 93V41a8 8 0 0 1 8-8h27a8 8 0 0 1 6.6 3.5L411 60h13a8 8 0 0 1 8 8v25z" />
-      <path className="camion__vidrio" d="M366 44h20l11 16h-31z" />
-      <path className="camion__luz" d="M424 74h8v9h-8z" />
-      {[52, 82, 112, 326, 398].map((x) => (
+      <path className="camion__borde" d={TANQUE} />
+      <path fill="#efac31" d="M67 20H80L90 34H93V44H67Z" />
+      <path fill="#ffd56a" d="M67 20H80L90 34H67Z" />
+      <path fill="#153c32" d="M72 23H79L85 32H72Z M87 38H93V41H87Z M66 43H94V46H66Z" />
+      {[19, 36, 76].map((x) => (
         <g key={x}>
-          <circle className="camion__rueda" cx={x} cy="98" r="13" />
-          <circle className="camion__llanta" cx={x} cy="98" r="5" />
+          <circle fill="#142f28" cx={x} cy="46" r="7" />
+          <circle fill="#b9ccae" cx={x} cy="46" r="3" />
         </g>
       ))}
     </svg>
   );
 }
+
+const TANQUE = "M5 27Q5 15 14 15H56Q65 15 65 27V36Q65 41 57 41H12Q5 41 5 35Z";

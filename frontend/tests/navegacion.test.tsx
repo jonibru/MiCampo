@@ -1,9 +1,9 @@
-// Navegación (RF-43): barra inferior o lateral con Inicio, Lotes, Historial y Más, y botón flotante "+ Cargar".
-import { act, screen, within } from "@testing-library/react";
+// Navegación en el celular (RF-43, rediseño del 24/12/2026): la barra de abajo con Inicio, Lotes, Cargar, Historial y Más.
+// La de la compu está en compu.test.tsx.
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { abrir } from "./abrir";
+import { abrir, barra } from "./abrir";
 
-const barra = () => within(screen.getByRole("navigation", { name: "Secciones" }));
 const marcadas = () => barra().getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent);
 
 describe("barra de secciones", () => {
@@ -19,6 +19,8 @@ describe("barra de secciones", () => {
     expect(lotes).toHaveFocus();
     expect(marcadas()).toEqual(["Lotes"]);
     await usuario.tab();
+    expect(barra().getByRole("button", { name: "Cargar datos" })).toHaveFocus();
+    await usuario.tab();
     expect(historial).toHaveFocus();
     await usuario.tab();
     expect(mas).toHaveFocus();
@@ -26,11 +28,12 @@ describe("barra de secciones", () => {
     expect(historial).toHaveFocus();
   });
 
-  it("tiene Inicio, Lotes, Historial y Más, en ese orden, y entra a Inicio", async () => {
+  it("tiene Inicio, Lotes, Cargar en el medio, Historial y Más, y entra a Inicio", async () => {
     abrir("dueno", "/");
-    expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "La Esperanza" })).toBeInTheDocument();
     expect(screen.queryByText(/^Hola/)).not.toBeInTheDocument();
     expect(barra().getAllByRole("link").map((l) => l.textContent)).toEqual(["Inicio", "Lotes", "Historial", "Más"]);
+    expect([...screen.getByRole("navigation", { name: "Secciones" }).children].map((x) => x.textContent)).toEqual(["Inicio", "Lotes", "Cargar", "Historial", "Más"]);
     expect(marcadas()).toEqual(["Inicio"]);
   });
 
@@ -50,12 +53,15 @@ describe("barra de secciones", () => {
     }
   });
 
-  it("desde Lluvias se vuelve al Historial, que sigue marcado en la barra", async () => {
-    const { usuario } = abrir("encargado", "/lluvias");
-    expect(await screen.findByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
-    expect(marcadas()).toEqual(["Historial"]);
-    await usuario.click(screen.getByRole("link", { name: "Historial", current: false }));
-    expect(await screen.findByRole("heading", { name: "Historial" })).toBeInTheDocument();
+  it("Lluvias, Cobertura y Comparar lotes cuelgan de Más, y vuelven ahí", async () => {
+    for (const [ruta, titulo] of [["/lluvias", "Lluvias"], ["/cobertura", "¿Para cuántas ha alcanza?"], ["/analisis", "Comparar lotes"]]) {
+      const { usuario, unmount } = abrir("encargado", ruta);
+      expect(await screen.findByRole("heading", { level: 1, name: titulo })).toBeInTheDocument();
+      expect(marcadas()).toEqual(["Más"]);
+      await usuario.click(screen.getByRole("link", { name: "Más", current: false }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Más" })).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("las pantallas de carga no marcan ninguna sección: cargar no es consultar", async () => {
@@ -75,54 +81,17 @@ describe("barra de secciones", () => {
 
   it("una ruta desconocida lleva a Inicio", async () => {
     abrir("encargado", "/no-existe");
-    expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "La Esperanza" })).toBeInTheDocument();
   });
 });
 
 describe("Cargar", () => {
-  it("dice \"Cargar\" arriba y al bajar queda como un +, sin perder su nombre", async () => {
-    abrir("dueno", "/inicio");
-    const boton = await screen.findByRole("button", { name: "Cargar datos" });
-    expect(boton).toHaveTextContent("Cargar");
-    expect(boton).not.toHaveClass("cargar--compacto");
-    act(() => {
-      Object.defineProperty(window, "scrollY", { value: 300, configurable: true });
-      window.dispatchEvent(new Event("scroll"));
-    });
-    expect(boton).toHaveClass("cargar--compacto");
-    expect(screen.getByRole("button", { name: "Cargar datos" })).toBeInTheDocument();
-    act(() => {
-      Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
-      window.dispatchEvent(new Event("scroll"));
-    });
-    expect(boton).not.toHaveClass("cargar--compacto");
-  });
-
-  it("en Historial y en Lluvias es siempre un +, para no tapar los botones de la derecha", async () => {
-    for (const ruta of ["/historial", "/lluvias"]) {
-      const { unmount } = abrir("dueno", ruta);
-      expect(await screen.findByRole("button", { name: "Cargar datos" })).toHaveClass("cargar--compacto");
-      unmount();
-    }
-  });
-
-  it("no aparece mientras se carga algo, ni en Más y sus pantallas, ni en un detalle", async () => {
-    for (const ruta of ["/labores/nueva", "/gasoil/nuevo", "/gasoil", "/mas", "/productos", "/valores", "/campos"]) {
+  it("está siempre a mano, en la barra: en las listas, en los detalles y también en medio de otra carga", async () => {
+    for (const ruta of ["/inicio", "/historial", "/lotes", "/lluvias", "/mas", "/campos", "/labores/la-1", "/labores/nueva"]) {
       const { unmount } = abrir("dueno", ruta);
       await screen.findByRole("heading", { level: 1 });
-      expect(screen.queryByRole("button", { name: "Cargar datos" }), ruta).not.toBeInTheDocument();
-      unmount();
-    }
-    const { unmount } = abrir("dueno", "/labores/la-1");
-    await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByRole("button", { name: "Cargar datos" })).not.toBeInTheDocument();
-    unmount();
-  });
-
-  it("sí aparece en Inicio, Historial y las listas", async () => {
-    for (const ruta of ["/inicio", "/historial", "/labores", "/lotes"]) {
-      const { unmount } = abrir("dueno", ruta);
-      expect(await screen.findByRole("button", { name: "Cargar datos" }), ruta).toBeInTheDocument();
+      const boton = barra().getByRole("button", { name: "Cargar datos" });
+      expect(boton, ruta).toHaveTextContent(/^Cargar$/);
       unmount();
     }
   });
@@ -154,7 +123,7 @@ describe("Cargar", () => {
       const encabezado = (await screen.findByRole("heading", { name: formulario })).closest("header")!;
       expect(screen.getByRole("form", { name: formulario })).toBeInTheDocument();
       await usuario.click(within(encabezado).getByRole("link", { name: "Inicio" }));
-      expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "La Esperanza" })).toBeInTheDocument();
     }
   });
 
@@ -167,18 +136,18 @@ describe("Cargar", () => {
     await usuario.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cargar datos" })).toHaveFocus();
-    expect(screen.getByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "La Esperanza" })).toBeInTheDocument();
   });
 });
 
 describe("Más", () => {
-  it("agrupa productos y stock, valores de referencia, gastos y campos y lotes, y cada una vuelve a Más", async () => {
+  it("agrupa lo que hay, los análisis y la configuración, y cada una vuelve a Más", async () => {
     const { usuario } = abrir("dueno", "/mas");
     expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion"));
     expect(opciones.map((l) => l.querySelector(".menu__titulo")?.textContent))
-      .toEqual(["Productos y stock", "Compras", "Gasoil", "Silobolsas", "Órdenes", "Valores de referencia", "Gastos", "¿Cuánto me deja?", "Campos y lotes", "Zonas de lluvia"]);
-    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras", "Compras"], ["Gasoil", "Gasoil"], ["Silobolsas", "Silobolsas"], ["Órdenes", "Órdenes"], ["Valores de referencia", "Valores de referencia"], ["Gastos", "Gastos"], ["¿Cuánto me deja?", "¿Cuánto me deja?"], ["Campos y lotes", "Campos y lotes"], ["Zonas de lluvia", "Zonas de lluvia"]]) {
+      .toEqual(["Órdenes", "Productos y stock", "Silobolsas", "Gasoil", "Compras", "Comparar lotes", "¿Para cuántas ha alcanza?", "Gastos", "¿Cuánto me deja?", "Lluvias", "Campos y lotes", "Valores de referencia", "Zonas de lluvia"]);
+    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras", "Compras"], ["Gasoil", "Gasoil"], ["Silobolsas", "Silobolsas"], ["Órdenes", "Órdenes"], ["Valores de referencia", "Valores de referencia"], ["Gastos", "Gastos"], ["¿Cuánto me deja?", "¿Cuánto me deja?"], ["Lluvias", "Lluvias"], ["Comparar lotes", "Comparar lotes"], ["Campos y lotes", "Campos y lotes"], ["Zonas de lluvia", "Zonas de lluvia"]]) {
       await usuario.click(await screen.findByRole("link", { name: new RegExp(`^${opcion}`) }));
       expect(await screen.findByRole("heading", { name: titulo })).toBeInTheDocument();
       await usuario.click(screen.getByRole("link", { name: "Más", current: false }));

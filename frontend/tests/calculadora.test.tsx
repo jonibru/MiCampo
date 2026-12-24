@@ -77,7 +77,6 @@ describe("quién la ve (RB-18)", () => {
     await usuario.click(await screen.findByRole("link", { name: /^¿Cuánto me deja\?/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "¿Cuánto me deja?" })).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Secciones" })).getByRole("link", { name: "Más" })).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByRole("button", { name: "Cargar datos" })).not.toBeInTheDocument();
   });
 
   it.each([["sin_costos", false], ["costos", false], ["todo", true]] as const)("un encargado con visibilidad %s: %s", async (visibilidad, ve) => {

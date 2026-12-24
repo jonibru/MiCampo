@@ -114,13 +114,18 @@ describe("Inicio sin conexión", () => {
     sinSenal = false;
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(await screen.findByRole("heading", { name: "Lluvia por mes (mm)" })).toBeInTheDocument();
+    expect(await within(screen.getByRole("region", { name: "Estado productivo" })).findByText("120 ha")).toBeInTheDocument();
   }, 20_000);
 
   it("un error que no es de conexión sigue en su sección", async () => {
     servidor.use(http.get("*/api/lluvias", () => HttpResponse.json({ error: "servidor", mensaje: "Algo falló del lado del sistema. Probá de nuevo en un rato." }, { status: 500 })));
     abrir("dueno", "/inicio");
-    const seccion = (await screen.findByRole("heading", { name: "Lluvia por mes (mm)" })).closest("section")!;
-    expect(await within(seccion).findByRole("alert", undefined, { timeout: 6000 })).toHaveTextContent("Algo falló");
+    const alerta = await screen.findByRole("alert", undefined, { timeout: 6000 });
+    expect(alerta).toHaveTextContent("Algo falló");
+    expect(alerta.closest(".dato")).toHaveTextContent(/^Lluvias/);
+    // El botón no queda adentro de un enlace, y lo demás se ve igual.
+    expect(alerta.closest("a")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Estado productivo" })).toHaveTextContent("120 ha");
   }, 20_000);
 });

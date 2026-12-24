@@ -2,23 +2,29 @@ import { falloSinDatos } from "../api/consultas";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { useCampos } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
 import { useGastoLote } from "../api/gastos";
 import { useHistorialLote } from "../api/lotes";
-import type { CargaDeLote } from "../api/tipos";
+import { mmDesde, mmPorDia, useLluviasDelAnio } from "../api/lluvias";
+import type { CargaDeLote, HistorialLote } from "../api/tipos";
 import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
+import { Icono } from "../ui/iconos";
+import { aComparar, comparables, cultivoDelLote, lotesDe, tieneCultivo } from "../ui/lotes";
+import { primeraMayuscula } from "../ui/ordenes";
 import { surcoDe } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
-import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
+import { fechaCorta, fechaLarga, fechaRelativa, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia, ItemSilobolsa, silobolsaAnulada } from "./Historial";
-import { estadoDelLote } from "./Lotes";
+import { primeraSiembra } from "./Analisis";
 
-// Detalle de un lote (RF-44, F4): sus datos, el lugar del gasto (solo para quien ve costos, RB-18) y lo que se hizo,
-// de lo más nuevo a lo más viejo. Las lluvias son del establecimiento: se muestran en el lote porque la lluvia es de todos.
+// Detalle de un lote (RF-44, F4): sus números de un vistazo, los datos, el gasto (solo para quien ve costos, RB-18), lo que
+// ayuda a decidir y lo que se hizo, de lo más nuevo a lo más viejo. Las lluvias son del establecimiento: se muestran en el
+// lote porque la lluvia es de todos.
 
 export function DetalleLote() {
   const { id = "" } = useParams();
@@ -26,7 +32,6 @@ export function DetalleLote() {
   const consulta = useHistorialLote(id);
   const consultas = useQueryClient();
   const yo = useYo();
-  const origen = useOrigen();
   const [anulada, setAnulada] = useState<string | null>(null);
   const hoyAr = hoy();
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
@@ -55,25 +60,24 @@ export function DetalleLote() {
   return (
     <>
       <Encabezado titulo={lote.nombre} detalle={lote.campo} volver={volver} />
+      <Numeros lote={lote} cargas={cargas} verCostos={verCostos} hoyAr={hoyAr} />
 
       <div className="dos-columnas">
       <div>
-      <section className="hoja resumen-lote" aria-label="Datos del lote">
-        <span className={`surco surco--${surcoDe(lote)}`} aria-hidden="true" />
+      <section className="hoja" aria-label="Datos del lote">
+        <p style={{ margin: "0 0 0.625rem" }}><span className="chapa"><span className={`punto surco--${surcoDe(lote)}`} aria-hidden="true" />{cultivoDelLote(lote)}</span></p>
         <dl className="datos">
           <dt>Hectáreas limpias</dt><dd>{formatearSinCeros(lote.ha_limpias)} ha</dd>
           {Number(lote.ha_monte) > 0 && <><dt>De monte</dt><dd>{formatearSinCeros(lote.ha_monte)} ha</dd></>}
-          <dt>Ciclo</dt><dd>{lote.ciclo?.estado === "abierto" ? lote.ciclo.nombre : estadoDelLote(lote)}</dd>
-          {lote.ciclo?.estado === "abierto" && <><dt>Desde</dt><dd>{fechaCorta(lote.ciclo.fecha_inicio, hoyAr)}</dd></>}
+          {tieneCultivo(lote) && <><dt>Ciclo</dt><dd>{lote.ciclo.nombre}</dd></>}
+          {lote.ciclo && <><dt>Desde</dt><dd>{fechaCorta(lote.ciclo.fecha_inicio, hoyAr)}</dd></>}
         </dl>
       </section>
 
       {verCostos && (
         <GastoDelLote id={lote.id} />
       )}
-      {!!yo.data && puedeVerTodo(yo.data) && lote.ciclo?.cultivo && (
-        <Link className="boton boton--ancho" style={{ marginBottom: "var(--espacio)" }} to={`/cuanto-me-deja/${encodeURIComponent(lote.id)}`} state={origen()}>¿Cuánto me deja?</Link>
-      )}
+      <Planificacion lote={lote} verMargen={!!yo.data && puedeVerTodo(yo.data)} />
       </div>
 
       <section className="hoja" aria-label="Historial del lote">
@@ -102,6 +106,49 @@ export function DetalleLote() {
       </section>
       </div>
     </>
+  );
+}
+
+/** Los tres números que más se miran: lo gastado por ha, la última lluvia y la de este cultivo. */
+function Numeros({ lote, cargas, verCostos, hoyAr }: { lote: HistorialLote["lote"]; cargas: CargaDeLote[]; verCostos: boolean; hoyAr: string }) {
+  const gasto = useGastoLote(lote.id, verCostos);
+  const lluvias = useLluviasDelAnio(hoyAr);
+  const ciclo = gasto.data?.ciclos[0];
+  const ultima = mmPorDia(lluvias.data).filter((d) => Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+  const delCiclo = cargas.flatMap((c) => (c.tipo === "labor" && c.labor.ciclo.id === lote.ciclo?.id ? [c.labor] : []));
+  const siembra = tieneCultivo(lote) ? primeraSiembra(delCiclo) : undefined;
+  const datos = [
+    verCostos && ciclo && { rotulo: "Gasto por ha", nota: ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : `${formatearImporte(ciclo.total_usd, "USD")} en total`,
+      valor: sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) ? "Sin costo todavía" : formatearImporte(ciclo.total_ha_usd ?? "0", "USD") },
+    ultima && { rotulo: "Última lluvia", valor: `${formatearMm(ultima.mm)} mm`, nota: primeraMayuscula(fechaRelativa(ultima.fecha, hoyAr)), lluvia: true },
+    siembra && lluvias.data && { rotulo: "Desde la siembra", valor: `${formatearMm(mmDesde(lluvias.data, siembra.fecha))} mm`, nota: `Sembrado el ${fechaCorta(siembra.fecha, hoyAr)}`, lluvia: true },
+  ].filter((d): d is { rotulo: string; valor: string; nota: string; lluvia?: boolean } => !!d);
+  if (datos.length === 0) return null;
+  return (
+    <div className="tarjetas" role="group" aria-label="El lote en números">
+      {datos.map((d) => (
+        <div key={d.rotulo} className={`dato${d.lluvia ? " dato--lluvia" : ""}`}>
+          <span className="dato__rotulo">{d.rotulo}</span><span className="dato__valor numero">{d.valor}</span><span className="dato__nota">{d.nota}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Lo que ayuda a decidir sobre este lote. Acá entra también su margen (Números), cuando esté. */
+function Planificacion({ lote, verMargen }: { lote: HistorialLote["lote"]; verMargen: boolean }) {
+  const origen = useOrigen();
+  const campos = useCampos();
+  const grupo = comparables(lotesDe(campos.data?.campos ?? [])).find((g) => g.lotes.length > 1 && g.lotes.some((l) => l.id === lote.id));
+  return (
+    <section className="hoja" aria-label="Planificación">
+      <h2 className="hoja__titulo">Planificación</h2>
+      <div className="pila">
+        {verMargen && lote.ciclo?.cultivo && <Link className="boton" to={`/cuanto-me-deja/${encodeURIComponent(lote.id)}`} state={origen()}>¿Cuánto me deja?<Icono nombre="seguir" tamano={18} /></Link>}
+        <Link className="boton" to={`/cobertura?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Calcular insumos para {formatearSinCeros(lote.ha_limpias)} ha<Icono nombre="seguir" tamano={18} /></Link>
+        {grupo && <Link className="boton" to={aComparar(grupo, lote.id)} state={origen()}>Comparar los lotes de {grupo.cultivo.nombre.toLowerCase()}<Icono nombre="seguir" tamano={18} /></Link>}
+      </div>
+    </section>
   );
 }
 

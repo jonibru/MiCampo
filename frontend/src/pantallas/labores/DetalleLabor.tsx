@@ -65,7 +65,7 @@ export function DetalleLabor() {
       {(anulacion || registrada) && <AnuladaAviso anulacion={anulacion} registrada={registrada} />}
       <Datos labor={labor} />
       {labor.puede_anular && !anulacion && !registrada && (
-        <button type="button" className="boton boton--peligro" style={{ width: "100%" }} onClick={() => setPidiendo(true)}>
+        <button type="button" className="boton boton--peligro boton--ancho" onClick={() => setPidiendo(true)}>
           Anular labor
         </button>
       )}

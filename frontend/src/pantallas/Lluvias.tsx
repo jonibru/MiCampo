@@ -7,12 +7,15 @@ import type { DatosLluvia, Lluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo, Encabezado, useIrAlError } from "../ui/comunes";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
-import { useVolver } from "../ui/volver";
+import { useCompu } from "../ui/pantalla";
+import { useVolverAMas } from "../ui/volver";
 import { FormMediciones } from "./FormMediciones";
+import { CompararZonas, DesdeLaSiembra, LluviaPorMes, NumerosDeLluvia } from "./lluvias/Resumen";
 import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
 
 // Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09). Con puntos
 // de lluvia (en pantalla, "zonas": pedido del 23/12/2026), se elige cargar general o por zona (un casillero por cada una).
+// Alrededor, lo que se mira de la lluvia: los totales, por mes, desde la siembra y por zona (pantallas/lluvias/Resumen).
 
 /** "Lluvia de 20 mm en Rivas"; sin punto, "Lluvia de 20 mm". */
 export function tituloLluvia(l: Pick<Lluvia, "mm" | "punto">): string {
@@ -21,7 +24,7 @@ export function tituloLluvia(l: Pick<Lluvia, "mm" | "punto">): string {
 
 export function Lluvias() {
   const [hoyAr, refrescarHoy] = useHoy();
-  const volver = useVolver({ a: "/historial", texto: "Historial" });
+  const volver = useVolverAMas();
   const puntos = usePuntosLluvia();
   const hayPuntos = !!puntos.data?.puntos.length;
   const [general, setGeneral] = useState(false);
@@ -42,10 +45,15 @@ export function Lluvias() {
       </fieldset>
     </div>
   );
+  // En la compu van debajo del formulario, al lado del mes; en el celular, al final.
+  const compu = useCompu();
+  const analisis = <><DesdeLaSiembra hoyAr={hoyAr} /><CompararZonas hoyAr={hoyAr} /></>;
   return (
     <>
       <Encabezado titulo="Lluvias" volver={volver} />
+      <NumerosDeLluvia hoyAr={hoyAr} />
       <div className="dos-columnas">
+      <div>
       <section className="hoja">
         {/* Hasta saber si hay puntos no se muestra ninguno: cambiar de formulario borraría lo escrito. Si no se pueden
             leer, queda la carga de siempre. */}
@@ -58,8 +66,14 @@ export function Lluvias() {
           </>
         )}
       </section>
+      <LluviaPorMes hoyAr={hoyAr} />
+      {compu && analisis}
+      </div>
+      <div>
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
       </div>
+      </div>
+      {!compu && analisis}
     </>
   );
 }
