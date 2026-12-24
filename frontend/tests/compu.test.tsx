@@ -48,10 +48,10 @@ describe("la barra de arriba", () => {
 });
 
 describe("Inicio", () => {
-  it("al final, la sección Calculadora con las tres cuentas; quien no ve márgenes tiene dos y no ve la sección arriba (RB-18)", async () => {
-    const titulos = async () => within(await screen.findByRole("region", { name: "Calculadora" })).getAllByRole("link").map((l) => l.querySelector(".dato__valor")!.textContent);
+  it("al final, Planificación con las tres cuentas; quien no ve márgenes tiene dos y no ve la sección arriba (RB-18)", async () => {
+    const titulos = async () => within(await screen.findByRole("region", { name: "Planificación" })).getAllByRole("link").map((l) => l.querySelector(".dato__valor")!.textContent);
     const { unmount } = abrir("dueno", "/inicio");
-    expect(await titulos()).toEqual(["¿Cuánto me deja?", "¿Para cuántas ha alcanza?", "Comparar lotes"]);
+    expect(await titulos()).toEqual(["Calculadora", "¿Para cuántas ha alcanza?", "Comparar lotes"]);
     unmount();
     abrir("encargado", "/inicio");
     expect(await titulos()).toEqual(["¿Para cuántas ha alcanza?", "Comparar lotes"]);

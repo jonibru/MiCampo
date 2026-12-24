@@ -131,6 +131,19 @@ describe("marcar una orden desde Inicio", () => {
   });
 });
 
+it("Inicio va en el orden pedido el 24/12/2026", async () => {
+  orden();
+  abrir("dueno", "/inicio");
+  const revisar = await screen.findByRole("button", { name: /^Para revisar/ });
+  await seccion();
+  const enPantalla = [
+    ...["Órdenes pendientes", "Estado productivo", "Últimos trabajos"].map((name) => screen.getByRole("region", { name })),
+    ...[/^Lluvias/, /^Gastos/].map((name) => screen.getByRole("link", { name })),
+    revisar, screen.getByRole("region", { name: "Planificación" }),
+  ];
+  enPantalla.slice(1).forEach((x, n) => expect(enPantalla[n].compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+});
+
 describe("varias, ninguna y quién las ve", () => {
   it("sin órdenes pendientes no ocupa lugar", async () => {
     orden({ labor_id: "la-1" });

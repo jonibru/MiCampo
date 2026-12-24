@@ -97,7 +97,8 @@ describe("quién la ve (RB-18)", () => {
 
 describe("cómo se llega (pedido del 24/12/2026)", () => {
   afterEach(() => vi.unstubAllGlobals());
-  const enlace = { name: /^(Hacer números)?¿Cuánto me deja\?/ };
+  // En Inicio se llama Calculadora; la de la barra de la compu dice solo eso.
+  const enlace = { name: /^(¿Cuánto me deja\?|(Hacer números)?CalculadoraEl margen)/ };
 
   it.each([["celular", false], ["compu", true]])("desde Inicio y desde Análisis, en %s, y vuelve a donde estaba", async (_, compu) => {
     if (compu) enLaCompu();
@@ -124,7 +125,7 @@ describe("cómo se llega (pedido del 24/12/2026)", () => {
   it.each([["sin_costos", 0], ["costos", 0], ["todo", 1]] as const)("un encargado con visibilidad %s ve %i enlaces en Inicio y en Análisis (RB-18)", async (visibilidad, cuantos) => {
     estadoSimulada().establecimiento.visibilidad_encargado = visibilidad;
     const inicio = abrir("encargado", "/inicio");
-    await screen.findByRole("region", { name: "Calculadora" });
+    await screen.findByRole("region", { name: "Planificación" });
     await screen.findByText("Ayer · Pulverización con mosquito");
     expect(screen.queryAllByRole("link", enlace)).toHaveLength(cuantos);
     inicio.unmount();

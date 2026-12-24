@@ -30,8 +30,9 @@ import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
 import { useHoy } from "./Lluvias";
 import { conStockNegativo, sinPrecio as esSinPrecio } from "./Productos";
 
-// Inicio (RF-43, rediseño del 24/12/2026): el campo de un vistazo. Primero lo que hay que hacer (las órdenes, que se
-// marcan desde acá), después cómo está el campo, y al final lo último que se hizo y lo que ayuda a decidir.
+// Inicio (RF-43, rediseño del 24/12/2026): el campo de un vistazo. El orden lo eligió el equipo: las órdenes (que se
+// marcan desde acá), cómo está el campo, lo último que se hizo, lluvia y gasto, gasoil y silobolsas, lo que hay para revisar
+// y lo que ayuda a decidir.
 
 const DIAS = 30;
 
@@ -89,14 +90,14 @@ export function Inicio() {
               <UltimosTrabajos t={t} />
             </div>
             <div>
-              {revisar}
+              <LluviaRegistrada t={t} />
               {t.verCostos && <GestionDeCampana t={t} />}
               <GasoilYSilobolsas t={t} />
-              <LluviaRegistrada t={t} />
+              {revisar}
             </div>
           </div>
-          <section className="inicio__calculadora ancho" aria-label="Calculadora">
-            <h2>Calculadora</h2>
+          <section className="inicio__planificacion ancho" aria-label="Planificación">
+            <h2>Planificación</h2>
             <div className="tarjetas">
               {planificar.map((p) => <Tarjeta key={p.a} a={p.a} rotulo={p.rotulo} valor={p.titulo} nota={p.detalle} />)}
             </div>
@@ -105,16 +106,16 @@ export function Inicio() {
       ) : (
         <>
           <OrdenesPendientes />
-          {revisar}
           <EstadoProductivo t={t} />
+          <UltimosTrabajos t={t} />
           <div className="tarjetas">
             <Tarjeta a="/lluvias" lluvia rotulo={<><Icono nombre="lluvia" tamano={20} />Lluvias</>} consulta={t.lluvias} valor={`${formatearMm(t.lluvias.data?.total_mm ?? "0")} mm`} nota={`Últimos ${DIAS} días`} />
             {t.verCostos && <Tarjeta a="/gastos" rotulo={<><Icono nombre="analisis" tamano={20} />Gastos</>} consulta={t.gasto} valor={gastoTotal(t, 0)} nota={`Campaña ${t.gasto.data?.nombre ?? ""}`} />}
           </div>
           <GasoilYSilobolsas t={t} />
-          <UltimosTrabajos t={t} />
-          <section className="hoja" aria-label="Calculadora">
-            <h2 className="hoja__titulo">Calculadora</h2>
+          {revisar}
+          <section className="hoja" aria-label="Planificación">
+            <h2 className="hoja__titulo">Planificación</h2>
             <ul className="filas">{planificar.map((p) => <Fila key={p.a} a={p.a} titulo={p.titulo} detalle={p.detalle} />)}</ul>
           </section>
         </>
@@ -125,7 +126,7 @@ export function Inicio() {
 
 /** Lo que ayuda a decidir. La calculadora es un margen: solo para quien ve todo (RB-18). */
 const PLANIFICAR: { a: string; rotulo: string; titulo: string; detalle: string; margen?: true }[] = [
-  { a: "/cuanto-me-deja", rotulo: "Hacer números", titulo: "¿Cuánto me deja?", detalle: "El margen de cada lote, según el rinde", margen: true },
+  { a: "/cuanto-me-deja", rotulo: "Hacer números", titulo: "Calculadora", detalle: "El margen de cada lote, según el rinde", margen: true },
   { a: "/cobertura", rotulo: "Planificar insumos", titulo: "¿Para cuántas ha alcanza?", detalle: "Semillas y productos que tenés" },
   { a: "/analisis", rotulo: "Mirar la campaña", titulo: "Comparar lotes", detalle: "Los del mismo cultivo, uno al lado del otro" },
 ];

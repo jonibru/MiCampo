@@ -734,9 +734,9 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .inicio__ver { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); margin-top: 0.25rem; color: var(--verde); font-weight: 680; }
 
 /* Inicio en la compu: dos columnas con sus tarjetas, cada una con su orden de lectura */
-@media (min-width: 900px) { .inicio__tablero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 0 1rem; align-items: start; } .inicio__calculadora .dato__valor { font-size: 1.4rem; } }
+@media (min-width: 900px) { .inicio__tablero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 0 1rem; align-items: start; } .inicio__planificacion .dato__valor { font-size: 1.4rem; } }
 
-.inicio__calculadora > h2 { margin: 0.5rem 0 0.75rem; }
+.inicio__planificacion > h2 { margin: 0.5rem 0 0.75rem; }
 
 /* Las órdenes que faltan hacer: un renglón cada una, con el mosquito, y se marcan desde acá con un toque */
 .ordenes { margin-bottom: var(--espacio); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--blanco); box-shadow: var(--sombra-hoja); overflow: hidden; }

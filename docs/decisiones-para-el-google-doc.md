@@ -42,7 +42,7 @@ Sale de los audios del 21/12.
 
 - **Celular:** barra de abajo con Inicio, Lotes, Cargar, Historial y Más.
 - **Compu:** las secciones van arriba, en una fila: Inicio, Lotes, Historial, Lluvias, Calculadora (solo quien ve todo), Más y Cargar.
-- **Inicio** es un tablero: órdenes pendientes, lo que hay para revisar, estado productivo, lluvias, gastos, gasoil a favor, silobolsas y últimos trabajos. La lista de campos con sus lotes queda en Lotes.
+- **Inicio** es un tablero: órdenes pendientes, estado productivo, últimos trabajos, lluvias y gastos, gasoil a favor y silobolsas, lo que hay para revisar y planificación, en ese orden. La lista de campos con sus lotes queda en Lotes.
 - **Una orden del plaguero se marca como hecha desde Inicio, con un toque.** Carga la labor con los datos de la orden y fecha de hoy. No pregunta antes; se puede deshacer ahí mismo, que anula la labor y deja el motivo.
 - **Lotes** va por orden alfabético, para que cada uno esté siempre en el mismo lugar. Se puede ordenar por actividad (arriba el de la última labor) o por costo por ha (arriba el que más lleva gastado por ha en la campaña; solo quien ve costos). Se filtra por cultivo. Un lote sin ciclo se cuenta como "En preparación": no hay un filtro "Sin ciclo".
 - **Dos consultas nuevas**, que no cargan nada: ¿para cuántas ha alcanza lo que hay en stock? y comparar los lotes de un mismo cultivo y campaña.
@@ -54,7 +54,7 @@ No cambian la API ni la base de datos.
 
 #### RF-43 (Panel web), reemplaza al actual
 
-> En el celular, barra inferior con Inicio, Lotes, Cargar, Historial y Más. En la compu, las secciones van en una barra superior que suma Lluvias y, para quien ve los márgenes, Calculadora. "Cargar" ofrece labor, orden para el plaguero, lluvia, gasoil que trajeron, compra y silobolsa. Más agrupa trabajo y existencias, análisis, configuración y la cuenta; las pantallas de carga no marcan ninguna sección. Inicio muestra las órdenes pendientes, lo que hay para revisar, las hectáreas por cultivo, la lluvia, el gasto de la campaña (solo quien ve costos), el gasoil a favor, las silobolsas y los últimos trabajos. Desde Inicio, una orden pendiente se marca como hecha con un toque y se puede deshacer.
+> En el celular, barra inferior con Inicio, Lotes, Cargar, Historial y Más. En la compu, las secciones van en una barra superior que suma Lluvias y, para quien ve los márgenes, Calculadora. "Cargar" ofrece labor, orden para el plaguero, lluvia, gasoil que trajeron, compra y silobolsa. Más agrupa trabajo y existencias, análisis, configuración y la cuenta; las pantallas de carga no marcan ninguna sección. Inicio muestra, en este orden, las órdenes pendientes, las hectáreas por cultivo, los últimos trabajos, la lluvia, el gasto de la campaña (solo quien ve costos), el gasoil a favor, las silobolsas, lo que hay para revisar y las consultas de planificación. Desde Inicio, una orden pendiente se marca como hecha con un toque y se puede deshacer.
 
 #### RF-44 (Panel web), se agrega al final
 
