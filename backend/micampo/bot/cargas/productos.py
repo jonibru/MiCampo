@@ -15,7 +15,7 @@ trae la "marca" que coincidió).
 import re
 
 from micampo.bot.cargas.comun import (a_texto, elegido, elegido_por_nombre, fmt_numero, lo_que_distingue, si_o_no,
-                                      tiene_todo)
+                                      tiene_todo, variedad_unida)
 from micampo.bot.textos import normalizar
 from micampo.operaciones.productos import RESULTADOS, buscar_por_consonantes, buscar_productos
 
@@ -90,6 +90,22 @@ def unidad_compatible(dicha: str | None, del_producto: str) -> bool:
 _DE_SEMILLA = {"semilla", "semillas", "variedad", "variedades"}
 
 
+def con_sus_alias(conn, encontrados: list) -> list[tuple]:
+    """Cada producto encontrado con todos sus nombres: el visible y los alias."""
+    propios = [e.producto_id for e in encontrados if e.producto_id]
+    catalogo = [e.catalogo_id for e in encontrados if e.catalogo_id and not e.producto_id]
+    alias = {i: a or [] for i, a in conn.execute(
+        "select id, alias from producto where id = any(%s) union all "
+        "select id, alias from catalogo_producto where id = any(%s)", (propios, catalogo)).fetchall()}
+    return [(e, [e.nombre, *alias.get(e.producto_id or e.catalogo_id, [])]) for e in encontrados]
+
+
+def tiene_todo_lo_dicho(dicho: str, e, textos: list[str]) -> bool:
+    """«Soja 60i62» y Soja DM 60i62. No cuentan «semilla», «variedad» ni el cultivo de ese producto: «maíz 67i70» no es
+    una soja."""
+    return tiene_todo(lo_que_distingue(dicho) - _DE_SEMILLA - lo_que_distingue(e.cultivo or ""), textos)
+
+
 def los_que_coinciden(conn, dicho: str, encontrados: list) -> list:
     """De los parecidos que encontró la búsqueda, los que la persona puede haber querido decir (RB-26):
 
@@ -97,20 +113,13 @@ def los_que_coinciden(conn, dicho: str, encontrados: list) -> list:
       "glifo 69"), solo esos: los otros se parecen por las letras pero son otra cosa ("glufo", Glufosinato; logs del
       15/12/2026).
     - Si no, los que tienen todo lo dicho: «soja 60i62» es Soja DM 60i62 y no Soja DM 67i70 (audios del 21/12/2026).
-      No cuentan «semilla», «variedad» ni el cultivo de esa opción: «maíz 67i70» no es una soja.
     - Si no es ninguna de las dos (un nombre mal dicho), van todos."""
     buscado = normalizar(dicho or "")
     if not buscado or len(encontrados) < 2:
         return encontrados
-    propios = [e.producto_id for e in encontrados if e.producto_id]
-    catalogo = [e.catalogo_id for e in encontrados if e.catalogo_id and not e.producto_id]
-    alias = {i: a or [] for i, a in conn.execute(
-        "select id, alias from producto where id = any(%s) union all "
-        "select id, alias from catalogo_producto where id = any(%s)", (propios, catalogo)).fetchall()}
-    textos = [(e, [e.nombre, *alias.get(e.producto_id or e.catalogo_id, [])]) for e in encontrados]
-    dichas = lo_que_distingue(buscado) - _DE_SEMILLA
-    return ([e for e, ts in textos if any(f" {buscado}" in f" {normalizar(t)}" for t in ts)]
-            or [e for e, ts in textos if tiene_todo(dichas - lo_que_distingue(e.cultivo or ""), ts)]
+    todos = con_sus_alias(conn, encontrados)
+    return ([e for e, textos in todos if any(f" {buscado}" in f" {normalizar(t)}" for t in textos)]
+            or [e for e, textos in todos if tiene_todo_lo_dicho(dicho, e, textos)]
             or encontrados)
 
 
@@ -170,14 +179,20 @@ def heredar_rechazado(nuevo: dict, quitados: list[dict], pares: tuple[tuple[str,
             return
 
 
+def _nombrada(item: dict, texto: str) -> int | None:
+    """La opción de la lista que la persona nombra; también «la 60 y 62», que es la 60i62."""
+    nombres = nombres_opciones(item)
+    k = elegido_por_nombre(texto, nombres)
+    return elegido_por_nombre(variedad_unida(texto), nombres) if k is None else k
+
+
 def elegir_entre_opciones(items: list[dict], dicho: str) -> dict | None:
     """Un producto que el modelo entendió en la respuesta a «¿cuál?» es la elección de esa lista, no otro producto
     más. Devuelve el ítem elegido, si lo hay."""
     for item in items:
-        opciones = item.get("opciones") or []
-        k = elegido_por_nombre(dicho, nombres_opciones(item)) if opciones else None
+        k = _nombrada(item, dicho)
         if k is not None:
-            elegir_producto(item, opciones[k])
+            elegir_producto(item, item["opciones"][k])
             return item
     return None
 
@@ -195,7 +210,7 @@ def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
         if k is None and item.get("ofrecer_nuevo") and re.match(r"ningun[oa]?\b", normalizar(texto)):
             k = len(opciones)
         if k is None:
-            k = elegido_por_nombre(texto, nombres_opciones(item))
+            k = _nombrada(item, texto)
         if k is None:
             return False
         if k == len(opciones):                                # "Ninguno, crearlo nuevo" (RB-28)

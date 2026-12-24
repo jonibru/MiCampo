@@ -2,6 +2,8 @@
 
 - «Soja 60i62» no vuelve a preguntar cuál: si una sola opción tiene todo lo dicho, es esa (RB-26). Vale para labores,
   compras y la consulta de stock.
+- «60 y 62» es la variedad 60i62: el transcriptor la separa y el modelo arma dos semillas. En una siembra se unen,
+  solo si esa variedad existe.
 """
 import pytest
 from db.helpers import codigo_libre
@@ -109,3 +111,66 @@ def test_el_stock_de_una_variedad_dicha_es_el_de_esa(worker, canal, admin, pool,
 def test_el_cultivo_sale_de_la_semilla_sea_cual_sea(sembrar, dicho, de):
     """Sin decir el cultivo, una semilla que no fuera de soja terminaba en «Tuve un problema y no cargué nada»."""
     assert sembrar(semilla(dicho)).startswith(f"Labor: Siembra de {de} en Lote 1")
+
+
+# «60 y 62» es 60i62 -------------------------------------------------------------------------------------------------
+
+UNA = "- Soja 60i62 (equivale a Soja DM 60i62): 50 kg/ha."
+SOLA = "- Soja DM 60i62: 50 kg/ha."
+
+
+@pytest.mark.parametrize("insumos, queda", [
+    ([semilla("soja 60"), semilla("62")], UNA),
+    ([semilla("soja 60"), semilla("soja 62")], UNA),
+    ([semilla("soja 60", None), semilla("62")], UNA),            # la cantidad quedó en una sola
+    ([semilla("soja 60"), semilla("62", None)], UNA),
+    ([semilla("soja 60 y 62")], UNA),
+    ([semilla("soja 60 i 62")], UNA),
+    ([semilla("soja 60-62")], UNA),
+    ([semilla("60"), semilla("62")], SOLA),
+    ([semilla("60 y 62")], SOLA),
+    ([semilla("variedad 60"), semilla("variedad 62")], "- Variedad 60i62 (equivale a Soja DM 60i62): 50 kg/ha."),
+    ([semilla("DM 60"), semilla("DM 62")], SOLA),
+    ([semilla("semilla de soja 60"), semilla("semilla de soja 62")], "Soja DM 60i62): 50 kg/ha.")])
+def test_60_y_62_es_una_sola_semilla(sembrar, insumos, queda):
+    r = sembrar(*insumos)
+    assert r.startswith("Labor: Siembra de Soja en Lote 1, 100 ha"), r
+    assert queda in r and r.count("\n- ") == 1
+
+
+def test_vale_tambien_para_una_variedad_propia(sembrar, admin, pool, est):  # noqa: F811
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="NS 46i20", categoria="semilla", unidad="bolsa", precio_usd="30",
+                            cultivo_id=cultivo(admin, "Soja"), kg_por_bolsa="40")
+    r = sembrar(semilla("soja 46"), semilla("20"))
+    assert "NS 46i20" in r and r.count("\n- ") == 1
+
+
+@pytest.mark.parametrize("insumos, espera", [
+    ([semilla("soja 60"), semilla("65")], "«soja 60»: ¿cuál?"),                    # no hay ninguna 60i65
+    ([semilla("soja 60"), semilla("62", 70)], "«soja 60»: ¿cuál?"),                # cada una con su cantidad
+    ([semilla("trigo 60"), semilla("62")], "- Trigo 60 (equivale a Trigo uso propio)"),    # 60i62 es una soja
+    ([semilla("soja 60 y 65")], "«soja 60 y 65»: ¿cuál?")])
+def test_lo_que_no_es_esa_variedad_no_se_une(sembrar, insumos, espera):
+    r = sembrar(*insumos)
+    assert espera in r and "60i62 (equivale" not in r
+
+
+def test_fuera_de_una_siembra_no_se_une(sembrar):
+    r = sembrar({"producto": "60", "dosis_ha": 1, "unidad": "l"}, {"producto": "62", "dosis_ha": 1, "unidad": "l"},
+                tipo="pulverizacion", texto="fumigamos el lote 1 con 60 y 62")
+    assert "60i62 (equivale" not in r
+
+
+@pytest.mark.parametrize("respuesta", ["la 60 y 62", "60-62", "60i62"])
+def test_se_contesta_a_la_lista_con_la_variedad_partida(sembrar, worker, canal, enviar, est, respuesta):  # noqa: F811
+    assert sembrar(semilla("soja")).startswith("«soja»: ¿cuál?")
+    assert SOLA in conversar(worker, canal, enviar, est["tel_dueno"], respuesta).texto
+
+
+def test_si_el_modelo_la_devuelve_como_producto_es_la_eleccion(sembrar, worker, canal, enviar, est, modelo):  # noqa: F811
+    """«Le pusimos la 60 y 62» no es otra semilla más: es la respuesta a «¿cuál?»."""
+    sembrar(semilla("soja"))
+    modelo.extracciones["le pusimos la 60 y 62"] = extraccion(insumos=[{"producto": "60 y 62", "categoria": "semilla"}])
+    r = conversar(worker, canal, enviar, est["tel_dueno"], "le pusimos la 60 y 62").texto
+    assert SOLA in r and r.count("\n- ") == 1

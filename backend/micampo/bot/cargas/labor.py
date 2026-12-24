@@ -78,6 +78,7 @@ from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
+from micampo.bot.cargas.variedades import unir_partidas
 from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, SIN_ORDENES, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -537,7 +538,7 @@ class Labor:
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
         revision = (self._resolver_orden(conn, datos)
                     or self._resolver_lote(conn, datos) or self._copiar_de_otra(conn, datos)
-                    or self._resolver_tipo(conn, datos)
+                    or self._resolver_tipo(conn, datos) or self._unir_variedades(conn, datos)
                     or self._faltantes(datos) or self._costo_sin_contratar(datos)
                     or self._costo_de_temporales(conn, datos)
                     or (Revision(falta="cantidad_suelta") if datos.get("cantidad_suelta") else None)
@@ -1049,6 +1050,12 @@ class Labor:
             datos["temporales_por_referencia"] = True
             return None
         return Revision(falta="costo", error="No calculo el costo con los temporales.")
+
+    @staticmethod
+    def _unir_variedades(conn, datos: dict) -> None:
+        """«Sembré 60 y 62» es una sola semilla, la 60i62 (audios del 21/12/2026)."""
+        if datos["tipo"] == "siembra":
+            unir_partidas(conn, datos["insumos"])
 
     def _resolver_insumos(self, conn, datos: dict) -> Revision | None:
         for n, insumo in enumerate(datos["insumos"]):
