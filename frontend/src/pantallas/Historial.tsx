@@ -38,7 +38,7 @@ function costoDe(d: Desmonte): string | null {
 }
 
 /** Cada tipo de carga con su ícono, para reconocerlo de un vistazo: siembra, aplicación, otra labor, gasoil, lluvia, desmonte, compra y silobolsa. */
-function iconoDeLabor(codigo: string): NombreIcono {
+export function iconoDeLabor(codigo: string): NombreIcono {
   if (codigo === "siembra") return "siembra";
   if (codigo.startsWith("pulverizacion") || codigo === "fertilizacion") return "pulverizacion";
   return "labor";

@@ -20,13 +20,14 @@ import { Icono } from "../ui/iconos";
 import { aComparar, lotesDe, porCultivo, tieneCultivo } from "../ui/lotes";
 import { primeraMayuscula } from "../ui/ordenes";
 import { useCompu } from "../ui/pantalla";
-import { toneladas, useNombreDeLote } from "../ui/silobolsas";
+import { toneladas } from "../ui/silobolsas";
 import { useOrigen } from "../ui/volver";
 import { campanaDeFecha, fechaCorta, fechaRelativa, nombreCampana, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, multiplicarTextos, sumarTextos } from "../util/numeros";
 import { litros, sinSigno } from "./gasoil/comunes";
 import { NombreEstablecimiento } from "./inicio/NombreEstablecimiento";
 import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
+import { iconoDeLabor } from "./Historial";
 import { useHoy } from "./Lluvias";
 import { conStockNegativo, sinPrecio as esSinPrecio } from "./Productos";
 
@@ -254,11 +255,9 @@ function GasoilYSilobolsas({ t }: { t: Tablero }) {
   );
 }
 
-/** Las últimas labores. Una hecha desde una orden dice cuál. */
+/** Las últimas labores, con el formato del Historial y, a la derecha, el lote bien a la vista con su campo debajo. */
 function UltimosTrabajos({ t }: { t: Tablero }) {
   const origen = useOrigen();
-  const nombre = useNombreDeLote();
-  const orden = new Map((t.ordenes.data?.ordenes ?? []).flatMap((o) => (o.labor ? [[o.labor.id, o.nombre] as const] : [])));
   const labores = [...(t.labores.data?.labores ?? [])].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en)).slice(0, 3);
   return (
     <section className="hoja" aria-label="Últimos trabajos">
@@ -268,10 +267,10 @@ function UltimosTrabajos({ t }: { t: Tablero }) {
       </div>
       <Dato consulta={t.labores}>
         {labores.length === 0 ? <p className="vacio">No hay labores cargadas en los últimos {DIAS} días.</p> : (
-          <ul className="filas">
+          <ul className="filas trabajos">
             {labores.map((l) => (
-              <Fila key={l.id} a={`/labores/${encodeURIComponent(l.id)}`} titulo={nombre(l.lote)} dato={`${formatearSinCeros(l.ha)} ha`}
-                detalle={[primeraMayuscula(fechaRelativa(l.fecha, t.hoyAr)), l.tipo.nombre, orden.get(l.id)].filter(Boolean).join(" · ")} />
+              <Fila key={l.id} a={`/labores/${encodeURIComponent(l.id)}`} icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre}
+                detalle={`${primeraMayuscula(fechaRelativa(l.fecha, t.hoyAr))} · ${formatearSinCeros(l.ha)}\u00a0ha`} dato={<>{l.lote.nombre} <small>{l.lote.campo}</small></>} />
             ))}
           </ul>
         )}
