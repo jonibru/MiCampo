@@ -1,0 +1,27 @@
+nombre = "A la orden le falta el equipo, el tanque y el caldo: se preguntan de a uno"
+origen = "Diseño de las mejoras de diciembre, punto B"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Armame una orden para el plaguero para el lote molino, cipermetrina dos litros"
+contiene = ["¿Con qué se aplica?"]
+
+[[turnos]]
+persona = "Con el dron"
+contiene = ["¿De cuántos litros es el tanque del dron?"]
+
+[[turnos]]
+persona = "Es de cuarenta litros"
+contiene = ["¿Cuántos litros de caldo por ha?"]
+
+[[turnos]]
+persona = "Diez"
+contiene = ["Campo Casa, Lote molino: 110 ha", "Cipermetrina: 8 l", "Agua: 32 l"]
+
+[resultado]
+cargadas = { labor = 0 }

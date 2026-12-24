@@ -255,7 +255,8 @@ def test_cuatro_personas_descuentan_el_mismo_producto_a_la_vez(worker, canal, mo
     for tel in campo["gente"]:
         enviar(tel, "Sí")
     aviso.set()
-    esperar(lambda: all(len(canal.textos(t)) == 2 for t in campo["gente"]))
+    # A una sola, la primera que lo dejó en negativo, se le ofrece cargar la compra (D6).
+    esperar(lambda: sorted(len(canal.textos(t)) for t in campo["gente"]) == [2, 2, 2, 3])
     assert labores(admin, campo) == 4 and stock(admin, campo) == Decimal("-100")
     assert admin.execute("select count(*) from ciclo where lote_id = %s", (campo["lote"],)).fetchone()[0] == 1
 
@@ -286,6 +287,6 @@ def test_los_mismos_lotes_en_orden_inverso_no_se_traban(worker, canal, modelo, a
     enviar(una, "Sí")
     enviar(otra, "Sí")
     aviso.set()
-    esperar(lambda: len(canal.textos(una)) == 2 and len(canal.textos(otra)) == 2)
+    esperar(lambda: sorted([len(canal.textos(una)), len(canal.textos(otra))]) == [2, 3])      # a una, el aviso de compra (D6)
     assert labores(admin, campo) == 4, canal.textos(una)[-1] + " | " + canal.textos(otra)[-1]
     assert stock(admin, campo) == Decimal("-80")

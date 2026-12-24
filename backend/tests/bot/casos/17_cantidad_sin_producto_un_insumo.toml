@@ -13,7 +13,7 @@ contiene = ["Cipermetrina", "2 l/ha"]
 
 [[turnos]]
 persona = "Fueron 150 litros en total."
-contiene = ["Cipermetrina", "150 l en total"]
+contiene = ["Cipermetrina", "2,1429 l/ha"]
 no_contiene = ["¿cuál?", "Glifosato", "producto nuevo"]
 
 [[turnos]]

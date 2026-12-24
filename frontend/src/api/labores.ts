@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
+import { CLAVE_ORDENES } from "./ordenes";
 import type { DatosLabor, ListaLabores, Labor, Lote, RevisionLabor } from "./tipos";
 
 // Labores (RF-08 a RF-10, RF-27) y cierre de lote (RF-34). Contrato: docs/api-panel.md, "Labores".
@@ -22,11 +23,11 @@ export function useRevisarLabor() {
   return useMutation({ mutationFn: (datos: DatosLabor) => api.pedir<RevisionLabor>("POST", "/api/labores/revisar", datos) });
 }
 
-/** Una labor puede abrir un ciclo, cambiar el cultivo del lote, sumar un producto y mover el stock. */
+/** Una labor puede abrir un ciclo, cambiar el cultivo del lote, sumar un producto y mover el stock; anulada, deja pendiente su orden. */
 function useInvalidarTodo() {
   const consultas = useQueryClient();
   return () =>
-    Promise.all([LABORES, CLAVE_HISTORIAL, "campos", "productos"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
+    Promise.all([LABORES, CLAVE_HISTORIAL, "campos", "productos", CLAVE_ORDENES].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
 }
 
 export function useCargarLabor() {

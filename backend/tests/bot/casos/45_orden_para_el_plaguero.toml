@@ -1,0 +1,25 @@
+nombre = "La orden del diseño: se arma sin pedir el Sí y «hecho» carga la labor"
+origen = "Diseño de las mejoras de diciembre, punto B (pantalla 2b)"
+causa = "ninguna"
+nota = "Los productos que no están se agregan del catálogo; el tanque y el caldo se dicen porque el establecimiento no los tiene"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Armame la orden para Las 80 con el mosquito, tanque de 3000 y 100 litros de caldo: cipermetrina 2,5"
+contiene = ["Orden de pulverización", "Belgrano, Las 80: 80 ha", "2 tachadas de 30 ha y 1 de 20 ha", "Cipermetrina: 75 l", "respondeme hecho"]
+no_contiene = ["¿La cargo?"]
+
+[[turnos]]
+persona = "Hecho"
+contiene = ["Labor: Pulverización con mosquito en Las 80", "Con esto queda hecha la Orden 001", "2,5 l/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor", "La Orden 001 quedó hecha", "¿Cargamos la compra?"]
+
+[resultado]
+cargadas = { labor = 1 }

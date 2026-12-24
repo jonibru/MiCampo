@@ -545,11 +545,16 @@ El valor vigente hoy de cada concepto; `null` si nunca se cargó.
     { "tipo_labor": { "codigo": "siembra", "nombre": "Siembra" }, "valor": "45.0000", "vigente_desde": "2026-11-25" },
     { "tipo_labor": { "codigo": "pulverizacion_dron", "nombre": "Pulverización con dron" }, "valor": null, "vigente_desde": null },
     { "tipo_labor": { "codigo": "carpida", "nombre": "Carpida manual" }, "valor": "15.0000", "vigente_desde": "2026-12-17" }
+  ],
+  "equipos": [
+    { "equipo": "mosquito", "nombre": "Mosquito", "tanque": "3000", "caldo": "100" },
+    { "equipo": "dron", "nombre": "Dron contratado", "tanque": null, "caldo": null }
   ]
 }
 ```
 
-- `servicios`: un elemento por tipo de labor con costeo `por_ha` (las pulverizaciones, una por equipo; la carpida manual, como un servicio más); concepto `servicio_labor` o `pulverizacion` según el tipo. Usa `app.valor_referencia_vigente`. Es la única clave: ya no viene `pago_dia_temporal` (17/12/2026).
+- `servicios`: un elemento por tipo de labor con costeo `por_ha` (las pulverizaciones, una por equipo; la carpida manual, como un servicio más); concepto `servicio_labor` o `pulverizacion` según el tipo. Usa `app.valor_referencia_vigente`. Ya no viene `pago_dia_temporal` (17/12/2026).
+- `equipos` (23/12/2026): el tanque (litros) y el caldo (litros por ha) que se proponen en las órdenes para el plaguero. Vienen siempre los dos equipos; `null` si el dueño nunca los cargó.
 - Los ve también el encargado, aunque no tenga costos habilitados (HU-08: ve precios de referencia); solo el dueño los cambia.
 
 ### `POST /api/valores-referencia` · implementado
@@ -561,9 +566,12 @@ Solo el dueño (403 `sin_permiso` "Solo el dueño puede cambiar los valores de r
   "valores": [
     { "concepto": "servicio_labor", "tipo_labor": "siembra", "valor": "48" },
     { "concepto": "servicio_labor", "tipo_labor": "carpida", "valor": "15" }
-  ]
+  ],
+  "equipos": [{ "equipo": "mosquito", "tanque": "3000", "caldo": "100" }]
 }
 ```
+
+`valores` y `equipos` son opcionales, pero tiene que ir algo en uno de los dos. Cada equipo lleva siempre el tanque y el caldo; también es una fila nueva y no cambia las órdenes ya hechas. Errores 422 de `equipos.<n>.tanque` y `equipos.<n>.caldo`: "Falta el tanque." · "El tanque tiene que ser un número." · "El tanque tiene que ser más que cero." (y lo mismo con el caldo) · "Ese equipo no existe." (`equipos.<n>.equipo`).
 
 Todo en US$: `moneda` es opcional y solo `USD`; cualquier otra, 422 "Este valor va en US$." (`valores.<n>.moneda`).
 
@@ -1035,6 +1043,76 @@ Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura."
 ### `POST /api/silobolsas/{id}/anular` · implementado
 
 `{ "motivo": "..." }` (opcional) → 204. Anula también sus kilos y deja libre el nombre. 404 "La silobolsa no existe o ya está anulada." · 403 "Solo podés anular las silobolsas que cargaste vos.".
+
+## Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B; RN-09, RB-18, RNF-01) · armar, mandar y marcar como hecha
+
+La orden dice qué se aplica en un lote y con qué equipo. No mueve stock ni costos: por eso se guarda directo, sin `revisar`. Cuando el plaguero termina, "hecha" carga la labor por la operación de siempre. No llevan importes: las arman, las ven y las marcan como hechas el dueño y el encargado. Operación: `micampo/operaciones/ordenes.py`, la misma del bot; las cuentas, en `operaciones/tachadas.py`.
+
+El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos cuentas se prueban con el mismo archivo de casos: `backend/tests/unit/casos_tachadas.json`.
+
+### `GET /api/ordenes` · implementado
+
+`{ "ordenes": [...] }`: todas las vigentes, primero las pendientes y después las hechas, de la más nueva a la más vieja.
+
+### `GET /api/ordenes/{id}` · implementado
+
+```json
+{
+  "id": "uuid", "numero": 1, "nombre": "Orden 001", "fecha": "2026-12-24",
+  "lote": { "id": "uuid", "nombre": "Las 80", "campo": "La Loma" }, "ha": "80",
+  "equipo": { "codigo": "mosquito", "nombre": "Mosquito" }, "tanque": "3000", "caldo": "100",
+  "estado": "pendiente", "labor": null,
+  "insumos": [{ "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5" }],
+  "tachadas": {
+    "resumen": "2 tachadas de 30 ha y 1 de 20 ha", "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
+    "filas": [
+      { "nombre": "Glifosato 66%", "unidad": "l", "dosis_ha": "2.5", "llena": "75", "ultima": "50", "total": "200" },
+      { "nombre": "Agua", "unidad": "l", "dosis_ha": "97.5", "llena": "2925", "ultima": "1950", "total": "7800" }
+    ]
+  },
+  "texto_whatsapp": "*Orden de pulverización*\nLa Loma, Las 80: 80 ha\n...",
+  "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-24T10:00:00-03:00",
+  "puede_anular": true
+}
+```
+
+- `numero`: correlativo por establecimiento. Una anulada no libera el suyo.
+- `estado`: `hecha` si tiene una labor vigente, que va en `labor` (`{ "id", "fecha" }`). Si esa labor se anula, la orden vuelve sola a `pendiente`.
+- `filas`: los productos en el orden en que se cargaron y, siempre al final, el agua. `llena` es `null` si no hay ninguna tachada llena, y `ultima` si no queda resto: esa columna no se muestra. Los productos en kilos no descuentan agua.
+- `texto_whatsapp`: lo que copia el botón, el mismo texto que manda el bot.
+- 404 "La orden no existe o ya está anulada." (también si es de otro establecimiento, RNF-16).
+
+### `GET /api/ordenes/{id}/pdf` · implementado
+
+Una hoja A4 (`application/pdf`, "Orden 001.pdf"), con lugar para observaciones y firma. La genera el backend con `fpdf2`.
+
+### `POST /api/ordenes` · implementado (con clave contra duplicados)
+
+```json
+{ "lote_id": "uuid", "ha": "80", "equipo": "mosquito", "tanque": "3000", "caldo": "100",
+  "insumos": [{ "producto_id": "uuid", "catalogo_id": null, "dosis_ha": "2.5" }] }
+```
+
+201 con la orden. La fecha es la de hoy. Sin `ha`, van las ha limpias del lote. Un producto del catálogo se agrega a los del establecimiento (RB-19). Si la guarda el dueño y ese equipo todavía no tenía tanque y caldo, quedan los de esta orden para las próximas; después, cambiarlos en una orden vale solo para esa.
+
+Errores 422: "Falta el lote." (`lote_id`) · "Las ha tienen que ser más que cero." / "El lote tiene 80 ha limpias." (`ha`; el último con `codigo` `ha_de_mas`) · "Elegí con qué se aplica." (`equipo`) · "Falta el tanque." / "El tanque tiene que ser más que cero." (`tanque`; lo mismo con `caldo`) · "Los productos suman 120 litros por ha y el caldo es de 100. Revisá las dosis o el caldo." (`caldo`, `codigo` `caldo_chico`) · "Agregá al menos un producto." / "Una orden lleva hasta 12 productos." (`insumos`) · "Falta el producto." / "El producto no existe." / "Ese producto ya está en la orden." (`insumos.<n>.producto_id`) · "La dosis por ha tiene que ser más que cero." (`insumos.<n>.dosis_ha`). Solo van productos en litros o en kilos. 404 "El lote no existe.".
+
+### `POST /api/ordenes/{id}/hecha/revisar` y `POST /api/ordenes/{id}/hecha` · implementados (la segunda, con clave contra duplicados)
+
+```json
+{ "fecha": "2026-12-24", "ha": "75", "insumos": [{ "producto_id": "uuid", "dosis_ha": "2" }],
+  "costo_real": { "importe": "9", "por": "ha", "moneda": "USD" } }
+```
+
+Todo es opcional: lo que no va queda como en la orden, y la fecha es hoy. `costo_real` es solo para el dron, que es contratado; sin él se usa el precio de referencia. `revisar` devuelve lo mismo que `POST /api/labores/revisar` (con los avisos de stock y de costo) y no guarda nada. `hecha` carga la labor y devuelve 201 con la orden y sus `avisos` (los mismos textos que `revisar`), en una sola transacción (RNF-01).
+
+El panel marca la orden con un solo toque: manda `{}` y muestra los avisos después (decisión del 23/12/2026). Hoy no usa `revisar` ni los datos opcionales: quedan para cuando lo aplicado sea distinto de lo que decía la orden.
+
+Errores: los de una labor, con sus campos, y "La orden ya está hecha." (422, `codigo` `orden_hecha`) · "Ese producto no está en la orden." (`insumos`).
+
+### `POST /api/ordenes/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204. Una orden no se edita: se anula y se hace otra (RN-09). 403 "Solo podés anular las órdenes que cargaste vos." · 422 si ya está hecha: primero se anula su labor.
 
 ## Mensajes y reglas que la simulada ya aplica
 

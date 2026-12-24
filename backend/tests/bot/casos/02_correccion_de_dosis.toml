@@ -1,4 +1,4 @@
-nombre = "Corregir la dosis antes del Sí recalcula el total"
+nombre = "Corregir la dosis antes del Sí la cambia"
 origen = "Conversación del 17/12/2026 14:09, ESTANCIA VICTORIA («Perdón, es 2,5 litros por hectárea»)"
 causa = "ninguna"
 
@@ -13,7 +13,7 @@ contiene = ["Lote 2", "Cipermetrina", "2,3 l/ha"]
 
 [[turnos]]
 persona = "Perdón, es 2,5 litros por hectárea."
-contiene = ["2,5 l/ha", "175 l"]
+contiene = ["2,5 l/ha"]
 
 [[turnos]]
 persona = "Sí"

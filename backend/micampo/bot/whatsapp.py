@@ -2,7 +2,9 @@
 
 - Cada webhook se verifica con la firma X-Hub-Signature-256 (HMAC-SHA256 del cuerpo con el secreto de la app).
 - Del webhook se toman solo los mensajes; los avisos de entrega y lectura se ignoran.
-- Las respuestas de los botones llegan como texto (el título del botón), igual que si la persona lo escribiera.
+- Las respuestas de los botones llegan como texto (el título del botón, o el que lleva en su id: canal.CON_TEXTO),
+  igual que si la persona lo escribiera.
+- Un documento se sube primero a Meta y después se manda por su id.
 - Al mandar, el texto liso del bot se pasa a formato de WhatsApp (micampo.bot.formato).
 """
 import hashlib
@@ -14,9 +16,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 
-from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, MensajeEntrante, Opcion
+from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, MensajeEntrante, Opcion
 from micampo.bot.formato import formatear
 
 log = logging.getLogger(__name__)
@@ -95,7 +98,8 @@ def _texto_del_mensaje(m: dict) -> str | None:
     if tipo == "interactive":
         interactivo = m.get("interactive") or {}
         respuesta = interactivo.get("button_reply") or interactivo.get("list_reply") or {}
-        return respuesta.get("title")
+        id_ = str(respuesta.get("id") or "")
+        return id_.removeprefix(CON_TEXTO) if id_.startswith(CON_TEXTO) else respuesta.get("title")
     if tipo == "button":
         return (m.get("button") or {}).get("text")
     return None
@@ -154,14 +158,13 @@ class CanalWhatsApp:
         self._candado = threading.Lock()
 
     def _post(self, cuerpo: dict) -> None:
-        pedido = urllib.request.Request(
-            f"{self._url}/{self._phone_number_id}/messages",
-            data=json.dumps(cuerpo).encode(),
-            headers={"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
-            method="POST",
-        )
+        self._mandar("messages", json.dumps(cuerpo).encode(), "application/json")
+
+    def _mandar(self, destino: str, datos: bytes, tipo: str) -> bytes:
+        pedido = urllib.request.Request(f"{self._url}/{self._phone_number_id}/{destino}", data=datos, method="POST",
+                                        headers={"Authorization": f"Bearer {self._token}", "Content-Type": tipo})
         with _abrir(pedido, self._timeout) as respuesta:
-            respuesta.read()
+            return respuesta.read()
 
     @staticmethod
     def _destino(telefono: str) -> str:
@@ -181,6 +184,16 @@ class CanalWhatsApp:
         botones = [{"type": "reply", "reply": {"id": o.id, "title": o.titulo[:20]}} for o in opciones[:3]]
         self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "interactive",
                     "interactive": {"type": "button", "body": {"text": formatear(texto)[:1024]}, "action": {"buttons": botones}}})
+
+    def enviar_documento(self, telefono: str, nombre: str, contenido: bytes, tipo_mime: str) -> None:
+        separador = uuid.uuid4().hex
+        partes = [(f'name="{campo}"', valor.encode()) for campo, valor in (("messaging_product", "whatsapp"), ("type", tipo_mime))]
+        partes.append((f'name="file"; filename="{nombre}"\r\nContent-Type: {tipo_mime}', contenido))
+        cuerpo = b"".join(f"--{separador}\r\nContent-Disposition: form-data; {cabecera}\r\n\r\n".encode() + valor + b"\r\n"
+                          for cabecera, valor in partes) + f"--{separador}--\r\n".encode()
+        media = json.loads(self._mandar("media", cuerpo, f"multipart/form-data; boundary={separador}"))
+        self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "document",
+                    "document": {"id": media["id"], "filename": nombre}})
 
     def mostrar_escribiendo(self, id_canal: str) -> None:
         # Además marca el mensaje como leído. WhatsApp lo saca al llegar la respuesta o a los 25 segundos.

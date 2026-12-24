@@ -31,13 +31,18 @@
   la otra». El modelo elige cuál de las últimas cargas de la persona (7 días) y qué quiere; el sistema muestra cómo
   queda y, con el "Sí", anula la anterior y carga la corregida en la misma transacción (RF-13). Si no se sabe cuál,
   se pregunta con la lista.
+- Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B): no mueven stock ni costos, así que se guardan sin
+  el "Sí", apenas no les falta nada, después de las cargas del mismo mensaje. El texto de la orden va en un mensaje solo,
+  para reenviar. "Hecho" carga la labor de la orden, con el "Sí" de siempre (D1).
+- Aviso de compra (D6): si un producto pasó a negativo con una labor recién cargada, se ofrece cargar la compra. No bloquea
+  nada: queda en el borrador del mensaje del "Sí" ("comprar") y vale para el mensaje siguiente.
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
   (app.controlar_mensaje). Con el bot apagado o pasados los 150 mensajes del día, no se llama al modelo y se avisa
   una sola vez.
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa", "datos": {...},
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa" | "orden", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
@@ -72,13 +77,15 @@ from psycopg_pool import ConnectionPool
 from micampo.bot import consulta_lote, consultas, contexto, deshacer, errores, textos
 from micampo.bot.adelanto import CONSULTA, adivinar
 from micampo.bot.audios import Almacen, ruta_audio
-from micampo.bot.canal import TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
+from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import Revision, TipoCarga
-from micampo.bot.cargas.comun import candidatos_por_nombre, elegido, elegido_por_nombre
+from micampo.bot.cargas.comun import candidatos_por_nombre, elegido, elegido_por_nombre, fmt_numero
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
-from micampo.bot.cargas.labor import Labor, es_cosecha, relacionar
+from micampo.bot.cargas.labor import Labor, es_cosecha, numeros_de_orden, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
+from micampo.bot.cargas.orden import Orden, es_hecho, pide_pdf
+from micampo.bot.cargas.productos import UNIDAD_TEXTO
 from micampo.bot.cargas.silobolsa import Silobolsa
 from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
@@ -88,11 +95,14 @@ from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
 from micampo.operaciones import ErrorValidacion, SinPermiso
+from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
+from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, texto_whatsapp
+from micampo.operaciones.productos import pasaron_a_negativo
 
 log = logging.getLogger(__name__)
 
 VENCIMIENTO = timedelta(minutes=30)
-EN_VARIOS = ("labor", "lluvia", "silobolsa")     # una carga dicha para varios lotes, puntos de lluvia o bolsas, que se separa
+EN_VARIOS = ("labor", "lluvia", "silobolsa", "orden")     # una carga dicha para varios lotes, puntos de lluvia o bolsas, que se separa
 PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
@@ -126,7 +136,7 @@ _PREFIJO_ORIGINAL = re.compile(r"^\W*(?:en\s+)?(?:la|carga)\s+(?:carga\s+)?(?:n[
 _SACAR = {"no", "no va", "no la cargues", "no la quiero", "no se carga", "afuera", "sacala", "cancelala", "esa no",
           "borrala", "quitala", "no la cargues nada", "no esa no"}
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
-                               "compra": Compra(), "silobolsa": Silobolsa()}
+                               "compra": Compra(), "silobolsa": Silobolsa(), "orden": Orden()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
 
@@ -135,6 +145,8 @@ class Salida:
     """Lo que se manda a la persona cuando la transacción terminó bien."""
     textos: list[str] = field(default_factory=list)
     opciones: list[Opcion] | None = None    # botones del último texto
+    archivos: list[tuple[str, bytes]] = field(default_factory=list)   # PDF (nombre y contenido); van antes que los textos
+    saludo_en: int = 0                      # en qué texto va el saludo del día: nunca en uno para reenviar
 
 
 @dataclass
@@ -144,10 +156,21 @@ class Contexto:
     establecimiento: UUID
     uso: Uso = field(default_factory=Uso)
     contexto: str | None = None     # lo que recibe el modelo además del mensaje (micampo.bot.contexto)
+    anterior: dict | None = None    # el mensaje anterior de la persona (ver _anterior)
     saludo: str | None = None       # nombre con el que se saluda; se gasta en la primera respuesta que sale
     aviso: Tarea | None = None      # el envío de "escribiendo…": la respuesta sale después
     guardado: Tarea | None = None   # el audio que se está guardando mientras se responde
     adelanto: tuple[str, Tarea] | None = None   # (tipo o "consulta", la llamada al modelo que se pidió antes de saber)
+
+
+def _es_orden(carga: dict) -> bool:
+    return carga["tipo"] == "orden"
+
+
+def _quedo_hecha(carga: dict) -> str:
+    """" La Orden 001 quedó hecha." si la labor recién cargada era la de una orden."""
+    orden = carga["tipo"] == "labor" and carga["datos"].get("orden")
+    return textos.ORDEN_HECHA.format(orden=orden) if orden else ""
 
 
 def _resumen(d: dict) -> str:
@@ -295,7 +318,10 @@ class Worker:
         if textos.es_saludo(texto):          # «hola»: una bienvenida fija, sin modelo
             self._cerrar(c, "consulta_respondida", Salida([textos.BIENVENIDA]))
             return
-        if self._eleccion_de_consulta(c):
+        if self._eleccion_de_consulta(c) or self._respuesta_a_la_compra(c) or self._mandar_pdf(c):
+            return
+        if es_hecho(texto):
+            self._hecho(c)
             return
         if textos.interpretar_respuesta(texto) is not None:
             self._cerrar(c, "rechazado", Salida([textos.NADA_PENDIENTE]), error="respuesta sin carga pendiente")
@@ -325,9 +351,19 @@ class Worker:
             return
 
         referencia = fecha_local(m["enviado_en"])
-        cargas, omitidas, extracciones = [], [], []
+        cargas, omitidas, extracciones, avisos = [], [], [], []
         leidas = iter(self._leer_cargas(c, [f for f in clasificacion.cargas if f.tipo in TIPOS]))
         for fragmento in clasificacion.cargas:
+            if fragmento.tipo == "orden_hecha":
+                if not self._hay_ordenes(c):
+                    avisos = [textos.SIN_ORDENES]
+                    continue
+                extraido, uso = self.modelo.extraer("labor", fragmento.fragmento, contexto=self._contexto(c))
+                c.uso = c.uso.sumar(uso)
+                extracciones.append({"tipo": fragmento.tipo, "fragmento": fragmento.fragmento, "extraido": extraido})
+                cargas.append({"tipo": "labor", "estado": "pendiente",
+                               "datos": TIPOS["labor"].de_una_orden(fragmento.fragmento, extraido, referencia)})
+                continue
             tipo = TIPOS.get(fragmento.tipo)
             if tipo is None:
                 omitidas.append(fragmento.tipo)
@@ -340,12 +376,14 @@ class Worker:
                 continue
             cargas.append({"tipo": fragmento.tipo, "datos": tipo.desde_extraccion(extraido, referencia),
                            "estado": "pendiente"})
-        relacionar([carga["datos"] for carga in cargas if carga["tipo"] == "labor"])
+        relacionar([carga["datos"] for carga in cargas if carga["tipo"] == "labor" and not carga["datos"].get("de_orden")])
         self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": extracciones, "omitidas": omitidas},
                      inicio)
 
         if not cargas:
-            if TIPOS_PILOTO_2 & set(omitidas):
+            if avisos and not omitidas:
+                self._cerrar(c, "rechazado", Salida(avisos), error="no hay órdenes pendientes")
+            elif TIPOS_PILOTO_2 & set(omitidas):
                 # RB-24: se avisa y el mensaje queda guardado para cargarlo en el piloto 2.
                 self._cerrar(c, "pendiente_piloto2", Salida(self._avisos_omitidas(omitidas)))
             else:
@@ -354,16 +392,23 @@ class Worker:
                              error=f"cargas no disponibles: {omitidas}")
             return
 
-        borrador = {"referencia": referencia.isoformat(), "cargas": cargas, "actual": 0, "omitidas": omitidas}
-        salida = Salida(self._avisos_omitidas(omitidas))
+        cargas.sort(key=_es_orden)               # las órdenes, al final: se arman sin el Sí
+        if _es_orden(cargas[-1]) and not _es_orden(cargas[0]):
+            avisos.append(textos.ORDEN_DESPUES)
+        self._abrir(c, cargas, omitidas, avisos + self._avisos_omitidas(omitidas))
+
+    def _abrir(self, c: Contexto, cargas: list[dict], omitidas: list[str] | None = None,
+               avisos: list[str] | None = None) -> None:
+        """El borrador de un mensaje con cargas: pregunta lo que falta o pide el Sí."""
+        m = c.mensaje
+        borrador = {"referencia": fecha_local(m["enviado_en"]).isoformat(), "cargas": cargas, "actual": 0,
+                    "omitidas": omitidas or []}
+        salida = Salida(avisos or [])
         with self._tx(c, m["id"]) as conn:
-            en_cola = conn.execute(
-                "select count(*) from mensaje_bot where usuario_id = %s and estado in ('recibido', 'en_espera') "
-                "and id <> %s", (c.usuario, m["id"])).fetchone()[0]
-            if en_cola:
+            en_cola = self._en_cola(conn, c)
+            if en_cola and not _es_orden(cargas[0]):
                 salida.textos.append(textos.VARIAS_EN_COLA.format(n=en_cola + 1))
-            self._preguntar(conn, c, m["id"], borrador, salida)
-            self._guardar(conn, c, m["id"], "esperando_confirmacion", borrador)
+            self._seguir(conn, c, m["id"], borrador, salida)
         self._enviar(c, salida)
 
     def _adelantar(self, c: Contexto) -> None:
@@ -412,6 +457,12 @@ class Worker:
             log.warning("no se sumó el costo de lo adelantado del mensaje %s: %s", c.mensaje["id"], type(e).__name__)
 
     @staticmethod
+    def _en_cola(conn, c: Contexto) -> int:
+        """Los otros mensajes de la persona que esperan su turno."""
+        return conn.execute("select count(*) from mensaje_bot where usuario_id = %s and estado in ('recibido', 'en_espera') "
+                            "and id <> %s", (c.usuario, c.mensaje["id"])).fetchone()[0]
+
+    @staticmethod
     def _avisos_omitidas(omitidas: list[str]) -> list[str]:
         """Lo que el bot no carga de un mensaje. La cosecha, los envíos y las ventas no están tampoco en el panel: se
         avisa que el mensaje quedó guardado (RB-24; el borrador las deja anotadas en «omitidas»)."""
@@ -441,8 +492,7 @@ class Worker:
             if not self._pendientes(b):
                 self._siguiente(conn, c, p, b, salida)
                 return
-        self._preguntar(conn, c, p["id"], b, salida)
-        self._guardar(conn, c, p["id"], "esperando_confirmacion", b, correcciones=correcciones)
+        self._seguir(conn, c, p["id"], b, salida, correcciones=correcciones)
 
     def _consulta(self, c: Contexto, inicio: float, recordar: dict | None = None) -> None:
         """RB-17: el modelo elige la consulta y el período; el sistema calcula con la operación del panel.
@@ -474,15 +524,22 @@ class Worker:
             salida.opciones = self._opciones(b)
         self._enviar(c, salida)
 
+    def _anterior(self, c: Contexto) -> dict:
+        """El mensaje anterior de la persona. Se busca una vez por mensaje."""
+        if c.anterior is None:
+            m = c.mensaje
+            with self._tx(c, m["id"]) as conn:
+                c.anterior = conn.cursor(row_factory=dict_row).execute(
+                    "select id, estado, borrador from mensaje_bot where usuario_id = %s and id <> %s and creado_en < %s "
+                    "order by creado_en desc limit 1", (c.usuario, m["id"], m["creado_en"])).fetchone() or {}
+        return c.anterior
+
     def _eleccion_de_consulta(self, c: Contexto) -> bool:
         """Si el mensaje anterior de la persona fue una consulta que ofreció lotes o productos y este elige uno (por
         el número o por el nombre), responde la misma consulta con ese. Devuelve False si no es una elección."""
         m = c.mensaje
-        with self._tx(c, m["id"]) as conn:
-            anterior = conn.cursor(row_factory=dict_row).execute(
-                "select id, estado, borrador from mensaje_bot where usuario_id = %s and id <> %s and creado_en < %s "
-                "order by creado_en desc limit 1", (c.usuario, m["id"], m["creado_en"])).fetchone()
-        e = ((anterior or {}).get("borrador") or {}).get("elegir")
+        anterior = self._anterior(c)
+        e = (anterior.get("borrador") or {}).get("elegir")
         if not e or anterior["estado"] != "consulta_respondida":
             return False
         if self.reloj() - datetime.fromisoformat(e["preguntado_en"]) > VENCIMIENTO:
@@ -527,11 +584,16 @@ class Worker:
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
             return
 
+        if self._mandar_pdf(c, p):
+            return
         if "deshacer" in b:
             self._responder_deshacer(c, p)
             return
         if "modificar" in b:
             self._responder_modificar(c, p)
+            return
+        if es_hecho(m["texto"]) and not b["cargas"][b["actual"]]["datos"].get("de_orden") and self._hay_ordenes(c):
+            self._dejar_en_espera(c, p, time.monotonic())        # la que espera el Sí va primero (diseño, punto B)
             return
         accion = textos.interpretar_respuesta(m["texto"])
         espera = b["espera"]
@@ -544,7 +606,7 @@ class Worker:
         if b.get("grupo") and espera in ("confirmacion", "correccion"):
             self._responder_grupo(c, p, accion)
         elif accion == "si" and espera == "dato" and (b.get("campo") in tipo.campos_si_no
-                                                      or (b.get("campo") or "").endswith(".parecido")):
+                                                      or (b.get("campo") or "").endswith((".parecido", ".nuevo"))):
             self._corregir(c, p)              # "¿Fue contratada?", "¿Es Roundup?" -> "Sí": es el dato, no confirma
         elif accion == "cancelar":
             self._cancelar(c, p)
@@ -633,6 +695,12 @@ class Worker:
             return True
         if clasificacion.intencion != "carga":
             return False
+        self._dejar_en_espera(c, p, inicio)
+        return True
+
+    def _dejar_en_espera(self, c: Contexto, p: dict, inicio: float) -> None:
+        """Otra carga mientras se espera la respuesta de una: queda en espera y se repite la pregunta (RB-22)."""
+        m, b = c.mensaje, p["borrador"]
         opciones = self._opciones(b)
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "otra_carga"},
@@ -643,7 +711,6 @@ class Worker:
             self._evento(c, m["id"], "en_espera", {"motivo": "otra_carga", "pendiente": str(p["id"])}, conn=conn)
             self._guardar(conn, c, m["id"], "en_espera")
         self._enviar(c, Salida([textos.OTRA_CARGA_EN_ESPERA, b.get("pregunta") or ""], opciones))
-        return True
 
     @staticmethod
     def _opcion_elegida(b: dict, tipo: TipoCarga, datos: dict, extraido: dict, referencia) -> dict | None:
@@ -697,6 +764,7 @@ class Worker:
         carga = b["cargas"][b["actual"]]
         tipo = TIPOS[carga["tipo"]]
         b["intentos"] = b.get("intentos", 0) + 1
+        estado = "esperando_confirmacion"
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "respuesta_usuario",
                          {"mensaje_id": str(m["id"]), "accion": "sin_cambios", "interpretacion": accion,
@@ -744,8 +812,8 @@ class Worker:
                     self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": [], "mapa": b["mapa"]},
                                  conn=conn)
                 else:
-                    self._preguntar(conn, c, p["id"], b, salida, prefijo=prefijo)
-            self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+                    estado = self._preguntar(conn, c, p["id"], b, salida, prefijo=prefijo)
+            self._guardar(conn, c, p["id"], estado, b)
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "sin_cambios"})
         self._enviar(c, salida)
 
@@ -759,8 +827,7 @@ class Worker:
         b = p["borrador"]
         with self._tx(c, p["id"]) as conn:
             salida = Salida()
-            self._preguntar(conn, c, p["id"], b, salida)
-            self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            self._seguir(conn, c, p["id"], b, salida)
             self._guardar(conn, c, c.mensaje["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": accion})
         self._enviar(c, salida)
 
@@ -771,6 +838,7 @@ class Worker:
         tipo = TIPOS[carga["tipo"]]
         hoy = fecha_local(self.reloj())
         salida = Salida()
+        respuesta = {"respuesta_a": str(p["id"]), "accion": "si"}
         with self._tx(c, p["id"]) as conn:
             # Se vuelve a mirar dentro de la transacción: si ya se ejecutó, no se carga dos veces (RB-02).
             self._tomar_turno(conn)
@@ -785,8 +853,7 @@ class Worker:
                 if revision.falta or revision.cambio:
                     # Algo dejó de valer entre la pregunta y el "Sí" (raro): se vuelve a preguntar.
                     salida.textos += [revision.cambio] if revision.cambio else []
-                    self._preguntar(conn, c, p["id"], b, salida)
-                    self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+                    self._seguir(conn, c, p["id"], b, salida)
                 else:
                     self._evento(c, p["id"], "confirmado", {"carga": b["actual"]}, conn=conn)
                     # El contexto de esta transacción lleva el id del mensaje con el borrador: la carga queda
@@ -794,9 +861,11 @@ class Worker:
                     registro = self._ejecutar_carga(conn, c, p["id"], b["actual"], carga, hoy)
                     salida.textos.append(
                         textos.CORREGIDA.format(nombre=tipo.nombre, resumen=tipo.resumen(carga["datos"]))
-                        if carga.get("reemplaza") else f"Listo, cargué {tipo.nombre}: {tipo.resumen(carga['datos'])}.")
+                        if carga.get("reemplaza")
+                        else f"Listo, cargué {tipo.nombre}: {tipo.resumen(carga['datos'])}.{_quedo_hecha(carga)}")
                     self._siguiente(conn, c, p, b, salida)
-                self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
+                    respuesta |= self._ofrecer_compra(conn, c, b, [registro] if tipo.tipo == "labor" else [], salida)
+                self._guardar(conn, c, m["id"], "ejecutado", respuesta)
         self._enviar(c, salida)
 
     def _cancelar(self, c: Contexto, p: dict) -> None:
@@ -809,18 +878,18 @@ class Worker:
             self._evento(c, p["id"], "respuesta_usuario",
                          {"mensaje_id": str(c.mensaje["id"]), "accion": "cancelar", "carga": b["actual"],
                           "cargas": canceladas}, conn=conn)
-            salida = Salida([textos.NINGUNA_CARGADA if len(canceladas) > 1 else textos.CANCELADO])
+            cancelada = getattr(TIPOS[b["cargas"][b["actual"]]["tipo"]], "cancelada", textos.CANCELADO)
+            salida = Salida([textos.NINGUNA_CARGADA if len(canceladas) > 1 else cancelada])
             self._siguiente(conn, c, p, b, salida)
             self._guardar(conn, c, c.mensaje["id"], "cancelado", {"respuesta_a": str(p["id"]), "accion": "cancelar"})
         self._enviar(c, salida)
 
     def _siguiente(self, conn, c: Contexto, p: dict, b: dict, salida: Salida) -> None:
         """Pasa a la próxima carga del mismo mensaje, o cierra el mensaje (HU-21: si se cancela una, siguen las otras)."""
-        pendientes = [i for i, carga in enumerate(b["cargas"]) if carga["estado"] == "pendiente"]
+        pendientes = self._pendientes(b)
         if pendientes:
             b["actual"] = pendientes[0]
-            self._preguntar(conn, c, p["id"], b, salida)
-            self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            self._seguir(conn, c, p["id"], b, salida)
             return
         alguna = any(carga["estado"] == "ejecutada" for carga in b["cargas"])
         piloto_2 = TIPOS_PILOTO_2 & set(b.get("omitidas") or [])      # sigue guardado para cargarlo después (RB-24)
@@ -929,9 +998,16 @@ class Worker:
                 self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
         self._enviar(c, salida)
 
-    def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> None:
+    def _seguir(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, *, prefijo: str | None = None,
+                correcciones: list | None = None) -> None:
+        """Pregunta lo que sigue y guarda el borrador."""
+        estado = self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
+        self._guardar(conn, c, mensaje_id, estado, b, correcciones=correcciones)
+
+    def _preguntar(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, prefijo: str | None = None) -> str:
         """Revisa las cargas pendientes con reglas fijas y arma la pregunta: el dato que le falta a la primera que esté
-        incompleta o, si están todas completas, la confirmación (de todas juntas si son varias, 17/12/2026)."""
+        incompleta o, si están todas completas, la confirmación (de todas juntas si son varias, 17/12/2026). Las órdenes
+        completas no se confirman: se guardan. Devuelve el estado en que queda el mensaje."""
         b.pop("mapa", None)                    # una pregunta nueva trae su lista completa y sus botones
         b.pop("opciones", None)
         hoy = fecha_local(self.reloj())
@@ -948,16 +1024,20 @@ class Worker:
                 b.update(actual=i, grupo=False, espera="dato", campo=revision.falta)
                 b.pop("elegida", None)
                 texto = b["pregunta"] = tipo.pregunta(carga["datos"], revision)
-                if len(b["cargas"]) > 1:
-                    texto = f"Carga {i + 1} de {len(b['cargas'])}. {texto}"
+                iguales = [x for x in b["cargas"] if _es_orden(x) == _es_orden(carga)]
+                if len(iguales) > 1:
+                    texto = (f"Carga {i + 1} de {len(iguales)}. {texto}" if not _es_orden(carga)
+                             else f"{carga['datos'].get('lote_nombre') or 'Orden'}: {texto}")
                 if revision.opciones:
                     b["opciones"] = [list(o) for o in revision.opciones]
                 self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
-                return
+                return "esperando_confirmacion"
             if self._separar(b, i):              # una labor en varios lotes: una carga por lote, y se revisan todas
-                self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
-                return
+                return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
             revisiones[i] = revision
+        if _es_orden(b["cargas"][pendientes[0]]):
+            self._armar_ordenes(conn, c, mensaje_id, b, pendientes, salida)
+            return "ejecutado"
         b.update(espera="confirmacion", campo=None, actual=pendientes[0], grupo=len(pendientes) > 1)
         b.pop("elegida", None)
         if b["grupo"]:
@@ -967,6 +1047,7 @@ class Worker:
             texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], revisiones[pendientes[0]])
             opciones = OPCIONES_CONFIRMACION
         self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, opciones, prefijo)
+        return "esperando_confirmacion"
 
     @staticmethod
     def _separar(b: dict, i: int) -> bool:
@@ -992,7 +1073,9 @@ class Worker:
 
     @staticmethod
     def _pendientes(b: dict) -> list[int]:
-        return [i for i, carga in enumerate(b["cargas"]) if carga["estado"] == "pendiente"]
+        """Lo que falta resolver ahora: primero las cargas; cuando no queda ninguna, las órdenes."""
+        pendientes = [i for i, carga in enumerate(b["cargas"]) if carga["estado"] == "pendiente"]
+        return [i for i in pendientes if not _es_orden(b["cargas"][i])] or pendientes
 
     @staticmethod
     def _opciones(b: dict) -> list[Opcion] | None:
@@ -1083,6 +1166,124 @@ class Worker:
                 juntas[i] = texto
         return juntas
 
+    # Órdenes para el plaguero (mejoras de diciembre, punto B) ----------------------------------------------------------
+
+    def _hay_ordenes(self, c: Contexto) -> bool:
+        with self._tx(c, c.mensaje["id"]) as conn:
+            return bool(listar_ordenes(conn, solo_pendientes=True))
+
+    def _armar_ordenes(self, conn, c: Contexto, mensaje_id: UUID, b: dict, pendientes: list[int], salida: Salida) -> None:
+        """Guarda las órdenes completas. Cada texto va en un mensaje solo, sin saludo ni preguntas, listo para reenviar; las
+        instrucciones y el botón del PDF, en otro."""
+        hoy, datos = fecha_local(self.reloj()), []
+        antes = len(salida.textos)
+        for i in pendientes:
+            carga = b["cargas"][i]
+            registro = self._ejecutar_carga(conn, c, mensaje_id, i, carga, hoy)
+            salida.textos.append(texto_whatsapp(obtener_orden(conn, registro)))
+            datos.append(carga["datos"])
+        varias = len(datos) > 1
+        notas = [textos.ORDENES_LISTAS if varias else textos.ORDEN_LISTA]
+        notas += [textos.ORDEN_REEMPLAZA.format(orden=d["reemplaza_a"]) for d in datos if d["reemplaza_a"]]
+        notas += [textos.ORDEN_TANQUE.format(equipo=d["equipo"]) for d in datos if d["tanque_guardado"]]
+        salida.textos.append("\n\n".join(notas))
+        salida.saludo_en = 0 if antes else len(salida.textos) - 1
+        numeros = [str(d["numero"]) for d in datos]
+        cuales = f"las órdenes {', '.join(numeros[:-1])} y {numeros[-1]}" if varias else f"la orden {numeros[0]}"
+        salida.opciones = [Opcion(f"{CON_TEXTO}Mandame el PDF de {cuales}", "Mandamelas en PDF" if varias else "Mandamela en PDF")]
+
+    def _hecho(self, c: Contexto) -> None:
+        """«Hecho»: la labor de la orden pendiente, para confirmar. No carga nada sin el Sí (D1)."""
+        m = c.mensaje
+        self._evento(c, m["id"], "borrador", {"intencion": "orden_hecha"})
+        if not self._hay_ordenes(c):
+            self._cerrar(c, "rechazado", Salida([textos.SIN_ORDENES]), error="no hay órdenes pendientes")
+            return
+        datos = TIPOS["labor"].de_una_orden(m["texto"], {}, fecha_local(m["enviado_en"]))
+        self._abrir(c, [{"tipo": "labor", "datos": datos, "estado": "pendiente"}])
+
+    def _mandar_pdf(self, c: Contexto, p: dict | None = None) -> bool:
+        """«Mandamela en PDF»: el archivo solo, para reenviar. `p`: la carga que espera respuesta, que sigue igual. Devuelve
+        False si el mensaje no pide eso."""
+        m = c.mensaje
+        lugar = pide_pdf(m["texto"])
+        if lugar is None:
+            return False
+        numeros = numeros_de_orden(m["texto"])
+        with self._tx(c, m["id"]) as conn:
+            todas = listar_ordenes(conn)
+            if lugar:                            # «…de Las 80»: la última de ese lote, primero las pendientes
+                elegidas = [o for o in todas if lugar <= set(textos.normalizar(f"{o.lote} {o.campo}").split())][:1]
+                if not elegidas:
+                    return False
+            elif numeros:
+                elegidas = [o for o in reversed(todas) if o.numero in numeros]
+            else:
+                elegidas = self._ultimas_ordenes(conn, c, todas)
+            pendientes = [o for o in todas if o.estado == "pendiente"]
+            elegidas = elegidas or (pendientes if len(pendientes) == 1 and not numeros else [])
+            salida = Salida(archivos=[(nombre_archivo(o), generar_pdf(o)) for o in elegidas])
+            if not elegidas:
+                salida.textos.append(textos.NO_ENCONTRE_ORDEN.format(n=numeros[0]) if numeros
+                                     else textos.QUE_PDF if pendientes else textos.SIN_ORDENES)
+            self._guardar(conn, c, m["id"], "consulta_respondida", {"pdf": [o.nombre for o in elegidas]})
+        if p is not None and "cargas" in p["borrador"]:
+            salida.textos.append(f"{textos.SIGO_ESPERANDO} {p['borrador'].get('pregunta') or ''}".strip())
+            salida.opciones = self._opciones(p["borrador"])
+        self._enviar(c, salida)
+        return True
+
+    @staticmethod
+    def _ultimas_ordenes(conn, c: Contexto, todas: list[OrdenCargada]) -> list[OrdenCargada]:
+        """Las que el bot le armó a la persona en su último mensaje con órdenes, si fue en el último día."""
+        ids = {f[0] for f in conn.execute(
+            "select e.detalle ->> 'registro_id' from evento_bot e where e.paso = 'ejecutado' and e.detalle ->> 'tipo' = 'orden' "
+            "and e.mensaje_id = (select x.mensaje_id from evento_bot x join mensaje_bot m on m.id = x.mensaje_id "
+            "  where m.usuario_id = %s and x.paso = 'ejecutado' and x.detalle ->> 'tipo' = 'orden' "
+            "  and x.creado_en > now() - interval '1 day' order by x.creado_en desc limit 1)", (c.usuario,)).fetchall()}
+        return [o for o in reversed(todas) if str(o.id) in ids]
+
+    # Aviso de compra (D6) ------------------------------------------------------------------------------------------
+
+    def _ofrecer_compra(self, conn, c: Contexto, b: dict, labores: list[UUID], salida: Salida) -> dict:
+        """Si un producto pasó a negativo con esas labores, pregunta si se carga la compra. Lo que se anota en el mensaje
+        del Sí. No se pregunta si queda algo por responder ni si hay mensajes en cola."""
+        if not labores or salida.opciones or self._pendientes(b) or self._en_cola(conn, c):
+            return {}
+        negativos = pasaron_a_negativo(conn, labores)
+        if not negativos:
+            return {}
+
+        def cuanto(n) -> str:
+            return f"{fmt_numero(n.stock)} {UNIDAD_TEXTO.get(n.unidad, n.unidad)}".replace("-", "−")
+        texto = (textos.QUEDO_NEGATIVO.format(producto=negativos[0].nombre, stock=cuanto(negativos[0])) if len(negativos) == 1
+                 else textos.QUEDARON_NEGATIVOS.format(lista="\n".join(f"- {n.nombre}: {cuanto(n)}" for n in negativos)))
+        productos = ", ".join(n.nombre for n in negativos)
+        salida.textos.append(texto)
+        salida.opciones = [Opcion(CON_TEXTO + textos.citar(textos.SI_CARGAR_COMPRA.format(productos=productos), 200), "Sí, cargar"),
+                           Opcion(CON_TEXTO + textos.DESPUES_COMPRA, "Después")]
+        self._evento(c, c.mensaje["id"], "pregunta", {"texto": texto, "opciones": ["si", "despues"]}, conn=conn)
+        return {"comprar": {"productos": [{"id": str(n.producto_id), "nombre": n.nombre, "unidad": n.unidad} for n in negativos],
+                            "preguntado_en": self.reloj().isoformat()}}
+
+    def _respuesta_a_la_compra(self, c: Contexto) -> bool:
+        """La respuesta al aviso de compra, si fue en el mensaje anterior: el Sí abre la compra de siempre con el producto
+        puesto. Devuelve False si no la contesta: el mensaje sigue su camino."""
+        m = c.mensaje
+        oferta = (self._anterior(c).get("borrador") or {}).get("comprar")
+        if oferta and self.reloj() - datetime.fromisoformat(oferta["preguntado_en"]) > VENCIMIENTO:
+            oferta = None
+        respuesta = textos.respuesta_a_la_compra(m["texto"])
+        if (oferta and respuesta == "despues") or textos.normalizar(m["texto"]) == textos.normalizar(textos.DESPUES_COMPRA):
+            self._cerrar(c, "consulta_respondida", Salida([textos.COMPRA_DESPUES]))
+            return True
+        if not oferta or respuesta != "si":
+            return False
+        self._evento(c, m["id"], "borrador", {"intencion": "comprar", "productos": oferta["productos"]})
+        datos = TIPOS["compra"].de_productos(oferta["productos"], fecha_local(m["enviado_en"]))
+        self._abrir(c, [{"tipo": "compra", "datos": datos, "estado": "pendiente"}])
+        return True
+
     # Varias cargas juntas (decisión del 17/12/2026) -----------------------------------------------------------------
 
     def _responder_grupo(self, c: Contexto, p: dict, accion: str | None) -> None:
@@ -1170,8 +1371,7 @@ class Worker:
                          {"mensaje_id": str(m["id"]), "accion": "quitar", "cargas": indices}, inicio, conn=conn)
             salida = Salida([textos.QUITADA.format(k=", ".join(str(i + 1) for i in indices))])
             if self._pendientes(b):
-                self._preguntar(conn, c, p["id"], b, salida)
-                self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+                self._seguir(conn, c, p["id"], b, salida)
             else:
                 salida.textos[-1] = textos.NINGUNA_CARGADA
                 self._siguiente(conn, c, p, b, salida)
@@ -1225,6 +1425,7 @@ class Worker:
         m, b = c.mensaje, p["borrador"]
         hoy = fecha_local(self.reloj())
         salida = Salida()
+        respuesta = {"respuesta_a": str(p["id"]), "accion": "si"}
         with self._tx(c, p["id"]) as conn:
             self._tomar_turno(conn)
             estado = conn.execute("select estado from mensaje_bot where id = %s", (p["id"],)).fetchone()[0]
@@ -1239,18 +1440,19 @@ class Worker:
                 revisiones = [self._revisar(conn, b, i, hoy) for i in pendientes]
                 if any(r.falta or r.cambio for r in revisiones):
                     salida.textos += [r.cambio for r in revisiones if r.cambio]
-                    self._preguntar(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
-                    self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+                    self._seguir(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
                 else:
-                    lineas = []
+                    lineas, labores = [], []
                     for i in pendientes:
                         carga = b["cargas"][i]
                         self._evento(c, p["id"], "confirmado", {"carga": i}, conn=conn)
-                        self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
-                        lineas.append(f"- {_resumen(carga)}.")
+                        registro = self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
+                        labores += [registro] if carga["tipo"] == "labor" else []
+                        lineas.append(f"- {_resumen(carga)}.{_quedo_hecha(carga)}")
                     salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))] + lineas))
                     self._siguiente(conn, c, p, b, salida)
-                self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "si"})
+                    respuesta |= self._ofrecer_compra(conn, c, b, labores, salida)
+                self._guardar(conn, c, m["id"], "ejecutado", respuesta)
         self._enviar(c, salida)
 
     # Corregir o anular una carga ya hecha (decisión del 17/12/2026, amplía RB-10) -------------------------------------
@@ -1341,6 +1543,9 @@ class Worker:
         extraido, uso = self.modelo.extraer(d["tipo"], texto, d["datos"], contexto=self._contexto(c))
         c.uso = c.uso.sumar(uso)
         nuevos, cambios = tipo.corregir(d["datos"], extraido, referencia, texto=texto)
+        if _es_orden(d) and not cambios:         # sin el Sí de por medio, no se rehace por las dudas
+            self._cerrar(c, "rechazado", Salida([textos.ORDEN_QUE_CAMBIA]), error="no se entendió qué corregir")
+            return
         carga = {"tipo": d["tipo"], "datos": nuevos, "estado": "pendiente",
                  "reemplaza": {"tipo": d["tipo"], "registro_id": d["registro_id"], "resumen": tipo.resumen(d["datos"])}}
         borrador = {"referencia": referencia.isoformat(), "cargas": [carga], "actual": 0, "omitidas": []}
@@ -1351,9 +1556,8 @@ class Worker:
                          {"mensaje_id": str(m["id"]), "accion": "correccion", "reemplaza": d["registro_id"],
                           "extraido": extraido, "cambios": cambios}, inicio, conn=conn)
             salida = Salida()
-            self._preguntar(conn, c, m["id"], borrador, salida,
-                            prefijo=None if cambios else textos.NO_ENTENDI_DATO.format(dicho=textos.citar(texto)))
-            self._guardar(conn, c, m["id"], "esperando_confirmacion", borrador, correcciones=correcciones or None)
+            self._seguir(conn, c, m["id"], borrador, salida, correcciones=correcciones or None,
+                         prefijo=None if cambios else textos.NO_ENTENDI_DATO.format(dicho=textos.citar(texto)))
         self._enviar(c, salida)
 
     def _responder(self, c: Contexto, p: dict, b: dict, accion: str, salida: Salida) -> None:
@@ -1644,7 +1848,7 @@ class Worker:
     def _enviar(self, c: Contexto, salida: Salida) -> None:
         self._esperar_aviso(c)
         if c.saludo and salida.textos:
-            salida.textos[0] = textos.saludar(c.saludo, salida.textos[0])
+            salida.textos[salida.saludo_en] = textos.saludar(c.saludo, salida.textos[salida.saludo_en])
             c.saludo = None
         self._enviar_a(c.mensaje["telefono"], salida, c.mensaje["id"], c, c.mensaje)
 
@@ -1668,11 +1872,20 @@ class Worker:
         """Manda la respuesta después de guardar. Si el canal falla, el error queda en la línea de tiempo del
         mensaje `m` (también el de un número desconocido o un aviso de pausa); lo guardado no se deshace. Lo que se
         responde queda en la línea de tiempo (paso 'respuesta'): también es la charla que ve el modelo."""
-        if c is not None and salida.textos:
+        if c is not None and (salida.textos or salida.archivos):
             try:
-                self._evento(c, mensaje_id, "respuesta", {"textos": salida.textos})
+                self._evento(c, mensaje_id, "respuesta",
+                             {"textos": [f"[{nombre}]" for nombre, _ in salida.archivos] + salida.textos})
             except Exception:  # noqa: BLE001 - no anotar la respuesta no impide mandarla
                 log.exception("no se pudo anotar la respuesta del mensaje %s", mensaje_id)
+        for nombre, contenido in salida.archivos:
+            try:
+                self.canal.enviar_documento(telefono, nombre, contenido, "application/pdf")
+            except Exception as e:  # noqa: BLE001 - puede fallar solo el archivo: se avisa y sigue lo demás
+                log.exception("no se pudo enviar un archivo a %s", enmascarar(telefono))
+                errores.registrar_en_mensaje(self.pool, m, "whatsapp", e)
+                salida.textos.insert(0, textos.PDF_NO_SALIO)
+                break
         for i, texto in enumerate(salida.textos):
             try:
                 if i == len(salida.textos) - 1 and salida.opciones:

@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 import psycopg
 
@@ -56,6 +56,16 @@ def texto(valor, campo: str, nombre: str) -> str:
     if limpio is None:
         raise ErrorValidacion(f"Falta {nombre}.", campo)
     return limpio
+
+
+def numero_legible(valor, decimales: int = 2) -> str:
+    """Como se lee acá: punto de miles y coma decimal, sin ceros de más (5.000 · 12,5 · 0,75)."""
+    n = Decimal(valor).quantize(Decimal(1).scaleb(-decimales), ROUND_HALF_UP)
+    entero, _, dec = f"{n:f}".partition(".")
+    signo, entero = ("-", entero[1:]) if entero.startswith("-") else ("", entero)
+    entero = f"{int(entero):,}".replace(",", ".")
+    dec = dec.rstrip("0")
+    return signo + entero + ("," + dec if dec else "")
 
 
 def _decimal_legible(m: re.Match) -> str:

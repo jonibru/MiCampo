@@ -9,7 +9,7 @@ import { surcoDe } from "../../ui/surco";
 import { Aviso, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
-import { esAmbiguo, formatearSinCeros, multiplicarTextos, normalizarNumero } from "../../util/numeros";
+import { formatearSinCeros, leerNumero, multiplicarTextos, normalizarNumero } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
 
 // Formulario de una labor en una sola pantalla (RF-08 a RF-10, RF-27, RF-44): lote,
@@ -38,13 +38,6 @@ const EQUIPOS: { valor: Pulverizacion; texto: string }[] = [
 
 /** Distancias entre surcos más comunes, en cm (pedido del 17/12/2026). Cualquier otra se escribe. */
 const DISTANCIAS = ["17.5", "38", "52", "70"];
-
-/** Un número escrito o el texto del error para mostrar. */
-function numero(texto: string, error: string): { ok: string } | { error: string } {
-  if (esAmbiguo(texto)) return { error: `¿${texto.trim()} son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.` };
-  const n = normalizarNumero(texto);
-  return n === null ? { error } : { ok: n };
-}
 
 interface Props {
   alGuardar: (labor: Labor) => void;
@@ -125,13 +118,13 @@ export function FormLabor({ alGuardar }: Props) {
     if (!loteId) e.lote_id = "Elegí el lote.";
     if (!grupo) e.tipo = "Elegí qué labor fue.";
     let haN = "";
-    const h = numero(ha, "Escribí las ha, por ejemplo 120 o 12,5.");
+    const h = leerNumero(ha, "Escribí las ha, por ejemplo 120 o 12,5.");
     if ("error" in h) e.ha = h.error;
     else haN = h.ok;
     if (esSiembra && !cultivoId) e.cultivo_id = "Elegí el cultivo que se sembró.";
     let surcos: string | null = null;
     if (esSiembra && distancia === "otra" && distanciaEscrita.trim()) {
-      const s = numero(distanciaEscrita, "Escribí los cm, por ejemplo 42 o 52,5.");
+      const s = leerNumero(distanciaEscrita, "Escribí los cm, por ejemplo 42 o 52,5.");
       if ("error" in s) e.distancia_surcos_cm = s.error;
       else surcos = s.ok;
     } else if (esSiembra && distancia !== "otra") surcos = distancia || null;
@@ -140,7 +133,7 @@ export function FormLabor({ alGuardar }: Props) {
     let costoReal: CostoRealCarga | null = null;
     const quiereCosto = importe.trim() !== "" && (sinContratar || contratado);
     if (quiereCosto) {
-      const i = numero(importe, "Escribí el importe, por ejemplo 12 o 12,5.");
+      const i = leerNumero(importe, "Escribí el importe, por ejemplo 12 o 12,5.");
       if ("error" in i) e["costo_real.importe"] = i.error;
       // En pesos, la base usa el tipo de cambio actual: no se pide (RN-01, RN-16).
       else costoReal = { importe: i.ok, por, moneda };
@@ -148,7 +141,7 @@ export function FormLabor({ alGuardar }: Props) {
 
     const lista: InsumoCarga[] = [];
     insumos.forEach((i, n) => {
-      const x = numero(i.valor, `Escribí ${i.modo === "dosis" ? "la dosis" : "la cantidad"}, por ejemplo 2,5.`);
+      const x = leerNumero(i.valor, `Escribí ${i.modo === "dosis" ? "la dosis" : "la cantidad"}, por ejemplo 2,5.`);
       if ("error" in x) {
         e[`insumos.${n}.valor`] = x.error;
         return;

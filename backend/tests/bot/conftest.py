@@ -17,6 +17,8 @@ class Enviado:
     telefono: str
     texto: str
     opciones: list[str] | None = None
+    botones: list[Opcion] = field(default_factory=list)
+    documento: tuple[str, bytes, str] | None = None    # nombre, contenido y tipo
 
 
 class CanalFalso:
@@ -30,7 +32,10 @@ class CanalFalso:
         self.enviados.append(Enviado(telefono, texto))
 
     def enviar_opciones(self, telefono, texto, opciones: list[Opcion]):
-        self.enviados.append(Enviado(telefono, texto, [o.titulo for o in opciones]))
+        self.enviados.append(Enviado(telefono, texto, [o.titulo for o in opciones], list(opciones)))
+
+    def enviar_documento(self, telefono, nombre, contenido, tipo_mime):
+        self.enviados.append(Enviado(telefono, "", documento=(nombre, contenido, tipo_mime)))
 
     def mostrar_escribiendo(self, id_canal):
         self.escribiendo.append(id_canal)

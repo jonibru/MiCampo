@@ -62,22 +62,30 @@ interface PropsBuscador {
    * misma transacción, sin precio. Sin esto (en una labor), se crea enseguida con `POST /api/productos`.
    */
   alArmarNuevo?: (datos: NonNullable<ItemDatosCompra["nuevo"]>) => void;
+  /** Avisa cuando se abre y se cierra el alta de un producto, que trae sus propios botones. */
+  alCrearNuevo?: (abierta: boolean) => void;
+  /** Por qué no se puede elegir uno que `admite` esconde. Sin esto se dice que no hay ninguno con ese nombre. */
+  porQueNo?: (p: ResultadoProducto) => string;
 }
 
-export function BuscadorProducto({ admite, alElegir, alArmarNuevo }: PropsBuscador) {
+export function BuscadorProducto({ admite, alElegir, alArmarNuevo, alCrearNuevo, porQueNo }: PropsBuscador) {
   const [texto, setTexto] = useState("");
   const buscado = useRetrasado(texto);
   const consulta = useBuscarProductos(buscado);
   const [nuevo, setNuevo] = useState(false);
-  const resultados = (consulta.data?.resultados ?? []).filter(admite);
+  const verNuevo = (abierta: boolean) => { setNuevo(abierta); alCrearNuevo?.(abierta); };
+  const encontrados = consulta.data?.resultados ?? [];
+  const resultados = encontrados.filter(admite);
   // Al tocar el campo, antes de escribir, se despliegan los que ya se usaron alguna vez.
   const [abierto, setAbierto] = useState(false);
   const usados = useProductosUsados().filter(admite);
   // Los usados en labores ayudan a cargar una labor; en una compra se busca por nombre.
   const muestraUsados = !alArmarNuevo && abierto && texto.trim().length < 2 && usados.length > 0;
   const esperando = texto.trim() !== buscado.trim() || consulta.isFetching;
+  // Sin señal no se sabe si está: no se dice que no existe ni se ofrece darlo de alta.
+  const fallo = !esperando && consulta.isError && !consulta.data;
 
-  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alArmar={alArmarNuevo} alCancelar={() => setNuevo(false)} />;
+  if (nuevo) return <ProductoNuevo nombreInicial={texto.trim()} alCrear={alElegir} alArmar={alArmarNuevo} alCancelar={() => verNuevo(false)} />;
 
   return (
     <div className="buscador" onKeyDown={sinEnviar}>
@@ -129,9 +137,17 @@ export function BuscadorProducto({ admite, alElegir, alArmarNuevo }: PropsBuscad
               ))}
             </ul>
           )}
-          {!esperando && resultados.length === 0 && <p className="suave">No hay ningún producto con ese nombre.</p>}
-          {!esperando && (
-            <button type="button" className="boton boton--chico boton--texto" onClick={() => setNuevo(true)}>
+          {fallo && (
+            <Aviso tipo="error">
+              No se pudo buscar. Fijate si tenés señal.
+              <button type="button" className="boton boton--chico" onClick={() => void consulta.refetch()}>Reintentar</button>
+            </Aviso>
+          )}
+          {!esperando && !fallo && resultados.length === 0 && (
+            <p className="suave">{porQueNo && encontrados.length > 0 ? porQueNo(encontrados[0]) : "No hay ningún producto con ese nombre."}</p>
+          )}
+          {!esperando && !fallo && (
+            <button type="button" className="boton boton--chico boton--texto" onClick={() => verNuevo(true)}>
               No está: agregar «{texto.trim()}»
             </button>
           )}

@@ -13,6 +13,7 @@ from micampo.bot.adelanto import adivinar
     ("Cayeron 15 mm en la casa", "lluvia"),
     ("Compré 5000 litros de gasoil", "combustible"),                         # el gasoil no es una compra de insumos
     ("Armamos una silobolsa de maíz en el lote 2, 180 toneladas", "silobolsa"),
+    ("Armame la orden de pulverización para Las 80 con el mosquito", "orden"),  # nombra una labor, pero es la orden
     ("¿Cuánto llovió este mes?", "consulta"),
     ("cuánto glifosato queda", "consulta"),
     ("Qué labores se hicieron en el lote 3", "consulta"),
@@ -29,6 +30,9 @@ def test_adivina_el_tipo_por_las_palabras(texto, tipo):
     "Ayuda",
     "Me equivoqué, la fumigación fue con dron",         # corregir algo ya cargado es otra llamada
     "Cargaste dos veces la siembra, borrá la otra",
+    "La orden de Las 80 ya está hecha, fueron 75 ha",
+    "Hecho",
+    "Mandame el PDF de la orden 3",
     "Cosechamos soja en el lote 3",                     # la cosecha todavía no se carga (RB-24)
     "",
 ])
