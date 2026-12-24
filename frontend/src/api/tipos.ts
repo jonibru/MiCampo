@@ -329,6 +329,19 @@ export interface Orden {
   creado_por: Persona;
   creado_en: string;
   puede_anular: boolean;
+  /** Solo al abrir una orden, no en la lista. Null si no corresponde: no se ven los márgenes, ya se hizo o el lote no tiene cultivo. */
+  para_pagar?: ParaPagar | null;
+}
+
+/** Cuántos kilos por ha hay que sacar para pagar la labor de una orden (docs/api-panel.md, "¿Cuánto me deja?"). */
+export interface ParaPagar {
+  /** US$ por ha: los productos y el servicio. Null si falta algún precio. */
+  costo_ha: string | null;
+  kg_ha: string | null;
+  /** "Soja". */
+  grano: string;
+  /** Lo que falta cargar para hacer la cuenta: "el precio de Glifosato". */
+  falta: string[];
 }
 
 export interface ListaOrdenes {
@@ -347,6 +360,58 @@ export interface DatosOrden {
 /** La orden recién marcada como hecha, con los avisos de la labor que se cargó (stock en negativo, costo incompleto). */
 export interface OrdenHecha extends Orden {
   avisos: string[];
+}
+
+// ¿Cuánto me deja? (docs/api-panel.md). Es un margen: la ve quien ve todo y la guarda solo el dueño (RB-18).
+
+export type TipoCampo = "propio" | "alquilado_kg" | "alquilado_pct";
+
+/** Lo que puso la persona. Rindes en kg por ha, lo demás en US$ por ha; `alquiler` en kilos por ha o %, según el campo. */
+export interface ProyeccionGuardada {
+  malo: string;
+  normal: string;
+  bueno: string;
+  /** Uno de los dos: lo que falta, que se suma a lo ya gastado, o todo a mano. */
+  falta_gastar: string | null;
+  gastos_a_mano: string | null;
+  cosecha: string;
+  campo: TipoCampo;
+  alquiler: string | null;
+}
+
+export interface Calculadora {
+  lote: { id: string; nombre: string; campo: string };
+  /** "Soja 2026/27". */
+  ciclo: { id: string; nombre: string };
+  cultivo: { id: string; nombre: string };
+  ha: string;
+  /** Por ha, de las labores cargadas. */
+  gastado_ha: string;
+  /** Labores con el costo incompleto: el gasto puede ser mayor. */
+  incompletas: number;
+  /** US$ por tonelada. Son del grano: valen para todos sus lotes. */
+  precio: string | null;
+  flete: string | null;
+  guardada: ProyeccionGuardada | null;
+  /** Lo que se cargó por ha desde que se guardó: puede estar contado también en lo que faltaba gastar. */
+  cargado_despues: string | null;
+  resultado: {
+    /** Malo, normal y bueno, en ese orden. */
+    escenarios: { nombre: "malo" | "normal" | "bueno"; rinde: string; por_ha: string; lote: string }[];
+    para_no_perder: string | null;
+  } | null;
+}
+
+export interface ListaCalculadoras {
+  /** Los que tienen cultivo, juntos por grano. */
+  lotes: Calculadora[];
+  sin_cultivo: { id: string; nombre: string; campo: string }[];
+}
+
+export interface DatosCalculadora extends ProyeccionGuardada {
+  ciclo_id: string;
+  precio: string;
+  flete: string;
 }
 
 /** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */

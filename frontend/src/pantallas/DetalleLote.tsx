@@ -1,17 +1,17 @@
 import { falloSinDatos } from "../api/consultas";
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ErrorApi } from "../api/cliente";
 import { useGastoLote } from "../api/gastos";
 import { useHistorialLote } from "../api/lotes";
 import type { CargaDeLote } from "../api/tipos";
-import { puedeVerCostos, useYo } from "../sesion";
+import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { surcoDe } from "../ui/surco";
-import { useVolver } from "../ui/volver";
+import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia, ItemSilobolsa, silobolsaAnulada } from "./Historial";
@@ -26,6 +26,7 @@ export function DetalleLote() {
   const consulta = useHistorialLote(id);
   const consultas = useQueryClient();
   const yo = useYo();
+  const origen = useOrigen();
   const [anulada, setAnulada] = useState<string | null>(null);
   const hoyAr = hoy();
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
@@ -69,6 +70,9 @@ export function DetalleLote() {
 
       {verCostos && (
         <GastoDelLote id={lote.id} />
+      )}
+      {!!yo.data && puedeVerTodo(yo.data) && lote.ciclo?.cultivo && (
+        <Link className="boton boton--ancho" style={{ marginBottom: "var(--espacio)" }} to={`/cuanto-me-deja/${encodeURIComponent(lote.id)}`} state={origen()}>¿Cuánto me deja?</Link>
       )}
       </div>
 

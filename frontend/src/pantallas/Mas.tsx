@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { puedeVerCostos, useSesion, useYo } from "../sesion";
+import type { Yo } from "../api/tipos";
+import { puedeVerCostos, puedeVerTodo, useSesion, useYo } from "../sesion";
 import { Encabezado } from "../ui/comunes";
 import { Icono, type NombreIcono } from "../ui/iconos";
 
@@ -7,14 +8,15 @@ import { Icono, type NombreIcono } from "../ui/iconos";
  * Más (RF-43, decisión del 15/12/2026): el stock, la configuración del establecimiento y la cuenta. Lo de todos los
  * días (Inicio, Lotes, Historial) tiene su pestaña; acá queda lo que se consulta o se cambia de vez en cuando.
  */
-const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono; soloConCostos?: boolean }[] = [
+const OPCIONES: { a: string; titulo: string; detalle: string; icono: NombreIcono; para?: (yo: Yo) => boolean }[] = [
   { a: "/productos", titulo: "Productos y stock", detalle: "Cuánto queda y precio de referencia", icono: "producto" },
   { a: "/compras", titulo: "Compras", detalle: "Insumos y gasoil que compraste", icono: "compra" },
   { a: "/gasoil", titulo: "Gasoil", detalle: "Cuánto tenés y el historial", icono: "gasoil" },
   { a: "/silobolsas", titulo: "Silobolsas", detalle: "Qué grano hay en cada una y dónde está", icono: "silobolsa" },
   { a: "/ordenes", titulo: "Órdenes", detalle: "Las del plaguero: pendientes y hechas", icono: "pulverizacion" },
   { a: "/valores", titulo: "Valores de referencia", detalle: "Precios por ha, tanque y caldo", icono: "precio" },
-  { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "dolar", soloConCostos: true },
+  { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "dolar", para: puedeVerCostos },
+  { a: "/cuanto-me-deja", titulo: "¿Cuánto me deja?", detalle: "El margen de cada lote, según el rinde", icono: "calculadora", para: puedeVerTodo },
   { a: "/campos", titulo: "Campos y lotes", detalle: "Agregar o editar", icono: "campo" },
   { a: "/puntos-lluvia", titulo: "Zonas de lluvia", detalle: "Los lugares donde medís", icono: "lluvia" },
 ];
@@ -26,8 +28,8 @@ export function Mas() {
     <>
       <Encabezado titulo="Más" />
       <ul className="menu menu--tablero">
-        {/* Los gastos son costos: solo los ve quien tiene los costos habilitados (RB-18). */}
-        {OPCIONES.filter((o) => !o.soloConCostos || (!!yo.data && puedeVerCostos(yo.data))).map((o) => (
+        {/* Los costos y los márgenes, solo para quien los tiene habilitados (RB-18). */}
+        {OPCIONES.filter((o) => !o.para || (!!yo.data && o.para(yo.data))).map((o) => (
           <li key={o.a}>
             <Link className="menu__opcion" to={o.a}>
               <span className="menu__circulo menu__circulo--claro"><Icono nombre={o.icono} tamano={24} /></span>

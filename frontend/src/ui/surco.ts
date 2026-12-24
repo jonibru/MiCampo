@@ -8,7 +8,10 @@ const SURCOS = ["soja", "maiz", "trigo", "sorgo", "algodon", "girasol"] as const
 export type Surco = (typeof SURCOS)[number] | "preparacion";
 
 export function surcoDe(lote: Lote): Surco {
-  if (lote.ciclo?.estado !== "abierto") return "preparacion";
-  const nombre = (lote.ciclo.cultivo?.nombre ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+  return lote.ciclo?.estado === "abierto" ? surcoDelCultivo(lote.ciclo.cultivo?.nombre ?? "") : "preparacion";
+}
+
+export function surcoDelCultivo(cultivo: string): Surco {
+  const nombre = cultivo.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
   return SURCOS.find((c) => c === nombre) ?? "soja";
 }

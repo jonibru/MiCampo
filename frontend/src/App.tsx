@@ -31,6 +31,8 @@ import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
 import { DetalleSilobolsa } from "./pantallas/DetalleSilobolsa";
 import { Silobolsas } from "./pantallas/Silobolsas";
 import { Lotes } from "./pantallas/Lotes";
+import { CalculadoraLote } from "./pantallas/margen/CalculadoraLote";
+import { Calculadoras } from "./pantallas/margen/Calculadoras";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
@@ -47,7 +49,7 @@ const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: str
   { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
   { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
   { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias"] },
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas", "/ordenes"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas", "/ordenes", "/cuanto-me-deja"] },
 ];
 
 /** Lo que abre "Cargar". */
@@ -61,7 +63,7 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
 ];
 
 /** Pantallas donde "Cargar" no va: la configuración y lo que se consulta desde Más. */
-const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas", "/ordenes"];
+const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas", "/ordenes", "/cuanto-me-deja"];
 
 /** Pantallas con botones contra el borde derecho ("Anular", las flechas del mes): ahí "Cargar" es siempre un "+". */
 const CARGAR_CHICO = ["/historial", "/lluvias"];
@@ -142,6 +144,8 @@ function ConSesion() {
         <Route path="/silobolsas" element={<Silobolsas />} />
         <Route path="/silobolsas/nueva" element={<CargarSilobolsa />} />
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
+        <Route path="/cuanto-me-deja" element={<Calculadoras />} />
+        <Route path="/cuanto-me-deja/:id" element={<CalculadoraLote />} />
         <Route path="/ordenes" element={<Ordenes />} />
         <Route path="/ordenes/nueva" element={<CargarOrden />} />
         <Route path="/ordenes/:id" element={<DetalleOrden />} />
