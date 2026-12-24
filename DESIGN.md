@@ -238,9 +238,9 @@ Tarjeta verde monte con el paisaje a la derecha: arriba, en amarillo, el enlace 
 ### Navigation
 
 - **Celular:** barra de abajo con Inicio, Lotes, Cargar, Historial y Más. "Cargar" va en el medio, en amarillo; la sección activa, en verde claro.
-- **Compu:** barra de arriba con Inicio, Lotes, Historial, Lluvias, Cobertura, Análisis y Más, y "Cargar" a la derecha. La sección activa va en amarillo. Entre 900 y 1060 px se sacan los íconos, no los nombres.
+- **Compu:** barra de arriba con Inicio, Lotes, Historial, Lluvias, Calculadora (solo quien ve los márgenes) y Más, y "Cargar" a la derecha. La sección activa va en amarillo. Entre 900 y 1060 px se sacan los íconos, no los nombres.
 
-En el celular, Lluvias, Cobertura, Análisis y Gastos están en Más.
+Cobertura, Comparar lotes y Gastos están en Más; en el celular, también Lluvias y la calculadora. El logo va centrado en el celular y a la izquierda en la compu.
 
 ### Buttons
 
@@ -256,7 +256,7 @@ Tarjeta blanca, arriba de todo: un renglón por orden, con el dibujo del mosquit
 
 ### Color del cultivo
 
-Un punto (`.punto`) al lado del nombre, o su parte de la barra (`.reparto`) en Estado productivo.
+Una marca fina y vertical (`.punto`) al lado del nombre, en texto oscuro y sin fondo. En la ficha de un lote el nombre del cultivo va en 13 px: es la única letra de menos de 14 px, para que "En preparación" entre en un renglón. El mismo color va en su parte de la barra (`.reparto`) en Estado productivo.
 
 ### Tres rindes
 
@@ -268,7 +268,7 @@ De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, 
 
 ### Tanque de gasoil
 
-En Gasoil, una barra con forma de tanque (`TanqueGasoil`). Se llena hasta donde quedan litros a favor, comparado con lo que había en la última compra. Los litros van siempre escritos. El camión queda como dibujo en Inicio.
+En Gasoil, una barra con forma de tanque (`TanqueGasoil`). Se llena hasta donde quedan litros a favor, comparado con lo que había en la última compra. Abajo lleva la escala en litros, de a un cuarto. Los litros van siempre escritos. El camión queda como dibujo en Inicio.
 
 ### Dibujos
 

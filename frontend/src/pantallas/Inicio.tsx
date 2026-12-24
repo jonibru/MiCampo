@@ -95,9 +95,12 @@ export function Inicio() {
               <LluviaRegistrada t={t} />
             </div>
           </div>
-          <div className="tarjetas">
-            {planificar.map((p) => <Tarjeta key={p.a} a={p.a} rotulo={p.rotulo} valor={p.titulo} nota={p.detalle} />)}
-          </div>
+          <section className="inicio__calculadora ancho" aria-label="Calculadora">
+            <h2>Calculadora</h2>
+            <div className="tarjetas">
+              {planificar.map((p) => <Tarjeta key={p.a} a={p.a} rotulo={p.rotulo} valor={p.titulo} nota={p.detalle} />)}
+            </div>
+          </section>
         </>
       ) : (
         <>
@@ -110,8 +113,8 @@ export function Inicio() {
           </div>
           <GasoilYSilobolsas t={t} />
           <UltimosTrabajos t={t} />
-          <section className="hoja" aria-label="Planificación">
-            <h2 className="hoja__titulo">Planificación</h2>
+          <section className="hoja" aria-label="Calculadora">
+            <h2 className="hoja__titulo">Calculadora</h2>
             <ul className="filas">{planificar.map((p) => <Fila key={p.a} a={p.a} titulo={p.titulo} detalle={p.detalle} />)}</ul>
           </section>
         </>

@@ -131,17 +131,25 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
     expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
   });
 
-  it("por costo, arriba el que más lleva gastado en la campaña, con el total a la vista", async () => {
+  it("por costo por ha, arriba el que más lleva gastado por ha, con el total debajo", async () => {
     sojaEnElLote2();
     const { usuario } = abrir("dueno", "/lotes");
-    await usuario.selectOptions(await ordenar(), "Ordenar por costo");
+    await usuario.selectOptions(await ordenar(), "Ordenar por costo por ha");
     const primero = await ficha("Lote 2");
     expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
-    expect(primero).toHaveTextContent("US$ 3.600US$ 45/ha");
-    expect(primero).toHaveAccessibleName(/US\$ 3\.600 en total\. US\$ 45\/ha$/);
+    expect(primero).toHaveTextContent("US$ 45/haTotal US$ 3.600");
+    expect(primero).toHaveAccessibleName(/US\$ 45\/ha\. US\$ 3\.600 en total$/);
     await usuario.selectOptions(await ordenar(), "Ordenar por nombre");
     expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
     expect(await ficha("Lote 2")).not.toHaveTextContent("US$ 3.600");
+  });
+
+  it("lo que ordena es el costo por ha, no el total", async () => {
+    sojaEnElLote2();
+    estadoSimulada().lotes.find((l) => l.id === "lo-2")!.ciclo!.ha_limpias = "200.00";
+    abrir("dueno", "/lotes?orden=costo");
+    expect(await ficha("Lote 2")).toHaveTextContent("US$ 18/haTotal US$ 3.600");
+    expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
   });
 
   it("quien no ve costos no puede ordenar por costo, ni con la dirección (RB-18)", async () => {
@@ -174,6 +182,13 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
     abrir("dueno", "/lotes?orden=costo");
     expect(await screen.findByText("No se pudo cargar el costo: los lotes están por nombre.")).toBeInTheDocument();
     expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
+  });
+
+  it("Lotes no lleva a comparar: eso está en Más, en Inicio y en cada lote", async () => {
+    sojaEnElLote2();
+    abrir("dueno", "/lotes");
+    await ficha("Lote 2");
+    expect(screen.queryByRole("link", { name: /Comparar/ })).not.toBeInTheDocument();
   });
 
   it("con un solo lote no hay nada que ordenar", async () => {

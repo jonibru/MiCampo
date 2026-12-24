@@ -14,7 +14,7 @@ import { AvisoIncompletas, sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
 import { comparables, lotesDe, type GrupoComparable } from "../ui/lotes";
 import { surcoDeCultivo } from "../ui/surco";
-import { useOrigen, useVolverAMas } from "../ui/volver";
+import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 
@@ -24,7 +24,7 @@ import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from ".
 
 export function Analisis() {
   const consulta = useCampos();
-  const volver = useVolverAMas();
+  const volver = useVolver({ a: "/mas", texto: "Más" });
   const [parametros, setParametros] = useSearchParams();
   const grupos = comparables(lotesDe(consulta.data?.campos ?? [])).filter((g) => g.lotes.length > 1);
   // Un cultivo puede tener lotes abiertos de dos campañas (la de primera sin cosechar y la nueva ya sembrada).

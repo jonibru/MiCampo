@@ -37,7 +37,7 @@ import { CalculadoraLote } from "./pantallas/margen/CalculadoraLote";
 import { Calculadoras } from "./pantallas/margen/Calculadoras";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
-import { useSesion, useYo } from "./sesion";
+import { puedeVerTodo, useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
@@ -51,6 +51,8 @@ const DE_MAS = ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras
 const INICIO: Seccion = { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] };
 const LOTES: Seccion = { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] };
 const HISTORIAL: Seccion = { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores"] };
+/** El margen de cada lote según el rinde: solo para quien ve todo (RB-18). */
+const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Calculadora", icono: "calculadora", tambien: [] };
 /**
  * Secciones (RF-43, rediseño del 24/12/2026). En el celular, cuatro abajo con "Cargar" en el medio; en la compu hay lugar
  * para más y van arriba, en una fila. `tambien`: rutas que dependen de esa sección y la dejan marcada.
@@ -62,9 +64,8 @@ const SECCIONES_CELULAR: Seccion[] = [
 const SECCIONES_COMPU: Seccion[] = [
   INICIO, LOTES, HISTORIAL,
   { ruta: "/lluvias", texto: "Lluvias", icono: "lluvia", tambien: [] },
-  { ruta: "/cobertura", texto: "Cobertura", icono: "cobertura", tambien: [] },
-  { ruta: "/analisis", texto: "Análisis", icono: "analisis", tambien: ["/gastos", "/cuanto-me-deja"] },
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: DE_MAS },
+  CALCULADORA,
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/cobertura", "/analisis", "/gastos"] },
 ];
 /** "Cargar" va en el medio de la barra del celular, después de Lotes. */
 const LUGAR_DE_CARGAR = 2;
@@ -202,6 +203,8 @@ function Marco() {
   // La ruta acepta barra final y mayúsculas: la sección marcada también.
   const pathname = useLocation().pathname.replace(/\/+$/, "").toLowerCase();
   const compu = useCompu();
+  const yo = useYo();
+  const verMargen = !!yo.data && puedeVerTodo(yo.data);
   const [cargando, setCargando] = useState(false);
   const enCarga = RUTAS_DE_CARGA.includes(pathname);
   // Al cambiar de pantalla (por ejemplo, con el botón Atrás del celular) el menú de cargar no queda abierto.
@@ -228,7 +231,7 @@ function Marco() {
     <ProveedorCargaEnCurso>
     <div className="app">
       <Cabecera>
-        {compu && <nav className="barra" aria-label="Secciones">{SECCIONES_COMPU.map(enlace)}{cargar}</nav>}
+        {compu && <nav className="barra" aria-label="Secciones">{SECCIONES_COMPU.filter((s) => s !== CALCULADORA || verMargen).map(enlace)}{cargar}</nav>}
       </Cabecera>
       <main className="contenido">
         <DatosGuardados />

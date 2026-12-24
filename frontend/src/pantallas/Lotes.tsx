@@ -10,7 +10,7 @@ import { AvisoReintentar } from "../ui/Dato";
 import { FiltroActivo, useFiltro } from "../ui/filtro";
 import { sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
-import { aComparar, comparables, cultivoDelLote, estadoDelLote, lotesDe, tieneCultivo, type LoteDeCampo } from "../ui/lotes";
+import { cultivoDelLote, estadoDelLote, lotesDe, tieneCultivo, type LoteDeCampo } from "../ui/lotes";
 import { primeraMayuscula } from "../ui/ordenes";
 import { surcoDe } from "../ui/surco";
 import { useOrigen } from "../ui/volver";
@@ -24,7 +24,7 @@ const VER = [["con-cultivo", "Con cultivo"], ["preparacion", "En preparación"]]
 
 // Por nombre siempre está cada lote en el mismo lugar y se lo encuentra de memoria (pedido del 24/12/2026). Los otros dos se
 // eligen y van en la dirección, como el filtro. Por costo, solo quien ve costos (RB-18).
-const ORDENES = [["nombre", "Ordenar por nombre"], ["actividad", "Ordenar por actividad"], ["costo", "Ordenar por costo"]] as const;
+const ORDENES = [["nombre", "Ordenar por nombre"], ["actividad", "Ordenar por actividad"], ["costo", "Ordenar por costo por ha"]] as const;
 type Orden = (typeof ORDENES)[number][0];
 
 /** El alfabeto con los números como números: "Lote 2" antes que "Lote 10". Con el mismo nombre, por campo. */
@@ -56,7 +56,6 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
   const [parametros, setParametros] = useSearchParams();
   const cultivo = parametros.get("cultivo");
   const { state } = useLocation();
-  const origen = useOrigen();
   const gasto = useGastoDeLotes(lotes, verCostos);
   const hoyAr = hoy();
   const labores = useLaboresDelAnio(hoyAr);
@@ -74,15 +73,14 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
     if (valor === null) nuevos.delete(clave); else nuevos.set(clave, valor);
     setParametros(nuevos, { replace: true, state });
   };
-  // Arriba lo último que se hizo, o lo que más lleva gastado; los que no tienen, al final y por nombre.
+  // Arriba lo último que se hizo, o lo que más lleva gastado por ha; los que no tienen, al final y por nombre.
   const actividad = (l: LoteDeCampo) => { const u = ultima.get(l.id); return u ? `${u.fecha} ${u.creado_en}` : ""; };
-  const gastado = (l: LoteDeCampo) => Number(gasto.porLote.get(l.id)?.total_usd ?? 0);
+  const gastado = (l: LoteDeCampo) => Number(gasto.porLote.get(l.id)?.total_ha_usd ?? 0);
   // Hasta que llega el dato no se muestran: si no, los lotes cambiarían de lugar debajo del dedo.
   const esperando = orden === "actividad" ? labores.isPending : orden === "costo" && gasto.isPending;
   const sinDato = orden === "actividad" ? labores.isError && !labores.data : orden === "costo" && !!gasto.error;
   const vistos = [...(delCultivo.length > 0 ? delCultivo : lotes.filter((l) => ver === null || tieneCultivo(l) === (ver === "con-cultivo")))]
     .sort((a, b) => (sinDato || orden === "nombre" ? 0 : orden === "actividad" ? actividad(b).localeCompare(actividad(a)) : gastado(b) - gastado(a)) || porNombre(a, b));
-  const aLaPar = comparables(vistos)[0];
 
   if (lotes.length === 0) {
     return <section className="hoja"><p className="vacio">Los campos todavía no tienen lotes. Se agregan en Más, en "Campos y lotes".</p></section>;
@@ -111,11 +109,6 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
           {vistos.map((l) => <Ficha key={l.id} lote={l} gasto={gasto.porLote.get(l.id)} verCostos={verCostos && !gasto.isPending && !gasto.error} ultima={ultima.get(l.id)} sabeLabores={!!labores.data} hoyAr={hoyAr} conTotal={orden === "costo"} />)}
         </ul>
       )}
-      {aLaPar && aLaPar.lotes.length > 1 && (
-        <Link className="boton boton--ancho" to={aComparar(aLaPar)} state={origen()}>
-          Comparar los lotes de {aLaPar.cultivo.nombre.toLowerCase()}<Icono nombre="seguir" tamano={18} />
-        </Link>
-      )}
     </>
   );
 }
@@ -124,7 +117,7 @@ function Ficha({ lote: l, gasto, verCostos, ultima, sabeLabores, hoyAr, conTotal
   lote: LoteDeCampo; gasto?: GastoCiclo; verCostos: boolean; ultima?: Labor; sabeLabores: boolean; hoyAr: string; conTotal: boolean;
 }) {
   const origen = useOrigen();
-  // Ordenados por costo, además del costo por ha va el total: es lo que los ordena.
+  // Ordenados por costo, debajo del costo por ha va el total.
   const total = conTotal && verCostos && gasto && Number(gasto.total_usd) > 0 ? formatearImporte(multiplicarTextos([gasto.total_usd], 0) ?? gasto.total_usd, "USD") : null;
   const costo = !verCostos || !gasto ? null
     : sinCostoTodavia(gasto.total_usd, gasto.incompletas) ? "Sin costo todavía"
@@ -132,15 +125,15 @@ function Ficha({ lote: l, gasto, verCostos, ultima, sabeLabores, hoyAr, conTotal
   return (
     <li>
       <Link className="lote-ficha" to={`/lotes/${encodeURIComponent(l.id)}`} state={origen()}
-        aria-label={`${l.nombre}, ${l.campo}, ${formatearSinCeros(l.ha_limpias)} ha. ${estadoDelLote(l)}${total ? `. ${total} en total` : ""}${costo ? `. ${costo}` : ""}`}>
+        aria-label={`${l.nombre}, ${l.campo}, ${formatearSinCeros(l.ha_limpias)} ha. ${estadoDelLote(l)}${costo ? `. ${costo}` : ""}${total ? `. ${total} en total` : ""}`}>
         <span className="lote-ficha__cabeza">
           <span className="chapa"><span className={`punto surco--${surcoDe(l)}`} aria-hidden="true" />{cultivoDelLote(l)}</span>
           <span className="flecha"><Icono nombre="seguir" /></span>
         </span>
         <strong className="lote-ficha__nombre">{l.nombre}</strong>
         <span className="lote-ficha__donde">{l.campo} · {formatearSinCeros(l.ha_limpias)}&nbsp;ha</span>
-        {total && <span className="lote-ficha__costo numero">{total}</span>}
-        {costo && <span className={`numero${total ? "" : " lote-ficha__costo"}`}>{costo}</span>}
+        {costo && <span className="lote-ficha__costo numero">{costo}</span>}
+        {total && <span className="lote-ficha__donde numero">Total {total}</span>}
         {sabeLabores && <small>{ultima ? `${primeraMayuscula(fechaRelativa(ultima.fecha, hoyAr))} · ${ultima.tipo.nombre}` : "Sin labores todavía"}</small>}
       </Link>
     </li>

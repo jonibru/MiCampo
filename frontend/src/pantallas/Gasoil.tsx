@@ -87,7 +87,7 @@ function Saldo({ saldo: s }: { saldo: SaldoCombustible }) {
       <div className="saldo-gasoil">
         <p className="saldo-gasoil__rotulo">{deMas ? "Trajeron de más" : "Tenés a favor"}</p>
         <p className="saldo-gasoil__litros">{litros(sinSigno(s.a_favor))}</p>
-        <TanqueGasoil nivel={s.nivel} />
+        <TanqueGasoil nivel={s.nivel} tope={s.tope} />
         <p className="suave">
           {nunca ? "Cargá una compra y acá ves cuánto falta que te traigan."
             : <>Compraste {litros(s.comprado)} y te trajeron {litros(s.traido)}.</>}

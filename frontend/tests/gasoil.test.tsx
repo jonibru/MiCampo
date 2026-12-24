@@ -294,6 +294,22 @@ describe("cuánto queda a favor", () => {
     expect(dibujo.querySelector<HTMLElement>(".tanque__gasoil")!.style.transform).toBe(`scaleX(${nivel && Math.max(0.04, nivel)})`);
   });
 
+  it.each([
+    ["10000.00", ["0", "2.500", "5.000", "7.500", "10.000"]],
+    ["7301.50", ["0", "1.825", "3.651", "5.476", "7.302"]],
+  ])("con %s litros comprados, la escala del tanque va de a un cuarto", async (litros, escala) => {
+    cargadas(compra("c1", litros, "2026-12-01"), entrega("e1", "4000.00"));
+    abrir("dueno", "/gasoil");
+    await aFavor();
+    expect([...document.querySelectorAll(".tanque__escala span")].map((x) => x.textContent)).toEqual(escala);
+  });
+
+  it("sin ninguna compra no hay escala", async () => {
+    abrir("dueno", "/gasoil");
+    expect((await aFavor()).getByRole("img", { name: "Tanque vacío" })).toBeInTheDocument();
+    expect(document.querySelector(".tanque__escala")).toBeNull();
+  });
+
   it("dice cuánto se compró y cuánto trajeron, que no es lo que hay en el tanque, y ofrece cargar las dos cosas", async () => {
     cargadas(compra("c1", "5000.00", "2026-12-01"), entrega("e1", "2000.00"), carga({ id: "x1", tipo: "compra_entregada", litros: "1000.00", fecha: "2026-11-01" }));
     abrir("dueno", "/gasoil");
