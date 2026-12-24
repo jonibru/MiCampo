@@ -334,7 +334,8 @@ h1.hoja__titulo { font-size: 1.5rem; }
 .fila__dato { flex: none; max-width: 58%; text-align: right; font-weight: 740; }
 .fila__dato small { font-weight: 500; }
 .trabajos .fila { gap: 0.75rem; }
-.trabajos .fila__dato { max-width: 42%; font-size: 1.2rem; line-height: 1.2; overflow-wrap: anywhere; }
+.trabajos .fila__dato { max-width: 42%; font-size: 1rem; line-height: 1.25; overflow-wrap: anywhere; }
+.trabajos .fila__dato small { font-size: 0.8125rem; }
 .fila .dibujo { flex: none; width: 20%; max-width: 4.5rem; margin-right: 0.25rem; }
 /* Lo que se toca responde: con el puntero encima o al apretarlo */
 @media (hover: hover) {
