@@ -270,7 +270,7 @@ function UltimosTrabajos({ t }: { t: Tablero }) {
           <ul className="filas trabajos">
             {labores.map((l) => (
               <Fila key={l.id} a={`/labores/${encodeURIComponent(l.id)}`} icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre}
-                detalle={`${primeraMayuscula(fechaRelativa(l.fecha, t.hoyAr))} · ${formatearSinCeros(l.ha)}\u00a0ha`} dato={<>{l.lote.nombre} <small>{l.lote.campo}</small></>} />
+                detalle={`${primeraMayuscula(fechaRelativa(l.fecha, t.hoyAr))} · ${l.lote.nombre}`} />
             ))}
           </ul>
         )}

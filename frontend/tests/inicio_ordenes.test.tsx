@@ -47,7 +47,7 @@ describe("marcar una orden desde Inicio", () => {
     // 80 ha a US$ 12 de servicio, y 200 l de glifosato a US$ 4,20.
     expect(await screen.findByText("US$ 4.500")).toBeInTheDocument();
     const trabajos = screen.getByRole("region", { name: "Últimos trabajos" });
-    await waitFor(() => expect(within(trabajos).getAllByRole("listitem")[0]).toHaveTextContent(/^Pulverización con mosquitoHoy · 80\sha\s?Lote 2 La Loma$/));
+    await waitFor(() => expect(within(trabajos).getAllByRole("listitem")[0]).toHaveTextContent(/^Pulverización con mosquitoHoy · Lote 2$/));
   });
 
   it("Deshacer anula esa labor, deja el motivo y la orden vuelve a quedar pendiente", async () => {
