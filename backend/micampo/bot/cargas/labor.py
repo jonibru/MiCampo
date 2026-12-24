@@ -74,7 +74,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 
-from micampo.bot.cargas import Revision, repetidos
+from micampo.bot.cargas import Revision, concentraciones, repetidos
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
@@ -543,8 +543,11 @@ class Labor:
         m = re.fullmatch(r"insumo\.(\d+)(?:\.(categoria|unidad|parecido))?", campo)
         if not m:
             return None
-        insumo = n["insumos"][int(m.group(1))]
-        return n if prod_bot.responder(insumo, m.group(2), texto, self._nuevo) else None
+        k = int(m.group(1))
+        varios = concentraciones.juntos(n["insumos"], k) if m.group(2) is None else {}
+        if varios:
+            return n if concentraciones.responder(n["insumos"], varios, texto) else None
+        return n if prod_bot.responder(n["insumos"][k], m.group(2), texto, self._nuevo) else None
 
     # Revisión ----------------------------------------------------------------------------------------------------
 
@@ -638,6 +641,8 @@ class Labor:
                 propia = insumo.get("unidad_producto") or (insumo.get("nuevo") or {}).get("unidad")
                 en = f", en {prod_bot.EN_UNIDAD[propia]}" if propia in prod_bot.EN_UNIDAD else ""
                 texto = f"¿Cuánto {nombre} se usó? Decime la dosis por ha o el total{en}."
+            elif m and que is None and (varios := concentraciones.juntos(datos["insumos"], int(m.group(1)))):
+                texto = concentraciones.pregunta(varios)
             else:
                 texto = prod_bot.pregunta(insumo, que)
         return f"{revision.error} {texto}" if revision.error else texto
@@ -1074,6 +1079,7 @@ class Labor:
     def _resolver_insumos(self, conn, datos: dict) -> Revision | None:
         for n, insumo in enumerate(datos["insumos"]):
             if prod_bot.resolver(conn, insumo, self._nuevo):     # RB-19, RB-26, RB-28
+                concentraciones.buscar_los_que_siguen(conn, datos["insumos"], n, self._nuevo)
                 return Revision(falta=prod_bot.campo_eleccion(f"insumo.{n}", insumo))
             propia = insumo.get("unidad_producto")
             if propia and not prod_bot.unidad_compatible(insumo.get("unidad"), propia):
