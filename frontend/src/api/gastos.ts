@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useApi } from "../sesion";
-import type { GastoCampana, GastoEstablecimiento, GastoLote, GastoPeriodo } from "./tipos";
+import { campanaDelCiclo } from "../util/ciclos";
+import type { GastoCampana, GastoCiclo, GastoEstablecimiento, GastoLote, GastoPeriodo, Lote } from "./tipos";
 
 // Gasto (RN-10, RN-15, RN-18, RF-39, HU-07, HU-08). Contrato: docs/api-panel.md, "Gasto por lote, campaña,
 // establecimiento y período". Solo para quien ve los costos: sin ese permiso el backend responde 403 sin_permiso
@@ -51,4 +52,33 @@ export function useGastoPeriodo(p: { desde: string; hasta?: string; loteId?: str
     // Un período inválido es un 422: reintentar no lo cambia.
     retry: false,
   });
+}
+
+/**
+ * El gasto de varios lotes a la vez, por lote: los que tienen cultivo salen de su campaña (son las mismas consultas que
+ * la pantalla de cada campaña) y los que están en preparación, del gasto del establecimiento.
+ */
+export function useGastoDeLotes(lotes: Pick<Lote, "id" | "ciclo">[], habilitada: boolean): { porLote: Map<string, GastoCiclo>; isPending: boolean; error: Error | null } {
+  const api = useApi();
+  const campanas = [...new Set(lotes.flatMap((l) => (l.ciclo?.estado === "abierto" && l.ciclo.cultivo ? [`${l.ciclo.cultivo.id}/${campanaDelCiclo(l.ciclo)}`] : [])))];
+  const conCultivo = useQueries({
+    queries: campanas.map((c) => {
+      const [cultivoId, campana] = c.split("/");
+      return {
+        queryKey: ["gasto", "campana", cultivoId, Number(campana)],
+        queryFn: () => api.pedir<GastoCampana>("GET", "/api/campanas/gasto", undefined, { cultivo_id: cultivoId, campana }),
+        enabled: habilitada,
+        staleTime: 0,
+      };
+    }),
+  });
+  const establecimiento = useGastoEstablecimiento(null, habilitada && lotes.some((l) => l.ciclo?.estado === "en_preparacion"));
+  const ciclos = [...conCultivo.flatMap((c) => c.data?.ciclos ?? []), ...(establecimiento.data?.en_preparacion ?? [])];
+  const actuales = new Set(lotes.flatMap((l) => (l.ciclo ? [l.ciclo.id] : [])));
+  return {
+    // Un lote puede tener dos ciclos en la campaña (uno ya cerrado): vale el de ahora.
+    porLote: new Map(ciclos.filter((c) => c.lote && actuales.has(c.id)).map((c) => [c.lote!.id, c])),
+    isPending: habilitada && [...conCultivo, establecimiento].some((c) => c.isLoading),
+    error: [...conCultivo, establecimiento].find((c) => c.isError && c.data === undefined)?.error ?? null,
+  };
 }

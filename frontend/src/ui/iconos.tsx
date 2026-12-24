@@ -1,10 +1,10 @@
 /** Íconos de trazo. Siempre decorativos: el texto va al lado o en aria-label. */
 const TRAZOS = {
-  inicio: <path d="M3 11l9-8 9 8M5 10v10h14V10" />,
-  historial: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 4v4h4M12 8v4l3 2" /></>,
-  mas: <path d="M12 5v14M5 12h14" />,
-  seguir: <path d="M9 6l6 6-6 6" />,
-  volver: <path d="M15 6l-6 6 6 6" />,
+  inicio: <path d="M3 11L12 3L21 11V21H15V15H9V21H3Z" />,
+  historial: <path d="M4 11a8 8 0 1 1 2 7M4 4v7h6M12 7v5l3 2" />,
+  mas: <path d="M4 12h16M12 4v16" />,
+  seguir: <path d="M9 5L16 12L9 19" />,
+  volver: <path d="M15 5l-7 7 7 7" />,
   /** Se despliega una lista (el nombre del establecimiento, con varios). */
   abajo: <path d="M6 9l6 6 6-6" />,
   /** Filtrar una lista: un embudo. */
@@ -14,7 +14,11 @@ const TRAZOS = {
   /** El elegido de una lista. */
   listo: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   labor: <><circle cx="7" cy="16" r="4" /><circle cx="18" cy="17" r="3" /><path d="M7 12V6h6l2 6h3a2 2 0 0 1 2 2v1M11 16h4M13 6v6" /></>,
-  lluvia: <path d="M7 15a4 4 0 0 1 0-8 5 5 0 0 1 9.6 1.5A3.5 3.5 0 0 1 17 15zM8 18l-1 3M12 18l-1 3M16 18l-1 3" />,
+  lluvia: <path d="M6 15C0 15 1 6 7 7C9 0 19 3 18 9C24 8 24 15 18 15M9 14L7 19M14 14L12 19M18 18L17 21" />,
+  /** Cobertura: para cuántas ha alcanza lo que hay (el mismo cubo que el stock en la maqueta). */
+  cobertura: <path d="M3 8L12 3L21 8V17L12 22L3 17ZM3 8L12 13L21 8M12 13V22" />,
+  /** Análisis: comparar lotes. */
+  analisis: <path d="M3 20H22M4 15L10 9L14 13L21 5M15 5H21V11" />,
   campo: <path d="M2 20h20L18 6H6L2 20zM5.5 15h13M8 10h8M12 6v14" />,
   precio: <><path d="M3 12V4h8l10 10-8 8L3 12z" /><circle cx="7.5" cy="8.5" r="1.5" /></>,
   dolar: <path d="M12 2v20M17 5H10a3.5 3.5 0 0 0 0 7h4a3.5 3.5 0 0 1 0 7H7" />,
@@ -22,7 +26,7 @@ const TRAZOS = {
   /** "Más" en la barra: tres puntos (el "+" es del botón Cargar). */
   puntos: <><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></>,
   /** Lotes: un campo dividido en parcelas. */
-  lotes: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 12h18M11 4v16" /></>,
+  lotes: <path d="M3 4H21V20H3ZM10 4V20M10 11H21" />,
   /** Gasoil: bidón con su pico. */
   gasoil: <><path d="M5 8l3-4h8a2 2 0 0 1 2 2v14H5V8z" /><path d="M9 4v3M18 9l2-1v6" /><path d="M9 13h5" /></>,
   /** Desmonte: un árbol y el suelo limpio al lado. */
@@ -41,7 +45,7 @@ export type NombreIcono = keyof typeof TRAZOS;
 
 export function Icono({ nombre, tamano = 26 }: { nombre: NombreIcono; tamano?: number }) {
   return (
-    <svg width={tamano} height={tamano} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+    <svg width={tamano} height={tamano} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" data-icono={nombre}>
       {TRAZOS[nombre]}
     </svg>

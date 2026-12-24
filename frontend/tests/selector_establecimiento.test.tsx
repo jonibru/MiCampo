@@ -14,7 +14,7 @@ const nombreEn = (texto: string) => async () => {
 describe("Selector de establecimiento", () => {
   it("con un solo establecimiento, el nombre es solo texto: no hay nada para tocar", async () => {
     abrir("dueno", "/inicio");
-    const titulo = await screen.findByRole("heading", { level: 1, name: "La Esperanza HOY" });
+    const titulo = await screen.findByRole("heading", { level: 1, name: "La Esperanza" });
     expect(within(titulo).queryByRole("button")).not.toBeInTheDocument();
   });
 

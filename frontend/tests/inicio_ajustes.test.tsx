@@ -1,4 +1,4 @@
-// Inicio: título "{establecimiento} HOY", "Composición" y "Para revisar" que abre una pestaña flotante; Valores con
+// Inicio: el nombre del establecimiento de título y "Para revisar" que abre una pestaña flotante; Valores
 // sin Temporales en Valores; el calendario de lluvias del Historial lleva solo el título.
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -6,14 +6,11 @@ import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
 
 describe("Inicio", () => {
-  it("el título dice HOY y la sección del gráfico se llama Composición", async () => {
+  it("el título es el nombre del establecimiento, con la fecha y la campaña", async () => {
     abrir("dueno", "/inicio");
-    const titulo = await screen.findByRole("heading", { level: 1, name: "La Esperanza HOY" });
-    // El nombre y "HOY" van aparte, para que el nombre se destaque (pedido del 17/12).
-    expect(titulo.querySelector(".inicio__establecimiento")).toHaveTextContent(/^La Esperanza$/);
-    expect(titulo.querySelector(".inicio__hoy")).toHaveTextContent(/^HOY$/);
-    const seccion = (await screen.findByRole("heading", { name: "Composición" })).closest("section")!;
-    expect(within(seccion).getByText(/ha en total/)).toBeInTheDocument();
+    const titulo = await screen.findByRole("heading", { level: 1, name: "La Esperanza" });
+    expect(titulo.closest("header")).toHaveTextContent("Jue 3/12 · Campaña 2026/27");
+    expect(await screen.findByRole("region", { name: "Estado productivo" })).toHaveTextContent("250 ha limpias");
   });
 
   it("Para revisar dice cuántas cosas hay (pedido del 23/12); al tocarlo abre una pestaña con el detalle y un botón para volver", async () => {

@@ -16,11 +16,15 @@ export function useConfiguracion() {
   });
 }
 
+const sinArchivados = (lista: ListaCampos): ListaCampos => ({ campos: lista.campos.filter((c) => !c.archivado) });
+
+/** Los campos con sus lotes. Se piden siempre todos y una sola vez: Inicio usa los activos y el nombre de los demás. */
 export function useCampos(archivados = false) {
   const api = useApi();
   return useQuery({
-    queryKey: [CAMPOS, archivados],
-    queryFn: () => api.pedir<ListaCampos>("GET", "/api/campos", undefined, { archivados: archivados ? "1" : undefined }),
+    queryKey: [CAMPOS],
+    queryFn: () => api.pedir<ListaCampos>("GET", "/api/campos", undefined, { archivados: "1" }),
+    select: archivados ? undefined : sinArchivados,
     staleTime: FRESCURA.configuracion,
   });
 }

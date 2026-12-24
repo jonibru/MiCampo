@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir, salir } from "./abrir";
+import { abrir, barra, salir } from "./abrir";
 import { servidor } from "./preparar";
 
 describe("entrar", () => {
@@ -43,8 +43,8 @@ describe("entrar", () => {
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
 
-    expect(await screen.findByRole("heading", { name: "La Esperanza HOY" })).toBeInTheDocument();
-    await usuario.click(screen.getByRole("link", { name: "Más" }));
+    expect(await screen.findByRole("heading", { name: "La Esperanza" })).toBeInTheDocument();
+    await usuario.click(barra().getByRole("link", { name: "Más" }));
     const cuenta = await screen.findByRole("region", { name: "Mi cuenta" });
     expect(within(cuenta).getByText("Pedro Gómez")).toBeInTheDocument();
     expect(within(cuenta).getByText("La Esperanza")).toBeInTheDocument();
@@ -117,7 +117,8 @@ describe("salir", () => {
     await usuario.type(screen.getByLabelText("Email"), "encargado@prueba.com");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
-    await usuario.click(await screen.findByRole("link", { name: "Más" }));
+    await screen.findByRole("navigation", { name: "Secciones" });
+    await usuario.click(barra().getByRole("link", { name: "Más" }));
     const cuenta = await screen.findByRole("region", { name: "Mi cuenta" });
     expect(within(cuenta).getByText("Pedro Gómez")).toBeInTheDocument();
     expect(screen.queryByText("Juan Pérez")).not.toBeInTheDocument();

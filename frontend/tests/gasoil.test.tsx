@@ -332,7 +332,7 @@ describe("cuánto queda a favor", () => {
   it("está en Más, con su ícono", async () => {
     const { usuario } = abrir("encargado", "/mas");
     const opcion = await screen.findByRole("link", { name: /^Gasoil/ });
-    expect(opcion).toHaveTextContent("Cuánto tenés y el historial");
+    expect(opcion).toHaveTextContent("Cuánto tenés a favor y el historial");
     expect(opcion.querySelector("[data-icono]")).toHaveAttribute("data-icono", "gasoil");
     await usuario.click(opcion);
     expect(await screen.findByRole("heading", { name: "Gasoil" })).toBeInTheDocument();

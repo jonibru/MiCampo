@@ -1,4 +1,4 @@
-// Lotes (RF-44, F4): la lista por campo, el detalle de un lote con lo que se hizo, y el lugar del gasto solo para quien
+// Lotes (RF-44, F4): la lista, el detalle de un lote con lo que se hizo, y el lugar del gasto solo para quien
 // ve costos (RB-18). El historial viene de GET /api/lotes/{id}/historial.
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -21,31 +21,67 @@ function desmonte(d: Partial<DesmonteSim> & { id: string }): DesmonteSim {
 /** El "Volver" del encabezado (la barra de abajo también tiene un enlace "Lotes"). */
 const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volver")!;
 
+/** Los lotes a la vista, por su nombre y en orden. */
+const fichas = () => within(screen.getByRole("list", { name: "Lotes" })).getAllByRole("link");
+const nombres = () => fichas().map((l) => l.querySelector("strong")!.textContent);
+const ficha = (nombre: string) => screen.findByRole("link", { name: new RegExp(`^${nombre}, `) });
+
 describe("lista de lotes", () => {
-  it("agrupa los lotes por campo, cada campo con su cabecera, y deja afuera los archivados", async () => {
+  it("una ficha por lote, primero los sembrados, y deja afuera los archivados", async () => {
     abrir("dueno", "/lotes");
-    const loma = await screen.findByRole("region", { name: "Campo La Loma" });
-    const bajo = screen.getByRole("region", { name: "Campo El Bajo" });
-    expect(screen.queryByRole("region", { name: "Campo Campo Viejo" })).not.toBeInTheDocument();
-    expect(within(loma).getByRole("heading", { level: 2, name: "La Loma" })).toBeInTheDocument();
-    expect(loma).toHaveTextContent("2 lotes · 200 ha");
-    expect(bajo).toHaveTextContent("1 lote · 50 ha");
-    expect(within(loma).getAllByRole("link").map((l) => l.textContent)).toEqual([
-      expect.stringContaining("Lote 1"), expect.stringContaining("Lote 2"),
-    ]);
+    await ficha("Lote 1");
+    expect(nombres()).toEqual(["Lote 1", "Lote 3", "Lote 2"]); // los campos van por nombre: El Bajo y La Loma
+    expect(screen.getByRole("banner")).not.toHaveTextContent("Campo Viejo");
+    expect(screen.getByText("3 lotes · 250 ha limpias")).toBeInTheDocument();
   });
 
-  it("cada lote muestra sus ha, el cultivo y desde cuándo, o en qué está si no se sembró", async () => {
+  it("cada uno dice su campo, sus ha, el cultivo o que está en preparación, y lo último que se hizo", async () => {
     abrir("dueno", "/lotes");
-    const loma = await screen.findByRole("region", { name: "Campo La Loma" });
-    expect(within(loma).getByRole("link", { name: /^Lote 1, La Loma, 120 ha\. Soja · desde / })).toBeInTheDocument();
-    expect(within(loma).getByRole("link", { name: "Lote 2, La Loma, 80 ha. En preparación" })).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Campo El Bajo" })).getByRole("link", { name: "Lote 3, El Bajo, 50 ha. Sin ciclo" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /^Lote 1, La Loma, 120 ha\. Soja · desde / })).toHaveTextContent("SojaLote 1La Loma · 120 ha");
+    await waitFor(async () => expect(await ficha("Lote 1")).toHaveTextContent("Ayer · Pulverización con mosquito"));
+    expect(await ficha("Lote 2")).toHaveAccessibleName("Lote 2, La Loma, 80 ha. En preparación");
+    // Sin ciclo es lo mismo para quien mira: no está sembrado (pedido del 24/12/2026).
+    expect(await ficha("Lote 3")).toHaveAccessibleName("Lote 3, El Bajo, 50 ha. En preparación");
+    expect(await ficha("Lote 3")).toHaveTextContent("Sin labores todavía");
+    expect(screen.queryByText(/Sin ciclo/)).not.toBeInTheDocument();
+  });
+
+  it("se filtran por Todos, Con cultivo y En preparación, sin una opción aparte para los que no tienen ciclo", async () => {
+    const { usuario } = abrir("dueno", "/lotes");
+    await ficha("Lote 1");
+    const grupo = within(screen.getByRole("group", { name: "Qué lotes ver" }));
+    expect(grupo.getAllByRole("button").map((b) => b.textContent)).toEqual(["Todos", "Con cultivo", "En preparación"]);
+    await usuario.click(grupo.getByRole("button", { name: "Con cultivo" }));
+    expect(nombres()).toEqual(["Lote 1"]);
+    await usuario.click(grupo.getByRole("button", { name: "En preparación" }));
+    expect(nombres().sort()).toEqual(["Lote 2", "Lote 3"]);
+    expect(grupo.getByRole("button", { name: "En preparación" })).toHaveAttribute("aria-pressed", "true");
+    await usuario.click(grupo.getByRole("button", { name: "Todos" }));
+    expect(nombres()).toHaveLength(3);
+  });
+
+  it("si no hay ninguno de los que se piden, lo dice", async () => {
+    estadoSimulada().lotes = estadoSimulada().lotes.filter((l) => l.id === "lo-1");
+    abrir("dueno", "/lotes?ver=preparacion");
+    expect(await screen.findByText("No hay lotes en preparación: están todos sembrados.")).toBeInTheDocument();
+  });
+
+  it("el costo por ha lo ve solo quien ve costos (RB-18)", async () => {
+    const dueno = abrir("dueno", "/lotes");
+    await waitFor(async () => expect(await ficha("Lote 1")).toHaveTextContent("US$ 22,5/ha"));
+    dueno.unmount();
+    const vistos: string[] = [];
+    servidor.events.on("request:start", ({ request }) => { vistos.push(new URL(request.url).pathname); });
+    abrir("encargado", "/lotes");
+    expect(await ficha("Lote 1")).toHaveTextContent("120 ha");
+    await waitFor(async () => expect(await ficha("Lote 1")).toHaveTextContent("Ayer"));
+    expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
+    expect(vistos.some((p) => p.includes("/gasto"))).toBe(false);
   });
 
   it("la sección Lotes queda marcada en la barra", async () => {
     abrir("dueno", "/lotes");
-    await screen.findByRole("region", { name: "Campo La Loma" });
+    await ficha("Lote 1");
     expect(within(screen.getByRole("navigation", { name: "Secciones" })).getByRole("link", { name: "Lotes" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -56,12 +92,10 @@ describe("lista de lotes", () => {
     expect(await screen.findByText("Todavía no hay campos cargados.")).toBeInTheDocument();
   });
 
-  it("un campo sin lotes lo dice", async () => {
-    estadoSimulada().lotes = estadoSimulada().lotes.filter((l) => l.campo_id !== "ca-2");
+  it("con campos sin lotes, dice dónde se agregan", async () => {
+    Object.assign(estadoSimulada(), { lotes: [], labores: [] });
     abrir("dueno", "/lotes");
-    const bajo = await screen.findByRole("region", { name: "Campo El Bajo" });
-    expect(bajo).toHaveTextContent("Sin lotes");
-    expect(bajo).toHaveTextContent("Este campo todavía no tiene lotes.");
+    expect(await screen.findByText(/Los campos todavía no tienen lotes/)).toBeInTheDocument();
   });
 
   it("si falla, muestra el error y permite reintentar", async () => {
@@ -69,12 +103,7 @@ describe("lista de lotes", () => {
     const { usuario } = abrir("dueno", "/lotes");
     await screen.findByRole("alert");
     await usuario.click(screen.getByRole("button", { name: "Reintentar" }));
-    expect(await screen.findByRole("region", { name: "Campo La Loma" })).toBeInTheDocument();
-  });
-
-  it("el encargado ve los mismos lotes", async () => {
-    abrir("encargado", "/lotes");
-    expect(await screen.findByRole("region", { name: "Campo La Loma" })).toBeInTheDocument();
+    expect(await ficha("Lote 1")).toBeInTheDocument();
   });
 });
 
@@ -106,7 +135,7 @@ describe("detalle de un lote", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Lote 1" })).toBeInTheDocument();
     expect(volver()).toHaveTextContent("Lotes");
     await usuario.click(volver());
-    expect(await screen.findByRole("region", { name: "Campo La Loma" })).toBeInTheDocument();
+    expect(await ficha("Lote 1")).toBeInTheDocument();
   });
 
   it("entrando directo, Volver lleva a Lotes", async () => {
@@ -144,7 +173,7 @@ describe("detalle de un lote", () => {
     estadoSimulada().lluvias = [];
     abrir("dueno", "/lotes/lo-3");
     expect(await screen.findByText("Este lote todavía no tiene cargas en el último año.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Datos del lote" })).toHaveTextContent("Sin ciclo");
+    expect(screen.getByRole("region", { name: "Datos del lote" })).toHaveTextContent("En preparación");
   });
 
   it("un lote que no existe dice que no existe, sin reintentar", async () => {

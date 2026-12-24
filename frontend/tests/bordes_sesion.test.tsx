@@ -4,7 +4,7 @@ import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir, salir } from "./abrir";
+import { abrir, barra, salir } from "./abrir";
 import { servidor } from "./preparar";
 
 function contar(ruta: RegExp) {
@@ -62,7 +62,11 @@ describe("ciclos de pedidos", () => {
     abrir("dueno");
     await screen.findByRole("heading", { name: "Lluvias" });
     await esperar(1500);
-    expect(pedidos.length).toBeLessThanOrEqual(4);
+    // Dos veces la cuenta y las lluvias (las del mes y las del año), y una las labores y los campos.
+    const antes = pedidos.length;
+    expect(antes).toBeLessThanOrEqual(9);
+    await esperar(800);
+    expect(pedidos.length).toBe(antes);
   });
 
   // ...pero ERROR: alPerderAcceso (sesion.tsx:62-65) borra la consulta de lluvias mientras la pantalla la sigue
@@ -134,7 +138,7 @@ describe("datos entre sesiones (RB-18)", () => {
     await screen.findByText("Listo: 8 mm el jue 3/12.");
     await usuario.type(screen.getByLabelText("Milímetros"), "99");
     // Salir con la lluvia a medio cargar pide confirmación (no perder una carga, critique F1).
-    await usuario.click(screen.getByRole("link", { name: "Más" }));
+    await usuario.click(barra().getByRole("link", { name: "Más" }));
     await usuario.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Descartar y salir" }));
     await usuario.click(await screen.findByRole("button", { name: "Salir" }));
     await usuario.type(await screen.findByLabelText("Email"), "encargado@prueba.com");

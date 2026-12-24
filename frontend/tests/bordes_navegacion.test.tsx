@@ -8,9 +8,10 @@ import { crearClienteConsultas } from "../src/api/consultas";
 import { CUENTAS_PRUEBA } from "../src/api/simulada/estado";
 import { autenticacionSimulada } from "../src/auth/autenticacion";
 import { ProveedorSesion } from "../src/sesion";
-import { abrir } from "./abrir";
+import { abrir, barra } from "./abrir";
 
-const barra = () => within(screen.getByRole("navigation", { name: "Secciones" }));
+/** El "Volver" del encabezado. */
+const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volver")!;
 
 /** Como `abrir`, pero deja a mano el navegar del router para simular el botón Atrás del celular. */
 function abrirConHistoria(como: "dueno" | "encargado", ruta: string) {
@@ -50,10 +51,10 @@ describe("Cargar datos → Labor", () => {
     await screen.findByRole("button", { name: "Sacar el filtro Labor" });
     await elegir(usuario, /^Labor/);
     await screen.findByRole("form", { name: "Cargar labor" });
-    await usuario.click(within(screen.getByRole("banner")).getByRole("link", { name: "Historial" }));
+    await usuario.click(volver());
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
     await usuario.click(barra().getByRole("link", { name: "Inicio" }));
-    await screen.findByRole("heading", { name: "La Esperanza HOY" });
+    await screen.findByRole("heading", { name: "La Esperanza" });
     atras();
     await screen.findByRole("button", { name: "Sacar el filtro Labor" });
     expect(screen.queryByRole("form", { name: "Cargar labor" })).not.toBeInTheDocument();
@@ -123,11 +124,11 @@ describe("barra de abajo: aria-current", () => {
 });
 
 describe("permisos (RB-18)", () => {
-  it("el encargado ve en Más Productos (solo el stock), Compras, Gasoil, Silobolsas, Órdenes, Valores y Campos, sin gestión nueva ni importes", async () => {
+  it("el encargado ve en Más Productos (solo el stock), Compras, Gasoil, Silobolsas, Órdenes, Análisis sin Gastos, Valores y Campos, sin importes", async () => {
     abrir("encargado", "/mas");
     await screen.findByText("Pedro Gómez");
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion")).map((l) => l.getAttribute("href"));
-    expect(opciones).toEqual(["/productos", "/compras", "/gasoil", "/silobolsas", "/ordenes", "/valores", "/campos", "/puntos-lluvia"]);
+    expect(opciones).toEqual(["/ordenes", "/productos", "/silobolsas", "/gasoil", "/compras", "/analisis", "/cobertura", "/lluvias", "/campos", "/valores", "/puntos-lluvia"]);
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
   });
 
@@ -156,7 +157,7 @@ describe("permisos (RB-18)", () => {
   it("Inicio e Historial no muestran montos al encargado", async () => {
     for (const ruta of ["/inicio", "/historial"]) {
       const { unmount } = abrir("encargado", ruta);
-      await screen.findByRole(ruta === "/inicio" ? "link" : "button", { name: ruta === "/inicio" ? /^Labores/ : /^Pulverización con mosquito/ });
+      await screen.findByRole(ruta === "/inicio" ? "link" : "button", { name: ruta === "/inicio" ? /Pulverización con mosquito/ : /^Pulverización con mosquito/ });
       expect(screen.queryByText(/US\$|\$/)).not.toBeInTheDocument();
       unmount();
     }

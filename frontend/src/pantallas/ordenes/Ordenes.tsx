@@ -2,9 +2,11 @@ import { Link, useLocation } from "react-router-dom";
 import { falloSinDatos } from "../../api/consultas";
 import { useOrdenes } from "../../api/ordenes";
 import type { Orden } from "../../api/tipos";
-import { Aviso, Cargando, Encabezado } from "../../ui/comunes";
+import { Cargando, Encabezado } from "../../ui/comunes";
+import { AvisoReintentar } from "../../ui/Dato";
+import { Dibujo } from "../../ui/dibujos";
 import { Icono } from "../../ui/iconos";
-import { primeraMayuscula } from "../../ui/ordenes";
+import { cuantasTachadas, primeraMayuscula } from "../../ui/ordenes";
 import { useNombreDeLote } from "../../ui/silobolsas";
 import { useOrigen, useVolver } from "../../ui/volver";
 import { fechaRelativa } from "../../util/fechas";
@@ -17,62 +19,71 @@ export function Ordenes() {
   const consulta = useOrdenes();
   const volver = useVolver({ a: "/mas", texto: "Más" });
   const origen = useOrigen();
-  const nueva = <Link className="boton boton--principal" style={{ marginBottom: "1rem" }} to="/ordenes/nueva" state={origen()}>Nueva orden</Link>;
-
-  if (consulta.isPending || falloSinDatos(consulta) || consulta.data.ordenes.length === 0) {
-    return (
-      <>
-        <Encabezado titulo="Órdenes" volver={volver} />
-        <section className="hoja">
-          {nueva}
-          {consulta.isPending ? <Cargando /> : falloSinDatos(consulta) ? (
-            <Aviso tipo="error">
-              {consulta.error.message}{" "}
-              <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-            </Aviso>
-          ) : <p className="vacio">No hay órdenes cargadas.</p>}
-        </section>
-      </>
-    );
-  }
-
-  const pendientes = consulta.data.ordenes.filter((o) => o.estado === "pendiente");
-  const hechas = consulta.data.ordenes.filter((o) => o.estado === "hecha");
+  const ordenes = consulta.data?.ordenes ?? [];
+  const pendientes = ordenes.filter((o) => o.estado === "pendiente");
+  const hechas = ordenes.filter((o) => o.estado === "hecha");
   return (
     <>
-      <Encabezado titulo="Órdenes" volver={volver} />
-      <section className="hoja">
-        {nueva}
-        {pendientes.length > 0 ? <Lista titulo="Pendientes" ordenes={pendientes} /> : <p className="vacio">No hay ninguna pendiente.</p>}
-      </section>
-      {hechas.length > 0 && <section className="hoja"><Lista titulo="Hechas" ordenes={hechas} /></section>}
+      <Encabezado titulo="Órdenes" detalle="Las que le mandás al plaguero" volver={volver} />
+      <div className="acciones-pantalla"><Link className="boton boton--principal" to="/ordenes/nueva" state={origen()}>Nueva orden</Link></div>
+      {consulta.isPending ? <Cargando /> : falloSinDatos(consulta) ? <AvisoReintentar consulta={consulta} /> : ordenes.length === 0 ? (
+        <section className="hoja"><p className="vacio">No hay órdenes cargadas.</p></section>
+      ) : (
+        <>
+          {pendientes.length > 0 ? (
+            <section className="ordenes" aria-label="Órdenes pendientes">
+              <ul aria-label="Pendientes">{pendientes.map((o) => <Pendiente key={o.id} orden={o} />)}</ul>
+            </section>
+          ) : <section className="hoja"><p className="vacio">No hay ninguna pendiente.</p></section>}
+          {hechas.length > 0 && (
+            <section className="hoja">
+              <h2 className="hoja__titulo">Hechas</h2>
+              <ul className="filas" aria-label="Hechas">{hechas.map((o) => <Hecha key={o.id} orden={o} />)}</ul>
+            </section>
+          )}
+        </>
+      )}
     </>
   );
 }
 
-function Lista({ titulo, ordenes }: { titulo: string; ordenes: Orden[] }) {
+function useALaOrden() {
   const { state } = useLocation();
-  const nombreDeLote = useNombreDeLote();
+  return (o: Orden) => ({ to: `/ordenes/${o.id}`, state: { de: { a: "/ordenes", texto: "Órdenes", estado: state } } });
+}
+
+function Pendiente({ orden: o }: { orden: Orden }) {
+  const nombre = useNombreDeLote();
+  const a = useALaOrden();
   return (
-    <>
-      <h2 className="hoja__titulo">{titulo}</h2>
-      <ul className="lista" aria-label={titulo}>
-        {ordenes.map((o) => (
-          <li key={o.id}>
-            <Link className="lista__item lista__enlace" to={`/ordenes/${o.id}`} state={{ de: { a: "/ordenes", texto: "Órdenes", estado: state } }}>
-              <div>
-                <div className="lista__principal">{nombreDeLote(o.lote)} · {formatearSinCeros(o.ha)} ha</div>
-                {/* Una hecha lleva el día en que se hizo. */}
-                <div className="lista__secundario">{o.equipo.nombre} · {primeraMayuscula(fechaRelativa(o.labor?.fecha ?? o.fecha))}</div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.25rem", flex: "none" }}>
-                <span className="lista__secundario numero">{String(o.numero).padStart(3, "0")}</span>
-                <Icono nombre="seguir" tamano={22} />
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </>
+    <li className="orden orden--sola">
+      <Link className="orden__enlace" {...a(o)}>
+        <Dibujo nombre="pulverizadora" />
+        <span className="orden__textos">
+          <span className="orden__numero">{o.nombre} · Pendiente</span>
+          <b>{nombre(o.lote)} · {formatearSinCeros(o.ha)} ha</b>
+          <small>{o.equipo.nombre} · {cuantasTachadas(o)} · {fechaRelativa(o.fecha)}</small>
+        </span>
+        <span className="flecha"><Icono nombre="seguir" /></span>
+      </Link>
+    </li>
+  );
+}
+
+/** Una hecha lleva el día en que se hizo. */
+function Hecha({ orden: o }: { orden: Orden }) {
+  const nombre = useNombreDeLote();
+  const a = useALaOrden();
+  return (
+    <li>
+      <Link className="fila" {...a(o)}>
+        <span className="fila__textos">
+          <b>{nombre(o.lote)} · {formatearSinCeros(o.ha)} ha</b>
+          <small>{o.equipo.nombre} · {primeraMayuscula(fechaRelativa(o.labor?.fecha ?? o.fecha))}</small>
+        </span>
+        <span className="fila__dato numero">{String(o.numero).padStart(3, "0")}</span>
+        <span className="flecha"><Icono nombre="seguir" /></span>
+      </Link>
+    </li>
   );
 }

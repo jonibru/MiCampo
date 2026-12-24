@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { GastoPorLabor, PendienteGasto } from "../api/tipos";
 import { fechaCorta, hoy } from "../util/fechas";
 import { formatearImporte } from "../util/numeros";
+import { BarraDato } from "./BarraDato";
 import { Icono } from "./iconos";
 import { useOrigen } from "./volver";
 
@@ -35,21 +36,26 @@ export function CostoGrande({ porHa, total, incompletas }: { porHa: string | nul
   );
 }
 
+/** En qué se fue: lo que cuesta por ha cada tipo de labor, con su barra contra el que más cuesta. */
 export function GastoPorTipo({ lista }: { lista: GastoPorLabor[] }) {
   if (lista.length === 0) return null;
+  const valor = (t: GastoPorLabor) => Number(t.total_ha_usd ?? t.total_usd);
+  const mayor = Math.max(...lista.map(valor));
   return (
     <>
       <h3 className="historial__fecha" style={{ marginTop: "1rem" }}>Por tipo de labor</h3>
-      <ul className="lista" aria-label="Gasto por tipo de labor">
-        {lista.map((t) => (
-          <li key={t.tipo_labor} className="lista__item">
-            <div>
-              <div className="lista__principal">{t.nombre}</div>
-              <div className="lista__secundario">{t.labores === 1 ? "1 labor" : `${t.labores} labores`}{t.incompletas > 0 && !sinCostoTodavia(t.total_usd, t.incompletas) && " · costo incompleto"}</div>
-            </div>
-            <ImporteGasto total={t.total_usd} porHa={t.total_ha_usd} incompletas={t.incompletas} />
-          </li>
-        ))}
+      <ul className="filas" aria-label="Gasto por tipo de labor">
+        {lista.map((t) => {
+          const falta = sinCostoTodavia(t.total_usd, t.incompletas);
+          const labores = t.labores === 1 ? "1 labor" : `${t.labores} labores`;
+          return (
+            <li key={t.tipo_labor}>
+              <BarraDato titulo={t.nombre} valor={valor(t)} mayor={mayor}
+                dato={falta ? "Sin costo todavía" : t.total_ha_usd ? `${formatearImporte(t.total_ha_usd, "USD")} por ha` : formatearImporte(t.total_usd, "USD")}
+                nota={falta ? labores : <>{t.total_ha_usd && <>{formatearImporte(t.total_usd, "USD")} · </>}{labores}{t.incompletas > 0 && " · costo incompleto"}</>} />
+            </li>
+          );
+        })}
       </ul>
     </>
   );

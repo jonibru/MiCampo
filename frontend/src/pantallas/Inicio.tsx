@@ -1,238 +1,312 @@
-import { falloSinDatos } from "../api/consultas";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { useCampos } from "../api/campos";
+import { useCombustible } from "../api/combustible";
+import { falloSinDatos } from "../api/consultas";
+import { useGastoEstablecimiento } from "../api/gastos";
 import { useLabores } from "../api/labores";
 import { mmPorDia, useLluvias } from "../api/lluvias";
+import { useOrdenes } from "../api/ordenes";
 import { useProductos } from "../api/productos";
-import { puedeVerCostos, useCambiarEstablecimiento, useYo } from "../sesion";
-import { ErrorApi } from "../api/cliente";
+import { useSilobolsas } from "../api/silobolsas";
+import { puedeVerCostos, useYo } from "../sesion";
 import { ActivarWhatsApp } from "../ui/ActivarWhatsApp";
-import { Aviso, Cargando, Dialogo, Encabezado } from "../ui/comunes";
-import { conStockNegativo, sinPrecio as esSinPrecio } from "./Productos";
+import { Aviso, Dialogo, Encabezado } from "../ui/comunes";
+import { AvisoReintentar, Dato, esSinConexion, type Consulta } from "../ui/Dato";
+import { Dibujo } from "../ui/dibujos";
+import { Fila } from "../ui/Fila";
+import { sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
-import { surcoDe, type Surco } from "../ui/surco";
+import { aComparar, lotesDe, porCultivo, tieneCultivo } from "../ui/lotes";
+import { primeraMayuscula } from "../ui/ordenes";
+import { useCompu } from "../ui/pantalla";
+import { toneladas, useNombreDeLote } from "../ui/silobolsas";
 import { useOrigen } from "../ui/volver";
-import { fechaRelativa, limitesDelMes, mesDe, nombreMes, sumarMeses } from "../util/fechas";
-import { formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
-import { tituloLluvia, useHoy } from "./Lluvias";
+import { campanaDeFecha, fechaCorta, fechaRelativa, nombreCampana, sumarDias } from "../util/fechas";
+import { formatearImporte, formatearMm, formatearSinCeros, multiplicarTextos, sumarTextos } from "../util/numeros";
+import { litros, sinSigno } from "./gasoil/comunes";
+import { NombreEstablecimiento } from "./inicio/NombreEstablecimiento";
+import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
+import { useHoy } from "./Lluvias";
+import { conStockNegativo, sinPrecio as esSinPrecio } from "./Productos";
 
-// Inicio (RF-43): el campo de un vistazo, con las ha por cultivo, lo que hay que
-// revisar, la lluvia de los últimos meses y lo último cargado. Las barras salen con CSS, sin librerías.
+// Inicio (RF-43, rediseño del 24/12/2026): el campo de un vistazo. Primero lo que hay que hacer (las órdenes, que se
+// marcan desde acá), después cómo está el campo, y al final lo último que se hizo y lo que ayuda a decidir.
 
-const MESES = 4;
+const DIAS = 30;
 
-export function Inicio() {
+/** Todo lo que muestra Inicio. Los costos se piden solo si la persona los puede ver (RB-18). */
+function useTablero() {
   const yo = useYo();
   const [hoyAr] = useHoy();
-  const origen = useOrigen();
-  const meses = Array.from({ length: MESES }, (_, i) => sumarMeses(mesDe(hoyAr), i - (MESES - 1)));
+  const verCostos = !!yo.data && puedeVerCostos(yo.data);
   const campos = useCampos();
-  const labores = useLabores();
-  const lluvias = useLluvias(limitesDelMes(meses[0]).desde, hoyAr);
+  const lluvias = useLluvias(sumarDias(hoyAr, 1 - DIAS), hoyAr);
   const productos = useProductos();
-  // Sin conexión, un solo aviso arriba en vez de un error por sección (crítica del 15/12; decisión del 17/12).
-  const todas = [campos, labores, lluvias, productos];
-  const sinConexion = todas.some(esSinConexion);
+  const labores = useLabores();
+  const ordenes = useOrdenes();
+  const silobolsas = useSilobolsas();
+  const gasoil = useCombustible();
+  const gasto = useGastoEstablecimiento(null, verCostos);
+  const todas: Consulta[] = [campos, lluvias, productos, labores, ordenes, silobolsas, gasoil, ...(verCostos ? [gasto] : [])];
+  return { hoyAr, verCostos, campos, lluvias, productos, labores, ordenes, silobolsas, gasoil, gasto, todas };
+}
+type Tablero = ReturnType<typeof useTablero>;
+
+export function Inicio() {
+  const t = useTablero();
+  const compu = useCompu();
+  const fecha = `${primeraMayuscula(fechaCorta(t.hoyAr))} · Campaña ${nombreCampana(campanaDeFecha(t.hoyAr))}`;
+  const revisar = <ParaRevisar t={t} />;
 
   return (
     <>
-      {/* El nombre del establecimiento manda; "HOY" va más chico, en amarillo y espaciado (pedido del 17/12). */}
-      <Encabezado titulo={<>
-        <NombreEstablecimiento />{" "}
-        <span className="inicio__hoy">HOY</span>
-      </>} />
+      {compu ? <Encabezado donde={fecha} titulo={<NombreEstablecimiento />} detalle={resumenDelCampo(t)} /> : (
+        <header className="pantalla__encabezado pantalla__encabezado--inicio">
+          <Dibujo nombre="campo" />
+          <div className="pantalla__textos">
+            <h1><NombreEstablecimiento /></h1>
+            <p className="pantalla__detalle">{fecha}</p>
+          </div>
+        </header>
+      )}
       <ActivarWhatsApp />
-      {sinConexion && (
+      {/* Sin conexión, un solo aviso arriba en vez de un error por dato (decisión del 17/12). */}
+      {t.todas.some(esSinConexion) && (
         <Aviso tipo="error">
           No hay conexión. Revisá la señal y probá de nuevo.{" "}
-          <button type="button" className="boton boton--chico" onClick={() => todas.forEach((c) => void c.refetch())}>Reintentar</button>
+          <button type="button" className="boton boton--chico" onClick={() => t.todas.forEach((c) => void c.refetch())}>Reintentar</button>
         </Aviso>
       )}
-      {/* En la compu, dos columnas: el campo y la lluvia a la izquierda; lo pendiente y lo último a la derecha. */}
-      <div className="inicio__tablero">
-      <Cultivos consulta={campos} />
-      <ParaRevisar
-        negativos={productos.data?.productos.filter(conStockNegativo).length ?? 0}
-        sinPrecio={productos.data?.productos.filter(esSinPrecio).length ?? 0}
-        incompletos={yo.data && puedeVerCostos(yo.data) ? labores.data?.labores.filter((l) => l.costos?.costo_incompleto).length ?? 0 : 0}
-      />
-
-      <Seccion zona="lluvia" titulo="Lluvia por mes (mm)" consultas={[lluvias]}>
-        <Barras items={meses.map((mes) => {
-          const mm = sumarTextos(mmPorDia(lluvias.data).filter((d) => mesDe(d.fecha) === mes).map((d) => d.mm));
-          return { clave: mes, nombre: nombreMes(mes).slice(0, 3), valor: Number(mm), texto: formatearMm(mm), color: "lluvia" };
-        })} />
-        <Link className="inicio__ver" to="/lluvias" state={origen()}>Lluvias y calendario <Icono nombre="seguir" tamano={20} /></Link>
-      </Seccion>
-
-      <Seccion zona="ultimas" titulo="Lo último en el campo" consultas={[labores, lluvias]}>
-        <Ultimas hoyAr={hoyAr} cargas={[
-          ...(labores.data?.labores ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "labor" as const, titulo: l.tipo.nombre, detalle: `${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha` })),
-          ...(lluvias.data?.lluvias ?? []).map((l) => ({ id: l.id, fecha: l.fecha, creado_en: l.creado_en, icono: "lluvia" as const, titulo: tituloLluvia(l), detalle: l.creado_por.nombre ?? "otra persona" })),
-        ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en)).slice(0, 3)} />
-        <Link className="inicio__ver" to="/historial?tipo=labor" state={origen()}>Labores de los últimos 30 días <Icono nombre="seguir" tamano={20} /></Link>
-      </Seccion>
-      </div>
-    </>
-  );
-}
-
-interface Consulta { isPending: boolean; isError: boolean; error: Error | null; data: unknown; refetch: () => unknown }
-
-const esSinConexion = (c: Consulta) => falloSinDatos(c) && c.error instanceof ErrorApi && c.error.codigo === "sin_conexion";
-
-/**
- * El nombre del establecimiento. A quien tiene más de uno (RF-28), tocarlo le abre la lista para pasar a otro: el
- * panel y también los audios del bot quedan en el elegido.
- */
-function NombreEstablecimiento() {
-  const yo = useYo();
-  const cambiar = useCambiarEstablecimiento();
-  const [abierto, setAbierto] = useState(false);
-  const nombre = yo.data?.establecimiento.nombre ?? "";
-  const lista = yo.data?.establecimientos ?? [];
-  if (lista.length < 2) return <span className="inicio__establecimiento">{nombre}</span>;
-  const corte = nombre.lastIndexOf(" ");
-  const [antes, ultima] = corte < 0 ? ["", nombre] : [nombre.slice(0, corte), nombre.slice(corte + 1)];
-  const cerrar = () => {
-    if (cambiar.isPending) return;
-    cambiar.reset();
-    setAbierto(false);
-  };
-  return (
-    <>
-      {/* El nombre queda como el texto solo (pedido del 17/12); la flecha, pegada a la última palabra, es el botón.
-          Tocar el nombre también abre la lista. */}
-      <span className="inicio__establecimiento" onClick={() => setAbierto(true)}>
-        {antes && `${antes} `}<span className="inicio__elegir-fin">{ultima}<button type="button" className="inicio__elegir"
-          aria-haspopup="dialog" aria-label="Cambiar de establecimiento" onClick={(e) => { e.stopPropagation(); setAbierto(true); }}>
-          <Icono nombre="abajo" tamano={22} />
-        </button></span>
-      </span>
-      {/* Va en el body y no adentro del h1: ahí heredaba la letra ancha y gruesa del título. */}
-      {abierto && createPortal(
-        <Dialogo titulo="Establecimiento" alCerrar={cerrar} bloqueado={cambiar.isPending}>
-          <p className="inicio__elegir-nota">Lo que cargues por el panel o por audio va al que elijas.</p>
-          {cambiar.isError && <Aviso tipo="error">{cambiar.error instanceof ErrorApi ? cambiar.error.message : "No se pudo cambiar. Probá de nuevo."}</Aviso>}
-          <ul className="inicio__revisar inicio__establecimientos">
-            {lista.map((e) => {
-              const actual = e.id === yo.data?.establecimiento.id;
-              return (
-                <li key={e.id}>
-                  <button type="button" aria-current={actual || undefined} disabled={cambiar.isPending}
-                          onClick={() => actual ? cerrar() : cambiar.mutate(e.id, { onSuccess: () => setAbierto(false) })}>
-                    <span>{e.nombre}<small>{e.rol === "dueno" ? "Dueño" : "Encargado"}{actual && " · el actual"}</small></span>
-                    {actual ? <Icono nombre="listo" tamano={22} /> : <Icono nombre="seguir" tamano={22} />}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <button type="button" className="boton" onClick={cerrar} disabled={cambiar.isPending}>Volver</button>
-        </Dialogo>,
-        document.body,
+      {compu ? (
+        <>
+          <div className="inicio__tablero">
+            <div>
+              <OrdenesPendientes />
+              <EstadoProductivo t={t} />
+              <UltimosTrabajos t={t} />
+            </div>
+            <div>
+              {revisar}
+              {t.verCostos && <GestionDeCampana t={t} />}
+              <GasoilYSilobolsas t={t} />
+              <LluviaRegistrada t={t} />
+            </div>
+          </div>
+          <div className="tarjetas">
+            {PLANIFICAR.map((p) => <Tarjeta key={p.a} a={p.a} rotulo={p.rotulo} valor={p.titulo} nota={p.detalle} />)}
+          </div>
+        </>
+      ) : (
+        <>
+          <OrdenesPendientes />
+          {revisar}
+          <EstadoProductivo t={t} />
+          <div className="tarjetas">
+            <Tarjeta a="/lluvias" lluvia rotulo={<><Icono nombre="lluvia" tamano={20} />Lluvias</>} consulta={t.lluvias} valor={`${formatearMm(t.lluvias.data?.total_mm ?? "0")} mm`} nota={`Últimos ${DIAS} días`} />
+            {t.verCostos && <Tarjeta a="/gastos" rotulo={<><Icono nombre="analisis" tamano={20} />Gastos</>} consulta={t.gasto} valor={gastoTotal(t, 0)} nota={`Campaña ${t.gasto.data?.nombre ?? ""}`} />}
+          </div>
+          <GasoilYSilobolsas t={t} />
+          <UltimosTrabajos t={t} />
+          <section className="hoja" aria-label="Planificación">
+            <h2 className="hoja__titulo">Planificación</h2>
+            <ul className="filas">{PLANIFICAR.map((p) => <Fila key={p.a} a={p.a} titulo={p.titulo} detalle={p.detalle} />)}</ul>
+          </section>
+        </>
       )}
     </>
   );
 }
 
-function Seccion({ zona, titulo, consultas, children }: { zona: "cultivos" | "lluvia" | "ultimas"; titulo: string; consultas: Consulta[]; children: ReactNode }) {
-  // Sin conexión lo avisa una sola vez Inicio: la sección muestra lo que ya tenía o queda vacía, sin otro error.
-  if (consultas.some(esSinConexion)) {
-    return (
-      <section className={`hoja inicio__${zona}`} aria-label={titulo}>
-        <h2 className="hoja__titulo">{titulo}</h2>
-        {consultas.every((c) => c.data !== undefined) ? children : <p className="vacio">Sin datos por ahora.</p>}
-      </section>
-    );
+/** Lo que ayuda a decidir. Acá entra también la calculadora de margen (Números), cuando esté. */
+const PLANIFICAR = [
+  { a: "/cobertura", rotulo: "Planificar insumos", titulo: "¿Para cuántas ha alcanza?", detalle: "Semillas y productos que tenés" },
+  { a: "/analisis", rotulo: "Mirar la campaña", titulo: "Comparar lotes", detalle: "Los del mismo cultivo, uno al lado del otro" },
+];
+
+/** Una tarjeta con un dato, que se toca entera. */
+function Tarjeta({ a, rotulo, valor, nota, consulta, lluvia = false }: { a: string; rotulo: ReactNode; valor: string; nota: string; consulta?: Consulta; lluvia?: boolean }) {
+  const origen = useOrigen();
+  // Con un error no es un enlace: adentro va el botón para reintentar.
+  if (consulta && falloSinDatos(consulta) && !esSinConexion(consulta)) {
+    return <div className="dato dato--error"><span className="dato__rotulo">{rotulo}</span><AvisoReintentar consulta={consulta} /></div>;
   }
-  const fallo = consultas.find(falloSinDatos);
+  const dato = <><span className="dato__valor numero">{valor}</span><span className="dato__nota">{nota}</span></>;
   return (
-    <section className={`hoja inicio__${zona}`} aria-label={titulo}>
-      <h2 className="hoja__titulo">{titulo}</h2>
-      {fallo ? (
-        <Aviso tipo="error">
-          {fallo.error!.message}{" "}
-          <button type="button" className="boton boton--chico" onClick={() => consultas.forEach((c) => void c.refetch())}>Reintentar</button>
-        </Aviso>
-      ) : consultas.some((c) => c.isPending) ? <Cargando /> : children}
+    <Link className={`dato${lluvia ? " dato--lluvia" : ""}`} to={a} state={origen()}>
+      <span className="dato__rotulo">{rotulo}<span className="flecha"><Icono nombre="seguir" /></span></span>
+      {consulta ? <Dato consulta={consulta} alto={2}>{dato}</Dato> : dato}
+    </Link>
+  );
+}
+
+function resumenDelCampo(t: Tablero): string | undefined {
+  if (!t.campos.data) return undefined;
+  const campos = t.campos.data.campos.length;
+  const lotes = lotesDe(t.campos.data.campos);
+  if (lotes.length === 0) return undefined;
+  return `${lotes.length} ${lotes.length === 1 ? "lote" : "lotes"} en ${campos} ${campos === 1 ? "campo" : "campos"} · ${formatearSinCeros(sumarTextos(lotes.map((l) => l.ha_limpias)))} ha limpias`;
+}
+
+/** Cuántas ha hay de cada cultivo. Cada uno lleva a sus lotes. */
+function EstadoProductivo({ t }: { t: Tablero }) {
+  const origen = useOrigen();
+  const lotes = lotesDe(t.campos.data?.campos ?? []);
+  const grupos = porCultivo(lotes);
+  const total = sumarTextos(grupos.map((g) => g.ha));
+  const conCultivo = sumarTextos(grupos.filter((g) => g.surco !== "preparacion").map((g) => g.ha));
+  return (
+    <section className="hoja" aria-label="Estado productivo">
+      <div className="hoja__cabeza">
+        <h2 className="hoja__titulo">Estado productivo</h2>
+        <Link className="hoja__ver" to="/lotes" state={origen()}>{lotes.length > 0 ? `${formatearSinCeros(total)} ha limpias` : "Ver lotes"}<span className="flecha"><Icono nombre="seguir" /></span></Link>
+      </div>
+      <Dato consulta={t.campos}>
+        {lotes.length === 0 ? <p className="vacio">Todavía no hay lotes cargados.</p> : (
+          <>
+            <p className="estado__resumen"><span className="numero-grande">{formatearSinCeros(conCultivo)} ha con cultivo</span><strong>{Math.round((Number(conCultivo) / Number(total)) * 100) || 0}% del total</strong></p>
+            <div className="reparto" aria-hidden="true">
+              {grupos.map((g) => <span key={g.nombre} className={`surco--${g.surco}`} style={{ "--parte": Number(g.ha) } as CSSProperties} />)}
+            </div>
+            <ul className="estado__cultivos" aria-label="Hectáreas por cultivo">
+              {grupos.map((g) => (
+                <Fila key={g.nombre} surco={g.surco} titulo={g.nombre} dato={`${formatearSinCeros(g.ha)} ha`}
+                  detalle={g.lotes.length === 1 ? g.lotes[0].nombre : `${g.lotes.length} lotes`}
+                  a={g.surco === "preparacion" ? "/lotes?ver=preparacion" : g.cultivo ? `/lotes?cultivo=${encodeURIComponent(g.cultivo)}` : "/lotes?ver=con-cultivo"} />
+              ))}
+            </ul>
+          </>
+        )}
+      </Dato>
     </section>
   );
 }
 
-type Barra = { clave: string; nombre: string; valor: number; texto: string; color: Surco | "lluvia"; pie?: string; emoji?: string };
-
-/** Un dibujo al lado del cultivo para reconocerlo de un vistazo; la preparación, un tractor. */
-const EMOJI_CULTIVO: Record<string, string> = { soja: "🌱", maiz: "🌽", girasol: "🌻", algodon: "☁️", trigo: "🌾", sorgo: "🌾" };
-export function emojiDe(nombre: string): string {
-  const clave = nombre.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
-  if (clave === "preparacion") return "🚜";
-  return EMOJI_CULTIVO[clave] ?? "🌿";
+/** Lo gastado en la campaña, o que todavía no se sabe (RN-10). */
+function gastoTotal(t: Tablero, decimales: number): string {
+  const g = t.gasto.data;
+  if (!g) return "";
+  if (sinCostoTodavia(g.total_usd, g.incompletas)) return "Sin costo todavía";
+  return formatearImporte(multiplicarTextos([g.total_usd], decimales) ?? g.total_usd, "USD");
 }
 
-/** Barras verticales: la altura es proporcional a la mayor. El número va escrito, no depende de la barra. */
-function Barras({ items }: { items: Barra[] }) {
-  const mayor = Math.max(...items.map((i) => i.valor), 1);
+/** En la compu: lo gastado en total y por ha de cada cultivo. */
+function GestionDeCampana({ t }: { t: Tablero }) {
+  const origen = useOrigen();
+  const g = t.gasto.data;
+  const lotes = lotesDe(t.campos.data?.campos ?? []).filter(tieneCultivo);
+  const deQue = !g ? [] : [
+    [sumarTextos(g.campanas.map((c) => c.total_usd)), "con cultivo"], [sumarTextos(g.en_preparacion.map((c) => c.total_usd)), "en preparación"], [g.desmontes_usd, "de desmonte"],
+  ].filter(([usd]) => Number(usd) > 0);
   return (
-    <ul className="barras">
-      {items.map((i) => (
-        <li key={i.clave}>
-          <span className="barras__valor numero">{i.texto}</span>
-          <span className="barras__caja" aria-hidden="true">
-            <span className={`barras__barra barras__barra--${i.color}`} style={{ "--parte": `${(i.valor / mayor) * 100}%` } as CSSProperties} />
-          </span>
-          <span className="barras__nombre">{i.emoji && <span className="barras__emoji" aria-hidden="true">{i.emoji}</span>}{i.nombre}</span>
-          {i.pie && <span className="barras__pie">{i.pie}</span>}
-        </li>
-      ))}
-    </ul>
+    <section className="hoja" aria-label="Gestión de campaña">
+      <div className="hoja__cabeza">
+        <h2 className="hoja__titulo">Gestión de campaña</h2>
+        <Link className="hoja__ver" to="/gastos" state={origen()}>Ver los gastos<span className="flecha"><Icono nombre="seguir" /></span></Link>
+      </div>
+      <Dato consulta={t.gasto}>
+        <p className="numero-grande">{gastoTotal(t, 2)}</p>
+        {/* Si todo es de lo mismo, el total ya lo dijo. */}
+        {deQue.length > 0 && <p className="suave" style={{ margin: "0.25rem 0 0.5rem" }}>{deQue.length === 1 ? `Todo ${deQue[0][1]}` : deQue.map(([usd, que]) => `${formatearImporte(usd, "USD")} ${que}`).join(" · ")}</p>}
+        <ul className="filas">
+          {(g?.campanas ?? []).map((c) => {
+            const suyos = lotes.filter((l) => l.ciclo.cultivo?.id === c.cultivo.id).length;
+            const porHa = sinCostoTodavia(c.total_usd, c.incompletas) ? "Sin costo todavía" : c.total_ha_usd ? `${formatearImporte(c.total_ha_usd, "USD")}/ha` : formatearImporte(c.total_usd, "USD");
+            return (
+              <Fila key={c.cultivo.id} titulo={c.cultivo.nombre} dato={porHa} detalle={suyos > 1 ? `Comparar los ${suyos} lotes` : `${formatearSinCeros(c.ha_limpias)} ha`}
+                a={suyos > 1 ? aComparar(c) : `/gastos/campana/${encodeURIComponent(c.cultivo.id)}/${c.campana}`} />
+            );
+          })}
+        </ul>
+      </Dato>
+    </section>
   );
 }
 
-function Cultivos({ consulta }: { consulta: ReturnType<typeof useCampos> }) {
-  const grupos = new Map<string, { ha: string[]; color: Surco }>();
-  for (const lote of (consulta.data?.campos ?? []).flatMap((c) => c.lotes)) {
-    const abierto = lote.ciclo?.estado === "abierto" ? lote.ciclo : null;
-    const nombre = abierto ? abierto.cultivo?.nombre ?? "Otro" : "Preparación";
-    const grupo = grupos.get(nombre) ?? { ha: [], color: surcoDe(lote) };
-    grupo.ha.push(abierto?.ha_limpias ?? lote.ha_limpias);
-    grupos.set(nombre, grupo);
-  }
-  const lista = [...grupos].map(([nombre, g]) => ({ nombre, color: g.color, ha: sumarTextos(g.ha) })).sort((a, b) => Number(b.ha) - Number(a.ha));
-  const total = sumarTextos(lista.map((g) => g.ha));
+/** El gasoil a favor y el grano embolsado. Lo que no hay no ocupa lugar. */
+function GasoilYSilobolsas({ t }: { t: Tablero }) {
+  const saldo = t.gasoil.data?.saldo;
+  const bolsas = t.silobolsas.data;
+  const cuantas = bolsas?.silobolsas.length ?? 0;
+  const hayGasoil = !!saldo && Number(saldo.a_favor) !== 0;
+  if (!hayGasoil && cuantas === 0) return null;
+  const deMas = hayGasoil && Number(saldo.a_favor) < 0;
   return (
-    <Seccion zona="cultivos" titulo="Composición" consultas={[consulta]}>
-      {lista.length === 0 ? <p className="vacio">Todavía no hay lotes cargados.</p> : (
-        <>
-        <p className="inicio__total">{formatearSinCeros(total)} ha en total</p>
-        <Barras items={lista.map((g) => ({
-          clave: g.nombre, nombre: g.nombre, valor: Number(g.ha), color: g.color, emoji: emojiDe(g.nombre),
-          texto: `${formatearSinCeros(g.ha)} ha`, pie: `${Math.round((Number(g.ha) / Number(total)) * 100)}%`,
-        }))} />
-        </>
-      )}
-    </Seccion>
+    <section className="hoja" aria-label="Gasoil y silobolsas">
+      <ul className="filas">
+        {hayGasoil && (
+          <Fila a="/gasoil" dibujo="camion" titulo={deMas ? "Gasoil de más" : "Gasoil a favor"} dato={litros(sinSigno(saldo.a_favor))}
+            detalle={deMas ? "Trajeron más de lo comprado" : "Falta que lo traigan"} />
+        )}
+        {cuantas > 0 && (
+          <Fila a="/silobolsas" dibujo="silobolsas" titulo={cuantas === 1 ? "1 silobolsa" : `${cuantas} silobolsas`}
+            detalle={bolsas!.totales.map((x) => `${x.cultivo.nombre} ${toneladas(x.toneladas)}`).join(" · ")} />
+        )}
+      </ul>
+    </section>
   );
 }
 
-function ParaRevisar({ negativos, sinPrecio, incompletos }: { negativos: number; sinPrecio: number; incompletos: number }) {
+/** Las últimas labores. Una hecha desde una orden dice cuál. */
+function UltimosTrabajos({ t }: { t: Tablero }) {
+  const origen = useOrigen();
+  const nombre = useNombreDeLote();
+  const orden = new Map((t.ordenes.data?.ordenes ?? []).flatMap((o) => (o.labor ? [[o.labor.id, o.nombre] as const] : [])));
+  const labores = [...(t.labores.data?.labores ?? [])].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en)).slice(0, 3);
+  return (
+    <section className="hoja" aria-label="Últimos trabajos">
+      <div className="hoja__cabeza">
+        <h2 className="hoja__titulo">Últimos trabajos</h2>
+        <Link className="hoja__ver" to="/historial" state={origen()}>Ver todos<span className="flecha"><Icono nombre="seguir" /></span></Link>
+      </div>
+      <Dato consulta={t.labores}>
+        {labores.length === 0 ? <p className="vacio">No hay labores cargadas en los últimos {DIAS} días.</p> : (
+          <ul className="filas">
+            {labores.map((l) => (
+              <Fila key={l.id} a={`/labores/${encodeURIComponent(l.id)}`} titulo={nombre(l.lote)} dato={`${formatearSinCeros(l.ha)} ha`}
+                detalle={[primeraMayuscula(fechaRelativa(l.fecha, t.hoyAr)), l.tipo.nombre, orden.get(l.id)].filter(Boolean).join(" · ")} />
+            ))}
+          </ul>
+        )}
+      </Dato>
+    </section>
+  );
+}
+
+/** En la compu: lo que llovió en los últimos 30 días y cuándo fue la última. */
+function LluviaRegistrada({ t }: { t: Tablero }) {
+  const origen = useOrigen();
+  const ultima = mmPorDia(t.lluvias.data).filter((d) => Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+  return (
+    <section className="hoja" aria-label="Lluvia registrada">
+      <h2 className="hoja__titulo">Lluvia registrada</h2>
+      <Dato consulta={t.lluvias}>
+        <p className="estado__resumen"><span className="numero-grande">{formatearMm(t.lluvias.data?.total_mm ?? "0")} mm</span><strong>Últimos {DIAS} días</strong></p>
+        <p style={{ marginTop: 0 }}>{ultima ? `La última, de ${formatearMm(ultima.mm)} mm: ${fechaRelativa(ultima.fecha, t.hoyAr)}.` : "No hay lluvias cargadas en esos días."}</p>
+      </Dato>
+      <Link className="boton boton--ancho" to="/lluvias" state={origen()}>Ver por fecha y zona<Icono nombre="seguir" tamano={18} /></Link>
+    </section>
+  );
+}
+
+function ParaRevisar({ t }: { t: Tablero }) {
+  const origen = useOrigen();
+  const [abierto, setAbierto] = useState(false);
+  const negativos = t.productos.data?.productos.filter(conStockNegativo).length ?? 0;
+  const sinPrecio = t.productos.data?.productos.filter(esSinPrecio).length ?? 0;
+  const incompletos = t.verCostos ? t.labores.data?.labores.filter((l) => l.costos?.costo_incompleto).length ?? 0 : 0;
   const cosas = [
     negativos && { texto: `${negativos} ${negativos === 1 ? "producto" : "productos"} con stock negativo`, a: "/productos?ver=negativos" },
     sinPrecio && { texto: `${sinPrecio} ${sinPrecio === 1 ? "producto" : "productos"} sin precio`, a: "/productos?ver=sin-precio" },
     incompletos && { texto: `${incompletos} ${incompletos === 1 ? "labor" : "labores"} con costo incompleto`, a: "/historial?ver=costo-incompleto" },
   ].filter((c): c is { texto: string; a: string } => !!c);
-  const origen = useOrigen();
-  const [abierto, setAbierto] = useState(false);
   if (cosas.length === 0) return null;
-  const cuantas = negativos + sinPrecio + incompletos;
   // El título y cuántas cosas hay (pedido del 23/12/2026): el detalle se abre en una pestaña flotante, como los avisos.
   return (
-    <div className="inicio__pendiente">
+    <div>
       <button type="button" className="inicio__revisar-caja" onClick={() => setAbierto(true)} aria-haspopup="dialog">
-        <strong>Para revisar ({cuantas})</strong>
-        <Icono nombre="seguir" tamano={22} />
+        <strong>Para revisar ({negativos + sinPrecio + incompletos})</strong>
+        <span className="flecha"><Icono nombre="seguir" /></span>
       </button>
       {abierto && (
         <Dialogo titulo="Para revisar" alCerrar={() => setAbierto(false)}>
@@ -243,22 +317,5 @@ function ParaRevisar({ negativos, sinPrecio, incompletos }: { negativos: number;
         </Dialogo>
       )}
     </div>
-  );
-}
-
-function Ultimas({ hoyAr, cargas }: { hoyAr: string; cargas: { id: string; fecha: string; icono: "labor" | "lluvia"; titulo: string; detalle: string }[] }) {
-  if (cargas.length === 0) return <p className="vacio">Todavía no hay cargas.</p>;
-  return (
-    <ul className="lista">
-      {cargas.map((c) => (
-        <li key={c.id} className="inicio__carga">
-          <span className="menu__circulo menu__circulo--claro"><Icono nombre={c.icono} tamano={22} /></span>
-          <span className="carga__textos">
-            <span className="lista__principal">{c.titulo}</span>
-            <span className="lista__secundario">{c.detalle} · {fechaRelativa(c.fecha, hoyAr)}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
   );
 }

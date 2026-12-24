@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
+import { sumarDias } from "../util/fechas";
 import { sumarTextos } from "../util/numeros";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
@@ -31,6 +32,13 @@ export function useLluvias(desde?: string, hasta?: string, habilitada = true) {
     // Sin placeholderData: al cambiar de período no se muestra el total del período anterior como si fuera el nuevo.
   });
 }
+
+/** Las del último año: de ahí salen los totales por mes, desde la siembra y por zona. */
+export const useLluviasDelAnio = (hoyAr: string) => useLluvias(sumarDias(hoyAr, -364), hoyAr);
+
+/** Los mm desde un día, ese incluido. */
+export const mmDesde = (lista: ListaLluvias | undefined, desde: string): string =>
+  sumarTextos(mmPorDia(lista).filter((d) => d.fecha >= desde).map((d) => d.mm));
 
 export function useRevisarLluvia() {
   const api = useApi();
