@@ -519,3 +519,23 @@ Para responder antes, el bot hace varias cosas a la vez:
 
 | 23 Dic 2026 | El bot muestra "escribiendo…" en lugar de mandar "Procesando el audio...", y hace a la vez lo que antes hacía de a un paso (RNF-07) | La espera se notaba. Se aceptan algunas llamadas de más al modelo a cambio de unos 2 segundos menos |
 |---|---|---|
+
+---
+
+## 24/12 · Varios productos con distintas concentraciones se preguntan juntos
+
+**Modifica RB-26.** Se agrega al final:
+
+> Si en la misma carga hay dos o más productos para elegir y sus opciones solo cambian en la concentración, el bot los pregunta en un solo mensaje, sin precios, y la persona responde con los porcentajes, en ese orden o con los nombres:
+>
+> ¿Cuál es cada uno? Por ejemplo: «69 y 24»
+>
+> Glifosato: 69%, 66% o 79%
+> Cletodim: 24%, 48% o 36%
+>
+> Si responde uno solo, el bot pregunta el que falta. Las semillas, los productos con alguna opción sin porcentaje y las listas con "Ninguno, crearlo nuevo" (RB-28) se preguntan de a uno, con la lista numerada. (24/12/2026)
+
+#### Registro de decisiones, fila nueva
+
+| 24 Dic 2026 | Dos o más productos con varias concentraciones se eligen con una sola respuesta ("69 y 24"), en labores, órdenes y compras (RB-26) | Cada pregunta de más son unos 20 segundos, y con un audio es más cómodo decir los porcentajes que números de lista. A cambio, esa pregunta no muestra los precios |
+|---|---|---|
