@@ -1,0 +1,11 @@
+nombre = "Una compra de «soja 67i70» tampoco vuelve a preguntar cuál"
+origen = "Audios del 21/12/2026 (RB-26)"
+causa = "regla"
+
+[[turnos]]
+persona = "Compré 20 bolsas de soja 67i70 a 30 dólares la bolsa."
+contiene = ["Compra: 20 bolsas", "Soja DM 67i70"]
+no_contiene = ["¿cuál?", "Producto nuevo"]
+
+[resultado]
+cargadas = {}

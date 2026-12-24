@@ -32,7 +32,10 @@ from micampo.bot.textos import ORDEN_CANCELADA, normalizar
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import ordenes as op
 
-_LITROS = r"\b(?:de|es|son|eran?|unos?|el|un|tanque|caldo|l|lts?|litros?|por|x|cada|ha|has|hectareas?)\b"
+# Lo que puede acompañar al número de cada dato. Lo que es del otro («60 por ha» cuando se preguntó el tanque) no está:
+# eso lo lee el modelo. El nombre del equipo se acepta solo si es el de la orden.
+_LITROS = {"tanque": "del?|es|son|eran?|unos?|el|un|l|lts?|litros?|tanque",
+           "caldo": "del?|es|son|eran?|unos?|el|un|l|lts?|litros?|caldo|por|x|cada|ha|has|hectareas?"}
 _DOSIS = rf"{_POR_HA}|\b(?:{'|'.join(p for _, p in _UNIDADES_DOSIS)}|de|es|son|van|a)\b"
 _INSUMO = re.compile(r"insumo\.(\d+)(?:\.(dosis|categoria|unidad|parecido|nuevo))?")
 
@@ -104,8 +107,8 @@ class Orden(Labor):
             palabras = normalizar(texto).split()
             dichos = [e for e in op.EQUIPOS if e in palabras]
             return {**n, "equipo": dichos[0]} if len(dichos) == 1 and len(palabras) <= 4 else None
-        if campo in ("tanque", "caldo"):
-            litros = numero_suelto(texto, _LITROS)
+        if campo in _LITROS:
+            litros = numero_suelto(texto, rf"\b(?:{_LITROS[campo]}|{datos['equipo']})\b")
             return {**n, campo: a_texto(litros)} if litros is not None else None
         m = _INSUMO.fullmatch(campo)
         insumo, que = (n["insumos"][int(m.group(1))], m.group(2)) if m else (None, None)

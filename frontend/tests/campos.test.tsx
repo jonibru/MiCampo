@@ -19,12 +19,13 @@ describe("ver campos y lotes", () => {
     expect(lotes).toHaveLength(2);
     expect(lotes[0]).toHaveTextContent("Lote 1");
     expect(lotes[0]).toHaveTextContent("120 ha limpias · 30 ha de monte");
-    expect(lotes[0]).toHaveTextContent("Ciclo: Soja 2026/27");
+    expect(lotes[0]).toHaveTextContent("Soja 2026/27");
     expect(lotes[1]).toHaveTextContent("80 ha limpias");
     expect(lotes[1]).not.toHaveTextContent("monte");
     expect(lotes[1]).toHaveTextContent("En preparación");
     const bajo = await campo("El Bajo");
-    expect(within(bajo).getByText("Sin ciclo")).toBeInTheDocument();
+    expect(bajo).toHaveTextContent("En preparación"); // sin ciclo es lo mismo: no está sembrado (pedido del 24/12)
+    expect(bajo).not.toHaveTextContent("Sin ciclo");
     expect(screen.queryByRole("region", { name: "Campo Campo Viejo" })).not.toBeInTheDocument();
   });
 

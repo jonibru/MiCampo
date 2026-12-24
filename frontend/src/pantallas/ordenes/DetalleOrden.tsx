@@ -6,6 +6,8 @@ import { comparteArchivos, useAnularOrden, useHacerOrden, useMandarPdf, useOrden
 import type { Orden } from "../../api/tipos";
 import { AvisoAnulada, DialogoAnularCarga } from "../../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../../ui/comunes";
+import { Dibujo } from "../../ui/dibujos";
+import { ParaPagarLabor } from "../../ui/margen";
 import { TablaTachadas, useDesdeArriba } from "../../ui/ordenes";
 import { useVolver } from "../../ui/volver";
 import { fechaLarga, momento } from "../../util/fechas";
@@ -69,9 +71,12 @@ export function DetalleOrden() {
       <Encabezado titulo={o.nombre} detalle={`${o.lote.nombre} · ${o.lote.campo}`} volver={volver} />
       {anulada && <AvisoAnulada texto={`Listo: anulaste la ${o.nombre}.`} />}
       <section className="hoja" aria-label="Datos de la orden">
-        <div className="hoja__cabeza">
-          <h2 className="hoja__titulo">Pulverización</h2>
-          {!anulada && <span className={`etiqueta${o.labor ? "" : " etiqueta--atencion"}`}>{o.labor ? "Hecha" : "Pendiente"}</span>}
+        <div className="hoja__cabeza hoja__cabeza--dibujo">
+          <div>
+            {!anulada && <span className={`etiqueta${o.labor ? "" : " etiqueta--atencion"}`}>{o.labor ? "Hecha" : "Pendiente"}</span>}
+            <h2 className="hoja__titulo">Pulverización</h2>
+          </div>
+          <Dibujo nombre="pulverizadora" />
         </div>
         <dl className="datos">
           <dt>Superficie</dt><dd>{formatearSinCeros(o.ha)} ha</dd>
@@ -87,6 +92,13 @@ export function DetalleOrden() {
         <TablaTachadas tachadas={o.tachadas} />
         {!anulada && <Mandar orden={o} />}
       </section>
+
+      {!anulada && o.para_pagar && (
+        <section className="hoja" aria-label="Para pagar esta labor">
+          <h2 className="hoja__titulo">Para pagar esta labor</h2>
+          <ParaPagarLabor pago={o.para_pagar} />
+        </section>
+      )}
 
       {!anulada && (o.labor ? (
         <section className="hoja" aria-label="La labor">

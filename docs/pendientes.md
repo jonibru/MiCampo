@@ -12,10 +12,8 @@ Solo lo que falta. Al terminar algo se borra de acá (el detalle de lo hecho que
 
 Diseño, decisiones y orden en `docs/mejoras-diciembre/diseno.md`. Una sesión por punto.
 
-- [ ] A. Cargar silobolsa (panel y WhatsApp): en el PR #120
-- [ ] B. Orden de trabajo para el plaguero, con PDF
 - [ ] 1. Precio usado en cada labor
-- [ ] 2. Calculadora de margen (incluye alquiler, rinde de empate y precio del grano)
+- [ ] 2. Calculadora de margen: hecha en `backend/calculadora-margen`; falta mergear y aplicar la migración en la nube
 - [ ] 3. Resto de granos: sacar kilos, entregas y plata en granos
 - [ ] 4. Campaña que viene
 - [ ] Dato que falta: 9 tarifas de labores.
@@ -32,15 +30,12 @@ El código ya está publicado y la migración aplicada; hasta hacer esto, el bot
 
 - [ ] Meta: agregar cada teléfono nuevo (el número de prueba admite 5).
 - [ ] Armar y probar el borrado a pedido de la cuenta, los mensajes y los audios de una persona: los términos lo ofrecen.
-- [ ] Conciliar con el Google Doc, que dice que el administrador habilita cada cuenta (RF-23, decisión del 4/12): hoy alcanza con el código de invitación.
 
 ### Bot: lo que trabó las cargas del 20/12
 
 Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paréntesis, prioridad y riesgo de tocarlo.
 
 - [ ] **Avisar cuando una carga queda sin confirmar** (alta, riesgo medio). El vencimiento de 30 minutos (RB-22) solo se mira cuando la persona vuelve a escribir: la siembra de Kovalchuk (Zago, 19/12) quedó sin cargar y nadie se enteró. Aprobado: recordatorio a los 30 minutos. Cómo: el worker revisa cada tanto las preguntas sin respuesta y manda un recordatorio único, dentro de las 24 h de WhatsApp. Cuidar que no avise dos veces ni choque con un "Sí" que llega en ese momento.
-- [ ] **No volver a preguntar la variedad si ya se dijo** (alta, riesgo bajo). "Soja 60i62" y "soja 67i70" muestran la lista; "67i70" solo, no. Cómo: en `cargas/productos.py`, si una sola opción contiene todas las palabras dichas (sin "variedad", "semilla" ni el cultivo), elegirla. Si coinciden dos, se sigue preguntando (RB-26).
-- [ ] **"60 y 62" es 60i62** (alta, riesgo bajo). La transcripción lo separó y el bot armó dos semillas. Cómo: en siembras, unir "NN y NN" solo si esa variedad existe en el catálogo o en el establecimiento. Además, si un mismo producto queda dos veces en una labor, preguntar en vez de sumarlo.
 - [ ] **Avisar posibles cargas duplicadas** (alta, riesgo bajo). Si el lote ya tiene una labor del mismo tipo en los 3 días anteriores o posteriores, decirlo en la confirmación con fecha, productos y quién la cargó. Avisa, no bloquea. Mismas reglas en el panel. Caso a revisar: Zago, Lote 152, tiene dos siembras vigentes (17/12 y 20/12) y el mismo Cletodim (140 l) en dos labores.
 - [ ] **Respuestas más cortas** (alta, riesgo bajo). Ya van separadas con renglones en blanco y sin el aviso de stock negativo (21/12). Falta acortar: un renglón por producto y un solo renglón cuando falta el precio de varios. Acordar antes el formato con ejemplos.
 - [ ] **"No me cargaste los productos"** después de cargar (media, riesgo medio): mostró la misma labor sin preguntar cuáles. Cómo: tomarlo como corrección y pedir los productos que faltan.
@@ -116,7 +111,6 @@ MICAMPO_EVAL=1 pytest tests/bot/test_casos.py -k "claude and (02_ or 17_ or 18_ 
 - [ ] **Audios en la nube (RB-03):** al 22/12, 157 audios y ninguno guardado. El usuario técnico está bien creado y nunca inició sesión: en Render falta `SUPABASE_PUBLISHABLE_KEY`, `BOT_AUDIOS_EMAIL` o `BOT_AUDIOS_PASSWORD`. Cómo resolverlo: `mudanza-san-pablo.md`, "Antes".
 - [ ] **Mudar el backend a Northflank, en São Paulo:** la guía está lista; faltan los pasos en las consolas (`mudanza-san-pablo.md`).
 - [ ] **Cargar el secret `NORTHFLANK_TOKEN` en GitHub:** con él, la acción "Publicar backend" le pide el armado a Northflank si un merge a `main` no lo disparó, como el 23/12/2026. Sin él solo controla y avisa. Los permisos del token están en `backend/README.md`, "Publicar en Northflank".
-- [ ] Pasar al Google Doc lo que está en `decisiones-para-el-google-doc.md`.
 - [ ] Revisar con el dueño los precios de referencia de Venado: son aproximados, del 12/12. El mosquito está a 9 US$/ha y la selectiva a 4,5: la selectiva tendría que ser un poco más cara. Zago y Viento Norte solo tienen los tres precios del 21/12 (disco 25, desterronador 7, selectiva 4,5).
 - [ ] Confirmar en el bidón la concentración del Roundup líquido (hoy se toma como Glifosato 66%).
 - [ ] Consulta con el abogado y plazo de retención de los audios (RNF-04). Hoy no se borran solos.
@@ -124,7 +118,6 @@ MICAMPO_EVAL=1 pytest tests/bot/test_casos.py -k "claude and (02_ or 17_ or 18_ 
 ## Más adelante
 
 - Piloto 2 (enero): cosecha, envíos, stock de granos, ventas, rinde y márgenes.
-- Calculadora de margen proyectado por lote (piloto 2).
 - Ranking de lotes (idea del 22/12): margen y rinde de varias campañas, para ver cuáles rinden y cuáles conviene dejar de alquilar. Necesita la cosecha del piloto 2 y el alquiler.
 - Desmonte en el panel y en el bot (sacado el 21/12). La base, las operaciones y la API siguen; las pantallas están en el historial de git (`CargarDesmonte.tsx` y `Desmontes.tsx`).
 - Dominio propio (por ejemplo, el panel en `panel.micampo.com.ar`) y página web.

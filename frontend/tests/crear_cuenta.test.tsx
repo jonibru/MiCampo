@@ -175,7 +175,7 @@ describe("Activar el WhatsApp", () => {
     expect(tarjeta()).toHaveTextContent("desde el +54 9 3735401122");
     expect(tarjeta()).toHaveTextContent("Vence en 30 minutos");
     expect(within(tarjeta()).getByRole("link", { name: "Abrir WhatsApp" })).toHaveAttribute("href", `https://wa.me/15550001111?text=${codigo}`);
-    expect(await screen.findByRole("region", { name: "Composición" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Estado productivo" })).toBeInTheDocument();
   });
 
   it("cuando el bot lo recibe, la tarjeta se va sola y lo confirma", async () => {
@@ -223,7 +223,7 @@ describe("Activar el WhatsApp", () => {
     let pedidos = 0;
     servidor.events.on("request:start", ({ request }) => { if (request.url.endsWith("/codigo-telefono")) pedidos++; });
     abrir(como, "/inicio");
-    expect(await screen.findByRole("region", { name: "Composición" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Estado productivo" })).toBeInTheDocument();
     expect(screen.queryByText(/activar tu WhatsApp/)).not.toBeInTheDocument();
     expect(pedidos).toBe(0);
   });

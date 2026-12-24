@@ -1,4 +1,4 @@
-// Gasoil (RF-45, decisión del 23/12/2026): lo que se compró, lo que trajeron y lo que queda a favor, con el camión que se
+// Gasoil (RF-45, decisión del 23/12/2026): lo que se compró, lo que trajeron y lo que queda a favor, con el tanque que se
 // vacía. La compra se carga adentro de Cargar compra, con el precio opcional; lo que trajeron, desde "+ Cargar". Anular con
 // motivo (RN-09), si trajeron de más se avisa y se guarda igual (RN-32) y sin importes para el encargado sin costos (RB-18).
 import { screen, waitFor, within } from "@testing-library/react";
@@ -64,7 +64,7 @@ describe("cargar lo que trajeron", () => {
     expect(guardados[0].clave).toBeTruthy();
     await usuario.click(screen.getByRole("link", { name: "Ver el gasoil" }));
     expect((await aFavor()).getByText("3.000 litros")).toBeInTheDocument();
-    expect((await aFavor()).getByRole("img", { name: "Camión de gasoil lleno al 60 %" })).toBeInTheDocument();
+    expect((await aFavor()).getByRole("img", { name: "Tanque lleno al 60 %" })).toBeInTheDocument();
   });
 
   it("si trajeron más de lo comprado avisa y deja guardar igual (RN-32)", async () => {
@@ -77,7 +77,7 @@ describe("cargar lo que trajeron", () => {
     const saldo = await aFavor();
     expect(saldo.getByText("Trajeron de más")).toBeInTheDocument();
     expect(saldo.getByText("500 litros")).toBeInTheDocument();
-    expect(saldo.getByRole("img", { name: "Camión de gasoil vacío" })).toBeInTheDocument();
+    expect(saldo.getByRole("img", { name: "Tanque vacío" })).toBeInTheDocument();
     expect(saldo.getByText("Te trajeron más de lo que figura comprado. Fijate si falta cargar una compra.")).toBeInTheDocument();
   });
 
@@ -278,20 +278,36 @@ describe("cargar la compra, adentro de Cargar compra", () => {
 
 describe("cuánto queda a favor", () => {
   it.each([
-    ["recién comprado", [compra("c1", "60000.00")], "Tenés a favor", "60.000 litros", "Camión de gasoil lleno al 100 %"],
-    ["trajeron una parte", [compra("c1", "60000.00", "2026-12-01"), entrega("e1", "15000.00")], "Tenés a favor", "45.000 litros", "Camión de gasoil lleno al 75 %"],
-    ["queda un resto mínimo: no se ve vacío", [compra("c1", "60000.00", "2026-12-01"), entrega("e1", "59999.00")], "Tenés a favor", "1 litro", "Camión de gasoil lleno al 1 %"],
-    ["trajeron todo", [compra("c1", "5000.00", "2026-12-01"), entrega("e1", "5000.00")], "Tenés a favor", "0 litros", "Camión de gasoil vacío"],
-    ["trajeron de más", [compra("c1", "5000.00", "2026-12-01"), entrega("e1", "6500.00")], "Trajeron de más", "1.500 litros", "Camión de gasoil vacío"],
-    ["se compró de nuevo con un resto: el camión se llena otra vez", [compra("c1", "5000.00", "2026-11-01"), entrega("e1", "4000.00", "2026-11-10"), compra("c2", "3000.00")], "Tenés a favor", "4.000 litros", "Camión de gasoil lleno al 100 %"],
-  ])("%s", async (_, cargas, rotulo, litros, camion) => {
+    ["recién comprado", [compra("c1", "60000.00")], "Tenés a favor", "60.000 litros", "Tanque lleno al 100 %"],
+    ["trajeron una parte", [compra("c1", "60000.00", "2026-12-01"), entrega("e1", "15000.00")], "Tenés a favor", "45.000 litros", "Tanque lleno al 75 %"],
+    ["queda un resto mínimo: no se ve vacío", [compra("c1", "60000.00", "2026-12-01"), entrega("e1", "59999.00")], "Tenés a favor", "1 litro", "Tanque lleno al 1 %"],
+    ["trajeron todo", [compra("c1", "5000.00", "2026-12-01"), entrega("e1", "5000.00")], "Tenés a favor", "0 litros", "Tanque vacío"],
+    ["trajeron de más", [compra("c1", "5000.00", "2026-12-01"), entrega("e1", "6500.00")], "Trajeron de más", "1.500 litros", "Tanque vacío"],
+    ["se compró de nuevo con un resto: el tanque se llena otra vez", [compra("c1", "5000.00", "2026-11-01"), entrega("e1", "4000.00", "2026-11-10"), compra("c2", "3000.00")], "Tenés a favor", "4.000 litros", "Tanque lleno al 100 %"],
+  ])("%s", async (_, cargas, rotulo, litros, tanque) => {
     cargadas(...cargas);
     abrir("dueno", "/gasoil");
     const saldo = await aFavor();
     expect(saldo.getByText(rotulo).nextSibling).toHaveTextContent(new RegExp(`^${litros.replace(".", "\\.")}$`));
-    const dibujo = saldo.getByRole("img", { name: camion });
-    const nivel = Number(/(\d+) %/.exec(camion)?.[1] ?? 0) / 100;
-    expect(dibujo.querySelector<SVGElement>(".camion__gasoil")!.style.transform).toBe(`scaleX(${nivel && Math.max(0.04, nivel)})`);
+    const dibujo = saldo.getByRole("img", { name: tanque });
+    const nivel = Number(/(\d+) %/.exec(tanque)?.[1] ?? 0) / 100;
+    expect(dibujo.querySelector<HTMLElement>(".tanque__gasoil")!.style.transform).toBe(`scaleX(${nivel && Math.max(0.04, nivel)})`);
+  });
+
+  it.each([
+    ["10000.00", ["0", "2.500", "5.000", "7.500", "10.000"]],
+    ["7301.50", ["0", "1.825", "3.651", "5.476", "7.302"]],
+  ])("con %s litros comprados, la escala del tanque va de a un cuarto", async (litros, escala) => {
+    cargadas(compra("c1", litros, "2026-12-01"), entrega("e1", "4000.00"));
+    abrir("dueno", "/gasoil");
+    await aFavor();
+    expect([...document.querySelectorAll(".tanque__escala span")].map((x) => x.textContent)).toEqual(escala);
+  });
+
+  it("sin ninguna compra no hay escala", async () => {
+    abrir("dueno", "/gasoil");
+    expect((await aFavor()).getByRole("img", { name: "Tanque vacío" })).toBeInTheDocument();
+    expect(document.querySelector(".tanque__escala")).toBeNull();
   });
 
   it("dice cuánto se compró y cuánto trajeron, que no es lo que hay en el tanque, y ofrece cargar las dos cosas", async () => {
@@ -299,7 +315,7 @@ describe("cuánto queda a favor", () => {
     abrir("dueno", "/gasoil");
     const saldo = await aFavor();
     expect(saldo.getByText("Compraste 6.000 litros y te trajeron 3.000 litros.")).toBeInTheDocument();
-    expect(saldo.getByText("Es lo que falta que te traigan, no lo que hay en el tanque.")).toBeInTheDocument();
+    expect(saldo.getByText("Es lo que falta que te traigan, no lo que hay en el tanque del campo.")).toBeInTheDocument();
     expect(saldo.getByRole("link", { name: "Me trajeron gasoil" })).toHaveAttribute("href", "/gasoil/nuevo");
     expect(saldo.getByRole("link", { name: "Cargar una compra" })).toHaveAttribute("href", "/compras/nueva?que=gasoil");
   });
@@ -332,7 +348,7 @@ describe("cuánto queda a favor", () => {
   it("está en Más, con su ícono", async () => {
     const { usuario } = abrir("encargado", "/mas");
     const opcion = await screen.findByRole("link", { name: /^Gasoil/ });
-    expect(opcion).toHaveTextContent("Cuánto tenés y el historial");
+    expect(opcion).toHaveTextContent("Cuánto tenés a favor y el historial");
     expect(opcion.querySelector("[data-icono]")).toHaveAttribute("data-icono", "gasoil");
     await usuario.click(opcion);
     expect(await screen.findByRole("heading", { name: "Gasoil" })).toBeInTheDocument();

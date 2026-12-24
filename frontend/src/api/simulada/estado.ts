@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { CategoriaProducto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, TipoCombustible } from "../tipos";
+import type { CategoriaProducto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, TipoCombustible, ProyeccionGuardada } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -282,6 +282,10 @@ export interface EstadoSim {
   labores: LaborSim[];
   /** Valor de referencia vigente: "servicio:<código del tipo de labor>". */
   valores: Record<string, ValorSim>;
+  /** Precio de venta y flete y comisión de cada cultivo, en US$ por tonelada. */
+  granos: Record<string, { precio: string; flete: string }>;
+  /** Lo que se guardó en «¿Cuánto me deja?», por ciclo, con lo que iba gastado por ha en ese momento. */
+  proyecciones: Record<string, ProyeccionGuardada & { gastado_al_guardar: string | null }>;
   /** "usuario:clave" → id de la carga: la clave contra duplicados (Idempotency-Key). */
   claves: Record<string, string>;
   /** Códigos de invitación, sin guiones. */
@@ -358,6 +362,8 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       "servicio:pulverizacion_mosquito": { valor: "12.0000", vigente_desde: sumarDias(fechaHoy, -9) },
       "servicio:fertilizacion": { valor: "15.5000", vigente_desde: sumarDias(fechaHoy, -9) },
     },
+    granos: {},
+    proyecciones: {},
     claves: {},
     invitaciones: { [INVITACION_PRUEBA.replaceAll("-", "")]: "sin_usar" },
     hoy: fechaHoy,

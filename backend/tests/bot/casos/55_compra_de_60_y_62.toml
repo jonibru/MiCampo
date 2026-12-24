@@ -1,0 +1,16 @@
+nombre = "Una compra de «soja 60 y 62» es de la variedad 60i62"
+origen = "Pedido del 24/12/2026: lo mismo que en la siembra (audios del 21/12/2026)"
+causa = "transcripcion"
+
+[[turnos]]
+persona = "Compré 20 bolsas de soja 60 y 62 a 30 dólares la bolsa."
+contiene = ["Compra: 20 bolsas", "Soja DM 60i62", "US$ 600"]
+no_contiene = ["¿cuál?", "roducto nuevo"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la compra"]
+
+[resultado]
+cargadas = { compra = 1 }
+productos_creados = ["Soja DM 60i62"]       # la copia del catálogo; ninguno nuevo

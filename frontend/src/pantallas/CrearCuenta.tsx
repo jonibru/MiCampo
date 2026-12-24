@@ -4,6 +4,7 @@ import { ErrorApi } from "../api/cliente";
 import { useSesion } from "../sesion";
 import { TERMINOS, TERMINOS_VERSION } from "../terminos";
 import { Aviso, useIrAlError, useUnaVez } from "../ui/comunes";
+import { Paisaje } from "../ui/dibujos";
 import { Icono } from "../ui/iconos";
 import logo from "../ui/logo-mi-campo.webp";
 
@@ -72,6 +73,7 @@ export function CrearCuenta() {
 
   return (
     <main className="centrado">
+      <Paisaje />
       <div className="marca"><img src={logo} alt="Mi Campo" width={840} height={299} /></div>
       {creada ? (
         <section className="hoja">

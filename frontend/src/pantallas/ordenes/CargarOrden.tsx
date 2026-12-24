@@ -3,14 +3,17 @@ import { useNavigate } from "react-router-dom";
 import { useCampos } from "../../api/campos";
 import { ErrorApi, nuevaClave } from "../../api/cliente";
 import { useGuardarOrden } from "../../api/ordenes";
+import { useCalculadora } from "../../api/proyecciones";
 import type { DatosOrden, EquipoOrden, ResultadoProducto } from "../../api/tipos";
 import { useValores } from "../../api/valores";
-import { useYo } from "../../sesion";
+import { puedeVerTodo, useYo } from "../../sesion";
 import { useMarcarCarga, useSalirAlGuardar } from "../../ui/cargaEnCurso";
 import { Aviso, Encabezado, useIrAlError, useUnaVez } from "../../ui/comunes";
+import { ParaPagarLabor } from "../../ui/margen";
 import { CampoNumero, EJEMPLO, EQUIPOS_ORDEN, paraEscribir, TablaTachadas, useDesdeArriba } from "../../ui/ordenes";
 import { surcoDe } from "../../ui/surco";
 import { useVolver } from "../../ui/volver";
+import { pagoDeLabor } from "../../util/margen";
 import { formatearSinCeros, leerNumero } from "../../util/numeros";
 import { calcularTachadas } from "../../util/tachadas";
 import { DialogoInsumo, type InsumoElegido } from "./DialogoInsumo";
@@ -89,6 +92,13 @@ function FormOrden() {
       }))
     : null;
 
+  // Cuánto hay que sacar para pagarla (24/12/2026): es un margen, solo para quien ve todo (RB-18).
+  const calculadora = useCalculadora(loteId, !!loteId && !!yo.data && puedeVerTodo(yo.data)).data;
+  const pago = calculadora && valores.data && cuenta && !("error" in cuenta)
+    ? pagoDeLabor(calculadora, equipo, valores.data.servicios.find((s) => s.tipo_labor.codigo === `pulverizacion_${equipo}`)?.valor ?? null,
+        productos.map((p, n) => ({ nombre: p.producto.nombre, dosis_ha: (dosis[n] as { ok: string }).ok, precio: p.producto.precio_usd ?? null })))
+    : null;
+
   const firma = JSON.stringify([loteId, equipo, ha, tanque, caldo, productos.map((p) => [p.id, p.dosis])]);
   const errores: Errores = fallo?.firma === firma ? fallo.errores : {};
   const setErrores = (e: Errores) => setFallo({ firma, errores: e });
@@ -160,7 +170,7 @@ function FormOrden() {
               {lotes.map((x) => (
                 <button key={x.lote.id} type="button" className="lote-opcion" aria-pressed={x.lote.id === loteId} aria-label={`${x.campo} · ${x.lote.nombre}`}
                   onClick={() => { setLoteId(x.lote.id); setHa(null); }}>
-                  <span className={`surco surco--${surcoDe(x.lote)}`} aria-hidden="true" />
+                  <span className={`punto surco--${surcoDe(x.lote)}`} aria-hidden="true" />
                   <span className="lote-opcion__textos">
                     <strong>{x.lote.nombre}</strong>
                     <span className="suave">{x.campo}{x.lote.ciclo?.cultivo && ` · ${x.lote.ciclo.cultivo.nombre}`}</span>
@@ -222,6 +232,7 @@ function FormOrden() {
                 Aparece cuando pongas el lote, el tanque, el caldo y los insumos.
               </p>
             ) : "error" in cuenta ? <Aviso tipo="atencion">{cuenta.error}</Aviso> : <TablaTachadas tachadas={cuenta} />}
+            {pago && <><h3 className="para-pagar__titulo">Para pagar esta labor</h3><ParaPagarLabor pago={pago} /></>}
             <button type="submit" className="boton boton--principal" disabled={guardar.isPending}>{guardar.isPending ? "Guardando…" : "Guardar orden"}</button>
           </section>
         </div>

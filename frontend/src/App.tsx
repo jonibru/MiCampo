@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useOrigen } from "./ui/volver";
 import { GuardiaSalida } from "./ui/GuardiaSalida";
@@ -8,10 +8,12 @@ import { falloSinDatos } from "./api/consultas";
 import { DatosGuardados } from "./ui/DatosGuardados";
 import { Entrar } from "./pantallas/Entrar";
 import { CrearCuenta } from "./pantallas/CrearCuenta";
+import { Analisis } from "./pantallas/Analisis";
 import { Campos } from "./pantallas/Campos";
 import { CargarGasoil } from "./pantallas/CargarGasoil";
 import { Compras } from "./pantallas/Compras";
 import { CargarCompra } from "./pantallas/CargarCompra";
+import { Cobertura } from "./pantallas/Cobertura";
 import { Gasoil } from "./pantallas/Gasoil";
 import { Historial } from "./pantallas/Historial";
 import { Inicio } from "./pantallas/Inicio";
@@ -31,24 +33,42 @@ import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
 import { DetalleSilobolsa } from "./pantallas/DetalleSilobolsa";
 import { Silobolsas } from "./pantallas/Silobolsas";
 import { Lotes } from "./pantallas/Lotes";
+import { CalculadoraLote } from "./pantallas/margen/CalculadoraLote";
+import { Calculadoras } from "./pantallas/margen/Calculadoras";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
-import { useSesion, useYo } from "./sesion";
+import { puedeVerTodo, useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
+import { useCompu } from "./ui/pantalla";
 import logo from "./ui/logo-mi-campo.webp";
 
+interface Seccion { ruta: string; texto: string; icono: NombreIcono; tambien: string[] }
+
+/** Lo que se abre desde Más. */
+const DE_MAS = ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/silobolsas", "/ordenes"];
+const INICIO: Seccion = { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] };
+const LOTES: Seccion = { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] };
+const HISTORIAL: Seccion = { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores"] };
+/** El margen de cada lote según el rinde: solo para quien ve todo (RB-18). */
+const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Calculadora", icono: "calculadora", tambien: [] };
 /**
- * Secciones (RF-43): la misma barra va abajo en el celular y a la izquierda en pantallas anchas.
- * `tambien`: rutas que dependen de esa sección y la dejan marcada.
+ * Secciones (RF-43, rediseño del 24/12/2026). En el celular, cuatro abajo con "Cargar" en el medio; en la compu hay lugar
+ * para más y van arriba, en una fila. `tambien`: rutas que dependen de esa sección y la dejan marcada.
  */
-const SECCIONES: { ruta: string; texto: string; icono: NombreIcono; tambien: string[] }[] = [
-  { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] },
-  { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] },
-  { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores", "/lluvias"] },
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas", "/ordenes"] },
+const SECCIONES_CELULAR: Seccion[] = [
+  INICIO, LOTES, HISTORIAL,
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/lluvias", "/cobertura", "/analisis", "/gastos", "/cuanto-me-deja"] },
 ];
+const SECCIONES_COMPU: Seccion[] = [
+  INICIO, LOTES, HISTORIAL,
+  { ruta: "/lluvias", texto: "Lluvias", icono: "lluvia", tambien: [] },
+  CALCULADORA,
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/cobertura", "/analisis", "/gastos"] },
+];
+/** "Cargar" va en el medio de la barra del celular, después de Lotes. */
+const LUGAR_DE_CARGAR = 2;
 
 /** Lo que abre "Cargar". */
 const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
@@ -60,27 +80,8 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "silobolsa", a: "/silobolsas/nueva", titulo: "Silobolsa", detalle: "Grano embolsado, en el lote o en la casa", icono: "silobolsa" },
 ];
 
-/** Pantallas donde "Cargar" no va: la configuración y lo que se consulta desde Más. */
-const SIN_CARGAR = ["/mas", "/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/gastos", "/silobolsas", "/ordenes"];
-
-/** Pantallas con botones contra el borde derecho ("Anular", las flechas del mes): ahí "Cargar" es siempre un "+". */
-const CARGAR_CHICO = ["/historial", "/lluvias"];
-
-/** Verdadero cuando la pantalla ya bajó un poco: ahí "Cargar" se achica a un "+". */
-function useBajando() {
-  const [bajando, setBajando] = useState(false);
-  useEffect(() => {
-    const mirar = () => setBajando(window.scrollY > 40);
-    mirar();
-    window.addEventListener("scroll", mirar, { passive: true });
-    return () => window.removeEventListener("scroll", mirar);
-  }, []);
-  return bajando;
-}
-
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
 const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/ordenes/nueva"];
-
 
 export function App() {
   const { haySesion } = useSesion();
@@ -142,6 +143,8 @@ function ConSesion() {
         <Route path="/silobolsas" element={<Silobolsas />} />
         <Route path="/silobolsas/nueva" element={<CargarSilobolsa />} />
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
+        <Route path="/cuanto-me-deja" element={<Calculadoras />} />
+        <Route path="/cuanto-me-deja/:id" element={<CalculadoraLote />} />
         <Route path="/ordenes" element={<Ordenes />} />
         <Route path="/ordenes/nueva" element={<CargarOrden />} />
         <Route path="/ordenes/:id" element={<DetalleOrden />} />
@@ -149,6 +152,8 @@ function ConSesion() {
         <Route path="/labores/nueva" element={<CargarLabor />} />
         <Route path="/labores/:id" element={<DetalleLabor />} />
         <Route path="/lluvias" element={<Lluvias />} />
+        <Route path="/cobertura" element={<Cobertura />} />
+        <Route path="/analisis" element={<Analisis />} />
         <Route path="/campos" element={<Campos />} />
         <Route path="/puntos-lluvia" element={<PuntosLluvia />} />
         <Route path="/valores" element={<Valores />} />
@@ -159,10 +164,14 @@ function ConSesion() {
   );
 }
 
-function Cabecera() {
+/** La franja con el logo; en la compu lleva además las secciones (`children`). */
+function Cabecera({ children }: { children?: ReactNode }) {
   return (
     <div className="cabecera">
-      <div className="cabecera__adentro"><img src={logo} alt="Mi Campo" width={840} height={299} /></div>
+      <div className="cabecera__adentro">
+        <img src={logo} alt="Mi Campo" width={840} height={299} />
+        {children}
+      </div>
     </div>
   );
 }
@@ -193,41 +202,49 @@ function CargandoCuenta() {
 function Marco() {
   // La ruta acepta barra final y mayúsculas: la sección marcada también.
   const pathname = useLocation().pathname.replace(/\/+$/, "").toLowerCase();
+  const compu = useCompu();
+  const yo = useYo();
+  const verMargen = !!yo.data && puedeVerTodo(yo.data);
   const [cargando, setCargando] = useState(false);
   const enCarga = RUTAS_DE_CARGA.includes(pathname);
-  // "Cargar" solo donde tiene sentido: no mientras se carga algo, ni en Más y lo que cuelga de ahí, ni en un detalle.
-  const conCargar = !enCarga && !SIN_CARGAR.some((r) => pathname === r || pathname.startsWith(`${r}/`)) && pathname.split("/").length <= 2;
-  const chico = CARGAR_CHICO.includes(pathname);
-  const compacto = useBajando() || chico;
   // Al cambiar de pantalla (por ejemplo, con el botón Atrás del celular) el menú de cargar no queda abierto.
   useEffect(() => setCargando(false), [pathname]);
+
+  const enlace = (s: Seccion) => {
+    const activa = !enCarga && [s.ruta, ...s.tambien].some((r) => pathname === r || pathname.startsWith(`${r}/`));
+    return (
+      <Link key={s.ruta} to={s.ruta} aria-current={activa ? "page" : undefined}>
+        <Icono nombre={s.icono} tamano={compu ? 20 : 24} />
+        <span>{s.texto}</span>
+      </Link>
+    );
+  };
+  // Siempre a mano, también en medio de otra carga: antes de descartarla, pregunta.
+  const cargar = (
+    <button key="cargar" type="button" className="cargar" aria-label="Cargar datos" onClick={() => setCargando(true)}>
+      <Icono nombre="mas" tamano={compu ? 20 : 24} />
+      <span aria-hidden="true">Cargar</span>
+    </button>
+  );
 
   return (
     <ProveedorCargaEnCurso>
     <div className="app">
-      <Cabecera />
+      <Cabecera>
+        {compu && <nav className="barra" aria-label="Secciones">{SECCIONES_COMPU.filter((s) => s !== CALCULADORA || verMargen).map(enlace)}{cargar}</nav>}
+      </Cabecera>
       <main className="contenido">
         <DatosGuardados />
         {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
         <div key={pathname} className="pantalla-entra"><PantallaConError><Outlet /></PantallaConError></div>
       </main>
-      {conCargar && (
-        <button type="button" className={`cargar${compacto ? " cargar--compacto" : ""}${chico ? " cargar--chico" : ""}`} aria-label="Cargar datos" onClick={() => setCargando(true)}>
-          <Icono nombre="mas" />
-          <span className="cargar__texto" aria-hidden="true">Cargar</span>
-        </button>
+      {!compu && (
+        <nav className="barra" aria-label="Secciones">
+          {SECCIONES_CELULAR.slice(0, LUGAR_DE_CARGAR).map(enlace)}
+          {cargar}
+          {SECCIONES_CELULAR.slice(LUGAR_DE_CARGAR).map(enlace)}
+        </nav>
       )}
-      <nav className="barra" aria-label="Secciones">
-        {SECCIONES.map((s) => {
-          const activa = !enCarga && [s.ruta, ...s.tambien].some((r) => pathname === r || pathname.startsWith(`${r}/`));
-          return (
-            <Link key={s.ruta} to={s.ruta} aria-current={activa ? "page" : undefined}>
-              <span className="barra__icono"><Icono nombre={s.icono} /></span>
-              <span>{s.texto}</span>
-            </Link>
-          );
-        })}
-      </nav>
       {cargando && <CargarDatos alCerrar={() => setCargando(false)} />}
       <GuardiaSalida />
     </div>
@@ -262,7 +279,7 @@ function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
       <ul className="menu">
         {CARGAS.map((c) => (
           <li key={c.a}>
-            <button type="button" className="menu__opcion menu__opcion--claro" onClick={() => {
+            <button type="button" className="menu__opcion" onClick={() => {
               const perdida = sinGuardar(c.tipo);
               if (perdida) setADescartar({ carga: c, perdida });
               else ir(c);

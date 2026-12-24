@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BrowserRouter, MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
@@ -71,9 +71,12 @@ export function abrirEnNavegador(como: Exclude<Como, null>, ruta: string) {
 
 type Usuario = ReturnType<typeof userEvent.setup>;
 
+/** La barra de secciones: abajo en el celular, arriba en la compu. */
+export const barra = () => within(screen.getByRole("navigation", { name: "Secciones" }));
+
 /** Sale como lo hace la persona: Más → Mi cuenta → Salir (RF-43). */
 export async function salir(usuario: Usuario) {
-  await usuario.click(screen.getByRole("link", { name: "Más" }));
+  await usuario.click(barra().getByRole("link", { name: "Más" }));
   await usuario.click(await screen.findByRole("button", { name: "Salir" }));
 }
 

@@ -74,10 +74,11 @@ from uuid import UUID, uuid4
 
 import psycopg
 
-from micampo.bot.cargas import Revision
+from micampo.bot.cargas import Revision, concentraciones, repetidos
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
+from micampo.bot.cargas.variedades import unir_partidas
 from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, SIN_ORDENES, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -93,7 +94,7 @@ TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rast
 EQUIPOS = ("mosquito", "dron", "avion", "selectiva")   # selectiva: con mosquito, con su propio precio
 RESIEMBRA = "resiembra"
 UNIDADES_DICHAS = ("l", "cc", "kg", "g", "bolsa", "semilla")
-_CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001"))}
+_CONVERSION = prod_bot.CONVERSION
 MAX_LOTES_EN_LISTA = 10
 # RB-28: categorías de un producto nuevo en una labor (los repuestos no son insumos, RN-36).
 CATEGORIAS_NUEVO = prod_bot.CATEGORIAS_NUEVO
@@ -221,16 +222,19 @@ _POR_HA = r"(?:por|x|/|cada)\s*(?:ha|has|hectareas?)"
 _EN_TOTAL = r"(?:en\s+)?total|en\s+todo|en\s+todo\s+el\s+lote"
 
 
-_ALREDEDOR = "de|son|fueron|eran|era|es|se|usaron|uso|unos?|unas?|eh|y|no|perdon"
+_ALREDEDOR = "de|son|fueron|eran|era|es|se|usaron|uso|unos?|unas?|eh|y|no|perdon|nomas|nada mas"
 
 
-def _cantidad_dicha(texto: str) -> dict | None:
-    """Un texto que es solo una cantidad: «2,5 kilos por ha» es la dosis; «25 kilos en total», la cantidad. Sin «por ha»
-    ni «total» no se adivina (pasa al modelo)."""
+def _cantidad_dicha(texto: str, forma: str | None = None) -> dict | None:
+    """Un texto que es solo una cantidad: «2,5 kilos por ha» es la dosis («en total por ha», también); «25 kilos en
+    total», la cantidad. Sin «por ha» ni «total» no se adivina (pasa al modelo), salvo que ya se haya preguntado por una
+    de las dos (`forma`)."""
     t = normalizar(texto)
-    por_ha, total = re.search(_POR_HA, t), re.search(_EN_TOTAL, t)
-    if bool(por_ha) == bool(total):
-        return None
+    por_ha = bool(re.search(_POR_HA, t))
+    if not por_ha and not re.search(_EN_TOTAL, t):
+        if forma is None:
+            return None
+        por_ha = forma == "dosis_ha"
     unidad = next((u for u, patron in _UNIDADES_DOSIS if re.search(rf"\b(?:{patron})\b", t)), None)
     palabras = rf"{_POR_HA}|{_EN_TOTAL}|\b(?:{'|'.join(p for _, p in _UNIDADES_DOSIS)}|{_ALREDEDOR})\b"
     cantidad = numero_suelto(texto, palabras)
@@ -252,14 +256,18 @@ def _con_cantidad(e: dict) -> bool:
     return e.get("dosis_ha") is not None or e.get("cantidad") is not None
 
 
-def _nombre_insumo(insumo: dict) -> str:
-    return insumo.get("nombre") or (insumo.get("nuevo") or {}).get("nombre") or insumo.get("producto_dicho")
+_nombre_insumo = prod_bot.nombre_de
 
 
-def _mismo_insumo(insumo: dict, dicho: str) -> bool:
+def _los_dichos(insumos: list[dict], dicho: str) -> list[dict]:
+    """Los insumos que la persona nombra: por lo que dijo antes o por el comienzo del nombre; si no, los que tienen todo lo
+    dicho («la 60i62», «el 48»)."""
     d = normalizar(dicho)
-    return bool(d) and (d == normalizar(insumo.get("producto_dicho") or "")
-                        or normalizar(insumo.get("nombre") or "").startswith(d))
+    if not d:
+        return []
+    return [i for i in insumos if d == normalizar(i.get("producto_dicho") or "")
+            or normalizar(i.get("nombre") or "").startswith(d)] \
+        or [i for i in insumos if prod_bot.lo_nombra(dicho, [i.get("nombre") or ""])]
 
 
 def _notas(datos: dict) -> str | None:
@@ -303,7 +311,7 @@ def _campos_llamados(campos: list[str], dicho: str | None) -> list[str]:
 def _encima(insumos: list[dict], propios: list[dict]) -> None:
     """Lo que la persona dijo distinto, sobre los productos copiados de otra labor."""
     for propio in propios:
-        actual = next((i for i in insumos if _mismo_insumo(i, propio["producto_dicho"])), None)
+        actual = next(iter(_los_dichos(insumos, propio["producto_dicho"])), None)
         if actual is None:
             insumos.append(propio)
         else:
@@ -419,12 +427,15 @@ class Labor:
             n.update(igual_que=extraido["igual_que"].strip(), copiado_de=None, insumos=[])
         elif extraido.get("insumos") or extraido.get("insumos_quitar"):
             n.update(igual_que=None, copiado_de=None)       # dijo cuáles: ya no son los de la otra
+        if campo == "repetido":
+            extraido = self._contesta_repetido(n, extraido, texto)
         m = re.fullmatch(r"insumo\.(\d+)\.dosis", campo or "")
         preguntado = n["insumos"][int(m.group(1))] if m else None       # se le preguntó cuánto se usó de este
         quitados = []
         for dicho in extraido.get("insumos_quitar") or []:
-            quitados += [i for i in n["insumos"] if _mismo_insumo(i, dicho)]
-            n["insumos"] = [i for i in n["insumos"] if not _mismo_insumo(i, dicho)]
+            fuera = _los_dichos(n["insumos"], dicho)
+            quitados += fuera
+            n["insumos"] = [i for i in n["insumos"] if not any(i is f for f in fuera)]
         # Una cantidad sin producto corrige un insumo que ya está; nunca agrega uno. Si el mensaje es solo eso («150
         # litros en total»), no se usa el producto que haya puesto el modelo: la persona no nombró ninguno.
         dicha = _cantidad_dicha(texto)
@@ -440,7 +451,7 @@ class Labor:
                     nuevo.update(n["cantidad_suelta"])
                 n["cantidad_suelta"] = None
             prod_bot.heredar_rechazado(nuevo, quitados, (("dosis_ha", "cantidad"), ("unidad",), ("categoria",)))
-            actual = next((i for i in n["insumos"] if _mismo_insumo(i, e["producto"])), None) \
+            actual = next(iter(_los_dichos(n["insumos"], e["producto"])), None) \
                 or prod_bot.elegir_entre_opciones(n["insumos"], e["producto"])
             if actual is None:
                 n["insumos"].append(nuevo)
@@ -519,6 +530,9 @@ class Labor:
                 return None
             _poner_cantidad(n["insumos"][k], n["cantidad_suelta"])
             return {**n, "cantidad_suelta": None}
+        if campo == "repetido":
+            quedan = repetidos.responder(n["insumos"], texto, _cantidad_dicha(texto, repetidos.forma(n["insumos"])))
+            return {**n, "insumos": quedan} if quedan is not None else None
         m = re.fullmatch(r"insumo\.(\d+)\.dosis", campo)
         if m:
             dicha = _cantidad_dicha(texto)
@@ -529,19 +543,22 @@ class Labor:
         m = re.fullmatch(r"insumo\.(\d+)(?:\.(categoria|unidad|parecido))?", campo)
         if not m:
             return None
-        insumo = n["insumos"][int(m.group(1))]
-        return n if prod_bot.responder(insumo, m.group(2), texto, self._nuevo) else None
+        k = int(m.group(1))
+        varios = concentraciones.juntos(n["insumos"], k) if m.group(2) is None else {}
+        if varios:
+            return n if concentraciones.responder(n["insumos"], varios, texto) else None
+        return n if prod_bot.responder(n["insumos"][k], m.group(2), texto, self._nuevo) else None
 
     # Revisión ----------------------------------------------------------------------------------------------------
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
         revision = (self._resolver_orden(conn, datos)
                     or self._resolver_lote(conn, datos) or self._copiar_de_otra(conn, datos)
-                    or self._resolver_tipo(conn, datos)
+                    or self._resolver_tipo(conn, datos) or self._unir_variedades(conn, datos)
                     or self._faltantes(datos) or self._costo_sin_contratar(datos)
                     or self._costo_de_temporales(conn, datos)
                     or (Revision(falta="cantidad_suelta") if datos.get("cantidad_suelta") else None)
-                    or self._resolver_insumos(conn, datos)
+                    or self._resolver_insumos(conn, datos) or self._repetidos(datos)
                     or self._resolver_cultivo(conn, datos) or self._resolver_nuevos(conn, datos)
                     or self._repartir(datos))
         if revision is not None:
@@ -607,11 +624,12 @@ class Labor:
                      if falta == "cerrar_lote" else "Respondé Sí o No.")
         elif falta == "cantidad_suelta":
             suelta = datos["cantidad_suelta"]
-            unidad = _UNIDAD.get(suelta["unidad"], suelta["unidad"] or "")
-            cuanto = f"{fmt_numero(suelta['dosis_ha'] or suelta['cantidad'], 4)} {unidad}".strip() + (
-                "/ha" if suelta["dosis_ha"] is not None else " en total")
+            cuanto = prod_bot.fmt_cantidad(suelta["dosis_ha"] or suelta["cantidad"], suelta["unidad"],
+                                           por_ha=suelta["dosis_ha"] is not None)
             texto = f"{cuanto}: ¿de qué producto?\n" + "\n".join(
                 f"{k}. {_nombre_insumo(i)}" for k, i in enumerate(datos["insumos"], 1))
+        elif falta == "repetido":
+            texto = repetidos.pregunta(datos["insumos"])
         elif falta == "bloqueo":
             texto = "Corregí el dato o cancelá la carga."
         else:
@@ -623,6 +641,8 @@ class Labor:
                 propia = insumo.get("unidad_producto") or (insumo.get("nuevo") or {}).get("unidad")
                 en = f", en {prod_bot.EN_UNIDAD[propia]}" if propia in prod_bot.EN_UNIDAD else ""
                 texto = f"¿Cuánto {nombre} se usó? Decime la dosis por ha o el total{en}."
+            elif m and que is None and (varios := concentraciones.juntos(datos["insumos"], int(m.group(1)))):
+                texto = concentraciones.pregunta(varios)
             else:
                 texto = prod_bot.pregunta(insumo, que)
         return f"{revision.error} {texto}" if revision.error else texto
@@ -1050,9 +1070,16 @@ class Labor:
             return None
         return Revision(falta="costo", error="No calculo el costo con los temporales.")
 
+    @staticmethod
+    def _unir_variedades(conn, datos: dict) -> None:
+        """«Sembré 60 y 62» es una sola semilla, la 60i62 (audios del 21/12/2026)."""
+        if datos["tipo"] == "siembra":
+            unir_partidas(conn, datos["insumos"])
+
     def _resolver_insumos(self, conn, datos: dict) -> Revision | None:
         for n, insumo in enumerate(datos["insumos"]):
             if prod_bot.resolver(conn, insumo, self._nuevo):     # RB-19, RB-26, RB-28
+                concentraciones.buscar_los_que_siguen(conn, datos["insumos"], n, self._nuevo)
                 return Revision(falta=prod_bot.campo_eleccion(f"insumo.{n}", insumo))
             propia = insumo.get("unidad_producto")
             if propia and not prod_bot.unidad_compatible(insumo.get("unidad"), propia):
@@ -1063,6 +1090,24 @@ class Labor:
             if insumo.get("dosis_ha") is None and insumo.get("cantidad") is None:
                 return Revision(falta=f"insumo.{n}.dosis")
         return None
+
+    @staticmethod
+    def _repetidos(datos: dict) -> Revision | None:
+        """El mismo producto dos veces: se pregunta. Con varios lotes puede ser uno para cada uno: lo frena `_repartir`."""
+        return Revision(falta="repetido") if not datos.get("lotes") and repetidos.par(datos["insumos"]) else None
+
+    @staticmethod
+    def _contesta_repetido(n: dict, extraido: dict, texto: str) -> dict:
+        """La respuesta sobre un producto repetido, con lo que leyó el modelo. Devuelve lo extraído sin lo de ese producto,
+        que ya está resuelto: si pide sacar uno, no se van los dos."""
+        insumos, quitar = extraido.get("insumos") or [], extraido.get("insumos_quitar") or []
+        repetido = [n["insumos"][k] for k in repetidos.par(n["insumos"])]
+        suyos = [e for e in insumos if not e.get("producto") or _los_dichos(repetido, e["producto"])]
+        sacar = [d for d in quitar if _los_dichos(repetido, d)]
+        n["insumos"] = repetidos.con_lo_leido(
+            n["insumos"], texto, [i for i in map(_insumo, suyos) if _con_cantidad(i)], sacar) or n["insumos"]
+        return {**extraido, "insumos": [e for e in insumos if e not in suyos],
+                "insumos_quitar": [d for d in quitar if d not in sacar]}
 
     def _resolver_cultivo(self, conn, datos: dict) -> Revision | None:
         if datos["tipo"] != "siembra" or datos.get("cultivo_id"):
@@ -1078,7 +1123,8 @@ class Labor:
             de_semillas = {i["cultivo_id"] for i in datos["insumos"] if i.get("cultivo_id")}
             if len(de_semillas) != 1:
                 return Revision(falta="cultivo")
-            cultivo = next((c for c in cultivos if str(c.id) == de_semillas.pop()), None)
+            unico = de_semillas.pop()
+            cultivo = next((c for c in cultivos if str(c.id) == unico), None)
             if cultivo is None:
                 return Revision(falta="cultivo")
         datos["cultivo_id"], datos["cultivo_nombre"] = str(cultivo.id), cultivo.nombre

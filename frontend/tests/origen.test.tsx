@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { abrir } from "./abrir";
 
 // El enlace de volver está en el encabezado de la pantalla (no en la barra de abajo).
-const volver = () => within(screen.getByRole("banner")).getByRole("link");
+const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volver")!;
 
 describe("volver", () => {
   it("desde Inicio, Lluvias vuelve a Inicio", async () => {
@@ -13,25 +13,26 @@ describe("volver", () => {
     await screen.findByRole("heading", { name: "Lluvias" });
     expect(volver()).toHaveTextContent("Inicio");
     await usuario.click(volver());
-    expect(await screen.findByRole("link", { name: /^Labores/ })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Últimos trabajos" })).toBeInTheDocument();
   });
 
   it("sin origen (entrando directo) vuelve a la sección por defecto", async () => {
     abrir("dueno", "/lluvias");
     await screen.findByRole("heading", { name: "Lluvias" });
-    expect(volver()).toHaveTextContent("Historial");
+    expect(volver()).toHaveTextContent("Más");
   });
 
-  it("Inicio → labores del Historial → detalle → volver a las labores, y de ahí todavía a Inicio", async () => {
+  it("Inicio → un trabajo → detalle → volver a Inicio; y Ver todos lleva al Historial", async () => {
     const { usuario } = abrir("dueno", "/inicio");
-    await usuario.click(await screen.findByRole("link", { name: /^Labores/ }));
-    await usuario.click(await screen.findByRole("button", { name: /^Pulverización con mosquito/ }));
-    await usuario.click(screen.getByRole("link", { name: "Ver la labor" }));
+    const trabajos = () => within(screen.getByRole("region", { name: "Últimos trabajos" }));
+    await screen.findByRole("region", { name: "Últimos trabajos" });
+    await usuario.click(await trabajos().findByRole("link", { name: /Pulverización con mosquito/ }));
     await screen.findByRole("button", { name: "Anular labor" });
-    expect(volver()).toHaveTextContent("Historial");
-    await usuario.click(volver());
-    expect(await screen.findByRole("button", { name: "Sacar el filtro Labor" })).toBeInTheDocument();
     expect(volver()).toHaveTextContent("Inicio");
+    await usuario.click(volver());
+    await screen.findByRole("region", { name: "Últimos trabajos" });
+    await usuario.click(trabajos().getByRole("link", { name: "Ver todos" }));
+    expect(await screen.findByRole("heading", { name: "Historial" })).toBeInTheDocument();
   });
 
   it("desde el Historial, la labor vuelve al Historial", async () => {

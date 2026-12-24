@@ -17,7 +17,7 @@ CONSULTA = "consulta"
 # empieza con "?".
 PALABRAS: list[tuple[str | None, re.Pattern]] = [(tipo, re.compile(patron)) for tipo, patron in (
     (None, r"puedo|ayuda|entendes|\bcomo (te|se|hago|cargo)\b"),            # la ayuda no lleva otra llamada
-    (None, r"equivoq|borra|cargaste|correg|anula"),                         # corregir algo ya cargado es otra llamada
+    (None, r"equivoq|borra|cargaste|correg|anula|cancel|suspend|elimin"),   # cambiar algo ya cargado es otra llamada
     (CONSULTA, r"^\?|^(cuant|cuando|que|quien|mostrame|decime)"),
     (None, r"\b(cosech|trill)"),                                            # todavía no se carga (RB-24)
     (None, r"\bhech[ao]s?\b|\bpdf\b"),                                      # una orden hecha o su PDF van por otro lado

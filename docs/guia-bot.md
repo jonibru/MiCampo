@@ -11,7 +11,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - Si falta un dato o algo no coincide con la base (un lote, un producto), **pregunta solo eso**. Se contesta con lo que falta, sin repetir todo.
 - Las respuestas a una lista se pueden dar con el **número** ("2"), **en palabras** ("la segunda"), con el **nombre** ("el del molino") o describiéndola ("el de 66", "el más fuerte"). En la misma respuesta se puede agregar otro dato: "el de 66, pero lo pagué 4 dólares".
 - Si la respuesta descarta opciones pero no alcanza para elegir una ("Glifosato" entre tres glifosatos y un glufosinato), el bot **achica la lista**: "Entendí «Glifosato», pero hay 3 que coinciden. ¿Cuál?", numerada de nuevo desde 1. "Ninguno, crearlo nuevo" sigue al final.
-- Mientras prepara la respuesta, WhatsApp muestra **"escribiendo…"**, con los audios y con los textos. No aparece con lo que contesta en el momento (un "Sí" escrito) ni con un mensaje que queda esperando a que se resuelva el anterior. WhatsApp lo saca al llegar la respuesta, o a los 25 segundos. El mensaje queda con las tildes de leído.
+- Mientras prepara la respuesta, WhatsApp muestra **"escribiendo…"**, con los audios, con los textos y al pedir el PDF de una orden. No aparece con lo que contesta en el momento (un "Sí" escrito) ni con un mensaje que queda esperando a que se resuelva el anterior. WhatsApp lo saca al llegar la respuesta, o a los 25 segundos. El mensaje queda con las tildes de leído.
 - El bot interpreta cada respuesta sabiendo qué preguntó, aunque el audio se haya transcripto con palabras cambiadas o en otro orden.
 - Para no seguir con una carga alcanza con decirlo como salga ("olvidate", "dejá, la cargo después"): la cancela.
 - Lo que no entiende lo **cita** ("No entendí «uh, no sé»."): así se ve qué escuchó, por ejemplo si el audio se transcribió mal.
@@ -58,8 +58,13 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - Ya no se carga "personal propio". Una carpida hecha por la gente propia va con el precio de referencia o con costo 0, si así se dice.
 
 **Productos:**
-- Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno.
+- Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno. Si lo dicho alcanza para saber cuál es ("soja 60i62", "la semilla de soja 67i70"), no pregunta (24/12).
+- **"La 60 y 62" es la 60i62** (24/12): en una siembra o una compra, dos números separados por "y" son una sola variedad si esa semilla existe y no se dijo una cantidad (o un precio) distinta para cada una. La confirmación muestra cuál tomó.
+- **El mismo producto dos veces en una labor** (24/12) se pregunta, no se suma solo. Pasa cuando se repite o cuando son dos nombres de lo mismo ("Roundup" y "glifosato 66"):
+  - Con la misma cantidad: "Glifosato 66% quedó dos veces, con 2 l/ha cada una. ¿Va una sola o las dos (4 l/ha)?".
+  - Con cantidades distintas: "Glifosato 66% quedó dos veces: 2 l/ha y 3 l/ha. ¿Cuánto va por ha? Si van las dos, son 5 l/ha.". Se contesta con la cantidad o con "las dos".
 - Una marca registrada como alias se muestra como equivalencia: "Roundup (equivale a Glifosato 66%)". "Roundup" a secas es el líquido; "Roundup Control Max", el Glifosato 79% granulado (18/12).
+- **Dos o más productos con varias concentraciones en la misma carga** se preguntan juntos (24/12/2026): "¿Cuál es cada uno? Por ejemplo: «69 y 24»", y abajo "Glifosato: 69%, 66% o 79%" y "Cletodim: 24%, 48% o 36%". Se contesta con los porcentajes, en ese orden ("69 y 24") o con los nombres ("cletodim 24 y glifosato 69"). Si se contesta uno solo, pregunta el que falta. Vale en labores, órdenes y compras. Las semillas, los productos con una opción sin porcentaje (Imazetapir) y las listas con "Ninguno, crearlo nuevo" (por ejemplo "glifo") se siguen preguntando de a uno, con la lista numerada.
 - Un apodo que vale para dos productos ("cleto", "flumi", "imazeta", "fosfato") no elige solo: el bot lista los dos. Con el número ("cleto 36") va directo.
 - Si no encuentra el producto pero hay alguno que suena igual, **pregunta antes de crearlo**: si es uno solo, "¿Es Karate (Lambdacialotrina 25%)?", y se contesta "Sí", o "No" para crearlo nuevo; si son varios, una lista ("randap" ofrece el Roundup líquido, Glifosato 66%, y el granulado, 79%). Vale en labores y compras.
 - Al corregir una labor, **una cantidad sin decir el producto** ("150 litros en total") va al único producto de la labor; si hay varios, el bot pregunta de cuál es con una lista numerada.
@@ -143,6 +148,10 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
   - Cada línea lleva el costo por ha. Si hay labores con el costo incompleto, suma lo que tienen, avisa que el total puede ser mayor y dice qué le falta a cada una ("falta el precio de Randap", "falta el valor de referencia de Disco desencontrado"), hasta 5.
   - El gasoil y las compras no suman: el gasoil ya está en el precio de cada labor y las compras cuentan cuando el producto se aplica. El desmonte está fuera del bot por ahora (21/12/2026).
   - Lote ambiguo, inexistente o "este lote": igual que en el historial, lista los lotes numerados para elegir.
+- **¿Cuánto me deja? (24/12/2026):** "¿cuánto me deja Las 80?", "¿y si rinde 2.500?", "¿cuánto tengo que sacar para no perder en el lote 3?", "¿cuánto me dejan los lotes de soja?". Responde con lo que el dueño guardó en el panel (Más, «¿Cuánto me deja?»): con rinde normal, malo y bueno, el total del lote y el rinde para no perder. Solo quien ve todo (RB-18).
+  - El rinde se puede decir en kilos, quintales o toneladas; la respuesta va siempre en kg/ha. Un número chico sin unidad ("si rinde 25") no se adivina: se pregunta.
+  - Si el lote no tiene la cuenta hecha, dice dónde se carga. Por WhatsApp no se cambian los números.
+  - Avisa si hay labores con el costo incompleto o si se cargaron gastos después de guardar. Es una estimación, y lo aclara.
 - **Lista de lotes:** "pasame los lotes con soja", "¿qué lotes están en preparación?", "¿qué lotes no tienen nada?", "los lotes de La Loma". Con su campo, estado y ha; hasta 25.
 - **Lista de productos:** "mandame los productos que tenés", "¿qué herbicidas tengo?". Con su stock, sin precios (la ven dueño y encargado); hasta 20, sin los repuestos.
 - **Silobolsas:** "¿qué silobolsas tengo?" (hasta 10, con el total), "¿cuánto girasol tengo guardado?". Toneladas y dónde está cada una, sin importes; la ven dueño y encargado. La semilla no entra: esa es stock.
@@ -150,7 +159,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
 - **Charla reciente:** el modelo recibe los campos con sus lotes, los cultivos, la fecha y los últimos mensajes de la misma persona (30 minutos, hasta 6), para entender lo que sigue a una pregunta ("¿y en el lote 5?", "el lote molino del campo Casa"). Los números siempre los calcula el sistema (RB-17).
 - **Respuestas durante una confirmación:** "sisi cargalo", "eh, sí, sí, Carlos" o "no no, dejalo" se entienden. Si llega otra carga, queda anotada para después de la que se está confirmando; si llega una consulta, se responde y se recuerda la pregunta pendiente.
 - **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y unos pocos emojis: uno del tema (🌱 siembra, 💦 pulverización, 🌿 fertilización, 🚜 otras labores, 🌧️, 🛒, ⛽, 🌾 silobolsas), ✅ en lo cargado, ⚠️ en el aviso y como mucho dos más (🗓️ período, 💰 plata, 🚜 detalle por labor, 👉 lo que hay que contestar o dónde seguir). Los productos de una labor se muestran solo por hectárea, sin el total usado (21/12/2026). El texto que queda en la base es el liso.
-- Cualquier otra consulta (compras, ventas, márgenes) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
+- Cualquier otra consulta (compras, ventas, margen real) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía
 

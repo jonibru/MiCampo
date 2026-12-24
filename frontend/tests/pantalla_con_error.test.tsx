@@ -4,7 +4,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { abrir } from "./abrir";
+import { abrir, barra } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 const TEXTO = /No se pudo mostrar esta pantalla\. Probá de nuevo en un rato\./;
@@ -28,7 +28,7 @@ it("muestra el aviso y deja la barra para ir a otra sección", async () => {
   backendViejo();
   const { usuario } = abrir("dueno", "/gasoil");
   expect(await screen.findByRole("alert")).toHaveTextContent(TEXTO);
-  await usuario.click(screen.getByRole("link", { name: "Más" }));
+  await usuario.click(barra().getByRole("link", { name: "Más" }));
   expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
   expect(screen.queryByText(TEXTO)).not.toBeInTheDocument();
 });
@@ -59,7 +59,7 @@ it.each([
   backendViejo();
   const { usuario, consultas } = abrir("dueno", "/lluvias");
   await screen.findByText("Total del mes: 25 mm");
-  await usuario.click(screen.getByRole("link", { name: "Más" }));
+  await usuario.click(barra().getByRole("link", { name: "Más" }));
   await usuario.click(await screen.findByRole("link", { name: /Gasoil/ }));
   await screen.findByRole("alert");
   cortar();

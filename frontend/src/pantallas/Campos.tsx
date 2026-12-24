@@ -86,14 +86,13 @@ function TarjetaCampo({ campo, esDueno, abrir }: { campo: Campo; esDueno: boolea
         <ul className="lista" aria-label={`Lotes de ${campo.nombre}`}>
           {campo.lotes.map((l) => (
             <li key={l.id} className="lista__item lote">
-              <span className={`surco surco--${surcoDe(l)}`} aria-hidden="true" />
               <div className="lote__cuerpo">
                 <div className="lista__principal">{l.nombre}</div>
                 <div className="lista__secundario">
                   {formatearSinCeros(l.ha_limpias)} ha limpias
                   {l.ha_monte !== "0.00" && ` · ${formatearSinCeros(l.ha_monte)} ha de monte`}
                 </div>
-                <div className="lista__secundario">{l.ciclo ? (l.ciclo.estado === "abierto" ? `Ciclo: ${l.ciclo.nombre}` : "En preparación") : "Sin ciclo"}</div>
+                <div className="lista__secundario"><span className={`punto surco--${surcoDe(l)}`} aria-hidden="true" /> {l.ciclo?.estado === "abierto" ? l.ciclo.nombre : "En preparación"}</div>
                 {!campo.archivado && (l.ciclo || esDueno) && (
                   <div className="opciones lote__acciones">
                     {l.ciclo && (

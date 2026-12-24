@@ -1,11 +1,13 @@
 """El PDF de la orden del plaguero (pantalla 2c): una hoja A4 con todo, observaciones y firma."""
 import io
+import logging
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal as D
 from uuid import uuid4
 
 import pytest
+from micampo.api import preparar_registros
 from micampo.fechas import ZONA
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.ordenes import InsumoDeOrden, OrdenCargada
@@ -21,6 +23,18 @@ EJEMPLO = OrdenCargada(
     campo="Belgrano", ha=D(80), equipo="mosquito", tanque_l=D(3000), caldo_l_ha=D(100), labor_id=None, labor_fecha=None,
     origen="panel", creado_por=uuid4(), creado_por_nombre="Dueño", creado_en=datetime(2026, 12, 22, 9, 0, tzinfo=ZONA),
     puede_anular=True, insumos=[insumo("Glifosato 66%", "2.5"), insumo("Sulfentrazone 50%", 1), insumo("Aceite metilado", 1)])
+
+
+def test_armar_el_pdf_no_llena_los_registros(caplog):
+    """fontTools anotaba unas 34 líneas por cada PDF: más de la cuarta parte de los registros del 23/12/2026."""
+    caplog.set_level(logging.INFO)
+    anterior = logging.getLogger("fontTools").level
+    try:
+        preparar_registros()
+        generar_pdf(EJEMPLO)
+    finally:
+        logging.getLogger("fontTools").setLevel(anterior)
+    assert [r.name for r in caplog.records if r.name.startswith("fontTools")] == []
 
 
 def leer(orden):

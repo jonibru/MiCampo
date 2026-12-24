@@ -1,0 +1,20 @@
+nombre = "Roundup y glifosato 66 son lo mismo: se pregunta cuánto va, y no se suma solo"
+origen = "Decidido con los audios del 21/12/2026: un producto repetido en una labor se pregunta"
+causa = "regla"
+
+[[turnos]]
+persona = "Ayer fumigamos el lote 2 de Sánchez con 2 litros de Roundup y 1 litro de glifosato 66 por hectárea."
+contiene = ["son lo mismo", "2 l/ha y 1 l/ha", "¿Cuánto va por ha?", "Si van las dos, son 3 l/ha"]
+
+[[turnos]]
+persona = "No, no, es una sola, me equivoqué. Fueron 2 litros nomás."
+contiene = ["Pulverización con mosquito en Lote 2", "Glifosato 66%", "2 l/ha"]
+no_contiene = ["1 l/ha", "3 l/ha", "¿Cuánto va"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }
+productos_creados = ["Glifosato"]             # la copia del catálogo; ninguno nuevo

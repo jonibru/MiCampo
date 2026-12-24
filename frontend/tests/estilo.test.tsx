@@ -1,5 +1,5 @@
-// Rediseño "Desde arriba" (23/12/2026): la dirección de la flecha dice qué hace el toque, y las barras de Inicio
-// guardan la proporción entre cultivos.
+// Rediseño del 24/12/2026: la dirección de la flecha dice qué hace el toque, y la barra de Inicio guarda la proporción
+// entre cultivos.
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { screen, within } from "@testing-library/react";
@@ -22,14 +22,14 @@ describe("flechas", () => {
   });
 });
 
-describe("composición de cultivos", () => {
-  it("la barra más grande va entera y las demás en proporción", async () => {
+describe("estado productivo", () => {
+  it("la barra se reparte según las ha de cada cultivo", async () => {
     abrir("dueno", "/inicio");
-    const seccion = (await screen.findByRole("heading", { name: "Composición" })).closest("section")!;
+    const seccion = await screen.findByRole("region", { name: "Estado productivo" });
     await within(seccion).findByText("120 ha");
-    const parte = (color: string) => seccion.querySelector<HTMLElement>(`.barras__barra--${color}`)!.style.getPropertyValue("--parte");
-    expect(parte("preparacion")).toBe("100%");
-    expect(parseFloat(parte("soja"))).toBeCloseTo((120 / 130) * 100, 3);
+    const parte = (color: string) => seccion.querySelector<HTMLElement>(`.reparto .surco--${color}`)!.style.getPropertyValue("--parte");
+    expect(parte("soja")).toBe("120");
+    expect(parte("preparacion")).toBe("130"); // el Lote 2 (80) y el Lote 3 (50), que no tiene ciclo
   });
 });
 
@@ -38,7 +38,7 @@ describe("estilos.css", () => {
 
   it("toda variable que se usa está definida", () => {
     const definidas = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
-    definidas.add("--parte"); // la pone cada barra de Inicio
+    definidas.add("--parte"); // la pone cada barra
     const sinDefinir = [...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]).filter((v) => !definidas.has(v));
     expect([...new Set(sinDefinir)]).toEqual([]);
   });

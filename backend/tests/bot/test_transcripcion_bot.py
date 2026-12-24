@@ -3,6 +3,7 @@
 El audio se baja, se guarda, se transcribe con los nombres del establecimiento como palabras clave y sigue el mismo
 camino que un texto. La transcripción y su costo quedan en el mensaje.
 """
+import re
 import threading
 import time
 import uuid
@@ -383,6 +384,39 @@ def test_si_falla_la_transcripcion_solo_llega_el_error(pool, canal, modelo, relo
     enviar(est["tel"], tipo="audio", media_id="m1")
     worker.procesar_todo()
     assert len(canal.escribiendo) == 1 and canal.textos() == [textos.ERROR]
+
+
+# Cuánto espera la persona -------------------------------------------------------------------------------------------
+
+def test_el_log_dice_cuanto_se_tardo_en_responder_sin_contar_el_guardado(pool, canal, modelo, reloj, enviar, est, bajados,
+                                                                          caplog):
+    """«procesado en» incluye guardar el audio, que termina después de responder (23/12/2026)."""
+    caplog.set_level("INFO", logger="micampo.bot.worker")
+    worker, _, almacen = armar(pool, canal, modelo, reloj, {"m1": "ayer llovieron 23 mm"})
+    guardar = almacen.guardar
+
+    def lento(*a):
+        time.sleep(0.6)
+        return guardar(*a)
+    almacen.guardar = lento
+    m = enviar(est["tel"], tipo="audio", media_id="m1")
+    worker.procesar_todo()
+    lineas = [r.getMessage() for r in caplog.records if str(m) in r.getMessage() and " ms" in r.getMessage()]
+    respondido, procesado = (re.fullmatch(patron, linea) for patron, linea in zip(
+        (rf"mensaje {m} respondido en (\d+) ms, (\d+) de mandar la respuesta", rf"mensaje {m} procesado en (\d+) ms"),
+        lineas, strict=True))
+    assert int(respondido[2]) <= int(respondido[1]) < int(procesado[1]) and int(procesado[1]) >= 600
+
+
+def test_si_la_respuesta_no_sale_el_log_no_dice_que_respondio(worker, canal, enviar, est, caplog):
+    caplog.set_level("INFO", logger="micampo.bot.worker")
+
+    def falla(*a):
+        raise OSError("sin conexión")
+    canal.enviar_opciones = canal.enviar_texto = falla
+    enviar(est["tel"], "ayer llovieron 23 mm")
+    worker.procesar_todo()
+    assert "procesado en" in caplog.text and "respondido en" not in caplog.text
 
 
 def test_un_numero_desconocido_no_ve_escribiendo(pool, canal, modelo, reloj, enviar, bajados):
