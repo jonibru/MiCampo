@@ -7,6 +7,7 @@ import type { Orden } from "../../api/tipos";
 import { AvisoAnulada, DialogoAnularCarga } from "../../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../../ui/comunes";
 import { Dibujo } from "../../ui/dibujos";
+import { ParaPagarLabor } from "../../ui/margen";
 import { TablaTachadas, useDesdeArriba } from "../../ui/ordenes";
 import { useVolver } from "../../ui/volver";
 import { fechaLarga, momento } from "../../util/fechas";
@@ -91,6 +92,13 @@ export function DetalleOrden() {
         <TablaTachadas tachadas={o.tachadas} />
         {!anulada && <Mandar orden={o} />}
       </section>
+
+      {!anulada && o.para_pagar && (
+        <section className="hoja" aria-label="Para pagar esta labor">
+          <h2 className="hoja__titulo">Para pagar esta labor</h2>
+          <ParaPagarLabor pago={o.para_pagar} />
+        </section>
+      )}
 
       {!anulada && (o.labor ? (
         <section className="hoja" aria-label="La labor">

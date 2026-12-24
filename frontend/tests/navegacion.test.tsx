@@ -146,8 +146,8 @@ describe("Más", () => {
     expect(await screen.findByRole("heading", { name: "Más" })).toBeInTheDocument();
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion"));
     expect(opciones.map((l) => l.querySelector(".menu__titulo")?.textContent))
-      .toEqual(["Órdenes", "Productos y stock", "Silobolsas", "Gasoil", "Compras", "Comparar lotes", "¿Para cuántas ha alcanza?", "Gastos", "Lluvias", "Campos y lotes", "Valores de referencia", "Zonas de lluvia"]);
-    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras", "Compras"], ["Gasoil", "Gasoil"], ["Silobolsas", "Silobolsas"], ["Órdenes", "Órdenes"], ["Valores de referencia", "Valores de referencia"], ["Gastos", "Gastos"], ["Lluvias", "Lluvias"], ["Comparar lotes", "Comparar lotes"], ["Campos y lotes", "Campos y lotes"], ["Zonas de lluvia", "Zonas de lluvia"]]) {
+      .toEqual(["Órdenes", "Productos y stock", "Silobolsas", "Gasoil", "Compras", "Comparar lotes", "¿Para cuántas ha alcanza?", "Gastos", "¿Cuánto me deja?", "Lluvias", "Campos y lotes", "Valores de referencia", "Zonas de lluvia"]);
+    for (const [opcion, titulo] of [["Productos y stock", "Productos"], ["Compras", "Compras"], ["Gasoil", "Gasoil"], ["Silobolsas", "Silobolsas"], ["Órdenes", "Órdenes"], ["Valores de referencia", "Valores de referencia"], ["Gastos", "Gastos"], ["¿Cuánto me deja?", "¿Cuánto me deja?"], ["Lluvias", "Lluvias"], ["Comparar lotes", "Comparar lotes"], ["Campos y lotes", "Campos y lotes"], ["Zonas de lluvia", "Zonas de lluvia"]]) {
       await usuario.click(await screen.findByRole("link", { name: new RegExp(`^${opcion}`) }));
       expect(await screen.findByRole("heading", { name: titulo })).toBeInTheDocument();
       await usuario.click(screen.getByRole("link", { name: "Más", current: false }));

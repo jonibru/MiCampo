@@ -2,25 +2,8 @@
 // backend/micampo/operaciones/tachadas.py, con fracciones exactas y redondeo recién al final; las dos se prueban con los
 // mismos casos (backend/tests/unit/casos_tachadas.json). Una vez guardada la orden, los números son los del backend.
 import type { Tachadas } from "../api/tipos";
+import { dividido, fraccion, menos, por, redondo, sinCeros, type Fraccion } from "./fracciones";
 import { formatearSinCeros, multiplicarTextos, sumarTextos } from "./numeros";
-
-type Fraccion = readonly [bigint, bigint]; // numerador y denominador, nunca negativos
-
-const fraccion = (texto: string): Fraccion => {
-  const [entero, decimales = ""] = texto.split(".");
-  return [BigInt(entero + decimales), 10n ** BigInt(decimales.length)];
-};
-const por = (a: Fraccion, b: Fraccion): Fraccion => [a[0] * b[0], a[1] * b[1]];
-const dividido = (a: Fraccion, b: Fraccion): Fraccion => [a[0] * b[1], a[1] * b[0]];
-const menos = (a: Fraccion, b: Fraccion): Fraccion => [a[0] * b[1] - b[0] * a[1], a[1] * b[1]];
-
-const sinCeros = (t: string) => (t.includes(".") ? t.replace(/\.?0+$/, "") : t);
-
-/** Redondea a medio paso para arriba y lo deja como texto, sin ceros de más. */
-function redondo([n, d]: Fraccion, decimales: number): string {
-  const digitos = ((2n * n * 10n ** BigInt(decimales) + d) / (2n * d)).toString().padStart(decimales + 1, "0");
-  return sinCeros(`${digitos.slice(0, -decimales)}.${digitos.slice(-decimales)}`);
-}
 
 /** Lo escrito, redondeado como lo guarda la base; null si no es un número mayor que cero. */
 function comoLaBase(texto: string, decimales: number): string | null {

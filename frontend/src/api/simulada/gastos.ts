@@ -97,6 +97,12 @@ function gastoCiclo(estado: EstadoSim, lote: LoteSim, c: CicloGasto): GastoCiclo
   };
 }
 
+/** El gasto del ciclo en curso de un lote; null si no tiene. */
+export function gastoActual(estado: EstadoSim, lote: LoteSim): GastoCiclo | null {
+  const c = lote.ciclo && ciclosDe(lote)[0];
+  return c ? gastoCiclo(estado, lote, c) : null;
+}
+
 /** Los ciclos de todos los lotes de campos activos, con su gasto. */
 function todosLosCiclos(estado: EstadoSim): GastoCiclo[] {
   const activos = new Set(estado.campos.filter((c) => !c.archivado).map((c) => c.id));

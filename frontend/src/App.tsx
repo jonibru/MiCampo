@@ -33,6 +33,8 @@ import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
 import { DetalleSilobolsa } from "./pantallas/DetalleSilobolsa";
 import { Silobolsas } from "./pantallas/Silobolsas";
 import { Lotes } from "./pantallas/Lotes";
+import { CalculadoraLote } from "./pantallas/margen/CalculadoraLote";
+import { Calculadoras } from "./pantallas/margen/Calculadoras";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
 import { useSesion, useYo } from "./sesion";
@@ -55,13 +57,13 @@ const HISTORIAL: Seccion = { ruta: "/historial", texto: "Historial", icono: "his
  */
 const SECCIONES_CELULAR: Seccion[] = [
   INICIO, LOTES, HISTORIAL,
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/lluvias", "/cobertura", "/analisis", "/gastos"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/lluvias", "/cobertura", "/analisis", "/gastos", "/cuanto-me-deja"] },
 ];
 const SECCIONES_COMPU: Seccion[] = [
   INICIO, LOTES, HISTORIAL,
   { ruta: "/lluvias", texto: "Lluvias", icono: "lluvia", tambien: [] },
   { ruta: "/cobertura", texto: "Cobertura", icono: "cobertura", tambien: [] },
-  { ruta: "/analisis", texto: "Análisis", icono: "analisis", tambien: ["/gastos"] },
+  { ruta: "/analisis", texto: "Análisis", icono: "analisis", tambien: ["/gastos", "/cuanto-me-deja"] },
   { ruta: "/mas", texto: "Más", icono: "puntos", tambien: DE_MAS },
 ];
 /** "Cargar" va en el medio de la barra del celular, después de Lotes. */
@@ -140,6 +142,8 @@ function ConSesion() {
         <Route path="/silobolsas" element={<Silobolsas />} />
         <Route path="/silobolsas/nueva" element={<CargarSilobolsa />} />
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
+        <Route path="/cuanto-me-deja" element={<Calculadoras />} />
+        <Route path="/cuanto-me-deja/:id" element={<CalculadoraLote />} />
         <Route path="/ordenes" element={<Ordenes />} />
         <Route path="/ordenes/nueva" element={<CargarOrden />} />
         <Route path="/ordenes/:id" element={<DetalleOrden />} />

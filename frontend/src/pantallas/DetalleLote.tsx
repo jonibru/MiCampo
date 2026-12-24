@@ -8,7 +8,7 @@ import { useGastoLote } from "../api/gastos";
 import { useHistorialLote } from "../api/lotes";
 import { mmDesde, mmPorDia, useLluviasDelAnio } from "../api/lluvias";
 import type { CargaDeLote, HistorialLote } from "../api/tipos";
-import { puedeVerCostos, useYo } from "../sesion";
+import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
@@ -77,7 +77,7 @@ export function DetalleLote() {
       {verCostos && (
         <GastoDelLote id={lote.id} />
       )}
-      <Planificacion lote={lote} />
+      <Planificacion lote={lote} verMargen={!!yo.data && puedeVerTodo(yo.data)} />
       </div>
 
       <section className="hoja" aria-label="Historial del lote">
@@ -136,7 +136,7 @@ function Numeros({ lote, cargas, verCostos, hoyAr }: { lote: HistorialLote["lote
 }
 
 /** Lo que ayuda a decidir sobre este lote. Acá entra también su margen (Números), cuando esté. */
-function Planificacion({ lote }: { lote: HistorialLote["lote"] }) {
+function Planificacion({ lote, verMargen }: { lote: HistorialLote["lote"]; verMargen: boolean }) {
   const origen = useOrigen();
   const campos = useCampos();
   const grupo = comparables(lotesDe(campos.data?.campos ?? [])).find((g) => g.lotes.length > 1 && g.lotes.some((l) => l.id === lote.id));
@@ -144,6 +144,7 @@ function Planificacion({ lote }: { lote: HistorialLote["lote"] }) {
     <section className="hoja" aria-label="Planificación">
       <h2 className="hoja__titulo">Planificación</h2>
       <div className="pila">
+        {verMargen && lote.ciclo?.cultivo && <Link className="boton" to={`/cuanto-me-deja/${encodeURIComponent(lote.id)}`} state={origen()}>¿Cuánto me deja?<Icono nombre="seguir" tamano={18} /></Link>}
         <Link className="boton" to={`/cobertura?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Calcular insumos para {formatearSinCeros(lote.ha_limpias)} ha<Icono nombre="seguir" tamano={18} /></Link>
         {grupo && <Link className="boton" to={aComparar(grupo, lote.id)} state={origen()}>Comparar los lotes de {grupo.cultivo.nombre.toLowerCase()}<Icono nombre="seguir" tamano={18} /></Link>}
       </div>

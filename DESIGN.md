@@ -258,6 +258,10 @@ Caja color aviso, arriba de todo. Cada orden se marca como hecha con un toque, s
 
 Un punto (`.punto`) al lado del nombre, o su parte de la barra (`.reparto`) en Estado productivo.
 
+### Tres rindes
+
+En «¿Cuánto me deja?», una columna por rinde (malo, normal y bueno): arriba el casillero, abajo lo que deja por ha en grande y lo que deja el lote. Cada renglón lleva su título centrado con la unidad, y los separa una línea de 1 px. Una pérdida lleva el signo menos y va en rojo.
+
 ### Barras
 
 De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, del color del cultivo si es un lote, azul si es lluvia y ocre si algo no alcanza.

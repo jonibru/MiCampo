@@ -1,0 +1,66 @@
+{
+  "margenes": [
+    {
+      "nombre": "el ejemplo del diseño: alquilado en kilos",
+      "ha": "80", "precio": "300", "flete": "55", "gastos": "204.65", "cosecha": "45", "campo": "alquilado_kg", "alquiler": "400",
+      "rindes": ["1500", "2200", "2800"],
+      "por_ha": ["19.85", "191.35", "338.35"], "lote": ["1588", "15308", "27068"], "para_no_perder": "1419"
+    },
+    {
+      "nombre": "campo propio",
+      "ha": "80", "precio": "300", "flete": "55", "gastos": "204.65", "cosecha": "45", "campo": "propio", "alquiler": null,
+      "rindes": ["1500", "2200", "2800"],
+      "por_ha": ["117.85", "289.35", "436.35"], "lote": ["9428", "23148", "34908"], "para_no_perder": "1019"
+    },
+    {
+      "nombre": "alquilado en porcentaje: los gastos van enteros por mi cuenta",
+      "ha": "80", "precio": "300", "flete": "55", "gastos": "204.65", "cosecha": "45", "campo": "alquilado_pct", "alquiler": "20",
+      "rindes": ["1500", "2200", "2800"],
+      "por_ha": ["44.35", "181.55", "299.15"], "lote": ["3548", "14524", "23932"], "para_no_perder": "1274"
+    },
+    {
+      "nombre": "el flete se come el precio: no hay rinde que alcance",
+      "ha": "80", "precio": "55", "flete": "55", "gastos": "204.65", "cosecha": "45", "campo": "propio", "alquiler": null,
+      "rindes": ["1500", "2200", "2800"],
+      "por_ha": ["-249.65", "-249.65", "-249.65"], "lote": ["-19972", "-19972", "-19972"], "para_no_perder": null
+    },
+    {
+      "nombre": "el flete es más que el precio: cuanto más rinde, más se pierde",
+      "ha": "80", "precio": "50", "flete": "55", "gastos": "204.65", "cosecha": "45", "campo": "propio", "alquiler": null,
+      "rindes": ["1500", "2200", "2800"],
+      "por_ha": ["-257.15", "-260.65", "-263.65"], "lote": ["-20572", "-20852", "-21092"], "para_no_perder": null
+    },
+    {
+      "nombre": "alquiler del 100 %: todo el grano es del dueño del campo",
+      "ha": "80", "precio": "300", "flete": "55", "gastos": "204.65", "cosecha": "45", "campo": "alquilado_pct", "alquiler": "100",
+      "rindes": ["1500", "2200", "2800"],
+      "por_ha": ["-249.65", "-249.65", "-249.65"], "lote": ["-19972", "-19972", "-19972"], "para_no_perder": null
+    },
+    {
+      "nombre": "el medio centavo se redondea para afuera, y el total del lote sale del margen sin redondear",
+      "ha": "3", "precio": "5", "flete": "0", "gastos": "0.005", "cosecha": "0", "campo": "propio", "alquiler": null,
+      "rindes": ["0", "1", "2"],
+      "por_ha": ["-0.01", "0", "0.01"], "lote": ["-0.02", "0", "0.02"], "para_no_perder": "1"
+    },
+    {
+      "nombre": "un equilibrio justo no se redondea para arriba",
+      "ha": "10.5", "precio": "300", "flete": "0", "gastos": "100", "cosecha": "50", "campo": "propio", "alquiler": null,
+      "rindes": ["499", "500", "500.5"],
+      "por_ha": ["-0.3", "0", "0.15"], "lote": ["-3.15", "0", "1.58"], "para_no_perder": "500"
+    },
+    {
+      "nombre": "sin ningún costo no hace falta sacar nada",
+      "ha": "10", "precio": "300", "flete": "0", "gastos": "0", "cosecha": "0", "campo": "propio", "alquiler": null,
+      "rindes": ["0", "1000", "1000"],
+      "por_ha": ["0", "300", "300"], "lote": ["0", "3000", "3000"], "para_no_perder": "0"
+    }
+  ],
+  "para_pagar": [
+    { "nombre": "justo", "costo": "30", "precio": "300", "flete": "0", "alquiler_pct": null, "kg": "100" },
+    { "nombre": "con flete, para arriba", "costo": "30", "precio": "300", "flete": "55", "alquiler_pct": null, "kg": "123" },
+    { "nombre": "alquilado en porcentaje: de cada kilo de más queda el 80 %", "costo": "30", "precio": "300", "flete": "55", "alquiler_pct": "20", "kg": "154" },
+    { "nombre": "sin costo", "costo": "0", "precio": "300", "flete": "55", "alquiler_pct": null, "kg": "0" },
+    { "nombre": "el flete se come el precio", "costo": "30", "precio": "55", "flete": "55", "alquiler_pct": null, "kg": null },
+    { "nombre": "alquiler del 100 %", "costo": "30", "precio": "300", "flete": "55", "alquiler_pct": "100", "kg": null }
+  ]
+}

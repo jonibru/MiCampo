@@ -79,3 +79,48 @@ No cambian la API ni la base de datos.
 | 24 Dic 2026 | Una orden se marca como hecha desde Inicio sin confirmación, y se puede deshacer ahí mismo (RF-43, RF-13) | Es lo que más se hace con una orden. Deshacer cuesta lo mismo que confirmar y solo se usa cuando hubo un error |
 | 24 Dic 2026 | En el panel, un lote sin ciclo figura como "En preparación" | Para el productor es lo mismo: un lote que todavía no tiene cultivo |
 | 24 Dic 2026 | El margen y el rinde de equilibrio no van en este rediseño: quedan para la calculadora de margen | Se hace en otra rama; así hay una sola cuenta de margen |
+
+---
+
+## 24/12 · ¿Cuánto me deja? La calculadora de margen de cada lote (RN-24, RN-29, RF-33, RF-37, RF-43, RB-17, RB-18)
+
+**Nuevo:** el dueño puede estimar cuánto le va a dejar un lote antes de cosecharlo, con un rinde malo, uno normal y uno bueno.
+
+- Hay una por lote y campaña. El cultivo, la campaña y las hectáreas salen del ciclo en curso.
+- Se cargan los tres rindes (kg/ha), el precio de venta y el flete y comisión (US$ por tonelada), lo que falta gastar, la cosecha (US$ por ha) y si el campo es propio, alquilado en kilos o alquilado en porcentaje. Lo ya gastado sale de las labores, o se pone a mano si el lote no tiene todo cargado.
+- El precio de venta y el flete y comisión son del grano: se cambian en cualquier lote y valen para todos.
+- Muestra, para cada rinde, lo que deja por hectárea y en todo el lote, y el rinde para no perder.
+- Es una estimación: no cambia costos, stock ni el margen real.
+- Se guarda lo que se puso, no el resultado. Si después se cargan labores, avisa cuánto se sumó, para revisar lo que falta gastar.
+- La ve quien ve todo; la guarda solo el dueño (RB-18). Un encargado que ve todo puede probar números sin guardar.
+- El bot contesta "¿cuánto me deja el lote 3?", "¿y si rinde 2.500?" y "¿cuánto tengo que sacar para no perder?" con lo guardado.
+- Al armar una orden para el plaguero, y en la orden pendiente, se dice cuántos kg/ha hay que sacar para pagar esa labor. Solo para quien ve todo.
+
+### Texto nuevo para el Google Doc
+
+#### RF nuevo (Costos y márgenes): falta ponerle número
+
+> Estimar el margen de un lote antes de cosecharlo, con un rinde malo, uno normal y uno bueno. Margen por ha = (rinde − kilos de alquiler) × neto − gastos − cosecha; con alquiler en porcentaje, rinde × (1 − %) × neto − gastos − cosecha. El neto por kilo es el precio de venta menos el flete y la comisión. Informa también el rinde para no perder. No modifica costos, stock ni el margen real.
+
+#### RF de la orden para el plaguero, se agrega al final
+
+> A quien ve los márgenes le dice cuántos kg por ha hay que sacar para pagar la labor, con los precios del momento (24/12/2026).
+
+#### RN-29 (Valores de referencia), se agrega
+
+> Precio de venta y flete y comisión de cada grano, en US$ por tonelada (24/12/2026).
+
+#### RF-43
+
+Más suma «¿Cuánto me deja?», solo para quien ve todo. También se entra desde el detalle de un lote.
+
+#### Modelo de datos
+
+> `proyeccion`: una por ciclo, con los tres rindes, lo que falta gastar o el gasto a mano, lo gastado al guardar, la cosecha y el alquiler. `valor_referencia` suma el concepto `flete_comision`, por cultivo.
+
+#### Registro de decisiones, filas nuevas
+
+| 24 Dic 2026 | La calculadora de margen se guarda por lote y campaña; el precio y el flete, por grano (RN-29) | El precio es el mismo para todos los lotes de un grano; el rinde y el alquiler, no |
+|---|---|---|
+| 24 Dic 2026 | La calculadora la guarda solo el dueño (RB-18) | Es su estimación: otro que la cambie sin avisar la vuelve poco confiable |
+| 24 Dic 2026 | Lo gastado a mano se elige por lote y reemplaza a lo cargado | Hay lotes sin todas las labores cargadas |

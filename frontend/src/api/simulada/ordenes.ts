@@ -3,17 +3,18 @@
 import { getResponse, http, HttpResponse } from "msw";
 import type { EquipoOrden, Labor, ListaOrdenes, Orden } from "../tipos";
 import { formatearSinCeros } from "../../util/numeros";
+import { sinCeros } from "../../util/fracciones";
 import { calcularTachadas } from "../../util/tachadas";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, quienDe, sinPermiso } from "./comun";
 import { aBig, aTexto } from "./decimal";
 import { nuevoId, type EstadoSim, type OrdenSim, type ProductoSim, type UsuarioSim } from "./estado";
 import { handlersLabores } from "./labores";
+import { paraPagar } from "./proyecciones";
 
 const NO_EXISTE = "La orden no existe o ya está anulada.";
 const YA_HECHA = "La orden ya está hecha.";
 export const NOMBRE_EQUIPO: Record<EquipoOrden, string> = { mosquito: "Mosquito", dron: "Dron contratado" };
 
-const sinCeros = (t: string) => (t.includes(".") ? t.replace(/\.?0+$/, "") : t);
 const falta = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());
 
 /** Un número que viaja como texto y tiene que ser más que cero, sin ceros de más; o el error con su campo. */
@@ -147,7 +148,7 @@ export function handlersOrdenes(obtener: () => EstadoSim) {
       const e = entrar(request);
       if (e instanceof Response) return e;
       const o = vigente(e.estado, params.id);
-      return o ? HttpResponse.json(aOrden(e.estado, o, e.u)) : noExiste(NO_EXISTE);
+      return o ? HttpResponse.json({ ...aOrden(e.estado, o, e.u), para_pagar: laborDe(e.estado, o) ? null : paraPagar(e.estado, o, e.u) } satisfies Orden) : noExiste(NO_EXISTE);
     }),
 
     http.get("*/api/ordenes/:id/pdf", ({ request, params }) => {

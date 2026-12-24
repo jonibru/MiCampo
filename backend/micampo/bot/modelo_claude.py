@@ -18,6 +18,7 @@ from decimal import Decimal
 import anthropic
 
 from micampo.bot import prompts
+from micampo.bot.cargas.comun import a_texto
 from micampo.bot.modelo import Clasificacion, ErrorModelo, FragmentoCarga, Uso
 
 MODELO = "claude-sonnet-5-5"
@@ -132,6 +133,7 @@ class ModeloClaude:
     def elegir_consulta(self, texto: str, contexto: str | None = None) -> tuple[dict, Uso]:
         contenido = con_contexto(contexto, f"Consulta:\n{texto}") if contexto else texto
         datos, uso = self._llamar(prompts.SELECTOR_CONSULTA, contenido, prompts.ESQUEMA_CONSULTA)
+        datos = {k: a_texto(v) if isinstance(v, Decimal) else v for k, v in datos.items()}    # la elección se guarda como JSON
         return completar_omitidos(prompts.ESQUEMA_CONSULTA, datos), uso
 
     def elegir_cargas(self, texto: str, cargas: list[str], modo: str,

@@ -34,7 +34,8 @@ export function useOrden(id: string) {
   return useQuery({
     queryKey: [CLAVE_ORDENES, "una", id],
     queryFn: () => api.pedir<Orden>("GET", ruta(id)),
-    staleTime: FRESCURA.cargas,
+    // Con cuánto se paga (`para_pagar`) viene solo al abrirla: lo que trajo la lista se muestra, pero se pide igual.
+    staleTime: (q) => (q.state.data?.para_pagar === undefined ? 0 : FRESCURA.cargas),
     initialData: () => lista()?.data?.ordenes.find((o) => o.id === id),
     initialDataUpdatedAt: () => (lista()?.isInvalidated ? 0 : lista()?.dataUpdatedAt),
   });

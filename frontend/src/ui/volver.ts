@@ -26,6 +26,7 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/ordenes": "Órdenes",
   "/cobertura": "Cobertura",
   "/analisis": "Análisis",
+  "/cuanto-me-deja": "Todos los lotes",
 };
 
 /** El "volver" de esta pantalla: de donde se vino o, si se entró directo, `porDefecto`. */
