@@ -39,7 +39,7 @@ describe("estado productivo en Inicio", () => {
     const { usuario } = abrir("dueno", "/inicio");
     await usuario.click(await within(await seccion()).findByRole("link", { name: /^Maíz/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Lotes" })).toBeInTheDocument();
-    const nombres = () => within(screen.getByRole("list", { name: "Lotes" })).getAllByRole("link").map((l) => l.querySelector("strong")!.textContent);
+    const nombres = () => [...document.querySelectorAll(".lote-ficha")].map((l) => l.querySelector("strong")!.textContent);
     expect(nombres()).toEqual(["Lote 9"]);
     await usuario.click(screen.getByRole("button", { name: /Ver todos/ }));
     expect(nombres()).toHaveLength(4);

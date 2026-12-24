@@ -22,14 +22,14 @@ import { formatearImporte, formatearSinCeros, multiplicarTextos, sumarTextos } f
 
 const VER = [["con-cultivo", "Con cultivo"], ["preparacion", "En preparación"]] as const;
 
-// Por nombre siempre está cada lote en el mismo lugar y se lo encuentra de memoria (pedido del 24/12/2026). Los otros dos se
-// eligen y van en la dirección, como el filtro. Por costo, solo quien ve costos (RB-18).
-const ORDENES = [["nombre", "Ordenar por nombre"], ["actividad", "Ordenar por actividad"], ["costo", "Ordenar por costo por ha"]] as const;
+// Por campo siempre está cada lote en el mismo lugar y se lo encuentra de memoria (pedido del 24/12/2026): cada campo con sus
+// lotes debajo, todo por nombre. Los otros dos se eligen y van en la dirección, como el filtro. Por costo, solo quien ve costos (RB-18).
+const ORDENES = [["campo", "Ordenar por campo"], ["actividad", "Ordenar por actividad"], ["costo", "Ordenar por costo por ha"]] as const;
 type Orden = (typeof ORDENES)[number][0];
 
-/** El alfabeto con los números como números: "Lote 2" antes que "Lote 10". Con el mismo nombre, por campo. */
+/** El alfabeto con los números como números: "Lote 2" antes que "Lote 10". */
 const comparar = new Intl.Collator("es", { numeric: true, sensitivity: "base" }).compare;
-const porNombre = (a: LoteDeCampo, b: LoteDeCampo) => comparar(a.nombre, b.nombre) || comparar(a.campo, b.campo);
+const porCampo = (a: LoteDeCampo, b: LoteDeCampo) => comparar(a.campo, b.campo) || comparar(a.nombre, b.nombre);
 
 export function Lotes() {
   const consulta = useCampos(false);
@@ -67,20 +67,27 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
 
   const delCultivo = cultivo ? lotes.filter((l) => tieneCultivo(l) && l.ciclo.cultivo?.id === cultivo) : [];
   const ordenes = ORDENES.filter(([o]) => o !== "costo" || verCostos);
-  const orden: Orden = ordenes.find(([o]) => o === parametros.get("orden"))?.[0] ?? "nombre";
+  const orden: Orden = ordenes.find(([o]) => o === parametros.get("orden"))?.[0] ?? "campo";
   const cambiar = (clave: string, valor: string | null) => {
     const nuevos = new URLSearchParams(parametros);
     if (valor === null) nuevos.delete(clave); else nuevos.set(clave, valor);
     setParametros(nuevos, { replace: true, state });
   };
-  // Arriba lo último que se hizo, o lo que más lleva gastado por ha; los que no tienen, al final y por nombre.
+  // Arriba lo último que se hizo, o lo que más lleva gastado por ha; los que no tienen, al final y por campo.
   const actividad = (l: LoteDeCampo) => { const u = ultima.get(l.id); return u ? `${u.fecha} ${u.creado_en}` : ""; };
   const gastado = (l: LoteDeCampo) => Number(gasto.porLote.get(l.id)?.total_ha_usd ?? 0);
   // Hasta que llega el dato no se muestran: si no, los lotes cambiarían de lugar debajo del dedo.
   const esperando = orden === "actividad" ? labores.isPending : orden === "costo" && gasto.isPending;
   const sinDato = orden === "actividad" ? labores.isError && !labores.data : orden === "costo" && !!gasto.error;
+  const juntos = sinDato || orden === "campo";
   const vistos = [...(delCultivo.length > 0 ? delCultivo : lotes.filter((l) => ver === null || tieneCultivo(l) === (ver === "con-cultivo")))]
-    .sort((a, b) => (sinDato || orden === "nombre" ? 0 : orden === "actividad" ? actividad(b).localeCompare(actividad(a)) : gastado(b) - gastado(a)) || porNombre(a, b));
+    .sort((a, b) => (juntos ? 0 : orden === "actividad" ? actividad(b).localeCompare(actividad(a)) : gastado(b) - gastado(a)) || porCampo(a, b));
+  const campos = [...new Set(vistos.map((l) => l.campo))];
+
+  const ficha = (l: LoteDeCampo) => (
+    <Ficha key={l.id} lote={l} gasto={gasto.porLote.get(l.id)} verCostos={verCostos && !gasto.isPending && !gasto.error} ultima={ultima.get(l.id)} sabeLabores={!!labores.data} hoyAr={hoyAr}
+      conTotal={orden === "costo"} conCampo={!juntos} />
+  );
 
   if (lotes.length === 0) {
     return <section className="hoja"><p className="vacio">Los campos todavía no tienen lotes. Se agregan en Más, en "Campos y lotes".</p></section>;
@@ -97,24 +104,28 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
         </div>
       )}
       {vistos.length > 1 && (
-        <select className="ordenar" aria-label="Cómo ordenar los lotes" value={orden} onChange={(e) => cambiar("orden", e.target.value === "nombre" ? null : e.target.value)}>
+        <select className="ordenar" aria-label="Cómo ordenar los lotes" value={orden} onChange={(e) => cambiar("orden", e.target.value === "campo" ? null : e.target.value)}>
           {ordenes.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}
         </select>
       )}
-      {sinDato && <Aviso tipo="atencion">No se pudo cargar {orden === "costo" ? "el costo" : "lo último que se hizo"}: los lotes están por nombre.</Aviso>}
+      {sinDato && <Aviso tipo="atencion">No se pudo cargar {orden === "costo" ? "el costo" : "lo último que se hizo"}: los lotes están por campo.</Aviso>}
       {vistos.length === 0 ? (
         <section className="hoja"><p className="vacio">{ver === "preparacion" ? "No hay lotes en preparación: están todos sembrados." : "Todavía no hay lotes sembrados."}</p></section>
-      ) : esperando ? <Cargando /> : (
-        <ul className="fichas ancho" aria-label="Lotes">
-          {vistos.map((l) => <Ficha key={l.id} lote={l} gasto={gasto.porLote.get(l.id)} verCostos={verCostos && !gasto.isPending && !gasto.error} ultima={ultima.get(l.id)} sabeLabores={!!labores.data} hoyAr={hoyAr} conTotal={orden === "costo"} />)}
-        </ul>
-      )}
+      ) : esperando ? <Cargando /> : juntos ? campos.map((campo) => {
+        const suyos = vistos.filter((l) => l.campo === campo);
+        return (
+          <section key={campo} className="campo-lotes ancho" aria-label={campo}>
+            <h2>{campo}<small>{resumen(suyos)}</small></h2>
+            <ul className="fichas">{suyos.map(ficha)}</ul>
+          </section>
+        );
+      }) : <ul className="fichas ancho" aria-label="Lotes">{vistos.map(ficha)}</ul>}
     </>
   );
 }
 
-function Ficha({ lote: l, gasto, verCostos, ultima, sabeLabores, hoyAr, conTotal }: {
-  lote: LoteDeCampo; gasto?: GastoCiclo; verCostos: boolean; ultima?: Labor; sabeLabores: boolean; hoyAr: string; conTotal: boolean;
+function Ficha({ lote: l, gasto, verCostos, ultima, sabeLabores, hoyAr, conTotal, conCampo }: {
+  lote: LoteDeCampo; gasto?: GastoCiclo; verCostos: boolean; ultima?: Labor; sabeLabores: boolean; hoyAr: string; conTotal: boolean; conCampo: boolean;
 }) {
   const origen = useOrigen();
   // Ordenados por costo, debajo del costo por ha va el total.
@@ -131,7 +142,7 @@ function Ficha({ lote: l, gasto, verCostos, ultima, sabeLabores, hoyAr, conTotal
           <span className="flecha"><Icono nombre="seguir" /></span>
         </span>
         <strong className="lote-ficha__nombre">{l.nombre}</strong>
-        <span className="lote-ficha__donde">{l.campo} · {formatearSinCeros(l.ha_limpias)}&nbsp;ha</span>
+        <span className="lote-ficha__donde">{conCampo && `${l.campo} · `}{formatearSinCeros(l.ha_limpias)}&nbsp;ha</span>
         {costo && <span className="lote-ficha__costo numero">{costo}</span>}
         {total && <span className="lote-ficha__donde numero">Total {total}</span>}
         {sabeLabores && <small>{ultima ? `${primeraMayuscula(fechaRelativa(ultima.fecha, hoyAr))} · ${ultima.tipo.nombre}` : "Sin labores todavía"}</small>}
