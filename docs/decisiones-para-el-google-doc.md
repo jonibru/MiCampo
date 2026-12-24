@@ -44,7 +44,7 @@ Sale de los audios del 21/12.
 - **Compu:** las secciones van arriba, en una fila: Inicio, Lotes, Historial, Lluvias, Calculadora (solo quien ve todo), Más y Cargar.
 - **Inicio** es un tablero: órdenes pendientes, estado productivo, últimos trabajos, lluvias y gastos, gasoil a favor y silobolsas, lo que hay para revisar y planificación, en ese orden. La lista de campos con sus lotes queda en Lotes.
 - **Una orden del plaguero se marca como hecha desde Inicio, con un toque.** Carga la labor con los datos de la orden y fecha de hoy. No pregunta antes; se puede deshacer ahí mismo, que anula la labor y deja el motivo.
-- **Lotes** va por orden alfabético, para que cada uno esté siempre en el mismo lugar. Se puede ordenar por actividad (arriba el de la última labor) o por costo por ha (arriba el que más lleva gastado por ha en la campaña; solo quien ve costos). Se filtra por cultivo. Un lote sin ciclo se cuenta como "En preparación": no hay un filtro "Sin ciclo".
+- **Lotes** muestra cada campo con sus lotes debajo, por orden alfabético, para que cada uno esté siempre en el mismo lugar. Se puede ordenar por actividad (arriba el de la última labor) o por costo por ha (arriba el que más lleva gastado por ha en la campaña; solo quien ve costos). Se filtra por cultivo. Un lote sin ciclo se cuenta como "En preparación": no hay un filtro "Sin ciclo".
 - **Dos consultas nuevas**, que no cargan nada: ¿para cuántas ha alcanza lo que hay en stock? y comparar los lotes de un mismo cultivo y campaña.
 - **Lluvias** suma lo que llovió desde la siembra de un lote y la comparación entre zonas.
 
@@ -58,7 +58,7 @@ No cambian la API ni la base de datos.
 
 #### RF-44 (Panel web), se agrega al final
 
-> Los lotes van por orden alfabético y se pueden ordenar por última actividad o por costo por ha de la campaña (solo quien ve costos, RB-18). Desde el lote se llega a comparar los lotes del mismo cultivo y a calcular si alcanzan los insumos para sus hectáreas.
+> Los lotes van agrupados por campo, por orden alfabético, y se pueden ordenar por última actividad o por costo por ha de la campaña (solo quien ve costos, RB-18). Desde el lote se llega a comparar los lotes del mismo cultivo y a calcular si alcanzan los insumos para sus hectáreas.
 
 #### RF-35 (Lluvias), se agrega al final
 
@@ -79,7 +79,7 @@ No cambian la API ni la base de datos.
 | 24 Dic 2026 | Una orden se marca como hecha desde Inicio sin confirmación, y se puede deshacer ahí mismo (RF-43, RF-13) | Es lo que más se hace con una orden. Deshacer cuesta lo mismo que confirmar y solo se usa cuando hubo un error |
 | 24 Dic 2026 | En el panel, un lote sin ciclo figura como "En preparación" | Para el productor es lo mismo: un lote que todavía no tiene cultivo |
 | 24 Dic 2026 | El margen y el rinde de equilibrio están solo en la calculadora («¿Cuánto me deja?») | Así hay una sola cuenta de margen |
-| 24 Dic 2026 | Los lotes van por orden alfabético; por actividad o por costo por ha se elige (RF-44) | El productor se acuerda de dónde está cada lote; si el orden cambia solo, lo tiene que buscar |
+| 24 Dic 2026 | Los lotes van agrupados por campo, por orden alfabético; por actividad o por costo por ha se elige (RF-44) | El productor se acuerda de dónde está cada lote; si el orden cambia solo, lo tiene que buscar |
 
 ---
 
