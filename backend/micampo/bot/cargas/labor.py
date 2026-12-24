@@ -693,7 +693,8 @@ class Labor:
         datos.update(orden_id=str(o.id), orden=o.nombre, opciones_orden=None, insumos=insumos, igual_que=None,
                      lote_id=str(o.lote_id), lote_nombre=None, lote_ha=None, lote_dicho=o.lote, campo_dicho=o.campo,
                      lotes=None, todo_el_campo=False, todo_el_lote=False, ha=datos.get("ha") or format(o.ha, "f"),
-                     tipo="pulverizacion", resiembra=False, equipo=o.equipo,
+                     # Si dijo otro equipo queda el suyo: la labor no pasa y se le avisa, en vez de cargar el de la orden.
+                     tipo="pulverizacion", resiembra=False, equipo=datos.get("equipo") or o.equipo,
                      contratado=o.equipo == "dron" if datos.get("contratado") is None else datos["contratado"])
 
     # Resolver nombres contra la base ------------------------------------------------------------------------------

@@ -191,10 +191,10 @@ describe("armar una orden", () => {
     await agregar(usuario, "Glifosato 66%", "2");
     await abrirInsumo(usuario);
     await usuario.type(screen.getByLabelText("Buscar producto"), "gli");
-    expect(await screen.findByText("No hay ningún producto con ese nombre.")).toBeInTheDocument();
+    expect(await screen.findByText("Glifosato 66% ya está en la orden.")).toBeInTheDocument();
     await usuario.clear(screen.getByLabelText("Buscar producto"));
     await usuario.type(screen.getByLabelText("Buscar producto"), "soja");
-    expect(await screen.findByText("No hay ningún producto con ese nombre.")).toBeInTheDocument();
+    expect(await screen.findByText(/se cuenta en bolsas: en una orden van productos en litros o en kilos\.$/)).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Cancelar" }));
     await usuario.click(screen.getByRole("button", { name: "Quitar Glifosato 66%" }));
     expect(cargados()).toEqual([]);

@@ -23,6 +23,8 @@ type ProductoElegido = InsumoElegido & { id: number };
 
 const mismo = (a: ResultadoProducto, b: ResultadoProducto) =>
   (a.producto_id !== null && a.producto_id === b.producto_id) || (a.catalogo_id !== null && a.catalogo_id === b.catalogo_id);
+/** La orden tiene que entrar en una hoja: es el mismo tope del backend. */
+const MAX_INSUMOS = 12;
 const CAMPOS_CON_LUGAR = new Set(["lote_id", "ha", "tanque", "caldo", "insumos"]);
 
 export function CargarOrden() {
@@ -54,11 +56,12 @@ function FormOrden() {
   const [productos, setProductos] = useState<ProductoElegido[]>([]);
   // La pestaña del insumo: cerrada, con uno nuevo o con el que se está cambiando.
   const [insumo, setInsumo] = useState<"nuevo" | ProductoElegido | null>(null);
+  const [insumoEmpezado, setInsumoEmpezado] = useState(false);
   const siguiente = useRef(1);
   // Un error vale solo mientras el formulario no cambie.
   const [fallo, setFallo] = useState<{ firma: string; errores: Errores } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
-  useMarcarCarga("orden", !!loteId || equipo !== "mosquito" || productos.length > 0 || [haEscrita, tanqueEscrito, caldoEscrito].some((x) => x !== null));
+  useMarcarCarga("orden", !!loteId || equipo !== "mosquito" || productos.length > 0 || (insumo !== null && insumoEmpezado) || [haEscrita, tanqueEscrito, caldoEscrito].some((x) => x !== null));
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
   const lote = lotes.find((x) => x.lote.id === loteId)?.lote;
@@ -206,7 +209,9 @@ function FormOrden() {
                 </li>
               ))}
             </ul>
-            <button type="button" className="boton boton--ancho" onClick={() => setInsumo("nuevo")}>{productos.length > 0 ? "Cargar otro insumo" : "Cargar insumo"}</button>
+            {productos.length < MAX_INSUMOS
+              ? <button type="button" className="boton boton--ancho" onClick={() => setInsumo("nuevo")}>{productos.length > 0 ? "Cargar otro insumo" : "Cargar insumo"}</button>
+              : <p className="suave" style={{ margin: 0 }}>Una orden lleva hasta {MAX_INSUMOS} insumos.</p>}
             {errorDe("insumos")}
           </section>
 
@@ -223,7 +228,7 @@ function FormOrden() {
       </form>
       {/* Afuera del formulario de la orden: tiene el suyo, y confirmar un insumo no guarda la orden. */}
       {insumo && (
-        <DialogoInsumo inicial={cambiando ?? undefined} alConfirmar={confirmarInsumo} alCerrar={() => setInsumo(null)}
+        <DialogoInsumo inicial={cambiando ?? undefined} alConfirmar={confirmarInsumo} alCerrar={() => setInsumo(null)} alEmpezar={setInsumoEmpezado}
           admite={(p) => !productos.some((x) => x.id !== cambiando?.id && mismo(x.producto, p))} />
       )}
     </>

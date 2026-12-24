@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { ResultadoProducto } from "../../api/tipos";
 import { Aviso, Dialogo } from "../../ui/comunes";
 import { CampoNumero } from "../../ui/ordenes";
-import { leerNumero } from "../../util/numeros";
+import { leerNumero, multiplicarTextos } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "../labores/Insumos";
 
 // Un insumo de la orden, en su propia pestaña (pedido del 23/12/2026): se elige de la lista o por el nombre, se pone la
@@ -11,14 +11,19 @@ import { BuscadorProducto, ETIQUETA_UNIDAD } from "../labores/Insumos";
 export interface InsumoElegido { producto: ResultadoProducto; dosis: string }
 
 const enLitrosOKilos = (p: ResultadoProducto) => p.unidad === "l" || p.unidad === "kg";
+const NO_VA = (p: ResultadoProducto) => `${p.nombre} se cuenta en ${ETIQUETA_UNIDAD[p.unidad]}: en una orden van productos en litros o en kilos.`;
+/** La dosis se guarda con 4 decimales: una más chica quedaría en cero. */
+const esPositiva = (dosis: string) => /^[^-]*[1-9]/.test(multiplicarTextos([dosis], 4) ?? "");
 
-export function DialogoInsumo({ inicial, admite, alConfirmar, alCerrar }: {
+export function DialogoInsumo({ inicial, admite, alConfirmar, alCerrar, alEmpezar }: {
   /** El que se está cambiando; sin esto, es uno nuevo. */
   inicial?: InsumoElegido;
   /** Esconde los que ya están en la orden. */
   admite: (p: ResultadoProducto) => boolean;
   alConfirmar: (i: InsumoElegido) => void;
   alCerrar: () => void;
+  /** Dice si hay algo que se perdería al salir: un insumo elegido o uno que se está dando de alta. */
+  alEmpezar: (empezado: boolean) => void;
 }) {
   const [producto, setProducto] = useState<ResultadoProducto | null>(inicial?.producto ?? null);
   const [dosis, setDosis] = useState(inicial?.dosis ?? "");
@@ -29,11 +34,14 @@ export function DialogoInsumo({ inicial, admite, alConfirmar, alCerrar }: {
   // Cambia para empezar la búsqueda de nuevo.
   const [busqueda, setBusqueda] = useState(0);
 
+  const empezado = !!producto || creando;
+  useEffect(() => alEmpezar(empezado), [empezado, alEmpezar]);
+
   function elegir(p: ResultadoProducto) {
     setCreando(false);
     setError(null);
     if (!enLitrosOKilos(p)) {
-      setNoVa(`${p.nombre} se cuenta en ${ETIQUETA_UNIDAD[p.unidad]}: en una orden van productos en litros o en kilos.`);
+      setNoVa(NO_VA(p));
       setBusqueda(busqueda + 1);
       return;
     }
@@ -46,7 +54,7 @@ export function DialogoInsumo({ inicial, admite, alConfirmar, alCerrar }: {
     if (!producto) return setError("Tocá un insumo de la lista. Si no está, escribí su nombre y agregalo.");
     const leida = leerNumero(dosis, "Escribí la dosis, por ejemplo 2,5.");
     if ("error" in leida) return setError(leida.error);
-    if (!/[1-9]/.test(leida.ok)) return setError("La dosis por ha tiene que ser más que cero.");
+    if (!esPositiva(leida.ok)) return setError("La dosis por ha tiene que ser más que cero.");
     alConfirmar({ producto, dosis });
   }
 
@@ -66,7 +74,8 @@ export function DialogoInsumo({ inicial, admite, alConfirmar, alCerrar }: {
         ) : (
           <>
             {noVa && <Aviso tipo="atencion">{noVa}</Aviso>}
-            <BuscadorProducto key={busqueda} admite={(p) => enLitrosOKilos(p) && admite(p)} alElegir={elegir} alCrearNuevo={setCreando} />
+            <BuscadorProducto key={busqueda} admite={(p) => enLitrosOKilos(p) && admite(p)} alElegir={elegir} alCrearNuevo={setCreando}
+              porQueNo={(p) => (enLitrosOKilos(p) ? `${p.nombre} ya está en la orden.` : NO_VA(p))} />
             {error && !creando && <p className="campo__error" role="alert">{error}</p>}
           </>
         )}

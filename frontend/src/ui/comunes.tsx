@@ -23,6 +23,9 @@ interface PropsDialogo {
   bloqueado?: boolean;
 }
 
+/** Los diálogos a la vista, el de más arriba al final: solo ese atiende el teclado (la pregunta de salida puede ir encima de otro). */
+const abiertos: symbol[] = [];
+
 /** Diálogo que sube desde abajo, cómodo para el pulgar. Retiene el foco y al cerrar lo devuelve a quien lo abrió. */
 export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: PropsDialogo) {
   const id = useId();
@@ -36,7 +39,10 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
   useEffect(() => {
     const previo = document.activeElement as HTMLElement | null;
     ref.current?.focus();
+    const yo = Symbol();
+    abiertos.push(yo);
     const tecla = (e: KeyboardEvent) => {
+      if (abiertos.at(-1) !== yo) return;
       if (e.key === "Escape" && !trabado.current) cerrar.current();
       if (e.key === "Tab" && ref.current) {
         // El foco no se escapa del diálogo.
@@ -56,6 +62,7 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
     window.addEventListener("keydown", tecla);
     return () => {
       window.removeEventListener("keydown", tecla);
+      abiertos.splice(abiertos.indexOf(yo), 1);
       if (previo && document.contains(previo)) previo.focus();
     };
   }, []);
