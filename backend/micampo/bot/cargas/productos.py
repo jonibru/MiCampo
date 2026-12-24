@@ -14,7 +14,8 @@ trae la "marca" que coincidió).
 """
 import re
 
-from micampo.bot.cargas.comun import a_texto, elegido, elegido_por_nombre, fmt_numero, si_o_no
+from micampo.bot.cargas.comun import (a_texto, elegido, elegido_por_nombre, fmt_numero, lo_que_distingue, si_o_no,
+                                      tiene_todo)
 from micampo.bot.textos import normalizar
 from micampo.operaciones.productos import RESULTADOS, buscar_por_consonantes, buscar_productos
 
@@ -85,10 +86,19 @@ def unidad_compatible(dicha: str | None, del_producto: str) -> bool:
     return True
 
 
-def los_que_empiezan(conn, dicho: str, encontrados: list) -> list:
-    """Si lo dicho es el comienzo de una palabra del nombre o de un alias de algunos ("glifo" de "Glifosato 66%" o
-    de "glifo 69"), solo esos: los otros se parecen por las letras pero son otra cosa ("glufo", Glufosinato; logs
-    del 15/12/2026). Si no es el comienzo de ninguno (un nombre mal dicho), van todos los parecidos."""
+# Lo que se dice alrededor de la variedad («la semilla de soja variedad 60i62»): no distingue una semilla de otra.
+_DE_SEMILLA = {"semilla", "semillas", "variedad", "variedades"}
+
+
+def los_que_coinciden(conn, dicho: str, encontrados: list) -> list:
+    """De los parecidos que encontró la búsqueda, los que la persona puede haber querido decir (RB-26):
+
+    - Si lo dicho es el comienzo de una palabra del nombre o de un alias de algunos ("glifo" de "Glifosato 66%" o de
+      "glifo 69"), solo esos: los otros se parecen por las letras pero son otra cosa ("glufo", Glufosinato; logs del
+      15/12/2026).
+    - Si no, los que tienen todo lo dicho: «soja 60i62» es Soja DM 60i62 y no Soja DM 67i70 (audios del 21/12/2026).
+      No cuentan «semilla», «variedad» ni el cultivo de esa opción: «maíz 67i70» no es una soja.
+    - Si no es ninguna de las dos (un nombre mal dicho), van todos."""
     buscado = normalizar(dicho or "")
     if not buscado or len(encontrados) < 2:
         return encontrados
@@ -97,13 +107,11 @@ def los_que_empiezan(conn, dicho: str, encontrados: list) -> list:
     alias = {i: a or [] for i, a in conn.execute(
         "select id, alias from producto where id = any(%s) union all "
         "select id, alias from catalogo_producto where id = any(%s)", (propios, catalogo)).fetchall()}
-
-    def empieza(e) -> bool:
-        textos = [e.nombre, *alias.get(e.producto_id or e.catalogo_id, [])]
-        return any(f" {buscado}" in f" {normalizar(t)}" for t in textos)
-
-    elegidos = [e for e in encontrados if empieza(e)]
-    return elegidos or encontrados
+    textos = [(e, [e.nombre, *alias.get(e.producto_id or e.catalogo_id, [])]) for e in encontrados]
+    dichas = lo_que_distingue(buscado) - _DE_SEMILLA
+    return ([e for e, ts in textos if any(f" {buscado}" in f" {normalizar(t)}" for t in ts)]
+            or [e for e, ts in textos if tiene_todo(dichas - lo_que_distingue(e.cultivo or ""), ts)]
+            or encontrados)
 
 
 def resolver(conn, item: dict, nuevo) -> bool:
@@ -116,7 +124,7 @@ def resolver(conn, item: dict, nuevo) -> bool:
     descartados = set(item.get("descartados") or [])        # los que la persona ya dijo que no eran
     encontrados = [e for e in buscar_productos(conn, item["producto_dicho"])
                    if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
-    encontrados = los_que_empiezan(conn, item["producto_dicho"], encontrados)
+    encontrados = los_que_coinciden(conn, item["producto_dicho"], encontrados)
     exactos = [e for e in encontrados if e.similitud >= 1]
     if len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
         elegir_producto(item, como_opcion(exactos[0] if exactos else encontrados[0]))

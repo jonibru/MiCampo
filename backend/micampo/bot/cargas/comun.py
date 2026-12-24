@@ -89,6 +89,16 @@ def _palabras(texto: str) -> set[str]:
     return set(normalizar(texto).split())
 
 
+def lo_que_distingue(texto: str) -> set[str]:
+    """Las palabras dichas, sin las que no distinguen una opción de otra."""
+    return _palabras(texto) - _RELLENO
+
+
+def tiene_todo(clave: set[str], textos: list[str]) -> bool:
+    """Si esas palabras están todas, enteras, entre los textos de una opción (su nombre, sus alias)."""
+    return bool(clave) and clave <= {p for t in textos for p in _palabras(t)}
+
+
 def elegido_por_nombre(texto: str, nombres: list[str]) -> int | None:
     """La opción que la persona nombra en vez de decir el número ("Glifosato 66%", "el 66"). Solo si es una sola:
     primero la opción cuyo nombre entero está en lo dicho; si no, la única que contiene todo lo que distingue lo
@@ -99,16 +109,15 @@ def elegido_por_nombre(texto: str, nombres: list[str]) -> int | None:
     enteras = [k for k, n in enumerate(nombres) if _palabras(n) and _palabras(n) <= dichas]
     if enteras:
         return enteras[0] if len(enteras) == 1 else None
-    clave = dichas - _RELLENO
-    contienen = [k for k, n in enumerate(nombres) if clave and clave <= _palabras(n)]
+    contienen = candidatos_por_nombre(texto, nombres)
     return contienen[0] if len(contienen) == 1 else None
 
 
 def candidatos_por_nombre(texto: str, nombres: list[str]) -> list[int]:
     """Las opciones que siguen en juego con lo dicho: las que contienen todo lo que distingue la respuesta
     («Glifosato» deja los tres glifosatos y saca el glufosinato). Vacía si lo dicho no distingue nada. Base 0."""
-    clave = _palabras(texto) - _RELLENO
-    return [k for k, n in enumerate(nombres) if clave and clave <= _palabras(n)] if clave else []
+    clave = lo_que_distingue(texto)
+    return [k for k, n in enumerate(nombres) if tiene_todo(clave, [n])]
 
 
 def fmt_plata(importe, moneda: str) -> str:
