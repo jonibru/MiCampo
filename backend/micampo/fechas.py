@@ -128,7 +128,7 @@ def resolver_fecha(dicho: str | None, referencia: date) -> date | None:
     t = re.sub(r"\s+", " ", _APROXIMADO.sub(" ", t)).strip()      # «más o menos el 15 de septiembre»
     t = re.sub(r"^(en el|fue el|el|la|este|esta|del|de|fue)\s+", "", t)
     t = re.sub(r"\s+(pasado|pasada|que paso)$", "", t)
-    t = re.sub(r"^dia\s+(?:de\s+)?(?=[a-z])", "", t)               # «el día de ayer», «en el día martes»
+    t = re.sub(r"^dia\s+(?:de\s+)?(?=[a-z\d])", "", t)             # «el día de ayer», «el día 19 de noviembre»
 
     if t in ("hoy", "esta manana", "esta tarde", "esta noche", "recien", "ahora", "ahora mismo", "hoy a la manana",
              "hoy a la tarde", "hoy a la noche", "hoy temprano"):
