@@ -13,7 +13,7 @@ Solo lo que falta. Al terminar algo se borra de acá (el detalle de lo hecho que
 Diseño, decisiones y orden en `docs/mejoras-diciembre/diseno.md`. Una sesión por punto.
 
 - [ ] 1. Precio usado en cada labor
-- [ ] 2. Calculadora de margen: hecha en `backend/calculadora-margen`; falta mergear y aplicar la migración en la nube
+- [ ] 2. Calculadora de margen: publicada el 24/12; falta probarla por WhatsApp real
 - [ ] 3. Resto de granos: sacar kilos, entregas y plata en granos
 - [ ] 4. Campaña que viene
 - [ ] Dato que falta: 9 tarifas de labores.
