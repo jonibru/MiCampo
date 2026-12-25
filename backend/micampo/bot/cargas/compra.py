@@ -104,9 +104,8 @@ def _precio_unitario(item: dict) -> Decimal | None:
 
 def _nuevo(item: dict) -> dict:
     """RB-28: el producto nuevo con lo que se deduce de lo dicho; lo que falte se pregunta."""
-    dicho = " ".join(item["producto_dicho"].split())
     categoria = item.get("categoria")
-    return {"nombre": dicho[:1].upper() + dicho[1:], "categoria": categoria,
+    return {"nombre": prod_bot.nombre_nuevo(item), "categoria": categoria,
             "unidad": prod_bot.unidad_nuevo(categoria, item.get("unidad")),
             "kg_por_bolsa": item.get("kg_por_bolsa"), "cultivo_id": None, "cultivo_nombre": None,
             "kg_tipico": False}
@@ -158,7 +157,8 @@ class Compra:
             prod_bot.heredar_rechazado(nuevo, quitados, (("cantidad", "unidad"), ("precio", "precio_por"),
                                                          ("categoria",)))
             actual = next((i for i in n["items"] if _mismo(i, e["producto"])), None) \
-                or prod_bot.elegir_entre_opciones(n["items"], e["producto"])
+                or prod_bot.elegir_entre_opciones(n["items"], e["producto"]) \
+                or prod_bot.cambiar_concentracion(n["items"], e["producto"], texto)
             if actual is None:
                 n["items"].append(nuevo)
                 continue

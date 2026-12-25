@@ -54,13 +54,13 @@ def como_opcion(e) -> dict:
     return {"producto_id": str(e.producto_id) if e.producto_id else None,
             "catalogo_id": str(e.catalogo_id) if e.catalogo_id else None, "nombre": e.nombre,
             "unidad": e.unidad, "cultivo_id": str(e.cultivo_id) if e.cultivo_id else None,
-            "precio_usd": a_texto(e.precio_usd) if e.precio_usd is not None else None}
+            "precio_usd": a_texto(e.precio_usd) if e.precio_usd is not None else None, "categoria": e.categoria}
 
 
 def elegir_producto(item: dict, opcion: dict) -> None:
     item.update(producto_id=opcion["producto_id"], catalogo_id=opcion["catalogo_id"], nombre=opcion["nombre"],
                 unidad_producto=opcion["unidad"], cultivo_id=opcion["cultivo_id"],
-                precio_usd=opcion.get("precio_usd"), opciones=None, ofrecer_nuevo=False, por_consonantes=False)
+                precio_usd=opcion.get("precio_usd"), categoria_producto=opcion.get("categoria"), opciones=None, ofrecer_nuevo=False, por_consonantes=False)
 
 
 def nombre_opcion(o: dict) -> str:
@@ -147,8 +147,12 @@ def resolver(conn, item: dict, nuevo) -> bool:
                    if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
     encontrados = los_que_coinciden(conn, item["producto_dicho"], encontrados)
     exactos = [e for e in encontrados if e.similitud >= 1]
-    if len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
-        elegir_producto(item, como_opcion(exactos[0] if exactos else encontrados[0]))
+    unico = exactos if len(exactos) == 1 else encontrados
+    if len(unico) == 1 and any(otra_concentracion(item["producto_dicho"], e.nombre, textos)
+                               for e, textos in con_sus_alias(conn, unico)):
+        exactos = []                                          # dijo 80% y hay 20%: se pregunta, nunca se elige solo
+    elif len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
+        elegir_producto(item, como_opcion(unico[0]))
         return False
     if encontrados:
         # RB-26: varios con ese nombre. RB-28: si ninguno es exacto, también "Ninguno, crearlo nuevo".
@@ -171,7 +175,7 @@ EN_UNIDAD = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidade
 def con_equivalencia(item: dict, nombre: str) -> str:
     """El producto como lo dijo la persona cuando se llama distinto (una marca o un alias): «Roundup (equivale a
     Glifosato 79%)». Así se ve qué se tomó por qué."""
-    dicho = " ".join((item.get("producto_dicho") or "").split())
+    dicho = _con_porcentaje(item.get("producto_dicho") or "")           # «glufosinato al 20 por ciento» es el 20%
     if not nombre or not normalizar(dicho) or normalizar(dicho) in normalizar(nombre):
         return nombre
     return f"{dicho[:1].upper() + dicho[1:]} (equivale a {nombre})"
@@ -182,9 +186,10 @@ def heredar_rechazado(nuevo: dict, quitados: list[dict], pares: tuple[tuple[str,
     rechazado, y conserva lo que ya se había dicho (`pares`: grupos de claves que van juntas, como dosis y total)."""
     d = normalizar(nuevo.get("producto_dicho") or "")
     for q in quitados:
-        if d and normalizar(q.get("producto_dicho") or "") == d:
-            nuevo["descartados"] = list(q.get("descartados") or []) + [
-                x for x in (q.get("producto_id"), q.get("catalogo_id")) if x]
+        if d and (normalizar(q.get("producto_dicho") or "") == d or _es_el_mismo_al(q, nuevo["producto_dicho"])):
+            nuevo["descartados"] = _descartar(q)
+            recuperar_dicho(q)
+            q["categoria"] = q.get("categoria") or q.get("categoria_producto")
             for claves in pares:
                 if all(nuevo.get(k) is None for k in claves):
                     nuevo.update({k: q.get(k) for k in claves})
@@ -198,6 +203,13 @@ def _nombrada(item: dict, texto: str) -> int | None:
     return elegido_por_nombre(variedad_unida(texto), nombres) if k is None else k
 
 
+def _insiste(item: dict, texto: str) -> bool:
+    """«Es glufosinato al 80%» cuando la lista solo tiene la del 20%: es la que dijo, hay que crearla."""
+    dicha = concentracion_dicha(texto)
+    return (dicha is not None and dicha == concentracion_dicha(item["producto_dicho"])
+            and lo_que_distingue(texto) <= lo_que_distingue(item["producto_dicho"]))
+
+
 def elegir_entre_opciones(items: list[dict], dicho: str) -> dict | None:
     """Un producto que el modelo entendió en la respuesta a «¿cuál?» es la elección de esa lista, no otro producto
     más. Devuelve el ítem elegido, si lo hay."""
@@ -207,6 +219,79 @@ def elegir_entre_opciones(items: list[dict], dicho: str) -> dict | None:
             elegir_producto(item, item["opciones"][k])
             return item
     return None
+
+
+# La concentración dicha (logs del 24/12/2026: «Glufosinato 80%» quedaba en Glufosinato 20%). Sin «%» ni «por ciento»,
+# solo el número que cierra el nombre («glifosato al 66»).
+_CONCENTRACION = re.compile(r"(?:\bal\s+)?\b(\d{1,3}(?:[.,]\d+)?)\s*(?:%|por\s*ciento\b)", re.IGNORECASE)
+_NUMERO_FINAL = re.compile(r"(?<=[^\W\d_]{4})\s+(?:al\s+)?(\d{1,2}(?:[.,]\d+)?)[\s.]*$", re.IGNORECASE)
+
+
+def concentracion_dicha(texto: str | None) -> str | None:
+    """«80» en «Es el Glufosinato al 80%.», «10,6» en «imazetapir 10.6». None si no se dijo."""
+    m = _CONCENTRACION.search(texto or "") or _NUMERO_FINAL.search(texto or "")
+    return m.group(1).replace(".", ",") if m else None
+
+
+def _con_porcentaje(dicho: str) -> str:
+    """El nombre como se guarda: «Glufosinato al 80 por ciento» es «Glufosinato 80%»."""
+    return " ".join(_CONCENTRACION.sub(r" \1% ", dicho).split())
+
+
+def nombre_nuevo(item: dict) -> str:
+    """RB-28: el nombre del producto que se crea, el que dijo la persona."""
+    dicho = _con_porcentaje(item["producto_dicho"])
+    return dicho[:1].upper() + dicho[1:]
+
+
+def otra_concentracion(dicho: str, nombre: str, alias: list[str] = ()) -> bool:
+    """Si se dijo una concentración y ese producto tiene otra. «66» es también la 66,2."""
+    dicha, propia = concentracion_dicha(dicho), _CONCENTRACION.search(nombre or "")
+    if dicha is None or propia is None:
+        return False
+    suya = propia.group(1).replace(".", ",")
+    if dicha == suya or dicha == suya.split(",")[0]:
+        return False
+    return not any(dicha in re.findall(r"\d+(?:[.,]\d+)?", a) for a in alias)
+
+
+# «También le puse glifosato 66%»: es otro producto más, no una corrección del que está.
+_SUMA = re.compile(r"\b(?:tambien|ademas|agrega\w*|suma\w*|falt\w*|mas)\b")
+
+
+def _es_el_mismo_al(item: dict, dicho: str) -> bool:
+    """Si lo dicho es ese producto con otra concentración: «el Glufosinato al 80%» y el ítem Glufosinato 20%."""
+    dicha = concentracion_dicha(dicho)
+    if dicha is None:
+        return False
+    nombre = nombre_de(item) or ""
+    sin_numero = lo_que_distingue(dicho) - set(normalizar(dicha).split())
+    return concentracion_dicha(nombre) != dicha and tiene_todo(sin_numero, [nombre, item.get("producto_dicho") or ""])
+
+
+def _descartar(item: dict) -> list[str]:
+    return list(item.get("descartados") or []) + [x for x in (item.get("producto_id"), item.get("catalogo_id")) if x]
+
+
+def cambiar_concentracion(items: list[dict], dicho: str, texto: str) -> dict | None:
+    """«Es el Glufosinato al 80%»: el ítem pasa a ser ese, sin perder la dosis dicha ni la categoría, y no se le vuelve a
+    proponer el otro (RB-08). Devuelve el ítem, o None si no corrige ninguno (o si puede ser más de uno)."""
+    mismos = [i for i in items if _es_el_mismo_al(i, dicho)]
+    if len(mismos) != 1 or _SUMA.search(normalizar(texto)):
+        return None
+    item = mismos[0]
+    item.update(descartados=_descartar(item), producto_dicho=_con_porcentaje(dicho), producto_id=None, catalogo_id=None,
+                categoria=item.get("categoria") or item.get("categoria_producto"), nombre=None, unidad_producto=None,
+                cultivo_id=None, precio_usd=None, opciones=None, ofrecer_nuevo=False, por_consonantes=False, nuevo=None)
+    recuperar_dicho(item)
+    return item
+
+
+def recuperar_dicho(item: dict) -> None:
+    """La cantidad que se había sacado porque no iba con la unidad del producto anterior."""
+    antes = item.pop("dicho_antes", None)
+    if antes and item.get("dosis_ha") is None and item.get("cantidad") is None:
+        item.update(antes)
 
 
 def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
@@ -223,6 +308,8 @@ def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
             k = len(opciones)
         if k is None:
             k = _nombrada(item, texto)
+        if k is None and item.get("ofrecer_nuevo") and _insiste(item, texto):
+            k = len(opciones)
         if k is None:
             return False
         if k == len(opciones):                                # "Ninguno, crearlo nuevo" (RB-28)

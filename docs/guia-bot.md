@@ -59,6 +59,10 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 
 **Productos:**
 - Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno. Si lo dicho alcanza para saber cuál es ("soja 60i62", "la semilla de soja 67i70"), no pregunta (24/12).
+- **La concentración dicha se respeta** (25/12): si se dice "Glufosinato 80%" y solo hay 20%, no lo cambia: muestra la lista con "Ninguno, crearlo nuevo". Si se corrige ("es el glufosinato al 80%"), toma ese y conserva la dosis. Vale en labores, órdenes y compras.
+- **"¿Por ha o en total?"** (25/12): lo pregunta solo si no se dijo y puede ser cualquiera de las dos ("100 cc de Curanto"). "2 litros de glifosato" va por ha y "200 litros de glifosato" es el total, sin preguntar.
+- **Dosis que no puede ser** (25/12): si el producto nunca se usó, avisa antes del "Sí" cuando da menos de 5 cc o 5 g por ha, o más de 20 l o kg (600 en fertilizantes). Si ya se usó, compara con el promedio, como siempre.
+- **Siembra sin semilla** (25/12): lo avisa. "Con 25 kilos de semilla por hectárea", sin variedad, entra como semilla de ese cultivo.
 - **"La 60 y 62" es la 60i62** (24/12): en una siembra o una compra, dos números separados por "y" son una sola variedad si esa semilla existe y no se dijo una cantidad (o un precio) distinta para cada una. La confirmación muestra cuál tomó.
 - **El mismo producto dos veces en una labor** (24/12) se pregunta, no se suma solo. Pasa cuando se repite o cuando son dos nombres de lo mismo ("Roundup" y "glifosato 66"):
   - Con la misma cantidad: "Glifosato 66% quedó dos veces, con 2 l/ha cada una. ¿Va una sola o las dos (4 l/ha)?".
@@ -158,6 +162,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
 - **Quién cargó algo (RF-38):** "¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia de ayer?". Quién, desde dónde (bot o panel) y cuándo; sin período, los últimos 60 días. **Solo el dueño** (pedido del 15/12/2026): al encargado le responde que eso lo ve solo el dueño.
 - **Charla reciente:** el modelo recibe los campos con sus lotes, los cultivos, la fecha y los últimos mensajes de la misma persona (30 minutos, hasta 6), para entender lo que sigue a una pregunta ("¿y en el lote 5?", "el lote molino del campo Casa"). Los números siempre los calcula el sistema (RB-17).
 - **Respuestas durante una confirmación:** "sisi cargalo", "eh, sí, sí, Carlos" o "no no, dejalo" se entienden. Si llega otra carga, queda anotada para después de la que se está confirmando; si llega una consulta, se responde y se recuerda la pregunta pendiente.
+- **Sin inteligencia artificial** (25/12): los saludos, "gracias", "👍", "chau" y "¿qué podés hacer?" se contestan con textos fijos, sin costo. Con una carga sin confirmar, "gracias" o "👍" no la cargan ni la cancelan: repite la pregunta. "Sí, gracias" sí la carga.
 - **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y unos pocos emojis: uno del tema (🌱 siembra, 💦 pulverización, 🌿 fertilización, 🚜 otras labores, 🌧️, 🛒, ⛽, 🌾 silobolsas), ✅ en lo cargado, ⚠️ en el aviso y como mucho dos más (🗓️ período, 💰 plata, 🚜 detalle por labor, 👉 lo que hay que contestar o dónde seguir). Los productos de una labor se muestran solo por hectárea, sin el total usado (21/12/2026). El texto que queda en la base es el liso.
 - Cualquier otra consulta (compras, ventas, margen real) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 

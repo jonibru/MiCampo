@@ -131,6 +131,7 @@ def test_dos_lotes_en_un_mensaje(decir, admin, est):
         "2. Lote 5 (Campo Sanchez): 50 ha, US$ 2.250.\n"
         "Ciclo: Soja 2026/27.\n"
         "Costo: US$ 6.750 en total (US$ 45 por ha).\n"
+        "Ojo: va sin semilla. Decime cuál y cuántos kilos o bolsas por ha.\n"
         "Notas: a 52 cm entre surcos, 11 semillas por metro.\n\n¿Las cargo?")
     assert labores(admin, est) == []
     assert decir("Sí").startswith("Listo, cargué las 2:")

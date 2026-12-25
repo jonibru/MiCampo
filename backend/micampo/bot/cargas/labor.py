@@ -106,6 +106,7 @@ _TODO_EL_LOTE = re.compile(
     r"(?:\s+(?:el|la)\s+(?:lote|potrero))?(?:\s+(?:entero|completo))?"
     r"|(?:el\s+)?(?:lote|potrero)\s+(?:entero|completo)")
 SEMILLAS_METRO_MAXIMO = 200          # más que eso es otra cosa mal entendida (kilos, semillas por ha)
+SEMILLA = "semilla"                   # la que se dijo sin variedad, hasta saber el cultivo
 _HA = r"\b(?:ha|has|hectareas?|hectarea|son|fueron|de|en)\b"
 
 
@@ -244,10 +245,64 @@ def _cantidad_dicha(texto: str, forma: str | None = None) -> dict | None:
             "unidad": unidad}
 
 
+# ¿Por ha o en total? (25/12/2026) En un mensaje largo, si alguna vez lo dijo; en la respuesta a la pregunta, cuál es.
+_DIJO_POR_HA = re.compile(r"\b(?:por|x|cada|la|l|lts?|litros?|kgs?|kilos?|cc|g|gr|gramos?)\s+(?:ha|has|hectareas?)\b")
+_DIJO_TOTAL = re.compile(r"\btotal(?:es)?\b|\bentre (?:todos?|todas?|los|las)\b")
+_ES_POR_HA = re.compile(rf"(?:(?:{_ALREDEDOR}|la|dosis|eso) )*(?:{_POR_HA})")
+_ES_TOTAL = re.compile(rf"(?:(?:{_ALREDEDOR}|el|eso) )*(?:{_EN_TOTAL})")
+# Lo más que puede ser una dosis por ha, en l o kg, según qué es. Más que eso, un número suelto es el total.
+_MAXIMA_POR_HA = {**op.DOSIS_MAXIMA, "semilla": Decimal(200)}
+
+
+def _hay_que_aclarar(insumo: dict) -> bool:
+    """Un número que se dijo sin «por ha» ni «total», y no se sabe cuál es (RB-08): un total que también podría ser la dosis
+    («100 cc de Curanto»), o una dosis que no puede ser («200 litros de glifosato»). «2 litros de glifosato» es por ha,
+    como se habla, y no se pregunta."""
+    nuevo = insumo.get("nuevo") or {}
+    unidad = insumo.get("unidad") or insumo.get("unidad_producto") or nuevo.get("unidad")
+    unidad, factor = _CONVERSION.get(unidad, (unidad, Decimal(1)))
+    if not insumo.get("sin_aclarar") or unidad not in ("l", "kg"):
+        return False
+    categoria = insumo.get("categoria_producto") or insumo.get("categoria") or nuevo.get("categoria")
+    maxima = _MAXIMA_POR_HA.get(categoria, op.DOSIS_MAXIMA["herbicida"])
+    if insumo.get("cantidad") is not None:
+        return Decimal(insumo["cantidad"]) * factor <= maxima
+    return Decimal(insumo["dosis_ha"]) * factor > maxima
+
+
+def _aclarar(insumo: dict, texto: str) -> bool:
+    """La respuesta a «¿por ha o en total?»: el número de la lista, las palabras o la cantidad entera («200 cc por ha»)."""
+    t, k = normalizar(texto), elegido(texto, 2)
+    if k is None:
+        k = 0 if _ES_POR_HA.fullmatch(t) else 1 if _ES_TOTAL.fullmatch(t) else None
+    if k is not None:
+        cuanto = insumo["cantidad"] if insumo.get("cantidad") is not None else insumo["dosis_ha"]
+        dicha = {"dosis_ha": None if k else cuanto, "cantidad": cuanto if k else None, "unidad": None}
+    else:
+        dicha = _cantidad_dicha(texto)
+    if dicha is None:
+        return False
+    _poner_cantidad(insumo, dicha)
+    return True
+
+
+def _semilla_sin_nombre(e: dict, cultivo: str | None) -> dict:
+    """«25 kilos de semilla por ha»: sin variedad, es la semilla de ese cultivo."""
+    return {**e, "producto": f"semilla de {cultivo.lower()}" if cultivo else SEMILLA, "categoria": "semilla"}
+
+
+def _es_semilla(insumo: dict) -> bool:
+    return "semilla" in (insumo.get("categoria_producto"), insumo.get("categoria"),
+                         (insumo.get("nuevo") or {}).get("categoria")) or bool(insumo.get("cultivo_id"))
+
+
 def _poner_cantidad(insumo: dict, dicha: dict) -> None:
     """La dosis o el total dichos reemplazan a lo que había: van uno u otro (RN-13)."""
     if dicha["dosis_ha"] is not None or dicha["cantidad"] is not None:
         insumo["dosis_ha"], insumo["cantidad"] = dicha["dosis_ha"], dicha["cantidad"]
+        insumo.pop("sin_aclarar", None)
+        if dicha.get("sin_aclarar"):
+            insumo["sin_aclarar"] = True
     if dicha["unidad"] is not None:
         insumo["unidad"] = dicha["unidad"]
 
@@ -346,6 +401,7 @@ class Labor:
     titulo = "labor"
     ejemplo_correccion = "«fueron 40 ha», «era el lote 5», «2 litros de glifosato» o «fue ayer»"
     campos_si_no = frozenset({"contratado", "cerrar_lote", "reparto"})
+    aclara_dosis = True                          # pregunta «¿por ha o en total?»; la orden va siempre por ha
 
     # Borrador ----------------------------------------------------------------------------------------------------
 
@@ -353,6 +409,10 @@ class Labor:
         fecha_dicha = extraido.get("fecha_dicha")
         fecha = resolver_fecha(fecha_dicha, referencia)
         tipo, resiembra = _tipo_dicho(extraido)
+        insumos = [_insumo(e) for e in extraido.get("insumos") or [] if e.get("producto")]
+        if tipo == "siembra" and not any(i["categoria"] == "semilla" for i in insumos):
+            insumos += [_insumo(_semilla_sin_nombre(e, extraido.get("cultivo"))) for e in extraido.get("insumos") or []
+                        if not e.get("producto") and e.get("categoria") == "semilla" and _con_cantidad(e)][:1]
         return {
             "lote_dicho": extraido.get("lote"), "campo_dicho": extraido.get("campo"), "lote_id": None,
             "lote_nombre": None, "lote_ha": None, "opciones_lote": None,
@@ -366,15 +426,25 @@ class Labor:
             "contratado": _bool(extraido.get("contratado")),
             "descripcion": extraido.get("descripcion"),
             "costo": _costo(extraido.get("costo")), "temporales": _temporales(extraido.get("temporales")),
-            "insumos": [_insumo(e) for e in extraido.get("insumos") or [] if e.get("producto")],
+            "insumos": insumos,
             "cerrar_lote": None, "semillas_metro": _semillas_metro(extraido.get("semillas_metro")),
             "todo_el_campo": extraido.get("todo_el_campo") is True,
             "igual_que": (extraido.get("igual_que") or "").strip() or None,
         }
 
+    def marcar_sin_aclarar(self, insumos: list[dict], texto: str) -> None:
+        """Marca las cantidades que el modelo dio como total o por ha sin que la persona lo haya dicho."""
+        t = normalizar(texto)
+        for i in insumos if self.aclara_dosis else []:
+            dijo = _DIJO_TOTAL if i["cantidad"] is not None else _DIJO_POR_HA
+            if _con_cantidad(i) and not dijo.search(t):
+                i["sin_aclarar"] = True
+
     def de_una_orden(self, texto: str, extraido: dict, referencia: date) -> dict:
         """«Hecho»: la labor de una orden pendiente, con lo que se haya dicho distinto. Sin fecha dicha, la de hoy (D1)."""
-        return {**self.desde_extraccion(extraido, referencia), "de_orden": texto,
+        datos = self.desde_extraccion(extraido, referencia)
+        self.marcar_sin_aclarar(datos["insumos"], texto)
+        return {**datos, "de_orden": texto,
                 "opciones_orden": None, "orden_elegida": None, "orden_id": None, "orden": None}
 
     @staticmethod
@@ -429,7 +499,7 @@ class Labor:
             n.update(igual_que=None, copiado_de=None)       # dijo cuáles: ya no son los de la otra
         if campo == "repetido":
             extraido = self._contesta_repetido(n, extraido, texto)
-        m = re.fullmatch(r"insumo\.(\d+)\.dosis", campo or "")
+        m = re.fullmatch(r"insumo\.(\d+)\.(?:dosis|forma)", campo or "")
         preguntado = n["insumos"][int(m.group(1))] if m else None       # se le preguntó cuánto se usó de este
         quitados = []
         for dicho in extraido.get("insumos_quitar") or []:
@@ -442,9 +512,14 @@ class Labor:
         suelta = dicha if dicha and dicha["unidad"] else None
         for e in [] if suelta else extraido.get("insumos") or []:
             nuevo = _insumo(e)
+            if not (campo or "").endswith(".forma"):    # ya se le preguntó: lo que entendió el modelo vale
+                self.marcar_sin_aclarar([nuevo], texto)
             if not e.get("producto"):
                 if _con_cantidad(nuevo):
-                    suelta = {k: nuevo[k] for k in ("dosis_ha", "cantidad", "unidad")}
+                    suelta = {k: nuevo.get(k) for k in ("dosis_ha", "cantidad", "unidad", "sin_aclarar")}
+                semillas = [i for i in n["insumos"] if (i.get("nuevo") or {}).get("categoria") == "semilla"]
+                if nuevo["kg_por_bolsa"] and len(semillas) == 1:         # «la bolsa trae 20 kilos»
+                    semillas[0]["kg_por_bolsa"] = semillas[0]["nuevo"]["kg_por_bolsa"] = nuevo["kg_por_bolsa"]
                 continue
             if n.get("cantidad_suelta"):                # ahora dijo de qué producto era, o dio las cantidades de nuevo
                 if not _con_cantidad(nuevo):
@@ -452,7 +527,8 @@ class Labor:
                 n["cantidad_suelta"] = None
             prod_bot.heredar_rechazado(nuevo, quitados, (("dosis_ha", "cantidad"), ("unidad",), ("categoria",)))
             actual = next(iter(_los_dichos(n["insumos"], e["producto"])), None) \
-                or prod_bot.elegir_entre_opciones(n["insumos"], e["producto"])
+                or prod_bot.elegir_entre_opciones(n["insumos"], e["producto"]) \
+                or prod_bot.cambiar_concentracion(n["insumos"], e["producto"], texto)
             if actual is None:
                 n["insumos"].append(nuevo)
                 continue
@@ -467,6 +543,9 @@ class Labor:
         suelta = suelta or n.get("cantidad_suelta")
         if not n["insumos"]:
             n["cantidad_suelta"] = None                     # no hay a cuál ponérsela
+            if suelta and n["tipo"] == "siembra" and not quitados:      # salvo en una siembra: es la semilla
+                semilla = _insumo(_semilla_sin_nombre(suelta, n.get("cultivo_nombre") or n.get("cultivo_dicho")))
+                n["insumos"] = [{**semilla, "sin_aclarar": True} if suelta.get("sin_aclarar") else semilla]
         elif suelta:
             # La comparación es por identidad: dos insumos pueden tener los mismos datos.
             destino = next((i for i in n["insumos"] if i is preguntado), None) \
@@ -535,11 +614,20 @@ class Labor:
             return {**n, "insumos": quedan} if quedan is not None else None
         m = re.fullmatch(r"insumo\.(\d+)\.dosis", campo)
         if m:
-            dicha = _cantidad_dicha(texto)
+            insumo, dicha = n["insumos"][int(m.group(1))], _cantidad_dicha(texto)
+            if dicha is None and self.aclara_dosis and insumo.get("unidad_producto") in ("l", "kg"):
+                dicha = _cantidad_dicha(texto, "cantidad")          # «1,4 kg»: después se pregunta si es por ha
+                if dicha is not None and dicha["unidad"] != "bolsa":
+                    dicha["sin_aclarar"] = True
+                else:
+                    dicha = None
             if dicha is None:
                 return None
-            _poner_cantidad(n["insumos"][int(m.group(1))], dicha)
+            _poner_cantidad(insumo, dicha)
             return n
+        m = re.fullmatch(r"insumo\.(\d+)\.forma", campo)
+        if m:
+            return n if _aclarar(n["insumos"][int(m.group(1))], texto) else None
         m = re.fullmatch(r"insumo\.(\d+)(?:\.(categoria|unidad|parecido))?", campo)
         if not m:
             return None
@@ -581,6 +669,8 @@ class Labor:
         avisos = [a for a in r.avisos if a not in op.avisos_stock(r.labor)]
         if datos["tipo"] in ("pulverizacion", "fertilizacion") and not datos["insumos"]:
             avisos.insert(0, "Ojo: va sin productos. Si se usó alguno, decime cuál y la dosis.")
+        if datos["tipo"] == "siembra" and not any(map(_es_semilla, datos["insumos"])):
+            avisos.insert(0, "Ojo: va sin semilla. Decime cuál y cuántos kilos o bolsas por ha.")
         return Revision(avisos=avisos, detalle=self._detalle(r.labor, cerrado, datos, ve_costos(conn)), hecho=r.labor)
 
     def pregunta(self, datos: dict, revision: Revision) -> str:
@@ -633,7 +723,7 @@ class Labor:
         elif falta == "bloqueo":
             texto = "Corregí el dato o cancelá la carga."
         else:
-            m = re.fullmatch(r"insumo\.(\d+)(?:\.(dosis|categoria|unidad|parecido))?", falta or "")
+            m = re.fullmatch(r"insumo\.(\d+)(?:\.(dosis|forma|categoria|unidad|parecido))?", falta or "")
             insumo = datos["insumos"][int(m.group(1))] if m else {}
             que = m.group(2) if m else None
             nombre = _nombre_insumo(insumo)
@@ -641,6 +731,10 @@ class Labor:
                 propia = insumo.get("unidad_producto") or (insumo.get("nuevo") or {}).get("unidad")
                 en = f", en {prod_bot.EN_UNIDAD[propia]}" if propia in prod_bot.EN_UNIDAD else ""
                 texto = f"¿Cuánto {nombre} se usó? Decime la dosis por ha o el total{en}."
+            elif que == "forma":
+                cuanto = insumo["cantidad"] if insumo.get("cantidad") is not None else insumo["dosis_ha"]
+                unidad = insumo.get("unidad") or insumo.get("unidad_producto") or (insumo.get("nuevo") or {}).get("unidad")
+                texto = f"{fmt_numero(cuanto, 4)} {_UNIDAD.get(unidad, unidad)} de {nombre}: ¿por ha o en total?\n1. Por ha\n2. En total"
             elif m and que is None and (varios := concentraciones.juntos(datos["insumos"], int(m.group(1)))):
                 texto = concentraciones.pregunta(varios)
             else:
@@ -1078,17 +1172,28 @@ class Labor:
 
     def _resolver_insumos(self, conn, datos: dict) -> Revision | None:
         for n, insumo in enumerate(datos["insumos"]):
+            if insumo["producto_dicho"] == SEMILLA and not insumo.get("nombre"):
+                if not datos.get("cultivo_dicho"):
+                    return Revision(falta="cultivo")
+                insumo["producto_dicho"] = f"semilla de {datos['cultivo_dicho'].lower()}"
             if prod_bot.resolver(conn, insumo, self._nuevo):     # RB-19, RB-26, RB-28
                 concentraciones.buscar_los_que_siguen(conn, datos["insumos"], n, self._nuevo)
                 return Revision(falta=prod_bot.campo_eleccion(f"insumo.{n}", insumo))
             propia = insumo.get("unidad_producto")
             if propia and not prod_bot.unidad_compatible(insumo.get("unidad"), propia):
                 # «2,5 litros de Roundup» y el Roundup va en kilos: se pregunta en su unidad, sin bloquear la carga.
+                insumo["dicho_antes"] = {k: insumo.get(k) for k in ("dosis_ha", "cantidad", "unidad")}
                 insumo.update(dosis_ha=None, cantidad=None, unidad=None)
+                # Con otra concentración puede ir en otra unidad (el Glufosinato 80%, en kilos).
+                otro = (" Si es otro, decime la concentración."
+                        if prod_bot.concentracion_dicha(insumo["nombre"]) and self.aclara_dosis
+                        and not prod_bot.concentracion_dicha(insumo["producto_dicho"]) else "")
                 return Revision(falta=f"insumo.{n}.dosis",
-                                error=f"{insumo['nombre']} se carga en {prod_bot.EN_UNIDAD.get(propia, propia)}.")
+                                error=f"{insumo['nombre']} se carga en {prod_bot.EN_UNIDAD.get(propia, propia)}.{otro}")
             if insumo.get("dosis_ha") is None and insumo.get("cantidad") is None:
                 return Revision(falta=f"insumo.{n}.dosis")
+            if _hay_que_aclarar(insumo):
+                return Revision(falta=f"insumo.{n}.forma")
         return None
 
     @staticmethod
@@ -1133,9 +1238,8 @@ class Labor:
     @staticmethod
     def _nuevo(insumo: dict) -> dict:
         """RB-28: el producto nuevo con lo que se deduce de lo dicho; lo que falte se pregunta."""
-        dicho = " ".join(insumo["producto_dicho"].split())
         categoria = insumo.get("categoria")
-        return {"nombre": dicho[:1].upper() + dicho[1:], "categoria": categoria,
+        return {"nombre": prod_bot.nombre_nuevo(insumo), "categoria": categoria,
                 "unidad": _unidad_nuevo(categoria, insumo.get("unidad")), "kg_por_bolsa": insumo.get("kg_por_bolsa"),
                 "kg_tipico": False}
 
