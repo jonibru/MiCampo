@@ -147,7 +147,7 @@ function Planificacion({ lote, verMargen }: { lote: HistorialLote["lote"]; verMa
       <h2 className="hoja__titulo">Planificación</h2>
       <div className="pila">
         {verMargen && lote.ciclo?.cultivo && <Link className="boton" to={`/cuanto-me-deja/${encodeURIComponent(lote.id)}`} state={origen()}>¿Cuánto me deja?<Icono nombre="seguir" tamano={18} /></Link>}
-        <Link className="boton" to={`/cobertura?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Calcular insumos para {formatearSinCeros(lote.ha_limpias)} ha<Icono nombre="seguir" tamano={18} /></Link>
+        <Link className="boton" to={`/aplicacion?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Calcular aplicación<Icono nombre="seguir" tamano={18} /></Link>
         {grupo && <Link className="boton" to={aComparar(grupo, lote.id)} state={origen()}>Comparar los lotes de {grupo.cultivo.nombre.toLowerCase()}<Icono nombre="seguir" tamano={18} /></Link>}
       </div>
     </section>

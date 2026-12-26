@@ -29,7 +29,7 @@ import { NombreEstablecimiento } from "./inicio/NombreEstablecimiento";
 import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
 import { iconoDeLabor } from "./Historial";
 import { useHoy } from "./Lluvias";
-import { conStockNegativo, sinPrecio as esSinPrecio } from "./Productos";
+import { conStockNegativo, sinPrecio as esSinPrecio } from "./Stock";
 
 // Inicio (RF-43, rediseño del 24/12/2026): el campo de un vistazo. El orden lo eligió el equipo: las órdenes (que se
 // marcan desde acá), cómo está el campo, lo último que se hizo, lluvia y gasto, gasoil y silobolsas, lo que hay para revisar
@@ -128,7 +128,7 @@ export function Inicio() {
 /** Lo que ayuda a decidir. La calculadora es un margen: solo para quien ve todo (RB-18). */
 const PLANIFICAR: { a: string; rotulo: string; titulo: string; detalle: string; margen?: true }[] = [
   { a: "/cuanto-me-deja", rotulo: "Hacer números", titulo: "Calculadora", detalle: "El margen de cada lote, según el rinde", margen: true },
-  { a: "/cobertura", rotulo: "Planificar insumos", titulo: "¿Para cuántas ha alcanza?", detalle: "Semillas y productos que tenés" },
+  { a: "/aplicacion", rotulo: "Planificar insumos", titulo: "Calcular aplicación", detalle: "Cuánto lleva de cada producto" },
   { a: "/analisis", rotulo: "Mirar la campaña", titulo: "Comparar lotes", detalle: "Los del mismo cultivo, uno al lado del otro" },
 ];
 
