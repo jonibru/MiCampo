@@ -85,6 +85,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - Los costos ya cargados no cambian.
 - **Gasoil:** comprar y que lo traigan son dos cargas distintas (23/12/2026). "Compré 5000 litros" suma a favor; "trajeron", "retiré", "llegó" o "descargaron" descuenta; "compré 5000 y ya los trajeron" son las dos cosas a la vez y no cambia lo que queda. Si no queda claro ("5000 litros de gasoil"), pregunta "¿Los compraste o te los trajeron?" con botones: nunca lo supone. La confirmación dice cuánto queda a favor, y si trajeron más de lo comprado avisa y se puede guardar igual (RN-32).
 - **Precio del gasoil:** es una nota, no suma a ningún costo, porque el precio de cada labor ya lo incluye (21/12/2026). Va con la compra, por litro o el total; si no se dice, se carga sin precio. Con precio, la confirmación aclara "El precio queda como nota: no suma a los costos." Al corregir, "sacale el precio" lo borra.
+- **IVA (26/12/2026):** si el dueño lo prendió en el panel (Más, "Mostrar IVA"), la confirmación de una compra cierra con el costo, el IVA de cada alícuota y el total con IVA, una sola vez al final. Los insumos se toman sin IVA y el gasoil con el IVA adentro, salvo que se diga ("más IVA", "con IVA incluido"). Llevan 10,5% los fertilizantes y 21% el resto y el gasoil. Apagado, no se nombra: el precio de los insumos se toma como se dijo. La confirmación de una labor no lo lleva.
 - El encargado sin permiso de costos no ve precios.
 
 ## Silobolsas
@@ -160,6 +161,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
   - Comparar ("comparame el lote 3 con el año pasado", "¿gasté más que en la 25/26?"): un lote, un grano o el establecimiento, en dos campañas, con la diferencia por ha y por labor (comparar es la única respuesta que trae las labores sin pedirlas). Si no queda claro con qué campaña, lo pide; no adivina.
   - Cada línea lleva el costo por ha. Si hay labores con el costo incompleto, suma lo que tienen, avisa que el total puede ser mayor y dice qué le falta a cada una ("falta el precio de Randap", "falta el valor de referencia de Disco desencontrado"), hasta 5.
   - El gasoil y las compras no suman: el gasoil ya está en el precio de cada labor y las compras cuentan cuando el producto se aplica. El desmonte está fuera del bot por ahora (21/12/2026).
+  - Con el IVA prendido, abajo va "Aparte, IVA de insumos", con lo de cada alícuota. No está sumado al total. Las consultas de compras y de gasoil también lo dicen (26/12/2026).
   - Lote ambiguo, inexistente o "este lote": igual que en el historial, lista los lotes numerados para elegir.
 - **¿Cuánto me deja? (24/12/2026):** "¿cuánto me deja Las 80?", "¿y si rinde 2.500?", "¿cuánto tengo que sacar para no perder en el lote 3?", "¿cuánto me dejan los lotes de soja?". Responde con lo que el dueño guardó en el panel (Más, «¿Cuánto me deja?»): con rinde normal, malo y bueno, el total del lote y el rinde para no perder. Solo quien ve todo (RB-18).
   - El rinde se puede decir en kilos, quintales o toneladas; la respuesta va siempre en kg/ha. Un número chico sin unidad ("si rinde 25") no se adivina: se pregunta.

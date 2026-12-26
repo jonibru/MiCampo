@@ -15,8 +15,11 @@ Antes del Sí la compra se carga en un punto de guardado y se deshace: así se v
 de precio (RB-29). Al encargado sin costos se le repite lo que dijo (cantidades y el precio dicho), nunca lo
 calculado (RB-18; decisión del 6/12/2026): el aviso de precio raro le llega sin la referencia.
 
+IVA (pedido del 26/12/2026): si el establecimiento lo tiene prendido, los precios van sin IVA salvo que se diga «con IVA», y
+la confirmación lo suma una sola vez, al final. Si está apagado no se nombra y el precio se toma como se dijo.
+
 Datos del borrador (números como texto, ids como texto):
-    {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor",
+    {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor", "iva": "incluido" | "aparte" | None,
      "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa") | None,
                 "precio", "precio_por": "unidad" | "total" | None, "categoria", "cultivo_dicho", "kg_por_bolsa",
                 + lo que agrega la resolución del producto (ver productos.py)}]}
@@ -32,13 +35,14 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import concentraciones
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
+from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, iva_dicho, lineas_iva, numero_suelto
 from micampo.bot.cargas.variedades import unir_partidas
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import compras as op
 from micampo.operaciones.comun import ve_costos
+from micampo.operaciones.iva import iva_prendido
 from micampo.operaciones.productos import crear_producto
 from micampo.operaciones.valores import listar_cultivos
 
@@ -126,6 +130,7 @@ class Compra:
         fecha = resolver_fecha(fecha_dicha, referencia)
         return {"fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
                 "moneda": _moneda(extraido.get("moneda")), "proveedor": extraido.get("proveedor"),
+                "iva": iva_dicho(extraido.get("iva")),
                 "items": [_item(e) for e in extraido.get("items") or [] if e.get("producto")]}
 
     def de_productos(self, productos: list[dict], referencia: date) -> dict:
@@ -146,6 +151,8 @@ class Compra:
             n["moneda"] = extraido["moneda"]
         if extraido.get("proveedor"):
             n["proveedor"] = extraido["proveedor"]
+        if iva_dicho(extraido.get("iva")):
+            n["iva"] = extraido["iva"]
         quitados = []
         for dicho in extraido.get("items_quitar") or []:
             quitados += [i for i in n["items"] if _mismo(i, dicho)]
@@ -178,7 +185,7 @@ class Compra:
                             actual["nuevo"][clave] = nuevo[clave]
                         if clave == "categoria":
                             actual["nuevo"]["unidad"] = prod_bot.unidad_nuevo(nuevo[clave], actual.get("unidad"))
-        claves = ("fecha", "moneda", "proveedor", "items")
+        claves = ("fecha", "moneda", "proveedor", "iva", "items")
         cambios = [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
         return n, cambios
 
@@ -352,7 +359,8 @@ class Compra:
             cantidad, _, _ = _en_base(item)
             items.append(op.preparar_item(n, producto, catalogo, cantidad, _precio_unitario(item)))
         return op.preparar_compra(hoy=hoy, fecha=date.fromisoformat(datos["fecha"]), moneda=datos.get("moneda"),
-                                  proveedor=datos.get("proveedor"), items=items)
+                                  proveedor=datos.get("proveedor"), items=items,
+                                  con_iva=datos.get("iva") == "incluido" and iva_prendido(conn))
 
     @staticmethod
     def _revision_del_error(e: ErrorValidacion) -> Revision:
@@ -378,6 +386,8 @@ class Compra:
             if item.get("precio") is not None:
                 partes.append(f"{fmt_plata(item['precio'], moneda)} en total" if item["precio_por"] == "total"
                               else f"a {fmt_plata(_precio_unitario(item), moneda)} {por}")
+                if compra.iva is not None and cargado.precio_con_iva is not None:
+                    partes[-1] += f" con IVA ({fmt_plata(cargado.precio_unitario, moneda)} {por} sin IVA)"
                 antes, despues = cargado.referencia_anterior_usd, cargado.precio_promedio_usd
                 if costos and antes is not None and despues is not None and antes != despues:
                     # Decisión del 13/12/2026: la compra con precio fija el de referencia; se avisa antes del Sí.
@@ -404,7 +414,9 @@ class Compra:
                 lineas.append(f"- {cargado.producto}: " + "; ".join(partes) + ".")
         if datos.get("proveedor"):
             lineas.append(f"Proveedor: {datos['proveedor']}.")
-        if costos and compra.total_usd:                           # RB-18: lo calculado, solo para quien ve costos
+        if compra.iva is not None and compra.iva.lineas:
+            lineas += lineas_iva(compra.iva, compra.total_usd, compra.monto_ars)
+        elif costos and compra.total_usd:                         # RB-18: lo calculado, solo para quien ve costos
             if compra.moneda == "ARS":
                 lineas.append(f"Total: {fmt_plata(compra.monto_ars, 'ARS')} (US$ {fmt_numero(compra.total_usd)}).")
             else:

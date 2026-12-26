@@ -11,6 +11,7 @@ del panel (GET /api/compras).
 - El producto se busca como en las cargas (nombre, marca o alias). Si hay varios parecidos («glifosato» de dos
   concentraciones), van todos, cada uno con su nombre.
 - Lo comprado va al stock: no es el gasto de los lotes (operaciones/gastos.py), que cuenta lo que se aplicó.
+- Con el IVA prendido, los renglones y el título van sin IVA y al final va una sola vez el de todo lo listado.
 - El encargado sin costos ve productos y cantidades, sin precios ni un orden que los deje adivinar.
 """
 from datetime import date, timedelta
@@ -18,11 +19,12 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import psycopg
 
-from micampo.bot.cargas.comun import fmt_numero, fmt_plata
+from micampo.bot.cargas.comun import fmt_numero, fmt_plata, lineas_iva
 from micampo.bot.cargas.productos import los_que_coinciden
 from micampo.bot.textos import normalizar
 from micampo.operaciones.compras import listar_compras
 from micampo.operaciones.comun import ve_costos
+from micampo.operaciones.iva import iva_de_compra, juntar, muestra_iva
 from micampo.operaciones.productos import buscar_productos
 
 MAX_LINEAS = 10
@@ -120,6 +122,11 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date, period
     if filas[corte:]:
         resto = sum((_importe(i) or Decimal(0) for _c, i in filas[corte:]), Decimal(0))
         lineas.append(f"- Y {len(filas) - corte} más en el panel" + (f": {fmt_plata(resto, 'USD')}" if costos else ""))
+    if con_precio and muestra_iva(conn):
+        iva = juntar(iva_de_compra([i], c.tipo_cambio) for c, i in filas)
+        if iva.lineas:
+            lineas += lineas_iva(iva, total)
+            detalle["iva_usd"] = str(iva.sumar("iva_usd"))
     sin_precio = sum(1 for _c, i in filas if i.precio_unitario_usd is None)
     if costos and sin_precio:
         lineas.append("Ojo: hay 1 producto sin precio; el total puede ser mayor." if sin_precio == 1 else

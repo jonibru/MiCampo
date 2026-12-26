@@ -9,9 +9,9 @@ permite y se avisa (RN-32).
 No es un costo: el precio de referencia de cada labor ya incluye el combustible (RN-11) y sumar además la compra lo
 contaría dos veces, así que no entra en ningún gasto (operaciones/gastos.py). El precio va solo en la compra y es
 opcional, por litro o total, en pesos por defecto o en US$; en pesos, la base usa el tipo de cambio actual (RN-01,
-RN-16).
+RN-16). Se guarda como se dijo, con la marca de si trae el IVA adentro, que es lo habitual (operaciones/iva.py).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -20,6 +20,7 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
 from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero_opcional, numero
+from micampo.operaciones.iva import Iva, iva_de_gasoil, muestra_iva
 
 TIPOS = ("compra", "entrega", "compra_entregada")
 MONEDAS = ("ARS", "USD")
@@ -36,10 +37,18 @@ class DatosCombustible:
     precio_litro: Decimal | None    # uno de los dos, o ninguno
     total: Decimal | None
     proveedor: str | None = None    # a quién se compró o quién lo trajo; el saldo es uno solo
+    con_iva: bool = True            # si el precio dicho trae el IVA adentro
+
+    def importe(self) -> Decimal | None:
+        """El total en la moneda de la carga, dicho o calculado; None sin precio."""
+        if self.precio_litro is None:
+            return self.total
+        return (self.litros * self.precio_litro).quantize(Decimal("0.01"), ROUND_HALF_UP)
 
 
 def preparar_combustible(*, hoy: date, tipo: str | None, fecha: date | None, litros, precio_litro=None, total=None,
-                         moneda: str | None = None, proveedor: str | None = None) -> DatosCombustible:
+                         moneda: str | None = None, proveedor: str | None = None,
+                         con_iva: bool | None = None) -> DatosCombustible:
     """Revisa la forma de los datos, con los mensajes del contrato (docs/api-panel.md)."""
     if tipo not in TIPOS:
         raise ErrorValidacion("Decí si compraste el gasoil o si te lo trajeron.", "tipo")
@@ -64,17 +73,20 @@ def preparar_combustible(*, hoy: date, tipo: str | None, fecha: date | None, lit
             raise ErrorValidacion("El total tiene que ser más que cero.", "importe_total")
     if tipo == "entrega" and (precio is not None or tot is not None):
         raise ErrorValidacion("El precio va en la compra, no en lo que trajeron.", "precio_litro")
-    return DatosCombustible(tipo, fecha, l, moneda, precio, tot, texto_opcional(proveedor, "proveedor"))
+    if con_iva is not None and not isinstance(con_iva, bool):
+        raise ErrorValidacion("Decí si el precio es con IVA o sin IVA.", "precio_con_iva")
+    return DatosCombustible(tipo, fecha, l, moneda, precio, tot, texto_opcional(proveedor, "proveedor"),
+                            con_iva is not False)
 
 
 def cargar_combustible(conn: psycopg.Connection, datos: DatosCombustible) -> UUID:
     """Carga el gasoil comprado o traído. Quién, desde dónde y desde qué mensaje los pone la base con el contexto."""
     with errores_de_la_base(campo="moneda"):  # solo "todavía no hay tipo de cambio" o un número que desborda
         return conn.execute(
-            "insert into combustible (establecimiento_id, tipo, fecha, litros, moneda, precio_litro, total, proveedor) "
-            "values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s) returning id",
+            "insert into combustible (establecimiento_id, tipo, fecha, litros, moneda, precio_litro, total, proveedor, "
+            "precio_con_iva) values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s) returning id",
             (datos.tipo, datos.fecha, datos.litros, datos.moneda, datos.precio_litro, datos.total,
-             datos.proveedor)).fetchone()[0]
+             datos.proveedor, datos.con_iva)).fetchone()[0]
 
 
 # Lo que cada carga suma al saldo a favor y lo que quedaba después de ella, por la fecha de la carga y, el mismo día, por
@@ -131,6 +143,8 @@ class CombustibleCargado:
     creado_por_nombre: str | None
     creado_en: datetime
     puede_anular: bool
+    precio_con_iva: bool             # si lo dicho trae el IVA adentro
+    iva: Iva | None = None           # None si no se muestra o no hay precio de una compra
 
 
 # Con las anuladas: cada consulta pide solo las vigentes si hace falta.
@@ -139,9 +153,19 @@ _SELECT = f"""with saldos as ({_SALDOS})
     coalesce(c.precio_litro, round(c.total / c.litros, 4)), coalesce(c.total, round(c.litros * c.precio_litro, 2)),
     c.tipo_cambio, c.total_usd, c.precio_litro_usd, c.proveedor, s.saldo, c.origen, c.creado_por,
     case when c.origen = 'administrador' then 'Administrador' else u.nombre end, c.creado_en,
-    (app.es_dueno() or c.creado_por = app.usuario_id())
+    (app.es_dueno() or c.creado_por = app.usuario_id()), c.precio_con_iva
   from combustible c left join usuario u on u.id = c.creado_por left join saldos s on s.id = c.id
   where c.establecimiento_id = app.establecimiento_id()"""
+
+
+def _armar(conn: psycopg.Connection, filas) -> list[CombustibleCargado]:
+    cargas = [CombustibleCargado(*f) for f in filas]
+    if not cargas or not muestra_iva(conn):
+        return cargas
+    # Una entrega vieja puede tener precio: el IVA va solo en lo que se compró, para no contarlo dos veces.
+    return [c if c.importe_total is None or c.tipo == "entrega" else
+            replace(c, iva=iva_de_gasoil(c.importe_total, c.total_usd, c.precio_con_iva, c.moneda == "ARS"))
+            for c in cargas]
 
 
 def listar_combustible(conn: psycopg.Connection, desde: date, hasta: date) -> list[CombustibleCargado]:
@@ -149,20 +173,19 @@ def listar_combustible(conn: psycopg.Connection, desde: date, hasta: date) -> li
     filas = conn.execute(
         f"{_SELECT} and c.anulada_en is null and c.fecha between %s and %s "
         "order by c.fecha desc, c.creado_en desc, c.id desc", (desde, hasta)).fetchall()
-    return [CombustibleCargado(*f) for f in filas]
+    return _armar(conn, filas)
 
 
 def combustible_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[CombustibleCargado]:
     """Las cargas con esos ids, también las anuladas, sin un orden. Para el historial (operaciones/historial.py)."""
-    return [CombustibleCargado(*f)
-            for f in conn.execute(f"{_SELECT} and c.id = any(%s)", (ids,)).fetchall()]
+    return _armar(conn, conn.execute(f"{_SELECT} and c.id = any(%s)", (ids,)).fetchall())
 
 
 def obtener_combustible(conn: psycopg.Connection, combustible_id: UUID) -> CombustibleCargado:
     fila = conn.execute(f"{_SELECT} and c.anulada_en is null and c.id = %s", (combustible_id,)).fetchone()
     if fila is None:
         raise NoExiste("La carga de combustible no existe o ya está anulada.")
-    return CombustibleCargado(*fila)
+    return _armar(conn, [fila])[0]
 
 
 def anular_combustible(conn: psycopg.Connection, combustible_id: UUID, motivo: str | None = None) -> None:
