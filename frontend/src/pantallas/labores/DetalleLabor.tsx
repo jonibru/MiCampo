@@ -1,5 +1,5 @@
 import { falloSinDatos } from "../../api/consultas";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorApi } from "../../api/cliente";
 import { useLabor } from "../../api/historial";
@@ -131,7 +131,7 @@ function Datos({ labor: l }: { labor: Labor }) {
             {l.insumos.map((i) => {
               const u = ETIQUETA_UNIDAD[i.producto.unidad];
               return (
-                <div key={`${i.producto.id}-${i.cantidad_producto}`} style={{ display: "contents" }}>
+                <Fragment key={`${i.producto.id}-${i.cantidad_producto}`}>
                   <dt>{i.producto.nombre}</dt>
                   <dd>{i.dosis_ha && `${formatearSinCeros(i.dosis_ha)} ${u}/ha, `}{formatearSinCeros(i.cantidad_producto)} {u}
                     {verCostos && (
@@ -141,7 +141,7 @@ function Datos({ labor: l }: { labor: Labor }) {
                       </span>
                     )}
                   </dd>
-                </div>
+                </Fragment>
               );
             })}
           </dl>
@@ -153,10 +153,10 @@ function Datos({ labor: l }: { labor: Labor }) {
           {costos.costo_incompleto && <p style={{ marginTop: 0 }}><span className="etiqueta etiqueta--atencion">Costo incompleto</span></p>}
           {!(costos.costo_incompleto && Number(costos.costo_total_usd) === 0) && (
             <dl className="datos">
-              <dt>Costo por hectárea</dt><dd className="total">US$ {formatearSinCeros(costos.costo_total_ha_usd)}</dd>
-              <dt>Total</dt><dd>US$ {formatearSinCeros(costos.costo_total_usd)}</dd>
+              <dt>Costo por ha</dt><dd className="total">US$ {formatearSinCeros(costos.costo_total_ha_usd)}</dd>
+              <dt className="datos__junto">Costo total</dt><dd className="datos__junto">US$ {formatearSinCeros(costos.costo_total_usd)}</dd>
               {servicio && <><dt>Servicio</dt><dd className="importes">{servicio.map((x) => x && <span key={x}>{x}</span>)}</dd></>}
-              {l.insumos.length > 0 && Number(costos.costo_insumos_usd) > 0 && <><dt>Insumos</dt><dd>{formatearImporte(costos.costo_insumos_usd, "USD")}</dd></>}
+              {l.insumos.length > 0 && Number(costos.costo_insumos_usd) > 0 && <><dt className={servicio ? "datos__junto" : undefined}>Insumos</dt><dd className={servicio ? "datos__junto" : undefined}>{formatearImporte(costos.costo_insumos_usd, "USD")}</dd></>}
               {/* Cargado en pesos: se ve también el original y el dólar usado (RN-01). En dólares, solo dólares. */}
               {real?.moneda === "ARS" && (
                 <><dt>Dicho en pesos</dt><dd>$ {formatearSinCeros(real.importe)} {real.por === "ha" ? "por ha" : "en total"}</dd></>

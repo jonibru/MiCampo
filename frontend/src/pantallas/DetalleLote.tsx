@@ -178,7 +178,7 @@ function GastoDelLote({ id }: { id: string }) {
           {!sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) && (
             <dl className="datos">
               <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
-              <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
+              <dt className="datos__junto">Insumos</dt><dd className="datos__junto">{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
             </dl>
           )}
           <GastoPorTipo lista={ciclo.por_labor} />

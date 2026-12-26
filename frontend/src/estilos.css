@@ -407,13 +407,19 @@ div.menu { display: grid; gap: 0.625rem; }
 .insumo { border: 1px solid var(--borde-boton); border-radius: var(--radio-boton); padding: 0.75rem; margin-bottom: 0.75rem; }
 
 /* Detalle de una actividad: pares dato / valor */
-.datos { display: grid; grid-template-columns: auto 1fr; gap: 0.375rem 1rem; margin: 0; }
+/* Cada dato en su renglón, con aire y una línea fina entre uno y otro para no saltear al leer (pedido del 26/12/2026) */
+.datos { display: grid; grid-template-columns: auto 1fr; margin: 0; }
+.datos > * { padding-block: 0.625rem; }
 .datos dt { color: var(--texto-suave); }
-.datos dd { margin: 0; font-weight: 700; text-align: right; }
+.datos dd { margin: 0; padding-left: 1rem; font-weight: 700; text-align: right; }
+.datos > :is(dt, dd):not(:first-of-type) { border-top: 1px solid var(--borde); }
+/* Dos datos que se leen juntos (por ha y total): sin línea entre ellos */
+.datos > :is(dt, dd).datos__junto { border-top: 0; padding-top: 0; }
 .datos dd.total { white-space: nowrap; }
 /* Un importe no se corta: si no entra, baja entero al renglón de abajo */
 .importes { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 0.625rem; }
 .importes > * { white-space: nowrap; }
+.importes > small { color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 400; align-self: center; }
 .valores__grupo > .historial__fecha { margin: 0.5rem 0 0.75rem; }
 /* Detalle de una carga: cada dato en su renglón, nombre a la izquierda y valor a la derecha, sin líneas verticales */
 .tabla-datos { width: 100%; border-collapse: collapse; border: 0; }

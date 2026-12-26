@@ -69,12 +69,12 @@ function Cuenta({ c, g, r }: { c: Calculadora; g: NonNullable<Calculadora["guard
         <h2 className="hoja__titulo">Los números</h2>
         <p className="suave" style={{ marginTop: 0 }}>Lote cerrado el {fechaCorta(c.cerrado!, hoy())}. Quedan los precios de ese día.</p>
         <dl className="datos">
-          <dt>Precio de venta</dt><dd>{usd(c.precio)} por tonelada</dd>
-          <dt>Flete y comisión</dt><dd>{usd(c.flete)} por tonelada</dd>
-          {g.gastos_a_mano !== null ? <><dt>Gasto, puesto a mano</dt><dd>{usd(g.gastos_a_mano)} por ha</dd></> : (
-            <><dt>Gastado en labores</dt><dd>{usd(c.gastado_ha)} por ha</dd><dt>Faltaba gastar</dt><dd>{usd(g.falta_gastar)} por ha</dd></>
+          <dt>Precio de venta</dt><dd className="importes"><span>{usd(c.precio)}</span> <small>por tonelada</small></dd>
+          <dt>Flete y comisión</dt><dd className="importes"><span>{usd(c.flete)}</span> <small>por tonelada</small></dd>
+          {g.gastos_a_mano !== null ? <><dt>Gasto, puesto a mano</dt><dd className="importes"><span>{usd(g.gastos_a_mano)}</span> <small>por ha</small></dd></> : (
+            <><dt>Gastado en labores</dt><dd className="importes"><span>{usd(c.gastado_ha)}</span> <small>por ha</small></dd><dt>Faltaba gastar</dt><dd className="importes"><span>{usd(g.falta_gastar)}</span> <small>por ha</small></dd></>
           )}
-          <dt>Cosecha</dt><dd>{usd(g.cosecha)} por ha</dd>
+          <dt>Cosecha</dt><dd className="importes"><span>{usd(g.cosecha)}</span> <small>por ha</small></dd>
           <dt>Campo</dt>
           <dd>{g.campo === "propio" ? "Propio" : `Alquilado, ${formatearSinCeros(g.alquiler ?? "0")} ${g.campo === "alquilado_kg" ? "kg por ha" : "%"}`}</dd>
         </dl>
