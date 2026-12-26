@@ -341,7 +341,25 @@ Para un campo que ya no se trabaja pero tiene historial (RN-07, RN-09): se saca 
 
 ### `DELETE /api/campos/{id}` y `DELETE /api/lotes/{id}` · implementado (RN-07)
 
-Borra un campo o un lote **solo si no está en uso**: un lote sin ciclos ni labores, un campo sin lotes. Respuesta 204. Si está en uso, 422 "Este lote ya tiene cargas: no se puede borrar." / "Este campo tiene lotes: no se puede borrar." (`codigo` `en_uso`). Es una de las pocas tablas donde el backend puede hacer DELETE. 404 "El campo no existe." / "El lote no existe.". El panel pide confirmación antes de borrar.
+Borra un campo o un lote **solo si no está en uso**: un lote sin ciclos ni labores, un campo sin lotes ni alquiler cargado (26/12/2026). Respuesta 204. Si está en uso, 422 "Este lote ya tiene cargas: no se puede borrar." / "Este campo tiene lotes o alquiler cargado: no se puede borrar, pero lo podés archivar." (`codigo` `en_uso`). Es una de las pocas tablas donde el backend puede hacer DELETE. 404 "El campo no existe." / "El lote no existe.". El panel pide confirmación antes de borrar.
+
+### `GET /api/alquileres` y `PUT /api/campos/{id}/alquiler` · implementados (26/12/2026; RF-01, RF-47, RB-18)
+
+Si cada campo es propio o alquilado, por campaña. Es parte de un margen: lo ve quien ve todo (los demás, 403) y lo cambia solo el dueño.
+
+```json
+{
+  "campana": 2026,
+  "alquileres": [
+    { "campo_id": "uuid", "campana": 2026, "modo": "alquilado_kg", "alquiler": "400", "cultivo": { "id": "uuid", "nombre": "Soja" } },
+    { "campo_id": "uuid", "campana": 2025, "modo": "alquilado_pct", "alquiler": "20", "cultivo": null }
+  ]
+}
+```
+
+- `campana` es la de hoy (2026 es la 2026/27). Viene lo último de cada campo y campaña; el que no está, está **sin definir**, que no es lo mismo que propio.
+- `modo`: `propio`, `alquilado_kg` (kilos por ha del grano `cultivo`) o `alquilado_pct` (% de lo cosechado).
+- El `PUT` lleva `{ "campana": 2026, "modo": "alquilado_kg", "alquiler": "400", "cultivo_id": "uuid" }`. Cada cambio es una fila nueva. Responde 200 con el `GET`. Errores 422: "Esa campaña no existe." (`campana`) · "Elegí si el campo es propio o alquilado." (`modo`) · "Falta el alquiler." · "El alquiler tiene que ser más que cero." · "El alquiler no puede pasar del 100 %." (`alquiler`) · "Elegí en qué grano se paga." · "Ese cultivo no existe." (`cultivo_id`). 404 "El campo no existe."
 
 ### `POST /api/lotes/{id}/cerrar` · implementado (RF-34, RN-02)
 
@@ -576,6 +594,23 @@ Solo el dueño (403 `sin_permiso` "Solo el dueño puede cambiar los valores de r
 Todo en US$: `moneda` es opcional y solo `USD`; cualquier otra, 422 "Este valor va en US$." (`valores.<n>.moneda`).
 
 Respuesta 200 con el `GET` actualizado. Al guardar, las labores con costo incompleto por falta de ese valor lo toman solas (RN-10, lo hace la base); las carpidas viejas con temporales no lo toman (conservan su costo). Errores 422 (`campo` = `valores.<n>.valor`, etc.): "Falta el valor." · "El valor tiene que ir como texto, por ejemplo \"12.5\"." · "El valor tiene que ser un número." · "El valor no puede ser negativo." · "Ese tipo de labor no tiene precio por ha." (`valores.<n>.tipo_labor`, también con "otra") · "Ese valor de referencia no existe." · "No hay ningún valor para guardar." · "Este valor va en US$." (`valores.<n>.moneda`) · "El pago por día de los temporales ya no se carga: la carpida manual va con su precio por ha." (`valores.<n>.concepto`, con `pago_dia_temporal`).
+
+### `GET /api/referencias` y `PUT /api/referencias/{cultivo_id}` · implementados (26/12/2026; RF-37, RF-47, RN-29, RB-18)
+
+Lo que se espera de cada cultivo, por ha. Los ve quien ve todo (los demás, 403) y los cambia solo el dueño.
+
+```json
+{
+  "cultivos": [
+    { "cultivo": { "id": "uuid", "nombre": "Soja" }, "malo": "1500", "normal": "2200", "bueno": "3000", "cosecha": null, "gasto_total": "320.5", "vigente_desde": "2026-12-26" }
+  ]
+}
+```
+
+- `malo`, `normal` y `bueno` en kg; van los tres o ninguno. Mientras el dueño no pone los suyos vienen los de arranque, que son los mismos para todos (Cebada y Algodón no tienen: `null`).
+- `cosecha` y `gasto_total` en US$. El gasto total es el de toda la campaña **sin la cosecha ni el alquiler**.
+- `vigente_desde` es `null` si el dueño nunca los cambió.
+- El `PUT` lleva los cinco valores (lo que falta queda sin cargar) y crea una fila nueva. Responde 200 con el `GET`. Errores 422, con su `campo`: "Falta el rinde normal." · "El rinde malo no puede ser más que el normal." · "El rinde bueno no puede ser menos que el normal." · "La cosecha no puede ser negativa." · "El gasto total tiene que ser un número." · sin ninguno, "No hay ningún valor para guardar.". 404 "Ese cultivo no existe."
 
 ## Productos y catálogo (RF-03, RN-13, RN-14, RN-30) · lo que usa el formulario de labores
 

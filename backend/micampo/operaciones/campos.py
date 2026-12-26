@@ -77,8 +77,8 @@ def renombrar_campo(conn: psycopg.Connection, campo_id: UUID, nombre: str) -> No
 
 
 def borrar_campo(conn: psycopg.Connection, campo_id: UUID) -> None:
-    """Solo un campo sin lotes (RN-07)."""
-    with errores_de_la_base(en_uso="Este campo tiene lotes: no se puede borrar."):
+    """Solo un campo sin lotes ni alquiler cargado (RN-07)."""
+    with errores_de_la_base(en_uso="Este campo tiene lotes o alquiler cargado: no se puede borrar, pero lo podés archivar."):
         fila = conn.execute("delete from campo where id = %s returning id", (campo_id,)).fetchone()
     if fila is None:
         raise NoExiste(_NO_EXISTE_CAMPO)

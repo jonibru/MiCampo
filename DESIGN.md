@@ -288,6 +288,10 @@ Hasta tres productos en negativo, de lo que más falta a lo que menos, en rojo y
 
 En Gasoil, una barra con forma de tanque (`TanqueGasoil`). Se llena hasta donde quedan litros a favor, comparado con lo que había en la última compra. Abajo lleva la escala en litros, de a un cuarto. Los litros van siempre escritos. Compras y Gasoil son una sola entrada en Más: dos solapas arriba (`SolapasCompras`) pasan de una a la otra, y volver no cambia.
 
+### Propio o alquilado, y valores por cultivo
+
+En Campos y lotes, un renglón entre el nombre del campo y sus lotes dice la campaña y cómo se trabaja ("Alquilado, 400 kg de soja por ha", o "Sin definir"), con un botón a la derecha. En Valores de referencia, dos solapas: "Por labor" y "Por cultivo". Cada cultivo muestra los tres rindes en columnas y se edita en un diálogo. Solo los ve quien ve todo.
+
 ### Dibujos
 
 Están en `src/ui/dibujos.tsx`, como formas planas con los colores del sistema. Son decorativos: el lector de pantalla los saltea y lo que muestran está escrito al lado.

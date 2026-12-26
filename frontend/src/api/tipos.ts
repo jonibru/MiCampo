@@ -418,6 +418,51 @@ export interface DatosCalculadora extends ProyeccionGuardada {
   flete: string;
 }
 
+/** Lo que se espera de un cultivo, por ha: rindes en kg, lo demás en US$. Sin rindes propios van los de arranque. */
+export interface ReferenciaCultivo {
+  cultivo: { id: string; nombre: string };
+  /** Los tres o ninguno. */
+  malo: string | null;
+  normal: string | null;
+  bueno: string | null;
+  cosecha: string | null;
+  /** De toda la campaña, sin la cosecha ni el alquiler. */
+  gasto_total: string | null;
+  /** null si el dueño todavía no puso los suyos. */
+  vigente_desde: string | null;
+}
+
+export interface Referencias {
+  cultivos: ReferenciaCultivo[];
+}
+
+export type DatosReferencia = Record<"malo" | "normal" | "bueno" | "cosecha" | "gasto_total", string | null>;
+
+/** Cómo se trabaja un campo en una campaña. El que no está, está sin definir. */
+export interface AlquilerCampo {
+  campo_id: string;
+  /** El año en que empieza: 2026 es la 2026/27. */
+  campana: number;
+  modo: TipoCampo;
+  /** Kilos por ha o %, según el modo. */
+  alquiler: string | null;
+  /** El grano en que se pagan los kilos. */
+  cultivo: { id: string; nombre: string } | null;
+}
+
+export interface Alquileres {
+  /** La campaña de hoy. */
+  campana: number;
+  alquileres: AlquilerCampo[];
+}
+
+export interface DatosAlquiler {
+  campana: number;
+  modo: TipoCampo;
+  alquiler: string | null;
+  cultivo_id: string | null;
+}
+
 /** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */
 export type CargaDeLote =
   | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }

@@ -136,3 +136,27 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 | 26 Dic 2026 | El bot pregunta si es una orden o ya se aplicó cuando no está claro, y arma la orden con los datos de la aplicación (RF-46, RB-08) | Había que repetir todos los datos y el bot se confundía |
 |---|---|---|
+
+---
+
+## 26/12/2026: alquiler por campo y referencias por cultivo, etapa 4 del panel
+
+**Antes:** si el campo era propio o alquilado se escribía en la calculadora de cada lote, y los rindes, la cosecha y el gasto se ponían a mano cada vez.
+
+#### RF-01, se agrega
+
+> Cada campo se marca, por campaña, como propio, alquilado en kilos por ha de un grano, o alquilado por un % de lo cosechado. Si no se cargó, dice "Sin definir": no se toma como propio. Lo ve quien ve todo y lo cambia el dueño. Un campo con alquiler cargado no se borra: se archiva (26/12/2026).
+
+#### RF-37, se agrega
+
+> Por cultivo y por establecimiento: el rinde malo, el normal y el bueno (kg por ha), la cosecha (US$ por ha) y el gasto total por ha de la campaña, sin la cosecha ni el alquiler. Arranca con rindes iguales para todos: Soja 1.500, 2.200 y 3.000; Girasol 1.300, 1.900 y 2.500; Maíz 3.500, 4.500 y 6.000; Trigo 800, 1.200 y 2.000; Sorgo 1.200, 1.700 y 2.300. Los ve quien ve todo y los cambia el dueño (26/12/2026).
+
+#### Modelo de datos, tablas nuevas
+
+> `alquiler_campo` (campo, campaña, modo, kilos por ha y grano, o %) y `referencia_cultivo` (cultivo, tres rindes, cosecha y gasto total). Un cambio es una fila nueva y rige la última (RN-29). `cultivo` suma los tres rindes de arranque.
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | El alquiler se carga una vez por campo y campaña, no en cada lote (RF-01) | Se repetía en todos los lotes del mismo campo |
+|---|---|---|
+| 26 Dic 2026 | Rindes, cosecha y gasto total de referencia por cultivo, en cada establecimiento (RF-37) | Para que ¿Cuánto me deja? dé un resultado sin escribir nada |

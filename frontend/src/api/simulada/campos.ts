@@ -119,7 +119,7 @@ export function handlersCampos(obtener: () => EstadoSim) {
       if (e instanceof Response) return e;
       const c = e.estado.campos.find((x) => x.id === params.id);
       if (!c) return noExiste("El campo no existe.");
-      if (e.estado.lotes.some((l) => l.campo_id === c.id)) return invalido("Este campo tiene lotes: no se puede borrar.", undefined, "en_uso");
+      if (e.estado.lotes.some((l) => l.campo_id === c.id) || e.estado.alquileres.some((a) => a.campo_id === c.id)) return invalido("Este campo tiene lotes o alquiler cargado: no se puede borrar, pero lo podés archivar.", undefined, "en_uso");
       e.estado.campos = e.estado.campos.filter((x) => x.id !== c.id);
       return new HttpResponse(null, { status: 204 });
     }),
