@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DatosCalculadora, ProyeccionGuardada } from "../src/api/tipos";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrir, elegirLote, ponerProducto } from "./abrir";
 import { enLaCompu } from "./datos";
 import { HOY, servidor } from "./preparar";
 
@@ -97,12 +97,11 @@ describe("quién la ve (RB-18)", () => {
 
 describe("cómo se llega (pedido del 24/12/2026)", () => {
   afterEach(() => vi.unstubAllGlobals());
-  // En Inicio se llama Calculadora; la de la barra de la compu dice solo eso.
-  const enlace = { name: /^(¿Cuánto me deja\?|(Hacer números)?CalculadoraEl margen)/ };
+  const enlace = { name: /^¿Cuánto me deja\?/ };
 
-  it.each([["celular", false], ["compu", true]])("desde Inicio y desde Análisis, en %s, y vuelve a donde estaba", async (_, compu) => {
+  it.each([["celular", false], ["compu", true]])("desde Más y desde Análisis, en %s, y vuelve a donde estaba", async (_, compu) => {
     if (compu) enLaCompu();
-    for (const [ruta, vuelve] of [["/inicio", "Inicio"], ["/analisis", "Análisis"]]) {
+    for (const [ruta, vuelve] of [["/mas", "Más"], ["/analisis", "Análisis"]]) {
       const { usuario, unmount } = abrir("dueno", ruta);
       await usuario.click(await screen.findByRole("link", enlace));
       expect(await screen.findByRole("heading", { level: 1, name: "¿Cuánto me deja?" })).toBeInTheDocument();
@@ -122,13 +121,12 @@ describe("cómo se llega (pedido del 24/12/2026)", () => {
     expect(document.querySelector(".pantalla__volver")).toBeNull();
   });
 
-  it.each([["sin_costos", 0], ["costos", 0], ["todo", 1]] as const)("un encargado con visibilidad %s ve %i enlaces en Inicio y en Análisis (RB-18)", async (visibilidad, cuantos) => {
+  it.each([["sin_costos", 0], ["costos", 0], ["todo", 1]] as const)("un encargado con visibilidad %s ve %i enlaces en Más y en Análisis (RB-18)", async (visibilidad, cuantos) => {
     estadoSimulada().establecimiento.visibilidad_encargado = visibilidad;
-    const inicio = abrir("encargado", "/inicio");
-    await screen.findByRole("region", { name: "Planificación" });
-    await screen.findByText("Pulverización con mosquito");
+    const mas = abrir("encargado", "/mas");
+    await screen.findByText("Pedro Gómez");
     expect(screen.queryAllByRole("link", enlace)).toHaveLength(cuantos);
-    inicio.unmount();
+    mas.unmount();
     abrir("encargado", "/analisis");
     await screen.findByText(/^Todavía no hay dos lotes/);
     expect(screen.queryAllByRole("link", enlace)).toHaveLength(cuantos);
@@ -426,20 +424,16 @@ describe("desde el lote", () => {
 });
 
 describe("para pagar esta labor, en la orden del plaguero", () => {
-  const cuenta = () => within(screen.getByRole("region", { name: "Qué va en cada tachada" }));
+  const cuenta = () => within(screen.getByRole("region", { name: "Orden para el plaguero" }));
 
   /** Una orden a medio armar en el Lote 1: 2,5 l de glifosato a US$ 4,20 y el mosquito a US$ 12 son US$ 22,50 por ha. */
   async function armar(rol: "dueno" | "encargado" = "dueno") {
     const { usuario } = abrir(rol, "/ordenes/nueva");
-    await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 1" }, { timeout: 5000 }));
+    await elegirLote(usuario, "lo-1");
+    await ponerProducto(usuario, "pr-1", "2,5");
+    await screen.findByLabelText("Tanque en litros");
     await poner(usuario, "Tanque en litros", "3000");
     await poner(usuario, "Caldo en litros por ha", "100");
-    await usuario.click(boton("Cargar insumo"));
-    const pestana = within(screen.getByRole("dialog"));
-    await usuario.type(pestana.getByLabelText("Buscar producto"), "Glifosato");
-    await usuario.click(await pestana.findByRole("button", { name: /^Glifosato/ }));
-    await usuario.type(pestana.getByLabelText(/^Dosis por ha/), "2,5");
-    await usuario.click(pestana.getByRole("button", { name: "Confirmar insumo" }));
     return usuario;
   }
 
@@ -485,7 +479,7 @@ describe("para pagar esta labor, en la orden del plaguero", () => {
     guardarOrden();
     const vistos = pedidos("GET", /proyecci/);
     await armar("encargado");
-    expect(await cuenta().findByRole("table")).toBeInTheDocument();
+    expect(await cuenta().findByText(/^Son \d+ tachadas/)).toBeInTheDocument();
     expect(screen.queryByText("Para pagar esta labor")).not.toBeInTheDocument();
     expect(vistos).toEqual([]);
   });
@@ -494,7 +488,7 @@ describe("para pagar esta labor, en la orden del plaguero", () => {
     ejemplo({ precio: true });
     estadoSimulada().lotes.find((l) => l.id === "lo-1")!.ciclo = null;
     await armar();
-    expect(await cuenta().findByRole("table")).toBeInTheDocument();
+    expect(await cuenta().findByText(/^Son \d+ tachadas/)).toBeInTheDocument();
     expect(screen.queryByText("Para pagar esta labor")).not.toBeInTheDocument();
   });
 });

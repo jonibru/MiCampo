@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useYo } from "../sesion";
-import { campanaDeFecha, hoy, nombreCampana } from "../util/fechas";
 import { Paisaje } from "./dibujos";
 import { Icono } from "./iconos";
+import { useCompu } from "./pantalla";
 import type { Origen } from "./volver";
 
 type TipoAviso = "atencion" | "ok" | "error";
@@ -81,25 +81,29 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 }
 
 /**
- * Encabezado de una pantalla: la tarjeta verde con el paisaje. En el renglón amarillo, con `volver`, el enlace para
- * regresar (por ejemplo, a Más); si no, `donde` o el establecimiento y la campaña.
+ * Encabezado de una pantalla (26/12/2026): una franja verde finita, con el enlace para regresar (`volver`) al lado del
+ * título y el detalle debajo. Si no hay a dónde volver, en la compu arriba va `donde` o el establecimiento; en
+ * el celular solo lo ve quien tiene más de un establecimiento, para saber en cuál está. El `paisaje`, solo en Inicio.
  */
-export function Encabezado({ titulo, detalle, volver, donde }: { titulo: ReactNode; detalle?: ReactNode; volver?: Origen; donde?: string }) {
-  const establecimiento = useYo().data?.establecimiento.nombre;
+export function Encabezado({ titulo, detalle, volver, donde, paisaje = false }: {
+  titulo: ReactNode; detalle?: ReactNode; volver?: Origen; donde?: string; paisaje?: boolean;
+}) {
+  const yo = useYo().data;
+  const compu = useCompu();
+  const establecimiento = yo?.establecimiento.nombre;
+  const lugar = donde ?? (compu || (yo?.establecimientos ?? []).length > 1 ? establecimiento : "");
   return (
-    <header className="pantalla__encabezado">
+    <header className={`pantalla__encabezado${paisaje ? " pantalla__encabezado--paisaje" : ""}`}>
       <div className="pantalla__textos">
         {volver ? (
           <Link className="pantalla__volver" to={volver.a} state={volver.estado}>
             <Icono nombre="volver" tamano={20} />{volver.texto}
           </Link>
-        ) : (
-          <p className="pantalla__donde">{donde ?? `${establecimiento ? `${establecimiento} · ` : ""}${nombreCampana(campanaDeFecha(hoy()))}`}</p>
-        )}
+        ) : lugar && <p className="pantalla__donde">{lugar}</p>}
         <h1>{titulo}</h1>
         {detalle && <p className="pantalla__detalle">{detalle}</p>}
       </div>
-      <Paisaje />
+      {paisaje && <Paisaje />}
     </header>
   );
 }

@@ -19,7 +19,7 @@ describe("la barra de arriba", () => {
 
   it("cada pantalla marca una sola sección", async () => {
     for (const [ruta, seccion] of [
-      ["/inicio", "Inicio"], ["/lotes/lo-1", "Lotes"], ["/labores/la-1", "Historial"], ["/lluvias", "Lluvias"], ["/cobertura", "Más"],
+      ["/inicio", "Inicio"], ["/lotes/lo-1", "Lotes"], ["/labores/la-1", "Historial"], ["/lluvias", "Lluvias"], ["/aplicacion", "Lotes"], ["/productos", "Más"],
       ["/analisis", "Más"], ["/gastos", "Más"], ["/cuanto-me-deja/lo-1", "Calculadora"], ["/ordenes", "Más"], ["/campos", "Más"],
     ]) {
       const { unmount } = abrir("dueno", ruta);
@@ -48,13 +48,18 @@ describe("la barra de arriba", () => {
 });
 
 describe("Inicio", () => {
-  it("al final, Planificación con las tres cuentas; quien no ve márgenes tiene dos y no ve la sección arriba (RB-18)", async () => {
-    const titulos = async () => within(await screen.findByRole("region", { name: "Planificación" })).getAllByRole("link").map((l) => l.querySelector(".dato__valor")!.textContent);
-    const { unmount } = abrir("dueno", "/inicio");
-    expect(await titulos()).toEqual(["Calculadora", "¿Para cuántas ha alcanza?", "Comparar lotes"]);
-    unmount();
+  it("el paisaje va solo en Inicio: las demás pantallas llevan la franja finita (26/12/2026)", async () => {
+    const { usuario } = abrir("dueno", "/inicio");
+    await screen.findByRole("heading", { level: 1, name: "La Esperanza" });
+    expect(document.querySelector(".paisaje")).toBeInTheDocument();
+    await usuario.click(barra().getByRole("link", { name: "Lotes" }));
+    expect((await screen.findByRole("heading", { level: 1, name: "Lotes" })).closest("header")).toHaveTextContent(/^La EsperanzaLotes/);
+    expect(document.querySelector(".paisaje")).toBeNull();
+  });
+
+  it("quien no ve márgenes no tiene la calculadora en la barra (RB-18)", async () => {
     abrir("encargado", "/inicio");
-    expect(await titulos()).toEqual(["¿Para cuántas ha alcanza?", "Comparar lotes"]);
+    await screen.findByText("3 lotes en 2 campos · 250 ha limpias");
     expect(barra().queryByRole("link", { name: "Calculadora" })).not.toBeInTheDocument();
   });
 

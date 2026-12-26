@@ -64,6 +64,8 @@ Datos del borrador (números como texto, ids como texto):
      dichas para varios lotes, si no son la suma de todos: se preguntan por lote),
      "de_orden": str (lo que dijo al avisar que una orden está hecha), "opciones_orden": [{"id", "nombre"}] | None,
      "orden_elegida": id | None, "orden_id", "orden": "Orden 001" (cuando ya se sabe cuál),
+     "momento": "preguntar" | "hecha" | "orden" | "las_dos" (no se sabe si ya se aplicó: se pregunta antes que nada),
+     "tanque", "caldo": lo dicho para la orden, si la quiere,
      "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron)}
 """
 import copy
@@ -79,7 +81,7 @@ from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
 from micampo.bot.cargas.variedades import unir_partidas
-from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, SIN_ORDENES, normalizar
+from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, ORDEN_O_HECHA, SIN_ORDENES, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op
@@ -194,6 +196,30 @@ def numeros_de_orden(texto: str | None) -> list[int]:
 
 
 _unidad_nuevo = prod_bot.unidad_nuevo
+
+# Una aplicación que no se sabe si ya se hizo (26/12/2026) ------------------------------------------------------------
+MOMENTOS = [("orden", "Orden de trabajo"), ("hecha", "Ya se aplicó"), ("las_dos", "Las dos cosas")]
+_LAS_DOS = re.compile(r"\b(?:las|los) dos\b|\bambas?\b|\bambos\b")
+_FALTA_HACER = re.compile(r"\b(?:todavia|aun) no\b|\bno (?:se )?(?:hizo|aplico|aplicamos|fumigo|fumigamos|esta)\b|\bno todavia\b"
+                          r"|\bfalta\b|\b(?:vamos|van|voy) a (?:hacer|aplicar|fumigar|pulverizar)|\bpara (?:hacer|aplicar|fumigar|manana)\b")
+_PIDE_ORDEN = re.compile(r"\bordene?s?\b|\bplaguero\b")
+_YA_HECHA = re.compile(r"\bhech[ao]\b|\baplicad[ao]\b|\b(?:se )?(?:hizo|aplico|aplicamos|fumigo|fumigamos|fumigaron|aplicaron)\b"
+                       r"|\bhistorial\b")
+_PASADO = re.compile(r"\bayer\b|\banoche\b|\banteayer\b|\bhace\b|\bpasad[ao]\b")
+_FUTURO = re.compile(r"(?<!la )(?<!esta )(?<!de )\bmanana\b|\bque viene\b|\bproxim[ao]\b")
+
+
+def momento_dicho(texto: str) -> str | None:
+    """La respuesta a «¿Armo la orden de trabajo o ya se aplicó?». None si no es clara, o si trae otro dato."""
+    t = normalizar(texto)
+    if len(t.split()) > 12 or re.search(r"\d", t):
+        return None
+    if _LAS_DOS.search(t):
+        return "las_dos"
+    if _FALTA_HACER.search(t):
+        return "orden"
+    orden, hecha = bool(_PIDE_ORDEN.search(t)), bool(_YA_HECHA.search(t))
+    return "las_dos" if orden and hecha else "orden" if orden else "hecha" if hecha or "ya" in t.split() else None
 
 
 def _costo(e) -> dict | None:
@@ -448,6 +474,14 @@ class Labor:
                 "opciones_orden": None, "orden_elegida": None, "orden_id": None, "orden": None}
 
     @staticmethod
+    def marcar_momento(datos: dict, sin_aclarar: bool) -> None:
+        """Si hay que preguntar si la aplicación ya se hizo. `sin_aclarar`: lo que entendió el modelo. El día dicho manda:
+        «la aplicación de ayer» ya se hizo; «mañana fumigamos», no."""
+        dia = normalizar(datos.get("fecha_dicha") or "")
+        if datos.get("tipo") == "pulverizacion" and not _PASADO.search(dia) and (sin_aclarar or _FUTURO.search(dia)):
+            datos["momento"] = "preguntar"
+
+    @staticmethod
     def de_un_lote(extraido: dict) -> bool:
         """Si una corrección es propia de un lote (sus ha, un total): en una labor de varios no vale para todos."""
         return bool(extraido.get("lote") or extraido.get("campo") or extraido.get("ha") is not None
@@ -472,6 +506,8 @@ class Labor:
         if extraido.get("fecha_dicha"):
             fecha = resolver_fecha(extraido["fecha_dicha"], referencia)
             n["fecha_dicha"], n["fecha"] = extraido["fecha_dicha"], fecha.isoformat() if fecha else None
+            if n.get("momento") == "preguntar" and _PASADO.search(normalizar(extraido["fecha_dicha"])):
+                n["momento"] = "hecha"           # «fue ayer»
         if a_texto(extraido.get("ha")) is not None:
             n["ha"], n["todo_el_lote"] = a_texto(extraido["ha"]), False
         elif extraido.get("todo_el_lote") is True:
@@ -568,6 +604,9 @@ class Labor:
                 return None
             n.update(lote_id=datos["opciones_lote"][k]["id"], opciones_lote=None, cerrar_lote=None)
             return n
+        if campo == "momento":
+            momento = momento_dicho(texto)
+            return {**n, "momento": momento} if momento else None
         if campo == "orden":
             if numeros_de_orden(texto):
                 return {**n, "de_orden": texto, "lote_dicho": None, "campo_dicho": None}
@@ -640,7 +679,8 @@ class Labor:
     # Revisión ----------------------------------------------------------------------------------------------------
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
-        revision = (self._resolver_orden(conn, datos)
+        revision = ((Revision(falta="momento", opciones=MOMENTOS) if datos.get("momento") == "preguntar" else None)
+                    or self._resolver_orden(conn, datos)
                     or self._resolver_lote(conn, datos) or self._copiar_de_otra(conn, datos)
                     or self._resolver_tipo(conn, datos) or self._unir_variedades(conn, datos)
                     or self._faltantes(datos) or self._costo_sin_contratar(datos)
@@ -681,6 +721,8 @@ class Labor:
                                                      for k, o in enumerate(datos["opciones_lote"], 1))
             else:
                 texto = "¿En qué lote fue? Decime el lote y, si hace falta, el campo."
+        elif falta == "momento":
+            texto = ORDEN_O_HECHA
         elif falta == "orden":
             texto = "¿Cuál se hizo?\n" + "\n".join(f"{k}. {o['nombre']}" for k, o in enumerate(datos["opciones_orden"], 1))
         elif falta == "campo":

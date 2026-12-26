@@ -60,7 +60,8 @@ it.each([
   const { usuario, consultas } = abrir("dueno", "/lluvias");
   await screen.findByText("Total del mes: 25 mm");
   await usuario.click(barra().getByRole("link", { name: "Más" }));
-  await usuario.click(await screen.findByRole("link", { name: /Gasoil/ }));
+  await usuario.click(await screen.findByRole("link", { name: /^Compras y gasoil/ }));
+  await usuario.click(await screen.findByRole("link", { name: "Gasoil" }));
   await screen.findByRole("alert");
   cortar();
   await usuario.click(botonReintentar());

@@ -37,6 +37,11 @@
 - Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B): no mueven stock ni costos, así que se guardan sin
   el "Sí", apenas no les falta nada, después de las cargas del mismo mensaje. El texto de la orden va en un mensaje solo,
   para reenviar. "Hecho" carga la labor de la orden, con el "Sí" de siempre (D1).
+- ¿Orden o ya hecha? (pedido del 26/12/2026): «ayer fumigamos» es una labor; «armame la orden», una orden. Si no se sabe
+  («vamos a fumigar», «cargar una aplicación»), se pregunta antes que nada, con los datos ya leídos ("momento", en labor.py).
+- La orden de una aplicación (26/12/2026): se pide sin repetir los datos («haceme la orden»), mientras se confirma o ya
+  cargada. Si se cargó, la orden queda hecha con esa labor (labor.orden_id): no se carga dos veces. Al cargar una
+  pulverización se ofrece con un botón.
 - Aviso de compra (D6): si un producto pasó a negativo con una labor recién cargada, se ofrece cargar la compra. No bloquea
   nada: queda en el borrador del mensaje del "Sí" ("comprar") y vale para el mensaje siguiente.
 - Interruptor y límite diario (RB-12, HU-10): antes de nada, la base decide si el mensaje se procesa
@@ -63,6 +68,8 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "mapa": [2, 3, 5],                     si la lista se achicó: el número original de cada opción que quedó
      "grupo": true,                         se están confirmando juntas todas las pendientes
      "elegida": 1}                          la carga del grupo que la persona nombró sin decir qué cambia
+Una labor con su orden pedida lleva "con_orden": true (y "solo_orden" si la labor no se carga); cuando no queda ninguna carga
+por resolver se agrega la orden, con "labor": {"registro_id", "mensaje_id", "carga"} si la labor quedó cargada.
 Una carga que corrige otra ya hecha lleva "reemplaza": {"tipo", "registro_id", "resumen"}.
 Las respuestas ("Sí", una corrección) son otros mensajes: llevan {"respuesta_a": id, "accion": ...}.
 """
@@ -85,12 +92,13 @@ from micampo.bot.adelanto import CONSULTA, adivinar
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import Revision, TipoCarga
-from micampo.bot.cargas.comun import candidatos_por_nombre, elegido, elegido_por_nombre, fmt_numero
+from micampo.bot.cargas.comun import a_texto, candidatos_por_nombre, elegido, elegido_por_nombre, fmt_numero
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor, es_cosecha, numeros_de_orden, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
-from micampo.bot.cargas.orden import Orden, es_hecho, pide_pdf
+from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, es_la_misma, habla_de_caldo, pide_orden,
+                                      pide_pdf, solo_la_orden)
 from micampo.bot.cargas.productos import UNIDAD_TEXTO
 from micampo.bot.cargas.silobolsa import Silobolsa
 from micampo.bot.duracion_audio import duracion_audio
@@ -101,8 +109,9 @@ from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
 from micampo.operaciones import ErrorValidacion, SinPermiso
+from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
-from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, texto_whatsapp
+from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, poner_a_labor, texto_whatsapp
 from micampo.operaciones.productos import pasaron_a_negativo
 
 log = logging.getLogger(__name__)
@@ -138,6 +147,9 @@ OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
 OPCIONES_SALIDA = [Opcion("cancelar", "Cancelar")]
 OPCIONES_GRUPO = [Opcion("si", "Sí, cargar todas"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar todas")]
+# Con la orden pedida: «Solo la orden» no carga la aplicación. Cancelar se puede escribir (WhatsApp muestra hasta 3 botones).
+OPCIONES_CON_ORDEN = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"),
+                      Opcion(CON_TEXTO + textos.SOLO_LA_ORDEN, textos.SOLO_LA_ORDEN)]
 MOTIVO_DESHACER = "Deshecha por WhatsApp"
 MOTIVO_CORREGIDA = "Corregida por WhatsApp"
 DIAS_MODIFICAR = 7          # cuánto para atrás se puede corregir o anular por el bot
@@ -183,6 +195,12 @@ class Contexto:
 
 def _es_orden(carga: dict) -> bool:
     return carga["tipo"] == "orden"
+
+
+def _es_aplicacion(carga: dict) -> bool:
+    """Una pulverización de la que se puede armar la orden y que no salió de una."""
+    return carga["tipo"] == "labor" and Orden.sirve(carga["datos"]) and not (
+        carga["datos"].get("orden_id") or carga["datos"].get("de_orden"))
 
 
 def _plazo(b: dict) -> Plazo:
@@ -404,6 +422,8 @@ class Worker:
         if textos.es_ayuda(texto):
             self._ayuda(c, time.monotonic())
             return
+        if self._orden_de_lo_cargado(c, pide_orden(texto)):
+            return
         if es_hecho(texto):
             self._hecho(c)
             return
@@ -431,8 +451,10 @@ class Worker:
 
         referencia = fecha_local(m["enviado_en"])
         cargas, omitidas, extracciones, avisos = [], [], [], []
-        leidas = iter(self._leer_cargas(c, [f for f in clasificacion.cargas if f.tipo in TIPOS]))
-        for fragmento in clasificacion.cargas:
+        # «aplicacion»: no se sabe si ya se hizo. Se lee como una labor y se pregunta.
+        fragmentos = [FragmentoCarga("labor", f.fragmento) if f.tipo == "aplicacion" else f for f in clasificacion.cargas]
+        leidas = iter(self._leer_cargas(c, [f for f in fragmentos if f.tipo in TIPOS]))
+        for fragmento, dicho in zip(fragmentos, clasificacion.cargas):
             if fragmento.tipo == "orden_hecha":
                 if not self._hay_ordenes(c):
                     avisos = [textos.SIN_ORDENES]
@@ -456,6 +478,11 @@ class Worker:
             datos = tipo.desde_extraccion(extraido, referencia)
             if fragmento.tipo == "labor":
                 tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
+                tipo.marcar_momento(datos, sin_aclarar=dicho.tipo == "aplicacion")
+                if datos.get("momento") and habla_de_caldo(fragmento.fragmento):
+                    extraido, uso = self.modelo.extraer("orden", fragmento.fragmento, contexto=self._contexto(c))
+                    c.uso = c.uso.sumar(uso)
+                    datos.update(tanque=a_texto(extraido.get("tanque")), caldo=a_texto(extraido.get("caldo")))
             cargas.append({"tipo": fragmento.tipo, "datos": datos, "estado": "pendiente"})
         relacionar([carga["datos"] for carga in cargas if carga["tipo"] == "labor" and not carga["datos"].get("de_orden")])
         self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": extracciones, "omitidas": omitidas},
@@ -473,6 +500,8 @@ class Worker:
                              error=f"cargas no disponibles: {omitidas}")
             return
 
+        if self._ordenes_de_lo_dicho(c, cargas, referencia):
+            return
         cargas.sort(key=_es_orden)               # las órdenes, al final: se arman sin el Sí
         if _es_orden(cargas[-1]) and not _es_orden(cargas[0]):
             avisos.append(textos.ORDEN_DESPUES)
@@ -682,6 +711,8 @@ class Worker:
         if "modificar" in b:
             self._responder_modificar(c, p)
             return
+        if self._sumar_orden(c, p):
+            return
         if es_hecho(m["texto"]) and not b["cargas"][b["actual"]]["datos"].get("de_orden") and self._hay_ordenes(c):
             self._dejar_en_espera(c, p, time.monotonic())        # la que espera el Sí va primero (diseño, punto B)
             return
@@ -880,7 +911,7 @@ class Worker:
                 texto = textos.NO_ENTENDI_GRUPO.format(dicho=textos.citar(m["texto"]), grupo=grupo)
                 b.pop("elegida", None)
                 salida.textos.append(texto)
-                salida.opciones = OPCIONES_GRUPO
+                salida.opciones = self._opciones(b)
                 self._marcar_pregunta(conn, b, grupo)
                 self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": [o.id for o in salida.opciones]},
                              conn=conn)
@@ -888,7 +919,7 @@ class Worker:
                 texto = (textos.SIN_AVANCE_CONFIRMACION.format(resumen=resumen) if b["intentos"] >= 2
                          else textos.no_entendi(m["texto"], resumen))
                 salida.textos.append(texto)
-                salida.opciones = OPCIONES_CONFIRMACION
+                salida.opciones = self._opciones(b)
                 self._marcar_pregunta(conn, b, b.get("pregunta"))   # el modelo sigue viendo lo que se confirma
                 self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": [o.id for o in salida.opciones]},
                              conn=conn)
@@ -972,27 +1003,33 @@ class Worker:
                         else f"Listo, cargué {tipo.nombre}: {tipo.resumen(carga['datos'])}.{_quedo_hecha(carga)}")
                     self._siguiente(conn, c, p, b, salida)
                     respuesta |= self._ofrecer_compra(conn, c, b, [registro] if tipo.tipo == "labor" else [], salida)
+                    self._ofrecer_orden(conn, c, b, [carga], salida)
                 self._guardar(conn, c, m["id"], "ejecutado", respuesta)
         self._enviar(c, salida)
 
-    def _cancelar(self, c: Contexto, p: dict) -> None:
-        """Cancela la carga que se está confirmando; si se confirmaban juntas, todas (las que quedaban pendientes)."""
+    def _cancelar(self, c: Contexto, p: dict, solo_orden: bool = False) -> None:
+        """Cancela la carga que se está confirmando; si se confirmaban juntas, todas (las que quedaban pendientes).
+        `solo_orden`: las aplicaciones no se cargan, pero sus órdenes se arman igual."""
         b = p["borrador"]
         canceladas = self._pendientes(b) if b.get("grupo") else [b["actual"]]
         for i in canceladas:
             b["cargas"][i]["estado"] = "cancelada"
+            if solo_orden and b["cargas"][i].get("con_orden"):
+                b["cargas"][i]["solo_orden"] = True
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "respuesta_usuario",
                          {"mensaje_id": str(c.mensaje["id"]), "accion": "cancelar", "carga": b["actual"],
                           "cargas": canceladas}, conn=conn)
             cancelada = getattr(TIPOS[b["cargas"][b["actual"]]["tipo"]], "cancelada", textos.CANCELADO)
-            salida = Salida([textos.NINGUNA_CARGADA if len(canceladas) > 1 else cancelada])
+            # Con «Solo la orden» no hace falta decir que no se cargó: llega la orden.
+            salida = Salida([] if solo_orden else [textos.NINGUNA_CARGADA if len(canceladas) > 1 else cancelada])
             self._siguiente(conn, c, p, b, salida)
             self._guardar(conn, c, c.mensaje["id"], "cancelado", {"respuesta_a": str(p["id"]), "accion": "cancelar"})
         self._enviar(c, salida)
 
     def _siguiente(self, conn, c: Contexto, p: dict, b: dict, salida: Salida) -> None:
         """Pasa a la próxima carga del mismo mensaje, o cierra el mensaje (HU-21: si se cancela una, siguen las otras)."""
+        self._agregar_ordenes(conn, b, p["id"])
         pendientes = self._pendientes(b)
         if pendientes:
             b["actual"] = pendientes[0]
@@ -1120,6 +1157,8 @@ class Worker:
         pendientes = self._pendientes(b)
         revisiones = {}
         for i in pendientes:
+            if self._definir(b, i):              # dijo que quería la orden: ya no es una labor, y va después de las cargas
+                return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
             carga = b["cargas"][i]
             revision = self._revisar(conn, b, i, hoy)
             self._evento(c, mensaje_id, "validacion",
@@ -1148,12 +1187,22 @@ class Worker:
         b.pop("elegida", None)
         if b["grupo"]:
             texto = b["pregunta"] = b["texto_grupo"] = self._texto_grupo(b, pendientes, revisiones)
-            opciones = OPCIONES_GRUPO
         else:
             texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], revisiones[pendientes[0]])
-            opciones = OPCIONES_CONFIRMACION
-        self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, opciones, prefijo)
+        self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
         return "esperando_confirmacion"
+
+    @staticmethod
+    def _definir(b: dict, i: int) -> bool:
+        """Lo contestado a «¿Armo la orden de trabajo o ya se aplicó?». Devuelve si la labor pasó a ser una orden."""
+        carga = b["cargas"][i]
+        momento = carga["datos"].get("momento") if carga["tipo"] == "labor" else None
+        if momento == "orden":
+            carga.update(tipo="orden", datos=Orden.de_lo_dicho(carga["datos"], datetime.fromisoformat(b["referencia"]).date()))
+            return True
+        if momento == "las_dos":
+            carga["con_orden"] = True
+        return False
 
     @staticmethod
     def _separar(b: dict, i: int) -> bool:
@@ -1163,7 +1212,8 @@ class Worker:
         separadas = TIPOS[carga["tipo"]].separar(carga["datos"]) if carga["tipo"] in EN_VARIOS else None
         if not separadas:
             return False
-        b["cargas"][i:i + 1] = [{**(carga if n == 0 else {"tipo": carga["tipo"], "estado": "pendiente"}), "datos": datos}
+        nueva = {"tipo": carga["tipo"], "estado": "pendiente", **({"con_orden": True} if carga.get("con_orden") else {})}
+        b["cargas"][i:i + 1] = [{**(carga if n == 0 else nueva), "datos": datos}
                                 for n, datos in enumerate(separadas)]
         return True
 
@@ -1189,7 +1239,9 @@ class Worker:
             return [Opcion(id_, titulo) for id_, titulo in b["opciones"]]
         if b.get("espera") != "confirmacion":
             return None
-        return OPCIONES_GRUPO if b.get("grupo") else OPCIONES_CONFIRMACION
+        if b.get("grupo"):
+            return OPCIONES_GRUPO
+        return OPCIONES_CON_ORDEN if b["cargas"][b["actual"]].get("con_orden") else OPCIONES_CONFIRMACION
 
     def _revisar(self, conn, b: dict, i: int, hoy) -> Revision:
         """La revisión de reglas fijas de una carga. La que corrige una carga ya hecha se revisa como si la anterior ya
@@ -1231,6 +1283,8 @@ class Worker:
         if anterior:
             texto = (textos.CORRECCION_DE.format(nombre=tipo.nombre, resumen=anterior["resumen"]) + "\n"
                      + texto.removesuffix(textos.LA_CARGO) + textos.CORRIJO)
+        elif carga.get("con_orden"):
+            texto = texto.removesuffix(textos.LA_CARGO) + textos.LA_CARGO_Y_ORDEN
         return texto
 
     def _texto_grupo(self, b: dict, pendientes: list[int], revisiones: dict) -> str:
@@ -1248,9 +1302,11 @@ class Worker:
                 continue
             carga = b["cargas"][i]
             texto = self._confirmacion(carga, revisiones[i])
-            for cierre in (textos.LA_CARGO, textos.CORRIJO):
+            for cierre in (textos.LA_CARGO, textos.CORRIJO, textos.LA_CARGO_Y_ORDEN):
                 texto = texto.removesuffix(cierre).rstrip("\n")
             partes.append(f"{i + 1}. {texto}")
+        if any(b["cargas"][i].get("con_orden") for i in pendientes):
+            partes.append(textos.GRUPO_Y_ORDENES)
         partes.append(textos.CONFIRMAR_GRUPO.format(n=len(pendientes)))
         return "\n\n".join(partes)
 
@@ -1280,22 +1336,205 @@ class Worker:
     def _armar_ordenes(self, conn, c: Contexto, mensaje_id: UUID, b: dict, pendientes: list[int], salida: Salida) -> None:
         """Guarda las órdenes completas. Cada texto va en un mensaje solo, sin saludo ni preguntas, listo para reenviar; las
         instrucciones y el botón del PDF, en otro."""
-        hoy, datos = fecha_local(self.reloj()), []
+        hoy, datos, hechas = fecha_local(self.reloj()), [], []
         antes = len(salida.textos)
         for i in pendientes:
             carga = b["cargas"][i]
             registro = self._ejecutar_carga(conn, c, mensaje_id, i, carga, hoy)
-            salida.textos.append(texto_whatsapp(obtener_orden(conn, registro)))
+            self._unir_a_su_labor(conn, b, carga, registro)
+            orden = obtener_orden(conn, registro)
+            hechas.append(orden.estado == "hecha")
+            salida.textos.append(texto_whatsapp(orden))
             datos.append(carga["datos"])
         varias = len(datos) > 1
-        notas = [textos.ORDENES_LISTAS if varias else textos.ORDEN_LISTA]
+        if all(hechas):
+            notas = [textos.ORDENES_LISTAS_HECHAS if varias else textos.ORDEN_LISTA_HECHA.format(orden=datos[0]["orden"])]
+        else:
+            notas = [textos.ORDENES_LISTAS if varias else textos.ORDEN_LISTA]
         notas += [textos.ORDEN_REEMPLAZA.format(orden=d["reemplaza_a"]) for d in datos if d["reemplaza_a"]]
         notas += [textos.ORDEN_TANQUE.format(equipo=d["equipo"]) for d in datos if d["tanque_guardado"]]
         salida.textos.append("\n\n".join(notas))
         salida.saludo_en = 0 if antes else len(salida.textos) - 1
-        numeros = [str(d["numero"]) for d in datos]
+        salida.opciones = self._boton_pdf([d["numero"] for d in datos])
+
+    @staticmethod
+    def _boton_pdf(de_ordenes: list[int]) -> list[Opcion]:
+        numeros, varias = [str(n) for n in de_ordenes], len(de_ordenes) > 1
         cuales = f"las órdenes {', '.join(numeros[:-1])} y {numeros[-1]}" if varias else f"la orden {numeros[0]}"
-        salida.opciones = [Opcion(f"{CON_TEXTO}Mandame el PDF de {cuales}", "Mandamelas en PDF" if varias else "Mandamela en PDF")]
+        return [Opcion(f"{CON_TEXTO}Mandame el PDF de {cuales}", "Mandamelas en PDF" if varias else "Mandamela en PDF")]
+
+    # La orden de una aplicación (26/12/2026) ------------------------------------------------------------------------------
+
+    def _sumar_orden(self, c: Contexto, p: dict) -> bool:
+        """«Haceme la orden» mientras se confirma una aplicación: la orden se arma apenas se resuelva, con lo que quede. Con
+        «sí, y haceme la orden» además se carga; con «solo la orden», no. Devuelve False si no pide eso."""
+        b, texto = p["borrador"], c.mensaje["texto"]
+        lugar = pide_orden(texto)
+        if lugar is None or b.get("campo") == "momento" and b["espera"] == "dato":     # ahí es la respuesta
+            return False
+        indices = [i for i in (self._pendientes(b) if b.get("grupo") else [b["actual"]]) if _es_aplicacion(b["cargas"][i])]
+        nombres = [(d.get("lote_nombre") or d.get("lote_dicho"), d.get("campo_dicho"))
+                   for d in (b["cargas"][i]["datos"] for i in indices)]
+        if not indices or lugar and not any(es_del_lugar(lugar, *n) for n in nombres):
+            return False
+        for i, nombre in zip(indices, nombres):
+            if es_del_lugar(lugar, *nombre):
+                b["cargas"][i]["con_orden"] = True
+        todas = len(indices) == (len(self._pendientes(b)) if b.get("grupo") else 1)     # no hay otra cosa por confirmar
+        if solo_la_orden(texto) and todas and not lugar:
+            self._cancelar(c, p, solo_orden=True)
+        elif b["espera"] == "confirmacion" and confirma_y_pide(texto):
+            self._ejecutar_grupo(c, p) if b.get("grupo") else self._ejecutar(c, p)
+        else:
+            with self._tx(c, p["id"]) as conn:
+                self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(c.mensaje["id"]), "accion": "con_orden"},
+                             conn=conn)
+                salida = Salida()
+                self._seguir(conn, c, p["id"], b, salida,
+                             prefijo=textos.ORDEN_DESPUES if b["espera"] == "dato" else None)
+                self._guardar(conn, c, c.mensaje["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "con_orden"})
+            self._enviar(c, salida)
+        return True
+
+    @staticmethod
+    def _agregar_ordenes(conn, b: dict, mensaje_id: UUID) -> None:
+        """Cuando no queda ninguna carga por resolver, suma las órdenes pedidas: con lo que se cargó o, si se quiso solo la
+        orden, con lo que se dijo."""
+        if any(carga["estado"] == "pendiente" and not _es_orden(carga) for carga in b["cargas"]):
+            return
+        referencia = datetime.fromisoformat(b["referencia"]).date()
+        for i, carga in enumerate(list(b["cargas"])):
+            if not carga.pop("con_orden", False):
+                continue
+            if carga["estado"] == "ejecutada" and _es_aplicacion(carga):
+                registro = carga["registro_id"]
+                b["cargas"].append({
+                    "tipo": "orden", "estado": "pendiente",
+                    "datos": TIPOS["orden"].de_una_labor(conn, UUID(registro), carga["datos"], referencia),
+                    "labor": {"registro_id": registro, "mensaje_id": str(mensaje_id), "carga": i}})
+            elif carga.pop("solo_orden", False):
+                b["cargas"].append({"tipo": "orden", "estado": "pendiente", "datos": Orden.de_lo_dicho(carga["datos"], referencia)})
+
+    def _unir_a_su_labor(self, conn, b: dict, carga: dict, orden_id: UUID) -> None:
+        """La orden de una aplicación ya cargada queda hecha con esa labor. Se anota también en la carga, para que corregirla
+        no la separe de su orden."""
+        labor = carga.get("labor")
+        if not labor:
+            return
+        try:
+            with conn.transaction():
+                poner_a_labor(conn, orden_id, UUID(labor["registro_id"]))
+        except ErrorValidacion:                  # la anularon mientras se preguntaba algo: la orden queda pendiente
+            return
+        suyo = {"orden_id": str(orden_id), "orden": carga["datos"]["orden"]}
+        propia = b["cargas"][labor["carga"]] if labor["carga"] < len(b["cargas"]) else {}
+        if propia.get("registro_id") == labor["registro_id"]:
+            propia["datos"].update(suyo)
+            return
+        conn.execute("select app.actualizar_mensaje(%s, p_borrador => ("
+                     "  select jsonb_set(m.borrador, %s, (m.borrador #> %s) || %s::jsonb) from mensaje_bot m where m.id = %s))",
+                     (labor["mensaje_id"], ruta := ["cargas", str(labor["carga"]), "datos"], ruta, json.dumps(suyo),
+                      labor["mensaje_id"]))
+
+    def _aplicaciones_dichas(self, conn, c: Contexto, lugar: set[str], dicho: dict) -> tuple[list[dict], list[OrdenCargada], bool]:
+        """Las aplicaciones del último mensaje de la persona que tuvo alguna (de ese lugar), si fue en la última media hora
+        (o en el último día, si nombra «la aplicación», como el botón); cargadas o canceladas. `dicho`: el equipo, el tanque,
+        el caldo, las ha y los productos de esta orden, si se dijeron. Devuelve las cargas para armar sus órdenes, las órdenes que ya tenían y si hubo alguna con un
+        equipo que no lleva orden."""
+        filas = conn.execute(
+            "select id, borrador from mensaje_bot where usuario_id = %s and id <> %s and jsonb_exists(borrador, 'cargas') "
+            "and estado in ('ejecutado', 'cancelado') and actualizado_en > now() - %s order by creado_en desc limit 20",
+            (c.usuario, c.mensaje["id"],
+             timedelta(days=1) if "aplicacion" in textos.normalizar(c.mensaje["texto"]) else ESPERA_ELECCION)).fetchall()
+        referencia = fecha_local(c.mensaje["enviado_en"])
+        campos = {str(l.id): campo.nombre for campo in listar_campos(conn) for l in campo.lotes} if lugar else {}
+        litros = {clave: dicho[clave] for clave in ("tanque", "caldo") if dicho.get(clave)}
+        for mensaje_id, b in filas:
+            nuevas, viejas, otro_equipo = [], [], False
+            for i, carga in enumerate(b["cargas"]):
+                d = carga["datos"]
+                if carga["tipo"] != "labor" or d.get("tipo") != "pulverizacion" or not d.get("insumos") or not es_del_lugar(
+                        lugar, d.get("lote_nombre") or d.get("lote_dicho"),
+                        f"{d.get('campo_dicho') or ''} {campos.get(d.get('lote_id')) or ''}") or not es_la_misma(dicho, d):
+                    continue
+                if dicho.get("equipo") and dicho["equipo"] != (d.get("equipo") or "mosquito"):
+                    continue
+                if dicho.get("insumos") and d.get("de_orden"):   # la que hizo una orden: si repite los productos, es otra
+                    continue
+                d = {**d, **litros}
+                if carga["estado"] == "ejecutada":
+                    vigente = conn.execute("select orden_id from labor where id = %s and anulada_en is null",
+                                           (carga["registro_id"],)).fetchone()
+                    if vigente is None:
+                        continue
+                    if vigente[0]:
+                        viejas.append(obtener_orden(conn, vigente[0]))
+                    elif not Orden.sirve(d):
+                        otro_equipo = True
+                    else:
+                        nuevas.append({"tipo": "orden", "estado": "pendiente",
+                                       "datos": TIPOS["orden"].de_una_labor(conn, UUID(carga["registro_id"]), d, referencia),
+                                       "labor": {"registro_id": carga["registro_id"], "mensaje_id": str(mensaje_id), "carga": i}})
+                elif carga["estado"] == "cancelada" and not d.get("de_orden"):
+                    nuevas.append({"tipo": "orden", "estado": "pendiente", "datos": Orden.de_lo_dicho(d, referencia)})
+            if nuevas or viejas or otro_equipo:
+                return nuevas, viejas, otro_equipo
+        return [], [], False
+
+    def _orden_de_lo_cargado(self, c: Contexto, lugar: set[str] | None, dicho: dict | None = None) -> bool:
+        """«Haceme la orden» después de cargar una aplicación: con esos datos, sin repetirlos. Si ya tenía una, manda esa.
+        Devuelve False si no pide eso o no hay de qué: el mensaje sigue su camino."""
+        if lugar is None:
+            return False
+        m = c.mensaje
+        with self._tx(c, m["id"]) as conn:
+            nuevas, viejas, otro_equipo = self._aplicaciones_dichas(conn, c, lugar, dicho or {})
+        if nuevas:
+            self._evento(c, m["id"], "borrador", {"intencion": "orden_de_aplicacion", "cargas": len(nuevas)})
+            self._abrir(c, nuevas)
+        elif viejas:
+            nota = "\n".join(textos.ORDEN_QUE_YA_TENIA.format(orden=o.nombre) for o in viejas)
+            self._cerrar(c, "consulta_respondida",
+                         Salida([*map(texto_whatsapp, viejas), nota], self._boton_pdf([o.numero for o in viejas]),
+                                saludo_en=len(viejas)))
+        elif otro_equipo:
+            self._cerrar(c, "rechazado", Salida([textos.ORDEN_OTRO_EQUIPO]), error="la aplicación no lleva orden")
+        else:
+            return False
+        return True
+
+    def _ordenes_de_lo_dicho(self, c: Contexto, cargas: list[dict], referencia) -> bool:
+        """Una orden pedida sin decir los productos, o con los mismos, es la de la aplicación del mismo mensaje («fumigamos
+        Aranda con… y haceme la orden») o la de la recién hablada. Devuelve True si ya se contestó."""
+        aplicaciones = [carga for carga in cargas if _es_aplicacion(carga)]
+        for orden in [carga for carga in cargas if _es_orden(carga) and not carga["datos"]["todo_el_campo"]]:
+            d = orden["datos"]
+            lugar = {p for p in textos.normalizar(f"{d.get('lote_dicho') or ''} {d.get('campo_dicho') or ''}").split()
+                     if p not in ("lote", "campo", "el", "la", "los", "las", "de", "del")}
+            suyas = [a for a in aplicaciones if es_del_lugar(lugar, a["datos"].get("lote_dicho"), a["datos"].get("campo_dicho"))
+                     and es_la_misma(d, a["datos"])]
+            for a in suyas:
+                a["datos"].update(tanque=d.get("tanque"), caldo=d.get("caldo"))
+                if a["datos"].get("momento"):    # «vamos a fumigar… armame la orden»: ya dijo cuál de las dos
+                    a["datos"]["momento"] = "orden"
+                else:
+                    a["con_orden"] = True
+            if suyas:
+                cargas.remove(orden)
+            elif len(cargas) == 1 and not {"nueva", "otra"} & set(textos.normalizar(c.mensaje["texto"]).split()):
+                return self._orden_de_lo_cargado(c, lugar, d)
+        return False
+
+    def _ofrecer_orden(self, conn, c: Contexto, b: dict, cargadas: list[dict], salida: Salida) -> None:
+        """Después de cargar una aplicación, un botón para armar su orden. No pregunta nada: si no se toca, no pasa nada."""
+        suyas = [carga["datos"] for carga in cargadas if _es_aplicacion(carga) and carga["datos"]["insumos"]]
+        if not suyas or self._pendientes(b) or self._en_cola(conn, c):
+            return
+        if any(_es_orden(carga) for carga in b["cargas"]):       # ya la pidió: salió recién
+            return
+        boton = (Opcion(CON_TEXTO + textos.PEDIR_ORDEN.format(lote=textos.citar(suyas[0]["lote_nombre"], 80)), "Armar la orden")
+                 if len(suyas) == 1 else Opcion(CON_TEXTO + textos.PEDIR_ORDENES, "Armar las órdenes"))
+        salida.opciones = [*(salida.opciones or []), boton]
 
     def _hecho(self, c: Contexto) -> None:
         """«Hecho»: la labor de la orden pendiente, para confirmar. No carga nada sin el Sí (D1)."""
@@ -1559,6 +1798,7 @@ class Worker:
                     salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))] + lineas))
                     self._siguiente(conn, c, p, b, salida)
                     respuesta |= self._ofrecer_compra(conn, c, b, labores, salida)
+                    self._ofrecer_orden(conn, c, b, [b["cargas"][i] for i in pendientes], salida)
                 self._guardar(conn, c, m["id"], "ejecutado", respuesta)
         self._enviar(c, salida)
 

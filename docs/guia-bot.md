@@ -34,6 +34,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 | Gasoil comprado | "Compré 5000 litros de gasoil en la cooperativa" | litros; el precio y el proveedor son opcionales y no se preguntan |
 | Gasoil que trajeron | "Hoy trajeron 2000 litros de gasoil", "retiré", "llegó", "descargaron" | litros |
 | Silobolsa | "Armamos una silobolsa en el lote 5 con 120 toneladas de girasol, humedad 10,5" | dónde está (un lote o la casa), qué grano, cuántas toneladas |
+| Aplicación, sin decir si ya se hizo | "Vamos a fumigar Las 80 con mosquito, 2 litros de glifosato", "cargar aplicación en el lote 5…" | si es la orden de trabajo o ya se aplicó, y después lo que falte |
 | Orden para el plaguero | "Armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1" | lote, equipo, productos y dosis por ha; tanque y caldo, solo si nunca se cargaron |
 
 **Labores que entiende:** siembra (con cultivo y semilla), resiembra, pulverización (mosquito, selectiva, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco (es el desencontrado, el único que hay), rastra de cadena, rolo picador, rolo desterronador ("el rolo" a secas es el picador), carpida a mano y "otra" (con descripción).
@@ -105,6 +106,11 @@ Desde el 23/12. El bot calcula qué va en cada tachada y arma el mensaje para re
 
 - **Se guarda sin pedir el "Sí"**, porque no mueve stock ni costos. Lo único que se confirma es un producto que no está en ningún lado.
 - **Llega en un mensaje solo**, sin emojis ni preguntas, listo para reenviar. Las instrucciones van en otro, con el botón "Mandamela en PDF".
+- **¿Orden o ya se aplicó?** (26/12): "ayer fumigamos", "se aplicó" o "fumigaron" es una aplicación hecha y va al historial. "Armame la orden" es una orden. Si no queda claro ("vamos a fumigar", "cargar aplicación en…", "mañana fumigamos"), pregunta "¿Armo la orden de trabajo o ya se aplicó?", con "Orden de trabajo", "Ya se aplicó" y "Las dos cosas". No hay que repetir los datos.
+- **La orden de una aplicación, sin repetir los datos** (26/12): "haceme la orden" sirve mientras se confirma la aplicación y hasta media hora después. Al cargar una con mosquito o dron, además aparece el botón "Armar la orden", que vale un día.
+  - Antes del "Sí": "sí, y haceme la orden" hace las dos cosas; "solo la orden" (o "no, haceme la orden") no carga la aplicación.
+  - Si la aplicación quedó cargada, su orden figura como hecha: no se carga ni se descuenta dos veces. "Deshacer" anula primero la aplicación y deja la orden pendiente.
+  - Si ya tenía una orden, manda esa misma.
 - **Tanque y caldo:** los que cargó el dueño en Valores de referencia. Si nunca se cargaron, los pregunta; lo que contesta el dueño queda para las próximas, lo que contesta el encargado vale para esa. "Con el tanque de 2500" vale solo para esa orden.
 - **Hectáreas:** las limpias del lote, salvo que se digan otras.
 - **Dosis:** por ha, en litros o kilos; entiende cc y gramos. Un total ("200 litros de glifosato") lo pasa a dosis por ha.

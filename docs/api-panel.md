@@ -643,7 +643,7 @@ Un producto **del catálogo** no se agrega aparte: la labor lo manda con `catalo
 
 ### `GET /api/productos` · implementado (13/12/2026)
 
-Los productos del establecimiento, por categoría y nombre, para la pantalla de precios: `{ "productos": [ ... ] }`. Cada uno con los campos de `buscar` más `stock` (texto). `precio_usd` es el **precio de referencia**; `precio_usd` y `precio_pendiente` vienen para todos (decisión del 14/12/2026, ver "Para back"). Cambiarlo sigue siendo solo del dueño o del encargado con costos.
+Los productos del establecimiento, por categoría y nombre, para Stock de insumos y Calcular aplicación: `{ "productos": [ ... ] }`. Cada uno con los campos de `buscar` más `stock` (texto). `precio_usd` es el **precio de referencia**; `precio_usd` y `precio_pendiente` vienen para todos (decisión del 14/12/2026, ver "Para back"). Cambiarlo sigue siendo solo del dueño o del encargado con costos.
 
 ### `POST /api/productos/{id}/precio` · implementado (13/12/2026)
 

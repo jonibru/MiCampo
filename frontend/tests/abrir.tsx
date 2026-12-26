@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BrowserRouter, MemoryRouter } from "react-router-dom";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { App } from "../src/App";
 import { autenticacionSimulada } from "../src/auth/autenticacion";
 import { crearClienteConsultas } from "../src/api/consultas";
@@ -28,6 +28,22 @@ export function abrir(como: Como, ruta: string | { pathname: string; search?: st
     </ProveedorSesion>,
   );
   return { ...vista, auth, consultas, usuario };
+}
+
+/** Elige el lote en la orden para el plaguero. */
+export async function elegirLote(usuario: ReturnType<typeof abrir>["usuario"], id: string) {
+  await waitFor(() => expect(screen.getByLabelText("Lote").querySelector(`option[value="${id}"]`)).not.toBeNull(), { timeout: 5000 });
+  await usuario.selectOptions(screen.getByLabelText("Lote"), id);
+}
+
+/** Suma un producto del establecimiento a la orden o a la cuenta; con `dosis`, en vez de la de la última vez. */
+export async function ponerProducto(usuario: ReturnType<typeof abrir>["usuario"], id: string, dosis?: string) {
+  const lista = await screen.findByLabelText(/^(Elegí un producto|Agregar otro producto)$/);
+  await usuario.selectOptions(lista, id);
+  if (dosis === undefined) return;
+  const casillero = screen.getAllByLabelText(/^Dosis por ha de /).at(-1)!;
+  await usuario.clear(casillero);
+  await usuario.type(casillero, dosis);
 }
 
 /**

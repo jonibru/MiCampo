@@ -124,11 +124,11 @@ describe("barra de abajo: aria-current", () => {
 });
 
 describe("permisos (RB-18)", () => {
-  it("el encargado ve en Más Productos (solo el stock), Compras, Gasoil, Silobolsas, Órdenes, Análisis sin Gastos, Valores y Campos, sin importes", async () => {
+  it("el encargado ve en Más Stock (sin los totales), Compras y gasoil, Silobolsas, Órdenes, Análisis sin Gastos, Valores y Campos, sin importes", async () => {
     abrir("encargado", "/mas");
     await screen.findByText("Pedro Gómez");
     const opciones = screen.getAllByRole("link").filter((l) => l.classList.contains("menu__opcion")).map((l) => l.getAttribute("href"));
-    expect(opciones).toEqual(["/ordenes", "/productos", "/silobolsas", "/gasoil", "/compras", "/analisis", "/cobertura", "/lluvias", "/campos", "/valores", "/puntos-lluvia"]);
+    expect(opciones).toEqual(["/aplicacion", "/analisis", "/lluvias", "/ordenes", "/productos", "/silobolsas", "/compras", "/campos", "/valores", "/puntos-lluvia"]);
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
   });
 

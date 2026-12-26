@@ -283,6 +283,15 @@ def hacer_orden(conn: psycopg.Connection, orden_id: UUID, hoy: date, **cambios) 
     return op_labores.guardar_labor(conn, datos_de_labor(obtener_orden(conn, orden_id), hoy, **cambios))
 
 
+def poner_a_labor(conn: psycopg.Connection, orden_id: UUID, labor_id: UUID) -> None:
+    """La orden de una labor que ya estaba cargada (26/12/2026): queda hecha con esa labor. No cambia stock ni costos."""
+    with errores_de_la_base(duplicado=op_labores.ORDEN_HECHA):
+        fila = conn.execute("update labor set orden_id = %s where id = %s and anulada_en is null returning id",
+                            (orden_id, labor_id)).fetchone()
+    if fila is None:
+        raise NoExiste("La labor no existe o ya está anulada.")
+
+
 def anular_orden(conn: psycopg.Connection, orden_id: UUID, motivo: str | None = None) -> None:
     """Anula una orden pendiente (RN-09); el número no se vuelve a usar. El encargado, solo las suyas. Una hecha no:
     primero se anula su labor."""
