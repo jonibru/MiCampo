@@ -17,8 +17,9 @@ from micampo.fechas import ZONA
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones import compras as op
 from micampo.operaciones.comun import sin_importes, ve_costos
+from micampo.operaciones.iva import juntar, muestra_iva
 from micampo.operaciones.productos import crear_producto
-from micampo.panel.datos import fecha as _fecha, fecha_requerida, numero_texto, objeto, referencia, texto_o_nada, uuid_de
+from micampo.panel.datos import fecha as _fecha, fecha_requerida, iva_json, numero_texto, objeto, referencia, texto_o_nada, uuid_de
 
 DIAS_POR_DEFECTO = 30
 
@@ -36,6 +37,9 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             r = {"desde": d.isoformat(), "hasta": h.isoformat(),
                  "total_usd": str(sum((c.total_usd for c in lista), start=Decimal("0.00"))),
                  "compras": [_compra(c) for c in lista]}
+            if muestra_iva(conn):
+                r["iva"] = iva_json(juntar(c.iva for c in lista),
+                                    usd=sum((c.total_usd for c in lista), start=Decimal("0.00")))
             return r if ve_costos(conn) else sin_importes(r)
 
     @rutas.post("/compras/revisar")
@@ -142,14 +146,17 @@ def _datos(conn, cuerpo: dict, hoy: date) -> op.DatosCompra:
                                       numero_texto(i.get("precio_unitario"), f"items.{n}.precio_unitario",
                                                    "el precio")))
     return op.preparar_compra(hoy=hoy, fecha=fecha_requerida(cuerpo), moneda=cuerpo.get("moneda"), items=items,
-                              proveedor=texto_o_nada(cuerpo.get("proveedor"), "proveedor", "el proveedor"))
+                              proveedor=texto_o_nada(cuerpo.get("proveedor"), "proveedor", "el proveedor"),
+                              con_iva=cuerpo.get("precios_con_iva"))
 
 
-def _item(i: op.ItemCargado, revision: bool, alta: str | None) -> dict:
+def _item(i: op.ItemCargado, revision: bool, alta: str | None, con_iva: bool) -> dict:
     r = {"producto": {"id": str(i.producto_id), "nombre": i.producto, "unidad": i.unidad},
          "cantidad": str(i.cantidad), "precio_unitario": _texto(i.precio_unitario),
          "precio_unitario_usd": _texto(i.precio_unitario_usd), "precio_de_referencia": i.precio_de_referencia,
          "stock": str(i.stock), "precio_promedio_usd": _texto(i.precio_promedio_usd)}
+    if con_iva:
+        r["precio_con_iva"] = _texto(i.precio_con_iva)
     if revision:
         r["referencia_anterior_usd"] = _texto(i.referencia_anterior_usd)
         r["alta"] = alta
@@ -161,8 +168,10 @@ def _compra(c: op.CompraCargada, revision: bool = False, altas: list[str | None]
     r = {
         "fecha": c.fecha.isoformat(), "moneda": c.moneda, "proveedor": c.proveedor,
         "tipo_cambio": _texto(c.tipo_cambio), "monto_ars": _texto(c.monto_ars), "total_usd": str(c.total_usd),
-        "items": [_item(i, revision, a) for i, a in zip(c.items, altas, strict=True)],
+        "items": [_item(i, revision, a, c.iva is not None) for i, a in zip(c.items, altas, strict=True)],
     }
+    if c.iva is not None:
+        r["iva"] = iva_json(c.iva, usd=c.total_usd, ars=c.monto_ars)
     if revision:
         return r
     return {"id": str(c.id), **r, "origen": c.origen,

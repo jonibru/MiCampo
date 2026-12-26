@@ -21,6 +21,7 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
 from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero, numero_legible, numero_opcional, ve_costos
+from micampo.operaciones.iva import ALICUOTA_SQL, Iva, iva_de_bases, muestra_iva
 from micampo.operaciones.productos import FACTOR_RARO, agregar_desde_catalogo
 
 UNIDADES_INSUMO = ("l", "kg", "bolsa", "unidad", "semilla")
@@ -216,6 +217,7 @@ class Costos:
     costo_total_usd: Decimal
     costo_total_ha_usd: Decimal
     costo_incompleto: bool
+    iva: Iva | None = None                       # el de los insumos, aparte del total; None si no se muestra
 
 
 @dataclass(frozen=True)
@@ -281,16 +283,20 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
     if not filas:
         return []
     costos = ve_costos(conn)
+    con_iva = costos and muestra_iva(conn)
     ids = [f[0] for f in filas]
+    bases: dict[UUID, list] = {i: [] for i in ids}
     insumos: dict[UUID, list[InsumoCargado]] = {i: [] for i in ids}
     for f in conn.execute(
-            """select i.labor_id, i.producto_id, p.catalogo_id, app.nombre_visible(p.nombre, p.concentracion_pct),
+            f"""select i.labor_id, i.producto_id, p.catalogo_id, app.nombre_visible(p.nombre, p.concentracion_pct),
                       p.unidad, i.dosis_ha, i.unidad, i.cantidad_producto, m.stock_resultante,
-                      i.precio_unitario_usd is null, i.precio_unitario_usd, i.costo_usd
+                      i.precio_unitario_usd is null, i.precio_unitario_usd, i.costo_usd,
+                      {ALICUOTA_SQL}
                from labor_insumo i join producto p on p.id = i.producto_id
                join movimiento_stock m on m.labor_insumo_id = i.id
                where i.labor_id = any(%s) order by m.orden""", (ids,)).fetchall():
         insumos[f[0]].append(InsumoCargado(*f[1:10], *(f[10:12] if costos else (None, None))))
+        bases[f[0]].append((f[12], f[11]))
     temporales = {f[0]: TemporalesCargados(f[1], f[2], *(f[3:5] if costos else (None, None)), f[5], f[6])
                   for f in conn.execute(
                       "select c.labor_id, c.personas, c.dias, c.pago_dia, c.costo_usd, l.moneda, "
@@ -303,7 +309,7 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
         if costos and (precio_ha is not None or costo_dicho is not None):
             real = CostoReal(precio_ha if precio_ha is not None else costo_dicho,
                              "ha" if precio_ha is not None else "total", moneda, tc)
-        c = Costos(*f[26:31], f[20]) if costos else None
+        c = Costos(*f[26:31], f[20], iva_de_bases(bases[f[0]]) if con_iva else None) if costos else None
         labores.append(Labor(*f[:26], insumos[f[0]], temporales.get(f[0]), c, real, f[35], f[36], f[37]))
     return labores
 

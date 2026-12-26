@@ -6,6 +6,7 @@ import type { CategoriaProducto, Compra, ItemCompra, ListaCompras, Moneda, Revis
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, periodo, quienDe, sinPermiso, validarFecha } from "./comun";
 import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { CULTIVOS, TC_SIM, nuevoId, normalizarEscala, type CompraSim, type EstadoSim, type ProductoSim, type UsuarioSim } from "./estado";
+import { alicuotaDe, ivaDeCompra, juntarIva, muestraIva, sinIva } from "./iva";
 import { stockDe, veCostos } from "./productos";
 
 const TC = aBig(TC_SIM, 4)!;
@@ -22,7 +23,8 @@ interface Renglon {
   /** Producto que todavía no existe: se crea al guardar (del catálogo o nuevo). */
   alta: "catalogo" | "nuevo" | null;
   cantidad: string; // 3 decimales
-  precio: string | null; // 4 decimales
+  precio: string | null; // 4 decimales, sin IVA
+  conIva: string | null; // el dicho, si traía el IVA adentro
 }
 
 interface Revisada {
@@ -33,7 +35,7 @@ interface Revisada {
 }
 
 /** El renglón con su producto resuelto, o el error con el campo `items.N...` que corresponde. */
-function resolver(estado: EstadoSim, x: unknown, n: number): Renglon | Response {
+function resolver(estado: EstadoSim, x: unknown, n: number, preciosConIva: boolean): Renglon | Response {
   const campo = `items.${n}`;
   if (!esObjeto(x)) return invalido("El pedido no es válido.", campo);
   const hay = ["producto_id", "catalogo_id", "nuevo"].filter((k) => !vacio(x[k]));
@@ -92,7 +94,9 @@ function resolver(estado: EstadoSim, x: unknown, n: number): Renglon | Response 
   }
   // Como la base: las bolsas van enteras, para arriba (decisión del 17/12/2026).
   const entera = producto.unidad === "bolsa" ? aTexto(((aBig(cantidad, 3)! + 999n) / 1000n) * 1000n, 3) : cantidad;
-  return { producto, alta, cantidad: entera, precio };
+  const alicuota = preciosConIva && precio !== null ? alicuotaDe(producto) : null;
+  if (alicuota === null) return { producto, alta, cantidad: entera, precio, conIva: null };
+  return { producto, alta, cantidad: entera, precio: aTexto(sinIva(aBig(precio!, 4)!, alicuota), 4), conIva: precio };
 }
 
 function validar(estado: EstadoSim, cuerpo: unknown): Revisada | Response {
@@ -104,6 +108,8 @@ function validar(estado: EstadoSim, cuerpo: unknown): Revisada | Response {
   if (fecha > estado.hoy) return invalido("La fecha de la compra no puede ser futura.", "fecha");
   const moneda = cuerpo.moneda === undefined || cuerpo.moneda === null ? "USD" : cuerpo.moneda;
   if (moneda !== "USD" && moneda !== "ARS") return invalido("Elegí la moneda del precio.", "moneda");
+  const conIva = cuerpo.precios_con_iva ?? false;
+  if (typeof conIva !== "boolean") return invalido("Decí si los precios son con IVA o sin IVA.", "precios_con_iva");
   const proveedor = typeof cuerpo.proveedor === "string" && cuerpo.proveedor.trim() ? cuerpo.proveedor.trim() : null;
   if (cuerpo.items !== undefined && !Array.isArray(cuerpo.items)) return invalido("Los productos tienen que ir en una lista.", "items");
   const items = (cuerpo.items ?? []) as unknown[];
@@ -111,7 +117,7 @@ function validar(estado: EstadoSim, cuerpo: unknown): Revisada | Response {
   if (items.length > 50) return invalido("Una compra lleva hasta 50 productos.", "items");
   const renglones: Renglon[] = [];
   for (const [n, x] of items.entries()) {
-    const r = resolver(estado, x, n);
+    const r = resolver(estado, x, n, conIva);
     if (r instanceof Response) return r;
     renglones.push(r);
   }
@@ -130,7 +136,9 @@ function valuar(v: Revisada) {
     const dicho = r.precio === null ? null : aBig(r.precio, 4)!;
     const usd = dicho !== null ? aUsd(dicho, v.moneda) : referencia;
     if (usd !== null) total += mulDiv(cant, usd, pot10(3 + 2));
-    if (dicho !== null && v.moneda === "ARS") montoArs += mulDiv(cant, dicho, pot10(3 + 2));
+    // Como la base: lo que se valúa al de referencia también va en los pesos de la compra.
+    const pesos = dicho ?? (usd === null ? null : mulDiv(usd, TC, pot10(4)));
+    if (pesos !== null && v.moneda === "ARS") montoArs += mulDiv(cant, pesos, pot10(3 + 2));
     return { r, cant, dicho, usd, referencia };
   });
   return { lineas, total, montoArs };
@@ -156,7 +164,7 @@ function avisos(val: ReturnType<typeof valuar>, ve: boolean): { producto: string
   return out;
 }
 
-function aItem(estado: EstadoSim, l: ReturnType<typeof valuar>["lineas"][number], ve: boolean, stock: bigint, moneda: Moneda, revision: boolean): ItemCompra {
+function aItem(estado: EstadoSim, l: ReturnType<typeof valuar>["lineas"][number], ve: boolean, stock: bigint, moneda: Moneda, revision: boolean, iva: boolean): ItemCompra {
   const nuevoRef = l.dicho !== null ? aUsd(l.dicho, moneda) : l.referencia;
   const base: ItemCompra = { producto: { id: l.r.producto.id, nombre: l.r.producto.nombre, unidad: l.r.producto.unidad }, cantidad: l.r.cantidad, stock: aTexto(stock, 3) };
   void estado;
@@ -165,6 +173,7 @@ function aItem(estado: EstadoSim, l: ReturnType<typeof valuar>["lineas"][number]
   return {
     ...base,
     precio_unitario: l.dicho === null ? null : aTexto(l.dicho, 4),
+    ...(iva ? { precio_con_iva: l.r.conIva } : {}),
     precio_unitario_usd: l.usd === null ? null : aTexto(l.usd, 4),
     precio_de_referencia: l.dicho === null,
     precio_promedio_usd: nuevoRef === null ? null : aTexto(nuevoRef, 4),
@@ -174,18 +183,24 @@ function aItem(estado: EstadoSim, l: ReturnType<typeof valuar>["lineas"][number]
 
 export function aCompra(estado: EstadoSim, c: CompraSim, u: UsuarioSim): Compra {
   const ve = veCostos(estado, u);
+  const conIva = muestraIva(estado, u);
   const base: Compra = {
     id: c.id, fecha: c.fecha, proveedor: c.proveedor,
     items: c.items.map((i): ItemCompra => {
       const p = estado.productos.find((x) => x.id === i.producto_id)!;
       const item: ItemCompra = { producto: { id: p.id, nombre: p.nombre, unidad: p.unidad }, cantidad: i.cantidad, stock: aTexto(stockDe(estado, p), 3) };
-      return ve ? { ...item, precio_unitario: i.precio_unitario, precio_unitario_usd: i.precio_unitario_usd, precio_de_referencia: i.precio_de_referencia, precio_promedio_usd: p.precio } : item;
+      return ve ? { ...item, precio_unitario: i.precio_unitario, ...(conIva ? { precio_con_iva: i.precio_con_iva ?? null } : {}), precio_unitario_usd: i.precio_unitario_usd, precio_de_referencia: i.precio_de_referencia, precio_promedio_usd: p.precio } : item;
     }),
     origen: c.origen, creado_por: { id: c.creado_por, nombre: estado.usuarios[c.creado_por]?.nombre ?? "?" }, creado_en: c.creado_en,
     // El dueño anula cualquiera; el encargado, solo las suyas (app.reglas_carga).
     puede_anular: u.rol === "dueno" || c.creado_por === u.id,
   };
-  return ve ? { ...base, moneda: c.moneda, tipo_cambio: c.tipo_cambio, monto_ars: c.monto_ars, total_usd: c.total_usd } : base;
+  if (!ve) return base;
+  const items = c.items.map((i) => ({ ...i, producto: estado.productos.find((x) => x.id === i.producto_id)! }));
+  return {
+    ...base, moneda: c.moneda, tipo_cambio: c.tipo_cambio, monto_ars: c.monto_ars, total_usd: c.total_usd,
+    ...(conIva ? { iva: ivaDeCompra(items, c.moneda, c.total_usd, c.monto_ars) } : {}),
+  };
 }
 
 export function handlersCompras(obtener: () => EstadoSim) {
@@ -203,6 +218,7 @@ export function handlersCompras(obtener: () => EstadoSim) {
         .sort((a, b) => (a.fecha === b.fecha ? b.creado_en.localeCompare(a.creado_en) : b.fecha.localeCompare(a.fecha)));
       const cuerpo: ListaCompras = { ...p, compras: lista.map((c) => aCompra(e, c, u)) };
       if (veCostos(e, u)) cuerpo.total_usd = aTexto(lista.reduce((s, c) => s + aBig(c.total_usd, 2)!, 0n), 2);
+      if (muestraIva(e, u)) cuerpo.iva = juntarIva(cuerpo.compras.map((c) => c.iva), cuerpo.total_usd!);
       return HttpResponse.json(cuerpo);
     }),
 
@@ -219,7 +235,7 @@ export function handlersCompras(obtener: () => EstadoSim) {
         const antes = stocks.get(l.r.producto.id) ?? stockDe(e, l.r.producto);
         const despues = antes + l.cant;
         stocks.set(l.r.producto.id, despues);
-        return aItem(e, l, ve, despues, v.moneda, true);
+        return aItem(e, l, ve, despues, v.moneda, true, muestraIva(e, u));
       });
       const cuerpo: RevisionCompra = { fecha: v.fecha, proveedor: v.proveedor, items, avisos: avisos(val, ve) };
       if (ve) {
@@ -227,6 +243,11 @@ export function handlersCompras(obtener: () => EstadoSim) {
         cuerpo.tipo_cambio = v.moneda === "ARS" ? TC_SIM : null;
         cuerpo.monto_ars = v.moneda === "ARS" ? aTexto(val.montoArs, 2) : null;
         cuerpo.total_usd = aTexto(val.total, 2);
+        if (muestraIva(e, u)) {
+          cuerpo.iva = ivaDeCompra(val.lineas.map((l) => ({
+            producto: l.r.producto, cantidad: l.r.cantidad, precio_unitario: l.r.precio, precio_con_iva: l.r.conIva, precio_unitario_usd: l.usd === null ? null : aTexto(l.usd, 4),
+          })), v.moneda, cuerpo.total_usd, cuerpo.monto_ars);
+        }
       }
       return HttpResponse.json(cuerpo);
     }),
@@ -248,7 +269,7 @@ export function handlersCompras(obtener: () => EstadoSim) {
         id: nuevoId(), fecha: v.fecha, moneda: v.moneda, proveedor: v.proveedor,
         tipo_cambio: v.moneda === "ARS" ? TC_SIM : null, monto_ars: v.moneda === "ARS" ? aTexto(val.montoArs, 2) : null, total_usd: aTexto(val.total, 2),
         items: val.lineas.map((l) => ({
-          producto_id: l.r.producto.id, cantidad: l.r.cantidad, precio_unitario: l.dicho === null ? null : aTexto(l.dicho, 4),
+          producto_id: l.r.producto.id, cantidad: l.r.cantidad, precio_unitario: l.dicho === null ? null : aTexto(l.dicho, 4), precio_con_iva: l.r.conIva,
           precio_unitario_usd: l.usd === null ? null : aTexto(l.usd, 4), precio_de_referencia: l.dicho === null,
           referencia_anterior: l.r.producto.precio,
         })),

@@ -386,6 +386,11 @@ a.fila:active, .lista__enlace:active, .gasto__fila:active { background: var(--ve
 .menu__circulo { width: 2.625rem; height: 2.625rem; flex: none; border-radius: var(--radio-boton); background: var(--verde-claro); color: var(--verde); display: flex; align-items: center; justify-content: center; }
 .menu__opcion:active { background: var(--verde-claro); }
 @media (hover: hover) { .menu__opcion:hover .menu__titulo { color: var(--verde); text-decoration: underline; text-underline-offset: 0.2em; } }
+/* Prende o apaga algo ahí mismo: el estado lo dice el botón que lo contiene (role="switch") */
+.interruptor { flex: none; width: 3.125rem; height: 1.875rem; padding: 0.1875rem; border-radius: 1rem; background: var(--borde-control); transition: background 160ms; }
+.interruptor::before { content: ""; display: block; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--blanco); transition: transform 160ms; }
+[aria-checked="true"] > .interruptor { background: var(--verde); }
+[aria-checked="true"] > .interruptor::before { transform: translateX(1.25rem); }
 /* Con botones en vez de opciones (la pregunta de salida) */
 div.menu { display: grid; gap: 0.625rem; }
 
@@ -416,6 +421,14 @@ div.menu { display: grid; gap: 0.625rem; }
 .datos > :is(dt, dd).datos__junto { border-top: 0; padding-top: 0; }
 .datos__nota { display: block; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 400; }
 .datos dd.total { white-space: nowrap; }
+/* El IVA (26/12/2026): al final de una compra, y aparte en el gasto de un lote */
+.iva-final { margin-top: 0.5rem; border-top: 1px solid var(--borde); }
+.iva-aparte { margin: 0.75rem 0; padding: 0.25rem 0.875rem; border-radius: var(--radio-boton); background: var(--verde-claro); }
+.iva-aparte dd { white-space: nowrap; }
+.iva-aparte dd.datos__junto { font-weight: 400; }
+.iva-aparte > .suave { margin: 0 0 0.625rem; }
+.datos dt.iva__rotulo { color: var(--texto); font-weight: 700; }
+.iva__total { color: var(--texto); white-space: nowrap; }
 /* Un importe no se corta: si no entra, baja entero al renglón de abajo */
 .importes { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; column-gap: 0.625rem; }
 .importes > * { white-space: nowrap; }

@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useCombustible } from "../api/combustible";
 import { useOrdenes } from "../api/ordenes";
 import { useSilobolsas } from "../api/silobolsas";
 import type { Yo } from "../api/tipos";
-import { puedeVerCostos, puedeVerTodo, useSesion, useYo } from "../sesion";
-import { Encabezado } from "../ui/comunes";
+import { puedeVerCostos, puedeVerTodo, useMostrarIva, useSesion, useYo } from "../sesion";
+import { Aviso, Encabezado } from "../ui/comunes";
 import { Icono, type NombreIcono } from "../ui/iconos";
 import { primeraMayuscula } from "../ui/ordenes";
 import { useOrigen } from "../ui/volver";
@@ -52,7 +53,10 @@ export function Mas() {
         {/* Los costos y los márgenes, solo para quien los tiene habilitados (RB-18). */}
         <Grupo titulo="Análisis" opciones={ANALISIS.filter((o) => !o.para || (!!yo.data && o.para(yo.data)))} />
         <Grupo titulo="Trabajo y existencias" opciones={existencias} />
-        <Grupo titulo="Configuración" opciones={CONFIGURACION} />
+        <Grupo titulo="Configuración" opciones={CONFIGURACION}>
+          {/* Un backend anterior no manda muestra_iva: sin él no hay nada que prender. */}
+          {yo.data?.rol === "dueno" && yo.data.muestra_iva !== undefined && <InterruptorIva prendido={yo.data.muestra_iva} />}
+        </Grupo>
         <section className="hoja" aria-label="Mi cuenta">
           <h2 className="hoja__titulo">Mi cuenta</h2>
           <div className="lista__principal">{yo.data?.usuario.nombre}</div>
@@ -64,7 +68,26 @@ export function Mas() {
   );
 }
 
-function Grupo({ titulo, opciones }: { titulo: string; opciones: Opcion[] }) {
+/** Un interruptor cambia en el momento, sin otra pantalla. Mientras se guarda se ve lo elegido; si falla, vuelve y lo dice. */
+function InterruptorIva({ prendido }: { prendido: boolean }) {
+  const mostrar = useMostrarIva();
+  const visto = mostrar.isPending ? mostrar.variables : prendido;
+  return (
+    <li>
+      <button type="button" role="switch" aria-checked={visto} className="menu__opcion" disabled={mostrar.isPending} onClick={() => mostrar.mutate(!prendido)}>
+        <span className="menu__circulo"><Icono nombre="dolar" tamano={22} /></span>
+        <span className="menu__textos">
+          <span className="menu__titulo">Mostrar IVA</span>
+          <span className="menu__detalle">El de insumos y gasoil, en el panel y en WhatsApp</span>
+        </span>
+        <span className="interruptor" aria-hidden="true" />
+      </button>
+      {mostrar.isError && <Aviso tipo="error">{mostrar.error.message}</Aviso>}
+    </li>
+  );
+}
+
+function Grupo({ titulo, opciones, children }: { titulo: string; opciones: Opcion[]; children?: ReactNode }) {
   const origen = useOrigen();
   return (
     <section className="hoja" aria-label={titulo}>
@@ -83,6 +106,7 @@ function Grupo({ titulo, opciones }: { titulo: string; opciones: Opcion[] }) {
             </Link>
           </li>
         ))}
+        {children}
       </ul>
     </section>
   );

@@ -121,6 +121,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             "rol": s.rol,
             "visibilidad": s.visibilidad,
             "es_administrador": s.es_administrador,
+            "muestra_iva": s.muestra_iva,
             "telefono_por_verificar": s.telefono_por_verificar,
             "establecimientos": [{"id": str(i), "nombre": n, "rol": r} for i, n, r in s.establecimientos],
         }

@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 
 from micampo.bot.textos import interpretar_respuesta, normalizar
 from micampo.operaciones.comun import numero_legible as fmt_numero
+from micampo.operaciones.iva import Iva
 
 _NUMERO = re.compile(r"\d[\d.,]*")
 _MILES = re.compile(r"\d{1,3}(?:\.\d{3})+")
@@ -131,3 +132,21 @@ def variedad_unida(texto: str) -> str:
 def fmt_plata(importe, moneda: str) -> str:
     """"$ 2.050" en pesos, "US$ 6,25" en dólares."""
     return f"{'US$' if moneda == 'USD' else '$'} {fmt_numero(importe)}"
+
+
+def lineas_iva(iva: Iva, costo_usd: Decimal, costo_ars: Decimal | None = None) -> list[str]:
+    """El costo sin IVA, una línea por alícuota y el total, una sola vez al final (pedido del 26/12/2026). En pesos, si la
+    carga es en pesos, con los totales también en dólares."""
+    moneda = "USD" if costo_ars is None else "ARS"
+    def total(usd: Decimal, ars: Decimal | None) -> str:
+        return fmt_plata(usd, "USD") if ars is None else f"{fmt_plata(ars, 'ARS')} ({fmt_plata(usd, 'USD')})"
+    return [f"Costo: {total(costo_usd, costo_ars)}",
+            *(f"+IVA {fmt_numero(x.alicuota)}%: {fmt_plata(x.iva_usd if costo_ars is None else x.iva_ars, moneda)}"
+              for x in iva.lineas),
+            "Costo total con IVA: " + total(costo_usd + iva.sumar("iva_usd"),
+                                            None if costo_ars is None else costo_ars + iva.sumar("iva_ars"))]
+
+
+def iva_dicho(valor) -> str | None:
+    """Lo que dijo del precio: "incluido" (con IVA), "aparte" (más IVA) o None si no nombró el IVA."""
+    return valor if valor in ("incluido", "aparte") else None

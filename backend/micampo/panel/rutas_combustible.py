@@ -11,7 +11,8 @@ from micampo.fechas import ZONA
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import combustible as op
 from micampo.operaciones.comun import sin_importes, ve_costos
-from micampo.panel.datos import fecha as _fecha, fecha_requerida, numero_texto, objeto, uuid_de
+from micampo.operaciones.iva import Iva, iva_de_gasoil, juntar, muestra_iva
+from micampo.panel.datos import fecha as _fecha, fecha_requerida, iva_json, numero_texto, objeto, uuid_de
 
 DIAS_POR_DEFECTO = 30
 
@@ -32,6 +33,8 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
                  "traido": str(sum((c.litros for c in lista if c.tipo != "compra"), start=Decimal("0.00"))),
                  "total_usd": str(sum((c.total_usd for c in lista if c.total_usd is not None), start=Decimal("0.00"))),
                  "cargas": [_carga(c) for c in lista]}
+            if muestra_iva(conn):
+                r["iva"] = _iva(juntar(c.iva for c in lista))
             return r if ve_costos(conn) else sin_importes(r)
 
     @rutas.post("/combustible/revisar")
@@ -40,6 +43,11 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             d = _datos(cuerpo, hoy())
             r = {"tipo": d.tipo, "fecha": d.fecha.isoformat(), "litros": str(d.litros), "moneda": d.moneda,
                  "precio_litro": _texto(d.precio_litro), "importe_total": _texto(d.total), "proveedor": d.proveedor}
+            total = d.importe()
+            if total is not None and muestra_iva(conn):
+                en_pesos = d.moneda == "ARS"
+                r["precio_con_iva"] = d.con_iva
+                r["iva"] = _iva(iva_de_gasoil(total, None if en_pesos else total, d.con_iva, en_pesos))
             return r if ve_costos(conn) else sin_importes(r)
         return await con_cuerpo(request, operacion)
 
@@ -75,7 +83,8 @@ def _datos(cuerpo, hoy: date) -> op.DatosCombustible:
         hoy=hoy, tipo=d.get("tipo"), proveedor=d.get("proveedor"), fecha=fecha_requerida(d),
         litros=numero_texto(d.get("litros"), "litros", "los litros"),
         precio_litro=numero_texto(d.get("precio_litro"), "precio_litro", "el precio por litro"),
-        total=numero_texto(d.get("importe_total"), "importe_total", "el total"), moneda=d.get("moneda"))
+        total=numero_texto(d.get("importe_total"), "importe_total", "el total"), moneda=d.get("moneda"),
+        con_iva=d.get("precio_con_iva"))
 
 
 def _saldo(s: op.SaldoCombustible) -> dict:
@@ -84,8 +93,13 @@ def _saldo(s: op.SaldoCombustible) -> dict:
             "nivel": s.nivel}
 
 
+def _iva(iva: Iva) -> dict:
+    """El costo es la parte sin IVA de lo que se dijo."""
+    return iva_json(iva, usd=iva.sumar("base_usd"), ars=iva.sumar("base_ars"))
+
+
 def _carga(c: op.CombustibleCargado) -> dict:
-    return {
+    r = {
         "id": str(c.id),
         "tipo": c.tipo,
         "fecha": c.fecha.isoformat(),
@@ -103,3 +117,6 @@ def _carga(c: op.CombustibleCargado) -> dict:
         "creado_en": c.creado_en.astimezone(ZONA).isoformat(timespec="seconds"),
         "puede_anular": c.puede_anular,
     }
+    if c.iva is not None:
+        r["precio_con_iva"], r["iva"] = c.precio_con_iva, _iva(c.iva)
+    return r

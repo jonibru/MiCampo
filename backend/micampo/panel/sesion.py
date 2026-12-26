@@ -12,6 +12,7 @@ from uuid import UUID
 from psycopg_pool import ConnectionPool
 
 from micampo.db import transaccion
+from micampo.operaciones.iva import muestra_iva
 
 
 class ErrorApi(Exception):
@@ -39,6 +40,7 @@ class Sesion:
     rol: str
     visibilidad: str
     es_administrador: bool
+    muestra_iva: bool                              # prendido y ve costos (RB-18)
     establecimientos: tuple[tuple[UUID, str, str], ...] = ()   # (id, nombre, rol) de sus membresías activas
     telefono_por_verificar: str | None = None      # el de WhatsApp, si todavía no lo activó (RF-23)
 
@@ -64,7 +66,7 @@ def abrir_sesion(pool: ConnectionPool, auth_user_id: UUID | None):
         est, est_nombre, rol = next((m for m in membresias if m[0] == ultimo), membresias[0])
         conn.execute("select app.fijar_contexto(%s, %s, 'panel')", (usuario, est))
         visibilidad, admin = conn.execute("select app.visibilidad(), app.soy_administrador()").fetchone()
-        yield conn, Sesion(usuario, nombre, est, est_nombre, rol, visibilidad, admin, tuple(membresias),
+        yield conn, Sesion(usuario, nombre, est, est_nombre, rol, visibilidad, admin, muestra_iva(conn), tuple(membresias),
                            sin_verificar)
 
 

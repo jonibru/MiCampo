@@ -127,7 +127,7 @@ def test_extraer_devuelve_los_omitidos_como_none(monkeypatch):
 
 def test_el_esquema_de_compras_deja_margen():
     uniones, opcionales = contar(prompts.EXTRACTORES["compra"][1])
-    assert (uniones, opcionales) == (3, 7)
+    assert (uniones, opcionales) == (4, 7)               # 26/12/2026: el IVA sumó una unión
     item = prompts.EXTRACTORES["compra"][1]["properties"]["items"]["items"]
     assert item["required"] == ["producto"]
 
