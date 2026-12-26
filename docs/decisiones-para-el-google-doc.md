@@ -75,3 +75,22 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 | 26 Dic 2026 | La cuenta de margen de un lote cerrado se conserva, con el precio del día del cierre (RN-29) | Al cerrar el lote se perdía |
 | 26 Dic 2026 | La lluvia se cuenta desde la primera siembra (RF-35) | Dos pantallas daban números distintos |
 | 26 Dic 2026 | El detalle de una labor muestra el precio de cada producto y del servicio con que se costeó (RN-10, RB-18) | No se podía revisar de dónde salía el costo |
+
+---
+
+## 26/12/2026: la orden de trabajo sale de la aplicación
+
+**Antes:** si alguien cargaba una aplicación y después pedía la orden, el bot no se acordaba de los datos. "Vamos a fumigar" se tomaba a veces como hecho y a veces como orden.
+
+#### RF-46, se agrega
+
+> También se arma la orden de una aplicación ya cargada o que se está confirmando, sin repetir los datos. Si la aplicación quedó cargada, la orden figura como hecha con esa labor y no mueve stock ni costos otra vez (26/12/2026).
+
+#### RB-08, se agrega
+
+> Si no queda claro si una aplicación ya se hizo ("vamos a fumigar", "cargar una aplicación"), el bot pregunta si arma la orden de trabajo, la carga como hecha o las dos cosas. Lo dicho en pasado se carga como hecho, sin preguntar (26/12/2026).
+
+#### Registro de decisiones, fila nueva
+
+| 26 Dic 2026 | El bot pregunta si es una orden o ya se aplicó cuando no está claro, y arma la orden con los datos de la aplicación (RF-46, RB-08) | Había que repetir todos los datos y el bot se confundía |
+|---|---|---|

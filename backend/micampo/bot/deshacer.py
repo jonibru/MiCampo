@@ -49,6 +49,14 @@ def ultima_carga(conn: psycopg.Connection, usuario: UUID, tablas: dict[str, str]
         "order by e.creado_en desc limit 1", (usuario,)).fetchone()
     if fila is None or fila[0] not in tablas:
         return None
+    if fila[0] == "orden":                       # la de una labor ya cargada: primero se deshace la labor (26/12/2026)
+        fila = conn.execute(
+            "select e.detalle ->> 'tipo', (e.detalle ->> 'registro_id')::uuid, m.id, "
+            "       m.borrador -> 'cargas' -> ((e.detalle ->> 'carga')::integer) -> 'datos' "
+            "from labor l join evento_bot e on e.paso = 'ejecutado' and e.detalle ->> 'registro_id' = l.id::text "
+            "join mensaje_bot m on m.id = e.mensaje_id "
+            "where l.orden_id = %s and l.anulada_en is null and m.usuario_id = %s "
+            "order by e.creado_en desc limit 1", (fila[1], usuario)).fetchone() or fila
     tipo, registro, mensaje, datos = fila
     anulada = conn.execute(f"select anulada_en is not null from {tablas[tipo]} where id = %s",  # noqa: S608
                            (registro,)).fetchone()

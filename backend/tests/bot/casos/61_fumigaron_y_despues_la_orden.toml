@@ -1,0 +1,24 @@
+nombre = "Una aplicación ya hecha se carga sin preguntar, y después se acuerda de los datos para la orden"
+origen = "Pedido de Jonathan del 26/12/2026"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Se fumigó Las 80 con el mosquito, con 2 litros de cipermetrina por hectárea"
+contiene = ["Labor: Pulverización con mosquito en Las 80", "2 l/ha"]
+no_contiene = ["ya se aplicó?"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[[turnos]]
+persona = "Buenísimo, ahora necesitaría que me redactes la orden de trabajo de eso, tanque de 3000 y 100 litros de caldo"
+contiene = ["Orden de pulverización", "Belgrano, Las 80: 80 ha", "Cipermetrina: 60 l", "figura como hecha"]
+
+[resultado]
+cargadas = { labor = 1 }
