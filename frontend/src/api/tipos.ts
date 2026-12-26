@@ -366,11 +366,14 @@ export interface OrdenHecha extends Orden {
 
 export type TipoCampo = "propio" | "alquilado_kg" | "alquilado_pct";
 
-/** Lo que puso la persona. Rindes en kg por ha, lo demás en US$ por ha; `alquiler` en kilos por ha o %, según el campo. */
+/** La cuenta hecha a mano. Rindes en kg por ha, lo demás en US$ por ha; `alquiler` en kilos por ha o %, según el campo. */
 export interface ProyeccionGuardada {
   malo: string;
   normal: string;
   bueno: string;
+  /** US$ por tonelada, solo para esta cuenta. */
+  precio: string;
+  flete: string;
   /** Uno de los dos: lo que falta, que se suma a lo ya gastado, o todo a mano. */
   falta_gastar: string | null;
   gastos_a_mano: string | null;
@@ -379,10 +382,37 @@ export interface ProyeccionGuardada {
   alquiler: string | null;
 }
 
+export interface ResultadoMargen {
+  /** Malo, normal y bueno, en ese orden. */
+  escenarios: { nombre: "malo" | "normal" | "bueno"; rinde: string; por_ha: string; lote: string }[];
+  /** null si no hay rinde que alcance. */
+  para_no_perder: string | null;
+}
+
+export type DatoQueFalta = "precio" | "flete" | "rindes" | "gasto_total" | "cosecha" | "alquiler" | "precio_alquiler";
+
+/** Lo que se sabe del lote sin escribir nada: las referencias del cultivo y el alquiler del campo. null: sin cargar. */
+export interface DatosDelLote {
+  /** Sin alguno de estos no hay margen. */
+  faltan: DatoQueFalta[];
+  /** Cuándo se cargó el precio de venta. */
+  precio_desde: string | null;
+  malo: string | null;
+  normal: string | null;
+  bueno: string | null;
+  gasto_total: string | null;
+  /** El gasto total menos lo ya gastado; 0 en un lote cerrado. */
+  falta_gastar: string | null;
+  cosecha: string | null;
+  /** `usd_ha`: lo que valen los kilos cuando se pagan en otro grano. */
+  alquiler: { modo: TipoCampo; alquiler: string | null; cultivo: { id: string; nombre: string } | null; usd_ha: string | null } | null;
+  resultado: ResultadoMargen | null;
+}
+
 export interface Calculadora {
-  lote: { id: string; nombre: string; campo: string };
-  /** "Soja 2026/27". */
-  ciclo: { id: string; nombre: string };
+  lote: { id: string; nombre: string; campo: string; campo_id: string };
+  /** "Soja 2026/27"; `campana` es el año en que empieza. */
+  ciclo: { id: string; nombre: string; campana: number };
   /** El día que se cerró el ciclo; null si sigue en curso. Cerrado, el precio es el que regía ese día. */
   cerrado?: string | null;
   cultivo: { id: string; nombre: string };
@@ -391,31 +421,77 @@ export interface Calculadora {
   gastado_ha: string;
   /** Labores con el costo incompleto: el gasto puede ser mayor. */
   incompletas: number;
-  /** US$ por tonelada. Son del grano: valen para todos sus lotes. */
+  /** US$ por tonelada, de los valores de referencia: son del grano. */
   precio: string | null;
   flete: string | null;
+  datos: DatosDelLote;
   guardada: ProyeccionGuardada | null;
   /** Lo que se cargó por ha desde que se guardó: puede estar contado también en lo que faltaba gastar. */
   cargado_despues: string | null;
-  resultado: {
-    /** Malo, normal y bueno, en ese orden. */
-    escenarios: { nombre: "malo" | "normal" | "bueno"; rinde: string; por_ha: string; lote: string }[];
-    para_no_perder: string | null;
-  } | null;
+  /** El de la hecha a mano. */
+  resultado: ResultadoMargen | null;
 }
 
 export interface ListaCalculadoras {
   /** Los que tienen cultivo, juntos por grano. */
   lotes: Calculadora[];
   sin_cultivo: { id: string; nombre: string; campo: string }[];
-  /** Las guardadas de los ciclos ya cerrados, primero el último que se cerró. Una respuesta vieja no las trae. */
+  /** Las de los ciclos ya cerrados que tienen cuenta, primero el último que se cerró. Una respuesta vieja no las trae. */
   cerrados?: Calculadora[];
 }
 
 export interface DatosCalculadora extends ProyeccionGuardada {
   ciclo_id: string;
-  precio: string;
-  flete: string;
+}
+
+/** Lo que se espera de un cultivo, por ha: rindes en kg, lo demás en US$. Lo que el dueño no puso es lo predeterminado. */
+export interface ReferenciaCultivo {
+  cultivo: { id: string; nombre: string };
+  /** Los tres o ninguno. */
+  malo: string | null;
+  normal: string | null;
+  bueno: string | null;
+  cosecha: string | null;
+  /** De venta, por tonelada, y desde cuándo. */
+  precio: string | null;
+  precio_desde: string | null;
+  /** Flete y comisión, por tonelada. */
+  flete: string | null;
+  /** De toda la campaña, sin la cosecha ni el alquiler. */
+  gasto_total: string | null;
+  /** null si el dueño todavía no puso los suyos. */
+  vigente_desde: string | null;
+}
+
+export interface Referencias {
+  cultivos: ReferenciaCultivo[];
+}
+
+export type DatosReferencia = Record<"malo" | "normal" | "bueno" | "cosecha" | "precio" | "flete" | "gasto_total", string | null>;
+
+/** Cómo se trabaja un campo en una campaña. El que no está, está sin definir. */
+export interface AlquilerCampo {
+  campo_id: string;
+  /** El año en que empieza: 2026 es la 2026/27. */
+  campana: number;
+  modo: TipoCampo;
+  /** Kilos por ha o %, según el modo. */
+  alquiler: string | null;
+  /** El grano en que se pagan los kilos. */
+  cultivo: { id: string; nombre: string } | null;
+}
+
+export interface Alquileres {
+  /** La campaña de hoy. */
+  campana: number;
+  alquileres: AlquilerCampo[];
+}
+
+export interface DatosAlquiler {
+  campana: number;
+  modo: TipoCampo;
+  alquiler: string | null;
+  cultivo_id: string | null;
 }
 
 /** Las cargas de un lote (GET /api/lotes/{id}/historial): cada una trae el cuerpo de su listado. */

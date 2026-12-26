@@ -72,17 +72,19 @@ def habilitar(admin, e, visibilidad):
 
 def test_antes_de_guardar_trae_lo_que_ya_se_sabe(cliente, est):
     assert ok(cliente.get(ruta(est), headers=est["h_dueno"])) == {
-        "lote": {"id": str(est["lote"]), "nombre": "Las 80", "campo": "Campo"},
-        "ciclo": {"id": est["ciclo"], "nombre": "Soja 2026/27"}, "cerrado": None, "cultivo": {"id": str(est["soja"]), "nombre": "Soja"},
-        "ha": "80", "gastado_ha": "84.65", "incompletas": 0, "precio": None, "flete": None, "guardada": None,
-        "cargado_despues": None, "resultado": None}
+        "lote": {"id": str(est["lote"]), "nombre": "Las 80", "campo": "Campo", "campo_id": str(est["campo"])},
+        "ciclo": {"id": est["ciclo"], "nombre": "Soja 2026/27", "campana": 2026}, "cerrado": None, "cultivo": {"id": str(est["soja"]), "nombre": "Soja"},
+        "ha": "80", "gastado_ha": "84.65", "incompletas": 0, "precio": None, "flete": "56",
+        "datos": {"faltan": ["precio", "gasto_total", "alquiler"], "precio_desde": None, "malo": "1500", "normal": "2200",
+                  "bueno": "3000", "gasto_total": None, "falta_gastar": None, "cosecha": "60", "alquiler": None, "resultado": None},
+        "guardada": None, "cargado_despues": None, "resultado": None}
 
 
 def test_se_guarda_y_queda(cliente, est):
     guardado = ok(cliente.put(ruta(est), json=cuerpo(est), headers=est["h_dueno"]))
-    assert (guardado["precio"], guardado["flete"]) == ("300", "55")
-    assert guardado["guardada"] == {"malo": "1500", "normal": "2200", "bueno": "2800", "falta_gastar": "120",
-                                    "gastos_a_mano": None, "cosecha": "45", "campo": "alquilado_kg", "alquiler": "400"}
+    assert (guardado["precio"], guardado["flete"]) == (None, "56")         # los del grano no cambian
+    assert guardado["guardada"] == {"malo": "1500", "normal": "2200", "bueno": "2800", "precio": "300", "flete": "55",
+                                    "falta_gastar": "120", "gastos_a_mano": None, "cosecha": "45", "campo": "alquilado_kg", "alquiler": "400"}
     assert guardado["resultado"] == {"para_no_perder": "1419", "escenarios": [
         {"nombre": "malo", "rinde": "1500", "por_ha": "19.85", "lote": "1588"},
         {"nombre": "normal", "rinde": "2200", "por_ha": "191.35", "lote": "15308"},
@@ -98,7 +100,8 @@ def test_al_cerrar_el_lote_la_cuenta_sigue_en_la_lista(cliente, pool, est):
         lab.cerrar_lote(conn, est["lote"], HOY, HOY)
     lista = ok(cliente.get("/api/proyecciones", headers=est["h_dueno"]))
     assert lista["lotes"] == []
-    assert lista["cerrados"] == [{**guardado, "cerrado": HOY.isoformat()}]
+    assert lista["cerrados"] == [{**guardado, "cerrado": HOY.isoformat(), "datos": {
+        **guardado["datos"], "faltan": ["precio", "alquiler"], "falta_gastar": "0"}}]
 
 
 def test_un_lote_sin_cultivo_no_tiene_calculadora(cliente, est):
@@ -158,7 +161,7 @@ def test_la_orden_dice_con_que_se_paga(cliente, est, orden):
     def ver():
         return ok(cliente.get(f"/api/ordenes/{orden}", headers=est["h_dueno"]))["para_pagar"]
     assert ver() == {"costo_ha": "15", "kg_ha": None, "grano": "Soja", "falta": ["el precio de venta de soja"]}
-    ok(cliente.put(ruta(est), json=cuerpo(est), headers=est["h_dueno"]))
+    ok(cliente.put(f"/api/referencias/{est['soja']}", json={"precio": "300", "flete": "55"}, headers=est["h_dueno"]))
     assert ver() == {"costo_ha": "15", "kg_ha": "62", "grano": "Soja", "falta": []}
 
 
@@ -168,3 +171,21 @@ def test_la_orden_no_se_lo_dice_a_quien_no_ve_margenes(cliente, admin, est, orde
     una = ok(cliente.get(f"/api/ordenes/{orden}", headers=est["h_encargado"]))
     assert (una["para_pagar"] is not None) == ve
     assert "para_pagar" not in ok(cliente.get("/api/ordenes", headers=est["h_encargado"]))["ordenes"][0]
+
+
+# Con los datos del lote -----------------------------------------------------------------------------------------------
+
+def test_con_las_referencias_y_el_campo_no_hay_que_escribir_nada(cliente, est):
+    hoy = ok(cliente.put(f"/api/referencias/{est['soja']}", headers=est["h_dueno"], json={
+        "malo": "1500", "normal": "2200", "bueno": "2800", "precio": "300", "flete": "55", "cosecha": "45", "gasto_total": "204.65"}))
+    desde = next(c for c in hoy["cultivos"] if c["cultivo"]["nombre"] == "Soja")["precio_desde"]
+    ok(cliente.put(f"/api/campos/{est['campo']}/alquiler", headers=est["h_dueno"],
+                   json={"campana": 2026, "modo": "alquilado_kg", "alquiler": "400", "cultivo_id": str(est["soja"])}))
+    c = ok(cliente.get(ruta(est), headers=est["h_dueno"]))
+    resultado = c["datos"].pop("resultado")
+    assert desde and c["datos"] == {
+        "faltan": [], "precio_desde": desde, "malo": "1500", "normal": "2200", "bueno": "2800", "gasto_total": "204.65",
+        "falta_gastar": "120", "cosecha": "45",
+        "alquiler": {"modo": "alquilado_kg", "alquiler": "400", "cultivo": {"id": str(est["soja"]), "nombre": "Soja"}, "usd_ha": None}}
+    assert [e["por_ha"] for e in resultado["escenarios"]] == ["19.85", "191.35", "338.35"]
+    assert (c["guardada"], c["resultado"]) == (None, None)

@@ -1,16 +1,18 @@
 import { falloSinDatos } from "../api/consultas";
 import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ErrorApi } from "../api/cliente";
 import type { CambioEquipo, CambioValor, EquipoOrden, ValorReferencia } from "../api/tipos";
 import { useGastoEstablecimiento } from "../api/gastos";
 import { useGuardarValores, useValores } from "../api/valores";
-import { puedeVerCostos, useYo } from "../sesion";
+import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, leerNumero, normalizarNumero } from "../util/numeros";
 import { CampoNumero, EJEMPLO } from "../ui/ordenes";
 import { useVolver } from "../ui/volver";
+import { ReferenciasCultivo } from "./valores/ReferenciasCultivo";
 
 // Valores de referencia (RF-37, RN-29): lo que se usa solo al costear; los servicios van en US$ por ha, la carpida manual
 // incluida (sin pago por día de temporales, decisión del 17/12/2026). Los ve cualquiera; los cambia el dueño, y un
@@ -40,8 +42,33 @@ function paraEditar(valor: string): string {
   return canonico(valor)?.replace(".", ",") ?? valor;
 }
 
+/**
+ * Dos solapas para quien ve márgenes (26/12/2026): lo de cada labor y lo de cada cultivo. La de labores no se desmonta al pasar
+ * a la otra, para no perder lo escrito.
+ */
 export function Valores() {
   const volver = useVolver({ a: "/mas", texto: "Más" });
+  const yo = useYo();
+  const verCultivos = !!yo.data && puedeVerTodo(yo.data);
+  const [parametros] = useSearchParams();
+  const [elegida, setElegida] = useState(parametros.get("ver") === "cultivos");
+  const cultivos = verCultivos && elegida;
+  return (
+    <>
+      <Encabezado titulo="Valores de referencia" volver={volver} />
+      {verCultivos && (
+        <div className="solapas" role="group" aria-label="Qué valores ver">
+          <button type="button" className={`boton${cultivos ? "" : " boton--elegido"}`} aria-pressed={!cultivos} onClick={() => setElegida(false)}>Por labor</button>
+          <button type="button" className={`boton${cultivos ? " boton--elegido" : ""}`} aria-pressed={cultivos} onClick={() => setElegida(true)}>Por cultivo</button>
+        </div>
+      )}
+      <PorLabor oculto={cultivos} />
+      {cultivos && <ReferenciasCultivo esDueno={yo.data?.rol === "dueno"} />}
+    </>
+  );
+}
+
+function PorLabor({ oculto }: { oculto: boolean }) {
   const yo = useYo();
   const esDueno = yo.data?.rol === "dueno";
   const consulta = useValores();
@@ -56,9 +83,9 @@ export function Valores() {
   // Cambios escritos sin guardar: no se pierden sin preguntar al salir (critique del 14/12/2026, F1).
   useMarcarCarga("valores", Object.keys(escritos).length > 0);
 
-  if (consulta.isPending) return <Cargando />;
+  if (consulta.isPending) return oculto ? null : <Cargando />;
   if (falloSinDatos(consulta)) {
-    return (
+    return oculto ? null : (
       <Aviso tipo="error">
         {consulta.error.message}{" "}
         <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
@@ -171,64 +198,61 @@ export function Valores() {
   };
 
   return (
-    <>
-      <Encabezado titulo="Valores de referencia" volver={volver} />
-      <form onSubmit={enviar} noValidate aria-label="Valores de referencia">
-        <section className="hoja valores" aria-label="Servicios">
-            <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
-            {faltan.length > 0 && (
-              <div role="group" className="valores__grupo" aria-labelledby="valores-faltan">
-                <h2 className="historial__fecha" id="valores-faltan">Sin cargar ({faltan.length})</h2>
-                {faltan.map(campo)}
+    <form hidden={oculto} onSubmit={enviar} noValidate aria-label="Valores de referencia">
+      <section className="hoja valores" aria-label="Servicios">
+          <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
+          {faltan.length > 0 && (
+            <div role="group" className="valores__grupo" aria-labelledby="valores-faltan">
+              <h2 className="historial__fecha" id="valores-faltan">Sin cargar ({faltan.length})</h2>
+              {faltan.map(campo)}
+            </div>
+          )}
+          {cargados.length > 0 && (
+            <div role="group" className="valores__grupo" aria-labelledby="valores-cargados">
+              {faltan.length > 0 && <h2 className="historial__fecha" id="valores-cargados">Ya cargados</h2>}
+              {cargados.map(campo)}
+            </div>
+          )}
+      </section>
+      {equipos.length > 0 && (
+        <section className="hoja" aria-label="Tanque y caldo">
+          <h2 className="hoja__titulo">Tanque y caldo</h2>
+          <p className="suave" style={{ marginTop: 0 }}>Se proponen en cada orden para el plaguero, y ahí se pueden cambiar.</p>
+          {equipos.map((e) => (
+            <fieldset key={e.equipo} className="campo">
+              <legend style={{ fontWeight: 700 }}>{e.nombre}</legend>
+              <div className="par">
+                {MEDIDAS.map(({ medida, etiqueta, unidad }) => {
+                  const clave = claveEquipo(e.equipo, medida);
+                  const id = `valor-${e.equipo}-${medida}`;
+                  const actual = e[medida];
+                  return esDueno ? (
+                    <CampoNumero key={medida} id={id} etiqueta={etiqueta} aclaracion={`del ${e.nombre.toLowerCase()}`} unidad={unidad} ejemplo={EJEMPLO[e.equipo][medida]} ultimo
+                      valor={escritos[clave] ?? (actual === null ? "" : paraEditar(actual))} poner={(t) => escribir(clave, t)} error={errores[clave] || undefined} />
+                  ) : (
+                    <div key={medida} className="campo" style={{ marginBottom: 0 }}>
+                      <span className="suave">{etiqueta}{actual !== null && `, ${unidad}`}</span>
+                      <div className="campo__numero">{actual === null ? "Sin cargar" : formatearSinCeros(actual)}</div>
+                    </div>
+                  );
+                })}
               </div>
-            )}
-            {cargados.length > 0 && (
-              <div role="group" className="valores__grupo" aria-labelledby="valores-cargados">
-                {faltan.length > 0 && <h2 className="historial__fecha" id="valores-cargados">Ya cargados</h2>}
-                {cargados.map(campo)}
-              </div>
-            )}
+            </fieldset>
+          ))}
         </section>
-        {equipos.length > 0 && (
-          <section className="hoja" aria-label="Tanque y caldo">
-            <h2 className="hoja__titulo">Tanque y caldo</h2>
-            <p className="suave" style={{ marginTop: 0 }}>Se proponen en cada orden para el plaguero, y ahí se pueden cambiar.</p>
-            {equipos.map((e) => (
-              <fieldset key={e.equipo} className="campo">
-                <legend style={{ fontWeight: 700 }}>{e.nombre}</legend>
-                <div className="par">
-                  {MEDIDAS.map(({ medida, etiqueta, unidad }) => {
-                    const clave = claveEquipo(e.equipo, medida);
-                    const id = `valor-${e.equipo}-${medida}`;
-                    const actual = e[medida];
-                    return esDueno ? (
-                      <CampoNumero key={medida} id={id} etiqueta={etiqueta} aclaracion={`del ${e.nombre.toLowerCase()}`} unidad={unidad} ejemplo={EJEMPLO[e.equipo][medida]} ultimo
-                        valor={escritos[clave] ?? (actual === null ? "" : paraEditar(actual))} poner={(t) => escribir(clave, t)} error={errores[clave] || undefined} />
-                    ) : (
-                      <div key={medida} className="campo" style={{ marginBottom: 0 }}>
-                        <span className="suave">{etiqueta}{actual !== null && `, ${unidad}`}</span>
-                        <div className="campo__numero">{actual === null ? "Sin cargar" : formatearSinCeros(actual)}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            ))}
-          </section>
-        )}
-        <section className="hoja">
-        {/* El resultado va junto al botón: el formulario es largo y arriba no se vería (critique del 14/12/2026, F2). */}
-        {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}
-        {general && <Aviso tipo="error">{general}</Aviso>}
-        {esDueno ? (
-          <button type="submit" className="boton boton--principal" disabled={guardar.isPending}>
-            {guardar.isPending ? "Guardando…" : "Guardar cambios"}
-          </button>
-        ) : (
-          <p className="suave">Los cambia el dueño.</p>
-        )}
-        </section>
-      </form>
-    </>
+      )}
+      <section className="hoja">
+      {/* El resultado va junto al botón: el formulario es largo y arriba no se vería (critique del 14/12/2026, F2). */}
+      {listo && <Aviso tipo="ok">Listo: los valores nuevos rigen desde hoy.</Aviso>}
+      {general && <Aviso tipo="error">{general}</Aviso>}
+      {esDueno ? (
+        <button type="submit" className="boton boton--principal" disabled={guardar.isPending}>
+          {guardar.isPending ? "Guardando…" : "Guardar cambios"}
+        </button>
+      ) : (
+        <p className="suave">Los cambia el dueño.</p>
+      )}
+      </section>
+    </form>
   );
 }

@@ -1,7 +1,9 @@
 """Calculadora de margen, «¿Cuánto me deja?» (mejoras de diciembre, punto 2; D3 y D8; RB-18, RN-23, RN-29).
 
 - Una por lote y campaña: cultivo, campaña y ha salen del ciclo en curso.
-- El precio y el flete y comisión son del grano: se cambian en un lote y valen para todos.
+- Con los datos del lote no se escribe nada: sale de las referencias del cultivo, el alquiler del campo y las labores. Si falta
+  algo no hay margen, y se dice qué falta (26/12/2026).
+- Hecha a mano: su precio y su flete valen solo para esa cuenta (26/12/2026).
 - Lo gastado sale de las labores, o va a mano si el lote no tiene todo cargado. Si después de guardar se cargan labores, se
   avisa, porque «falta gastar» puede estar contado dos veces.
 - La guarda solo el dueño; la ve quien ve todo.
@@ -18,6 +20,7 @@ from micampo.operaciones import labores as lab
 from micampo.operaciones import ordenes as ord_
 from micampo.operaciones import productos as p
 from micampo.operaciones import proyecciones as op
+from micampo.operaciones import referencias as ref
 from micampo.operaciones import valores as val
 
 HOY = date(2026, 12, 23)
@@ -73,12 +76,26 @@ def guardar(pool, e, lote="lote", quien="dueno", **cambios):
     with como(pool, e, quien) as conn:
         ciclo = c.obtener_lote(conn, e[lote]).ciclo
         datos = {"ciclo_id": ciclo and ciclo.id, **EJEMPLO, **cambios}
-        op.guardar(conn, e[lote], op.preparar(**datos), HOY)
+        op.guardar(conn, e[lote], op.preparar(**datos))
     return ver(pool, e, lote)
 
 
 def por_ha(calc):
-    return [str(x.por_ha) for x in calc.resultado.escenarios]
+    return [str(x.por_ha) for x in calc.estimacion.resultado.escenarios]
+
+
+REFERENCIAS = dict(precio="300", flete="55", malo="1500", normal="2200", bueno="2800", cosecha="45", gasto_total="204.65")
+
+
+def referencias(pool, e, cultivo="Soja", **cambios):
+    """Con lo ya gastado en Las 80 y el campo a 400 kg de soja da lo mismo que EJEMPLO."""
+    with como(pool, e) as conn:
+        ref.guardar_referencia(conn, e[cultivo], hoy=HOY, **{**REFERENCIAS, **cambios})
+
+
+def alquiler(pool, e, modo="alquilado_kg", pago="400", cultivo="Soja", campana=2026):
+    with como(pool, e) as conn:
+        ref.guardar_alquiler(conn, e["campo"], campana_anio=campana, modo=modo, alquiler=pago, cultivo_id=e[cultivo])
 
 
 def habilitar(admin, e, visibilidad):
@@ -91,16 +108,18 @@ def test_sin_guardar_trae_lo_que_ya_se_sabe(pool, est):
     x = ver(pool, est)
     assert (x.lote, x.campo, x.ciclo, x.cultivo, x.campana_anio, x.ha) == ("Las 80", "Campo", "Soja 2026/27", "Soja", 2026, 80)
     assert (x.gastado_ha, x.incompletas) == (D("84.65"), 0)
-    assert (x.precio_t, x.flete_t, x.guardada, x.resultado, x.cargado_despues) == (None, None, None, None, None)
+    assert (x.datos.precio_t, x.datos.flete_t, x.datos.cosecha_ha, x.datos.normal) == (None, 56, 60, 2200)
+    assert (x.guardada, x.estimacion, x.cargado_despues) == (None, None, None)
+    assert x.faltan == ["precio", "gasto_total", "alquiler"]
 
 
 def test_el_ejemplo_del_diseno(pool, est):
     x = guardar(pool, est)
-    assert [(s.rinde, s.por_ha, s.del_lote) for s in x.resultado.escenarios] == [
+    assert [(s.rinde, s.por_ha, s.del_lote) for s in x.a_mano.resultado.escenarios] == [
         (1500, D("19.85"), 1588), (2200, D("191.35"), 15308), (2800, D("338.35"), 27068)]
-    assert x.resultado.para_no_perder == 1419
-    assert (x.precio_t, x.flete_t, x.cargado_despues) == (300, 55, None)
+    assert x.a_mano.resultado.para_no_perder == 1419
     g = x.guardada
+    assert (g.precio_t, g.flete_t, x.cargado_despues) == (300, 55, None)
     assert (g.falta_gastar_ha, g.gastos_a_mano_ha, g.cosecha_ha, g.campo, g.alquiler) == (120, None, 45, "alquilado_kg", 400)
 
 
@@ -135,28 +154,37 @@ def cerrar(pool, e, lote="lote", fecha=HOY):
         lab.cerrar_lote(conn, e[lote], fecha, HOY)
 
 
-def test_la_cuenta_de_un_lote_cerrado_queda_con_el_precio_del_cierre(admin, pool, est):
-    """Pedido del 24/12/2026: al cerrar el lote se perdía. Un precio posterior no la cambia."""
+def test_la_cuenta_a_mano_de_un_lote_cerrado_queda(pool, est):
+    """Pedido del 24/12/2026: al cerrar el lote se perdía."""
     antes = guardar(pool, est)
-    guardar(pool, est, "Molino")
-    admin.execute("update valor_referencia set vigente_desde = %s where establecimiento_id = %s", (date(2026, 12, 10), est["est"]))
     cerrar(pool, est, fecha=date(2026, 12, 20))
-    guardar(pool, est, "Lote 5", precio="400", flete="70")                 # la misma soja, después del cierre
+    referencias(pool, est, precio="400")
     [x] = cerrados(pool, est)
-    assert (x.lote, x.ciclo, x.cerrado, x.precio_t, x.flete_t) == ("Las 80", "Soja 2026/27", date(2026, 12, 20), 300, 55)
-    assert x.resultado == antes.resultado
-    with como(pool, est) as conn:
-        assert [l.lote for l in op.calculadoras(conn).lotes] == ["Molino", "Lote 5"]
+    assert (x.lote, x.ciclo, x.cerrado, x.a_mano) == ("Las 80", "Soja 2026/27", date(2026, 12, 20), antes.a_mano)
+
+
+def test_la_de_los_datos_de_un_lote_cerrado_queda_con_los_valores_del_cierre(admin, pool, est):
+    referencias(pool, est)
+    alquiler(pool, est)
+    for tabla in ("valor_referencia", "referencia_cultivo"):
+        admin.execute(f"update {tabla} set vigente_desde = '2026-12-10' where establecimiento_id = %s", (est["est"],))
+    cerrar(pool, est, fecha=date(2026, 12, 20))
+    referencias(pool, est, precio="400", flete="70", normal="2500", cosecha="90")
+    [x] = cerrados(pool, est)
+    assert (x.datos.precio_t, x.datos.flete_t, x.datos.normal, x.datos.cosecha_ha) == (300, 55, 2200, 45)
+    assert (x.falta_gastar_ha, por_ha(x)[1]) == (0, "311.35")              # cerrado, ya no falta gastar los US$ 120
+    assert ver(pool, est, "Lote 5").datos.precio_t == 400
 
 
 def test_un_cierre_con_fecha_anterior_al_primer_precio_usa_ese(admin, pool, est):
-    guardar(pool, est)
-    admin.execute("update valor_referencia set vigente_desde = %s where establecimiento_id = %s", (date(2026, 12, 22), est["est"]))
+    referencias(pool, est)
+    alquiler(pool, est)
+    admin.execute("update valor_referencia set vigente_desde = '2026-12-22' where establecimiento_id = %s", (est["est"],))
     cerrar(pool, est, fecha=date(2026, 12, 20))
-    assert (cerrados(pool, est)[0].precio_t, cerrados(pool, est)[0].flete_t) == (300, 55)
+    assert (cerrados(pool, est)[0].datos.precio_t, cerrados(pool, est)[0].datos.flete_t) == (300, 55)
 
 
-def test_un_lote_cerrado_sin_cuenta_guardada_no_aparece(pool, est):
+def test_un_lote_cerrado_sin_ninguna_cuenta_no_aparece(pool, est):
     cerrar(pool, est)
     assert cerrados(pool, est) == []
 
@@ -172,7 +200,7 @@ def test_la_lista_trae_los_lotes_con_cultivo_y_los_que_faltan(pool, est):
     guardar(pool, est)
     with como(pool, est) as conn:
         lista = op.calculadoras(conn)
-    assert [(x.lote, x.cultivo, x.resultado and str(x.resultado.normal.por_ha)) for x in lista.lotes] == [
+    assert [(x.lote, x.cultivo, x.estimacion and por_ha(x)[1]) for x in lista.lotes] == [
         ("Molino", "Girasol", None), ("Las 80", "Soja", "191.35"), ("Lote 5", "Soja", None)]
     assert [l.nombre for l in lista.sin_cultivo] == ["Bajo", "Monte"]
 
@@ -185,28 +213,95 @@ def test_un_campo_archivado_no_esta_en_la_lista(pool, est):
         assert "Lote viejo" not in [l.nombre for l in op.calculadoras(conn).sin_cultivo]
 
 
-# El precio es del grano -----------------------------------------------------------------------------------------------
+# Con los datos del lote -----------------------------------------------------------------------------------------------
 
-def test_el_precio_vale_para_todos_los_lotes_de_ese_grano(pool, est):
-    guardar(pool, est)
-    assert (ver(pool, est, "Lote 5").precio_t, ver(pool, est, "Molino").precio_t) == (300, None)
-    guardar(pool, est, "Lote 5", precio="310", flete="65")                 # el neto queda igual
+def test_sin_escribir_nada_en_el_lote(pool, est):
+    referencias(pool, est)
+    alquiler(pool, est)
     x = ver(pool, est)
-    assert (x.precio_t, x.flete_t, por_ha(x)[1]) == (310, 65, "191.35")
-    guardar(pool, est, "Lote 5", precio="400", flete="55")
-    assert por_ha(ver(pool, est))[1] == "371.35"                           # y Las 80 cambia sin tocarla
+    assert (x.faltan, x.falta_gastar_ha, x.guardada, x.estimacion.a_mano) == ([], 120, None, False)
+    assert (por_ha(x), x.con_datos.resultado.para_no_perder) == (["19.85", "191.35", "338.35"], 1419)
+    assert por_ha(ver(pool, est, "Lote 5"))[1] == "191.35"                 # con las mismas referencias
+    assert ver(pool, est, "Molino").estimacion is None                     # el girasol tiene las suyas
 
 
-def test_guardar_con_el_mismo_precio_no_carga_otro_valor(pool, admin, est):
-    def valores():
-        return admin.execute("select concepto, valor, campana_anio from valor_referencia where establecimiento_id = %s "
-                             "and cultivo_id is not null order by orden", (est["est"],)).fetchall()
-    guardar(pool, est)
-    assert valores() == [("precio_grano", 300, 2026), ("flete_comision", 55, 2026)]
-    guardar(pool, est, normal="2300", precio="300,00")
-    assert len(valores()) == 2
-    guardar(pool, est, flete="50")
-    assert valores()[2:] == [("flete_comision", 50, 2026)]
+def test_lo_que_falta_gastar_baja_solo_con_cada_labor(pool, est):
+    referencias(pool, est)
+    alquiler(pool, est)
+    for gasto, falta, normal in (("30", 90, "191.35"), ("100", 0, "181.35")):  # al pasarse del total, cuenta lo gastado
+        with como(pool, est) as conn:
+            labor(conn, est["lote"], "disco", "80", gasto)
+        x = ver(pool, est)
+        assert (x.falta_gastar_ha, por_ha(x)[1]) == (falta, normal)
+
+
+@pytest.mark.parametrize("falta, clave", [
+    ("precio", "precio"), ("flete", "flete"), ("rindes", "rindes"), ("cosecha", "cosecha"), ("gasto_total", "gasto_total"),
+    ("alquiler", "alquiler")])
+def test_si_falta_un_dato_no_hay_margen_y_dice_cual(admin, pool, est, falta, clave):
+    """Con Cebada, que no tiene nada predeterminado."""
+    est["Cebada"] = admin.execute("select id from cultivo where nombre = 'Cebada'").fetchone()[0]
+    with como(pool, est) as conn:
+        est["Nuevo"] = c.crear_lote(conn, est["campo"], "Nuevo", "10")
+        labor(conn, est["Nuevo"], "siembra", "10", "10", est["Cebada"])
+    sin = {k: None for k in (("malo", "normal", "bueno") if falta == "rindes" else (falta,)) if k in REFERENCIAS}
+    referencias(pool, est, "Cebada", **sin)
+    if falta != "alquiler":
+        alquiler(pool, est, "propio")
+    x = ver(pool, est, "Nuevo")
+    assert (x.faltan, x.estimacion) == ([clave], None)
+
+
+@pytest.mark.parametrize("modo, pago, normal", [("propio", None, "289.35"), ("alquilado_pct", "20", "181.55")])
+def test_segun_como_se_tiene_el_campo(pool, est, modo, pago, normal):
+    referencias(pool, est)
+    alquiler(pool, est, modo, pago)
+    assert por_ha(ver(pool, est))[1] == normal
+
+
+def test_el_alquiler_en_otro_grano_se_pasa_a_dolares_sin_flete(pool, est):
+    referencias(pool, est)
+    alquiler(pool, est, pago="250", cultivo="Girasol")
+    x = ver(pool, est)
+    assert (x.faltan, x.alquiler_usd_ha, x.estimacion) == (["precio_alquiler"], None, None)
+    referencias(pool, est, "Girasol", precio="400")
+    x = ver(pool, est)
+    assert (x.faltan, x.alquiler_usd_ha, por_ha(x)[1]) == ([], 100, "189.35")   # 289,35 del campo propio menos 100
+
+
+def test_el_alquiler_es_el_de_la_campana_del_lote(pool, est):
+    referencias(pool, est)
+    alquiler(pool, est, campana=2025)
+    assert ver(pool, est).faltan == ["alquiler"]
+
+
+# Hecha a mano ---------------------------------------------------------------------------------------------------------
+
+def test_lo_que_se_pone_a_mano_vale_solo_para_esa_cuenta(pool, admin, est):
+    referencias(pool, est, precio="310", flete="65")
+    guardar(pool, est, precio="400", flete="0")
+    assert [ver(pool, est, l).datos.precio_t for l in ("lote", "Lote 5")] == [310, 310]
+    assert admin.execute("select count(*) from valor_referencia where establecimiento_id = %s and cultivo_id is not null",
+                         (est["est"],)).fetchone()[0] == 2                 # los dos de las referencias
+    a_mano = por_ha(ver(pool, est))
+    referencias(pool, est, precio="100")
+    assert por_ha(ver(pool, est)) == a_mano
+
+
+def test_una_de_antes_sin_precio_propio_sigue_con_el_del_grano(pool, admin, est):
+    referencias(pool, est)
+    guardar(pool, est, precio="999")
+    admin.execute("update proyeccion set precio_usd_t = null, flete_comision_usd_t = null where establecimiento_id = %s", (est["est"],))
+    assert por_ha(ver(pool, est))[1] == "191.35"
+
+
+def test_con_los_datos_completos_se_muestra_esa_y_no_la_hecha_a_mano(pool, est):
+    guardar(pool, est, normal="2500")
+    assert (ver(pool, est).estimacion.a_mano, por_ha(ver(pool, est))[1]) == (True, "264.85")
+    referencias(pool, est)
+    alquiler(pool, est)
+    x = ver(pool, est)
+    assert (x.estimacion.a_mano, por_ha(x)[1], x.a_mano.normal) == (False, "191.35", 2500)
 
 
 # Los gastos -----------------------------------------------------------------------------------------------------------
@@ -265,7 +360,7 @@ def test_dice_que_dato_esta_mal(pool, est, cambios, campo, mensaje):
     with pytest.raises(ErrorValidacion) as e:
         guardar(pool, est, **cambios)
     assert (str(e.value), e.value.campo) == (mensaje, campo)
-    assert ver(pool, est).precio_t is None                                 # y no quedó nada a medias
+    assert ver(pool, est).guardada is None
 
 
 def test_un_rinde_malo_en_cero_vale(pool, est):
@@ -306,7 +401,7 @@ def test_no_se_ve_ni_se_guarda_la_de_otro_establecimiento(pool, admin, est):
         with pytest.raises(NoExiste):
             op.calculadora(conn, est["lote"])
         with pytest.raises(NoExiste):
-            op.guardar(conn, est["lote"], op.preparar(ciclo_id=est["lote"], **EJEMPLO), HOY)
+            op.guardar(conn, est["lote"], op.preparar(ciclo_id=est["lote"], **EJEMPLO))
 
 
 # Con qué se paga una orden del plaguero -------------------------------------------------------------------------------
@@ -334,14 +429,16 @@ def test_una_orden_dice_cuantos_kilos_la_pagan(pool, est):
     poner_mosquito(pool, est)
     o = orden(pool, est)
     assert para_pagar(pool, est, o) == op.ParaPagar(15, None, "Soja", ["el precio de venta de soja"])
-    guardar(pool, est)
+    referencias(pool, est)
     assert para_pagar(pool, est, o) == op.ParaPagar(15, 62, "Soja", [])
     guardar(pool, est, campo="alquilado_pct", alquiler="20")               # de cada kilo de más queda el 80 %
     assert para_pagar(pool, est, o).kg_ha == 77
+    alquiler(pool, est, "propio")                                          # lo que dice el campo manda
+    assert para_pagar(pool, est, o).kg_ha == 62
 
 
 def test_una_orden_sin_algun_precio_dice_cual_falta(pool, est):
-    guardar(pool, est)
+    referencias(pool, est)
     x = para_pagar(pool, est, orden(pool, est, precio=None))
     assert (x.costo_ha, x.kg_ha, x.falta) == (None, None, ["el precio de Glifosato", "el valor de referencia del mosquito"])
 
@@ -365,7 +462,7 @@ def test_una_orden_hecha_ya_no_se_estima(pool, est):
 
 
 def test_una_orden_vieja_usa_el_valor_de_hoy(pool, admin, est):
-    guardar(pool, est)
+    referencias(pool, est)
     poner_mosquito(pool, est, "5")
     admin.execute("update valor_referencia set vigente_desde = '2026-01-01' where establecimiento_id = %s", (est["est"],))
     o = orden(pool, est)

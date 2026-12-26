@@ -8,7 +8,8 @@ import type { Calculadora, DatosCalculadora, ListaCalculadoras } from "./tipos";
 // permiso el backend responde 403 (RB-18), así que `habilitada` va en false y ni se pide. Siempre se vuelve a pedir al
 // entrar: lo gastado cambia con cada labor, también las que carga el bot.
 
-const CLAVE = "proyecciones";
+export const CLAVE_PROYECCIONES = "proyecciones";
+const CLAVE = CLAVE_PROYECCIONES;
 const ruta = (loteId: string) => `/api/lotes/${encodeURIComponent(loteId)}/proyeccion`;
 
 export function useCalculadoras(habilitada: boolean) {
@@ -43,7 +44,7 @@ export function useGuardarCalculadora(loteId: string) {
     mutationFn: (datos: DatosCalculadora) => api.pedir<Calculadora>("PUT", ruta(loteId), datos),
     onSuccess: (c) => {
       consultas.setQueryData([CLAVE, "una", loteId], c);
-      // El precio es del grano: cambia la cuenta de los otros lotes y con cuánto se paga cada orden.
+      // Con cuánto se paga una orden puede salir de esta cuenta.
       void consultas.invalidateQueries({ queryKey: [CLAVE, "lista"] });
       void consultas.invalidateQueries({ queryKey: [CLAVE_ORDENES] });
     },

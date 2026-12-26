@@ -17,6 +17,7 @@ import { aLabor, handlersLabores } from "./labores";
 import { handlersOrdenes } from "./ordenes";
 import { handlersProductos } from "./productos";
 import { handlersProyecciones } from "./proyecciones";
+import { handlersReferencias } from "./referencias";
 import { aSilobolsa, handlersSilobolsas } from "./silobolsas";
 import { avisosGeneral, handlersPuntosLluvia, mmPorDia } from "./puntosLluvia";
 
@@ -112,6 +113,7 @@ export const handlers = [
   ...handlersCompras(() => estado),
   ...handlersGastos(() => estado),
   ...handlersProyecciones(() => estado),
+  ...handlersReferencias(() => estado),
   ...handlersHistorial(() => estado, aLluvia),
 
   http.get("*/api/yo", ({ request }) => {

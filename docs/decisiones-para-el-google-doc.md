@@ -136,3 +136,59 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 | 26 Dic 2026 | El bot pregunta si es una orden o ya se aplicó cuando no está claro, y arma la orden con los datos de la aplicación (RF-46, RB-08) | Había que repetir todos los datos y el bot se confundía |
 |---|---|---|
+
+---
+
+## 26/12/2026: alquiler por campo y referencias por cultivo, etapa 4 del panel
+
+**Antes:** si el campo era propio o alquilado se escribía en la calculadora de cada lote, y los rindes, la cosecha y el gasto se ponían a mano cada vez.
+
+#### RF-01, se agrega
+
+> Cada campo se marca, por campaña, como propio, alquilado en kilos por ha de un grano, o alquilado por un % de lo cosechado. Si no se cargó, dice "Sin definir": no se toma como propio. Lo ve quien ve todo y lo cambia el dueño. Un campo con alquiler cargado no se borra: se archiva (26/12/2026).
+
+#### RF-37, se agrega
+
+> Por cultivo y por establecimiento: el rinde malo, el normal y el bueno (kg por ha), la cosecha (US$ por ha) y el gasto total por ha de la campaña, sin la cosecha ni el alquiler. Arranca con rindes iguales para todos: Soja 1.500, 2.200 y 3.000; Girasol 1.300, 1.900 y 2.500; Maíz 3.500, 4.500 y 6.000; Trigo 800, 1.200 y 2.000; Sorgo 1.200, 1.700 y 2.300. Para esos cinco, la cosecha arranca en US$ 60 por ha y el flete y comisión en US$ 56 por tonelada, que también se cambia acá y es el mismo de la calculadora. Los ve quien ve todo y los cambia el dueño (26/12/2026).
+
+#### Modelo de datos, tablas nuevas
+
+> `alquiler_campo` (campo, campaña, modo, kilos por ha y grano, o %) y `referencia_cultivo` (cultivo, tres rindes, cosecha y gasto total). Un cambio es una fila nueva y rige la última (RN-29). `cultivo` suma los predeterminados: los tres rindes, la cosecha y el flete y comisión.
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | El alquiler se carga una vez por campo y campaña, no en cada lote (RF-01) | Se repetía en todos los lotes del mismo campo |
+|---|---|---|
+| 26 Dic 2026 | Rindes, cosecha y gasto total de referencia por cultivo, en cada establecimiento (RF-37) | Para que ¿Cuánto me deja? dé un resultado sin escribir nada |
+| 26 Dic 2026 | Predeterminados para todos los establecimientos: cosecha US$ 60 por ha y flete y comisión US$ 56 por tonelada (RF-37). Cada uno los cambia | Son valores supuestos, para arrancar |
+
+---
+
+## 26/12/2026: ¿Cuánto me deja? con los datos del lote, etapa 5 del panel
+
+**Antes:** la calculadora arrancaba vacía en cada lote, y el precio que se ponía ahí cambiaba el de todos los lotes del mismo grano.
+
+#### RF-47, se reemplaza cómo se hace la cuenta
+
+> «¿Cuánto me deja?» tiene dos solapas (26/12/2026). **Datos del lote:** no se escribe nada. Usa el precio de venta, el flete, los rindes y la cosecha de referencia del cultivo, lo ya gastado en labores, lo que falta gastar (el gasto total de referencia menos lo gastado, nunca menos de cero) y si el campo es propio o alquilado. Muestra de qué día es el precio. Si falta un dato no da un margen: dice cuál falta y lleva a cargarlo. **Hecho a mano:** arranca con esos datos y se cambia lo que se quiera; vale solo para esa cuenta. La lista de lotes muestra la de los datos del lote o, si le falta algo, la hecha a mano, y lo aclara.
+
+> El alquiler en kilos del mismo grano se resta de lo cosechado. En kilos de otro grano se pasa a dólares con el último precio cargado de ese grano, sin descontar flete. En un lote cerrado no falta gastar nada y quedan los valores del día del cierre.
+
+#### RN-29, se corrige
+
+> El precio de venta y el flete de un grano se cambian en Valores de referencia, por cultivo. Lo que se pone en una cuenta hecha a mano no los cambia (26/12/2026).
+
+#### Bot, consulta de margen
+
+> Usa la cuenta de los datos del lote o, si le falta algo, la hecha a mano, y lo aclara. Si no hay ninguna, dice qué falta cargar (26/12/2026).
+
+#### Modelo de datos
+
+> `proyeccion` suma el precio de venta y el flete y comisión de la cuenta hecha a mano.
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | ¿Cuánto me deja? da un resultado sin escribir nada, con los datos del lote (RF-47) | Había que llenar todo a mano en cada lote |
+|---|---|---|
+| 26 Dic 2026 | Lo que se cambia en la cuenta hecha a mano vale solo para esa cuenta (RF-47, RN-29) | Probar un precio cambiaba el de los otros lotes |
+| 26 Dic 2026 | Si falta un dato no se muestra un margen (RF-47) | Un margen a medias confunde |
