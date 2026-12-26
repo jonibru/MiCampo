@@ -41,11 +41,14 @@ describe("datos guardados en el celular", () => {
     const soltar = lluviasDemoradas();
 
     abrir("dueno");
-    // Lluvias todavía no respondió: lo que se ve es lo guardado.
-    expect(await screen.findByText("Total del mes: 25 mm")).toBeInTheDocument();
-    expect(screen.getByText("Datos de hoy 15:00 · actualizando…")).toBeInTheDocument();
-
-    soltar();
+    try {
+      // La caché puede mostrarse antes de que React Query notifique el inicio de la actualización.
+      // Ambos tienen que aparecer mientras la respuesta de lluvias sigue bloqueada.
+      expect(await screen.findByText("Total del mes: 25 mm")).toBeInTheDocument();
+      expect(await screen.findByText("Datos de hoy 15:00 · actualizando…")).toBeInTheDocument();
+    } finally {
+      soltar();
+    }
     expect(await screen.findByText("Total del mes: 35 mm")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(/actualizando/)).not.toBeInTheDocument());
   });

@@ -210,10 +210,11 @@ Muestra, por servicio, el porcentaje de palabras mal transcriptas, cuántas pala
 
 Los tests del bot usan un modelo y un canal falsos: no llaman a Claude ni a WhatsApp.
 
-Cada corrida crea una base de datos vacía y descartable, le aplica `supabase/migrations/` y la borra al final. No toca tus datos.
+Las pruebas de integración necesitan Docker local con contenedores Linux. Pytest arranca su propio Postgres
+descartable, crea el login de prueba y aplica `supabase/migrations/` en bases nuevas. Usa la imagen de Postgres
+de Supabase por la extensión `http`, sin iniciar los servicios de Supabase. La primera corrida descarga la imagen.
 
 ```bash
-supabase start                     # desde la raíz del repo, con Docker abierto
 cd backend
 python -m venv .venv
 .venv\Scripts\activate             # en Windows (en Mac/Linux: source .venv/bin/activate)
@@ -221,7 +222,9 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Por defecto usa el Supabase local (`postgresql://postgres:postgres@127.0.0.1:54322/postgres`). Para otra base, definí `TEST_ADMIN_URL`.
+Solo se acepta el puerto que Docker publicó en `127.0.0.1` para esa sesión. Quitá `TEST_ADMIN_URL`, `PGSERVICE`,
+`PGHOSTADDR`, `PGHOST` y `PGPORT` del entorno de pytest. Se eliminan las bases y el contenedor incluso si falla
+una migración. Para correr solo las pruebas unitarias sin Docker usá `pytest tests/unit`.
 
 Si agregás una tabla y no la protegés con `app.proteger_tabla(...)`, `tests/db/test_contrato.py` falla.
 
@@ -298,7 +301,16 @@ python -m micampo.tipo_cambio --manual 1625,50  # carga una a mano (es la actual
 
 Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local): el backend solo puede leer el tipo de cambio.
 
-**Tarea programada (desde el 14/12/2026):** la corre la base misma con **pg_cron**, 5 minutos después de que abre el mercado mayorista (10 h) y 5 antes de que cierre (15 h), de lunes a viernes: los trabajos `tipo-cambio-apertura` (`5 13 * * 1-5`) y `tipo-cambio-cierre` (`55 17 * * 1-5`), en UTC. Llaman a `app.actualizar_tipo_cambio()`, que pide la cotización con la extensión `http` (en el esquema `red`, que solo usa el administrador) y la guarda con `app.guardar_cotizacion_dolarapi`, con las mismas reglas que el comando de Python. Se programa en la migración `20261214230205_tipo_cambio_pg_cron.sql` y solo en la base donde está pg_cron (en Supabase, `postgres`; no en las de los tests). Se pasó de GitHub Actions a pg_cron porque GitHub demoraba o salteaba las corridas.
+**Tarea programada (desde el 14/12/2026):** la corre la base misma con **pg_cron**, de lunes a viernes:
+
+| Trabajo | En UTC | En Argentina | Para qué |
+|---|---|---|---|
+| `tipo-cambio-apertura` | `5 13 * * 1-5` | 10:05 | 5 minutos después de que abre el mercado mayorista (10 h) |
+| `tipo-cambio-cierre` | `55 17 * * 1-5` | 14:55 | 5 minutos antes de que cierre (15 h) |
+| `tipo-cambio-tarde` | `0 19 * * 1-5` | 16:00 | el valor de la tarde |
+| `tipo-cambio-noche` | `15 22 * * 1-5` | 19:15 | el valor de la tarde, por si a las 16:00 todavía no estaba |
+
+Las dos de la tarde se sumaron el 26/12/2026: a las 14:55 DolarApi todavía devuelve el valor de la mañana. Todas llaman a `app.actualizar_tipo_cambio()`, que pide la cotización con la extensión `http` (en el esquema `red`, que solo usa el administrador) y la guarda con `app.guardar_cotizacion_dolarapi`, con las mismas reglas que el comando de Python. Se programan en las migraciones `20261214230205_tipo_cambio_pg_cron.sql` y `20261226220000_tipo_cambio_tarde.sql`, y solo en la base donde está pg_cron (en Supabase, `postgres`; no en las de los tests). Se pasó de GitHub Actions a pg_cron porque GitHub demoraba o salteaba las corridas.
 
 Para ver cómo anduvo (en el editor SQL de Supabase):
 
@@ -312,7 +324,7 @@ select app.actualizar_tipo_cambio();   -- correrlo a mano
 
 Si la descarga falla, o la fuente trae una cotización de hace más de 10 días, la corrida queda como `failed` con el motivo y sigue valiendo el último cargado. Correrlo de más no duplica nada (un feriado vuelve a traer la del último día hábil, que ya estaba).
 
-**Respaldo en GitHub Actions:** `.github/workflows/tipo-cambio.yml` sigue programado con los mismos horarios. Si corre, no duplica nada; si falla, GitHub avisa por mail. Se puede correr a mano con "Run workflow". Necesita el secret `DATABASE_ADMIN_URL`, y el archivo tiene que estar en `main`, aunque el código que ejecuta es el de `development`.
+**Respaldo en GitHub Actions:** `.github/workflows/tipo-cambio.yml` sigue programado a las 10:05 y a las 14:55. Si corre, no duplica nada; si falla, GitHub avisa por mail. Se puede correr a mano con "Run workflow". Necesita el secret `DATABASE_ADMIN_URL`, y el archivo tiene que estar en `main`, aunque el código que ejecuta es el de `development`.
 
 ## Backend despierto en Render (respaldo)
 

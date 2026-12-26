@@ -192,3 +192,22 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 |---|---|---|
 | 26 Dic 2026 | Lo que se cambia en la cuenta hecha a mano vale solo para esa cuenta (RF-47, RN-29) | Probar un precio cambiaba el de los otros lotes |
 | 26 Dic 2026 | Si falta un dato no se muestra un margen (RF-47) | Un margen a medias confunde |
+
+---
+
+## 26/12/2026: tipo de cambio de la tarde
+
+**Antes:** la descarga corría a las 10:05 y a las 14:55, y a las 14:55 DolarApi todavía daba el valor de la mañana.
+
+#### RN-16 y RF-21, se agrega
+
+> Además se descarga a las 16:00 y a las 19:15, de lunes a viernes, para tener el valor de la tarde (26/12/2026).
+
+#### Arquitectura, "Tarea programada", se corrige
+
+> Descarga el tipo de cambio (dólar divisa, mayorista) a las 10:05, 14:55, 16:00 y 19:15, de lunes a viernes. La corre la base, con pg_cron.
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | El tipo de cambio se descarga también a las 16:00 y a las 19:15 (RF-21, RN-16) | A las 14:55 la fuente todavía da el valor de la mañana |
+|---|---|---|

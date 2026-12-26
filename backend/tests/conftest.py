@@ -1,25 +1,20 @@
 """Fixtures comunes: la base de datos descartable de cada corrida de tests (ver base_prueba.py)."""
-import uuid
 
 import psycopg
 import pytest
-from base_prueba import ADMIN_URL, MIGRACIONES, PASSWORD_APP, STUB, conninfo
-from psycopg.conninfo import conninfo_to_dict
+from base_prueba import base_descartable, cluster_descartable, conninfo, conninfo_app
 
 
 @pytest.fixture(scope="session")
-def base_de_prueba():
-    nombre = f"micampo_test_{uuid.uuid4().hex[:10]}"
-    with psycopg.connect(conninfo(conninfo_to_dict(ADMIN_URL).get("dbname", "postgres")), autocommit=True) as c:
-        c.execute(f'create database "{nombre}"')
-    with psycopg.connect(conninfo(nombre), autocommit=True) as admin:
-        admin.execute(STUB.read_text(encoding="utf-8"))
-        for archivo in MIGRACIONES:
-            admin.execute(archivo.read_text(encoding="utf-8"))
-        admin.execute(f"alter role micampo_app login password '{PASSWORD_APP}'")
-    yield nombre
-    with psycopg.connect(conninfo(conninfo_to_dict(ADMIN_URL).get("dbname", "postgres")), autocommit=True) as c:
-        c.execute(f'drop database "{nombre}" with (force)')
+def puerto_postgres():
+    with cluster_descartable() as puerto:
+        yield puerto
+
+
+@pytest.fixture(scope="session")
+def base_de_prueba(puerto_postgres):
+    with base_descartable(puerto_postgres) as base:
+        yield base
 
 
 @pytest.fixture(scope="session")
@@ -32,7 +27,7 @@ def admin(base_de_prueba):
 @pytest.fixture(scope="session")
 def app_url(base_de_prueba):
     """Cadena de conexión como el backend (rol micampo_app)."""
-    return conninfo(base_de_prueba, "micampo_app", PASSWORD_APP)
+    return conninfo_app(base_de_prueba)
 
 
 @pytest.fixture

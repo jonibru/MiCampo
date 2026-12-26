@@ -4,7 +4,7 @@ from decimal import Decimal as D
 
 import psycopg
 import pytest
-from base_prueba import MIGRACIONES
+from base_prueba import MIGRACIONES, base_descartable, conninfo
 from helpers import crear_establecimiento, ctx, falla, uno
 
 
@@ -173,10 +173,13 @@ def test_el_tipo_no_se_cambia_despues(app, m):
 # ---------------------------------------------------------------- las dos cargas de La Victoria
 
 @pytest.fixture(scope="module")
-def correccion():
+def correccion(puerto_postgres):
     """El bloque de la migración que clasifica las cargas de La Victoria, tal cual."""
     sql = next(a for a in MIGRACIONES if a.name.endswith("_gasoil_comprado_y_traido.sql")).read_text(encoding="utf-8")
-    return sql[sql.index("do $$"):]
+    # El bloque recorre TODOS los establecimientos llamados La Victoria, nombre que también usa el bot.
+    with base_descartable(puerto_postgres) as base:
+        with psycopg.connect(conninfo(base), autocommit=True) as admin:
+            yield admin, sql[sql.index("do $$"):]
 
 
 def victoria(admin, *litros, nombre="La Victoria"):
@@ -193,33 +196,37 @@ def tipos(admin, est):
 
 
 @pytest.mark.parametrize("nombre", ["La Victoria", "Establecimiento La Victoria"])     # el segundo, en la nube
-def test_la_victoria_queda_con_una_compra_y_una_entrega(admin, correccion, nombre):
+def test_la_victoria_queda_con_una_compra_y_una_entrega(correccion, nombre):
+    admin, sql = correccion
     with admin.transaction(force_rollback=True):
         v = victoria(admin, 60000, 15000, 800, nombre=nombre)
         otro = victoria(admin, 60000, 15000, nombre="Las Marías")
-        admin.execute(correccion)
+        admin.execute(sql)
         assert tipos(admin, v) == {60000: "compra", 15000: "entrega", 800: "compra_entregada"}
         assert set(tipos(admin, otro).values()) == {"compra_entregada"}
         assert uno(admin, "select count(*) from auditoria where tabla = 'combustible' and accion = 'update' "
                           "and establecimiento_id = %s", v["est"]) == 2
 
 
-def test_la_correccion_no_cuenta_las_anuladas(admin, correccion):
+def test_la_correccion_no_cuenta_las_anuladas(correccion):
+    admin, sql = correccion
     with admin.transaction(force_rollback=True):
         v = victoria(admin, 60000, 15000, 15000)
         admin.execute("update combustible set anulada_en = now(), anulada_por = %s where id = (select id from "
                       "combustible where establecimiento_id = %s and litros = 15000 limit 1)", (v["dueno"], v["est"]))
-        admin.execute(correccion)
+        admin.execute(sql)
         assert tipos(admin, v) == {60000: "compra", 15000: "entrega"}
 
 
 @pytest.mark.parametrize("litros", [(60000,), (15000,), (60000, 15000, 15000), ()])
-def test_si_no_son_esas_dos_cargas_la_migracion_frena(admin, correccion, litros):
+def test_si_no_son_esas_dos_cargas_la_migracion_frena(correccion, litros):
+    admin, sql = correccion
     with pytest.raises(psycopg.errors.RaiseException, match="La Victoria: se esperaba una carga de gasoil"):
         with admin.transaction():
             victoria(admin, *litros)
-            admin.execute(correccion)
+            admin.execute(sql)
 
 
-def test_sin_la_victoria_la_correccion_no_hace_nada(admin, correccion):
-    admin.execute(correccion)
+def test_sin_la_victoria_la_correccion_no_hace_nada(correccion):
+    admin, sql = correccion
+    admin.execute(sql)
