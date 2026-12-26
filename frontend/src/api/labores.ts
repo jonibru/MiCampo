@@ -4,7 +4,7 @@ import { sumarDias } from "../util/fechas";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
 import { CLAVE_ORDENES } from "./ordenes";
-import type { DatosLabor, ListaLabores, Labor, Lote, RevisionLabor } from "./tipos";
+import type { DatosLabor, DatosVariasLabores, LaboresCargadas, ListaLabores, Labor, Lote, RevisionLabor, RevisionVarias } from "./tipos";
 
 // Labores (RF-08 a RF-10, RF-27) y cierre de lote (RF-34). Contrato: docs/api-panel.md, "Labores".
 
@@ -41,6 +41,22 @@ export function useCargarLabor() {
     mutationFn: ({ datos, clave }: { datos: DatosLabor; clave: string }) =>
       api.pedir<Labor>("POST", "/api/labores", datos, undefined, { clave }),
     // También si falla: un corte puede llegar después de que el backend guardó, y la lista tiene que mostrarlo.
+    onSettled: invalidar,
+  });
+}
+
+// La misma labor en varios lotes (RF-08): un solo pedido, así quedan todas o ninguna.
+export function useRevisarVarias() {
+  const api = useApi();
+  return useMutation({ mutationFn: (datos: DatosVariasLabores) => api.pedir<RevisionVarias>("POST", "/api/labores/varias/revisar", datos) });
+}
+
+export function useCargarVarias() {
+  const api = useApi();
+  const invalidar = useInvalidarTodo();
+  return useMutation({
+    mutationFn: ({ datos, clave }: { datos: DatosVariasLabores; clave: string }) =>
+      api.pedir<LaboresCargadas>("POST", "/api/labores/varias", datos, undefined, { clave }),
     onSettled: invalidar,
   });
 }

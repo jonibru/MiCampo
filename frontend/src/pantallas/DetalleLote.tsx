@@ -84,6 +84,7 @@ export function DetalleLote() {
       <section className="hoja" aria-label="Historial del lote">
         <h2 className="hoja__titulo">Lo que se hizo</h2>
         <p className="suave" style={{ marginTop: 0 }}>El último año, con las lluvias.</p>
+        <AgregarLaboreo id={lote.id} />
         {anulada && <AvisoAnulada texto={anulada} />}
         {cargas.length === 0 ? (
           <p className="vacio" style={{ paddingBottom: 0 }}>Este lote todavía no tiene cargas en el último año.</p>
@@ -107,6 +108,18 @@ export function DetalleLote() {
       </section>
       </div>
     </>
+  );
+}
+
+/** La carga con este lote ya elegido. En un campo archivado no se ofrece: el lote no está en la lista de la carga. */
+function AgregarLaboreo({ id }: { id: string }) {
+  const origen = useOrigen();
+  const campos = useCampos();
+  if (campos.data && !lotesDe(campos.data.campos).some((l) => l.id === id)) return null;
+  return (
+    <p style={{ marginTop: 0 }}>
+      <Link className="boton boton--principal" to={`/labores/nueva?lote=${encodeURIComponent(id)}`} state={origen()}>Agregar laboreo</Link>
+    </p>
   );
 }
 
