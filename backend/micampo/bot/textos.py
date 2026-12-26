@@ -204,6 +204,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "🗺️ *Tus lotes*\n«pasame los lotes con soja», «¿qué lotes están en preparación?»\n\n"
              "💰 *Gastos*\n«¿cuánto se va gastando en el lote 3?», «¿cuánto llevo gastado en la soja 26/27?», "
              "«costos de este mes», «comparame con el año pasado»\n\n"
+             "🛒 *Compras*\n«pasame las compras de la última semana», «¿a cuánto pagué el cletodim la última vez?»\n\n"
              "📈 *Cuánto te deja un lote*\n«¿cuánto me deja el lote 3?», «¿y si rinde 2.500 kilos?», «¿con cuánto empato?»\n\n"
              "👤 *Quién cargó algo*\n«¿quién cargó la pulverización de hoy del lote frente?»")
     if panel_url:

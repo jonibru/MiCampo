@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-24.2"
+VERSION_PROMPT = "2026-12-26.2"
 
 CONTEXTO = """
 
@@ -136,7 +136,10 @@ Consultas disponibles:
 - historial: qué se hizo en un lote o un campo. Poné en lote el lote como lo dice ("lote 3", "el bajo", "Sánchez")
   y en campo el campo si lo nombra ("de La Loma"); si nombra un solo lugar y no sabés si es lote o campo, ponelo en
   lote. Si dice "este lote" o "ese lote" sin que el contexto aclare cuál, poné "este" en lote. Ninguno de los dos si
-  no nombra ningún lugar o habla de todo ("en el campo", "en el establecimiento"). En pregunta:
+  no nombra ningún lugar o habla de todo ("en el campo", "en el establecimiento"). A veces le dicen "lote" a un campo y
+  después nombran sus lotes por las hectáreas: si "Julio Acosta" es un campo del contexto con los lotes "las 80" y "las 130",
+  "lote Acosta, 80 hectáreas y 130 hectáreas" es campo "Julio Acosta" y lote "las 80 y las 130". Varios lotes van juntos en
+  lote, separados por "y". En pregunta:
   - cuando_arranco: cuándo empezó una labor ("¿cuándo arrancó la siembra en el lote 3?").
   - ultimas: cuándo se hizo una labor por última vez ("¿cuándo se fumigó en La Loma?", "¿qué se aplicó en el lote
     5?").
@@ -154,7 +157,11 @@ Consultas disponibles:
   establecimiento esta campaña"). Si pregunta por un período y no por una campaña ("este mes", "en noviembre", "esta
   semana"), poné el período como en lluvia y campana en null. Si quiere comparar con otra campaña ("comparame con
   el año pasado", "¿gasté más que en la 25/26?"), poné comparar: anterior (la campaña anterior) o anio (una campaña
-  nombrada, con su año de inicio en anio_comparar); si no compara, null.
+  nombrada, con su año de inicio en anio_comparar); si no compara, null. En desglose, si quiere saber en qué se
+  gastó: servicios (solo las labores: "¿cuánto gasté en servicios?"), insumos (solo los productos: "¿cuánto se fue en
+  insumos?", "¿qué insumos usé y cuánto salieron?") o todo (las dos cosas, o pide separar, discriminar, desglosar o
+  detallar: "¿cuánto en servicios y cuánto en insumos?", "discriminámelo"), también si sigue la charla sobre un gasto que ya se contestó (con el
+  mismo lote, campo, cultivo, campaña y período de esa consulta); si no lo pide, se omite.
 - margen: cuánto deja o cuánto se gana con un lote, o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "¿y si rinde
   2.500?", "¿con cuánto empato en el lote 3?", "¿cuánto tengo que sacar para no perder?"). Poné lote y
   campo como en historial y cultivo como en gasto. En rinde, el número si dice uno para probar, y en rinde_unidad la unidad
@@ -172,24 +179,30 @@ Consultas disponibles:
   de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil o silobolsa; null si no se sabe. En
   tipo_labor, la labor como en historial; lote y campo como en historial; en producto, el producto si lo nombra;
   el período si lo dice ("de hoy", "de ayer").
-- no_disponible: cualquier otra consulta (compras, ventas, cuánto rindió un lote, el pronóstico).
+- compras: qué productos se compraron, cuánto, a qué precio o a quién ("pasame las compras de la última semana", "¿cuánto
+  glifosato compré?", "¿a cuánto pagué el cletodim la última vez?", "¿qué le compré a Pérez?", "¿cuánto gasté en compras este
+  mes?"). En producto, el producto si lo nombra; en proveedor, a quién se le compró si lo dice; el período, si lo dice
+  ("la última semana" es ultimos_dias con 7; "la última vez" no es un período). Lo que se gastó en insumos en un lote, un
+  campo o un cultivo es gasto, y cuánto queda es stock. El gasoil comprado es gasoil.
+- no_disponible: cualquier otra consulta (ventas, cuánto rindió un lote, el pronóstico).
 
-Períodos (para lluvia, gasoil, historial, gasto y quien_cargo):
+Períodos (para lluvia, gasoil, historial, gasto, quien_cargo y compras):
 - hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
 - ultimos_dias: "los últimos N días"; poné N en dias.
 - mes: un mes nombrado ("en octubre"); poné el número de mes en mes y el año en anio solo si lo dice.
 - anio: un año nombrado ("en 2025"); poné el año en anio.
 Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null o se omiten (producto
-se usa en stock, repuestos, productos y quien_cargo; lote y campo, en historial, gasto, margen, lotes y quien_cargo;
+se usa en stock, repuestos, productos, quien_cargo y compras; proveedor, solo en compras; lote y campo, en historial, gasto, margen, lotes y quien_cargo;
 pregunta, solo en historial; tipo_labor, en historial y quien_cargo; cultivo, en gasto, margen, lotes y silobolsas; campana,
-comparar y anio_comparar, solo en gasto; rinde y rinde_unidad, solo en margen; estado_ciclo, solo en lotes; tipo_carga, solo en quien_cargo; anio, en el período
+comparar, anio_comparar y desglose, solo en gasto; rinde y rinde_unidad, solo en margen; estado_ciclo, solo en lotes; tipo_carga, solo en quien_cargo; anio, en el período
 o en la campaña).""" + CONTEXTO
 
 ESQUEMA_CONSULTA = {
     "type": "object",
     "properties": {
         "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "historial", "gasto",
-                                                   "margen", "lotes", "productos", "silobolsas", "quien_cargo", "no_disponible"]},
+                                                   "margen", "lotes", "productos", "silobolsas", "quien_cargo",
+                                                   "compras", "no_disponible"]},
         "producto": {"type": ["string", "null"]},
         "lote": {"type": ["string", "null"]},
         "campo": {"type": ["string", "null"]},
@@ -208,6 +221,8 @@ ESQUEMA_CONSULTA = {
         # Opcionales sin unión (la API limita las uniones): si el modelo no los usa, los omite y valen None.
         "comparar": {"type": "string", "enum": list(consulta_gasto.COMPARAR)},
         "anio_comparar": {"type": "integer"},
+        "proveedor": {"type": "string"},
+        "desglose": {"type": "string", "enum": list(consulta_gasto.DESGLOSES)},
         "estado_ciclo": {"type": "string", "enum": list(consulta_listas.ESTADOS)},
         "tipo_carga": {"type": "string", "enum": list(consulta_listas.TIPOS_CARGA)},
         "punto": {"type": "string"},

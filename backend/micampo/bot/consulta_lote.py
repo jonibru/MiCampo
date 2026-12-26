@@ -6,11 +6,15 @@ micampo.operaciones.historial, la misma operación de GET /api/lotes/{id}/histor
 
 - Dónde: un nombre suelto se busca primero como campo (todos sus lotes: «el lote de Gutiérrez» con un campo
   Gutiérrez) y, si no hay campo con ese nombre, como lote (con la misma búsqueda que las cargas de labores).
+- Un campo nombrado a medias («Lote Acosta» con un campo «Julio Acosta») vale si no hay un lote con ese nombre y es
+  uno solo. Se pueden nombrar varios lotes juntos («las 80 y las 130 de Acosta»), con las mismas reglas que una labor en
+  varios lotes; si falta uno, se dice cuál (log del 26/12/2026).
 - Si el lote es ambiguo, no existe o no se nombra («este lote»), el bot ayuda a hacer la consulta completa; no
   queda una pregunta pendiente (el estado de conversación para consultas queda para más adelante).
 - Las lluvias son del establecimiento (RF-35): entran en «¿qué se hizo?» de cualquier lote, aclarado.
 - Sin importes: los costos son otra consulta (RB-18).
 """
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from uuid import UUID
@@ -19,6 +23,7 @@ import psycopg
 
 from micampo.bot.cargas.comun import fmt_numero
 from micampo.bot.cargas.labor import Labor as CargaLabor
+from micampo.bot.cargas.labor import _campos_llamados
 from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha
 from micampo.operaciones import ErrorValidacion
@@ -55,6 +60,7 @@ _NOMBRES = {"siembra": ("siembra", "siembras"), "pulverizacion": ("pulverizació
 _UNIDAD_HA = {"l": "l/ha", "kg": "kg/ha", "bolsa": "bolsas/ha", "unidad": "unidades/ha", "semilla": "semillas/ha"}
 _RELLENO = {"el", "la", "los", "las", "de", "del", "en", "lote", "lotes", "campo", "estancia", "potrero"}
 _TODO = {"establecimiento", "todo", "todos", "toda", "todas", "general", "campos", "lotes", "mis", "los", "en"}
+_HA_DICHAS = re.compile(r"(?<=\d)\s*(?:hect[aá]reas?|has?|hts?)\b", re.IGNORECASE)      # «las 80 hectáreas» es el lote «las 80»
 _SIN_NOMBRE = {"este", "esta", "ese", "esa", "aquel", "aquella", "mismo", "misma", "ahi", "aca"}
 
 
@@ -103,6 +109,27 @@ def _lugar_lote(lote, campo: str, pares) -> Lugar:
     return Lugar([lote.id], nombre, f"de {nombre}", False)
 
 
+def _lugar_campos(campos) -> Lugar | str:
+    """Todos los lotes de un campo (o de varios con el mismo nombre)."""
+    ids = [l.id for c in campos for l in c.lotes]
+    if not ids:
+        return f"«{campos[0].nombre}» no tiene lotes cargados."
+    return Lugar(ids, campos[0].nombre, f"de {campos[0].nombre}", True)
+
+
+def _lugar_varios(elegidos: list, campos, pares) -> Lugar:
+    """Varios lotes nombrados juntos. Si son todos los de un campo, es el campo."""
+    if len(elegidos) == 1:
+        return _lugar_lote(elegidos[0], next(c for l, c in pares if l.id == elegidos[0].id), pares)
+    ids = {l.id for l in elegidos}
+    entero = [c for c in campos if {l.id for l in c.lotes} == ids]
+    if entero:
+        return _lugar_campos(entero)
+    nombres = [CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares if l.id in ids]
+    dichos = ", ".join(nombres[:-1]) + f" y {nombres[-1]}"
+    return Lugar([l.id for l, _ in pares if l.id in ids], dichos, f"de {dichos}", True)
+
+
 def _ejemplo(lote, campo: str, pregunta: str) -> str:
     articulo = "el " if normalizar(lote.nombre).startswith("lote") else ""
     return f"«{pregunta} {articulo}{lote.nombre} de {campo}?»"
@@ -147,10 +174,7 @@ def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho, *, falta: 
         clave = _clave(dicho)
         del_campo = [c for c in campos if clave and _clave(c.nombre) == clave]
         if del_campo:                                # primero como campo: todos sus lotes
-            ids = [l.id for c in del_campo for l in c.lotes]
-            if not ids:
-                return f"«{del_campo[0].nombre}» no tiene lotes cargados."
-            return Lugar(ids, del_campo[0].nombre, f"de {del_campo[0].nombre}", True)
+            return _lugar_campos(del_campo)
         encontrados = CargaLabor._buscar_lote(pares, dicho, None)
     if len(encontrados) == 1:
         lote = encontrados[0]
@@ -161,6 +185,17 @@ def resolver_lugar(conn: psycopg.Connection, lote_dicho, campo_dicho, *, falta: 
         return _elegir(f"Hay más de un «{dicho}»:", posibles, nombre, (
             f"Hay más de un «{dicho}»: {', '.join(nombre[l.id] for l in posibles)}. Preguntame de nuevo con el "
             f"campo, por ejemplo {_ejemplo(primero, next(c for l, c in pares if l.id == primero.id), pregunta)}."))
+    if lote_d:                                       # «las 80 y las 130», «80 hectáreas y 130 hectáreas»
+        sin_ha = _HA_DICHAS.sub("", lote_d)
+        uno = CargaLabor._buscar_lote(pares, sin_ha, campo_d) if sin_ha != lote_d else []
+        varios, falta_uno = (uno, None) if len(uno) == 1 else CargaLabor._varios_lotes(pares, sin_ha, campo_d)
+        if varios:
+            return _lugar_varios(varios, campos, pares)
+        dicho = falta_uno or dicho
+    if not (lote_d and campo_d):                     # «Lote Acosta», y el campo es «Julio Acosta»
+        llamados = _campos_llamados([c.nombre for c in campos], _clave(dicho))
+        if len(llamados) == 1:
+            return _lugar_campos([c for c in campos if c.nombre == llamados[0]])
     texto = f"No encontré «{dicho}» entre tus lotes ni tus campos."
     if 0 < len(pares) <= MAX_LOTES:
         return _elegir(f"{texto} ¿Es alguno de estos?", todos, nombre,
