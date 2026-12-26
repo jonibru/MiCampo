@@ -5,7 +5,10 @@
 
 - El modelo solo clasifica y extrae; el sistema valida y ejecuta, y solo después del "Sí" (RB-05, RB-07, RB-09).
 - Un borrador en confirmación por vez por persona. Lo que llega mientras tanto y no es la respuesta queda en espera
-  y se confirma después, en el orden en que se mandó (RB-22). La pregunta vence a los 30 minutos (RB-22).
+  y se confirma después, en el orden en que se mandó (RB-22).
+- Lo que queda sin responder (RB-22, 25/12/2026): el worker revisa cada minuto y manda un recordatorio, uno solo. Una
+  carga, a los 30 minutos, y vence a las 3 horas; anular o corregir algo ya cargado, a los 10, y vence a los 30. Cuenta
+  desde la pregunta. Que venció se avisa cuando la persona vuelve a escribir.
 - El estado vive en mensaje_bot (estado y borrador) y cada paso queda en evento_bot (HU-09).
 - Audios (RB-03, RB-04): con transcriptor, el audio se baja, se guarda, se transcribe una sola vez (queda en
   mensaje_bot.transcripcion) y sigue el mismo camino que un texto. Sin transcriptor, se guarda y se avisa.
@@ -49,8 +52,11 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "espera": "confirmacion" | "dato" | "correccion",
      "campo": "mm",                         el dato preguntado, si espera == "dato"
      "opciones": [["compra", "Los compré"], ...],   los botones de esa pregunta, si tiene
-     "preguntado_en": "...",                hora de la última pregunta (vencimiento de 30 minutos, RB-22)
+     "preguntado_en": "...",                hora de la última pregunta: de ahí cuentan los plazos (RB-22)
      "preguntado_en_base": "...",           la misma, con el reloj de la base (para saber qué llegó después)
+     "recordar_en": "...",                  cuándo toca el recordatorio; no está si ya salió
+     "recordado_en": "...",                 cuándo salió
+     "vence_en": "...",                     hasta cuándo vale el "Sí"
      "omitidas": ["compra"],                cargas del mensaje que el bot todavía no hace
      "pregunta": "...",                     el texto de la última pregunta: el modelo interpreta la respuesta con ella
      "intentos": 1,                         respuestas seguidas que no cambiaron nada (a la segunda, la salida)
@@ -101,7 +107,18 @@ from micampo.operaciones.productos import pasaron_a_negativo
 
 log = logging.getLogger(__name__)
 
-VENCIMIENTO = timedelta(minutes=30)
+ESPERA_ELECCION = timedelta(minutes=30)     # para elegir de la lista de una consulta o contestar el aviso de compra
+
+
+@dataclass(frozen=True)
+class Plazo:
+    """Cuánto se espera una respuesta, desde la pregunta (RB-22, decisión del 25/12/2026)."""
+    recordar: timedelta
+    vencer: timedelta
+
+
+PLAZO_CARGA = Plazo(recordar=timedelta(minutes=30), vencer=timedelta(hours=3))
+PLAZO_CAMBIO = Plazo(recordar=timedelta(minutes=10), vencer=timedelta(minutes=30))      # anular o corregir algo ya cargado
 EN_VARIOS = ("labor", "lluvia", "silobolsa", "orden")     # una carga dicha para varios lotes, puntos de lluvia o bolsas, que se separa
 PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
@@ -166,6 +183,13 @@ class Contexto:
 
 def _es_orden(carga: dict) -> bool:
     return carga["tipo"] == "orden"
+
+
+def _plazo(b: dict) -> Plazo:
+    """El de una carga nueva o el de cambiar una ya hecha: anularla, elegir cuál o confirmar cómo queda corregida."""
+    cambia = "deshacer" in b or "modificar" in b or any(
+        carga.get("reemplaza") and carga["estado"] == "pendiente" for carga in b["cargas"])
+    return PLAZO_CAMBIO if cambia else PLAZO_CARGA
 
 
 def _quedo_hecha(carga: dict) -> str:
@@ -243,13 +267,17 @@ class Worker:
                mantener: bool = True) -> None:
         """Bucle de un hilo del worker. El webhook lo despierta con `aviso`. `mantener`: además hace el mantenimiento
         de cada minuto (lo hace uno solo). Al apagar termina el mensaje en curso y no toma otro."""
-        ultimo_rescate = 0.0
+        ultimo_rescate = ultimo_recordatorio = 0.0
         while not parar.is_set():
             try:
                 if mantener and (not ultimo_rescate or time.monotonic() - ultimo_rescate > 60):
                     self.liberar_trabados()
                     self.limpiar_claves()
                     ultimo_rescate = time.monotonic()
+                if mantener and (not ultimo_recordatorio or time.monotonic() - ultimo_recordatorio > 60):
+                    ultimo_recordatorio = time.monotonic()      # antes: si falla, se prueba en un minuto y se sigue atendiendo
+                    while not parar.is_set() and self.recordar_siguiente():
+                        aviso.set()                             # un «Sí» pudo quedar esperando a que saliera
                 if self.procesar_siguiente(aviso):
                     continue
             except Exception as e:  # noqa: BLE001 - el bucle no se cae por un error de base
@@ -258,10 +286,58 @@ class Worker:
             aviso.wait(espera)
             aviso.clear()
 
+    def recordar_siguiente(self) -> bool:
+        """Manda el recordatorio de una pregunta sin responder (RB-22). Devuelve False si no había ninguno para mandar.
+        Mientras esta transacción sigue abierta, los mensajes de esa persona esperan (app.tomar_recordatorio): un «Sí» que
+        llega justo se atiende después. Se anota antes de mandar, en otra transacción: si el servicio se corta en el medio,
+        no se manda dos veces."""
+        with transaccion(self.pool) as turno:
+            p = turno.cursor(row_factory=dict_row).execute("select * from app.tomar_recordatorio(%s)",
+                                                           (self.reloj(),)).fetchone()
+            if p is None:
+                return False
+            c, b = Contexto(p, p["usuario_id"], p["establecimiento_id"]), p["borrador"]
+            falla, salida = None, Salida()
+            try:
+                salida = self._recordatorio(b)
+            except Exception as e:  # noqa: BLE001 - un borrador que no se puede mostrar no frena a los demás
+                log.exception("no se pudo armar el recordatorio del mensaje %s", p["id"])
+                falla = e
+            b.pop("recordar_en", None)
+            b["recordado_en"] = self.reloj().isoformat()
+            with self._tx(c, p["id"]) as conn:
+                if falla is None:
+                    self._evento(c, p["id"], "recordatorio",
+                                 {"texto": salida.textos[0], "opciones": [o.id for o in salida.opciones or []]}, conn=conn)
+                self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
+            if falla is not None:
+                errores.registrar_en_mensaje(self.pool, p, "interno", falla)
+            self._enviar_a(p["telefono"], salida, p["id"], None, p)
+        return True
+
+    def _recordatorio(self, b: dict) -> Salida:
+        """El texto del recordatorio: qué quedó, qué falta y hasta qué hora se espera, con los botones de la pregunta."""
+        vence = datetime.fromisoformat(b["vence_en"])
+        if "deshacer" in b:
+            return Salida([textos.recordar_anular(_resumen(b["deshacer"]), vence)], OPCIONES_DESHACER)
+        if "modificar" in b:
+            return Salida([textos.recordar_cual(b["pregunta"], vence)])
+        carga, opciones = b["cargas"][b["actual"]], self._opciones(b)
+        falta = None
+        if b["espera"] == "dato":
+            falta = f"Me falta: {b['pregunta']}"
+        elif b["espera"] == "correccion":          # dijo que algo estaba mal: no se le ofrece cargarla así
+            falta = f"Querías corregir algo. {b['pregunta']}"
+        if b.get("grupo"):
+            lineas = [f"{i + 1}. {_resumen(b['cargas'][i])}." for i in self._pendientes(b)]
+            return Salida([textos.recordar_grupo(lineas, vence, falta)], opciones)
+        return Salida([textos.recordar_carga(_resumen(carga), vence, falta, corrige=bool(carga.get("reemplaza")),
+                                             completa=b["espera"] != "dato")], opciones)
+
     # Flujo -------------------------------------------------------------------------------------------------------
 
     def _procesar(self, m: dict) -> None:
-        if self.reloj() - m["enviado_en"] > EDAD_MAXIMA:
+        if self.reloj() - m["enviado_en"] > EDAD_MAXIMA and not self._estuvo_en_espera(m):
             self._descartar(m)
             return
         if self._frenado(m):
@@ -543,7 +619,7 @@ class Worker:
         e = (anterior.get("borrador") or {}).get("elegir")
         if not e or anterior["estado"] != "consulta_respondida":
             return False
-        if self.reloj() - datetime.fromisoformat(e["preguntado_en"]) > VENCIMIENTO:
+        if self.reloj() - datetime.fromisoformat(e["preguntado_en"]) > ESPERA_ELECCION:
             return False
         k = elegido(m["texto"], len(e["opciones"]))
         if k is None and len(textos.normalizar(m["texto"]).split()) <= PALABRAS_ELEGIR:
@@ -706,7 +782,7 @@ class Worker:
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "otra_carga"},
                          inicio, conn=conn)
-            self._marcar_pregunta(conn, b, b.get("pregunta"))      # vuelve a contar el plazo (RB-22)
+            self._marcar_pregunta(conn, b, b.get("pregunta"), contesto=False)     # vuelve a contar el plazo (RB-22)
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
             # Vuelve a la cola cuando se resuelva la carga pendiente, como lo que llega antes de la pregunta.
             self._evento(c, m["id"], "en_espera", {"motivo": "otra_carga", "pendiente": str(p["id"])}, conn=conn)
@@ -818,11 +894,22 @@ class Worker:
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "sin_cambios"})
         self._enviar(c, salida)
 
-    def _marcar_pregunta(self, conn, b: dict, texto: str | None) -> None:
-        """Anota la pregunta y su hora: el plazo de 30 minutos vuelve a contar (RB-22)."""
+    def _marcar_pregunta(self, conn, b: dict, texto: str | None, contesto: bool = True) -> None:
+        """Anota la pregunta y su hora: el plazo vuelve a contar (RB-22)."""
         b["pregunta"] = texto
-        b["preguntado_en"] = self.reloj().isoformat()
+        self._marcar_hora(conn, b, contesto)
+
+    def _marcar_hora(self, conn, b: dict, contesto: bool = True) -> None:
+        """La hora de la pregunta y sus plazos (RB-22). Si la persona `contesto`, lo que se pregunta ahora puede tener su
+        recordatorio; si no (llegó otra carga), el plazo vuelve a empezar pero no se le recuerda dos veces lo mismo."""
+        ahora_, plazo = self.reloj(), _plazo(b)
+        b["preguntado_en"] = ahora_.isoformat()
         b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+        b["vence_en"] = (ahora_ + plazo.vencer).isoformat()
+        if contesto:
+            b.pop("recordado_en", None)
+        if "recordado_en" not in b:
+            b["recordar_en"] = (ahora_ + plazo.recordar).isoformat()
 
     def _repreguntar(self, c: Contexto, p: dict, accion: str) -> None:
         b = p["borrador"]
@@ -938,8 +1025,7 @@ class Worker:
                 else:
                     b = {"deshacer": d, "espera": "confirmacion"}
                     texto = textos.CONFIRMAR_DESHACER.format(resumen=_resumen(d))
-                    b["preguntado_en"] = self.reloj().isoformat()
-                    b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+                    self._marcar_hora(conn, b)
                     self._evento(c, m["id"], "pregunta", {"texto": texto, "opciones": ["si", "cancelar"]}, conn=conn)
                     self._guardar(conn, c, m["id"], "esperando_confirmacion", b)
                     salida = Salida([texto], OPCIONES_DESHACER)
@@ -1066,8 +1152,7 @@ class Worker:
                         opciones: list[Opcion] | None, prefijo: str | None) -> None:
         if prefijo:
             texto = f"{prefijo} {texto}"
-        b["preguntado_en"] = self.reloj().isoformat()
-        b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+        self._marcar_hora(conn, b)
         salida.textos.append(texto)
         salida.opciones = opciones
         self._evento(c, mensaje_id, "pregunta", {"texto": texto, "opciones": [o.id for o in opciones or []]}, conn=conn)
@@ -1274,7 +1359,7 @@ class Worker:
         puesto. Devuelve False si no la contesta: el mensaje sigue su camino."""
         m = c.mensaje
         oferta = (self._anterior(c).get("borrador") or {}).get("comprar")
-        if oferta and self.reloj() - datetime.fromisoformat(oferta["preguntado_en"]) > VENCIMIENTO:
+        if oferta and self.reloj() - datetime.fromisoformat(oferta["preguntado_en"]) > ESPERA_ELECCION:
             oferta = None
         respuesta = textos.respuesta_a_la_compra(m["texto"])
         if (oferta and respuesta == "despues") or textos.normalizar(m["texto"]) == textos.normalizar(textos.DESPUES_COMPRA):
@@ -1569,8 +1654,7 @@ class Worker:
             if "cargas" in b:
                 self._marcar_pregunta(conn, b, salida.textos[-1])
             else:
-                b["preguntado_en"] = self.reloj().isoformat()
-                b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+                self._marcar_hora(conn, b)
             self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(c.mensaje["id"]), "accion": accion}, conn=conn)
             self._evento(c, p["id"], "pregunta", {"texto": salida.textos[-1]}, conn=conn)
             self._guardar(conn, c, p["id"], "esperando_confirmacion", b)
@@ -1773,7 +1857,10 @@ class Worker:
         return m["creado_en"] < datetime.fromisoformat(p["borrador"]["preguntado_en_base"])
 
     def _vencido(self, p: dict) -> bool:
-        return self.reloj() - datetime.fromisoformat(p["borrador"]["preguntado_en"]) > VENCIMIENTO
+        b = p["borrador"]
+        if "vence_en" not in b:         # preguntado antes del 25/12/2026
+            return self.reloj() - datetime.fromisoformat(b["preguntado_en"]) > _plazo(b).vencer
+        return self.reloj() > datetime.fromisoformat(b["vence_en"])
 
     def _metricas(self, c: Contexto) -> dict:
         """Lo que costó el mensaje (RNF-12). La duración suma la de cada llamada, aunque corran a la vez."""
@@ -1825,6 +1912,14 @@ class Worker:
                 "rechazado", "número no registrado" if resultado == "nada" else f"teléfono sin verificar: {resultado}")
             conn.execute("select app.actualizar_mensaje(%s, %s, p_error => %s)", (m["id"], estado, error))
         self._enviar_a(m["telefono"], Salida([textos.VERIFICACION[resultado]]), m["id"], None, m)
+
+    def _estuvo_en_espera(self, m: dict) -> bool:
+        """Si el mensaje vuelve de esperar que se resuelva otra carga (RB-22): llegó a tiempo y el bot lo demoró."""
+        if m["usuario_id"] is None:
+            return False
+        with transaccion(self.pool, m["usuario_id"], m["establecimiento_id"], "bot", m["id"]) as conn:
+            return conn.execute("select exists (select 1 from evento_bot where mensaje_id = %s and paso = 'en_espera')",
+                                (m["id"],)).fetchone()[0]
 
     def _descartar(self, m: dict) -> None:
         """Mensaje demorado: queda registrado como rechazado, sin procesar y sin responder. Nada se guarda."""
