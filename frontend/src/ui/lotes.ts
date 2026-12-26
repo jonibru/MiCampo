@@ -1,4 +1,4 @@
-import type { Campo, CicloResumen, Lote } from "../api/tipos";
+import type { Campo, CicloResumen, Labor, Lote } from "../api/tipos";
 import { campanaDelCiclo } from "../util/ciclos";
 import { fechaCorta, nombreCampana } from "../util/fechas";
 import { sumarTextos } from "../util/numeros";
@@ -14,6 +14,10 @@ export const lotesDe = (campos: Campo[]): LoteDeCampo[] => campos.flatMap((c) =>
 export function tieneCultivo<T extends Pick<Lote, "ciclo">>(l: T): l is T & { ciclo: CicloResumen } {
   return l.ciclo?.estado === "abierto";
 }
+
+/** Las siembras de esas labores, de la primera a la última: la lluvia del cultivo se cuenta desde la primera. */
+export const siembrasDe = (labores: Labor[]): Labor[] =>
+  labores.filter((l) => l.tipo.codigo === "siembra").sort((a, b) => a.fecha.localeCompare(b.fecha) || a.creado_en.localeCompare(b.creado_en));
 
 /** "Soja", o "En preparación". */
 export const cultivoDelLote = (l: Pick<Lote, "ciclo">): string => (tieneCultivo(l) ? l.ciclo.cultivo?.nombre ?? l.ciclo.nombre : "En preparación");

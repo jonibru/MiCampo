@@ -257,7 +257,7 @@ def test_gasto_del_establecimiento_en_la_campana(pool, est):
     assert (e.desmontes_usd, e.desmontes_ha) == (Decimal("500.00"), Decimal("5.00"))
     assert e.total_usd == Decimal("3900.00")
     assert e.ha == Decimal("185.00")
-    assert e.total_ha_usd == Decimal("21.08")                           # 3900 / 185
+    assert e.total_ha_usd == Decimal("18.38")                           # 3400 / 185: sin los desmontes
     assert e.incompletas == 1
     assert (anterior.total_usd, anterior.desmontes_usd) == (Decimal("950.00"), Decimal("0"))
 
@@ -271,6 +271,7 @@ def test_gasto_del_establecimiento_suma_los_lotes_en_preparacion(pool, est):
         e = g.gasto_establecimiento(conn, 2026)
     assert [(x.lote, x.total_usd) for x in e.en_preparacion] == [("Lote 4", Decimal("200.00"))]
     assert e.produccion_usd == Decimal("3600.00")
+    assert (e.ha, e.total_ha_usd) == (Decimal("185.00"), Decimal("18.38"))   # 3400 / 185: el barbecho va aparte
 
 
 # Gasto de un período (logs: «los costos de este mes del lote molino») ---------------------------------------------

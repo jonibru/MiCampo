@@ -45,3 +45,33 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 | 25 Dic 2026 | El Historial muestra los últimos 6 meses, de a 15 cargas (RF-38) | Con 30 días, una siembra de hace un mes y medio parecía perdida |
 |---|---|---|
+
+---
+
+## 26/12/2026: correcciones del panel, etapa 1
+
+**Antes:** el gasto por ha del establecimiento dividía también lo gastado en lotes en preparación y en desmontes por las ha de los cultivos, y daba de más. La lluvia desde la siembra contaba desde la última siembra en una pantalla y desde la primera en otras. Al cerrar un lote se perdía su cuenta de margen.
+
+#### RN-15, se agrega
+
+> El costo por ha del establecimiento es solo lo de los cultivos sobre sus ha. Los lotes en preparación y los desmontes suman en el total y se muestran aparte (26/12/2026).
+
+#### RN-29, se agrega
+
+> Al cerrar un lote, su cuenta de margen guardada queda para mirar, con el precio y el flete que regían el día del cierre. No se edita, y un precio posterior no la cambia (26/12/2026).
+
+#### RF-35, se agrega
+
+> La lluvia desde la siembra cuenta desde la primera siembra del ciclo, y siempre se muestra desde qué día. Se puede contar desde otra siembra u otra fecha. Sin nada cargado dice "Sin lluvias cargadas"; "0 mm" es solo si alguien cargó un cero (26/12/2026).
+
+#### RF-37, se agrega
+
+> Los valores sin cargar van primero, y quien ve costos sabe cuántas labores de la campaña quedaron sin costo por cada uno (26/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | El costo por ha del establecimiento es solo de los cultivos (RN-15) | Mezclaba gastos de lotes sin sus ha en la cuenta |
+|---|---|---|
+| 26 Dic 2026 | La cuenta de margen de un lote cerrado se conserva, con el precio del día del cierre (RN-29) | Al cerrar el lote se perdía |
+| 26 Dic 2026 | La lluvia se cuenta desde la primera siembra (RF-35) | Dos pantallas daban números distintos |
+| 26 Dic 2026 | El detalle de una labor muestra el precio de cada producto y del servicio con que se costeó (RN-10, RB-18) | No se podía revisar de dónde salía el costo |

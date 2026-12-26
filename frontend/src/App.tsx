@@ -35,6 +35,7 @@ import { Silobolsas } from "./pantallas/Silobolsas";
 import { Lotes } from "./pantallas/Lotes";
 import { CalculadoraLote } from "./pantallas/margen/CalculadoraLote";
 import { Calculadoras } from "./pantallas/margen/Calculadoras";
+import { CuentaCerrada } from "./pantallas/margen/CuentaCerrada";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
 import { puedeVerTodo, useSesion, useYo } from "./sesion";
@@ -145,6 +146,7 @@ function ConSesion() {
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
         <Route path="/cuanto-me-deja" element={<Calculadoras />} />
         <Route path="/cuanto-me-deja/:id" element={<CalculadoraLote />} />
+        <Route path="/cuanto-me-deja/cerrado/:ciclo" element={<CuentaCerrada />} />
         <Route path="/ordenes" element={<Ordenes />} />
         <Route path="/ordenes/nueva" element={<CargarOrden />} />
         <Route path="/ordenes/:id" element={<DetalleOrden />} />

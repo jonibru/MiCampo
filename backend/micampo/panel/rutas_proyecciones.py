@@ -21,7 +21,8 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         with sesion(request) as (conn, _s):
             lista = op.calculadoras(conn)
             return {"lotes": [_calculadora(c) for c in lista.lotes],
-                    "sin_cultivo": [{"id": str(l.id), "nombre": l.nombre, "campo": l.campo} for l in lista.sin_cultivo]}
+                    "sin_cultivo": [{"id": str(l.id), "nombre": l.nombre, "campo": l.campo} for l in lista.sin_cultivo],
+                    "cerrados": [_calculadora(c) for c in lista.cerrados]}
 
     @rutas.get("/lotes/{lote_id}/proyeccion")
     def una(request: Request, lote_id: str):
@@ -49,6 +50,7 @@ def _calculadora(c: op.Calculadora | None) -> dict | None:
     return {
         "lote": {"id": str(c.lote_id), "nombre": c.lote, "campo": c.campo},
         "ciclo": {"id": str(c.ciclo_id), "nombre": c.ciclo},
+        "cerrado": c.cerrado and c.cerrado.isoformat(),
         "cultivo": {"id": str(c.cultivo_id), "nombre": c.cultivo},
         "ha": numero_json(c.ha),
         "gastado_ha": numero_json(c.gastado_ha),

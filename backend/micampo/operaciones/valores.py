@@ -101,6 +101,25 @@ def precios_del_grano(conn: psycopg.Connection) -> dict[UUID, PrecioGrano]:
             for cultivo, _ in ultimos}
 
 
+def precios_al_cierre(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> dict[UUID, PrecioGrano]:
+    """Por ciclo cerrado, el precio y el flete de su grano que regían el día del cierre. Si el primero se cargó después (un
+    cierre con fecha anterior), ese."""
+    precios: dict[UUID, dict[str, Decimal]] = {}
+    for ciclo_id, concepto, valor in conn.execute(
+            """select c.id, k.concepto, v.valor
+                 from ciclo c cross join unnest(array['precio_grano', 'flete_comision']) k(concepto)
+                 cross join lateral (
+                   select r.valor from valor_referencia r
+                    where r.establecimiento_id = c.establecimiento_id and r.concepto = k.concepto
+                      and r.cultivo_id = c.cultivo_id and r.archivado_en is null
+                    order by r.vigente_desde > c.fecha_cierre,
+                             case when r.vigente_desde <= c.fecha_cierre then r.orden end desc, r.orden limit 1) v
+                where c.establecimiento_id = app.establecimiento_id() and c.id = any(%s) and c.fecha_cierre is not null""",
+            (ciclo_ids,)).fetchall():
+        precios.setdefault(ciclo_id, {})[concepto] = valor
+    return {ciclo: PrecioGrano(p.get("precio_grano"), p.get("flete_comision")) for ciclo, p in precios.items()}
+
+
 def cambiar_precio_grano(conn: psycopg.Connection, cultivo_id: UUID, campana_anio: int, precio_t: Decimal,
                          flete_t: Decimal) -> None:
     """Carga una fila nueva por cada valor que cambió. Vale para todos los lotes de ese grano. Solo el dueño (la base)."""

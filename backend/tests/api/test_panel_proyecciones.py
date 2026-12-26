@@ -73,7 +73,7 @@ def habilitar(admin, e, visibilidad):
 def test_antes_de_guardar_trae_lo_que_ya_se_sabe(cliente, est):
     assert ok(cliente.get(ruta(est), headers=est["h_dueno"])) == {
         "lote": {"id": str(est["lote"]), "nombre": "Las 80", "campo": "Campo"},
-        "ciclo": {"id": est["ciclo"], "nombre": "Soja 2026/27"}, "cultivo": {"id": str(est["soja"]), "nombre": "Soja"},
+        "ciclo": {"id": est["ciclo"], "nombre": "Soja 2026/27"}, "cerrado": None, "cultivo": {"id": str(est["soja"]), "nombre": "Soja"},
         "ha": "80", "gastado_ha": "84.65", "incompletas": 0, "precio": None, "flete": None, "guardada": None,
         "cargado_despues": None, "resultado": None}
 
@@ -89,7 +89,16 @@ def test_se_guarda_y_queda(cliente, est):
         {"nombre": "bueno", "rinde": "2800", "por_ha": "338.35", "lote": "27068"}]}
     assert ok(cliente.get(ruta(est), headers=est["h_dueno"])) == guardado
     assert ok(cliente.get("/api/proyecciones", headers=est["h_dueno"])) == {
-        "lotes": [guardado], "sin_cultivo": [{"id": str(est["bajo"]), "nombre": "Bajo", "campo": "Campo"}]}
+        "lotes": [guardado], "sin_cultivo": [{"id": str(est["bajo"]), "nombre": "Bajo", "campo": "Campo"}], "cerrados": []}
+
+
+def test_al_cerrar_el_lote_la_cuenta_sigue_en_la_lista(cliente, pool, est):
+    guardado = ok(cliente.put(ruta(est), json=cuerpo(est), headers=est["h_dueno"]))
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        lab.cerrar_lote(conn, est["lote"], HOY, HOY)
+    lista = ok(cliente.get("/api/proyecciones", headers=est["h_dueno"]))
+    assert lista["lotes"] == []
+    assert lista["cerrados"] == [{**guardado, "cerrado": HOY.isoformat()}]
 
 
 def test_un_lote_sin_cultivo_no_tiene_calculadora(cliente, est):

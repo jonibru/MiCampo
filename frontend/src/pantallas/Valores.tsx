@@ -2,8 +2,9 @@ import { falloSinDatos } from "../api/consultas";
 import { useState, type FormEvent } from "react";
 import { ErrorApi } from "../api/cliente";
 import type { CambioEquipo, CambioValor, EquipoOrden, ValorReferencia } from "../api/tipos";
+import { useGastoEstablecimiento } from "../api/gastos";
 import { useGuardarValores, useValores } from "../api/valores";
-import { useYo } from "../sesion";
+import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta } from "../util/fechas";
@@ -44,6 +45,7 @@ export function Valores() {
   const yo = useYo();
   const esDueno = yo.data?.rol === "dueno";
   const consulta = useValores();
+  const gasto = useGastoEstablecimiento(null, !!yo.data && puedeVerCostos(yo.data));
   const guardar = useGuardarValores();
   const unaVez = useUnaVez();
   // Solo lo que la persona tocó: clave → texto escrito.
@@ -76,6 +78,11 @@ export function Valores() {
   ];
   const equipos = v.equipos ?? [];
   const vigente = (f: Fila) => f.actual.valor;
+  /** Las labores de esta campaña que esperan ese valor para tener su costo; solo lo sabe quien ve costos (RB-18). */
+  const esperan = (f: Fila) => (gasto.data?.pendientes ?? []).filter((p) => p.falta.includes(`el valor de referencia de ${f.etiqueta}`)).length;
+  // Lo que falta va primero, y arriba lo que más labores deja sin costo (pedido del 24/12/2026).
+  const faltan = filas.filter((f) => vigente(f) === null).sort((a, b) => esperan(b) - esperan(a));
+  const cargados = filas.filter((f) => vigente(f) !== null);
 
   const texto = (f: Fila) => escritos[f.clave] ?? (vigente(f) === null ? "" : paraEditar(vigente(f)!));
 
@@ -140,32 +147,47 @@ export function Valores() {
     });
   }
 
+  const campo = (f: Fila) => {
+    const id = `valor-${f.clave.replace(/\W+/g, "-")}`;
+    const error = errores[f.clave];
+    const espera = vigente(f) === null ? esperan(f) : 0;
+    return (
+      <div key={f.clave} className="campo">
+        <label htmlFor={id}>{f.etiqueta}</label>
+        {esDueno ? (
+          <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="Sin cargar" value={texto(f)}
+            onChange={(e) => escribir(f.clave, e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : `${id}-ayuda`} />
+        ) : (
+          <div id={id} className="campo__numero">{vigente(f) === null ? "Sin cargar" : formatearSinCeros(vigente(f)!)}</div>
+        )}
+        <span id={`${id}-ayuda`} className="suave">
+          {f.unidad}
+          {f.actual.vigente_desde && ` · desde el ${fechaCorta(f.actual.vigente_desde)}`}
+        </span>
+        {espera > 0 && <span className="suave" style={{ display: "block" }}>{espera === 1 ? "1 labor de esta campaña sin costo por esto" : `${espera} labores de esta campaña sin costo por esto`}</span>}
+        {error && <span id={`${id}-error`} className="campo__error">{error}</span>}
+      </div>
+    );
+  };
+
   return (
     <>
       <Encabezado titulo="Valores de referencia" volver={volver} />
       <form onSubmit={enviar} noValidate aria-label="Valores de referencia">
         <section className="hoja valores" aria-label="Servicios">
             <p className="suave" style={{ marginTop: 0 }}>Se usan solos para costear cada labor. Un cambio rige desde hoy y no modifica los costos ya cargados.</p>
-            {filas.map((f) => {
-              const id = `valor-${f.clave.replace(/\W+/g, "-")}`;
-              const error = errores[f.clave];
-              return (
-                <div key={f.clave} className="campo">
-                  <label htmlFor={id}>{f.etiqueta}</label>
-                  {esDueno ? (
-                    <input id={id} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="Sin cargar" value={texto(f)}
-                      onChange={(e) => escribir(f.clave, e.target.value)} aria-invalid={!!error} aria-describedby={error ? `${id}-error` : `${id}-ayuda`} />
-                  ) : (
-                    <div id={id} className="campo__numero">{vigente(f) === null ? "Sin cargar" : formatearSinCeros(vigente(f)!)}</div>
-                  )}
-                  <span id={`${id}-ayuda`} className="suave">
-                    {f.unidad}
-                    {f.actual.vigente_desde && ` · desde el ${fechaCorta(f.actual.vigente_desde)}`}
-                  </span>
-                  {error && <span id={`${id}-error`} className="campo__error">{error}</span>}
-                </div>
-              );
-            })}
+            {faltan.length > 0 && (
+              <div role="group" className="valores__grupo" aria-labelledby="valores-faltan">
+                <h2 className="historial__fecha" id="valores-faltan">Sin cargar ({faltan.length})</h2>
+                {faltan.map(campo)}
+              </div>
+            )}
+            {cargados.length > 0 && (
+              <div role="group" className="valores__grupo" aria-labelledby="valores-cargados">
+                {faltan.length > 0 && <h2 className="historial__fecha" id="valores-cargados">Ya cargados</h2>}
+                {cargados.map(campo)}
+              </div>
+            )}
         </section>
         {equipos.length > 0 && (
           <section className="hoja" aria-label="Tanque y caldo">

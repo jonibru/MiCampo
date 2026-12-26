@@ -1,6 +1,7 @@
 """Calculadora de margen, «¿Cuánto me deja?» (mejoras de diciembre, punto 2; decisiones D3, D8 y del 24/12/2026).
 
-Una por lote y campaña: cultivo, campaña y ha salen del ciclo en curso. La persona pone tres rindes, el precio, el flete, lo
+Una por lote y campaña: cultivo, campaña y ha salen del ciclo en curso. Al cerrar el lote la cuenta guardada queda para mirarla,
+con el precio que regía el día del cierre, y no se cambia más (pedido del 24/12/2026). La persona pone tres rindes, el precio, el flete, lo
 que falta gastar, la cosecha y el alquiler; lo ya gastado sale de las labores (gastos.py). Se guarda lo que puso, no el
 resultado, que se calcula cada vez (margen.py). Es una estimación: no cambia costos ni stock.
 
@@ -173,6 +174,7 @@ class Calculadora:
     precio_t: Decimal | None
     flete_t: Decimal | None
     guardada: Guardada | None
+    cerrado: date | None = None                  # cuándo se cerró el ciclo; None si sigue en curso
 
     @property
     def cuenta(self) -> Cuenta | None:
@@ -205,6 +207,7 @@ class Calculadora:
 class Lista:
     lotes: list[Calculadora]                     # por grano, campo y lote
     sin_cultivo: list[Lote]
+    cerrados: list[Calculadora]                  # las guardadas de ciclos ya cerrados, primero el último que se cerró
 
 
 def _controlar(conn: psycopg.Connection) -> None:
@@ -212,34 +215,40 @@ def _controlar(conn: psycopg.Connection) -> None:
         raise SinPermiso(SIN_PERMISO)
 
 
-def _armar(conn: psycopg.Connection, lotes: list[Lote]) -> list[Calculadora]:
-    """La calculadora de cada lote con cultivo, en el orden en que vienen."""
-    ciclos = [l.ciclo.id for l in lotes]
+def _armar(conn: psycopg.Connection, ciclos: list[UUID]) -> list[Calculadora]:
+    """La calculadora de cada ciclo con cultivo, en el orden en que vienen."""
     guardadas = {f[0]: Guardada(*f[1:]) for f in conn.execute(
         "select ciclo_id, rinde_malo, rinde_normal, rinde_bueno, gastos_a_mano_usd_ha, falta_gastar_usd_ha, "
         "gastado_al_guardar_usd_ha, cosecha_usd_ha, campo, coalesce(alquiler_kg_ha, alquiler_pct) from proyeccion "
         "where establecimiento_id = app.establecimiento_id() and ciclo_id = any(%s)", (ciclos,)).fetchall()}
     precios = valores.precios_del_grano(conn)
+    al_cierre = valores.precios_al_cierre(conn, ciclos)
     sin_precio = valores.PrecioGrano(None, None)
     return [Calculadora(g.lote_id, g.lote, g.campo, g.ciclo_id, g.ciclo, g.cultivo_id, g.cultivo, g.campana_anio, g.ha_limpias,
-                        g.total_ha_usd or Decimal(0), g.incompletas, (p := precios.get(g.cultivo_id, sin_precio)).precio_t,
-                        p.flete_t, guardadas.get(g.ciclo_id)) for g in gastos.gasto_ciclos(conn, ciclos)]
+                        g.total_ha_usd or Decimal(0), g.incompletas, (p := al_cierre.get(g.ciclo_id, sin_precio) if g.fecha_cierre
+                                                         else precios.get(g.cultivo_id, sin_precio)).precio_t,
+                        p.flete_t, guardadas.get(g.ciclo_id), g.fecha_cierre) for g in gastos.gasto_ciclos(conn, ciclos)]
 
 
 def calculadora(conn: psycopg.Connection, lote_id: UUID) -> Calculadora | None:
     """La del ciclo en curso. None si el lote todavía no tiene cultivo."""
     _controlar(conn)
     lote = obtener_lote(conn, lote_id)
-    return _armar(conn, [lote])[0] if lote.ciclo and lote.ciclo.cultivo_id else None
+    return _armar(conn, [lote.ciclo.id])[0] if lote.ciclo and lote.ciclo.cultivo_id else None
 
 
 def calculadoras(conn: psycopg.Connection) -> Lista:
-    """Las de todos los lotes que tienen cultivo, juntas por grano, y los lotes que todavía no tienen."""
+    """Las de todos los lotes que tienen cultivo, juntas por grano, los lotes que todavía no tienen y las
+    cuentas guardadas de los ciclos ya cerrados."""
     _controlar(conn)
     lotes = [l for c in listar_campos(conn) for l in c.lotes]
     con = [l for l in lotes if l.ciclo and l.ciclo.cultivo_id]
-    return Lista(sorted(_armar(conn, con), key=lambda x: (x.cultivo, -x.campana_anio)),
-                 [l for l in lotes if not (l.ciclo and l.ciclo.cultivo_id)])
+    cerrados = [f[0] for f in conn.execute(
+        """select c.id from proyeccion p join ciclo c on c.id = p.ciclo_id join lote l on l.id = c.lote_id
+            where p.establecimiento_id = app.establecimiento_id() and c.estado = 'cerrado'
+            order by c.fecha_cierre desc, l.nombre, c.id""").fetchall()]
+    return Lista(sorted(_armar(conn, [l.ciclo.id for l in con]), key=lambda x: (x.cultivo, -x.campana_anio)),
+                 [l for l in lotes if not (l.ciclo and l.ciclo.cultivo_id)], _armar(conn, cerrados))
 
 
 # Con qué se paga una orden del plaguero -------------------------------------------------------------------------------

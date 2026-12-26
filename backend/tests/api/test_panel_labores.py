@@ -264,6 +264,7 @@ def test_carpida_con_el_precio_por_ha_o_con_el_costo_dicho(cliente, est, dolar_a
         {"concepto": "servicio_labor", "tipo_labor": "carpida", "valor": "15"}]}, headers=est["h_dueno"]))
     ref = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", ha="20"), headers=est["h_dueno"]), 201)
     assert (ref["costos"]["costo_servicio_usd"], ref["costos"]["costo_incompleto"]) == ("300.00", False)
+    assert ref["costos"]["precio_servicio_ha_usd"] is not None                 # el detalle dice con qué precio se costeó
     dicho = ok(cliente.post("/api/labores", json=labor(est, tipo="carpida", ha="20", costo_real={
         "importe": "400000", "por": "total", "moneda": "ARS"}), headers=est["h_dueno"]), 201)
     assert dicho["costos"]["costo_servicio_usd"] == "400.00" and dicho["contratado"] is False

@@ -383,6 +383,8 @@ export interface Calculadora {
   lote: { id: string; nombre: string; campo: string };
   /** "Soja 2026/27". */
   ciclo: { id: string; nombre: string };
+  /** El día que se cerró el ciclo; null si sigue en curso. Cerrado, el precio es el que regía ese día. */
+  cerrado?: string | null;
   cultivo: { id: string; nombre: string };
   ha: string;
   /** Por ha, de las labores cargadas. */
@@ -406,6 +408,8 @@ export interface ListaCalculadoras {
   /** Los que tienen cultivo, juntos por grano. */
   lotes: Calculadora[];
   sin_cultivo: { id: string; nombre: string; campo: string }[];
+  /** Las guardadas de los ciclos ya cerrados, primero el último que se cerró. Una respuesta vieja no las trae. */
+  cerrados?: Calculadora[];
 }
 
 export interface DatosCalculadora extends ProyeccionGuardada {
@@ -571,6 +575,7 @@ export interface GastoEstablecimiento {
   total_usd: string;
   /** Las ha de los ciclos con cultivo. */
   ha: string;
+  /** Solo lo de los cultivos: lotes en preparación y desmontes suman en el total pero no acá. */
   total_ha_usd: string | null;
   incompletas: number;
   pendientes: PendienteGasto[];

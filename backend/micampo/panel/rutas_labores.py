@@ -396,14 +396,14 @@ def _con_costos(destino: dict, **importes) -> dict:
     return destino
 
 
-def _costos(l: op_labores.Labor, con_precio_servicio: bool = False) -> dict | None:
+def _costos(l: op_labores.Labor) -> dict | None:
     c = l.costos
     if c is None:
         return None
-    r = {"costo_servicio_usd": _texto(c.costo_servicio_usd), "costo_insumos_usd": _texto(c.costo_insumos_usd),
-         "costo_total_usd": _texto(c.costo_total_usd), "costo_total_ha_usd": _texto(c.costo_total_ha_usd),
-         "costo_incompleto": c.costo_incompleto}
-    return {"precio_servicio_ha_usd": _texto(c.precio_servicio_ha_usd), **r} if con_precio_servicio else r
+    return {"precio_servicio_ha_usd": _texto(c.precio_servicio_ha_usd),
+            "costo_servicio_usd": _texto(c.costo_servicio_usd), "costo_insumos_usd": _texto(c.costo_insumos_usd),
+            "costo_total_usd": _texto(c.costo_total_usd), "costo_total_ha_usd": _texto(c.costo_total_ha_usd),
+            "costo_incompleto": c.costo_incompleto}
 
 
 def _temporales(l: op_labores.Labor) -> dict | None:
@@ -491,7 +491,7 @@ def revision_json(r: op_labores.Revision, pedido: dict) -> dict:
         "avisos": r.avisos,
     }
     if l.costos is not None:
-        respuesta["costos"] = _costos(l, con_precio_servicio=True)
+        respuesta["costos"] = _costos(l)
         respuesta["costo_real"] = _costo_real(l)
     return respuesta
 

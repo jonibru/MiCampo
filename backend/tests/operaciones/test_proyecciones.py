@@ -125,6 +125,49 @@ def test_un_ciclo_cerrado_ya_no_se_estima_y_el_que_sigue_empieza_de_cero(pool, e
     assert (ver(pool, est).cultivo, ver(pool, est).guardada) == ("Girasol", None)
 
 
+def cerrados(pool, e):
+    with como(pool, e) as conn:
+        return op.calculadoras(conn).cerrados
+
+
+def cerrar(pool, e, lote="lote", fecha=HOY):
+    with como(pool, e) as conn:
+        lab.cerrar_lote(conn, e[lote], fecha, HOY)
+
+
+def test_la_cuenta_de_un_lote_cerrado_queda_con_el_precio_del_cierre(admin, pool, est):
+    """Pedido del 24/12/2026: al cerrar el lote se perdía. Un precio posterior no la cambia."""
+    antes = guardar(pool, est)
+    guardar(pool, est, "Molino")
+    admin.execute("update valor_referencia set vigente_desde = %s where establecimiento_id = %s", (date(2026, 12, 10), est["est"]))
+    cerrar(pool, est, fecha=date(2026, 12, 20))
+    guardar(pool, est, "Lote 5", precio="400", flete="70")                 # la misma soja, después del cierre
+    [x] = cerrados(pool, est)
+    assert (x.lote, x.ciclo, x.cerrado, x.precio_t, x.flete_t) == ("Las 80", "Soja 2026/27", date(2026, 12, 20), 300, 55)
+    assert x.resultado == antes.resultado
+    with como(pool, est) as conn:
+        assert [l.lote for l in op.calculadoras(conn).lotes] == ["Molino", "Lote 5"]
+
+
+def test_un_cierre_con_fecha_anterior_al_primer_precio_usa_ese(admin, pool, est):
+    guardar(pool, est)
+    admin.execute("update valor_referencia set vigente_desde = %s where establecimiento_id = %s", (date(2026, 12, 22), est["est"]))
+    cerrar(pool, est, fecha=date(2026, 12, 20))
+    assert (cerrados(pool, est)[0].precio_t, cerrados(pool, est)[0].flete_t) == (300, 55)
+
+
+def test_un_lote_cerrado_sin_cuenta_guardada_no_aparece(pool, est):
+    cerrar(pool, est)
+    assert cerrados(pool, est) == []
+
+
+def test_las_cerradas_de_otro_establecimiento_no_se_ven(admin, pool, est):
+    otro = crear_establecimiento(admin, "Vecino con cuentas")
+    guardar(pool, est)
+    cerrar(pool, est)
+    assert len(cerrados(pool, est)) == 1 and cerrados(pool, otro) == []
+
+
 def test_la_lista_trae_los_lotes_con_cultivo_y_los_que_faltan(pool, est):
     guardar(pool, est)
     with como(pool, est) as conn:

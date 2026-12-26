@@ -179,6 +179,46 @@ describe("la lista de lotes", () => {
   });
 });
 
+describe("al cerrar el lote (pedido del 24/12/2026)", () => {
+  /** Cierra el Lote 1 como lo hace el panel, y después cambia el precio de la soja. */
+  function cerrado() {
+    const e = ejemplo({ guardada: {} });
+    const lote = e.lotes.find((l) => l.id === "lo-1")!;
+    lote.cerrados.push({ id: "ci-1", nombre: "Soja 2026/27", fecha_inicio: lote.ciclo!.fecha_inicio, fecha_cierre: HOY, ha_limpias: "80.00", grano: e.granos["cu-1"] });
+    lote.ciclo = null;
+    e.granos["cu-1"] = { precio: "500", flete: "10" };
+  }
+
+  it("la cuenta queda en Cerrados, con el precio del cierre, y se mira sin poder cambiarla", async () => {
+    cerrado();
+    const { usuario } = abrir("dueno", "/cuanto-me-deja");
+    const lista = await screen.findByRole("list", { name: "Cuentas de lotes cerrados" });
+    await usuario.click(within(lista).getByRole("link", { name: "Lote 1, Soja 2026/27 · cerrado el jue 3/12. Deja US$ 191,35 por ha con rinde normal" }));
+    expect(await screen.findByRole("table", { name: "Si el rinde es" })).toBeInTheDocument();
+    expect(renglon(/^Te deja/)).toEqual(["19,85", "191,35", "338,35"]);
+    const numeros = screen.getByRole("region", { name: "Los números de la cuenta" });
+    expect(numeros).toHaveTextContent("US$ 300 por tonelada");
+    expect(numeros).toHaveTextContent("Alquilado, 400 kg por ha");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
+  });
+
+  it("sin cuentas de lotes cerrados no aparece, y una dirección vieja lo dice", async () => {
+    const { unmount } = abrir("dueno", "/cuanto-me-deja");
+    await screen.findByRole("list", { name: "Lotes de Soja 2026/27" });
+    expect(screen.queryByRole("region", { name: "Cerrados" })).not.toBeInTheDocument();
+    unmount();
+    abrir("dueno", "/cuanto-me-deja/cerrado/nada");
+    expect(await screen.findByText("No hay una cuenta guardada de ese lote cerrado.")).toBeInTheDocument();
+  });
+
+  it("el encargado que no ve márgenes tampoco la ve (RB-18)", async () => {
+    cerrado();
+    abrir("encargado", "/cuanto-me-deja/cerrado/ci-1");
+    expect(await screen.findByText(/No tenés permiso para ver los márgenes/)).toBeInTheDocument();
+  });
+});
+
 describe("la calculadora de un lote", () => {
   it("hace la cuenta con los tres rindes mientras se escribe (el ejemplo del diseño), sin guardar nada", async () => {
     ejemplo();

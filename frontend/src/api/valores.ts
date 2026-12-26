@@ -21,7 +21,7 @@ export function useGuardarValores() {
   const consultas = useQueryClient();
   return useMutation({
     mutationFn: (cambios: { valores: CambioValor[]; equipos: CambioEquipo[] }) => api.pedir<ValoresReferencia>("POST", "/api/valores-referencia", cambios),
-    // También si falla: un corte puede haber guardado.
-    onSettled: () => consultas.invalidateQueries({ queryKey: [CLAVE] }),
+    // También si falla: un corte puede haber guardado. Un valor nuevo completa las labores que lo esperaban (RN-10).
+    onSettled: () => Promise.all([CLAVE, "gasto"].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
   });
 }
