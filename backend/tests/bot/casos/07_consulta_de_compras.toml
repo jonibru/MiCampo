@@ -1,9 +1,28 @@
 nombre = "Consultar las compras de la última semana"
 origen = "Conversación del 17/12/2026 14:48, ESTANCIA VICTORIA"
 causa = "alcance"
-estado = "falla_conocida"
-nota = "No está en el conjunto fijo de consultas (RB-17): sumarla es una decisión del equipo"
+nota = "No estaba en el conjunto fijo de consultas (RB-17); se sumó el 26/12/2026"
+
+[[turnos]]
+persona = "Ayer le compré a Angelotti 200 litros de haloxifop 54 a 18 dólares el litro."
+contiene = ["Haloxifop", "200 l"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la compra"]
 
 [[turnos]]
 persona = "Pasame las compras de la última semana."
+contiene = ["Compras de", "Haloxifop", "US$ 3.600"]
 no_contiene = ["Por ahora te puedo decir"]
+
+[[turnos]]
+persona = "¿A cuánto pagué el haloxifop la última vez?"
+contiene = ["Compras de haloxifop", "a US$ 18"]
+
+[[turnos]]
+persona = "¿Qué le compré a Angelotti?"
+contiene = ["Compras a Angelotti", "Haloxifop"]
+
+[resultado]
+cargadas = { compra = 1 }
