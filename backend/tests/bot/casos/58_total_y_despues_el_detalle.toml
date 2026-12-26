@@ -30,6 +30,11 @@ no_contiene = ["Insumos:"]
 
 [[turnos]]
 persona = "¿Cuánto gasté en servicios en total?"
+contiene = ["Las 80", "Servicios: US$ 1.120", "Siembra: US$ 800"]
+no_contiene = ["Gasto del establecimiento", "Insumos:"]
+
+[[turnos]]
+persona = "¿Y en todo el establecimiento?"
 contiene = ["Gasto del establecimiento", "Servicios: US$ 1.120", "Siembra: US$ 800"]
 no_contiene = ["Insumos:"]
 

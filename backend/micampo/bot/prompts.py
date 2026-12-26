@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.4"
+VERSION_PROMPT = "2026-12-26.5"
 
 CONTEXTO = """
 
@@ -161,9 +161,10 @@ Consultas disponibles:
   gastó: servicios (solo las labores: "¿cuánto gasté en servicios?", "¿qué gastos de servicio tuve?"), insumos (solo los productos: "¿cuánto se fue en
   insumos?", "¿qué insumos usé y cuánto salieron?") o todo (las dos cosas, o pide separar, discriminar, desglosar o
   detallar: "¿cuánto en servicios y cuánto en insumos?", "discriminámelo"), también si sigue la charla sobre un gasto que ya se contestó (con el
-  mismo lote, campo, cultivo, campaña y período de esa consulta; pero si dice "en total" sin nombrar un lugar
-  ("¿cuánto gasté en servicios en total?"), es todo el establecimiento: lote y campo van sin poner, aunque se
-  viniera hablando de un lote); si no lo pide (solo el total: "¿qué costos llevo
+  mismo lote, campo, cultivo, campaña y período de esa consulta, también si dice "en total": "¿cuánto gasté en
+  servicios en total?" después de preguntar por un lote es el total de ese lote; es todo el establecimiento solo si
+  lo dice ("en todo el establecimiento", "en todos los lotes") o si no se venía consultando un lote o campo, y ahí
+  lote y campo van sin poner); si no lo pide (solo el total: "¿qué costos llevo
   en el lote 3?"), se omite.
 - margen: cuánto deja o cuánto se gana con un lote, o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "¿y si rinde
   2.500?", "¿con cuánto empato en el lote 3?", "¿cuánto tengo que sacar para no perder?"). Poné lote y
