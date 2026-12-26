@@ -325,6 +325,9 @@ describe("la calculadora de un lote", () => {
     ejemplo();
     const guardados = pedidos("PUT", /proyeccion$/);
     const { usuario } = await abrirCalculadora();
+    const flete = screen.getByLabelText(/^Flete y comisión/);
+    expect(flete).toHaveValue("56"); // el predeterminado
+    await usuario.clear(flete);
     await usuario.click(boton("Guardar"));
     expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([
       "Falta el rinde malo.", "Falta el rinde normal.", "Falta el rinde bueno.", "Falta el precio de venta.",

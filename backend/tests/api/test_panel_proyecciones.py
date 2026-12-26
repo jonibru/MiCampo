@@ -74,7 +74,7 @@ def test_antes_de_guardar_trae_lo_que_ya_se_sabe(cliente, est):
     assert ok(cliente.get(ruta(est), headers=est["h_dueno"])) == {
         "lote": {"id": str(est["lote"]), "nombre": "Las 80", "campo": "Campo"},
         "ciclo": {"id": est["ciclo"], "nombre": "Soja 2026/27"}, "cerrado": None, "cultivo": {"id": str(est["soja"]), "nombre": "Soja"},
-        "ha": "80", "gastado_ha": "84.65", "incompletas": 0, "precio": None, "flete": None, "guardada": None,
+        "ha": "80", "gastado_ha": "84.65", "incompletas": 0, "precio": None, "flete": "56", "guardada": None,
         "cargado_despues": None, "resultado": None}
 
 
@@ -168,3 +168,13 @@ def test_la_orden_no_se_lo_dice_a_quien_no_ve_margenes(cliente, admin, est, orde
     una = ok(cliente.get(f"/api/ordenes/{orden}", headers=est["h_encargado"]))
     assert (una["para_pagar"] is not None) == ve
     assert "para_pagar" not in ok(cliente.get("/api/ordenes", headers=est["h_encargado"]))["ordenes"][0]
+
+
+def test_el_flete_predeterminado_queda_cargado_y_es_el_mismo_de_las_referencias(cliente, admin, est):
+    ok(cliente.put(ruta(est), json=cuerpo(est, flete="56"), headers=est["h_dueno"]))
+    # Queda como propio: la cuenta de un ciclo cerrado no cambia si después cambia el predeterminado.
+    assert admin.execute("select valor from valor_referencia where establecimiento_id = %s and concepto = 'flete_comision'",
+                         (est["est"],)).fetchall() == [(56,)]
+    ok(cliente.put(f"/api/referencias/{est['soja']}", json={"flete": "40"}, headers=est["h_dueno"]))
+    c = ok(cliente.get(ruta(est), headers=est["h_dueno"]))
+    assert (c["precio"], c["flete"]) == ("300", "40")

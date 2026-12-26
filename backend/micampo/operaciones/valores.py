@@ -92,7 +92,15 @@ class PrecioGrano:
 
 
 def precios_del_grano(conn: psycopg.Connection) -> dict[UUID, PrecioGrano]:
-    """Por cultivo, el último precio y el último flete y comisión cargados, sean de la campaña que sean (RN-24)."""
+    """Por cultivo, el último precio y el último flete y comisión cargados, sean de la campaña que sean (RN-24). Mientras el
+    dueño no cargó su flete vale el predeterminado del cultivo (26/12/2026)."""
+    propios, nada = _cargados(conn), PrecioGrano(None, None)
+    return {cultivo: PrecioGrano(p.precio_t, flete if p.flete_t is None else p.flete_t)
+            for cultivo, flete in conn.execute("select id, flete_comision_usd_t from cultivo").fetchall()
+            for p in [propios.get(cultivo, nada)]}
+
+
+def _cargados(conn: psycopg.Connection) -> dict[UUID, PrecioGrano]:
     ultimos = {(cultivo, concepto): valor for cultivo, concepto, valor in conn.execute(
         "select distinct on (cultivo_id, concepto) cultivo_id, concepto, valor from valor_referencia "
         "where establecimiento_id = app.establecimiento_id() and concepto in ('precio_grano', 'flete_comision') "
@@ -120,12 +128,13 @@ def precios_al_cierre(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> dict[U
     return {ciclo: PrecioGrano(p.get("precio_grano"), p.get("flete_comision")) for ciclo, p in precios.items()}
 
 
-def cambiar_precio_grano(conn: psycopg.Connection, cultivo_id: UUID, campana_anio: int, precio_t: Decimal,
-                         flete_t: Decimal) -> None:
-    """Carga una fila nueva por cada valor que cambió. Vale para todos los lotes de ese grano. Solo el dueño (la base)."""
-    hoy = precios_del_grano(conn).get(cultivo_id, PrecioGrano(None, None))
+def cambiar_precio_grano(conn: psycopg.Connection, cultivo_id: UUID, campana_anio: int, precio_t: Decimal | None,
+                         flete_t: Decimal | None) -> None:
+    """Carga una fila nueva por cada valor que cambió; None no cambia nada. Vale para todos los lotes de ese grano. El flete
+    predeterminado también se carga: queda fijo para la cuenta de un ciclo cerrado. Solo el dueño (la base)."""
+    hoy = _cargados(conn).get(cultivo_id, PrecioGrano(None, None))
     for concepto, antes, valor in (("precio_grano", hoy.precio_t, precio_t), ("flete_comision", hoy.flete_t, flete_t)):
-        if valor != antes:
+        if valor is not None and valor != antes:
             with errores_de_la_base():
                 conn.execute("insert into valor_referencia (establecimiento_id, concepto, cultivo_id, campana_anio, valor) "
                              "values (app.establecimiento_id(), %s, %s, %s, %s)", (concepto, cultivo_id, campana_anio, valor))

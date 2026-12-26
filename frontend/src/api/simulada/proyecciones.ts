@@ -7,27 +7,28 @@ import { calcularMargen, pagoDeLabor } from "../../util/margen";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { valorA, normalizarEscala, type EstadoSim, type LoteSim, type OrdenSim, type UsuarioSim } from "./estado";
 import { gastoActual, gastoDelCiclo } from "./gastos";
+import { precioDelGrano } from "./referencias";
 
 const SIN_PERMISO = "No tenés permiso para ver los márgenes. Pedile al dueño que te los habilite.";
 const SIN_CULTIVO = "Este lote todavía no tiene cultivo: se le pone al cargar la siembra.";
-const MAXIMO_RINDE = 100_000, MAXIMO_IMPORTE = 9_999_999;
+export const MAXIMO_RINDE = 100_000, MAXIMO_IMPORTE = 9_999_999;
 
-const veTodo = (estado: EstadoSim, u: UsuarioSim) => u.rol === "dueno" || estado.establecimiento.visibilidad_encargado === "todo";
-const vacio = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());
+export const veTodo = (estado: EstadoSim, u: UsuarioSim) => u.rol === "dueno" || estado.establecimiento.visibilidad_encargado === "todo";
+export const vacio = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());
 
 /** La del ciclo en curso, o la de uno cerrado con el precio de ese día; null si no tiene cultivo. */
 function calculadoraDe(estado: EstadoSim, lote: LoteSim, cerrado?: LoteSim["cerrados"][number]): Calculadora | null {
   const gasto = cerrado ? gastoDelCiclo(estado, lote, cerrado.id) : gastoActual(estado, lote);
   if (!gasto?.cultivo) return null;
-  const grano = cerrado ? cerrado.grano : estado.granos[gasto.cultivo.id];
+  const grano = cerrado ? cerrado.grano : precioDelGrano(estado, gasto.cultivo.id);
   const guardada = estado.proyecciones[gasto.id];
   const { gastado_al_guardar, ...puesta } = guardada ?? { gastado_al_guardar: null };
   const gastado = sinCeros(gasto.total_ha_usd ?? "0");
   const nuevo = guardada && Number(guardada.falta_gastar) > 0 ? redondo(mas(fraccion(gastado), fraccion(`-${gastado_al_guardar}`)), 2) : null;
   let resultado: Calculadora["resultado"] = null;
-  if (guardada && grano) {
-    const g = guardada;
-    const cuenta = calcularMargen({ ...grano, gastos: g.gastos_a_mano !== null ? [g.gastos_a_mano] : [gastado, g.falta_gastar!], cosecha: g.cosecha, campo: g.campo, alquiler: g.alquiler });
+  if (guardada && grano?.precio && grano.flete) {
+    const g = guardada, { precio, flete } = grano;
+    const cuenta = calcularMargen({ precio, flete, gastos: g.gastos_a_mano !== null ? [g.gastos_a_mano] : [gastado, g.falta_gastar!], cosecha: g.cosecha, campo: g.campo, alquiler: g.alquiler });
     resultado = {
       escenarios: (["malo", "normal", "bueno"] as const).map((nombre) => ({ nombre, rinde: g[nombre], por_ha: cuenta.porHa(g[nombre]), lote: cuenta.delLote(g[nombre], gasto.ha_limpias) })),
       para_no_perder: cuenta.paraNoPerder(),
@@ -40,30 +41,47 @@ function calculadoraDe(estado: EstadoSim, lote: LoteSim, cerrado?: LoteSim["cerr
   };
 }
 
-/** Los números del pedido, revisados y sin ceros de más, o el error con su campo. */
-function preparar(d: Record<string, unknown>): (ProyeccionGuardada & { precio: string; flete: string }) | Response {
-  const numero = (campo: string, nombre: string, maximo: number, decimales: number): string | Response => {
-    const v = d[campo], Nombre = nombre[0].toUpperCase() + nombre.slice(1), genero = nombre.startsWith("la ") ? "negativa" : "negativo";
-    if (vacio(v)) return invalido(`Falta ${nombre}.`, campo);
-    if (typeof v !== "string") return invalido(`${Nombre} tiene que ir como texto, por ejemplo "12.5".`, campo);
-    const n = normalizarEscala(v, decimales);
-    if (n === null) return invalido(`${Nombre} tiene que ser un número.`, campo);
-    if (n.startsWith("-")) return invalido(`${Nombre} no puede ser ${genero}.`, campo);
-    if (Number(n) > maximo) return invalido(`${Nombre} es demasiado grande.`, campo);
-    return sinCeros(n);
-  };
-  const masQueCero = (n: string | Response, campo: string, nombre: string) => (n === "0" ? invalido(`${nombre} tiene que ser más que cero.`, campo) : n);
-  const oCero = (campo: string, nombre: string, ayuda: string) => (vacio(d[campo]) ? invalido(`Falta ${nombre}. ${ayuda}, poné 0.`, campo) : numero(campo, nombre, MAXIMO_IMPORTE, 4));
+/** Un número del pedido, revisado y sin ceros de más, o el error con su campo. */
+export function numeroDe(d: Record<string, unknown>, campo: string, nombre: string, maximo: number, decimales: number): string | Response {
+  const v = d[campo], Nombre = nombre[0].toUpperCase() + nombre.slice(1), genero = nombre.startsWith("la ") ? "negativa" : "negativo";
+  if (vacio(v)) return invalido(`Falta ${nombre}.`, campo);
+  if (typeof v !== "string") return invalido(`${Nombre} tiene que ir como texto, por ejemplo "12.5".`, campo);
+  const n = normalizarEscala(v, decimales);
+  if (n === null) return invalido(`${Nombre} tiene que ser un número.`, campo);
+  if (n.startsWith("-")) return invalido(`${Nombre} no puede ser ${genero}.`, campo);
+  if (Number(n) > maximo) return invalido(`${Nombre} es demasiado grande.`, campo);
+  return sinCeros(n);
+}
 
+const masQueCero = (n: string | Response, campo: string, nombre: string) => (n === "0" ? invalido(`${nombre} tiene que ser más que cero.`, campo) : n);
+
+/** Los tres rindes, de menor a mayor. */
+export function rindesDe(d: Record<string, unknown>): { malo: string; normal: string; bueno: string } | Response {
   const rindes: string[] = [];
   for (const nombre of ["malo", "normal", "bueno"]) {
-    const n = numero(nombre, `el rinde ${nombre}`, MAXIMO_RINDE, 2);
+    const n = numeroDe(d, nombre, `el rinde ${nombre}`, MAXIMO_RINDE, 2);
     if (n instanceof Response) return n;
     rindes.push(n);
   }
   const [malo, normal, bueno] = rindes;
   if (Number(malo) > Number(normal)) return invalido("El rinde malo no puede ser más que el normal.", "malo");
   if (Number(bueno) < Number(normal)) return invalido("El rinde bueno no puede ser menos que el normal.", "bueno");
+  return { malo, normal, bueno };
+}
+
+/** Lo que se paga por un campo alquilado: kilos por ha o %. */
+export function alquilerDe(d: Record<string, unknown>, modo: "alquilado_kg" | "alquilado_pct"): string | Response {
+  const a = masQueCero(numeroDe(d, "alquiler", "el alquiler", MAXIMO_RINDE, 2), "alquiler", "El alquiler");
+  return modo === "alquilado_pct" && Number(a) > 100 ? invalido("El alquiler no puede pasar del 100 %.", "alquiler") : a;
+}
+
+/** Los números del pedido, revisados y sin ceros de más, o el error con su campo. */
+function preparar(d: Record<string, unknown>): (ProyeccionGuardada & { precio: string; flete: string }) | Response {
+  const numero = (campo: string, nombre: string, maximo: number, decimales: number) => numeroDe(d, campo, nombre, maximo, decimales);
+  const oCero = (campo: string, nombre: string, ayuda: string) => (vacio(d[campo]) ? invalido(`Falta ${nombre}. ${ayuda}, poné 0.`, campo) : numero(campo, nombre, MAXIMO_IMPORTE, 4));
+
+  const rindes = rindesDe(d);
+  if (rindes instanceof Response) return rindes;
   const precio = masQueCero(numero("precio", "el precio de venta", MAXIMO_IMPORTE, 4), "precio", "El precio de venta");
   if (precio instanceof Response) return precio;
   const flete = oCero("flete", "el flete y comisión", "Si no pagás");
@@ -77,12 +95,11 @@ function preparar(d: Record<string, unknown>): (ProyeccionGuardada & { precio: s
   if (campo !== "propio" && campo !== "alquilado_kg" && campo !== "alquilado_pct") return invalido("Elegí si el campo es propio o alquilado.", "campo");
   let alquiler: string | null = null;
   if (campo !== "propio") {
-    const a = masQueCero(numero("alquiler", "el alquiler", MAXIMO_RINDE, 2), "alquiler", "El alquiler");
+    const a = alquilerDe(d, campo);
     if (a instanceof Response) return a;
-    if (campo === "alquilado_pct" && Number(a) > 100) return invalido("El alquiler no puede pasar del 100 %.", "alquiler");
     alquiler = a;
   }
-  return { malo, normal, bueno, precio, flete, falta_gastar: aMano ? null : gasto, gastos_a_mano: aMano ? gasto : null, cosecha, campo, alquiler };
+  return { ...rindes, precio, flete, falta_gastar: aMano ? null : gasto, gastos_a_mano: aMano ? gasto : null, cosecha, campo, alquiler };
 }
 
 /** Con cuántos kilos por ha se paga una orden pendiente; null si la persona no ve márgenes o el lote no tiene cultivo. */

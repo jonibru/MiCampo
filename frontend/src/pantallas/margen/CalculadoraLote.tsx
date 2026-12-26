@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
 import { ErrorApi } from "../../api/cliente";
 import { falloSinDatos } from "../../api/consultas";
@@ -6,7 +6,7 @@ import { useCalculadora, useGuardarCalculadora } from "../../api/proyecciones";
 import type { Calculadora, TipoCampo } from "../../api/tipos";
 import { puedeVerTodo, useYo } from "../../sesion";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
-import { Aviso, Cargando, Encabezado, useIrAlError, useUnaVez } from "../../ui/comunes";
+import { Aviso, Cargando, Encabezado, Opcion, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { AvisoIncompletas } from "../../ui/gasto";
 import { conSigno, enumerar, SIN_PERMISO_MARGEN } from "../../ui/margen";
 import { CampoNumero, paraEscribir, useDesdeArriba } from "../../ui/ordenes";
@@ -234,8 +234,4 @@ function Numeros({ calculadora: c, esDueno }: { calculadora: Calculadora; esDuen
 
 function Importe({ importe }: { importe: string | null }) {
   return <td className={importe?.startsWith("-") ? "negativo" : undefined}>{importe === null ? "—" : conSigno(importe)}</td>;
-}
-
-function Opcion({ elegida, elegir, children }: { elegida: boolean; elegir: () => void; children: ReactNode }) {
-  return <button type="button" className={`boton boton--chico${elegida ? " boton--elegido" : ""}`} aria-pressed={elegida} onClick={elegir}>{children}</button>;
 }

@@ -537,6 +537,16 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 .lista__enlace { color: inherit; text-decoration: none; min-height: var(--toque); }
 li:last-child > .lista__enlace { border-bottom: 0; }
 .lista__principal { font-weight: 720; }
+/* Valores por cultivo: los tres rindes en columnas, para compararlos de un vistazo */
+.referencia { padding: 0.875rem 0; border-bottom: 1px solid var(--borde); }
+.referencia:last-child { border-bottom: 0; }
+.referencia__rindes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin: 0.375rem 0 0.25rem; }
+.referencia__rindes dt { color: var(--texto-suave); font-size: var(--letra-chica); }
+.referencia__rindes dd { margin: 0; font-size: 1.125rem; font-weight: 720; font-variant-numeric: tabular-nums; }
+/* Campos y lotes: propio o alquilado en la campaña, entre el nombre del campo y sus lotes */
+.alquiler { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0; border-bottom: 1px solid var(--borde); }
+.alquiler > .boton { flex: none; }
+.alquiler__como { font-weight: 650; }
 .lista__secundario { color: var(--texto-suave); font-size: var(--letra-chica); }
 .total { font-size: var(--letra-grande); font-weight: 760; letter-spacing: -0.02em; color: var(--verde); }
 .suave { color: var(--texto-suave); font-size: var(--letra-chica); }

@@ -5,13 +5,15 @@ import {
 } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
 import { useCerrarLote } from "../api/labores";
-import type { Campo, DatosLote, Lote } from "../api/tipos";
-import { useYo } from "../sesion";
+import type { Alquileres, Campo, DatosLote, Lote } from "../api/tipos";
+import { useAlquileres } from "../api/referencias";
+import { puedeVerTodo, useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { surcoDe } from "../ui/surco";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 import { useVolver } from "../ui/volver";
+import { RenglonAlquiler } from "./campos/AlquilerCampo";
 
 // Campos y lotes (RF-01): ver todo, y el dueño crea, edita, archiva y borra (lo que no está en uso, RN-07).
 
@@ -26,6 +28,7 @@ export function Campos() {
   const esDueno = yo.data?.rol === "dueno";
   const [archivados, setArchivados] = useState(false);
   const consulta = useCampos(archivados);
+  const alquileres = useAlquileres(!!yo.data && puedeVerTodo(yo.data));
   const [abierto, setAbierto] = useState<Abierto | null>(null);
   const cerrar = () => setAbierto(null);
 
@@ -54,7 +57,7 @@ export function Campos() {
       ) : consulta.data.campos.length === 0 ? (
         <p className="vacio">{esDueno ? "Todavía no hay campos. Empezá creando uno." : "Todavía no hay campos cargados."}</p>
       ) : (
-        <div className="tablero">{consulta.data.campos.map((c) => <TarjetaCampo key={c.id} campo={c} esDueno={esDueno} abrir={setAbierto} />)}</div>
+        <div className="tablero">{consulta.data.campos.map((c) => <TarjetaCampo key={c.id} campo={c} esDueno={esDueno} alquileres={alquileres.data} abrir={setAbierto} />)}</div>
       )}
 
       {abierto?.tipo === "campo-nuevo" && <DialogoCampo campo={null} alCerrar={cerrar} />}
@@ -65,7 +68,7 @@ export function Campos() {
   );
 }
 
-function TarjetaCampo({ campo, esDueno, abrir }: { campo: Campo; esDueno: boolean; abrir: (a: Abierto) => void }) {
+function TarjetaCampo({ campo, esDueno, alquileres, abrir }: { campo: Campo; esDueno: boolean; alquileres?: Alquileres; abrir: (a: Abierto) => void }) {
   const desarchivar = useArchivarCampo();
   return (
     <section className={`hoja${campo.archivado ? " hoja--apagada" : ""}`} aria-label={`Campo ${campo.nombre}`}>
@@ -79,6 +82,8 @@ function TarjetaCampo({ campo, esDueno, abrir }: { campo: Campo; esDueno: boolea
           </button>
         )}
       </div>
+
+      {alquileres && !campo.archivado && <RenglonAlquiler campo={campo} datos={alquileres} esDueno={esDueno} />}
 
       {campo.lotes.length === 0 ? (
         <p className="suave">Este campo todavía no tiene lotes.</p>
@@ -180,7 +185,7 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
   if (campo && confirmaBorrar) {
     return (
       <Dialogo titulo={`¿Borrar el campo ${campo.nombre}?`} alCerrar={alCerrar} bloqueado={ocupado}>
-        <p className="suave">Solo se puede borrar un campo sin lotes. No se puede deshacer.</p>
+        <p className="suave">Solo se puede borrar un campo sin lotes ni alquiler cargado. No se puede deshacer.</p>
         <div className="botones">
           <button type="button" className="boton" onClick={() => setConfirmaBorrar(false)} disabled={ocupado}>Volver</button>
           <button type="button" className="boton boton--principal boton--peligro" disabled={ocupado} onClick={() => void accion(() => borrar.mutateAsync(campo.id))}>

@@ -66,17 +66,23 @@ def _mas_que_cero(n: Decimal, campo: str, nombre: str) -> Decimal:
     return n
 
 
-def preparar(*, ciclo_id: UUID | None, malo, normal, bueno, precio, flete, cosecha, campo, alquiler=None,
-             falta_gastar=None, gastos_a_mano=None) -> Datos:
-    """Revisa la forma de los datos, con los mensajes del contrato (docs/api-panel.md)."""
-    if ciclo_id is None:
-        raise ErrorValidacion("Falta la campaña.", "ciclo_id")
+def validar_rindes(malo, normal, bueno) -> dict[str, Decimal]:
+    """Los tres, en kg por ha, de menor a mayor."""
     r = {k: _a(numero(v, k, f"el rinde {k}", cero=True, maximo=RINDE_MAXIMO), 2)
          for k, v in zip(RINDES, (malo, normal, bueno))}
     if r["malo"] > r["normal"]:
         raise ErrorValidacion("El rinde malo no puede ser más que el normal.", "malo")
     if r["bueno"] < r["normal"]:
         raise ErrorValidacion("El rinde bueno no puede ser menos que el normal.", "bueno")
+    return r
+
+
+def preparar(*, ciclo_id: UUID | None, malo, normal, bueno, precio, flete, cosecha, campo, alquiler=None,
+             falta_gastar=None, gastos_a_mano=None) -> Datos:
+    """Revisa la forma de los datos, con los mensajes del contrato (docs/api-panel.md)."""
+    if ciclo_id is None:
+        raise ErrorValidacion("Falta la campaña.", "ciclo_id")
+    r = validar_rindes(malo, normal, bueno)
     precio_t = _mas_que_cero(_a(numero(precio, "precio", "el precio de venta", maximo=IMPORTE_MAXIMO), 4), "precio",
                              "el precio de venta")
     flete_t = _importe_o_cero(flete, "flete", "el flete y comisión", "Si no pagás")

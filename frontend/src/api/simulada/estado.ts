@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { CategoriaProducto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, TipoCombustible, ProyeccionGuardada } from "../tipos";
+import type { AlquilerCampo, CategoriaProducto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -155,7 +155,7 @@ export interface CerradoSim {
   fecha_cierre: string;
   ha_limpias: string;
   /** El precio y el flete del grano el día del cierre, para la cuenta de margen guardada. */
-  grano?: { precio: string; flete: string };
+  grano?: { precio: string | null; flete: string };
 }
 
 export interface CampoSim {
@@ -285,9 +285,13 @@ export interface EstadoSim {
   /** Valor de referencia vigente: "servicio:<código del tipo de labor>". */
   valores: Record<string, ValorSim>;
   /** Precio de venta y flete y comisión de cada cultivo, en US$ por tonelada. */
-  granos: Record<string, { precio: string; flete: string }>;
+  granos: Record<string, { precio: string | null; flete: string }>;
   /** Lo que se guardó en «¿Cuánto me deja?», por ciclo, con lo que iba gastado por ha en ese momento. */
   proyecciones: Record<string, ProyeccionGuardada & { gastado_al_guardar: string | null }>;
+  /** Lo último de cada campo y campaña. */
+  alquileres: AlquilerCampo[];
+  /** Lo que puso el dueño de cada cultivo; los rindes van los tres o ninguno. */
+  referencias: Record<string, Omit<ReferenciaCultivo, "cultivo" | "flete">>;
   /** "usuario:clave" → id de la carga: la clave contra duplicados (Idempotency-Key). */
   claves: Record<string, string>;
   /** Códigos de invitación, sin guiones. */
@@ -366,6 +370,8 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     },
     granos: {},
     proyecciones: {},
+    alquileres: [],
+    referencias: {},
     claves: {},
     invitaciones: { [INVITACION_PRUEBA.replaceAll("-", "")]: "sin_usar" },
     hoy: fechaHoy,

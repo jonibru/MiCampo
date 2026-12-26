@@ -183,3 +183,8 @@ export function useIrAlError(errores: object) {
     if (primero.matches("input, select, textarea")) primero.focus({ preventScroll: true });
   }, [errores]);
 }
+
+/** Una de varias opciones a la vista: la elegida queda marcada. */
+export function Opcion({ elegida, elegir, children }: { elegida: boolean; elegir: () => void; children: ReactNode }) {
+  return <button type="button" className={`boton boton--chico${elegida ? " boton--elegido" : ""}`} aria-pressed={elegida} onClick={elegir}>{children}</button>;
+}
