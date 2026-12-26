@@ -15,8 +15,6 @@ const TRAZOS = {
   listo: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   labor: <><circle cx="7" cy="16" r="4" /><circle cx="18" cy="17" r="3" /><path d="M7 12V6h6l2 6h3a2 2 0 0 1 2 2v1M11 16h4M13 6v6" /></>,
   lluvia: <path d="M6 15C0 15 1 6 7 7C9 0 19 3 18 9C24 8 24 15 18 15M9 14L7 19M14 14L12 19M18 18L17 21" />,
-  /** Cobertura: para cuántas ha alcanza lo que hay (el mismo cubo que el stock en la maqueta). */
-  cobertura: <path d="M3 8L12 3L21 8V17L12 22L3 17ZM3 8L12 13L21 8M12 13V22" />,
   /** Análisis: comparar lotes. */
   analisis: <path d="M3 20H22M4 15L10 9L14 13L21 5M15 5H21V11" />,
   campo: <path d="M2 20h20L18 6H6L2 20zM5.5 15h13M8 10h8M12 6v14" />,

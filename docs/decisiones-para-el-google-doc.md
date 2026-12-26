@@ -75,3 +75,24 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 | 26 Dic 2026 | La cuenta de margen de un lote cerrado se conserva, con el precio del día del cierre (RN-29) | Al cerrar el lote se perdía |
 | 26 Dic 2026 | La lluvia se cuenta desde la primera siembra (RF-35) | Dos pantallas daban números distintos |
 | 26 Dic 2026 | El detalle de una labor muestra el precio de cada producto y del servicio con que se costeó (RN-10, RB-18) | No se podía revisar de dónde salía el costo |
+
+---
+
+## 26/12/2026: Stock en una pantalla y Calcular aplicación, etapa 2 del panel
+
+**Antes:** el stock estaba en Productos y para cuántas ha daba, en otra pantalla. Esa pantalla restaba las órdenes pendientes del stock, también la del mismo lote, y no llevaba a ningún lado.
+
+#### RF-03, se agrega
+
+> En el panel, Stock de insumos junta todo por tipo. Cada producto dice cuánto queda, su precio de referencia y para cuántas ha da con la última dosis usada en el último año; si no se usó, no dice nada. Quien ve costos ve además cuánto vale cada tipo y el total, a precio de referencia. Lo que está en negativo vale cero y queda marcado; lo que no tiene precio no suma y se avisa. El gasoil a favor va en litros (26/12/2026).
+
+#### RF-48, reemplaza el texto
+
+> Calcular aplicación. Desde el lote, con sus ha ya puestas, la dosis de cada producto dice cuánto lleva. Al lado va lo que hay en stock y, si no alcanza, cuánto falta: es solo para saber y no frena. Lo de las órdenes pendientes no se resta, se avisa; si la orden es del mismo lote, lo dice. "Crear orden de trabajo" abre la orden para el plaguero con el lote, las ha, los productos y las dosis puestos. Lo que lleva y lo que falta se redondean para arriba, y las bolsas van enteras. Con semillas es solo la cuenta. No carga nada ni descuenta stock (26/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | El stock y para cuántas ha da van en una sola pantalla, por tipo (RF-03) | Había que mirar dos pantallas para saber lo mismo |
+|---|---|---|
+| 26 Dic 2026 | Calcular aplicación reemplaza a "¿Para cuántas ha alcanza?" y arma la orden (RF-48) | La cuenta se hacía en una pantalla y se volvía a escribir en la orden |
+| 26 Dic 2026 | Lo de las órdenes pendientes se avisa y no se resta (RF-48) | Al calcular un lote con su orden hecha, la restaba dos veces |

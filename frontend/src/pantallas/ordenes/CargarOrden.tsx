@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useCampos } from "../../api/campos";
 import { ErrorApi, nuevaClave } from "../../api/cliente";
 import { useGuardarOrden } from "../../api/ordenes";
@@ -10,8 +10,9 @@ import { puedeVerTodo, useYo } from "../../sesion";
 import { useMarcarCarga, useSalirAlGuardar } from "../../ui/cargaEnCurso";
 import { Aviso, Encabezado, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { ParaPagarLabor } from "../../ui/margen";
+import { lotesDe } from "../../ui/lotes";
 import { CampoNumero, EJEMPLO, EQUIPOS_ORDEN, paraEscribir, TablaTachadas, useDesdeArriba } from "../../ui/ordenes";
-import { surcoDe } from "../../ui/surco";
+import { haDelLote, SelectorLote } from "../../ui/SelectorLote";
 import { useVolver } from "../../ui/volver";
 import { pagoDeLabor } from "../../util/margen";
 import { formatearSinCeros, leerNumero } from "../../util/numeros";
@@ -23,6 +24,8 @@ import { DialogoInsumo, type InsumoElegido } from "./DialogoInsumo";
 
 type Errores = Record<string, string>;
 type ProductoElegido = InsumoElegido & { id: number };
+/** Lo que ya viene puesto desde Calcular aplicación, en el estado del enlace. */
+export interface OrdenEmpezada { lote_id: string; ha: string; insumos: InsumoElegido[] }
 
 const mismo = (a: ResultadoProducto, b: ResultadoProducto) =>
   (a.producto_id !== null && a.producto_id === b.producto_id) || (a.catalogo_id !== null && a.catalogo_id === b.catalogo_id);
@@ -50,25 +53,36 @@ function FormOrden() {
   const guardar = useGuardarOrden();
   const unaVez = useUnaVez();
 
-  const [loteId, setLoteId] = useState("");
+  // Desde el lote viene elegido el lote; desde Calcular aplicación, también las ha y los productos con su dosis.
+  const { state } = useLocation();
+  const delEnlace = useSearchParams()[0].get("lote");
+  const [previa] = useState(() => (state as { orden?: OrdenEmpezada } | null)?.orden);
+
+  const [elegido, setLoteId] = useState(previa?.lote_id ?? delEnlace ?? "");
   const [equipo, setEquipo] = useState<EquipoOrden>("mosquito");
   // null = lo que se propone (las ha limpias, el tanque y el caldo del equipo), hasta que la persona escribe otra cosa.
-  const [haEscrita, setHa] = useState<string | null>(null);
+  const [haEscrita, setHa] = useState<string | null>(previa?.ha ?? null);
   const [tanqueEscrito, setTanque] = useState<string | null>(null);
   const [caldoEscrito, setCaldo] = useState<string | null>(null);
-  const [productos, setProductos] = useState<ProductoElegido[]>([]);
+  const [productos, setProductos] = useState<ProductoElegido[]>(() => (previa?.insumos ?? []).map((i, n) => ({ ...i, id: n + 1 })));
   // La pestaña del insumo: cerrada, con uno nuevo o con el que se está cambiando.
   const [insumo, setInsumo] = useState<"nuevo" | ProductoElegido | null>(null);
   const [insumoEmpezado, setInsumoEmpezado] = useState(false);
-  const siguiente = useRef(1);
+  const siguiente = useRef(productos.length + 1);
   // Un error vale solo mientras el formulario no cambie.
   const [fallo, setFallo] = useState<{ firma: string; errores: Errores } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
-  useMarcarCarga("orden", !!loteId || equipo !== "mosquito" || productos.length > 0 || (insumo !== null && insumoEmpezado) || [haEscrita, tanqueEscrito, caldoEscrito].some((x) => x !== null));
 
-  const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
-  const lote = lotes.find((x) => x.lote.id === loteId)?.lote;
-  const limpias = lote && (lote.ciclo?.ha_limpias ?? lote.ha_limpias);
+  const lotes = lotesDe(campos.data?.campos ?? []);
+  const lote = lotes.find((l) => l.id === elegido);
+  // Un lote del enlace que ya no está queda sin elegir.
+  const loteId = lote?.id ?? "";
+  // Lo que vino puesto no se pierde al salir: vuelve a venir. Cuenta solo lo que la persona cambió.
+  const inicial = useRef(productos);
+  useMarcarCarga("orden", elegido !== (previa?.lote_id ?? delEnlace ?? "") || equipo !== "mosquito" || productos !== inicial.current
+    || (insumo !== null && insumoEmpezado) || haEscrita !== (previa?.ha ?? null) || tanqueEscrito !== null || caldoEscrito !== null);
+
+  const limpias = lote && haDelLote(lote);
   const cargado = valores.data?.equipos?.find((e) => e.equipo === equipo);
   const ha = haEscrita ?? (limpias ? formatearSinCeros(limpias).replace(/\./g, "") : "");
   const tanque = tanqueEscrito ?? (cargado?.tanque ? paraEscribir(cargado.tanque) : "");
@@ -165,21 +179,9 @@ function FormOrden() {
         <div>
           <fieldset className="hoja seccion">
             <legend className="seccion__titulo paso">¿En qué lote?</legend>
-            <div className="lotes">
-              {lotes.length === 0 && campos.isPending && <span className="suave">Cargando lotes…</span>}
-              {lotes.map((x) => (
-                <button key={x.lote.id} type="button" className="lote-opcion" aria-pressed={x.lote.id === loteId} aria-label={`${x.campo} · ${x.lote.nombre}`}
-                  onClick={() => { setLoteId(x.lote.id); setHa(null); }}>
-                  <span className={`punto surco--${surcoDe(x.lote)}`} aria-hidden="true" />
-                  <span className="lote-opcion__textos">
-                    <strong>{x.lote.nombre}</strong>
-                    <span className="suave">{x.campo}{x.lote.ciclo?.cultivo && ` · ${x.lote.ciclo.cultivo.nombre}`}</span>
-                  </span>
-                  <strong className="lote-opcion__ha">{formatearSinCeros(x.lote.ciclo?.ha_limpias ?? x.lote.ha_limpias)} ha</strong>
-                </button>
-              ))}
-            </div>
-            {errorDe("lote_id")}
+            {/* Las ha son las del lote, salvo las que se trajeron calculadas sin elegir uno. */}
+            <SelectorLote id="orden-lote" lotes={lotes} valor={loteId} sinLote="Elegir…" cargando={campos.isPending} error={errores.lote_id} ultimo
+              poner={(id) => { if (loteId || !previa?.ha) setHa(null); setLoteId(id); }} />
           </fieldset>
 
           <fieldset className="hoja seccion">

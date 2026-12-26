@@ -240,7 +240,7 @@ Tarjeta verde monte con el paisaje a la derecha: arriba, en amarillo, el enlace 
 - **Celular:** barra de abajo con Inicio, Lotes, Cargar, Historial y Más. "Cargar" va en el medio, en amarillo; la sección activa, en verde claro.
 - **Compu:** barra de arriba con Inicio, Lotes, Historial, Lluvias, Calculadora (solo quien ve los márgenes) y Más, y "Cargar" a la derecha. La sección activa va en amarillo. Entre 900 y 1060 px se sacan los íconos, no los nombres.
 
-Cobertura, Comparar lotes y Gastos están en Más; en el celular, también Lluvias y la calculadora. El logo va centrado en el celular y a la izquierda en la compu.
+Comparar lotes y Gastos están en Más; en el celular, también Lluvias y la calculadora. A Calcular aplicación se entra desde el lote. El logo va centrado en el celular y a la izquierda en la compu.
 
 ### Buttons
 
@@ -260,11 +260,23 @@ Una marca fina y vertical (`.punto`) al lado del nombre, en texto oscuro y sin f
 
 ### Tres rindes
 
-En «¿Cuánto me deja?», una columna por rinde (malo, normal y bueno): arriba el casillero, abajo lo que deja por ha en grande y lo que deja el lote. Lo que deja por ha es el resultado: va sobre verde monte con los números en amarillo, como en Cobertura. Cada renglón lleva su título centrado con la unidad. Una pérdida lleva el signo menos y va en rojo (rosado sobre el verde). En la compu, esa tarjeta queda a la vista mientras se cambian los números.
+En «¿Cuánto me deja?», una columna por rinde (malo, normal y bueno): arriba el casillero, abajo lo que deja por ha en grande y lo que deja el lote. Lo que deja por ha es el resultado: va sobre verde monte con los números en amarillo. Cada renglón lleva su título centrado con la unidad. Una pérdida lleva el signo menos y va en rojo (rosado sobre el verde). En la compu, esa tarjeta queda a la vista mientras se cambian los números.
+
+### Stock de insumos
+
+Una tarjeta por tipo, cerrada, con cuántos productos tiene y lo que valen (solo quien ve costos). Al tocarla se abren sus productos en renglones de dos líneas: a la izquierda el nombre y el precio, a la derecha cuánto queda y para cuántas ha da, con la dosis usada. Lo negativo va en rojo y dicho en palabras. Al buscar, lo encontrado aparece ya abierto.
+
+### Calcular aplicación
+
+Cada producto lleva la dosis a la izquierda y, a la derecha y en grande, lo que lleva. El stock va debajo, chico: informa y no frena. Si falta, en ocre y con cuánto falta.
+
+### Elegir un lote
+
+En la orden para el plaguero, un renglón con la lista del celular (`SelectorLote`), agrupada por campo. Si se entra desde un lote, ya viene elegido.
 
 ### Barras
 
-De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, del color del cultivo si es un lote, azul si es lluvia y ocre si algo no alcanza.
+De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, del color del cultivo si es un lote y azul si es lluvia.
 
 ### Tanque de gasoil
 

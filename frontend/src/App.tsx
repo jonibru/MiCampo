@@ -13,7 +13,7 @@ import { Campos } from "./pantallas/Campos";
 import { CargarGasoil } from "./pantallas/CargarGasoil";
 import { Compras } from "./pantallas/Compras";
 import { CargarCompra } from "./pantallas/CargarCompra";
-import { Cobertura } from "./pantallas/Cobertura";
+import { Aplicacion } from "./pantallas/Aplicacion";
 import { Gasoil } from "./pantallas/Gasoil";
 import { Historial } from "./pantallas/Historial";
 import { Inicio } from "./pantallas/Inicio";
@@ -22,7 +22,7 @@ import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { Lluvias } from "./pantallas/Lluvias";
 import { Mas } from "./pantallas/Mas";
 import { PuntosLluvia } from "./pantallas/PuntosLluvia";
-import { Productos } from "./pantallas/Productos";
+import { Stock } from "./pantallas/Stock";
 import { Gastos } from "./pantallas/Gastos";
 import { GastoCampana } from "./pantallas/GastoCampana";
 import { GastoPeriodo } from "./pantallas/GastoPeriodo";
@@ -50,7 +50,7 @@ interface Seccion { ruta: string; texto: string; icono: NombreIcono; tambien: st
 /** Lo que se abre desde Más. */
 const DE_MAS = ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/silobolsas", "/ordenes"];
 const INICIO: Seccion = { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] };
-const LOTES: Seccion = { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: [] };
+const LOTES: Seccion = { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: ["/aplicacion"] };
 const HISTORIAL: Seccion = { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores"] };
 /** El margen de cada lote según el rinde: solo para quien ve todo (RB-18). */
 const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Calculadora", icono: "calculadora", tambien: [] };
@@ -60,13 +60,13 @@ const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Calculadora", ic
  */
 const SECCIONES_CELULAR: Seccion[] = [
   INICIO, LOTES, HISTORIAL,
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/lluvias", "/cobertura", "/analisis", "/gastos", "/cuanto-me-deja"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/lluvias", "/analisis", "/gastos", "/cuanto-me-deja"] },
 ];
 const SECCIONES_COMPU: Seccion[] = [
   INICIO, LOTES, HISTORIAL,
   { ruta: "/lluvias", texto: "Lluvias", icono: "lluvia", tambien: [] },
   CALCULADORA,
-  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/cobertura", "/analisis", "/gastos"] },
+  { ruta: "/mas", texto: "Más", icono: "puntos", tambien: [...DE_MAS, "/analisis", "/gastos"] },
 ];
 /** "Cargar" va en el medio de la barra del celular, después de Lotes. */
 const LUGAR_DE_CARGAR = 2;
@@ -106,6 +106,12 @@ function LaboresEnHistorial() {
   const { search, state } = useLocation();
   const ver = new URLSearchParams(search).get("ver");
   return <Navigate to={ver ? `/historial?ver=${encodeURIComponent(ver)}` : "/historial?tipo=labor"} state={state} replace />;
+}
+
+/** «¿Para cuántas ha alcanza?» pasó a ser Calcular aplicación (26/12/2026): los enlaces guardados siguen andando. */
+function AplicacionDeAntes() {
+  const { search, state } = useLocation();
+  return <Navigate to={`/aplicacion${search}`} state={state} replace />;
 }
 
 function ConSesion() {
@@ -154,12 +160,13 @@ function ConSesion() {
         <Route path="/labores/nueva" element={<CargarLabor />} />
         <Route path="/labores/:id" element={<DetalleLabor />} />
         <Route path="/lluvias" element={<Lluvias />} />
-        <Route path="/cobertura" element={<Cobertura />} />
+        <Route path="/aplicacion" element={<Aplicacion />} />
+        <Route path="/cobertura" element={<AplicacionDeAntes />} />
         <Route path="/analisis" element={<Analisis />} />
         <Route path="/campos" element={<Campos />} />
         <Route path="/puntos-lluvia" element={<PuntosLluvia />} />
         <Route path="/valores" element={<Valores />} />
-        <Route path="/productos" element={<Productos />} />
+        <Route path="/productos" element={<Stock />} />
         <Route path="*" element={<Navigate to="/inicio" replace />} />
       </Route>
     </Routes>
@@ -260,7 +267,9 @@ function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
   const sinGuardar = useCargaSinGuardar();
   // Elegir otra carga con una a medias pregunta antes de descartarla.
   const [aDescartar, setADescartar] = useState<{ carga: (typeof CARGAS)[number]; perdida: TipoCarga } | null>(null);
-  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.a, { state: origen(c.a) }); };
+  // Desde un lote, la orden ya va con ese lote elegido.
+  const lote = useLocation().pathname.match(/^\/lotes\/([^/]+)/)?.[1];
+  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.tipo === "orden" && lote ? `${c.a}?lote=${lote}` : c.a, { state: origen(c.a) }); };
 
   if (aDescartar) {
     return (

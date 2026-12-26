@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DatosCalculadora, ProyeccionGuardada } from "../src/api/tipos";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrir, elegirLote } from "./abrir";
 import { enLaCompu } from "./datos";
 import { HOY, servidor } from "./preparar";
 
@@ -431,7 +431,7 @@ describe("para pagar esta labor, en la orden del plaguero", () => {
   /** Una orden a medio armar en el Lote 1: 2,5 l de glifosato a US$ 4,20 y el mosquito a US$ 12 son US$ 22,50 por ha. */
   async function armar(rol: "dueno" | "encargado" = "dueno") {
     const { usuario } = abrir(rol, "/ordenes/nueva");
-    await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 1" }, { timeout: 5000 }));
+    await elegirLote(usuario, "lo-1");
     await poner(usuario, "Tanque en litros", "3000");
     await poner(usuario, "Caldo en litros por ha", "100");
     await usuario.click(boton("Cargar insumo"));

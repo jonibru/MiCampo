@@ -361,7 +361,6 @@ a.fila:active, .lista__enlace:active, .gasto__fila:active { background: var(--ve
 .medidor { display: block; height: 0.8125rem; border-radius: 6px; overflow: hidden; background: var(--riel); }
 .medidor > span { display: block; width: var(--parte); height: 100%; border-radius: inherit; background: var(--surco, var(--verde)); transform-origin: left; animation: crecer-acostada 600ms var(--curva) backwards; }
 .medidor--lluvia > span { background: var(--lluvia); }
-.medidor--corto > span { background: #b06a1a; }
 .reparto { display: flex; gap: 3px; height: 0.8125rem; border-radius: 6px; overflow: hidden; }
 .reparto span { flex: var(--parte) 1 0; min-width: 3px; background: var(--surco); transform-origin: left; animation: crecer-acostada 600ms var(--curva) backwards; }
 @keyframes crecer-acostada { from { transform: scaleX(0); } }
@@ -609,12 +608,23 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .etiqueta--alerta { color: var(--rojo); background: var(--rojo-claro); }
 .etiqueta--atencion { color: var(--aviso-texto); background: var(--aviso); }
 
-/* Productos: nombre, stock y, para quien ve costos, el precio de referencia */
-.lista__item.producto { align-items: flex-start; }
-.producto__textos { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; }
-.producto__stock { font-weight: 700; color: var(--verde); }
-.producto__stock--negativo { color: var(--rojo); }
-.lista__item.producto > .boton { flex: none; }
+/* Stock: cada tipo es una hoja que se abre al tocarla; adentro, un renglón por producto (26/12/2026) */
+.hoja.stock { padding-block: 0.25rem; margin-bottom: 0.625rem; }
+.stock__titulo { margin: 0; font-size: 1rem; font-weight: 400; letter-spacing: 0; line-height: 1.35; }
+.stock__cabeza, .stock__producto {
+  display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 3.75rem; padding: 0.5rem 0; text-align: left;
+  border: 0; border-radius: var(--radio-chico); background: none; color: inherit; font: inherit; text-decoration: none;
+}
+:is(button, a):is(.stock__cabeza, .stock__producto) { cursor: pointer; }
+:is(button, a):is(.stock__cabeza, .stock__producto):active { background: var(--verde-claro); }
+@media (hover: hover) { :is(button, a):is(.stock__cabeza, .stock__producto):hover .stock__textos > strong { color: var(--verde); text-decoration: underline; text-underline-offset: 0.2em; } }
+.stock__textos { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; overflow-wrap: anywhere; }
+.stock__cabeza strong { font-weight: 740; font-size: 1.0625rem; }
+.stock__detalle { color: var(--texto-suave); font-size: var(--letra-minima); }
+.stock__dato { flex: none; font-weight: 740; }
+.stock__cuanto { flex: none; max-width: 55%; display: flex; flex-direction: column; align-items: flex-end; gap: 0.125rem; text-align: right; }
+.stock__alerta { color: var(--rojo); font-weight: 650; }
+.stock__productos { border-top: 1px solid var(--borde); }
 
 /* Historial: cargas agrupadas por día; cada una se amplía al tocarla */
 .historial__dia + .historial__dia { margin-top: 1.125rem; }
@@ -849,21 +859,23 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 .tanque__escala span:nth-child(n + 2):nth-child(-n + 4)::before { content: ""; position: absolute; top: -0.4375rem; left: calc(50% - 1px); width: 2px; height: 0.4375rem; background: var(--borde-control); }
 .tanque__gasoil { display: block; height: 100%; background: linear-gradient(#48865a 45%, #25583d 45%); transform-origin: 0 0; transition: transform 600ms var(--curva); }
 
-/* ¿Para cuántas ha alcanza? El resultado manda; cada insumo dice para cuánto da y cuánto falta */
-.resultado { display: grid; gap: 0.25rem; margin-bottom: var(--espacio); padding: 1rem 1.0625rem 1.0625rem; border-radius: var(--radio); background: var(--monte); color: var(--blanco); }
-@media (min-width: 900px) { .resultado { padding: 1.25rem; } }
-.resultado p { margin: 0; }
-.resultado__valor { color: var(--amarillo); font-size: 1.95rem; font-weight: 780; letter-spacing: -0.035em; line-height: 1.12; }
-.resultado__nota { color: var(--claro-sobre-monte); font-size: var(--letra-chica); }
+/* Un producto con su dosis */
 .mezcla { display: grid; gap: 0.625rem; padding: 0.875rem 0; }
 .mezcla + .mezcla { border-top: 1px solid var(--borde); }
 .mezcla__cabeza { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .mezcla__cabeza b { min-width: 0; overflow-wrap: anywhere; font-size: 1.0625rem; }
 .mezcla__sacar { flex: none; display: flex; align-items: center; justify-content: center; width: var(--toque); height: var(--toque); margin: -0.75rem -0.875rem -0.75rem 0; border: 0; border-radius: var(--radio-boton); background: none; color: var(--texto-suave); cursor: pointer; }
 .mezcla .campo { margin-bottom: 0; }
-.mezcla__alcanza { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; font-size: var(--letra-chica); }
+/* Calcular aplicación: la dosis a la izquierda y lo que lleva a la derecha, en grande */
+.aplicacion__cuenta { align-items: start; }
+.aplicacion__lleva { display: flex; flex-direction: column; gap: 0.375rem; margin: 0; text-align: right; }
+.aplicacion__lleva > span { font-weight: 650; }
+.aplicacion__lleva > strong { display: flex; align-items: center; justify-content: flex-end; min-height: var(--toque); color: var(--verde); font-size: 1.5rem; font-weight: 780; letter-spacing: -0.02em; line-height: 1.1; }
+.aplicacion__stock { display: grid; gap: 0.25rem; font-size: var(--letra-chica); color: var(--texto-suave); }
+.aplicacion__stock .corto { font-weight: 650; }
+.boton + .nota-fondo { margin-top: 0.875rem; }
+.aplicacion__agregar { border-top: 1px solid var(--borde); padding-top: 0.875rem; }
 .corto { color: #87470a; }
-.alcanza { color: var(--verde); }
 
 /* Comparar dos lotes: concepto por concepto, con la diferencia */
 .comparar { width: 100%; border-collapse: collapse; }
@@ -908,7 +920,7 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 .escenarios .escenarios__nota { padding: 0.25rem 0 0.75rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 400; }
 .escenarios__nota .campo__error { display: block; text-align: left; margin-top: 0.375rem; }
 .escenarios tbody th { padding: 0.75rem 0 0.125rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 600; }
-/* Lo que deja por ha es el resultado: va como en Cobertura, sobre verde monte */
+/* Lo que deja por ha es el resultado: va sobre verde monte */
 /* Con .escenarios adelante, para ganarle el color a la tabla */
 .escenarios .escenarios__por-ha :is(th, td) { background: var(--monte); color: var(--claro-sobre-monte); }
 .escenarios .escenarios__por-ha td { color: var(--amarillo); font-size: clamp(1.125rem, 5.5vw, 1.5rem); font-weight: 800; line-height: 1.2; }

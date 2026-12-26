@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir, abrirEnNavegador } from "./abrir";
+import { abrir, abrirEnNavegador, elegirLote } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 type Usuario = ReturnType<typeof abrir>["usuario"];
@@ -17,7 +17,7 @@ const cargados = () => within(screen.getByRole("region", { name: "Insumos" })).q
 
 async function formulario(rol: "dueno" | "encargado" = "dueno") {
   const { usuario } = abrir(rol, "/ordenes/nueva");
-  await screen.findByRole("button", { name: "La Loma · Lote 2" }, { timeout: 5000 });
+  await screen.findByRole("option", { name: /^Lote 2 / }, { timeout: 5000 });
   return usuario;
 }
 
@@ -131,7 +131,7 @@ describe("la pestaña del insumo", () => {
     servidor.use(http.post("*/api/ordenes", () => HttpResponse.json(
       { error: "validacion", mensaje: "La dosis por ha es demasiado grande.", campo: "insumos.1.dosis_ha" }, { status: 422 }), { once: true }));
     const u = await formulario();
-    await u.click(screen.getByRole("button", { name: "La Loma · Lote 2" }));
+    await elegirLote(u, "lo-2");
     await agregar(u, "Glifosato 66%", "2");
     await agregar(u, "Urea granulada", "80");
     await u.click(screen.getByRole("button", { name: "Guardar orden" }));
@@ -175,14 +175,14 @@ describe("salir con la pestaña del insumo abierta", () => {
     const { usuario } = abrirEnNavegador("dueno", "/mas");
     await usuario.click(await screen.findByRole("link", { name: /^Órdenes/ }));
     await usuario.click(await screen.findByRole("link", { name: "Nueva orden" }));
-    await screen.findByRole("button", { name: "La Loma · Lote 2" });
+    await screen.findByRole("option", { name: /^Lote 2 / }, { timeout: 5000 });
     return usuario;
   }
   const PREGUNTA = "¿Descartar una orden sin guardar?";
 
   it("con algo en la orden, atrás pregunta; seguir deja la pestaña con lo escrito", async () => {
     const u = await entrar();
-    await u.click(screen.getByRole("button", { name: "La Loma · Lote 2" }));
+    await elegirLote(u, "lo-2");
     await elegir(u, "Glifosato 66%");
     await u.type(dosis(), "2,5");
     window.history.back();
@@ -193,7 +193,7 @@ describe("salir con la pestaña del insumo abierta", () => {
 
   it("Escape en la pregunta de salida no cierra además la pestaña del insumo", async () => {
     const u = await entrar();
-    await u.click(screen.getByRole("button", { name: "La Loma · Lote 2" }));
+    await elegirLote(u, "lo-2");
     await elegir(u, "Glifosato 66%");
     await u.type(dosis(), "2,5");
     window.history.back();

@@ -17,7 +17,6 @@ interface Opcion { a: string; titulo: string; detalle: string; icono: NombreIcon
 
 const ANALISIS: Opcion[] = [
   { a: "/analisis", titulo: "Comparar lotes", detalle: "Los del mismo cultivo, uno al lado del otro", icono: "analisis" },
-  { a: "/cobertura", titulo: "¿Para cuántas ha alcanza?", detalle: "Semillas y productos que tenés", icono: "cobertura" },
   { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "dolar", para: puedeVerCostos },
   { a: "/cuanto-me-deja", titulo: "¿Cuánto me deja?", detalle: "El margen de cada lote, según el rinde", icono: "calculadora", para: puedeVerTodo },
   { a: "/lluvias", titulo: "Lluvias", detalle: "Por mes, desde la siembra y por zona", icono: "lluvia" },
@@ -39,7 +38,7 @@ export function Mas() {
   const aFavor = useCombustible().data?.saldo?.a_favor;
   const existencias: Opcion[] = [
     { a: "/ordenes", titulo: "Órdenes", detalle: "Las del plaguero: pendientes y hechas", icono: "pulverizacion", dato: cuantas(pendientes, "pendiente", "pendientes") },
-    { a: "/productos", titulo: "Productos y stock", detalle: "Cuánto queda y precio de referencia", icono: "producto" },
+    { a: "/productos", titulo: "Stock de insumos", detalle: "Cuánto queda y para cuántas ha da", icono: "producto" },
     { a: "/silobolsas", titulo: "Silobolsas", detalle: "Qué grano hay en cada una y dónde está", icono: "silobolsa", dato: cuantas(bolsas, "bolsa", "bolsas") },
     { a: "/gasoil", titulo: "Gasoil", detalle: "Cuánto tenés a favor y el historial", icono: "gasoil", dato: aFavor && Number(aFavor) > 0 ? litros(aFavor) : undefined },
     { a: "/compras", titulo: "Compras", detalle: "Insumos y gasoil que compraste", icono: "compra" },

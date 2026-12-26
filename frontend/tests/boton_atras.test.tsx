@@ -2,7 +2,7 @@
 // hay algo escrito. Tiene que preguntar antes de perderlo, y al guardar no puede quedar un formulario viejo detrás.
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { abrirEnNavegador } from "./abrir";
+import { abrirEnNavegador, elegirLote } from "./abrir";
 
 const titulo = () => screen.queryByRole("heading", { level: 1 })?.textContent;
 /** El "atrás" del navegador llega un rato después: se le da tiempo antes de mirar cómo quedó. */
@@ -45,7 +45,7 @@ describe("el botón atrás", () => {
     await usuario.click(await screen.findByRole("link", { name: /^Órdenes/ }));
     for (const orden of ["Orden 001", "Orden 002"]) {
       await usuario.click(await screen.findByRole("link", { name: "Nueva orden" }));
-      await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
+      await elegirLote(usuario, "lo-2");
       if (orden === "Orden 001") {
         await usuario.type(screen.getByLabelText("Tanque en litros"), "3000");
         await usuario.type(screen.getByLabelText("Caldo en litros por ha"), "100");
