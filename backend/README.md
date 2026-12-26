@@ -310,7 +310,7 @@ Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_UR
 | `tipo-cambio-tarde` | `0 19 * * 1-5` | 16:00 | el valor de la tarde |
 | `tipo-cambio-noche` | `15 22 * * 1-5` | 19:15 | el valor de la tarde, por si a las 16:00 todavía no estaba |
 
-Las dos de la tarde se sumaron el 26/12/2026: a las 14:55 DolarApi todavía devuelve el valor de la mañana. Todas llaman a `app.actualizar_tipo_cambio()`, que pide la cotización con la extensión `http` (en el esquema `red`, que solo usa el administrador) y la guarda con `app.guardar_cotizacion_dolarapi`, con las mismas reglas que el comando de Python. Se programan en las migraciones `20261214230205_tipo_cambio_pg_cron.sql` y `20261226220000_tipo_cambio_tarde.sql`, y solo en la base donde está pg_cron (en Supabase, `postgres`; no en las de los tests). Se pasó de GitHub Actions a pg_cron porque GitHub demoraba o salteaba las corridas.
+Las dos de la tarde se sumaron el 26/12/2026: a las 14:55 DolarApi todavía devuelve el valor de la mañana. Todas llaman a `app.actualizar_tipo_cambio()`, que pide la cotización con la extensión `http` (en el esquema `red`, que solo usa el administrador) y la guarda con `app.guardar_cotizacion_dolarapi`, con las mismas reglas que el comando de Python. Se programan en las migraciones `20261214230205_tipo_cambio_pg_cron.sql`, `20261226220000_tipo_cambio_tarde.sql` y `20261226230000_tipo_cambio_tarde_asegurada.sql`, y solo en la base donde está pg_cron (en Supabase, `postgres`; no en las de los tests). La última falla si pg_cron está instalado y no puede programar; sin pg_cron deja una advertencia. Se pasó de GitHub Actions a pg_cron porque GitHub demoraba o salteaba las corridas.
 
 Para ver cómo anduvo (en el editor SQL de Supabase):
 

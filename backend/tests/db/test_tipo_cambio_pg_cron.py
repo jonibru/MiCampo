@@ -1,8 +1,8 @@
 """Tipo de cambio descargado por la base con pg_cron (decisión del 14/12/2026; RF-21, RN-16, RN-01).
 
 Se prueba app.guardar_cotizacion_dolarapi, que tiene las mismas reglas que micampo.tipo_cambio, sin red. El pedido
-web (app.actualizar_tipo_cambio) y la programación de pg_cron solo existen en la base de Supabase: de la
-programación se controla lo que piden las migraciones.
+web (app.actualizar_tipo_cambio) y pg_cron solo existen en la base de Supabase: la programación se prueba ejecutando las
+migraciones con un pg_cron de mentira, dentro de una transacción que se revierte.
 """
 import json
 import re
@@ -122,19 +122,95 @@ def test_nadie_mas_que_el_administrador_hace_pedidos_web(admin):
         assert not puede, f"{rol} puede usar el esquema red"
 
 
-def test_la_base_descarga_cuatro_veces_por_dia_de_lunes_a_viernes():
+DESCARGAR = "select app.actualizar_tipo_cambio()"
+TARDE, ASEGURADA = (next(m for m in MIGRACIONES if m.name == nombre) for nombre in
+                   ("20261226220000_tipo_cambio_tarde.sql", "20261226230000_tipo_cambio_tarde_asegurada.sql"))
+
+
+def simular(conn, instalado=False, disponible=True, base_de_cron=True, con_schedule=True):
+    """Pone delante de pg_catalog un catálogo de mentira, que dice si pg_cron está instalado, si se puede instalar y
+    si esta es su base, y un cron.schedule que anota en cron.job (como el real, el mismo nombre reemplaza)."""
+    conn.execute("create schema simulado")
+    base = "coalesce(pg_catalog.current_setting('cron.database_name', true), 'postgres')" if base_de_cron else "'otra'"
+    conn.execute(f"create function simulado.current_database() returns name language sql as $f$ "
+                 f"select ({base})::name $f$")
+    for vista, hay in (("pg_extension", instalado), ("pg_available_extensions", disponible)):
+        columna = "extname" if vista == "pg_extension" else "name"
+        conn.execute(f"create view simulado.{vista} as select 'pg_cron'::name as {columna} where {hay}")
+    conn.execute("create schema cron")
+    conn.execute("create table cron.job (jobname text primary key, schedule text, command text)")
+    if con_schedule:
+        conn.execute("create function cron.schedule(text, text, text) returns bigint language sql as $f$ "
+                     "insert into cron.job values ($1, $2, $3) on conflict (jobname) do update "
+                     "set schedule = excluded.schedule, command = excluded.command returning 1::bigint $f$")
+    conn.execute("set local search_path = simulado, pg_catalog")
+
+
+def programados(conn):
+    filas = conn.execute("select * from cron.job where jobname like 'tipo-cambio%'").fetchall()
+    return {nombre: (horario, comando) for nombre, horario, comando in filas}
+
+
+def ejecutar(conn, archivo):
+    """Los bloques de la migración que programan trabajos, sin instalar la extensión real (en la base de los tests no
+    se puede)."""
+    for bloque in re.findall(r"^do \$\$.*?^end\s*\$\$;", archivo.read_text(encoding="utf-8"), re.S | re.M):
+        if "cron.schedule" in bloque:
+            conn.execute(re.sub(r"create extension[^;]*pg_cron[^;]*;", "", bloque))
+
+
+def avisos(conn, sql):
+    recibidos = []
+    anotar = lambda d: recibidos.append((d.severity_nonlocalized, d.message_primary))
+    conn.add_notice_handler(anotar)
+    try:
+        conn.execute(sql)
+    finally:
+        conn.remove_notice_handler(anotar)
+    return recibidos
+
+
+def test_la_base_descarga_cuatro_veces_por_dia_de_lunes_a_viernes(tx):
     """Las migraciones, en orden, dejan programados estos trabajos (en UTC; Argentina es UTC-3 todo el año). Las dos
     de la tarde se sumaron el 26/12/2026: a las 14:55 DolarApi todavía daba el valor de la mañana."""
-    programados = {}
+    simular(tx, instalado=True)
     for archivo in MIGRACIONES:
-        for nombre, horario, comando in re.findall(
-                r"cron\.schedule\(\s*'(tipo-cambio[\w-]*)',\s*'([^']+)',\s*'([^']+)'\)",
-                archivo.read_text(encoding="utf-8")):
-            programados[nombre] = (horario, comando)
-    descargar = "select app.actualizar_tipo_cambio()"
-    assert programados == {
-        "tipo-cambio-apertura": ("5 13 * * 1-5", descargar),    # 10:05
-        "tipo-cambio-cierre": ("55 17 * * 1-5", descargar),     # 14:55
-        "tipo-cambio-tarde": ("0 19 * * 1-5", descargar),       # 16:00
-        "tipo-cambio-noche": ("15 22 * * 1-5", descargar),      # 19:15
+        ejecutar(tx, archivo)
+    assert programados(tx) == {
+        "tipo-cambio-apertura": ("5 13 * * 1-5", DESCARGAR),    # 10:05
+        "tipo-cambio-cierre": ("55 17 * * 1-5", DESCARGAR),     # 14:55
+        "tipo-cambio-tarde": ("0 19 * * 1-5", DESCARGAR),       # 16:00
+        "tipo-cambio-noche": ("15 22 * * 1-5", DESCARGAR),      # 19:15
     }
+
+
+@pytest.mark.parametrize("archivo", [TARDE, ASEGURADA], ids=lambda a: a.stem)
+def test_cada_migracion_de_la_tarde_programa_sus_dos_trabajos(tx, archivo):
+    """Una por una: si no, lo que programa una taparía lo que dejó de programar la otra."""
+    simular(tx, instalado=True)
+    ejecutar(tx, archivo)
+    assert sorted(programados(tx)) == ["tipo-cambio-noche", "tipo-cambio-tarde"]
+
+
+def test_con_pg_cron_instalado_la_tarde_se_asegura_siempre(tx):
+    """Aunque cron.database_name no coincida con el nombre de la base: si la extensión está, acá van los trabajos."""
+    simular(tx, instalado=True, base_de_cron=False)
+    tx.execute(ASEGURADA.read_text(encoding="utf-8"))
+    assert sorted(programados(tx)) == ["tipo-cambio-noche", "tipo-cambio-tarde"]
+
+
+def test_con_pg_cron_instalado_si_no_se_puede_programar_la_migracion_falla(tx):
+    """Así no queda como aplicada sin los trabajos."""
+    simular(tx, instalado=True, con_schedule=False)
+    with pytest.raises(psycopg.errors.UndefinedFunction, match="cron.schedule"):
+        tx.execute(ASEGURADA.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("disponible, base_de_cron", [(False, True), (True, False), (False, False)])
+def test_sin_pg_cron_la_migracion_no_falla_y_lo_avisa(tx, disponible, base_de_cron):
+    """Un Postgres sin pg_cron, o una base que no es la suya (como las de los tests): no se programa nada, y queda
+    como advertencia, no como un aviso que pasa inadvertido."""
+    simular(tx, disponible=disponible, base_de_cron=base_de_cron)
+    recibidos = avisos(tx, ASEGURADA.read_text(encoding="utf-8"))
+    assert [(nivel, "no quedó programada" in texto) for nivel, texto in recibidos] == [("WARNING", True)]
+    assert programados(tx) == {}
