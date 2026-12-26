@@ -17,8 +17,8 @@ dijeron. Los números salen de micampo.operaciones.gastos, la misma operación d
   cada labor ya lo incluye (decisión del 21/12/2026).
 - Con período («este mes»): lo cargado en esas fechas, del lugar o de todo el establecimiento.
 - Con comparar: dos campañas del mismo lote, cultivo o establecimiento, lado a lado y por ha.
-- Cuánto es de insumos y cuánto de servicios: siempre en el total de un lote, de una campaña y de un campo con un
-  solo grano (log del 26/12/2026: se repetía el total sin separar).
+- Un total (de un lote, un campo con un solo grano, una campaña, un período o el establecimiento): el total, por ha
+  y abajo cuánto es de insumos y cuánto de servicios, sin las labores ni los productos (pedido del 26/12/2026).
 - Si piden el desglose (`desglose`, pedido del 26/12/2026): de un lote, un campo, un grano, un período o todo el establecimiento, el servicio de
   cada labor y los insumos usados con su cantidad, o una sola de las dos partes si preguntan por esa. Sin fechas: para
   eso está el historial. En un campo con granos distintos o al comparar: los dos importes en cada línea.
@@ -120,17 +120,12 @@ def _cultivo(conn: psycopg.Connection, dicho) -> tuple | str | None:
     return f"No conozco el cultivo «{texto}». Los cultivos son {lista}."
 
 
-def _estado(g: op.GastoCiclo) -> str:
-    if g.estado == "cerrado":
-        return f"cerrado el {_fecha(g.fecha_cierre)}"
-    return "en curso" if g.estado == "abierto" else "en preparación"
-
-
 def _ciclo(g: op.GastoCiclo) -> str:
-    """«Soja 2026/27 (en curso)» o «ciclo en preparación»."""
-    if g.estado == "en_preparacion" and g.cultivo is None:
-        return "ciclo en preparación"
-    return f"{g.ciclo} ({_estado(g)})"
+    """«Soja 2026/27», «Soja 2025/26 (cerrado el 10/4/2026)» o «ciclo en preparación». Que está en curso se
+    sobreentiende: no se dice (pedido del 26/12/2026)."""
+    if g.estado == "en_preparacion":
+        return "ciclo en preparación" if g.cultivo is None else f"{g.ciclo} (en preparación)"
+    return f"{g.ciclo} (cerrado el {_fecha(g.fecha_cierre)})" if g.estado == "cerrado" else g.ciclo
 
 
 def _por_ha(x, ha=None) -> str:
@@ -274,23 +269,15 @@ def _desmontes(desmontes: list[op.DesmonteDelLote], de: str = "al lote") -> str:
     return f"Aparte, {que}, gasto del establecimiento (no suma {de})."
 
 
-def _rubro(r: op.RubroLabor) -> str:
-    if r.incompletas and not r.total_usd:
-        return f"- {r.nombre}: {_usd(r.total_usd)} (con el costo incompleto)"
-    return f"- {r.nombre}: {_usd(r.total_usd)}{_ha(r.total_ha_usd)}"
-
-
-def _rubros(por_labor: list[op.RubroLabor]) -> list[str]:
-    lineas = [_rubro(r) for r in por_labor[:MAX_RUBROS]]
-    if len(por_labor) > MAX_RUBROS:
-        lineas.append(f"- Y {len(por_labor) - MAX_RUBROS} labores más en el panel.")
-    return lineas
+def _partes_del_total(x) -> str:
+    """Abajo de un total: cuánto es de insumos y cuánto de servicios, los dos aunque uno sea cero. Las labores y los
+    insumos, uno por uno, solo si los piden (pedido del 26/12/2026)."""
+    return _composicion(x, True)
 
 
 def _detalle_ciclo(g: op.GastoCiclo, donde: str) -> str:
-    lineas = [f"Gasto en {donde}, {_ciclo(g)}: {_usd(g.total_usd)}{_por_ha(g)}."]
-    lineas += _rubros(g.por_labor)
-    lineas += [x for x in (_composicion(g),) if x] + _ojo(g.incompletas, g.pendientes)
+    lineas = [f"Gasto en {donde}, {_ciclo(g)}: {_usd(g.total_usd)}{_por_ha(g)}.", _partes_del_total(g)]
+    lineas += _ojo(g.incompletas, g.pendientes)
     lineas += [x for x in (_desmontes(g.desmontes),) if x]
     return "\n".join(lineas)
 
@@ -345,7 +332,7 @@ def _lugar(conn, lugar: consulta_lote.Lugar, anio, cultivo, desglose, detalle) -
         ha = sum((g.ha_limpias for g in ciclos), Decimal(0))
         por_ha = f" ({_usd(op._por_ha(total, ha))}/ha en {fmt_numero(ha)} ha)" if ha > 0 else ""
         lineas.append(f"Total: {_usd(total)}{por_ha}.")
-        lineas += [x for x in (_composicion(_sumar(ciclos)),) if x]
+        lineas.append(_partes_del_total(_sumar(ciclos)))
     else:
         con_campana = next((g for g in ciclos if g.cultivo and g.campana_anio), None)
         ejemplo = (f", por ejemplo {_ejemplo_campana(con_campana.cultivo, con_campana.campana_anio)}"
@@ -368,15 +355,13 @@ def _campana(conn, anio: int, cultivo: tuple, desglose, detalle) -> tuple[str, d
         return (_detalle_ciclos(conn, c.ciclos, f"en la campaña {c.nombre}", desglose, nombres),
                 {**detalle, "resultado": "campana"})
     n = "1 lote" if len(c.ciclos) == 1 else f"{len(c.ciclos)} lotes"
-    lineas = [f"Gasto en la campaña {c.nombre}: {_usd(c.total_usd)}{_por_ha(c)}, en {n}."]
+    lineas = [f"Gasto en la campaña {c.nombre}: {_usd(c.total_usd)}{_por_ha(c)}, en {n}.",
+              _partes_del_total(c)]
     lineas += [f"- {nombres.get(g.lote_id, g.lote)}: {_usd(g.total_usd)}{_ha(g.total_ha_usd)}"
                for g in c.ciclos[:MAX_LINEAS]]
     if len(c.ciclos) > MAX_LINEAS:
         lineas.append(f"- Y {len(c.ciclos) - MAX_LINEAS} lotes más en el panel.")
-    if c.por_labor:
-        lineas.append("Por labor:")
-        lineas += _rubros(c.por_labor)
-    lineas += [x for x in (_composicion(c),) if x] + _ojo(c.incompletas, c.pendientes, nombres)
+    lineas += _ojo(c.incompletas, c.pendientes, nombres)
     return "\n".join(lineas), {**detalle, "resultado": "campana"}
 
 
@@ -395,6 +380,10 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
         if desglose != "todo":
             return "\n".join(lineas + _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))), detalle
         lineas.append("Por cultivo:")
+    else:
+        ciclos = [g for c in e.campanas for g in c.ciclos] + e.en_preparacion
+        if ciclos:
+            lineas.append(_partes_del_total(_sumar(ciclos)))
     lineas += [f"- {c.nombre}: {_usd(c.total_usd)}{_por_ha(c)}" for c in e.campanas]
     if e.en_preparacion:
         n = "1 lote" if len(e.en_preparacion) == 1 else f"{len(e.en_preparacion)} lotes"
@@ -423,9 +412,7 @@ def _periodo(conn, lugar: consulta_lote.Lugar | None, periodo, desglose, detalle
         lineas += _partes(g, op.detalle_periodo(conn, periodo.desde, periodo.hasta, ids), desglose, g.ha,
                           len(ids) if ids is not None else None)
     else:
-        lineas += _rubros(g.por_labor)
-    if g.embolsado_usd and not desglose:
-        lineas.append(f"- Embolsado: {_usd(g.embolsado_usd)}")
+        lineas += [x for x in (_partes_del_total(g),) if g.insumos_usd or g.servicios_usd or g.embolsado_usd]
     if lugar is None and g.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(g.desmontes_usd)}")
     nombres = _nombres_lotes(conn) if lugar is None or lugar.es_campo else None

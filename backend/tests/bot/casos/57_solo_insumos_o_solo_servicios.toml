@@ -20,8 +20,8 @@ contiene = ["Listo, cargué"]
 
 [[turnos]]
 persona = "¿Cuánto gasté en insumos en total?"
-contiene = ["Gasto del establecimiento", "Insumos: US$ ", "Paraquat", "160 l"]
-no_contiene = ["Servicios:"]
+contiene = ["Gasto en", "Las 80", "Insumos: US$ ", "Paraquat", "160 l"]
+no_contiene = ["Servicios:", "Gasto del establecimiento"]
 
 [[turnos]]
 persona = "¿Y en servicios en las 80?"
