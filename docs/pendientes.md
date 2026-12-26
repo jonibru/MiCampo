@@ -39,7 +39,6 @@ El código ya está publicado y la migración aplicada; hasta hacer esto, el bot
 
 Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paréntesis, prioridad y riesgo de tocarlo.
 
-- [ ] **Avisar cuando una carga queda sin confirmar** (alta, riesgo medio). El vencimiento de 30 minutos (RB-22) solo se mira cuando la persona vuelve a escribir: la siembra de Kovalchuk (Zago, 19/12) quedó sin cargar y nadie se enteró. Aprobado: recordatorio a los 30 minutos. Cómo: el worker revisa cada tanto las preguntas sin respuesta y manda un recordatorio único, dentro de las 24 h de WhatsApp. Cuidar que no avise dos veces ni choque con un "Sí" que llega en ese momento.
 - [ ] **Avisar posibles cargas duplicadas** (alta, riesgo bajo). Si el lote ya tiene una labor del mismo tipo en los 3 días anteriores o posteriores, decirlo en la confirmación con fecha, productos y quién la cargó. Avisa, no bloquea. Mismas reglas en el panel. Caso a revisar: Zago, Lote 152, tiene dos siembras vigentes (17/12 y 20/12) y el mismo Cletodim (140 l) en dos labores.
 - [ ] **Respuestas más cortas** (alta, riesgo bajo). Ya van separadas con renglones en blanco y sin el aviso de stock negativo (21/12). Falta acortar: un renglón por producto y un solo renglón cuando falta el precio de varios. Acordar antes el formato con ejemplos.
 - [ ] **"No me cargaste los productos"** después de cargar (media, riesgo medio): mostró la misma labor sin preguntar cuáles. Cómo: tomarlo como corrección y pedir los productos que faltan.

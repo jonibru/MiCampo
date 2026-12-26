@@ -1,6 +1,9 @@
 """Textos fijos del bot (RNF-11: cortos y en español rioplatense). No los genera el modelo."""
 import re
 import unicodedata
+from datetime import datetime
+
+from micampo.fechas import ZONA
 
 NO_REGISTRADO = ("Este número no está registrado en Mi Campo. Pedile al dueño del establecimiento que te invite "
                  "desde el panel.")
@@ -133,6 +136,37 @@ def no_entendi(texto: str | None, resumen: str) -> str:
 def saludar(nombre: str | None, texto: str) -> str:
     """El primer mensaje del día empieza con "Hola {nombre}", separado del resto por un renglón en blanco."""
     return f"{SALUDO.format(nombre=nombre)}\n\n{texto}" if nombre else texto
+
+
+def _hasta(vence: datetime) -> str:
+    hora = vence.astimezone(ZONA)
+    return f"Si no me contestás antes de {'la' if hora.hour == 1 else 'las'} {hora:%H:%M},"
+
+
+def recordar_carga(resumen: str, vence: datetime, falta: str | None = None, corrige: bool = False,
+                   completa: bool = True) -> str:
+    """Recordatorio de una carga sin confirmar (RB-22; texto aprobado el 25/12/2026). `falta`: lo que se le había pedido, si
+    no era el Sí. `corrige`: cambia una ya hecha, que queda como estaba."""
+    que = f"{'una corrección' if corrige else 'una carga'} sin {'confirmar' if completa else 'terminar'}"
+    titulo = f"⏰ Te quedó {que}" + (". Así queda:" if corrige and completa else ":")
+    pregunta = f"{falta}\n\n" if falta else "¿La corrijo? " if corrige else "¿La cargo? "
+    return (f"{titulo}\n\n{resumen}.\n\n{pregunta}{_hasta(vence)} "
+            f"{'queda como estaba' if corrige else 'no la guardo'}.")
+
+
+def recordar_grupo(lineas: list[str], vence: datetime, falta: str | None = None) -> str:
+    pregunta = f"{falta}\n\n" if falta else "¿Las cargo? "
+    return (f"⏰ Te quedaron {len(lineas)} cargas sin confirmar:\n\n" + "\n".join(lineas)
+            + f"\n\n{pregunta}{_hasta(vence)} no guardo ninguna.")
+
+
+def recordar_anular(resumen: str, vence: datetime) -> str:
+    return (f"⏰ Me pediste anular esta carga y falta tu Sí:\n\n{resumen}.\n\n¿La anulo? {_hasta(vence)} "
+            "queda como está.")
+
+
+def recordar_cual(pregunta: str, vence: datetime) -> str:
+    return f"⏰ Me falta tu respuesta:\n\n{pregunta}\n\n{_hasta(vence)} no cambio nada."
 
 
 def respuesta_a_la_compra(texto: str | None) -> str | None:

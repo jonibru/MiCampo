@@ -24,7 +24,7 @@ from micampo.operaciones.gastos import campana_actual
 from micampo.operaciones.puntos_lluvia import listar_puntos
 
 MAX_MENSAJES = 6           # mensajes anteriores de la charla
-MINUTOS = 30               # lo que tiene más de media hora ya no es la misma charla (como el vencimiento, RB-22)
+MINUTOS = 30               # lo que tiene más de media hora ya no es la misma charla
 MAX_LOTES = 80
 MAX_PUNTOS = 40
 MAX_TEXTO = 500            # de cada mensaje y de cada respuesta

@@ -256,12 +256,12 @@ def test_mensajes_que_llegan_juntos_se_confirman_de_a_uno_y_en_orden(worker, can
     assert [mm for _, mm, *_ in lluvias(admin, est)] == [Decimal("30.0"), Decimal("7.0")]
 
 
-def test_la_pregunta_vence_a_los_30_minutos(worker, canal, admin, enviar, reloj, est):
+def test_la_pregunta_vence_a_las_3_horas(worker, canal, admin, enviar, reloj, est):
     """RB-22: el vencimiento cuenta desde la pregunta del bot. El "Sí" que llega tarde no carga nada."""
     tel = est["tel_dueno"]
     m = enviar(tel, "llovieron 9 mm")
     worker.procesar_todo()
-    reloj.avanzar(minutes=31)
+    reloj.avanzar(minutes=181)
     enviar(tel, "Sí")
     worker.procesar_todo()
     assert estado(admin, m) == "vencido"
@@ -273,7 +273,7 @@ def test_despues_de_vencer_un_mensaje_nuevo_se_procesa_normal(worker, canal, adm
     tel = est["tel_dueno"]
     enviar(tel, "llovieron 9 mm")
     worker.procesar_todo()
-    reloj.avanzar(minutes=45)
+    reloj.avanzar(minutes=195)
     enviar(tel, "hoy llovieron 4 mm", enviado_en=reloj())
     worker.procesar_todo()
     assert canal.textos()[-2:] == [textos.VENCIDO.format(resumen="lluvia: 9 mm el jueves 3/12/2026"),
