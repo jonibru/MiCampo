@@ -1,0 +1,38 @@
+nombre = "El gasto de los lotes de un campo, discriminado en insumos y servicios"
+origen = "Audios del 26/12/2026 10:23 a 10:25 (mensajes bd463bc4-…, 0092b563-…, 59e2afae-… y 02b3fe96-…), con otros nombres"
+causa = "esquema"
+estado = "falla_conocida"
+nota = "Arreglado el 26/12/2026 (desglose y varios lotes); falta correrlo con Claude varias veces para pasarlo a pasa"
+
+[[lotes]]
+campo = "Belgrano"
+nombre = "Las 130"
+ha = 130
+
+[[turnos]]
+persona = "Ayer sembré soja en las 80 y las 130 de Belgrano, contratado a 10 dólares la hectárea."
+contiene = ["en 2 lotes", "Las 80", "Las 130"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué las 2"]
+
+[[turnos]]
+persona = "Decime qué gasto tuve en Lote Belgrano, 80 hectáreas y 130 hectáreas por hectárea hasta el momento."
+contiene = ["Las 80", "Las 130", "US$ 2.100"]
+no_contiene = ["No encontré"]
+
+[[turnos]]
+persona = "Belgrano."
+contiene = ["Las 80", "Las 130", "US$ 2.100"]
+
+[[turnos]]
+persona = "Describímelo, por favor, en servicios, cuánto gasté en servicio y cuánto gasté en insumos."
+contiene = ["Insumos US$ 0", "servicios US$ 800", "servicios US$ 1.300", "servicios US$ 2.100"]
+
+[[turnos]]
+persona = "¿Me podés discriminar, por favor, cuánto gasté en servicio y cuánto en insumos?"
+contiene = ["Insumos US$ 0", "servicios US$ 800", "servicios US$ 1.300", "servicios US$ 2.100"]
+
+[resultado]
+cargadas = { labor = 2 }
