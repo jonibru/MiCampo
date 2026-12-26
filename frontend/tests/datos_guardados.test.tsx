@@ -8,7 +8,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { crearClienteConsultas } from "../src/api/consultas";
 import { cortarAcceso, devolverAcceso, guardar, restaurar } from "../src/api/guardado";
-import { useGuardarOrden } from "../src/api/ordenes";
+import { useGuardarOrden, useHacerOrden } from "../src/api/ordenes";
 import { useGuardarCalculadora } from "../src/api/proyecciones";
 import { useGuardarAlquiler, useGuardarReferencia } from "../src/api/referencias";
 import { autenticacionSimulada } from "../src/auth/autenticacion";
@@ -550,6 +550,7 @@ describe("baja del encargado: guardados pendientes y respuestas de antes", { tim
   // Las otras cargas que muestran lo que devolvió el sistema sin volver a pedirlo.
   it.each([
     ["una orden", "*/api/ordenes", useGuardarOrden, { datos: { insumos: [] }, clave: "k" }],
+    ["una orden marcada como hecha", "*/api/ordenes/*/hecha", useHacerOrden, { id: "o", clave: "k" }],
     ["la calculadora", "*/api/*", () => useGuardarCalculadora("lote-1"), {}],
     ["una referencia", "*/api/referencias/*", useGuardarReferencia, { cultivoId: "c", datos: {} }],
     ["un alquiler", "*/api/campos/*", useGuardarAlquiler, { campoId: "c", datos: {} }],
@@ -559,7 +560,7 @@ describe("baja del encargado: guardados pendientes y respuestas de antes", { tim
     let soltar = () => {};
     const espera = new Promise<void>((r) => (soltar = r));
     let pedido = false;
-    const responder = async () => { pedido = true; await espera; return HttpResponse.json({ id: "x", dato: "del-anterior" }); };
+    const responder = async () => { pedido = true; await espera; return HttpResponse.json({ id: "x", dato: "del-anterior", avisos: [] }); };
     servidor.use(http.post(ruta, responder), http.put(ruta, responder));
     const vista = renderHook(() => (gancho as () => { mutate: (v: unknown) => void })(), {
       wrapper: ({ children }: { children: ReactNode }) => <ProveedorSesion auth={auth} consultas={consultas}>{children}</ProveedorSesion>,
