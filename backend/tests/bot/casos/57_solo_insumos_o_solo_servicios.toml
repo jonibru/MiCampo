@@ -1,0 +1,37 @@
+nombre = "Preguntar solo por insumos o solo por servicios, en total, por lote y por campo"
+origen = "Pedido del 26/12/2026 (frases armadas, no son de una conversación real)"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Ayer sembré soja en las 80 de Belgrano, contratado a 10 dólares la hectárea."
+contiene = ["Las 80"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué"]
+
+[[turnos]]
+persona = "Hoy fumigamos las 80 de Belgrano con mosquito, 2 litros de paraquat por hectárea, contratado a 4 dólares la hectárea."
+contiene = ["Paraquat"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué"]
+
+[[turnos]]
+persona = "¿Cuánto gasté en insumos en total?"
+contiene = ["Gasto del establecimiento", "Insumos: US$ ", "Paraquat", "160 l"]
+no_contiene = ["Servicios:"]
+
+[[turnos]]
+persona = "¿Y en servicios en las 80?"
+contiene = ["Servicios: US$ 1.120", "Siembra: US$ 800", "US$ 320"]
+no_contiene = ["Insumos:"]
+
+[[turnos]]
+persona = "Decime cuánto se fue en insumos en el campo Belgrano."
+contiene = ["Gasto en Belgrano", "Insumos: US$ ", "Paraquat"]
+no_contiene = ["Servicios:"]
+
+[resultado]
+cargadas = { labor = 2 }
