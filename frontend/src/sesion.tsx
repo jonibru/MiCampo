@@ -3,7 +3,7 @@ import { QueryClientProvider, useMutation, useQuery, useQueryClient, type QueryC
 import type { Autenticacion } from "./auth/autenticacion";
 import { crearCliente, ErrorApi, type Cliente } from "./api/cliente";
 import { FRESCURA } from "./api/consultas";
-import { borrarGuardado, claveDeCorte, cortarAcceso, corteDeAcceso, devolverAcceso, guardar, restaurar } from "./api/guardado";
+import { borrarCopia, borrarGuardado, claveDeCorte, cortarAcceso, corteDeAcceso, devolverAcceso, guardar, restaurar } from "./api/guardado";
 import type { Yo } from "./api/tipos";
 
 interface ContextoSesion {
@@ -16,6 +16,8 @@ interface ContextoSesion {
   verificando: boolean;
   /** GET /api/yo: la única respuesta que puede levantar un corte de acceso. */
   pedirYo: () => Promise<Yo>;
+  /** Anota cómo está la sesión ahora; la función que devuelve dice si desde entonces no cambió (ver useMarcarSesion). */
+  marcar: () => () => boolean;
 }
 
 const Contexto = createContext<ContextoSesion | null>(null);
@@ -50,12 +52,22 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
     setVerificando(si);
   }, []);
   const turnoYo = useRef(0);
+  // Cambia con cada corte de acceso y cada cambio de cuenta: lo pedido antes ya no vale.
+  const epoca = useRef(0);
+  const marcar = useCallback(() => {
+    const persona = anterior.current;
+    const antes = epoca.current;
+    const corte = persona ? corteDeAcceso(persona) : null;
+    // La marca del celular avisa de un corte de otra pestaña aunque todavía no haya llegado su aviso.
+    return () => epoca.current === antes && (!persona || corteDeAcceso(persona) === corte);
+  }, []);
 
   /**
    * Tapa ya lo que se ve y le pregunta a /api/yo. Si confirma la baja o no puede contestar, se borra de la memoria; si
    * dice que tiene acceso, se destapa.
    */
   const cortar = useCallback(() => {
+    epoca.current++;
     verificar(true);
     void consultas.invalidateQueries({ queryKey: ["yo"] });
   }, [consultas, verificar]);
@@ -67,6 +79,7 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       // de la sesión anterior (RB-18, RNF-16).
       if (anterior.current !== undefined && anterior.current !== u) {
         consultas.clear();
+        epoca.current++;
         verificar(false);
       }
       // Lo guardado en el celular: el de esta persona vuelve a la caché antes de mostrar nada; sin sesión, se borra.
@@ -90,7 +103,9 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
     if (!usuario) return;
     // Solo cuando la marca aparece. Si cada reescritura avisara, dos pestañas dadas de baja se contestarían sin fin.
     const alMarcar = (e: StorageEvent) => {
-      if (e.key === claveDeCorte(usuario) && e.newValue && !e.oldValue) cortar();
+      if (e.key !== claveDeCorte(usuario) || !e.newValue || e.oldValue) return;
+      borrarCopia(usuario); // por si esta pestaña guardó lo de antes mientras el aviso venía en camino
+      cortar();
     };
     window.addEventListener("storage", alMarcar);
     return () => window.removeEventListener("storage", alMarcar);
@@ -104,7 +119,8 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
     const ahora = () => {
       clearTimeout(espera);
       espera = undefined;
-      guardar(consultas, usuario);
+      // Mientras se verifica el acceso, lo que hay en memoria puede ser de antes (de otro establecimiento).
+      if (!porVerificar.current) guardar(consultas, usuario);
     };
     const programar = () => {
       if (espera === undefined) espera = setTimeout(ahora, 1000);
@@ -118,7 +134,10 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       if (esYo) {
         // La baja la confirma /api/yo. Si la avisó otro pedido y /api/yo no puede contestar (sin señal), vale igual.
         const baja = action.type === "error" && esSinAcceso(action.error);
-        if (baja) cortarAcceso(usuario);
+        if (baja) {
+          epoca.current++;
+          cortarAcceso(usuario);
+        }
         const sinRespuesta = action.type === "error" || action.type === "failed" || query.state.fetchStatus === "paused";
         const enDuda = porVerificar.current || corteDeAcceso(usuario) !== null;
         if (baja || (sinRespuesta && enDuda)) return olvidar(consultas);
@@ -177,8 +196,8 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       verificar(false);
       return yo;
     };
-    return { auth, api, haySesion, salir, verificando, pedirYo };
-  }, [auth, api, salir, haySesion, usuario, verificando, verificar]);
+    return { auth, api, haySesion, salir, verificando, pedirYo, marcar };
+  }, [auth, api, salir, haySesion, usuario, verificando, verificar, marcar]);
 
   return (
     <QueryClientProvider client={consultas}>
@@ -227,15 +246,31 @@ export function useYo(cada?: number) {
 }
 
 /**
+ * Para las cargas que escriben en la caché con la respuesta: `onMutate` anota cómo estaba la sesión y `onSuccess` la
+ * usa solo si sigue igual. Una respuesta de otra cuenta, o de antes de un corte de acceso, no se usa (RB-18, RNF-16).
+ */
+export function useMarcarSesion(): () => { vigente: () => boolean } {
+  const { marcar } = useSesion();
+  return () => ({ vigente: marcar() });
+}
+
+/**
  * Pasa a otro establecimiento propio (RF-28; POST /api/yo/establecimiento). Lo de antes se descarta: nada del
  * establecimiento anterior queda a la vista (RNF-16) y lo que está en pantalla se vuelve a pedir.
  */
 export function useCambiarEstablecimiento() {
   const api = useApi();
   const consultas = useQueryClient();
+  const marcarSesion = useMarcarSesion();
   return useMutation({
     mutationFn: (id: string) => api.pedir<Yo>("POST", "/api/yo/establecimiento", { establecimiento_id: id }),
-    onSuccess: async (yo) => {
+    onMutate: marcarSesion,
+    onSuccess: async (yo, _id, antes) => {
+      if (!antes.vigente()) {
+        // El sistema igual pudo haber cambiado: si hay una cuenta a la vista, se le pregunta cómo quedó.
+        if (consultas.getQueryData(["yo"]) !== undefined) void consultas.invalidateQueries({ queryKey: ["yo"] });
+        return;
+      }
       consultas.setQueryData(["yo"], yo);
       await consultas.resetQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
     },

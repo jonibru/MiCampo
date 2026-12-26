@@ -57,6 +57,10 @@ export function borrarGuardado(salvo?: string): void {
   for (const k of claves(s)) if (!salvo || k !== clave(salvo)) s.removeItem(k);
 }
 
+export function borrarCopia(usuario: string): void {
+  almacen()?.removeItem(clave(usuario));
+}
+
 /** Borra lo guardado de la persona y lo deja marcado: hasta revalidar no se guarda ni se muestra nada. */
 export function cortarAcceso(usuario: string): void {
   const s = almacen();

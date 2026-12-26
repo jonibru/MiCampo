@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useApi } from "../sesion";
+import { useApi, useMarcarSesion } from "../sesion";
 import { esTransitorio } from "./consultas";
 import { CLAVE_ORDENES } from "./ordenes";
 import type { Calculadora, DatosCalculadora, ListaCalculadoras } from "./tipos";
@@ -40,10 +40,12 @@ export function useCalculadora(loteId: string, habilitada: boolean) {
 export function useGuardarCalculadora(loteId: string) {
   const api = useApi();
   const consultas = useQueryClient();
+  const marcarSesion = useMarcarSesion();
   return useMutation({
     mutationFn: (datos: DatosCalculadora) => api.pedir<Calculadora>("PUT", ruta(loteId), datos),
-    onSuccess: (c) => {
-      consultas.setQueryData([CLAVE, "una", loteId], c);
+    onMutate: marcarSesion,
+    onSuccess: (c, _v, antes) => {
+      if (antes.vigente()) consultas.setQueryData([CLAVE, "una", loteId], c);
       // Con cuánto se paga una orden puede salir de esta cuenta.
       void consultas.invalidateQueries({ queryKey: [CLAVE, "lista"] });
       void consultas.invalidateQueries({ queryKey: [CLAVE_ORDENES] });

@@ -1,12 +1,19 @@
 // Lo último que se vio queda guardado en el celular (pedido del 17/12/2026): al abrir se muestra al instante y se
 // actualiza atrás, con una línea que dice de cuándo son los datos. Sin señal, se ven los datos guardados en vez de un
 // error. Lo guardado es de cada persona y se borra al salir (RB-18, RNF-16).
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { onlineManager } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { crearClienteConsultas } from "../src/api/consultas";
-import { cortarAcceso, guardar, restaurar } from "../src/api/guardado";
+import { cortarAcceso, devolverAcceso, guardar, restaurar } from "../src/api/guardado";
+import { useGuardarOrden } from "../src/api/ordenes";
+import { useGuardarCalculadora } from "../src/api/proyecciones";
+import { useGuardarAlquiler, useGuardarReferencia } from "../src/api/referencias";
+import { autenticacionSimulada } from "../src/auth/autenticacion";
+import { CUENTAS_PRUEBA } from "../src/api/simulada/estado";
+import { ProveedorSesion } from "../src/sesion";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir, salir } from "./abrir";
 import { AHORA, servidor } from "./preparar";
@@ -422,5 +429,148 @@ describe("baja del encargado: pestañas, respuestas tardías y cambio de cuenta"
     expect(screen.getByLabelText("Milímetros")).toHaveValue("10");
     await new Promise((r) => setTimeout(r, 500));
     expect(pedidos).toEqual(["/api/lluvias/revisar", "/api/yo"]);
+  });
+});
+
+// Segunda revisión del PR 161: guardados pendientes mientras se verifica y respuestas de cargas que llegan tarde.
+describe("baja del encargado: guardados pendientes y respuestas de antes", { timeout: 20_000 }, () => {
+  const CLAVE = "micampo:datos:sim-encargado";
+  const MARCA = "micampo:sin-acceso:sim-encargado";
+  const SIN_ACCESO = "Tu usuario no tiene acceso a ningún establecimiento.";
+  const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const nunca = () => new Promise<never>(() => {});
+
+  function avisoDeOtraPestana(usuario: string) {
+    act(() => {
+      cortarAcceso(usuario);
+      const key = `micampo:sin-acceso:${usuario}`;
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: localStorage.getItem(key) }));
+    });
+  }
+
+  /** El pedido llega al sistema ya, pero la respuesta se entrega cuando se llame a `soltar`. */
+  function enCamino(metodo: "get" | "post", ruta: string, cambiar = (cuerpo: object) => cuerpo) {
+    let soltar = () => {};
+    let pedido = false;
+    const espera = new Promise<void>((r) => (soltar = r));
+    servidor.use(http[metodo](ruta, async ({ request }) => {
+      const cuerpo = await (await fetch(request.clone())).json() as object;
+      pedido = true;
+      await espera;
+      return HttpResponse.json(cambiar(cuerpo));
+    }, { once: true }));
+    return { soltar: () => soltar(), llego: () => waitFor(() => expect(pedido).toBe(true)) };
+  }
+
+  const aLaVista = (el: HTMLElement | null) => {
+    for (let n = el; n; n = n.parentElement) if (n.style.display === "none") return false;
+    return el !== null;
+  };
+
+  it("mientras verifica no vuelve a guardar, aunque otra pestaña ya haya sacado la marca", async () => {
+    abrir("encargado");
+    await screen.findByText("Total del mes: 25 mm"); // queda un guardado pendiente, a un segundo
+    servidor.use(http.get("*/api/yo", nunca));
+    avisoDeOtraPestana("sim-encargado");
+    devolverAcceso("sim-encargado"); // la otra pestaña ya revalidó, en otro establecimiento
+    await esperar(1500);
+    expect(localStorage.getItem(CLAVE)).toBeNull();
+  });
+
+  it("si el aviso llega cuando ya se guardó lo de antes, lo borra", async () => {
+    await verYGuardar("encargado");
+    abrir("encargado");
+    await screen.findByText("Total del mes: 25 mm");
+    servidor.use(http.get("*/api/yo", nunca));
+    // La otra pestaña marcó y sacó la marca antes de que acá llegara el aviso.
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: MARCA, newValue: "corte" })));
+    expect(localStorage.getItem(CLAVE)).toBeNull();
+  });
+
+  it("al destapar en otro establecimiento no se ve ni se guarda lo del anterior", async () => {
+    abrir("encargado");
+    await screen.findByText("Total del mes: 25 mm"); // queda un guardado pendiente, a un segundo
+    const yo = enCamino("get", "*/api/yo", (c) => ({ ...c, establecimiento: { id: "est-otro", nombre: "El Otro" } }));
+    servidor.use(http.get("*/api/lluvias", nunca));
+    avisoDeOtraPestana("sim-encargado");
+    await yo.llego();
+    let seVio = false;
+    const mirar = new MutationObserver(() => { if (aLaVista(screen.queryByText(/Total del mes/))) seVio = true; });
+    mirar.observe(document.body, { subtree: true, childList: true, attributes: true });
+    yo.soltar();
+    await screen.findByRole("heading", { name: "Lluvias" });
+    await esperar(1500);
+    mirar.disconnect();
+    expect(seVio).toBe(false);
+    expect(localStorage.getItem(CLAVE)).toContain("est-otro");
+    expect(localStorage.getItem(CLAVE)).not.toContain('"lluvias"');
+  });
+
+  async function cambiarDeEstablecimiento() {
+    const vista = abrir("varios", "/inicio");
+    await vista.usuario.click(await screen.findByRole("button", { name: "Cambiar de establecimiento" }));
+    const cambio = enCamino("post", "*/api/yo/establecimiento");
+    await vista.usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: /El Ombú/ }));
+    await cambio.llego();
+    return { ...vista, cambio };
+  }
+
+  it("un cambio de establecimiento que contesta después de la baja no repone nada", async () => {
+    const { consultas, cambio } = await cambiarDeEstablecimiento();
+    estadoSimulada().usuarios["u-varios"].activa = false;
+    await act(() => consultas.invalidateQueries({ queryKey: ["yo"] }));
+    await screen.findByText(SIN_ACCESO);
+    servidor.use(http.all("*/api/*", () => HttpResponse.error())); // y se corta la señal
+    await act(async () => { cambio.soltar(); await esperar(1500); });
+    expect(screen.getByText(SIN_ACCESO)).toBeInTheDocument();
+    expect(consultas.getQueryData(["yo"])).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Cambiar de establecimiento" })).not.toBeInTheDocument();
+  });
+
+  it("un cambio de establecimiento que contesta cuando entró otra cuenta no se usa ni se guarda con ella", async () => {
+    const { consultas, auth, cambio } = await cambiarDeEstablecimiento();
+    await act(() => auth.entrar("encargado@prueba.com", "una-clave-larga"));
+    const yo = () => consultas.getQueryData<{ rol: string }>(["yo"]);
+    await waitFor(() => expect(yo()?.rol).toBe("encargado"));
+    await act(async () => { cambio.soltar(); await esperar(1500); });
+    expect(yo()?.rol).toBe("encargado");
+    expect(localStorage.getItem(CLAVE)).toContain('"rol":"encargado"');
+    expect(localStorage.getItem(CLAVE)).not.toContain("Lucía");
+  });
+
+  it("un cambio de establecimiento pedido antes de un corte no reemplaza la cuenta mientras se verifica", async () => {
+    const { consultas, cambio } = await cambiarDeEstablecimiento();
+    const antes = consultas.getQueryData(["yo"]);
+    servidor.use(http.get("*/api/yo", nunca));
+    avisoDeOtraPestana("sim-varios");
+    await act(async () => { cambio.soltar(); await esperar(300); });
+    expect(consultas.getQueryData(["yo"])).toBe(antes);
+  });
+
+  // Las otras cargas que muestran lo que devolvió el sistema sin volver a pedirlo.
+  it.each([
+    ["una orden", "*/api/ordenes", useGuardarOrden, { datos: { insumos: [] }, clave: "k" }],
+    ["la calculadora", "*/api/*", () => useGuardarCalculadora("lote-1"), {}],
+    ["una referencia", "*/api/referencias/*", useGuardarReferencia, { cultivoId: "c", datos: {} }],
+    ["un alquiler", "*/api/campos/*", useGuardarAlquiler, { campoId: "c", datos: {} }],
+  ] as const)("la respuesta de %s que llega cuando entró otra cuenta no queda en su caché", async (_, ruta, gancho, variables) => {
+    const auth = autenticacionSimulada(CUENTAS_PRUEBA, "sim-dueno");
+    const consultas = crearClienteConsultas();
+    let soltar = () => {};
+    const espera = new Promise<void>((r) => (soltar = r));
+    let pedido = false;
+    const responder = async () => { pedido = true; await espera; return HttpResponse.json({ id: "x", dato: "del-anterior" }); };
+    servidor.use(http.post(ruta, responder), http.put(ruta, responder));
+    const vista = renderHook(() => (gancho as () => { mutate: (v: unknown) => void })(), {
+      wrapper: ({ children }: { children: ReactNode }) => <ProveedorSesion auth={auth} consultas={consultas}>{children}</ProveedorSesion>,
+    });
+    await waitFor(() => expect(vista.result.current).not.toBeNull());
+    await esperar(50); // la sesión ya está
+    act(() => vista.result.current.mutate(variables));
+    await waitFor(() => expect(pedido).toBe(true));
+    await act(() => auth.entrar("encargado@prueba.com", "una-clave-larga"));
+    await act(async () => { soltar(); await esperar(300); });
+    const enCache = consultas.getQueryCache().getAll().map((q) => JSON.stringify(q.state.data));
+    expect(enCache.join()).not.toContain("del-anterior");
   });
 });
