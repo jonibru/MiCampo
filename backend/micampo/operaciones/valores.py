@@ -89,49 +89,32 @@ def valor_de_labor(conn: psycopg.Connection, tipo_labor: str, fecha: date) -> De
 class PrecioGrano:
     precio_t: Decimal | None                     # US$ por tonelada
     flete_t: Decimal | None                      # flete y comisión, US$ por tonelada
+    precio_desde: date | None = None             # cuándo se cargó el precio
 
 
 def precios_del_grano(conn: psycopg.Connection) -> dict[UUID, PrecioGrano]:
     """Por cultivo, el último precio y el último flete y comisión cargados, sean de la campaña que sean (RN-24). Mientras el
     dueño no cargó su flete vale el predeterminado del cultivo (26/12/2026)."""
     propios, nada = _cargados(conn), PrecioGrano(None, None)
-    return {cultivo: PrecioGrano(p.precio_t, flete if p.flete_t is None else p.flete_t)
+    return {cultivo: PrecioGrano(p.precio_t, flete if p.flete_t is None else p.flete_t, p.precio_desde)
             for cultivo, flete in conn.execute("select id, flete_comision_usd_t from cultivo").fetchall()
             for p in [propios.get(cultivo, nada)]}
 
 
 def _cargados(conn: psycopg.Connection) -> dict[UUID, PrecioGrano]:
-    ultimos = {(cultivo, concepto): valor for cultivo, concepto, valor in conn.execute(
-        "select distinct on (cultivo_id, concepto) cultivo_id, concepto, valor from valor_referencia "
+    ultimos = {(cultivo, concepto): (valor, desde) for cultivo, concepto, valor, desde in conn.execute(
+        "select distinct on (cultivo_id, concepto) cultivo_id, concepto, valor, vigente_desde from valor_referencia "
         "where establecimiento_id = app.establecimiento_id() and concepto in ('precio_grano', 'flete_comision') "
         "and archivado_en is null order by cultivo_id, concepto, orden desc").fetchall()}
-    return {cultivo: PrecioGrano(ultimos.get((cultivo, "precio_grano")), ultimos.get((cultivo, "flete_comision")))
-            for cultivo, _ in ultimos}
-
-
-def precios_al_cierre(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> dict[UUID, PrecioGrano]:
-    """Por ciclo cerrado, el precio y el flete de su grano que regían el día del cierre. Si el primero se cargó después (un
-    cierre con fecha anterior), ese."""
-    precios: dict[UUID, dict[str, Decimal]] = {}
-    for ciclo_id, concepto, valor in conn.execute(
-            """select c.id, k.concepto, v.valor
-                 from ciclo c cross join unnest(array['precio_grano', 'flete_comision']) k(concepto)
-                 cross join lateral (
-                   select r.valor from valor_referencia r
-                    where r.establecimiento_id = c.establecimiento_id and r.concepto = k.concepto
-                      and r.cultivo_id = c.cultivo_id and r.archivado_en is null
-                    order by r.vigente_desde > c.fecha_cierre,
-                             case when r.vigente_desde <= c.fecha_cierre then r.orden end desc, r.orden limit 1) v
-                where c.establecimiento_id = app.establecimiento_id() and c.id = any(%s) and c.fecha_cierre is not null""",
-            (ciclo_ids,)).fetchall():
-        precios.setdefault(ciclo_id, {})[concepto] = valor
-    return {ciclo: PrecioGrano(p.get("precio_grano"), p.get("flete_comision")) for ciclo, p in precios.items()}
+    nada = (None, None)
+    return {cultivo: PrecioGrano((precio := ultimos.get((cultivo, "precio_grano"), nada))[0],
+                                 ultimos.get((cultivo, "flete_comision"), nada)[0], precio[1]) for cultivo, _ in ultimos}
 
 
 def cambiar_precio_grano(conn: psycopg.Connection, cultivo_id: UUID, campana_anio: int, precio_t: Decimal | None,
                          flete_t: Decimal | None) -> None:
-    """Carga una fila nueva por cada valor que cambió; None no cambia nada. Vale para todos los lotes de ese grano. El flete
-    predeterminado también se carga: queda fijo para la cuenta de un ciclo cerrado. Solo el dueño (la base)."""
+    """Carga una fila nueva por cada valor que cambió; None no cambia nada. Vale para todos los lotes de ese grano. Solo el
+    dueño (la base)."""
     hoy = _cargados(conn).get(cultivo_id, PrecioGrano(None, None))
     for concepto, antes, valor in (("precio_grano", hoy.precio_t, precio_t), ("flete_comision", hoy.flete_t, flete_t)):
         if valor is not None and valor != antes:

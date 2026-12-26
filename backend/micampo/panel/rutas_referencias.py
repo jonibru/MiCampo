@@ -10,7 +10,7 @@ from micampo.operaciones.gastos import campana_actual
 from micampo.panel.datos import numero_json, numero_texto, objeto, referencia, uuid_de
 
 _NUMEROS = {"malo": "el rinde malo", "normal": "el rinde normal", "bueno": "el rinde bueno", "cosecha": "la cosecha",
-            "flete": "el flete y comisión",
+            "precio": "el precio de venta", "flete": "el flete y comisión",
             "gasto_total": "el gasto total"}
 
 
@@ -50,6 +50,7 @@ def _referencias(conn) -> dict:
     return {"cultivos": [{
         "cultivo": {"id": str(r.cultivo_id), "nombre": r.cultivo}, "malo": numero_json(r.malo), "normal": numero_json(r.normal),
         "bueno": numero_json(r.bueno), "cosecha": numero_json(r.cosecha_ha),
+        "precio": numero_json(r.precio_t), "precio_desde": r.precio_desde and r.precio_desde.isoformat(),
         "flete": numero_json(r.flete_t), "gasto_total": numero_json(r.gasto_total_ha),
         "vigente_desde": r.vigente_desde and r.vigente_desde.isoformat()} for r in op.referencias(conn)]}
 

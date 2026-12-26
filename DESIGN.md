@@ -262,6 +262,8 @@ Una marca fina y vertical (`.punto`) al lado del nombre, en texto oscuro y sin f
 
 En «¿Cuánto me deja?», una columna por rinde (malo, normal y bueno): arriba el casillero, abajo lo que deja por ha en grande y lo que deja el lote. Lo que deja por ha es el resultado: va sobre verde monte con los números en amarillo. Cada renglón lleva su título centrado con la unidad. Una pérdida lleva el signo menos y va en rojo (rosado sobre el verde). En la compu, esa tarjeta queda a la vista mientras se cambian los números.
 
+Dos solapas: "Datos del lote", que solo se mira, y "Hecho a mano", con los casilleros. En la primera, si falta un dato no hay tabla: se dice cuál falta, con el botón para cargarlo.
+
 ### Stock de insumos
 
 Una tarjeta por tipo, cerrada, con cuántos productos tiene y lo que valen (solo quien ve costos). Al tocarla se abren sus productos en renglones de dos líneas: a la izquierda el nombre y el precio, a la derecha cuánto queda y para cuántas ha da, con la dosis usada. Lo negativo va en rojo y dicho en palabras. Al buscar, lo encontrado aparece ya abierto.

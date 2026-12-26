@@ -5,7 +5,7 @@ import type { Alquileres, ReferenciaCultivo, Referencias } from "../tipos";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { CULTIVOS, type EstadoSim } from "./estado";
 import { campanaDe } from "./gastos";
-import { alquilerDe, MAXIMO_IMPORTE, numeroDe, rindesDe, vacio, veTodo } from "./proyecciones";
+import { alquilerDe, masQueCero, MAXIMO_IMPORTE, numeroDe, rindesDe, vacio, veTodo } from "./proyecciones";
 
 const SIN_PERMISO = "No tenés permiso para ver estos valores. Pedile al dueño que te los habilite.";
 
@@ -16,20 +16,18 @@ const RINDES: Record<string, [string, string, string]> = {
 };
 const COSECHA = "60", FLETE = "56";
 
-/** El precio y el flete y comisión de un grano: lo cargado o, si falta, el flete predeterminado. */
-export function precioDelGrano(estado: EstadoSim, cultivoId: string): { precio: string | null; flete: string | null } {
-  return { precio: estado.granos[cultivoId]?.precio ?? null, flete: estado.granos[cultivoId]?.flete ?? (cultivoId in RINDES ? FLETE : null) };
-}
-
-function referenciasDe(estado: EstadoSim): Referencias {
+/** Lo que rige hoy de un cultivo: lo cargado o, si falta, lo predeterminado. */
+export function referenciaDe(estado: EstadoSim, { id, nombre }: { id: string; nombre: string }): ReferenciaCultivo {
+  const r = estado.referencias[id], g = estado.granos[id], predeterminado = id in RINDES;
+  const [malo, normal, bueno] = (r?.malo ? [r.malo, r.normal, r.bueno] : RINDES[id]) ?? [null, null, null];
   return {
-    cultivos: CULTIVOS.map(({ id, nombre }): ReferenciaCultivo => {
-      const r = estado.referencias[id];
-      const [malo, normal, bueno] = (r?.malo ? [r.malo, r.normal, r.bueno] : RINDES[id]) ?? [null, null, null];
-      return { cultivo: { id, nombre }, malo, normal, bueno, cosecha: r?.cosecha ?? (id in RINDES ? COSECHA : null), flete: precioDelGrano(estado, id).flete, gasto_total: r?.gasto_total ?? null, vigente_desde: r?.vigente_desde ?? null };
-    }),
+    cultivo: { id, nombre }, malo, normal, bueno, cosecha: r?.cosecha ?? (predeterminado ? COSECHA : null),
+    precio: g?.precio ?? null, precio_desde: g?.precio ? (g.precio_desde ?? estado.hoy) : null, flete: g?.flete ?? (predeterminado ? FLETE : null),
+    gasto_total: r?.gasto_total ?? null, vigente_desde: r?.vigente_desde ?? null,
   };
 }
+
+const referenciasDe = (estado: EstadoSim): Referencias => ({ cultivos: CULTIVOS.map((c) => referenciaDe(estado, c)) });
 
 const alquileresDe = (estado: EstadoSim): Alquileres => ({ campana: campanaDe(estado.hoy), alquileres: estado.alquileres });
 
@@ -65,13 +63,17 @@ export function handlersReferencias(obtener: () => EstadoSim) {
       if (cosecha instanceof Response) return cosecha;
       const gasto_total = vacio(d.gasto_total) ? null : numeroDe(d, "gasto_total", "el gasto total", MAXIMO_IMPORTE, 4);
       if (gasto_total instanceof Response) return gasto_total;
+      const precio = vacio(d.precio) ? null : masQueCero(numeroDe(d, "precio", "el precio de venta", MAXIMO_IMPORTE, 4), "precio", "El precio de venta");
+      if (precio instanceof Response) return precio;
       const flete = vacio(d.flete) ? null : numeroDe(d, "flete", "el flete y comisión", MAXIMO_IMPORTE, 4);
       if (flete instanceof Response) return flete;
       const id = String(params.id);
-      if (!CULTIVOS.some((c) => c.id === id)) return noExiste("Ese cultivo no existe.");
-      const antes = precioDelGrano(estado, id), nuevo = flete ?? (id in RINDES ? FLETE : null);
+      const cultivo = CULTIVOS.find((c) => c.id === id);
+      if (!cultivo) return noExiste("Ese cultivo no existe.");
+      const antes = referenciaDe(estado, cultivo), nuevo = flete ?? (id in RINDES ? FLETE : null);
+      if (precio === null && antes.precio !== null) return invalido("Falta el precio de venta.", "precio");
       if (nuevo === null && antes.flete !== null) return invalido("Falta el flete y comisión. Si no pagás, poné 0.", "flete");
-      if (nuevo !== null && nuevo !== antes.flete) estado.granos[id] = { precio: antes.precio, flete: nuevo };
+      estado.granos[id] = { precio, flete: nuevo, precio_desde: precio === antes.precio ? (antes.precio_desde ?? estado.hoy) : estado.hoy };
       estado.referencias[id] = { ...rindes, cosecha, gasto_total, vigente_desde: estado.hoy };
       return HttpResponse.json(referenciasDe(estado));
     }),

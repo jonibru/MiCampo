@@ -101,6 +101,7 @@ body { margin: 0; font-size: var(--letra); line-height: 1.4; caret-color: var(--
 a { color: var(--verde); text-underline-offset: 0.2em; }
 a, button { touch-action: manipulation; }
 b, strong { font-weight: 740; }
+[hidden] { display: none !important; }
 ::selection { background: var(--amarillo); color: var(--texto); }
 h1, h2, h3 { text-wrap: balance; }
 h1 { font-family: var(--fuente-titulo); font-style: italic; font-weight: 800; font-size: var(--letra-titulo); letter-spacing: -0.03em; line-height: 1.12; margin: 0; }
@@ -413,9 +414,10 @@ div.menu { display: grid; gap: 0.625rem; }
 .datos > :is(dt, dd):not(:first-of-type) { border-top: 1px solid var(--borde); }
 /* Dos datos que se leen juntos (por ha y total): sin línea entre ellos */
 .datos > :is(dt, dd).datos__junto { border-top: 0; padding-top: 0; }
+.datos__nota { display: block; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 400; }
 .datos dd.total { white-space: nowrap; }
 /* Un importe no se corta: si no entra, baja entero al renglón de abajo */
-.importes { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 0.625rem; }
+.importes { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; column-gap: 0.625rem; }
 .importes > * { white-space: nowrap; }
 .importes > small { color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 400; align-self: center; }
 .valores__grupo > .historial__fecha { margin: 0.5rem 0 0.75rem; }
@@ -925,6 +927,9 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 
 /* ¿Cuánto me deja?: una columna por rinde (malo, normal y bueno), y con cuánto se paga una orden del plaguero (24/12/2026) */
 .negativo { color: var(--rojo); }
+.falta-datos { list-style: none; margin: 0; padding: 0; }
+.falta-datos > li + li { margin-top: var(--espacio); padding-top: var(--espacio); border-top: 1px solid var(--borde); }
+.falta-datos p { margin: 0 0 0.75rem; }
 .escenarios { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 1rem; text-align: center; font-variant-numeric: tabular-nums; }
 .escenarios thead th { padding: 0.25rem 0 0.375rem; font-weight: 700; }
 .escenarios td { padding: 0 0.25rem; font-weight: 700; }

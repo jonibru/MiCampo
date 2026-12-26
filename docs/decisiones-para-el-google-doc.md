@@ -161,3 +161,34 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 |---|---|---|
 | 26 Dic 2026 | Rindes, cosecha y gasto total de referencia por cultivo, en cada establecimiento (RF-37) | Para que ¿Cuánto me deja? dé un resultado sin escribir nada |
 | 26 Dic 2026 | Predeterminados para todos los establecimientos: cosecha US$ 60 por ha y flete y comisión US$ 56 por tonelada (RF-37). Cada uno los cambia | Son valores supuestos, para arrancar |
+
+---
+
+## 26/12/2026: ¿Cuánto me deja? con los datos del lote, etapa 5 del panel
+
+**Antes:** la calculadora arrancaba vacía en cada lote, y el precio que se ponía ahí cambiaba el de todos los lotes del mismo grano.
+
+#### RF-47, se reemplaza cómo se hace la cuenta
+
+> «¿Cuánto me deja?» tiene dos solapas (26/12/2026). **Datos del lote:** no se escribe nada. Usa el precio de venta, el flete, los rindes y la cosecha de referencia del cultivo, lo ya gastado en labores, lo que falta gastar (el gasto total de referencia menos lo gastado, nunca menos de cero) y si el campo es propio o alquilado. Muestra de qué día es el precio. Si falta un dato no da un margen: dice cuál falta y lleva a cargarlo. **Hecho a mano:** arranca con esos datos y se cambia lo que se quiera; vale solo para esa cuenta. La lista de lotes muestra la de los datos del lote o, si le falta algo, la hecha a mano, y lo aclara.
+
+> El alquiler en kilos del mismo grano se resta de lo cosechado. En kilos de otro grano se pasa a dólares con el último precio cargado de ese grano, sin descontar flete. En un lote cerrado no falta gastar nada y quedan los valores del día del cierre.
+
+#### RN-29, se corrige
+
+> El precio de venta y el flete de un grano se cambian en Valores de referencia, por cultivo. Lo que se pone en una cuenta hecha a mano no los cambia (26/12/2026).
+
+#### Bot, consulta de margen
+
+> Usa la cuenta de los datos del lote o, si le falta algo, la hecha a mano, y lo aclara. Si no hay ninguna, dice qué falta cargar (26/12/2026).
+
+#### Modelo de datos
+
+> `proyeccion` suma el precio de venta y el flete y comisión de la cuenta hecha a mano.
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | ¿Cuánto me deja? da un resultado sin escribir nada, con los datos del lote (RF-47) | Había que llenar todo a mano en cada lote |
+|---|---|---|
+| 26 Dic 2026 | Lo que se cambia en la cuenta hecha a mano vale solo para esa cuenta (RF-47, RN-29) | Probar un precio cambiaba el de los otros lotes |
+| 26 Dic 2026 | Si falta un dato no se muestra un margen (RF-47) | Un margen a medias confunde |

@@ -1,7 +1,7 @@
 """Lo que se sabe de antemano para «¿Cuánto me deja?» (RF-47; pedido del 24/12/2026, decisiones del 26/12/2026).
 
-  * Por cultivo: el rinde malo, el normal y el bueno, la cosecha y el gasto total por ha que se esperan, y el flete y comisión,
-    que es el mismo de la calculadora (valores.py). Lo que el dueño no puso es lo predeterminado de la tabla cultivo.
+  * Por cultivo: el rinde malo, el normal y el bueno, la cosecha y el gasto total por ha que se esperan, y el precio de venta y el
+    flete y comisión del grano (valores.py). Lo que el dueño no puso es lo predeterminado de la tabla cultivo.
   * Por campo y campaña: si es propio o alquilado, y cuánto se paga: kilos por ha de un grano o % de lo que se cosecha. Sin
     cargar está sin definir: no se toma como propio.
 
@@ -41,6 +41,8 @@ class Referencia:
     normal: Decimal | None
     bueno: Decimal | None
     cosecha_ha: Decimal | None                   # US$ por ha
+    precio_t: Decimal | None                     # de venta, US$ por tonelada
+    precio_desde: date | None                    # cuándo se cargó
     flete_t: Decimal | None                      # flete y comisión, US$ por tonelada
     gasto_total_ha: Decimal | None               # US$ por ha, sin la cosecha ni el alquiler
     vigente_desde: date | None                   # None: el dueño todavía no puso los suyos
@@ -50,7 +52,7 @@ def referencias(conn: psycopg.Connection) -> list[Referencia]:
     """La de cada cultivo que rige hoy, en el orden de siempre."""
     _controlar(conn)
     precios = precios_del_grano(conn)
-    return [Referencia(*f[:6], precios[f[0]].flete_t, *f[6:]) for f in conn.execute(
+    return [Referencia(*f[:6], (p := precios[f[0]]).precio_t, p.precio_desde, p.flete_t, *f[6:]) for f in conn.execute(
         """select c.id, c.nombre, coalesce(r.rinde_malo, c.rinde_malo), coalesce(r.rinde_normal, c.rinde_normal),
                   coalesce(r.rinde_bueno, c.rinde_bueno), coalesce(r.cosecha_usd_ha, c.cosecha_usd_ha), r.gasto_total_usd_ha, r.vigente_desde
              from cultivo c left join lateral (
@@ -61,12 +63,14 @@ def referencias(conn: psycopg.Connection) -> list[Referencia]:
 
 
 def guardar_referencia(conn: psycopg.Connection, cultivo_id: UUID, *, malo=None, normal=None, bueno=None, cosecha=None,
-                       flete=None, gasto_total=None, hoy: date) -> None:
+                       precio=None, flete=None, gasto_total=None, hoy: date) -> None:
     """Lo que se espera de un cultivo. Los rindes van los tres o ninguno. Lo que falta vuelve a lo predeterminado, si hay. Solo
     el dueño."""
     if not es_dueno(conn):
         raise SinPermiso(SOLO_DUENO)
     rindes = (malo, normal, bueno)
+    precio_t = None if _vacio(precio) else _mas_que_cero(
+        _a(numero(precio, "precio", "el precio de venta", maximo=IMPORTE_MAXIMO), 4), "precio", "el precio de venta")
     r = dict.fromkeys(RINDES) if all(map(_vacio, rindes)) else validar_rindes(*rindes)
     cosecha_ha, flete_t, gasto_ha = (
         n if n is None else _a(n, 4) for n in (
@@ -77,13 +81,14 @@ def guardar_referencia(conn: psycopg.Connection, cultivo_id: UUID, *, malo=None,
         conn.execute("insert into referencia_cultivo (establecimiento_id, cultivo_id, rinde_malo, rinde_normal, rinde_bueno, "
                      "cosecha_usd_ha, gasto_total_usd_ha) values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s)",
                      (cultivo_id, *r.values(), cosecha_ha, gasto_ha))
-    antes = precios_del_grano(conn)[cultivo_id].flete_t
-    if flete_t is None and antes is not None:
+    antes = precios_del_grano(conn)[cultivo_id]
+    if precio_t is None and antes.precio_t is not None:
+        raise ErrorValidacion("Falta el precio de venta.", "precio")
+    if flete_t is None and antes.flete_t is not None:
         flete_t = conn.execute("select flete_comision_usd_t from cultivo where id = %s", (cultivo_id,)).fetchone()[0]
         if flete_t is None:
             raise ErrorValidacion("Falta el flete y comisión. Si no pagás, poné 0.", "flete")
-    if flete_t != antes:
-        cambiar_precio_grano(conn, cultivo_id, campana_actual(hoy), None, flete_t)
+    cambiar_precio_grano(conn, cultivo_id, campana_actual(hoy), precio_t, None if flete_t == antes.flete_t else flete_t)
 
 
 # Por campo y campaña --------------------------------------------------------------------------------------------------
