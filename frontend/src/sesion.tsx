@@ -1,9 +1,9 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { QueryClientProvider, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Autenticacion } from "./auth/autenticacion";
-import { crearCliente, type Cliente } from "./api/cliente";
+import { crearCliente, ErrorApi, type Cliente } from "./api/cliente";
 import { FRESCURA } from "./api/consultas";
-import { borrarGuardado, guardar, restaurar } from "./api/guardado";
+import { accesoCortado, borrarGuardado, cortarAcceso, devolverAcceso, guardar, restaurar } from "./api/guardado";
 import type { Yo } from "./api/tipos";
 
 interface ContextoSesion {
@@ -77,11 +77,22 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
     let cuenta = cuentaDe(consultas.getQueryData<Yo>(["yo"]));
     const dejar = consultas.getQueryCache().subscribe((evento) => {
       if (evento.type === "removed") return programar();
-      if (evento.type !== "updated" || evento.action.type !== "success") return;
+      if (evento.type !== "updated") return;
+      const { query, action } = evento;
+      const esYo = query.queryKey[0] === "yo";
+      if (esYo) {
+        // La baja la confirma /api/yo. Si la avisó otro pedido y /api/yo no puede contestar (sin señal), vale igual.
+        const baja = action.type === "error" && action.error instanceof ErrorApi && action.error.codigo === "sin_acceso";
+        if (baja) cortarAcceso(usuario);
+        const sinRespuesta = action.type === "error" || action.type === "failed" || query.state.fetchStatus === "paused";
+        if (baja || (sinRespuesta && accesoCortado(usuario))) return olvidar(consultas);
+      }
+      if (action.type !== "success") return;
       // Si /api/yo dice otro establecimiento u otro permiso que lo guardado (se cambió desde otro aparato), lo demás
       // era de antes: se descarta y se pide de nuevo (RB-18, RNF-16).
-      if (evento.query.queryKey[0] === "yo") {
-        const nueva = cuentaDe(evento.query.state.data as Yo | undefined);
+      if (esYo) {
+        devolverAcceso(usuario);
+        const nueva = cuentaDe(query.state.data as Yo | undefined);
         if (cuenta !== undefined && nueva !== cuenta) void consultas.resetQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
         cuenta = nueva;
       }
@@ -107,8 +118,12 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       obtenerToken: () => auth.token(),
       renovar: () => auth.renovar(),
       alPerderSesion: () => void salir(),
-      // Se vuelve a pedir /api/yo: responde sin_acceso y la pantalla entera pasa al aviso de acceso cortado.
-      alPerderAcceso: () => void consultas.invalidateQueries({ queryKey: ["yo"] }),
+      // Lo guardado se borra ya. Se vuelve a pedir /api/yo: responde sin_acceso y la pantalla entera pasa al aviso de
+      // acceso cortado, y ahí se olvida también lo que está en memoria.
+      alPerderAcceso: () => {
+        if (anterior.current) cortarAcceso(anterior.current);
+        void consultas.invalidateQueries({ queryKey: ["yo"] });
+      },
     });
     return { auth, api, haySesion, salir };
   }, [auth, consultas, baseUrl, haySesion]);
@@ -121,6 +136,18 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       </Contexto.Provider>
     </QueryClientProvider>
   );
+}
+
+/**
+ * Saca de la memoria todo lo que se había visto. La consulta de /api/yo queda, sin sus datos, para que la pantalla
+ * muestre su error en vez de entrar con lo de antes (RB-18, RNF-16).
+ */
+function olvidar(consultas: QueryClient): void {
+  consultas.removeQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
+  const yo = consultas.getQueryCache().find({ queryKey: ["yo"] });
+  if (yo?.state.data !== undefined) {
+    yo.setState({ data: undefined, dataUpdatedAt: 0, status: yo.state.status === "error" ? "error" : "pending" });
+  }
 }
 
 /** El establecimiento y lo que puede ver la persona: si cambia, lo guardado de antes no sirve. */
