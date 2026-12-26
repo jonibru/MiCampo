@@ -30,3 +30,18 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 |---|---|---|
 | 25 Dic 2026 | La concentración dicha no se cambia sin preguntar (RB-26) | "Glufosinato 80%" quedaba en 20% y corregirlo llevó seis mensajes |
 | 25 Dic 2026 | Saludos, agradecimientos y "¿qué podés hacer?" se contestan con textos fijos (RB-27) | Baja el costo y la demora |
+
+---
+
+## 25/12/2026: el Historial muestra 6 meses
+
+**Antes:** los últimos 30 días y 3 cargas a la vista. La siembra de algodón de Zago (6/11) no aparecía.
+
+#### RF-38, se agrega
+
+> Sin filtros muestra los últimos 6 meses, de a 15 cargas, con un botón "Mostrar más" (25/12/2026).
+
+#### Registro de decisiones, fila nueva
+
+| 25 Dic 2026 | El Historial muestra los últimos 6 meses, de a 15 cargas (RF-38) | Con 30 días, una siembra de hace un mes y medio parecía perdida |
+|---|---|---|

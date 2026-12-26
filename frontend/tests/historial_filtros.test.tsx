@@ -68,7 +68,7 @@ describe("elegir filtros", () => {
       await usuario.selectOptions(await dialogo().findByRole("option", { name: "Pedro Gómez" }).then(() => dialogo().getByLabelText("Quién cargó")), "u-encargado");
     });
     await waitFor(async () => expect(await nombres()).toEqual(["Disco desencontrado en Lote 1, 60 ha"]));
-    expect(Object.fromEntries(vistos.at(-1)!)).toEqual({ tipo: "labor", lote: "lo-1", persona: "u-encargado", desde: "2026-11-03", hasta: "2026-12-03" });
+    expect(Object.fromEntries(vistos.at(-1)!)).toEqual({ tipo: "labor", lote: "lo-1", persona: "u-encargado", desde: "2026-06-03", hasta: "2026-12-03", limite: "15" });
     const pastillas = within(screen.getByRole("list", { name: "Filtros elegidos" })).getAllByRole("button").map((b) => b.textContent);
     expect(pastillas).toEqual(["Labor", "La Loma · Lote 1", "Pedro Gómez"]);
   });
@@ -100,11 +100,11 @@ describe("elegir filtros", () => {
     expect(dialogo().getByRole("alert")).toHaveTextContent("Tiene que ser antes de la fecha hasta.");
   });
 
-  it("Limpiar saca todo y vuelve a las últimas 3", async () => {
+  it("Limpiar saca todo y vuelven todas las cargas", async () => {
     const { usuario } = abrir("dueno", "/historial?tipo=lluvia&persona=u-dueno");
     await waitFor(async () => expect(await nombres()).toHaveLength(2));
     await usuario.click(screen.getByRole("button", { name: "Limpiar" }));
-    expect(await screen.findByRole("button", { name: /^Ver las 2 anteriores/ })).toBeInTheDocument();
+    await waitFor(async () => expect(await nombres()).toHaveLength(5));
     expect(screen.queryByRole("list", { name: "Filtros elegidos" })).not.toBeInTheDocument();
   });
 
@@ -235,7 +235,7 @@ describe("el encargado (RB-18)", () => {
     const vistos = pedidos();
     abrir("encargado", "/historial?persona=u-dueno&anuladas=solo&ver=costo-incompleto");
     await cargas();
-    expect([...vistos[0].keys()].sort()).toEqual(["desde", "hasta"]);
+    expect([...vistos[0].keys()].sort()).toEqual(["desde", "hasta", "limite"]);
     expect(screen.queryByRole("list", { name: "Filtros elegidos" })).not.toBeInTheDocument();
   });
 
@@ -254,30 +254,30 @@ describe("de a páginas", () => {
     e.lluvias = Array.from({ length: n }, (_, i) => ({ ...base, id: `ll-${String(i).padStart(3, "0")}`, decimos: 10 * (i + 1), fecha: "2026-12-02" }));
   };
 
-  it("Ver más trae las que siguen, sin repetir ni saltear", async () => {
-    muchas(65);
+  it("Mostrar más trae las que siguen, sin repetir ni saltear", async () => {
+    muchas(35);
     const { usuario } = abrir("dueno", "/historial?tipo=lluvia");
-    expect(await screen.findByText("65 cargas")).toBeInTheDocument();
-    expect(await nombres()).toHaveLength(30);
-    await usuario.click(screen.getByRole("button", { name: "Ver más (quedan 35)" }));
-    await usuario.click(await screen.findByRole("button", { name: "Ver más (quedan 5)" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^Ver más/ })).not.toBeInTheDocument());
+    expect(await screen.findByText("35 cargas")).toBeInTheDocument();
+    expect(await nombres()).toHaveLength(15);
+    await usuario.click(screen.getByRole("button", { name: "Mostrar más (quedan 20)" }));
+    await usuario.click(await screen.findByRole("button", { name: "Mostrar más (quedan 5)" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Mostrar más/ })).not.toBeInTheDocument());
     const todas = await nombres();
-    expect(todas).toHaveLength(65);
-    expect(new Set(todas).size).toBe(65);
+    expect(todas).toHaveLength(35);
+    expect(new Set(todas).size).toBe(35);
   });
 
   it("si falla la página siguiente se queda lo que ya se ve y se puede reintentar", async () => {
-    muchas(31);
+    muchas(16);
     const { usuario } = abrir("dueno", "/historial?tipo=lluvia");
-    const mas = await screen.findByRole("button", { name: "Ver más (queda 1)" });
+    const mas = await screen.findByRole("button", { name: "Mostrar más (queda 1)" });
     let falla = true;
     servidor.use(http.get("*/api/historial", () => (falla ? HttpResponse.error() : undefined)));
     await usuario.click(mas);
     expect(await screen.findByText(/^No se pudieron traer las que siguen/, undefined, { timeout: 8000 })).toBeInTheDocument();
-    expect(await nombres()).toHaveLength(30);
+    expect(await nombres()).toHaveLength(15);
     falla = false;
-    await usuario.click(screen.getByRole("button", { name: "Ver más (queda 1)" }));
-    await waitFor(async () => expect(await nombres()).toHaveLength(31));
+    await usuario.click(screen.getByRole("button", { name: "Mostrar más (queda 1)" }));
+    await waitFor(async () => expect(await nombres()).toHaveLength(16));
   }, 15_000);
 });

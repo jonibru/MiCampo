@@ -14,7 +14,7 @@ import { FiltroActivo } from "../ui/filtro";
 import { Icono, type NombreIcono } from "../ui/iconos";
 import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsas";
 import { useOrigen, type Origen } from "../ui/volver";
-import { fechaCorta, fechaLarga, fechaRelativa, momento, sumarDias } from "../util/fechas";
+import { fechaCorta, fechaLarga, fechaRelativa, mesesAntes, momento } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
 import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
 import { DetalleGasoil, DialogoAnularGasoil, litros, tituloAnular } from "./gasoil/comunes";
@@ -23,7 +23,7 @@ import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 import { CalendarioDeLluvias, DialogoAnular, tituloLluvia, useHoy } from "./Lluvias";
 
 // Historial (RF-38, RF-43, HU-19): las cargas agrupadas por día, de la más nueva a la más vieja, con filtros; cada una
-// se amplía al tocarla. Sin filtros muestra los últimos 30 días. Abajo, el calendario de lluvias para desplegar.
+// se amplía al tocarla, de a 15. Sin filtros muestra los últimos 6 meses. Abajo, el calendario de lluvias para desplegar.
 
 export const ha = (h: string) => `${formatearSinCeros(h)} ha`;
 
@@ -44,21 +44,20 @@ export function iconoDeLabor(codigo: string): NombreIcono {
   return "labor";
 }
 
-const DIAS = 30;
-/** Cuántas cargas se ven sin desplegar (pedido del 17/12/2026); el resto, con la flecha. Con filtros se ven todas. */
-const A_LA_VISTA = 3;
+const MESES = 6;
+/** Cuántas cargas se ven, y cuántas suma cada «Mostrar más» (pedido del 25/12/2026). */
+const POR_PAGINA = 15;
 
 export function Historial() {
   const [hoyAr] = useHoy();
   const { filtros, aplicar, dueno } = useFiltrosHistorial();
   const filtrado = Object.keys(filtros).length > 0;
   // Las fechas van siempre: el período no cambia entre una página y otra aunque pase la medianoche.
-  const consulta = useHistorial({ ...filtros, desde: filtros.desde ?? sumarDias(hoyAr, -DIAS), hasta: filtros.hasta ?? hoyAr });
+  const consulta = useHistorial({ ...filtros, desde: filtros.desde ?? mesesAntes(hoyAr, MESES), hasta: filtros.hasta ?? hoyAr }, POR_PAGINA);
   const [calendario, setCalendario] = useState(false);
   // Lo último que se anuló desde acá: la fila desaparece de la lista y sin este aviso no se sabe si se anuló.
   const [anulada, setAnulada] = useState<string | null>(null);
   const idCalendario = useId();
-  const [todas, setTodas] = useState(false);
   // Es una sección de la barra: solo muestra "Volver" si se llegó desde otra pantalla (una alerta de Inicio).
   const volver = (useLocation().state as { de?: Origen } | null)?.de;
 
@@ -66,16 +65,13 @@ export function Historial() {
   const paginas = consulta.data?.pages ?? [];
   const cargas = paginas.flatMap((p) => p.cargas);
   const total = paginas.at(-1)?.total ?? 0;
-  const entero = filtrado || todas;
-  const aLaVista = entero ? cargas : cargas.slice(0, A_LA_VISTA);
-  const resto = Math.max(total - A_LA_VISTA, 0);
   const dias = new Map<string, CargaHistorial[]>();
-  for (const c of aLaVista) dias.set(c.fecha, [...(dias.get(c.fecha) ?? []), c]);
+  for (const c of cargas) dias.set(c.fecha, [...(dias.get(c.fecha) ?? []), c]);
 
   return (
     <>
       <Encabezado titulo="Historial" volver={volver}
-        detalle={filtros.desde ? `Lo cargado: ${textoPeriodo(filtros, hoyAr).toLowerCase()}` : `Lo cargado en los últimos ${DIAS} días`} />
+        detalle={filtros.desde ? `Lo cargado: ${textoPeriodo(filtros, hoyAr).toLowerCase()}` : `Lo cargado en los últimos ${MESES} meses`} />
 
       <BarraFiltros filtros={filtros} aplicar={cambiarFiltros} dueno={dueno} hoyAr={hoyAr} />
       {filtros.ver && <FiltroActivo texto="Solo las labores con costo incompleto" alQuitar={() => cambiarFiltros({})} />}
@@ -93,7 +89,7 @@ export function Historial() {
       ) : cargas.length === 0 ? (
         filtrado ? <SinResultados filtros={filtros} aplicar={cambiarFiltros} /> : (
           <section className="hoja">
-            <p className="vacio" style={{ paddingBottom: 0 }}>Todavía no hay cargas en los últimos {DIAS} días.</p>
+            <p className="vacio" style={{ paddingBottom: 0 }}>Todavía no hay cargas en los últimos {MESES} meses.</p>
             <p className="suave" style={{ textAlign: "center", marginBottom: 0 }}>Lo que se carga por WhatsApp o con el botón "Cargar" aparece acá.</p>
           </section>
         )
@@ -108,20 +104,14 @@ export function Historial() {
               </ul>
             </div>
           ))}
-          {entero && consulta.hasNextPage && (
+          {consulta.hasNextPage && (
             <>
               {consulta.isFetchNextPageError && <Aviso tipo="error">No se pudieron traer las que siguen. Probá de nuevo.</Aviso>}
               <button type="button" className="boton boton--ancho" style={{ marginTop: "0.75rem" }} disabled={consulta.isFetchingNextPage}
                 onClick={() => void consulta.fetchNextPage()}>
-                {consulta.isFetchingNextPage ? "Trayendo…" : `Ver más (${total === cargas.length + 1 ? "queda 1" : `quedan ${total - cargas.length}`})`}
+                {consulta.isFetchingNextPage ? "Trayendo…" : `Mostrar más (${total === cargas.length + 1 ? "queda 1" : `quedan ${total - cargas.length}`})`}
               </button>
             </>
-          )}
-          {!filtrado && resto > 0 && (
-            <button type="button" className="historial__mas" aria-expanded={todas} onClick={() => setTodas(!todas)}>
-              <span>{todas ? "Ver solo las últimas" : `Ver ${resto === 1 ? "la anterior" : `las ${resto} anteriores`}`}</span>
-              <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
-            </button>
           )}
         </section>
       )}
