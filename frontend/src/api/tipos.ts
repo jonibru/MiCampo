@@ -923,6 +923,11 @@ export interface DatosLabor {
   insumos: InsumoCarga[];
 }
 
+/** La misma labor en varios lotes (RF-08): queda una carga por lote. Los totales se reparten según las ha. */
+export interface DatosVariasLabores extends Omit<DatosLabor, "lote_id" | "ha"> {
+  lotes: { lote_id: string; ha: string }[];
+}
+
 export interface CostosLabor {
   precio_servicio_ha_usd?: string | null;
   costo_servicio_usd: string | null;
@@ -964,6 +969,19 @@ export interface RevisionLabor {
   insumos: InsumoRevisado[];
   /** Se omite si el rol no ve costos. */
   costos?: CostosLabor;
+  /** Lo dicho, con la parte de este lote si era un total; se omite si el rol no ve costos. */
+  costo_real?: CostoReal | null;
+  avisos: string[];
+}
+
+/** La revisión de una labor en varios lotes: una por lote, sin avisos propios, y los de todas juntos. */
+export interface RevisionVarias {
+  labores: RevisionLabor[];
+  avisos: string[];
+}
+
+export interface LaboresCargadas {
+  labores: Labor[];
   avisos: string[];
 }
 

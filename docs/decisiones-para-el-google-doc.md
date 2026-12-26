@@ -251,3 +251,21 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 | 26 Dic 2026 | Los fertilizantes van al 10,5% y el resto al 21%, en renglones separados (RN-01) | Son alícuotas distintas |
 | 26 Dic 2026 | En el lote va aparte y sin sumar (RN-01) | Se suma lo que tiene IVA con lo que no, y se contaría dos veces |
 | 26 Dic 2026 | Lo ya cargado se toma como insumos sin IVA y gasoil con IVA (RN-04, RF-45) | Es como se venía cargando |
+
+---
+
+## 26/12/2026: la misma labor en varios lotes desde el panel
+
+**Antes:** RF-08 hablaba de varios lotes solo por el bot ("con un solo mensaje"). En el panel se cargaba de a uno.
+
+#### RF-08, se agrega
+
+> En el panel, la carga de labor permite elegir varios lotes: queda una carga por lote, se guardan todas o ninguna, y las hectáreas se ven y se corrigen por lote. Desde el detalle de un lote, "Agregar laboreo" abre la carga con ese lote elegido (26/12/2026).
+
+> Un total (cantidad de un insumo o costo) dicho para varios lotes se reparte según las hectáreas de cada uno, las partes suman exactamente el total y el reparto se ve antes de guardar. Los productos en bolsas se reparten en bolsas enteras (26/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | En el panel, los totales se reparten según las ha y se muestran antes de guardar (RF-08, RB-05) | Pedido del equipo; a revisar: la alternativa es no aceptar totales con varios lotes |
+|---|---|---|
+| 26 Dic 2026 | Las bolsas de un total se reparten enteras (RN-13) | Redondear para arriba lote por lote descontaría más bolsas de las usadas |

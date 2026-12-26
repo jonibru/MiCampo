@@ -1,21 +1,24 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useCampos, useConfiguracion } from "../../api/campos";
 import { ErrorApi, nuevaClave } from "../../api/cliente";
-import { useCargarLabor, useCerrarLote, useRevisarLabor } from "../../api/labores";
+import { useCargarLabor, useCargarVarias, useCerrarLote, useRevisarLabor, useRevisarVarias } from "../../api/labores";
 import type {
-  CostoRealCarga, DatosLabor, InsumoCarga, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor, UnidadInsumo,
+  CostoRealCarga, DatosLabor, DatosVariasLabores, InsumoCarga, InsumoRevisado, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor,
+  RevisionVarias, UnidadInsumo,
 } from "../../api/tipos";
 import { surcoDe } from "../../ui/surco";
 import { Aviso, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
-import { formatearSinCeros, leerNumero, multiplicarTextos, normalizarNumero } from "../../util/numeros";
+import { formatearSinCeros, leerNumero, multiplicarTextos, normalizarNumero, sumarTextos } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
 
 // Formulario de una labor en una sola pantalla (RF-08 a RF-10, RF-27, RF-44): lote,
 // cuándo, qué se hizo (desplegable), hectáreas, insumos y costo. Una labor no se edita: se anula y se vuelve a cargar
 // (RN-35). Toda carga se revisa antes de guardar, con los mismos avisos que el bot: siempre se ve el resumen, con
 // "Guardar labor" (o "Guardar igual" si hay avisos) y "Corregir". Nunca se pide tipo de cambio.
+// Con "Cargar en varios lotes" la misma labor queda como una carga por lote (RF-08), todas o ninguna: cada una con sus
+// ha, y lo que se diga como total se reparte según ellas (el reparto se ve al revisar).
 
 type Errores = Record<string, string>;
 
@@ -28,7 +31,7 @@ interface InsumoForm {
 }
 
 // Campos del backend que el formulario muestra junto a su dato (los de insumos van en cada insumo).
-const CAMPOS_CON_LUGAR = new Set(["lote_id", "fecha", "tipo", "cultivo_id", "distancia_surcos_cm", "notas", "descripcion", "ha", "costo_real.importe"]);
+const CAMPOS_CON_LUGAR = new Set(["lote_id", "lotes", "fecha", "tipo", "cultivo_id", "distancia_surcos_cm", "notas", "descripcion", "ha", "costo_real.importe"]);
 
 /** Cómo se pulverizó: el final del código del tipo de labor. La selectiva va con mosquito, con su propio precio. */
 type Pulverizacion = "mosquito" | "selectiva" | "dron" | "avion";
@@ -40,26 +43,31 @@ const EQUIPOS: { valor: Pulverizacion; texto: string }[] = [
 const DISTANCIAS = ["17.5", "38", "52", "70"];
 
 interface Props {
-  alGuardar: (labor: Labor) => void;
+  /** El lote con el que arranca (si no está en la lista, no queda nada elegido). */
+  loteInicial?: string;
+  alGuardar: (labores: Labor[]) => void;
 }
 
-export function FormLabor({ alGuardar }: Props) {
+export function FormLabor({ loteInicial, alGuardar }: Props) {
   const campos = useCampos();
   const config = useConfiguracion();
   const revisar = useRevisarLabor();
   const cargar = useCargarLabor();
+  const revisarVarias = useRevisarVarias();
+  const cargarVarias = useCargarVarias();
   const cerrarLote = useCerrarLote();
   const unaVez = useUnaVez();
 
   const hoyAr = hoy();
-  const [loteId, setLoteId] = useState("");
+  const [loteIds, setLoteIds] = useState<string[]>(loteInicial ? [loteInicial] : []);
+  const [varios, setVarios] = useState(false);
   const [fechaElegida, setFechaElegida] = useState<string | null>(null); // null = "hoy", que se calcula al guardar (RB-25)
   const fecha = fechaElegida ?? hoyAr;
   const ayer = sumarDias(hoyAr, -1);
   const [otroDia, setOtroDia] = useState(false);
   const [grupo, setGrupo] = useState(""); // código del tipo; "pulverizacion" agrupa los equipos y "resiembra" es una siembra marcada
   const [equipo, setEquipo] = useState<Pulverizacion>("mosquito");
-  const [haEscrita, setHaEscrita] = useState<string | null>(null);
+  const [haEscritas, setHaEscritas] = useState<Record<string, string>>({}); // por lote; "" sin lote elegido todavía
   const [cultivoElegido, setCultivoElegido] = useState("");
   const [distancia, setDistancia] = useState<string>(""); // una de DISTANCIAS, "otra" (se escribe) o "" (no se dice)
   const [distanciaEscrita, setDistanciaEscrita] = useState("");
@@ -75,13 +83,17 @@ export function FormLabor({ alGuardar }: Props) {
 
   // Un error vale solo mientras el formulario no cambie: apenas la persona corrige algo, deja de mostrarse.
   const [fallo, setFallo] = useState<{ firma: string; errores: Errores; caso: string | null } | null>(null);
-  const [revision, setRevision] = useState<{ firma: string; datos: DatosLabor; r: RevisionLabor } | null>(null);
+  const [revision, setRevision] = useState<{ firma: string; datos: DatosLabor | DatosVariasLabores; r: RevisionLabor | RevisionVarias } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
-  useMarcarCarga("labor", !!(loteId || fechaElegida || grupo || haEscrita || cultivoElegido || distancia || notas || descripcion || contratado
-    || importe || insumos.length > 0));
+  useMarcarCarga("labor", !!(loteIds.join() !== (loteInicial ?? "") || fechaElegida || grupo || Object.values(haEscritas).some(Boolean)
+    || cultivoElegido || distancia || notas || descripcion || contratado || importe || insumos.length > 0));
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
-  const lote = lotes.find((x) => x.lote.id === loteId)?.lote;
+  // Los elegidos, en el orden de la lista: es el orden en que se mandan y en que se ven al revisar.
+  const elegidos = lotes.filter((x) => loteIds.includes(x.lote.id));
+  const enVarios = elegidos.length > 1;
+  const lote = enVarios ? undefined : elegidos[0]?.lote;
+  const loteId = elegidos[0]?.lote.id ?? "";
   const tipos = config.data?.tipos_labor ?? [];
   const esPulverizacion = grupo === "pulverizacion";
   const esResiembra = grupo === "resiembra";
@@ -93,9 +105,12 @@ export function FormLabor({ alGuardar }: Props) {
   const costoDicho = tipo?.costeo === "costo_dicho";
   const sinContratar = costoDicho || codigo === "carpida";
 
-  const haDefecto = lote ? formatearSinCeros(lote.ciclo?.ha_limpias ?? lote.ha_limpias) : "";
   // Una resiembra suele ser de una parte del lote: las ha se escriben, no se proponen todas.
-  const ha = haEscrita ?? (esResiembra ? "" : haDefecto);
+  const haDe = (l?: Lote) => haEscritas[l?.id ?? ""] ?? (l && !esResiembra ? formatearSinCeros(limpiasDe(l)) : "");
+  const ha = haDe(lote);
+  const haDeVarios = elegidos.map((x) => haDe(x.lote));
+  const haNormales = (enVarios ? haDeVarios : [ha]).map(normalizarNumero);
+  const haEnTotal = haNormales.every((h): h is string => !!h) ? sumarTextos(haNormales as string[]) : null;
   const semilla = insumos.find((i) => i.producto.categoria === "semilla")?.producto;
   const cultivoId = esSiembra ? cultivoElegido || semilla?.cultivo?.id || "" : "";
 
@@ -106,21 +121,25 @@ export function FormLabor({ alGuardar }: Props) {
   const antesDe = opcionesTipo.findIndex((o) => o.valor === "fertilizacion");
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
-  const firmaForm = JSON.stringify([loteId, fecha, grupo, equipo, ha, cultivoId, distancia, distanciaEscrita, notas, descripcion, contratado, importe, por, moneda, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
+  const firmaForm = JSON.stringify([elegidos.map((x) => x.lote.id), haDeVarios, fecha, grupo, equipo, ha, cultivoId, distancia, distanciaEscrita, notas, descripcion, contratado, importe, por, moneda, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
   useIrAlError(errores);
   const setErrores = (e: Errores, c: string | null = null) => setFallo({ firma: firmaForm, errores: e, caso: c });
 
   /** Lo escrito listo para mandar, o los errores para mostrar. */
-  function armar(): { datos: DatosLabor } | { errores: Errores } {
+  function armar(): { datos: DatosLabor | DatosVariasLabores } | { errores: Errores } {
     const e: Errores = {};
     if (!loteId) e.lote_id = "Elegí el lote.";
     if (!grupo) e.tipo = "Elegí qué labor fue.";
-    let haN = "";
-    const h = leerNumero(ha, "Escribí las ha, por ejemplo 120 o 12,5.");
-    if ("error" in h) e.ha = h.error;
-    else haN = h.ok;
+    const leerHa = (texto: string, campo: string) => {
+      const h = leerNumero(texto, "Escribí las ha, por ejemplo 120 o 12,5.");
+      if ("ok" in h) return h.ok;
+      e[campo] = h.error;
+      return "";
+    };
+    const haN = enVarios ? "" : leerHa(ha, "ha");
+    const porLote = enVarios ? elegidos.map((x, n) => ({ lote_id: x.lote.id, ha: leerHa(haDeVarios[n], `lotes.${n}.ha`) })) : [];
     if (esSiembra && !cultivoId) e.cultivo_id = "Elegí el cultivo que se sembró.";
     let surcos: string | null = null;
     if (esSiembra && distancia === "otra" && distanciaEscrita.trim()) {
@@ -152,19 +171,19 @@ export function FormLabor({ alGuardar }: Props) {
       });
     });
     if (Object.keys(e).length) return { errores: e };
-    return {
-      datos: {
-        lote_id: loteId, fecha, tipo: codigo, ha: haN, cultivo_id: esSiembra ? cultivoId : null, distancia_surcos_cm: surcos, resiembra: esResiembra,
-        notas: esSiembra ? notas.trim() || null : null,
-        descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !sinContratar && contratado, costo_real: costoReal, insumos: lista,
-      },
+    const comun = {
+      fecha, tipo: codigo, cultivo_id: esSiembra ? cultivoId : null, distancia_surcos_cm: surcos, resiembra: esResiembra,
+      notas: esSiembra ? notas.trim() || null : null,
+      descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !sinContratar && contratado, costo_real: costoReal, insumos: lista,
     };
+    return { datos: enVarios ? { ...comun, lotes: porLote } : { ...comun, lote_id: loteId, ha: haN } };
   }
 
   const armado = armar();
   // Lo que se revisó vale solo mientras el formulario no cambie: lo que se guarda es lo que se ve.
   const firmaActual = "datos" in armado ? JSON.stringify(armado.datos) : null;
-  const ocupado = revisar.isPending || cargar.isPending || cerrarLote.isPending;
+  const ocupado = revisar.isPending || cargar.isPending || revisarVarias.isPending || cargarVarias.isPending || cerrarLote.isPending;
+  const guardando = cargar.isPending || cargarVarias.isPending;
 
   // Clave contra duplicados atada a los datos: la misma carga reintentada lleva la misma clave (RNF-01, RB-02).
   function claveDe(firma: string) {
@@ -176,18 +195,20 @@ export function FormLabor({ alGuardar }: Props) {
     setRevision(null);
     if (err instanceof ErrorApi && err.codigo === "validacion") {
       // Un campo sin lugar propio en el formulario (por ejemplo costo_real.moneda) se muestra arriba, nunca se pierde.
-      const campo = err.campo && (CAMPOS_CON_LUGAR.has(err.campo) || /^insumos\.\d+\./.test(err.campo)) ? err.campo : "general";
+      const campo = err.campo && (CAMPOS_CON_LUGAR.has(err.campo) || /^(insumos\.\d+\.|lotes\.\d+\.(ha|lote_id)$)/.test(err.campo)) ? err.campo : "general";
       setErrores({ [campo]: err.message }, err.caso ?? null);
     } else {
       setErrores({ general: err instanceof Error ? err.message : "No se pudo guardar." });
     }
   }
 
-  async function guardar(datos: DatosLabor, firma: string) {
+  async function guardar(datos: DatosLabor | DatosVariasLabores, firma: string) {
     try {
-      const l = await cargar.mutateAsync({ datos, clave: claveDe(firma) });
+      const hechas = "lotes" in datos
+        ? (await cargarVarias.mutateAsync({ datos, clave: claveDe(firma) })).labores
+        : [await cargar.mutateAsync({ datos, clave: claveDe(firma) })];
       clave.current = null; // guardada: una carga igual después es otra labor
-      alGuardar(l);
+      alGuardar(hechas);
     } catch (err) {
       mostrarError(err);
     }
@@ -202,7 +223,7 @@ export function FormLabor({ alGuardar }: Props) {
       const { datos } = armado;
       const firma = JSON.stringify(datos);
       try {
-        const r = await revisar.mutateAsync(datos);
+        const r = "lotes" in datos ? await revisarVarias.mutateAsync(datos) : await revisar.mutateAsync(datos);
         // Siempre se revisa antes de guardar (decisión del 4/12/2026), haya avisos o no.
         setRevision({ firma, datos, r });
       } catch (err) {
@@ -211,11 +232,31 @@ export function FormLabor({ alGuardar }: Props) {
     });
   }
 
+  // En varios lotes, el error dice en cuál: es ese el que se cierra.
+  const conError = Object.keys(errores).map((k) => /^lotes\.(\d+)\./.exec(k)).find(Boolean);
+  const loteACerrar = elegidos[conError ? Number(conError[1]) : 0];
+  const erroresDeLotes = Object.entries(errores).filter(([k]) => k === "lote_id" || k === "lotes" || /^lotes\.\d+\.lote_id$/.test(k));
+
+  function tocarLote(id: string) {
+    if (!varios) {
+      setLoteIds([id]);
+      setHaEscritas({});
+      return;
+    }
+    setLoteIds(loteIds.includes(id) ? loteIds.filter((x) => x !== id) : [...loteIds, id]);
+    setHaEscritas(({ [id]: _suyas, "": _sinLote, ...resto }) => resto);
+  }
+
+  function cambiarVarios(si: boolean) {
+    setVarios(si);
+    if (!si) setLoteIds(loteIds.filter((id) => elegidos.some((x) => x.lote.id === id)).slice(0, 1)); // queda el primero que se eligió
+  }
+
   /** "Cerrar el lote y seguir" (RN-02): como el bot, cierra el ciclo abierto en la fecha de la siembra; después se vuelve a guardar. */
   function cerrarYSeguir() {
     void unaVez(async () => {
       try {
-        await cerrarLote.mutateAsync({ id: loteId, fecha });
+        await cerrarLote.mutateAsync({ id: loteACerrar.lote.id, fecha });
         setErrores({});
       } catch (err) {
         mostrarError(err);
@@ -238,34 +279,53 @@ export function FormLabor({ alGuardar }: Props) {
   /** Una semilla solo va en una siembra, y del cultivo elegido (RN-36). */
   const admiteProducto = (p: ResultadoProducto) => p.categoria !== "semilla" || (esSiembra && (!cultivoId || p.cultivo?.id === cultivoId));
 
-  const haLimpias = lote ? formatearSinCeros(lote.ciclo?.ha_limpias ?? lote.ha_limpias) : null;
+  const haLimpias = lote ? formatearSinCeros(limpiasDe(lote)) : null;
   if (revisionVigente) {
     const r = revisionVigente.r;
     const d = revisionVigente.datos;
+    const labores = "labores" in r ? r.labores : [r];
+    const [primera] = labores;
+    const varias = labores.length > 1;
+    const haRevisadas = sumarTextos(labores.map((l) => l.ha));
+    const rotuloCosto = d.contratado ? "Servicio" : "Costo";
     return (
       <section className="hoja" aria-label="Revisá antes de guardar">
         <h2>Revisá antes de guardar</h2>
-        <p className="lista__principal" style={{ margin: 0 }}>{r.tipo.nombre}</p>
-        <p style={{ marginTop: 0 }}>{r.lote.nombre}, {formatearSinCeros(r.ha)} ha{r.distancia_surcos_cm && ` a ${formatearSinCeros(r.distancia_surcos_cm)} cm`}, {fechaCorta(r.fecha)}</p>
-        {r.notas && <p className="suave">Notas: {r.notas}</p>}
-        {r.insumos.length > 0 && (
-          <ul className="lista" aria-label="Insumos de la labor">
-            {r.insumos.map((i, n) => (
-              <li key={`${n}-${i.producto.id}`} className="lista__item">
-                {i.producto.nombre}: {i.dosis_ha && `${formatearSinCeros(i.dosis_ha)} ${ETIQUETA_UNIDAD[i.producto.unidad]}/ha, `}{formatearSinCeros(i.cantidad_producto)} {ETIQUETA_UNIDAD[i.producto.unidad]} en total
+        <p className="lista__principal" style={{ margin: 0 }}>{primera.tipo.nombre}</p>
+        <p style={{ marginTop: 0 }}>{varias ? `${labores.length} lotes` : primera.lote.nombre}, {formatearSinCeros(haRevisadas)} ha{varias && " en total"}{primera.distancia_surcos_cm && ` a ${formatearSinCeros(primera.distancia_surcos_cm)} cm`}, {fechaCorta(primera.fecha)}</p>
+        {primera.notas && <p className="suave">Notas: {primera.notas}</p>}
+        {varias && (
+          <ul className="lista" aria-label="Lotes de la labor">
+            {labores.map((l) => (
+              <li key={l.lote.id} className="lista__item">
+                <div>
+                  <strong>{l.lote.nombre} ({l.lote.campo})</strong>, {formatearSinCeros(l.ha)} ha
+                  {l.insumos.map((i, n) => <div key={n} className="suave">{lineaInsumo(i)}</div>)}
+                  {/* La parte de un total la manda el backend solo a quien ve costos (RB-18). */}
+                  {d.costo_real?.por === "total" && l.costo_real && <div className="suave">{rotuloCosto}: {plata(l.costo_real.moneda, l.costo_real.importe)}</div>}
+                </div>
               </li>
             ))}
           </ul>
         )}
+        {varias && primera.insumos.length > 0 && (
+          <p>En total: {primera.insumos.map((i, n) => `${i.producto.nombre} ${formatearSinCeros(sumarTextos(labores.map((l) => l.insumos[n].cantidad_producto)))} ${ETIQUETA_UNIDAD[i.producto.unidad]}`).join(", ")}.</p>
+        )}
+        {!varias && primera.insumos.length > 0 && (
+          <ul className="lista" aria-label="Insumos de la labor">
+            {primera.insumos.map((i, n) => <li key={`${n}-${i.producto.id}`} className="lista__item">{lineaInsumo(i)}</li>)}
+          </ul>
+        )}
         {/* El costo tal como se escribió (el encargado lo carga aunque después no lo vea). */}
         {d.costo_real && (
-          <p>{d.contratado ? "Servicio" : "Costo"}: {d.costo_real.moneda === "ARS" ? "$" : "US$"} {formatearSinCeros(d.costo_real.importe)} {d.costo_real.por === "ha" ? "por ha" : "en total"}</p>
+          <p>{rotuloCosto}: {plata(d.costo_real.moneda, d.costo_real.importe)} {d.costo_real.por === "ha" ? "por ha" : "en total"}{varias && d.costo_real.por === "total" && ", repartido según las ha"}</p>
         )}
         {r.avisos.length > 0 && <Aviso tipo="atencion"><ul>{r.avisos.map((a) => <li key={a}>{a}</li>)}</ul></Aviso>}
+        {varias && <p className="suave">Queda una carga por lote: se guardan todas o ninguna.</p>}
         <div className="botones">
           <button type="button" className="boton" onClick={() => setRevision(null)} disabled={ocupado}>Corregir</button>
           <button type="button" className="boton boton--principal" disabled={ocupado} onClick={() => void unaVez(() => guardar(revisionVigente.datos, revisionVigente.firma))}>
-            {cargar.isPending ? "Guardando…" : r.avisos.length > 0 ? "Guardar igual" : "Guardar labor"}
+            {guardando ? "Guardando…" : r.avisos.length > 0 ? "Guardar igual" : "Guardar labor"}
           </button>
         </div>
       </section>
@@ -279,23 +339,29 @@ export function FormLabor({ alGuardar }: Props) {
       <div>
       <fieldset className="hoja seccion">
         <legend className="seccion__titulo paso">¿En qué lote?</legend>
+        {lotes.length > 1 && (
+          <label className="opciones" style={{ alignItems: "center", fontWeight: 600, marginBottom: "0.625rem" }}>
+            <input type="checkbox" checked={varios} onChange={(e) => cambiarVarios(e.target.checked)} style={{ width: "1.5rem", height: "1.5rem" }} />
+            Cargar en varios lotes
+          </label>
+        )}
         <div className="lotes">
           {lotes.length === 0 && campos.isPending && <span className="suave">Cargando lotes…</span>}
           {lotes.map((x) => (
-            <button key={x.lote.id} type="button" className="lote-opcion" aria-pressed={x.lote.id === loteId} aria-label={`${x.campo} · ${x.lote.nombre}`}
-              onClick={() => { setLoteId(x.lote.id); setHaEscrita(null); }}>
+            <button key={x.lote.id} type="button" className="lote-opcion" aria-pressed={loteIds.includes(x.lote.id)} aria-label={`${x.campo} · ${x.lote.nombre}`}
+              onClick={() => tocarLote(x.lote.id)}>
               <span className={`punto surco--${surcoDe(x.lote)}`} aria-hidden="true" />
               <span className="lote-opcion__textos">
                 <strong>{x.lote.nombre}</strong>
                 <span className="suave">{x.campo} · {cicloDe(x.lote)}</span>
               </span>
-              <strong className="lote-opcion__ha">{formatearSinCeros(x.lote.ciclo?.ha_limpias ?? x.lote.ha_limpias)} ha</strong>
+              <strong className="lote-opcion__ha">{formatearSinCeros(limpiasDe(x.lote))} ha</strong>
             </button>
           ))}
         </div>
-        {errorDe("lote_id")}
-        {caso === "otro_ciclo_abierto" && (
-          <button type="button" className="boton boton--chico" onClick={cerrarYSeguir} disabled={ocupado}>Cerrar el lote y seguir</button>
+        {erroresDeLotes.map(([k, m]) => <span key={k} className="campo__error" role="alert">{m}</span>)}
+        {caso === "otro_ciclo_abierto" && loteACerrar && (
+          <button type="button" className="boton boton--chico" onClick={cerrarYSeguir} disabled={ocupado}>{enVarios ? `Cerrar ${loteACerrar.lote.nombre} y seguir` : "Cerrar el lote y seguir"}</button>
         )}
       </fieldset>
 
@@ -390,13 +456,29 @@ export function FormLabor({ alGuardar }: Props) {
           </div>
         )}
 
-        <div className="campo" style={{ marginBottom: 0 }}>
-          <label htmlFor="labor-ha">Hectáreas trabajadas</label>
-          <input id="labor-ha" className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="0" value={ha} onChange={(e) => setHaEscrita(e.target.value)}
-            aria-invalid={!!errores.ha} aria-describedby={haLimpias ? "labor-ha-ayuda" : undefined} />
-          {haLimpias && !errores.ha && <span id="labor-ha-ayuda" className="suave">El lote tiene {haLimpias} ha limpias.</span>}
-          {errorDe("ha")}
-        </div>
+        {enVarios ? (
+          <fieldset className="campo" style={{ marginBottom: 0 }}>
+            <legend>Hectáreas trabajadas en cada lote</legend>
+            {elegidos.map((x, n) => (
+              <div key={x.lote.id} className="campo">
+                <label htmlFor={`labor-ha-${x.lote.id}`}>Ha en {x.campo} · {x.lote.nombre}</label>
+                <input id={`labor-ha-${x.lote.id}`} className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="0" value={haDeVarios[n]}
+                  onChange={(e) => setHaEscritas({ ...haEscritas, [x.lote.id]: e.target.value })} aria-invalid={!!errores[`lotes.${n}.ha`]} />
+                {errorDe(`lotes.${n}.ha`) || <span className="suave">Tiene {formatearSinCeros(limpiasDe(x.lote))} ha limpias.</span>}
+              </div>
+            ))}
+            {haEnTotal && <span className="suave">En total: {formatearSinCeros(haEnTotal)} ha.</span>}
+          </fieldset>
+        ) : (
+          <div className="campo" style={{ marginBottom: 0 }}>
+            <label htmlFor="labor-ha">Hectáreas trabajadas</label>
+            <input id="labor-ha" className="campo__numero" inputMode="decimal" autoComplete="off" placeholder="0" value={ha}
+              onChange={(e) => setHaEscritas({ ...haEscritas, [loteId]: e.target.value })}
+              aria-invalid={!!errores.ha} aria-describedby={haLimpias ? "labor-ha-ayuda" : undefined} />
+            {haLimpias && !errores.ha && <span id="labor-ha-ayuda" className="suave">El lote tiene {haLimpias} ha limpias.</span>}
+            {errorDe("ha")}
+          </div>
+        )}
       </section>
 
       <section className="hoja seccion" aria-label="Insumos">
@@ -407,8 +489,8 @@ export function FormLabor({ alGuardar }: Props) {
           const prefijo = `insumos.${n}.`;
           const erroresInsumo = Object.entries(errores).filter(([k]) => k.startsWith(prefijo));
           const unidad = ETIQUETA_UNIDAD[esSemilla ? i.unidad : i.producto.unidad];
-          const dosis = normalizarNumero(i.valor), haN = normalizarNumero(ha);
-          const total = i.modo === "dosis" && dosis && haN ? multiplicarTextos([dosis, haN], 3) : null;
+          const dosis = normalizarNumero(i.valor);
+          const total = i.modo === "dosis" && dosis && haEnTotal ? multiplicarTextos([dosis, haEnTotal], 3) : null;
           return (
             <div key={i.id} className="insumo" role="group" aria-label={`Insumo ${i.producto.nombre}`}>
               <div className="lista__item" style={{ borderBottom: 0, paddingTop: 0 }}>
@@ -436,6 +518,7 @@ export function FormLabor({ alGuardar }: Props) {
               <span className="suave">
                 {unidad}{i.modo === "dosis" ? " por ha" : " en total"}
                 {total && ` · ${formatearSinCeros(total)} ${unidad} en total`}
+                {enVarios && i.modo === "cantidad" && " · se reparte según las ha de cada lote"}
               </span>
               {erroresInsumo.map(([k, m]) => <span key={k} className="campo__error" role="alert">{m}</span>)}
             </div>
@@ -464,6 +547,7 @@ export function FormLabor({ alGuardar }: Props) {
               error={errores["costo_real.importe"]} ayuda="Si lo dejás vacío se usa el precio de referencia."
             />
           )}
+          {contratado && enVarios && por === "total" && <p className="suave">Se reparte entre los lotes según sus hectáreas.</p>}
         </section>
       )}
 
@@ -475,6 +559,7 @@ export function FormLabor({ alGuardar }: Props) {
             error={errores["costo_real.importe"]}
             ayuda={costoDicho ? "Si lo dejás vacío, queda con costo incompleto hasta que se cargue." : "Si lo dejás vacío se usa el precio por ha de referencia de la carpida."}
           />
+          {enVarios && por === "total" && <p className="suave">Se reparte entre los lotes según sus hectáreas.</p>}
         </section>
       )}
 
@@ -482,6 +567,17 @@ export function FormLabor({ alGuardar }: Props) {
       </div>
     </form>
   );
+}
+
+/** Las ha limpias que valen para una labor: las del ciclo y, sin ciclo, las del lote (RN-12, RN-34). */
+const limpiasDe = (lote: Lote) => lote.ciclo?.ha_limpias ?? lote.ha_limpias;
+
+const plata = (moneda: Moneda, importe: string) => `${moneda === "ARS" ? "$" : "US$"} ${formatearSinCeros(importe)}`;
+
+function lineaInsumo(i: InsumoRevisado): string {
+  const unidad = ETIQUETA_UNIDAD[i.producto.unidad];
+  const dosis = i.dosis_ha ? `${formatearSinCeros(i.dosis_ha)} ${unidad}/ha, ` : "";
+  return `${i.producto.nombre}: ${dosis}${formatearSinCeros(i.cantidad_producto)} ${unidad} en total`;
 }
 
 function cicloDe(lote: Lote): string {
