@@ -6,8 +6,9 @@ que miran los tests), y acá se le agrega el formato con reglas fijas. Cada carg
 principio (✅ en lo que se cargó, o el del tema), ⚠️ en el primer «Ojo:» y como mucho dos más, que marcan dónde mirar:
 🗓️ el período de una consulta, 💰 la plata, 🚜 el detalle por labor, 🧪 los insumos y 👉 lo que hay que contestar o dónde seguir.
 
-La consulta de gasto tiene sus negritas (pedido del 26/12/2026): solo el lote o el campo, el costo total y el costo
-por ha del total, y abajo lo que separa servicios de insumos (además del «Ojo:», como en todo el bot).
+La consulta de gasto tiene su esquema (pedidos del 26/12/2026): el lugar, la campaña, el total y su costo por ha, y
+los insumos y servicios, cada dato en su renglón y las partes separadas con «---». En negrita solo el lote o el campo,
+el total, su costo por ha y lo que separa servicios de insumos (además del «Ojo:», como en todo el bot).
 
 También separa con un renglón en blanco las partes del mensaje (pedido del 20/12/2026): el título, las listas, los
 avisos y la pregunta. Varias cargas juntas ya vienen separadas entre sí, y cada una va compacta.
@@ -74,26 +75,60 @@ def _tema(primero: str) -> str | None:
 # La consulta de gasto. El lugar termina en la coma, en los dos puntos o donde empieza el período.
 _GASTO = ("Gasto en ", "Gasto del establecimiento")
 _MES = "enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre"
-_LUGAR = re.compile(r"^(Gasto en (?:el (?=Lote|lote))?)(?!la campaña )(?!\D+ \d{4}/\d\d contra )(.+?)"
+_LUGAR = re.compile(r"^(Gastos en (?:el (?=Lote|lote))?)(?!la campaña )(?!\D+ \d{4}/\d\d contra )(.+?)"
                     r"(?=, |:| (?:hoy|ayer|esta semana|la semana pasada|este mes|los últimos \d+ días) \(|"
                     rf" en (?:(?:{_MES})\b|\d{{4}}\b|lo que va ))")
 _IMPORTE = r"US\$ -?\d+(?:\.\d{3})*(?:,\d+)?"
-_TOTAL = re.compile(rf"(: )({_IMPORTE})(?: \(({_IMPORTE}/ha))?")
+_TOTAL = re.compile(rf"^Total: (?P<total>{_IMPORTE})(?: \((?P<ha>{_IMPORTE}/ha)(?P<sobre> en [^)]+)?\))?\.?$")
 _PARTE = re.compile(rf"^(?:Servicios|Insumos|Embolsado): {_IMPORTE}")
 _COMPOSICION = re.compile(rf"^(?:Insumos|Servicios|Embolsado) {_IMPORTE}.*$")
+_UNA_PARTE = re.compile(rf"(insumos|servicios|embolsado) ({_IMPORTE})", re.IGNORECASE)
+_SEPARADOR = "---"
+_ENCABEZADO = re.compile(rf"^(?P<que>.+?): (?P<total>{_IMPORTE})"
+                         rf"(?: \((?P<ha>{_IMPORTE}/ha)(?P<sobre> en [^)]+)?\))?(?:, en (?P<lotes>\d+ lotes?))?\.?$")
+_CAMPANA = re.compile(r"^(?P<lugar>.+), (?P<campana>[^,]*(?:\d{4}/\d\d|ciclo en preparación).*)$")
+_FECHAS = re.compile(rf"^(?P<lugar>Gastos .+?) (?P<cuando>(?:hoy|ayer|esta semana|la semana pasada|este mes|"
+                     rf"los últimos \d+ días|en (?:{_MES})\b|en \d{{4}}\b|en lo que va|en la campaña (?=\d)).*)$")
+_CON_CAMPO = re.compile(r"^(Gastos en (?:el )?)([^()]+?) \(([^()]+)\)$")
 
 
-def _negritas_total(linea: str) -> str:
-    return _TOTAL.sub(lambda m: f"{m[1]}*{m[2]}*" + (f" (*{m[3]}*" if m[3] else ""), linea, count=1)
+def _lugar(texto: str) -> str:
+    """«Gastos en el *Lote 1*, campo *La Loma*»."""
+    if m := _CON_CAMPO.match(texto):
+        campo = f"*{m[3]}*" if m[3].lower().startswith("campo ") else f"campo *{m[3]}*"
+        return f"{m[1]}*{m[2]}*, {campo}"
+    return _LUGAR.sub(r"\1*\2*", texto + ":", count=1)[:-1]
 
 
-def _negritas_gasto(i: int, linea: str) -> str:
-    """Un renglón de la consulta de gasto. En las listas y en «Por lote:» no hay negritas."""
-    if i == 0:
-        return _LUGAR.sub(r"\1*\2*", _negritas_total(linea), count=1)
-    if linea.startswith("Total: "):
-        return _negritas_total(linea)
-    return _COMPOSICION.sub(r"*\g<0>*", _PARTE.sub(r"*\g<0>*", linea))
+def _importes(total: str, ha: str | None, sobre: str | None) -> list[str]:
+    return [f"*{total}*", *([f"*{ha}*{sobre or ''}"] if ha else [])]
+
+
+def _encabezado(linea: str) -> str:
+    """El primer renglón del gasto, en partes: lugar, campaña o período, y los importes."""
+    linea = "Gastos " + linea.removeprefix("Gasto ")
+    m = _ENCABEZADO.match(linea)
+    if not m:                                    # «…, por lote:» o una comparación: el título queda en un renglón
+        return _LUGAR.sub(r"\1*\2*", linea, count=1)
+    que, debajo = m["que"], []
+    if c := _CAMPANA.match(que):
+        que, debajo = c["lugar"], [c["campana"]]
+    if f := _FECHAS.match(que):
+        cuando = f["cuando"].removeprefix("en la ").removeprefix("en ")
+        que, debajo = f["lugar"], [cuando[:1].upper() + cuando[1:], *debajo]
+    if m["lotes"]:
+        debajo.append(m["lotes"])
+    return "\n".join([_lugar(que), *debajo, _SEPARADOR, *_importes(m["total"], m["ha"], m["sobre"]), _SEPARADOR])
+
+
+def _negritas_gasto(linea: str) -> str:
+    """Un renglón de abajo del gasto. En las listas y en «Por lote:» no hay negritas."""
+    if m := _TOTAL.match(linea):
+        total, *por_ha = _importes(m["total"], m["ha"], m["sobre"])
+        return "\n".join([_SEPARADOR, f"Total: {total}", *por_ha, _SEPARADOR])
+    if _COMPOSICION.match(linea):
+        return "\n".join(f"*{n.capitalize()}: {v}*" for n, v in _UNA_PARTE.findall(linea))
+    return _PARTE.sub(r"*\g<0>*", linea)
 
 
 _NUMERADO = re.compile(r"^(\d{1,2})\. ")
@@ -106,7 +141,7 @@ _ITEM = re.compile(r"^(?:- |\d{1,2}\. )")
 
 def _va_separada(antes: str, linea: str, *, segunda: bool, ultima: bool) -> bool:
     """Si entre dos renglones seguidos va uno en blanco."""
-    if not antes or not linea:
+    if not antes or not linea or (_TOTAL.match(antes) and _COMPOSICION.match(linea)):
         return False
     if linea.startswith(_PARTES):
         return True
@@ -181,15 +216,17 @@ def _formatear(texto: str, *, separar: bool) -> str:
         elif rotulo := _ROTULO.match(linea):
             marca = "" if i == 0 else extra("💰") if rotulo.group(1) in _PLATA else \
                 extra("🚜") if rotulo.group(1) in _POR_LABOR else extra("🧪") if rotulo.group(1) == "Insumos" else ""
-            lineas[i] = marca + (_negritas_gasto(i, linea) if gasto else _ROTULO.sub(r"*\1:*", linea, count=1))
+            lineas[i] = marca + (_negritas_gasto(linea) if gasto and i else _ROTULO.sub(r"*\1:*", linea, count=1))
         elif i and _MAS.match(linea):
             lineas[i] = extra("👉") + linea
         elif pregunta and i == len(lineas) - 1:
             lineas[i] = f"👉 *{linea}*"
         elif gasto and i:
-            lineas[i] = _negritas_gasto(i, linea)
+            lineas[i] = _negritas_gasto(linea)
     if gasto:
-        lineas[0] = _negritas_gasto(0, lineas[0])
+        lineas[0] = _encabezado(lineas[0])
+        if len(lineas) == 1:                     # sin nada abajo, no hay qué separar
+            lineas[0] = lineas[0].removesuffix("\n" + _SEPARADOR)
     elif consulta and not primero.startswith("Ojo:"):
         lineas[0] = _HASTA_DOS_PUNTOS.sub(r"*\1:*", lineas[0], count=1)    # el título de una consulta
     if emoji:

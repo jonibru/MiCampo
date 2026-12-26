@@ -40,7 +40,7 @@ def test_lo_cargado():
 
 @pytest.mark.parametrize("texto, esperado", [
     ("Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027): US$ 3.900.\n- Soja: US$ 2.800",
-     "💰 Gasto del establecimiento en la campaña 2026/27 🗓️ (del 1/5/2026 al 30/4/2027): *US$ 3.900*.\n\n- Soja: US$ 2.800"),
+     "💰 Gastos del establecimiento\nCampaña 2026/27 🗓️ (del 1/5/2026 al 30/4/2027)\n---\n*US$ 3.900*\n---\n\n- Soja: US$ 2.800"),
     ("Lotes en preparación: 2, 147 ha.\n- Lote frente (Campo Casa): en preparación, 77 ha",
      "📋 *Lotes en preparación:* 2, 147 ha.\n\n- Lote frente (Campo Casa): en preparación, 77 ha"),
     ("Pulverización con mosquito del 3/12/2026 en el Lote frente (Campo Casa): la cargó Encargado desde el panel, "
