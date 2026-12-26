@@ -842,6 +842,30 @@ Un mismo producto del catálogo repetido en las líneas se copia una sola vez al
 
 El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor y sus insumos (descuentan stock); los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista.
 
+### La misma labor en varios lotes: `POST /api/labores/varias/revisar` y `POST /api/labores/varias` · implementados (26/12/2026; RF-08)
+
+Queda una carga por lote (decisión del 21/12/2026), cada una con su ciclo, su stock y su costo, y se anula por separado. El cuerpo es el de una labor, con `lotes` en lugar de `lote_id` y `ha`:
+
+```json
+{ "lotes": [{ "lote_id": "uuid", "ha": "120" }, { "lote_id": "uuid", "ha": "80" }], "fecha": "2026-12-02", "tipo": "...", "...": "lo demás, igual" }
+```
+
+Todo va en una sola transacción: **se cargan todos los lotes o ninguno** (RNF-01), y `POST /api/labores/varias` lleva una sola `Idempotency-Key`. Hasta 100 lotes, sin repetidos.
+
+Reparto:
+
+| Lo dicho | Cómo va a cada lote |
+|---|---|
+| `dosis_ha` | La misma en todos; la cantidad sale de las ha de cada uno. |
+| `cantidad` (total) | Según las ha, con 3 decimales; las partes suman exactamente el total. |
+| `cantidad` de un producto en bolsas (en bolsas, kg o semillas) | En bolsas enteras según las ha: se descuentan las mismas bolsas que si fuera un solo lote, no una de más por lote. |
+| `costo_real` por `ha` | El mismo precio en todos. |
+| `costo_real` por `total` | Según las ha, con 2 decimales, en la moneda dicha; las partes suman exactamente el total. |
+
+`revisar` responde `{ "labores": [ como en /labores/revisar, con "avisos": [] ], "avisos": [...] }`; guardar responde `{ "labores": [ como en la lista ], "avisos": [...] }` (201). Las labores van en el orden pedido. Los avisos de todos los lotes van juntos: el de stock una vez por producto, con lo que queda al final; uno que vale solo para algunos lotes los nombra. Sin costos (RB-18) se omiten los importes, también `costo_real` con la parte de cada lote.
+
+Errores: los de una labor. Los que son de un lote dicen cuál en el mensaje ("Lote 2 (La Loma): …") y en `campo`: `lotes.<n>.lote_id` o `lotes.<n>.ha` (el de ciclo cerrado conserva `fecha`). Además: "Elegí al menos un lote." y "Los lotes tienen que ir en una lista." (`lotes`), "Hay un lote repetido." (`lotes.<n>.lote_id`) y "No alcanza para los 3 lotes: las bolsas van enteras. Cargá la dosis por ha o cada lote por separado." (`insumos.<n>.cantidad`).
+
 ### `GET /api/labores?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&lote_id=uuid` · implementado
 
 Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a la más vieja. Sin fechas: los últimos 30 días, como lluvias, con los mismos errores de fechas. `lote_id` es opcional.
