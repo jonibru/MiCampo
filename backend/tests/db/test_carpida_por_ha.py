@@ -7,13 +7,11 @@ y un pago por día de referencia; aplica la migración y verifica que:
 - el pago por día queda archivado, sin borrarse;
 - una carpida nueva en el mismo establecimiento ya se costea por ha.
 """
-import uuid
 
 import psycopg
 import pytest
-from base_prueba import ADMIN_URL, MIGRACIONES, STUB, conninfo
+from base_prueba import MIGRACIONES, base_descartable, conninfo
 from helpers import crear_establecimiento, ctx, uno
-from psycopg.conninfo import conninfo_to_dict
 
 MIGRACION = "20261217120000_carpida_por_ha.sql"
 COSTOS = ("precio_servicio_ha_usd", "valor_referencia_id", "costo_servicio_usd", "costo_insumos_usd",
@@ -21,23 +19,10 @@ COSTOS = ("precio_servicio_ha_usd", "valor_referencia_id", "costo_servicio_usd",
 
 
 @pytest.fixture(scope="module")
-def base_vieja():
-    """Una base con todas las migraciones anteriores a la de carpida por ha. Devuelve el nombre."""
-    nombre = f"micampo_test_carpida_{uuid.uuid4().hex[:8]}"
-    servidor = conninfo(conninfo_to_dict(ADMIN_URL).get("dbname", "postgres"))
-    with psycopg.connect(servidor, autocommit=True) as c:
-        c.execute(f'create database "{nombre}"')
-    try:
-        with psycopg.connect(conninfo(nombre), autocommit=True) as admin:
-            admin.execute(STUB.read_text(encoding="utf-8"))
-            for archivo in MIGRACIONES:
-                if archivo.name >= MIGRACION:
-                    break
-                admin.execute(archivo.read_text(encoding="utf-8"))
-        yield nombre
-    finally:
-        with psycopg.connect(servidor, autocommit=True) as c:
-            c.execute(f'drop database "{nombre}" with (force)')
+def base_vieja(puerto_postgres):
+    anteriores = [archivo for archivo in MIGRACIONES if archivo.name < MIGRACION]
+    with base_descartable(puerto_postgres, anteriores) as base:
+        yield base
 
 
 def _labor(conn, m, codigo, ha=20, **extra):
