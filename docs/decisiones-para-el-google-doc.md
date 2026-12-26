@@ -149,14 +149,15 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 #### RF-37, se agrega
 
-> Por cultivo y por establecimiento: el rinde malo, el normal y el bueno (kg por ha), la cosecha (US$ por ha) y el gasto total por ha de la campaña, sin la cosecha ni el alquiler. Arranca con rindes iguales para todos: Soja 1.500, 2.200 y 3.000; Girasol 1.300, 1.900 y 2.500; Maíz 3.500, 4.500 y 6.000; Trigo 800, 1.200 y 2.000; Sorgo 1.200, 1.700 y 2.300. Los ve quien ve todo y los cambia el dueño (26/12/2026).
+> Por cultivo y por establecimiento: el rinde malo, el normal y el bueno (kg por ha), la cosecha (US$ por ha) y el gasto total por ha de la campaña, sin la cosecha ni el alquiler. Arranca con rindes iguales para todos: Soja 1.500, 2.200 y 3.000; Girasol 1.300, 1.900 y 2.500; Maíz 3.500, 4.500 y 6.000; Trigo 800, 1.200 y 2.000; Sorgo 1.200, 1.700 y 2.300. Para esos cinco, la cosecha arranca en US$ 60 por ha y el flete y comisión en US$ 56 por tonelada, que también se cambia acá y es el mismo de la calculadora. Los ve quien ve todo y los cambia el dueño (26/12/2026).
 
 #### Modelo de datos, tablas nuevas
 
-> `alquiler_campo` (campo, campaña, modo, kilos por ha y grano, o %) y `referencia_cultivo` (cultivo, tres rindes, cosecha y gasto total). Un cambio es una fila nueva y rige la última (RN-29). `cultivo` suma los tres rindes de arranque.
+> `alquiler_campo` (campo, campaña, modo, kilos por ha y grano, o %) y `referencia_cultivo` (cultivo, tres rindes, cosecha y gasto total). Un cambio es una fila nueva y rige la última (RN-29). `cultivo` suma los predeterminados: los tres rindes, la cosecha y el flete y comisión.
 
 #### Registro de decisiones, filas nuevas
 
 | 26 Dic 2026 | El alquiler se carga una vez por campo y campaña, no en cada lote (RF-01) | Se repetía en todos los lotes del mismo campo |
 |---|---|---|
 | 26 Dic 2026 | Rindes, cosecha y gasto total de referencia por cultivo, en cada establecimiento (RF-37) | Para que ¿Cuánto me deja? dé un resultado sin escribir nada |
+| 26 Dic 2026 | Predeterminados para todos los establecimientos: cosecha US$ 60 por ha y flete y comisión US$ 56 por tonelada (RF-37). Cada uno los cambia | Son valores supuestos, para arrancar |

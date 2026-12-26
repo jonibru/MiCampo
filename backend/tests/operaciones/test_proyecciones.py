@@ -91,7 +91,7 @@ def test_sin_guardar_trae_lo_que_ya_se_sabe(pool, est):
     x = ver(pool, est)
     assert (x.lote, x.campo, x.ciclo, x.cultivo, x.campana_anio, x.ha) == ("Las 80", "Campo", "Soja 2026/27", "Soja", 2026, 80)
     assert (x.gastado_ha, x.incompletas) == (D("84.65"), 0)
-    assert (x.precio_t, x.flete_t, x.guardada, x.resultado, x.cargado_despues) == (None, None, None, None, None)
+    assert (x.precio_t, x.flete_t, x.guardada, x.resultado, x.cargado_despues) == (None, 56, None, None, None)
 
 
 def test_el_ejemplo_del_diseno(pool, est):

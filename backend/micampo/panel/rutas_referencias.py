@@ -10,6 +10,7 @@ from micampo.operaciones.gastos import campana_actual
 from micampo.panel.datos import numero_json, numero_texto, objeto, referencia, uuid_de
 
 _NUMEROS = {"malo": "el rinde malo", "normal": "el rinde normal", "bueno": "el rinde bueno", "cosecha": "la cosecha",
+            "flete": "el flete y comisión",
             "gasto_total": "el gasto total"}
 
 
@@ -24,7 +25,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     async def guardar(request: Request, cultivo_id: str):
         def operacion(conn, cuerpo):
             d = objeto(cuerpo)
-            op.guardar_referencia(conn, uuid_de(cultivo_id),
+            op.guardar_referencia(conn, uuid_de(cultivo_id), hoy=hoy(),
                                   **{k: numero_texto(d.get(k), k, nombre) for k, nombre in _NUMEROS.items()})
             return _referencias(conn)
         return await con_cuerpo(request, operacion)
@@ -48,7 +49,8 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
 def _referencias(conn) -> dict:
     return {"cultivos": [{
         "cultivo": {"id": str(r.cultivo_id), "nombre": r.cultivo}, "malo": numero_json(r.malo), "normal": numero_json(r.normal),
-        "bueno": numero_json(r.bueno), "cosecha": numero_json(r.cosecha_ha), "gasto_total": numero_json(r.gasto_total_ha),
+        "bueno": numero_json(r.bueno), "cosecha": numero_json(r.cosecha_ha),
+        "flete": numero_json(r.flete_t), "gasto_total": numero_json(r.gasto_total_ha),
         "vigente_desde": r.vigente_desde and r.vigente_desde.isoformat()} for r in op.referencias(conn)]}
 
 

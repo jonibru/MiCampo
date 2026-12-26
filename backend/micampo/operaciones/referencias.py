@@ -1,7 +1,7 @@
 """Lo que se sabe de antemano para «¿Cuánto me deja?» (RF-47; pedido del 24/12/2026, decisiones del 26/12/2026).
 
-  * Por cultivo: el rinde malo, el normal y el bueno, la cosecha y el gasto total por ha que se esperan. Mientras el dueño no
-    pone los suyos, los rindes son los de la tabla cultivo.
+  * Por cultivo: el rinde malo, el normal y el bueno, la cosecha y el gasto total por ha que se esperan, y el flete y comisión,
+    que es el mismo de la calculadora (valores.py). Lo que el dueño no puso es lo predeterminado de la tabla cultivo.
   * Por campo y campaña: si es propio o alquilado, y cuánto se paga: kilos por ha de un grano o % de lo que se cosecha. Sin
     cargar está sin definir: no se toma como propio.
 
@@ -17,8 +17,10 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones.comun import errores_de_la_base, es_dueno, numero, numero_opcional, ve_todo
+from micampo.operaciones.gastos import campana_actual
 from micampo.operaciones.margen import CAMPOS
 from micampo.operaciones.proyecciones import IMPORTE_MAXIMO, RINDE_MAXIMO, RINDES, _a, _mas_que_cero, _vacio, validar_rindes
+from micampo.operaciones.valores import cambiar_precio_grano, precios_del_grano
 
 SIN_PERMISO = "No tenés permiso para ver estos valores. Pedile al dueño que te los habilite."
 SOLO_DUENO = "Solo el dueño puede cambiar los valores de referencia."
@@ -39,6 +41,7 @@ class Referencia:
     normal: Decimal | None
     bueno: Decimal | None
     cosecha_ha: Decimal | None                   # US$ por ha
+    flete_t: Decimal | None                      # flete y comisión, US$ por tonelada
     gasto_total_ha: Decimal | None               # US$ por ha, sin la cosecha ni el alquiler
     vigente_desde: date | None                   # None: el dueño todavía no puso los suyos
 
@@ -46,9 +49,10 @@ class Referencia:
 def referencias(conn: psycopg.Connection) -> list[Referencia]:
     """La de cada cultivo que rige hoy, en el orden de siempre."""
     _controlar(conn)
-    return [Referencia(*f) for f in conn.execute(
+    precios = precios_del_grano(conn)
+    return [Referencia(*f[:6], precios[f[0]].flete_t, *f[6:]) for f in conn.execute(
         """select c.id, c.nombre, coalesce(r.rinde_malo, c.rinde_malo), coalesce(r.rinde_normal, c.rinde_normal),
-                  coalesce(r.rinde_bueno, c.rinde_bueno), r.cosecha_usd_ha, r.gasto_total_usd_ha, r.vigente_desde
+                  coalesce(r.rinde_bueno, c.rinde_bueno), coalesce(r.cosecha_usd_ha, c.cosecha_usd_ha), r.gasto_total_usd_ha, r.vigente_desde
              from cultivo c left join lateral (
                select * from referencia_cultivo x
                 where x.establecimiento_id = app.establecimiento_id() and x.cultivo_id = c.id
@@ -57,22 +61,29 @@ def referencias(conn: psycopg.Connection) -> list[Referencia]:
 
 
 def guardar_referencia(conn: psycopg.Connection, cultivo_id: UUID, *, malo=None, normal=None, bueno=None, cosecha=None,
-                       gasto_total=None) -> None:
-    """Lo que se espera de un cultivo. Los rindes van los tres o ninguno; la cosecha y el gasto pueden faltar. Solo el dueño."""
+                       flete=None, gasto_total=None, hoy: date) -> None:
+    """Lo que se espera de un cultivo. Los rindes van los tres o ninguno. Lo que falta vuelve a lo predeterminado, si hay. Solo
+    el dueño."""
     if not es_dueno(conn):
         raise SinPermiso(SOLO_DUENO)
     rindes = (malo, normal, bueno)
     r = dict.fromkeys(RINDES) if all(map(_vacio, rindes)) else validar_rindes(*rindes)
-    cosecha_ha, gasto_ha = (
+    cosecha_ha, flete_t, gasto_ha = (
         n if n is None else _a(n, 4) for n in (
             numero_opcional(cosecha, "cosecha", "la cosecha", cero=True, maximo=IMPORTE_MAXIMO),
+            numero_opcional(flete, "flete", "el flete y comisión", cero=True, maximo=IMPORTE_MAXIMO),
             numero_opcional(gasto_total, "gasto_total", "el gasto total", cero=True, maximo=IMPORTE_MAXIMO)))
-    if r["malo"] is None and cosecha_ha is None and gasto_ha is None:
-        raise ErrorValidacion("No hay ningún valor para guardar.")
     with errores_de_la_base(no_existe="Ese cultivo no existe."):
         conn.execute("insert into referencia_cultivo (establecimiento_id, cultivo_id, rinde_malo, rinde_normal, rinde_bueno, "
                      "cosecha_usd_ha, gasto_total_usd_ha) values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s)",
                      (cultivo_id, *r.values(), cosecha_ha, gasto_ha))
+    antes = precios_del_grano(conn)[cultivo_id].flete_t
+    if flete_t is None and antes is not None:
+        flete_t = conn.execute("select flete_comision_usd_t from cultivo where id = %s", (cultivo_id,)).fetchone()[0]
+        if flete_t is None:
+            raise ErrorValidacion("Falta el flete y comisión. Si no pagás, poné 0.", "flete")
+    if flete_t != antes:
+        cambiar_precio_grano(conn, cultivo_id, campana_actual(hoy), None, flete_t)
 
 
 # Por campo y campaña --------------------------------------------------------------------------------------------------

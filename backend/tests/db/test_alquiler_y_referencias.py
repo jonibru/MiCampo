@@ -25,7 +25,8 @@ def sentencia(tabla, e, **cambios):
     return f"insert into {tabla} ({', '.join(datos)}) values ({', '.join(['%s'] * len(datos))}) returning id", *datos.values()
 
 
-def test_los_rindes_de_arranque(admin):
+def test_los_valores_predeterminados(admin):
+    assert filas(admin, "select distinct cosecha_usd_ha, flete_comision_usd_t from cultivo where rinde_malo is not null") == [(60, 56)]
     assert filas(admin, "select nombre, rinde_malo, rinde_normal, rinde_bueno from cultivo order by codigo") == [
         ("Soja", 1500, 2200, 3000), ("Maíz", 3500, 4500, 6000), ("Trigo", 800, 1200, 2000), ("Girasol", 1300, 1900, 2500),
         ("Sorgo", 1200, 1700, 2300), ("Cebada", None, None, None), ("Algodón", None, None, None)]
@@ -48,8 +49,7 @@ def test_el_dueno_carga_no_se_pisa_ni_se_borra_y_queda_en_la_auditoria(app, est,
     ("alquiler_campo", {"campana_anio": 26}), ("alquiler_campo", {"kg_ha": "NaN"}),
     ("referencia_cultivo", {"rinde_malo": 2300}), ("referencia_cultivo", {"rinde_bueno": 2100}),
     ("referencia_cultivo", {"rinde_malo": -1}), ("referencia_cultivo", {"rinde_bueno": None}),
-    ("referencia_cultivo", {"cosecha_usd_ha": -1}), ("referencia_cultivo", {"gasto_total_usd_ha": "NaN"}),
-    ("referencia_cultivo", dict.fromkeys(("rinde_malo", "rinde_normal", "rinde_bueno", "cosecha_usd_ha", "gasto_total_usd_ha")))])
+    ("referencia_cultivo", {"cosecha_usd_ha": -1}), ("referencia_cultivo", {"gasto_total_usd_ha": "NaN"})])
 def test_lo_que_no_tiene_sentido_no_entra(app, est, tabla, cambios):
     ctx(app, est["dueno"], est["est"])
     falla(app, CHECK, *sentencia(tabla, est, **cambios))

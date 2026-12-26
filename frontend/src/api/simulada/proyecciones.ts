@@ -7,6 +7,7 @@ import { calcularMargen, pagoDeLabor } from "../../util/margen";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { valorA, normalizarEscala, type EstadoSim, type LoteSim, type OrdenSim, type UsuarioSim } from "./estado";
 import { gastoActual, gastoDelCiclo } from "./gastos";
+import { precioDelGrano } from "./referencias";
 
 const SIN_PERMISO = "No tenés permiso para ver los márgenes. Pedile al dueño que te los habilite.";
 const SIN_CULTIVO = "Este lote todavía no tiene cultivo: se le pone al cargar la siembra.";
@@ -19,15 +20,15 @@ export const vacio = (v: unknown) => v === undefined || v === null || (typeof v 
 function calculadoraDe(estado: EstadoSim, lote: LoteSim, cerrado?: LoteSim["cerrados"][number]): Calculadora | null {
   const gasto = cerrado ? gastoDelCiclo(estado, lote, cerrado.id) : gastoActual(estado, lote);
   if (!gasto?.cultivo) return null;
-  const grano = cerrado ? cerrado.grano : estado.granos[gasto.cultivo.id];
+  const grano = cerrado ? cerrado.grano : precioDelGrano(estado, gasto.cultivo.id);
   const guardada = estado.proyecciones[gasto.id];
   const { gastado_al_guardar, ...puesta } = guardada ?? { gastado_al_guardar: null };
   const gastado = sinCeros(gasto.total_ha_usd ?? "0");
   const nuevo = guardada && Number(guardada.falta_gastar) > 0 ? redondo(mas(fraccion(gastado), fraccion(`-${gastado_al_guardar}`)), 2) : null;
   let resultado: Calculadora["resultado"] = null;
-  if (guardada && grano) {
-    const g = guardada;
-    const cuenta = calcularMargen({ ...grano, gastos: g.gastos_a_mano !== null ? [g.gastos_a_mano] : [gastado, g.falta_gastar!], cosecha: g.cosecha, campo: g.campo, alquiler: g.alquiler });
+  if (guardada && grano?.precio && grano.flete) {
+    const g = guardada, { precio, flete } = grano;
+    const cuenta = calcularMargen({ precio, flete, gastos: g.gastos_a_mano !== null ? [g.gastos_a_mano] : [gastado, g.falta_gastar!], cosecha: g.cosecha, campo: g.campo, alquiler: g.alquiler });
     resultado = {
       escenarios: (["malo", "normal", "bueno"] as const).map((nombre) => ({ nombre, rinde: g[nombre], por_ha: cuenta.porHa(g[nombre]), lote: cuenta.delLote(g[nombre], gasto.ha_limpias) })),
       para_no_perder: cuenta.paraNoPerder(),

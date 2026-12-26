@@ -602,15 +602,16 @@ Lo que se espera de cada cultivo, por ha. Los ve quien ve todo (los demás, 403)
 ```json
 {
   "cultivos": [
-    { "cultivo": { "id": "uuid", "nombre": "Soja" }, "malo": "1500", "normal": "2200", "bueno": "3000", "cosecha": null, "gasto_total": "320.5", "vigente_desde": "2026-12-26" }
+    { "cultivo": { "id": "uuid", "nombre": "Soja" }, "malo": "1500", "normal": "2200", "bueno": "3000", "cosecha": "60", "flete": "56", "gasto_total": "320.5", "vigente_desde": "2026-12-26" }
   ]
 }
 ```
 
-- `malo`, `normal` y `bueno` en kg; van los tres o ninguno. Mientras el dueño no pone los suyos vienen los de arranque, que son los mismos para todos (Cebada y Algodón no tienen: `null`).
-- `cosecha` y `gasto_total` en US$. El gasto total es el de toda la campaña **sin la cosecha ni el alquiler**.
+- `malo`, `normal` y `bueno` en kg; van los tres o ninguno. Lo que el dueño no puso viene predeterminado, igual para todos los establecimientos: los rindes, la cosecha (60) y el flete (56). Cebada y Algodón no tienen: `null`.
+- `flete`: flete y comisión, en US$ por tonelada. Es el mismo de «¿Cuánto me deja?»: cambiarlo en un lugar lo cambia en el otro.
+- `cosecha` y `gasto_total` en US$ por ha. El gasto total es el de toda la campaña **sin la cosecha ni el alquiler**.
 - `vigente_desde` es `null` si el dueño nunca los cambió.
-- El `PUT` lleva los cinco valores (lo que falta queda sin cargar) y crea una fila nueva. Responde 200 con el `GET`. Errores 422, con su `campo`: "Falta el rinde normal." · "El rinde malo no puede ser más que el normal." · "El rinde bueno no puede ser menos que el normal." · "La cosecha no puede ser negativa." · "El gasto total tiene que ser un número." · sin ninguno, "No hay ningún valor para guardar.". 404 "Ese cultivo no existe."
+- El `PUT` lleva los seis valores (lo que falta vuelve a lo predeterminado) y crea una fila nueva. Responde 200 con el `GET`. Errores 422, con su `campo`: "Falta el rinde normal." · "El rinde malo no puede ser más que el normal." · "El rinde bueno no puede ser menos que el normal." · "La cosecha no puede ser negativa." · "El gasto total tiene que ser un número." · "Falta el flete y comisión. Si no pagás, poné 0." (solo si ya había uno y el cultivo no tiene predeterminado). 404 "Ese cultivo no existe."
 
 ## Productos y catálogo (RF-03, RN-13, RN-14, RN-30) · lo que usa el formulario de labores
 

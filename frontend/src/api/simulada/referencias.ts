@@ -9,18 +9,24 @@ import { alquilerDe, MAXIMO_IMPORTE, numeroDe, rindesDe, vacio, veTodo } from ".
 
 const SIN_PERMISO = "No tenés permiso para ver estos valores. Pedile al dueño que te los habilite.";
 
-/** kg por ha, de arranque: malo, normal y bueno. */
+/** Lo predeterminado: malo, normal y bueno en kg por ha, y para esos cultivos, la cosecha y el flete y comisión. */
 const RINDES: Record<string, [string, string, string]> = {
   "cu-1": ["1500", "2200", "3000"], "cu-2": ["3500", "4500", "6000"], "cu-3": ["800", "1200", "2000"],
   "cu-4": ["1300", "1900", "2500"], "cu-5": ["1200", "1700", "2300"],
 };
+const COSECHA = "60", FLETE = "56";
+
+/** El precio y el flete y comisión de un grano: lo cargado o, si falta, el flete predeterminado. */
+export function precioDelGrano(estado: EstadoSim, cultivoId: string): { precio: string | null; flete: string | null } {
+  return { precio: estado.granos[cultivoId]?.precio ?? null, flete: estado.granos[cultivoId]?.flete ?? (cultivoId in RINDES ? FLETE : null) };
+}
 
 function referenciasDe(estado: EstadoSim): Referencias {
   return {
     cultivos: CULTIVOS.map(({ id, nombre }): ReferenciaCultivo => {
       const r = estado.referencias[id];
       const [malo, normal, bueno] = (r?.malo ? [r.malo, r.normal, r.bueno] : RINDES[id]) ?? [null, null, null];
-      return { cultivo: { id, nombre }, malo, normal, bueno, cosecha: r?.cosecha ?? null, gasto_total: r?.gasto_total ?? null, vigente_desde: r?.vigente_desde ?? null };
+      return { cultivo: { id, nombre }, malo, normal, bueno, cosecha: r?.cosecha ?? (id in RINDES ? COSECHA : null), flete: precioDelGrano(estado, id).flete, gasto_total: r?.gasto_total ?? null, vigente_desde: r?.vigente_desde ?? null };
     }),
   };
 }
@@ -59,9 +65,14 @@ export function handlersReferencias(obtener: () => EstadoSim) {
       if (cosecha instanceof Response) return cosecha;
       const gasto_total = vacio(d.gasto_total) ? null : numeroDe(d, "gasto_total", "el gasto total", MAXIMO_IMPORTE, 4);
       if (gasto_total instanceof Response) return gasto_total;
-      if (rindes.malo === null && cosecha === null && gasto_total === null) return invalido("No hay ningún valor para guardar.");
-      if (!CULTIVOS.some((c) => c.id === params.id)) return noExiste("Ese cultivo no existe.");
-      estado.referencias[String(params.id)] = { ...rindes, cosecha, gasto_total, vigente_desde: estado.hoy };
+      const flete = vacio(d.flete) ? null : numeroDe(d, "flete", "el flete y comisión", MAXIMO_IMPORTE, 4);
+      if (flete instanceof Response) return flete;
+      const id = String(params.id);
+      if (!CULTIVOS.some((c) => c.id === id)) return noExiste("Ese cultivo no existe.");
+      const antes = precioDelGrano(estado, id), nuevo = flete ?? (id in RINDES ? FLETE : null);
+      if (nuevo === null && antes.flete !== null) return invalido("Falta el flete y comisión. Si no pagás, poné 0.", "flete");
+      if (nuevo !== null && nuevo !== antes.flete) estado.granos[id] = { precio: antes.precio, flete: nuevo };
+      estado.referencias[id] = { ...rindes, cosecha, gasto_total, vigente_desde: estado.hoy };
       return HttpResponse.json(referenciasDe(estado));
     }),
 

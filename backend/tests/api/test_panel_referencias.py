@@ -15,7 +15,7 @@ def est(admin):
     return e
 
 
-REFERENCIA = {"malo": "1400", "normal": "2000", "bueno": "2800", "cosecha": "45", "gasto_total": "320.5"}
+REFERENCIA = {"malo": "1400", "normal": "2000", "bueno": "2800", "cosecha": "45", "flete": "40", "gasto_total": "320.5"}
 
 
 def de(respuesta, cultivo="Soja"):
@@ -36,8 +36,8 @@ def test_sin_cargar_trae_los_rindes_de_arranque(cliente, est):
     r = ok(cliente.get("/api/referencias", headers=est["h_dueno"]))
     assert [c["cultivo"]["nombre"] for c in r["cultivos"]] == ["Soja", "Maíz", "Trigo", "Girasol", "Sorgo", "Cebada", "Algodón"]
     assert de(r) == {"cultivo": {"id": est["soja"], "nombre": "Soja"}, "malo": "1500", "normal": "2200", "bueno": "3000",
-                     "cosecha": None, "gasto_total": None, "vigente_desde": None}
-    assert de(r, "Cebada")["normal"] is None
+                     "cosecha": "60", "flete": "56", "gasto_total": None, "vigente_desde": None}
+    assert (de(r, "Cebada")["normal"], de(r, "Cebada")["cosecha"], de(r, "Cebada")["flete"]) == (None, None, None)
 
 
 def test_el_dueno_pone_los_suyos_y_rige_lo_ultimo(cliente, admin, est):
@@ -45,7 +45,7 @@ def test_el_dueno_pone_los_suyos_y_rige_lo_ultimo(cliente, admin, est):
     r = de(ok(cliente.put(ruta, json=REFERENCIA, headers=est["h_dueno"])))
     assert {k: r[k] for k in REFERENCIA} == REFERENCIA and r["vigente_desde"]
     r = de(ok(cliente.put(ruta, json={"cosecha": "50"}, headers=est["h_dueno"])))
-    assert (r["normal"], r["cosecha"], r["gasto_total"]) == ("2200", "50", None)          # sin rindes propios, los de arranque
+    assert (r["normal"], r["cosecha"], r["flete"], r["gasto_total"]) == ("2200", "50", "56", None)  # lo que falta, predeterminado
     assert admin.execute("select count(*) from referencia_cultivo where establecimiento_id = %s", (est["est"],)).fetchone()[0] == 2
 
 
@@ -56,10 +56,25 @@ def test_el_dueno_pone_los_suyos_y_rige_lo_ultimo(cliente, admin, est):
     ({"cosecha": "-1"}, "cosecha", "La cosecha no puede ser negativa."),
     ({"gasto_total": "mucho"}, "gasto_total", "El gasto total tiene que ser un número."),
     ({"gasto_total": 320}, "gasto_total", 'El gasto total tiene que ir como texto, por ejemplo "12.5".'),
-    (dict.fromkeys(REFERENCIA), None, "No hay ningún valor para guardar.")])
+    ({"flete": "-1"}, "flete", "El flete y comisión no puede ser negativo.")])
 def test_lo_que_no_vale_por_cultivo(cliente, est, cambio, campo, mensaje):
     r = cliente.put(f"/api/referencias/{est['soja']}", json=REFERENCIA | cambio, headers=est["h_dueno"])
     assert (r.status_code, r.json()["mensaje"], r.json().get("campo")) == (422, mensaje, campo)
+
+
+def test_vacio_vuelve_a_lo_predeterminado(cliente, est):
+    ruta = f"/api/referencias/{est['soja']}"
+    ok(cliente.put(ruta, json=REFERENCIA, headers=est["h_dueno"]))
+    r = de(ok(cliente.put(ruta, json={}, headers=est["h_dueno"])))
+    assert [r[k] for k in REFERENCIA] == ["1500", "2200", "3000", "60", "56", None]
+
+
+def test_sin_flete_predeterminado_se_carga_y_despues_no_se_vacia(cliente, admin, est):
+    ruta = "/api/referencias/%s" % admin.execute("select id from cultivo where nombre = 'Cebada'").fetchone()[0]
+    assert de(ok(cliente.put(ruta, json={}, headers=est["h_dueno"])), "Cebada")["flete"] is None
+    assert de(ok(cliente.put(ruta, json={"flete": "0"}, headers=est["h_dueno"])), "Cebada")["flete"] == "0"
+    r = cliente.put(ruta, json={}, headers=est["h_dueno"])
+    assert (r.status_code, r.json()["campo"]) == (422, "flete")
 
 
 def test_un_cultivo_que_no_existe(cliente, est):

@@ -418,7 +418,7 @@ export interface DatosCalculadora extends ProyeccionGuardada {
   flete: string;
 }
 
-/** Lo que se espera de un cultivo, por ha: rindes en kg, lo demás en US$. Sin rindes propios van los de arranque. */
+/** Lo que se espera de un cultivo, por ha: rindes en kg, lo demás en US$. Lo que el dueño no puso es lo predeterminado. */
 export interface ReferenciaCultivo {
   cultivo: { id: string; nombre: string };
   /** Los tres o ninguno. */
@@ -426,6 +426,8 @@ export interface ReferenciaCultivo {
   normal: string | null;
   bueno: string | null;
   cosecha: string | null;
+  /** Flete y comisión, por tonelada: el mismo de la calculadora. */
+  flete: string | null;
   /** De toda la campaña, sin la cosecha ni el alquiler. */
   gasto_total: string | null;
   /** null si el dueño todavía no puso los suyos. */
@@ -436,7 +438,7 @@ export interface Referencias {
   cultivos: ReferenciaCultivo[];
 }
 
-export type DatosReferencia = Record<"malo" | "normal" | "bueno" | "cosecha" | "gasto_total", string | null>;
+export type DatosReferencia = Record<"malo" | "normal" | "bueno" | "cosecha" | "flete" | "gasto_total", string | null>;
 
 /** Cómo se trabaja un campo en una campaña. El que no está, está sin definir. */
 export interface AlquilerCampo {

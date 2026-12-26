@@ -3,7 +3,8 @@
 --   * alquiler_campo: cómo se tiene cada campo en una campaña. Alquilado va en kilos por ha de un grano, que puede no ser el
 --     que se siembra, o en % de lo que se cosecha. Sin una fila está sin definir: no se toma como propio.
 --   * referencia_cultivo: el rinde malo, el normal y el bueno, la cosecha y el gasto total por ha que se esperan de un
---     cultivo. Mientras el dueño no pone los suyos, los rindes son los de cultivo; la cosecha y el gasto, sin cargar.
+--     cultivo. Mientras el dueño no pone los suyos, los rindes y la cosecha son los de cultivo; el gasto, sin cargar.
+--   * El flete y comisión sigue en valor_referencia; mientras el dueño no pone el suyo, vale el de cultivo.
 --   * Un cambio es una fila nueva y rige la última (RN-29). Los carga solo el dueño y los ve quien ve todo: son parte de un
 --     margen (RB-18).
 
@@ -11,12 +12,15 @@ alter table public.cultivo
   add column rinde_malo numeric(10, 2),                       -- kg por ha
   add column rinde_normal numeric(10, 2),
   add column rinde_bueno numeric(10, 2),
+  add column cosecha_usd_ha numeric(14, 4) check (cosecha_usd_ha >= 0),
+  add column flete_comision_usd_t numeric(14, 4) check (flete_comision_usd_t >= 0),
   add constraint cultivo_rindes_check check (
     num_nulls(rinde_malo, rinde_normal, rinde_bueno) in (0, 3)
     and rinde_malo >= 0 and rinde_malo <= rinde_normal and rinde_normal <= rinde_bueno);
 
 select app.rechazar_no_finitos('public.cultivo');
-update public.cultivo c set rinde_malo = v.malo, rinde_normal = v.normal, rinde_bueno = v.bueno
+update public.cultivo c set rinde_malo = v.malo, rinde_normal = v.normal, rinde_bueno = v.bueno,
+       cosecha_usd_ha = 60, flete_comision_usd_t = 56
   from (values ('Soja', 1500, 2200, 3000), ('Girasol', 1300, 1900, 2500), ('Maíz', 3500, 4500, 6000),
                ('Trigo', 800, 1200, 2000), ('Sorgo', 1200, 1700, 2300)) v (nombre, malo, normal, bueno)
  where c.nombre = v.nombre;
@@ -39,8 +43,7 @@ create table public.referencia_cultivo (
   unique (establecimiento_id, id),
   constraint referencia_cultivo_rindes_check check (
     num_nulls(rinde_malo, rinde_normal, rinde_bueno) in (0, 3)
-    and rinde_malo >= 0 and rinde_malo <= rinde_normal and rinde_normal <= rinde_bueno),
-  constraint referencia_cultivo_algo_check check (num_nonnulls(rinde_malo, cosecha_usd_ha, gasto_total_usd_ha) > 0)
+    and rinde_malo >= 0 and rinde_malo <= rinde_normal and rinde_normal <= rinde_bueno)
 );
 create index referencia_cultivo_vigente_idx on public.referencia_cultivo (establecimiento_id, cultivo_id, orden desc);
 comment on table public.referencia_cultivo is

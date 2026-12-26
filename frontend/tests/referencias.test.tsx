@@ -90,7 +90,8 @@ describe("valores por cultivo", () => {
     await porCultivo();
     const soja = screen.getByRole("listitem", { name: "Soja" });
     expect(soja).toHaveTextContent("Rindes, en kg por haMalo1.500Normal2.200Bueno3.000");
-    expect(soja).toHaveTextContent("Cosecha: sin cargar");
+    expect(soja).toHaveTextContent("Cosecha: US$ 60 por ha");
+    expect(soja).toHaveTextContent("Flete y comisión: US$ 56 por tonelada");
     expect(soja).toHaveTextContent("Gasto total: sin cargar");
     expect(screen.getByRole("listitem", { name: "Cebada" })).toHaveTextContent("Rindes: sin cargar");
   });
@@ -106,10 +107,15 @@ describe("valores por cultivo", () => {
     await guardar(d);
     expect(await within(d).findByText("Falta el rinde normal.")).toBeInTheDocument();
     await userEvent.type(normal, "2400");
+    const flete = within(d).getByLabelText("Flete y comisión");
+    expect(flete).toHaveValue("56");
+    await userEvent.clear(flete);
+    await userEvent.type(flete, "40");
     await guardar(d);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const soja = screen.getByRole("listitem", { name: "Soja" });
     expect(soja).toHaveTextContent("Normal2.400");
+    expect(estadoSimulada().granos["cu-1"].flete).toBe("40"); // el mismo de la calculadora
     expect(soja).toHaveTextContent("Gasto total: US$ 320,5 por ha");
   });
 
