@@ -4,6 +4,7 @@ import { useGastoCampana } from "../api/gastos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
+import { IvaAparte } from "../ui/iva";
 import { surcoDeCultivo } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
 import { formatearSinCeros } from "../util/numeros";
@@ -45,6 +46,7 @@ export function GastoCampana() {
                 <CostoGrande porHa={consulta.data.total_ha_usd} total={consulta.data.total_usd} incompletas={consulta.data.incompletas} />
                 {!sinCostoTodavia(consulta.data.total_usd, consulta.data.incompletas) && <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(consulta.data.ha_limpias)} ha.</p>}
                 <AvisoIncompletas cantidad={consulta.data.incompletas} />
+                <IvaAparte iva={consulta.data.iva} />
                 <h3 className="historial__fecha">Por lote</h3>
                 <ul className="lista" aria-label="Gasto por lote">
                   {(g?.ciclos ?? []).map((c) => (

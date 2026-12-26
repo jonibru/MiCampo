@@ -63,7 +63,7 @@ export function Gasoil() {
               <>
                 <p className="historial__total">
                   Últimos 12 meses
-                  {verCostos && Number(consulta.data.total_usd) > 0 && <> · US$ {formatearSinCeros(consulta.data.total_usd!)} anotados, no suman a los costos</>}
+                  {verCostos && Number(consulta.data.total_usd) > 0 && <> · US$ {formatearSinCeros(consulta.data.iva?.total_usd ?? consulta.data.total_usd!)}{consulta.data.iva && " con IVA"} anotados, no suman a los costos</>}
                 </p>
                 <ul className="lista" aria-label="Gasoil comprado y traído">
                   {consulta.data.cargas.map((c) => <Movimiento key={c.id} carga={sinImportes(c, verCostos)} alAnular={() => setAAnular(c)} />)}
@@ -79,7 +79,7 @@ export function Gasoil() {
 }
 
 const sinImportes = (c: Combustible, verCostos: boolean): Combustible =>
-  verCostos ? c : { ...c, moneda: undefined, precio_litro: undefined, importe_total: undefined, total_usd: undefined };
+  verCostos ? c : { ...c, moneda: undefined, precio_litro: undefined, importe_total: undefined, total_usd: undefined, iva: undefined };
 
 function Saldo({ saldo: s }: { saldo: SaldoCombustible }) {
   const deMas = Number(s.a_favor) < 0;

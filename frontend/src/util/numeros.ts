@@ -81,6 +81,18 @@ export function multiplicarTextos(valores: string[], decimales: number): string 
   return (negativo && n !== 0n ? "-" : "") + texto;
 }
 
+/** a menos b, exacta. */
+export const restarTextos = (a: string, b: string): string => sumarTextos([a, b.startsWith("-") ? b.slice(1) : `-${b}`]);
+
+/** a ÷ b (positivos), con `decimales` y la mitad hacia arriba. Solo para mostrar, como `multiplicarTextos`. */
+export function partirTexto(a: string, b: string, decimales: number): string {
+  const entero = (v: string) => { const [e, d = ""] = v.split("."); return { n: BigInt(e + d), escala: d.length }; };
+  const x = entero(a), y = entero(b);
+  const num = x.n * 10n ** BigInt(decimales + y.escala), den = y.n * 10n ** BigInt(x.escala);
+  const digitos = ((num * 2n + den) / (den * 2n)).toString().padStart(decimales + 1, "0");
+  return decimales ? `${digitos.slice(0, -decimales)}.${digitos.slice(-decimales)}` : digitos;
+}
+
 /** "1234.5" → "1.234,5". Formato argentino, sin pasar por number. */
 export function formatearNumero(texto: string): string {
   if (!DECIMAL.test(texto)) return texto;

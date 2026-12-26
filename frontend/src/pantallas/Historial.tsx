@@ -16,6 +16,7 @@ import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsa
 import { useOrigen, type Origen } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, mesesAntes, momento } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
+import { FilasIva, llevaIva } from "../ui/iva";
 import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
 import { DetalleGasoil, DialogoAnularGasoil, litros, tituloAnular } from "./gasoil/comunes";
 import { BarraFiltros, textoPeriodo, useFiltrosHistorial } from "./historial/Filtros";
@@ -357,7 +358,7 @@ function ItemCompra({ compra: c, alAnular, anulacion }: { compra: Compra; alAnul
             </tr>
           ))}
           {c.proveedor && <tr><th scope="row">Proveedor</th><td>{c.proveedor}</td></tr>}
-          {total && <tr><th scope="row">Total</th><td>{total}</td></tr>}
+          {verCostos && llevaIva(c.iva) ? <FilasIva iva={c.iva} /> : total && <tr><th scope="row">Total</th><td>{total}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(c)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(c.creado_en)}</td></tr>
           <FilasAnulacion anulacion={anulacion} />
