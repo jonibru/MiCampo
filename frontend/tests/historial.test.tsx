@@ -1,5 +1,6 @@
-// Historial (RF-38, RF-43; pedido del 14/12/2026): cargas de los últimos 30 días agrupadas por día, ampliables, y el
+// Historial (RF-38, RF-43; pedido del 14/12/2026): cargas de los últimos 6 meses agrupadas por día, ampliables, y el
 // calendario de lluvias abajo para desplegar.
+import { mesesAntes } from "../src/util/fechas";
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -69,11 +70,11 @@ describe("lista de cargas", () => {
     expect(screen.getByRole("rowheader", { name: "Cargó" }).closest("tr")).toHaveTextContent("Juan Pérez · por WhatsApp");
   });
 
-  it("sin cargas en los últimos 30 días lo dice", async () => {
+  it("sin cargas en los últimos 6 meses lo dice", async () => {
     estadoSimulada().labores = [];
     estadoSimulada().lluvias = [];
     abrir("dueno", "/historial");
-    expect(await screen.findByText("Todavía no hay cargas en los últimos 30 días.")).toBeInTheDocument();
+    expect(await screen.findByText("Todavía no hay cargas en los últimos 6 meses.")).toBeInTheDocument();
   });
 
   it("si falla, lo dice y deja reintentar", async () => {
@@ -117,9 +118,8 @@ describe("un ícono para cada tipo de carga", () => {
       id: "d1", lote_id: "lo-3", fecha: "2026-12-03", ha: "5.00", costo: { importe: "1.0000", por: "ha", moneda: "USD", tipo_cambio: null }, costo_usd: "5.00",
       origen: "bot", creado_por: "u-dueno", creado_en: "2026-12-03T11:00:00-03:00", anulada_en: null, anulada_por: null, motivo_anulacion: null,
     });
-    const { usuario } = abrir("dueno", "/historial");
+    abrir("dueno", "/historial");
     await screen.findByRole("region", { name: "Cargas" });
-    await usuario.click(within(cargas()).getByRole("button", { name: /anteriores/ }));
     const por = (nombre: RegExp) => within(cargas()).getAllByRole("button", { name: nombre });
 
     expect(por(/^Siembra/).map(icono)).toEqual(["siembra"]);
@@ -132,33 +132,44 @@ describe("un ícono para cada tipo de carga", () => {
   });
 });
 
-describe("últimas cargas y el resto desplegable (pedido del 17/12/2026)", () => {
+describe("de a 15 cargas (pedido del 25/12/2026)", () => {
   const filas = () => within(cargas()).getAllByRole("button", { expanded: false }).filter((b) => b.classList.contains("carga__boton"));
 
-  it("se ven las últimas 3; la flecha despliega las anteriores y las vuelve a esconder", async () => {
+  it("sin filtros se ven 15; «Mostrar más» suma 15 cada vez hasta que no quedan", async () => {
     const e = estadoSimulada();
-    const total = e.labores.length + e.lluvias.length + e.combustible.length + e.desmontes.length + e.compras.length;
-    expect(total).toBeGreaterThan(3);
+    Object.assign(e, { labores: [], combustible: [], desmontes: [], compras: [], silobolsas: [] });
+    e.lluvias = Array.from({ length: 35 }, (_, i) => ({ ...e.lluvias[0], id: `ll-${String(i).padStart(3, "0")}`, decimos: 10 * (i + 1), fecha: "2026-12-02" }));
     const { usuario } = abrir("dueno", "/historial");
     await screen.findByRole("region", { name: "Cargas" });
-    await waitFor(() => expect(filas()).toHaveLength(3));
-    const flecha = within(cargas()).getByRole("button", { name: /^Ver las \d+ anteriores$/ });
-    expect(flecha).toHaveAttribute("aria-expanded", "false");
-    await usuario.click(flecha);
-    expect(flecha).toHaveAttribute("aria-expanded", "true");
-    expect(flecha).toHaveTextContent("Ver solo las últimas");
-    expect(filas().length).toBeGreaterThan(3);
-    await usuario.click(flecha);
-    expect(filas()).toHaveLength(3);
+    expect(filas()).toHaveLength(15);
+    await usuario.click(screen.getByRole("button", { name: "Mostrar más (quedan 20)" }));
+    await waitFor(() => expect(filas()).toHaveLength(30));
+    await usuario.click(await screen.findByRole("button", { name: "Mostrar más (quedan 5)" }));
+    await waitFor(() => expect(filas()).toHaveLength(35));
+    expect(screen.queryByRole("button", { name: /^Mostrar más/ })).not.toBeInTheDocument();
     // El calendario de lluvias sigue abajo, como antes.
     expect(screen.getByRole("button", { name: "Calendario de lluvias" })).toBeInTheDocument();
   });
 
-  it("cada labor muestra campo, lote y ha, en ese orden", async () => {
-    const { usuario } = abrir("dueno", "/historial");
+  it("muestra los últimos 6 meses: una siembra de hace un mes y medio se ve sin filtrar", async () => {
+    const e = estadoSimulada();
+    e.lluvias = [{ ...e.lluvias[0], fecha: "2026-06-03", decimos: 770 }, { ...e.lluvias[0], id: "ll-vieja", fecha: "2026-06-02", decimos: 880 }];
+    abrir("dueno", "/historial");
+    expect(await screen.findByText("Lo cargado en los últimos 6 meses")).toBeInTheDocument();
     await screen.findByRole("region", { name: "Cargas" });
-    await usuario.click(within(cargas()).getByRole("button", { name: /anteriores/ }));
+    expect(within(cargas()).getByRole("button", { name: /77 mm/ })).toBeInTheDocument();
+    expect(within(cargas()).queryByRole("button", { name: /88 mm/ })).not.toBeInTheDocument();
+  });
+
+  it("cada labor muestra campo, lote y ha, en ese orden", async () => {
+    abrir("dueno", "/historial");
+    await screen.findByRole("region", { name: "Cargas" });
     const fila = within(cargas()).getAllByRole("button", { name: /^Pulverización con mosquito en Lote 1/ })[0];
     expect(fila.querySelector(".carga__donde")).toHaveTextContent(/^La Loma · Lote 1 · 120 ha$/);
   });
+});
+
+it("6 meses antes de un 31 es el último día del mes más corto", () => {
+  expect(mesesAntes("2026-08-31", 6)).toBe("2026-02-28");
+  expect(mesesAntes("2026-03-15", 6)).toBe("2025-09-15");
 });

@@ -77,6 +77,8 @@ class Orden(Labor):
 
     # Borrador ----------------------------------------------------------------------------------------------------
 
+    aclara_dosis = False
+
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
         datos = super().desde_extraccion({**extraido, "tipo": "pulverizacion"}, referencia)
         return {**datos, "tanque": a_texto(extraido.get("tanque")), "caldo": a_texto(extraido.get("caldo"))}

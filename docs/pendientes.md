@@ -13,7 +13,7 @@ Solo lo que falta. Al terminar algo se borra de acá (el detalle de lo hecho que
 Diseño, decisiones y orden en `docs/mejoras-diciembre/diseno.md`. Una sesión por punto.
 
 - [ ] 1. Precio usado en cada labor
-- [ ] 2. Calculadora de margen: hecha en `backend/calculadora-margen`; falta mergear y aplicar la migración en la nube
+- [ ] 2. Calculadora de margen: publicada el 24/12; falta probarla por WhatsApp real
 - [ ] 3. Resto de granos: sacar kilos, entregas y plata en granos
 - [ ] 4. Campaña que viene
 - [ ] Dato que falta: 9 tarifas de labores.
@@ -26,6 +26,10 @@ El código ya está publicado y la migración aplicada; hasta hacer esto, el bot
 - [ ] Supabase → Settings → API Keys: crear una clave secreta solo para el alta.
 - [ ] Render → `micampo-backend` → Environment: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+`). Los pasos están en `backend/README.md`, "Crear cuentas".
 
+### Catálogo
+
+- [ ] **Semilla de algodón** (25/12): el catálogo no tiene ninguna, así que tampoco el peso típico de la bolsa. Si se dice "25 kilos de semilla por ha", el bot frena hasta que le digan "la bolsa trae 20 kilos" (decisión del 6/12: el peso no se pregunta). Falta: qué semillas usan, kg por bolsa y precio, y agregarlas a `supabase/catalogo/catalogo_base.csv` y a la nube.
+
 ### Cuentas
 
 - [ ] Meta: agregar cada teléfono nuevo (el número de prueba admite 5).
@@ -35,7 +39,6 @@ El código ya está publicado y la migración aplicada; hasta hacer esto, el bot
 
 Sale de los registros de ese día (51 mensajes, La Victoria y Zago). Entre paréntesis, prioridad y riesgo de tocarlo.
 
-- [ ] **Avisar cuando una carga queda sin confirmar** (alta, riesgo medio). El vencimiento de 30 minutos (RB-22) solo se mira cuando la persona vuelve a escribir: la siembra de Kovalchuk (Zago, 19/12) quedó sin cargar y nadie se enteró. Aprobado: recordatorio a los 30 minutos. Cómo: el worker revisa cada tanto las preguntas sin respuesta y manda un recordatorio único, dentro de las 24 h de WhatsApp. Cuidar que no avise dos veces ni choque con un "Sí" que llega en ese momento.
 - [ ] **Avisar posibles cargas duplicadas** (alta, riesgo bajo). Si el lote ya tiene una labor del mismo tipo en los 3 días anteriores o posteriores, decirlo en la confirmación con fecha, productos y quién la cargó. Avisa, no bloquea. Mismas reglas en el panel. Caso a revisar: Zago, Lote 152, tiene dos siembras vigentes (17/12 y 20/12) y el mismo Cletodim (140 l) en dos labores.
 - [ ] **Respuestas más cortas** (alta, riesgo bajo). Ya van separadas con renglones en blanco y sin el aviso de stock negativo (21/12). Falta acortar: un renglón por producto y un solo renglón cuando falta el precio de varios. Acordar antes el formato con ejemplos.
 - [ ] **"No me cargaste los productos"** después de cargar (media, riesgo medio): mostró la misma labor sin preguntar cuáles. Cómo: tomarlo como corrección y pedir los productos que faltan.

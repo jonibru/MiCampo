@@ -1,6 +1,9 @@
 """Textos fijos del bot (RNF-11: cortos y en español rioplatense). No los genera el modelo."""
 import re
 import unicodedata
+from datetime import datetime
+
+from micampo.fechas import ZONA
 
 NO_REGISTRADO = ("Este número no está registrado en Mi Campo. Pedile al dueño del establecimiento que te invite "
                  "desde el panel.")
@@ -135,6 +138,37 @@ def saludar(nombre: str | None, texto: str) -> str:
     return f"{SALUDO.format(nombre=nombre)}\n\n{texto}" if nombre else texto
 
 
+def _hasta(vence: datetime) -> str:
+    hora = vence.astimezone(ZONA)
+    return f"Si no me contestás antes de {'la' if hora.hour == 1 else 'las'} {hora:%H:%M},"
+
+
+def recordar_carga(resumen: str, vence: datetime, falta: str | None = None, corrige: bool = False,
+                   completa: bool = True) -> str:
+    """Recordatorio de una carga sin confirmar (RB-22; texto aprobado el 25/12/2026). `falta`: lo que se le había pedido, si
+    no era el Sí. `corrige`: cambia una ya hecha, que queda como estaba."""
+    que = f"{'una corrección' if corrige else 'una carga'} sin {'confirmar' if completa else 'terminar'}"
+    titulo = f"⏰ Te quedó {que}" + (". Así queda:" if corrige and completa else ":")
+    pregunta = f"{falta}\n\n" if falta else "¿La corrijo? " if corrige else "¿La cargo? "
+    return (f"{titulo}\n\n{resumen}.\n\n{pregunta}{_hasta(vence)} "
+            f"{'queda como estaba' if corrige else 'no la guardo'}.")
+
+
+def recordar_grupo(lineas: list[str], vence: datetime, falta: str | None = None) -> str:
+    pregunta = f"{falta}\n\n" if falta else "¿Las cargo? "
+    return (f"⏰ Te quedaron {len(lineas)} cargas sin confirmar:\n\n" + "\n".join(lineas)
+            + f"\n\n{pregunta}{_hasta(vence)} no guardo ninguna.")
+
+
+def recordar_anular(resumen: str, vence: datetime) -> str:
+    return (f"⏰ Me pediste anular esta carga y falta tu Sí:\n\n{resumen}.\n\n¿La anulo? {_hasta(vence)} "
+            "queda como está.")
+
+
+def recordar_cual(pregunta: str, vence: datetime) -> str:
+    return f"⏰ Me falta tu respuesta:\n\n{pregunta}\n\n{_hasta(vence)} no cambio nada."
+
+
 def respuesta_a_la_compra(texto: str | None) -> str | None:
     """Lo que contestó al aviso de compra: 'si', 'despues' o None (otra cosa: se atiende como un mensaje nuevo)."""
     t = normalizar(texto or "")
@@ -189,7 +223,7 @@ _SALUDOS = {"hola", "holis", "holaa", "holaaa", "ola", "buenas", "buen", "buenos
 def es_saludo(texto: str | None) -> bool:
     """Un mensaje que es solo un saludo («hola», «buenas tardes», «hola amigo»): se contesta sin llamar al modelo."""
     palabras = normalizar(texto or "").split()
-    return bool(palabras) and len(palabras) <= 5 and set(palabras) <= _SALUDOS and bool(
+    return bool(palabras) and len(palabras) <= 8 and set(palabras) <= _SALUDOS and bool(
         set(palabras) & {"hola", "holis", "holaa", "holaaa", "ola", "buenas", "buen", "buenos", "hello", "hey", "ey"})
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
@@ -220,7 +254,8 @@ _AFIRMA = {"si", "sii", "sisi", "dale", "ok", "okey", "oka", "okas", "confirmo",
            "joya", "listo", "cargala", "cargalo", "cargalas", "cargalos", "mandala", "mandalo", "metele", "exacto",
            "genial", "buenisimo", "guardala", "guardalo", "hacelo", "hacela", "va"}
 _SOLO_SI = _AFIRMA | {"de", "una", "esta", "todo", "asi", "es", "eso", "carga", "cargar", "confirmar", "confirma",
-                      "todas", "todos", "las", "los", "estan"}       # «Sí, cargar todas» (botón de varias cargas)
+                      "todas", "todos", "las", "los", "estan",       # «Sí, cargar todas» (botón de varias cargas)
+                      "gracias", "muchas"}                           # «sí, gracias»
 # Lo mismo para cancelar («no no, dejalo», «eh, no, cancelala»).
 _CANCELA = {"cancelar", "cancela", "cancelala", "cancelalo", "dejalo", "dejala", "deja", "anula", "anulala",
             "olvidalo", "olvidala", "olvidate", "cargues"}
@@ -255,3 +290,39 @@ def afirma(texto: str | None) -> bool:
     («Eh, sí, sí, Carlos»), pero solo se ejecuta si además pasa esta regla fija (RB-07, RB-09)."""
     palabras = set(_palabras(texto or ""))
     return bool(palabras & _AFIRMA) and not palabras & _NIEGA
+
+
+# Cortesías y ayuda, con reglas fijas y sin llamar al modelo (logs del 23 al 25/12/2026; RB-15, RB-27) -----------------
+
+DE_NADA = "¡De nada!"
+PULGAR = "👍"
+_AGRADECE = {"gracias", "agradezco", "agradecido", "agradecida"}
+_CON_GRACIAS = _AGRADECE | _SALUDOS | _AFIRMA | _RELLENO | {
+    "muchas", "muchisimas", "mil", "te", "les", "se", "lo", "muy", "amable", "por", "barbaro", "impecable", "excelente"}
+_DESPEDIDA = re.compile(r"(?:(?:bueno|listo|ok|dale) )*(?:chau(?: chau)?|adios|nos vemos|hasta (?:manana|luego|pronto))")
+_EMOJIS_BIEN = set("👍👌🙏🙌💪👏🤝🫡✅❤😊🙂😀😃😄😁😉")
+_VARIANTES = re.compile("[\ufe0f\u200d\U0001f3fb-\U0001f3ff\\s]")          # tonos de piel y selectores del emoji
+_AYUDA = re.compile(
+    r"(?:(?:hola|buenas|buen|buenos|dia|dias|tardes|noches|che|bot|y) )*"
+    r"(?:ayuda(?:me)?|(?:necesito|quiero)(?: una)? ayuda|me ayudas|que haces|para que servis|para que sirve(?:s| esto)?"
+    r"|(?:que|q)(?: mas| cosas| otras cosas)? (?:podes|puedes|sabes|puedo|se puede) (?:hacer|cargar|preguntar|preguntarte"
+    r"|pedirte|consultar|mandarte)(?: (?:vos|aca|por aca|con vos|con esto))?"
+    r"|como (?:funcionas?|te uso|se usa)(?: (?:esto|el bot))?)")
+
+
+def cortesia(texto: str | None) -> str | None:
+    """Lo que se contesta a un mensaje que es solo un agradecimiento, un pulgar o una despedida. None si dice algo más:
+    «gracias, y ayer llovieron 20» lo lee el modelo."""
+    t = normalizar(texto or "")
+    if not t:
+        emojis = _VARIANTES.sub("", texto or "")
+        return PULGAR if emojis and set(emojis) <= _EMOJIS_BIEN else None
+    palabras = set(t.split())
+    if palabras & _AGRADECE and palabras <= _CON_GRACIAS:
+        return DE_NADA
+    return PULGAR if _DESPEDIDA.fullmatch(t) else None
+
+
+def es_ayuda(texto: str | None) -> bool:
+    """«¿Qué podés hacer?», «ayuda». Con algo más («ayuda con la compra») lo lee el modelo."""
+    return bool(_AYUDA.fullmatch(normalizar(texto or "")))

@@ -153,7 +153,7 @@ def test_la_ayuda_responde_lo_que_hace_el_bot(worker, canal, admin, enviar, est,
     m = enviar(est["tel_dueno"], "¿Qué puedo cargar?")
     worker.procesar_todo()
     assert canal.ultimo().texto == textos.ayuda("Establecimiento de prueba", None)
-    assert [x[0] for x in modelo.llamadas] == ["clasificar"]      # una sola llamada al modelo
+    assert modelo.llamadas == []                       # reglas fijas (25/12/2026)
     assert admin.execute("select estado from mensaje_bot where id = %s", (m,)).fetchone()[0] == "consulta_respondida"
     paso = admin.execute("select detalle from evento_bot where mensaje_id = %s and paso = 'borrador'",
                          (m,)).fetchone()[0]
