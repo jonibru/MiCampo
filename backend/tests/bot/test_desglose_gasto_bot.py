@@ -18,8 +18,8 @@ from micampo.operaciones import gastos
 from micampo.operaciones import labores as lab
 from micampo.operaciones import productos as p
 
-POR_LOTE = ("- Lote las 130 (Julio Acosta), Soja 2026/27 (en curso): US$ 1.300 (US$ 10/ha)\n"
-            "- Lote las 80 (Julio Acosta), Soja 2026/27 (en curso): US$ 1.440 (US$ 18/ha)\n"
+POR_LOTE = ("- Lote las 130 (Julio Acosta), Soja 2026/27: US$ 1.300 (US$ 10/ha)\n"
+            "- Lote las 80 (Julio Acosta), Soja 2026/27: US$ 1.440 (US$ 18/ha)\n"
             "Total: US$ 2.740 (US$ 13,05/ha en 210 ha).\n")
 RESUMEN = "Gasto en Julio Acosta, por lote:\n" + POR_LOTE + "Insumos US$ 640 y servicios US$ 2.100."
 TITULO = "Gasto en Julio Acosta, Soja 2026/27: US$ 2.740 (US$ 13,05/ha en 210 ha)\n"
@@ -88,7 +88,7 @@ def test_aislamiento_el_campo_a_medias_de_otro_establecimiento(worker, canal, en
 # El desglose en las demás consultas de gasto ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("eleccion,renglones", [
-    ({"lote": "lote 1"}, ["Gasto en el Lote 1, Soja 2026/27 (en curso): US$ 2.300 (US$ 21,9/ha en 105 ha)",
+    ({"lote": "lote 1"}, ["Gasto en el Lote 1, Soja 2026/27: US$ 2.300 (US$ 21,9/ha en 105 ha)",
                           "Servicios: US$ 1.500 (US$ 14,29/ha)", "- Siembra: US$ 1.000 (US$ 9,52/ha)",
                           "- Pulverización con mosquito: US$ 500 (US$ 4,76/ha)", "- Disco desencontrado: sin costo cargado",
                           "Insumos: US$ 800 (US$ 7,62/ha)", "- Glifosato: US$ 800 (200 l)"]),
@@ -107,7 +107,7 @@ def test_aislamiento_el_campo_a_medias_de_otro_establecimiento(worker, canal, en
       "(US$ 14,29/ha)."]),
     ({"comparar": "anterior"}, ["- Campaña 2026/27: US$ 3.900 (US$ 21,08/ha en 185 ha). Insumos US$ 800 y servicios "
                                 "US$ 2.600."]),
-    ({"campo": "La Loma"}, ["- Lote 3, Maíz 2026/27 (en curso): US$ 600 (US$ 20/ha). Insumos US$ 0 (US$ 0/ha) y servicios "
+    ({"campo": "La Loma"}, ["- Lote 3, Maíz 2026/27: US$ 600 (US$ 20/ha). Insumos US$ 0 (US$ 0/ha) y servicios "
                             "US$ 600 (US$ 20/ha).", consulta_gasto.PEDIR_DETALLE]),
 ])
 def test_el_desglose_vale_en_todas_las_consultas_de_gasto(worker, canal, enviar, est, modelo, eleccion, renglones):  # noqa: F811
@@ -179,11 +179,31 @@ def test_un_insumo_sin_precio_se_dice():
 
 def test_el_desglose_con_formato_de_whatsapp():
     assert formatear(DESGLOSE) == (
-        "💰 *Gasto en Julio Acosta, Soja 2026/27:* US$ 2.740 (US$ 13,05/ha en 210 ha)\n\n"
-        "🚜 *Servicios:* US$ 2.100 (US$ 10/ha)\n- Siembra: US$ 2.100 (US$ 10/ha)\n\n"
-        "🧪 *Insumos:* US$ 640 (US$ 3,05/ha)\n- Glifosato: US$ 640 (160 l)\n\n"
-        "*Por lote:*\n- Lote las 130: US$ 1.300 (US$ 10/ha)\n"
+        "💰 Gasto en *Julio Acosta*, Soja 2026/27: *US$ 2.740* (*US$ 13,05/ha* en 210 ha)\n\n"
+        "🚜 *Servicios: US$ 2.100* (US$ 10/ha)\n- Siembra: US$ 2.100 (US$ 10/ha)\n\n"
+        "🧪 *Insumos: US$ 640* (US$ 3,05/ha)\n- Glifosato: US$ 640 (160 l)\n\n"
+        "Por lote:\n- Lote las 130: US$ 1.300 (US$ 10/ha)\n"
         "- Lote las 80: US$ 1.440 (US$ 18/ha)")
+
+
+@pytest.mark.parametrize("liso,con_formato", [
+    ("Gasto en el Lote las 80 (Gustavo Lasarzuk), Soja 2026/27: US$ 8.842 (US$ 110,53/ha en 80 ha).\n"
+     "- Siembra: US$ 4.040 (US$ 50,5/ha)\nInsumos US$ 6.282 y servicios US$ 2.560.",
+     "💰 Gasto en el *Lote las 80 (Gustavo Lasarzuk)*, Soja 2026/27: *US$ 8.842* (*US$ 110,53/ha* en 80 ha).\n\n"
+     "- Siembra: US$ 4.040 (US$ 50,5/ha)\n\n*Insumos US$ 6.282 y servicios US$ 2.560.*"),
+    ("Gasto en La Loma, por lote:\n- Lote 1, Soja 2026/27: US$ 500 (US$ 10/ha)\nTotal: US$ 500 (US$ 10/ha en 50 ha).",
+     "💰 Gasto en *La Loma*, por lote:\n\n- Lote 1, Soja 2026/27: US$ 500 (US$ 10/ha)\n\n"
+     "Total: *US$ 500* (*US$ 10/ha* en 50 ha)."),
+    ("Gasto en el Lote 1 en noviembre de 2026 (del 1/11 al 30/11): US$ 2.300 (US$ 21,9/ha en 105 ha).",
+     "💰 Gasto en el *Lote 1* en noviembre de 2026 🗓️ (del 1/11 al 30/11): *US$ 2.300* (*US$ 21,9/ha* en 105 ha)."),
+    ("Gasto en la campaña Soja 2026/27: US$ 2.800 (US$ 18,06/ha en 155 ha), en 2 lotes.",
+     "💰 Gasto en la campaña Soja 2026/27: *US$ 2.800* (*US$ 18,06/ha* en 155 ha), en 2 lotes."),
+    ("Gasto del establecimiento este mes (del 1/12 al 26/12): US$ 2.800.",
+     "💰 Gasto del establecimiento este mes 🗓️ (del 1/12 al 26/12): *US$ 2.800*."),
+])
+def test_las_negritas_del_gasto(liso, con_formato):
+    """Solo el lote o el campo, el total, su costo por ha y lo que separa servicios de insumos (26/12/2026)."""
+    assert formatear(liso) == con_formato
 
 
 # Cómo se nombra el lugar -----------------------------------------------------------------------------------------------

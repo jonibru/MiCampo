@@ -40,7 +40,7 @@ def test_lo_cargado():
 
 @pytest.mark.parametrize("texto, esperado", [
     ("Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027): US$ 3.900.\n- Soja: US$ 2.800",
-     "💰 *Gasto del establecimiento en la campaña 2026/27 🗓️ (del 1/5/2026 al 30/4/2027):* US$ 3.900.\n\n- Soja: US$ 2.800"),
+     "💰 Gasto del establecimiento en la campaña 2026/27 🗓️ (del 1/5/2026 al 30/4/2027): *US$ 3.900*.\n\n- Soja: US$ 2.800"),
     ("Lotes en preparación: 2, 147 ha.\n- Lote frente (Campo Casa): en preparación, 77 ha",
      "📋 *Lotes en preparación:* 2, 147 ha.\n\n- Lote frente (Campo Casa): en preparación, 77 ha"),
     ("Pulverización con mosquito del 3/12/2026 en el Lote frente (Campo Casa): la cargó Encargado desde el panel, "
@@ -78,7 +78,7 @@ def test_cada_labor_con_su_emoji(que, emoji):
 def test_como_mucho_dos_emojis_de_mas():
     texto = formatear("Gasto en el Lote 1, este mes (del 1/12 al 3/12): US$ 2.300.\n- Soja: US$ 1\nPor labor:\n- Siembra: US$ 1\n"
                       "Total: US$ 2\n- Y 3 más en el panel.\nOjo: una cosa.")
-    assert emojis(texto) == 4 and "🗓️ (del" in texto and "🚜 *Por labor:*" in texto and "👉" not in texto
+    assert emojis(texto) == 4 and "🗓️ (del" in texto and "🚜 Por labor:" in texto and "👉" not in texto
     texto = formatear("Gasoil este año (del 1/1 al 3/12): 100 l en 7 cargas:\n- 3/12: 10 l\nY 2 más en el panel.\n"
                       "Precio anotado: US$ 10, no suma a los costos.")
     assert emojis(texto) == 3
