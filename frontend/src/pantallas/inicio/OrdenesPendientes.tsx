@@ -7,12 +7,14 @@ import { useHacerOrden, useOrdenes } from "../../api/ordenes";
 import type { Orden, OrdenHecha } from "../../api/tipos";
 import { Dibujo } from "../../ui/dibujos";
 import { Icono } from "../../ui/iconos";
+import { Dato } from "../../ui/Dato";
 import { cuantasTachadas, primeraMayuscula } from "../../ui/ordenes";
 import { useNombreDeLote } from "../../ui/silobolsas";
 import { useOrigen } from "../../ui/volver";
 import { formatearSinCeros } from "../../util/numeros";
 
-// Las órdenes del plaguero que faltan hacer, para marcarlas desde Inicio con un toque (pedido del 24/12/2026).
+// Las órdenes del plaguero que faltan hacer, para marcarlas desde Inicio con un toque (pedido del 24/12/2026) y para armar
+// otra (26/12/2026). Está siempre: sin pendientes queda en un renglón, con "Nueva orden".
 
 interface FilaOrden {
   orden: Orden;
@@ -29,7 +31,8 @@ const sin = <T,>(r: Record<string, T>, id: string) => Object.fromEntries(Object.
  * deshacer, que anula esa labor y la vuelve a dejar pendiente (RF-13).
  */
 function useOrdenesParaHacer() {
-  const ordenes = useOrdenes().data?.ordenes ?? [];
+  const consulta = useOrdenes();
+  const ordenes = consulta.data?.ordenes ?? [];
   const hacer = useHacerOrden();
   const anular = useAnularLabor();
   const consultas = useQueryClient();
@@ -84,7 +87,7 @@ function useOrdenesParaHacer() {
       avisos: hechas[orden.id]?.avisos ?? [], error: errores[orden.id] ?? null,
     }))
     .sort((a, b) => lugar(a) - lugar(b));
-  return { filas, marcar, deshacer };
+  return { consulta, filas, marcar, deshacer };
 }
 
 /** A la vista van tres para hacer, y las que se marcaron; el resto, en Órdenes. */
@@ -92,18 +95,18 @@ const MAXIMO = 3;
 const estaHecha = (f: FilaOrden) => f.momento === "hecha" || f.momento === "deshaciendo";
 
 export function OrdenesPendientes() {
-  const { filas, marcar, deshacer } = useOrdenesParaHacer();
+  const { consulta, filas, marcar, deshacer } = useOrdenesParaHacer();
   const origen = useOrigen();
-  if (filas.length === 0) return null;
-  const varias = filas.length > 1;
   const faltan = filas.filter((f) => f.momento !== "hecha").length;
   const visibles = filas.filter((f, n) => estaHecha(f) || filas.slice(0, n).filter((x) => !estaHecha(x)).length < MAXIMO);
   return (
     <section className="ordenes" aria-label="Órdenes pendientes">
-      {varias && <h2 className="ordenes__titulo">{faltan === 0 ? "Órdenes hechas" : faltan === 1 ? "1 orden pendiente" : `${faltan} órdenes pendientes`}</h2>}
-      <ul>
-        {visibles.map((f) => <Renglon key={f.orden.id} fila={f} marcar={marcar} deshacer={deshacer} />)}
-      </ul>
+      <div className="ordenes__cabeza">
+        <h2>{!consulta.data ? "Órdenes" : faltan > 0 ? `${faltan} ${faltan === 1 ? "orden pendiente" : "órdenes pendientes"}` : filas.length > 0 ? "Órdenes hechas" : "Sin órdenes pendientes"}</h2>
+        <Link className="boton boton--chico" to="/ordenes/nueva" state={origen()}>Nueva orden</Link>
+      </div>
+      {!consulta.data && <div className="ordenes__espera"><Dato consulta={consulta} alto={2}>{null}</Dato></div>}
+      {visibles.length > 0 && <ul>{visibles.map((f) => <Renglon key={f.orden.id} fila={f} marcar={marcar} deshacer={deshacer} />)}</ul>}
       {visibles.length < filas.length && (
         <Link className="ordenes__mas" to="/ordenes" state={origen()}>Ver las {faltan}<Icono nombre="seguir" tamano={20} /></Link>
       )}

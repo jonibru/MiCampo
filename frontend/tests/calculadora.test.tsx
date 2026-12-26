@@ -97,12 +97,11 @@ describe("quién la ve (RB-18)", () => {
 
 describe("cómo se llega (pedido del 24/12/2026)", () => {
   afterEach(() => vi.unstubAllGlobals());
-  // En Inicio se llama Calculadora; la de la barra de la compu dice solo eso.
-  const enlace = { name: /^(¿Cuánto me deja\?|(Hacer números)?CalculadoraEl margen)/ };
+  const enlace = { name: /^¿Cuánto me deja\?/ };
 
-  it.each([["celular", false], ["compu", true]])("desde Inicio y desde Análisis, en %s, y vuelve a donde estaba", async (_, compu) => {
+  it.each([["celular", false], ["compu", true]])("desde Más y desde Análisis, en %s, y vuelve a donde estaba", async (_, compu) => {
     if (compu) enLaCompu();
-    for (const [ruta, vuelve] of [["/inicio", "Inicio"], ["/analisis", "Análisis"]]) {
+    for (const [ruta, vuelve] of [["/mas", "Más"], ["/analisis", "Análisis"]]) {
       const { usuario, unmount } = abrir("dueno", ruta);
       await usuario.click(await screen.findByRole("link", enlace));
       expect(await screen.findByRole("heading", { level: 1, name: "¿Cuánto me deja?" })).toBeInTheDocument();
@@ -122,13 +121,12 @@ describe("cómo se llega (pedido del 24/12/2026)", () => {
     expect(document.querySelector(".pantalla__volver")).toBeNull();
   });
 
-  it.each([["sin_costos", 0], ["costos", 0], ["todo", 1]] as const)("un encargado con visibilidad %s ve %i enlaces en Inicio y en Análisis (RB-18)", async (visibilidad, cuantos) => {
+  it.each([["sin_costos", 0], ["costos", 0], ["todo", 1]] as const)("un encargado con visibilidad %s ve %i enlaces en Más y en Análisis (RB-18)", async (visibilidad, cuantos) => {
     estadoSimulada().establecimiento.visibilidad_encargado = visibilidad;
-    const inicio = abrir("encargado", "/inicio");
-    await screen.findByRole("region", { name: "Planificación" });
-    await screen.findByText("Pulverización con mosquito");
+    const mas = abrir("encargado", "/mas");
+    await screen.findByText("Pedro Gómez");
     expect(screen.queryAllByRole("link", enlace)).toHaveLength(cuantos);
-    inicio.unmount();
+    mas.unmount();
     abrir("encargado", "/analisis");
     await screen.findByText(/^Todavía no hay dos lotes/);
     expect(screen.queryAllByRole("link", enlace)).toHaveLength(cuantos);

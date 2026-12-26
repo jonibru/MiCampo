@@ -345,13 +345,17 @@ describe("cuánto queda a favor", () => {
     expect(await screen.findByText("No hay gasoil cargado en los últimos 12 meses.")).toBeInTheDocument();
   });
 
-  it("está en Más, con su ícono", async () => {
+  it("está en Más junto con Compras, que dice cuánto hay a favor; se pasa de una a la otra y volver sigue yendo a Más", async () => {
+    cargadas(compra("c1", "5000.00", "2026-12-01"));
     const { usuario } = abrir("encargado", "/mas");
-    const opcion = await screen.findByRole("link", { name: /^Gasoil/ });
-    expect(opcion).toHaveTextContent("Cuánto tenés a favor y el historial");
-    expect(opcion.querySelector("[data-icono]")).toHaveAttribute("data-icono", "gasoil");
-    await usuario.click(opcion);
-    expect(await screen.findByRole("heading", { name: "Gasoil" })).toBeInTheDocument();
+    await usuario.click(await screen.findByRole("link", { name: /^Compras y gasoil.*5\.000\slitros de gasoil a favor/ }));
+    const solapas = () => within(screen.getByRole("navigation", { name: "Compras y gasoil" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Compras" })).toBeInTheDocument();
+    expect(solapas().getByRole("link", { name: "Compras" })).toHaveAttribute("aria-current", "page");
+    await usuario.click(solapas().getByRole("link", { name: "Gasoil" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Gasoil" })).toBeInTheDocument();
+    expect(solapas().getByRole("link", { name: "Gasoil" })).toHaveAttribute("aria-current", "page");
+    expect(document.querySelector(".pantalla__volver")).toHaveTextContent("Más");
   });
 });
 
@@ -504,7 +508,6 @@ describe("gasoil en Compras", () => {
     expect(filas[0]).toHaveTextContent("$ 2.050 por litro · total $ 10.250.000");
     expect(filas[1]).toHaveTextContent("200 l de Glifosato 66%");
     expect(screen.getByText("Últimos 30 días: US$ 840 en insumos")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver cuánto gasoil tenés" })).toHaveAttribute("href", "/gasoil");
 
     await usuario.click(screen.getByRole("button", { name: /^Anular la compra de 5\.000\slitros/ }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));

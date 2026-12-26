@@ -121,33 +121,26 @@ body { font-variant-numeric: tabular-nums; }
   padding: var(--espacio) var(--espacio) calc(var(--alto-barra) + 1.5rem + env(safe-area-inset-bottom)); overflow-wrap: break-word;
 }
 
-/* Encabezado de cada pantalla: tarjeta verde monte con el paisaje a la derecha */
+/* Encabezado de cada pantalla: en el celular, una franja finita que sigue de la del logo, de lado a lado */
 .pantalla__encabezado {
-  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; min-height: 7rem;
-  margin: 0 0 var(--espacio); padding: 0.875rem 1.0625rem 1rem; border-radius: 1.25rem; background: var(--monte); color: var(--blanco);
+  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
+  margin: calc(-1 * var(--espacio)) var(--a-los-lados) var(--espacio); padding: 0 max(1.0625rem, 50vw - 50% + 0.1875rem) 0.75rem;
+  border-bottom: 3px solid var(--amarillo); background: var(--monte); color: var(--blanco);
 }
-.pantalla__textos { min-width: 0; flex: 1; }
-.pantalla__encabezado h1 { overflow-wrap: break-word; }
-.pantalla__donde { margin: 0 0 0.3rem; color: var(--amarillo); font-size: var(--letra-minima); font-weight: 720; letter-spacing: 0.05em; text-transform: uppercase; line-height: 1.3; }
-.pantalla__detalle { margin: 0.375rem 0 0; color: var(--claro-sobre-monte); font-size: var(--letra-chica); }
-/* El renglón amarillo, cuando es para volver: se toca en 52 px sin agrandar la tarjeta */
+/* El enlace para volver y el título van en el mismo renglón; si no entran, el título baja entero */
+.pantalla__textos { min-width: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.75rem; }
+.pantalla__encabezado h1 { min-width: 0; overflow-wrap: break-word; font-size: 1.45rem; }
+.pantalla__donde { flex: 0 0 100%; margin: 0 0 0.2rem; color: var(--amarillo); font-size: var(--letra-minima); font-weight: 720; letter-spacing: 0.05em; text-transform: uppercase; line-height: 1.3; }
+.pantalla__detalle { flex: 0 0 100%; margin: 0.125rem 0 0; color: var(--claro-sobre-monte); font-size: var(--letra-chica); line-height: 1.3; }
 .pantalla__volver {
-  display: inline-flex; align-items: center; gap: 0.25rem; min-height: var(--toque); margin: -0.875rem 0 -0.625rem -0.375rem; padding-right: 0.75rem;
+  display: inline-flex; align-items: center; gap: 0.25rem; min-height: var(--toque); margin: 0 0 -0.375rem -0.375rem; padding-right: 0.25rem;
   color: var(--amarillo); font-size: var(--letra-chica); font-weight: 700; text-decoration: none;
 }
+.pantalla__volver + h1 { margin-top: 0.375rem; }
 .paisaje {
-  position: absolute; z-index: -1; right: -1.4rem; top: 0; width: 52%; height: 100%; opacity: 0.26;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000); mask-image: linear-gradient(90deg, transparent, #000);
+  position: absolute; z-index: -1; right: 0; top: 0; width: 42%; height: 100%;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24%); mask-image: linear-gradient(90deg, transparent, #000 24%);
 }
-/* Inicio, en el celular: el campo dibujado sigue de la franja del logo, de lado a lado */
-.pantalla__encabezado--inicio {
-  min-height: 6.5rem; margin: calc(-1 * var(--espacio)) var(--a-los-lados) var(--espacio); padding: 0.5rem max(1.0625rem, 50vw - 50% + 0.1875rem) 1.375rem; align-items: flex-start;
-  border-radius: 0; border-bottom: 3px solid var(--amarillo);
-}
-.pantalla__encabezado--inicio h1 { font-size: clamp(1.5rem, 7vw, 1.9rem); text-shadow: 0 1px 3px rgb(23 53 35 / 0.6); }
-.pantalla__encabezado--inicio .pantalla__detalle { margin-top: 0.25rem; font-weight: 550; }
-.pantalla__encabezado--inicio .dibujo { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; }
-.pantalla__encabezado--inicio::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgb(18 60 45 / 0.62), rgb(18 60 45 / 0.42) 39%, transparent 69%); }
 
 /* Tarjeta blanca: el contenido de cada pantalla va sobre una o varias */
 .hoja, .tarjeta {
@@ -226,8 +219,8 @@ h1.hoja__titulo { font-size: 1.5rem; }
 .pantalla-entra > :nth-child(3) { animation-delay: 60ms; }
 .pantalla-entra > :nth-child(4) { animation-delay: 90ms; }
 .pantalla-entra > :nth-child(n + 5) { animation-delay: 120ms; }
-/* El encabezado de Inicio queda pegado a la franja del logo: no se mueve */
-.pantalla-entra > .pantalla__encabezado--inicio { animation: none; }
+/* En el celular el encabezado queda pegado a la franja del logo: no se mueve */
+@media (width < 900px) { .pantalla-entra > .pantalla__encabezado { animation: none; } }
 @keyframes entrar { from { opacity: 0; transform: translateY(0.75rem); } }
 
 /* Barra de abajo, al alcance del pulgar, con "Cargar" en el medio */
@@ -266,10 +259,16 @@ h1.hoja__titulo { font-size: 1.5rem; }
   .cargar { margin-left: auto; padding-inline: 1.125rem; }
   .barra :focus-visible { box-shadow: 0 0 0 5px var(--monte); outline-color: var(--blanco); }
   .hoja, .tarjeta { padding: 1.25rem; }
-  .pantalla__encabezado { min-height: 10.25rem; margin-bottom: 1rem; padding: 1.375rem 1.75rem; }
-  .pantalla__encabezado .pantalla__textos { flex: none; width: 56%; }
-  .pantalla__detalle { font-size: 1rem; }
-  .paisaje { right: 0; width: 42%; opacity: 1; -webkit-mask-image: linear-gradient(90deg, transparent, #000 24%); mask-image: linear-gradient(90deg, transparent, #000 24%); }
+  .pantalla__encabezado { margin: 0 0 1rem; padding: 0.75rem 1.5rem; border: 0; border-radius: 1.25rem; }
+  .pantalla__encabezado h1 { font-size: 1.75rem; }
+  .pantalla__volver { margin-block: -0.375rem; }
+  .pantalla__volver + h1 { margin-top: 0; }
+  /* Hay lugar: el detalle va a la derecha del título */
+  .pantalla__detalle { flex: 0 1 auto; margin: 0 0 0 auto; font-size: 1rem; }
+  .pantalla__encabezado--paisaje { min-height: 10.25rem; padding: 1.375rem 1.75rem; }
+  .pantalla__encabezado--paisaje .pantalla__textos { flex: none; width: 56%; }
+  .pantalla__encabezado--paisaje h1 { font-size: var(--letra-titulo); }
+  .pantalla__encabezado--paisaje .pantalla__detalle { flex: 0 0 100%; margin: 0.375rem 0 0; }
   .filtros__acciones { justify-content: flex-start; }
   /* Lo que va en una columna no se estira: se lee sin mover la cabeza. */
   .pantalla-entra > :not(.fondo-dialogo), .datos-guardados { max-width: 46rem; margin-inline: auto; }
@@ -524,9 +523,9 @@ input, select, textarea { transition: border-color 150ms ease-out; }
   background: var(--aviso); border: 1px solid var(--aviso-borde); color: var(--aviso-texto);
 }
 .datos-guardados--sin-conexion .boton--chico { flex: none; }
-/* En Inicio va sobre el verde del logo, para no cortar el dibujo del campo */
+/* En el celular va sobre el verde, entre el logo y el encabezado */
 @media (width < 900px) {
-  .contenido:has(.pantalla__encabezado--inicio) > .datos-guardados:not(.datos-guardados--sin-conexion) {
+  .contenido:has(.pantalla__encabezado) > .datos-guardados:not(.datos-guardados--sin-conexion) {
     margin: calc(-1 * var(--espacio)) var(--a-los-lados) var(--espacio); padding: 0 max(1.0625rem, 50vw - 50% + 0.1875rem) 0.25rem; background: var(--monte); color: var(--claro-sobre-monte);
   }
 }
@@ -755,13 +754,15 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .inicio__ver { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); margin-top: 0.25rem; color: var(--verde); font-weight: 680; }
 
 /* Inicio en la compu: dos columnas con sus tarjetas, cada una con su orden de lectura */
-@media (min-width: 900px) { .inicio__tablero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 0 1rem; align-items: start; } .inicio__planificacion .dato__valor { font-size: 1.4rem; } }
-
-.inicio__planificacion > h2 { margin: 0.5rem 0 0.75rem; }
+@media (min-width: 900px) { .inicio__tablero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 0 1rem; align-items: start; } }
 
 /* Las órdenes que faltan hacer: un renglón cada una, con el mosquito, y se marcan desde acá con un toque */
 .ordenes { margin-bottom: var(--espacio); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--blanco); box-shadow: var(--sombra-hoja); overflow: hidden; }
-.ordenes__titulo { margin: 0; padding: 0.75rem 0.875rem 0.125rem; }
+.ordenes__cabeza { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.625rem 0.875rem; }
+.ordenes__cabeza h2 { margin: 0; }
+.ordenes__cabeza .boton { flex: none; width: auto; }
+.ordenes__cabeza + ul { border-top: 1px solid var(--borde); }
+.ordenes__espera { padding: 0 0.875rem 0.75rem; }
 .ordenes ul { list-style: none; margin: 0; padding: 0; }
 .orden { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.625rem; align-items: center; padding: 0.5rem 0.875rem; }
 .orden + .orden { border-top: 1px solid var(--borde); }
@@ -776,7 +777,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .orden__lista { display: flex; align-items: center; gap: 0.375rem; color: var(--verde-oscuro); }
 .orden__lista svg { flex: none; }
 .orden--hecha { background: var(--verde-claro); }
-@media (min-width: 900px) { .ordenes__titulo { padding: 1rem 1.25rem 0.25rem; } .orden { padding-inline: 1.25rem; } }
+@media (min-width: 900px) { .ordenes__cabeza { padding: 0.875rem 1.25rem; } .orden { padding-inline: 1.25rem; } }
 .ordenes__mas { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); border-top: 1px solid var(--borde); color: var(--verde); font-weight: 700; text-decoration: none; }
 /* Estado productivo: el reparto de las ha y cada cultivo, que lleva a sus lotes */
 .estado__resumen { display: none; }
