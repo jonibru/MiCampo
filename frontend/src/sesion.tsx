@@ -1,9 +1,9 @@
-import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { QueryClientProvider, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Autenticacion } from "./auth/autenticacion";
 import { crearCliente, ErrorApi, type Cliente } from "./api/cliente";
 import { FRESCURA } from "./api/consultas";
-import { accesoCortado, borrarGuardado, cortarAcceso, devolverAcceso, guardar, restaurar } from "./api/guardado";
+import { borrarGuardado, claveDeCorte, cortarAcceso, corteDeAcceso, devolverAcceso, guardar, restaurar } from "./api/guardado";
 import type { Yo } from "./api/tipos";
 
 interface ContextoSesion {
@@ -12,6 +12,10 @@ interface ContextoSesion {
   /** null mientras se averigua si hay sesión guardada. */
   haySesion: boolean | null;
   salir: () => Promise<void>;
+  /** Algo respondió sin_acceso y /api/yo todavía no contestó: no se muestra nada. */
+  verificando: boolean;
+  /** GET /api/yo: la única respuesta que puede levantar un corte de acceso. */
+  pedirYo: () => Promise<Yo>;
 }
 
 const Contexto = createContext<ContextoSesion | null>(null);
@@ -38,13 +42,33 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
   const [usuario, setUsuario] = useState<string | null | undefined>(undefined);
   const anterior = useRef<string | null | undefined>(undefined);
   const haySesion = usuario === undefined ? null : usuario !== null;
+  // En una ref además del estado: lo leen respuestas que llegan entre un dibujo y otro.
+  const porVerificar = useRef(false);
+  const [verificando, setVerificando] = useState(false);
+  const verificar = useCallback((si: boolean) => {
+    porVerificar.current = si;
+    setVerificando(si);
+  }, []);
+  const turnoYo = useRef(0);
+
+  /**
+   * Tapa ya lo que se ve y le pregunta a /api/yo. Si confirma la baja o no puede contestar, se borra de la memoria; si
+   * dice que tiene acceso, se destapa.
+   */
+  const cortar = useCallback(() => {
+    verificar(true);
+    void consultas.invalidateQueries({ queryKey: ["yo"] });
+  }, [consultas, verificar]);
 
   useEffect(() => {
     let vigente = true;
     const cambiar = (u: string | null) => {
       // Si cambia la persona (salió, o en otra pestaña entró otra cuenta), se borra todo lo guardado: nadie ve datos
       // de la sesión anterior (RB-18, RNF-16).
-      if (anterior.current !== undefined && anterior.current !== u) consultas.clear();
+      if (anterior.current !== undefined && anterior.current !== u) {
+        consultas.clear();
+        verificar(false);
+      }
       // Lo guardado en el celular: el de esta persona vuelve a la caché antes de mostrar nada; sin sesión, se borra.
       if (anterior.current !== u) {
         if (u) restaurar(consultas, u);
@@ -59,7 +83,18 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       vigente = false;
       dejar();
     };
-  }, [auth, consultas]);
+  }, [auth, consultas, verificar]);
+
+  // Otra pestaña se enteró de una baja: acá también se saca todo y se pregunta, sin esperar a pedir algo.
+  useEffect(() => {
+    if (!usuario) return;
+    // Solo cuando la marca aparece. Si cada reescritura avisara, dos pestañas dadas de baja se contestarían sin fin.
+    const alMarcar = (e: StorageEvent) => {
+      if (e.key === claveDeCorte(usuario) && e.newValue && !e.oldValue) cortar();
+    };
+    window.addEventListener("storage", alMarcar);
+    return () => window.removeEventListener("storage", alMarcar);
+  }, [usuario, cortar]);
 
   // Lo que llega se guarda en el celular, un momento después (varias respuestas juntas se guardan una vez) y
   // enseguida si la app pasa a segundo plano, que es cuando el celular puede cerrarla.
@@ -82,16 +117,16 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       const esYo = query.queryKey[0] === "yo";
       if (esYo) {
         // La baja la confirma /api/yo. Si la avisó otro pedido y /api/yo no puede contestar (sin señal), vale igual.
-        const baja = action.type === "error" && action.error instanceof ErrorApi && action.error.codigo === "sin_acceso";
+        const baja = action.type === "error" && esSinAcceso(action.error);
         if (baja) cortarAcceso(usuario);
         const sinRespuesta = action.type === "error" || action.type === "failed" || query.state.fetchStatus === "paused";
-        if (baja || (sinRespuesta && accesoCortado(usuario))) return olvidar(consultas);
+        const enDuda = porVerificar.current || corteDeAcceso(usuario) !== null;
+        if (baja || (sinRespuesta && enDuda)) return olvidar(consultas);
       }
       if (action.type !== "success") return;
       // Si /api/yo dice otro establecimiento u otro permiso que lo guardado (se cambió desde otro aparato), lo demás
       // era de antes: se descarta y se pide de nuevo (RB-18, RNF-16).
       if (esYo) {
-        devolverAcceso(usuario);
         const nueva = cuentaDe(query.state.data as Yo | undefined);
         if (cuenta !== undefined && nueva !== cuenta) void consultas.resetQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
         cuenta = nueva;
@@ -107,26 +142,43 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
     };
   }, [consultas, usuario]);
 
-  const valor = useMemo<ContextoSesion>(() => {
+  const { api, salir } = useMemo(() => {
     const salir = async () => {
       borrarGuardado();
       consultas.clear();
       await auth.salir();
     };
+    // El cliente es de una persona: un pedido suyo que contesta tarde no toca a la que entró después.
     const api = crearCliente({
       baseUrl,
       obtenerToken: () => auth.token(),
       renovar: () => auth.renovar(),
       alPerderSesion: () => void salir(),
-      // Lo guardado se borra ya. Se vuelve a pedir /api/yo: responde sin_acceso y la pantalla entera pasa al aviso de
-      // acceso cortado, y ahí se olvida también lo que está en memoria.
+      // Lo guardado se borra ya y la pantalla se tapa. /api/yo dice después si fue una baja (queda el aviso) o no.
       alPerderAcceso: () => {
-        if (anterior.current) cortarAcceso(anterior.current);
-        void consultas.invalidateQueries({ queryKey: ["yo"] });
+        if (!usuario) return;
+        cortarAcceso(usuario);
+        if (anterior.current === usuario) cortar();
       },
     });
-    return { auth, api, haySesion, salir };
-  }, [auth, consultas, baseUrl, haySesion]);
+    return { api, salir };
+  }, [auth, consultas, baseUrl, usuario, cortar]);
+
+  const valor = useMemo<ContextoSesion>(() => {
+    const pedirYo = async (): Promise<Yo> => {
+      const turno = ++turnoYo.current;
+      const corte = usuario ? corteDeAcceso(usuario) : null;
+      const yo = await api.pedir<Yo>("GET", "/api/yo");
+      // Reemplazado por un pedido más nuevo o por otra cuenta: esta respuesta no se usa.
+      if (!usuario || turno !== turnoYo.current || anterior.current !== usuario) return yo;
+      // Hubo un corte mientras estaba en camino: contesta con lo de antes, así que se pregunta de nuevo.
+      if (corteDeAcceso(usuario) !== corte) return pedirYo();
+      devolverAcceso(usuario);
+      verificar(false);
+      return yo;
+    };
+    return { auth, api, haySesion, salir, verificando, pedirYo };
+  }, [auth, api, salir, haySesion, usuario, verificando, verificar]);
 
   return (
     <QueryClientProvider client={consultas}>
@@ -136,6 +188,10 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       </Contexto.Provider>
     </QueryClientProvider>
   );
+}
+
+export function esSinAcceso(error: unknown): boolean {
+  return error instanceof ErrorApi && error.codigo === "sin_acceso";
 }
 
 /**
@@ -160,10 +216,10 @@ function cuentaDe(yo: Yo | undefined): string | undefined {
  * mientras la pantalla está a la vista (solo para esperar que el bot active el WhatsApp).
  */
 export function useYo(cada?: number) {
-  const { api, haySesion } = useSesion();
+  const { haySesion, pedirYo } = useSesion();
   return useQuery({
     queryKey: ["yo"],
-    queryFn: () => api.pedir<Yo>("GET", "/api/yo"),
+    queryFn: pedirYo,
     enabled: haySesion === true,
     staleTime: FRESCURA.configuracion,
     refetchInterval: cada ?? false,

@@ -1,4 +1,5 @@
 import { dehydrate, hydrate, type DehydratedState, type QueryClient } from "@tanstack/react-query";
+import { nuevaClave } from "./cliente";
 
 /**
  * Lo último que se vio, guardado en el celular (pedido del 17/12/2026). Al abrir el panel se muestra al instante y
@@ -15,6 +16,9 @@ import { dehydrate, hydrate, type DehydratedState, type QueryClient } from "@tan
 const PREFIJO = "micampo:datos:";
 /** Marca de quien perdió el acceso. Va en el celular: vale al volver a abrir y en las otras pestañas. */
 const SIN_ACCESO = "micampo:sin-acceso:";
+export const claveDeCorte = (usuario: string) => `${SIN_ACCESO}${usuario}`;
+/** Marcas que no entraron en el celular: valen mientras siga abierta esta pestaña. */
+const sinLugar = new Map<string, string>();
 /** Cambia si cambia la forma de lo guardado: lo de otra versión se descarta. */
 const VERSION = 3;
 export const VIGENCIA = 7 * 24 * 60 * 60_000;
@@ -56,21 +60,26 @@ export function borrarGuardado(salvo?: string): void {
 /** Borra lo guardado de la persona y lo deja marcado: hasta revalidar no se guarda ni se muestra nada. */
 export function cortarAcceso(usuario: string): void {
   const s = almacen();
-  if (!s) return;
-  s.removeItem(clave(usuario));
+  s?.removeItem(clave(usuario));
+  // Cada corte lleva su marca: así se sabe si un /api/yo se pidió antes o después.
+  const marca = nuevaClave();
+  sinLugar.delete(usuario);
   try {
-    s.setItem(`${SIN_ACCESO}${usuario}`, "1");
+    if (s) s.setItem(claveDeCorte(usuario), marca);
+    else sinLugar.set(usuario, marca);
   } catch {
-    // sin lugar en el celular: lo guardado ya se borró
+    sinLugar.set(usuario, marca);
   }
 }
 
 export function devolverAcceso(usuario: string): void {
-  almacen()?.removeItem(`${SIN_ACCESO}${usuario}`);
+  sinLugar.delete(usuario);
+  almacen()?.removeItem(claveDeCorte(usuario));
 }
 
-export function accesoCortado(usuario: string): boolean {
-  return !!almacen()?.getItem(`${SIN_ACCESO}${usuario}`);
+/** La marca del último corte, o null si no hay ninguno. */
+export function corteDeAcceso(usuario: string): string | null {
+  return sinLugar.get(usuario) ?? almacen()?.getItem(claveDeCorte(usuario)) ?? null;
 }
 
 /** Trae a la caché lo que la persona vio la última vez. Lo de otras cuentas se borra. */
@@ -78,7 +87,7 @@ export function restaurar(consultas: QueryClient, usuario: string): void {
   const s = almacen();
   if (!s) return;
   borrarGuardado(usuario);
-  if (accesoCortado(usuario)) return s.removeItem(clave(usuario));
+  if (corteDeAcceso(usuario) !== null) return s.removeItem(clave(usuario));
   const crudo = s.getItem(clave(usuario));
   if (!crudo) return;
   try {
@@ -90,7 +99,10 @@ export function restaurar(consultas: QueryClient, usuario: string): void {
     restauradoEn = Date.now();
     // Cada consulta vence por su cuenta: una guardada hoy puede traer un dato de hace semanas.
     const limite = restauradoEn - VIGENCIA;
-    hydrate(consultas, { ...guardado.estado, queries: guardado.estado.queries.filter((q) => q.state.dataUpdatedAt > limite) });
+    const queries = guardado.estado.queries.filter((q) => q.state.dataUpdatedAt > limite);
+    // Sin la cuenta no se sabe de qué establecimiento es lo demás: no se muestra nada (RNF-16).
+    if (!queries.some((q) => q.queryKey[0] === "yo")) return s.removeItem(clave(usuario));
+    hydrate(consultas, { ...guardado.estado, queries });
   } catch {
     s.removeItem(clave(usuario)); // roto o de otra forma: se empieza de cero
   }
@@ -100,7 +112,7 @@ export function restaurar(consultas: QueryClient, usuario: string): void {
 export function guardar(consultas: QueryClient, usuario: string): void {
   const s = almacen();
   if (!s) return;
-  if (accesoCortado(usuario)) return s.removeItem(clave(usuario)); // otra pestaña puede tener todavía los datos
+  if (corteDeAcceso(usuario) !== null) return s.removeItem(clave(usuario)); // otra pestaña puede tener todavía los datos
   const limite = Date.now() - VIGENCIA;
   const estado = dehydrate(consultas, {
     shouldDehydrateQuery: (q) => q.state.data !== undefined && q.state.dataUpdatedAt > limite,

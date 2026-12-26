@@ -6,7 +6,7 @@ import { onlineManager } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { crearClienteConsultas } from "../src/api/consultas";
-import { guardar, restaurar } from "../src/api/guardado";
+import { cortarAcceso, guardar, restaurar } from "../src/api/guardado";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir, salir } from "./abrir";
 import { AHORA, servidor } from "./preparar";
@@ -123,6 +123,7 @@ describe("datos guardados en el celular", () => {
   it("al restaurar descarta cada consulta de más de 7 días, aunque lo guardado sea reciente", () => {
     const DIA = 24 * 60 * 60_000;
     const antes = crearClienteConsultas();
+    antes.setQueryData(["yo"], "la cuenta");
     antes.setQueryData(["vieja"], "de hace 6 días", { updatedAt: AHORA.getTime() - 6 * DIA });
     antes.setQueryData(["nueva"], "de hoy");
     guardar(antes, "u");
@@ -250,5 +251,176 @@ describe("datos guardados y baja del encargado", { timeout: 20_000 }, () => {
     cortarSenal();
     abrir("encargado");
     expect(await screen.findByText("Total del mes: 25 mm")).toBeInTheDocument();
+  });
+});
+
+// Los casos que marcó la revisión cruzada del PR 161: otras pestañas, respuestas que llegan tarde y cambios de cuenta.
+describe("baja del encargado: pestañas, respuestas tardías y cambio de cuenta", { timeout: 20_000 }, () => {
+  const CLAVE = "micampo:datos:sim-encargado";
+  const MARCA = "micampo:sin-acceso:sim-encargado";
+  const SIN_ACCESO = { error: "sin_acceso", mensaje: "Tu usuario no tiene acceso a ningún establecimiento." };
+  const DIA = 24 * 60 * 60_000;
+  const baja = () => { estadoSimulada().usuarios["u-encargado"].activa = false; };
+  const cortarSenal = () => servidor.use(http.all("*/api/*", () => HttpResponse.error()));
+  const unaHoraDespues = () => vi.setSystemTime(new Date(Date.now() + 60 * 60_000));
+  const sinTotal = () => expect(screen.queryByText(/Total del mes/)).not.toBeInTheDocument();
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Lo que hace otra pestaña al enterarse de la baja: marca el celular, y el navegador les avisa a las demás. */
+  function bajaEnOtraPestana() {
+    act(() => {
+      cortarAcceso("sim-encargado");
+      window.dispatchEvent(new StorageEvent("storage", { key: MARCA, newValue: localStorage.getItem(MARCA) }));
+    });
+  }
+
+  /** /api/yo pedido antes de la baja: la respuesta (200) queda armada y llega cuando se llame a lo que devuelve. */
+  function yoEnCamino() {
+    let soltar = () => {};
+    let pedido = false;
+    const espera = new Promise<void>((r) => (soltar = r));
+    servidor.use(http.get("*/api/yo", async ({ request }) => {
+      const respuesta = (await fetch(request.url + "?antes", { headers: request.headers })).clone();
+      pedido = true;
+      await espera;
+      return respuesta;
+    }, { once: true }));
+    return { soltar: () => soltar(), llego: () => waitFor(() => expect(pedido).toBe(true)) };
+  }
+
+  it("otra pestaña abierta deja de mostrar los datos, aunque se haya quedado sin señal", async () => {
+    abrir("encargado");
+    await screen.findByText("Total del mes: 25 mm");
+    cortarSenal();
+    bajaEnOtraPestana();
+    await waitFor(sinTotal);
+    expect(await screen.findByText(/No se pudo cargar tu cuenta/, {}, { timeout: 8000 })).toBeInTheDocument();
+    sinTotal();
+  });
+
+  it("que otra pestaña vuelva a marcar una baja ya avisada no pregunta de nuevo (no se contestan sin fin)", async () => {
+    abrir("encargado");
+    await screen.findByText("Total del mes: 25 mm");
+    baja();
+    bajaEnOtraPestana();
+    await screen.findByText(SIN_ACCESO.mensaje);
+    const pedidos: string[] = [];
+    servidor.events.on("request:start", ({ request }) => pedidos.push(new URL(request.url).pathname));
+    // La otra pestaña recibe su propio 403 y reescribe la marca: acá ya se sabía.
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: MARCA, oldValue: "antes", newValue: "despues" })));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(pedidos).toEqual([]);
+  });
+
+  it.each([["con el aviso de la otra pestaña", true], ["antes de que llegue el aviso", false]])(
+    "un /api/yo pedido antes de la baja no la levanta (%s)", async (_, avisada) => {
+      const vista = abrir("encargado");
+      await screen.findByText("Total del mes: 25 mm");
+      const yo = yoEnCamino();
+      void vista.consultas.invalidateQueries({ queryKey: ["yo"] });
+      await yo.llego();
+      baja();
+      if (avisada) bajaEnOtraPestana();
+      else cortarAcceso("sim-encargado");
+      await act(async () => yo.soltar());
+      expect(await screen.findByText(SIN_ACCESO.mensaje)).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(localStorage.getItem(CLAVE)).toBeNull();
+      vista.unmount();
+      unaHoraDespues();
+      cortarSenal();
+      abrir("encargado");
+      expect(await screen.findByText(/No se pudo cargar tu cuenta/, {}, { timeout: 8000 })).toBeInTheDocument();
+      sinTotal();
+    });
+
+  it("si de lo guardado venció solo la cuenta, no se muestra nada del establecimiento de antes", async () => {
+    await verYGuardar("dueno");
+    const guardado = JSON.parse(localStorage.getItem(CLAVE_DUENO)!);
+    for (const q of guardado.estado.queries) {
+      if (q.queryKey[0] !== "yo") continue;
+      q.state.dataUpdatedAt = AHORA.getTime() - 8 * DIA;
+      q.state.data.establecimiento.id = "est-anterior";
+    }
+    localStorage.setItem(CLAVE_DUENO, JSON.stringify(guardado));
+    unaHoraDespues();
+    servidor.use(http.get("*/api/lluvias", () => new HttpResponse(null, { status: 500 })));
+    abrir("dueno");
+    await screen.findByRole("heading", { name: "Lluvias" });
+    expect(await screen.findByText(/Algo falló del lado del sistema/, {}, { timeout: 8000 })).toBeInTheDocument();
+    sinTotal();
+  });
+
+  it("un sin_acceso fuera de /api/yo tapa los datos sin esperar a que /api/yo conteste", async () => {
+    const vista = abrir("encargado");
+    await screen.findByText("Total del mes: 25 mm");
+    baja();
+    servidor.use(http.get("*/api/yo", () => new Promise<never>(() => {})));
+    await vista.usuario.type(screen.getByLabelText("Milímetros"), "10");
+    await vista.usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    await waitFor(() => expect(screen.getByText("Total del mes: 25 mm")).not.toBeVisible());
+    expect(screen.queryByRole("heading", { name: "Lluvias" })).not.toBeInTheDocument(); // fuera del árbol accesible
+    expect(screen.getByText("Cargando…", { selector: ".espera-inicial *" })).toBeVisible();
+    expect(localStorage.getItem(CLAVE)).toBeNull();
+  });
+
+  it("si la marca no entra en el celular, igual no muestra los datos", async () => {
+    const vista = abrir("encargado");
+    await screen.findByText("Total del mes: 25 mm");
+    const escribir = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === MARCA) throw new DOMException("lleno", "QuotaExceededError");
+      escribir.call(this, k, v);
+    });
+    baja();
+    servidor.use(http.get("*/api/yo", () => HttpResponse.error()));
+    await vista.usuario.type(screen.getByLabelText("Milímetros"), "10");
+    await vista.usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    expect(await screen.findByText(/No se pudo cargar tu cuenta/, {}, { timeout: 8000 })).toBeInTheDocument();
+    sinTotal();
+    expect(localStorage.getItem(CLAVE)).toBeNull();
+    // Desde ahí tampoco se vuelve a guardar, aunque no haya quedado marca escrita.
+    const otra = crearClienteConsultas();
+    otra.setQueryData(["lluvias"], ["algo"]);
+    guardar(otra, "sim-encargado");
+    expect(localStorage.getItem(CLAVE)).toBeNull();
+  });
+
+  it("un sin_acceso que llega tarde, de la cuenta anterior, no corta a quien está ahora", async () => {
+    const vista = abrir("dueno");
+    await screen.findByText("Total del mes: 25 mm");
+    let soltar = () => {};
+    const espera = new Promise<void>((r) => (soltar = r));
+    servidor.use(http.get("*/api/lluvias", async ({ request }) => {
+      if (request.headers.get("Authorization") !== "Bearer sim-dueno") return undefined;
+      await espera;
+      return HttpResponse.json(SIN_ACCESO, { status: 403 });
+    }));
+    void vista.consultas.invalidateQueries({ queryKey: ["lluvias"] });
+    await act(() => vista.auth.entrar("encargado@prueba.com", "una-clave-larga"));
+    await screen.findByText("Total del mes: 25 mm");
+    await waitFor(() => expect(localStorage.getItem(CLAVE)).toContain("lluvias"), { timeout: 3000 });
+    cortarSenal();
+    await act(async () => soltar());
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(screen.getByText("Total del mes: 25 mm")).toBeInTheDocument();
+    expect(localStorage.getItem(CLAVE)).toContain("lluvias");
+    expect(localStorage.getItem(MARCA)).toBeNull();
+  });
+
+  it("un sin_acceso que /api/yo desmiente destapa la pantalla como estaba, sin pedir todo de nuevo", async () => {
+    const vista = abrir("encargado");
+    await screen.findByText("Total del mes: 25 mm");
+    servidor.use(http.post("*/api/lluvias/revisar", () => HttpResponse.json(SIN_ACCESO, { status: 403 })));
+    const pedidos: string[] = [];
+    servidor.events.on("request:start", ({ request }) => pedidos.push(new URL(request.url).pathname));
+    await vista.usuario.type(screen.getByLabelText("Milímetros"), "10");
+    await vista.usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
+    await waitFor(() => expect(localStorage.getItem(MARCA)).toBeNull());
+    await waitFor(() => expect(screen.getByText("Total del mes: 25 mm")).toBeVisible());
+    expect(screen.getByRole("heading", { name: "Lluvias" })).toBeVisible();
+    expect(screen.getByLabelText("Milímetros")).toHaveValue("10");
+    await new Promise((r) => setTimeout(r, 500));
+    expect(pedidos).toEqual(["/api/lluvias/revisar", "/api/yo"]);
   });
 });
