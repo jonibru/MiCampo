@@ -117,3 +117,22 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 |---|---|---|
 | 26 Dic 2026 | El encabezado pasa a ser una franja finita; el paisaje queda en Inicio, en la compu (RF-43). Reemplaza el del 24/12 | En el celular los datos empezaban muy abajo |
 | 26 Dic 2026 | Compras y Gasoil son una sola entrada en Más (RF-43) | Menos renglones para elegir |
+
+---
+
+## 26/12/2026: la orden de trabajo sale de la aplicación
+
+**Antes:** si alguien cargaba una aplicación y después pedía la orden, el bot no se acordaba de los datos. "Vamos a fumigar" se tomaba a veces como hecho y a veces como orden.
+
+#### RF-46, se agrega
+
+> También se arma la orden de una aplicación ya cargada o que se está confirmando, sin repetir los datos. Si la aplicación quedó cargada, la orden figura como hecha con esa labor y no mueve stock ni costos otra vez (26/12/2026).
+
+#### RB-08, se agrega
+
+> Si no queda claro si una aplicación ya se hizo ("vamos a fumigar", "cargar una aplicación"), el bot pregunta si arma la orden de trabajo, la carga como hecha o las dos cosas. Lo dicho en pasado se carga como hecho, sin preguntar (26/12/2026).
+
+#### Registro de decisiones, fila nueva
+
+| 26 Dic 2026 | El bot pregunta si es una orden o ya se aplicó cuando no está claro, y arma la orden con los datos de la aplicación (RF-46, RB-08) | Había que repetir todos los datos y el bot se confundía |
+|---|---|---|

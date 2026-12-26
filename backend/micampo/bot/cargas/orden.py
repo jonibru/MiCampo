@@ -27,9 +27,11 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import a_texto, fmt_numero, numero_suelto, si_o_no
-from micampo.bot.cargas.labor import _CONVERSION, _POR_HA, _UNIDADES_DOSIS, Labor, _nombre_insumo, _uuid, numeros_de_orden
+from micampo.bot.cargas.labor import (_CONVERSION, _POR_HA, _UNIDADES_DOSIS, Labor, _insumo_cargado, _nombre_insumo, _uuid,
+                                      numeros_de_orden)
 from micampo.bot.textos import ORDEN_CANCELADA, normalizar
 from micampo.operaciones import ErrorValidacion
+from micampo.operaciones import labores as op_labores
 from micampo.operaciones import ordenes as op
 
 # Lo que puede acompañar al número de cada dato. Lo que es del otro («60 por ha» cuando se preguntó el tanque) no está:
@@ -47,6 +49,85 @@ _SOLO_HECHO = _HECHO | {"eh", "bueno", "che", "ya", "listo", "ok", "dale", "si",
 _PEDIDO_PDF = set("""pdf che dale si bueno me podes mandar mandame mandamela mandamelas mandamelo pasar pasame pasamela
                      pasamelas pasamelo enviar enviame enviamela enviamelas quiero necesito un una el la los las lo en de del para
                      por favor porfa orden ordenes numero esa ese ultima ahora tambien y""".split())
+
+
+# «Haceme la orden de trabajo», «armame la orden de esa aplicación»: lo que quede después de sacar esto tiene que ser el lote.
+_PEDIDO_ORDEN = set("""orden ordenes trabajo haceme hace hacer hacela haces hagas hagamos armame arma armar armala armes armemos
+                       quiero queria necesito generame genera generar creame crea crear dame pasame pasa pasar mandame manda preparame
+                       prepara preparar podes puedes poder me te le un una el la los las lo de del en para por favor porfa y e con
+                       eso esa ese esas esos esta este esto aplicacion aplicaciones fumigacion pulverizacion plaguero aplicador
+                       mismos mismo misma datos ahora che dale si bueno ok ya ahi directamente directo tambien ademas que recien
+                       ultima anterior cargue cargamos cargaste dije cargala cargalo cargalas no solo mejor sola ah eh bien lote campo""".split())
+_ES_SI_Y_ORDEN = re.compile(r"^(?:si|dale|ok)(?: si)* y\b|\bcargal[ao]s?\b")
+_NUEVA = re.compile(r"\b(?:orden|ordenes) nuevas?\b|\b(?:otra|nueva) orden\b")
+_CALDO = re.compile(r"\btanque\b|\bcaldo\b|\bagua\b")
+
+
+def pide_orden(texto: str | None) -> set[str] | None:
+    """Lo que dice de más (el lote) un pedido de la orden de algo ya dicho, o None si no es eso: con productos, dosis o
+    «otra orden» lo lee el modelo."""
+    t = normalizar(texto or "")
+    if not {"orden", "ordenes"} & set(t.split()) or _NUEVA.search(t) or len(t.split()) > 20:
+        return None
+    return {p for p in t.split() if p not in _PEDIDO_ORDEN}
+
+
+def confirma_y_pide(texto: str) -> bool:
+    """«Sí, y haceme la orden», «cargala y armá la orden»: el Sí va en el mismo mensaje (RB-07)."""
+    t = normalizar(texto)
+    return bool(_ES_SI_Y_ORDEN.search(t)) and "no" not in t.split()
+
+
+def solo_la_orden(texto: str) -> bool:
+    """«Solo la orden», «no, haceme la orden»: la aplicación no se carga."""
+    return bool({"no", "solo", "mejor"} & set(normalizar(texto).split()))
+
+
+def habla_de_caldo(texto: str) -> bool:
+    return bool(_CALDO.search(normalizar(texto)))
+
+
+def es_del_lugar(dicho: set[str], lote: str | None, campo: str | None) -> bool:
+    if dicho <= set(normalizar(f"{lote or ''} {campo or ''}").split()):
+        return True
+    propio = set(normalizar(lote or "").split()) - {"lote"}
+    return "y" in dicho and bool(propio) and propio <= dicho        # «4 y 5»: es uno de esos
+
+
+def _mismo_producto(a: dict, b: dict) -> bool:
+    dicho = normalizar(a.get("nombre") or a.get("producto_dicho") or "")
+    otros = [normalizar(n) for n in (b.get("nombre"), b.get("producto_dicho")) if n]
+    if dicho in otros:
+        return True
+    suyas, palabras = dicho.split(), {p for n in otros for p in n.split()}
+    return ({p for p in suyas if p.isdigit()} <= palabras
+            and bool({p[:4] for p in suyas if len(p) > 3} & {p[:4] for p in palabras if len(p) > 3}))
+
+
+def _por_ha(insumo: dict, ha: str | None) -> Decimal | None:
+    _, factor = _CONVERSION.get(insumo.get("unidad"), (None, Decimal(1)))
+    if insumo.get("dosis_ha"):
+        return Decimal(insumo["dosis_ha"]) * factor
+    return Decimal(insumo["cantidad"]) * factor / Decimal(ha) if insumo.get("cantidad") and ha and Decimal(ha) else None
+
+
+def es_la_misma(orden: dict, aplicacion: dict) -> bool:
+    """Si la orden pedida puede ser la de esa aplicación: sin productos, o con los mismos y las mismas dosis. Cuando se pide
+    «la orden de eso», el modelo a veces los copia de la charla: no por eso es otra (se cargaría dos veces)."""
+    ha = aplicacion.get("ha")
+    if orden.get("ha") and ha and Decimal(orden["ha"]) != Decimal(ha):
+        return False
+    if not orden.get("insumos"):
+        return not orden.get("ha") or bool(ha)
+    quedan = list(aplicacion["insumos"])
+    for i in orden["insumos"]:
+        dosis = _por_ha(i, orden.get("ha") or ha)
+        igual = next((q for q in quedan if _mismo_producto(i, q) and (dosis is None or (
+            suya := _por_ha(q, ha)) is not None and abs(suya - dosis) <= suya / 100)), None)
+        if igual is None:
+            return False
+        quedan.remove(igual)
+    return not quedan
 
 
 def es_hecho(texto: str | None) -> bool:
@@ -82,6 +163,37 @@ class Orden(Labor):
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
         datos = super().desde_extraccion({**extraido, "tipo": "pulverizacion"}, referencia)
         return {**datos, "tanque": a_texto(extraido.get("tanque")), "caldo": a_texto(extraido.get("caldo"))}
+
+    @staticmethod
+    def sirve(datos: dict) -> bool:
+        """Si de esa aplicación se puede armar una orden. Sin equipo dicho, la labor va con mosquito (RN-11)."""
+        return datos.get("tipo") == "pulverizacion" and (datos.get("equipo") or "mosquito") in op.EQUIPOS
+
+    @staticmethod
+    def de_lo_dicho(datos: dict, referencia: date) -> dict:
+        """La orden de una aplicación que no se cargó, con lo que se dijo. El número sin «por ha» ni «total» es la dosis: en
+        una orden se habla así («glifosato 2,5»). La orden lleva la fecha de hoy: «mañana» no se pregunta."""
+        n = copy.deepcopy(datos)
+        for clave in ("momento", "costo"):
+            n.pop(clave, None)
+        n.update(fecha=referencia.isoformat(), fecha_dicha=None, tanque=n.get("tanque"), caldo=n.get("caldo"))
+        for i in n["insumos"]:
+            _, factor = _CONVERSION.get(i.get("unidad"), (None, Decimal(1)))
+            if i.get("sin_aclarar") and i.get("cantidad") and Decimal(i["cantidad"]) * factor <= op_labores.DOSIS_MAXIMA["herbicida"]:
+                i.update(dosis_ha=i["cantidad"], cantidad=None)
+                i.pop("sin_aclarar")
+        if n.get("equipo") not in op.EQUIPOS:
+            n["equipo"] = None
+        return n
+
+    def de_una_labor(self, conn: psycopg.Connection, labor_id: UUID, datos: dict, referencia: date) -> dict:
+        """La orden de una aplicación ya cargada: los productos, las dosis y las ha que quedaron en la base."""
+        labor = op_labores.obtener_labor(conn, labor_id)
+        return {**self.desde_extraccion({}, referencia), "lote_dicho": datos.get("lote_dicho"),
+                "lote_id": str(labor.lote_id), "ha": format(labor.ha, "f"), "equipo": datos.get("equipo") or "mosquito",
+                "insumos": [_insumo_cargado(i.producto_id, i.producto, i.dosis_ha, i.unidad, i.unidad_producto)
+                            for i in labor.insumos],
+                "tanque": datos.get("tanque"), "caldo": datos.get("caldo")}
 
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:
@@ -145,7 +257,7 @@ class Orden(Labor):
     # Revisión ----------------------------------------------------------------------------------------------------
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
-        revision = (self._resolver_lote(conn, datos) or self._faltantes(datos)
+        revision = (self._resolver_lote(conn, datos) or self._copiar_de_otra(conn, datos) or self._faltantes(datos)
                     or (Revision(falta="equipo", opciones=[(e, op.NOMBRE_EQUIPO[e]) for e in op.EQUIPOS])
                         if datos.get("equipo") not in op.EQUIPOS else None)
                     or (Revision(falta="insumos") if not datos["insumos"] else None)

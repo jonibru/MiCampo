@@ -220,3 +220,52 @@ def test_tanque_y_caldo_que_no_valen(app, est, equipo, tanque, caldo):
     with pytest.raises((psycopg.errors.CheckViolation, psycopg.errors.NotNullViolation)), app.transaction():
         app.execute("insert into equipo_pulverizador (establecimiento_id, equipo, tanque_l, caldo_l_ha) "
                     "values (%s, %s, %s, %s)", (est["est"], equipo, tanque, caldo))
+
+
+# La orden de una labor ya cargada (26/12/2026) ------------------------------------------------------------------------
+
+def poner(conn, labor_id, orden_id):
+    return conn.execute("update labor set orden_id = %s where id = %s", (orden_id, labor_id)).rowcount
+
+
+def test_una_labor_ya_cargada_toma_su_orden_una_sola_vez(app, est):
+    ctx(app, est["dueno"], est["est"])
+    l, o, otra = labor(app, est, None), orden(app, est), orden(app, est)
+    assert poner(app, l, o) == 1 and uno(app, ESTADO, o) == "hecha"
+    for nueva in (otra, None):
+        with pytest.raises(psycopg.errors.CheckViolation, match="ya tiene su orden"), app.transaction():
+            poner(app, l, nueva)
+    segunda = labor(app, est, None)
+    with pytest.raises(psycopg.errors.UniqueViolation), app.transaction():
+        poner(app, segunda, o)
+
+
+def test_la_orden_que_se_le_pone_es_de_su_lote_y_equipo_y_esta_vigente(app, admin, est):
+    otro_lote = uno(admin, "insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) "
+                           "values (%s, %s, 'Lote 2', 100) returning id", est["est"], est["campo"])
+    ctx(app, est["dueno"], est["est"])
+    l, anulada = labor(app, est, None), orden(app, est)
+    anular(app, "orden_trabajo", anulada, est["dueno"])
+    for o, motivo in ((orden(app, est, lote=otro_lote), "otro lote"), (anulada, "anulada"),
+                      (orden(app, est, equipo="dron", tanque=40, caldo=10), "otro equipo")):
+        with pytest.raises(psycopg.errors.CheckViolation, match=motivo), app.transaction():
+            poner(app, l, o)
+
+
+def test_el_encargado_le_pone_la_orden_solo_a_las_suyas(app, est):
+    ctx(app, est["dueno"], est["est"])
+    del_dueno, o = labor(app, est, None), orden(app, est)
+    ctx(app, est["encargado"], est["est"])
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="sus propias cargas"), app.transaction():
+        poner(app, del_dueno, o)
+    assert poner(app, labor(app, est, None), o) == 1
+
+
+def test_no_se_le_pone_una_orden_a_la_labor_de_otro_establecimiento(app, admin, est):
+    b = crear_establecimiento(admin, "Otro con órdenes")
+    ctx(app, b["dueno"], b["est"])
+    ajena, suya = labor(app, b, None), orden(app, b)
+    ctx(app, est["dueno"], est["est"])
+    assert poner(app, ajena, orden(app, est)) == 0
+    with pytest.raises(psycopg.Error), app.transaction():
+        poner(app, labor(app, est, None), suya)

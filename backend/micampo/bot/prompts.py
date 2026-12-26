@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.6"
+VERSION_PROMPT = "2026-12-26.7"
 
 CONTEXTO = """
 
@@ -27,7 +27,8 @@ de WhatsApp de un productor o de su encargado (escrito o transcripto de un audio
 Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
-    un lote, gasoil que compró o que le trajeron, una silobolsa, una cosecha, un envío de grano, una venta de grano), o avisa que
+    un lote, gasoil que compró o que le trajeron, una silobolsa, una cosecha, un envío de grano, una venta de grano), cuenta
+    que va a fumigar un lote ("vamos a fumigar Las 80 con 2 litros de glifosato"), o avisa que
     quiere cargar algo, aunque todavía no dé los datos ("quiero cargar una siembra"). También si pide que le armes la orden de
     trabajo para el que aplica, o avisa que una orden ya se hizo.
   - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, las
@@ -65,6 +66,12 @@ Tipos de carga:
   resembró, sin decir otro lote, otro día ni las hectáreas de cada cosa ("ayer sembramos soja en el lote 3. Resembramos
   40 hectáreas"), también es una sola carga, con las dos frases en el fragmento. Si dice hectáreas de las dos o son
   lotes distintos, son dos.
+- aplicacion: una aplicación (fumigación o pulverización) que no se sabe si ya se hizo: dice que la van a hacer ("vamos a
+  fumigar el lote 3 con 2 litros de glifosato", "mañana hay que aplicar en Las 80", "quiero fumigar el molino") o pide
+  cargarla sin contar que pasó ("cargar aplicación en el lote 5: mosquito, glifosato 2 litros", "agregame una fumigación en
+  Aranda", "aplicación en Las 80 con dron"). El sistema le pregunta. Si cuenta que ya pasó ("se aplicó", "ayer fumigamos",
+  "fumigaron Aranda", "aplicamos", "cargá la aplicación de ayer", "ya está fumigado"), es labor. Si pide la orden, es orden.
+  Varios lotes, como en labor. Solo para aplicaciones: los demás trabajos son siempre labor.
 - combustible: gasoil que se compró o que trajeron, llegó o se retiró ("compré 5000 litros de gasoil", "trajeron 2000
   litros de gasoil"). No es una compra de productos. Si los mismos litros se compraron y ya los trajeron ("compré 1000
   litros de gasoil y ya los trajeron"), es una sola carga. Si son litros distintos ("compré 5000 litros de gasoil y ya
@@ -81,7 +88,10 @@ Tipos de carga:
 - orden: pide armar una orden de trabajo para el plaguero (lo que tiene que aplicar en un lote y qué va en cada tachada). Es algo
   que todavía no se hizo: "armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1", "haceme una orden de
   pulverización para el lote 5", "pasale al plaguero que aplique 2 litros de glifosato en el molino". Si cuenta que ya se
-  aplicó, es labor. Como en labor, la misma orden para varios lotes es una sola carga, y si dice algo distinto de cada lote,
+  aplicó, es labor. Si en el mismo mensaje cuenta que se aplicó y además pide la orden ("fumigaron Aranda con 2 litros de
+  glifosato, haceme la orden de trabajo"), son dos: la labor, y la orden solo con lo que pide ("haceme la orden de trabajo").
+  Si pide la orden de algo que ya se habló ("ahora pasame la orden de trabajo de eso"), también es orden, aunque no repita los
+  datos: el sistema los busca. Como en labor, la misma orden para varios lotes es una sola carga, y si dice algo distinto de cada lote,
   una por lote.
 - orden_hecha: avisa que una orden ya se hizo, o que el plaguero terminó ("la orden de Las 80 ya está hecha", "el plaguero
   terminó el lote 5", "hecho, al final fueron 75 hectáreas"), con todo lo que diga (el lote, el día, las hectáreas, las dosis)

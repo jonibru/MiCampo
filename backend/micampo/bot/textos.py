@@ -101,6 +101,18 @@ ORDEN_REEMPLAZA = "Reemplaza a la {orden}, que quedó anulada."
 ORDEN_TANQUE = "Para las próximas órdenes con {equipo} uso el mismo tanque y caldo."
 ORDEN_CANCELADA = "Listo, no armé la orden."
 ORDEN_DESPUES = "La orden la armo apenas terminemos con esto."
+# La orden de una aplicación dicha o ya cargada (pedido del 26/12/2026).
+ORDEN_O_HECHA = "¿Armo la orden de trabajo o ya se aplicó?"
+LA_CARGO_Y_ORDEN = "¿La cargo como ya aplicada? La orden de trabajo te la armo después. Si algo está mal, decime qué cambia."
+GRUPO_Y_ORDENES = "Las órdenes de trabajo te las armo después."
+ORDEN_LISTA_HECHA = "Ese mensaje es para el plaguero. La aplicación ya está cargada, así que la {orden} figura como hecha."
+ORDENES_LISTAS_HECHAS = ("Esos mensajes son para el plaguero. Las aplicaciones ya están cargadas, así que las órdenes figuran "
+                         "como hechas.")
+ORDEN_QUE_YA_TENIA = "Es la {orden}, que ya tenía esa aplicación."
+ORDEN_OTRO_EQUIPO = "La orden de trabajo es para mosquito o dron, y esa aplicación fue con otro equipo."
+PEDIR_ORDEN = "Armame la orden de la aplicación en {lote}"      # lo que dice el botón, si se toca más tarde
+PEDIR_ORDENES = "Armame las órdenes de esas aplicaciones"
+SOLO_LA_ORDEN = "Solo la orden"
 ORDEN_QUE_CAMBIA = "¿Qué cambia en la orden? Decímelo completo, por ejemplo: «en la orden el glifosato era 3»."
 ORDEN_HECHA = " La {orden} quedó hecha."
 SIN_ORDENES = "No tenés ninguna orden pendiente."
