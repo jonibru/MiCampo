@@ -17,7 +17,9 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - Lo que no entiende lo **cita** ("No entendí «uh, no sé»."): así se ve qué escuchó, por ejemplo si el audio se transcribió mal.
 - Si no entiende dos respuestas seguidas, no repite la pregunta: manda lo que tiene, lo que le falta y el botón Cancelar (o cargarla desde el panel).
 - La **fecha** sale de lo que se dice ("ayer", "el martes", "el 3"). Si no se dice, vale el día del mensaje.
-- Una pregunta sin responder **vence a los 30 minutos** y la carga no se guarda (el bot avisa).
+- Una carga sin responder recibe **un recordatorio a los 30 minutos** y **vence a las 3 horas** sin guardarse. Si era para anular o corregir algo ya cargado, el recordatorio es a los 10 minutos y vence a los 30. Se cuenta desde la pregunta del bot.
+  - El recordatorio muestra lo que quedó pendiente, dice hasta qué hora lo espera y trae los botones de la pregunta. Sale uno solo; si la persona contesta y queda otra pregunta sin responder, esa tiene el suyo.
+  - Que venció se avisa cuando la persona vuelve a escribir.
 - "**¿Qué puedo cargar?**" o "**ayuda**": responde con la lista de lo que hace y ejemplos.
 - Para anular lo último que se cargó: **"deshacer"** o **"anulá la última"**. Muestra la carga y pide "Sí".
 - También se puede **corregir o anular una carga propia de los últimos 7 días** ("me equivoqué, fue con dron", "cargaste dos veces, borrá la otra"). Si no queda claro cuál es, muestra la lista.
@@ -167,7 +169,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
 - Cambiar el precio de referencia por el bot: se hace desde el panel.
 - Charla o preguntas generales (el pronóstico, consejos): no conversa (RB-27).
 - Corregir cargas de otra persona, hechas en el panel o de hace más de 7 días: desde el panel.
-- Mensajes que llegan más de 30 minutos después de mandados (por ejemplo, sin señal): los descarta sin responder.
+- Mensajes que llegan más de 30 minutos después de mandados (por ejemplo, sin señal): los descarta sin responder. Los que quedaron en espera de que se confirme otra carga no se descartan.
 - Límite: 150 mensajes por persona por día.
 - Audios de más de 3 minutos (o de más de 25 MB): los guarda pero no los transcribe, y pide que se manden en partes o por escrito.
 
