@@ -163,7 +163,7 @@ def test_el_clasificador_reconoce_la_ayuda():
 def test_las_consultas_nuevas_no_suman_uniones():
     esquema = prompts.ESQUEMA_CONSULTA
     assert {"lotes", "productos", "quien_cargo"} <= set(esquema["properties"]["consulta"]["enum"])
-    assert contar(esquema) == (11, 8)
+    assert contar(esquema) == (11, 9)
     for campo in ("comparar", "anio_comparar", "estado_ciclo", "tipo_carga", "punto", "rinde", "rinde_unidad"):
         assert campo not in esquema["required"] and "anyOf" not in esquema["properties"][campo]
 
