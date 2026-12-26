@@ -1,3 +1,4 @@
+import type { Credencial } from "../auth/autenticacion";
 import type { CodigoError, CuerpoError } from "./tipos";
 
 /** Un error de la API con su mensaje listo para mostrar (docs/api-panel.md, "Errores"). */
@@ -18,17 +19,18 @@ export class ErrorApi extends Error {
 export interface OpcionesCliente {
   /** URL del backend; vacío = mismo origen que el panel. */
   baseUrl?: string;
-  obtenerToken: () => Promise<string | null>;
+  obtenerToken: () => Promise<Credencial | null>;
   /**
    * Ante un 401, un token nuevo para repetir el pedido una vez (null: la sesión no se puede renovar; si falla, no
    * hay señal). El backend verifica el token antes de mirar nada más, así que un 401 nunca dejó nada cargado.
    */
-  renovar: () => Promise<string | null>;
+  renovar: () => Promise<Credencial | null>;
   /**
-   * true si en el aparato ya no está quien originó los pedidos de este cliente (salió o entró otra cuenta). Desde
-   * ahí no se envían, no se repiten ni cierran ninguna sesión: lo de una persona no se hace a nombre de otra.
+   * Se llama al originar cada pedido. La función que devuelve dice si en el aparato sigue esa misma sesión y, con una
+   * credencial, si es de ella. Si no (salió, entró otra cuenta o volvió a entrar la misma), el pedido no se envía, no
+   * se repite ni cierra ninguna sesión.
    */
-  cambioDePersona: () => boolean;
+  originar: () => (credencial?: Credencial | null) => boolean;
   /** Se llama ante un 401 que no se arregla renovando: la sesión venció o no es válida. */
   alPerderSesion: () => void;
   /** Se llama ante un 403 sin_acceso: la membresía se dio de baja (el acceso se corta en el momento). */
@@ -71,7 +73,7 @@ const MENSAJE_SESION = "Tu sesión venció. Volvé a entrar.";
  */
 const MENSAJE_INCIERTO = "No sabemos si se guardó: se cortó la conexión. Fijate en la lista antes de volver a cargarla.";
 
-export function crearCliente({ baseUrl, obtenerToken, renovar, cambioDePersona, alPerderSesion, alPerderAcceso }: OpcionesCliente): Cliente {
+export function crearCliente({ baseUrl, obtenerToken, renovar, originar, alPerderSesion, alPerderAcceso }: OpcionesCliente): Cliente {
   /** La respuesta, si salió bien; si no, el error listo para mostrar. */
   async function responder(metodo: Metodo, ruta: string, cuerpo?: unknown, consulta?: Record<string, string | undefined>, opciones?: OpcionesPedido): Promise<Response> {
     const url = new URL(ruta, baseUrl || window.location.origin);
@@ -89,28 +91,30 @@ export function crearCliente({ baseUrl, obtenerToken, renovar, cambioDePersona, 
       }
     };
 
-    // Se pregunta después de tener el token: si es de otra persona, ya se ve acá.
-    const exigirMismaPersona = () => {
-      if (cambioDePersona()) throw new ErrorApi(401, "sin_sesion", MENSAJE_SESION);
+    // Antes de cualquier espera: el pedido es de la sesión que hay al originarlo.
+    const sigue = originar();
+    const exigirMismaSesion = (credencial?: Credencial | null) => {
+      if (!sigue(credencial)) throw new ErrorApi(401, "sin_sesion", MENSAJE_SESION);
     };
 
-    const token = await obtenerToken();
-    exigirMismaPersona();
+    const credencial = await obtenerToken();
+    exigirMismaSesion(credencial);
+    const token = credencial?.token ?? null;
     let respuesta = await enviar(token);
     // Un 401 con sesión guardada suele ser un token que venció en el camino (el celular estuvo dormido, el backend
     // tardó en despertarse): se renueva una vez y se repite. Solo si Supabase ya no la renueva se vuelve a Entrar.
     if (respuesta.status === 401) {
-      exigirMismaPersona();
-      let nuevo: string | null;
+      exigirMismaSesion();
+      let nueva: Credencial | null;
       try {
-        nuevo = await renovar();
+        nueva = await renovar();
       } catch {
         // Sin señal no se sabe si la sesión sigue: no se la cierra. Un 401 no dejó nada cargado.
         throw new ErrorApi(0, "sin_conexion", MENSAJE_SIN_CONEXION);
       }
-      exigirMismaPersona(); // pudo entrar otra cuenta mientras se renovaba
+      exigirMismaSesion(nueva); // pudo cambiar mientras se renovaba
       // El mismo token de nuevo daría el mismo 401: se repite solo con uno distinto.
-      if (nuevo && nuevo !== token) respuesta = await enviar(nuevo);
+      if (nueva && nueva.token !== token) respuesta = await enviar(nueva.token);
     }
 
     if (respuesta.ok) return respuesta;
@@ -122,7 +126,7 @@ export function crearCliente({ baseUrl, obtenerToken, renovar, cambioDePersona, 
       /* sin cuerpo: se arma un error genérico abajo */
     }
     if (respuesta.status === 401) {
-      if (!cambioDePersona()) alPerderSesion();
+      if (sigue()) alPerderSesion();
       throw new ErrorApi(401, "sin_sesion", error.mensaje ?? MENSAJE_SESION);
     }
     // /api/yo no avisa: es justamente el pedido que muestra el acceso cortado (avisar ahí sería un ciclo sin fin).

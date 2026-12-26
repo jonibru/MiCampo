@@ -10,6 +10,7 @@ import { servidor } from "./preparar";
 const SIN_SESION = { error: "sin_sesion", mensaje: "Tu sesión venció. Volvé a entrar." };
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Panel = ReturnType<typeof abrir>;
+const credencial = (usuario: string, token = usuario, ingreso = "1") => ({ usuario, token, ingreso });
 
 /**
  * El primer guardado de lluvia queda en camino hasta `soltar()`, que lo contesta con 401. Los que sigan van al backend
@@ -38,9 +39,9 @@ const entraElDueno = ({ auth }: Panel) => act(() => auth.entrar("dueno@prueba.co
 
 /** Otra pestaña entró con la del dueño y el aviso todavía no llegó a esta. */
 function entraElDuenoSinAviso({ auth }: Panel) {
-  vi.spyOn(auth, "token").mockResolvedValue("sim-dueno");
-  vi.spyOn(auth, "renovar").mockResolvedValue("sim-dueno");
-  vi.spyOn(auth, "usuarioAhora").mockReturnValue("sim-dueno");
+  vi.spyOn(auth, "token").mockResolvedValue(credencial("sim-dueno", "sim-dueno", "2"));
+  vi.spyOn(auth, "renovar").mockResolvedValue(credencial("sim-dueno", "sim-dueno", "2"));
+  vi.spyOn(auth, "sesionAhora").mockReturnValue({ usuario: "sim-dueno", ingreso: "2" });
   vi.spyOn(auth, "usuario").mockResolvedValue("sim-dueno");
 }
 
@@ -83,14 +84,14 @@ describe("401 que llega tarde, con otra persona ya adentro", () => {
     const lento = guardadoLento();
     const panel = abrir("encargado");
     const salir = vi.spyOn(panel.auth, "salir");
-    let renovado!: (token: string) => void;
-    const renovar = vi.spyOn(panel.auth, "renovar").mockReturnValue(new Promise<string>((r) => (renovado = r)));
+    let renovado!: (c: ReturnType<typeof credencial>) => void;
+    const renovar = vi.spyOn(panel.auth, "renovar").mockReturnValue(new Promise((r) => (renovado = r)));
     await cargarLluvia(panel);
     await waitFor(() => expect(lento.tokens).toHaveLength(1));
     lento.soltar();
     await waitFor(() => expect(renovar).toHaveBeenCalled());
     await entraElDueno(panel);
-    renovado("sim-dueno");
+    renovado(credencial("sim-dueno", "sim-dueno", "2"));
     await sigueAdentroElDueno(panel, salir);
     expect(lento.tokens).toEqual(["Bearer sim-encargado"]);
   });
@@ -106,7 +107,7 @@ describe("401 que llega tarde, con otra persona ya adentro", () => {
     }));
     const panel = abrir("encargado");
     const salir = vi.spyOn(panel.auth, "salir");
-    vi.spyOn(panel.auth, "renovar").mockResolvedValue("sim-encargado-renovado");
+    vi.spyOn(panel.auth, "renovar").mockResolvedValue(credencial("sim-encargado", "sim-encargado-renovado"));
     await cargarLluvia(panel);
     await waitFor(() => expect(tokens).toHaveLength(2));
     await entraElDueno(panel);
@@ -146,8 +147,8 @@ describe("401 con la misma persona adentro", () => {
     const panel = abrir("encargado");
     const salir = vi.spyOn(panel.auth, "salir");
     // El backend simulado reconoce a la persona por el token: el "renovado" es el mismo suyo, distinto del vencido.
-    vi.spyOn(panel.auth, "token").mockResolvedValue("sim-vencido");
-    vi.spyOn(panel.auth, "renovar").mockResolvedValue("sim-encargado");
+    vi.spyOn(panel.auth, "token").mockResolvedValue(credencial("sim-encargado", "sim-vencido"));
+    vi.spyOn(panel.auth, "renovar").mockResolvedValue(credencial("sim-encargado"));
     servidor.use(http.all("*/api/*", ({ request }) => {
       if (request.headers.get("Authorization") === "Bearer sim-vencido" && !request.url.endsWith("/api/lluvias")) {
         return HttpResponse.json(SIN_SESION, { status: 401 });

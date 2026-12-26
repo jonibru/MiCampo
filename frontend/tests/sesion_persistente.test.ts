@@ -36,8 +36,8 @@ describe("renovar", () => {
   const a = () => autenticacionSupabase("https://x.supabase.co", "clave");
 
   it("devuelve el token nuevo", async () => {
-    auth.refreshSession.mockResolvedValue({ data: { session: { access_token: "nuevo" } }, error: null });
-    expect(await a().renovar()).toBe("nuevo");
+    auth.refreshSession.mockResolvedValue({ data: { session: { access_token: "nuevo", user: { id: "u-1" } } }, error: null });
+    expect(await a().renovar()).toEqual({ token: "nuevo", usuario: "u-1", ingreso: "" });
   });
 
   it("con la sesión vencida o revocada en Supabase, null", async () => {
@@ -68,9 +68,12 @@ describe("pantalla de carga con el backend dormido", () => {
 describe("401 del backend", () => {
   const SIN_SESION = { error: "sin_sesion", mensaje: "Tu sesión venció. Volvé a entrar." };
 
+  const credencial = (token: string) => ({ token, usuario: "u-1", ingreso: "1" });
+
   function cliente(renovar: () => Promise<string | null>) {
     const alPerderSesion = vi.fn();
-    const c = crearCliente({ baseUrl: "http://api.test", obtenerToken: async () => "viejo", renovar, cambioDePersona: () => false, alPerderSesion, alPerderAcceso: vi.fn() });
+    const c = crearCliente({ baseUrl: "http://api.test", obtenerToken: async () => credencial("viejo"),
+      renovar: () => renovar().then((t) => (t === null ? null : credencial(t))), originar: () => () => true, alPerderSesion, alPerderAcceso: vi.fn() });
     return { c, alPerderSesion };
   }
 
@@ -133,16 +136,21 @@ describe("401 del backend", () => {
 describe("quién tiene la sesión en este momento", () => {
   const CLAVE = "sb-x-auth-token";
   const a = () => autenticacionSupabase("https://x.supabase.co", "clave");
+  const jwt = (session_id: string) => `x.${btoa(JSON.stringify({ session_id }))}.firma`;
+  const guardar = (id: string, token: string) =>
+    localStorage.setItem(CLAVE, JSON.stringify({ access_token: token, refresh_token: "r", user: { id } }));
 
   it("se lee de lo guardado, sin preguntarle a Supabase (puede quedar esperando la red)", () => {
     auth.getSession.mockClear();
-    localStorage.setItem(CLAVE, JSON.stringify({ refresh_token: "r", user: { id: "u-1" } }));
-    expect(a().usuarioAhora()).toBe("u-1");
-    // Como lo deja otra pestaña al entrar con otra cuenta: se ve al instante.
-    localStorage.setItem(CLAVE, JSON.stringify({ refresh_token: "r2", user: { id: "u-2" } }));
-    expect(a().usuarioAhora()).toBe("u-2");
+    guardar("u-1", jwt("primero"));
+    expect(a().sesionAhora()).toEqual({ usuario: "u-1", ingreso: "primero" });
+    // Como lo deja otra pestaña al entrar de nuevo o con otra cuenta: se ve al instante.
+    guardar("u-1", jwt("segundo"));
+    expect(a().sesionAhora()).toEqual({ usuario: "u-1", ingreso: "segundo" });
+    guardar("u-2", "no-es-un-jwt");
+    expect(a().sesionAhora()).toEqual({ usuario: "u-2", ingreso: "" });
     localStorage.removeItem(CLAVE);
-    expect(a().usuarioAhora()).toBeNull();
+    expect(a().sesionAhora()).toBeNull();
     expect(auth.getSession).not.toHaveBeenCalled();
   });
 });
