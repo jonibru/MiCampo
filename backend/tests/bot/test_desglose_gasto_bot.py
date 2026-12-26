@@ -105,8 +105,8 @@ def test_aislamiento_el_campo_a_medias_de_otro_establecimiento(worker, canal, en
     ({"lote": "lote 1", "comparar": "anterior"},
      ["- Soja 2026/27: US$ 2.300 (US$ 21,9/ha en 105 ha). Insumos US$ 800 (US$ 7,62/ha) y servicios US$ 1.500 "
       "(US$ 14,29/ha)."]),
-    ({"comparar": "anterior"}, ["- Campaña 2026/27: US$ 3.900 (US$ 21,08/ha en 185 ha). Insumos US$ 800 y servicios "
-                                "US$ 2.600."]),
+    ({"comparar": "anterior"}, ["- Campaña 2026/27: US$ 3.900 (los cultivos, US$ 18,38/ha en 185 ha). Insumos US$ 800 y "
+                                "servicios US$ 2.600."]),
     ({"campo": "La Loma"}, ["- Lote 3, Maíz 2026/27: US$ 600 (US$ 20/ha). Insumos US$ 0 (US$ 0/ha) y servicios "
                             "US$ 600 (US$ 20/ha).", consulta_gasto.PEDIR_DETALLE]),
 ])

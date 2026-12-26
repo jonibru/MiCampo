@@ -20,6 +20,22 @@ describe("ver valores", () => {
     expect(screen.getAllByText(/desde el mar 24\/11/).length).toBeGreaterThan(0);
   });
 
+  it("lo que falta va primero, y arriba lo que deja labores sin costo", async () => {
+    abrir("dueno", "/valores");
+    const faltan = await screen.findByRole("group", { name: /^Sin cargar/ });
+    await within(faltan).findByText("1 labor de esta campaña sin costo por esto");
+    expect(within(faltan).getAllByRole("textbox")[0]).toBe(screen.getByLabelText("Disco desencontrado"));
+    const cargados = screen.getByRole("group", { name: "Ya cargados" });
+    expect(within(cargados).getByLabelText("Siembra")).toBeInTheDocument();
+    expect(faltan.compareDocumentPosition(cargados) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("el encargado sin costos no se entera de cuántas labores esperan cada valor (RB-18)", async () => {
+    abrir("encargado", "/valores");
+    await screen.findByRole("group", { name: /^Sin cargar/ });
+    expect(document.body).not.toHaveTextContent("sin costo por esto");
+  });
+
   it("el encargado los ve sin costos habilitados, pero solo para leer (HU-08)", async () => {
     abrir("encargado", "/valores");
     expect(await screen.findByText("Siembra")).toBeInTheDocument();

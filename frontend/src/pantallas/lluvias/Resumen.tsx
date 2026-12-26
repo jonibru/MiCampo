@@ -1,12 +1,12 @@
 import { useState, type CSSProperties } from "react";
 import { useCampos } from "../../api/campos";
 import { useLaboresDelAnio } from "../../api/labores";
-import { mmDesde, mmPorDia, useLluviasDelAnio, usePuntosLluvia } from "../../api/lluvias";
+import { hayCargasDesde, mmDesde, mmPorDia, useLluviasDelAnio, usePuntosLluvia } from "../../api/lluvias";
 import type { ListaLluvias, PuntoLluvia } from "../../api/tipos";
 import { BarraDato } from "../../ui/BarraDato";
 import { falloSinDatos } from "../../api/consultas";
 import { Dato } from "../../ui/Dato";
-import { lotesDe, tieneCultivo } from "../../ui/lotes";
+import { lotesDe, siembrasDe, tieneCultivo } from "../../ui/lotes";
 import { fechaCorta, fechaRelativa, mesDe, nombreMes, sumarDias, sumarMeses } from "../../util/fechas";
 import { formatearMm, sumarTextos } from "../../util/numeros";
 
@@ -15,6 +15,8 @@ import { formatearMm, sumarTextos } from "../../util/numeros";
 
 const DIAS = 30;
 const MESES = 4;
+/** En "Contar desde", la opción de poner el día a mano. */
+const OTRA = "otra";
 const mm = (t: string) => `${formatearMm(t)} mm`;
 const mesLargo = (mes: string) => nombreMes(mes).split(" ")[0];
 const delMes = (lista: ListaLluvias | undefined, mes: string) => sumarTextos(mmPorDia(lista).filter((d) => mesDe(d.fecha) === mes).map((d) => d.mm));
@@ -58,34 +60,61 @@ export function LluviaPorMes({ hoyAr }: { hoyAr: string }) {
   );
 }
 
-/** Cuánto llovió desde cada siembra. Con una resiembra, se elige desde cuál contar. */
+/** Cuánto llovió desde la primera siembra de cada lote. Se puede contar desde otra siembra o desde el día que se quiera. */
 export function DesdeLaSiembra({ hoyAr }: { hoyAr: string }) {
   const lluvias = useLluviasDelAnio(hoyAr);
   const labores = useLaboresDelAnio(hoyAr);
   const campos = useCampos();
-  const [elegida, setElegida] = useState<string | null>(null);
-  const abiertos = new Set(lotesDe(campos.data?.campos ?? []).filter(tieneCultivo).map((l) => l.ciclo.id));
-  const siembras = (labores.data?.labores ?? []).filter((l) => l.tipo.codigo === "siembra" && abiertos.has(l.ciclo.id))
-    .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en));
+  const [lote, setLote] = useState<string | null>(null);
+  const [desdeQue, setDesdeQue] = useState<string | null>(null);
+  const [otraFecha, setOtraFecha] = useState("");
+  const sembrados = lotesDe(campos.data?.campos ?? []).filter(tieneCultivo).flatMap((l) => {
+    const siembras = siembrasDe((labores.data?.labores ?? []).filter((x) => x.ciclo.id === l.ciclo.id));
+    return siembras.length > 0 ? [{ id: l.id, nombre: `${l.nombre} (${siembras[0].lote.campo})`, siembras }] : [];
+  }).sort((a, b) => b.siembras[0].fecha.localeCompare(a.siembras[0].fecha) || a.nombre.localeCompare(b.nombre));
   // Hasta que haya una siembra no hay desde cuándo contar: no ocupa lugar.
-  if (siembras.length === 0 || !lluvias.data) return null;
-  const siembra = siembras.find((s) => s.id === elegida) ?? siembras[0];
-  const dias = mmPorDia(lluvias.data).filter((d) => d.fecha >= siembra.fecha && Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  if (sembrados.length === 0 || !lluvias.data) return null;
+  const actual = sembrados.find((l) => l.id === lote) ?? sembrados[0];
+  const siembra = actual.siembras.find((s) => s.id === desdeQue) ?? actual.siembras[0];
+  const aMano = desdeQue === OTRA;
+  const desde = aMano ? otraFecha : siembra.fecha;
+  const dias = mmPorDia(lluvias.data).filter((d) => d.fecha >= desde && Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const total = mmDesde(lluvias.data, desde);
   return (
     <section className="hoja" aria-label="Desde la siembra">
       <h2 className="hoja__titulo">Desde la siembra</h2>
       <div className="campo">
-        <label htmlFor="lluvia-siembra">Lote y siembra</label>
-        <select id="lluvia-siembra" value={siembra.id} onChange={(e) => setElegida(e.target.value)}>
-          {siembras.map((s) => <option key={s.id} value={s.id}>{s.lote.nombre} ({s.lote.campo}) · {fechaCorta(s.fecha, hoyAr)}{s.resiembra ? " · resiembra" : ""}</option>)}
+        <label htmlFor="lluvia-lote">Lote</label>
+        <select id="lluvia-lote" value={actual.id} onChange={(e) => { setLote(e.target.value); if (!aMano) setDesdeQue(null); }}>
+          {sembrados.map((l) => <option key={l.id} value={l.id}>{l.nombre}</option>)}
         </select>
       </div>
-      <div className="nota" role="status">
-        <strong>{mm(sumarTextos(dias.map((d) => d.mm)))} desde el {fechaCorta(siembra.fecha, hoyAr)}</strong>
-        <p>{dias.length === 0 ? "No hay lluvias cargadas desde ese día."
-          : `${dias.slice(0, 4).map((d) => `${fechaCorta(d.fecha, hoyAr)}, ${mm(d.mm)}`).join(" · ")}${dias.length > 4 ? ` y ${dias.length - 4} más` : ""}`}</p>
+      <div className="campo">
+        <label htmlFor="lluvia-desde-que">Contar desde</label>
+        <select id="lluvia-desde-que" value={aMano ? OTRA : siembra.id} onChange={(e) => { setDesdeQue(e.target.value); if (e.target.value === OTRA) setOtraFecha(desde); }}>
+          {actual.siembras.map((s, i) => (
+            <option key={s.id} value={s.id}>{s.resiembra ? "Resiembra" : i === 0 && actual.siembras.length > 1 ? "Primera siembra" : "Siembra"} del {fechaCorta(s.fecha, hoyAr)}</option>
+          ))}
+          <option value={OTRA}>Otra fecha</option>
+        </select>
       </div>
-      <p className="suave" style={{ marginBottom: 0 }}>Cuenta también el día de la siembra. Un día sin cargar no quiere decir que no llovió.</p>
+      {aMano && (
+        <div className="campo">
+          <label htmlFor="lluvia-otra-fecha">Desde qué día</label>
+          <input id="lluvia-otra-fecha" type="date" value={otraFecha} min={sumarDias(hoyAr, -364)} max={hoyAr} onChange={(e) => setOtraFecha(e.target.value)} />
+        </div>
+      )}
+      <div className="nota" role="status">
+        {!desde ? <strong>Elegí desde qué día contar.</strong> : !hayCargasDesde(lluvias.data, desde) ? (
+          <strong>Sin lluvias cargadas desde el {fechaCorta(desde, hoyAr)}</strong>
+        ) : (
+          <>
+            <strong>{mm(total)} desde el {fechaCorta(desde, hoyAr)}</strong>
+            {dias.length > 0 && <p>{dias.slice(0, 4).map((d) => `${fechaCorta(d.fecha, hoyAr)}, ${mm(d.mm)}`).join(" · ")}{dias.length > 4 && ` y ${dias.length - 4} más`}</p>}
+          </>
+        )}
+      </div>
+      <p className="suave" style={{ marginBottom: 0 }}>Cuenta también ese día. Un día sin cargar no quiere decir que no llovió.</p>
     </section>
   );
 }

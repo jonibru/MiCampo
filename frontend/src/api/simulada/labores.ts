@@ -91,7 +91,7 @@ export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
         ...(ve ? { precio_unitario_usd: i.precio_unitario, costo_usd: i.costo } : {}),
       };
     }),
-    ...(ve ? { costos: { costo_servicio_usd: l.costos.costo_servicio_usd, costo_insumos_usd: l.costos.costo_insumos_usd, costo_total_usd: l.costos.costo_total_usd, costo_total_ha_usd: l.costos.costo_total_ha_usd, costo_incompleto: l.costos.costo_incompleto }, costo_real: l.costo_real } : {}),
+    ...(ve ? { costos: { precio_servicio_ha_usd: l.costos.precio_servicio_ha_usd, costo_servicio_usd: l.costos.costo_servicio_usd, costo_insumos_usd: l.costos.costo_insumos_usd, costo_total_usd: l.costos.costo_total_usd, costo_total_ha_usd: l.costos.costo_total_ha_usd, costo_incompleto: l.costos.costo_incompleto }, costo_real: l.costo_real } : {}),
     origen: l.origen,
     creado_por: { id: l.creado_por, nombre: estado.usuarios[l.creado_por]?.nombre ?? null },
     creado_en: l.creado_en,
@@ -445,7 +445,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
         return invalido(`El ciclo de ${ciclo.nombre} tiene labores hasta el ${dmy(ultima)}: no se puede cerrar antes.`, "fecha", "labores_posteriores");
       }
       if (fecha > estado.hoy) return invalido("La fecha de cierre no puede ser futura.", "fecha");
-      lote.cerrados.push({ id: ciclo.id, nombre: ciclo.nombre, fecha_inicio: ciclo.fecha_inicio, fecha_cierre: fecha, ha_limpias: ciclo.ha_limpias });
+      lote.cerrados.push({ id: ciclo.id, nombre: ciclo.nombre, fecha_inicio: ciclo.fecha_inicio, fecha_cierre: fecha, ha_limpias: ciclo.ha_limpias, grano: ciclo.cultivo ? estado.granos[ciclo.cultivo.id] : undefined });
       lote.ciclo = null;
       return HttpResponse.json(aLote(lote) satisfies Lote);
     }),

@@ -349,14 +349,14 @@ describe("gasto de campaña, establecimiento y período", () => {
     expect(JSON.stringify(r.cuerpo)).toContain(mensaje);
   });
 
-  it("establecimiento: los desmontes suman y el gasoil no (21/12/2026); el costo por ha es sobre las ha con cultivo", async () => {
+  it("establecimiento: los desmontes suman y el gasoil no (21/12/2026); el costo por ha es solo de los cultivos", async () => {
     const e = estadoSimulada();
     e.combustible.push({ id: "co-1", tipo: "compra_entregada", proveedor: null, fecha: e.hoy, litros: "1000.00", moneda: "USD", precio_litro: "1.0000", importe_total: "1000.0000", tipo_cambio: null, total_usd: "1000.00", precio_litro_usd: "1.0000", origen: "panel", creado_por: "u-dueno", creado_en: `${e.hoy}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
     e.desmontes.push({ id: "de-1", lote_id: "lo-3", fecha: e.hoy, ha: "5.00", costo: { importe: "100.0000", por: "ha", moneda: "USD", tipo_cambio: null }, costo_usd: "500.00", origen: "panel", creado_por: "u-dueno", creado_en: `${e.hoy}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
     const r = await pedir("GET", "/api/establecimiento/gasto");
     expect(r.cuerpo).toMatchObject({
       campana: 2026, nombre: "2026/27", desde: "2026-05-01", hasta: "2027-04-30", produccion_usd: "2700.00",
-      desmontes_usd: "500.00", desmontes_ha: "5.00", total_usd: "3200.00", ha: "120.00", total_ha_usd: "26.67", incompletas: 1,
+      desmontes_usd: "500.00", desmontes_ha: "5.00", total_usd: "3200.00", ha: "120.00", total_ha_usd: "22.50", incompletas: 1,
     });
     expect(r.cuerpo.campanas).toHaveLength(1);
     expect(r.cuerpo.campanas[0].ciclos).toBeUndefined();

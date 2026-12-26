@@ -10,7 +10,7 @@ import { Icono } from "../ui/iconos";
 import { surcoDeCultivo, type Surco } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
 import { campanaDeFecha, hoy, nombreCampana } from "../util/fechas";
-import { formatearSinCeros } from "../util/numeros";
+import { formatearImporte, formatearSinCeros, sumarTextos } from "../util/numeros";
 
 // Gasto del establecimiento (RN-15, RN-18, RF-39, HU-07, HU-08): todo lo gastado en un año agrícola (1/5 al 30/4).
 // El gasoil no suma: el precio de cada labor ya lo incluye (decisión del 21/12/2026). Solo para quien ve costos (RB-18).
@@ -52,21 +52,33 @@ export function Gastos() {
 function Resumen({ g }: { g: GastoEstablecimiento }) {
   const origen = useOrigen();
   const vacio = Number(g.total_usd) === 0 && g.campanas.length === 0 && g.en_preparacion.length === 0;
+  // El costo por ha es solo de los cultivos (24/12/2026): lo que no tiene sus ha en la cuenta va aparte y suma en el total.
+  const cultivos = sumarTextos(g.campanas.map((c) => c.total_usd));
+  const incompletas = g.campanas.reduce((n, c) => n + c.incompletas, 0);
+  const aparte = g.en_preparacion.length > 0 || Number(g.desmontes_usd) > 0;
   return (
     <section className="hoja" aria-label={`Gasto ${g.nombre}`}>
       {vacio ? (
         <p className="vacio" style={{ paddingBottom: 0 }}>No hay gastos cargados en la campaña {g.nombre}.</p>
       ) : (
         <>
-          <CostoGrande porHa={g.total_ha_usd} total={g.total_usd} incompletas={g.incompletas} />
-          {Number(g.ha) > 0 && !sinCostoTodavia(g.total_usd, g.incompletas) && <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(g.ha)} ha con cultivo.</p>}
+          {g.campanas.length > 0 && (
+            <>
+              <CostoGrande porHa={g.total_ha_usd} total={cultivos} incompletas={incompletas} />
+              {!sinCostoTodavia(cultivos, incompletas) && <p className="suave" style={{ marginTop: 0 }}>Solo los cultivos, sobre {formatearSinCeros(g.ha)} ha.</p>}
+            </>
+          )}
           <AvisoIncompletas cantidad={g.incompletas} />
-          <ul className="lista" aria-label="De dónde sale el gasto">
+          {g.campanas.length > 0 && <ul className="lista" aria-label="Los cultivos">
             {g.campanas.map((c) => (
               <Fila key={c.cultivo.id} a={`/gastos/campana/${encodeURIComponent(c.cultivo.id)}/${c.campana}`} estado={origen()}
                 surco={surcoDeCultivo(c.cultivo.nombre)} titulo={c.nombre}
                 detalle={`${formatearSinCeros(c.ha_limpias)} ha${detalleIncompleto(c)}`} usd={c.total_usd} porHa={c.total_ha_usd} incompletas={c.incompletas} />
             ))}
+          </ul>}
+          {aparte && <>
+          <h2 className="historial__fecha" style={{ marginTop: "1rem" }}>Aparte</h2>
+          <ul className="lista" aria-label="Gastos aparte">
             {g.en_preparacion.map((c: GastoCiclo) => (
               <Fila key={c.id} a={`/lotes/${encodeURIComponent(c.lote?.id ?? "")}`} estado={origen()} surco="preparacion"
                 titulo={`En preparación · ${c.lote?.nombre ?? ""}`} detalle={c.lote?.campo ?? ""} usd={c.total_usd} porHa={c.total_ha_usd} incompletas={c.incompletas} />
@@ -75,6 +87,8 @@ function Resumen({ g }: { g: GastoEstablecimiento }) {
               <Fila a="/historial" estado={origen()} titulo="Desmonte" detalle={`${formatearSinCeros(g.desmontes_ha)} ha`} usd={g.desmontes_usd} />
             )}
           </ul>
+          {Number(g.total_usd) > Number(cultivos) && <dl className="datos" style={{ marginTop: "0.75rem" }}><dt>Total del establecimiento</dt><dd className="total">{formatearImporte(g.total_usd, "USD")}</dd></dl>}
+          </>}
           <PendientesDeCosto pendientes={g.pendientes} />
         </>
       )}

@@ -8,10 +8,11 @@ import { Icono } from "../../ui/iconos";
 import { conSigno, SIN_PERMISO_MARGEN } from "../../ui/margen";
 import { surcoDeCultivo } from "../../ui/surco";
 import { useOrigen, useVolverAMas } from "../../ui/volver";
+import { fechaCorta, hoy } from "../../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 
 // ¿Cuánto me deja? (mejoras de diciembre, punto 2): los lotes sembrados, juntos por grano, con lo que deja cada uno por ha con
-// rinde normal. Se entra a uno para poner los números. Es un margen: solo para quien ve todo (RB-18).
+// rinde normal. Se entra a uno para poner los números. Al cerrar un lote su cuenta queda abajo, en "Cerrados". Es un margen: solo para quien ve todo (RB-18).
 
 export function Calculadoras() {
   const yo = useYo();
@@ -35,7 +36,7 @@ export function Calculadoras() {
   );
 }
 
-function Lista({ lotes, sin_cultivo }: ListaCalculadoras) {
+function Lista({ lotes, sin_cultivo, cerrados = [] }: ListaCalculadoras) {
   // Vienen ordenados por grano y campaña: cada nombre de ciclo es un grupo.
   const grupos = new Map<string, Calculadora[]>();
   for (const c of lotes) grupos.set(c.ciclo.nombre, [...(grupos.get(c.ciclo.nombre) ?? []), c]);
@@ -60,6 +61,13 @@ function Lista({ lotes, sin_cultivo }: ListaCalculadoras) {
       {lotes.length > 0 && sin_cultivo.length > 0 && (
         <p className="suave">Todavía sin cultivo: {sin_cultivo.map((l) => l.nombre).join(", ")}. Se les pone al cargar la siembra.</p>
       )}
+      {cerrados.length > 0 && (
+        <section className="hoja" aria-label="Cerrados">
+          <h2 className="hoja__titulo">Cerrados</h2>
+          <p className="suave" style={{ margin: 0 }}>La cuenta que guardaste, con el precio del día del cierre.</p>
+          <ul className="filas" aria-label="Cuentas de lotes cerrados">{cerrados.map((c) => <Fila key={c.ciclo.id} calculadora={c} />)}</ul>
+        </section>
+      )}
     </>
   );
 }
@@ -68,15 +76,16 @@ function Fila({ calculadora: c }: { calculadora: Calculadora }) {
   const origen = useOrigen();
   const porHa = c.resultado?.escenarios[1].por_ha ?? null;
   const pierde = !!porHa?.startsWith("-");
+  const detalle = c.cerrado ? `${c.ciclo.nombre} · cerrado el ${fechaCorta(c.cerrado, hoy())}` : `${c.lote.campo} · ${formatearSinCeros(c.ha)}\u00a0ha`;
   const leido = porHa === null ? "Sin calcular" : `${pierde ? "Perdés" : "Deja"} ${formatearImporte(porHa.replace("-", ""), "USD")} por ha con rinde normal`;
   return (
     <li>
-      <Link className="fila" to={`/cuanto-me-deja/${encodeURIComponent(c.lote.id)}`} state={origen()}
-        aria-label={`${c.lote.nombre}, ${c.lote.campo}, ${formatearSinCeros(c.ha)} ha. ${leido}`}>
+      <Link className="fila" to={c.cerrado ? `/cuanto-me-deja/cerrado/${encodeURIComponent(c.ciclo.id)}` : `/cuanto-me-deja/${encodeURIComponent(c.lote.id)}`} state={origen()}
+        aria-label={`${c.lote.nombre}, ${c.cerrado ? detalle : `${c.lote.campo}, ${formatearSinCeros(c.ha)} ha`}. ${leido}`}>
         <span className={`punto surco--${surcoDeCultivo(c.cultivo.nombre)}`} aria-hidden="true" />
         <span className="fila__textos">
           <b>{c.lote.nombre}</b>
-          <small>{c.lote.campo} · {formatearSinCeros(c.ha)}{"\u00a0"}ha</small>
+          <small>{detalle}</small>
         </span>
         {porHa === null ? <span className="gasto__importe gasto__importe--falta">Sin calcular</span> : (
           <span className="fila__dato numero">

@@ -130,7 +130,7 @@ class GastoEstablecimiento:
     desmontes_ha: Decimal
     total_usd: Decimal
     ha: Decimal                                  # ha limpias de los ciclos con cultivo
-    total_ha_usd: Decimal | None
+    total_ha_usd: Decimal | None                 # solo lo de los cultivos sobre esas ha
     incompletas: int
     pendientes: list[Pendiente]
 
@@ -376,7 +376,8 @@ def _desmontes(conn, desde: date, hasta: date) -> tuple[Decimal, Decimal]:
 
 def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoEstablecimiento:
     """Lo gastado en el establecimiento en un año agrícola: cada grano, los lotes en preparación y los
-    desmontes de esas fechas."""
+    desmontes de esas fechas. El costo por ha es solo de los cultivos: los lotes en preparación y los desmontes no tienen
+    sus ha en la cuenta, así que tampoco suman ahí (pedido del 24/12/2026)."""
     _controlar(conn)
     desde, hasta = fechas_campana(campana_anio)
     filas = conn.execute(
@@ -400,7 +401,8 @@ def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoE
             preparacion.append(g)
     campanas = sorted((_campana(conn, cid, nombre, campana_anio, ciclos) for cid, (nombre, ciclos) in granos.items()),
                       key=lambda x: (-x.total_usd, x.cultivo))
-    produccion = sum((x.total_usd for x in campanas), CERO) + sum((x.total_usd for x in preparacion), CERO)
+    cultivos = sum((x.total_usd for x in campanas), CERO)
+    produccion = cultivos + sum((x.total_usd for x in preparacion), CERO)
     des_usd, des_ha = _desmontes(conn, desde, hasta)
     total = produccion + des_usd
     ha = sum((x.ha_limpias for x in campanas), CERO)
@@ -408,7 +410,7 @@ def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoE
                         key=lambda p: p.fecha)
     return GastoEstablecimiento(campana_anio, f"{campana_anio}/{(campana_anio + 1) % 100:02d}", desde, hasta,
                                 campanas, preparacion, produccion, des_usd, des_ha,
-                                total, ha, _por_ha(total, ha),
+                                total, ha, _por_ha(cultivos, ha),
                                 sum(x.incompletas for x in campanas) + sum(x.incompletas for x in preparacion),
                                 pendientes)
 

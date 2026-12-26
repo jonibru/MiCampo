@@ -8,7 +8,7 @@ import type { AnulacionCarga, Equipo, Labor } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../../ui/comunes";
 import { fechaLarga, momento } from "../../util/fechas";
-import { formatearSinCeros } from "../../util/numeros";
+import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 import { useVolver } from "../../ui/volver";
 import { ETIQUETA_UNIDAD } from "./Insumos";
 
@@ -106,6 +106,9 @@ function Datos({ labor: l }: { labor: Labor }) {
   const t = l.temporales;
   const real = verCostos ? l.costo_real : null;
   const tcPesos = real?.moneda === "ARS" ? real.tipo_cambio : verCostos && t?.moneda === "ARS" ? t.tipo_cambio : null;
+  // El precio con el que se costeó, que es el del día en que se cargó (RN-10), y no el de hoy.
+  const porHa = costos?.precio_servicio_ha_usd ? `${formatearImporte(costos.precio_servicio_ha_usd, "USD")} por ha` : null;
+  const servicio = costos?.costo_servicio_usd ? [porHa, formatearImporte(costos.costo_servicio_usd, "USD")] : costos && !l.personal_propio ? ["Sin valor cargado"] : null;
   return (
     <div className="tablero">
       <section className="hoja" aria-label="Datos de la labor">
@@ -130,7 +133,14 @@ function Datos({ labor: l }: { labor: Labor }) {
               return (
                 <div key={`${i.producto.id}-${i.cantidad_producto}`} style={{ display: "contents" }}>
                   <dt>{i.producto.nombre}</dt>
-                  <dd>{i.dosis_ha && `${formatearSinCeros(i.dosis_ha)} ${u}/ha, `}{formatearSinCeros(i.cantidad_producto)} {u}</dd>
+                  <dd>{i.dosis_ha && `${formatearSinCeros(i.dosis_ha)} ${u}/ha, `}{formatearSinCeros(i.cantidad_producto)} {u}
+                    {verCostos && (
+                      <span className="lista__secundario importes">
+                        {i.precio_unitario_usd ? <span>a {formatearImporte(i.precio_unitario_usd, "USD")} por {u}</span> : <span>Sin precio cargado</span>}
+                        {i.costo_usd && <span>{formatearImporte(i.costo_usd, "USD")}</span>}
+                      </span>
+                    )}
+                  </dd>
                 </div>
               );
             })}
@@ -145,6 +155,8 @@ function Datos({ labor: l }: { labor: Labor }) {
             <dl className="datos">
               <dt>Costo por hectárea</dt><dd className="total">US$ {formatearSinCeros(costos.costo_total_ha_usd)}</dd>
               <dt>Total</dt><dd>US$ {formatearSinCeros(costos.costo_total_usd)}</dd>
+              {servicio && <><dt>Servicio</dt><dd className="importes">{servicio.map((x) => x && <span key={x}>{x}</span>)}</dd></>}
+              {l.insumos.length > 0 && Number(costos.costo_insumos_usd) > 0 && <><dt>Insumos</dt><dd>{formatearImporte(costos.costo_insumos_usd, "USD")}</dd></>}
               {/* Cargado en pesos: se ve también el original y el dólar usado (RN-01). En dólares, solo dólares. */}
               {real?.moneda === "ARS" && (
                 <><dt>Dicho en pesos</dt><dd>$ {formatearSinCeros(real.importe)} {real.por === "ha" ? "por ha" : "en total"}</dd></>

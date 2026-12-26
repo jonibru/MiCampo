@@ -6,7 +6,7 @@ import { fraccion, mas, redondo, sinCeros } from "../../util/fracciones";
 import { calcularMargen, pagoDeLabor } from "../../util/margen";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { valorA, normalizarEscala, type EstadoSim, type LoteSim, type OrdenSim, type UsuarioSim } from "./estado";
-import { gastoActual } from "./gastos";
+import { gastoActual, gastoDelCiclo } from "./gastos";
 
 const SIN_PERMISO = "No tenés permiso para ver los márgenes. Pedile al dueño que te los habilite.";
 const SIN_CULTIVO = "Este lote todavía no tiene cultivo: se le pone al cargar la siembra.";
@@ -15,11 +15,11 @@ const MAXIMO_RINDE = 100_000, MAXIMO_IMPORTE = 9_999_999;
 const veTodo = (estado: EstadoSim, u: UsuarioSim) => u.rol === "dueno" || estado.establecimiento.visibilidad_encargado === "todo";
 const vacio = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());
 
-/** La del ciclo en curso; null si el lote no tiene cultivo. */
-function calculadoraDe(estado: EstadoSim, lote: LoteSim): Calculadora | null {
-  const gasto = gastoActual(estado, lote);
+/** La del ciclo en curso, o la de uno cerrado con el precio de ese día; null si no tiene cultivo. */
+function calculadoraDe(estado: EstadoSim, lote: LoteSim, cerrado?: LoteSim["cerrados"][number]): Calculadora | null {
+  const gasto = cerrado ? gastoDelCiclo(estado, lote, cerrado.id) : gastoActual(estado, lote);
   if (!gasto?.cultivo) return null;
-  const grano = estado.granos[gasto.cultivo.id];
+  const grano = cerrado ? cerrado.grano : estado.granos[gasto.cultivo.id];
   const guardada = estado.proyecciones[gasto.id];
   const { gastado_al_guardar, ...puesta } = guardada ?? { gastado_al_guardar: null };
   const gastado = sinCeros(gasto.total_ha_usd ?? "0");
@@ -34,7 +34,7 @@ function calculadoraDe(estado: EstadoSim, lote: LoteSim): Calculadora | null {
     };
   }
   return {
-    lote: gasto.lote!, ciclo: { id: gasto.id, nombre: gasto.nombre }, cultivo: gasto.cultivo, ha: sinCeros(gasto.ha_limpias), gastado_ha: gastado, incompletas: gasto.incompletas,
+    lote: gasto.lote!, ciclo: { id: gasto.id, nombre: gasto.nombre }, cerrado: gasto.fecha_cierre, cultivo: gasto.cultivo, ha: sinCeros(gasto.ha_limpias), gastado_ha: gastado, incompletas: gasto.incompletas,
     precio: grano?.precio ?? null, flete: grano?.flete ?? null, guardada: guardada ? (puesta as ProyeccionGuardada) : null,
     cargado_despues: nuevo !== null && Number(nuevo) > 0 ? nuevo : null, resultado,
   };
@@ -115,6 +115,8 @@ export function handlersProyecciones(obtener: () => EstadoSim) {
       return HttpResponse.json({
         lotes: con.sort((a, b) => a.cultivo.nombre.localeCompare(b.cultivo.nombre, "es") || b.ciclo.nombre.localeCompare(a.ciclo.nombre)),
         sin_cultivo: lotes.filter((l) => !l.ciclo?.cultivo).map((l) => ({ id: l.id, nombre: l.nombre, campo: campos.get(l.campo_id)! })),
+        cerrados: e.estado.lotes.flatMap((l) => l.cerrados.filter((x) => e.estado.proyecciones[x.id]).flatMap((x) => calculadoraDe(e.estado, l, x) ?? []))
+          .sort((a, b) => b.cerrado!.localeCompare(a.cerrado!) || a.lote.nombre.localeCompare(b.lote.nombre, "es")),
       } satisfies ListaCalculadoras);
     }),
 

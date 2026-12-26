@@ -190,12 +190,12 @@ def test_cultivo_sin_campana_es_la_campana_actual(worker, canal, enviar, est):
 
 
 GASTO_ESTABLECIMIENTO = (
-    "Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027): US$ 3.900 (US$ 21,08/ha en 185 ha)."
+    "Gasto del establecimiento en la campaña 2026/27 (del 1/5/2026 al 30/4/2027): US$ 3.900."
     "\nInsumos US$ 800 y servicios US$ 2.600."
     "\n- Soja 2026/27: US$ 2.800 (US$ 18,06/ha en 155 ha)\n"
     "- Maíz 2026/27: US$ 600 (US$ 20/ha en 30 ha)\n"
     "- Desmontes: US$ 500 (5 ha)\n"
-    "El costo por ha es sobre las ha sembradas.\n"
+    "Los cultivos: US$ 18,38/ha en 185 ha, sin contar desmontes.\n"
     "Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor:\n" + DISCO)
 
 
@@ -344,8 +344,8 @@ def test_comparar_el_establecimiento(worker, canal, enviar, est, modelo):
     respuesta = preguntar(worker, canal, enviar, est["tel_dueno"], texto)
     assert respuesta.startswith(
         "Gasto del establecimiento, campaña 2026/27 contra 2025/26:\n"
-        "- Campaña 2026/27: US$ 3.900 (US$ 21,08/ha en 185 ha)\n"
-        "- Campaña 2025/26: US$ 950 (US$ 9,5/ha en 100 ha)\n")
+        "- Campaña 2026/27: US$ 3.900 (los cultivos, US$ 18,38/ha en 185 ha)\n"
+        "- Campaña 2025/26: US$ 950 (los cultivos, US$ 9,5/ha en 100 ha)\n")
 
 
 @pytest.mark.parametrize("eleccion", [{"comparar": "anio", "anio_comparar": None},

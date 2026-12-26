@@ -4,7 +4,7 @@ import { useCampos } from "../api/campos";
 import { falloSinDatos } from "../api/consultas";
 import { useGastoCampana } from "../api/gastos";
 import { useLaboresDelAnio } from "../api/labores";
-import { mmDesde, useLluviasDelAnio } from "../api/lluvias";
+import { hayCargasDesde, mmDesde, useLluviasDelAnio } from "../api/lluvias";
 import type { GastoCampana, GastoCiclo, Labor } from "../api/tipos";
 import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { BarraDato } from "../ui/BarraDato";
@@ -12,7 +12,7 @@ import { Cargando, Encabezado } from "../ui/comunes";
 import { AvisoReintentar, Dato } from "../ui/Dato";
 import { AvisoIncompletas, sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
-import { comparables, lotesDe, type GrupoComparable } from "../ui/lotes";
+import { comparables, lotesDe, type GrupoComparable, siembrasDe } from "../ui/lotes";
 import { surcoDeCultivo } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, hoy } from "../util/fechas";
@@ -212,7 +212,7 @@ function Trabajos({ grupo }: { grupo: GrupoComparable }) {
                   <th scope="row">{l.nombre}</th>
                   <td>{siembra ? fechaCorta(siembra.fecha, hoyAr) : "sin cargar"}</td>
                   <td>{suyas.filter((x) => x.tipo.codigo.startsWith("pulverizacion")).length}</td>
-                  <td>{siembra && lluvias.data ? `${formatearMm(mmDesde(lluvias.data, siembra.fecha))} mm` : "–"}</td>
+                  <td>{siembra && lluvias.data ? !hayCargasDesde(lluvias.data, siembra.fecha) ? "sin cargar" : `${formatearMm(mmDesde(lluvias.data, siembra.fecha))} mm` : "–"}</td>
                 </tr>
               );
             })}
@@ -225,5 +225,4 @@ function Trabajos({ grupo }: { grupo: GrupoComparable }) {
 }
 
 /** La primera siembra: de ahí se cuenta la lluvia del cultivo, también si después se resembró. */
-export const primeraSiembra = (labores: Labor[]): Labor | undefined =>
-  labores.filter((l) => l.tipo.codigo === "siembra").sort((a, b) => a.fecha.localeCompare(b.fecha) || a.creado_en.localeCompare(b.creado_en))[0];
+export const primeraSiembra = (labores: Labor[]): Labor | undefined => siembrasDe(labores)[0];
