@@ -88,7 +88,46 @@ def habla_de_caldo(texto: str) -> bool:
 
 
 def es_del_lugar(dicho: set[str], lote: str | None, campo: str | None) -> bool:
-    return dicho <= set(normalizar(f"{lote or ''} {campo or ''}").split())
+    if dicho <= set(normalizar(f"{lote or ''} {campo or ''}").split()):
+        return True
+    propio = set(normalizar(lote or "").split()) - {"lote"}
+    return "y" in dicho and bool(propio) and propio <= dicho        # «4 y 5»: es uno de esos
+
+
+def _mismo_producto(a: dict, b: dict) -> bool:
+    dicho = normalizar(a.get("nombre") or a.get("producto_dicho") or "")
+    otros = [normalizar(n) for n in (b.get("nombre"), b.get("producto_dicho")) if n]
+    if dicho in otros:
+        return True
+    suyas, palabras = dicho.split(), {p for n in otros for p in n.split()}
+    return ({p for p in suyas if p.isdigit()} <= palabras
+            and bool({p[:4] for p in suyas if len(p) > 3} & {p[:4] for p in palabras if len(p) > 3}))
+
+
+def _por_ha(insumo: dict, ha: str | None) -> Decimal | None:
+    _, factor = _CONVERSION.get(insumo.get("unidad"), (None, Decimal(1)))
+    if insumo.get("dosis_ha"):
+        return Decimal(insumo["dosis_ha"]) * factor
+    return Decimal(insumo["cantidad"]) * factor / Decimal(ha) if insumo.get("cantidad") and ha and Decimal(ha) else None
+
+
+def es_la_misma(orden: dict, aplicacion: dict) -> bool:
+    """Si la orden pedida puede ser la de esa aplicación: sin productos, o con los mismos y las mismas dosis. Cuando se pide
+    «la orden de eso», el modelo a veces los copia de la charla: no por eso es otra (se cargaría dos veces)."""
+    ha = aplicacion.get("ha")
+    if orden.get("ha") and ha and Decimal(orden["ha"]) != Decimal(ha):
+        return False
+    if not orden.get("insumos"):
+        return not orden.get("ha") or bool(ha)
+    quedan = list(aplicacion["insumos"])
+    for i in orden["insumos"]:
+        dosis = _por_ha(i, orden.get("ha") or ha)
+        igual = next((q for q in quedan if _mismo_producto(i, q) and (dosis is None or (
+            suya := _por_ha(q, ha)) is not None and abs(suya - dosis) <= suya / 100)), None)
+        if igual is None:
+            return False
+        quedan.remove(igual)
+    return not quedan
 
 
 def es_hecho(texto: str | None) -> bool:

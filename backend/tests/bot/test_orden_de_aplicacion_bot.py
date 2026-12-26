@@ -263,6 +263,45 @@ def test_si_el_modelo_la_lee_como_una_orden_sin_productos(fumigar, decir, est):
         "*Orden de pulverización*\nBelgrano, Las 80: 80 ha\n2 tachadas de 40 ha")
 
 
+DE_ESO = "Buenísimo, ahora necesitaría que me redactes la orden de trabajo de eso"
+
+
+@pytest.mark.parametrize("copiado", [
+    {"lote": "Las 80", "equipo": "mosquito", "insumos": POR_HA},
+    {"lote": "Las 80", "campo": "Belgrano", "ha": 80, "insumos": PRODUCTOS},
+    {"lote": "Las 80", "campo": "Belgrano"},
+    {"lote": None, "insumos": [{"producto": "Glifosato 66%", "dosis_ha": 2500, "unidad": "cc"}, *PRODUCTOS[1:]]},
+])
+def test_si_el_modelo_copia_los_datos_de_la_charla_es_la_misma(fumigar, decir, pool, admin, est, copiado):
+    """Caso 61, con Claude: la orden salía bien, pero pendiente, y con «hecho» se cargaba dos veces."""
+    fumigar()
+    decir("Sí")
+    assert [e.texto for e in decir(DE_ESO, **copiado)] == [TEXTO, HECHA]
+    assert ordenes(pool, est, solo_pendientes=True) == [] and len(labores(admin, est)) == 1
+
+
+@pytest.mark.parametrize("otra", [
+    {"insumos": [{**PRODUCTOS[0], "dosis_ha": 3}, *PRODUCTOS[1:]]},
+    {"insumos": PRODUCTOS[:1]},
+    {"insumos": PRODUCTOS, "ha": 40},
+])
+def test_con_otros_datos_es_otra_orden(fumigar, decir, pool, est, otra):
+    fumigar()
+    decir("Sí")
+    assert decir("armame la orden para Las 80, con esto que te digo", lote="Las 80", equipo="mosquito", **otra)[-1].texto == INSTRUCCIONES
+    assert len(ordenes(pool, est, solo_pendientes=True)) == 1
+
+
+def test_dicho_todo_en_un_mensaje_y_con_los_productos_copiados(fumigar, decir, modelo, pool, admin, est):
+    texto, pedido = "ayer fumigaron Las 80 y necesito la orden", "la orden de Las 80"
+    modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("labor", AYER), FragmentoCarga("orden", pedido)])
+    modelo.extracciones[pedido] = {"lote": "Las 80", "equipo": "mosquito", "insumos": PRODUCTOS}
+    modelo.extracciones[AYER] = {"lote": "Las 80", "tipo": "pulverizacion", "equipo": "mosquito", "insumos": POR_HA}
+    decir(texto)
+    assert decir("Sí")[-1].texto == HECHA
+    assert ordenes(pool, est, solo_pendientes=True) == [] and len(labores(admin, est)) == 1
+
+
 def test_una_orden_para_otro_lote_no_toma_esos_datos(fumigar, decir, pool, est):
     fumigar()
     decir("Sí")

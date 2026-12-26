@@ -97,8 +97,8 @@ from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.labor import Labor, es_cosecha, numeros_de_orden, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
-from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, habla_de_caldo, pide_orden, pide_pdf,
-                                      solo_la_orden)
+from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, es_la_misma, habla_de_caldo, pide_orden,
+                                      pide_pdf, solo_la_orden)
 from micampo.bot.cargas.productos import UNIDAD_TEXTO
 from micampo.bot.cargas.silobolsa import Silobolsa
 from micampo.bot.duracion_audio import duracion_audio
@@ -109,6 +109,7 @@ from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
 from micampo.operaciones import ErrorValidacion, SinPermiso
+from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, poner_a_labor, texto_whatsapp
 from micampo.operaciones.productos import pasaron_a_negativo
@@ -499,7 +500,7 @@ class Worker:
                              error=f"cargas no disponibles: {omitidas}")
             return
 
-        if self._ordenes_sin_productos(c, cargas, referencia):
+        if self._ordenes_de_lo_dicho(c, cargas, referencia):
             return
         cargas.sort(key=_es_orden)               # las órdenes, al final: se arman sin el Sí
         if _es_orden(cargas[-1]) and not _es_orden(cargas[0]):
@@ -1437,8 +1438,8 @@ class Worker:
 
     def _aplicaciones_dichas(self, conn, c: Contexto, lugar: set[str], dicho: dict) -> tuple[list[dict], list[OrdenCargada], bool]:
         """Las aplicaciones del último mensaje de la persona que tuvo alguna (de ese lugar), si fue en la última media hora
-        (o en el último día, si nombra «la aplicación», como el botón); cargadas o canceladas. `dicho`: el equipo, el tanque y
-        el caldo de esta orden, si se dijeron. Devuelve las cargas para armar sus órdenes, las órdenes que ya tenían y si hubo alguna con un
+        (o en el último día, si nombra «la aplicación», como el botón); cargadas o canceladas. `dicho`: el equipo, el tanque,
+        el caldo, las ha y los productos de esta orden, si se dijeron. Devuelve las cargas para armar sus órdenes, las órdenes que ya tenían y si hubo alguna con un
         equipo que no lleva orden."""
         filas = conn.execute(
             "select id, borrador from mensaje_bot where usuario_id = %s and id <> %s and jsonb_exists(borrador, 'cargas') "
@@ -1446,15 +1447,19 @@ class Worker:
             (c.usuario, c.mensaje["id"],
              timedelta(days=1) if "aplicacion" in textos.normalizar(c.mensaje["texto"]) else ESPERA_ELECCION)).fetchall()
         referencia = fecha_local(c.mensaje["enviado_en"])
+        campos = {str(l.id): campo.nombre for campo in listar_campos(conn) for l in campo.lotes} if lugar else {}
         litros = {clave: dicho[clave] for clave in ("tanque", "caldo") if dicho.get(clave)}
         for mensaje_id, b in filas:
             nuevas, viejas, otro_equipo = [], [], False
             for i, carga in enumerate(b["cargas"]):
                 d = carga["datos"]
                 if carga["tipo"] != "labor" or d.get("tipo") != "pulverizacion" or not d.get("insumos") or not es_del_lugar(
-                        lugar, d.get("lote_nombre") or d.get("lote_dicho"), d.get("campo_dicho")):
+                        lugar, d.get("lote_nombre") or d.get("lote_dicho"),
+                        f"{d.get('campo_dicho') or ''} {campos.get(d.get('lote_id')) or ''}") or not es_la_misma(dicho, d):
                     continue
                 if dicho.get("equipo") and dicho["equipo"] != (d.get("equipo") or "mosquito"):
+                    continue
+                if dicho.get("insumos") and d.get("de_orden"):   # la que hizo una orden: si repite los productos, es otra
                     continue
                 d = {**d, **litros}
                 if carga["estado"] == "ejecutada":
@@ -1498,15 +1503,16 @@ class Worker:
             return False
         return True
 
-    def _ordenes_sin_productos(self, c: Contexto, cargas: list[dict], referencia) -> bool:
-        """Una orden pedida sin decir los productos es la de la aplicación del mismo mensaje («fumigamos Aranda con… y haceme
-        la orden») o la de la recién hablada. Devuelve True si ya se contestó."""
+    def _ordenes_de_lo_dicho(self, c: Contexto, cargas: list[dict], referencia) -> bool:
+        """Una orden pedida sin decir los productos, o con los mismos, es la de la aplicación del mismo mensaje («fumigamos
+        Aranda con… y haceme la orden») o la de la recién hablada. Devuelve True si ya se contestó."""
         aplicaciones = [carga for carga in cargas if _es_aplicacion(carga)]
-        for orden in [carga for carga in cargas if _es_orden(carga) and not carga["datos"]["insumos"]]:
+        for orden in [carga for carga in cargas if _es_orden(carga) and not carga["datos"]["todo_el_campo"]]:
             d = orden["datos"]
             lugar = {p for p in textos.normalizar(f"{d.get('lote_dicho') or ''} {d.get('campo_dicho') or ''}").split()
                      if p not in ("lote", "campo", "el", "la", "los", "las", "de", "del")}
-            suyas = [a for a in aplicaciones if es_del_lugar(lugar, a["datos"].get("lote_dicho"), a["datos"].get("campo_dicho"))]
+            suyas = [a for a in aplicaciones if es_del_lugar(lugar, a["datos"].get("lote_dicho"), a["datos"].get("campo_dicho"))
+                     and es_la_misma(d, a["datos"])]
             for a in suyas:
                 a["datos"].update(tanque=d.get("tanque"), caldo=d.get("caldo"))
                 if a["datos"].get("momento"):    # «vamos a fumigar… armame la orden»: ya dijo cuál de las dos
@@ -1515,7 +1521,7 @@ class Worker:
                     a["con_orden"] = True
             if suyas:
                 cargas.remove(orden)
-            elif len(cargas) == 1 and not {"nueva", "otra"} & set(textos.normalizar(c.mensaje["texto"]).split()) and not d.get("ha"):
+            elif len(cargas) == 1 and not {"nueva", "otra"} & set(textos.normalizar(c.mensaje["texto"]).split()):
                 return self._orden_de_lo_cargado(c, lugar, d)
         return False
 
