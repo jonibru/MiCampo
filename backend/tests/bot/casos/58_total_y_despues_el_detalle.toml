@@ -1,0 +1,47 @@
+nombre = "El total de un lote con insumos y servicios, y el detalle recién cuando lo piden"
+origen = "Pedido del 26/12/2026 (frases armadas, no son de una conversación real)"
+causa = "ninguna"
+
+[[turnos]]
+persona = "Ayer sembré soja en las 80 de Belgrano, contratado a 10 dólares la hectárea."
+contiene = ["Las 80"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué"]
+
+[[turnos]]
+persona = "Hoy fumigamos las 80 de Belgrano con mosquito, 2 litros de paraquat por hectárea, contratado a 4 dólares la hectárea."
+contiene = ["Paraquat"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué"]
+
+[[turnos]]
+persona = "¿Qué costos llevo en las 80?"
+contiene = ["Gasto en", "/ha en 80 ha", "Insumos US$ ", "servicios US$ 1.120"]
+no_contiene = ["Siembra", "Pulverización", "Paraquat", "en curso"]
+
+[[turnos]]
+persona = "¿Qué gastos de servicio tuve?"
+contiene = ["Las 80", "Servicios: US$ 1.120", "Siembra: US$ 800", "US$ 320"]
+no_contiene = ["Insumos:"]
+
+[[turnos]]
+persona = "¿Cuánto gasté en servicios en total?"
+contiene = ["Gasto del establecimiento", "Servicios: US$ 1.120", "Siembra: US$ 800"]
+no_contiene = ["Insumos:"]
+
+[[turnos]]
+persona = "¿Y los servicios del campo Belgrano?"
+contiene = ["Gasto en Belgrano", "Servicios: US$ 1.120", "Siembra: US$ 800"]
+no_contiene = ["Insumos:"]
+
+[[turnos]]
+persona = "¿Qué insumos usé en las 80?"
+contiene = ["Las 80", "Insumos: US$ ", "Paraquat", "160 l"]
+no_contiene = ["Servicios:"]
+
+[resultado]
+cargadas = { labor = 2 }
