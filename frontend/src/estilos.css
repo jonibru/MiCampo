@@ -874,6 +874,13 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 .aplicacion__stock { display: grid; gap: 0.25rem; font-size: var(--letra-chica); color: var(--texto-suave); }
 .aplicacion__stock .corto { font-weight: 650; }
 .boton + .nota-fondo { margin-top: 0.875rem; }
+.aplicacion__equipo { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.aplicacion__equipo p { display: grid; margin: 0; min-width: 0; }
+.aplicacion__equipo span { color: var(--texto-suave); font-size: var(--letra-chica); }
+.aplicacion__equipo .boton { flex: none; }
+.aplicacion__ha { margin-top: 0.875rem; }
+.aplicacion__crear { margin-top: 0.875rem; }
+.aplicacion__tachadas { margin: 0.75rem 0; color: var(--verde); font-size: 1.15rem; font-weight: 740; }
 .aplicacion__agregar { border-top: 1px solid var(--borde); padding-top: 0.875rem; }
 .corto { color: #87470a; }
 
@@ -896,14 +903,8 @@ li:last-child > .gasto__fila { border-bottom: 0; }
 .tachadas small { display: block; font-size: var(--letra-minima); font-weight: 500; color: var(--texto-suave); }
 .tachadas__resumen { margin: 0; line-height: 1.25; }
 .tachadas__resumen span { display: inline-block; }
-/* Los insumos cargados (nombre, dosis y sus botones), dos números juntos y botones uno abajo del otro */
+/* Los insumos cargados, dos números juntos y botones uno abajo del otro */
 .insumos { list-style: none; margin: 0; padding: 0; }
-.insumos__datos, .insumo--elegido { display: flex; justify-content: space-between; gap: 0.75rem; }
-.insumos__datos { margin: 0 0 0.5rem; }
-.insumos__datos > :first-child, .insumo--elegido > :first-child { min-width: 0; overflow-wrap: anywhere; }
-.insumos__datos > :last-child { flex: none; font-weight: 700; }
-.insumo--elegido { align-items: center; }
-.insumo--elegido .boton { flex: none; }
 .par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 0.75rem; }
 .par .con-unidad input { padding-right: 3.25rem; }
 .par .con-unidad__texto { right: 0.625rem; }

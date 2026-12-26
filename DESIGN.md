@@ -270,9 +270,11 @@ Una tarjeta por tipo, cerrada, con cuántos productos tiene y lo que valen (solo
 
 Cada producto lleva la dosis a la izquierda y, a la derecha y en grande, lo que lleva. El stock va debajo, chico: informa y no frena. Si falta, en ocre y con cuánto falta.
 
+Es también la orden para el plaguero, desde "Cargar" con ese título. Lo que ya se sabe va resumido en un renglón con un botón al lado: las ha del lote ("Hacer una parte") y el equipo con su tanque y su caldo ("Cambiar"). El casillero aparece solo si hay que cambiarlo o falta. "Crear orden" la guarda ahí mismo.
+
 ### Elegir un lote
 
-En la orden para el plaguero, un renglón con la lista del celular (`SelectorLote`), agrupada por campo. Si se entra desde un lote, ya viene elegido.
+En Calcular aplicación y en la orden, un renglón con la lista del celular (`SelectorLote`), agrupada por campo. Si se entra desde un lote, ya viene elegido.
 
 ### Barras
 

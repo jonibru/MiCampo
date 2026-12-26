@@ -2,7 +2,7 @@
 // hay algo escrito. Tiene que preguntar antes de perderlo, y al guardar no puede quedar un formulario viejo detrás.
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { abrirEnNavegador, elegirLote } from "./abrir";
+import { abrirEnNavegador, elegirLote, ponerProducto } from "./abrir";
 
 const titulo = () => screen.queryByRole("heading", { level: 1 })?.textContent;
 /** El "atrás" del navegador llega un rato después: se le da tiempo antes de mirar cómo quedó. */
@@ -46,16 +46,12 @@ describe("el botón atrás", () => {
     for (const orden of ["Orden 001", "Orden 002"]) {
       await usuario.click(await screen.findByRole("link", { name: "Nueva orden" }));
       await elegirLote(usuario, "lo-2");
+      await ponerProducto(usuario, "pr-1", "2,5");
       if (orden === "Orden 001") {
-        await usuario.type(screen.getByLabelText("Tanque en litros"), "3000");
+        await usuario.type(await screen.findByLabelText("Tanque en litros"), "3000");
         await usuario.type(screen.getByLabelText("Caldo en litros por ha"), "100");
       }
-      await usuario.click(screen.getByRole("button", { name: "Cargar insumo" }));
-      await usuario.type(screen.getByLabelText("Buscar producto"), "Glifosato");
-      await usuario.click(await screen.findByRole("button", { name: /^Glifosato 66%/ }));
-      await usuario.type(screen.getByLabelText(/^Dosis por ha/), "2,5");
-      await usuario.click(screen.getByRole("button", { name: "Confirmar insumo" }));
-      await usuario.click(screen.getByRole("button", { name: "Guardar orden" }));
+      await usuario.click(await screen.findByRole("button", { name: "Crear orden" }));
       await screen.findByRole("heading", { level: 1, name: orden });
       await asentar();
       expect(titulo()).toBe(orden);

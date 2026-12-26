@@ -46,17 +46,21 @@ describe("la pantalla", () => {
   beforeEach(() => { glifosato().stock = "800.000"; });
   const insumo = (nombre = "Glifosato 66%") => screen.getByRole("group", { name: nombre });
   const dosis = (nombre?: string) => within(insumo(nombre)).getByRole("textbox");
-  const crear = () => screen.getByRole("button", { name: "Crear orden de trabajo" });
+  const superficie = () => screen.getByRole("region", { name: "Dónde" });
+  const parte = async (u: ReturnType<typeof abrir>["usuario"], ha: string) => {
+    await u.click(await screen.findByRole("button", { name: "Hacer una parte" }));
+    await u.clear(screen.getByLabelText("Hectáreas a hacer"));
+    await u.type(screen.getByLabelText("Hectáreas a hacer"), ha);
+  };
+  const crear = () => screen.getByRole("button", { name: "Crear orden" });
   const elegir = async (u: ReturnType<typeof abrir>["usuario"], id: string) =>
     u.selectOptions(await screen.findByLabelText(/^(Elegí un producto|Agregar otro producto)$/), id);
 
   it("desde un lote trae sus ha, y la mezcla de la última pulverización con su dosis", async () => {
     const { usuario } = abrir("dueno", "/lotes/lo-1");
     await usuario.click(await screen.findByRole("link", { name: "Calcular aplicación" }));
-    expect(await screen.findByLabelText("Hectáreas a hacer")).toHaveValue("120");
-    // El lote ya está dicho arriba: no se vuelve a elegir.
-    expect(screen.getByText(/^Lote 1 · /)).toBeInTheDocument();
-    expect(screen.queryByLabelText("Lote")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Lote")).toHaveValue("lo-1"));
+    expect(superficie()).toHaveTextContent(/120\shaEl lote entero/);
     await usuario.click(screen.getByRole("button", { name: /^Usar la mezcla de la última pulverización \(Lote 1, / }));
     expect(dosis()).toHaveValue("2,5");
     expect(insumo()).toHaveTextContent(/Lleva300\sl/);
@@ -64,22 +68,27 @@ describe("la pantalla", () => {
     expect(document.querySelector(".pantalla__volver")).toHaveTextContent("Lote");
   });
 
-  it("sin lote se escriben las ha; si falta producto lo dice, sin frenar", async () => {
-    const { usuario } = abrir("encargado", "/aplicacion");
-    await usuario.type(await screen.findByLabelText("Hectáreas a hacer"), "250");
+  it("si falta producto lo dice, sin frenar y sin importes para el encargado", async () => {
+    glifosato().stock = "500.000";
+    const { usuario } = abrir("encargado", "/aplicacion?lote=lo-1");
     await elegir(usuario, "pr-1");
-    expect(insumo()).toHaveTextContent(/Lleva625\sl/);
-    expect(insumo()).toHaveTextContent(/Tenés 500\sl · faltan 125\sl/);
+    expect(insumo()).toHaveTextContent(/Lleva300\sl/);
+    expect(insumo()).toHaveTextContent(/Tenés 200\sl · faltan 100\sl/);
     expect(crear()).toBeEnabled();
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Sacar Glifosato 66%" }));
-    expect(screen.queryByRole("button", { name: "Crear orden de trabajo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Crear orden" })).not.toBeInTheDocument();
   });
 
-  it("elegir el lote pone sus ha", async () => {
+  it("sin lote no hay ha: al elegirlo salen de ahí, y con una parte se recalcula", async () => {
     const { usuario } = abrir("dueno", "/aplicacion");
-    await usuario.selectOptions(await screen.findByLabelText("Lote"), "lo-2");
-    expect(screen.getByLabelText("Hectáreas a hacer")).toHaveValue("80");
+    await elegir(usuario, "pr-1");
+    expect(superficie()).not.toHaveTextContent("El lote entero");
+    expect(insumo()).toHaveTextContent("Lleva—");
+    await elegirLote(usuario, "lo-2");
+    expect(insumo()).toHaveTextContent(/Lleva200\sl/);
+    await parte(usuario, "35");
+    expect(insumo()).toHaveTextContent(/Lleva87,5\sl/);
   });
 
   it("la orden pendiente de otro lote se avisa y no se resta", async () => {
@@ -119,8 +128,8 @@ describe("la pantalla", () => {
     estadoSimulada().productos.push({
       id: "pr-soja", catalogo_id: null, nombre: "Soja DM 46i20", categoria: "semilla", unidad: "bolsa", cultivo_id: "cu-1", kg_por_bolsa: "40.00", semillas_por_bolsa: null, precio: null, stock: "120.000",
     });
-    const { usuario } = abrir("dueno", "/aplicacion");
-    await usuario.type(await screen.findByLabelText("Hectáreas a hacer"), "110");
+    const { usuario } = abrir("dueno", "/aplicacion?lote=lo-1");
+    await parte(usuario, "110");
     await elegir(usuario, "pr-soja");
     // Las semillas por bolsa no se saben: esa manera no se ofrece.
     expect(within(within(insumo("Soja DM 46i20")).getByRole("group")).getAllByRole("button").map((b) => b.textContent)).toEqual(["bolsas/ha", "kg/ha"]);
@@ -128,17 +137,16 @@ describe("la pantalla", () => {
     await usuario.type(dosis("Soja DM 46i20"), "60");
     expect(insumo("Soja DM 46i20")).toHaveTextContent(/Lleva165\sbolsas/);
     expect(insumo("Soja DM 46i20")).toHaveTextContent(/Tenés 120\sbolsas · faltan 45\sbolsas/);
-    expect(screen.queryByRole("button", { name: "Crear orden de trabajo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Crear orden" })).not.toBeInTheDocument();
     expect(screen.getByText(/lleva solo productos en litros o en kilos/)).toBeInTheDocument();
   });
 
-  it("es una cuenta: no manda nada a guardar", async () => {
+  it("mientras no se toca Crear orden no manda nada a guardar", async () => {
     const escrituras: string[] = [];
     servidor.events.on("request:start", ({ request }) => { if (request.method !== "GET") escrituras.push(request.url); });
     const { usuario } = abrir("dueno", "/aplicacion?lote=lo-1");
     await elegir(usuario, "pr-1");
-    await usuario.click(crear());
-    await screen.findByRole("heading", { level: 1, name: "Orden para el plaguero" });
+    await parte(usuario, "50");
     expect(escrituras).toEqual([]);
     expect(glifosato().stock).toBe("800.000");
   });
@@ -146,63 +154,32 @@ describe("la pantalla", () => {
   it("la dirección de antes (¿Para cuántas ha alcanza?) lleva acá, con el mismo lote", async () => {
     abrir("dueno", "/cobertura?lote=lo-1");
     expect(await screen.findByRole("heading", { level: 1, name: "Calcular aplicación" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("Hectáreas a hacer")).toHaveValue("120");
+    await waitFor(() => expect(screen.getByLabelText("Lote")).toHaveValue("lo-1"));
   });
 
-  describe("Crear orden de trabajo", () => {
-    it("pide lo que falta antes de seguir", async () => {
-      const { usuario } = abrir("dueno", "/aplicacion");
-      await elegir(usuario, "pr-2");
-      await usuario.click(crear());
-      expect(screen.getByText("Escribí las ha.")).toBeInTheDocument();
-      expect(screen.getByText("Escribí la dosis.")).toBeInTheDocument();
-      await usuario.type(dosis("Urea granulada"), "0");
-      expect(screen.getByText("Tiene que ser más que cero.")).toBeInTheDocument();
-      expect(screen.getByRole("heading", { level: 1, name: "Calcular aplicación" })).toBeInTheDocument();
-    });
+  it("Crear orden la guarda ahí mismo, sin otro formulario, y Volver lleva al lote", async () => {
+    estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" };
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    await usuario.click(await screen.findByRole("link", { name: "Calcular aplicación" }));
+    await parte(usuario, "100");
+    await elegir(usuario, "pr-1");
+    await elegir(usuario, "pr-2");
+    await usuario.type(dosis("Urea granulada"), "3,");
+    await usuario.click(crear());
+    expect(await screen.findByRole("heading", { level: 1, name: "Orden 001" })).toBeInTheDocument();
+    expect(estadoSimulada().ordenes[0]).toMatchObject({ lote_id: "lo-1", ha: "100", tanque: "3000", insumos: [{ producto_id: "pr-1", dosis_ha: "2.5" }, { producto_id: "pr-2", dosis_ha: "3" }] });
+    expect(document.querySelector(".pantalla__volver")).toHaveTextContent("Lote");
+    // La orden no descuenta stock.
+    expect(glifosato().stock).toBe("800.000");
+  });
 
-    it("pasa el lote, las ha y los productos con su dosis: queda guardarla", async () => {
-      estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" };
-      const { usuario } = abrir("dueno", "/aplicacion?lote=lo-1");
-      await usuario.clear(await screen.findByLabelText("Hectáreas a hacer"));
-      await usuario.type(screen.getByLabelText("Hectáreas a hacer"), "100");
-      await elegir(usuario, "pr-1");
-      await elegir(usuario, "pr-2");
-      await usuario.type(dosis("Urea granulada"), "3,");
-      await usuario.click(crear());
-      await waitFor(() => expect(screen.getByLabelText("Lote")).toHaveValue("lo-1"));
-      expect(screen.getByLabelText("Hectáreas")).toHaveValue("100");
-      await waitFor(() => expect(screen.getByLabelText("Tanque en litros")).toHaveValue("3000"));
-      await usuario.click(screen.getByRole("button", { name: "Guardar orden" }));
-      expect(await screen.findByRole("heading", { level: 1, name: "Orden 001" })).toBeInTheDocument();
-      expect(estadoSimulada().ordenes[0]).toMatchObject({ lote_id: "lo-1", ha: "100", insumos: [{ producto_id: "pr-1", dosis_ha: "2.5" }, { producto_id: "pr-2", dosis_ha: "3" }] });
-    });
-
-    it("volver de la orden sin tocarla no pregunta nada y encuentra la cuenta como estaba", async () => {
-      const { usuario } = abrir("dueno", "/lotes/lo-1");
-      await usuario.click(await screen.findByRole("link", { name: "Calcular aplicación" }));
-      await elegir(usuario, "pr-1");
-      await usuario.clear(dosis());
-      await usuario.type(dosis(), "3");
-      await usuario.click(crear());
-      await screen.findByRole("heading", { level: 1, name: "Orden para el plaguero" });
-      await usuario.click(await screen.findByRole("link", { name: "Calcular aplicación" }));
-      expect(await screen.findByRole("group", { name: "Glifosato 66%" })).toHaveTextContent(/Lleva360\sl/);
-      expect(dosis()).toHaveValue("3");
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(document.querySelector(".pantalla__volver")).toHaveTextContent("Lote");
-    });
-
-    it("sin lote, las ha calculadas quedan al elegirlo; al cambiarlo por otro van las suyas", async () => {
-      const { usuario } = abrir("dueno", "/aplicacion");
-      await usuario.type(await screen.findByLabelText("Hectáreas a hacer"), "35");
-      await elegir(usuario, "pr-1");
-      await usuario.click(crear());
-      await elegirLote(usuario, "lo-2");
-      expect(screen.getByLabelText("Hectáreas")).toHaveValue("35");
-      await elegirLote(usuario, "lo-1");
-      expect(screen.getByLabelText("Hectáreas")).toHaveValue("120");
-    });
+  it("Cargar una orden desde acá no pierde la cuenta: ya es esta pantalla", async () => {
+    const { usuario } = abrir("dueno", "/aplicacion?lote=lo-1");
+    await elegir(usuario, "pr-1");
+    await usuario.click(screen.getByRole("button", { name: "Cargar datos" }));
+    await usuario.click(screen.getByRole("button", { name: /^Orden para el plaguero/ }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(insumo()).toHaveTextContent(/Lleva300\sl/);
   });
 
   it("Cargar una orden estando en un lote la abre con ese lote elegido", async () => {
@@ -211,6 +188,6 @@ describe("la pantalla", () => {
     await usuario.click(screen.getByRole("button", { name: "Cargar datos" }));
     await usuario.click(screen.getByRole("button", { name: /^Orden para el plaguero/ }));
     await waitFor(() => expect(screen.getByLabelText("Lote")).toHaveValue("lo-2"));
-    expect(screen.getByLabelText("Hectáreas")).toHaveValue("80");
+    expect(superficie()).toHaveTextContent(/80\shaEl lote entero/);
   });
 });

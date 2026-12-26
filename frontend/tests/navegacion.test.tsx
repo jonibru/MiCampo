@@ -121,7 +121,8 @@ describe("Cargar", () => {
       await usuario.click(await screen.findByRole("button", { name: "Cargar datos" }));
       await usuario.click(screen.getByRole("button", { name: new RegExp(`^${opcion}`) }));
       const encabezado = (await screen.findByRole("heading", { name: formulario })).closest("header")!;
-      expect(screen.getByRole("form", { name: formulario })).toBeInTheDocument();
+      // La orden no es un formulario: es la misma pantalla que Calcular aplicación.
+      expect(opcion.startsWith("Orden") ? await screen.findByLabelText("Lote") : screen.getByRole("form", { name: formulario })).toBeInTheDocument();
       await usuario.click(within(encabezado).getByRole("link", { name: "Inicio" }));
       expect(await screen.findByRole("heading", { name: "La Esperanza" })).toBeInTheDocument();
     }

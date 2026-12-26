@@ -5,7 +5,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OrdenSim } from "../src/api/simulada/estado";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir, elegirLote } from "./abrir";
+import { abrir, elegirLote, ponerProducto } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 const AYER = "2026-12-02";
@@ -43,52 +43,35 @@ const tabla = () => within(screen.getByRole("table", { name: "Qué va en cada ta
 
 describe("armar una orden", () => {
   const campo = (etiqueta: string) => screen.getByLabelText(etiqueta);
-  const guardar = (u: Usuario) => u.click(screen.getByRole("button", { name: "Guardar orden" }));
-  const cuenta = () => within(screen.getByRole("region", { name: "Qué va en cada tachada" }));
+  const crear = (u: Usuario) => u.click(screen.getByRole("button", { name: "Crear orden" }));
+  const equipo = () => within(screen.getByRole("region", { name: "Orden para el plaguero" }));
+  const cambiarEquipo = (u: Usuario) => u.click(equipo().getByRole("button", { name: /^Cambiar/ }));
+  const buscador = () => within(screen.getByRole("dialog", { name: "Buscar un producto" }));
+  const abrirBuscador = async (u: Usuario) => u.selectOptions(await screen.findByLabelText(/^(Elegí un|Agregar otro) producto$/), "buscar");
+  /** Los productos puestos, con su dosis. */
+  const puestos = () => screen.queryAllByLabelText(/^Dosis por ha de /).map((x) => `${x.closest(".mezcla")!.getAttribute("aria-label")} ${(x as HTMLInputElement).value}`);
+  const conTanque = () => { estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" }; };
 
   async function formulario(rol: "dueno" | "encargado" = "dueno") {
     const { usuario } = abrir(rol, "/ordenes/nueva");
     await screen.findByRole("option", { name: /^Lote 2 / }, { timeout: 5000 });
     return usuario;
   }
-  const pestana = () => within(screen.getByRole("dialog", { name: /insumo$/ }));
-  const confirmar = (u: Usuario) => u.click(pestana().getByRole("button", { name: "Confirmar insumo" }));
-  const abrirInsumo = (u: Usuario) => u.click(screen.getByRole("button", { name: /^Cargar (otro )?insumo$/ }));
-  /** Los insumos ya cargados, como se leen en la hoja: nombre y dosis. */
-  const cargados = () => within(screen.getByRole("region", { name: "Insumos" })).queryAllByRole("listitem").map((i) => i.querySelector("p")!.textContent);
 
-  async function buscar(usuario: Usuario, nombre: string) {
-    await abrirInsumo(usuario);
-    await usuario.type(pestana().getByLabelText("Buscar producto"), nombre);
-    await usuario.click(await pestana().findByRole("button", { name: new RegExp(`^${nombre}`) }));
-  }
-  async function agregar(usuario: Usuario, nombre: string, dosis: string) {
-    await buscar(usuario, nombre);
-    await usuario.type(pestana().getByLabelText(/^Dosis por ha/), dosis);
-    await confirmar(usuario);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  }
-
-  it("calcula mientras se escribe, guarda y abre la orden", async () => {
-    estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" };
+  it("se elige el lote y los productos, y se crea ahí mismo: el tanque y el caldo ya están", async () => {
+    conTanque();
     const guardadas = pedidos("POST", /^\/api\/ordenes$/);
     const usuario = await formulario();
-    await waitFor(() => expect(campo("Tanque en litros")).toHaveValue("3000"));
-    expect(campo("Caldo en litros por ha")).toHaveValue("100");
-    expect(screen.getByRole("button", { name: "Mosquito" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Crear orden" })).not.toBeInTheDocument();
     await elegirLote(usuario, "lo-2");
-    expect(campo("Hectáreas")).toHaveValue("80");
-    expect(screen.getByText("El lote tiene 80 ha limpias.")).toBeInTheDocument();
-    expect(cuenta().getByText("Aparece cuando pongas el lote, el tanque, el caldo y los insumos.")).toBeInTheDocument();
-    await agregar(usuario, "Glifosato 66%", "2,5");
-    await agregar(usuario, "Urea granulada", "3");
-    expect(cargados()).toEqual(["Glifosato 66%2,5 l/ha", "Urea granulada3 kg/ha"]);
-    expect(cuenta().getByText(/2 tachadas de 30 ha/).closest("p")).toHaveTextContent("2 tachadas de 30 ha y 1 de 20 ha");
-    expect(tabla()).toEqual([
-      ["Producto", "Llena", "Última", "Total"], ["Glifosato 66%2,5 l/ha", "75 l", "50 l", "200 l"], ["Urea granulada3 kg/ha", "90 kg", "60 kg", "240 kg"],
-      ["Agua", "2.925 l", "1.950 l", "7.800 l"],
-    ]);
-    await guardar(usuario);
+    expect(screen.getByRole("region", { name: "Dónde" })).toHaveTextContent(/80\shaEl lote entero/);
+    await ponerProducto(usuario, "pr-1");
+    await ponerProducto(usuario, "pr-2", "3");
+    expect(puestos()).toEqual(["Glifosato 66% 2,5", "Urea granulada 3"]);
+    expect(equipo().getByText("Mosquito")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Orden para el plaguero" })).toHaveTextContent(/Tanque de 3\.000\slCaldo de 100\sl\/ha/);
+    expect(equipo().getByText("Son 2 tachadas de 30 ha y 1 de 20 ha")).toBeInTheDocument();
+    await crear(usuario);
     expect(await screen.findByRole("heading", { level: 1, name: "Orden 001" })).toBeInTheDocument();
     expect(screen.getByText("Pendiente")).toBeInTheDocument();
     expect(guardadas).toHaveLength(1);
@@ -101,217 +84,179 @@ describe("armar una orden", () => {
     expect(estadoSimulada().labores).toHaveLength(2);
   });
 
-  it("la primera vez el tanque y el caldo van vacíos, con un ejemplo que nunca se usa; al guardar quedan para las próximas", async () => {
+  it("la primera vez el tanque y el caldo van vacíos, con un ejemplo que nunca se usa; al crearla quedan para las próximas", async () => {
     const usuario = await formulario();
     await elegirLote(usuario, "lo-2");
-    await agregar(usuario, "Glifosato 66%", "2,5");
-    expect(campo("Tanque en litros")).toHaveValue("");
+    await ponerProducto(usuario, "pr-1");
+    expect(await screen.findByLabelText("Tanque en litros")).toHaveValue("");
     expect(campo("Tanque en litros")).toHaveAttribute("placeholder", "Ej.: 3000");
     expect(campo("Caldo en litros por ha")).toHaveAttribute("placeholder", "Ej.: 100");
-    expect(await screen.findByText("Los ponés una vez: quedan para las próximas órdenes.")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    await guardar(usuario);
+    expect(screen.getByText("Los ponés una vez: quedan para las próximas órdenes.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Son /)).not.toBeInTheDocument();
+    await crear(usuario);
     expect(campo("Tanque en litros")).toHaveAccessibleDescription(/Escribí cuántos litros lleva el tanque\./);
     expect(campo("Caldo en litros por ha")).toHaveAccessibleDescription(/Escribí los litros de caldo por ha\./);
     expect(estadoSimulada().ordenes).toHaveLength(0);
     await usuario.type(campo("Tanque en litros"), "2500");
     await usuario.type(campo("Caldo en litros por ha"), "80");
-    await guardar(usuario);
+    await crear(usuario);
     await screen.findByRole("heading", { level: 1, name: "Orden 001" });
     expect(estadoSimulada().equipos).toEqual({ mosquito: { tanque: "2500", caldo: "80" } });
   });
 
   it("al encargado le dice quién deja cargados el tanque y el caldo", async () => {
-    await formulario("encargado");
+    const usuario = await formulario("encargado");
+    await ponerProducto(usuario, "pr-1");
     expect(await screen.findByText("El dueño puede dejarlos puestos en Valores de referencia.")).toBeInTheDocument();
   });
 
   it("con el dron van los del dron; lo que se cambia vale solo para esa orden", async () => {
     estadoSimulada().equipos = { mosquito: { tanque: "3000", caldo: "100" }, dron: { tanque: "40", caldo: "12.5" } };
     const usuario = await formulario();
-    await waitFor(() => expect(campo("Tanque en litros")).toHaveValue("3000"));
+    await elegirLote(usuario, "lo-3");
+    await ponerProducto(usuario, "pr-1", "1");
+    await cambiarEquipo(usuario);
+    expect(campo("Tanque en litros")).toHaveValue("3000");
     expect(screen.getByText("Salen de Valores de referencia. Si los cambiás acá, valen solo para esta orden.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Dron contratado" }));
     expect(campo("Tanque en litros")).toHaveValue("40");
     expect(campo("Caldo en litros por ha")).toHaveValue("12,5");
     await usuario.clear(campo("Caldo en litros por ha"));
     await usuario.type(campo("Caldo en litros por ha"), "10");
-    await elegirLote(usuario, "lo-3");
-    await agregar(usuario, "Glifosato 66%", "1");
-    await guardar(usuario);
+    await crear(usuario);
     await screen.findByRole("heading", { level: 1, name: "Orden 001" });
     expect(estadoSimulada().ordenes[0]).toMatchObject({ equipo: "dron", tanque: "40", caldo: "10", ha: "50" });
     expect(estadoSimulada().equipos.dron).toEqual({ tanque: "40", caldo: "12.5" });
   });
 
-  it("dice qué falta, sin mandar nada", async () => {
+  it("dice qué falta, junto a cada dato y sin mandar nada: toda orden lleva un lote", async () => {
     const guardadas = pedidos("POST", /^\/api\/ordenes$/);
     const usuario = await formulario();
-    await guardar(usuario);
+    await ponerProducto(usuario, "pr-2");
+    await crear(usuario);
+    expect(campo("Lote")).toBeInvalid();
     expect(screen.getByText("Elegí el lote.")).toBeInTheDocument();
-    expect(screen.getByText("Cargá al menos un insumo.")).toBeInTheDocument();
+    expect(campo("Dosis por ha de Urea granulada")).toHaveAccessibleDescription("Escribí la dosis, por ejemplo 2,5.");
     await elegirLote(usuario, "lo-2");
-    await usuario.type(campo("Tanque en litros"), "3.000");
-    await agregar(usuario, "Glifosato 66%", "2");
-    expect(cuenta().getByText("Aparece cuando pongas el lote, el tanque, el caldo y los insumos.")).toBeInTheDocument();
-    await guardar(usuario);
-    expect(screen.getByText("¿3.000 son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.")).toBeInTheDocument();
-    expect(guardadas).toHaveLength(0);
-  });
-
-  it("si los productos no entran en el caldo lo dice mientras se escribe y no guarda", async () => {
-    estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" };
-    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
-    const usuario = await formulario();
-    await waitFor(() => expect(campo("Tanque en litros")).toHaveValue("3000"));
-    await elegirLote(usuario, "lo-2");
-    await agregar(usuario, "Glifosato 66%", "250");
-    const mensaje = "Los productos suman 250 litros por ha y el caldo es de 100. Revisá las dosis o el caldo.";
-    expect(cuenta().getByText(mensaje)).toBeInTheDocument();
-    await guardar(usuario);
-    expect(campo("Caldo en litros por ha")).toHaveAccessibleDescription(new RegExp(mensaje));
-    expect(guardadas).toHaveLength(0);
-  });
-
-  it("más ha que las del lote: el error del backend queda junto al dato", async () => {
-    estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" };
-    const usuario = await formulario();
-    await waitFor(() => expect(campo("Tanque en litros")).toHaveValue("3000"));
-    await elegirLote(usuario, "lo-2");
-    await usuario.clear(campo("Hectáreas"));
-    await usuario.type(campo("Hectáreas"), "81");
-    await agregar(usuario, "Glifosato 66%", "1");
-    await guardar(usuario);
-    expect(await screen.findByText("El lote tiene 80 ha limpias.", { selector: ".campo__error" })).toBeInTheDocument();
-    expect(campo("Hectáreas")).toBeInvalid();
-  });
-
-  it("no ofrece semillas ni lo que va en bolsas, ni el que ya está; Quitar lo saca", async () => {
-    const usuario = await formulario();
-    await agregar(usuario, "Glifosato 66%", "2");
-    await abrirInsumo(usuario);
-    await usuario.type(screen.getByLabelText("Buscar producto"), "gli");
-    expect(await screen.findByText("Glifosato 66% ya está en la orden.")).toBeInTheDocument();
-    await usuario.clear(screen.getByLabelText("Buscar producto"));
-    await usuario.type(screen.getByLabelText("Buscar producto"), "soja");
-    expect(await screen.findByText(/se cuenta en bolsas: en una orden van productos en litros o en kilos\.$/)).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Cancelar" }));
-    await usuario.click(screen.getByRole("button", { name: "Quitar Glifosato 66%" }));
-    expect(cargados()).toEqual([]);
-    expect(screen.getByRole("button", { name: "Cargar insumo" })).toBeInTheDocument();
-  });
-
-  it("Cargar insumo abre su pestaña: se busca o se elige de la lista, y Cancelar o Confirmar la cierran", async () => {
-    const usuario = await formulario();
-    await usuario.click(screen.getByRole("button", { name: "Cargar insumo" }));
-    expect(screen.getByRole("dialog", { name: "Cargar insumo" })).toBeInTheDocument();
-    expect(pestana().getByLabelText("Buscar producto")).toBeInTheDocument();
-    // De la lista, sin escribir nada.
-    await usuario.click(pestana().getByRole("button", { name: "Elegir de la lista" }));
-    await usuario.click(await pestana().findByRole("button", { name: "Herbicidas" }));
-    await usuario.click(pestana().getByRole("button", { name: /^Glifosato 66%/ }));
-    expect(pestana().getByLabelText("Dosis por ha en litros")).toHaveFocus();
-    await usuario.type(pestana().getByLabelText("Dosis por ha en litros"), "2,5");
-    await usuario.click(pestana().getByRole("button", { name: "Cancelar" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(cargados()).toEqual([]);
-
-    await agregar(usuario, "Glifosato 66%", "2,5");
-    expect(cargados()).toEqual(["Glifosato 66%2,5 l/ha"]);
-    // Lo que sigue: otro insumo, o seguir para abajo.
-    expect(screen.getByRole("button", { name: "Cargar otro insumo" })).toHaveFocus();
-    expect(screen.queryByRole("button", { name: "Cargar insumo" })).not.toBeInTheDocument();
-  });
-
-  it("no confirma sin insumo ni sin dosis, y dice qué falta", async () => {
-    const usuario = await formulario();
-    await abrirInsumo(usuario);
-    await usuario.type(pestana().getByLabelText("Buscar producto"), "glifo");
-    await confirmar(usuario);
-    expect(pestana().getByRole("alert")).toHaveTextContent("Tocá un insumo de la lista. Si no está, escribí su nombre y agregalo.");
-    await usuario.click(await pestana().findByRole("button", { name: /^Glifosato 66%/ }));
-    expect(pestana().queryByRole("alert")).not.toBeInTheDocument();
-    for (const [dosis, error] of [["", "Escribí la dosis, por ejemplo 2,5."], ["0", "La dosis por ha tiene que ser más que cero."], ["dos", "Escribí la dosis, por ejemplo 2,5."], ["1.500", "¿1.500 son miles?"]]) {
-      await usuario.clear(pestana().getByLabelText(/^Dosis por ha/));
-      if (dosis) await usuario.type(pestana().getByLabelText(/^Dosis por ha/), dosis);
-      await confirmar(usuario);
-      expect(pestana().getByRole("alert")).toHaveTextContent(error);
-    }
-    expect(cargados()).toEqual([]);
-  });
-
-  it("Enter en la dosis confirma el insumo y no guarda la orden", async () => {
-    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
-    const usuario = await formulario();
-    await buscar(usuario, "Glifosato 66%");
-    await usuario.type(pestana().getByLabelText(/^Dosis por ha/), "2{Enter}");
-    expect(cargados()).toEqual(["Glifosato 66%2 l/ha"]);
     expect(screen.queryByText("Elegí el lote.")).not.toBeInTheDocument();
+    await usuario.type(campo("Tanque en litros"), "3.000");
+    expect(screen.getByText("¿3.000 son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.")).toBeInTheDocument();
+    await crear(usuario);
     expect(guardadas).toHaveLength(0);
   });
 
-  it("Cambiar abre el insumo con su dosis; si se elige otro, la dosis se escribe de nuevo", async () => {
+  it("si los productos no entran en el caldo lo dice mientras se escribe y no la crea", async () => {
+    conTanque();
+    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
     const usuario = await formulario();
-    await agregar(usuario, "Glifosato 66%", "2,5");
-    await usuario.click(screen.getByRole("button", { name: "Cambiar Glifosato 66%" }));
-    expect(screen.getByRole("dialog", { name: "Cambiar insumo" })).toBeInTheDocument();
-    expect(pestana().getByLabelText(/^Dosis por ha/)).toHaveValue("2,5");
-    await usuario.clear(pestana().getByLabelText(/^Dosis por ha/));
-    await usuario.type(pestana().getByLabelText(/^Dosis por ha/), "3");
-    await confirmar(usuario);
-    expect(cargados()).toEqual(["Glifosato 66%3 l/ha"]);
-
-    await usuario.click(screen.getByRole("button", { name: "Cambiar Glifosato 66%" }));
-    await usuario.click(pestana().getByRole("button", { name: "Elegir otro" }));
-    await usuario.type(pestana().getByLabelText("Buscar producto"), "Urea");
-    await usuario.click(await pestana().findByRole("button", { name: /^Urea granulada/ }));
-    expect(pestana().getByLabelText("Dosis por ha en kilos")).toHaveValue("");
-    await usuario.type(pestana().getByLabelText(/^Dosis por ha/), "80");
-    await confirmar(usuario);
-    expect(cargados()).toEqual(["Urea granulada80 kg/ha"]);
+    await elegirLote(usuario, "lo-2");
+    await ponerProducto(usuario, "pr-1", "250");
+    expect(await equipo().findByText("Los productos suman 250 litros por ha y el caldo es de 100. Revisá las dosis o el caldo.")).toBeInTheDocument();
+    await crear(usuario);
+    expect(guardadas).toHaveLength(0);
   });
 
-  it("un insumo que no está se da de alta en la misma pestaña y sigue con la dosis", async () => {
+  it("para hacer una parte se escriben las ha; más que las del lote, el error del backend queda junto al dato", async () => {
+    conTanque();
     const usuario = await formulario();
-    await abrirInsumo(usuario);
-    await usuario.type(pestana().getByLabelText("Buscar producto"), "Aceite mío");
-    await usuario.click(await pestana().findByRole("button", { name: "No está: agregar «Aceite mío»" }));
-    // Mientras se da de alta hay una sola acción para seguir.
-    expect(pestana().queryByRole("button", { name: "Confirmar insumo" })).not.toBeInTheDocument();
-    await usuario.selectOptions(pestana().getByLabelText("Categoría"), "Coadyuvante");
-    await usuario.selectOptions(pestana().getByLabelText("Unidad"), "Litros");
-    await usuario.click(pestana().getByRole("button", { name: "Agregar producto" }));
-    await usuario.type(await pestana().findByLabelText("Dosis por ha en litros"), "0,5");
-    await confirmar(usuario);
-    expect(cargados()).toEqual(["Aceite mío0,5 l/ha"]);
+    await elegirLote(usuario, "lo-2");
+    await usuario.click(screen.getByRole("button", { name: "Hacer una parte" }));
+    expect(campo("Hectáreas a hacer")).toHaveFocus();
+    await usuario.clear(campo("Hectáreas a hacer"));
+    await usuario.type(campo("Hectáreas a hacer"), "81");
+    await ponerProducto(usuario, "pr-1", "1");
+    await crear(usuario);
+    expect(await screen.findByText("El lote tiene 80 ha limpias.", { selector: ".campo__error" })).toBeInTheDocument();
+    expect(campo("Hectáreas a hacer")).toBeInvalid();
+    await usuario.clear(campo("Hectáreas a hacer"));
+    await usuario.type(campo("Hectáreas a hacer"), "30");
+    await crear(usuario);
+    await screen.findByRole("heading", { level: 1, name: "Orden 001" });
+    expect(estadoSimulada().ordenes[0].ha).toBe("30");
+  });
+
+  it("al cambiar de lote van las ha enteras del otro", async () => {
+    const usuario = await formulario();
+    await elegirLote(usuario, "lo-2");
+    await usuario.click(screen.getByRole("button", { name: "Hacer una parte" }));
+    await usuario.type(campo("Hectáreas a hacer"), "1");
+    await elegirLote(usuario, "lo-1");
+    expect(screen.getByRole("region", { name: "Dónde" })).toHaveTextContent(/120\shaEl lote entero/);
+  });
+
+  it("la lista no ofrece semillas ni lo que va por unidad, ni el que ya está; Sacar lo devuelve", async () => {
+    estadoSimulada().productos.push({ id: "pr-soja", catalogo_id: null, nombre: "Soja DM 46i20", categoria: "semilla", unidad: "bolsa", cultivo_id: "cu-1", kg_por_bolsa: "40.00", semillas_por_bolsa: null, precio: null, stock: "120.000" });
+    const usuario = await formulario();
+    expect(screen.queryByRole("option", { name: /^Soja DM/ })).not.toBeInTheDocument();
+    await ponerProducto(usuario, "pr-1");
+    expect(screen.queryByRole("option", { name: /^Glifosato 66%/ })).not.toBeInTheDocument();
+    await abrirBuscador(usuario);
+    await usuario.type(buscador().getByLabelText("Buscar producto"), "Glifosato 66");
+    expect(await buscador().findByText("Glifosato 66% ya está puesto.")).toBeInTheDocument();
+    await usuario.clear(buscador().getByLabelText("Buscar producto"));
+    await usuario.type(buscador().getByLabelText("Buscar producto"), "soja");
+    expect(await buscador().findByText(/se cuenta en bolsas: en una orden van productos en litros o en kilos\.$/)).toBeInTheDocument();
+    await usuario.click(buscador().getByRole("button", { name: "Cancelar" }));
+    await usuario.click(screen.getByRole("button", { name: "Sacar Glifosato 66%" }));
+    expect(puestos()).toEqual([]);
+    expect(screen.getByRole("option", { name: /^Glifosato 66%/ })).toBeInTheDocument();
+  });
+
+  it("uno del catálogo se busca, entra al tocarlo y se agrega al establecimiento con la orden", async () => {
+    conTanque();
+    const e = estadoSimulada();
+    const c = e.catalogo.find((x) => (x.unidad === "l" || x.unidad === "kg") && !e.productos.some((p) => p.catalogo_id === x.id || p.nombre === x.nombre))!;
+    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
+    const usuario = await formulario();
+    await elegirLote(usuario, "lo-2");
+    await abrirBuscador(usuario);
+    await usuario.type(buscador().getByLabelText("Buscar producto"), c.nombre);
+    await usuario.click((await buscador().findByText(c.nombre, { selector: "button span" })).closest("button")!);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await usuario.type(campo(`Dosis por ha de ${c.nombre}`), "1");
+    await crear(usuario);
+    await screen.findByRole("heading", { level: 1, name: "Orden 001" });
+    expect(guardadas[0].cuerpo).toMatchObject({ insumos: [{ producto_id: null, catalogo_id: c.id, dosis_ha: "1" }] });
+  });
+
+  it("uno que no está se da de alta ahí mismo y sigue con la dosis; al encargado no se le pide el precio", async () => {
+    const usuario = await formulario("encargado");
+    await abrirBuscador(usuario);
+    await usuario.type(buscador().getByLabelText("Buscar producto"), "Aceite mío");
+    await usuario.click(await buscador().findByRole("button", { name: "No está: agregar «Aceite mío»" }));
+    expect(buscador().queryByLabelText(/^Precio/)).not.toBeInTheDocument();
+    await usuario.selectOptions(buscador().getByLabelText("Categoría"), "Coadyuvante");
+    await usuario.selectOptions(buscador().getByLabelText("Unidad"), "Litros");
+    await usuario.click(buscador().getByRole("button", { name: "Agregar producto" }));
+    await usuario.type(await screen.findByLabelText("Dosis por ha de Aceite mío"), "0,5");
+    expect(puestos()).toEqual(["Aceite mío 0,5"]);
+    expect(screen.getByRole("group", { name: "Aceite mío" })).toHaveTextContent(/Tenés 0\sl/);
   });
 
   it("un producto nuevo que no va en litros ni en kilos no entra, y lo explica", async () => {
     const usuario = await formulario();
-    await abrirInsumo(usuario);
-    await usuario.type(screen.getByLabelText("Buscar producto"), "Pastillas");
-    await usuario.click(await screen.findByRole("button", { name: "No está: agregar «Pastillas»" }));
-    await usuario.selectOptions(screen.getByLabelText("Categoría"), "Insecticida");
-    await usuario.selectOptions(screen.getByLabelText("Unidad"), "Unidades");
-    await usuario.click(screen.getByRole("button", { name: "Agregar producto" }));
-    expect(await pestana().findByText("Pastillas se cuenta en unidades: en una orden van productos en litros o en kilos.")).toBeInTheDocument();
-    // Queda para elegir otro.
-    expect(pestana().getByLabelText("Buscar producto")).toHaveValue("");
-    await usuario.click(pestana().getByRole("button", { name: "Cancelar" }));
-    expect(cargados()).toEqual([]);
+    await abrirBuscador(usuario);
+    await usuario.type(buscador().getByLabelText("Buscar producto"), "Pastillas");
+    await usuario.click(await buscador().findByRole("button", { name: "No está: agregar «Pastillas»" }));
+    await usuario.selectOptions(buscador().getByLabelText("Categoría"), "Insecticida");
+    await usuario.selectOptions(buscador().getByLabelText("Unidad"), "Unidades");
+    await usuario.click(buscador().getByRole("button", { name: "Agregar producto" }));
+    expect(await buscador().findByText("Pastillas se cuenta en unidades: en una orden van productos en litros o en kilos.")).toBeInTheDocument();
+    expect(buscador().getByLabelText("Buscar producto")).toHaveValue("");
+    await usuario.click(buscador().getByRole("button", { name: "Cancelar" }));
+    expect(puestos()).toEqual([]);
   });
 
   it("si se corta al guardar, reintentar manda la misma clave y no la duplica (RNF-01)", async () => {
-    estadoSimulada().equipos.mosquito = { tanque: "3000", caldo: "100" };
+    conTanque();
     const guardadas = pedidos("POST", /^\/api\/ordenes$/);
     servidor.use(http.post("*/api/ordenes", () => HttpResponse.error(), { once: true }));
     const usuario = await formulario();
-    await waitFor(() => expect(campo("Tanque en litros")).toHaveValue("3000"));
     await elegirLote(usuario, "lo-2");
-    await agregar(usuario, "Glifosato 66%", "2,5");
-    await guardar(usuario);
+    await ponerProducto(usuario, "pr-1", "2,5");
+    await crear(usuario);
     expect(await screen.findByText(/No sabemos si se guardó/)).toBeInTheDocument();
-    await guardar(usuario);
+    await crear(usuario);
     await screen.findByRole("heading", { level: 1, name: "Orden 001" });
     expect(guardadas).toHaveLength(2);
     expect(guardadas[0].clave).toBe(guardadas[1].clave);

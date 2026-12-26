@@ -36,6 +36,16 @@ export async function elegirLote(usuario: ReturnType<typeof abrir>["usuario"], i
   await usuario.selectOptions(screen.getByLabelText("Lote"), id);
 }
 
+/** Suma un producto del establecimiento a la orden o a la cuenta; con `dosis`, en vez de la de la última vez. */
+export async function ponerProducto(usuario: ReturnType<typeof abrir>["usuario"], id: string, dosis?: string) {
+  const lista = await screen.findByLabelText(/^(Elegí un producto|Agregar otro producto)$/);
+  await usuario.selectOptions(lista, id);
+  if (dosis === undefined) return;
+  const casillero = screen.getAllByLabelText(/^Dosis por ha de /).at(-1)!;
+  await usuario.clear(casillero);
+  await usuario.type(casillero, dosis);
+}
+
 /**
  * Como `abrir`, pero con el historial de la ventana, para probar el botón atrás. En un navegador, React vuelve a dibujar
  * entre un oyente y el siguiente del mismo "atrás", y el que se dio de baja en el medio no lo recibe. jsdom los llama a

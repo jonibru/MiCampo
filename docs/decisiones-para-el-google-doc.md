@@ -88,11 +88,11 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 #### RF-48, reemplaza el texto
 
-> Calcular aplicación. Desde el lote, con sus ha ya puestas, la dosis de cada producto dice cuánto lleva. Al lado va lo que hay en stock y, si no alcanza, cuánto falta: es solo para saber y no frena. Lo de las órdenes pendientes no se resta, se avisa; si la orden es del mismo lote, lo dice. "Crear orden de trabajo" abre la orden para el plaguero con el lote, las ha, los productos y las dosis puestos. Lo que lleva y lo que falta se redondean para arriba, y las bolsas van enteras. Con semillas es solo la cuenta. No carga nada ni descuenta stock (26/12/2026).
+> Calcular aplicación. Se elige el lote (desde un lote ya viene elegido) y sus ha salen de ahí; si no se hace entero, se escribe la parte. La dosis de cada producto dice cuánto lleva. Al lado va lo que hay en stock y, si no alcanza, cuánto falta: es solo para saber y no frena. Lo de las órdenes pendientes no se resta, se avisa; si la orden es del mismo lote, lo dice. "Crear orden" guarda la orden para el plaguero ahí mismo, con el tanque y el caldo de Valores de referencia, que se pueden cambiar. "Cargar" abre esta misma pantalla: hay una sola forma de armar una orden, y toda orden lleva un lote. Lo que lleva y lo que falta se redondean para arriba, y las bolsas van enteras. Con semillas es solo la cuenta. Ni la cuenta ni la orden descuentan stock (26/12/2026).
 
 #### Registro de decisiones, filas nuevas
 
 | 26 Dic 2026 | El stock y para cuántas ha da van en una sola pantalla, por tipo (RF-03) | Había que mirar dos pantallas para saber lo mismo |
 |---|---|---|
-| 26 Dic 2026 | Calcular aplicación reemplaza a "¿Para cuántas ha alcanza?" y arma la orden (RF-48) | La cuenta se hacía en una pantalla y se volvía a escribir en la orden |
+| 26 Dic 2026 | Calcular aplicación reemplaza a "¿Para cuántas ha alcanza?" y arma la orden (RF-48) | La cuenta se hacía en una pantalla y se volvía a escribir en la orden; ahora es una sola |
 | 26 Dic 2026 | Lo de las órdenes pendientes se avisa y no se resta (RF-48) | Al calcular un lote con su orden hecha, la restaba dos veces |

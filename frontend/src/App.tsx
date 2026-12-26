@@ -26,7 +26,6 @@ import { Stock } from "./pantallas/Stock";
 import { Gastos } from "./pantallas/Gastos";
 import { GastoCampana } from "./pantallas/GastoCampana";
 import { GastoPeriodo } from "./pantallas/GastoPeriodo";
-import { CargarOrden } from "./pantallas/ordenes/CargarOrden";
 import { DetalleOrden } from "./pantallas/ordenes/DetalleOrden";
 import { Ordenes } from "./pantallas/ordenes/Ordenes";
 import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
@@ -154,7 +153,7 @@ function ConSesion() {
         <Route path="/cuanto-me-deja/:id" element={<CalculadoraLote />} />
         <Route path="/cuanto-me-deja/cerrado/:ciclo" element={<CuentaCerrada />} />
         <Route path="/ordenes" element={<Ordenes />} />
-        <Route path="/ordenes/nueva" element={<CargarOrden />} />
+        <Route path="/ordenes/nueva" element={<Aplicacion orden />} />
         <Route path="/ordenes/:id" element={<DetalleOrden />} />
         <Route path="/labores" element={<LaboresEnHistorial />} />
         <Route path="/labores/nueva" element={<CargarLabor />} />
@@ -268,8 +267,14 @@ function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
   // Elegir otra carga con una a medias pregunta antes de descartarla.
   const [aDescartar, setADescartar] = useState<{ carga: (typeof CARGAS)[number]; perdida: TipoCarga } | null>(null);
   // Desde un lote, la orden ya va con ese lote elegido.
-  const lote = useLocation().pathname.match(/^\/lotes\/([^/]+)/)?.[1];
-  const ir = (c: (typeof CARGAS)[number]) => { alCerrar(); navegar(c.tipo === "orden" && lote ? `${c.a}?lote=${lote}` : c.a, { state: origen(c.a) }); };
+  const { pathname } = useLocation();
+  const lote = pathname.match(/^\/lotes\/([^/]+)/)?.[1];
+  const ir = (c: (typeof CARGAS)[number]) => {
+    alCerrar();
+    // En Calcular aplicación la orden se crea ahí mismo: irse a otra perdería la cuenta.
+    if (c.tipo === "orden" && pathname === "/aplicacion") return;
+    navegar(c.tipo === "orden" && lote ? `${c.a}?lote=${lote}` : c.a, { state: origen(c.a) });
+  };
 
   if (aDescartar) {
     return (
