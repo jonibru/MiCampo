@@ -5,11 +5,13 @@ y las 130, y «¿me podés discriminar cuánto en servicio y cuánto en insumos?
 (Los nombres están cambiados.)
 """
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from bot.test_consulta_gasto import elegir, est, labor, preguntar  # noqa: F401  (est es una fixture)
 from db.helpers import crear_establecimiento
-from micampo.bot import consulta_lote, prompts
+from micampo.bot import consulta_gasto, consulta_lote, prompts
+from micampo.bot.formato import formatear
 from micampo.db import transaccion
 from micampo.operaciones import campos as c
 from micampo.operaciones import gastos
@@ -20,13 +22,12 @@ POR_LOTE = ("- Lote las 130 (Julio Acosta), Soja 2026/27 (en curso): US$ 1.300 (
             "- Lote las 80 (Julio Acosta), Soja 2026/27 (en curso): US$ 1.440 (US$ 18/ha)\n"
             "Total: US$ 2.740 (US$ 13,05/ha en 210 ha).\n")
 RESUMEN = "Gasto en Julio Acosta, por lote:\n" + POR_LOTE + "Insumos US$ 640 y servicios US$ 2.100."
-DESGLOSE = ("Gasto en Julio Acosta, por lote:\n"
-            "- Lote las 130 (Julio Acosta), Soja 2026/27 (en curso): US$ 1.300 (US$ 10/ha). Insumos US$ 0 (US$ 0/ha) y "
-            "servicios US$ 1.300 (US$ 10/ha).\n"
-            "- Lote las 80 (Julio Acosta), Soja 2026/27 (en curso): US$ 1.440 (US$ 18/ha). Insumos US$ 640 (US$ 8/ha) y "
-            "servicios US$ 800 (US$ 10/ha).\n"
-            "Total: US$ 2.740 (US$ 13,05/ha en 210 ha).\n"
-            "Insumos US$ 640 (US$ 3,05/ha) y servicios US$ 2.100 (US$ 10/ha).")
+TITULO = "Gasto en Julio Acosta, Soja 2026/27: US$ 2.740 (US$ 13,05/ha en 210 ha)\n"
+SERVICIOS = "Servicios: US$ 2.100 (US$ 10/ha)\n- Siembra: US$ 2.100 (US$ 10/ha)"
+INSUMOS = "Insumos: US$ 640 (US$ 3,05/ha)\n- Glifosato: US$ 640 (160 l)"
+DESGLOSE = (TITULO + SERVICIOS + "\n" + INSUMOS + "\nPor lote:\n"
+            "- Lote las 130: US$ 1.300 (US$ 10/ha)\n"
+            "- Lote las 80: US$ 1.440 (US$ 18/ha)")
 
 
 @pytest.fixture
@@ -64,49 +65,91 @@ def test_el_campo_nombrado_a_medias_y_sus_lotes_por_las_ha(worker, canal, enviar
     assert preguntar(worker, canal, enviar, acosta["tel_dueno"], texto) == RESUMEN
 
 
-def test_discriminar_insumos_y_servicios_de_un_campo(worker, canal, enviar, acosta, modelo):
+@pytest.mark.parametrize("desglose,respuesta", [("todo", DESGLOSE), ("servicios", TITULO + SERVICIOS),
+                                                ("insumos", TITULO + INSUMOS)])
+def test_discriminar_insumos_y_servicios_de_un_campo(worker, canal, enviar, acosta, modelo, desglose, respuesta):
     texto = elegir(modelo, "¿Me podés discriminar cuánto gasté en servicio y cuánto en insumos?",
-                   {"campo": "Julio Acosta", "desglose": True})
-    assert preguntar(worker, canal, enviar, acosta["tel_dueno"], texto) == DESGLOSE
+                   {"campo": "Julio Acosta", "desglose": desglose})
+    assert preguntar(worker, canal, enviar, acosta["tel_dueno"], texto) == respuesta
 
 
 def test_el_encargado_sin_costos_no_ve_el_desglose(worker, canal, enviar, acosta, modelo):
-    texto = elegir(modelo, "¿cuánto en insumos?", {"campo": "Julio Acosta", "desglose": True})
+    texto = elegir(modelo, "¿cuánto en insumos?", {"campo": "Julio Acosta", "desglose": "todo"})
     assert preguntar(worker, canal, enviar, acosta["tel_encargado"], texto) == gastos.SIN_PERMISO
 
 
 def test_aislamiento_el_campo_a_medias_de_otro_establecimiento(worker, canal, enviar, admin, acosta, modelo):
     otro = crear_establecimiento(admin, "Bot desglose vecino")
     tel = admin.execute("select telefono_whatsapp from usuario where id = %s", (otro["dueno"],)).fetchone()[0]
-    texto = elegir(modelo, "¿cuánto gasté en lo de Acosta?", {"lote": "Lote Acosta", "desglose": True})
+    texto = elegir(modelo, "¿cuánto gasté en lo de Acosta?", {"lote": "Lote Acosta", "desglose": "todo"})
     assert preguntar(worker, canal, enviar, tel, texto).startswith("No encontré «Lote Acosta»")
 
 
 # El desglose en las demás consultas de gasto ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("eleccion,renglones", [
-    ({"lote": "lote 1"}, ["Insumos US$ 800 (US$ 7,62/ha) y servicios US$ 1.500 (US$ 14,29/ha)."]),
-    ({"lote": "lote 2"}, ["Insumos US$ 0 (US$ 0/ha) y servicios US$ 500 (US$ 10/ha)."]),
-    ({"lote": "lote 1", "campana": "anterior"},
-     ["Insumos US$ 0 (US$ 0/ha), servicios US$ 800 (US$ 8/ha) y embolsado US$ 150 (US$ 1,5/ha)."]),
-    ({"cultivo": "soja"}, ["- Lote 2: US$ 500 (US$ 10/ha). Insumos US$ 0 (US$ 0/ha) y servicios US$ 500 (US$ 10/ha).",
-                           "Insumos US$ 800 (US$ 5,16/ha) y servicios US$ 2.000 (US$ 12,9/ha)."]),
+    ({"lote": "lote 1"}, ["Gasto en el Lote 1, Soja 2026/27 (en curso): US$ 2.300 (US$ 21,9/ha en 105 ha)",
+                          "Servicios: US$ 1.500 (US$ 14,29/ha)", "- Siembra: US$ 1.000 (US$ 9,52/ha)",
+                          "- Pulverización con mosquito: US$ 500 (US$ 4,76/ha)", "- Disco desencontrado: sin costo cargado",
+                          "Insumos: US$ 800 (US$ 7,62/ha)", "- Glifosato: US$ 800 (200 l)"]),
+    ({"lote": "lote 2"}, ["Servicios: US$ 500 (US$ 10/ha)", "Insumos: US$ 0 (US$ 0/ha)"]),
+    ({"lote": "lote 1", "campana": "anterior"}, ["Embolsado: US$ 150 (US$ 1,5/ha)"]),
+    ({"cultivo": "soja"}, ["Gasto en la campaña Soja 2026/27: US$ 2.800 (US$ 18,06/ha en 155 ha)",
+                           "Servicios: US$ 2.000 (US$ 12,9/ha)", "- Glifosato: US$ 800 (200 l)", "Por lote:",
+                           "- Lote 2: US$ 500 (US$ 10/ha)"]),
     ({"campana": "actual"}, ["- Maíz 2026/27: US$ 600 (US$ 20/ha en 30 ha). Insumos US$ 0 (US$ 0/ha) y servicios US$ 600 "
-                             "(US$ 20/ha).", "Entre todos los lotes: insumos US$ 800 y servicios US$ 2.600."]),
-    ({"lote": "lote 1", "periodo": "mes", "mes": 11}, ["Insumos US$ 800 (US$ 7,62/ha) y servicios US$ 1.500 (US$ 14,29/ha)."]),
+                             "(US$ 20/ha).", "Entre todos los lotes: insumos US$ 800 y servicios US$ 2.600.",
+                             consulta_gasto.PEDIR_DETALLE]),
+    ({"lote": "lote 1", "periodo": "mes", "mes": 11}, ["Servicios: US$ 1.500 (US$ 14,29/ha)",
+                                                       "- Glifosato: US$ 800 (200 l)"]),
     ({"lote": "lote 1", "comparar": "anterior"},
      ["- Soja 2026/27: US$ 2.300 (US$ 21,9/ha en 105 ha). Insumos US$ 800 (US$ 7,62/ha) y servicios US$ 1.500 "
       "(US$ 14,29/ha)."]),
     ({"comparar": "anterior"}, ["- Campaña 2026/27: US$ 3.900 (US$ 21,08/ha en 185 ha). Insumos US$ 800 y servicios "
                                 "US$ 2.600."]),
     ({"campo": "La Loma"}, ["- Lote 3, Maíz 2026/27 (en curso): US$ 600 (US$ 20/ha). Insumos US$ 0 (US$ 0/ha) y servicios "
-                            "US$ 600 (US$ 20/ha)."]),
+                            "US$ 600 (US$ 20/ha).", consulta_gasto.PEDIR_DETALLE]),
 ])
 def test_el_desglose_vale_en_todas_las_consultas_de_gasto(worker, canal, enviar, est, modelo, eleccion, renglones):  # noqa: F811
-    texto = elegir(modelo, "discriminámelo en insumos y servicios", {**eleccion, "desglose": True})
+    texto = elegir(modelo, "discriminámelo en insumos y servicios", {**eleccion, "desglose": "todo"})
     respuesta = preguntar(worker, canal, enviar, est["tel_dueno"], texto).split("\n")
     for renglon in renglones:
         assert renglon in respuesta, "\n".join(respuesta)
+
+
+def test_el_desglose_suma_lo_mismo_que_el_total(pool, est):  # noqa: F811
+    """El detalle sale de otra cuenta que los totales: tienen que dar igual (HU-07)."""
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        g = gastos.gasto_lote(conn, est["lote"])[0]
+        periodo = (date(2026, 11, 1), date(2026, 11, 30))
+        for total, d in ((g, gastos.detalle_ciclos(conn, [g.ciclo_id])),
+                         (gastos.gasto_periodo(conn, *periodo), gastos.detalle_periodo(conn, *periodo, None))):
+            assert sum(s.total_usd for s in d.servicios) == total.servicios_usd
+            assert sum(i.total_usd for i in d.insumos) == total.insumos_usd
+
+
+def test_muchos_insumos_se_cortan_y_el_resto_va_sumado():
+    def detalle(n):
+        return gastos.DetalleGasto([], [gastos.InsumoUsado(None, f"P{k}", "l", Decimal(k), Decimal(100 - k), 0)
+                                        for k in range(1, n + 1)])
+    x = consulta_gasto._Suma(Decimal(0), Decimal(0), Decimal(0))
+    lineas = consulta_gasto._partes(x, detalle(13), "insumos", Decimal(1))
+    assert len(lineas) == 12 and lineas[-1] == "- Y 3 más: US$ 264"
+    assert consulta_gasto._partes(x, detalle(11), "insumos", Decimal(1))[-1] == "- P11: US$ 89 (11 l)"
+
+
+def test_un_insumo_sin_precio_se_dice():
+    i = gastos.InsumoUsado(None, "Randap", "bolsa", Decimal(1), Decimal(0), 1)
+    assert consulta_gasto._insumo(i) == "- Randap: sin precio (1 bolsa)"
+
+
+def test_el_desglose_con_formato_de_whatsapp():
+    assert formatear(DESGLOSE) == (
+        "💰 *Gasto en Julio Acosta, Soja 2026/27:* US$ 2.740 (US$ 13,05/ha en 210 ha)\n\n"
+        "🚜 *Servicios:* US$ 2.100 (US$ 10/ha)\n- Siembra: US$ 2.100 (US$ 10/ha)\n\n"
+        "🧪 *Insumos:* US$ 640 (US$ 3,05/ha)\n- Glifosato: US$ 640 (160 l)\n\n"
+        "*Por lote:*\n- Lote las 130: US$ 1.300 (US$ 10/ha)\n"
+        "- Lote las 80: US$ 1.440 (US$ 18/ha)")
 
 
 # Cómo se nombra el lugar -----------------------------------------------------------------------------------------------
@@ -146,6 +189,6 @@ def test_un_lote_con_ese_nombre_va_antes_que_un_campo_a_medias(lugares):
 
 
 def test_el_modelo_puede_pedir_el_desglose():
-    assert prompts.ESQUEMA_CONSULTA["properties"]["desglose"] == {"type": "boolean"}
+    assert prompts.ESQUEMA_CONSULTA["properties"]["desglose"]["enum"] == ["todo", "servicios", "insumos"]
     assert "desglose" not in prompts.ESQUEMA_CONSULTA["required"]          # opcional: no suma una unión
     assert "discriminar" in prompts.SELECTOR_CONSULTA

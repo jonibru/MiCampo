@@ -4,7 +4,7 @@ para que se lean más fácil.
 Se aplica en el canal de WhatsApp, al mandar: el bot arma siempre el texto liso (es el que queda en evento_bot y el
 que miran los tests), y acá se le agrega el formato con reglas fijas. Cada carga o consulta lleva uno al
 principio (✅ en lo que se cargó, o el del tema), ⚠️ en el primer «Ojo:» y como mucho dos más, que marcan dónde mirar:
-🗓️ el período de una consulta, 💰 la plata, 🚜 el detalle por labor y 👉 lo que hay que contestar o dónde seguir.
+🗓️ el período de una consulta, 💰 la plata, 🚜 el detalle por labor, 🧪 los insumos y 👉 lo que hay que contestar o dónde seguir.
 
 También separa con un renglón en blanco las partes del mensaje (pedido del 20/12/2026): el título, las listas, los
 avisos y la pregunta. Varias cargas juntas ya vienen separadas entre sí, y cada una va compacta.
@@ -15,7 +15,7 @@ import re
 _GASOIL = ("Gasoil", "Compra de gasoil", "Gasoil que trajeron", "Gasoil comprado y traído")
 _ROTULOS = ("Labor", "Lluvia", "Compra", *_GASOIL, "Desmonte", "Ciclo", "Costo", "Contratada", "Temporales",
             "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
-            "Por ha")
+            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote")
 # La silobolsa va con su nombre: «Silobolsa 3: 120 t de girasol…».
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silobolsa(?: [^:\n(]{1,70})?):(?=\s|$)")
 
@@ -29,7 +29,8 @@ _HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvi
 # Los emojis de más, por renglón: los rótulos de plata y los del detalle por labor.
 MAX_EXTRAS = 2
 _PLATA = ("Costo", "Precio", "Precio anotado", "Total de la factura", "Total")
-_POR_LABOR = ("Por labor", "Por labor, por ha")
+_POR_LABOR = ("Por labor", "Por labor, por ha", "Servicios")
+_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:")   # del desglose del gasto: cada una pegada a su lista
 _MAS = re.compile(r"^(?:- )?Y \d+ .*más")
 _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 
@@ -78,6 +79,10 @@ _ITEM = re.compile(r"^(?:- |\d{1,2}\. )")
 def _va_separada(antes: str, linea: str, *, segunda: bool, ultima: bool) -> bool:
     """Si entre dos renglones seguidos va uno en blanco."""
     if not antes or not linea:
+        return False
+    if linea.startswith(_PARTES):
+        return True
+    if antes.startswith(_PARTES) and _ITEM.match(linea):
         return False
     rotulo = _ROTULO.match(antes)
     return (bool(_ITEM.match(antes)) != bool(_ITEM.match(linea))                        # antes y después de una lista
@@ -146,7 +151,7 @@ def _formatear(texto: str, *, separar: bool) -> str:
             ojo = True
         elif rotulo := _ROTULO.match(linea):
             marca = "" if i == 0 else extra("💰") if rotulo.group(1) in _PLATA else \
-                extra("🚜") if rotulo.group(1) in _POR_LABOR else ""
+                extra("🚜") if rotulo.group(1) in _POR_LABOR else extra("🧪") if rotulo.group(1) == "Insumos" else ""
             lineas[i] = marca + _ROTULO.sub(r"*\1:*", linea, count=1)
         elif i and _MAS.match(linea):
             lineas[i] = extra("👉") + linea

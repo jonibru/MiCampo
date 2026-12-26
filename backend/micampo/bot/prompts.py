@@ -157,9 +157,10 @@ Consultas disponibles:
   establecimiento esta campaña"). Si pregunta por un período y no por una campaña ("este mes", "en noviembre", "esta
   semana"), poné el período como en lluvia y campana en null. Si quiere comparar con otra campaña ("comparame con
   el año pasado", "¿gasté más que en la 25/26?"), poné comparar: anterior (la campaña anterior) o anio (una campaña
-  nombrada, con su año de inicio en anio_comparar); si no compara, null. Si quiere saber cuánto es de insumos y cuánto de
-  servicios o labores, o pide separar, discriminar, desglosar o detallar el gasto ("¿cuánto en servicios y cuánto en
-  insumos?", "discriminámelo"), poné desglose en true, también si sigue la charla sobre un gasto que ya se contestó (con el
+  nombrada, con su año de inicio en anio_comparar); si no compara, null. En desglose, si quiere saber en qué se
+  gastó: servicios (solo las labores: "¿cuánto gasté en servicios?"), insumos (solo los productos: "¿cuánto se fue en
+  insumos?", "¿qué insumos usé y cuánto salieron?") o todo (las dos cosas, o pide separar, discriminar, desglosar o
+  detallar: "¿cuánto en servicios y cuánto en insumos?", "discriminámelo"), también si sigue la charla sobre un gasto que ya se contestó (con el
   mismo lote, campo, cultivo, campaña y período de esa consulta); si no lo pide, se omite.
 - margen: cuánto deja o cuánto se gana con un lote, o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "¿y si rinde
   2.500?", "¿con cuánto empato en el lote 3?", "¿cuánto tengo que sacar para no perder?"). Poné lote y
@@ -214,7 +215,7 @@ ESQUEMA_CONSULTA = {
         # Opcionales sin unión (la API limita las uniones): si el modelo no los usa, los omite y valen None.
         "comparar": {"type": "string", "enum": list(consulta_gasto.COMPARAR)},
         "anio_comparar": {"type": "integer"},
-        "desglose": {"type": "boolean"},
+        "desglose": {"type": "string", "enum": list(consulta_gasto.DESGLOSES)},
         "estado_ciclo": {"type": "string", "enum": list(consulta_listas.ESTADOS)},
         "tipo_carga": {"type": "string", "enum": list(consulta_listas.TIPOS_CARGA)},
         "punto": {"type": "string"},

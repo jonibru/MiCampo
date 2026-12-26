@@ -28,11 +28,11 @@ contiene = ["Las 80", "Las 130", "US$ 2.100"]
 
 [[turnos]]
 persona = "Describímelo, por favor, en servicios, cuánto gasté en servicio y cuánto gasté en insumos."
-contiene = ["Insumos US$ 0", "servicios US$ 800", "servicios US$ 1.300", "servicios US$ 2.100"]
+contiene = ["Servicios: US$ 2.100", "Siembra: US$ 2.100", "Insumos: US$ ", "Por lote", "Las 80", "Las 130"]
 
 [[turnos]]
 persona = "¿Me podés discriminar, por favor, cuánto gasté en servicio y cuánto en insumos?"
-contiene = ["Insumos US$ 0", "servicios US$ 800", "servicios US$ 1.300", "servicios US$ 2.100"]
+contiene = ["Servicios: US$ 2.100", "Siembra: US$ 2.100", "Insumos: US$ ", "Por lote", "Las 80", "Las 130"]
 
 [resultado]
 cargadas = { labor = 2 }

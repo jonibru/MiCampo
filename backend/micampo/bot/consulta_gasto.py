@@ -18,8 +18,10 @@ dijeron. Los números salen de micampo.operaciones.gastos, la misma operación d
 - Con período («este mes»): lo cargado en esas fechas, del lugar o de todo el establecimiento.
 - Con comparar: dos campañas del mismo lote, cultivo o establecimiento, lado a lado y por ha.
 - Cuánto es de insumos y cuánto de servicios: siempre en el total de un lote, de una campaña y de un campo con un
-  solo grano. Si lo piden aparte (`desglose`: «¿cuánto en servicios y cuánto en insumos?»), también en cada línea y por
-  ha, en cualquiera de las consultas de gasto (log del 26/12/2026: se repetía el total sin separar).
+  solo grano (log del 26/12/2026: se repetía el total sin separar).
+- Si piden el desglose (`desglose`, pedido del 26/12/2026): de un lote, un campo, un grano o un período, el servicio de
+  cada labor y los insumos usados con su cantidad, o una sola de las dos partes si preguntan por esa. Sin fechas: para
+  eso está el historial. Con granos distintos, todo el establecimiento o al comparar: los dos importes en cada línea.
 - Lote ambiguo, inexistente o «este lote» sin nombre: se ayuda a hacer la consulta completa.
 - El desmonte de un lote es gasto del establecimiento (RN-18): se aclara aparte, no suma al lote.
 - Las labores con costo incompleto suman lo que tienen; se dice cuáles son y qué les falta.
@@ -41,8 +43,10 @@ from micampo.operaciones.comun import ve_costos
 
 CAMPANAS = ("actual", "anterior", "anio")
 COMPARAR = ("anterior", "anio")
+DESGLOSES = ("todo", "servicios", "insumos")
 MAX_LINEAS = 10
 MAX_RUBROS = 6
+MAX_INSUMOS = 10
 MAX_PENDIENTES = 5
 PREGUNTA = "¿cuánto se gastó en"
 
@@ -167,9 +171,61 @@ def _sumar(partes) -> _Suma:
                    for c in ("insumos_usd", "servicios_usd", "embolsado_usd")))
 
 
-def _en_linea(x, desglose: bool, ha: Decimal | None) -> str:
+def _en_linea(x, desglose: str | None, ha: Decimal | None) -> str:
     """El desglose al final del renglón de un lote o de un grano, si lo pidieron."""
     return f". {_composicion(x, True, ha)}" if desglose else ""
+
+
+_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades")}
+PEDIR_DETALLE = "Para ver las labores y los insumos, preguntame por un lote o un cultivo."
+
+
+def _insumo(i: op.InsumoUsado) -> str:
+    """«- Glifosato: US$ 800 (200 l)»."""
+    uno, varias = _UNIDADES.get(i.unidad, (i.unidad, i.unidad))
+    cantidad = "" if i.cantidad is None else f"{fmt_numero(i.cantidad, 1)} {uno if i.cantidad == 1 else varias}"
+    if i.sin_precio and not i.total_usd:
+        return f"- {i.nombre}: sin precio" + (f" ({cantidad})" if cantidad else "")
+    return f"- {i.nombre}: {_usd(i.total_usd)}" + (f" ({cantidad})" if cantidad else "")
+
+
+def _partes(x, d: op.DetalleGasto, desglose: str, ha: Decimal) -> list[str]:
+    """Las partes del gasto que se pidieron: «Servicios: …» con cada labor e «Insumos: …» con cada producto."""
+    lineas = []
+    if desglose != "insumos":
+        lineas.append(f"Servicios: {_usd(x.servicios_usd)}{_ha(op._por_ha(x.servicios_usd, ha))}")
+        lineas += [f"- {s.nombre}: " + ("sin costo cargado" if s.sin_costo and not s.total_usd else
+                                        f"{_usd(s.total_usd)}{_ha(op._por_ha(s.total_usd, ha))}") for s in d.servicios]
+    if desglose != "servicios":
+        lineas.append(f"Insumos: {_usd(x.insumos_usd)}{_ha(op._por_ha(x.insumos_usd, ha))}")
+        # Uno solo de más se dice: el renglón «Y 1 más» ocuparía lo mismo.
+        corte = MAX_INSUMOS if len(d.insumos) > MAX_INSUMOS + 1 else len(d.insumos)
+        lineas += [_insumo(i) for i in d.insumos[:corte]]
+        if d.insumos[corte:]:
+            resto = sum((i.total_usd for i in d.insumos[corte:]), Decimal(0))
+            lineas.append(f"- Y {len(d.insumos) - corte} más: {_usd(resto)}")
+    if desglose == "todo" and x.embolsado_usd:
+        lineas.append(f"Embolsado: {_usd(x.embolsado_usd)}{_ha(op._por_ha(x.embolsado_usd, ha))}")
+    return lineas
+
+
+def _detalle_ciclos(conn, ciclos: list[op.GastoCiclo], donde: str, desglose: str, nombres: dict | None) -> str:
+    """El desglose de uno o varios lotes con el mismo grano y campaña. Con `nombres`, también el total de cada lote."""
+    total, ha = sum((g.total_usd for g in ciclos), Decimal(0)), sum((g.ha_limpias for g in ciclos), Decimal(0))
+    por_ha = f" ({_usd(op._por_ha(total, ha))}/ha en {fmt_numero(ha)} ha)" if ha > 0 else ""
+    lineas = [f"Gasto {donde}: {_usd(total)}{por_ha}"]
+    lineas += _partes(_sumar(ciclos), op.detalle_ciclos(conn, [g.ciclo_id for g in ciclos]), desglose, ha)
+    if nombres is not None and len(ciclos) > 1 and desglose == "todo":
+        lineas.append("Por lote:")
+        lineas += [f"- {nombres.get(g.lote_id, g.lote)}: {_usd(g.total_usd)}{_ha(g.total_ha_usd)}"
+                   for g in ciclos[:MAX_LINEAS]]
+        if len(ciclos) > MAX_LINEAS:
+            lineas.append(f"- Y {len(ciclos) - MAX_LINEAS} lotes más en el panel.")
+    pendientes = sorted((p for g in ciclos for p in g.pendientes), key=lambda p: p.fecha)
+    lineas += _ojo(sum(g.incompletas for g in ciclos), pendientes, nombres)
+    if len(ciclos) == 1:
+        lineas += [t for t in (_desmontes(ciclos[0].desmontes),) if t]
+    return "\n".join(lineas)
 
 
 def _ojo(incompletas: int, pendientes: list[op.Pendiente], nombres: dict | None = None) -> list[str]:
@@ -218,10 +274,10 @@ def _rubros(por_labor: list[op.RubroLabor]) -> list[str]:
     return lineas
 
 
-def _detalle_ciclo(g: op.GastoCiclo, donde: str, desglose: bool) -> str:
+def _detalle_ciclo(g: op.GastoCiclo, donde: str) -> str:
     lineas = [f"Gasto en {donde}, {_ciclo(g)}: {_usd(g.total_usd)}{_por_ha(g)}."]
     lineas += _rubros(g.por_labor)
-    lineas += [x for x in (_composicion(g, desglose, g.ha_limpias),) if x] + _ojo(g.incompletas, g.pendientes)
+    lineas += [x for x in (_composicion(g),) if x] + _ojo(g.incompletas, g.pendientes)
     lineas += [x for x in (_desmontes(g.desmontes),) if x]
     return "\n".join(lineas)
 
@@ -253,27 +309,37 @@ def _lugar(conn, lugar: consulta_lote.Lugar, anio, cultivo, desglose, detalle) -
     if not ciclos:
         return f"No hay gastos cargados en {lugar.en}{_filtro(anio, cultivo)}.", {**detalle, "resultado": "ninguno"}
     if len(ciclos) == 1:
-        return _detalle_ciclo(ciclos[0], lugar.en, desglose), {**detalle, "resultado": "ciclo"}
+        texto = (_detalle_ciclos(conn, ciclos, f"en {lugar.en}, {_ciclo(ciclos[0])}", desglose, None) if desglose
+                 else _detalle_ciclo(ciclos[0], lugar.en))
+        return texto, {**detalle, "resultado": "ciclo"}
     nombres = _nombres_lotes(conn)
+    campanas = {(g.cultivo_id, g.campana_anio) for g in ciclos}
+    un_grano = len(campanas) == 1 and None not in next(iter(campanas))
     if lugar.es_campo:
         ciclos.sort(key=lambda g: normalizar(nombres.get(g.lote_id, g.lote)))
+    if desglose and un_grano:
+        if {g.campo for g in ciclos} == {lugar.en}:          # el título ya dice el campo: no se repite en cada lote
+            nombres = {g.lote_id: g.lote for g in ciclos}
+        return (_detalle_ciclos(conn, ciclos, f"en {lugar.en}, {ciclos[0].ciclo}", desglose, nombres),
+                {**detalle, "resultado": "varios"})
     lineas = [f"Gasto en {lugar.en}, {'por lote' if lugar.es_campo else 'por campaña'}:"]
     lineas += [f"- {nombres.get(g.lote_id, g.lote) + ', ' if lugar.es_campo else ''}{_ciclo(g)}: {_usd(g.total_usd)}"
                f"{_ha(g.total_ha_usd)}{_en_linea(g, desglose, g.ha_limpias)}" for g in ciclos[:MAX_LINEAS]]
     if len(ciclos) > MAX_LINEAS:
         lineas.append(f"Y {len(ciclos) - MAX_LINEAS} más en el panel.")
-    campanas = {(g.cultivo_id, g.campana_anio) for g in ciclos}
-    if len(campanas) == 1 and None not in next(iter(campanas)):
+    if un_grano:
         total = sum((g.total_usd for g in ciclos), Decimal(0))
         ha = sum((g.ha_limpias for g in ciclos), Decimal(0))
         por_ha = f" ({_usd(op._por_ha(total, ha))}/ha en {fmt_numero(ha)} ha)" if ha > 0 else ""
         lineas.append(f"Total: {_usd(total)}{por_ha}.")
-        lineas += [x for x in (_composicion(_sumar(ciclos), desglose, ha),) if x]
+        lineas += [x for x in (_composicion(_sumar(ciclos)),) if x]
     else:
         con_campana = next((g for g in ciclos if g.cultivo and g.campana_anio), None)
         ejemplo = (f", por ejemplo {_ejemplo_campana(con_campana.cultivo, con_campana.campana_anio)}"
                    if con_campana else "")
         lineas.append(f"No sumo cultivos distintos: para un total, preguntame por la campaña{ejemplo}.")
+        if desglose:
+            lineas.append(PEDIR_DETALLE)
     pendientes = sorted((p for g in ciclos for p in g.pendientes), key=lambda p: p.fecha)
     lineas += _ojo(sum(g.incompletas for g in ciclos), pendientes, nombres if lugar.es_campo else None)
     return "\n".join(lineas), {**detalle, "resultado": "varios"}
@@ -285,16 +351,19 @@ def _campana(conn, anio: int, cultivo: tuple, desglose, detalle) -> tuple[str, d
     if not c.ciclos:
         return f"No hay lotes con {c.nombre}.", {**detalle, "resultado": "ninguno"}
     nombres = _nombres_lotes(conn)
+    if desglose:
+        return (_detalle_ciclos(conn, c.ciclos, f"en la campaña {c.nombre}", desglose, nombres),
+                {**detalle, "resultado": "campana"})
     n = "1 lote" if len(c.ciclos) == 1 else f"{len(c.ciclos)} lotes"
     lineas = [f"Gasto en la campaña {c.nombre}: {_usd(c.total_usd)}{_por_ha(c)}, en {n}."]
     lineas += [f"- {nombres.get(g.lote_id, g.lote)}: {_usd(g.total_usd)}{_ha(g.total_ha_usd)}"
-               f"{_en_linea(g, desglose, g.ha_limpias)}" for g in c.ciclos[:MAX_LINEAS]]
+               for g in c.ciclos[:MAX_LINEAS]]
     if len(c.ciclos) > MAX_LINEAS:
         lineas.append(f"- Y {len(c.ciclos) - MAX_LINEAS} lotes más en el panel.")
     if c.por_labor:
         lineas.append("Por labor:")
         lineas += _rubros(c.por_labor)
-    lineas += [x for x in (_composicion(c, desglose, c.ha_limpias),) if x] + _ojo(c.incompletas, c.pendientes, nombres)
+    lineas += [x for x in (_composicion(c),) if x] + _ojo(c.incompletas, c.pendientes, nombres)
     return "\n".join(lineas), {**detalle, "resultado": "campana"}
 
 
@@ -316,7 +385,7 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
         lineas.append(f"- Desmontes: {_usd(e.desmontes_usd)} ({fmt_numero(e.desmontes_ha)} ha)")
     if desglose:
         todo = _composicion(_sumar([*e.campanas, *e.en_preparacion]), True)
-        lineas.append(f"Entre todos los lotes: {todo[0].lower()}{todo[1:]}")
+        lineas += [f"Entre todos los lotes: {todo[0].lower()}{todo[1:]}", PEDIR_DETALLE]
     if e.ha and e.total_ha_usd is not None:
         lineas.append("El costo por ha es sobre las ha sembradas.")
     lineas += _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))
@@ -334,13 +403,14 @@ def _periodo(conn, lugar: consulta_lote.Lugar | None, periodo, desglose, detalle
     if not g.total_usd and not g.labores and not g.desmontes:
         return f"No hay gastos cargados {donde} {periodo.nombre} ({rango}).", {**detalle, "resultado": "ninguno"}
     lineas = [f"Gasto {donde} {periodo.nombre} ({rango}): {_usd(g.total_usd)}{_por_ha(g, g.ha)}."]
-    lineas += _rubros(g.por_labor)
+    if desglose:
+        lineas += _partes(g, op.detalle_periodo(conn, periodo.desde, periodo.hasta, ids), desglose, g.ha)
+    else:
+        lineas += _rubros(g.por_labor)
     if g.embolsado_usd and not desglose:
         lineas.append(f"- Embolsado: {_usd(g.embolsado_usd)}")
     if lugar is None and g.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(g.desmontes_usd)}")
-    if desglose:
-        lineas.append(_composicion(g, True, g.ha))
     nombres = _nombres_lotes(conn) if lugar is None or lugar.es_campo else None
     lineas += _ojo(g.incompletas, g.pendientes, nombres)
     lineas += [x for x in (_desmontes(g.desmontes, "al lote" if lugar and not lugar.es_campo else "a los lotes"),)
@@ -425,9 +495,9 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date, period
     """`periodo`: ya resuelto (micampo.bot.consultas.Periodo), o None si no se dijo."""
     detalle = {"consulta": "gasto", "lote": eleccion.get("lote"), "campo": eleccion.get("campo"),
                "cultivo": eleccion.get("cultivo"), "campana": eleccion.get("campana"), "anio": eleccion.get("anio")}
-    desglose = eleccion.get("desglose") is True
+    desglose = eleccion.get("desglose") if eleccion.get("desglose") in DESGLOSES else None
     if desglose:
-        detalle["desglose"] = True
+        detalle["desglose"] = desglose
     if not ve_costos(conn):                                     # RB-18, HU-08
         return op.SIN_PERMISO, {**detalle, "resultado": "sin_permiso"}
     anio = _anio(eleccion, referencia)

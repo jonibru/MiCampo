@@ -155,6 +155,32 @@ class GastoPeriodo:
     desmontes: list[DesmonteDelLote]             # de los lotes pedidos (no suman a un lote)
 
 
+@dataclass(frozen=True)
+class ServicioLabor:
+    """Lo que costó el servicio de un tipo de labor, sin sus insumos."""
+    nombre: str
+    total_usd: Decimal
+    sin_costo: int                               # labores sin el costo del servicio: el total puede ser mayor
+
+
+@dataclass(frozen=True)
+class InsumoUsado:
+    """Un producto usado en las labores: cuánto, en su unidad, y lo que costó."""
+    producto_id: UUID
+    nombre: str
+    unidad: str
+    cantidad: Decimal | None
+    total_usd: Decimal
+    sin_precio: int                              # veces que se usó sin precio: el total puede ser mayor
+
+
+@dataclass(frozen=True)
+class DetalleGasto:
+    """De qué se compone el gasto: el servicio de cada labor y cada insumo, de mayor a menor."""
+    servicios: list[ServicioLabor]
+    insumos: list[InsumoUsado]
+
+
 def _controlar(conn: psycopg.Connection) -> None:
     if not ve_costos(conn):
         raise SinPermiso(SIN_PERMISO)
@@ -432,6 +458,38 @@ def gasto_periodo(conn: psycopg.Connection, desde: date, hasta: date, *,
     total = labores_usd + des_usd
     return GastoPeriodo(desde, hasta, lotes, servicios, insumos, embolsado, labores_usd, des_usd, total,
                         ha, _por_ha(total, ha), n, incompletas, _ordenar(rubros, ha), pendientes, desmontes)
+
+
+_DEL_DETALLE = """l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null
+    and (%(ciclos)s::uuid[] is null or l.ciclo_id = any(%(ciclos)s::uuid[]))
+    and (%(lotes)s::uuid[] is null or l.lote_id = any(%(lotes)s::uuid[]))
+    and (%(desde)s::date is null or l.fecha between %(desde)s and %(hasta)s)"""
+
+
+def _detalle(conn: psycopg.Connection, **filtros) -> DetalleGasto:
+    _controlar(conn)
+    servicios = conn.execute(
+        f"""select t.nombre, coalesce(sum(l.costo_servicio_usd), 0) total,
+                   count(*) filter (where l.costo_servicio_usd is null)
+              from labor l join tipo_labor t on t.id = l.tipo_labor_id
+             where {_DEL_DETALLE} group by t.nombre order by total desc, t.nombre""", filtros).fetchall()
+    insumos = conn.execute(
+        f"""select p.id, app.nombre_visible(p.nombre, p.concentracion_pct) nombre, p.unidad, sum(i.cantidad_producto),
+                   coalesce(sum(i.costo_usd), 0) total, count(*) filter (where i.costo_usd is null)
+              from labor_insumo i join labor l on l.id = i.labor_id join producto p on p.id = i.producto_id
+             where {_DEL_DETALLE} group by p.id, p.nombre, p.concentracion_pct, p.unidad
+             order by total desc, nombre""", filtros).fetchall()
+    return DetalleGasto([ServicioLabor(*f) for f in servicios], [InsumoUsado(*f) for f in insumos])
+
+
+def detalle_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> DetalleGasto:
+    """El servicio de cada labor y los insumos de esos ciclos: suman lo mismo que servicios_usd e insumos_usd."""
+    return _detalle(conn, ciclos=list(ciclo_ids), lotes=None, desde=None, hasta=None)
+
+
+def detalle_periodo(conn: psycopg.Connection, desde: date, hasta: date, lote_ids: list[UUID] | None) -> DetalleGasto:
+    """Como detalle_ciclos, por la fecha de cada labor (lo mismo que suma gasto_periodo)."""
+    return _detalle(conn, ciclos=None, lotes=None if lote_ids is None else list(lote_ids), desde=desde, hasta=hasta)
 
 
 def cultivos_de_la_campana(conn: psycopg.Connection, campana_anio: int) -> list[tuple[UUID, str]]:
