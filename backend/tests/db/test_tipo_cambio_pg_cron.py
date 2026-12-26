@@ -1,15 +1,18 @@
 """Tipo de cambio descargado por la base con pg_cron (decisión del 14/12/2026; RF-21, RN-16, RN-01).
 
 Se prueba app.guardar_cotizacion_dolarapi, que tiene las mismas reglas que micampo.tipo_cambio, sin red. El pedido
-web (app.actualizar_tipo_cambio) y la programación de pg_cron solo existen en la base de Supabase.
+web (app.actualizar_tipo_cambio) y la programación de pg_cron solo existen en la base de Supabase: de la
+programación se controla lo que piden las migraciones.
 """
 import json
+import re
 from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
+from base_prueba import MIGRACIONES
 
 ZONA = ZoneInfo("America/Argentina/Buenos_Aires")
 # Fechas lejanas: así no chocan con las cotizaciones que cargan otros tests.
@@ -117,3 +120,21 @@ def test_nadie_mas_que_el_administrador_hace_pedidos_web(admin):
                 "select exists (select 1 from aclexplode((select nspacl from pg_namespace where nspname = 'red')) a "
                 "where a.grantee = 0)").fetchone()[0]
         assert not puede, f"{rol} puede usar el esquema red"
+
+
+def test_la_base_descarga_cuatro_veces_por_dia_de_lunes_a_viernes():
+    """Las migraciones, en orden, dejan programados estos trabajos (en UTC; Argentina es UTC-3 todo el año). Las dos
+    de la tarde se sumaron el 26/12/2026: a las 14:55 DolarApi todavía daba el valor de la mañana."""
+    programados = {}
+    for archivo in MIGRACIONES:
+        for nombre, horario, comando in re.findall(
+                r"cron\.schedule\(\s*'(tipo-cambio[\w-]*)',\s*'([^']+)',\s*'([^']+)'\)",
+                archivo.read_text(encoding="utf-8")):
+            programados[nombre] = (horario, comando)
+    descargar = "select app.actualizar_tipo_cambio()"
+    assert programados == {
+        "tipo-cambio-apertura": ("5 13 * * 1-5", descargar),    # 10:05
+        "tipo-cambio-cierre": ("55 17 * * 1-5", descargar),     # 14:55
+        "tipo-cambio-tarde": ("0 19 * * 1-5", descargar),       # 16:00
+        "tipo-cambio-noche": ("15 22 * * 1-5", descargar),      # 19:15
+    }
