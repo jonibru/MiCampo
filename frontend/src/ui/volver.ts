@@ -16,7 +16,7 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/lotes": "Lotes",
   "/mas": "Más",
   "/campos": "Campos y lotes",
-  "/productos": "Productos",
+  "/productos": "Stock",
   "/valores": "Valores de referencia",
   "/lluvias": "Lluvias",
   "/gasoil": "Gasoil",
@@ -24,7 +24,7 @@ const NOMBRE_PANTALLA: Record<string, string> = {
   "/gastos": "Gastos",
   "/silobolsas": "Silobolsas",
   "/ordenes": "Órdenes",
-  "/cobertura": "Cobertura",
+  "/aplicacion": "Calcular aplicación",
   "/analisis": "Análisis",
   "/cuanto-me-deja": "Todos los lotes",
 };

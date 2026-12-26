@@ -13,7 +13,7 @@ const desde = (pathname: string, a: string, texto: string) => ({ pathname, state
 
 describe("Volver a la pantalla de origen", () => {
   it.each([
-    ["/productos", "Productos"],
+    ["/productos", "Stock de insumos"],
     ["/valores", "Valores de referencia"],
     ["/campos", "Campos y lotes"],
   ])("%s vuelve a donde se vino y, entrando directo, a Más", async (ruta, titulo) => {
@@ -52,7 +52,7 @@ describe("alertas de Inicio, filtradas", () => {
     expect(screen.queryByText("Urea granulada")).not.toBeInTheDocument();
     expect(volver()).toHaveTextContent("Inicio");
     await usuario.click(screen.getByRole("button", { name: "Ver todos" }));
-    expect(await screen.findByText("Urea granulada")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Fertilizantes" })).toBeInTheDocument();
     expect(screen.queryByText("Solo los productos con stock negativo")).not.toBeInTheDocument();
     expect(volver()).toHaveTextContent("Inicio");
   });
@@ -83,12 +83,12 @@ describe("alertas de Inicio, filtradas", () => {
     const { usuario } = abrir("dueno", "/productos?ver=negativos");
     expect(await screen.findByText("No hay productos con stock negativo.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Ver todos" }));
-    expect(await screen.findByText("Glifosato 66%")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Herbicidas" })).toBeInTheDocument();
   });
 
   it("un filtro desconocido en la dirección se ignora", async () => {
     abrir("dueno", "/productos?ver=cualquiera");
-    expect(await screen.findByText("Urea granulada")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Fertilizantes" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Ver todos" })).not.toBeInTheDocument();
   });
 

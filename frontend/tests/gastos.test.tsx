@@ -29,7 +29,7 @@ describe("entrada desde Más", () => {
 
   it("el encargado sin costos no ve Gastos en Más (RB-18)", async () => {
     abrir("encargado", "/mas");
-    await screen.findByRole("link", { name: /^Productos y stock/ });
+    await screen.findByRole("link", { name: /^Stock de insumos/ });
     expect(screen.queryByRole("link", { name: /^Gastos/ })).not.toBeInTheDocument();
   });
 

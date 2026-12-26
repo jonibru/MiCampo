@@ -78,6 +78,27 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 ---
 
+## 26/12/2026: Stock en una pantalla y Calcular aplicación, etapa 2 del panel
+
+**Antes:** el stock estaba en Productos y para cuántas ha daba, en otra pantalla. Esa pantalla restaba las órdenes pendientes del stock, también la del mismo lote, y no llevaba a ningún lado.
+
+#### RF-03, se agrega
+
+> En el panel, Stock de insumos junta todo por tipo. Cada producto dice cuánto queda, su precio de referencia y para cuántas ha da con la última dosis usada en el último año; si no se usó, no dice nada. Quien ve costos ve además cuánto vale cada tipo y el total, a precio de referencia. Lo que está en negativo vale cero y queda marcado; lo que no tiene precio no suma y se avisa. El gasoil a favor va en litros (26/12/2026).
+
+#### RF-48, reemplaza el texto
+
+> Calcular aplicación. Se elige el lote (desde un lote ya viene elegido) y sus ha salen de ahí; si no se hace entero, se escribe la parte. La dosis de cada producto dice cuánto lleva. Al lado va lo que hay en stock y, si no alcanza, cuánto falta: es solo para saber y no frena. Lo de las órdenes pendientes no se resta, se avisa; si la orden es del mismo lote, lo dice. "Crear orden" guarda la orden para el plaguero ahí mismo, con el tanque y el caldo de Valores de referencia, que se pueden cambiar. "Cargar" abre esta misma pantalla: hay una sola forma de armar una orden, y toda orden lleva un lote. Lo que lleva y lo que falta se redondean para arriba, y las bolsas van enteras. Con semillas es solo la cuenta. Ni la cuenta ni la orden descuentan stock (26/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | El stock y para cuántas ha da van en una sola pantalla, por tipo (RF-03) | Había que mirar dos pantallas para saber lo mismo |
+|---|---|---|
+| 26 Dic 2026 | Calcular aplicación reemplaza a "¿Para cuántas ha alcanza?" y arma la orden (RF-48) | La cuenta se hacía en una pantalla y se volvía a escribir en la orden; ahora es una sola |
+| 26 Dic 2026 | Lo de las órdenes pendientes se avisa y no se resta (RF-48) | Al calcular un lote con su orden hecha, la restaba dos veces |
+
+---
+
 ## 26/12/2026: la orden de trabajo sale de la aplicación
 
 **Antes:** si alguien cargaba una aplicación y después pedía la orden, el bot no se acordaba de los datos. "Vamos a fumigar" se tomaba a veces como hecho y a veces como orden.

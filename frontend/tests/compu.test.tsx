@@ -19,7 +19,7 @@ describe("la barra de arriba", () => {
 
   it("cada pantalla marca una sola sección", async () => {
     for (const [ruta, seccion] of [
-      ["/inicio", "Inicio"], ["/lotes/lo-1", "Lotes"], ["/labores/la-1", "Historial"], ["/lluvias", "Lluvias"], ["/cobertura", "Más"],
+      ["/inicio", "Inicio"], ["/lotes/lo-1", "Lotes"], ["/labores/la-1", "Historial"], ["/lluvias", "Lluvias"], ["/aplicacion", "Lotes"], ["/productos", "Más"],
       ["/analisis", "Más"], ["/gastos", "Más"], ["/cuanto-me-deja/lo-1", "Calculadora"], ["/ordenes", "Más"], ["/campos", "Más"],
     ]) {
       const { unmount } = abrir("dueno", ruta);
@@ -51,10 +51,10 @@ describe("Inicio", () => {
   it("al final, Planificación con las tres cuentas; quien no ve márgenes tiene dos y no ve la sección arriba (RB-18)", async () => {
     const titulos = async () => within(await screen.findByRole("region", { name: "Planificación" })).getAllByRole("link").map((l) => l.querySelector(".dato__valor")!.textContent);
     const { unmount } = abrir("dueno", "/inicio");
-    expect(await titulos()).toEqual(["Calculadora", "¿Para cuántas ha alcanza?", "Comparar lotes"]);
+    expect(await titulos()).toEqual(["Calculadora", "Calcular aplicación", "Comparar lotes"]);
     unmount();
     abrir("encargado", "/inicio");
-    expect(await titulos()).toEqual(["¿Para cuántas ha alcanza?", "Comparar lotes"]);
+    expect(await titulos()).toEqual(["Calcular aplicación", "Comparar lotes"]);
     expect(barra().queryByRole("link", { name: "Calculadora" })).not.toBeInTheDocument();
   });
 
