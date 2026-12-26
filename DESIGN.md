@@ -42,7 +42,7 @@ colors:
 typography:
   display:
     fontFamily: "Saira, Archivo, system-ui, sans-serif"
-    fontSize: "1.72rem"
+    fontSize: "1.45rem"
     fontWeight: 800
     lineHeight: 1.12
     letterSpacing: "-0.03em"
@@ -145,11 +145,11 @@ Todo lo demás es sobrio: números alineados, un color por cultivo y una acción
 
 **Key Characteristics:**
 
-- Verde monte arriba, con el paisaje; fondo claro y tarjetas blancas.
+- Verde monte arriba, en una franja finita; fondo claro y tarjetas blancas. El paisaje va solo en Inicio, en la compu.
 - Amarillo para "Cargar" y para la sección en la que se está en la compu. Verde para la acción de cada pantalla. Crema para lo que falta hacer o revisar.
 - Cada cultivo tiene su color, siempre con el nombre al lado.
 - Dos letras: Saira inclinada, la del logo, para el título de cada pantalla; Archivo para todo lo demás.
-- Dibujos propios para lo que se reconoce de lejos: el camión de gasoil, la silobolsa y la pulverizadora.
+- Dibujos propios para lo que se reconoce de lejos: la silobolsa y la pulverizadora.
 
 ## Colors
 
@@ -189,7 +189,7 @@ Soja #267347, maíz #e5ac33, trigo #eab888, sorgo #6f3522, algodón #aebcb0, gir
 
 ### Hierarchy
 
-- **Display** (Saira 800 inclinada, 1.72rem; hasta 2.6rem en la compu): el título de cada pantalla, blanco sobre verde monte. En Inicio es el nombre del establecimiento.
+- **Display** (Saira 800 inclinada, 1.45rem; 1.75rem en la compu y hasta 2.6rem en su Inicio): el título de cada pantalla, blanco sobre verde monte. En Inicio es el nombre del establecimiento.
 - **Title** (Archivo 740, 1.15rem; 1.24rem en la compu): título de una tarjeta.
 - **Value** (780, 1.2 a 1.5rem; 1.75rem en la compu): el número que manda en una tarjeta.
 - **Body** (400, 1.0625rem = 17 px, 1.4): texto base; 740 para el dato de un renglón.
@@ -233,7 +233,7 @@ El foco es un anillo azul de 3 px (#0878db) con halo blanco, visible sobre cualq
 
 ### Encabezado
 
-Tarjeta verde monte con el paisaje a la derecha: arriba, en amarillo, el enlace para volver (o el establecimiento y la campaña en la compu); después el título y el detalle. En Inicio, en el celular, va de lado a lado pegado a la franja del logo, con el campo dibujado entero.
+Una franja verde monte finita (26/12/2026), para que los datos empiecen arriba: el enlace para volver, en amarillo y de 52 px, al lado del título, y el detalle debajo. Si no entran en un renglón, el título baja entero. En el celular va de lado a lado, pegada a la del logo; en la compu es una tarjeta, con el detalle a la derecha. Donde no hay a dónde volver, la compu dice arriba el establecimiento y la campaña; en el celular los ve solo quien tiene más de un establecimiento, para saber en cuál está. El paisaje queda en Inicio, en la compu.
 
 ### Navigation
 
@@ -252,7 +252,7 @@ La tarjeta (`.hoja`) es el único contenedor. Adentro se separa con espacio y l�
 
 ### Órdenes pendientes (Inicio)
 
-Tarjeta blanca, arriba de todo: un renglón por orden, con el dibujo del mosquito y el botón "Hecha" sin relleno, para que no tape al resto de Inicio. Cada orden se marca como hecha con un toque, sin preguntar. La marcada se pone verde **en el mismo lugar**, dice qué se cargó y ofrece Deshacer: si se moviera, debajo del dedo quedaría el botón de otra. Se ven tres para hacer; el resto, en Órdenes.
+Tarjeta blanca, arriba de todo, con "Nueva orden" al lado del título; sin pendientes queda en ese renglón. Después, un renglón por orden, con el dibujo del mosquito y el botón "Hecha" sin relleno, para que no tape al resto de Inicio. Cada orden se marca como hecha con un toque, sin preguntar. La marcada se pone verde **en el mismo lugar**, dice qué se cargó y ofrece Deshacer: si se moviera, debajo del dedo quedaría el botón de otra. Se ven tres para hacer; el resto, en Órdenes.
 
 ### Color del cultivo
 
@@ -280,9 +280,13 @@ En Calcular aplicación y en la orden, un renglón con la lista del celular (`Se
 
 De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, del color del cultivo si es un lote y azul si es lluvia.
 
+### Stock en Inicio
+
+Hasta tres productos en negativo, de lo que más falta a lo que menos, en rojo y con "En negativo" escrito; el resto, en Stock. Sin ninguno, dice "Nada en negativo". Los productos sin precio y las labores con costo incompleto van en "Para revisar", en un renglón.
+
 ### Tanque de gasoil
 
-En Gasoil, una barra con forma de tanque (`TanqueGasoil`). Se llena hasta donde quedan litros a favor, comparado con lo que había en la última compra. Abajo lleva la escala en litros, de a un cuarto. Los litros van siempre escritos. El camión queda como dibujo en Inicio.
+En Gasoil, una barra con forma de tanque (`TanqueGasoil`). Se llena hasta donde quedan litros a favor, comparado con lo que había en la última compra. Abajo lleva la escala en litros, de a un cuarto. Los litros van siempre escritos. Compras y Gasoil son una sola entrada en Más: dos solapas arriba (`SolapasCompras`) pasan de una a la otra, y volver no cambia.
 
 ### Dibujos
 

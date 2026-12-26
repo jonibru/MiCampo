@@ -1,40 +1,8 @@
-// Los dibujos del rediseño del 24/12/2026, tal cual los de la maqueta elegida: el campo de Inicio, el camión de gasoil,
-// las silobolsas, la pulverizadora y el paisaje de los encabezados. Son decorativos: lo que dicen va siempre escrito al lado.
+// Los dibujos del rediseño del 24/12/2026, tal cual los de la maqueta elegida: las silobolsas, la pulverizadora
+// y el paisaje de Inicio en la compu. Son decorativos: lo que dicen va siempre escrito al lado.
 import { useId } from "react";
 
 const DIBUJOS = {
-  campo: { ancho: 390, alto: 105, formas: [
-    ["#123c2d", "M0 0H390V105H0Z"],
-    ["#194b38", "M167 105Q257 0 390 0V105Z"],
-    ["#275942", "M195 105Q336 17 390 24V105Z"],
-    ["#ffdb63", "M291 59a27 27 0 1 1 54 0a27 27 0 1 1-54 0"],
-    ["#8eac88", "M330 17q6-4 13-4q7-7 15 1q4 0 9 3z"],
-    ["#668660", "M89 105Q240 50 315 64Q352 73 390 48V105Z"],
-    ["#87a965", "M142 105Q251 60 390 59V105Z"],
-    ["#0f3929", "M243 69V54l10-6 10 6v15z M266 67V41l8-5 8 5v26z M284 67V48l7-4 7 4v19z M354 63q-4-31 1-32q6 3 3 32z M363 63q-5-40 2-39q5 1 2 39z M372 62q-4-29 2-29q5 0 2 29z"],
-    ["#ffdc7a", "M267 41h15v2h-15z M285 48h13v2h-13z M243 54l10-6 10 6v2l-10-6-10 6z M269 44h1v17h-1z"],
-    ["#d5a447", "M140 105Q235 48 390 78V105Z"],
-    ["#edc35e", "M147 105Q230 56 335 75Q233 67 177 105Z M211 105Q261 70 350 78Q270 77 245 105z"],
-    ["#34754f", "M226 105Q294 58 390 63V105Z"],
-    ["#a3be69", "M244 105Q310 60 390 65Q311 63 255 105z M276 105Q324 67 390 69Q330 69 290 105Z M314 105Q348 73 390 74Q359 76 333 105Z M359 105Q370 83 390 82Q376 89 377 105Z"],
-    ["#1f573d", "M0 75Q129 45 285 105H0Z"],
-    ["#497b40", "M0 89Q121 56 255 105H230Q102 63 0 95Z M65 105Q119 68 226 105H200Q125 80 99 105Z"],
-    ["#103a2c", "M0 105V61Q102 62 188 105Z"],
-    ["#265c3a", "M0 105V89Q92 76 144 105Z"],
-  ] },
-  camion: { ancho: 96, alto: 62, formas: [
-    ["#dbe5d5", "M3 52Q46 48 94 52Q50 58 3 52Z"],
-    ["#143f30", "M12 35H90V46H12Z M16 12H28V16H16Z M45 12H54V16H45Z"],
-    ["#25583d", "M5 27Q5 15 14 15H56Q65 15 65 27V36Q65 41 57 41H12Q5 41 5 35Z"],
-    ["#48865a", "M9 20Q10 17 16 17H56Q61 17 62 20V31H8Z"],
-    ["#efb93f", "M5 29H65V34H5Z"],
-    ["#bcd19f", "M18 15H20V41H18Z M49 15H51V41H49Z"],
-    ["#efac31", "M67 20H80L90 34H93V44H67Z"],
-    ["#ffd56a", "M67 20H80L90 34H67Z"],
-    ["#153c32", "M72 23H79L85 32H72Z M87 38H93V41H87Z M66 43H94V46H66Z"],
-    ["#142f28", "M12 46a7 7 0 1 1 14 0a7 7 0 1 1-14 0M29 46a7 7 0 1 1 14 0a7 7 0 1 1-14 0M69 46a7 7 0 1 1 14 0a7 7 0 1 1-14 0"],
-    ["#b9ccae", "M16 46a3 3 0 1 1 6 0a3 3 0 1 1-6 0M33 46a3 3 0 1 1 6 0a3 3 0 1 1-6 0M73 46a3 3 0 1 1 6 0a3 3 0 1 1-6 0"],
-  ] },
   silobolsas: { ancho: 96, alto: 62, formas: [
     ["#ffcf5e", "M56 20a12 12 0 1 1 24 0a12 12 0 1 1-24 0"],
     ["#84aa65", "M2 41Q33 8 93 38V49H2Z"],
@@ -66,14 +34,13 @@ export type NombreDibujo = keyof typeof DIBUJOS;
 export function Dibujo({ nombre, className = "dibujo" }: { nombre: NombreDibujo; className?: string }) {
   const { ancho, alto, formas } = DIBUJOS[nombre];
   return (
-    <svg className={className} viewBox={`0 0 ${ancho} ${alto}`} preserveAspectRatio={nombre === "campo" ? "none" : "xMidYMid meet"}
-      aria-hidden="true" focusable="false" data-dibujo={nombre}>
+    <svg className={className} viewBox={`0 0 ${ancho} ${alto}`} aria-hidden="true" focusable="false" data-dibujo={nombre}>
       {formas.map(([color, trazo], i) => <path key={i} fill={color} d={trazo} />)}
     </svg>
   );
 }
 
-/** El paisaje a la derecha de cada encabezado: galpón, silos y el sol sobre el sembrado. */
+/** El paisaje, a la derecha del encabezado de Inicio en la compu y de fondo al entrar: galpón, silos y el sol sobre el sembrado. */
 export function Paisaje() {
   // Id propio para el degradé: puede haber dos a la vez mientras se cambia de pantalla.
   const cielo = `cielo-${useId().replace(/:/g, "")}`;

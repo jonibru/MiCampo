@@ -7,6 +7,7 @@ import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { Ampliable } from "../ui/FilaCarga";
+import { SolapasCompras } from "../ui/SolapasCompras";
 import { TanqueGasoil } from "../ui/TanqueGasoil";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaRelativa, hoy, sumarDias } from "../util/fechas";
@@ -35,7 +36,8 @@ export function Gasoil() {
 
   return (
     <>
-      <Encabezado titulo="Gasoil" volver={volver} />
+      <Encabezado titulo="Gasoil" detalle="Lo que falta que te traigan" volver={volver} />
+      <SolapasCompras />
       {consulta.isPending ? (
         <section className="hoja"><Cargando /></section>
       ) : falloSinDatos(consulta) ? (

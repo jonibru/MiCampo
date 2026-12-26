@@ -96,3 +96,24 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 |---|---|---|
 | 26 Dic 2026 | Calcular aplicación reemplaza a "¿Para cuántas ha alcanza?" y arma la orden (RF-48) | La cuenta se hacía en una pantalla y se volvía a escribir en la orden; ahora es una sola |
 | 26 Dic 2026 | Lo de las órdenes pendientes se avisa y no se resta (RF-48) | Al calcular un lote con su orden hecha, la restaba dos veces |
+
+---
+
+## 26/12/2026: Inicio, Más y encabezados, etapa 3 del panel
+
+**Antes:** el encabezado con el paisaje ocupaba buena parte del celular, y en Inicio lo que había que resolver (el stock en negativo) quedaba al final, atrás del gasoil y las silobolsas.
+
+#### RF-43, reemplaza lo que dice de Más y de Inicio
+
+> Más agrupa análisis (con ¿Cuánto me deja? primero), trabajo y existencias, configuración y la cuenta. Compras y Gasoil son una sola entrada, y adentro se pasa de una a la otra. Inicio muestra, en este orden: las órdenes pendientes, con "Nueva orden" (sin pendientes, queda ese renglón); hasta tres productos con stock en negativo y el enlace al resto; un renglón con lo que falta completar (productos sin precio y, para quien ve costos, labores con costo incompleto); las hectáreas por cultivo; los últimos trabajos; la lluvia, y el gasto de la campaña (solo quien ve costos). El gasoil, las silobolsas y las consultas de planificación están en Más. Cada pantalla lleva arriba una franja finita con el volver y el título; el paisaje queda solo en Inicio, en la compu (26/12/2026).
+
+#### RF-47, se corrige
+
+> A «¿Cuánto me deja?» ya no se entra desde Inicio: se entra desde Más, la barra de la compu, el lote y Comparar lotes (26/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | Inicio muestra primero lo que hay que hacer (órdenes y stock en negativo) y después el campo (RF-43). Reemplaza el orden del 24/12 | Lo urgente quedaba al final, y el gasoil y las silobolsas no se miran todos los días |
+|---|---|---|
+| 26 Dic 2026 | El encabezado pasa a ser una franja finita; el paisaje queda en Inicio, en la compu (RF-43). Reemplaza el del 24/12 | En el celular los datos empezaban muy abajo |
+| 26 Dic 2026 | Compras y Gasoil son una sola entrada en Más (RF-43) | Menos renglones para elegir |

@@ -8,7 +8,11 @@ import { abrir } from "./abrir";
 import { orden } from "./datos";
 import { HOY, servidor } from "./preparar";
 
-const seccion = () => screen.findByRole("region", { name: "Órdenes pendientes" });
+/** La tarjeta de las órdenes, cuando ya llegaron. */
+async function seccion() {
+  await screen.findByRole("heading", { level: 2, name: /órdenes hechas|(orden|órdenes) pendientes?$/i });
+  return screen.getByRole("region", { name: "Órdenes pendientes" });
+}
 const labores = () => estadoSimulada().labores.filter((l) => !l.anulada_en);
 
 /** Las claves contra duplicados con que se pidió marcar una orden. */
@@ -131,25 +135,63 @@ describe("marcar una orden desde Inicio", () => {
   });
 });
 
-it("Inicio va en el orden pedido el 24/12/2026", async () => {
+it("Inicio va en el orden pedido el 26/12/2026: lo que hay que hacer y después el campo; las cuentas, el gasoil y las silobolsas están en Más", async () => {
   orden();
   abrir("dueno", "/inicio");
   const revisar = await screen.findByRole("button", { name: /^Para revisar/ });
   await seccion();
   const enPantalla = [
-    ...["Órdenes pendientes", "Estado productivo", "Últimos trabajos"].map((name) => screen.getByRole("region", { name })),
+    ...["Órdenes pendientes", "Stock de insumos"].map((name) => screen.getByRole("region", { name })), revisar,
+    ...["Estado productivo", "Últimos trabajos"].map((name) => screen.getByRole("region", { name })),
     ...[/^Lluvias/, /^Gastos/].map((name) => screen.getByRole("link", { name })),
-    revisar, screen.getByRole("region", { name: "Planificación" }),
   ];
+  expect(screen.queryByText(/gasoil|silobolsa|planificación/i)).not.toBeInTheDocument();
   enPantalla.slice(1).forEach((x, n) => expect(enPantalla[n].compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
 });
 
-describe("varias, ninguna y quién las ve", () => {
-  it("sin órdenes pendientes no ocupa lugar", async () => {
-    orden({ labor_id: "la-1" });
+describe("el stock en Inicio (26/12/2026)", () => {
+  const stock = () => screen.findByRole("region", { name: "Stock de insumos" });
+
+  it("sin nada en negativo lo dice en un renglón y lleva a Stock", async () => {
+    abrir("encargado", "/inicio");
+    const s = within(await stock());
+    expect(await s.findByText("Nada en negativo.")).toBeInTheDocument();
+    expect(s.getByRole("link", { name: "Ver todo" })).toHaveAttribute("href", "/productos");
+  });
+
+  it("muestra los tres que más faltan y el enlace al resto; no se repiten en Para revisar", async () => {
+    const { productos } = estadoSimulada();
+    const base = productos.find((p) => p.id === "pr-1")!;
+    [-10, -40, -30, -20].forEach((n) => productos.push({ ...base, id: `n${n}`, catalogo_id: null, nombre: `Producto ${-n}`, stock: `${n}.000` }));
     abrir("dueno", "/inicio");
-    await screen.findByText("US$ 2.700");
-    expect(screen.queryByRole("region", { name: "Órdenes pendientes" })).not.toBeInTheDocument();
+    const s = within(await stock());
+    const lista = within(await s.findByRole("list", { name: "Productos en negativo" }));
+    expect(lista.getAllByRole("link").map((l) => l.textContent)).toEqual(["Producto 40En negativo-40 l", "Producto 30En negativo-30 l", "Producto 20En negativo-20 l"]);
+    expect(s.getByRole("link", { name: "Ver los 4 en negativo" })).toHaveAttribute("href", "/productos?ver=negativos");
+    expect(await screen.findByRole("button", { name: "Para revisar (2)" })).toBeInTheDocument();
+  });
+});
+
+describe("varias, ninguna y quién las ve", () => {
+  it("sin órdenes pendientes queda un renglón, y Nueva orden abre la pantalla para armarla y vuelve a Inicio", async () => {
+    orden({ labor_id: "la-1" });
+    const { usuario } = abrir("encargado", "/inicio");
+    const s = within(await seccion());
+    expect(s.getByRole("heading", { name: "Sin órdenes pendientes" })).toBeInTheDocument();
+    expect(s.queryByRole("listitem")).not.toBeInTheDocument();
+    await usuario.click(s.getByRole("link", { name: "Nueva orden" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Orden para el plaguero" })).toBeInTheDocument();
+    expect(document.querySelector(".pantalla__volver")).toHaveTextContent("Inicio");
+  });
+
+  it("si las órdenes no llegan lo dice: no afirma que no hay pendientes", async () => {
+    servidor.use(http.get("*/api/ordenes", () => HttpResponse.json({ error: "sin_permiso", mensaje: "No pudimos cargar las órdenes." }, { status: 403 }), { once: true }));
+    const { usuario } = abrir("dueno", "/inicio");
+    const s = within(await screen.findByRole("region", { name: "Órdenes pendientes" }));
+    expect(await s.findByText(/No pudimos cargar las órdenes\./)).toBeInTheDocument();
+    expect(s.queryByText("Sin órdenes pendientes")).not.toBeInTheDocument();
+    await usuario.click(s.getByRole("button", { name: "Reintentar" }));
+    expect(await s.findByRole("heading", { name: "Sin órdenes pendientes" })).toBeInTheDocument();
   });
 
   it("con varias dice cuántas faltan; la que se marca queda en su lugar y las otras siguen", async () => {

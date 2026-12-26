@@ -1,39 +1,35 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useCampos } from "../api/campos";
-import { useCombustible } from "../api/combustible";
 import { falloSinDatos } from "../api/consultas";
 import { useGastoEstablecimiento } from "../api/gastos";
 import { useLabores } from "../api/labores";
 import { mmPorDia, useLluvias } from "../api/lluvias";
 import { useOrdenes } from "../api/ordenes";
 import { useProductos } from "../api/productos";
-import { useSilobolsas } from "../api/silobolsas";
-import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
+import { puedeVerCostos, useYo } from "../sesion";
 import { ActivarWhatsApp } from "../ui/ActivarWhatsApp";
 import { Aviso, Dialogo, Encabezado } from "../ui/comunes";
 import { AvisoReintentar, Dato, esSinConexion, type Consulta } from "../ui/Dato";
-import { Dibujo } from "../ui/dibujos";
 import { Fila } from "../ui/Fila";
 import { sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
 import { aComparar, lotesDe, porCultivo, tieneCultivo } from "../ui/lotes";
 import { primeraMayuscula } from "../ui/ordenes";
 import { useCompu } from "../ui/pantalla";
-import { toneladas } from "../ui/silobolsas";
 import { useOrigen } from "../ui/volver";
 import { campanaDeFecha, fechaCorta, fechaRelativa, nombreCampana, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, multiplicarTextos, sumarTextos } from "../util/numeros";
-import { litros, sinSigno } from "./gasoil/comunes";
 import { NombreEstablecimiento } from "./inicio/NombreEstablecimiento";
 import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
+import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 import { iconoDeLabor } from "./Historial";
 import { useHoy } from "./Lluvias";
 import { conStockNegativo, sinPrecio as esSinPrecio } from "./Stock";
 
-// Inicio (RF-43, rediseño del 24/12/2026): el campo de un vistazo. El orden lo eligió el equipo: las órdenes (que se
-// marcan desde acá), cómo está el campo, lo último que se hizo, lluvia y gasto, gasoil y silobolsas, lo que hay para revisar
-// y lo que ayuda a decidir.
+// Inicio (RF-43, pedido del 26/12/2026): primero lo que hay que hacer y después el campo. Las órdenes (que se marcan y se
+// arman desde acá), el stock en negativo, lo que falta completar, cómo está el campo, lo último que se hizo, lluvia y gasto.
+// Lo demás (gasoil, silobolsas y las cuentas para decidir) está en Más.
 
 const DIAS = 30;
 
@@ -42,17 +38,14 @@ function useTablero() {
   const yo = useYo();
   const [hoyAr] = useHoy();
   const verCostos = !!yo.data && puedeVerCostos(yo.data);
-  const verMargen = !!yo.data && puedeVerTodo(yo.data);
   const campos = useCampos();
   const lluvias = useLluvias(sumarDias(hoyAr, 1 - DIAS), hoyAr);
   const productos = useProductos();
   const labores = useLabores();
   const ordenes = useOrdenes();
-  const silobolsas = useSilobolsas();
-  const gasoil = useCombustible();
   const gasto = useGastoEstablecimiento(null, verCostos);
-  const todas: Consulta[] = [campos, lluvias, productos, labores, ordenes, silobolsas, gasoil, ...(verCostos ? [gasto] : [])];
-  return { hoyAr, verCostos, verMargen, campos, lluvias, productos, labores, ordenes, silobolsas, gasoil, gasto, todas };
+  const todas: Consulta[] = [campos, lluvias, productos, labores, ordenes, ...(verCostos ? [gasto] : [])];
+  return { hoyAr, verCostos, campos, lluvias, productos, labores, gasto, todas };
 }
 type Tablero = ReturnType<typeof useTablero>;
 
@@ -60,20 +53,12 @@ export function Inicio() {
   const t = useTablero();
   const compu = useCompu();
   const fecha = `${primeraMayuscula(fechaCorta(t.hoyAr))} · Campaña ${nombreCampana(campanaDeFecha(t.hoyAr))}`;
-  const revisar = <ParaRevisar t={t} />;
-  const planificar = PLANIFICAR.filter((p) => !p.margen || t.verMargen);
 
   return (
     <>
-      {compu ? <Encabezado donde={fecha} titulo={<NombreEstablecimiento />} detalle={resumenDelCampo(t)} /> : (
-        <header className="pantalla__encabezado pantalla__encabezado--inicio">
-          <Dibujo nombre="campo" />
-          <div className="pantalla__textos">
-            <h1><NombreEstablecimiento /></h1>
-            <p className="pantalla__detalle">{fecha}</p>
-          </div>
-        </header>
-      )}
+      {/* En el celular, la misma franja que las demás pantallas; en la compu hay lugar para el paisaje. */}
+      {compu ? <Encabezado paisaje donde={fecha} titulo={<NombreEstablecimiento />} detalle={resumenDelCampo(t)} />
+        : <Encabezado donde="" titulo={<NombreEstablecimiento />} detalle={fecha} />}
       <ActivarWhatsApp />
       {/* Sin conexión, un solo aviso arriba en vez de un error por dato (decisión del 17/12). */}
       {t.todas.some(esSinConexion) && (
@@ -83,67 +68,47 @@ export function Inicio() {
         </Aviso>
       )}
       {compu ? (
-        <>
-          <div className="inicio__tablero">
-            <div>
-              <OrdenesPendientes />
-              <EstadoProductivo t={t} />
-              <UltimosTrabajos t={t} />
-            </div>
-            <div>
-              <LluviaRegistrada t={t} />
-              {t.verCostos && <GestionDeCampana t={t} />}
-              <GasoilYSilobolsas t={t} />
-              {revisar}
-            </div>
+        <div className="inicio__tablero">
+          <div>
+            <OrdenesPendientes />
+            <EstadoProductivo t={t} />
+            <UltimosTrabajos t={t} />
           </div>
-          <section className="inicio__planificacion ancho" aria-label="Planificación">
-            <h2>Planificación</h2>
-            <div className="tarjetas">
-              {planificar.map((p) => <Tarjeta key={p.a} a={p.a} rotulo={p.rotulo} valor={p.titulo} nota={p.detalle} />)}
-            </div>
-          </section>
-        </>
+          <div>
+            <StockEnNegativo t={t} />
+            <ParaRevisar t={t} />
+            <LluviaRegistrada t={t} />
+            {t.verCostos && <GestionDeCampana t={t} />}
+          </div>
+        </div>
       ) : (
         <>
           <OrdenesPendientes />
+          <StockEnNegativo t={t} />
+          <ParaRevisar t={t} />
           <EstadoProductivo t={t} />
           <UltimosTrabajos t={t} />
           <div className="tarjetas">
             <Tarjeta a="/lluvias" lluvia rotulo={<><Icono nombre="lluvia" tamano={20} />Lluvias</>} consulta={t.lluvias} valor={`${formatearMm(t.lluvias.data?.total_mm ?? "0")} mm`} nota={`Últimos ${DIAS} días`} />
             {t.verCostos && <Tarjeta a="/gastos" rotulo={<><Icono nombre="analisis" tamano={20} />Gastos</>} consulta={t.gasto} valor={gastoTotal(t, 0)} nota={`Campaña ${t.gasto.data?.nombre ?? ""}`} />}
           </div>
-          <GasoilYSilobolsas t={t} />
-          {revisar}
-          <section className="hoja" aria-label="Planificación">
-            <h2 className="hoja__titulo">Planificación</h2>
-            <ul className="filas">{planificar.map((p) => <Fila key={p.a} a={p.a} titulo={p.titulo} detalle={p.detalle} />)}</ul>
-          </section>
         </>
       )}
     </>
   );
 }
 
-/** Lo que ayuda a decidir. La calculadora es un margen: solo para quien ve todo (RB-18). */
-const PLANIFICAR: { a: string; rotulo: string; titulo: string; detalle: string; margen?: true }[] = [
-  { a: "/cuanto-me-deja", rotulo: "Hacer números", titulo: "Calculadora", detalle: "El margen de cada lote, según el rinde", margen: true },
-  { a: "/aplicacion", rotulo: "Planificar insumos", titulo: "Calcular aplicación", detalle: "Cuánto lleva de cada producto" },
-  { a: "/analisis", rotulo: "Mirar la campaña", titulo: "Comparar lotes", detalle: "Los del mismo cultivo, uno al lado del otro" },
-];
-
 /** Una tarjeta con un dato, que se toca entera. */
-function Tarjeta({ a, rotulo, valor, nota, consulta, lluvia = false }: { a: string; rotulo: ReactNode; valor: string; nota: string; consulta?: Consulta; lluvia?: boolean }) {
+function Tarjeta({ a, rotulo, valor, nota, consulta, lluvia = false }: { a: string; rotulo: ReactNode; valor: string; nota: string; consulta: Consulta; lluvia?: boolean }) {
   const origen = useOrigen();
   // Con un error no es un enlace: adentro va el botón para reintentar.
-  if (consulta && falloSinDatos(consulta) && !esSinConexion(consulta)) {
+  if (falloSinDatos(consulta) && !esSinConexion(consulta)) {
     return <div className="dato dato--error"><span className="dato__rotulo">{rotulo}</span><AvisoReintentar consulta={consulta} /></div>;
   }
-  const dato = <><span className="dato__valor numero">{valor}</span><span className="dato__nota">{nota}</span></>;
   return (
     <Link className={`dato${lluvia ? " dato--lluvia" : ""}`} to={a} state={origen()}>
       <span className="dato__rotulo">{rotulo}<span className="flecha"><Icono nombre="seguir" /></span></span>
-      {consulta ? <Dato consulta={consulta} alto={2}>{dato}</Dato> : dato}
+      <Dato consulta={consulta} alto={2}><span className="dato__valor numero">{valor}</span><span className="dato__nota">{nota}</span></Dato>
     </Link>
   );
 }
@@ -231,26 +196,34 @@ function GestionDeCampana({ t }: { t: Tablero }) {
   );
 }
 
-/** El gasoil a favor y el grano embolsado. Lo que no hay no ocupa lugar. */
-function GasoilYSilobolsas({ t }: { t: Tablero }) {
-  const saldo = t.gasoil.data?.saldo;
-  const bolsas = t.silobolsas.data;
-  const cuantas = bolsas?.silobolsas.length ?? 0;
-  const hayGasoil = !!saldo && Number(saldo.a_favor) !== 0;
-  if (!hayGasoil && cuantas === 0) return null;
-  const deMas = hayGasoil && Number(saldo.a_favor) < 0;
+/** A la vista van tres; el resto, en Stock. */
+const MAXIMO_NEGATIVOS = 3;
+
+/** Lo que quedó en negativo, de lo que más falta a lo que menos: hay que cargar la compra o corregir una labor (RN-32). */
+function StockEnNegativo({ t }: { t: Tablero }) {
+  const origen = useOrigen();
+  const negativos = (t.productos.data?.productos ?? []).filter(conStockNegativo).sort((a, b) => Number(a.stock) - Number(b.stock));
   return (
-    <section className="hoja" aria-label="Gasoil y silobolsas">
-      <ul className="filas">
-        {hayGasoil && (
-          <Fila a="/gasoil" dibujo="camion" titulo={deMas ? "Gasoil de más" : "Gasoil a favor"} dato={litros(sinSigno(saldo.a_favor))}
-            detalle={deMas ? "Trajeron más de lo comprado" : "Falta que lo traigan"} />
+    <section className="hoja" aria-label="Stock de insumos">
+      <div className="hoja__cabeza">
+        <h2 className="hoja__titulo">Stock de insumos</h2>
+        <Link className="hoja__ver" to="/productos" state={origen()}>Ver todo<span className="flecha"><Icono nombre="seguir" /></span></Link>
+      </div>
+      <Dato consulta={t.productos} alto={1}>
+        {negativos.length === 0 ? <p className="suave" style={{ margin: 0 }}>Nada en negativo.</p> : (
+          <>
+            <ul className="filas" aria-label="Productos en negativo">
+              {negativos.slice(0, MAXIMO_NEGATIVOS).map((p) => (
+                <Fila key={p.producto_id} a="/productos?ver=negativos" titulo={p.nombre} detalle="En negativo"
+                  dato={<span className="stock__alerta">{formatearSinCeros(p.stock)} {ETIQUETA_UNIDAD[p.unidad]}</span>} />
+              ))}
+            </ul>
+            {negativos.length > MAXIMO_NEGATIVOS && (
+              <Link className="inicio__ver" to="/productos?ver=negativos" state={origen()}>Ver los {negativos.length} en negativo<Icono nombre="seguir" tamano={20} /></Link>
+            )}
+          </>
         )}
-        {cuantas > 0 && (
-          <Fila a="/silobolsas" dibujo="silobolsas" titulo={cuantas === 1 ? "1 silobolsa" : `${cuantas} silobolsas`}
-            detalle={bolsas!.totales.map((x) => `${x.cultivo.nombre} ${toneladas(x.toneladas)}`).join(" · ")} />
-        )}
-      </ul>
+      </Dato>
     </section>
   );
 }
@@ -295,14 +268,13 @@ function LluviaRegistrada({ t }: { t: Tablero }) {
   );
 }
 
+/** Lo que falta completar: sin esos precios los gastos dan de menos. El stock en negativo tiene su lugar propio. */
 function ParaRevisar({ t }: { t: Tablero }) {
   const origen = useOrigen();
   const [abierto, setAbierto] = useState(false);
-  const negativos = t.productos.data?.productos.filter(conStockNegativo).length ?? 0;
   const sinPrecio = t.productos.data?.productos.filter(esSinPrecio).length ?? 0;
   const incompletos = t.verCostos ? t.labores.data?.labores.filter((l) => l.costos?.costo_incompleto).length ?? 0 : 0;
   const cosas = [
-    negativos && { texto: `${negativos} ${negativos === 1 ? "producto" : "productos"} con stock negativo`, a: "/productos?ver=negativos" },
     sinPrecio && { texto: `${sinPrecio} ${sinPrecio === 1 ? "producto" : "productos"} sin precio`, a: "/productos?ver=sin-precio" },
     incompletos && { texto: `${incompletos} ${incompletos === 1 ? "labor" : "labores"} con costo incompleto`, a: "/historial?ver=costo-incompleto" },
   ].filter((c): c is { texto: string; a: string } => !!c);
@@ -311,7 +283,7 @@ function ParaRevisar({ t }: { t: Tablero }) {
   return (
     <div>
       <button type="button" className="inicio__revisar-caja" onClick={() => setAbierto(true)} aria-haspopup="dialog">
-        <strong>Para revisar ({negativos + sinPrecio + incompletos})</strong>
+        <strong>Para revisar ({sinPrecio + incompletos})</strong>
         <span className="flecha"><Icono nombre="seguir" /></span>
       </button>
       {abierto && (

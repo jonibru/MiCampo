@@ -7,6 +7,7 @@ import type { Combustible, Compra } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { SolapasCompras } from "../ui/SolapasCompras";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../util/numeros";
@@ -63,7 +64,8 @@ export function Compras() {
 
   return (
     <>
-      <Encabezado titulo="Compras" detalle="Insumos y gasoil comprados en los últimos 30 días" volver={volver} />
+      <Encabezado titulo="Compras" detalle="Lo comprado en los últimos 30 días" volver={volver} />
+      <SolapasCompras />
       <section className="hoja">
         <Link className="boton boton--principal" style={{ marginBottom: "0.5rem" }} to="/compras/nueva" state={origen()}>
           Cargar compra
@@ -105,9 +107,6 @@ export function Compras() {
                     </li>
                   ))}
                 </ul>
-                {gasoil.data.cargas.some((c) => c.tipo !== "entrega") && (
-                  <Link className="boton boton--ancho" style={{ marginTop: "0.75rem" }} to="/gasoil" state={origen()}>Ver cuánto gasoil tenés</Link>
-                )}
               </>
             )}
           </>

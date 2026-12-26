@@ -46,7 +46,7 @@ describe("alertas de Inicio, filtradas", () => {
   it("stock negativo: solo esos productos, con el aviso; Ver todos saca el filtro y Volver sigue yendo a Inicio", async () => {
     estadoSimulada().productos.find((p) => p.id === "pr-1")!.stock = "-500.000";
     const { usuario } = abrir("dueno", "/inicio");
-    await alerta(usuario, /1 producto con stock negativo/);
+    await usuario.click(await screen.findByRole("link", { name: /^Glifosato 66%.*-800 l/ }));
     expect(await screen.findByText("Solo los productos con stock negativo")).toBeInTheDocument();
     expect(screen.getByText("Glifosato 66%")).toBeInTheDocument();
     expect(screen.queryByText("Urea granulada")).not.toBeInTheDocument();
