@@ -115,8 +115,22 @@ describe("valores por cultivo", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const soja = screen.getByRole("listitem", { name: "Soja" });
     expect(soja).toHaveTextContent("Normal2.400");
-    expect(estadoSimulada().granos["cu-1"].flete).toBe("40"); // el mismo de la calculadora
+    expect(estadoSimulada().granos["cu-1"].flete).toBe("40"); // con el que se paga cada orden
     expect(soja).toHaveTextContent("Gasto total: US$ 320,5 por ha");
+  });
+
+  it("el precio de venta se carga acá, con su fecha, y después no se puede dejar vacío", async () => {
+    abrir("dueno", "/valores?ver=cultivos&cultivo=cu-2");
+    let d = await screen.findByRole("dialog", { name: "Referencias de maíz" });
+    await userEvent.type(within(d).getByLabelText("Precio de venta"), "180,5");
+    await guardar(d);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("listitem", { name: "Maíz" })).toHaveTextContent(/Precio de venta: US\$ 180,5 por tonelada, desde el/);
+    await userEvent.click(screen.getByRole("button", { name: "Editar Maíz" }));
+    d = await screen.findByRole("dialog", { name: "Referencias de maíz" });
+    await userEvent.clear(within(d).getByLabelText("Precio de venta"));
+    await guardar(d);
+    expect(await within(d).findByText("Falta el precio de venta.")).toBeInTheDocument();
   });
 
   it("lo escrito en la otra solapa no se pierde al pasar", async () => {

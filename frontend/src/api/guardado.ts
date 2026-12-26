@@ -12,7 +12,7 @@ import { dehydrate, hydrate, type DehydratedState, type QueryClient } from "@tan
 
 const PREFIJO = "micampo:datos:";
 /** Cambia si cambia la forma de lo guardado: lo de otra versión se descarta. */
-const VERSION = 2;
+const VERSION = 3;
 export const VIGENCIA = 7 * 24 * 60 * 60_000;
 
 interface Guardado {

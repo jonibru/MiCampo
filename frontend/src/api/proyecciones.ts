@@ -44,7 +44,7 @@ export function useGuardarCalculadora(loteId: string) {
     mutationFn: (datos: DatosCalculadora) => api.pedir<Calculadora>("PUT", ruta(loteId), datos),
     onSuccess: (c) => {
       consultas.setQueryData([CLAVE, "una", loteId], c);
-      // El precio es del grano: cambia la cuenta de los otros lotes y con cuánto se paga cada orden.
+      // Con cuánto se paga una orden puede salir de esta cuenta.
       void consultas.invalidateQueries({ queryKey: [CLAVE, "lista"] });
       void consultas.invalidateQueries({ queryKey: [CLAVE_ORDENES] });
     },

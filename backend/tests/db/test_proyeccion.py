@@ -59,7 +59,9 @@ def test_una_sola_por_ciclo(app, est):
     {"campo": "alquilado_kg", "alquiler_kg_ha": 400, "alquiler_pct": 20}, {"campo": "alquilado_pct", "alquiler_pct": 101},
     {"campo": "alquilado_kg", "alquiler_kg_ha": 0},
     {"gastos_a_mano_usd_ha": 200}, {"falta_gastar_usd_ha": None}, {"gastado_al_guardar_usd_ha": None},
-    {"rinde_normal": "NaN", "rinde_bueno": "NaN"}, {"cosecha_usd_ha": "Infinity"}])
+    {"rinde_normal": "NaN", "rinde_bueno": "NaN"}, {"cosecha_usd_ha": "Infinity"},
+    {"precio_usd_t": 300}, {"flete_comision_usd_t": 55}, {"precio_usd_t": 0, "flete_comision_usd_t": 0},
+    {"precio_usd_t": 300, "flete_comision_usd_t": -1}])
 def test_lo_que_no_tiene_sentido_no_entra(app, est, cambios):
     ctx(app, est["dueno"], est["est"])
     falla(app, (CHECK, psycopg.errors.NumericValueOutOfRange), *sentencia(est, **cambios))

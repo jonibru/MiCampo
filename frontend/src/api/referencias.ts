@@ -28,6 +28,7 @@ function useCambio<T, V>(clave: string[], ruta: (v: V) => string, datos: (v: V) 
     mutationFn: (v: V) => api.pedir<T>("PUT", ruta(v), datos(v)),
     onSuccess: (todo) => {
       consultas.setQueryData(clave, todo);
+      // Cambian la cuenta de los lotes y con cuánto se paga cada orden.
       for (const c of tambien) void consultas.invalidateQueries({ queryKey: [c] });
     },
     onError: (error) => { if (esTransitorio(error)) void consultas.invalidateQueries({ queryKey: clave }); },
@@ -36,6 +37,7 @@ function useCambio<T, V>(clave: string[], ruta: (v: V) => string, datos: (v: V) 
 
 export const useGuardarReferencia = () =>
   useCambio<Referencias, { cultivoId: string; datos: DatosReferencia }>(REFERENCIAS, (v) => `/api/referencias/${encodeURIComponent(v.cultivoId)}`, (v) => v.datos,
-    [CLAVE_PROYECCIONES, CLAVE_ORDENES]) /* el flete es del grano: cambia la cuenta de sus lotes y con cuánto se paga cada orden */;
+    [CLAVE_PROYECCIONES, CLAVE_ORDENES]);
 export const useGuardarAlquiler = () =>
-  useCambio<Alquileres, { campoId: string; datos: DatosAlquiler }>(ALQUILERES, (v) => `/api/campos/${encodeURIComponent(v.campoId)}/alquiler`, (v) => v.datos);
+  useCambio<Alquileres, { campoId: string; datos: DatosAlquiler }>(ALQUILERES, (v) => `/api/campos/${encodeURIComponent(v.campoId)}/alquiler`, (v) => v.datos,
+    [CLAVE_PROYECCIONES, CLAVE_ORDENES]);

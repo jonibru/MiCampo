@@ -12,9 +12,10 @@ from micampo.db import transaccion
 from micampo.operaciones import campos as c
 from micampo.operaciones import labores as lab
 from micampo.operaciones import proyecciones as op
+from micampo.operaciones import referencias as ref
 
 HOY = date(2026, 12, 3)
-ESTIMACION = "Es una estimación con lo que está puesto en la calculadora."
+ESTIMACION = "Es una estimación con la cuenta hecha a mano en el panel."
 DONDE = "Se carga en el panel: Más, «¿Cuánto me deja?»."
 
 
@@ -49,7 +50,7 @@ def guardar(pool, e, lote="lote", **cambios):
         op.guardar(conn, e[lote], op.preparar(**{
             "ciclo_id": c.obtener_lote(conn, e[lote]).ciclo.id, "malo": "1500", "normal": "2200", "bueno": "2800",
             "precio": "300", "flete": "55", "falta_gastar": "120", "cosecha": "45", "campo": "alquilado_kg", "alquiler": "400",
-            **cambios}), HOY)
+            **cambios}))
 
 
 @pytest.fixture
@@ -107,8 +108,20 @@ def test_avisa_lo_que_puede_cambiar_la_cuenta(preguntar, pool, est):
     assert "Ojo" not in preguntar({"lote": "las 80"})
 
 
-def test_un_lote_sin_calcular_dice_donde_se_carga(preguntar):
-    assert preguntar({"lote": "lote 5"}) == f"Todavía no está hecha la cuenta del Lote 5 (Soja 2026/27). {DONDE}"
+def test_un_lote_sin_cuenta_dice_que_falta_y_donde_se_carga(preguntar):
+    assert preguntar({"lote": "lote 5"}) == (
+        "Todavía no se puede hacer la cuenta del Lote 5 (Soja 2026/27): falta el precio de venta, el gasto total por ha y si el "
+        f"campo es propio o alquilado. {DONDE}")
+
+
+def test_con_los_datos_del_lote_no_hace_falta_guardar_nada(preguntar, pool, est, admin):
+    soja = admin.execute("select id from cultivo where nombre = 'Soja'").fetchone()[0]
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        ref.guardar_referencia(conn, soja, hoy=HOY, precio="300", flete="55", cosecha="45", gasto_total="204.65")
+        ref.guardar_alquiler(conn, est["campo"], campana_anio=2026, modo="alquilado_kg", alquiler="400", cultivo_id=soja)
+    texto = preguntar({"lote": "lote 5"})
+    assert texto.startswith("El Lote 5, Soja 2026/27: con rinde normal (2.200 kg/ha) te deja US$ 191,35 por ha")
+    assert texto.endswith("Es una estimación con los datos del lote y los valores de referencia.")
 
 
 def test_un_lote_sin_cultivo(preguntar):
@@ -128,25 +141,25 @@ def test_si_no_se_sabe_que_lote_se_elige_de_una_lista(preguntar, enviar, worker,
 def test_sin_lote_van_todos(preguntar):
     assert preguntar({}) == (
         "Cuánto deja cada lote por ha, con rinde normal:\n"
-        "- Molino, Girasol 2026/27: sin calcular\n"
-        "- Las 80, Soja 2026/27: US$ 191,35 (para no perder, 1.419 kg/ha)\n"
-        "- Lote 5, Soja 2026/27: sin calcular\n"
-        f"Los que faltan: {DONDE[0].lower()}{DONDE[1:]}\n" + ESTIMACION)
+        "- Molino, Girasol 2026/27: faltan datos\n"
+        "- Las 80, Soja 2026/27: US$ 191,35 (para no perder, 1.419 kg/ha), a mano\n"
+        "- Lote 5, Soja 2026/27: faltan datos\n"
+        f"Los que faltan: {DONDE[0].lower()}{DONDE[1:]}\nEs una estimación.")
 
 
 def test_por_cultivo_o_por_campo(preguntar, pool, est):
     guardar(pool, est, "Lote 5", malo="1000", normal="1200", bueno="1300")
     assert preguntar({"cultivo": "soja"}) == (
         "Cuánto deja cada lote por ha, con rinde normal:\n"
-        "- Las 80, Soja 2026/27: US$ 191,35 (para no perder, 1.419 kg/ha)\n"
-        "- Lote 5, Soja 2026/27: perdés US$ 29 (para no perder, 1.319 kg/ha)\n" + ESTIMACION)
+        "- Las 80, Soja 2026/27: US$ 191,35 (para no perder, 1.419 kg/ha), a mano\n"
+        "- Lote 5, Soja 2026/27: perdés US$ 29 (para no perder, 1.319 kg/ha), a mano\nEs una estimación.")
     assert "Las 80, Soja 2026/27: US$ 264,85" in preguntar({"campo": "La Loma", "rinde": 2500})
     assert "arroz" in preguntar({"cultivo": "arroz"})
 
 
 def test_nada_calculado(preguntar, admin, est):
     admin.execute("delete from proyeccion where establecimiento_id = %s", (est["est"],))
-    assert preguntar({}) == f"Todavía no está hecha la cuenta de ningún lote. {DONDE}"
+    assert preguntar({}) == f"Todavía no se puede hacer la cuenta de ningún lote: faltan datos. {DONDE}"
 
 
 def test_nada_sembrado(preguntar):

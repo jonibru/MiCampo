@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useConfiguracion } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
 import { useGuardarAlquiler } from "../../api/referencias";
@@ -25,7 +26,10 @@ const deCampana = (datos: Alquileres, campo: Campo, campana: number) => datos.al
 
 /** El renglón de la tarjeta del campo: cómo se trabaja en la campaña de hoy. */
 export function RenglonAlquiler({ campo, datos, esDueno }: { campo: Campo; datos: Alquileres; esDueno: boolean }) {
-  const [abierto, setAbierto] = useState(false);
+  // Desde ¿Cuánto me deja? se llega con el campo y la campaña del lote, para definirlo.
+  const [parametros] = useSearchParams();
+  const pedido = esDueno && parametros.get("alquiler") === campo.id;
+  const [abierto, setAbierto] = useState(pedido);
   const actual = deCampana(datos, campo, datos.campana);
   return (
     <div className="alquiler">
@@ -38,19 +42,19 @@ export function RenglonAlquiler({ campo, datos, esDueno }: { campo: Campo; datos
           {actual ? "Cambiar" : "Definir"}
         </button>
       )}
-      {abierto && <DialogoAlquiler campo={campo} datos={datos} alCerrar={() => setAbierto(false)} />}
+      {abierto && <DialogoAlquiler campo={campo} datos={datos} campana={(pedido && Number(parametros.get("campana"))) || datos.campana} alCerrar={() => setAbierto(false)} />}
     </div>
   );
 }
 
 type Errores = { modo?: string; alquiler?: string; cultivo_id?: string; general?: string };
 
-function DialogoAlquiler({ campo, datos, alCerrar }: { campo: Campo; datos: Alquileres; alCerrar: () => void }) {
+function DialogoAlquiler({ campo, datos, campana, alCerrar }: { campo: Campo; datos: Alquileres; campana: number; alCerrar: () => void }) {
   const cargado = (campana: number) => {
     const a = deCampana(datos, campo, campana);
     return { campana, modo: a?.modo ?? null, alquiler: a?.alquiler ? paraEscribir(a.alquiler) : "", cultivo: a?.cultivo?.id ?? "" };
   };
-  const [f, setF] = useState(() => cargado(datos.campana));
+  const [f, setF] = useState(() => cargado(campana));
   const [errores, setErrores] = useState<Errores>({});
   const cultivos = useConfiguracion().data?.cultivos ?? [];
   const guardar = useGuardarAlquiler();
@@ -88,7 +92,7 @@ function DialogoAlquiler({ campo, datos, alCerrar }: { campo: Campo; datos: Alqu
         <fieldset className="campo">
           <legend>Campaña</legend>
           <div className="opciones">
-            {[datos.campana - 1, datos.campana, datos.campana + 1].map((c) => (
+            {[...new Set([datos.campana - 1, datos.campana, datos.campana + 1, campana])].sort().map((c) => (
               <Opcion key={c} elegida={f.campana === c} elegir={() => cambiar(cargado(c))}>{nombreCampana(c)}</Opcion>
             ))}
           </div>

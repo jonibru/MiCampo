@@ -12,7 +12,8 @@ import { fechaCorta, hoy } from "../../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 
 // ¿Cuánto me deja? (mejoras de diciembre, punto 2): los lotes sembrados, juntos por grano, con lo que deja cada uno por ha con
-// rinde normal. Se entra a uno para poner los números. Al cerrar un lote su cuenta queda abajo, en "Cerrados". Es un margen: solo para quien ve todo (RB-18).
+// rinde normal. Sale de los datos del lote o, si les falta algo, de la cuenta
+// hecha a mano (26/12/2026). Al cerrar un lote su cuenta queda abajo, en "Cerrados". Es un margen: solo para quien ve todo (RB-18).
 
 export function Calculadoras() {
   const yo = useYo();
@@ -52,7 +53,7 @@ function Lista({ lotes, sin_cultivo, cerrados = [] }: ListaCalculadoras) {
           {[...grupos].map(([nombre, cs]) => (
             <section key={nombre} className="hoja" aria-label={nombre}>
               <h2 className="hoja__titulo">{nombre}</h2>
-              {cs[0].precio !== null && <p className="suave" style={{ margin: 0 }}>{formatearImporte(cs[0].precio, "USD")} por tonelada</p>}
+              {cs[0].precio !== null && <p className="suave" style={{ margin: 0 }}>{formatearImporte(cs[0].precio, "USD")} por tonelada{cs[0].datos.precio_desde && `, cargado el ${fechaCorta(cs[0].datos.precio_desde, hoy())}`}</p>}
               <ul className="filas" aria-label={`Lotes de ${nombre}`}>{cs.map((c) => <Fila key={c.lote.id} calculadora={c} />)}</ul>
             </section>
           ))}
@@ -64,7 +65,7 @@ function Lista({ lotes, sin_cultivo, cerrados = [] }: ListaCalculadoras) {
       {cerrados.length > 0 && (
         <section className="hoja" aria-label="Cerrados">
           <h2 className="hoja__titulo">Cerrados</h2>
-          <p className="suave" style={{ margin: 0 }}>La cuenta que guardaste, con el precio del día del cierre.</p>
+          <p className="suave" style={{ margin: 0 }}>Con los valores del día del cierre.</p>
           <ul className="filas" aria-label="Cuentas de lotes cerrados">{cerrados.map((c) => <Fila key={c.ciclo.id} calculadora={c} />)}</ul>
         </section>
       )}
@@ -74,10 +75,11 @@ function Lista({ lotes, sin_cultivo, cerrados = [] }: ListaCalculadoras) {
 
 function Fila({ calculadora: c }: { calculadora: Calculadora }) {
   const origen = useOrigen();
-  const porHa = c.resultado?.escenarios[1].por_ha ?? null;
+  const aMano = !c.datos.resultado;
+  const porHa = (c.datos.resultado ?? c.resultado)?.escenarios[1].por_ha ?? null;
   const pierde = !!porHa?.startsWith("-");
   const detalle = c.cerrado ? `${c.ciclo.nombre} · cerrado el ${fechaCorta(c.cerrado, hoy())}` : `${c.lote.campo} · ${formatearSinCeros(c.ha)}\u00a0ha`;
-  const leido = porHa === null ? "Sin calcular" : `${pierde ? "Perdés" : "Deja"} ${formatearImporte(porHa.replace("-", ""), "USD")} por ha con rinde normal`;
+  const leido = porHa === null ? "Faltan datos" : `${pierde ? "Perdés" : "Deja"} ${formatearImporte(porHa.replace("-", ""), "USD")} por ha con rinde normal${aMano ? ", hecho a mano" : ""}`;
   return (
     <li>
       <Link className="fila" to={c.cerrado ? `/cuanto-me-deja/cerrado/${encodeURIComponent(c.ciclo.id)}` : `/cuanto-me-deja/${encodeURIComponent(c.lote.id)}`} state={origen()}
@@ -87,10 +89,10 @@ function Fila({ calculadora: c }: { calculadora: Calculadora }) {
           <b>{c.lote.nombre}</b>
           <small>{detalle}</small>
         </span>
-        {porHa === null ? <span className="gasto__importe gasto__importe--falta">Sin calcular</span> : (
+        {porHa === null ? <span className="gasto__importe gasto__importe--falta">Faltan datos</span> : (
           <span className="fila__dato numero">
             <span className={pierde ? "negativo" : undefined}>{conSigno(porHa, "US$ ")}</span>
-            <small>por ha</small>
+            <small>{aMano ? "por ha, a mano" : "por ha"}</small>
           </span>
         )}
         <span className="flecha"><Icono nombre="seguir" tamano={22} /></span>

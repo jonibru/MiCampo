@@ -51,8 +51,9 @@ export function useOrigen(): (destino?: string) => { de: Origen } | unknown {
   return (destino) => {
     // Ir a la misma pantalla (por ejemplo, "Cargar datos" en ella) conserva el origen que ya tenía.
     if (destino === pathname) return state;
-    // El detalle de un lote (/lotes/:id) se nombra como "Lote": desde ahí se abre una labor y se vuelve.
-    const texto = NOMBRE_PANTALLA[pathname] ?? (pathname.startsWith("/lotes/") ? "Lote" : undefined);
+    // El detalle de un lote (/lotes/:id) se nombra como "Lote": desde ahí se abre una labor y se vuelve. Desde la cuenta de un
+    // lote se va a cargar lo que le falta.
+    const texto = NOMBRE_PANTALLA[pathname] ?? (pathname.startsWith("/lotes/") ? "Lote" : pathname.startsWith("/cuanto-me-deja/") ? "¿Cuánto me deja?" : undefined);
     // Con la búsqueda: al volver, la lista sigue filtrada (por ejemplo, el Historial).
     return texto ? { de: { a: pathname + search, texto, estado: state } } : undefined;
   };

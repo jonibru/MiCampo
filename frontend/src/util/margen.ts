@@ -43,12 +43,18 @@ export function kilosParaPagar(costoHa: Fraccion, precio: string, flete: string,
   return queda[0] > 0n ? paraArriba(dividido(costoHa, queda)) : null;
 }
 
+/** La parte de lo cosechado que se lleva el dueño del campo: la del campo o, sin definir, la de la cuenta a mano. */
+function alquilerPct({ datos: { alquiler: a }, guardada: g }: Pick<Calculadora, "datos" | "guardada">): string | null {
+  if (a) return a.modo === "alquilado_pct" ? a.alquiler : null;
+  return g?.campo === "alquilado_pct" ? g.alquiler : null;
+}
+
 /**
  * Lo mismo que `para_pagar` del backend (operaciones/proyecciones.py), mientras se arma la orden: los productos más el servicio, con los
  * precios de hoy, contra lo que deja el grano del lote. Un precio en null falta cargar.
  */
 export function pagoDeLabor(
-  c: Pick<Calculadora, "precio" | "flete" | "guardada" | "cultivo">, equipo: string, servicio: string | null,
+  c: Pick<Calculadora, "precio" | "flete" | "datos" | "guardada" | "cultivo">, equipo: string, servicio: string | null,
   productos: { nombre: string; dosis_ha: string; precio: string | null }[],
 ): ParaPagar {
   const falta = productos.filter((p) => p.precio === null).map((p) => `el precio de ${p.nombre}`);
@@ -57,7 +63,7 @@ export function pagoDeLabor(
   if (c.precio === null || c.flete === null) falta.push(`el precio de venta de ${c.cultivo.nombre.toLowerCase()}`);
   return {
     costo_ha: costo && redondo(costo, 2),
-    kg_ha: costo && falta.length === 0 ? kilosParaPagar(costo, c.precio!, c.flete!, c.guardada?.campo === "alquilado_pct" ? c.guardada.alquiler : null) : null,
+    kg_ha: costo && falta.length === 0 ? kilosParaPagar(costo, c.precio!, c.flete!, alquilerPct(c)) : null,
     grano: c.cultivo.nombre, falta,
   };
 }

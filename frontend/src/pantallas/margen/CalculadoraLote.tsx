@@ -13,9 +13,12 @@ import { CampoNumero, paraEscribir, useDesdeArriba } from "../../ui/ordenes";
 import { useVolver } from "../../ui/volver";
 import { calcularMargen } from "../../util/margen";
 import { esAmbiguo, formatearImporte, formatearSinCeros, leerNumero, multiplicarTextos } from "../../util/numeros";
+import { DatosLote } from "./DatosLote";
+import { solapaInicial, Solapas } from "./partes";
 
-// La calculadora de un lote (mejoras de diciembre, punto 2): qué deja con un rinde malo, uno normal y uno bueno. La cuenta se
-// hace acá mientras se escribe, igual que en el backend (util/margen.ts), y se guarda lo que se puso, no el resultado. Es una
+// La calculadora de un lote (mejoras de diciembre, punto 2): qué deja con un rinde malo, uno normal y uno bueno. En dos solapas
+// (26/12/2026): con los datos del lote, sin escribir nada (DatosLote), y hecha a mano, donde lo que se cambia vale solo para esa
+// cuenta. La hecha a mano se calcula acá mientras se escribe, igual que en el backend (util/margen.ts), y se guarda lo que se puso, no el resultado. Es una
 // estimación: no cambia costos ni stock. La prueba cualquiera que vea todo; la guarda solo el dueño (RB-18).
 
 export function CalculadoraLote() {
@@ -42,7 +45,19 @@ export function CalculadoraLote() {
         </Aviso>
       ) : !c ? (
         <section className="hoja"><p style={{ margin: 0 }}>Este lote todavía no tiene cultivo: se le pone al cargar la siembra.</p></section>
-      ) : <Numeros key={c.ciclo.id} calculadora={c} esDueno={yo.data!.rol === "dueno"} />}
+      ) : <Cuentas key={c.ciclo.id} calculadora={c} esDueno={yo.data!.rol === "dueno"} />}
+    </>
+  );
+}
+
+function Cuentas({ calculadora: c, esDueno }: { calculadora: Calculadora; esDueno: boolean }) {
+  const [solapa, setSolapa] = useState(solapaInicial(c));
+  return (
+    <>
+      <Solapas elegida={solapa} elegir={setSolapa} />
+      {solapa === "datos" && <DatosLote calculadora={c} esDueno={esDueno} />}
+      {/* Sigue montada al pasar a la otra, para no perder lo escrito. */}
+      <Numeros calculadora={c} esDueno={esDueno} oculta={solapa !== "a_mano"} />
     </>
   );
 }
@@ -72,15 +87,19 @@ const CAMPOS: { valor: TipoCampo; texto: string }[] = [
   { valor: "propio", texto: "Propio" }, { valor: "alquilado_kg", texto: "Alquilado en kilos" }, { valor: "alquilado_pct", texto: "Alquilado en %" },
 ];
 
-function loGuardado({ precio, flete, guardada: g }: Calculadora): Formulario {
+/** Lo que se guardó o, si nunca se guardó, los datos del lote para arrancar. */
+function loGuardado({ precio, flete, datos: d, guardada: g, cultivo }: Calculadora): Formulario {
   const t = (n: string | null | undefined) => (n ? paraEscribir(n) : "");
+  // Los kilos de otro grano no son kilos de este: se ponen a mano.
+  const a = d.alquiler?.modo === "alquilado_kg" && d.alquiler.cultivo?.id !== cultivo.id ? null : d.alquiler;
+  const { malo, normal, bueno, falta_gastar, cosecha } = g ?? d;
   return {
-    malo: t(g?.malo), normal: t(g?.normal), bueno: t(g?.bueno), precio: t(precio), flete: t(flete), falta_gastar: t(g?.falta_gastar),
-    gastos_a_mano: t(g?.gastos_a_mano), cosecha: t(g?.cosecha), alquiler: t(g?.alquiler), campo: g?.campo ?? null, aMano: !!g?.gastos_a_mano,
+    malo: t(malo), normal: t(normal), bueno: t(bueno), precio: t(g ? g.precio : precio), flete: t(g ? g.flete : flete), falta_gastar: t(falta_gastar),
+    gastos_a_mano: t(g?.gastos_a_mano), cosecha: t(cosecha), alquiler: t(g ? g.alquiler : a?.alquiler), campo: g ? g.campo : a?.modo ?? null, aMano: !!g?.gastos_a_mano,
   };
 }
 
-function Numeros({ calculadora: c, esDueno }: { calculadora: Calculadora; esDueno: boolean }) {
+function Numeros({ calculadora: c, esDueno, oculta }: { calculadora: Calculadora; esDueno: boolean; oculta: boolean }) {
   const guardar = useGuardarCalculadora(c.lote.id);
   const unaVez = useUnaVez();
   // Solo lo que la persona tocó: si mientras tanto llega algo nuevo del servidor, no pisa lo escrito.
@@ -156,7 +175,7 @@ function Numeros({ calculadora: c, esDueno }: { calculadora: Calculadora; esDuen
   });
 
   return (
-    <form onSubmit={enviar} noValidate aria-label="¿Cuánto me deja?" className="dos-columnas margen">
+    <form hidden={oculta} onSubmit={enviar} noValidate aria-label="Hecho a mano" className="dos-columnas margen">
       <section className="hoja" aria-label="Los tres rindes">
         <h2 className="hoja__titulo" id="margen-rindes">Si el rinde es</h2>
         <table className="escenarios" aria-labelledby="margen-rindes">
@@ -192,7 +211,7 @@ function Numeros({ calculadora: c, esDueno }: { calculadora: Calculadora; esDuen
           {numero("precio", "Precio de venta", "en US$ por tonelada", "US$/t", "margen-precio-nota")}
           {numero("flete", "Flete y comisión", "en US$ por tonelada", "US$/t", "margen-precio-nota")}
         </div>
-        <p id="margen-precio-nota" className="campo__ayuda margen__nota">Valen para todos los lotes de {c.cultivo.nombre.toLowerCase()}.</p>
+        <p id="margen-precio-nota" className="campo__ayuda margen__nota">Lo que cambies acá vale solo para esta cuenta.</p>
 
         <fieldset className="campo">
           <legend>Gasto del lote</legend>

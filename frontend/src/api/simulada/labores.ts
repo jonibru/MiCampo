@@ -5,6 +5,7 @@ import type { CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TipoLabor } fro
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
+import { referenciaDe } from "./referencias";
 import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { aLote } from "./campos";
 import { veCostos, stockDe } from "./productos";
@@ -445,7 +446,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
         return invalido(`El ciclo de ${ciclo.nombre} tiene labores hasta el ${dmy(ultima)}: no se puede cerrar antes.`, "fecha", "labores_posteriores");
       }
       if (fecha > estado.hoy) return invalido("La fecha de cierre no puede ser futura.", "fecha");
-      lote.cerrados.push({ id: ciclo.id, nombre: ciclo.nombre, fecha_inicio: ciclo.fecha_inicio, fecha_cierre: fecha, ha_limpias: ciclo.ha_limpias, grano: ciclo.cultivo ? estado.granos[ciclo.cultivo.id] : undefined });
+      lote.cerrados.push({ id: ciclo.id, nombre: ciclo.nombre, fecha_inicio: ciclo.fecha_inicio, fecha_cierre: fecha, ha_limpias: ciclo.ha_limpias, referencia: ciclo.cultivo ? referenciaDe(estado, ciclo.cultivo) : undefined });
       lote.ciclo = null;
       return HttpResponse.json(aLote(lote) satisfies Lote);
     }),
