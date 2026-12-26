@@ -210,10 +210,11 @@ Muestra, por servicio, el porcentaje de palabras mal transcriptas, cuántas pala
 
 Los tests del bot usan un modelo y un canal falsos: no llaman a Claude ni a WhatsApp.
 
-Cada corrida crea una base de datos vacía y descartable, le aplica `supabase/migrations/` y la borra al final. No toca tus datos.
+Las pruebas de integración necesitan Docker local con contenedores Linux. Pytest arranca su propio Postgres
+descartable, crea el login de prueba y aplica `supabase/migrations/` en bases nuevas. Usa la imagen de Postgres
+de Supabase por la extensión `http`, sin iniciar los servicios de Supabase. La primera corrida descarga la imagen.
 
 ```bash
-supabase start                     # desde la raíz del repo, con Docker abierto
 cd backend
 python -m venv .venv
 .venv\Scripts\activate             # en Windows (en Mac/Linux: source .venv/bin/activate)
@@ -221,7 +222,9 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Por defecto usa el Supabase local (`postgresql://postgres:postgres@127.0.0.1:54322/postgres`). Para otra base, definí `TEST_ADMIN_URL`.
+Solo se acepta el puerto que Docker publicó en `127.0.0.1` para esa sesión. Quitá `TEST_ADMIN_URL`, `PGSERVICE`,
+`PGHOSTADDR`, `PGHOST` y `PGPORT` del entorno de pytest. Se eliminan las bases y el contenedor incluso si falla
+una migración. Para correr solo las pruebas unitarias sin Docker usá `pytest tests/unit`.
 
 Si agregás una tabla y no la protegés con `app.proteger_tabla(...)`, `tests/db/test_contrato.py` falla.
 
