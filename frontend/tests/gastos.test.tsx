@@ -41,17 +41,21 @@ describe("entrada desde Más", () => {
 });
 
 describe("gasto del establecimiento", () => {
-  it("muestra el costo por ha en grande, el total debajo, y de dónde sale; el gasoil no suma (21/12/2026)", async () => {
+  it("el costo por ha es solo de los cultivos; lo que está en preparación y el desmonte van aparte, y el gasoil no suma", async () => {
     conGasoilYDesmonte();
     abrir("dueno", "/gastos");
     const g = await screen.findByRole("region", { name: "Gasto 2026/27" });
-    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 26,67 por ha");
-    expect(within(g).getByText("Total: US$ 3.200")).toHaveClass("gasto__secundario");
-    const fuentes = within(g).getByRole("list", { name: "De dónde sale el gasto" });
-    expect(fuentes).toHaveTextContent("Soja 2026/27");
-    expect(fuentes).toHaveTextContent("En preparación · Lote 2");
-    expect(fuentes).not.toHaveTextContent(/gasoil/i);
-    expect(fuentes).toHaveTextContent("Desmonte");
+    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 22,5 por ha");
+    expect(within(g).getByText("Total: US$ 2.700")).toHaveClass("gasto__secundario");
+    expect(g).toHaveTextContent("Solo los cultivos, sobre 120 ha.");
+    const cultivos = within(g).getByRole("list", { name: "Los cultivos" });
+    expect(within(cultivos).getAllByRole("listitem")).toHaveLength(1);
+    expect(cultivos).toHaveTextContent("Soja 2026/27");
+    const aparte = within(g).getByRole("list", { name: "Gastos aparte" });
+    expect(aparte).toHaveTextContent("En preparación · Lote 2");
+    expect(aparte).toHaveTextContent("Desmonte");
+    expect(within(g).getByText("Total del establecimiento").nextElementSibling).toHaveTextContent("US$ 3.200");
+    expect(g).not.toHaveTextContent(/gasoil/i);
     expect(g).toHaveTextContent("1 labor con costo incompleto");
   });
 

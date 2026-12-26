@@ -497,14 +497,14 @@ Sin ciclos de esa campaña: 200 con `ciclos` vacío y totales en `"0"`. Errores:
 
 ### `GET /api/establecimiento/gasto?campana=2026` · implementado
 
-Todo lo gastado en un año agrícola (del 1/5 al 30/4), pedido del 15/12/2026: cada grano, los lotes en preparación empezados en esas fechas y los desmontes, que acá **sí suman** (RN-15, RN-18). El gasoil **no suma** (decisión del 21/12/2026): el precio de cada labor ya lo incluye. Sin `campana`, la actual. `total_ha_usd` es sobre las ha de los ciclos con cultivo.
+Todo lo gastado en un año agrícola (del 1/5 al 30/4), pedido del 15/12/2026: cada grano, los lotes en preparación empezados en esas fechas y los desmontes, que acá **sí suman** (RN-15, RN-18). El gasoil **no suma** (decisión del 21/12/2026): el precio de cada labor ya lo incluye. Sin `campana`, la actual. `total_ha_usd` es solo de los cultivos: lo gastado en los granos sobre `ha`, que son las de los ciclos con cultivo. Los lotes en preparación y los desmontes suman en `total_usd` pero no ahí (24/12/2026).
 
 ```json
 {
   "campana": 2026, "nombre": "2026/27", "desde": "2026-05-01", "hasta": "2027-04-30",
   "produccion_usd": "2300.00",
   "desmontes_usd": "500.00", "desmontes_ha": "5.00", "total_usd": "2800.00",
-  "ha": "105.00", "total_ha_usd": "26.67", "incompletas": 1,
+  "ha": "105.00", "total_ha_usd": "21.90", "incompletas": 1,
   "pendientes": [ { "...": "como en el gasto del lote" } ],
   "campanas": [ { "...": "cada grano como en GET /api/campanas/gasto, sin ciclos; de mayor a menor gasto" } ],
   "en_preparacion": [ { "...": "cada ciclo en preparación como en GET /api/lotes/{id}/gasto" } ]
@@ -801,7 +801,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
       "insumos": [
         { "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5000", "cantidad_producto": "300.000", "precio_unitario_usd": "4.2000", "costo_usd": "1260.00" }
       ],
-      "costos": { "costo_servicio_usd": "1440.00", "costo_insumos_usd": "1260.00", "costo_total_usd": "2700.00", "costo_total_ha_usd": "22.50", "costo_incompleto": false },
+      "costos": { "precio_servicio_ha_usd": "12.0000", "costo_servicio_usd": "1440.00", "costo_insumos_usd": "1260.00", "costo_total_usd": "2700.00", "costo_total_ha_usd": "22.50", "costo_incompleto": false },
       "costo_real": null,
       "origen": "panel",
       "creado_por": { "id": "uuid", "nombre": "Juan Pérez" },
@@ -1130,7 +1130,7 @@ El panel calcula mientras se escribe, con `src/util/margen.ts`. Las dos cuentas 
 ```json
 {
   "lote": { "id": "uuid", "nombre": "Las 80", "campo": "La Loma" },
-  "ciclo": { "id": "uuid", "nombre": "Soja 2026/27" }, "cultivo": { "id": "uuid", "nombre": "Soja" },
+  "ciclo": { "id": "uuid", "nombre": "Soja 2026/27" }, "cerrado": null, "cultivo": { "id": "uuid", "nombre": "Soja" },
   "ha": "80", "gastado_ha": "84.65", "incompletas": 0, "precio": "300", "flete": "55",
   "guardada": {
     "malo": "1500", "normal": "2200", "bueno": "2800", "falta_gastar": "120", "gastos_a_mano": null,
@@ -1149,6 +1149,7 @@ El panel calcula mientras se escribe, con `src/util/margen.ts`. Las dos cuentas 
 ```
 
 - `null` si el lote todavía no tiene cultivo.
+- `cerrado`: el día que se cerró el ciclo, o `null` si sigue en curso.
 - `gastado_ha`: US$ por ha de las labores cargadas. `incompletas`: cuántas tienen el costo incompleto; lo gastado puede ser mayor.
 - `precio`, y `flete` (con la comisión), en US$ por tonelada. Son del grano: valen para todos sus lotes. `null` si nunca se cargaron.
 - `guardada`: lo que puso el dueño; `null` si nunca guardó. Rindes en kg por ha; `falta_gastar`, `gastos_a_mano` y `cosecha` en US$ por ha. Uno de los dos gastos va siempre en `null`: `gastos_a_mano` reemplaza a lo ya gastado y a lo que falta. `campo`: `propio`, `alquilado_kg` (`alquiler` en kg por ha) o `alquilado_pct` (`alquiler` en %).
@@ -1158,7 +1159,7 @@ El panel calcula mientras se escribe, con `src/util/margen.ts`. Las dos cuentas 
 
 ### `GET /api/proyecciones` · implementado
 
-`{ "lotes": [...], "sin_cultivo": [{ "id", "nombre", "campo" }] }`: las de todos los lotes con cultivo, con la misma forma, por grano, campo y lote; aparte, los lotes que todavía no tienen.
+`{ "lotes": [...], "sin_cultivo": [{ "id", "nombre", "campo" }], "cerrados": [...] }`: las de todos los lotes con cultivo, con la misma forma, por grano, campo y lote; aparte, los lotes que todavía no tienen y, en `cerrados`, las cuentas guardadas de los ciclos ya cerrados, primero el último que se cerró (24/12/2026). Las cerradas son solo para mirar: su `precio` y su `flete` son los que regían el día del cierre, y un precio posterior no las cambia. Un ciclo cerrado sin cuenta guardada no aparece.
 
 ### `PUT /api/lotes/{id}/proyeccion` · implementado
 

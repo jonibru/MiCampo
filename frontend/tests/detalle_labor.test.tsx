@@ -16,10 +16,12 @@ describe("detalle de una labor", () => {
     expect(datos().getByText("La Loma · Lote 1")).toBeInTheDocument();
     expect(datos().getByText("120 ha")).toBeInTheDocument();
     expect(datos().getByText("Mosquito")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Insumos" })).getByText("2,5 l/ha, 300 l")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Insumos" })).getByText("2,5 l/ha, 300 l")).toHaveTextContent("a US$ 4,2 por lUS$ 1.260");
     const costo = within(screen.getByRole("region", { name: "Costo" }));
     expect(costo.getByText("US$ 22,5")).toBeInTheDocument();
     expect(costo.getByText("US$ 2.700")).toBeInTheDocument();
+    expect(costo.getByText("Servicio").nextElementSibling).toHaveTextContent("US$ 12 por haUS$ 1.440");
+    expect(costo.getByText("Insumos").nextElementSibling).toHaveTextContent("US$ 1.260");
     const quien = within(screen.getByRole("region", { name: "Quién la cargó" }));
     expect(quien.getByText("Juan Pérez")).toBeInTheDocument();
     expect(quien.getByText("Ayer, 19:00")).toBeInTheDocument();
@@ -60,6 +62,17 @@ describe("detalle de una labor", () => {
     expect(costo).toHaveTextContent("US$ 12");
     expect(costo.textContent).not.toMatch(/(?<!US)\$ /);
     expect(within(costo).queryByText("Dicho en pesos")).not.toBeInTheDocument();
+  });
+
+  it("el precio es el que se usó al cargarla, no el de hoy (RN-10); sin precio, lo dice", async () => {
+    const e = estadoSimulada();
+    e.productos.forEach((p) => { p.precio = "99.0000"; });
+    const { unmount } = abrir("dueno", "/labores/la-1");
+    expect(await screen.findByRole("region", { name: "Insumos" })).toHaveTextContent("a US$ 4,2 por l");
+    unmount();
+    e.labores.find((l) => l.id === "la-1")!.insumos.forEach((i) => { i.precio_unitario = i.costo = null; });
+    abrir("dueno", "/labores/la-1");
+    expect(await screen.findByRole("region", { name: "Insumos" })).toHaveTextContent("Sin precio cargado");
   });
 
   it("el encargado sin costos no ve ningún importe (RB-18)", async () => {

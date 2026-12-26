@@ -103,6 +103,10 @@ export function gastoActual(estado: EstadoSim, lote: LoteSim): GastoCiclo | null
   return c ? gastoCiclo(estado, lote, c) : null;
 }
 
+/** El gasto de un ciclo del lote, en curso o cerrado. */
+export const gastoDelCiclo = (estado: EstadoSim, lote: LoteSim, cicloId: string): GastoCiclo =>
+  gastoCiclo(estado, lote, ciclosDe(lote).find((c) => c.id === cicloId)!);
+
 /** Los ciclos de todos los lotes de campos activos, con su gasto. */
 function todosLosCiclos(estado: EstadoSim): GastoCiclo[] {
   const activos = new Set(estado.campos.filter((c) => !c.archivado).map((c) => c.id));
@@ -210,7 +214,7 @@ export function handlersGastos(obtener: () => EstadoSim) {
         campana, nombre: `${campana}/${String(campana + 1).slice(2)}`, desde, hasta,
         produccion_usd: produccion === 0n ? "0" : aTexto(produccion, 2),
         desmontes_usd: desmUsd === 0n ? "0" : aTexto(desmUsd, 2), desmontes_ha: desmontes.length ? aTexto(suma(desmontes.map((d) => d.ha)), 2) : "0",
-        total_usd: total === 0n ? "0" : aTexto(total, 2), ha: ha === 0n ? "0" : aTexto(ha, 2), total_ha_usd: porHa(total, ha),
+        total_usd: total === 0n ? "0" : aTexto(total, 2), ha: ha === 0n ? "0" : aTexto(ha, 2), total_ha_usd: porHa(suma(campanas.map((c) => c.total_usd)), ha),
         incompletas: ciclos.reduce((s, c) => s + c.incompletas, 0), pendientes: ciclos.flatMap((c) => c.pendientes), campanas, en_preparacion: enPreparacion,
       };
       return HttpResponse.json(cuerpo);

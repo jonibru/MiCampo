@@ -154,6 +154,8 @@ export interface CerradoSim {
   fecha_inicio: string;
   fecha_cierre: string;
   ha_limpias: string;
+  /** El precio y el flete del grano el día del cierre, para la cuenta de margen guardada. */
+  grano?: { precio: string; flete: string };
 }
 
 export interface CampoSim {

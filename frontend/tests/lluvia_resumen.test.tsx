@@ -1,10 +1,10 @@
 // Lo que se mira de la lluvia (RF-35, pedido del 24/12/2026): los totales, por mes, desde la siembra y por zona.
 // Simulada: 25 mm el 2/12, 12,5 el 27/11 y 40 el 13/11.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
-import { siembra } from "./datos";
+import { siembra, sojaEnElLote2 } from "./datos";
 import { HOY } from "./preparar";
 
 it("los números: últimos 30 días, la última y lo que va del mes", async () => {
@@ -27,19 +27,50 @@ describe("desde la siembra", () => {
     expect(screen.queryByRole("region", { name: "Desde la siembra" })).not.toBeInTheDocument();
   });
 
-  it("suma lo que llovió desde ese día; con una resiembra se elige desde cuál contar", async () => {
+  const bloque = async () => within(await screen.findByRole("region", { name: "Desde la siembra" }));
+
+  it("cuenta desde la primera siembra, y se puede elegir la resiembra u otra fecha", async () => {
     siembra("lo-1", "2026-11-27", "120.00");
     siembra("lo-1", "2026-12-01", "30.00", { resiembra: true });
     const { usuario } = abrir("encargado", "/lluvias");
-    const s = within(await screen.findByRole("region", { name: "Desde la siembra" }));
-    // De entrada, la más nueva.
-    expect(s.getByRole("status")).toHaveTextContent("25 mm desde el mar 1/12");
-    const opciones = within(s.getByLabelText("Lote y siembra")).getAllByRole("option");
-    expect(opciones.map((o) => o.textContent)).toEqual(["Lote 1 (La Loma) · mar 1/12 · resiembra", "Lote 1 (La Loma) · vie 27/11"]);
-    await usuario.selectOptions(s.getByLabelText("Lote y siembra"), opciones[1]);
+    const s = await bloque();
     // El día de la siembra cuenta.
     expect(s.getByRole("status")).toHaveTextContent("37,5 mm desde el vie 27/11");
     expect(s.getByRole("status")).toHaveTextContent("mié 2/12, 25 mm · vie 27/11, 12,5 mm");
+    const desde = s.getByLabelText("Contar desde");
+    expect(within(desde).getAllByRole("option").map((o) => o.textContent)).toEqual(["Primera siembra del vie 27/11", "Resiembra del mar 1/12", "Otra fecha"]);
+    await usuario.selectOptions(desde, "Resiembra del mar 1/12");
+    expect(s.getByRole("status")).toHaveTextContent("25 mm desde el mar 1/12");
+    await usuario.selectOptions(desde, "Otra fecha");
+    await usuario.clear(s.getByLabelText("Desde qué día"));
+    expect(s.getByRole("status")).toHaveTextContent("Elegí desde qué día contar.");
+    await usuario.type(s.getByLabelText("Desde qué día"), "2026-11-10");
+    expect(s.getByRole("status")).toHaveTextContent("77,5 mm desde el mar 10/11");
+  });
+
+  it("al cambiar de lote vuelve a la primera siembra de ese", async () => {
+    siembra("lo-1", "2026-11-27", "120.00");
+    siembra("lo-1", "2026-12-01", "30.00", { resiembra: true });
+    sojaEnElLote2();
+    const { usuario } = abrir("dueno", "/lluvias");
+    const s = await bloque();
+    await usuario.selectOptions(s.getByLabelText("Contar desde"), "Resiembra del mar 1/12");
+    await usuario.selectOptions(s.getByLabelText("Lote"), "Lote 2 (La Loma)");
+    expect(s.getByRole("status")).toHaveTextContent("37,5 mm desde el vie 20/11");
+  });
+
+  it("sin nada cargado lo dice, y 0 mm es solo si alguien cargó un cero", async () => {
+    siembra("lo-1", HOY, "120.00");
+    const { unmount } = abrir("dueno", "/lluvias");
+    expect((await bloque()).getByRole("status")).toHaveTextContent(/^Sin lluvias cargadas desde el jue 3\/12$/);
+    unmount();
+    const lote = abrir("dueno", "/lotes/lo-1");
+    const numeros = await screen.findByRole("group", { name: "El lote en números" });
+    await waitFor(() => expect(numeros).toHaveTextContent("Sin lluvias cargadas desde el jue 3/12"));
+    lote.unmount();
+    estadoSimulada().lluvias.push({ id: "ll-cero", punto_id: null, fecha: HOY, decimos: 0, origen: "panel", creado_por: "u-dueno", creado_en: `${HOY}T20:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
+    abrir("dueno", "/lluvias");
+    expect((await bloque()).getByRole("status")).toHaveTextContent(/^0 mm desde el jue 3\/12$/);
   });
 });
 

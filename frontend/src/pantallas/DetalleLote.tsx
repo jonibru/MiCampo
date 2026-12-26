@@ -6,7 +6,7 @@ import { useCampos } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
 import { useGastoLote } from "../api/gastos";
 import { useHistorialLote } from "../api/lotes";
-import { mmDesde, mmPorDia, useLluviasDelAnio } from "../api/lluvias";
+import { hayCargasDesde, mmDesde, mmPorDia, useLluviasDelAnio } from "../api/lluvias";
 import type { CargaDeLote, HistorialLote } from "../api/tipos";
 import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
@@ -121,7 +121,9 @@ function Numeros({ lote, cargas, verCostos, hoyAr }: { lote: HistorialLote["lote
     verCostos && ciclo && { rotulo: "Gasto por ha", nota: ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : `${formatearImporte(ciclo.total_usd, "USD")} en total`,
       valor: sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) ? "Sin costo todavía" : formatearImporte(ciclo.total_ha_usd ?? "0", "USD") },
     ultima && { rotulo: "Última lluvia", valor: `${formatearMm(ultima.mm)} mm`, nota: primeraMayuscula(fechaRelativa(ultima.fecha, hoyAr)), lluvia: true },
-    siembra && lluvias.data && { rotulo: "Desde la siembra", valor: `${formatearMm(mmDesde(lluvias.data, siembra.fecha))} mm`, nota: `Sembrado el ${fechaCorta(siembra.fecha, hoyAr)}`, lluvia: true },
+    siembra && lluvias.data && { rotulo: "Lluvia desde la siembra", lluvia: true, ...(hayCargasDesde(lluvias.data, siembra.fecha)
+      ? { valor: `${formatearMm(mmDesde(lluvias.data, siembra.fecha))} mm`, nota: `Desde el ${fechaCorta(siembra.fecha, hoyAr)}` }
+      : { valor: "Sin cargar", nota: `Sin lluvias cargadas desde el ${fechaCorta(siembra.fecha, hoyAr)}` }) },
   ].filter((d): d is { rotulo: string; valor: string; nota: string; lluvia?: boolean } => !!d);
   if (datos.length === 0) return null;
   return (
@@ -176,7 +178,7 @@ function GastoDelLote({ id }: { id: string }) {
           {!sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) && (
             <dl className="datos">
               <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
-              <dt>Insumos</dt><dd>{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
+              <dt className="datos__junto">Insumos</dt><dd className="datos__junto">{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
             </dl>
           )}
           <GastoPorTipo lista={ciclo.por_labor} />

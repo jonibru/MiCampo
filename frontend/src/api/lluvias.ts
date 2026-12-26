@@ -40,6 +40,9 @@ export const useLluviasDelAnio = (hoyAr: string) => useLluvias(sumarDias(hoyAr, 
 export const mmDesde = (lista: ListaLluvias | undefined, desde: string): string =>
   sumarTextos(mmPorDia(lista).filter((d) => d.fecha >= desde).map((d) => d.mm));
 
+/** Si hay algo cargado desde ese día, también un cero: sin nada cargado no se sabe si llovió, y no es lo mismo que 0 mm. */
+export const hayCargasDesde = (lista: ListaLluvias | undefined, desde: string): boolean => mmPorDia(lista).some((d) => d.fecha >= desde);
+
 export function useRevisarLluvia() {
   const api = useApi();
   return useMutation({

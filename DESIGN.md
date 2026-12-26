@@ -248,7 +248,7 @@ Cobertura, Comparar lotes y Gastos están en Más; en el celular, también Lluvi
 
 ### Cards / Containers
 
-La tarjeta (`.hoja`) es el único contenedor. Adentro se separa con espacio y líneas de 1 px, no con otra tarjeta. `.dato` es la tarjeta de un solo número, y se toca entera.
+La tarjeta (`.hoja`) es el único contenedor. Adentro se separa con espacio y líneas de 1 px, no con otra tarjeta. En una lista de datos (`.datos`) cada renglón lleva su aire y una línea fina arriba; dos que se leen juntos, como el costo por ha y el total, van sin línea entre ellos (`.datos__junto`). `.dato` es la tarjeta de un solo número, y se toca entera.
 
 ### Órdenes pendientes (Inicio)
 

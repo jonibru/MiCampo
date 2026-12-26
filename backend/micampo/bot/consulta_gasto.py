@@ -371,11 +371,12 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
     if not e.total_usd and not e.campanas and not e.en_preparacion and not e.incompletas:
         return f"No hay gastos cargados en la campaña {e.nombre}.", {**detalle, "resultado": "ninguno"}
     rango = f"del {_fecha(e.desde)} al {_fecha(e.hasta)}"
-    lineas = [f"Gasto del establecimiento en la campaña {e.nombre} ({rango}): {_usd(e.total_usd)}"
-              f"{_por_ha(e, e.ha)}."]
+    lineas = [f"Gasto del establecimiento en la campaña {e.nombre} ({rango}): {_usd(e.total_usd)}."]
     if desglose:                                 # «¿cuánto gasté en insumos en total?»
         ciclos = [g for c in e.campanas for g in c.ciclos] + e.en_preparacion
-        lineas += _partes(_sumar(ciclos), op.detalle_ciclos(conn, [g.ciclo_id for g in ciclos]), desglose, e.ha,
+        # Con lotes en preparación no hay costo por ha: sus ha no están en las de los cultivos.
+        ha = Decimal(0) if any(g.total_usd for g in e.en_preparacion) else e.ha
+        lineas += _partes(_sumar(ciclos), op.detalle_ciclos(conn, [g.ciclo_id for g in ciclos]), desglose, ha,
                           len({g.lote_id for g in ciclos}))
         if desglose != "todo":
             return "\n".join(lineas + _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))), detalle
@@ -392,7 +393,9 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
     if e.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(e.desmontes_usd)} ({fmt_numero(e.desmontes_ha)} ha)")
     if e.ha and e.total_ha_usd is not None:
-        lineas.append("El costo por ha es sobre las ha sembradas.")
+        aparte = [q for q, hay in (("lotes en preparación", e.en_preparacion), ("desmontes", e.desmontes_usd)) if hay]
+        sin = f", sin contar {' ni '.join(aparte)}" if aparte else ""
+        lineas.append(f"Los cultivos: {_usd(e.total_ha_usd)}/ha en {fmt_numero(e.ha)} ha{sin}.")
     lineas += _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))
     return "\n".join(lineas), detalle
 
@@ -436,11 +439,12 @@ def _diferencia(a: Decimal, b: Decimal) -> str:
     return que
 
 
-def _comparacion(titulo: str, a: tuple, b: tuple) -> str:
-    """a y b: (nombre, total, por ha, ha, rubros, desglose si lo pidieron)."""
+def _comparacion(titulo: str, a: tuple, b: tuple, de: str = "") -> str:
+    """a y b: (nombre, total, por ha, ha, rubros, desglose si lo pidieron). `de`: de qué es el costo por ha, si no es de
+    todo el total."""
     lineas = [titulo]
     for nombre, total, ha_usd, ha, _r, desglose in (a, b):
-        por_ha = f" ({_usd(ha_usd)}/ha en {fmt_numero(ha)} ha)" if ha_usd is not None else ""
+        por_ha = f" ({de}{_usd(ha_usd)}/ha en {fmt_numero(ha)} ha)" if ha_usd is not None else ""
         lineas.append(f"- {nombre}: {_usd(total)}{por_ha}{desglose}")
     if a[2] is not None and b[2] is not None:
         lineas.append(f"Por ha: {_diferencia(a[2], b[2])}.")
@@ -461,6 +465,7 @@ def _comparacion(titulo: str, a: tuple, b: tuple) -> str:
 
 def _comparar(conn, lugar, cultivo, anio: int, otro: int, desglose, detalle) -> tuple[str, dict]:
     detalle = {**detalle, "campana_anio": anio, "comparar_con": otro, "resultado": "comparacion"}
+    de = ""
     if lugar is not None and lugar.es_campo and not lugar.todo:
         return COMPARAR_CAMPO, {**detalle, "resultado": "sin_lugar"}
     if lugar is not None:
@@ -485,6 +490,7 @@ def _comparar(conn, lugar, cultivo, anio: int, otro: int, desglose, detalle) -> 
                          _en_linea(c, desglose, c.ha_limpias)))
         titulo = f"Gasto en {lado[0][0]} contra {lado[1][0]}:"
     else:
+        de = "los cultivos, "
         lado = []
         for x in (anio, otro):
             e = op.gasto_establecimiento(conn, x)
@@ -492,7 +498,7 @@ def _comparar(conn, lugar, cultivo, anio: int, otro: int, desglose, detalle) -> 
             lado.append((f"Campaña {e.nombre}", e.total_usd, e.total_ha_usd, e.ha, rubros,
                          _en_linea(_sumar([*e.campanas, *e.en_preparacion]), desglose, None)))
         titulo = (f"Gasto del establecimiento, campaña {_campana_nombre(anio)} contra {_campana_nombre(otro)}:")
-    return _comparacion(titulo, *lado), detalle
+    return _comparacion(titulo, *lado, de), detalle
 
 
 def responder(conn: psycopg.Connection, eleccion: dict, referencia: date, periodo=None) -> tuple[str, dict]:
