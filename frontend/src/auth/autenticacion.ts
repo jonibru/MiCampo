@@ -10,6 +10,11 @@ export interface Autenticacion {
   /** Id de quien tiene la sesión (el de Supabase Auth), o null sin sesión. */
   usuario(): Promise<string | null>;
   /**
+   * El id de la sesión guardada en el aparato en este momento, leído sin red ni espera; null si no hay. Ya refleja lo
+   * que hizo otra pestaña aunque su aviso todavía no haya llegado.
+   */
+  usuarioAhora(): string | null;
+  /**
    * Pide un token nuevo a Supabase (cuando el backend rechazó el que había). null si la sesión ya no se puede
    * renovar (venció o la cerraron); sin señal, lanza un error: eso no es perder la sesión.
    */
@@ -68,6 +73,7 @@ export function autenticacionSupabase(url: string, clavePublica: string): Autent
       if (isAuthRetryableFetchError(error)) return usuarioGuardado(claveGuardada);
       return null;
     },
+    usuarioAhora: () => usuarioGuardado(claveGuardada),
     async renovar() {
       const { data, error } = await supabase.auth.refreshSession();
       if (data.session) return data.session.access_token;
@@ -117,6 +123,7 @@ export function autenticacionSimulada(cuentas: Record<string, string>, inicial: 
     async usuario() {
       return token;
     },
+    usuarioAhora: () => token,
     async renovar() {
       return token;
     },

@@ -70,7 +70,7 @@ describe("401 del backend", () => {
 
   function cliente(renovar: () => Promise<string | null>) {
     const alPerderSesion = vi.fn();
-    const c = crearCliente({ baseUrl: "http://api.test", obtenerToken: async () => "viejo", renovar, alPerderSesion, alPerderAcceso: vi.fn() });
+    const c = crearCliente({ baseUrl: "http://api.test", obtenerToken: async () => "viejo", renovar, cambioDePersona: () => false, alPerderSesion, alPerderAcceso: vi.fn() });
     return { c, alPerderSesion };
   }
 
@@ -127,5 +127,22 @@ describe("401 del backend", () => {
     });
     await expect(c.pedir("GET", "/api/yo")).rejects.toMatchObject({ codigo: "sin_conexion" });
     expect(alPerderSesion).not.toHaveBeenCalled();
+  });
+});
+
+describe("quién tiene la sesión en este momento", () => {
+  const CLAVE = "sb-x-auth-token";
+  const a = () => autenticacionSupabase("https://x.supabase.co", "clave");
+
+  it("se lee de lo guardado, sin preguntarle a Supabase (puede quedar esperando la red)", () => {
+    auth.getSession.mockClear();
+    localStorage.setItem(CLAVE, JSON.stringify({ refresh_token: "r", user: { id: "u-1" } }));
+    expect(a().usuarioAhora()).toBe("u-1");
+    // Como lo deja otra pestaña al entrar con otra cuenta: se ve al instante.
+    localStorage.setItem(CLAVE, JSON.stringify({ refresh_token: "r2", user: { id: "u-2" } }));
+    expect(a().usuarioAhora()).toBe("u-2");
+    localStorage.removeItem(CLAVE);
+    expect(a().usuarioAhora()).toBeNull();
+    expect(auth.getSession).not.toHaveBeenCalled();
   });
 });

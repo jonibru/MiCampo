@@ -102,16 +102,22 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       consultas.clear();
       await auth.salir();
     };
+    // El cliente es de quien tiene la sesión ahora: lo que pida no pasa a la que entre después.
     const api = crearCliente({
       baseUrl,
       obtenerToken: () => auth.token(),
       renovar: () => auth.renovar(),
+      cambioDePersona: () => {
+        // Se le pregunta también a auth: el aviso de que otra pestaña cambió de cuenta puede no haber llegado.
+        const actual = auth.usuarioAhora();
+        return anterior.current !== usuario || (actual !== null && actual !== usuario);
+      },
       alPerderSesion: () => void salir(),
       // Se vuelve a pedir /api/yo: responde sin_acceso y la pantalla entera pasa al aviso de acceso cortado.
       alPerderAcceso: () => void consultas.invalidateQueries({ queryKey: ["yo"] }),
     });
     return { auth, api, haySesion, salir };
-  }, [auth, consultas, baseUrl, haySesion]);
+  }, [auth, consultas, baseUrl, haySesion, usuario]);
 
   return (
     <QueryClientProvider client={consultas}>
