@@ -128,6 +128,31 @@ def test_el_desglose_suma_lo_mismo_que_el_total(pool, est):  # noqa: F811
             assert sum(i.total_usd for i in d.insumos) == total.insumos_usd
 
 
+@pytest.mark.parametrize("por_lote,lotes,dice", [
+    ([1], 1, ""), ([1, 1], 2, ""), ([3], 1, ", 3 veces"), ([2], 2, ", 2 veces"), ([2, 2], 2, ", 2 en cada lote"),
+    ([2, 2], 3, ", 4 en total"), ([3, 2], 2, ", 5 en total"), ([2, 2], None, ", 4 en total")])
+def test_cuantas_veces_se_hizo_una_labor(por_lote, lotes, dice):
+    assert consulta_gasto._veces(por_lote, lotes) == dice
+
+
+def test_labores_repetidas_y_resiembra(worker, canal, enviar, pool, acosta, modelo):
+    """Pedido del 26/12/2026: varias pulverizaciones van juntas, con cuántas fueron; la resiembra, aparte."""
+    with transaccion(pool, acosta["dueno"], acosta["est"], "panel") as conn:
+        for nombre, ha in (("Lote las 80", "80"), ("Lote las 130", "130")):
+            for dia in (20, 25):
+                labor(conn, acosta[nombre], "pulverizacion_mosquito", date(2026, 11, dia), ha, contratado=True,
+                      precio_ha_declarado="3")
+        soja = conn.execute("select id from cultivo where nombre = 'Soja'").fetchone()[0]
+        labor(conn, acosta["Lote las 80"], "siembra", date(2026, 11, 28), "20", cultivo_id=soja, contratado=True,
+              precio_ha_declarado="10", resiembra=True)
+    texto = elegir(modelo, "¿cuánto en servicios?", {"campo": "Julio Acosta", "desglose": "servicios"})
+    assert preguntar(worker, canal, enviar, acosta["tel_dueno"], texto).split("\n")[1:] == [
+        "Servicios: US$ 3.560 (US$ 16,95/ha)",
+        "- Siembra: US$ 2.100 (US$ 10/ha)",
+        "- Pulverización con mosquito, 2 en cada lote: US$ 1.260 (US$ 6/ha)",
+        "- Resiembra: US$ 200 (US$ 0,95/ha)"]
+
+
 def test_muchos_insumos_se_cortan_y_el_resto_va_sumado():
     def detalle(n):
         return gastos.DetalleGasto([], [gastos.InsumoUsado(None, f"P{k}", "l", Decimal(k), Decimal(100 - k), 0)

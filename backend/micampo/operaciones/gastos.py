@@ -157,10 +157,11 @@ class GastoPeriodo:
 
 @dataclass(frozen=True)
 class ServicioLabor:
-    """Lo que costó el servicio de un tipo de labor, sin sus insumos."""
+    """Lo que costó el servicio de un tipo de labor, sin sus insumos. La resiembra va aparte de la siembra."""
     nombre: str
     total_usd: Decimal
     sin_costo: int                               # labores sin el costo del servicio: el total puede ser mayor
+    por_lote: list[int]                          # cuántas veces se hizo en cada lote donde se hizo
 
 
 @dataclass(frozen=True)
@@ -469,10 +470,13 @@ _DEL_DETALLE = """l.establecimiento_id = app.establecimiento_id() and l.anulada_
 def _detalle(conn: psycopg.Connection, **filtros) -> DetalleGasto:
     _controlar(conn)
     servicios = conn.execute(
-        f"""select t.nombre, coalesce(sum(l.costo_servicio_usd), 0) total,
-                   count(*) filter (where l.costo_servicio_usd is null)
-              from labor l join tipo_labor t on t.id = l.tipo_labor_id
-             where {_DEL_DETALLE} group by t.nombre order by total desc, t.nombre""", filtros).fetchall()
+        f"""select x.nombre, sum(x.usd) total, sum(x.sin_costo)::int, array_agg(x.n order by x.n desc)
+              from (select case when l.resiembra then 'Resiembra' else t.nombre end nombre, l.lote_id, count(*)::int n,
+                           coalesce(sum(l.costo_servicio_usd), 0) usd,
+                           count(*) filter (where l.costo_servicio_usd is null) sin_costo
+                      from labor l join tipo_labor t on t.id = l.tipo_labor_id
+                     where {_DEL_DETALLE} group by 1, l.lote_id) x
+             group by x.nombre order by total desc, x.nombre""", filtros).fetchall()
     insumos = conn.execute(
         f"""select p.id, app.nombre_visible(p.nombre, p.concentracion_pct) nombre, p.unidad, sum(i.cantidad_producto),
                    coalesce(sum(i.costo_usd), 0) total, count(*) filter (where i.costo_usd is null)

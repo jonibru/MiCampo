@@ -189,12 +189,24 @@ def _insumo(i: op.InsumoUsado) -> str:
     return f"- {i.nombre}: {_usd(i.total_usd)}" + (f" ({cantidad})" if cantidad else "")
 
 
-def _partes(x, d: op.DetalleGasto, desglose: str, ha: Decimal) -> list[str]:
+def _veces(por_lote: list[int], lotes: int | None) -> str:
+    """Cuántas veces se hizo una labor, solo si se repitió en algún lote: «, 2 veces», «, 2 en cada lote» o «, 5 en
+    total». `lotes`: los de la consulta, o None si no se sabe."""
+    if max(por_lote, default=0) < 2:
+        return ""
+    if len(por_lote) == 1:
+        return f", {por_lote[0]} veces"
+    if len(por_lote) == lotes and len(set(por_lote)) == 1:
+        return f", {por_lote[0]} en cada lote"
+    return f", {sum(por_lote)} en total"
+
+
+def _partes(x, d: op.DetalleGasto, desglose: str, ha: Decimal, lotes: int | None = None) -> list[str]:
     """Las partes del gasto que se pidieron: «Servicios: …» con cada labor e «Insumos: …» con cada producto."""
     lineas = []
     if desglose != "insumos":
         lineas.append(f"Servicios: {_usd(x.servicios_usd)}{_ha(op._por_ha(x.servicios_usd, ha))}")
-        lineas += [f"- {s.nombre}: " + ("sin costo cargado" if s.sin_costo and not s.total_usd else
+        lineas += [f"- {s.nombre}{_veces(s.por_lote, lotes)}: " + ("sin costo cargado" if s.sin_costo and not s.total_usd else
                                         f"{_usd(s.total_usd)}{_ha(op._por_ha(s.total_usd, ha))}") for s in d.servicios]
     if desglose != "servicios":
         lineas.append(f"Insumos: {_usd(x.insumos_usd)}{_ha(op._por_ha(x.insumos_usd, ha))}")
@@ -214,7 +226,8 @@ def _detalle_ciclos(conn, ciclos: list[op.GastoCiclo], donde: str, desglose: str
     total, ha = sum((g.total_usd for g in ciclos), Decimal(0)), sum((g.ha_limpias for g in ciclos), Decimal(0))
     por_ha = f" ({_usd(op._por_ha(total, ha))}/ha en {fmt_numero(ha)} ha)" if ha > 0 else ""
     lineas = [f"Gasto {donde}: {_usd(total)}{por_ha}"]
-    lineas += _partes(_sumar(ciclos), op.detalle_ciclos(conn, [g.ciclo_id for g in ciclos]), desglose, ha)
+    lineas += _partes(_sumar(ciclos), op.detalle_ciclos(conn, [g.ciclo_id for g in ciclos]), desglose, ha,
+                     len({g.lote_id for g in ciclos}))
     if nombres is not None and len(ciclos) > 1 and desglose == "todo":
         lineas.append("Por lote:")
         lineas += [f"- {nombres.get(g.lote_id, g.lote)}: {_usd(g.total_usd)}{_ha(g.total_ha_usd)}"
@@ -404,7 +417,8 @@ def _periodo(conn, lugar: consulta_lote.Lugar | None, periodo, desglose, detalle
         return f"No hay gastos cargados {donde} {periodo.nombre} ({rango}).", {**detalle, "resultado": "ninguno"}
     lineas = [f"Gasto {donde} {periodo.nombre} ({rango}): {_usd(g.total_usd)}{_por_ha(g, g.ha)}."]
     if desglose:
-        lineas += _partes(g, op.detalle_periodo(conn, periodo.desde, periodo.hasta, ids), desglose, g.ha)
+        lineas += _partes(g, op.detalle_periodo(conn, periodo.desde, periodo.hasta, ids), desglose, g.ha,
+                          len(ids) if ids is not None else None)
     else:
         lineas += _rubros(g.por_labor)
     if g.embolsado_usd and not desglose:
