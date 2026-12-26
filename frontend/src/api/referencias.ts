@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useApi } from "../sesion";
+import { useApi, useMarcarSesion } from "../sesion";
 import { esTransitorio, FRESCURA } from "./consultas";
 import { CLAVE_ORDENES } from "./ordenes";
 import { CLAVE_PROYECCIONES } from "./proyecciones";
@@ -24,10 +24,12 @@ export function useAlquileres(habilitada: boolean) {
 function useCambio<T, V>(clave: string[], ruta: (v: V) => string, datos: (v: V) => unknown, tambien: string[] = []) {
   const api = useApi();
   const consultas = useQueryClient();
+  const marcarSesion = useMarcarSesion();
   return useMutation({
     mutationFn: (v: V) => api.pedir<T>("PUT", ruta(v), datos(v)),
-    onSuccess: (todo) => {
-      consultas.setQueryData(clave, todo);
+    onMutate: marcarSesion,
+    onSuccess: (todo, _v, antes) => {
+      if (antes.vigente()) consultas.setQueryData(clave, todo);
       // Cambian la cuenta de los lotes y con cuánto se paga cada orden.
       for (const c of tambien) void consultas.invalidateQueries({ queryKey: [c] });
     },

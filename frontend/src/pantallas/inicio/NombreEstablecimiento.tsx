@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ErrorApi } from "../../api/cliente";
-import { useCambiarEstablecimiento, useYo } from "../../sesion";
+import { useCambiarEstablecimiento, useSesion, useYo } from "../../sesion";
 import { Aviso, Dialogo } from "../../ui/comunes";
 import { Icono } from "../../ui/iconos";
 
@@ -11,6 +11,7 @@ import { Icono } from "../../ui/iconos";
  */
 export function NombreEstablecimiento() {
   const yo = useYo();
+  const { verificando } = useSesion();
   const cambiar = useCambiarEstablecimiento();
   const [abierto, setAbierto] = useState(false);
   const nombre = yo.data?.establecimiento.nombre ?? "";
@@ -34,7 +35,7 @@ export function NombreEstablecimiento() {
         </button></span>
       </span>
       {/* Va en el body y no adentro del h1: ahí heredaba la letra ancha y gruesa del título. */}
-      {abierto && createPortal(
+      {abierto && !verificando && createPortal(
         <Dialogo titulo="Establecimiento" alCerrar={cerrar} bloqueado={cambiar.isPending}>
           <p className="inicio__elegir-nota">Lo que cargues por el panel o por audio va al que elijas.</p>
           {cambiar.isError && <Aviso tipo="error">{cambiar.error instanceof ErrorApi ? cambiar.error.message : "No se pudo cambiar. Probá de nuevo."}</Aviso>}
