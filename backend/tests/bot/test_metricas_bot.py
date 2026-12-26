@@ -66,7 +66,7 @@ def test_dos_respuestas_sin_avance_es_una_conversacion_trabada(worker, admin, en
 
 def test_una_carga_vencida_es_trabada(worker, admin, enviar, est, reloj):
     m, = conversar(worker, enviar, est["tel"], "llovieron 9 mm")
-    reloj.avanzar(minutes=31)
+    reloj.avanzar(minutes=181)
     conversar(worker, enviar, est["tel"], "llovieron 4 mm")
     c = carga(admin, m)
     assert (c["estado"], c["trabada"], c["primer_si"]) == ("vencido", True, False)
