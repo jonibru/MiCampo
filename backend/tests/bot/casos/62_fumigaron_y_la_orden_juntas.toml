@@ -1,0 +1,19 @@
+nombre = "La aplicación hecha y su orden, pedidas en un mismo mensaje"
+origen = "Pedido de Jonathan del 26/12/2026"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Ayer fumigaron Las 80 con mosquito, 2 litros de cipermetrina por hectárea. Haceme también la orden de trabajo, tanque de 3000 y 100 de caldo"
+contiene = ["Labor: Pulverización con mosquito en Las 80", "La orden de trabajo te la armo después"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor", "Orden de pulverización", "Cipermetrina: 60 l", "figura como hecha"]
+
+[resultado]
+cargadas = { labor = 1 }

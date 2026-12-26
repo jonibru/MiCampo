@@ -1,0 +1,23 @@
+nombre = "«Cargar aplicación en tal lote»: pregunta, y si ya se hizo la carga"
+origen = "Pedido de Jonathan del 26/12/2026"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Cargar aplicación en el lote molino, con dron, cipermetrina 2 litros por hectárea"
+contiene = ["Armo la orden de trabajo o ya se aplicó"]
+
+[[turnos]]
+persona = "No, ya la hicieron"
+contiene = ["Labor: Pulverización con dron en Lote molino", "2 l/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[resultado]
+cargadas = { labor = 1 }

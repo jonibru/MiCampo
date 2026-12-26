@@ -1,0 +1,20 @@
+nombre = "«Vamos a fumigar» con todos los datos: pregunta, y la orden sale sin repetirlos"
+origen = "Pedido de Jonathan del 26/12/2026"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[turnos]]
+persona = "Vamos a fumigar Las 80 con el mosquito, 80 hectáreas, tanque de 3000 y 100 litros de caldo, cipermetrina 2 litros y medio por hectárea"
+contiene = ["Armo la orden de trabajo o ya se aplicó"]
+no_contiene = ["La cargo"]
+
+[[turnos]]
+persona = "La orden de trabajo"
+contiene = ["Orden de pulverización", "Belgrano, Las 80: 80 ha", "2 tachadas de 30 ha y 1 de 20 ha", "Cipermetrina: 75 l"]
+
+[resultado]
+cargadas = { labor = 0 }
