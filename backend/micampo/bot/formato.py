@@ -15,7 +15,7 @@ import re
 _GASOIL = ("Gasoil", "Compra de gasoil", "Gasoil que trajeron", "Gasoil comprado y traído")
 _ROTULOS = ("Labor", "Lluvia", "Compra", *_GASOIL, "Desmonte", "Ciclo", "Costo", "Contratada", "Temporales",
             "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
-            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote")
+            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo")
 # La silobolsa va con su nombre: «Silobolsa 3: 120 t de girasol…».
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silobolsa(?: [^:\n(]{1,70})?):(?=\s|$)")
 
@@ -30,7 +30,7 @@ _HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvi
 MAX_EXTRAS = 2
 _PLATA = ("Costo", "Precio", "Precio anotado", "Total de la factura", "Total")
 _POR_LABOR = ("Por labor", "Por labor, por ha", "Servicios")
-_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:")   # del desglose del gasto: cada una pegada a su lista
+_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:", "Por cultivo:")   # del desglose del gasto: cada una pegada a su lista
 _MAS = re.compile(r"^(?:- )?Y \d+ .*más")
 _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 

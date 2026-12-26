@@ -19,9 +19,9 @@ dijeron. Los números salen de micampo.operaciones.gastos, la misma operación d
 - Con comparar: dos campañas del mismo lote, cultivo o establecimiento, lado a lado y por ha.
 - Cuánto es de insumos y cuánto de servicios: siempre en el total de un lote, de una campaña y de un campo con un
   solo grano (log del 26/12/2026: se repetía el total sin separar).
-- Si piden el desglose (`desglose`, pedido del 26/12/2026): de un lote, un campo, un grano o un período, el servicio de
+- Si piden el desglose (`desglose`, pedido del 26/12/2026): de un lote, un campo, un grano, un período o todo el establecimiento, el servicio de
   cada labor y los insumos usados con su cantidad, o una sola de las dos partes si preguntan por esa. Sin fechas: para
-  eso está el historial. Con granos distintos, todo el establecimiento o al comparar: los dos importes en cada línea.
+  eso está el historial. En un campo con granos distintos o al comparar: los dos importes en cada línea.
 - Lote ambiguo, inexistente o «este lote» sin nombre: se ayuda a hacer la consulta completa.
 - El desmonte de un lote es gasto del establecimiento (RN-18): se aclara aparte, no suma al lote.
 - Las labores con costo incompleto suman lo que tienen; se dice cuáles son y qué les falta.
@@ -388,17 +388,20 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
     rango = f"del {_fecha(e.desde)} al {_fecha(e.hasta)}"
     lineas = [f"Gasto del establecimiento en la campaña {e.nombre} ({rango}): {_usd(e.total_usd)}"
               f"{_por_ha(e, e.ha)}."]
-    lineas += [f"- {c.nombre}: {_usd(c.total_usd)}{_por_ha(c)}{_en_linea(c, desglose, c.ha_limpias)}"
-               for c in e.campanas]
+    if desglose:                                 # «¿cuánto gasté en insumos en total?»
+        ciclos = [g for c in e.campanas for g in c.ciclos] + e.en_preparacion
+        lineas += _partes(_sumar(ciclos), op.detalle_ciclos(conn, [g.ciclo_id for g in ciclos]), desglose, e.ha,
+                          len({g.lote_id for g in ciclos}))
+        if desglose != "todo":
+            return "\n".join(lineas + _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))), detalle
+        lineas.append("Por cultivo:")
+    lineas += [f"- {c.nombre}: {_usd(c.total_usd)}{_por_ha(c)}" for c in e.campanas]
     if e.en_preparacion:
         n = "1 lote" if len(e.en_preparacion) == 1 else f"{len(e.en_preparacion)} lotes"
         total = sum((g.total_usd for g in e.en_preparacion), Decimal(0))
-        lineas.append(f"- Lotes en preparación: {_usd(total)} ({n}){_en_linea(_sumar(e.en_preparacion), desglose, None)}")
+        lineas.append(f"- Lotes en preparación: {_usd(total)} ({n})")
     if e.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(e.desmontes_usd)} ({fmt_numero(e.desmontes_ha)} ha)")
-    if desglose:
-        todo = _composicion(_sumar([*e.campanas, *e.en_preparacion]), True)
-        lineas += [f"Entre todos los lotes: {todo[0].lower()}{todo[1:]}", PEDIR_DETALLE]
     if e.ha and e.total_ha_usd is not None:
         lineas.append("El costo por ha es sobre las ha sembradas.")
     lineas += _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))

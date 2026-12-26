@@ -97,9 +97,9 @@ def test_aislamiento_el_campo_a_medias_de_otro_establecimiento(worker, canal, en
     ({"cultivo": "soja"}, ["Gasto en la campaña Soja 2026/27: US$ 2.800 (US$ 18,06/ha en 155 ha)",
                            "Servicios: US$ 2.000 (US$ 12,9/ha)", "- Glifosato: US$ 800 (200 l)", "Por lote:",
                            "- Lote 2: US$ 500 (US$ 10/ha)"]),
-    ({"campana": "actual"}, ["- Maíz 2026/27: US$ 600 (US$ 20/ha en 30 ha). Insumos US$ 0 (US$ 0/ha) y servicios US$ 600 "
-                             "(US$ 20/ha).", "Entre todos los lotes: insumos US$ 800 y servicios US$ 2.600.",
-                             consulta_gasto.PEDIR_DETALLE]),
+    ({"campana": "actual"}, ["Servicios: US$ 2.600 (US$ 14,05/ha)", "- Siembra: US$ 2.100 (US$ 11,35/ha)",
+                             "Insumos: US$ 800 (US$ 4,32/ha)", "- Glifosato: US$ 800 (200 l)", "Por cultivo:",
+                             "- Maíz 2026/27: US$ 600 (US$ 20/ha en 30 ha)", "- Desmontes: US$ 500 (5 ha)"]),
     ({"lote": "lote 1", "periodo": "mes", "mes": 11}, ["Servicios: US$ 1.500 (US$ 14,29/ha)",
                                                        "- Glifosato: US$ 800 (200 l)"]),
     ({"lote": "lote 1", "comparar": "anterior"},
@@ -151,6 +151,15 @@ def test_labores_repetidas_y_resiembra(worker, canal, enviar, pool, acosta, mode
         "- Siembra: US$ 2.100 (US$ 10/ha)",
         "- Pulverización con mosquito, 2 en cada lote: US$ 1.260 (US$ 6/ha)",
         "- Resiembra: US$ 200 (US$ 0,95/ha)"]
+
+
+@pytest.mark.parametrize("desglose,esta,no_esta", [("insumos", "Insumos: ", ("Servicios", "Por cultivo")),
+                                                   ("servicios", "Servicios: ", ("Insumos", "Por cultivo"))])
+def test_una_sola_parte_en_todo_el_establecimiento(worker, canal, enviar, est, modelo, desglose, esta, no_esta):  # noqa: F811
+    texto = elegir(modelo, "¿y en total?", {"desglose": desglose})
+    respuesta = preguntar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert respuesta.startswith("Gasto del establecimiento en la campaña 2026/27") and esta in respuesta
+    assert not any(x in respuesta for x in no_esta)
 
 
 def test_muchos_insumos_se_cortan_y_el_resto_va_sumado():
