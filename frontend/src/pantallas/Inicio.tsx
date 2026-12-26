@@ -18,7 +18,7 @@ import { aComparar, lotesDe, porCultivo, tieneCultivo } from "../ui/lotes";
 import { primeraMayuscula } from "../ui/ordenes";
 import { useCompu } from "../ui/pantalla";
 import { useOrigen } from "../ui/volver";
-import { campanaDeFecha, fechaCorta, fechaRelativa, nombreCampana, sumarDias } from "../util/fechas";
+import { fechaCorta, fechaRelativa, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, multiplicarTextos, sumarTextos } from "../util/numeros";
 import { NombreEstablecimiento } from "./inicio/NombreEstablecimiento";
 import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
@@ -52,7 +52,7 @@ type Tablero = ReturnType<typeof useTablero>;
 export function Inicio() {
   const t = useTablero();
   const compu = useCompu();
-  const fecha = `${primeraMayuscula(fechaCorta(t.hoyAr))} · Campaña ${nombreCampana(campanaDeFecha(t.hoyAr))}`;
+  const fecha = primeraMayuscula(fechaCorta(t.hoyAr));
 
   return (
     <>

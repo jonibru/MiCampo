@@ -53,7 +53,7 @@ describe("Inicio", () => {
     await screen.findByRole("heading", { level: 1, name: "La Esperanza" });
     expect(document.querySelector(".paisaje")).toBeInTheDocument();
     await usuario.click(barra().getByRole("link", { name: "Lotes" }));
-    expect((await screen.findByRole("heading", { level: 1, name: "Lotes" })).closest("header")).toHaveTextContent("La Esperanza · 2026/27");
+    expect((await screen.findByRole("heading", { level: 1, name: "Lotes" })).closest("header")).toHaveTextContent(/^La EsperanzaLotes/);
     expect(document.querySelector(".paisaje")).toBeNull();
   });
 

@@ -6,10 +6,10 @@ import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
 
 describe("Inicio", () => {
-  it("el título es el nombre del establecimiento, con la fecha y la campaña", async () => {
+  it("el título es el nombre del establecimiento, con la fecha y sin la campaña (pedido del 26/12)", async () => {
     abrir("dueno", "/inicio");
     const titulo = await screen.findByRole("heading", { level: 1, name: "La Esperanza" });
-    expect(titulo.closest("header")).toHaveTextContent("Jue 3/12 · Campaña 2026/27");
+    expect(titulo.closest("header")).toHaveTextContent(/^La EsperanzaJue 3\/12$/);
     expect(await screen.findByRole("region", { name: "Estado productivo" })).toHaveTextContent("250 ha limpias");
   });
 

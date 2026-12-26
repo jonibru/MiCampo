@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useYo } from "../sesion";
-import { campanaDeFecha, hoy, nombreCampana } from "../util/fechas";
 import { Paisaje } from "./dibujos";
 import { Icono } from "./iconos";
 import { useCompu } from "./pantalla";
@@ -83,7 +82,7 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 
 /**
  * Encabezado de una pantalla (26/12/2026): una franja verde finita, con el enlace para regresar (`volver`) al lado del
- * título y el detalle debajo. Si no hay a dónde volver, en la compu arriba va `donde` o el establecimiento y la campaña; en
+ * título y el detalle debajo. Si no hay a dónde volver, en la compu arriba va `donde` o el establecimiento; en
  * el celular solo lo ve quien tiene más de un establecimiento, para saber en cuál está. El `paisaje`, solo en Inicio.
  */
 export function Encabezado({ titulo, detalle, volver, donde, paisaje = false }: {
@@ -92,7 +91,7 @@ export function Encabezado({ titulo, detalle, volver, donde, paisaje = false }: 
   const yo = useYo().data;
   const compu = useCompu();
   const establecimiento = yo?.establecimiento.nombre;
-  const lugar = donde ?? (compu || (yo?.establecimientos ?? []).length > 1 ? `${establecimiento ? `${establecimiento} · ` : ""}${nombreCampana(campanaDeFecha(hoy()))}` : "");
+  const lugar = donde ?? (compu || (yo?.establecimientos ?? []).length > 1 ? establecimiento : "");
   return (
     <header className={`pantalla__encabezado${paisaje ? " pantalla__encabezado--paisaje" : ""}`}>
       <div className="pantalla__textos">

@@ -233,7 +233,7 @@ El foco es un anillo azul de 3 px (#0878db) con halo blanco, visible sobre cualq
 
 ### Encabezado
 
-Una franja verde monte finita (26/12/2026), para que los datos empiecen arriba: el enlace para volver, en amarillo y de 52 px, al lado del título, y el detalle debajo. Si no entran en un renglón, el título baja entero. En el celular va de lado a lado, pegada a la del logo; en la compu es una tarjeta, con el detalle a la derecha. Donde no hay a dónde volver, la compu dice arriba el establecimiento y la campaña; en el celular los ve solo quien tiene más de un establecimiento, para saber en cuál está. El paisaje queda en Inicio, en la compu.
+Una franja verde monte finita (26/12/2026), para que los datos empiecen arriba: el enlace para volver, en amarillo y de 52 px, al lado del título, y el detalle debajo. Si no entran en un renglón, el título baja entero. En el celular va de lado a lado, pegada a la del logo; en la compu es una tarjeta, con el detalle a la derecha. Donde no hay a dónde volver, la compu dice arriba el establecimiento; en el celular lo ve solo quien tiene más de un establecimiento, para saber en cuál está. El paisaje queda en Inicio, en la compu.
 
 ### Navigation
 
