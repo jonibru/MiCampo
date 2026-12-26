@@ -397,6 +397,13 @@ class Worker:
             return
         if self._eleccion_de_consulta(c) or self._respuesta_a_la_compra(c) or self._mandar_pdf(c):
             return
+        cortesia = textos.cortesia(texto)
+        if cortesia:                         # «gracias», «👍»: sin modelo
+            self._cerrar(c, "consulta_respondida", Salida([cortesia]))
+            return
+        if textos.es_ayuda(texto):
+            self._ayuda(c, time.monotonic())
+            return
         if es_hecho(texto):
             self._hecho(c)
             return
@@ -419,12 +426,7 @@ class Worker:
             self._modificar(c, inicio)
             return
         if clasificacion.intencion == "ayuda":
-            self._evento(c, m["id"], "borrador", {"intencion": "ayuda"}, inicio)
-            with self._tx(c, m["id"]) as conn:
-                establecimiento = conn.execute("select nombre from establecimiento where id = app.establecimiento_id()"
-                                               ).fetchone()
-            self._cerrar(c, "consulta_respondida",
-                         Salida([textos.ayuda(establecimiento[0] if establecimiento else None, self.panel_url)]))
+            self._ayuda(c, inicio)
             return
 
         referencia = fecha_local(m["enviado_en"])
@@ -451,8 +453,10 @@ class Worker:
             if fragmento.tipo == "labor" and es_cosecha(extraido):
                 omitidas.append("cosecha")           # no se carga como labor «otra» (RB-24)
                 continue
-            cargas.append({"tipo": fragmento.tipo, "datos": tipo.desde_extraccion(extraido, referencia),
-                           "estado": "pendiente"})
+            datos = tipo.desde_extraccion(extraido, referencia)
+            if fragmento.tipo == "labor":
+                tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
+            cargas.append({"tipo": fragmento.tipo, "datos": datos, "estado": "pendiente"})
         relacionar([carga["datos"] for carga in cargas if carga["tipo"] == "labor" and not carga["datos"].get("de_orden")])
         self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": extracciones, "omitidas": omitidas},
                      inicio)
@@ -643,6 +647,15 @@ class Worker:
         self._enviar(c, Salida([texto]))
         return True
 
+    def _ayuda(self, c: Contexto, inicio: float) -> None:
+        m = c.mensaje
+        self._evento(c, m["id"], "borrador", {"intencion": "ayuda"}, inicio)
+        with self._tx(c, m["id"]) as conn:
+            establecimiento = conn.execute("select nombre from establecimiento where id = app.establecimiento_id()"
+                                           ).fetchone()
+        self._cerrar(c, "consulta_respondida",
+                     Salida([textos.ayuda(establecimiento[0] if establecimiento else None, self.panel_url)]))
+
     def _responder_pendiente(self, c: Contexto, p: dict) -> None:
         m = c.mensaje
         b = p["borrador"]
@@ -679,6 +692,12 @@ class Worker:
             # Hay una carga sin confirmar: no se adivina si "deshacer" es cancelar esta o anular la anterior.
             self._responder(c, p, b, "deshacer", Salida(
                 [textos.DESHACER_CON_PENDIENTE], OPCIONES_CONFIRMACION if espera == "confirmacion" else None))
+            return
+        if accion is None and textos.es_ayuda(m["texto"]) and espera == "dato":
+            self._sin_avance(c, p, "ayuda", None, time.monotonic())
+            return
+        if accion is None and (textos.cortesia(m["texto"]) or textos.es_saludo(m["texto"])):
+            self._repreguntar(c, p, "cortesia")      # «gracias», «👍»: ni confirma ni cancela (RB-07), y sin modelo
             return
         if b.get("grupo") and espera in ("confirmacion", "correccion"):
             self._responder_grupo(c, p, accion)

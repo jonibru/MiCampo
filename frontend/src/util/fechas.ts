@@ -41,6 +41,14 @@ export function sumarMeses(mes: string, meses: number): string {
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}`;
 }
 
+/** El mismo día, unos meses antes; si ese mes es más corto, su último día (31/8 menos 6 es 28/2). */
+export function mesesAntes(fecha: string, meses: number): string {
+  const mes = sumarMeses(mesDe(fecha), -meses);
+  const mismoDia = `${mes}-${fecha.slice(8)}`;
+  const ultimo = limitesDelMes(mes).hasta;
+  return mismoDia > ultimo ? ultimo : mismoDia;
+}
+
 /** Primer y último día de un mes AAAA-MM. */
 export function limitesDelMes(mes: string): { desde: string; hasta: string } {
   const desde = `${mes}-01`;

@@ -608,7 +608,6 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* Historial: cargas agrupadas por día; cada una se amplía al tocarla */
 .historial__dia + .historial__dia { margin-top: 1.125rem; }
 /* "Ver las N anteriores": el resto de las cargas, debajo de las últimas (pedido del 17/12) */
-.historial__mas { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--toque); margin-top: 0.625rem; padding: 0.25rem 0; border: 0; border-top: 1px solid var(--borde); background: none; color: var(--verde); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
 .historial__total { margin: 0 0 0.75rem; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 600; }
 .historial__nada { text-align: center; }
 .historial__nada p:first-child { margin-top: 0.5rem; font-weight: 700; }

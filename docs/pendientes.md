@@ -26,6 +26,10 @@ El código ya está publicado y la migración aplicada; hasta hacer esto, el bot
 - [ ] Supabase → Settings → API Keys: crear una clave secreta solo para el alta.
 - [ ] Render → `micampo-backend` → Environment: `SUPABASE_SECRET_KEY` (esa clave) y `BOT_TELEFONO` (el número del bot con `+`). Los pasos están en `backend/README.md`, "Crear cuentas".
 
+### Catálogo
+
+- [ ] **Semilla de algodón** (25/12): el catálogo no tiene ninguna, así que tampoco el peso típico de la bolsa. Si se dice "25 kilos de semilla por ha", el bot frena hasta que le digan "la bolsa trae 20 kilos" (decisión del 6/12: el peso no se pregunta). Falta: qué semillas usan, kg por bolsa y precio, y agregarlas a `supabase/catalogo/catalogo_base.csv` y a la nube.
+
 ### Cuentas
 
 - [ ] Meta: agregar cada teléfono nuevo (el número de prueba admite 5).

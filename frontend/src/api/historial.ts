@@ -8,11 +8,11 @@ import type { DetalleLaborApi, FiltrosHistorial, HistorialFiltrado, Labor, Lista
 /** La clave la comparten las cargas y las anulaciones: todas cambian el historial. */
 export const CLAVE_HISTORIAL = "historial";
 
-export function useHistorial(filtros: FiltrosHistorial) {
+export function useHistorial(filtros: FiltrosHistorial, porPagina: number) {
   const api = useApi();
   return useInfiniteQuery({
-    queryKey: [CLAVE_HISTORIAL, filtros],
-    queryFn: ({ pageParam }) => api.pedir<HistorialFiltrado>("GET", "/api/historial", undefined, { ...filtros, cursor: pageParam ?? undefined }),
+    queryKey: [CLAVE_HISTORIAL, filtros, porPagina],
+    queryFn: ({ pageParam }) => api.pedir<HistorialFiltrado>("GET", "/api/historial", undefined, { ...filtros, limite: String(porPagina), cursor: pageParam ?? undefined }),
     initialPageParam: null as string | null,
     getNextPageParam: (ultima) => ultima.siguiente,
     staleTime: FRESCURA.cargas,

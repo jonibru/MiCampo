@@ -223,7 +223,7 @@ _SALUDOS = {"hola", "holis", "holaa", "holaaa", "ola", "buenas", "buen", "buenos
 def es_saludo(texto: str | None) -> bool:
     """Un mensaje que es solo un saludo («hola», «buenas tardes», «hola amigo»): se contesta sin llamar al modelo."""
     palabras = normalizar(texto or "").split()
-    return bool(palabras) and len(palabras) <= 5 and set(palabras) <= _SALUDOS and bool(
+    return bool(palabras) and len(palabras) <= 8 and set(palabras) <= _SALUDOS and bool(
         set(palabras) & {"hola", "holis", "holaa", "holaaa", "ola", "buenas", "buen", "buenos", "hello", "hey", "ey"})
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
@@ -254,7 +254,8 @@ _AFIRMA = {"si", "sii", "sisi", "dale", "ok", "okey", "oka", "okas", "confirmo",
            "joya", "listo", "cargala", "cargalo", "cargalas", "cargalos", "mandala", "mandalo", "metele", "exacto",
            "genial", "buenisimo", "guardala", "guardalo", "hacelo", "hacela", "va"}
 _SOLO_SI = _AFIRMA | {"de", "una", "esta", "todo", "asi", "es", "eso", "carga", "cargar", "confirmar", "confirma",
-                      "todas", "todos", "las", "los", "estan"}       # «Sí, cargar todas» (botón de varias cargas)
+                      "todas", "todos", "las", "los", "estan",       # «Sí, cargar todas» (botón de varias cargas)
+                      "gracias", "muchas"}                           # «sí, gracias»
 # Lo mismo para cancelar («no no, dejalo», «eh, no, cancelala»).
 _CANCELA = {"cancelar", "cancela", "cancelala", "cancelalo", "dejalo", "dejala", "deja", "anula", "anulala",
             "olvidalo", "olvidala", "olvidate", "cargues"}
@@ -289,3 +290,39 @@ def afirma(texto: str | None) -> bool:
     («Eh, sí, sí, Carlos»), pero solo se ejecuta si además pasa esta regla fija (RB-07, RB-09)."""
     palabras = set(_palabras(texto or ""))
     return bool(palabras & _AFIRMA) and not palabras & _NIEGA
+
+
+# Cortesías y ayuda, con reglas fijas y sin llamar al modelo (logs del 23 al 25/12/2026; RB-15, RB-27) -----------------
+
+DE_NADA = "¡De nada!"
+PULGAR = "👍"
+_AGRADECE = {"gracias", "agradezco", "agradecido", "agradecida"}
+_CON_GRACIAS = _AGRADECE | _SALUDOS | _AFIRMA | _RELLENO | {
+    "muchas", "muchisimas", "mil", "te", "les", "se", "lo", "muy", "amable", "por", "barbaro", "impecable", "excelente"}
+_DESPEDIDA = re.compile(r"(?:(?:bueno|listo|ok|dale) )*(?:chau(?: chau)?|adios|nos vemos|hasta (?:manana|luego|pronto))")
+_EMOJIS_BIEN = set("👍👌🙏🙌💪👏🤝🫡✅❤😊🙂😀😃😄😁😉")
+_VARIANTES = re.compile("[\ufe0f\u200d\U0001f3fb-\U0001f3ff\\s]")          # tonos de piel y selectores del emoji
+_AYUDA = re.compile(
+    r"(?:(?:hola|buenas|buen|buenos|dia|dias|tardes|noches|che|bot|y) )*"
+    r"(?:ayuda(?:me)?|(?:necesito|quiero)(?: una)? ayuda|me ayudas|que haces|para que servis|para que sirve(?:s| esto)?"
+    r"|(?:que|q)(?: mas| cosas| otras cosas)? (?:podes|puedes|sabes|puedo|se puede) (?:hacer|cargar|preguntar|preguntarte"
+    r"|pedirte|consultar|mandarte)(?: (?:vos|aca|por aca|con vos|con esto))?"
+    r"|como (?:funcionas?|te uso|se usa)(?: (?:esto|el bot))?)")
+
+
+def cortesia(texto: str | None) -> str | None:
+    """Lo que se contesta a un mensaje que es solo un agradecimiento, un pulgar o una despedida. None si dice algo más:
+    «gracias, y ayer llovieron 20» lo lee el modelo."""
+    t = normalizar(texto or "")
+    if not t:
+        emojis = _VARIANTES.sub("", texto or "")
+        return PULGAR if emojis and set(emojis) <= _EMOJIS_BIEN else None
+    palabras = set(t.split())
+    if palabras & _AGRADECE and palabras <= _CON_GRACIAS:
+        return DE_NADA
+    return PULGAR if _DESPEDIDA.fullmatch(t) else None
+
+
+def es_ayuda(texto: str | None) -> bool:
+    """«¿Qué podés hacer?», «ayuda». Con algo más («ayuda con la compra») lo lee el modelo."""
+    return bool(_AYUDA.fullmatch(normalizar(texto or "")))

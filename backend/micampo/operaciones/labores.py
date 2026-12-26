@@ -20,7 +20,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
-from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero, numero_opcional, ve_costos
+from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero, numero_legible, numero_opcional, ve_costos
 from micampo.operaciones.productos import FACTOR_RARO, agregar_desde_catalogo
 
 UNIDADES_INSUMO = ("l", "kg", "bolsa", "unidad", "semilla")
@@ -336,16 +336,24 @@ def avisos_stock(labor: Labor) -> list[str]:
             for i in labor.insumos if i.stock_despues < 0]
 
 
+# RB-29 sin usos anteriores con qué comparar: lo que ningún producto lleva por ha, en l o kg (25/12/2026). Las semillas van
+# en bolsas y no entran.
+DOSIS_MINIMA = Decimal("0.005")
+DOSIS_MAXIMA = {"herbicida": Decimal(20), "insecticida": Decimal(20), "fungicida": Decimal(20), "coadyuvante": Decimal(20),
+                "fertilizante": Decimal(600)}
+
+
 def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
     """Avisos de una labor ya cargada (en la transacción). Sin importes: los ve también quien no ve costos.
 
     - Stock que queda negativo (RN-32).
     - Dosis por ha a más de 5 veces del promedio de lo usado antes con ese producto (RB-29; decisión del 4/12/2026).
+      Si nunca se usó, una que no puede ser (DOSIS_MINIMA, DOSIS_MAXIMA).
     - Costo incompleto (RN-10, RN-17): insumo sin precio, sin valor de referencia o sin costo dicho.
     """
     avisos = avisos_stock(labor)
-    for nombre, unidad, dosis, promedio in conn.execute(
-            """select app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad,
+    for nombre, unidad, categoria, dosis, promedio in conn.execute(
+            """select app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, p.categoria,
                       i.cantidad_producto / l.ha,
                       (select avg(i2.cantidad_producto / l2.ha) from labor_insumo i2
                        join labor l2 on l2.id = i2.labor_id
@@ -354,8 +362,12 @@ def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
                join movimiento_stock m on m.labor_insumo_id = i.id
                where i.labor_id = %s order by m.orden""", (labor.id,)).fetchall():
         if promedio and (dosis > promedio * FACTOR_RARO or dosis * FACTOR_RARO < promedio):
-            avisos.append(f"¿{_numero(dosis)} {_unidad(unidad)}/ha de {nombre}? Lo usado hasta ahora es "
-                          f"{_numero(promedio)} {_unidad(unidad)}/ha en promedio.")
+            avisos.append(f"¿{numero_legible(dosis, 4)} {_unidad(unidad)}/ha de {nombre}? Lo usado hasta ahora es "
+                          f"{numero_legible(promedio, 4)} {_unidad(unidad)}/ha en promedio.")
+        elif promedio is None and unidad in ("l", "kg") and categoria in DOSIS_MAXIMA and (
+                dosis < DOSIS_MINIMA or dosis > DOSIS_MAXIMA[categoria]):
+            avisos.append(f"¿{numero_legible(dosis, 4)} {_unidad(unidad)}/ha de {nombre}? Es "
+                          f"{'muy poco' if dosis < DOSIS_MINIMA else 'muchísimo'}: fijate si era por ha o en total.")
     for i in labor.insumos:
         if i.precio_pendiente:
             avisos.append(f"{i.producto} no tiene precio: la labor queda con costo incompleto hasta que el dueño "

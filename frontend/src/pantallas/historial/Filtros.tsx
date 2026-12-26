@@ -132,7 +132,7 @@ export function BarraFiltros({ filtros, aplicar, dueno, hoyAr }: Props) {
   );
 }
 
-type Periodo = "30" | "anio" | "elegir";
+type Periodo = "meses" | "anio" | "elegir";
 
 /** Todo se elige junto y se aplica con "Ver cargas": en el campo, con poca señal, no se pide la lista en cada toque. */
 function DialogoFiltros({ filtros, aplicar, dueno, hoyAr, alCerrar }: Props & { alCerrar: () => void }) {
@@ -142,7 +142,7 @@ function DialogoFiltros({ filtros, aplicar, dueno, hoyAr, alCerrar }: Props & { 
   const [lote, setLote] = useState(filtros.lote ?? "");
   const [persona, setPersona] = useState(filtros.persona ?? "");
   const [anuladas, setAnuladas] = useState(filtros.anuladas);
-  const [periodo, setPeriodo] = useState<Periodo>(!filtros.desde ? "30" : esEsteAnio(filtros, hoyAr) ? "anio" : "elegir");
+  const [periodo, setPeriodo] = useState<Periodo>(!filtros.desde ? "meses" : esEsteAnio(filtros, hoyAr) ? "anio" : "elegir");
   const [desde, setDesde] = useState(filtros.desde ?? "");
   const [hasta, setHasta] = useState(filtros.hasta ?? "");
   const [errores, setErrores] = useState<{ desde?: string }>({});
@@ -205,7 +205,7 @@ function DialogoFiltros({ filtros, aplicar, dueno, hoyAr, alCerrar }: Props & { 
       <div className="campo" role="group" aria-labelledby="filtro-fechas">
         <span id="filtro-fechas" className="filtros__rotulo">Fechas</span>
         <div className="opciones">
-          {opcion(periodo === "30", "30 días", () => setPeriodo("30"))}
+          {opcion(periodo === "meses", "6 meses", () => setPeriodo("meses"))}
           {opcion(periodo === "anio", "Este año", () => setPeriodo("anio"))}
           {opcion(periodo === "elegir", "Elegir", () => setPeriodo("elegir"))}
         </div>

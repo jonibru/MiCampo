@@ -394,7 +394,8 @@ def test_dosis_rara_no_mira_otro_establecimiento(pool, admin, est, otro, catalog
                                                   insumos=[insumo(catalogo_id=cat, dosis="1")]))
     with como(pool, est) as conn:
         r = lab.revisar_labor(conn, datos(est, "disco", insumos=[insumo(catalogo_id=cat, dosis="50")]))
-    assert not any("/ha de" in a for a in r.avisos)
+    assert not any("Lo usado hasta ahora" in a for a in r.avisos)
+    assert any("Es muchísimo" in a for a in r.avisos)           # sin usos propios, el límite fijo (25/12/2026)
 
 
 # Permisos ---------------------------------------------------------------------------------------------------------

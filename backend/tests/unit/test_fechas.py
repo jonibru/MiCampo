@@ -44,6 +44,11 @@ REF = date(2026, 12, 3)
     ("20 del 11 del 2026", date(2026, 11, 20)),
     ("20 del 11", date(2026, 11, 20)),
     ("el 2 del 12 de 2026", date(2026, 12, 2)),
+    ("El día 19 de noviembre", date(2026, 11, 19)),      # logs del 24/12/2026
+    ("el día 19 del 11", date(2026, 11, 19)),
+    ("día 19/11", date(2026, 11, 19)),
+    ("el día martes 1 de diciembre", date(2026, 12, 1)),
+    ("el día 2", date(2026, 12, 2)),
 ])
 def test_resuelve_lo_que_dice_la_persona(dicho, esperada):
     assert resolver_fecha(dicho, REF) == esperada
