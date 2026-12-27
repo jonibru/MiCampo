@@ -13,7 +13,7 @@ import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../util/numeros";
 import { litros, precioDe, tituloAnular } from "./gasoil/comunes";
-import { ETIQUETA_UNIDAD } from "./labores/Insumos";
+import { unidadDe } from "./labores/Insumos";
 
 // Compras de insumos (RF-04, RF-05) y de gasoil (RF-45, decisión del 23/12/2026): las de los últimos 30 días, con lo que se
 // compró y, para quien ve costos, lo que costó. El total es solo de los insumos: el precio del gasoil es una nota y no suma.
@@ -22,7 +22,7 @@ import { ETIQUETA_UNIDAD } from "./labores/Insumos";
 export const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" };
 
 /** "200 l de Glifosato 48%": un renglón dicho en una línea. */
-export const renglon = (i: Compra["items"][number]) => `${formatearSinCeros(i.cantidad)} ${ETIQUETA_UNIDAD[i.producto.unidad]} de ${i.producto.nombre}`;
+export const renglon = (i: Compra["items"][number]) => `${formatearSinCeros(i.cantidad)} ${unidadDe(i.cantidad, i.producto.unidad)} de ${i.producto.nombre}`;
 
 /** El resumen de una compra: sus productos, uno tras otro. */
 export function resumenDe(c: Compra): string {

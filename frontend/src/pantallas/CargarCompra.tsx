@@ -14,7 +14,7 @@ import { costoDe, POR_UNIDAD, resumenDe } from "./Compras";
 import { litros, precioDe } from "./gasoil/comunes";
 import { FormCompraGasoil } from "./gasoil/FormCompraGasoil";
 import { Eleccion } from "./gasoil/formulario";
-import { BuscadorProducto, ETIQUETA_UNIDAD } from "./labores/Insumos";
+import { BuscadorProducto, ETIQUETA_UNIDAD, nombreConModelo, unidadDe } from "./labores/Insumos";
 
 // Cargar una compra de insumos (RF-04, RF-05, RB-19, RB-28, RB-29): fecha, proveedor opcional y uno o más productos con su
 // cantidad y, si se sabe, su precio por unidad, en pesos o en dólares (RN-01). Un producto que no está se agrega ahí
@@ -138,11 +138,11 @@ function FormCompra({ verCostos, conIva, alRevisar, alGuardar }: { verCostos: bo
   function agregar(p: ResultadoProducto) {
     // Un producto que ya está en la compra no se repite: se suma al renglón que tiene.
     const referencia = p.producto_id ? { producto_id: p.producto_id } : { catalogo_id: p.catalogo_id ?? undefined };
-    setRenglones([...renglones, { id: siguiente.current++, nombre: p.nombre, unidad: p.unidad, referencia, cantidad: "", precio: "" }]);
+    setRenglones([...renglones, { id: siguiente.current++, nombre: nombreConModelo(p), unidad: p.unidad, referencia, cantidad: "", precio: "" }]);
     setAgregando(false);
   }
   function agregarNuevo(n: NonNullable<ItemDatosCompra["nuevo"]>) {
-    setRenglones([...renglones, { id: siguiente.current++, nombre: n.nombre, unidad: n.unidad, referencia: { nuevo: n }, cantidad: "", precio: "" }]);
+    setRenglones([...renglones, { id: siguiente.current++, nombre: nombreConModelo(n), unidad: n.unidad, referencia: { nuevo: n }, cantidad: "", precio: "" }]);
     setAgregando(false);
   }
 
@@ -312,10 +312,10 @@ function Revision({ rev, verCostos, ocupado, alCorregir, alGuardar }: {
         {rev.items.map((i, n) => (
           <li key={`${i.producto.nombre}-${n}`} className="lista__item">
             <div>
-              <div className="lista__principal">{formatearSinCeros(i.cantidad)} {ETIQUETA_UNIDAD[i.producto.unidad]} de {i.producto.nombre}</div>
+              <div className="lista__principal">{formatearSinCeros(i.cantidad)} {unidadDe(i.cantidad, i.producto.unidad)} de {i.producto.nombre}</div>
               {i.alta === "catalogo" && <div className="lista__secundario">Se agrega al establecimiento desde el catálogo.</div>}
               {i.alta === "nuevo" && <div className="lista__secundario">Producto nuevo{i.precio_unitario ? "" : ": queda sin precio hasta que lo cargue el dueño"}.</div>}
-              <div className="lista__secundario">Stock después: {formatearSinCeros(i.stock)} {ETIQUETA_UNIDAD[i.producto.unidad]}</div>
+              <div className="lista__secundario">Stock después: {formatearSinCeros(i.stock)} {unidadDe(i.stock, i.producto.unidad)}</div>
               {verCostos && i.precio_unitario && rev.moneda && (
                 <div className="lista__secundario">
                   {i.precio_con_iva ? `${formatearImporte(i.precio_con_iva, rev.moneda)} por ${POR_UNIDAD[i.producto.unidad]} con IVA: ${formatearImporte(i.precio_unitario, rev.moneda)} sin IVA`

@@ -211,6 +211,11 @@ export function handlersLabores(obtener: () => EstadoSim) {
       if (!esObjeto(raw)) return invalido("El pedido no es válido.");
       const info = infoDe(estado, raw, base);
       if (info instanceof Response) return info;
+      // Lo que se cuenta por unidad no es insumo de una labor (RN-36): lo frena la base.
+      if (info.unidad === "unidad") {
+        return invalido(info.categoria === "repuesto" ? "Los repuestos no son insumos de una labor: se cargan como uso de repuesto."
+          : `${info.nombre} se cuenta por unidad: no es un insumo de una labor.`, `${base}.producto_id`);
+      }
       if (info.categoria === "semilla" && (!esSiembra || info.cultivo_id !== cultivo!.id)) {
         return invalido(`La semilla ${info.nombre} solo se usa en una siembra de su cultivo.`, `${base}.producto_id`);
       }

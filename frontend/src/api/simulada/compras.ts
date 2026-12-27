@@ -2,17 +2,14 @@
 // RB-18, RB-19, RB-28, RB-29). Suma stock y, con precio, el precio de referencia del producto pasa a ser ese; sin precio,
 // el renglón se valúa al de referencia. Mismos mensajes que el backend; los importes no pasan por coma flotante.
 import { http, HttpResponse } from "msw";
-import type { CategoriaProducto, Compra, ItemCompra, ListaCompras, Moneda, RevisionCompra, UnidadProducto } from "../tipos";
+import type { Compra, ItemCompra, ListaCompras, Moneda, RevisionCompra } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, periodo, quienDe, sinPermiso, validarFecha } from "./comun";
 import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
-import { CULTIVOS, TC_SIM, nuevoId, normalizarEscala, type CompraSim, type EstadoSim, type ProductoSim, type UsuarioSim } from "./estado";
+import { TC_SIM, nuevoId, normalizarEscala, type CompraSim, type EstadoSim, type ProductoSim, type UsuarioSim } from "./estado";
 import { alicuotaDe, ivaDeCompra, juntarIva, muestraIva, sinIva } from "./iva";
-import { stockDe, veCostos } from "./productos";
+import { productoNuevo, stockDe, veCostos } from "./productos";
 
 const TC = aBig(TC_SIM, 4)!;
-const CATEGORIAS: CategoriaProducto[] = ["herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "otro"];
-const UNIDADES: UnidadProducto[] = ["l", "kg", "bolsa", "unidad"];
-const normal = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" };
 /** "40,00": dos decimales y coma, como lo dice el backend en el aviso. */
 const dinero = (x: bigint) => aTexto(mulDiv(x, 1n, pot10(2)), 2).replace(".", ",");
@@ -61,23 +58,10 @@ function resolver(estado: EstadoSim, x: unknown, n: number, preciosConIva: boole
     // Un producto nuevo lleva lo mismo que POST /api/productos, sin precio: queda pendiente para el dueño (RB-28, RN-30).
     const d = x.nuevo;
     if (!esObjeto(d)) return invalido("El pedido no es válido.", `${campo}.nuevo`);
-    if (typeof d.nombre !== "string" || !d.nombre.trim()) return invalido("Falta el nombre.", `${campo}.nuevo.nombre`);
-    const nombre = d.nombre.trim();
-    if (estado.productos.some((p) => normal(p.nombre) === normal(nombre))) return invalido("Ya hay un producto con ese nombre.", `${campo}.nuevo.nombre`);
-    if (!CATEGORIAS.includes(d.categoria as CategoriaProducto)) return invalido("Falta la categoría.", `${campo}.nuevo.categoria`);
-    if (!UNIDADES.includes(d.unidad as UnidadProducto)) return invalido("Falta la unidad.", `${campo}.nuevo.unidad`);
-    let cultivo_id: string | null = null;
-    let kg: string | null = null;
-    if (d.categoria === "semilla") {
-      if (d.unidad !== "bolsa") return invalido("La semilla va en bolsas.", `${campo}.nuevo.unidad`);
-      if (typeof d.cultivo_id !== "string" || !CULTIVOS.some((c) => c.id === d.cultivo_id)) return invalido("Falta el cultivo de la semilla.", `${campo}.nuevo.cultivo_id`);
-      cultivo_id = d.cultivo_id;
-      const k = typeof d.kg_por_bolsa === "string" ? normalizarEscala(d.kg_por_bolsa, 2) : null;
-      if (k === null || k.startsWith("-") || Number(k) === 0) return invalido("Falta el peso por bolsa.", `${campo}.nuevo.kg_por_bolsa`);
-      kg = k;
-    }
+    const nuevo = productoNuevo(estado, d);
+    if ("mensaje" in nuevo) return invalido(nuevo.mensaje, `${campo}.nuevo.${nuevo.campo}`);
     alta = "nuevo";
-    producto = { id: nuevoId(), catalogo_id: null, nombre, categoria: d.categoria as CategoriaProducto, unidad: d.unidad as UnidadProducto, cultivo_id, kg_por_bolsa: kg, semillas_por_bolsa: null, precio: null, stock: "0.000" };
+    producto = nuevo;
   }
 
   if (vacio(x.cantidad)) return invalido("Falta la cantidad.", `${campo}.cantidad`);
