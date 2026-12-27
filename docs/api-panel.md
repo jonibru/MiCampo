@@ -647,7 +647,7 @@ Lo que se espera de cada cultivo, por ha. Los ve quien ve todo (los demás, 403)
 
 ### `GET /api/productos/buscar?texto=glifo&categoria=herbicida` · implementado
 
-Busca en los productos del establecimiento y en el catálogo, por nombre o alias (`app.buscar_productos`, 8 resultados). `categoria` es opcional. Con `texto` de menos de 2 letras responde `{ "resultados": [] }`.
+Busca en los productos del establecimiento y en el catálogo, por nombre o alias (`app.buscar_productos`, 8 resultados). `categoria` y `para` son opcionales. Con `texto` de menos de 2 letras responde `{ "resultados": [] }`.
 
 ```json
 {
@@ -673,11 +673,12 @@ Busca en los productos del establecimiento y en el catálogo, por nombre o alias
 - `nombre`: el nombre visible de `buscar_productos` (con concentración y, si hace falta, formulación).
 - `cultivo`, `kg_por_bolsa`, `semillas_por_bolsa`: solo semillas; el panel los usa para ofrecer kg/ha, bolsas/ha o semillas/ha y para avisar que la semilla va en una siembra de su cultivo (RN-13, RN-36). **Hoy `buscar_productos` no los devuelve: ver "Para back".**
 - `precio_usd` y `precio_pendiente`: van para todos, también para el encargado sin costos (HU-08; decisión del 14/12/2026). Son el precio de referencia por unidad, no un costo: los costos totales siguen ocultos (RB-18). **Para back:** hoy se omiten si `visibilidad` es `sin_costos`.
-- No devuelve repuestos cuando lo pide el formulario de labores (`categoria` ausente excluye `repuesto`; RN-36).
+- Sin `para`, devuelve lo que puede ser insumo de una labor: ni repuestos ni nada que se cuente por unidad (silobolsas, "otros" por unidad; RN-36). `para=compra` los incluye a todos (26/12/2026). Con `categoria`, devuelve esa categoría.
+- Los repuestos traen además `modelo` y `rodado` (`null` si no lleva).
 
 ### `GET /api/productos/para-elegir` · implementado (21/12/2026)
 
-Todos los insumos que se pueden elegir sin escribir el nombre, para la lista desplegable por categoría de labores y compras: `{ "productos": [ ... ] }`, con los mismos campos y permisos que `buscar`. Trae los productos activos del establecimiento y los del catálogo que todavía no tiene, por categoría y nombre, sin repuestos (RN-36). El panel la pide recién cuando la persona abre la lista.
+Todos los insumos que se pueden elegir sin escribir el nombre, para la lista desplegable por categoría de labores y compras: `{ "productos": [ ... ] }`, con los mismos campos y permisos que `buscar`. Trae los productos activos del establecimiento y los del catálogo que todavía no tiene, por categoría y nombre. Sin `para`, sin repuestos ni lo que se cuenta por unidad (RN-36); con `para=compra`, todos. El panel la pide recién cuando la persona abre la lista.
 
 ### `POST /api/productos` · implementado
 
@@ -693,17 +694,21 @@ Agrega un producto propio que no está en el catálogo (HU-13). En el panel se v
   "cultivo_id": null,
   "kg_por_bolsa": null,
   "semillas_por_bolsa": null,
-  "variedad": null
+  "variedad": null,
+  "tipo_repuesto": null,
+  "modelo": null,
+  "rodado": null
 }
 ```
 
+- **Categorías y unidades (26/12/2026):** herbicida, insecticida, fungicida, coadyuvante y fertilizante van en `l` o `kg`; `semilla`, en `bolsa`; `silobolsa` y `repuesto`, en `unidad`; `otro`, cualquier nombre en `l`, `kg` o `unidad`. Lo que se cuenta por unidad no es insumo de una labor ni de una orden.
+- **Repuesto (RF-19):** obligatorios `tipo_repuesto` (`cubierta`, `filtro`, `correa` u `otro`) y `modelo`; las cubiertas, además, `rodado`. Se distingue por tipo, modelo y rodado, no por el nombre. En las demás categorías esos tres campos se ignoran.
 - `precio_usd` opcional: si no viene, queda pendiente para el dueño (RN-30).
 - Semilla: unidad `bolsa` y obligatorios `cultivo_id` y `kg_por_bolsa` (el panel propone el peso típico del cultivo, RF-03).
 - Solo quien ve los costos (el dueño, o el encargado con costos habilitados) puede mandar `precio_usd`: si no, 403 `sin_permiso` "Solo quien ve los costos puede poner el precio de un producto." (RN-30, RB-18). Sin precio, cualquiera puede agregarlo y queda pendiente.
 - El nombre no se repite sin distinguir mayúsculas, tildes ni espacios de más.
 - Respuesta 201 con el producto en el formato de un resultado de búsqueda (`origen: "propio"`).
-- Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Falta la categoría." · "La semilla va en bolsas." · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
-- Los repuestos (con tipo y modelo) quedan para la pantalla de repuestos.
+- Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Ya hay un producto con ese nombre, que se cuenta por unidad." · "Falta la categoría." · "La semilla va en bolsas." · "Las silobolsas se cuentan por unidad." · "Los repuestos se cuentan por unidad." · "Por unidad se cuentan solo los repuestos, las silobolsas y los otros." · "Solo las semillas se cuentan en bolsas." · "Falta el tipo de repuesto." · "Falta el modelo del repuesto." · "Falta el rodado de la cubierta." · "Ya está «Filtro de aceite» como repuesto de ese tipo para ese modelo." (`modelo`) · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
 
 Un producto **del catálogo** no se agrega aparte: la labor lo manda con `catalogo_id` y el backend lo copia al establecimiento en la misma transacción (`app.producto_desde_catalogo`).
 
@@ -829,6 +834,7 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 | Siembra con otro ciclo abierto (RN-02) | El lote tiene abierto el ciclo de Maíz 2025/26: hay que cerrarlo antes de sembrar Soja. | `otro_ciclo_abierto` |
 | Insumo sin producto / inexistente | Falta el producto. / El producto no existe. | |
 | Repuesto como insumo (RN-36) | Los repuestos no son insumos de una labor: se cargan como uso de repuesto. | |
+| Algo que se cuenta por unidad como insumo (26/12/2026) | Silobolsa 9x75 se cuenta por unidad: no es un insumo de una labor. | `insumos.<n>.producto_id` |
 | Semilla fuera de su siembra (RN-36) | La semilla DM 46i20 solo se usa en una siembra de su cultivo. | |
 | Dosis y cantidad juntas / ninguna | Se carga la dosis por ha o la cantidad total, no las dos. / Falta la dosis o la cantidad. | |
 | Unidad que no corresponde | Glifosato 66% se carga en l, no en kg. | |
@@ -971,7 +977,7 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 
 - `moneda`: `USD` por defecto, o `ARS`. No se manda `tipo_cambio` (422 "El tipo de cambio no se carga: se usa el actual."). Fecha sin futuro. `proveedor` es opcional (hasta lo que acepte la base; vacío = `null`). Hasta 50 productos.
 - `precios_con_iva`: si los precios traen el IVA adentro; sin mandarlo, no (422 "Decí si los precios son con IVA o sin IVA."). Si lo traen, se guarda el precio sin IVA en `precio_unitario`, que es el que va a la referencia y a los costos, y el dicho en `precio_con_iva`. Con el IVA prendido, la respuesta trae `iva` y cada renglón su `precio_con_iva` (`null` si se dijo sin IVA).
-- Cada renglón lleva **uno** de: `producto_id` (del establecimiento), `catalogo_id` (se agrega al establecimiento al cargar, RB-19) o `nuevo` (se crea en la misma transacción que la compra, **sin precio**: queda pendiente para el dueño, RB-28, RN-30). Con `precio_unitario` en una compra, el precio del producto nuevo pasa a ser ese. `nuevo` lleva lo mismo que `POST /api/productos` sin `precio_usd`: `nombre`, `categoria`, `unidad` y, según la categoría, `cultivo_id`, `kg_por_bolsa`, `semillas_por_bolsa`, `variedad`, `concentracion_pct`.
+- Cada renglón lleva **uno** de: `producto_id` (del establecimiento), `catalogo_id` (se agrega al establecimiento al cargar, RB-19) o `nuevo` (se crea en la misma transacción que la compra, **sin precio**: queda pendiente para el dueño, RB-28, RN-30). Con `precio_unitario` en una compra, el precio del producto nuevo pasa a ser ese. `nuevo` lleva lo mismo que `POST /api/productos` sin `precio_usd`: `nombre`, `categoria`, `unidad` y, según la categoría, `cultivo_id`, `kg_por_bolsa`, `semillas_por_bolsa`, `variedad`, `concentracion_pct`, `tipo_repuesto`, `modelo`, `rodado`.
 - `cantidad` va en la unidad del producto (litros, kilos, bolsas), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto.
 
 ### `POST /api/compras/revisar` · implementado
@@ -1024,7 +1030,7 @@ El encargado sin costos (`sin_costos`) carga y ve las compras, los productos y l
 
 ### Para front
 
-- Hace falta un buscador de producto en el renglón: ya existe `GET /api/productos/buscar` (devuelve `producto_id` o `catalogo_id`, y `origen`); si no hay resultado, ofrecer "Crear producto nuevo" con categoría y unidad (y cultivo y peso por bolsa en semillas) y mandarlo como `nuevo`.
+- Hace falta un buscador de producto en el renglón: ya existe `GET /api/productos/buscar` con `para=compra` (devuelve `producto_id` o `catalogo_id`, y `origen`); si no hay resultado, ofrecer "Crear producto nuevo" con categoría y unidad (y cultivo y peso por bolsa en semillas) y mandarlo como `nuevo`.
 - La confirmación muestra `avisos` y, para quien ve costos, el precio de referencia que se va a pisar (`referencia_anterior_usd` → `precio_promedio_usd`).
 
 ## Desmonte (RF-02, RN-18, RN-15, RN-01, RN-16) · desmontar un lote

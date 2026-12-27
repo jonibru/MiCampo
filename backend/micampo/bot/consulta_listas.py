@@ -39,7 +39,7 @@ _ESTADO_TITULO = {"en_preparacion": "en preparación", "abierto": "sembrados (ci
                   "sin_ciclo": "sin ciclo (libres)"}
 _CATEGORIAS = {"herbicida": "herbicidas", "insecticida": "insecticidas", "fungicida": "fungicidas",
                "coadyuvante": "coadyuvantes", "fertilizante": "fertilizantes", "semilla": "semillas",
-               "repuesto": "repuestos", "otro": "otros"}
+               "silobolsa": "silobolsas", "repuesto": "repuestos", "otro": "otros"}
 _UNIDADES = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades"}
 _ORIGEN = {"bot": "por WhatsApp", "panel": "desde el panel", "administrador": "como administrador"}
 
@@ -127,9 +127,13 @@ def silobolsas(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
         return f"No conozco el grano «{dicho}».", {**detalle, "resultado": "sin_grano"}
     todas = listar_silobolsas(conn, grano.id if grano else None)
     detalle["ids"] = [str(s.id) for s in todas[:MAX_SILOBOLSAS]]
+    # Las vacías que se compraron son stock de insumos, no silobolsas con grano: se dicen aparte.
+    vacias = [] if grano else [f"- {e.nombre}: {fmt_numero(s, 3)} {_UNIDADES['unidad']}"
+                               for e, s in listar_productos(conn) if e.categoria == "silobolsa" and s]
+    sin_usar = "\n".join(["Sin usar, en el stock de insumos:", *vacias]) if vacias else ""
     if not todas:
-        return (f"No tenés {grano.nombre.lower()} en silobolsas." if grano else "No tenés silobolsas cargadas."), \
-            {**detalle, "resultado": "ninguna"}
+        texto = f"No tenés {grano.nombre.lower()} en silobolsas." if grano else "No tenés silobolsas cargadas."
+        return "\n".join(filter(None, (texto, sin_usar))), {**detalle, "resultado": "ninguna"}
     pares = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
     nombres = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
     total = f"{fmt_numero(sum(s.kg for s in todas) / 1000, 3)} t"
@@ -142,6 +146,7 @@ def silobolsas(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
         lineas.append(f"- {con_rotulo(s.nombre)}: {que}, {donde}")
     if n > MAX_SILOBOLSAS:
         lineas.append(f"Y {n - MAX_SILOBOLSAS} más en el panel.")
+    lineas += [sin_usar] if sin_usar else []
     return "\n".join(lineas), {**detalle, "resultado": "lista", "silobolsas": n}
 
 

@@ -251,3 +251,32 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 | 26 Dic 2026 | Los fertilizantes van al 10,5% y el resto al 21%, en renglones separados (RN-01) | Son alícuotas distintas |
 | 26 Dic 2026 | En el lote va aparte y sin sumar (RN-01) | Se suma lo que tiene IVA con lo que no, y se contaría dos veces |
 | 26 Dic 2026 | Lo ya cargado se toma como insumos sin IVA y gasoil con IVA (RN-04, RF-45) | Es como se venía cargando |
+
+---
+
+## 26/12/2026: silobolsas, repuestos y otros al comprar
+
+**Antes:** por unidad se contaban solo los repuestos, y ni el panel ni el bot dejaban crearlos ni comprarlos. Las silobolsas no eran un insumo.
+
+#### RN-14, se corrige
+
+> La unidad (litros o kilos; bolsas para semillas; unidades para repuestos y silobolsas; en "otro", litros, kilos o unidades) se elige al crear el producto y todas sus cargas se hacen en esa unidad. Categorías: herbicida, insecticida, fungicida, coadyuvante, fertilizante, semilla, silobolsa, repuesto u otro (26/12/2026).
+
+#### RN-36, se agrega
+
+> Lo que se cuenta por unidad (silobolsas, "otros" por unidad) tampoco es insumo de una labor (26/12/2026).
+
+#### RF-04, se agrega
+
+> Al comprar, en el panel y en WhatsApp, se pueden agregar silobolsas vacías, repuestos (con tipo y modelo, y rodado en las cubiertas) y cualquier otra cosa con la unidad que corresponda ("paragolpes Hilux" por unidad, "arena" en kilos) (26/12/2026).
+
+#### Modelo de datos
+
+> `producto.categoria` suma `silobolsa`; en el catálogo, sus códigos empiezan con 9.
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | Silobolsas es una categoría de insumo, por unidad (RN-14) | Se compran y hay que saber cuántas quedan |
+|---|---|---|
+| 26 Dic 2026 | "Otro" admite litros, kilos o unidades (RN-14) | Para comprar cosas que no son agroquímicos ni repuestos |
+| 26 Dic 2026 | Nada se descuenta solo: armar una silobolsa de grano no resta una vacía, y lo que se cuenta por unidad no se usa en labores (RN-36) | No hay una carga de uso, y descontar solo daría un stock que nadie revisó |

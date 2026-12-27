@@ -31,6 +31,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 | Lluvia | "Llovieron 27 mm ayer", "en la casa llovió 15, en Rivas 20 y en la estancia 40" | los mm |
 | Labor | "Ayer fumigamos el lote 3 con mosquito, 2 litros de glifosato 66 por hectárea" | lote, tipo de labor, hectáreas (o "todo el lote"), dosis de cada producto, si fue contratada |
 | Compra de productos | "Compré 200 litros de glifosato 66 a 4,5 dólares el litro en la cooperativa" | cantidad y unidad, producto si hay varios parecidos |
+| Compra de otras cosas (26/12) | "Compré 20 silobolsas", "compré 2 filtros de aceite para el John Deere 5075", "compré 200 kilos de arena" | si el producto es nuevo: la categoría (silobolsas, repuestos u otros); en repuestos, el modelo (y el rodado de una cubierta); en otros, litros, kilos o unidades |
 | Gasoil comprado | "Compré 5000 litros de gasoil en la cooperativa" | litros; el precio y el proveedor son opcionales y no se preguntan |
 | Gasoil que trajeron | "Hoy trajeron 2000 litros de gasoil", "retiré", "llegó", "descargaron" | litros |
 | Silobolsa | "Armamos una silobolsa en el lote 5 con 120 toneladas de girasol, humedad 10,5" | dónde está (un lote o la casa), qué grano, cuántas toneladas |
@@ -169,6 +170,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
   - Avisa si hay labores con el costo incompleto o si se cargaron gastos después de guardar. Es una estimación, y lo aclara.
 - **Lista de lotes:** "pasame los lotes con soja", "¿qué lotes están en preparación?", "¿qué lotes no tienen nada?", "los lotes de La Loma". Con su campo, estado y ha; hasta 25.
 - **Lista de productos:** "mandame los productos que tenés", "¿qué herbicidas tengo?". Con su stock, sin precios (la ven dueño y encargado); hasta 20, sin los repuestos.
+- **Silobolsas vacías (26/12):** las que se compraron son stock ("¿cuántas silobolsas vacías me quedan?"). Nada se descuenta solo: armar una silobolsa con grano no resta una.
 - **Silobolsas:** "¿qué silobolsas tengo?" (hasta 10, con el total), "¿cuánto girasol tengo guardado?". Toneladas y dónde está cada una, sin importes; la ven dueño y encargado. La semilla no entra: esa es stock.
 - **Compras (26/12/2026):** "pasame las compras de la última semana", "¿cuánto glifosato compré?", "¿a cuánto pagué el cletodim la última vez?", "¿qué le compré a Pérez?". Un renglón por producto comprado, con fecha, cantidad, precio en dólares e importe, y el total arriba. Muestra hasta 10 y suma el resto. Sin período, los últimos 30 días; si nombra un producto o un proveedor, el último año. Las compras sin precio se avisan. Lo comprado va al stock: no es el gasto de los lotes, que cuenta lo aplicado. El encargado sin costos ve productos y cantidades, sin precios ni totales (RB-18). El gasoil comprado sigue en su consulta.
 - **Quién cargó algo (RF-38):** "¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia de ayer?". Quién, desde dónde (bot o panel) y cuándo; sin período, los últimos 60 días. **Solo el dueño** (pedido del 15/12/2026): al encargado le responde que eso lo ve solo el dueño.

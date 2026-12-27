@@ -11,6 +11,9 @@ Los productos se resuelven como en la labor (micampo/bot/cargas/productos.py): d
 sin precio; si la compra trae precio, su promedio pasa a ser ese (RN-04). Una semilla nueva necesita su cultivo
 (se deduce de lo dicho o se pregunta) y toma el peso por bolsa típico del cultivo en el catálogo.
 
+Se compra también lo que no va en una labor (pedido del 26/12/2026): silobolsas, repuestos y otros, que pueden ir por
+unidad. Un repuesto nuevo necesita además su modelo y, si es una cubierta, el rodado (RF-19); el tipo sale del nombre.
+
 Antes del Sí la compra se carga en un punto de guardado y se deshace: así se ven los errores de la base y los avisos
 de precio (RB-29). Al encargado sin costos se le repite lo que dijo (cantidades y el precio dicho), nunca lo
 calculado (RB-18; decisión del 6/12/2026): el aviso de precio raro le llega sin la referencia.
@@ -20,7 +23,7 @@ la confirmación lo suma una sola vez, al final. Si está apagado no se nombra y
 
 Datos del borrador (números como texto, ids como texto):
     {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor", "iva": "incluido" | "aparte" | None,
-     "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa") | None,
+     "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa", "unidad") | None,
                 "precio", "precio_por": "unidad" | "total" | None, "categoria", "cultivo_dicho", "kg_por_bolsa",
                 + lo que agrega la resolución del producto (ver productos.py)}]}
 """
@@ -46,7 +49,15 @@ from micampo.operaciones.iva import iva_prendido
 from micampo.operaciones.productos import crear_producto
 from micampo.operaciones.valores import listar_cultivos
 
-UNIDADES_DICHAS = ("l", "cc", "kg", "g", "t", "bolsa")
+UNIDADES_DICHAS = ("l", "cc", "kg", "g", "t", "bolsa", "unidad")
+_CAMPO = r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo|parecido|modelo|rodado))?"
+# «silobolsas», «bolsas silo»: lo que empieza así es una silobolsa aunque el modelo no lo diga.
+_SILOBOLSA = re.compile(r"(silo ?bolsas?|silo ?bags?|bolsas? (de )?silo)\b")
+_TIPO_REPUESTO = (("filtro", r"filtros?"), ("correa", r"correas?"), ("cubierta", r"cubiertas?|neumaticos?|gomas?"))
+# Lo que se dice antes del modelo («es para el John Deere»): no es parte del modelo.
+_ANTES_DEL_MODELO = re.compile(r"^\s*(?:(?:el\s+)?modelo\s+(?:es\s+)?|(?:es|son)\s+)?(?:(?:para|de|del)\s+)?"
+                               r"(?:(?:el|la|los|las|un|una)\s+)?", re.IGNORECASE)
+MAX_PALABRAS_MODELO = 8
 _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001")), "t": ("kg", Decimal("1000"))}
 _CANTIDAD = r"\b(?:son|fueron|eran|compre|compramos|litros?|lts?|l|kilos?|kg|bolsas?|unidades?|de)\b"
 _CAMPO_DEL_ERROR = re.compile(r"items\.(\d+)\.(cantidad|precio_unitario|producto)")
@@ -60,11 +71,14 @@ def _moneda(valor) -> str | None:
 
 def _item(e: dict) -> dict:
     precio = a_texto(e.get("precio"))
-    return {"producto_dicho": e.get("producto"), "cantidad": a_texto(e.get("cantidad")),
+    categoria = e.get("categoria") if e.get("categoria") in prod_bot.CATEGORIAS_COMPRA else None
+    if categoria in (None, "otro") and _SILOBOLSA.match(normalizar(e.get("producto") or "")):
+        categoria = "silobolsa"
+    return {"producto_dicho": e.get("producto"), "en_compra": True, "cantidad": a_texto(e.get("cantidad")),
             "unidad": e.get("unidad") if e.get("unidad") in UNIDADES_DICHAS else None,
             "precio": precio, "precio_por": (e.get("precio_por") if e.get("precio_por") in ("unidad", "total")
                                              else "unidad") if precio is not None else None,
-            "categoria": e.get("categoria") if e.get("categoria") in prod_bot.CATEGORIAS_NUEVO else None,
+            "categoria": categoria,
             "cultivo_dicho": e.get("cultivo"), "kg_por_bolsa": a_texto(e.get("kg_por_bolsa")),
             "producto_id": None, "catalogo_id": None, "nombre": None, "unidad_producto": None, "cultivo_id": None,
             "precio_usd": None, "opciones": None, "ofrecer_nuevo": False, "nuevo": None}
@@ -89,6 +103,9 @@ def _en_base(item: dict) -> tuple[Decimal | None, str | None, Decimal]:
     if cantidad is not None and _unidad(item) == "bolsa":
         cantidad = cantidad.to_integral_value(ROUND_CEILING)
     unidad = item.get("unidad")
+    categoria = item.get("categoria_producto") or (item.get("nuevo") or {}).get("categoria")
+    if unidad == "bolsa" and categoria == "silobolsa":          # «10 bolsas silo» son 10 unidades
+        unidad = "unidad"
     if unidad in _CONVERSION:
         unidad, factor = _CONVERSION[unidad]
         return (None if cantidad is None else cantidad * factor), unidad, factor
@@ -109,10 +126,27 @@ def _precio_unitario(item: dict) -> Decimal | None:
 def _nuevo(item: dict) -> dict:
     """RB-28: el producto nuevo con lo que se deduce de lo dicho; lo que falte se pregunta."""
     categoria = item.get("categoria")
-    return {"nombre": prod_bot.nombre_nuevo(item), "categoria": categoria,
-            "unidad": prod_bot.unidad_nuevo(categoria, item.get("unidad")),
+    return {"nombre": prod_bot.nombre_nuevo(item), "categoria": categoria, "en_compra": True,
+            "unidad": prod_bot.unidad_nuevo(categoria, item.get("unidad")), "tipo_repuesto": None, "modelo": None,
+            "rodado": None,
             "kg_por_bolsa": item.get("kg_por_bolsa"), "cultivo_id": None, "cultivo_nombre": None,
             "kg_tipico": False}
+
+
+def _como_queda(nuevo: dict) -> str:
+    """Cómo se va a guardar un producto nuevo, para la confirmación."""
+    categoria = nuevo["categoria"]
+    if categoria == "semilla":
+        return (f"semilla de {nuevo['cultivo_nombre']}, en bolsas de {fmt_numero(nuevo['kg_por_bolsa'])} kg"
+                f"{' (el peso típico)' if nuevo.get('kg_tipico') else ''}")
+    if categoria == "repuesto":
+        tipo = "" if nuevo["tipo_repuesto"] == "otro" else f" ({nuevo['tipo_repuesto']})"
+        rodado = f", rodado {nuevo['rodado']}" if nuevo["tipo_repuesto"] == "cubierta" else ""
+        return f"repuesto{tipo}, modelo {nuevo['modelo']}{rodado}, por unidad"
+    if categoria == "silobolsa":
+        return "silobolsa, por unidad"
+    como = "por unidad" if nuevo["unidad"] == "unidad" else f"en {_EN[nuevo['unidad']]}"
+    return f"{categoria}, {como}"
 
 
 class Compra:
@@ -194,7 +228,7 @@ class Compra:
         if campo == "fecha":
             fecha = resolver_fecha(texto, referencia) if texto.strip() else None
             return {**n, "fecha": fecha.isoformat(), "fecha_dicha": texto.strip()} if fecha else None
-        m = re.fullmatch(r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo|parecido))?", campo)
+        m = re.fullmatch(_CAMPO, campo)
         if not m:
             return None
         item, que = n["items"][int(m.group(1))], m.group(2)
@@ -203,6 +237,12 @@ class Compra:
             if cantidad is None:
                 return None
             item["cantidad"], item["unidad"] = a_texto(cantidad), None     # en la unidad del producto
+            return n
+        if que in ("modelo", "rodado"):
+            dicho = (_ANTES_DEL_MODELO.sub("", texto) if que == "modelo" else texto).strip(" .,;:!¡¿?«»\"")
+            if not dicho or len(dicho.split()) > MAX_PALABRAS_MODELO:
+                return None
+            item["nuevo"][que] = dicho
             return n
         if que == "cultivo":
             if len(texto.split()) > 3:
@@ -267,6 +307,14 @@ class Compra:
             return Revision(falta=f"item.{n}.categoria")
         if nuevo.get("unidad") is None:
             return Revision(falta=f"item.{n}.unidad")
+        if nuevo["categoria"] == "repuesto":
+            dicho = normalizar(nuevo["nombre"])
+            nuevo["tipo_repuesto"] = next(
+                (t for t, patron in _TIPO_REPUESTO if re.search(rf"\b(?:{patron})\b", dicho)), "otro")
+            if not nuevo.get("modelo"):
+                return Revision(falta=f"item.{n}.modelo")
+            if nuevo["tipo_repuesto"] == "cubierta" and not nuevo.get("rodado"):
+                return Revision(falta=f"item.{n}.rodado")
         if nuevo["categoria"] != "semilla":
             return None
         if nuevo.get("cultivo_id") is None:
@@ -298,7 +346,7 @@ class Compra:
         elif falta == "bloqueo":
             texto = "Corregí el dato o cancelá la carga."
         else:
-            m = re.fullmatch(r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo|parecido))?", falta or "")
+            m = re.fullmatch(_CAMPO, falta or "")
             item = datos["items"][int(m.group(1))] if m else {}
             que = m.group(2) if m else None
             nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")
@@ -308,6 +356,10 @@ class Compra:
                     f" Decime la cantidad en {_EN[unidad]}." if unidad else "")
             elif que == "cultivo":
                 texto = f"¿De qué cultivo es la semilla {nombre}?"
+            elif que == "modelo":
+                texto = f"¿De qué modelo o para qué máquina es «{nombre}»? Por ejemplo: «John Deere 5075»."
+            elif que == "rodado":
+                texto = f"¿Qué rodado es «{nombre}»? Por ejemplo: «18.4-34»."
             elif m and que is None and (varios := concentraciones.juntos(datos["items"], int(m.group(1)))):
                 texto = concentraciones.pregunta(varios)
             else:
@@ -331,8 +383,8 @@ class Compra:
             nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")
             cantidad, unidad, _ = _en_base(item)
             unidad = unidad or _unidad(item)
-            cuanto = f"{fmt_numero(cantidad)} {prod_bot.UNIDAD_TEXTO.get(unidad, unidad or '')}".strip() \
-                if cantidad is not None else "?"
+            como = "unidad" if unidad == "unidad" and cantidad == 1 else prod_bot.UNIDAD_TEXTO.get(unidad, unidad or '')
+            cuanto = f"{fmt_numero(cantidad)} {como}".strip() if cantidad is not None else "?"
             partes.append(f"{cuanto} de {prod_bot.con_equivalencia(item, nombre)}")
         que = ", ".join(partes[:-1]) + f" y {partes[-1]}" if len(partes) > 1 else (partes[0] if partes else "?")
         fecha = formatear_fecha(date.fromisoformat(datos["fecha"])) if datos.get("fecha") else "fecha sin definir"
@@ -352,7 +404,9 @@ class Compra:
                     producto = crear_producto(conn, nombre=nuevo["nombre"], categoria=nuevo["categoria"],
                                               unidad=nuevo["unidad"],
                                               cultivo_id=UUID(nuevo["cultivo_id"]) if nuevo.get("cultivo_id") else None,
-                                              kg_por_bolsa=nuevo.get("kg_por_bolsa"))
+                                              kg_por_bolsa=nuevo.get("kg_por_bolsa"),
+                                              tipo_repuesto=nuevo.get("tipo_repuesto"), modelo=nuevo.get("modelo"),
+                                              rodado=nuevo.get("rodado"))
                 except ErrorValidacion as e:
                     raise ErrorValidacion(f"{nuevo['nombre']}: {e}", "bloqueo") from None
             catalogo = None if producto else UUID(item["catalogo_id"])
@@ -399,9 +453,7 @@ class Compra:
                 partes.append(f"a US$ {fmt_numero(cargado.precio_unitario_usd)} {por} (precio de referencia)")
             nuevo = item.get("nuevo")
             if nuevo:
-                como = (f"semilla de {nuevo['cultivo_nombre']}, en bolsas de {fmt_numero(nuevo['kg_por_bolsa'])} kg"
-                        f"{' (el peso típico)' if nuevo.get('kg_tipico') else ''}" if nuevo["categoria"] == "semilla"
-                        else f"{nuevo['categoria']}, en {'litros' if nuevo['unidad'] == 'l' else 'kilos'}")
+                como = _como_queda(nuevo)
                 precio = "su precio es el de esta compra" if item.get("precio") is not None \
                     else "sin precio (queda pendiente para el dueño)"
                 partes.append(f"producto nuevo: {como}, {precio}")
