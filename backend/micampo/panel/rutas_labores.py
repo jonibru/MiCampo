@@ -249,6 +249,24 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             return _labor(r.labor)
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
+    # La misma labor en varios lotes: una carga por lote, todas en la misma transacción.
+
+    @rutas.post("/labores/varias/revisar")
+    async def revisar_varias(request: Request):
+        def operacion(conn, cuerpo):
+            d = objeto(cuerpo)
+            r = como_dato_invalido(lambda: op_labores.revisar_varias(conn, _datos_varias(d, hoy())))
+            return {"labores": [revision_json(op_labores.Revision(l, []), d) for l in r.labores], "avisos": r.avisos}
+        return await con_cuerpo(request, operacion)
+
+    @rutas.post("/labores/varias", status_code=201)
+    async def guardar_varias(request: Request):
+        def operacion(conn, cuerpo):
+            d = objeto(cuerpo)
+            r = como_dato_invalido(lambda: op_labores.guardar_varias(conn, _datos_varias(d, hoy())))
+            return {"labores": [_labor(l) for l in r.labores], "avisos": r.avisos}
+        return await con_cuerpo(request, operacion, estado=201, es_carga=True)
+
     @rutas.get("/labores")
     def get_labores(request: Request, desde: str | None = None, hasta: str | None = None,
                     lote_id: str | None = None):
@@ -352,6 +370,25 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
                                          "la distancia entre surcos"),
         resiembra=booleano(d.get("resiembra"), "resiembra"),
         notas=texto_o_nada(d.get("notas"), "notas", "las notas"))
+
+
+def _datos_varias(d: dict, hoy: date) -> list[op_labores.DatosLabor]:
+    """El cuerpo de una labor con `lotes` (cada uno con sus ha) en lugar de `lote_id` y `ha`."""
+    lotes = d.get("lotes")
+    if lotes is not None and not isinstance(lotes, list):
+        raise ErrorValidacion("Los lotes tienen que ir en una lista.", "lotes")
+    if lotes is not None and len(lotes) > op_labores.MAXIMO_LOTES:
+        raise ErrorValidacion(f"Se pueden cargar hasta {op_labores.MAXIMO_LOTES} lotes a la vez.", "lotes")
+    datos = []
+    for n, lote in enumerate(lotes or []):
+        lote = objeto(lote)
+        try:
+            datos.append(_datos_labor({**d, "lote_id": lote.get("lote_id"), "ha": lote.get("ha")}, hoy))
+        except ErrorValidacion as e:
+            if e.campo in ("lote_id", "ha"):
+                e.campo = f"lotes.{n}.{e.campo}"
+            raise
+    return op_labores.preparar_varias(datos)
 
 
 # Respuestas -------------------------------------------------------------------------------------------------------
