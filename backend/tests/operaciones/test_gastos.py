@@ -338,6 +338,57 @@ def test_un_uso_sin_precio_se_cuenta_para_avisar(pool, est):
     assert (e.usos_usd, e.usos, e.usos_sin_precio, e.total_usd) == (Decimal("0"), 1, 1, Decimal("3900.00"))
 
 
+def comprar_usd(conn, producto, precio, cantidad="1"):
+    compra = conn.execute("insert into compra (establecimiento_id, fecha) values (app.establecimiento_id(), '2026-12-01') "
+                          "returning id").fetchone()[0]
+    conn.execute("insert into compra_item (establecimiento_id, compra_id, producto_id, cantidad, precio_unitario) "
+                 "values (app.establecimiento_id(), %s, %s, %s, %s)", (compra, producto, cantidad, precio))
+
+
+@pytest.mark.parametrize("como_llega", ["pendiente", "cambio", "compra", "compra_del_encargado"])
+def test_un_uso_sin_precio_se_completa_cuando_el_producto_tiene_uno(pool, est, como_llega):
+    """RN-10: igual que en las labores. Los que ya tenían costo y los anulados no se tocan."""
+    from micampo.operaciones import usos
+    with como(pool, est) as conn:
+        filtro = p.crear_producto(conn, nombre="Filtro", categoria="repuesto", unidad="unidad", tipo_repuesto="filtro",
+                                  modelo="JD 6110")
+        cano = p.crear_producto(conn, nombre="Caño", categoria="otro", unidad="m")
+        usar(conn, filtro, date(2026, 11, 20), "2")
+        usar(conn, cano, date(2026, 11, 20), "3")                        # otro producto: sigue sin precio
+        anulado = usar(conn, filtro, date(2026, 11, 21), "5")
+        usos.anular_uso(conn, anulado)
+        assert g.gasto_establecimiento(conn, 2026).usos_sin_precio == 2
+    with como(pool, est, "encargado" if como_llega == "compra_del_encargado" else "dueno") as conn:
+        if como_llega == "pendiente":
+            p.fijar_precio_pendiente(conn, filtro, "50")
+        elif como_llega == "cambio":
+            p.cambiar_precio(conn, filtro, "50")
+        else:
+            comprar_usd(conn, filtro, "50")
+    with como(pool, est) as conn:
+        e = g.gasto_establecimiento(conn, 2026)
+        assert (e.usos_usd, e.usos, e.usos_sin_precio, e.total_usd) == (
+            Decimal("100.00"), 2, 1, Decimal("4000.00"))
+        p.cambiar_precio(conn, filtro, "80")                              # lo ya completado no cambia (RN-10)
+        assert g.gasto_establecimiento(conn, 2026).usos_usd == Decimal("100.00")
+        assert conn.execute("select precio_unitario_usd from movimiento_stock where id = %s",
+                            (anulado,)).fetchone()[0] is None
+
+
+def test_completar_un_uso_no_toca_al_vecino(pool, admin, est):
+    """RNF-16."""
+    otro = crear_establecimiento(admin, "Vecino sin precio")
+    with como(pool, otro) as conn:
+        usar(conn, p.crear_producto(conn, nombre="Filtro", categoria="otro", unidad="unidad"), date(2026, 11, 20), "1")
+    with como(pool, est) as conn:
+        mio = p.crear_producto(conn, nombre="Filtro", categoria="otro", unidad="unidad")
+        usar(conn, mio, date(2026, 11, 20), "1")
+        p.cambiar_precio(conn, mio, "50")
+        assert g.gasto_establecimiento(conn, 2026).usos_sin_precio == 0
+    with como(pool, otro) as conn:
+        assert g.gasto_establecimiento(conn, 2026).usos_sin_precio == 1
+
+
 def test_lo_usado_en_otro_establecimiento_no_suma(pool, admin, est):
     """RNF-16."""
     otro = crear_establecimiento(admin, "Vecino")

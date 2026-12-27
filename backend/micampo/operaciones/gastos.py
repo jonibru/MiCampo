@@ -144,7 +144,7 @@ class GastoEstablecimiento:
     iva: Iva | None = None
     usos_usd: Decimal = CERO                     # silobolsas, repuestos y otros usados
     usos: int = 0
-    usos_sin_precio: int = 0                     # de esos, los que no tenían precio al usarse: el total puede ser mayor
+    usos_sin_precio: int = 0                     # de esos, los que siguen sin precio: el total puede ser mayor
 
 
 @dataclass(frozen=True)
@@ -168,7 +168,7 @@ class GastoPeriodo:
     iva: Iva | None = None
     usos_usd: Decimal = CERO                     # silobolsas, repuestos y otros usados; 0 si se pidió un lote
     usos: int = 0
-    usos_sin_precio: int = 0                     # de esos, los que no tenían precio al usarse: el total puede ser mayor
+    usos_sin_precio: int = 0                     # de esos, los que siguen sin precio: el total puede ser mayor
 
 
 @dataclass(frozen=True)

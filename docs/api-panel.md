@@ -547,7 +547,7 @@ Sin ciclos de esa campaña: 200 con `ciclos` vacío y totales en `"0"`. Errores:
 
 Todo lo gastado en un año agrícola (del 1/5 al 30/4), pedido del 15/12/2026: cada grano, los lotes en preparación empezados en esas fechas, los desmontes y lo usado de silobolsas, repuestos y otros, que acá **sí suman** (RN-15, RN-18, RF-19). El gasoil **no suma** (decisión del 21/12/2026): el precio de cada labor ya lo incluye. Sin `campana`, la actual. `total_ha_usd` es solo de los cultivos: lo gastado en los granos sobre `ha`, que son las de los ciclos con cultivo. Los lotes en preparación, los desmontes y lo usado suman en `total_usd` pero no ahí (24/12/2026).
 
-`usos_usd` es lo usado de silobolsas, repuestos y otros en esas fechas, con el costo del momento (RN-10) y sin los anulados; `usos`, cuántos fueron, y `usos_sin_precio`, cuántos no tenían precio al usarse (no suman: el total puede ser mayor). Nunca entra en un lote ni en un grano (decisión del 27/12/2026). Con el IVA prendido, el suyo está en `iva`.
+`usos_usd` es lo usado de silobolsas, repuestos y otros en esas fechas, con el costo del momento (RN-10) y sin los anulados; `usos`, cuántos fueron, y `usos_sin_precio`, cuántos siguen sin precio (no suman: el total puede ser mayor; se completan solos cuando el producto tiene uno). Nunca entra en un lote ni en un grano (decisión del 27/12/2026). Con el IVA prendido, el suyo está en `iva`.
 
 ```json
 {
@@ -721,7 +721,7 @@ Los productos del establecimiento, por categoría y nombre, para Stock de insumo
 
 ### `POST /api/productos/{id}/precio` · implementado (13/12/2026)
 
-Cambia el **precio de referencia** de un producto cuando se quiera, tenga precio o esté pendiente (RN-30; decisión del 13/12/2026, `docs/decisiones-para-el-google-doc.md`). Pueden el dueño y el encargado con costos habilitados (`app.cambiar_precio_producto`). `{ "precio_usd": "5.1" }` → 204. Cada cambio queda como una fila nueva (`precio_producto`). Las labores cargadas sin precio lo toman; las que ya tenían precio no cambian (RN-10). Errores: 403 "Solo el dueño o quien ve los costos puede cambiar el precio de un producto.", 422 "El precio no puede ser negativo.".
+Cambia el **precio de referencia** de un producto cuando se quiera, tenga precio o esté pendiente (RN-30; decisión del 13/12/2026, `docs/decisiones-para-el-google-doc.md`). Pueden el dueño y el encargado con costos habilitados (`app.cambiar_precio_producto`). `{ "precio_usd": "5.1" }` → 204. Cada cambio queda como una fila nueva (`precio_producto`). Las labores y los usos cargados sin precio lo toman; los que ya tenían precio no cambian (RN-10). Errores: 403 "Solo el dueño o quien ve los costos puede cambiar el precio de un producto.", 422 "El precio no puede ser negativo.".
 
 **Precio de referencia (decisión del 13/12/2026):** ya no es un promedio ponderado. Es lo último informado: una compra con precio o un cambio desde esta pantalla (por fecha de la compra y, el mismo día, lo último cargado). Una compra sin precio se valúa al de referencia.
 

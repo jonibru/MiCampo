@@ -715,7 +715,7 @@ export interface GastoEstablecimiento {
   /** Lo usado de silobolsas, repuestos y otros, del establecimiento (RF-19). */
   usos_usd: string;
   usos: number;
-  /** De esos, los que no tenían precio al usarse: el total puede ser mayor. */
+  /** De esos, los que siguen sin precio: el total puede ser mayor. */
   usos_sin_precio: number;
   total_usd: string;
   /** Las ha de los ciclos con cultivo. */
@@ -743,7 +743,7 @@ export interface GastoPeriodo {
   /** Lo usado de silobolsas, repuestos y otros; con lote, en cero. */
   usos_usd: string;
   usos: number;
-  /** De esos, los que no tenían precio al usarse: el total puede ser mayor. */
+  /** De esos, los que siguen sin precio: el total puede ser mayor. */
   usos_sin_precio: number;
   total_usd: string;
   ha: string;
