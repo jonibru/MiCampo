@@ -160,8 +160,10 @@ def _datos(conn, cuerpo: dict, hoy: date) -> op.DatosCompra:
 
 
 def _item(i: op.ItemCargado, revision: bool, alta: str | None, con_iva: bool) -> dict:
-    r = {"producto": {"id": str(i.producto_id), "nombre": i.producto, "unidad": i.unidad, "modelo": i.modelo,
-                      "rodado": i.rodado},
+    producto = {"id": str(i.producto_id), "nombre": i.producto, "unidad": i.unidad}
+    if i.modelo is not None:                     # los repuestos, para distinguir homónimos
+        producto["modelo"], producto["rodado"] = i.modelo, i.rodado
+    r = {"producto": producto,
          "cantidad": str(i.cantidad), "precio_unitario": _texto(i.precio_unitario),
          "precio_unitario_usd": _texto(i.precio_unitario_usd), "precio_de_referencia": i.precio_de_referencia,
          "stock": str(i.stock), "precio_promedio_usd": _texto(i.precio_promedio_usd)}

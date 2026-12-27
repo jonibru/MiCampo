@@ -13,20 +13,20 @@ import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../util/numeros";
 import { litros, precioDe, tituloAnular } from "./gasoil/comunes";
-import { unidadDe } from "./labores/Insumos";
+import { unidadDe, nombreConModelo } from "./labores/Insumos";
 
 // Compras de insumos (RF-04, RF-05) y de gasoil (RF-45, decisión del 23/12/2026): las de los últimos 30 días, con lo que se
 // compró y, para quien ve costos, lo que costó. El total es solo de los insumos: el precio del gasoil es una nota y no suma.
 // Una compra no se edita: se anula y se vuelve a cargar (RN-09). Se carga en /compras/nueva.
 
-export const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" };
+export const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad", m: "metro" };
 
 /** "200 l de Glifosato 48%": un renglón dicho en una línea. */
-export const renglon = (i: Compra["items"][number]) => `${formatearSinCeros(i.cantidad)} ${unidadDe(i.cantidad, i.producto.unidad)} de ${i.producto.nombre}`;
+export const renglon = (i: Compra["items"][number]) => `${formatearSinCeros(i.cantidad)} ${unidadDe(i.cantidad, i.producto.unidad)} de ${nombreConModelo(i.producto)}`;
 
 /** El resumen de una compra: sus productos, uno tras otro. */
 export function resumenDe(c: Compra): string {
-  return c.items.length === 1 ? renglon(c.items[0]) : `${c.items.length} productos: ${c.items.map((i) => i.producto.nombre).join(", ")}`;
+  return c.items.length === 1 ? renglon(c.items[0]) : `${c.items.length} productos: ${c.items.map((i) => nombreConModelo(i.producto)).join(", ")}`;
 }
 
 /** "US$ 900" o "$ 900.000 (US$ 900)": lo que costó, en la moneda de la compra, con el IVA si se muestra. Vacío sin permiso (RB-18). */

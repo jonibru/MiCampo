@@ -408,6 +408,17 @@ def propios_que_son(conn: psycopg.Connection, dicho: str) -> list[Encontrado]:
             for i in los_que_son(conn, dicho, [(f[0], [f[1], *(f[2] or [])], f[3], f[4]) for f in filas])]
 
 
+def propios_parecidos(conn: psycopg.Connection, dicho: str) -> list[Encontrado]:
+    """Las silobolsas, repuestos y otros del establecimiento que comparten alguna palabra con lo dicho («filtro»: el de
+    aceite y el de aire). Son para preguntar cuál, nunca para elegir solos."""
+    filas = conn.execute(
+        "select id from producto where establecimiento_id = app.establecimiento_id() and activo and categoria = any(%s) "
+        "and string_to_array(app.clave_nombre(concat_ws(' ', nombre, modelo, rodado)), ' ') && array("
+        "  select p from unnest(string_to_array(app.clave_nombre(%s), ' ')) p where length(p) >= 3) "
+        "order by categoria, lower(nombre), creado_en", (list(SE_SUMAN), _DE_RELLENO.sub(" ", dicho))).fetchall()
+    return [obtener_producto(conn, f[0]) for f in filas][:RESULTADOS]
+
+
 def fijar_precio_pendiente(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> None:
     """El dueño fija el precio de un producto que quedó pendiente (RN-30); la base completa las labores que se
     cargaron sin él (RN-10)."""

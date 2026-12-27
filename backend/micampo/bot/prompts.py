@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.10"
+VERSION_PROMPT = "2026-12-26.11"
 
 CONTEXTO = """
 
@@ -27,7 +27,8 @@ de WhatsApp de un productor o de su encargado (escrito o transcripto de un audio
 Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
-    un lote, gasoil que compró o que le trajeron, una silobolsa, una cosecha, un envío de grano, una venta de grano), cuenta
+    un lote, gasoil que compró o que le trajeron, una silobolsa, algo que se usó del stock, una cosecha, un envío de
+    grano, una venta de grano), cuenta
     que va a fumigar un lote ("vamos a fumigar Las 80 con 2 litros de glifosato"), o avisa que
     quiere cargar algo, aunque todavía no dé los datos ("quiero cargar una siembra"). También si pide que le armes la orden de
     trabajo para el que aplica, o avisa que una orden ya se hizo.
@@ -87,6 +88,10 @@ Tipos de carga:
   en el lote 5 y dejamos dos silobolsas ahí mismo" da "dejamos dos silobolsas en el lote 5. El grano es soja del lote 5". Sacar o vender grano de una silobolsa no es armarla: es envio o venta. Las bolsas de semilla o de
   fertilizante que se compran son compra, y las silobolsas vacías que se compran o que trajeron también ("compré 20
   silobolsas"): silobolsa es solo cuando se guarda grano adentro.
+- uso: se usó, se gastó, se puso o se cambió algo que estaba en stock: una silobolsa vacía, un repuesto u otra cosa
+  ("se usó 1 silobolsa", "cambié 2 filtros de aceite", "le pusimos la correa nueva a la sembradora", "usamos 30 metros
+  de caño"). No es lo que se aplica o se siembra en un lote (agroquímicos, fertilizantes y semillas: eso es labor), ni
+  gasoil. Si cuenta cuánto grano guardó en la bolsa, es silobolsa.
 - orden: pide armar una orden de trabajo para el plaguero (lo que tiene que aplicar en un lote y qué va en cada tachada). Es algo
   que todavía no se hizo: "armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1", "haceme una orden de
   pulverización para el lote 5", "pasale al plaguero que aplique 2 litros de glifosato en el molino". Si cuenta que ya se
@@ -193,7 +198,8 @@ Consultas disponibles:
   la semilla y los demás productos son stock, y las silobolsas vacías, sin usar o que se compraron también ("¿cuántas
   silobolsas vacías me quedan?" es stock con producto "silobolsas").
 - quien_cargo: quién cargó algo ("¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia
-  de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil o silobolsa; null si no se sabe. En
+  de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil, silobolsa o uso (de una silobolsa vacía, un repuesto u otro:
+  "¿quién sacó los filtros?"); null si no se sabe. En
   tipo_labor, la labor como en historial; lote y campo como en historial; en producto, el producto si lo nombra;
   el período si lo dice ("de hoy", "de ayer").
 - compras: qué productos se compraron, cuánto, a qué precio o a quién ("pasame las compras de la última semana", "¿cuánto
@@ -504,6 +510,30 @@ _ITEM_COMPRA = _objeto({
     "cultivo": {"type": "string"},
     "kg_por_bolsa": {"type": "number"},
 }, opcionales=("cantidad", "unidad", "precio", "precio_por", "categoria", "cultivo", "kg_por_bolsa"))
+
+EXTRACTORES["uso"] = (
+    """\
+Extraé los datos de lo que se usó del stock (silobolsas vacías, repuestos u otra cosa para el campo) de un mensaje de
+WhatsApp en español rioplatense ("se usó 1 silobolsa", "cambié 2 filtros de aceite del John Deere").
+
+- items: cada cosa usada, con producto (como la dice, con la medida, el modelo o para qué máquina si lo dice:
+  "silobolsa 9x75", "filtro de aceite John Deere"), la cantidad y su unidad (unidad para lo que se cuenta de a uno, m
+  para metros, l, cc, kg, g o t). "Un filtro" o "una silobolsa" es cantidad 1. Lista vacía si no se nombra nada.
+- items_quitar: solo en una corrección, lo que la persona dice que no usó. Lista vacía si no.
+
+Dentro de items, un dato que no se dice no se escribe (se omite); no va en null.""" + _FECHA + _NUMEROS + _CORRECCION + """
+En una corrección, en items va solo lo que cambia, con lo que cambia.""",
+    _objeto({
+        "items": {"type": "array", "items": _objeto({
+            "producto": {"type": "string"},
+            "cantidad": {"type": "number"},
+            "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "unidad", "m"]},
+        }, opcionales=("cantidad", "unidad"))},
+        "fecha_dicha": _TEXTO,
+        "items_quitar": {"type": "array", "items": {"type": "string"}},
+    }),
+)
+
 
 EXTRACTORES["compra"] = (
     """\

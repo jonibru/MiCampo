@@ -2,8 +2,9 @@
 
 - Sobre una base con las migraciones anteriores y datos cargados, no cambia ningún producto, catálogo, movimiento ni
   costo.
-- Silobolsas por unidad; «otro» en litros, kilos o unidades; el resto como antes. En el catálogo, código 9xxx.
-- Lo que se cuenta por unidad no es insumo de una labor.
+- Silobolsas por unidad; «otro» en litros, kilos, unidades o metros; el resto como antes. En el catálogo, código 9xxx.
+- Lo que se cuenta por unidad o por metro no es insumo de una labor.
+- Como uso se cargan las silobolsas, los repuestos y los otros; se anula y queda marcado si el stock es negativo.
 """
 import psycopg
 import pytest
@@ -77,7 +78,7 @@ def dos(admin, app):
 
 
 @pytest.mark.parametrize("categoria,unidad,extra", [
-    ("silobolsa", "unidad", {}), ("otro", "unidad", {}), ("otro", "kg", {}), ("otro", "l", {}),
+    ("silobolsa", "unidad", {}), ("otro", "unidad", {}), ("otro", "kg", {}), ("otro", "l", {}), ("otro", "m", {}),
     ("repuesto", "unidad", {"tipo_repuesto": "filtro", "modelo": "JD"}), ("herbicida", "l", {}),
 ])
 def test_unidades_que_se_aceptan(app, dos, categoria, unidad, extra):
@@ -88,6 +89,7 @@ def test_unidades_que_se_aceptan(app, dos, categoria, unidad, extra):
 @pytest.mark.parametrize("categoria,unidad,extra", [
     ("silobolsa", "kg", {}), ("silobolsa", "l", {}), ("herbicida", "unidad", {}), ("fertilizante", "unidad", {}),
     ("otro", "bolsa", {}), ("repuesto", "l", {"tipo_repuesto": "filtro", "modelo": "JD"}),
+    ("silobolsa", "m", {}), ("herbicida", "m", {}),
 ])
 def test_unidades_que_no(app, dos, categoria, unidad, extra):
     a, _ = dos
@@ -102,6 +104,63 @@ def test_lo_que_va_por_unidad_no_entra_en_una_labor(app, dos, categoria, unidad,
     producto = _producto(app, a["est"], nombre, categoria, unidad)
     with pytest.raises(psycopg.errors.CheckViolation, match=f"{nombre} se cuenta por unidad"), app.transaction():
         _labor(app, a, producto, "unidad")
+
+
+def test_lo_que_va_por_metro_no_entra_en_una_labor(app, dos):
+    a, _ = dos
+    cano = _producto(app, a["est"], "Caño", "otro", "m")
+    with pytest.raises(psycopg.errors.CheckViolation, match="Caño se cuenta por metro"), app.transaction():
+        _labor(app, a, cano, "m")
+
+
+_MOVER = ("insert into movimiento_stock (establecimiento_id, producto_id, fecha, cantidad, tipo) "
+          "values (%s, %s, '2026-12-01', %s, %s) returning id")
+
+
+@pytest.mark.parametrize("categoria,unidad,extra,tipo", [
+    ("silobolsa", "unidad", {}, "uso"), ("otro", "m", {}, "uso"),
+    ("repuesto", "unidad", {"tipo_repuesto": "filtro", "modelo": "JD"}, "uso_repuesto"),
+])
+def test_el_uso_descuenta_marca_el_negativo_y_se_anula(app, dos, categoria, unidad, extra, tipo):
+    a, _ = dos
+    p = _producto(app, a["est"], "Cosa", categoria, unidad, **extra)
+    movimiento = uno(app, _MOVER, a["est"], p, -2, tipo)
+    assert app.execute("select stock_resultante, revisar, creado_por from movimiento_stock where id = %s",
+                       (movimiento,)).fetchone() == (-2, True, a["dueno"])
+    app.execute("update movimiento_stock set anulada_en = now(), anulada_por = app.usuario_id() where id = %s",
+                (movimiento,))
+    assert uno(app, "select stock from stock_producto where producto_id = %s", p) == 0
+
+
+@pytest.mark.parametrize("categoria,unidad,extra,tipo,cantidad", [
+    ("herbicida", "l", {}, "uso", -1), ("herbicida", "l", {}, "uso_repuesto", -1),
+    ("repuesto", "unidad", {"tipo_repuesto": "filtro", "modelo": "JD"}, "uso", -1),
+    ("silobolsa", "unidad", {}, "uso_repuesto", -1), ("silobolsa", "unidad", {}, "uso", 1),
+])
+def test_usos_que_la_base_no_acepta(app, dos, categoria, unidad, extra, tipo, cantidad):
+    a, _ = dos
+    p = _producto(app, a["est"], "Cosa", categoria, unidad, **extra)
+    falla(app, psycopg.errors.CheckViolation, _MOVER, a["est"], p, cantidad, tipo)
+
+
+def test_un_uso_no_cruza_de_establecimiento(app, dos):
+    """RNF-16: B no puede descontar ni anular lo de A."""
+    a, b = dos
+    p = _producto(app, a["est"], "Silobolsa 9x75", "silobolsa", "unidad")
+    movimiento = uno(app, _MOVER, a["est"], p, -1, "uso")
+    ctx(app, b["dueno"], b["est"])
+    falla(app, psycopg.Error, _MOVER, a["est"], p, -1, "uso")
+    falla(app, psycopg.Error, _MOVER, b["est"], p, -1, "uso")
+    assert app.execute("update movimiento_stock set anulada_en = now(), anulada_por = app.usuario_id() "
+                       "where id = %s returning id", (movimiento,)).fetchall() == []
+    ctx(app, a["dueno"], a["est"])
+    assert uno(app, "select stock from stock_producto where producto_id = %s", p) == -1
+
+
+def test_la_clave_de_un_nombre_ignora_mayusculas_tildes_y_plural(app, dos):
+    claves = [uno(app, "select app.clave_nombre(%s)", t) for t in
+              ("Bulón  cónico", "BULONES CONICOS", "bulon conico", "Silobolsa 9x75", "silobolsa 9x60", "Luz", "luces")]
+    assert claves[0] == claves[1] == claves[2] and claves[3] != claves[4] and claves[5] == claves[6]
 
 
 def test_el_otro_en_kilos_sigue_siendo_insumo(app, dos):

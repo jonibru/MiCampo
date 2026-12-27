@@ -13,6 +13,7 @@ import { handlersCuenta } from "./cuenta";
 import { handlersIva, muestraIva } from "./iva";
 import { handlersGastos } from "./gastos";
 import { handlersHistorial } from "./historial";
+import { handlersUsos } from "./usos";
 import { handlersValores } from "./valores";
 import { aLabor, handlersLabores } from "./labores";
 import { handlersOrdenes } from "./ordenes";
@@ -112,6 +113,7 @@ export const handlers = [
   ...handlersCombustible(() => estado),
   ...handlersDesmontes(() => estado),
   ...handlersSilobolsas(() => estado),
+  ...handlersUsos(() => estado),
   ...handlersCompras(() => estado),
   ...handlersIva(() => estado),
   ...handlersGastos(() => estado),

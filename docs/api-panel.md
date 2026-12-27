@@ -439,8 +439,8 @@ Todas las cargas del establecimiento, con filtros que se combinan. Operación: `
 | Parámetro | Qué filtra |
 |---|---|
 | `desde`, `hasta` | La fecha de la carga (RB-25), inclusive. Sin `hasta`: hoy. Sin `desde`: 30 días antes |
-| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte`, `compra` o `silobolsa` |
-| `lote` | Las labores y los desmontes de ese lote, las silobolsas que están ahí y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil y las compras no entran |
+| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte`, `compra`, `silobolsa` o `uso` |
+| `lote` | Las labores y los desmontes de ese lote, las silobolsas que están ahí y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil, las compras y los usos no entran |
 | `persona` | Quién la cargó: un id de `GET /api/historial/personas`, o `administrador`. **Solo el dueño** |
 | `anuladas` | `sin` (por defecto), `con` o `solo`. `con` y `solo`, **solo el dueño** |
 | `ver` | `costo-incompleto`: las labores a las que les falta algún costo (la alerta de Inicio). Solo quien ve costos |
@@ -673,12 +673,12 @@ Busca en los productos del establecimiento y en el catálogo, por nombre o alias
 - `nombre`: el nombre visible de `buscar_productos` (con concentración y, si hace falta, formulación).
 - `cultivo`, `kg_por_bolsa`, `semillas_por_bolsa`: solo semillas; el panel los usa para ofrecer kg/ha, bolsas/ha o semillas/ha y para avisar que la semilla va en una siembra de su cultivo (RN-13, RN-36). **Hoy `buscar_productos` no los devuelve: ver "Para back".**
 - `precio_usd` y `precio_pendiente`: van para todos, también para el encargado sin costos (HU-08; decisión del 14/12/2026). Son el precio de referencia por unidad, no un costo: los costos totales siguen ocultos (RB-18). **Para back:** hoy se omiten si `visibilidad` es `sin_costos`.
-- Sin `para`, devuelve lo que puede ser insumo de una labor: ni repuestos ni nada que se cuente por unidad (silobolsas, "otros" por unidad; RN-36). `para=compra` los incluye a todos (26/12/2026). Con `categoria`, devuelve esa categoría.
+- Sin `para`, devuelve lo que puede ser insumo de una labor: ni repuestos ni nada que se cuente por unidad (silobolsas, "otros" por unidad o por metro; RN-36). `para=compra` los incluye a todos (26/12/2026). Con `categoria`, devuelve esa categoría.
 - Los repuestos traen además `modelo` y `rodado` (`null` si no lleva).
 
 ### `GET /api/productos/para-elegir` · implementado (21/12/2026)
 
-Todos los insumos que se pueden elegir sin escribir el nombre, para la lista desplegable por categoría de labores y compras: `{ "productos": [ ... ] }`, con los mismos campos y permisos que `buscar`. Trae los productos activos del establecimiento y los del catálogo que todavía no tiene, por categoría y nombre. Sin `para`, sin repuestos ni lo que se cuenta por unidad (RN-36); con `para=compra`, todos. El panel la pide recién cuando la persona abre la lista.
+Todos los insumos que se pueden elegir sin escribir el nombre, para la lista desplegable por categoría de labores y compras: `{ "productos": [ ... ] }`, con los mismos campos y permisos que `buscar`. Trae los productos activos del establecimiento y los del catálogo que todavía no tiene, por categoría y nombre. Sin `para`, sin repuestos ni lo que se cuenta por unidad o por metro (RN-36); con `para=compra`, todos. El panel la pide recién cuando la persona abre la lista.
 
 ### `POST /api/productos` · implementado
 
@@ -701,14 +701,14 @@ Agrega un producto propio que no está en el catálogo (HU-13). En el panel se v
 }
 ```
 
-- **Categorías y unidades (26/12/2026):** herbicida, insecticida, fungicida, coadyuvante y fertilizante van en `l` o `kg`; `semilla`, en `bolsa`; `silobolsa` y `repuesto`, en `unidad`; `otro`, cualquier nombre en `l`, `kg` o `unidad`. Lo que se cuenta por unidad no es insumo de una labor ni de una orden.
-- **Repuesto (RF-19):** obligatorios `tipo_repuesto` (`cubierta`, `filtro`, `correa` u `otro`) y `modelo`; las cubiertas, además, `rodado`. Se distingue por tipo, modelo y rodado, no por el nombre. En las demás categorías esos tres campos se ignoran.
+- **Categorías y unidades (26/12/2026):** herbicida, insecticida, fungicida, coadyuvante y fertilizante van en `l` o `kg`; `semilla`, en `bolsa`; `silobolsa` y `repuesto`, en `unidad`; `otro`, cualquier nombre en `l`, `kg`, `unidad` o `m` (metros). Lo que se cuenta por unidad o por metro no es insumo de una labor ni de una orden.
+- **Repuesto (RF-19):** obligatorios `tipo_repuesto` (`cubierta`, `filtro`, `correa` u `otro`) y `modelo`; las cubiertas, además, `rodado`. Se distingue por nombre, modelo y rodado (26/12/2026; el tipo no cuenta). En las demás categorías esos tres campos se ignoran.
 - `precio_usd` opcional: si no viene, queda pendiente para el dueño (RN-30).
 - Semilla: unidad `bolsa` y obligatorios `cultivo_id` y `kg_por_bolsa` (el panel propone el peso típico del cultivo, RF-03).
 - Solo quien ve los costos (el dueño, o el encargado con costos habilitados) puede mandar `precio_usd`: si no, 403 `sin_permiso` "Solo quien ve los costos puede poner el precio de un producto." (RN-30, RB-18). Sin precio, cualquiera puede agregarlo y queda pendiente.
-- El nombre no se repite sin distinguir mayúsculas, tildes ni espacios de más.
+- El nombre no se repite sin distinguir mayúsculas, tildes ni espacios de más. En silobolsas, repuestos y otros tampoco por singular o plural («Espejos» y «espejo»); lo que cambia una medida, un modelo o un vehículo es otro producto (26/12/2026).
 - Respuesta 201 con el producto en el formato de un resultado de búsqueda (`origen: "propio"`).
-- Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Ya hay un producto con ese nombre, que se cuenta por unidad." · "Falta la categoría." · "La semilla va en bolsas." · "Las silobolsas se cuentan por unidad." · "Los repuestos se cuentan por unidad." · "Por unidad se cuentan solo los repuestos, las silobolsas y los otros." · "Solo las semillas se cuentan en bolsas." · "Falta el tipo de repuesto." · "Falta el modelo del repuesto." · "Falta el rodado de la cubierta." · "Ya está «Filtro de aceite» como repuesto de ese tipo para ese modelo." (`modelo`) · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
+- Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Ya hay un producto con ese nombre, que se cuenta por unidad." (o la unidad en que esté) · "Falta la categoría." · "En metros se cuentan solo los otros." · "La semilla va en bolsas." · "Las silobolsas se cuentan por unidad." · "Los repuestos se cuentan por unidad." · "Por unidad se cuentan solo los repuestos, las silobolsas y los otros." · "Solo las semillas se cuentan en bolsas." · "Falta el tipo de repuesto." · "Falta el modelo del repuesto." · "Falta el rodado de la cubierta." · "Ya está «Filtro de aceite» como repuesto para ese modelo." (`modelo`) · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
 
 Un producto **del catálogo** no se agrega aparte: la labor lo manda con `catalogo_id` y el backend lo copia al establecimiento en la misma transacción (`app.producto_desde_catalogo`).
 
@@ -1002,7 +1002,9 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 - `moneda`: `USD` por defecto, o `ARS`. No se manda `tipo_cambio` (422 "El tipo de cambio no se carga: se usa el actual."). Fecha sin futuro. `proveedor` es opcional (hasta lo que acepte la base; vacío = `null`). Hasta 50 productos.
 - `precios_con_iva`: si los precios traen el IVA adentro; sin mandarlo, no (422 "Decí si los precios son con IVA o sin IVA."). Si lo traen, se guarda el precio sin IVA en `precio_unitario`, que es el que va a la referencia y a los costos, y el dicho en `precio_con_iva`. Con el IVA prendido, la respuesta trae `iva` y cada renglón su `precio_con_iva` (`null` si se dijo sin IVA).
 - Cada renglón lleva **uno** de: `producto_id` (del establecimiento), `catalogo_id` (se agrega al establecimiento al cargar, RB-19) o `nuevo` (se crea en la misma transacción que la compra, **sin precio**: queda pendiente para el dueño, RB-28, RN-30). Con `precio_unitario` en una compra, el precio del producto nuevo pasa a ser ese. `nuevo` lleva lo mismo que `POST /api/productos` sin `precio_usd`: `nombre`, `categoria`, `unidad` y, según la categoría, `cultivo_id`, `kg_por_bolsa`, `semillas_por_bolsa`, `variedad`, `concentracion_pct`, `tipo_repuesto`, `modelo`, `rodado`.
-- `cantidad` va en la unidad del producto (litros, kilos, bolsas), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto.
+- **Comprar lo repetido (26/12/2026):** si un `nuevo` de categoría `silobolsa`, `repuesto` u `otro` ya está (mismo nombre sin distinguir mayúsculas, tildes ni singular o plural; en repuestos, además, mismo modelo y rodado) y en la misma unidad, no se crea otro: la compra se suma a ese. Con otra unidad es un error.
+- En los renglones, los repuestos traen en `producto` también `modelo` y `rodado`.
+- `cantidad` va en la unidad del producto (litros, kilos, bolsas, unidades, metros), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto.
 
 ### `POST /api/compras/revisar` · implementado
 
@@ -1022,7 +1024,7 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 
 - `stock` y `precio_promedio_usd`: cómo quedan después de la compra; `referencia_anterior_usd`, el precio de referencia de antes (para mostrar "pasa de US$ 4 a US$ 4,5").
 - `precio_de_referencia`: `true` si no se dijo precio y la línea se valuó al de referencia.
-- `alta`: `"catalogo"` (se agrega del catálogo, RB-19), `"nuevo"` (se crea, RB-28) o `null` (ya estaba): para decirlo en la confirmación.
+- `alta`: `"catalogo"` (se agrega del catálogo, RB-19), `"nuevo"` (se crea, RB-28), `"existente"` (vino como `nuevo` pero ya estaba: se suma a ese) o `null` (se eligió uno de los propios): para decirlo en la confirmación.
 - `avisos` (RB-29): un precio que se aleja más de 5 veces, arriba o abajo, del promedio (o del catálogo si no hay promedio). **No frena la carga.** Para quien no ve costos, el texto es "El precio de Glifosato 48% se aleja mucho de lo habitual." (sin la referencia).
 - Errores 422: "Falta al menos un producto." / "Los productos tienen que ir en una lista." / "Una compra lleva hasta 50 productos." (`items`) · "Falta el producto." / "Va un producto, uno del catálogo o uno nuevo; no más de uno." (`items.N.producto`) · "El producto no existe." (`items.N`, `items.N.producto_id` o `items.N.catalogo_id`; también si es de otro establecimiento) · "Falta la cantidad." / "La cantidad tiene que ser más que cero." (`items.N.cantidad`) · "El precio no puede ser negativo." (`items.N.precio_unitario`) · los errores del producto nuevo con el campo `items.N.nuevo.<campo>` (por ejemplo "Falta el cultivo de la semilla." en `items.N.nuevo.cultivo_id`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la compra no puede ser futura." / "Falta la fecha." (`fecha`) · "Todavía no hay tipo de cambio cargado." (`moneda`).
 
@@ -1142,6 +1144,37 @@ Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura."
 ### `POST /api/silobolsas/{id}/anular` · implementado
 
 `{ "motivo": "..." }` (opcional) → 204. Anula también sus kilos y deja libre el nombre. 404 "La silobolsa no existe o ya está anulada." · 403 "Solo podés anular las silobolsas que cargaste vos.".
+
+## Uso de insumos (26/12/2026; RF-19, RN-09, RN-32, RB-18) · silobolsas, repuestos y otros
+
+Lo que se saca del stock sin ser insumo de una labor: una silobolsa que se llenó, un filtro que se cambió, metros de caño. No lleva importes (el costo del momento queda guardado, RN-10, pero no se muestra ni entra todavía en el gasto). Armar una silobolsa de grano no descuenta nada sola. Operación: `micampo/operaciones/usos.py`, la misma del bot. Lo cargan el dueño y el encargado. No hay `revisar`: el panel calcula cuánto queda y avisa antes de guardar. Para corregir se anula y se vuelve a cargar.
+
+### `POST /api/usos` · implementado (con clave contra duplicados)
+
+```json
+{ "fecha": "2026-12-26", "producto_id": "uuid", "cantidad": "1" }
+```
+
+201 con el uso:
+
+```json
+{ "id": "uuid", "fecha": "2026-12-26",
+  "producto": { "id": "uuid", "nombre": "Silobolsa 9x75", "categoria": "silobolsa", "unidad": "unidad", "modelo": null, "rodado": null },
+  "cantidad": "1", "stock": "9", "aviso": null,
+  "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-26T10:00:00-03:00", "puede_anular": true }
+```
+
+`cantidad` va en la unidad del producto. `stock` es el de ahora. El stock puede quedar negativo (RN-32): se guarda igual y `aviso` dice "Ojo: el stock de Silobolsa 9x75 queda en -2 unidades. Revisalo.".
+
+Errores 422: "Falta la fecha." / "La fecha del uso no puede ser futura." (`fecha`) · "Falta el producto." / "El producto no existe." / "Ese producto se usa en una labor: acá van las silobolsas, los repuestos y los otros." (`producto_id`) · "Falta la cantidad." / "La cantidad tiene que ser más que cero." / "La cantidad no puede ser negativa." (`cantidad`).
+
+### `GET /api/usos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
+
+Por defecto, los últimos 30 días. `{ "desde", "hasta", "usos": [...] }`, del más nuevo al más viejo, sin anulados.
+
+### `POST /api/usos/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204. El stock vuelve. 404 "El uso no existe o ya está anulado." · 403 "Solo podés anular los usos que cargaste vos.".
 
 ## Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B; RN-09, RB-18, RNF-01) · armar, mandar y marcar como hecha
 

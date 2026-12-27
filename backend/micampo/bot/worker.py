@@ -50,7 +50,7 @@
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa" | "orden", "datos": {...},
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa" | "orden" | "uso", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
@@ -101,6 +101,7 @@ from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_h
                                       pide_pdf, solo_la_orden)
 from micampo.bot.cargas.productos import UNIDAD_TEXTO
 from micampo.bot.cargas.silobolsa import Silobolsa
+from micampo.bot.cargas.uso import CargaUso
 from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
 from micampo.bot.modelo import FragmentoCarga, ModeloLenguaje, Transcriptor, Uso
@@ -128,7 +129,8 @@ class Plazo:
 
 PLAZO_CARGA = Plazo(recordar=timedelta(minutes=30), vencer=timedelta(hours=3))
 PLAZO_CAMBIO = Plazo(recordar=timedelta(minutes=10), vencer=timedelta(minutes=30))      # anular o corregir algo ya cargado
-EN_VARIOS = ("labor", "lluvia", "silobolsa", "orden")     # una carga dicha para varios lotes, puntos de lluvia o bolsas, que se separa
+# una carga dicha para varios lotes, puntos de lluvia, bolsas o productos usados, que se separa
+EN_VARIOS = ("labor", "lluvia", "silobolsa", "orden", "uso")
 PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
@@ -165,7 +167,7 @@ _PREFIJO_ORIGINAL = re.compile(r"^\W*(?:en\s+)?(?:la|carga)\s+(?:carga\s+)?(?:n[
 _SACAR = {"no", "no va", "no la cargues", "no la quiero", "no se carga", "afuera", "sacala", "cancelala", "esa no",
           "borrala", "quitala", "no la cargues nada", "no esa no"}
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
-                               "compra": Compra(), "silobolsa": Silobolsa(), "orden": Orden()}
+                               "compra": Compra(), "silobolsa": Silobolsa(), "orden": Orden(), "uso": CargaUso()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
 

@@ -28,7 +28,7 @@ const GRUPO: Record<CategoriaProducto, string> = {
   fertilizante: "Fertilizantes", silobolsa: "Silobolsas", repuesto: "Repuestos", otro: "Otros",
 };
 
-const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" };
+const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad", m: "metro" };
 
 interface Grupo { categoria: CategoriaProducto; titulo: string; productos: ProductoConStock[] }
 

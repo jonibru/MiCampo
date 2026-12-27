@@ -270,6 +270,20 @@ export const TIPOS_LABOR: TipoLabor[] = [
   { id: "tl-otra", codigo: "otra", nombre: "Otra", equipo: null, costeo: "costo_dicho" },
 ];
 
+/** Un uso de silobolsa, repuesto u otro (RF-19). La cantidad va en positivo, con 3 decimales. */
+export interface UsoSim {
+  id: string;
+  fecha: string;
+  producto_id: string;
+  cantidad: string;
+  origen: "panel" | "bot";
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
 export interface EstadoSim {
   establecimiento: { id: string; nombre: string; visibilidad_encargado: Visibilidad; muestra_iva: boolean };
   usuarios: Record<string, UsuarioSim>;
@@ -280,6 +294,7 @@ export interface EstadoSim {
   combustible: CombustibleSim[];
   desmontes: DesmonteSim[];
   silobolsas: SilobolsaSim[];
+  usos: UsoSim[];
   ordenes: OrdenSim[];
   /** El tanque y el caldo que cargó el dueño para cada equipo. */
   equipos: Partial<Record<EquipoOrden, { tanque: string; caldo: string }>>;
@@ -338,6 +353,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     combustible: [],
     desmontes: [],
     silobolsas: [],
+    usos: [],
     ordenes: [],
     equipos: {},
     compras: [],

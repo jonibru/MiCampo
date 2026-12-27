@@ -26,8 +26,9 @@ from micampo.operaciones.desmontes import DesmonteCargado, desmontes_por_id, lis
 from micampo.operaciones.labores import Labor, labores_por_id, listar_labores
 from micampo.operaciones.lluvias import LluviaCargada, listar_lluvias, lluvias_por_id
 from micampo.operaciones.silobolsas import SilobolsaCargada, listar_silobolsas, silobolsas_por_id
+from micampo.operaciones.usos import TIPOS_MOVIMIENTO, UsoCargado, usos_por_id
 
-TIPOS = ("labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa")
+TIPOS = ("labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa", "uso")
 ADMINISTRADOR = "administrador"                  # el filtro por persona, para lo que cargó el administrador (RF-42)
 SOLO_DUENO = "Quién cargó cada cosa lo ve solo el dueño."
 
@@ -80,9 +81,12 @@ def historial(conn: psycopg.Connection, lote_ids: list[UUID], desde: date, hasta
 # Historial del panel, con filtros (RF-38, HU-19) ----------------------------------------------------------------
 
 _TABLA = {"labor": "labor", "lluvia": "lluvia", "compra": "compra", "gasoil": "combustible", "desmonte": "desmonte",
-          "silobolsa": "silobolsa"}
+          "silobolsa": "silobolsa", "uso": "movimiento_stock"}
+# En movimiento_stock están también lo que entró por compras y salió en labores: del historial son solo los usos.
+_SOLO = {"uso": [f"x.tipo in {TIPOS_MOVIMIENTO}"]}
 _POR_ID = {"labor": labores_por_id, "lluvia": lluvias_por_id, "compra": compras_por_id,
-           "gasoil": combustible_por_id, "desmonte": desmontes_por_id, "silobolsa": silobolsas_por_id}
+           "gasoil": combustible_por_id, "desmonte": desmontes_por_id, "silobolsa": silobolsas_por_id,
+           "uso": usos_por_id}
 _DEL_LOTE = ("labor", "desmonte", "silobolsa")
 _ANULADAS = {"sin": "x.anulada_en is null", "con": "true", "solo": "x.anulada_en is not null"}
 
@@ -110,7 +114,8 @@ class Posicion:
 class CargaHistorial:
     tipo: str                                    # uno de TIPOS
     posicion: Posicion
-    carga: Labor | LluviaCargada | CompraCargada | CombustibleCargado | DesmonteCargado | SilobolsaCargada
+    carga: (Labor | LluviaCargada | CompraCargada | CombustibleCargado | DesmonteCargado | SilobolsaCargada
+            | UsoCargado)
     anulacion: Anulacion | None                  # None si está vigente
 
 
@@ -164,7 +169,7 @@ def buscar_cargas(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: s
 
     def consulta(t: str) -> str:
         propias = (["x.lote_id = %(lote)s"] if lote_id is not None and t in _DEL_LOTE else []) + (
-            ["x.costo_incompleto"] if costo_incompleto else [])
+            ["x.costo_incompleto"] if costo_incompleto else []) + _SOLO.get(t, [])
         return (f"select '{t}' as tipo, x.id, x.fecha, x.creado_en, x.anulada_en, x.anulada_por, x.motivo_anulacion "
                 f"from {_TABLA[t]} x where {' and '.join(comunes + propias)}")
 

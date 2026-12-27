@@ -28,7 +28,7 @@ from micampo.operaciones.productos import listar_productos
 from micampo.operaciones.silobolsas import con_rotulo, listar_silobolsas
 
 ESTADOS = ("en_preparacion", "abierto", "sin_ciclo")
-TIPOS_CARGA = ("labor", "lluvia", "compra", "gasoil", "silobolsa")   # sin desmonte por ahora (21/12/2026)
+TIPOS_CARGA = ("labor", "lluvia", "compra", "gasoil", "silobolsa", "uso")   # sin desmonte por ahora (21/12/2026)
 MAX_LOTES = 25
 MAX_PRODUCTOS = 20
 MAX_SILOBOLSAS = 10
@@ -191,7 +191,7 @@ def quien(conn: psycopg.Connection, eleccion: dict, referencia: date, periodo) -
         lugar = (f" en {'el ' if normalizar(nombre).startswith('lote') else ''}{nombre}" if a.lote_id else "")
         hora = a.creado_en.astimezone(ZONA)
         persona = a.quien or "alguien que ya no está en el establecimiento"
-        pronombre = "lo" if a.que.startswith(("Desmonte", "Gasoil")) else "la"
+        pronombre = "lo" if a.que.startswith(("Desmonte", "Gasoil", "Uso")) else "la"
         return (f"{a.que} del {_fecha(a.fecha)}{lugar}: {pronombre} cargó {persona} "
                 f"{_ORIGEN.get(a.origen, '')}".rstrip()
                 + f", el {hora.day}/{hora.month} a las {hora:%H:%M}.")

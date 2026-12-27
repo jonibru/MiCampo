@@ -22,21 +22,30 @@ export function stockDe(estado: EstadoSim, p: ProductoSim): bigint {
     if (c.anulada_en) continue;
     for (const i of c.items) if (i.producto_id === p.id) stock += aBig(i.cantidad, 3)!;
   }
+  // Y los usos vigentes lo restan (RF-19).
+  for (const x of estado.usos) if (!x.anulada_en && x.producto_id === p.id) stock -= aBig(x.cantidad, 3)!;
   return stock;
 }
 
-const normal = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const normal = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim().replace(/\s+/g, " ");
+/** Como app.clave_nombre: sin mayúsculas ni tildes y sin distinguir singular de plural. */
+export const claveNombre = (s: string) => normal(s).split(" ")
+  .map((p) => (/\d/.test(p) || p.length < 3 ? p : p.replace(/s$/, "").replace(/e$/, "").replace(/c$/, "z"))).join(" ");
+/** Lo que no es insumo de agroquímico o semilla: se suma al comprarlo de nuevo y se le carga el uso. */
+export const SE_SUMAN: CategoriaProducto[] = ["silobolsa", "repuesto", "otro"];
 
 const CATEGORIAS: CategoriaProducto[] = ["herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "silobolsa", "repuesto", "otro"];
-const UNIDADES: UnidadProducto[] = ["l", "kg", "bolsa", "unidad"];
+const UNIDADES: UnidadProducto[] = ["l", "kg", "bolsa", "unidad", "m"];
 const TIPOS_REPUESTO: TipoRepuesto[] = ["cubierta", "filtro", "correa", "otro"];
 const POR_UNIDAD: Partial<Record<CategoriaProducto, string>> = { repuesto: "Los repuestos", silobolsa: "Las silobolsas" };
+const POR: Record<UnidadProducto, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad", m: "metro" };
 
 /**
  * Las reglas de un producto nuevo, las mismas en el alta y dentro de una compra, con los mensajes del backend
- * (operaciones/productos.py). Devuelve el producto sin precio, o el error y su campo.
+ * (operaciones/productos.py). Devuelve el producto sin precio, o el error y su campo. Con `sumarSiExiste` (al comprar),
+ * un repuesto, una silobolsa u otro que ya está se devuelve ese, para sumarle la compra.
  */
-export function productoNuevo(estado: EstadoSim, d: Record<string, unknown>): ProductoSim | { mensaje: string; campo: string } {
+export function productoNuevo(estado: EstadoSim, d: Record<string, unknown>, sumarSiExiste = false): ProductoSim | { mensaje: string; campo: string } {
   const error = (mensaje: string, campo: string) => ({ mensaje, campo });
   const escrito = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const nombre = escrito(d.nombre);
@@ -44,7 +53,7 @@ export function productoNuevo(estado: EstadoSim, d: Record<string, unknown>): Pr
   if (!d.categoria) return error("Falta la categoría.", "categoria");
   if (!d.unidad) return error("Falta la unidad.", "unidad");
   if (!CATEGORIAS.includes(d.categoria as CategoriaProducto)) return error("Esa categoría no existe.", "categoria");
-  if (!UNIDADES.includes(d.unidad as UnidadProducto)) return error("La unidad tiene que ser litros, kilos, bolsas o unidades.", "unidad");
+  if (!UNIDADES.includes(d.unidad as UnidadProducto)) return error("La unidad tiene que ser litros, kilos, bolsas, unidades o metros.", "unidad");
   const categoria = d.categoria as CategoriaProducto;
   const unidad = d.unidad as UnidadProducto;
   let cultivo_id: string | null = null;
@@ -59,6 +68,7 @@ export function productoNuevo(estado: EstadoSim, d: Record<string, unknown>): Pr
   } else if (unidad === "bolsa") return error("Solo las semillas se cuentan en bolsas.", "unidad");
   if (POR_UNIDAD[categoria] && unidad !== "unidad") return error(`${POR_UNIDAD[categoria]} se cuentan por unidad.`, "unidad");
   if (unidad === "unidad" && !POR_UNIDAD[categoria] && categoria !== "otro") return error("Por unidad se cuentan solo los repuestos, las silobolsas y los otros.", "unidad");
+  if (unidad === "m" && categoria !== "otro") return error("En metros se cuentan solo los otros.", "unidad");
   let tipo_repuesto: TipoRepuesto | null = null;
   let modelo: string | null = null;
   let rodado: string | null = null;
@@ -69,13 +79,21 @@ export function productoNuevo(estado: EstadoSim, d: Record<string, unknown>): Pr
     if (!modelo) return error("Falta el modelo.", "modelo");
     rodado = escrito(d.rodado) || null;
     if ((tipo_repuesto === "cubierta") !== (rodado !== null)) return error("El rodado va solo en las cubiertas, y en todas.", "rodado");
-    // Un repuesto no se repite por tipo, modelo y rodado, se llame como se llame.
-    const igual = estado.productos.find((p) => p.categoria === "repuesto" && p.tipo_repuesto === tipo_repuesto
-      && normal(p.modelo ?? "") === normal(modelo!) && normal(p.rodado ?? "") === normal(rodado ?? ""));
-    if (igual) return error(`Ya está «${igual.nombre}» como repuesto de ese tipo para ese modelo.`, "modelo");
-  } else {
+  }
+  // Lo mismo escrito de otra forma (decisión del dueño del 26/12/2026). En un repuesto tienen que coincidir nombre,
+  // modelo y rodado; en una silobolsa u otro, el nombre.
+  if (SE_SUMAN.includes(categoria)) {
+    const igual = estado.productos.find((p) => p.categoria === categoria && claveNombre(p.nombre) === claveNombre(nombre)
+      && (categoria !== "repuesto" || (claveNombre(p.modelo ?? "") === claveNombre(modelo!) && normal(p.rodado ?? "") === normal(rodado ?? ""))));
+    if (igual) {
+      if (sumarSiExiste && igual.unidad === unidad) return igual;
+      if (categoria === "repuesto") return error(`Ya está «${igual.nombre}» como repuesto para ese modelo.`, "modelo");
+      return error(`Ya hay un producto con ese nombre${igual.unidad !== unidad ? `, que se cuenta por ${POR[igual.unidad]}` : ""}.`, "nombre");
+    }
+  }
+  if (categoria !== "repuesto") {
     const igual = estado.productos.find((p) => p.categoria !== "repuesto" && normal(p.nombre) === normal(nombre));
-    if (igual) return error(`Ya hay un producto con ese nombre${igual.unidad === "unidad" && unidad !== "unidad" ? ", que se cuenta por unidad" : ""}.`, "nombre");
+    if (igual) return error(`Ya hay un producto con ese nombre${igual.unidad !== unidad ? `, que se cuenta por ${POR[igual.unidad]}` : ""}.`, "nombre");
   }
   return {
     id: nuevoId(), catalogo_id: null, nombre, categoria, unidad, cultivo_id, kg_por_bolsa: kg, semillas_por_bolsa: null,
@@ -87,7 +105,7 @@ export function productoNuevo(estado: EstadoSim, d: Record<string, unknown>): Pr
 const seElige = (url: URL) => (p: { unidad: string; categoria: string }) => {
   const categoria = url.searchParams.get("categoria");
   if (categoria) return p.categoria === categoria;
-  return url.searchParams.get("para") === "compra" || p.unidad !== "unidad";
+  return url.searchParams.get("para") === "compra" || (p.unidad !== "unidad" && p.unidad !== "m");
 };
 
 export function aResultado(_estado: EstadoSim, _u: UsuarioSim, p: ProductoSim | CatalogoSim, propio: boolean): ResultadoProducto {

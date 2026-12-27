@@ -86,11 +86,11 @@ describe("comprar lo que no es un agroquímico", () => {
     });
   });
 
-  it("otros: cualquier nombre en litros, kilos o unidades", async () => {
+  it("otros: cualquier nombre en litros, kilos, unidades o metros", async () => {
     const enviadas = compras();
     const { usuario } = abrir("dueno", "/compras/nueva");
     await nuevoEnLaCompra(usuario, "Paragolpes Hilux", "Otros");
-    expect(opciones("Unidad")).toEqual(["Elegí…", "Litros", "Kilos", "Unidades"]);
+    expect(opciones("Unidad")).toEqual(["Elegí…", "Litros", "Kilos", "Unidades", "Metros"]);
     await usuario.selectOptions(screen.getByLabelText("Unidad"), "Unidades");
     await agregarProducto(usuario);
     await usuario.type(within(screen.getByRole("group", { name: "Paragolpes Hilux" })).getByLabelText(/^Cantidad/), "1");

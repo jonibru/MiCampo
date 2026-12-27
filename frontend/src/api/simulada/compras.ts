@@ -10,15 +10,15 @@ import { alicuotaDe, ivaDeCompra, juntarIva, muestraIva, sinIva } from "./iva";
 import { productoNuevo, stockDe, veCostos } from "./productos";
 
 const TC = aBig(TC_SIM, 4)!;
-const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" };
+const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad", m: "metro" };
 /** "40,00": dos decimales y coma, como lo dice el backend en el aviso. */
 const dinero = (x: bigint) => aTexto(mulDiv(x, 1n, pot10(2)), 2).replace(".", ",");
 const vacio = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());
 
 interface Renglon {
   producto: ProductoSim;
-  /** Producto que todavía no existe: se crea al guardar (del catálogo o nuevo). */
-  alta: "catalogo" | "nuevo" | null;
+  /** Producto que todavía no existe: se crea al guardar (del catálogo o nuevo). "existente": lo nuevo ya estaba. */
+  alta: "catalogo" | "nuevo" | "existente" | null;
   cantidad: string; // 3 decimales
   precio: string | null; // 4 decimales, sin IVA
   conIva: string | null; // el dicho, si traía el IVA adentro
@@ -58,9 +58,9 @@ function resolver(estado: EstadoSim, x: unknown, n: number, preciosConIva: boole
     // Un producto nuevo lleva lo mismo que POST /api/productos, sin precio: queda pendiente para el dueño (RB-28, RN-30).
     const d = x.nuevo;
     if (!esObjeto(d)) return invalido("El pedido no es válido.", `${campo}.nuevo`);
-    const nuevo = productoNuevo(estado, d);
+    const nuevo = productoNuevo(estado, d, true);
     if ("mensaje" in nuevo) return invalido(nuevo.mensaje, `${campo}.nuevo.${nuevo.campo}`);
-    alta = "nuevo";
+    alta = estado.productos.includes(nuevo) ? "existente" : "nuevo";
     producto = nuevo;
   }
 
@@ -150,7 +150,7 @@ function avisos(val: ReturnType<typeof valuar>, ve: boolean): { producto: string
 
 function aItem(estado: EstadoSim, l: ReturnType<typeof valuar>["lineas"][number], ve: boolean, stock: bigint, moneda: Moneda, revision: boolean, iva: boolean): ItemCompra {
   const nuevoRef = l.dicho !== null ? aUsd(l.dicho, moneda) : l.referencia;
-  const base: ItemCompra = { producto: { id: l.r.producto.id, nombre: l.r.producto.nombre, unidad: l.r.producto.unidad }, cantidad: l.r.cantidad, stock: aTexto(stock, 3) };
+  const base: ItemCompra = { producto: productoDeItem(l.r.producto), cantidad: l.r.cantidad, stock: aTexto(stock, 3) };
   void estado;
   if (revision) base.alta = l.r.alta;
   if (!ve) return base;
@@ -165,6 +165,12 @@ function aItem(estado: EstadoSim, l: ReturnType<typeof valuar>["lineas"][number]
   };
 }
 
+/** El producto de un renglón. Los repuestos van con modelo y rodado, para distinguir homónimos. */
+const productoDeItem = (p: ProductoSim): ItemCompra["producto"] => ({
+  id: p.id, nombre: p.nombre, unidad: p.unidad,
+  ...(p.categoria === "repuesto" ? { modelo: p.modelo ?? null, rodado: p.rodado ?? null } : {}),
+});
+
 export function aCompra(estado: EstadoSim, c: CompraSim, u: UsuarioSim): Compra {
   const ve = veCostos(estado, u);
   const conIva = muestraIva(estado, u);
@@ -172,7 +178,7 @@ export function aCompra(estado: EstadoSim, c: CompraSim, u: UsuarioSim): Compra 
     id: c.id, fecha: c.fecha, proveedor: c.proveedor,
     items: c.items.map((i): ItemCompra => {
       const p = estado.productos.find((x) => x.id === i.producto_id)!;
-      const item: ItemCompra = { producto: { id: p.id, nombre: p.nombre, unidad: p.unidad }, cantidad: i.cantidad, stock: aTexto(stockDe(estado, p), 3) };
+      const item: ItemCompra = { producto: productoDeItem(p), cantidad: i.cantidad, stock: aTexto(stockDe(estado, p), 3) };
       return ve ? { ...item, precio_unitario: i.precio_unitario, ...(conIva ? { precio_con_iva: i.precio_con_iva ?? null } : {}), precio_unitario_usd: i.precio_unitario_usd, precio_de_referencia: i.precio_de_referencia, precio_promedio_usd: p.precio } : item;
     }),
     origen: c.origen, creado_por: { id: c.creado_por, nombre: estado.usuarios[c.creado_por]?.nombre ?? "?" }, creado_en: c.creado_en,

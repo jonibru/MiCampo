@@ -12,7 +12,10 @@ import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numer
 
 // Búsqueda de productos del catálogo y alta de uno nuevo (RF-03, HU-13, RN-30, RN-36).
 
-export const ETIQUETA_UNIDAD: Record<string, string> = { l: "l", kg: "kg", bolsa: "bolsas", unidad: "unidades", semilla: "semillas" };
+export const ETIQUETA_UNIDAD: Record<string, string> = { l: "l", kg: "kg", bolsa: "bolsas", unidad: "unidades", m: "m", semilla: "semillas" };
+
+/** Lo que se cuenta por unidad o por metro se compra y se usa, pero no es insumo de una labor (RN-36). */
+export const soloStock = (unidad: string) => unidad === "unidad" || unidad === "m";
 
 /** La unidad que acompaña a una cantidad: "1 unidad", "20 unidades". */
 export const unidadDe = (cantidad: string, unidad: string) => (unidad === "unidad" && Number(cantidad) === 1 ? "unidad" : ETIQUETA_UNIDAD[unidad] ?? unidad);
@@ -53,8 +56,7 @@ function useProductosUsados(): ResultadoProducto[] {
     for (const l of labores.data?.labores ?? []) {
       for (const i of l.insumos) {
         const p = porId.get(i.producto.id);
-        // Lo que se cuenta por unidad no es insumo de una labor (RN-36).
-        if (!p || vistos.has(i.producto.id) || p.unidad === "unidad") continue;
+        if (!p || vistos.has(i.producto.id) || soloStock(p.unidad)) continue;
         vistos.add(i.producto.id);
         usados.push(p);
       }
@@ -238,7 +240,7 @@ const CATEGORIAS_COMPRA: Opcion<CategoriaProducto>[] = [
   ...CATEGORIAS, { valor: "silobolsa", texto: "Silobolsas" }, { valor: "repuesto", texto: "Repuestos" }, { valor: "otro", texto: "Otros" },
 ];
 const UNIDADES: Opcion<UnidadProducto>[] = [
-  { valor: "l", texto: "Litros" }, { valor: "kg", texto: "Kilos" }, { valor: "bolsa", texto: "Bolsas" }, { valor: "unidad", texto: "Unidades" },
+  { valor: "l", texto: "Litros" }, { valor: "kg", texto: "Kilos" }, { valor: "bolsa", texto: "Bolsas" }, { valor: "unidad", texto: "Unidades" }, { valor: "m", texto: "Metros" },
 ];
 const TIPOS_REPUESTO: Opcion<TipoRepuesto>[] = [
   { valor: "cubierta", texto: "Cubierta" }, { valor: "filtro", texto: "Filtro" }, { valor: "correa", texto: "Correa" }, { valor: "otro", texto: "Otro" },
@@ -248,8 +250,8 @@ const TIPOS_REPUESTO: Opcion<TipoRepuesto>[] = [
 function unidadesDe(categoria: CategoriaProducto | "", compra: boolean): UnidadProducto[] {
   if (categoria === "semilla") return ["bolsa"];
   if (categoria === "silobolsa" || categoria === "repuesto") return ["unidad"];
-  if (categoria === "") return compra ? ["l", "kg", "bolsa", "unidad"] : ["l", "kg", "bolsa"];
-  return categoria === "otro" && compra ? ["l", "kg", "unidad"] : ["l", "kg"];
+  if (categoria === "") return compra ? ["l", "kg", "bolsa", "unidad", "m"] : ["l", "kg", "bolsa"];
+  return categoria === "otro" && compra ? ["l", "kg", "unidad", "m"] : ["l", "kg"];
 }
 
 /** Alta de un producto que no está en el catálogo: a la vista solo nombre, categoría y unidad (RF-03). */
@@ -397,7 +399,7 @@ function ProductoNuevo({ nombreInicial, alCrear, alArmar, alCancelar }: {
       )}
       {verCostos && (
         <div className="campo">
-          <label htmlFor="prod-precio">Precio en US$ por {({ l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" } as Record<string, string>)[unidad] ?? "unidad de medida"} (opcional)</label>
+          <label htmlFor="prod-precio">Precio en US$ por {({ l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad", m: "metro" } as Record<string, string>)[unidad] ?? "unidad de medida"} (opcional)</label>
           <input id="prod-precio" className="campo__numero" inputMode="decimal" autoComplete="off" value={precio} onChange={(e) => setPrecio(e.target.value)} />
           <span className="suave">Si no lo sabés, queda pendiente para el dueño.</span>
           {error("precio_usd")}

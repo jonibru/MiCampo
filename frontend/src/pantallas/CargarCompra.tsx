@@ -312,8 +312,9 @@ function Revision({ rev, verCostos, ocupado, alCorregir, alGuardar }: {
         {rev.items.map((i, n) => (
           <li key={`${i.producto.nombre}-${n}`} className="lista__item">
             <div>
-              <div className="lista__principal">{formatearSinCeros(i.cantidad)} {unidadDe(i.cantidad, i.producto.unidad)} de {i.producto.nombre}</div>
+              <div className="lista__principal">{formatearSinCeros(i.cantidad)} {unidadDe(i.cantidad, i.producto.unidad)} de {nombreConModelo(i.producto)}</div>
               {i.alta === "catalogo" && <div className="lista__secundario">Se agrega al establecimiento desde el catálogo.</div>}
+              {i.alta === "existente" && <div className="lista__secundario">Ya lo tenías: se suma a ese.</div>}
               {i.alta === "nuevo" && <div className="lista__secundario">Producto nuevo{i.precio_unitario ? "" : ": queda sin precio hasta que lo cargue el dueño"}.</div>}
               <div className="lista__secundario">Stock después: {formatearSinCeros(i.stock)} {unidadDe(i.stock, i.producto.unidad)}</div>
               {verCostos && i.precio_unitario && rev.moneda && (
