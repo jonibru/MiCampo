@@ -79,15 +79,15 @@ def test_la_semilla_de_uso_propio_no_lleva(pool, est):
     assert (con.total_usd, con.items[0].precio_con_iva) == (D("100.00"), None)
 
 
-@pytest.mark.parametrize("cantidad,precio", [("400", "5"), ("30000", "0.5"), ("7", "3.33")])
+@pytest.mark.parametrize("cantidad,precio", [("400", "5"), ("30000", "0.5"), ("7", "3.33"), ("5000", "0.03055")])
 def test_con_iva_incluido_se_guarda_el_costo_sin_iva_y_el_total_da_lo_que_se_dijo(pool, est, cantidad, precio):
-    """Nunca se suma otra vez, y no se pierden centavos aunque el precio sin IVA se guarde con 4 decimales."""
+    """Nunca se suma otra vez, y no se pierden centavos aunque el precio sin IVA se guarde con 8 decimales."""
     with como(pool, est) as conn:
         c = comprar(conn, (est["glifo"], cantidad, precio), con_iva=True)
     [i] = c.items
-    assert i.precio_unitario == (D(precio) / D("1.21")).quantize(D("0.0001"))
+    assert i.precio_unitario == (D(precio) / D("1.21")).quantize(D("0.00000001"))
     assert i.precio_con_iva == D(precio)
-    assert i.precio_promedio_usd == i.precio_unitario                    # la referencia, sin IVA (RN-04)
+    assert i.precio_promedio_usd == i.precio_unitario.quantize(D("0.0001"))    # la referencia, sin IVA (RN-04)
     dicho = (D(cantidad) * D(precio)).quantize(D("0.01"))
     assert c.total_usd + c.iva.sumar("iva_usd") == dicho
     assert c.total_usd == (D(cantidad) * i.precio_unitario).quantize(D("0.01"))

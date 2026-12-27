@@ -29,7 +29,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.bot.cargas import Revision
-from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, iva_dicho, lineas_iva, numero_suelto
+from micampo.bot.cargas.comun import a_decimal, a_texto, del_borrador, fmt_numero, fmt_plata, iva_dicho, lineas_iva, numero_suelto
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -89,6 +89,17 @@ def _con_precio(datos: dict, precio, total, por: str | None) -> dict:
     elif nuevos["precio_litro"] is not None and por == "otra":
         nuevos.update(precio_dudoso=True, precio_litro=None)
     return nuevos
+
+
+def _por_cuanto(datos: dict, precio, por: str | None) -> str | None:
+    """Por cuánto gasoil es un precio corregido sin aclararlo. Si venía por los mil litros, «no, a 1250» sigue siéndolo y
+    «no, a 1,3» es por litro: el que quede cerca del de antes. Si no queda cerca de ninguno, se pregunta."""
+    mil, nuevo = del_borrador(datos.get("precio_mil_litros")), a_decimal(precio)
+    if por is not None or mil is None or nuevo is None:
+        return por
+    def cerca(de: Decimal) -> bool:
+        return de / 10 < nuevo < de * 10
+    return "mil_litros" if cerca(mil) else "litro" if cerca(mil / 1000) else "otra"
 
 
 def _con_movimiento(datos: dict, movimiento: str) -> dict:
@@ -163,13 +174,14 @@ class Combustible:
         if extraido.get("litros") is not None:
             nuevos["litros"] = a_texto(extraido["litros"])
         # Un precio nuevo reemplaza al anterior, sea por litro o total. El modelo puede repetir el del borrador.
-        dicho = _con_precio({}, extraido.get("precio_litro"), extraido.get("total"), extraido.get("precio_por"))
+        por = _por_cuanto(datos, extraido.get("precio_litro"), extraido.get("precio_por"))
+        dicho = _con_precio({}, extraido.get("precio_litro"), extraido.get("total"), por)
         precio, total = dicho["precio_litro"], dicho["total"]
         if dicho.get("precio_dudoso") or (precio is not None
-                                          and a_decimal(precio) != a_decimal(datos.get("precio_litro"))):
-            nuevos = _con_precio(nuevos, extraido["precio_litro"], None, extraido.get("precio_por"))
-        elif precio is None and total is not None and a_decimal(total) != a_decimal(datos.get("total")):
-            nuevos = _con_precio(nuevos, None, total, None)
+                                          and del_borrador(precio) != del_borrador(datos.get("precio_litro"))):
+            nuevos = _con_precio(nuevos, extraido["precio_litro"], None, por)
+        elif precio is None and total is not None and del_borrador(total) != del_borrador(datos.get("total")):
+            nuevos = _con_precio(nuevos, None, extraido["total"], None)
         if nuevos.get("precio_litro") is not None or nuevos.get("total") is not None or nuevos.get("precio_dudoso"):
             nuevos.pop("sin_el_precio", None)
         if _moneda(extraido.get("moneda")):

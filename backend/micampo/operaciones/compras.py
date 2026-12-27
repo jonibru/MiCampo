@@ -27,7 +27,8 @@ from micampo.operaciones.productos import agregar_desde_catalogo, avisos_precio
 
 MONEDAS = ("USD", "ARS")
 CANTIDAD_MAXIMA = Decimal("99999999999")     # numeric(14, 3)
-PRECIO_MAXIMO = Decimal("999999999999")      # numeric(16, 4)
+PRECIO_MAXIMO = Decimal("999999999999")      # numeric(20, 8)
+PASO_PRECIO = Decimal("0.00000001")          # 30,55 la tonelada son 0,03055 el kilo: con 4 decimales el total no da
 MAX_ITEMS = 50
 
 
@@ -58,7 +59,7 @@ def preparar_item(n: int, producto_id: UUID | None, catalogo_id: UUID | None, ca
     if c <= 0:                                   # la base guarda 3 decimales
         raise ErrorValidacion("La cantidad tiene que ser más que cero.", f"{campo}.cantidad")
     p = numero_opcional(precio_unitario, f"{campo}.precio_unitario", "el precio", cero=True, maximo=PRECIO_MAXIMO)
-    return ItemCompra(producto_id, catalogo_id, c, None if p is None else p.quantize(Decimal("0.0001"), ROUND_HALF_UP))
+    return ItemCompra(producto_id, catalogo_id, c, None if p is None else p.quantize(PASO_PRECIO, ROUND_HALF_UP))
 
 
 def preparar_compra(*, hoy: date, fecha: date | None, moneda: str | None, items: list[ItemCompra],
@@ -184,6 +185,12 @@ def _alicuota(conn, producto: UUID) -> Decimal | None:
     return fila[0] if fila else None             # el producto que no existe lo avisa el insert
 
 
+def _precio(valor: Decimal | None) -> Decimal | None:
+    """Con 4 decimales, como el resto de los precios; con los que guarda la base solo si los necesita."""
+    corto = None if valor is None else valor.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+    return corto if corto == valor else valor
+
+
 _CON_ANULADAS = """
     c.id, c.fecha, c.moneda, c.proveedor, c.tipo_cambio, c.total_usd, c.monto_ars, c.origen, c.creado_por,
     c.creado_en, case when c.origen = 'administrador' then 'Administrador' else u.nombre end,
@@ -208,7 +215,10 @@ def _armar(conn: psycopg.Connection, filas) -> list[CompraCargada]:
             # En el orden en que se cargaron (dentro de una transacción todas tienen la misma hora): el del movimiento.
             "join movimiento_stock m on m.compra_item_id = i.id "
             "where i.compra_id = any(%s) order by m.orden", (list(items),)).fetchall():
-        items[f[0]].append(ItemCargado(*f[1:]))
+        i = ItemCargado(*f[1:])
+        items[f[0]].append(replace(i, precio_unitario=_precio(i.precio_unitario),
+                                   precio_unitario_usd=_precio(i.precio_unitario_usd),
+                                   precio_con_iva=_precio(i.precio_con_iva)))
     con_iva = muestra_iva(conn)
     return [CompraCargada(*f[:7], tuple(items[f[0]]), *f[7:], iva_de_compra(items[f[0]], f[4]) if con_iva else None)
             for f in filas]

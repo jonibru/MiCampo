@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.12"
+VERSION_PROMPT = "2026-12-27.1"
 
 CONTEXTO = """
 
@@ -451,9 +451,10 @@ cosas. Se compra una cantidad y la van trayendo de a poco, así que importa cuá
   gasoil", "cargamos 3000 litros de gasoil"): un precio solo no alcanza para saberlo.
 - litros: los litros de gasoil. null si no se dicen.
 - precio_litro: el precio por litro, si se dice, tal como lo dice, sin hacer cuentas. null si no.
-- precio_por: por cuánto gasoil es ese precio: "litro" si es por litro o no lo aclara; "mil_litros" si es por los mil litros
+- precio_por: por cuánto gasoil es ese precio: "litro" solo si dice que es por litro; "mil_litros" si es por los mil litros
   o por metro cúbico ("a 1200 dólares los mil litros" es precio_litro 1200, precio_por mil_litros); "otra" si es por otra
-  cosa ("240 el tambor"). Se omite si no hay precio_litro.
+  cosa ("240 el tambor"). Se omite si no hay precio_litro o si no aclara por cuánto es ("no, a 1250"), aunque el borrador
+  lo diga.
 - total: el importe total (de la factura), solo si se dice el total y no el precio por litro. null si no.
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice.
 - iva: "incluido" si dice que el precio es con IVA, "aparte" si dice que es más IVA o sin IVA. null si no nombra el IVA. El

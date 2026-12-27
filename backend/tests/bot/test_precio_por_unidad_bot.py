@@ -182,3 +182,80 @@ def test_gasoil_que_trajeron_con_un_precio_dudoso_no_lo_pregunta(gasoil):
     texto = gasoil("trajeron gasoil", movimiento="entrega", litros=2000, precio_litro=240, precio_por="otra")
     assert texto.startswith("Me dijiste un precio, y el precio va con la compra.")
     assert "Gasoil que trajeron: 2.000 litros" in gasoil("me los trajeron")
+
+
+# Precisión y correcciones sin unidad (revisión del PR #172) -----------------------------------------------------------
+
+def compra_guardada(admin, est):
+    return admin.execute("select c.total_usd, c.monto_ars, i.cantidad, i.precio_unitario from compra c "
+                         "join compra_item i on i.compra_id = c.id where c.establecimiento_id = %s", (est["est"],)).fetchone()
+
+
+@pytest.mark.parametrize("moneda,precio,total,ars", [
+    ("USD", 30.55, "152.75", None), ("ARS", 30550, "152.75", "152750.00")])
+def test_un_precio_por_tonelada_no_pierde_decimales(decir, admin, est, moneda, precio, total, ars):
+    texto = decir("compré arena", otro("arena", cantidad=5000, unidad="kg", precio=precio, precio_por="t"), moneda=moneda)
+    assert "152,75" in texto
+    decir("sí")
+    guardada = compra_guardada(admin, est)
+    assert guardada[:2] == (Decimal(total), ars and Decimal(ars))
+    assert guardada[3] == Decimal(str(precio)) / 1000
+
+
+def test_un_total_repartido_da_el_total_dicho(decir):
+    assert "Total: US$ 150.\n" in decir("compré arena", otro("arena", cantidad=7000, unidad="kg", precio=150,
+                                                             precio_por="total"))
+
+
+@pytest.mark.parametrize("cantidad,precio,por,kilos,total", [
+    (5.125, 30, "t", "5.125", "153,75"), (5, 0.325, "kg", "5.000", "1.625"), (1.205, 0.125, "kg", "1.205", "150,63")])
+def test_tres_decimales_no_son_miles(decir, cantidad, precio, por, kilos, total):
+    texto = decir("compré arena", otro("arena", cantidad=cantidad, unidad="t", precio=precio, precio_por=por))
+    assert texto.startswith(f"Compra: {kilos} kg de Arena") and f"Total: US$ {total}.\n" in texto
+
+
+@pytest.mark.parametrize("antes,unidad,despues,respuesta,queda", [
+    (5, "t", 6, "6 toneladas", "6.000 kg"), (5, "t", 6, "6000", "6.000 kg"), (500, "g", 600, "600 gramos", "0,6 kg")])
+def test_corregir_la_cantidad_sin_unidad_se_pregunta(decir, urea, antes, unidad, despues, respuesta, queda):
+    decir("compré urea", item("urea", cantidad=antes, unidad=unidad))
+    texto = decir(f"eran {despues}", item("urea", cantidad=despues))
+    assert texto.startswith("No me quedó claro en qué unidad es la cantidad.")
+    assert decir(respuesta).startswith(f"Compra: {queda} de Urea")
+
+
+def test_corregir_la_cantidad_sin_unidad_de_algo_en_kilos_no_pregunta(decir, urea):
+    decir("compré urea", item("urea", cantidad=5000, unidad="kg"))
+    assert decir("eran 6000", item("urea", cantidad=6000)).startswith("Compra: 6.000 kg de Urea")
+
+
+def test_un_precio_sin_unidad_despues_de_gramos_se_pregunta(decir, urea):
+    decir("compré urea", item("urea", cantidad=500, unidad="g"))
+    assert "No me quedó claro por qué unidad es el precio de Urea." in decir(
+        "a 20", item("urea", precio=20, precio_por="unidad"))
+    assert "Total: US$ 10.\n" in decir("20", item("urea", precio=20, precio_por="unidad"))
+
+
+@pytest.mark.parametrize("texto,precio,litro,total", [
+    ("no, a 1250", 1250, "1,25", "6.250"), ("no, a 1,3", 1.3, "1,3", "6.500")])
+def test_gasoil_corregido_sin_unidad_sigue_en_la_que_venia(gasoil, texto, precio, litro, total):
+    gasoil("compré gasoil", **GASOIL, precio_litro=1200, precio_por="mil_litros")
+    texto = gasoil(texto, precio_litro=precio)
+    assert f"Precio: US$ {litro} el litro" in texto and f"Total: US$ {total}.\n" in texto
+
+
+def test_gasoil_corregido_a_un_precio_que_no_cierra_se_pregunta(gasoil):
+    gasoil("compré gasoil", **GASOIL, precio_litro=1200, precio_por="mil_litros")
+    assert gasoil("no, a 50", precio_litro=50).startswith("No me quedó claro si el precio es por litro.")
+
+
+def test_gasoil_de_tres_decimales_no_se_confunde_con_miles(gasoil):
+    gasoil("compré gasoil", **GASOIL, precio_litro=1125, precio_por="litro")
+    assert "Total: US$ 5.625.\n" in gasoil("era 1,125 el litro", precio_litro=1.125, precio_por="litro")
+
+
+def test_gasoil_por_mil_litros_no_pierde_decimales(gasoil, admin, est):
+    texto = gasoil("compré gasoil", **GASOIL, precio_litro=1200.55, precio_por="mil_litros")
+    assert "(US$ 1.200,55 los mil litros)" in texto and "Total: US$ 6.002,75.\n" in texto
+    gasoil("sí")
+    assert admin.execute("select total_usd from combustible where establecimiento_id = %s",
+                         (est["est"],)).fetchone()[0] == Decimal("6002.75")

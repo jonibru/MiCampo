@@ -1005,7 +1005,7 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 - Cada renglón lleva **uno** de: `producto_id` (del establecimiento), `catalogo_id` (se agrega al establecimiento al cargar, RB-19) o `nuevo` (se crea en la misma transacción que la compra, **sin precio**: queda pendiente para el dueño, RB-28, RN-30). Con `precio_unitario` en una compra, el precio del producto nuevo pasa a ser ese. `nuevo` lleva lo mismo que `POST /api/productos` sin `precio_usd`: `nombre`, `categoria`, `unidad` y, según la categoría, `cultivo_id`, `kg_por_bolsa`, `semillas_por_bolsa`, `variedad`, `concentracion_pct`, `tipo_repuesto`, `modelo`, `rodado`.
 - **Comprar lo repetido (26/12/2026):** si un `nuevo` de categoría `silobolsa`, `repuesto` u `otro` ya está (mismo nombre sin distinguir mayúsculas, tildes ni singular o plural; en repuestos, además, mismo modelo y rodado) y en la misma unidad, no se crea otro: la compra se suma a ese. Con otra unidad es un error. El modelo se compara tal cual («Ranger XLS» no es «Ranger XL»). Si puede ser más de uno de los propios, 422: "Tenés más de un producto que puede ser «…»: elegí cuál de la lista."
 - En los renglones, los repuestos traen en `producto` también `modelo` y `rodado`.
-- `cantidad` va en la unidad del producto (litros, kilos, bolsas, unidades, metros), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto.
+- `cantidad` va en la unidad del producto (litros, kilos, bolsas, unidades, metros), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto. Los precios de la respuesta van con 4 decimales, o con 8 si los necesitan (30,55 la tonelada son `"0.03055000"` el kilo).
 
 ### `POST /api/compras/revisar` · implementado
 

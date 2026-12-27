@@ -85,10 +85,10 @@ def _del(base: Decimal, alicuota: Decimal) -> Decimal:
 
 
 def sin_iva(precio: Decimal, alicuota: Decimal | None) -> Decimal:
-    """Un precio con el IVA adentro, sin IVA y con los 4 decimales que guarda la base."""
+    """Un precio con el IVA adentro, sin IVA y con los 8 decimales que guarda la base."""
     if alicuota is None:
         return precio
-    return (precio / (1 + alicuota / 100)).quantize(Decimal("0.0001"), ROUND_HALF_UP)
+    return (precio / (1 + alicuota / 100)).quantize(Decimal("0.00000001"), ROUND_HALF_UP)
 
 
 def iva_de_bases(bases: Iterable[tuple[Decimal | None, Decimal | None]]) -> Iva:

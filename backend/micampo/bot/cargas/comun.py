@@ -43,6 +43,11 @@ def a_texto(valor) -> str | None:
     return None if n is None else format(n, "f")
 
 
+def del_borrador(valor) -> Decimal | None:
+    """Un número que ya está en el borrador (a_texto): el punto es siempre decimal, «5.125» no son cinco mil."""
+    return None if valor is None else Decimal(valor)
+
+
 def numero_suelto(texto: str, palabras: str = "") -> Decimal | None:
     """El número de una respuesta corta ("50", "son 50 ha", "5.000 litros"). None si hay más de un número o si
     queda texto que no está en `palabras` (una expresión regular con lo que se acepta alrededor)."""
