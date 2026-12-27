@@ -186,6 +186,38 @@ describe("la misma labor en varios lotes", () => {
     expect(revision().getByText("Costo: US$ 1.000 en total, repartido según las ha")).toBeInTheDocument();
   });
 
+  it.each([
+    ["en un lote", [LOTE_1], ["180 bolsas"]],
+    ["en varios lotes", [LOTE_1, LOTE_2], ["180 bolsas", "120 bolsas"]],
+  ])("%s, la dosis se muestra en la unidad en que se cargó y el total en la del producto (RN-13)", async (_, lotes, totales) => {
+    const { usuario } = abrir("dueno", "/labores/nueva");
+    if (lotes.length > 1) await elegirVarios(usuario, ...lotes);
+    else await usuario.click(await opcion(lotes[0]));
+    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Siembra");
+    await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
+    await usuario.type(screen.getByLabelText("Buscar producto"), "soja");
+    await usuario.click(await screen.findByRole("button", { name: /^Soja DM 46i20/ }));
+    await usuario.type(screen.getByLabelText("Dosis por ha de Soja DM 46i20"), "60");
+    await revisar(usuario);
+    const lineas = revision().getAllByRole("listitem").filter((li) => li.textContent!.includes("en total")); // los avisos también son ítems
+    expect(lineas).toHaveLength(totales.length);
+    totales.forEach((total, n) => expect(lineas[n]).toHaveTextContent(`Soja DM 46i20: 60 kg/ha, ${total} en total`));
+  });
+
+  it("si el stock queda negativo entre la revisión y el guardado, el aviso se muestra al guardar (RN-32)", async () => {
+    const { usuario } = abrir("dueno", "/labores/nueva");
+    await elegirVarios(usuario, LOTE_1, LOTE_2);
+    await pulverizarConGlifosato(usuario, "Total", "100");
+    await revisar(usuario);
+    expect(revision().queryByText(/stock/)).not.toBeInTheDocument();
+    estadoSimulada().productos.find((p) => p.id === "pr-1")!.stock = "310.000"; // otra carga se llevó casi todo: quedan 10 l
+    await usuario.click(revision().getByRole("button", { name: "Guardar labor" }));
+    const listo = within(await screen.findByRole("region", { name: "Listo" }));
+    expect(listo.getByText("Ojo: el stock de Glifosato 66% queda en -90 l.")).toBeInTheDocument();
+    await usuario.click(listo.getByRole("button", { name: "Cargar otra labor" }));
+    expect(screen.queryByText(/el stock de Glifosato 66%/)).not.toBeInTheDocument();
+  });
+
   it("el encargado carga en varios lotes sin ver nada calculado (RB-18)", async () => {
     const { usuario } = abrir("encargado", "/labores/nueva");
     await elegirVarios(usuario, LOTE_1, LOTE_2);

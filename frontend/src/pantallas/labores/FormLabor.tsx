@@ -45,7 +45,8 @@ const DISTANCIAS = ["17.5", "38", "52", "70"];
 interface Props {
   /** El lote con el que arranca (si no está en la lista, no queda nada elegido). */
   loteInicial?: string;
-  alGuardar: (labores: Labor[]) => void;
+  /** `avisos`: los que manda el guardado, que pueden no ser los de la revisión (otra carga en el medio). */
+  alGuardar: (labores: Labor[], avisos: string[]) => void;
 }
 
 export function FormLabor({ loteInicial, alGuardar }: Props) {
@@ -204,11 +205,11 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
 
   async function guardar(datos: DatosLabor | DatosVariasLabores, firma: string) {
     try {
-      const hechas = "lotes" in datos
-        ? (await cargarVarias.mutateAsync({ datos, clave: claveDe(firma) })).labores
-        : [await cargar.mutateAsync({ datos, clave: claveDe(firma) })];
+      const hecho = "lotes" in datos
+        ? await cargarVarias.mutateAsync({ datos, clave: claveDe(firma) })
+        : { labores: [await cargar.mutateAsync({ datos, clave: claveDe(firma) })], avisos: [] };
       clave.current = null; // guardada: una carga igual después es otra labor
-      alGuardar(hechas);
+      alGuardar(hecho.labores, hecho.avisos);
     } catch (err) {
       mostrarError(err);
     }
@@ -575,9 +576,9 @@ const limpiasDe = (lote: Lote) => lote.ciclo?.ha_limpias ?? lote.ha_limpias;
 const plata = (moneda: Moneda, importe: string) => `${moneda === "ARS" ? "$" : "US$"} ${formatearSinCeros(importe)}`;
 
 function lineaInsumo(i: InsumoRevisado): string {
-  const unidad = ETIQUETA_UNIDAD[i.producto.unidad];
-  const dosis = i.dosis_ha ? `${formatearSinCeros(i.dosis_ha)} ${unidad}/ha, ` : "";
-  return `${i.producto.nombre}: ${dosis}${formatearSinCeros(i.cantidad_producto)} ${unidad} en total`;
+  // La dosis viene en la unidad en que se cargó (kg o semillas en una semilla) y el total en la del producto (RN-13).
+  const dosis = i.dosis_ha ? `${formatearSinCeros(i.dosis_ha)} ${ETIQUETA_UNIDAD[i.unidad_dosis]}/ha, ` : "";
+  return `${i.producto.nombre}: ${dosis}${formatearSinCeros(i.cantidad_producto)} ${ETIQUETA_UNIDAD[i.producto.unidad]} en total`;
 }
 
 function cicloDe(lote: Lote): string {
