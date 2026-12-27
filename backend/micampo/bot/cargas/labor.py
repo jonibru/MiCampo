@@ -33,7 +33,8 @@ Pedidos del 21/12/2026:
 - Varios lotes en un mensaje («sembré el lote 4 y 5 de Sánchez», «todo el campo de Kusmac»): el modelo copia los lotes
   como los dijo la persona y las reglas los separan. Lo que falte se pregunta una sola vez, para todos; cuando está
   completa, `separar` arma una carga por lote y se confirman juntas. Un total dicho para todos («270 bolsas entre los
-  dos») no se reparte sin preguntar (`reparto`).
+  dos») no se reparte sin preguntar (`reparto`). Lo que va en bolsas se reparte en bolsas enteras, como en el panel, y cada
+  carga guarda su cantidad: con la dosis, la base redondearía para arriba lote por lote y descontaría de más.
 - «Misma dosis que el lote 5»: el modelo solo dice de qué lote; el sistema copia los productos y las dosis de la última
   labor de ese tipo en ese lote, y la confirmación dice de dónde salieron. Si no la encuentra, pregunta.
 - Notas de la siembra: la distancia entre surcos y las semillas por metro, si se dicen.
@@ -54,6 +55,8 @@ Datos del borrador (números como texto, ids como texto):
      "insumos": [{"producto_dicho", "dosis_ha", "cantidad", "unidad", "producto_id", "catalogo_id", "nombre",
                   "unidad_producto", "cultivo_id", "precio_usd", "categoria", "kg_por_bolsa",
                   "opciones": [...] | None, "ofrecer_nuevo": bool,
+                  "partes": [str] (el total en bolsas repartido, uno por lote, hasta que se separan), "repartido": bool (su
+                  "cantidad" es la parte de un total: si cambian las ha se reparte de nuevo),
                   "nuevo": {"nombre", "categoria", "unidad", "cultivo_id", "kg_por_bolsa", "kg_tipico"} | None}],
      "cantidad_suelta": {"dosis_ha", "cantidad", "unidad"} | None (dicha en una corrección sin decir de qué producto, con
      varios insumos: se pregunta de cuál es),
@@ -89,6 +92,7 @@ from micampo.operaciones import ordenes as op_ordenes
 from micampo.operaciones.campos import listar_campos, obtener_lote
 from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.productos import crear_producto
+from micampo.operaciones.reparto import repartir_bolsas
 from micampo.operaciones.valores import listar_cultivos
 
 TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador",
@@ -327,6 +331,7 @@ def _poner_cantidad(insumo: dict, dicha: dict) -> None:
     if dicha["dosis_ha"] is not None or dicha["cantidad"] is not None:
         insumo["dosis_ha"], insumo["cantidad"] = dicha["dosis_ha"], dicha["cantidad"]
         insumo.pop("sin_aclarar", None)
+        insumo.pop("repartido", None)            # ya no es la parte de un total
         if dicha.get("sin_aclarar"):
             insumo["sin_aclarar"] = True
     if dicha["unidad"] is not None:
@@ -688,7 +693,7 @@ class Labor:
                     or (Revision(falta="cantidad_suelta") if datos.get("cantidad_suelta") else None)
                     or self._resolver_insumos(conn, datos) or self._repetidos(datos)
                     or self._resolver_cultivo(conn, datos) or self._resolver_nuevos(conn, datos)
-                    or self._repartir(datos))
+                    or self._repartir(conn, datos))
         if revision is not None:
             return revision
         try:
@@ -1017,7 +1022,23 @@ class Labor:
     def _por_ha(total: str, ha: Decimal) -> Decimal:
         return (Decimal(total) / ha).quantize(Decimal("0.0001"), ROUND_HALF_UP)
 
-    def _repartir(self, datos: dict) -> Revision | None:
+    @staticmethod
+    def _por_bolsa(conn, insumo: dict) -> Decimal | None:
+        """Cuánto de lo dicho entra en una bolsa. None si el producto no va en bolsas o le falta ese dato."""
+        nuevo = insumo.get("nuevo")
+        if nuevo:
+            fila = (nuevo["unidad"], nuevo.get("kg_por_bolsa"), None)
+        else:
+            tabla = "producto" if insumo.get("producto_id") else "catalogo_producto"
+            fila = conn.execute(f"select unidad, kg_por_bolsa, semillas_por_bolsa from {tabla} where id = %s",
+                                (_uuid(insumo.get("producto_id") or insumo.get("catalogo_id")),)).fetchone()
+        if fila is None or fila[0] != "bolsa":
+            return None
+        unidad, factor = _CONVERSION.get(insumo.get("unidad"), (insumo.get("unidad") or "bolsa", Decimal(1)))
+        cuanto = {"bolsa": 1, "kg": fila[1], "semilla": fila[2]}.get(unidad)
+        return Decimal(cuanto) / factor if cuanto else None
+
+    def _repartir(self, conn, datos: dict) -> Revision | None:
         """Un total dicho para varios lotes («270 bolsas entre los dos») se reparte parejo por ha solo con el sí."""
         nombres = [_nombre_insumo(i) for i in datos["insumos"]]
         repetido = next((n for n in nombres if nombres.count(n) > 1), None)
@@ -1032,6 +1053,14 @@ class Labor:
         if not datos.get("reparto") or ha <= 0:
             return Revision(falta="reparto")
         for i in totales:
+            por_bolsa = self._por_bolsa(conn, i)
+            if por_bolsa is not None:            # bolsas enteras: `separar` le da a cada lote las suyas
+                partes = repartir_bolsas(Decimal(i["cantidad"]), por_bolsa, [Decimal(o["ha"]) for o in datos["lotes"]])
+                if partes is None:
+                    return Revision(falta=f"insumo.{datos['insumos'].index(i)}.dosis",
+                                    error=f"No alcanza para los {len(datos['lotes'])} lotes: las bolsas van enteras.")
+                i["partes"] = [format(p, "f") for p in partes]
+                continue
             i.update(dosis_ha=format(self._por_ha(i["cantidad"], ha), "f"), cantidad=None)
         if costo.get("por") == "total":
             datos["costo"] = {**costo, "por": "ha", "importe": format(self._por_ha(costo["importe"], ha), "f")}
@@ -1064,9 +1093,38 @@ class Labor:
             dichas, enteros = None, True
         else:
             enteros = not dichas and (not datos.get("resiembra") or self._enteros(datos))
-        return [{**copy.deepcopy(datos), "lote_id": o["id"], "lote_nombre": o["nombre"], "lote_ha": o["ha"], "lotes": None,
+        return [{**copy.deepcopy(datos), "insumos": [self._parte(i, n) for i in datos["insumos"]], "lote_id": o["id"], "lote_nombre": o["nombre"], "lote_ha": o["ha"], "lotes": None,
                  "opciones_lote": None, "todo_el_campo": False, "ha": None, "ha_dichas": dichas, "todo_el_lote": enteros,
-                 "varios": varios} for o in lotes]
+                 "varios": varios} for n, o in enumerate(lotes)]
+
+    @staticmethod
+    def _parte(insumo: dict, n: int) -> dict:
+        """El insumo como va en el lote n: con su parte, si se repartió un total en bolsas."""
+        suyo = copy.deepcopy(insumo)
+        partes = suyo.pop("partes", None)
+        if partes and suyo.get("cantidad") is not None:
+            suyo.update(cantidad=partes[n], repartido=True)
+            suyo.pop("sin_aclarar", None)
+        return suyo
+
+    def repartir_de_nuevo(self, conn, cargas: list[dict]) -> bool:
+        """Los datos de las cargas de una misma labor en varios lotes, ya completas. Si las ha no son las del reparto (se
+        contestaron o se corrigieron después), reparte otra vez lo que suman sus partes. Devuelve si cambió algo."""
+        grupos: dict[tuple, list[tuple[dict, str]]] = {}
+        for datos in cargas:
+            for i in datos["insumos"]:
+                if i.get("repartido"):
+                    cual = i.get("producto_id") or i.get("catalogo_id") or _nombre_insumo(i)
+                    grupos.setdefault((cual, i.get("unidad")), []).append((i, datos["ha"]))
+        cambio = False
+        for grupo in grupos.values():
+            por_bolsa = self._por_bolsa(conn, grupo[0][0])
+            total = sum(Decimal(i["cantidad"]) for i, _ in grupo)
+            partes = repartir_bolsas(total, por_bolsa, [Decimal(ha) for _, ha in grupo]) if por_bolsa else None
+            for (i, _), parte in zip(grupo, partes or [], strict=partes is not None):
+                if Decimal(i["cantidad"]) != parte:
+                    i["cantidad"], cambio = format(parte, "f"), True
+        return cambio
 
     def _copiar_de_otra(self, conn, datos: dict) -> Revision | None:
         """«Misma dosis que el lote 5», «la misma carga que la anterior»: los productos y las dosis de la última labor de
@@ -1360,6 +1418,8 @@ class Labor:
         for n, i in enumerate(datos["insumos"]):
             unidad = i.get("unidad") or i.get("unidad_producto") or (i.get("nuevo") or {}).get("unidad")
             dosis, cantidad = i.get("dosis_ha"), i.get("cantidad")
+            if datos.get("lotes") and i.get("partes"):       # se prueba con el primero: con lo suyo
+                cantidad = i["partes"][0]
             if unidad in _CONVERSION:            # 800 cc son 0,8 l; 500 g son 0,5 kg
                 unidad, factor = _CONVERSION[unidad]
                 dosis = None if dosis is None else format(Decimal(dosis) * factor, "f")
@@ -1465,7 +1525,8 @@ class Labor:
         def comun(d: dict, r: Revision) -> tuple:
             return (d["tipo_nombre"], d.get("cultivo_nombre"), d["fecha"], self._dicho(d) + self._renglon_notas(d), r.avisos,
                     r.hecho.ciclo, r.hecho.ciclo_estado, [x for x in r.detalle if x.startswith("Antes cierro")],
-                    [(i.producto, i.dosis_ha, i.unidad) for i in r.hecho.insumos])
+                    [(i.producto, None if dicho.get("repartido") else i.dosis_ha, i.unidad)
+                     for i, dicho in zip(r.hecho.insumos, d["insumos"], strict=True)])
         _, datos, revision = cargas[0]
         if any(comun(d, r) != comun(datos, revision) for _, d, r in cargas):
             return None
@@ -1479,7 +1540,13 @@ class Labor:
             costo = f", US$ {fmt_numero(l.costos.costo_total_usd)}" if con_costo else ""
             lineas.append(f"{k}. {d['lote_nombre']}: {fmt_numero(l.ha)} ha{costo}.")
         lineas += nota_fecha(datos) + self._dicho(datos)
-        lineas += revision.detalle[:len(revision.hecho.insumos)]       # los productos, por ha: valen para todos los lotes
+        # Los productos, por ha: valen para todos los lotes. De un total repartido, la dosis de todos juntos.
+        for n, (i, dicho) in enumerate(zip(revision.hecho.insumos, datos["insumos"], strict=True)):
+            if dicho.get("repartido"):
+                juntas = sum(self._cantidad_dicha(d["insumos"][n]) for _, d, _ in cargas) / ha
+                lineas.append(self._renglon_insumo(i, dicho, datos, revision.hecho.costos is not None, juntas))
+            else:
+                lineas.append(revision.detalle[n])
         lineas += [x for x in revision.detalle if x.startswith(("Antes cierro", "Ciclo:"))]
         if con_costo:
             total = sum(l.costos.costo_total_usd for l in labores)
@@ -1487,26 +1554,35 @@ class Labor:
         return "\n".join(lineas + revision.avisos + self._renglon_notas(datos))
 
     @staticmethod
+    def _cantidad_dicha(insumo: dict) -> Decimal:
+        """El total de un insumo en la unidad en que se carga (los gramos, en kilos)."""
+        return Decimal(insumo["cantidad"]) * _CONVERSION.get(insumo.get("unidad"), (None, Decimal(1)))[1]
+
+    @staticmethod
+    def _renglon_insumo(i: op.InsumoCargado, dicho: dict, datos: dict, costos: bool, dosis_ha: Decimal) -> str:
+        linea = (f"- {prod_bot.con_equivalencia(dicho, i.producto)}: {fmt_numero(dosis_ha, 4)} "
+                 f"{_UNIDAD.get(i.unidad, i.unidad)}/ha.")
+        nuevo = dicho.get("nuevo")
+        if nuevo:
+            tipico = f", el peso típico de {datos['cultivo_nombre']}" if nuevo.get("kg_tipico") else ""
+            como = (f"semilla de {datos['cultivo_nombre']}, en bolsas de {fmt_numero(nuevo['kg_por_bolsa'])} "
+                    f"kg{tipico}" if nuevo["categoria"] == "semilla"
+                    else f"{nuevo['categoria']}, en {'litros' if nuevo['unidad'] == 'l' else 'kilos'}")
+            linea += f" Producto nuevo: {como}, sin precio (queda pendiente para el dueño)."
+        elif dicho.get("catalogo_id") and not dicho.get("producto_id"):
+            precio = (f" a US$ {fmt_numero(dicho['precio_usd'])} por {_POR.get(i.unidad_producto)}"
+                      if costos and dicho.get("precio_usd") is not None else "")
+            linea += f" Lo agrego del catálogo{precio}."
+        return linea
+
+    @staticmethod
     def _detalle(labor: op.Labor, cerrado: str | None, datos: dict, costos: bool) -> list[str]:
         """Cómo queda, según la base: insumos con su dosis por ha (el total se guarda, pero no se
         muestra: pedido del 21/12/2026) y cómo queda guardado un producto que se
         agrega (RB-19, RB-28), ciclo y, para quien ve costos, el costo."""
-        lineas = []
-        for i, dicho in zip(labor.insumos, datos["insumos"], strict=True):   # en el mismo orden en que se cargan
-            linea = (f"- {prod_bot.con_equivalencia(dicho, i.producto)}: {fmt_numero(i.dosis_ha, 4)} "
-                     f"{_UNIDAD.get(i.unidad, i.unidad)}/ha.")
-            nuevo = dicho.get("nuevo")
-            if nuevo:
-                tipico = f", el peso típico de {datos['cultivo_nombre']}" if nuevo.get("kg_tipico") else ""
-                como = (f"semilla de {datos['cultivo_nombre']}, en bolsas de {fmt_numero(nuevo['kg_por_bolsa'])} "
-                        f"kg{tipico}" if nuevo["categoria"] == "semilla"
-                        else f"{nuevo['categoria']}, en {'litros' if nuevo['unidad'] == 'l' else 'kilos'}")
-                linea += f" Producto nuevo: {como}, sin precio (queda pendiente para el dueño)."
-            elif dicho.get("catalogo_id") and not dicho.get("producto_id"):
-                precio = (f" a US$ {fmt_numero(dicho['precio_usd'])} por {_POR.get(i.unidad_producto)}"
-                          if costos and dicho.get("precio_usd") is not None else "")
-                linea += f" Lo agrego del catálogo{precio}."
-            lineas.append(linea)
+        # En el mismo orden en que se cargan.
+        lineas = [Labor._renglon_insumo(i, dicho, datos, costos, i.dosis_ha)
+                  for i, dicho in zip(labor.insumos, datos["insumos"], strict=True)]
         if cerrado:
             lineas.append(f"Antes cierro el ciclo de {cerrado}, el "
                           f"{formatear_fecha(date.fromisoformat(datos['fecha']))}.")

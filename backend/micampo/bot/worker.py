@@ -1180,6 +1180,8 @@ class Worker:
             if self._separar(b, i):              # una labor en varios lotes: una carga por lote, y se revisan todas
                 return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
             revisiones[i] = revision
+        if self._repartir_de_nuevo(conn, b, pendientes):
+            return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
         if _es_orden(b["cargas"][pendientes[0]]):
             self._armar_ordenes(conn, c, mensaje_id, b, pendientes, salida)
             return "ejecutado"
@@ -1216,6 +1218,17 @@ class Worker:
         b["cargas"][i:i + 1] = [{**(carga if n == 0 else nueva), "datos": datos}
                                 for n, datos in enumerate(separadas)]
         return True
+
+    @staticmethod
+    def _repartir_de_nuevo(conn, b: dict, pendientes: list[int]) -> bool:
+        """Un total en bolsas dicho para varios lotes, según las ha con que quedó cada uno. Devuelve si cambió algo: hay
+        que revisarlas otra vez."""
+        labores: dict[str, list[dict]] = {}
+        for i in pendientes:
+            datos = b["cargas"][i]["datos"]
+            if b["cargas"][i]["tipo"] == "labor" and datos.get("varios"):
+                labores.setdefault(datos["varios"], []).append(datos)
+        return any([TIPOS["labor"].repartir_de_nuevo(conn, cargas) for cargas in labores.values()])
 
     def _hacer_pregunta(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, texto: str,
                         opciones: list[Opcion] | None, prefijo: str | None) -> None:
