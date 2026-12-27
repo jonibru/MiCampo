@@ -37,6 +37,8 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
   // Quién tiene la sesión: undefined mientras se averigua, null sin sesión.
   const [usuario, setUsuario] = useState<string | null | undefined>(undefined);
   const anterior = useRef<string | null | undefined>(undefined);
+  // Cuántas veces cambió quién está en esta pestaña: separa salir y volver a entrar con la misma cuenta.
+  const cambios = useRef(0);
   const haySesion = usuario === undefined ? null : usuario !== null;
 
   useEffect(() => {
@@ -47,6 +49,7 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       if (anterior.current !== undefined && anterior.current !== u) consultas.clear();
       // Lo guardado en el celular: el de esta persona vuelve a la caché antes de mostrar nada; sin sesión, se borra.
       if (anterior.current !== u) {
+        cambios.current++;
         if (u) restaurar(consultas, u);
         else borrarGuardado();
       }
@@ -102,16 +105,28 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       consultas.clear();
       await auth.salir();
     };
+    // El cliente es de quien tiene la sesión ahora, y cada pedido, del ingreso que hay al hacerlo.
     const api = crearCliente({
       baseUrl,
       obtenerToken: () => auth.token(),
       renovar: () => auth.renovar(),
+      originar: () => {
+        const cambiosAlOriginar = cambios.current;
+        // Sin nada guardado (o si el navegador no deja guardar) el ingreso lo dice la primera credencial.
+        let ingreso = auth.sesionAhora()?.ingreso;
+        return (credencial) => {
+          if (cambios.current !== cambiosAlOriginar) return false;
+          ingreso ??= credencial?.ingreso;
+          // Se mira también lo guardado: el aviso de lo que hizo otra pestaña puede no haber llegado.
+          return [credencial, auth.sesionAhora()].every((s) => !s || (s.usuario === usuario && s.ingreso === ingreso));
+        };
+      },
       alPerderSesion: () => void salir(),
       // Se vuelve a pedir /api/yo: responde sin_acceso y la pantalla entera pasa al aviso de acceso cortado.
       alPerderAcceso: () => void consultas.invalidateQueries({ queryKey: ["yo"] }),
     });
     return { auth, api, haySesion, salir };
-  }, [auth, consultas, baseUrl, haySesion]);
+  }, [auth, consultas, baseUrl, haySesion, usuario]);
 
   return (
     <QueryClientProvider client={consultas}>
