@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.8"
+VERSION_PROMPT = "2026-12-26.9"
 
 CONTEXTO = """
 
@@ -55,7 +55,8 @@ Devolvé:
 
 Tipos de carga:
 - lluvia: cuánto llovió (mm).
-- compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, repuestos).
+- compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, silobolsas, repuestos) o de otra cosa
+  para el campo ("compré 200 kilos de arena", "compré un paragolpes para la Hilux").
 - labor: trabajo en un lote (siembra, resiembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra). Aplicación,
   fumigación y pulverización son la misma labor ("aplicamos", "fumigamos", "pulverizamos"). La misma labor en varios lotes o en todo un campo ("sembré soja en el lote 4 y el 5", "sembramos todo el
   campo de Aranda") es una sola carga, con todos los lotes en el fragmento. Si dice algo distinto de cada lote (las
@@ -84,7 +85,8 @@ Tipos de carga:
   ("cosechamos el girasol del lote 5") y una silobolsa ("armamos una silobolsa en la casa con 120 toneladas. El grano es girasol
   del lote 5"). Si la bolsa quedó "ahí", "ahí mismo" o "en el lote", cambialo por el lote que se cosechó: "cosechamos soja
   en el lote 5 y dejamos dos silobolsas ahí mismo" da "dejamos dos silobolsas en el lote 5. El grano es soja del lote 5". Sacar o vender grano de una silobolsa no es armarla: es envio o venta. Las bolsas de semilla o de
-  fertilizante que se compran son compra.
+  fertilizante que se compran son compra, y las silobolsas vacías que se compran o que trajeron también ("compré 20
+  silobolsas"): silobolsa es solo cuando se guarda grano adentro.
 - orden: pide armar una orden de trabajo para el plaguero (lo que tiene que aplicar en un lote y qué va en cada tachada). Es algo
   que todavía no se hizo: "armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1", "haceme una orden de
   pulverización para el lote 5", "pasale al plaguero que aplique 2 litros de glifosato en el molino". Si cuenta que ya se
@@ -188,7 +190,8 @@ Consultas disponibles:
   pide todos.
 - silobolsas: qué silobolsas tiene, dónde están o cuánto grano hay guardado en ellas ("¿qué silobolsas tengo?", "¿cuánta soja
   tengo guardada?", "¿dónde está la silobolsa de sorgo?"). En cultivo, el grano si lo nombra. El grano guardado es silobolsas;
-  la semilla y los demás productos son stock.
+  la semilla y los demás productos son stock, y las silobolsas vacías, sin usar o que se compraron también ("¿cuántas
+  silobolsas vacías me quedan?" es stock con producto "silobolsas").
 - quien_cargo: quién cargó algo ("¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia
   de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil o silobolsa; null si no se sabe. En
   tipo_labor, la labor como en historial; lote y campo como en historial; en producto, el producto si lo nombra;
@@ -493,11 +496,11 @@ todo lo demás como si no se hubiera dicho. "Está en la casa" cambia el lugar; 
 _ITEM_COMPRA = _objeto({
     "producto": {"type": "string"},
     "cantidad": {"type": "number"},
-    "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa"]},
+    "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa", "unidad"]},
     "precio": {"type": "number"},
     "precio_por": {"type": "string", "enum": ["unidad", "total"]},
     "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
-                                             "fertilizante", "semilla", "otro"]},
+                                             "fertilizante", "semilla", "silobolsa", "repuesto", "otro"]},
     "cultivo": {"type": "string"},
     "kg_por_bolsa": {"type": "number"},
 }, opcionales=("cantidad", "unidad", "precio", "precio_por", "categoria", "cultivo", "kg_por_bolsa"))
@@ -505,15 +508,17 @@ _ITEM_COMPRA = _objeto({
 EXTRACTORES["compra"] = (
     """\
 Extraé los datos de una compra de productos o insumos (herbicidas, insecticidas, fungicidas, coadyuvantes,
-fertilizantes, semillas) de un mensaje de WhatsApp en español rioplatense ("compré 200 litros de glifosato a 4,5
-dólares el litro"). El gasoil no es una compra de productos.
+fertilizantes, semillas, silobolsas, repuestos u otra cosa para el campo) de un mensaje de WhatsApp en español
+rioplatense ("compré 200 litros de glifosato a 4,5 dólares el litro"). El gasoil no es una compra de productos.
 
 - items: cada producto comprado, con producto (el nombre como lo dice, con la concentración si la dice:
-  "glifosato 66"), la cantidad y su unidad (l, cc, kg, g, t para toneladas, o bolsa), y el precio si se dice:
-  precio y precio_por ("unidad" si es por litro, kilo o bolsa; "total" si es lo que costó todo ese producto).
+  "glifosato 66"), la cantidad y su unidad (l, cc, kg, g, t para toneladas, bolsa, o unidad para lo que se cuenta de a
+  uno: "20 silobolsas", "2 filtros"), y el precio si se dice:
+  precio y precio_por ("unidad" si es por litro, kilo, bolsa o cada uno; "total" si es lo que costó todo ese producto).
   Además, la categoría del producto si se dice o si el nombre la deja clara ("glifosato" es herbicida, "urea" es
-  fertilizante), o se omite; en semillas, el cultivo ("soja", "maíz") y los kg por bolsa si se dicen. Lista vacía
-  si no se nombra ningún producto.
+  fertilizante), o se omite; en semillas, el cultivo ("soja", "maíz") y los kg por bolsa si se dicen. "silobolsa" son
+  las bolsas para guardar grano; "repuesto", los filtros, las correas, las cubiertas o lo que la persona llame
+  repuesto; "otro", lo demás (arena, un paragolpes, postes). Lista vacía si no se nombra ningún producto.
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice. Una sola para toda la compra.
 - iva: "incluido" si dice que los precios son con IVA, "aparte" si dice que son más IVA o sin IVA. null si no nombra el IVA.
   Los precios van como los dice, sin hacer la cuenta.

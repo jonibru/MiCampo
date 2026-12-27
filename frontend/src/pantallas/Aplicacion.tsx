@@ -7,7 +7,7 @@ import { useLaboresDelAnio } from "../api/labores";
 import { useGuardarOrden, useOrdenes } from "../api/ordenes";
 import { useProductos } from "../api/productos";
 import { useCalculadora } from "../api/proyecciones";
-import type { CategoriaListada, DatosOrden, EquipoOrden, Labor, Orden, ProductoConStock, ResultadoProducto, UnidadInsumo } from "../api/tipos";
+import type { CategoriaProducto, DatosOrden, EquipoOrden, Labor, Orden, ProductoConStock, ResultadoProducto, UnidadInsumo } from "../api/tipos";
 import { useValores } from "../api/valores";
 import { puedeVerTodo, useYo } from "../sesion";
 import { useMarcarCarga, useSalirAlGuardar } from "../ui/cargaEnCurso";
@@ -36,7 +36,7 @@ import { BuscarInsumo, enLitrosOKilos } from "./ordenes/BuscarInsumo";
 interface Renglon { id: number; producto: ProductoConStock; dosis: string; por: UnidadInsumo }
 type Errores = Record<string, string>;
 
-const CATEGORIAS: [CategoriaListada, string][] = [
+const CATEGORIAS: [CategoriaProducto, string][] = [
   ["herbicida", "Herbicidas"], ["insecticida", "Insecticidas"], ["fungicida", "Fungicidas"], ["coadyuvante", "Coadyuvantes"],
   ["fertilizante", "Fertilizantes"], ["semilla", "Semillas"], ["otro", "Otros"],
 ];
@@ -61,7 +61,7 @@ export function Aplicacion({ orden = false }: { orden?: boolean }) {
       <Encabezado titulo={orden ? "Orden para el plaguero" : "Calcular aplicación"} detalle="Cuánto lleva de cada producto" volver={volver} />
       {fallo ? <AvisoReintentar consulta={fallo} /> : pendiente ? <Cargando /> : (
         <Cuenta orden={orden} delEnlace={lotes.find((l) => l.id === pedido)?.id ?? ""} lotes={lotes}
-          productos={(productos.data?.productos ?? []).filter((p) => p.categoria !== "repuesto" && p.producto_id && (!orden || enLitrosOKilos(p)))}
+          productos={(productos.data?.productos ?? []).filter((p) => p.unidad !== "unidad" && p.producto_id && (!orden || enLitrosOKilos(p)))}
           recientes={masRecientes(labores.data?.labores ?? [])} pendientes={(ordenes.data?.ordenes ?? []).filter((o) => o.estado === "pendiente")} />
       )}
     </>

@@ -3,7 +3,7 @@ import { useConfiguracion } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
 import { useLabores } from "../../api/labores";
 import { useBuscarProductos, useCrearProducto, useProductos, useProductosParaElegir } from "../../api/productos";
-import type { CategoriaProducto, ItemDatosCompra, ResultadoProducto, UnidadProducto } from "../../api/tipos";
+import type { CategoriaProducto, ItemDatosCompra, ResultadoProducto, TipoRepuesto, UnidadProducto } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, useUnaVez } from "../../ui/comunes";
 import { Icono } from "../../ui/iconos";
@@ -13,6 +13,15 @@ import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numer
 // Búsqueda de productos del catálogo y alta de uno nuevo (RF-03, HU-13, RN-30, RN-36).
 
 export const ETIQUETA_UNIDAD: Record<string, string> = { l: "l", kg: "kg", bolsa: "bolsas", unidad: "unidades", semilla: "semillas" };
+
+/** La unidad que acompaña a una cantidad: "1 unidad", "20 unidades". */
+export const unidadDe = (cantidad: string, unidad: string) => (unidad === "unidad" && Number(cantidad) === 1 ? "unidad" : ETIQUETA_UNIDAD[unidad] ?? unidad);
+
+/** El nombre con lo que distingue a un repuesto de otro de nombre parecido (RF-19). */
+export function nombreConModelo(p: { nombre: string; modelo?: string | null; rodado?: string | null }): string {
+  const detalle = [p.modelo, p.rodado].filter(Boolean).join(", ");
+  return detalle ? `${p.nombre} (${detalle})` : p.nombre;
+}
 
 /** Enter dentro del buscador o del alta de un producto no envía el formulario de la labor que los contiene. */
 function sinEnviar(e: KeyboardEvent<HTMLElement>) {
@@ -44,9 +53,10 @@ function useProductosUsados(): ResultadoProducto[] {
     for (const l of labores.data?.labores ?? []) {
       for (const i of l.insumos) {
         const p = porId.get(i.producto.id);
-        if (!p || vistos.has(i.producto.id) || p.categoria === "repuesto") continue;
+        // Lo que se cuenta por unidad no es insumo de una labor (RN-36).
+        if (!p || vistos.has(i.producto.id) || p.unidad === "unidad") continue;
         vistos.add(i.producto.id);
-        usados.push({ ...p, categoria: p.categoria });
+        usados.push(p);
       }
     }
     return usados;
@@ -71,7 +81,9 @@ interface PropsBuscador {
 export function BuscadorProducto({ admite, alElegir, alArmarNuevo, alCrearNuevo, porQueNo }: PropsBuscador) {
   const [texto, setTexto] = useState("");
   const buscado = useRetrasado(texto);
-  const consulta = useBuscarProductos(buscado);
+  // En una compra se busca todo, también silobolsas, repuestos y lo demás que se cuenta por unidad.
+  const compra = !!alArmarNuevo;
+  const consulta = useBuscarProductos(buscado, compra);
   const [nuevo, setNuevo] = useState(false);
   const verNuevo = (abierta: boolean) => { setNuevo(abierta); alCrearNuevo?.(abierta); };
   const encontrados = consulta.data?.resultados ?? [];
@@ -80,7 +92,7 @@ export function BuscadorProducto({ admite, alElegir, alArmarNuevo, alCrearNuevo,
   const [abierto, setAbierto] = useState(false);
   const usados = useProductosUsados().filter(admite);
   // Los usados en labores ayudan a cargar una labor; en una compra se busca por nombre.
-  const muestraUsados = !alArmarNuevo && abierto && texto.trim().length < 2 && usados.length > 0;
+  const muestraUsados = !compra && abierto && texto.trim().length < 2 && usados.length > 0;
   const esperando = texto.trim() !== buscado.trim() || consulta.isFetching;
   // Sin señal no se sabe si está: no se dice que no existe ni se ofrece darlo de alta.
   const fallo = !esperando && consulta.isError && !consulta.data;
@@ -124,7 +136,7 @@ export function BuscadorProducto({ admite, alElegir, alArmarNuevo, alCrearNuevo,
                 <li key={p.producto_id ?? p.catalogo_id} className="lista__item">
                   <button type="button" className="boton boton--chico boton--texto" style={{ width: "100%", justifyContent: "space-between" }} onClick={() => alElegir(p)}>
                     <span>
-                      {p.nombre}
+                      {nombreConModelo(p)}
                       <span className="lista__secundario" style={{ display: "block" }}>
                         {p.origen === "catalogo" ? "Del catálogo" : "En tu establecimiento"} · {ETIQUETA_UNIDAD[p.unidad]}
                         {/* El precio de referencia lo ve también el encargado (HU-08; decisión del 14/12/2026). */}
@@ -153,25 +165,25 @@ export function BuscadorProducto({ admite, alElegir, alArmarNuevo, alCrearNuevo,
           )}
         </>
       )}
-      {texto.trim().length < 2 && <ElegirDeLaLista admite={admite} alElegir={alElegir} />}
+      {texto.trim().length < 2 && <ElegirDeLaLista admite={admite} alElegir={alElegir} compra={compra} />}
     </div>
   );
 }
 
 const TITULO_CATEGORIA: Partial<Record<CategoriaProducto, string>> = {
   semilla: "Semillas", herbicida: "Herbicidas", insecticida: "Insecticidas", fungicida: "Fungicidas",
-  coadyuvante: "Coadyuvantes", fertilizante: "Fertilizantes", otro: "Otros",
+  coadyuvante: "Coadyuvantes", fertilizante: "Fertilizantes", silobolsa: "Silobolsas", repuesto: "Repuestos", otro: "Otros",
 };
 
 /**
  * Para elegir sin escribir (pedido del 20/12/2026): una lista cerrada que se abre al tocarla, con una categoría por
  * renglón que también se abre al tocarla. Así nunca queda una lista larga a la vista. Las categorías vacías no van.
  */
-function ElegirDeLaLista({ admite, alElegir }: Pick<PropsBuscador, "admite" | "alElegir">) {
+function ElegirDeLaLista({ admite, alElegir, compra }: Pick<PropsBuscador, "admite" | "alElegir"> & { compra: boolean }) {
   const id = useId();
   const [abierta, setAbierta] = useState(false);
   const [categoria, setCategoria] = useState<CategoriaProducto | null>(null);
-  const consulta = useProductosParaElegir(abierta);
+  const consulta = useProductosParaElegir(abierta, compra);
   const productos = (consulta.data?.productos ?? []).filter(admite);
   const grupos = (Object.keys(TITULO_CATEGORIA) as CategoriaProducto[])
     .map((c) => ({ c, titulo: TITULO_CATEGORIA[c]!, productos: productos.filter((p) => p.categoria === c) }))
@@ -196,7 +208,7 @@ function ElegirDeLaLista({ admite, alElegir }: Pick<PropsBuscador, "admite" | "a
                     <li key={p.producto_id ?? p.catalogo_id} className="lista__item">
                       <button type="button" className="boton boton--chico boton--texto" style={{ width: "100%", justifyContent: "space-between" }} onClick={() => alElegir(p)}>
                         <span>
-                          {p.nombre}
+                          {nombreConModelo(p)}
                           <span className="lista__secundario" style={{ display: "block" }}>
                             {ETIQUETA_UNIDAD[p.unidad]}{p.precio_usd != null && ` · US$ ${formatearSinCeros(p.precio_usd)}`}{p.precio_pendiente && " · precio pendiente"}
                           </span>
@@ -214,13 +226,31 @@ function ElegirDeLaLista({ admite, alElegir }: Pick<PropsBuscador, "admite" | "a
   );
 }
 
-const CATEGORIAS: { valor: CategoriaProducto; texto: string }[] = [
+type Opcion<T> = { valor: T; texto: string };
+
+const CATEGORIAS: Opcion<CategoriaProducto>[] = [
   { valor: "herbicida", texto: "Herbicida" }, { valor: "insecticida", texto: "Insecticida" }, { valor: "fungicida", texto: "Fungicida" },
-  { valor: "coadyuvante", texto: "Coadyuvante" }, { valor: "fertilizante", texto: "Fertilizante" }, { valor: "semilla", texto: "Semilla" }, { valor: "otro", texto: "Otro" },
+  { valor: "coadyuvante", texto: "Coadyuvante" }, { valor: "fertilizante", texto: "Fertilizante" }, { valor: "semilla", texto: "Semilla" },
 ];
-const UNIDADES: { valor: UnidadProducto; texto: string }[] = [
+const OTRO: Opcion<CategoriaProducto> = { valor: "otro", texto: "Otro" };
+/** En una compra se agrega además lo que se cuenta por unidad, que no es insumo de una labor (RN-36). */
+const CATEGORIAS_COMPRA: Opcion<CategoriaProducto>[] = [
+  ...CATEGORIAS, { valor: "silobolsa", texto: "Silobolsas" }, { valor: "repuesto", texto: "Repuestos" }, { valor: "otro", texto: "Otros" },
+];
+const UNIDADES: Opcion<UnidadProducto>[] = [
   { valor: "l", texto: "Litros" }, { valor: "kg", texto: "Kilos" }, { valor: "bolsa", texto: "Bolsas" }, { valor: "unidad", texto: "Unidades" },
 ];
+const TIPOS_REPUESTO: Opcion<TipoRepuesto>[] = [
+  { valor: "cubierta", texto: "Cubierta" }, { valor: "filtro", texto: "Filtro" }, { valor: "correa", texto: "Correa" }, { valor: "otro", texto: "Otro" },
+];
+
+/** Las unidades en que puede ir un producto de esa categoría; "otro" admite la que corresponda. */
+function unidadesDe(categoria: CategoriaProducto | "", compra: boolean): UnidadProducto[] {
+  if (categoria === "semilla") return ["bolsa"];
+  if (categoria === "silobolsa" || categoria === "repuesto") return ["unidad"];
+  if (categoria === "") return compra ? ["l", "kg", "bolsa", "unidad"] : ["l", "kg", "bolsa"];
+  return categoria === "otro" && compra ? ["l", "kg", "unidad"] : ["l", "kg"];
+}
 
 /** Alta de un producto que no está en el catálogo: a la vista solo nombre, categoría y unidad (RF-03). */
 function ProductoNuevo({ nombreInicial, alCrear, alArmar, alCancelar }: {
@@ -240,12 +270,21 @@ function ProductoNuevo({ nombreInicial, alCrear, alArmar, alCancelar }: {
   const [cultivo, setCultivo] = useState("");
   const [kg, setKg] = useState("");
   const [precio, setPrecio] = useState("");
+  const [tipo, setTipo] = useState<TipoRepuesto | "">("");
+  const [modelo, setModelo] = useState("");
+  const [rodado, setRodado] = useState("");
   const [errores, setErrores] = useState<Record<string, string>>({});
   const esSemilla = categoria === "semilla";
+  const esRepuesto = categoria === "repuesto";
+  const esCubierta = esRepuesto && tipo === "cubierta";
+  const compra = !!alArmar;
+  const unidades = unidadesDe(categoria, compra);
 
   function elegirCategoria(c: CategoriaProducto | "") {
     setCategoria(c);
-    if (c === "semilla") setUnidad("bolsa"); // la semilla siempre va en bolsas (RN-13)
+    const posibles = unidadesDe(c, compra);
+    // Si la categoría tiene una sola unidad (semilla en bolsas, RN-13), queda puesta.
+    setUnidad(posibles.length === 1 ? posibles[0] : unidad && posibles.includes(unidad) ? unidad : "");
   }
 
   function enviar(e: FormEvent) {
@@ -256,6 +295,9 @@ function ProductoNuevo({ nombreInicial, alCrear, alArmar, alCancelar }: {
       if (!categoria) nuevos.categoria = "Elegí la categoría.";
       if (!unidad) nuevos.unidad = "Elegí la unidad.";
       if (esSemilla && !cultivo) nuevos.cultivo_id = "Elegí el cultivo de la semilla.";
+      if (esRepuesto && !tipo) nuevos.tipo_repuesto = "Elegí el tipo de repuesto.";
+      if (esRepuesto && !modelo.trim()) nuevos.modelo = "Escribí el modelo o para qué máquina es.";
+      if (esCubierta && !rodado.trim()) nuevos.rodado = "Escribí el rodado.";
       let kgN: string | null = null;
       if (esSemilla) {
         kgN = esAmbiguo(kg) ? null : normalizarNumero(kg);
@@ -268,14 +310,15 @@ function ProductoNuevo({ nombreInicial, alCrear, alArmar, alCancelar }: {
       }
       setErrores(nuevos);
       if (Object.keys(nuevos).length) return;
+      const repuesto = esRepuesto ? { tipo_repuesto: tipo as TipoRepuesto, modelo: modelo.trim(), rodado: esCubierta ? rodado.trim() : null } : {};
       if (alArmar) {
-        alArmar({ nombre: nombre.trim(), categoria: categoria as CategoriaProducto, unidad: unidad as UnidadProducto, ...(esSemilla ? { cultivo_id: cultivo, kg_por_bolsa: kgN } : {}) });
+        alArmar({ nombre: nombre.trim(), categoria: categoria as CategoriaProducto, unidad: unidad as UnidadProducto, ...(esSemilla ? { cultivo_id: cultivo, kg_por_bolsa: kgN } : {}), ...repuesto });
         return;
       }
       try {
         const p = await crear.mutateAsync({
           nombre: nombre.trim(), categoria: categoria as CategoriaProducto, unidad: unidad as UnidadProducto,
-          precio_usd: precioN, cultivo_id: esSemilla ? cultivo : null, kg_por_bolsa: esSemilla ? kgN : null,
+          precio_usd: precioN, cultivo_id: esSemilla ? cultivo : null, kg_por_bolsa: esSemilla ? kgN : null, ...repuesto,
         });
         alCrear(p);
       } catch (err) {
@@ -299,18 +342,42 @@ function ProductoNuevo({ nombreInicial, alCrear, alArmar, alCancelar }: {
         <label htmlFor="prod-categoria">Categoría</label>
         <select id="prod-categoria" value={categoria} onChange={(e) => elegirCategoria(e.target.value as CategoriaProducto | "")}>
           <option value="">Elegí…</option>
-          {CATEGORIAS.map((c) => <option key={c.valor} value={c.valor}>{c.texto}</option>)}
+          {(compra ? CATEGORIAS_COMPRA : [...CATEGORIAS, OTRO]).map((c) => <option key={c.valor} value={c.valor}>{c.texto}</option>)}
         </select>
         {error("categoria")}
       </div>
       <div className="campo">
         <label htmlFor="prod-unidad">Unidad</label>
-        <select id="prod-unidad" value={unidad} disabled={esSemilla} onChange={(e) => setUnidad(e.target.value as UnidadProducto | "")}>
+        <select id="prod-unidad" value={unidad} disabled={unidades.length === 1} onChange={(e) => setUnidad(e.target.value as UnidadProducto | "")}>
           <option value="">Elegí…</option>
-          {UNIDADES.map((u) => <option key={u.valor} value={u.valor}>{u.texto}</option>)}
+          {UNIDADES.filter((u) => unidades.includes(u.valor)).map((u) => <option key={u.valor} value={u.valor}>{u.texto}</option>)}
         </select>
         {error("unidad")}
       </div>
+      {esRepuesto && (
+        <>
+          <div className="campo">
+            <label htmlFor="prod-tipo">Tipo de repuesto</label>
+            <select id="prod-tipo" value={tipo} onChange={(e) => setTipo(e.target.value as TipoRepuesto | "")}>
+              <option value="">Elegí…</option>
+              {TIPOS_REPUESTO.map((t) => <option key={t.valor} value={t.valor}>{t.texto}</option>)}
+            </select>
+            {error("tipo_repuesto")}
+          </div>
+          <div className="campo">
+            <label htmlFor="prod-modelo">Modelo o máquina</label>
+            <input id="prod-modelo" value={modelo} onChange={(e) => setModelo(e.target.value)} autoComplete="off" placeholder="Por ejemplo: John Deere 5075" />
+            {error("modelo")}
+          </div>
+          {esCubierta && (
+            <div className="campo">
+              <label htmlFor="prod-rodado">Rodado</label>
+              <input id="prod-rodado" value={rodado} onChange={(e) => setRodado(e.target.value)} autoComplete="off" placeholder="Por ejemplo: 18.4-34" />
+              {error("rodado")}
+            </div>
+          )}
+        </>
+      )}
       {esSemilla && (
         <>
           <div className="campo">

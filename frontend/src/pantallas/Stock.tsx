@@ -5,7 +5,7 @@ import { useCombustible } from "../api/combustible";
 import { falloSinDatos } from "../api/consultas";
 import { useLaboresDelAnio } from "../api/labores";
 import { useCambiarPrecio, useProductos } from "../api/productos";
-import type { CategoriaListada, Labor, ProductoConStock } from "../api/tipos";
+import type { CategoriaProducto, Labor, ProductoConStock } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { FiltroActivo, useFiltro } from "../ui/filtro";
@@ -16,24 +16,24 @@ import { masRecientes, ultimaDosis } from "../util/dosis";
 import { hoy } from "../util/fechas";
 import { esAmbiguo, formatearImporte, formatearSinCeros, multiplicarTextos, normalizarNumero, sumarTextos } from "../util/numeros";
 import { litros, sinSigno } from "./gasoil/comunes";
-import { ETIQUETA_UNIDAD } from "./labores/Insumos";
+import { ETIQUETA_UNIDAD, nombreConModelo, unidadDe } from "./labores/Insumos";
 
 // Stock de insumos (RF-03, RF-48, RN-30, RN-32; pedido del 26/12/2026): todo lo que hay en una sola pantalla, por tipo.
 // Cada tipo se abre al tocarlo y dice cuánto vale; cada producto, cuánto queda, para cuántas ha da con la última dosis y su
 // precio de referencia, que se cambia tocándolo. Lo que está en negativo vale cero y queda marcado. El precio lo ven todos
 // (HU-08; decisión del 14/12/2026) y lo cambian el dueño y el encargado con costos, los únicos que ven los totales (RB-18).
 
-const GRUPO: Record<CategoriaListada, string> = {
+const GRUPO: Record<CategoriaProducto, string> = {
   semilla: "Semillas", herbicida: "Herbicidas", insecticida: "Insecticidas", fungicida: "Fungicidas", coadyuvante: "Coadyuvantes",
-  fertilizante: "Fertilizantes", repuesto: "Repuestos", otro: "Otros",
+  fertilizante: "Fertilizantes", silobolsa: "Silobolsas", repuesto: "Repuestos", otro: "Otros",
 };
 
 const POR_UNIDAD: Record<string, string> = { l: "litro", kg: "kilo", bolsa: "bolsa", unidad: "unidad" };
 
-interface Grupo { categoria: CategoriaListada; titulo: string; productos: ProductoConStock[] }
+interface Grupo { categoria: CategoriaProducto; titulo: string; productos: ProductoConStock[] }
 
 function agrupar(productos: ProductoConStock[]): Grupo[] {
-  return (Object.entries(GRUPO) as [CategoriaListada, string][])
+  return (Object.entries(GRUPO) as [CategoriaProducto, string][])
     .map(([categoria, titulo]) => ({ categoria, titulo, productos: productos.filter((p) => p.categoria === categoria) }))
     .filter((g) => g.productos.length > 0);
 }
@@ -64,12 +64,12 @@ export function Stock() {
   const [editando, setEditando] = useState<ProductoConStock | null>(null);
   const [listo, setListo] = useState<string | null>(null);
   const [buscado, setBuscado] = useState("");
-  const [abiertos, setAbiertos] = useState<CategoriaListada[]>([]);
+  const [abiertos, setAbiertos] = useState<CategoriaProducto[]>([]);
   const volver = useVolver({ a: "/mas", texto: "Más" });
   const [filtro, quitarFiltro] = useFiltro(Object.keys(FILTROS) as (keyof typeof FILTROS)[]);
   const todos = consulta.data?.productos ?? [];
   const texto = sinTildes(buscado);
-  const elegidos = todos.filter((p) => (!filtro || FILTROS[filtro].regla(p)) && sinTildes(p.nombre).includes(texto));
+  const elegidos = todos.filter((p) => (!filtro || FILTROS[filtro].regla(p)) && sinTildes(nombreConModelo(p)).includes(texto));
   const grupos = agrupar(elegidos);
   // Si se buscó algo o se vino por una alerta, lo encontrado está a la vista: no hay que abrir nada.
   const todoAbierto = !!filtro || !!texto || grupos.length === 1;
@@ -170,12 +170,12 @@ function Producto({ producto: p, dosis, alCambiar }: { producto: ProductoConStoc
   const renglon = (
     <>
       <span className="stock__textos">
-        <strong>{p.nombre}</strong>
+        <strong>{nombreConModelo(p)}</strong>
         {p.precio_usd && <span className="stock__detalle">US$ {formatearSinCeros(p.precio_usd)} por {POR_UNIDAD[p.unidad] ?? p.unidad}</span>}
         {sinPrecio(p) && <span className="etiqueta etiqueta--atencion">Sin precio</span>}
       </span>
       <span className="stock__cuanto">
-        <span className={`stock__dato numero${bajoCero ? " stock__alerta" : ""}`}>{formatearSinCeros(p.stock)}&nbsp;{unidad}</span>
+        <span className={`stock__dato numero${bajoCero ? " stock__alerta" : ""}`}>{formatearSinCeros(p.stock)}&nbsp;{unidadDe(p.stock, p.unidad)}</span>
         {bajoCero && <span className="stock__detalle stock__alerta">En negativo: falta cargar una compra</span>}
         {alcanza && <span className="stock__detalle">para {formatearSinCeros(alcanza)}&nbsp;ha, a&nbsp;{formatearSinCeros(dosis!)}&nbsp;{unidad}/ha</span>}
       </span>

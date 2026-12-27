@@ -120,7 +120,9 @@ def _nuevo(conn, n: int, valor) -> UUID:
             semillas_por_bolsa=numero_texto(d.get("semillas_por_bolsa"), f"{campo}.semillas_por_bolsa",
                                             "las semillas por bolsa"),
             concentracion_pct=numero_texto(d.get("concentracion_pct"), f"{campo}.concentracion_pct",
-                                           "la concentración"))
+                                           "la concentración"),
+            tipo_repuesto=d.get("tipo_repuesto"), modelo=texto_o_nada(d.get("modelo"), f"{campo}.modelo", "el modelo"),
+            rodado=texto_o_nada(d.get("rodado"), f"{campo}.rodado", "el rodado"))
     except NoExiste as e:
         raise ErrorValidacion(str(e), f"{campo}.cultivo_id") from None
     except ErrorValidacion as e:

@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { AlquilerCampo, CategoriaProducto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada } from "../tipos";
+import type { AlquilerCampo, CategoriaProducto, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -188,6 +188,10 @@ export interface ProductoSim {
   cultivo_id: string | null;
   kg_por_bolsa: string | null;
   semillas_por_bolsa: number | null;
+  /** Solo en repuestos (RF-19). */
+  tipo_repuesto?: TipoRepuesto | null;
+  modelo?: string | null;
+  rodado?: string | null;
   /** US$ por unidad, 4 decimales; null = pendiente para el dueño. */
   precio: string | null;
   /** Stock antes de las labores, 3 decimales. */

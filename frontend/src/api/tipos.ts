@@ -762,9 +762,14 @@ export interface CambioValor {
 
 // Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
 
-export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "otro";
-/** La lista de productos trae también los repuestos (RF-19), que no se usan como insumo. */
-export type CategoriaListada = CategoriaProducto | "repuesto";
+export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "silobolsa" | "repuesto" | "otro";
+export type TipoRepuesto = "cubierta" | "filtro" | "correa" | "otro";
+/** Lo que un producto de repuesto lleva además (RF-19). */
+export interface DatosRepuesto {
+  tipo_repuesto?: TipoRepuesto | null;
+  modelo?: string | null;
+  rodado?: string | null;
+}
 export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad";
 /** Unidad en que se dice una dosis o cantidad: la del producto o, en semillas, kg o semillas por ha. */
 export type UnidadInsumo = UnidadProducto | "semilla";
@@ -780,14 +785,16 @@ export interface ResultadoProducto {
   cultivo: { id: string; nombre: string } | null;
   kg_por_bolsa: string | null;
   semillas_por_bolsa: number | null;
+  /** Solo en repuestos. */
+  modelo?: string | null;
+  rodado?: string | null;
   /** Se omiten si el rol no ve costos (RB-18). */
   precio_usd?: string | null;
   precio_pendiente?: boolean;
 }
 
 /** Un producto del establecimiento con su stock (`GET /api/productos`). El stock es texto y puede ser negativo (RN-32). */
-export interface ProductoConStock extends Omit<ResultadoProducto, "categoria"> {
-  categoria: CategoriaListada;
+export interface ProductoConStock extends ResultadoProducto {
   stock: string;
 }
 
@@ -839,7 +846,7 @@ export interface ListaCompras {
 export interface ItemDatosCompra {
   producto_id?: string;
   catalogo_id?: string;
-  nuevo?: { nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; cultivo_id?: string | null; kg_por_bolsa?: string | null };
+  nuevo?: { nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; cultivo_id?: string | null; kg_por_bolsa?: string | null } & DatosRepuesto;
   cantidad: string;
   precio_unitario?: string | null;
 }
@@ -866,7 +873,7 @@ export interface RevisionCompra {
   avisos: { producto: string; texto: string }[];
 }
 
-export interface DatosProducto {
+export interface DatosProducto extends DatosRepuesto {
   nombre: string;
   categoria: CategoriaProducto;
   unidad: UnidadProducto;

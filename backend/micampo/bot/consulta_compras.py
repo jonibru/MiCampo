@@ -56,10 +56,10 @@ def _coincide(texto: str, nombre: str) -> bool:
 
 
 def _del_producto(conn: psycopg.Connection, dicho: str, filas: list) -> list | None:
-    """Las filas del producto dicho; None si no es ninguno de los suyos. Los repuestos se buscan por su nombre: la
-    búsqueda de insumos no los trae (RN-36)."""
+    """Las filas del producto dicho; None si no es ninguno de los suyos. Se busca entre todo lo que se compra; si no
+    aparece, por el nombre del renglón."""
     ids = {e.producto_id for e in los_que_coinciden(
-        conn, dicho, [e for e in buscar_productos(conn, dicho) if e.producto_id is not None])}
+        conn, dicho, [e for e in buscar_productos(conn, dicho, para="compra") if e.producto_id is not None])}
     encontradas = [f for f in filas if f[1].producto_id in ids or not ids and _coincide(dicho, f[1].producto)]
     return encontradas if ids or encontradas else None
 

@@ -238,10 +238,11 @@ describe("armar una orden", () => {
     await abrirBuscador(usuario);
     await usuario.type(buscador().getByLabelText("Buscar producto"), "Pastillas");
     await usuario.click(await buscador().findByRole("button", { name: "No está: agregar «Pastillas»" }));
-    await usuario.selectOptions(buscador().getByLabelText("Categoría"), "Insecticida");
-    await usuario.selectOptions(buscador().getByLabelText("Unidad"), "Unidades");
+    await usuario.selectOptions(buscador().getByLabelText("Categoría"), "Semilla");
+    await usuario.selectOptions(await buscador().findByLabelText("Cultivo"), "Soja");
+    await usuario.type(buscador().getByLabelText("Kg por bolsa"), "40");
     await usuario.click(buscador().getByRole("button", { name: "Agregar producto" }));
-    expect(await buscador().findByText("Pastillas se cuenta en unidades: en una orden van productos en litros o en kilos.")).toBeInTheDocument();
+    expect(await buscador().findByText("Pastillas se cuenta en bolsas: en una orden van productos en litros o en kilos.")).toBeInTheDocument();
     expect(buscador().getByLabelText("Buscar producto")).toHaveValue("");
     await usuario.click(buscador().getByRole("button", { name: "Cancelar" }));
     expect(puestos()).toEqual([]);
