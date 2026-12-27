@@ -27,6 +27,26 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install -e '.[dev]'
+      # La imagen de Postgres (unos 700 MB) se guarda en la caché de Actions: public.ecr.aws corta las descargas
+      # anónimas con "Data limit exceeded". El digest fijado está en tests/base_prueba.py y es la clave de la caché.
+      - name: Clave de la caché de la imagen de Postgres
+        id: imagen
+        run: python tests/preparar_imagen.py --clave >> "$GITHUB_OUTPUT"
+      - name: Buscar la imagen en la caché
+        id: cache-imagen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/postgres-pruebas.tar
+          key: postgres-pruebas-${{ runner.os }}-${{ runner.arch }}-${{ steps.imagen.outputs.digest }}
+      - name: Preparar la imagen de Postgres (caché o descarga con reintento)
+        run: python tests/preparar_imagen.py "$RUNNER_TEMP/postgres-pruebas.tar"
+      # Se guarda antes de las pruebas: una prueba que falle no obliga a volver a bajarla.
+      - name: Guardar la imagen en la caché
+        if: steps.cache-imagen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/postgres-pruebas.tar
+          key: ${{ steps.cache-imagen.outputs.cache-primary-key }}
       # La fixture arranca Postgres en Docker, con la extensión http y sin servicios de Supabase.
       - name: Pytest completo con Postgres descartable
         env:

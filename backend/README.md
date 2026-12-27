@@ -214,6 +214,11 @@ Las pruebas de integración necesitan Docker local con contenedores Linux. Pytes
 descartable, crea el login de prueba y aplica `supabase/migrations/` en bases nuevas. Usa la imagen de Postgres
 de Supabase por la extensión `http`, sin iniciar los servicios de Supabase. La primera corrida descarga la imagen.
 
+En GitHub Actions, antes de pytest, `tests/preparar_imagen.py` saca esa imagen de la caché; si no está, la baja
+por el mismo digest de Docker Hub, ghcr.io o public.ecr.aws, con reintento, y la guarda. Hace falta porque
+public.ecr.aws corta las descargas anónimas (`Data limit exceeded`). Al cambiar de imagen se cambia solo `DIGEST`
+en `tests/base_prueba.py`: es también la clave de la caché.
+
 ```bash
 cd backend
 python -m venv .venv
