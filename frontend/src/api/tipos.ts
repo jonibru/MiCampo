@@ -535,6 +535,34 @@ export type CargaDeLote =
 /** Desde dónde se hizo: el administrador es el equipo, cuando corrige un dato (RF-42). */
 export type OrigenAnulacion = Origen | "administrador";
 
+// Uso de silobolsas, repuestos y otros (RF-19). Contrato: docs/api-panel.md, "Usos".
+
+export interface DatosUso {
+  fecha: string;
+  producto_id: string;
+  cantidad: string;
+}
+
+export interface Uso {
+  id: string;
+  fecha: string;
+  producto: { id: string; nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; modelo: string | null; rodado: string | null };
+  cantidad: string;
+  /** El stock del producto hoy, ya descontado; puede ser negativo (RN-32). */
+  stock: string;
+  aviso: string | null;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaUsos {
+  desde: string;
+  hasta: string;
+  usos: Uso[];
+}
+
 /** Quién anuló la carga, cuándo, desde dónde y por qué (RF-38). Solo le llega al dueño. */
 export interface AnulacionCarga {
   anulada_en: string;
@@ -543,7 +571,7 @@ export interface AnulacionCarga {
   motivo: string | null;
 }
 
-export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "silobolsa";
+export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "silobolsa" | "uso";
 
 /** Una carga del historial: el mismo cuerpo que en su listado y, si está anulada, los datos de la anulación. */
 export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
@@ -553,6 +581,7 @@ export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
   | { tipo: "desmonte"; desmonte: Desmonte }
   | { tipo: "compra"; compra: Compra }
   | { tipo: "silobolsa"; silobolsa: Silobolsa }
+  | { tipo: "uso"; uso: Uso }
 );
 
 /** Los filtros del historial, como van a la API: lo que no está no filtra. */
@@ -762,10 +791,15 @@ export interface CambioValor {
 
 // Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
 
-export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "otro";
-/** La lista de productos trae también los repuestos (RF-19), que no se usan como insumo. */
-export type CategoriaListada = CategoriaProducto | "repuesto";
-export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad";
+export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "silobolsa" | "repuesto" | "otro";
+export type TipoRepuesto = "cubierta" | "filtro" | "correa" | "otro";
+/** Lo que un producto de repuesto lleva además (RF-19). */
+export interface DatosRepuesto {
+  tipo_repuesto?: TipoRepuesto | null;
+  modelo?: string | null;
+  rodado?: string | null;
+}
+export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad" | "m";
 /** Unidad en que se dice una dosis o cantidad: la del producto o, en semillas, kg o semillas por ha. */
 export type UnidadInsumo = UnidadProducto | "semilla";
 
@@ -780,20 +814,23 @@ export interface ResultadoProducto {
   cultivo: { id: string; nombre: string } | null;
   kg_por_bolsa: string | null;
   semillas_por_bolsa: number | null;
+  /** Solo en repuestos. */
+  modelo?: string | null;
+  rodado?: string | null;
   /** Se omiten si el rol no ve costos (RB-18). */
   precio_usd?: string | null;
   precio_pendiente?: boolean;
 }
 
 /** Un producto del establecimiento con su stock (`GET /api/productos`). El stock es texto y puede ser negativo (RN-32). */
-export interface ProductoConStock extends Omit<ResultadoProducto, "categoria"> {
-  categoria: CategoriaListada;
+export interface ProductoConStock extends ResultadoProducto {
   stock: string;
 }
 
 /** Un renglón de una compra (RF-04). Sin costos (RB-18) no llegan los importes. */
 export interface ItemCompra {
-  producto: { id: string | null; nombre: string; unidad: UnidadProducto };
+  /** `modelo` y `rodado`, solo en los repuestos: distinguen dos con el mismo nombre. */
+  producto: { id: string | null; nombre: string; unidad: UnidadProducto; modelo?: string | null; rodado?: string | null };
   cantidad: string;
   /** Por unidad del producto y en la moneda de la compra. */
   precio_unitario?: string | null;
@@ -807,8 +844,8 @@ export interface ItemCompra {
   precio_promedio_usd?: string | null;
   /** Solo en la revisión: el precio de referencia de antes, para mostrar "pasa de US$ 4 a US$ 4,5". */
   referencia_anterior_usd?: string | null;
-  /** Solo en la revisión: de dónde sale el producto (RB-19, RB-28). */
-  alta?: "catalogo" | "nuevo" | null;
+  /** Solo en la revisión: de dónde sale el producto (RB-19, RB-28); "existente", lo cargado como nuevo que ya estaba. */
+  alta?: "catalogo" | "nuevo" | "existente" | null;
 }
 
 export interface Compra {
@@ -839,7 +876,7 @@ export interface ListaCompras {
 export interface ItemDatosCompra {
   producto_id?: string;
   catalogo_id?: string;
-  nuevo?: { nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; cultivo_id?: string | null; kg_por_bolsa?: string | null };
+  nuevo?: { nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; cultivo_id?: string | null; kg_por_bolsa?: string | null } & DatosRepuesto;
   cantidad: string;
   precio_unitario?: string | null;
 }
@@ -866,7 +903,7 @@ export interface RevisionCompra {
   avisos: { producto: string; texto: string }[];
 }
 
-export interface DatosProducto {
+export interface DatosProducto extends DatosRepuesto {
   nombre: string;
   categoria: CategoriaProducto;
   unidad: UnidadProducto;

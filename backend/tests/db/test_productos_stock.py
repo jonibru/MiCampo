@@ -116,8 +116,11 @@ def test_el_mismo_repuesto_no_se_carga_dos_veces_con_otra_escritura(app, m):
     ctx(app, m["dueno"], m["est"])
     producto(app, m, "Correa", "repuesto", "unidad", tipo_repuesto="correa", modelo="correa 48cm")
     falla(app, psycopg.errors.UniqueViolation,
-          "insert into producto (establecimiento_id, nombre, categoria, unidad, tipo_repuesto, modelo) values (%s, 'Correa de ventilador', 'repuesto', 'unidad', 'correa', '  Correa   48CM ')",
+          "insert into producto (establecimiento_id, nombre, categoria, unidad, tipo_repuesto, modelo) values (%s, 'CORREA', 'repuesto', 'unidad', 'correa', '  Correa   48CM ')",
           m["est"])
+    # otro nombre con el mismo modelo es otra cosa: un espejo y un paragolpes del mismo vehículo no se pisan
+    producto(app, m, "Espejo", "repuesto", "unidad", tipo_repuesto="otro", modelo="Isuzu")
+    producto(app, m, "Paragolpes", "repuesto", "unidad", tipo_repuesto="otro", modelo="Isuzu")
     # mismo nombre, otro modelo: son dos repuestos distintos
     producto(app, m, "Correa", "repuesto", "unidad", tipo_repuesto="correa", modelo="correa 52cm")
     # misma marca de cubierta con otro rodado: también distintos

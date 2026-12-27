@@ -28,6 +28,7 @@ import { GastoPeriodo } from "./pantallas/GastoPeriodo";
 import { DetalleOrden } from "./pantallas/ordenes/DetalleOrden";
 import { Ordenes } from "./pantallas/ordenes/Ordenes";
 import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
+import { CargarUso } from "./pantallas/CargarUso";
 import { DetalleSilobolsa } from "./pantallas/DetalleSilobolsa";
 import { Silobolsas } from "./pantallas/Silobolsas";
 import { Lotes } from "./pantallas/Lotes";
@@ -77,10 +78,11 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil que trajeron", detalle: "Litros que llegaron o retiraste", icono: "gasoil" },
   { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos o gasoil que compraste", icono: "compra" },
   { tipo: "silobolsa", a: "/silobolsas/nueva", titulo: "Silobolsa", detalle: "Grano embolsado, en el lote o en la casa", icono: "silobolsa" },
+  { tipo: "uso", a: "/usos/nuevo", titulo: "Uso de insumo", detalle: "Silobolsas, repuestos y otros que usaste", icono: "producto" },
 ];
 
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
-const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/ordenes/nueva"];
+const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/usos/nuevo", "/ordenes/nueva"];
 
 export function App() {
   const { haySesion } = useSesion();
@@ -150,6 +152,7 @@ function ConSesion() {
         <Route path="/silobolsas" element={<Silobolsas />} />
         <Route path="/silobolsas/nueva" element={<CargarSilobolsa />} />
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
+        <Route path="/usos/nuevo" element={<CargarUso />} />
         <Route path="/cuanto-me-deja" element={<Calculadoras />} />
         <Route path="/cuanto-me-deja/:id" element={<CalculadoraLote />} />
         <Route path="/cuanto-me-deja/cerrado/:ciclo" element={<CuentaCerrada />} />

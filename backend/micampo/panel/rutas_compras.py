@@ -2,7 +2,8 @@
 RN-16, RB-18, RB-19, RB-28, RB-29).
 
 Usa las mismas operaciones y validaciones que el bot (micampo.operaciones.compras). Un producto del catálogo se agrega
-al cargar (RB-19) y uno nuevo se crea en la misma transacción que la compra, sin precio (RB-28). El encargado sin
+al cargar (RB-19) y uno nuevo se crea en la misma transacción que la compra, sin precio (RB-28); si ya había un
+repuesto, silobolsa u otro igual, la compra se suma a ese. El encargado sin
 costos carga y ve las compras sin ningún importe (RB-18); lo que dice de precio queda guardado igual (es su dato).
 """
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones import compras as op
 from micampo.operaciones.comun import sin_importes, ve_costos
 from micampo.operaciones.iva import juntar, muestra_iva
-from micampo.operaciones.productos import crear_producto
+from micampo.operaciones.productos import crear_producto, nombre_si_ya_estaba
 from micampo.panel.datos import fecha as _fecha, fecha_requerida, iva_json, numero_texto, objeto, referencia, texto_o_nada, uuid_de
 
 DIAS_POR_DEFECTO = 30
@@ -52,7 +53,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
                 compra, avisos = _como_dato(op.revisar_compra, conn, datos)
                 costos = ve_costos(conn)
                 resultado.append({
-                    **_compra(compra, revision=True, altas=_altas(cuerpo)),
+                    **_compra(compra, revision=True, altas=_altas(conn, cuerpo, compra)),
                     "avisos": [{"producto": a.producto,
                                 "texto": a.texto if costos else
                                 f"El precio de {a.producto} se aleja mucho de lo habitual."} for a in avisos]})
@@ -100,10 +101,16 @@ def _items(cuerpo: dict) -> list:
     return items
 
 
-def _altas(cuerpo: dict) -> list[str | None]:
-    """Cómo entra cada producto al establecimiento: "catalogo" (RB-19), "nuevo" (RB-28) o None si ya estaba."""
-    return [("nuevo" if i.get("nuevo") is not None else "catalogo" if i.get("catalogo_id") else None)
-            for i in _items(cuerpo) if isinstance(i, dict)]
+def _altas(conn, cuerpo: dict, compra: op.CompraCargada) -> list[str | None]:
+    """Cómo entra cada producto al establecimiento: "catalogo" (RB-19), "nuevo" (RB-28), "existente" si lo que se cargó
+    como nuevo ya estaba y se suma a ese, o None si se eligió uno de los propios."""
+    altas = []
+    for i, cargado in zip(_items(cuerpo), compra.items, strict=True):
+        if i.get("nuevo") is not None:
+            altas.append("existente" if nombre_si_ya_estaba(conn, cargado.producto_id) else "nuevo")
+        else:
+            altas.append("catalogo" if i.get("catalogo_id") else None)
+    return altas
 
 
 def _nuevo(conn, n: int, valor) -> UUID:
@@ -120,7 +127,9 @@ def _nuevo(conn, n: int, valor) -> UUID:
             semillas_por_bolsa=numero_texto(d.get("semillas_por_bolsa"), f"{campo}.semillas_por_bolsa",
                                             "las semillas por bolsa"),
             concentracion_pct=numero_texto(d.get("concentracion_pct"), f"{campo}.concentracion_pct",
-                                           "la concentración"))
+                                           "la concentración"),
+            tipo_repuesto=d.get("tipo_repuesto"), modelo=texto_o_nada(d.get("modelo"), f"{campo}.modelo", "el modelo"),
+            rodado=texto_o_nada(d.get("rodado"), f"{campo}.rodado", "el rodado"), sumar_si_existe=True)
     except NoExiste as e:
         raise ErrorValidacion(str(e), f"{campo}.cultivo_id") from None
     except ErrorValidacion as e:
@@ -151,7 +160,10 @@ def _datos(conn, cuerpo: dict, hoy: date) -> op.DatosCompra:
 
 
 def _item(i: op.ItemCargado, revision: bool, alta: str | None, con_iva: bool) -> dict:
-    r = {"producto": {"id": str(i.producto_id), "nombre": i.producto, "unidad": i.unidad},
+    producto = {"id": str(i.producto_id), "nombre": i.producto, "unidad": i.unidad}
+    if i.modelo is not None:                     # los repuestos, para distinguir homónimos
+        producto["modelo"], producto["rodado"] = i.modelo, i.rodado
+    r = {"producto": producto,
          "cantidad": str(i.cantidad), "precio_unitario": _texto(i.precio_unitario),
          "precio_unitario_usd": _texto(i.precio_unitario_usd), "precio_de_referencia": i.precio_de_referencia,
          "stock": str(i.stock), "precio_promedio_usd": _texto(i.precio_promedio_usd)}

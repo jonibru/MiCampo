@@ -64,9 +64,13 @@ def preparar_combustible(*, hoy: date, tipo: str | None, fecha: date | None, lit
     if precio is not None and tot is not None:
         raise ErrorValidacion("Va el precio por litro o el total, no los dos.", "precio_litro")
     if precio is not None:
-        precio = precio.quantize(Decimal("0.0001"), ROUND_HALF_UP)
-        if precio <= 0:
+        corto = precio.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+        if corto <= 0:
             raise ErrorValidacion("El precio por litro tiene que ser más que cero.", "precio_litro")
+        if corto == precio:
+            precio = corto
+        else:                                    # 1200,55 los mil litros: por litro no entra en la base, el total sí
+            precio, tot = None, l * precio
     if tot is not None:
         tot = tot.quantize(Decimal("0.01"), ROUND_HALF_UP)
         if tot <= 0:

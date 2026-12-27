@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { AlquilerCampo, CategoriaProducto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada } from "../tipos";
+import type { AlquilerCampo, CategoriaProducto, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -188,6 +188,10 @@ export interface ProductoSim {
   cultivo_id: string | null;
   kg_por_bolsa: string | null;
   semillas_por_bolsa: number | null;
+  /** Solo en repuestos (RF-19). */
+  tipo_repuesto?: TipoRepuesto | null;
+  modelo?: string | null;
+  rodado?: string | null;
   /** US$ por unidad, 4 decimales; null = pendiente para el dueño. */
   precio: string | null;
   /** Stock antes de las labores, 3 decimales. */
@@ -266,6 +270,20 @@ export const TIPOS_LABOR: TipoLabor[] = [
   { id: "tl-otra", codigo: "otra", nombre: "Otra", equipo: null, costeo: "costo_dicho" },
 ];
 
+/** Un uso de silobolsa, repuesto u otro (RF-19). La cantidad va en positivo, con 3 decimales. */
+export interface UsoSim {
+  id: string;
+  fecha: string;
+  producto_id: string;
+  cantidad: string;
+  origen: "panel" | "bot";
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
 export interface EstadoSim {
   establecimiento: { id: string; nombre: string; visibilidad_encargado: Visibilidad; muestra_iva: boolean };
   usuarios: Record<string, UsuarioSim>;
@@ -276,6 +294,7 @@ export interface EstadoSim {
   combustible: CombustibleSim[];
   desmontes: DesmonteSim[];
   silobolsas: SilobolsaSim[];
+  usos: UsoSim[];
   ordenes: OrdenSim[];
   /** El tanque y el caldo que cargó el dueño para cada equipo. */
   equipos: Partial<Record<EquipoOrden, { tanque: string; caldo: string }>>;
@@ -334,6 +353,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     combustible: [],
     desmontes: [],
     silobolsas: [],
+    usos: [],
     ordenes: [],
     equipos: {},
     compras: [],

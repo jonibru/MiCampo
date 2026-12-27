@@ -6,23 +6,24 @@ import type { DatosProducto, ProductoConStock, ResultadoProducto } from "./tipos
 
 // Productos y catálogo (RF-03, RN-30). Contrato: docs/api-panel.md, "Productos y catálogo".
 
-export function useBuscarProductos(texto: string) {
+/** `compra`: trae todo lo que se compra, también lo que se cuenta por unidad, que no es insumo de una labor (RN-36). */
+export function useBuscarProductos(texto: string, compra = false) {
   const api = useApi();
   const t = texto.trim();
   return useQuery({
-    queryKey: ["productos", "buscar", t],
-    queryFn: () => api.pedir<{ resultados: ResultadoProducto[] }>("GET", "/api/productos/buscar", undefined, { texto: t }),
+    queryKey: ["productos", "buscar", t, compra],
+    queryFn: () => api.pedir<{ resultados: ResultadoProducto[] }>("GET", "/api/productos/buscar", undefined, { texto: t, ...(compra ? { para: "compra" } : {}) }),
     enabled: t.length >= 2,
     staleTime: FRESCURA.configuracion,
   });
 }
 
 /** Todos los insumos para elegir sin escribir: los del establecimiento y los del catálogo que todavía no tiene. */
-export function useProductosParaElegir(pedir: boolean) {
+export function useProductosParaElegir(pedir: boolean, compra = false) {
   const api = useApi();
   return useQuery({
-    queryKey: ["productos", "para-elegir"],
-    queryFn: () => api.pedir<{ productos: ResultadoProducto[] }>("GET", "/api/productos/para-elegir"),
+    queryKey: ["productos", "para-elegir", compra],
+    queryFn: () => api.pedir<{ productos: ResultadoProducto[] }>("GET", "/api/productos/para-elegir", undefined, compra ? { para: "compra" } : undefined),
     enabled: pedir,
     staleTime: FRESCURA.configuracion,
   });

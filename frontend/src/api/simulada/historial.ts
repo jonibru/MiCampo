@@ -10,8 +10,9 @@ import { aCompra } from "./compras";
 import { aDesmonte } from "./desmontes";
 import { aLabor } from "./labores";
 import { aSilobolsa } from "./silobolsas";
+import { aUso } from "./usos";
 
-const TIPOS: TipoCargaHistorial[] = ["labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa"];
+const TIPOS: TipoCargaHistorial[] = ["labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa", "uso"];
 const SOLO_DUENO = "Quién cargó cada cosa lo ve solo el dueño.";
 
 interface Fila {
@@ -57,6 +58,7 @@ export function handlersHistorial(obtener: () => EstadoSim, aLluvia: (l: LluviaS
       ...e.combustible.map((c) => fila("gasoil", c, vista(aCombustible(e, c, u), !!c.anulada_en))),
       ...e.desmontes.map((d) => fila("desmonte", d, vista(aDesmonte(e, d, u), !!d.anulada_en), { lote_id: d.lote_id })),
       ...e.silobolsas.map((s) => fila("silobolsa", s, vista(aSilobolsa(e, s, u), !!s.anulada_en), { lote_id: s.lote_id })),
+      ...e.usos.map((x) => fila("uso", x, vista(aUso(e, x, u), !!x.anulada_en))),
     ];
   }
 

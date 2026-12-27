@@ -119,7 +119,7 @@ def _mm(valor) -> str:
     return f"{valor:.1f}".removesuffix(".0").replace(".", ",")
 
 
-_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades")}
+_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades"), "m": ("m", "m")}
 
 
 def _cantidad(stock, unidad: str) -> str:
@@ -156,7 +156,8 @@ def _stock(conn: psycopg.Connection, dicho, referencia: date) -> tuple[str, dict
         return NO_ENTENDI_PRODUCTO, detalle
     if _es_gasoil(texto):
         return _gasoil_a_favor(conn, detalle, referencia)
-    propios = los_que_coinciden(conn, texto, [e for e in buscar_productos(conn, texto) if e.producto_id is not None])
+    propios = los_que_coinciden(conn, texto, [e for e in buscar_productos(conn, texto, para="stock")
+                                              if e.producto_id is not None])
     if not propios:
         repuestos = _repuestos_que_coinciden(conn, texto)     # «cubiertas», «filtros»: también son productos
         if repuestos:
