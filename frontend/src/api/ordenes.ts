@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useApi } from "../sesion";
+import { useApi, useMarcarSesion } from "../sesion";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
 import type { DatosOrden, ListaOrdenes, Orden, OrdenHecha } from "./tipos";
@@ -47,9 +47,11 @@ const mostrar = (consultas: QueryClient, o: Orden) => consultas.setQueryData([CL
 export function useGuardarOrden() {
   const api = useApi();
   const consultas = useQueryClient();
+  const marcarSesion = useMarcarSesion();
   return useMutation({
     mutationFn: ({ datos, clave }: { datos: DatosOrden; clave: string }) => api.pedir<Orden>("POST", "/api/ordenes", datos, undefined, { clave }),
-    onSuccess: (o) => { mostrar(consultas, o); },
+    onMutate: marcarSesion,
+    onSuccess: (o, _v, antes) => { if (antes.vigente()) mostrar(consultas, o); },
     // También si falla: un corte puede llegar después de que el backend guardó. Una orden puede sumar un producto del
     // catálogo y dejar guardados el tanque y el caldo.
     onSettled: (_o, error, { datos }) => refrescar(consultas, error, ["valores-referencia", ...(datos.insumos.some((i) => i.catalogo_id) ? ["productos"] : [])]),
@@ -60,9 +62,11 @@ export function useGuardarOrden() {
 export function useHacerOrden() {
   const api = useApi();
   const consultas = useQueryClient();
+  const marcarSesion = useMarcarSesion();
   return useMutation({
     mutationFn: ({ id, clave }: { id: string; clave: string }) => api.pedir<OrdenHecha>("POST", ruta(id, "/hecha"), {}, undefined, { clave }),
-    onSuccess: ({ avisos: _, ...o }) => { mostrar(consultas, o); },
+    onMutate: marcarSesion,
+    onSuccess: ({ avisos: _, ...o }, _v, antes) => { if (antes.vigente()) mostrar(consultas, o); },
     onSettled: (_o, error) => refrescar(consultas, error, ["labores", CLAVE_HISTORIAL, "campos", "lotes", "productos"]),
   });
 }

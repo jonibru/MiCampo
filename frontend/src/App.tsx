@@ -3,7 +3,6 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 
 import { useOrigen } from "./ui/volver";
 import { GuardiaSalida } from "./ui/GuardiaSalida";
 import { PantallaConError } from "./ui/PantallaConError";
-import { ErrorApi } from "./api/cliente";
 import { falloSinDatos } from "./api/consultas";
 import { DatosGuardados } from "./ui/DatosGuardados";
 import { Entrar } from "./pantallas/Entrar";
@@ -37,7 +36,7 @@ import { Calculadoras } from "./pantallas/margen/Calculadoras";
 import { CuentaCerrada } from "./pantallas/margen/CuentaCerrada";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
-import { puedeVerTodo, useSesion, useYo } from "./sesion";
+import { esSinAcceso, puedeVerTodo, useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
@@ -115,12 +114,12 @@ function AplicacionDeAntes() {
 
 function ConSesion() {
   const yo = useYo();
-  const { salir } = useSesion();
+  const { salir, verificando } = useSesion();
 
   if (yo.isPending) return <CargandoCuenta />;
   // Sin señal, con la cuenta guardada en el celular, se entra igual con lo guardado.
   if (falloSinDatos(yo)) {
-    const sinAcceso = yo.error instanceof ErrorApi && yo.error.codigo === "sin_acceso";
+    const sinAcceso = esSinAcceso(yo.error);
     return (
       <main className="centrado">
         <Aviso tipo="error">{sinAcceso ? yo.error.message : `No se pudo cargar tu cuenta. ${yo.error.message}`}</Aviso>
@@ -130,7 +129,9 @@ function ConSesion() {
     );
   }
 
-  return (
+  // Mientras se verifica el acceso, las pantallas quedan tapadas pero armadas: desarmarlas volvería a pedir lo que
+  // dio sin_acceso, y cortaría de nuevo sin fin.
+  const rutas = (
     <Routes>
       <Route element={<Marco />}>
         <Route path="/inicio" element={<Inicio />} />
@@ -169,6 +170,12 @@ function ConSesion() {
         <Route path="*" element={<Navigate to="/inicio" replace />} />
       </Route>
     </Routes>
+  );
+  return (
+    <>
+      {verificando && <CargandoCuenta />}
+      <div style={{ display: verificando ? "none" : "contents" }}>{rutas}</div>
+    </>
   );
 }
 
