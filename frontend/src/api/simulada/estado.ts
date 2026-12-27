@@ -276,6 +276,8 @@ export interface UsoSim {
   fecha: string;
   producto_id: string;
   cantidad: string;
+  /** El costo del momento (RN-10), 2 decimales; null si el producto no tenía precio. */
+  costo_usd: string | null;
   origen: "panel" | "bot";
   creado_por: string;
   creado_en: string;

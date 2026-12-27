@@ -14,6 +14,7 @@ import { campanaDeFecha, hoy, nombreCampana } from "../util/fechas";
 import { formatearImporte, formatearSinCeros, sumarTextos } from "../util/numeros";
 
 // Gasto del establecimiento (RN-15, RN-18, RF-39, HU-07, HU-08): todo lo gastado en un año agrícola (1/5 al 30/4).
+// Lo usado de silobolsas, repuestos y otros también es del establecimiento, nunca de un lote (RN-15, RF-19; 27/12/2026).
 // El gasoil no suma: el precio de cada labor ya lo incluye (decisión del 21/12/2026). Solo para quien ve costos (RB-18).
 
 export function Gastos() {
@@ -52,11 +53,14 @@ export function Gastos() {
 
 function Resumen({ g }: { g: GastoEstablecimiento }) {
   const origen = useOrigen();
-  const vacio = Number(g.total_usd) === 0 && g.campanas.length === 0 && g.en_preparacion.length === 0;
+  const vacio = Number(g.total_usd) === 0 && g.campanas.length === 0 && g.en_preparacion.length === 0 && g.usos === 0;
   // El costo por ha es solo de los cultivos (24/12/2026): lo que no tiene sus ha en la cuenta va aparte y suma en el total.
   const cultivos = sumarTextos(g.campanas.map((c) => c.total_usd));
   const incompletas = g.campanas.reduce((n, c) => n + c.incompletas, 0);
-  const aparte = g.en_preparacion.length > 0 || Number(g.desmontes_usd) > 0;
+  const aparte = g.en_preparacion.length > 0 || Number(g.desmontes_usd) > 0 || g.usos > 0;
+  // La campaña en curso termina en el futuro: ahí el Historial va desde su inicio hasta hoy.
+  const usos = `/historial?tipo=uso&desde=${g.desde}${g.hasta < hoy() ? `&hasta=${g.hasta}` : ""}`;
+  const algunoSinPrecio = g.usos_sin_precio > 0 && Number(g.usos_usd) > 0;
   return (
     <section className="hoja" aria-label={`Gasto ${g.nombre}`}>
       {vacio ? (
@@ -86,6 +90,11 @@ function Resumen({ g }: { g: GastoEstablecimiento }) {
             ))}
             {Number(g.desmontes_usd) > 0 && (
               <Fila a="/historial" estado={origen()} titulo="Desmonte" detalle={`${formatearSinCeros(g.desmontes_ha)} ha`} usd={g.desmontes_usd} />
+            )}
+            {g.usos > 0 && (
+              <Fila a={usos} estado={origen()} titulo="Silobolsas, repuestos y otros"
+                detalle={`${g.usos === 1 ? "1 uso" : `${g.usos} usos`}${algunoSinPrecio ? ` · ${g.usos_sin_precio} sin precio` : ""}`}
+                usd={g.usos_usd} incompletas={g.usos_sin_precio} />
             )}
           </ul>
           {Number(g.total_usd) > Number(cultivos) && <dl className="datos" style={{ marginTop: "0.75rem" }}><dt>Total del establecimiento</dt><dd className="total">{formatearImporte(g.total_usd, "USD")}</dd></dl>}

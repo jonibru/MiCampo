@@ -200,6 +200,7 @@ function repartoDelGasto(g: GastoEstablecimiento) {
     { nombre: "Cultivos", surco: "soja", usd: sumarTextos(g.campanas.map((c) => c.total_usd)) },
     { nombre: "Preparación", surco: "preparacion", usd: sumarTextos(g.en_preparacion.map((c) => c.total_usd)) },
     { nombre: "Desmonte", surco: "sorgo", usd: g.desmontes_usd },
+    { nombre: "Silobolsas, repuestos y otros", surco: "algodon", usd: g.usos_usd },
   ].filter((p) => Number(p.usd) > 0);
   if (Number(sumarTextos(partes.map((p) => p.usd))) !== Number(g.total_usd)) return [];
   // El último se lleva el redondeo, para que sumen 100.
@@ -215,7 +216,9 @@ function repartoDelGasto(g: GastoEstablecimiento) {
 function Gastos({ t }: { t: Tablero }) {
   const compu = useCompu();
   const g = t.gasto.data;
-  const sinCosto = !!g && sinCostoTodavia(g.total_usd, g.incompletas);
+  // Le puede faltar el costo a una labor o el precio a algo que se usó (RF-19).
+  const faltan = g ? g.incompletas + g.usos_sin_precio : 0;
+  const sinCosto = !!g && sinCostoTodavia(g.total_usd, faltan);
   const nada = !!g && !sinCosto && Number(g.total_usd) === 0;
   const reparto = g && !sinCosto && !nada ? repartoDelGasto(g) : [];
   return (
@@ -227,7 +230,7 @@ function Gastos({ t }: { t: Tablero }) {
           </span>
           <span className="dato__nota">Campaña {g.nombre}</span>
           {/* RN-10: si falta algún costo, el total es de lo que se sabe. */}
-          {!sinCosto && g.incompletas > 0 && <span className="dato__nota">Parcial: faltan costos</span>}
+          {!sinCosto && faltan > 0 && <span className="dato__nota">Parcial: faltan costos</span>}
           {reparto.length === 1 && <span className="dato__nota">Todo en {reparto[0].nombre.toLowerCase()}</span>}
           {reparto.length > 1 && (
             <>

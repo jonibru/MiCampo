@@ -26,6 +26,7 @@ function conLluvias(dias: [string, string][]) {
 function conGasto(cambios: Record<string, unknown>) {
   servidor.use(http.get("*/api/establecimiento/gasto", () => HttpResponse.json({
     campana: 2026, nombre: "2026/27", desde: "2026-05-01", hasta: "2027-04-30", produccion_usd: "1000.00", desmontes_usd: "0", desmontes_ha: "0",
+    usos_usd: "0", usos: 0, usos_sin_precio: 0,
     total_usd: "1000.00", ha: "100", total_ha_usd: "8.00", incompletas: 0, pendientes: [],
     campanas: [{ total_usd: "800.00" }], en_preparacion: [{ total_usd: "200.00" }], ...cambios,
   })));
@@ -125,6 +126,24 @@ describe("gastos", () => {
     abrir("dueno", "/inicio");
     const g = await gastos();
     expect((await within(g).findAllByRole("listitem")).map((x) => x.textContent)).toEqual(["Cultivos33%", "Preparación33%", "Desmonte34%"]);
+  });
+
+  it("lo usado de silobolsas, repuestos y otros es una parte más (RF-19)", async () => {
+    conGasto({ total_usd: "1250.00", usos_usd: "250.00", usos: 2 });
+    abrir("dueno", "/inicio");
+    const g = await gastos();
+    expect((await within(g).findAllByRole("listitem")).map((x) => x.textContent)).toEqual(["Cultivos64%", "Preparación16%", "Silobolsas, repuestos y otros20%"]);
+    expect(g).not.toHaveTextContent("Parcial");
+  });
+
+  it("si a algo usado le falta el precio, el total es parcial (RN-10)", async () => {
+    conGasto({ usos: 1, usos_sin_precio: 1 });
+    const { unmount } = abrir("dueno", "/inicio");
+    expect(await within(await gastos()).findByText("Parcial: faltan costos")).toBeInTheDocument();
+    unmount();
+    conGasto({ total_usd: "0", campanas: [], en_preparacion: [], usos: 1, usos_sin_precio: 1 });
+    abrir("dueno", "/inicio");
+    expect(await within(await gastos()).findByText("Sin costo todavía")).toBeInTheDocument();
   });
 
   it("si las partes no cierran con el total, no muestra porcentajes", async () => {

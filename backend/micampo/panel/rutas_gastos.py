@@ -60,6 +60,11 @@ def _iva(x) -> dict:
     return {} if x.iva is None else {"iva": iva_json(x.iva)}
 
 
+def _usos(x) -> dict:
+    """Lo usado de silobolsas, repuestos y otros: gasto del establecimiento (RF-19)."""
+    return {"usos_usd": str(x.usos_usd), "usos": x.usos, "usos_sin_precio": x.usos_sin_precio}
+
+
 def _totales(x) -> dict:
     return {"servicios_usd": str(x.servicios_usd), "insumos_usd": str(x.insumos_usd),
             "embolsado_usd": str(x.embolsado_usd), "total_usd": str(x.total_usd),
@@ -105,7 +110,7 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date]) -> Non
 
     @rutas.get("/establecimiento/gasto")
     def gasto_establecimiento(request: Request, campana: str | None = None):
-        """Todo el año agrícola: cada grano, los lotes en preparación y los desmontes (pedido 15/12); sin el gasoil."""
+        """Todo el año agrícola: cada grano, los lotes en preparación, los desmontes y lo usado (RF-19); sin el gasoil."""
         with sesion(request) as (conn, _s):
             anio = _campana(campana) or op.campana_actual(hoy())
             e = op.gasto_establecimiento(conn, anio)
@@ -114,7 +119,7 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date]) -> Non
                     "desmontes_usd": str(e.desmontes_usd),
                     "desmontes_ha": str(e.desmontes_ha), "total_usd": str(e.total_usd), "ha": str(e.ha),
                     "total_ha_usd": _usd(e.total_ha_usd), "incompletas": e.incompletas,
-                    "pendientes": [_pendiente(p) for p in e.pendientes],
+                    **_usos(e), "pendientes": [_pendiente(p) for p in e.pendientes],
                     "campanas": [_campana_dict(c, con_ciclos=False) for c in e.campanas],
                     "en_preparacion": [_ciclo(c) for c in e.en_preparacion], **_iva(e)}
 
@@ -142,7 +147,7 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date]) -> Non
                     "lote": {"id": str(lote.id), "nombre": lote.nombre, "campo": lote.campo} if lote else None,
                     "servicios_usd": str(g.servicios_usd), "insumos_usd": str(g.insumos_usd),
                     "embolsado_usd": str(g.embolsado_usd), "labores_usd": str(g.labores_usd),
-                    "desmontes_usd": str(g.desmontes_usd),
+                    "desmontes_usd": str(g.desmontes_usd), **_usos(g),
                     "total_usd": str(g.total_usd), "ha": str(g.ha), "total_ha_usd": _usd(g.total_ha_usd),
                     "labores": g.labores, "incompletas": g.incompletas,
                     "por_labor": [_rubro(r) for r in g.por_labor],
