@@ -316,10 +316,11 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 #### RF-43, reemplaza lo que dice de Inicio
 
-> Inicio muestra, en este orden: las hectáreas limpias, cuántas tienen cultivo y de qué, con los lotes y campos; la lluvia de los últimos 30 días, con los mm de las últimas cuatro fechas cargadas, y el gasto de la campaña, repartido entre cultivos, preparación, desmonte y lo usado de silobolsas, repuestos y otros (solo quien ve costos); las órdenes pendientes, con "Nueva orden"; el stock en negativo, contado por tipo; los tres últimos trabajos; y lo que falta completar. El gasto no muestra costo por hectárea. En la compu, el paisaje del encabezado es más bajo (27/12/2026).
+> Inicio muestra, en este orden: las hectáreas limpias, cuántas tienen cultivo y de qué, con los lotes y campos; la lluvia de los últimos 30 días, con los mm de las últimas cuatro fechas cargadas, y el gasto de la campaña, repartido entre servicios, insumos y otros (desmonte, embolsado, silobolsas, repuestos y otros; solo quien ve costos); las órdenes pendientes, con "Nueva orden"; el stock en negativo, contado por tipo; los tres últimos trabajos; y lo que falta completar. El gasto no muestra costo por hectárea. En la compu, el paisaje del encabezado es más bajo (27/12/2026).
 
 #### Registro de decisiones, filas nuevas
 
 | 27 Dic 2026 | Inicio arranca por el campo y sigue con lo pendiente (RF-43). Reemplaza el orden del 26/12 | Al entrar se quiere ver qué hay sembrado, cuánto llovió y cuánto va gastado |
 |---|---|---|
+| 27 Dic 2026 | El gasto de Inicio se reparte en servicios, insumos y otros (dueño, RF-43) | Dice en qué se va la plata, con las mismas palabras que el bot. Lo de cada cultivo está en Gastos |
 | 27 Dic 2026 | La barra de arriba de la compu queda como está (RF-43) | Cambiarla a una sola fila afectaba a todas las pantallas |

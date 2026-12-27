@@ -22,13 +22,15 @@ function conLluvias(dias: [string, string][]) {
   })));
 }
 
+const gastado = (servicios_usd: string, insumos_usd: string, embolsado_usd = "0") => ({ servicios_usd, insumos_usd, embolsado_usd });
+
 /** El gasto de la campaña, con lo que se diga. */
 function conGasto(cambios: Record<string, unknown>) {
   servidor.use(http.get("*/api/establecimiento/gasto", () => HttpResponse.json({
     campana: 2026, nombre: "2026/27", desde: "2026-05-01", hasta: "2027-04-30", produccion_usd: "1000.00", desmontes_usd: "0", desmontes_ha: "0",
     usos_usd: "0", usos: 0, usos_sin_precio: 0,
     total_usd: "1000.00", ha: "100", total_ha_usd: "8.00", incompletas: 0, pendientes: [],
-    campanas: [{ total_usd: "800.00" }], en_preparacion: [{ total_usd: "200.00" }], ...cambios,
+    campanas: [gastado("500.00", "300.00")], en_preparacion: [gastado("200.00", "0")], ...cambios,
   })));
 }
 
@@ -103,13 +105,13 @@ describe("lluvias", () => {
 });
 
 describe("gastos", () => {
-  it("total, campaña y el reparto entre cultivos y preparación", async () => {
+  it("total, campaña y el reparto entre servicios e insumos, también de lo que está en preparación", async () => {
     conGasto({});
     abrir("dueno", "/inicio");
     const g = await gastos();
     await within(g).findByText("US$ 1.000");
     expect(g).toHaveTextContent("Campaña 2026/27");
-    expect(within(g).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Cultivos80%", "Preparación20%"]);
+    expect(within(g).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Servicios70%", "Insumos30%"]);
     expect(g).toHaveAttribute("href", "/gastos");
   });
 
@@ -118,21 +120,21 @@ describe("gastos", () => {
     conGasto({});
     abrir("dueno", "/inicio");
     const g = await gastos();
-    expect((await within(g).findAllByRole("listitem"))[0]).toHaveTextContent("CultivosUS$ 800 · 80%");
+    expect((await within(g).findAllByRole("listitem"))[0]).toHaveTextContent("ServiciosUS$ 700 · 70%");
   });
 
-  it("el desmonte es una parte aparte y los % suman 100", async () => {
-    conGasto({ total_usd: "300.00", campanas: [{ total_usd: "100.00" }], en_preparacion: [{ total_usd: "100.00" }], desmontes_usd: "100.00" });
+  it("el desmonte y el embolsado van en Otros y los % suman 100", async () => {
+    conGasto({ total_usd: "300.00", campanas: [gastado("100.00", "100.00", "40.00")], en_preparacion: [], desmontes_usd: "60.00" });
     abrir("dueno", "/inicio");
     const g = await gastos();
-    expect((await within(g).findAllByRole("listitem")).map((x) => x.textContent)).toEqual(["Cultivos33%", "Preparación33%", "Desmonte34%"]);
+    expect((await within(g).findAllByRole("listitem")).map((x) => x.textContent)).toEqual(["Servicios33%", "Insumos33%", "Otros34%"]);
   });
 
-  it("lo usado de silobolsas, repuestos y otros es una parte más (RF-19)", async () => {
+  it("lo usado de silobolsas, repuestos y otros va en Otros (RF-19)", async () => {
     conGasto({ total_usd: "1250.00", usos_usd: "250.00", usos: 2 });
     abrir("dueno", "/inicio");
     const g = await gastos();
-    expect((await within(g).findAllByRole("listitem")).map((x) => x.textContent)).toEqual(["Cultivos64%", "Preparación16%", "Silobolsas, repuestos y otros20%"]);
+    expect((await within(g).findAllByRole("listitem")).map((x) => x.textContent)).toEqual(["Servicios56%", "Insumos24%", "Otros20%"]);
     expect(g).not.toHaveTextContent("Parcial");
   });
 
@@ -156,9 +158,9 @@ describe("gastos", () => {
   });
 
   it("todo de una sola parte se dice en palabras", async () => {
-    conGasto({ en_preparacion: [], campanas: [{ total_usd: "1000.00" }] });
+    conGasto({ en_preparacion: [], campanas: [gastado("1000.00", "0")] });
     abrir("dueno", "/inicio");
-    expect(await within(await gastos()).findByText("Todo en cultivos")).toBeInTheDocument();
+    expect(await within(await gastos()).findByText("Todo en servicios")).toBeInTheDocument();
   });
 
   it("sin gastos, y con costos que faltan (RN-10)", async () => {

@@ -192,15 +192,16 @@ function Lluvias({ t }: { t: Tablero }) {
 }
 
 /**
- * En qué se fue el gasto, con el % de cada parte. Solo si las partes suman lo mismo que el total: si el backend le suma
+ * En qué se fue el gasto (servicios, insumos y otros), con el % de cada parte. Solo si las partes suman lo mismo que el total: si el backend le suma
  * algo que acá no se separa, se muestra el total solo antes que un reparto equivocado.
  */
 function repartoDelGasto(g: GastoEstablecimiento) {
+  const ciclos = [...g.campanas, ...g.en_preparacion];
   const partes = [
-    { nombre: "Cultivos", surco: "soja", usd: sumarTextos(g.campanas.map((c) => c.total_usd)) },
-    { nombre: "Preparación", surco: "preparacion", usd: sumarTextos(g.en_preparacion.map((c) => c.total_usd)) },
-    { nombre: "Desmonte", surco: "sorgo", usd: g.desmontes_usd },
-    { nombre: "Silobolsas, repuestos y otros", surco: "algodon", usd: g.usos_usd },
+    { nombre: "Servicios", surco: "soja", usd: sumarTextos(ciclos.map((c) => c.servicios_usd)) },
+    { nombre: "Insumos", surco: "maiz", usd: sumarTextos(ciclos.map((c) => c.insumos_usd)) },
+    // Lo que no es ni una labor ni lo que se aplicó: desmonte, embolsado, silobolsas, repuestos y otros (27/12/2026).
+    { nombre: "Otros", surco: "algodon", usd: sumarTextos([g.desmontes_usd, g.usos_usd, ...ciclos.map((c) => c.embolsado_usd)]) },
   ].filter((p) => Number(p.usd) > 0);
   if (Number(sumarTextos(partes.map((p) => p.usd))) !== Number(g.total_usd)) return [];
   // El último se lleva el redondeo, para que sumen 100.
