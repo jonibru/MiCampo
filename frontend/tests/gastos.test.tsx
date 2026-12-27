@@ -5,7 +5,6 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
-import { enLaCompu } from "./datos";
 import { HOY, servidor } from "./preparar";
 
 const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volver")!;
@@ -97,13 +96,6 @@ describe("gasto del establecimiento", () => {
     estadoSimulada().usos = [];
     abrir("dueno", "/gastos");
     expect(await screen.findByRole("region", { name: "Gasto 2026/27" })).not.toHaveTextContent("Silobolsas");
-  });
-
-  it("el Inicio también lo nombra al decir de qué es el gasto", async () => {
-    enLaCompu();
-    conUsos({ costo_usd: "400.00" });
-    abrir("dueno", "/");
-    expect(await screen.findByText(/US\$ 400 de silobolsas, repuestos y otros/)).toHaveTextContent("US$ 2.700 con cultivo");
   });
 
   it("el IVA de lo usado va aparte, con el de los insumos", async () => {

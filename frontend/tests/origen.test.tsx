@@ -22,7 +22,7 @@ describe("volver", () => {
     expect(volver()).toHaveTextContent("Más");
   });
 
-  it("Inicio → un trabajo → detalle → volver a Inicio; y Ver todos lleva al Historial", async () => {
+  it("Inicio → un trabajo → detalle → volver a Inicio; y el enlace Historial lleva ahí", async () => {
     const { usuario } = abrir("dueno", "/inicio");
     const trabajos = () => within(screen.getByRole("region", { name: "Últimos trabajos" }));
     await screen.findByRole("region", { name: "Últimos trabajos" });
@@ -31,7 +31,7 @@ describe("volver", () => {
     expect(volver()).toHaveTextContent("Inicio");
     await usuario.click(volver());
     await screen.findByRole("region", { name: "Últimos trabajos" });
-    await usuario.click(trabajos().getByRole("link", { name: "Ver todos" }));
+    await usuario.click(trabajos().getByRole("link", { name: "Historial" }));
     expect(await screen.findByRole("heading", { name: "Historial" })).toBeInTheDocument();
   });
 

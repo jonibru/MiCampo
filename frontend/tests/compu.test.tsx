@@ -2,7 +2,7 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { abrir, barra } from "./abrir";
-import { enLaCompu, orden, sojaEnElLote2 } from "./datos";
+import { enLaCompu, orden } from "./datos";
 
 beforeEach(enLaCompu);
 afterEach(() => vi.unstubAllGlobals());
@@ -34,7 +34,7 @@ describe("la barra de arriba", () => {
     await screen.findByRole("heading", { level: 1, name: "Lluvias" });
     expect(document.querySelector(".pantalla__volver")).toBeNull();
     await usuario.click(barra().getByRole("link", { name: "Inicio" }));
-    await usuario.click(await screen.findByRole("link", { name: "Ver por fecha y zona" }));
+    await usuario.click(await screen.findByRole("link", { name: /^Lluvias.*mm/ }));
     await screen.findByRole("heading", { level: 1, name: "Lluvias" });
     expect(document.querySelector(".pantalla__volver")).toHaveTextContent("Inicio");
   });
@@ -59,36 +59,24 @@ describe("Inicio", () => {
 
   it("quien no ve márgenes no tiene la calculadora en la barra (RB-18)", async () => {
     abrir("encargado", "/inicio");
-    await screen.findByText("3 lotes en 2 campos · 250 ha limpias");
+    await screen.findByRole("link", { name: "3 lotes · 2 campos" });
     expect(barra().queryByRole("link", { name: "Rendimiento" })).not.toBeInTheDocument();
   });
 
-  it("el dueño ve la gestión de la campaña: el total y lo que va por ha de cada cultivo", async () => {
-    sojaEnElLote2();
-    const { usuario } = abrir("dueno", "/inicio");
-    const gestion = await screen.findByRole("region", { name: "Gestión de campaña" });
-    expect(await within(gestion).findByText("US$ 6.300")).toBeInTheDocument();
-    const soja = within(gestion).getByRole("link", { name: /^Soja/ });
-    expect(soja).toHaveTextContent("Comparar los 2 lotes");
-    expect(soja).toHaveTextContent("US$ 31,5/ha");
-    await usuario.click(soja);
-    expect(await screen.findByRole("heading", { level: 1, name: "Comparar lotes" })).toBeInTheDocument();
-  });
-
-  it("dice cuántos lotes y campos hay, y cuánto llovió", async () => {
+  it("dice cuántos lotes y campos hay, cuánto llovió y cuánto se gastó", async () => {
     abrir("dueno", "/inicio");
-    expect(await screen.findByText("3 lotes en 2 campos · 250 ha limpias")).toBeInTheDocument();
-    const lluvia = screen.getByRole("region", { name: "Lluvia registrada" });
+    expect(await screen.findByRole("link", { name: "3 lotes · 2 campos" })).toBeInTheDocument();
+    const lluvia = await screen.findByRole("link", { name: /^Lluvias.*mm/ });
     expect(await within(lluvia).findByText("77,5 mm")).toBeInTheDocument();
-    expect(lluvia).toHaveTextContent("La última, de 25 mm: ayer.");
+    expect(await within(await screen.findByRole("link", { name: /^Gastos/ })).findByText("US$ 2.700")).toBeInTheDocument();
   });
 
-  it("el encargado sin costos no ve la gestión de campaña ni un importe, y también marca las órdenes (RB-18)", async () => {
+  it("el encargado sin costos no ve el gasto ni un importe, y también marca las órdenes (RB-18)", async () => {
     orden();
     const { usuario } = abrir("encargado", "/inicio");
     await usuario.click(await screen.findByRole("button", { name: /^Marcar como hecha/ }));
     expect(await screen.findByText(/Se cargó la labor/)).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Gestión de campaña" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Gastos/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
   });
 });
