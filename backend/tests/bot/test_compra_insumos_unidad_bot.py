@@ -281,3 +281,62 @@ def test_al_decir_el_modelo_si_hay_dos_iguales_se_pregunta(decir, pool, admin, e
     assert admin.execute("select tipo_repuesto from producto p join stock_producto s on s.producto_id = p.id "
                          "where p.establecimiento_id = %s and s.stock = 2", (est["est"],)).fetchall() in (
         [("filtro",)], [("correa",)])
+
+
+# Tercera revisión (26/12/2026) ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("respuesta", ["5 toneladas", "5000 kilos", "5.000"])
+def test_el_precio_por_tonelada_se_conserva_al_decir_la_cantidad(decir, admin, est, respuesta):
+    decir("compré arena a 30 dólares la tonelada",
+          item("arena", unidad="t", precio=30, precio_por="unidad", categoria="otro"), moneda="USD")
+    texto = decir(respuesta)
+    assert "a US$ 0,03 el kilo" in texto and "Total: US$ 150." in texto
+    decir("sí")
+    assert productos(admin, est)["Arena"][-1] == 5000
+
+
+def test_el_precio_por_litro_se_conserva_al_contestar_en_cc(decir, est):
+    decir("compré pintura a 10 dólares el litro",
+          item("pintura", unidad="l", precio=10, precio_por="unidad", categoria="otro"), moneda="USD")
+    texto = decir("800 cc")
+    assert "a US$ 10 el litro" in texto and "Total: US$ 8." in texto
+
+
+def test_corregir_el_precio_por_tonelada_no_cambia_los_kilos(decir, est):
+    decir("compré 5000 kilos de arena", item("arena", cantidad=5000, unidad="kg", categoria="otro"))
+    texto = decir("a 30 dólares la tonelada", item("arena", unidad="t", precio=30, precio_por="unidad"), moneda="USD")
+    assert texto.startswith("Compra: 5.000 kg de Arena") and "Total: US$ 150." in texto
+
+
+def test_un_precio_en_una_unidad_que_no_es_la_del_producto_no_se_adivina(decir, pool, est):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Alambre", categoria="otro", unidad="m")
+    decir("compré alambre a 2 dólares el kilo",
+          item("alambre", unidad="kg", precio=2, precio_por="unidad", categoria="otro"), moneda="USD")
+    assert "El precio de Alambre lo dijiste por kilo y se cuenta en metros." in decir("100 metros")
+    texto = decir("a 3 dólares el metro", item("alambre", unidad="m", precio=3, precio_por="unidad"), moneda="USD")
+    assert texto.startswith("Compra: 100 m de Alambre") and "Total: US$ 300." in texto
+
+
+@pytest.mark.parametrize("que_hay,categoria,unidad,dicho", [
+    ("Aceite metilado", "coadyuvante", "l", "aceite de motor"), ("Yeso agrícola", "fertilizante", "kg", "yeso de obra"),
+    ("Yeso agrícola", "fertilizante", "kg", "yeso agricola"),
+])
+def test_el_unico_parecido_de_otra_categoria_se_pregunta(decir, pool, admin, est, que_hay, categoria, unidad, dicho):
+    with como(pool, est) as conn:
+        p = prod.crear_producto(conn, nombre=que_hay, categoria=categoria, unidad=unidad)
+    admin.execute("update producto set alias = %s where id = %s", ([que_hay.split()[0]], p))
+    texto = decir(f"compré 5 de {dicho}", item(dicho, cantidad=5, unidad=unidad, categoria="otro"))
+    assert "¿cuál?" in texto and f"1. {que_hay}, {categoria} en" in texto and "2. Ninguno, crearlo nuevo" in texto
+    assert decir("1").startswith("Compra: 5 ")
+    decir("sí")
+    assert productos(admin, est)[que_hay][-1] == 5
+
+
+def test_el_parecido_de_otra_categoria_se_puede_crear_aparte(decir, pool, admin, est):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Aceite metilado", categoria="coadyuvante", unidad="l")
+    decir("compré 5 litros de aceite de motor", item("aceite de motor", cantidad=5, unidad="l", categoria="otro"))
+    assert "producto nuevo: otro, en litros" in decir("ninguno")
+    decir("sí")
+    assert {n: int(v[-1]) for n, v in productos(admin, est).items()} == {"Aceite metilado": 0, "Aceite de motor": 5}

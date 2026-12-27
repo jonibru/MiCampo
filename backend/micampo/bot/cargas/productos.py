@@ -247,6 +247,13 @@ def resolver(conn, item: dict, nuevo) -> bool:
         van = [e for e in exactos if _va_con(item, e) and (item.get("en_compra") or e.producto_id)]
         exactos = van if len(van) == 1 else exactos
     unico = exactos if len(exactos) == 1 else encontrados
+    if item.get("en_compra") and item.get("categoria") in SE_SUMAN and len(unico) == 1 \
+            and unico[0].categoria != item["categoria"]:
+        # «Aceite de motor» dicho como otro no es Aceite metilado: aunque sea el único parecido, se pregunta.
+        item["opciones"] = [{**o, "aclaracion": _que_es(e)}
+                            for e, o in zip(encontrados, como_opciones(encontrados))][:RESULTADOS]
+        item["ofrecer_nuevo"] = True
+        return True
     if len(unico) == 1 and any(otra_concentracion(item["producto_dicho"], e.nombre, textos)
                                for e, textos in con_sus_alias(conn, unico)):
         exactos = []                                          # dijo 80% y hay 20%: se pregunta, nunca se elige solo

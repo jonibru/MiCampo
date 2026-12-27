@@ -24,7 +24,8 @@ la confirmación lo suma una sola vez, al final. Si está apagado no se nombra y
 Datos del borrador (números como texto, ids como texto):
     {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor", "iva": "incluido" | "aparte" | None,
      "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa", "unidad", "m") | None,
-                "precio", "precio_por": "unidad" | "total" | None, "categoria", "cultivo_dicho", "kg_por_bolsa",
+                "precio", "precio_por": "unidad" | "total" | None,
+                "precio_unidad": la unidad del precio («30 la tonelada»), aparte de la de la cantidad, "categoria", "cultivo_dicho", "kg_por_bolsa",
                 + lo que agrega la resolución del producto (ver productos.py)}]}
 """
 import copy
@@ -64,6 +65,7 @@ _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001")), "t"
 _CANTIDAD = "son|fueron|eran|compre|compramos|de"
 _CAMPO_DEL_ERROR = re.compile(r"items\.(\d+)\.(cantidad|precio_unitario|producto)")
 _EN = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades", "m": "metros"}
+_POR = {**prod_bot.POR, "cc": "cc", "g": "gramo", "t": "tonelada"}
 _POR_UNIDAD = {"l": "el litro", "kg": "el kilo", "bolsa": "la bolsa", "unidad": "la unidad", "m": "el metro"}
 
 
@@ -80,6 +82,7 @@ def _item(e: dict) -> dict:
             "unidad": e.get("unidad") if e.get("unidad") in UNIDADES_DICHAS else None,
             "precio": precio, "precio_por": (e.get("precio_por") if e.get("precio_por") in ("unidad", "total")
                                              else "unidad") if precio is not None else None,
+            "precio_unidad": e.get("unidad") if precio is not None and e.get("unidad") in UNIDADES_DICHAS else None,
             "categoria": categoria,
             "cultivo_dicho": e.get("cultivo"), "kg_por_bolsa": a_texto(e.get("kg_por_bolsa")),
             "producto_id": None, "catalogo_id": None, "nombre": None, "unidad_producto": None, "cultivo_id": None,
@@ -119,10 +122,30 @@ def _precio_unitario(item: dict) -> Decimal | None:
     precio = a_decimal(item.get("precio"))
     if precio is None:
         return None
-    cantidad, _, factor = _en_base(item)
     if item.get("precio_por") == "total":
+        cantidad, _, _ = _en_base(item)
         return (precio / cantidad).quantize(Decimal("0.0001"), ROUND_HALF_UP) if cantidad else None
+    _, factor = _CONVERSION.get(_unidad_del_precio(item), (None, Decimal(1)))
     return precio / factor                       # el precio por cc es mil veces el del litro
+
+
+def _unidad_del_precio(item: dict) -> str | None:
+    """La unidad en que se dijo el precio, aunque la cantidad se haya dicho en otra: «30 la tonelada», «5000 kilos». Un
+    borrador de antes de este dato no la tiene: es la de la cantidad."""
+    return item["precio_unidad"] if "precio_unidad" in item else item.get("unidad")
+
+
+def _precio_en_otra_unidad(item: dict) -> str | None:
+    """El error si el precio se dijo por algo que no se puede pasar a la unidad del producto («2 el kilo» de un alambre en
+    metros). «Cada uno» vale para cualquiera."""
+    dicha, suya = _unidad_del_precio(item), _unidad(item)
+    en_base = _CONVERSION.get(dicha, (dicha,))[0]
+    if item.get("precio") is None or item.get("precio_por") == "total" or en_base in (None, "unidad", suya) \
+            or (en_base == "bolsa" and suya == "unidad"):                  # la bolsa de una silobolsa
+        return None
+    nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre")
+    return (f"El precio de {nombre} lo dijiste por {_POR[dicha]} y se cuenta en {_EN[suya]}. "
+            f"Decime el precio por {_POR[suya]}.")
 
 
 def _nuevo(item: dict) -> dict:
@@ -197,7 +220,8 @@ class Compra:
             if not e.get("producto"):
                 continue
             nuevo = _item(e)
-            prod_bot.heredar_rechazado(nuevo, quitados, (("cantidad", "unidad"), ("precio", "precio_por"),
+            prod_bot.heredar_rechazado(nuevo, quitados, (("cantidad", "unidad"),
+                                                         ("precio", "precio_por", "precio_unidad"),
                                                          ("categoria",)))
             actual = next((i for i in n["items"] if _mismo(i, e["producto"])), None) \
                 or prod_bot.elegir_entre_opciones(n["items"], e["producto"]) \
@@ -207,10 +231,11 @@ class Compra:
                 continue
             if nuevo["cantidad"] is not None:
                 actual["cantidad"], actual["unidad"] = nuevo["cantidad"], nuevo["unidad"]
-            elif nuevo["unidad"] is not None:
-                actual["unidad"] = nuevo["unidad"]
+            elif nuevo["unidad"] is not None and (nuevo["precio"] is None or actual["cantidad"] is None):
+                actual["unidad"] = nuevo["unidad"]      # con un precio, la unidad es del precio: «a 30 la tonelada»
             if nuevo["precio"] is not None:
-                actual["precio"], actual["precio_por"] = nuevo["precio"], nuevo["precio_por"]
+                nuevo["precio_unidad"] = nuevo["precio_unidad"] or _unidad_del_precio(actual) or actual["unidad"]
+                actual.update({c: nuevo[c] for c in ("precio", "precio_por", "precio_unidad")})
             for clave in ("categoria", "kg_por_bolsa", "cultivo_dicho"):       # del producto nuevo (RB-28)
                 if nuevo[clave] is not None:
                     actual[clave] = nuevo[clave]
@@ -238,11 +263,8 @@ class Compra:
             dicha = cantidad_con_unidad(texto, _CANTIDAD, UNIDADES_DICHAS)
             if dicha is None:
                 return None
-            cantidad, unidad = dicha
-            if unidad in _CONVERSION:             # ya pasada: el precio dicho antes era por litro o kilo, no por cc
-                unidad, factor = _CONVERSION[unidad]
-                cantidad *= factor
-            item["cantidad"], item["unidad"] = a_texto(cantidad), unidad   # otra unidad se vuelve a preguntar
+            item.setdefault("precio_unidad", item.get("unidad"))           # la del precio no cambia
+            item["cantidad"], item["unidad"] = a_texto(dicha[0]), dicha[1]  # otra unidad se vuelve a preguntar
             return n
         if que in ("modelo", "rodado"):
             dicho = (_ANTES_DEL_MODELO.sub("", texto) if que == "modelo" else texto).strip(" .,;:!¡¿?«»\"")
@@ -306,6 +328,9 @@ class Compra:
                 # Dijo litros de algo que va en kilos, o kilos de semilla que va en bolsas: se pregunta en la suya.
                 return Revision(falta=f"item.{n}.cantidad",
                                 error=f"{nombre} se cuenta en {_EN[_unidad(item)]}.")
+            error = _precio_en_otra_unidad(item)
+            if error:
+                return Revision(falta="bloqueo", error=error)
         return None
 
     @staticmethod
