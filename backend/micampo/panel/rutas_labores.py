@@ -18,8 +18,9 @@ from micampo.operaciones import labores as op_labores
 from micampo.operaciones import ordenes as op_ordenes
 from micampo.operaciones import productos as op_productos
 from micampo.operaciones import valores as op_valores
-from micampo.panel.datos import (booleano, fecha, fecha_requerida, numero_json, numero_texto, objeto, referencia, texto_o_nada,
-                                 uuid_de)
+from micampo.operaciones.iva import fijar_muestra_iva
+from micampo.panel.datos import (booleano, fecha, fecha_requerida, iva_json, numero_json, numero_texto, objeto, referencia,
+                                 texto_o_nada, uuid_de)
 
 DIAS_POR_DEFECTO = 30
 
@@ -51,6 +52,12 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         def operacion(conn, cuerpo):
             op_valores.fijar_equipos_propios(conn, objeto(cuerpo).get("equipos"))
             return configuracion(conn)
+        return await con_cuerpo(request, operacion)
+
+    @rutas.put("/configuracion/iva")
+    async def put_iva(request: Request):
+        def operacion(conn, cuerpo):
+            return {"muestra_iva": fijar_muestra_iva(conn, objeto(cuerpo).get("muestra_iva"))}
         return await con_cuerpo(request, operacion)
 
     # Campos y lotes (RF-01) ----------------------------------------------------------------------------------------
@@ -400,10 +407,11 @@ def _costos(l: op_labores.Labor) -> dict | None:
     c = l.costos
     if c is None:
         return None
-    return {"precio_servicio_ha_usd": _texto(c.precio_servicio_ha_usd),
-            "costo_servicio_usd": _texto(c.costo_servicio_usd), "costo_insumos_usd": _texto(c.costo_insumos_usd),
-            "costo_total_usd": _texto(c.costo_total_usd), "costo_total_ha_usd": _texto(c.costo_total_ha_usd),
-            "costo_incompleto": c.costo_incompleto}
+    r = {"precio_servicio_ha_usd": _texto(c.precio_servicio_ha_usd),
+         "costo_servicio_usd": _texto(c.costo_servicio_usd), "costo_insumos_usd": _texto(c.costo_insumos_usd),
+         "costo_total_usd": _texto(c.costo_total_usd), "costo_total_ha_usd": _texto(c.costo_total_ha_usd),
+         "costo_incompleto": c.costo_incompleto}
+    return r if c.iva is None else {**r, "iva": iva_json(c.iva)}
 
 
 def _temporales(l: op_labores.Labor) -> dict | None:

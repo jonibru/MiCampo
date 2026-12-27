@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useAnularCombustible } from "../../api/combustible";
 import type { AnulacionCarga, Combustible, TipoCombustible } from "../../api/tipos";
 import { DialogoAnularCarga, FilasAnulacion } from "../../ui/AnularCarga";
+import { FilasIva, textoIva } from "../../ui/iva";
 import { quien } from "../../ui/FilaCarga";
 import { fechaCorta, momento } from "../../util/fechas";
 import { formatearImporte, formatearSinCeros, sumarTextos } from "../../util/numeros";
@@ -18,9 +19,10 @@ export const sinSigno = (l: string) => l.replace(/^-/, "");
 const negativo = (l: string) => (l.startsWith("-") ? l.slice(1) : `-${l}`);
 const signo = (l: string) => Math.sign(Number(l));
 
-/** "$ 2.050 por litro · total $ 10.250.000": lo que dijo la persona, en la moneda de la carga. Vacío sin precio o sin permiso (RB-18). */
+/** "$ 2.050 por litro · total $ 10.250.000": lo que dijo la persona, en la moneda de la carga; con el IVA prendido, la cuenta con el IVA. Vacío sin precio o sin permiso (RB-18). */
 export function precioDe(c: Combustible): string | null {
   if (!c.moneda || !c.precio_litro || !c.importe_total) return null;
+  if (c.iva) return textoIva(c.iva);
   const importe = (v: string) => formatearImporte(v, c.moneda!).replace(" ", "\u00a0"); // el "$" no queda solo al cortar el renglón
   return `${importe(c.precio_litro)} por litro · total ${importe(c.importe_total)}`;
 }
@@ -57,9 +59,10 @@ export function DetalleGasoil({ gasoil: g, anulacion, alAnular, children }: {
         <tbody>
           <tr><th scope="row">Litros</th><td>{litros(g.litros)}</td></tr>
           {g.proveedor && <tr><th scope="row">Proveedor</th><td>{g.proveedor}</td></tr>}
-          {g.moneda && g.precio_litro && <tr><th scope="row">Precio por litro</th><td>{formatearImporte(g.precio_litro, g.moneda)}</td></tr>}
-          {g.moneda && g.importe_total && <tr><th scope="row">Total</th><td>{formatearImporte(g.importe_total, g.moneda)}</td></tr>}
-          {g.total_usd && g.moneda === "ARS" && <tr><th scope="row">Total en dólares</th><td>US$ {formatearSinCeros(g.total_usd)}</td></tr>}
+          {g.moneda && g.precio_litro && <tr><th scope="row">Precio por litro</th><td>{formatearImporte(g.precio_litro, g.moneda)}{g.iva && (g.precio_con_iva ? " con IVA" : " sin IVA")}</td></tr>}
+          {g.iva && <FilasIva iva={g.iva} />}
+          {!g.iva && g.moneda && g.importe_total && <tr><th scope="row">Total</th><td>{formatearImporte(g.importe_total, g.moneda)}</td></tr>}
+          {!g.iva && g.total_usd && g.moneda === "ARS" && <tr><th scope="row">Total en dólares</th><td>US$ {formatearSinCeros(g.total_usd)}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(g)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(g.creado_en)}</td></tr>
           <FilasAnulacion anulacion={anulacion} />

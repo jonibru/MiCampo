@@ -64,7 +64,8 @@ Quién soy y qué puedo ver. El panel lo pide al entrar.
     { "id": "uuid", "nombre": "La Esperanza", "rol": "dueno" },
     { "id": "uuid", "nombre": "El Ombú", "rol": "encargado" }
   ],
-  "telefono_por_verificar": null
+  "telefono_por_verificar": null,
+  "muestra_iva": false
 }
 ```
 
@@ -73,6 +74,7 @@ Quién soy y qué puedo ver. El panel lo pide al entrar.
 - `es_administrador`: la marca de administrador de `usuario` (RF-42).
 - `establecimientos`: los de sus membresías activas, con su rol en cada uno, ordenados por nombre. Si hay más de uno, el panel ofrece cambiar (RF-28).
 - `telefono_por_verificar`: el WhatsApp que falta activar en una cuenta nueva (`"+5493735401122"`), o `null` si no hay nada que activar (RF-23). Mientras tenga valor, Inicio muestra la tarjeta para activarlo y vuelve a pedir `/api/yo` cada 5 segundos.
+- `muestra_iva`: si a esta persona se le muestra el IVA: el establecimiento lo tiene prendido **y** ve costos (ver "IVA").
 - 403 `sin_acceso` si no tiene membresía activa.
 
 ### `POST /api/yo/establecimiento` · implementado
@@ -263,11 +265,39 @@ Lo que el panel necesita para armar los formularios. Se pide al entrar y se guar
 - `tipos_labor` y `cultivos`: tablas globales `tipo_labor` y `cultivo`, en el orden en que se cargaron.
 - `costeo` (cambio del 17/12/2026): `por_ha` (precio por ha de referencia o costo dicho; todas las labores salvo "otra", carpida manual incluida) o `costo_dicho` (solo "otra": el costo que dice el usuario, sin valor de referencia). Ya no existe `temporales`.
 
+### `PUT /api/configuracion/iva` · implementado (26/12/2026)
+
+Prende o apaga el IVA en el panel y en el bot. Cuerpo y respuesta: `{ "muestra_iva": true }`. Solo el dueño: 403 `sin_permiso` "Solo el dueño puede prender o apagar el IVA.". 422 "Decí si querés ver el IVA o no." (`muestra_iva`).
+
 ### `PUT /api/configuracion/equipos` · postergado (17/12)
 
 No se implementa por ahora: Equipos salió del panel y queda para después. Lo que sigue es la propuesta, para cuando se retome.
 
 Solo el dueño (403 `sin_permiso` "Solo el dueño puede cambiar los equipos propios."). Cuerpo `{ "equipos": ["mosquito", "dron"] }`, cualquier subconjunto de `mosquito`, `dron`, `avion` (vacío = todas las pulverizaciones son contratadas). Respuesta 200 con el `GET /api/configuracion` actualizado. Error 422: "Ese equipo no existe." (campo `equipos`).
+
+## IVA (26/12/2026; RN-01, RN-10, RB-18) · compras, gasoil, labores y gastos
+
+Los costos se guardan, se suman y se mandan **siempre sin IVA**. El IVA se calcula al mostrarlo (`micampo/operaciones/iva.py`), así que prenderlo o apagarlo no cambia ningún costo. Con el IVA apagado, o para quien no ve costos, las respuestas no traen ninguna clave de IVA.
+
+**Alícuotas:** 10,5% los fertilizantes; 21% el resto de los insumos y el gasoil. No llevan los servicios, los desmontes, el embolsado ni la semilla de uso propio.
+
+**Para no contarlo dos veces:** la compra lleva el IVA de lo comprado; la labor y el gasto, el de los insumos aplicados, aparte; el gasoil, solo en su compra (nunca en `entrega`) y no entra al lote.
+
+```json
+"iva": {
+  "lineas": [
+    { "alicuota": "21", "base_usd": "2100.00", "iva_usd": "441.00", "base_ars": null, "iva_ars": null },
+    { "alicuota": "10.5", "base_usd": "1800.00", "iva_usd": "189.00", "base_ars": null, "iva_ars": null }
+  ],
+  "iva_usd": "630.00",
+  "costo_usd": "3900.00", "total_usd": "4530.00", "costo_ars": null, "total_ars": null
+}
+```
+
+- Una línea por alícuota, primero la de 21%; `lineas` vacía si nada lleva IVA. Se redondea una vez por alícuota, sobre la suma.
+- Los importes en pesos van solo en una carga en pesos.
+- `costo_*` (sin IVA) y `total_*` (con IVA) van solo en las compras de insumos y de gasoil. En sus listas, solo en US$ para los insumos.
+- En `costos` de una labor y en los gastos de lote, campaña, establecimiento y período van solo `lineas` e `iva_usd`: **no están sumados** en `total_usd`, y el panel lo muestra aparte.
 
 ## Campos y lotes (RF-01) · pantalla 2
 
@@ -880,8 +910,10 @@ Es una **nota informativa**: litros y fecha, con el precio opcional en la compra
 
 ```json
 { "tipo": "compra", "fecha": "2026-12-04", "litros": "5000", "proveedor": "YPF Agro",
-  "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
+  "precio_litro": "2050", "importe_total": null, "moneda": "ARS", "precio_con_iva": true }
 ```
+
+`precio_con_iva` dice si el precio trae el IVA adentro; sin mandarlo, sí. Se guarda siempre, con el IVA prendido o apagado (422 "Decí si el precio es con IVA o sin IVA."). El precio se guarda como se dijo. Con el IVA prendido, la revisión, la carga y la lista traen `iva` (y `precio_con_iva`) si hay precio; al revisar en pesos, los importes en US$ van en `null`, porque todavía no se tomó el tipo de cambio.
 
 `tipo` es obligatorio. `proveedor` es opcional: una nota, el saldo es uno solo. El precio es opcional y va solo en la compra: `precio_litro` o `importe_total` (el de la factura), uno de los dos o ninguno. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
 
@@ -928,7 +960,7 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 
 ```json
 {
-  "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur",
+  "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur", "precios_con_iva": false,
   "items": [
     { "producto_id": "uuid", "cantidad": "200", "precio_unitario": "4.5" },
     { "catalogo_id": "uuid", "cantidad": "10" },
@@ -938,6 +970,7 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 ```
 
 - `moneda`: `USD` por defecto, o `ARS`. No se manda `tipo_cambio` (422 "El tipo de cambio no se carga: se usa el actual."). Fecha sin futuro. `proveedor` es opcional (hasta lo que acepte la base; vacío = `null`). Hasta 50 productos.
+- `precios_con_iva`: si los precios traen el IVA adentro; sin mandarlo, no (422 "Decí si los precios son con IVA o sin IVA."). Si lo traen, se guarda el precio sin IVA en `precio_unitario`, que es el que va a la referencia y a los costos, y el dicho en `precio_con_iva`. Con el IVA prendido, la respuesta trae `iva` y cada renglón su `precio_con_iva` (`null` si se dijo sin IVA).
 - Cada renglón lleva **uno** de: `producto_id` (del establecimiento), `catalogo_id` (se agrega al establecimiento al cargar, RB-19) o `nuevo` (se crea en la misma transacción que la compra, **sin precio**: queda pendiente para el dueño, RB-28, RN-30). Con `precio_unitario` en una compra, el precio del producto nuevo pasa a ser ese. `nuevo` lleva lo mismo que `POST /api/productos` sin `precio_usd`: `nombre`, `categoria`, `unidad` y, según la categoría, `cultivo_id`, `kg_por_bolsa`, `semillas_por_bolsa`, `variedad`, `concentracion_pct`.
 - `cantidad` va en la unidad del producto (litros, kilos, bolsas), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto.
 

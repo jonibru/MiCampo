@@ -26,6 +26,9 @@ Pedido del 15/12/2026 (mejoras sugeridas después de B3, aprobadas):
 - El gasto de un período, por fecha de cada carga: de uno o varios lotes (labores; los desmontes se informan aparte)
   o de todo el establecimiento (labores, embolsado y desmontes).
 
+IVA (pedido del 26/12/2026): los totales van sin IVA, como siempre. Si el establecimiento lo tiene prendido, cada gasto trae
+además el IVA de los insumos aplicados (`iva`), para mostrarlo aparte: nunca está sumado (operaciones/iva.py).
+
 Las sumas se hacen en la base, en NUMERIC; acá solo se suman Decimal (nunca float).
 """
 from dataclasses import dataclass
@@ -37,6 +40,7 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, SinPermiso
 from micampo.operaciones.comun import ve_costos
+from micampo.operaciones.iva import ALICUOTA_SQL, Iva, iva_de_bases, muestra_iva
 
 CERO = Decimal("0")
 SIN_PERMISO = "No tenés permiso para ver costos. Pedile al dueño que te los habilite."
@@ -96,6 +100,7 @@ class GastoCiclo:
     por_labor: list[RubroLabor]
     desmontes: list[DesmonteDelLote]             # gasto del establecimiento: no suma (RN-18)
     pendientes: list[Pendiente]                  # qué le falta a cada labor con costo incompleto
+    iva: Iva | None = None                       # el de los insumos, no sumado; None si no se muestra
 
 
 @dataclass(frozen=True)
@@ -115,6 +120,7 @@ class GastoCampana:
     incompletas: int
     por_labor: list[RubroLabor]
     pendientes: list[Pendiente]
+    iva: Iva | None = None
 
 
 @dataclass(frozen=True)
@@ -133,6 +139,7 @@ class GastoEstablecimiento:
     total_ha_usd: Decimal | None                 # solo lo de los cultivos sobre esas ha
     incompletas: int
     pendientes: list[Pendiente]
+    iva: Iva | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +160,7 @@ class GastoPeriodo:
     por_labor: list[RubroLabor]
     pendientes: list[Pendiente]
     desmontes: list[DesmonteDelLote]             # de los lotes pedidos (no suman a un lote)
+    iva: Iva | None = None
 
 
 @dataclass(frozen=True)
@@ -249,6 +257,28 @@ def _pendientes(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> dict[UUID, l
     return salida
 
 
+_BASES_IVA = f"""select {ALICUOTA_SQL}, sum(i.costo_usd)
+      from labor_insumo i join labor l on l.id = i.labor_id join producto p on p.id = i.producto_id
+     where l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null and i.costo_usd is not null"""
+
+
+def iva_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> Iva | None:
+    """El IVA de los insumos aplicados en esos ciclos, todos juntos."""
+    if not muestra_iva(conn):
+        return None
+    return iva_de_bases(conn.execute(f"{_BASES_IVA} and l.ciclo_id = any(%s) group by 1", (ciclo_ids,)).fetchall())
+
+
+def _iva_por_ciclo(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> dict[UUID, Iva | None]:
+    if not muestra_iva(conn):
+        return dict.fromkeys(ciclo_ids)
+    bases: dict[UUID, list] = {i: [] for i in ciclo_ids}
+    for ciclo_id, *base in conn.execute(_BASES_IVA.replace("select ", "select l.ciclo_id, ", 1)
+                                        + " and l.ciclo_id = any(%s) group by 1, 2", (ciclo_ids,)).fetchall():
+        bases[ciclo_id].append(base)
+    return {i: iva_de_bases(b) for i, b in bases.items()}
+
+
 def _gasto_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> list[GastoCiclo]:
     """El gasto de cada ciclo visible, en el orden de `ciclo_ids`."""
     if not ciclo_ids:
@@ -300,6 +330,7 @@ def _gasto_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> list[Gasto
                   and (%s::date is null or fecha >= %s::date) and (%s::date is null or fecha < %s::date)
                 order by fecha, creado_en""", (f[3], f[12], f[12], f[11], f[11])).fetchall()
         desmontes[f[0]] = [DesmonteDelLote(*d) for d in filas]
+    ivas = _iva_por_ciclo(conn, ids)
     gastos = {}
     for (cid, nombre, estado, lote_id, lote, campo, cultivo_id, cultivo, anio, ha, inicio, cierre, _prev) in ciclos:
         servicios, insumos, n, incompletas = sumas[cid]
@@ -308,7 +339,7 @@ def _gasto_ciclos(conn: psycopg.Connection, ciclo_ids: list[UUID]) -> list[Gasto
         gastos[cid] = GastoCiclo(cid, nombre, estado, lote_id, lote, campo, cultivo_id, cultivo, anio, ha, inicio,
                                  cierre, servicios, insumos, emb, total, _por_ha(total, ha), n,
                                  incompletas + emb_incompletas, _ordenar(rubros[cid], ha), desmontes[cid],
-                                 pendientes.get(cid, []))
+                                 pendientes.get(cid, []), ivas[cid])
     return [gastos[i] for i in ciclo_ids if i in gastos]
 
 
@@ -359,7 +390,8 @@ def _campana(conn, cultivo_id: UUID, nombre_cultivo: str, campana_anio: int, cic
                         total, ha, _por_ha(total, ha), sum(x.labores for x in ciclos),
                         sum(x.incompletas for x in ciclos),
                         _ordenar(_juntar([r for x in ciclos for r in x.por_labor]), ha),
-                        sorted((p for x in ciclos for p in x.pendientes), key=lambda p: p.fecha))
+                        sorted((p for x in ciclos for p in x.pendientes), key=lambda p: p.fecha),
+                        iva_ciclos(conn, [x.ciclo_id for x in ciclos]))
 
 
 def fechas_campana(campana_anio: int) -> tuple[date, date]:
@@ -412,7 +444,7 @@ def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoE
                                 campanas, preparacion, produccion, des_usd, des_ha,
                                 total, ha, _por_ha(cultivos, ha),
                                 sum(x.incompletas for x in campanas) + sum(x.incompletas for x in preparacion),
-                                pendientes)
+                                pendientes, iva_ciclos(conn, list(gastos)))
 
 
 def gasto_periodo(conn: psycopg.Connection, desde: date, hasta: date, *,
@@ -459,8 +491,11 @@ def gasto_periodo(conn: psycopg.Connection, desde: date, hasta: date, *,
                   and fecha between %s and %s and lote_id = any(%s::uuid[]) order by fecha, creado_en""",
             (desde, hasta, lotes)).fetchall()]
     total = labores_usd + des_usd
+    iva = iva_de_bases(conn.execute(
+        f"{_BASES_IVA} and l.fecha between %s and %s and (%s::uuid[] is null or l.lote_id = any(%s::uuid[])) group by 1",
+        (desde, hasta, lotes, lotes)).fetchall()) if muestra_iva(conn) else None
     return GastoPeriodo(desde, hasta, lotes, servicios, insumos, embolsado, labores_usd, des_usd, total,
-                        ha, _por_ha(total, ha), n, incompletas, _ordenar(rubros, ha), pendientes, desmontes)
+                        ha, _por_ha(total, ha), n, incompletas, _ordenar(rubros, ha), pendientes, desmontes, iva)
 
 
 _DEL_DETALLE = """l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null

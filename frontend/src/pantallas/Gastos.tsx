@@ -7,6 +7,7 @@ import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoIncompletas, CostoGrande, ImporteGasto, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
+import { IvaAparte } from "../ui/iva";
 import { surcoDeCultivo, type Surco } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
 import { campanaDeFecha, hoy, nombreCampana } from "../util/fechas";
@@ -89,6 +90,7 @@ function Resumen({ g }: { g: GastoEstablecimiento }) {
           </ul>
           {Number(g.total_usd) > Number(cultivos) && <dl className="datos" style={{ marginTop: "0.75rem" }}><dt>Total del establecimiento</dt><dd className="total">{formatearImporte(g.total_usd, "USD")}</dd></dl>}
           </>}
+          <IvaAparte iva={g.iva} />
           <PendientesDeCosto pendientes={g.pendientes} />
         </>
       )}

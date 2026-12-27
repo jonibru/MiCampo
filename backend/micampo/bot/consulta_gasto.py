@@ -23,6 +23,8 @@ dijeron. Los números salen de micampo.operaciones.gastos, la misma operación d
   cada labor y los insumos usados con su cantidad, o una sola de las dos partes si preguntan por esa. Sin fechas: para
   eso está el historial. En un campo con granos distintos o al comparar: los dos importes en cada línea.
 - Lote ambiguo, inexistente o «este lote» sin nombre: se ayuda a hacer la consulta completa.
+- Con el IVA prendido, el de los insumos va en un renglón aparte, abajo: los totales no lo suman (pedido del 26/12/2026).
+  No va al comparar ni donde no hay un total.
 - El desmonte de un lote es gasto del establecimiento (RN-18): se aclara aparte, no suma al lote.
 - Las labores con costo incompleto suman lo que tienen; se dice cuáles son y qué les falta.
 - Solo dueño o encargado con costos habilitados; si no, se responde que no tiene permiso (HU-08).
@@ -40,6 +42,7 @@ from micampo.bot.textos import normalizar
 from micampo.operaciones import gastos as op
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.comun import ve_costos
+from micampo.operaciones.iva import Iva
 
 CAMPANAS = ("actual", "anterior", "anio")
 COMPARAR = ("anterior", "anio")
@@ -216,6 +219,17 @@ def _partes(x, d: op.DetalleGasto, desglose: str, ha: Decimal, lotes: int | None
     return lineas
 
 
+def _iva(iva: Iva | None) -> list[str]:
+    """«Aparte, IVA de insumos: US$ 630 (21%: US$ 441 y 10,5%: US$ 189).»; vacío si no se muestra o no hay."""
+    if iva is None or not iva.lineas:
+        return []
+    if len(iva.lineas) == 1:
+        [x] = iva.lineas
+        return [f"Aparte, IVA de insumos: {_usd(x.iva_usd)} ({fmt_numero(x.alicuota)}%)."]
+    partes = " y ".join(f"{fmt_numero(x.alicuota)}%: {_usd(x.iva_usd)}" for x in iva.lineas)
+    return [f"Aparte, IVA de insumos: {_usd(iva.sumar('iva_usd'))} ({partes})."]
+
+
 def _detalle_ciclos(conn, ciclos: list[op.GastoCiclo], donde: str, desglose: str, nombres: dict | None) -> str:
     """El desglose de uno o varios lotes con el mismo grano y campaña. Con `nombres`, también el total de cada lote."""
     total, ha = sum((g.total_usd for g in ciclos), Decimal(0)), sum((g.ha_limpias for g in ciclos), Decimal(0))
@@ -229,6 +243,8 @@ def _detalle_ciclos(conn, ciclos: list[op.GastoCiclo], donde: str, desglose: str
                    for g in ciclos[:MAX_LINEAS]]
         if len(ciclos) > MAX_LINEAS:
             lineas.append(f"- Y {len(ciclos) - MAX_LINEAS} lotes más en el panel.")
+    if desglose != "servicios":
+        lineas += _iva(op.iva_ciclos(conn, [g.ciclo_id for g in ciclos]))
     pendientes = sorted((p for g in ciclos for p in g.pendientes), key=lambda p: p.fecha)
     lineas += _ojo(sum(g.incompletas for g in ciclos), pendientes, nombres)
     if len(ciclos) == 1:
@@ -276,7 +292,8 @@ def _partes_del_total(x) -> str:
 
 
 def _detalle_ciclo(g: op.GastoCiclo, donde: str) -> str:
-    lineas = [f"Gasto en {donde}, {_ciclo(g)}: {_usd(g.total_usd)}{_por_ha(g)}.", _partes_del_total(g)]
+    lineas = [f"Gasto en {donde}, {_ciclo(g)}: {_usd(g.total_usd)}{_por_ha(g)}.", _partes_del_total(g),
+              *_iva(g.iva)]
     lineas += _ojo(g.incompletas, g.pendientes)
     lineas += [x for x in (_desmontes(g.desmontes),) if x]
     return "\n".join(lineas)
@@ -333,6 +350,7 @@ def _lugar(conn, lugar: consulta_lote.Lugar, anio, cultivo, desglose, detalle) -
         por_ha = f" ({_usd(op._por_ha(total, ha))}/ha en {fmt_numero(ha)} ha)" if ha > 0 else ""
         lineas.append(f"Total: {_usd(total)}{por_ha}.")
         lineas.append(_partes_del_total(_sumar(ciclos)))
+        lineas += _iva(op.iva_ciclos(conn, [g.ciclo_id for g in ciclos]))
     else:
         con_campana = next((g for g in ciclos if g.cultivo and g.campana_anio), None)
         ejemplo = (f", por ejemplo {_ejemplo_campana(con_campana.cultivo, con_campana.campana_anio)}"
@@ -361,6 +379,7 @@ def _campana(conn, anio: int, cultivo: tuple, desglose, detalle) -> tuple[str, d
                for g in c.ciclos[:MAX_LINEAS]]
     if len(c.ciclos) > MAX_LINEAS:
         lineas.append(f"- Y {len(c.ciclos) - MAX_LINEAS} lotes más en el panel.")
+    lineas += _iva(c.iva)
     lineas += _ojo(c.incompletas, c.pendientes, nombres)
     return "\n".join(lineas), {**detalle, "resultado": "campana"}
 
@@ -379,6 +398,7 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
         lineas += _partes(_sumar(ciclos), op.detalle_ciclos(conn, [g.ciclo_id for g in ciclos]), desglose, ha,
                           len({g.lote_id for g in ciclos}))
         if desglose != "todo":
+            lineas += _iva(e.iva) if desglose == "insumos" else []
             return "\n".join(lineas + _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))), detalle
         lineas.append("Por cultivo:")
     else:
@@ -396,6 +416,7 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
         aparte = [q for q, hay in (("lotes en preparación", e.en_preparacion), ("desmontes", e.desmontes_usd)) if hay]
         sin = f", sin contar {' ni '.join(aparte)}" if aparte else ""
         lineas.append(f"Los cultivos: {_usd(e.total_ha_usd)}/ha en {fmt_numero(e.ha)} ha{sin}.")
+    lineas += _iva(e.iva)
     lineas += _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))
     return "\n".join(lineas), detalle
 
@@ -418,6 +439,8 @@ def _periodo(conn, lugar: consulta_lote.Lugar | None, periodo, desglose, detalle
         lineas += [x for x in (_partes_del_total(g),) if g.insumos_usd or g.servicios_usd or g.embolsado_usd]
     if lugar is None and g.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(g.desmontes_usd)}")
+    if desglose != "servicios":
+        lineas += _iva(g.iva)
     nombres = _nombres_lotes(conn) if lugar is None or lugar.es_campo else None
     lineas += _ojo(g.incompletas, g.pendientes, nombres)
     lineas += [x for x in (_desmontes(g.desmontes, "al lote" if lugar and not lugar.es_campo else "a los lotes"),)

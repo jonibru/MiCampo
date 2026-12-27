@@ -49,6 +49,8 @@ export interface CombustibleSim {
   tipo_cambio: string | null;
   total_usd: string | null;
   precio_litro_usd: string | null;
+  /** Sin decirlo, con el IVA adentro. */
+  precio_con_iva?: boolean;
   origen: Origen;
   creado_por: string;
   creado_en: string;
@@ -69,7 +71,9 @@ export interface CompraSim {
   items: {
     producto_id: string;
     cantidad: string; // 3 decimales
-    precio_unitario: string | null; // 4 decimales, en la moneda de la compra
+    precio_unitario: string | null; // 4 decimales, en la moneda de la compra, sin IVA
+    /** El dicho, si traía el IVA adentro. */
+    precio_con_iva?: string | null;
     precio_unitario_usd: string | null;
     precio_de_referencia: boolean;
     /** El precio de referencia del producto antes de la compra, para volver a él al anularla (RN-04). */
@@ -263,7 +267,7 @@ export const TIPOS_LABOR: TipoLabor[] = [
 ];
 
 export interface EstadoSim {
-  establecimiento: { id: string; nombre: string; visibilidad_encargado: Visibilidad };
+  establecimiento: { id: string; nombre: string; visibilidad_encargado: Visibilidad; muestra_iva: boolean };
   usuarios: Record<string, UsuarioSim>;
   /** token → id de usuario */
   tokens: Record<string, string>;
@@ -316,7 +320,7 @@ export function nuevoId(): string {
 
 export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): EstadoSim {
   const estado: EstadoSim = {
-    establecimiento: { id: "est-1", nombre: "La Esperanza", visibilidad_encargado: "sin_costos" },
+    establecimiento: { id: "est-1", nombre: "La Esperanza", visibilidad_encargado: "sin_costos", muestra_iva: false },
     usuarios: {
       "u-dueno": { id: "u-dueno", nombre: "Juan Pérez", rol: "dueno", activa: true },
       "u-encargado": { id: "u-encargado", nombre: "Pedro Gómez", rol: "encargado", activa: true },

@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.7"
+VERSION_PROMPT = "2026-12-26.8"
 
 CONTEXTO = """
 
@@ -294,6 +294,7 @@ Lo que no se dice va en null: no inventes datos ni completes con valores típico
 
 _MONEDA = {"anyOf": [{"type": "string", "enum": ["ARS", "USD"]}, {"type": "null"}]}
 _NUMERO = {"type": ["number", "null"]}
+_IVA = {"anyOf": [{"type": "string", "enum": ["incluido", "aparte"]}, {"type": "null"}]}
 _TEXTO = {"type": ["string", "null"]}
 
 
@@ -443,12 +444,14 @@ cosas. Se compra una cantidad y la van trayendo de a poco, así que importa cuá
 - precio_litro: el precio por litro, si se dice. null si no.
 - total: el importe total (de la factura), solo si se dice el total y no el precio por litro. null si no.
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice.
+- iva: "incluido" si dice que el precio es con IVA, "aparte" si dice que es más IVA o sin IVA. null si no nombra el IVA. El
+  precio va como lo dice, sin hacer la cuenta.
 - proveedor: a quién o dónde se compró, o quién lo trajo, si lo nombra ("en la cooperativa", "a YPF"). null si no."""
     + _FECHA + _NUMEROS + _CORRECCION,
     _objeto({"movimiento": {"anyOf": [{"type": "string", "enum": ["compra", "entrega", "compra_entregada"]},
                                       {"type": "null"}]},
-             "litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA, "proveedor": _TEXTO,
-             "fecha_dicha": _TEXTO}),
+             "litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA, "iva": _IVA,
+             "proveedor": _TEXTO, "fecha_dicha": _TEXTO}),
 )
 
 EXTRACTORES["silobolsa"] = (
@@ -512,6 +515,8 @@ dólares el litro"). El gasoil no es una compra de productos.
   fertilizante), o se omite; en semillas, el cultivo ("soja", "maíz") y los kg por bolsa si se dicen. Lista vacía
   si no se nombra ningún producto.
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice. Una sola para toda la compra.
+- iva: "incluido" si dice que los precios son con IVA, "aparte" si dice que son más IVA o sin IVA. null si no nombra el IVA.
+  Los precios van como los dice, sin hacer la cuenta.
 - proveedor: a quién o dónde se compró, si lo dice ("en la cooperativa", "a Agro Sur"). null si no.
 - items_quitar: solo en una corrección, los productos que la persona dice que no compró. Lista vacía si no.
 
@@ -519,7 +524,7 @@ Dentro de items, un dato que no se dice no se escribe (se omite); no va en null.
 En una corrección, en items va solo el producto que cambia, con lo que cambia.""",
     _objeto({
         "items": {"type": "array", "items": _ITEM_COMPRA},
-        "moneda": _MONEDA, "proveedor": _TEXTO, "fecha_dicha": _TEXTO,
+        "moneda": _MONEDA, "iva": _IVA, "proveedor": _TEXTO, "fecha_dicha": _TEXTO,
         "items_quitar": {"type": "array", "items": {"type": "string"}},
     }),
 )

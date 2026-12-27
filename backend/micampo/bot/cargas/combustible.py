@@ -4,13 +4,15 @@
 favor y lo que traen se descuenta. Las reglas son las del panel (preparar_combustible y cargar_combustible); acá se
 arma el borrador y se pregunta lo que falta.
 
-Datos del borrador: {"movimiento", "fecha", "fecha_dicha", "litros", "precio_litro", "total", "moneda", "proveedor"};
+Datos del borrador: {"movimiento", "fecha", "fecha_dicha", "litros", "precio_litro", "total", "moneda", "proveedor",
+"iva": "incluido" | "aparte" | None};
 importes como texto, moneda "ARS", "USD" o None (pesos, como en el panel) y movimiento uno de TIPOS. Si no queda claro
 si lo compró o se lo trajeron, se pregunta con botones: nunca se supone. Los borradores de antes no lo traen.
 
 El precio es opcional (decisión del 21/12/2026) y va con la compra: por litro o el total, uno de los dos. Si no se dice,
 no se pregunta ni se completa con el de otra carga. Es una nota: no suma a ningún costo, porque el precio de cada labor
-ya incluye el gasoil (RN-11), y la confirmación lo aclara.
+ya incluye el gasoil (RN-11), y la confirmación lo aclara. Se toma con el IVA adentro, como en el surtidor, salvo que se diga
+«más IVA» (pedido del 26/12/2026); la confirmación lo separa solo si el establecimiento tiene prendido el IVA.
 
 Antes del Sí la carga se hace de verdad en un punto de guardado y se deshace, como la revisión de la labor: así un
 error de la base (todavía no hay tipo de cambio) aparece antes de confirmar, quien ve costos ve el total en US$ y se
@@ -26,7 +28,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.bot.cargas import Revision
-from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
+from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, iva_dicho, lineas_iva, numero_suelto
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -134,7 +136,7 @@ class Combustible:
                 "fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
                 "litros": a_texto(extraido.get("litros")), "precio_litro": a_texto(extraido.get("precio_litro")),
                 "total": a_texto(extraido.get("total")), "moneda": _moneda(extraido.get("moneda")),
-                "proveedor": extraido.get("proveedor") or None}
+                "proveedor": extraido.get("proveedor") or None, "iva": iva_dicho(extraido.get("iva"))}
 
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:
@@ -156,6 +158,8 @@ class Combustible:
             nuevos.pop("sin_el_precio", None)
         if _moneda(extraido.get("moneda")):
             nuevos["moneda"] = extraido["moneda"]
+        if iva_dicho(extraido.get("iva")):
+            nuevos["iva"] = extraido["iva"]
         if _SIN_PRECIO.search(normalizar(texto)):
             nuevos["precio_litro"], nuevos["total"], nuevos["moneda"] = None, None, None
         if extraido.get("fecha_dicha"):
@@ -163,7 +167,7 @@ class Combustible:
             nuevos["fecha_dicha"] = extraido["fecha_dicha"]
             nuevos["fecha"] = fecha.isoformat() if fecha else None
         cambios = [{"campo": c, "antes": datos.get(c), "despues": nuevos.get(c)}
-                   for c in ("movimiento", "fecha", "litros", "precio_litro", "total", "moneda", "proveedor")
+                   for c in ("movimiento", "fecha", "litros", "precio_litro", "total", "moneda", "proveedor", "iva")
                    if nuevos.get(c) != datos.get(c)]
         return nuevos, cambios
 
@@ -214,7 +218,11 @@ class Combustible:
             return Revision(falta=_CAMPO_DEL_ERROR.get(e.campo, "precio"), error=str(e))
         cargado = resultado[0]
         detalle = []
-        if cargado.total_usd is not None and ve_costos(conn):     # RB-18: lo calculado, solo para quien ve costos
+        if cargado.iva is not None:
+            linea = cargado.iva.lineas[0]
+            detalle = [f"IVA: {'incluido en ese precio' if cargado.precio_con_iva else 'aparte, ese precio es sin IVA'}.",
+                       *lineas_iva(cargado.iva, linea.base_usd, linea.base_ars)]
+        elif cargado.total_usd is not None and ve_costos(conn):   # RB-18: lo calculado, solo para quien ve costos
             en_usd = f"US$ {fmt_numero(cargado.total_usd)}"
             if datos.get("precio_litro") is not None:
                 total = fmt_plata(cargado.importe_total, cargado.moneda)
@@ -286,7 +294,7 @@ class Combustible:
         return preparar_combustible(hoy=hoy, tipo=datos.get("movimiento"), fecha=_fecha(datos),
                                     litros=datos.get("litros"), precio_litro=datos.get("precio_litro"),
                                     total=datos.get("total"), moneda=datos.get("moneda"),
-                                    proveedor=datos.get("proveedor"))
+                                    proveedor=datos.get("proveedor"), con_iva=datos.get("iva") != "aparte")
 
     def _precio(self, datos: dict) -> str | None:
         """Lo que dijo la persona, en su moneda (también al encargado sin costos: es su dato)."""

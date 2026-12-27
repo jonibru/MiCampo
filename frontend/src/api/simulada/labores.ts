@@ -1,13 +1,14 @@
 // API simulada: labores y cierre de lote (docs/api-panel.md, "Labores"). Calcula costos y stock como la base
 // (RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36), con aritmética exacta, y copia sus mensajes.
 import { http, HttpResponse } from "msw";
-import type { CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TipoLabor } from "../tipos";
+import type { CategoriaProducto, CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TipoLabor } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
 import { referenciaDe } from "./referencias";
 import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { aLote } from "./campos";
+import { ivaDeCostos, ivaDeLabores, muestraIva } from "./iva";
 import { veCostos, stockDe } from "./productos";
 import {
   CULTIVOS, TC_SIM, TIPOS_LABOR, nuevoId, valorA, type CatalogoSim, type CicloSim, type EstadoSim, type LaborSim, type LoteSim, type ProductoSim, type UsuarioSim,
@@ -33,7 +34,7 @@ interface Info {
   producto: ProductoSim | null;
   catalogo: CatalogoSim | null;
   nombre: string;
-  categoria: string;
+  categoria: CategoriaProducto;
   unidad: string;
   cultivo_id: string | null;
   kg_por_bolsa: string | null;
@@ -92,7 +93,7 @@ export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
         ...(ve ? { precio_unitario_usd: i.precio_unitario, costo_usd: i.costo } : {}),
       };
     }),
-    ...(ve ? { costos: { precio_servicio_ha_usd: l.costos.precio_servicio_ha_usd, costo_servicio_usd: l.costos.costo_servicio_usd, costo_insumos_usd: l.costos.costo_insumos_usd, costo_total_usd: l.costos.costo_total_usd, costo_total_ha_usd: l.costos.costo_total_ha_usd, costo_incompleto: l.costos.costo_incompleto }, costo_real: l.costo_real } : {}),
+    ...(ve ? { costos: { precio_servicio_ha_usd: l.costos.precio_servicio_ha_usd, costo_servicio_usd: l.costos.costo_servicio_usd, costo_insumos_usd: l.costos.costo_insumos_usd, costo_total_usd: l.costos.costo_total_usd, costo_total_ha_usd: l.costos.costo_total_ha_usd, costo_incompleto: l.costos.costo_incompleto, ...(muestraIva(estado, u) ? { iva: ivaDeLabores(estado, [l]) } : {}) }, costo_real: l.costo_real } : {}),
     origen: l.origen,
     creado_por: { id: l.creado_por, nombre: estado.usuarios[l.creado_por]?.nombre ?? null },
     creado_en: l.creado_en,
@@ -322,7 +323,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
         dosis_ha: i.dosis_ha, unidad_dosis: i.unidad_dosis as "l", cantidad_producto: aTexto(i.cantidad, 3), stock_despues: aTexto(i.stock_despues, 3),
         ...(ve ? { precio_unitario_usd: i.precio === null ? null : aTexto(i.precio, 4), costo_usd: i.costo === null ? null : aTexto(i.costo, 2) } : {}),
       })),
-      ...(ve ? { costos: ev.costos } : {}),
+      ...(ve ? { costos: { ...ev.costos, ...(muestraIva(estado, u) ? { iva: ivaDeCostos(ev.insumos.map((i) => ({ producto: i.info, costo: i.costo === null ? null : aTexto(i.costo, 2) }))) } : {}) } } : {}),
       avisos: ev.avisos,
     };
   }

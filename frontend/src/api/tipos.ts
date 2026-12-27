@@ -14,6 +14,8 @@ export interface Yo {
   establecimientos: { id: string; nombre: string; rol: Rol }[];
   /** El WhatsApp que falta activar en una cuenta nueva; null si no hay nada que activar (RF-23). */
   telefono_por_verificar: string | null;
+  /** Si se le muestra el IVA de insumos y gasoil: está prendido y ve costos (RB-18). Un backend anterior no lo manda. */
+  muestra_iva?: boolean;
 }
 
 /** El código que la persona le manda al bot para activar su WhatsApp (POST /api/cuenta/codigo-telefono). */
@@ -97,6 +99,29 @@ export type Moneda = "USD" | "ARS";
 /** compra: se compró y falta que lo traigan. entrega: lo trajeron o se retiró. compra_entregada: las dos cosas a la vez. */
 export type TipoCombustible = "compra" | "entrega" | "compra_entregada";
 
+/** El IVA de una alícuota (docs/api-panel.md, "IVA"). Los pesos, solo en una carga en pesos. */
+export interface LineaIva {
+  alicuota: "21" | "10.5";
+  base_usd: string | null;
+  iva_usd: string | null;
+  base_ars: string | null;
+  iva_ars: string | null;
+}
+
+/** El IVA de lo que se muestra, nunca sumado al costo. No viene si está apagado o si la persona no ve costos (RB-18). */
+export interface Iva {
+  lineas: LineaIva[];
+  iva_usd: string | null;
+}
+
+/** El de una compra lleva también el costo sin IVA y el total con IVA; en una lista, solo en US$. */
+export interface IvaCompra extends Iva {
+  costo_usd: string | null;
+  total_usd: string | null;
+  costo_ars?: string | null;
+  total_ars?: string | null;
+}
+
 export interface Combustible {
   id: string;
   tipo: TipoCombustible;
@@ -117,6 +142,9 @@ export interface Combustible {
   tipo_cambio?: string | null;
   total_usd?: string | null;
   precio_litro_usd?: string | null;
+  /** Si el precio dicho trae el IVA adentro. Con `iva`. */
+  precio_con_iva?: boolean;
+  iva?: IvaCompra;
 }
 
 /** Lo comprado que falta que traigan (decisión del 23/12/2026): de siempre, no del período. Negativo si trajeron de más. */
@@ -137,6 +165,7 @@ export interface ListaCombustible {
   comprado: string;
   traido: string;
   total_usd?: string;
+  iva?: IvaCompra;
   cargas: Combustible[];
 }
 
@@ -149,9 +178,11 @@ export interface DatosCombustible {
   importe_total: string | null;
   moneda: Moneda;
   proveedor: string | null;
+  /** Sin decirlo, el precio del gasoil trae el IVA adentro. */
+  precio_con_iva?: boolean;
 }
 
-export type RevisionCombustible = DatosCombustible;
+export type RevisionCombustible = DatosCombustible & { iva?: IvaCompra };
 
 export interface CostoDesmonte {
   importe: string;
@@ -606,6 +637,8 @@ export interface GastoCiclo {
   total_usd: string;
   /** Sobre las ha limpias del ciclo; null con 0 ha. */
   total_ha_usd: string | null;
+  /** El de los insumos, aparte: no está en el total. */
+  iva?: Iva;
   ha_limpias: string;
   labores: number;
   /** Cuántas labores tienen el costo incompleto: el total puede ser mayor. */
@@ -631,6 +664,8 @@ export interface GastoCampana {
   embolsado_usd: string;
   total_usd: string;
   total_ha_usd: string | null;
+  /** El de los insumos, aparte: no está en el total. */
+  iva?: Iva;
   ha_limpias: string;
   labores: number;
   incompletas: number;
@@ -653,6 +688,8 @@ export interface GastoEstablecimiento {
   ha: string;
   /** Solo lo de los cultivos: lotes en preparación y desmontes suman en el total pero no acá. */
   total_ha_usd: string | null;
+  /** El de los insumos, aparte: no está en el total. */
+  iva?: Iva;
   incompletas: number;
   pendientes: PendienteGasto[];
   campanas: GastoCampana[];
@@ -672,6 +709,8 @@ export interface GastoPeriodo {
   total_usd: string;
   ha: string;
   total_ha_usd: string | null;
+  /** El de los insumos, aparte: no está en el total. */
+  iva?: Iva;
   labores: number;
   incompletas: number;
   por_labor: GastoPorLabor[];
@@ -758,6 +797,8 @@ export interface ItemCompra {
   cantidad: string;
   /** Por unidad del producto y en la moneda de la compra. */
   precio_unitario?: string | null;
+  /** El que se dijo, si traía el IVA adentro; `precio_unitario` va siempre sin IVA. */
+  precio_con_iva?: string | null;
   precio_unitario_usd?: string | null;
   /** true si no se dijo precio y el renglón se valuó al de referencia. */
   precio_de_referencia?: boolean;
@@ -778,6 +819,7 @@ export interface Compra {
   tipo_cambio?: string | null;
   monto_ars?: string | null;
   total_usd?: string;
+  iva?: IvaCompra;
   items: ItemCompra[];
   origen: Origen;
   creado_por: Persona;
@@ -789,6 +831,7 @@ export interface ListaCompras {
   desde: string;
   hasta: string;
   total_usd?: string;
+  iva?: IvaCompra;
   compras: Compra[];
 }
 
@@ -804,6 +847,8 @@ export interface ItemDatosCompra {
 export interface DatosCompra {
   fecha: string;
   moneda?: Moneda;
+  /** Si los precios traen el IVA adentro; sin decirlo, van sin IVA. */
+  precios_con_iva?: boolean;
   proveedor?: string | null;
   items: ItemDatosCompra[];
 }
@@ -815,6 +860,7 @@ export interface RevisionCompra {
   tipo_cambio?: string | null;
   monto_ars?: string | null;
   total_usd?: string;
+  iva?: IvaCompra;
   items: ItemCompra[];
   /** Un precio que se aleja más de 5 veces del promedio (RB-29): avisa y no frena la carga. */
   avisos: { producto: string; texto: string }[];
@@ -884,6 +930,7 @@ export interface CostosLabor {
   costo_total_usd: string;
   costo_total_ha_usd: string;
   costo_incompleto: boolean;
+  iva?: Iva;
 }
 
 export interface TipoLaborResumen {

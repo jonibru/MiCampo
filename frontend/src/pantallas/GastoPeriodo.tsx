@@ -7,6 +7,7 @@ import type { GastoPeriodo as Periodo } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
+import { IvaAparte } from "../ui/iva";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, hoy } from "../util/fechas";
 import { formatearImporte, formatearSinCeros, sumarTextos } from "../util/numeros";
@@ -87,6 +88,7 @@ function Resultado({ g, hoyAr }: { g: Periodo; hoyAr: string }) {
             <dt>Insumos</dt><dd>{formatearImporte(g.insumos_usd, "USD")}</dd>
             {sinLote && Number(g.desmontes_usd) > 0 && <><dt>Desmontes</dt><dd>{formatearImporte(g.desmontes_usd, "USD")}</dd></>}
           </dl>}
+          <IvaAparte iva={g.iva} />
           <GastoPorTipo lista={g.por_labor} />
           <PendientesDeCosto pendientes={g.pendientes} />
           {!sinLote && g.desmontes.length > 0 && (

@@ -10,6 +10,7 @@ import { hayCargasDesde, mmDesde, mmPorDia, useLluviasDelAnio } from "../api/llu
 import type { CargaDeLote, HistorialLote } from "../api/tipos";
 import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
+import { IvaAparte } from "../ui/iva";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
@@ -181,6 +182,7 @@ function GastoDelLote({ id }: { id: string }) {
               <dt className="datos__junto">Insumos</dt><dd className="datos__junto">{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
             </dl>
           )}
+          <IvaAparte iva={ciclo.iva} />
           <GastoPorTipo lista={ciclo.por_labor} />
           <PendientesDeCosto pendientes={ciclo.pendientes} />
           {ciclo.desmontes.length > 0 && (

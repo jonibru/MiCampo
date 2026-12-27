@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones import campos as op_campos
 from micampo.operaciones import gastos as op
-from micampo.panel.datos import fecha, uuid_de
+from micampo.panel.datos import fecha, iva_json, uuid_de
 from micampo.panel.rutas_labores import _lote
 
 
@@ -55,12 +55,18 @@ def _desmonte(d: op.DesmonteDelLote) -> dict:
     return {"id": str(d.id), "fecha": d.fecha.isoformat(), "ha": str(d.ha), "costo_usd": str(d.costo_usd)}
 
 
+def _iva(x) -> dict:
+    """El IVA de los insumos, aparte: no está sumado en ningún total. Sin la clave si no se muestra."""
+    return {} if x.iva is None else {"iva": iva_json(x.iva)}
+
+
 def _totales(x) -> dict:
     return {"servicios_usd": str(x.servicios_usd), "insumos_usd": str(x.insumos_usd),
             "embolsado_usd": str(x.embolsado_usd), "total_usd": str(x.total_usd),
             "total_ha_usd": _usd(x.total_ha_usd),
             "ha_limpias": str(x.ha_limpias), "labores": x.labores, "incompletas": x.incompletas,
-            "por_labor": [_rubro(r) for r in x.por_labor], "pendientes": [_pendiente(p) for p in x.pendientes]}
+            "por_labor": [_rubro(r) for r in x.por_labor], "pendientes": [_pendiente(p) for p in x.pendientes],
+            **_iva(x)}
 
 
 def _ciclo(c: op.GastoCiclo) -> dict:
@@ -110,7 +116,7 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date]) -> Non
                     "total_ha_usd": _usd(e.total_ha_usd), "incompletas": e.incompletas,
                     "pendientes": [_pendiente(p) for p in e.pendientes],
                     "campanas": [_campana_dict(c, con_ciclos=False) for c in e.campanas],
-                    "en_preparacion": [_ciclo(c) for c in e.en_preparacion]}
+                    "en_preparacion": [_ciclo(c) for c in e.en_preparacion], **_iva(e)}
 
     @rutas.get("/gasto")
     def gasto_periodo(request: Request, desde: str | None = None, hasta: str | None = None,
@@ -141,4 +147,4 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date]) -> Non
                     "labores": g.labores, "incompletas": g.incompletas,
                     "por_labor": [_rubro(r) for r in g.por_labor],
                     "pendientes": [_pendiente(p) for p in g.pendientes],
-                    "desmontes": [_desmonte(x) for x in g.desmontes]}
+                    "desmontes": [_desmonte(x) for x in g.desmontes], **_iva(g)}

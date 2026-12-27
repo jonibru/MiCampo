@@ -211,3 +211,43 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 | 26 Dic 2026 | El tipo de cambio se descarga también a las 16:00 y a las 19:15 (RF-21, RN-16) | A las 14:55 la fuente todavía da el valor de la mañana |
 |---|---|---|
+
+---
+
+## 26/12/2026: IVA de insumos y gasoil
+
+**Antes:** no se hablaba de IVA en ninguna parte. Los precios se guardaban como se decían.
+
+#### RN-01, se agrega
+
+> Los costos se guardan y se suman sin IVA. Si el establecimiento prende "Mostrar IVA", el panel y el bot lo calculan al mostrarlo: 21% en insumos y gasoil, 10,5% en fertilizantes. No llevan los servicios, los desmontes, el embolsado ni la semilla de uso propio. Prenderlo o apagarlo no cambia ningún costo (26/12/2026).
+
+> En una compra va una sola vez, al final: costo, IVA de cada alícuota y total con IVA. En una labor, un lote, una campaña o un período va aparte, solo el de los insumos aplicados, y no se suma al total (26/12/2026).
+
+#### RN-04, se agrega
+
+> El precio de referencia es sin IVA. Al cargar una compra se puede decir que los precios traen el IVA incluido: se les saca y se guarda también el que se dijo (26/12/2026).
+
+#### RF-37, se agrega
+
+> En Configuración, el dueño prende o apaga "Mostrar IVA" para todo el establecimiento, en el panel y en WhatsApp. Arranca apagado, y apagado no aparece en ninguna parte (26/12/2026).
+
+#### RF-45, se agrega
+
+> El precio del gasoil trae el IVA incluido, salvo que se diga lo contrario. El IVA va en la compra, no en lo que trajeron, y no entra al lote (26/12/2026).
+
+#### RB-18, se agrega
+
+> El IVA lo ve solo quien ve costos (26/12/2026).
+
+#### Modelo de datos
+
+> `establecimiento.muestra_iva`; `compra_item.precio_con_iva`, el precio dicho si traía el IVA adentro; `combustible.precio_con_iva`, si el precio dicho lo trae.
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | El IVA de insumos y gasoil se muestra si el dueño lo prende; los costos siguen sin IVA (RN-01, RF-37) | Algunos productores lo quieren ver y otros hacen la cuenta al final |
+|---|---|---|
+| 26 Dic 2026 | Los fertilizantes van al 10,5% y el resto al 21%, en renglones separados (RN-01) | Son alícuotas distintas |
+| 26 Dic 2026 | En el lote va aparte y sin sumar (RN-01) | Se suma lo que tiene IVA con lo que no, y se contaría dos veces |
+| 26 Dic 2026 | Lo ya cargado se toma como insumos sin IVA y gasoil con IVA (RN-04, RF-45) | Es como se venía cargando |

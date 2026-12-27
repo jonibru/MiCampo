@@ -10,6 +10,7 @@ import { handlersCombustible } from "./combustible";
 import { aDesmonte, handlersDesmontes } from "./desmontes";
 import { handlersCompras } from "./compras";
 import { handlersCuenta } from "./cuenta";
+import { handlersIva, muestraIva } from "./iva";
 import { handlersGastos } from "./gastos";
 import { handlersHistorial } from "./historial";
 import { handlersValores } from "./valores";
@@ -51,6 +52,7 @@ function yoDe(u: UsuarioSim): Yo {
     es_administrador: false,
     establecimientos: lista,
     telefono_por_verificar: u.telefono_por_verificar ? u.telefono ?? null : null,
+    muestra_iva: muestraIva(estado, u),
   };
 }
 
@@ -111,6 +113,7 @@ export const handlers = [
   ...handlersDesmontes(() => estado),
   ...handlersSilobolsas(() => estado),
   ...handlersCompras(() => estado),
+  ...handlersIva(() => estado),
   ...handlersGastos(() => estado),
   ...handlersProyecciones(() => estado),
   ...handlersReferencias(() => estado),

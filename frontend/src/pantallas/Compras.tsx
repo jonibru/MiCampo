@@ -8,6 +8,7 @@ import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { SolapasCompras } from "../ui/SolapasCompras";
+import { IvaFinal, llevaIva, RenglonIva, textoIva } from "../ui/iva";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../util/numeros";
@@ -28,9 +29,10 @@ export function resumenDe(c: Compra): string {
   return c.items.length === 1 ? renglon(c.items[0]) : `${c.items.length} productos: ${c.items.map((i) => i.producto.nombre).join(", ")}`;
 }
 
-/** "US$ 900" o "$ 900.000 (US$ 900)": lo que costó, en la moneda de la compra. Vacío sin permiso (RB-18). */
+/** "US$ 900" o "$ 900.000 (US$ 900)": lo que costó, en la moneda de la compra, con el IVA si se muestra. Vacío sin permiso (RB-18). */
 export function costoDe(c: Compra): string | null {
   if (!c.total_usd) return null;
+  if (llevaIva(c.iva)) return textoIva(c.iva);
   return c.moneda === "ARS" && c.monto_ars ? `${formatearImporte(c.monto_ars, "ARS")} (${formatearImporte(c.total_usd, "USD")})` : formatearImporte(c.total_usd, "USD");
 }
 
@@ -88,7 +90,12 @@ export function Compras() {
             ) : (
               <>
                 {verCostos && compras.data.total_usd && compras.data.compras.length > 0 && (
-                  <p className="total">Últimos 30 días: {formatearImporte(compras.data.total_usd, "USD")} en insumos</p>
+                  llevaIva(compras.data.iva) ? (
+                    <section aria-label="Insumos, últimos 30 días">
+                      <h2 className="hoja__titulo">Insumos, últimos 30 días</h2>
+                      <IvaFinal iva={compras.data.iva} />
+                    </section>
+                  ) : <p className="total">Últimos 30 días: {formatearImporte(compras.data.total_usd, "USD")} en insumos</p>
                 )}
                 <ul className="lista" aria-label="Compras cargadas">
                   {juntar(compras.data.compras, gasoil.data.cargas).map((f) => (
@@ -96,7 +103,7 @@ export function Compras() {
                       <div>
                         <div className="lista__principal">{f.tipo === "insumos" ? resumenDe(f.compra) : `${litros(f.compra.litros)} de gasoil`}</div>
                         <div className="lista__secundario">{fechaRelativa(f.compra.fecha)}{f.compra.proveedor && ` · ${f.compra.proveedor}`}</div>
-                        {verCostos && costoDeFila(f) && <div className="lista__secundario">{costoDeFila(f)}</div>}
+                        {verCostos && (llevaIva(f.compra.iva) ? <RenglonIva iva={f.compra.iva} /> : costoDeFila(f) && <div className="lista__secundario">{costoDeFila(f)}</div>)}
                         <div className="lista__secundario">{f.compra.creado_por.nombre ?? "otra persona"} · {f.compra.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
                       </div>
                       {f.compra.puede_anular && (

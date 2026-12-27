@@ -9,6 +9,7 @@ import { sumarDias } from "../../util/fechas";
 import { invalido, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
 import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { CULTIVOS, TIPOS_LABOR, type EstadoSim, type LaborSim, type LoteSim, type UsuarioSim } from "./estado";
+import { ivaDeLabores } from "./iva";
 import { veCostos } from "./productos";
 
 const SIN_COSTOS = "No tenés permiso para ver costos. Pedile al dueño que te los habilite.";
@@ -79,6 +80,10 @@ const vigentes = (estado: EstadoSim) => estado.labores.filter((l) => !l.anulada_
 const desmontesDe = (estado: EstadoSim, f: (d: EstadoSim["desmontes"][number]) => boolean): DesmonteDeGasto[] =>
   estado.desmontes.filter((d) => !d.anulada_en && f(d)).map((d) => ({ id: d.id, fecha: d.fecha, ha: d.ha, costo_usd: d.costo_usd }));
 
+/** El IVA de los insumos de esas labores, aparte del total; nada si está apagado. */
+const ivaDe = (estado: EstadoSim, labores: LaborSim[]) => (estado.establecimiento.muestra_iva ? { iva: ivaDeLabores(estado, labores) } : {});
+const deCiclos = (estado: EstadoSim, ciclos: { id: string }[]) => vigentes(estado).filter((l) => ciclos.some((c) => c.id === l.ciclo_id));
+
 function gastoCiclo(estado: EstadoSim, lote: LoteSim, c: CicloGasto): GastoCiclo {
   const campo = estado.campos.find((x) => x.id === lote.campo_id)!;
   const labores = vigentes(estado).filter((l) => l.lote_id === lote.id && l.ciclo_id === c.id);
@@ -92,7 +97,7 @@ function gastoCiclo(estado: EstadoSim, lote: LoteSim, c: CicloGasto): GastoCiclo
     campana: c.cultivo || c.estado === "cerrado" ? campanaDe(c.fecha_inicio) : null, fecha_inicio: c.fecha_inicio, fecha_cierre: c.fecha_cierre,
     servicios_usd: aTexto(servicios, 2), insumos_usd: aTexto(insumos, 2), embolsado_usd: "0", total_usd: aTexto(total, 2), total_ha_usd: porHa(total, ha),
     ha_limpias: c.ha_limpias, labores: labores.length, incompletas: labores.filter((l) => l.costos.costo_incompleto).length,
-    por_labor: porLaborDe(labores, ha), pendientes: pendientesDe(estado, labores),
+    por_labor: porLaborDe(labores, ha), pendientes: pendientesDe(estado, labores), ...ivaDe(estado, labores),
     desmontes: desmontesDe(estado, (d) => d.lote_id === lote.id && d.fecha > anterior && d.fecha <= tope),
   };
 }
@@ -113,7 +118,7 @@ function todosLosCiclos(estado: EstadoSim): GastoCiclo[] {
   return estado.lotes.filter((l) => activos.has(l.campo_id)).flatMap((l) => ciclosDe(l).map((c) => gastoCiclo(estado, l, c)));
 }
 
-function agrupar(ciclos: GastoCiclo[], cultivo: { id: string; nombre: string }, campana: number, conCiclos: boolean): GastoCampana {
+function agrupar(estado: EstadoSim, ciclos: GastoCiclo[], cultivo: { id: string; nombre: string }, campana: number, conCiclos: boolean): GastoCampana {
   const ha = suma(ciclos.map((c) => c.ha_limpias)), total = suma(ciclos.map((c) => c.total_usd));
   const porTipo = new Map<string, GastoPorLabor>();
   for (const g of ciclos.flatMap((c) => c.por_labor)) {
@@ -128,6 +133,7 @@ function agrupar(ciclos: GastoCiclo[], cultivo: { id: string; nombre: string }, 
     servicios_usd: aTexto(suma(ciclos.map((c) => c.servicios_usd)), 2), insumos_usd: aTexto(suma(ciclos.map((c) => c.insumos_usd)), 2), embolsado_usd: "0",
     total_usd: total === 0n ? "0" : aTexto(total, 2), total_ha_usd: porHa(total, ha), ha_limpias: ha === 0n ? "0" : aTexto(ha, 2),
     labores: ciclos.reduce((s, c) => s + c.labores, 0), incompletas: ciclos.reduce((s, c) => s + c.incompletas, 0), por_labor,
+    ...ivaDe(estado, deCiclos(estado, ciclos)),
     ...(conCiclos ? { ciclos } : {}),
   };
 }
@@ -189,7 +195,7 @@ export function handlersGastos(obtener: () => EstadoSim) {
       const ciclos = todosLosCiclos(e.estado)
         .filter((c) => c.cultivo?.id === cultivoId && campanaDe(c.fecha_inicio) === campana)
         .sort((a, b) => (a.lote?.campo ?? "").localeCompare(b.lote?.campo ?? "", "es") || (a.lote?.nombre ?? "").localeCompare(b.lote?.nombre ?? "", "es"));
-      return HttpResponse.json(agrupar(ciclos, { id: cultivo.id, nombre: cultivo.nombre }, campana as number, true));
+      return HttpResponse.json(agrupar(e.estado, ciclos, { id: cultivo.id, nombre: cultivo.nombre }, campana as number, true));
     }),
 
     http.get("*/api/establecimiento/gasto", ({ request }) => {
@@ -204,7 +210,7 @@ export function handlersGastos(obtener: () => EstadoSim) {
       const ciclos = todosLosCiclos(estado).filter((c) => dentro(c.fecha_inicio));
       const conCultivo = ciclos.filter((c) => c.cultivo);
       const campanas = [...new Map(conCultivo.map((c) => [c.cultivo!.id, c.cultivo!])).values()]
-        .map((cu) => agrupar(conCultivo.filter((c) => c.cultivo!.id === cu.id), cu, campana, false)).sort((a, b) => Number(b.total_usd) - Number(a.total_usd));
+        .map((cu) => agrupar(estado, conCultivo.filter((c) => c.cultivo!.id === cu.id), cu, campana, false)).sort((a, b) => Number(b.total_usd) - Number(a.total_usd));
       const enPreparacion = ciclos.filter((c) => !c.cultivo && c.estado === "en_preparacion");
       const desmontes = desmontesDe(estado, (d) => dentro(d.fecha));
       const produccion = suma([...campanas.map((c) => c.total_usd), ...enPreparacion.map((c) => c.total_usd)]);
@@ -216,6 +222,7 @@ export function handlersGastos(obtener: () => EstadoSim) {
         desmontes_usd: desmUsd === 0n ? "0" : aTexto(desmUsd, 2), desmontes_ha: desmontes.length ? aTexto(suma(desmontes.map((d) => d.ha)), 2) : "0",
         total_usd: total === 0n ? "0" : aTexto(total, 2), ha: ha === 0n ? "0" : aTexto(ha, 2), total_ha_usd: porHa(suma(campanas.map((c) => c.total_usd)), ha),
         incompletas: ciclos.reduce((s, c) => s + c.incompletas, 0), pendientes: ciclos.flatMap((c) => c.pendientes), campanas, en_preparacion: enPreparacion,
+        ...ivaDe(estado, deCiclos(estado, [...conCultivo, ...enPreparacion])),
       };
       return HttpResponse.json(cuerpo);
     }),
@@ -251,7 +258,7 @@ export function handlersGastos(obtener: () => EstadoSim) {
         desmontes_usd: desmUsd === 0n ? "0" : aTexto(desmUsd, 2),
         total_usd: aTexto(total, 2), ha: aTexto(ha, 2), total_ha_usd: porHa(total, ha), labores: labores.length,
         incompletas: labores.filter((l) => l.costos.costo_incompleto).length, por_labor: porLaborDe(labores, ha), pendientes: pendientesDe(estado, labores),
-        desmontes: lote ? desm : [],
+        desmontes: lote ? desm : [], ...ivaDe(estado, labores),
       };
       return HttpResponse.json(cuerpo);
     }),

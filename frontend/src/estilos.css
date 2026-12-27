@@ -386,6 +386,11 @@ a.fila:active, .lista__enlace:active, .gasto__fila:active { background: var(--ve
 .menu__circulo { width: 2.625rem; height: 2.625rem; flex: none; border-radius: var(--radio-boton); background: var(--verde-claro); color: var(--verde); display: flex; align-items: center; justify-content: center; }
 .menu__opcion:active { background: var(--verde-claro); }
 @media (hover: hover) { .menu__opcion:hover .menu__titulo { color: var(--verde); text-decoration: underline; text-underline-offset: 0.2em; } }
+/* Prende o apaga algo ahí mismo: el estado lo dice el botón que lo contiene (role="switch") */
+.interruptor { flex: none; width: 3.125rem; height: 1.875rem; padding: 0.1875rem; border-radius: 1rem; background: var(--borde-control); transition: background 160ms; }
+.interruptor::before { content: ""; display: block; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--blanco); transition: transform 160ms; }
+[aria-checked="true"] > .interruptor { background: var(--verde); }
+[aria-checked="true"] > .interruptor::before { transform: translateX(1.25rem); }
 /* Con botones en vez de opciones (la pregunta de salida) */
 div.menu { display: grid; gap: 0.625rem; }
 
@@ -416,6 +421,14 @@ div.menu { display: grid; gap: 0.625rem; }
 .datos > :is(dt, dd).datos__junto { border-top: 0; padding-top: 0; }
 .datos__nota { display: block; color: var(--texto-suave); font-size: var(--letra-chica); font-weight: 400; }
 .datos dd.total { white-space: nowrap; }
+/* El IVA (26/12/2026): al final de una compra, y aparte en el gasto de un lote */
+.iva-final { margin-top: 0.5rem; border-top: 1px solid var(--borde); }
+.iva-aparte { margin: 0.75rem 0; padding: 0.25rem 0.875rem; border-radius: var(--radio-boton); background: var(--verde-claro); }
+.iva-aparte dd { white-space: nowrap; }
+.iva-aparte dd.datos__junto { font-weight: 400; }
+.iva-aparte > .suave { margin: 0 0 0.625rem; }
+.datos dt.iva__rotulo { color: var(--texto); font-weight: 700; }
+.iva__total { color: var(--texto); white-space: nowrap; }
 /* Un importe no se corta: si no entra, baja entero al renglón de abajo */
 .importes { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-start; column-gap: 0.625rem; }
 .importes > * { white-space: nowrap; }
@@ -696,10 +709,8 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* Mientras se abre el panel, sobre el verde del logo. Las filas iguales centran el camión y su texto respecto de toda la pantalla. */
 .espera-inicial { min-height: 100dvh; background: var(--monte); display: grid; grid-template-rows: 1fr auto 1fr; text-align: center; }
 .espera-inicial .cabecera { align-self: start; }
-/* El dibujo es oscuro: sobre el verde va en su propia tarjeta clara */
-.espera-inicial .cargando__dibujo { padding: 1rem; border-radius: 1.25rem; background: var(--fondo); }
 .espera-inicial .cargando { justify-self: center; max-width: 30rem; padding: var(--espacio); text-wrap: balance; }
-.espera-inicial .cargando__dibujo { width: min(75vw, 18rem); height: auto; }
+.espera-inicial .cargando__dibujo { --texto: var(--claro-sobre-monte); width: min(75vw, 18rem); height: auto; padding: 1rem; }
 .cargando__pata { stroke: var(--texto); stroke-width: 3; stroke-linecap: round; }
 .cargando__tubo { stroke: var(--texto); stroke-width: 9; stroke-linecap: round; }
 .cargando__sinfin { stroke: #9fb8a6; stroke-width: 4; stroke-dasharray: 3 4; animation: sinfin 600ms linear infinite; }
@@ -714,6 +725,11 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .cargando__grano { fill: #e3c27a; stroke: #8a6d2c; stroke-width: 0.8; animation: caer 700ms ease-in infinite; }
 .cargando__grano--2 { animation-delay: 230ms; }
 .cargando__grano--3 { animation-delay: 460ms; }
+/* Sobre el verde de la apertura va sin tarjeta detrás (26/12/2026): los trazos pasan a claros (--texto, arriba), la tolva
+   queda hueca y lo que separaba piezas con blanco lo hace con el verde del fondo. */
+.espera-inicial .cargando__fondo-tolva { fill: none; }
+.espera-inicial .cargando__sinfin { stroke: var(--verde); }
+.espera-inicial .cargando__rueda { stroke: var(--monte); }
 @keyframes sinfin { to { stroke-dashoffset: -7; } }
 @keyframes caer { from { transform: translateY(0); opacity: 1; } 85% { opacity: 1; } to { transform: translateY(18px); opacity: 0; } }
 @keyframes llenar { 0% { transform: scaleY(0.15); } 85% { transform: scaleY(0.95); } 100% { transform: scaleY(0.15); } }

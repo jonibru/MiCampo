@@ -43,6 +43,8 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
   // Quién tiene la sesión: undefined mientras se averigua, null sin sesión.
   const [usuario, setUsuario] = useState<string | null | undefined>(undefined);
   const anterior = useRef<string | null | undefined>(undefined);
+  // Cuántas veces cambió quién está en esta pestaña: separa salir y volver a entrar con la misma cuenta.
+  const cambios = useRef(0);
   const haySesion = usuario === undefined ? null : usuario !== null;
   // En una ref además del estado: lo leen respuestas que llegan entre un dibujo y otro.
   const porVerificar = useRef(false);
@@ -84,6 +86,7 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       }
       // Lo guardado en el celular: el de esta persona vuelve a la caché antes de mostrar nada; sin sesión, se borra.
       if (anterior.current !== u) {
+        cambios.current++;
         if (u) restaurar(consultas, u);
         else borrarGuardado();
       }
@@ -167,11 +170,22 @@ export function ProveedorSesion({ auth, consultas, baseUrl, children }: Props) {
       consultas.clear();
       await auth.salir();
     };
-    // El cliente es de una persona: un pedido suyo que contesta tarde no toca a la que entró después.
+    // El cliente es de quien tiene la sesión ahora, y cada pedido, del ingreso que hay al hacerlo.
     const api = crearCliente({
       baseUrl,
       obtenerToken: () => auth.token(),
       renovar: () => auth.renovar(),
+      originar: () => {
+        const cambiosAlOriginar = cambios.current;
+        // Sin nada guardado (o si el navegador no deja guardar) el ingreso lo dice la primera credencial.
+        let ingreso = auth.sesionAhora()?.ingreso;
+        return (credencial) => {
+          if (cambios.current !== cambiosAlOriginar) return false;
+          ingreso ??= credencial?.ingreso;
+          // Se mira también lo guardado: el aviso de lo que hizo otra pestaña puede no haber llegado.
+          return [credencial, auth.sesionAhora()].every((s) => !s || (s.usuario === usuario && s.ingreso === ingreso));
+        };
+      },
       alPerderSesion: () => void salir(),
       // Lo guardado se borra ya y la pantalla se tapa. /api/yo dice después si fue una baja (queda el aviso) o no.
       alPerderAcceso: () => {
@@ -227,7 +241,7 @@ function olvidar(consultas: QueryClient): void {
 
 /** El establecimiento y lo que puede ver la persona: si cambia, lo guardado de antes no sirve. */
 function cuentaDe(yo: Yo | undefined): string | undefined {
-  return yo && `${yo.establecimiento.id}|${yo.visibilidad}`;
+  return yo && `${yo.establecimiento.id}|${yo.visibilidad}|${!!yo.muestra_iva}`;
 }
 
 /**
@@ -274,6 +288,19 @@ export function useCambiarEstablecimiento() {
       consultas.setQueryData(["yo"], yo);
       await consultas.resetQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
     },
+  });
+}
+
+/**
+ * Prende o apaga el IVA de insumos y gasoil para todo el establecimiento, en el panel y en el bot (solo el dueño). Al
+ * cambiar /api/yo se vuelve a pedir todo lo demás (cuentaDe): ninguna pantalla queda con el IVA de antes.
+ */
+export function useMostrarIva() {
+  const api = useApi();
+  const consultas = useQueryClient();
+  return useMutation({
+    mutationFn: (muestra: boolean) => api.pedir<{ muestra_iva: boolean }>("PUT", "/api/configuracion/iva", { muestra_iva: muestra }),
+    onSuccess: ({ muestra_iva }) => { consultas.setQueryData<Yo>(["yo"], (yo) => yo && { ...yo, muestra_iva }); },
   });
 }
 

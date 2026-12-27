@@ -7,6 +7,7 @@ import { useAnularLabor } from "../../api/labores";
 import type { AnulacionCarga, Equipo, Labor } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../../ui/comunes";
+import { IvaAparte } from "../../ui/iva";
 import { fechaLarga, momento } from "../../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 import { useVolver } from "../../ui/volver";
@@ -164,6 +165,7 @@ function Datos({ labor: l }: { labor: Labor }) {
               {tcPesos && <><dt>Dólar usado</dt><dd>$ {formatearSinCeros(tcPesos)}</dd></>}
             </dl>
           )}
+          <IvaAparte iva={costos.iva} />
         </section>
       )}
 
