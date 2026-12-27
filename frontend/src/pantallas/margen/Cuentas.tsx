@@ -20,8 +20,8 @@ import { formatearImporte, formatearSinCeros, leerNumero, multiplicarTextos } fr
 import { PartesDeCuentas, TablaDeRindes } from "./partes";
 
 // Cuentas de rendimiento (pedidos de Maxi, 26/12/2026): qué deja un cultivo por ha, para decidir si conviene. El lote es opcional y no hace
-// falta que esté sembrado; sin lote, en 100 ha. El cultivo trae solo su precio de venta y sus rindes: los gastos cambian de un cultivo a
-// otro, así que nunca se suponen. Son los del lote, si ya tiene ese cultivo, o se ponen a mano. No guarda nada. Es un margen: solo para
+// falta que esté sembrado; sin lote, en 100 ha. El cultivo trae su precio de venta, sus rindes, la cosecha y el flete de referencia. Las labores y
+// los insumos cambian de un cultivo a otro y nunca se suponen: son los del lote, si ya tiene ese cultivo, o se ponen a mano. No guarda nada. Es un margen: solo para
 // quien ve todo (RB-18).
 
 const SIN_LOTE_HA = "100";
@@ -79,7 +79,7 @@ function Cuenta({ referencias, alquileres, sembrados, campos }: { referencias: R
 
   const cultivo = r.cultivo.nombre.toLowerCase();
   const mio = escrito[r.cultivo.id] ?? {};
-  const deEntrada: Partial<Record<Dato, string | null>> = { malo: r.malo, normal: r.normal, bueno: r.bueno, precio: r.precio };
+  const deEntrada: Partial<Record<Dato, string | null>> = { malo: r.malo, normal: r.normal, bueno: r.bueno, precio: r.precio, cosecha: r.cosecha, flete: r.flete };
   const texto = (k: Dato) => mio[k] ?? (deEntrada[k] ? paraEscribir(deEntrada[k]) : "");
   const poner = (k: Dato, t: string) => setEscrito({ ...escrito, [r.cultivo.id]: { ...mio, [k]: t } });
   const valor = (k: Dato) => valorDe(texto(k));

@@ -26,7 +26,7 @@ def sentencia(tabla, e, **cambios):
 
 
 def test_los_valores_predeterminados(admin):
-    assert filas(admin, "select distinct cosecha_usd_ha, flete_comision_usd_t from cultivo where rinde_malo is not null") == [(60, 56)]
+    assert filas(admin, "select distinct cosecha_usd_ha, flete_comision_usd_t from cultivo") == [(60, 56)]
     assert filas(admin, "select nombre, rinde_malo, rinde_normal, rinde_bueno from cultivo order by codigo") == [
         ("Soja", 1500, 2200, 3000), ("Maíz", 3500, 4500, 6000), ("Trigo", 800, 1200, 2000), ("Girasol", 1300, 1900, 2500),
         ("Sorgo", 1200, 1700, 2300), ("Cebada", None, None, None), ("Algodón", None, None, None)]

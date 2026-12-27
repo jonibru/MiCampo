@@ -637,7 +637,7 @@ Lo que se espera de cada cultivo, por ha. Los ve quien ve todo (los demás, 403)
 }
 ```
 
-- `malo`, `normal` y `bueno` en kg; van los tres o ninguno. Lo que el dueño no puso viene predeterminado, igual para todos los establecimientos: los rindes, la cosecha (60) y el flete (56). Cebada y Algodón no tienen: `null`.
+- `malo`, `normal` y `bueno` en kg; van los tres o ninguno. Lo que el dueño no puso viene predeterminado, igual para todos los establecimientos: la cosecha (60) y el flete (56), en todos los cultivos, y los rindes, que en Cebada y Algodón son `null`.
 - `precio` y `flete` (con la comisión), en US$ por tonelada: con ellos sale «¿Cuánto me deja?» con los datos del lote. `precio_desde`: el día que se cargó el último precio. El precio no tiene predeterminado: `null` hasta que se carga.
 - `cosecha` y `gasto_total` en US$ por ha. El gasto total es el de toda la campaña **sin la cosecha ni el alquiler**.
 - `vigente_desde` es `null` si el dueño nunca los cambió.

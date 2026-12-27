@@ -239,17 +239,21 @@ def test_lo_que_falta_gastar_baja_solo_con_cada_labor(pool, est):
     ("precio", "precio"), ("flete", "flete"), ("rindes", "rindes"), ("cosecha", "cosecha"), ("gasto_total", "gasto_total"),
     ("alquiler", "alquiler")])
 def test_si_falta_un_dato_no_hay_margen_y_dice_cual(admin, pool, est, falta, clave):
-    """Con Cebada, que no tiene nada predeterminado."""
+    """Con Cebada, sin nada predeterminado: no tiene rindes, y la cosecha y el flete se le sacan para probarlo."""
     est["Cebada"] = admin.execute("select id from cultivo where nombre = 'Cebada'").fetchone()[0]
-    with como(pool, est) as conn:
-        est["Nuevo"] = c.crear_lote(conn, est["campo"], "Nuevo", "10")
-        labor(conn, est["Nuevo"], "siembra", "10", "10", est["Cebada"])
-    sin = {k: None for k in (("malo", "normal", "bueno") if falta == "rindes" else (falta,)) if k in REFERENCIAS}
-    referencias(pool, est, "Cebada", **sin)
-    if falta != "alquiler":
-        alquiler(pool, est, "propio")
-    x = ver(pool, est, "Nuevo")
-    assert (x.faltan, x.estimacion) == ([clave], None)
+    admin.execute("update cultivo set cosecha_usd_ha = null, flete_comision_usd_t = null where nombre = 'Cebada'")
+    try:
+        with como(pool, est) as conn:
+            est["Nuevo"] = c.crear_lote(conn, est["campo"], "Nuevo", "10")
+            labor(conn, est["Nuevo"], "siembra", "10", "10", est["Cebada"])
+        sin = {k: None for k in (("malo", "normal", "bueno") if falta == "rindes" else (falta,)) if k in REFERENCIAS}
+        referencias(pool, est, "Cebada", **sin)
+        if falta != "alquiler":
+            alquiler(pool, est, "propio")
+        x = ver(pool, est, "Nuevo")
+        assert (x.faltan, x.estimacion) == ([clave], None)
+    finally:
+        admin.execute("update cultivo set cosecha_usd_ha = 60, flete_comision_usd_t = 56 where nombre = 'Cebada'")
 
 
 @pytest.mark.parametrize("modo, pago, normal", [("propio", None, "289.35"), ("alquilado_pct", "20", "181.55")])

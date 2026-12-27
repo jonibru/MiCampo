@@ -9,7 +9,7 @@ import { alquilerDe, masQueCero, MAXIMO_IMPORTE, numeroDe, rindesDe, vacio, veTo
 
 const SIN_PERMISO = "No tenés permiso para ver estos valores. Pedile al dueño que te los habilite.";
 
-/** Lo predeterminado: malo, normal y bueno en kg por ha, y para esos cultivos, la cosecha y el flete y comisión. */
+/** Lo predeterminado: malo, normal y bueno en kg por ha, y para todos los cultivos, la cosecha y el flete y comisión. */
 const RINDES: Record<string, [string, string, string]> = {
   "cu-1": ["1500", "2200", "3000"], "cu-2": ["3500", "4500", "6000"], "cu-3": ["800", "1200", "2000"],
   "cu-4": ["1300", "1900", "2500"], "cu-5": ["1200", "1700", "2300"],
@@ -18,11 +18,11 @@ const COSECHA = "60", FLETE = "56";
 
 /** Lo que rige hoy de un cultivo: lo cargado o, si falta, lo predeterminado. */
 export function referenciaDe(estado: EstadoSim, { id, nombre }: { id: string; nombre: string }): ReferenciaCultivo {
-  const r = estado.referencias[id], g = estado.granos[id], predeterminado = id in RINDES;
+  const r = estado.referencias[id], g = estado.granos[id];
   const [malo, normal, bueno] = (r?.malo ? [r.malo, r.normal, r.bueno] : RINDES[id]) ?? [null, null, null];
   return {
-    cultivo: { id, nombre }, malo, normal, bueno, cosecha: r?.cosecha ?? (predeterminado ? COSECHA : null),
-    precio: g?.precio ?? null, precio_desde: g?.precio ? (g.precio_desde ?? estado.hoy) : null, flete: g?.flete ?? (predeterminado ? FLETE : null),
+    cultivo: { id, nombre }, malo, normal, bueno, cosecha: r?.cosecha ?? COSECHA,
+    precio: g?.precio ?? null, precio_desde: g?.precio ? (g.precio_desde ?? estado.hoy) : null, flete: g?.flete ?? FLETE,
     gasto_total: r?.gasto_total ?? null, vigente_desde: r?.vigente_desde ?? null,
   };
 }
@@ -70,9 +70,8 @@ export function handlersReferencias(obtener: () => EstadoSim) {
       const id = String(params.id);
       const cultivo = CULTIVOS.find((c) => c.id === id);
       if (!cultivo) return noExiste("Ese cultivo no existe.");
-      const antes = referenciaDe(estado, cultivo), nuevo = flete ?? (id in RINDES ? FLETE : null);
+      const antes = referenciaDe(estado, cultivo), nuevo = flete ?? FLETE;
       if (precio === null && antes.precio !== null) return invalido("Falta el precio de venta.", "precio");
-      if (nuevo === null && antes.flete !== null) return invalido("Falta el flete y comisión. Si no pagás, poné 0.", "flete");
       estado.granos[id] = { precio, flete: nuevo, precio_desde: precio === antes.precio ? (antes.precio_desde ?? estado.hoy) : estado.hoy };
       estado.referencias[id] = { ...rindes, cosecha, gasto_total, vigente_desde: estado.hoy };
       return HttpResponse.json(referenciasDe(estado));

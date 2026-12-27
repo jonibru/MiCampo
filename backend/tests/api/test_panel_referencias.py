@@ -37,7 +37,7 @@ def test_sin_cargar_trae_los_rindes_de_arranque(cliente, est):
     assert [c["cultivo"]["nombre"] for c in r["cultivos"]] == ["Soja", "Maíz", "Trigo", "Girasol", "Sorgo", "Cebada", "Algodón"]
     assert de(r) == {"cultivo": {"id": est["soja"], "nombre": "Soja"}, "malo": "1500", "normal": "2200", "bueno": "3000",
                      "cosecha": "60", "precio": None, "precio_desde": None, "flete": "56", "gasto_total": None, "vigente_desde": None}
-    assert (de(r, "Cebada")["normal"], de(r, "Cebada")["cosecha"], de(r, "Cebada")["flete"]) == (None, None, None)
+    assert (de(r, "Cebada")["normal"], de(r, "Cebada")["cosecha"], de(r, "Cebada")["flete"]) == (None, "60", "56")
 
 
 def test_el_dueno_pone_los_suyos_y_rige_lo_ultimo(cliente, admin, est):
@@ -80,10 +80,15 @@ def test_el_precio_no_se_vacia_y_dice_desde_cuando(cliente, est):
 
 def test_sin_flete_predeterminado_se_carga_y_despues_no_se_vacia(cliente, admin, est):
     ruta = "/api/referencias/%s" % admin.execute("select id from cultivo where nombre = 'Cebada'").fetchone()[0]
-    assert de(ok(cliente.put(ruta, json={}, headers=est["h_dueno"])), "Cebada")["flete"] is None
-    assert de(ok(cliente.put(ruta, json={"flete": "0"}, headers=est["h_dueno"])), "Cebada")["flete"] == "0"
-    r = cliente.put(ruta, json={}, headers=est["h_dueno"])
-    assert (r.status_code, r.json()["campo"]) == (422, "flete")
+    # Hoy todos lo tienen (27/12/2026): se le saca a uno para probarlo.
+    admin.execute("update cultivo set flete_comision_usd_t = null where nombre = 'Cebada'")
+    try:
+        assert de(ok(cliente.put(ruta, json={}, headers=est["h_dueno"])), "Cebada")["flete"] is None
+        assert de(ok(cliente.put(ruta, json={"flete": "0"}, headers=est["h_dueno"])), "Cebada")["flete"] == "0"
+        r = cliente.put(ruta, json={}, headers=est["h_dueno"])
+        assert (r.status_code, r.json()["campo"]) == (422, "flete")
+    finally:
+        admin.execute("update cultivo set flete_comision_usd_t = 56 where nombre = 'Cebada'")
 
 
 def test_un_cultivo_que_no_existe(cliente, est):
