@@ -711,6 +711,8 @@ class Worker:
         if "modificar" in b:
             self._responder_modificar(c, p)
             return
+        if self._descartar_reparto_viejo(c, p):
+            return
         if self._sumar_orden(c, p):
             return
         if es_hecho(m["texto"]) and not b["cargas"][b["actual"]]["datos"].get("de_orden") and self._hay_ordenes(c):
@@ -749,6 +751,32 @@ class Worker:
             self._responder(c, p, b, "no", Salida([textos.CORREGIR_O_CANCELAR], OPCIONES_NO))
         else:
             self._corregir(c, p)
+
+    def _descartar_reparto_viejo(self, c: Contexto, p: dict) -> bool:
+        """Al publicar el reparto en bolsas enteras (26/12/2026) puede quedar un borrador a medio confirmar con la cuenta
+        anterior, que descuenta de más: no se carga y se pide de nuevo. Lo demás del mensaje sigue. La corrección de una
+        carga ya hecha no entra: conserva las bolsas que ya tenía. Devuelve si había una."""
+        m, b = c.mensaje, p["borrador"]
+        labores = [i for i in self._pendientes(b) if b["cargas"][i]["tipo"] == "labor"]
+        viejas = [i for i in labores if not b["cargas"][i].get("reemplaza")
+                  and TIPOS["labor"].con_reparto_viejo(b["cargas"][i]["datos"])]
+        accion = textos.interpretar_respuesta(m["texto"])
+        if not viejas or accion == "cancelar":
+            return False
+        varios = {b["cargas"][i]["datos"].get("varios") for i in viejas} - {None}
+        viejas = [i for i in labores if i in viejas or b["cargas"][i]["datos"].get("varios") in varios]
+        for i in viejas:
+            b["cargas"][i]["estado"] = "cancelada"
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "reparto_viejo", "cargas": viejas}, conn=conn)
+            salida = Salida([textos.REPARTO_VIEJO.format(resumen="; ".join(_resumen(b["cargas"][i]) for i in viejas))])
+            if accion is None:
+                salida.textos[0] += f" {textos.MENSAJE_NO_TOMADO}"
+            self._siguiente(conn, c, p, b, salida)
+            self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "reparto_viejo"})
+        self._enviar(c, salida)
+        return True
 
     # Pasos -------------------------------------------------------------------------------------------------------
 

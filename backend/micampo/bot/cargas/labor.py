@@ -56,14 +56,16 @@ Datos del borrador (números como texto, ids como texto):
                   "unidad_producto", "cultivo_id", "precio_usd", "categoria", "kg_por_bolsa",
                   "opciones": [...] | None, "ofrecer_nuevo": bool,
                   "partes": [str] (el total en bolsas repartido, uno por lote, hasta que se separan), "repartido": bool (su
-                  "cantidad" es la parte de un total: si cambian las ha se reparte de nuevo),
+                  "cantidad" es la parte de un total: si cambian las ha se reparte de nuevo), "no_alcanza": str (por qué se
+                  pregunta cuánto fue en ese lote, si con las ha nuevas no hay una bolsa para cada uno),
                   "nuevo": {"nombre", "categoria", "unidad", "cultivo_id", "kg_por_bolsa", "kg_tipico"} | None}],
      "cantidad_suelta": {"dosis_ha", "cantidad", "unidad"} | None (dicha en una corrección sin decir de qué producto, con
      varios insumos: se pregunta de cuál es),
      "cerrar_lote": bool | None, "semillas_metro",
      "todo_el_campo": bool, "lotes": [{"id", "nombre", "ha"}] | None (varios lotes, hasta que se separan; mientras tanto
      se revisa con el primero), "varios": str (la misma marca en las cargas que salieron de una sola),
-     "reparto": bool | None (si se reparten parejo los totales dichos para varios lotes), "ha_dichas": str | None (las
+     "reparto": bool | None (si se reparten parejo los totales dichos para varios lotes), "reparto_entero": bool (se
+     repartió en bolsas enteras; los borradores de antes del 26/12/2026 no lo tienen), "ha_dichas": str | None (las
      dichas para varios lotes, si no son la suma de todos: se preguntan por lote),
      "de_orden": str (lo que dijo al avisar que una orden está hecha), "opciones_orden": [{"id", "nombre"}] | None,
      "orden_elegida": id | None, "orden_id", "orden": "Orden 001" (cuando ya se sabe cuál),
@@ -92,7 +94,7 @@ from micampo.operaciones import ordenes as op_ordenes
 from micampo.operaciones.campos import listar_campos, obtener_lote
 from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.productos import crear_producto
-from micampo.operaciones.reparto import repartir_bolsas
+from micampo.operaciones.reparto import cuanto_por_bolsa, repartir_bolsas
 from micampo.operaciones.valores import listar_cultivos
 
 TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rastra_cadena", "rolo_picador",
@@ -332,6 +334,7 @@ def _poner_cantidad(insumo: dict, dicha: dict) -> None:
         insumo["dosis_ha"], insumo["cantidad"] = dicha["dosis_ha"], dicha["cantidad"]
         insumo.pop("sin_aclarar", None)
         insumo.pop("repartido", None)            # ya no es la parte de un total
+        insumo.pop("no_alcanza", None)
         if dicha.get("sin_aclarar"):
             insumo["sin_aclarar"] = True
     if dicha["unidad"] is not None:
@@ -1027,7 +1030,8 @@ class Labor:
         """Cuánto de lo dicho entra en una bolsa. None si el producto no va en bolsas o le falta ese dato."""
         nuevo = insumo.get("nuevo")
         if nuevo:
-            fila = (nuevo["unidad"], nuevo.get("kg_por_bolsa"), None)
+            kg = nuevo.get("kg_por_bolsa")
+            fila = (nuevo["unidad"], Decimal(kg) if kg else None, None)
         else:
             tabla = "producto" if insumo.get("producto_id") else "catalogo_producto"
             fila = conn.execute(f"select unidad, kg_por_bolsa, semillas_por_bolsa from {tabla} where id = %s",
@@ -1035,8 +1039,8 @@ class Labor:
         if fila is None or fila[0] != "bolsa":
             return None
         unidad, factor = _CONVERSION.get(insumo.get("unidad"), (insumo.get("unidad") or "bolsa", Decimal(1)))
-        cuanto = {"bolsa": 1, "kg": fila[1], "semilla": fila[2]}.get(unidad)
-        return Decimal(cuanto) / factor if cuanto else None
+        cuanto = cuanto_por_bolsa(unidad, *fila[1:])
+        return cuanto / factor if cuanto else None
 
     def _repartir(self, conn, datos: dict) -> Revision | None:
         """Un total dicho para varios lotes («270 bolsas entre los dos») se reparte parejo por ha solo con el sí."""
@@ -1052,6 +1056,7 @@ class Labor:
         ha = self._ha_a_repartir(datos)
         if not datos.get("reparto") or ha <= 0:
             return Revision(falta="reparto")
+        datos["reparto_entero"] = True
         for i in totales:
             por_bolsa = self._por_bolsa(conn, i)
             if por_bolsa is not None:            # bolsas enteras: `separar` le da a cada lote las suyas
@@ -1107,21 +1112,39 @@ class Labor:
             suyo.pop("sin_aclarar", None)
         return suyo
 
+    @staticmethod
+    def con_reparto_viejo(datos: dict) -> bool:
+        """Un borrador de antes del 26/12/2026 con un total en bolsas ya pasado a dosis redondeada: descontaría de más, y
+        el total que se dijo no está."""
+        return bool(datos.get("reparto")) and not datos.get("reparto_entero") and any(
+            i.get("dosis_ha") is not None and "bolsa" in (i.get("unidad_producto"), (i.get("nuevo") or {}).get("unidad"))
+            for i in datos["insumos"])
+
     def repartir_de_nuevo(self, conn, cargas: list[dict]) -> bool:
         """Los datos de las cargas de una misma labor en varios lotes, ya completas. Si las ha no son las del reparto (se
-        contestaron o se corrigieron después), reparte otra vez lo que suman sus partes. Devuelve si cambió algo."""
-        grupos: dict[tuple, list[tuple[dict, str]]] = {}
+        contestaron o se corrigieron después), reparte otra vez lo que suman sus partes. Si ya no hay una bolsa para cada
+        lote, se pregunta cuánto fue en cada uno. Devuelve si cambió algo."""
+        grupos: dict[tuple, list[tuple[dict, dict]]] = {}
         for datos in cargas:
             for i in datos["insumos"]:
                 if i.get("repartido"):
                     cual = i.get("producto_id") or i.get("catalogo_id") or _nombre_insumo(i)
-                    grupos.setdefault((cual, i.get("unidad")), []).append((i, datos["ha"]))
+                    grupos.setdefault((cual, i.get("unidad")), []).append((i, datos))
         cambio = False
         for grupo in grupos.values():
             por_bolsa = self._por_bolsa(conn, grupo[0][0])
             total = sum(Decimal(i["cantidad"]) for i, _ in grupo)
-            partes = repartir_bolsas(total, por_bolsa, [Decimal(ha) for _, ha in grupo]) if por_bolsa else None
-            for (i, _), parte in zip(grupo, partes or [], strict=partes is not None):
+            if por_bolsa is None:                # no debería pasar: la base dice qué falta
+                continue
+            partes = repartir_bolsas(total, por_bolsa, [Decimal(datos["ha"]) for _, datos in grupo])
+            if partes is None:
+                for i, datos in grupo:
+                    i.update(cantidad=None, no_alcanza=f"No alcanza para los {len(grupo)} lotes con esas ha: las bolsas van "
+                                                       f"enteras. En {datos['lote_nombre']}:")
+                    i.pop("repartido")
+                cambio = True
+                continue
+            for (i, _), parte in zip(grupo, partes, strict=True):
                 if Decimal(i["cantidad"]) != parte:
                     i["cantidad"], cambio = format(parte, "f"), True
         return cambio
@@ -1291,7 +1314,7 @@ class Labor:
                 return Revision(falta=f"insumo.{n}.dosis",
                                 error=f"{insumo['nombre']} se carga en {prod_bot.EN_UNIDAD.get(propia, propia)}.{otro}")
             if insumo.get("dosis_ha") is None and insumo.get("cantidad") is None:
-                return Revision(falta=f"insumo.{n}.dosis")
+                return Revision(falta=f"insumo.{n}.dosis", error=insumo.get("no_alcanza"))
             if _hay_que_aclarar(insumo):
                 return Revision(falta=f"insumo.{n}.forma")
         return None

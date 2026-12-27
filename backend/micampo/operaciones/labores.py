@@ -14,7 +14,7 @@ se muestra (ciclo, costos, avisos) sale de las mismas reglas que lo que después
 """
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 import psycopg
@@ -23,6 +23,7 @@ from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opc
 from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero, numero_legible, numero_opcional, ve_costos
 from micampo.operaciones.iva import ALICUOTA_SQL, Iva, iva_de_bases, muestra_iva
 from micampo.operaciones.productos import FACTOR_RARO, agregar_desde_catalogo
+from micampo.operaciones.reparto import PASO_CANTIDAD, PASO_IMPORTE, cuanto_por_bolsa, repartir, repartir_bolsas
 
 UNIDADES_INSUMO = ("l", "kg", "bolsa", "unidad", "semilla")
 MONEDAS = ("USD", "ARS")
@@ -427,8 +428,6 @@ def guardar_labor(conn: psycopg.Connection, datos: DatosLabor) -> Revision:
 # partes suman exactamente lo dicho; el reparto se muestra antes de guardar (RB-05).
 
 MAXIMO_LOTES = 100
-_PASO_CANTIDAD = Decimal("0.001")                # los decimales de una cantidad y de un importe en la base
-_PASO_IMPORTE = Decimal("0.01")
 # Errores que son de un lote en particular: se dice cuál.
 _DATO_DEL_LOTE = {"ha_de_mas": "ha", "otro_ciclo_abierto": "lote_id", "ciclo_cerrado": None}
 
@@ -437,19 +436,6 @@ _DATO_DEL_LOTE = {"ha_de_mas": "ha", "otro_ciclo_abierto": "lote_id", "ciclo_cer
 class Varias:
     labores: list[Labor]                         # en el orden en que se pidieron los lotes
     avisos: list[str]
-
-
-def repartir(total: Decimal, pesos: list[Decimal], paso: Decimal) -> list[Decimal]:
-    """`total` (múltiplo de `paso`) en partes proporcionales a `pesos`, en múltiplos de `paso`, que suman exactamente
-    el total: lo que sobra de redondear para abajo va a las partes que más perdieron."""
-    unidades = int(total / paso)
-    enteros = [int(p * 100) for p in pesos]      # las ha tienen dos decimales
-    suma = sum(enteros)
-    partes = [unidades * p // suma for p in enteros]
-    restos = sorted(range(len(partes)), key=lambda n: (-(unidades * enteros[n] % suma), n))
-    for n in restos[:unidades - sum(partes)]:
-        partes[n] += 1
-    return [parte * paso for parte in partes]
 
 
 def preparar_varias(datos: list[DatosLabor]) -> list[DatosLabor]:
@@ -469,21 +455,15 @@ def preparar_varias(datos: list[DatosLabor]) -> list[DatosLabor]:
 def _repartir_cantidad(conn: psycopg.Connection, n: int, insumo: Insumo, ha: list[Decimal]) -> list[Decimal]:
     """La cantidad total de un insumo, por lote. Lo que se cuenta en bolsas se reparte en bolsas enteras: redondear
     para arriba lote por lote descontaría de más (decisión del 17/12/2026)."""
-    total = insumo.cantidad.quantize(_PASO_CANTIDAD, ROUND_HALF_UP)
+    total = insumo.cantidad.quantize(PASO_CANTIDAD, ROUND_HALF_UP)
     fila = conn.execute("select unidad, kg_por_bolsa, semillas_por_bolsa from producto where id = %s",
                         (insumo.producto_id,)).fetchone()
-    por_bolsa = None                             # cuánto de lo dicho entra en una bolsa
-    if fila and fila[0] == "bolsa":
-        por_bolsa = {"bolsa": 1, "kg": fila[1], "semilla": fila[2]}.get(insumo.unidad)
+    por_bolsa = cuanto_por_bolsa(insumo.unidad, *fila[1:]) if fila and fila[0] == "bolsa" else None
     if por_bolsa is None:                        # lo demás, o una unidad que la base va a rechazar
-        partes = repartir(total, ha, _PASO_CANTIDAD)
+        partes = repartir(total, ha, PASO_CANTIDAD)
     else:
-        bolsas = (total / por_bolsa).quantize(_PASO_CANTIDAD, ROUND_HALF_UP).to_integral_value(ROUND_CEILING)
-        enteras = repartir(bolsas, ha, Decimal(1))
-        partes = [b * por_bolsa for b in enteras]
-        if min(partes) > 0:                      # lo que falta para llegar a las bolsas enteras sale de la parte mayor
-            partes[enteras.index(max(enteras))] += total - bolsas * por_bolsa
-    if min(partes) <= 0:
+        partes = repartir_bolsas(total, por_bolsa, ha)
+    if partes is None or min(partes) <= 0:
         motivo = "las bolsas van enteras" if por_bolsa is not None else "la cantidad es muy chica"
         raise ErrorValidacion(f"No alcanza para los {len(ha)} lotes: {motivo}. Cargá la dosis por ha o cada lote por "
                               "separado.", f"insumos.{n}.cantidad")
@@ -516,7 +496,7 @@ def cargar_varias(conn: psycopg.Connection, datos: list[DatosLabor]) -> list[UUI
         insumos.append(replace(i, producto_id=producto_id, catalogo_id=None))
     cantidades = [None if i.cantidad is None else _repartir_cantidad(conn, n, i, ha) for n, i in enumerate(insumos)]
     total = datos[0].costo_declarado
-    costos = None if total is None else repartir(total.quantize(_PASO_IMPORTE, ROUND_HALF_UP), ha, _PASO_IMPORTE)
+    costos = None if total is None else repartir(total.quantize(PASO_IMPORTE, ROUND_HALF_UP), ha, PASO_IMPORTE)
 
     ids = []
     for n, d in enumerate(datos):

@@ -3,12 +3,13 @@
 El reparto es el del panel: bolsas enteras según las ha de cada lote. Con la dosis redondeada para arriba lote por lote,
 270 bolsas en 120 y 103 ha descontaban 271 (146 + 125).
 """
+import json
 from decimal import Decimal as D
 
 import pytest
 from bot.test_varios_lotes_bot import decir, extraccion  # noqa: F401  (decir es un fixture)
 from db.helpers import crear_establecimiento
-from micampo.bot.modelo import Clasificacion
+from micampo.bot.modelo import Clasificacion, FragmentoCarga
 from micampo.db import transaccion
 from micampo.operaciones import campos as c
 from micampo.operaciones import productos as prod
@@ -172,3 +173,103 @@ def test_un_solo_lote_sigue_igual(decir, admin, est):
     decir("145 bolsas en el 1", **siembra(145, lote="1"))
     decir("Sí")
     assert bolsas(admin, est) == {"Lote 1": D(145)}
+
+
+# Bordes de la revisión del 26/12/2026 -------------------------------------------------------------------------------
+
+def como_antes(admin, est):
+    """Deja el borrador que se está confirmando como lo guardaba el bot antes del 26/12/2026: solo la dosis redondeada."""
+    id_, b = admin.execute("select id, borrador from mensaje_bot where establecimiento_id = %s "
+                           "and estado = 'esperando_confirmacion'", (est["est"],)).fetchone()
+    for carga in b["cargas"]:
+        carga["datos"].pop("reparto_entero", None)
+        for i in carga["datos"].get("insumos") or []:
+            i.update(dosis_ha="1.2108", cantidad=None)
+            i.pop("repartido", None)
+            i.pop("partes", None)
+    admin.execute("update mensaje_bot set borrador = %s where id = %s", (json.dumps(b), id_))
+
+
+@pytest.mark.parametrize("respuesta", ["Sí", "la 2 no", "la 2 fue ayer"])
+def test_un_borrador_ya_separado_con_la_cuenta_vieja_no_se_carga(decir, admin, est, respuesta):
+    decir("270 bolsas entre el 1 y el 2", **siembra())
+    decir("Sí")
+    como_antes(admin, est)
+    r = decir(respuesta)
+    assert "No la cargué" in r and ("Tu último mensaje tampoco" in r) == (respuesta != "Sí")
+    assert bolsas(admin, est) == {} and stock(admin, est) == 0
+    decir("270 bolsas entre el 1 y el 2", **siembra())       # la manda de nuevo
+    decir("Sí")
+    decir("Sí")
+    assert stock(admin, est) == -270
+
+
+def test_un_borrador_viejo_sin_separar_tampoco(decir, admin, est):
+    """Dijo que sí al reparto y después se le preguntó otra cosa: la dosis ya estaba redondeada."""
+    decir("270 bolsas entre el 1 y el 2", **siembra())
+    id_, b = admin.execute("select id, borrador from mensaje_bot where establecimiento_id = %s "
+                           "and estado = 'esperando_confirmacion'", (est["est"],)).fetchone()
+    b["cargas"][0]["datos"].update(reparto=True, fecha=None, fecha_dicha=None)
+    b["campo"] = "fecha"
+    admin.execute("update mensaje_bot set borrador = %s where id = %s", (json.dumps(b), id_))
+    como_antes(admin, est)
+    assert "No la cargué" in decir("hoy")
+    assert stock(admin, est) == 0
+
+
+def test_un_borrador_viejo_se_puede_cancelar(decir, admin, est):
+    decir("270 bolsas entre el 1 y el 2", **siembra())
+    decir("Sí")
+    como_antes(admin, est)
+    assert "No la cargué" not in decir("Cancelar")
+    assert stock(admin, est) == 0
+
+
+def test_lo_demas_del_mensaje_viejo_sigue(decir, canal, admin, est, modelo):
+    texto = "270 bolsas entre el 1 y el 2, y llovió 20 mm"
+    modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("labor", texto),
+                                                            FragmentoCarga("lluvia", "llovió 20 mm hoy en el Lote 1")])
+    decir(texto, **siembra())
+    decir("Sí")
+    como_antes(admin, est)
+    r = decir("Sí")
+    assert "20 mm" in r and any("No la cargué" in t for t in canal.textos()) and stock(admin, est) == 0
+
+
+def test_corregir_un_lote_cargado_con_la_cuenta_vieja_no_se_frena(decir, admin, est, modelo):
+    decir("270 bolsas entre el 1 y el 2", **siembra())
+    decir("Sí")
+    decir("Sí")
+    admin.execute("update mensaje_bot set estado = 'esperando_confirmacion' where establecimiento_id = %s "
+                  "and jsonb_array_length(borrador -> 'cargas') = 2", (est["est"],))
+    como_antes(admin, est)
+    admin.execute("update mensaje_bot set estado = 'ejecutado' where establecimiento_id = %s", (est["est"],))
+    texto = "la siembra del 1 fue ayer"
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.clasificaciones[texto] = Clasificacion("modificar")
+    assert "Corrijo la labor" in decir(texto, fecha_dicha="ayer")
+    assert decir("Sí").startswith("Listo, corregí")
+
+
+@pytest.mark.parametrize("kg", [40.004, 39.996, 40.0])
+def test_el_peso_de_una_semilla_nueva_va_con_los_decimales_de_la_base(decir, admin, est, kg):
+    pedido = siembra(10800, "kg")
+    pedido["insumos"][0] |= {"producto": "Qwxzyk", "categoria": "semilla", "kg_por_bolsa": kg}
+    decir("10800 kilos de una nueva", **pedido)
+    decir("Sí")
+    decir("Sí")
+    assert bolsas(admin, est) == {"Lote 1": D(145), "Lote 2": D(125)}
+
+
+def test_si_con_las_ha_nuevas_no_alcanza_se_pregunta_lote_por_lote(decir, admin, est, modelo):
+    decir("2 bolsas entre el 1 y el 2", **siembra(2))
+    decir("Sí")
+    modelo.extracciones["fueron 1"] = extraccion(ha=1)
+    r = decir("la 2 fueron 1")
+    assert r.startswith("Carga 1 de 2. No alcanza para los 2 lotes con esas ha: las bolsas van enteras. En Lote 1:")
+    assert "¿Cuánto Zafiro se usó?" in r and stock(admin, est) == 0
+    r = decir("2 bolsas en total")
+    assert r.startswith("Carga 2 de 2.") and "En Lote 2:" in r
+    decir("1 bolsa en total")
+    decir("Sí")
+    assert bolsas(admin, est) == {"Lote 1": D(2), "Lote 2": D(1)}
