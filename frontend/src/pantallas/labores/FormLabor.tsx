@@ -205,11 +205,15 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
 
   async function guardar(datos: DatosLabor | DatosVariasLabores, firma: string) {
     try {
-      const hecho = "lotes" in datos
-        ? await cargarVarias.mutateAsync({ datos, clave: claveDe(firma) })
-        : { labores: [await cargar.mutateAsync({ datos, clave: claveDe(firma) })], avisos: [] };
+      let labores: Labor[], avisos: string[];
+      if ("lotes" in datos) {
+        ({ labores, avisos } = await cargarVarias.mutateAsync({ datos, clave: claveDe(firma) }));
+      } else {
+        const labor = await cargar.mutateAsync({ datos, clave: claveDe(firma) });
+        [labores, avisos] = [[labor], labor.avisos ?? []];
+      }
       clave.current = null; // guardada: una carga igual después es otra labor
-      alGuardar(hecho.labores, hecho.avisos);
+      alGuardar(labores, avisos);
     } catch (err) {
       mostrarError(err);
     }

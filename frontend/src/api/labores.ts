@@ -39,7 +39,8 @@ export function useCargarLabor() {
   const invalidar = useInvalidarTodo();
   return useMutation({
     mutationFn: ({ datos, clave }: { datos: DatosLabor; clave: string }) =>
-      api.pedir<Labor>("POST", "/api/labores", datos, undefined, { clave }),
+      // `avisos` es opcional: una API todavía sin actualizar no los manda.
+      api.pedir<Labor & { avisos?: string[] }>("POST", "/api/labores", datos, undefined, { clave }),
     // También si falla: un corte puede llegar después de que el backend guardó, y la lista tiene que mostrarlo.
     onSettled: invalidar,
   });

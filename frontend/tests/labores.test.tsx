@@ -1,10 +1,12 @@
 // Pantalla de labores (RF-08 a RF-10, RF-27, RF-03, RF-34, RN-02, RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36,
 // RB-18, HU-08): cargar con revisión previa, ver, anular y cerrar lote, con las mismas reglas y avisos que el bot.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { stockDe } from "../src/api/simulada/productos";
 import { abrir, revisarYGuardar } from "./abrir";
+import { servidor } from "./preparar";
 
 // Estado inicial de la simulada (estado.ts), con hoy = 3/12/2026:
 //   Lote 1 (La Loma): 120 ha limpias, ciclo Soja 2026/27 abierto · Lote 2: 80 ha, ciclo en preparación, Maíz 2025/26 cerrado el 10/4
@@ -125,6 +127,28 @@ describe("cargar una labor", () => {
     expect(l.insumos[0]).toMatchObject({ producto_id: "pr-1", cantidad_producto: "240.000", costo: "1008.00" });
     expect(l.costos).toMatchObject({ costo_servicio_usd: "1440.00", costo_total_usd: "2448.00", costo_incompleto: false });
     expect(stockDe(estadoSimulada(), estadoSimulada().productos[0])).toBe(-40_000n);
+  });
+
+  it("si el stock queda negativo entre la revisión y el guardado, el aviso se muestra al guardar (RN-32)", async () => {
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 1", "Pulverización");
+    await agregarInsumo(usuario, "glifo", /^Glifosato 66%/);
+    await usuario.type(screen.getByLabelText("Dosis por ha de Glifosato 66%"), "1");
+    await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
+    const revision = await screen.findByRole("region", { name: "Revisá antes de guardar" });
+    expect(within(revision).queryByText(/stock/)).not.toBeInTheDocument();
+    estadoSimulada().productos.find((p) => p.id === "pr-1")!.stock = "310.000"; // otra carga se llevó casi todo: quedan 10 l
+    await usuario.click(within(revision).getByRole("button", { name: "Guardar labor" }));
+    const listo = within(await screen.findByRole("region", { name: "Listo" }));
+    expect(listo.getByText("Ojo: el stock de Glifosato 66% queda en -110 l.")).toBeInTheDocument();
+  });
+
+  it("si la API todavía no manda avisos al guardar, se muestra 'Listo' igual", async () => {
+    servidor.use(http.post("*/api/labores", () => HttpResponse.json({ tipo: { nombre: "Fertilización" }, lote: { nombre: "Lote 2" }, ha: "80.00" }, { status: 201 })));
+    const { usuario } = await abrirFormulario();
+    await llenar(usuario, "La Loma · Lote 2", "Fertilización");
+    await guardar(usuario);
+    expect(await screen.findByText("Listo: fertilización en Lote 2, 80 ha.")).toBeInTheDocument();
   });
 
   it("'Corregir' vuelve al formulario sin guardar nada", async () => {
