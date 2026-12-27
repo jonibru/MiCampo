@@ -3,7 +3,7 @@
 import { http, HttpResponse } from "msw";
 import type { ListaUsos, Uso } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, periodo, quienDe, sinPermiso, validarFecha } from "./comun";
-import { aBig, aTexto } from "./decimal";
+import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { nuevoId, normalizarEscala, type EstadoSim, type ProductoSim, type UsoSim, type UsuarioSim } from "./estado";
 import { SE_SUMAN, stockDe } from "./productos";
 
@@ -76,6 +76,7 @@ export function handlersUsos(obtener: () => EstadoSim) {
       if (v instanceof Response) return v;
       const nuevo: UsoSim = {
         id: nuevoId(), fecha: v.fecha, producto_id: v.producto.id, cantidad: v.cantidad,
+        costo_usd: v.producto.precio === null ? null : aTexto(mulDiv(aBig(v.cantidad, 3)!, aBig(v.producto.precio, 4)!, pot10(5)), 2),
         origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };
       e.usos.push(nuevo);

@@ -296,6 +296,73 @@ def test_gasto_del_establecimiento_en_un_periodo_suma_desmontes_y_no_gasoil(pool
     assert mayo_a_noviembre.total_usd == Decimal("3900.00")
 
 
+def usar(conn, producto, fecha, cantidad):
+    from micampo.operaciones import usos
+    return usos.cargar_uso(conn, usos.preparar_uso(hoy=HOY, fecha=fecha, producto_id=producto, cantidad=cantidad))
+
+
+def test_lo_usado_de_silobolsas_repuestos_y_otros_es_del_establecimiento(pool, est):
+    """RN-15, RF-19 (dueño, 27/12/2026): suma en el gasto del establecimiento, por año y por período, y nunca en un lote ni en
+    un grano. Con el costo del momento (RN-10); comprado sin usar y anulado no cuentan."""
+    from micampo.operaciones import usos
+    with como(pool, est) as conn:
+        antes = g.gasto_establecimiento(conn, 2026), g.gasto_lote(conn, est["lote"])
+        bolsa = p.crear_producto(conn, nombre="Silobolsa 9x75", categoria="silobolsa", unidad="unidad", precio_usd="400")
+        filtro = p.crear_producto(conn, nombre="Filtro de aceite", categoria="repuesto", unidad="unidad", precio_usd="25.5",
+                                  tipo_repuesto="filtro", modelo="JD 6110")
+        cano = p.crear_producto(conn, nombre="Caño", categoria="otro", unidad="m", precio_usd="0.333")
+        usar(conn, bolsa, date(2026, 11, 20), "1")
+        usar(conn, filtro, date(2026, 11, 21), "2")
+        usar(conn, cano, date(2026, 12, 1), "10")
+        usar(conn, bolsa, date(2026, 4, 30), "3")                       # de la campaña anterior
+        usos.anular_uso(conn, usar(conn, bolsa, date(2026, 11, 22), "5"))
+        e, anterior = g.gasto_establecimiento(conn, 2026), g.gasto_establecimiento(conn, 2025)
+        noviembre = g.gasto_periodo(conn, date(2026, 11, 1), date(2026, 11, 30))
+        del_lote = g.gasto_periodo(conn, date(2026, 11, 1), date(2026, 11, 30), lote_ids=[est["lote"]])
+        lote = g.gasto_lote(conn, est["lote"])
+    assert (e.usos_usd, e.usos, e.usos_sin_precio) == (Decimal("454.33"), 3, 0)      # 400 + 51 + 3,33
+    assert e.total_usd == antes[0].total_usd + Decimal("454.33")
+    assert (e.produccion_usd, e.total_ha_usd, e.campanas) == (antes[0].produccion_usd, antes[0].total_ha_usd,
+                                                            antes[0].campanas)
+    assert (anterior.usos_usd, anterior.total_usd) == (Decimal("1200.00"), Decimal("2150.00"))
+    assert (noviembre.usos_usd, noviembre.usos, noviembre.total_usd) == (Decimal("451.00"), 2, Decimal("3851.00"))
+    assert (del_lote.usos_usd, del_lote.usos, del_lote.total_usd) == (Decimal("0"), 0, Decimal("2300.00"))
+    assert lote == antes[1]
+
+
+def test_un_uso_sin_precio_se_cuenta_para_avisar(pool, est):
+    with como(pool, est) as conn:
+        arena = p.crear_producto(conn, nombre="Arena", categoria="otro", unidad="kg")
+        usar(conn, arena, date(2026, 11, 20), "50")
+        e = g.gasto_establecimiento(conn, 2026)
+    assert (e.usos_usd, e.usos, e.usos_sin_precio, e.total_usd) == (Decimal("0"), 1, 1, Decimal("3900.00"))
+
+
+def test_lo_usado_en_otro_establecimiento_no_suma(pool, admin, est):
+    """RNF-16."""
+    otro = crear_establecimiento(admin, "Vecino")
+    with como(pool, otro) as conn:
+        usar(conn, p.crear_producto(conn, nombre="Silobolsa", categoria="silobolsa", unidad="unidad", precio_usd="400"),
+             date(2026, 11, 20), "1")
+        assert g.gasto_establecimiento(conn, 2026).usos_usd == Decimal("400.00")
+    with como(pool, est) as conn:
+        assert g.gasto_establecimiento(conn, 2026).usos == 0
+
+
+def test_el_iva_de_lo_usado_va_con_el_del_establecimiento_y_no_se_suma(pool, est):
+    from micampo.operaciones import iva
+    with como(pool, est) as conn:
+        iva.fijar_muestra_iva(conn, True)
+        usar(conn, p.crear_producto(conn, nombre="Silobolsa", categoria="silobolsa", unidad="unidad", precio_usd="400"),
+             date(2026, 11, 20), "1")
+        e = g.gasto_establecimiento(conn, 2026)
+        mes = g.gasto_periodo(conn, date(2026, 11, 1), date(2026, 11, 30))
+        lote = g.gasto_lote(conn, est["lote"])[0]
+    assert e.total_usd == Decimal("4300.00")
+    assert e.iva.sumar("iva_usd") == mes.iva.sumar("iva_usd") == Decimal("252.00")       # 21% de 800 + 400
+    assert lote.iva.sumar("iva_usd") == Decimal("168.00")
+
+
 def test_los_gastos_nuevos_piden_ver_costos(pool, admin, est):
     for llamada in (lambda conn: g.gasto_establecimiento(conn, 2026),
                     lambda conn: g.gasto_periodo(conn, date(2026, 11, 1), date(2026, 11, 30))):

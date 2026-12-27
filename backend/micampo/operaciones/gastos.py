@@ -8,6 +8,8 @@ Decisiones del 15/12/2026, contrastadas con el diseño:
 - Una labor con costo incompleto suma lo que tiene; se cuenta aparte para avisar que el total puede ser mayor.
 - Las compras van al stock y cuentan cuando el producto se aplica.
 - El gasoil no suma en ningún lado (decisión del 21/12/2026): el precio de cada labor ya lo incluye (RN-11).
+- Las silobolsas, los repuestos y los otros que se usan son gasto del establecimiento (RN-15, RF-19; dueño, 27/12/2026):
+  suman en el del año y en el de un período sin lote, con el costo del momento (RN-10), y nunca en un lote ni en un grano.
 - El desmonte es gasto del establecimiento (RN-18, RF-02): no suma. Se informa junto al ciclo para el que se hizo
   (los del lote desde el cierre del ciclo anterior hasta el cierre de este), porque es plata que se puso en el lote.
 - Sin filtro, el gasto de un lote es el de su ciclo abierto o en preparación; si no tiene, el del último cerrado.
@@ -24,7 +26,7 @@ Pedido del 15/12/2026 (mejoras sugeridas después de B3, aprobadas):
   en preparación (barbechos que todavía no tienen cultivo) y los desmontes de esas fechas (RN-15, RN-18). El total
   los junta; por ha, sobre las ha de los ciclos con cultivo.
 - El gasto de un período, por fecha de cada carga: de uno o varios lotes (labores; los desmontes se informan aparte)
-  o de todo el establecimiento (labores, embolsado y desmontes).
+  o de todo el establecimiento (labores, embolsado, desmontes y lo usado de silobolsas, repuestos y otros).
 
 IVA (pedido del 26/12/2026): los totales van sin IVA, como siempre. Si el establecimiento lo tiene prendido, cada gasto trae
 además el IVA de los insumos aplicados (`iva`), para mostrarlo aparte: nunca está sumado (operaciones/iva.py).
@@ -140,6 +142,9 @@ class GastoEstablecimiento:
     incompletas: int
     pendientes: list[Pendiente]
     iva: Iva | None = None
+    usos_usd: Decimal = CERO                     # silobolsas, repuestos y otros usados
+    usos: int = 0
+    usos_sin_precio: int = 0                     # de esos, los que no tenían precio al usarse: el total puede ser mayor
 
 
 @dataclass(frozen=True)
@@ -161,6 +166,9 @@ class GastoPeriodo:
     pendientes: list[Pendiente]
     desmontes: list[DesmonteDelLote]             # de los lotes pedidos (no suman a un lote)
     iva: Iva | None = None
+    usos_usd: Decimal = CERO                     # silobolsas, repuestos y otros usados; 0 si se pidió un lote
+    usos: int = 0
+    usos_sin_precio: int = 0                     # de esos, los que no tenían precio al usarse: el total puede ser mayor
 
 
 @dataclass(frozen=True)
@@ -406,10 +414,26 @@ def _desmontes(conn, desde: date, hasta: date) -> tuple[Decimal, Decimal]:
               and fecha between %s and %s""", (desde, hasta)).fetchone()
 
 
+_USOS = """from movimiento_stock m join producto p on p.id = m.producto_id
+    where m.establecimiento_id = app.establecimiento_id() and m.tipo in ('uso_repuesto', 'uso') and m.anulada_en is null
+      and m.fecha between %s and %s"""
+_COSTO_USO = "round(-m.cantidad * m.precio_unitario_usd, 2)"     # la cantidad de una salida es negativa
+
+
+def _usos(conn, desde: date, hasta: date) -> tuple[Decimal, int, int]:
+    """Lo usado de silobolsas, repuestos y otros: cuánto costó, cuántos usos y cuántos sin precio."""
+    return conn.execute(f"select coalesce(sum({_COSTO_USO}), 0), count(*), "
+                        f"count(*) filter (where m.precio_unitario_usd is null) {_USOS}", (desde, hasta)).fetchone()
+
+
+def _bases_iva_usos(conn, desde: date, hasta: date) -> list[tuple]:
+    return conn.execute(f"select {ALICUOTA_SQL}, sum({_COSTO_USO}) {_USOS} group by 1", (desde, hasta)).fetchall()
+
+
 def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoEstablecimiento:
-    """Lo gastado en el establecimiento en un año agrícola: cada grano, los lotes en preparación y los
-    desmontes de esas fechas. El costo por ha es solo de los cultivos: los lotes en preparación y los desmontes no tienen
-    sus ha en la cuenta, así que tampoco suman ahí (pedido del 24/12/2026)."""
+    """Lo gastado en el establecimiento en un año agrícola: cada grano, los lotes en preparación, los
+    desmontes y lo usado de silobolsas, repuestos y otros en esas fechas. El costo por ha es solo de los cultivos: lo
+    demás no tiene sus ha en la cuenta, así que tampoco suma ahí (pedido del 24/12/2026)."""
     _controlar(conn)
     desde, hasta = fechas_campana(campana_anio)
     filas = conn.execute(
@@ -436,22 +460,25 @@ def gasto_establecimiento(conn: psycopg.Connection, campana_anio: int) -> GastoE
     cultivos = sum((x.total_usd for x in campanas), CERO)
     produccion = cultivos + sum((x.total_usd for x in preparacion), CERO)
     des_usd, des_ha = _desmontes(conn, desde, hasta)
-    total = produccion + des_usd
+    usos_usd, usos, sin_precio = _usos(conn, desde, hasta)
+    total = produccion + des_usd + usos_usd
     ha = sum((x.ha_limpias for x in campanas), CERO)
     pendientes = sorted([p for x in campanas for p in x.pendientes] + [p for x in preparacion for p in x.pendientes],
                         key=lambda p: p.fecha)
+    iva = iva_de_bases(conn.execute(f"{_BASES_IVA} and l.ciclo_id = any(%s) group by 1", (list(gastos),)).fetchall()
+                       + _bases_iva_usos(conn, desde, hasta)) if muestra_iva(conn) else None
     return GastoEstablecimiento(campana_anio, f"{campana_anio}/{(campana_anio + 1) % 100:02d}", desde, hasta,
                                 campanas, preparacion, produccion, des_usd, des_ha,
                                 total, ha, _por_ha(cultivos, ha),
                                 sum(x.incompletas for x in campanas) + sum(x.incompletas for x in preparacion),
-                                pendientes, iva_ciclos(conn, list(gastos)))
+                                pendientes, iva, usos_usd, usos, sin_precio)
 
 
 def gasto_periodo(conn: psycopg.Connection, desde: date, hasta: date, *,
                   lote_ids: list[UUID] | None = None) -> GastoPeriodo:
     """Lo gastado entre dos fechas (inclusive), por la fecha de cada carga. De los lotes pedidos, sus labores y el
     embolsado de sus cosechas (los desmontes se informan aparte); sin lotes, todo el establecimiento, con los
-    desmontes."""
+    desmontes y lo usado de silobolsas, repuestos y otros."""
     _controlar(conn)
     lotes = list(lote_ids) if lote_ids is not None else None
     rubros, servicios, insumos, n, incompletas = [], CERO, CERO, 0, 0
@@ -482,20 +509,23 @@ def gasto_periodo(conn: psycopg.Connection, desde: date, hasta: date, *,
     labores_usd = servicios + insumos + embolsado
     if lotes is None:
         des_usd, _h = _desmontes(conn, desde, hasta)
+        usos_usd, usos, sin_precio = _usos(conn, desde, hasta)
         desmontes = []
     else:
-        des_usd = CERO
+        des_usd, usos_usd, usos, sin_precio = CERO, CERO, 0, 0
         desmontes = [DesmonteDelLote(*f) for f in conn.execute(
             """select id, fecha, ha, costo_usd from desmonte
                 where establecimiento_id = app.establecimiento_id() and anulada_en is null
                   and fecha between %s and %s and lote_id = any(%s::uuid[]) order by fecha, creado_en""",
             (desde, hasta, lotes)).fetchall()]
-    total = labores_usd + des_usd
+    total = labores_usd + des_usd + usos_usd
     iva = iva_de_bases(conn.execute(
         f"{_BASES_IVA} and l.fecha between %s and %s and (%s::uuid[] is null or l.lote_id = any(%s::uuid[])) group by 1",
-        (desde, hasta, lotes, lotes)).fetchall()) if muestra_iva(conn) else None
+        (desde, hasta, lotes, lotes)).fetchall() + (_bases_iva_usos(conn, desde, hasta) if lotes is None else [])
+    ) if muestra_iva(conn) else None
     return GastoPeriodo(desde, hasta, lotes, servicios, insumos, embolsado, labores_usd, des_usd, total,
-                        ha, _por_ha(total, ha), n, incompletas, _ordenar(rubros, ha), pendientes, desmontes, iva)
+                        ha, _por_ha(total, ha), n, incompletas, _ordenar(rubros, ha), pendientes, desmontes, iva,
+                        usos_usd, usos, sin_precio)
 
 
 _DEL_DETALLE = """l.establecimiento_id = app.establecimiento_id() and l.anulada_en is null

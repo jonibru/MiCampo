@@ -13,7 +13,8 @@ import { fechaCorta, hoy } from "../util/fechas";
 import { formatearImporte, formatearSinCeros, sumarTextos } from "../util/numeros";
 
 // Gasto de un período (RN-15, RN-18, HU-07, HU-08): lo gastado entre dos fechas, de todo el establecimiento o de un
-// lote. Con un lote, el desmonte va aparte y no suma; sin lote suma. El gasoil no suma nunca (21/12/2026). Solo con costos (RB-18).
+// lote. Con un lote, el desmonte va aparte y no suma; sin lote suma, igual que lo usado de
+// silobolsas, repuestos y otros (RF-19). El gasoil no suma nunca (21/12/2026). Solo con costos (RB-18).
 
 export function GastoPeriodo() {
   const yo = useYo();
@@ -70,9 +71,15 @@ export function GastoPeriodo() {
   );
 }
 
+/** "US$ 400", "US$ 400 (1 sin precio)" o, si ninguno tenía precio, "Sin precio todavía". */
+function usado(g: Periodo): string {
+  if (g.usos_sin_precio === g.usos) return "Sin precio todavía";
+  return `${formatearImporte(g.usos_usd, "USD")}${g.usos_sin_precio > 0 ? ` (${g.usos_sin_precio} sin precio)` : ""}`;
+}
+
 function Resultado({ g, hoyAr }: { g: Periodo; hoyAr: string }) {
   const sinLote = g.lote === null;
-  const vacio = Number(g.total_usd) === 0 && g.labores === 0 && g.desmontes.length === 0;
+  const vacio = Number(g.total_usd) === 0 && g.labores === 0 && g.desmontes.length === 0 && g.usos === 0;
   return (
     <section className="hoja" aria-label="Gasto del período">
       <p className="suave" style={{ marginTop: 0 }}>
@@ -87,6 +94,7 @@ function Resultado({ g, hoyAr }: { g: Periodo; hoyAr: string }) {
             <dt>Servicios</dt><dd>{formatearImporte(g.servicios_usd, "USD")}</dd>
             <dt>Insumos</dt><dd>{formatearImporte(g.insumos_usd, "USD")}</dd>
             {sinLote && Number(g.desmontes_usd) > 0 && <><dt>Desmontes</dt><dd>{formatearImporte(g.desmontes_usd, "USD")}</dd></>}
+            {g.usos > 0 && <><dt>Silobolsas, repuestos y otros</dt><dd>{usado(g)}</dd></>}
           </dl>}
           <IvaAparte iva={g.iva} />
           <GastoPorTipo lista={g.por_labor} />
