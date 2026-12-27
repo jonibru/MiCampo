@@ -69,7 +69,7 @@ def preguntar(worker, canal, enviar, modelo, est):
 def test_cuanto_deja_un_lote(preguntar):
     assert preguntar({"lote": "las 80"}) == (
         "Las 80, Soja 2026/27: con rinde normal (2.200 kg/ha) te deja US$ 191,35 por ha, US$ 15.308 en las 80 ha.\n"
-        "- Con rinde malo (1.500 kg/ha) te deja US$ 19,85 por ha\n"
+        "- Con rinde bajo (1.500 kg/ha) te deja US$ 19,85 por ha\n"
         "- Con rinde bueno (2.800 kg/ha) te deja US$ 338,35 por ha\n"
         "Para no perder tenés que sacar 1.419 kg/ha.\n" + ESTIMACION)
 

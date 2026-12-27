@@ -341,7 +341,7 @@ def test_dice_cuantas_labores_tienen_el_costo_incompleto(pool, est):
 # Lo que no se puede guardar -------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("cambios, campo, mensaje", [
-    ({"malo": "2300"}, "malo", "El rinde malo no puede ser más que el normal."),
+    ({"malo": "2300"}, "malo", "El rinde bajo no puede ser más que el normal."),
     ({"bueno": "2100"}, "bueno", "El rinde bueno no puede ser menos que el normal."),
     ({"normal": ""}, "normal", "Falta el rinde normal."),
     ({"normal": "220000", "bueno": "280000"}, "normal", "El rinde normal es demasiado grande."),

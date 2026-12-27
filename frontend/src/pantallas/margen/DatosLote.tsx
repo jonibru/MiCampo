@@ -6,6 +6,7 @@ import { enumerar } from "../../ui/margen";
 import { useOrigen } from "../../ui/volver";
 import { fechaCorta } from "../../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../../util/numeros";
+import { cuentaConDatos } from "../../util/margen";
 import { TablaRindes } from "./partes";
 
 // «Datos del lote» (26/12/2026; RF-47): la cuenta sin escribir nada, con las referencias del cultivo, el alquiler del campo y lo
@@ -19,7 +20,7 @@ export function DatosLote({ calculadora: c, esDueno }: { calculadora: Calculador
   const r = c.datos.resultado;
   return (
     <div className="dos-columnas margen">
-      {r ? <TablaRindes resultado={r} ha={c.ha} nota="kilos por ha, de referencia" /> : <LoQueFalta c={c} esDueno={esDueno} />}
+      {r ? <TablaRindes resultado={r} cuenta={cuentaConDatos(c)} ha={c.ha} nota="Los rindes son los de referencia." /> : <LoQueFalta c={c} esDueno={esDueno} />}
       <DeDondeSale c={c} esDueno={esDueno} />
     </div>
   );

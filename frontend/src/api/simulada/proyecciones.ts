@@ -3,6 +3,7 @@
 import { http, HttpResponse } from "msw";
 import type { Calculadora, DatosDelLote, ListaCalculadoras, ParaPagar, ProyeccionGuardada, ReferenciaCultivo, ResultadoMargen } from "../tipos";
 import { fraccion, mas, menos, por, redondo, sinCeros } from "../../util/fracciones";
+import { NOMBRE_RINDE } from "../../ui/margen";
 import { calcularMargen, pagoDeLabor } from "../../util/margen";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { valorA, normalizarEscala, type EstadoSim, type LoteSim, type OrdenSim, type UsuarioSim } from "./estado";
@@ -87,13 +88,13 @@ export const masQueCero = (n: string | Response, campo: string, nombre: string) 
 /** Los tres rindes, de menor a mayor. */
 export function rindesDe(d: Record<string, unknown>): { malo: string; normal: string; bueno: string } | Response {
   const rindes: string[] = [];
-  for (const nombre of ["malo", "normal", "bueno"]) {
-    const n = numeroDe(d, nombre, `el rinde ${nombre}`, MAXIMO_RINDE, 2);
+  for (const nombre of ["malo", "normal", "bueno"] as const) {
+    const n = numeroDe(d, nombre, `el rinde ${NOMBRE_RINDE[nombre]}`, MAXIMO_RINDE, 2);
     if (n instanceof Response) return n;
     rindes.push(n);
   }
   const [malo, normal, bueno] = rindes;
-  if (Number(malo) > Number(normal)) return invalido("El rinde malo no puede ser más que el normal.", "malo");
+  if (Number(malo) > Number(normal)) return invalido("El rinde bajo no puede ser más que el normal.", "malo");
   if (Number(bueno) < Number(normal)) return invalido("El rinde bueno no puede ser menos que el normal.", "bueno");
   return { malo, normal, bueno };
 }

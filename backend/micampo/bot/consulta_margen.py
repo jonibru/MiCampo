@@ -5,7 +5,7 @@ El modelo solo elige el lote, el campo o el cultivo y, si se dice, el rinde para
 salen de micampo.operaciones.proyecciones, la misma operación del panel, con los datos del lote o, si les falta algo, con la
 cuenta que el dueño hizo a mano: el bot no carga ni cambia nada.
 
-- Un lote: el margen con rinde normal, malo y bueno, o con el rinde dicho, y el rinde para no perder.
+- Un lote: el margen con rinde normal, bajo y bueno, o con el rinde dicho, y el rinde para no perder.
 - Un campo, un cultivo o ninguno: una línea por lote.
 - El rinde se responde siempre en kg/ha. Un número chico sin unidad («si rinde 25») no se adivina: se pregunta.
 - Solo quien ve todo (el dueño, o el encargado al que le habilitó los márgenes).
@@ -71,7 +71,7 @@ def _un_lote(c: op.Calculadora, lugar: consulta_lote.Lugar, rinde: Decimal | Non
     lineas = [f"{lugar.en[0].upper()}{lugar.en[1:]}, {c.ciclo}: {con} {_deja(cuenta.por_ha(elegido))} por ha, {del_lote} en "
               f"las {fmt_numero(c.ha)} ha."]
     if rinde is None:
-        lineas += [f"- Con rinde {x.nombre} ({_kg(x.rinde)}) {_deja(x.por_ha)} por ha"
+        lineas += [f"- Con rinde {op.NOMBRE_RINDE[x.nombre]} ({_kg(x.rinde)}) {_deja(x.por_ha)} por ha"
                    for x in e.resultado.escenarios if x.nombre != "normal"]
     minimo = cuenta.para_no_perder()
     lineas.append(f"Para no perder tenés que sacar {_kg(minimo)}." if minimo is not None else

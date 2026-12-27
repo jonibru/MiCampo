@@ -51,7 +51,7 @@ def test_el_dueno_pone_los_suyos_y_rige_lo_ultimo(cliente, admin, est):
 
 @pytest.mark.parametrize("cambio, campo, mensaje", [
     ({"normal": None}, "normal", "Falta el rinde normal."),
-    ({"malo": "2100"}, "malo", "El rinde malo no puede ser más que el normal."),
+    ({"malo": "2100"}, "malo", "El rinde bajo no puede ser más que el normal."),
     ({"bueno": "1900"}, "bueno", "El rinde bueno no puede ser menos que el normal."),
     ({"cosecha": "-1"}, "cosecha", "La cosecha no puede ser negativa."),
     ({"gasto_total": "mucho"}, "gasto_total", "El gasto total tiene que ser un número."),

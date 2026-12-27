@@ -19,6 +19,6 @@ export const sinCeros = (t: string) => (t.includes(".") ? t.replace(/\.?0+$/, ""
 export function redondo([n, d]: Fraccion, decimales: number): string {
   const absoluto = n < 0n ? -n : n;
   const digitos = ((2n * absoluto * 10n ** BigInt(decimales) + d) / (2n * d)).toString().padStart(decimales + 1, "0");
-  const t = sinCeros(`${digitos.slice(0, -decimales)}.${digitos.slice(-decimales)}`);
+  const t = decimales === 0 ? digitos : sinCeros(`${digitos.slice(0, -decimales)}.${digitos.slice(-decimales)}`);
   return n < 0n && t !== "0" ? `-${t}` : t;
 }
