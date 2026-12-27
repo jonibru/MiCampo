@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-27.1"
+VERSION_PROMPT = "2026-12-27.2"
 
 CONTEXTO = """
 
@@ -167,7 +167,9 @@ Consultas disponibles:
   ninguna. El período, como en lluvia, solo si lo dice; si no, null.
 - gasto: cuánto se gastó o se lleva gastado ("¿cuánto se va gastando en el lote 3?", "¿cuánto llevo gastado en la
   campaña de soja 26/27?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto me costó el maíz?"). Poné lote y
-  campo como en historial (ninguno si no nombra ninguno). En cultivo, el grano si lo dice ("soja", "maíz"); si no,
+  campo como en historial. Si no nombra ninguno pero en la charla se venía hablando de un lote o campo en particular
+  (por una consulta o una carga), es ese, también si dice "en total"; si no, o si dice todo el establecimiento,
+  ninguno. En cultivo, el grano si lo dice ("soja", "maíz"); si no,
   null. En campana: actual ("este año", "esta campaña"), anterior ("el año pasado", "la campaña pasada") o anio
   ("la 26/27", "la campaña 2025/26", "en 2025": poné en anio el año en que empieza, con cuatro cifras: 2026 para la
   26/27); null si no la dice. Sin lote, campo ni cultivo es el gasto de todo el establecimiento ("costos totales del

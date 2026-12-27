@@ -292,7 +292,7 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 #### RF-19, se agrega
 
-> El uso de una silobolsa, un repuesto u otro se carga en el panel o por WhatsApp ("se usó 1 silobolsa"), descuenta del stock y se puede anular. Si el stock queda negativo, se avisa y se marca para revisar (26/12/2026).
+> El uso de una silobolsa, un repuesto u otro se carga en el panel o por WhatsApp ("se usó 1 silobolsa"), descuenta del stock y se puede anular. Si el stock queda negativo, se avisa y se marca para revisar (26/12/2026). El costo de lo usado va a los costos del establecimiento, no al de un lote (dueño, 27/12/2026).
 
 #### Modelo de datos
 
@@ -306,3 +306,4 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 | 26 Dic 2026 | Silobolsas y "otros" pagan IVA 21% (dueño) | Confirmado |
 | 26 Dic 2026 | El uso se carga a mano; armar una silobolsa de grano no descuenta una vacía (dueño) | Para saber lo que queda sin adivinar qué se usó |
 | 26 Dic 2026 | Lo comprado de nuevo se suma a la misma fila (dueño) | No juntar stock repartido en filas repetidas |
+| 27 Dic 2026 | El costo de las silobolsas y los "otros" que se usan va a los costos del establecimiento (dueño) | El costo ya se guarda con cada uso; falta sumarlo en el gasto del establecimiento |
