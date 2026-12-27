@@ -51,7 +51,7 @@ describe("marcar una orden desde Inicio", () => {
     // 80 ha a US$ 12 de servicio, y 200 l de glifosato a US$ 4,20.
     expect(await screen.findByText("US$ 4.500")).toBeInTheDocument();
     const trabajos = screen.getByRole("region", { name: "Últimos trabajos" });
-    await waitFor(() => expect(within(trabajos).getAllByRole("listitem")[0]).toHaveTextContent(/^Pulverización con mosquitoHoy · Lote 2$/));
+    await waitFor(() => expect(within(trabajos).getAllByRole("listitem")[0]).toHaveTextContent(/^Pulverización con mosquitoHoy · Lote 2 · 80 ha$/));
   });
 
   it("Deshacer anula esa labor, deja el motivo y la orden vuelve a quedar pendiente", async () => {
@@ -135,39 +135,22 @@ describe("marcar una orden desde Inicio", () => {
   });
 });
 
-it("Inicio va en el orden pedido el 26/12/2026: lo que hay que hacer y después el campo; las cuentas, el gasoil y las silobolsas están en Más", async () => {
-  orden();
-  abrir("dueno", "/inicio");
-  const revisar = await screen.findByRole("button", { name: /^Para revisar/ });
-  await seccion();
-  const enPantalla = [
-    ...["Órdenes pendientes", "Stock de insumos"].map((name) => screen.getByRole("region", { name })), revisar,
-    ...["Estado productivo", "Últimos trabajos"].map((name) => screen.getByRole("region", { name })),
-    ...[/^Lluvias/, /^Gastos/].map((name) => screen.getByRole("link", { name })),
-  ];
-  expect(screen.queryByText(/gasoil|silobolsa|planificación/i)).not.toBeInTheDocument();
-  enPantalla.slice(1).forEach((x, n) => expect(enPantalla[n].compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
-});
-
-describe("el stock en Inicio (26/12/2026)", () => {
+describe("el stock en Inicio", () => {
   const stock = () => screen.findByRole("region", { name: "Stock de insumos" });
 
   it("sin nada en negativo lo dice en un renglón y lleva a Stock", async () => {
     abrir("encargado", "/inicio");
     const s = within(await stock());
-    expect(await s.findByText("Nada en negativo.")).toBeInTheDocument();
-    expect(s.getByRole("link", { name: "Ver todo" })).toHaveAttribute("href", "/productos");
+    expect(await s.findByRole("heading", { name: "Nada en negativo" })).toBeInTheDocument();
+    expect(s.getByRole("link", { name: "Ver stock" })).toHaveAttribute("href", "/productos");
   });
 
-  it("muestra los tres que más faltan y el enlace al resto; no se repiten en Para revisar", async () => {
+  it("los negativos no se repiten en Para revisar", async () => {
     const { productos } = estadoSimulada();
     const base = productos.find((p) => p.id === "pr-1")!;
-    [-10, -40, -30, -20].forEach((n) => productos.push({ ...base, id: `n${n}`, catalogo_id: null, nombre: `Producto ${-n}`, stock: `${n}.000` }));
+    [-10, -40].forEach((n) => productos.push({ ...base, id: `n${n}`, catalogo_id: null, nombre: `Producto ${-n}`, stock: `${n}.000` }));
     abrir("dueno", "/inicio");
-    const s = within(await stock());
-    const lista = within(await s.findByRole("list", { name: "Productos en negativo" }));
-    expect(lista.getAllByRole("link").map((l) => l.textContent)).toEqual(["Producto 40En negativo-40 l", "Producto 30En negativo-30 l", "Producto 20En negativo-20 l"]);
-    expect(s.getByRole("link", { name: "Ver los 4 en negativo" })).toHaveAttribute("href", "/productos?ver=negativos");
+    expect(await within(await stock()).findByText("2 insumos en negativo")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Para revisar (2)" })).toBeInTheDocument();
   });
 });

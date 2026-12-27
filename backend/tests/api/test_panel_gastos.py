@@ -158,6 +158,22 @@ def test_gasto_del_establecimiento(cliente, est):
     assert (r.json()["total_usd"], r.json()["campanas"]) == ("0", [])
 
 
+def test_lo_usado_sale_en_el_gasto_del_establecimiento_y_no_en_el_del_lote(cliente, pool, est):
+    """RF-19, RN-15 (27/12/2026)."""
+    from micampo.operaciones import productos, usos
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        bolsa = productos.crear_producto(conn, nombre="Silobolsa", categoria="silobolsa", unidad="unidad", precio_usd="400")
+        usos.cargar_uso(conn, usos.preparar_uso(hoy=date(2026, 12, 4), fecha=date(2026, 11, 20), producto_id=bolsa, cantidad="1"))
+    e = cliente.get("/api/establecimiento/gasto", headers=est["h_dueno"]).json()
+    assert (e["usos_usd"], e["usos"], e["usos_sin_precio"], e["total_usd"]) == ("400.00", 1, 0, "3200.00")
+    mes = {"desde": "2026-11-01", "hasta": "2026-11-30"}
+    g = cliente.get("/api/gasto", params=mes, headers=est["h_dueno"]).json()
+    assert (g["usos_usd"], g["usos"], g["usos_sin_precio"], g["total_usd"]) == ("400.00", 1, 0, "3200.00")
+    g = cliente.get("/api/gasto", params={**mes, "lote_id": est["lote"]}, headers=est["h_dueno"]).json()
+    assert (g["usos_usd"], g["usos"], g["total_usd"]) == ("0", 0, "2300.00")
+    assert cliente.get("/api/establecimiento/gasto", headers=est["h_encargado"]).status_code == 403
+
+
 def test_gasto_por_periodo(cliente, est):
     r = cliente.get("/api/gasto", params={"desde": "2026-11-01", "hasta": "2026-11-30", "lote_id": est["lote"]},
                     headers=est["h_dueno"])

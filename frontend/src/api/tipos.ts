@@ -712,10 +712,15 @@ export interface GastoEstablecimiento {
   produccion_usd: string;
   desmontes_usd: string;
   desmontes_ha: string;
+  /** Lo usado de silobolsas, repuestos y otros, del establecimiento (RF-19). */
+  usos_usd: string;
+  usos: number;
+  /** De esos, los que siguen sin precio: el total puede ser mayor. */
+  usos_sin_precio: number;
   total_usd: string;
   /** Las ha de los ciclos con cultivo. */
   ha: string;
-  /** Solo lo de los cultivos: lotes en preparación y desmontes suman en el total pero no acá. */
+  /** Solo lo de los cultivos: lotes en preparación, desmontes y lo usado suman en el total pero no acá. */
   total_ha_usd: string | null;
   /** El de los insumos, aparte: no está en el total. */
   iva?: Iva;
@@ -735,6 +740,11 @@ export interface GastoPeriodo {
   embolsado_usd: string;
   labores_usd: string;
   desmontes_usd: string;
+  /** Lo usado de silobolsas, repuestos y otros; con lote, en cero. */
+  usos_usd: string;
+  usos: number;
+  /** De esos, los que siguen sin precio: el total puede ser mayor. */
+  usos_sin_precio: number;
   total_usd: string;
   ha: string;
   total_ha_usd: string | null;

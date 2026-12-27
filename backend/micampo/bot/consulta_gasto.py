@@ -13,7 +13,8 @@ dijeron. Los números salen de micampo.operaciones.gastos, la misma operación d
 - Un lote sin campaña ni cultivo: el ciclo en curso o, si no tiene, el último cerrado. Un campo: cada lote.
 - Un cultivo: su campaña (cada grano por separado, RF-39).
 - Sin lote, campo ni cultivo («los costos totales», «el establecimiento»): el gasto del establecimiento en la
-  campaña, con cada grano, los lotes en preparación y los desmontes (RN-15, RN-18). El gasoil no suma: el precio de
+  campaña, con cada grano, los lotes en preparación, los desmontes y lo usado de silobolsas,
+  repuestos y otros (RN-15, RN-18, RF-19). El gasoil no suma: el precio de
   cada labor ya lo incluye (decisión del 21/12/2026).
 - Con período («este mes»): lo cargado en esas fechas, del lugar o de todo el establecimiento.
 - Con comparar: dos campañas del mismo lote, cultivo o establecimiento, lado a lado y por ha.
@@ -299,6 +300,20 @@ def _detalle_ciclo(g: op.GastoCiclo, donde: str) -> str:
     return "\n".join(lineas)
 
 
+USADO = "silobolsas, repuestos y otros"
+
+
+def _usado(x, vineta: str = "- ") -> list[str]:
+    """«- Silobolsas, repuestos y otros: US$ 400»: lo usado, gasto del establecimiento (RF-19, 27/12/2026)."""
+    if not x.usos:
+        return []
+    n = x.usos_sin_precio
+    if n == x.usos:
+        return [f"{vineta}{USADO.capitalize()}: sin precio cargado"]
+    ojo = f" ({n} uso{'s' if n > 1 else ''} sin precio: puede ser más)" if n else ""
+    return [f"{vineta}{USADO.capitalize()}: {_usd(x.usos_usd)}{ojo}"]
+
+
 def _nombres_lotes(conn: psycopg.Connection) -> dict:
     """Como se nombra cada lote en las respuestas: con el campo solo si hace falta («Lote 3 (La Loma)»)."""
     pares = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
@@ -387,7 +402,7 @@ def _campana(conn, anio: int, cultivo: tuple, desglose, detalle) -> tuple[str, d
 def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
     e = op.gasto_establecimiento(conn, anio)
     detalle = {**detalle, "campana_anio": anio, "total_usd": str(e.total_usd), "resultado": "establecimiento"}
-    if not e.total_usd and not e.campanas and not e.en_preparacion and not e.incompletas:
+    if not e.total_usd and not e.campanas and not e.en_preparacion and not e.incompletas and not e.usos:
         return f"No hay gastos cargados en la campaña {e.nombre}.", {**detalle, "resultado": "ninguno"}
     rango = f"del {_fecha(e.desde)} al {_fecha(e.hasta)}"
     lineas = [f"Gasto del establecimiento en la campaña {e.nombre} ({rango}): {_usd(e.total_usd)}."]
@@ -398,7 +413,7 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
         lineas += _partes(_sumar(ciclos), op.detalle_ciclos(conn, [g.ciclo_id for g in ciclos]), desglose, ha,
                           len({g.lote_id for g in ciclos}))
         if desglose != "todo":
-            lineas += _iva(e.iva) if desglose == "insumos" else []
+            lineas += _usado(e, "") + _iva(e.iva) if desglose == "insumos" else []
             return "\n".join(lineas + _ojo(e.incompletas, e.pendientes, _nombres_lotes(conn))), detalle
         lineas.append("Por cultivo:")
     else:
@@ -412,8 +427,10 @@ def _establecimiento(conn, anio: int, desglose, detalle) -> tuple[str, dict]:
         lineas.append(f"- Lotes en preparación: {_usd(total)} ({n})")
     if e.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(e.desmontes_usd)} ({fmt_numero(e.desmontes_ha)} ha)")
+    lineas += _usado(e)
     if e.ha and e.total_ha_usd is not None:
-        aparte = [q for q, hay in (("lotes en preparación", e.en_preparacion), ("desmontes", e.desmontes_usd)) if hay]
+        aparte = [q for q, hay in (("lotes en preparación", e.en_preparacion), ("desmontes", e.desmontes_usd),
+                                  (USADO, e.usos_usd)) if hay]
         sin = f", sin contar {' ni '.join(aparte)}" if aparte else ""
         lineas.append(f"Los cultivos: {_usd(e.total_ha_usd)}/ha en {fmt_numero(e.ha)} ha{sin}.")
     lineas += _iva(e.iva)
@@ -429,7 +446,7 @@ def _periodo(conn, lugar: consulta_lote.Lugar | None, periodo, desglose, detalle
     donde = f"en {lugar.en}" if lugar is not None else "del establecimiento"
     detalle = {**detalle, "desde": periodo.desde.isoformat(), "hasta": periodo.hasta.isoformat(),
                "total_usd": str(g.total_usd), "resultado": "periodo"}
-    if not g.total_usd and not g.labores and not g.desmontes:
+    if not g.total_usd and not g.labores and not g.desmontes and not g.usos:
         return f"No hay gastos cargados {donde} {periodo.nombre} ({rango}).", {**detalle, "resultado": "ninguno"}
     lineas = [f"Gasto {donde} {periodo.nombre} ({rango}): {_usd(g.total_usd)}{_por_ha(g, g.ha)}."]
     if desglose:
@@ -440,7 +457,8 @@ def _periodo(conn, lugar: consulta_lote.Lugar | None, periodo, desglose, detalle
     if lugar is None and g.desmontes_usd:
         lineas.append(f"- Desmontes: {_usd(g.desmontes_usd)}")
     if desglose != "servicios":
-        lineas += _iva(g.iva)
+        # Con la lista de insumos arriba va sin guion: no es uno de ellos ni está en su suma.
+        lineas += _usado(g, "" if desglose else "- ") + _iva(g.iva)
     nombres = _nombres_lotes(conn) if lugar is None or lugar.es_campo else None
     lineas += _ojo(g.incompletas, g.pendientes, nombres)
     lineas += [x for x in (_desmontes(g.desmontes, "al lote" if lugar and not lugar.es_campo else "a los lotes"),)
