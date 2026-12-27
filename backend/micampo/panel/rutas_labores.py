@@ -246,7 +246,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         def operacion(conn, cuerpo):
             d = objeto(cuerpo)
             r = como_dato_invalido(lambda: op_labores.guardar_labor(conn, _datos_labor(d, hoy())))
-            return _labor(r.labor)
+            return {**_labor(r.labor), "avisos": r.avisos}   # pueden no ser los de revisar: otra carga en el medio
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
     # La misma labor en varios lotes: una carga por lote, todas en la misma transacción.

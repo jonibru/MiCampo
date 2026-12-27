@@ -840,7 +840,7 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 
 Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio por ha) son los que regían en la **fecha de la labor** (RN-29), no los de hoy.
 
-El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor y sus insumos (descuentan stock); los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista.
+El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor y sus insumos (descuentan stock); los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista más `avisos`: los mismos textos que `revisar`, calculados al guardar (pueden cambiar si hubo otra carga en el medio; RN-32). No llevan importes. Un reintento con la misma clave devuelve los mismos.
 
 ### La misma labor en varios lotes: `POST /api/labores/varias/revisar` y `POST /api/labores/varias` · implementados (26/12/2026; RF-08)
 
@@ -889,7 +889,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
       "personal_propio": false,
       "temporales": null,
       "insumos": [
-        { "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5000", "cantidad_producto": "300.000", "precio_unitario_usd": "4.2000", "costo_usd": "1260.00" }
+        { "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5000", "unidad_dosis": "l", "cantidad_producto": "300.000", "precio_unitario_usd": "4.2000", "costo_usd": "1260.00" }
       ],
       "costos": { "precio_servicio_ha_usd": "12.0000", "costo_servicio_usd": "1440.00", "costo_insumos_usd": "1260.00", "costo_total_usd": "2700.00", "costo_total_ha_usd": "22.50", "costo_incompleto": false },
       "costo_real": null,
@@ -906,6 +906,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 - Sin costos (`sin_costos`): se omiten `costos`, `costo_real`, en los temporales `pago_dia`, `moneda`, `tipo_cambio` y `costo_usd`, y en los insumos `precio_unitario_usd` y `costo_usd`.
 - `distancia_surcos_cm`: solo en una siembra, si se dijo (`"52.0"`); si no, `null`. La ven todos los roles. También viene en `revisar` y en el historial del lote.
 - `notas`: solo en una siembra, si hay; si no, `null`. Las ven todos los roles.
+- `unidad_dosis`: la unidad en que se cargó (la de `dosis_ha`); `cantidad_producto` va en la del producto (RN-13).
 - `costo_real`: lo dicho en la carga (`importe`, `por`, `moneda`, `tipo_cambio`), para que se vea el original en pesos (RN-01).
 - `puede_anular`: el dueño, cualquiera; el encargado, solo las suyas; nadie si el ciclo está cerrado.
 - `creado_por`: igual que en lluvias.

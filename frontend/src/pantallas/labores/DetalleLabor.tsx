@@ -134,7 +134,7 @@ function Datos({ labor: l }: { labor: Labor }) {
               return (
                 <Fragment key={`${i.producto.id}-${i.cantidad_producto}`}>
                   <dt>{i.producto.nombre}</dt>
-                  <dd>{i.dosis_ha && `${formatearSinCeros(i.dosis_ha)} ${u}/ha, `}{formatearSinCeros(i.cantidad_producto)} {u}
+                  <dd>{i.dosis_ha && `${formatearSinCeros(i.dosis_ha)} ${ETIQUETA_UNIDAD[i.unidad_dosis]}/ha, `}{formatearSinCeros(i.cantidad_producto)} {u}
                     {verCostos && (
                       <span className="lista__secundario importes">
                         {i.precio_unitario_usd ? <span>a {formatearImporte(i.precio_unitario_usd, "USD")} por {u}</span> : <span>Sin precio cargado</span>}

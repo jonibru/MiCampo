@@ -1005,6 +1005,8 @@ export interface Labor {
   insumos: {
     producto: { id: string; nombre: string; unidad: UnidadProducto };
     dosis_ha: string | null;
+    /** La unidad en que se cargó, que es la de la dosis; el total va en la del producto (RN-13). */
+    unidad_dosis: UnidadInsumo;
     cantidad_producto: string;
     precio_unitario_usd?: string | null;
     costo_usd?: string | null;
