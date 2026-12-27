@@ -545,13 +545,16 @@ Sin ciclos de esa campaña: 200 con `ciclos` vacío y totales en `"0"`. Errores:
 
 ### `GET /api/establecimiento/gasto?campana=2026` · implementado
 
-Todo lo gastado en un año agrícola (del 1/5 al 30/4), pedido del 15/12/2026: cada grano, los lotes en preparación empezados en esas fechas y los desmontes, que acá **sí suman** (RN-15, RN-18). El gasoil **no suma** (decisión del 21/12/2026): el precio de cada labor ya lo incluye. Sin `campana`, la actual. `total_ha_usd` es solo de los cultivos: lo gastado en los granos sobre `ha`, que son las de los ciclos con cultivo. Los lotes en preparación y los desmontes suman en `total_usd` pero no ahí (24/12/2026).
+Todo lo gastado en un año agrícola (del 1/5 al 30/4), pedido del 15/12/2026: cada grano, los lotes en preparación empezados en esas fechas, los desmontes y lo usado de silobolsas, repuestos y otros, que acá **sí suman** (RN-15, RN-18, RF-19). El gasoil **no suma** (decisión del 21/12/2026): el precio de cada labor ya lo incluye. Sin `campana`, la actual. `total_ha_usd` es solo de los cultivos: lo gastado en los granos sobre `ha`, que son las de los ciclos con cultivo. Los lotes en preparación, los desmontes y lo usado suman en `total_usd` pero no ahí (24/12/2026).
+
+`usos_usd` es lo usado de silobolsas, repuestos y otros en esas fechas, con el costo del momento (RN-10) y sin los anulados; `usos`, cuántos fueron, y `usos_sin_precio`, cuántos siguen sin precio (no suman: el total puede ser mayor; se completan solos cuando el producto tiene uno). Nunca entra en un lote ni en un grano (decisión del 27/12/2026). Con el IVA prendido, el suyo está en `iva`.
 
 ```json
 {
   "campana": 2026, "nombre": "2026/27", "desde": "2026-05-01", "hasta": "2027-04-30",
   "produccion_usd": "2300.00",
-  "desmontes_usd": "500.00", "desmontes_ha": "5.00", "total_usd": "2800.00",
+  "desmontes_usd": "500.00", "desmontes_ha": "5.00",
+  "usos_usd": "400.00", "usos": 1, "usos_sin_precio": 0, "total_usd": "3200.00",
   "ha": "105.00", "total_ha_usd": "21.90", "incompletas": 1,
   "pendientes": [ { "...": "como en el gasto del lote" } ],
   "campanas": [ { "...": "cada grano como en GET /api/campanas/gasto, sin ciclos; de mayor a menor gasto" } ],
@@ -563,13 +566,13 @@ Errores: 422 en `campana` como arriba. 403 sin costos habilitados.
 
 ### `GET /api/gasto?desde=2026-11-01&hasta=2026-11-30&lote_id=uuid` · implementado
 
-Lo gastado entre dos fechas (inclusive), por la fecha de cada carga. Con `lote_id`: las labores del lote y el embolsado de sus cosechas; los desmontes del lote vienen aparte en `desmontes` y no suman. Sin `lote_id`: todo el establecimiento, con los desmontes sumados y sin el gasoil. `hasta` es hoy si no viene. `total_ha_usd` es sobre las ha limpias actuales (de los lotes de campos no archivados, sin `lote_id`).
+Lo gastado entre dos fechas (inclusive), por la fecha de cada carga. Con `lote_id`: las labores del lote y el embolsado de sus cosechas; los desmontes del lote vienen aparte en `desmontes` y no suman. Sin `lote_id`: todo el establecimiento, con los desmontes y lo usado de silobolsas, repuestos y otros sumados y sin el gasoil. Con `lote_id`, `usos_usd` y `usos` van en cero. `hasta` es hoy si no viene. `total_ha_usd` es sobre las ha limpias actuales (de los lotes de campos no archivados, sin `lote_id`).
 
 ```json
 {
   "desde": "2026-11-01", "hasta": "2026-11-30", "lote": { "id": "uuid", "nombre": "Lote 1", "campo": "La Loma" },
   "servicios_usd": "1500.00", "insumos_usd": "800.00", "embolsado_usd": "0", "labores_usd": "2300.00",
-  "desmontes_usd": "0", "total_usd": "2300.00", "ha": "105.00", "total_ha_usd": "21.90",
+  "desmontes_usd": "0", "usos_usd": "0", "usos": 0, "usos_sin_precio": 0, "total_usd": "2300.00", "ha": "105.00", "total_ha_usd": "21.90",
   "labores": 3, "incompletas": 1,
   "por_labor": [ { "...": "como en el gasto del lote" } ],
   "pendientes": [ { "...": "como en el gasto del lote" } ],
@@ -718,7 +721,7 @@ Los productos del establecimiento, por categoría y nombre, para Stock de insumo
 
 ### `POST /api/productos/{id}/precio` · implementado (13/12/2026)
 
-Cambia el **precio de referencia** de un producto cuando se quiera, tenga precio o esté pendiente (RN-30; decisión del 13/12/2026, `docs/decisiones-para-el-google-doc.md`). Pueden el dueño y el encargado con costos habilitados (`app.cambiar_precio_producto`). `{ "precio_usd": "5.1" }` → 204. Cada cambio queda como una fila nueva (`precio_producto`). Las labores cargadas sin precio lo toman; las que ya tenían precio no cambian (RN-10). Errores: 403 "Solo el dueño o quien ve los costos puede cambiar el precio de un producto.", 422 "El precio no puede ser negativo.".
+Cambia el **precio de referencia** de un producto cuando se quiera, tenga precio o esté pendiente (RN-30; decisión del 13/12/2026, `docs/decisiones-para-el-google-doc.md`). Pueden el dueño y el encargado con costos habilitados (`app.cambiar_precio_producto`). `{ "precio_usd": "5.1" }` → 204. Cada cambio queda como una fila nueva (`precio_producto`). Las labores y los usos cargados sin precio lo toman; los que ya tenían precio no cambian (RN-10). Errores: 403 "Solo el dueño o quien ve los costos puede cambiar el precio de un producto.", 422 "El precio no puede ser negativo.".
 
 **Precio de referencia (decisión del 13/12/2026):** ya no es un promedio ponderado. Es lo último informado: una compra con precio o un cambio desde esta pantalla (por fecha de la compra y, el mismo día, lo último cargado). Una compra sin precio se valúa al de referencia.
 
@@ -1148,7 +1151,7 @@ Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura."
 
 ## Uso de insumos (26/12/2026; RF-19, RN-09, RN-32, RB-18) · silobolsas, repuestos y otros
 
-Lo que se saca del stock sin ser insumo de una labor: una silobolsa que se llenó, un filtro que se cambió, metros de caño. No lleva importes (el costo del momento queda guardado, RN-10, pero no se muestra ni entra todavía en el gasto). Armar una silobolsa de grano no descuenta nada sola. Operación: `micampo/operaciones/usos.py`, la misma del bot. Lo cargan el dueño y el encargado. No hay `revisar`: el panel calcula cuánto queda y avisa antes de guardar. Para corregir se anula y se vuelve a cargar.
+Lo que se saca del stock sin ser insumo de una labor: una silobolsa que se llenó, un filtro que se cambió, metros de caño. No lleva importes: el costo del momento queda guardado (RN-10) y suma en el gasto del establecimiento, nunca en el de un lote (27/12/2026). Armar una silobolsa de grano no descuenta nada sola. Operación: `micampo/operaciones/usos.py`, la misma del bot. Lo cargan el dueño y el encargado. No hay `revisar`: el panel calcula cuánto queda y avisa antes de guardar. Para corregir se anula y se vuelve a cargar.
 
 ### `POST /api/usos` · implementado (con clave contra duplicados)
 

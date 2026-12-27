@@ -169,7 +169,7 @@ function GestionDeCampana({ t }: { t: Tablero }) {
   const g = t.gasto.data;
   const lotes = lotesDe(t.campos.data?.campos ?? []).filter(tieneCultivo);
   const deQue = !g ? [] : [
-    [sumarTextos(g.campanas.map((c) => c.total_usd)), "con cultivo"], [sumarTextos(g.en_preparacion.map((c) => c.total_usd)), "en preparación"], [g.desmontes_usd, "de desmonte"],
+    [sumarTextos(g.campanas.map((c) => c.total_usd)), "con cultivo"], [sumarTextos(g.en_preparacion.map((c) => c.total_usd)), "en preparación"], [g.desmontes_usd, "de desmonte"], [g.usos_usd, "de silobolsas, repuestos y otros"],
   ].filter(([usd]) => Number(usd) > 0);
   return (
     <section className="hoja" aria-label="Gestión de campaña">

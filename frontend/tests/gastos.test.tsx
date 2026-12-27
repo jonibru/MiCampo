@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
+import { enLaCompu } from "./datos";
 import { HOY, servidor } from "./preparar";
 
 const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volver")!;
@@ -13,6 +14,16 @@ function conGasoilYDesmonte() {
   const e = estadoSimulada();
   e.combustible.push({ id: "co-1", tipo: "compra_entregada", proveedor: null, fecha: HOY, litros: "1000.00", moneda: "USD", precio_litro: "1.0000", importe_total: "1000.0000", tipo_cambio: null, total_usd: "1000.00", precio_litro_usd: "1.0000", origen: "panel", creado_por: "u-dueno", creado_en: `${HOY}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
   e.desmontes.push({ id: "de-1", lote_id: "lo-3", fecha: HOY, ha: "5.00", costo: { importe: "100.0000", por: "ha", moneda: "USD", tipo_cambio: null }, costo_usd: "500.00", origen: "panel", creado_por: "u-dueno", creado_en: `${HOY}T10:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
+}
+
+/** Usos de silobolsas (US$ 400 cada una) y de un repuesto sin precio. */
+function conUsos(...usos: { fecha?: string; costo_usd: string | null; anulado?: boolean }[]) {
+  const e = estadoSimulada();
+  e.productos.push({ id: "pr-sb", catalogo_id: null, nombre: "Silobolsa 9x75", categoria: "silobolsa", unidad: "unidad", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: "400.0000", stock: "10.000" });
+  usos.forEach((x, n) => e.usos.push({
+    id: `us-${n}`, fecha: x.fecha ?? HOY, producto_id: "pr-sb", cantidad: "1.000", costo_usd: x.costo_usd, origen: "panel", creado_por: "u-dueno",
+    creado_en: `${HOY}T10:00:00-03:00`, anulada_en: x.anulado ? `${HOY}T11:00:00-03:00` : null, anulada_por: null, motivo_anulacion: null,
+  }));
 }
 
 describe("entrada desde Más", () => {
@@ -57,6 +68,52 @@ describe("gasto del establecimiento", () => {
     expect(within(g).getByText("Total del establecimiento").nextElementSibling).toHaveTextContent("US$ 3.200");
     expect(g).not.toHaveTextContent(/gasoil/i);
     expect(g).toHaveTextContent("1 labor con costo incompleto");
+  });
+
+  it("lo usado de silobolsas, repuestos y otros tiene su renglón aparte, suma en el total y lleva al Historial (RF-19)", async () => {
+    conUsos({ costo_usd: "400.00" }, { costo_usd: "51.00" }, { costo_usd: "400.00", anulado: true }, { costo_usd: "400.00", fecha: "2026-04-30" });
+    const { usuario } = abrir("dueno", "/gastos");
+    const g = await screen.findByRole("region", { name: "Gasto 2026/27" });
+    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 22,5 por ha");
+    const fila = within(within(g).getByRole("list", { name: "Gastos aparte" })).getByRole("link", { name: /^Silobolsas, repuestos y otros/ });
+    expect(fila).toHaveTextContent("Silobolsas, repuestos y otros2 usosUS$ 451");
+    expect(within(g).getByText("Total del establecimiento").nextElementSibling).toHaveTextContent("US$ 3.151");
+    await usuario.click(fila);
+    expect(await screen.findByRole("heading", { level: 1, name: "Historial" })).toBeInTheDocument();
+    expect(await screen.findAllByText(/Silobolsa 9x75/)).toHaveLength(2);
+  });
+
+  it("un uso sin precio se dice: el total puede ser mayor", async () => {
+    conUsos({ costo_usd: "400.00" }, { costo_usd: null });
+    abrir("dueno", "/gastos");
+    expect(await screen.findByRole("link", { name: /^Silobolsas, repuestos y otros/ })).toHaveTextContent("2 usos · 1 sin precioUS$ 400");
+  });
+
+  it("si ninguno tenía precio, dice \"Sin costo todavía\" y no US$ 0; sin usos no hay renglón", async () => {
+    conUsos({ costo_usd: null });
+    const { unmount } = abrir("dueno", "/gastos");
+    expect(await screen.findByRole("link", { name: /^Silobolsas, repuestos y otros/ })).toHaveTextContent("1 usoSin costo todavía");
+    unmount();
+    estadoSimulada().usos = [];
+    abrir("dueno", "/gastos");
+    expect(await screen.findByRole("region", { name: "Gasto 2026/27" })).not.toHaveTextContent("Silobolsas");
+  });
+
+  it("el Inicio también lo nombra al decir de qué es el gasto", async () => {
+    enLaCompu();
+    conUsos({ costo_usd: "400.00" });
+    abrir("dueno", "/");
+    expect(await screen.findByText(/US\$ 400 de silobolsas, repuestos y otros/)).toHaveTextContent("US$ 2.700 con cultivo");
+  });
+
+  it("el IVA de lo usado va aparte, con el de los insumos", async () => {
+    estadoSimulada().establecimiento.muestra_iva = true;
+    abrir("dueno", "/gastos").unmount();
+    conUsos({ costo_usd: "400.00" });
+    abrir("dueno", "/gastos");
+    const g = await screen.findByRole("region", { name: "Gasto 2026/27" });
+    expect(within(g).getByText("Total del establecimiento").nextElementSibling).toHaveTextContent("US$ 3.100");
+    expect(g).toHaveTextContent(/IVA/);
   });
 
   it("sin ningún valor cargado dice \"Sin costo todavía\" en vez de US$ 0; un cero real sigue siendo US$ 0", async () => {
@@ -165,6 +222,18 @@ describe("gasto de un período", () => {
     expect(await within(g).findByText("Total: US$ 3.200")).toBeInTheDocument();
     expect(g).toHaveTextContent("todo el establecimiento");
     expect(g).not.toHaveTextContent("Gasoil");
+  });
+
+  it("lo usado suma en todo el establecimiento y no en un lote (RF-19)", async () => {
+    conUsos({ costo_usd: "400.00" }, { costo_usd: null });
+    const { usuario } = abrir("dueno", "/gastos/periodo");
+    const g = await screen.findByRole("region", { name: "Gasto del período" });
+    expect(await within(g).findByText("Total: US$ 3.100")).toBeInTheDocument();
+    expect(within(g).getByText("Silobolsas, repuestos y otros").nextElementSibling).toHaveTextContent("US$ 400 (1 sin precio)");
+    await screen.findByRole("option", { name: "La Loma · Lote 1" });
+    await usuario.selectOptions(screen.getByLabelText("Lote"), "lo-1");
+    expect(await screen.findByText("Total: US$ 2.700")).toBeInTheDocument();
+    expect(screen.queryByText("Silobolsas, repuestos y otros")).not.toBeInTheDocument();
   });
 
   it("sin desmontes no los nombra", async () => {

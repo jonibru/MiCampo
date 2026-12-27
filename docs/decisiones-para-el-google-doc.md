@@ -306,4 +306,4 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 | 26 Dic 2026 | Silobolsas y "otros" pagan IVA 21% (dueño) | Confirmado |
 | 26 Dic 2026 | El uso se carga a mano; armar una silobolsa de grano no descuenta una vacía (dueño) | Para saber lo que queda sin adivinar qué se usó |
 | 26 Dic 2026 | Lo comprado de nuevo se suma a la misma fila (dueño) | No juntar stock repartido en filas repetidas |
-| 27 Dic 2026 | El costo de las silobolsas y los "otros" que se usan va a los costos del establecimiento (dueño) | El costo ya se guarda con cada uso; falta sumarlo en el gasto del establecimiento |
+| 27 Dic 2026 | El costo de las silobolsas y los "otros" que se usan va a los costos del establecimiento (dueño) | También el de los repuestos (RF-19). Va en un renglón propio, con el costo del momento, y nunca en un lote ni en el costo por ha. Lo usado sin precio se completa solo cuando el producto tiene uno, como en las labores |

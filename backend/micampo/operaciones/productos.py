@@ -435,8 +435,8 @@ def propios_parecidos(conn: psycopg.Connection, dicho: str) -> list[Encontrado]:
 
 
 def fijar_precio_pendiente(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> None:
-    """El dueño fija el precio de un producto que quedó pendiente (RN-30); la base completa las labores que se
-    cargaron sin él (RN-10)."""
+    """El dueño fija el precio de un producto que quedó pendiente (RN-30); la base completa las labores y los usos que
+    se cargaron sin él (RN-10)."""
     precio = numero(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
     obtener_producto(conn, producto_id)          # 404 si no existe o es de otro establecimiento
     try:
@@ -451,7 +451,7 @@ def fijar_precio_pendiente(conn: psycopg.Connection, producto_id: UUID, precio_u
 def cambiar_precio(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> None:
     """Cambia el precio de referencia de un producto, tenga precio o esté pendiente (RN-30; decisión del 13/12/2026).
     El dueño, o el encargado con los costos habilitados. Queda una fila por cambio (precio_producto); la base completa
-    las labores que se cargaron sin precio y no toca las que ya tenían (RN-10)."""
+    las labores y los usos que se cargaron sin precio y no toca los que ya tenían (RN-10)."""
     precio = numero(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
     obtener_producto(conn, producto_id)          # 404 si no existe o es de otro establecimiento
     try:

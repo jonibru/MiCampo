@@ -204,6 +204,31 @@ def test_la_campana_sin_grano_es_el_gasto_del_establecimiento(worker, canal, env
     assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO) == GASTO_ESTABLECIMIENTO
 
 
+def usar(pool, est, precio="400", nombre="Silobolsa"):
+    from micampo.operaciones import usos
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        bolsa = p.crear_producto(conn, nombre=nombre, categoria="silobolsa", unidad="unidad", precio_usd=precio)
+        usos.cargar_uso(conn, usos.preparar_uso(hoy=HOY, fecha=date(2026, 11, 20), producto_id=bolsa, cantidad="1"))
+
+
+def test_lo_usado_de_silobolsas_repuestos_y_otros_tiene_su_renglon(worker, canal, enviar, pool, est):
+    """RF-19, RN-15 (dueño, 27/12/2026)."""
+    usar(pool, est)
+    assert preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO) == (
+        GASTO_ESTABLECIMIENTO.replace("US$ 3.900.", "US$ 4.300.")
+        .replace("(5 ha)\n", "(5 ha)\n- Silobolsas, repuestos y otros: US$ 400\n")
+        .replace("sin contar desmontes", "sin contar desmontes ni silobolsas, repuestos y otros"))
+
+
+def test_un_uso_sin_precio_se_avisa(worker, canal, enviar, pool, est):
+    usar(pool, est, precio=None)
+    r = preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO)
+    assert "US$ 3.900." in r and "- Silobolsas, repuestos y otros: sin precio cargado\n" in r
+    usar(pool, est, nombre="Silobolsa 9x60")
+    r = preguntar(worker, canal, enviar, est["tel_dueno"], CAMPANA_SIN_GRANO)
+    assert "- Silobolsas, repuestos y otros: US$ 400 (1 uso sin precio: puede ser más)\n" in r
+
+
 def test_el_gasoil_no_cambia_el_gasto_del_establecimiento(worker, canal, enviar, pool, est):
     """Decisión del 21/12/2026: el precio de cada labor ya incluye el gasoil; sumarlo lo contaría dos veces."""
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
