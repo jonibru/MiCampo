@@ -6,6 +6,7 @@ import pytest
 from bot.test_compra_bot import como, conversar, extraccion, item
 from db.helpers import crear_establecimiento
 from micampo.bot.modelo import Clasificacion
+from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import productos as prod
 
 pytestmark = pytest.mark.usefixtures("catalogo_limpio")
@@ -190,3 +191,93 @@ def test_el_mismo_en_plural_o_sin_tildes_se_suma_a_su_fila(decir, pool, admin, e
     assert texto.startswith(f"Compra: 2 unidades de {que_hay}")
     decir("sí")
     assert [(n, v[-1]) for n, v in productos(admin, est).items()] == [(que_hay, 2)]
+
+
+# Segunda revisión (26/12/2026) ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def urea(admin, pool, est):
+    """La urea del catálogo (fertilizante) y una «Urea» propia cargada como otro, las dos en kilos."""
+    cat = admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad) values "
+                        "(5001, 'Urea', 'fertilizante', 'kg') returning id").fetchone()[0]
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Urea", categoria="otro", unidad="kg")
+    yield cat
+    admin.execute("update producto set catalogo_id = null where catalogo_id = %s", (cat,))
+    admin.execute("delete from catalogo_producto where id = %s", (cat,))
+
+
+def _ureas(admin, est):
+    return dict(admin.execute(
+        "select p.categoria, coalesce(s.stock, 0) from producto p left join stock_producto s on s.producto_id = p.id "
+        "where p.establecimiento_id = %s and p.nombre = 'Urea'", (est["est"],)).fetchall())
+
+
+def test_la_urea_fertilizante_no_va_a_la_propia_de_otros(decir, admin, est, urea):
+    texto = decir("compré 1000 kilos de urea",
+                  item("urea", cantidad=1000, unidad="kg", categoria="fertilizante"))
+    assert "lo agrego del catálogo" in texto
+    decir("sí")
+    assert _ureas(admin, est) == {"otro": 0, "fertilizante": 1000}
+
+
+def test_la_urea_dicha_como_otro_va_a_la_propia(decir, admin, est, urea):
+    decir("compré 5 kilos de urea", item("urea", cantidad=5, unidad="kg", categoria="otro"))
+    decir("sí")
+    assert _ureas(admin, est) == {"otro": 5}
+
+
+def test_sin_categoria_se_pregunta_cual_urea(decir, admin, est, urea):
+    texto = decir("compré 1000 kilos de urea", item("urea", cantidad=1000, unidad="kg"))
+    assert "¿cuál?" in texto and "Urea, otro en kilos" in texto and "Urea, fertilizante en kilos" in texto
+    decir("fertilizante")
+    decir("sí")
+    assert _ureas(admin, est) == {"otro": 0, "fertilizante": 1000}
+
+
+def test_sin_catalogo_la_de_otra_categoria_no_se_toma_sola(decir, pool, admin, est):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Urea", categoria="otro", unidad="kg")
+    texto = decir("compré 1000 kilos de urea", item("urea", cantidad=1000, unidad="kg", categoria="fertilizante"))
+    assert "¿cuál?" in texto and "Urea, otro en kilos" in texto
+    assert decir("1").startswith("Compra: 1.000 kg de Urea")
+
+
+@pytest.mark.parametrize("respuesta", ["5 kilos", "son 5 litros", "5 unidades"])
+def test_la_cantidad_en_otra_unidad_no_se_toma_como_metros(decir, pool, admin, est, respuesta):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Alambre", categoria="otro", unidad="m")
+    decir("compré alambre", item("alambre", categoria="otro"))
+    texto = decir(respuesta)
+    assert texto.startswith("Alambre se cuenta en metros.") and "¿Cuánto Alambre compraste?" in texto
+    assert decir("5 metros").startswith("Compra: 5 m de Alambre")
+
+
+def test_ranger_xl_y_xls_no_se_suman(decir, pool, admin, est):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre="Paragolpes", categoria="repuesto", unidad="unidad", tipo_repuesto="otro",
+                            modelo="Ranger XLS")
+    texto = decir("compré 1 paragolpes Ranger XL",
+                  item("paragolpes Ranger XL", cantidad=1, unidad="unidad", categoria="repuesto"))
+    assert "¿cuál?" in texto and "Ninguno, crearlo nuevo" in texto
+
+
+def test_al_decir_el_modelo_si_hay_dos_iguales_se_pregunta(decir, pool, admin, est):
+    with como(pool, est) as conn:
+        for tipo in ("filtro", "correa"):
+            conn.execute("insert into producto (establecimiento_id, nombre, categoria, unidad, tipo_repuesto, modelo) "
+                         "values (app.establecimiento_id(), 'Kit zq', 'repuesto', 'unidad', %s, 'Hilux')", (tipo,))
+        with pytest.raises(ErrorValidacion, match="más de un"):
+            prod.crear_producto(conn, nombre="Kits zq", categoria="repuesto", unidad="unidad", tipo_repuesto="otro",
+                                modelo="Hilux", sumar_si_existe=True)
+    decir("compré 2 kits", item("kits zq", cantidad=2, unidad="unidad", categoria="repuesto"))
+    texto = decir("3")                                  # Ninguno, crearlo nuevo: falta el modelo
+    assert "¿De qué modelo" in texto
+    texto = decir("Hilux")
+    assert "¿cuál?" in texto and "Kit zq (Hilux), filtro" in texto and "Kit zq (Hilux), correa" in texto
+    assert "Ninguno" not in texto
+    decir("2")
+    decir("sí")
+    assert admin.execute("select tipo_repuesto from producto p join stock_producto s on s.producto_id = p.id "
+                         "where p.establecimiento_id = %s and s.stock = 2", (est["est"],)).fetchall() in (
+        [("filtro",)], [("correa",)])

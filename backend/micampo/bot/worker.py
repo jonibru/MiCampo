@@ -114,6 +114,7 @@ from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, poner_a_labor, texto_whatsapp
 from micampo.operaciones.productos import pasaron_a_negativo
+from micampo.operaciones.usos import obtener_uso
 
 log = logging.getLogger(__name__)
 
@@ -216,6 +217,12 @@ def _quedo_hecha(carga: dict) -> str:
     """" La Orden 001 quedó hecha." si la labor recién cargada era la de una orden."""
     orden = carga["tipo"] == "labor" and carga["datos"].get("orden")
     return textos.ORDEN_HECHA.format(orden=orden) if orden else ""
+
+
+def _aviso_de_uso(conn, carga: dict, registro: UUID) -> str:
+    """RN-32: si el uso recién cargado dejó el stock negativo, con el stock de ahora: pudo cambiar desde la pregunta."""
+    aviso = obtener_uso(conn, registro).aviso if carga["tipo"] == "uso" else None
+    return f" {aviso}" if aviso else ""
 
 
 def _resumen(d: dict) -> str:
@@ -1003,6 +1010,7 @@ class Worker:
                         textos.CORREGIDA.format(nombre=tipo.nombre, resumen=tipo.resumen(carga["datos"]))
                         if carga.get("reemplaza")
                         else f"Listo, cargué {tipo.nombre}: {tipo.resumen(carga['datos'])}.{_quedo_hecha(carga)}")
+                    salida.textos[-1] += _aviso_de_uso(conn, carga, registro)
                     self._siguiente(conn, c, p, b, salida)
                     respuesta |= self._ofrecer_compra(conn, c, b, [registro] if tipo.tipo == "labor" else [], salida)
                     self._ofrecer_orden(conn, c, b, [carga], salida)
@@ -1796,7 +1804,7 @@ class Worker:
                         self._evento(c, p["id"], "confirmado", {"carga": i}, conn=conn)
                         registro = self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
                         labores += [registro] if carga["tipo"] == "labor" else []
-                        lineas.append(f"- {_resumen(carga)}.{_quedo_hecha(carga)}")
+                        lineas.append(f"- {_resumen(carga)}.{_quedo_hecha(carga)}{_aviso_de_uso(conn, carga, registro)}")
                     salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))] + lineas))
                     self._siguiente(conn, c, p, b, salida)
                     respuesta |= self._ofrecer_compra(conn, c, b, labores, salida)

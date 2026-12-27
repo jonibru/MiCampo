@@ -195,3 +195,85 @@ def test_en_el_catalogo_las_silobolsas_van_con_el_9(admin):
     finally:
         admin.rollback()
         admin.autocommit = True
+
+
+# Segunda revisión (26/12/2026) ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("uno_,otro", [
+    ("Ranger XLS", "Ranger XL"), ("Paragolpes Ranger XLS", "paragolpe ranger xl"), ("Corolla XLE", "Corolla XL"),
+    ("Golf GTS", "Golf GT"), ("Filtro A5S", "Filtro A5"),
+])
+def test_la_clave_no_toca_los_codigos_de_modelo(app, dos, uno_, otro):
+    assert uno(app, "select app.clave_nombre(%s) <> app.clave_nombre(%s)", uno_, otro)
+
+
+@pytest.mark.parametrize("uno_,otro", [("ejes", "eje"), ("Luces", "luz"), ("bronces", "bronce"), ("rejas", "reja"),
+                                       ("Espejos Isuzu", "espejo isuzu")])
+def test_la_clave_sigue_juntando_plurales(app, dos, uno_, otro):
+    assert uno(app, "select app.clave_nombre(%s) = app.clave_nombre(%s)", uno_, otro)
+
+
+def _del_catalogo(admin, codigo, nombre, categoria, unidad, **extra):
+    cols = ["codigo", "nombre", "categoria", "unidad", *extra]
+    return uno(admin, f"insert into catalogo_producto ({', '.join(cols)}) values ({', '.join(['%s'] * len(cols))}) "
+                      "returning id", codigo, nombre, categoria, unidad, *extra.values())
+
+
+@pytest.fixture
+def catalogo(admin, app):
+    """Agrega productos al catálogo y los saca al terminar."""
+    ids = []
+
+    def agregar(*args, **extra):
+        ids.append(_del_catalogo(admin, *args, **extra))
+        return ids[-1]
+    yield agregar
+    app.rollback()                           # suelta las filas del catálogo que usó la prueba
+    admin.execute("update catalogo_producto set activo = false, codigo = codigo + 400 where id = any(%s)", (ids,))
+
+
+def test_un_homonimo_de_otra_categoria_no_esconde_el_del_catalogo(app, dos, catalogo):
+    a, _ = dos
+    cat = catalogo(5501, "Zqurea oculta", "fertilizante", "kg")
+    propio = _producto(app, a["est"], "Zqurea oculta", "otro", "kg")
+    filas = app.execute("select producto_id, catalogo_id from app.buscar_productos('Zqurea oculta')").fetchall()
+    assert filas == [(propio, None), (None, cat)]
+
+
+def test_el_mismo_del_catalogo_sigue_sin_repetirse(app, dos, catalogo):
+    a, _ = dos
+    catalogo(5502, "Zqurea igual", "fertilizante", "kg")
+    propio = _producto(app, a["est"], "Zqurea igual", "fertilizante", "kg")
+    assert app.execute("select producto_id, catalogo_id from app.buscar_productos('Zqurea igual')").fetchall() == [
+        (propio, None)]
+
+
+def test_el_catalogo_no_confunde_xl_con_xls(app, dos, catalogo):
+    a, _ = dos
+    cat = catalogo(7501, "Filtro zq", "repuesto", "unidad", tipo_repuesto="filtro", modelo="Ranger XL")
+    xls = _producto(app, a["est"], "Filtro zq", "repuesto", "unidad", tipo_repuesto="filtro", modelo="Ranger XLS")
+    assert uno(app, "select app.producto_desde_catalogo(%s)", cat) != xls
+
+
+def test_dos_repuestos_iguales_de_distinto_tipo_no_se_eligen_solos(app, dos, catalogo):
+    a, _ = dos
+    cat = catalogo(7502, "Correas zq", "repuesto", "unidad", tipo_repuesto="correa", modelo="JD zq")
+    for tipo in ("filtro", "otro"):
+        _producto(app, a["est"], "Correa zq", "repuesto", "unidad", tipo_repuesto=tipo, modelo="JD zq")
+    with pytest.raises(psycopg.errors.InvalidParameterValue, match="hay más de un producto"), app.transaction():
+        uno(app, "select app.producto_desde_catalogo(%s)", cat)
+
+
+def test_del_catalogo_el_plural_se_suma_al_propio(app, dos, catalogo):
+    a, _ = dos
+    cat = catalogo(9501, "Silobolsas zq 9x75", "silobolsa", "unidad")
+    propio = _producto(app, a["est"], "Silobolsa zq 9x75", "silobolsa", "unidad")
+    assert uno(app, "select app.producto_desde_catalogo(%s)", cat) == propio
+
+
+def test_el_catalogo_admite_dos_filtros_del_mismo_modelo(admin, catalogo):
+    catalogo(7503, "Filtro de aire zq", "repuesto", "unidad", tipo_repuesto="filtro", modelo="JD 5075 zq")
+    catalogo(7504, "Filtro de aceite zq", "repuesto", "unidad", tipo_repuesto="filtro", modelo="JD 5075 zq")
+    falla(admin, psycopg.errors.UniqueViolation,
+          "insert into catalogo_producto (codigo, nombre, categoria, unidad, tipo_repuesto, modelo) values "
+          "(7505, 'filtro de AIRE zq', 'repuesto', 'unidad', 'filtro', 'jd 5075 ZQ')")

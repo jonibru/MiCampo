@@ -8,6 +8,7 @@ from bot.test_compra_bot import como, conversar
 from db.helpers import crear_establecimiento
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
 from micampo.operaciones import compras, productos
+from micampo.operaciones import usos as usos_op
 
 pytestmark = pytest.mark.usefixtures("catalogo_limpio")
 
@@ -170,3 +171,50 @@ def test_no_se_usa_el_stock_de_otro_establecimiento(worker, canal, enviar, model
     respuesta = conversar(worker, canal, enviar, otro["tel_dueno"], texto).texto
     assert "No tenés «silobolsa»" in respuesta and "9x75" not in respuesta
     assert stock(admin, est["silo"]) == Decimal("10")
+
+
+# Segunda revisión (26/12/2026) ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("respuesta", ["5 kilos", "5 kg", "son 5 litros", "5 unidades"])
+def test_la_respuesta_en_otra_unidad_no_se_toma_como_metros(decir, admin, est, respuesta):
+    decir("usamos caño de riego", usado("caño de riego"))
+    assert decir(respuesta) == ("Caño de riego se cuenta en metros. ¿Cuántos metros de Caño de riego se usaron?")
+    assert decir("5 metros").startswith("Uso: 5 metros de Caño de riego")
+
+
+def test_xl_y_xls_son_dos_modelos(decir, pool, est):
+    with como(pool, est) as conn:
+        _stockear(conn, "Paragolpes", "repuesto", "unidad", "1", tipo_repuesto="otro", modelo="Ranger XLS")
+    assert "¿cuál se usó?" in decir("usé 1 paragolpes Ranger XL", usado("paragolpes Ranger XL", 1))
+
+
+def test_dos_iguales_de_distinto_tipo_se_preguntan_y_se_distinguen(decir, pool, admin, est):
+    with como(pool, est) as conn:
+        uno, dos = (conn.execute(
+            "insert into producto (establecimiento_id, nombre, categoria, unidad, tipo_repuesto, modelo) values "
+            "(app.establecimiento_id(), 'Kit', 'repuesto', 'unidad', %s, 'Hilux') returning id", (t,)).fetchone()[0]
+            for t in ("filtro", "correa"))
+    pregunta = decir("usé 1 kit Hilux", usado("kit Hilux", 1))
+    assert "Kit (Hilux), filtro" in pregunta and "Kit (Hilux), correa" in pregunta
+    decir("la correa")
+    decir("sí")
+    assert stock(admin, dos) == -1
+
+
+def test_si_el_stock_cambio_antes_del_si_se_avisa_el_negativo(decir, pool, admin, est):
+    """RN-32: el aviso sale del stock que quedó, no del que había al preguntar."""
+    assert "Ojo" not in decir("se usaron 8 silobolsas 9x75", usado("silobolsa 9x75", 8))
+    with como(pool, est) as conn:
+        usos_op.cargar_uso(conn, usos_op.preparar_uso(hoy=date(2026, 12, 3), fecha=date(2026, 12, 3),
+                                                     producto_id=est["silo"], cantidad="5"))
+    assert "Ojo: el stock de Silobolsa 9x75 queda en -3 unidades. Revisalo." in decir("sí")
+
+
+def test_en_grupo_tambien_se_avisa_el_negativo_al_cargar(decir, pool, admin, est):
+    decir("usé 8 silobolsas y 1 filtro de aire", usado("silobolsa 9x75", 8), usado("filtro de aire", 1))
+    with como(pool, est) as conn:
+        usos_op.cargar_uso(conn, usos_op.preparar_uso(hoy=date(2026, 12, 3), fecha=date(2026, 12, 3),
+                                                     producto_id=est["silo"], cantidad="5"))
+    texto = decir("sí")
+    assert "Ojo: el stock de Silobolsa 9x75 queda en -3 unidades. Revisalo." in texto
+    assert texto.count("Ojo") == 1

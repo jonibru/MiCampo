@@ -108,7 +108,7 @@ Desde el 23/12. Cada silobolsa se carga y se sigue por separado: grano, tonelada
 Desde el 26/12. "Se usó 1 silobolsa", "cambié el filtro de aceite", "usamos 30 metros de caño": descuenta del stock, con confirmación, y se puede deshacer o corregir como cualquier carga.
 
 - **Nunca crea productos:** solo descuenta de lo que ya está. Si no lo encuentra, pide cargar primero la compra.
-- **No adivina:** toma solo lo que coincide (sin distinguir mayúsculas, tildes ni singular o plural). Si hay más de uno posible ("el filtro", con filtro de aceite y de aire), o cambia una medida o un modelo, pregunta cuál. "Una silobolsa" alcanza si hay una sola.
+- **No adivina:** toma solo lo que coincide (sin distinguir mayúsculas, tildes ni singular o plural). Si hay más de uno posible ("el filtro", con filtro de aceite y de aire), o cambia una medida o un modelo, pregunta cuál. "Una silobolsa" alcanza si hay una sola. Si se pregunta cuánto y se contesta en otra unidad ("5 kilos" de un alambre que va en metros), avisa en qué se cuenta y vuelve a preguntar.
 - Si falta la cantidad o se dice en otra unidad, pregunta.
 - Si queda en negativo, se carga igual y lo avisa (RN-32).
 - Los agroquímicos, fertilizantes y semillas no: se usan en una labor.

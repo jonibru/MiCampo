@@ -280,7 +280,7 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 #### RN-03, se agrega
 
-> En repuestos, silobolsas y otros el nombre es el que carga el usuario. Lo mismo comprado de nuevo (sin distinguir mayúsculas, tildes ni singular y plural) se suma a la misma fila; si se parece pero puede ser otra cosa (otra medida, otro modelo u otro vehículo), se pregunta. Un repuesto se distingue por su nombre, modelo y rodado (26/12/2026).
+> En repuestos, silobolsas y otros el nombre es el que carga el usuario. Lo mismo comprado de nuevo (sin distinguir mayúsculas, tildes ni singular y plural) se suma a la misma fila; si se parece pero puede ser otra cosa (otra medida, otro modelo u otro vehículo), se pregunta. Un repuesto se distingue por su nombre, modelo y rodado (26/12/2026). El modelo es un código y se compara tal cual ("Ranger XLS" no es "Ranger XL"). Si puede ser más de uno, o se llama igual pero es de otra categoría (una "Urea" cargada en otros y la urea fertilizante), también se pregunta.
 
 #### RN-36, se agrega
 

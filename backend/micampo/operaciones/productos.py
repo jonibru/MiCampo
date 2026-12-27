@@ -62,11 +62,12 @@ class Encontrado:
     similitud: float = 0.0                       # con lo buscado: 1 es el nombre o un alias exacto (el bot, RB-26)
     modelo: str | None = None                    # repuestos: distingue dos con el mismo nombre
     rodado: str | None = None                    # cubiertas
+    tipo_repuesto: str | None = None
 
 
 _DATOS_SEMILLA = """
     select x.cultivo_id, cu.nombre, x.kg_por_bolsa, x.semillas_por_bolsa, {precio} is null,
-           case when x.categoria = 'repuesto' then x.modelo end, x.rodado
+           case when x.categoria = 'repuesto' then x.modelo end, x.rodado, x.tipo_repuesto
     from {tabla} x left join cultivo cu on cu.id = x.cultivo_id where x.id = %s"""
 
 
@@ -78,9 +79,9 @@ def _completar(conn, producto_id, catalogo_id, origen, nombre, categoria, unidad
         consulta, clave = _DATOS_SEMILLA.format(precio="x.precio_promedio_usd", tabla="producto"), producto_id
     else:
         consulta, clave = _DATOS_SEMILLA.format(precio="x.precio_referencia_usd", tabla="catalogo_producto"), catalogo_id
-    cultivo_id, cultivo, kg, semillas, pendiente, modelo, rodado = conn.execute(consulta, (clave,)).fetchone()
+    cultivo_id, cultivo, kg, semillas, pendiente, modelo, rodado, tipo = conn.execute(consulta, (clave,)).fetchone()
     return Encontrado(producto_id, catalogo_id, origen, nombre, categoria, unidad, cultivo_id, cultivo, kg, semillas,
-                      pendiente, precio if costos else None, costos, similitud, modelo, rodado)
+                      pendiente, precio if costos else None, costos, similitud, modelo, rodado, tipo)
 
 
 def buscar_productos(conn: psycopg.Connection, texto_buscado: str | None, categoria: str | None = None,
@@ -313,11 +314,15 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
     else:
         modelo = rodado = None
     if categoria in SE_SUMAN:
-        igual = _el_mismo(conn, categoria, nombre, modelo, rodado, concentracion, formulacion)
-        if igual:
-            producto_id, como_esta, su_unidad = igual
-            if sumar_si_existe and su_unidad == unidad:
-                return producto_id
+        iguales = los_mismos(conn, categoria, nombre, modelo, rodado, concentracion, formulacion)
+        if iguales:
+            de_esa_unidad = [i for i in iguales if i[2] == unidad]
+            if sumar_si_existe and len(de_esa_unidad) > 1:       # nunca se elige solo a cuál sumar
+                raise ErrorValidacion(f"Tenés más de un producto que puede ser «{nombre}»: elegí cuál de la lista.",
+                                      "nombre")
+            if sumar_si_existe and de_esa_unidad:
+                return de_esa_unidad[0][0]
+            _, como_esta, su_unidad = iguales[0]
             if categoria == "repuesto":
                 raise ErrorValidacion(f"Ya está «{como_esta}» como repuesto para ese modelo.", "modelo")
             _repetido(su_unidad, unidad)
@@ -343,19 +348,23 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
         ).fetchone()[0]
 
 
-def _el_mismo(conn, categoria, nombre, modelo, rodado, concentracion, formulacion) -> tuple[UUID, str, str] | None:
-    """El producto propio que es esto mismo escrito de otra forma: (id, nombre, unidad). En un repuesto tienen que
-    coincidir nombre, modelo y rodado (el tipo no: lo adivina quien carga); en una silobolsa u otro, el nombre."""
+def los_mismos(conn, categoria, nombre, modelo=None, rodado=None, concentracion=None, formulacion=None
+               ) -> list[tuple[UUID, str, str]]:
+    """Los productos propios que son esto mismo escrito de otra forma: (id, nombre, unidad). En un repuesto tienen que
+    coincidir nombre, modelo y rodado (el tipo no: lo adivina quien carga); en una silobolsa u otro, el nombre. El modelo
+    es un código: «Ranger XLS» no es «Ranger XL». Puede haber más de uno (dos tipos, o cargados antes de esta regla).
+    Los dados de baja, solo si no hay otro."""
     if categoria == "repuesto":
-        condicion = ("app.clave_nombre(modelo) = app.clave_nombre(%s) and app.normalizar(rodado) = app.normalizar(%s)")
+        condicion = ("app.normalizar(modelo) = app.normalizar(%s) and app.normalizar(rodado) = app.normalizar(%s)")
         valores = (modelo, rodado)
     else:
         condicion = "concentracion_pct is not distinct from %s and formulacion is not distinct from %s"
         valores = (concentracion, formulacion)
-    return conn.execute(
-        "select id, nombre, unidad from producto where establecimiento_id = app.establecimiento_id() "
+    filas = conn.execute(
+        "select id, nombre, unidad, activo from producto where establecimiento_id = app.establecimiento_id() "
         f"and categoria = %s and app.clave_nombre(nombre) = app.clave_nombre(%s) and {condicion} "
-        "order by activo desc, creado_en, id limit 1", (categoria, nombre, *valores)).fetchone()
+        "order by creado_en, id", (categoria, nombre, *valores)).fetchall()
+    return [f[:3] for f in filas if f[3]] or [f[:3] for f in filas]
 
 
 def _repetido(su_unidad: str, unidad: str):
@@ -380,20 +389,26 @@ _DE_RELLENO = re.compile(r"\b(?:el|la|los|las|un|una|de|del|para)\b", re.IGNOREC
 def los_que_son(conn: psycopg.Connection, dicho: str, candidatos: list[tuple]) -> list:
     """Cuáles de los candidatos (clave, nombres, modelo, rodado) son lo dicho, escrito igual salvo mayúsculas, tildes,
     plural y artículos: por su nombre o un alias, solo o con el modelo y el rodado. Lo que se parece sin ser igual
-    (otra medida, otro modelo, otro vehículo) no entra: para eso se pregunta."""
-    textos, duenos = [dicho], [None]
+    (otra medida, otro modelo, otro vehículo) no entra: para eso se pregunta. El modelo y el rodado son códigos: tienen
+    que estar dichos tal cual."""
+    textos, duenos, detalles = [dicho], [None], [""]
     for clave, nombres, modelo, rodado in candidatos:
         detalle = [x for x in (modelo, rodado, modelo and rodado and f"{modelo} {rodado}",
                                modelo and rodado and f"{rodado} {modelo}") if x]
-        for t in (*nombres, *(f"{n} {d}" for n in nombres for d in detalle)):
+        for t, d in (*((n, "") for n in nombres), *((f"{n} {d}", d) for n in nombres for d in detalle)):
             textos.append(t)
             duenos.append(clave)
-    claves = [f[0] for f in conn.execute(
-        "select app.clave_nombre(t) from unnest(%s::text[]) with ordinality as u(t, n) order by n",
-        ([_DE_RELLENO.sub(" ", t) for t in textos],)).fetchall()]
+            detalles.append(d)
+    limpios = [[_DE_RELLENO.sub(" ", t) for t in x] for x in (textos, detalles)]
+    claves = conn.execute(
+        "select app.clave_nombre(t), d = '' or string_to_array(app.normalizar(d), ' ') "
+        "  <@ string_to_array(app.normalizar(%s), ' ') "
+        "from unnest(%s::text[], %s::text[]) with ordinality as u(t, d, n) order by n",
+        (limpios[0][0], *limpios)).fetchall()
+    dicha = claves[0][0]
     iguales = []
-    for dueno, clave in zip(duenos[1:], claves[1:], strict=True):
-        if claves[0] and clave == claves[0] and dueno not in iguales:
+    for dueno, (clave, detalle_dicho) in zip(duenos[1:], claves[1:], strict=True):
+        if dicha and clave == dicha and detalle_dicho and dueno not in iguales:
             iguales.append(dueno)
     return iguales
 

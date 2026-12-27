@@ -38,7 +38,8 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import concentraciones
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, iva_dicho, lineas_iva, numero_suelto
+from micampo.bot.cargas.comun import (a_decimal, a_texto, cantidad_con_unidad, fmt_numero, fmt_plata,
+                                      iva_dicho, lineas_iva)
 from micampo.bot.cargas.variedades import unir_partidas
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
@@ -46,7 +47,8 @@ from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import compras as op
 from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.iva import iva_prendido
-from micampo.operaciones.productos import crear_producto, nombre_si_ya_estaba
+from micampo.operaciones.productos import (SE_SUMAN, crear_producto, los_mismos, nombre_si_ya_estaba,
+                                           obtener_producto)
 from micampo.operaciones.valores import listar_cultivos
 
 UNIDADES_DICHAS = ("l", "cc", "kg", "g", "t", "bolsa", "unidad", "m")
@@ -59,7 +61,7 @@ _ANTES_DEL_MODELO = re.compile(r"^\s*(?:(?:el\s+)?modelo\s+(?:es\s+)?|(?:es|son)
                                r"(?:(?:el|la|los|las|un|una)\s+)?", re.IGNORECASE)
 MAX_PALABRAS_MODELO = 8
 _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001")), "t": ("kg", Decimal("1000"))}
-_CANTIDAD = r"\b(?:son|fueron|eran|compre|compramos|litros?|lts?|l|kilos?|kg|bolsas?|unidades?|metros?|m|de)\b"
+_CANTIDAD = "son|fueron|eran|compre|compramos|de"
 _CAMPO_DEL_ERROR = re.compile(r"items\.(\d+)\.(cantidad|precio_unitario|producto)")
 _EN = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades", "m": "metros"}
 _POR_UNIDAD = {"l": "el litro", "kg": "el kilo", "bolsa": "la bolsa", "unidad": "la unidad", "m": "el metro"}
@@ -233,10 +235,14 @@ class Compra:
             return None
         item, que = n["items"][int(m.group(1))], m.group(2)
         if que == "cantidad":
-            cantidad = numero_suelto(texto, _CANTIDAD)
-            if cantidad is None:
+            dicha = cantidad_con_unidad(texto, _CANTIDAD, UNIDADES_DICHAS)
+            if dicha is None:
                 return None
-            item["cantidad"], item["unidad"] = a_texto(cantidad), None     # en la unidad del producto
+            cantidad, unidad = dicha
+            if unidad in _CONVERSION:             # ya pasada: el precio dicho antes era por litro o kilo, no por cc
+                unidad, factor = _CONVERSION[unidad]
+                cantidad *= factor
+            item["cantidad"], item["unidad"] = a_texto(cantidad), unidad   # otra unidad se vuelve a preguntar
             return n
         if que in ("modelo", "rodado"):
             dicho = (_ANTES_DEL_MODELO.sub("", texto) if que == "modelo" else texto).strip(" .,;:!¡¿?«»\"")
@@ -290,6 +296,8 @@ class Compra:
                 revision = self._completar_nuevo(conn, n, item, nuevo)
                 if revision is not None:
                     return revision
+                if self._es_mas_de_uno(conn, item, nuevo):
+                    return Revision(falta=f"item.{n}")
             cantidad, unidad, _ = _en_base(item)
             nombre = item.get("nombre") or (nuevo or {}).get("nombre")
             if cantidad is None:
@@ -299,6 +307,19 @@ class Compra:
                 return Revision(falta=f"item.{n}.cantidad",
                                 error=f"{nombre} se cuenta en {_EN[_unidad(item)]}.")
         return None
+
+    @staticmethod
+    def _es_mas_de_uno(conn, item: dict, nuevo: dict) -> bool:
+        """Si lo que se iba a crear ya está y puede ser más de uno de los propios: se pregunta a cuál se suma."""
+        if nuevo["categoria"] not in SE_SUMAN:
+            return False
+        iguales = [i for i, _, unidad in los_mismos(conn, nuevo["categoria"], nuevo["nombre"], nuevo.get("modelo"),
+                                                    nuevo.get("rodado")) if unidad == nuevo["unidad"]]
+        if len(iguales) < 2:
+            return False
+        item.update(nuevo=None, ofrecer_nuevo=False,
+                    opciones=prod_bot.como_opciones([obtener_producto(conn, i) for i in iguales]))
+        return True
 
     @staticmethod
     def _completar_nuevo(conn, n: int, item: dict, nuevo: dict) -> Revision | None:

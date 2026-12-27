@@ -15,7 +15,7 @@ trae la "marca" que coincidió).
 En una compra ("en_compra" en el ítem y en "nuevo") se busca entre todo lo que se compra y hay más categorías:
 silobolsas, repuestos y otros, que pueden ir por unidad o metro (pedido del 26/12/2026). En una labor o una orden, no
 (RN-36). En esas tres el nombre lo pone la persona: solo se elige solo lo que es igual salvo mayúsculas, tildes o plural;
-si se parece y puede ser otra cosa (otra medida, otro modelo, otro vehículo), se pregunta.
+si se parece y puede ser otra cosa (otra medida, otro modelo, otro vehículo, otra categoría), se pregunta.
 """
 import re
 from decimal import Decimal
@@ -74,6 +74,23 @@ def como_opcion(e) -> dict:
             "precio_usd": a_texto(e.precio_usd) if e.precio_usd is not None else None, "categoria": e.categoria}
 
 
+def como_opciones(encontrados: list) -> list[dict]:
+    """Los encontrados como opciones de una lista. Los que se llaman igual llevan lo que los distingue: «Urea, fertilizante
+    en kilos» y «Urea, otro en kilos»; «Kit (Hilux), filtro» y «Kit (Hilux), correa»."""
+    opciones = [como_opcion(e) for e in encontrados]
+    nombres = [normalizar(o["nombre"]) for o in opciones]
+    for e, o, nombre in zip(encontrados, opciones, nombres, strict=True):
+        if nombres.count(nombre) > 1 and e.categoria == "repuesto":
+            o["aclaracion"] = "otro tipo" if e.tipo_repuesto == "otro" else e.tipo_repuesto
+        elif nombres.count(nombre) > 1:
+            o["aclaracion"] = _que_es(e)
+    return opciones
+
+
+def _que_es(e) -> str:
+    return f"{e.categoria} {'por unidad' if e.unidad == 'unidad' else 'en ' + EN_UNIDAD[e.unidad]}"
+
+
 def elegir_producto(item: dict, opcion: dict) -> None:
     item.update(producto_id=opcion["producto_id"], catalogo_id=opcion["catalogo_id"], nombre=opcion["nombre"],
                 unidad_producto=opcion["unidad"], cultivo_id=opcion["cultivo_id"],
@@ -82,9 +99,11 @@ def elegir_producto(item: dict, opcion: dict) -> None:
 
 
 def nombre_opcion(o: dict) -> str:
-    """El nombre visible; si salió por la marca que coincidió, con ella: «Roundup (Glifosato 79%)»."""
+    """El nombre visible; si salió por la marca que coincidió, con ella: «Roundup (Glifosato 79%)». Con la aclaración, si
+    hay otro que se llama igual."""
     marca = o.get("marca")
-    return f"{marca} ({o['nombre']})" if marca and normalizar(marca) not in normalizar(o["nombre"]) else o["nombre"]
+    nombre = f"{marca} ({o['nombre']})" if marca and normalizar(marca) not in normalizar(o["nombre"]) else o["nombre"]
+    return f"{nombre}, {o['aclaracion']}" if o.get("aclaracion") else nombre
 
 
 def nombres_opciones(item: dict) -> list[str]:
@@ -164,6 +183,18 @@ def _los_mismos(conn, dicho: str, encontrados: list) -> list:
     return [*propios_que_son(conn, dicho), *(los_que_son(conn, dicho, candidatos) if candidatos else [])]
 
 
+def _va_con(item: dict, e) -> bool:
+    """Si ese producto es de la categoría y la unidad dichas. Lo que no se dijo no descarta nada."""
+    dicha, unidad = item.get("categoria"), item.get("unidad")
+    if dicha and dicha != e.categoria:
+        return False
+    if unidad == "unidad":
+        return e.unidad == "unidad"
+    if unidad == "bolsa":
+        return e.unidad == "bolsa" or e.categoria == "silobolsa"
+    return unidad_compatible(unidad, e.unidad)
+
+
 def _resolver_por_nombre(conn, item: dict, encontrados: list, descartados: set) -> bool | None:
     """Lo que en una compra puede ser una silobolsa, un repuesto u otro. Devuelve lo mismo que resolver, o None si
     esto no le toca (un agroquímico, o nada parecido)."""
@@ -173,14 +204,23 @@ def _resolver_por_nombre(conn, item: dict, encontrados: list, descartados: set) 
     exactos_de_otra = [e for e in encontrados if e.categoria not in SE_SUMAN and e.similitud >= 1]
     if not mismos and (exactos_de_otra or not parecidos):
         return None
-    if len(mismos) == 1 and not exactos_de_otra:
-        uno = mismos[0]
+    candidatos = [*mismos, *exactos_de_otra]
+    if mismos and len(candidatos) > 1:                       # «Urea» propia en otros y la urea fertilizante del catálogo
+        van = [e for e in candidatos if _va_con(item, e)]
+        candidatos = van if len(van) == 1 else candidatos
+    if mismos and len(candidatos) == 1:
+        uno = candidatos[0]
+        if item.get("categoria") and item["categoria"] != uno.categoria:
+            # Se llama igual pero es de otra categoría (y puede llevar otro IVA): se pregunta.
+            item["opciones"] = [{**como_opcion(uno), "aclaracion": _que_es(uno)}]
+            item["ofrecer_nuevo"] = True
+            return True
         elegir_producto(item, como_opcion(uno))
         # Si es el nombre (y no una marca o un alias), no hace falta decir a qué equivale.
         item["es_el_mismo"] = bool(los_que_son(conn, item["producto_dicho"], [(True, [uno.nombre], uno.modelo,
                                                                                uno.rodado)]))
         return False
-    item["opciones"] = [como_opcion(e) for e in ([*mismos, *exactos_de_otra] if mismos else encontrados)[:RESULTADOS]]
+    item["opciones"] = como_opciones((candidatos if mismos else encontrados)[:RESULTADOS])
     item["ofrecer_nuevo"] = True
     return True
 
@@ -202,6 +242,10 @@ def resolver(conn, item: dict, nuevo) -> bool:
         if preguntar is not None:
             return preguntar
     exactos = [e for e in encontrados if e.similitud >= 1]
+    if len(exactos) > 1 and len({normalizar(e.nombre) for e in exactos}) == 1:
+        # Se llaman igual y son de otra categoría o unidad. En una labor, antes el propio que uno del catálogo.
+        van = [e for e in exactos if _va_con(item, e) and (item.get("en_compra") or e.producto_id)]
+        exactos = van if len(van) == 1 else exactos
     unico = exactos if len(exactos) == 1 else encontrados
     if len(unico) == 1 and any(otra_concentracion(item["producto_dicho"], e.nombre, textos)
                                for e, textos in con_sus_alias(conn, unico)):
@@ -211,7 +255,7 @@ def resolver(conn, item: dict, nuevo) -> bool:
         return False
     if encontrados:
         # RB-26: varios con ese nombre. RB-28: si ninguno es exacto, también "Ninguno, crearlo nuevo".
-        item["opciones"] = [como_opcion(e) for e in encontrados[:RESULTADOS]]
+        item["opciones"] = como_opciones(encontrados[:RESULTADOS])
         item["ofrecer_nuevo"] = not exactos
         return True
     suenan = [(e, marca) for e, marca in buscar_por_consonantes(conn, item["producto_dicho"], para)

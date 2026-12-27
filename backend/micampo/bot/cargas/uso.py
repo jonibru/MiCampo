@@ -11,7 +11,7 @@ Datos del borrador (números como texto, ids como texto):
     {"fecha", "fecha_dicha",
      "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "unidad", "m") | None,
                 "producto_id", "nombre", "unidad_producto",
-                "opciones": [{"producto_id", "nombre", "unidad"}] | None, "no_esta": bool}]}
+                "opciones": [{"producto_id", "nombre", "unidad", "aclaracion"}] | None, "no_esta": bool}]}
 """
 import copy
 import re
@@ -23,7 +23,7 @@ import psycopg
 
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import a_decimal, a_texto, elegido, elegido_por_nombre, numero_suelto
+from micampo.bot.cargas.comun import a_decimal, a_texto, cantidad_con_unidad, elegido, elegido_por_nombre
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion, NoExiste
@@ -35,7 +35,7 @@ UNIDADES_DICHAS = ("l", "cc", "kg", "g", "t", "unidad", "m")
 NINGUNO = "Ninguno de estos"
 _ITEM = r"item\.(\d+)(?:\.(cantidad))?"
 _A_BASE = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001")), "t": ("kg", Decimal(1000))}
-_CANTIDAD = r"\b(?:son|fue|fueron|eran|use|usamos|usaron|uso|cambie|cambiamos|litros?|lts?|l|kilos?|kg|unidades?|metros?|m|de)\b"
+_CANTIDAD = "son|fue|fueron|eran|use|usamos|usaron|uso|cambie|cambiamos|de"
 # «Una silobolsa», sin medida: si hay una sola clase cargada, es esa (la confirmación la muestra antes del «Sí»).
 _UNA_SILOBOLSA = re.compile(r"(?:silo ?bolsas?|silo ?bags?|bolsas? (?:de )?silo)")
 # «También un filtro»: es otro producto más, no una corrección del que está.
@@ -53,9 +53,9 @@ def _elegir(item: dict, opcion: dict) -> None:
                 opciones=None, no_esta=False)
 
 
-def _opcion(e) -> dict:
-    o = prod_bot.como_opcion(e)
-    return {"producto_id": o["producto_id"], "nombre": o["nombre"], "unidad": o["unidad"]}
+def _opciones(encontrados: list) -> list[dict]:
+    return [{k: o.get(k) for k in ("producto_id", "nombre", "unidad", "aclaracion")}
+            for o in prod_bot.como_opciones(encontrados)]
 
 
 def _en_base(item: dict) -> tuple[Decimal | None, str | None]:
@@ -135,17 +135,17 @@ class CargaUso:
         n = copy.deepcopy(datos)
         item = n["items"][int(m.group(1))]
         if m.group(2) == "cantidad":
-            cantidad = numero_suelto(texto, _CANTIDAD)
-            if cantidad is None:
+            dicha = cantidad_con_unidad(texto, _CANTIDAD, UNIDADES_DICHAS)
+            if dicha is None:
                 return None
-            item.update(cantidad=a_texto(cantidad), unidad=None)
+            item.update(cantidad=a_texto(dicha[0]), unidad=dicha[1])       # otra unidad se vuelve a preguntar
             return n
         opciones = item.get("opciones") or []
         k = elegido(texto, len(opciones) + 1)
         if k is None and re.match(r"ningun[oa]?\b", normalizar(texto)):
             k = len(opciones)
         if k is None:
-            k = elegido_por_nombre(texto, [o["nombre"] for o in opciones])
+            k = elegido_por_nombre(texto, prod_bot.nombres_opciones(item))
         if k is None:
             return None
         if k == len(opciones):
@@ -192,11 +192,11 @@ class CargaUso:
                 return Revision(falta=f"item.{k}")
             iguales = propios_que_son(conn, dicho) or _la_unica_silobolsa(conn, dicho)
             if len(iguales) == 1:
-                _elegir(item, _opcion(iguales[0]))
+                _elegir(item, _opciones(iguales)[0])
                 return None
             posibles = iguales or propios_parecidos(conn, dicho)
             if posibles:
-                item["opciones"] = [_opcion(e) for e in posibles]
+                item["opciones"] = _opciones(posibles)
                 return Revision(falta=f"item.{k}")
         # Lo que no está no se crea: no se puede usar lo que no se compró.
         otros = [e for e in buscar_productos(conn, dicho, para="compra")
@@ -247,7 +247,7 @@ class CargaUso:
                     f"{item['nombre']} se usaron?"
         elif m:
             item = datos["items"][int(m.group(1))]
-            lineas = [o["nombre"] for o in item["opciones"]] + [NINGUNO]
+            lineas = prod_bot.nombres_opciones(item) + [NINGUNO]
             texto = f"«{item['producto_dicho']}»: ¿cuál se usó?\n" + "\n".join(
                 f"{k}. {o}" for k, o in enumerate(lineas, 1))
         else:

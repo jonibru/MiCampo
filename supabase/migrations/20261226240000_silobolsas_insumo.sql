@@ -8,7 +8,10 @@
 --   * Se puede cargar un uso, que descuenta stock: 'uso_repuesto' (ya existía) para los repuestos y 'uso' para
 --     silobolsas y otros. Se anula como cualquier carga.
 --   * El nombre distingue: dos repuestos del mismo tipo y modelo con otro nombre conviven (espejo y paragolpes).
---   * Un producto del catálogo no reutiliza uno propio del mismo nombre si es de otra categoría o unidad.
+--   * Un producto del catálogo no reutiliza uno propio del mismo nombre si es de otra categoría o unidad, ni ese propio lo
+--     esconde en la búsqueda.
+--   * Si lo que se busca puede ser más de uno propio, no se elige uno solo: se avisa y se pregunta.
+--   * El catálogo admite dos repuestos del mismo tipo y modelo con otro nombre (filtro de aire y de aceite).
 -- No modifica ningún dato: los controles e índices nuevos aceptan todo lo que aceptaban los anteriores. Va antes que
 -- el backend.
 
@@ -130,13 +133,14 @@ $$;
 
 -- Para saber si dos nombres son el mismo (decisión del 26/12/2026): sin mayúsculas, tildes ni espacios de más, y sin
 -- distinguir singular de plural («Espejos Isuzu» y «espejo isuzu»; «luces» y «luz»). Es una clave para comparar, no se
--- guarda ni se muestra. Las palabras con números (medidas y modelos: «9x75», «5075») quedan como están.
+-- guarda ni se muestra. Quedan como están las palabras con números («9x75», «5075»), las de hasta tres letras y las que no
+-- tienen vocales: son medidas o códigos de modelo, y «Ranger XLS» no es el plural de «Ranger XL».
 create function app.clave_nombre(p_texto text) returns text
 language sql immutable set search_path = ''
 as $$
   select coalesce(string_agg(
-           case when palabra ~ '[0-9]' or length(palabra) < 3 then palabra
-                else regexp_replace(regexp_replace(regexp_replace(palabra, 's$', ''), 'e$', ''), 'c$', 'z') end,
+           case when palabra ~ '[0-9]' or length(palabra) <= 3 or palabra !~ '[aeiou]' then palabra
+                else regexp_replace(regexp_replace(regexp_replace(palabra, 's$', ''), '^(.{3,})e$', '\1'), 'c$', 'z') end,
            ' ' order by n), '')
   from unnest(string_to_array(app.normalizar(p_texto), ' ')) with ordinality as t(palabra, n)
 $$;
@@ -152,16 +156,21 @@ drop index public.producto_nombre_uk;
 create unique index producto_nombre_uk on public.producto
   (establecimiento_id, lower(nombre), concentracion_pct, formulacion, categoria, unidad) nulls not distinct
   where categoria <> 'repuesto';
+drop index public.catalogo_producto_repuesto_uk;
+create unique index catalogo_producto_repuesto_uk on public.catalogo_producto
+  (tipo_repuesto, app.normalizar(modelo), app.normalizar(rodado), app.normalizar(nombre)) nulls not distinct
+  where categoria = 'repuesto';
 
--- La de 20261202120000_catalogo_v2.sql, con un cambio: solo reutiliza un producto propio de la misma categoría y
+-- La de 20261202120000_catalogo_v2.sql, con dos cambios: solo reutiliza un producto propio de la misma categoría y
 -- unidad (un «Urea» por unidad no es la urea del catálogo: otra unidad y otro IVA), y en los repuestos, del mismo
--- nombre, modelo y rodado.
+-- nombre, modelo (escrito igual: es un código) y rodado; y si hay más de uno que puede ser, no elige.
 create or replace function app.producto_desde_catalogo(p_catalogo uuid, p_kg_por_bolsa numeric default null)
 returns uuid
 language plpgsql set search_path = ''
 as $$
 declare
   v_id uuid;
+  v_ids uuid[];
   c record;
 begin
   select id into v_id from public.producto
@@ -174,13 +183,20 @@ begin
     raise exception 'el producto no está en el catálogo' using errcode = '22023';
   end if;
   -- Si el establecimiento ya tiene un producto propio igual, se usa ese: no se crea un duplicado.
-  if c.categoria = 'repuesto' then
-    select id into v_id from public.producto
-    where establecimiento_id = app.establecimiento_id() and categoria = 'repuesto'
+  if c.categoria in ('repuesto', 'silobolsa', 'otro') then
+    -- En estas el nombre lo escribe la persona: «Silobolsas 9x75» y «silobolsa 9x75» son la misma.
+    select array_agg(id) into v_ids from public.producto
+    where establecimiento_id = app.establecimiento_id() and categoria = c.categoria and unidad = c.unidad
       and app.clave_nombre(nombre) = app.clave_nombre(c.nombre)
-      and app.clave_nombre(modelo) = app.clave_nombre(c.modelo)
+      and app.normalizar(modelo) = app.normalizar(c.modelo)
       and app.normalizar(rodado) = app.normalizar(c.rodado)
-    order by (tipo_repuesto = c.tipo_repuesto) desc, creado_en limit 1;
+      and concentracion_pct is not distinct from c.concentracion_pct
+      and formulacion is not distinct from c.formulacion;
+    if array_length(v_ids, 1) > 1 then
+      raise exception 'hay más de un producto tuyo que puede ser «%»: elegí cuál entre los tuyos', c.nombre
+        using errcode = '22023';
+    end if;
+    v_id := v_ids[1];
   else
     select id into v_id from public.producto
     where establecimiento_id = app.establecimiento_id() and categoria = c.categoria and unidad = c.unidad
@@ -203,6 +219,71 @@ begin
   returning id into v_id;
   return v_id;
 end
+$$;
+
+-- La de 20261204170000_buscar_productos_parecido.sql, con un cambio: un producto propio del mismo nombre esconde al del
+-- catálogo solo si es de la misma categoría y unidad. Si no, van los dos y se elige.
+create or replace function app.buscar_productos(p_texto text, p_categoria text default null, p_limite int default 5)
+returns table (producto_id uuid, catalogo_id uuid, origen text, nombre text, nombre_visible text,
+               categoria text, unidad text, concentracion_pct numeric, formulacion text,
+               tipo_repuesto text, modelo text, rodado text, precio_usd numeric, similitud real)
+language sql stable set search_path = ''
+as $$
+  with candidatos as (
+    select p.id as producto_id, p.catalogo_id, 'propio'::text as origen, p.nombre, p.categoria, p.unidad,
+           p.concentracion_pct, p.formulacion, p.alias, p.tipo_repuesto, p.modelo, p.rodado,
+           p.precio_promedio_usd as precio
+    from public.producto p
+    where p.establecimiento_id = app.establecimiento_id() and p.activo
+    union all
+    select null, c.id, 'catalogo', c.nombre, c.categoria, c.unidad, c.concentracion_pct, c.formulacion,
+           c.alias, c.tipo_repuesto, c.modelo, c.rodado, c.precio_referencia_usd
+    from public.catalogo_producto c
+    where c.activo and not exists (
+      select 1 from public.producto p
+      where p.establecimiento_id = app.establecimiento_id()
+        and (p.catalogo_id = c.id
+             or (c.categoria <> 'repuesto' and p.categoria = c.categoria and p.unidad = c.unidad
+                 and lower(p.nombre) = lower(c.nombre)
+                 and p.concentracion_pct is not distinct from c.concentracion_pct
+                 and p.formulacion is not distinct from c.formulacion)))
+  ),
+  puntuados as (
+    select c.*,
+           greatest(
+             extensions.similarity(app.normalizar(c.nombre), app.normalizar(p_texto)),
+             extensions.similarity(app.normalizar(app.nombre_visible(c.nombre, c.concentracion_pct)), app.normalizar(p_texto)),
+             extensions.similarity(app.normalizar(concat_ws(' ', c.nombre, c.modelo, c.rodado)), app.normalizar(p_texto)),
+             extensions.similarity(app.normalizar(concat_ws(' ', c.tipo_repuesto, c.modelo, c.rodado)), app.normalizar(p_texto)),
+             coalesce((select max(case when app.normalizar(a) = app.normalizar(p_texto) then 1::real
+                                       else extensions.similarity(app.normalizar(a), app.normalizar(p_texto)) end)
+                       from unnest(c.alias) a), 0)
+           ) as similitud,
+           (app.normalizar(p_texto) <> ''
+            and (position(' ' || app.normalizar(p_texto) in ' ' || app.normalizar(c.nombre)) > 0
+                 or position(' ' || app.normalizar(p_texto) in
+                             ' ' || app.normalizar(app.nombre_visible(c.nombre, c.concentracion_pct))) > 0
+                 or exists (select 1 from unnest(c.alias) a
+                            where position(' ' || app.normalizar(p_texto) in ' ' || app.normalizar(a)) > 0))
+           ) as es_prefijo
+    from candidatos c
+    where p_categoria is null or c.categoria = p_categoria
+  ),
+  elegidos as (
+    select * from puntuados
+    where similitud >= 0.3 or es_prefijo
+    order by similitud desc, origen desc, nombre
+    limit greatest(p_limite, 1)
+  )
+  select producto_id, catalogo_id, origen, nombre,
+         app.nombre_visible(nombre, concentracion_pct)
+           || case when count(*) over (partition by lower(nombre), concentracion_pct) > 1 and formulacion is not null
+                   then ' ' || case formulacion when 'liquido' then 'líquido' else 'sólido' end else '' end,
+         categoria, unidad, concentracion_pct, formulacion, tipo_repuesto, modelo, rodado,
+         case when app.visibilidad() <> 'sin_costos' then precio end,
+         similitud
+  from elegidos
+  order by similitud desc, origen desc, nombre
 $$;
 
 -- El uso de una silobolsa o de un «otro»: un movimiento de stock más, con su costo al precio del momento (RN-10).

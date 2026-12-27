@@ -57,6 +57,23 @@ def numero_suelto(texto: str, palabras: str = "") -> Decimal | None:
     return a_decimal(numeros[0].rstrip(".,"))
 
 
+_UNIDADES = (("cc", r"cc|centimetros? cubicos?"), ("kg", r"kgs?|kilos?|kilogramos?"), ("g", r"g|grs?|gramos?"),
+             ("t", r"t|tn|toneladas?"), ("l", r"l|lts?|litros?"), ("bolsa", r"bolsas?"),
+             ("unidad", r"unidad(?:es)?"), ("m", r"m|mts?|metros?"))
+
+
+def cantidad_con_unidad(texto: str, relleno: str, unidades: tuple[str, ...]) -> tuple[Decimal, str | None] | None:
+    """El número de una respuesta corta y la unidad que se dijo con él, o None si no se dijo: «5 kilos» no son 5 metros.
+    `relleno`: las otras palabras que se aceptan. None si hay algo más, o más de una unidad: lo lee el modelo."""
+    admitidas = [(u, patron) for u, patron in _UNIDADES if u in unidades]
+    cantidad = numero_suelto(texto, rf"\b(?:{'|'.join([p for _, p in admitidas] + [relleno])})\b")
+    if cantidad is None:
+        return None
+    sin_numero = normalizar(_NUMERO.sub(" ", texto))
+    dichas = [u for u, patron in admitidas if re.search(rf"\b(?:{patron})\b", sin_numero)]
+    return (cantidad, dichas[0] if dichas else None) if len(dichas) <= 1 else None
+
+
 def si_o_no(texto: str) -> bool | None:
     """La respuesta a una pregunta de sí o no ("¿fue contratada?")."""
     accion = interpretar_respuesta(texto)

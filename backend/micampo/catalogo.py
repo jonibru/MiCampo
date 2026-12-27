@@ -238,9 +238,9 @@ def validar(filas: list[dict], cultivos: dict[int, str]) -> list[dict]:
             "tipo_repuesto": tipo or None, "modelo": f["modelo"] or None, "rodado": f["rodado"] or None,
             "precio_referencia_usd": precio, "activo": activo_txt not in FALSO,
         }
-        # Lo que no se repite: nombre + concentración + formulación (insumos y semillas); tipo + modelo + rodado (repuestos).
+        # Lo que no se repite: nombre + concentración + formulación (insumos y semillas); tipo + modelo + rodado + nombre (repuestos).
         if categoria == "repuesto":
-            identidad = ("repuesto", tipo, _clave(f["modelo"]), _clave(f["rodado"]))
+            identidad = ("repuesto", tipo, _clave(f["modelo"]), _clave(f["rodado"]), _clave(nombre))
         else:
             identidad = ("insumo", _clave(nombre), concentracion, formulacion)
         if nombre and identidad in identidades:
