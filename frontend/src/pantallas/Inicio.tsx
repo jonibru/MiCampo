@@ -7,14 +7,15 @@ import { useLabores } from "../api/labores";
 import { mmPorDia, useLluvias } from "../api/lluvias";
 import { useOrdenes } from "../api/ordenes";
 import { useProductos } from "../api/productos";
+import type { CategoriaProducto, GastoEstablecimiento } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { ActivarWhatsApp } from "../ui/ActivarWhatsApp";
 import { Aviso, Dialogo, Encabezado } from "../ui/comunes";
 import { AvisoReintentar, Dato, esSinConexion, type Consulta } from "../ui/Dato";
 import { Fila } from "../ui/Fila";
 import { sinCostoTodavia } from "../ui/gasto";
-import { Icono } from "../ui/iconos";
-import { aComparar, lotesDe, porCultivo, tieneCultivo } from "../ui/lotes";
+import { Icono, type NombreIcono } from "../ui/iconos";
+import { lotesDe, porCultivo, type GrupoDeLotes } from "../ui/lotes";
 import { primeraMayuscula } from "../ui/ordenes";
 import { useCompu } from "../ui/pantalla";
 import { useOrigen } from "../ui/volver";
@@ -22,14 +23,14 @@ import { fechaCorta, fechaRelativa, sumarDias } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, multiplicarTextos, sumarTextos } from "../util/numeros";
 import { NombreEstablecimiento } from "./inicio/NombreEstablecimiento";
 import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
-import { ETIQUETA_UNIDAD } from "./labores/Insumos";
+import { ETIQUETA_UNIDAD, nombreConModelo } from "./labores/Insumos";
 import { iconoDeLabor } from "./Historial";
 import { useHoy } from "./Lluvias";
 import { conStockNegativo, sinPrecio as esSinPrecio } from "./Stock";
 
-// Inicio (RF-43, pedido del 26/12/2026): primero lo que hay que hacer y después el campo. Las órdenes (que se marcan y se
-// arman desde acá), el stock en negativo, lo que falta completar, cómo está el campo, lo último que se hizo, lluvia y gasto.
-// Lo demás (gasoil, silobolsas y las cuentas para decidir) está en Más.
+// Inicio (RF-43, "el campo primero", pedido del 27/12/2026): las hectáreas con sus cultivos, la lluvia y el gasto, las
+// órdenes, el stock en negativo, los últimos trabajos y, al final, lo que falta completar. En la compu es la misma pantalla
+// en tres columnas. Lo demás (gasoil, silobolsas y las cuentas para decidir) está en Más.
 
 const DIAS = 30;
 
@@ -56,8 +57,8 @@ export function Inicio() {
 
   return (
     <>
-      {/* En el celular, la misma franja que las demás pantallas; en la compu hay lugar para el paisaje. */}
-      {compu ? <Encabezado paisaje donde={fecha} titulo={<NombreEstablecimiento />} detalle={resumenDelCampo(t)} />
+      {/* En el celular, la franja de las demás pantallas con la fecha al lado; en la compu hay lugar para el paisaje. */}
+      {compu ? <Encabezado paisaje donde={fecha} titulo={<NombreEstablecimiento />} />
         : <Encabezado donde="" titulo={<NombreEstablecimiento />} detalle={fecha} />}
       <ActivarWhatsApp />
       {/* Sin conexión, un solo aviso arriba en vez de un error por dato (decisión del 17/12). */}
@@ -67,86 +68,83 @@ export function Inicio() {
           <button type="button" className="boton boton--chico" onClick={() => t.todas.forEach((c) => void c.refetch())}>Reintentar</button>
         </Aviso>
       )}
-      {compu ? (
-        <div className="inicio__tablero">
-          <div>
-            <OrdenesPendientes />
-            <EstadoProductivo t={t} />
-            <UltimosTrabajos t={t} />
-          </div>
-          <div>
-            <StockEnNegativo t={t} />
-            <ParaRevisar t={t} />
-            <LluviaRegistrada t={t} />
-            {t.verCostos && <GestionDeCampana t={t} />}
-          </div>
-        </div>
-      ) : (
-        <>
+      <div className={`inicio__tablero${t.verCostos ? "" : " inicio__tablero--sin-gastos"}`}>
+        <Superficie t={t} />
+        <Lluvias t={t} />
+        {t.verCostos && <Gastos t={t} />}
+        <div className="inicio__pendientes">
           <OrdenesPendientes />
           <StockEnNegativo t={t} />
-          <ParaRevisar t={t} />
-          <EstadoProductivo t={t} />
-          <UltimosTrabajos t={t} />
-          <div className="tarjetas">
-            <Tarjeta a="/lluvias" lluvia rotulo={<><Icono nombre="lluvia" tamano={20} />Lluvias</>} consulta={t.lluvias} valor={`${formatearMm(t.lluvias.data?.total_mm ?? "0")} mm`} nota={`Últimos ${DIAS} días`} />
-            {t.verCostos && <Tarjeta a="/gastos" rotulo={<><Icono nombre="analisis" tamano={20} />Gastos</>} consulta={t.gasto} valor={gastoTotal(t, 0)} nota={`Campaña ${t.gasto.data?.nombre ?? ""}`} />}
-          </div>
-        </>
-      )}
+        </div>
+        <UltimosTrabajos t={t} />
+        <ParaRevisar t={t} />
+      </div>
     </>
   );
 }
 
-/** Una tarjeta con un dato, que se toca entera. */
-function Tarjeta({ a, rotulo, valor, nota, consulta, lluvia = false }: { a: string; rotulo: ReactNode; valor: string; nota: string; consulta: Consulta; lluvia?: boolean }) {
+/** Una tarjeta que se toca entera: la de la lluvia y la del gasto. */
+function Tarjeta({ a, clase, icono, titulo, consulta, children }: {
+  a: string; clase: string; icono: NombreIcono; titulo: string; consulta: Consulta; children: ReactNode;
+}) {
   const origen = useOrigen();
+  const rotulo = <><Icono nombre={icono} tamano={20} />{titulo}</>;
   // Con un error no es un enlace: adentro va el botón para reintentar.
   if (falloSinDatos(consulta) && !esSinConexion(consulta)) {
-    return <div className="dato dato--error"><span className="dato__rotulo">{rotulo}</span><AvisoReintentar consulta={consulta} /></div>;
+    return <div className={`dato dato--error ${clase}`}><span className="dato__rotulo">{rotulo}</span><AvisoReintentar consulta={consulta} /></div>;
   }
   return (
-    <Link className={`dato${lluvia ? " dato--lluvia" : ""}`} to={a} state={origen()}>
+    <Link className={`dato ${clase}`} to={a} state={origen()}>
       <span className="dato__rotulo">{rotulo}<span className="flecha"><Icono nombre="seguir" /></span></span>
-      <Dato consulta={consulta} alto={2}><span className="dato__valor numero">{valor}</span><span className="dato__nota">{nota}</span></Dato>
+      <Dato consulta={consulta} alto={2}>{children}</Dato>
     </Link>
   );
 }
 
-function resumenDelCampo(t: Tablero): string | undefined {
-  if (!t.campos.data) return undefined;
-  const campos = t.campos.data.campos.length;
-  const lotes = lotesDe(t.campos.data.campos);
-  if (lotes.length === 0) return undefined;
-  return `${lotes.length} ${lotes.length === 1 ? "lote" : "lotes"} en ${campos} ${campos === 1 ? "campo" : "campos"} · ${formatearSinCeros(sumarTextos(lotes.map((l) => l.ha_limpias)))} ha limpias`;
-}
+/** Con más renglones que estos, quedan los dos cultivos de más ha, el resto junto y lo que está en preparación. */
+const MAXIMO_CULTIVOS = 4;
+const lotesEn = (n: number) => `${n} ${n === 1 ? "lote" : "lotes"}`;
 
-/** Cuántas ha hay de cada cultivo, uno debajo del otro. Cada uno lleva a sus lotes. */
-function EstadoProductivo({ t }: { t: Tablero }) {
+/** Cuántas ha limpias hay, cuántas con cultivo y de qué. Cada renglón lleva a sus lotes. */
+function Superficie({ t }: { t: Tablero }) {
   const origen = useOrigen();
-  const lotes = lotesDe(t.campos.data?.campos ?? []);
+  const yo = useYo();
+  const campos = t.campos.data?.campos ?? [];
+  const lotes = lotesDe(campos);
   const grupos = porCultivo(lotes);
   const total = sumarTextos(grupos.map((g) => g.ha));
-  const conCultivo = sumarTextos(grupos.filter((g) => g.surco !== "preparacion").map((g) => g.ha));
+  const sembrados = grupos.filter((g) => g.surco !== "preparacion");
+  const conCultivo = sumarTextos(sembrados.map((g) => g.ha));
+  const juntos = grupos.length > MAXIMO_CULTIVOS ? sembrados.slice(2) : [];
+  const aLaVista = grupos.filter((g) => !juntos.includes(g));
+  const renglon = (g: GrupoDeLotes) => (
+    <Fila key={g.nombre} surco={g.surco} titulo={g.nombre} detalle={lotesEn(g.lotes.length)} dato={`${formatearSinCeros(g.ha)} ha`}
+      a={g.surco === "preparacion" ? "/lotes?ver=preparacion" : g.cultivo ? `/lotes?cultivo=${encodeURIComponent(g.cultivo)}` : "/lotes?ver=con-cultivo"} />
+  );
   return (
-    <section className="hoja" aria-label="Estado productivo">
-      <div className="hoja__cabeza">
-        <h2 className="hoja__titulo">Estado productivo</h2>
-        <Link className="hoja__ver" to="/lotes" state={origen()}>{lotes.length > 0 ? `${formatearSinCeros(total)} ha limpias` : "Ver lotes"}<span className="flecha"><Icono nombre="seguir" /></span></Link>
-      </div>
+    <section className="hoja inicio__superficie" aria-label="Estado productivo">
       <Dato consulta={t.campos}>
-        {lotes.length === 0 ? <p className="vacio">Todavía no hay lotes cargados.</p> : (
+        {lotes.length === 0 ? (yo.data?.rol === "dueno"
+          ? <Link className="inicio__ver" to="/campos" state={origen()}>Empezá por tu primer campo<Icono nombre="seguir" tamano={20} /></Link>
+          : <p className="vacio">Pedile al dueño que agregue los lotes.</p>) : (
           <>
-            <p className="estado__resumen"><span className="numero-grande">{formatearSinCeros(conCultivo)} ha con cultivo</span><strong>{Math.round((Number(conCultivo) / Number(total)) * 100) || 0}% del total</strong></p>
+            <div className="estado__cabeza">
+              <p className="numero-grande">{formatearSinCeros(total)} ha limpias</p>
+              <Link className="hoja__ver" to="/lotes" state={origen()}>
+                {lotesEn(lotes.length)} · {campos.length} {campos.length === 1 ? "campo" : "campos"}<span className="flecha"><Icono nombre="seguir" /></span>
+              </Link>
+            </div>
+            <p className="estado__resumen"><strong>{formatearSinCeros(conCultivo)} ha con cultivo</strong> · {Math.round((Number(conCultivo) / Number(total)) * 100) || 0}% del total</p>
             <div className="reparto" aria-hidden="true">
               {grupos.map((g) => <span key={g.nombre} className={`surco--${g.surco}`} style={{ "--parte": Number(g.ha) } as CSSProperties} />)}
             </div>
             <ul className="estado__cultivos" aria-label="Hectáreas por cultivo">
-              {grupos.map((g) => (
-                <Fila key={g.nombre} surco={g.surco} titulo={g.nombre} dato={`${formatearSinCeros(g.ha)} ha`}
-                  detalle={g.lotes.length === 1 ? g.lotes[0].nombre : `${g.lotes.length} lotes`}
-                  a={g.surco === "preparacion" ? "/lotes?ver=preparacion" : g.cultivo ? `/lotes?cultivo=${encodeURIComponent(g.cultivo)}` : "/lotes?ver=con-cultivo"} />
-              ))}
+              {aLaVista.filter((g) => g.surco !== "preparacion").map(renglon)}
+              {juntos.length > 0 && (
+                <Fila a="/lotes?ver=con-cultivo" titulo={`Ver ${juntos.length} cultivos más`} detalle={lotesEn(juntos.reduce((n, g) => n + g.lotes.length, 0))}
+                  dato={`${formatearSinCeros(sumarTextos(juntos.map((g) => g.ha)))} ha`} />
+              )}
+              {aLaVista.filter((g) => g.surco === "preparacion").map(renglon)}
             </ul>
           </>
         )}
@@ -155,115 +153,159 @@ function EstadoProductivo({ t }: { t: Tablero }) {
   );
 }
 
-/** Lo gastado en la campaña, o que todavía no se sabe (RN-10). */
-function gastoTotal(t: Tablero, decimales: number): string {
-  const g = t.gasto.data;
-  if (!g) return "";
-  if (sinCostoTodavia(g.total_usd, g.incompletas)) return "Sin costo todavía";
-  return formatearImporte(multiplicarTextos([g.total_usd], decimales) ?? g.total_usd, "USD");
-}
+/** A la vista van las últimas cuatro fechas con lluvia cargada. */
+const MAXIMO_FECHAS = 4;
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const diaMes = (fecha: string) => `${Number(fecha.slice(8))}/${Number(fecha.slice(5, 7))}`;
 
-/** En la compu: lo gastado en total y por ha de cada cultivo. */
-function GestionDeCampana({ t }: { t: Tablero }) {
-  const origen = useOrigen();
-  const g = t.gasto.data;
-  const lotes = lotesDe(t.campos.data?.campos ?? []).filter(tieneCultivo);
-  const deQue = !g ? [] : [
-    [sumarTextos(g.campanas.map((c) => c.total_usd)), "con cultivo"], [sumarTextos(g.en_preparacion.map((c) => c.total_usd)), "en preparación"], [g.desmontes_usd, "de desmonte"],
-  ].filter(([usd]) => Number(usd) > 0);
+/** Lo que llovió en los últimos 30 días y sus últimas fechas, cada una con sus mm. */
+function Lluvias({ t }: { t: Tablero }) {
+  const compu = useCompu();
+  const dias = mmPorDia(t.lluvias.data).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const ultimos = dias.slice(-MAXIMO_FECHAS);
+  const mayor = Math.max(...ultimos.map((d) => Number(d.mm)), 0);
+  // En el celular no hay ancho para repetir el mes en cada columna: si es uno solo, se dice una vez.
+  const unMes = !compu && new Set(ultimos.map((d) => d.fecha.slice(0, 7))).size === 1;
   return (
-    <section className="hoja" aria-label="Gestión de campaña">
-      <div className="hoja__cabeza">
-        <h2 className="hoja__titulo">Gestión de campaña</h2>
-        <Link className="hoja__ver" to="/gastos" state={origen()}>Ver los gastos<span className="flecha"><Icono nombre="seguir" /></span></Link>
-      </div>
-      <Dato consulta={t.gasto}>
-        <p className="numero-grande">{gastoTotal(t, 2)}</p>
-        {/* Si todo es de lo mismo, el total ya lo dijo. */}
-        {deQue.length > 0 && <p className="suave" style={{ margin: "0.25rem 0 0.5rem" }}>{deQue.length === 1 ? `Todo ${deQue[0][1]}` : deQue.map(([usd, que]) => `${formatearImporte(usd, "USD")} ${que}`).join(" · ")}</p>}
-        <ul className="filas">
-          {(g?.campanas ?? []).map((c) => {
-            const suyos = lotes.filter((l) => l.ciclo.cultivo?.id === c.cultivo.id).length;
-            const porHa = sinCostoTodavia(c.total_usd, c.incompletas) ? "Sin costo todavía" : c.total_ha_usd ? `${formatearImporte(c.total_ha_usd, "USD")}/ha` : formatearImporte(c.total_usd, "USD");
-            return (
-              <Fila key={c.cultivo.id} titulo={c.cultivo.nombre} dato={porHa} detalle={suyos > 1 ? `Comparar los ${suyos} lotes` : `${formatearSinCeros(c.ha_limpias)} ha`}
-                a={suyos > 1 ? aComparar(c) : `/gastos/campana/${encodeURIComponent(c.cultivo.id)}/${c.campana}`} />
-            );
-          })}
-        </ul>
-      </Dato>
-    </section>
+    <Tarjeta a="/lluvias" clase="dato--lluvia inicio__lluvias" icono="lluvia" titulo="Lluvias" consulta={t.lluvias}>
+      {dias.length === 0 ? <span className="dato__nota">Sin cargas en {DIAS} días</span> : (
+        <>
+          <span className="dato__valor numero">{formatearMm(t.lluvias.data?.total_mm ?? "0")} mm</span>
+          <span className="dato__nota">Últimos {DIAS} días</span>
+          <ul className="barras" aria-label="Milímetros por fecha">
+            {ultimos.map((d) => (
+              <li key={d.fecha}>
+                <span className="barras__valor">{formatearMm(d.mm)}<span className="solo-lector"> mm</span></span>
+                <span className="barras__caja" aria-hidden="true">
+                  <span className="barras__barra" style={{ "--parte": `${mayor > 0 ? (Number(d.mm) / mayor) * 100 : 0}%` } as CSSProperties} />
+                </span>
+                <span className="barras__nombre">{unMes ? Number(d.fecha.slice(8)) : diaMes(d.fecha)}</span>
+              </li>
+            ))}
+          </ul>
+          {unMes && <span className="dato__nota inicio__centrado">Días de {MESES[Number(ultimos[0].fecha.slice(5, 7)) - 1]}</span>}
+          {dias.length > MAXIMO_FECHAS && <span className="dato__nota inicio__centrado">Últimos {MAXIMO_FECHAS} registros</span>}
+        </>
+      )}
+    </Tarjeta>
   );
 }
 
-/** A la vista van tres; el resto, en Stock. */
-const MAXIMO_NEGATIVOS = 3;
+/**
+ * En qué se fue el gasto, con el % de cada parte. Solo si las partes suman lo mismo que el total: si el backend le suma
+ * algo que acá no se separa, se muestra el total solo antes que un reparto equivocado.
+ */
+function repartoDelGasto(g: GastoEstablecimiento) {
+  const partes = [
+    { nombre: "Cultivos", surco: "soja", usd: sumarTextos(g.campanas.map((c) => c.total_usd)) },
+    { nombre: "Preparación", surco: "preparacion", usd: sumarTextos(g.en_preparacion.map((c) => c.total_usd)) },
+    { nombre: "Desmonte", surco: "sorgo", usd: g.desmontes_usd },
+  ].filter((p) => Number(p.usd) > 0);
+  if (Number(sumarTextos(partes.map((p) => p.usd))) !== Number(g.total_usd)) return [];
+  // El último se lleva el redondeo, para que sumen 100.
+  let resto = 100;
+  return partes.map((p, n) => {
+    const pct = n === partes.length - 1 ? resto : Math.round((Number(p.usd) / Number(g.total_usd)) * 100);
+    resto -= pct;
+    return { ...p, pct };
+  });
+}
 
-/** Lo que quedó en negativo, de lo que más falta a lo que menos: hay que cargar la compra o corregir una labor (RN-32). */
+/** Lo gastado en la campaña. El total va redondeado en el celular, donde no entran los centavos. */
+function Gastos({ t }: { t: Tablero }) {
+  const compu = useCompu();
+  const g = t.gasto.data;
+  const sinCosto = !!g && sinCostoTodavia(g.total_usd, g.incompletas);
+  const nada = !!g && !sinCosto && Number(g.total_usd) === 0;
+  const reparto = g && !sinCosto && !nada ? repartoDelGasto(g) : [];
+  return (
+    <Tarjeta a="/gastos" clase="inicio__gastos" icono="analisis" titulo="Gastos" consulta={t.gasto}>
+      {g && (
+        <>
+          <span className="dato__valor numero">
+            {sinCosto ? "Sin costo todavía" : nada ? "Sin gastos cargados" : formatearImporte(multiplicarTextos([g.total_usd], compu ? 2 : 0) ?? g.total_usd, "USD")}
+          </span>
+          <span className="dato__nota">Campaña {g.nombre}</span>
+          {/* RN-10: si falta algún costo, el total es de lo que se sabe. */}
+          {!sinCosto && g.incompletas > 0 && <span className="dato__nota">Parcial: faltan costos</span>}
+          {reparto.length === 1 && <span className="dato__nota">Todo en {reparto[0].nombre.toLowerCase()}</span>}
+          {reparto.length > 1 && (
+            <>
+              <span className="reparto" aria-hidden="true">
+                {reparto.map((p) => <span key={p.nombre} className={`surco--${p.surco}`} style={{ "--parte": Number(p.usd) } as CSSProperties} />)}
+              </span>
+              <ul className="inicio__leyenda" aria-label="En qué se fue">
+                {reparto.map((p) => (
+                  <li key={p.nombre}>
+                    <span className={`punto surco--${p.surco}`} aria-hidden="true" />
+                    <span>{p.nombre}</span>
+                    <b className="numero">{compu && `${formatearImporte(p.usd, "USD")} · `}{p.pct}%</b>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </Tarjeta>
+  );
+}
+
+/** Cómo se cuentan los productos de cada tipo: uno y varios. */
+const DE_CADA_TIPO: Record<CategoriaProducto, [string, string]> = {
+  semilla: ["semilla", "semillas"], herbicida: ["herbicida", "herbicidas"], insecticida: ["insecticida", "insecticidas"],
+  fungicida: ["fungicida", "fungicidas"], coadyuvante: ["coadyuvante", "coadyuvantes"], fertilizante: ["fertilizante", "fertilizantes"],
+  silobolsa: ["silobolsa", "silobolsas"], repuesto: ["repuesto", "repuestos"], otro: ["otro", "otros"],
+};
+
+/** Lo que quedó en negativo, contado por tipo: hay que cargar la compra o corregir una labor (RN-32). */
 function StockEnNegativo({ t }: { t: Tablero }) {
   const origen = useOrigen();
-  const negativos = (t.productos.data?.productos ?? []).filter(conStockNegativo).sort((a, b) => Number(a.stock) - Number(b.stock));
+  const negativos = (t.productos.data?.productos ?? []).filter(conStockNegativo);
+  const porTipo = (Object.keys(DE_CADA_TIPO) as CategoriaProducto[]).flatMap((c) => {
+    const n = negativos.filter((p) => p.categoria === c).length;
+    return n ? [`${n} ${DE_CADA_TIPO[c][n === 1 ? 0 : 1]}`] : [];
+  });
+  const [uno] = negativos;
+  const detalle = negativos.length === 1 ? `${nombreConModelo(uno)}: ${formatearSinCeros(uno.stock)} ${ETIQUETA_UNIDAD[uno.unidad]}`
+    : porTipo.length > 1 ? `${porTipo.slice(0, -1).join(", ")} y ${porTipo.at(-1)}` : porTipo[0];
+  const titulo = !t.productos.data ? "Stock de insumos"
+    : negativos.length === 0 ? "Nada en negativo" : `${negativos.length} ${negativos.length === 1 ? "insumo" : "insumos"} en negativo`;
   return (
-    <section className="hoja" aria-label="Stock de insumos">
+    <section className="hoja inicio__stock" aria-label="Stock de insumos">
       <div className="hoja__cabeza">
-        <h2 className="hoja__titulo">Stock de insumos</h2>
-        <Link className="hoja__ver" to="/productos" state={origen()}>Ver todo<span className="flecha"><Icono nombre="seguir" /></span></Link>
+        <h2 className={`hoja__titulo${negativos.length > 0 ? " stock__alerta" : ""}`}>{titulo}</h2>
+        <Link className="hoja__ver" to={negativos.length > 0 ? "/productos?ver=negativos" : "/productos"} state={origen()}>
+          {negativos.length > 0 ? "Revisar" : "Ver stock"}<span className="flecha"><Icono nombre="seguir" /></span>
+        </Link>
       </div>
       <Dato consulta={t.productos} alto={1}>
-        {negativos.length === 0 ? <p className="suave" style={{ margin: 0 }}>Nada en negativo.</p> : (
-          <>
-            <ul className="filas" aria-label="Productos en negativo">
-              {negativos.slice(0, MAXIMO_NEGATIVOS).map((p) => (
-                <Fila key={p.producto_id} a="/productos?ver=negativos" titulo={p.nombre} detalle="En negativo"
-                  dato={<span className="stock__alerta">{formatearSinCeros(p.stock)} {ETIQUETA_UNIDAD[p.unidad]}</span>} />
-              ))}
-            </ul>
-            {negativos.length > MAXIMO_NEGATIVOS && (
-              <Link className="inicio__ver" to="/productos?ver=negativos" state={origen()}>Ver los {negativos.length} en negativo<Icono nombre="seguir" tamano={20} /></Link>
-            )}
-          </>
-        )}
+        {negativos.length > 0 && <p className="suave inicio__detalle">{detalle}</p>}
       </Dato>
     </section>
   );
 }
 
-/** Las últimas labores, con el formato del Historial y, a la derecha, el lote bien a la vista con su campo debajo. */
+/** Las tres últimas labores: cuándo, en qué lote y cuántas ha. */
 function UltimosTrabajos({ t }: { t: Tablero }) {
   const origen = useOrigen();
   const labores = [...(t.labores.data?.labores ?? [])].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en)).slice(0, 3);
   return (
-    <section className="hoja" aria-label="Últimos trabajos">
+    <section className="hoja inicio__trabajos" aria-label="Últimos trabajos">
       <div className="hoja__cabeza">
         <h2 className="hoja__titulo">Últimos trabajos</h2>
-        <Link className="hoja__ver" to="/historial" state={origen()}>Ver todos<span className="flecha"><Icono nombre="seguir" /></span></Link>
+        <Link className="hoja__ver" to="/historial" state={origen()}>Historial<span className="flecha"><Icono nombre="seguir" /></span></Link>
       </div>
       <Dato consulta={t.labores}>
         {labores.length === 0 ? <p className="vacio">No hay labores cargadas en los últimos {DIAS} días.</p> : (
           <ul className="filas trabajos">
             {labores.map((l) => (
               <Fila key={l.id} a={`/labores/${encodeURIComponent(l.id)}`} icono={iconoDeLabor(l.tipo.codigo)} titulo={l.tipo.nombre}
-                detalle={`${primeraMayuscula(fechaRelativa(l.fecha, t.hoyAr))} · ${l.lote.nombre}`} />
+                detalle={`${primeraMayuscula(fechaRelativa(l.fecha, t.hoyAr))} · ${l.lote.nombre} · ${formatearSinCeros(l.ha)} ha`} />
             ))}
           </ul>
         )}
       </Dato>
-    </section>
-  );
-}
-
-/** En la compu: lo que llovió en los últimos 30 días y cuándo fue la última. */
-function LluviaRegistrada({ t }: { t: Tablero }) {
-  const origen = useOrigen();
-  const ultima = mmPorDia(t.lluvias.data).filter((d) => Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
-  return (
-    <section className="hoja" aria-label="Lluvia registrada">
-      <h2 className="hoja__titulo">Lluvia registrada</h2>
-      <Dato consulta={t.lluvias}>
-        <p className="estado__resumen"><span className="numero-grande">{formatearMm(t.lluvias.data?.total_mm ?? "0")} mm</span><strong>Últimos {DIAS} días</strong></p>
-        <p style={{ marginTop: 0 }}>{ultima ? `La última, de ${formatearMm(ultima.mm)} mm: ${fechaRelativa(ultima.fecha, t.hoyAr)}.` : "No hay lluvias cargadas en esos días."}</p>
-      </Dato>
-      <Link className="boton boton--ancho" to="/lluvias" state={origen()}>Ver por fecha y zona<Icono nombre="seguir" tamano={18} /></Link>
     </section>
   );
 }

@@ -781,8 +781,47 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* Un enlace al pie de una tarjeta */
 .inicio__ver { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); margin-top: 0.25rem; color: var(--verde); font-weight: 680; }
 
-/* Inicio en la compu: dos columnas con sus tarjetas, cada una con su orden de lectura */
-@media (min-width: 900px) { .inicio__tablero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 0 1rem; align-items: start; } }
+/* Inicio, "el campo primero": en el celular la lluvia y el gasto van lado a lado y lo demás a lo ancho; en la compu, las
+   ha, la lluvia y el gasto en una fila, y abajo lo pendiente y los últimos trabajos */
+.inicio__tablero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem; }
+.inicio__tablero > * { grid-column: 1 / -1; min-width: 0; margin: 0; }
+.inicio__tablero > .inicio__lluvias { grid-column: 1; }
+.inicio__tablero > .inicio__gastos { grid-column: 2; }
+.inicio__tablero--sin-gastos > .inicio__lluvias, .inicio__tablero > .dato--error { grid-column: 1 / -1; }
+.inicio__pendientes { display: flex; flex-direction: column; gap: 0.625rem; }
+.inicio__tablero .inicio__pendientes > *, .inicio__tablero .inicio__revisar-caja { margin: 0; }
+.inicio__tablero .surco--preparacion:is(.punto, .reparto span) { background: repeating-linear-gradient(-50deg, var(--surco) 0 4px, rgb(255 255 255 / 0.4) 4px 7px), var(--surco); }
+@media (width < 900px) { .estado__cabeza { column-gap: 0.5rem; } .estado__cabeza .numero-grande { font-size: 1.6rem; } .estado__cabeza .hoja__ver { font-size: var(--letra-minima); } }
+@media (min-width: 900px) {
+  .inicio__tablero { grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.87fr) minmax(0, 1.06fr); gap: 1rem; }
+  .inicio__tablero > .inicio__superficie, .inicio__tablero > .inicio__pendientes { grid-column: 1; }
+  .inicio__tablero > .inicio__lluvias { grid-column: 2; }
+  .inicio__tablero > .inicio__gastos { grid-column: 3; }
+  .inicio__tablero > .inicio__trabajos { grid-column: 2 / -1; }
+  .inicio__tablero--sin-gastos > .inicio__lluvias { grid-column: 2 / -1; }
+  .inicio__pendientes { gap: 1rem; }
+}
+/* El encabezado de Inicio, más bajo: en el celular la fecha va al lado del nombre */
+@media (width < 900px) {
+  .contenido:has(.inicio__tablero) .pantalla__textos { flex-wrap: nowrap; }
+  .contenido:has(.inicio__tablero) .pantalla__encabezado h1 { flex: 1; }
+  .contenido:has(.inicio__tablero) .pantalla__detalle { flex: none; margin: 0; color: var(--amarillo); font-weight: 720; }
+}
+@media (min-width: 900px) {
+  .contenido .pantalla__encabezado--paisaje:has(+ *) { min-height: 6rem; padding-block: 1rem; }
+  .contenido:has(.inicio__tablero) .pantalla__encabezado--paisaje h1 { font-size: 2rem; }
+}
+.estado__cabeza { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 0.75rem; }
+.estado__cabeza .hoja__ver { margin-left: auto; }
+.inicio__detalle { margin: 0; overflow-wrap: anywhere; }
+.inicio__centrado { text-align: center; }
+.inicio__tablero .barras { gap: 0.25rem; margin-top: 0.5rem; }
+.inicio__tablero .barras__caja { height: 3.5rem; border: 0; }
+.inicio__gastos .reparto { margin-top: 0.5rem; }
+.inicio__leyenda { list-style: none; margin: 0; padding: 0; font-size: var(--letra-minima); }
+.inicio__leyenda li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.375rem; padding-block: 0.125rem; }
+.inicio__leyenda b { margin-left: auto; }
+.inicio__tablero .punto { width: 0.75rem; height: 0.75rem; border-radius: 3px; }
 
 /* Las órdenes que faltan hacer: un renglón cada una, con el mosquito, y se marcan desde acá con un toque */
 .ordenes { margin-bottom: var(--espacio); border: 1px solid var(--borde); border-radius: var(--radio); background: var(--blanco); box-shadow: var(--sombra-hoja); overflow: hidden; }
@@ -808,10 +847,14 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 @media (min-width: 900px) { .ordenes__cabeza { padding: 0.875rem 1.25rem; } .orden { padding-inline: 1.25rem; } }
 .ordenes__mas { display: flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: var(--toque); border-top: 1px solid var(--borde); color: var(--verde); font-weight: 700; text-decoration: none; }
 /* Estado productivo: el reparto de las ha y cada cultivo, que lleva a sus lotes */
-.estado__resumen { display: none; }
+.estado__resumen { margin: 0.125rem 0 0.625rem; color: var(--texto-suave); font-size: var(--letra-chica); }
+.estado__resumen strong { color: var(--texto); }
 .estado__cultivos { list-style: none; margin: 0.25rem 0 0; padding: 0; }
 .estado__cultivos > li + li { border-top: 1px solid var(--borde); }
-@media (min-width: 900px) { .estado__resumen { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 0 0 0.75rem; } }
+/* Cada cultivo en un renglón: el nombre, cuántos lotes y las ha */
+.estado__cultivos .fila__textos { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 0.5rem; }
+.estado__cultivos .fila__textos b { min-width: 0; overflow-wrap: anywhere; }
+.estado__cultivos .fila__dato { min-width: 4.75rem; text-align: right; }
 .numero-grande { margin: 0; font-size: 1.95rem; font-weight: 780; letter-spacing: -0.035em; line-height: 1.12; }
 /* Mientras llega un dato queda su lugar marcado: la pantalla no salta */
 .hueco { display: grid; gap: 0.75rem; padding: 0.25rem 0; }

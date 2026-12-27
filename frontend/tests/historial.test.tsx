@@ -16,7 +16,7 @@ const cargas = () => screen.getByRole("region", { name: "Cargas" });
 describe("lista de cargas", () => {
   it("se abre directo en la lista, agrupada por día y con lo más nuevo arriba", async () => {
     const { usuario } = abrir("dueno", "/inicio");
-    await usuario.click(await screen.findByRole("link", { name: "Historial" }));
+    await usuario.click(within(await screen.findByRole("region", { name: "Últimos trabajos" })).getByRole("link", { name: "Historial" }));
     await screen.findByRole("region", { name: "Cargas" });
     const dias = within(cargas()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(dias.length).toBeGreaterThan(1);
