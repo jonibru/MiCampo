@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 from api.test_panel_lluvias import CLAVE, EMISOR, SECRETO, con_cuenta
-from db.helpers import crear_establecimiento
+from db.helpers import codigo_libre, crear_establecimiento
 from fastapi.testclient import TestClient
 from micampo.api import crear_app
 from micampo.db import crear_pool
@@ -116,14 +116,16 @@ def test_reglas_de_un_producto_nuevo(cliente, est, datos, mensaje, campo):
     assert rechazo(r) == (mensaje, f"items.0.nuevo.{campo}")
 
 
-def test_un_repuesto_no_se_repite_por_tipo_y_modelo(cliente, est):
+def test_un_repuesto_no_se_repite_por_nombre_y_modelo(cliente, est):
     datos = {"nombre": "Filtro de aceite", "categoria": "repuesto", "unidad": "unidad", "tipo_repuesto": "filtro",
              "modelo": "John Deere 5075"}
     p = ok(cliente.post("/api/productos", json=datos, headers=est["h_encargado"]), 201)
     assert (p["modelo"], p["rodado"]) == ("John Deere 5075", None)
-    r = cliente.post("/api/productos", json={**datos, "nombre": "Otro filtro", "modelo": " john deere 5075 "},
+    r = cliente.post("/api/productos", json={**datos, "nombre": "filtros de Aceite", "modelo": " john deere 5075 "},
                      headers=est["h_dueno"])
-    assert rechazo(r) == ("Ya está «Filtro de aceite» como repuesto de ese tipo para ese modelo.", "modelo")
+    assert rechazo(r) == ("Ya está «Filtro de aceite» como repuesto para ese modelo.", "modelo")
+    # otro nombre para el mismo modelo es otro repuesto
+    ok(cliente.post("/api/productos", json={**datos, "nombre": "Filtro de aire"}, headers=est["h_dueno"]), 201)
 
 
 def test_se_buscan_para_comprar_y_no_para_una_labor(cliente, est):
@@ -164,3 +166,31 @@ def test_no_pasan_de_un_establecimiento_a_otro(cliente, admin, est):
     assert stock(cliente, h) == {}
     r = cliente.post("/api/compras/revisar", json=compra({"producto_id": silobolsa, "cantidad": "1"}), headers=h)
     assert rechazo(r)[0] == "El producto no existe."
+
+
+# Revisión cruzada (26/12/2026) -------------------------------------------------------------------------------------
+
+def test_del_catalogo_no_se_reutiliza_un_homonimo_de_otra_unidad_o_categoria(cliente, admin, est):
+    """Un «Urea» propio por unidad no es la urea del catálogo: otra unidad, otro IVA."""
+    comprar(cliente, est, nuevo("Zqurea", "otro", "unidad", "3"))
+    cat = admin.execute("insert into catalogo_producto (codigo, nombre, categoria, unidad, formulacion) values "
+                        "(%s, 'Zqurea', 'fertilizante', 'kg', null) returning id",
+                        (codigo_libre(admin, "fertilizante"),)).fetchone()[0]
+    comprar(cliente, est, {"catalogo_id": str(cat), "cantidad": "1000"})
+    filas = admin.execute("select p.categoria, p.unidad, s.stock from producto p join stock_producto s on "
+                          "s.producto_id = p.id where p.establecimiento_id = %s order by 1", (est["est"],)).fetchall()
+    assert [(c, u, int(s)) for c, u, s in filas] == [("fertilizante", "kg", 1000), ("otro", "unidad", 3)]
+
+
+def test_la_revision_y_el_historial_de_una_compra_distinguen_los_repuestos(cliente, est):
+    filtro = {"tipo_repuesto": "filtro"}
+    cuerpo = compra(nuevo("Filtro de aceite", "repuesto", "unidad", "2", modelo="John Deere", **filtro),
+                    nuevo("Filtro de aceite", "repuesto", "unidad", "1", modelo="Massey", **filtro))
+    modelos = ["John Deere", "Massey"]
+    rev = ok(cliente.post("/api/compras/revisar", json=cuerpo, headers=est["h_dueno"]))
+    assert [i["producto"]["modelo"] for i in rev["items"]] == modelos
+    ok(cliente.post("/api/compras", json=cuerpo, headers=con_clave(est["h_dueno"])), 201)
+    [guardada] = ok(cliente.get("/api/compras", headers=est["h_dueno"]))["compras"]
+    assert [i["producto"]["modelo"] for i in guardada["items"]] == modelos
+    [historial] = ok(cliente.get("/api/historial", headers=est["h_dueno"]))["cargas"]
+    assert [i["producto"]["modelo"] for i in historial["compra"]["items"]] == modelos

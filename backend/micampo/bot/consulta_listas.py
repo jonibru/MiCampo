@@ -40,7 +40,7 @@ _ESTADO_TITULO = {"en_preparacion": "en preparación", "abierto": "sembrados (ci
 _CATEGORIAS = {"herbicida": "herbicidas", "insecticida": "insecticidas", "fungicida": "fungicidas",
                "coadyuvante": "coadyuvantes", "fertilizante": "fertilizantes", "semilla": "semillas",
                "silobolsa": "silobolsas", "repuesto": "repuestos", "otro": "otros"}
-_UNIDADES = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades"}
+_UNIDADES = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades", "m": "m"}
 _ORIGEN = {"bot": "por WhatsApp", "panel": "desde el panel", "administrador": "como administrador"}
 
 

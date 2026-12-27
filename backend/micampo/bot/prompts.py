@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.9"
+VERSION_PROMPT = "2026-12-26.10"
 
 CONTEXTO = """
 
@@ -496,7 +496,7 @@ todo lo demás como si no se hubiera dicho. "Está en la casa" cambia el lugar; 
 _ITEM_COMPRA = _objeto({
     "producto": {"type": "string"},
     "cantidad": {"type": "number"},
-    "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa", "unidad"]},
+    "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa", "unidad", "m"]},
     "precio": {"type": "number"},
     "precio_por": {"type": "string", "enum": ["unidad", "total"]},
     "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
@@ -512,13 +512,13 @@ fertilizantes, semillas, silobolsas, repuestos u otra cosa para el campo) de un 
 rioplatense ("compré 200 litros de glifosato a 4,5 dólares el litro"). El gasoil no es una compra de productos.
 
 - items: cada producto comprado, con producto (el nombre como lo dice, con la concentración si la dice:
-  "glifosato 66"), la cantidad y su unidad (l, cc, kg, g, t para toneladas, bolsa, o unidad para lo que se cuenta de a
-  uno: "20 silobolsas", "2 filtros"), y el precio si se dice:
+  "glifosato 66"), la cantidad y su unidad (l, cc, kg, g, t para toneladas, bolsa, m para metros, o unidad para lo que
+  se cuenta de a uno: "20 silobolsas", "2 filtros"), y el precio si se dice:
   precio y precio_por ("unidad" si es por litro, kilo, bolsa o cada uno; "total" si es lo que costó todo ese producto).
   Además, la categoría del producto si se dice o si el nombre la deja clara ("glifosato" es herbicida, "urea" es
   fertilizante), o se omite; en semillas, el cultivo ("soja", "maíz") y los kg por bolsa si se dicen. "silobolsa" son
   las bolsas para guardar grano; "repuesto", los filtros, las correas, las cubiertas o lo que la persona llame
-  repuesto; "otro", lo demás (arena, un paragolpes, postes). Lista vacía si no se nombra ningún producto.
+  repuesto; "otro", lo demás (arena, un paragolpes, postes, caño). Lista vacía si no se nombra ningún producto.
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice. Una sola para toda la compra.
 - iva: "incluido" si dice que los precios son con IVA, "aparte" si dice que son más IVA o sin IVA. null si no nombra el IVA.
   Los precios van como los dice, sin hacer la cuenta.

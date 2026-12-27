@@ -23,7 +23,7 @@ la confirmación lo suma una sola vez, al final. Si está apagado no se nombra y
 
 Datos del borrador (números como texto, ids como texto):
     {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor", "iva": "incluido" | "aparte" | None,
-     "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa", "unidad") | None,
+     "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa", "unidad", "m") | None,
                 "precio", "precio_por": "unidad" | "total" | None, "categoria", "cultivo_dicho", "kg_por_bolsa",
                 + lo que agrega la resolución del producto (ver productos.py)}]}
 """
@@ -46,10 +46,10 @@ from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import compras as op
 from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.iva import iva_prendido
-from micampo.operaciones.productos import crear_producto
+from micampo.operaciones.productos import crear_producto, nombre_si_ya_estaba
 from micampo.operaciones.valores import listar_cultivos
 
-UNIDADES_DICHAS = ("l", "cc", "kg", "g", "t", "bolsa", "unidad")
+UNIDADES_DICHAS = ("l", "cc", "kg", "g", "t", "bolsa", "unidad", "m")
 _CAMPO = r"item\.(\d+)(?:\.(categoria|unidad|cantidad|cultivo|parecido|modelo|rodado))?"
 # «silobolsas», «bolsas silo»: lo que empieza así es una silobolsa aunque el modelo no lo diga.
 _SILOBOLSA = re.compile(r"(silo ?bolsas?|silo ?bags?|bolsas? (de )?silo)\b")
@@ -59,10 +59,10 @@ _ANTES_DEL_MODELO = re.compile(r"^\s*(?:(?:el\s+)?modelo\s+(?:es\s+)?|(?:es|son)
                                r"(?:(?:el|la|los|las|un|una)\s+)?", re.IGNORECASE)
 MAX_PALABRAS_MODELO = 8
 _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001")), "t": ("kg", Decimal("1000"))}
-_CANTIDAD = r"\b(?:son|fueron|eran|compre|compramos|litros?|lts?|l|kilos?|kg|bolsas?|unidades?|de)\b"
+_CANTIDAD = r"\b(?:son|fueron|eran|compre|compramos|litros?|lts?|l|kilos?|kg|bolsas?|unidades?|metros?|m|de)\b"
 _CAMPO_DEL_ERROR = re.compile(r"items\.(\d+)\.(cantidad|precio_unitario|producto)")
-_EN = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades"}
-_POR_UNIDAD = {"l": "el litro", "kg": "el kilo", "bolsa": "la bolsa", "unidad": "la unidad"}
+_EN = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades", "m": "metros"}
+_POR_UNIDAD = {"l": "el litro", "kg": "el kilo", "bolsa": "la bolsa", "unidad": "la unidad", "m": "el metro"}
 
 
 def _moneda(valor) -> str | None:
@@ -380,7 +380,8 @@ class Compra:
     def resumen(self, datos: dict) -> str:
         partes = []
         for item in datos["items"]:
-            nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre") or item.get("producto_dicho")
+            nuevo = item.get("nuevo") or {}
+            nombre = item.get("nombre") or nuevo.get("existe") or nuevo.get("nombre") or item.get("producto_dicho")
             cantidad, unidad, _ = _en_base(item)
             unidad = unidad or _unidad(item)
             como = "unidad" if unidad == "unidad" and cantidad == 1 else prod_bot.UNIDAD_TEXTO.get(unidad, unidad or '')
@@ -406,9 +407,10 @@ class Compra:
                                               cultivo_id=UUID(nuevo["cultivo_id"]) if nuevo.get("cultivo_id") else None,
                                               kg_por_bolsa=nuevo.get("kg_por_bolsa"),
                                               tipo_repuesto=nuevo.get("tipo_repuesto"), modelo=nuevo.get("modelo"),
-                                              rodado=nuevo.get("rodado"))
+                                              rodado=nuevo.get("rodado"), sumar_si_existe=True)
                 except ErrorValidacion as e:
                     raise ErrorValidacion(f"{nuevo['nombre']}: {e}", "bloqueo") from None
+                nuevo["existe"] = nombre_si_ya_estaba(conn, producto)
             catalogo = None if producto else UUID(item["catalogo_id"])
             cantidad, _, _ = _en_base(item)
             items.append(op.preparar_item(n, producto, catalogo, cantidad, _precio_unitario(item)))
@@ -452,7 +454,9 @@ class Compra:
                 # Sin precio: se valúa al de referencia y se dice cuál, para corregirlo antes del Sí si no es.
                 partes.append(f"a US$ {fmt_numero(cargado.precio_unitario_usd)} {por} (precio de referencia)")
             nuevo = item.get("nuevo")
-            if nuevo:
+            if nuevo and nuevo.get("existe"):
+                partes.append("ya lo tenías: se suma a ese")
+            elif nuevo:
                 como = _como_queda(nuevo)
                 precio = "su precio es el de esta compra" if item.get("precio") is not None \
                     else "sin precio (queda pendiente para el dueño)"

@@ -6,8 +6,11 @@ dueño (app.fijar_precio_pendiente), que además completa las labores que se car
 Precios solo para quien puede ver costos (RB-18, RB-26).
 
 Cada categoría tiene sus unidades (pedido del 26/12/2026): semillas en bolsas, repuestos y silobolsas por unidad, «otro»
-en litros, kilos o unidades, y el resto en litros o kilos. Lo que va por unidad se compra y suma stock, pero no es insumo
-de una labor (RN-36): por eso la búsqueda pregunta para qué es (`para`).
+en litros, kilos, unidades o metros, y el resto en litros o kilos. Lo que va por unidad o por metro se compra y suma
+stock, pero no es insumo de una labor (RN-36): por eso la búsqueda pregunta para qué es (`para`).
+
+En repuestos, silobolsas y otros el nombre es el que escribe la persona: si vuelve a comprar lo mismo, se suma a la misma
+fila (app.clave_nombre: sin mayúsculas, tildes ni plural).
 """
 import re
 import unicodedata
@@ -23,12 +26,15 @@ from micampo.operaciones.comun import errores_de_la_base, numero, numero_opciona
 CATEGORIAS = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "silobolsa", "repuesto",
               "otro")
 POR_UNIDAD = {"repuesto": "Los repuestos", "silobolsa": "Las silobolsas"}    # siempre por unidad
-# Para qué se busca: un insumo de labor (nada que vaya por unidad), lo que hay en stock (los repuestos tienen su propia
-# lista) o lo que se compró (todo).
-_SIRVE = {"labor": lambda categoria, unidad: unidad != "unidad",
+SE_SUMAN = ("silobolsa", "repuesto", "otro")   # el nombre lo pone la persona: lo repetido es la misma fila
+SOLO_STOCK = ("unidad", "m")                    # se compran y se usan, pero no son insumo de una labor (RN-36)
+# Para qué se busca: un insumo de labor (nada de SOLO_STOCK), lo que hay en stock (los repuestos tienen su propia lista)
+# o lo que se compró (todo).
+_SIRVE = {"labor": lambda categoria, unidad: unidad not in SOLO_STOCK,
           "stock": lambda categoria, unidad: categoria != "repuesto",
           "compra": lambda categoria, unidad: True}
-UNIDADES = ("l", "kg", "bolsa", "unidad")
+UNIDADES = ("l", "kg", "bolsa", "unidad", "m")
+POR = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad", "m": "metro"}
 FORMULACIONES = ("liquido", "solido")
 TIPOS_REPUESTO = ("cubierta", "filtro", "correa", "otro")
 FACTOR_RARO = Decimal(5)                         # RB-29: más de 5 veces arriba o abajo
@@ -255,11 +261,14 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
                    cultivo_id: UUID | None = None, variedad: str | None = None, kg_por_bolsa=None,
                    semillas_por_bolsa=None, principio_activo: str | None = None, concentracion_pct=None,
                    formulacion: str | None = None, tipo_repuesto: str | None = None, modelo: str | None = None,
-                   rodado: str | None = None, notas: str | None = None) -> UUID:
+                   rodado: str | None = None, notas: str | None = None, sumar_si_existe: bool = False) -> UUID:
     """Un producto propio, que no está en el catálogo (RF-03, RN-30). Sin precio queda pendiente para el dueño.
 
     Las reglas de cada categoría (semillas en bolsas, con peso y cultivo, RN-13; repuestos por unidad, con tipo y
-    modelo, RF-19; silobolsas por unidad) las controla la base; acá se avisan antes, con un mensaje claro."""
+    modelo, RF-19; silobolsas por unidad) las controla la base; acá se avisan antes, con un mensaje claro.
+
+    `sumar_si_existe` (al comprar): un repuesto, una silobolsa u otro que ya está devuelve ese producto en vez de
+    rechazarse, para que la compra se sume a su fila."""
     nombre = texto(nombre, "nombre", "el nombre")
     if not categoria:
         raise ErrorValidacion("Falta la categoría.", "categoria")
@@ -268,7 +277,7 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
     if categoria not in CATEGORIAS:
         raise ErrorValidacion("Esa categoría no existe.", "categoria")
     if unidad not in UNIDADES:
-        raise ErrorValidacion("La unidad tiene que ser litros, kilos, bolsas o unidades.", "unidad")
+        raise ErrorValidacion("La unidad tiene que ser litros, kilos, bolsas, unidades o metros.", "unidad")
     precio = numero_opcional(precio_usd, "precio_usd", "el precio", cero=True, maximo=PRECIO_MAXIMO)
     if precio is not None and not ve_costos(conn):   # RN-30, RB-18: sin precio, queda pendiente para el dueño
         raise SinPermiso("Solo quien ve los costos puede poner el precio de un producto.")
@@ -293,21 +302,25 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
         raise ErrorValidacion(f"{POR_UNIDAD[categoria]} se cuentan por unidad.", "unidad")
     if unidad == "unidad" and categoria not in (*POR_UNIDAD, "otro"):
         raise ErrorValidacion("Por unidad se cuentan solo los repuestos, las silobolsas y los otros.", "unidad")
+    if unidad == "m" and categoria != "otro":
+        raise ErrorValidacion("En metros se cuentan solo los otros.", "unidad")
     if categoria == "repuesto":
         if tipo_repuesto not in TIPOS_REPUESTO:
             raise ErrorValidacion("Falta el tipo de repuesto.", "tipo_repuesto")
         texto(modelo, "modelo", "el modelo")
         if (tipo_repuesto == "cubierta") != (texto_opcional(rodado) is not None):
             raise ErrorValidacion("El rodado va solo en las cubiertas, y en todas.", "rodado")
-        # Un repuesto no se repite por tipo, modelo y rodado, se llame como se llame: se dice cuál es el que está.
-        igual = conn.execute(
-            "select nombre from producto where establecimiento_id = app.establecimiento_id() and categoria = 'repuesto' "
-            "and tipo_repuesto = %s and app.normalizar(modelo) = app.normalizar(%s) "
-            "and app.normalizar(rodado) = app.normalizar(%s)", (tipo_repuesto, modelo, rodado)).fetchone()
-        if igual:
-            raise ErrorValidacion(f"Ya está «{igual[0]}» como repuesto de ese tipo para ese modelo.", "modelo")
     else:
         modelo = rodado = None
+    if categoria in SE_SUMAN:
+        igual = _el_mismo(conn, categoria, nombre, modelo, rodado, concentracion, formulacion)
+        if igual:
+            producto_id, como_esta, su_unidad = igual
+            if sumar_si_existe and su_unidad == unidad:
+                return producto_id
+            if categoria == "repuesto":
+                raise ErrorValidacion(f"Ya está «{como_esta}» como repuesto para ese modelo.", "modelo")
+            _repetido(su_unidad, unidad)
     if categoria != "repuesto":                     # el nombre no se repite sin distinguir tildes ni espacios
         igual = conn.execute(
             "select unidad from producto where establecimiento_id = app.establecimiento_id() "
@@ -315,9 +328,7 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
             "and concentracion_pct is not distinct from %s and formulacion is not distinct from %s",
             (nombre, concentracion, formulacion)).fetchone()
         if igual:
-            # En una labor lo que va por unidad no aparece: sin decirlo, «ya hay uno» no se entendería.
-            por_unidad = ", que se cuenta por unidad" if igual[0] == "unidad" and unidad != "unidad" else ""
-            raise ErrorValidacion(f"Ya hay un producto con ese nombre{por_unidad}.", "nombre")
+            _repetido(igual[0], unidad)
     with errores_de_la_base(duplicado="Ya hay un producto con ese nombre.", no_existe="El cultivo no existe."):
         return conn.execute(
             "insert into producto (establecimiento_id, nombre, categoria, unidad, precio_inicial_usd, cultivo_id, "
@@ -330,6 +341,71 @@ def crear_producto(conn: psycopg.Connection, *, nombre: str, categoria: str, uni
              texto_opcional(modelo, "modelo"), texto_opcional(rodado, "rodado"),
              texto_opcional(notas, "notas") if categoria == "repuesto" else None),
         ).fetchone()[0]
+
+
+def _el_mismo(conn, categoria, nombre, modelo, rodado, concentracion, formulacion) -> tuple[UUID, str, str] | None:
+    """El producto propio que es esto mismo escrito de otra forma: (id, nombre, unidad). En un repuesto tienen que
+    coincidir nombre, modelo y rodado (el tipo no: lo adivina quien carga); en una silobolsa u otro, el nombre."""
+    if categoria == "repuesto":
+        condicion = ("app.clave_nombre(modelo) = app.clave_nombre(%s) and app.normalizar(rodado) = app.normalizar(%s)")
+        valores = (modelo, rodado)
+    else:
+        condicion = "concentracion_pct is not distinct from %s and formulacion is not distinct from %s"
+        valores = (concentracion, formulacion)
+    return conn.execute(
+        "select id, nombre, unidad from producto where establecimiento_id = app.establecimiento_id() "
+        f"and categoria = %s and app.clave_nombre(nombre) = app.clave_nombre(%s) and {condicion} "
+        "order by activo desc, creado_en, id limit 1", (categoria, nombre, *valores)).fetchone()
+
+
+def _repetido(su_unidad: str, unidad: str):
+    # En una labor lo que va por unidad o metro no aparece: sin decir la unidad, «ya hay uno» no se entendería.
+    por = f", que se cuenta por {POR[su_unidad]}" if su_unidad != unidad else ""
+    raise ErrorValidacion(f"Ya hay un producto con ese nombre{por}.", "nombre")
+
+
+def nombre_si_ya_estaba(conn: psycopg.Connection, producto_id: UUID) -> str | None:
+    """El nombre de un producto que existía antes de esta transacción; None si se acaba de crear. Para decir, antes de
+    confirmar una compra, que se suma a uno que ya está."""
+    fila = conn.execute(
+        "select app.nombre_visible(nombre, concentracion_pct) from producto "
+        "where id = %s and establecimiento_id = app.establecimiento_id() and creado_en <> now()",
+        (producto_id,)).fetchone()
+    return fila[0] if fila else None
+
+
+_DE_RELLENO = re.compile(r"\b(?:el|la|los|las|un|una|de|del|para)\b", re.IGNORECASE)
+
+
+def los_que_son(conn: psycopg.Connection, dicho: str, candidatos: list[tuple]) -> list:
+    """Cuáles de los candidatos (clave, nombres, modelo, rodado) son lo dicho, escrito igual salvo mayúsculas, tildes,
+    plural y artículos: por su nombre o un alias, solo o con el modelo y el rodado. Lo que se parece sin ser igual
+    (otra medida, otro modelo, otro vehículo) no entra: para eso se pregunta."""
+    textos, duenos = [dicho], [None]
+    for clave, nombres, modelo, rodado in candidatos:
+        detalle = [x for x in (modelo, rodado, modelo and rodado and f"{modelo} {rodado}",
+                               modelo and rodado and f"{rodado} {modelo}") if x]
+        for t in (*nombres, *(f"{n} {d}" for n in nombres for d in detalle)):
+            textos.append(t)
+            duenos.append(clave)
+    claves = [f[0] for f in conn.execute(
+        "select app.clave_nombre(t) from unnest(%s::text[]) with ordinality as u(t, n) order by n",
+        ([_DE_RELLENO.sub(" ", t) for t in textos],)).fetchall()]
+    iguales = []
+    for dueno, clave in zip(duenos[1:], claves[1:], strict=True):
+        if claves[0] and clave == claves[0] and dueno not in iguales:
+            iguales.append(dueno)
+    return iguales
+
+
+def propios_que_son(conn: psycopg.Connection, dicho: str) -> list[Encontrado]:
+    """Las silobolsas, repuestos y otros del establecimiento que son lo dicho (ver los_que_son)."""
+    filas = conn.execute(
+        "select id, nombre, alias, case when categoria = 'repuesto' then modelo end, rodado from producto "
+        "where establecimiento_id = app.establecimiento_id() and activo and categoria = any(%s) "
+        "order by creado_en, id", (list(SE_SUMAN),)).fetchall()
+    return [obtener_producto(conn, i)
+            for i in los_que_son(conn, dicho, [(f[0], [f[1], *(f[2] or [])], f[3], f[4]) for f in filas])]
 
 
 def fijar_precio_pendiente(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> None:
@@ -374,7 +450,7 @@ def avisos_precio(conn: psycopg.Connection, producto_id: UUID, precio_usd) -> li
     referencia, que = (promedio, "El promedio") if promedio else (catalogo, "El precio de catálogo")
     if not referencia or not (precio > referencia * FACTOR_RARO or precio * FACTOR_RARO < referencia):
         return []
-    por = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}[unidad]
+    por = POR[unidad]
     return [f"¿US$ {_plata(precio)} por {por}? {que} es US$ {_plata(referencia)}."]
 
 

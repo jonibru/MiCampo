@@ -41,7 +41,7 @@ OPCIONALES = ["tipo_repuesto", "rodado"]
 DIGITO = {"herbicida": 1, "insecticida": 2, "fungicida": 3, "coadyuvante": 4,
           "fertilizante": 5, "semilla": 6, "repuesto": 7, "otro": 8, "silobolsa": 9}
 POR_UNIDAD = {"repuesto", "silobolsa"}                  # siempre en 'unidad'; 'otro', en lo que corresponda
-UNIDADES = {"l", "kg", "bolsa", "unidad"}
+UNIDADES = {"l", "kg", "bolsa", "unidad", "m"}
 FORMULACIONES = {"liquido": "liquido", "solido": "solido"}
 TIPOS_REPUESTO = {"cubierta", "filtro", "correa", "otro"}
 VERDADERO = {"true", "verdadero", "si", "1", "x"}
@@ -185,6 +185,8 @@ def validar(filas: list[dict], cultivos: dict[int, str]) -> list[dict]:
             errores.append(f"línea {i}: los repuestos y las silobolsas van en 'unidad'")
         elif unidad == "unidad" and categoria not in (*POR_UNIDAD, "otro"):
             errores.append(f"línea {i}: en 'unidad' van solo los repuestos, las silobolsas y los otros")
+        elif unidad == "m" and categoria != "otro":
+            errores.append(f"línea {i}: en 'm' (metros) van solo los otros")
 
         formulacion = None
         if f["formulacion"]:

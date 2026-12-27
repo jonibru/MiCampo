@@ -30,7 +30,7 @@ from micampo.operaciones.productos import buscar_productos
 MAX_LINEAS = 10
 DIAS = 30
 DIAS_NOMBRADO = 365
-_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades")}
+_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades"), "m": ("m", "m")}
 
 
 def _texto(dicho) -> str | None:

@@ -174,7 +174,7 @@ def _en_linea(x, desglose: str | None, ha: Decimal | None) -> str:
     return f". {_composicion(x, True, ha)}" if desglose else ""
 
 
-_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades")}
+_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades"), "m": ("m", "m")}
 PEDIR_DETALLE = "Para ver las labores y los insumos, preguntame por un lote o un cultivo."
 
 

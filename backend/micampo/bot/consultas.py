@@ -119,7 +119,7 @@ def _mm(valor) -> str:
     return f"{valor:.1f}".removesuffix(".0").replace(".", ",")
 
 
-_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades")}
+_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades"), "m": ("m", "m")}
 
 
 def _cantidad(stock, unidad: str) -> str:

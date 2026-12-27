@@ -98,6 +98,8 @@ class ItemCargado:
     precio_de_referencia: bool = False   # sin precio dicho: se valuó al de referencia
     precio_con_iva: Decimal | None = None    # el que se dijo, si traía el IVA adentro
     alicuota: Decimal | None = None          # la de su IVA, en %; None si no lleva
+    modelo: str | None = None                    # repuestos: distingue dos con el mismo nombre
+    rodado: str | None = None                    # cubiertas
     referencia_anterior_usd: Decimal | None = None   # solo al revisar: el de referencia antes de la compra
 
 
@@ -199,7 +201,8 @@ def _armar(conn: psycopg.Connection, filas) -> list[CompraCargada]:
     for f in conn.execute(
             "select i.compra_id, i.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, "
             "       i.cantidad, i.precio_unitario, i.precio_unitario_usd, coalesce(s.stock, 0), p.precio_promedio_usd, "
-            f"       i.precio_de_referencia, i.precio_con_iva, {ALICUOTA_SQL} "
+            f"       i.precio_de_referencia, i.precio_con_iva, {ALICUOTA_SQL}, "
+            "       case when p.categoria = 'repuesto' then p.modelo end, p.rodado "
             "from compra_item i join producto p on p.id = i.producto_id "
             "left join stock_producto s on s.producto_id = i.producto_id "
             # En el orden en que se cargaron (dentro de una transacción todas tienen la misma hora): el del movimiento.

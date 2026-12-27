@@ -13,7 +13,9 @@ Mientras se elige: "opciones" y "ofrecer_nuevo" (y "por_consonantes", si saliero
 trae la "marca" que coincidió).
 
 En una compra ("en_compra" en el ítem y en "nuevo") se busca entre todo lo que se compra y hay más categorías:
-silobolsas, repuestos y otros, que pueden ir por unidad (pedido del 26/12/2026). En una labor o una orden, no (RN-36).
+silobolsas, repuestos y otros, que pueden ir por unidad o metro (pedido del 26/12/2026). En una labor o una orden, no
+(RN-36). En esas tres el nombre lo pone la persona: solo se elige solo lo que es igual salvo mayúsculas, tildes o plural;
+si se parece y puede ser otra cosa (otra medida, otro modelo, otro vehículo), se pregunta.
 """
 import re
 from decimal import Decimal
@@ -21,7 +23,8 @@ from decimal import Decimal
 from micampo.bot.cargas.comun import (a_texto, elegido, elegido_por_nombre, fmt_numero, lo_que_distingue, si_o_no,
                                       tiene_todo, variedad_unida)
 from micampo.bot.textos import normalizar
-from micampo.operaciones.productos import RESULTADOS, buscar_por_consonantes, buscar_productos
+from micampo.operaciones.productos import (RESULTADOS, SE_SUMAN, buscar_por_consonantes, buscar_productos,
+                                           los_que_son, propios_que_son)
 
 # Las de una labor o una orden: ni silobolsas ni repuestos, que no son insumos (RN-36).
 CATEGORIAS_NUEVO = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "semilla", "otro")
@@ -30,11 +33,11 @@ CATEGORIAS_COMPRA = (*CATEGORIAS_NUEVO[:-1], "silobolsa", "repuesto", "otro")
 _ETIQUETAS = {"silobolsa": "Silobolsas", "repuesto": "Repuestos", "otro": "Otros"}
 _DICHAS = {"silobolsa": ("silobolsas", "silo bolsa", "silo bolsas"), "repuesto": ("repuestos",), "otro": ("otros",)}
 UNIDADES_NUEVO = (("l", "Litros"), ("kg", "Kilos"))
-_UNIDADES_OTRO = (*UNIDADES_NUEVO, ("unidad", "Unidades"))       # «otro» en una compra: una arena, un paragolpes
+_UNIDADES_OTRO = (*UNIDADES_NUEVO, ("unidad", "Unidades"), ("m", "Metros"))   # «otro» en una compra: arena, caño
 NINGUNO = "Ninguno, crearlo nuevo"
 ES_ESE = "Sí, es ese"
-UNIDAD_TEXTO = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades", "semilla": "semillas"}
-POR = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad"}
+UNIDAD_TEXTO = {"l": "l", "kg": "kg", "bolsa": "bolsas", "unidad": "unidades", "m": "m", "semilla": "semillas"}
+POR = {"l": "litro", "kg": "kilo", "bolsa": "bolsa", "unidad": "unidad", "m": "metro"}
 _UNIDAD_DICHA = {"l": "l", "cc": "l", "kg": "kg", "g": "kg", "t": "kg"}
 CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001"))}
 
@@ -51,13 +54,13 @@ def fmt_cantidad(cuanto, unidad: str | None, *, por_ha: bool) -> str:
 
 def unidad_nuevo(categoria: str | None, unidad_dicha: str | None) -> str | None:
     """RB-28: la unidad del producto nuevo sale de lo dicho (litros o cc, kilos, gramos o toneladas); la semilla,
-    en bolsas; las silobolsas y los repuestos, por unidad. «Otro» también admite unidades."""
+    en bolsas; las silobolsas y los repuestos, por unidad. «Otro» también admite unidades y metros."""
     if categoria == "semilla":
         return "bolsa"
     if categoria in ("silobolsa", "repuesto"):
         return "unidad"
-    if unidad_dicha == "unidad":
-        return "unidad" if categoria in (None, "otro") else None
+    if unidad_dicha in ("unidad", "m"):
+        return unidad_dicha if categoria in (None, "otro") else None
     return _UNIDAD_DICHA.get(unidad_dicha)
 
 
@@ -74,7 +77,8 @@ def como_opcion(e) -> dict:
 def elegir_producto(item: dict, opcion: dict) -> None:
     item.update(producto_id=opcion["producto_id"], catalogo_id=opcion["catalogo_id"], nombre=opcion["nombre"],
                 unidad_producto=opcion["unidad"], cultivo_id=opcion["cultivo_id"],
-                precio_usd=opcion.get("precio_usd"), categoria_producto=opcion.get("categoria"), opciones=None, ofrecer_nuevo=False, por_consonantes=False)
+                precio_usd=opcion.get("precio_usd"), categoria_producto=opcion.get("categoria"), opciones=None,
+                ofrecer_nuevo=False, por_consonantes=False, es_el_mismo=False)
 
 
 def nombre_opcion(o: dict) -> str:
@@ -109,6 +113,8 @@ def unidad_compatible(dicha: str | None, del_producto: str) -> bool:
         return del_producto == "l"
     if dicha in _SOLIDOS:
         return del_producto in ("kg", "bolsa")
+    if dicha == "m":
+        return del_producto == "m"
     return True
 
 
@@ -150,14 +156,33 @@ def los_que_coinciden(conn, dicho: str, encontrados: list) -> list:
             or encontrados)
 
 
-def _otro_repuesto(conn, dicho: str, e) -> bool:
-    """Si lo dicho puede ser otro repuesto que el único que se encontró: «filtro de aceite para el Massey» no es el del
-    John Deere. Se pregunta."""
-    if e.categoria != "repuesto" or e.similitud >= 1:
+def _los_mismos(conn, dicho: str, encontrados: list) -> list:
+    """Las silobolsas, repuestos y otros que son lo dicho: los propios y, del catálogo, los que trajo la búsqueda."""
+    del_catalogo = [e for e in encontrados if e.catalogo_id and not e.producto_id and e.categoria in SE_SUMAN]
+    candidatos = [(e, [t for t in textos if t not in (e.modelo, e.rodado)], e.modelo, e.rodado)
+                  for e, textos in con_sus_alias(conn, del_catalogo)]
+    return [*propios_que_son(conn, dicho), *(los_que_son(conn, dicho, candidatos) if candidatos else [])]
+
+
+def _resolver_por_nombre(conn, item: dict, encontrados: list, descartados: set) -> bool | None:
+    """Lo que en una compra puede ser una silobolsa, un repuesto u otro. Devuelve lo mismo que resolver, o None si
+    esto no le toca (un agroquímico, o nada parecido)."""
+    mismos = [e for e in _los_mismos(conn, item["producto_dicho"], encontrados)
+              if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
+    parecidos = [e for e in encontrados if e.categoria in SE_SUMAN]
+    exactos_de_otra = [e for e in encontrados if e.categoria not in SE_SUMAN and e.similitud >= 1]
+    if not mismos and (exactos_de_otra or not parecidos):
+        return None
+    if len(mismos) == 1 and not exactos_de_otra:
+        uno = mismos[0]
+        elegir_producto(item, como_opcion(uno))
+        # Si es el nombre (y no una marca o un alias), no hace falta decir a qué equivale.
+        item["es_el_mismo"] = bool(los_que_son(conn, item["producto_dicho"], [(True, [uno.nombre], uno.modelo,
+                                                                               uno.rodado)]))
         return False
-    textos = {p for _, ts in con_sus_alias(conn, [e]) for t in ts for p in normalizar(t).split()}
-    return any(not {p, p.removesuffix("s"), p.removesuffix("es")} & textos
-               for p in lo_que_distingue(dicho) - {"para", "mi"})
+    item["opciones"] = [como_opcion(e) for e in ([*mismos, *exactos_de_otra] if mismos else encontrados)[:RESULTADOS]]
+    item["ofrecer_nuevo"] = True
+    return True
 
 
 def resolver(conn, item: dict, nuevo) -> bool:
@@ -172,11 +197,14 @@ def resolver(conn, item: dict, nuevo) -> bool:
     encontrados = [e for e in buscar_productos(conn, item["producto_dicho"], para=para)
                    if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
     encontrados = los_que_coinciden(conn, item["producto_dicho"], encontrados)
+    if item.get("en_compra"):
+        preguntar = _resolver_por_nombre(conn, item, encontrados, descartados)
+        if preguntar is not None:
+            return preguntar
     exactos = [e for e in encontrados if e.similitud >= 1]
     unico = exactos if len(exactos) == 1 else encontrados
-    if len(unico) == 1 and (_otro_repuesto(conn, item["producto_dicho"], unico[0])
-                            or any(otra_concentracion(item["producto_dicho"], e.nombre, textos)
-                                   for e, textos in con_sus_alias(conn, unico))):
+    if len(unico) == 1 and any(otra_concentracion(item["producto_dicho"], e.nombre, textos)
+                               for e, textos in con_sus_alias(conn, unico)):
         exactos = []                                          # dijo 80% y hay 20%: se pregunta, nunca se elige solo
     elif len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
         elegir_producto(item, como_opcion(unico[0]))
@@ -196,14 +224,14 @@ def resolver(conn, item: dict, nuevo) -> bool:
     return False
 
 
-EN_UNIDAD = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades"}
+EN_UNIDAD = {"l": "litros", "kg": "kilos", "bolsa": "bolsas", "unidad": "unidades", "m": "metros"}
 
 
 def con_equivalencia(item: dict, nombre: str) -> str:
     """El producto como lo dijo la persona cuando se llama distinto (una marca o un alias): «Roundup (equivale a
     Glifosato 79%)». Así se ve qué se tomó por qué."""
     dicho = _con_porcentaje(item.get("producto_dicho") or "")           # «glufosinato al 20 por ciento» es el 20%
-    if not nombre or not normalizar(dicho) or normalizar(dicho) in normalizar(nombre):
+    if not nombre or not normalizar(dicho) or item.get("es_el_mismo") or normalizar(dicho) in normalizar(nombre):
         return nombre
     return f"{dicho[:1].upper() + dicho[1:]} (equivale a {nombre})"
 
@@ -359,13 +387,15 @@ def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
     unidades = _unidades(n)
     k = elegido(texto, len(unidades))
     t = normalizar(texto)
-    unidad = unidades[k][0] if k is not None else "l" if re.fullmatch(r"(en )?(litros?|l)", t) \
-        else "kg" if re.fullmatch(r"(en )?(kilos?|kg|kilogramos?)", t) \
-        else "unidad" if len(unidades) == 3 and re.fullmatch(r"(en |por )?unidad(es)?", t) else None
+    unidad = unidades[k][0] if k is not None else next(
+        (u for u, _ in unidades if re.fullmatch(rf"(en |por )?(?:{_DICHA_UNIDAD[u]})", t)), None)
     if unidad is None:
         return False
     n["unidad"] = unidad
     return True
+
+
+_DICHA_UNIDAD = {"l": "litros?|l", "kg": "kilos?|kg|kilogramos?", "unidad": "unidad(?:es)?", "m": "metros?|m"}
 
 
 def _categorias(nuevo: dict) -> tuple[str, ...]:
@@ -386,7 +416,7 @@ def pregunta(item: dict, que: str | None) -> str:
                 + "\n".join(f"{k}. {etiquetas.get(c, c.capitalize())}" for k, c in enumerate(_categorias(nuevo), 1)))
     if que == "unidad":
         unidades = _unidades(item.get("nuevo") or {})
-        como = "en litros, en kilos o por unidad" if len(unidades) == 3 else "en litros o en kilos"
+        como = "en litros, en kilos, por unidad o en metros" if len(unidades) > 2 else "en litros o en kilos"
         return f"¿«{nombre}» se mide {como}?\n" + "\n".join(f"{k}. {t}" for k, (_, t) in enumerate(unidades, 1))
     if item.get("opciones") and item.get("por_consonantes"):
         intro = f"«{item['producto_dicho']}» no está entre tus productos ni en el catálogo."

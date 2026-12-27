@@ -74,13 +74,40 @@ def test_una_cubierta_pide_tambien_el_rodado(decir, admin, est):
         "repuesto", "unidad", "cubierta", "John Deere 5075", "18.4-34", Decimal("2.000"))
 
 
-def test_otro_sin_unidad_dicha_la_pregunta_con_las_tres(decir, admin, est):
+def test_otro_sin_unidad_dicha_pregunta_en_que_se_mide(decir, admin, est):
     texto = decir("compré 1 paragolpes Hilux", item("paragolpes Hilux", cantidad=1, categoria="otro"))
-    assert texto.startswith("¿«Paragolpes Hilux» se mide en litros, en kilos o por unidad?")
-    assert "3. Unidades" in texto
+    assert texto.startswith("¿«Paragolpes Hilux» se mide en litros, en kilos, por unidad o en metros?")
+    assert "3. Unidades" in texto and "4. Metros" in texto
     assert "producto nuevo: otro, por unidad" in decir("3")
     decir("sí")
     assert productos(admin, est)["Paragolpes Hilux"][:2] == ("otro", "unidad")
+
+
+@pytest.mark.parametrize("respuesta", ["4", "en metros"])
+def test_otro_en_metros(decir, admin, est, respuesta):
+    decir("compré 30 de caño", item("caño de riego", cantidad=30, categoria="otro"))
+    texto = decir(respuesta)
+    assert texto.startswith("Compra: 30 m de Caño de riego")
+    assert "producto nuevo: otro, en metros" in texto
+    decir("sí")
+    assert productos(admin, est)["Caño de riego"][:2] == ("otro", "m")
+
+
+def test_metros_dichos_no_preguntan(decir, admin, est):
+    texto = decir("compré 100 metros de alambre", item("alambre", cantidad=100, unidad="m", categoria="otro"))
+    assert texto.startswith("Compra: 100 m de Alambre")
+    decir("sí")
+    assert productos(admin, est)["Alambre"] == ("otro", "m", None, None, None, Decimal("100.000"))
+
+
+def test_al_repetir_se_dice_que_se_suma(decir, admin, est):
+    decir("compré 2 espejos", item("espejo isuzu", cantidad=2, unidad="unidad", categoria="otro"))
+    decir("sí")
+    texto = decir("compré 1 espejo", item("Espejos Isuzu", cantidad=1, unidad="unidad", categoria="otro"))
+    assert texto.startswith("Compra: 1 unidad de Espejo isuzu el")
+    assert "producto nuevo" not in texto
+    decir("sí")
+    assert productos(admin, est)["Espejo isuzu"][-1] == Decimal("3.000")
 
 
 def test_otro_en_kilos_no_pregunta(decir, admin, est):
@@ -135,3 +162,31 @@ def test_no_usa_las_silobolsas_de_otro_establecimiento(decir, pool, admin, est):
     decir("sí")
     assert productos(admin, est)["Silobolsas"][-1] == Decimal("2.000")
     assert productos(admin, otro)["Silobolsas"][-1] == 0
+
+
+# Revisión cruzada (26/12/2026): medidas, modelo o vehículo distintos son otro producto ----------------------------
+
+@pytest.mark.parametrize("que_hay,categoria,dicho", [
+    ("Silobolsa 9x60", "silobolsa", "silobolsa 9x75"),
+    ("Paragolpes Hilux", "otro", "paragolpes Ranger"),
+])
+def test_algo_parecido_no_se_toma_solo(decir, pool, admin, est, que_hay, categoria, dicho):
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre=que_hay, categoria=categoria, unidad="unidad")
+    texto = decir(f"compré 1 {dicho}", item(dicho, cantidad=1, unidad="unidad", categoria=categoria))
+    assert f"1. {que_hay}" in texto and "Ninguno, crearlo nuevo" in texto
+    assert "producto nuevo" in decir("2")
+    decir("sí")
+    assert {n: v[-1] for n, v in productos(admin, est).items()} == {que_hay: 0, dicho[0].upper() + dicho[1:]: 1}
+
+
+@pytest.mark.parametrize("que_hay,dicho", [("Espejo Isuzu", "espejos isuzu"), ("Espejos Isuzu", "espejo ISUZU"),
+                                           ("Bulón cónico", "bulones conicos")])
+def test_el_mismo_en_plural_o_sin_tildes_se_suma_a_su_fila(decir, pool, admin, est, que_hay, dicho):
+    """Decisión 4 del dueño (26/12/2026)."""
+    with como(pool, est) as conn:
+        prod.crear_producto(conn, nombre=que_hay, categoria="otro", unidad="unidad")
+    texto = decir(f"compré 2 {dicho}", item(dicho, cantidad=2, unidad="unidad", categoria="otro"))
+    assert texto.startswith(f"Compra: 2 unidades de {que_hay}")
+    decir("sí")
+    assert [(n, v[-1]) for n, v in productos(admin, est).items()] == [(que_hay, 2)]
