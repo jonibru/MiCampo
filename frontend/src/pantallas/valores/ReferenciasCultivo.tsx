@@ -14,7 +14,7 @@ import { formatearImporte, formatearSinCeros, leerNumero } from "../../util/nume
 // «¿Cuánto me deja?» y los cambia solo el dueño.
 
 type Dato = keyof DatosReferencia;
-const RINDES = [["malo", "Rinde malo", "Malo"], ["normal", "Rinde normal", "Normal"], ["bueno", "Rinde bueno", "Bueno"]] as const;
+const RINDES = [["malo", "Rinde bajo", "Bajo"], ["normal", "Rinde normal", "Normal"], ["bueno", "Rinde bueno", "Bueno"]] as const;
 const IMPORTES = [["precio", "Precio de venta", "tonelada"], ["flete", "Flete y comisión", "tonelada"], ["cosecha", "Cosecha", "ha"], ["gasto_total", "Gasto total", "ha"]] as const;
 
 export function ReferenciasCultivo({ esDueno }: { esDueno: boolean }) {

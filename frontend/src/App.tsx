@@ -34,6 +34,7 @@ import { Silobolsas } from "./pantallas/Silobolsas";
 import { Lotes } from "./pantallas/Lotes";
 import { CalculadoraLote } from "./pantallas/margen/CalculadoraLote";
 import { Calculadoras } from "./pantallas/margen/Calculadoras";
+import { Cuentas } from "./pantallas/margen/Cuentas";
 import { CuentaCerrada } from "./pantallas/margen/CuentaCerrada";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
@@ -51,8 +52,8 @@ const DE_MAS = ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras
 const INICIO: Seccion = { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] };
 const LOTES: Seccion = { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: ["/aplicacion"] };
 const HISTORIAL: Seccion = { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores"] };
-/** El margen de cada lote según el rinde: solo para quien ve todo (RB-18). */
-const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Calculadora", icono: "calculadora", tambien: [] };
+/** Cuentas de rendimiento, la calculadora y lo que deja cada lote: solo para quien ve todo (RB-18). */
+const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Rendimiento", icono: "calculadora", tambien: [] };
 /**
  * Secciones (RF-43, rediseño del 24/12/2026). En el celular, cuatro abajo con "Cargar" en el medio; en la compu hay lugar
  * para más y van arriba, en una fila. `tambien`: rutas que dependen de esa sección y la dejan marcada.
@@ -152,8 +153,9 @@ function ConSesion() {
         <Route path="/silobolsas" element={<Silobolsas />} />
         <Route path="/silobolsas/nueva" element={<CargarSilobolsa />} />
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
+        <Route path="/cuanto-me-deja" element={<Cuentas />} />
+        <Route path="/cuanto-me-deja/sembrados" element={<Calculadoras />} />
         <Route path="/usos/nuevo" element={<CargarUso />} />
-        <Route path="/cuanto-me-deja" element={<Calculadoras />} />
         <Route path="/cuanto-me-deja/:id" element={<CalculadoraLote />} />
         <Route path="/cuanto-me-deja/cerrado/:ciclo" element={<CuentaCerrada />} />
         <Route path="/ordenes" element={<Ordenes />} />

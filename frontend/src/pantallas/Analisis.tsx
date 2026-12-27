@@ -20,7 +20,7 @@ import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from ".
 
 // Análisis (pedido del 24/12/2026): los lotes del mismo cultivo y la misma campaña, uno al lado del otro. Cuánto llevan
 // gastado por ha y de dónde sale la diferencia, solo para quien ve costos (RB-18); qué se hizo en cada uno, para todos.
-// El margen no va acá: está en "¿Cuánto me deja?", con su enlace al pie.
+// El margen no va acá: está en Cuentas de rendimiento, con su enlace al pie.
 
 export function Analisis() {
   const consulta = useCampos();
@@ -66,7 +66,7 @@ function Gastos() {
   if (!yo.data || !puedeVerCostos(yo.data)) return null;
   return (
     <div className="botones ancho" style={{ marginBottom: "var(--espacio)" }}>
-      {puedeVerTodo(yo.data) && <Link className="boton" to="/cuanto-me-deja" state={origen()}>¿Cuánto me deja?<Icono nombre="seguir" tamano={18} /></Link>}
+      {puedeVerTodo(yo.data) && <Link className="boton" to="/cuanto-me-deja" state={origen()}>Cuentas de rendimiento<Icono nombre="seguir" tamano={18} /></Link>}
       <Link className="boton" to="/gastos" state={origen()}>Gastos del año<Icono nombre="seguir" tamano={18} /></Link>
       <Link className="boton" to="/gastos/periodo" state={origen()}>Por período<Icono nombre="seguir" tamano={18} /></Link>
     </div>

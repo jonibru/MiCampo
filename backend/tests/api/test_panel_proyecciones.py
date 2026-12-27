@@ -110,7 +110,7 @@ def test_un_lote_sin_cultivo_no_tiene_calculadora(cliente, est):
 
 @pytest.mark.parametrize("cambio, campo, mensaje", [
     ({"normal": 2200}, "normal", "El rinde normal tiene que ir como texto, por ejemplo \"12.5\"."),
-    ({"malo": "9000"}, "malo", "El rinde malo no puede ser más que el normal."),
+    ({"malo": "9000"}, "malo", "El rinde bajo no puede ser más que el normal."),
     ({"alquiler": None}, "alquiler", "Falta el alquiler."),
     ({"ciclo_id": None}, "ciclo_id", "Falta la campaña."),
     ({"ciclo_id": "x"}, "ciclo_id", "Esa campaña no existe."),

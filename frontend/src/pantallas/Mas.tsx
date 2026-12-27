@@ -19,7 +19,7 @@ import { litros } from "./gasoil/comunes";
 interface Opcion { a: string; titulo: string; detalle: string; icono: NombreIcono; para?: (yo: Yo) => boolean; dato?: string }
 
 const ANALISIS: Opcion[] = [
-  { a: "/cuanto-me-deja", titulo: "¿Cuánto me deja?", detalle: "El margen de cada lote, según el rinde", icono: "calculadora", para: puedeVerTodo },
+  { a: "/cuanto-me-deja", titulo: "Cuentas de rendimiento", detalle: "Cuánto deja un cultivo, en un lote o sin elegirlo", icono: "calculadora", para: puedeVerTodo },
   { a: "/aplicacion", titulo: "Calcular aplicación", detalle: "Cuánto lleva de cada producto", icono: "pulverizacion" },
   { a: "/analisis", titulo: "Comparar lotes", detalle: "Los del mismo cultivo, uno al lado del otro", icono: "analisis" },
   { a: "/gastos", titulo: "Gastos", detalle: "Lo gastado por año, grano y período", icono: "dolar", para: puedeVerCostos },

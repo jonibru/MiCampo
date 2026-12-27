@@ -8,7 +8,7 @@ from micampo.operaciones import proyecciones as op
 from micampo.panel.datos import numero_json, numero_texto, objeto, referencia, uuid_de
 
 # Los números del pedido, con el nombre que lleva cada uno en los mensajes.
-_NUMEROS = {"malo": "el rinde malo", "normal": "el rinde normal", "bueno": "el rinde bueno", "precio": "el precio de venta",
+_NUMEROS = {"malo": "el rinde bajo", "normal": "el rinde normal", "bueno": "el rinde bueno", "precio": "el precio de venta",
             "flete": "el flete y comisión", "falta_gastar": "lo que queda por gastar", "gastos_a_mano": "el gasto por ha",
             "cosecha": "la cosecha", "alquiler": "el alquiler"}
 

@@ -89,7 +89,7 @@ describe("valores por cultivo", () => {
   it("muestra los rindes de arranque y qué falta cargar", async () => {
     await porCultivo();
     const soja = screen.getByRole("listitem", { name: "Soja" });
-    expect(soja).toHaveTextContent("Rindes, en kg por haMalo1.500Normal2.200Bueno3.000");
+    expect(soja).toHaveTextContent("Rindes, en kg por haBajo1.500Normal2.200Bueno3.000");
     expect(soja).toHaveTextContent("Cosecha: US$ 60 por ha");
     expect(soja).toHaveTextContent("Flete y comisión: US$ 56 por tonelada");
     expect(soja).toHaveTextContent("Gasto total: sin cargar");

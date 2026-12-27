@@ -29,6 +29,7 @@ from micampo.operaciones.ordenes import OrdenCargada
 SIN_PERMISO = "No tenés permiso para ver los márgenes. Pedile al dueño que te los habilite."
 SIN_CULTIVO = "Este lote todavía no tiene cultivo: se le pone al cargar la siembra."
 RINDES = ("malo", "normal", "bueno")
+NOMBRE_RINDE = {"malo": "bajo", "normal": "normal", "bueno": "bueno"}          # cómo se le dice a la persona
 RINDE_MAXIMO = Decimal(100000)                   # kg por ha
 IMPORTE_MAXIMO = Decimal(9999999)
 
@@ -72,10 +73,10 @@ def _mas_que_cero(n: Decimal, campo: str, nombre: str) -> Decimal:
 
 def validar_rindes(malo, normal, bueno) -> dict[str, Decimal]:
     """Los tres, en kg por ha, de menor a mayor."""
-    r = {k: _a(numero(v, k, f"el rinde {k}", cero=True, maximo=RINDE_MAXIMO), 2)
+    r = {k: _a(numero(v, k, f"el rinde {NOMBRE_RINDE[k]}", cero=True, maximo=RINDE_MAXIMO), 2)
          for k, v in zip(RINDES, (malo, normal, bueno))}
     if r["malo"] > r["normal"]:
-        raise ErrorValidacion("El rinde malo no puede ser más que el normal.", "malo")
+        raise ErrorValidacion("El rinde bajo no puede ser más que el normal.", "malo")
     if r["bueno"] < r["normal"]:
         raise ErrorValidacion("El rinde bueno no puede ser menos que el normal.", "bueno")
     return r
