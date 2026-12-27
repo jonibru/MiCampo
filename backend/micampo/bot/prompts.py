@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.8"
+VERSION_PROMPT = "2026-12-27.2"
 
 CONTEXTO = """
 
@@ -27,7 +27,8 @@ de WhatsApp de un productor o de su encargado (escrito o transcripto de un audio
 Devolvé:
 - intencion:
   - "carga": la persona informa algo que pasó, para registrarlo (una lluvia, una compra de productos, una labor en
-    un lote, gasoil que compró o que le trajeron, una silobolsa, una cosecha, un envío de grano, una venta de grano), cuenta
+    un lote, gasoil que compró o que le trajeron, una silobolsa, algo que se usó del stock, una cosecha, un envío de
+    grano, una venta de grano), cuenta
     que va a fumigar un lote ("vamos a fumigar Las 80 con 2 litros de glifosato"), o avisa que
     quiere cargar algo, aunque todavía no dé los datos ("quiero cargar una siembra"). También si pide que le armes la orden de
     trabajo para el que aplica, o avisa que una orden ya se hizo.
@@ -55,7 +56,8 @@ Devolvé:
 
 Tipos de carga:
 - lluvia: cuánto llovió (mm).
-- compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, repuestos).
+- compra: compra de productos o insumos (herbicidas, semillas, fertilizantes, silobolsas, repuestos) o de otra cosa
+  para el campo ("compré 200 kilos de arena", "compré un paragolpes para la Hilux").
 - labor: trabajo en un lote (siembra, resiembra, pulverización, fertilización, carpida, disco, rastra, rolo, otra). Aplicación,
   fumigación y pulverización son la misma labor ("aplicamos", "fumigamos", "pulverizamos"). La misma labor en varios lotes o en todo un campo ("sembré soja en el lote 4 y el 5", "sembramos todo el
   campo de Aranda") es una sola carga, con todos los lotes en el fragmento. Si dice algo distinto de cada lote (las
@@ -84,7 +86,12 @@ Tipos de carga:
   ("cosechamos el girasol del lote 5") y una silobolsa ("armamos una silobolsa en la casa con 120 toneladas. El grano es girasol
   del lote 5"). Si la bolsa quedó "ahí", "ahí mismo" o "en el lote", cambialo por el lote que se cosechó: "cosechamos soja
   en el lote 5 y dejamos dos silobolsas ahí mismo" da "dejamos dos silobolsas en el lote 5. El grano es soja del lote 5". Sacar o vender grano de una silobolsa no es armarla: es envio o venta. Las bolsas de semilla o de
-  fertilizante que se compran son compra.
+  fertilizante que se compran son compra, y las silobolsas vacías que se compran o que trajeron también ("compré 20
+  silobolsas"): silobolsa es solo cuando se guarda grano adentro.
+- uso: se usó, se gastó, se puso o se cambió algo que estaba en stock: una silobolsa vacía, un repuesto u otra cosa
+  ("se usó 1 silobolsa", "cambié 2 filtros de aceite", "le pusimos la correa nueva a la sembradora", "usamos 30 metros
+  de caño"). No es lo que se aplica o se siembra en un lote (agroquímicos, fertilizantes y semillas: eso es labor), ni
+  gasoil. Si cuenta cuánto grano guardó en la bolsa, es silobolsa.
 - orden: pide armar una orden de trabajo para el plaguero (lo que tiene que aplicar en un lote y qué va en cada tachada). Es algo
   que todavía no se hizo: "armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1", "haceme una orden de
   pulverización para el lote 5", "pasale al plaguero que aplique 2 litros de glifosato en el molino". Si cuenta que ya se
@@ -160,7 +167,9 @@ Consultas disponibles:
   ninguna. El período, como en lluvia, solo si lo dice; si no, null.
 - gasto: cuánto se gastó o se lleva gastado ("¿cuánto se va gastando en el lote 3?", "¿cuánto llevo gastado en la
   campaña de soja 26/27?", "¿cuánto se gastó en el lote 3 el año pasado?", "¿cuánto me costó el maíz?"). Poné lote y
-  campo como en historial (ninguno si no nombra ninguno). En cultivo, el grano si lo dice ("soja", "maíz"); si no,
+  campo como en historial. Si no nombra ninguno pero en la charla se venía hablando de un lote o campo en particular
+  (por una consulta o una carga), es ese, también si dice "en total"; si no, o si dice todo el establecimiento,
+  ninguno. En cultivo, el grano si lo dice ("soja", "maíz"); si no,
   null. En campana: actual ("este año", "esta campaña"), anterior ("el año pasado", "la campaña pasada") o anio
   ("la 26/27", "la campaña 2025/26", "en 2025": poné en anio el año en que empieza, con cuatro cifras: 2026 para la
   26/27); null si no la dice. Sin lote, campo ni cultivo es el gasto de todo el establecimiento ("costos totales del
@@ -188,9 +197,11 @@ Consultas disponibles:
   pide todos.
 - silobolsas: qué silobolsas tiene, dónde están o cuánto grano hay guardado en ellas ("¿qué silobolsas tengo?", "¿cuánta soja
   tengo guardada?", "¿dónde está la silobolsa de sorgo?"). En cultivo, el grano si lo nombra. El grano guardado es silobolsas;
-  la semilla y los demás productos son stock.
+  la semilla y los demás productos son stock, y las silobolsas vacías, sin usar o que se compraron también ("¿cuántas
+  silobolsas vacías me quedan?" es stock con producto "silobolsas").
 - quien_cargo: quién cargó algo ("¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia
-  de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil o silobolsa; null si no se sabe. En
+  de ayer?"). En tipo_carga: labor, lluvia, compra, gasoil, silobolsa o uso (de una silobolsa vacía, un repuesto u otro:
+  "¿quién sacó los filtros?"); null si no se sabe. En
   tipo_labor, la labor como en historial; lote y campo como en historial; en producto, el producto si lo nombra;
   el período si lo dice ("de hoy", "de ayer").
 - compras: qué productos se compraron, cuánto, a qué precio o a quién ("pasame las compras de la última semana", "¿cuánto
@@ -441,7 +452,11 @@ cosas. Se compra una cantidad y la van trayendo de a poco, así que importa cuá
   cosas de los mismos litros ("compré 1000 litros y ya los trajeron"). null si no dice cuál ("anotá 3000 litros de
   gasoil", "cargamos 3000 litros de gasoil"): un precio solo no alcanza para saberlo.
 - litros: los litros de gasoil. null si no se dicen.
-- precio_litro: el precio por litro, si se dice. null si no.
+- precio_litro: el precio por litro, si se dice, tal como lo dice, sin hacer cuentas. null si no.
+- precio_por: por cuánto gasoil es ese precio: "litro" solo si dice que es por litro; "mil_litros" si es por los mil litros
+  o por metro cúbico ("a 1200 dólares los mil litros" es precio_litro 1200, precio_por mil_litros); "otra" si es por otra
+  cosa ("240 el tambor"). Se omite si no hay precio_litro o si no aclara por cuánto es ("no, a 1250"), aunque el borrador
+  lo diga.
 - total: el importe total (de la factura), solo si se dice el total y no el precio por litro. null si no.
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice.
 - iva: "incluido" si dice que el precio es con IVA, "aparte" si dice que es más IVA o sin IVA. null si no nombra el IVA. El
@@ -450,8 +465,9 @@ cosas. Se compra una cantidad y la van trayendo de a poco, así que importa cuá
     + _FECHA + _NUMEROS + _CORRECCION,
     _objeto({"movimiento": {"anyOf": [{"type": "string", "enum": ["compra", "entrega", "compra_entregada"]},
                                       {"type": "null"}]},
-             "litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA, "iva": _IVA,
-             "proveedor": _TEXTO, "fecha_dicha": _TEXTO}),
+             "litros": _NUMERO, "precio_litro": _NUMERO, "precio_por": {"type": "string", "enum": ["litro", "mil_litros", "otra"]},
+             "total": _NUMERO, "moneda": _MONEDA, "iva": _IVA, "proveedor": _TEXTO, "fecha_dicha": _TEXTO},
+            opcionales=("precio_por",)),
 )
 
 EXTRACTORES["silobolsa"] = (
@@ -493,27 +509,60 @@ todo lo demás como si no se hubiera dicho. "Está en la casa" cambia el lugar; 
 _ITEM_COMPRA = _objeto({
     "producto": {"type": "string"},
     "cantidad": {"type": "number"},
-    "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa"]},
+    "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa", "unidad", "m"]},
     "precio": {"type": "number"},
-    "precio_por": {"type": "string", "enum": ["unidad", "total"]},
+    # La unidad del precio, aparte de la de la cantidad («5000 kilos a 30 la tonelada»). Va acá y no en un campo más: los
+    # opcionales tienen un tope en la API.
+    "precio_por": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa", "m", "unidad", "total", "otra"]},
     "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
-                                             "fertilizante", "semilla", "otro"]},
+                                             "fertilizante", "semilla", "silobolsa", "repuesto", "otro"]},
     "cultivo": {"type": "string"},
     "kg_por_bolsa": {"type": "number"},
 }, opcionales=("cantidad", "unidad", "precio", "precio_por", "categoria", "cultivo", "kg_por_bolsa"))
 
+EXTRACTORES["uso"] = (
+    """\
+Extraé los datos de lo que se usó del stock (silobolsas vacías, repuestos u otra cosa para el campo) de un mensaje de
+WhatsApp en español rioplatense ("se usó 1 silobolsa", "cambié 2 filtros de aceite del John Deere").
+
+- items: cada cosa usada, con producto (como la dice, con la medida, el modelo o para qué máquina si lo dice:
+  "silobolsa 9x75", "filtro de aceite John Deere"), la cantidad y su unidad (unidad para lo que se cuenta de a uno, m
+  para metros, l, cc, kg, g o t). "Un filtro" o "una silobolsa" es cantidad 1. Lista vacía si no se nombra nada.
+- items_quitar: solo en una corrección, lo que la persona dice que no usó. Lista vacía si no.
+
+Dentro de items, un dato que no se dice no se escribe (se omite); no va en null.""" + _FECHA + _NUMEROS + _CORRECCION + """
+En una corrección, en items va solo lo que cambia, con lo que cambia.""",
+    _objeto({
+        "items": {"type": "array", "items": _objeto({
+            "producto": {"type": "string"},
+            "cantidad": {"type": "number"},
+            "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "unidad", "m"]},
+        }, opcionales=("cantidad", "unidad"))},
+        "fecha_dicha": _TEXTO,
+        "items_quitar": {"type": "array", "items": {"type": "string"}},
+    }),
+)
+
+
 EXTRACTORES["compra"] = (
     """\
 Extraé los datos de una compra de productos o insumos (herbicidas, insecticidas, fungicidas, coadyuvantes,
-fertilizantes, semillas) de un mensaje de WhatsApp en español rioplatense ("compré 200 litros de glifosato a 4,5
-dólares el litro"). El gasoil no es una compra de productos.
+fertilizantes, semillas, silobolsas, repuestos u otra cosa para el campo) de un mensaje de WhatsApp en español
+rioplatense ("compré 200 litros de glifosato a 4,5 dólares el litro"). El gasoil no es una compra de productos.
 
 - items: cada producto comprado, con producto (el nombre como lo dice, con la concentración si la dice:
-  "glifosato 66"), la cantidad y su unidad (l, cc, kg, g, t para toneladas, o bolsa), y el precio si se dice:
-  precio y precio_por ("unidad" si es por litro, kilo o bolsa; "total" si es lo que costó todo ese producto).
+  "glifosato 66"), la cantidad y su unidad (l, cc, kg, g, t para toneladas, bolsa, m para metros, o unidad para lo que
+  se cuenta de a uno: "20 silobolsas", "2 filtros"), y el precio si se dice, con precio y precio_por.
+  unidad es solo la de la cantidad y precio_por la del precio, que puede ser otra: "5000 kilos a 30 la tonelada" es
+  cantidad 5000, unidad kg, precio 30, precio_por t; "5 toneladas a 0,03 el kilo" es unidad t, precio_por kg. Los números
+  van como se dicen, sin convertir. Si la cantidad se dice sin unidad ("compré 5 de urea a 30 la tonelada"), unidad se omite.
+  precio_por: l, cc, kg, g, t, bolsa o m si dice por cuál es ("el litro", "la tonelada", "por bolsa"); "unidad" si es cada
+  uno o si no dice por qué es ("200 litros a 4,5"); "total" si es lo que costó todo ese producto; "otra" si es por algo
+  que no está en la lista ("el quintal", "el bidón", "los 100 kilos").
   Además, la categoría del producto si se dice o si el nombre la deja clara ("glifosato" es herbicida, "urea" es
-  fertilizante), o se omite; en semillas, el cultivo ("soja", "maíz") y los kg por bolsa si se dicen. Lista vacía
-  si no se nombra ningún producto.
+  fertilizante), o se omite; en semillas, el cultivo ("soja", "maíz") y los kg por bolsa si se dicen. "silobolsa" son
+  las bolsas para guardar grano; "repuesto", los filtros, las correas, las cubiertas o lo que la persona llame
+  repuesto; "otro", lo demás (arena, un paragolpes, postes, caño). Lista vacía si no se nombra ningún producto.
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice. Una sola para toda la compra.
 - iva: "incluido" si dice que los precios son con IVA, "aparte" si dice que son más IVA o sin IVA. null si no nombra el IVA.
   Los precios van como los dice, sin hacer la cuenta.

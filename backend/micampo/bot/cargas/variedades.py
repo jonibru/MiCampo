@@ -54,7 +54,7 @@ def _unida(partes: list[dict]) -> dict | None:
         return None
     base = (con_cantidad or partes)[0]
     unida = {**base, "producto_dicho": dicho}
-    for clave in ("unidad", "categoria", "kg_por_bolsa", "cultivo_dicho", "precio", "precio_por"):
+    for clave in ("unidad", "categoria", "kg_por_bolsa", "cultivo_dicho", "precio", "precio_por", "precio_unidad"):
         valor = next((p[clave] for p in (base, *partes) if p.get(clave) is not None), None)
         if valor is not None:                                 # el precio y el cultivo son de las compras
             unida[clave] = valor
@@ -62,7 +62,8 @@ def _unida(partes: list[dict]) -> dict | None:
 
 
 def _mismo_precio(a: dict, b: dict) -> bool:
-    return Decimal(a["precio"]) == Decimal(b["precio"]) and a.get("precio_por") == b.get("precio_por")
+    unidades = {p["precio_unidad"] for p in (a, b) if p.get("precio_unidad")}
+    return Decimal(a["precio"]) == Decimal(b["precio"]) and a.get("precio_por") == b.get("precio_por") and len(unidades) < 2
 
 
 def _misma_cantidad(a: dict, b: dict) -> bool:

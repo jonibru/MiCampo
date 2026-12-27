@@ -26,7 +26,7 @@ from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_ll
 from micampo.panel import idempotencia
 from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_historial,
                            rutas_labores, rutas_ordenes, rutas_proyecciones, rutas_puntos_lluvia, rutas_referencias,
-                           rutas_silobolsas)
+                           rutas_silobolsas, rutas_usos)
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, referencia as _referencia, uuid_de as _uuid
 from micampo.panel.limites import LimitePedidos
@@ -223,6 +223,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     rutas_referencias.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_compras.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_desmontes.instalar(rutas, sesion, con_cuerpo, hoy)
+    rutas_usos.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_historial.instalar(rutas, sesion, hoy, _lluvia)
     rutas_gastos.instalar(rutas, sesion, hoy)
     app.include_router(rutas)

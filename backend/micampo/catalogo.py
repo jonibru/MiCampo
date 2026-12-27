@@ -39,8 +39,9 @@ OBLIGATORIAS = ["codigo", "nombre", "alias", "categoria", "unidad", "formulacion
                 "modelo", "precio_referencia_usd", "activo"]
 OPCIONALES = ["tipo_repuesto", "rodado"]
 DIGITO = {"herbicida": 1, "insecticida": 2, "fungicida": 3, "coadyuvante": 4,
-          "fertilizante": 5, "semilla": 6, "repuesto": 7, "otro": 8}
-UNIDADES = {"l", "kg", "bolsa", "unidad"}
+          "fertilizante": 5, "semilla": 6, "repuesto": 7, "otro": 8, "silobolsa": 9}
+POR_UNIDAD = {"repuesto", "silobolsa"}                  # siempre en 'unidad'; 'otro', en lo que corresponda
+UNIDADES = {"l", "kg", "bolsa", "unidad", "m"}
 FORMULACIONES = {"liquido": "liquido", "solido": "solido"}
 TIPOS_REPUESTO = {"cubierta", "filtro", "correa", "otro"}
 VERDADERO = {"true", "verdadero", "si", "1", "x"}
@@ -167,7 +168,7 @@ def validar(filas: list[dict], cultivos: dict[int, str]) -> list[dict]:
             errores.append(f"línea {i}: falta el nombre")
         if categoria not in DIGITO:
             errores.append(f"línea {i}: categoría '{f['categoria']}' inválida (válidas: {', '.join(DIGITO)})")
-        elif codigo is not None and (codigo < 1001 or codigo > 8999 or codigo // 1000 != DIGITO[categoria]
+        elif codigo is not None and (codigo < 1001 or codigo > 9999 or codigo // 1000 != DIGITO[categoria]
                                      or codigo % 1000 == 0):
             errores.append(f"línea {i}: el código {codigo} no corresponde a {categoria} "
                            f"(los de {categoria} van del {DIGITO[categoria]}001 al {DIGITO[categoria]}999)")
@@ -180,8 +181,12 @@ def validar(filas: list[dict], cultivos: dict[int, str]) -> list[dict]:
             errores.append(f"línea {i}: unidad '{f['unidad']}' inválida (válidas: {', '.join(sorted(UNIDADES))})")
         if (categoria == "semilla") != (unidad == "bolsa"):
             errores.append(f"línea {i}: las semillas van en 'bolsa' y solo las semillas")
-        if (categoria == "repuesto") != (unidad == "unidad"):
-            errores.append(f"línea {i}: los repuestos van en 'unidad' y solo los repuestos")
+        if categoria in POR_UNIDAD and unidad != "unidad":
+            errores.append(f"línea {i}: los repuestos y las silobolsas van en 'unidad'")
+        elif unidad == "unidad" and categoria not in (*POR_UNIDAD, "otro"):
+            errores.append(f"línea {i}: en 'unidad' van solo los repuestos, las silobolsas y los otros")
+        elif unidad == "m" and categoria != "otro":
+            errores.append(f"línea {i}: en 'm' (metros) van solo los otros")
 
         formulacion = None
         if f["formulacion"]:
@@ -233,9 +238,9 @@ def validar(filas: list[dict], cultivos: dict[int, str]) -> list[dict]:
             "tipo_repuesto": tipo or None, "modelo": f["modelo"] or None, "rodado": f["rodado"] or None,
             "precio_referencia_usd": precio, "activo": activo_txt not in FALSO,
         }
-        # Lo que no se repite: nombre + concentración + formulación (insumos y semillas); tipo + modelo + rodado (repuestos).
+        # Lo que no se repite: nombre + concentración + formulación (insumos y semillas); tipo + modelo + rodado + nombre (repuestos).
         if categoria == "repuesto":
-            identidad = ("repuesto", tipo, _clave(f["modelo"]), _clave(f["rodado"]))
+            identidad = ("repuesto", tipo, _clave(f["modelo"]), _clave(f["rodado"]), _clave(nombre))
         else:
             identidad = ("insumo", _clave(nombre), concentracion, formulacion)
         if nombre and identidad in identidades:

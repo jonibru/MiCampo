@@ -177,3 +177,17 @@ def test_reimportar_con_otro_precio_no_cambia_los_productos_ya_agregados(admin_t
     importar(admin_tx, csv_tmp(fila(1204, "Precio fijo", precio="99")), aplicar=True)
     assert uno(admin_tx, "select precio_promedio_usd from producto where id = %s", prod) == Decimal("10")
     assert uno(admin_tx, "select precio_referencia_usd from catalogo_producto where codigo = 1204") == Decimal("99")
+
+
+def test_silobolsas_y_otros_por_unidad(admin_tx, csv_tmp):
+    """26/12/2026: las silobolsas son el 9 y van por unidad; «otro» admite también unidades (RN-14)."""
+    filas = csv_tmp(fila(9101, "Silobolsa 9x75", "silobolsa", "unidad", formulacion="", precio="150")
+                    + fila(8101, "Poste", "otro", "unidad", formulacion="")
+                    + fila(8102, "Arena", "otro", "kg", formulacion=""))
+    assert len(importar(admin_tx, filas, aplicar=True).agregados) == 3
+    assert uno(admin_tx, "select categoria from catalogo_producto where codigo = 9101") == "silobolsa"
+    with pytest.raises(CatalogoInvalido) as e:
+        importar(admin_tx, csv_tmp(fila(9102, "En kilos", "silobolsa", "kg", formulacion="")
+                                   + fila(1103, "Por unidad", "herbicida", "unidad")), aplicar=True)
+    assert "los repuestos y las silobolsas van en 'unidad'" in str(e.value)
+    assert "en 'unidad' van solo los repuestos, las silobolsas y los otros" in str(e.value)
