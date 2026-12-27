@@ -254,29 +254,55 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 ---
 
-## 26/12/2026: silobolsas, repuestos y otros al comprar
+## 26/12/2026: la misma labor en varios lotes desde el panel
+
+**Antes:** RF-08 hablaba de varios lotes solo por el bot ("con un solo mensaje"). En el panel se cargaba de a uno.
+
+#### RF-08, se agrega
+
+> En el panel, la carga de labor permite elegir varios lotes: queda una carga por lote, se guardan todas o ninguna, y las hectáreas se ven y se corrigen por lote. Desde el detalle de un lote, "Agregar laboreo" abre la carga con ese lote elegido (26/12/2026).
+
+> Un total (cantidad de un insumo o costo) dicho para varios lotes se reparte según las hectáreas de cada uno, las partes suman exactamente el total y el reparto se ve antes de guardar. Los productos en bolsas se reparten en bolsas enteras (26/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 26 Dic 2026 | En el panel, los totales se reparten según las ha y se muestran antes de guardar (RF-08, RB-05) | Pedido del equipo; a revisar: la alternativa es no aceptar totales con varios lotes |
+|---|---|---|
+| 26 Dic 2026 | Las bolsas de un total se reparten enteras (RN-13) | Redondear para arriba lote por lote descontaría más bolsas de las usadas |
+
+## 26/12/2026: silobolsas, repuestos y otros como insumos
 
 **Antes:** por unidad se contaban solo los repuestos, y ni el panel ni el bot dejaban crearlos ni comprarlos. Las silobolsas no eran un insumo.
 
 #### RN-14, se corrige
 
-> La unidad (litros o kilos; bolsas para semillas; unidades para repuestos y silobolsas; en "otro", litros, kilos o unidades) se elige al crear el producto y todas sus cargas se hacen en esa unidad. Categorías: herbicida, insecticida, fungicida, coadyuvante, fertilizante, semilla, silobolsa, repuesto u otro (26/12/2026).
+> La unidad (litros o kilos; bolsas para semillas; unidades para repuestos y silobolsas; en "otro", litros, kilos, unidades o metros) se elige al crear el producto y todas sus cargas se hacen en esa unidad. Categorías: herbicida, insecticida, fungicida, coadyuvante, fertilizante, semilla, silobolsa, repuesto u otro (26/12/2026).
+
+#### RN-03, se agrega
+
+> En repuestos, silobolsas y otros el nombre es el que carga el usuario. Lo mismo comprado de nuevo (sin distinguir mayúsculas, tildes ni singular y plural) se suma a la misma fila; si se parece pero puede ser otra cosa (otra medida, otro modelo u otro vehículo), se pregunta. Un repuesto se distingue por su nombre, modelo y rodado (26/12/2026).
 
 #### RN-36, se agrega
 
-> Lo que se cuenta por unidad (silobolsas, "otros" por unidad) tampoco es insumo de una labor (26/12/2026).
+> Lo que se cuenta por unidad o por metro tampoco es insumo de una labor (26/12/2026).
 
 #### RF-04, se agrega
 
 > Al comprar, en el panel y en WhatsApp, se pueden agregar silobolsas vacías, repuestos (con tipo y modelo, y rodado en las cubiertas) y cualquier otra cosa con la unidad que corresponda ("paragolpes Hilux" por unidad, "arena" en kilos) (26/12/2026).
 
+#### RF-19, se agrega
+
+> El uso de una silobolsa, un repuesto u otro se carga en el panel o por WhatsApp ("se usó 1 silobolsa"), descuenta del stock y se puede anular. Si el stock queda negativo, se avisa y se marca para revisar (26/12/2026).
+
 #### Modelo de datos
 
-> `producto.categoria` suma `silobolsa`; en el catálogo, sus códigos empiezan con 9.
+> `producto.categoria` suma `silobolsa` (en el catálogo, sus códigos empiezan con 9) y `producto.unidad` suma `m`. `movimiento_stock` suma el origen "uso" (silobolsas y otros); el de los repuestos sigue siendo "uso de repuesto".
 
 #### Registro de decisiones, filas nuevas
 
 | 26 Dic 2026 | Silobolsas es una categoría de insumo, por unidad (RN-14) | Se compran y hay que saber cuántas quedan |
 |---|---|---|
-| 26 Dic 2026 | "Otro" admite litros, kilos o unidades (RN-14) | Para comprar cosas que no son agroquímicos ni repuestos |
-| 26 Dic 2026 | Nada se descuenta solo: armar una silobolsa de grano no resta una vacía, y lo que se cuenta por unidad no se usa en labores (RN-36) | No hay una carga de uso, y descontar solo daría un stock que nadie revisó |
+| 26 Dic 2026 | "Otro" admite litros, kilos, unidades o metros (RN-14) | Para comprar cosas que no son agroquímicos ni repuestos (caño, alambre) |
+| 26 Dic 2026 | Silobolsas y "otros" pagan IVA 21% (dueño) | Confirmado |
+| 26 Dic 2026 | El uso se carga a mano; armar una silobolsa de grano no descuenta una vacía (dueño) | Para saber lo que queda sin adivinar qué se usó |
+| 26 Dic 2026 | Lo comprado de nuevo se suma a la misma fila (dueño) | No juntar stock repartido en filas repetidas |
