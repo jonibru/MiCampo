@@ -711,6 +711,8 @@ class Worker:
         if "modificar" in b:
             self._responder_modificar(c, p)
             return
+        if self._descartar_reparto_viejo(c, p):
+            return
         if self._sumar_orden(c, p):
             return
         if es_hecho(m["texto"]) and not b["cargas"][b["actual"]]["datos"].get("de_orden") and self._hay_ordenes(c):
@@ -749,6 +751,46 @@ class Worker:
             self._responder(c, p, b, "no", Salida([textos.CORREGIR_O_CANCELAR], OPCIONES_NO))
         else:
             self._corregir(c, p)
+
+    def _descartar_reparto_viejo(self, c: Contexto, p: dict) -> bool:
+        """Al publicar el reparto en bolsas enteras (26/12/2026) puede quedar un borrador a medio confirmar con la cuenta
+        anterior, que descuenta de más: no se carga y se pide de nuevo. Lo demás del mensaje sigue. La corrección de una
+        carga ya hecha no entra: conserva las bolsas que ya tenía. Devuelve si había una."""
+        m, b = c.mensaje, p["borrador"]
+        labores = [i for i in self._pendientes(b) if b["cargas"][i]["tipo"] == "labor"]
+        sin_marca = [i for i in labores if not b["cargas"][i].get("reemplaza")
+                     and not b["cargas"][i]["datos"].get("reparto_entero")]
+        if not sin_marca:
+            return False
+        with self._tx(c, p["id"]) as conn:
+            preguntas = [f[0] for f in conn.execute(
+                "select detalle ->> 'texto' from evento_bot where mensaje_id = %s and paso = 'pregunta' "
+                "and detalle ->> 'texto' like %s", (p["id"], "%¿Reparto parejo %")).fetchall()]
+        de = {i: b["cargas"][i]["datos"].get("varios") for i in labores}
+        no_quiso = {de[i] for i in labores if b["cargas"][i]["datos"].get("reparto") is False} - {None}
+        viejas = [i for i in sin_marca if de[i] not in no_quiso
+                  and TIPOS["labor"].con_reparto_viejo(b["cargas"][i]["datos"], preguntas)]
+        accion = textos.interpretar_respuesta(m["texto"])
+        if accion == "cancelar":
+            return False
+        if not viejas:                           # es de antes, pero no tiene esa cuenta: sigue como uno nuevo
+            for i in sin_marca:
+                b["cargas"][i]["datos"]["reparto_entero"] = True
+            return False
+        varios = {de[i] for i in viejas} - {None}
+        viejas = [i for i in labores if i in viejas or de[i] in varios]
+        for i in viejas:
+            b["cargas"][i]["estado"] = "cancelada"
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "reparto_viejo", "cargas": viejas}, conn=conn)
+            salida = Salida([textos.REPARTO_VIEJO.format(resumen="; ".join(_resumen(b["cargas"][i]) for i in viejas))])
+            if accion is None:
+                salida.textos[0] += f" {textos.MENSAJE_NO_TOMADO}"
+            self._siguiente(conn, c, p, b, salida)
+            self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "reparto_viejo"})
+        self._enviar(c, salida)
+        return True
 
     # Pasos -------------------------------------------------------------------------------------------------------
 
@@ -1180,6 +1222,8 @@ class Worker:
             if self._separar(b, i):              # una labor en varios lotes: una carga por lote, y se revisan todas
                 return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
             revisiones[i] = revision
+        if self._repartir_de_nuevo(conn, b, pendientes):
+            return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
         if _es_orden(b["cargas"][pendientes[0]]):
             self._armar_ordenes(conn, c, mensaje_id, b, pendientes, salida)
             return "ejecutado"
@@ -1216,6 +1260,17 @@ class Worker:
         b["cargas"][i:i + 1] = [{**(carga if n == 0 else nueva), "datos": datos}
                                 for n, datos in enumerate(separadas)]
         return True
+
+    @staticmethod
+    def _repartir_de_nuevo(conn, b: dict, pendientes: list[int]) -> bool:
+        """Un total en bolsas dicho para varios lotes, según las ha con que quedó cada uno. Devuelve si cambió algo: hay
+        que revisarlas otra vez."""
+        labores: dict[str, list[dict]] = {}
+        for i in pendientes:
+            datos = b["cargas"][i]["datos"]
+            if b["cargas"][i]["tipo"] == "labor" and datos.get("varios"):
+                labores.setdefault(datos["varios"], []).append(datos)
+        return any([TIPOS["labor"].repartir_de_nuevo(conn, cargas) for cargas in labores.values()])
 
     def _hacer_pregunta(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, texto: str,
                         opciones: list[Opcion] | None, prefijo: str | None) -> None:
