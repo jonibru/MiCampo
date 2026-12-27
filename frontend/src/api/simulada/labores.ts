@@ -1,7 +1,7 @@
 // API simulada: labores y cierre de lote (docs/api-panel.md, "Labores"). Calcula costos y stock como la base
 // (RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36), con aritmética exacta, y copia sus mensajes.
 import { http, HttpResponse } from "msw";
-import type { CategoriaProducto, CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TipoLabor } from "../tipos";
+import type { CategoriaProducto, CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TipoLabor, UnidadInsumo } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
@@ -89,7 +89,7 @@ export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
     insumos: l.insumos.map((i) => {
       const p = estado.productos.find((x) => x.id === i.producto_id)!;
       return {
-        producto: { id: p.id, nombre: p.nombre, unidad: p.unidad }, dosis_ha: i.dosis_ha, cantidad_producto: i.cantidad_producto,
+        producto: { id: p.id, nombre: p.nombre, unidad: p.unidad }, dosis_ha: i.dosis_ha, unidad_dosis: i.unidad_dosis, cantidad_producto: i.cantidad_producto,
         ...(ve ? { precio_unitario_usd: i.precio_unitario, costo_usd: i.costo } : {}),
       };
     }),
@@ -369,7 +369,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
         estado.productos.push(p);
         copias.set(c.id, p);
       }
-      return { producto_id: p.id, dosis_ha: i.dosis_ha, cantidad_producto: aTexto(i.cantidad, 3), precio_unitario: i.precio === null ? null : aTexto(i.precio, 4), costo: i.costo === null ? null : aTexto(i.costo, 2) };
+      return { producto_id: p.id, dosis_ha: i.dosis_ha, unidad_dosis: i.unidad_dosis as UnidadInsumo, cantidad_producto: aTexto(i.cantidad, 3), precio_unitario: i.precio === null ? null : aTexto(i.precio, 4), costo: i.costo === null ? null : aTexto(i.costo, 2) };
     });
     const nueva: LaborSim = {
       id: nuevoId(), fecha: ev.fecha, lote_id: lote.id, ciclo_id: ciclo.id, tipo: ev.tipo.codigo, ha: aTexto(ev.ha, 2),
@@ -470,13 +470,13 @@ export function handlersLabores(obtener: () => EstadoSim) {
       const { estado, u } = e;
       const clave = request.headers.get("Idempotency-Key");
       const ya = clave ? estado.claves[`${u.id}:${clave}`] : undefined;
-      if (ya) return HttpResponse.json(aLabor(estado, estado.labores.find((x) => x.id === ya)!, u), { status: 201 });
+      if (ya) return HttpResponse.json({ ...aLabor(estado, estado.labores.find((x) => x.id === ya)!, u), avisos: [] }, { status: 201 });
       const cuerpo = await leerCuerpo(request);
       const ev = evaluar(estado, cuerpo);
       if (ev instanceof Response) return ev;
       const nueva = anotar(estado, u, ev);
       if (clave) estado.claves[`${u.id}:${clave}`] = nueva.id;
-      return HttpResponse.json(aLabor(estado, nueva, u), { status: 201 });
+      return HttpResponse.json({ ...aLabor(estado, nueva, u), avisos: ev.avisos }, { status: 201 });
     }),
 
     http.post("*/api/labores/varias/revisar", async ({ request }) => {

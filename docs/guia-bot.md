@@ -45,7 +45,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 
 **Varios lotes en un mensaje (desde el 21/12):** "ayer sembré soja en el lote 4 y 5 de Sánchez", "del 2 al 5", "todo el campo de Kusmac" o "todo Sánchez menos el 3". Arma una carga por lote y las muestra juntas, con las hectáreas de cada uno: "Sí" carga todas, "la 2 no" saca ese lote y "la 2 fueron 40 ha" corrige ese. Lo que falte (la dosis, la variedad) se pregunta una sola vez.
 - Si un lote no se encuentra, pregunta: no carga los demás en silencio.
-- Un total para todos ("270 bolsas entre los dos") no se reparte solo: pregunta si va parejo por hectárea.
+- Un total para todos ("270 bolsas entre los dos") no se reparte solo: pregunta si va parejo por hectárea. Las bolsas se reparten enteras y suman justo lo dicho (270 en 120 y 103 ha: 145 y 125).
 - Si cada lote lleva algo distinto ("40 ha en el 4 y 30 en el 5"), cada uno queda con lo suyo.
 
 **"Misma dosis que el lote 5" (desde el 21/12):** el sistema copia los productos y las dosis de la última labor de ese tipo en ese lote ("la misma que la anterior" es la última que cargó la persona) y dice de dónde los copió. Se puede cambiar algo ("pero con 3 litros de paraquat"). Si no la encuentra, pregunta. Una pulverización o fertilización sin productos siempre lo avisa antes de cargar.

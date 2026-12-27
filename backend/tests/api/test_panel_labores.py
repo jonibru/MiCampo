@@ -167,6 +167,20 @@ def test_productos(cliente, est):
 
 # Labores ----------------------------------------------------------------------------------------------------------
 
+def test_guardar_devuelve_el_stock_que_quedo_negativo_despues_de_revisar(cliente, est):
+    """RN-32: otra carga se lleva el stock entre la revisión y el guardado. Sin importes (RB-18)."""
+    prod = crear_producto(cliente, est)
+    ok(cliente.post("/api/compras", json={"fecha": "2026-12-01", "items": [
+        {"producto_id": prod["producto_id"], "cantidad": "150"}]}, headers=est["h_dueno"]), 201)
+    cuerpo = labor(est, insumos=[{"producto_id": prod["producto_id"], "dosis_ha": "2", "unidad": "l"}])
+    rev = ok(cliente.post("/api/labores/revisar", json=cuerpo, headers=est["h_encargado"]))
+    assert not any("stock" in a for a in rev["avisos"])
+    ok(cliente.post("/api/labores", json=cuerpo, headers=est["h_dueno"]), 201)
+    guardada = ok(cliente.post("/api/labores", json=cuerpo, headers=est["h_encargado"]), 201)
+    assert "Ojo: el stock de Glifosato queda en -50 l." in guardada["avisos"]
+    assert "costos" not in guardada and not any("US$" in a for a in guardada["avisos"])
+
+
 def test_revisar_guardar_listar_y_anular(cliente, est):
     prod = crear_producto(cliente, est)
     cuerpo = labor(est, insumos=[{"producto_id": prod["producto_id"], "dosis_ha": "2", "unidad": "l"}])
@@ -178,6 +192,7 @@ def test_revisar_guardar_listar_y_anular(cliente, est):
 
     clave = {"Idempotency-Key": str(uuid.uuid4()), **est["h_dueno"]}
     guardada = ok(cliente.post("/api/labores", json=cuerpo, headers=clave), 201)
+    assert guardada["avisos"] == rev["avisos"]
     assert ok(cliente.post("/api/labores", json=cuerpo, headers=clave), 201) == guardada     # RNF-01
     lista = ok(cliente.get("/api/labores", params={"lote_id": str(est["lote"])}, headers=est["h_dueno"]))
     assert [l["id"] for l in lista["labores"]] == [guardada["id"]]

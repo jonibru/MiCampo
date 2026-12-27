@@ -42,6 +42,10 @@ NO_ENTENDI_DATO = "No entendí «{dicho}»."
 QUEDAN = "Entendí «{dicho}», pero hay {n} que coinciden. ¿Cuál?"
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
+# Un borrador de antes del 26/12/2026, con la cuenta que descontaba bolsas de más.
+REPARTO_VIEJO = ("Cambié la forma de repartir las bolsas entre lotes, y esta carga ({resumen}) tenía la cuenta anterior, que podía "
+                 "descontar de más. No la cargué: mandámela de nuevo, por favor.")
+MENSAJE_NO_TOMADO = "Tu último mensaje tampoco lo tomé: si era otra cosa, repetímelo."
 ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
 CONFIRMAR_DESHACER = "Tu última carga fue:\n\n{resumen}.\n\n¿La anulo?"
 DESHACER_CANCELADO = "Listo, no anulé nada."

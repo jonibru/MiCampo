@@ -31,8 +31,8 @@ const LABOR: LaborSim = {
   id: "la-iva", fecha: HOY, lote_id: "lo-1", ciclo_id: "ci-1", tipo: "fertilizacion", ha: "100.00", distancia_surcos_cm: null, descripcion: null,
   contratado: true, personal_propio: false, temporales: null, costo_real: null, ...COMUN,
   insumos: [
-    { producto_id: "pr-1", dosis_ha: "5.000", cantidad_producto: "500.000", precio_unitario: "4.2000", costo: "2100.00" },
-    { producto_id: "pr-2", dosis_ha: "30.000", cantidad_producto: "3000.000", precio_unitario: "0.6000", costo: "1800.00" },
+    { producto_id: "pr-1", dosis_ha: "5.000", unidad_dosis: "l" as const, cantidad_producto: "500.000", precio_unitario: "4.2000", costo: "2100.00" },
+    { producto_id: "pr-2", dosis_ha: "30.000", unidad_dosis: "kg" as const, cantidad_producto: "3000.000", precio_unitario: "0.6000", costo: "1800.00" },
   ],
   costos: { precio_servicio_ha_usd: "10.0000", costo_servicio_usd: "1000.00", costo_insumos_usd: "3900.00", costo_total_usd: "4900.00", costo_total_ha_usd: "49.00", costo_incompleto: false },
 };

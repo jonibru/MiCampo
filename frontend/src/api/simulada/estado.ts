@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { AlquilerCampo, CategoriaProducto, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada } from "../tipos";
+import type { AlquilerCampo, CategoriaProducto, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -220,7 +220,7 @@ export interface LaborSim {
   /** Con todos los importes; el GET los quita si el rol no ve costos. */
   temporales: Required<TemporalesLabor> | null;
   costo_real: CostoReal | null;
-  insumos: { producto_id: string; dosis_ha: string | null; cantidad_producto: string; precio_unitario: string | null; costo: string | null }[];
+  insumos: { producto_id: string; dosis_ha: string | null; unidad_dosis: UnidadInsumo; cantidad_producto: string; precio_unitario: string | null; costo: string | null }[];
   costos: { precio_servicio_ha_usd: string | null; costo_servicio_usd: string | null; costo_insumos_usd: string; costo_total_usd: string; costo_total_ha_usd: string; costo_incompleto: boolean };
   origen: Origen;
   creado_por: string;
@@ -405,7 +405,7 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
       id: nuevoId(), fecha: sumarDias(fechaHoy, -dias), decimos, origen, creado_por: por,
       creado_en: `${sumarDias(fechaHoy, -dias)}T20:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
     });
-    const insumo = { producto_id: "pr-1", dosis_ha: "2.5000", cantidad_producto: "300.000", precio_unitario: "4.2000", costo: "1260.00" };
+    const insumo = { producto_id: "pr-1", dosis_ha: "2.5000", unidad_dosis: "l" as const, cantidad_producto: "300.000", precio_unitario: "4.2000", costo: "1260.00" };
     estado.labores.push(
       {
         id: "la-1", fecha: sumarDias(fechaHoy, -1), lote_id: "lo-1", ciclo_id: "ci-1", tipo: "pulverizacion_mosquito", ha: "120.00",

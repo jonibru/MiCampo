@@ -28,6 +28,25 @@ describe("detalle de una labor", () => {
     expect(quien.getByText("WhatsApp")).toBeInTheDocument();
   });
 
+  it("la dosis se muestra en la unidad en que se cargó y el total en la del producto (RN-13)", async () => {
+    const { usuario } = abrir("dueno", "/labores/nueva");
+    await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
+    await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Siembra");
+    await usuario.click(screen.getByRole("button", { name: "Agregar insumo" }));
+    await usuario.type(screen.getByLabelText("Buscar producto"), "soja");
+    await usuario.click(await screen.findByRole("button", { name: /^Soja DM 46i20/ }));
+    await usuario.type(screen.getByLabelText("Dosis por ha de Soja DM 46i20"), "60");
+    await revisarYGuardar(usuario);
+    await usuario.click(await screen.findByRole("button", { name: "Guardar igual" })); // la semilla no tiene stock cargado
+    await screen.findByText(/^Listo: siembra/);
+    const id = estadoSimulada().labores.at(-1)!.id;
+    cleanup();
+    abrir("dueno", `/labores/${id}`);
+    const insumos = await screen.findByRole("region", { name: "Insumos" });
+    expect(insumos).toHaveTextContent("60 kg/ha, 120 bolsas");
+    expect(insumos).not.toHaveTextContent("bolsas/ha");
+  });
+
   it("cargado en pesos muestra los dólares y también lo dicho en pesos con el dólar usado (RN-01)", async () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
