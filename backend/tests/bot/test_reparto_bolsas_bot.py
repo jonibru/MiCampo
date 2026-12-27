@@ -4,11 +4,13 @@ El reparto es el del panel: bolsas enteras según las ha de cada lote. Con la do
 270 bolsas en 120 y 103 ha descontaban 271 (146 + 125).
 """
 import json
+from datetime import date
 from decimal import Decimal as D
 
 import pytest
 from bot.test_varios_lotes_bot import decir, extraccion  # noqa: F401  (decir es un fixture)
 from db.helpers import crear_establecimiento
+from micampo.bot.cargas.labor import Labor
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
 from micampo.db import transaccion
 from micampo.operaciones import campos as c
@@ -177,14 +179,15 @@ def test_un_solo_lote_sigue_igual(decir, admin, est):
 
 # Bordes de la revisión del 26/12/2026 -------------------------------------------------------------------------------
 
-def como_antes(admin, est):
+def como_antes(admin, est, dosis="1.2108", reparto=True):
     """Deja el borrador que se está confirmando como lo guardaba el bot antes del 26/12/2026: solo la dosis redondeada."""
     id_, b = admin.execute("select id, borrador from mensaje_bot where establecimiento_id = %s "
                            "and estado = 'esperando_confirmacion'", (est["est"],)).fetchone()
     for carga in b["cargas"]:
         carga["datos"].pop("reparto_entero", None)
+        carga["datos"]["reparto"] = reparto
         for i in carga["datos"].get("insumos") or []:
-            i.update(dosis_ha="1.2108", cantidad=None)
+            i.update(dosis_ha=dosis, cantidad=None)
             i.pop("repartido", None)
             i.pop("partes", None)
     admin.execute("update mensaje_bot set borrador = %s where id = %s", (json.dumps(b), id_))
@@ -273,3 +276,65 @@ def test_si_con_las_ha_nuevas_no_alcanza_se_pregunta_lote_por_lote(decir, admin,
     decir("1 bolsa en total")
     decir("Sí")
     assert bolsas(admin, est) == {"Lote 1": D(2), "Lote 2": D(1)}
+
+
+def nombrando_el_lote(admin, est, cuales):
+    """Lo que hacía el bot de antes al corregir la fecha nombrando el lote: se pierde `reparto` y queda la dosis."""
+    id_, b = admin.execute("select id, borrador from mensaje_bot where establecimiento_id = %s "
+                           "and estado = 'esperando_confirmacion'", (est["est"],)).fetchone()
+    for n in cuales:
+        datos, _ = Labor().corregir(b["cargas"][n]["datos"], extraccion(lote=str(n + 1), campo="Sánchez", fecha_dicha="ayer"),
+                                    date.fromisoformat(b["referencia"]))
+        assert datos["reparto"] is None and datos["insumos"][0]["dosis_ha"] == "1.2108"
+        b["cargas"][n]["datos"] = datos
+    admin.execute("update mensaje_bot set borrador = %s where id = %s", (json.dumps(b), id_))
+
+
+@pytest.mark.parametrize("cuales", [[0], [1], [0, 1]])
+@pytest.mark.parametrize("respuesta", ["Sí", "la 1 fue ayer"])
+def test_un_borrador_viejo_que_perdio_el_reparto_tampoco_se_carga(decir, admin, est, cuales, respuesta):
+    decir("270 bolsas entre el 1 y el 2", **siembra())
+    decir("Sí")
+    como_antes(admin, est)
+    nombrando_el_lote(admin, est, cuales)
+    assert "No la cargué" in decir(respuesta)
+    assert bolsas(admin, est) == {} and stock(admin, est) == 0
+
+
+def test_un_borrador_viejo_con_la_dosis_dicha_por_ha_se_carga(decir, admin, est):
+    pedido = siembra()
+    pedido["insumos"][0] |= {"cantidad": None, "dosis_ha": 1}
+    decir("1 bolsa por ha en el 1 y el 2", **pedido)
+    como_antes(admin, est, dosis="1", reparto=None)
+    decir("Sí")
+    assert bolsas(admin, est) == {"Lote 1": D(120), "Lote 2": D(103)}
+
+
+def test_un_borrador_viejo_que_no_quiso_el_reparto_se_carga(decir, admin, est):
+    decir("270 bolsas entre el 1 y el 2", **siembra())
+    decir("No")
+    decir("1 bolsa por ha")
+    como_antes(admin, est, dosis="1", reparto=False)
+    decir("Sí")
+    assert bolsas(admin, est) == {"Lote 1": D(120), "Lote 2": D(103)}
+
+
+def test_con_la_cuenta_nueva_corregir_nombrando_los_lotes_mantiene_el_total(decir, admin, est, modelo):
+    decir("270 bolsas entre el 1 y el 2", **siembra())
+    decir("Sí")
+    for n in (1, 2):
+        modelo.extracciones[f"es el lote {n} y fue ayer"] = extraccion(lote=str(n), campo="Sánchez", fecha_dicha="ayer")
+        decir(f"la {n} es el lote {n} y fue ayer")
+    decir("Sí")
+    assert bolsas(admin, est) == {"Lote 1": D(145), "Lote 2": D(125)}
+
+
+def test_con_la_cuenta_nueva_no_quiso_el_reparto_y_corrige_el_lote(decir, admin, est, modelo):
+    """La dosis la dijo la persona: que se haya preguntado por el reparto no la vuelve vieja."""
+    decir("270 bolsas entre el 1 y el 2", **siembra())
+    decir("No")
+    decir("1 bolsa por ha")
+    modelo.extracciones["es el lote 3"] = extraccion(lote="3", campo="Sánchez")
+    decir("la 2 es el lote 3")
+    decir("Sí")
+    assert bolsas(admin, est) == {"Lote 1": D(120), "Lote 3": D(50)}

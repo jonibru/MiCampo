@@ -758,13 +758,27 @@ class Worker:
         carga ya hecha no entra: conserva las bolsas que ya tenía. Devuelve si había una."""
         m, b = c.mensaje, p["borrador"]
         labores = [i for i in self._pendientes(b) if b["cargas"][i]["tipo"] == "labor"]
-        viejas = [i for i in labores if not b["cargas"][i].get("reemplaza")
-                  and TIPOS["labor"].con_reparto_viejo(b["cargas"][i]["datos"])]
-        accion = textos.interpretar_respuesta(m["texto"])
-        if not viejas or accion == "cancelar":
+        sin_marca = [i for i in labores if not b["cargas"][i].get("reemplaza")
+                     and not b["cargas"][i]["datos"].get("reparto_entero")]
+        if not sin_marca:
             return False
-        varios = {b["cargas"][i]["datos"].get("varios") for i in viejas} - {None}
-        viejas = [i for i in labores if i in viejas or b["cargas"][i]["datos"].get("varios") in varios]
+        with self._tx(c, p["id"]) as conn:
+            preguntas = [f[0] for f in conn.execute(
+                "select detalle ->> 'texto' from evento_bot where mensaje_id = %s and paso = 'pregunta' "
+                "and detalle ->> 'texto' like %s", (p["id"], "%¿Reparto parejo %")).fetchall()]
+        de = {i: b["cargas"][i]["datos"].get("varios") for i in labores}
+        no_quiso = {de[i] for i in labores if b["cargas"][i]["datos"].get("reparto") is False} - {None}
+        viejas = [i for i in sin_marca if de[i] not in no_quiso
+                  and TIPOS["labor"].con_reparto_viejo(b["cargas"][i]["datos"], preguntas)]
+        accion = textos.interpretar_respuesta(m["texto"])
+        if accion == "cancelar":
+            return False
+        if not viejas:                           # es de antes, pero no tiene esa cuenta: sigue como uno nuevo
+            for i in sin_marca:
+                b["cargas"][i]["datos"]["reparto_entero"] = True
+            return False
+        varios = {de[i] for i in viejas} - {None}
+        viejas = [i for i in labores if i in viejas or de[i] in varios]
         for i in viejas:
             b["cargas"][i]["estado"] = "cancelada"
         with self._tx(c, p["id"]) as conn:

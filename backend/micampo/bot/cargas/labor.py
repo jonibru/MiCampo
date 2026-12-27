@@ -64,8 +64,8 @@ Datos del borrador (números como texto, ids como texto):
      "cerrar_lote": bool | None, "semillas_metro",
      "todo_el_campo": bool, "lotes": [{"id", "nombre", "ha"}] | None (varios lotes, hasta que se separan; mientras tanto
      se revisa con el primero), "varios": str (la misma marca en las cargas que salieron de una sola),
-     "reparto": bool | None (si se reparten parejo los totales dichos para varios lotes), "reparto_entero": bool (se
-     repartió en bolsas enteras; los borradores de antes del 26/12/2026 no lo tienen), "ha_dichas": str | None (las
+     "reparto": bool | None (si se reparten parejo los totales dichos para varios lotes), "reparto_entero": bool (los
+     totales se reparten en bolsas enteras; los borradores de antes del 26/12/2026 no lo tienen), "ha_dichas": str | None (las
      dichas para varios lotes, si no son la suma de todos: se preguntan por lote),
      "de_orden": str (lo que dijo al avisar que una orden está hecha), "opciones_orden": [{"id", "nombre"}] | None,
      "orden_elegida": id | None, "orden_id", "orden": "Orden 001" (cuando ya se sabe cuál),
@@ -464,6 +464,7 @@ class Labor:
             "cerrar_lote": None, "semillas_metro": _semillas_metro(extraido.get("semillas_metro")),
             "todo_el_campo": extraido.get("todo_el_campo") is True,
             "igual_que": (extraido.get("igual_que") or "").strip() or None,
+            "reparto_entero": True,
         }
 
     def marcar_sin_aclarar(self, insumos: list[dict], texto: str) -> None:
@@ -1113,12 +1114,18 @@ class Labor:
         return suyo
 
     @staticmethod
-    def con_reparto_viejo(datos: dict) -> bool:
+    def con_reparto_viejo(datos: dict, preguntas: list[str]) -> bool:
         """Un borrador de antes del 26/12/2026 con un total en bolsas ya pasado a dosis redondeada: descontaría de más, y
-        el total que se dijo no está."""
-        return bool(datos.get("reparto")) and not datos.get("reparto_entero") and any(
-            i.get("dosis_ha") is not None and "bolsa" in (i.get("unidad_producto"), (i.get("nuevo") or {}).get("unidad"))
-            for i in datos["insumos"])
+        el total que se dijo no está. `preguntas`: las de reparto que se hicieron en ese mensaje. Hacen falta porque corregir
+        nombrando el lote borraba `reparto` y dejaba la dosis."""
+        if datos.get("reparto_entero") or datos.get("reparto") is False:
+            return False
+        en_bolsas = [i for i in datos["insumos"] if i.get("dosis_ha") is not None
+                     and "bolsa" in (i.get("unidad_producto"), (i.get("nuevo") or {}).get("unidad"))]
+        if datos.get("reparto") or datos.get("varios") or datos.get("lotes"):
+            return bool(en_bolsas and (datos.get("reparto") or preguntas))
+        # Quedó en un solo lote: solo si se preguntó por ese producto (puede ser otra labor del mismo mensaje).
+        return any(f" de {_nombre_insumo(i)} (" in p for i in en_bolsas for p in preguntas)
 
     def repartir_de_nuevo(self, conn, cargas: list[dict]) -> bool:
         """Los datos de las cargas de una misma labor en varios lotes, ya completas. Si las ha no son las del reparto (se
