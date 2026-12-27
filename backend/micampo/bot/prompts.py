@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-26.11"
+VERSION_PROMPT = "2026-12-26.12"
 
 CONTEXTO = """
 
@@ -450,7 +450,10 @@ cosas. Se compra una cantidad y la van trayendo de a poco, así que importa cuá
   cosas de los mismos litros ("compré 1000 litros y ya los trajeron"). null si no dice cuál ("anotá 3000 litros de
   gasoil", "cargamos 3000 litros de gasoil"): un precio solo no alcanza para saberlo.
 - litros: los litros de gasoil. null si no se dicen.
-- precio_litro: el precio por litro, si se dice. null si no.
+- precio_litro: el precio por litro, si se dice, tal como lo dice, sin hacer cuentas. null si no.
+- precio_por: por cuánto gasoil es ese precio: "litro" si es por litro o no lo aclara; "mil_litros" si es por los mil litros
+  o por metro cúbico ("a 1200 dólares los mil litros" es precio_litro 1200, precio_por mil_litros); "otra" si es por otra
+  cosa ("240 el tambor"). Se omite si no hay precio_litro.
 - total: el importe total (de la factura), solo si se dice el total y no el precio por litro. null si no.
 - moneda: ARS si dice pesos, USD si dice dólares, null si no dice.
 - iva: "incluido" si dice que el precio es con IVA, "aparte" si dice que es más IVA o sin IVA. null si no nombra el IVA. El
@@ -459,8 +462,9 @@ cosas. Se compra una cantidad y la van trayendo de a poco, así que importa cuá
     + _FECHA + _NUMEROS + _CORRECCION,
     _objeto({"movimiento": {"anyOf": [{"type": "string", "enum": ["compra", "entrega", "compra_entregada"]},
                                       {"type": "null"}]},
-             "litros": _NUMERO, "precio_litro": _NUMERO, "total": _NUMERO, "moneda": _MONEDA, "iva": _IVA,
-             "proveedor": _TEXTO, "fecha_dicha": _TEXTO}),
+             "litros": _NUMERO, "precio_litro": _NUMERO, "precio_por": {"type": "string", "enum": ["litro", "mil_litros", "otra"]},
+             "total": _NUMERO, "moneda": _MONEDA, "iva": _IVA, "proveedor": _TEXTO, "fecha_dicha": _TEXTO},
+            opcionales=("precio_por",)),
 )
 
 EXTRACTORES["silobolsa"] = (
@@ -504,7 +508,9 @@ _ITEM_COMPRA = _objeto({
     "cantidad": {"type": "number"},
     "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa", "unidad", "m"]},
     "precio": {"type": "number"},
-    "precio_por": {"type": "string", "enum": ["unidad", "total"]},
+    # La unidad del precio, aparte de la de la cantidad («5000 kilos a 30 la tonelada»). Va acá y no en un campo más: los
+    # opcionales tienen un tope en la API.
+    "precio_por": {"type": "string", "enum": ["l", "cc", "kg", "g", "t", "bolsa", "m", "unidad", "total", "otra"]},
     "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante",
                                              "fertilizante", "semilla", "silobolsa", "repuesto", "otro"]},
     "cultivo": {"type": "string"},
@@ -543,8 +549,13 @@ rioplatense ("compré 200 litros de glifosato a 4,5 dólares el litro"). El gaso
 
 - items: cada producto comprado, con producto (el nombre como lo dice, con la concentración si la dice:
   "glifosato 66"), la cantidad y su unidad (l, cc, kg, g, t para toneladas, bolsa, m para metros, o unidad para lo que
-  se cuenta de a uno: "20 silobolsas", "2 filtros"), y el precio si se dice:
-  precio y precio_por ("unidad" si es por litro, kilo, bolsa o cada uno; "total" si es lo que costó todo ese producto).
+  se cuenta de a uno: "20 silobolsas", "2 filtros"), y el precio si se dice, con precio y precio_por.
+  unidad es solo la de la cantidad y precio_por la del precio, que puede ser otra: "5000 kilos a 30 la tonelada" es
+  cantidad 5000, unidad kg, precio 30, precio_por t; "5 toneladas a 0,03 el kilo" es unidad t, precio_por kg. Los números
+  van como se dicen, sin convertir. Si la cantidad se dice sin unidad ("compré 5 de urea a 30 la tonelada"), unidad se omite.
+  precio_por: l, cc, kg, g, t, bolsa o m si dice por cuál es ("el litro", "la tonelada", "por bolsa"); "unidad" si es cada
+  uno o si no dice por qué es ("200 litros a 4,5"); "total" si es lo que costó todo ese producto; "otra" si es por algo
+  que no está en la lista ("el quintal", "el bidón", "los 100 kilos").
   Además, la categoría del producto si se dice o si el nombre la deja clara ("glifosato" es herbicida, "urea" es
   fertilizante), o se omite; en semillas, el cultivo ("soja", "maíz") y los kg por bolsa si se dicen. "silobolsa" son
   las bolsas para guardar grano; "repuesto", los filtros, las correas, las cubiertas o lo que la persona llame

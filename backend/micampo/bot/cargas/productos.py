@@ -52,6 +52,11 @@ def fmt_cantidad(cuanto, unidad: str | None, *, por_ha: bool) -> str:
     return f"{fmt_numero(cuanto, 4)} {UNIDAD_TEXTO.get(unidad, unidad or '')}".strip() + ("/ha" if por_ha else " en total")
 
 
+def unidad_dicha(item: dict) -> str | None:
+    """La unidad dicha con la cantidad o, si no, con el precio («200 a 5 el litro»)."""
+    return item.get("unidad") or item.get("precio_unidad")
+
+
 def unidad_nuevo(categoria: str | None, unidad_dicha: str | None) -> str | None:
     """RB-28: la unidad del producto nuevo sale de lo dicho (litros o cc, kilos, gramos o toneladas); la semilla,
     en bolsas; las silobolsas y los repuestos, por unidad. «Otro» también admite unidades y metros."""
@@ -433,7 +438,7 @@ def responder(item: dict, que: str | None, texto: str, nuevo) -> bool:
             (c for c in categorias if normalizar(texto) in (c, *_DICHAS.get(c, ()))), None)
         if categoria is None:
             return False
-        n.update(categoria=categoria, unidad=unidad_nuevo(categoria, item.get("unidad")))
+        n.update(categoria=categoria, unidad=unidad_nuevo(categoria, unidad_dicha(item)))
         return True
     unidades = _unidades(n)
     k = elegido(texto, len(unidades))

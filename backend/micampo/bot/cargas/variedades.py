@@ -62,7 +62,8 @@ def _unida(partes: list[dict]) -> dict | None:
 
 
 def _mismo_precio(a: dict, b: dict) -> bool:
-    return Decimal(a["precio"]) == Decimal(b["precio"]) and a.get("precio_por") == b.get("precio_por")
+    unidades = {p["precio_unidad"] for p in (a, b) if p.get("precio_unidad")}
+    return Decimal(a["precio"]) == Decimal(b["precio"]) and a.get("precio_por") == b.get("precio_por") and len(unidades) < 2
 
 
 def _misma_cantidad(a: dict, b: dict) -> bool:

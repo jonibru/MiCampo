@@ -1,0 +1,10 @@
+nombre = "«5000 kilos a 30 la tonelada» son 150 dólares, no 150.000"
+origen = "Revisión del 26/12/2026 (RF-04, RB-08)"
+causa = "esquema"
+
+[[turnos]]
+persona = "Compré 5000 kilos de arena a 30 dólares la tonelada."
+contiene = ["Compra: 5.000 kg de Arena", "US$ 30 la tonelada", "Total: US$ 150."]
+
+[resultado]
+cargadas = {}
