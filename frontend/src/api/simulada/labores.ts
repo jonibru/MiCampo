@@ -102,6 +102,16 @@ export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
   };
 }
 
+/** Como `repartir` del backend: partes proporcionales a las ha que suman exactamente el total. */
+function repartir(total: bigint, ha: bigint[]): bigint[] {
+  const suma = ha.reduce((s, h) => s + h, 0n);
+  const partes = ha.map((h) => (total * h) / suma);
+  const porResto = ha.map((_, n) => n).sort((a, b) => Number(((total * ha[b]) % suma) - ((total * ha[a]) % suma)) || a - b);
+  const sobran = Number(total - partes.reduce((s, p) => s + p, 0n));
+  for (const n of porResto.slice(0, sobran)) partes[n] += 1n;
+  return partes;
+}
+
 export function handlersLabores(obtener: () => EstadoSim) {
   function infoDe(estado: EstadoSim, raw: Record<string, unknown>, base: string): Info | Response {
     const pid = esTexto(raw.producto_id) ? raw.producto_id : null;
@@ -323,9 +333,114 @@ export function handlersLabores(obtener: () => EstadoSim) {
         dosis_ha: i.dosis_ha, unidad_dosis: i.unidad_dosis as "l", cantidad_producto: aTexto(i.cantidad, 3), stock_despues: aTexto(i.stock_despues, 3),
         ...(ve ? { precio_unitario_usd: i.precio === null ? null : aTexto(i.precio, 4), costo_usd: i.costo === null ? null : aTexto(i.costo, 2) } : {}),
       })),
-      ...(ve ? { costos: { ...ev.costos, ...(muestraIva(estado, u) ? { iva: ivaDeCostos(ev.insumos.map((i) => ({ producto: i.info, costo: i.costo === null ? null : aTexto(i.costo, 2) }))) } : {}) } } : {}),
+      ...(ve ? { costos: { ...ev.costos, ...(muestraIva(estado, u) ? { iva: ivaDeCostos(ev.insumos.map((i) => ({ producto: i.info, costo: i.costo === null ? null : aTexto(i.costo, 2) }))) } : {}) }, costo_real: ev.datos.costo_real } : {}),
       avisos: ev.avisos,
     };
+  }
+
+  /** Escribe lo evaluado: ciclo, productos copiados y la labor. */
+  function anotar(estado: EstadoSim, u: UsuarioSim, ev: Evaluacion): LaborSim {
+    const lote = ev.lote;
+    // El ciclo: se crea en preparación con la primera labor; la siembra lo abre con su cultivo (RN-02).
+    let ciclo = lote.ciclo;
+    if (!ciclo) {
+      ciclo = { id: nuevoId(), estado: "en_preparacion", nombre: "en preparación", cultivo: null, fecha_inicio: ev.fecha, ha_limpias: lote.ha_limpias };
+    } else if (ev.fecha < ciclo.fecha_inicio) {
+      ciclo = { ...ciclo, fecha_inicio: ev.fecha };
+    }
+    if (ev.tipo.codigo === "siembra") {
+      const cultivo = CULTIVOS.find((c) => c.id === ev.datos.cultivo_id)!;
+      ciclo = { ...ciclo, estado: "abierto", cultivo: { id: cultivo.id, nombre: cultivo.nombre }, nombre: nombreCiclo(cultivo.nombre, ev.fecha) };
+    }
+    lote.ciclo = ciclo;
+    // Los productos del catálogo se copian al establecimiento al usarlos por primera vez (RF-03).
+    const copias = new Map<string, ProductoSim>();
+    const lineas = ev.insumos.map((i) => {
+      let p = i.info.producto ?? copias.get(i.info.catalogo!.id);
+      if (!p) {
+        const c = i.info.catalogo!;
+        p = { id: nuevoId(), catalogo_id: c.id, nombre: c.nombre, categoria: c.categoria, unidad: c.unidad, cultivo_id: c.cultivo_id, kg_por_bolsa: c.kg_por_bolsa, semillas_por_bolsa: c.semillas_por_bolsa, precio: c.precio, stock: "0.000" };
+        estado.productos.push(p);
+        copias.set(c.id, p);
+      }
+      return { producto_id: p.id, dosis_ha: i.dosis_ha, cantidad_producto: aTexto(i.cantidad, 3), precio_unitario: i.precio === null ? null : aTexto(i.precio, 4), costo: i.costo === null ? null : aTexto(i.costo, 2) };
+    });
+    const nueva: LaborSim = {
+      id: nuevoId(), fecha: ev.fecha, lote_id: lote.id, ciclo_id: ciclo.id, tipo: ev.tipo.codigo, ha: aTexto(ev.ha, 2),
+      distancia_surcos_cm: ev.datos.distancia_surcos_cm, resiembra: ev.datos.resiembra, notas: ev.datos.notas, descripcion: ev.datos.descripcion, contratado: ev.datos.contratado, personal_propio: false,
+      temporales: null, costo_real: ev.datos.costo_real, insumos: lineas, costos: ev.costos,
+      origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
+    };
+    estado.labores.push(nueva);
+    return nueva;
+  }
+
+  /**
+   * La misma labor en varios lotes: se hace lote por lote sobre una copia del estado, así cada uno ve el stock que
+   * dejó el anterior. Quien guarda aplica la copia; si algo falla, no queda nada.
+   */
+  async function varias(estado: EstadoSim, u: UsuarioSim, cuerpo: unknown) {
+    if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
+    const pedidos = Array.isArray(cuerpo.lotes) ? (cuerpo.lotes as { lote_id: string; ha: string }[]) : [];
+    if (pedidos.length === 0) return invalido("Elegí al menos un lote.", "lotes");
+    const copia = structuredClone(estado);
+    const ha = pedidos.map((p) => aBig(p.ha, 2) ?? 0n);
+    const haValidas = ha.every((h) => h > 0n);
+    const insumos = (Array.isArray(cuerpo.insumos) ? cuerpo.insumos : []) as Record<string, unknown>[];
+    const cantidades: (string[] | null)[] = [];
+    for (const [k, i] of insumos.entries()) {
+      const total = esTexto(i.cantidad) ? aBig(i.cantidad, 3) : null;
+      if (total === null || total <= 0n || !haValidas) { cantidades.push(null); continue; }
+      const info = infoDe(copia, i, `insumos.${k}`);
+      if (info instanceof Response) return info;
+      // Lo que se cuenta en bolsas se reparte en bolsas enteras; `porBolsa` en milésimas de la unidad dicha.
+      const porBolsa = info.unidad !== "bolsa" ? null : i.unidad === "kg" ? aBig(info.kg_por_bolsa!, 3)!
+        : i.unidad === "semilla" ? BigInt(info.semillas_por_bolsa!) * 1000n : 1000n;
+      let partes: bigint[];
+      if (porBolsa === null) partes = repartir(total, ha);
+      else {
+        const bolsas = (total + porBolsa - 1n) / porBolsa;
+        const enteras = repartir(bolsas, ha);
+        partes = enteras.map((b) => b * porBolsa);
+        const mayor = enteras.indexOf(enteras.reduce((m, b) => (b > m ? b : m), 0n));
+        if (partes.every((p) => p > 0n)) partes[mayor] += total - bolsas * porBolsa;
+      }
+      if (partes.some((p) => p <= 0n)) {
+        return invalido(`No alcanza para los ${pedidos.length} lotes: ${porBolsa === null ? "la cantidad es muy chica" : "las bolsas van enteras"}. Cargá la dosis por ha o cada lote por separado.`, `insumos.${k}.cantidad`);
+      }
+      cantidades.push(partes.map((p) => aTexto(p, 3)));
+    }
+    const real = esObjeto(cuerpo.costo_real) ? cuerpo.costo_real : null;
+    const totalCosto = real && real.por === "total" && esTexto(real.importe) ? aBig(real.importe, 2) : null;
+    const costos = totalCosto === null || !haValidas ? null : repartir(totalCosto, ha).map((p) => aTexto(p, 2));
+    const labores: LaborSim[] = [];
+    const revisiones: RevisionLabor[] = [];
+    for (const [n, p] of pedidos.entries()) {
+      const ev = evaluar(copia, {
+        ...cuerpo, lote_id: p.lote_id, ha: p.ha,
+        costo_real: costos ? { ...real, importe: costos[n] } : cuerpo.costo_real,
+        insumos: insumos.map((i, k) => (cantidades[k] ? { ...i, cantidad: cantidades[k]![n] } : i)),
+      });
+      if (ev instanceof Response) {
+        const e = (await ev.json()) as { mensaje: string; campo?: string; codigo?: string };
+        const delLote = e.codigo === "ha_de_mas" || e.codigo === "otro_ciclo_abierto" || e.codigo === "ciclo_cerrado" || e.campo === "lote_id" || e.campo === "ha";
+        const lote = copia.lotes.find((l) => l.id === p.lote_id);
+        const nombre = lote && `${lote.nombre} (${copia.campos.find((c) => c.id === lote.campo_id)!.nombre})`;
+        if (!delLote) return invalido(e.mensaje, e.campo, e.codigo);
+        const campo = e.codigo === "ciclo_cerrado" ? e.campo : `lotes.${n}.${e.codigo === "ha_de_mas" ? "ha" : e.codigo === "otro_ciclo_abierto" ? "lote_id" : e.campo}`;
+        return invalido(nombre ? `${nombre}: ${e.mensaje}` : e.mensaje, campo, e.codigo);
+      }
+      revisiones.push(revision(copia, u, ev));
+      labores.push(anotar(copia, u, ev));
+    }
+    // Los avisos, juntos: el de stock una vez por producto, con lo que queda después de todos los lotes.
+    const stock = new Map<string, string>();
+    const otros = new Set<string>();
+    for (const a of revisiones.flatMap((r) => r.avisos)) {
+      if (a.startsWith("Ojo: el stock de ")) stock.set(a.split(" queda en ")[0], a);
+      else otros.add(a);
+    }
+    return { copia, labores, revisiones: revisiones.map((r) => ({ ...r, avisos: [] })), avisos: [...stock.values(), ...otros] };
   }
 
   const entrar = (request: Request) => {
@@ -353,40 +468,34 @@ export function handlersLabores(obtener: () => EstadoSim) {
       const cuerpo = await leerCuerpo(request);
       const ev = evaluar(estado, cuerpo);
       if (ev instanceof Response) return ev;
-      const lote = ev.lote;
-      // El ciclo: se crea en preparación con la primera labor; la siembra lo abre con su cultivo (RN-02).
-      let ciclo = lote.ciclo;
-      if (!ciclo) {
-        ciclo = { id: nuevoId(), estado: "en_preparacion", nombre: "en preparación", cultivo: null, fecha_inicio: ev.fecha, ha_limpias: lote.ha_limpias };
-      } else if (ev.fecha < ciclo.fecha_inicio) {
-        ciclo = { ...ciclo, fecha_inicio: ev.fecha };
-      }
-      if (ev.tipo.codigo === "siembra") {
-        const cultivo = CULTIVOS.find((c) => c.id === ev.datos.cultivo_id)!;
-        ciclo = { ...ciclo, estado: "abierto", cultivo: { id: cultivo.id, nombre: cultivo.nombre }, nombre: nombreCiclo(cultivo.nombre, ev.fecha) };
-      }
-      lote.ciclo = ciclo;
-      // Los productos del catálogo se copian al establecimiento al usarlos por primera vez (RF-03).
-      const copias = new Map<string, ProductoSim>();
-      const lineas = ev.insumos.map((i) => {
-        let p = i.info.producto ?? copias.get(i.info.catalogo!.id);
-        if (!p) {
-          const c = i.info.catalogo!;
-          p = { id: nuevoId(), catalogo_id: c.id, nombre: c.nombre, categoria: c.categoria, unidad: c.unidad, cultivo_id: c.cultivo_id, kg_por_bolsa: c.kg_por_bolsa, semillas_por_bolsa: c.semillas_por_bolsa, precio: c.precio, stock: "0.000" };
-          estado.productos.push(p);
-          copias.set(c.id, p);
-        }
-        return { producto_id: p.id, dosis_ha: i.dosis_ha, cantidad_producto: aTexto(i.cantidad, 3), precio_unitario: i.precio === null ? null : aTexto(i.precio, 4), costo: i.costo === null ? null : aTexto(i.costo, 2) };
-      });
-      const nueva: LaborSim = {
-        id: nuevoId(), fecha: ev.fecha, lote_id: lote.id, ciclo_id: ciclo.id, tipo: ev.tipo.codigo, ha: aTexto(ev.ha, 2),
-        distancia_surcos_cm: ev.datos.distancia_surcos_cm, resiembra: ev.datos.resiembra, notas: ev.datos.notas, descripcion: ev.datos.descripcion, contratado: ev.datos.contratado, personal_propio: false,
-        temporales: null, costo_real: ev.datos.costo_real, insumos: lineas, costos: ev.costos,
-        origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
-      };
-      estado.labores.push(nueva);
+      const nueva = anotar(estado, u, ev);
       if (clave) estado.claves[`${u.id}:${clave}`] = nueva.id;
       return HttpResponse.json(aLabor(estado, nueva, u), { status: 201 });
+    }),
+
+    http.post("*/api/labores/varias/revisar", async ({ request }) => {
+      const e = entrar(request);
+      if (e instanceof Response) return e;
+      const r = await varias(e.estado, e.u, await leerCuerpo(request));
+      if (r instanceof Response) return r;
+      return HttpResponse.json({ labores: r.revisiones, avisos: r.avisos });
+    }),
+
+    http.post("*/api/labores/varias", async ({ request }) => {
+      const e = entrar(request);
+      if (e instanceof Response) return e;
+      const { estado, u } = e;
+      const clave = request.headers.get("Idempotency-Key");
+      const ya = clave ? estado.claves[`${u.id}:${clave}`] : undefined;
+      const responder = (ids: string[], avisos: string[]) =>
+        HttpResponse.json({ labores: ids.map((id) => aLabor(estado, estado.labores.find((x) => x.id === id)!, u)), avisos }, { status: 201 });
+      if (ya) return responder(ya.split(","), []);
+      const r = await varias(estado, u, await leerCuerpo(request));
+      if (r instanceof Response) return r;
+      Object.assign(estado, r.copia);
+      const ids = r.labores.map((l) => l.id);
+      if (clave) estado.claves[`${u.id}:${clave}`] = ids.join(",");
+      return responder(ids, r.avisos);
     }),
 
     http.get("*/api/labores", ({ request }) => {
