@@ -9,8 +9,7 @@ from decimal import Decimal as D
 
 import psycopg
 import pytest
-from base_prueba import PASSWORD_APP
-from base_prueba import conninfo as _conninfo
+from base_prueba import conninfo_app
 from helpers import codigo_libre, crear_establecimiento, ctx, falla, filas, uno
 from psycopg.rows import dict_row
 
@@ -34,7 +33,7 @@ def limpiar_cola(admin):
 
 
 def conexion_app(base):
-    return psycopg.connect(_conninfo(base, "micampo_app", PASSWORD_APP))
+    return psycopg.connect(conninfo_app(base))
 
 
 def buscar(app, texto, categoria=None, limite=10):

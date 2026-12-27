@@ -9,6 +9,9 @@ la base (app.compra_item_antes_de_insertar, app.recalcular_precio_promedio).
 Un producto del catálogo se agrega al establecimiento en la misma compra (RB-19); uno nuevo lo crea quien llama,
 en la misma transacción, antes de cargar la compra (RB-28). Para corregir una compra se anula y se vuelve a cargar
 (RN-09): anularla revierte el stock y el precio de referencia vuelve al anterior.
+
+Los precios se guardan sin IVA (pedido del 26/12/2026). Si se dijeron con el IVA adentro (`con_iva`), se les saca al cargar y
+el que se dijo queda al lado, en precio_con_iva (operaciones/iva.py).
 """
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -19,11 +22,13 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
 from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero, numero_opcional
+from micampo.operaciones.iva import ALICUOTA_SQL, Iva, iva_de_compra, muestra_iva, sin_iva
 from micampo.operaciones.productos import agregar_desde_catalogo, avisos_precio
 
 MONEDAS = ("USD", "ARS")
 CANTIDAD_MAXIMA = Decimal("99999999999")     # numeric(14, 3)
-PRECIO_MAXIMO = Decimal("999999999999")      # numeric(16, 4)
+PRECIO_MAXIMO = Decimal("999999999999")      # numeric(20, 8)
+PASO_PRECIO = Decimal("0.00000001")          # 30,55 la tonelada son 0,03055 el kilo: con 4 decimales el total no da
 MAX_ITEMS = 50
 
 
@@ -41,6 +46,7 @@ class DatosCompra:
     moneda: str
     proveedor: str | None
     items: tuple[ItemCompra, ...]
+    con_iva: bool = False            # los precios dichos traen el IVA adentro
 
 
 def preparar_item(n: int, producto_id: UUID | None, catalogo_id: UUID | None, cantidad, precio_unitario=None
@@ -53,11 +59,11 @@ def preparar_item(n: int, producto_id: UUID | None, catalogo_id: UUID | None, ca
     if c <= 0:                                   # la base guarda 3 decimales
         raise ErrorValidacion("La cantidad tiene que ser más que cero.", f"{campo}.cantidad")
     p = numero_opcional(precio_unitario, f"{campo}.precio_unitario", "el precio", cero=True, maximo=PRECIO_MAXIMO)
-    return ItemCompra(producto_id, catalogo_id, c, None if p is None else p.quantize(Decimal("0.0001"), ROUND_HALF_UP))
+    return ItemCompra(producto_id, catalogo_id, c, None if p is None else p.quantize(PASO_PRECIO, ROUND_HALF_UP))
 
 
 def preparar_compra(*, hoy: date, fecha: date | None, moneda: str | None, items: list[ItemCompra],
-                    proveedor: str | None = None) -> DatosCompra:
+                    proveedor: str | None = None, con_iva: bool | None = None) -> DatosCompra:
     """Revisa la forma de los datos. Sin moneda, dólares (como la base)."""
     fecha_pasada(fecha, hoy, "de la compra")
     moneda = "USD" if moneda is None else moneda
@@ -67,7 +73,9 @@ def preparar_compra(*, hoy: date, fecha: date | None, moneda: str | None, items:
         raise ErrorValidacion("Falta al menos un producto.", "items")
     if len(items) > MAX_ITEMS:
         raise ErrorValidacion(f"Una compra lleva hasta {MAX_ITEMS} productos.", "items")
-    return DatosCompra(fecha, moneda, texto_opcional(proveedor, "proveedor"), tuple(items))
+    if con_iva is not None and not isinstance(con_iva, bool):
+        raise ErrorValidacion("Decí si los precios son con IVA o sin IVA.", "precios_con_iva")
+    return DatosCompra(fecha, moneda, texto_opcional(proveedor, "proveedor"), tuple(items), bool(con_iva))
 
 
 @dataclass(frozen=True)
@@ -84,11 +92,15 @@ class ItemCargado:
     producto: str                    # nombre visible
     unidad: str
     cantidad: Decimal
-    precio_unitario: Decimal | None  # en la moneda de la compra
+    precio_unitario: Decimal | None  # en la moneda de la compra, sin IVA
     precio_unitario_usd: Decimal | None
     stock: Decimal                   # el stock del producto después de la compra
     precio_promedio_usd: Decimal | None  # el precio de referencia después de la compra (decisión del 13/12/2026)
     precio_de_referencia: bool = False   # sin precio dicho: se valuó al de referencia
+    precio_con_iva: Decimal | None = None    # el que se dijo, si traía el IVA adentro
+    alicuota: Decimal | None = None          # la de su IVA, en %; None si no lleva
+    modelo: str | None = None                    # repuestos: distingue dos con el mismo nombre
+    rodado: str | None = None                    # cubiertas
     referencia_anterior_usd: Decimal | None = None   # solo al revisar: el de referencia antes de la compra
 
 
@@ -107,6 +119,7 @@ class CompraCargada:
     creado_en: datetime
     creado_por_nombre: str | None = None
     puede_anular: bool = False       # el dueño anula todas; el encargado, solo las suyas (RN-09)
+    iva: Iva | None = None           # None si no se muestra (apagado, o no ve costos)
 
 
 def cargar_compra(conn: psycopg.Connection, datos: DatosCompra) -> UUID:
@@ -143,22 +156,39 @@ def _cargar(conn: psycopg.Connection, datos: DatosCompra, avisos: list[AvisoPrec
             if fila is None:                     # de otro establecimiento o inexistente: igual que al cargar
                 raise NoExiste("El producto no existe.", f"items.{n}")
             anteriores[producto] = fila[0]
-        if avisos is not None and item.precio_unitario is not None:
+        precio, con_iva = item.precio_unitario, None
+        if datos.con_iva and precio is not None:
+            alicuota = _alicuota(conn, producto)
+            if alicuota is not None:
+                precio, con_iva = sin_iva(precio, alicuota), precio
+        if avisos is not None and precio is not None:
             # RB-29, antes de cargar la línea: después el promedio ya incluye este precio.
-            en_usd = item.precio_unitario / tipo_cambio if tipo_cambio else item.precio_unitario
+            en_usd = precio / tipo_cambio if tipo_cambio else precio
             nombre = _nombre(conn, producto)
             avisos.extend(AvisoPrecio(nombre, f"{nombre}: {a}") for a in avisos_precio(conn, producto, en_usd))
         with errores_de_la_base(campo=f"items.{n}", no_existe="El producto no existe."):
             conn.execute(
-                "insert into compra_item (establecimiento_id, compra_id, producto_id, cantidad, precio_unitario) "
-                "values (app.establecimiento_id(), %s, %s, %s, %s)",
-                (compra, producto, item.cantidad, item.precio_unitario))
+                "insert into compra_item (establecimiento_id, compra_id, producto_id, cantidad, precio_unitario, "
+                "precio_con_iva) values (app.establecimiento_id(), %s, %s, %s, %s, %s)",
+                (compra, producto, item.cantidad, precio, con_iva))
     return compra
 
 
 def _nombre(conn, producto: UUID) -> str:
     return conn.execute("select app.nombre_visible(nombre, concentracion_pct) from producto where id = %s",
                         (producto,)).fetchone()[0]
+
+
+def _alicuota(conn, producto: UUID) -> Decimal | None:
+    fila = conn.execute(f"select {ALICUOTA_SQL} from producto p where p.id = %s and "
+                        "p.establecimiento_id = app.establecimiento_id()", (producto,)).fetchone()
+    return fila[0] if fila else None             # el producto que no existe lo avisa el insert
+
+
+def _precio(valor: Decimal | None) -> Decimal | None:
+    """Con 4 decimales, como el resto de los precios; con los que guarda la base solo si los necesita."""
+    corto = None if valor is None else valor.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+    return corto if corto == valor else valor
 
 
 _CON_ANULADAS = """
@@ -178,14 +208,20 @@ def _armar(conn: psycopg.Connection, filas) -> list[CompraCargada]:
     for f in conn.execute(
             "select i.compra_id, i.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, "
             "       i.cantidad, i.precio_unitario, i.precio_unitario_usd, coalesce(s.stock, 0), p.precio_promedio_usd, "
-            "       i.precio_de_referencia "
+            f"       i.precio_de_referencia, i.precio_con_iva, {ALICUOTA_SQL}, "
+            "       case when p.categoria = 'repuesto' then p.modelo end, p.rodado "
             "from compra_item i join producto p on p.id = i.producto_id "
             "left join stock_producto s on s.producto_id = i.producto_id "
             # En el orden en que se cargaron (dentro de una transacción todas tienen la misma hora): el del movimiento.
             "join movimiento_stock m on m.compra_item_id = i.id "
             "where i.compra_id = any(%s) order by m.orden", (list(items),)).fetchall():
-        items[f[0]].append(ItemCargado(*f[1:]))
-    return [CompraCargada(*f[:7], tuple(items[f[0]]), *f[7:]) for f in filas]
+        i = ItemCargado(*f[1:])
+        items[f[0]].append(replace(i, precio_unitario=_precio(i.precio_unitario),
+                                   precio_unitario_usd=_precio(i.precio_unitario_usd),
+                                   precio_con_iva=_precio(i.precio_con_iva)))
+    con_iva = muestra_iva(conn)
+    return [CompraCargada(*f[:7], tuple(items[f[0]]), *f[7:], iva_de_compra(items[f[0]], f[4]) if con_iva else None)
+            for f in filas]
 
 
 def listar_compras(conn: psycopg.Connection, desde: date, hasta: date) -> list[CompraCargada]:

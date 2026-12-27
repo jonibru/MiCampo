@@ -18,8 +18,9 @@ from micampo.operaciones import labores as op_labores
 from micampo.operaciones import ordenes as op_ordenes
 from micampo.operaciones import productos as op_productos
 from micampo.operaciones import valores as op_valores
-from micampo.panel.datos import (booleano, fecha, fecha_requerida, numero_json, numero_texto, objeto, referencia, texto_o_nada,
-                                 uuid_de)
+from micampo.operaciones.iva import fijar_muestra_iva
+from micampo.panel.datos import (booleano, fecha, fecha_requerida, iva_json, numero_json, numero_texto, objeto, referencia,
+                                 texto_o_nada, uuid_de)
 
 DIAS_POR_DEFECTO = 30
 
@@ -51,6 +52,12 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         def operacion(conn, cuerpo):
             op_valores.fijar_equipos_propios(conn, objeto(cuerpo).get("equipos"))
             return configuracion(conn)
+        return await con_cuerpo(request, operacion)
+
+    @rutas.put("/configuracion/iva")
+    async def put_iva(request: Request):
+        def operacion(conn, cuerpo):
+            return {"muestra_iva": fijar_muestra_iva(conn, objeto(cuerpo).get("muestra_iva"))}
         return await con_cuerpo(request, operacion)
 
     # Campos y lotes (RF-01) ----------------------------------------------------------------------------------------
@@ -185,14 +192,15 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
                                   for e, stock in op_productos.listar_productos(conn)]}
 
     @rutas.get("/productos/buscar")
-    def buscar(request: Request, texto: str | None = None, categoria: str | None = None):
+    def buscar(request: Request, texto: str | None = None, categoria: str | None = None, para: str | None = None):
         with sesion(request) as (conn, _s):
-            return {"resultados": [_encontrado(e) for e in op_productos.buscar_productos(conn, texto, categoria)]}
+            return {"resultados": [_encontrado(e) for e in op_productos.buscar_productos(conn, texto, categoria,
+                                                                                        _para(para))]}
 
     @rutas.get("/productos/para-elegir")
-    def para_elegir(request: Request):
+    def para_elegir(request: Request, para: str | None = None):
         with sesion(request) as (conn, _s):
-            return {"productos": [_encontrado(e) for e in op_productos.productos_para_elegir(conn)]}
+            return {"productos": [_encontrado(e) for e in op_productos.productos_para_elegir(conn, _para(para))]}
 
     @rutas.post("/productos", status_code=201)
     async def post_producto(request: Request):
@@ -211,7 +219,10 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
                     semillas_por_bolsa=numero_texto(d.get("semillas_por_bolsa"), "semillas_por_bolsa",
                                                     "las semillas por bolsa"),
                     concentracion_pct=numero_texto(d.get("concentracion_pct"), "concentracion_pct",
-                                                   "la concentración"))
+                                                   "la concentración"),
+                    tipo_repuesto=d.get("tipo_repuesto"),
+                    modelo=texto_o_nada(d.get("modelo"), "modelo", "el modelo"),
+                    rodado=texto_o_nada(d.get("rodado"), "rodado", "el rodado"))
             except NoExiste as e:
                 raise ErrorValidacion(str(e), "cultivo_id") from None
             return _encontrado(op_productos.obtener_producto(conn, producto_id))
@@ -239,7 +250,25 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         def operacion(conn, cuerpo):
             d = objeto(cuerpo)
             r = como_dato_invalido(lambda: op_labores.guardar_labor(conn, _datos_labor(d, hoy())))
-            return _labor(r.labor)
+            return {**_labor(r.labor), "avisos": r.avisos}   # pueden no ser los de revisar: otra carga en el medio
+        return await con_cuerpo(request, operacion, estado=201, es_carga=True)
+
+    # La misma labor en varios lotes: una carga por lote, todas en la misma transacción.
+
+    @rutas.post("/labores/varias/revisar")
+    async def revisar_varias(request: Request):
+        def operacion(conn, cuerpo):
+            d = objeto(cuerpo)
+            r = como_dato_invalido(lambda: op_labores.revisar_varias(conn, _datos_varias(d, hoy())))
+            return {"labores": [revision_json(op_labores.Revision(l, []), d) for l in r.labores], "avisos": r.avisos}
+        return await con_cuerpo(request, operacion)
+
+    @rutas.post("/labores/varias", status_code=201)
+    async def guardar_varias(request: Request):
+        def operacion(conn, cuerpo):
+            d = objeto(cuerpo)
+            r = como_dato_invalido(lambda: op_labores.guardar_varias(conn, _datos_varias(d, hoy())))
+            return {"labores": [_labor(l) for l in r.labores], "avisos": r.avisos}
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
     @rutas.get("/labores")
@@ -347,6 +376,25 @@ def _datos_labor(d: dict, hoy: date) -> op_labores.DatosLabor:
         notas=texto_o_nada(d.get("notas"), "notas", "las notas"))
 
 
+def _datos_varias(d: dict, hoy: date) -> list[op_labores.DatosLabor]:
+    """El cuerpo de una labor con `lotes` (cada uno con sus ha) en lugar de `lote_id` y `ha`."""
+    lotes = d.get("lotes")
+    if lotes is not None and not isinstance(lotes, list):
+        raise ErrorValidacion("Los lotes tienen que ir en una lista.", "lotes")
+    if lotes is not None and len(lotes) > op_labores.MAXIMO_LOTES:
+        raise ErrorValidacion(f"Se pueden cargar hasta {op_labores.MAXIMO_LOTES} lotes a la vez.", "lotes")
+    datos = []
+    for n, lote in enumerate(lotes or []):
+        lote = objeto(lote)
+        try:
+            datos.append(_datos_labor({**d, "lote_id": lote.get("lote_id"), "ha": lote.get("ha")}, hoy))
+        except ErrorValidacion as e:
+            if e.campo in ("lote_id", "ha"):
+                e.campo = f"lotes.{n}.{e.campo}"
+            raise
+    return op_labores.preparar_varias(datos)
+
+
 # Respuestas -------------------------------------------------------------------------------------------------------
 
 def _campo(c: op_campos.Campo) -> dict:
@@ -375,11 +423,18 @@ def _equipos(cargados: dict[str, op_ordenes.TanqueCaldo]) -> list[dict]:
             for e, nombre in op_ordenes.NOMBRE_EQUIPO.items()]
 
 
+def _para(valor: str | None) -> str:
+    """?para=compra trae todo lo que se compra; sin eso, solo los insumos de una labor (RN-36)."""
+    return "compra" if valor == "compra" else "labor"
+
+
 def _encontrado(e: op_productos.Encontrado) -> dict:
     r = {"producto_id": _texto(e.producto_id), "catalogo_id": _texto(e.catalogo_id), "origen": e.origen,
          "nombre": e.nombre, "categoria": e.categoria, "unidad": e.unidad,
          "cultivo": {"id": str(e.cultivo_id), "nombre": e.cultivo} if e.cultivo_id else None,
          "kg_por_bolsa": _texto(e.kg_por_bolsa), "semillas_por_bolsa": e.semillas_por_bolsa}
+    if e.categoria == "repuesto":
+        r["modelo"], r["rodado"] = e.modelo, e.rodado
     if e.ve_costos:                              # RB-18, RB-26: sin costos, ni el precio ni si está pendiente
         r["precio_usd"] = _texto(e.precio_usd)
         r["precio_pendiente"] = e.precio_pendiente
@@ -400,10 +455,11 @@ def _costos(l: op_labores.Labor) -> dict | None:
     c = l.costos
     if c is None:
         return None
-    return {"precio_servicio_ha_usd": _texto(c.precio_servicio_ha_usd),
-            "costo_servicio_usd": _texto(c.costo_servicio_usd), "costo_insumos_usd": _texto(c.costo_insumos_usd),
-            "costo_total_usd": _texto(c.costo_total_usd), "costo_total_ha_usd": _texto(c.costo_total_ha_usd),
-            "costo_incompleto": c.costo_incompleto}
+    r = {"precio_servicio_ha_usd": _texto(c.precio_servicio_ha_usd),
+         "costo_servicio_usd": _texto(c.costo_servicio_usd), "costo_insumos_usd": _texto(c.costo_insumos_usd),
+         "costo_total_usd": _texto(c.costo_total_usd), "costo_total_ha_usd": _texto(c.costo_total_ha_usd),
+         "costo_incompleto": c.costo_incompleto}
+    return r if c.iva is None else {**r, "iva": iva_json(c.iva)}
 
 
 def _temporales(l: op_labores.Labor) -> dict | None:

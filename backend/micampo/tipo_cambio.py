@@ -12,7 +12,7 @@ Uso (desde la carpeta backend):
     python -m micampo.tipo_cambio                    # trae la cotización del momento
     python -m micampo.tipo_cambio --manual 1625,50   # carga una a mano (es la actual desde ahora, fuente "manual")
 
-Se corre 5 minutos después de que abre el mercado y 5 antes de que cierre (ver README). La conexión sale de
+La base lo descarga sola, con pg_cron, a la mañana y a la tarde (horarios en el README). La conexión sale de
 DATABASE_ADMIN_URL (por defecto, el Supabase local): el backend (micampo_app) solo puede leer el tipo de cambio.
 
 Reglas:

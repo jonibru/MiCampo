@@ -4,13 +4,16 @@
 favor y lo que traen se descuenta. Las reglas son las del panel (preparar_combustible y cargar_combustible); acá se
 arma el borrador y se pregunta lo que falta.
 
-Datos del borrador: {"movimiento", "fecha", "fecha_dicha", "litros", "precio_litro", "total", "moneda", "proveedor"};
+Datos del borrador: {"movimiento", "fecha", "fecha_dicha", "litros", "precio_litro", "total", "moneda", "proveedor",
+"iva": "incluido" | "aparte" | None} y, solo si el precio no se dijo por litro, "precio_mil_litros" (lo dicho por los mil litros:
+"precio_litro" ya va dividido) o "precio_dudoso": true (por el tambor u otra cosa: no se adivina, se pregunta);
 importes como texto, moneda "ARS", "USD" o None (pesos, como en el panel) y movimiento uno de TIPOS. Si no queda claro
 si lo compró o se lo trajeron, se pregunta con botones: nunca se supone. Los borradores de antes no lo traen.
 
 El precio es opcional (decisión del 21/12/2026) y va con la compra: por litro o el total, uno de los dos. Si no se dice,
 no se pregunta ni se completa con el de otra carga. Es una nota: no suma a ningún costo, porque el precio de cada labor
-ya incluye el gasoil (RN-11), y la confirmación lo aclara.
+ya incluye el gasoil (RN-11), y la confirmación lo aclara. Se toma con el IVA adentro, como en el surtidor, salvo que se diga
+«más IVA» (pedido del 26/12/2026); la confirmación lo separa solo si el establecimiento tiene prendido el IVA.
 
 Antes del Sí la carga se hace de verdad en un punto de guardado y se deshace, como la revisión de la labor: así un
 error de la base (todavía no hay tipo de cambio) aparece antes de confirmar, quien ve costos ve el total en US$ y se
@@ -26,7 +29,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.bot.cargas import Revision
-from micampo.bot.cargas.comun import a_decimal, a_texto, fmt_numero, fmt_plata, numero_suelto
+from micampo.bot.cargas.comun import a_decimal, a_texto, del_borrador, fmt_numero, fmt_plata, iva_dicho, lineas_iva, numero_suelto
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -40,6 +43,7 @@ _SIN_PRECIO = re.compile(r"\b(sin (el )?precio|(sac\w*|borr\w*|quit\w*) el preci
 NOTA_PRECIO = "El precio queda como nota: no suma a los costos."
 COMPRA_O_ENTREGA = "¿Los compraste o te los trajeron?"
 PRECIO_EN_ENTREGA = "Me dijiste un precio, y el precio va con la compra."
+PRECIO_DUDOSO = "No me quedó claro si el precio es por litro."
 SIN_EL_PRECIO = "El precio se anota con la compra: acá no va."
 BOTONES = [("compra", "Los compré"), ("entrega", "Me los trajeron"), ("compra_entregada", "Las dos cosas")]
 _TITULO = {"compra": "Compra de gasoil", "entrega": "Gasoil que trajeron",
@@ -76,13 +80,36 @@ def _movimiento_dicho(texto: str) -> str | None:
     return "compra_entregada" if compra and entrega else "compra" if compra else "entrega" if entrega else None
 
 
+def _con_precio(datos: dict, precio, total, por: str | None) -> dict:
+    """El borrador con ese precio en lugar del que tenía. «1200 los mil litros» son 1,2 el litro."""
+    nuevos = {k: v for k, v in datos.items() if k not in ("precio_mil_litros", "precio_dudoso")}
+    nuevos.update(precio_litro=a_texto(precio), total=a_texto(total))
+    if nuevos["precio_litro"] is not None and por == "mil_litros":
+        nuevos.update(precio_mil_litros=nuevos["precio_litro"], precio_litro=a_texto(a_decimal(precio) / 1000))
+    elif nuevos["precio_litro"] is not None and por == "otra":
+        nuevos.update(precio_dudoso=True, precio_litro=None)
+    return nuevos
+
+
+def _por_cuanto(datos: dict, precio, por: str | None) -> str | None:
+    """Por cuánto gasoil es un precio corregido sin aclararlo. Si venía por los mil litros, «no, a 1250» sigue siéndolo y
+    «no, a 1,3» es por litro: el que quede cerca del de antes. Si no queda cerca de ninguno, se pregunta."""
+    mil, nuevo = del_borrador(datos.get("precio_mil_litros")), a_decimal(precio)
+    if por is not None or mil is None or nuevo is None:
+        return por
+    def cerca(de: Decimal) -> bool:
+        return de / 10 < nuevo < de * 10
+    return "mil_litros" if cerca(mil) else "litro" if cerca(mil / 1000) else "otra"
+
+
 def _con_movimiento(datos: dict, movimiento: str) -> dict:
     """Lo que trajeron no lleva precio: si había uno, se saca y la confirmación lo dice."""
-    con_precio = datos.get("precio_litro") is not None or datos.get("total") is not None
+    con_precio = (datos.get("precio_litro") is not None or datos.get("total") is not None
+                  or bool(datos.get("precio_dudoso")))
     nuevos = {**datos, "movimiento": movimiento}
     nuevos.pop("sin_el_precio", None)
     if movimiento == "entrega" and con_precio:
-        nuevos.update(precio_litro=None, total=None, moneda=None, sin_el_precio=True)
+        nuevos = {**_con_precio(nuevos, None, None, None), "moneda": None, "sin_el_precio": True}
     return nuevos
 
 
@@ -130,11 +157,11 @@ class Combustible:
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
         fecha_dicha = extraido.get("fecha_dicha")
         fecha = resolver_fecha(fecha_dicha, referencia)
-        return {"movimiento": _movimiento(extraido.get("movimiento")),
-                "fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
-                "litros": a_texto(extraido.get("litros")), "precio_litro": a_texto(extraido.get("precio_litro")),
-                "total": a_texto(extraido.get("total")), "moneda": _moneda(extraido.get("moneda")),
-                "proveedor": extraido.get("proveedor") or None}
+        datos = {"movimiento": _movimiento(extraido.get("movimiento")),
+                 "fecha": fecha.isoformat() if fecha else None, "fecha_dicha": fecha_dicha,
+                 "litros": a_texto(extraido.get("litros")), "moneda": _moneda(extraido.get("moneda")),
+                 "proveedor": extraido.get("proveedor") or None, "iva": iva_dicho(extraido.get("iva"))}
+        return _con_precio(datos, extraido.get("precio_litro"), extraido.get("total"), extraido.get("precio_por"))
 
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:
@@ -147,23 +174,28 @@ class Combustible:
         if extraido.get("litros") is not None:
             nuevos["litros"] = a_texto(extraido["litros"])
         # Un precio nuevo reemplaza al anterior, sea por litro o total. El modelo puede repetir el del borrador.
-        precio, total = a_texto(extraido.get("precio_litro")), a_texto(extraido.get("total"))
-        if precio is not None and a_decimal(precio) != a_decimal(datos.get("precio_litro")):
-            nuevos["precio_litro"], nuevos["total"] = precio, None
-        elif precio is None and total is not None and a_decimal(total) != a_decimal(datos.get("total")):
-            nuevos["precio_litro"], nuevos["total"] = None, total
-        if nuevos.get("precio_litro") is not None or nuevos.get("total") is not None:
+        por = _por_cuanto(datos, extraido.get("precio_litro"), extraido.get("precio_por"))
+        dicho = _con_precio({}, extraido.get("precio_litro"), extraido.get("total"), por)
+        precio, total = dicho["precio_litro"], dicho["total"]
+        if dicho.get("precio_dudoso") or (precio is not None
+                                          and del_borrador(precio) != del_borrador(datos.get("precio_litro"))):
+            nuevos = _con_precio(nuevos, extraido["precio_litro"], None, por)
+        elif precio is None and total is not None and del_borrador(total) != del_borrador(datos.get("total")):
+            nuevos = _con_precio(nuevos, None, extraido["total"], None)
+        if nuevos.get("precio_litro") is not None or nuevos.get("total") is not None or nuevos.get("precio_dudoso"):
             nuevos.pop("sin_el_precio", None)
         if _moneda(extraido.get("moneda")):
             nuevos["moneda"] = extraido["moneda"]
+        if iva_dicho(extraido.get("iva")):
+            nuevos["iva"] = extraido["iva"]
         if _SIN_PRECIO.search(normalizar(texto)):
-            nuevos["precio_litro"], nuevos["total"], nuevos["moneda"] = None, None, None
+            nuevos = {**_con_precio(nuevos, None, None, None), "moneda": None}
         if extraido.get("fecha_dicha"):
             fecha = resolver_fecha(extraido["fecha_dicha"], referencia)
             nuevos["fecha_dicha"] = extraido["fecha_dicha"]
             nuevos["fecha"] = fecha.isoformat() if fecha else None
         cambios = [{"campo": c, "antes": datos.get(c), "despues": nuevos.get(c)}
-                   for c in ("movimiento", "fecha", "litros", "precio_litro", "total", "moneda", "proveedor")
+                   for c in ("movimiento", "fecha", "litros", "precio_litro", "total", "moneda", "proveedor", "iva")
                    if nuevos.get(c) != datos.get(c)]
         return nuevos, cambios
 
@@ -178,7 +210,7 @@ class Combustible:
             movimiento = _movimiento_dicho(texto)
             return _con_movimiento(datos, movimiento) if movimiento else None
         if campo == "precio" and _SIN_PRECIO.search(normalizar(texto)):
-            return {**datos, "precio_litro": None, "total": None, "moneda": None}
+            return {**_con_precio(datos, None, None, None), "moneda": None}
         if campo == "precio":
             # "2050" o "a 2050 el litro" es por litro; "total 10.250.000" es el total. "dólares" o "US$", en dólares.
             n = numero_suelto(texto.replace("US$", " usd ").replace("u$s", " usd ").replace("$", " "), _PRECIO)
@@ -188,8 +220,7 @@ class Combustible:
             moneda = "USD" if re.search(r"\b(dolares|dolar|usd|us|u s)\b", t) or "US$" in texto else (
                 "ARS" if re.search(r"\bpesos?\b", t) else datos.get("moneda"))
             total = re.search(r"\b(total|en total)\b", t) is not None
-            return {**datos, "precio_litro": None if total else a_texto(n), "total": a_texto(n) if total else None,
-                    "moneda": moneda}
+            return {**_con_precio(datos, None if total else n, n if total else None, None), "moneda": moneda}
         return None
 
     def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
@@ -199,8 +230,10 @@ class Combustible:
         if datos.get("litros") is None:
             return Revision(falta="litros")
         movimiento = _movimiento(datos.get("movimiento"))
-        if movimiento is None or (movimiento == "entrega" and self._precio(datos)):
+        if movimiento is None or (movimiento == "entrega" and (self._precio(datos) or datos.get("precio_dudoso"))):
             return Revision(falta="movimiento", error=PRECIO_EN_ENTREGA if movimiento else None, opciones=BOTONES)
+        if datos.get("precio_dudoso"):
+            return Revision(falta="precio", error=PRECIO_DUDOSO)
         try:
             preparado = self._preparar(datos, hoy)
             antes = saldo_combustible(conn).a_favor
@@ -214,7 +247,11 @@ class Combustible:
             return Revision(falta=_CAMPO_DEL_ERROR.get(e.campo, "precio"), error=str(e))
         cargado = resultado[0]
         detalle = []
-        if cargado.total_usd is not None and ve_costos(conn):     # RB-18: lo calculado, solo para quien ve costos
+        if cargado.iva is not None:
+            linea = cargado.iva.lineas[0]
+            detalle = [f"IVA: {'incluido en ese precio' if cargado.precio_con_iva else 'aparte, ese precio es sin IVA'}.",
+                       *lineas_iva(cargado.iva, linea.base_usd, linea.base_ars)]
+        elif cargado.total_usd is not None and ve_costos(conn):   # RB-18: lo calculado, solo para quien ve costos
             en_usd = f"US$ {fmt_numero(cargado.total_usd)}"
             if datos.get("precio_litro") is not None:
                 total = fmt_plata(cargado.importe_total, cargado.moneda)
@@ -286,13 +323,15 @@ class Combustible:
         return preparar_combustible(hoy=hoy, tipo=datos.get("movimiento"), fecha=_fecha(datos),
                                     litros=datos.get("litros"), precio_litro=datos.get("precio_litro"),
                                     total=datos.get("total"), moneda=datos.get("moneda"),
-                                    proveedor=datos.get("proveedor"))
+                                    proveedor=datos.get("proveedor"), con_iva=datos.get("iva") != "aparte")
 
     def _precio(self, datos: dict) -> str | None:
         """Lo que dijo la persona, en su moneda (también al encargado sin costos: es su dato)."""
         moneda = datos.get("moneda") or "ARS"
         if datos.get("precio_litro") is not None:
-            return f"Precio: {fmt_plata(datos['precio_litro'], moneda)} el litro"
+            dicho = datos.get("precio_mil_litros")
+            return f"Precio: {fmt_plata(datos['precio_litro'], moneda)} el litro" + (
+                f" ({fmt_plata(dicho, moneda)} los mil litros)" if dicho is not None else "")
         if datos.get("total") is not None:
             return f"Total de la factura: {fmt_plata(datos['total'], moneda)}"
         return None

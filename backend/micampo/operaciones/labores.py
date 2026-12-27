@@ -12,7 +12,7 @@ avisos que no frenan la carga: stock negativo (RN-32), dosis rara (RB-29) y cost
 Para revisar antes de guardar, la carga se hace de verdad dentro de un punto de guardado y se deshace: así lo que
 se muestra (ciclo, costos, avisos) sale de las mismas reglas que lo que después se guarda.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -21,7 +21,9 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
 from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero, numero_legible, numero_opcional, ve_costos
+from micampo.operaciones.iva import ALICUOTA_SQL, Iva, iva_de_bases, muestra_iva
 from micampo.operaciones.productos import FACTOR_RARO, agregar_desde_catalogo
+from micampo.operaciones.reparto import PASO_CANTIDAD, PASO_IMPORTE, cuanto_por_bolsa, repartir, repartir_bolsas
 
 UNIDADES_INSUMO = ("l", "kg", "bolsa", "unidad", "semilla")
 MONEDAS = ("USD", "ARS")
@@ -216,6 +218,7 @@ class Costos:
     costo_total_usd: Decimal
     costo_total_ha_usd: Decimal
     costo_incompleto: bool
+    iva: Iva | None = None                       # el de los insumos, aparte del total; None si no se muestra
 
 
 @dataclass(frozen=True)
@@ -281,16 +284,20 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
     if not filas:
         return []
     costos = ve_costos(conn)
+    con_iva = costos and muestra_iva(conn)
     ids = [f[0] for f in filas]
+    bases: dict[UUID, list] = {i: [] for i in ids}
     insumos: dict[UUID, list[InsumoCargado]] = {i: [] for i in ids}
     for f in conn.execute(
-            """select i.labor_id, i.producto_id, p.catalogo_id, app.nombre_visible(p.nombre, p.concentracion_pct),
+            f"""select i.labor_id, i.producto_id, p.catalogo_id, app.nombre_visible(p.nombre, p.concentracion_pct),
                       p.unidad, i.dosis_ha, i.unidad, i.cantidad_producto, m.stock_resultante,
-                      i.precio_unitario_usd is null, i.precio_unitario_usd, i.costo_usd
+                      i.precio_unitario_usd is null, i.precio_unitario_usd, i.costo_usd,
+                      {ALICUOTA_SQL}
                from labor_insumo i join producto p on p.id = i.producto_id
                join movimiento_stock m on m.labor_insumo_id = i.id
                where i.labor_id = any(%s) order by m.orden""", (ids,)).fetchall():
         insumos[f[0]].append(InsumoCargado(*f[1:10], *(f[10:12] if costos else (None, None))))
+        bases[f[0]].append((f[12], f[11]))
     temporales = {f[0]: TemporalesCargados(f[1], f[2], *(f[3:5] if costos else (None, None)), f[5], f[6])
                   for f in conn.execute(
                       "select c.labor_id, c.personas, c.dias, c.pago_dia, c.costo_usd, l.moneda, "
@@ -303,7 +310,7 @@ def _armar(conn: psycopg.Connection, filas) -> list[Labor]:
         if costos and (precio_ha is not None or costo_dicho is not None):
             real = CostoReal(precio_ha if precio_ha is not None else costo_dicho,
                              "ha" if precio_ha is not None else "total", moneda, tc)
-        c = Costos(*f[26:31], f[20]) if costos else None
+        c = Costos(*f[26:31], f[20], iva_de_bases(bases[f[0]]) if con_iva else None) if costos else None
         labores.append(Labor(*f[:26], insumos[f[0]], temporales.get(f[0]), c, real, f[35], f[36], f[37]))
     return labores
 
@@ -332,8 +339,11 @@ def listar_labores(conn: psycopg.Connection, desde: date, hasta: date, lote_id: 
 
 def avisos_stock(labor: Labor) -> list[str]:
     """El stock que queda negativo (RN-32). Aparte: el panel los muestra y el bot no (pedido del 20/12/2026)."""
-    return [f"Ojo: el stock de {i.producto} queda en {_numero(i.stock_despues)} {_unidad(i.unidad_producto)}."
-            for i in labor.insumos if i.stock_despues < 0]
+    return [_aviso_stock(i) for i in labor.insumos if i.stock_despues < 0]
+
+
+def _aviso_stock(i: InsumoCargado) -> str:
+    return f"Ojo: el stock de {i.producto} queda en {_numero(i.stock_despues)} {_unidad(i.unidad_producto)}."
 
 
 # RB-29 sin usos anteriores con qué comparar: lo que ningún producto lleva por ha, en l o kg (25/12/2026). Las semillas van
@@ -351,16 +361,21 @@ def avisos_labor(conn: psycopg.Connection, labor: Labor) -> list[str]:
       Si nunca se usó, una que no puede ser (DOSIS_MINIMA, DOSIS_MAXIMA).
     - Costo incompleto (RN-10, RN-17): insumo sin precio, sin valor de referencia o sin costo dicho.
     """
-    avisos = avisos_stock(labor)
+    return avisos_stock(labor) + _avisos_sin_stock(conn, labor, [labor.id])
+
+
+def _avisos_sin_stock(conn: psycopg.Connection, labor: Labor, del_bloque: list[UUID]) -> list[str]:
+    """Los de dosis y costo. La dosis se compara con lo usado antes, sin las cargas que se hacen junto con esta."""
+    avisos = []
     for nombre, unidad, categoria, dosis, promedio in conn.execute(
             """select app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, p.categoria,
                       i.cantidad_producto / l.ha,
                       (select avg(i2.cantidad_producto / l2.ha) from labor_insumo i2
                        join labor l2 on l2.id = i2.labor_id
-                       where i2.producto_id = i.producto_id and l2.anulada_en is null and l2.id <> l.id)
+                       where i2.producto_id = i.producto_id and l2.anulada_en is null and not (l2.id = any(%s)))
                from labor_insumo i join labor l on l.id = i.labor_id join producto p on p.id = i.producto_id
                join movimiento_stock m on m.labor_insumo_id = i.id
-               where i.labor_id = %s order by m.orden""", (labor.id,)).fetchall():
+               where i.labor_id = %s order by m.orden""", (del_bloque, labor.id)).fetchall():
         if promedio and (dosis > promedio * FACTOR_RARO or dosis * FACTOR_RARO < promedio):
             avisos.append(f"¿{numero_legible(dosis, 4)} {_unidad(unidad)}/ha de {nombre}? Lo usado hasta ahora es "
                           f"{numero_legible(promedio, 4)} {_unidad(unidad)}/ha en promedio.")
@@ -404,6 +419,120 @@ def guardar_labor(conn: psycopg.Connection, datos: DatosLabor) -> Revision:
     """Carga la labor y devuelve cómo quedó, con los mismos avisos que la revisión."""
     labor = obtener_labor(conn, cargar_labor(conn, datos))
     return Revision(labor, avisos_labor(conn, labor))
+
+
+# La misma labor en varios lotes (RF-08) ------------------------------------------------------------------------
+#
+# Queda una carga por lote (decisión del 21/12/2026), cada una con su ciclo, su stock y su costo. La dosis y el precio
+# por ha van iguales en todos. Un total (cantidad de un insumo o costo) se reparte según las ha de cada lote y las
+# partes suman exactamente lo dicho; el reparto se muestra antes de guardar (RB-05).
+
+MAXIMO_LOTES = 100
+# Errores que son de un lote en particular: se dice cuál.
+_DATO_DEL_LOTE = {"ha_de_mas": "ha", "otro_ciclo_abierto": "lote_id", "ciclo_cerrado": None}
+
+
+@dataclass(frozen=True)
+class Varias:
+    labores: list[Labor]                         # en el orden en que se pidieron los lotes
+    avisos: list[str]
+
+
+def preparar_varias(datos: list[DatosLabor]) -> list[DatosLabor]:
+    """Una DatosLabor por lote, iguales salvo el lote y las ha; las cantidades y el costo totales, enteros en todas."""
+    if not datos:
+        raise ErrorValidacion("Elegí al menos un lote.", "lotes")
+    if len(datos) > MAXIMO_LOTES:
+        raise ErrorValidacion(f"Se pueden cargar hasta {MAXIMO_LOTES} lotes a la vez.", "lotes")
+    vistos = set()
+    for n, d in enumerate(datos):
+        if d.lote_id in vistos:
+            raise ErrorValidacion("Hay un lote repetido.", f"lotes.{n}.lote_id")
+        vistos.add(d.lote_id)
+    return datos
+
+
+def _repartir_cantidad(conn: psycopg.Connection, n: int, insumo: Insumo, ha: list[Decimal]) -> list[Decimal]:
+    """La cantidad total de un insumo, por lote. Lo que se cuenta en bolsas se reparte en bolsas enteras: redondear
+    para arriba lote por lote descontaría de más (decisión del 17/12/2026)."""
+    total = insumo.cantidad.quantize(PASO_CANTIDAD, ROUND_HALF_UP)
+    fila = conn.execute("select unidad, kg_por_bolsa, semillas_por_bolsa from producto where id = %s",
+                        (insumo.producto_id,)).fetchone()
+    por_bolsa = cuanto_por_bolsa(insumo.unidad, *fila[1:]) if fila and fila[0] == "bolsa" else None
+    if por_bolsa is None:                        # lo demás, o una unidad que la base va a rechazar
+        partes = repartir(total, ha, PASO_CANTIDAD)
+    else:
+        partes = repartir_bolsas(total, por_bolsa, ha)
+    if partes is None or min(partes) <= 0:
+        motivo = "las bolsas van enteras" if por_bolsa is not None else "la cantidad es muy chica"
+        raise ErrorValidacion(f"No alcanza para los {len(ha)} lotes: {motivo}. Cargá la dosis por ha o cada lote por "
+                              "separado.", f"insumos.{n}.cantidad")
+    return partes
+
+
+def _nombres_de_lotes(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, str]:
+    return {f[0]: f"{f[1]} ({f[2]})" for f in conn.execute(
+        "select l.id, l.nombre, c.nombre from lote l join campo c on c.id = l.campo_id "
+        "where l.establecimiento_id = app.establecimiento_id() and l.id = any(%s)", (ids,)).fetchall()}
+
+
+def cargar_varias(conn: psycopg.Connection, datos: list[DatosLabor]) -> list[UUID]:
+    """Carga una labor por lote, todo o nada (RNF-01): todo va en la transacción de quien llama."""
+    preparar_varias(datos)
+    # El mismo turno que los "Sí" del bot: dos cargas de varios lotes a la vez se esperan en vez de trabarse.
+    conn.execute("select pg_advisory_xact_lock(hashtextextended('cargas:' || app.establecimiento_id()::text, 0))")
+    nombres = _nombres_de_lotes(conn, [d.lote_id for d in datos])   # antes de cargar: un error aborta la transacción
+    for n, d in enumerate(datos):
+        if d.lote_id not in nombres:
+            raise NoExiste("El lote no existe.", f"lotes.{n}.lote_id")
+    ha = [d.ha for d in datos]
+    insumos = []                                 # con el producto ya copiado del catálogo, una sola vez
+    for n, i in enumerate(datos[0].insumos):
+        try:
+            producto_id = i.producto_id or agregar_desde_catalogo(conn, i.catalogo_id)
+        except ErrorValidacion as e:
+            e.campo = e.campo or f"insumos.{n}.catalogo_id"
+            raise
+        insumos.append(replace(i, producto_id=producto_id, catalogo_id=None))
+    cantidades = [None if i.cantidad is None else _repartir_cantidad(conn, n, i, ha) for n, i in enumerate(insumos)]
+    total = datos[0].costo_declarado
+    costos = None if total is None else repartir(total.quantize(PASO_IMPORTE, ROUND_HALF_UP), ha, PASO_IMPORTE)
+
+    ids = []
+    for n, d in enumerate(datos):
+        del_lote = [i if partes is None else replace(i, cantidad=partes[n]) for i, partes in zip(insumos, cantidades)]
+        try:
+            ids.append(cargar_labor(conn, replace(d, insumos=del_lote,
+                                                  costo_declarado=None if costos is None else costos[n])))
+        except ErrorValidacion as e:
+            if e.codigo not in _DATO_DEL_LOTE and e.campo not in ("lote_id", "ha"):
+                raise
+            dato = _DATO_DEL_LOTE.get(e.codigo, e.campo)
+            raise type(e)(f"{nombres[d.lote_id]}: {e}", f"lotes.{n}.{dato}" if dato else e.campo, e.codigo) from None
+    return ids
+
+
+def guardar_varias(conn: psycopg.Connection, datos: list[DatosLabor]) -> Varias:
+    """Carga las labores y devuelve cómo quedaron, con los avisos de todas juntos."""
+    ids = cargar_varias(conn, datos)
+    labores = [obtener_labor(conn, i) for i in ids]
+    lotes_de: dict[str, list[str]] = {}          # aviso de dosis o costo -> en qué lotes
+    for labor in labores:
+        for aviso in _avisos_sin_stock(conn, labor, ids):
+            lotes_de.setdefault(aviso, []).append(f"{labor.lote} ({labor.campo})")
+    avisos = [a if len(en) == len(labores) else f"{', '.join(en)}: {a}" for a, en in lotes_de.items()]
+    # El stock, una vez por producto y con lo que queda después de todos los lotes.
+    ultimos = {i.producto_id: i for labor in labores for i in labor.insumos}
+    return Varias(labores, [_aviso_stock(i) for i in ultimos.values() if i.stock_despues < 0] + avisos)
+
+
+def revisar_varias(conn: psycopg.Connection, datos: list[DatosLabor]) -> Varias:
+    """Como revisar_labor: la carga se hace en un punto de guardado y se deshace."""
+    resultado: list[Varias] = []
+    with conn.transaction() as punto:
+        resultado.append(guardar_varias(conn, datos))
+        raise psycopg.Rollback(punto)
+    return resultado[0]
 
 
 # Anular, cerrar lote, reabrir ----------------------------------------------------------------------------------

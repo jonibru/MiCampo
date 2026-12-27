@@ -1,5 +1,9 @@
 import type { Calculadora, ResultadoMargen } from "../../api/tipos";
-import { conSigno } from "../../ui/margen";
+import type { ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { conSigno, enPorciento } from "../../ui/margen";
+import type { CuentaMargen } from "../../util/margen";
+import { fraccion, redondo } from "../../util/fracciones";
 import { formatearSinCeros } from "../../util/numeros";
 
 // Lo que comparten las cuentas de «¿Cuánto me deja?»: la tabla de los tres rindes, que solo se mira, y las dos solapas.
@@ -19,28 +23,61 @@ export function Solapas({ elegida, elegir }: { elegida: Solapa; elegir: (s: Sola
   );
 }
 
-export function TablaRindes({ resultado: r, ha, nota }: { resultado: ResultadoMargen; ha: string; nota: string }) {
-  const celda = (nombre: string, n: string) => <td key={nombre} className={n.startsWith("-") ? "negativo" : undefined}>{conSigno(n)}</td>;
+export interface FilaRinde {
+  nombre: string;
+  /** El rinde: escrito, o el casillero para ponerlo. */
+  rinde: ReactNode;
+  /** null: todavía no se puede calcular. */
+  porHa: string | null;
+  pct: string | null;
+  total: string | null;
+}
+
+/** En dólares enteros: los centavos de una estimación no dicen nada. */
+const enteros = (n: string) => conSigno(redondo(fraccion(n), 0));
+
+/** Un renglón por rinde: los kilos, lo que deja por ha con el % chico al lado y el total en las ha. El normal, destacado. */
+export function TablaDeRindes({ filas, ha, titulo }: { filas: FilaRinde[]; ha: string; titulo: string }) {
+  const signo = (n: string | null) => (n?.startsWith("-") ? " negativo" : "");
+  return (
+    <table className="rindes" aria-labelledby={titulo}>
+      <thead><tr><th scope="col">Rinde</th><th scope="col">kg/ha</th><th scope="col">US$/ha</th><th scope="col">US$ en {formatearSinCeros(ha)}{"\u00a0"}ha</th></tr></thead>
+      <tbody>
+        {filas.map((f, n) => (
+          <tr key={f.nombre} className={n === 1 ? "rindes__normal" : undefined}>
+            <th scope="row">{f.nombre}</th>
+            <td>{f.rinde}</td>
+            <td className={`rindes__deja${signo(f.porHa)}`}><b>{f.porHa === null ? "—" : enteros(f.porHa)}</b>{f.pct !== null && <> <small>{enPorciento(f.pct)}</small></>}</td>
+            <td className={`rindes__total${signo(f.total)}`}>{f.total === null ? "—" : enteros(f.total)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const NOMBRES = ["Bajo", "Normal", "Bueno"];
+
+export function TablaRindes({ resultado: r, cuenta, ha, nota }: { resultado: ResultadoMargen; cuenta: CuentaMargen | null; ha: string; nota?: string }) {
   return (
     <section className="hoja" aria-label="Los tres rindes">
       <h2 className="hoja__titulo" id="tabla-rindes">Si el rinde es</h2>
-      <table className="escenarios" aria-labelledby="tabla-rindes">
-        <thead><tr>{["Malo", "Normal", "Bueno"].map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
-        <tbody>
-          <tr>{r.escenarios.map((e) => <td key={e.nombre}>{formatearSinCeros(e.rinde)}</td>)}</tr>
-          <tr><td colSpan={3} className="escenarios__nota">{nota}</td></tr>
-        </tbody>
-        <tbody className="escenarios__por-ha">
-          <tr><th scope="rowgroup" colSpan={3}>Te deja, en US$ por ha</th></tr>
-          <tr>{r.escenarios.map((e) => celda(e.nombre, e.por_ha))}</tr>
-        </tbody>
-        <tbody>
-          <tr><th scope="rowgroup" colSpan={3}>En las {formatearSinCeros(ha)} ha, en US$</th></tr>
-          <tr>{r.escenarios.map((e) => celda(e.nombre, e.lote))}</tr>
-        </tbody>
-      </table>
+      <TablaDeRindes titulo="tabla-rindes" ha={ha}
+        filas={r.escenarios.map((e, n) => ({ nombre: NOMBRES[n], rinde: formatearSinCeros(e.rinde), porHa: e.por_ha, pct: cuenta && cuenta.enPct(e.rinde), total: e.lote }))} />
       <dl className="datos"><dt>Para no perder</dt><dd>{r.para_no_perder === null ? "—" : `${formatearSinCeros(r.para_no_perder)} kg/ha`}</dd></dl>
-      {r.para_no_perder === null && <p className="suave escenarios__pie">Con estos números no hay rinde que alcance.</p>}
+      <p className="suave escenarios__pie">{r.para_no_perder === null && "Con estos números no hay rinde que alcance. "}El % es lo que deja sobre lo que ponés.{nota && ` ${nota}`}</p>
     </section>
+  );
+}
+
+/** Las dos partes de Cuentas de rendimiento: la calculadora y lo que deja cada lote sembrado. */
+export function PartesDeCuentas({ en }: { en: "cuentas" | "sembrados" }) {
+  const { state } = useLocation();
+  return (
+    <nav className="solapas" aria-label="Cuentas de rendimiento">
+      {([["cuentas", "/cuanto-me-deja", "Hacer cuentas"], ["sembrados", "/cuanto-me-deja/sembrados", "Lotes sembrados"]] as const).map(([k, a, texto]) => (
+        <Link key={k} className={`boton${en === k ? " boton--elegido" : ""}`} to={a} replace state={state} aria-current={en === k ? "page" : undefined}>{texto}</Link>
+      ))}
+    </nav>
   );
 }

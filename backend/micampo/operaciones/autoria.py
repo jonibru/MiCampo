@@ -2,7 +2,7 @@
 
 Pedido del 15/12/2026: el bot responde quién cargó una carga, cuándo y desde dónde (WhatsApp o panel). Como en el
 panel, solo lo ve el dueño (RF-38); el encargado recibe SinPermiso. Se arma con las mismas operaciones que listan
-cada carga en el panel (labores, lluvias, gasoil, desmontes, compras y silobolsas), sin anuladas y sin importes.
+cada carga en el panel (labores, lluvias, gasoil, desmontes, compras, silobolsas y usos), sin anuladas y sin importes.
 """
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -17,6 +17,7 @@ from micampo.operaciones.historial import SOLO_DUENO, TIPOS, tipos_de_labor
 from micampo.operaciones.labores import listar_labores
 from micampo.operaciones.lluvias import listar_lluvias
 from micampo.operaciones.silobolsas import con_rotulo, listar_silobolsas
+from micampo.operaciones.usos import cuanto, listar_usos
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,10 @@ def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str
                            s.lote_id, s.lote, s.campo, s.creado_por_nombre, s.origen, s.creado_en)
                    for s in listar_silobolsas(conn)
                    if desde <= s.fecha <= hasta and (lotes is None or s.lote_id in lotes)]
+    if "uso" in tipos and lotes is None:
+        salida += [Autoria("uso", u.id, u.fecha, f"Uso de {cuanto(u.cantidad, u.unidad)} de {u.producto}", None, None,
+                           None, u.creado_por_nombre, u.origen, u.creado_en)
+                   for u in listar_usos(conn, desde, hasta) if not buscado or buscado in u.producto.lower()]
     if lotes is None and not buscado:
         if "lluvia" in tipos:
             salida += [Autoria("lluvia", x.id, x.fecha, f"Lluvia de {x.mm.normalize():f} mm" + (f" en {x.punto}" if x.punto else ""), None, None, None,

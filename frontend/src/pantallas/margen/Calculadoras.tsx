@@ -6,12 +6,13 @@ import { puedeVerTodo, useYo } from "../../sesion";
 import { Aviso, Cargando, Encabezado } from "../../ui/comunes";
 import { Icono } from "../../ui/iconos";
 import { conSigno, SIN_PERMISO_MARGEN } from "../../ui/margen";
+import { PartesDeCuentas } from "./partes";
 import { surcoDeCultivo } from "../../ui/surco";
 import { useOrigen, useVolverAMas } from "../../ui/volver";
 import { fechaCorta, hoy } from "../../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 
-// ¿Cuánto me deja? (mejoras de diciembre, punto 2): los lotes sembrados, juntos por grano, con lo que deja cada uno por ha con
+// Lotes sembrados, la otra parte de Cuentas de rendimiento (mejoras de diciembre, punto 2): los lotes sembrados, juntos por grano, con lo que deja cada uno por ha con
 // rinde normal. Sale de los datos del lote o, si les falta algo, de la cuenta
 // hecha a mano (26/12/2026). Al cerrar un lote su cuenta queda abajo, en "Cerrados". Es un margen: solo para quien ve todo (RB-18).
 
@@ -22,7 +23,8 @@ export function Calculadoras() {
   const consulta = useCalculadoras(veTodo);
   return (
     <>
-      <Encabezado titulo="¿Cuánto me deja?" detalle="Lo que deja cada lote por ha, con rinde normal" volver={volver} />
+      <Encabezado titulo="Lotes sembrados" detalle="Lo que deja cada lote por ha, con rinde normal" volver={volver} />
+      {veTodo && <PartesDeCuentas en="sembrados" />}
       {!veTodo ? (
         <Aviso tipo="atencion">{SIN_PERMISO_MARGEN}</Aviso>
       ) : consulta.isPending ? (

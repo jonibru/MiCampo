@@ -42,6 +42,10 @@ NO_ENTENDI_DATO = "No entendí «{dicho}»."
 QUEDAN = "Entendí «{dicho}», pero hay {n} que coinciden. ¿Cuál?"
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
+# Un borrador de antes del 26/12/2026, con la cuenta que descontaba bolsas de más.
+REPARTO_VIEJO = ("Cambié la forma de repartir las bolsas entre lotes, y esta carga ({resumen}) tenía la cuenta anterior, que podía "
+                 "descontar de más. No la cargué: mandámela de nuevo, por favor.")
+MENSAJE_NO_TOMADO = "Tu último mensaje tampoco lo tomé: si era otra cosa, repetímelo."
 ERROR = "Tuve un problema y no cargué nada. Probá de nuevo en un rato."
 CONFIRMAR_DESHACER = "Tu última carga fue:\n\n{resumen}.\n\n¿La anulo?"
 DESHACER_CANCELADO = "Listo, no anulé nada."
@@ -202,6 +206,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares»\n\n"
              "⛽ *Gasoil*\n«compré 5000 litros de gasoil», «hoy trajeron 2000 litros de gasoil»\n\n"
              "🌾 *Silobolsas*\n«armamos una silobolsa en el lote 5 con 120 toneladas de girasol»\n\n"
+             "🧰 *Lo que se usó del stock* (silobolsas, repuestos y otros)\n«se usó 1 silobolsa», «cambié 2 filtros»\n\n"
              "📝 *Orden para el plaguero*\n«armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1». Te digo "
              "qué va en cada tachada. Cuando termine, escribime «hecho» y cargo la labor.\n\n"
              "↩️ *Deshacer lo último*\nEscribime «deshacer» y anulo lo último que cargaste.\n\n"
@@ -240,7 +245,7 @@ def es_saludo(texto: str | None) -> bool:
         set(palabras) & {"hola", "holis", "holaa", "holaaa", "ola", "buenas", "buen", "buenos", "hello", "hey", "ey"})
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
-                "combustible": "gasoil", "silobolsa": "silobolsas",
+                "combustible": "gasoil", "silobolsa": "silobolsas", "uso": "usos",
                 "cosecha": "cosechas", "envio": "envíos", "venta": "ventas"}
 
 

@@ -10,6 +10,7 @@ import { hayCargasDesde, mmDesde, mmPorDia, useLluviasDelAnio } from "../api/llu
 import type { CargaDeLote, HistorialLote } from "../api/tipos";
 import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
+import { IvaAparte } from "../ui/iva";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
@@ -83,6 +84,7 @@ export function DetalleLote() {
       <section className="hoja" aria-label="Historial del lote">
         <h2 className="hoja__titulo">Lo que se hizo</h2>
         <p className="suave" style={{ marginTop: 0 }}>El último año, con las lluvias.</p>
+        <AgregarLaboreo id={lote.id} />
         {anulada && <AvisoAnulada texto={anulada} />}
         {cargas.length === 0 ? (
           <p className="vacio" style={{ paddingBottom: 0 }}>Este lote todavía no tiene cargas en el último año.</p>
@@ -106,6 +108,18 @@ export function DetalleLote() {
       </section>
       </div>
     </>
+  );
+}
+
+/** La carga con este lote ya elegido. En un campo archivado no se ofrece: el lote no está en la lista de la carga. */
+function AgregarLaboreo({ id }: { id: string }) {
+  const origen = useOrigen();
+  const campos = useCampos();
+  if (campos.data && !lotesDe(campos.data.campos).some((l) => l.id === id)) return null;
+  return (
+    <p style={{ marginTop: 0 }}>
+      <Link className="boton boton--principal" to={`/labores/nueva?lote=${encodeURIComponent(id)}`} state={origen()}>Agregar laboreo</Link>
+    </p>
   );
 }
 
@@ -146,6 +160,7 @@ function Planificacion({ lote, verMargen }: { lote: HistorialLote["lote"]; verMa
     <section className="hoja" aria-label="Planificación">
       <h2 className="hoja__titulo">Planificación</h2>
       <div className="pila">
+        {verMargen && <Link className="boton" to={`/cuanto-me-deja?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Cuentas de rendimiento<Icono nombre="seguir" tamano={18} /></Link>}
         {verMargen && lote.ciclo?.cultivo && <Link className="boton" to={`/cuanto-me-deja/${encodeURIComponent(lote.id)}`} state={origen()}>¿Cuánto me deja?<Icono nombre="seguir" tamano={18} /></Link>}
         <Link className="boton" to={`/aplicacion?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Calcular aplicación<Icono nombre="seguir" tamano={18} /></Link>
         {grupo && <Link className="boton" to={aComparar(grupo, lote.id)} state={origen()}>Comparar los lotes de {grupo.cultivo.nombre.toLowerCase()}<Icono nombre="seguir" tamano={18} /></Link>}
@@ -181,6 +196,7 @@ function GastoDelLote({ id }: { id: string }) {
               <dt className="datos__junto">Insumos</dt><dd className="datos__junto">{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
             </dl>
           )}
+          <IvaAparte iva={ciclo.iva} />
           <GastoPorTipo lista={ciclo.por_labor} />
           <PendientesDeCosto pendientes={ciclo.pendientes} />
           {ciclo.desmontes.length > 0 && (

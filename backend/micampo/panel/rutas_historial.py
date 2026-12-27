@@ -23,6 +23,7 @@ from micampo.panel.rutas_compras import _compra
 from micampo.panel.rutas_desmontes import _desmonte
 from micampo.panel.rutas_labores import _labor, _lote
 from micampo.panel.rutas_silobolsas import _silobolsa
+from micampo.panel.rutas_usos import cuerpo_de_uso
 
 DIAS_POR_DEFECTO = 365                           # el historial de un lote
 DIAS_HISTORIAL = 30                              # el del establecimiento, como los listados
@@ -88,7 +89,7 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date], lluvia
                     "siguiente": _cursor(pagina.siguiente) if pagina.siguiente else None}
 
     cuerpos = {"labor": _labor, "lluvia": lluvia, "gasoil": _gasoil, "desmonte": _desmonte, "compra": _compra,
-               "silobolsa": _silobolsa}
+               "silobolsa": _silobolsa, "uso": cuerpo_de_uso}
 
     @rutas.get("/historial/personas")
     def personas(request: Request):

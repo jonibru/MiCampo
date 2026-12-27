@@ -9,7 +9,7 @@ from micampo.operaciones import referencias as op
 from micampo.operaciones.gastos import campana_actual
 from micampo.panel.datos import numero_json, numero_texto, objeto, referencia, uuid_de
 
-_NUMEROS = {"malo": "el rinde malo", "normal": "el rinde normal", "bueno": "el rinde bueno", "cosecha": "la cosecha",
+_NUMEROS = {"malo": "el rinde bajo", "normal": "el rinde normal", "bueno": "el rinde bueno", "cosecha": "la cosecha",
             "precio": "el precio de venta", "flete": "el flete y comisión",
             "gasto_total": "el gasto total"}
 

@@ -50,7 +50,7 @@
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa" | "orden", "datos": {...},
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa" | "orden" | "uso", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
@@ -101,6 +101,7 @@ from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_h
                                       pide_pdf, solo_la_orden)
 from micampo.bot.cargas.productos import UNIDAD_TEXTO
 from micampo.bot.cargas.silobolsa import Silobolsa
+from micampo.bot.cargas.uso import CargaUso
 from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
 from micampo.bot.modelo import FragmentoCarga, ModeloLenguaje, Transcriptor, Uso
@@ -113,6 +114,7 @@ from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, poner_a_labor, texto_whatsapp
 from micampo.operaciones.productos import pasaron_a_negativo
+from micampo.operaciones.usos import obtener_uso
 
 log = logging.getLogger(__name__)
 
@@ -128,7 +130,8 @@ class Plazo:
 
 PLAZO_CARGA = Plazo(recordar=timedelta(minutes=30), vencer=timedelta(hours=3))
 PLAZO_CAMBIO = Plazo(recordar=timedelta(minutes=10), vencer=timedelta(minutes=30))      # anular o corregir algo ya cargado
-EN_VARIOS = ("labor", "lluvia", "silobolsa", "orden")     # una carga dicha para varios lotes, puntos de lluvia o bolsas, que se separa
+# una carga dicha para varios lotes, puntos de lluvia, bolsas o productos usados, que se separa
+EN_VARIOS = ("labor", "lluvia", "silobolsa", "orden", "uso")
 PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
@@ -165,7 +168,7 @@ _PREFIJO_ORIGINAL = re.compile(r"^\W*(?:en\s+)?(?:la|carga)\s+(?:carga\s+)?(?:n[
 _SACAR = {"no", "no va", "no la cargues", "no la quiero", "no se carga", "afuera", "sacala", "cancelala", "esa no",
           "borrala", "quitala", "no la cargues nada", "no esa no"}
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
-                               "compra": Compra(), "silobolsa": Silobolsa(), "orden": Orden()}
+                               "compra": Compra(), "silobolsa": Silobolsa(), "orden": Orden(), "uso": CargaUso()}
 TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
 
 
@@ -214,6 +217,12 @@ def _quedo_hecha(carga: dict) -> str:
     """" La Orden 001 quedó hecha." si la labor recién cargada era la de una orden."""
     orden = carga["tipo"] == "labor" and carga["datos"].get("orden")
     return textos.ORDEN_HECHA.format(orden=orden) if orden else ""
+
+
+def _aviso_de_uso(conn, carga: dict, registro: UUID) -> str:
+    """RN-32: si el uso recién cargado dejó el stock negativo, con el stock de ahora: pudo cambiar desde la pregunta."""
+    aviso = obtener_uso(conn, registro).aviso if carga["tipo"] == "uso" else None
+    return f" {aviso}" if aviso else ""
 
 
 def _resumen(d: dict) -> str:
@@ -711,6 +720,8 @@ class Worker:
         if "modificar" in b:
             self._responder_modificar(c, p)
             return
+        if self._descartar_reparto_viejo(c, p):
+            return
         if self._sumar_orden(c, p):
             return
         if es_hecho(m["texto"]) and not b["cargas"][b["actual"]]["datos"].get("de_orden") and self._hay_ordenes(c):
@@ -749,6 +760,46 @@ class Worker:
             self._responder(c, p, b, "no", Salida([textos.CORREGIR_O_CANCELAR], OPCIONES_NO))
         else:
             self._corregir(c, p)
+
+    def _descartar_reparto_viejo(self, c: Contexto, p: dict) -> bool:
+        """Al publicar el reparto en bolsas enteras (26/12/2026) puede quedar un borrador a medio confirmar con la cuenta
+        anterior, que descuenta de más: no se carga y se pide de nuevo. Lo demás del mensaje sigue. La corrección de una
+        carga ya hecha no entra: conserva las bolsas que ya tenía. Devuelve si había una."""
+        m, b = c.mensaje, p["borrador"]
+        labores = [i for i in self._pendientes(b) if b["cargas"][i]["tipo"] == "labor"]
+        sin_marca = [i for i in labores if not b["cargas"][i].get("reemplaza")
+                     and not b["cargas"][i]["datos"].get("reparto_entero")]
+        if not sin_marca:
+            return False
+        with self._tx(c, p["id"]) as conn:
+            preguntas = [f[0] for f in conn.execute(
+                "select detalle ->> 'texto' from evento_bot where mensaje_id = %s and paso = 'pregunta' "
+                "and detalle ->> 'texto' like %s", (p["id"], "%¿Reparto parejo %")).fetchall()]
+        de = {i: b["cargas"][i]["datos"].get("varios") for i in labores}
+        no_quiso = {de[i] for i in labores if b["cargas"][i]["datos"].get("reparto") is False} - {None}
+        viejas = [i for i in sin_marca if de[i] not in no_quiso
+                  and TIPOS["labor"].con_reparto_viejo(b["cargas"][i]["datos"], preguntas)]
+        accion = textos.interpretar_respuesta(m["texto"])
+        if accion == "cancelar":
+            return False
+        if not viejas:                           # es de antes, pero no tiene esa cuenta: sigue como uno nuevo
+            for i in sin_marca:
+                b["cargas"][i]["datos"]["reparto_entero"] = True
+            return False
+        varios = {de[i] for i in viejas} - {None}
+        viejas = [i for i in labores if i in viejas or de[i] in varios]
+        for i in viejas:
+            b["cargas"][i]["estado"] = "cancelada"
+        with self._tx(c, p["id"]) as conn:
+            self._evento(c, p["id"], "respuesta_usuario",
+                         {"mensaje_id": str(m["id"]), "accion": "reparto_viejo", "cargas": viejas}, conn=conn)
+            salida = Salida([textos.REPARTO_VIEJO.format(resumen="; ".join(_resumen(b["cargas"][i]) for i in viejas))])
+            if accion is None:
+                salida.textos[0] += f" {textos.MENSAJE_NO_TOMADO}"
+            self._siguiente(conn, c, p, b, salida)
+            self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "reparto_viejo"})
+        self._enviar(c, salida)
+        return True
 
     # Pasos -------------------------------------------------------------------------------------------------------
 
@@ -1001,6 +1052,7 @@ class Worker:
                         textos.CORREGIDA.format(nombre=tipo.nombre, resumen=tipo.resumen(carga["datos"]))
                         if carga.get("reemplaza")
                         else f"Listo, cargué {tipo.nombre}: {tipo.resumen(carga['datos'])}.{_quedo_hecha(carga)}")
+                    salida.textos[-1] += _aviso_de_uso(conn, carga, registro)
                     self._siguiente(conn, c, p, b, salida)
                     respuesta |= self._ofrecer_compra(conn, c, b, [registro] if tipo.tipo == "labor" else [], salida)
                     self._ofrecer_orden(conn, c, b, [carga], salida)
@@ -1180,6 +1232,8 @@ class Worker:
             if self._separar(b, i):              # una labor en varios lotes: una carga por lote, y se revisan todas
                 return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
             revisiones[i] = revision
+        if self._repartir_de_nuevo(conn, b, pendientes):
+            return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
         if _es_orden(b["cargas"][pendientes[0]]):
             self._armar_ordenes(conn, c, mensaje_id, b, pendientes, salida)
             return "ejecutado"
@@ -1216,6 +1270,17 @@ class Worker:
         b["cargas"][i:i + 1] = [{**(carga if n == 0 else nueva), "datos": datos}
                                 for n, datos in enumerate(separadas)]
         return True
+
+    @staticmethod
+    def _repartir_de_nuevo(conn, b: dict, pendientes: list[int]) -> bool:
+        """Un total en bolsas dicho para varios lotes, según las ha con que quedó cada uno. Devuelve si cambió algo: hay
+        que revisarlas otra vez."""
+        labores: dict[str, list[dict]] = {}
+        for i in pendientes:
+            datos = b["cargas"][i]["datos"]
+            if b["cargas"][i]["tipo"] == "labor" and datos.get("varios"):
+                labores.setdefault(datos["varios"], []).append(datos)
+        return any([TIPOS["labor"].repartir_de_nuevo(conn, cargas) for cargas in labores.values()])
 
     def _hacer_pregunta(self, conn, c: Contexto, mensaje_id: UUID, b: dict, salida: Salida, texto: str,
                         opciones: list[Opcion] | None, prefijo: str | None) -> None:
@@ -1794,7 +1859,7 @@ class Worker:
                         self._evento(c, p["id"], "confirmado", {"carga": i}, conn=conn)
                         registro = self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
                         labores += [registro] if carga["tipo"] == "labor" else []
-                        lineas.append(f"- {_resumen(carga)}.{_quedo_hecha(carga)}")
+                        lineas.append(f"- {_resumen(carga)}.{_quedo_hecha(carga)}{_aviso_de_uso(conn, carga, registro)}")
                     salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))] + lineas))
                     self._siguiente(conn, c, p, b, salida)
                     respuesta |= self._ofrecer_compra(conn, c, b, labores, salida)

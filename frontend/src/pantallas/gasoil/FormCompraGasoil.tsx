@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import type { Combustible, Moneda } from "../../api/tipos";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { Aviso } from "../../ui/comunes";
+import { IvaFinal, ivaDelGasoil } from "../../ui/iva";
+import { multiplicarTextos, normalizarNumero } from "../../util/numeros";
 import { CampoFecha, CampoLitros, Eleccion, leerNumero, useComoQueda, useFechaCarga, useGuardarGasoil } from "./formulario";
 
 // La compra de gasoil, adentro de Cargar compra (RF-45, decisión del 23/12/2026): suma a favor hasta que lo traigan. Si lo
@@ -10,7 +12,7 @@ import { CampoFecha, CampoLitros, Eleccion, leerNumero, useComoQueda, useFechaCa
 
 type Cobro = "litro" | "total";
 
-export function FormCompraGasoil({ alGuardar }: { alGuardar: (c: Combustible) => void }) {
+export function FormCompraGasoil({ conIva, alGuardar }: { conIva: boolean; alGuardar: (c: Combustible) => void }) {
   const fecha = useFechaCarga();
   const [litrosTexto, setLitros] = useState("");
   const [yaTraido, setYaTraido] = useState(false);
@@ -18,6 +20,11 @@ export function FormCompraGasoil({ alGuardar }: { alGuardar: (c: Combustible) =>
   const [cobro, setCobro] = useState<Cobro>("litro");
   const [importe, setImporte] = useState("");
   const [moneda, setMoneda] = useState<Moneda>("ARS");
+  const [incluido, setIncluido] = useState(true);
+  // Lo que costó según lo que se va escribiendo, para ver el IVA antes de guardar.
+  const precio = normalizarNumero(importe), cuantos = normalizarNumero(litrosTexto);
+  const total = precio === null || Number(precio) <= 0 ? null : cobro === "total" ? precio
+    : cuantos !== null && Number(cuantos) > 0 ? multiplicarTextos([cuantos, precio], 2) : null;
   useMarcarCarga("gasoil", [litrosTexto, proveedor, importe].some((x) => x.trim() !== ""));
   const { errores, guardar, ocupado } = useGuardarGasoil(alGuardar);
   const tipo = yaTraido ? "compra_entregada" : "compra";
@@ -36,6 +43,7 @@ export function FormCompraGasoil({ alGuardar }: { alGuardar: (c: Combustible) =>
         datos: {
           tipo, fecha: fecha.alGuardar(), litros: l.valor, moneda, proveedor: proveedor.trim() || null,
           precio_litro: cobro === "litro" ? p.valor : null, importe_total: cobro === "total" ? p.valor : null,
+          ...(conIva ? { precio_con_iva: incluido } : {}),
         },
       };
     });
@@ -89,6 +97,19 @@ export function FormCompraGasoil({ alGuardar }: { alGuardar: (c: Combustible) =>
           </div>
         </fieldset>
       </div>
+
+      {conIva && (
+        <div className="campo">
+          <fieldset>
+            <legend>El precio es</legend>
+            <div className="opciones">
+              <Eleccion elegido={incluido} alElegir={() => setIncluido(true)}>Con IVA incluido</Eleccion>
+              <Eleccion elegido={!incluido} alElegir={() => setIncluido(false)}>Sin IVA</Eleccion>
+            </div>
+          </fieldset>
+          {total && <IvaFinal iva={ivaDelGasoil(total, moneda, incluido)} />}
+        </div>
+      )}
 
       {queda.aviso}
       <button type="submit" className="boton boton--principal" disabled={ocupado}>

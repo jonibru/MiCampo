@@ -1,0 +1,83 @@
+name: Pruebas
+
+on:
+  pull_request:
+  push:
+    branches: [development, main]
+
+permissions:
+  contents: read
+
+env:
+  TZ: America/Argentina/Buenos_Aires
+
+jobs:
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -e '.[dev]'
+      # La imagen de Postgres (unos 700 MB) se guarda en la caché de Actions: public.ecr.aws corta las descargas
+      # anónimas con "Data limit exceeded". El digest fijado está en tests/base_prueba.py y es la clave de la caché.
+      - name: Clave de la caché de la imagen de Postgres
+        id: imagen
+        run: python tests/preparar_imagen.py --clave >> "$GITHUB_OUTPUT"
+      - name: Buscar la imagen en la caché
+        id: cache-imagen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/postgres-pruebas.tar
+          key: postgres-pruebas-${{ runner.os }}-${{ runner.arch }}-${{ steps.imagen.outputs.digest }}
+      - name: Preparar la imagen de Postgres (caché o descarga con reintento)
+        run: python tests/preparar_imagen.py "$RUNNER_TEMP/postgres-pruebas.tar"
+      # Se guarda antes de las pruebas: una prueba que falle no obliga a volver a bajarla.
+      - name: Guardar la imagen en la caché
+        if: steps.cache-imagen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/postgres-pruebas.tar
+          key: ${{ steps.cache-imagen.outputs.cache-primary-key }}
+      # La fixture arranca Postgres en Docker, con la extensión http y sin servicios de Supabase.
+      - name: Pytest completo con Postgres descartable
+        env:
+          MICAMPO_EVAL: '0'
+          BOT_WORKER: '0'
+          ANTHROPIC_API_KEY: ''
+          ELEVENLABS_API_KEY: ''
+          ELEVENLABS_AUDIO_PRUEBA: ''
+          WHATSAPP_TOKEN: ''
+          SUPABASE_URL: ''
+        run: python -m pytest -q -rs
+
+  frontend:
+    name: Frontend (tipos, Vitest y build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run tipos
+      - name: Vitest con API simulada
+        env:
+          VITE_API_SIMULADA: '1'
+        run: npm test -- --maxWorkers=2
+      - run: npm run build

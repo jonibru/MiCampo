@@ -4,7 +4,7 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 ## Estructura
 
-- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, silobolsas, órdenes para el plaguero, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
+- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, silobolsas, usos de stock, órdenes para el plaguero, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
 - `micampo/bot/`: el bot. `whatsapp.py` es el adaptador de canal (firma del webhook, mensajes y respuestas); `modelo.py` es la interfaz del modelo de lenguaje y de la transcripción, y `modelo_claude.py` la implementación con Claude Sonnet 5.5 (se puede volver a Haiku con `MICAMPO_MODELO`); `prompts.py` son los prompts y esquemas fijos (si cambiás uno, subí `VERSION_PROMPT`); `cargas/` tiene un módulo por tipo de carga; `worker.py` es el flujo fijo.
 - `micampo/api.py`: webhook de WhatsApp, API del panel, `/salud` y el worker en el mismo servicio.
 - `micampo/panel/`: API del panel (`/api/...`). El contrato está en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.
@@ -33,12 +33,13 @@ Tests: `tests/bot/test_adelanto_bot.py`, `tests/bot/test_transcripcion_bot.py`, 
 
 Las fechas ("ayer", "el martes") las resuelve `micampo/fechas.py` con reglas fijas, contra el día en que se mandó el mensaje. Si no se dice el día, vale ese día. Los plazos de una pregunta (RB-22) están en `PLAZO_CARGA` (recordatorio a los 30 minutos, vence a las 3 horas) y `PLAZO_CAMBIO` (anular o corregir algo ya cargado: a los 10 y a los 30), en `bot/worker.py`. El worker busca cada minuto lo que toca recordar (`app.tomar_recordatorio`) y lo manda una sola vez. Un mensaje que el bot toma más de 30 minutos después de enviado (por ejemplo, un reintento de Meta con el servicio dormido) no se procesa ni se contesta: queda como `rechazado` con el motivo (decisión del 8/12/2026). No cuenta para los que quedaron en espera de otra carga: esos llegaron a tiempo. Un mensaje que quedó trabado procesándose vuelve a la cola a los 10 minutos.
 
-El bot carga, por texto o audio, lluvias, labores, cargas de gasoil, compras de insumos, silobolsas y órdenes para el plaguero (`micampo/bot/cargas/`), y responde consultas de lluvias, stock, gasoil, silobolsas, historial, gasto y listas (`micampo/bot/consulta*.py`): el modelo elige la consulta y sus parámetros de un conjunto fijo; los números los calcula el sistema. Qué entiende, en detalle, está en `docs/guia-bot.md`.
+El bot carga, por texto o audio, lluvias, labores, cargas de gasoil, compras de insumos, silobolsas, usos de stock y órdenes para el plaguero (`micampo/bot/cargas/`), y responde consultas de lluvias, stock, gasoil, silobolsas, historial, gasto y listas (`micampo/bot/consulta*.py`): el modelo elige la consulta y sus parámetros de un conjunto fijo; los números los calcula el sistema. Qué entiende, en detalle, está en `docs/guia-bot.md`.
 
 - **Labores** (`cargas/labor.py`): usan `preparar_labor` y `revisar_labor`, las mismas del panel. Antes del Sí la labor se carga en un punto de guardado y se deshace, así la confirmación muestra lo que va a quedar (insumos con dosis y total, ciclo, costo para quien lo ve) y los avisos. Lo que la base rechaza vuelve como pregunta: ha de más, ciclo cerrado (solo el dueño lo reabre) y siembra con otro cultivo abierto ("¿terminaste de cosechar?": con el Sí se cierra el lote en la fecha de la siembra, en la misma transacción).
 - **Lote, cultivo y productos** se dicen por nombre y se buscan con reglas fijas, solo en el establecimiento (los productos, también en el catálogo, con `app.buscar_productos`). Si hay varios posibles, va una lista numerada y se responde con el número (RB-26). Un producto del catálogo se agrega al cargar (RB-19); uno que no está en ningún lado se crea en la misma carga, sin precio, pendiente para el dueño (RB-28), salvo que haya uno con las mismas consonantes («randap», Roundup; `buscar_por_consonantes`): ahí primero se pregunta si es ese. La categoría y la unidad salen de lo dicho o se preguntan, y una semilla toma el cultivo de la siembra y el peso por bolsa típico de ese cultivo en el catálogo, sin preguntarlo (decisión del 6/12/2026).
-- **Compras de insumos** (`cargas/compra.py`, RF-04, RF-05, HU-13): `preparar_compra`, `revisar_compra` y `cargar_compra` (`operaciones/compras.py`), las mismas del panel. Suman stock y fijan el **precio de referencia** (decisión del 13/12/2026, `docs/decisiones-para-el-google-doc.md`): con precio, el de referencia pasa a ser ese y la confirmación lo avisa («pasa de US$ 4 a US$ 4,5»); sin precio, se valúa al de referencia y la confirmación dice cuál, para corregirlo antes del Sí. El precio es opcional y no se pregunta. El cambio manual se hace desde el panel (`POST /api/productos/{id}/precio`). Va por unidad o total, en dólares salvo que se digan pesos (tipo de cambio actual, RN-16). Los productos se resuelven como en las labores (`cargas/productos.py`, RB-19, RB-26, RB-28); una semilla nueva pregunta el cultivo si no se dijo. Un precio 5 veces fuera del de referencia se avisa antes del Sí (RB-29); al encargado sin costos, sin la referencia. Los repuestos todavía no se compran por el bot.
+- **Compras de insumos** (`cargas/compra.py`, RF-04, RF-05, HU-13): `preparar_compra`, `revisar_compra` y `cargar_compra` (`operaciones/compras.py`), las mismas del panel. Suman stock y fijan el **precio de referencia** (decisión del 13/12/2026, `docs/decisiones-para-el-google-doc.md`): con precio, el de referencia pasa a ser ese y la confirmación lo avisa («pasa de US$ 4 a US$ 4,5»); sin precio, se valúa al de referencia y la confirmación dice cuál, para corregirlo antes del Sí. El precio es opcional y no se pregunta. El cambio manual se hace desde el panel (`POST /api/productos/{id}/precio`). Va por unidad o total, en dólares salvo que se digan pesos (tipo de cambio actual, RN-16). Los productos se resuelven como en las labores (`cargas/productos.py`, RB-19, RB-26, RB-28); una semilla nueva pregunta el cultivo si no se dijo. Un precio 5 veces fuera del de referencia se avisa antes del Sí (RB-29); al encargado sin costos, sin la referencia. También silobolsas vacías, repuestos y otras cosas (26/12/2026): un producto nuevo de "otro" pregunta si va en litros, kilos, unidades o metros, y un repuesto, su modelo (y el rodado de una cubierta). Comprar lo que ya está (sin distinguir mayúsculas, tildes ni singular o plural) se suma a ese; lo parecido no se toma solo.
 - **Gasoil** (`cargas/combustible.py`): `preparar_combustible` y `cargar_combustible`. Cada carga es `compra`, `entrega` o `compra_entregada` (decisión del 23/12/2026); si no queda claro se pregunta con botones. `saldo_combustible` calcula lo que queda a favor (lo comprado menos lo traído, nunca guardado) y la confirmación lo dice, también si trajeron de más (RN-32). El precio va solo en la compra: es opcional, en pesos salvo que se diga dólares, y no suma a los costos.
+- **Usos** (`cargas/uso.py`, 26/12/2026): `preparar_uso` y `cargar_uso` (`operaciones/usos.py`), las mismas del panel. Sacan del stock silobolsas, repuestos y otros con un `movimiento_stock` (`uso_repuesto` o `uso`); no crean productos y ante la duda preguntan cuál.
 - **Silobolsas** (`cargas/silobolsa.py`): `preparar_silobolsa` y `cargar_silobolsa`. Cada una es un registro propio; sus kilos van en `movimiento_grano`. Si el nombre propuesto se ocupa antes del "Sí", se vuelve a mostrar con el que sigue.
 - **Órdenes para el plaguero** (`cargas/orden.py`, 23/12/2026): `preparar_orden` y `cargar_orden` (`operaciones/ordenes.py`). No mueven stock ni costos, así que se guardan sin el "Sí". Las cuentas de cada tachada están en `operaciones/tachadas.py` (con fracciones exactas; el panel tiene la misma cuenta y los dos se prueban con `tests/unit/casos_tachadas.json`) y no se guardan. El PDF lo arma `operaciones/orden_pdf.py` con `fpdf2` y la letra del panel (`micampo/fuentes/`), en memoria. "Hecho" arma la labor con los datos de la orden (`Labor.de_una_orden`) y la carga con el "Sí"; `labor.orden_id` dice de qué orden salió, y la orden está hecha mientras esa labor siga vigente.
 - **La orden de una aplicación** (26/12/2026): el clasificador separa lo ya hecho (`labor`), lo que no se sabe (`aplicacion`, que se lee como una labor y pregunta el "momento") y la orden pedida (`orden`). "Haceme la orden" se reconoce con reglas fijas (`pide_orden`) y toma los datos de la aplicación que se está confirmando o de la recién cargada. Una labor ya cargada recibe su orden una sola vez (`poner_a_labor`, migración `20261226180000_orden_de_una_labor.sql`, que va antes que el código).
@@ -210,10 +211,16 @@ Muestra, por servicio, el porcentaje de palabras mal transcriptas, cuántas pala
 
 Los tests del bot usan un modelo y un canal falsos: no llaman a Claude ni a WhatsApp.
 
-Cada corrida crea una base de datos vacía y descartable, le aplica `supabase/migrations/` y la borra al final. No toca tus datos.
+Las pruebas de integración necesitan Docker local con contenedores Linux. Pytest arranca su propio Postgres
+descartable, crea el login de prueba y aplica `supabase/migrations/` en bases nuevas. Usa la imagen de Postgres
+de Supabase por la extensión `http`, sin iniciar los servicios de Supabase. La primera corrida descarga la imagen.
+
+En GitHub Actions, antes de pytest, `tests/preparar_imagen.py` saca esa imagen de la caché; si no está, la baja
+por el mismo digest de Docker Hub, ghcr.io o public.ecr.aws, con reintento, y la guarda. Hace falta porque
+public.ecr.aws corta las descargas anónimas (`Data limit exceeded`). Al cambiar de imagen se cambia solo `DIGEST`
+en `tests/base_prueba.py`: es también la clave de la caché.
 
 ```bash
-supabase start                     # desde la raíz del repo, con Docker abierto
 cd backend
 python -m venv .venv
 .venv\Scripts\activate             # en Windows (en Mac/Linux: source .venv/bin/activate)
@@ -221,7 +228,9 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Por defecto usa el Supabase local (`postgresql://postgres:postgres@127.0.0.1:54322/postgres`). Para otra base, definí `TEST_ADMIN_URL`.
+Solo se acepta el puerto que Docker publicó en `127.0.0.1` para esa sesión. Quitá `TEST_ADMIN_URL`, `PGSERVICE`,
+`PGHOSTADDR`, `PGHOST` y `PGPORT` del entorno de pytest. Se eliminan las bases y el contenedor incluso si falla
+una migración. Para correr solo las pruebas unitarias sin Docker usá `pytest tests/unit`.
 
 Si agregás una tabla y no la protegés con `app.proteger_tabla(...)`, `tests/db/test_contrato.py` falla.
 
@@ -280,7 +289,7 @@ python -m micampo.catalogo ../supabase/catalogo/catalogo_base.csv --aplicar  # l
 
 Por defecto carga en el Supabase local. Para la nube, definí `DATABASE_ADMIN_URL` con la conexión de administrador. El script:
 
-- identifica cada producto por su **código** (el primer dígito es la categoría: 1 herbicida, 2 insecticida, 3 fungicida, 4 coadyuvante, 5 fertilizante, 6 semilla, 7 repuesto, 8 otro), así que corregir un nombre no duplica el producto;
+- identifica cada producto por su **código** (el primer dígito es la categoría: 1 herbicida, 2 insecticida, 3 fungicida, 4 coadyuvante, 5 fertilizante, 6 semilla, 7 repuesto, 8 otro, 9 silobolsa), así que corregir un nombre no duplica el producto;
 - valida todo el archivo antes de escribir y, si hay un error, no carga nada y los lista todos;
 - lee las columnas por su nombre e ignora las de ayuda (`nombre_visible`, `cultivo_nombre`);
 - nunca borra ni desactiva solo: lo que falta en la lista se informa. Para dar de baja un producto, se destilda `activo`.
@@ -298,7 +307,16 @@ python -m micampo.tipo_cambio --manual 1625,50  # carga una a mano (es la actual
 
 Como el catálogo, escribe con la conexión de administrador (`DATABASE_ADMIN_URL`; por defecto, el Supabase local): el backend solo puede leer el tipo de cambio.
 
-**Tarea programada (desde el 14/12/2026):** la corre la base misma con **pg_cron**, 5 minutos después de que abre el mercado mayorista (10 h) y 5 antes de que cierre (15 h), de lunes a viernes: los trabajos `tipo-cambio-apertura` (`5 13 * * 1-5`) y `tipo-cambio-cierre` (`55 17 * * 1-5`), en UTC. Llaman a `app.actualizar_tipo_cambio()`, que pide la cotización con la extensión `http` (en el esquema `red`, que solo usa el administrador) y la guarda con `app.guardar_cotizacion_dolarapi`, con las mismas reglas que el comando de Python. Se programa en la migración `20261214230205_tipo_cambio_pg_cron.sql` y solo en la base donde está pg_cron (en Supabase, `postgres`; no en las de los tests). Se pasó de GitHub Actions a pg_cron porque GitHub demoraba o salteaba las corridas.
+**Tarea programada (desde el 14/12/2026):** la corre la base misma con **pg_cron**, de lunes a viernes:
+
+| Trabajo | En UTC | En Argentina | Para qué |
+|---|---|---|---|
+| `tipo-cambio-apertura` | `5 13 * * 1-5` | 10:05 | 5 minutos después de que abre el mercado mayorista (10 h) |
+| `tipo-cambio-cierre` | `55 17 * * 1-5` | 14:55 | 5 minutos antes de que cierre (15 h) |
+| `tipo-cambio-tarde` | `0 19 * * 1-5` | 16:00 | el valor de la tarde |
+| `tipo-cambio-noche` | `15 22 * * 1-5` | 19:15 | el valor de la tarde, por si a las 16:00 todavía no estaba |
+
+Las dos de la tarde se sumaron el 26/12/2026: a las 14:55 DolarApi todavía devuelve el valor de la mañana. Todas llaman a `app.actualizar_tipo_cambio()`, que pide la cotización con la extensión `http` (en el esquema `red`, que solo usa el administrador) y la guarda con `app.guardar_cotizacion_dolarapi`, con las mismas reglas que el comando de Python. Se programan en las migraciones `20261214230205_tipo_cambio_pg_cron.sql`, `20261226220000_tipo_cambio_tarde.sql` y `20261226230000_tipo_cambio_tarde_asegurada.sql`, y solo en la base donde está pg_cron (en Supabase, `postgres`; no en las de los tests). La última falla si pg_cron está instalado y no puede programar; sin pg_cron deja una advertencia. Se pasó de GitHub Actions a pg_cron porque GitHub demoraba o salteaba las corridas.
 
 Para ver cómo anduvo (en el editor SQL de Supabase):
 
@@ -312,7 +330,7 @@ select app.actualizar_tipo_cambio();   -- correrlo a mano
 
 Si la descarga falla, o la fuente trae una cotización de hace más de 10 días, la corrida queda como `failed` con el motivo y sigue valiendo el último cargado. Correrlo de más no duplica nada (un feriado vuelve a traer la del último día hábil, que ya estaba).
 
-**Respaldo en GitHub Actions:** `.github/workflows/tipo-cambio.yml` sigue programado con los mismos horarios. Si corre, no duplica nada; si falla, GitHub avisa por mail. Se puede correr a mano con "Run workflow". Necesita el secret `DATABASE_ADMIN_URL`, y el archivo tiene que estar en `main`, aunque el código que ejecuta es el de `development`.
+**Respaldo en GitHub Actions:** `.github/workflows/tipo-cambio.yml` sigue programado a las 10:05 y a las 14:55. Si corre, no duplica nada; si falla, GitHub avisa por mail. Se puede correr a mano con "Run workflow". Necesita el secret `DATABASE_ADMIN_URL`, y el archivo tiene que estar en `main`, aunque el código que ejecuta es el de `development`.
 
 ## Backend despierto en Render (respaldo)
 

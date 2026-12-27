@@ -3,7 +3,6 @@ import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 
 import { useOrigen } from "./ui/volver";
 import { GuardiaSalida } from "./ui/GuardiaSalida";
 import { PantallaConError } from "./ui/PantallaConError";
-import { ErrorApi } from "./api/cliente";
 import { falloSinDatos } from "./api/consultas";
 import { DatosGuardados } from "./ui/DatosGuardados";
 import { Entrar } from "./pantallas/Entrar";
@@ -29,15 +28,17 @@ import { GastoPeriodo } from "./pantallas/GastoPeriodo";
 import { DetalleOrden } from "./pantallas/ordenes/DetalleOrden";
 import { Ordenes } from "./pantallas/ordenes/Ordenes";
 import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
+import { CargarUso } from "./pantallas/CargarUso";
 import { DetalleSilobolsa } from "./pantallas/DetalleSilobolsa";
 import { Silobolsas } from "./pantallas/Silobolsas";
 import { Lotes } from "./pantallas/Lotes";
 import { CalculadoraLote } from "./pantallas/margen/CalculadoraLote";
 import { Calculadoras } from "./pantallas/margen/Calculadoras";
+import { Cuentas } from "./pantallas/margen/Cuentas";
 import { CuentaCerrada } from "./pantallas/margen/CuentaCerrada";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
-import { puedeVerTodo, useSesion, useYo } from "./sesion";
+import { esSinAcceso, puedeVerTodo, useSesion, useYo } from "./sesion";
 import { Aviso, Cargando, Dialogo } from "./ui/comunes";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
@@ -51,8 +52,8 @@ const DE_MAS = ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras
 const INICIO: Seccion = { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] };
 const LOTES: Seccion = { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: ["/aplicacion"] };
 const HISTORIAL: Seccion = { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores"] };
-/** El margen de cada lote según el rinde: solo para quien ve todo (RB-18). */
-const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Calculadora", icono: "calculadora", tambien: [] };
+/** Cuentas de rendimiento, la calculadora y lo que deja cada lote: solo para quien ve todo (RB-18). */
+const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Rendimiento", icono: "calculadora", tambien: [] };
 /**
  * Secciones (RF-43, rediseño del 24/12/2026). En el celular, cuatro abajo con "Cargar" en el medio; en la compu hay lugar
  * para más y van arriba, en una fila. `tambien`: rutas que dependen de esa sección y la dejan marcada.
@@ -78,10 +79,11 @@ const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; ico
   { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil que trajeron", detalle: "Litros que llegaron o retiraste", icono: "gasoil" },
   { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos o gasoil que compraste", icono: "compra" },
   { tipo: "silobolsa", a: "/silobolsas/nueva", titulo: "Silobolsa", detalle: "Grano embolsado, en el lote o en la casa", icono: "silobolsa" },
+  { tipo: "uso", a: "/usos/nuevo", titulo: "Uso de insumo", detalle: "Silobolsas, repuestos y otros que usaste", icono: "producto" },
 ];
 
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
-const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/ordenes/nueva"];
+const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/usos/nuevo", "/ordenes/nueva"];
 
 export function App() {
   const { haySesion } = useSesion();
@@ -115,12 +117,12 @@ function AplicacionDeAntes() {
 
 function ConSesion() {
   const yo = useYo();
-  const { salir } = useSesion();
+  const { salir, verificando } = useSesion();
 
   if (yo.isPending) return <CargandoCuenta />;
   // Sin señal, con la cuenta guardada en el celular, se entra igual con lo guardado.
   if (falloSinDatos(yo)) {
-    const sinAcceso = yo.error instanceof ErrorApi && yo.error.codigo === "sin_acceso";
+    const sinAcceso = esSinAcceso(yo.error);
     return (
       <main className="centrado">
         <Aviso tipo="error">{sinAcceso ? yo.error.message : `No se pudo cargar tu cuenta. ${yo.error.message}`}</Aviso>
@@ -130,7 +132,9 @@ function ConSesion() {
     );
   }
 
-  return (
+  // Mientras se verifica el acceso, las pantallas quedan tapadas pero armadas: desarmarlas volvería a pedir lo que
+  // dio sin_acceso, y cortaría de nuevo sin fin.
+  const rutas = (
     <Routes>
       <Route element={<Marco />}>
         <Route path="/inicio" element={<Inicio />} />
@@ -149,7 +153,9 @@ function ConSesion() {
         <Route path="/silobolsas" element={<Silobolsas />} />
         <Route path="/silobolsas/nueva" element={<CargarSilobolsa />} />
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
-        <Route path="/cuanto-me-deja" element={<Calculadoras />} />
+        <Route path="/cuanto-me-deja" element={<Cuentas />} />
+        <Route path="/cuanto-me-deja/sembrados" element={<Calculadoras />} />
+        <Route path="/usos/nuevo" element={<CargarUso />} />
         <Route path="/cuanto-me-deja/:id" element={<CalculadoraLote />} />
         <Route path="/cuanto-me-deja/cerrado/:ciclo" element={<CuentaCerrada />} />
         <Route path="/ordenes" element={<Ordenes />} />
@@ -169,6 +175,12 @@ function ConSesion() {
         <Route path="*" element={<Navigate to="/inicio" replace />} />
       </Route>
     </Routes>
+  );
+  return (
+    <>
+      {verificando && <CargandoCuenta />}
+      <div style={{ display: verificando ? "none" : "contents" }}>{rutas}</div>
+    </>
   );
 }
 

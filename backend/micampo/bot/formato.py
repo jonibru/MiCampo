@@ -17,18 +17,19 @@ import re
 
 # Rótulos al principio de un renglón que van en negrita.
 _GASOIL = ("Gasoil", "Compra de gasoil", "Gasoil que trajeron", "Gasoil comprado y traído")
-_ROTULOS = ("Labor", "Lluvia", "Compra", *_GASOIL, "Desmonte", "Ciclo", "Costo", "Contratada", "Temporales",
+_IVA = ("IVA", "+IVA 21%", "+IVA 10,5%", "Costo total con IVA")
+_ROTULOS = ("Labor", "Lluvia", "Compra", "Uso", *_GASOIL, "Desmonte", "Ciclo", "Costo", *_IVA, "Contratada", "Temporales",
             "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
             "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo")
 # La silobolsa va con su nombre: «Silobolsa 3: 120 t de girasol…».
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silobolsa(?: [^:\n(]{1,70})?):(?=\s|$)")
 
 # El emoji de una carga, por el rótulo con que empieza la confirmación.
-_CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳", "Silobolsa": "🌾"}
+_CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳", "Silobolsa": "🌾", "Uso": "🧰"}
 
 # El de una labor, según cuál es (en este orden); las demás, el tractor.
 _LABORES = (("siembra", "🌱"), ("pulverización", "💦"), ("fertilización", "🌿"))
-_HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvia|compra|gasoil|silobolsa)\b")
+_HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvia|compra|gasoil|silobolsa|uso)\b")
 
 # Los emojis de más, por renglón: los rótulos de plata y los del detalle por labor.
 MAX_EXTRAS = 2
@@ -152,6 +153,7 @@ def _va_separada(antes: str, linea: str, *, segunda: bool, ultima: bool) -> bool
             or (segunda and (antes.startswith("✏️") or bool(rotulo and _carga(rotulo.group(1)) in _CARGAS)))      # el título
             or (rotulo is not None and not _ROTULO.match(linea))                        # del ciclo y el costo a los avisos
             or (linea.startswith("Ojo:") and not antes.startswith("Ojo:"))
+            or linea.startswith("Aparte, IVA")                                          # no está sumado en lo de arriba
             or linea.startswith("Notas:")                                               # van aparte, al final
             or (ultima and linea.startswith("¿")))                                      # la pregunta del final
 

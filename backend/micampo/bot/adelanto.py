@@ -22,6 +22,7 @@ PALABRAS: list[tuple[str | None, re.Pattern]] = [(tipo, re.compile(patron)) for 
     (None, r"\b(cosech|trill)"),                                            # todavía no se carga (RB-24)
     (None, r"\bhech[ao]s?\b|\bpdf\b"),                                      # una orden hecha o su PDF van por otro lado
     ("orden", r"\bordene?s?\b|plaguer"),
+    ("uso", r"^(se )?(uso|use|usamos|usaron|cambie|cambiamos|cambiaron)\b"),
     ("silobolsa", r"silo ?bolsa|embols"),
     ("combustible", r"gas ?oil|combustible|diesel"),
     ("labor", r"sembr|siembr|fumig|pulveriz|aplic|fertiliz|carpi|\b(disco|rastra|rolo)"),

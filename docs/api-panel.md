@@ -64,7 +64,8 @@ Quién soy y qué puedo ver. El panel lo pide al entrar.
     { "id": "uuid", "nombre": "La Esperanza", "rol": "dueno" },
     { "id": "uuid", "nombre": "El Ombú", "rol": "encargado" }
   ],
-  "telefono_por_verificar": null
+  "telefono_por_verificar": null,
+  "muestra_iva": false
 }
 ```
 
@@ -73,6 +74,7 @@ Quién soy y qué puedo ver. El panel lo pide al entrar.
 - `es_administrador`: la marca de administrador de `usuario` (RF-42).
 - `establecimientos`: los de sus membresías activas, con su rol en cada uno, ordenados por nombre. Si hay más de uno, el panel ofrece cambiar (RF-28).
 - `telefono_por_verificar`: el WhatsApp que falta activar en una cuenta nueva (`"+5493735401122"`), o `null` si no hay nada que activar (RF-23). Mientras tenga valor, Inicio muestra la tarjeta para activarlo y vuelve a pedir `/api/yo` cada 5 segundos.
+- `muestra_iva`: si a esta persona se le muestra el IVA: el establecimiento lo tiene prendido **y** ve costos (ver "IVA").
 - 403 `sin_acceso` si no tiene membresía activa.
 
 ### `POST /api/yo/establecimiento` · implementado
@@ -263,11 +265,39 @@ Lo que el panel necesita para armar los formularios. Se pide al entrar y se guar
 - `tipos_labor` y `cultivos`: tablas globales `tipo_labor` y `cultivo`, en el orden en que se cargaron.
 - `costeo` (cambio del 17/12/2026): `por_ha` (precio por ha de referencia o costo dicho; todas las labores salvo "otra", carpida manual incluida) o `costo_dicho` (solo "otra": el costo que dice el usuario, sin valor de referencia). Ya no existe `temporales`.
 
+### `PUT /api/configuracion/iva` · implementado (26/12/2026)
+
+Prende o apaga el IVA en el panel y en el bot. Cuerpo y respuesta: `{ "muestra_iva": true }`. Solo el dueño: 403 `sin_permiso` "Solo el dueño puede prender o apagar el IVA.". 422 "Decí si querés ver el IVA o no." (`muestra_iva`).
+
 ### `PUT /api/configuracion/equipos` · postergado (17/12)
 
 No se implementa por ahora: Equipos salió del panel y queda para después. Lo que sigue es la propuesta, para cuando se retome.
 
 Solo el dueño (403 `sin_permiso` "Solo el dueño puede cambiar los equipos propios."). Cuerpo `{ "equipos": ["mosquito", "dron"] }`, cualquier subconjunto de `mosquito`, `dron`, `avion` (vacío = todas las pulverizaciones son contratadas). Respuesta 200 con el `GET /api/configuracion` actualizado. Error 422: "Ese equipo no existe." (campo `equipos`).
+
+## IVA (26/12/2026; RN-01, RN-10, RB-18) · compras, gasoil, labores y gastos
+
+Los costos se guardan, se suman y se mandan **siempre sin IVA**. El IVA se calcula al mostrarlo (`micampo/operaciones/iva.py`), así que prenderlo o apagarlo no cambia ningún costo. Con el IVA apagado, o para quien no ve costos, las respuestas no traen ninguna clave de IVA.
+
+**Alícuotas:** 10,5% los fertilizantes; 21% el resto de los insumos y el gasoil. No llevan los servicios, los desmontes, el embolsado ni la semilla de uso propio.
+
+**Para no contarlo dos veces:** la compra lleva el IVA de lo comprado; la labor y el gasto, el de los insumos aplicados, aparte; el gasoil, solo en su compra (nunca en `entrega`) y no entra al lote.
+
+```json
+"iva": {
+  "lineas": [
+    { "alicuota": "21", "base_usd": "2100.00", "iva_usd": "441.00", "base_ars": null, "iva_ars": null },
+    { "alicuota": "10.5", "base_usd": "1800.00", "iva_usd": "189.00", "base_ars": null, "iva_ars": null }
+  ],
+  "iva_usd": "630.00",
+  "costo_usd": "3900.00", "total_usd": "4530.00", "costo_ars": null, "total_ars": null
+}
+```
+
+- Una línea por alícuota, primero la de 21%; `lineas` vacía si nada lleva IVA. Se redondea una vez por alícuota, sobre la suma.
+- Los importes en pesos van solo en una carga en pesos.
+- `costo_*` (sin IVA) y `total_*` (con IVA) van solo en las compras de insumos y de gasoil. En sus listas, solo en US$ para los insumos.
+- En `costos` de una labor y en los gastos de lote, campaña, establecimiento y período van solo `lineas` e `iva_usd`: **no están sumados** en `total_usd`, y el panel lo muestra aparte.
 
 ## Campos y lotes (RF-01) · pantalla 2
 
@@ -409,8 +439,8 @@ Todas las cargas del establecimiento, con filtros que se combinan. Operación: `
 | Parámetro | Qué filtra |
 |---|---|
 | `desde`, `hasta` | La fecha de la carga (RB-25), inclusive. Sin `hasta`: hoy. Sin `desde`: 30 días antes |
-| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte`, `compra` o `silobolsa` |
-| `lote` | Las labores y los desmontes de ese lote, las silobolsas que están ahí y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil y las compras no entran |
+| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte`, `compra`, `silobolsa` o `uso` |
+| `lote` | Las labores y los desmontes de ese lote, las silobolsas que están ahí y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil, las compras y los usos no entran |
 | `persona` | Quién la cargó: un id de `GET /api/historial/personas`, o `administrador`. **Solo el dueño** |
 | `anuladas` | `sin` (por defecto), `con` o `solo`. `con` y `solo`, **solo el dueño** |
 | `ver` | `costo-incompleto`: las labores a las que les falta algún costo (la alerta de Inicio). Solo quien ve costos |
@@ -607,17 +637,17 @@ Lo que se espera de cada cultivo, por ha. Los ve quien ve todo (los demás, 403)
 }
 ```
 
-- `malo`, `normal` y `bueno` en kg; van los tres o ninguno. Lo que el dueño no puso viene predeterminado, igual para todos los establecimientos: los rindes, la cosecha (60) y el flete (56). Cebada y Algodón no tienen: `null`.
+- `malo`, `normal` y `bueno` en kg; van los tres o ninguno. Lo que el dueño no puso viene predeterminado, igual para todos los establecimientos: la cosecha (60) y el flete (56), en todos los cultivos, y los rindes, que en Cebada y Algodón son `null`.
 - `precio` y `flete` (con la comisión), en US$ por tonelada: con ellos sale «¿Cuánto me deja?» con los datos del lote. `precio_desde`: el día que se cargó el último precio. El precio no tiene predeterminado: `null` hasta que se carga.
 - `cosecha` y `gasto_total` en US$ por ha. El gasto total es el de toda la campaña **sin la cosecha ni el alquiler**.
 - `vigente_desde` es `null` si el dueño nunca los cambió.
-- El `PUT` lleva los siete valores (lo que falta vuelve a lo predeterminado) y crea una fila nueva. Responde 200 con el `GET`. Errores 422, con su `campo`: "Falta el rinde normal." · "El rinde malo no puede ser más que el normal." · "El rinde bueno no puede ser menos que el normal." · "La cosecha no puede ser negativa." · "El gasto total tiene que ser un número." · "El precio de venta tiene que ser más que cero." · "Falta el precio de venta." (solo si ya había uno) · "Falta el flete y comisión. Si no pagás, poné 0." (solo si ya había uno y el cultivo no tiene predeterminado). 404 "Ese cultivo no existe."
+- El `PUT` lleva los siete valores (lo que falta vuelve a lo predeterminado) y crea una fila nueva. Responde 200 con el `GET`. Errores 422, con su `campo`: "Falta el rinde normal." · "El rinde bajo no puede ser más que el normal." · "El rinde bueno no puede ser menos que el normal." · "La cosecha no puede ser negativa." · "El gasto total tiene que ser un número." · "El precio de venta tiene que ser más que cero." · "Falta el precio de venta." (solo si ya había uno) · "Falta el flete y comisión. Si no pagás, poné 0." (solo si ya había uno y el cultivo no tiene predeterminado). 404 "Ese cultivo no existe."
 
 ## Productos y catálogo (RF-03, RN-13, RN-14, RN-30) · lo que usa el formulario de labores
 
 ### `GET /api/productos/buscar?texto=glifo&categoria=herbicida` · implementado
 
-Busca en los productos del establecimiento y en el catálogo, por nombre o alias (`app.buscar_productos`, 8 resultados). `categoria` es opcional. Con `texto` de menos de 2 letras responde `{ "resultados": [] }`.
+Busca en los productos del establecimiento y en el catálogo, por nombre o alias (`app.buscar_productos`, 8 resultados). `categoria` y `para` son opcionales. Con `texto` de menos de 2 letras responde `{ "resultados": [] }`.
 
 ```json
 {
@@ -643,11 +673,12 @@ Busca en los productos del establecimiento y en el catálogo, por nombre o alias
 - `nombre`: el nombre visible de `buscar_productos` (con concentración y, si hace falta, formulación).
 - `cultivo`, `kg_por_bolsa`, `semillas_por_bolsa`: solo semillas; el panel los usa para ofrecer kg/ha, bolsas/ha o semillas/ha y para avisar que la semilla va en una siembra de su cultivo (RN-13, RN-36). **Hoy `buscar_productos` no los devuelve: ver "Para back".**
 - `precio_usd` y `precio_pendiente`: van para todos, también para el encargado sin costos (HU-08; decisión del 14/12/2026). Son el precio de referencia por unidad, no un costo: los costos totales siguen ocultos (RB-18). **Para back:** hoy se omiten si `visibilidad` es `sin_costos`.
-- No devuelve repuestos cuando lo pide el formulario de labores (`categoria` ausente excluye `repuesto`; RN-36).
+- Sin `para`, devuelve lo que puede ser insumo de una labor: ni repuestos ni nada que se cuente por unidad (silobolsas, "otros" por unidad o por metro; RN-36). `para=compra` los incluye a todos (26/12/2026). Con `categoria`, devuelve esa categoría. Un producto propio y uno del catálogo con el mismo nombre vienen los dos si son de distinta categoría o unidad.
+- Los repuestos traen además `modelo` y `rodado` (`null` si no lleva).
 
 ### `GET /api/productos/para-elegir` · implementado (21/12/2026)
 
-Todos los insumos que se pueden elegir sin escribir el nombre, para la lista desplegable por categoría de labores y compras: `{ "productos": [ ... ] }`, con los mismos campos y permisos que `buscar`. Trae los productos activos del establecimiento y los del catálogo que todavía no tiene, por categoría y nombre, sin repuestos (RN-36). El panel la pide recién cuando la persona abre la lista.
+Todos los insumos que se pueden elegir sin escribir el nombre, para la lista desplegable por categoría de labores y compras: `{ "productos": [ ... ] }`, con los mismos campos y permisos que `buscar`. Trae los productos activos del establecimiento y los del catálogo que todavía no tiene, por categoría y nombre. Sin `para`, sin repuestos ni lo que se cuenta por unidad o por metro (RN-36); con `para=compra`, todos. El panel la pide recién cuando la persona abre la lista.
 
 ### `POST /api/productos` · implementado
 
@@ -663,17 +694,21 @@ Agrega un producto propio que no está en el catálogo (HU-13). En el panel se v
   "cultivo_id": null,
   "kg_por_bolsa": null,
   "semillas_por_bolsa": null,
-  "variedad": null
+  "variedad": null,
+  "tipo_repuesto": null,
+  "modelo": null,
+  "rodado": null
 }
 ```
 
+- **Categorías y unidades (26/12/2026):** herbicida, insecticida, fungicida, coadyuvante y fertilizante van en `l` o `kg`; `semilla`, en `bolsa`; `silobolsa` y `repuesto`, en `unidad`; `otro`, cualquier nombre en `l`, `kg`, `unidad` o `m` (metros). Lo que se cuenta por unidad o por metro no es insumo de una labor ni de una orden.
+- **Repuesto (RF-19):** obligatorios `tipo_repuesto` (`cubierta`, `filtro`, `correa` u `otro`) y `modelo`; las cubiertas, además, `rodado`. Se distingue por nombre, modelo y rodado (26/12/2026; el tipo no cuenta). En las demás categorías esos tres campos se ignoran.
 - `precio_usd` opcional: si no viene, queda pendiente para el dueño (RN-30).
 - Semilla: unidad `bolsa` y obligatorios `cultivo_id` y `kg_por_bolsa` (el panel propone el peso típico del cultivo, RF-03).
 - Solo quien ve los costos (el dueño, o el encargado con costos habilitados) puede mandar `precio_usd`: si no, 403 `sin_permiso` "Solo quien ve los costos puede poner el precio de un producto." (RN-30, RB-18). Sin precio, cualquiera puede agregarlo y queda pendiente.
-- El nombre no se repite sin distinguir mayúsculas, tildes ni espacios de más.
+- El nombre no se repite sin distinguir mayúsculas, tildes ni espacios de más. En silobolsas, repuestos y otros tampoco por singular o plural («Espejos» y «espejo»); lo que cambia una medida, un modelo o un vehículo es otro producto (26/12/2026).
 - Respuesta 201 con el producto en el formato de un resultado de búsqueda (`origen: "propio"`).
-- Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Falta la categoría." · "La semilla va en bolsas." · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
-- Los repuestos (con tipo y modelo) quedan para la pantalla de repuestos.
+- Errores 422 (con `campo`): "Falta el nombre." · "Ya hay un producto con ese nombre." · "Ya hay un producto con ese nombre, que se cuenta por unidad." (o la unidad en que esté) · "Falta la categoría." · "En metros se cuentan solo los otros." · "La semilla va en bolsas." · "Las silobolsas se cuentan por unidad." · "Los repuestos se cuentan por unidad." · "Por unidad se cuentan solo los repuestos, las silobolsas y los otros." · "Solo las semillas se cuentan en bolsas." · "Falta el tipo de repuesto." · "Falta el modelo del repuesto." · "Falta el rodado de la cubierta." · "Ya está «Filtro de aceite» como repuesto para ese modelo." (`modelo`) · "Falta el cultivo de la semilla." · "Falta el peso por bolsa." · "El precio no puede ser negativo.".
 
 Un producto **del catálogo** no se agrega aparte: la labor lo manda con `catalogo_id` y el backend lo copia al establecimiento en la misma transacción (`app.producto_desde_catalogo`).
 
@@ -799,6 +834,7 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 | Siembra con otro ciclo abierto (RN-02) | El lote tiene abierto el ciclo de Maíz 2025/26: hay que cerrarlo antes de sembrar Soja. | `otro_ciclo_abierto` |
 | Insumo sin producto / inexistente | Falta el producto. / El producto no existe. | |
 | Repuesto como insumo (RN-36) | Los repuestos no son insumos de una labor: se cargan como uso de repuesto. | |
+| Algo que se cuenta por unidad como insumo (26/12/2026) | Silobolsa 9x75 se cuenta por unidad: no es un insumo de una labor. | `insumos.<n>.producto_id` |
 | Semilla fuera de su siembra (RN-36) | La semilla DM 46i20 solo se usa en una siembra de su cultivo. | |
 | Dosis y cantidad juntas / ninguna | Se carga la dosis por ha o la cantidad total, no las dos. / Falta la dosis o la cantidad. | |
 | Unidad que no corresponde | Glifosato 66% se carga en l, no en kg. | |
@@ -810,7 +846,31 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 
 Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio por ha) son los que regían en la **fecha de la labor** (RN-29), no los de hoy.
 
-El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor y sus insumos (descuentan stock); los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista.
+El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor y sus insumos (descuentan stock); los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista más `avisos`: los mismos textos que `revisar`, calculados al guardar (pueden cambiar si hubo otra carga en el medio; RN-32). No llevan importes. Un reintento con la misma clave devuelve los mismos.
+
+### La misma labor en varios lotes: `POST /api/labores/varias/revisar` y `POST /api/labores/varias` · implementados (26/12/2026; RF-08)
+
+Queda una carga por lote (decisión del 21/12/2026), cada una con su ciclo, su stock y su costo, y se anula por separado. El cuerpo es el de una labor, con `lotes` en lugar de `lote_id` y `ha`:
+
+```json
+{ "lotes": [{ "lote_id": "uuid", "ha": "120" }, { "lote_id": "uuid", "ha": "80" }], "fecha": "2026-12-02", "tipo": "...", "...": "lo demás, igual" }
+```
+
+Todo va en una sola transacción: **se cargan todos los lotes o ninguno** (RNF-01), y `POST /api/labores/varias` lleva una sola `Idempotency-Key`. Hasta 100 lotes, sin repetidos.
+
+Reparto:
+
+| Lo dicho | Cómo va a cada lote |
+|---|---|
+| `dosis_ha` | La misma en todos; la cantidad sale de las ha de cada uno. |
+| `cantidad` (total) | Según las ha, con 3 decimales; las partes suman exactamente el total. |
+| `cantidad` de un producto en bolsas (en bolsas, kg o semillas) | En bolsas enteras según las ha: se descuentan las mismas bolsas que si fuera un solo lote, no una de más por lote. |
+| `costo_real` por `ha` | El mismo precio en todos. |
+| `costo_real` por `total` | Según las ha, con 2 decimales, en la moneda dicha; las partes suman exactamente el total. |
+
+`revisar` responde `{ "labores": [ como en /labores/revisar, con "avisos": [] ], "avisos": [...] }`; guardar responde `{ "labores": [ como en la lista ], "avisos": [...] }` (201). Las labores van en el orden pedido. Los avisos de todos los lotes van juntos: el de stock una vez por producto, con lo que queda al final; uno que vale solo para algunos lotes los nombra. Sin costos (RB-18) se omiten los importes, también `costo_real` con la parte de cada lote.
+
+Errores: los de una labor. Los que son de un lote dicen cuál en el mensaje ("Lote 2 (La Loma): …") y en `campo`: `lotes.<n>.lote_id` o `lotes.<n>.ha` (el de ciclo cerrado conserva `fecha`). Además: "Elegí al menos un lote." y "Los lotes tienen que ir en una lista." (`lotes`), "Hay un lote repetido." (`lotes.<n>.lote_id`) y "No alcanza para los 3 lotes: las bolsas van enteras. Cargá la dosis por ha o cada lote por separado." (`insumos.<n>.cantidad`).
 
 ### `GET /api/labores?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&lote_id=uuid` · implementado
 
@@ -835,7 +895,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
       "personal_propio": false,
       "temporales": null,
       "insumos": [
-        { "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5000", "cantidad_producto": "300.000", "precio_unitario_usd": "4.2000", "costo_usd": "1260.00" }
+        { "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5000", "unidad_dosis": "l", "cantidad_producto": "300.000", "precio_unitario_usd": "4.2000", "costo_usd": "1260.00" }
       ],
       "costos": { "precio_servicio_ha_usd": "12.0000", "costo_servicio_usd": "1440.00", "costo_insumos_usd": "1260.00", "costo_total_usd": "2700.00", "costo_total_ha_usd": "22.50", "costo_incompleto": false },
       "costo_real": null,
@@ -852,6 +912,7 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 - Sin costos (`sin_costos`): se omiten `costos`, `costo_real`, en los temporales `pago_dia`, `moneda`, `tipo_cambio` y `costo_usd`, y en los insumos `precio_unitario_usd` y `costo_usd`.
 - `distancia_surcos_cm`: solo en una siembra, si se dijo (`"52.0"`); si no, `null`. La ven todos los roles. También viene en `revisar` y en el historial del lote.
 - `notas`: solo en una siembra, si hay; si no, `null`. Las ven todos los roles.
+- `unidad_dosis`: la unidad en que se cargó (la de `dosis_ha`); `cantidad_producto` va en la del producto (RN-13).
 - `costo_real`: lo dicho en la carga (`importe`, `por`, `moneda`, `tipo_cambio`), para que se vea el original en pesos (RN-01).
 - `puede_anular`: el dueño, cualquiera; el encargado, solo las suyas; nadie si el ciclo está cerrado.
 - `creado_por`: igual que en lluvias.
@@ -880,8 +941,10 @@ Es una **nota informativa**: litros y fecha, con el precio opcional en la compra
 
 ```json
 { "tipo": "compra", "fecha": "2026-12-04", "litros": "5000", "proveedor": "YPF Agro",
-  "precio_litro": "2050", "importe_total": null, "moneda": "ARS" }
+  "precio_litro": "2050", "importe_total": null, "moneda": "ARS", "precio_con_iva": true }
 ```
+
+`precio_con_iva` dice si el precio trae el IVA adentro; sin mandarlo, sí. Se guarda siempre, con el IVA prendido o apagado (422 "Decí si el precio es con IVA o sin IVA."). El precio se guarda como se dijo. Con el IVA prendido, la revisión, la carga y la lista traen `iva` (y `precio_con_iva`) si hay precio; al revisar en pesos, los importes en US$ van en `null`, porque todavía no se tomó el tipo de cambio.
 
 `tipo` es obligatorio. `proveedor` es opcional: una nota, el saldo es uno solo. El precio es opcional y va solo en la compra: `precio_litro` o `importe_total` (el de la factura), uno de los dos o ninguno. `moneda` es `ARS` por defecto, o `USD`. En pesos la base usa el tipo de cambio actual: no se manda `tipo_cambio`. Fecha sin futuro.
 
@@ -928,7 +991,7 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 
 ```json
 {
-  "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur",
+  "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur", "precios_con_iva": false,
   "items": [
     { "producto_id": "uuid", "cantidad": "200", "precio_unitario": "4.5" },
     { "catalogo_id": "uuid", "cantidad": "10" },
@@ -938,8 +1001,11 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 ```
 
 - `moneda`: `USD` por defecto, o `ARS`. No se manda `tipo_cambio` (422 "El tipo de cambio no se carga: se usa el actual."). Fecha sin futuro. `proveedor` es opcional (hasta lo que acepte la base; vacío = `null`). Hasta 50 productos.
-- Cada renglón lleva **uno** de: `producto_id` (del establecimiento), `catalogo_id` (se agrega al establecimiento al cargar, RB-19) o `nuevo` (se crea en la misma transacción que la compra, **sin precio**: queda pendiente para el dueño, RB-28, RN-30). Con `precio_unitario` en una compra, el precio del producto nuevo pasa a ser ese. `nuevo` lleva lo mismo que `POST /api/productos` sin `precio_usd`: `nombre`, `categoria`, `unidad` y, según la categoría, `cultivo_id`, `kg_por_bolsa`, `semillas_por_bolsa`, `variedad`, `concentracion_pct`.
-- `cantidad` va en la unidad del producto (litros, kilos, bolsas), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto.
+- `precios_con_iva`: si los precios traen el IVA adentro; sin mandarlo, no (422 "Decí si los precios son con IVA o sin IVA."). Si lo traen, se guarda el precio sin IVA en `precio_unitario`, que es el que va a la referencia y a los costos, y el dicho en `precio_con_iva`. Con el IVA prendido, la respuesta trae `iva` y cada renglón su `precio_con_iva` (`null` si se dijo sin IVA).
+- Cada renglón lleva **uno** de: `producto_id` (del establecimiento), `catalogo_id` (se agrega al establecimiento al cargar, RB-19) o `nuevo` (se crea en la misma transacción que la compra, **sin precio**: queda pendiente para el dueño, RB-28, RN-30). Con `precio_unitario` en una compra, el precio del producto nuevo pasa a ser ese. `nuevo` lleva lo mismo que `POST /api/productos` sin `precio_usd`: `nombre`, `categoria`, `unidad` y, según la categoría, `cultivo_id`, `kg_por_bolsa`, `semillas_por_bolsa`, `variedad`, `concentracion_pct`, `tipo_repuesto`, `modelo`, `rodado`.
+- **Comprar lo repetido (26/12/2026):** si un `nuevo` de categoría `silobolsa`, `repuesto` u `otro` ya está (mismo nombre sin distinguir mayúsculas, tildes ni singular o plural; en repuestos, además, mismo modelo y rodado) y en la misma unidad, no se crea otro: la compra se suma a ese. Con otra unidad es un error. El modelo se compara tal cual («Ranger XLS» no es «Ranger XL»). Si puede ser más de uno de los propios, 422: "Tenés más de un producto que puede ser «…»: elegí cuál de la lista."
+- En los renglones, los repuestos traen en `producto` también `modelo` y `rodado`.
+- `cantidad` va en la unidad del producto (litros, kilos, bolsas, unidades, metros), como texto; `precio_unitario`, por esa unidad y en la moneda de la compra, como texto. Los precios de la respuesta van con 4 decimales, o con 8 si los necesitan (30,55 la tonelada son `"0.03055000"` el kilo).
 
 ### `POST /api/compras/revisar` · implementado
 
@@ -959,7 +1025,7 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 
 - `stock` y `precio_promedio_usd`: cómo quedan después de la compra; `referencia_anterior_usd`, el precio de referencia de antes (para mostrar "pasa de US$ 4 a US$ 4,5").
 - `precio_de_referencia`: `true` si no se dijo precio y la línea se valuó al de referencia.
-- `alta`: `"catalogo"` (se agrega del catálogo, RB-19), `"nuevo"` (se crea, RB-28) o `null` (ya estaba): para decirlo en la confirmación.
+- `alta`: `"catalogo"` (se agrega del catálogo, RB-19), `"nuevo"` (se crea, RB-28), `"existente"` (vino como `nuevo` pero ya estaba: se suma a ese) o `null` (se eligió uno de los propios): para decirlo en la confirmación.
 - `avisos` (RB-29): un precio que se aleja más de 5 veces, arriba o abajo, del promedio (o del catálogo si no hay promedio). **No frena la carga.** Para quien no ve costos, el texto es "El precio de Glifosato 48% se aleja mucho de lo habitual." (sin la referencia).
 - Errores 422: "Falta al menos un producto." / "Los productos tienen que ir en una lista." / "Una compra lleva hasta 50 productos." (`items`) · "Falta el producto." / "Va un producto, uno del catálogo o uno nuevo; no más de uno." (`items.N.producto`) · "El producto no existe." (`items.N`, `items.N.producto_id` o `items.N.catalogo_id`; también si es de otro establecimiento) · "Falta la cantidad." / "La cantidad tiene que ser más que cero." (`items.N.cantidad`) · "El precio no puede ser negativo." (`items.N.precio_unitario`) · los errores del producto nuevo con el campo `items.N.nuevo.<campo>` (por ejemplo "Falta el cultivo de la semilla." en `items.N.nuevo.cultivo_id`) · "Elegí la moneda del precio." (`moneda`) · "La fecha de la compra no puede ser futura." / "Falta la fecha." (`fecha`) · "Todavía no hay tipo de cambio cargado." (`moneda`).
 
@@ -991,7 +1057,7 @@ El encargado sin costos (`sin_costos`) carga y ve las compras, los productos y l
 
 ### Para front
 
-- Hace falta un buscador de producto en el renglón: ya existe `GET /api/productos/buscar` (devuelve `producto_id` o `catalogo_id`, y `origen`); si no hay resultado, ofrecer "Crear producto nuevo" con categoría y unidad (y cultivo y peso por bolsa en semillas) y mandarlo como `nuevo`.
+- Hace falta un buscador de producto en el renglón: ya existe `GET /api/productos/buscar` con `para=compra` (devuelve `producto_id` o `catalogo_id`, y `origen`); si no hay resultado, ofrecer "Crear producto nuevo" con categoría y unidad (y cultivo y peso por bolsa en semillas) y mandarlo como `nuevo`.
 - La confirmación muestra `avisos` y, para quien ve costos, el precio de referencia que se va a pisar (`referencia_anterior_usd` → `precio_promedio_usd`).
 
 ## Desmonte (RF-02, RN-18, RN-15, RN-01, RN-16) · desmontar un lote
@@ -1079,6 +1145,37 @@ Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura."
 ### `POST /api/silobolsas/{id}/anular` · implementado
 
 `{ "motivo": "..." }` (opcional) → 204. Anula también sus kilos y deja libre el nombre. 404 "La silobolsa no existe o ya está anulada." · 403 "Solo podés anular las silobolsas que cargaste vos.".
+
+## Uso de insumos (26/12/2026; RF-19, RN-09, RN-32, RB-18) · silobolsas, repuestos y otros
+
+Lo que se saca del stock sin ser insumo de una labor: una silobolsa que se llenó, un filtro que se cambió, metros de caño. No lleva importes (el costo del momento queda guardado, RN-10, pero no se muestra ni entra todavía en el gasto). Armar una silobolsa de grano no descuenta nada sola. Operación: `micampo/operaciones/usos.py`, la misma del bot. Lo cargan el dueño y el encargado. No hay `revisar`: el panel calcula cuánto queda y avisa antes de guardar. Para corregir se anula y se vuelve a cargar.
+
+### `POST /api/usos` · implementado (con clave contra duplicados)
+
+```json
+{ "fecha": "2026-12-26", "producto_id": "uuid", "cantidad": "1" }
+```
+
+201 con el uso:
+
+```json
+{ "id": "uuid", "fecha": "2026-12-26",
+  "producto": { "id": "uuid", "nombre": "Silobolsa 9x75", "categoria": "silobolsa", "unidad": "unidad", "modelo": null, "rodado": null },
+  "cantidad": "1", "stock": "9", "aviso": null,
+  "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-26T10:00:00-03:00", "puede_anular": true }
+```
+
+`cantidad` va en la unidad del producto. `stock` es el de ahora. El stock puede quedar negativo (RN-32): se guarda igual y `aviso` dice "Ojo: el stock de Silobolsa 9x75 queda en -2 unidades. Revisalo.".
+
+Errores 422: "Falta la fecha." / "La fecha del uso no puede ser futura." (`fecha`) · "Falta el producto." / "El producto no existe." / "Ese producto se usa en una labor: acá van las silobolsas, los repuestos y los otros." (`producto_id`) · "Falta la cantidad." / "La cantidad tiene que ser más que cero." / "La cantidad no puede ser negativa." (`cantidad`).
+
+### `GET /api/usos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` · implementado
+
+Por defecto, los últimos 30 días. `{ "desde", "hasta", "usos": [...] }`, del más nuevo al más viejo, sin anulados.
+
+### `POST /api/usos/{id}/anular` · implementado
+
+`{ "motivo": "..." }` (opcional) → 204. El stock vuelve. 404 "El uso no existe o ya está anulado." · 403 "Solo podés anular los usos que cargaste vos.".
 
 ## Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B; RN-09, RB-18, RNF-01) · armar, mandar y marcar como hecha
 
@@ -1216,7 +1313,7 @@ El panel calcula mientras se escribe, con `src/util/margen.ts`. Las dos cuentas 
 
 200 con la calculadora. Guardar de nuevo reemplaza lo anterior: la clave es el ciclo, así que no lleva clave contra duplicados. No cambia los valores de referencia del grano (26/12/2026): esos se cambian en `PUT /api/referencias/{cultivo_id}`.
 
-Errores 422: "Falta el rinde normal." / "El rinde normal es demasiado grande." (`normal`; lo mismo con `malo` y `bueno`) · "El rinde malo no puede ser más que el normal." (`malo`) · "El rinde bueno no puede ser menos que el normal." (`bueno`) · "Falta el precio de venta." / "El precio de venta tiene que ser más que cero." (`precio`) · "Falta el flete y comisión. Si no pagás, poné 0." (`flete`) · "Falta lo que queda por gastar. Si no queda nada, poné 0." (`falta_gastar`) · "Falta la cosecha. Si no cuesta nada, poné 0." (`cosecha`) · "Elegí si el campo es propio o alquilado." (`campo`) · "Falta el alquiler." / "El alquiler tiene que ser más que cero." / "El alquiler no puede pasar del 100 %." (`alquiler`) · "Falta la campaña." (`ciclo_id`) · "El cultivo que estabas mirando ya no es el que tiene el lote. Volvé a entrar." (`ciclo_id`, `codigo` `otro_ciclo`) · "Este lote todavía no tiene cultivo: se le pone al cargar la siembra." (`codigo` `sin_cultivo`). 403 "Solo el dueño puede guardar la calculadora.".
+Errores 422: "Falta el rinde normal." / "El rinde normal es demasiado grande." (`normal`; lo mismo con `malo` y `bueno`) · "El rinde bajo no puede ser más que el normal." (`malo`) · "El rinde bueno no puede ser menos que el normal." (`bueno`) · "Falta el precio de venta." / "El precio de venta tiene que ser más que cero." (`precio`) · "Falta el flete y comisión. Si no pagás, poné 0." (`flete`) · "Falta lo que queda por gastar. Si no queda nada, poné 0." (`falta_gastar`) · "Falta la cosecha. Si no cuesta nada, poné 0." (`cosecha`) · "Elegí si el campo es propio o alquilado." (`campo`) · "Falta el alquiler." / "El alquiler tiene que ser más que cero." / "El alquiler no puede pasar del 100 %." (`alquiler`) · "Falta la campaña." (`ciclo_id`) · "El cultivo que estabas mirando ya no es el que tiene el lote. Volvé a entrar." (`ciclo_id`, `codigo` `otro_ciclo`) · "Este lote todavía no tiene cultivo: se le pone al cargar la siembra." (`codigo` `sin_cultivo`). 403 "Solo el dueño puede guardar la calculadora.".
 
 ## Mensajes y reglas que la simulada ya aplica
 
@@ -1253,7 +1350,7 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - Reabrir un ciclo (RF-34, solo el dueño) no entra en esta tarea; con `ciclo_cerrado` el panel solo muestra el mensaje.
 - ~~**Carpida por día (cambio de diseño):**~~ **Reemplazada el 17/12/2026** (ver abajo). Los temporales se pagan por día y por persona; costo = personas × días × pago por día. Se eliminan "horas por día" y el pago por hora (`horas_dia_temporal`, `pago_hora_temporal`, `temporales.horas_dia`, `temporales.pago_hora`). El pago por día va en pesos por defecto (o en US$). El valor de referencia en pesos se pasa a US$ al cargarlo, con el tipo de cambio de ese día, porque es lo más simple y la diferencia con el dólar del día de cada labor es despreciable. Migración `20261204180000_carpida_pago_por_dia.sql`.
 - ~~**Temporales solo en pesos (4/12/2026):**~~ **Reemplazada el 17/12/2026** (ver abajo). El pago por día de los temporales, dicho en la labor o como valor de referencia, va solo en pesos. Con `moneda` `USD` (en `temporales` o en `pago_dia_temporal`), 422 "El pago de los temporales va en pesos." (`temporales.moneda` / `valores.<n>.moneda`); sin moneda, pesos. Los campos viejos por hora (`horas_dia`, `pago_hora`) se ignoran. Los precios de los servicios van en US$. **Para back:** reemplaza la opción `USD` de "Cuerpo de una labor" y "Valores de referencia".
-- **Tipo de cambio actual (cambio de diseño, 4/12/2026):** toda carga en pesos usa el último tipo de cambio cargado, sea cual sea su fecha. No se dice en labores, compras, costos ni envíos; solo la venta puede llevar uno elegido. Se descarga el dólar mayorista del momento (DolarApi) a las 10:05 y a las 14:55. Migración `20261204190000_tipo_cambio_actual.sql`.
+- **Tipo de cambio actual (cambio de diseño, 4/12/2026):** toda carga en pesos usa el último tipo de cambio cargado, sea cual sea su fecha. No se dice en labores, compras, costos ni envíos; solo la venta puede llevar uno elegido. Se descarga el dólar mayorista del momento (DolarApi) a las 10:05 y a las 14:55 (desde el 26/12/2026, también a las 16:00 y a las 19:15). Migración `20261204190000_tipo_cambio_actual.sql`.
 - **Combustible (requisito nuevo):** las compras de gasoil se cargan como costo del establecimiento, no como stock. Va el precio por litro o el total, en pesos por defecto. Lo cargan el dueño y el encargado. Migración `20261204200000_combustible.sql`.
 - **Desmonte (RF-02):** pasa ha de monte a limpias y su costo va al establecimiento. Solo antes de la siembra; al anularlo se revierte. El costo por ha o total, en US$ por defecto o en pesos con el tipo de cambio actual. Lo cargan el dueño y el encargado. Migración `20261204210000_desmonte.sql`.
 

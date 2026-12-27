@@ -5,7 +5,8 @@ import { useAnularCompra } from "../api/compras";
 import { useAnularDesmonte } from "../api/desmontes";
 import { useHistorial } from "../api/historial";
 import { useAnularSilobolsa } from "../api/silobolsas";
-import type { AnulacionCarga, CargaHistorial, Combustible, Compra, Desmonte, FiltrosHistorial, Labor, Lluvia, Silobolsa } from "../api/tipos";
+import { useAnularUso } from "../api/usos";
+import type { AnulacionCarga, CargaHistorial, Combustible, Compra, Desmonte, FiltrosHistorial, Labor, Lluvia, Silobolsa, Uso } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada, DialogoAnularCarga, FilasAnulacion } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
@@ -16,10 +17,11 @@ import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsa
 import { useOrigen, type Origen } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, mesesAntes, momento } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
+import { FilasIva, llevaIva } from "../ui/iva";
 import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
 import { DetalleGasoil, DialogoAnularGasoil, litros, tituloAnular } from "./gasoil/comunes";
 import { BarraFiltros, textoPeriodo, useFiltrosHistorial } from "./historial/Filtros";
-import { ETIQUETA_UNIDAD } from "./labores/Insumos";
+import { ETIQUETA_UNIDAD, nombreConModelo, unidadDe } from "./labores/Insumos";
 import { CalendarioDeLluvias, DialogoAnular, tituloLluvia, useHoy } from "./Lluvias";
 
 // Historial (RF-38, RF-43, HU-19): las cargas agrupadas por día, de la más nueva a la más vieja, con filtros; cada una
@@ -140,13 +142,13 @@ export function Historial() {
 
 /** Nada con esos filtros: se dice por qué, si se sabe, y cómo seguir. */
 function SinResultados({ filtros, aplicar }: { filtros: FiltrosHistorial; aplicar: (f: FiltrosHistorial) => void }) {
-  // El gasoil y las compras no son de un lote (decisión del 18/12/2026): con un lote elegido nunca hay.
-  const delEstablecimiento = filtros.lote && (filtros.tipo === "gasoil" || filtros.tipo === "compra");
+  // El gasoil, las compras y los usos no son de un lote (decisión del 18/12/2026): con un lote elegido nunca hay.
+  const delEstablecimiento = filtros.lote && (filtros.tipo === "gasoil" || filtros.tipo === "compra" || filtros.tipo === "uso");
   const { lote: _lote, ...sinLote } = filtros;
   return (
     <section className="hoja historial__nada" role="status">
       <p>
-        {delEstablecimiento ? `${filtros.tipo === "gasoil" ? "El gasoil es" : "Las compras son"} de todo el establecimiento, no de un lote.`
+        {delEstablecimiento ? `${filtros.tipo === "gasoil" ? "El gasoil es" : filtros.tipo === "uso" ? "Los usos de insumos son" : "Las compras son"} de todo el establecimiento, no de un lote.`
           : filtros.ver ? "No hay labores con costo incompleto."
           : filtros.anuladas === "solo" ? "No hay cargas anuladas con esos filtros."
           : "No hay cargas con esos filtros."}
@@ -169,6 +171,7 @@ function idDe(c: CargaHistorial): string {
     case "desmonte": return c.desmonte.id;
     case "compra": return c.compra.id;
     case "silobolsa": return c.silobolsa.id;
+    case "uso": return c.uso.id;
   }
 }
 
@@ -184,6 +187,8 @@ function ItemCarga({ carga: c, porLote, alAnular }: { carga: CargaHistorial; por
     case "compra": return <ItemCompra compra={c.compra} anulacion={anulacion}
       alAnular={() => alAnular(`Listo: anulaste la compra del ${fechaCorta(c.compra.fecha)}. El stock vuelve a lo de antes.`)} />;
     case "silobolsa": return <ItemSilobolsa silobolsa={c.silobolsa} anulacion={anulacion} alAnular={() => alAnular(silobolsaAnulada(c.silobolsa))} />;
+    case "uso": return <ItemUso uso={c.uso} anulacion={anulacion}
+      alAnular={() => alAnular(`Listo: anulaste el uso de ${cuantoSeUso(c.uso)}. El stock vuelve a lo de antes.`)} />;
     case "desmonte": return <ItemDesmonte desmonte={c.desmonte} anulacion={anulacion}
       alAnular={() => alAnular(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
   }
@@ -334,6 +339,36 @@ export function ItemSilobolsa({ silobolsa: s, alAnular, anulacion }: { silobolsa
   );
 }
 
+const cuantoSeUso = (u: Uso) => `${formatearSinCeros(u.cantidad)} ${unidadDe(u.cantidad, u.producto.unidad)} de ${nombreConModelo(u.producto)}`;
+
+function ItemUso({ uso: u, alAnular, anulacion }: { uso: Uso; alAnular: () => void; anulacion?: AnulacionCarga }) {
+  const [anulando, setAnulando] = useState(false);
+  const mutacion = useAnularUso();
+  const origen = useOrigen();
+  const que = cuantoSeUso(u);
+  return (
+    <Ampliable anulada={!!anulacion} icono="producto" titulo={`Uso · ${que}`} etiqueta={`Uso de ${que}`}>
+      <table className="tabla-datos">
+        <tbody>
+          <tr><th scope="row">Producto</th><td>{nombreConModelo(u.producto)}</td></tr>
+          <tr><th scope="row">Cantidad</th><td>{formatearSinCeros(u.cantidad)} {unidadDe(u.cantidad, u.producto.unidad)}</td></tr>
+          <tr><th scope="row">Cargó</th><td>{quien(u)}</td></tr>
+          <tr><th scope="row">Cuándo</th><td>{momento(u.creado_en)}</td></tr>
+          <FilasAnulacion anulacion={anulacion} />
+        </tbody>
+      </table>
+      <div className="botones" style={{ marginTop: "0.75rem", flexWrap: "wrap" }}>
+        <Link className="boton boton--chico" to="/productos" state={origen()}>Ver el stock</Link>
+        {u.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular este uso</button>}
+      </div>
+      {anulando && (
+        <DialogoAnularCarga titulo={`¿Anular el uso de ${que}?`} id={u.id} anulacion={mutacion} detalle="El stock vuelve a lo de antes."
+          alCerrar={() => setAnulando(false)} alAnular={alAnular} />
+      )}
+    </Ampliable>
+  );
+}
+
 function ItemCompra({ compra: c, alAnular, anulacion }: { compra: Compra; alAnular: () => void; anulacion?: AnulacionCarga }) {
   const [anulando, setAnulando] = useState(false);
   const mutacion = useAnularCompra();
@@ -349,7 +384,7 @@ function ItemCompra({ compra: c, alAnular, anulacion }: { compra: Compra; alAnul
         <tbody>
           {c.items.map((i, n) => (
             <tr key={`${i.producto.id ?? "nuevo"}-${n}`}>
-              <th scope="row">{i.producto.nombre}</th>
+              <th scope="row">{nombreConModelo(i.producto)}</th>
               <td>
                 {formatearSinCeros(i.cantidad)} {ETIQUETA_UNIDAD[i.producto.unidad]}
                 {verCostos && c.moneda && i.precio_unitario && ` · ${formatearImporte(i.precio_unitario, c.moneda)} por ${POR_UNIDAD[i.producto.unidad]}`}
@@ -357,7 +392,7 @@ function ItemCompra({ compra: c, alAnular, anulacion }: { compra: Compra; alAnul
             </tr>
           ))}
           {c.proveedor && <tr><th scope="row">Proveedor</th><td>{c.proveedor}</td></tr>}
-          {total && <tr><th scope="row">Total</th><td>{total}</td></tr>}
+          {verCostos && llevaIva(c.iva) ? <FilasIva iva={c.iva} /> : total && <tr><th scope="row">Total</th><td>{total}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(c)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(c.creado_en)}</td></tr>
           <FilasAnulacion anulacion={anulacion} />

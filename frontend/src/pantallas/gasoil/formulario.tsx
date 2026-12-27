@@ -13,7 +13,7 @@ export type Errores = { fecha?: string; litros?: string; precio?: string; provee
 
 /** El campo del formulario al que pertenece un error de validación del backend. */
 const CAMPO_DE_ERROR: Record<string, keyof Errores> = {
-  fecha: "fecha", litros: "litros", precio_litro: "precio", importe_total: "precio", moneda: "precio", proveedor: "proveedor",
+  fecha: "fecha", litros: "litros", precio_litro: "precio", importe_total: "precio", moneda: "precio", precio_con_iva: "precio", proveedor: "proveedor",
 };
 
 /** Lo escrito como número para mandar, o el error a mostrar si no se entiende. */
@@ -60,7 +60,8 @@ export function useGuardarGasoil(alGuardar: (c: Combustible) => void) {
       setErrores({});
       try {
         // Sin costos, la revisión vuelve sin importes (RB-18): se completan con lo que escribió la persona.
-        const aGuardar: DatosCombustible = { ...a.datos, ...(await revisar.mutateAsync(a.datos)) };
+        const { iva: _, ...revisado } = await revisar.mutateAsync(a.datos); // el IVA es para mostrar: no se manda
+        const aGuardar: DatosCombustible = { ...a.datos, ...revisado };
         alGuardar(await cargar.mutateAsync({ datos: aGuardar, clave: claveDe(aGuardar) }));
         clave.current = null; // guardada: una carga igual después es otra
       } catch (err) {

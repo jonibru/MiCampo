@@ -306,6 +306,14 @@ Filtros puestos en verde monte, con una cruz para sacarlos de a uno. Las etiquet
 
 Blancos, borde de control, 52 px de alto, la etiqueta siempre arriba. La unidad va adentro, a la derecha. Con error: borde rojo y el mensaje debajo, que dice cómo seguir.
 
+### IVA
+
+Solo si está prendido. Una compra cierra con una lista de datos: costo, el IVA de cada alícuota y el total con IVA en grande. En el gasto de un lote va en un recuadro verde claro, con "Va aparte: no está sumado al total.". Es la única caja adentro de una tarjeta: marca que ese número es de otra cuenta.
+
+### Interruptor
+
+Prende o apaga algo en el momento, sin otra pantalla ni confirmación (`.interruptor`). Va a la derecha de un renglón de Más y se toca el renglón entero. Prendido, verde y a la derecha; apagado, en borde de control y a la izquierda.
+
 ### Diálogos
 
 En el celular suben desde abajo (240 ms); en la compu van al centro, con 34rem de ancho máximo.

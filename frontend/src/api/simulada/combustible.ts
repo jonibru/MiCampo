@@ -6,6 +6,7 @@ import type { Combustible, ListaCombustible, Moneda, SaldoCombustible, TipoCombu
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, periodo, quienDe, sinPermiso, validarFecha } from "./comun";
 import { aBig, aTexto, mulDiv, pot10 } from "./decimal";
 import { TC_SIM, nuevoId, normalizarEscala, type CombustibleSim, type EstadoSim, type UsuarioSim } from "./estado";
+import { ivaDeGasoil, juntarIva, muestraIva } from "./iva";
 import { veCostos } from "./productos";
 
 const TC = aBig(TC_SIM, 4)!;
@@ -21,6 +22,7 @@ interface Revisado {
   moneda: Moneda;
   precio_litro: string | null; // 4 decimales
   importe_total: string | null; // 2 decimales
+  precio_con_iva: boolean;
 }
 
 /** _datos_combustible: el pedido validado, con sus mismos mensajes. */
@@ -52,7 +54,9 @@ function validar(estado: EstadoSim, cuerpo: unknown): Revisado | Response {
 
   const hayLitro = cuerpo.precio_litro !== undefined && cuerpo.precio_litro !== null && cuerpo.precio_litro !== "";
   const hayTotal = cuerpo.importe_total !== undefined && cuerpo.importe_total !== null && cuerpo.importe_total !== "";
-  const base = { tipo, proveedor, fecha, litros, moneda: moneda as Moneda };
+  const conIva = cuerpo.precio_con_iva ?? true;
+  if (typeof conIva !== "boolean") return invalido("Decí si el precio es con IVA o sin IVA.", "precio_con_iva");
+  const base = { tipo, proveedor, fecha, litros, moneda: moneda as Moneda, precio_con_iva: conIva };
   if (!hayLitro && !hayTotal) return { ...base, precio_litro: null, importe_total: null };
   if (hayLitro && hayTotal) return invalido("Va el precio por litro o el total, no los dos.", "precio_litro");
   if (hayLitro) {
@@ -112,12 +116,17 @@ export function aCombustible(estado: EstadoSim, c: CombustibleSim, u: UsuarioSim
     ...base,
     moneda: c.moneda, precio_litro: c.precio_litro, importe_total: c.importe_total, tipo_cambio: c.tipo_cambio,
     total_usd: c.total_usd, precio_litro_usd: c.precio_litro_usd,
+    ...(muestraIva(estado, u) && c.importe_total !== null && c.tipo !== "entrega" ? { precio_con_iva: c.precio_con_iva ?? true, iva: ivaDeGasoil(c) } : {}),
   };
 }
 
 /** Los litros de una lista, sin contar las cargas de ese tipo. */
 const litrosDe = (lista: CombustibleSim[], sin: TipoCombustible) =>
   aTexto(lista.reduce((s, c) => (c.tipo === sin ? s : s + aBig(c.litros, 2)!), 0n), 2);
+
+/** Lo que costó en la moneda de la carga: el total dicho o litros por precio; null sin precio. */
+const totalDe = (v: Revisado): bigint | null =>
+  v.importe_total !== null ? aBig(v.importe_total, 2)! : v.precio_litro !== null ? mulDiv(aBig(v.litros, 2)!, aBig(v.precio_litro, 4)!, pot10(4)) : null;
 
 export function handlersCombustible(estado: () => EstadoSim) {
   const vigentes = () => estado().combustible.filter((c) => c.anulada_en === null);
@@ -140,6 +149,7 @@ export function handlersCombustible(estado: () => EstadoSim) {
         cargas: lista.map((c) => aCombustible(e, c, u)),
       };
       if (veCostos(e, u)) cuerpo.total_usd = aTexto(lista.reduce((s, c) => s + (c.total_usd === null ? 0n : aBig(c.total_usd, 2)!), 0n), 2);
+      if (muestraIva(e, u)) cuerpo.iva = juntarIva(cuerpo.cargas.map((c) => c.iva), null);
       return HttpResponse.json(cuerpo);
     }),
 
@@ -148,7 +158,13 @@ export function handlersCombustible(estado: () => EstadoSim) {
       if (u instanceof Response) return u;
       const v = validar(estado(), await leerCuerpo(request));
       if (v instanceof Response) return v;
-      return HttpResponse.json(v);
+      const { precio_con_iva, ...datos } = v;
+      const total = totalDe(v);
+      if (total === null || !muestraIva(estado(), u)) return HttpResponse.json(datos);
+      // En pesos todavía no hay tipo de cambio: va sin dólares.
+      const importe_total = aTexto(total, 2);
+      const iva = ivaDeGasoil({ moneda: v.moneda, precio_con_iva, importe_total, total_usd: v.moneda === "ARS" ? null : importe_total });
+      return HttpResponse.json({ ...datos, precio_con_iva, iva });
     }),
 
     http.post("*/api/combustible", async ({ request }) => {
@@ -165,8 +181,8 @@ export function handlersCombustible(estado: () => EstadoSim) {
       const litros = aBig(v.litros, 2)!;
       // El total (2 decimales) y el precio por litro (4): el dicho y el calculado, en la moneda de la carga.
       const importes = () => {
-        if (v.importe_total === null && v.precio_litro === null) return { precio_litro: null, importe_total: null, tipo_cambio: null, total_usd: null, precio_litro_usd: null };
-        const total = v.importe_total !== null ? aBig(v.importe_total, 2)! : mulDiv(litros, aBig(v.precio_litro!, 4)!, pot10(4));
+        const total = totalDe(v);
+        if (total === null) return { precio_litro: null, importe_total: null, tipo_cambio: null, total_usd: null, precio_litro_usd: null };
         const porLitro = v.precio_litro !== null ? aBig(v.precio_litro, 4)! : mulDiv(total, pot10(4), litros);
         const enPesos = v.moneda === "ARS";
         const totalUsd = enPesos ? mulDiv(total, pot10(4), TC) : total;
@@ -176,7 +192,7 @@ export function handlersCombustible(estado: () => EstadoSim) {
         };
       };
       const nueva: CombustibleSim = {
-        id: nuevoId(), tipo: v.tipo, proveedor: v.proveedor, fecha: v.fecha, litros: v.litros, moneda: v.moneda, ...importes(),
+        id: nuevoId(), tipo: v.tipo, proveedor: v.proveedor, fecha: v.fecha, litros: v.litros, moneda: v.moneda, ...importes(), precio_con_iva: v.precio_con_iva,
         origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };
       e.combustible.push(nueva);

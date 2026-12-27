@@ -14,6 +14,8 @@ export interface Yo {
   establecimientos: { id: string; nombre: string; rol: Rol }[];
   /** El WhatsApp que falta activar en una cuenta nueva; null si no hay nada que activar (RF-23). */
   telefono_por_verificar: string | null;
+  /** Si se le muestra el IVA de insumos y gasoil: está prendido y ve costos (RB-18). Un backend anterior no lo manda. */
+  muestra_iva?: boolean;
 }
 
 /** El código que la persona le manda al bot para activar su WhatsApp (POST /api/cuenta/codigo-telefono). */
@@ -97,6 +99,29 @@ export type Moneda = "USD" | "ARS";
 /** compra: se compró y falta que lo traigan. entrega: lo trajeron o se retiró. compra_entregada: las dos cosas a la vez. */
 export type TipoCombustible = "compra" | "entrega" | "compra_entregada";
 
+/** El IVA de una alícuota (docs/api-panel.md, "IVA"). Los pesos, solo en una carga en pesos. */
+export interface LineaIva {
+  alicuota: "21" | "10.5";
+  base_usd: string | null;
+  iva_usd: string | null;
+  base_ars: string | null;
+  iva_ars: string | null;
+}
+
+/** El IVA de lo que se muestra, nunca sumado al costo. No viene si está apagado o si la persona no ve costos (RB-18). */
+export interface Iva {
+  lineas: LineaIva[];
+  iva_usd: string | null;
+}
+
+/** El de una compra lleva también el costo sin IVA y el total con IVA; en una lista, solo en US$. */
+export interface IvaCompra extends Iva {
+  costo_usd: string | null;
+  total_usd: string | null;
+  costo_ars?: string | null;
+  total_ars?: string | null;
+}
+
 export interface Combustible {
   id: string;
   tipo: TipoCombustible;
@@ -117,6 +142,9 @@ export interface Combustible {
   tipo_cambio?: string | null;
   total_usd?: string | null;
   precio_litro_usd?: string | null;
+  /** Si el precio dicho trae el IVA adentro. Con `iva`. */
+  precio_con_iva?: boolean;
+  iva?: IvaCompra;
 }
 
 /** Lo comprado que falta que traigan (decisión del 23/12/2026): de siempre, no del período. Negativo si trajeron de más. */
@@ -137,6 +165,7 @@ export interface ListaCombustible {
   comprado: string;
   traido: string;
   total_usd?: string;
+  iva?: IvaCompra;
   cargas: Combustible[];
 }
 
@@ -149,9 +178,11 @@ export interface DatosCombustible {
   importe_total: string | null;
   moneda: Moneda;
   proveedor: string | null;
+  /** Sin decirlo, el precio del gasoil trae el IVA adentro. */
+  precio_con_iva?: boolean;
 }
 
-export type RevisionCombustible = DatosCombustible;
+export type RevisionCombustible = DatosCombustible & { iva?: IvaCompra };
 
 export interface CostoDesmonte {
   importe: string;
@@ -504,6 +535,34 @@ export type CargaDeLote =
 /** Desde dónde se hizo: el administrador es el equipo, cuando corrige un dato (RF-42). */
 export type OrigenAnulacion = Origen | "administrador";
 
+// Uso de silobolsas, repuestos y otros (RF-19). Contrato: docs/api-panel.md, "Usos".
+
+export interface DatosUso {
+  fecha: string;
+  producto_id: string;
+  cantidad: string;
+}
+
+export interface Uso {
+  id: string;
+  fecha: string;
+  producto: { id: string; nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; modelo: string | null; rodado: string | null };
+  cantidad: string;
+  /** El stock del producto hoy, ya descontado; puede ser negativo (RN-32). */
+  stock: string;
+  aviso: string | null;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+}
+
+export interface ListaUsos {
+  desde: string;
+  hasta: string;
+  usos: Uso[];
+}
+
 /** Quién anuló la carga, cuándo, desde dónde y por qué (RF-38). Solo le llega al dueño. */
 export interface AnulacionCarga {
   anulada_en: string;
@@ -512,7 +571,7 @@ export interface AnulacionCarga {
   motivo: string | null;
 }
 
-export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "silobolsa";
+export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "silobolsa" | "uso";
 
 /** Una carga del historial: el mismo cuerpo que en su listado y, si está anulada, los datos de la anulación. */
 export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
@@ -522,6 +581,7 @@ export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
   | { tipo: "desmonte"; desmonte: Desmonte }
   | { tipo: "compra"; compra: Compra }
   | { tipo: "silobolsa"; silobolsa: Silobolsa }
+  | { tipo: "uso"; uso: Uso }
 );
 
 /** Los filtros del historial, como van a la API: lo que no está no filtra. */
@@ -606,6 +666,8 @@ export interface GastoCiclo {
   total_usd: string;
   /** Sobre las ha limpias del ciclo; null con 0 ha. */
   total_ha_usd: string | null;
+  /** El de los insumos, aparte: no está en el total. */
+  iva?: Iva;
   ha_limpias: string;
   labores: number;
   /** Cuántas labores tienen el costo incompleto: el total puede ser mayor. */
@@ -631,6 +693,8 @@ export interface GastoCampana {
   embolsado_usd: string;
   total_usd: string;
   total_ha_usd: string | null;
+  /** El de los insumos, aparte: no está en el total. */
+  iva?: Iva;
   ha_limpias: string;
   labores: number;
   incompletas: number;
@@ -653,6 +717,8 @@ export interface GastoEstablecimiento {
   ha: string;
   /** Solo lo de los cultivos: lotes en preparación y desmontes suman en el total pero no acá. */
   total_ha_usd: string | null;
+  /** El de los insumos, aparte: no está en el total. */
+  iva?: Iva;
   incompletas: number;
   pendientes: PendienteGasto[];
   campanas: GastoCampana[];
@@ -672,6 +738,8 @@ export interface GastoPeriodo {
   total_usd: string;
   ha: string;
   total_ha_usd: string | null;
+  /** El de los insumos, aparte: no está en el total. */
+  iva?: Iva;
   labores: number;
   incompletas: number;
   por_labor: GastoPorLabor[];
@@ -723,10 +791,15 @@ export interface CambioValor {
 
 // Productos y labores (docs/api-panel.md, "Productos y catálogo" y "Labores").
 
-export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "otro";
-/** La lista de productos trae también los repuestos (RF-19), que no se usan como insumo. */
-export type CategoriaListada = CategoriaProducto | "repuesto";
-export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad";
+export type CategoriaProducto = "herbicida" | "insecticida" | "fungicida" | "coadyuvante" | "fertilizante" | "semilla" | "silobolsa" | "repuesto" | "otro";
+export type TipoRepuesto = "cubierta" | "filtro" | "correa" | "otro";
+/** Lo que un producto de repuesto lleva además (RF-19). */
+export interface DatosRepuesto {
+  tipo_repuesto?: TipoRepuesto | null;
+  modelo?: string | null;
+  rodado?: string | null;
+}
+export type UnidadProducto = "l" | "kg" | "bolsa" | "unidad" | "m";
 /** Unidad en que se dice una dosis o cantidad: la del producto o, en semillas, kg o semillas por ha. */
 export type UnidadInsumo = UnidadProducto | "semilla";
 
@@ -741,23 +814,28 @@ export interface ResultadoProducto {
   cultivo: { id: string; nombre: string } | null;
   kg_por_bolsa: string | null;
   semillas_por_bolsa: number | null;
+  /** Solo en repuestos. */
+  modelo?: string | null;
+  rodado?: string | null;
   /** Se omiten si el rol no ve costos (RB-18). */
   precio_usd?: string | null;
   precio_pendiente?: boolean;
 }
 
 /** Un producto del establecimiento con su stock (`GET /api/productos`). El stock es texto y puede ser negativo (RN-32). */
-export interface ProductoConStock extends Omit<ResultadoProducto, "categoria"> {
-  categoria: CategoriaListada;
+export interface ProductoConStock extends ResultadoProducto {
   stock: string;
 }
 
 /** Un renglón de una compra (RF-04). Sin costos (RB-18) no llegan los importes. */
 export interface ItemCompra {
-  producto: { id: string | null; nombre: string; unidad: UnidadProducto };
+  /** `modelo` y `rodado`, solo en los repuestos: distinguen dos con el mismo nombre. */
+  producto: { id: string | null; nombre: string; unidad: UnidadProducto; modelo?: string | null; rodado?: string | null };
   cantidad: string;
   /** Por unidad del producto y en la moneda de la compra. */
   precio_unitario?: string | null;
+  /** El que se dijo, si traía el IVA adentro; `precio_unitario` va siempre sin IVA. */
+  precio_con_iva?: string | null;
   precio_unitario_usd?: string | null;
   /** true si no se dijo precio y el renglón se valuó al de referencia. */
   precio_de_referencia?: boolean;
@@ -766,8 +844,8 @@ export interface ItemCompra {
   precio_promedio_usd?: string | null;
   /** Solo en la revisión: el precio de referencia de antes, para mostrar "pasa de US$ 4 a US$ 4,5". */
   referencia_anterior_usd?: string | null;
-  /** Solo en la revisión: de dónde sale el producto (RB-19, RB-28). */
-  alta?: "catalogo" | "nuevo" | null;
+  /** Solo en la revisión: de dónde sale el producto (RB-19, RB-28); "existente", lo cargado como nuevo que ya estaba. */
+  alta?: "catalogo" | "nuevo" | "existente" | null;
 }
 
 export interface Compra {
@@ -778,6 +856,7 @@ export interface Compra {
   tipo_cambio?: string | null;
   monto_ars?: string | null;
   total_usd?: string;
+  iva?: IvaCompra;
   items: ItemCompra[];
   origen: Origen;
   creado_por: Persona;
@@ -789,6 +868,7 @@ export interface ListaCompras {
   desde: string;
   hasta: string;
   total_usd?: string;
+  iva?: IvaCompra;
   compras: Compra[];
 }
 
@@ -796,7 +876,7 @@ export interface ListaCompras {
 export interface ItemDatosCompra {
   producto_id?: string;
   catalogo_id?: string;
-  nuevo?: { nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; cultivo_id?: string | null; kg_por_bolsa?: string | null };
+  nuevo?: { nombre: string; categoria: CategoriaProducto; unidad: UnidadProducto; cultivo_id?: string | null; kg_por_bolsa?: string | null } & DatosRepuesto;
   cantidad: string;
   precio_unitario?: string | null;
 }
@@ -804,6 +884,8 @@ export interface ItemDatosCompra {
 export interface DatosCompra {
   fecha: string;
   moneda?: Moneda;
+  /** Si los precios traen el IVA adentro; sin decirlo, van sin IVA. */
+  precios_con_iva?: boolean;
   proveedor?: string | null;
   items: ItemDatosCompra[];
 }
@@ -815,12 +897,13 @@ export interface RevisionCompra {
   tipo_cambio?: string | null;
   monto_ars?: string | null;
   total_usd?: string;
+  iva?: IvaCompra;
   items: ItemCompra[];
   /** Un precio que se aleja más de 5 veces del promedio (RB-29): avisa y no frena la carga. */
   avisos: { producto: string; texto: string }[];
 }
 
-export interface DatosProducto {
+export interface DatosProducto extends DatosRepuesto {
   nombre: string;
   categoria: CategoriaProducto;
   unidad: UnidadProducto;
@@ -877,6 +960,11 @@ export interface DatosLabor {
   insumos: InsumoCarga[];
 }
 
+/** La misma labor en varios lotes (RF-08): queda una carga por lote. Los totales se reparten según las ha. */
+export interface DatosVariasLabores extends Omit<DatosLabor, "lote_id" | "ha"> {
+  lotes: { lote_id: string; ha: string }[];
+}
+
 export interface CostosLabor {
   precio_servicio_ha_usd?: string | null;
   costo_servicio_usd: string | null;
@@ -884,6 +972,7 @@ export interface CostosLabor {
   costo_total_usd: string;
   costo_total_ha_usd: string;
   costo_incompleto: boolean;
+  iva?: Iva;
 }
 
 export interface TipoLaborResumen {
@@ -917,6 +1006,19 @@ export interface RevisionLabor {
   insumos: InsumoRevisado[];
   /** Se omite si el rol no ve costos. */
   costos?: CostosLabor;
+  /** Lo dicho, con la parte de este lote si era un total; se omite si el rol no ve costos. */
+  costo_real?: CostoReal | null;
+  avisos: string[];
+}
+
+/** La revisión de una labor en varios lotes: una por lote, sin avisos propios, y los de todas juntos. */
+export interface RevisionVarias {
+  labores: RevisionLabor[];
+  avisos: string[];
+}
+
+export interface LaboresCargadas {
+  labores: Labor[];
   avisos: string[];
 }
 
@@ -940,6 +1042,8 @@ export interface Labor {
   insumos: {
     producto: { id: string; nombre: string; unidad: UnidadProducto };
     dosis_ha: string | null;
+    /** La unidad en que se cargó, que es la de la dosis; el total va en la del producto (RN-13). */
+    unidad_dosis: UnidadInsumo;
     cantidad_producto: string;
     precio_unitario_usd?: string | null;
     costo_usd?: string | null;

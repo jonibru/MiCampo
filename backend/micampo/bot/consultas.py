@@ -26,12 +26,13 @@ from datetime import date, timedelta
 import psycopg
 
 from micampo.bot import consulta_compras, consulta_gasto, consulta_listas, consulta_lote, consulta_margen
-from micampo.bot.cargas.comun import fmt_numero, fmt_plata
+from micampo.bot.cargas.comun import fmt_numero, fmt_plata, lineas_iva
 from micampo.bot.cargas.productos import con_equivalencia, los_que_coinciden
 from micampo.bot.textos import normalizar
 from micampo.fechas import MESES
 from micampo.operaciones.combustible import CombustibleCargado, listar_combustible, saldo_combustible
 from micampo.operaciones.comun import ve_costos
+from micampo.operaciones.iva import juntar
 from micampo.operaciones.lluvias import por_punto, resumen_lluvia
 from micampo.operaciones.puntos_lluvia import buscar_punto, es_general, listar_puntos
 from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_productos, listar_repuestos
@@ -118,7 +119,7 @@ def _mm(valor) -> str:
     return f"{valor:.1f}".removesuffix(".0").replace(".", ",")
 
 
-_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades")}
+_UNIDADES = {"l": ("l", "l"), "kg": ("kg", "kg"), "bolsa": ("bolsa", "bolsas"), "unidad": ("unidad", "unidades"), "m": ("m", "m")}
 
 
 def _cantidad(stock, unidad: str) -> str:
@@ -155,7 +156,8 @@ def _stock(conn: psycopg.Connection, dicho, referencia: date) -> tuple[str, dict
         return NO_ENTENDI_PRODUCTO, detalle
     if _es_gasoil(texto):
         return _gasoil_a_favor(conn, detalle, referencia)
-    propios = los_que_coinciden(conn, texto, [e for e in buscar_productos(conn, texto) if e.producto_id is not None])
+    propios = los_que_coinciden(conn, texto, [e for e in buscar_productos(conn, texto, para="stock")
+                                              if e.producto_id is not None])
     if not propios:
         repuestos = _repuestos_que_coinciden(conn, texto)     # «cubiertas», «filtros»: también son productos
         if repuestos:
@@ -280,7 +282,11 @@ def _gasoil(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tuple
         anotado = sum(con_precio)
         compras = sum(1 for c in cargas if c.tipo != "entrega" or c.total_usd is not None)
         en = f" (en {len(con_precio)} de {compras} compras)" if len(con_precio) < compras else ""
-        lineas.append(f"Precio anotado: {fmt_plata(anotado, 'USD')}{en}, no suma a los costos.")
+        iva = juntar(c.iva for c in cargas)
+        if iva.lineas:                                    # prendido: lo comprado, separado del IVA
+            lineas += [f"Precio anotado{en}, no suma a los costos.", *lineas_iva(iva, iva.sumar("base_usd"))]
+        else:
+            lineas.append(f"Precio anotado: {fmt_plata(anotado, 'USD')}{en}, no suma a los costos.")
         detalle["total_usd"] = str(anotado)
     return "\n".join(lineas + ([hoy] if hoy else [])), detalle
 

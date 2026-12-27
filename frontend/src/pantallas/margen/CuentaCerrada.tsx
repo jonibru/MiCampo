@@ -11,6 +11,7 @@ import { useDesdeArriba } from "../../ui/ordenes";
 import { useVolver } from "../../ui/volver";
 import { fechaCorta, hoy } from "../../util/fechas";
 import { formatearImporte, formatearSinCeros } from "../../util/numeros";
+import { cuentaAMano } from "../../util/margen";
 import { DatosLote } from "./DatosLote";
 import { solapaInicial, Solapas, TablaRindes } from "./partes";
 
@@ -20,7 +21,7 @@ import { solapaInicial, Solapas, TablaRindes } from "./partes";
 export function CuentaCerrada() {
   const { ciclo = "" } = useParams();
   const yo = useYo();
-  const volver = useVolver({ a: "/cuanto-me-deja", texto: "Todos los lotes" });
+  const volver = useVolver({ a: "/cuanto-me-deja/sembrados", texto: "Todos los lotes" });
   const veTodo = !!yo.data && puedeVerTodo(yo.data);
   const consulta = useCalculadoras(veTodo);
   const c = consulta.data?.cerrados?.find((x) => x.ciclo.id === ciclo);
@@ -60,7 +61,7 @@ function Cuenta({ c, g, r }: { c: Calculadora; g: NonNullable<Calculadora["guard
   const usd = (n: string | null) => formatearImporte(n ?? "0", "USD");
   return (
     <div className="dos-columnas margen">
-      <TablaRindes resultado={r} ha={c.ha} nota="kilos por ha" />
+      <TablaRindes resultado={r} cuenta={cuentaAMano(c, g)} ha={c.ha} />
       <section className="hoja" aria-label="Los números de la cuenta">
         <h2 className="hoja__titulo">Los números</h2>
         <p className="suave" style={{ marginTop: 0 }}>Lote cerrado el {fechaCorta(c.cerrado!, hoy())}.</p>

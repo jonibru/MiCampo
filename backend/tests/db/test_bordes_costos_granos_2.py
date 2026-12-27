@@ -24,8 +24,8 @@ from decimal import Decimal as D
 import psycopg
 import pytest
 import test_contrato
-from base_prueba import PASSWORD_APP
 from base_prueba import conninfo as _conninfo
+from base_prueba import conninfo_app
 from helpers import crear_establecimiento, ctx, falla, filas, nuevo_telefono, uno
 
 HOY_AR = "(now() at time zone 'America/Argentina/Buenos_Aires')::date"
@@ -114,7 +114,7 @@ def visibilidad(app, e, valor):
 
 
 def conexion_app(base):
-    return psycopg.connect(_conninfo(base, "micampo_app", PASSWORD_APP))
+    return psycopg.connect(conninfo_app(base))
 
 
 def redondear(valor, decimales):

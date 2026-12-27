@@ -8,6 +8,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from micampo.operaciones import ErrorValidacion, NoExiste
+from micampo.operaciones.iva import Iva
 
 _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -82,3 +83,23 @@ def booleano(valor, campo: str) -> bool:
     if not isinstance(valor, bool):
         raise ErrorValidacion("Tiene que ser sí o no.", campo)
     return valor
+
+
+def _suma(a: Decimal | None, b: Decimal | None) -> str | None:
+    return None if a is None or b is None else str(a + b)
+
+
+def iva_json(iva: Iva, **costos: Decimal | None) -> dict:
+    """El IVA de una respuesta: una línea por alícuota. Con `usd` y `ars`, el costo sin IVA, también el total con IVA: solo en
+    las compras. En el gasto de un lote va aparte y no se suma."""
+    r = {"lineas": [{"alicuota": f"{x.alicuota.normalize():f}", "base_usd": _texto(x.base_usd), "iva_usd": _texto(x.iva_usd),
+                     "base_ars": _texto(x.base_ars), "iva_ars": _texto(x.iva_ars)} for x in iva.lineas],
+         "iva_usd": _texto(iva.sumar("iva_usd"))}
+    for moneda, costo in costos.items():
+        r[f"costo_{moneda}"] = _texto(costo)
+        r[f"total_{moneda}"] = _suma(costo, iva.sumar(f"iva_{moneda}"))
+    return r
+
+
+def _texto(valor: Decimal | None) -> str | None:
+    return None if valor is None else str(valor)

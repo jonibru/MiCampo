@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation
 
 from micampo.bot.textos import interpretar_respuesta, normalizar
 from micampo.operaciones.comun import numero_legible as fmt_numero
+from micampo.operaciones.iva import Iva
 
 _NUMERO = re.compile(r"\d[\d.,]*")
 _MILES = re.compile(r"\d{1,3}(?:\.\d{3})+")
@@ -42,6 +43,11 @@ def a_texto(valor) -> str | None:
     return None if n is None else format(n, "f")
 
 
+def del_borrador(valor) -> Decimal | None:
+    """Un número que ya está en el borrador (a_texto): el punto es siempre decimal, «5.125» no son cinco mil."""
+    return None if valor is None else Decimal(valor)
+
+
 def numero_suelto(texto: str, palabras: str = "") -> Decimal | None:
     """El número de una respuesta corta ("50", "son 50 ha", "5.000 litros"). None si hay más de un número o si
     queda texto que no está en `palabras` (una expresión regular con lo que se acepta alrededor)."""
@@ -54,6 +60,23 @@ def numero_suelto(texto: str, palabras: str = "") -> Decimal | None:
     if resto.strip():
         return None
     return a_decimal(numeros[0].rstrip(".,"))
+
+
+_UNIDADES = (("cc", r"cc|centimetros? cubicos?"), ("kg", r"kgs?|kilos?|kilogramos?"), ("g", r"g|grs?|gramos?"),
+             ("t", r"t|tn|toneladas?"), ("l", r"l|lts?|litros?"), ("bolsa", r"bolsas?"),
+             ("unidad", r"unidad(?:es)?"), ("m", r"m|mts?|metros?"))
+
+
+def cantidad_con_unidad(texto: str, relleno: str, unidades: tuple[str, ...]) -> tuple[Decimal, str | None] | None:
+    """El número de una respuesta corta y la unidad que se dijo con él, o None si no se dijo: «5 kilos» no son 5 metros.
+    `relleno`: las otras palabras que se aceptan. None si hay algo más, o más de una unidad: lo lee el modelo."""
+    admitidas = [(u, patron) for u, patron in _UNIDADES if u in unidades]
+    cantidad = numero_suelto(texto, rf"\b(?:{'|'.join([p for _, p in admitidas] + [relleno])})\b")
+    if cantidad is None:
+        return None
+    sin_numero = normalizar(_NUMERO.sub(" ", texto))
+    dichas = [u for u, patron in admitidas if re.search(rf"\b(?:{patron})\b", sin_numero)]
+    return (cantidad, dichas[0] if dichas else None) if len(dichas) <= 1 else None
 
 
 def si_o_no(texto: str) -> bool | None:
@@ -131,3 +154,21 @@ def variedad_unida(texto: str) -> str:
 def fmt_plata(importe, moneda: str) -> str:
     """"$ 2.050" en pesos, "US$ 6,25" en dólares."""
     return f"{'US$' if moneda == 'USD' else '$'} {fmt_numero(importe)}"
+
+
+def lineas_iva(iva: Iva, costo_usd: Decimal, costo_ars: Decimal | None = None) -> list[str]:
+    """El costo sin IVA, una línea por alícuota y el total, una sola vez al final (pedido del 26/12/2026). En pesos, si la
+    carga es en pesos, con los totales también en dólares."""
+    moneda = "USD" if costo_ars is None else "ARS"
+    def total(usd: Decimal, ars: Decimal | None) -> str:
+        return fmt_plata(usd, "USD") if ars is None else f"{fmt_plata(ars, 'ARS')} ({fmt_plata(usd, 'USD')})"
+    return [f"Costo: {total(costo_usd, costo_ars)}",
+            *(f"+IVA {fmt_numero(x.alicuota)}%: {fmt_plata(x.iva_usd if costo_ars is None else x.iva_ars, moneda)}"
+              for x in iva.lineas),
+            "Costo total con IVA: " + total(costo_usd + iva.sumar("iva_usd"),
+                                            None if costo_ars is None else costo_ars + iva.sumar("iva_ars"))]
+
+
+def iva_dicho(valor) -> str | None:
+    """Lo que dijo del precio: "incluido" (con IVA), "aparte" (más IVA) o None si no nombró el IVA."""
+    return valor if valor in ("incluido", "aparte") else None

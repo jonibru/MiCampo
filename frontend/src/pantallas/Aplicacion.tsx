@@ -7,7 +7,7 @@ import { useLaboresDelAnio } from "../api/labores";
 import { useGuardarOrden, useOrdenes } from "../api/ordenes";
 import { useProductos } from "../api/productos";
 import { useCalculadora } from "../api/proyecciones";
-import type { CategoriaListada, DatosOrden, EquipoOrden, Labor, Orden, ProductoConStock, ResultadoProducto, UnidadInsumo } from "../api/tipos";
+import type { CategoriaProducto, DatosOrden, EquipoOrden, Labor, Orden, ProductoConStock, ResultadoProducto, UnidadInsumo } from "../api/tipos";
 import { useValores } from "../api/valores";
 import { puedeVerTodo, useYo } from "../sesion";
 import { useMarcarCarga, useSalirAlGuardar } from "../ui/cargaEnCurso";
@@ -25,7 +25,7 @@ import { fechaCorta, hoy } from "../util/fechas";
 import { pagoDeLabor } from "../util/margen";
 import { formatearSinCeros, leerNumero, multiplicarTextos, sumarTextos } from "../util/numeros";
 import { calcularTachadas } from "../util/tachadas";
-import { ETIQUETA_UNIDAD } from "./labores/Insumos";
+import { ETIQUETA_UNIDAD, soloStock } from "./labores/Insumos";
 import { BuscarInsumo, enLitrosOKilos } from "./ordenes/BuscarInsumo";
 
 // Calcular aplicación y armar la orden para el plaguero, en una sola pantalla (RF-48; pedido del 26/12/2026). El lote pone
@@ -36,7 +36,7 @@ import { BuscarInsumo, enLitrosOKilos } from "./ordenes/BuscarInsumo";
 interface Renglon { id: number; producto: ProductoConStock; dosis: string; por: UnidadInsumo }
 type Errores = Record<string, string>;
 
-const CATEGORIAS: [CategoriaListada, string][] = [
+const CATEGORIAS: [CategoriaProducto, string][] = [
   ["herbicida", "Herbicidas"], ["insecticida", "Insecticidas"], ["fungicida", "Fungicidas"], ["coadyuvante", "Coadyuvantes"],
   ["fertilizante", "Fertilizantes"], ["semilla", "Semillas"], ["otro", "Otros"],
 ];
@@ -61,7 +61,7 @@ export function Aplicacion({ orden = false }: { orden?: boolean }) {
       <Encabezado titulo={orden ? "Orden para el plaguero" : "Calcular aplicación"} detalle="Cuánto lleva de cada producto" volver={volver} />
       {fallo ? <AvisoReintentar consulta={fallo} /> : pendiente ? <Cargando /> : (
         <Cuenta orden={orden} delEnlace={lotes.find((l) => l.id === pedido)?.id ?? ""} lotes={lotes}
-          productos={(productos.data?.productos ?? []).filter((p) => p.categoria !== "repuesto" && p.producto_id && (!orden || enLitrosOKilos(p)))}
+          productos={(productos.data?.productos ?? []).filter((p) => !soloStock(p.unidad) && p.producto_id && (!orden || enLitrosOKilos(p)))}
           recientes={masRecientes(labores.data?.labores ?? [])} pendientes={(ordenes.data?.ordenes ?? []).filter((o) => o.estado === "pendiente")} />
       )}
     </>

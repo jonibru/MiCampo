@@ -8,13 +8,13 @@ import { puedeVerTodo, useYo } from "../../sesion";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { Aviso, Cargando, Encabezado, Opcion, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { AvisoIncompletas } from "../../ui/gasto";
-import { conSigno, enumerar, SIN_PERMISO_MARGEN } from "../../ui/margen";
-import { CampoNumero, paraEscribir, useDesdeArriba } from "../../ui/ordenes";
+import { enumerar, NOMBRE_RINDE, SIN_PERMISO_MARGEN } from "../../ui/margen";
+import { CampoNumero, paraEscribir, primeraMayuscula, useDesdeArriba } from "../../ui/ordenes";
 import { useVolver } from "../../ui/volver";
 import { calcularMargen } from "../../util/margen";
 import { esAmbiguo, formatearImporte, formatearSinCeros, leerNumero, multiplicarTextos } from "../../util/numeros";
 import { DatosLote } from "./DatosLote";
-import { solapaInicial, Solapas } from "./partes";
+import { solapaInicial, Solapas, TablaDeRindes } from "./partes";
 
 // La calculadora de un lote (mejoras de diciembre, punto 2): qué deja con un rinde malo, uno normal y uno bueno. En dos solapas
 // (26/12/2026): con los datos del lote, sin escribir nada (DatosLote), y hecha a mano, donde lo que se cambia vale solo para esa
@@ -24,7 +24,7 @@ import { solapaInicial, Solapas } from "./partes";
 export function CalculadoraLote() {
   const { id = "" } = useParams();
   const yo = useYo();
-  const volver = useVolver({ a: "/cuanto-me-deja", texto: "Todos los lotes" });
+  const volver = useVolver({ a: "/cuanto-me-deja/sembrados", texto: "Todos los lotes" });
   const veTodo = !!yo.data && puedeVerTodo(yo.data);
   const consulta = useCalculadora(id, veTodo);
   const c = consulta.data;
@@ -68,7 +68,7 @@ const RINDES = ["malo", "normal", "bueno"] as const;
 
 /** Cada número: cómo se nombra si falta, qué se dice al guardar sin él y con cuántos decimales lo guarda la base. */
 const NUMEROS = {
-  malo: { nombre: "el rinde malo", falta: "Falta el rinde malo.", decimales: 2 },
+  malo: { nombre: "el rinde bajo", falta: "Falta el rinde bajo.", decimales: 2 },
   normal: { nombre: "el rinde normal", falta: "Falta el rinde normal.", decimales: 2 },
   bueno: { nombre: "el rinde bueno", falta: "Falta el rinde bueno.", decimales: 2 },
   precio: { nombre: "el precio de venta", falta: "Falta el precio de venta.", decimales: 4 },
@@ -169,37 +169,22 @@ function Numeros({ calculadora: c, esDueno, oculta }: { calculadora: Calculadora
   const numero = (k: Numero, etiqueta: string, aclaracion: string, unidad: string, descripto?: string) => (
     <CampoNumero id={`margen-${k}`} etiqueta={etiqueta} aclaracion={aclaracion} unidad={unidad} valor={f[k]} poner={(t) => cambiar({ [k]: t })} error={errorDe(k)} descripto={descripto} />
   );
-  const importes = (calcular: (rinde: string) => string) => RINDES.map((k) => {
-    const rinde = valor(k);
-    return <Importe key={k} importe={cuenta && rinde !== null ? calcular(rinde) : null} />;
-  });
 
   return (
     <form hidden={oculta} onSubmit={enviar} noValidate aria-label="Hecho a mano" className="dos-columnas margen">
       <section className="hoja" aria-label="Los tres rindes">
         <h2 className="hoja__titulo" id="margen-rindes">Si el rinde es</h2>
-        <table className="escenarios" aria-labelledby="margen-rindes">
-          <thead><tr>{["Malo", "Normal", "Bueno"].map((t) => <th key={t} scope="col">{t}</th>)}</tr></thead>
-          <tbody>
-            <tr>
-              {RINDES.map((k) => (
-                <td key={k}>
-                  <input className="campo__numero" inputMode="decimal" autoComplete="off" aria-label={`Rinde ${k}, en kilos por ha`} value={f[k]} onChange={(e) => cambiar({ [k]: e.target.value })}
-                    aria-invalid={!!errorDe(k)} aria-describedby={errorDe(k) ? `margen-${k}-error` : undefined} />
-                </td>
-              ))}
-            </tr>
-            <tr><td colSpan={3} className="escenarios__nota">kilos por ha{RINDES.map((k) => errorDe(k) && <span key={k} id={`margen-${k}-error`} className="campo__error" role="alert">{errorDe(k)}</span>)}</td></tr>
-          </tbody>
-          <tbody className="escenarios__por-ha">
-            <tr><th scope="rowgroup" colSpan={3}>Te deja, en US$ por ha</th></tr>
-            <tr>{importes((r) => cuenta!.porHa(r))}</tr>
-          </tbody>
-          <tbody>
-            <tr><th scope="rowgroup" colSpan={3}>En las {formatearSinCeros(c.ha)} ha, en US$</th></tr>
-            <tr>{importes((r) => cuenta!.delLote(r, c.ha))}</tr>
-          </tbody>
-        </table>
+        <TablaDeRindes titulo="margen-rindes" ha={c.ha} filas={RINDES.map((k) => {
+          const rinde = valor(k), hay = cuenta && rinde !== null;
+          return {
+            nombre: primeraMayuscula(NOMBRE_RINDE[k]), porHa: hay ? cuenta.porHa(rinde) : null, pct: hay ? cuenta.enPct(rinde) : null, total: hay ? cuenta.delLote(rinde, c.ha) : null,
+            rinde: (
+              <input className="campo__numero" inputMode="decimal" autoComplete="off" aria-label={`Rinde ${NOMBRE_RINDE[k]}, en kilos por ha`} value={f[k]} onChange={(e) => cambiar({ [k]: e.target.value })}
+                aria-invalid={!!errorDe(k)} aria-describedby={errorDe(k) ? `margen-${k}-error` : undefined} />
+            ),
+          };
+        })} />
+        {RINDES.map((k) => errorDe(k) && <p key={k} id={`margen-${k}-error`} className="campo__error rindes__error" role="alert">{errorDe(k)}</p>)}
         <dl className="datos"><dt>Para no perder</dt><dd>{minimo === null ? "—" : `${formatearSinCeros(minimo)} kg/ha`}</dd></dl>
         {faltan.length > 0 ? <p className="suave escenarios__pie">Para ver la cuenta, poné {enumerar(faltan)}.</p>
           : minimo === null && <p className="suave escenarios__pie">Con estos números no hay rinde que alcance.</p>}
@@ -249,8 +234,4 @@ function Numeros({ calculadora: c, esDueno, oculta }: { calculadora: Calculadora
       </section>
     </form>
   );
-}
-
-function Importe({ importe }: { importe: string | null }) {
-  return <td className={importe?.startsWith("-") ? "negativo" : undefined}>{importe === null ? "—" : conSigno(importe)}</td>;
 }

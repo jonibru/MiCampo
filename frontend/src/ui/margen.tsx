@@ -9,6 +9,12 @@ export const SIN_PERMISO_MARGEN = "No tenés permiso para ver los márgenes. Ped
 /** Un importe que puede ser pérdida: "−US$ 145,15". */
 export const conSigno = (n: string, moneda = "") => `${n.startsWith("-") ? "−" : ""}${moneda}${formatearSinCeros(n.replace("-", ""))}`;
 
+/** Cómo se nombra cada rinde en pantalla (pedido de Maxi, 24/12/2026): en la API el bajo es `malo`. */
+export const NOMBRE_RINDE = { malo: "bajo", normal: "normal", bueno: "bueno" } as const;
+
+/** "35 %", "−12 %". */
+export const enPorciento = (n: string) => `${conSigno(n)}\u00a0%`;
+
 export const enumerar = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} y ${xs.at(-1)}`);
 
 /** Con cuántos kilos por ha se paga la labor de una orden, o qué precio falta para saberlo. El título lo pone cada pantalla. */

@@ -6,6 +6,7 @@ import type { Combustible, Compra, DatosCompra, ItemDatosCompra, Moneda, Resulta
 import { puedeVerCostos, useYo } from "../sesion";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { Aviso, Encabezado, useIrAlError, useUnaVez } from "../ui/comunes";
+import { IvaFinal, llevaIva } from "../ui/iva";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearImporte, formatearSinCeros, normalizarNumero } from "../util/numeros";
@@ -13,7 +14,7 @@ import { costoDe, POR_UNIDAD, resumenDe } from "./Compras";
 import { litros, precioDe } from "./gasoil/comunes";
 import { FormCompraGasoil } from "./gasoil/FormCompraGasoil";
 import { Eleccion } from "./gasoil/formulario";
-import { BuscadorProducto, ETIQUETA_UNIDAD } from "./labores/Insumos";
+import { BuscadorProducto, ETIQUETA_UNIDAD, nombreConModelo, unidadDe } from "./labores/Insumos";
 
 // Cargar una compra de insumos (RF-04, RF-05, RB-19, RB-28, RB-29): fecha, proveedor opcional y uno o más productos con su
 // cantidad y, si se sabe, su precio por unidad, en pesos o en dólares (RN-01). Un producto que no está se agrega ahí
@@ -87,17 +88,17 @@ export function CargarCompra() {
         )}
         {/* Los dos quedan montados: si se cambia de uno a otro, lo escrito no se pierde. */}
         <div hidden={!!hecha || que !== "insumos"}>
-          <FormCompra key={vueltas.insumos} verCostos={verCostos} alRevisar={setRevisando} alGuardar={(c) => guardada("insumos", { insumos: c })} />
+          <FormCompra key={vueltas.insumos} verCostos={verCostos} conIva={verCostos && !!yo.data?.muestra_iva} alRevisar={setRevisando} alGuardar={(c) => guardada("insumos", { insumos: c })} />
         </div>
         <div hidden={!!hecha || que !== "gasoil"}>
-          <FormCompraGasoil key={vueltas.gasoil} alGuardar={(c) => guardada("gasoil", { gasoil: c })} />
+          <FormCompraGasoil key={vueltas.gasoil} conIva={verCostos && !!yo.data?.muestra_iva} alGuardar={(c) => guardada("gasoil", { gasoil: c })} />
         </div>
       </section>
     </>
   );
 }
 
-function FormCompra({ verCostos, alRevisar, alGuardar }: { verCostos: boolean; alRevisar: (revisando: boolean) => void; alGuardar: (c: Compra) => void }) {
+function FormCompra({ verCostos, conIva, alRevisar, alGuardar }: { verCostos: boolean; conIva: boolean; alRevisar: (revisando: boolean) => void; alGuardar: (c: Compra) => void }) {
   const hoyAr = hoy();
   const ayer = sumarDias(hoyAr, -1);
   // null = "hoy", que se calcula al guardar: si la pantalla queda abierta y pasa la medianoche, sigue siendo hoy (RB-25).
@@ -105,6 +106,8 @@ function FormCompra({ verCostos, alRevisar, alGuardar }: { verCostos: boolean; a
   const fecha = fechaElegida ?? hoyAr;
   const [proveedor, setProveedor] = useState("");
   const [moneda, setMoneda] = useState<Moneda>("USD");
+  // Los insumos se suelen decir sin IVA; el gasoil, con el IVA incluido (FormCompraGasoil).
+  const [incluido, setIncluido] = useState(false);
   const [renglones, setRenglones] = useState<Renglon[]>([]);
   const [agregando, setAgregando] = useState(false);
   const siguiente = useRef(1);
@@ -135,11 +138,11 @@ function FormCompra({ verCostos, alRevisar, alGuardar }: { verCostos: boolean; a
   function agregar(p: ResultadoProducto) {
     // Un producto que ya está en la compra no se repite: se suma al renglón que tiene.
     const referencia = p.producto_id ? { producto_id: p.producto_id } : { catalogo_id: p.catalogo_id ?? undefined };
-    setRenglones([...renglones, { id: siguiente.current++, nombre: p.nombre, unidad: p.unidad, referencia, cantidad: "", precio: "" }]);
+    setRenglones([...renglones, { id: siguiente.current++, nombre: nombreConModelo(p), unidad: p.unidad, referencia, cantidad: "", precio: "" }]);
     setAgregando(false);
   }
   function agregarNuevo(n: NonNullable<ItemDatosCompra["nuevo"]>) {
-    setRenglones([...renglones, { id: siguiente.current++, nombre: n.nombre, unidad: n.unidad, referencia: { nuevo: n }, cantidad: "", precio: "" }]);
+    setRenglones([...renglones, { id: siguiente.current++, nombre: nombreConModelo(n), unidad: n.unidad, referencia: { nuevo: n }, cantidad: "", precio: "" }]);
     setAgregando(false);
   }
 
@@ -166,7 +169,7 @@ function FormCompra({ verCostos, alRevisar, alGuardar }: { verCostos: boolean; a
       if (!("error" in c)) items.push({ ...r.referencia, cantidad: c.valor, ...(precio ? { precio_unitario: precio } : {}) });
     });
     if (Object.keys(e).length) return { errores: e };
-    return { datos: { fecha: fechaElegida ?? hoy(), ...(verCostos ? { moneda } : {}), proveedor: proveedor.trim() || null, items } };
+    return { datos: { fecha: fechaElegida ?? hoy(), ...(verCostos ? { moneda } : {}), ...(conIva ? { precios_con_iva: incluido } : {}), proveedor: proveedor.trim() || null, items } };
   }
 
   function mostrarError(err: unknown) {
@@ -242,6 +245,18 @@ function FormCompra({ verCostos, alRevisar, alGuardar }: { verCostos: boolean; a
         </div>
       )}
 
+      {conIva && (
+        <div className="campo">
+          <fieldset>
+            <legend>Los precios son</legend>
+            <div className="opciones">
+              <Eleccion elegido={!incluido} alElegir={() => setIncluido(false)}>Sin IVA</Eleccion>
+              <Eleccion elegido={incluido} alElegir={() => setIncluido(true)}>Con IVA incluido</Eleccion>
+            </div>
+          </fieldset>
+        </div>
+      )}
+
       <h2 className="hoja__titulo">Productos</h2>
       {errores.items && <span className="campo__error" role="alert">{errores.items}</span>}
       {renglones.map((r, n) => (
@@ -297,12 +312,16 @@ function Revision({ rev, verCostos, ocupado, alCorregir, alGuardar }: {
         {rev.items.map((i, n) => (
           <li key={`${i.producto.nombre}-${n}`} className="lista__item">
             <div>
-              <div className="lista__principal">{formatearSinCeros(i.cantidad)} {ETIQUETA_UNIDAD[i.producto.unidad]} de {i.producto.nombre}</div>
+              <div className="lista__principal">{formatearSinCeros(i.cantidad)} {unidadDe(i.cantidad, i.producto.unidad)} de {nombreConModelo(i.producto)}</div>
               {i.alta === "catalogo" && <div className="lista__secundario">Se agrega al establecimiento desde el catálogo.</div>}
+              {i.alta === "existente" && <div className="lista__secundario">Ya lo tenías: se suma a ese.</div>}
               {i.alta === "nuevo" && <div className="lista__secundario">Producto nuevo{i.precio_unitario ? "" : ": queda sin precio hasta que lo cargue el dueño"}.</div>}
-              <div className="lista__secundario">Stock después: {formatearSinCeros(i.stock)} {ETIQUETA_UNIDAD[i.producto.unidad]}</div>
+              <div className="lista__secundario">Stock después: {formatearSinCeros(i.stock)} {unidadDe(i.stock, i.producto.unidad)}</div>
               {verCostos && i.precio_unitario && rev.moneda && (
-                <div className="lista__secundario">{formatearImporte(i.precio_unitario, rev.moneda)} por {POR_UNIDAD[i.producto.unidad]}</div>
+                <div className="lista__secundario">
+                  {i.precio_con_iva ? `${formatearImporte(i.precio_con_iva, rev.moneda)} por ${POR_UNIDAD[i.producto.unidad]} con IVA: ${formatearImporte(i.precio_unitario, rev.moneda)} sin IVA`
+                    : `${formatearImporte(i.precio_unitario, rev.moneda)} por ${POR_UNIDAD[i.producto.unidad]}`}
+                </div>
               )}
               {verCostos && i.precio_de_referencia && i.precio_promedio_usd && (
                 <div className="lista__secundario">Sin precio: se valúa al de referencia, {formatearImporte(i.precio_promedio_usd, "USD")}.</div>
@@ -318,7 +337,7 @@ function Revision({ rev, verCostos, ocupado, alCorregir, alGuardar }: {
           </li>
         ))}
       </ul>
-      {verCostos && total && <p className="total">Total: {total}</p>}
+      {verCostos && (llevaIva(rev.iva) ? <IvaFinal iva={rev.iva} /> : total && <p className="total">Total: {total}</p>)}
       <div className="botones">
         <button type="button" className="boton" onClick={alCorregir} disabled={ocupado}>Corregir</button>
         <button type="button" className="boton boton--principal" disabled={ocupado} onClick={alGuardar}>
