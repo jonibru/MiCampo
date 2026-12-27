@@ -29,7 +29,9 @@ function useCambio<T, V>(clave: string[], ruta: (v: V) => string, datos: (v: V) 
     mutationFn: (v: V) => api.pedir<T>("PUT", ruta(v), datos(v)),
     onMutate: marcarSesion,
     onSuccess: (todo, _v, antes) => {
+      // Una respuesta de antes de un corte no se usa, pero el sistema ya guardó: se vuelve a pedir.
       if (antes.vigente()) consultas.setQueryData(clave, todo);
+      else void consultas.invalidateQueries({ queryKey: clave });
       // Cambian la cuenta de los lotes y con cuánto se paga cada orden.
       for (const c of tambien) void consultas.invalidateQueries({ queryKey: [c] });
     },

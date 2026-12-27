@@ -45,7 +45,9 @@ export function useGuardarCalculadora(loteId: string) {
     mutationFn: (datos: DatosCalculadora) => api.pedir<Calculadora>("PUT", ruta(loteId), datos),
     onMutate: marcarSesion,
     onSuccess: (c, _v, antes) => {
+      // Una respuesta de antes de un corte no se usa, pero el sistema ya guardó: se vuelve a pedir.
       if (antes.vigente()) consultas.setQueryData([CLAVE, "una", loteId], c);
+      else void consultas.invalidateQueries({ queryKey: [CLAVE, "una", loteId] });
       // Con cuánto se paga una orden puede salir de esta cuenta.
       void consultas.invalidateQueries({ queryKey: [CLAVE, "lista"] });
       void consultas.invalidateQueries({ queryKey: [CLAVE_ORDENES] });

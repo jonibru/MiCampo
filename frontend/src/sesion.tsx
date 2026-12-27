@@ -268,6 +268,11 @@ export function useMarcarSesion(): () => { vigente: () => boolean } {
   return () => ({ vigente: marcar() });
 }
 
+/** Una respuesta que no se usa igual pudo cambiar el sistema: si hay una cuenta a la vista, se le pregunta cómo quedó. */
+function repreguntarCuenta(consultas: QueryClient): void {
+  if (consultas.getQueryData(["yo"]) !== undefined) void consultas.invalidateQueries({ queryKey: ["yo"] });
+}
+
 /**
  * Pasa a otro establecimiento propio (RF-28; POST /api/yo/establecimiento). Lo de antes se descarta: nada del
  * establecimiento anterior queda a la vista (RNF-16) y lo que está en pantalla se vuelve a pedir.
@@ -280,11 +285,7 @@ export function useCambiarEstablecimiento() {
     mutationFn: (id: string) => api.pedir<Yo>("POST", "/api/yo/establecimiento", { establecimiento_id: id }),
     onMutate: marcarSesion,
     onSuccess: async (yo, _id, antes) => {
-      if (!antes.vigente()) {
-        // El sistema igual pudo haber cambiado: si hay una cuenta a la vista, se le pregunta cómo quedó.
-        if (consultas.getQueryData(["yo"]) !== undefined) void consultas.invalidateQueries({ queryKey: ["yo"] });
-        return;
-      }
+      if (!antes.vigente()) return repreguntarCuenta(consultas);
       consultas.setQueryData(["yo"], yo);
       await consultas.resetQueries({ predicate: (q) => q.queryKey[0] !== "yo" });
     },
@@ -298,9 +299,14 @@ export function useCambiarEstablecimiento() {
 export function useMostrarIva() {
   const api = useApi();
   const consultas = useQueryClient();
+  const marcarSesion = useMarcarSesion();
   return useMutation({
     mutationFn: (muestra: boolean) => api.pedir<{ muestra_iva: boolean }>("PUT", "/api/configuracion/iva", { muestra_iva: muestra }),
-    onSuccess: ({ muestra_iva }) => { consultas.setQueryData<Yo>(["yo"], (yo) => yo && { ...yo, muestra_iva }); },
+    onMutate: marcarSesion,
+    onSuccess: ({ muestra_iva }, _muestra, antes) => {
+      if (!antes.vigente()) return repreguntarCuenta(consultas);
+      consultas.setQueryData<Yo>(["yo"], (yo) => yo && { ...yo, muestra_iva });
+    },
   });
 }
 

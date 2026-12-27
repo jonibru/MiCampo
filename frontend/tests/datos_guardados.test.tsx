@@ -9,11 +9,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { crearClienteConsultas } from "../src/api/consultas";
 import { cortarAcceso, devolverAcceso, guardar, restaurar } from "../src/api/guardado";
 import { useGuardarOrden, useHacerOrden } from "../src/api/ordenes";
-import { useGuardarCalculadora } from "../src/api/proyecciones";
-import { useGuardarAlquiler, useGuardarReferencia } from "../src/api/referencias";
+import { useCalculadora, useGuardarCalculadora } from "../src/api/proyecciones";
+import { useAlquileres, useGuardarAlquiler, useGuardarReferencia, useReferencias } from "../src/api/referencias";
 import { autenticacionSimulada } from "../src/auth/autenticacion";
 import { CUENTAS_PRUEBA } from "../src/api/simulada/estado";
-import { ProveedorSesion } from "../src/sesion";
+import { ProveedorSesion, useMostrarIva, useYo } from "../src/sesion";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir, salir } from "./abrir";
 import { AHORA, servidor } from "./preparar";
@@ -573,5 +573,84 @@ describe("baja del encargado: guardados pendientes y respuestas de antes", { tim
     await act(async () => { soltar(); await esperar(300); });
     const enCache = consultas.getQueryCache().getAll().map((q) => JSON.stringify(q.state.data));
     expect(enCache.join()).not.toContain("del-anterior");
+  });
+
+  /** La sesión sola, sin pantallas, con lo que el gancho esté mirando. */
+  function conSesion<T>(gancho: () => T) {
+    const auth = autenticacionSimulada(CUENTAS_PRUEBA, "sim-dueno");
+    const consultas = crearClienteConsultas();
+    const vista = renderHook(gancho, {
+      wrapper: ({ children }: { children: ReactNode }) => <ProveedorSesion auth={auth} consultas={consultas}>{children}</ProveedorSesion>,
+    });
+    return { ...vista, auth, consultas };
+  }
+
+  // Corte sin baja: la respuesta se descarta, pero el sistema ya guardó; lo editado se vuelve a pedir.
+  it.each([
+    ["la calculadora", "*/api/lotes/lote-1/proyeccion", () => ({ visto: useCalculadora("lote-1", true), carga: useGuardarCalculadora("lote-1") }), {}],
+    ["una referencia", "*/api/referencias*", () => ({ visto: useReferencias(true), carga: useGuardarReferencia() }), { cultivoId: "c", datos: {} }],
+    ["un alquiler", "*/api/*", () => ({ visto: useAlquileres(true), carga: useGuardarAlquiler() }), { campoId: "c", datos: {} }],
+  ] as const)("tras un corte que no fue baja, %s no queda con los números viejos", async (_, ruta, gancho, variables) => {
+    let guardado = "viejo";
+    let soltar = () => {};
+    const espera = new Promise<void>((r) => (soltar = r));
+    const alGuardar = async ({ request }: { request: Request }) => {
+      if (new URL(request.url).pathname === "/api/yo") return undefined;
+      guardado = "nuevo";
+      await espera;
+      return HttpResponse.json({ dato: guardado });
+    };
+    const alPedir = ({ request }: { request: Request }) =>
+      new URL(request.url).pathname === "/api/yo" ? undefined : HttpResponse.json({ dato: guardado });
+    servidor.use(http.put(ruta, alGuardar), http.get(ruta, alPedir));
+    const { result } = conSesion(() => {
+      useYo();
+      return (gancho as () => { visto: { data?: unknown }; carga: { mutate: (v: unknown) => void; isSuccess: boolean } })();
+    });
+    await waitFor(() => expect(result.current.visto.data).toEqual({ dato: "viejo" }));
+    act(() => result.current.carga.mutate(variables));
+    await waitFor(() => expect(guardado).toBe("nuevo"));
+    avisoDeOtraPestana("sim-dueno");
+    await waitFor(() => expect(localStorage.getItem("micampo:sin-acceso:sim-dueno")).toBeNull()); // /api/yo confirmó
+    await act(async () => soltar());
+    await waitFor(() => expect(result.current.carga.isSuccess).toBe(true));
+    await waitFor(() => expect(result.current.visto.data).toEqual({ dato: "nuevo" }));
+  });
+
+  /** El cambio de IVA llega al sistema ya, y la respuesta se entrega cuando se llame a `soltar`. */
+  async function cambiarIva() {
+    let soltar = () => {};
+    const espera = new Promise<void>((r) => (soltar = r));
+    let pedido = false;
+    servidor.use(http.put("*/api/configuracion/iva", async () => {
+      estadoSimulada().establecimiento.muestra_iva = true;
+      pedido = true;
+      await espera;
+      return HttpResponse.json({ muestra_iva: true });
+    }));
+    const vista = conSesion(() => ({ yo: useYo(), iva: useMostrarIva() }));
+    await waitFor(() => expect(vista.result.current.yo.data?.rol).toBe("dueno"));
+    act(() => vista.result.current.iva.mutate(true));
+    await waitFor(() => expect(pedido).toBe(true));
+    return { ...vista, soltar: () => soltar() };
+  }
+
+  it("el IVA que contesta cuando entró otra cuenta no toca la suya", async () => {
+    const { result, auth, consultas, soltar } = await cambiarIva();
+    estadoSimulada().establecimiento.muestra_iva = false;
+    await act(() => auth.entrar("encargado@prueba.com", "una-clave-larga"));
+    await waitFor(() => expect(result.current.yo.data?.rol).toBe("encargado"));
+    await act(async () => { soltar(); await esperar(300); });
+    expect(consultas.getQueryData<{ muestra_iva?: boolean }>(["yo"])?.muestra_iva).toBeFalsy();
+  });
+
+  it("tras un corte que no fue baja, el IVA cambiado antes se ve como quedó", async () => {
+    const { result, soltar } = await cambiarIva();
+    servidor.use(http.get("*/api/yo", () => HttpResponse.json({ ...result.current.yo.data!, muestra_iva: false }), { once: true }));
+    avisoDeOtraPestana("sim-dueno");
+    await waitFor(() => expect(localStorage.getItem("micampo:sin-acceso:sim-dueno")).toBeNull());
+    expect(result.current.yo.data?.muestra_iva).toBeFalsy();
+    await act(async () => soltar());
+    await waitFor(() => expect(result.current.yo.data?.muestra_iva).toBe(true));
   });
 });
