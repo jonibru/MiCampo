@@ -19,7 +19,11 @@ PALABRAS: list[tuple[str | None, re.Pattern]] = [(tipo, re.compile(patron)) for 
     (None, r"puedo|ayuda|entendes|\bcomo (te|se|hago|cargo)\b"),            # la ayuda no lleva otra llamada
     (None, r"equivoq|borra|cargaste|correg|anula|cancel|suspend|elimin"),   # cambiar algo ya cargado es otra llamada
     (CONSULTA, r"^\?|^(cuant|cuando|que|quien|mostrame|decime)"),
-    (None, r"\b(cosech|trill)"),                                            # todavía no se carga (RB-24)
+    ("cosecha", r"\b(cosech|trill)"),
+    ("alquiler_grano", r"\balquiler"),                                      # «le entregué 20 toneladas a Sánchez por el alquiler»
+    ("silobolsa_vacia", r"\b(se vacio|vaciamos|vacie|quedo vacia)\b"),
+    ("venta", r"\b(vendi|vendimos|vendieron)\b"),
+    ("envio", r"\b(mande|mandamos|llevamos|entregue|entregamos)\b.*\b(tonelada|t|kilos|kg|quintal|camion)"),
     (None, r"\bhech[ao]s?\b|\bpdf\b"),                                      # una orden hecha o su PDF van por otro lado
     ("orden", r"\bordene?s?\b|plaguer"),
     ("uso", r"^(se )?(uso|use|usamos|usaron|cambie|cambiamos|cambiaron)\b"),

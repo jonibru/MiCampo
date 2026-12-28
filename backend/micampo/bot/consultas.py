@@ -25,7 +25,7 @@ from datetime import date, timedelta
 
 import psycopg
 
-from micampo.bot import consulta_compras, consulta_gasto, consulta_listas, consulta_lote, consulta_margen
+from micampo.bot import consulta_compras, consulta_gasto, consulta_granos, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.cargas.comun import fmt_numero, fmt_plata, lineas_iva
 from micampo.bot.cargas.productos import con_equivalencia, los_que_coinciden
 from micampo.bot.textos import normalizar
@@ -40,8 +40,8 @@ from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_p
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
             "este_anio", "anio")
 # Las consultas que pueden quedar esperando que se elija de una lista (consulta_lote.Elegir): un lote o un producto.
-CON_ELECCION = ("historial", "gasto", "margen", "quien_cargo", "stock")
-CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "margen", "lotes", "productos",
+CON_ELECCION = ("historial", "gasto", "margen", "rinde", "quien_cargo", "stock")
+CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "margen", "rinde", "lotes", "productos",
              "silobolsas", "quien_cargo", "compras", "no_disponible")
 MAX_CARGAS_GASOIL = 5
 MAX_DIAS_DETALLE = 7
@@ -49,7 +49,7 @@ MAX_REPUESTOS = 10
 
 NO_DISPONIBLE = ("Por ahora te puedo decir cuánto llovió, cuánto gasoil tenés a favor o se cargó, cuánto stock tenés de "
                  "un producto o de los repuestos de una máquina, la lista de tus lotes, de tus productos o de tus "
-                 "silobolsas, qué se hizo en un lote o un campo, quién cargó algo, qué compraste y a cuánto, cuánto se lleva gastado en un "
+                 "silobolsas, cuánto rindió un lote, qué se hizo en un lote o un campo, quién cargó algo, qué compraste y a cuánto, cuánto se lleva gastado en un "
                  "lote, una campaña o el establecimiento y cuánto te deja un lote. Lo demás fijate en el panel.")
 NO_ENTENDI_PERIODO = "No entendí de qué período. Probá, por ejemplo: «¿cuánto llovió este mes?»."
 FALTA_LOTE = consulta_lote.FALTA_LOTE
@@ -322,6 +322,8 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
         return consulta_compras.responder(conn, eleccion, referencia, periodo)
     if eleccion.get("consulta") == "margen":
         return consulta_margen.responder(conn, eleccion)
+    if eleccion.get("consulta") == "rinde":
+        return consulta_granos.rinde(conn, eleccion)
     if eleccion.get("consulta") == "repuestos":
         return _repuestos(conn, eleccion.get("producto"))
     if eleccion.get("consulta") == "lotes":

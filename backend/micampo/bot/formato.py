@@ -18,18 +18,20 @@ import re
 # Rótulos al principio de un renglón que van en negrita.
 _GASOIL = ("Gasoil", "Compra de gasoil", "Gasoil que trajeron", "Gasoil comprado y traído")
 _IVA = ("IVA", "+IVA 21%", "+IVA 10,5%", "Costo total con IVA")
-_ROTULOS = ("Labor", "Lluvia", "Compra", "Uso", *_GASOIL, "Desmonte", "Ciclo", "Costo", *_IVA, "Servicio contratado", "Temporales",
+_GRANO = ("Envío", "Venta", "Alquiler", "Silobolsa vacía")
+_ROTULOS = ("Labor", "Lluvia", "Compra", "Uso", "Cosecha", *_GRANO, *_GASOIL, "Desmonte", "Ciclo", "Costo", *_IVA, "Servicio contratado", "Temporales",
             "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
             "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo")
 # La silobolsa va con su nombre: «Silobolsa 3: 120 t de girasol…».
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silobolsa(?: [^:\n(]{1,70})?):(?=\s|$)")
 
 # El emoji de una carga, por el rótulo con que empieza la confirmación.
-_CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳", "Silobolsa": "🌾", "Uso": "🧰"}
+_CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳", "Silobolsa": "🌾", "Uso": "🧰",
+           "Cosecha": "🌻", "Envío": "🚛", "Venta": "💵", "Alquiler": "🌾", "Silobolsa vacía": "🌾"}
 
 # El de una labor, según cuál es (en este orden); las demás, el tractor.
 _LABORES = (("siembra", "🌱"), ("pulverización", "💦"), ("fertilización", "🌿"))
-_HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvia|compra|gasoil|silobolsa|uso)\b")
+_HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvia|compra|gasoil|cosecha|envío|venta|silobolsa|uso)\b")
 
 # Los emojis de más, por renglón: los rótulos de plata y los del detalle por labor.
 MAX_EXTRAS = 2
@@ -41,7 +43,7 @@ _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 
 # El emoji de una consulta, por una palabra de su primer renglón (en este orden).
 _TEMAS = (("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
-          ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("silobolsa", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
+          ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("rinde", "🌻"), ("cosechado", "🌻"), ("silobolsa", "🌾"), ("guardad", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
           ("en el ", "📋"), ("en la ", "📋"), ("últimas", "📋"))
 
 _EMOJIS = ("✅", "⚠️", *_CARGAS.values(), *(e for _, e in _TEMAS), *(e for _, e in _LABORES), "👉")
@@ -51,7 +53,7 @@ _HASTA_DOS_PUNTOS = re.compile(r"^(.+?):(?=\s|$)")
 
 def _carga(rotulo: str) -> str:
     """El rótulo sin el nombre de la bolsa: «Silobolsa 3» es una silobolsa."""
-    return "Silobolsa" if rotulo.startswith("Silobolsa ") else rotulo
+    return "Silobolsa" if rotulo.startswith("Silobolsa ") and rotulo not in _CARGAS else rotulo
 
 
 def _de_la_carga(rotulo: str, linea: str) -> str | None:

@@ -1,0 +1,884 @@
+"""Cosecha y granos por el bot (RF-14, RF-16, RF-30, RF-41, RN-20, RN-32, RN-33; RB-05, RB-07, RB-08, RB-18, RB-25; pedido
+de Maxi del 28/12/2026).
+
+"Hoy cosechamos 100 toneladas en el lote 3." El bot pregunta lo que falta: a dónde fueron (silobolsa, acopio o ya vendidas), a
+qué silobolsa o a qué acopio y, de lo vendido, el precio. Las reglas son las del panel (operaciones/granos.py).
+
+- Una cosecha a varios lugares («180 al silobolsa, 36 a la Unión Agrícola y 30 al puerto») se separa en una carga por lugar, y
+  se confirman juntas. Si las partes no suman lo cosechado, se pregunta.
+- La silobolsa nueva lleva el nombre del campo donde queda y el número que sigue («Isleta-01», «Casa-02»). Si ese nombre se
+  ocupa antes del "Sí", se muestra de nuevo: nunca se guarda con un nombre distinto del que se confirmó (RB-07).
+- Los kilos se dicen en toneladas, kilos o quintales. Si dan un rinde imposible, se pregunta si eran kilos.
+- El precio va en dólares por tonelada y puede quedar para después. A quien no ve los precios no se le pregunta (RB-18).
+- Condición 1, salvo que se diga 2.
+- La confirmación dice cuánto queda en la silobolsa y cuánto lleva el lote: ahí se nota una carga repetida.
+- Lo que sale del grano guardado son cuatro cargas con los mismos datos: envío, venta, alquiler pagado con grano y silobolsa
+  que quedó vacía.
+
+Datos del borrador de una cosecha (números e ids como texto):
+    {"fecha", "fecha_dicha", "lote_dicho", "campo_dicho", "lote_id", "lote_nombre", "opciones_lote": [{"id", "nombre"}] | None,
+     "cultivo_dicho", "ciclo_id", "cultivo_id", "cultivo_nombre", "humedad", "toneladas", "ha",
+     "partes": [{"destino", "toneladas", ...}] | None (hasta que se separan), "destino": "silobolsa" | "acopio" | "vendido" | None,
+     "silobolsa_dicha", "silobolsa_nueva": bool, "silobolsa_id", "nombre", "nombre_propuesto": bool, "en_la_casa": bool,
+     "opciones_silobolsa": [{"id": str | None (una nueva), "nombre"}] | None, "armada": bool (la nueva ya se cargó: es una
+     corrección), "acopio_dicho", "acopio_id", "acopio_nombre", "opciones_acopio", "precio", "precio_despues": bool,
+     "en_pesos": bool, "condicion": 1 | 2, "comprador", "vacia", "sin_vacia", "opciones_vacia", "vacia_mostrada" (como en
+     cargas/silobolsa.py), "otros_nombres": [str], "nombres_antes": [str], "kg_antes": str y "kg_en_bolsa": str (de las otras cosechas del mismo
+     mensaje; los pone el worker), "comparte": bool (la nueva la arma otra cosecha del mismo mensaje)}
+De una salida:
+    {"fecha", "fecha_dicha", "silobolsa_dicha", "acopio_dicho", "origen": {"silobolsa_id", "acopio_id", "cultivo_id", "nombre",
+     "cultivo"} | None, "opciones_origen", "cultivo_dicho", "toneladas", "todo": bool, "destino_dicho", "acopio_id",
+     "acopio_nombre", "opciones_acopio", "precio", "precio_despues", "en_pesos", "condicion", "comprador", "camiones",
+     "campo_dicho", "campo_id", "campo_nombre", "opciones_campo"}
+"""
+import re
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
+
+import psycopg
+
+from micampo.bot.cargas import Revision
+from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, numero_suelto, si_o_no)
+from micampo.bot.cargas.labor import Labor
+from micampo.bot.cargas.silobolsa import (_CANTIDAD, _KILOS, _QUINTALES, _SON_KILOS, Silobolsa, _fecha, _limpio, _uuid,
+                                          a_toneladas, buscar_grano, es_la_casa)
+from micampo.bot.textos import LA_CARGO, normalizar
+from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
+from micampo.operaciones import ErrorValidacion
+from micampo.operaciones import granos as op
+from micampo.operaciones.campos import listar_campos
+from micampo.operaciones.comun import ve_todo
+from micampo.operaciones.silobolsas import con_rotulo, hay_silobolsa
+
+UNA_NUEVA = "Una nueva"
+MAX_OPCIONES = 10
+RINDE_IMPOSIBLE = Decimal(20000)                 # kg por ha: con más, seguro que dijeron kilos
+DESTINOS = [("silobolsa", "En silobolsa"), ("acopio", "En un acopio"), ("vendido", "Ya vendido")]
+_DESTINO_OP = {"silobolsa": "bolson", "acopio": "acopio", "vendido": "directa"}
+_DICHO_SILOBOLSA = re.compile(r"\b(?:silo ?bolsas?|bolsas?|bolson(?:es)?|embols\w*|silo)\b")
+_DICHO_ACOPIO = re.compile(r"\b(?:acopio|acopiador|cooperativa)\b")
+_DICHO_VENDIDO = re.compile(r"\b(?:vend\w*|puerto|camion(?:es)?)\b")
+_DESPUES = re.compile(r"(?:(?:te|lo|la|el|precio|aviso|digo|paso|mas) )*(?:despues|mas tarde|luego)(?: (?:te|lo|aviso|digo|paso))*|"
+                      r"(?:todavia |aun )?no (?:(?:lo|la|me|se|hay|tengo|tiene|esta) )*(?:se|precio|definido|cerrado|sabe|sabemos)"
+                      r"(?: todavia| aun)?|ni idea|sin precio|pendiente")
+_PRECIO = r"\b(?:a|son|fue|fueron|us|usd|u|s|d|dolares?|dolar|verdes?|la|por|el|tonelada|t|tn|de|precio)\b"
+_TODO = re.compile(r"(?:(?:saco|sacamos|fue|se fue|era|vendi|vendimos|mande|mandamos) )?(?:tod[oa]s?|todo lo que (?:habia|quedaba)|"
+                   r"la bolsa entera|entera|lo que quedaba)(?: el grano| la bolsa)?")
+_NOMBRE_NUMERADO = re.compile(r"(.*?\D)[\s\-]*(\d{1,4})")
+_ROTULO_BOLSA = re.compile(r"\b(?:silo ?bolsas?|bolsas?|bolson|numero|nro|la|el|n|de|del|en|a|es)\b")
+_NUEVA = re.compile(r"(?:en |a |es )?(?:una |otra |bolsa |silobolsa )*nueva|otra")
+
+
+def _clave(nombre: str) -> str:
+    """Para comparar nombres de silobolsas: «la silobolsa Casa 1», «casa-01» y «Casa 01» son la misma."""
+    t = re.sub(r"[\s\-_.°º]+", " ", _ROTULO_BOLSA.sub(" ", normalizar(nombre).replace("-", " ")))
+    return " ".join(p.lstrip("0") or "0" if p.isdigit() else p for p in t.split())
+
+
+def _buscar_bolsa(dicho: str, nombres: list[str]) -> list[int]:
+    """Las silobolsas que pueden ser la que se nombra: «la Casa 2», «la 2», «la de Isleta». Base 0."""
+    clave = _clave(dicho)
+    if not clave:
+        return []
+    claves = [_clave(n) for n in nombres]
+    return ([k for k, c in enumerate(claves) if c == clave]
+            or [k for k, c in enumerate(claves) if set(clave.split()) <= set(c.split())])
+
+
+def _nombre_nuevo(dicho: str) -> str | None:
+    """El nombre para una silobolsa que se nombra y no está: «isleta 3» es «Isleta-03». None si solo se dijo un número."""
+    limpio = " ".join(re.sub(r"(?i)\b(?:silo ?bolsas?|bolsas?|bols[oó]n|n[uú]mero|nro)\b|^\s*(?:la|el)\b", " ", dicho).split())
+    if not re.search(r"[^\W\d_]", limpio):
+        return None
+    m = _NOMBRE_NUMERADO.fullmatch(limpio)
+    nombre = f"{m.group(1).strip(' -')}-{int(m.group(2)):02d}" if m else limpio
+    return nombre[0].upper() + nombre[1:]
+
+
+def _t(valor) -> str:
+    return f"{fmt_numero(valor, 3)} t"
+
+
+def _kg_t(kg: Decimal) -> str:
+    return _t(kg / 1000)
+
+
+def _precio_t(extraido: dict) -> str | None:
+    """El precio dicho, en US$ por tonelada."""
+    n = a_decimal(extraido.get("precio"))
+    if n is None:
+        return None
+    por = {"qq": 10, "kg": 1000}.get(extraido.get("precio_por"), 1)
+    return format((n * por).normalize(), "f")
+
+
+def _fecha_dicha(dicha: str | None, referencia: date) -> dict:
+    fecha = resolver_fecha(dicha, referencia)
+    return {"fecha": fecha.isoformat() if fecha else None, "fecha_dicha": dicha}
+
+
+def _venta(extraido: dict) -> dict:
+    return {"precio": _precio_t(extraido), "precio_despues": False, "en_pesos": extraido.get("en_pesos") is True,
+            "condicion": 2 if extraido.get("condicion_2") is True else 1, "comprador": _limpio(extraido.get("comprador"))}
+
+
+def _corregir_venta(datos: dict, extraido: dict, dicho: str) -> dict:
+    n = {}
+    if _precio_t(extraido) is not None:
+        n.update(precio=_precio_t(extraido), en_pesos=extraido.get("en_pesos") is True, precio_despues=False)
+    if extraido.get("condicion_2") is True:
+        n["condicion"] = 2
+    elif re.search(r"\bcondicion (?:1|uno)\b|\ben blanco\b", dicho):
+        n["condicion"] = 1
+    if _limpio(extraido.get("comprador")):
+        n["comprador"] = _limpio(extraido["comprador"])
+    return n
+
+
+def _respuesta_precio(texto: str) -> dict | None:
+    dicho = normalizar(texto)
+    if _DESPUES.fullmatch(dicho) or si_o_no(texto) is False:
+        return {"precio": None, "precio_despues": True, "en_pesos": False}
+    n = numero_suelto(texto.replace("$", " ").replace("/", " "), _PRECIO)
+    return None if n is None else {"precio": a_texto(n), "precio_despues": False, "en_pesos": False}
+
+
+def _falta_precio(conn, datos: dict) -> Revision | None:
+    if datos.get("en_pesos"):
+        datos.update(precio=None, en_pesos=False)
+        return Revision(falta="precio", error="El precio de venta lo guardo en dólares.")
+    if datos.get("precio") is not None or datos.get("precio_despues"):
+        return None
+    if not ve_todo(conn):
+        datos["precio_despues"] = True           # quien no ve los precios no tiene por qué saberlo (RB-18)
+        return None
+    return Revision(falta="precio")
+
+
+PREGUNTA_PRECIO = "¿A cuántos dólares la tonelada? Si todavía no lo sabés, decime «después»."
+
+
+def _detalle_venta(datos: dict) -> list[str]:
+    precio = f"Precio: US$ {fmt_numero(datos['precio'])} la tonelada." if datos.get("precio") else "Precio: queda pendiente."
+    return [precio] + (["Condición 2."] if datos["condicion"] == 2 else [])
+
+
+def _lista(que: str, opciones: list[dict] | None, sin_lista: str = "") -> str:
+    if not opciones:
+        return que + sin_lista
+    return que + "\n" + "\n".join(f"{k}. {o['nombre']}" for k, o in enumerate(opciones, 1))
+
+
+def _elegir(texto: str, opciones: list[dict] | None) -> dict | None:
+    """La opción que se contesta: por el número o por el nombre («la Casa 1» es Casa-01)."""
+    opciones = opciones or []
+    k = elegido(texto, len(opciones))
+    if k is None and any(o.get("lugar") for o in opciones):
+        dichas = _buscar_bolsa(texto, [o.get("lugar") or "" for o in opciones])
+        k = dichas[0] if len(dichas) == 1 else None
+    if k is None:
+        k = elegido_por_nombre(texto, [o["nombre"] for o in opciones])
+    return None if k is None else opciones[k]
+
+
+def _toneladas_dichas(texto: str) -> str | None:
+    dicho = normalizar(texto)
+    n = numero_suelto(texto, _CANTIDAD)
+    return None if n is None else a_toneladas(n, "kg" if _KILOS.search(dicho) else "qq" if _QUINTALES.search(dicho) else "t")
+
+
+def _resolver_acopio(conn, datos: dict, dicho_en: str, falta: str) -> Revision | None:
+    """El acopio que se nombró; si no está, uno nuevo con ese nombre, que la confirmación muestra como nuevo."""
+    acopios = op.listar_acopios(conn)
+    if datos.get("acopio_id"):
+        actual = next((a for a in acopios if str(a.id) == datos["acopio_id"]), None)
+        if actual:
+            datos["acopio_nombre"] = actual.nombre
+            return None
+        datos.update(acopio_id=None, acopio_nombre=None)
+    dicho = datos.get(dicho_en)
+    if not dicho:
+        datos["opciones_acopio"] = [{"id": str(a.id), "nombre": a.nombre} for a in acopios[:MAX_OPCIONES]] or None
+        return Revision(falta=falta)
+    igual = next((a for a in acopios if normalizar(a.nombre) == normalizar(dicho)), None)
+    if igual is None:
+        k = elegido_por_nombre(dicho, [a.nombre for a in acopios])
+        igual = acopios[k] if k is not None else None
+    nombre = igual.nombre if igual else dicho[0].upper() + dicho[1:]
+    datos.update(acopio_id=str(igual.id) if igual else None, acopio_nombre=nombre, opciones_acopio=None)
+    return None
+
+
+def _error(e: ErrorValidacion, campos: dict[str, str]) -> Revision:
+    return Revision(falta=campos.get(e.campo, "bloqueo"), error=str(e))
+
+
+class Cosecha:
+    tipo = "cosecha"
+    tabla = "cosecha"
+    nombre = "la cosecha"
+    titulo = "cosecha"
+    ejemplo_correccion = "«fueron 95 toneladas», «fue a la Casa-02» o «es del lote 4»"
+    campos_si_no = frozenset({"kilos"})
+
+    def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
+        partes = [self._parte(p) for p in extraido.get("partes") or []]
+        datos = {**_fecha_dicha(extraido.get("fecha_dicha"), referencia),
+                 "lote_dicho": _limpio(extraido.get("lote")), "campo_dicho": _limpio(extraido.get("campo")), "lote_id": None,
+                 "lote_nombre": None, "opciones_lote": None, "cultivo_dicho": _limpio(extraido.get("grano")), "ciclo_id": None,
+                 "cultivo_id": None, "cultivo_nombre": None, "humedad": a_texto(extraido.get("humedad")),
+                 "partes": partes if len(partes) > 1 else None}
+        parte = partes[0] if len(partes) == 1 else self._parte({})
+        return {**datos, **parte,
+                "toneladas": parte["toneladas"] or a_toneladas(extraido.get("cantidad"), extraido.get("unidad"))}
+
+    @staticmethod
+    def _parte(p: dict) -> dict:
+        """A dónde fue una parte de lo cosechado."""
+        destino = p.get("destino")
+        return {"destino": destino if destino in _DESTINO_OP else None,
+                "toneladas": a_toneladas(p.get("cantidad"), p.get("unidad")),
+                "silobolsa_dicha": _limpio(p.get("silobolsa")), "silobolsa_nueva": p.get("silobolsa_nueva") is True,
+                "silobolsa_id": None, "nombre": None, "nombre_propuesto": False, "en_la_casa": p.get("en_la_casa") is True,
+                "opciones_silobolsa": None, "armada": False, "acopio_dicho": _limpio(p.get("acopio")), "acopio_id": None,
+                "acopio_nombre": None, "opciones_acopio": None, "vacia": None, "opciones_vacia": None,
+                "sin_vacia": p.get("no_descontar_vacia") is True,
+                **_venta(p)}
+
+    def de_una_labor(self, labor: dict) -> dict:
+        """«Fue cosecha de girasol», contestado a una labor sin terminar: se sigue como una cosecha, con lo que ya se sabía."""
+        datos = self.desde_extraccion({}, date.min)
+        datos.update({k: labor.get(k) for k in ("fecha", "fecha_dicha", "lote_dicho", "campo_dicho", "lote_id", "lote_nombre")},
+                     cultivo_dicho=self._grano_nombrado(labor.get("descripcion")))
+        return datos
+
+    @staticmethod
+    def _grano_nombrado(texto: str | None) -> str | None:
+        m = re.search(r"\b(?:de|del)\s+(\w+)", texto or "")
+        return m.group(1) if m else None
+
+    def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
+                 campo: str | None = None) -> tuple[dict, list[dict]]:
+        n, dicho = dict(datos), normalizar(texto)
+        if extraido.get("fecha_dicha"):
+            n.update(_fecha_dicha(extraido["fecha_dicha"], referencia))
+        lote, del_campo = _limpio(extraido.get("lote")), _limpio(extraido.get("campo"))
+        if (lote or del_campo) and (lote, del_campo) != (datos.get("lote_dicho"), datos.get("campo_dicho")):
+            lote = lote or (datos.get("lote_dicho") if campo == "lote" else None)
+            n.update(lote_dicho=lote, campo_dicho=del_campo, lote_id=None, lote_nombre=None, opciones_lote=None, ciclo_id=None)
+            if datos.get("nombre_propuesto") and not datos.get("armada"):       # el nombre salía del campo del lote
+                n.update(nombre=None, nombre_propuesto=False)
+        if _limpio(extraido.get("grano")):
+            n.update(cultivo_dicho=_limpio(extraido["grano"]), ciclo_id=None)
+        if extraido.get("humedad") is not None:
+            n["humedad"] = a_texto(extraido["humedad"])
+        total = a_toneladas(extraido.get("cantidad"), extraido.get("unidad"))
+        partes = [self._parte(p) for p in extraido.get("partes") or []]
+        if len(partes) > 1:
+            sin_decir = campo is not None or any(p["toneladas"] is None for p in partes)      # «60 a la bolsa y el resto…»
+            n.update(partes=partes, toneladas=total or (datos.get("toneladas") if sin_decir else None))
+        elif partes:
+            n.update(self._otro_lugar(datos, partes[0], extraido["partes"][0], dicho))
+            total = partes[0]["toneladas"] or total
+        if total is not None and len(partes) <= 1:
+            n["toneladas"] = total
+        claves = ("fecha", "lote_dicho", "campo_dicho", "cultivo_dicho", "toneladas", "humedad", "partes", "destino",
+                  "silobolsa_dicha", "silobolsa_nueva", "en_la_casa", "sin_vacia", "acopio_dicho", "precio", "condicion",
+                  "comprador")
+        return n, [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
+
+    def _otro_lugar(self, datos: dict, parte: dict, extraida: dict, dicho: str) -> dict:
+        """Lo que cambia del destino. «A la Casa-02» o «a la Unión Agrícola» también dicen qué destino es."""
+        destino = parte["destino"] or ("silobolsa" if parte["silobolsa_dicha"] or parte["silobolsa_nueva"] else
+                                       "acopio" if parte["acopio_dicho"] else datos.get("destino"))
+        otro = destino != datos.get("destino")
+        n = {k: v for k, v in parte.items() if k != "toneladas"} if otro else {}
+        n["destino"] = destino
+        if destino == "silobolsa" and (otro or parte["silobolsa_dicha"] or parte["silobolsa_nueva"] or parte["en_la_casa"]):
+            n.update(silobolsa_dicha=parte["silobolsa_dicha"], silobolsa_nueva=parte["silobolsa_nueva"] or (
+                         parte["en_la_casa"] and not parte["silobolsa_dicha"]),
+                     en_la_casa=parte["en_la_casa"], silobolsa_id=None, nombre=None, nombre_propuesto=False,
+                     opciones_silobolsa=None, armada=False)
+        if parte["sin_vacia"]:
+            n.update(vacia=None, sin_vacia=True, opciones_vacia=None)
+        if destino == "acopio" and parte["acopio_dicho"]:
+            n.update(acopio_dicho=parte["acopio_dicho"], acopio_id=None, acopio_nombre=None, opciones_acopio=None)
+        if destino == "vendido":
+            n.update(_corregir_venta(datos, extraida, dicho))
+        return n
+
+    def respuesta_directa(self, datos: dict, campo: str, texto: str, referencia: date) -> dict | None:
+        dicho = normalizar(texto)
+        if campo == "fecha":
+            fecha = _fecha_dicha(texto.strip(), referencia) if texto.strip() else {}
+            return {**datos, **fecha} if fecha.get("fecha") else None
+        if campo == "lote":
+            o = _elegir(texto, datos.get("opciones_lote"))
+            return {**datos, "lote_id": o["id"], "lote_nombre": None, "opciones_lote": None, "ciclo_id": None} if o else None
+        if campo == "toneladas":
+            t = _toneladas_dichas(texto)
+            return {**datos, "toneladas": t} if t is not None else None
+        if campo == "kilos":
+            son_kilos = True if _SON_KILOS.fullmatch(dicho) else si_o_no(texto)
+            if son_kilos is None:
+                return self.respuesta_directa(datos, "toneladas", texto, referencia)
+            return {**datos, "toneladas": a_toneladas(datos["toneladas"], "kg") if son_kilos else None}
+        if campo == "destino" and len(dicho.split()) <= 4 and not re.search(r"\d", dicho):
+            dichos = [d for d, patron in (("silobolsa", _DICHO_SILOBOLSA), ("acopio", _DICHO_ACOPIO), ("vendido", _DICHO_VENDIDO))
+                      if patron.search(dicho)]
+            return {**datos, "destino": dichos[0]} if len(dichos) == 1 else None
+        if campo == "silobolsa":
+            if _NUEVA.fullmatch(dicho) or es_la_casa(texto):
+                return {**datos, "silobolsa_nueva": True, "en_la_casa": es_la_casa(texto), "opciones_silobolsa": None}
+            o = _elegir(texto, datos.get("opciones_silobolsa"))
+            if o is None:
+                return None
+            return {**datos, "silobolsa_id": o["id"], "silobolsa_nueva": o["id"] is None, "opciones_silobolsa": None}
+        if campo == "acopio":
+            o = _elegir(texto, datos.get("opciones_acopio"))
+            if o:
+                return {**datos, "acopio_id": o["id"], "opciones_acopio": None}
+            nombre = re.sub(r"(?i)^\s*(?:(?:a|en|al)\s+)?(?:(?:la|el|lo)\s+)?", "", texto).strip(" .")
+            if 0 < len(nombre.split()) <= 5 and "?" not in texto and not re.fullmatch(r"[\d\s]*", nombre):
+                return {**datos, "acopio_dicho": nombre, "acopio_id": None, "opciones_acopio": None}
+            return None
+        if campo == "precio":
+            n = _respuesta_precio(texto)
+            return {**datos, **n} if n else None
+        if campo == "vacia":
+            return Silobolsa().respuesta_directa(datos, "vacia", texto, referencia)
+        return None
+
+    # Revisión ----------------------------------------------------------------------------------------------------
+
+    def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
+        falta = (self._falta_fecha(datos) or self._resolver_lote(conn, datos) or self._resolver_ciclo(conn, datos)
+                 or self._resolver_cantidad(conn, datos))
+        if falta:
+            return falta
+        if datos.get("partes"):                  # se separan y se revisa cada una
+            return Revision()
+        if datos.get("destino") is None:
+            return Revision(falta="destino", opciones=DESTINOS)
+        cambio, avisos = None, []
+        if datos["destino"] == "silobolsa":
+            resuelta = self._resolver_silobolsa(conn, datos)
+            if isinstance(resuelta, Revision):
+                return resuelta
+            cambio, avisos = resuelta
+        else:
+            falta = (_resolver_acopio(conn, datos, "acopio_dicho", "acopio") if datos["destino"] == "acopio"
+                     else _falta_precio(conn, datos))
+            if falta:
+                return falta
+        try:
+            # Lo que pasaría al guardar, sin guardar: se carga en un punto de guardado y se deshace.
+            with conn.transaction(force_rollback=True):
+                op.cargar_cosecha(conn, self._preparar(conn, datos, hoy))
+                detalle = self._como_queda(conn, datos)
+        except ErrorValidacion as e:
+            return _error(e, {"fecha": "fecha", "toneladas": "toneladas", "precio": "precio", "silobolsa": "silobolsa",
+                              "lote_id": "lote"})
+        if datos["destino"] == "vendido":
+            detalle = _detalle_venta(datos) + detalle
+        return Revision(avisos=avisos, detalle=detalle, cambio=cambio)
+
+    @staticmethod
+    def _falta_fecha(datos: dict) -> Revision | None:
+        if datos.get("fecha") is not None:
+            return None
+        return Revision(falta="fecha", error=f"No entendí la fecha «{datos['fecha_dicha']}»." if datos.get("fecha_dicha") else None)
+
+    @staticmethod
+    def _resolver_lote(conn, datos: dict) -> Revision | None:
+        campos = listar_campos(conn)                                            # sin campos archivados (RF-01)
+        lotes = [(l, c.nombre) for c in campos for l in c.lotes]
+        todos = [{"id": str(l.id), "nombre": Labor._nombre_lote(l.nombre, c, lotes)} for l, c in lotes]
+
+        def preguntar(opciones: list[dict], error: str | None = None) -> Revision:
+            datos["opciones_lote"] = opciones if len(opciones) <= MAX_OPCIONES else None
+            return Revision(falta="lote", error=error)
+
+        if datos.get("lote_id"):
+            lote = next((o for o in todos if o["id"] == datos["lote_id"]), None)
+            if lote:
+                datos.update(lote_nombre=lote["nombre"], lote_campo=next(c for l, c in lotes if str(l.id) == lote["id"]))
+                return None
+            datos.update(lote_id=None, lote_nombre=None, lote_dicho=None, campo_dicho=None)
+            return preguntar(todos, "Ese lote ya no está disponible.")
+        if datos.get("opciones_lote"):
+            return Revision(falta="lote")
+        lote, campo = datos.get("lote_dicho"), datos.get("campo_dicho")
+        if not lote and not campo:
+            return preguntar(todos)
+        if lote:
+            encontrados = Labor._buscar_lote(lotes, lote, campo) or Labor._lotes_del_campo(lotes, lote, campo)
+        else:
+            encontrados = (Labor._lote_dicho_como_campo(lotes, [c.nombre for c in campos], campo)
+                           or Labor._lotes_del_campo(lotes, campo, None))
+        if len(encontrados) == 1:
+            datos["lote_id"] = str(encontrados[0].id)
+            return Cosecha._resolver_lote(conn, datos)
+        ids = {str(l.id) for l in encontrados}
+        if ids:
+            return preguntar([o for o in todos if o["id"] in ids][:MAX_OPCIONES])
+        dicho = f"el lote «{lote}»" + (f" de {campo}" if campo else "") if lote else f"el campo «{campo}»"
+        return preguntar(todos, f"No encontré {dicho}.")
+
+    @staticmethod
+    def _resolver_ciclo(conn, datos: dict) -> Revision | None:
+        """La cosecha va al ciclo sembrado del lote. Sin la siembra cargada no hay a qué sumarle los kilos."""
+        grano = None
+        if datos.get("cultivo_dicho"):
+            grano = buscar_grano(conn, datos["cultivo_dicho"])
+            if grano is None:
+                return Revision(falta="cultivo", error=f"No conozco el grano «{datos['cultivo_dicho']}».")
+        try:
+            ciclo = op.ciclo_para_cosechar(conn, UUID(datos["lote_id"]), _fecha(datos), grano.id if grano else None)
+        except ErrorValidacion as e:
+            nombre = datos["lote_nombre"]
+            if e.codigo == "cultivo_distinto":
+                return Revision(falta="cultivo", error=f"{nombre} no tiene {grano.nombre.lower()}. {e}")
+            return Revision(falta="bloqueo", error=f"{nombre} no tiene la siembra cargada, y sin eso no puedo sacar el rinde. "
+                                                   "Cancelá esta, cargá la siembra y mandame la cosecha de nuevo.")
+        datos.update(ciclo_id=str(ciclo.id), cultivo_id=str(ciclo.cultivo_id), cultivo_nombre=ciclo.cultivo, ha=a_texto(ciclo.ha))
+        return None
+
+    @staticmethod
+    def _resolver_cantidad(conn, datos: dict) -> Revision | None:
+        partes = datos.get("partes")
+        total = a_decimal(datos.get("toneladas"))
+        if partes:
+            dichas = [Decimal(p["toneladas"]) for p in partes if p["toneladas"] is not None]
+            faltan = [p for p in partes if p["toneladas"] is None]
+            suma = sum(dichas, Decimal(0))
+            if len(faltan) == 1 and total is not None and total > suma:         # «100 toneladas: 60 a la bolsa y el resto…»
+                faltan[0]["toneladas"], faltan, suma = a_texto(total - suma), [], total
+            if faltan:
+                return Revision(falta="reparto")
+            if total is not None and total != suma:
+                return Revision(falta="reparto", error=f"Las partes suman {_t(suma)} y dijiste {_t(total)}.")
+            total = suma
+        if total is None:
+            return Revision(falta="toneladas")
+        ha = Decimal(datos["ha"] or 0)
+        if ha and total * 1000 / ha > RINDE_IMPOSIBLE:
+            error = f"{_t(total)} en {fmt_numero(ha)} ha es demasiado."
+            return Revision(falta="kilos" if total >= 1000 and not partes else "reparto" if partes else "toneladas", error=error)
+        return None
+
+    def _resolver_silobolsa(self, conn, datos: dict) -> Revision | tuple[str | None, list[str]]:
+        """A qué silobolsa va: una que ya está o una nueva. Devuelve el aviso de lo que cambió, si ya se había mostrado, y los
+        que no frenan la carga."""
+        abiertas = op.listar_granos(conn, UUID(datos["cultivo_id"])).silobolsas
+        if datos.get("armada") and not datos.get("silobolsa_id"):               # se corrige una que se armó con esta cosecha
+            sigue = next((b for b in abiertas if normalizar(b.nombre) == normalizar(datos["nombre"])), None)
+            if sigue:
+                datos.update(silobolsa_id=str(sigue.id), silobolsa_nueva=False)
+        if datos.get("silobolsa_id"):
+            bolsa = next((b for b in abiertas if str(b.id) == datos["silobolsa_id"]), None)
+            if bolsa:
+                datos.update(nombre=bolsa.nombre, nombre_propuesto=False, comparte=False, vacia=None)
+                datos.pop("vacia_mostrada", None)
+                return None, []
+            datos.update(silobolsa_id=None, silobolsa_dicha=None)
+            return self._cual(datos, abiertas, "Esa silobolsa ya no está.")
+        if datos.get("silobolsa_dicha") and not datos.get("silobolsa_nueva"):
+            dichas = [abiertas[k] for k in _buscar_bolsa(datos["silobolsa_dicha"], [b.nombre for b in abiertas])]
+            if len(dichas) == 1:
+                datos["silobolsa_id"] = str(dichas[0].id)
+                return self._resolver_silobolsa(conn, datos)
+            if dichas or not _nombre_nuevo(datos["silobolsa_dicha"]):
+                error = None if dichas else f"No encontré la silobolsa «{datos['silobolsa_dicha']}» con {datos['cultivo_nombre'].lower()}."
+                datos["silobolsa_dicha"] = None
+                return self._cual(datos, dichas or abiertas, error)
+            datos["silobolsa_nueva"] = True
+        if not datos.get("silobolsa_nueva"):
+            if abiertas:
+                return self._cual(datos, abiertas)
+            datos["silobolsa_nueva"] = True
+        return self._resolver_nueva(conn, datos, abiertas)
+
+    def _resolver_nueva(self, conn, datos: dict, abiertas: list) -> Revision | tuple[str | None, list[str]]:
+        cambio, nombre = None, datos.get("nombre")
+        otros = {normalizar(o) for o in datos.get("otros_nombres") or []}
+        if nombre is None and datos.get("silobolsa_dicha"):
+            nombre = _nombre_nuevo(datos["silobolsa_dicha"])
+            datos.update(nombre=nombre, nombre_propuesto=False)
+        propuesto = nombre is None or datos.get("nombre_propuesto")
+        ocupado = nombre is not None and (hay_silobolsa(conn, nombre) or propuesto and normalizar(nombre) in otros)
+        if ocupado and not propuesto:
+            datos.update(nombre=None, silobolsa_dicha=None, silobolsa_nueva=False)
+            return self._cual(datos, abiertas, f"Ya hay una silobolsa que se llama «{nombre}».")
+        if nombre is None or ocupado:
+            campo = None if datos.get("en_la_casa") else datos.get("lote_campo")
+            nuevo = op.nombre_para_cosecha(conn, campo, tuple(datos.get("otros_nombres") or ()))
+            cambio = f"Mientras tanto se cargó otra {nombre}: esta pasa a ser {nuevo}." if ocupado else None
+            datos.update(nombre=nuevo, nombre_propuesto=True)
+        if normalizar(datos["nombre"]) in {normalizar(o) for o in datos.get("nombres_antes") or []}:
+            datos.update(vacia=None, comparte=True)                             # la arma otra carga del mismo mensaje
+            return cambio, []
+        datos["comparte"] = False
+        vacia = Silobolsa._resolver_vacia(conn, datos)
+        if isinstance(vacia, Revision):
+            return vacia
+        stock, cambio_vacia = vacia
+        avisos = []
+        if stock is not None and stock < 0:
+            avisos.append(f"Ojo: el stock de {datos['vacia']['nombre']} queda en {fmt_numero(stock)}. Revisalo.")
+        elif stock is None and not datos.get("sin_vacia"):
+            avisos.append("No hay silobolsas vacías cargadas. No se descuenta stock ni se suma gasto.")
+        return " ".join(c for c in (cambio, cambio_vacia) if c) or None, avisos
+
+    @staticmethod
+    def _cual(datos: dict, bolsas: list, error: str | None = None) -> Revision:
+        datos["opciones_silobolsa"] = [{"id": None, "nombre": UNA_NUEVA}] + [
+            {"id": str(b.id), "nombre": f"{b.nombre} ({_kg_t(b.kg)})", "lugar": b.nombre} for b in reversed(bolsas[-(MAX_OPCIONES - 1):])]
+        return Revision(falta="silobolsa", error=error)
+
+    def _como_queda(self, conn, datos: dict) -> list[str]:
+        """Con la carga ya hecha en el punto de guardado: cuánto queda en la bolsa y cuánto lleva el lote."""
+        antes = a_decimal(datos.get("kg_antes")) or Decimal(0)
+        kg, _ = op.rindes(conn, [UUID(datos["ciclo_id"])])[UUID(datos["ciclo_id"])]
+        kg, ha = kg + antes, Decimal(datos["ha"] or 0)
+        lineas = []
+        if datos["destino"] == "silobolsa" and datos.get("silobolsa_id"):
+            en_bolsa = op.existencias(conn).en(silobolsa_id=UUID(datos["silobolsa_id"]))
+            lineas.append(f"La silobolsa queda con {_kg_t(en_bolsa + (a_decimal(datos.get('kg_en_bolsa')) or 0))}.")
+        if datos.get("humedad"):
+            lineas.append(f"Humedad: {fmt_numero(datos['humedad'], 1)}%.")
+        if datos.get("vacia") and datos["destino"] == "silobolsa" and not datos.get("silobolsa_id"):
+            lineas += [f"Descuenta 1 vacía del stock: {datos['vacia']['nombre']}.", datos["gasto_mostrado"]]
+        if ha:
+            rinde = (kg / ha).quantize(Decimal(1), ROUND_HALF_UP)
+            lineas.append(f"El lote lleva {_kg_t(kg)}: {fmt_numero(rinde)} kg/ha en {fmt_numero(ha)} ha.")
+        return lineas
+
+    def pregunta(self, datos: dict, revision: Revision) -> str:
+        falta = revision.falta
+        if falta == "fecha":
+            texto = "¿Qué día se cosechó? (por ejemplo: hoy, ayer, el martes o 2/12)"
+        elif falta == "lote":
+            texto = _lista("¿De qué lote salió?", datos.get("opciones_lote"), " Decime el lote y el campo.")
+        elif falta == "cultivo":
+            texto = "¿Qué grano se cosechó, y en qué lote?"
+        elif falta == "toneladas":
+            texto = "¿Cuántas toneladas salieron?"
+        elif falta == "kilos":
+            texto = f"¿Son {fmt_numero(datos['toneladas'])} kilos ({_t(a_toneladas(datos['toneladas'], 'kg'))})?"
+        elif falta == "reparto":
+            texto = "¿Cuántas toneladas fueron a cada lugar?"
+        elif falta == "destino":
+            texto = f"¿A dónde fueron las {_t(datos['toneladas'])} de {datos['cultivo_nombre'].lower()}?"
+        elif falta == "silobolsa":
+            texto = _lista("¿A qué silobolsa?", datos.get("opciones_silobolsa"), " Decime cuál o «una nueva».")
+        elif falta == "acopio":
+            texto = _lista("¿A qué acopio? Elegí uno o decime el nombre." if datos.get("opciones_acopio") else
+                           "¿A qué acopio? Decime el nombre.", datos.get("opciones_acopio"))
+        elif falta == "precio":
+            texto = PREGUNTA_PRECIO
+        elif falta == "vacia":
+            return Silobolsa().pregunta(datos, revision)
+        else:
+            texto = "" if revision.error else "Corregí el dato o cancelá la carga."
+        return f"{revision.error} {texto}".strip() if revision.error else texto
+
+    def confirmacion(self, datos: dict, revision: Revision) -> str:
+        lineas = [f"Cosecha: {self._que(datos)}."] + nota_fecha(datos)
+        return "\n".join(lineas + revision.detalle + revision.avisos + [LA_CARGO])
+
+    def resumen(self, datos: dict) -> str:
+        return self._que(datos)
+
+    @staticmethod
+    def _que(datos: dict) -> str:
+        partes = datos.get("partes")
+        t = datos.get("toneladas")
+        lote = datos.get("lote_nombre") or datos.get("lote_dicho") or "lote sin definir"
+        grano = (datos.get("cultivo_nombre") or datos.get("cultivo_dicho") or "grano").lower()
+        fecha = formatear_fecha(_fecha(datos)) if datos.get("fecha") else "fecha sin definir"
+        a = ""
+        if not partes and datos.get("destino") == "silobolsa" and datos.get("nombre"):
+            nueva = not datos.get("silobolsa_id") and not datos.get("comparte")
+            a = f", a la {con_rotulo(datos['nombre'])}" + (" (nueva)" if nueva else "")
+        elif not partes and datos.get("destino") == "acopio" and datos.get("acopio_nombre"):
+            a = f", a {datos['acopio_nombre']}" + ("" if datos.get("acopio_id") else " (acopio nuevo)")
+        elif not partes and datos.get("destino") == "vendido":
+            a = ", vendidas" + (f" a {datos['comprador']}" if datos.get("comprador") else " directo del lote")
+        return f"{_t(t) if t else '? t'} de {grano} de {lote} el {fecha}{a}"
+
+    @staticmethod
+    def sumar_las_de_antes(datos: dict, antes: list[dict]) -> None:
+        """Las cosechas anteriores del mismo mensaje, que todavía no se cargaron: las silobolsas que arman y los kilos que
+        suman al lote y a la silobolsa de esta."""
+        def kg(campo: str) -> str:
+            return a_texto(sum((Decimal(o["toneladas"]) * 1000 for o in antes if o.get("toneladas") and datos.get(campo)
+                                and o.get(campo) == datos[campo]), Decimal(0)))
+        datos.update(nombres_antes=[o["nombre"] for o in antes if o.get("nombre") and not o.get("silobolsa_id")],
+                     kg_antes=kg("ciclo_id"), kg_en_bolsa=kg("silobolsa_id"))
+
+    def separar(self, datos: dict) -> list[dict] | None:
+        partes = datos.get("partes")
+        return [{**datos, **p, "partes": None} for p in partes] if partes else None
+
+    def _preparar(self, conn, datos: dict, hoy: date, *, en_serio: bool = False) -> op.DatosCosecha:
+        destino, acopio, silobolsa, nombre = datos["destino"], _uuid(datos.get("acopio_id")), None, None
+        if destino == "acopio" and acopio is None:
+            acopio = op.acopio_por_nombre(conn, datos["acopio_nombre"])
+            if en_serio:
+                datos["acopio_id"] = str(acopio)
+        if destino == "silobolsa":
+            silobolsa, nombre = _uuid(datos.get("silobolsa_id")), datos.get("nombre")
+            if silobolsa is None and datos.get("comparte") and en_serio:
+                fila = conn.execute("select id from silobolsa where establecimiento_id = app.establecimiento_id() and "
+                                    "anulada_en is null and app.normalizar(nombre) = app.normalizar(%s)", (nombre,)).fetchone()
+                silobolsa = fila[0] if fila else None
+        vacia = _uuid((datos.get("vacia") or {}).get("producto_id")) if silobolsa is None else None
+        return op.preparar_cosecha(
+            hoy=hoy, fecha=_fecha(datos), ciclo_id=_uuid(datos["ciclo_id"]), toneladas=datos["toneladas"],
+            destino=_DESTINO_OP[destino], silobolsa_id=silobolsa, nombre_nueva=nombre,
+            lote_silobolsa_id=None if datos.get("en_la_casa") else _uuid(datos["lote_id"]), acopio_id=acopio,
+            precio=datos.get("precio"), condicion=datos.get("condicion"), comprador=datos.get("comprador"),
+            humedad=datos.get("humedad"), vacia_id=vacia)
+
+    def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
+        id_ = op.cargar_cosecha(conn, self._preparar(conn, datos, hoy, en_serio=True))
+        if datos["destino"] == "silobolsa" and not datos.get("silobolsa_id"):
+            datos["armada"] = True
+        return id_
+
+    def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
+        op.anular_cosecha(conn, registro_id, motivo)
+
+
+class SalidaGrano:
+    """Lo que sale del grano guardado: un envío a un acopio, una venta, un alquiler que se paga con grano o una silobolsa que
+    quedó vacía."""
+    tabla = "movimiento_grano"
+    campos_si_no = frozenset()
+
+    _POR_TIPO = {   # tipo de carga: (tipo del movimiento, nombre, título, rótulo, ejemplo para corregir)
+        "envio": ("envio", "el envío", "envío de grano", "Envío", "«fueron 28 toneladas» o «salió de la Casa-02»"),
+        "venta": ("venta", "la venta", "venta de grano", "Venta", "«fueron 28 toneladas» o «a 340 dólares»"),
+        "alquiler_grano": ("alquiler", "el pago del alquiler", "alquiler pagado con grano", "Alquiler",
+                           "«fueron 20 toneladas» o «es del campo Sánchez»"),
+        "silobolsa_vacia": ("vaciado", "la silobolsa vacía", "silobolsa vacía", "Silobolsa vacía", "«era la Casa-02» o «fue ayer»"),
+    }
+
+    def __init__(self, tipo: str):
+        self.tipo = tipo
+        self.movimiento, self.nombre, self.titulo, self.rotulo, self.ejemplo_correccion = self._POR_TIPO[tipo]
+
+    def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
+        camiones = extraido.get("camiones")
+        return {**_fecha_dicha(extraido.get("fecha_dicha"), referencia),
+                "silobolsa_dicha": _limpio(extraido.get("silobolsa")), "acopio_dicho": _limpio(extraido.get("acopio")),
+                "origen": None, "opciones_origen": None, "cultivo_dicho": _limpio(extraido.get("grano")),
+                "toneladas": a_toneladas(extraido.get("cantidad"), extraido.get("unidad")), "todo": extraido.get("todo") is True,
+                "destino_dicho": _limpio(extraido.get("acopio_destino")), "acopio_id": None, "acopio_nombre": None,
+                "opciones_acopio": None, "camiones": camiones if isinstance(camiones, int) and camiones > 0 else None,
+                "campo_dicho": _limpio(extraido.get("campo")), "campo_id": None, "campo_nombre": None, "opciones_campo": None,
+                **_venta(extraido)}
+
+    def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
+                 campo: str | None = None) -> tuple[dict, list[dict]]:
+        n = {**datos, **(_corregir_venta(datos, extraido, normalizar(texto)) if self.tipo == "venta" else {})}
+        if extraido.get("fecha_dicha"):
+            n.update(_fecha_dicha(extraido["fecha_dicha"], referencia))
+        bolsa, acopio = _limpio(extraido.get("silobolsa")), _limpio(extraido.get("acopio"))
+        if bolsa or acopio:
+            n.update(silobolsa_dicha=bolsa, acopio_dicho=None if bolsa else acopio, origen=None, opciones_origen=None)
+        if _limpio(extraido.get("grano")):
+            n.update(cultivo_dicho=_limpio(extraido["grano"]), origen=None, opciones_origen=None)
+        t = a_toneladas(extraido.get("cantidad"), extraido.get("unidad"))
+        if t is not None:
+            n.update(toneladas=t, todo=False)
+        elif extraido.get("todo") is True:
+            n.update(toneladas=None, todo=True)
+        if _limpio(extraido.get("acopio_destino")):
+            n.update(destino_dicho=_limpio(extraido["acopio_destino"]), acopio_id=None, acopio_nombre=None, opciones_acopio=None)
+        if _limpio(extraido.get("campo")):
+            n.update(campo_dicho=_limpio(extraido["campo"]), campo_id=None, campo_nombre=None, opciones_campo=None)
+        if isinstance(extraido.get("camiones"), int) and extraido["camiones"] > 0:
+            n["camiones"] = extraido["camiones"]
+        claves = ("fecha", "silobolsa_dicha", "acopio_dicho", "cultivo_dicho", "toneladas", "todo", "destino_dicho", "campo_dicho",
+                  "camiones", "precio", "condicion", "comprador")
+        return n, [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
+
+    def respuesta_directa(self, datos: dict, campo: str, texto: str, referencia: date) -> dict | None:
+        if campo == "fecha":
+            fecha = _fecha_dicha(texto.strip(), referencia) if texto.strip() else {}
+            return {**datos, **fecha} if fecha.get("fecha") else None
+        if campo == "origen":
+            o = _elegir(texto, datos.get("opciones_origen"))
+            return {**datos, "origen": {k: v for k, v in o.items() if k != "nombre"}, "opciones_origen": None} if o else None
+        if campo == "toneladas":
+            if _TODO.fullmatch(normalizar(texto)):
+                return {**datos, "toneladas": None, "todo": True}
+            t = _toneladas_dichas(texto)
+            return {**datos, "toneladas": t, "todo": False} if t is not None else None
+        if campo == "destino":
+            n = Cosecha().respuesta_directa(datos, "acopio", texto, referencia)
+            if n is None:
+                return None
+            return {**datos, "acopio_id": n["acopio_id"], "opciones_acopio": None,
+                    "destino_dicho": datos.get("destino_dicho") if n["acopio_id"] else n["acopio_dicho"]}
+        if campo == "campo":
+            o = _elegir(texto, datos.get("opciones_campo"))
+            return {**datos, "campo_id": o["id"], "opciones_campo": None} if o else None
+        if campo == "precio":
+            n = _respuesta_precio(texto)
+            return {**datos, **n} if n else None
+        return None
+
+    def revisar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> Revision:
+        falta = Cosecha._falta_fecha(datos) or self._resolver_origen(conn, datos)
+        if falta:
+            return falta
+        o = datos["origen"]
+        hay = op.existencias(conn).en(silobolsa_id=_uuid(o["silobolsa_id"]), acopio_id=_uuid(o["acopio_id"]),
+                                      cultivo_id=UUID(o["cultivo_id"]))
+        if self.tipo != "silobolsa_vacia":
+            if datos.get("todo"):
+                if hay <= 0:
+                    datos["todo"] = False
+                    return Revision(falta="toneladas", error=f"En {o['lugar']} no queda nada anotado.")
+                datos["toneladas"] = a_texto(hay / 1000)
+            if datos.get("toneladas") is None:
+                return Revision(falta="toneladas")
+        falta = {"envio": lambda: _resolver_acopio(conn, datos, "destino_dicho", "destino"),
+                 "venta": lambda: _falta_precio(conn, datos),
+                 "alquiler_grano": lambda: self._resolver_campo(conn, datos),
+                 "silobolsa_vacia": lambda: None}[self.tipo]()
+        if falta:
+            return falta
+        try:
+            with conn.transaction(force_rollback=True):
+                op.cargar_salida(conn, self._preparar(conn, datos, hoy))
+        except ErrorValidacion as e:
+            return _error(e, {"fecha": "fecha", "toneladas": "toneladas", "precio": "precio", "desde": "origen"})
+        if self.tipo == "silobolsa_vacia":
+            sobra = (f"En los papeles quedaban {_kg_t(hay)}: salen del stock." if hay > 0 else
+                     f"Salieron {_kg_t(-hay)} más de lo que se había cargado." if hay < 0 else "En los papeles también estaba vacía.")
+            return Revision(detalle=[sobra, "El rinde de los lotes no cambia."])
+        queda = hay - Decimal(datos["toneladas"]) * 1000
+        detalle = _detalle_venta(datos) if self.tipo == "venta" else []
+        detalle.append(f"En {o['lugar']} quedan {_kg_t(queda)}." if queda >= 0 else f"En {o['lugar']} había {_kg_t(hay)}.")
+        avisos = [f"Ojo: sale más de lo que hay anotado. Queda en {_kg_t(queda)}. Revisalo."] if queda < 0 else []   # RN-32
+        return Revision(avisos=avisos, detalle=detalle)
+
+    def _resolver_origen(self, conn, datos: dict) -> Revision | None:
+        """De qué silobolsa o de qué acopio sale. Si hay un solo lugar posible, es ese, y la confirmación lo muestra."""
+        grano = buscar_grano(conn, datos["cultivo_dicho"]) if datos.get("cultivo_dicho") else None
+        granos = op.listar_granos(conn, grano.id if grano else None)
+        lugares = [{"silobolsa_id": str(b.id), "acopio_id": None, "cultivo_id": str(b.cultivo_id), "cultivo": b.cultivo,
+                    "lugar": b.nombre, "nombre": f"{b.nombre} ({b.cultivo.lower()}, {_kg_t(b.kg)})"} for b in granos.silobolsas]
+        if self.tipo in ("venta", "alquiler_grano"):
+            lugares += [{"silobolsa_id": None, "acopio_id": str(a.acopio_id), "cultivo_id": str(a.cultivo_id), "cultivo": a.cultivo,
+                         "lugar": a.acopio, "nombre": f"{a.acopio} ({a.cultivo.lower()}, {_kg_t(a.kg)})"} for a in granos.acopios]
+        actual = datos.get("origen")
+        if actual:
+            clave = ("silobolsa_id", "acopio_id", "cultivo_id")
+            if any(all(l[k] == actual[k] for k in clave) for l in lugares):
+                return None
+            datos["origen"] = None
+        if not lugares:
+            que = f"{grano.nombre.lower()} guardado" if grano else "grano guardado"
+            return Revision(falta="bloqueo", error=f"No tengo {que} para sacar. Cargá primero la cosecha y después esto.")
+        posibles, error = lugares, None
+        if datos.get("silobolsa_dicha"):
+            ids = {str(granos.silobolsas[k].id)
+                   for k in _buscar_bolsa(datos["silobolsa_dicha"], [b.nombre for b in granos.silobolsas])}
+            posibles, error = [l for l in lugares if l["silobolsa_id"] in ids], f"No encontré la silobolsa «{datos['silobolsa_dicha']}»."
+        elif datos.get("acopio_dicho"):
+            acopios = [l for l in lugares if l["acopio_id"]]
+            k = {l["acopio_id"] for l in acopios if normalizar(datos["acopio_dicho"]) in normalizar(l["lugar"])
+                 or normalizar(l["lugar"]) in normalizar(datos["acopio_dicho"])}
+            posibles, error = [l for l in acopios if l["acopio_id"] in k], f"No tengo grano anotado en «{datos['acopio_dicho']}»."
+        if len(posibles) == 1:
+            datos.update(origen={k: v for k, v in posibles[0].items() if k != "nombre"}, opciones_origen=None)
+            return None
+        datos.update(opciones_origen=(posibles or lugares)[:MAX_OPCIONES], silobolsa_dicha=None, acopio_dicho=None)
+        return Revision(falta="origen", error=None if posibles else error)
+
+    @staticmethod
+    def _resolver_campo(conn, datos: dict) -> Revision | None:
+        campos = [{"id": str(c.id), "nombre": c.nombre} for c in listar_campos(conn)]
+        if datos.get("campo_id"):
+            actual = next((c for c in campos if c["id"] == datos["campo_id"]), None)
+            if actual:
+                datos["campo_nombre"] = actual["nombre"]
+                return None
+            datos["campo_id"] = None
+        error = None
+        if datos.get("campo_dicho"):
+            k = elegido_por_nombre(op.lugar_del_nombre(datos["campo_dicho"]), [op.lugar_del_nombre(c["nombre"]) for c in campos])
+            if k is not None:
+                datos.update(campo_id=campos[k]["id"], campo_nombre=campos[k]["nombre"], opciones_campo=None)
+                return None
+            error = f"No encontré el campo «{datos['campo_dicho']}»."
+        datos["opciones_campo"] = campos[:MAX_OPCIONES]
+        return Revision(falta="campo", error=error)
+
+    def pregunta(self, datos: dict, revision: Revision) -> str:
+        falta = revision.falta
+        if falta == "fecha":
+            texto = "¿Qué día fue? (por ejemplo: hoy, ayer, el martes o 2/12)"
+        elif falta == "origen":
+            texto = _lista("¿Qué silobolsa quedó vacía?" if self.tipo == "silobolsa_vacia" else "¿De dónde salió el grano?",
+                           datos.get("opciones_origen"))
+        elif falta == "toneladas":
+            texto = "¿Cuántas toneladas salieron? Si fue todo, decime «todo»."
+        elif falta == "destino":
+            texto = _lista("¿A qué acopio? Elegí uno o decime el nombre." if datos.get("opciones_acopio") else
+                           "¿A qué acopio? Decime el nombre.", datos.get("opciones_acopio"))
+        elif falta == "campo":
+            texto = _lista("¿El alquiler de qué campo?", datos.get("opciones_campo"))
+        elif falta == "precio":
+            texto = PREGUNTA_PRECIO
+        else:
+            texto = "" if revision.error else "Corregí el dato o cancelá la carga."
+        return f"{revision.error} {texto}".strip() if revision.error else texto
+
+    def confirmacion(self, datos: dict, revision: Revision) -> str:
+        lineas = [f"{self.rotulo}: {self._que(datos)}."] + nota_fecha(datos)
+        return "\n".join(lineas + revision.detalle + revision.avisos + [LA_CARGO])
+
+    def resumen(self, datos: dict) -> str:
+        return self._que(datos)
+
+    def _que(self, datos: dict) -> str:
+        o = datos.get("origen") or {}
+        de = o.get("lugar") or datos.get("silobolsa_dicha") or datos.get("acopio_dicho") or "lugar sin definir"
+        grano = (o.get("cultivo") or datos.get("cultivo_dicho") or "grano").lower()
+        fecha = formatear_fecha(_fecha(datos)) if datos.get("fecha") else "fecha sin definir"
+        if self.tipo == "silobolsa_vacia":
+            return f"{de}, de {grano}, el {fecha}"
+        texto = f"{_t(datos['toneladas']) if datos.get('toneladas') else '? t'} de {grano} de {de}"
+        if self.tipo == "envio" and datos.get("acopio_nombre"):
+            texto += f" a {datos['acopio_nombre']}" + ("" if datos.get("acopio_id") else " (acopio nuevo)")
+            texto += f", en {datos['camiones']} camiones" if (datos.get("camiones") or 0) > 1 else ""
+        elif self.tipo == "venta" and datos.get("comprador"):
+            texto += f", a {datos['comprador']}"
+        elif self.tipo == "alquiler_grano" and datos.get("campo_nombre"):
+            texto += f", por el alquiler de {datos['campo_nombre']}"
+        return f"{texto}, el {fecha}"
+
+    def _preparar(self, conn, datos: dict, hoy: date, *, en_serio: bool = False) -> op.DatosSalida:
+        o, acopio = datos["origen"], _uuid(datos.get("acopio_id"))
+        if self.tipo == "envio" and acopio is None:
+            acopio = op.acopio_por_nombre(conn, datos["acopio_nombre"])
+            if en_serio:
+                datos["acopio_id"] = str(acopio)
+        return op.preparar_salida(
+            hoy=hoy, tipo=self.movimiento, fecha=_fecha(datos), toneladas=datos.get("toneladas"),
+            silobolsa_id=_uuid(o["silobolsa_id"]), acopio_id=_uuid(o["acopio_id"]), cultivo_id=_uuid(o["cultivo_id"]),
+            acopio_destino_id=acopio, precio=datos.get("precio"), condicion=datos.get("condicion"),
+            comprador=datos.get("comprador"), campo_id=_uuid(datos.get("campo_id")), camiones=datos.get("camiones"))
+
+    def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
+        return op.cargar_salida(conn, self._preparar(conn, datos, hoy, en_serio=True))
+
+    def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
+        op.anular_salida(conn, registro_id, motivo)

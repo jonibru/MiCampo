@@ -330,15 +330,6 @@ def test_dos_distintas_con_el_mismo_numero(est, decir, modelo):
     assert "Silobolsa 3: 100 t de" in texto and "Silobolsa 4: 100 t de" in texto
 
 
-def test_con_una_labor_en_el_mismo_mensaje_la_cosecha_se_avisa(est, decir, modelo, canal):
-    texto = "cosechamos el 5 y armamos una silobolsa"
-    modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("cosecha", "cosechamos el 5"),
-                                                            FragmentoCarga("silobolsa", "s")])
-    modelo.extracciones["s"] = extraccion(**GIRASOL, lote="5")
-    assert decir(texto).startswith("Silobolsa 1: 120 t de girasol en Lote 5 (Sanchez)")
-    assert "Las cosechas" in canal.textos()[-2]
-
-
 # Corregir, anular --------------------------------------------------------------------------------------------------
 
 def test_corregir_antes_de_confirmar(est, decir):
