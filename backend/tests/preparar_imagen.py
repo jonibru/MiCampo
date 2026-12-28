@@ -5,6 +5,7 @@ guardada en la caché de GitHub Actions y, si no hay, la descarga por el mismo d
 
 Uso: python tests/preparar_imagen.py <archivo.tar de la caché>  |  --clave
 """
+import os
 import pathlib
 import subprocess
 import sys
@@ -51,11 +52,17 @@ def _descargar():
 
 def preparar(archivo):
     archivo = pathlib.Path(archivo)
+    # En una compu propia la imagen queda en Docker entre corridas: no hace falta ni copia ni caché.
+    propia = os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted"
+    if propia and any(hay_imagen(referencia) for referencia in (DIGEST, *ORIGENES)):
+        return imagen_disponible()
     if _cargar(archivo):
         referencia = imagen_disponible()
         print(f"Imagen tomada de la caché, sin descargar. Los tests van a correr {referencia}")
         return referencia
     origen = _descargar()
+    if propia:
+        return origen
     print(f"Imagen bajada. Los tests van a correr {imagen_disponible()}")
     if not _intentar("save", "-o", str(archivo), origen):
         archivo.unlink(missing_ok=True)

@@ -145,3 +145,14 @@ def test_si_no_puede_guardar_no_deja_un_archivo_a_medias(docker, tmp_path, capsy
 def test_la_clave_de_la_cache_sale_del_digest(capsys):
     pi.main(["--clave"])
     assert capsys.readouterr().out == f"digest={bp.DIGEST.removeprefix('sha256:')}\n"
+
+
+@pytest.mark.parametrize("ya_esta", [True, False])
+def test_en_una_compu_propia_no_guarda_copia_ni_vuelve_a_bajar(docker, tmp_path, monkeypatch, ya_esta):
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "self-hosted")
+    falso, archivo = docker(), tmp_path / "imagen.tar"
+    if ya_esta:
+        falso.locales.add(bp.ORIGENES[0])
+    assert pi.preparar(archivo) == bp.ORIGENES[0]
+    assert falso.pedidos("pull") == ([] if ya_esta else [bp.ORIGENES[0]])
+    assert falso.pedidos("save") == [] and not archivo.exists()
