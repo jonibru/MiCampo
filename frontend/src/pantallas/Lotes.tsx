@@ -9,12 +9,10 @@ import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { AvisoReintentar } from "../ui/Dato";
 import { FiltroActivo, useFiltro } from "../ui/filtro";
 import { sinCostoTodavia } from "../ui/gasto";
-import { Icono } from "../ui/iconos";
 import { cultivoDelLote, estadoDelLote, lotesDe, tieneCultivo, type LoteDeCampo } from "../ui/lotes";
-import { primeraMayuscula } from "../ui/ordenes";
 import { surcoDe } from "../ui/surco";
 import { useOrigen } from "../ui/volver";
-import { fechaRelativa, hoy } from "../util/fechas";
+import { hoy } from "../util/fechas";
 import { formatearImporte, formatearSinCeros, multiplicarTextos, sumarTextos } from "../util/numeros";
 
 // Lotes (RF-44, rediseño del 24/12/2026): una ficha por lote, para entrar a cada uno. Cargar, editar y archivar campos y
@@ -85,7 +83,7 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
   const campos = [...new Set(vistos.map((l) => l.campo))];
 
   const ficha = (l: LoteDeCampo) => (
-    <Ficha key={l.id} lote={l} gasto={gasto.porLote.get(l.id)} verCostos={verCostos && !gasto.isPending && !gasto.error} ultima={ultima.get(l.id)} sabeLabores={!!labores.data} hoyAr={hoyAr}
+    <Ficha key={l.id} lote={l} gasto={gasto.porLote.get(l.id)} verCostos={verCostos && !gasto.isPending && !gasto.error}
       conTotal={orden === "costo"} conCampo={!juntos} />
   );
 
@@ -124,8 +122,8 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
   );
 }
 
-function Ficha({ lote: l, gasto, verCostos, ultima, sabeLabores, hoyAr, conTotal, conCampo }: {
-  lote: LoteDeCampo; gasto?: GastoCiclo; verCostos: boolean; ultima?: Labor; sabeLabores: boolean; hoyAr: string; conTotal: boolean; conCampo: boolean;
+function Ficha({ lote: l, gasto, verCostos, conTotal, conCampo }: {
+  lote: LoteDeCampo; gasto?: GastoCiclo; verCostos: boolean; conTotal: boolean; conCampo: boolean;
 }) {
   const origen = useOrigen();
   // Ordenados por costo, debajo del costo por ha va el total.
@@ -138,14 +136,13 @@ function Ficha({ lote: l, gasto, verCostos, ultima, sabeLabores, hoyAr, conTotal
       <Link className="lote-ficha" to={`/lotes/${encodeURIComponent(l.id)}`} state={origen()}
         aria-label={`${l.nombre}, ${l.campo}, ${formatearSinCeros(l.ha_limpias)} ha. ${estadoDelLote(l)}${costo ? `. ${costo}` : ""}${total ? `. ${total} en total` : ""}`}>
         <span className="lote-ficha__cabeza">
-          <span className="chapa"><span className={`punto surco--${surcoDe(l)}`} aria-hidden="true" />{cultivoDelLote(l)}</span>
-          <span className="flecha"><Icono nombre="seguir" /></span>
+          <strong className="lote-ficha__nombre">{l.nombre}</strong>
+          <span className="lote-ficha__ha">{formatearSinCeros(l.ha_limpias)}&nbsp;ha</span>
         </span>
-        <strong className="lote-ficha__nombre">{l.nombre}</strong>
-        <span className="lote-ficha__donde">{conCampo && `${l.campo} · `}{formatearSinCeros(l.ha_limpias)}&nbsp;ha</span>
+        {conCampo && <span className="lote-ficha__donde">{l.campo}</span>}
+        <span className="lote-ficha__estado"><span className={`punto surco--${surcoDe(l)}`} aria-hidden="true" />{cultivoDelLote(l)}</span>
         {costo && <span className="lote-ficha__costo numero">{costo}</span>}
         {total && <span className="lote-ficha__donde numero">Total {total}</span>}
-        {sabeLabores && <small>{ultima ? `${primeraMayuscula(fechaRelativa(ultima.fecha, hoyAr))} · ${ultima.tipo.nombre}` : "Sin labores todavía"}</small>}
       </Link>
     </li>
   );

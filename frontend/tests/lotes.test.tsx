@@ -36,14 +36,13 @@ describe("lista de lotes", () => {
     expect(screen.getByText("3 lotes · 250 ha limpias")).toBeInTheDocument();
   });
 
-  it("cada uno dice su campo, sus ha, el cultivo o que está en preparación, y lo último que se hizo", async () => {
+  it("cada uno dice su campo, sus ha, el cultivo o que está en preparación, y nada de la última labor", async () => {
     abrir("dueno", "/lotes");
-    expect(await screen.findByRole("link", { name: /^Lote 1, La Loma, 120 ha\. Soja · desde / })).toHaveTextContent("SojaLote 1120 ha");
-    await waitFor(async () => expect(await ficha("Lote 1")).toHaveTextContent("Ayer · Pulverización con mosquito"));
+    expect(await screen.findByRole("link", { name: /^Lote 1, La Loma, 120 ha\. Soja · desde / })).toHaveTextContent("Lote 1120 haSoja");
+    expect(await ficha("Lote 1")).not.toHaveTextContent("Pulverización");
     expect(await ficha("Lote 2")).toHaveAccessibleName("Lote 2, La Loma, 80 ha. En preparación");
     // Sin ciclo es lo mismo para quien mira: no está sembrado (pedido del 24/12/2026).
     expect(await ficha("Lote 3")).toHaveAccessibleName("Lote 3, El Bajo, 50 ha. En preparación");
-    expect(await ficha("Lote 3")).toHaveTextContent("Sin labores todavía");
     expect(screen.queryByText(/Sin ciclo/)).not.toBeInTheDocument();
   });
 
@@ -75,7 +74,6 @@ describe("lista de lotes", () => {
     servidor.events.on("request:start", ({ request }) => { vistos.push(new URL(request.url).pathname); });
     abrir("encargado", "/lotes");
     expect(await ficha("Lote 1")).toHaveTextContent("120 ha");
-    await waitFor(async () => expect(await ficha("Lote 1")).toHaveTextContent("Ayer"));
     expect(screen.queryByText(/US\$/)).not.toBeInTheDocument();
     expect(vistos.some((p) => p.includes("/gasto"))).toBe(false);
   });
@@ -140,7 +138,7 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
     const primero = await ficha("Lote 2");
     expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
     expect(screen.queryByRole("region", { name: "La Loma" })).not.toBeInTheDocument();
-    expect(primero).toHaveTextContent("La Loma · 80");
+    expect(primero).toHaveTextContent("Lote 280 haLa Loma");
     expect(primero).toHaveTextContent("US$ 45/haTotal US$ 3.600");
     expect(primero).toHaveAccessibleName(/US\$ 45\/ha\. US\$ 3\.600 en total$/);
     await usuario.selectOptions(await ordenar(), "Ordenar por campo");
