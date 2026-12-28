@@ -94,12 +94,14 @@ class SilobolsaVacia:
     id: UUID
     nombre: str
     stock: Decimal
+    precio_usd: Decimal | None
 
 
 def silobolsas_vacias(conn: psycopg.Connection) -> list[SilobolsaVacia]:
     """Las clases de silobolsa vacía del establecimiento, con su stock (puede ser cero o negativo, RN-32)."""
     return [SilobolsaVacia(*f) for f in conn.execute(
-        "select p.id, app.nombre_visible(p.nombre, p.concentracion_pct), coalesce(s.stock, 0) from producto p "
+        "select p.id, app.nombre_visible(p.nombre, p.concentracion_pct), coalesce(s.stock, 0), "
+        "case when app.visibilidad() in ('costos', 'todo') then p.precio_promedio_usd end from producto p "
         "left join stock_producto s on s.producto_id = p.id "
         "where p.establecimiento_id = app.establecimiento_id() and p.categoria = 'silobolsa' and p.activo "
         "order by lower(p.nombre), p.id").fetchall()]

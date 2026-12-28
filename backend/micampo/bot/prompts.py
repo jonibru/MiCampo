@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-28.4"
+VERSION_PROMPT = "2026-12-28.5"
 
 CONTEXTO = """
 
@@ -92,7 +92,9 @@ Tipos de carga:
   del lote 5"). Si la bolsa quedó "ahí", "ahí mismo" o "en el lote", cambialo por el lote que se cosechó: "cosechamos soja
   en el lote 5 y dejamos dos silobolsas ahí mismo" da "dejamos dos silobolsas en el lote 5. El grano es soja del lote 5". Sacar o vender grano de una silobolsa no es armarla: es envio o venta. Las bolsas de semilla o de
   fertilizante que se compran son compra, y las silobolsas vacías que se compran o que trajeron también ("compré 20
-  silobolsas"): silobolsa es solo cuando se guarda grano adentro.
+  silobolsas"): silobolsa es solo cuando se guarda grano adentro. "Tengo un silobolsa en el lote 5 con 120 toneladas
+  de soja" también es una carga. El armado ya incluye el uso de esa vacía: no lo separes en otra carga de uso.
+  Conservá en el mismo fragmento cualquier aclaración sobre el stock, incluso si ya cargó el uso o la bolsa es ajena.
 - uso: se usó, se gastó, se puso o se cambió algo que estaba en stock: una silobolsa vacía, un repuesto u otra cosa
   ("se usó 1 silobolsa", "cambié 2 filtros de aceite", "le pusimos la correa nueva a la sembradora", "usamos 30 metros
   de caño"). No es lo que se aplica o se siembra en un lote (agroquímicos, fertilizantes y semillas: eso es labor), ni
@@ -499,7 +501,9 @@ rioplatense ("armamos la silobolsa 3 en el lote 5 con 120 toneladas de girasol")
 - lote_origen: el lote del que salió el grano, solo si se dice aparte del lugar donde está la bolsa ("en la casa, con girasol del
   lote 5" es "lote 5"; "el grano es girasol del lote 5", también).
 - campo_origen: el campo de ese lote, si lo nombra.
-- sin_lote_origen: true si dice que el grano es de varios lotes o que no se sabe de cuál es. En ese caso, sin lote_origen.""" + _FECHA + """
+- sin_lote_origen: true si dice que el grano es de varios lotes o que no se sabe de cuál es. En ese caso, sin lote_origen.
+- stock_vacia: "no_descontar" si la bolsa no es de su stock, la puso otro, ya la cargó como usada o pide no descontarla.
+  "descontar" si pide descontarla. Si no aclara nada, null. Haberla comprado o usado no significa que ya registró el uso.""" + _FECHA + """
 Los números van como número: "ciento veinte" es 120, "ciento veinte mil" es 120000, "12,5" es 12.5. Lo que no se dice va en
 null, y los que son sí o no, en false. No inventes datos ni completes con valores típicos.
 Si además te llega el borrador actual, el mensaje es una corrección de ese borrador: devolvé solo lo que la persona cambia, y
@@ -511,6 +515,7 @@ todo lo demás como si no se hubiera dicho. "Está en la casa" cambia el lugar; 
              "unidad": {"anyOf": [{"type": "string", "enum": ["t", "kg", "qq"]}, {"type": "null"}]},
              "cuantas": {"type": ["integer", "null"]}, "cantidad_es_total": {"type": "boolean"}, "humedad": _NUMERO,
              "lote_origen": _TEXTO, "campo_origen": _TEXTO, "sin_lote_origen": {"type": "boolean"},
+             "stock_vacia": {"anyOf": [{"type": "string", "enum": ["descontar", "no_descontar"]}, {"type": "null"}]},
              "fecha_dicha": _TEXTO}),
 )
 

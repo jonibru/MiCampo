@@ -62,6 +62,7 @@ describe("la vacía que se usó", () => {
     const guardadas = pedidos("POST", /^\/api\/silobolsas$/);
     const usuario = await formulario();
     expect(await screen.findByLabelText(VACIA)).toHaveDisplayValue("Silobolsas · 4 en stock");
+    expect(screen.getByText("Sale 1 unidad del stock. Gasto del establecimiento: US$ 80.")).toBeInTheDocument();
     await llenar(usuario);
     await guardar(usuario);
     await screen.findByText(/^Listo:/);
@@ -78,6 +79,18 @@ describe("la vacía que se usó", () => {
     await waitFor(() => expect(uso.anulada_en).not.toBeNull());
   });
 
+  it("avisa si falta precio y el stock queda en negativo", async () => {
+    estadoSimulada().productos.push({ ...producto("pr-s1", "Vacía"), precio: null, stock: "0.000" });
+    await formulario();
+    expect(await screen.findByText(/Sin precio.*queda en -1\./)).toBeInTheDocument();
+  });
+
+  it("sin acceso a costos muestra el descuento sin revelar el importe", async () => {
+    estadoSimulada().productos.push(producto("pr-s1", "Vacía"));
+    await formulario("encargado");
+    expect(await screen.findByText("Sale 1 unidad del stock. Su costo suma al gasto del establecimiento.")).toBeInTheDocument();
+  });
+
   it("con más de una clase hay que elegir, y se puede no descontar", async () => {
     estadoSimulada().productos.push(producto("pr-s1", "Silobolsa 9x75"), producto("pr-s2", "Silobolsa 6x60"));
     const guardadas = pedidos("POST", /^\/api\/silobolsas$/);
@@ -88,6 +101,7 @@ describe("la vacía que se usó", () => {
     expect(await screen.findByText("Elegí qué silobolsa vacía se usó.")).toBeInTheDocument();
     expect(guardadas).toHaveLength(0);
     await usuario.selectOptions(campoDe(VACIA), "No descontar del stock");
+    expect(screen.getByText(/No se descuenta del stock ni se suma otro gasto/)).toBeInTheDocument();
     await guardar(usuario);
     await screen.findByText(/^Listo:/);
     expect(guardadas[0].cuerpo).toMatchObject({ vacia_id: null });

@@ -350,6 +350,10 @@ class Compra:
             return self._revision_del_error(e)
         compra, avisos = resultado[0]
         costos = ve_costos(conn)
+        # Si en el mismo mensaje se arma una bolsa, su uso va al precio posterior a esta compra.
+        for item, cargado in zip(datos["items"], compra.items, strict=True):
+            if (item.get("categoria_producto") or (item.get("nuevo") or {}).get("categoria")) == "silobolsa":
+                item["precio_vacia_usd"] = a_texto(cargado.precio_promedio_usd) if costos else None
         return Revision(avisos=[a.texto if costos else f"Ojo: el precio de {a.producto} se aleja mucho de lo habitual."
                                 for a in avisos],
                         detalle=self._detalle(compra, datos, costos))
@@ -480,7 +484,8 @@ class Compra:
             nombre = nuevo.get("existe") or item.get("nombre") or nuevo.get("nombre")
             cantidad, _, _ = _en_base(item)
             if (item.get("categoria_producto") or nuevo.get("categoria")) == "silobolsa" and nombre and cantidad:
-                vacias.append({"producto_id": item.get("producto_id"), "nombre": nombre, "cantidad": a_texto(cantidad)})
+                vacias.append({"producto_id": item.get("producto_id"), "nombre": nombre, "cantidad": a_texto(cantidad),
+                               "precio_usd": item.get("precio_vacia_usd")})
         return vacias
 
     def resumen(self, datos: dict) -> str:

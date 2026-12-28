@@ -101,8 +101,10 @@ Desde el 23/12. Cada silobolsa se carga y se sigue por separado: grano, tonelada
 - **Cantidad:** en toneladas; también entiende kilos y quintales. Más de 500 toneladas en una sola bolsa casi seguro son kilos: pregunta "¿Son 120.000 kilos (120 t)?".
 - **Opcionales, no se preguntan:** variedad, humedad y el lote del que salió el grano. Si la bolsa está en un lote, propone ese mismo y lo muestra ("Grano del lote: Lote 5"); "es de varios lotes" lo deja sin anotar. En la casa va sin ese dato, salvo que se diga ("en la casa, con girasol del lote 5").
 - **Varias iguales:** "dos silobolsas de 120 toneladas" las muestra numeradas y se confirman juntas. "200 toneladas en dos silobolsas" pone 100 en cada una.
+- **Vacía y gasto.** Al armar cada bolsa descuenta una unidad. Si hay varias clases pregunta cuál, aun si también hay una compra en el mensaje. La confirmación muestra el producto y, para quien ve costos, el importe que se suma al gasto del establecimiento. Si la bolsa es ajena o ya cargaste su uso, decíselo antes de confirmar.
+- Si el stock queda negativo, avisa y permite guardar. Si falta precio, el importe queda pendiente hasta que se cargue. Si no hay ningún producto de tipo silobolsa, avisa que se guarda solo el armado.
 - "Cosechamos el lote 5 y armamos una silobolsa": carga la silobolsa y avisa que la cosecha todavía no se puede cargar.
-- Se corrige y se deshace como cualquier carga; al anularla se anulan también sus kilos y el nombre queda libre.
+- Se corrige y se deshace como cualquier carga. Al anularla se anulan también sus kilos y el uso vinculado, vuelve la vacía al stock y el nombre queda libre.
 - Todavía no: sacar kilos, entregar, vender ni ponerle precio.
 
 ## Uso de silobolsas, repuestos y otros
@@ -187,7 +189,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
   - Avisa si hay labores con el costo incompleto o si se cargaron gastos después de guardar. Es una estimación, y lo aclara.
 - **Lista de lotes:** "pasame los lotes con soja", "¿qué lotes están en preparación?", "¿qué lotes no tienen nada?", "los lotes de La Loma". Con su campo, estado y ha; hasta 25.
 - **Lista de productos:** "mandame los productos que tenés", "¿qué herbicidas tengo?". Con su stock, sin precios (la ven dueño y encargado); hasta 20, sin los repuestos.
-- **Silobolsas vacías (26/12):** las que se compraron son stock ("¿cuántas silobolsas vacías me quedan?"). Nada se descuenta solo: armar una silobolsa con grano no resta una; el uso se dice aparte ("se usó 1 silobolsa").
+- **Silobolsas vacías.** Las que se compraron son stock ("¿cuántas silobolsas vacías me quedan?"). El armado ya descuenta una. Usá la carga manual para otros casos, por ejemplo si se rompió una vacía.
 - **Silobolsas:** "¿qué silobolsas tengo?" (hasta 10, con el total), "¿cuánto girasol tengo guardado?". Toneladas y dónde está cada una, sin importes; la ven dueño y encargado. La semilla no entra: esa es stock.
 - **Compras (26/12/2026):** "pasame las compras de la última semana", "¿cuánto glifosato compré?", "¿a cuánto pagué el cletodim la última vez?", "¿qué le compré a Pérez?". Un renglón por producto comprado, con fecha, cantidad, precio en dólares e importe, y el total arriba. Muestra hasta 10 y suma el resto. Sin período, los últimos 30 días; si nombra un producto o un proveedor, el último año. Las compras sin precio se avisan. Lo comprado va al stock: no es el gasto de los lotes, que cuenta lo aplicado. El encargado sin costos ve productos y cantidades, sin precios ni totales (RB-18). El gasoil comprado sigue en su consulta.
 - **Quién cargó algo (RF-38):** "¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia de ayer?". Quién, desde dónde (bot o panel) y cuándo; sin período, los últimos 60 días. **Solo el dueño** (pedido del 15/12/2026): al encargado le responde que eso lo ve solo el dueño.

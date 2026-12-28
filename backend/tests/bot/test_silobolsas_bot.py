@@ -17,7 +17,7 @@ from micampo.operaciones import silobolsas as silo
 from micampo.operaciones.valores import listar_cultivos
 
 CLAVES = ("nombre", "en_la_casa", "lote", "campo", "grano", "variedad", "cantidad", "unidad", "cuantas",
-          "cantidad_es_total", "humedad", "lote_origen", "campo_origen", "sin_lote_origen", "fecha_dicha")
+          "cantidad_es_total", "humedad", "lote_origen", "campo_origen", "sin_lote_origen", "fecha_dicha", "stock_vacia")
 GIRASOL = {"grano": "girasol", "cantidad": 120, "unidad": "t"}
 
 
@@ -113,7 +113,9 @@ def test_carga_completa(admin, est, decir):
     texto = decir("Armamos la silobolsa 3 en el lote 5 con 120 toneladas de girasol, humedad 10 y medio", **GIRASOL,
                   nombre="silobolsa 3", lote="lote 5", humedad=10.5)
     assert texto == ("Silobolsa 3: 120 t de girasol en Lote 5 (Sanchez) el jueves 3/12/2026.\nHumedad: 10,5%.\n"
-                     "Grano del lote: Lote 5 (Sanchez).\n¿La cargo? Si algo está mal, decime qué cambia.")
+                     "Grano del lote: Lote 5 (Sanchez).\n"
+                     "No hay silobolsas vacías cargadas. No se descuenta stock ni se suma gasto.\n"
+                     "¿La cargo? Si algo está mal, decime qué cambia.")
     assert guardadas(admin, est) == []                                     # nada antes del «Sí» (RB-07)
     assert decir("Sí") == "Listo, cargué la silobolsa: Silobolsa 3, 120 t de girasol en Lote 5 (Sanchez) el jueves 3/12/2026."
     assert guardadas(admin, est) == [("Silobolsa 3", "Lote 5", "Girasol", Decimal("120000"), date(2026, 12, 3), None,
@@ -137,6 +139,7 @@ def test_se_pregunta_lo_que_falta_de_a_un_dato(admin, est, decir):
     assert decir("en la casa") == "¿Qué grano tiene?"
     assert decir("sorgo") == "¿Cuántas toneladas tiene?"
     assert decir("son 150") == ("Silobolsa 1: 150 t de sorgo en la casa el miércoles 2/12/2026.\n"
+                                "No hay silobolsas vacías cargadas. No se descuenta stock ni se suma gasto.\n"
                                 "¿La cargo? Si algo está mal, decime qué cambia.")
     decir("dale")
     assert [f[:4] for f in guardadas(admin, est)] == [("Silobolsa 1", None, "Sorgo", Decimal("150000"))]
@@ -450,7 +453,9 @@ def test_quien_la_cargo(admin, est, cargar, preguntar, decir):
 def test_el_formato(est, decir):
     texto = formatear(decir("silobolsa", **GIRASOL, lote="5", nombre="3", humedad=10.5))
     assert texto == ("🌾 *Silobolsa 3:* 120 t de girasol en Lote 5 (Sanchez) el jueves 3/12/2026.\n\n*Humedad:* 10,5%.\n"
-                     "*Grano del lote:* Lote 5 (Sanchez).\n\n👉 *¿La cargo? Si algo está mal, decime qué cambia.*")
+                     "*Grano del lote:* Lote 5 (Sanchez).\n\n"
+                     "No hay silobolsas vacías cargadas. No se descuenta stock ni se suma gasto.\n\n"
+                     "👉 *¿La cargo? Si algo está mal, decime qué cambia.*")
     assert formatear(decir("Sí")) == ("✅ Listo, cargué la silobolsa: Silobolsa 3, 120 t de girasol en Lote 5 (Sanchez) el "
                                       "jueves 3/12/2026. 🌾")
 
@@ -519,9 +524,11 @@ def usos(admin, est):
 
 def test_armar_descuenta_la_unica_que_hay_y_deshacer_la_devuelve(admin, est, decir, comprar):
     comprar()
-    assert "\nDescuenta 1 vacía del stock: Silobolsas.\n" in decir("silobolsa", **GIRASOL, lote="5")
+    texto = decir("Tengo un silobolsa en el lote 5 con 120 toneladas de girasol", **GIRASOL, lote="5")
+    assert "\nDescuenta 1 vacía del stock: Silobolsas.\nGasto del establecimiento: US$ 80." in texto
     assert stock_vacias(admin, est) == {"Silobolsas": 4}
     assert decir("Sí").startswith("Listo, cargué la silobolsa")
+    decir("Sí")  # reintento
     assert stock_vacias(admin, est) == {"Silobolsas": 3} and usos(admin, est) == (1, 80)
     decir("deshacer")
     decir("Sí")
@@ -535,14 +542,16 @@ def test_comprar_y_armar_en_el_mismo_mensaje(admin, est, compra_y_arma, decir, o
     if "Entendí 2 cargas" not in texto:                      # el producto nuevo se confirma primero
         texto = decir("Sí")
     assert "Descuenta 1 vacía del stock: " in texto and "Ojo" not in texto
+    assert "Gasto del establecimiento: US$ 80." in texto
     assert decir("Sí").startswith("Listo, cargué las 2:")
     assert list(stock_vacias(admin, est).values()) == [9] and usos(admin, est) == (1, 80)
 
 
 def test_comprar_mas_de_la_misma_y_armar(admin, est, compra_y_arma, decir, comprar):
     comprar()
-    comprar("Silobolsa 6x60", "2")                           # hay dos clases: vale la que se compra en el mensaje
-    assert "Descuenta 1 vacía del stock: Silobolsas." in compra_y_arma("compra", "silobolsa")
+    comprar("Silobolsa 6x60", "2")
+    assert "¿Qué silobolsa vacía se usó?" in compra_y_arma("compra", "silobolsa")
+    assert "Descuenta 1 vacía del stock: Silobolsas." in decir("2")
     decir("Sí")
     assert stock_vacias(admin, est) == {"Silobolsas": 13, "Silobolsa 6x60": 2}
 
@@ -604,3 +613,73 @@ def test_corregir_una_ya_cargada_no_descuenta_dos_veces(admin, est, decir, model
     assert "Descuenta 1 vacía del stock: Silobolsas." in decir(texto)
     decir("Sí")
     assert guardadas(admin, est)[0][3] == 110000 and stock_vacias(admin, est) == {"Silobolsas": 3}
+    assert usos(admin, est) == (1, 80)
+
+
+@pytest.mark.parametrize("aclaracion", ["no es de mi stock", "ya la cargué como usada"])
+def test_no_descontar_desde_el_primer_mensaje(admin, est, decir, comprar, aclaracion):
+    comprar()
+    texto = decir(f"Tengo una silobolsa en la casa, {aclaracion}", **GIRASOL, en_la_casa=True, stock_vacia="no_descontar")
+    assert "No se descuenta del stock" in texto and "US$" not in texto
+    decir("Sí")
+    assert len(guardadas(admin, est)) == 1 and stock_vacias(admin, est) == {"Silobolsas": 4}
+    assert usos(admin, est)[0] == 0
+
+
+def test_puede_aclarar_que_ya_la_desconto_al_confirmar(admin, est, decir, comprar):
+    comprar()
+    decir("silobolsa", **GIRASOL, lote="5")
+    assert "No se descuenta del stock" in decir("ya la cargué como usada", stock_vacia="no_descontar")
+    decir("Sí")
+    assert len(guardadas(admin, est)) == 1 and usos(admin, est)[0] == 0
+
+
+def test_sin_stock_ni_precio_se_avisa_y_se_completa_el_gasto_al_poner_precio(admin, pool, est, decir):
+    from micampo.operaciones import gastos, productos
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        producto = productos.crear_producto(conn, nombre="Vacía", categoria="silobolsa", unidad="unidad")
+    texto = decir("silobolsa", **GIRASOL, lote="5")
+    assert "Sin precio" in texto and "queda en -1" in texto and "US$" not in texto
+    decir("Sí")
+    assert stock_vacias(admin, est) == {"Vacía": -1}
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        assert gastos.gasto_establecimiento(conn, 2026).usos_sin_precio == 1
+        productos.fijar_precio_pendiente(conn, producto, "51.235")
+        assert gastos.gasto_establecimiento(conn, 2026).total_usd == Decimal("51.24")
+
+
+def test_si_cambia_el_importe_pide_otro_si(admin, pool, est, decir, comprar):
+    from micampo.operaciones import productos
+    producto = comprar()
+    assert "US$ 80." in decir("silobolsa", **GIRASOL, lote="5")
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        productos.cambiar_precio(conn, producto, "61.50")
+    assert "US$ 61,5." in decir("Sí")
+    assert not guardadas(admin, est)
+    decir("Sí")
+    assert usos(admin, est) == (1, Decimal("61.5"))
+
+
+def test_sin_permiso_de_costos_no_muestra_importes(admin, est, decir, comprar):
+    comprar()
+    texto = decir("silobolsa", quien="encargado", **GIRASOL, lote="5")
+    assert "Descuenta 1 vacía" in texto and "US$" not in texto and "Sin precio" not in texto
+    decir("Sí", quien="encargado")
+    assert usos(admin, est) == (1, 80)
+
+
+def test_corregir_un_armado_completado_recupera_su_vacia_aunque_ahora_haya_dos(admin, est, decir, modelo, comprar):
+    from herramientas.completar_silobolsas import completar
+    decir("silobolsa", **GIRASOL, lote="5")
+    decir("Sí")
+    bolsa = admin.execute("select id from silobolsa where establecimiento_id = %s", (est["est"],)).fetchone()[0]
+    comprar()
+    assert completar(admin, {bolsa}) == [bolsa]
+    comprar("Otra vacía")
+    texto = "me equivoqué, la silobolsa era de 110"
+    modelo.extracciones[texto] = extraccion(cantidad=110)
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    assert "Descuenta 1 vacía del stock: Silobolsas." in decir(texto)
+    decir("Sí")
+    assert guardadas(admin, est)[0][3] == 110000
+    assert stock_vacias(admin, est) == {"Silobolsas": 3, "Otra vacía": 4} and usos(admin, est) == (1, 80)

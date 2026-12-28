@@ -1361,8 +1361,8 @@ class Worker:
         """Anula la carga que esta corrige. La labor guarda a cuál corrige, para conservar lo que no se tocó (RN-10)."""
         anterior = carga["reemplaza"]
         registro = UUID(anterior["registro_id"])
-        if carga["tipo"] == anterior["tipo"] == "labor":
-            TIPOS["labor"].al_corregir(conn, registro, carga["datos"])
+        if carga["tipo"] == anterior["tipo"] and carga["tipo"] in ("labor", "silobolsa"):
+            TIPOS[carga["tipo"]].al_corregir(conn, registro, carga["datos"])
         TIPOS[anterior["tipo"]].anular(conn, registro, MOTIVO_CORREGIDA)
 
     @staticmethod
@@ -1906,7 +1906,10 @@ class Worker:
             else:
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si",
                                                                "cargas": pendientes}, conn=conn)
-                revisiones = [self._revisar(conn, b, i, hoy) for i in pendientes]
+                # Como al preguntar, revisar la compra antes del armado para comparar el costo actualizado.
+                orden = sorted(pendientes, key=lambda i: b["cargas"][i]["tipo"] == "silobolsa")
+                por_indice = {i: self._revisar(conn, b, i, hoy) for i in orden}
+                revisiones = [por_indice[i] for i in pendientes]
                 if any(r.falta or r.cambio for r in revisiones):
                     salida.textos += [r.cambio for r in revisiones if r.cambio]
                     self._seguir(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
