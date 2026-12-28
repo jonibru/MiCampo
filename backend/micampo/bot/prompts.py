@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-28.1"
+VERSION_PROMPT = "2026-12-28.2"
 
 CONTEXTO = """
 
@@ -336,8 +336,8 @@ rioplatense.
 - lote: el lote como lo nombra la persona, sin el campo ("lote 4", "el bajo", "la 7"). Los números, en cifras.
   null si no lo dice. Si nombra varios, van todos juntos, como los dice ("4 y 5", "2, 3 y 6", "del 2 al 5", "4 de
   Sánchez y 2 de Aranda", "todos menos el 3"). Hay lotes que se llaman por sus hectáreas y a veces le dicen "lote" al
-  campo: si "Rivas" es un campo del contexto con los lotes "las 25", "Pozo" y "las 60", "lote Rivas, 25 ha, Pozo y 60 ha"
-  es campo "Rivas" y lote "las 25, Pozo y las 60", con ha en null. No dejes afuera ninguno de los que nombra.
+  campo: si "Rivas" es un campo del contexto con los lotes "las 25", "Lote 3" y "las 60", "lote Rivas, 25 ha, Lote 3 y 60 ha"
+  es campo "Rivas" y lote "las 25, lote 3 y las 60", con ha en null. No dejes afuera ninguno de los que nombra.
 - campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
 - todo_el_campo: true solo si dice que fue en todo un campo o en todos sus lotes ("todo el campo de Aranda", "todos los
   lotes de Sánchez"): el campo va en campo, y lote y ha, en null. false si no.

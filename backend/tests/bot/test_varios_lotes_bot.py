@@ -180,6 +180,20 @@ def test_las_hectareas_que_no_nombran_otro_lote_no_lo_agregan(decir, est, con_he
     assert "Las 31" not in r and "las 31" not in r
 
 
+def test_un_lote_numerado_de_la_enumeracion_no_se_saltea(decir, est, con_hectareas):
+    """Prueba con el modelo real del 28/12/2026: tomó Las 31 y Las 38, y dejó afuera «Lote 4»."""
+    r = decir("Se está realizando labor de rolo picador en lote Kusmac, 31 ha, Lote 4 y 38 ha.", tipo="rolo_picador",
+              campo="Kusmac", lote="las 31 y las 38", fecha_dicha="hoy")
+    assert "en 3 lotes, 108 ha en total" in r and "Lote 4 (Kusmac): 40 ha" in r
+
+
+@pytest.mark.parametrize("texto", ["hoy fumigué las 31 y las 38 de Kusmac, misma dosis que el lote 4",
+                                   "hoy fumigué las 31 y las 38 de Kusmac, menos el lote 4"])
+def test_un_lote_numerado_que_no_se_enumera_no_se_agrega(decir, est, con_hectareas, texto):
+    r = decir(texto, tipo="pulverizacion", campo="Kusmac", lote="las 31 y las 38", fecha_dicha="hoy", insumos=[GLIFO])
+    assert "en 2 lotes" in r and "Lote 4" not in r
+
+
 def test_todo_el_campo_sin_saber_cual_se_pregunta(decir, admin, est):
     r = decir("sembré soja en todo el campo", tipo="siembra", cultivo="soja", fecha_dicha="hoy", todo_el_campo=True)
     assert r == "¿En todo qué campo fue? Bambi, Campo Sanchez, Kusmac."

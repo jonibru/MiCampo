@@ -490,7 +490,7 @@ class Worker:
             datos = tipo.desde_extraccion(extraido, referencia)
             if fragmento.tipo == "labor":
                 tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
-                tipo.marcar_ha_sueltas(datos, fragmento.fragmento)
+                tipo.marcar_sueltos(datos, fragmento.fragmento)
                 tipo.marcar_momento(datos, sin_aclarar=dicho.tipo == "aplicacion")
                 if datos.get("momento") and habla_de_caldo(fragmento.fragmento):
                     extraido, uso = self.modelo.extraer("orden", fragmento.fragmento, contexto=self._contexto(c))

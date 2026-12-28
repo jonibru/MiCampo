@@ -117,6 +117,8 @@ SEMILLAS_METRO_MAXIMO = 200          # más que eso es otra cosa mal entendida (
 SEMILLA = "semilla"                   # la que se dijo sin variedad, hasta saber el cultivo
 # «Kusmac, 31 ha, Cloris viejo y 38 ha»: hay lotes que se llaman por sus hectáreas («Las 31»).
 _HA_DICHAS = re.compile(r"(?<![\d.,])(\d+)\s*(?:ha|has|hs|hect[aá]reas?)\b", re.IGNORECASE)
+# «…, 31 ha, Lote 1 y 38 ha»: el «Lote 1» de una enumeración. No «misma dosis que el lote 1».
+_LOTE_ENUMERADO = re.compile(r"(?:^|[,;]|\by)\s*(?:(?:en )?el )?lote (\d+)\b(?!\s*(?:ha|has|hs|hect\w*)\b)", re.IGNORECASE)
 _HA = r"\b(?:ha|has|hectareas?|hectarea|son|fueron|de|en)\b"
 
 
@@ -478,22 +480,26 @@ class Labor:
                 i["sin_aclarar"] = True
 
     @staticmethod
-    def marcar_ha_sueltas(datos: dict, texto: str) -> None:
-        """Las «31 ha» que la persona dijo y el modelo no puso como hectáreas: pueden ser un lote que se llama así."""
-        dichas = list(dict.fromkeys(_HA_DICHAS.findall(texto)))
-        if dichas and datos.get("ha") is None and not _MENOS.search(normalizar(texto)):
+    def marcar_sueltos(datos: dict, texto: str) -> None:
+        """Lo que la persona nombró y el modelo puede haber dejado afuera: las «31 ha» que no puso como hectáreas (hay
+        lotes que se llaman así) y cada «Lote 1» de una enumeración."""
+        if _MENOS.search(normalizar(texto)):
+            return
+        if datos.get("ha") is None and (dichas := list(dict.fromkeys(_HA_DICHAS.findall(texto)))):
             datos["ha_sueltas"] = dichas
+        if numerados := list(dict.fromkeys(_LOTE_ENUMERADO.findall(texto))):
+            datos["lotes_sueltos"] = numerados
 
     @staticmethod
-    def _con_los_salteados(lotes, elegidos: list, sueltas: list[str]) -> list:
+    def _con_los_salteados(lotes, elegidos: list, sueltas: list[str], numerados: list[str]) -> list:
         """Los lotes elegidos más los del mismo campo que se llaman por las hectáreas que se dijeron y quedaron afuera
         (logs del 28/12/2026: faltó «Las 31»). Se ven en la confirmación. Un número que son las ha de un lote elegido, o de
-        todos juntos, no es otro lote."""
+        todos juntos, no es otro lote. También los «Lote 1» de una enumeración."""
         limpias = [l.ciclo.ha_limpias if l.ciclo else l.ha_limpias for l in elegidos]
         campos = {c for l, c in lotes if l in elegidos}
-        for n in sueltas:
+        for n in [*(n for n in sueltas if Decimal(n) not in (*limpias, sum(limpias))), *numerados]:
             hallados = [l for l, c in lotes if c in campos and _norm_lote(l.nombre) == n]
-            if len(hallados) == 1 and hallados[0] not in elegidos and Decimal(n) not in (*limpias, sum(limpias)):
+            if len(hallados) == 1 and hallados[0] not in elegidos:
                 elegidos = [*elegidos, hallados[0]]
         return elegidos
 
@@ -887,7 +893,7 @@ class Labor:
     # Resolver nombres contra la base ------------------------------------------------------------------------------
 
     def _resolver_lote(self, conn, datos: dict) -> Revision | None:
-        sueltas = datos.pop("ha_sueltas", None) or []                           # valen solo para lo que se dijo primero
+        sueltos = [datos.pop(k, None) or [] for k in ("ha_sueltas", "lotes_sueltos")]     # solo para lo que se dijo primero
         campos = listar_campos(conn)                                            # sin campos archivados (RF-01)
         lotes = [(l, c.nombre) for c in campos for l in c.lotes]
         if datos.get("lotes"):
@@ -939,7 +945,7 @@ class Labor:
                 return Revision(falta="lote", error=f"De los lotes que dijiste, no sé cuál es «{sin_lote}». Decime todos "
                                                     "de nuevo, por favor.")
             if varios:
-                return self._tomar_varios(conn, datos, self._con_los_salteados(lotes, varios, sueltas), lotes)
+                return self._tomar_varios(conn, datos, self._con_los_salteados(lotes, varios, *sueltos), lotes)
             encontrados = self._lotes_del_campo(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
         if len(encontrados) == 1:
             datos["lote_id"] = str(encontrados[0].id)
