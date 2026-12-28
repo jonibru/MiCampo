@@ -1,0 +1,49 @@
+# Deja la imagen de Postgres de los tests en la caché de development y de main. Un pull request puede leer las cachés
+# de su rama base y de main, pero no las de otro pull request: sin esto cada PR bajaría los 700 MB por su cuenta.
+# Si la copia ya está, solo pregunta (no la baja) y termina. No corre pruebas: esas van en el pull request.
+name: Imagen de Postgres
+
+on:
+  push:
+    branches: [development, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guardar:
+    name: Guardar la imagen si falta
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      # Es lo único que necesita preparar_imagen.py.
+      - run: python -m pip install 'psycopg[binary]>=3.2'
+      - name: Clave de la caché de la imagen de Postgres
+        id: imagen
+        run: python tests/preparar_imagen.py --clave >> "$GITHUB_OUTPUT"
+      - name: Preguntar si está en la caché
+        id: cache-imagen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/postgres-pruebas.tar
+          key: postgres-pruebas-${{ runner.os }}-${{ runner.arch }}-${{ steps.imagen.outputs.digest }}
+          lookup-only: true
+      - name: Bajar la imagen
+        if: steps.cache-imagen.outputs.cache-hit != 'true'
+        run: python tests/preparar_imagen.py "$RUNNER_TEMP/postgres-pruebas.tar"
+      - name: Guardar la imagen en la caché
+        if: steps.cache-imagen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/postgres-pruebas.tar
+          key: ${{ steps.cache-imagen.outputs.cache-primary-key }}

@@ -1,9 +1,18 @@
+# Las pruebas corren en el pull request y no otra vez al mergear. A mano: "Run workflow" (corre todo).
+# Lo que al mergear queda pendiente (la caché de la imagen de Postgres) está en imagen-pruebas.yml.
+#
+# Dónde corre: la variable del repo CI_RUNNER permite usar una compu propia (docs/ejecutor-propio.md). Sin ella, con
+# el repo público o en un pull request desde un fork, corre en GitHub. La línea `runs-on` es igual en los tres jobs.
 name: Pruebas
 
 on:
   pull_request:
-  push:
-    branches: [development, main]
+  workflow_dispatch:
+
+# Un push nuevo a un pull request cancela la corrida anterior.
+concurrency:
+  group: pruebas-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,9 +21,39 @@ env:
   TZ: America/Argentina/Buenos_Aires
 
 jobs:
+  # Si este job falla, los de pruebas corren igual: solo se saltean con un "false" explícito.
+  cambios:
+    name: Qué cambió
+    runs-on: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.filtro.outputs.backend }}
+      frontend: ${{ steps.filtro.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # el commit de prueba del pull request y su base
+      - name: Mirar los archivos del pull request
+        id: filtro
+        working-directory: backend
+        env:
+          EVENTO: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        # A main (último control antes de publicar) y a mano va la lista vacía: corre todo.
+        run: |
+          lista="$RUNNER_TEMP/cambios"
+          : > "$lista"
+          if [ "$EVENTO" = pull_request ] && [ "$BASE" != main ]; then
+            git diff --name-only --no-renames -z HEAD^1 HEAD > "$lista" || : > "$lista"
+          fi
+          python3 -m herramientas.que_correr < "$lista" | tee -a "$GITHUB_OUTPUT"
+
   backend:
     name: Backend (pytest)
-    runs-on: ubuntu-latest
+    needs: cambios
+    if: ${{ !cancelled() && needs.cambios.outputs.backend != 'false' }}
+    runs-on: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     defaults:
       run:
@@ -34,6 +73,7 @@ jobs:
         run: python tests/preparar_imagen.py --clave >> "$GITHUB_OUTPUT"
       - name: Buscar la imagen en la caché
         id: cache-imagen
+        if: runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/postgres-pruebas.tar
@@ -42,7 +82,7 @@ jobs:
         run: python tests/preparar_imagen.py "$RUNNER_TEMP/postgres-pruebas.tar"
       # Se guarda antes de las pruebas: una prueba que falle no obliga a volver a bajarla.
       - name: Guardar la imagen en la caché
-        if: steps.cache-imagen.outputs.cache-hit != 'true'
+        if: runner.environment == 'github-hosted' && steps.cache-imagen.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/postgres-pruebas.tar
@@ -61,7 +101,9 @@ jobs:
 
   frontend:
     name: Frontend (tipos, Vitest y build)
-    runs-on: ubuntu-latest
+    needs: cambios
+    if: ${{ !cancelled() && needs.cambios.outputs.frontend != 'false' }}
+    runs-on: ${{ github.event.repository.private && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     defaults:
       run:

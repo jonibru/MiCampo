@@ -220,6 +220,11 @@ por el mismo digest de Docker Hub, ghcr.io o public.ecr.aws, con reintento, y la
 public.ecr.aws corta las descargas anónimas (`Data limit exceeded`). Al cambiar de imagen se cambia solo `DIGEST`
 en `tests/base_prueba.py`: es también la clave de la caché.
 
+Las pruebas corren en el pull request y no se repiten al mergear (a mano: "Run workflow", que corre todo). Solo corre
+lo que cambió, según `herramientas/que_correr.py`; un PR a `main` corre todo. Ojo: lo que se sube directo a
+`development` sin PR (docs, catálogo CSV) se prueba recién en el PR a `main`, salvo que se corra a mano. Para usar una
+compu propia como ejecutor: [docs/ejecutor-propio.md](../docs/ejecutor-propio.md).
+
 ```bash
 cd backend
 python -m venv .venv
