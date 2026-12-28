@@ -1,0 +1,25 @@
+nombre = "El armado descuenta la vacía salvo que ya se haya cargado su uso"
+origen = "Pedido del dueño sobre el gasto de las silobolsas"
+causa = "extractor"
+
+[[productos]]
+nombre = "Bolsa de prueba"
+categoria = "silobolsa"
+unidad = "unidad"
+
+[[turnos]]
+persona = "Tengo un silobolsa en el lote frente con 95 toneladas de trigo"
+contiene = ["95 t de trigo", "Descuenta 1 vacía del stock: Bolsa de prueba", "Sin precio"]
+
+[[turnos]]
+persona = "La bolsa ya la cargué como usada"
+contiene = ["No se descuenta del stock"]
+no_contiene = ["Descuenta 1 vacía"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la silobolsa"]
+
+[resultado]
+cargadas = { silobolsa = 1 }
+productos_creados = []

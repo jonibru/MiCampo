@@ -101,7 +101,7 @@ from micampo.bot.cargas.lluvia import Lluvia
 from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, es_la_misma, habla_de_caldo, pide_orden,
                                       pide_pdf, solo_la_orden)
 from micampo.bot.cargas.productos import UNIDAD_TEXTO
-from micampo.bot.cargas.silobolsa import Silobolsa
+from micampo.bot.cargas.silobolsa import CALCULADOS, Silobolsa
 from micampo.bot.cargas.uso import CargaUso
 from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
@@ -202,6 +202,13 @@ class Contexto:
 
 def _es_orden(carga: dict) -> bool:
     return carga["tipo"] == "orden"
+
+
+def _sin_lo_calculado(datos):
+    """El borrador sin lo que el sistema recalcula en cada revisión de una silobolsa o de su compra."""
+    if isinstance(datos, dict):
+        return {k: _sin_lo_calculado(v) for k, v in datos.items() if k not in CALCULADOS}
+    return [_sin_lo_calculado(v) for v in datos] if isinstance(datos, list) else datos
 
 
 def _es_aplicacion(carga: dict) -> bool:
@@ -1361,8 +1368,10 @@ class Worker:
         """Anula la carga que esta corrige. La labor guarda a cuál corrige, para conservar lo que no se tocó (RN-10)."""
         anterior = carga["reemplaza"]
         registro = UUID(anterior["registro_id"])
-        if carga["tipo"] == anterior["tipo"] == "labor":
-            TIPOS["labor"].al_corregir(conn, registro, carga["datos"])
+        if carga["tipo"] == anterior["tipo"] and carga["tipo"] in ("labor", "silobolsa"):
+            TIPOS[carga["tipo"]].al_corregir(conn, registro, carga["datos"])
+            if anterior.get("datos"):            # también en la original, para saber si la corrección cambia algo
+                TIPOS[carga["tipo"]].al_corregir(conn, registro, anterior["datos"])
         TIPOS[anterior["tipo"]].anular(conn, registro, MOTIVO_CORREGIDA)
 
     @staticmethod
@@ -1371,7 +1380,9 @@ class Worker:
         anterior = carga.get("reemplaza")
         if not anterior or carga["tipo"] != anterior["tipo"]:
             return False
-        return not revision.cambios if carga["tipo"] == "labor" else carga["datos"] == anterior.get("datos")
+        if carga["tipo"] == "labor":
+            return not revision.cambios
+        return _sin_lo_calculado(carga["datos"]) == _sin_lo_calculado(anterior.get("datos") or {})
 
     def _ejecutar_carga(self, conn, c: Contexto, mensaje_id: UUID, i: int, carga: dict, hoy) -> UUID:
         """Ejecuta una carga confirmada. Si corrige una ya hecha, primero anula esa, en la misma transacción (RF-13)."""
@@ -1906,7 +1917,10 @@ class Worker:
             else:
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si",
                                                                "cargas": pendientes}, conn=conn)
-                revisiones = [self._revisar(conn, b, i, hoy) for i in pendientes]
+                # Como al preguntar, revisar la compra antes del armado para comparar el costo actualizado.
+                orden = sorted(pendientes, key=lambda i: b["cargas"][i]["tipo"] == "silobolsa")
+                por_indice = {i: self._revisar(conn, b, i, hoy) for i in orden}
+                revisiones = [por_indice[i] for i in pendientes]
                 if any(r.falta or r.cambio for r in revisiones):
                     salida.textos += [r.cambio for r in revisiones if r.cambio]
                     self._seguir(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
