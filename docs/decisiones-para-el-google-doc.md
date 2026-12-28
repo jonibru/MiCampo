@@ -310,6 +310,21 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 ---
 
+## 28/12/2026: armar una silobolsa descuenta una vacía
+
+**Antes:** el uso de la vacía se cargaba a mano. Quien compraba silobolsas y armaba una no veía el gasto en ningún lado.
+
+#### RF-19, se agrega
+
+> Armar una silobolsa de grano descuenta del stock la vacía que se usó, con su costo del momento, y suma en el gasto del establecimiento, no en el del lote. Si hay una sola clase se propone esa; si hay más, se pregunta; si no hay ninguna, no se descuenta. Anular la silobolsa devuelve la vacía. El uso a mano sigue para las que se usan en otra cosa o se rompen. Comprarlas no es gasto hasta que se usan (28/12/2026).
+
+#### Registro de decisiones, fila nueva
+
+| 28 Dic 2026 | Armar una silobolsa descuenta una vacía y suma al gasto del establecimiento (dueño, RF-19). Reemplaza la del 26/12 | Había que cargar lo mismo dos veces, y si no, el gasto no aparecía |
+|---|---|---|
+
+---
+
 ## 27/12/2026: Inicio, "el campo primero"
 
 **Antes:** Inicio arrancaba por las órdenes y el stock, y las hectáreas, la lluvia y el gasto quedaban abajo.

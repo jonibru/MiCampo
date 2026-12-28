@@ -62,7 +62,7 @@ def test_se_carga_se_lista_y_se_abre(cliente, est):
     assert {k: v for k, v in s.items() if k not in ("id", "creado_en")} == {
         "nombre": "Silobolsa 1", "fecha": "2026-12-23", "lote": donde,
         "cultivo": {"id": est["Girasol"], "nombre": "Girasol"}, "toneladas": "120", "variedad": "NK 3969",
-        "humedad": "10.5", "lote_origen": donde, "origen": "panel",
+        "humedad": "10.5", "lote_origen": donde, "vacia": None, "origen": "panel",
         "creado_por": {"id": str(est["encargado"]), "nombre": "Encargado"}, "puede_anular": True}
     lista = ok(cliente.get("/api/silobolsas", headers=est["h_dueno"]))
     assert lista == {"nombre_sugerido": "Silobolsa 2",
@@ -165,3 +165,55 @@ def test_sin_sesion_y_aislamiento(cliente, est, admin):
     for campo in ("lote_id", "lote_origen_id"):
         r = cliente.post("/api/silobolsas", json=carga(est, **{campo: str(est["lote"])}), headers=con_clave(h))
         assert (r.status_code, r.json()["mensaje"]) == (404, "El lote no existe.")
+
+
+# La vacía que se descuenta al armarla (28/12/2026; RF-19, RN-09, RN-15) -------------------------------------------------
+
+@pytest.fixture
+def vacia(pool, est):
+    from datetime import date
+
+    from micampo.db import transaccion
+    from micampo.operaciones import compras, productos
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        p = productos.crear_producto(conn, nombre="Silobolsas", categoria="silobolsa", unidad="unidad")
+        compras.cargar_compra(conn, compras.preparar_compra(
+            hoy=date(2026, 12, 23), fecha=date(2026, 12, 20), moneda="USD", items=[compras.preparar_item(0, p, None, "14", "80")]))
+    return str(p)
+
+
+def gasto(cliente, e):
+    g = ok(cliente.get("/api/establecimiento/gasto", headers=e["h_dueno"]))
+    return g["usos_usd"], g["usos"], g["total_usd"]
+
+
+def stock(cliente, e, producto):
+    lista = ok(cliente.get("/api/productos", headers=e["h_dueno"]))["productos"]
+    return next(p["stock"] for p in lista if p["producto_id"] == producto)
+
+
+def test_armarla_baja_el_stock_y_suma_al_gasto_del_establecimiento(cliente, est, vacia):
+    assert gasto(cliente, est) == ("0", 0, "0") and float(stock(cliente, est, vacia)) == 14      # comprar no es gasto
+    s = guardar(cliente, est, "h_encargado", lote_id=str(est["lote"]), vacia_id=vacia)
+    assert s["vacia"] == {"id": vacia, "nombre": "Silobolsas"}
+    assert gasto(cliente, est) == ("80.00", 1, "80.00") and float(stock(cliente, est, vacia)) == 13
+    [uso] = ok(cliente.get("/api/usos", headers=est["h_dueno"]))["usos"]
+    assert (uso["silobolsa"], uso["puede_anular"]) == ({"id": s["id"], "nombre": "Silobolsa 1"}, False)
+    r = cliente.post(f"/api/usos/{uso['id']}/anular", json={}, headers=con_clave(est["h_dueno"]))
+    assert (r.status_code, r.json()["mensaje"]) == (
+        403, "Ese uso es de una silobolsa armada: para anularlo, anulá la silobolsa.")
+    ok(cliente.post(f"/api/silobolsas/{s['id']}/anular", json={}, headers=con_clave(est["h_dueno"])), 204)
+    assert gasto(cliente, est) == ("0", 0, "0") and float(stock(cliente, est, vacia)) == 14
+
+
+def test_sin_vacia_no_descuenta(cliente, est, vacia):
+    assert guardar(cliente, est)["vacia"] is None
+    assert guardar(cliente, est, nombre="Otra", vacia_id=None)["vacia"] is None
+    assert float(stock(cliente, est, vacia)) == 14
+
+
+def test_la_vacia_de_otro_establecimiento_no_existe(cliente, est, vacia, admin):
+    otro = crear_establecimiento(admin, "Panel vacías vecino")
+    h = con_cuenta(admin, otro["dueno"])
+    r = cliente.post("/api/silobolsas", json=carga(est, vacia_id=vacia), headers=con_clave(h))
+    assert (r.status_code, r.json()["mensaje"]) == (404, "Esa silobolsa vacía no existe.")

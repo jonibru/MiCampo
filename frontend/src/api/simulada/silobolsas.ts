@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import type { ListaSilobolsas, LoteDeSilobolsa, Silobolsa } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
 import { aBig, aTexto } from "./decimal";
+import { costoDe } from "./usos";
 import { CULTIVOS, nuevoId, normalizarEscala, type EstadoSim, type SilobolsaSim, type UsuarioSim } from "./estado";
 
 const NO_EXISTE = "La silobolsa no existe o ya está anulada.";
@@ -20,15 +21,17 @@ export function aSilobolsa(estado: EstadoSim, s: SilobolsaSim, u: UsuarioSim): S
     return l ? { id: l.id, nombre: l.nombre, campo: estado.campos.find((c) => c.id === l.campo_id)!.nombre } : null;
   };
   const cultivo = CULTIVOS.find((c) => c.id === s.cultivo_id)!;
+  const vacia = estado.productos.find((p) => p.id === estado.usos.find((x) => x.silobolsa_id === s.id)?.producto_id);
   return {
     id: s.id, nombre: s.nombre, fecha: s.fecha, lote: lote(s.lote_id), cultivo: { id: cultivo.id, nombre: cultivo.nombre },
-    toneladas: s.toneladas, variedad: s.variedad, humedad: s.humedad, lote_origen: lote(s.lote_origen_id), origen: s.origen,
+    toneladas: s.toneladas, variedad: s.variedad, humedad: s.humedad, lote_origen: lote(s.lote_origen_id),
+    vacia: vacia ? { id: vacia.id, nombre: vacia.nombre } : null, origen: s.origen,
     creado_por: { id: s.creado_por, nombre: estado.usuarios[s.creado_por]?.nombre ?? null }, creado_en: s.creado_en,
     puede_anular: u.rol === "dueno" || s.creado_por === u.id,
   };
 }
 
-type Validada = Pick<SilobolsaSim, "fecha" | "nombre" | "lote_id" | "cultivo_id" | "toneladas" | "variedad" | "humedad" | "lote_origen_id">;
+type Validada = Pick<SilobolsaSim, "fecha" | "nombre" | "lote_id" | "cultivo_id" | "toneladas" | "variedad" | "humedad" | "lote_origen_id"> & { vacia_id: string | null };
 
 function validar(estado: EstadoSim, cuerpo: unknown): Validada | Response {
   if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
@@ -58,10 +61,12 @@ function validar(estado: EstadoSim, cuerpo: unknown): Validada | Response {
 
   if (!CULTIVOS.some((c) => c.id === cuerpo.cultivo_id)) return noExiste("El cultivo no existe.");
   for (const id of [cuerpo.lote_id, cuerpo.lote_origen_id]) if (!falta(id) && !estado.lotes.some((l) => l.id === id)) return noExiste("El lote no existe.");
+  if (!falta(cuerpo.vacia_id) && !estado.productos.some((p) => p.id === cuerpo.vacia_id && p.categoria === "silobolsa")) return noExiste("Esa silobolsa vacía no existe.");
   if (estado.silobolsas.some((s) => !s.anulada_en && normalizar(s.nombre) === normalizar(nombre))) return invalido("Ya hay una silobolsa con ese nombre.", "nombre");
   return {
     fecha, nombre, variedad, humedad, toneladas: sinCeros(aTexto(t, ESCALA)), cultivo_id: String(cuerpo.cultivo_id),
     lote_id: falta(cuerpo.lote_id) ? null : String(cuerpo.lote_id), lote_origen_id: falta(cuerpo.lote_origen_id) ? null : String(cuerpo.lote_origen_id),
+    vacia_id: falta(cuerpo.vacia_id) ? null : String(cuerpo.vacia_id),
   };
 }
 
@@ -105,10 +110,18 @@ export function handlersSilobolsas(estado: () => EstadoSim) {
       if (yaCargada) return HttpResponse.json(aSilobolsa(e, e.silobolsas.find((x) => x.id === yaCargada)!, u), { status: 201 });
       const v = validar(e, await leerCuerpo(request));
       if (v instanceof Response) return v;
+      const { vacia_id, ...datos } = v;
       const nueva: SilobolsaSim = {
-        id: nuevoId(), ...v, origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
+        id: nuevoId(), ...datos, origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };
       e.silobolsas.push(nueva);
+      // La vacía sale del stock con su costo, como en app.cargar_silobolsa.
+      if (vacia_id) {
+        e.usos.push({
+          id: nuevoId(), fecha: nueva.fecha, producto_id: vacia_id, cantidad: "1.000", costo_usd: costoDe(e.productos.find((p) => p.id === vacia_id)!, "1.000"),
+          silobolsa_id: nueva.id, origen: "panel", creado_por: u.id, creado_en: nueva.creado_en, anulada_en: null, anulada_por: null, motivo_anulacion: null,
+        });
+      }
       if (clave) e.claves[`${u.id}:${clave}`] = nueva.id;
       return HttpResponse.json(aSilobolsa(e, nueva, u), { status: 201 });
     }),
@@ -124,6 +137,8 @@ export function handlersSilobolsas(estado: () => EstadoSim) {
       s.anulada_en = horaArgentina();
       s.anulada_por = u.id;
       s.motivo_anulacion = motivo;
+      const uso = estado().usos.find((x) => x.silobolsa_id === s.id);
+      if (uso) Object.assign(uso, { anulada_en: s.anulada_en, anulada_por: s.anulada_por, motivo_anulacion: motivo });
       return new HttpResponse(null, { status: 204 });
     }),
   ];

@@ -52,6 +52,49 @@ async function llenar(usuario: Usuario, { lugar = "Lote 1 · La Loma", grano = "
   await usuario.type(campoDe(CANTIDAD), cantidad);
 }
 
+// Armarla descuenta una vacía del stock (RF-19, RN-15; 28/12/2026).
+describe("la vacía que se usó", () => {
+  const VACIA = "Silobolsa vacía que se usó";
+  const producto = (id: string, nombre: string) => ({ id, nombre, catalogo_id: null, categoria: "silobolsa", unidad: "unidad", cultivo_id: null, kg_por_bolsa: null, semillas_por_bolsa: null, precio: "80.0000", stock: "4.000" }) as const;
+
+  it("propone la única que hay, la descuenta, y anular la silobolsa la devuelve", async () => {
+    estadoSimulada().productos.push(producto("pr-s1", "Silobolsas"));
+    const guardadas = pedidos("POST", /^\/api\/silobolsas$/);
+    const usuario = await formulario();
+    expect(await screen.findByLabelText(VACIA)).toHaveDisplayValue("Silobolsas · 4 en stock");
+    await llenar(usuario);
+    await guardar(usuario);
+    await screen.findByText(/^Listo:/);
+    expect(guardadas[0].cuerpo).toMatchObject({ vacia_id: "pr-s1" });
+    const [uso] = estadoSimulada().usos.filter((u) => u.producto_id === "pr-s1");
+    expect(uso).toMatchObject({ cantidad: "1.000", costo_usd: "80.00", anulada_en: null });
+    await usuario.click(screen.getByRole("link", { name: "Ver las silobolsas" }));
+    await usuario.click(await screen.findByRole("link", { name: /Silobolsa 1/ }));
+    expect(await screen.findByText("1 Silobolsas")).toBeInTheDocument();
+    await usuario.click(screen.getByRole("button", { name: "Anular silobolsa" }));
+    const dialogo = within(await screen.findByRole("dialog"));
+    expect(dialogo.getByText(/La vacía vuelve al stock\./)).toBeInTheDocument();
+    await usuario.click(dialogo.getByRole("button", { name: /^Anular/ }));
+    await waitFor(() => expect(uso.anulada_en).not.toBeNull());
+  });
+
+  it("con más de una clase hay que elegir, y se puede no descontar", async () => {
+    estadoSimulada().productos.push(producto("pr-s1", "Silobolsa 9x75"), producto("pr-s2", "Silobolsa 6x60"));
+    const guardadas = pedidos("POST", /^\/api\/silobolsas$/);
+    const usuario = await formulario();
+    await screen.findByLabelText(VACIA);
+    await llenar(usuario);
+    await guardar(usuario);
+    expect(await screen.findByText("Elegí qué silobolsa vacía se usó.")).toBeInTheDocument();
+    expect(guardadas).toHaveLength(0);
+    await usuario.selectOptions(campoDe(VACIA), "No descontar del stock");
+    await guardar(usuario);
+    await screen.findByText(/^Listo:/);
+    expect(guardadas[0].cuerpo).toMatchObject({ vacia_id: null });
+    expect(estadoSimulada().usos).toHaveLength(0);
+  });
+});
+
 describe("cargar una silobolsa", () => {
   it("con el nombre que sigue y el lote donde está como origen; dice cómo quedó", async () => {
     estadoSimulada().silobolsas.push(silo({ id: "s1" }));
@@ -67,7 +110,7 @@ describe("cargar una silobolsa", () => {
     expect(await screen.findByText("Listo: Silobolsa 2, 120 t de girasol en el Lote 1.")).toBeInTheDocument();
     expect(guardadas).toHaveLength(1);
     expect(guardadas[0].cuerpo).toEqual({
-      fecha: HOY, nombre: "Silobolsa 2", lote_id: "lo-1", cultivo_id: "cu-4", toneladas: "120", variedad: null, humedad: "10.5", lote_origen_id: "lo-1",
+      fecha: HOY, nombre: "Silobolsa 2", lote_id: "lo-1", cultivo_id: "cu-4", toneladas: "120", variedad: null, humedad: "10.5", lote_origen_id: "lo-1", vacia_id: null,
     });
     expect(guardadas[0].clave).toBeTruthy();
     expect(estadoSimulada().silobolsas[1]).toMatchObject({ origen: "panel", humedad: "10.5", toneladas: "120" });

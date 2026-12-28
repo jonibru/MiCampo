@@ -5,6 +5,9 @@
 granos que entra al bolsón. La base crea las dos cosas juntas (app.cargar_silobolsa) y, al anular la bolsa, anula
 también sus kilos (RN-09). La cantidad se dice en toneladas y se guarda en kilos. Las cargan y las ven el dueño y el
 encargado: no tienen importes (RB-18).
+
+Armarla descuenta del stock la silobolsa vacía que se usó, si se dice cuál (dueño, 28/12/2026; RF-19): es un uso de una
+unidad, con su costo del momento (RN-10), que suma en el gasto del establecimiento y se anula con la silobolsa.
 """
 import re
 from dataclasses import dataclass
@@ -36,11 +39,12 @@ class DatosSilobolsa:
     variedad: str | None
     humedad_pct: Decimal | None
     lote_origen_id: UUID | None      # D9: de qué lote salió, si se sabe y es uno solo
+    vacia_id: UUID | None = None     # el producto que se descuenta del stock; None: no se descuenta nada
 
 
 def preparar_silobolsa(*, hoy: date, fecha: date | None, nombre: str | None, cultivo_id: UUID | None, toneladas,
                        lote_id: UUID | None = None, variedad: str | None = None, humedad=None,
-                       lote_origen_id: UUID | None = None) -> DatosSilobolsa:
+                       lote_origen_id: UUID | None = None, vacia_id: UUID | None = None) -> DatosSilobolsa:
     """Revisa la forma de los datos, con los mensajes del contrato (docs/api-panel.md)."""
     fecha_pasada(fecha, hoy, "de la silobolsa")
     nombre = texto(nombre, "nombre", "el nombre")
@@ -64,7 +68,7 @@ def preparar_silobolsa(*, hoy: date, fecha: date | None, nombre: str | None, cul
             h = h.quantize(Decimal("0.1"), ROUND_HALF_UP)
         if h >= 100:
             raise ErrorValidacion("La humedad tiene que ser menos de 100 %.", "humedad")
-    return DatosSilobolsa(fecha, nombre, lote_id, cultivo_id, kg, variedad, h, lote_origen_id)
+    return DatosSilobolsa(fecha, nombre, lote_id, cultivo_id, kg, variedad, h, lote_origen_id, vacia_id)
 
 
 def cargar_silobolsa(conn: psycopg.Connection, datos: DatosSilobolsa) -> UUID:
@@ -74,10 +78,31 @@ def cargar_silobolsa(conn: psycopg.Connection, datos: DatosSilobolsa) -> UUID:
                 "select 1 from lote where establecimiento_id = app.establecimiento_id() and id = %s",
                 (lote,)).fetchone() is None:
             raise NoExiste("El lote no existe.", campo)
+    if datos.vacia_id is not None and conn.execute(
+            "select 1 from producto where establecimiento_id = app.establecimiento_id() and id = %s "
+            "and categoria = 'silobolsa'", (datos.vacia_id,)).fetchone() is None:
+        raise NoExiste("Esa silobolsa vacía no existe.", "vacia_id")
     with errores_de_la_base(duplicado=_REPETIDA, no_existe="El cultivo no existe.", campo="cultivo_id"):
-        return conn.execute("select app.cargar_silobolsa(%s, %s, %s, %s, %s, %s, %s, %s)",
+        return conn.execute("select app.cargar_silobolsa(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                             (datos.nombre, datos.lote_id, datos.cultivo_id, datos.fecha, datos.kg, datos.variedad,
-                             datos.humedad_pct, datos.lote_origen_id)).fetchone()[0]
+                             datos.humedad_pct, datos.lote_origen_id, datos.vacia_id)).fetchone()[0]
+
+
+@dataclass(frozen=True)
+class SilobolsaVacia:
+    """Un producto de la categoría silobolsa: de las que se compran y se descuentan al armar una."""
+    id: UUID
+    nombre: str
+    stock: Decimal
+
+
+def silobolsas_vacias(conn: psycopg.Connection) -> list[SilobolsaVacia]:
+    """Las clases de silobolsa vacía del establecimiento, con su stock (puede ser cero o negativo, RN-32)."""
+    return [SilobolsaVacia(*f) for f in conn.execute(
+        "select p.id, app.nombre_visible(p.nombre, p.concentracion_pct), coalesce(s.stock, 0) from producto p "
+        "left join stock_producto s on s.producto_id = p.id "
+        "where p.establecimiento_id = app.establecimiento_id() and p.categoria = 'silobolsa' and p.activo "
+        "order by lower(p.nombre), p.id").fetchall()]
 
 
 @dataclass(frozen=True)
@@ -101,13 +126,15 @@ class SilobolsaCargada:
     creado_por_nombre: str | None
     creado_en: datetime
     puede_anular: bool
+    vacia_id: UUID | None            # la vacía que se descontó del stock al armarla
+    vacia: str | None
 
 
 _CON_ANULADAS = """
     s.id, s.nombre, s.fecha, s.lote_id, l.nombre, ca.nombre, s.cultivo_id, cu.nombre, s.variedad, s.humedad_pct, m.kg,
     s.lote_origen_id, lo.nombre, co.nombre, s.origen, s.creado_por,
     case when s.origen = 'administrador' then 'Administrador' else u.nombre end, s.creado_en,
-    (app.es_dueno() or s.creado_por = app.usuario_id())
+    (app.es_dueno() or s.creado_por = app.usuario_id()), p.id, app.nombre_visible(p.nombre, p.concentracion_pct)
   from silobolsa s
   join movimiento_grano m on m.establecimiento_id = s.establecimiento_id and m.silobolsa_id = s.id
                          and m.tipo = 'silobolsa'
@@ -117,6 +144,8 @@ _CON_ANULADAS = """
   left join lote lo on lo.id = s.lote_origen_id
   left join campo co on co.id = lo.campo_id
   left join usuario u on u.id = s.creado_por
+  left join movimiento_stock ms on ms.establecimiento_id = s.establecimiento_id and ms.silobolsa_id = s.id
+  left join producto p on p.id = ms.producto_id
   where s.establecimiento_id = app.establecimiento_id()"""
 
 _COLUMNAS = f"{_CON_ANULADAS} and s.anulada_en is null"
@@ -183,7 +212,7 @@ def hay_silobolsa(conn: psycopg.Connection, nombre: str) -> bool:
 
 
 def anular_silobolsa(conn: psycopg.Connection, silobolsa_id: UUID, motivo: str | None = None) -> None:
-    """Anula la silobolsa y sus kilos (RN-09): no se borra, queda marcada con quién, cuándo y por qué, y el nombre
+    """Anula la silobolsa, sus kilos y el uso de la vacía, que vuelve al stock (RN-09): no se borra, queda marcada con quién, cuándo y por qué, y el nombre
     queda libre. El encargado, solo las suyas."""
     try:
         fila = conn.execute(

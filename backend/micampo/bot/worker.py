@@ -1208,7 +1208,9 @@ class Worker:
         hoy = fecha_local(self.reloj())
         pendientes = self._pendientes(b)
         revisiones = {}
-        for i in pendientes:
+        # Las silobolsas van después de las compras: la vacía que se descuenta puede ser una de esas.
+        compra = any(b["cargas"][i]["tipo"] == "compra" for i in pendientes)
+        for i in sorted(pendientes, key=lambda i: compra and b["cargas"][i]["tipo"] == "silobolsa"):
             if self._definir(b, i):              # dijo que quería la orden: ya no es una labor, y va después de las cargas
                 return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
             carga = b["cargas"][i]
@@ -1317,6 +1319,12 @@ class Worker:
             carga["datos"]["otros_nombres"] = [otra["datos"]["nombre"] for k, otra in enumerate(b["cargas"])
                                                if k != i and otra["tipo"] == "silobolsa" and otra["estado"] == "pendiente"
                                                and otra["datos"].get("nombre")]
+            # La vacía que se descuenta puede ser de una compra del mismo mensaje: «compré 10 y puse 1 en el lote».
+            pendientes = [(k, otra) for k, otra in enumerate(b["cargas"]) if k != i and otra["estado"] == "pendiente"]
+            carga["datos"]["vacias_compradas"] = [v for _, otra in pendientes if otra["tipo"] == "compra"
+                                                  for v in TIPOS["compra"].silobolsas(otra["datos"])]
+            carga["datos"]["vacias_antes"] = [otra["datos"]["vacia"] for k, otra in pendientes
+                                              if k < i and otra["tipo"] == "silobolsa" and otra["datos"].get("vacia")]
         anterior = carga.get("reemplaza")
         if not anterior:
             return tipo.revisar(conn, carga["datos"], hoy)
@@ -1853,14 +1861,16 @@ class Worker:
                     salida.textos += [r.cambio for r in revisiones if r.cambio]
                     self._seguir(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
                 else:
-                    lineas, labores = [], []
-                    for i in pendientes:
+                    lineas, labores = {}, []
+                    # Primero las compras: una silobolsa puede descontar una vacía que se compra en el mismo mensaje.
+                    for i in sorted(pendientes, key=lambda i: b["cargas"][i]["tipo"] != "compra"):
                         carga = b["cargas"][i]
                         self._evento(c, p["id"], "confirmado", {"carga": i}, conn=conn)
                         registro = self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
                         labores += [registro] if carga["tipo"] == "labor" else []
-                        lineas.append(f"- {_resumen(carga)}.{_quedo_hecha(carga)}{_aviso_de_uso(conn, carga, registro)}")
-                    salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))] + lineas))
+                        lineas[i] = f"- {_resumen(carga)}.{_quedo_hecha(carga)}{_aviso_de_uso(conn, carga, registro)}"
+                    salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))]
+                                                   + [lineas[i] for i in pendientes]))
                     self._siguiente(conn, c, p, b, salida)
                     respuesta |= self._ofrecer_compra(conn, c, b, labores, salida)
                     self._ofrecer_orden(conn, c, b, [b["cargas"][i] for i in pendientes], salida)

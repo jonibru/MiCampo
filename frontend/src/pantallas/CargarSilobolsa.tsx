@@ -10,20 +10,21 @@ import { Aviso, Encabezado, useIrAlError, useUnaVez } from "../ui/comunes";
 import { conRotulo, toneladas, useDonde } from "../ui/silobolsas";
 import { useOrigen, useVolver } from "../ui/volver";
 import { hoy, sumarDias } from "../util/fechas";
-import { esAmbiguo, normalizarNumero } from "../util/numeros";
+import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 
 // Cargar silobolsa (RN-33, RF-43): dónde está, qué grano tiene y cuánto; la variedad, la humedad y el lote del que salió
 // el grano son opcionales (decisiones D2 y D9, 23/12/2026). Sin avisos que revisar: se guarda directo.
 
-type Campo = "fecha" | "nombre" | "lugar" | "grano" | "variedad" | "toneladas" | "humedad" | "origen";
+type Campo = "fecha" | "nombre" | "lugar" | "grano" | "variedad" | "toneladas" | "humedad" | "origen" | "vacia";
 type Errores = Partial<Record<Campo | "general", string>>;
 
 /** El campo del formulario al que pertenece un error de validación del backend. */
 const CAMPO_DE_ERROR: Record<string, Campo> = {
   fecha: "fecha", nombre: "nombre", lote_id: "lugar", cultivo_id: "grano", variedad: "variedad", toneladas: "toneladas",
-  humedad: "humedad", lote_origen_id: "origen",
+  humedad: "humedad", lote_origen_id: "origen", vacia_id: "vacia",
 };
 const CASA = "casa";
+const NO_DESCONTAR = "no";
 const MAX_VARIEDADES = 6;
 
 export function CargarSilobolsa() {
@@ -80,6 +81,10 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
   const [origenElegido, setOrigen] = useState<string | null>(null);
   const propuesto = lugar && lugar !== CASA ? lugar : "";
   const origen = origenElegido ?? propuesto;
+  // La vacía que sale del stock (RF-19, 28/12/2026). null = la que se propone: la única clase que hay.
+  const vacias = (productos.data?.productos ?? []).filter((p) => p.producto_id && p.categoria === "silobolsa");
+  const [vaciaElegida, setVacia] = useState<string | null>(null);
+  const vacia = vaciaElegida ?? (vacias.length === 1 ? vacias[0].producto_id! : "");
   const [errores, setErrores] = useState<Errores>({});
   useMarcarCarga("silobolsa", [cantidad, variedad, humedad, nombreEscrito ?? ""].some((t) => t.trim() !== "") || lugar !== "" || cultivoId !== "");
   useIrAlError(errores);
@@ -118,11 +123,15 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
       // La humedad es opcional; si se escribió algo, tiene que entenderse.
       const h = humedad.trim() === "" ? { valor: null } : leer(humedad, "Escribí la humedad, por ejemplo 10,5.");
       if ("error" in h) nuevos.humedad = h.error;
+      // Sin saber qué hay en stock no se guarda: se dejaría de descontar sin decirlo.
+      if (!productos.data) nuevos.general = "Todavía no se pudo traer el stock de silobolsas vacías. Probá de nuevo.";
+      if (vacias.length > 0 && !vacia) nuevos.vacia = "Elegí qué silobolsa vacía se usó.";
       setErrores(nuevos);
       if ("error" in t || "error" in h || Object.keys(nuevos).length > 0) return;
       const datos: DatosSilobolsa = {
         fecha: fechaElegida ?? hoy(), nombre: nombre.trim(), lote_id: lugar === CASA ? null : lugar, cultivo_id: cultivoId,
         toneladas: t.valor, variedad: variedad.trim() || null, humedad: h.valor, lote_origen_id: origen || null,
+        vacia_id: vacia && vacia !== NO_DESCONTAR ? vacia : null,
       };
       try {
         alGuardar(await cargar.mutateAsync({ datos, clave: claveDe(datos) }));
@@ -144,10 +153,10 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
   return (
     <form onSubmit={enviar} noValidate aria-label="Cargar silobolsa">
       {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
-      {(campos.isError && !campos.data) || (config.isError && !config.data) ? (
+      {(campos.isError && !campos.data) || (config.isError && !config.data) || (productos.isError && !productos.data) ? (
         <Aviso tipo="error">
-          No se pudieron traer los lotes y los granos.{" "}
-          <button type="button" className="boton boton--chico" onClick={() => { void campos.refetch(); void config.refetch(); }}>Reintentar</button>
+          No se pudieron traer los lotes, los granos y el stock.{" "}
+          <button type="button" className="boton boton--chico" onClick={() => { void campos.refetch(); void config.refetch(); void productos.refetch(); }}>Reintentar</button>
         </Aviso>
       ) : null}
 
@@ -233,6 +242,19 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
         </span>
         {errorDe("origen")}
       </div>
+
+      {vacias.length > 0 && (
+        <div className="campo">
+          <label htmlFor="silo-vacia">Silobolsa vacía que se usó</label>
+          <select {...atar("vacia", true)} value={vacia} onChange={(e) => setVacia(e.target.value)}>
+            {vacias.length > 1 && <option value="">Elegí…</option>}
+            {vacias.map((p) => <option key={p.producto_id} value={p.producto_id!}>{p.nombre} · {formatearSinCeros(p.stock)} en stock</option>)}
+            <option value={NO_DESCONTAR}>No descontar del stock</option>
+          </select>
+          <span id="silo-vacia-ayuda" className="campo__ayuda">Sale 1 del stock y su costo suma en los gastos del establecimiento.</span>
+          {errorDe("vacia")}
+        </div>
+      )}
 
       <button type="submit" className="boton boton--principal" disabled={cargar.isPending}>
         {cargar.isPending ? "Guardando…" : "Guardar silobolsa"}

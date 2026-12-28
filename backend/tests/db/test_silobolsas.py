@@ -207,3 +207,60 @@ def test_un_lote_con_silobolsas_no_se_borra(app, est):
     ctx(app, est["dueno"], est["est"])
     cargar(app, est, lote_origen=est["lote"])
     falla(app, psycopg.errors.ForeignKeyViolation, "delete from lote where id = %s", est["lote"])
+
+
+# La vacía que se usa al armarla (28/12/2026, RF-19) --------------------------------------------------------------------
+
+def vacia(conn, e, categoria="silobolsa", precio=80):
+    return uno(conn, "insert into producto (establecimiento_id, nombre, categoria, unidad, precio_inicial_usd) "
+                     "values (%s, %s, %s, 'unidad', %s) returning id", e["est"], f"Vacía {uuid.uuid4().hex}", categoria, precio)
+
+
+def armar(conn, e, producto, nombre="Silobolsa 1"):
+    return uno(conn, "select app.cargar_silobolsa(%s, null, %s, '2026-12-20', 120000, p_vacia => %s)",
+               nombre, e["girasol"], producto)
+
+
+def test_armar_descuenta_una_vacia_con_su_costo_y_anular_la_devuelve(app, est):
+    ctx(app, est["dueno"], est["est"])
+    p = vacia(app, est)
+    s = armar(app, est, p)
+    assert filas(app, "select producto_id, tipo, cantidad, precio_unitario_usd, fecha::text from movimiento_stock "
+                      "where silobolsa_id = %s", s) == [(p, "uso", -1, 80, "2026-12-20")]
+    assert uno(app, "select stock from stock_producto where producto_id = %s", p) == -1
+    anular(app, est, s)
+    assert filas(app, "select anulada_por, motivo_anulacion from movimiento_stock where silobolsa_id = %s", s) == [
+        (est["dueno"], "error")]
+    assert uno(app, "select stock from stock_producto where producto_id = %s", p) == 0
+
+
+def test_sin_decir_la_vacia_no_descuenta(app, est):
+    ctx(app, est["dueno"], est["est"])
+    vacia(app, est)
+    cargar(app, est)                                         # la llamada de ocho datos, como el backend anterior
+    assert uno(app, "select count(*) from movimiento_stock") == 0
+
+
+def test_la_vacia_tiene_que_ser_una_silobolsa_propia(app, admin, est):
+    otro = crear_establecimiento(admin, "Silobolsas vacías vecino")
+    ctx(app, otro["dueno"], otro["est"])
+    ajena = vacia(app, otro)
+    ctx(app, est["dueno"], est["est"])
+    for producto in (ajena, vacia(app, est, "otro"), uuid.uuid4()):
+        with pytest.raises(psycopg.errors.InvalidParameterValue, match="no existe"), app.transaction():
+            armar(app, est, producto)
+    assert uno(app, "select count(*) from silobolsa") == 0
+
+
+def test_el_uso_de_una_armada_no_se_anula_ni_se_inventa_por_su_cuenta(app, est):
+    ctx(app, est["encargado"], est["est"])
+    p = vacia(app, est, precio=None)
+    s = armar(app, est, p)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="anulando la silobolsa"), app.transaction():
+        app.execute("update movimiento_stock set anulada_en = now(), anulada_por = %s where silobolsa_id = %s",
+                    (est["encargado"], s))
+    falla(app, psycopg.errors.InsufficientPrivilege,
+          "insert into movimiento_stock (establecimiento_id, producto_id, fecha, cantidad, tipo, silobolsa_id) "
+          "values (%s, %s, '2026-12-20', -1, 'uso', %s)", est["est"], p, s)
+    assert anular(app, est, s, est["encargado"]) == 1        # el encargado anula la suya, con su uso
+    assert uno(app, "select stock from stock_producto where producto_id = %s", p) == 0

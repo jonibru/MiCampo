@@ -1,8 +1,8 @@
 """Uso de silobolsas, repuestos y otros (RF-19, RN-15, RN-32; pedido del dueño del 26/12/2026).
 
 "Se usó 1 silobolsa", "cambié 2 filtros". Lo usado sale del stock con un movimiento "uso_repuesto" (repuestos) o "uso"
-(silobolsas y otros), que guarda su costo del momento (RN-10). No es un insumo de labor (RN-36) y armar una silobolsa de
-grano no descuenta nada sola. El stock puede quedar negativo: se avisa y queda marcado (RN-32). Para corregir un uso se
+(silobolsas y otros), que guarda su costo del momento (RN-10). No es un insumo de labor (RN-36). Armar una silobolsa de
+grano carga sola el uso de la vacía (28/12/2026, operaciones/silobolsas.py), que se anula con ella. El stock puede quedar negativo: se avisa y queda marcado (RN-32). Para corregir un uso se
 anula, que devuelve el stock (RN-09), y se vuelve a cargar. La usan el panel y el bot.
 """
 from dataclasses import dataclass
@@ -20,6 +20,7 @@ TIPOS_MOVIMIENTO = ("uso_repuesto", "uso")
 CANTIDAD_MAXIMA = Decimal("99999999999")     # numeric(14, 3)
 _UNIDAD = {"l": ("litro", "litros"), "kg": ("kilo", "kilos"), "unidad": ("unidad", "unidades"),
            "m": ("metro", "metros"), "bolsa": ("bolsa", "bolsas")}
+DE_UNA_ARMADA = "Ese uso es de una silobolsa armada: para anularlo, anulá la silobolsa."
 NO_SE_USA_ASI = "Ese producto se usa en una labor: acá van las silobolsas, los repuestos y los otros."
 
 
@@ -46,7 +47,9 @@ class UsoCargado:
     creado_por: UUID
     creado_en: datetime
     creado_por_nombre: str | None
-    puede_anular: bool               # el dueño anula todos; el encargado, solo los suyos (RN-09)
+    puede_anular: bool               # el dueño anula todos; el encargado, solo los suyos (RN-09); no el de una armada
+    silobolsa_id: UUID | None        # la silobolsa de grano que se armó con esta vacía
+    silobolsa: str | None
 
     @property
     def aviso(self) -> str | None:
@@ -101,11 +104,12 @@ _CON_ANULADOS = """
     m.id, m.fecha, m.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.categoria, p.unidad,
     case when p.categoria = 'repuesto' then p.modelo end, p.rodado, -m.cantidad, coalesce(s.stock, 0),
     m.origen, m.creado_por, m.creado_en, case when m.origen = 'administrador' then 'Administrador' else u.nombre end,
-    (app.es_dueno() or m.creado_por = app.usuario_id())
+    (m.silobolsa_id is null and (app.es_dueno() or m.creado_por = app.usuario_id())), m.silobolsa_id, sb.nombre
   from movimiento_stock m
   join producto p on p.id = m.producto_id
   left join stock_producto s on s.producto_id = m.producto_id
   left join usuario u on u.id = m.creado_por
+  left join silobolsa sb on sb.id = m.silobolsa_id
   where m.establecimiento_id = app.establecimiento_id() and m.tipo in ('uso_repuesto', 'uso')"""
 
 _VIGENTES = f"{_CON_ANULADOS} and m.anulada_en is null"
@@ -142,6 +146,8 @@ def anular_uso(conn: psycopg.Connection, uso_id: UUID, motivo: str | None = None
     except SinPermiso as e:
         if "sus propias cargas" in str(e):
             raise SinPermiso("Solo podés anular los usos que cargaste vos.") from None
+        if "anulando la silobolsa" in str(e):
+            raise SinPermiso(DE_UNA_ARMADA) from None
         raise
     if fila is None:
         raise NoExiste("El uso no existe o ya está anulado.")

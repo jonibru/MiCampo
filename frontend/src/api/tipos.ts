@@ -291,6 +291,8 @@ export interface Silobolsa {
   humedad: string | null;
   /** De qué lote salió el grano, si se sabe y es uno solo (D9). */
   lote_origen: LoteDeSilobolsa | null;
+  /** La silobolsa vacía que se descontó del stock al armarla (28/12/2026). */
+  vacia: { id: string; nombre: string } | null;
   origen: Origen;
   creado_por: Persona;
   creado_en: string;
@@ -314,6 +316,8 @@ export interface DatosSilobolsa {
   variedad: string | null;
   humedad: string | null;
   lote_origen_id: string | null;
+  /** El producto que se descuenta del stock; null: ninguno. */
+  vacia_id: string | null;
 }
 
 // Órdenes para el plaguero (docs/api-panel.md, "Órdenes para el plaguero"). Sin importes: las ven todos (RB-18).
@@ -554,7 +558,10 @@ export interface Uso {
   origen: Origen;
   creado_por: Persona;
   creado_en: string;
+  /** El de una silobolsa armada va en false: se anula con ella. */
   puede_anular: boolean;
+  /** La silobolsa de grano que se armó con esta vacía; null si el uso se cargó a mano. */
+  silobolsa: { id: string; nombre: string } | null;
 }
 
 export interface ListaUsos {
