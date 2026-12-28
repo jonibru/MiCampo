@@ -151,6 +151,15 @@ def test_otra_variedad_no_se_suma_a_la_que_se_parece(canal, modelo, est, mandar,
     assert "ADV5505 CL G2: $ 1.000.000 en total; producto nuevo: semilla de Girasol, en bolsas de 14,8 kg" in canal.ultimo().texto
 
 
+@pytest.mark.parametrize("sin_entregar", [True, False])
+def test_avisa_si_falta_entregar_y_la_suma_igual(worker, canal, modelo, admin, enviar, est, mandar, sin_entregar):
+    modelo.documento = facturas.leida(sin_entregar=sin_entregar)
+    mandar(est["tel_dueno"])
+    assert ("la factura dice que falta entregar mercadería. La sumo igual al stock." in canal.ultimo().texto) is sin_entregar
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    assert admin.execute("select stock from stock_producto where producto_id = %s", (est["glifo"],)).fetchone()[0] == 200
+
+
 def test_un_proveedor_que_termina_en_punto_no_lleva_dos(canal, modelo, est, mandar):
     modelo.documento = facturas.leida(emisor="Cooperativa Agrícola Ltda.")
     mandar(est["tel_dueno"])

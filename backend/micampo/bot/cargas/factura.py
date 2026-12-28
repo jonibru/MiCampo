@@ -34,6 +34,7 @@ CATEGORIAS = {
     SERVICIO: "flete, mano de obra, pulverización, intereses, todo lo que no es un producto",
     "otro": "otro producto para el campo (alambre, lubricantes, herramientas)",
 }
+SIN_ENTREGAR = "Ojo: la factura dice que falta entregar mercadería. La sumo igual al stock."
 _EN_LITROS_O_KILOS = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante")
 _ACTIVO = re.compile(r"\(\s*([^\W\d][^()+]{4,}?)\s*(\d+(?:[.,]\d+)?)\s*%\s*\)")      # uno solo: una mezcla se conoce por la marca
 # «HYBRID SF AGUARA6 G2 180K PS»: híbrido, girasol en inglés y las semillas por bolsa no son la variedad.
@@ -114,6 +115,8 @@ def pasar(lectura: Lectura) -> DeFactura:
     cuit = d["cuit_emisor"] if controles.cuit_valido(d["cuit_emisor"]) else None
     factura = {"comprobante": lectura.comprobante, "cuit": cuit, "total": a_texto(d["total"]), "moneda": d["moneda"],
                "avisos": list(lectura.avisos)}
+    if d["sin_entregar"]:                                   # se suma igual (dueño, 28/12/2026)
+        factura["avisos"].append(SIN_ENTREGAR)
     if cambio:
         factura |= {"tipo_cambio": a_texto(cambio), "total_en_dolares": a_texto(d["total_en_dolares"])}
     return DeFactura(extraido, factura, avisos)

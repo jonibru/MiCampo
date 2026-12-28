@@ -29,7 +29,7 @@ from micampo.bot.cargas.factura import CATEGORIAS
 from micampo.lector.archivo import ErrorArchivo, abrir, se_puede_leer
 from micampo.lector.lectura import leer
 
-EXTRAS = ("descripcion", "categoria", "precios_de_los_renglones", "legible")     # no cuentan: no son datos del papel
+EXTRAS = ("descripcion", "categoria", "precios_de_los_renglones", "legible", "sin_entregar")     # no cuentan: no son datos del papel
 
 
 def a_json(datos: dict) -> dict:

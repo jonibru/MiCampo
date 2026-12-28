@@ -124,6 +124,7 @@ Desde el 26/12. "Se usó 1 silobolsa", "cambié el filtro de aceite", "usamos 30
 - Pasa los envases a litros o kilos: 10 bidones de 20 l son 200 l. Si la factura no dice cuánto trae cada uno, lo pregunta.
 - Si la marca no está entre los productos pero la factura aclara el principio activo ("ZAFRAL (Glifosato 48%)"), pregunta si es ese o si lo crea nuevo.
 - Una semilla de una variedad parecida a otra que ya está no se suma sola: pregunta si es esa o si la crea nueva.
+- Si la factura dice que **falta entregar** mercadería ("sin stock", "a retirar", "adeudada"), la suma igual al stock y lo avisa antes del "Sí".
 - **Avisa** si los productos no suman lo que dice la factura, si el CUIT no es válido o si esa factura **ya estaba cargada** (mismo proveedor y número). No frena: decide la persona.
 - Una factura **en pesos que se paga en dólares** se carga en dólares, al cambio que dice el papel, y la confirmación lo aclara. Si no trae el cambio, queda en pesos y avisa. "Cargala en pesos" la vuelve a pesos.
 - Fletes, servicios y combustible no los carga, y lo dice.

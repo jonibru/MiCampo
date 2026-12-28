@@ -59,6 +59,7 @@ def _ordenar(crudo: dict) -> dict:
     for campo in ("punto_venta", "numero"):
         n = _numero(d[campo])
         d[campo] = int(n) if n is not None and n > 0 else None
+    d["sin_entregar"] = crudo.get("sin_entregar") is True
     d["emisor"], d["fecha"] = _texto(d["emisor"]), _fecha(d["fecha"])
     d["cuit_emisor"] = re.sub(r"\D", "", d["cuit_emisor"] or "") or None
     d["cae"] = re.sub(r"\D", "", d["cae"] or "") or None

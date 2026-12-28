@@ -394,7 +394,7 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 #### RF-04, se agrega
 
-> La compra se puede cargar mandando la foto o el PDF de la factura. El sistema la lee, controla las cuentas y muestra el mismo borrador, que se carga con el "Sí". Guarda el número y el CUIT del proveedor, y avisa si esa factura ya estaba cargada, sin frenar (28/12/2026).
+> La compra se puede cargar mandando la foto o el PDF de la factura. El sistema la lee, controla las cuentas y muestra el mismo borrador, que se carga con el "Sí". Guarda el número y el CUIT del proveedor, y avisa si esa factura ya estaba cargada, sin frenar. Si el papel dice que falta entregar mercadería, la suma igual al stock y lo avisa (28/12/2026).
 
 #### RN-16, se agrega
 
@@ -405,3 +405,4 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 | 28 Dic 2026 | Facturas de compra por foto o PDF, con un lector propio: Claude, el QR de ARCA y controles fijos (RB-03, RF-04) | Dictar una factura de muchos renglones es lento y se cometen errores. El lector queda separado para usarlo en otros documentos y proyectos |
 |---|---|---|
 | 28 Dic 2026 | La factura en pesos que se paga en dólares va en dólares, al cambio del papel (dueño, RN-16) | Es lo que se debe; al cambio del día de la carga, el costo no coincidía con la factura |
+| 28 Dic 2026 | La mercadería facturada que todavía no se entregó se suma al stock igual, con un aviso (dueño, RF-04) | Es lo más simple; preguntar si ya se recibió suma un paso a cada carga |
