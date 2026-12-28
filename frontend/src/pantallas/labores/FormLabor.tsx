@@ -1,11 +1,13 @@
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useCampos, useConfiguracion } from "../../api/campos";
 import { ErrorApi, nuevaClave } from "../../api/cliente";
-import { useCargarLabor, useCargarVarias, useCerrarLote, useRevisarLabor, useRevisarVarias } from "../../api/labores";
+import { useCargarLabor, useCargarVarias, useCerrarLote, useEditarLabor, useRevisarEdicion, useRevisarLabor, useRevisarVarias } from "../../api/labores";
 import type {
-  CostoRealCarga, DatosLabor, DatosVariasLabores, InsumoCarga, InsumoRevisado, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor,
-  RevisionVarias, UnidadInsumo,
+  CostoRealCarga, DatosEdicion, DatosLabor, DatosVariasLabores, InsumoCarga, InsumoRevisado, Labor, Lote, Moneda, ResultadoProducto, RevisionLabor,
+  RevisionEdicion, RevisionVarias, UnidadInsumo,
 } from "../../api/tipos";
+import { useValores } from "../../api/valores";
+import { puedeVerCostos, useYo } from "../../sesion";
 import { surcoDe } from "../../ui/surco";
 import { Aviso, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
@@ -14,8 +16,8 @@ import { formatearSinCeros, leerNumero, multiplicarTextos, normalizarNumero, sum
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
 
 // Formulario de una labor en una sola pantalla (RF-08 a RF-10, RF-27, RF-44): lote,
-// cuándo, qué se hizo (desplegable), hectáreas, insumos y costo. Una labor no se edita: se anula y se vuelve a cargar
-// (RN-35). Toda carga se revisa antes de guardar, con los mismos avisos que el bot: siempre se ve el resumen, con
+// cuándo, qué se hizo (desplegable), hectáreas, insumos y costo. Con `editar`, el mismo formulario arranca con los datos de
+// una labor ya cargada (pedido del 28/12/2026) y se revisa qué cambia; por dentro se anula y se carga corregida (RN-35). Toda carga se revisa antes de guardar, con los mismos avisos que el bot: siempre se ve el resumen, con
 // "Guardar labor" (o "Guardar igual" si hay avisos) y "Corregir". Nunca se pide tipo de cambio.
 // Con "Cargar en varios lotes" la misma labor queda como una carga por lote (RF-08), todas o ninguna: cada una con sus
 // ha, y lo que se diga como total se reparte según ellas (el reparto se ve al revisar).
@@ -42,14 +44,57 @@ const EQUIPOS: { valor: Pulverizacion; texto: string }[] = [
 /** Distancias entre surcos más comunes, en cm (pedido del 17/12/2026). Cualquier otra se escribe. */
 const DISTANCIAS = ["17.5", "38", "52", "70"];
 
+/** Una labor ya cargada para editar, y los productos del establecimiento (la labor no dice la categoría de sus insumos). */
+interface Editar {
+  labor: Labor;
+  productos: ResultadoProducto[];
+  cultivoId: string;
+}
+
 interface Props {
+  editar?: Editar;
   /** El lote con el que arranca (si no está en la lista, no queda nada elegido). */
   loteInicial?: string;
   /** `avisos`: los que manda el guardado, que pueden no ser los de la revisión (otra carga en el medio). */
   alGuardar: (labores: Labor[], avisos: string[]) => void;
 }
 
-export function FormLabor({ loteInicial, alGuardar }: Props) {
+/** Un número de la API para un campo que se edita: sin ceros de más, sin punto de miles y con coma. */
+const paraEscribir = (n: string) => (n.includes(".") ? n.replace(/\.?0+$/, "") : n).replace(".", ",");
+
+/** Con qué arranca el formulario: vacío o, si se edita, como está la labor. */
+function inicial(editar: Editar | undefined, loteInicial: string | undefined) {
+  const l = editar?.labor;
+  if (!l) {
+    return { loteIds: loteInicial ? [loteInicial] : [], fecha: null, grupo: "", equipo: "mosquito" as Pulverizacion, ha: {}, cultivo: "", distancia: "",
+      distanciaEscrita: "", notas: "", descripcion: "", contratado: null, importe: "", por: "ha" as const, moneda: "USD" as const, insumos: [] };
+  }
+  const pulveriza = l.tipo.codigo.startsWith("pulverizacion_");
+  const surcos = l.distancia_surcos_cm?.replace(/\.?0+$/, "") ?? "";
+  const deLista = DISTANCIAS.includes(surcos);
+  return {
+    loteIds: [l.lote.id], fecha: l.fecha, grupo: pulveriza ? "pulverizacion" : l.resiembra ? "resiembra" : l.tipo.codigo,
+    equipo: (pulveriza ? l.tipo.codigo.slice("pulverizacion_".length) : "mosquito") as Pulverizacion,
+    ha: { [l.lote.id]: paraEscribir(l.ha) }, cultivo: editar.cultivoId, distancia: deLista || !surcos ? surcos : "otra", distanciaEscrita: deLista ? "" : paraEscribir(surcos),
+    notas: l.notas ?? "", descripcion: l.descripcion ?? "", contratado: l.contratado,
+    importe: l.costo_real ? paraEscribir(l.costo_real.importe) : "", por: l.costo_real?.por ?? "ha", moneda: l.costo_real?.moneda ?? "USD",
+    insumos: l.insumos.map((i, n): InsumoForm => ({
+      id: -1 - n,
+      producto: editar.productos.find((p) => p.producto_id === i.producto.id) ?? {
+        producto_id: i.producto.id, catalogo_id: null, origen: "propio", nombre: i.producto.nombre, unidad: i.producto.unidad, categoria: "otro",
+        cultivo: null, kg_por_bolsa: null, semillas_por_bolsa: null,
+      },
+      ...(i.dosis_ha ? { modo: "dosis", valor: paraEscribir(i.dosis_ha), unidad: i.unidad_dosis } : { modo: "cantidad", valor: paraEscribir(i.cantidad_producto), unidad: i.producto.unidad }),
+    })),
+  };
+}
+
+export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
+  const [arranque] = useState(() => inicial(editar, loteInicial));
+  const revisarEdicion = useRevisarEdicion();
+  const guardarEdicion = useEditarLabor();
+  const yo = useYo();
+  const verCostos = !!yo.data && puedeVerCostos(yo.data);
   const campos = useCampos();
   const config = useConfiguracion();
   const revisar = useRevisarLabor();
@@ -60,34 +105,37 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
   const unaVez = useUnaVez();
 
   const hoyAr = hoy();
-  const [loteIds, setLoteIds] = useState<string[]>(loteInicial ? [loteInicial] : []);
+  const [loteIds, setLoteIds] = useState<string[]>(arranque.loteIds);
   const [varios, setVarios] = useState(false);
-  const [fechaElegida, setFechaElegida] = useState<string | null>(null); // null = "hoy", que se calcula al guardar (RB-25)
+  const [fechaElegida, setFechaElegida] = useState<string | null>(arranque.fecha); // null = "hoy", que se calcula al guardar (RB-25)
   const fecha = fechaElegida ?? hoyAr;
   const ayer = sumarDias(hoyAr, -1);
-  const [otroDia, setOtroDia] = useState(false);
-  const [grupo, setGrupo] = useState(""); // código del tipo; "pulverizacion" agrupa los equipos y "resiembra" es una siembra marcada
-  const [equipo, setEquipo] = useState<Pulverizacion>("mosquito");
-  const [haEscritas, setHaEscritas] = useState<Record<string, string>>({}); // por lote; "" sin lote elegido todavía
-  const [cultivoElegido, setCultivoElegido] = useState("");
-  const [distancia, setDistancia] = useState<string>(""); // una de DISTANCIAS, "otra" (se escribe) o "" (no se dice)
-  const [distanciaEscrita, setDistanciaEscrita] = useState("");
-  const [notas, setNotas] = useState("");
-  const [descripcion, setDescripcion] = useState("");
-  const [contratado, setContratado] = useState(false);
-  const [importe, setImporte] = useState("");
-  const [por, setPor] = useState<"ha" | "total">("ha");
-  const [moneda, setMoneda] = useState<"USD" | "ARS">("USD");
-  const [insumos, setInsumos] = useState<InsumoForm[]>([]);
+  const [otroDia, setOtroDia] = useState(!!arranque.fecha && arranque.fecha !== hoyAr && arranque.fecha !== ayer);
+  const [grupo, setGrupo] = useState<string>(arranque.grupo); // código del tipo; "pulverizacion" agrupa los equipos y "resiembra" es una siembra marcada
+  const [equipo, setEquipo] = useState<Pulverizacion>(arranque.equipo);
+  const [haEscritas, setHaEscritas] = useState<Record<string, string>>(arranque.ha); // por lote; "" sin lote elegido todavía
+  const [cultivoElegido, setCultivoElegido] = useState(arranque.cultivo);
+  const [distancia, setDistancia] = useState<string>(arranque.distancia); // una de DISTANCIAS, "otra" (se escribe) o "" (no se dice)
+  const [distanciaEscrita, setDistanciaEscrita] = useState(arranque.distanciaEscrita);
+  const [notas, setNotas] = useState(arranque.notas);
+  const [descripcion, setDescripcion] = useState(arranque.descripcion);
+  // null = no se tocó: máquina propia, salvo el dron y el avión, que casi siempre se contratan (28/12/2026).
+  const [conServicio, setConServicio] = useState<boolean | null>(arranque.contratado);
+  const contratado = conServicio ?? (grupo === "pulverizacion" && (equipo === "dron" || equipo === "avion"));
+  const [importe, setImporte] = useState(arranque.importe);
+  const [por, setPor] = useState<"ha" | "total">(arranque.por);
+  const [moneda, setMoneda] = useState<"USD" | "ARS">(arranque.moneda);
+  const [insumos, setInsumos] = useState<InsumoForm[]>(arranque.insumos);
   const [agregando, setAgregando] = useState(false);
   const siguiente = useRef(1);
 
   // Un error vale solo mientras el formulario no cambie: apenas la persona corrige algo, deja de mostrarse.
   const [fallo, setFallo] = useState<{ firma: string; errores: Errores; caso: string | null } | null>(null);
-  const [revision, setRevision] = useState<{ firma: string; datos: DatosLabor | DatosVariasLabores; r: RevisionLabor | RevisionVarias } | null>(null);
+  const [revision, setRevision] = useState<{ firma: string; datos: Datos; r: RevisionLabor | RevisionVarias | RevisionEdicion } | null>(null);
   const clave = useRef<{ firma: string; clave: string } | null>(null);
-  useMarcarCarga("labor", !!(loteIds.join() !== (loteInicial ?? "") || fechaElegida || grupo || Object.values(haEscritas).some(Boolean)
-    || cultivoElegido || distancia || notas || descripcion || contratado || importe || insumos.length > 0));
+  const firmaInicial = useRef<string | null>(null);
+  const vacio = !(loteIds.join() !== (loteInicial ?? "") || fechaElegida || grupo || Object.values(haEscritas).some(Boolean)
+    || cultivoElegido || distancia || notas || descripcion || conServicio || importe || insumos.length > 0);
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
   // Los elegidos, en el orden de la lista: es el orden en que se mandan y en que se ven al revisar.
@@ -123,13 +171,16 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
   opcionesTipo.splice(antesDe < 0 ? 1 : antesDe, 0, { valor: "pulverizacion", texto: "Pulverización" });
 
   const firmaForm = JSON.stringify([elegidos.map((x) => x.lote.id), haDeVarios, fecha, grupo, equipo, ha, cultivoId, distancia, distanciaEscrita, notas, descripcion, contratado, importe, por, moneda, insumos.map((i) => [i.producto.nombre, i.modo, i.valor, i.unidad])]);
+  // Al editar, algo sin guardar es haber cambiado algo.
+  if (editar && firmaInicial.current === null && elegidos.length > 0) firmaInicial.current = firmaForm;
+  useMarcarCarga("labor", editar ? firmaInicial.current !== null && firmaInicial.current !== firmaForm : !vacio);
   const errores: Errores = fallo?.firma === firmaForm ? fallo.errores : {};
   const caso = fallo?.firma === firmaForm ? fallo.caso : null;
   useIrAlError(errores);
   const setErrores = (e: Errores, c: string | null = null) => setFallo({ firma: firmaForm, errores: e, caso: c });
 
   /** Lo escrito listo para mandar, o los errores para mostrar. */
-  function armar(): { datos: DatosLabor | DatosVariasLabores } | { errores: Errores } {
+  function armar(): { datos: Datos } | { errores: Errores } {
     const e: Errores = {};
     if (!loteId) e.lote_id = "Elegí el lote.";
     if (!grupo) e.tipo = "Elegí qué labor fue.";
@@ -151,7 +202,7 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
     if (codigo === "otra" && !descripcion.trim()) e.descripcion = "Contá qué se hizo.";
 
     let costoReal: CostoRealCarga | null = null;
-    const quiereCosto = importe.trim() !== "" && (sinContratar || contratado);
+    const quiereCosto = importe.trim() !== "" && (sinContratar || contratado || !!editar);
     if (quiereCosto) {
       const i = leerNumero(importe, "Escribí el importe, por ejemplo 12 o 12,5.");
       if ("error" in i) e["costo_real.importe"] = i.error;
@@ -177,14 +228,19 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
       notas: esSiembra ? notas.trim() || null : null,
       descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !sinContratar && contratado, costo_real: costoReal, insumos: lista,
     };
+    if (editar) {
+      // Sin tocar el costo vale el guardado: conserva el dólar y lo que no se manda a quien no ve costos (RN-10, RB-18).
+      const mantener = importe === arranque.importe && por === arranque.por && moneda === arranque.moneda && comun.contratado === arranque.contratado;
+      return { datos: { ...comun, lote_id: loteId, ha: haN, mantener_costo: mantener, costo_real: mantener ? null : costoReal } };
+    }
     return { datos: enVarios ? { ...comun, lotes: porLote } : { ...comun, lote_id: loteId, ha: haN } };
   }
 
   const armado = armar();
   // Lo que se revisó vale solo mientras el formulario no cambie: lo que se guarda es lo que se ve.
   const firmaActual = "datos" in armado ? JSON.stringify(armado.datos) : null;
-  const ocupado = revisar.isPending || cargar.isPending || revisarVarias.isPending || cargarVarias.isPending || cerrarLote.isPending;
-  const guardando = cargar.isPending || cargarVarias.isPending;
+  const ocupado = revisar.isPending || cargar.isPending || revisarVarias.isPending || cargarVarias.isPending || revisarEdicion.isPending || guardarEdicion.isPending || cerrarLote.isPending;
+  const guardando = cargar.isPending || cargarVarias.isPending || guardarEdicion.isPending;
 
   // Clave contra duplicados atada a los datos: la misma carga reintentada lleva la misma clave (RNF-01, RB-02).
   function claveDe(firma: string) {
@@ -203,13 +259,14 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
     }
   }
 
-  async function guardar(datos: DatosLabor | DatosVariasLabores, firma: string) {
+  async function guardar(datos: Datos, firma: string) {
     try {
       let labores: Labor[], avisos: string[];
       if ("lotes" in datos) {
         ({ labores, avisos } = await cargarVarias.mutateAsync({ datos, clave: claveDe(firma) }));
       } else {
-        const labor = await cargar.mutateAsync({ datos, clave: claveDe(firma) });
+        const labor = "mantener_costo" in datos ? await guardarEdicion.mutateAsync({ id: editar!.labor.id, datos, clave: claveDe(firma) })
+          : await cargar.mutateAsync({ datos, clave: claveDe(firma) });
         [labores, avisos] = [[labor], labor.avisos ?? []];
       }
       clave.current = null; // guardada: una carga igual después es otra labor
@@ -228,7 +285,8 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
       const { datos } = armado;
       const firma = JSON.stringify(datos);
       try {
-        const r = "lotes" in datos ? await revisarVarias.mutateAsync(datos) : await revisar.mutateAsync(datos);
+        const r = "lotes" in datos ? await revisarVarias.mutateAsync(datos)
+          : "mantener_costo" in datos ? await revisarEdicion.mutateAsync({ id: editar!.labor.id, datos }) : await revisar.mutateAsync(datos);
         // Siempre se revisa antes de guardar (decisión del 4/12/2026), haya avisos o no.
         setRevision({ firma, datos, r });
       } catch (err) {
@@ -292,6 +350,29 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
     const [primera] = labores;
     const varias = labores.length > 1;
     const haRevisadas = sumarTextos(labores.map((l) => l.ha));
+    if ("cambios" in r) {
+      return (
+        <section className="hoja" aria-label="Revisá los cambios">
+          <h2>Revisá los cambios</h2>
+          <dl className="datos">
+            {r.cambios.map((c) => (
+              <Fragment key={c.dato}>
+                <dt>{c.dato}</dt>
+                <dd className="cambio">{c.antes && <del>{c.antes}</del>}<ins>{c.despues ?? "Se saca"}</ins></dd>
+              </Fragment>
+            ))}
+          </dl>
+          <p className="suave">Lo demás queda igual.</p>
+          {r.avisos.length > 0 && <Aviso tipo="atencion"><ul>{r.avisos.map((a) => <li key={a}>{a}</li>)}</ul></Aviso>}
+          <div className="botones">
+            <button type="button" className="boton" onClick={() => setRevision(null)} disabled={ocupado}>Corregir</button>
+            <button type="button" className="boton boton--principal" disabled={ocupado} onClick={() => void unaVez(() => guardar(revisionVigente.datos, revisionVigente.firma))}>
+              {guardando ? "Guardando…" : "Guardar cambios"}
+            </button>
+          </div>
+        </section>
+      );
+    }
     const rotuloCosto = d.contratado ? "Servicio" : "Costo";
     return (
       <section className="hoja" aria-label="Revisá antes de guardar">
@@ -338,19 +419,23 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
   }
 
   return (
-    <form onSubmit={enviar} noValidate aria-label="Cargar labor" className="pasos">
+    <form onSubmit={enviar} noValidate aria-label={editar ? "Editar labor" : "Cargar labor"} className="pasos">
       {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
 
       <div>
       <fieldset className="hoja seccion">
         <legend className="seccion__titulo paso">¿En qué lote?</legend>
-        {lotes.length > 1 && (
+        {lotes.length > 1 && !editar && (
           <label className="opciones" style={{ alignItems: "center", fontWeight: 600, marginBottom: "0.625rem" }}>
             <input type="checkbox" checked={varios} onChange={(e) => cambiarVarios(e.target.checked)} style={{ width: "1.5rem", height: "1.5rem" }} />
             Cargar en varios lotes
           </label>
         )}
-        <div className="lotes">
+        {editar ? (
+          <select aria-label="Lote" value={loteId} onChange={(e) => tocarLote(e.target.value)}>
+            {lotes.map((x) => <option key={x.lote.id} value={x.lote.id}>{x.campo} · {x.lote.nombre}</option>)}
+          </select>
+        ) : <div className="lotes">
           {lotes.length === 0 && campos.isPending && <span className="suave">Cargando lotes…</span>}
           {lotes.map((x) => (
             <button key={x.lote.id} type="button" className="lote-opcion" aria-pressed={loteIds.includes(x.lote.id)} aria-label={`${x.campo} · ${x.lote.nombre}`}
@@ -363,7 +448,7 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
               <strong className="lote-opcion__ha">{formatearSinCeros(limpiasDe(x.lote))} ha</strong>
             </button>
           ))}
-        </div>
+        </div>}
         {erroresDeLotes.map(([k, m]) => <span key={k} className="campo__error" role="alert">{m}</span>)}
         {caso === "otro_ciclo_abierto" && loteACerrar && (
           <button type="button" className="boton boton--chico" onClick={cerrarYSeguir} disabled={ocupado}>{enVarios ? `Cerrar ${loteACerrar.lote.nombre} y seguir` : "Cerrar el lote y seguir"}</button>
@@ -540,16 +625,18 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
       </section>
 
       {tipo && !sinContratar && (
-        <section className="hoja seccion" aria-label="Servicio">
-          <h2 className="seccion__titulo paso">Servicio</h2>
-          <label className="opciones" style={{ alignItems: "center", fontWeight: 600 }}>
-            <input type="checkbox" checked={contratado} onChange={(e) => setContratado(e.target.checked)} style={{ width: "1.5rem", height: "1.5rem" }} />
-            Contraté el servicio
-          </label>
-          {contratado && (
+        <section className="hoja seccion" aria-label="Con qué se hizo">
+          <h2 className="seccion__titulo paso">¿Con qué se hizo?</h2>
+          <div className="opciones opciones--mitades" role="group" aria-label="¿Con qué se hizo?">
+            <button type="button" className={`boton${contratado ? "" : " boton--elegido"}`} aria-pressed={!contratado} onClick={() => setConServicio(false)}>Máquina propia</button>
+            <button type="button" className={`boton${contratado ? " boton--elegido" : ""}`} aria-pressed={contratado} onClick={() => setConServicio(true)}>Servicio</button>
+          </div>
+          {!contratado && verCostos && !(editar && importe.trim()) && <Referencia codigo={codigo} />}
+          {!contratado && !editar && <p className="suave">Si fue un servicio tercerizado, tocá Servicio y poné lo que te cobraron.</p>}
+          {(contratado || editar) && (
             <CostoDicho
               etiqueta="Cuánto costó (opcional)" importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda}
-              error={errores["costo_real.importe"]} ayuda="Si lo dejás vacío se usa el precio de referencia."
+              error={errores["costo_real.importe"]} ayuda={editar && !verCostos ? "Si lo dejás vacío, sigue el costo que tenía." : "Si lo dejás vacío se usa el valor de referencia."}
             />
           )}
           {contratado && enVarios && por === "total" && <p className="suave">Se reparte entre los lotes según sus hectáreas.</p>}
@@ -568,10 +655,19 @@ export function FormLabor({ loteInicial, alGuardar }: Props) {
         </section>
       )}
 
-      <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Revisar y guardar"}</button>
+      <button type="submit" className="boton boton--principal" disabled={ocupado}>{editar ? (ocupado ? "Revisando…" : "Revisar cambios") : ocupado ? "Guardando…" : "Revisar y guardar"}</button>
       </div>
     </form>
   );
+}
+
+type Datos = DatosLabor | DatosVariasLabores | DatosEdicion;
+
+/** Lo que cuesta por ha con la máquina propia, según los valores de referencia. Solo para quien ve costos (RB-18). */
+function Referencia({ codigo }: { codigo: string }) {
+  const valor = useValores().data?.servicios.find((s) => s.tipo_labor.codigo === codigo);
+  if (!valor) return null;
+  return <p style={{ marginBottom: 0 }}>{valor.valor ? <>Valor de referencia: <strong>US$ {formatearSinCeros(valor.valor)} por ha</strong></> : "Todavía no tiene valor de referencia."}</p>;
 }
 
 /** Las ha limpias que valen para una labor: las del ciclo y, sin ciclo, las del lote (RN-12, RN-34). */

@@ -51,7 +51,7 @@ describe("detalle de una labor", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.click(screen.getByRole("button", { name: "Servicio" }));
     await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "15000");
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     await revisarYGuardar(usuario);
@@ -69,7 +69,7 @@ describe("detalle de una labor", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.click(screen.getByRole("button", { name: "Servicio" }));
     await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "12");
     await usuario.click(screen.getByRole("button", { name: "Dólares" }));
     await revisarYGuardar(usuario);
@@ -209,7 +209,7 @@ describe("cargar labor en una sola pantalla", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.click(screen.getByRole("button", { name: "Servicio" }));
     await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "15000");
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
@@ -226,7 +226,7 @@ describe("cargar labor en una sola pantalla", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.click(screen.getByRole("button", { name: "Servicio" }));
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     expect(screen.queryByText(/tipo de cambio/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/pesos por us/i)).not.toBeInTheDocument();

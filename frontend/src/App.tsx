@@ -18,6 +18,7 @@ import { Historial } from "./pantallas/Historial";
 import { Inicio } from "./pantallas/Inicio";
 import { CargarLabor } from "./pantallas/labores/CargarLabor";
 import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
+import { EditarLabor } from "./pantallas/labores/EditarLabor";
 import { Lluvias } from "./pantallas/Lluvias";
 import { Mas } from "./pantallas/Mas";
 import { PuntosLluvia } from "./pantallas/PuntosLluvia";
@@ -164,6 +165,7 @@ function ConSesion() {
         <Route path="/labores" element={<LaboresEnHistorial />} />
         <Route path="/labores/nueva" element={<CargarLabor />} />
         <Route path="/labores/:id" element={<DetalleLabor />} />
+        <Route path="/labores/:id/editar" element={<EditarLabor />} />
         <Route path="/lluvias" element={<Lluvias />} />
         <Route path="/aplicacion" element={<Aplicacion />} />
         <Route path="/cobertura" element={<AplicacionDeAntes />} />

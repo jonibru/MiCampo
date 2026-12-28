@@ -626,6 +626,22 @@ export interface ListaPersonas {
 export interface DetalleLaborApi {
   labor: Labor;
   anulacion: AnulacionCarga | null;
+  /** Si se editó: quién la había cargado primero y qué cambió la última vez. Falta en lo que se vio en una lista. */
+  edicion?: EdicionLabor | null;
+}
+
+export interface EdicionLabor {
+  cargada_por: Persona;
+  cargada_en: string;
+  cargada_desde: Origen;
+  cambios: CambioLabor[];
+}
+
+/** Un dato de una labor antes y después de editarla, ya escrito para mostrar. null: no lo tenía o se sacó. */
+export interface CambioLabor {
+  dato: string;
+  antes: string | null;
+  despues: string | null;
 }
 
 export interface HistorialLote {
@@ -977,6 +993,11 @@ export interface DatosLabor {
   insumos: InsumoCarga[];
 }
 
+/** Los datos de una labor ya cargada, todos. `mantener_costo`: no se tocó el costo, vale el que tenía (con `costo_real` en null). */
+export interface DatosEdicion extends DatosLabor {
+  mantener_costo: boolean;
+}
+
 /** La misma labor en varios lotes (RF-08): queda una carga por lote. Los totales se reparten según las ha. */
 export interface DatosVariasLabores extends Omit<DatosLabor, "lote_id" | "ha"> {
   lotes: { lote_id: string; ha: string }[];
@@ -1026,6 +1047,10 @@ export interface RevisionLabor {
   /** Lo dicho, con la parte de este lote si era un total; se omite si el rol no ve costos. */
   costo_real?: CostoReal | null;
   avisos: string[];
+}
+
+export interface RevisionEdicion extends RevisionLabor {
+  cambios: CambioLabor[];
 }
 
 /** La revisión de una labor en varios lotes: una por lote, sin avisos propios, y los de todas juntos. */

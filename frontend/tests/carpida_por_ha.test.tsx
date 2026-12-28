@@ -178,7 +178,7 @@ describe("el panel", () => {
     expect(screen.queryByRole("button", { name: "Temporales" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Personal propio" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Personas")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Contraté el servicio")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Servicio" })).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Cuánto costó/)).toBeInTheDocument();
     expect(screen.getByText(/precio por ha de referencia de la carpida/)).toBeInTheDocument();
   });
