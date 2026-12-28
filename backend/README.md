@@ -9,6 +9,7 @@ API, operaciones del sistema y bot (Python, FastAPI).
 - `micampo/api.py`: webhook de WhatsApp, API del panel, `/salud` y el worker en el mismo servicio.
 - `micampo/panel/`: API del panel (`/api/...`). El contrato está en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.
   Las cargas del panel respetan el encabezado `Idempotency-Key` (`idempotencia.py`, tabla `clave_idempotencia`): si el panel reintenta con la misma clave dentro de las 72 horas, recibe la misma respuesta y no se carga dos veces. El worker borra las claves vencidas.
+- `micampo/lector/`: lee fotos y PDF de facturas. No importa nada del resto, para poder llevarlo a otro proyecto (ver "Facturas por foto o PDF").
 - `tests/db/`: tests de la base. `tests/operaciones/`, `tests/bot/`, `tests/api/`: tests contra la misma base descartable. `tests/unit/`: tests sin base.
 
 ## Cómo funciona el bot
@@ -69,7 +70,7 @@ Desde el backend, solo un usuario con `es_administrador` puede llamar a `app.cam
 
 Los errores de WhatsApp (al responder y al bajar un audio), del modelo, de la transcripción y del guardado del audio quedan en la base, para revisarlos sin entrar al servidor (`micampo/bot/errores.py`, migración `20261217130000_registro_errores.sql`):
 
-- **Atados a un mensaje:** paso `error` de `evento_bot`, con `{"servicio", "estado", "mensaje"}`. `servicio` es `whatsapp`, `descarga_audio`, `almacen`, `transcripcion`, `modelo` o `interno`; `estado` es el HTTP, si lo hubo; `mensaje` es una línea corta. Llevan el establecimiento del mensaje, con las mismas reglas de acceso que el resto de la línea de tiempo (el dueño y quien mandó el mensaje). Los de un número desconocido quedan sin establecimiento y solo se ven por SQL.
+- **Atados a un mensaje:** paso `error` de `evento_bot`, con `{"servicio", "estado", "mensaje"}`. `servicio` es `whatsapp`, `descarga_audio`, `descarga_documento`, `almacen`, `transcripcion`, `modelo` o `interno`; `estado` es el HTTP, si lo hubo; `mensaje` es una línea corta. Llevan el establecimiento del mensaje, con las mismas reglas de acceso que el resto de la línea de tiempo (el dueño y quien mandó el mensaje). Los de un número desconocido quedan sin establecimiento y solo se ven por SQL.
 - **Sin mensaje:** firma inválida o cuerpo roto en el webhook, fallas al encolar y fallas del bucle del worker van a `error_sistema`, una fila por día, servicio y motivo, con la cantidad (`veces`). Solo se ve por SQL.
 
 Nunca se guardan tokens, claves, encabezados ni cuerpos: de los clientes de Mi Campo va su motivo corto; de cualquier otra excepción, solo el tipo. Cada error se guarda en una transacción propia, así queda aunque la carga se revierta, y si guardarlo falla, el bot sigue (queda en el log).
@@ -131,6 +132,20 @@ Con `ELEVENLABS_API_KEY` en el entorno (Northflank o `.env`, nunca en el código
 **Audios largos o pesados.** Un audio de más de 3 minutos (`DURACION_MAXIMA_AUDIO` en `micampo/bot/worker.py`) se guarda pero no se transcribe: el mensaje queda `rechazado` y el bot pide que se mande en partes (`textos.AUDIO_LARGO`). La duración se lee de los encabezados del .ogg, sin decodificarlo (`micampo/bot/duracion_audio.py`); si no se puede leer (otro formato), el audio sigue. Un archivo de más de 25 MB (`TAMANO_MAXIMO_AUDIO`, igual que la carpeta de audios) ni se baja entero.
 
 Test real opcional: `ELEVENLABS_API_KEY=... ELEVENLABS_AUDIO_PRUEBA=ruta/a/un/audio.ogg pytest tests/unit/test_transcripcion_elevenlabs.py`. Sin las dos variables, se saltea.
+
+## Facturas por foto o PDF
+
+Una foto (JPG, PNG o WebP) o un PDF que llega de un número registrado se lee y, si es una factura de compra, arma el mismo borrador que una compra dicha con palabras (28/12/2026). `_documento` en `micampo/bot/worker.py`:
+
+1. Se baja y se guarda en la carpeta privada `documentos-whatsapp` (migración `20261228210000_documentos_bot.sql`), con el mismo usuario técnico y las mismas variables que los audios. La ruta queda en `mensaje_bot.ruta_audio`.
+2. `micampo/lector/` controla el archivo (hasta 20 MB y 10 páginas), busca el QR de ARCA y le pide los datos a Claude en un esquema fijo. Lo que trae el QR (CUIT, número, fecha, total, CAE) reemplaza a lo que leyó el modelo.
+3. `lector/controles.py` revisa el CUIT, que los productos sumen el neto, que el neto más los impuestos dé el total y que cada renglón cierre. Lo que no cierra va como aviso en la confirmación: no frena la carga.
+4. `cargas/factura.py` lo pasa a la forma de una compra: 10 bidones de 20 l son 200 l, y el precio es el importe del renglón. Si la factura no dice cuánto trae cada envase, se pregunta. Fletes, servicios y combustible quedan afuera, con aviso.
+5. Con el "Sí" se carga la compra con `comprobante` y `proveedor_cuit`. Si ya había una vigente con los dos iguales, la confirmación lo avisa.
+
+El QR no está firmado: sirve para leer sin errores, no prueba que la factura sea auténtica. Lo leído queda en el paso `documento_leido` de `evento_bot`. Si se cambian las instrucciones o el esquema (`lector/formato.py`), subir su `VERSION`.
+
+**Medir con facturas reales.** `herramientas/probar_facturas.py` lee las de una carpeta `facturas_prueba/` (está en `.gitignore`) y compara con lo revisado a mano. No toca la base; cada factura es una llamada paga. Las opciones están al principio del archivo.
 
 ## Correr el servicio
 

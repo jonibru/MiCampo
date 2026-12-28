@@ -5,6 +5,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 ## Cómo se usa
 
 - Se le manda un **audio o un texto** al número del bot. El número tiene que estar dado de alta en un establecimiento.
+- Una **compra** también se puede mandar como **foto o PDF de la factura** (28/12/2026).
 - Un mensaje puede traer **varias cargas** ("llovieron 20 mm y fumigamos el lote 3 con glifosato"). El bot las muestra numeradas y se confirman **juntas** ("Sí, cargar todas"). Antes del "Sí" se puede corregir una ("la 2 fueron 5 mm") o sacarla ("la 3 no").
 - Antes de guardar, el bot **siempre muestra lo que entendió y pide confirmación**, con tres botones: **Sí**, **Corregir**, **Cancelar**. Nada se guarda sin el "Sí".
 - Para corregir no hace falta el botón: la confirmación termina con "Si algo está mal, decime qué cambia" y alcanza con decir el dato ("fueron 40 ha", "era el lote 5").
@@ -116,6 +117,16 @@ Desde el 26/12. "Se usó 1 silobolsa", "cambié el filtro de aceite", "usamos 30
 - Si falta la cantidad o se dice en otra unidad, pregunta.
 - Si queda en negativo, se carga igual y lo avisa (RN-32).
 - Los agroquímicos, fertilizantes y semillas no: se usan en una labor.
+
+## Facturas por foto o PDF
+
+- Se manda la foto o el PDF de la factura de compra. El bot muestra los productos, las cantidades, el proveedor, el número y el total del papel, y espera el "Sí". Se corrige igual que una compra dicha: "eran 300 litros".
+- Pasa los envases a litros o kilos: 10 bidones de 20 l son 200 l. Si la factura no dice cuánto trae cada uno, lo pregunta.
+- **Avisa** si los productos no suman lo que dice la factura, si el CUIT no es válido o si esa factura **ya estaba cargada** (mismo proveedor y número). No frena: decide la persona.
+- Fletes, servicios y combustible no los carga, y lo dice.
+- Una factura por mensaje: si tiene varias hojas, en un solo PDF de hasta 10 páginas. Dos fotos de la misma factura se leen como dos.
+- Remitos, presupuestos, notas de crédito y cartas de porte: avisa que por ahora no los lee.
+- Si hay otra carga esperando el "Sí", la factura queda en espera, como cualquier otra carga.
 
 ## Comprar lo repetido
 

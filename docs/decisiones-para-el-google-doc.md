@@ -381,3 +381,22 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 |---|---|---|
 | 27 Dic 2026 | El gasto de Inicio se reparte en servicios, insumos y otros (dueño, RF-43) | Dice en qué se va la plata, con las mismas palabras que el bot. Lo de cada cultivo está en Gastos |
 | 27 Dic 2026 | La barra de arriba de la compu queda como está (RF-43) | Cambiarla a una sola fila afectaba a todas las pantallas |
+
+---
+
+## 28/12/2026: facturas de compra por foto o PDF
+
+**Antes:** el bot recibía solo audios y textos. Una foto o un PDF se contestaba como fuera de tema.
+
+#### RB-03, se agrega
+
+> Las fotos y los PDF de facturas se guardan igual que los audios, en su propia carpeta privada (28/12/2026).
+
+#### RF-04, se agrega
+
+> La compra se puede cargar mandando la foto o el PDF de la factura. El sistema la lee, controla las cuentas y muestra el mismo borrador, que se carga con el "Sí". Guarda el número y el CUIT del proveedor, y avisa si esa factura ya estaba cargada, sin frenar (28/12/2026).
+
+#### Registro de decisiones, fila nueva
+
+| 28 Dic 2026 | Facturas de compra por foto o PDF, con un lector propio: Claude, el QR de ARCA y controles fijos (RB-03, RF-04) | Dictar una factura de muchos renglones es lento y se cometen errores. El lector queda separado para usarlo en otros documentos y proyectos |
+|---|---|---|
