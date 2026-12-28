@@ -485,12 +485,12 @@ def comprar(pool, est, dolar_actual):
     from micampo.operaciones import compras, productos
     dolar_actual(1000)
 
-    def _comprar(nombre="Silobolsas", cantidad="4"):
+    def _comprar(nombre="Silobolsas", cantidad="4", precio="80"):
         with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
             p = productos.crear_producto(conn, nombre=nombre, categoria="silobolsa", unidad="unidad", sumar_si_existe=True)
             compras.cargar_compra(conn, compras.preparar_compra(
                 hoy=date(2026, 12, 3), fecha=date(2026, 12, 1), moneda="USD",
-                items=[compras.preparar_item(0, p, None, cantidad, "80")]))
+                items=[compras.preparar_item(0, p, None, cantidad, precio)]))
         return p
     return _comprar
 
@@ -683,3 +683,33 @@ def test_corregir_un_armado_completado_recupera_su_vacia_aunque_ahora_haya_dos(a
     decir("Sí")
     assert guardadas(admin, est)[0][3] == 110000
     assert stock_vacias(admin, est) == {"Silobolsas": 3, "Otra vacía": 4} and usos(admin, est) == (1, 80)
+
+
+@pytest.mark.parametrize("completada", [False, True])
+def test_una_correccion_que_no_cambia_nada_no_rehace_el_gasto(admin, pool, est, decir, modelo, comprar, completada):
+    """El precio o el stock de la vacía cambiaron después: eso no es una corrección (RN-10)."""
+    from herramientas.completar_silobolsas import completar
+    from micampo.operaciones import productos
+    if not completada:
+        producto = comprar(cantidad="1")
+    decir("silobolsa", **GIRASOL, lote="5")
+    decir("Sí")
+    antes = guardadas(admin, est)
+    if completada:
+        producto = comprar(cantidad="1")
+        bolsa = admin.execute("select id from silobolsa where establecimiento_id = %s", (est["est"],)).fetchone()[0]
+        assert completar(admin, {bolsa}) == [bolsa]
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        productos.cambiar_precio(conn, producto, "95")
+    texto = "me equivoqué, la silobolsa era de 120"
+    modelo.extracciones[texto] = extraccion(cantidad=120)
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    assert "Con eso no cambia nada" in decir(texto)
+    decir("Sí")
+    assert guardadas(admin, est) == antes and usos(admin, est) == (1, 80)
+    assert admin.execute("select count(*) from silobolsa where establecimiento_id = %s", (est["est"],)).fetchone()[0] == 1
+
+
+def test_el_gasto_se_muestra_redondeado_como_se_suma(admin, est, decir, comprar):
+    comprar(precio="47.125")
+    assert "Gasto del establecimiento: US$ 47,13." in decir("silobolsa", **GIRASOL, lote="5")

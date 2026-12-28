@@ -70,6 +70,9 @@ _NO_SE = re.compile(r"(?:no (?:lo |la )?se|ni idea|no tiene(?: nombre| humedad)?
 _SACAR = r"\b(?:sin|sac\w*|borr\w*|quit\w*) (?:la |el )?"
 _CAMPO_DEL_ERROR = {"fecha": "fecha", "nombre": "nombre", "toneladas": "toneladas", "humedad": "humedad",
                     "variedad": "variedad", "cultivo_id": "cultivo", "lote_id": "lugar"}
+# Lo que se calcula en cada revisión: el precio o el stock pueden cambiar sin que la persona corrija nada (RN-10).
+CALCULADOS = frozenset({"otros_nombres", "opciones_vacia", "vacias_compradas", "vacias_antes", "vacia_mostrada",
+                        "gasto_mostrado", "stock_negativo", "precio_vacia_usd"})
 _CORREGIBLES = ("fecha", "nombre", "cuantas", "en_la_casa", "lote_dicho", "campo_dicho", "cultivo_dicho", "toneladas",
                 "variedad", "humedad", "origen_dicho", "origen_campo_dicho", "sin_origen", "sin_vacia")
 
