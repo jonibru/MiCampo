@@ -105,7 +105,8 @@ def _item(e: dict) -> dict:
     categoria = e.get("categoria") if e.get("categoria") in prod_bot.CATEGORIAS_COMPRA else None
     if categoria in (None, "otro") and _SILOBOLSA.match(normalizar(e.get("producto") or "")):
         categoria = "silobolsa"
-    return {"producto_dicho": e.get("producto"), "principio_activo": e.get("principio_activo"), "en_compra": True, "cantidad": a_texto(e.get("cantidad")),
+    return {"producto_dicho": e.get("producto"), "principio_activo": e.get("principio_activo"),
+            "de_factura": bool(e.get("de_factura")), "en_compra": True, "cantidad": a_texto(e.get("cantidad")),
             "unidad": unidad, "precio": precio,
             "precio_por": None if precio is None else "total" if e.get("precio_por") == "total" else "unidad",
             "precio_unidad": precio_unidad,

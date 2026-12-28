@@ -3,7 +3,7 @@
 Todos los datos son obligatorios y van como texto; el que no está, vacío. Cada dato opcional o de más de un tipo agranda el
 esquema, y con 23 opcionales la API lo rechazó ("Schema is too complex", 28/12/2026). Lo cuida tests/unit/test_lector.py.
 """
-VERSION = "doc-4"
+VERSION = "doc-5"
 
 TIPOS_DOCUMENTO = ("factura", "nota_credito", "nota_debito", "remito", "presupuesto", "recibo", "carta_de_porte", "otro")
 UNIDADES = ("l", "cc", "kg", "g", "t", "m", "unidad", "bolsa", "envase", "otra")
@@ -48,7 +48,8 @@ Renglones, uno por cada línea del detalle, en orden (de todas las páginas, sin
 - descripcion: el texto tal como está.
 - producto: el nombre para reconocerlo, con marca o principio activo y concentración, sin código, envase ni lote
   ("0045 GLIFOSATO FULL II 66,2% X 20 LTS" es "Glifosato Full II 66,2%"). El principio activo entre paréntesis queda solo en la
-  descripcion.
+  descripcion ("NOMOLT (Teflubenzuron 15%) x 1 LT" es "Nomolt"). En semillas, la variedad ("HYBRID SF AGUARA6 G2 180K PS" es
+  "Aguara6 G2").
 - cantidad y unidad: las de la línea. "envase" es bidón, tambor, caja, balde o big bag; "bolsa" es bolsa.
 - contenido y contenido_unidad: cuánto trae cada unidad, bolsa o envase, si lo dice ("BIDON X 20 LTS" es 20 l; "BOLSA 50 KG" es
   50 kg; "4 X 5 L" es 20 l). En semillas, los kilos por bolsa, que pueden ir en su propia columna ("PESO KG UNITARIO"); "180K" son

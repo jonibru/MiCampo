@@ -139,6 +139,18 @@ def test_una_marca_desconocida_se_busca_por_su_principio_activo(worker, canal, m
                          (est["est"],)).fetchone()[0].startswith("Zafral")
 
 
+def test_otra_variedad_no_se_suma_a_la_que_se_parece(canal, modelo, est, mandar, pool, admin):
+    """«Girasol ADV5505» no es Girasol Aguará 6, y «Aguara6 G2» se pregunta: la variedad está escrita en el papel."""
+    girasol = admin.execute("select id from cultivo where nombre = 'Girasol'").fetchone()[0]
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        prod.crear_producto(conn, nombre="Girasol Aguará 6", categoria="semilla", unidad="bolsa", precio_usd="200",
+                            cultivo_id=girasol, kg_por_bolsa="10")
+    semilla = {"categoria": "semilla", "unidad": "bolsa", "contenido": 14.8, "contenido_unidad": "kg", "cultivo": "girasol"}
+    modelo.documento = facturas.leida(facturas.renglon("Girasol Hib. ADV5505 CL G2", **semilla))
+    mandar(est["tel_dueno"])
+    assert "ADV5505 CL G2: $ 1.000.000 en total; producto nuevo: semilla de Girasol, en bolsas de 14,8 kg" in canal.ultimo().texto
+
+
 def test_un_proveedor_que_termina_en_punto_no_lleva_dos(canal, modelo, est, mandar):
     modelo.documento = facturas.leida(emisor="Cooperativa Agrícola Ltda.")
     mandar(est["tel_dueno"])

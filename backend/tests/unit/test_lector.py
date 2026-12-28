@@ -261,6 +261,11 @@ def test_cantidades(cambios, cantidad, unidad, kg):
     ("MARCA (Glufosinato de Amonio 28%) x 20 LTS", "Marca", {}, "Marca 28%", "Glufosinato de Amonio 28%"),
     ("MARCA (Imazetapir 10.6%) x 20LTS", "Marca (Imazetapir 10.6%)", {}, "Marca 10,6%", "Imazetapir 10,6%"),
     ("MARCA 60 WG (Metsulfuron 60%) x KG", "Marca 60 WG", {}, "Marca 60 WG", "Metsulfuron 60%"),      # ya lo dice
+    ("MARCA (Teflubenzuron 15%) x 1 LT", "Marca Teflubenzuron 15%", {}, "Marca 15%", "Teflubenzuron 15%"),
+    ("MARCA 60 WG (Metsulfuron 60%)", "Marca 60 WG Metsulfuron 60%", {}, "Marca 60 WG", "Metsulfuron 60%"),
+    ("HYBRID SF AGUARA6 G2 180K PS", "Hybrid SF Aguara6 G2 180K PS", {"categoria": "semilla"}, "Aguara6 G2", None),
+    ("GIRASOL HIB. X 180K", "Girasol Hib. ADV5505 CL G2E 180K PS", {"categoria": "semilla"}, "Girasol ADV5505 CL G2E", None),
+    ("GIRASOL HIB. X 180K", "Girasol Hib. ADV5505 180K PS", {"categoria": "semilla", "cultivo": "girasol"}, "ADV5505", None),
     ("MARCA DUO (Alfacipermetrina 20% + Acetamiprid 10%)", "Marca Duo", {}, "Marca Duo", None),       # una mezcla
     ("GLIFOSATO 48% (ENV 20)", "Glifosato 48%", {}, "Glifosato 48%", None),
     ("SEMILLA (Germinación 90%)", "Semilla", {"categoria": "semilla"}, "Semilla", None)])

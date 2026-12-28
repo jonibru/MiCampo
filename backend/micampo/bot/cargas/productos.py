@@ -262,6 +262,9 @@ def resolver(conn, item: dict, nuevo) -> bool:
     if len(unico) == 1 and any(otra_concentracion(item["producto_dicho"], e.nombre, textos)
                                for e, textos in con_sus_alias(conn, unico)):
         exactos = []                                          # dijo 80% y hay 20%: se pregunta, nunca se elige solo
+    elif len(unico) == 1 and item.get("de_factura") and item.get("categoria") == "semilla" and not any(
+            lo_nombra(item["producto_dicho"], textos, e.cultivo) for e, textos in con_sus_alias(conn, unico)):
+        exactos = []                                          # la variedad está escrita en el papel: si es otra, se pregunta
     elif len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
         elegir_producto(item, como_opcion(unico[0]))
         return False

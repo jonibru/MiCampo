@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
 from micampo.bot.cargas.comun import a_texto, fmt_numero
+from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha
 from micampo.lector import controles
 from micampo.lector.lectura import Lectura
@@ -35,6 +36,8 @@ CATEGORIAS = {
 }
 _EN_LITROS_O_KILOS = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante")
 _ACTIVO = re.compile(r"\(\s*([^\W\d][^()+]{4,}?)\s*(\d+(?:[.,]\d+)?)\s*%\s*\)")      # uno solo: una mezcla se conoce por la marca
+# «HYBRID SF AGUARA6 G2 180K PS»: híbrido, girasol en inglés y las semillas por bolsa no son la variedad.
+_NO_ES_VARIEDAD = re.compile(r"\b(?:hybrid|h[ií]brido|h[ií]b\b\.?|sf|sunflower|\d+k(?:\s+ps)?)(?!\w)", re.IGNORECASE)
 _POR_UNIDAD = ("silobolsa", "repuesto")
 _BULTOS = ("bolsa", "envase", "unidad", "otra")
 
@@ -64,10 +67,18 @@ def _cantidad(r: dict) -> tuple[Decimal | None, str | None, Decimal | None]:
 
 def _nombre(r: dict) -> tuple[str, str | None]:
     """El producto y, si el papel lo aclara entre paréntesis, su principio activo con la concentración."""
+    if r["categoria"] == "semilla":
+        # Sin el cultivo, que va aparte: «Girasol ADV5505» se parece a cualquier otro girasol.
+        cultivo = normalizar(r["cultivo"] or "")
+        palabras = [p for p in _NO_ES_VARIEDAD.sub(" ", r["producto"]).split() if normalizar(p) != cultivo]
+        return " ".join(palabras) or r["producto"], None
     m = _ACTIVO.search(r["descripcion"] or "") if r["categoria"] in _EN_LITROS_O_KILOS else None
     if m is None:
         return r["producto"], None
-    nombre, numero = _ACTIVO.sub("", r["producto"]).strip() or m[1], m[2].replace(".", ",")
+    numero = m[2].replace(".", ",")
+    # El modelo a veces deja el principio activo pegado a la marca, con o sin paréntesis.
+    con_activo = re.compile(rf"\(?\s*{re.escape(m[1])}\s*(?:{re.escape(m[2])}\s*%)?\s*\)?", re.IGNORECASE)
+    nombre = " ".join(con_activo.sub(" ", r["producto"]).split()) or m[1]
     if numero not in re.findall(r"\d+(?:,\d+)?", nombre.replace(".", ",")):
         nombre += f" {numero}%"
     return nombre, f"{m[1]} {numero}%"
@@ -87,7 +98,7 @@ def pasar(lectura: Lectura) -> DeFactura:
         if cantidad is None and r["cantidad"] is not None:
             avisos.append(f"{r['producto']}: la factura dice {fmt_numero(r['cantidad'])} y no aclara cuánto trae cada envase.")
         producto, activo = _nombre(r)
-        items.append({"producto": producto, "principio_activo": activo, "cantidad": cantidad, "unidad": unidad, "precio": importe or None,
+        items.append({"producto": producto, "principio_activo": activo, "de_factura": True, "cantidad": cantidad, "unidad": unidad, "precio": importe or None,
                       "precio_por": "total" if importe else None, "categoria": r["categoria"], "cultivo": r["cultivo"],
                       "kg_por_bolsa": kg_por_bolsa})
     if afuera:
