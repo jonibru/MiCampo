@@ -24,6 +24,7 @@ from micampo.fechas import ZONA
 from micampo.operaciones import ErrorValidacion, SinPermiso
 from micampo.operaciones.autoria import quien_cargo
 from micampo.operaciones.campos import listar_campos
+from micampo.operaciones.granos import listar_granos, nombre_del_grano
 from micampo.operaciones.productos import listar_productos
 from micampo.operaciones.silobolsas import con_rotulo, listar_silobolsas
 
@@ -139,10 +140,20 @@ def silobolsas(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
     nombres = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
     total = f"{fmt_numero(sum(s.kg for s in todas) / 1000, 3)} t"
     n = len(todas)
+    granos = listar_granos(conn, grano.id if grano else None)
+    varias = granos.varias_campanas              # entonces no se suma todo junto y cada una dice la suya
+    if varias:
+        total = ", ".join(f"{fmt_numero(t.en_silobolsas / 1000, 3)} t de {nombre_del_grano(t.cultivo.lower(), t.anio)}"
+                          for t in granos.totales if t.silobolsas)
+    campanas = {s.id: " y ".join(nombre_del_grano(s.cultivo.lower(), c.anio) for c in s.campanas) for s in granos.silobolsas}
     lineas = [f"{grano.nombre} en silobolsas: {total} en {n}:" if grano
               else f"Tenés {n} silobolsa{'s' if n > 1 else ''} ({total}):"]
     for s in todas[:MAX_SILOBOLSAS]:
-        que = f"{fmt_numero(s.kg / 1000, 3)} t" + ("" if grano else f" de {s.cultivo.lower()}")
+        que = f"{fmt_numero(s.kg / 1000, 3)} t"
+        if varias:
+            que += f" de {campanas.get(s.id) or s.cultivo.lower()}"
+        elif not grano:
+            que += f" de {s.cultivo.lower()}"
         donde = f"en {nombres.get(s.lote_id, s.lote)}" if s.lote_id else "en la casa"
         lineas.append(f"- {con_rotulo(s.nombre)}: {que}, {donde}")
     if n > MAX_SILOBOLSAS:

@@ -118,6 +118,8 @@ Desde el 28/12. Una cosecha se carga una vez y suma al rinde del lote, al grano 
 - **A dónde fue:** silobolsa, acopio o ya vendido. Si fue a varios lugares, se arma una carga por lugar y se confirman juntas.
 - **Silobolsas:** con el nombre del lugar y un número (Isleta-01, Casa-02). Si no se dice cuál, pregunta y ofrece las abiertas del mismo grano o una nueva. Una misma bolsa puede tener grano de varios lotes y guarda cuánto puso cada uno. Armarla descuenta una vacía, como en Silobolsas; sumarle grano a una que ya está, no.
 - **Rinde:** los kilos cosechados sobre las ha limpias del ciclo. Lo muestra al confirmar. Mover, vender o vaciar no lo cambia.
+- **Por campaña:** al preguntar qué hay guardado, no suma el grano de un año con el de otro. Una silobolsa con grano de la campaña pasada no se ofrece ni recibe cosecha nueva.
+- **Encargado:** ve los kilos vendidos, pero no el precio, el comprador ni la condición, salvo que el dueño le deje ver todo.
 - **Bolsa mezclada:** lo que sale se reparte entre los lotes según lo que puso cada uno.
 - **Bolsa vacía:** saca lo que quedaba anotado, sin corregir el rinde.
 - **Venta:** precio en dólares o en pesos por tonelada (también entiende por kilo o quintal). En pesos usa el dólar que se diga o el de ese día. Se puede dejar para después. Es condición 1 salvo que se diga 2.

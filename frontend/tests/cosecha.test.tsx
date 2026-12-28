@@ -179,12 +179,28 @@ describe("los granos", () => {
   it("muestra cuánto hay por grano y de qué lotes es cada silobolsa", async () => {
     const e = embolsada();
     e.movimientos.push({ ...e.movimientos[0], id: "mo-2", lote_id: "lo-2", ciclo_id: "ci-2", toneladas: "40" });
+    const lote = (id: string) => e.lotes.find((l) => l.id === id)!;
+    lote("lo-2").ciclo = { ...lote("lo-1").ciclo!, id: "ci-2" };
     abrir("encargado", "/granos");
     const hay = within(await screen.findByRole("group", { name: "Cuánto hay de cada grano" }, { timeout: 5000 }));
+    expect(hay.getByText("Soja 2026/27")).toBeInTheDocument();
     expect(hay.getByText("100 t")).toBeInTheDocument();
     const bolsa = within(screen.getByRole("region", { name: "Silobolsas" }));
     expect(bolsa.getByText("Lote 1 (La Loma): 60 t")).toBeInTheDocument();
     expect(bolsa.getByText("Lote 2 (La Loma): 40 t")).toBeInTheDocument();
+  });
+
+  it("no suma dos campañas del mismo grano", async () => {
+    const e = embolsada();
+    const lote = (id: string) => e.lotes.find((l) => l.id === id)!;
+    lote("lo-2").ciclo = { ...lote("lo-1").ciclo!, id: "ci-2", nombre: "Soja 2025/26" };
+    e.silobolsas.push({ ...e.silobolsas[0], id: "bo-2", nombre: "Casa-02" });
+    e.movimientos.push({ ...e.movimientos[0], id: "mo-2", lote_id: "lo-2", ciclo_id: "ci-2", silobolsa_id: "bo-2", toneladas: "40" });
+    abrir("dueno", "/granos");
+    const hay = within(await screen.findByRole("group", { name: "Cuánto hay de cada grano" }, { timeout: 5000 }));
+    expect(hay.getByText("Soja 2026/27").parentElement).toHaveTextContent("60 t");
+    expect(hay.getByText("Soja 2025/26").parentElement).toHaveTextContent("40 t");
+    expect(within(screen.getByRole("region", { name: "Silobolsas" })).getByText(/^Soja 2025\/26 · /)).toBeInTheDocument();
   });
 
   it("lo vendido sin precio se completa después", async () => {
@@ -200,9 +216,10 @@ describe("los granos", () => {
 
   it("el encargado ve lo vendido, sin poder ponerle precio", async () => {
     const e = embolsada();
-    e.movimientos.push({ ...e.movimientos[0], id: "mo-3", tipo: "venta", lote_id: null, ciclo_id: null, toneladas: "30", vendido: true, condicion: 1 });
+    e.movimientos.push({ ...e.movimientos[0], id: "mo-3", tipo: "venta", lote_id: null, ciclo_id: null, toneladas: "30", vendido: true, condicion: 1, comprador: "Molino" });
     abrir("encargado", "/granos");
-    await screen.findByRole("region", { name: "Vendido sin precio" }, { timeout: 5000 });
+    expect(await screen.findByRole("region", { name: "Vendido sin precio" }, { timeout: 5000 })).toHaveTextContent("30 t de soja");
+    expect(screen.queryByText(/Molino/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Poner precio/ })).not.toBeInTheDocument();
   });
 

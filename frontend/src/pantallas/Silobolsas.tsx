@@ -8,11 +8,11 @@ import { AvisoReintentar } from "../ui/Dato";
 import { Dibujo } from "../ui/dibujos";
 import { Icono } from "../ui/iconos";
 import { primeraMayuscula } from "../ui/ordenes";
-import { toneladas, useDonde } from "../ui/silobolsas";
+import { granoDe, toneladas, useDonde } from "../ui/silobolsas";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaRelativa } from "../util/fechas";
 
-// Silobolsas (RN-33): cada una con lo que tiene y dónde está, y el total por grano. Sin importes: la ven el dueño y el
+// Silobolsas (RN-33): cada una con lo que tiene y dónde está, y el total por grano y campaña. Sin importes: la ven el dueño y el
 // encargado (RB-18). Se cargan en /silobolsas/nueva.
 
 export function Silobolsas() {
@@ -32,28 +32,30 @@ export function Silobolsas() {
   );
 }
 
+const clave = (t: ListaSilobolsas["totales"][number]) => `${t.cultivo.id}-${t.campana}`;
+
 function Bolsas({ lista }: { lista: ListaSilobolsas }) {
   const { state } = useLocation();
   const donde = useDonde();
   const [grano, setGrano] = useState<string | null>(null);
   // Si se anuló la última de ese grano, se vuelve a ver todo.
-  const elegido = lista.totales.some((t) => t.cultivo.id === grano) ? grano : null;
+  const elegido = lista.totales.find((t) => clave(t) === grano) ?? null;
   return (
     <>
       <section className="hoja" aria-label="Total por grano">
         <h2 className="hoja__titulo">Por grano</h2>
-        {lista.totales.length === 1 ? <p className="total" style={{ margin: 0 }}>{lista.totales[0].cultivo.nombre}: {toneladas(lista.totales[0].toneladas)}</p> : (
+        {lista.totales.length === 1 ? <p className="total" style={{ margin: 0 }}>{granoDe(lista.totales[0], lista.totales)}: {toneladas(lista.totales[0].toneladas)}</p> : (
           <div className="solapas" style={{ marginBottom: 0 }}>
             <button type="button" className={`boton${elegido === null ? " boton--elegido" : ""}`} aria-pressed={elegido === null} onClick={() => setGrano(null)}>Todas</button>
             {lista.totales.map((t) => (
-              <button key={t.cultivo.id} type="button" className={`boton${elegido === t.cultivo.id ? " boton--elegido" : ""}`} aria-pressed={elegido === t.cultivo.id}
-                onClick={() => setGrano(t.cultivo.id)}>{t.cultivo.nombre}: {toneladas(t.toneladas)}</button>
+              <button key={clave(t)} type="button" className={`boton${elegido === t ? " boton--elegido" : ""}`} aria-pressed={elegido === t}
+                onClick={() => setGrano(clave(t))}>{granoDe(t, lista.totales)}: {toneladas(t.toneladas)}</button>
             ))}
           </div>
         )}
       </section>
       <ul className="bolsas" aria-label="Silobolsas cargadas">
-        {lista.silobolsas.filter((s) => elegido === null || s.cultivo.id === elegido).map((s) => (
+        {lista.silobolsas.filter((s) => elegido === null || elegido.ids.includes(s.id)).map((s) => (
           <li key={s.id}>
             <Link className="hoja fila bolsa" to={`/silobolsas/${s.id}`} state={{ de: { a: "/silobolsas", texto: "Silobolsas", estado: state } }}>
               <Dibujo nombre="silobolsas" />

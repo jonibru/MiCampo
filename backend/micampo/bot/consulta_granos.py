@@ -46,6 +46,11 @@ def rinde(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
     pares = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
     nombres = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
     total = toneladas(sum((c.kg for c in ciclos), Decimal(0)))
+    por_ciclo: dict[str, Decimal] = defaultdict(Decimal)
+    for c in ciclos:
+        por_ciclo[c.ciclo] += c.kg
+    if len(por_ciclo) > 1:                       # no se suman granos ni campañas distintas
+        total = ", ".join(f"{toneladas(kg)} de {ciclo[0].lower()}{ciclo[1:]}" for ciclo, kg in por_ciclo.items())
     lineas = [f"Cosechado{f' en {lugar.en}' if lugar else ''}: {total} en {len(ciclos)} lote{'s' if len(ciclos) > 1 else ''}:"]
     lineas += [f"- {nombres.get(c.lote_id, c.lote)}, {c.ciclo}: {toneladas(c.kg)}"
                + (f", {fmt_numero(c.rinde)} kg/ha" if c.rinde is not None else "") for c in ciclos[:MAX_LINEAS]]
@@ -68,7 +73,10 @@ def en_acopios(conn: psycopg.Connection, cultivo_id=None) -> list[str]:
     g = op.listar_granos(conn, cultivo_id)
     por_acopio: dict[str, list[str]] = defaultdict(list)
     for a in g.acopios:
-        por_acopio[a.acopio].append(f"{toneladas(a.kg)} de {a.cultivo.lower()}")
+        if g.varias_campanas:
+            por_acopio[a.acopio] += [f"{toneladas(c.kg)} de {op.nombre_del_grano(a.cultivo.lower(), c.anio)}" for c in a.campanas]
+        else:
+            por_acopio[a.acopio].append(f"{toneladas(a.kg)} de {a.cultivo.lower()}")
     lineas = ["En acopios:", *(f"- {acopio}: {', '.join(que)}" for acopio, que in por_acopio.items())] if por_acopio else []
     if g.sin_precio:
         n = len(g.sin_precio)

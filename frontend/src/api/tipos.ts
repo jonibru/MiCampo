@@ -302,7 +302,8 @@ export interface Silobolsa {
 export interface ListaSilobolsas {
   /** El primer "Silobolsa N" que no usa ninguna vigente. */
   nombre_sugerido: string;
-  totales: { cultivo: { id: string; nombre: string }; toneladas: string; silobolsas: number }[];
+  /** Por grano y campaña; `ids`, las silobolsas de cada uno. */
+  totales: { cultivo: { id: string; nombre: string }; campana: string | null; toneladas: string; silobolsas: number; ids: string[] }[];
   silobolsas: Silobolsa[];
 }
 
@@ -350,6 +351,9 @@ export interface CargaGrano {
 
 interface ConNombre { id: string; nombre: string }
 
+/** Lo que hay de una campaña ("2026/27"); null si no se sabe de qué lote salió. */
+export interface DeCampana { campana: string | null; toneladas: string }
+
 export interface SilobolsaConGrano extends ConNombre {
   cultivo: ConNombre;
   fecha: string;
@@ -358,14 +362,17 @@ export interface SilobolsaConGrano extends ConNombre {
   toneladas: string;
   /** Lo que salió de más: falta cargar algo o hay algo mal (RN-32). */
   faltante: string;
+  campanas: DeCampana[];
   /** De qué lotes es lo que tiene; sin nombre si no se sabe. */
   lotes: { id: string | null; nombre: string | null; campo: string | null; toneladas: string }[];
 }
 
 export interface Granos {
   silobolsas: SilobolsaConGrano[];
-  acopios: { acopio: ConNombre; cultivo: ConNombre; toneladas: string; faltante: string }[];
-  sin_precio: { id: string; fecha: string; cultivo: string; toneladas: string; de: string; comprador: string | null; condicion: number }[];
+  acopios: { acopio: ConNombre; cultivo: ConNombre; toneladas: string; faltante: string; campanas: DeCampana[] }[];
+  /** Lo guardado de cada grano, por campaña: no se suma el de un año con el de otro. */
+  totales: { cultivo: ConNombre; campana: string | null; toneladas: string; en_silobolsas: string; en_acopios: string }[];
+  sin_precio: { id: string; fecha: string; cultivo: string; toneladas: string; de: string; comprador: string | null; condicion: number | null }[];
   lista_acopios: ConNombre[];
 }
 

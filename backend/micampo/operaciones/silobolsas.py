@@ -202,24 +202,6 @@ def obtener_silobolsa(conn: psycopg.Connection, silobolsa_id: UUID) -> Silobolsa
     return SilobolsaCargada(*fila)
 
 
-@dataclass(frozen=True)
-class TotalPorGrano:
-    cultivo_id: UUID
-    cultivo: str
-    kg: Decimal
-    silobolsas: int
-
-
-def totales_por_grano(silobolsas: list[SilobolsaCargada]) -> list[TotalPorGrano]:
-    """Cuánto hay de cada grano, del que más hay al que menos."""
-    grupos: dict[UUID, list[SilobolsaCargada]] = {}
-    for s in silobolsas:
-        grupos.setdefault(s.cultivo_id, []).append(s)
-    totales = [TotalPorGrano(c, g[0].cultivo, sum((s.kg for s in g), start=Decimal(0)), len(g))
-               for c, g in grupos.items()]
-    return sorted(totales, key=lambda t: (-t.kg, t.cultivo))
-
-
 def nombre_sugerido(conn: psycopg.Connection, ocupados: tuple[str, ...] = ()) -> str:
     """"Silobolsa N", con el primer número que no use ninguna vigente. `ocupados`: otros nombres que tampoco (las
     demás silobolsas del mismo mensaje, que todavía no se cargaron)."""

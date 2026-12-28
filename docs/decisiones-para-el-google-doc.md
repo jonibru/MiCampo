@@ -10,7 +10,7 @@ El código, las migraciones y otros documentos que nombran este archivo, o `deci
 
 ## 28/12/2026: cosecha y granos
 
-Reglas acordadas ese día para cargar la cosecha. **Cambia RN-06, RN-20, RN-22, RN-33 y RB-24, y adelanta RF-41.** Joni la revisó el 28/12 y lo que marcó está corregido; abajo quedan los puntos para definir.
+Reglas acordadas ese día para cargar la cosecha. **Cambia RN-06, RN-20, RN-22, RN-33, RB-18 y RB-24, y adelanta RF-41.** Joni la revisó el 28/12 y lo que marcó está corregido.
 
 #### RN-06, vuelve
 
@@ -32,15 +32,21 @@ Reglas acordadas ese día para cargar la cosecha. **Cambia RN-06, RN-20, RN-22, 
 
 > El bot carga cosechas, envíos, ventas, alquileres pagados con grano, consumos o pérdidas y silobolsas vacías, con confirmación. Lo que falte lo pregunta; el precio se puede dejar para después. Guarda lo que mostró: si algo cambió antes del "Sí", vuelve a preguntar (28/12/2026).
 
-#### Para definir
+#### RN-33, se agrega
 
-Hoy funciona como dice cada punto, hasta que se decida.
+> El grano guardado se cuenta por campaña: no se suma el de un año con el de otro, y una silobolsa con grano de una campaña no recibe el de otra. Si no se sabe de qué lote salió, queda sin campaña. En un acopio, lo que sale se reparte según lo que hay de cada una (28/12/2026).
+
+#### RB-18, se agrega
+
+> De una venta de grano, el encargado ve los kilos. El precio, el comprador y la condición los ve solo si el dueño le deja ver todo (28/12/2026).
+
+#### Quedan como están
+
+Acordado con Maxi el 28/12. Falta confirmar si en condición 2 tampoco hay comisión.
 
 - **Flete del grano guardado (RN-22):** el margen le descuenta el flete estimado también a lo que no salió. En condición 2 no descuenta flete ni comisión.
-- **Precio de referencia (RN-22):** queda fijo al cerrar el ciclo.
-- **Silobolsas de distintas campañas:** se suman en el total del grano, sin separar por campaña.
-- **Reparto (RN-33):** vale también en el acopio y entre campañas. Al vaciar una silobolsa, el sobrante sale del stock y no se cobra.
-- **Encargado (RB-18):** ve comprador, condición y cantidades vendidas, sin los precios.
+- **Precio de referencia (RN-22):** queda fijo al cerrar el ciclo, y lo reemplaza el real a medida que se vende.
+- **Reparto y sobrante (RN-33):** el reparto vale también en el acopio. Al vaciar una silobolsa, el sobrante sale del stock y no se cobra.
 
 #### Registro de decisiones, filas nuevas
 

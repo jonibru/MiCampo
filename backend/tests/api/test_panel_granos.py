@@ -283,3 +283,42 @@ def test_consumo_y_salida_de_mas(cliente, est):
 
 def test_sin_sesion(cliente):
     assert cliente.get("/api/granos").status_code == 401
+
+
+def test_por_campana_y_sin_ofrecer_las_de_otra(cliente, est, admin):
+    viejo = admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) values (%s, %s, 'Viejo', 50) "
+                          "returning id", (est["est"], est["campo"])).fetchone()[0]
+    sembrar(admin, est, viejo, ha=50, inicio="2025-07-20", anio=2025)
+    cosechar(cliente, est, a_bolsa("80", "Casa-01"), lote_id=str(viejo))
+    cosechar(cliente, est, a_bolsa("60", "Casa-02"), {"destino": "acopio", "toneladas": "20", "acopio": "Unión Agrícola"})
+    g = pedir(cliente, est, "granos")
+    assert [(t["cultivo"]["nombre"], t["campana"], t["toneladas"], t["en_silobolsas"], t["en_acopios"]) for t in g["totales"]] == [
+        ("Girasol", "2026/27", "80", "60", "20"), ("Girasol", "2025/26", "80", "80", "0")]
+    assert {s["nombre"]: s["campanas"] for s in g["silobolsas"]}["Casa-01"] == [{"campana": "2025/26", "toneladas": "80"}]
+    assert g["acopios"][0]["campanas"] == [{"campana": "2026/27", "toneladas": "20"}]
+    lista = pedir(cliente, est, "silobolsas", "h_encargado")
+    assert [(t["campana"], t["toneladas"], t["silobolsas"]) for t in lista["totales"]] == [("2026/27", "60", 1), ("2025/26", "80", 1)]
+    nombres = {s["id"]: s["nombre"] for s in lista["silobolsas"]}
+    assert [[nombres[i] for i in t["ids"]] for t in lista["totales"]] == [["Casa-02"], ["Casa-01"]]
+    opciones = pedir(cliente, est, f"cosechas/opciones?lote_id={est['lote']}")
+    assert [s["nombre"] for s in opciones["silobolsas"]] == ["Casa-02"]
+    vieja = next(s["id"] for s in g["silobolsas"] if s["nombre"] == "Casa-01")
+    r = cosechar(cliente, est, {"destino": "bolson", "toneladas": "10", "silobolsa_id": vieja}, estado=422)
+    assert (r["campo"], r["codigo"]) == ("partes.0.silobolsa", "silobolsa_otra_campana")
+
+
+def test_el_encargado_no_ve_comprador_ni_condicion(cliente, est, admin):
+    def venta(clave):
+        return ok(cliente.post("/api/cosechas", headers=clave, json={"fecha": HOY, "lote_id": str(est["lote"]), "partes": [
+            {"destino": "directa", "toneladas": "30", "condicion": 2, "comprador": "Molino"}]}), 201)
+    # Con «todo» lo ve; al bajarle el permiso, el mismo pedido repetido ya no lo dice.
+    admin.execute("update establecimiento set visibilidad_encargado = 'todo' where id = %s", (est["est"],))
+    clave = con_clave(est["h_encargado"])
+    carga = venta(clave)["cargas"][0]
+    assert (carga["comprador"], carga["condicion"]) == ("Molino", 2) and carga["que_fue"].endswith("vendidas a Molino")
+    for visibilidad in ("costos", "sin_costos"):
+        admin.execute("update establecimiento set visibilidad_encargado = %s where id = %s", (visibilidad, est["est"]))
+        for r in (venta(clave), pedir(cliente, est, "granos", "h_encargado"),
+                  pedir(cliente, est, "historial?tipo=grano", "h_encargado")):
+            assert "Molino" not in str(r) and "'condicion': 2" not in str(r) and "30" in str(r)
+    assert pedir(cliente, est, "granos")["sin_precio"][0]["condicion"] == 2

@@ -32,7 +32,11 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             g = op.listar_granos(conn)
             return {"silobolsas": [_silobolsa(s) for s in g.silobolsas],
                     "acopios": [{"acopio": _par(a.acopio_id, a.acopio), "cultivo": _par(a.cultivo_id, a.cultivo),
-                                 "toneladas": _toneladas(a.kg), "faltante": _toneladas(a.faltante)} for a in g.acopios],
+                                 "toneladas": _toneladas(a.kg), "faltante": _toneladas(a.faltante),
+                                 "campanas": _campanas(a.campanas)} for a in g.acopios],
+                    "totales": [{"cultivo": _par(t.cultivo_id, t.cultivo), "campana": campana(t.anio), "toneladas": _toneladas(t.kg),
+                                 "en_silobolsas": _toneladas(t.en_silobolsas), "en_acopios": _toneladas(t.en_acopios)}
+                                for t in g.totales],
                     "sin_precio": [{"id": str(v.id), "fecha": v.fecha.isoformat(), "cultivo": v.cultivo,
                                     "toneladas": _toneladas(v.kg), "de": v.de, "comprador": v.comprador,
                                     "condicion": v.condicion} for v in g.sin_precio],
@@ -48,7 +52,8 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             return {"ciclo": {"id": str(ciclo.id), "nombre": ciclo.nombre, "ha": str(ciclo.ha),
                               "cultivo": _par(ciclo.cultivo_id, ciclo.cultivo)},
                     "cosechado": _toneladas(kg), "rinde": numero_json(rinde),
-                    "silobolsas": [_silobolsa(s) for s in op.listar_granos(conn, ciclo.cultivo_id).silobolsas],
+                    "silobolsas": [_silobolsa(s) for s in op.listar_granos(conn, ciclo.cultivo_id).silobolsas
+                                   if not s.es_de_otra(ciclo.campana_anio)],
                     "nombre_en_lote": op.nombre_para_cosecha(conn, lote.campo),
                     "nombre_en_casa": op.nombre_para_cosecha(conn, None),
                     "acopios": _acopios(conn),
@@ -224,6 +229,15 @@ def _par(id_: UUID, nombre: str) -> dict:
     return {"id": str(id_), "nombre": nombre}
 
 
+def campana(anio: int | None) -> str | None:
+    """"2026/27", o None si no se sabe."""
+    return None if anio is None else f"{anio}/{(anio + 1) % 100:02d}"
+
+
+def _campanas(partes: list[op.DeCampana]) -> list[dict]:
+    return [{"campana": campana(c.anio), "toneladas": _toneladas(c.kg)} for c in partes]
+
+
 def _acopios(conn) -> list[dict]:
     return [_par(a.id, a.nombre) for a in op.listar_acopios(conn)]
 
@@ -231,7 +245,7 @@ def _acopios(conn) -> list[dict]:
 def _silobolsa(s: op.SilobolsaConGrano) -> dict:
     return {"id": str(s.id), "nombre": s.nombre, "cultivo": _par(s.cultivo_id, s.cultivo), "fecha": s.fecha.isoformat(),
             "donde": None if s.lote is None else {"nombre": s.lote, "campo": s.campo}, "toneladas": _toneladas(s.kg),
-            "faltante": _toneladas(s.faltante),
+            "faltante": _toneladas(s.faltante), "campanas": _campanas(s.campanas),
             "lotes": [{"id": None if x.lote_id is None else str(x.lote_id), "nombre": x.lote, "campo": x.campo,
                        "toneladas": _toneladas(x.kg)} for x in s.lotes]}
 

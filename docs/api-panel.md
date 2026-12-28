@@ -1134,7 +1134,7 @@ Todas las vigentes, de la más nueva a la más vieja. Sin fechas: una silobolsa 
 ```json
 {
   "nombre_sugerido": "Silobolsa 4",
-  "totales": [{ "cultivo": { "id": "uuid", "nombre": "Girasol" }, "toneladas": "209.5", "silobolsas": 2 }],
+  "totales": [{ "cultivo": { "id": "uuid", "nombre": "Girasol" }, "campana": "2026/27", "toneladas": "209.5", "silobolsas": 2, "ids": ["uuid", "uuid"] }],
   "silobolsas": [
     { "id": "uuid", "nombre": "Silobolsa 3", "fecha": "2026-12-23",
       "lote": { "id": "uuid", "nombre": "Lote 5", "campo": "Campo Norte" },
@@ -1149,6 +1149,7 @@ Todas las vigentes, de la más nueva a la más vieja. Sin fechas: una silobolsa 
 - `lote` es dónde está: `null` es la casa. `lote_origen`, `variedad` y `humedad`: `null` si no se dijeron.
 - `vacia`: `id` y `nombre` de la vacía que se descontó del stock, o `null`.
 - `toneladas` va sin ceros de más ("120", "85.5"). La base guarda kilos.
+- `totales`: por grano y campaña (`null` si no se sabe de qué lote salió). `ids` son sus silobolsas.
 - `nombre_sugerido`: "Silobolsa N", con el primer número que no use ninguna vigente. Es lo que el formulario pone en Nombre.
 - `totales`: por grano, del que más hay al que menos.
 
@@ -1173,7 +1174,7 @@ Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura."
 
 ## Cosecha y granos (28/12/2026; RF-14, RF-16, RF-30, RN-20, RN-33, RB-18) · implementado
 
-Lo que sale de un lote y a dónde fue: una silobolsa, un acopio o vendido directo. Con eso sale el rinde (kg cosechados por ha sembrada), cuánto grano hay y dónde, y el margen del lote. Operación: `micampo/operaciones/granos.py`, la misma del bot. Lo cargan el dueño y el encargado. Las cantidades van en toneladas y como texto; el rinde, en kg por ha. Los precios y el margen van en `null` a quien no ve todo (RB-18).
+Lo que sale de un lote y a dónde fue: una silobolsa, un acopio o vendido directo. Con eso sale el rinde (kg cosechados por ha sembrada), cuánto grano hay y dónde, y el margen del lote. Operación: `micampo/operaciones/granos.py`, la misma del bot. Lo cargan el dueño y el encargado. Las cantidades van en toneladas y como texto; el rinde, en kg por ha. Los precios, el comprador, la condición y el margen van en `null` a quien no ve todo (RB-18), y `que_fue` no nombra al comprador.
 
 **Una carga** (`grano`, igual en todas las respuestas y en el historial):
 
@@ -1211,11 +1212,13 @@ Lo que sale de un lote y a dónde fue: una silobolsa, un acopio o vendido direct
 
 ### `GET /api/granos`
 
-`{ "silobolsas": [...], "acopios": [{ "acopio", "cultivo", "toneladas", "faltante" }], "sin_precio": [{ "id", "fecha", "cultivo", "toneladas", "de", "comprador", "condicion" }], "lista_acopios": [{ "id", "nombre" }] }`. Las silobolsas, solo las que tienen grano (o quedaron en negativo): `id`, `nombre`, `cultivo`, `fecha`, `donde` (`null` es la casa), `toneladas`, `faltante` (lo que salió de más; "0" si nada) y `lotes`, con lo que hay de cada uno (`id` y `nombre` en `null` si no se sabe).
+`{ "silobolsas": [...], "acopios": [{ "acopio", "cultivo", "toneladas", "faltante", "campanas" }], "totales": [{ "cultivo", "campana", "toneladas", "en_silobolsas", "en_acopios" }], "sin_precio": [{ "id", "fecha", "cultivo", "toneladas", "de", "comprador", "condicion" }], "lista_acopios": [{ "id", "nombre" }] }`. Las silobolsas, solo las que tienen grano (o quedaron en negativo): `id`, `nombre`, `cultivo`, `fecha`, `donde` (`null` es la casa), `toneladas`, `faltante` (lo que salió de más; "0" si nada), `campanas` y `lotes`, con lo que hay de cada uno (`id` y `nombre` en `null` si no se sabe).
+
+`totales` va por grano y campaña ("2026/27"): no se suma el grano de un año con el de otro. `campanas` es `[{ "campana", "toneladas" }]`, la más nueva primero. `campana` en `null`: no se sabe de qué lote salió.
 
 ### `GET /api/cosechas/opciones?lote_id=uuid&dia=AAAA-MM-DD`
 
-Para armar la carga: `ciclo` (con su `cultivo` y `ha`), `cosechado` y `rinde` hasta ahora, `silobolsas` de ese grano, `nombre_en_lote` y `nombre_en_casa` (los que siguen: "Isleta-01", "Casa-02"), `acopios` y `vacias`. 422 `lote_id` con `codigo` `ciclo_sin_siembra` si el lote no tiene una siembra cargada.
+Para armar la carga: `ciclo` (con su `cultivo` y `ha`), `cosechado` y `rinde` hasta ahora, `silobolsas` de ese grano (sin las de otra campaña), `nombre_en_lote` y `nombre_en_casa` (los que siguen: "Isleta-01", "Casa-02"), `acopios` y `vacias`. 422 `lote_id` con `codigo` `ciclo_sin_siembra` si el lote no tiene una siembra cargada.
 
 ### `POST /api/cosechas` (con clave contra duplicados)
 
@@ -1232,7 +1235,7 @@ Para armar la carga: `ciclo` (con su `cultivo` y `ha`), `cosechado` y `rinde` ha
 
 - `ciclo_id` (opcional): la siembra que mostraba la pantalla. Si ese día le toca a otra, 422 en `lote_id` con `codigo` `ciclo_cambio`. El día del cierre vale el ciclo que cierra (RN-02).
 - `moneda` (`USD` si no se dice, o `ARS`) y `tipo_cambio` (opcional; sin él, el dólar de ese día).
-- Una silobolsa no pasa de 500 t (RN-33): 422 en `partes.N.silobolsa` con `codigo` `silobolsa_llena`.
+- Una silobolsa no pasa de 500 t (RN-33): 422 en `partes.N.silobolsa` con `codigo` `silobolsa_llena`. Tampoco recibe grano de otra campaña: `silobolsa_otra_campana`.
 - **Kilos que parecen ya cargados:** 422 en `partes.N.repetida`. Con `codigo` `silobolsa_ya_cargada`, la silobolsa se cargó antes sin cosecha: se manda de nuevo con `"repetida": "misma"` (la cosecha queda unida a esos kilos, que no se suman otra vez) o `"otra"`. Con `cosecha_repetida` hay otra cosecha igual: solo vale `"otra"`.
 
 ### `POST /api/granos/salidas` (con clave contra duplicados)

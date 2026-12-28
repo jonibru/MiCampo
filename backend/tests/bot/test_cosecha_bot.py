@@ -685,3 +685,40 @@ def test_se_puede_pedir_que_no_descuente_la_vacia(decir, vacias):
     assert "Descuenta" not in r and "No hay silobolsas vacías" not in r
     decir("sí")
     assert vacias() == 10
+
+
+# Campañas -------------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def vieja(admin, est, embolsar):
+    """Una silobolsa con girasol del año pasado."""
+    est["ciclos"]["viejo"] = admin.execute(
+        "insert into ciclo (establecimiento_id, lote_id, cultivo_id, estado, campana_anio, fecha_inicio, ha_limpias) "
+        "values (%s, %s, %s, 'abierto', 2025, '2025-07-20', 50) returning id",
+        (est["est"], est["La Loma/Lote 9"], est["cultivos"]["Girasol"])).fetchone()[0]
+    return embolsar("Isleta-01", "80", lote="viejo")
+
+
+def test_no_ofrece_ni_usa_la_silobolsa_de_otra_campana(decir, granos, vieja):
+    decir("hoy cosechamos 100 toneladas en el lote 3", HOY_100)
+    assert "Isleta-02 (nueva)" in decir("En silobolsa")
+    decir("No")
+    r = decir("100 del lote 3 a la isleta 1", cosecha(parte("silobolsa", cantidad=100, unidad="t", silobolsa="isleta 1"),
+                                                      fecha_dicha="hoy", lote="3", campo="Isleta"))
+    assert "La Silobolsa Isleta-01 tiene girasol 2025/26. Elegí otra o una nueva." in r
+    assert "Isleta-02 (nueva)" in decir("una nueva")
+    decir("sí")
+    assert granos()[0] == {"Isleta-01": 80000, "Isleta-02": 100000}
+
+
+def test_las_consultas_separan_las_campanas(decir, modelo, pool, est, vieja, embolsar):
+    embolsar("Casa-01", "60")
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        acopio = op.acopio_por_nombre(conn, "Unión Agrícola")
+        op.cargar_salida(conn, op.preparar_salida(hoy=date(2026, 12, 3), tipo="envio", fecha=date(2026, 12, 2), toneladas="20",
+                                                  silobolsa_id=vieja, acopio_destino_id=acopio))
+    r = preguntar(decir, modelo, "¿qué hay guardado?", consulta="silobolsas")
+    assert r.startswith("Tenés 2 silobolsas (60 t de girasol 2026/27, 60 t de girasol 2025/26):\n")
+    assert "- Isleta-01: 60 t de girasol 2025/26" in r.replace("Silobolsa ", "") and "- Unión Agrícola: 20 t de girasol 2025/26" in r
+    r = preguntar(decir, modelo, "¿cuánto cosechamos?", consulta="rinde")
+    assert "60 t de girasol 2026/27" in r.split("\n")[0] and "80 t de girasol 2025/26" in r.split("\n")[0]

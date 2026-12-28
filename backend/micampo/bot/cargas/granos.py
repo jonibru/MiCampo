@@ -447,7 +447,7 @@ class Cosecha:
                 if datos["destino"] == "vendido":
                     detalle = _detalle_venta(datos, op.obtener_movimiento(conn, op.movimiento_de_cosecha(conn, id_))) + detalle
         except ErrorValidacion as e:
-            if e.codigo == "silobolsa_llena":
+            if e.codigo in ("silobolsa_llena", "silobolsa_otra_campana"):
                 return self._llena(conn, datos, str(e))
             if e.codigo == "sin_que_unir":
                 datos.update(unir=False, repetida=None, silobolsa_id=None)
@@ -473,9 +473,16 @@ class Cosecha:
         return Revision(falta="repetida", opciones=[("otra", "Es otra"), ("misma", "Es la misma")],
                         error=f"Ya hay {_kg_t(p.kg)} de {datos['cultivo_nombre'].lower()} {donde}, del {formatear_fecha(p.fecha)}.")
 
+    @staticmethod
+    def _abiertas(conn, datos: dict) -> tuple[list, list]:
+        """Las silobolsas con ese grano a las que puede ir la cosecha, y las que no, porque son de otra campaña."""
+        anio = conn.execute("select campana_anio from ciclo where id = %s", (datos["ciclo_id"],)).fetchone()[0]
+        todas = op.listar_granos(conn, UUID(datos["cultivo_id"])).silobolsas
+        return [b for b in todas if not b.es_de_otra(anio)], [(b, op.de_otra_campana(b, anio)) for b in todas if b.es_de_otra(anio)]
+
     def _llena(self, conn, datos: dict, error: str) -> Revision:
         datos.update(silobolsa_id=None, silobolsa_dicha=None, silobolsa_nueva=False, nombre=None, nombre_propuesto=False)
-        return self._cual(datos, op.listar_granos(conn, UUID(datos["cultivo_id"])).silobolsas, error)
+        return self._cual(datos, self._abiertas(conn, datos)[0], error)
 
     @staticmethod
     def _falta_fecha(datos: dict) -> Revision | None:
@@ -564,7 +571,7 @@ class Cosecha:
     def _resolver_silobolsa(self, conn, datos: dict) -> Revision | tuple[str | None, list[str]]:
         """A qué silobolsa va: una que ya está o una nueva. Devuelve el aviso de lo que cambió, si ya se había mostrado, y los
         que no frenan la carga."""
-        abiertas = op.listar_granos(conn, UUID(datos["cultivo_id"])).silobolsas
+        abiertas, de_otra = self._abiertas(conn, datos)
         if datos.get("armada") and not datos.get("silobolsa_id"):               # se corrige una que se armó con esta cosecha
             sigue = next((b for b in abiertas if normalizar(b.nombre) == normalizar(datos["nombre"])), None)
             if sigue:
@@ -575,13 +582,18 @@ class Cosecha:
                 datos.update(nombre=bolsa.nombre, nombre_propuesto=False, comparte=False, vacia=None)
                 datos.pop("vacia_mostrada", None)
                 return None, []
+            error = next((por_que for b, por_que in de_otra if str(b.id) == datos["silobolsa_id"]), "Esa silobolsa ya no está.")
             datos.update(silobolsa_id=None, silobolsa_dicha=None)
-            return self._cual(datos, abiertas, "Esa silobolsa ya no está.")
+            return self._cual(datos, abiertas, error)
         if datos.get("silobolsa_dicha") and not datos.get("silobolsa_nueva"):
             dichas = [abiertas[k] for k in _buscar_bolsa(datos["silobolsa_dicha"], [b.nombre for b in abiertas])]
             if len(dichas) == 1:
                 datos["silobolsa_id"] = str(dichas[0].id)
                 return self._resolver_silobolsa(conn, datos)
+            otras = [de_otra[k][1] for k in _buscar_bolsa(datos["silobolsa_dicha"], [b.nombre for b, _ in de_otra])]
+            if not dichas and otras:
+                datos["silobolsa_dicha"] = None
+                return self._cual(datos, abiertas, otras[0])
             if dichas or not _nombre_nuevo(datos["silobolsa_dicha"]):
                 error = None if dichas else f"No encontré la silobolsa «{datos['silobolsa_dicha']}» con {datos['cultivo_nombre'].lower()}."
                 datos["silobolsa_dicha"] = None

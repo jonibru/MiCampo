@@ -660,3 +660,82 @@ def test_nunca_se_pierde_ni_se_duplica_un_kilo(semilla):
             assert min([d.guardado, d.alquiler, d.ajustado, *(p.kg for p in d.vendido)]) >= 0
     for partes in e.lugares.values():
         assert all(kg >= 0 for kg in partes.values())
+
+
+# Campañas -------------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def otra_campana(admin, est):
+    """El girasol del año pasado, en el lote que hoy no tiene siembra."""
+    est["ciclo_2025"] = sembrar(admin, est, est["sin_sembrar"], ha=50, inicio=date(2025, 7, 20), anio=2025)
+    return est
+
+
+def totales(conn):
+    return [(g.nombre_del_grano(t.cultivo, t.anio), t.en_silobolsas / 1000, t.en_acopios / 1000, t.silobolsas)
+            for t in g.listar_granos(conn).totales]
+
+
+def test_lo_guardado_no_suma_campanas_distintas(pool, otra_campana):
+    est = otra_campana
+    with como(pool, est) as conn:
+        cosechar(conn, est, "80", ciclo="ciclo_2025", nombre_nueva="Casa-01")
+        cosechar(conn, est, "80", nombre_nueva="Casa-02")
+        a = g.acopio_por_nombre(conn, "Unión Agrícola")
+        cosechar(conn, est, "30", "acopio", ciclo="ciclo_2025", acopio_id=a)
+        assert not g.listar_granos(conn, est["soja"]).varias_campanas
+        assert totales(conn) == [("Girasol 2026/27", 80, 0, 1), ("Girasol 2025/26", 80, 30, 1)]
+        cosechar(conn, est, "10", "acopio", acopio_id=a)
+        granos = g.listar_granos(conn)
+        assert granos.varias_campanas
+        assert [(c.anio, c.kg) for c in granos.acopios[0].campanas] == [(2026, 10000), (2025, 30000)]
+        sacar(conn, "venta", "20", acopio_id=a, cultivo_id=est["girasol"])      # se reparte según lo que hay de cada una
+        assert totales(conn) == [("Girasol 2026/27", 80, 5, 1), ("Girasol 2025/26", 80, 15, 1)]
+
+
+def test_una_silobolsa_no_mezcla_campanas(pool, otra_campana):
+    est = otra_campana
+    with como(pool, est) as conn:
+        cosechar(conn, est, "80", ciclo="ciclo_2025")
+        casa = bolsa(conn)
+        with pytest.raises(ErrorValidacion, match="^La Silobolsa Casa-01 tiene girasol 2025/26. Elegí otra o una nueva.$") as e:
+            cosechar(conn, est, "40", silobolsa_id=casa)
+        assert (e.value.campo, e.value.codigo) == ("silobolsa", "silobolsa_otra_campana")
+        cosechar(conn, est, "20", ciclo="ciclo_2025", silobolsa_id=casa)        # la suya, sí
+        assert totales(conn) == [("Girasol 2025/26", 100, 0, 1)]
+
+
+def test_sin_lote_de_origen_queda_sin_campana_y_no_frena(pool, est):
+    with como(pool, est) as conn:
+        armar_vieja(conn, est, lote=None)
+        assert totales(conn) == [("Girasol sin campaña anotada", 80, 0, 1)]
+        cosechar(conn, est, "40", silobolsa_id=bolsa(conn, "Silobolsa 1"))
+        assert totales(conn) == [("Girasol 2026/27", 40, 0, 1), ("Girasol sin campaña anotada", 80, 0, 1)]
+
+
+def test_lo_que_sale_de_mas_se_descuenta_de_su_campana(pool, est):
+    with como(pool, est) as conn:
+        cosechar(conn, est, "10")
+        sacar(conn, "venta", "15", silobolsa_id=bolsa(conn))
+        assert totales(conn) == [("Girasol 2026/27", -5, 0, 1)]
+        assert sum(t.kg for t in g.listar_granos(conn).totales) == g.listar_granos(conn).silobolsas[0].kg
+
+
+def test_el_comprador_y_la_condicion_los_ve_quien_ve_todo(admin, pool, est):
+    """RB-18. El encargado ve los kilos vendidos, también de lo que cargó él."""
+    with como(pool, est, "encargado") as conn:
+        id_ = g.movimiento_de_cosecha(conn, cosechar(conn, est, "30", "directa", condicion=2, comprador="Molino"))
+
+    def ve():
+        with como(pool, est, "encargado") as conn:
+            m, venta = g.obtener_movimiento(conn, id_), g.listar_granos(conn).sin_precio[0]
+            assert m.vendido and m.kg == venta.kg == 30000
+            assert (m.comprador, m.condicion) == (venta.comprador, venta.condicion)
+            return m.comprador, m.condicion, g.que_fue(m)
+    for visibilidad in ("sin_costos", "costos"):
+        admin.execute("update establecimiento set visibilidad_encargado = %s where id = %s", (visibilidad, est["est"]))
+        assert ve() == (None, None, "Cosecha de 30 t de girasol, vendidas")
+    admin.execute("update establecimiento set visibilidad_encargado = 'todo' where id = %s", (est["est"],))
+    assert ve() == ("Molino", 2, "Cosecha de 30 t de girasol, vendidas a Molino")
+    with como(pool, est) as conn:
+        assert g.obtener_movimiento(conn, id_).condicion == 2

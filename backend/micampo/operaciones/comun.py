@@ -148,19 +148,26 @@ CLAVES_DE_IMPORTES = frozenset({"costos", "costo_real", "precio_unitario_usd", "
                                 "monto_ars", "precio_promedio_usd", "referencia_anterior_usd",
                                 "precio_de_referencia", "precio_t", "precio_promedio_t", "precio_referencia_t",
                                 "margen", "iva", "precio_con_iva", "precios_con_iva",
-                                "precio_dicho_t", "precio_tipo_cambio"})
-# De esos, los que ve solo quien ve todo: el precio de venta del grano y el margen.
-CLAVES_DE_MARGEN = frozenset({"precio_t", "precio_dicho_t", "precio_tipo_cambio", "precio_promedio_t", "precio_referencia_t", "margen"})
+                                "precio_dicho_t", "precio_tipo_cambio", "comprador", "condicion"})
+# De esos, los que ve solo quien ve todo: el margen y, de una venta de grano, el precio, el comprador y la condición.
+CLAVES_DE_MARGEN = frozenset({"precio_t", "precio_dicho_t", "precio_tipo_cambio", "precio_promedio_t", "precio_referencia_t", "margen",
+                              "comprador", "condicion"})
 
 
 def sin_importes(valor):
     """La misma respuesta sin ningún importe, en cualquier nivel (para un reintento con la clave contra duplicados,
     cuando quien reintenta ya no puede ver costos)."""
     if isinstance(valor, dict):
-        return {k: sin_importes(v) for k, v in valor.items() if k not in CLAVES_DE_IMPORTES}
+        return {k: sin_importes(v) for k, v in _sin_nombrar_al_comprador(valor).items() if k not in CLAVES_DE_IMPORTES}
     if isinstance(valor, list):
         return [sin_importes(v) for v in valor]
     return valor
+
+
+def _sin_nombrar_al_comprador(carga: dict) -> dict:
+    """La frase de una venta de grano termina con el comprador (granos.que_fue)."""
+    comprador, frase = carga.get("comprador"), carga.get("que_fue")
+    return {**carga, "que_fue": frase.removesuffix(f" a {comprador}")} if comprador and frase else carga
 
 
 def lo_que_ve(conn: psycopg.Connection, valor):
@@ -173,7 +180,7 @@ def lo_que_ve(conn: psycopg.Connection, valor):
 
 def _sin_margen(valor):
     if isinstance(valor, dict):
-        return {k: None if k in CLAVES_DE_MARGEN else _sin_margen(v) for k, v in valor.items()}
+        return {k: None if k in CLAVES_DE_MARGEN else _sin_margen(v) for k, v in _sin_nombrar_al_comprador(valor).items()}
     if isinstance(valor, list):
         return [_sin_margen(v) for v in valor]
     return valor

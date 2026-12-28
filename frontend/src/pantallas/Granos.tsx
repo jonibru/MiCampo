@@ -7,14 +7,13 @@ import { puedeVerTodo, useYo } from "../sesion";
 import { AvisoReintentar } from "../ui/Dato";
 import { Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { Icono } from "../ui/iconos";
-import { toneladas } from "../ui/silobolsas";
+import { granoDe, granosDe, toneladas } from "../ui/silobolsas";
 import { surcoDeCultivo } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta } from "../util/fechas";
-import { sumarTextos } from "../util/numeros";
 import { CampoPrecio, PRECIO_VACIO, leerPrecio } from "./granos/comunes";
 
-// Granos (RF-16, RF-30, RN-20): cuánto hay de cada uno, en qué silobolsa o acopio está, de qué lotes es y qué se vendió
+// Granos (RF-16, RF-30, RN-20): cuánto hay de cada uno por campaña, en qué silobolsa o acopio está, de qué lotes es y qué se vendió
 // sin precio todavía. Sin importes, salvo para poner el precio: eso, solo quien ve todo (RB-18).
 
 export function Granos() {
@@ -40,25 +39,15 @@ export function Granos() {
   );
 }
 
-/** Cuánto hay de cada grano, sumando silobolsas y acopios. */
-function porGrano(g: Lista) {
-  const suma = new Map<string, { nombre: string; bolsas: string[]; acopios: string[] }>();
-  const de = (c: { id: string; nombre: string }) => suma.get(c.id) ?? suma.set(c.id, { nombre: c.nombre, bolsas: [], acopios: [] }).get(c.id)!;
-  g.silobolsas.forEach((s) => de(s.cultivo).bolsas.push(s.toneladas));
-  g.acopios.forEach((a) => de(a.cultivo).acopios.push(a.toneladas));
-  return [...suma.values()].map((x) => ({ nombre: x.nombre, bolsas: sumarTextos(x.bolsas), acopios: sumarTextos(x.acopios), total: sumarTextos([...x.bolsas, ...x.acopios]) }))
-    .sort((a, b) => Number(b.total) - Number(a.total));
-}
-
 function Existencias({ g }: { g: Lista }) {
   return (
     <>
       <div className="tarjetas" role="group" aria-label="Cuánto hay de cada grano">
-        {porGrano(g).map((x) => (
-          <div key={x.nombre} className="dato">
-            <span className="dato__rotulo"><span className={`punto surco--${surcoDeCultivo(x.nombre)}`} aria-hidden="true" />{x.nombre}</span>
-            <span className="dato__valor numero">{toneladas(x.total)}</span>
-            <span className="dato__nota">{[Number(x.bolsas) !== 0 && `${toneladas(x.bolsas)} en silobolsas`, Number(x.acopios) !== 0 && `${toneladas(x.acopios)} en acopios`].filter(Boolean).join(" · ")}</span>
+        {g.totales.map((x) => (
+          <div key={`${x.cultivo.id}-${x.campana}`} className="dato">
+            <span className="dato__rotulo"><span className={`punto surco--${surcoDeCultivo(x.cultivo.nombre)}`} aria-hidden="true" />{granoDe(x, g.totales)}</span>
+            <span className="dato__valor numero">{toneladas(x.toneladas)}</span>
+            <span className="dato__nota">{[Number(x.en_silobolsas) !== 0 && `${toneladas(x.en_silobolsas)} en silobolsas`, Number(x.en_acopios) !== 0 && `${toneladas(x.en_acopios)} en acopios`].filter(Boolean).join(" · ")}</span>
           </div>
         ))}
       </div>
@@ -76,7 +65,8 @@ function Existencias({ g }: { g: Lista }) {
               {g.acopios.map((a) => (
                 <li key={`${a.acopio.id}-${a.cultivo.id}`}>
                   <div className="fila">
-                    <span className="fila__textos"><b>{a.acopio.nombre}</b><small>{a.cultivo.nombre}, sin vender</small><Faltante t={a.faltante} /></span>
+                    <span className="fila__textos"><b>{a.acopio.nombre}</b>{a.campanas.length > 1 ? a.campanas.map((c) => <small key={c.campana ?? ""}>{granosDe(a.cultivo.nombre, [c])}{c.campana ? "" : ", sin campaña anotada"}: {toneladas(c.toneladas)}</small>)
+                      : <small>{granosDe(a.cultivo.nombre, a.campanas)}, sin vender</small>}<Faltante t={a.faltante} /></span>
                     <span className="fila__dato numero">{toneladas(a.toneladas)}</span>
                   </div>
                 </li>
@@ -102,7 +92,7 @@ function Bolsa({ s }: { s: SilobolsaConGrano }) {
       <Link className="fila" to={`/silobolsas/${s.id}`} state={{ de: { a: "/granos", texto: "Granos", estado: state } }}>
         <span className="fila__textos">
           <b>{s.nombre}</b>
-          <small>{s.cultivo.nombre} · {s.donde ? `${s.donde.nombre} (${s.donde.campo})` : "en la casa"}</small>
+          <small>{granosDe(s.cultivo.nombre, s.campanas)} · {s.donde ? `${s.donde.nombre} (${s.donde.campo})` : "en la casa"}</small>
           {varios ? (
             <>
               {/* Lo que puso cada lote: la barra acompaña, el número va escrito. */}

@@ -30,7 +30,7 @@ export function ItemGrano({ grano: g, alAnular, anulacion }: { grano: CargaGrano
       {g.revisar && !anulacion && <Aviso tipo="atencion">Salió más de lo que había cargado. Fijate si falta una cosecha o si la cantidad está mal.</Aviso>}
       <table className="tabla-datos">
         <tbody>
-          {g.vendido && <tr><th scope="row">Condición</th><td>{g.condicion ?? 1}</td></tr>}
+          {g.condicion !== null && <tr><th scope="row">Condición</th><td>{g.condicion}</td></tr>}
           {g.precio_t && <tr><th scope="row">Precio</th><td>{formatearImporte(g.precio_t, "USD")} por t{g.precio_dicho_t && ` (${formatearImporte(g.precio_dicho_t, "ARS")}, con el dólar a ${formatearImporte(g.precio_tipo_cambio!, "ARS")})`}</td></tr>}
           {g.humedad && <tr><th scope="row">Humedad</th><td>{formatearSinCeros(g.humedad)}%</td></tr>}
           {g.carta_porte && <tr><th scope="row">Carta de porte</th><td>{g.carta_porte}</td></tr>}

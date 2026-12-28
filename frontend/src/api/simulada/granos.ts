@@ -2,7 +2,7 @@
 // micampo/operaciones/granos.py. Simplificaciones: lo que sale de una silobolsa se reparte según todo lo que entró, no
 // calcula el margen (va en null), toma los precios en dólares y no busca cosechas repetidas.
 import { http, HttpResponse } from "msw";
-import type { CargaGrano, Granos, OpcionesCosecha, ResultadoLote, SilobolsaConGrano } from "../tipos";
+import type { CargaGrano, DeCampana, Granos, OpcionesCosecha, ResultadoLote, SilobolsaConGrano } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
 import { aBig, aTexto, mulDiv } from "./decimal";
 import { CULTIVOS, nuevoId, normalizarEscala, type EstadoSim, type GranoSim, type SilobolsaSim, type UsuarioSim } from "./estado";
@@ -41,7 +41,42 @@ export const enBolsa = (e: EstadoSim, s: SilobolsaSim) =>
 const enAcopio = (e: EstadoSim, acopio: string, cultivo: string) => sumar(vigentes(e).filter((m) => m.acopio_id === acopio && m.cultivo_id === cultivo)
   .map((m) => (m.tipo === "cosecha" || m.tipo === "envio" ? big(m.toneladas) : -big(m.toneladas))));
 
-function bolsas(e: EstadoSim, cultivo?: string): SilobolsaConGrano[] {
+/** "2026/27", del nombre del ciclo del lote; null si no se sabe el lote o tiene otro grano. */
+function campanaDe(e: EstadoSim, lote: string | null, cultivo: string): string | null {
+  const ciclo = e.lotes.find((l) => l.id === lote)?.ciclo;
+  return ciclo?.cultivo?.id === cultivo ? /\d{4}\/\d{2}$/.exec(ciclo.nombre)?.[0] ?? null : null;
+}
+
+function porCampana(partes: [string | null, bigint][]): DeCampana[] {
+  const suma = new Map<string | null, bigint>();
+  for (const [campana, t] of partes) suma.set(campana, (suma.get(campana) ?? 0n) + t);
+  return [...suma].filter(([, t]) => t !== 0n).sort(([a], [b]) => (b ?? "").localeCompare(a ?? "")).map(([campana, t]) => ({ campana, toneladas: texto(t) }));
+}
+
+/** De un acopio, según las cosechas y los envíos que le entraron. */
+const campanasDelAcopio = (e: EstadoSim, acopio: string, cultivo: string, hay: bigint) => {
+  const suyos = vigentes(e).filter((m) => m.acopio_id === acopio && m.cultivo_id === cultivo && (m.tipo === "cosecha" || m.tipo === "envio"));
+  const total = sumar(suyos.map((m) => big(m.toneladas)));
+  const delEnvio = (m: GranoSim) => [...entradas(e, e.silobolsas.find((s) => s.id === m.silobolsa_id)!).keys()][0];
+  return total === 0n ? porCampana([[null, hay]]) : porCampana(suyos.map((m) => [campanaDe(e, m.tipo === "cosecha" ? m.lote_id : delEnvio(m), cultivo), mulDiv(big(m.toneladas), hay, total)]));
+};
+
+export function totalesDeGranos(silobolsas: SilobolsaConGrano[], acopios: Granos["acopios"]) {
+  const suma = new Map<string, { cultivo: SilobolsaConGrano["cultivo"]; campana: string | null; s: bigint; a: bigint; silobolsas: number }>();
+  const de = (cultivo: SilobolsaConGrano["cultivo"], campana: string | null) => {
+    const clave = `${cultivo.id} ${campana}`;
+    return suma.get(clave) ?? suma.set(clave, { cultivo, campana, s: 0n, a: 0n, silobolsas: 0 }).get(clave)!;
+  };
+  for (const b of silobolsas) for (const c of b.campanas) { const x = de(b.cultivo, c.campana); x.s += big(c.toneladas); x.silobolsas++; }
+  for (const b of acopios) for (const c of b.campanas) de(b.cultivo, c.campana).a += big(c.toneladas);
+  const delGrano = (id: string) => sumar([...suma.values()].filter((x) => x.cultivo.id === id).map((x) => x.s + x.a));
+  return [...suma.values()].sort((a, b) => {
+    const [x, y] = [delGrano(a.cultivo.id), delGrano(b.cultivo.id)];
+    return x !== y ? (x < y ? 1 : -1) : a.cultivo.nombre.localeCompare(b.cultivo.nombre, "es") || (b.campana ?? "").localeCompare(a.campana ?? "");
+  });
+}
+
+export function bolsas(e: EstadoSim, cultivo?: string): SilobolsaConGrano[] {
   return e.silobolsas.filter((s) => !s.anulada_en && (!cultivo || s.cultivo_id === cultivo)).map((s) => ({ s, hay: enBolsa(e, s) })).filter(({ hay }) => hay !== 0n)
     .sort((a, b) => b.s.fecha.localeCompare(a.s.fecha) || b.s.creado_en.localeCompare(a.s.creado_en) || b.s.id.localeCompare(a.s.id))
     .map(({ s, hay }) => {
@@ -50,6 +85,7 @@ function bolsas(e: EstadoSim, cultivo?: string): SilobolsaConGrano[] {
       const donde = loteDe(e, s.lote_id);
       return {
         id: s.id, nombre: s.nombre, cultivo: cultivoDe(s.cultivo_id), fecha: s.fecha, donde: donde && { nombre: donde.nombre, campo: donde.campo }, toneladas: texto(hay), faltante: texto(hay < 0n ? -hay : 0n),
+        campanas: porCampana([...partes].map(([id, t]) => [campanaDe(e, id, s.cultivo_id), mulDiv(t, hay, total)])),
         lotes: [...partes].sort((a, b) => (a[1] < b[1] ? 1 : -1)).map(([id, t]) => {
           const l = loteDe(e, id);
           return { id: l?.id ?? null, nombre: l?.nombre ?? null, campo: l?.campo ?? null, toneladas: texto(mulDiv(t, hay, total)) };
@@ -93,7 +129,7 @@ export function aGrano(e: EstadoSim, m: GranoSim, u: UsuarioSim): CargaGrano {
   const campo = lote?.campo ?? e.campos.find((c) => c.id === m.campo_id)?.nombre ?? null;
   const cuanto = `${m.toneladas.replace(".", ",")} t de ${cultivo.toLowerCase()}`;
   const bolsa = silobolsa && `la ${conRotulo(silobolsa)}`;
-  const comprador = m.comprador ? ` a ${m.comprador}` : "";
+  const comprador = m.comprador && veTodo(e, u) ? ` a ${m.comprador}` : "";
   const frases: Record<GranoSim["tipo"], string> = {
     cosecha: m.vendido ? `Cosecha de ${cuanto}, vendidas${comprador}` : `Cosecha de ${cuanto} a ${bolsa ?? acopio}`,
     envio: `Envío de ${cuanto} de ${bolsa} a ${acopio}`, venta: `Venta de ${cuanto} de ${bolsa ?? acopio}${comprador}`,
@@ -101,7 +137,7 @@ export function aGrano(e: EstadoSim, m: GranoSim, u: UsuarioSim): CargaGrano {
   };
   return {
     id: m.id, tipo: m.tipo, fecha: m.fecha, cultivo, toneladas: m.toneladas, que_fue: frases[m.tipo], lote, campo, silobolsa, acopio, vendido: m.vendido,
-    precio_t: veTodo(e, u) ? m.precio : null, condicion: m.condicion, comprador: m.comprador, humedad: m.humedad, origen: m.origen, revisar: false,
+    precio_t: veTodo(e, u) ? m.precio : null, condicion: veTodo(e, u) ? m.condicion : null, comprador: veTodo(e, u) ? m.comprador : null, humedad: m.humedad, origen: m.origen, revisar: false,
     precio_dicho_t: null, precio_tipo_cambio: null, motivo: m.motivo ?? null, camiones: null, patente: null, carta_porte: null, kg_brutos: null, tara_kg: null,
     creado_por: { id: m.creado_por, nombre: e.usuarios[m.creado_por]?.nombre ?? null }, creado_en: m.creado_en,
     puede_anular: u.rol === "dueno" || m.creado_por === u.id, anulada: !!m.anulada_en,
@@ -160,12 +196,14 @@ export function handlersGranos(estado: () => EstadoSim) {
       const u = quienDe(e, request);
       if (u instanceof Response) return u;
       const acopios = e.acopios.flatMap((a) => CULTIVOS.map((c) => ({ acopio: a, cultivo: cultivoDe(c.id), t: enAcopio(e, a.id, c.id) }))).filter((x) => x.t !== 0n);
+      const silobolsas = bolsas(e);
+      const enAcopios = acopios.map(({ acopio, cultivo, t }) => ({ acopio, cultivo, toneladas: texto(t), faltante: texto(t < 0n ? -t : 0n), campanas: campanasDelAcopio(e, acopio.id, cultivo.id, t) }));
       const cuerpo: Granos = {
-        silobolsas: bolsas(e),
-        acopios: acopios.map(({ acopio, cultivo, t }) => ({ acopio, cultivo, toneladas: texto(t), faltante: texto(t < 0n ? -t : 0n) })),
+        silobolsas, acopios: enAcopios,
+        totales: totalesDeGranos(silobolsas, enAcopios).map((x) => ({ cultivo: x.cultivo, campana: x.campana, toneladas: texto(x.s + x.a), en_silobolsas: texto(x.s), en_acopios: texto(x.a) })),
         sin_precio: vigentes(e).filter((m) => m.vendido && !m.precio).map((m) => {
           const g = aGrano(e, m, u);
-          return { id: g.id, fecha: g.fecha, cultivo: g.cultivo, toneladas: g.toneladas, de: g.silobolsa ? conRotulo(g.silobolsa) : g.acopio ?? g.lote!.nombre, comprador: g.comprador, condicion: g.condicion ?? 1 };
+          return { id: g.id, fecha: g.fecha, cultivo: g.cultivo, toneladas: g.toneladas, de: g.silobolsa ? conRotulo(g.silobolsa) : g.acopio ?? g.lote!.nombre, comprador: g.comprador, condicion: g.condicion };
         }),
         lista_acopios: e.acopios,
       };
