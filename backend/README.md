@@ -137,7 +137,7 @@ Test real opcional: `ELEVENLABS_API_KEY=... ELEVENLABS_AUDIO_PRUEBA=ruta/a/un/au
 
 Una foto (JPG, PNG o WebP) o un PDF que llega de un número registrado se lee y, si es una factura de compra, arma el mismo borrador que una compra dicha con palabras (28/12/2026). `_documento` en `micampo/bot/worker.py`:
 
-1. Se baja y se guarda en la carpeta privada `documentos-whatsapp` (migración `20261228210000_documentos_bot.sql`), con el mismo usuario técnico y las mismas variables que los audios. La ruta queda en `mensaje_bot.ruta_audio`.
+1. Se baja y se guarda en la carpeta privada `documentos-whatsapp` (migración `20261228232414_documentos_bot.sql`), con el mismo usuario técnico y las mismas variables que los audios. La ruta queda en `mensaje_bot.ruta_audio`.
 2. `micampo/lector/` controla el archivo (hasta 20 MB y 10 páginas), busca el QR de ARCA y le pide los datos a Claude en un esquema fijo. Lo que trae el QR (CUIT, número, fecha, total, CAE) reemplaza a lo que leyó el modelo.
 3. `lector/controles.py` revisa el CUIT, que los productos sumen el neto, que el neto más los impuestos dé el total y que cada renglón cierre. Lo que no cierra va como aviso en la confirmación: no frena la carga.
 4. `cargas/factura.py` lo pasa a la forma de una compra: 10 bidones de 20 l son 200 l, y el precio es el importe del renglón. Una factura en pesos que se paga en dólares va en dólares al cambio del papel, si la cuenta cierra; si no, queda en pesos y avisa. Si la factura no dice cuánto trae cada envase, se pregunta. Fletes, servicios y combustible quedan afuera, con aviso.

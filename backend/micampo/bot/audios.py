@@ -22,7 +22,7 @@ from micampo.fechas import ZONA
 log = logging.getLogger(__name__)
 
 CARPETA = "audios-whatsapp"
-CARPETA_DOCUMENTOS = "documentos-whatsapp"      # fotos y PDF (20261228210000_documentos_bot.sql), con el mismo usuario
+CARPETA_DOCUMENTOS = "documentos-whatsapp"      # fotos y PDF (20261228232414_documentos_bot.sql), con el mismo usuario
 EXTENSIONES = {"audio/ogg": "ogg", "audio/opus": "opus", "audio/mpeg": "mp3", "audio/mp4": "m4a",
                "audio/aac": "aac", "audio/amr": "amr", "audio/wav": "wav", "audio/webm": "webm",
                "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf"}
