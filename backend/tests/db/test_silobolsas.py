@@ -133,7 +133,7 @@ def test_el_backend_no_la_crea_a_mano_ni_le_cambia_los_datos(app, est):
 
 
 @pytest.mark.parametrize("columnas", [
-    {"desde": "bolson"}, {"hacia": "acopio"}, {"tipo": "ajuste", "desde": "bolson", "hacia": None}])
+    {"desde": "bolson"}, {"hacia": "acopio"}, {"desde": "bolson", "hacia": None}])
 def test_una_silobolsa_solo_entra_al_bolson(admin, est, columnas):
     """RN-33. Ni como administrador de la base se puede cargar un movimiento de silobolsa mal armado."""
     s = uno(admin, "insert into silobolsa (establecimiento_id, nombre, cultivo_id, fecha, creado_por, origen) "

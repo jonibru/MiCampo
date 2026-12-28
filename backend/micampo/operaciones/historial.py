@@ -1,4 +1,4 @@
-"""Historial de lotes: las cargas de uno o varios lotes (labores, desmontes y silobolsas) y las lluvias del
+"""Historial de lotes: las cargas de uno o varios lotes (labores, desmontes, silobolsas y cosechas) y las lluvias del
 establecimiento, sin anuladas, de la más nueva a la más vieja por la fecha de la carga (RB-25). La usan el bot y el panel
 (GET /api/lotes/{id}/historial).
 
@@ -23,27 +23,29 @@ from micampo.operaciones.combustible import CombustibleCargado, combustible_por_
 from micampo.operaciones.compras import CompraCargada, compras_por_id
 from micampo.operaciones.comun import es_dueno, ve_costos
 from micampo.operaciones.desmontes import DesmonteCargado, desmontes_por_id, listar_desmontes
+from micampo.operaciones.granos import MovimientoCargado, listar_movimientos, movimientos_por_id
 from micampo.operaciones.labores import Labor, labores_por_id, listar_labores
 from micampo.operaciones.lluvias import LluviaCargada, listar_lluvias, lluvias_por_id
-from micampo.operaciones.silobolsas import SilobolsaCargada, listar_silobolsas, silobolsas_por_id
+from micampo.operaciones.silobolsas import SilobolsaCargada, silobolsas_armadas, silobolsas_por_id
 from micampo.operaciones.usos import TIPOS_MOVIMIENTO, UsoCargado, usos_por_id
 
-TIPOS = ("labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa", "uso")
+TIPOS = ("labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa", "uso", "grano")
 ADMINISTRADOR = "administrador"                  # el filtro por persona, para lo que cargó el administrador (RF-42)
 SOLO_DUENO = "Quién cargó cada cosa lo ve solo el dueño."
 
-_ORDEN_TIPO = {"lluvia": 0, "labor": 1, "desmonte": 2, "silobolsa": 3}      # el orden de las de un mismo día
+_ORDEN_TIPO = {"lluvia": 0, "labor": 1, "desmonte": 2, "silobolsa": 3, "grano": 4}      # el orden de las de un mismo día
 
 
 @dataclass(frozen=True)
 class Entrada:
-    tipo: str                                    # 'labor', 'desmonte', 'lluvia' o 'silobolsa'
+    tipo: str                                    # 'labor', 'desmonte', 'lluvia', 'silobolsa' o 'grano'
     id: UUID
     fecha: date
     labor: Labor | None = None
     desmonte: DesmonteCargado | None = None
     lluvia: LluviaCargada | None = None
     silobolsa: SilobolsaCargada | None = None    # las que están en el lote, no las que salieron de él
+    grano: MovimientoCargado | None = None       # las cosechas del lote
 
 
 def tipos_de_labor(conn: psycopg.Connection, tipo_labor: str) -> set[str]:
@@ -72,8 +74,10 @@ def historial(conn: psycopg.Connection, lote_ids: list[UUID], desde: date, hasta
         entradas += [Entrada("desmonte", d.id, d.fecha, desmonte=d) for d in listar_desmontes(conn, desde, hasta)
                      if d.lote_id in visibles]
         entradas += [Entrada("lluvia", x.id, x.fecha, lluvia=x) for x in listar_lluvias(conn, desde, hasta)]
-        entradas += [Entrada("silobolsa", s.id, s.fecha, silobolsa=s) for s in listar_silobolsas(conn)
+        entradas += [Entrada("silobolsa", s.id, s.fecha, silobolsa=s) for s in silobolsas_armadas(conn)
                      if s.lote_id in visibles and desde <= s.fecha <= hasta]
+        entradas += [Entrada("grano", m.id, m.fecha, grano=m) for lote in visibles
+                     for m in listar_movimientos(conn, lote_id=lote, desde=desde, hasta=hasta)]
     # Estable: dentro de cada tipo queda el orden de su listado (la carga más nueva primero).
     return sorted(entradas, key=lambda e: (-e.fecha.toordinal(), _ORDEN_TIPO[e.tipo]))
 
@@ -81,13 +85,17 @@ def historial(conn: psycopg.Connection, lote_ids: list[UUID], desde: date, hasta
 # Historial del panel, con filtros (RF-38, HU-19) ----------------------------------------------------------------
 
 _TABLA = {"labor": "labor", "lluvia": "lluvia", "compra": "compra", "gasoil": "combustible", "desmonte": "desmonte",
-          "silobolsa": "silobolsa", "uso": "movimiento_stock"}
+          "silobolsa": "silobolsa", "uso": "movimiento_stock", "grano": "movimiento_grano"}
 # En movimiento_stock están también lo que entró por compras y salió en labores: del historial son solo los usos.
-_SOLO = {"uso": [f"x.tipo in {TIPOS_MOVIMIENTO}"]}
+# Los kilos de una silobolsa armada son de la silobolsa, y las que se armaron con una cosecha se ven en la cosecha.
+_SOLO = {"uso": [f"x.tipo in {TIPOS_MOVIMIENTO}"], "grano": ["x.tipo not in ('silobolsa', 'ajuste')"],
+         "silobolsa": ["exists (select 1 from movimiento_grano m where m.silobolsa_id = x.id and m.tipo = 'silobolsa')"]}
+_DE_ESE_LOTE = {"grano": "exists (select 1 from cosecha co join ciclo c on c.id = co.ciclo_id "
+                         "where co.id = x.cosecha_id and c.lote_id = %(lote)s)"}
 _POR_ID = {"labor": labores_por_id, "lluvia": lluvias_por_id, "compra": compras_por_id,
            "gasoil": combustible_por_id, "desmonte": desmontes_por_id, "silobolsa": silobolsas_por_id,
-           "uso": usos_por_id}
-_DEL_LOTE = ("labor", "desmonte", "silobolsa")
+           "uso": usos_por_id, "grano": movimientos_por_id}
+_DEL_LOTE = ("labor", "desmonte", "silobolsa", "grano")
 _ANULADAS = {"sin": "x.anulada_en is null", "con": "true", "solo": "x.anulada_en is not null"}
 
 
@@ -115,7 +123,7 @@ class CargaHistorial:
     tipo: str                                    # uno de TIPOS
     posicion: Posicion
     carga: (Labor | LluviaCargada | CompraCargada | CombustibleCargado | DesmonteCargado | SilobolsaCargada
-            | UsoCargado)
+            | UsoCargado | MovimientoCargado)
     anulacion: Anulacion | None                  # None si está vigente
 
 
@@ -168,7 +176,7 @@ def buscar_cargas(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: s
         comunes.append("x.creado_por = %(persona)s and x.origen <> 'administrador'")
 
     def consulta(t: str) -> str:
-        propias = (["x.lote_id = %(lote)s"] if lote_id is not None and t in _DEL_LOTE else []) + (
+        propias = ([_DE_ESE_LOTE.get(t, "x.lote_id = %(lote)s")] if lote_id is not None and t in _DEL_LOTE else []) + (
             ["x.costo_incompleto"] if costo_incompleto else []) + _SOLO.get(t, [])
         return (f"select '{t}' as tipo, x.id, x.fecha, x.creado_en, x.anulada_en, x.anulada_por, x.motivo_anulacion "
                 f"from {_TABLA[t]} x where {' and '.join(comunes + propias)}")

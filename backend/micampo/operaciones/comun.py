@@ -146,7 +146,8 @@ CLAVES_DE_IMPORTES = frozenset({"costos", "costo_real", "precio_unitario_usd", "
                                 "precio_pendiente", "moneda", "tipo_cambio", "precio_litro", "importe_total",
                                 "total_usd", "precio_litro_usd", "costo_ha", "costo", "precio_unitario",
                                 "monto_ars", "precio_promedio_usd", "referencia_anterior_usd",
-                                "precio_de_referencia", "iva", "precio_con_iva", "precios_con_iva"})
+                                "precio_de_referencia", "precio_t", "precio_promedio_t", "precio_referencia_t",
+                                "margen", "iva", "precio_con_iva", "precios_con_iva"})
 
 
 def sin_importes(valor):

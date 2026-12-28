@@ -10,7 +10,7 @@ Armarla descuenta del stock la silobolsa vacía que se usó, si se dice cuál (d
 unidad, con su costo del momento (RN-10), que suma en el gasto del establecimiento y se anula con la silobolsa.
 """
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -62,13 +62,19 @@ def preparar_silobolsa(*, hoy: date, fecha: date | None, nombre: str | None, cul
     kg = (t * 1000).quantize(Decimal("0.01"), ROUND_HALF_UP)
     if kg <= 0:                                  # la base guarda los kilos con 2 decimales
         raise ErrorValidacion("La cantidad tiene que ser más que cero.", "toneladas")
+    return DatosSilobolsa(fecha, nombre, lote_id, cultivo_id, kg, variedad, preparar_humedad(humedad), lote_origen_id,
+                          vacia_id)
+
+
+def preparar_humedad(humedad) -> Decimal | None:
+    """El porcentaje de humedad de un grano, con un decimal."""
     h = numero_opcional(humedad, "humedad", "la humedad", cero=True)
     if h is not None:
         if h < 100:
             h = h.quantize(Decimal("0.1"), ROUND_HALF_UP)
         if h >= 100:
             raise ErrorValidacion("La humedad tiene que ser menos de 100 %.", "humedad")
-    return DatosSilobolsa(fecha, nombre, lote_id, cultivo_id, kg, variedad, h, lote_origen_id, vacia_id)
+    return h
 
 
 def cargar_silobolsa(conn: psycopg.Connection, datos: DatosSilobolsa) -> UUID:
@@ -119,7 +125,7 @@ class SilobolsaCargada:
     cultivo: str
     variedad: str | None
     humedad_pct: Decimal | None
-    kg: Decimal                      # lo que se embolsó
+    kg: Decimal                      # lo que tiene hoy
     lote_origen_id: UUID | None
     lote_origen: str | None
     campo_origen: str | None
@@ -130,16 +136,24 @@ class SilobolsaCargada:
     puede_anular: bool
     vacia_id: UUID | None            # la vacía que se descontó del stock al armarla
     vacia: str | None
+    kg_al_armarla: Decimal | None = None     # None: se armó con una cosecha, que tiene sus propias cargas (operaciones/granos.py)
 
 
+# Lo que tiene hoy: lo que entró menos lo que salió, y nada si se avisó que quedó vacía. De una anulada, lo que se le puso.
 _CON_ANULADAS = """
-    s.id, s.nombre, s.fecha, s.lote_id, l.nombre, ca.nombre, s.cultivo_id, cu.nombre, s.variedad, s.humedad_pct, m.kg,
+    s.id, s.nombre, s.fecha, s.lote_id, l.nombre, ca.nombre, s.cultivo_id, cu.nombre, s.variedad, s.humedad_pct,
+    case when s.anulada_en is not null then coalesce(m.kg, 0) when h.vaciada then 0 else h.kg end,
     s.lote_origen_id, lo.nombre, co.nombre, s.origen, s.creado_por,
     case when s.origen = 'administrador' then 'Administrador' else u.nombre end, s.creado_en,
-    (app.es_dueno() or s.creado_por = app.usuario_id()), p.id, app.nombre_visible(p.nombre, p.concentracion_pct)
+    (app.es_dueno() or s.creado_por = app.usuario_id()), p.id, app.nombre_visible(p.nombre, p.concentracion_pct), m.kg
   from silobolsa s
-  join movimiento_grano m on m.establecimiento_id = s.establecimiento_id and m.silobolsa_id = s.id
-                         and m.tipo = 'silobolsa'
+  left join movimiento_grano m on m.establecimiento_id = s.establecimiento_id and m.silobolsa_id = s.id
+                              and m.tipo = 'silobolsa'
+  cross join lateral (
+    select coalesce(sum(case when x.desde is null then x.kg else -x.kg end), 0) kg,
+           coalesce(bool_or(x.tipo = 'vaciado'), false) vaciada
+      from movimiento_grano x where x.establecimiento_id = s.establecimiento_id and x.silobolsa_id = s.id
+       and x.anulada_en is null) h
   join cultivo cu on cu.id = s.cultivo_id
   left join lote l on l.id = s.lote_id
   left join campo ca on ca.id = l.campo_id
@@ -153,17 +167,31 @@ _CON_ANULADAS = """
 _COLUMNAS = f"{_CON_ANULADAS} and s.anulada_en is null"
 
 
+_ORDEN = "order by s.fecha desc, s.creado_en desc, s.id"
+
+
 def listar_silobolsas(conn: psycopg.Connection, cultivo_id: UUID | None = None) -> list[SilobolsaCargada]:
-    """Las silobolsas vigentes, de la más nueva a la más vieja. Con cultivo_id, solo las de ese grano."""
-    filas = conn.execute(f"select {_COLUMNAS} and (%s::uuid is null or s.cultivo_id = %s) "
-                         "order by s.fecha desc, s.creado_en desc, s.id", (cultivo_id, cultivo_id)).fetchall()
+    """Las silobolsas con grano, de la más nueva a la más vieja. Con cultivo_id, solo las de ese grano. Las que ya se
+    vaciaron no van; una que quedó en negativo, sí (RN-32)."""
+    filas = conn.execute(f"select {_COLUMNAS} and not h.vaciada and h.kg <> 0 "
+                         f"and (%s::uuid is null or s.cultivo_id = %s) {_ORDEN}", (cultivo_id, cultivo_id)).fetchall()
     return [SilobolsaCargada(*f) for f in filas]
 
 
+def _como_se_armo(fila) -> SilobolsaCargada:
+    s = SilobolsaCargada(*fila)
+    return s if s.kg_al_armarla is None else replace(s, kg=s.kg_al_armarla)
+
+
+def silobolsas_armadas(conn: psycopg.Connection) -> list[SilobolsaCargada]:
+    """Las vigentes que se armaron sin una cosecha, con los kilos que se les puso, aunque ya se hayan vaciado."""
+    return [_como_se_armo(f) for f in conn.execute(f"select {_COLUMNAS} and m.id is not null {_ORDEN}").fetchall()]
+
+
 def silobolsas_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[SilobolsaCargada]:
-    """Las silobolsas con esos ids, también las anuladas, sin un orden. Para el historial (operaciones/historial.py)."""
-    return [SilobolsaCargada(*f)
-            for f in conn.execute(f"select {_CON_ANULADAS} and s.id = any(%s)", (ids,)).fetchall()]
+    """Las silobolsas con esos ids, también las anuladas, sin un orden y con los kilos que se les puso al armarlas. Para el
+    historial (operaciones/historial.py)."""
+    return [_como_se_armo(f) for f in conn.execute(f"select {_CON_ANULADAS} and s.id = any(%s)", (ids,)).fetchall()]
 
 
 def obtener_silobolsa(conn: psycopg.Connection, silobolsa_id: UUID) -> SilobolsaCargada:
@@ -214,8 +242,8 @@ def hay_silobolsa(conn: psycopg.Connection, nombre: str) -> bool:
 
 
 def anular_silobolsa(conn: psycopg.Connection, silobolsa_id: UUID, motivo: str | None = None) -> None:
-    """Anula la silobolsa, sus kilos y el uso de la vacía, que vuelve al stock (RN-09): no se borra, queda marcada con quién, cuándo y por qué, y el nombre
-    queda libre. El encargado, solo las suyas."""
+    """Anula la silobolsa, sus kilos y el uso de la vacía, que vuelve al stock (RN-09): no se borra, queda marcada con quién,
+    cuándo y por qué, y el nombre queda libre. El encargado, solo las suyas. Si tiene cosechas o salidas, primero van esas."""
     try:
         fila = conn.execute(
             "update silobolsa set anulada_en = now(), anulada_por = app.usuario_id(), motivo_anulacion = %s "
@@ -226,5 +254,8 @@ def anular_silobolsa(conn: psycopg.Connection, silobolsa_id: UUID, motivo: str |
         if "sus propias cargas" not in (e.diag.message_primary or ""):
             raise
         raise SinPermiso("Solo podés anular las silobolsas que cargaste vos.") from None
+    except psycopg.errors.CheckViolation as e:
+        raise ErrorValidacion("Esa silobolsa tiene cosechas o salidas cargadas: primero hay que anularlas.",
+                              codigo=e.diag.message_hint) from None
     if fila is None:
         raise NoExiste(_NO_EXISTE)
