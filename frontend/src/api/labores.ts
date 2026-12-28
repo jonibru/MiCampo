@@ -4,7 +4,7 @@ import { sumarDias } from "../util/fechas";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
 import { CLAVE_ORDENES } from "./ordenes";
-import type { DatosLabor, DatosVariasLabores, LaboresCargadas, ListaLabores, Labor, Lote, RevisionLabor, RevisionVarias } from "./tipos";
+import type { DatosEdicion, DatosLabor, DatosVariasLabores, LaboresCargadas, ListaLabores, Labor, Lote, RevisionEdicion, RevisionLabor, RevisionVarias } from "./tipos";
 
 // Labores (RF-08 a RF-10, RF-27) y cierre de lote (RF-34). Contrato: docs/api-panel.md, "Labores".
 
@@ -58,6 +58,25 @@ export function useCargarVarias() {
   return useMutation({
     mutationFn: ({ datos, clave }: { datos: DatosVariasLabores; clave: string }) =>
       api.pedir<LaboresCargadas>("POST", "/api/labores/varias", datos, undefined, { clave }),
+    onSettled: invalidar,
+  });
+}
+
+// Editar una labor ya cargada (28/12/2026). Vuelve con otro id: por dentro se anula y se carga corregida.
+export function useRevisarEdicion() {
+  const api = useApi();
+  return useMutation({
+    mutationFn: ({ id, datos }: { id: string; datos: DatosEdicion }) =>
+      api.pedir<RevisionEdicion>("POST", `/api/labores/${encodeURIComponent(id)}/editar/revisar`, datos),
+  });
+}
+
+export function useEditarLabor() {
+  const api = useApi();
+  const invalidar = useInvalidarTodo();
+  return useMutation({
+    mutationFn: ({ id, datos, clave }: { id: string; datos: DatosEdicion; clave: string }) =>
+      api.pedir<Labor & { avisos: string[] }>("POST", `/api/labores/${encodeURIComponent(id)}/editar`, datos, undefined, { clave }),
     onSettled: invalidar,
   });
 }

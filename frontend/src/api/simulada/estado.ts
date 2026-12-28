@@ -228,6 +228,8 @@ export interface LaborSim {
   anulada_en: string | null;
   anulada_por: string | null;
   motivo_anulacion: string | null;
+  /** La labor que esta corrige, si se editó (28/12/2026). */
+  corrige_id?: string;
 }
 
 /** Tipo de cambio de la simulada: fijo, el "actual" para toda carga en pesos (RN-01, RN-16). */

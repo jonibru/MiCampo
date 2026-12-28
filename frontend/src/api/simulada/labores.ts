@@ -1,7 +1,7 @@
 // API simulada: labores y cierre de lote (docs/api-panel.md, "Labores"). Calcula costos y stock como la base
 // (RN-10, RN-11, RN-13, RN-17, RN-32, RN-34 a RN-36), con aritmética exacta, y copia sus mensajes.
 import { http, HttpResponse } from "msw";
-import type { CategoriaProducto, CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TipoLabor, UnidadInsumo } from "../tipos";
+import type { CambioLabor, CategoriaProducto, CostoReal, DatosLabor, Labor, Lote, RevisionLabor, TipoLabor, UnidadInsumo } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
@@ -102,6 +102,30 @@ export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
   };
 }
 
+/** Como `cambios_de_labor` del backend: lo que cambia entre una labor y su corrección. */
+export function cambiosDe(estado: EstadoSim, a: LaborSim, d: LaborSim, u: UsuarioSim): CambioLabor[] {
+  const [antes, despues] = [aLabor(estado, a, u), aLabor(estado, d, u)];
+  const comoSeHizo = (l: Labor) => (l.contratado ? "Servicio contratado" : l.tipo.codigo === "carpida" || l.tipo.codigo === "otra" ? null : "Servicio propio");
+  const lote = (l: Labor) => (a.lote_id === d.lote_id ? null : `${l.lote.nombre} (${l.lote.campo})`);
+  const surcos = (l: Labor) => l.distancia_surcos_cm && `${sinCeros(l.distancia_surcos_cm)} cm`;
+  const plata = (n: string | null | undefined) => (n === null || n === undefined ? "sin costo" : `US$ ${sinCeros(n)}`);
+  const porHa = (l: Labor) => (l.costos ? plata(l.costos.costo_servicio_usd && aTexto(mulDiv(aBig(l.costos.costo_servicio_usd, 2)!, 100n, aBig(l.ha, 2)!), 2)) : null);
+  const pares: [string, string | null, string | null][] = [
+    ["Labor", antes.tipo.nombre, despues.tipo.nombre], ["Lote", lote(antes), lote(despues)], ["Fecha", dmy(antes.fecha), dmy(despues.fecha)],
+    ["Hectáreas", `${sinCeros(antes.ha)} ha`, `${sinCeros(despues.ha)} ha`], ["Entre surcos", surcos(antes), surcos(despues)],
+    ["Notas", antes.notas, despues.notas], ["Qué se hizo", antes.descripcion, despues.descripcion], ["Cómo se hizo", comoSeHizo(antes), comoSeHizo(despues)],
+  ];
+  const nombres = new Map([...antes.insumos, ...despues.insumos].map((i) => [i.producto.id, i.producto.nombre]));
+  for (const [id, nombre] of nombres) {
+    const usado = (l: Labor) => l.insumos.filter((i) => i.producto.id === id)
+      .map((i) => (i.dosis_ha ? `${sinCeros(i.dosis_ha)} ${i.unidad_dosis}/ha` : `${sinCeros(i.cantidad_producto)} ${i.producto.unidad} en total`)).join(" y ") || null;
+    pares.push([nombre, usado(antes), usado(despues)]);
+  }
+  pares.push(["Costo del servicio por ha", porHa(antes), porHa(despues)]);
+  if (antes.costos && despues.costos) pares.push(["Costo total", plata(antes.costos.costo_total_usd), plata(despues.costos.costo_total_usd)]);
+  return pares.filter(([, x, y]) => x !== y).map(([dato, x, y]) => ({ dato, antes: x, despues: y }));
+}
+
 /** Como `repartir` del backend: partes proporcionales a las ha que suman exactamente el total. */
 function repartir(total: bigint, ha: bigint[]): bigint[] {
   const suma = ha.reduce((s, h) => s + h, 0n);
@@ -133,7 +157,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
   }
 
   /** Valida y calcula todo sin escribir: lo que hacen `revisar` y `cargar`. */
-  function evaluar(estado: EstadoSim, cuerpo: unknown): Evaluacion | Response {
+  function evaluar(estado: EstadoSim, cuerpo: unknown, corrige?: LaborSim): Evaluacion | Response {
     if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
     const c = cuerpo;
     if (vacio(c.lote_id)) return invalido("Falta el lote.", "lote_id");
@@ -181,7 +205,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
     if (!vacio(c.temporales)) return invalido("Los temporales ya no se cargan: la carpida manual va con el costo o con su precio por ha de referencia.", "temporales");
     if (c.personal_propio === true) return invalido("El personal propio ya no se carga: la carpida manual va con el costo o con su precio por ha de referencia.", "personal_propio");
     const sinContratar = tipo.costeo === "costo_dicho" || tipo.codigo === "carpida";
-    if (!sinContratar && !contratado && costoReal) return invalido("El costo real del servicio se carga solo si la labor fue contratada.", "costo_real");
+    if (!sinContratar && !contratado && costoReal && !corrige) return invalido("El costo real del servicio se carga solo si la labor fue contratada.", "costo_real");
 
     // costo real dicho
     let real: CostoReal | null = null;
@@ -254,7 +278,9 @@ export function handlersLabores(obtener: () => EstadoSim) {
       // Como la base: las bolsas van enteras, para arriba (decisión del 17/12/2026).
       if (info.unidad === "bolsa") cantidad = ((cantidad + 999n) / 1000n) * 1000n;
       if (cantidad === 0n) return invalido("La cantidad es demasiado chica.", `${base}.${nombreCampo}`);
-      const precio = info.precio === null ? null : aBig(info.precio, 4)!;
+      // Al editar, lo que ya estaba conserva el precio con que se cargó (RN-10).
+      const usado = corrige?.insumos.find((x) => x.producto_id === info.producto?.id)?.precio_unitario ?? info.precio;
+      const precio = usado === null ? null : aBig(usado, 4)!;
       const costo = precio === null ? null : mulDiv(cantidad, precio, pot10(5));
       const antes = corrida.get(info.clave) ?? info.stock;
       corrida.set(info.clave, antes - cantidad);
@@ -267,11 +293,13 @@ export function handlersLabores(obtener: () => EstadoSim) {
     let precioHa: bigint | null = null;
     let incompleto = false;
     if (tipo.costeo === "por_ha") {
-      if ((contratado || sinContratar) && realUsd !== null) {
+      if ((contratado || sinContratar || corrige) && realUsd !== null) {
         servicio = realUsd;
         precioHa = mulDiv(realUsd, pot10(4), ha);
       } else {
-        const ref = valorA(estado, `servicio:${tipo.codigo}`);
+        // Al editar sin un precio nuevo sigue el que tenía, salvo que cambie el tipo de labor (dueño, 28/12/2026).
+        const igual = corrige && !corrige.costo_real && corrige.tipo === tipo.codigo;
+        const ref = (igual && corrige.costos.precio_servicio_ha_usd) || valorA(estado, `servicio:${tipo.codigo}`);
         if (ref !== null) {
           precioHa = aBig(ref, 4)!;
           servicio = mulDiv(precioHa, ha, pot10(4));
@@ -449,6 +477,26 @@ export function handlersLabores(obtener: () => EstadoSim) {
     return { copia, labores, revisiones: revisiones.map((r) => ({ ...r, avisos: [] })), avisos: [...stock.values(), ...otros] };
   }
 
+  /** Editar: sobre una copia del estado se anula la labor y se carga corregida, como el backend. */
+  function editar(estado: EstadoSim, u: UsuarioSim, id: string, cuerpo: unknown) {
+    const copia = structuredClone(estado);
+    const antes = copia.labores.find((x) => x.id === id && !x.anulada_en);
+    if (!antes) return noExiste("La labor no existe o ya está anulada.");
+    if (u.rol !== "dueno" && antes.creado_por !== u.id) return sinPermiso("Solo podés anular las labores que cargaste vos.");
+    if (!aLabor(copia, antes, u).puede_anular) return invalido("La labor es de un ciclo cerrado: solo se edita si el dueño lo reabre.", undefined, "ciclo_cerrado");
+    if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
+    Object.assign(antes, { anulada_en: horaArgentina(), anulada_por: u.id, motivo_anulacion: "Editada" });
+    const guardado = antes.costo_real && { importe: antes.costo_real.importe, por: antes.costo_real.por, moneda: antes.costo_real.moneda };
+    const ev = evaluar(copia, cuerpo.mantener_costo === true || (!cuerpo.costo_real && !veCostos(estado, u)) ? { ...cuerpo, costo_real: cuerpo.tipo === antes.tipo ? guardado : null } : cuerpo, antes);
+    if (ev instanceof Response) return ev;
+    const r = revision(copia, u, ev);
+    const nueva = anotar(copia, u, ev);
+    nueva.corrige_id = antes.id;
+    const cambios = cambiosDe(copia, antes, nueva, u);
+    if (cambios.length === 0) return invalido("No cambiaste nada.");
+    return { copia, nueva, revision: { ...r, cambios }, avisos: ev.avisos };
+  }
+
   const entrar = (request: Request) => {
     const estado = obtener();
     const u = quienDe(estado, request);
@@ -477,6 +525,27 @@ export function handlersLabores(obtener: () => EstadoSim) {
       const nueva = anotar(estado, u, ev);
       if (clave) estado.claves[`${u.id}:${clave}`] = nueva.id;
       return HttpResponse.json({ ...aLabor(estado, nueva, u), avisos: ev.avisos }, { status: 201 });
+    }),
+
+    http.post("*/api/labores/:id/editar/revisar", async ({ request, params }) => {
+      const e = entrar(request);
+      if (e instanceof Response) return e;
+      const r = editar(e.estado, e.u, String(params.id), await leerCuerpo(request));
+      return r instanceof Response ? r : HttpResponse.json(r.revision);
+    }),
+
+    http.post("*/api/labores/:id/editar", async ({ request, params }) => {
+      const e = entrar(request);
+      if (e instanceof Response) return e;
+      const { estado, u } = e;
+      const clave = `${u.id}:${request.headers.get("Idempotency-Key")}`;
+      const ya = estado.labores.find((x) => x.id === estado.claves[clave]);
+      if (ya) return HttpResponse.json({ ...aLabor(estado, ya, u), avisos: [] });
+      const r = editar(estado, u, String(params.id), await leerCuerpo(request));
+      if (r instanceof Response) return r;
+      Object.assign(estado, r.copia);
+      estado.claves[clave] = r.nueva.id;
+      return HttpResponse.json({ ...aLabor(estado, r.nueva, u), avisos: r.avisos });
     }),
 
     http.post("*/api/labores/varias/revisar", async ({ request }) => {

@@ -96,6 +96,7 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
         "- Glifosato 48%: 2 l/ha.\n"
         "Ciclo: en preparación, sin cultivo.\n"
         "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
+        "Si fue un servicio contratado, decime cuánto te cobraron y lo cambio.\n"
         "¿La cargo? Si algo está mal, decime qué cambia.")
     assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
     assert labores(admin, est) == [] and stock(admin, est["glifo"]) == 0
@@ -464,7 +465,7 @@ def test_surcos_lo_dicho_se_ve_en_la_confirmacion_y_se_guarda(worker, canal, adm
     resumen = "Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026."
     # Las notas van al final, justo antes de la pregunta: primero la variedad, las cantidades y el costo.
     assert r.texto.startswith(f"Labor: {resumen}\nServicio propio.\nCiclo: Soja 2026/27.\n")
-    assert f"\nNotas: a {texto} cm entre surcos.\n¿La cargo?" in r.texto
+    assert f"\nNotas: a {texto} cm entre surcos.\nSi fue un servicio" in r.texto
     assert distancias(admin, est) == []
     assert conversar(worker, canal, enviar, est["tel_dueno"], "Sí").texto == f"Listo, cargué la labor: {resumen}"
     assert distancias(admin, est) == [Decimal(guardada)]
@@ -484,7 +485,7 @@ def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, 
     modelo.extracciones["la distancia está mal"] = extraccion(distancia_surcos_cm=correccion)
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo), "la distancia está mal")
     assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\nServicio propio.\nCiclo: Soja 2026/27.\n")
-    assert f"\n{notas}¿La cargo?" in r.texto and ("Notas:" in r.texto) == bool(notas)
+    assert f"\n{notas}Si fue un servicio" in r.texto and ("Notas:" in r.texto) == bool(notas)
     conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
     assert distancias(admin, est) == [guardada]
 

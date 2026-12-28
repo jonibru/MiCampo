@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-28.2"
+VERSION_PROMPT = "2026-12-28.3"
 
 CONTEXTO = """
 
@@ -39,7 +39,9 @@ Devolvé:
     ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
     equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
-    fumigación, borrá una", "anulá la compra de glifosato". Contar algo que pasó, sin referirse a una carga ya hecha,
+    fumigación, borrá una", "anulá la compra de glifosato". También si corrige una labor que da por cargada, aunque sea de
+    hace tiempo: "el rolo picador del 5 de diciembre en Aranda fue con servicio, a 22 dólares", "cambiá la dosis de la
+    fumigada del sábado en el lote 3, fueron 3 litros", "editá la siembra de Las 80". Contar algo que pasó, sin referirse a una carga ya hecha,
     es "carga".
   - "ayuda": la persona pregunta qué puede hacer con el bot o cómo usarlo ("¿qué puedo cargar?", "¿qué labores
     entendés?", "¿qué labores puedo cargar?", "ayuda", "¿cómo te mando una compra?").
@@ -632,7 +634,8 @@ audio, en español rioplatense). Decidí qué quiere:
 
 ELEGIR_CARGADAS = """\
 Sos parte del bot de Mi Campo, un sistema de gestión agropecuaria de Argentina. La persona quiere cambiar o borrar
-algo que ya cargó por el bot. Te llega la lista numerada de sus cargas de los últimos días (de la más nueva a la más vieja) y
+algo que ya está cargado. Te llega la lista numerada de sus cargas de los últimos días por el bot y, después, otras
+labores que puede estar nombrando (cada parte, de la más nueva a la más vieja), y
 su mensaje (escrito o transcripto de un audio, en español rioplatense). Decidí:
 - accion:
   - "corregir": quiere cambiar datos de una carga ("fue con dron", "eran 30 mm", "fueron 40 ha").

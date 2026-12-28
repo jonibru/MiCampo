@@ -466,7 +466,7 @@ Todas las cargas del establecimiento, con filtros que se combinan. Operación: `
 - `total`: todas las que cumplen los filtros. `siguiente`: `null` en la última página.
 - El paginado sigue desde la última carga vista, así que una carga o una anulación hecha en el medio no repite ni saltea ninguna.
 - `anulacion` viene solo en las anuladas (las vigentes no traen la clave). `origen`: `bot`, `panel` o `administrador`. `motivo`: `null` si no se dijo. `puede_anular` es `false`.
-- **Correcciones:** una carga no se edita (RN-35), se anula y se vuelve a cargar. Una corrección se ve como la anulada, con su motivo, y la nueva. No hay un vínculo guardado entre las dos.
+- **Correcciones:** una labor se edita (RN-35, 28/12/2026): por dentro se anula y se carga la corregida, unidas por `labor.corrige_id`; `GET /api/labores/{id}` dice en `edicion` quién la cargó y qué cambió. Las demás cargas no se editan: se anulan y se vuelven a cargar, y se ven la anulada, con su motivo, y la nueva, sin un vínculo guardado.
 - Lo que cargó o anuló el administrador (RF-42) figura como "Administrador" y se filtra con `persona=administrador`.
 - Un lote o una persona de otro establecimiento, o que no existe, no devuelve nada: 200 con la lista vacía (RNF-16).
 - Errores: 403 `sin_permiso` "Quién cargó cada cosa lo ve solo el dueño." · "Las cargas anuladas las ve solo el dueño." · "No tenés permiso para ver costos." 422 "Ese tipo de carga no existe." (`tipo`) · "Esa persona no existe." (`persona`) y "El lote no existe." (`lote`), si no son un id · "Las anuladas van sin, con o solo." (`anuladas`) · "Ese filtro no existe." (`ver`) · "El límite tiene que ser un número entre 1 y 100." (`limite`) · "Esa página no existe." (`cursor`) · las de fechas, como en lluvias.
@@ -480,6 +480,8 @@ Por quién se puede filtrar. Solo el dueño; al encargado, 403 `sin_permiso`.
 ### `GET /api/labores/{id}` · implementado (18/12/2026)
 
 Una labor de cualquier fecha, para su detalle: `{ "labor": { "...": "como en GET /api/labores" }, "anulacion": null }`. Si está anulada, el dueño la recibe con su `anulacion` (como arriba); para el encargado no existe: 404 "La labor no existe o ya está anulada."
+
+Trae además `edicion`: `null`, o si se editó (28/12/2026) `{ "cargada_por": { "id", "nombre" }, "cargada_en", "cargada_desde": "bot", "cambios": [{ "dato": "Cómo se hizo", "antes": "Servicio propio", "despues": "Servicio contratado" }] }`: quién la cargó la primera vez y qué cambió la última edición. Quién y cuándo la editó son el `creado_por` y el `creado_en` de la labor. Los importes, solo para quien ve costos (RB-18).
 
 ## Gasto por lote, campaña, establecimiento y período (RN-10, RN-15, RN-18, RN-20, RF-39, RB-18, HU-08) · detalle del lote
 
@@ -727,7 +729,7 @@ Cambia el **precio de referencia** de un producto cuando se quiera, tenga precio
 
 ## Labores (RF-08 a RF-10, RF-27, RN-11, RN-13, RN-17, RN-34 a RN-36) · pantalla 4
 
-Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas en `micampo/operaciones/labores.py`, las mismas que usa el bot.
+Una labor se edita con `POST /api/labores/{id}/editar` (28/12/2026): por dentro se anula y se carga la corregida (RN-35). Operaciones nuevas en `micampo/operaciones/labores.py`, las mismas que usa el bot.
 
 ### Cuerpo de una labor
 
@@ -847,7 +849,7 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 
 ### `POST /api/labores` · implementado
 
-Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio por ha) son los **actuales**, aunque la labor tenga una fecha anterior (RN-29, 28/12/2026). El costo de lo ya cargado no cambia (RN-10).
+Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio por ha) son los **actuales**, aunque la labor tenga una fecha anterior (RN-29, 28/12/2026). Al editar una ya cargada se conserva el que tenía. El costo de lo ya cargado no cambia (RN-10).
 
 El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor y sus insumos (descuentan stock); los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista más `avisos`: los mismos textos que `revisar`, calculados al guardar (pueden cambiar si hubo otra carga en el medio; RN-32). No llevan importes. Un reintento con la misma clave devuelve los mismos.
 
@@ -925,6 +927,19 @@ Labores vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 `{ "motivo": "Me equivoqué de lote" }` (opcional, como en lluvias) → 204. Revierte stock y costos (RN-09, RF-13; lo hace la base). Errores: 404 "La labor no existe o ya está anulada.", 403 `sin_permiso` "Solo podés anular las labores que cargaste vos.", 422 "La labor es del ciclo de Soja 2025/26, que está cerrado: solo se anula si el dueño lo reabre." (`codigo` `ciclo_cerrado`), "El motivo tiene que ser un texto.".
 
 Si al anular el stock de un insumo queda negativo, el backend no avisa: la base lo marca para revisar (RN-32), y se verá en la pantalla de stock.
+
+### `POST /api/labores/{id}/editar/revisar` y `POST /api/labores/{id}/editar` · implementado (28/12/2026)
+
+Edita una labor de cualquier fecha, con los permisos de anular (`puede_anular`). Para la persona es editar; por dentro se anula con motivo "Editada" y se carga corregida en la misma transacción (RN-09, RN-35), así que **vuelve con otro `id`**. El cuerpo es el de `POST /api/labores` con todos los datos, más `mantener_costo`.
+
+- `mantener_costo: true`: no se escribió un costo nuevo y vale el que tenía, también para quien no lo ve y aunque cambie `contratado`; va con `costo_real` en `null`. Para quien no ve costos es así aunque no se mande, si no viene un `costo_real`. Si vienen los dos, 422 "El costo se mantiene o se cambia, no las dos.".
+- **Precio del servicio (dueño, 28/12/2026):** se conserva el que tenía, aunque cambien la fecha, las ha, el lote o `contratado` y aunque la referencia ya sea otra. Si viene `costo_real`, vale ese. Si cambia el `tipo` (también el equipo de una pulverización) y no viene `costo_real`, va el de referencia actual, también con `mantener_costo: true`. Con `mantener_costo: false` y sin `costo_real`, un costo dicho se saca y va el de referencia actual. Un costo dicho como total sigue siendo ese total aunque cambien las ha.
+- **Campaña:** la siembra del mismo cultivo conserva la de su ciclo solo si la fecha sigue en el mismo año agrícola; si no, sale de la primera siembra del ciclo (RN-31).
+- Al editar, `costo_real` se admite también con servicio propio, para arreglar un valor mal cargado. Al cargar, no.
+- Lo que no se toca conserva su valor (RN-10): el precio de cada insumo que sigue y el dólar de un costo en pesos que no se cambió.
+- La orden de la que salió sigue hecha si no cambian el lote ni la labor; si cambian, vuelve a quedar pendiente y se avisa.
+
+`revisar` devuelve lo de `POST /api/labores/revisar` más `cambios` (como en `edicion`). `editar` devuelve 200 con la labor y sus `avisos`, y lleva clave contra duplicados. Errores: los de cargar y los de anular, y 422 "No cambiaste nada.".
 
 ## Combustible (decisiones del 4/12, 21/12 y 23/12/2026; RF-45, RN-01, RN-16, RN-32) · gasoil comprado y traído
 

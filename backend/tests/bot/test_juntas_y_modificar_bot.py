@@ -205,9 +205,11 @@ def test_me_equivoque_fue_con_dron_corrige_la_labor_recien_cargada(worker, canal
     # Dijo un costo sin decir si fue contratada: se pregunta (antes trababa la carga, 17/12/2026).
     assert r.texto == textos.COSTO_SIN_CONTRATAR + " Respondé Sí o No."
     r = conversar(worker, canal, enviar, est["tel"], "Sí")
-    assert r.texto.startswith(textos.CORRECCION_DE.format(
-        nombre="la labor", resumen="Pulverización con mosquito en Lote 1, 100 ha, el jueves 3/12/2026")
-        + "\nLabor: Pulverización con dron en Lote 1, 100 ha, el jueves 3/12/2026.\nServicio contratado: US$ 10 por ha.")
+    assert r.texto.startswith(textos.CORRIJO_LABOR.format(
+        resumen="Pulverización con mosquito en Lote 1, 100 ha, el jueves 3/12/2026")
+        + "\n- Labor: Pulverización con mosquito → Pulverización con dron\n"
+        "- Cómo se hizo: Servicio propio → Servicio contratado\n- Costo")
+    assert "US$ 10" in r.texto
     assert r.texto.endswith(textos.CORRIJO)
     r = conversar(worker, canal, enviar, est["tel"], "Sí")
     assert r.texto == "Listo, corregí la labor: Pulverización con dron en Lote 1, 100 ha, el jueves 3/12/2026."

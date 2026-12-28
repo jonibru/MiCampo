@@ -1,10 +1,10 @@
 import { falloSinDatos } from "../../api/consultas";
 import { Fragment, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { ErrorApi } from "../../api/cliente";
 import { useLabor } from "../../api/historial";
 import { useAnularLabor } from "../../api/labores";
-import type { AnulacionCarga, Equipo, Labor } from "../../api/tipos";
+import type { AnulacionCarga, EdicionLabor, Equipo, Labor } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../../ui/comunes";
 import { IvaAparte } from "../../ui/iva";
@@ -13,7 +13,7 @@ import { formatearImporte, formatearSinCeros } from "../../util/numeros";
 import { useVolver } from "../../ui/volver";
 import { ETIQUETA_UNIDAD } from "./Insumos";
 
-// Detalle de una labor y su anulación (RF-13, RN-35), de cualquier
+// Detalle de una labor, con Editar (28/12/2026), y su anulación (RF-13, RN-35), de cualquier
 // fecha. El dueño abre también una anulada, con quién, cuándo y por qué (RF-38).
 
 const EQUIPO: Record<Equipo, string> = { mosquito: "Mosquito", dron: "Dron", avion: "Avión" };
@@ -39,6 +39,8 @@ export function DetalleLabor() {
   const [anulacion, setAnulacion] = useState<Anulacion | null>(null);
   const [pidiendo, setPidiendo] = useState(false);
   const volver = useVolver({ a: "/historial", texto: "Historial" });
+  // Recién editada: los avisos que dejó guardar los cambios.
+  const editada = (useLocation().state as { editada?: string[] } | null)?.editada;
 
   // Lo último que se vio de la labor: mientras se anula, se vuelve a pedir y puede no venir.
   const vista = useRef<Labor | null>(null);
@@ -70,11 +72,16 @@ export function DetalleLabor() {
     <>
       <Encabezado titulo={labor.tipo.nombre} detalle={fechaLarga(labor.fecha)} volver={volver} />
       {(anulacion || registrada) && <AnuladaAviso anulacion={anulacion} registrada={registrada} />}
-      <Datos labor={labor} />
+      {editada && !anulacion && !registrada && <Aviso tipo="ok">Cambios guardados.</Aviso>}
+      {editada && editada.length > 0 && !anulacion && !registrada && <Aviso tipo="atencion"><ul>{editada.map((a) => <li key={a}>{a}</li>)}</ul></Aviso>}
+      <Datos labor={labor} edicion={consulta.data?.edicion ?? null} />
       {labor.puede_anular && !anulacion && !registrada && (
-        <button type="button" className="boton boton--peligro boton--ancho" onClick={() => setPidiendo(true)}>
-          Anular labor
-        </button>
+        <div className="acciones">
+          <Link className="boton boton--principal boton--ancho" to={`/labores/${encodeURIComponent(labor.id)}/editar`} replace state={{ de: volver }}>Editar labor</Link>
+          <button type="button" className="boton boton--peligro boton--ancho" onClick={() => setPidiendo(true)}>
+            Anular labor
+          </button>
+        </div>
       )}
       {pidiendo && (
         <DialogoAnular labor={labor} alCerrar={() => setPidiendo(false)}
@@ -105,7 +112,7 @@ function AnuladaAviso({ anulacion, registrada }: { anulacion: Anulacion | null; 
   );
 }
 
-function Datos({ labor: l }: { labor: Labor }) {
+function Datos({ labor: l, edicion }: { labor: Labor; edicion: EdicionLabor | null }) {
   const yo = useYo();
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
   const verCostos = !!yo.data && puedeVerCostos(yo.data);
@@ -178,10 +185,21 @@ function Datos({ labor: l }: { labor: Labor }) {
 
       <section className="hoja" aria-label="Quién la cargó">
         <dl className="datos">
-          <dt>Cargó</dt><dd>{l.creado_por.nombre ?? "Otra persona"}</dd>
-          <dt>Cuándo</dt><dd>{momento(l.creado_en)}</dd>
-          <dt>Desde</dt><dd>{l.origen === "bot" ? "WhatsApp" : "El panel"}</dd>
+          <dt>Cargó</dt><dd>{(edicion?.cargada_por ?? l.creado_por).nombre ?? "Otra persona"}</dd>
+          <dt>Cuándo</dt><dd>{momento(edicion?.cargada_en ?? l.creado_en)}</dd>
+          <dt>Desde</dt><dd>{(edicion?.cargada_desde ?? l.origen) === "bot" ? "WhatsApp" : "El panel"}</dd>
+          {edicion && <><dt>Editó</dt><dd>{l.creado_por.nombre ?? "Otra persona"}, {momento(l.creado_en).toLowerCase()}{l.origen === "bot" ? ", por WhatsApp" : ""}</dd></>}
         </dl>
+        {edicion && edicion.cambios.length > 0 && (
+          <>
+            <h3 style={{ margin: "1.25rem 0 0" }}>Qué cambió</h3>
+            <dl className="datos">
+              {edicion.cambios.map((c) => (
+                <Fragment key={c.dato}><dt>{c.dato}</dt><dd className="cambio">{c.antes && <del>{c.antes}</del>}<ins>{c.despues ?? "Se sacó"}</ins></dd></Fragment>
+              ))}
+            </dl>
+          </>
+        )}
       </section>
     </div>
   );
@@ -208,7 +226,7 @@ function DialogoAnular({ labor, alCerrar, alAnular }: { labor: Labor; alCerrar: 
 
   return (
     <Dialogo titulo="¿Anular esta labor?" alCerrar={alCerrar} bloqueado={anular.isPending}>
-      <p className="suave">No se borra. Se devuelve el stock y se revierte el costo. Para corregirla, volvé a cargarla.</p>
+      <p className="suave">No se borra. Se devuelve el stock y se revierte el costo. Si solo hay un dato mal, mejor editala.</p>
       {anular.isError && <Aviso tipo="error">{anular.error.message}</Aviso>}
       <div className="campo">
         <label htmlFor="motivo-anular-labor">Motivo (opcional)</label>

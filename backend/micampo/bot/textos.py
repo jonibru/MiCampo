@@ -87,13 +87,19 @@ NO_ENTENDI_GRUPO = "No entendí «{dicho}». Te las repito:\n\n{grupo}"
 # Corregir o anular por el bot una carga ya hecha (decisión del 17/12/2026: amplía RB-10 a las cargas recientes).
 CORRIJO = "¿La corrijo así? Si algo está mal, decime qué cambia."
 CORRECCION_DE = "✏️ Corrijo {nombre} que cargaste ({resumen}). Así queda:"
+NO_CAMBIA_NADA = "Con eso no cambia nada. ¿Qué dato corrijo?"
+QUEDA_IGUAL = "{resumen}. Queda como estaba."
+CORRIJO_LABOR = "✏️ Corrijo la labor: {resumen}.\nCambia:"
+SI_FUE_SERVICIO = "Si fue un servicio contratado, decime cuánto te cobraron y lo cambio."
 CORREGIDA = "Listo, corregí {nombre}: {resumen}."
 CONFIRMAR_ANULAR = "Anulo esta carga:\n\n{resumen}.\n\n¿La anulo?"
-NADA_PARA_MODIFICAR = ("No encontré cargas tuyas hechas por acá en los últimos {dias} días. Para cambiar otra, "
-                       "entrá al panel.")
+NADA_PARA_MODIFICAR = ("No encontré cargas tuyas hechas por acá en los últimos {dias} días. Si es una labor, decime cuál "
+                       "fue y en qué lote; para cambiar otra cosa, entrá al panel.")
 NO_ENCUENTRO_LA_CARGA = ("No encuentro esa carga entre las que hiciste por acá en los últimos {dias} días. Decime qué fue, "
-                         "el lote y el día, por ejemplo: «corregir la siembra del lote 2 del 21/12». Si es más vieja o la "
-                         "cargaste en el panel, cambiala desde ahí.")
+                         "el lote y el día, por ejemplo: «corregir la siembra del lote 2 del 21/12». Si no es una labor y es "
+                         "más vieja o la cargaste en el panel, cambiala desde ahí.")
+CUAL_LABOR = "¿Cuál de estas labores querés {que}?"
+CUAL_CARGA = "¿Cuál de estas cargas querés {que}?"
 CUAL_MODIFICAR = "¿Cuál de tus últimas cargas querés {que}?"
 RESPONDE_NUMERO = "Respondé con el número."
 MODIFICAR_VENCIDO = "Se venció la pregunta y no cambié nada."
@@ -252,9 +258,12 @@ NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "l
                 "cosecha": "cosechas", "envio": "envíos", "venta": "ventas"}
 
 
+def sin_acentos(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
+
+
 def normalizar(texto: str) -> str:
-    sin_acentos = "".join(c for c in unicodedata.normalize("NFD", texto.lower()) if unicodedata.category(c) != "Mn")
-    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", sin_acentos)).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", sin_acentos(texto))).strip()
 
 
 _SI = {"si", "s", "dale", "ok", "okey", "oka", "confirmo", "confirmar", "correcto", "esta bien", "cargala",

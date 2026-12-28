@@ -316,25 +316,39 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 #### RN-29, reemplaza "Una labor usa el valor que regía en su fecha y, si es anterior al primer valor cargado, usa ese primero"
 
-> Una labor usa siempre el valor de referencia actual, aunque su fecha sea anterior. El costo de lo ya cargado no cambia (RN-10). Si una labor se corrige, se vuelve a costear con el valor actual (28/12/2026).
+> Una labor usa siempre el valor de referencia actual, aunque su fecha sea anterior. El costo de lo ya cargado no cambia (RN-10). Si una labor se corrige, conserva el precio que tenía, aunque cambien la fecha o las hectáreas; si se escribe un precio nuevo, vale ese; si cambia el tipo de labor y no se escribe precio, va el de referencia actual (28/12/2026).
 
 #### RN-17, reemplaza "el que regía en la fecha de la labor, RN-29"
 
 > el actual, RN-29
 
+#### RN-35, reemplaza "Una labor no se edita: se anula y se vuelve a cargar"
+
+> Una labor se puede editar, desde el panel o por el bot. Por dentro se anula y se carga la corregida en el mismo paso, unidas entre sí: se revierten y se vuelven a calcular el stock y los costos, y la anterior queda en el historial (RN-09). La edita quien la puede anular: el dueño, todas; el encargado, las suyas; nadie en un ciclo cerrado (28/12/2026).
+
+#### RN-31, se agrega
+
+> Al corregir la fecha de una siembra se conserva la campaña de su ciclo solo si la fecha nueva cae en el mismo año agrícola (28/12/2026).
+
+#### RN-11 y RF-10, se agrega
+
+> Al editar una labor se puede escribir el costo también con servicio propio, para arreglar un valor mal cargado. Al cargar, solo con servicio contratado. Quien no ve costos y deja el costo vacío mantiene el que tenía, aunque pase de contratado a propio (28/12/2026).
+
 #### RF-10, se agrega
 
-> El detalle de la labor, la confirmación del bot y el historial del bot dicen "Servicio propio" o "Servicio contratado". En la carpida manual y en "otra" no se pregunta, así que solo se dice si figura contratada (28/12/2026).
+> El panel, la confirmación del bot y el historial del bot dicen "Servicio propio" o "Servicio contratado". En la carpida manual y en "otra" no se pregunta, así que solo se dice si figura contratada (28/12/2026).
 
 #### RB-08, se agrega
 
-> Corregir o anular busca entre todas las cargas propias de los últimos 7 días, no solo las últimas 8. Si se dice que se compró gasoil y que trajeron una parte, son dos cargas. Si se nombran varios lotes y uno no se reconoce por su nombre pero sí por sus hectáreas, se toma y no se saltea (28/12/2026).
+> Corregir o anular busca entre todas las cargas propias de los últimos 7 días, no solo las últimas 8. Una labor se encuentra además por el lote, la labor y el día que se nombren, hasta un año atrás y aunque se haya cargado en el panel. Una corrección que no cambia nada no se guarda. Si se dice que se compró gasoil y que trajeron una parte, son dos cargas. Si se nombran varios lotes y uno no se reconoce por su nombre pero sí por sus hectáreas, se toma y no se saltea (28/12/2026).
 
 #### Registro de decisiones, filas nuevas
 
 | 28 Dic 2026 | Una labor usa el valor de referencia actual, sin mirar su fecha (dueño, RN-29, RN-17). Reemplaza la del 26/11 | Las labores se cargan días después, y el precio viejo suele ser uno mal cargado |
 |---|---|---|
-| 28 Dic 2026 | Se dice "Servicio propio" o "Servicio contratado" en el bot y en el detalle (dueño, RF-10) | No se podía saber cómo se había hecho una labor ya cargada |
+| 28 Dic 2026 | Una labor se puede editar; por dentro se anula y se carga la corregida (dueño, RN-35). Reemplaza la del 25/11 | Es más simple que anular y cargar todo de nuevo, y conserva el historial |
+| 28 Dic 2026 | Corregir una labor conserva el precio que tenía; con otro tipo de labor y sin precio nuevo, va el de referencia actual (dueño, RN-10, RN-29) | Arreglar las hectáreas o la fecha no tiene que cambiar lo que costó |
+| 28 Dic 2026 | Se dice "Servicio propio" o "Servicio contratado" en el bot y en el panel (dueño, RF-10) | No se podía saber cómo se había hecho una labor ya cargada |
 
 ---
 

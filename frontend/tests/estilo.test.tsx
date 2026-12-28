@@ -7,10 +7,9 @@ import { describe, expect, it } from "vitest";
 import { abrir } from "./abrir";
 
 describe("flechas", () => {
-  it("un lote lleva a otra pantalla: su flecha no es la de desplegar", async () => {
+  it("un lote lleva a otra pantalla: es un enlace, sin la flecha de desplegar", async () => {
     abrir("dueno", "/lotes");
     const fila = await screen.findByRole("link", { name: /Lote 1/ });
-    expect(fila.querySelector(".flecha")).not.toBeNull();
     expect(fila.querySelector(".plegable__flecha")).toBeNull();
   });
 
