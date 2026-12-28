@@ -10,6 +10,8 @@ export class ErrorApi extends Error {
     readonly campo?: string,
     /** Caso concreto que el panel puede resolver (`codigo` del cuerpo de error): "otro_ciclo_abierto", "en_uso"… */
     readonly caso?: string,
+    /** Cuántos ms pide esperar el backend antes de repetir (Retry-After de un 429). */
+    readonly esperar?: number,
   ) {
     super(mensaje);
     this.name = "ErrorApi";
@@ -72,6 +74,11 @@ const MENSAJE_SESION = "Tu sesión venció. Volvé a entrar.";
  * quedó cargada. Se avisa para que la persona mire la lista antes de repetir (RNF-01).
  */
 const MENSAJE_INCIERTO = "No sabemos si se guardó: se cortó la conexión. Fijate en la lista antes de volver a cargarla.";
+
+function esperaPedida(respuesta: Response): number | undefined {
+  const segundos = Number(respuesta.headers.get("Retry-After"));
+  return respuesta.status === 429 && segundos > 0 ? segundos * 1000 : undefined;
+}
 
 export function crearCliente({ baseUrl, obtenerToken, renovar, originar, alPerderSesion, alPerderAcceso }: OpcionesCliente): Cliente {
   /** La respuesta, si salió bien; si no, el error listo para mostrar. */
@@ -138,7 +145,7 @@ export function crearCliente({ baseUrl, obtenerToken, renovar, originar, alPerde
     if (respuesta.status >= 500 || !error.error) {
       throw new ErrorApi(respuesta.status, "servidor", error.mensaje ?? MENSAJE_SERVIDOR);
     }
-    throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo, error.codigo);
+    throw new ErrorApi(respuesta.status, error.error, error.mensaje ?? MENSAJE_SERVIDOR, error.campo, error.codigo, esperaPedida(respuesta));
   }
 
   return {

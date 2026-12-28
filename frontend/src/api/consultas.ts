@@ -25,13 +25,29 @@ export function crearClienteConsultas(): QueryClient {
         // Una carga hecha por el bot no avisa al panel: al volver a la pestaña se pide lo que esté vencido.
         refetchOnWindowFocus: true,
         refetchOnReconnect: true,
-        // Solo se reintentan lecturas que fallaron por señal o por el servidor; un 4xx no cambia reintentando.
-        retry: (intentos, error) => intentos < 2 && esTransitorio(error),
+        // Solo se reintentan lecturas que fallaron por señal, por el servidor o por pedir de más; otro 4xx no cambia
+        // reintentando.
+        retry: (intentos, error) => (esDemasiados(error) ? intentos < 3 : intentos < 2 && esTransitorio(error)),
+        retryDelay: demoraDeReintento,
       },
       // Una carga nunca se reintenta sola: un reintento automático podría duplicarla (RNF-01).
       mutations: { retry: false },
     },
   });
+}
+
+/** La cuenta pasó el tope de pedidos por minuto: no se ejecutó nada y se libera solo en segundos. */
+export function esDemasiados(error: unknown): boolean {
+  return error instanceof ErrorApi && error.codigo === "demasiados_pedidos";
+}
+
+/**
+ * Cuánto esperar antes de reintentar una lectura. Si se pidió de más, lo que dice el backend y hasta 2 segundos al
+ * azar, para que las consultas de una pantalla no vuelvan todas juntas; si no, 1, 2, 4… segundos.
+ */
+export function demoraDeReintento(intentos: number, error: unknown): number {
+  if (esDemasiados(error)) return Math.min((error as ErrorApi).esperar ?? 5000, 60_000) + Math.random() * 2000;
+  return Math.min(1000 * 2 ** intentos, 30_000);
 }
 
 /** Un error que pasa solo: sin señal o el servidor caído. Un 4xx (sin permiso, no existe) no lo es. */
@@ -46,5 +62,5 @@ export function esTransitorio(error: unknown): boolean {
 export function falloSinDatos<T extends { isError: boolean; error: unknown; data: unknown }>(
   consulta: T,
 ): consulta is T & { isError: true; error: NonNullable<T["error"]> } {
-  return consulta.isError && !(consulta.data !== undefined && esTransitorio(consulta.error));
+  return consulta.isError && !(consulta.data !== undefined && (esTransitorio(consulta.error) || esDemasiados(consulta.error)));
 }

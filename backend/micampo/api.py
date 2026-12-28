@@ -44,7 +44,7 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
               bot_telefono: str | None = None, version: str | None = None) -> FastAPI:
     """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
     el mismo origen. panel_url: el link que nombra la ayuda del bot. saludar: el primer mensaje del día empieza con
-    "Hola {nombre}". limite_pedidos: por cuenta del panel; por defecto, 60 por minuto (micampo.panel.limites).
+    "Hola {nombre}". limite_pedidos: por cuenta del panel; por defecto, 300 por minuto (micampo.panel.limites).
     cuentas: crea las cuentas de Supabase Auth; sin ella no hay altas (RF-23). limite_altas: intentos de alta, entre
     todos. bot_telefono: el número del bot, para el link de WhatsApp del panel. version: el commit que corre, para
     /salud."""
@@ -66,7 +66,8 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
     app.state.aviso = aviso
     if origenes_panel:
         app.add_middleware(CORSMiddleware, allow_origins=list(origenes_panel), allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-                           allow_headers=["Authorization", "Content-Type", "X-Establecimiento-Id", "Idempotency-Key"])
+                           allow_headers=["Authorization", "Content-Type", "X-Establecimiento-Id", "Idempotency-Key"],
+                           expose_headers=["Retry-After"])   # el panel espera eso antes de reintentar
     app.add_middleware(LimiteCuerpo)            # 1 MB por pedido, también el webhook
     rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj, limite_pedidos or LimitePedidos(),
                          cuentas, limite_altas or LimitePedidos(MAXIMO_ALTAS, VENTANA_ALTAS), bot_telefono)
