@@ -1,0 +1,34 @@
+nombre = "Vender de una silobolsa y avisar que quedó vacía"
+origen = "Pedido del 28/12/2026 (cosecha y granos); la conversación es armada"
+causa = "alcance"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Ayer cosechamos 100 toneladas en el lote 3 y las embolsamos en la casa"
+contiene = ["Casa-01 (nueva)"]
+
+[[turnos]]
+persona = "Sí"
+
+[[turnos]]
+persona = "Hoy vendí 90 toneladas de la Casa 1 a 335 dólares, condición 2"
+contiene = ["Venta: 90 t de girasol de Casa-01", "Precio: US$ 335", "Condición 2", "quedan 10 t"]
+
+[[turnos]]
+persona = "Sí"
+
+[[turnos]]
+persona = "Se terminó la bolsa Casa 1"
+contiene = ["Silobolsa vacía: Casa-01", "quedaban 10 t"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la silobolsa vacía"]
+
+[[turnos]]
+persona = "¿Cuánto rindió el lote 3?"
+contiene = ["100 t", "1.250 kg/ha"]

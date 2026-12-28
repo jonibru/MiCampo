@@ -14,7 +14,7 @@ Diseño, decisiones y orden en `docs/mejoras-diciembre/diseno.md`. Una sesión p
 
 - [ ] 1. Precio usado en cada labor
 - [ ] 2. Calculadora de margen: publicada el 24/12; falta probarla por WhatsApp real
-- [ ] 3. Resto de granos: sacar kilos, entregas y plata en granos
+- [ ] 3. Resto de granos: hecho en el código el 28/12 (cosecha, silobolsas, acopio, ventas y alquiler con grano); falta publicarlo y probarlo por WhatsApp real
 - [ ] 4. Campaña que viene
 - [ ] Dato que falta: 9 tarifas de labores.
 
@@ -120,7 +120,7 @@ MICAMPO_EVAL=1 pytest tests/bot/test_casos.py -k "claude and (02_ or 17_ or 18_ 
 
 ## Más adelante
 
-- Piloto 2 (enero): cosecha, envíos, stock de granos, ventas, rinde y márgenes.
+- Piloto 2 (enero): la pestaña de márgenes con gráficos, el resultado del establecimiento y consultar ventas y margen real por el bot.
 - Ranking de lotes (idea del 22/12): margen y rinde de varias campañas, para ver cuáles rinden y cuáles conviene dejar de alquilar. Necesita la cosecha del piloto 2 y el alquiler.
 - Desmonte en el panel y en el bot (sacado el 21/12). La base, las operaciones y la API siguen; las pantallas están en el historial de git (`CargarDesmonte.tsx` y `Desmontes.tsx`).
 - Dominio propio (por ejemplo, el panel en `panel.micampo.com.ar`) y página web.

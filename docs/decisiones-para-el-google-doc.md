@@ -8,6 +8,56 @@ El código, las migraciones y otros documentos que nombran este archivo, o `deci
 
 ---
 
+## 28/12/2026: cosecha y granos
+
+Reglas acordadas ese día para cargar la cosecha. **Cambia RN-06, RN-20, RN-22, RN-33, RB-18 y RB-24, y adelanta RF-41.** Joni la revisó el 28/12 y lo que marcó está corregido.
+
+#### RN-06, vuelve
+
+> El grano puede salir vendido directo del lote, sin pasar por una silobolsa ni por un acopio (28/12/2026).
+
+#### RN-20, se agrega
+
+> La cosecha se carga con los kilos de la balanza de la tolva y a dónde fueron: silobolsa, acopio o vendido. El rinde es lo cosechado sobre las ha limpias del ciclo. Si al vaciar la bolsa pesa distinto, no se corrige. Las silobolsas cargadas antes suman al rinde de su lote de origen; si la cosecha que se carga parece la misma, se pregunta y se unen, para no contarla dos veces. El día del cierre, la cosecha va al ciclo que cierra. Si la tarifa de embolsado se carga después, completa las cosechas que quedaron sin ese costo (28/12/2026).
+
+#### RN-22, cambia
+
+> El margen del ciclo usa el precio real de lo vendido, y el de referencia para lo que falta vender. Condición 2 no lleva flete (28/12/2026).
+
+#### RN-33, se agrega
+
+> Una silobolsa armada con una cosecha se llama por el lugar y un número (Isleta-01, Casa-02). Puede tener grano de varios lotes: se guarda cuánto puso cada uno, y lo que sale se reparte en esa proporción. Al avisar que quedó vacía, lo que sobra sale del stock. El alquiler pagado con grano baja el stock y en el margen se resta una sola vez. Si sale más de lo que hay, lo que falta no se le carga a ningún lote y queda para revisar (28/12/2026).
+
+#### RB-24, reemplaza
+
+> El bot carga cosechas, envíos, ventas, alquileres pagados con grano, consumos o pérdidas y silobolsas vacías, con confirmación. Lo que falte lo pregunta; el precio se puede dejar para después. Guarda lo que mostró: si algo cambió antes del "Sí", vuelve a preguntar (28/12/2026).
+
+#### RN-33, se agrega
+
+> El grano guardado se cuenta por campaña: no se suma el de un año con el de otro, y una silobolsa con grano de una campaña no recibe el de otra. Si no se sabe de qué lote salió, queda sin campaña. En un acopio, lo que sale se reparte según lo que hay de cada una (28/12/2026).
+
+#### RB-18, se agrega
+
+> De una venta de grano, el encargado ve los kilos. El precio, el comprador y la condición los ve solo si el dueño le deja ver todo (28/12/2026).
+
+#### Quedan como están
+
+Acordado con Maxi el 28/12. Falta confirmar si en condición 2 tampoco hay comisión.
+
+- **Flete del grano guardado (RN-22):** el margen le descuenta el flete estimado también a lo que no salió. En condición 2 no descuenta flete ni comisión.
+- **Precio de referencia (RN-22):** queda fijo al cerrar el ciclo, y lo reemplaza el real a medida que se vende.
+- **Reparto y sobrante (RN-33):** el reparto vale también en el acopio. Al vaciar una silobolsa, el sobrante sale del stock y no se cobra.
+
+#### Registro de decisiones, filas nuevas
+
+| 28 Dic 2026 | Vuelve la venta directa desde el lote (RN-06) | Pasa en el campo: el camión va derecho al puerto |
+|---|---|---|
+| 28 Dic 2026 | El margen del ciclo usa el precio real de lo vendido (RN-22) | Es lo que de verdad entró. Mientras no se vende, va el de referencia |
+| 28 Dic 2026 | Lo que sale de una bolsa mezclada se reparte según lo que puso cada lote (RN-33) | Mezclar lotes en una bolsa es común y no se sabe de cuál es el grano que sale |
+| 28 Dic 2026 | La venta guarda la condición (1 si no se dice otra cosa) y en los reportes aparece como cualquier otra (RN-33) | Se sabe recién al vender |
+
+---
+
 ## 25/12/2026: dosis, concentración y semilla en el bot
 
 Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc.**

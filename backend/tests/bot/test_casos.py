@@ -46,8 +46,8 @@ CAUSAS = {"transcripcion", "clasificador", "extractor", "esquema", "regla", "tex
           "ninguna"}
 ESTADOS = {"pasa", "falla_conocida"}
 TABLAS = {"lluvia": "lluvia", "labor": "labor", "compra": "compra", "combustible": "combustible",
-          "silobolsa": "silobolsa"}
-CLAVES_CASO = {"nombre", "origen", "causa", "estado", "nota", "turnos", "resultado", "productos", "lotes"}
+          "silobolsa": "silobolsa", "cosecha": "cosecha"}
+CLAVES_CASO = {"nombre", "origen", "causa", "estado", "nota", "turnos", "resultado", "productos", "lotes", "siembras"}
 CLAVES_TURNO = {"persona", "contiene", "no_contiene"}
 CLAVES_RESULTADO = {"cargadas", "productos_creados"}
 
@@ -87,6 +87,9 @@ def problemas_de_formato(caso: dict) -> list[str]:
     for i, l in enumerate(caso.get("lotes", []), 1):
         if set(l) != {"campo", "nombre", "ha"} or l["campo"] not in ESCENARIO:
             p.append(f"lote {i}: lleva campo (uno de {sorted(ESCENARIO)}), nombre y ha")
+    for i, s in enumerate(caso.get("siembras", []), 1):
+        if set(s) != {"campo", "lote", "cultivo"} or s["campo"] not in ESCENARIO:
+            p.append(f"siembra {i}: lleva campo (uno de {sorted(ESCENARIO)}), lote y cultivo")
     resultado = caso.get("resultado", {})
     p += [f"resultado: clave desconocida: {k}" for k in set(resultado) - CLAVES_RESULTADO]
     p += [f"resultado.cargadas: tipo desconocido: {k}" for k in set(resultado.get("cargadas", {})) - set(TABLAS)]
@@ -108,6 +111,13 @@ def armar_establecimiento(admin, caso: dict) -> dict:
         admin.execute("insert into lote (establecimiento_id, campo_id, nombre, ha_limpias) "
                       "select establecimiento_id, id, %s, %s from campo where establecimiento_id = %s and nombre = %s",
                       (l["nombre"], l["ha"], est["est"], l["campo"]))
+    for s in caso.get("siembras", []):               # lo que está sembrado, para poder cosecharlo
+        assert admin.execute(
+            "insert into ciclo (establecimiento_id, lote_id, cultivo_id, estado, campana_anio, fecha_inicio, ha_limpias) "
+            "select l.establecimiento_id, l.id, k.id, 'abierto', 2026, '2026-07-20', l.ha_limpias from lote l "
+            "join campo c on c.id = l.campo_id join cultivo k on k.nombre = %s "
+            "where l.establecimiento_id = %s and c.nombre = %s and l.nombre = %s",
+            (s["cultivo"], est["est"], s["campo"], s["lote"])).rowcount == 1, f"no se pudo sembrar: {s}"
     for p in caso.get("productos", []):
         admin.execute("insert into producto (establecimiento_id, nombre, categoria, unidad, creado_por) "
                       "values (%s, %s, %s, %s, %s)", (est["est"], p["nombre"], p["categoria"], p["unidad"],
@@ -163,6 +173,13 @@ def test_un_lote_de_mas_en_un_caso(admin):
     assert "lote 1: lleva campo" in " ".join(problemas_de_formato({"lotes": [{"campo": "Otro", "nombre": "x", "ha": 1}]}))
 
 
+def test_un_lote_sembrado_en_un_caso(admin):
+    est = armar_establecimiento(admin, {"siembras": [{"campo": "Campo Sanchez", "lote": "Lote 3", "cultivo": "Girasol"}]})
+    assert admin.execute("select l.nombre, c.ha_limpias, c.estado from ciclo c join lote l on l.id = c.lote_id "
+                         "where c.establecimiento_id = %s", (est["est"],)).fetchall() == [("Lote 3", 80, "abierto")]
+    assert "siembra 1: lleva campo" in " ".join(problemas_de_formato({"siembras": [{"campo": "Otro"}]}))
+
+
 # Siempre -----------------------------------------------------------------------------------------------------------
 
 CASOS = cargar_casos()
@@ -179,11 +196,11 @@ def test_el_caso_esta_bien_escrito(nombre, caso):
 
 def test_un_caso_mal_escrito_se_detecta():
     caso = {"nombre": "x", "origen": "", "causa": "otra", "turnos": [{"persona": "", "dice": ["a"]}],
-            "resultado": {"cargadas": {"cosecha": 1}}}
+            "resultado": {"cargadas": {"riego": 1}}}
     assert problemas_de_formato(caso) == [
         "falta origen", "causa tiene que ser una de " + str(sorted(CAUSAS)),
         "turno 1: clave desconocida: dice", "turno 1: persona tiene que ser un texto o una lista de textos",
-        "resultado.cargadas: tipo desconocido: cosecha"]
+        "resultado.cargadas: tipo desconocido: riego"]
 
 
 def test_el_evaluador_con_el_modelo_falso(worker, canal, enviar, reloj, admin):

@@ -23,11 +23,14 @@ import { Lluvias } from "./pantallas/Lluvias";
 import { Mas } from "./pantallas/Mas";
 import { PuntosLluvia } from "./pantallas/PuntosLluvia";
 import { Stock } from "./pantallas/Stock";
+import { Granos } from "./pantallas/Granos";
+import { SacarGrano } from "./pantallas/SacarGrano";
 import { Gastos } from "./pantallas/Gastos";
 import { GastoCampana } from "./pantallas/GastoCampana";
 import { GastoPeriodo } from "./pantallas/GastoPeriodo";
 import { DetalleOrden } from "./pantallas/ordenes/DetalleOrden";
 import { Ordenes } from "./pantallas/ordenes/Ordenes";
+import { CargarCosecha } from "./pantallas/CargarCosecha";
 import { CargarSilobolsa } from "./pantallas/CargarSilobolsa";
 import { CargarUso } from "./pantallas/CargarUso";
 import { DetalleSilobolsa } from "./pantallas/DetalleSilobolsa";
@@ -49,7 +52,7 @@ import logo from "./ui/logo-mi-campo.webp";
 interface Seccion { ruta: string; texto: string; icono: NombreIcono; tambien: string[] }
 
 /** Lo que se abre desde Más. */
-const DE_MAS = ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/silobolsas", "/ordenes"];
+const DE_MAS = ["/productos", "/valores", "/campos", "/puntos-lluvia", "/compras", "/gasoil", "/silobolsas", "/granos", "/ordenes"];
 const INICIO: Seccion = { ruta: "/inicio", texto: "Inicio", icono: "inicio", tambien: [] };
 const LOTES: Seccion = { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: ["/aplicacion"] };
 const HISTORIAL: Seccion = { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores"] };
@@ -76,15 +79,16 @@ const LUGAR_DE_CARGAR = 2;
 const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
   { tipo: "labor", a: "/labores/nueva", titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" },
   { tipo: "orden", a: "/ordenes/nueva", titulo: "Orden para el plaguero", detalle: "Qué va en cada tachada, para mandarle", icono: "pulverizacion" },
+  { tipo: "cosecha", a: "/cosecha/nueva", titulo: "Cosecha", detalle: "Cuánto salió de un lote y a dónde fue", icono: "cosecha" },
   { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
   { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil que trajeron", detalle: "Litros que llegaron o retiraste", icono: "gasoil" },
   { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos o gasoil que compraste", icono: "compra" },
-  { tipo: "silobolsa", a: "/silobolsas/nueva", titulo: "Silobolsa", detalle: "Grano embolsado, en el lote o en la casa", icono: "silobolsa" },
+  { tipo: "silobolsa", a: "/silobolsas/nueva", titulo: "Silobolsa", detalle: "Una que ya estaba llena, sin cargar la cosecha", icono: "silobolsa" },
   { tipo: "uso", a: "/usos/nuevo", titulo: "Uso de insumo", detalle: "Silobolsas, repuestos y otros que usaste", icono: "producto" },
 ];
 
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
-const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/usos/nuevo", "/ordenes/nueva"];
+const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/cosecha/nueva", "/granos/sacar", "/usos/nuevo", "/ordenes/nueva"];
 
 export function App() {
   const { haySesion } = useSesion();
@@ -151,6 +155,9 @@ function ConSesion() {
         <Route path="/gasoil/nuevo" element={<CargarGasoil />} />
         <Route path="/compras" element={<Compras />} />
         <Route path="/compras/nueva" element={<CargarCompra />} />
+        <Route path="/cosecha/nueva" element={<CargarCosecha />} />
+        <Route path="/granos" element={<Granos />} />
+        <Route path="/granos/sacar" element={<SacarGrano />} />
         <Route path="/silobolsas" element={<Silobolsas />} />
         <Route path="/silobolsas/nueva" element={<CargarSilobolsa />} />
         <Route path="/silobolsas/:id" element={<DetalleSilobolsa />} />
@@ -280,14 +287,14 @@ function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
   const sinGuardar = useCargaSinGuardar();
   // Elegir otra carga con una a medias pregunta antes de descartarla.
   const [aDescartar, setADescartar] = useState<{ carga: (typeof CARGAS)[number]; perdida: TipoCarga } | null>(null);
-  // Desde un lote, la orden ya va con ese lote elegido.
+  // Desde un lote, la orden y la cosecha ya van con ese lote elegido.
   const { pathname } = useLocation();
   const lote = pathname.match(/^\/lotes\/([^/]+)/)?.[1];
   const ir = (c: (typeof CARGAS)[number]) => {
     alCerrar();
     // En Calcular aplicación la orden se crea ahí mismo: irse a otra perdería la cuenta.
     if (c.tipo === "orden" && pathname === "/aplicacion") return;
-    navegar(c.tipo === "orden" && lote ? `${c.a}?lote=${lote}` : c.a, { state: origen(c.a) });
+    navegar((c.tipo === "orden" || c.tipo === "cosecha") && lote ? `${c.a}?lote=${lote}` : c.a, { state: origen(c.a) });
   };
 
   if (aDescartar) {

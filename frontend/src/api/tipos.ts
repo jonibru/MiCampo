@@ -302,8 +302,152 @@ export interface Silobolsa {
 export interface ListaSilobolsas {
   /** El primer "Silobolsa N" que no usa ninguna vigente. */
   nombre_sugerido: string;
-  totales: { cultivo: { id: string; nombre: string }; toneladas: string; silobolsas: number }[];
+  /** Por grano y campaña; `ids`, las silobolsas de cada uno. */
+  totales: { cultivo: { id: string; nombre: string }; campana: string | null; toneladas: string; silobolsas: number; ids: string[] }[];
   silobolsas: Silobolsa[];
+}
+
+// Cosecha y granos (RF-14, RF-16, RF-30). Contrato: docs/api-panel.md, "Cosecha y granos". Las cantidades, en toneladas.
+
+/** `ajuste`: grano que salió sin venderse ni mandarse (consumo, pérdida). */
+export type TipoGrano = "cosecha" | "envio" | "venta" | "alquiler" | "ajuste" | "vaciado";
+export type DestinoCosecha = "bolson" | "acopio" | "directa";
+
+/** Una cosecha o una salida de grano. Los precios van en null a quien no ve todo (RB-18). */
+export interface CargaGrano {
+  id: string;
+  tipo: TipoGrano;
+  fecha: string;
+  cultivo: string;
+  toneladas: string;
+  /** La carga en una frase: "Cosecha de 60 t de girasol a la Silobolsa Casa-01". */
+  que_fue: string;
+  lote: LoteDeSilobolsa | null;
+  campo: string | null;
+  silobolsa: string | null;
+  acopio: string | null;
+  vendido: boolean;
+  precio_t?: string | null;
+  /** Si se dijo en pesos: ese precio y el dólar que se usó. */
+  precio_dicho_t?: string | null;
+  precio_tipo_cambio?: string | null;
+  condicion: number | null;
+  comprador: string | null;
+  humedad: string | null;
+  /** Salió más de lo que había (RN-32). */
+  revisar: boolean;
+  motivo: string | null;
+  camiones: number | null;
+  patente: string | null;
+  carta_porte: string | null;
+  kg_brutos: string | null;
+  tara_kg: string | null;
+  origen: Origen;
+  creado_por: Persona;
+  creado_en: string;
+  puede_anular: boolean;
+  anulada: boolean;
+}
+
+interface ConNombre { id: string; nombre: string }
+
+/** Lo que hay de una campaña ("2026/27"); null si no se sabe de qué lote salió. */
+export interface DeCampana { campana: string | null; toneladas: string }
+
+export interface SilobolsaConGrano extends ConNombre {
+  cultivo: ConNombre;
+  fecha: string;
+  /** Dónde está; null es la casa. */
+  donde: { nombre: string; campo: string } | null;
+  toneladas: string;
+  /** Lo que salió de más: falta cargar algo o hay algo mal (RN-32). */
+  faltante: string;
+  campanas: DeCampana[];
+  /** De qué lotes es lo que tiene; sin nombre si no se sabe. */
+  lotes: { id: string | null; nombre: string | null; campo: string | null; toneladas: string }[];
+}
+
+export interface Granos {
+  silobolsas: SilobolsaConGrano[];
+  acopios: { acopio: ConNombre; cultivo: ConNombre; toneladas: string; faltante: string; campanas: DeCampana[] }[];
+  /** Lo guardado de cada grano, por campaña: no se suma el de un año con el de otro. */
+  totales: { cultivo: ConNombre; campana: string | null; toneladas: string; en_silobolsas: string; en_acopios: string }[];
+  sin_precio: { id: string; fecha: string; cultivo: string; toneladas: string; de: string; comprador: string | null; condicion: number | null }[];
+  lista_acopios: ConNombre[];
+}
+
+/** Lo que el formulario de cosecha necesita del lote elegido. */
+export interface OpcionesCosecha {
+  ciclo: ConNombre & { ha: string; cultivo: ConNombre };
+  cosechado: string;
+  rinde: string | null;
+  silobolsas: SilobolsaConGrano[];
+  nombre_en_lote: string;
+  nombre_en_casa: string;
+  acopios: ConNombre[];
+  vacias: (ConNombre & { stock: string })[];
+}
+
+export interface ParteCosecha {
+  destino: DestinoCosecha;
+  toneladas: string;
+  silobolsa_id?: string;
+  silobolsa?: string;
+  lote_silobolsa_id?: string | null;
+  vacia_id?: string | null;
+  acopio_id?: string;
+  acopio?: string;
+  precio_t?: string | null;
+  moneda?: "ARS";
+  tipo_cambio?: string | null;
+  condicion?: number;
+  comprador?: string | null;
+  /** Lo contestado si esos kilos parecían ya cargados: `misma` los une con los que la silobolsa ya tenía. */
+  repetida?: "otra" | "misma";
+}
+
+/** `ciclo_id`: la siembra que mostraba la pantalla; si cambió, el backend lo dice en vez de cargarla en otra. */
+export interface DatosCosecha { fecha: string; lote_id: string; ciclo_id: string; humedad: string | null; partes: ParteCosecha[] }
+
+export type FaltaDelMargen = "precio" | "flete" | "cosecha" | "alquiler" | "precio_alquiler";
+
+/** Cómo le fue a un lote en su último ciclo cosechado. */
+export interface ResultadoLote {
+  ciclo: ConNombre;
+  ha: string;
+  cosechado: string;
+  rinde: string | null;
+  vendido: string;
+  vendido_sin_precio: string;
+  alquiler: string;
+  guardado: string;
+  precio_promedio_t?: string | null;
+  precio_referencia_t?: string | null;
+  margen?: { entra: string; flete: string; alquiler: string; gastos: string; cosecha: string; queda: string; queda_ha: string; estimado: boolean } | null;
+  faltan: FaltaDelMargen[];
+}
+
+export interface DatosSalida {
+  tipo: Exclude<TipoGrano, "cosecha">;
+  fecha: string;
+  toneladas?: string;
+  silobolsa_id?: string;
+  acopio_id?: string;
+  cultivo_id?: string;
+  acopio_destino_id?: string;
+  acopio_destino?: string;
+  precio_t?: string | null;
+  moneda?: "ARS";
+  tipo_cambio?: string | null;
+  condicion?: number;
+  comprador?: string | null;
+  campo_id?: string;
+  motivo?: string | null;
+  humedad?: string;
+  patente?: string;
+  carta_porte?: string;
+  kg_brutos?: string;
+  tara_kg?: string;
 }
 
 /** Lo que se manda al cargarla: `lote_id` en null es la casa. */
@@ -534,7 +678,8 @@ export type CargaDeLote =
   | { tipo: "lluvia"; fecha: string; lluvia: Lluvia }
   | { tipo: "labor"; fecha: string; labor: Labor }
   | { tipo: "desmonte"; fecha: string; desmonte: Desmonte }
-  | { tipo: "silobolsa"; fecha: string; silobolsa: Silobolsa };
+  | { tipo: "silobolsa"; fecha: string; silobolsa: Silobolsa }
+  | { tipo: "grano"; fecha: string; grano: CargaGrano };
 
 /** Desde dónde se hizo: el administrador es el equipo, cuando corrige un dato (RF-42). */
 export type OrigenAnulacion = Origen | "administrador";
@@ -578,7 +723,7 @@ export interface AnulacionCarga {
   motivo: string | null;
 }
 
-export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "silobolsa" | "uso";
+export type TipoCargaHistorial = "labor" | "lluvia" | "gasoil" | "desmonte" | "compra" | "silobolsa" | "uso" | "grano";
 
 /** Una carga del historial: el mismo cuerpo que en su listado y, si está anulada, los datos de la anulación. */
 export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
@@ -589,6 +734,7 @@ export type CargaHistorial = { fecha: string; anulacion?: AnulacionCarga } & (
   | { tipo: "compra"; compra: Compra }
   | { tipo: "silobolsa"; silobolsa: Silobolsa }
   | { tipo: "uso"; uso: Uso }
+  | { tipo: "grano"; grano: CargaGrano }
 );
 
 /** Los filtros del historial, como van a la API: lo que no está no filtra. */

@@ -345,14 +345,6 @@ def test_una_foto_no_pasa_por_el_modelo(worker, canal, modelo, enviar, est):
     assert modelo.llamadas == []
 
 
-def test_cosecha_antes_del_piloto_2_queda_guardada(worker, canal, admin, enviar, est):
-    """RB-24: avisa que todavía no está disponible y guarda el mensaje para después."""
-    m = enviar(est["tel_dueno"], "cosechamos 30000 kilos del lote 1")
-    worker.procesar_todo()
-    assert canal.ultimo().texto == textos.PILOTO_2
-    assert estado(admin, m) == "pendiente_piloto2"
-
-
 def test_otra_carga_todavia_no_se_carga_por_el_bot(worker, canal, modelo, admin, enviar, est):
     modelo.clasificaciones["vendí la sembradora vieja"] = Clasificacion(
         "carga", [FragmentoCarga("otra_carga", "vendí la sembradora vieja")])
