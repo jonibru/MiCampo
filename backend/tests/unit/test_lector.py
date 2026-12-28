@@ -40,7 +40,7 @@ def test_el_lector_no_depende_del_resto_del_proyecto():
 
 
 def test_el_esquema_entra_en_los_limites_de_la_api():
-    """Hasta 24 datos opcionales y 16 de más de un tipo por pedido."""
+    """Sin datos opcionales ni de más de un tipo: con 23 opcionales, menos de los 24 permitidos, la API lo rechazó."""
     opcionales, uniones = 0, 0
 
     def recorrer(e):
@@ -55,7 +55,7 @@ def test_el_esquema_entra_en_los_limites_de_la_api():
             recorrer(e["items"])
 
     recorrer(formato.esquema(CATEGORIAS))
-    assert opcionales <= 24 and uniones == 0
+    assert opcionales == 0 and uniones == 0
 
 
 def test_las_categorias_son_las_de_una_compra_mas_lo_que_no_va():
@@ -213,6 +213,20 @@ def test_lo_que_no_se_lee_queda_vacio():
     assert leido.comprobante is None
     assert all(leido.datos[campo] is None for campo in ("fecha", "numero", "cuit_emisor", "emisor", "total"))
     assert [r["producto"] for r in leido.datos["renglones"]] == ["UREA"]
+
+
+def test_los_datos_como_texto_y_los_que_faltan_vacios():
+    """Como contesta el modelo de verdad: todos los campos, con los números como texto."""
+    como_texto = facturas.leida(facturas.renglon())
+    vacia = {**dict.fromkeys(formato.CABECERA, ""), **{k: v if isinstance(v, (bool, list)) else str(v)
+                                                       for k, v in como_texto.items()}}
+    vacia["punto_venta"] = "0003"
+    vacia["renglones"] = [{**dict.fromkeys(formato.RENGLON, ""), **{k: str(v) for k, v in r.items()}}
+                          for r in como_texto["renglones"]]
+    assert lectura(vacia) == lectura(como_texto)
+    vacia["renglones"][0].update(cantidad="", unidad="", categoria="", importe="0")
+    r = lectura(vacia).datos["renglones"][0]
+    assert (r["cantidad"], r["unidad"], r["categoria"], r["importe"]) == (None, None, None, 0)
 
 
 def test_el_modelo_recibe_el_archivo_antes_que_el_pedido():

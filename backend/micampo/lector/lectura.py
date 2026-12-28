@@ -52,8 +52,8 @@ def _fecha(valor) -> date | None:
 
 
 def _ordenar(crudo: dict) -> dict:
-    """La respuesta con todos los campos (None si faltan), los números exactos y la fecha como fecha."""
-    d = {campo: crudo.get(campo) for campo in ("tipo_documento", "legible", "precios_de_los_renglones", *formato.CABECERA)}
+    """La respuesta con todos los campos (None si vienen vacíos), los números exactos y la fecha como fecha."""
+    d = {campo: crudo.get(campo) or None for campo in ("tipo_documento", "legible", "precios_de_los_renglones", *formato.CABECERA)}
     for campo in ("neto", "iva", "otros_impuestos", "total", "total_en_dolares", "tipo_cambio"):
         d[campo] = _numero(d[campo])
     for campo in ("punto_venta", "numero"):
@@ -64,7 +64,7 @@ def _ordenar(crudo: dict) -> dict:
     d["cae"] = re.sub(r"\D", "", d["cae"] or "") or None
     d["renglones"] = []
     for r in crudo.get("renglones") or []:
-        renglon = {campo: r.get(campo) for campo in ("descripcion", "producto", *formato.RENGLON)}
+        renglon = {campo: None if r.get(campo) == "" else r.get(campo) for campo in ("descripcion", "producto", *formato.RENGLON)}
         for campo in ("cantidad", "contenido", "precio_unitario", "descuento_pct", "importe"):
             renglon[campo] = _numero(renglon[campo])
         for campo in ("descripcion", "producto", "cultivo"):
