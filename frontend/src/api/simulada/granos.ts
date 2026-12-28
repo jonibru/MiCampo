@@ -1,6 +1,6 @@
 // API simulada: cosecha y granos (docs/api-panel.md, "Cosecha y granos"). Las reglas de carga y los mensajes son los de
-// micampo/operaciones/granos.py. Dos simplificaciones: lo que sale de una silobolsa se reparte según todo lo que entró, y no
-// calcula el margen (va en null).
+// micampo/operaciones/granos.py. Simplificaciones: lo que sale de una silobolsa se reparte según todo lo que entró, no
+// calcula el margen (va en null), toma los precios en dólares y no busca cosechas repetidas.
 import { http, HttpResponse } from "msw";
 import type { CargaGrano, Granos, OpcionesCosecha, ResultadoLote, SilobolsaConGrano } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
@@ -49,7 +49,7 @@ function bolsas(e: EstadoSim, cultivo?: string): SilobolsaConGrano[] {
       const total = sumar([...partes.values()]);
       const donde = loteDe(e, s.lote_id);
       return {
-        id: s.id, nombre: s.nombre, cultivo: cultivoDe(s.cultivo_id), fecha: s.fecha, donde: donde && { nombre: donde.nombre, campo: donde.campo }, toneladas: texto(hay),
+        id: s.id, nombre: s.nombre, cultivo: cultivoDe(s.cultivo_id), fecha: s.fecha, donde: donde && { nombre: donde.nombre, campo: donde.campo }, toneladas: texto(hay), faltante: texto(hay < 0n ? -hay : 0n),
         lotes: [...partes].sort((a, b) => (a[1] < b[1] ? 1 : -1)).map(([id, t]) => {
           const l = loteDe(e, id);
           return { id: l?.id ?? null, nombre: l?.nombre ?? null, campo: l?.campo ?? null, toneladas: texto(mulDiv(t, hay, total)) };
@@ -97,11 +97,12 @@ export function aGrano(e: EstadoSim, m: GranoSim, u: UsuarioSim): CargaGrano {
   const frases: Record<GranoSim["tipo"], string> = {
     cosecha: m.vendido ? `Cosecha de ${cuanto}, vendidas${comprador}` : `Cosecha de ${cuanto} a ${bolsa ?? acopio}`,
     envio: `Envío de ${cuanto} de ${bolsa} a ${acopio}`, venta: `Venta de ${cuanto} de ${bolsa ?? acopio}${comprador}`,
-    alquiler: `Alquiler de ${campo} con ${cuanto} de ${bolsa ?? acopio}`, vaciado: `${conRotulo(silobolsa ?? "")} vacía: salieron del stock ${cuanto}`,
+    alquiler: `Alquiler de ${campo} con ${cuanto} de ${bolsa ?? acopio}`, ajuste: `Salida de ${cuanto} de ${bolsa ?? acopio}, sin venta${m.motivo ? `: ${m.motivo}` : ""}`, vaciado: `${conRotulo(silobolsa ?? "")} vacía: salieron del stock ${cuanto}`,
   };
   return {
     id: m.id, tipo: m.tipo, fecha: m.fecha, cultivo, toneladas: m.toneladas, que_fue: frases[m.tipo], lote, campo, silobolsa, acopio, vendido: m.vendido,
-    precio_t: veTodo(e, u) ? m.precio : null, condicion: m.condicion, comprador: m.comprador, humedad: m.humedad, origen: m.origen,
+    precio_t: veTodo(e, u) ? m.precio : null, condicion: m.condicion, comprador: m.comprador, humedad: m.humedad, origen: m.origen, revisar: false,
+    precio_dicho_t: null, precio_tipo_cambio: null, motivo: m.motivo ?? null, camiones: null, patente: null, carta_porte: null, kg_brutos: null, tara_kg: null,
     creado_por: { id: m.creado_por, nombre: e.usuarios[m.creado_por]?.nombre ?? null }, creado_en: m.creado_en,
     puede_anular: u.rol === "dueno" || m.creado_por === u.id, anulada: !!m.anulada_en,
   };
@@ -161,7 +162,7 @@ export function handlersGranos(estado: () => EstadoSim) {
       const acopios = e.acopios.flatMap((a) => CULTIVOS.map((c) => ({ acopio: a, cultivo: cultivoDe(c.id), t: enAcopio(e, a.id, c.id) }))).filter((x) => x.t !== 0n);
       const cuerpo: Granos = {
         silobolsas: bolsas(e),
-        acopios: acopios.map(({ acopio, cultivo, t }) => ({ acopio, cultivo, toneladas: texto(t) })),
+        acopios: acopios.map(({ acopio, cultivo, t }) => ({ acopio, cultivo, toneladas: texto(t), faltante: texto(t < 0n ? -t : 0n) })),
         sin_precio: vigentes(e).filter((m) => m.vendido && !m.precio).map((m) => {
           const g = aGrano(e, m, u);
           return { id: g.id, fecha: g.fecha, cultivo: g.cultivo, toneladas: g.toneladas, de: g.silobolsa ? conRotulo(g.silobolsa) : g.acopio ?? g.lote!.nombre, comprador: g.comprador, condicion: g.condicion ?? 1 };
@@ -209,6 +210,7 @@ export function handlersGranos(estado: () => EstadoSim) {
       if (!loteId) return invalido("Elegí el lote.", "lote_id");
       const ciclo = cicloDe(e, loteId);
       if (!ciclo) return invalido("Ese lote no tiene la siembra cargada. Cargala primero y después cargá la cosecha.", "lote_id", "ciclo_sin_siembra");
+      if (c.ciclo_id && c.ciclo_id !== ciclo.id) return invalido(`Ese día el lote tiene ${ciclo.cultivo.nombre.toLowerCase()}, no lo que mostraba la pantalla. Fijate de nuevo.`, "lote_id", "ciclo_cambio");
       if (!Array.isArray(c.partes) || c.partes.length === 0) return invalido("Decí cuánto salió y a dónde fue.", "partes");
       const humedad = visible(c.humedad) ? normalizarEscala(String(c.humedad), 1) : null;
       if (visible(c.humedad) && (!humedad || aBig(humedad, 1)! >= 1000n)) return invalido("La humedad tiene que ser menos de 100 %.", "humedad");
@@ -255,13 +257,13 @@ export function handlersGranos(estado: () => EstadoSim) {
       const u = quienDe(e, request);
       if (u instanceof Response) return u;
       const queda = (m: GranoSim) => texto(m.silobolsa_id ? enBolsa(e, e.silobolsas.find((s) => s.id === m.silobolsa_id)!) : enAcopio(e, m.acopio_id!, m.cultivo_id));
-      const responder = (m: GranoSim) => HttpResponse.json({ carga: aGrano(e, m, u), queda: queda(m) }, { status: 201 });
+      const responder = (m: GranoSim) => HttpResponse.json({ carga: aGrano(e, m, u), queda: queda(m), avisos: [] }, { status: 201 });
       const clave = conClave(request, u);
       if (clave && e.claves[clave]) return responder(e.movimientos.find((m) => m.id === e.claves[clave])!);
       const c = await leerCuerpo(request);
       if (!esObjeto(c)) return invalido("El pedido no es válido.");
       const tipo = c.tipo as GranoSim["tipo"];
-      if (!["envio", "venta", "alquiler", "vaciado"].includes(tipo)) return invalido("Elegí qué se hizo con el grano.", "tipo");
+      if (!["envio", "venta", "alquiler", "ajuste", "vaciado"].includes(tipo)) return invalido("Elegí qué se hizo con el grano.", "tipo");
       const fecha = fechaDe(c.fecha, "del movimiento");
       if (fecha instanceof Response) return fecha;
       if (!c.silobolsa_id === !c.acopio_id) return invalido("Decí de dónde sale el grano: una silobolsa o un acopio.", "desde");
@@ -278,6 +280,7 @@ export function handlersGranos(estado: () => EstadoSim) {
         if (!c.campo_id) return invalido("Elegí el campo que se paga.", "campo_id");
         m.campo_id = String(c.campo_id);
       }
+      if (tipo === "ajuste") m.motivo = visible(c.motivo);
       if (tipo === "venta") {
         const v = venta(c);
         if (v instanceof Response) return v;

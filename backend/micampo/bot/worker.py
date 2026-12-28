@@ -51,7 +51,7 @@
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
      "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa" | "cosecha" | "envio" | "venta" |
-     "alquiler_grano" | "silobolsa_vacia" | "orden" | "uso", "datos": {...},
+     "alquiler_grano" | "ajuste_grano" | "silobolsa_vacia" | "orden" | "uso", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
@@ -81,6 +81,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -149,6 +150,8 @@ DURACION_MAXIMA_AUDIO = 180     # segundos
 HILOS = 4
 LECTURAS_A_LA_VEZ = 4   # cargas de un mismo mensaje que se le piden juntas al modelo
 ARMAN_SILOBOLSAS = ("silobolsa", "cosecha")
+SACAN_GRANO = ("envio", "venta", "alquiler_grano", "ajuste_grano", "silobolsa_vacia")
+MUEVEN_GRANO = ARMAN_SILOBOLSAS + SACAN_GRANO
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
@@ -176,7 +179,7 @@ _SACAR = {"no", "no va", "no la cargues", "no la quiero", "no se carga", "afuera
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
                                "compra": Compra(), "silobolsa": Silobolsa(), "orden": Orden(), "uso": CargaUso(),
                                "cosecha": Cosecha(),
-                               **{t: SalidaGrano(t) for t in ("envio", "venta", "alquiler_grano", "silobolsa_vacia")}}
+                               **{t: SalidaGrano(t) for t in SACAN_GRANO}}
 
 
 @dataclass
@@ -213,6 +216,11 @@ def _sin_lo_calculado(datos):
     if isinstance(datos, dict):
         return {k: _sin_lo_calculado(v) for k, v in datos.items() if k not in CALCULADOS}
     return [_sin_lo_calculado(v) for v in datos] if isinstance(datos, list) else datos
+
+
+def _lo_mostrado(carga: dict, revision: Revision) -> list:
+    """Lo que la confirmación dice de una carga que mueve grano."""
+    return [TIPOS[carga["tipo"]].resumen(carga["datos"]), list(revision.detalle), list(revision.avisos)]
 
 
 def _es_aplicacion(carga: dict) -> bool:
@@ -1047,6 +1055,7 @@ class Worker:
             else:
                 revision = self._revisar(conn, b, b["actual"], hoy)
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
+                self._comparar_con_lo_mostrado(carga, revision)
                 if revision.falta or revision.cambio:
                     # Algo dejó de valer entre la pregunta y el "Sí" (raro): se vuelve a preguntar.
                     salida.textos += [revision.cambio] if revision.cambio else []
@@ -1220,9 +1229,7 @@ class Worker:
         hoy = fecha_local(self.reloj())
         pendientes = self._pendientes(b)
         revisiones = {}
-        # Las silobolsas van después de las compras: la vacía que se descuenta puede ser una de esas.
-        compra = any(b["cargas"][i]["tipo"] == "compra" for i in pendientes)
-        for i in sorted(pendientes, key=lambda i: compra and b["cargas"][i]["tipo"] in ARMAN_SILOBOLSAS):
+        for i in self._en_orden(b, pendientes):
             if self._definir(b, i):              # dijo que quería la orden: ya no es una labor, y va después de las cargas
                 return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
             carga = b["cargas"][i]
@@ -1259,8 +1266,18 @@ class Worker:
             texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], revisiones[pendientes[0]])
             if self._sin_cambios(b["cargas"][pendientes[0]], revisiones[pendientes[0]]):
                 b["sin_cambios"] = True
+        for i in pendientes:
+            if b["cargas"][i]["tipo"] in MUEVEN_GRANO:
+                b["cargas"][i]["mostrado"] = _lo_mostrado(b["cargas"][i], revisiones[i])
         self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
         return "esperando_confirmacion"
+
+    @staticmethod
+    def _en_orden(b: dict, indices: list[int]) -> list[int]:
+        """El orden en que se revisan: el del mensaje, con lo que mueve grano después de las compras (la silobolsa vacía que
+        se descuenta puede ser una de esas)."""
+        compra = any(b["cargas"][i]["tipo"] == "compra" for i in indices)
+        return sorted(indices, key=lambda i: compra and b["cargas"][i]["tipo"] in MUEVEN_GRANO)
 
     @staticmethod
     def _definir(b: dict, i: int) -> bool:
@@ -1331,6 +1348,31 @@ class Worker:
     def _revisar(self, conn, b: dict, i: int, hoy) -> Revision:
         """La revisión de reglas fijas de una carga. La que corrige una carga ya hecha se revisa como si la anterior ya
         estuviera anulada (si no, por ejemplo, el stock o las ha se contarían dos veces) y sin dejar nada hecho."""
+        if b["cargas"][i]["tipo"] in SACAN_GRANO:   # lo que hay para sacar depende de las otras cargas del mensaje
+            with conn.transaction(force_rollback=True):
+                self._hacer_las_de_antes(conn, b, i, hoy)
+                return self._revisar_sola(conn, b, i, hoy)
+        return self._revisar_sola(conn, b, i, hoy)
+
+    def _hacer_las_de_antes(self, conn, b: dict, i: int, hoy) -> None:
+        """Carga lo que mueve grano y va antes en el mismo mensaje, en un punto de guardado que después se descarta: «mandé 30
+        al acopio y vendí el resto» saca el resto de lo que queda después del envío."""
+        orden = self._en_orden(b, self._pendientes(b))
+        antes = [b["cargas"][k] for k in orden[:orden.index(i)]] if i in orden else []
+        arman = any(carga["tipo"] in ARMAN_SILOBOLSAS for carga in antes)
+        for carga in antes:
+            if carga["tipo"] not in MUEVEN_GRANO and not (arman and carga["tipo"] == "compra"):
+                continue
+            copia = deepcopy(carga)
+            try:
+                with conn.transaction():
+                    if copia.get("reemplaza"):
+                        self._anular_anterior(conn, copia)
+                    TIPOS[copia["tipo"]].ejecutar(conn, copia["datos"], hoy)
+            except (ErrorValidacion, SinPermiso):
+                continue                         # lo dice su propia revisión
+
+    def _revisar_sola(self, conn, b: dict, i: int, hoy) -> Revision:
         carga = b["cargas"][i]
         tipo = TIPOS[carga["tipo"]]
         if carga["tipo"] in ARMAN_SILOBOLSAS:
@@ -1359,8 +1401,9 @@ class Worker:
                                      for v in TIPOS["compra"].silobolsas(otra["datos"])]
         datos["vacias_antes"] = [otra["datos"]["vacia"] for k, otra in arman if k < i and otra["datos"].get("vacia")]
         if b["cargas"][i]["tipo"] == "cosecha":
-            TIPOS["cosecha"].sumar_las_de_antes(datos, [otra["datos"] for k, otra in pendientes
-                                                       if k < i and otra["tipo"] == "cosecha"])
+            TIPOS["cosecha"].sumar_las_de_antes(
+                datos, [otra["datos"] for k, otra in pendientes if k < i and otra["tipo"] == "cosecha"],
+                [otra["datos"] for k, otra in pendientes if k < i and otra["tipo"] in SACAN_GRANO])
 
     @staticmethod
     def _anular_anterior(conn, carga: dict) -> None:
@@ -1371,7 +1414,17 @@ class Worker:
             TIPOS[carga["tipo"]].al_corregir(conn, registro, carga["datos"])
             if anterior.get("datos"):            # también en la original, para saber si la corrección cambia algo
                 TIPOS[carga["tipo"]].al_corregir(conn, registro, anterior["datos"])
+        elif carga["tipo"] == anterior["tipo"] and carga["tipo"] in ("cosecha", "venta"):
+            TIPOS[carga["tipo"]].al_corregir(conn, registro, carga["datos"], anterior["datos"])
         TIPOS[anterior["tipo"]].anular(conn, registro, MOTIVO_CORREGIDA)
+
+    @staticmethod
+    def _comparar_con_lo_mostrado(carga: dict, revision: Revision) -> None:
+        """El "Sí" vale por lo que decía la confirmación. Si entró o salió grano mientras tanto y cambian la cantidad, de dónde
+        sale o cuánto queda, se muestra de nuevo (RB-07)."""
+        if "mostrado" in carga and not (revision.falta or revision.cambio) and (
+                carga["mostrado"] != _lo_mostrado(carga, revision)):
+            revision.cambio = textos.CAMBIARON_LOS_NUMEROS
 
     @staticmethod
     def _sin_cambios(carga: dict, revision: Revision) -> bool:
@@ -1916,12 +1969,16 @@ class Worker:
             else:
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si",
                                                                "cargas": pendientes}, conn=conn)
-                # Como al preguntar, revisar la compra antes del armado para comparar el costo actualizado.
-                orden = sorted(pendientes, key=lambda i: b["cargas"][i]["tipo"] in ARMAN_SILOBOLSAS)
-                por_indice = {i: self._revisar(conn, b, i, hoy) for i in orden}
-                revisiones = [por_indice[i] for i in pendientes]
+                # En el mismo orden que al preguntar. Si a una le falta algo, las que siguen no se pueden revisar todavía.
+                por_indice = {}
+                for i in self._en_orden(b, pendientes):
+                    por_indice[i] = self._revisar(conn, b, i, hoy)
+                    self._comparar_con_lo_mostrado(b["cargas"][i], por_indice[i])
+                    if por_indice[i].falta:
+                        break
+                revisiones = [por_indice[i] for i in pendientes if i in por_indice]
                 if any(r.falta or r.cambio for r in revisiones):
-                    salida.textos += [r.cambio for r in revisiones if r.cambio]
+                    salida.textos += dict.fromkeys(r.cambio for r in revisiones if r.cambio)
                     self._seguir(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
                 else:
                     lineas, labores = {}, []

@@ -18,7 +18,7 @@ import re
 # Rótulos al principio de un renglón que van en negrita.
 _GASOIL = ("Gasoil", "Compra de gasoil", "Gasoil que trajeron", "Gasoil comprado y traído")
 _IVA = ("IVA", "+IVA 21%", "+IVA 10,5%", "Costo total con IVA")
-_GRANO = ("Envío", "Venta", "Alquiler", "Silobolsa vacía")
+_GRANO = ("Envío", "Venta", "Alquiler", "Salida sin venta", "Silobolsa vacía")
 _ROTULOS = ("Labor", "Lluvia", "Compra", "Uso", "Cosecha", *_GRANO, *_GASOIL, "Desmonte", "Ciclo", "Costo", *_IVA, "Servicio contratado", "Temporales",
             "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
             "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo")
@@ -27,7 +27,7 @@ _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silob
 
 # El emoji de una carga, por el rótulo con que empieza la confirmación.
 _CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳", "Silobolsa": "🌾", "Uso": "🧰",
-           "Cosecha": "🌻", "Envío": "🚛", "Venta": "💵", "Alquiler": "🌾", "Silobolsa vacía": "🌾"}
+           "Cosecha": "🌻", "Envío": "🚛", "Venta": "💵", "Alquiler": "🌾", "Salida sin venta": "🌾", "Silobolsa vacía": "🌾"}
 
 # El de una labor, según cuál es (en este orden); las demás, el tractor.
 _LABORES = (("siembra", "🌱"), ("pulverización", "💦"), ("fertilización", "🌿"))

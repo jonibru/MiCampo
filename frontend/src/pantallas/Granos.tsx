@@ -5,14 +5,14 @@ import { useGranos, usePonerPrecio } from "../api/granos";
 import type { Granos as Lista, SilobolsaConGrano } from "../api/tipos";
 import { puedeVerTodo, useYo } from "../sesion";
 import { AvisoReintentar } from "../ui/Dato";
-import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
+import { Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { Icono } from "../ui/iconos";
 import { toneladas } from "../ui/silobolsas";
 import { surcoDeCultivo } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta } from "../util/fechas";
-import { leerNumero, sumarTextos } from "../util/numeros";
-import { CampoNumero } from "./granos/comunes";
+import { sumarTextos } from "../util/numeros";
+import { CampoPrecio, PRECIO_VACIO, leerPrecio } from "./granos/comunes";
 
 // Granos (RF-16, RF-30, RN-20): cuánto hay de cada uno, en qué silobolsa o acopio está, de qué lotes es y qué se vendió
 // sin precio todavía. Sin importes, salvo para poner el precio: eso, solo quien ve todo (RB-18).
@@ -76,7 +76,7 @@ function Existencias({ g }: { g: Lista }) {
               {g.acopios.map((a) => (
                 <li key={`${a.acopio.id}-${a.cultivo.id}`}>
                   <div className="fila">
-                    <span className="fila__textos"><b>{a.acopio.nombre}</b><small>{a.cultivo.nombre}, sin vender</small></span>
+                    <span className="fila__textos"><b>{a.acopio.nombre}</b><small>{a.cultivo.nombre}, sin vender</small><Faltante t={a.faltante} /></span>
                     <span className="fila__dato numero">{toneladas(a.toneladas)}</span>
                   </div>
                 </li>
@@ -90,6 +90,9 @@ function Existencias({ g }: { g: Lista }) {
 }
 
 const deQueLote = (l: SilobolsaConGrano["lotes"][number]) => (l.nombre ? `${l.nombre} (${l.campo})` : "Sin anotar de qué lote");
+
+/** Salió más de lo que había (RN-32). */
+const Faltante = ({ t }: { t: string }) => (Number(t) > 0 ? <small className="campo__error">Salieron {toneladas(t)} más de las cargadas. Revisalo.</small> : null);
 
 function Bolsa({ s }: { s: SilobolsaConGrano }) {
   const { state } = useLocation();
@@ -109,6 +112,7 @@ function Bolsa({ s }: { s: SilobolsaConGrano }) {
               {s.lotes.map((l, n) => <small key={l.id ?? n}>{deQueLote(l)}: {toneladas(l.toneladas)}</small>)}
             </>
           ) : s.lotes[0] && <small>{s.lotes[0].nombre ? `Del ${deQueLote(s.lotes[0])}` : deQueLote(s.lotes[0])}</small>}
+          <Faltante t={s.faltante} />
         </span>
         <span className="fila__dato numero">{toneladas(s.toneladas)}</span>
         <span className="flecha"><Icono nombre="seguir" /></span>
@@ -144,29 +148,30 @@ function SinPrecio({ ventas }: { ventas: Lista["sin_precio"] }) {
 }
 
 function DialogoPrecio({ venta, alCerrar }: { venta: Lista["sin_precio"][number]; alCerrar: () => void }) {
-  const [precio, setPrecio] = useState("");
-  const [error, setError] = useState<string>();
+  const [precio, setPrecio] = useState(PRECIO_VACIO);
+  const [error, setError] = useState<{ precio?: string; tipo_cambio?: string }>({});
   const poner = usePonerPrecio();
   const unaVez = useUnaVez();
   const guardar = () => unaVez(async () => {
-    const p = leerNumero(precio, "Escribí el precio, por ejemplo 350.");
-    if ("error" in p) { setError(p.error); return; }
+    const p = leerPrecio(precio);
+    if ("error" in p) { setError({ [p.campo]: p.error }); return; }
+    const { precio_t, ...resto } = p;
+    if (precio_t === null) { setError({ precio: "Escribí el precio, por ejemplo 350." }); return; }
     try {
-      await poner.mutateAsync({ id: venta.id, precio: p.ok });
+      await poner.mutateAsync({ id: venta.id, precio_t, ...resto });
       alCerrar();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo guardar.");
+      setError({ precio: e instanceof Error ? e.message : "No se pudo guardar." });
     }
   });
   return (
     <Dialogo titulo="¿A cuánto se vendió?" alCerrar={alCerrar} bloqueado={poner.isPending}>
       <p className="suave">{toneladas(venta.toneladas)} de {venta.cultivo.toLowerCase()} de {venta.de}, {fechaCorta(venta.fecha)}.</p>
-      <CampoNumero id="precio-venta" etiqueta="Precio" unidad="US$ por t" valor={precio} cambiar={setPrecio} error={error} />
+      <CampoPrecio id="precio-venta" etiqueta="Precio" precio={precio} cambiar={setPrecio} error={error.precio} errorDolar={error.tipo_cambio} />
       <div className="botones">
         <button type="button" className="boton" onClick={alCerrar} disabled={poner.isPending}>Volver</button>
         <button type="button" className="boton boton--principal" onClick={() => void guardar()} disabled={poner.isPending}>{poner.isPending ? "Guardando…" : "Guardar precio"}</button>
       </div>
-      {poner.isError && !error && <Aviso tipo="error">{poner.error.message}</Aviso>}
     </Dialogo>
   );
 }

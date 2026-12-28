@@ -19,7 +19,7 @@ from psycopg_pool import ConnectionPool
 from micampo.cuentas_auth import Cuentas
 from micampo.fechas import ZONA, fecha_local
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
-from micampo.operaciones.comun import sin_importes, ve_costos
+from micampo.operaciones.comun import lo_que_ve
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, avisos_mediciones,
                                          cargar_lluvia, cargar_mediciones, dia_de_lluvia, listar_lluvias, obtener_lluvia,
                                          resumen_lluvia, validar_lluvia, validar_mediciones)
@@ -95,8 +95,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
                         previa = idempotencia.buscar(conn, clave, pedido, h)
                         if previa is not None:   # RB-18: lo que ve hoy quien reintenta, no lo que veía al guardar
                             codigo_previo, cuerpo_previo = previa
-                            return codigo_previo, (cuerpo_previo if ve_costos(conn)
-                                                   else sin_importes(cuerpo_previo))
+                            return codigo_previo, lo_que_ve(conn, cuerpo_previo)
                         resultado = operacion(conn, cuerpo)
                         idempotencia.anotar(conn, clave, pedido, h, estado, resultado)
                         return estado, resultado

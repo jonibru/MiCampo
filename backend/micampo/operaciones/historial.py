@@ -88,8 +88,9 @@ _TABLA = {"labor": "labor", "lluvia": "lluvia", "compra": "compra", "gasoil": "c
           "silobolsa": "silobolsa", "uso": "movimiento_stock", "grano": "movimiento_grano"}
 # En movimiento_stock están también lo que entró por compras y salió en labores: del historial son solo los usos.
 # Los kilos de una silobolsa armada son de la silobolsa, y las que se armaron con una cosecha se ven en la cosecha.
-_SOLO = {"uso": [f"x.tipo in {TIPOS_MOVIMIENTO}"], "grano": ["x.tipo not in ('silobolsa', 'ajuste')"],
-         "silobolsa": ["exists (select 1 from movimiento_grano m where m.silobolsa_id = x.id and m.tipo = 'silobolsa')"]}
+_SOLO = {"uso": [f"x.tipo in {TIPOS_MOVIMIENTO}"], "grano": ["x.tipo <> 'silobolsa'"],
+         "silobolsa": ["exists (select 1 from movimiento_grano m where m.silobolsa_id = x.id and m.tipo = 'silobolsa' "
+                       "and (m.anulada_en is null or x.anulada_en is not null))"]}
 _DE_ESE_LOTE = {"grano": "exists (select 1 from cosecha co join ciclo c on c.id = co.ciclo_id "
                          "where co.id = x.cosecha_id and c.lote_id = %(lote)s)"}
 _POR_ID = {"labor": labores_por_id, "lluvia": lluvias_por_id, "compra": compras_por_id,

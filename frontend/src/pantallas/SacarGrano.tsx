@@ -17,10 +17,11 @@ import { ACOPIO_NUEVO, CampoAcopio, CampoFecha, CampoNumero, CamposVenta, ErrorD
 // Sacar grano (RF-16, RF-30): venderlo, llevarlo a un acopio, pagar un alquiler o avisar que la silobolsa quedó vacía.
 
 type Tipo = DatosSalida["tipo"];
+interface Hecha { carga: CargaGrano; queda: string; avisos: string[] }
 const TIPOS: { tipo: Tipo; texto: string }[] = [
-  { tipo: "venta", texto: "Se vendió" }, { tipo: "envio", texto: "Fue a un acopio" }, { tipo: "alquiler", texto: "Pagó un alquiler" }, { tipo: "vaciado", texto: "Quedó vacía" },
+  { tipo: "venta", texto: "Se vendió" }, { tipo: "envio", texto: "Fue a un acopio" }, { tipo: "alquiler", texto: "Pagó un alquiler" }, { tipo: "ajuste", texto: "Consumo o pérdida" }, { tipo: "vaciado", texto: "Quedó vacía" },
 ];
-const CAMPO_DE_ERROR: Record<string, string> = { desde: "desde", toneladas: "cantidad", acopio_destino_id: "acopio", acopio_destino: "acopio", campo_id: "campo", precio: "precio", comprador: "comprador", fecha: "fecha", tipo: "tipo" };
+const CAMPO_DE_ERROR: Record<string, string> = { desde: "desde", toneladas: "cantidad", acopio_destino_id: "acopio", acopio_destino: "acopio", campo_id: "campo", precio: "precio", tipo_cambio: "tipo_cambio", humedad: "humedad", patente: "patente", carta_porte: "carta_porte", kg_brutos: "kg_brutos", tara_kg: "tara_kg", motivo: "motivo", comprador: "comprador", fecha: "fecha", tipo: "tipo" };
 
 /** De dónde puede salir: cada silobolsa y cada acopio, por grano. */
 const lugares = (g: Granos) => [
@@ -28,8 +29,39 @@ const lugares = (g: Granos) => [
   ...g.acopios.map((a) => ({ clave: `a:${a.acopio.id}:${a.cultivo.id}`, texto: `${a.acopio.nombre} · ${toneladas(a.toneladas)} de ${a.cultivo.nombre.toLowerCase()}`, bolsa: false, datos: { acopio_id: a.acopio.id, cultivo_id: a.cultivo.id } })),
 ];
 
+/** Los datos que casi nunca hacen falta: van cerrados. `numero`: el ejemplo de los que son números. */
+const MAS = {
+  humedad: { etiqueta: "Humedad", unidad: "%", numero: "10,5" }, carta_porte: { etiqueta: "Carta de porte" }, patente: { etiqueta: "Patente" },
+  kg_brutos: { etiqueta: "Kilos brutos", unidad: "kg", numero: "45000" }, tara_kg: { etiqueta: "Tara", unidad: "kg", numero: "15000" },
+};
+const MAS_VACIO = { humedad: "", carta_porte: "", patente: "", kg_brutos: "", tara_kg: "" };
+
+function MasDatos({ venta, camion, mas, cambiar, errores }: { venta: boolean; camion: boolean; mas: typeof MAS_VACIO; cambiar: (c: Partial<typeof MAS_VACIO>) => void; errores: Errores }) {
+  const claves = (Object.keys(MAS) as (keyof typeof MAS)[]).filter((c) => (c === "humedad" ? venta : camion));
+  const [abierto, setAbierto] = useState(false);
+  const conError = claves.some((c) => errores[c]);
+  if (claves.length === 0) return null;
+  if (!abierto && !conError) return <p><button type="button" className="boton boton--chico" aria-expanded={false} onClick={() => setAbierto(true)}>{camion ? "Agregar datos del camión" : "Agregar la humedad"}</button></p>;
+  return (
+    <div role="group" aria-label="Más datos">
+      {claves.map((c) => {
+        const d: { etiqueta: string; unidad?: string } = MAS[c];
+        return d.unidad ? (
+          <CampoNumero key={c} id={`sal-${c}`} etiqueta={`${d.etiqueta} (opcional)`} unidad={d.unidad} valor={mas[c]} cambiar={(v) => cambiar({ [c]: v })} error={errores[c]} />
+        ) : (
+          <div key={c} className="campo">
+            <label htmlFor={`sal-${c}`}>{d.etiqueta} (opcional)</label>
+            <input {...atar(`sal-${c}`, errores[c])} autoComplete="off" maxLength={c === "patente" ? 20 : 40} value={mas[c]} onChange={(e) => cambiar({ [c]: e.target.value })} />
+            <ErrorDe id={`sal-${c}`} error={errores[c]} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SacarGrano() {
-  const [hecha, setHecha] = useState<{ carga: CargaGrano; queda: string } | null>(null);
+  const [hecha, setHecha] = useState<Hecha | null>(null);
   const [vuelta, setVuelta] = useState(0);
   const consulta = useGranos();
   const volver = useVolver({ a: "/granos", texto: "Granos" });
@@ -43,6 +75,7 @@ export function SacarGrano() {
             <Aviso tipo="ok">Listo: {hecha.carga.que_fue}.{hecha.carga.tipo !== "vaciado" && Number(hecha.queda) >= 0 ? ` Quedan ${toneladas(hecha.queda)}.` : ""}</Aviso>
             {/* Se permite y se avisa (RN-32). */}
             {Number(hecha.queda) < 0 && <Aviso tipo="atencion">Salieron {toneladas(hecha.queda.slice(1))} más de las que había cargadas. Fijate si falta cargar una cosecha.</Aviso>}
+            {hecha.avisos.map((a) => <Aviso key={a} tipo="atencion">{a}</Aviso>)}
             <div className="botones">
               <Link className="boton" to="/granos" state={origen()}>Ver los granos</Link>
               <button type="button" className="boton boton--principal" onClick={() => { setHecha(null); setVuelta(vuelta + 1); }}>Cargar otra salida</button>
@@ -56,7 +89,7 @@ export function SacarGrano() {
   );
 }
 
-function FormSalida({ g, alGuardar }: { g: Granos; alGuardar: (r: { carga: CargaGrano; queda: string }) => void }) {
+function FormSalida({ g, alGuardar }: { g: Granos; alGuardar: (r: Hecha) => void }) {
   const [buscado] = useSearchParams();
   const campos = useCampos();
   const opciones = lugares(g);
@@ -68,6 +101,8 @@ function FormSalida({ g, alGuardar }: { g: Granos; alGuardar: (r: { carga: Carga
   const [acopioNuevo, setAcopioNuevo] = useState("");
   const [campoId, setCampo] = useState("");
   const [venta, setVenta] = useState(VENTA_VACIA);
+  const [motivo, setMotivo] = useState("");
+  const [mas, setMas] = useState(MAS_VACIO);
   const [errores, setErrores] = useState<Errores>({});
   const cargar = useCargarSalida();
   const unaVez = useUnaVez();
@@ -76,7 +111,7 @@ function FormSalida({ g, alGuardar }: { g: Granos; alGuardar: (r: { carga: Carga
   useMarcarCarga("grano", cantidad.trim() !== "" || tipo !== null);
   const lugar = opciones.find((o) => o.clave === desde);
   // De un acopio solo se vende o se paga: ni se lleva a otro ni queda vacío.
-  const tipos = TIPOS.filter((t) => !lugar || lugar.bolsa || t.tipo === "venta" || t.tipo === "alquiler");
+  const tipos = TIPOS.filter((t) => !lugar || lugar.bolsa || ["venta", "alquiler", "ajuste"].includes(t.tipo));
   const elegido = tipos.some((t) => t.tipo === tipo) ? tipo : null;
 
   function enviar(e: FormEvent) {
@@ -91,13 +126,21 @@ function FormSalida({ g, alGuardar }: { g: Granos; alGuardar: (r: { carga: Carga
       if (elegido === "envio" && !deLaLista && !acopioNuevo.trim()) mal.acopio = "Decí a qué acopio fue.";
       if (elegido === "alquiler" && !campoId) mal.campo = "Elegí el campo que se paga.";
       const v = elegido === "venta" ? leerVenta(venta) : null;
-      if (v && "error" in v) mal.precio = v.error;
+      if (v && "error" in v) mal[v.campo] = v.error;
+      const conCamion = lugar?.bolsa && (elegido === "envio" || elegido === "venta");
+      const extras: Partial<Record<keyof typeof MAS_VACIO, string>> = {};
+      for (const [clave, { numero }] of Object.entries(MAS) as [keyof typeof MAS_VACIO, { numero?: string }][]) {
+        const escrito = mas[clave].trim();
+        if (!escrito || (clave === "humedad" ? elegido !== "venta" : !conCamion)) continue;
+        const leido = numero ? leerNumero(escrito, `Escribí un número, por ejemplo ${numero}.`) : { ok: escrito };
+        if ("error" in leido) mal[clave] = leido.error; else extras[clave] = leido.ok;
+      }
       setErrores(mal);
       if (Object.keys(mal).length > 0 || !lugar || !elegido || (v && "error" in v)) return;
       const datos: DatosSalida = {
         tipo: elegido, fecha: fechaElegida ?? hoy(), ...lugar.datos, ...(t && "ok" in t ? { toneladas: t.ok } : {}), ...v,
         ...(elegido === "envio" ? (deLaLista ? { acopio_destino_id: acopio } : { acopio_destino: acopioNuevo.trim() }) : {}),
-        ...(elegido === "alquiler" ? { campo_id: campoId } : {}),
+        ...(elegido === "alquiler" ? { campo_id: campoId } : {}), ...(elegido === "ajuste" ? { motivo: motivo.trim() || null } : {}), ...extras,
       };
       try {
         alGuardar(await cargar.mutateAsync({ datos, clave: claveDe(datos) }));
@@ -132,7 +175,18 @@ function FormSalida({ g, alGuardar }: { g: Granos; alGuardar: (r: { carga: Carga
       {elegido === "envio" && (
         <CampoAcopio id="sal-acopio" etiqueta="A qué acopio" acopios={g.lista_acopios} elegido={acopio} elegir={setAcopio} nombre={acopioNuevo} escribir={setAcopioNuevo} error={errores.acopio} />
       )}
-      {elegido === "venta" && <CamposVenta id="sal" venta={venta} cambiar={setVenta} errores={{ precio: errores.precio, comprador: errores.comprador }} />}
+      {elegido === "venta" && <CamposVenta id="sal" venta={venta} cambiar={setVenta} errores={errores} />}
+      {elegido === "ajuste" && (
+        <div className="campo">
+          <label htmlFor="sal-motivo">Qué pasó (opcional)</label>
+          <input {...atar("sal-motivo", errores.motivo, true)} autoComplete="off" maxLength={200} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+          <span id="sal-motivo-ayuda" className="campo__ayuda">Por ejemplo: para los animales, se mojó. El rinde del lote no cambia.</span>
+          <ErrorDe id="sal-motivo" error={errores.motivo} />
+        </div>
+      )}
+      {(elegido === "venta" || (elegido === "envio" && lugar?.bolsa)) && (
+        <MasDatos venta={elegido === "venta"} camion={!!lugar?.bolsa} mas={mas} cambiar={(c) => setMas({ ...mas, ...c })} errores={errores} />
+      )}
       {elegido === "alquiler" && (
         <div className="campo">
           <label htmlFor="sal-campo">Qué campo se paga</label>

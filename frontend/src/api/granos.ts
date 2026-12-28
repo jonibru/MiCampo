@@ -49,14 +49,14 @@ function useCarga<D, R>(ruta: string) {
 }
 
 export const useCargarCosecha = () => useCarga<DatosCosecha, { cargas: CargaGrano[]; resultado: ResultadoLote }>("/api/cosechas");
-export const useCargarSalida = () => useCarga<DatosSalida, { carga: CargaGrano; queda: string }>("/api/granos/salidas");
+export const useCargarSalida = () => useCarga<DatosSalida, { carga: CargaGrano; queda: string; avisos: string[] }>("/api/granos/salidas");
 
 export function usePonerPrecio() {
   const api = useApi();
   const consultas = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, precio }: { id: string; precio: string }) =>
-      api.pedir<CargaGrano>("POST", `/api/granos/movimientos/${encodeURIComponent(id)}/precio`, { precio_t: precio }),
+    mutationFn: ({ id, ...precio }: { id: string; precio_t: string; moneda?: "ARS"; tipo_cambio?: string | null }) =>
+      api.pedir<CargaGrano>("POST", `/api/granos/movimientos/${encodeURIComponent(id)}/precio`, precio),
     onSettled: () => refrescar(consultas),
   });
 }

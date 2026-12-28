@@ -6,10 +6,12 @@ el rinde, el stock y el margen. La base crea juntos la cosecha, sus kilos y la s
 
 - Una silobolsa puede tener grano de varios lotes. Lo que sale de ella se reparte según lo que había puesto cada uno: se
   recalcula cada vez recorriendo los movimientos por fecha, así una carga atrasada o una anulación quedan bien.
+- Si sale más de lo que había, el faltante no se le carga a ningún lote: queda aparte y marcado para revisar (RN-32).
 - El rinde es lo cosechado dividido las ha limpias del ciclo. Mover, vender o perder grano no lo cambia, tampoco si al vaciar
   la bolsa pesó distinto.
 - Las silobolsas armadas sin cosecha (operaciones/silobolsas.py) suman al rinde del lote del que salió el grano, si se sabe:
-  cada kilo se carga por un camino o por el otro, nunca por los dos.
+  cada kilo se carga por un camino o por el otro, nunca por los dos. Si se carga la cosecha de una que ya estaba, se pregunta si
+  es la misma: en ese caso se unen, sin sumar los kilos otra vez.
 - El margen usa el precio de cada venta y, para lo que no se vendió o no tiene precio, el de referencia del grano. La condición
   2 no lleva flete. El alquiler se descuenta una sola vez, también si se pagó con grano.
 - Los kilos los ven el dueño y el encargado. Los precios de venta y el margen, solo quien ve todo (RB-18).
@@ -28,14 +30,21 @@ from micampo.operaciones import ErrorValidacion, NoExiste, texto_opcional
 from micampo.operaciones.comun import errores_de_la_base, fecha_pasada, numero, numero_opcional, texto, ve_todo
 from micampo.operaciones.proyecciones import Calculadora, calculadora_del_ciclo
 from micampo.operaciones.silobolsas import PARECEN_KILOS, con_rotulo, preparar_humedad
+from micampo.operaciones.silobolsas import TONELADAS_MAXIMO as SILOBOLSA_MAXIMO_T
 
 DESTINOS = ("bolson", "acopio", "directa")
-SALIDAS = ("envio", "venta", "alquiler", "vaciado")
+SALIDAS = ("envio", "venta", "alquiler", "ajuste", "vaciado")
+MONEDAS = ("USD", "ARS")
 TONELADAS_MAXIMO = Decimal(20000)                # de una sola carga: con más, lo más probable es que hayan dicho kilos
-PRECIO_MAXIMO = Decimal(100000)
+PRECIO_MAXIMO = {"USD": Decimal(100000), "ARS": Decimal(1000000000)}
+TIPO_CAMBIO_MAXIMO = Decimal(1000000)
+KILOS_CAMION_MAXIMO = Decimal(200000)
+MOTIVO_MAXIMO = 200
+REPETIDA = "cosecha_repetida"
 NOMBRE_ACOPIO_MAXIMO = 60
 COMPRADOR_MAXIMO = 120
 CASA = "Casa"
+SILOBOLSA_MAXIMO_KG = SILOBOLSA_MAXIMO_T * 1000
 _CENTAVO = Decimal("0.01")
 _A_LA_ARGENTINA = str.maketrans(",.", ".,")
 _SIN_SIEMBRA = "Ese lote no tiene la siembra cargada. Cargala primero y después cargá la cosecha."
@@ -46,9 +55,11 @@ _SIN_SIEMBRA = "Ese lote no tiene la siembra cargada. Cargala primero y después
 @dataclass(frozen=True)
 class Vendido:
     """Los datos de lo que se vendió. Sin precio: se completa después."""
-    precio_t: Decimal | None = None              # US$ por tonelada
+    precio_t: Decimal | None = None              # por tonelada, en su moneda
     condicion: int = 1
     comprador: str | None = None
+    moneda: str = "USD"
+    tipo_cambio: Decimal | None = None           # de un precio en pesos; None: el del día
 
 
 @dataclass(frozen=True)
@@ -64,6 +75,16 @@ class DatosCosecha:
     vendido: Vendido | None = None               # solo con destino 'directa'
     humedad_pct: Decimal | None = None
     vacia_id: UUID | None = None                 # la silobolsa vacía que se descuenta del stock
+    unir: bool = False                           # son los kilos que la silobolsa ya tenía desde que se armó
+
+
+@dataclass(frozen=True)
+class Camion:
+    """Los datos opcionales del camión de un envío o de una venta desde una silobolsa (RN-27)."""
+    patente: str | None = None
+    carta_porte: str | None = None
+    kg_brutos: Decimal | None = None
+    tara_kg: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +99,9 @@ class DatosSalida:
     vendido: Vendido | None = None               # de una venta
     campo_id: UUID | None = None                 # de un alquiler
     camiones: int | None = None
+    camion: Camion = Camion()
+    humedad_pct: Decimal | None = None           # de una venta
+    motivo: str | None = None                    # de un ajuste
 
 
 def preparar_kilos(toneladas) -> Decimal:
@@ -91,10 +115,21 @@ def preparar_kilos(toneladas) -> Decimal:
     return kg
 
 
-def preparar_vendido(precio=None, condicion=None, comprador: str | None = None) -> Vendido:
-    precio_t = numero_opcional(precio, "precio", "el precio", maximo=PRECIO_MAXIMO)
+def preparar_vendido(precio=None, condicion=None, comprador: str | None = None, moneda: str | None = None,
+                     tipo_cambio=None) -> Vendido:
+    moneda = moneda or "USD"
+    if moneda not in MONEDAS:
+        raise ErrorValidacion("Elegí la moneda del precio.", "moneda")
+    precio_t = numero_opcional(precio, "precio", "el precio", maximo=PRECIO_MAXIMO[moneda])
+    cambio = numero_opcional(tipo_cambio, "tipo_cambio", "el tipo de cambio", maximo=TIPO_CAMBIO_MAXIMO)
+    if precio_t is None or moneda == "USD":
+        moneda, cambio = "USD", None
+    if cambio is not None:
+        cambio = cambio.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+        if cambio <= 0:
+            raise ErrorValidacion("El tipo de cambio tiene que ser más que cero.", "tipo_cambio")
     if precio_t is not None:
-        precio_t = precio_t.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+        precio_t = precio_t.quantize(Decimal("0.0001") if moneda == "USD" else _CENTAVO, ROUND_HALF_UP)
         if precio_t <= 0:
             raise ErrorValidacion("El precio tiene que ser más que cero.", "precio")
     if condicion is None:
@@ -104,13 +139,14 @@ def preparar_vendido(precio=None, condicion=None, comprador: str | None = None) 
     comprador = texto_opcional(comprador, "comprador")
     if comprador is not None and len(comprador) > COMPRADOR_MAXIMO:
         raise ErrorValidacion(f"El comprador no puede tener más de {COMPRADOR_MAXIMO} letras.", "comprador")
-    return Vendido(precio_t, condicion, comprador)
+    return Vendido(precio_t, condicion, comprador, moneda, cambio)
 
 
 def preparar_cosecha(*, hoy: date, fecha: date | None, ciclo_id: UUID | None, toneladas, destino: str | None,
                      silobolsa_id: UUID | None = None, nombre_nueva: str | None = None,
                      lote_silobolsa_id: UUID | None = None, acopio_id: UUID | None = None, precio=None, condicion=None,
-                     comprador: str | None = None, humedad=None, vacia_id: UUID | None = None) -> DatosCosecha:
+                     comprador: str | None = None, humedad=None, vacia_id: UUID | None = None, moneda: str | None = None,
+                     tipo_cambio=None, unir: bool = False) -> DatosCosecha:
     """Revisa la forma de los datos, con los mensajes del contrato (docs/api-panel.md)."""
     fecha_pasada(fecha, hoy, "de la cosecha")
     if ciclo_id is None:
@@ -119,6 +155,9 @@ def preparar_cosecha(*, hoy: date, fecha: date | None, ciclo_id: UUID | None, to
     if destino not in DESTINOS:
         raise ErrorValidacion("Decí a dónde fue el grano: silobolsa, acopio o vendido.", "destino")
     vendido = None
+    if destino == "bolson" and kg > SILOBOLSA_MAXIMO_KG:
+        raise ErrorValidacion("Son más de 500 toneladas para una sola silobolsa. ¿No serán kilos?", "toneladas",
+                              codigo=PARECEN_KILOS)
     if destino == "bolson":
         if silobolsa_id is None:
             nombre_nueva = texto(nombre_nueva, "silobolsa", "la silobolsa")
@@ -134,15 +173,30 @@ def preparar_cosecha(*, hoy: date, fecha: date | None, ciclo_id: UUID | None, to
     else:
         acopio_id = None
     if destino == "directa":
-        vendido = preparar_vendido(precio, condicion, comprador)
+        vendido = preparar_vendido(precio, condicion, comprador, moneda, tipo_cambio)
     return DatosCosecha(fecha, ciclo_id, kg, destino, silobolsa_id, nombre_nueva, lote_silobolsa_id, acopio_id, vendido,
-                        preparar_humedad(humedad), vacia_id)
+                        preparar_humedad(humedad), vacia_id, unir and silobolsa_id is not None)
+
+
+def preparar_camion(patente=None, carta_porte=None, kg_brutos=None, tara_kg=None) -> Camion:
+    patente = texto_opcional(patente, "patente")
+    if patente is not None and len(patente) > 20:
+        raise ErrorValidacion("La patente no puede tener más de 20 letras.", "patente")
+    carta_porte = texto_opcional(carta_porte, "carta_porte")
+    if carta_porte is not None and len(carta_porte) > 40:
+        raise ErrorValidacion("La carta de porte no puede tener más de 40 letras.", "carta_porte")
+    brutos = numero_opcional(kg_brutos, "kg_brutos", "los kilos brutos", maximo=KILOS_CAMION_MAXIMO)
+    tara = numero_opcional(tara_kg, "tara_kg", "la tara", maximo=KILOS_CAMION_MAXIMO, cero=True)
+    if brutos is not None and tara is not None and tara >= brutos:
+        raise ErrorValidacion("La tara tiene que ser menos que los kilos brutos.", "tara_kg")
+    return Camion(patente, carta_porte, brutos, tara)
 
 
 def preparar_salida(*, hoy: date, tipo: str | None, fecha: date | None, toneladas=None, silobolsa_id: UUID | None = None,
                     acopio_id: UUID | None = None, cultivo_id: UUID | None = None, acopio_destino_id: UUID | None = None,
                     precio=None, condicion=None, comprador: str | None = None, campo_id: UUID | None = None,
-                    camiones: int | None = None) -> DatosSalida:
+                    camiones: int | None = None, camion: Camion | None = None, humedad=None, moneda: str | None = None,
+                    tipo_cambio=None, motivo: str | None = None) -> DatosSalida:
     if tipo not in SALIDAS:
         raise ErrorValidacion("Elegí qué se hizo con el grano.", "tipo")
     fecha_pasada(fecha, hoy, "del movimiento")
@@ -159,10 +213,15 @@ def preparar_salida(*, hoy: date, tipo: str | None, fecha: date | None, tonelada
     if camiones is not None and (isinstance(camiones, bool) or not isinstance(camiones, int) or not 0 < camiones <= 1000):
         raise ErrorValidacion("Los camiones tienen que ser un número entero.", "camiones")
     con_camiones = silobolsa_id is not None and tipo in ("envio", "venta")
+    motivo = texto_opcional(motivo, "motivo") if tipo == "ajuste" else None
+    if motivo is not None and len(motivo) > MOTIVO_MAXIMO:
+        raise ErrorValidacion(f"El motivo no puede tener más de {MOTIVO_MAXIMO} letras.", "motivo")
     return DatosSalida(tipo, fecha, None if tipo == "vaciado" else preparar_kilos(toneladas), silobolsa_id, acopio_id,
                        cultivo_id, acopio_destino_id if tipo == "envio" else None,
-                       preparar_vendido(precio, condicion, comprador) if tipo == "venta" else None,
-                       campo_id if tipo == "alquiler" else None, camiones if con_camiones else None)
+                       preparar_vendido(precio, condicion, comprador, moneda, tipo_cambio) if tipo == "venta" else None,
+                       campo_id if tipo == "alquiler" else None, camiones if con_camiones else None,
+                       camion if camion and con_camiones else Camion(), preparar_humedad(humedad) if tipo == "venta" else None,
+                       motivo)
 
 
 # Acopios y nombres ----------------------------------------------------------------------------------------------------
@@ -219,15 +278,21 @@ class CicloCosechado:
     lote_id: UUID
 
 
+def _en_t(kg: Decimal) -> str:
+    return f"{f'{kg / 1000:,.3f}'.rstrip('0').rstrip('.').translate(_A_LA_ARGENTINA)} t"
+
+
 def ciclo_para_cosechar(conn: psycopg.Connection, lote_id: UUID, fecha: date,
                         cultivo_id: UUID | None = None) -> CicloCosechado:
-    """El último ciclo sembrado del lote a esa fecha, también si ya se cerró. Con un grano dicho, el de ese grano."""
+    """El ciclo sembrado del lote a esa fecha, también si ya se cerró. El día del cierre es del que se cierra, aunque ese mismo
+    día se haya sembrado otro (RN-02). Con un grano dicho, el de ese grano."""
     filas = conn.execute(
         "select c.id, app.nombre_ciclo(c.id), c.cultivo_id, k.nombre, c.ha_limpias, c.lote_id "
         "from ciclo c join cultivo k on k.id = c.cultivo_id "
         "where c.establecimiento_id = app.establecimiento_id() and c.lote_id = %s and c.estado <> 'en_preparacion' "
-        "and c.campana_anio is not null and c.fecha_inicio <= %s order by c.fecha_inicio desc, c.creado_en desc",
-        (lote_id, fecha)).fetchall()
+        "and c.campana_anio is not null and c.fecha_inicio <= %s "
+        "order by (c.fecha_cierre is not distinct from %s) desc, c.fecha_inicio desc, c.creado_en desc",
+        (lote_id, fecha, fecha)).fetchall()
     ciclos = [CicloCosechado(*f) for f in filas]
     if not ciclos:
         raise ErrorValidacion(_SIN_SIEMBRA, "lote_id", codigo="ciclo_sin_siembra")
@@ -240,20 +305,62 @@ def ciclo_para_cosechar(conn: psycopg.Connection, lote_id: UUID, fecha: date,
     return del_grano
 
 
+@dataclass(frozen=True)
+class Parecida:
+    """Algo ya cargado que puede ser la misma cosecha."""
+    fecha: date
+    kg: Decimal
+    silobolsa: str | None
+    acopio: str | None
+    armada: bool                                 # la silobolsa se armó sin cosecha: se puede unir
+    silobolsa_id: UUID | None
+
+
+def cosecha_parecida(conn: psycopg.Connection, d: DatosCosecha) -> Parecida | None:
+    """Si esos kilos ya están cargados: los de una silobolsa armada sin cosecha, que ya suman al rinde de su lote, u otra
+    cosecha igual del mismo día. No frena la carga: quien carga dice si es la misma o es otra."""
+    fila = conn.execute(
+        "select m.fecha, m.kg, s.nombre, a.nombre, m.tipo = 'silobolsa', m.silobolsa_id "
+        "from movimiento_grano m join ciclo c on c.id = %(ciclo)s "
+        "left join silobolsa s on s.id = m.silobolsa_id left join acopio a on a.id = m.acopio_id "
+        "left join cosecha co on co.id = m.cosecha_id "
+        "where m.establecimiento_id = app.establecimiento_id() and m.anulada_en is null and m.kg = %(kg)s "
+        "and m.cultivo_id = c.cultivo_id and case m.tipo "
+        # La misma silobolsa con los mismos kilos, o la de otro nombre que salió de ese lote ese día.
+        "when 'silobolsa' then %(destino)s = 'bolson' and m.fecha >= c.fecha_inicio and ("
+        "m.silobolsa_id = %(silobolsa)s and (s.lote_origen_id is null or s.lote_origen_id = c.lote_id) "
+        "or s.lote_origen_id = c.lote_id and m.fecha = %(fecha)s) "
+        "when 'cosecha' then co.ciclo_id = c.id and m.fecha = %(fecha)s and co.destino = %(destino)s "
+        "and (%(silobolsa)s::uuid is null or m.silobolsa_id = %(silobolsa)s) "
+        "and m.acopio_id is not distinct from %(acopio)s::uuid else false end "
+        "order by m.silobolsa_id is not distinct from %(silobolsa)s::uuid desc, m.tipo = 'silobolsa' desc, m.orden desc limit 1",
+        {"ciclo": d.ciclo_id, "kg": d.kg, "destino": d.destino, "silobolsa": d.silobolsa_id, "fecha": d.fecha,
+         "acopio": d.acopio_id}).fetchone()
+    return Parecida(*fila) if fila else None
+
+
 def cargar_cosecha(conn: psycopg.Connection, d: DatosCosecha) -> UUID:
     """Carga la cosecha con sus kilos y, si va a una nueva, la silobolsa. Devuelve el id de la cosecha."""
     v = d.vendido or Vendido(condicion=None)
+    if d.silobolsa_id is not None and not d.unir:
+        nombre, kg = conn.execute(
+            "select max(s.nombre), coalesce(sum(m.kg), 0) from silobolsa s join movimiento_grano m on m.silobolsa_id = s.id "
+            "and m.hacia = 'bolson' and m.anulada_en is null where s.establecimiento_id = app.establecimiento_id() and s.id = %s",
+            (d.silobolsa_id,)).fetchone()
+        if nombre is not None and kg + d.kg > SILOBOLSA_MAXIMO_KG:
+            raise ErrorValidacion(f"Con esto, a la {con_rotulo(nombre)} le habrían entrado {_en_t(kg + d.kg)}. ¿No será otra?",
+                                  "silobolsa", codigo="silobolsa_llena")
     with errores_de_la_base(duplicado="Ya hay una silobolsa con ese nombre.", no_existe="Algún dato elegido ya no existe.",
                             campo_duplicado="silobolsa"):
         return conn.execute(
-            "select app.cargar_cosecha(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "select app.cargar_cosecha(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (d.ciclo_id, d.fecha, d.kg, d.destino, d.silobolsa_id, d.nombre_nueva, d.lote_silobolsa_id, d.acopio_id,
-             v.precio_t, v.condicion, v.comprador, d.humedad_pct, d.vacia_id)).fetchone()[0]
+             v.precio_t, v.condicion, v.comprador, d.humedad_pct, d.vacia_id, v.moneda, v.tipo_cambio, d.unir)).fetchone()[0]
 
 
 def cargar_salida(conn: psycopg.Connection, d: DatosSalida) -> UUID:
-    """Un envío, una venta, un alquiler pagado con grano o una silobolsa que quedó vacía. Puede dejar el stock en negativo:
-    se permite y se avisa (RN-32)."""
+    """Un envío, una venta, un alquiler pagado con grano, un ajuste o una silobolsa que quedó vacía. Puede dejar el stock en
+    negativo: se permite, se avisa y la base lo marca para revisar (RN-32)."""
     cultivo_id = d.cultivo_id
     if d.silobolsa_id is not None:
         fila = conn.execute("select cultivo_id from silobolsa where establecimiento_id = app.establecimiento_id() "
@@ -261,32 +368,57 @@ def cargar_salida(conn: psycopg.Connection, d: DatosSalida) -> UUID:
         if fila is None:
             raise NoExiste("La silobolsa no existe o ya está anulada.", "desde")
         cultivo_id = fila[0]
-    kg = d.kg
-    if d.tipo == "vaciado":
-        kg = max(existencias(conn).en(silobolsa_id=d.silobolsa_id), Decimal(0))
+    kg = Decimal(0) if d.tipo == "vaciado" else d.kg       # lo que sobraba lo calcula la base
     v = d.vendido or Vendido(condicion=None)
     hacia = {"envio": "acopio", "venta": "vendido"}.get(d.tipo)
     with errores_de_la_base(no_existe="Algún dato elegido ya no existe."):
         return conn.execute(
             "insert into movimiento_grano (establecimiento_id, cultivo_id, fecha, kg, tipo, desde, hacia, acopio_id, "
-            "silobolsa_id, precio_bruto_t_usd, condicion, comprador, campo_id, camiones) "
-            "values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id",
+            "silobolsa_id, precio_bruto_t_usd, precio_moneda, precio_dicho_t, precio_tipo_cambio, condicion, comprador, "
+            "campo_id, camiones, patente_chasis, carta_porte, kg_brutos, tara_kg, humedad_pct, motivo) "
+            "values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+            "%s, %s) returning id",
             (cultivo_id, d.fecha, kg, d.tipo, "bolson" if d.silobolsa_id else "acopio", hacia,
-             d.acopio_destino_id or d.acopio_id, d.silobolsa_id, v.precio_t, v.condicion, v.comprador, d.campo_id,
-             d.camiones)).fetchone()[0]
+             d.acopio_destino_id or d.acopio_id, d.silobolsa_id, *_precio(v), v.condicion, v.comprador, d.campo_id,
+             d.camiones, d.camion.patente, d.camion.carta_porte, d.camion.kg_brutos, d.camion.tara_kg, d.humedad_pct,
+             d.motivo)).fetchone()[0]
 
 
-def poner_precio(conn: psycopg.Connection, movimiento_id: UUID, precio) -> None:
-    """El precio de algo vendido, si no se sabía o estaba mal. El encargado, solo en lo que cargó él."""
-    precio_t = preparar_vendido(precio).precio_t
-    if precio_t is None:
+def _precio(v: Vendido) -> tuple:
+    """precio_bruto_t_usd, precio_moneda, precio_dicho_t y precio_tipo_cambio. Lo dicho en pesos lo pasa a dólares la base."""
+    return (None, "ARS", v.precio_t, v.tipo_cambio) if v.moneda == "ARS" else (v.precio_t, "USD", None, None)
+
+
+def carta_de_porte_repetida(conn: psycopg.Connection, movimiento_id: UUID) -> bool:
+    """RN-08: se avisa, no se rechaza."""
+    return conn.execute(
+        "select exists (select 1 from movimiento_grano o where o.establecimiento_id = m.establecimiento_id and o.id <> m.id "
+        "and o.anulada_en is null and app.normalizar(o.carta_porte) = app.normalizar(m.carta_porte)) "
+        "from movimiento_grano m where m.id = %s and m.carta_porte is not null", (movimiento_id,)).fetchone() == (True,)
+
+
+def poner_precio(conn: psycopg.Connection, movimiento_id: UUID, precio, moneda: str | None = None, tipo_cambio=None) -> None:
+    """El precio de algo vendido, si no se sabía o estaba mal. El encargado, solo en lo que cargó él y, si no ve los precios,
+    solo si todavía no tiene (RB-18)."""
+    v = preparar_vendido(precio, moneda=moneda, tipo_cambio=tipo_cambio)
+    if v.precio_t is None:
         raise ErrorValidacion("Falta el precio.", "precio")
     with errores_de_la_base():
         fila = conn.execute(
-            "update movimiento_grano set precio_bruto_t_usd = %s where id = %s and hacia = 'vendido' and anulada_en is null "
-            "returning id", (precio_t, movimiento_id)).fetchone()
+            "update movimiento_grano set precio_bruto_t_usd = %s, precio_moneda = %s, precio_dicho_t = %s, "
+            "precio_tipo_cambio = %s where id = %s and hacia = 'vendido' and anulada_en is null returning id",
+            (*_precio(v), movimiento_id)).fetchone()
     if fila is None:
         raise NoExiste("La venta no existe o ya está anulada.")
+
+
+def precio_actual(conn: psycopg.Connection, movimiento_id: UUID) -> Vendido:
+    """El precio que tiene hoy una venta, sin mirar quién lo pregunta: es para no perderlo al corregir otra cosa. No se muestra
+    a quien no ve todo (RB-18)."""
+    usd, moneda, dicho, cambio = conn.execute(
+        "select precio_bruto_t_usd, precio_moneda, precio_dicho_t, precio_tipo_cambio "
+        "from movimiento_grano where id = %s", (movimiento_id,)).fetchone()
+    return Vendido(dicho if moneda == "ARS" else usd, moneda=moneda, tipo_cambio=cambio)
 
 
 def _anular(conn: psycopg.Connection, tabla: str, id_: UUID, motivo: str | None, que: str) -> None:
@@ -354,6 +486,7 @@ class DelCiclo:
     cosechado: Fraction = Fraction(0)
     vendido: list[Parte] = field(default_factory=list)
     alquiler: Fraction = Fraction(0)
+    ajustado: Fraction = Fraction(0)             # consumo, pérdidas y lo que sobraba al vaciar
     guardado: Fraction = Fraction(0)             # en silobolsas y acopios, sin vender
 
 
@@ -363,12 +496,23 @@ class Existencias:
     lugares: dict[tuple, dict[UUID | None, Fraction]]
     ciclos: dict[UUID | None, DelCiclo]
     movimientos: list[Movimiento]
+    faltantes: dict[tuple, Fraction]             # lo que salió de cada lugar sin que hubiera entrado (RN-32)
+
+    def _suma(self, partes_de, silobolsa_id, acopio_id, cultivo_id) -> Fraction:
+        clave = ("silobolsa", silobolsa_id) if silobolsa_id else ("acopio", acopio_id)
+        return sum((kg for (que, id_, cultivo), kg in partes_de.items()
+                    if (que, id_) == clave and cultivo_id in (None, cultivo)), Fraction(0))
+
+    def faltante(self, *, silobolsa_id: UUID | None = None, acopio_id: UUID | None = None,
+                 cultivo_id: UUID | None = None) -> Decimal:
+        return _kg(self._suma(self.faltantes, silobolsa_id, acopio_id, cultivo_id))
 
     def en(self, *, silobolsa_id: UUID | None = None, acopio_id: UUID | None = None,
            cultivo_id: UUID | None = None) -> Decimal:
-        clave = ("silobolsa", silobolsa_id) if silobolsa_id else ("acopio", acopio_id)
-        return _kg(sum((sum(partes.values()) for (que, id_, cultivo), partes in self.lugares.items()
-                        if (que, id_) == clave and cultivo_id in (None, cultivo)), Fraction(0)))
+        """Cuánto hay. Negativo si salió más de lo que entró."""
+        hay = {lugar: sum(partes.values(), Fraction(0)) for lugar, partes in self.lugares.items()}
+        return _kg(self._suma(hay, silobolsa_id, acopio_id, cultivo_id)
+                   - self._suma(self.faltantes, silobolsa_id, acopio_id, cultivo_id))
 
     def mezcla(self, silobolsa_id: UUID) -> dict[UUID | None, Decimal]:
         return {c: _kg(kg) for (que, id_, _), partes in self.lugares.items() if (que, id_) == ("silobolsa", silobolsa_id)
@@ -388,9 +532,11 @@ _MOVIMIENTOS = """
     left join silobolsa s on s.id = m.silobolsa_id and m.tipo = 'silobolsa'
     left join lateral (select c.id from ciclo c where c.establecimiento_id = m.establecimiento_id
                           and c.lote_id = s.lote_origen_id and c.cultivo_id = m.cultivo_id and c.estado <> 'en_preparacion'
-                          and c.fecha_inicio <= m.fecha order by c.fecha_inicio desc limit 1) o on true
+                          and c.fecha_inicio <= m.fecha
+                        order by (c.fecha_cierre is not distinct from m.fecha) desc, c.fecha_inicio desc limit 1) o on true
    where m.establecimiento_id = app.establecimiento_id() and m.anulada_en is null
-   order by m.fecha, case when m.desde is null then 0 when m.tipo = 'vaciado' then 2 else 1 end, m.orden"""
+   order by m.fecha, case when m.desde is null then 0 when m.desde = 'acopio' then 3 when m.tipo = 'vaciado' then 2 else 1 end,
+            m.orden"""
 
 
 def existencias(conn: psycopg.Connection) -> Existencias:
@@ -398,20 +544,26 @@ def existencias(conn: psycopg.Connection) -> Existencias:
 
 
 def recorrer(movimientos: list[Movimiento]) -> Existencias:
-    """Los movimientos vienen por fecha: en un mismo día, primero lo que entra y al final las silobolsas que se vacían."""
+    """Los movimientos vienen por fecha. En un mismo día, primero lo que entra, después lo que sale de las silobolsas, con las que
+    se vacían al final, y recién ahí lo que sale de los acopios: puede ser lo que llegó ese día."""
     lugares: dict[tuple, dict[UUID | None, Fraction]] = defaultdict(lambda: defaultdict(Fraction))
     ciclos: dict[UUID | None, DelCiclo] = defaultdict(DelCiclo)
-    mezclas: dict[tuple, dict[UUID | None, Fraction]] = {}      # la última conocida, para lo que sale de más
+    faltantes: dict[tuple, Fraction] = defaultdict(Fraction)
     for m in movimientos:
         kg = Fraction(m.kg)
         if m.de is None:
             partes = {m.ciclo_id: kg}
             ciclos[m.ciclo_id].cosechado += kg
         elif m.tipo == "vaciado":
-            lugares[m.de].clear()
+            for ciclo, suyo in lugares.pop(m.de, {}).items():
+                ciclos[ciclo].ajustado += suyo
+            ciclos[None].ajustado -= faltantes.pop(m.de, Fraction(0))
             continue
         else:
-            partes = _sacar(lugares[m.de], mezclas, m.de, kg)
+            partes, falta = _sacar(lugares[m.de], kg)
+            if falta:                            # no es de ningún lote: se desconoce de dónde salió
+                faltantes[m.de] += falta
+                partes[None] = partes.get(None, Fraction(0)) + falta
         for ciclo, suyo in partes.items():
             if m.a is not None:
                 lugares[m.a][ciclo] += suyo
@@ -419,22 +571,23 @@ def recorrer(movimientos: list[Movimiento]) -> Existencias:
                 ciclos[ciclo].vendido.append(Parte(m.id, suyo, m.precio_t, m.condicion))
             elif m.tipo == "alquiler":
                 ciclos[ciclo].alquiler += suyo
+            else:
+                ciclos[ciclo].ajustado += suyo
     for partes in lugares.values():
         for ciclo, kg in partes.items():
             ciclos[ciclo].guardado += kg
-    return Existencias(lugares, ciclos, movimientos)
+    ciclos[None].guardado -= sum(faltantes.values(), Fraction(0))
+    return Existencias(lugares, ciclos, movimientos, faltantes)
 
 
-def _sacar(hay: dict, mezclas: dict, lugar: tuple, kg: Fraction) -> dict[UUID | None, Fraction]:
-    """Saca kilos en proporción a lo que hay de cada ciclo. Si no queda nada, según la última mezcla que hubo."""
+def _sacar(hay: dict[UUID | None, Fraction], kg: Fraction) -> tuple[dict[UUID | None, Fraction], Fraction]:
+    """Saca kilos en proporción a lo que hay de cada ciclo. Devuelve lo que le toca a cada uno y lo que faltó."""
     total = sum(hay.values(), Fraction(0))
-    if total > 0:
-        mezclas[lugar] = {c: k / total for c, k in hay.items() if k}
-    mezcla = mezclas.get(lugar) or {None: Fraction(1)}
-    partes = {c: kg * p for c, p in mezcla.items()}
+    sale = min(kg, total)
+    partes = {c: sale * k / total for c, k in hay.items() if k} if total else {}
     for c, suyo in partes.items():
         hay[c] -= suyo
-    return partes
+    return partes, kg - sale
 
 
 @dataclass(frozen=True)
@@ -456,6 +609,7 @@ class SilobolsaConGrano:
     campo: str | None
     kg: Decimal
     lotes: list[LoteEnBolsa]                     # de qué lotes es, el que más puso primero
+    faltante: Decimal                            # lo que salió de más: hay que revisarlo (RN-32)
 
 
 @dataclass(frozen=True)
@@ -465,6 +619,7 @@ class GranoEnAcopio:
     cultivo_id: UUID
     cultivo: str
     kg: Decimal
+    faltante: Decimal
 
 
 @dataclass(frozen=True)
@@ -503,17 +658,18 @@ def listar_granos(conn: psycopg.Connection, cultivo_id: UUID | None = None) -> G
             "where s.establecimiento_id = app.establecimiento_id() and s.anulada_en is null "
             "and (%s::uuid is null or s.cultivo_id = %s) order by k.nombre, s.fecha, s.creado_en, s.id",
             (cultivo_id, cultivo_id)).fetchall():
-        if kg := e.en(silobolsa_id=f[0]):
+        kg, falta = e.en(silobolsa_id=f[0]), e.faltante(silobolsa_id=f[0])
+        if kg or falta:
             suyos: dict[UUID | None, Decimal] = defaultdict(Decimal)
             for ciclo, k in e.mezcla(f[0]).items():
                 suyos[ciclo if ciclo in lotes else None] += k
             de_lotes = [LoteEnBolsa(*(lotes[c] if c else (None, None, None)), k) for c, k in suyos.items()]
-            bolsas.append(SilobolsaConGrano(*f, kg, sorted(de_lotes, key=lambda x: (-x.kg, x.lote or "~"))))
-    acopios = [GranoEnAcopio(*f, kg) for f in conn.execute(
+            bolsas.append(SilobolsaConGrano(*f, kg, sorted(de_lotes, key=lambda x: (-x.kg, x.lote or "~")), falta))
+    acopios = [GranoEnAcopio(*f, kg, falta) for f in conn.execute(
         "select a.id, a.nombre, k.id, k.nombre from acopio a cross join cultivo k "
         "where a.establecimiento_id = app.establecimiento_id() and (%s::uuid is null or k.id = %s) "
         "order by k.nombre, lower(a.nombre)", (cultivo_id, cultivo_id)).fetchall()
-        if (kg := e.en(acopio_id=f[0], cultivo_id=f[2]))]
+        for kg, falta in [(e.en(acopio_id=f[0], cultivo_id=f[2]), e.faltante(acopio_id=f[0], cultivo_id=f[2]))] if kg or falta]
     return Granos(bolsas, acopios, _sin_precio(conn, cultivo_id))
 
 
@@ -555,6 +711,16 @@ class MovimientoCargado:
     creado_en: object
     puede_anular: bool
     anulada: bool
+    revisar: bool                                # salió más de lo que había (RN-32)
+    motivo: str | None
+    camiones: int | None
+    patente: str | None
+    carta_porte: str | None
+    kg_brutos: Decimal | None
+    tara_kg: Decimal | None
+    precio_moneda: str
+    precio_dicho_t: Decimal | None               # en pesos, si se dijo en pesos; solo para quien ve todo
+    precio_tipo_cambio: Decimal | None
 
 
 def que_fue(m: MovimientoCargado) -> str:
@@ -572,6 +738,8 @@ def que_fue(m: MovimientoCargado) -> str:
         return f"Venta {de} de {desde}{comprador}"
     if m.tipo == "alquiler":
         return f"Alquiler de {m.campo} con {de.removeprefix('de ')} de {desde}"
+    if m.tipo == "ajuste":
+        return f"Salida {de} de {desde}, sin venta" + (f": {m.motivo}" if m.motivo else "")
     return f"{con_rotulo(m.silobolsa)} vacía" + (f": salieron del stock {de.removeprefix('de ')}" if m.kg else "")
 
 
@@ -581,13 +749,17 @@ _CARGADO = """
          case when app.visibilidad() = 'todo' then m.precio_bruto_t_usd end, m.condicion, m.comprador,
          coalesce(co.humedad_pct, m.humedad_pct), m.cosecha_id, m.origen, m.creado_por,
          case when m.origen = 'administrador' then 'Administrador' else u.nombre end, m.creado_en,
-         (app.es_dueno() or m.creado_por = app.usuario_id()), m.anulada_en is not null
+         (app.es_dueno() or m.creado_por = app.usuario_id()), m.anulada_en is not null, m.revisar,
+         m.motivo, m.camiones, m.patente_chasis, m.carta_porte, m.kg_brutos, m.tara_kg,
+         case when app.visibilidad() = 'todo' then m.precio_moneda else 'USD' end,
+         case when app.visibilidad() = 'todo' then m.precio_dicho_t end,
+         case when app.visibilidad() = 'todo' then m.precio_tipo_cambio end
     from movimiento_grano m join cultivo k on k.id = m.cultivo_id
     left join cosecha co on co.id = m.cosecha_id left join ciclo c on c.id = co.ciclo_id left join lote l on l.id = c.lote_id
     left join campo ca on ca.id = l.campo_id left join campo cp on cp.id = m.campo_id
     left join silobolsa s on s.id = m.silobolsa_id left join acopio a on a.id = m.acopio_id
     left join usuario u on u.id = m.creado_por
-   where m.establecimiento_id = app.establecimiento_id() and m.tipo not in ('silobolsa', 'ajuste')"""
+   where m.establecimiento_id = app.establecimiento_id() and m.tipo <> 'silobolsa'"""
 
 
 def listar_movimientos(conn: psycopg.Connection, *, lote_id: UUID | None = None, desde: date | None = None,

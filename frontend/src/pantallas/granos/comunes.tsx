@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { nuevaClave } from "../../api/cliente";
 import { puedeVerTodo, useYo } from "../../sesion";
+import { Opcion } from "../../ui/comunes";
 import { hoy, sumarDias } from "../../util/fechas";
 import { leerNumero } from "../../util/numeros";
 
@@ -90,11 +91,46 @@ export function CampoAcopio({ id, etiqueta, acopios, elegido, elegir, nombre, es
   );
 }
 
-export interface Venta { comprador: string; precio: string; condicion2: boolean }
-export const VENTA_VACIA: Venta = { comprador: "", precio: "", condicion2: false };
+/** Un precio por tonelada, en dólares o en pesos. */
+export interface Precio { precio: string; pesos: boolean; dolar: string }
+export const PRECIO_VACIO: Precio = { precio: "", pesos: false, dolar: "" };
+export interface Venta extends Precio { comprador: string; condicion2: boolean }
+export const VENTA_VACIA: Venta = { ...PRECIO_VACIO, comprador: "", condicion2: false };
+
+export function CampoPrecio({ id, etiqueta, precio, cambiar, error, errorDolar, ayuda }: {
+  id: string; etiqueta: string; precio: Precio; cambiar: (p: Precio) => void; error?: string; errorDolar?: string; ayuda?: string;
+}) {
+  return (
+    <>
+      <CampoNumero id={id} etiqueta={etiqueta} unidad={precio.pesos ? "$ por t" : "US$ por t"} valor={precio.precio} cambiar={(p) => cambiar({ ...precio, precio: p })} error={error} ayuda={ayuda} />
+      <div className="campo" role="group" aria-label="Moneda del precio">
+        <div className="opciones">
+          <Opcion elegida={!precio.pesos} elegir={() => cambiar({ ...precio, pesos: false })}>Dólares</Opcion>
+          <Opcion elegida={precio.pesos} elegir={() => cambiar({ ...precio, pesos: true })}>Pesos</Opcion>
+        </div>
+      </div>
+      {precio.pesos && (
+        <CampoNumero id={`${id}-dolar`} etiqueta="A cuánto el dólar (opcional)" unidad="$" valor={precio.dolar} cambiar={(dolar) => cambiar({ ...precio, dolar })} error={errorDolar} ayuda="Si lo dejás vacío, se usa el de ese día." />
+      )}
+    </>
+  );
+}
+
+type PrecioLeido = { precio_t: string | null; moneda?: "ARS"; tipo_cambio?: string | null };
+
+/** El precio para mandar, o el error y en qué dato está. */
+export function leerPrecio(p: Precio): { error: string; campo: "precio" | "tipo_cambio" } | PrecioLeido {
+  if (p.precio.trim() === "") return { precio_t: null };
+  const precio = leerNumero(p.precio, p.pesos ? "Escribí el precio, por ejemplo 400000." : "Escribí el precio, por ejemplo 350.");
+  if ("error" in precio) return { error: precio.error, campo: "precio" };
+  if (!p.pesos) return { precio_t: precio.ok };
+  const dolar = p.dolar.trim() === "" ? { ok: null } : leerNumero(p.dolar, "Escribí a cuánto tomaste el dólar, por ejemplo 1450.");
+  if ("error" in dolar) return { error: dolar.error, campo: "tipo_cambio" };
+  return { precio_t: precio.ok, moneda: "ARS", tipo_cambio: dolar.ok };
+}
 
 /** El precio puede faltar: se pone cuando se sepa. Solo lo ve quien ve todo (RB-18). */
-export function CamposVenta({ id, venta, cambiar, errores }: { id: string; venta: Venta; cambiar: (v: Venta) => void; errores: { precio?: string; comprador?: string } }) {
+export function CamposVenta({ id, venta, cambiar, errores }: { id: string; venta: Venta; cambiar: (v: Venta) => void; errores: { precio?: string; tipo_cambio?: string; comprador?: string } }) {
   const yo = useYo();
   return (
     <>
@@ -104,7 +140,7 @@ export function CamposVenta({ id, venta, cambiar, errores }: { id: string; venta
         <ErrorDe id={`${id}-comprador`} error={errores.comprador} />
       </div>
       {!!yo.data && puedeVerTodo(yo.data) && (
-        <CampoNumero id={`${id}-precio`} etiqueta="Precio (opcional)" unidad="US$ por t" valor={venta.precio} cambiar={(precio) => cambiar({ ...venta, precio })} error={errores.precio}
+        <CampoPrecio id={`${id}-precio`} etiqueta="Precio (opcional)" precio={venta} cambiar={(p) => cambiar({ ...venta, ...p })} error={errores.precio} errorDolar={errores.tipo_cambio}
           ayuda="Si todavía no se sabe, dejalo vacío y ponelo después." />
       )}
       <div className="campo">
@@ -118,7 +154,7 @@ export function CamposVenta({ id, venta, cambiar, errores }: { id: string; venta
 }
 
 /** Los datos de la venta para mandar, o el error del precio. */
-export function leerVenta(v: Venta): { error: string } | { precio_t: string | null; condicion: number; comprador: string | null } {
-  const precio = v.precio.trim() === "" ? { ok: null } : leerNumero(v.precio, "Escribí el precio, por ejemplo 350.");
-  return "error" in precio ? precio : { precio_t: precio.ok, condicion: v.condicion2 ? 2 : 1, comprador: v.comprador.trim() || null };
+export function leerVenta(v: Venta): { error: string; campo: "precio" | "tipo_cambio" } | (PrecioLeido & { condicion: number; comprador: string | null }) {
+  const precio = leerPrecio(v);
+  return "error" in precio ? precio : { ...precio, condicion: v.condicion2 ? 2 : 1, comprador: v.comprador.trim() || null };
 }

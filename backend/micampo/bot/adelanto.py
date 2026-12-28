@@ -23,6 +23,7 @@ PALABRAS: list[tuple[str | None, re.Pattern]] = [(tipo, re.compile(patron)) for 
     ("alquiler_grano", r"\balquiler"),                                      # «le entregué 20 toneladas a Sánchez por el alquiler»
     ("silobolsa_vacia", r"\b(se vacio|vaciamos|vacie|quedo vacia)\b"),
     ("venta", r"\b(vendi|vendimos|vendieron)\b"),
+    ("ajuste_grano", r"\b(sacamos|saque|sacaron|perdimos|se perdieron|se pudrieron|se mojaron)\b.*\b(toneladas?|t|kilos|kg|quintal(es)?)\b"),
     ("envio", r"\b(mande|mandamos|llevamos|entregue|entregamos)\b.*\b(tonelada|t|kilos|kg|quintal|camion)"),
     (None, r"\bhech[ao]s?\b|\bpdf\b"),                                      # una orden hecha o su PDF van por otro lado
     ("orden", r"\bordene?s?\b|plaguer"),

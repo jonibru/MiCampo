@@ -133,6 +133,8 @@ export interface GranoSim {
   ciclo_id: string | null;
   toneladas: string;
   silobolsa_id: string | null;
+  /** De un consumo o una pérdida. */
+  motivo?: string | null;
   /** El acopio de donde sale (venta, alquiler) o a donde va (cosecha, envío). */
   acopio_id: string | null;
   campo_id: string | null;

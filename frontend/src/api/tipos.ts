@@ -308,7 +308,8 @@ export interface ListaSilobolsas {
 
 // Cosecha y granos (RF-14, RF-16, RF-30). Contrato: docs/api-panel.md, "Cosecha y granos". Las cantidades, en toneladas.
 
-export type TipoGrano = "cosecha" | "envio" | "venta" | "alquiler" | "vaciado";
+/** `ajuste`: grano que salió sin venderse ni mandarse (consumo, pérdida). */
+export type TipoGrano = "cosecha" | "envio" | "venta" | "alquiler" | "ajuste" | "vaciado";
 export type DestinoCosecha = "bolson" | "acopio" | "directa";
 
 /** Una cosecha o una salida de grano. Los precios van en null a quien no ve todo (RB-18). */
@@ -326,9 +327,20 @@ export interface CargaGrano {
   acopio: string | null;
   vendido: boolean;
   precio_t?: string | null;
+  /** Si se dijo en pesos: ese precio y el dólar que se usó. */
+  precio_dicho_t?: string | null;
+  precio_tipo_cambio?: string | null;
   condicion: number | null;
   comprador: string | null;
   humedad: string | null;
+  /** Salió más de lo que había (RN-32). */
+  revisar: boolean;
+  motivo: string | null;
+  camiones: number | null;
+  patente: string | null;
+  carta_porte: string | null;
+  kg_brutos: string | null;
+  tara_kg: string | null;
   origen: Origen;
   creado_por: Persona;
   creado_en: string;
@@ -344,13 +356,15 @@ export interface SilobolsaConGrano extends ConNombre {
   /** Dónde está; null es la casa. */
   donde: { nombre: string; campo: string } | null;
   toneladas: string;
+  /** Lo que salió de más: falta cargar algo o hay algo mal (RN-32). */
+  faltante: string;
   /** De qué lotes es lo que tiene; sin nombre si no se sabe. */
   lotes: { id: string | null; nombre: string | null; campo: string | null; toneladas: string }[];
 }
 
 export interface Granos {
   silobolsas: SilobolsaConGrano[];
-  acopios: { acopio: ConNombre; cultivo: ConNombre; toneladas: string }[];
+  acopios: { acopio: ConNombre; cultivo: ConNombre; toneladas: string; faltante: string }[];
   sin_precio: { id: string; fecha: string; cultivo: string; toneladas: string; de: string; comprador: string | null; condicion: number }[];
   lista_acopios: ConNombre[];
 }
@@ -377,11 +391,16 @@ export interface ParteCosecha {
   acopio_id?: string;
   acopio?: string;
   precio_t?: string | null;
+  moneda?: "ARS";
+  tipo_cambio?: string | null;
   condicion?: number;
   comprador?: string | null;
+  /** Lo contestado si esos kilos parecían ya cargados: `misma` los une con los que la silobolsa ya tenía. */
+  repetida?: "otra" | "misma";
 }
 
-export interface DatosCosecha { fecha: string; lote_id: string; humedad: string | null; partes: ParteCosecha[] }
+/** `ciclo_id`: la siembra que mostraba la pantalla; si cambió, el backend lo dice en vez de cargarla en otra. */
+export interface DatosCosecha { fecha: string; lote_id: string; ciclo_id: string; humedad: string | null; partes: ParteCosecha[] }
 
 export type FaltaDelMargen = "precio" | "flete" | "cosecha" | "alquiler" | "precio_alquiler";
 
@@ -411,9 +430,17 @@ export interface DatosSalida {
   acopio_destino_id?: string;
   acopio_destino?: string;
   precio_t?: string | null;
+  moneda?: "ARS";
+  tipo_cambio?: string | null;
   condicion?: number;
   comprador?: string | null;
   campo_id?: string;
+  motivo?: string | null;
+  humedad?: string;
+  patente?: string;
+  carta_porte?: string;
+  kg_brutos?: string;
+  tara_kg?: string;
 }
 
 /** Lo que se manda al cargarla: `lote_id` en null es la casa. */

@@ -10,7 +10,7 @@ El código, las migraciones y otros documentos que nombran este archivo, o `deci
 
 ## 28/12/2026: cosecha y granos
 
-Reglas acordadas ese día para cargar la cosecha. **Cambia dos reglas del diseño (RN-06 y RN-22): falta que lo vea Joni.**
+Reglas acordadas ese día para cargar la cosecha. **Cambia RN-06, RN-20, RN-22, RN-33 y RB-24, y adelanta RF-41.** Joni la revisó el 28/12 y lo que marcó está corregido; abajo quedan los puntos para definir.
 
 #### RN-06, vuelve
 
@@ -18,7 +18,7 @@ Reglas acordadas ese día para cargar la cosecha. **Cambia dos reglas del diseñ
 
 #### RN-20, se agrega
 
-> La cosecha se carga con los kilos de la balanza de la tolva y a dónde fueron: silobolsa, acopio o vendido. El rinde es lo cosechado sobre las ha limpias del ciclo. Si al vaciar la bolsa pesa distinto, no se corrige. Las silobolsas cargadas antes suman al rinde de su lote de origen (28/12/2026).
+> La cosecha se carga con los kilos de la balanza de la tolva y a dónde fueron: silobolsa, acopio o vendido. El rinde es lo cosechado sobre las ha limpias del ciclo. Si al vaciar la bolsa pesa distinto, no se corrige. Las silobolsas cargadas antes suman al rinde de su lote de origen; si la cosecha que se carga parece la misma, se pregunta y se unen, para no contarla dos veces. El día del cierre, la cosecha va al ciclo que cierra. Si la tarifa de embolsado se carga después, completa las cosechas que quedaron sin ese costo (28/12/2026).
 
 #### RN-22, cambia
 
@@ -26,11 +26,21 @@ Reglas acordadas ese día para cargar la cosecha. **Cambia dos reglas del diseñ
 
 #### RN-33, se agrega
 
-> Una silobolsa armada con una cosecha se llama por el lugar y un número (Isleta-01, Casa-02). Puede tener grano de varios lotes: se guarda cuánto puso cada uno, y lo que sale se reparte en esa proporción. Al avisar que quedó vacía, lo que sobra sale del stock. El alquiler pagado con grano baja el stock y en el margen se resta una sola vez (28/12/2026).
+> Una silobolsa armada con una cosecha se llama por el lugar y un número (Isleta-01, Casa-02). Puede tener grano de varios lotes: se guarda cuánto puso cada uno, y lo que sale se reparte en esa proporción. Al avisar que quedó vacía, lo que sobra sale del stock. El alquiler pagado con grano baja el stock y en el margen se resta una sola vez. Si sale más de lo que hay, lo que falta no se le carga a ningún lote y queda para revisar (28/12/2026).
 
 #### RB-24, reemplaza
 
-> El bot carga cosechas, envíos, ventas, alquileres pagados con grano y silobolsas vacías, con confirmación. Lo que falte lo pregunta; el precio se puede dejar para después (28/12/2026).
+> El bot carga cosechas, envíos, ventas, alquileres pagados con grano, consumos o pérdidas y silobolsas vacías, con confirmación. Lo que falte lo pregunta; el precio se puede dejar para después. Guarda lo que mostró: si algo cambió antes del "Sí", vuelve a preguntar (28/12/2026).
+
+#### Para definir
+
+Hoy funciona como dice cada punto, hasta que se decida.
+
+- **Flete del grano guardado (RN-22):** el margen le descuenta el flete estimado también a lo que no salió. En condición 2 no descuenta flete ni comisión.
+- **Precio de referencia (RN-22):** queda fijo al cerrar el ciclo.
+- **Silobolsas de distintas campañas:** se suman en el total del grano, sin separar por campaña.
+- **Reparto (RN-33):** vale también en el acopio y entre campañas. Al vaciar una silobolsa, el sobrante sale del stock y no se cobra.
+- **Encargado (RB-18):** ve comprador, condición y cantidades vendidas, sin los precios.
 
 #### Registro de decisiones, filas nuevas
 

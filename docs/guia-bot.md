@@ -120,9 +120,13 @@ Desde el 28/12. Una cosecha se carga una vez y suma al rinde del lote, al grano 
 - **Rinde:** los kilos cosechados sobre las ha limpias del ciclo. Lo muestra al confirmar. Mover, vender o vaciar no lo cambia.
 - **Bolsa mezclada:** lo que sale se reparte entre los lotes según lo que puso cada uno.
 - **Bolsa vacía:** saca lo que quedaba anotado, sin corregir el rinde.
-- **Venta:** precio en dólares por tonelada (también entiende por kilo o quintal). Se puede dejar para después. Es condición 1 salvo que se diga 2.
+- **Venta:** precio en dólares o en pesos por tonelada (también entiende por kilo o quintal). En pesos usa el dólar que se diga o el de ese día. Se puede dejar para después. Es condición 1 salvo que se diga 2.
+- **Consumo o pérdida:** "sacamos 3 toneladas de la Casa-01 para los animales" baja el grano guardado, sin precio y sin tocar el rinde.
+- **Datos del camión (opcionales):** patente, carta de porte y humedad. No los pregunta. Si la carta de porte ya estaba, avisa.
+- **Varias cosas en un mensaje:** se calculan juntas y en orden ("mandá 30 y vendé el resto"). Se guarda lo que se mostró: si entre la confirmación y el "Sí" cambió el saldo, muestra los números nuevos y vuelve a preguntar.
+- **Kilos que parecen ya cargados:** si la silobolsa ya tenía esos kilos, pregunta si es la misma o es otra. Si es la misma, los une y no los suma dos veces.
 - **Alquiler con grano:** baja el grano guardado y queda anotado como alquiler, no como venta. En el margen el alquiler se resta una sola vez.
-- La siembra del lote tiene que estar cargada. Se corrige y se deshace como cualquier carga.
+- La siembra del lote tiene que estar cargada. Se corrige y se deshace como cualquier carga: al corregir una venta conserva el precio puesto en el panel. Si la silobolsa ya se vació, primero hay que deshacer eso.
 
 ## Uso de silobolsas, repuestos y otros
 
@@ -218,7 +222,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
 
 ## Qué no hace todavía
 
-- Los mensajes de cosecha, envío o venta mandados antes del 28/12/2026 quedaron guardados, pero no se cargan solos: hay que mandarlos de nuevo. Una cosecha nunca se carga como labor "otra".
+- Los mensajes de cosecha, envío o venta mandados antes del 28/12/2026 quedaron guardados, pero no se cargan solos: hay que mandarlos de nuevo. Antes conviene mirar si esas silobolsas ya están cargadas; si coinciden, el bot pregunta. Una cosecha nunca se carga como labor "otra".
 - Cambiar el precio de referencia por el bot: se hace desde el panel.
 - Charla o preguntas generales (el pronóstico, consejos): no conversa (RB-27).
 - Corregir otras cargas (no labores) de otra persona, hechas en el panel o de hace más de 7 días: desde el panel.

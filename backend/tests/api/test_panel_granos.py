@@ -16,6 +16,7 @@ def est(admin):
     d["h_dueno"] = con_cuenta(admin, d["dueno"])
     d["h_encargado"] = con_cuenta(admin, d["encargado"])
     d["girasol"] = admin.execute("select id from cultivo where nombre = 'Girasol'").fetchone()[0]
+    d["soja"] = admin.execute("select id from cultivo where nombre = 'Soja'").fetchone()[0]
     d["ciclo"] = sembrar(admin, d, d["lote"])
     return d
 
@@ -188,6 +189,96 @@ def test_otro_establecimiento_no_ve_ni_toca(cliente, est, admin):
     r = cliente.post(f"/api/granos/movimientos/{carga['id']}/precio", json={"precio_t": "1"}, headers=otro["h_dueno"])
     assert r.status_code == 404
     cosechar(cliente, {**otro, "lote": est["lote"]}, a_bolsa(), estado=404)
+
+
+def test_el_mismo_pedido_despues_de_bajar_el_permiso(cliente, est, admin):
+    """RB-18, revisión de Joni del 28/12/2026: el reintento muestra lo que se puede ver hoy, no lo que se veía al cargar."""
+    referencias(admin, est)
+    h = con_clave(est["h_encargado"])
+    cuerpo = {"fecha": HOY, "lote_id": str(est["lote"]), "partes": [{"destino": "directa", "toneladas": "50", "precio_t": "350"}]}
+
+    def repetir(visibilidad):
+        admin.execute("update establecimiento set visibilidad_encargado = %s where id = %s", (visibilidad, est["est"]))
+        return ok(cliente.post("/api/cosechas", json=cuerpo, headers=h), 201)
+    con_todo = repetir("todo")
+    assert con_todo["cargas"][0]["precio_t"] == "350" and con_todo["resultado"]["margen"]
+    solo_costos = repetir("costos")
+    assert solo_costos["cargas"][0]["precio_t"] is None and solo_costos["resultado"]["margen"] is None
+    assert solo_costos["resultado"]["precio_promedio_t"] is None and solo_costos["cargas"][0]["toneladas"] == "50"
+    assert repetir("todo") == con_todo
+
+
+def test_el_encargado_no_cambia_un_precio_ya_puesto(cliente, est):
+    carga = cosechar(cliente, est, {"destino": "directa", "toneladas": "30"}, quien="h_encargado")["cargas"][0]["id"]
+
+    def precio(valor, quien, estado=200):
+        return ok(cliente.post(f"/api/granos/movimientos/{carga}/precio", json={"precio_t": valor}, headers=est[quien]), estado)
+    assert precio("350", "h_dueno")["precio_t"] == "350"
+    assert "ya tiene precio" in precio("300", "h_encargado", 403)["mensaje"]
+    assert pedir(cliente, est, f"granos/movimientos/{carga}")["precio_t"] == "350"
+    assert precio("355", "h_dueno")["precio_t"] == "355"
+
+
+def test_los_kilos_que_ya_estaban_en_la_bolsa(cliente, est):
+    armada = ok(cliente.post("/api/silobolsas", headers=con_clave(est["h_dueno"]), json={
+        "fecha": HOY, "nombre": "Casa-01", "cultivo_id": str(est["girasol"]), "toneladas": "80",
+        "lote_origen_id": str(est["lote"])}), 201)["id"]
+    parte = {"destino": "bolson", "toneladas": "80", "silobolsa_id": armada}
+    r = cosechar(cliente, est, parte, estado=422)
+    assert (r["campo"], r["codigo"]) == ("partes.0.repetida", "silobolsa_ya_cargada") and "Ya hay 80 t" in r["mensaje"]
+    r = cosechar(cliente, est, {**parte, "repetida": "misma"})
+    assert (r["resultado"]["cosechado"], r["resultado"]["rinde"]) == ("80", "800")
+    assert [s["toneladas"] for s in pedir(cliente, est, "granos")["silobolsas"]] == ["80"]
+    # La cosecha igual del mismo día: no se une, se avisa.
+    assert cosechar(cliente, est, parte, estado=422)["codigo"] == "cosecha_repetida"
+    assert cosechar(cliente, est, {**parte, "repetida": "misma"}, estado=422)["codigo"] == "ya_cargada"
+    assert cosechar(cliente, est, {**parte, "repetida": "otra"})["resultado"]["cosechado"] == "160"
+
+
+def test_dos_partes_iguales_del_mismo_pedido_no_son_repetidas(cliente, est):
+    r = cosechar(cliente, est, a_bolsa("60", "Casa-01"), a_bolsa("60", "Casa-02"))
+    assert r["resultado"]["cosechado"] == "120"
+
+
+def test_el_dia_del_cierre_va_al_cultivo_que_se_cierra(cliente, est, admin):
+    """RN-02: se cierra el girasol y ese mismo día empieza la soja."""
+    admin.execute("update ciclo set estado = 'cerrado', fecha_cierre = %s where id = %s", (HOY, est["ciclo"]))
+    soja = sembrar(admin, est, est["lote"], cultivo="soja", inicio=HOY)
+    assert pedir(cliente, est, f"cosechas/opciones?lote_id={est['lote']}&dia={HOY}")["ciclo"]["cultivo"]["nombre"] == "Girasol"
+    r = cosechar(cliente, est, a_bolsa("100"), ciclo_id=str(soja), estado=422)
+    assert (r["campo"], r["codigo"]) == ("lote_id", "ciclo_cambio")
+    assert "girasol" in cosechar(cliente, est, a_bolsa("100"), ciclo_id=str(est["ciclo"]))["cargas"][0]["que_fue"]
+
+
+def test_mas_de_500_toneladas_en_una_bolsa(cliente, est):
+    assert cosechar(cliente, est, a_bolsa("600"), estado=422)["campo"] == "partes.0.toneladas"
+    cosechar(cliente, est, a_bolsa("300"))
+    bolsa = pedir(cliente, est, "granos")["silobolsas"][0]["id"]
+    r = cosechar(cliente, est, {"destino": "bolson", "toneladas": "250", "silobolsa_id": bolsa}, estado=422)
+    assert (r["campo"], r["codigo"]) == ("partes.0.silobolsa", "silobolsa_llena")
+
+
+def test_venta_en_pesos_con_los_datos_del_camion(cliente, est):
+    cosechar(cliente, est, a_bolsa("100"))
+    bolsa = pedir(cliente, est, "granos")["silobolsas"][0]["id"]
+    datos = dict(tipo="venta", silobolsa_id=bolsa, toneladas="30", precio_t="450000", moneda="ARS", tipo_cambio="1500", humedad="10.5",
+                 patente="AB123CD", carta_porte="0001-1", kg_brutos="45000", tara_kg="15000")
+    v = sacar(cliente, est, **datos)
+    c = v["carga"]
+    assert (c["precio_t"], c["precio_dicho_t"], c["precio_tipo_cambio"], c["humedad"]) == ("300", "450000", "1500", "10.5")
+    assert (c["patente"], c["carta_porte"], c["kg_brutos"], c["tara_kg"], v["avisos"]) == ("AB123CD", "0001-1", "45000", "15000", [])
+    assert "carta de porte" in sacar(cliente, est, **datos)["avisos"][0]                          # RN-08: avisa y carga
+    assert sacar(cliente, est, estado=422, **{**datos, "tara_kg": "50000"})["campo"] == "tara_kg"
+
+
+def test_consumo_y_salida_de_mas(cliente, est):
+    cosechar(cliente, est, a_bolsa("100"))
+    bolsa = pedir(cliente, est, "granos")["silobolsas"][0]["id"]
+    r = sacar(cliente, est, tipo="ajuste", silobolsa_id=bolsa, toneladas="5", motivo="Se mojó")
+    assert (r["queda"], r["carga"]["motivo"], r["carga"]["revisar"]) == ("95", "Se mojó", False)
+    r = sacar(cliente, est, tipo="venta", silobolsa_id=bolsa, toneladas="110")
+    assert (r["queda"], r["carga"]["revisar"]) == ("-15", True)
+    assert [s["faltante"] for s in pedir(cliente, est, "granos")["silobolsas"]] == ["15"]
 
 
 def test_sin_sesion(cliente):

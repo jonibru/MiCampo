@@ -19,6 +19,7 @@ from micampo.bot.adelanto import adivinar
     ("Se vació la Casa-01", "silobolsa_vacia"),
     ("Vendimos 60 toneladas de la Casa-01", "venta"),                         # nombra la bolsa, pero es la venta
     ("Mandamos 30 toneladas de la silobolsa 2 a la Unión Agrícola", "envio"),
+    ("Sacamos 3 toneladas de la Casa-01 para los animales", "ajuste_grano"),
     ("¿Cuánto llovió este mes?", "consulta"),
     ("cuánto glifosato queda", "consulta"),
     ("Qué labores se hicieron en el lote 3", "consulta"),

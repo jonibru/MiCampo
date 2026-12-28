@@ -147,7 +147,10 @@ CLAVES_DE_IMPORTES = frozenset({"costos", "costo_real", "precio_unitario_usd", "
                                 "total_usd", "precio_litro_usd", "costo_ha", "costo", "precio_unitario",
                                 "monto_ars", "precio_promedio_usd", "referencia_anterior_usd",
                                 "precio_de_referencia", "precio_t", "precio_promedio_t", "precio_referencia_t",
-                                "margen", "iva", "precio_con_iva", "precios_con_iva"})
+                                "margen", "iva", "precio_con_iva", "precios_con_iva",
+                                "precio_dicho_t", "precio_tipo_cambio"})
+# De esos, los que ve solo quien ve todo: el precio de venta del grano y el margen.
+CLAVES_DE_MARGEN = frozenset({"precio_t", "precio_dicho_t", "precio_tipo_cambio", "precio_promedio_t", "precio_referencia_t", "margen"})
 
 
 def sin_importes(valor):
@@ -157,6 +160,22 @@ def sin_importes(valor):
         return {k: sin_importes(v) for k, v in valor.items() if k not in CLAVES_DE_IMPORTES}
     if isinstance(valor, list):
         return [sin_importes(v) for v in valor]
+    return valor
+
+
+def lo_que_ve(conn: psycopg.Connection, valor):
+    """Una respuesta ya guardada, con lo que quien la pide puede ver hoy (RB-18). Lo del margen va en null, como en una
+    respuesta nueva."""
+    if ve_todo(conn):
+        return valor
+    return _sin_margen(valor) if ve_costos(conn) else sin_importes(valor)
+
+
+def _sin_margen(valor):
+    if isinstance(valor, dict):
+        return {k: None if k in CLAVES_DE_MARGEN else _sin_margen(v) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [_sin_margen(v) for v in valor]
     return valor
 
 

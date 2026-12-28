@@ -21,8 +21,8 @@ const NUEVA_CASA = "casa";
 const NUEVA_LOTE = "lote";
 const NO_DESCONTAR = "no";
 
-interface Parte { id: number; destino: DestinoCosecha | null; cantidad: string; bolsa: string; nombre: string | null; vacia: string | null; acopio: string; acopioNuevo: string; venta: Venta }
-const parteNueva = (id: number): Parte => ({ id, destino: null, cantidad: "", bolsa: "", nombre: null, vacia: null, acopio: "", acopioNuevo: "", venta: VENTA_VACIA });
+interface Parte { id: number; destino: DestinoCosecha | null; cantidad: string; bolsa: string; nombre: string | null; vacia: string | null; acopio: string; acopioNuevo: string; venta: Venta; repetida: "otra" | "misma" | null }
+const parteNueva = (id: number): Parte => ({ id, destino: null, cantidad: "", bolsa: "", nombre: null, vacia: null, acopio: "", acopioNuevo: "", venta: VENTA_VACIA, repetida: null });
 
 /** Los datos del formulario que marca el backend: `partes.<n>.<campo>` va al control de esa parte. */
 const CAMPO_DE_PARTE: Record<string, string> = { toneladas: "cantidad", silobolsa: "bolsa", lote_silobolsa_id: "bolsa", acopio: "acopio_id", vacia_id: "vacia" };
@@ -34,6 +34,9 @@ function elQueSigue(nombre: string, usados: string[]): string {
   for (let k = m ? Number(m[2]) : 0; m && usados.includes(n); ) n = `${m[1]}${String(++k).padStart(m[2].length, "0")}`;
   return n;
 }
+
+/** Esos kilos parecen ya cargados: qué se puede contestar. */
+interface Repetida { parte: number; mensaje: string; sePuedeUnir: boolean }
 
 const esNueva = (p: Parte) => p.bolsa === NUEVA_CASA || p.bolsa === NUEVA_LOTE;
 
@@ -95,20 +98,33 @@ function FormCosecha({ alGuardar }: { alGuardar: (r: { cargas: CargaGrano[]; res
   useIrAlError(errores);
   useMarcarCarga("cosecha", humedad.trim() !== "" || partes.some((p) => p.cantidad.trim() !== "" || p.destino !== null));
   // Las silobolsas y los nombres son de cada grano y campo: con otro lote se eligen de nuevo.
-  useEffect(() => setPartes((ps) => ps.map((p) => ({ ...p, bolsa: "", nombre: null }))), [loteId]);
+  useEffect(() => setPartes((ps) => ps.map((p) => ({ ...p, bolsa: "", nombre: null, repetida: null }))), [loteId]);
+  const [repetida, setRepetida] = useState<Repetida | null>(null);
 
-  const cambiar = (id: number, c: Partial<Parte>) => setPartes((ps) => ps.map((p) => (p.id === id ? { ...p, ...c } : p)));
+  // Lo contestado («es otra») valía para esos datos.
+  const cambiar = (id: number, c: Partial<Parte>) => { setRepetida(null); setPartes((ps) => ps.map((p) => (p.id === id ? { ...p, repetida: null, ...c } : p))); };
   const nombres = o ? nombresDe(partes, o) : [];
   const total = sumarTextos(partes.map((p) => normalizarNumero(p.cantidad) ?? "0"));
 
   function enviar(e: FormEvent) {
     e.preventDefault();
+    guardar(partes);
+  }
+
+  function contestar(p: Parte, respuesta: "otra" | "misma") {
+    const nuevas = partes.map((x) => (x.id === p.id ? { ...x, repetida: respuesta } : x));
+    setPartes(nuevas);
+    guardar(nuevas);
+  }
+
+  function guardar(partes: Parte[]) {
+    setRepetida(null);
     void unaVez(async () => {
       const mal: Errores = {};
       if (!loteId) mal.lote_id = "Elegí el lote.";
       const h = humedad.trim() === "" ? { ok: null } : leerNumero(humedad, "Escribí la humedad, por ejemplo 10,5.");
       if ("error" in h) mal.humedad = h.error;
-      const listas = partes.map((p, n): ParteCosecha | null => {
+      const leerParte = (p: Parte, n: number): ParteCosecha | null => {
         const t = leerNumero(p.cantidad, "Escribí las toneladas, por ejemplo 60.");
         if ("error" in t) mal[`${n}.cantidad`] = t.error;
         const toneladas = "ok" in t ? t.ok : "";
@@ -127,19 +143,28 @@ function FormCosecha({ alGuardar }: { alGuardar: (r: { cargas: CargaGrano[]; res
         }
         if (p.destino === "directa") {
           const v = leerVenta(p.venta);
-          if ("error" in v) { mal[`${n}.precio`] = v.error; return null; }
+          if ("error" in v) { mal[`${n}.${v.campo}`] = v.error; return null; }
           return { destino: p.destino, toneladas, ...v };
         }
         mal[`${n}.destino`] = "Elegí a dónde fue.";
         return null;
+      };
+      const listas = partes.map((p, n) => {
+        const leida = leerParte(p, n);
+        return leida && p.repetida ? { ...leida, repetida: p.repetida } : leida;
       });
       setErrores(mal);
-      if (Object.keys(mal).length > 0 || "error" in h) return;
-      const datos: DatosCosecha = { fecha: fechaElegida ?? hoy(), lote_id: loteId, humedad: h.ok, partes: listas as ParteCosecha[] };
+      if (Object.keys(mal).length > 0 || "error" in h || !o) return;
+      const datos: DatosCosecha = { fecha: fechaElegida ?? hoy(), lote_id: loteId, ciclo_id: o.ciclo.id, humedad: h.ok, partes: listas as ParteCosecha[] };
       try {
         alGuardar(await cargar.mutateAsync({ datos, clave: claveDe(datos) }));
       } catch (err) {
         const [, n, campo] = /^partes\.(\d+)\.(.+)$/.exec((err instanceof ErrorApi && err.campo) || "") ?? [];
+        if (n && campo === "repetida" && err instanceof ErrorApi) {
+          setRepetida({ parte: Number(n), mensaje: err.message, sePuedeUnir: err.caso === "silobolsa_ya_cargada" });
+          return;
+        }
+        if (err instanceof ErrorApi && err.caso === "ciclo_cambio") void opciones.refetch();
         const suelto = err instanceof ErrorApi && ["lote_id", "fecha", "humedad"].includes(err.campo ?? "") ? err.campo! : "general";
         setErrores({ [n ? `${n}.${CAMPO_DE_PARTE[campo] ?? campo}` : suelto]: err instanceof Error ? err.message : "No se pudo guardar." });
       }
@@ -176,7 +201,7 @@ function FormCosecha({ alGuardar }: { alGuardar: (r: { cargas: CargaGrano[]; res
               {partes.length > 1 && (
                 <div className="hoja__cabeza">
                   <h2 className="hoja__titulo">Parte {n + 1}</h2>
-                  <button type="button" className="boton boton--chico" onClick={() => { setPartes(partes.filter((x) => x.id !== p.id)); setErrores({}); }}>Sacar</button>
+                  <button type="button" className="boton boton--chico" onClick={() => { setPartes(partes.filter((x) => x.id !== p.id)); setErrores({}); setRepetida(null); }}>Sacar</button>
                 </div>
               )}
               <CampoNumero id={`cos-${p.id}-cantidad`} etiqueta="Cuánto salió" unidad="toneladas" valor={p.cantidad} cambiar={(cantidad) => cambiar(p.id, { cantidad })} error={errores[`${n}.cantidad`]} />
@@ -195,7 +220,18 @@ function FormCosecha({ alGuardar }: { alGuardar: (r: { cargas: CargaGrano[]; res
                   nombre={p.acopioNuevo} escribir={(acopioNuevo) => cambiar(p.id, { acopioNuevo })} error={errores[`${n}.acopio_id`]} />
               )}
               {p.destino === "directa" && (
-                <CamposVenta id={`cos-${p.id}`} venta={p.venta} cambiar={(venta) => cambiar(p.id, { venta })} errores={{ precio: errores[`${n}.precio`], comprador: errores[`${n}.comprador`] }} />
+                <CamposVenta id={`cos-${p.id}`} venta={p.venta} cambiar={(venta) => cambiar(p.id, { venta })} errores={{ precio: errores[`${n}.precio`], tipo_cambio: errores[`${n}.tipo_cambio`], comprador: errores[`${n}.comprador`] }} />
+              )}
+              {repetida?.parte === n && (
+                <Aviso tipo="atencion">
+                  <div role="group" aria-label="Kilos ya cargados">
+                    <p style={{ marginTop: 0 }}>{repetida.mensaje}{!repetida.sePuedeUnir && " Si es la misma, no la guardes."}</p>
+                    <div className="botones">
+                      {repetida.sePuedeUnir && <button type="button" className="boton boton--chico" onClick={() => contestar(p, "misma")}>Es la misma</button>}
+                      <button type="button" className="boton boton--chico" onClick={() => contestar(p, "otra")}>Es otra, cargarla</button>
+                    </div>
+                  </div>
+                </Aviso>
               )}
             </fieldset>
           ))}

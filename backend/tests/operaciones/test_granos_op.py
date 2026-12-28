@@ -393,6 +393,248 @@ def test_sin_datos_no_se_inventa_un_margen(pool, est):
     assert r.margen is None and {"precio", "alquiler"} <= set(r.faltan)
 
 
+# Lo que encontró Joni el 28/12/2026 ------------------------------------------------------------------------------------
+
+def test_el_dia_del_cierre_la_cosecha_es_del_ciclo_que_cierra(admin, pool, est):
+    """RN-02: se cierra el girasol el 20/12 y ese día se siembra soja. Vale también para las bolsas armadas sin cosecha."""
+    admin.execute("update ciclo set estado = 'cerrado', fecha_cierre = '2026-12-20' where id = %s", (est["ciclo"],))
+    soja = sembrar(admin, est, est["lote"], "soja", inicio=date(2026, 12, 20))
+    with como(pool, est) as conn:
+        assert g.ciclo_para_cosechar(conn, est["lote"], date(2026, 12, 20)).id == est["ciclo"]
+        assert g.ciclo_para_cosechar(conn, est["lote"], date(2026, 12, 19)).id == est["ciclo"]
+        assert g.ciclo_para_cosechar(conn, est["lote"], date(2026, 12, 21)).id == soja
+        assert g.ciclo_para_cosechar(conn, est["lote"], date(2026, 12, 20), est["soja"]).id == soja
+    # Dos girasoles seguidos en el mismo lote: la bolsa vieja de ese día también es del que cierra.
+    admin.execute("update ciclo set cultivo_id = %s where id = %s", (est["girasol"], soja))
+    with como(pool, est) as conn:
+        s.cargar_silobolsa(conn, s.preparar_silobolsa(hoy=HOY, fecha=date(2026, 12, 20), nombre="Vieja", cultivo_id=est["girasol"],
+                                                      toneladas="80", lote_origen_id=est["lote"]))
+        assert g.resultado_ciclo(conn, est["ciclo"]).kg == 80000 and g.resultado_ciclo(conn, soja) is None
+
+
+def test_el_envio_llega_al_acopio_antes_de_la_venta_del_mismo_dia(admin, pool, est):
+    """100 t del lote 1 en bolsa y 20 del 2 en el acopio: venta de 60 a US$ 300 y, cargado después, el envío de 60."""
+    referencias(admin, est, precio=400, flete=0, cosecha=0)
+    with como(pool, est) as conn:
+        a = g.acopio_por_nombre(conn, "Unión Agrícola")
+        cosechar(conn, est, "100")
+        cosechar(conn, est, "20", "acopio", ciclo="ciclo2", acopio_id=a)
+        sacar(conn, "venta", "60", acopio_id=a, cultivo_id=est["girasol"], precio="300")
+        sacar(conn, "envio", "60", silobolsa_id=bolsa(conn), acopio_destino_id=a)
+        uno, dos = g.resultado_ciclo(conn, est["ciclo"]), g.resultado_ciclo(conn, est["ciclo2"])
+        assert (uno.vendido, uno.guardado, dos.vendido, dos.guardado) == (45000, 55000, 15000, 5000)
+        assert uno.margen.entra + dos.margen.entra == 42000
+        assert g.listar_granos(conn).acopios[0].faltante == 0
+
+
+def test_lo_que_sale_de_mas_queda_aparte_y_para_revisar(pool, est):
+    """-10 t, entran 60 de otro lote y se venden 25: son de ese lote, y el faltante no se le carga a ninguno."""
+    with como(pool, est) as conn:
+        a = g.acopio_por_nombre(conn, "Unión Agrícola")
+        cosechar(conn, est, "100", "acopio", acopio_id=a)
+        de_mas = sacar(conn, "venta", "110", acopio_id=a, cultivo_id=est["girasol"], dia=21)
+        assert g.obtener_movimiento(conn, de_mas).revisar
+        cosechar(conn, est, "60", "acopio", ciclo="ciclo2", dia=22, acopio_id=a)
+        bien = sacar(conn, "venta", "25", acopio_id=a, cultivo_id=est["girasol"], dia=23)
+        assert not g.obtener_movimiento(conn, bien).revisar
+        uno, dos = g.resultado_ciclo(conn, est["ciclo"]), g.resultado_ciclo(conn, est["ciclo2"])
+        en = g.listar_granos(conn).acopios[0]
+    assert (uno.vendido, uno.guardado, dos.vendido, dos.guardado) == (100000, 0, 25000, 35000)
+    assert (en.kg, en.faltante) == (25000, 10000)
+
+
+def test_el_faltante_se_ve_aunque_despues_haya_entrado_lo_mismo(pool, est):
+    with como(pool, est) as conn:
+        cosechar(conn, est, "100")
+        sacar(conn, "venta", "110", silobolsa_id=bolsa(conn), dia=21)
+        cosechar(conn, est, "10", dia=22, silobolsa_id=bolsa(conn))
+        b = g.listar_granos(conn).silobolsas[0]
+    assert (b.kg, b.faltante, [x.kg for x in b.lotes]) == (0, 10000, [10000])
+
+
+def test_anular_lo_que_ya_se_uso_marca_la_salida(pool, est):
+    with como(pool, est) as conn:
+        cosechar(conn, est, "60")
+        otra = cosechar(conn, est, "40", dia=21, silobolsa_id=bolsa(conn))
+        venta = sacar(conn, "venta", "90", silobolsa_id=bolsa(conn))
+        assert not g.obtener_movimiento(conn, venta).revisar
+        g.anular_cosecha(conn, otra)
+        assert g.obtener_movimiento(conn, venta).revisar
+
+
+def test_vaciada_no_se_anula_lo_de_antes_y_lo_atrasado_corrige_lo_que_sobraba(pool, est):
+    """De 100 t se venden 97 y se vacía: anular la venta dejaba 0 t guardadas y solo 3 en el historial."""
+    with como(pool, est) as conn:
+        co = cosechar(conn, est, "100")
+        b = bolsa(conn)
+        venta = sacar(conn, "venta", "97", silobolsa_id=b)
+        vacio = sacar(conn, "vaciado", silobolsa_id=b, dia=23)
+        for anular in (lambda: g.anular_salida(conn, venta), lambda: g.anular_cosecha(conn, co)):
+            with pytest.raises(ErrorValidacion) as e, conn.transaction():
+                anular()
+            assert (e.value.codigo, str(e.value)) == (
+                "silobolsa_vaciada", "La silobolsa «Casa-01» ya se dio por vacía: primero hay que deshacer eso.")
+        sacar(conn, "venta", "1", silobolsa_id=b, dia=23)
+        assert g.obtener_movimiento(conn, vacio).kg == 2000
+        cosechar(conn, est, "5", dia=21, silobolsa_id=b)
+        assert g.obtener_movimiento(conn, vacio).kg == 7000
+        r = g.resultado_ciclo(conn, est["ciclo"])
+        assert r.kg == r.vendido + 7000
+        g.anular_salida(conn, vacio)
+        g.anular_salida(conn, venta)
+        assert g.listar_granos(conn).silobolsas[0].kg == 104000
+
+
+def test_una_silobolsa_lleva_hasta_500_t(pool, est):
+    with como(pool, est) as conn:
+        with pytest.raises(ErrorValidacion) as e:
+            cosechar(conn, est, "600")
+        assert (e.value.campo, e.value.codigo) == ("toneladas", "parecen_kilos")
+        cosechar(conn, est, "300")
+        cosechar(conn, est, "200", dia=21, silobolsa_id=bolsa(conn))
+        with pytest.raises(ErrorValidacion) as e, conn.transaction():
+            cosechar(conn, est, "1.5", dia=21, silobolsa_id=bolsa(conn))
+        assert (e.value.campo, str(e.value)) == (
+            "silobolsa", "Con esto, a la Silobolsa Casa-01 le habrían entrado 501,5 t. ¿No será otra?")
+        cosechar(conn, est, "600", "acopio", acopio_id=g.acopio_por_nombre(conn, "Unión Agrícola"))
+
+
+def embolsado(admin, est, valor, anio=2026, cultivo="girasol"):
+    admin.execute("insert into valor_referencia (establecimiento_id, concepto, cultivo_id, campana_anio, valor, vigente_desde, "
+                  "creado_por) values (%s, 'embolsado', %s, %s, %s, '2026-08-01', %s)", (est["est"], est[cultivo], anio, valor, est["dueno"]))
+
+
+def test_el_precio_de_embolsar_que_llega_despues_completa_lo_que_faltaba(admin, pool, est):
+    with como(pool, est) as conn:
+        id_ = cosechar(conn, est, "100")
+        en_acopio = cosechar(conn, est, "10", "acopio", acopio_id=g.acopio_por_nombre(conn, "Unión Agrícola"))
+    costo = "select costo_embolsado_usd from cosecha where id = %s"
+    embolsado(admin, est, 9, anio=2025)
+    embolsado(admin, est, 9, cultivo="soja")
+    assert admin.execute(costo, (id_,)).fetchone()[0] is None
+    embolsado(admin, est, 5)
+    assert admin.execute(costo, (id_,)).fetchone()[0] == 500 and admin.execute(costo, (en_acopio,)).fetchone()[0] is None
+    embolsado(admin, est, 8)                     # RN-10: el que ya tiene costo no cambia
+    assert admin.execute(costo, (id_,)).fetchone()[0] == 500
+
+
+def armar_vieja(conn, est, lote="lote", toneladas="80", nombre="Silobolsa 1", dia=18):
+    return s.cargar_silobolsa(conn, s.preparar_silobolsa(
+        hoy=HOY, fecha=date(2026, 12, dia), nombre=nombre, cultivo_id=est["girasol"], toneladas=toneladas,
+        lote_origen_id=est[lote] if lote else None))
+
+
+def parecida(conn, est, toneladas="80", destino="bolson", dia=20, ciclo="ciclo", **kw):
+    if destino == "bolson" and "silobolsa_id" not in kw:
+        kw["nombre_nueva"] = "Otra"
+    return g.cosecha_parecida(conn, g.preparar_cosecha(hoy=HOY, fecha=date(2026, 12, dia), ciclo_id=est[ciclo], toneladas=toneladas,
+                                                       destino=destino, **kw))
+
+
+@pytest.mark.parametrize("lote", ["lote", None])
+def test_los_kilos_viejos_de_una_bolsa_se_unen_con_la_cosecha(admin, pool, est, lote):
+    embolsado(admin, est, 5)
+    with como(pool, est) as conn:
+        b = armar_vieja(conn, est, lote)
+        p = parecida(conn, est, silobolsa_id=b)
+        assert (p.armada, p.silobolsa, p.kg, p.fecha) == (True, "Silobolsa 1", 80000, date(2026, 12, 18))
+        co = cosechar(conn, est, "80", silobolsa_id=b, unir=True, humedad="10")
+        r = g.resultado_ciclo(conn, est["ciclo"])
+        assert (r.kg, r.rinde) == (80000, 800)
+        assert s.obtener_silobolsa(conn, b).kg == 80000 and s.silobolsas_armadas(conn) == []
+        m = g.obtener_movimiento(conn, g.movimiento_de_cosecha(conn, co))
+        assert (m.fecha, m.humedad_pct) == (date(2026, 12, 18), 10)
+        assert conn.execute("select costo_embolsado_usd from cosecha where id = %s", (co,)).fetchone()[0] == 400
+        with pytest.raises(ErrorValidacion) as e, conn.transaction():
+            cosechar(conn, est, "80", silobolsa_id=b, unir=True)
+        assert e.value.codigo == "sin_que_unir"
+        for _ in range(2):                       # al anular vuelve a estar como antes, y se puede volver a unir
+            g.anular_cosecha(conn, co)
+            assert s.obtener_silobolsa(conn, b).kg == 80000 and len(s.silobolsas_armadas(conn)) == 1
+            assert len(s.listar_silobolsas(conn)) == 1
+            co = cosechar(conn, est, "80", silobolsa_id=b, unir=True)
+
+
+def test_unir_con_ventas_y_vaciado_no_cambia_los_kilos(pool, est):
+    with como(pool, est) as conn:
+        b = armar_vieja(conn, est)
+        venta = sacar(conn, "venta", "70", silobolsa_id=b)
+        vacio = sacar(conn, "vaciado", silobolsa_id=b, dia=23)
+        co = cosechar(conn, est, "80", silobolsa_id=b, unir=True)
+        assert (g.obtener_movimiento(conn, vacio).kg, g.obtener_movimiento(conn, venta).revisar) == (10000, False)
+        g.anular_salida(conn, vacio)
+        g.anular_cosecha(conn, co)
+        assert not g.obtener_movimiento(conn, venta).revisar and s.obtener_silobolsa(conn, b).kg == 10000
+
+
+def test_que_se_parece_a_algo_ya_cargado(pool, est):
+    with como(pool, est) as conn:
+        b, a = armar_vieja(conn, est), g.acopio_por_nombre(conn, "Unión Agrícola")
+        assert parecida(conn, est, toneladas="81", silobolsa_id=b) is None
+        assert parecida(conn, est, ciclo="ciclo2", silobolsa_id=b) is None                  # se sabe que es de otro lote
+        assert parecida(conn, est) is None and parecida(conn, est, dia=18).silobolsa_id == b   # con otro nombre, ese día
+        assert parecida(conn, est, destino="acopio", acopio_id=a) is None
+        cosechar(conn, est, "80", "acopio", acopio_id=a)
+        p = parecida(conn, est, destino="acopio", acopio_id=a)
+        assert (p.armada, p.acopio) == (False, "Unión Agrícola")
+        assert parecida(conn, est, destino="acopio", acopio_id=a, dia=21) is None
+        assert parecida(conn, est, destino="acopio", acopio_id=g.acopio_por_nombre(conn, "Otro")) is None
+
+
+def test_el_precio_ya_puesto_lo_cambia_solo_quien_ve_todo(admin, pool, est):
+    with como(pool, est, "encargado") as conn:
+        g.poner_precio(conn, (m := g.movimiento_de_cosecha(conn, cosechar(conn, est, "30", "directa"))), "350")
+        with pytest.raises(SinPermiso, match="ya tiene precio"), conn.transaction():
+            g.poner_precio(conn, m, "300")
+        g.poner_precio(conn, m, "350")           # el mismo: no cambia nada
+    admin.execute("update establecimiento set visibilidad_encargado = 'todo' where id = %s", (est["est"],))
+    with como(pool, est, "encargado") as conn:
+        g.poner_precio(conn, m, "300")
+        assert g.obtener_movimiento(conn, m).precio_t == 300
+
+
+# Los datos que pide el diseño y faltaban --------------------------------------------------------------------------------
+
+def test_venta_en_pesos_con_humedad_y_datos_del_camion(admin, pool, est):
+    with como(pool, est) as conn:
+        cosechar(conn, est, "100")
+        b = bolsa(conn)
+        v = sacar(conn, "venta", "30", silobolsa_id=b, precio="450000", moneda="ARS", tipo_cambio="1500", humedad="11,5",
+                  camion=g.preparar_camion("AB 123 CD", "10101", "45000", "15000"))
+        m = g.obtener_movimiento(conn, v)
+        assert (m.precio_t, m.precio_dicho_t, m.precio_moneda, m.precio_tipo_cambio, m.humedad_pct) == (300, 450000, "ARS", 1500, D("11.5"))
+        assert (m.camiones, m.carta_porte, m.kg_brutos, m.tara_kg) == (1, "10101", 45000, 15000) and "123" in m.patente
+        assert not g.carta_de_porte_repetida(conn, v)
+        otra = sacar(conn, "envio", "30", silobolsa_id=b, acopio_destino_id=g.acopio_por_nombre(conn, "Unión Agrícola"),
+                     camion=g.preparar_camion(carta_porte="10101"))
+        assert g.carta_de_porte_repetida(conn, otra)
+        g.poner_precio(conn, v, "310")           # y se puede corregir en dólares
+        m = g.obtener_movimiento(conn, v)
+        assert (m.precio_t, m.precio_dicho_t, m.precio_moneda) == (310, None, "USD")
+        directa = g.movimiento_de_cosecha(conn, cosechar(conn, est, "10", "directa", precio="300000", moneda="ARS", tipo_cambio="1000"))
+        assert g.obtener_movimiento(conn, directa).precio_t == 300
+
+
+def test_consumo_y_perdidas_salen_del_stock_y_no_son_ingreso(admin, pool, est):
+    referencias(admin, est, precio=400, flete=0, cosecha=0)
+    with como(pool, est) as conn:
+        cosechar(conn, est, "100")
+        id_ = sacar(conn, "ajuste", "10", silobolsa_id=bolsa(conn), motivo="se mojó")
+        r = g.resultado_ciclo(conn, est["ciclo"])
+        assert (r.rinde, r.guardado, r.vendido, r.margen.entra) == (1000, 90000, 0, 36000)
+        assert g.que_fue(g.obtener_movimiento(conn, id_)) == "Salida de 10 t de girasol de la Silobolsa Casa-01, sin venta: se mojó"
+        g.anular_salida(conn, id_)
+        assert g.resultado_ciclo(conn, est["ciclo"]).guardado == 100000
+
+
+@pytest.mark.parametrize("cambio, campo", [
+    ({"kg_brutos": "100", "tara_kg": "100"}, "tara_kg"), ({"patente": "x" * 21}, "patente"), ({"carta_porte": "x" * 41}, "carta_porte")])
+def test_datos_invalidos_del_camion(cambio, campo):
+    with pytest.raises(ErrorValidacion) as e:
+        g.preparar_camion(**cambio)
+    assert e.value.campo == campo
+
+
 # El reparto, con campañas al azar -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("semilla", range(60))
@@ -402,14 +644,19 @@ def test_nunca_se_pierde_ni_se_duplica_un_kilo(semilla):
     movimientos = []
     for dia in range(r.randint(5, 40)):
         b, kg = r.choice(bolsas), D(r.randint(1, 9000000)) / 100
-        tipo = r.choice(["cosecha", "cosecha", "cosecha", "envio", "venta", "alquiler"])
+        tipo = r.choice(["cosecha", "cosecha", "cosecha", "envio", "venta", "alquiler", "ajuste", "vaciado"])
         desde, hacia = {"cosecha": (None, r.choice(["bolson", "bolson", "acopio", "vendido"])), "envio": ("bolson", "acopio"),
-                        "venta": (r.choice(["bolson", "acopio"]), "vendido"), "alquiler": ("bolson", None)}[tipo]
+                        "venta": (r.choice(["bolson", "acopio"]), "vendido"), "alquiler": ("bolson", None),
+                         "ajuste": (r.choice(["bolson", "acopio"]), None), "vaciado": ("bolson", None)}[tipo]
         en_bolsa = "bolson" in (desde, hacia)
         movimientos.append(g.Movimiento(uuid.uuid4(), grano, SIEMBRA + timedelta(days=dia), kg, tipo, desde, hacia,
                                         acopio if "acopio" in (desde, hacia) else None, b if en_bolsa else None, None,
                                         1 if hacia == "vendido" else None, None, r.choice(ciclos) if tipo == "cosecha" else None, None))
     e = g.recorrer(movimientos)
     assert sum((c.cosechado for c in e.ciclos.values()), Fraction(0)) == sum(m.kg for m in movimientos if m.tipo == "cosecha")
-    for d in e.ciclos.values():
-        assert d.cosechado == d.guardado + d.alquiler + sum(p.kg for p in d.vendido)
+    for c, d in e.ciclos.items():
+        assert d.cosechado == d.guardado + d.alquiler + d.ajustado + sum(p.kg for p in d.vendido)
+        if c is not None:                        # a un lote nunca le tocan kilos negativos ni más de los que puso
+            assert min([d.guardado, d.alquiler, d.ajustado, *(p.kg for p in d.vendido)]) >= 0
+    for partes in e.lugares.values():
+        assert all(kg >= 0 for kg in partes.values())

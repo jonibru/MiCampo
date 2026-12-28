@@ -1183,10 +1183,14 @@ Lo que sale de un lote y a dónde fue: una silobolsa, un acopio o vendido direct
   "lote": { "id": "uuid", "nombre": "Lote 3", "campo": "Campo Norte" }, "campo": "Campo Norte",
   "silobolsa": "Casa-01", "acopio": null, "vendido": false, "precio_t": null, "condicion": null, "comprador": null,
   "humedad": "11.5", "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" },
-  "creado_en": "2026-12-23T10:00:00-03:00", "puede_anular": true, "anulada": false }
+  "creado_en": "2026-12-23T10:00:00-03:00", "puede_anular": true, "anulada": false,
+  "revisar": false, "precio_dicho_t": null, "precio_tipo_cambio": null, "motivo": null,
+  "camiones": null, "patente": null, "carta_porte": null, "kg_brutos": null, "tara_kg": null }
 ```
 
-- `tipo`: `cosecha`, `envio` (de una silobolsa a un acopio), `venta`, `alquiler` (grano al dueño del campo, `campo`) o `vaciado` (lo que sobraba en los papeles).
+- `tipo`: `cosecha`, `envio` (de una silobolsa a un acopio), `venta`, `alquiler` (grano al dueño del campo, `campo`), `ajuste` (consumo, pérdida u otra salida que no es venta, con `motivo`; RF-41) o `vaciado` (lo que sobraba en los papeles).
+- `revisar`: salió más de lo que había (RN-32).
+- `precio_t` va siempre en dólares. Si se dijo en pesos, `precio_dicho_t` y `precio_tipo_cambio` guardan lo dicho y el dólar que se usó (RN-08).
 - `vendido` con `precio_t` en `null`: vendido y todavía sin precio.
 
 **El resultado del lote** (`resultado`):
@@ -1201,13 +1205,13 @@ Lo que sale de un lote y a dónde fue: una silobolsa, un acopio o vendido direct
 ```
 
 - Lo vendido con precio entra a ese precio; el resto, al de referencia. Lo vendido en condición 2 no lleva flete.
-- De una silobolsa o un acopio con grano de varios lotes, lo que sale se reparte según lo que hay de cada uno.
+- De una silobolsa o un acopio con grano de varios lotes, lo que sale se reparte según lo que hay de cada uno. Si sale más de lo que hay, lo que falta no se le carga a ningún lote: queda como `faltante`.
 - `estimado`: queda grano sin precio, labores sin costo o el ciclo abierto.
 - `faltan`: por qué no hay margen: `precio`, `flete`, `cosecha`, `alquiler` o `precio_alquiler`. Vacío si hay, o para quien no lo ve.
 
 ### `GET /api/granos`
 
-`{ "silobolsas": [...], "acopios": [{ "acopio", "cultivo", "toneladas" }], "sin_precio": [{ "id", "fecha", "cultivo", "toneladas", "de", "comprador", "condicion" }], "lista_acopios": [{ "id", "nombre" }] }`. Las silobolsas, solo las que tienen grano (o quedaron en negativo): `id`, `nombre`, `cultivo`, `fecha`, `donde` (`null` es la casa), `toneladas` y `lotes`, con lo que hay de cada uno (`id` y `nombre` en `null` si no se sabe).
+`{ "silobolsas": [...], "acopios": [{ "acopio", "cultivo", "toneladas", "faltante" }], "sin_precio": [{ "id", "fecha", "cultivo", "toneladas", "de", "comprador", "condicion" }], "lista_acopios": [{ "id", "nombre" }] }`. Las silobolsas, solo las que tienen grano (o quedaron en negativo): `id`, `nombre`, `cultivo`, `fecha`, `donde` (`null` es la casa), `toneladas`, `faltante` (lo que salió de más; "0" si nada) y `lotes`, con lo que hay de cada uno (`id` y `nombre` en `null` si no se sabe).
 
 ### `GET /api/cosechas/opciones?lote_id=uuid&dia=AAAA-MM-DD`
 
@@ -1216,7 +1220,7 @@ Para armar la carga: `ciclo` (con su `cultivo` y `ha`), `cosechado` y `rinde` ha
 ### `POST /api/cosechas` (con clave contra duplicados)
 
 ```json
-{ "fecha": "2026-12-23", "lote_id": "uuid", "humedad": "11.5",
+{ "fecha": "2026-12-23", "lote_id": "uuid", "ciclo_id": "uuid", "humedad": "11.5",
   "partes": [
     { "destino": "bolson", "toneladas": "60", "silobolsa": "Casa-02", "lote_silobolsa_id": null, "vacia_id": "uuid" },
     { "destino": "bolson", "toneladas": "20", "silobolsa_id": "uuid" },
@@ -1224,15 +1228,20 @@ Para armar la carga: `ciclo` (con su `cultivo` y `ha`), `cosechado` y `rinde` ha
     { "destino": "directa", "toneladas": "30", "precio_t": "350", "condicion": 1, "comprador": "Molino" } ] }
 ```
 
-201 con `{ "cargas": [...], "resultado": {...} }`. Se cargan todas las partes o ninguna. Una silobolsa va por `silobolsa_id` (ya está) o por `silobolsa` (nueva); un acopio, por `acopio_id` o por `acopio`, que si es nuevo queda en la lista. `precio_t` y `comprador` pueden faltar; `condicion` es 1 si no se dice. Los errores de una parte vienen con su lugar: `partes.0.toneladas`, `.destino`, `.silobolsa`, `.acopio_id`, `.precio`, `.condicion`, `.comprador`.
+201 con `{ "cargas": [...], "resultado": {...} }`. Se cargan todas las partes o ninguna. Una silobolsa va por `silobolsa_id` (ya está) o por `silobolsa` (nueva); un acopio, por `acopio_id` o por `acopio`, que si es nuevo queda en la lista. `precio_t` y `comprador` pueden faltar; `condicion` es 1 si no se dice. Los errores de una parte vienen con su lugar: `partes.0.toneladas`, `.destino`, `.silobolsa`, `.acopio_id`, `.precio`, `.tipo_cambio`, `.condicion`, `.comprador`, `.repetida`.
+
+- `ciclo_id` (opcional): la siembra que mostraba la pantalla. Si ese día le toca a otra, 422 en `lote_id` con `codigo` `ciclo_cambio`. El día del cierre vale el ciclo que cierra (RN-02).
+- `moneda` (`USD` si no se dice, o `ARS`) y `tipo_cambio` (opcional; sin él, el dólar de ese día).
+- Una silobolsa no pasa de 500 t (RN-33): 422 en `partes.N.silobolsa` con `codigo` `silobolsa_llena`.
+- **Kilos que parecen ya cargados:** 422 en `partes.N.repetida`. Con `codigo` `silobolsa_ya_cargada`, la silobolsa se cargó antes sin cosecha: se manda de nuevo con `"repetida": "misma"` (la cosecha queda unida a esos kilos, que no se suman otra vez) o `"otra"`. Con `cosecha_repetida` hay otra cosecha igual: solo vale `"otra"`.
 
 ### `POST /api/granos/salidas` (con clave contra duplicados)
 
-`{ "tipo": "envio" | "venta" | "alquiler" | "vaciado", "fecha", "toneladas" }`, de `silobolsa_id` o de `acopio_id` con `cultivo_id`. El envío lleva `acopio_destino_id` o `acopio_destino` y puede llevar `camiones`; la venta, `precio_t`, `condicion` y `comprador`; el alquiler, `campo_id`. El vaciado no lleva cantidad: sale lo que quede. 201 con `{ "carga": {...}, "queda": "50" }`; `queda` puede ser negativo (RN-32).
+`{ "tipo": "envio" | "venta" | "alquiler" | "ajuste" | "vaciado", "fecha", "toneladas" }`, de `silobolsa_id` o de `acopio_id` con `cultivo_id`. El envío lleva `acopio_destino_id` o `acopio_destino` y puede llevar `camiones`; la venta, `precio_t`, `moneda`, `tipo_cambio`, `humedad`, `condicion` y `comprador`; el alquiler, `campo_id`; el `ajuste`, `motivo`. Lo que sale en camión de una silobolsa puede llevar `patente`, `carta_porte`, `kg_brutos` y `tara_kg` (RN-27). El vaciado no lleva cantidad: sale lo que quede. 201 con `{ "carga": {...}, "queda": "50", "avisos": [] }`; `queda` puede ser negativo (RN-32) y `avisos` son textos para mostrar, como la carta de porte repetida (RN-08).
 
 ### `GET /api/granos/movimientos/{id}` · `POST .../{id}/precio` · `POST .../{id}/anular`
 
-Una carga; su precio (`{ "precio_t": "350" }`, solo si está vendida; el encargado, en lo que cargó él) y su anulación (`{ "motivo" }`, 204). Anular una cosecha que llenó una silobolsa nueva anula también la bolsa si no tiene otro grano.
+Una carga; su precio (`{ "precio_t": "350", "moneda", "tipo_cambio" }`, solo si está vendida; el encargado, en lo que cargó él, y si no ve los costos solo puede ponerlo cuando falta, no cambiarlo) y su anulación (`{ "motivo" }`, 204). Anular una cosecha que llenó una silobolsa nueva anula también la bolsa si no tiene otro grano. Una que se unió a una silobolsa ya cargada le devuelve sus kilos de antes. Lo que tocó una silobolsa que después se vació no se anula: primero hay que deshacer el vaciado.
 
 ### `GET /api/lotes/{id}/cosecha`
 

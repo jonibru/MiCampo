@@ -55,7 +55,7 @@ describe("cargar una cosecha", () => {
     await guardar(u);
     expect(await screen.findByText("Cosecha de 300 t de soja a la Silobolsa Casa-01.")).toBeInTheDocument();
     expect(screen.getByText("2.500 kg por ha")).toBeInTheDocument();
-    expect(mandadas[0].cuerpo).toEqual({ fecha: HOY, lote_id: "lo-1", humedad: null, partes: [{ destino: "bolson", toneladas: "300", silobolsa: "Casa-01", lote_silobolsa_id: null, vacia_id: null }] });
+    expect(mandadas[0].cuerpo).toEqual({ fecha: HOY, lote_id: "lo-1", ciclo_id: "ci-1", humedad: null, partes: [{ destino: "bolson", toneladas: "300", silobolsa: "Casa-01", lote_silobolsa_id: null, vacia_id: null }] });
     expect(mandadas[0].clave).toBeTruthy();
   });
 
@@ -122,6 +122,43 @@ describe("cargar una cosecha", () => {
     await guardar(u);
     expect(await screen.findByText("Ya hay una silobolsa con ese nombre.")).toBeInTheDocument();
     expect(screen.getByLabelText("Nombre de la silobolsa")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("si esos kilos ya estaban en la silobolsa, pregunta y los une", async () => {
+    embolsada();
+    const mandadas = pedidos<DatosCosecha>(/^\/api\/cosechas$/);
+    const u = await formulario();
+    await u.type(screen.getByLabelText("Cuánto salió"), "60");
+    await u.click(screen.getByRole("button", { name: "Silobolsa" }));
+    await u.selectOptions(screen.getByLabelText("En qué silobolsa"), "Casa-01 · tiene 60 t");
+    const repetida = (codigo: string) => servidor.use(http.post("*/api/cosechas", () => HttpResponse.json(
+      { error: "validacion", mensaje: "Ya hay 60 t en la Silobolsa Casa-01, del jueves 3/12/2026. ¿Es la misma o es otra?", campo: "partes.0.repetida", codigo }, { status: 422 }), { once: true }));
+    // Otra cosecha igual: no hay nada para unir.
+    repetida("cosecha_repetida");
+    await guardar(u);
+    expect(within(await screen.findByRole("group", { name: "Kilos ya cargados" })).queryByRole("button", { name: "Es la misma" })).not.toBeInTheDocument();
+    // Al cambiar un dato deja de valer.
+    await u.type(screen.getByLabelText("Cuánto salió"), "0");
+    expect(screen.queryByRole("group", { name: "Kilos ya cargados" })).not.toBeInTheDocument();
+    repetida("silobolsa_ya_cargada");
+    await guardar(u);
+    await u.click(await screen.findByRole("button", { name: "Es la misma" }));
+    await screen.findByLabelText("Listo");
+    expect(mandadas.map((m) => m.cuerpo.partes[0].repetida)).toEqual([undefined, undefined, "misma"]);
+    expect(new Set(mandadas.map((m) => m.clave)).size).toBe(3);
+  });
+
+  it("vendida en pesos, con su dólar", async () => {
+    const mandadas = pedidos<DatosCosecha>(/^\/api\/cosechas$/);
+    const u = await formulario();
+    await u.type(screen.getByLabelText("Cuánto salió"), "30");
+    await u.click(screen.getByRole("button", { name: "Ya vendido" }));
+    await u.click(screen.getByRole("button", { name: "Pesos" }));
+    await u.type(screen.getByLabelText("Precio (opcional)"), "450000");
+    await u.type(screen.getByLabelText("A cuánto el dólar (opcional)"), "1500");
+    await guardar(u);
+    await screen.findByLabelText("Listo");
+    expect(mandadas[0].cuerpo.partes[0]).toEqual({ destino: "directa", toneladas: "30", precio_t: "450000", moneda: "ARS", tipo_cambio: "1500", condicion: 1, comprador: null });
   });
 
   it("un lote sin siembra manda a cargarla", async () => {
@@ -194,6 +231,33 @@ describe("sacar grano", () => {
     await listo(u);
     expect(await screen.findByText(/Salieron 5 t más de las que había cargadas/)).toBeInTheDocument();
     expect(mandadas[0].cuerpo).toEqual({ tipo: "venta", fecha: HOY, silobolsa_id: "bo-1", toneladas: "65", precio_t: null, condicion: 2, comprador: null });
+  });
+
+  it("un consumo, con lo que pasó", async () => {
+    const mandadas = pedidos<DatosSalida>(/^\/api\/granos\/salidas$/);
+    const u = await salida();
+    await u.click(screen.getByRole("button", { name: "Consumo o pérdida" }));
+    await u.type(screen.getByLabelText("Cuánto salió"), "3");
+    await u.type(screen.getByLabelText("Qué pasó (opcional)"), "Para los animales");
+    await listo(u);
+    expect(await screen.findByText(/sin venta: Para los animales\. Quedan 57 t\./)).toBeInTheDocument();
+    expect(mandadas[0].cuerpo).toEqual({ tipo: "ajuste", fecha: HOY, silobolsa_id: "bo-1", toneladas: "3", motivo: "Para los animales" });
+  });
+
+  it("los datos del camión van aparte y son opcionales", async () => {
+    const mandadas = pedidos<DatosSalida>(/^\/api\/granos\/salidas$/);
+    const u = await salida();
+    await u.click(screen.getByRole("button", { name: "Se vendió" }));
+    await u.type(screen.getByLabelText("Cuánto salió"), "30");
+    expect(screen.queryByLabelText("Patente (opcional)")).not.toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Agregar datos del camión" }));
+    await u.type(screen.getByLabelText("Humedad (opcional)"), "10,5");
+    await u.type(screen.getByLabelText("Carta de porte (opcional)"), "0001-1");
+    await u.type(screen.getByLabelText("Kilos brutos (opcional)"), "45000");
+    await listo(u);
+    await screen.findByLabelText("Listo");
+    expect(mandadas[0].cuerpo).toMatchObject({ humedad: "10.5", carta_porte: "0001-1", kg_brutos: "45000" });
+    expect(mandadas[0].cuerpo).not.toHaveProperty("patente");
   });
 
   it("al acopio, al dueño del campo y vacía", async () => {

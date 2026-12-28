@@ -2,18 +2,20 @@
 cargan el dueño y el encargado; los precios y el margen van solo a quien ve todo (RB-18). Las cantidades viajan en
 toneladas, como se dicen, y el rinde en kg por ha."""
 from collections.abc import Callable
-from dataclasses import fields
+from contextlib import contextmanager
+from dataclasses import fields, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
 
-from micampo.fechas import ZONA
+from micampo.fechas import ZONA, formatear_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import campos as op_campos
 from micampo.operaciones import granos as op
-from micampo.operaciones.silobolsas import silobolsas_vacias
+from micampo.operaciones.comun import numero_legible
+from micampo.operaciones.silobolsas import con_rotulo, silobolsas_vacias
 from micampo.panel.datos import (fecha, fecha_requerida, numero_json, numero_texto, objeto, referencia, texto_o_nada,
                                  uuid_de)
 
@@ -30,7 +32,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             g = op.listar_granos(conn)
             return {"silobolsas": [_silobolsa(s) for s in g.silobolsas],
                     "acopios": [{"acopio": _par(a.acopio_id, a.acopio), "cultivo": _par(a.cultivo_id, a.cultivo),
-                                 "toneladas": _toneladas(a.kg)} for a in g.acopios],
+                                 "toneladas": _toneladas(a.kg), "faltante": _toneladas(a.faltante)} for a in g.acopios],
                     "sin_precio": [{"id": str(v.id), "fecha": v.fecha.isoformat(), "cultivo": v.cultivo,
                                     "toneladas": _toneladas(v.kg), "de": v.de, "comprador": v.comprador,
                                     "condicion": v.condicion} for v in g.sin_precio],
@@ -77,8 +79,13 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             if len(partes) > MAX_PARTES:
                 raise ErrorValidacion(f"No pueden ser más de {MAX_PARTES} partes.", "partes")
             ciclo = op.ciclo_para_cosechar(conn, lote_id, dia)
+            if d.get("ciclo_id") is not None and referencia(d["ciclo_id"], "lote_id", "La siembra no existe.") != ciclo.id:
+                raise ErrorValidacion(f"Ese día el lote tiene {ciclo.cultivo.lower()}, no lo que mostraba la pantalla. Fijate de nuevo.",
+                                      "lote_id", codigo="ciclo_cambio")
             humedad = numero_texto(d.get("humedad"), "humedad", "la humedad")
-            cargadas = [_parte(conn, n, p, hoy(), dia, ciclo.id, humedad) for n, p in enumerate(partes)]
+            # Primero se miran todas contra lo que ya estaba: dos partes iguales del mismo pedido no son una repetida.
+            cosechas = [_parte(conn, n, p, hoy(), dia, ciclo.id, humedad) for n, p in enumerate(partes)]
+            cargadas = [_cargar_parte(conn, n, c) for n, c in enumerate(cosechas)]
             return {"cargas": [grano(op.obtener_movimiento(conn, op.movimiento_de_cosecha(conn, c))) for c in cargadas],
                     "resultado": _resultado(op.resultado_ciclo(conn, ciclo.id))}
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
@@ -98,12 +105,20 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
                 cultivo_id=referencia(d.get("cultivo_id"), "cultivo_id", "El cultivo no existe."),
                 acopio_destino_id=destino, precio=numero_texto(d.get("precio_t"), "precio", "el precio"),
                 condicion=d.get("condicion"), comprador=texto_o_nada(d.get("comprador"), "comprador", "el comprador"),
-                campo_id=referencia(d.get("campo_id"), "campo_id", "El campo no existe."), camiones=d.get("camiones"))
+                campo_id=referencia(d.get("campo_id"), "campo_id", "El campo no existe."), camiones=d.get("camiones"),
+                camion=op.preparar_camion(texto_o_nada(d.get("patente"), "patente", "la patente"),
+                                          texto_o_nada(d.get("carta_porte"), "carta_porte", "la carta de porte"),
+                                          numero_texto(d.get("kg_brutos"), "kg_brutos", "los kilos brutos"),
+                                          numero_texto(d.get("tara_kg"), "tara_kg", "la tara")),
+                humedad=numero_texto(d.get("humedad"), "humedad", "la humedad"),
+                motivo=texto_o_nada(d.get("motivo"), "motivo", "el motivo"), **_moneda(d))
             m = op.obtener_movimiento(conn, op.cargar_salida(conn, datos))
             # Lo que quedó en el lugar, para avisar si salió más de lo que había (RN-32).
             queda = op.existencias(conn).en(silobolsa_id=datos.silobolsa_id, acopio_id=datos.acopio_id,
                                             cultivo_id=datos.cultivo_id)
-            return {"carga": grano(m), "queda": _toneladas(queda)}
+            avisos = (["Ya hay otra carga con esa carta de porte. Revisá que no sea la misma."]    # RN-08
+                      if op.carta_de_porte_repetida(conn, m.id) else [])
+            return {"carga": grano(m), "queda": _toneladas(queda), "avisos": avisos}
         return await con_cuerpo(request, operacion, estado=201, es_carga=True)
 
     @rutas.get("/granos/movimientos/{movimiento_id}")
@@ -114,8 +129,8 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     @rutas.post("/granos/movimientos/{movimiento_id}/precio")
     async def precio(request: Request, movimiento_id: str):
         def operacion(conn, cuerpo):
-            id_ = uuid_de(movimiento_id)
-            op.poner_precio(conn, id_, numero_texto(objeto(cuerpo).get("precio_t"), "precio", "el precio"))
+            id_, d = uuid_de(movimiento_id), objeto(cuerpo)
+            op.poner_precio(conn, id_, numero_texto(d.get("precio_t"), "precio", "el precio"), **_moneda(d))
             return grano(op.obtener_movimiento(conn, id_))
         return await con_cuerpo(request, operacion)
 
@@ -142,12 +157,26 @@ def _acopio(conn, d: dict, clave_id: str, clave_nombre: str) -> UUID | None:
     return op.acopio_por_nombre(conn, nombre) if nombre and nombre.strip() else None
 
 
-def _parte(conn, n: int, parte, hoy: date, dia: date, ciclo_id: UUID, humedad: str | None) -> UUID:
-    """Carga una de las partes. Los errores dicen de cuál son: `partes.<n>.toneladas`."""
+def _moneda(d: dict) -> dict:
+    return {"moneda": texto_o_nada(d.get("moneda"), "moneda", "la moneda"),
+            "tipo_cambio": numero_texto(d.get("tipo_cambio"), "tipo_cambio", "el tipo de cambio")}
+
+
+@contextmanager
+def _de_la_parte(n: int):
+    """Los errores de una de las partes dicen de cuál son: `partes.<n>.toneladas`."""
     try:
+        yield
+    except ErrorValidacion as e:
+        e.campo = f"partes.{n}.{e.campo}" if e.campo and e.campo not in ("fecha", "humedad", "lote_id") else e.campo
+        raise
+
+
+def _parte(conn, n: int, parte, hoy: date, dia: date, ciclo_id: UUID, humedad: str | None) -> op.DatosCosecha:
+    with _de_la_parte(n):
         p = objeto(parte)
         destino = texto_o_nada(p.get("destino"), "destino", "el destino")
-        return op.cargar_cosecha(conn, op.preparar_cosecha(
+        datos = op.preparar_cosecha(
             hoy=hoy, fecha=dia, ciclo_id=ciclo_id, destino=destino,
             toneladas=numero_texto(p.get("toneladas"), "toneladas", "la cantidad"),
             silobolsa_id=referencia(p.get("silobolsa_id"), "silobolsa", _SIN_BOLSA),
@@ -156,10 +185,34 @@ def _parte(conn, n: int, parte, hoy: date, dia: date, ciclo_id: UUID, humedad: s
             acopio_id=_acopio(conn, p, "acopio_id", "acopio") if destino == "acopio" else None,
             precio=numero_texto(p.get("precio_t"), "precio", "el precio"), condicion=p.get("condicion"),
             comprador=texto_o_nada(p.get("comprador"), "comprador", "el comprador"), humedad=humedad,
-            vacia_id=referencia(p.get("vacia_id"), "vacia_id", "Esa silobolsa vacía no existe.")))
-    except ErrorValidacion as e:
-        e.campo = f"partes.{n}.{e.campo}" if e.campo and e.campo not in ("fecha", "humedad", "lote_id") else e.campo
-        raise
+            vacia_id=referencia(p.get("vacia_id"), "vacia_id", "Esa silobolsa vacía no existe."), **_moneda(p))
+        return _si_no_esta(conn, datos, p.get("repetida"))
+
+
+def _si_no_esta(conn, datos: op.DatosCosecha, respuesta) -> op.DatosCosecha:
+    """Los mismos kilos ya cargados no se cuentan dos veces sin preguntar. `respuesta`: "otra" la carga igual; "misma" la une
+    con los kilos que esa silobolsa ya tenía."""
+    if respuesta not in (None, "otra", "misma"):
+        raise ErrorValidacion("Decí si es la misma o es otra.", "repetida")
+    if respuesta == "otra":
+        return datos
+    ya = op.cosecha_parecida(conn, datos)
+    if ya is None:
+        if respuesta == "misma":
+            raise ErrorValidacion("La que ya estaba cambió. Fijate de nuevo.", "repetida", codigo="repetida_cambio")
+        return datos
+    donde = f"en la {con_rotulo(ya.silobolsa)}" if ya.silobolsa else f"en {ya.acopio}" if ya.acopio else "vendidas"
+    que = f"Ya hay {numero_legible(ya.kg / 1000, 3)} t {donde}, del {formatear_fecha(ya.fecha)}."
+    if respuesta == "misma" and ya.armada:
+        return replace(datos, silobolsa_id=ya.silobolsa_id, nombre_nueva=None, lote_silobolsa_id=None, vacia_id=None, unir=True)
+    if respuesta == "misma":
+        raise ErrorValidacion(f"{que} No hace falta cargarla de nuevo.", "repetida", codigo="ya_cargada")
+    raise ErrorValidacion(f"{que} ¿Es la misma o es otra?", "repetida", codigo="silobolsa_ya_cargada" if ya.armada else op.REPETIDA)
+
+
+def _cargar_parte(conn, n: int, datos: op.DatosCosecha) -> UUID:
+    with _de_la_parte(n):
+        return op.cargar_cosecha(conn, datos)
 
 
 def _toneladas(kg: Decimal) -> str:
@@ -178,6 +231,7 @@ def _acopios(conn) -> list[dict]:
 def _silobolsa(s: op.SilobolsaConGrano) -> dict:
     return {"id": str(s.id), "nombre": s.nombre, "cultivo": _par(s.cultivo_id, s.cultivo), "fecha": s.fecha.isoformat(),
             "donde": None if s.lote is None else {"nombre": s.lote, "campo": s.campo}, "toneladas": _toneladas(s.kg),
+            "faltante": _toneladas(s.faltante),
             "lotes": [{"id": None if x.lote_id is None else str(x.lote_id), "nombre": x.lote, "campo": x.campo,
                        "toneladas": _toneladas(x.kg)} for x in s.lotes]}
 
@@ -189,11 +243,13 @@ def grano(m: op.MovimientoCargado) -> dict:
         "que_fue": op.que_fue(m),
         "lote": None if m.lote_id is None else {"id": str(m.lote_id), "nombre": m.lote, "campo": m.campo},
         "campo": m.campo, "silobolsa": m.silobolsa, "acopio": m.acopio, "vendido": m.vendido,
-        "precio_t": numero_json(m.precio_t), "condicion": m.condicion, "comprador": m.comprador,
+        "precio_t": numero_json(m.precio_t), "precio_dicho_t": numero_json(m.precio_dicho_t),
+        "precio_tipo_cambio": numero_json(m.precio_tipo_cambio), "condicion": m.condicion, "comprador": m.comprador,
         "humedad": numero_json(m.humedad_pct), "origen": m.origen,
         "creado_por": {"id": str(m.creado_por), "nombre": m.creado_por_nombre},
         "creado_en": m.creado_en.astimezone(ZONA).isoformat(timespec="seconds"), "puede_anular": m.puede_anular,
-        "anulada": m.anulada,
+        "anulada": m.anulada, "revisar": m.revisar, "motivo": m.motivo, "camiones": m.camiones, "patente": m.patente,
+        "carta_porte": m.carta_porte, "kg_brutos": numero_json(m.kg_brutos), "tara_kg": numero_json(m.tara_kg),
     }
 
 

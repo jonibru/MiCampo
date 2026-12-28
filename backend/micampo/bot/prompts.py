@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-28.6"
+VERSION_PROMPT = "2026-12-28.7"
 
 CONTEXTO = """
 
@@ -122,6 +122,8 @@ Tipos de carga:
   que tenía en la Unión Agrícola").
 - alquiler_grano: grano que se le entregó al dueño de un campo para pagarle el alquiler ("le entregué 20 toneladas de la Casa-01 a
   Sánchez por el alquiler").
+- ajuste_grano: grano guardado que salió sin venderse ni mandarse: se lo comieron los animales, se usó de semilla, se mojó, se pudrió,
+  se perdió o es una merma ("sacamos 3 toneladas de la Casa-01 para las vacas", "se arruinaron 5 toneladas de la Isleta-02").
 - silobolsa_vacia: avisa que una silobolsa con grano se terminó o quedó vacía ("se vació la Casa-01", "terminamos la bolsa de
   Isleta"), sin contar a dónde fue ese grano. Las silobolsas sin usar que hay en stock no son esto.
 - otra_carga: algo para registrar que no es ninguno de los anteriores.
@@ -534,7 +536,8 @@ _UNIDAD_GRANO = {"type": "string", "enum": ["t", "kg", "qq", "no_dice"]}
 _PRECIO_POR = {"type": "string", "enum": ["t", "qq", "kg", "no_dice"]}
 _VENTA = """
 - precio y precio_por: a cuánto se vendió, tal como se dijo, sin convertir, y por qué unidad: t (la tonelada), qq (el quintal), kg
-  (el kilo) o no_dice. El precio va en dólares; en_pesos es true solo si dice que son pesos.
+  (el kilo) o no_dice. en_pesos es true solo si dice que son pesos; si no lo dice, false.
+- tipo_cambio: a cuánto tomó el dólar, solo si lo dice ("a 400 mil pesos, con el dólar a 1.450").
 - condicion_2: true solo si dice que es condición 2, en negro o sin factura.
 - comprador: a quién se le vendió, si se dice ("al puerto" es "puerto")."""
 _CANTIDAD_GRANO = """
@@ -564,7 +567,7 @@ cosechamos 100 toneladas de girasol en el lote 3, 60 a la Casa-01 y 40 a la Uni�
   - no_descontar_vacia: true si dice que la bolsa no es suya, que ya la cargó como usada o que no la descuentes del stock.
   - acopio: el nombre del acopio ("Unión Agrícola").
   - cantidad y unidad: cuánto fue a ese lugar, sin convertir. "El resto" va en null.
-  - precio, precio_por, en_pesos, condicion_2 y comprador: solo de lo vendido, como sigue.""" + _VENTA + _FECHA + _CIERRE_GRANO + """
+  - precio, precio_por, en_pesos, tipo_cambio, condicion_2 y comprador: solo de lo vendido, como sigue.""" + _VENTA + _FECHA + _CIERRE_GRANO + """
 Si además te llega el borrador actual, el mensaje es una corrección de ese borrador: devolvé solo lo que la persona cambia, y todo
 lo demás como si no se hubiera dicho. "Fueron 95 toneladas" es solo la cantidad, con partes vacía; "fue a la Casa-02", una parte con
 esa silobolsa; "fue a 340", una parte con destino no_dice y ese precio.""",
@@ -575,13 +578,14 @@ esa silobolsa; "fue a 340", una parte con destino no_dice y ese precio.""",
                  "silobolsa": _TEXTO, "silobolsa_nueva": {"type": "boolean"}, "en_la_casa": {"type": "boolean"},
                  "no_descontar_vacia": {"type": "boolean"},
                  "acopio": _TEXTO, "cantidad": _NUMERO, "unidad": _UNIDAD_GRANO, "precio": _NUMERO, "precio_por": _PRECIO_POR,
-                 "en_pesos": {"type": "boolean"}, "condicion_2": {"type": "boolean"}, "comprador": _TEXTO})}}),
+                 "en_pesos": {"type": "boolean"}, "tipo_cambio": _NUMERO, "condicion_2": {"type": "boolean"},
+                 "comprador": _TEXTO})}}),
 )
 
 _SALIDA_GRANO = (
     """\
 Extraé los datos de grano que salió de una silobolsa o de un acopio, de un mensaje de WhatsApp en español rioplatense: un envío a un
-acopio, una venta, un alquiler que se paga con grano o una silobolsa que quedó vacía.
+acopio, una venta, un alquiler que se paga con grano, un consumo o una pérdida, o una silobolsa que quedó vacía.
 
 - silobolsa: de qué silobolsa salió, por el nombre o el número ("Casa-01", "la 2 de Isleta").
 - acopio: de qué acopio salió, solo si el grano ya estaba ahí ("vendí lo que tenía en la Unión Agrícola").
@@ -589,15 +593,21 @@ acopio, una venta, un alquiler que se paga con grano o una silobolsa que quedó 
 - grano: el grano, si se dice ("girasol").""" + _CANTIDAD_GRANO + """
 - todo: true si dice que fue todo lo que había, sin decir cuánto ("vendí toda la bolsa").""" + _VENTA + """
 - camiones: en cuántos camiones se llevó, si se dice.
+- carta_porte y patente: el número de la carta de porte y la patente del camión, si se dicen.
+- humedad: el porcentaje de humedad del grano vendido, si se dice.
+- motivo: solo si el grano salió sin venderse ni mandarse: consumo (los animales, semilla propia), perdida (se mojó, se pudrió, se
+  robaron), merma (se secó o pesó menos) o no_dice.
 - campo: en un alquiler, el campo que se paga o el nombre de su dueño ("Sánchez").""" + _FECHA + _CIERRE_GRANO + """
 Si además te llega el borrador actual, el mensaje es una corrección de ese borrador: devolvé solo lo que la persona cambia, y todo
 lo demás como si no se hubiera dicho.""",
     _objeto({"fecha_dicha": _TEXTO, "silobolsa": _TEXTO, "acopio": _TEXTO, "acopio_destino": _TEXTO, "grano": _TEXTO,
              "cantidad": _NUMERO, "unidad": _UNIDAD_GRANO, "todo": {"type": "boolean"}, "precio": _NUMERO,
-             "precio_por": _PRECIO_POR, "en_pesos": {"type": "boolean"}, "condicion_2": {"type": "boolean"}, "comprador": _TEXTO,
-             "camiones": {"type": ["integer", "null"]}, "campo": _TEXTO}),
+             "precio_por": _PRECIO_POR, "en_pesos": {"type": "boolean"}, "tipo_cambio": _NUMERO, "condicion_2": {"type": "boolean"},
+             "comprador": _TEXTO, "camiones": {"type": ["integer", "null"]}, "carta_porte": _TEXTO, "patente": _TEXTO,
+             "humedad": _NUMERO, "motivo": {"type": "string", "enum": ["consumo", "perdida", "merma", "no_dice"]},
+             "campo": _TEXTO}),
 )
-EXTRACTORES |= dict.fromkeys(("envio", "venta", "alquiler_grano", "silobolsa_vacia"), _SALIDA_GRANO)
+EXTRACTORES |= dict.fromkeys(("envio", "venta", "alquiler_grano", "ajuste_grano", "silobolsa_vacia"), _SALIDA_GRANO)
 
 _ITEM_COMPRA = _objeto({
     "producto": {"type": "string"},

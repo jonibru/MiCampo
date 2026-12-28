@@ -86,6 +86,7 @@ NO_ENTENDI_GRUPO = "No entendí «{dicho}». Te las repito:\n\n{grupo}"
 CORRIJO = "¿La corrijo así? Si algo está mal, decime qué cambia."
 CORRECCION_DE = "✏️ Corrijo {nombre} que cargaste ({resumen}). Así queda:"
 NO_CAMBIA_NADA = "Con eso no cambia nada. ¿Qué dato corrijo?"
+CAMBIARON_LOS_NUMEROS = "Mientras tanto se cargó otra cosa y cambiaron los números. Fijate de nuevo."
 QUEDA_IGUAL = "{resumen}. Queda como estaba."
 CORRIJO_LABOR = "✏️ Corrijo la labor: {resumen}.\nCambia:"
 SI_FUE_SERVICIO = "Si fue un servicio contratado, decime cuánto te cobraron y lo cambio."
@@ -256,7 +257,8 @@ def es_saludo(texto: str | None) -> bool:
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
                 "combustible": "gasoil", "silobolsa": "silobolsas", "uso": "usos",
                 "cosecha": "cosechas", "envio": "envíos", "venta": "ventas",
-                "alquiler_grano": "alquileres pagados con grano", "silobolsa_vacia": "silobolsas vacías"}
+                "alquiler_grano": "alquileres pagados con grano", "ajuste_grano": "consumos o pérdidas de grano",
+                "silobolsa_vacia": "silobolsas vacías"}
 
 
 def sin_acentos(texto: str) -> str:

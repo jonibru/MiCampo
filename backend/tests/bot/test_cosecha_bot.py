@@ -12,15 +12,15 @@ from micampo.bot.formato import formatear
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
 from micampo.bot.prompts import EXTRACTORES
 from micampo.db import transaccion
-from micampo.operaciones import compras, productos
+from micampo.operaciones import compras, productos, silobolsas
 from micampo.operaciones import granos as op
 
 CLAVES = ("fecha_dicha", "lote", "campo", "grano", "cantidad", "unidad", "humedad")
 SALIDA = ("fecha_dicha", "silobolsa", "acopio", "acopio_destino", "grano", "cantidad", "unidad", "todo", "precio", "precio_por",
-          "en_pesos", "condicion_2", "comprador", "camiones", "campo")
+          "en_pesos", "tipo_cambio", "condicion_2", "comprador", "camiones", "carta_porte", "patente", "humedad", "motivo", "campo")
 PARTE = ("destino", "silobolsa", "silobolsa_nueva", "en_la_casa", "no_descontar_vacia", "acopio", "cantidad", "unidad", "precio", "precio_por",
-         "en_pesos", "condicion_2", "comprador")
-SALIDAS = ("envio", "venta", "alquiler_grano", "silobolsa_vacia")
+         "en_pesos", "tipo_cambio", "condicion_2", "comprador")
+SALIDAS = ("envio", "venta", "alquiler_grano", "ajuste_grano", "silobolsa_vacia")
 
 
 def parte(destino="no_dice", **kw):
@@ -49,13 +49,14 @@ def est(admin, pool):
 @pytest.fixture
 def decir(worker, canal, enviar, est, modelo):
     """Un mensaje con lo que extrae el modelo. Devuelve la respuesta del bot."""
-    def _decir(texto, extraido=None, *, tipo="cosecha", quien="dueno", **kw):
+    def _decir(texto, extraido=None, *, tipo="cosecha", quien="dueno", clasificar="carga", **kw):
         if tipo in SALIDAS:
             assert set(kw) <= {*SALIDA, "accion", "opcion"}
             extraido = {**dict.fromkeys(SALIDA), **kw}
         if extraido is not None:
             modelo.extracciones[texto] = extraido
-            modelo.clasificaciones.setdefault(texto, Clasificacion("carga", [FragmentoCarga(tipo, texto)]))
+            modelo.clasificaciones.setdefault(texto, Clasificacion(clasificar, [FragmentoCarga(tipo, texto)] if clasificar == "carga"
+                                                                   else []))
         enviar(est["tel_" + quien], texto)
         worker.procesar_todo()
         return canal.ultimo().texto
@@ -237,14 +238,30 @@ def test_vendido_sin_precio(decir, granos, respuesta):
     assert [(s.kg, s.condicion) for s in granos()[2]] == [(30000, 1)]
 
 
-def test_precio_en_pesos_y_condicion_2(decir, admin, est):
+def test_precio_en_pesos_y_condicion_2(decir, admin, est, dolar_actual):
+    dolar_actual(1000)
     r = decir("vendido", cosecha(parte("vendido", cantidad=30, unidad="t", precio=400000, precio_por="t", en_pesos=True,
                                        condicion_2=True), fecha_dicha="hoy", lote="3", campo="Isleta"))
-    assert r.startswith("El precio de venta lo guardo en dólares. ¿A cuántos dólares la tonelada?")
-    assert "Precio: US$ 335,5 la tonelada.\nCondición 2." in decir("335,5")
+    assert "Precio: $ 400.000 la tonelada (US$ 400, con el dólar a $ 1.000).\nCondición 2." in r
     decir("sí")
-    assert admin.execute("select precio_bruto_t_usd, condicion from movimiento_grano where establecimiento_id = %s",
-                         (est["est"],)).fetchall() == [(Decimal("335.5"), 2)]
+    assert admin.execute("select precio_bruto_t_usd, precio_moneda, precio_dicho_t, precio_tipo_cambio, condicion "
+                         "from movimiento_grano where establecimiento_id = %s", (est["est"],)).fetchall() == [
+        (400, "ARS", 400000, 1000, 2)]
+
+
+@pytest.mark.parametrize("respuesta, precio", [
+    ("$ 435.000", "Precio: $ 435.000 la tonelada (US$ 435,"), ("290.000 pesos", "Precio: $ 290.000 la tonelada (US$ 290,"),
+    ("335,5", "Precio: US$ 335,5 la tonelada.")])
+def test_el_precio_contestado_en_pesos_o_en_dolares(decir, dolar_actual, respuesta, precio):
+    dolar_actual(1000)
+    decir("vendido", cosecha(parte("vendido", cantidad=30, unidad="t"), fecha_dicha="hoy", lote="3", campo="Isleta"))
+    assert precio in decir(respuesta)
+
+
+def test_precio_en_pesos_con_su_dolar(decir, embolsar):
+    embolsar("Casa-01", "100")
+    r = decir("vendí", tipo="venta", fecha_dicha="hoy", cantidad=10, unidad="t", precio=450000, en_pesos=True, tipo_cambio=1500)
+    assert "Precio: $ 450.000 la tonelada (US$ 300, con el dólar a $ 1.500)." in r
 
 
 def test_al_encargado_que_no_ve_precios_no_se_le_pregunta(decir, granos):
@@ -350,6 +367,212 @@ def test_silobolsa_vacia_saca_lo_que_sobra_y_no_toca_el_rinde(decir, granos, emb
                                  "En los papeles quedaban 100 t: salen del stock.", "El rinde de los lotes no cambia."]
     decir("sí")
     assert granos()[0] == {} and rinde("Isleta/Lote 3") == (100000, 2000)
+
+
+def test_consumo_o_perdida(decir, granos, embolsar, rinde):
+    embolsar("Casa-01", "100")
+    r = decir("para las vacas", tipo="ajuste_grano", fecha_dicha="hoy", silobolsa="Casa-01", cantidad=3, unidad="t", motivo="consumo")
+    assert r.split("\n")[:2] == ["Salida sin venta: 3 t de girasol de Casa-01, por consumo, el jueves 3/12/2026.",
+                                 "En Casa-01 quedan 97 t."]
+    assert decir("sí").startswith("Listo, cargué la salida: 3 t")
+    assert granos() == ({"Casa-01": 97000}, {}, []) and rinde("Isleta/Lote 3") == (100000, 2000)
+
+
+def test_carta_de_porte_repetida_y_humedad(decir, embolsar):
+    embolsar("Casa-01", "100")
+    datos = dict(tipo="venta", fecha_dicha="hoy", cantidad=10, unidad="t", precio=300, carta_porte="123-456", patente="AB 123 CD",
+                 humedad=10.5)
+    r = decir("vendí 10", **datos)
+    assert "Humedad: 10,5%.\nCarta de porte: 123-456.\nPatente: AB 123 CD.\nEn Casa-01 quedan 90 t." in r and "Ojo" not in r
+    decir("sí")
+    assert "Ojo: ya hay otra carga con esa carta de porte." in decir("vendí 10 más", **datos)
+
+
+# Lo que se confirma es lo que se guarda (revisión de Joni del 28/12/2026) ------------------------------------------------
+
+def varias(modelo, texto, *cargas):
+    """Un mensaje con varias cargas: (tipo, lo que extrae el modelo)."""
+    fragmentos = [FragmentoCarga(tipo, f"{texto} [{n}]") for n, (tipo, _) in enumerate(cargas)]
+    modelo.clasificaciones[texto] = Clasificacion("carga", fragmentos)
+    for f, (tipo, extraido) in zip(fragmentos, cargas):
+        modelo.extracciones[f.fragmento] = {**dict.fromkeys(SALIDA), **extraido} if tipo in SALIDAS else extraido
+
+
+def test_vender_todo_se_vuelve_a_mostrar_si_entro_mas(decir, canal, granos, embolsar):
+    bolsa = embolsar("Casa-01", "100")
+    r = decir("vendí todo", tipo="venta", fecha_dicha="hoy", todo=True, precio=350)
+    assert r.startswith("Venta: 100 t")
+    embolsar("Casa-01", "40", lote="Isleta/Lote 2", silobolsa_id=bolsa)
+    assert decir("sí").startswith("Venta: 140 t")
+    assert canal.enviados[-2].texto == "Mientras tanto se cargó otra cosa y cambiaron los números. Fijate de nuevo."
+    assert granos()[0] == {"Casa-01": 140000}               # todavía no se vendió nada
+    assert decir("sí").startswith("Listo, cargué la venta: 140 t")
+    assert granos()[0] == {}
+
+
+def test_si_cambia_lo_que_queda_se_vuelve_a_mostrar(decir, granos, embolsar):
+    bolsa = embolsar("Casa-01", "100")
+    assert "quedan 70 t" in decir("vendí 30", tipo="venta", fecha_dicha="hoy", cantidad=30, unidad="t", precio=350)
+    embolsar("Casa-01", "40", lote="Isleta/Lote 2", silobolsa_id=bolsa)
+    assert "quedan 110 t" in decir("sí")
+    decir("sí")
+    assert granos()[0] == {"Casa-01": 110000}
+
+
+def test_enviar_una_parte_y_vender_el_resto(decir, modelo, granos, embolsar):
+    embolsar("Casa-01", "100")
+    varias(modelo, "mandé 30 y vendí el resto",
+           ("envio", dict(fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="Unión", cantidad=30, unidad="t")),
+           ("venta", dict(fecha_dicha="hoy", silobolsa="Casa-01", todo=True, precio=350)))
+    r = decir("mandé 30 y vendí el resto")
+    assert "Envío: 30 t" in r and "quedan 70 t" in r and "Venta: 70 t" in r and "quedan 0 t" in r and "Ojo" not in r
+    assert decir("sí").startswith("Listo, cargué las 2:")
+    assert granos()[:2] == ({}, {"Unión": 30000})
+
+
+def test_embolsar_y_vender_de_la_nueva_en_el_mismo_mensaje(decir, modelo, granos):
+    varias(modelo, "coseché 100 a una nueva y vendí 40 de esa",
+           ("cosecha", cosecha(parte("silobolsa", silobolsa_nueva=True, cantidad=100, unidad="t"), fecha_dicha="hoy", lote="3",
+                               campo="Isleta")),
+           ("venta", dict(fecha_dicha="hoy", cantidad=40, unidad="t", precio=350)))
+    r = decir("coseché 100 a una nueva y vendí 40 de esa")
+    assert "Isleta-01 (nueva)" in r and "Venta: 40 t de girasol de Isleta-01" in r and "quedan 60 t" in r
+    assert decir("sí").startswith("Listo, cargué las 2:")
+    assert granos()[0] == {"Isleta-01": 60000}
+
+
+def test_comprar_vacias_y_embolsar_en_el_mismo_mensaje(decir, modelo, admin, est, dolar_actual, granos):
+    dolar_actual(1000)
+    varias(modelo, "compré 10 silobolsas y embolsé",
+           ("cosecha", cosecha(parte("silobolsa", silobolsa_nueva=True, cantidad=100, unidad="t"), fecha_dicha="hoy", lote="3",
+                               campo="Isleta")),
+           ("compra", {"items": [{"producto": "silobolsas", "cantidad": 10, "unidad": "unidad", "precio": 80, "precio_por": "unidad",
+                                  "categoria": "silobolsa"}], "moneda": "USD", "iva": None, "proveedor": None,
+                       "fecha_dicha": "hoy", "items_quitar": []}))
+    r = decir("compré 10 silobolsas y embolsé")
+    assert "Descuenta 1 vacía del stock" in r and "Gasto del establecimiento: US$ 80." in r
+    assert decir("sí").startswith("Listo, cargué las 2:")
+    assert admin.execute("select s.stock from stock_producto s join producto p on p.id = s.producto_id "
+                         "where p.establecimiento_id = %s and p.categoria = 'silobolsa'", (est["est"],)).fetchall() == [(9,)]
+    assert admin.execute("select count(*) from movimiento_stock where establecimiento_id = %s and tipo = 'uso' "
+                         "and silobolsa_id is not null", (est["est"],)).fetchone() == (1,)
+
+
+# Los mismos kilos dos veces ---------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def armada(pool, est):
+    """Una silobolsa cargada antes de que existiera la cosecha, con 80 t del Lote 3."""
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        return silobolsas.cargar_silobolsa(conn, silobolsas.preparar_silobolsa(
+            hoy=date(2026, 12, 3), fecha=date(2026, 12, 2), nombre="Casa-01", cultivo_id=est["cultivos"]["Girasol"], toneladas="80",
+            lote_origen_id=est["Isleta/Lote 3"]))
+
+
+OCHENTA = cosecha(parte("silobolsa", silobolsa="Casa-01"), fecha_dicha="ayer", lote="3", campo="Isleta", cantidad=80, unidad="t")
+
+
+def test_la_misma_que_ya_estaba_en_la_bolsa_se_une(decir, canal, armada, granos, rinde):
+    r = decir("80 a la casa 1", OCHENTA)
+    assert r == ("Ya hay 80 t de girasol en la Silobolsa Casa-01, del miércoles 2/12/2026. ¿Las 80 t de ahora son las mismas o es otra?")
+    assert canal.ultimo().opciones == ["Es otra", "Es la misma"]
+    r = decir("Es la misma")
+    assert "no se suman de nuevo" in r and "La silobolsa queda con 80 t." in r and "lleva 80 t: 1.600 kg/ha" in r
+    decir("sí")
+    assert granos()[0] == {"Casa-01": 80000} and rinde("Isleta/Lote 3") == (80000, 1600)
+
+
+def test_si_es_otra_se_suma(decir, armada, granos, rinde):
+    decir("80 a la casa 1", OCHENTA)
+    assert "La silobolsa queda con 160 t." in decir("es otra")
+    decir("sí")
+    assert granos()[0] == {"Casa-01": 160000} and rinde("Isleta/Lote 3") == (160000, 3200)
+
+
+def test_corregir_y_deshacer_la_que_se_unio(decir, modelo, armada, granos, rinde):
+    decir("80 a la casa 1", OCHENTA)
+    decir("la misma")
+    decir("sí")
+    modelo.elecciones["fueron 85"] = {"accion": "corregir", "cargas": [1]}
+    assert "queda con 85 t" in decir("fueron 85", cosecha(cantidad=85, unidad="t"), clasificar="modificar")
+    decir("sí")
+    assert granos()[0] == {"Casa-01": 85000} and rinde("Isleta/Lote 3") == (85000, 1700)
+    decir("deshacer")
+    decir("sí")
+    assert granos()[0] == {"Casa-01": 80000}
+
+
+def test_la_misma_cosecha_dos_veces(decir, canal, granos):
+    texto = cosecha(parte("acopio", acopio="Unión"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=30, unidad="t")
+    decir("30 a la unión", texto)
+    decir("sí")
+    assert decir("30 a la unión de nuevo", texto).startswith("Ya hay 30 t de girasol en Unión, del jueves 3/12/2026.")
+    assert "Cancelá esta" in decir("la misma")
+    decir("cancelar")
+    assert granos()[1] == {"Unión": 30000}
+
+
+def test_mas_de_500_en_una_bolsa(decir, embolsar, granos):
+    embolsar("Casa-01", "450")
+    r = decir("60 más", cosecha(parte("silobolsa", silobolsa="Casa-01"), fecha_dicha="hoy", lote="2", campo="Isleta", cantidad=60,
+                                unidad="t"))
+    assert r.startswith("Con esto, a la Silobolsa Casa-01 le habrían entrado 510 t. ¿No será otra? ¿A qué silobolsa?")
+    assert "(nueva)" in decir("una nueva")
+
+
+# Corregir sin perder lo que se cargó después ------------------------------------------------------------------------------
+
+def poner(pool, est, precio, quien="dueno"):
+    with transaccion(pool, est[quien], est["est"], "panel") as conn:
+        id_ = conn.execute("select id from movimiento_grano where hacia = 'vendido' and anulada_en is null").fetchone()[0]
+        op.poner_precio(conn, id_, precio)
+
+
+def precio_guardado(admin, est):
+    return admin.execute("select kg, precio_bruto_t_usd from movimiento_grano where establecimiento_id = %s and hacia = 'vendido' "
+                         "and anulada_en is null", (est["est"],)).fetchall()
+
+
+@pytest.mark.parametrize("de_donde", ["bolsa", "lote"])
+def test_corregir_la_cantidad_conserva_el_precio_del_panel(decir, modelo, admin, pool, est, embolsar, de_donde):
+    if de_donde == "bolsa":
+        embolsar("Casa-01", "100")
+        decir("vendí 30", tipo="venta", fecha_dicha="hoy", cantidad=30, unidad="t")
+    else:
+        decir("30 al puerto", cosecha(parte("vendido"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=30, unidad="t"))
+    decir("después")
+    decir("sí")
+    poner(pool, est, "350")
+    modelo.elecciones["eran 28"] = {"accion": "corregir", "cargas": [1]}
+    kw = dict(cantidad=28, unidad="t")
+    r = (decir("eran 28", tipo="venta", clasificar="modificar", **kw) if de_donde == "bolsa" else
+         decir("eran 28", cosecha(**kw), clasificar="modificar"))
+    assert "Precio: US$ 350 la tonelada." in r
+    decir("sí")
+    assert precio_guardado(admin, est) == [(28000, 350)]
+
+
+def test_corregir_el_precio_lo_cambia(decir, modelo, admin, pool, est, embolsar):
+    embolsar("Casa-01", "100")
+    decir("vendí 30", tipo="venta", fecha_dicha="hoy", cantidad=30, unidad="t", precio=340)
+    decir("sí")
+    poner(pool, est, "350")
+    modelo.elecciones["fue a 345"] = {"accion": "corregir", "cargas": [1]}
+    assert "Precio: US$ 345" in decir("fue a 345", tipo="venta", precio=345, clasificar="modificar")
+    decir("sí")
+    assert precio_guardado(admin, est) == [(30000, 345)]
+
+
+def test_el_encargado_corrige_sin_ver_ni_cambiar_el_precio_del_dueno(decir, modelo, admin, pool, est, embolsar):
+    embolsar("Casa-01", "100")
+    decir("vendí 30", tipo="venta", fecha_dicha="hoy", cantidad=30, unidad="t", quien="encargado")
+    decir("sí", quien="encargado")
+    poner(pool, est, "350")
+    modelo.elecciones["eran 28 a 300"] = {"accion": "corregir", "cargas": [1]}
+    r = decir("eran 28 a 300", tipo="venta", cantidad=28, unidad="t", precio=300, quien="encargado", clasificar="modificar")
+    assert "Precio: queda el que ya está puesto." in r and "350" not in r and "300" not in r
+    decir("sí", quien="encargado")
+    assert precio_guardado(admin, est) == [(28000, 350)]
 
 
 def test_sin_grano_guardado(decir):

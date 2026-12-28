@@ -147,8 +147,9 @@ _CON_ANULADAS = """
     case when s.origen = 'administrador' then 'Administrador' else u.nombre end, s.creado_en,
     (app.es_dueno() or s.creado_por = app.usuario_id()), p.id, app.nombre_visible(p.nombre, p.concentracion_pct), m.kg
   from silobolsa s
-  left join movimiento_grano m on m.establecimiento_id = s.establecimiento_id and m.silobolsa_id = s.id
-                              and m.tipo = 'silobolsa'
+  left join lateral (
+    select x.id, x.kg from movimiento_grano x where x.establecimiento_id = s.establecimiento_id and x.silobolsa_id = s.id
+       and x.tipo = 'silobolsa' and (x.anulada_en is null or s.anulada_en is not null) order by x.orden desc limit 1) m on true
   cross join lateral (
     select coalesce(sum(case when x.desde is null then x.kg else -x.kg end), 0) kg,
            coalesce(bool_or(x.tipo = 'vaciado'), false) vaciada
