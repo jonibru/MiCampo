@@ -352,6 +352,7 @@ function ItemUso({ uso: u, alAnular, anulacion }: { uso: Uso; alAnular: () => vo
         <tbody>
           <tr><th scope="row">Producto</th><td>{nombreConModelo(u.producto)}</td></tr>
           <tr><th scope="row">Cantidad</th><td>{formatearSinCeros(u.cantidad)} {unidadDe(u.cantidad, u.producto.unidad)}</td></tr>
+          {u.silobolsa && <tr><th scope="row">Para armar</th><td>{conRotulo(u.silobolsa.nombre)}</td></tr>}
           <tr><th scope="row">Cargó</th><td>{quien(u)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(u.creado_en)}</td></tr>
           <FilasAnulacion anulacion={anulacion} />

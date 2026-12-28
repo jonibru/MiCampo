@@ -14,6 +14,10 @@ const legible = (x: bigint) => aTexto(x, 3).replace(/\.?0+$/, "").replace(".", "
 const sinCeros = (s: string) => (s.includes(".") ? s.replace(/\.?0+$/, "") : s);
 const vacio = (v: unknown) => v === undefined || v === null || (typeof v === "string" && !v.trim());
 
+/** El costo del momento (RN-10). */
+export const costoDe = (p: ProductoSim, cantidad: string) =>
+  p.precio === null ? null : aTexto(mulDiv(aBig(cantidad, 3)!, aBig(p.precio, 4)!, pot10(5)), 2);
+
 export function aUso(estado: EstadoSim, x: UsoSim, u: UsuarioSim): Uso {
   const p = estado.productos.find((q) => q.id === x.producto_id)!;
   const stock = stockDe(estado, p);
@@ -25,7 +29,8 @@ export function aUso(estado: EstadoSim, x: UsoSim, u: UsuarioSim): Uso {
     aviso: stock < 0n ? `Ojo: el stock de ${p.nombre} queda en ${legible(stock)} ${stock === 1000n ? una : varias}. Revisalo.` : null,
     origen: x.origen, creado_por: { id: x.creado_por, nombre: estado.usuarios[x.creado_por]?.nombre ?? "?" }, creado_en: x.creado_en,
     // El dueño anula cualquiera; el encargado, solo los suyos (app.reglas_carga).
-    puede_anular: u.rol === "dueno" || x.creado_por === u.id,
+    puede_anular: !x.silobolsa_id && (u.rol === "dueno" || x.creado_por === u.id),
+    silobolsa: x.silobolsa_id ? { id: x.silobolsa_id, nombre: estado.silobolsas.find((s) => s.id === x.silobolsa_id)!.nombre } : null,
   };
 }
 
@@ -75,8 +80,7 @@ export function handlersUsos(obtener: () => EstadoSim) {
       const v = validar(e, await leerCuerpo(request));
       if (v instanceof Response) return v;
       const nuevo: UsoSim = {
-        id: nuevoId(), fecha: v.fecha, producto_id: v.producto.id, cantidad: v.cantidad,
-        costo_usd: v.producto.precio === null ? null : aTexto(mulDiv(aBig(v.cantidad, 3)!, aBig(v.producto.precio, 4)!, pot10(5)), 2),
+        id: nuevoId(), fecha: v.fecha, producto_id: v.producto.id, cantidad: v.cantidad, costo_usd: costoDe(v.producto, v.cantidad),
         origen: "panel", creado_por: u.id, creado_en: horaArgentina(), anulada_en: null, anulada_por: null, motivo_anulacion: null,
       };
       e.usos.push(nuevo);
@@ -90,6 +94,7 @@ export function handlersUsos(obtener: () => EstadoSim) {
       if (u instanceof Response) return u;
       const x = vigentes().find((y) => y.id === params.id);
       if (!x) return noExiste(NO_EXISTE);
+      if (x.silobolsa_id) return sinPermiso("Ese uso es de una silobolsa armada: para anularlo, anulá la silobolsa.");
       if (u.rol !== "dueno" && x.creado_por !== u.id) return sinPermiso("Solo podés anular los usos que cargaste vos.");
       const motivo = motivoDe(await leerCuerpo(request));
       if (motivo instanceof Response) return motivo;

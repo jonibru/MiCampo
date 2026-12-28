@@ -278,6 +278,8 @@ export interface UsoSim {
   cantidad: string;
   /** El costo del momento (RN-10), 2 decimales; null si el producto no tenía precio. */
   costo_usd: string | null;
+  /** La silobolsa de grano que se armó con esta vacía. */
+  silobolsa_id?: string;
   origen: "panel" | "bot";
   creado_por: string;
   creado_en: string;

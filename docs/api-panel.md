@@ -1104,6 +1104,8 @@ Por defecto, el último año. `{ "desde", "hasta", "ha": "15.00", "costo_usd": "
 
 Cada silobolsa se sigue por separado: dónde está (un lote o la casa), qué grano tiene, cuánto y, si se sabe, la variedad, la humedad y de qué lote salió. No llevan importes: las ven y las cargan el dueño y el encargado. Operación: `micampo/operaciones/silobolsas.py`, la misma del bot. La base crea juntos la bolsa y sus kilos (`movimiento_grano`, tipo `silobolsa`) con `app.cargar_silobolsa`, y al anular la bolsa anula también los kilos.
 
+**La vacía (28/12/2026; RF-19, RN-15):** armarla descuenta del stock una silobolsa vacía si se manda `vacia_id`, con un uso de 1 unidad al costo del momento (RN-10) que suma en el gasto del establecimiento, nunca en el del lote. Anular la silobolsa devuelve la vacía. Comprarlas no es gasto: suma cuando se usan.
+
 Todavía no: sacar kilos, entregas, precios ni plata. Por eso `toneladas` es siempre lo que se embolsó.
 
 ### `GET /api/silobolsas` · implementado
@@ -1126,6 +1128,7 @@ Todas las vigentes, de la más nueva a la más vieja. Sin fechas: una silobolsa 
 ```
 
 - `lote` es dónde está: `null` es la casa. `lote_origen`, `variedad` y `humedad`: `null` si no se dijeron.
+- `vacia`: `id` y `nombre` de la vacía que se descontó del stock, o `null`.
 - `toneladas` va sin ceros de más ("120", "85.5"). La base guarda kilos.
 - `nombre_sugerido`: "Silobolsa N", con el primer número que no use ninguna vigente. Es lo que el formulario pone en Nombre.
 - `totales`: por grano, del que más hay al que menos.
@@ -1138,12 +1141,12 @@ La silobolsa, con el mismo cuerpo. 404 "La silobolsa no existe o ya está anulad
 
 ```json
 { "fecha": "2026-12-23", "nombre": "Silobolsa 3", "lote_id": "uuid", "cultivo_id": "uuid", "toneladas": "120",
-  "variedad": "NK 3969", "humedad": "10.5", "lote_origen_id": "uuid" }
+  "variedad": "NK 3969", "humedad": "10.5", "lote_origen_id": "uuid", "vacia_id": "uuid" }
 ```
 
-201 con la silobolsa. Obligatorios: `fecha`, `nombre`, `cultivo_id` y `toneladas`. `lote_id` en `null` es la casa. No hay `revisar`: ninguna silobolsa lleva avisos.
+201 con la silobolsa. Obligatorios: `fecha`, `nombre`, `cultivo_id` y `toneladas`. `lote_id` en `null` es la casa. `vacia_id`: el producto de categoría `silobolsa` que se usó; sin él (o en `null`) no se descuenta nada. El panel propone la única que hay. Puede dejar el stock negativo (RN-32). No hay `revisar`: ninguna silobolsa lleva avisos.
 
-Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura." (`fecha`) · "Falta el nombre." / "El nombre no puede tener más de 60 letras." / "Ya hay una silobolsa con ese nombre." (`nombre`; se compara sin mayúsculas ni acentos y solo entre las vigentes) · "Elegí el grano." (`cultivo_id`) · "Falta la cantidad." / "La cantidad tiene que ser más que cero." / "La cantidad tiene que ser un número." / "Son más de 500 toneladas para una sola silobolsa. ¿No serán kilos?" (`toneladas`; el último con `codigo` `parecen_kilos`) · "La variedad no puede tener más de 120 letras." (`variedad`) · "La humedad tiene que ser menos de 100 %." / "La humedad no puede ser negativa." (`humedad`). 404 "El lote no existe." (también de otro establecimiento).
+Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura." (`fecha`) · "Falta el nombre." / "El nombre no puede tener más de 60 letras." / "Ya hay una silobolsa con ese nombre." (`nombre`; se compara sin mayúsculas ni acentos y solo entre las vigentes) · "Elegí el grano." (`cultivo_id`) · "Falta la cantidad." / "La cantidad tiene que ser más que cero." / "La cantidad tiene que ser un número." / "Son más de 500 toneladas para una sola silobolsa. ¿No serán kilos?" (`toneladas`; el último con `codigo` `parecen_kilos`) · "La variedad no puede tener más de 120 letras." (`variedad`) · "La humedad tiene que ser menos de 100 %." / "La humedad no puede ser negativa." (`humedad`). 404 "El lote no existe." / "Esa silobolsa vacía no existe." (también de otro establecimiento).
 
 ### `POST /api/silobolsas/{id}/anular` · implementado
 
@@ -1151,7 +1154,7 @@ Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura."
 
 ## Uso de insumos (26/12/2026; RF-19, RN-09, RN-32, RB-18) · silobolsas, repuestos y otros
 
-Lo que se saca del stock sin ser insumo de una labor: una silobolsa que se llenó, un filtro que se cambió, metros de caño. No lleva importes: el costo del momento queda guardado (RN-10) y suma en el gasto del establecimiento, nunca en el de un lote (27/12/2026). Armar una silobolsa de grano no descuenta nada sola. Operación: `micampo/operaciones/usos.py`, la misma del bot. Lo cargan el dueño y el encargado. No hay `revisar`: el panel calcula cuánto queda y avisa antes de guardar. Para corregir se anula y se vuelve a cargar.
+Lo que se saca del stock sin ser insumo de una labor: una silobolsa que se llenó, un filtro que se cambió, metros de caño. No lleva importes: el costo del momento queda guardado (RN-10) y suma en el gasto del establecimiento, nunca en el de un lote (27/12/2026). Armar una silobolsa de grano carga este uso sola (28/12/2026; ver Silobolsas): viene con `silobolsa` (`id` y `nombre`; `null` en los cargados a mano) y no se anula acá, 403 "Ese uso es de una silobolsa armada: para anularlo, anulá la silobolsa.". Operación: `micampo/operaciones/usos.py`, la misma del bot. Lo cargan el dueño y el encargado. No hay `revisar`: el panel calcula cuánto queda y avisa antes de guardar. Para corregir se anula y se vuelve a cargar.
 
 ### `POST /api/usos` · implementado (con clave contra duplicados)
 

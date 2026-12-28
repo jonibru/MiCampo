@@ -471,6 +471,18 @@ class Compra:
     def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
         op.anular_compra(conn, registro_id, motivo)
 
+    @staticmethod
+    def silobolsas(datos: dict) -> list[dict]:
+        """Las silobolsas vacías que se compran: armar una en el mismo mensaje descuenta de estas (28/12/2026)."""
+        vacias = []
+        for item in datos["items"]:
+            nuevo = item.get("nuevo") or {}
+            nombre = nuevo.get("existe") or item.get("nombre") or nuevo.get("nombre")
+            cantidad, _, _ = _en_base(item)
+            if (item.get("categoria_producto") or nuevo.get("categoria")) == "silobolsa" and nombre and cantidad:
+                vacias.append({"producto_id": item.get("producto_id"), "nombre": nombre, "cantidad": a_texto(cantidad)})
+        return vacias
+
     def resumen(self, datos: dict) -> str:
         partes = []
         for item in datos["items"]:

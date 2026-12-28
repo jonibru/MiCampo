@@ -12,6 +12,9 @@ tiene y cuánto. La variedad, la humedad y el lote del que salió el grano se an
   seguro son kilos: se pregunta (decisión del 23/12/2026).
 - El lote del grano (D9): si la bolsa está en un lote, se propone ese y la confirmación lo muestra. En la casa no se
   pregunta. «Es de varios lotes» lo deja sin anotar.
+- La vacía (28/12/2026, RF-19): armarla descuenta una del stock y suma su costo al gasto del establecimiento. Se propone la
+  que se compra en el mismo mensaje o la única clase que hay, y la confirmación la muestra; con más de una se pregunta. Si
+  no hay ninguna cargada no se descuenta nada.
 - «Dos silobolsas de 120 toneladas» se separan en una carga por bolsa, y se confirman juntas.
 
 Datos del borrador (números como texto, ids como texto):
@@ -20,7 +23,12 @@ Datos del borrador (números como texto, ids como texto):
      "en_la_casa": bool, "lote_dicho", "campo_dicho", "lote_id", "lote_nombre",
      "opciones_lugar": [{"id": str | None (la casa), "nombre"}] | None,
      "cultivo_dicho", "cultivo_id", "cultivo_nombre", "variedad", "toneladas" (de cada bolsa), "humedad",
-     "origen_dicho", "origen_campo_dicho", "sin_origen": bool, "origen_id", "origen_nombre"}
+     "origen_dicho", "origen_campo_dicho", "sin_origen": bool, "origen_id", "origen_nombre",
+     "vacia": {"producto_id": str | None (se compra en el mismo mensaje y todavía no existe), "nombre"} | None,
+     "vacia_mostrada": la última que se mostró, "sin_vacia": bool (dijo que ninguna), "opciones_vacia": [como "vacia"] | None,
+     "vacias_compradas": [{"producto_id", "nombre", "cantidad"}] y "vacias_antes": [como "vacia"] (las compras de
+     silobolsas y las otras armadas del mismo mensaje; los pone el worker)}
+    Un borrador sin "vacia" es anterior al 28/12/2026: no descuenta, ni al confirmarlo ni al corregir la carga.
 """
 import re
 from datetime import date
@@ -37,11 +45,14 @@ from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones.campos import listar_campos
+from micampo.operaciones.productos import los_mismos
 from micampo.operaciones.silobolsas import (TONELADAS_MAXIMO, anular_silobolsa, cargar_silobolsa, con_rotulo,
-                                            hay_silobolsa, nombre_sugerido, preparar_silobolsa)
+                                            hay_silobolsa, nombre_sugerido, preparar_silobolsa, silobolsas_vacias)
+from micampo.operaciones.usos import cuanto
 from micampo.operaciones.valores import Cultivo, listar_cultivos
 
 EN_LA_CASA = "En la casa"
+NINGUNA = "Ninguna, no descontar"
 MAX_LOTES_EN_LISTA = 10
 MAX_JUNTAS = 20
 _A_TONELADAS = {"t": Decimal(1), "kg": Decimal("0.001"), "qq": Decimal("0.1")}
@@ -127,7 +138,8 @@ class Silobolsa:
                 "humedad": a_texto(extraido.get("humedad")),
                 "origen_dicho": _limpio(extraido.get("lote_origen")),
                 "origen_campo_dicho": _limpio(extraido.get("campo_origen")),
-                "sin_origen": extraido.get("sin_lote_origen") is True, "origen_id": None, "origen_nombre": None}
+                "sin_origen": extraido.get("sin_lote_origen") is True, "origen_id": None, "origen_nombre": None,
+                "vacia": None, "sin_vacia": False, "opciones_vacia": None}
 
     @staticmethod
     def _por_bolsa(extraido: dict, cuantas: int | None) -> str | None:
@@ -224,6 +236,18 @@ class Silobolsa:
             return {**datos, "cuantas": int(n)} if n is not None and n == int(n) and n > 0 else None
         if campo == "variedad" and dicho:
             return {**datos, "variedad": None if _NO_SE.fullmatch(dicho) else texto.strip()}
+        if campo == "vacia":
+            opciones = datos.get("opciones_vacia") or []
+            nombres = [o["nombre"] for o in opciones] + [NINGUNA]
+            k = elegido(texto, len(nombres))
+            if k is None and re.match(r"ningun[oa]?\b", dicho):
+                k = len(opciones)
+            if k is None:
+                k = elegido_por_nombre(texto, nombres)
+            if k is None:
+                return None
+            ninguna = k == len(opciones)
+            return {**datos, "vacia": None if ninguna else opciones[k], "sin_vacia": ninguna, "opciones_vacia": None}
         if campo == "nombre" and dicho and len(dicho.split()) <= 6:
             if _NO_SE.fullmatch(dicho):
                 return {**datos, "nombre": None, "nombre_propuesto": False}
@@ -242,10 +266,14 @@ class Silobolsa:
         cambio = self._resolver_nombre(conn, datos)
         if isinstance(cambio, Revision):
             return cambio
+        vacia = self._resolver_vacia(conn, datos)
+        if isinstance(vacia, Revision):
+            return vacia
+        stock, cambio_vacia = vacia
         avisos = self._resolver_origen(datos, lotes)
         try:
             # Lo que pasaría al guardar, sin guardar: se carga en un punto de guardado y se deshace.
-            preparado = self._preparar(datos, hoy)
+            preparado = self._preparar(conn, datos, hoy)
             with conn.transaction(force_rollback=True):
                 cargar_silobolsa(conn, preparado)
         except ErrorValidacion as e:
@@ -254,6 +282,12 @@ class Silobolsa:
             ("Variedad", datos.get("variedad")),
             ("Humedad", f"{fmt_numero(preparado.humedad_pct, 1)}%" if preparado.humedad_pct is not None else None),
             ("Grano del lote", datos.get("origen_nombre"))) if valor]
+        cambio = " ".join(c for c in (cambio, cambio_vacia) if c) or None
+        if stock is not None:
+            nombre = datos["vacia"]["nombre"]
+            detalle.append(f"Descuenta 1 vacía del stock: {nombre}.")
+            if stock < 0:                        # RN-32: se permite, se avisa
+                avisos.append(f"Ojo: el stock de {nombre} queda en {cuanto(stock, 'unidad')}. Revisalo.")
         return Revision(avisos=avisos, detalle=detalle, cambio=cambio)
 
     @staticmethod
@@ -348,6 +382,38 @@ class Silobolsa:
         return f"Mientras tanto se cargó otra {nombre}: esta pasa a ser {datos['nombre']}." if ocupado else None
 
     @staticmethod
+    def _resolver_vacia(conn, datos: dict) -> Revision | tuple[Decimal | None, str | None]:
+        """Qué silobolsa vacía se descuenta: con cuántas queda el stock (None si no se descuenta ninguna) y, si no es la que
+        se había mostrado, el aviso: el "Sí" era por otra cosa (RB-07)."""
+        if "vacia" not in datos or datos.get("sin_vacia"):
+            return None, None
+        hay = {str(v.id): v for v in silobolsas_vacias(conn)}
+        compradas = []                           # (la vacía, cuántas), de las compras de este mensaje
+        for c in datos.get("vacias_compradas") or []:
+            iguales = [] if c["producto_id"] else [str(p[0]) for p in los_mismos(conn, "silobolsa", c["nombre"])]
+            id_ = c["producto_id"] or (iguales[0] if iguales else None)
+            compradas.append(({"producto_id": id_, "nombre": hay[id_].nombre if id_ in hay else c["nombre"]},
+                              Decimal(c["cantidad"])))
+        posibles = [{"producto_id": i, "nombre": v.nombre} for i, v in hay.items()]
+        posibles += [v for n, (v, _) in enumerate(compradas) if v not in posibles and v not in [x for x, _ in compradas[:n]]]
+        if datos["vacia"] not in posibles:
+            de_la_compra = [p for p in posibles if any(p == v for v, _ in compradas)]
+            elegibles = de_la_compra if len(de_la_compra) == 1 else posibles
+            if len(elegibles) > 1:
+                datos.update(vacia=None, opciones_vacia=elegibles[:MAX_LOTES_EN_LISTA - 1])
+                return Revision(falta="vacia")
+            datos.update(vacia=elegibles[0] if elegibles else None, opciones_vacia=None)
+        vacia, cambio = datos["vacia"], None
+        if "vacia_mostrada" in datos and datos["vacia_mostrada"] != vacia:
+            cambio = "Mientras tanto cambiaron las silobolsas vacías que hay en stock."
+        datos["vacia_mostrada"] = vacia
+        if vacia is None:
+            return None, cambio
+        stock = hay[vacia["producto_id"]].stock if vacia["producto_id"] in hay else Decimal(0)
+        stock += sum((n for v, n in compradas if v == vacia), Decimal(0))
+        return stock - 1 - sum(1 for v in datos.get("vacias_antes") or [] if v == vacia), cambio
+
+    @staticmethod
     def _resolver_origen(datos: dict, lotes: list) -> list[str]:
         """D9. El que se dijo; si no, el lote donde está la bolsa. No frena la carga: si no se encuentra, se avisa."""
         datos.update(origen_id=None, origen_nombre=None)
@@ -389,6 +455,9 @@ class Silobolsa:
             texto = "¿Qué humedad tiene? Si no la sabés, decime «no sé»."
         elif falta == "variedad":
             texto = "¿Qué variedad es? Si no la sabés, decime «no sé»."
+        elif falta == "vacia":
+            nombres = [o["nombre"] for o in datos.get("opciones_vacia") or []] + [NINGUNA]
+            texto = "¿Qué silobolsa vacía se usó?\n" + "\n".join(f"{k}. {o}" for k, o in enumerate(nombres, 1))
         elif falta == "nombre":
             texto = "¿Cómo se llama esta? Si te da lo mismo, decime «cualquiera»."
         else:
@@ -400,7 +469,7 @@ class Silobolsa:
         return "\n".join(lineas + revision.detalle + revision.avisos + [LA_CARGO])
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
-        return cargar_silobolsa(conn, self._preparar(datos, hoy))
+        return cargar_silobolsa(conn, self._preparar(conn, datos, hoy, comprada=True))
 
     def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
         anular_silobolsa(conn, registro_id, motivo)
@@ -436,8 +505,15 @@ class Silobolsa:
         return f"{t} de {grano} {donde} el {fecha}"
 
     @staticmethod
-    def _preparar(datos: dict, hoy: date):
+    def _preparar(conn, datos: dict, hoy: date, *, comprada: bool = False):
+        """`comprada`: la compra del mismo mensaje ya se cargó, así que una vacía nueva ya tiene que estar."""
+        vacia = datos.get("vacia") or {}
+        vacia_id = _uuid(vacia.get("producto_id"))
+        if vacia and vacia_id is None and comprada:
+            vacia_id = los_mismos(conn, "silobolsa", vacia["nombre"])[0][0]
+            datos["vacia"] = {**vacia, "producto_id": str(vacia_id)}       # para corregirla después
         return preparar_silobolsa(
             hoy=hoy, fecha=_fecha(datos), nombre=datos.get("nombre"), cultivo_id=_uuid(datos.get("cultivo_id")),
             toneladas=datos.get("toneladas"), lote_id=_uuid(datos.get("lote_id")), variedad=datos.get("variedad"),
-            humedad=datos.get("humedad"), lote_origen_id=_uuid(datos.get("origen_id")))
+            humedad=datos.get("humedad"), lote_origen_id=_uuid(datos.get("origen_id")),
+            vacia_id=vacia_id)
