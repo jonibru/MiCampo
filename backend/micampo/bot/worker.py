@@ -1326,20 +1326,30 @@ class Worker:
             carga["datos"]["vacias_antes"] = [otra["datos"]["vacia"] for k, otra in pendientes
                                               if k < i and otra["tipo"] == "silobolsa" and otra["datos"].get("vacia")]
         anterior = carga.get("reemplaza")
-        if not anterior:
+        if not anterior:                           # la segunda de una corrección a varios lotes es una carga nueva
+            carga["datos"].pop("corrige_id", None)
             return tipo.revisar(conn, carga["datos"], hoy)
         try:
             with conn.transaction(force_rollback=True):
-                TIPOS[anterior["tipo"]].anular(conn, UUID(anterior["registro_id"]), MOTIVO_CORREGIDA)
+                self._anular_anterior(conn, carga)
                 return tipo.revisar(conn, carga["datos"], hoy)
         except (ErrorValidacion, SinPermiso) as e:
             return Revision(falta="bloqueo", error=f"No puedo corregir esa carga: {e}")
+
+    @staticmethod
+    def _anular_anterior(conn, carga: dict) -> None:
+        """Anula la carga que esta corrige. La labor guarda a cuál corrige, para conservar lo que no se tocó (RN-10)."""
+        anterior = carga["reemplaza"]
+        registro = UUID(anterior["registro_id"])
+        if carga["tipo"] == anterior["tipo"] == "labor":
+            carga["datos"].update(TIPOS["labor"].al_corregir(conn, registro))
+        TIPOS[anterior["tipo"]].anular(conn, registro, MOTIVO_CORREGIDA)
 
     def _ejecutar_carga(self, conn, c: Contexto, mensaje_id: UUID, i: int, carga: dict, hoy) -> UUID:
         """Ejecuta una carga confirmada. Si corrige una ya hecha, primero anula esa, en la misma transacción (RF-13)."""
         anterior = carga.get("reemplaza")
         if anterior:
-            TIPOS[anterior["tipo"]].anular(conn, UUID(anterior["registro_id"]), MOTIVO_CORREGIDA)
+            self._anular_anterior(conn, carga)
         registro = TIPOS[carga["tipo"]].ejecutar(conn, carga["datos"], hoy)
         carga["estado"], carga["registro_id"] = "ejecutada", str(registro)
         detalle = {"carga": i, "tipo": carga["tipo"], "registro_id": str(registro)}
@@ -1353,11 +1363,16 @@ class Worker:
         tipo = TIPOS[carga["tipo"]]
         texto = tipo.confirmacion(carga["datos"], revision)
         anterior = carga.get("reemplaza")
-        if anterior:
+        cambios = tipo.confirmacion_cambios(carga["datos"], revision) if anterior and carga["tipo"] == "labor" else None
+        if cambios:
+            texto = "\n".join([textos.CORRIJO_LABOR.format(resumen=anterior["resumen"]), cambios, textos.CORRIJO])
+        elif anterior:
             texto = (textos.CORRECCION_DE.format(nombre=tipo.nombre, resumen=anterior["resumen"]) + "\n"
                      + texto.removesuffix(textos.LA_CARGO) + textos.CORRIJO)
         elif carga.get("con_orden"):
             texto = texto.removesuffix(textos.LA_CARGO) + textos.LA_CARGO_Y_ORDEN
+        elif revision.aclarar_servicio:
+            texto = texto.removesuffix(textos.LA_CARGO) + textos.SI_FUE_SERVICIO + "\n" + textos.LA_CARGO
         return texto
 
     def _texto_grupo(self, b: dict, pendientes: list[int], revisiones: dict) -> str:
@@ -1377,9 +1392,12 @@ class Worker:
             texto = self._confirmacion(carga, revisiones[i])
             for cierre in (textos.LA_CARGO, textos.CORRIJO, textos.LA_CARGO_Y_ORDEN):
                 texto = texto.removesuffix(cierre).rstrip("\n")
+            texto = texto.removesuffix(textos.SI_FUE_SERVICIO).rstrip("\n")     # una sola vez, al final
             partes.append(f"{i + 1}. {texto}")
         if any(b["cargas"][i].get("con_orden") for i in pendientes):
             partes.append(textos.GRUPO_Y_ORDENES)
+        elif any(revisiones[i].aclarar_servicio for i in pendientes):
+            partes.append(textos.SI_FUE_SERVICIO)
         partes.append(textos.CONFIRMAR_GRUPO.format(n=len(pendientes)))
         return "\n\n".join(partes)
 
@@ -1886,13 +1904,18 @@ class Worker:
         with self._tx(c, m["id"]) as conn:
             recientes = deshacer.recientes(conn, c.usuario, {t: tipo.tabla for t, tipo in TIPOS.items()},
                                            DIAS_MODIFICAR)
-        if not recientes:
+            # Además, las labores que nombra, aunque sean más viejas, de otra persona o del panel (28/12/2026).
+            labor, vistas = TIPOS["labor"], {r.registro_id for r in recientes}
+            nombradas = labor.nombradas(conn, m["texto"], fecha_local(self.reloj()))
+            otras = [{"tipo": "labor", "registro_id": str(l.id), "mensaje_id": None, "datos": labor.de_una_cargada(conn, l)}
+                     for l in nombradas if l.id not in vistas]
+        if not recientes and not otras:
             self._evento(c, m["id"], "borrador", {"intencion": "modificar", "recientes": 0}, inicio)
             self._cerrar(c, "rechazado", Salida([textos.NADA_PARA_MODIFICAR.format(dias=DIAS_MODIFICAR)]),
                          error="no hay cargas recientes para modificar")
             return
         opciones = [{"tipo": r.tipo, "registro_id": str(r.registro_id), "mensaje_id": str(r.mensaje_id),
-                     "datos": r.datos} for r in recientes]
+                     "datos": r.datos} for r in recientes] + otras
         eleccion, uso = self.modelo.elegir_cargas(m["texto"], [_resumen(d) for d in opciones], "cargadas",
                                                   contexto=self._contexto(c))
         c.uso = c.uso.sumar(uso)
@@ -1905,7 +1928,10 @@ class Worker:
             self._modificar_carga(c, accion, opciones[numeros[0] - 1], m["texto"])
             return
         que = {"anular": "anular", "corregir": "corregir"}.get(accion, "cambiar")
-        pregunta = "\n".join([textos.CUAL_MODIFICAR.format(que=que)]
+        ids = {str(l.id) for l in nombradas}
+        if ids:                                  # nombró una labor o un lote: se pregunta solo entre esas
+            opciones = [o for o in opciones if o["registro_id"] in ids]
+        pregunta = "\n".join([(textos.CUAL_LABOR if ids else textos.CUAL_MODIFICAR).format(que=que)]
                              + [f"{k}. {_resumen(d)}" for k, d in enumerate(opciones, 1)] + [textos.RESPONDE_NUMERO])
         b = {"modificar": {"accion": accion, "texto": m["texto"], "opciones": opciones}, "espera": "dato",
              "pregunta": pregunta}

@@ -114,7 +114,8 @@ def test_corregir_el_lote_de_la_labor_ya_cargada_no_la_pierde(pedir, decir, mode
     texto = "me equivoqué, fue en el molino"
     modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
     modelo.extracciones[texto] = {"lote": "Molino", "ha": 45}
-    assert "otro lote" in textos(decir(texto))
+    respuesta = textos(decir(texto))
+    assert "- Lote: Las 80" in respuesta and "La orden de trabajo de esta labor vuelve a quedar pendiente." in respuesta
     decir("cancelar")
     assert ordenes(pool, est)[0].estado == "hecha" and len(labores(admin, est)) == 1
 

@@ -87,10 +87,13 @@ NO_ENTENDI_GRUPO = "No entendí «{dicho}». Te las repito:\n\n{grupo}"
 # Corregir o anular por el bot una carga ya hecha (decisión del 17/12/2026: amplía RB-10 a las cargas recientes).
 CORRIJO = "¿La corrijo así? Si algo está mal, decime qué cambia."
 CORRECCION_DE = "✏️ Corrijo {nombre} que cargaste ({resumen}). Así queda:"
+CORRIJO_LABOR = "✏️ Corrijo la labor: {resumen}.\nCambia:"
+SI_FUE_SERVICIO = "Si fue un servicio tercerizado, decime cuánto te cobraron y lo cambio."
 CORREGIDA = "Listo, corregí {nombre}: {resumen}."
 CONFIRMAR_ANULAR = "Anulo esta carga:\n\n{resumen}.\n\n¿La anulo?"
-NADA_PARA_MODIFICAR = ("No encontré cargas tuyas hechas por acá en los últimos {dias} días. Para cambiar otra, "
-                       "entrá al panel.")
+NADA_PARA_MODIFICAR = ("No encontré cargas tuyas hechas por acá en los últimos {dias} días. Si es una labor, decime cuál "
+                       "fue y en qué lote; para cambiar otra cosa, entrá al panel.")
+CUAL_LABOR = "¿Cuál de estas labores querés {que}?"
 CUAL_MODIFICAR = "¿Cuál de tus últimas cargas querés {que}?"
 RESPONDE_NUMERO = "Respondé con el número."
 MODIFICAR_VENCIDO = "Se venció la pregunta y no cambié nada."

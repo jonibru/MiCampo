@@ -1,0 +1,23 @@
+nombre = "Una labor ya cargada se corrige nombrándola: fue con servicio y a otro precio"
+origen = "Pedido de Maximiliano, 28/12/2026"
+causa = "clasificador"
+
+[[turnos]]
+persona = "Ayer pasamos el rolo picador en Las 80, todo el lote."
+contiene = ["Rolo picador", "servicio tercerizado"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[[turnos]]
+persona = "El rolo picador de ayer en Las 80 fue con servicio, a 22 dólares la hectárea."
+contiene = ["Corrijo", "Servicio contratado", "22"]
+no_contiene = ["¿Qué labor fue?"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo"]
+
+[resultado]
+cargadas = { labor = 1 }

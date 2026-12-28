@@ -24,6 +24,8 @@ class Revision:
     hecho: object | None = None       # cómo quedaría la carga según la base (para juntar varias en un solo bloque)
     cambio: str | None = None         # qué cambió la revisión de lo que ya se había mostrado: el "Sí" no alcanza (RB-07)
     opciones: list[tuple[str, str]] = field(default_factory=list)   # (id, título) de los botones, hasta 3
+    aclarar_servicio: bool = False    # va con el valor de la máquina propia: vale decir que se puede cambiar (28/12/2026)
+    cambios: list = field(default_factory=list)        # lo que cambia de una labor ya cargada (operaciones.labores.Cambio)
 
 
 class TipoCarga(Protocol):

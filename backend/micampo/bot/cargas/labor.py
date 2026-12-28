@@ -71,11 +71,14 @@ Datos del borrador (números como texto, ids como texto):
      "orden_elegida": id | None, "orden_id", "orden": "Orden 001" (cuando ya se sabe cuál),
      "momento": "preguntar" | "hecha" | "orden" | "las_dos" (no se sabe si ya se aplicó: se pregunta antes que nada),
      "tanque", "caldo": lo dicho para la orden, si la quiere,
-     "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron)}
+     "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron),
+     "costo_dicho": True si el costo se dijo al corregir (y no es el que ya tenía),
+     "notas_guardadas": str | None (las de una siembra ya cargada, para no perderlas al corregirla),
+     "corrige_id", "corrige_campana": la labor ya cargada que corrige y la campaña de su ciclo (`al_corregir`)}
 """
 import copy
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID, uuid4
 
@@ -115,6 +118,14 @@ _TODO_EL_LOTE = re.compile(
     r"|(?:el\s+)?(?:lote|potrero)\s+(?:entero|completo)")
 SEMILLAS_METRO_MAXIMO = 200          # más que eso es otra cosa mal entendida (kilos, semillas por ha)
 SEMILLA = "semilla"                   # la que se dijo sin variedad, hasta saber el cultivo
+DIAS_CORREGIR = 366                   # hasta cuándo se busca una labor ya cargada para corregirla
+MAX_NOMBRADAS = 12                    # las que se le muestran al modelo (o a la persona, si no se sabe cuál)
+# Cómo se nombra cada labor al hablar de una ya cargada.
+_NOMBRA_TIPO = {tipo: re.compile(regla) for tipo, regla in {
+    "siembra": r"\b(?:re)?s[ie]+mbr", "pulverizacion": r"\b(?:pulveri|fumig|aplicacion|aplica(?:mos|ron|do)\b)",
+    "fertilizacion": r"\bfertili", "carpidor": r"\bcarpidor", "carpida": r"\bcarpi(?:da|mos|eron)\b", "disco": r"\bdiscos?\b|\bdisque",
+    "rastra_cadena": r"\brastra", "rolo_picador": r"\brolo(?! desterr)", "rolo_desterronador": r"\brolo(?! picad)|\bdesterron",
+}.items()}
 _HA = r"\b(?:ha|has|hectareas?|hectarea|son|fueron|de|en)\b"
 
 
@@ -341,6 +352,15 @@ def _poner_cantidad(insumo: dict, dicha: dict) -> None:
         insumo["unidad"] = dicha["unidad"]
 
 
+def _nombra_lote(nombre: str, texto: str) -> bool:
+    """Si el texto (normalizado) nombra ese lote. Uno que es un número va con la palabra «lote»: un «3» suelto es otra cosa."""
+    n = _norm_lote(nombre)
+    if not n:
+        return False
+    antes = r"\b(?:lotes?|lt|potreros?) (?:n |nro |numero )?" if n.isdigit() else r"\b"
+    return re.search(antes + re.escape(n) + r"\b", texto) is not None
+
+
 def _con_cantidad(e: dict) -> bool:
     return e.get("dosis_ha") is not None or e.get("cantidad") is not None
 
@@ -361,8 +381,10 @@ def _los_dichos(insumos: list[dict], dicho: str) -> list[dict]:
 
 def _notas(datos: dict) -> str | None:
     """Lo que se guarda en las notas de la siembra. La distancia entre surcos tiene su propia columna."""
-    if datos.get("tipo") != "siembra" or not datos.get("semillas_metro"):
+    if datos.get("tipo") != "siembra":
         return None
+    if not datos.get("semillas_metro"):
+        return datos.get("notas_guardadas")
     return f"{fmt_numero(datos['semillas_metro'], 1)} semillas por metro"
 
 
@@ -467,6 +489,50 @@ class Labor:
             "reparto_entero": True,
         }
 
+    # Una labor ya cargada (28/12/2026): se corrige cualquiera que la persona pueda anular en el panel, no solo las suyas
+    # de los últimos días ----------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def al_corregir(conn: psycopg.Connection, registro_id: UUID) -> dict:
+        """Lo que hace falta de la anterior para que la corregida conserve lo que no se tocó. Se lee antes de anularla."""
+        return {"corrige_id": str(registro_id), "corrige_campana": op.campana_del_ciclo(conn, registro_id)}
+
+    def de_una_cargada(self, conn: psycopg.Connection, l: op.Labor) -> dict:
+        """El borrador de una labor ya cargada, como si se acabara de decir."""
+        moneda, por_ha, total = op.costo_guardado(conn, l.id)
+        importe = por_ha if por_ha is not None else total
+        pulverizacion = l.tipo_labor.startswith("pulverizacion_")
+        return {**self.desde_extraccion({}, l.fecha),
+                "lote_id": str(l.lote_id), "lote_dicho": l.lote, "campo_dicho": l.campo, "lote_nombre": f"{l.lote} ({l.campo})",
+                "lote_ha": format(l.ciclo_ha_limpias, "f"),
+                "tipo": "pulverizacion" if pulverizacion else l.tipo_labor, "resiembra": l.resiembra,
+                "equipo": l.tipo_labor.removeprefix("pulverizacion_") if pulverizacion else None,
+                "tipo_nombre": l.tipo_labor_nombre, "fecha": l.fecha.isoformat(), "ha": a_texto(l.ha), "todo_el_lote": False,
+                "cultivo_dicho": l.cultivo, "cultivo_id": str(l.cultivo_id) if l.cultivo_id else None, "cultivo_nombre": l.cultivo,
+                "distancia_surcos_cm": a_texto(l.distancia_surcos_cm), "notas_guardadas": l.notas,
+                "contratado": l.contratado, "descripcion": l.descripcion,
+                "costo": None if importe is None else {"importe": a_texto(importe), "por": "ha" if por_ha is not None else "total",
+                                                       "moneda": moneda},
+                "insumos": [_insumo_cargado(i.producto_id, i.producto, i.dosis_ha, i.unidad, i.unidad_producto) for i in l.insumos]}
+
+    def nombradas(self, conn: psycopg.Connection, texto: str, hoy: date) -> list[op.Labor]:
+        """Las labores ya cargadas de las que puede estar hablando el mensaje, por el lote (o el campo) y la labor que nombra,
+        de la más nueva a la más vieja. Reglas fijas: el modelo después elige entre estas. Sin lote ni labor, ninguna."""
+        t = normalizar(texto)
+        lotes = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
+        campos = {c for _, c in lotes if _norm_campo(c) and re.search(rf"\b{re.escape(_norm_campo(c))}\b", t)}
+        dichos = {l.id: c for l, c in lotes if _nombra_lote(l.nombre, t)}
+        if campos & set(dichos.values()):            # «el lote 1 de Sánchez»: los otros lotes 1, no
+            dichos = {i: c for i, c in dichos.items() if c in campos}
+        elif campos and not dichos:
+            dichos = {l.id: c for l, c in lotes if c in campos}
+        tipos = {tipo for tipo, regla in _NOMBRA_TIPO.items() if regla.search(t)}
+        if not dichos and not tipos:
+            return []
+        return [l for l in op.listar_labores(conn, hoy - timedelta(days=DIAS_CORREGIR), hoy)
+                if l.puede_anular and (not dichos or l.lote_id in dichos)
+                and (not tipos or ("pulverizacion" if l.equipo else l.tipo_labor) in tipos)][:MAX_NOMBRADAS]
+
     def marcar_sin_aclarar(self, insumos: list[dict], texto: str) -> None:
         """Marca las cantidades que el modelo dio como total o por ha sin que la persona lo haya dicho."""
         t = normalizar(texto)
@@ -535,7 +601,7 @@ class Labor:
         if extraido.get("descripcion"):
             n["descripcion"] = extraido["descripcion"]
         if _costo(extraido.get("costo")):
-            n["costo"], n["costo_no_usado"] = _costo(extraido["costo"]), None
+            n["costo"], n["costo_no_usado"], n["costo_dicho"] = _costo(extraido["costo"]), None, True
         if _temporales(extraido.get("temporales")):
             n["temporales"] = True
         if (extraido.get("igual_que") or "").strip():       # los productos pasan a ser los de la otra labor
@@ -706,21 +772,22 @@ class Labor:
             with conn.transaction() as punto:
                 preparado = self._preparar(datos, hoy, self._crear_nuevos(conn, datos))
                 cerrado = self._cerrar_si_hace_falta(conn, datos, hoy)
-                resultado.append((op.revisar_labor(conn, preparado), cerrado))
+                resultado.append((self._cargar(conn, preparado, datos), cerrado))
                 raise psycopg.Rollback(punto)
         except ErrorValidacion as e:
             rechazo = self._revision_del_error(datos, e)
             if datos.get("lotes") and (rechazo.falta in ("cerrar_lote", "ha") or e.codigo == "ciclo_cerrado"):
                 return Revision()                # es de ese lote, no de todos: se pregunta al separarlos
             return rechazo
-        r, cerrado = resultado[0]
+        (r, cambios), cerrado = resultado[0]
         # El stock negativo se avisa solo en el panel (pedido del 20/12/2026; RN-32).
         avisos = [a for a in r.avisos if a not in op.avisos_stock(r.labor)]
         if datos["tipo"] in ("pulverizacion", "fertilizacion") and not datos["insumos"]:
             avisos.insert(0, "Ojo: va sin productos. Si se usó alguno, decime cuál y la dosis.")
         if datos["tipo"] == "siembra" and not any(map(_es_semilla, datos["insumos"])):
             avisos.insert(0, "Ojo: va sin semilla. Decime cuál y cuántos kilos o bolsas por ha.")
-        return Revision(avisos=avisos, detalle=self._detalle(r.labor, cerrado, datos, ve_costos(conn)), hecho=r.labor)
+        return Revision(avisos=avisos, detalle=self._detalle(r.labor, cerrado, datos, ve_costos(conn)), hecho=r.labor,
+                        cambios=cambios, aclarar_servicio=ve_costos(conn) and self._con_maquina_propia(datos))
 
     def pregunta(self, datos: dict, revision: Revision) -> str:
         falta = revision.falta
@@ -802,7 +869,37 @@ class Labor:
         """Todo en la transacción del Sí: los productos nuevos (RB-28), el cierre del lote (RN-02) y la labor."""
         preparado = self._preparar(datos, hoy, self._crear_nuevos(conn, datos))
         self._cerrar_si_hace_falta(conn, datos, hoy)
-        return op.guardar_labor(conn, preparado).labor.id
+        return self._cargar(conn, preparado, datos)[0].labor.id
+
+    @staticmethod
+    def _cargar(conn: psycopg.Connection, preparado: op.DatosLabor, datos: dict) -> tuple[op.Revision, list[op.Cambio]]:
+        """La labor cargada y, si corrige otra, lo que cambió."""
+        if not datos.get("corrige_id"):
+            return op.guardar_labor(conn, preparado), []
+        anterior = UUID(datos["corrige_id"])
+        labor = op.obtener_labor(conn, op.cargar_correccion(conn, anterior, datos.get("corrige_campana"), preparado))
+        [antes] = op.labores_por_id(conn, [anterior])
+        return op.Revision(labor, op.avisos_correccion(conn, antes, labor)), op.cambios_de_labor(antes, labor)
+
+    def confirmacion_cambios(self, datos: dict, revision: Revision) -> str | None:
+        """Al corregir una ya cargada: solo lo que cambia. None si no cambia nada (no se entendió qué corregir)."""
+        cambios = [f"- {c.dato}: {c.antes or 'nada'} → {c.despues or 'nada'}" for c in revision.cambios]
+        if datos.get("costo_dicho") and datos.get("costo") and not any(c.dato == op.COSTO_POR_HA for c in revision.cambios):
+            # Quien no ve costos igual confirma el que acaba de decir (RB-07, RB-18).
+            c = datos["costo"]
+            por = "por ha" if c["por"] == "ha" else "en total"
+            cambios.append(f"- Costo que dijiste: {fmt_plata(c['importe'], c['moneda'] or 'USD')} {por}")
+        if not cambios:
+            return None
+        # Lo que además hace la carga y no es un cambio de la labor: crear o agregar un producto, cerrar el ciclo.
+        aparte = [x for x in revision.detalle if x.startswith("Antes cierro") or "Producto nuevo" in x or "Lo agrego" in x]
+        return "\n".join(cambios + ["Lo demás queda igual."] + aparte + revision.avisos)
+
+    @staticmethod
+    def _con_maquina_propia(datos: dict) -> bool:
+        """Si se carga con el valor de referencia de la máquina propia."""
+        return (not datos.get("contratado") and not datos.get("costo") and not datos.get("corrige_id")
+                and datos.get("tipo") not in ("carpida", "otra") and datos.get("equipo") not in ("dron", "avion"))
 
     def anular(self, conn: psycopg.Connection, registro_id: UUID, motivo: str) -> None:
         op.anular_labor(conn, registro_id, motivo)
@@ -1272,6 +1369,8 @@ class Labor:
         se dijo que no (equipo propio), el costo dicho no se usa: va el valor de referencia, y la confirmación lo dice
         (logs del 17/12/2026: «fue con dron, 10 dólares la ha» quedaba trabado en "Corregí el dato o cancelá")."""
         if not datos.get("costo") or datos["tipo"] in ("carpida", "otra") or datos.get("contratado"):
+            return None
+        if datos.get("corrige_id") and datos.get("contratado") is False:      # corrige el costo de una con máquina propia
             return None
         if datos.get("contratado") is None:
             return Revision(falta="contratado", error=COSTO_SIN_CONTRATAR)
