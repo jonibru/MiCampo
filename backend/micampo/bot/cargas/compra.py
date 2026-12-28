@@ -607,7 +607,7 @@ class Compra:
             if partes:
                 lineas.append(f"- {cargado.producto}: " + "; ".join(partes) + ".")
         if datos.get("proveedor"):
-            lineas.append(f"Proveedor: {datos['proveedor']}.")
+            lineas.append(f"Proveedor: {datos['proveedor'].rstrip('.')}.")
         if datos.get("factura"):
             lineas.append(_linea_factura(datos["factura"]))
         if compra.iva is not None and compra.iva.lineas:

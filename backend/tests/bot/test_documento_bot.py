@@ -103,6 +103,12 @@ def test_la_factura_arma_el_borrador_y_se_carga_con_el_si(worker, canal, admin, 
     assert {"documento_descargado", "documento_leido", "borrador", "confirmado"} <= set(pasos(admin, m))
 
 
+def test_un_proveedor_que_termina_en_punto_no_lleva_dos(canal, modelo, est, mandar):
+    modelo.documento = facturas.leida(emisor="Cooperativa Agrícola Ltda.")
+    mandar(est["tel_dueno"])
+    assert "Proveedor: Cooperativa Agrícola Ltda.\n" in canal.ultimo().texto
+
+
 def test_un_pdf_tambien(canal, admin, est, mandar, almacen):
     canal.archivo = facturas.pdf(facturas.enlace_qr()), "application/pdf"
     m = mandar(est["tel_dueno"])
