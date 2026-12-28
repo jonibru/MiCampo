@@ -5,10 +5,12 @@ from decimal import Decimal
 
 import pytest
 from db.helpers import crear_establecimiento
+from herramientas.completar_silobolsas import completar, pendientes
 from micampo.db import crear_pool, transaccion
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones import campos as c
 from micampo.operaciones import silobolsas as s
+from micampo.operaciones import gastos, productos, usos
 
 HOY = date(2026, 12, 23)
 
@@ -183,3 +185,63 @@ def test_un_cultivo_que_no_existe(pool, est):
     with pytest.raises(NoExiste, match="El cultivo no existe") as e, como(pool, est) as conn:
         cargar(conn, est, cultivo_id=uuid.uuid4())
     assert e.value.campo == "cultivo_id"
+
+
+def vacia(conn, nombre="Vacía", precio="47.125"):
+    return productos.crear_producto(conn, nombre=nombre, categoria="silobolsa", unidad="unidad", precio_usd=precio)
+
+
+def test_completar_solo_las_revisadas_una_vez_y_anular_devuelve_la_vacia(admin, pool, est):
+    with como(pool, est, "encargado") as conn:
+        anterior = cargar(conn, est, fecha=date(2026, 4, 25))
+        anulada = cargar(conn, est, nombre="Anulada")
+        s.anular_silobolsa(conn, anulada)
+        otra = cargar(conn, est, nombre="Ajena")
+    with como(pool, est) as conn:
+        producto = vacia(conn)
+        vinculada = cargar(conn, est, nombre="Ya tiene uso", vacia_id=producto)
+    ids = {anterior, anulada, vinculada}
+    assert {f["id"] for f in pendientes(admin) if f["id"] in ids} == {anterior}
+    assert completar(admin, ids) == [anterior]
+    assert completar(admin, ids) == []
+    assert admin.execute("select silobolsa_id, fecha, creado_por, origen, cantidad, revisar from movimiento_stock "
+                         "where silobolsa_id in (%s, %s)", (anterior, otra)).fetchall() == [
+        (anterior, date(2026, 4, 25), est["encargado"], "panel", -1, True)]
+    with como(pool, est) as conn:
+        assert s.silobolsas_vacias(conn)[0].stock == -2
+        assert gastos.gasto_establecimiento(conn, 2025).total_usd == Decimal("47.13")
+        assert gastos.gasto_establecimiento(conn, 2026).usos == 1
+    with como(pool, est, "encargado") as conn:
+        s.anular_silobolsa(conn, anterior)
+    with como(pool, est) as conn:
+        assert s.silobolsas_vacias(conn)[0].stock == -1
+        assert gastos.gasto_establecimiento(conn, 2025).total_usd == 0
+    assert completar(admin, ids) == []
+
+
+@pytest.mark.parametrize("motivo", ["sin producto", "varios productos", "posible uso manual"])
+def test_completar_lista_las_dudas_y_no_duplica_un_uso_ni_de_otra_fecha(admin, pool, est, motivo):
+    with como(pool, est) as conn:
+        bolsa = cargar(conn, est)
+        if motivo != "sin producto":
+            p = vacia(conn)
+        if motivo == "varios productos":
+            vacia(conn, "Otra vacía")
+        if motivo == "posible uso manual":
+            manual = usos.cargar_uso(conn, usos.preparar_uso(hoy=HOY, fecha=HOY, cantidad=2, producto_id=p))
+    fila = next(f for f in pendientes(admin) if f["id"] == bolsa)
+    assert fila["revisar"] == motivo
+    if motivo == "posible uso manual":
+        assert fila["usos"] == [manual]
+    assert completar(admin, {bolsa}) == []
+    with como(pool, est) as conn:
+        assert s.obtener_silobolsa(conn, bolsa).vacia_id is None
+
+
+def test_completar_sin_precio_deja_pendiente_el_importe(admin, pool, est):
+    with como(pool, est) as conn:
+        vacia(conn, precio=None)
+        bolsa = cargar(conn, est)
+    assert completar(admin, {bolsa}) == [bolsa]
+    with como(pool, est) as conn:
+        assert gastos.gasto_establecimiento(conn, 2026).usos_sin_precio == 1

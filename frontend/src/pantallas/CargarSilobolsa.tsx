@@ -4,13 +4,14 @@ import { useCampos, useConfiguracion } from "../api/campos";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import { useProductos } from "../api/productos";
 import { useCargarSilobolsa, useSilobolsas } from "../api/silobolsas";
-import type { DatosSilobolsa, Silobolsa } from "../api/tipos";
+import type { DatosSilobolsa, ProductoConStock, Silobolsa } from "../api/tipos";
+import { puedeVerCostos, useYo } from "../sesion";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { Aviso, Encabezado, useIrAlError, useUnaVez } from "../ui/comunes";
 import { conRotulo, toneladas, useDonde } from "../ui/silobolsas";
 import { useOrigen, useVolver } from "../ui/volver";
 import { hoy, sumarDias } from "../util/fechas";
-import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
+import { esAmbiguo, formatearImporte, formatearSinCeros, multiplicarTextos, normalizarNumero, restarTextos } from "../util/numeros";
 
 // Cargar silobolsa (RN-33, RF-43): dónde está, qué grano tiene y cuánto; la variedad, la humedad y el lote del que salió
 // el grano son opcionales (decisiones D2 y D9, 23/12/2026). Sin avisos que revisar: se guarda directo.
@@ -26,6 +27,14 @@ const CAMPO_DE_ERROR: Record<string, Campo> = {
 const CASA = "casa";
 const NO_DESCONTAR = "no";
 const MAX_VARIEDADES = 6;
+
+function efectoVacia(p: ProductoConStock, verCostos: boolean): string {
+  const saldo = restarTextos(p.stock, "1");
+  const gasto = !verCostos || p.precio_usd === undefined ? "Su costo suma al gasto del establecimiento."
+    : p.precio_usd === null ? "Sin precio. El importe queda pendiente en los gastos del establecimiento."
+    : `Gasto del establecimiento: ${formatearImporte(multiplicarTextos([p.precio_usd], 2)!, "USD")}.`;
+  return `Sale 1 unidad del stock. ${gasto}` + (saldo.startsWith("-") ? ` Ojo, el stock queda en ${formatearSinCeros(saldo)}.` : "");
+}
 
 export function CargarSilobolsa() {
   const [hecha, setHecha] = useState<Silobolsa | null>(null);
@@ -63,6 +72,7 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
   const campos = useCampos();
   const config = useConfiguracion();
   const productos = useProductos();
+  const yo = useYo();
   const lista = useSilobolsas();
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ id: l.id, texto: `${l.nombre} · ${c.nombre}` })));
 
@@ -84,7 +94,8 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
   // La vacía que sale del stock (RF-19, 28/12/2026). null = la que se propone: la única clase que hay.
   const vacias = (productos.data?.productos ?? []).filter((p) => p.producto_id && p.categoria === "silobolsa");
   const [vaciaElegida, setVacia] = useState<string | null>(null);
-  const vacia = vaciaElegida ?? (vacias.length === 1 ? vacias[0].producto_id! : "");
+  const vacia = vacias.length === 0 ? "" : vaciaElegida ?? (vacias.length === 1 ? vacias[0].producto_id! : "");
+  const producto = vacias.find((p) => p.producto_id === vacia);
   const [errores, setErrores] = useState<Errores>({});
   useMarcarCarga("silobolsa", [cantidad, variedad, humedad, nombreEscrito ?? ""].some((t) => t.trim() !== "") || lugar !== "" || cultivoId !== "");
   useIrAlError(errores);
@@ -125,7 +136,7 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
       if ("error" in h) nuevos.humedad = h.error;
       // Sin saber qué hay en stock no se guarda: se dejaría de descontar sin decirlo.
       if (!productos.data) nuevos.general = "Todavía no se pudo traer el stock de silobolsas vacías. Probá de nuevo.";
-      if (vacias.length > 0 && !vacia) nuevos.vacia = "Elegí qué silobolsa vacía se usó.";
+      if (vacias.length && vacia !== NO_DESCONTAR && !producto) nuevos.vacia = "Elegí qué silobolsa vacía se usó.";
       setErrores(nuevos);
       if ("error" in t || "error" in h || Object.keys(nuevos).length > 0) return;
       const datos: DatosSilobolsa = {
@@ -243,6 +254,9 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
         {errorDe("origen")}
       </div>
 
+      {productos.data && vacias.length === 0 && (
+        <p className="suave">No hay silobolsas vacías cargadas. No se descuenta stock ni se suma gasto.</p>
+      )}
       {vacias.length > 0 && (
         <div className="campo">
           <label htmlFor="silo-vacia">Silobolsa vacía que se usó</label>
@@ -251,7 +265,10 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
             {vacias.map((p) => <option key={p.producto_id} value={p.producto_id!}>{p.nombre} · {formatearSinCeros(p.stock)} en stock</option>)}
             <option value={NO_DESCONTAR}>No descontar del stock</option>
           </select>
-          <span id="silo-vacia-ayuda" className="campo__ayuda">Sale 1 del stock y su costo suma en los gastos del establecimiento.</span>
+          <span id="silo-vacia-ayuda" className="campo__ayuda">
+            {producto ? efectoVacia(producto, !!yo.data && puedeVerCostos(yo.data)) : vacia === NO_DESCONTAR ? "No se descuenta del stock ni se suma otro gasto."
+              : "Si la bolsa es ajena o ya cargaste el uso, elegí «No descontar del stock»."}
+          </span>
           {errorDe("vacia")}
         </div>
       )}

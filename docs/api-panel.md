@@ -1121,6 +1121,10 @@ Cada silobolsa se sigue por separado: dónde está (un lote o la casa), qué gra
 
 **La vacía (28/12/2026; RF-19, RN-15):** armarla descuenta del stock una silobolsa vacía si se manda `vacia_id`, con un uso de 1 unidad al costo del momento (RN-10) que suma en el gasto del establecimiento, nunca en el del lote. Anular la silobolsa devuelve la vacía. Comprarlas no es gasto: suma cuando se usan.
 
+El panel propone la única clase disponible y pide elegir si hay varias. Muestra el descuento, el saldo si queda negativo y el importe o su estado pendiente para quien ve costos. Si la bolsa es ajena o ya se anotó el uso, se elige «No descontar del stock». Sin producto avisa que se guarda solo el armado. En ambos casos manda `vacia_id: null`.
+
+Para los armados anteriores, `backend/herramientas/completar_silobolsas.py` lista los pendientes y permite completar únicamente los revisados con el dueño. Conserva la fecha del armado y toma el precio de referencia al registrar el uso, como una carga manual. Ante posibles usos duplicados, productos inactivos o falta de un producto único, deja el caso para revisar.
+
 Todavía no: sacar kilos, entregas, precios ni plata. Por eso `toneladas` es siempre lo que se embolsó.
 
 ### `GET /api/silobolsas` · implementado
