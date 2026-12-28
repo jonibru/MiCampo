@@ -40,6 +40,12 @@ campo = "Campo Casa"
 nombre = "Monte"
 ha = 80
 
+# Opcional: lotes sembrados, para poder cosecharlos.
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
 [[turnos]]
 persona = "Hoy aplicamos cipermetrina, 2,5 litros por hectárea en el lote 2 de Sánchez."
 contiene = ["Cipermetrina", "2,5 l/ha"]      # todo esto tiene que aparecer en lo que responde el bot

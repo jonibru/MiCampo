@@ -635,7 +635,7 @@ def test_rn32_un_movimiento_que_deja_stock_negativo_se_permite_y_se_marca_para_r
     ("envio", {"kg_brutos": 10000, "tara_kg": 10000}),                      # la tara es menor que el bruto
     ("envio", {"flete_camion": -1}),
     ("envio", {"fecha": "infinity"}),
-    ("venta", {"precio_bruto_t_usd": None}),                                # la venta lleva precio
+    ("venta", {"condicion": 3}),                                            # la condición es 1 o 2
     ("venta", {"precio_bruto_t_usd": 0}),
     ("venta", {"hacia": "acopio"}),
     ("venta", {"desde": None}),

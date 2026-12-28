@@ -29,6 +29,7 @@ from micampo.fechas import formatear_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op_labores
 from micampo.operaciones.campos import listar_campos
+from micampo.operaciones.granos import que_fue
 from micampo.operaciones.historial import Entrada, historial
 from micampo.operaciones.lluvias import resumen_lluvia
 from micampo.operaciones.silobolsas import con_rotulo
@@ -214,12 +215,14 @@ def _linea(e: Entrada, lugar: Lugar, lotes_nombre: dict) -> str:
     """Una carga en una línea: fecha, el lote si la consulta es de un campo, y qué se hizo (sin importes)."""
     if e.tipo == "lluvia":
         return f"- {_fecha(e.fecha)}: llovieron {_mm(e.lluvia.mm)} mm (en {e.lluvia.punto or 'el establecimiento'})."
-    donde = f", {lotes_nombre[(e.labor or e.desmonte or e.silobolsa).lote_id]}" if lugar.es_campo else ""
+    donde = f", {lotes_nombre[(e.labor or e.desmonte or e.silobolsa or e.grano).lote_id]}" if lugar.es_campo else ""
     if e.tipo == "desmonte":
         return f"- {_fecha(e.fecha)}{donde}: Desmonte de {fmt_numero(e.desmonte.ha)} ha."
     if e.tipo == "silobolsa":
         s = e.silobolsa
         return f"- {_fecha(e.fecha)}{donde}: {con_rotulo(s.nombre)}, {fmt_numero(s.kg / 1000, 3)} t de {s.cultivo.lower()}."
+    if e.tipo == "grano":
+        return f"- {_fecha(e.fecha)}{donde}: {que_fue(e.grano)}."
     l = e.labor
     que = l.tipo_labor_nombre + (f" ({l.descripcion})" if l.descripcion else "")
     texto = f"- {_fecha(e.fecha)}{donde}: {que}, {fmt_numero(l.ha)} ha."

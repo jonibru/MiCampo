@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import type { ListaSilobolsas, LoteDeSilobolsa, Silobolsa } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, quienDe, sinPermiso, validarFecha } from "./comun";
 import { aBig, aTexto } from "./decimal";
+import { bolsas, enBolsa, totalesDeGranos } from "./granos";
 import { costoDe } from "./usos";
 import { CULTIVOS, nuevoId, normalizarEscala, type EstadoSim, type SilobolsaSim, type UsuarioSim } from "./estado";
 
@@ -78,16 +79,15 @@ export function handlersSilobolsas(estado: () => EstadoSim) {
       const e = estado();
       const u = quienDe(e, request);
       if (u instanceof Response) return u;
-      const lista = [...vigentes()].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en) || b.id.localeCompare(a.id));
+      // Con lo que tienen hoy: las que ya se vaciaron no van.
+      const lista = vigentes().map((s) => ({ ...s, toneladas: sinCeros(aTexto(enBolsa(e, s), ESCALA)) })).filter((s) => s.toneladas !== "0").sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en) || b.id.localeCompare(a.id));
       const usados = new Set(lista.map((s) => /^silobolsa (\d{1,9})$/.exec(normalizar(s.nombre))?.[1]).filter(Boolean).map(Number));
       let n = 1;
       while (usados.has(n)) n++;
-      const totales = CULTIVOS.map((c) => ({ c, suyas: lista.filter((s) => s.cultivo_id === c.id) })).filter((x) => x.suyas.length > 0)
-        .map(({ c, suyas }) => ({ c, n: suyas.length, t: suyas.reduce((s, x) => s + aBig(x.toneladas, ESCALA)!, 0n) }))
-        .sort((a, b) => (a.t === b.t ? a.c.nombre.localeCompare(b.c.nombre, "es") : a.t < b.t ? 1 : -1));
+      const conGrano = bolsas(e);
       return HttpResponse.json({
         nombre_sugerido: `Silobolsa ${n}`,
-        totales: totales.map((x) => ({ cultivo: { id: x.c.id, nombre: x.c.nombre }, toneladas: sinCeros(aTexto(x.t, ESCALA)), silobolsas: x.n })),
+        totales: totalesDeGranos(conGrano, []).map((x) => ({ cultivo: x.cultivo, campana: x.campana, toneladas: sinCeros(aTexto(x.s, ESCALA)), silobolsas: x.silobolsas, ids: conGrano.filter((s) => s.cultivo.id === x.cultivo.id && s.campanas.some((c) => c.campana === x.campana)).map((s) => s.id) })),
         silobolsas: lista.map((s) => aSilobolsa(e, s, u)),
       } satisfies ListaSilobolsas);
     }),
@@ -97,7 +97,7 @@ export function handlersSilobolsas(estado: () => EstadoSim) {
       const u = quienDe(e, request);
       if (u instanceof Response) return u;
       const s = vigentes().find((x) => x.id === params.id);
-      return s ? HttpResponse.json(aSilobolsa(e, s, u)) : noExiste(NO_EXISTE);
+      return s ? HttpResponse.json(aSilobolsa(e, { ...s, toneladas: sinCeros(aTexto(enBolsa(e, s), ESCALA)) }, u)) : noExiste(NO_EXISTE);
     }),
 
     http.post("*/api/silobolsas", async ({ request }) => {

@@ -429,7 +429,7 @@ def test_rechazar_no_finitos_cubre_una_tabla_nueva(admin):
     ("movimiento_grano", "flete_usd", 1),
     ("movimiento_grano", "valor_referencia_id", None),
     ("movimiento_grano", "cosecha_id", None),
-    ("movimiento_grano", "precio_bruto_t_usd", 1),
+    ("movimiento_grano", "condicion", 2),
     ("movimiento_grano", "tipo", "venta"),
     ("costo_general", "monto_usd", 1),
     ("costo_general", "empleado_id", None),

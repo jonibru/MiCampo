@@ -66,7 +66,8 @@ def test_se_carga_se_lista_y_se_abre(cliente, est):
         "creado_por": {"id": str(est["encargado"]), "nombre": "Encargado"}, "puede_anular": True}
     lista = ok(cliente.get("/api/silobolsas", headers=est["h_dueno"]))
     assert lista == {"nombre_sugerido": "Silobolsa 2",
-                     "totales": [{"cultivo": s["cultivo"], "toneladas": "120", "silobolsas": 1}], "silobolsas": [s]}
+                     "totales": [{"cultivo": s["cultivo"], "campana": None, "toneladas": "120", "silobolsas": 1,
+                                  "ids": [s["id"]]}], "silobolsas": [s]}
     assert ok(cliente.get(f"/api/silobolsas/{s['id']}", headers=est["h_dueno"])) == s
 
 

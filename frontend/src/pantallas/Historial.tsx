@@ -22,6 +22,7 @@ import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
 import { DetalleGasoil, DialogoAnularGasoil, litros, tituloAnular } from "./gasoil/comunes";
 import { BarraFiltros, textoPeriodo, useFiltrosHistorial } from "./historial/Filtros";
 import { ETIQUETA_UNIDAD, nombreConModelo, unidadDe } from "./labores/Insumos";
+import { ItemGrano, granoAnulado } from "./historial/ItemGrano";
 import { CalendarioDeLluvias, DialogoAnular, tituloLluvia, useHoy } from "./Lluvias";
 
 // Historial (RF-38, RF-43, HU-19): las cargas agrupadas por día, de la más nueva a la más vieja, con filtros; cada una
@@ -172,6 +173,7 @@ function idDe(c: CargaHistorial): string {
     case "compra": return c.compra.id;
     case "silobolsa": return c.silobolsa.id;
     case "uso": return c.uso.id;
+    case "grano": return c.grano.id;
   }
 }
 
@@ -189,6 +191,7 @@ function ItemCarga({ carga: c, porLote, alAnular }: { carga: CargaHistorial; por
     case "silobolsa": return <ItemSilobolsa silobolsa={c.silobolsa} anulacion={anulacion} alAnular={() => alAnular(silobolsaAnulada(c.silobolsa))} />;
     case "uso": return <ItemUso uso={c.uso} anulacion={anulacion}
       alAnular={() => alAnular(`Listo: anulaste el uso de ${cuantoSeUso(c.uso)}. El stock vuelve a lo de antes.`)} />;
+    case "grano": return <ItemGrano grano={c.grano} anulacion={anulacion} alAnular={() => alAnular(granoAnulado(c.grano))} />;
     case "desmonte": return <ItemDesmonte desmonte={c.desmonte} anulacion={anulacion}
       alAnular={() => alAnular(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
   }

@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { AlquilerCampo, CategoriaProducto, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada } from "../tipos";
+import type { AlquilerCampo, CategoriaProducto, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada, TipoGrano } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -114,6 +114,35 @@ export interface SilobolsaSim {
   variedad: string | null;
   humedad: string | null; // 1 decimal
   lote_origen_id: string | null;
+  origen: Origen;
+  creado_por: string;
+  creado_en: string;
+  anulada_en: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
+/** Una cosecha o una salida de grano (RF-14, RF-16). Las toneladas van sin ceros de más; `silobolsa_id` o `acopio`, de dónde o a dónde. */
+export interface GranoSim {
+  id: string;
+  tipo: TipoGrano;
+  fecha: string;
+  cultivo_id: string;
+  /** El lote y el ciclo de una cosecha. */
+  lote_id: string | null;
+  ciclo_id: string | null;
+  toneladas: string;
+  silobolsa_id: string | null;
+  /** De un consumo o una pérdida. */
+  motivo?: string | null;
+  /** El acopio de donde sale (venta, alquiler) o a donde va (cosecha, envío). */
+  acopio_id: string | null;
+  campo_id: string | null;
+  vendido: boolean;
+  precio: string | null;
+  condicion: number | null;
+  comprador: string | null;
+  humedad: string | null;
   origen: Origen;
   creado_por: string;
   creado_en: string;
@@ -300,6 +329,8 @@ export interface EstadoSim {
   combustible: CombustibleSim[];
   desmontes: DesmonteSim[];
   silobolsas: SilobolsaSim[];
+  movimientos: GranoSim[];
+  acopios: { id: string; nombre: string }[];
   usos: UsoSim[];
   ordenes: OrdenSim[];
   /** El tanque y el caldo que cargó el dueño para cada equipo. */
@@ -359,6 +390,8 @@ export function estadoInicial(fechaHoy: string = hoy(), conLluvias = true): Esta
     combustible: [],
     desmontes: [],
     silobolsas: [],
+    movimientos: [],
+    acopios: [],
     usos: [],
     ordenes: [],
     equipos: {},

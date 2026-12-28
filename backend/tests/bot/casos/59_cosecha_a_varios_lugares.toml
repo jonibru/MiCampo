@@ -1,0 +1,23 @@
+nombre = "Una cosecha repartida entre una silobolsa, un acopio y un camión vendido"
+origen = "Pedido del 28/12/2026 (cosecha y granos); la conversación es armada"
+causa = "alcance"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy terminamos el lote 3, salieron 246 toneladas: 180 al silobolsa, 36 a la Unión Agrícola y 30 en camión al puerto"
+contiene = ["¿A cuántos dólares la tonelada?"]
+
+[[turnos]]
+persona = "a 340"
+contiene = ["180 t de girasol de Lote 3", "Sanchez-01 (nueva)", "Unión Agrícola (acopio nuevo)", "Precio: US$ 340", "3.075 kg/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué las 3"]
+
+[resultado]
+cargadas = { cosecha = 3, silobolsa = 1 }

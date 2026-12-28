@@ -22,6 +22,7 @@ from micampo.panel.datos import fecha, referencia, uuid_de
 from micampo.panel.rutas_combustible import _carga as _gasoil
 from micampo.panel.rutas_compras import _compra
 from micampo.panel.rutas_desmontes import _desmonte
+from micampo.panel.rutas_granos import grano
 from micampo.panel.rutas_labores import _labor, _lote, cambios_json
 from micampo.panel.rutas_silobolsas import _silobolsa
 from micampo.panel.rutas_usos import cuerpo_de_uso
@@ -52,6 +53,8 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date], lluvia
                     cuerpo = _desmonte(e.desmonte) if costos else sin_importes(_desmonte(e.desmonte))
                 elif e.tipo == "silobolsa":
                     cuerpo = _silobolsa(e.silobolsa)
+                elif e.tipo == "grano":
+                    cuerpo = grano(e.grano)
                 else:
                     cuerpo = lluvia(e.lluvia)
                 cargas.append({"tipo": e.tipo, "fecha": e.fecha.isoformat(), e.tipo: cuerpo})
@@ -90,7 +93,7 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date], lluvia
                     "siguiente": _cursor(pagina.siguiente) if pagina.siguiente else None}
 
     cuerpos = {"labor": _labor, "lluvia": lluvia, "gasoil": _gasoil, "desmonte": _desmonte, "compra": _compra,
-               "silobolsa": _silobolsa, "uso": cuerpo_de_uso}
+               "silobolsa": _silobolsa, "uso": cuerpo_de_uso, "grano": grano}
 
     @rutas.get("/historial/personas")
     def personas(request: Request):

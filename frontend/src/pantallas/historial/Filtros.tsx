@@ -16,6 +16,7 @@ const TIPOS: { tipo: TipoCargaHistorial; texto: string }[] = [
   { tipo: "lluvia", texto: "Lluvia" },
   { tipo: "gasoil", texto: "Gasoil" },
   { tipo: "compra", texto: "Compra" },
+  { tipo: "grano", texto: "Cosecha y granos" },
   { tipo: "silobolsa", texto: "Silobolsa" },
   { tipo: "uso", texto: "Uso de insumo" },
 ];

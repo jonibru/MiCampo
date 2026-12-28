@@ -10,7 +10,7 @@ const CLAVE = "silobolsas";
 
 /** Cargar o anular una cambia la lista, el historial, lo que se ve en su lote y el stock de vacías. */
 const refrescar = (consultas: QueryClient) =>
-  Promise.all([CLAVE, CLAVE_HISTORIAL, "lotes", "productos", "gasto"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
+  Promise.all([CLAVE, CLAVE_HISTORIAL, "granos", "lotes", "productos", "gasto"].map((k) => consultas.invalidateQueries({ queryKey: [k] })));
 
 export function useSilobolsas() {
   const api = useApi();

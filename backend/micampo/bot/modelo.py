@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Literal, Protocol
 
 TIPOS_CARGA = ("lluvia", "compra", "labor", "combustible", "silobolsa", "uso", "aplicacion", "orden", "orden_hecha", "cosecha", "envio",
-               "venta", "otra_carga")
+               "venta", "alquiler_grano", "ajuste_grano", "silobolsa_vacia", "otra_carga")
 
 
 class ErrorModelo(Exception):

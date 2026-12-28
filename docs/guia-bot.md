@@ -39,6 +39,11 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 | Gasoil comprado | "Compré 5000 litros de gasoil en la cooperativa" | litros; el precio y el proveedor son opcionales y no se preguntan |
 | Gasoil que trajeron | "Hoy trajeron 2000 litros de gasoil", "retiré", "llegó", "descargaron" | litros |
 | Silobolsa | "Armamos una silobolsa en el lote 5 con 120 toneladas de girasol, humedad 10,5" | dónde está (un lote o la casa), qué grano, cuántas toneladas |
+| Cosecha (28/12) | "Hoy cosechamos 100 toneladas en el lote 3", "60 a la Casa-01 y 40 a la Unión Agrícola" | el lote, las toneladas y a dónde fue: silobolsa (cuál o una nueva), acopio (cuál) o ya vendido (a cuánto) |
+| Grano a un acopio (28/12) | "Mandamos 30 toneladas de la Casa-01 a la Unión Agrícola" | de dónde salió, a qué acopio y cuánto |
+| Venta de grano (28/12) | "Vendimos 60 toneladas de la Casa-01 a 340" | de dónde salió, cuánto y a qué precio ("después" también vale) |
+| Alquiler con grano (28/12) | "Le entregué 20 toneladas de la Casa-01 a Sánchez por el alquiler" | de dónde salió, cuánto y qué campo se paga |
+| Silobolsa vacía (28/12) | "Se vació la Casa-01" | cuál |
 | Aplicación, sin decir si ya se hizo | "Vamos a fumigar Las 80 con mosquito, 2 litros de glifosato", "cargar aplicación en el lote 5…" | si es la orden de trabajo o ya se aplicó, y después lo que falte |
 | Orden para el plaguero | "Armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1" | lote, equipo, productos y dosis por ha; tanque y caldo, solo si nunca se cargaron |
 
@@ -104,9 +109,27 @@ Desde el 23/12. Cada silobolsa se carga y se sigue por separado: grano, tonelada
 - **Varias iguales:** "dos silobolsas de 120 toneladas" las muestra numeradas y se confirman juntas. "200 toneladas en dos silobolsas" pone 100 en cada una.
 - **Vacía y gasto.** Al armar cada bolsa descuenta una unidad. Si hay varias clases pregunta cuál, aun si también hay una compra en el mensaje. La confirmación muestra el producto y, para quien ve costos, el importe que se suma al gasto del establecimiento. Si la bolsa es ajena o ya cargaste su uso, decíselo antes de confirmar.
 - Si el stock queda negativo, avisa y permite guardar. Si falta precio, el importe queda pendiente hasta que se cargue. Si no hay ningún producto de tipo silobolsa, avisa que se guarda solo el armado.
-- "Cosechamos el lote 5 y armamos una silobolsa": carga la silobolsa y avisa que la cosecha todavía no se puede cargar.
+- "Cosechamos el lote 5 y armamos una silobolsa": es una sola carga, la cosecha, y arma la bolsa. Así el grano no se cuenta dos veces.
 - Se corrige y se deshace como cualquier carga. Al anularla se anulan también sus kilos y el uso vinculado, vuelve la vacía al stock y el nombre queda libre.
-- Todavía no: sacar kilos, entregar, vender ni ponerle precio.
+
+## Cosecha y granos
+
+Desde el 28/12. Una cosecha se carga una vez y suma al rinde del lote, al grano guardado y al margen.
+
+- **A dónde fue:** silobolsa, acopio o ya vendido. Si fue a varios lugares, se arma una carga por lugar y se confirman juntas.
+- **Silobolsas:** con el nombre del lugar y un número (Isleta-01, Casa-02). Si no se dice cuál, pregunta y ofrece las abiertas del mismo grano o una nueva. Una misma bolsa puede tener grano de varios lotes y guarda cuánto puso cada uno. Armarla descuenta una vacía, como en Silobolsas; sumarle grano a una que ya está, no.
+- **Rinde:** los kilos cosechados sobre las ha limpias del ciclo. Lo muestra al confirmar. Mover, vender o vaciar no lo cambia.
+- **Por campaña:** al preguntar qué hay guardado, no suma el grano de un año con el de otro. Una silobolsa con grano de la campaña pasada no se ofrece ni recibe cosecha nueva.
+- **Encargado:** ve los kilos vendidos, pero no el precio, el comprador ni la condición, salvo que el dueño le deje ver todo.
+- **Bolsa mezclada:** lo que sale se reparte entre los lotes según lo que puso cada uno.
+- **Bolsa vacía:** saca lo que quedaba anotado, sin corregir el rinde.
+- **Venta:** precio en dólares o en pesos por tonelada (también entiende por kilo o quintal). En pesos usa el dólar que se diga o el de ese día. Se puede dejar para después. Es condición 1 salvo que se diga 2.
+- **Consumo o pérdida:** "sacamos 3 toneladas de la Casa-01 para los animales" baja el grano guardado, sin precio y sin tocar el rinde.
+- **Datos del camión (opcionales):** patente, carta de porte y humedad. No los pregunta. Si la carta de porte ya estaba, avisa.
+- **Varias cosas en un mensaje:** se calculan juntas y en orden ("mandá 30 y vendé el resto"). Se guarda lo que se mostró: si entre la confirmación y el "Sí" cambió el saldo, muestra los números nuevos y vuelve a preguntar.
+- **Kilos que parecen ya cargados:** si la silobolsa ya tenía esos kilos, pregunta si es la misma o es otra. Si es la misma, los une y no los suma dos veces.
+- **Alquiler con grano:** baja el grano guardado y queda anotado como alquiler, no como venta. En el margen el alquiler se resta una sola vez.
+- La siembra del lote tiene que estar cargada. Se corrige y se deshace como cualquier carga: al corregir una venta conserva el precio puesto en el panel. Si la silobolsa ya se vació, primero hay que deshacer eso.
 
 ## Uso de silobolsas, repuestos y otros
 
@@ -212,11 +235,11 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
 - **Respuestas durante una confirmación:** "sisi cargalo", "eh, sí, sí, Carlos" o "no no, dejalo" se entienden. Si llega otra carga, queda anotada para después de la que se está confirmando; si llega una consulta, se responde y se recuerda la pregunta pendiente.
 - **Sin inteligencia artificial** (25/12): los saludos, "gracias", "👍", "chau" y "¿qué podés hacer?" se contestan con textos fijos, sin costo. Con una carga sin confirmar, "gracias" o "👍" no la cargan ni la cancelan: repite la pregunta. "Sí, gracias" sí la carga.
 - **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y unos pocos emojis: uno del tema (🌱 siembra, 💦 pulverización, 🌿 fertilización, 🚜 otras labores, 🌧️, 🛒, ⛽, 🌾 silobolsas), ✅ en lo cargado, ⚠️ en el aviso y como mucho dos más (🗓️ período, 💰 plata, 🚜 detalle por labor, 👉 lo que hay que contestar o dónde seguir). Los productos de una labor se muestran solo por hectárea, sin el total usado (21/12/2026). La consulta de gasto va en un esquema: el lugar (lote y campo), la campaña o el período, el total y su costo por ha entre dos líneas «---», y abajo insumos y servicios, cada uno en su renglón. En negrita solo el lote o el campo, el total, su costo por ha y lo que separa servicios de insumos (además del «Ojo:»); la campaña en curso no se aclara (26/12/2026). El texto que queda en la base es el liso.
-- Cualquier otra consulta (compras, ventas, margen real) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
+- Cualquier otra consulta (por ejemplo, ventas o margen real) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía
 
-- Cosechas, envíos y ventas de grano: avisa y guarda el mensaje para el piloto 2, también si vienen en el mismo audio que otra carga (quedan anotadas en `omitidas` del borrador). Una cosecha nunca se carga como labor "otra".
+- Los mensajes de cosecha, envío o venta mandados antes del 28/12/2026 quedaron guardados, pero no se cargan solos: hay que mandarlos de nuevo. Antes conviene mirar si esas silobolsas ya están cargadas; si coinciden, el bot pregunta. Una cosecha nunca se carga como labor "otra".
 - Cambiar el precio de referencia por el bot: se hace desde el panel.
 - Charla o preguntas generales (el pronóstico, consejos): no conversa (RB-27).
 - Corregir otras cargas (no labores) de otra persona, hechas en el panel o de hace más de 7 días: desde el panel.
