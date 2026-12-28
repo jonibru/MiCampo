@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { useCampos } from "../../api/campos";
+import { useCampos, useConfiguracion } from "../../api/campos";
 import { useLabor } from "../../api/historial";
 import { useProductos } from "../../api/productos";
 import type { Labor, ResultadoProducto } from "../../api/tipos";
@@ -15,6 +15,8 @@ export function EditarLabor() {
   const consulta = useLabor(id);
   const campos = useCampos();
   const productos = useProductos();
+  // Sin los tipos de labor, el formulario arrancaría sin mostrar cuál es.
+  const config = useConfiguracion();
   const navegar = useNavigate();
   const salir = useSalirAlGuardar();
   const de = (useLocation().state as { de?: Origen } | null)?.de;
@@ -23,12 +25,12 @@ export function EditarLabor() {
   // Lo que se edita queda fijo desde que se abre: al guardar, la labor anterior se anula y volver a pedirla no la trae.
   const fijo = useRef<{ labor: Labor; productos: ResultadoProducto[]; cultivoId: string } | null>(null);
   const { labor, anulacion } = consulta.data ?? {};
-  if (!fijo.current && labor?.puede_anular && !anulacion && campos.data && productos.data) {
+  if (!fijo.current && labor?.puede_anular && !anulacion && campos.data && productos.data && config.data) {
     // Solo se edita en un ciclo sin cerrar, y una siembra tiene el cultivo de su ciclo.
     const ciclo = campos.data.campos.flatMap((c) => c.lotes).find((l) => l.id === labor.lote.id)?.ciclo;
     fijo.current = { labor, productos: productos.data.productos, cultivoId: labor.tipo.codigo === "siembra" ? ciclo?.cultivo?.id ?? "" : "" };
   }
-  const error = [consulta, campos, productos].find((c) => c.isError && !c.data)?.error;
+  const error = [consulta, campos, productos, config].find((c) => c.isError && !c.data)?.error;
   return (
     <>
       <Encabezado titulo="Editar labor" detalle={fijo.current?.labor.tipo.nombre} volver={{ a: `/labores/${encodeURIComponent(id)}`, texto: "Labor", estado }} />

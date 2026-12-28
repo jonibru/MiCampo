@@ -1,6 +1,6 @@
 // Editar una labor ya cargada y decir con qué se hizo (pedido del 28/12/2026; RN-09, RN-10, RN-11, RN-35, RB-18).
 import { screen, waitFor, within } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
@@ -56,6 +56,12 @@ describe("editar una labor", () => {
     await screen.findByText("Cambios guardados.");
     expect(ultima().insumos[0]).toMatchObject({ dosis_ha: "3.0000", precio_unitario: vieja.insumos[0].precio_unitario });
     expect(ultima()).toMatchObject({ tipo: vieja.tipo, ha: vieja.ha, costo_real: vieja.costo_real, contratado: vieja.contratado });
+  });
+
+  it("con la configuración lenta espera: nunca se ve el formulario sin la labor elegida", async () => {
+    servidor.use(http.get("*/api/configuracion", async () => { await delay(300); return undefined; }));
+    await abrirEdicion("la-2");
+    expect(screen.getByLabelText("¿Qué se hizo?")).toHaveDisplayValue("Disco desencontrado");
   });
 
   it("sin tocar nada lo dice y no guarda", async () => {
