@@ -59,7 +59,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             raise sin_sesion()
         if not limite.permitir(auth_id):
             raise ErrorApi(429, "demasiados_pedidos", "Demasiados pedidos. Esperá un momento.",
-                           cabeceras={"Retry-After": str(int(limite.ventana))})
+                           cabeceras={"Retry-After": str(limite.espera(auth_id))})
         return auth_id
 
     def sesion(request: Request):

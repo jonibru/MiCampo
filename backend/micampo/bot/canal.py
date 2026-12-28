@@ -13,12 +13,12 @@ from typing import Literal, Protocol
 class MensajeEntrante:
     id_canal: str              # id del mensaje en el canal: la clave de idempotencia (RB-02)
     telefono: str              # como lo manda el canal; la base lo normaliza
-    tipo: Literal["texto", "audio"]
-    texto: str | None
+    tipo: Literal["texto", "audio", "documento"]      # documento: una foto o un PDF
+    texto: str | None          # en un documento, lo que se escribió debajo
     media_id: str | None
     enviado_en: datetime       # hora que pone el canal (con zona), no la de llegada (RB-25)
     media_url: str | None = None    # el enlace para bajar el audio, si el canal ya lo manda con el mensaje
-    media_tipo: str | None = None   # el tipo del audio que informa el canal
+    media_tipo: str | None = None   # el tipo del archivo que informa el canal
 
 
 # Lo más grande que se baja de un audio: lo mismo que acepta la carpeta de audios (25 MB, migración

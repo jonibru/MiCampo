@@ -305,3 +305,18 @@ def test_si_tambien_el_respaldo_se_niega_es_un_error_del_modelo(monkeypatch):
                                                    stop_reason="refusal"))
     with pytest.raises(ErrorModelo):
         modelo.extraer("lluvia", "llovieron 10")
+
+
+def test_un_documento_va_con_mas_lugar_y_mas_tiempo(monkeypatch):
+    from types import SimpleNamespace
+    modelo, vistos = ModeloClaude(api_key="clave-de-prueba"), {}
+
+    def con_opciones(**opciones):
+        vistos.update(opciones)
+        return modelo._cliente
+    monkeypatch.setattr(modelo._cliente, "with_options", con_opciones)
+    pedidos = _con_respuesta(monkeypatch, modelo, _Respuesta(SimpleNamespace(input_tokens=1, output_tokens=1, iterations=None)))
+    contenido = [{"type": "document"}, {"type": "text", "text": "x"}]
+    modelo.leer_documento("instrucciones", contenido, {"type": "object"})
+    assert pedidos[0]["messages"] == [{"role": "user", "content": contenido}] and pedidos[0]["max_tokens"] == 16_000
+    assert vistos == {"timeout": 90.0, "max_retries": 1}

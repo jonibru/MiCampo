@@ -57,10 +57,24 @@ def test_ignora_los_avisos_de_entrega_y_lo_incompleto():
     assert parsear_webhook({}) == []
 
 
-def test_lo_que_no_es_texto_ni_audio_entra_marcado():
+@pytest.mark.parametrize("tipo, archivo", [
+    ("video", {"id": "v", "mime_type": "video/mp4"}), ("sticker", {"id": "s", "mime_type": "image/webp"}),
+    ("image", {"id": "img"}), ("image", {"mime_type": "image/jpeg"}), ("document", None),
+    ("document", {"id": "d", "mime_type": "application/vnd.ms-excel", "caption": "la planilla"})])
+def test_lo_que_no_se_puede_leer_entra_marcado(tipo, archivo):
     [m] = parsear_webhook(webhook({"from": "5491122334455", "id": "wamid.4", "timestamp": "1796300000",
-                                   "type": "image", "image": {"id": "img"}}))
-    assert m.tipo == "texto" and m.texto == MARCA_NO_SOPORTADO + "image"
+                                   "type": tipo, tipo: archivo}))
+    assert m.tipo == "texto" and m.texto == MARCA_NO_SOPORTADO + tipo and m.media_id is None
+
+
+def test_una_foto_y_un_pdf_entran_como_documento():
+    base = {"from": "5491122334455", "timestamp": "1796300000"}
+    foto, pdf = parsear_webhook(webhook(
+        {**base, "id": "wamid.5", "type": "image", "image": {"id": "img", "mime_type": "image/jpeg", "caption": " la factura "}},
+        {**base, "id": "wamid.6", "type": "document",
+         "document": {"id": "doc", "mime_type": "application/pdf", "filename": "f.pdf", "url": ENLACE}}))
+    assert (foto.tipo, foto.media_id, foto.texto, foto.media_tipo) == ("documento", "img", "la factura", "image/jpeg")
+    assert (pdf.tipo, pdf.media_id, pdf.texto, pdf.media_url) == ("documento", "doc", None, ENLACE)
 
 
 def test_los_logs_no_llevan_el_numero_completo():

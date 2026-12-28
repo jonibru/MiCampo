@@ -1,6 +1,6 @@
-"""Límites de la API (auditoría de seguridad 14/12/2026; decisión del equipo: 60 pedidos por minuto por cuenta).
+"""Límites de la API (auditoría de seguridad 14/12/2026; 300 pedidos por minuto por cuenta desde el 28/12/2026).
 
-- Cada cuenta del panel tiene hasta 60 pedidos por minuto; el que se pasa recibe 429 y no se ejecuta nada.
+- Cada cuenta del panel tiene hasta 300 pedidos por minuto; el que se pasa recibe 429 y no se ejecuta nada.
   El límite es por cuenta, no por IP: no se puede esquivar cambiando de IP ni falsear con encabezados de proxy.
 - Ningún pedido puede traer un cuerpo de más de 1 MB (413), tampoco el webhook.
 """
@@ -13,7 +13,7 @@ from micampo.api import crear_app
 from micampo.db import crear_pool
 from micampo.fechas import ZONA
 from micampo.panel.auth import VerificadorTokens
-from micampo.panel.limites import LimitePedidos
+from micampo.panel.limites import MAXIMO_PEDIDOS, LimitePedidos
 
 from api.test_panel_lluvias import CLAVE, EMISOR, SECRETO, con_cuenta
 
@@ -82,6 +82,32 @@ def test_pasado_el_minuto_se_puede_volver_a_pedir(cliente, est, reloj):
     assert cliente.get("/api/yo", headers=est["h_dueno"]).status_code == 429
     reloj.t += 31                                    # la ventana es deslizante: cuenta el último minuto
     assert cliente.get("/api/yo", headers=est["h_dueno"]).status_code == 200
+
+
+def test_avisa_cuantos_segundos_faltan(cliente, est, reloj):
+    cliente.get("/api/yo", headers=est["h_dueno"])
+    reloj.t += 40.5
+    for _ in range(2):
+        cliente.get("/api/yo", headers=est["h_dueno"])
+    r = cliente.get("/api/yo", headers=est["h_dueno"])
+    assert (r.status_code, r.headers["retry-after"]) == (429, "20")     # el primero sale a los 60 s: faltan 19,5
+    reloj.t += 20
+    assert cliente.get("/api/yo", headers=est["h_dueno"]).status_code == 200
+
+
+def test_el_tope_por_defecto_alcanza_para_usar_la_app_rapido():
+    limite = LimitePedidos(reloj=lambda: 0.0)
+    assert MAXIMO_PEDIDOS == 300
+    assert all(limite.permitir("cuenta") for _ in range(300))
+    assert not limite.permitir("cuenta")
+
+
+def test_el_navegador_puede_leer_cuanto_esperar(pool):
+    app = crear_app(pool, canal=None, modelo=None, secreto_app="x", verify_token="x", con_worker=False,
+                    origenes_panel=["https://panel.ejemplo"])
+    with TestClient(app) as c:
+        r = c.get("/salud", headers={"Origin": "https://panel.ejemplo"})
+    assert r.headers["access-control-expose-headers"] == "Retry-After"
 
 
 def test_cambiar_la_ip_no_esquiva_el_limite(cliente, est):

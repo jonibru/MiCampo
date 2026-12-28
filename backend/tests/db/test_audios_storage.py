@@ -80,3 +80,32 @@ def test_sin_sesion_no_entra(conn, admin):
     assert conn.execute("select count(*) from storage.objects").fetchone()[0] == 0
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         subir(conn)
+
+
+# Fotos y PDF de facturas (28/12/2026): otra carpeta, las mismas reglas -------------------------------------------------
+
+DOCUMENTOS = "documentos-whatsapp"
+
+
+def test_la_carpeta_de_documentos_es_privada_y_solo_de_fotos_y_pdf(admin):
+    assert admin.execute("select public, file_size_limit, allowed_mime_types from storage.buckets where id = %s",
+                         (DOCUMENTOS,)).fetchone() == (False, 25 * 1024 * 1024,
+                                                       ["image/jpeg", "image/png", "image/webp", "application/pdf"])
+
+
+def test_el_bot_sube_y_lee_documentos_y_no_los_cambia(conn):
+    como(conn, "authenticated", BOT)
+    nombre = f"{uuid.uuid4()}/2026/12/{uuid.uuid4()}.pdf"
+    subir(conn, DOCUMENTOS, nombre)
+    assert conn.execute("select count(*) from storage.objects where name = %s", (nombre,)).fetchone()[0] == 1
+    assert conn.execute("update storage.objects set name = 'otro.pdf' where name = %s", (nombre,)).rowcount == 0
+    assert conn.execute("delete from storage.objects where name = %s", (nombre,)).rowcount == 0
+
+
+@pytest.mark.parametrize("rol, claims", [("authenticated", PERSONA), ("authenticated", FALSO), ("anon", None)])
+def test_nadie_mas_sube_ni_ve_documentos(conn, admin, rol, claims):
+    admin.execute("insert into storage.objects (bucket_id, name) values (%s, 'ajeno/f.pdf')", (DOCUMENTOS,))
+    como(conn, rol, claims)
+    assert conn.execute("select count(*) from storage.objects").fetchone()[0] == 0
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        subir(conn, DOCUMENTOS)

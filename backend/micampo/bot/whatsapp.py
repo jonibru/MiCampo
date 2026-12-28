@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, MensajeEntrante, Opcion
 from micampo.bot.formato import formatear
+from micampo.lector.archivo import se_puede_leer
 
 log = logging.getLogger(__name__)
 
@@ -120,6 +121,12 @@ def parsear_webhook(payload: dict) -> list[MensajeEntrante]:
                     audio = m["audio"]
                     mensajes.append(MensajeEntrante(id_canal, telefono, "audio", None, audio["id"], enviado_en,
                                                     audio.get("url"), audio.get("mime_type")))
+                    continue
+                archivo = m.get(m["type"]) if m.get("type") in ("image", "document") else None
+                if isinstance(archivo, dict) and archivo.get("id") and se_puede_leer(archivo.get("mime_type")):
+                    mensajes.append(MensajeEntrante(id_canal, telefono, "documento",
+                                                    (archivo.get("caption") or "").strip() or None, archivo["id"], enviado_en,
+                                                    archivo.get("url"), archivo["mime_type"]))
                     continue
                 texto = _texto_del_mensaje(m)
                 if texto is None or not texto.strip():

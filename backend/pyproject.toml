@@ -11,6 +11,9 @@ dependencies = [
   "anthropic>=1.0",
   "pyjwt[crypto]>=2.8",
   "fpdf2>=2.9",
+  "pillow>=11",
+  "pypdfium2>=5",
+  "zxing-cpp>=2.3",
 ]
 
 [project.optional-dependencies]

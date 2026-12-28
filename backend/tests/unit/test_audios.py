@@ -146,3 +146,12 @@ def test_url_temporal(monkeypatch, reloj):
     _, destino, _, cuerpo = servidor.storage()[0]
     assert destino.endswith("/storage/v1/object/sign/audios-whatsapp/a.ogg")
     assert json.loads(cuerpo) == {"expiresIn": 300}
+
+
+def test_los_documentos_van_a_su_carpeta(monkeypatch, reloj):
+    from micampo.bot.audios import CARPETA_DOCUMENTOS
+    servidor = Servidor([(200, b"{}")])
+    monkeypatch.setattr(audios.urllib.request, "urlopen", servidor)
+    AlmacenSupabase("https://proy.supabase.co/", "sb_publishable_x", "bot@micampo", "clave", reloj=reloj,
+                    carpeta=CARPETA_DOCUMENTOS).guardar("e/2026/12/m.pdf", b"%PDF", "application/pdf")
+    assert servidor.pedidos[-1][1].endswith("/storage/v1/object/documentos-whatsapp/e/2026/12/m.pdf")

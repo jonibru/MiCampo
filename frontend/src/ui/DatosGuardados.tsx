@@ -1,13 +1,13 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { useQueryClient, type Query } from "@tanstack/react-query";
-import { esTransitorio } from "../api/consultas";
+import { esDemasiados, esTransitorio } from "../api/consultas";
 import { momentoRestaurado } from "../api/guardado";
 import { hoy, ZONA } from "../util/fechas";
 
 /**
  * La línea de arriba cuando lo que se ve no es lo último (pedido del 17/12/2026): al abrir, con lo guardado en el
  * celular, "Datos del 17/12 18:30 · actualizando…", que desaparece sola cuando llega lo nuevo; sin señal, en
- * amarillo y con Reintentar. Mira solo lo que está en pantalla.
+ * amarillo y con Reintentar. Igual si se pasó el tope de pedidos y los reintentos no alcanzaron. Mira solo lo que está en pantalla.
  */
 export function DatosGuardados() {
   const consultas = useQueryClient();
@@ -17,10 +17,10 @@ export function DatosGuardados() {
   if (!estado) return null;
   const [tipo, desde] = estado.split("|");
   const cuando = deCuando(Number(desde));
-  if (tipo === "sin_conexion") {
+  if (tipo !== "actualizando") {
     return (
       <div className="datos-guardados datos-guardados--sin-conexion" role="status">
-        <span>Sin conexión. Datos {cuando}.</span>
+        <span>{tipo === "sin_conexion" ? "Sin conexión." : "No se pudo actualizar."} Datos {cuando}.</span>
         <button type="button" className="boton boton--chico" onClick={() => void consultas.refetchQueries({ type: "active" })}>
           Reintentar
         </button>
@@ -30,22 +30,25 @@ export function DatosGuardados() {
   return <div className="datos-guardados" role="status">Datos {cuando} · actualizando…</div>;
 }
 
-/** "sin_conexion|<ms>", "actualizando|<ms>" o "" (no hay nada que avisar). */
+/** "sin_conexion|<ms>", "sin_actualizar|<ms>", "actualizando|<ms>" o "" (no hay nada que avisar). */
 function calcular(todas: Query[]): string {
   const restaurado = momentoRestaurado();
   let sinConexion = false;
+  let sinActualizar = false;
   let desde = Infinity;
   for (const q of todas) {
     if (q.getObserversCount() === 0 || q.state.data === undefined) continue;
     const fallo = q.state.status === "error" && esTransitorio(q.state.error);
+    const demasiados = q.state.status === "error" && esDemasiados(q.state.error);
     // Sin señal, TanStack no intenta: deja el pedido en pausa hasta que vuelva.
     const enPausa = q.state.fetchStatus === "paused";
     const vieja = q.state.dataUpdatedAt < restaurado && q.state.fetchStatus === "fetching";
     if (fallo || enPausa) sinConexion = true;
-    if (fallo || enPausa || vieja) desde = Math.min(desde, q.state.dataUpdatedAt);
+    if (demasiados) sinActualizar = true;
+    if (fallo || demasiados || enPausa || vieja) desde = Math.min(desde, q.state.dataUpdatedAt);
   }
   if (desde === Infinity) return "";
-  return `${sinConexion ? "sin_conexion" : "actualizando"}|${desde}`;
+  return `${sinConexion ? "sin_conexion" : sinActualizar ? "sin_actualizar" : "actualizando"}|${desde}`;
 }
 
 const hora = new Intl.DateTimeFormat("es-AR", { timeZone: ZONA, hour: "2-digit", minute: "2-digit", hour12: false });

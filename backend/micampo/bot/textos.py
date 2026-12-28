@@ -25,6 +25,20 @@ FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consult
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
 AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
 AUDIO_LARGO = "El audio es muy largo. Mandámelo en partes de hasta 3 minutos, o por escrito."
+DOCUMENTO_NO_ES_FACTURA = ("Por ahora solo leo facturas de compra, y eso parece {que}. Si compraste algo, mandame la factura o "
+                           "contámelo por audio o por texto.")
+DOCUMENTO_NO_SE_LEE = "No la puedo leer bien. Sacale otra foto, derecha, con luz y que entre toda la hoja, o mandame el PDF."
+DOCUMENTO_SIN_PRODUCTOS = "En esa factura no encontré productos para cargar."
+DOCUMENTO_NOMBRES = {"nota_credito": "una nota de crédito", "nota_debito": "una nota de débito", "remito": "un remito",
+                     "presupuesto": "un presupuesto", "recibo": "un recibo", "carta_de_porte": "una carta de porte",
+                     "otro": "otra cosa"}
+# Por ErrorArchivo.motivo (micampo.lector.archivo).
+DOCUMENTO_RECHAZADO = {
+    "tamano": "El archivo es muy grande. Mandame una foto o un PDF más liviano.",
+    "paginas": "El PDF tiene muchas páginas. Mandame solo la factura (hasta 10).",
+    "clave": "El PDF tiene contraseña y no lo puedo abrir. Mandame una foto o uno sin contraseña.",
+}
+DOCUMENTO_ROTO = "No pude abrir el archivo. Mandámelo de nuevo, como foto o como PDF."
 NO_DISPONIBLE = "Todavía no puedo cargar {que} por acá. Cargalo desde el panel."
 NADA_PENDIENTE = "No tengo ninguna carga esperando confirmación."
 CANCELADO = "Listo, no la cargué."
@@ -211,7 +225,8 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "🌧️ *Lluvias*\n«llovieron 20 mm ayer»\n\n"
              "🚜 *Labores* (siembra, resiembra, pulverización, fertilización, carpidor, disco, rastra, rolo, carpida u otra)\n"
              "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea»\n\n"
-             "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares»\n\n"
+             "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares», o mandame la foto o el PDF de "
+             "la factura\n\n"
              "⛽ *Gasoil*\n«compré 5000 litros de gasoil», «hoy trajeron 2000 litros de gasoil»\n\n"
              "🌻 *Cosecha*\n«hoy cosechamos 100 toneladas en el lote 3». Te pregunto a dónde fueron: silobolsa, acopio o vendidas\n\n"
              "🌾 *Silobolsas y granos*\n«armamos una silobolsa en el lote 5 con 120 toneladas de girasol», «mandamos 30 toneladas de la "

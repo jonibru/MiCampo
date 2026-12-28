@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { esTransitorio } from "../api/consultas";
 import type { CodigoTelefono } from "../api/tipos";
 import { useApi, useYo } from "../sesion";
 import { Aviso } from "./comunes";
@@ -26,6 +27,8 @@ function Pendiente({ telefono }: { telefono: string }) {
     queryKey: ["codigo-telefono"],
     // Pedir uno reemplaza al anterior: mientras sirva, se muestra el mismo, también al volver de WhatsApp.
     queryFn: () => api.pedir<CodigoTelefono>("POST", "/api/cuenta/codigo-telefono"),
+    // Crea un código, no es una lectura: si se pidió de más no se repite solo, queda el botón Reintentar.
+    retry: (intentos, error) => intentos < 2 && esTransitorio(error),
     staleTime: (q) => (q.state.data ? Math.max(0, Date.parse(q.state.data.vence_en) - q.state.dataUpdatedAt) : 0),
   });
   const c = consulta.data;

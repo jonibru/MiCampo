@@ -47,6 +47,8 @@ class DatosCompra:
     proveedor: str | None
     items: tuple[ItemCompra, ...]
     con_iva: bool = False            # los precios dichos traen el IVA adentro
+    comprobante: str | None = None   # «A 0003-00012345», si vino de una factura
+    proveedor_cuit: str | None = None    # 11 dígitos
 
 
 def preparar_item(n: int, producto_id: UUID | None, catalogo_id: UUID | None, cantidad, precio_unitario=None
@@ -63,7 +65,8 @@ def preparar_item(n: int, producto_id: UUID | None, catalogo_id: UUID | None, ca
 
 
 def preparar_compra(*, hoy: date, fecha: date | None, moneda: str | None, items: list[ItemCompra],
-                    proveedor: str | None = None, con_iva: bool | None = None) -> DatosCompra:
+                    proveedor: str | None = None, con_iva: bool | None = None, comprobante: str | None = None,
+                    proveedor_cuit: str | None = None) -> DatosCompra:
     """Revisa la forma de los datos. Sin moneda, dólares (como la base)."""
     fecha_pasada(fecha, hoy, "de la compra")
     moneda = "USD" if moneda is None else moneda
@@ -75,7 +78,8 @@ def preparar_compra(*, hoy: date, fecha: date | None, moneda: str | None, items:
         raise ErrorValidacion(f"Una compra lleva hasta {MAX_ITEMS} productos.", "items")
     if con_iva is not None and not isinstance(con_iva, bool):
         raise ErrorValidacion("Decí si los precios son con IVA o sin IVA.", "precios_con_iva")
-    return DatosCompra(fecha, moneda, texto_opcional(proveedor, "proveedor"), tuple(items), bool(con_iva))
+    return DatosCompra(fecha, moneda, texto_opcional(proveedor, "proveedor"), tuple(items), bool(con_iva),
+                       comprobante, proveedor_cuit)
 
 
 @dataclass(frozen=True)
@@ -145,9 +149,9 @@ def _cargar(conn: psycopg.Connection, datos: DatosCompra, avisos: list[AvisoPrec
             anteriores: dict | None = None) -> UUID:
     with errores_de_la_base(campo="moneda"):     # "todavía no hay tipo de cambio" o un número que desborda
         compra, tipo_cambio = conn.execute(
-            "insert into compra (establecimiento_id, fecha, moneda, proveedor) "
-            "values (app.establecimiento_id(), %s, %s, %s) returning id, tipo_cambio",
-            (datos.fecha, datos.moneda, datos.proveedor)).fetchone()
+            "insert into compra (establecimiento_id, fecha, moneda, proveedor, comprobante, proveedor_cuit) "
+            "values (app.establecimiento_id(), %s, %s, %s, %s, %s) returning id, tipo_cambio",
+            (datos.fecha, datos.moneda, datos.proveedor, datos.comprobante, datos.proveedor_cuit)).fetchone()
     for n, item in enumerate(datos.items):
         producto = item.producto_id or agregar_desde_catalogo(conn, item.catalogo_id)
         if anteriores is not None and producto not in anteriores:
@@ -241,6 +245,17 @@ def obtener_compra(conn: psycopg.Connection, compra_id: UUID) -> CompraCargada:
     if not filas:
         raise NoExiste("La compra no existe o ya está anulada.")
     return _armar(conn, filas)[0]
+
+
+def fecha_de_carga(conn: psycopg.Connection, comprobante: str | None, proveedor_cuit: str | None) -> datetime | None:
+    """Cuándo se cargó una compra vigente con esa factura, o None. Hacen falta los dos datos: otro proveedor puede tener el
+    mismo número."""
+    if not comprobante or not proveedor_cuit:
+        return None
+    fila = conn.execute(
+        "select creado_en from compra where establecimiento_id = app.establecimiento_id() and proveedor_cuit = %s "
+        "and comprobante = %s and anulada_en is null order by creado_en limit 1", (proveedor_cuit, comprobante)).fetchone()
+    return fila[0] if fila else None
 
 
 def anular_compra(conn: psycopg.Connection, compra_id: UUID, motivo: str | None = None) -> None:

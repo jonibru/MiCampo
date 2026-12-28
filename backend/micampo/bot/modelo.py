@@ -79,6 +79,10 @@ class ModeloLenguaje(Protocol):
         "no_se_sabe". "cargas": los números elegidos (desde 1). El sistema revisa los números y decide."""
         ...
 
+    def leer_documento(self, sistema: str, contenido: list[dict], esquema: dict) -> tuple[dict, Uso]:
+        """Los datos de una foto o un PDF en `esquema`. Las instrucciones y los controles son de micampo.lector."""
+        ...
+
 
 class Transcriptor(Protocol):
     version: str

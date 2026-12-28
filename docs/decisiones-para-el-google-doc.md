@@ -8,6 +8,10 @@ El código, las migraciones y otros documentos que nombran este archivo, o `deci
 
 ---
 
+## 28/12/2026: tope de pedidos del panel
+
+> Cada cuenta del panel puede hacer hasta 300 pedidos por minuto (eran 60, de la revisión de seguridad del 14/12). Si se pasa, el panel sigue mostrando los datos que ya tiene y reintenta solo las lecturas; las cargas, nunca (RNF-01).
+
 ## 28/12/2026: cosecha y granos
 
 Reglas acordadas ese día para cargar la cosecha. **Cambia RN-06, RN-20, RN-22, RN-33, RB-18 y RB-24, y adelanta RF-41.** Joni la revisó el 28/12 y lo que marcó está corregido.
@@ -431,3 +435,28 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 |---|---|---|
 | 27 Dic 2026 | El gasto de Inicio se reparte en servicios, insumos y otros (dueño, RF-43) | Dice en qué se va la plata, con las mismas palabras que el bot. Lo de cada cultivo está en Gastos |
 | 27 Dic 2026 | La barra de arriba de la compu queda como está (RF-43) | Cambiarla a una sola fila afectaba a todas las pantallas |
+
+---
+
+## 28/12/2026: facturas de compra por foto o PDF
+
+**Antes:** el bot recibía solo audios y textos. Una foto o un PDF se contestaba como fuera de tema.
+
+#### RB-03, se agrega
+
+> Las fotos y los PDF de facturas se guardan igual que los audios, en su propia carpeta privada (28/12/2026).
+
+#### RF-04, se agrega
+
+> La compra se puede cargar mandando la foto o el PDF de la factura. El sistema la lee, controla las cuentas y muestra el mismo borrador, que se carga con el "Sí". Guarda el número y el CUIT del proveedor, y avisa si esa factura ya estaba cargada, sin frenar. Si el papel dice que falta entregar mercadería, la suma igual al stock y lo avisa (28/12/2026).
+
+#### RN-16, se agrega
+
+> Una factura en pesos que dice que se paga en dólares se carga en dólares, al tipo de cambio de la factura. Si no lo trae, va en pesos al cambio del momento, como cualquier compra (28/12/2026).
+
+#### Registro de decisiones, fila nueva
+
+| 28 Dic 2026 | Facturas de compra por foto o PDF, con un lector propio: Claude, el QR de ARCA y controles fijos (RB-03, RF-04) | Dictar una factura de muchos renglones es lento y se cometen errores. El lector queda separado para usarlo en otros documentos y proyectos |
+|---|---|---|
+| 28 Dic 2026 | La factura en pesos que se paga en dólares va en dólares, al cambio del papel (dueño, RN-16) | Es lo que se debe; al cambio del día de la carga, el costo no coincidía con la factura |
+| 28 Dic 2026 | La mercadería facturada que todavía no se entregó se suma al stock igual, con un aviso (dueño, RF-04) | Es lo más simple; preguntar si ya se recibió suma un paso a cada carga |
