@@ -19,14 +19,14 @@ from psycopg_pool import ConnectionPool
 from micampo.cuentas_auth import Cuentas
 from micampo.fechas import ZONA, fecha_local
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
-from micampo.operaciones.comun import sin_importes, ve_costos
+from micampo.operaciones.comun import lo_que_ve
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, avisos_mediciones,
                                          cargar_lluvia, cargar_mediciones, dia_de_lluvia, listar_lluvias, obtener_lluvia,
                                          resumen_lluvia, validar_lluvia, validar_mediciones)
 from micampo.panel import idempotencia
-from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_historial,
-                           rutas_labores, rutas_ordenes, rutas_proyecciones, rutas_puntos_lluvia, rutas_referencias,
-                           rutas_silobolsas, rutas_usos)
+from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_granos,
+                           rutas_historial, rutas_labores, rutas_ordenes, rutas_proyecciones, rutas_puntos_lluvia,
+                           rutas_referencias, rutas_silobolsas, rutas_usos)
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, referencia as _referencia, uuid_de as _uuid
 from micampo.panel.limites import LimitePedidos
@@ -95,8 +95,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
                         previa = idempotencia.buscar(conn, clave, pedido, h)
                         if previa is not None:   # RB-18: lo que ve hoy quien reintenta, no lo que veía al guardar
                             codigo_previo, cuerpo_previo = previa
-                            return codigo_previo, (cuerpo_previo if ve_costos(conn)
-                                                   else sin_importes(cuerpo_previo))
+                            return codigo_previo, lo_que_ve(conn, cuerpo_previo)
                         resultado = operacion(conn, cuerpo)
                         idempotencia.anotar(conn, clave, pedido, h, estado, resultado)
                         return estado, resultado
@@ -218,6 +217,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     rutas_puntos_lluvia.instalar(rutas, sesion, con_cuerpo)
     rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_silobolsas.instalar(rutas, sesion, con_cuerpo, hoy)
+    rutas_granos.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_ordenes.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_proyecciones.instalar(rutas, sesion, con_cuerpo)
     rutas_referencias.instalar(rutas, sesion, con_cuerpo, hoy)

@@ -43,7 +43,7 @@ export function Mas() {
   const existencias: Opcion[] = [
     { a: "/ordenes", titulo: "Órdenes", detalle: "Las del plaguero", icono: "pulverizacion", dato: cuantas(pendientes, "pendiente", "pendientes") },
     { a: "/productos", titulo: "Stock de insumos", detalle: "Cuánto queda y para cuántas ha da", icono: "producto" },
-    { a: "/silobolsas", titulo: "Silobolsas", detalle: "Qué grano hay en cada una y dónde está", icono: "silobolsa", dato: cuantas(bolsas, "bolsa", "bolsas") },
+    { a: "/granos", titulo: "Granos", detalle: "Cuánto hay en silobolsas y acopios, y lo vendido", icono: "silobolsa", dato: cuantas(bolsas, "bolsa", "bolsas") },
     { a: "/compras", titulo: "Compras y gasoil", detalle: aFavor && Number(aFavor) > 0 ? `${primeraMayuscula(litros(aFavor))} de gasoil a favor` : "Lo que compraste y el gasoil a favor", icono: "compra" },
   ];
   return (

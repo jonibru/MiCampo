@@ -25,8 +25,6 @@ FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consult
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
 AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
 AUDIO_LARGO = "El audio es muy largo. Mandámelo en partes de hasta 3 minutos, o por escrito."
-PILOTO_2 = ("Las cosechas, los envíos y las ventas todavía no se pueden cargar. Guardé tu mensaje para cargarlo "
-            "cuando esté disponible.")
 NO_DISPONIBLE = "Todavía no puedo cargar {que} por acá. Cargalo desde el panel."
 NADA_PENDIENTE = "No tengo ninguna carga esperando confirmación."
 CANCELADO = "Listo, no la cargué."
@@ -88,6 +86,7 @@ NO_ENTENDI_GRUPO = "No entendí «{dicho}». Te las repito:\n\n{grupo}"
 CORRIJO = "¿La corrijo así? Si algo está mal, decime qué cambia."
 CORRECCION_DE = "✏️ Corrijo {nombre} que cargaste ({resumen}). Así queda:"
 NO_CAMBIA_NADA = "Con eso no cambia nada. ¿Qué dato corrijo?"
+CAMBIARON_LOS_NUMEROS = "Mientras tanto se cargó otra cosa y cambiaron los números. Fijate de nuevo."
 QUEDA_IGUAL = "{resumen}. Queda como estaba."
 CORRIJO_LABOR = "✏️ Corrijo la labor: {resumen}.\nCambia:"
 SI_FUE_SERVICIO = "Si fue un servicio contratado, decime cuánto te cobraron y lo cambio."
@@ -214,7 +213,9 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "«ayer fumigamos el lote 3 con 2 litros de glifosato por hectárea»\n\n"
              "🛒 *Compras de productos*\n«compré 200 litros de glifosato a 4,5 dólares»\n\n"
              "⛽ *Gasoil*\n«compré 5000 litros de gasoil», «hoy trajeron 2000 litros de gasoil»\n\n"
-             "🌾 *Silobolsas*\n«armamos una silobolsa en el lote 5 con 120 toneladas de girasol»\n\n"
+             "🌻 *Cosecha*\n«hoy cosechamos 100 toneladas en el lote 3». Te pregunto a dónde fueron: silobolsa, acopio o vendidas\n\n"
+             "🌾 *Silobolsas y granos*\n«armamos una silobolsa en el lote 5 con 120 toneladas de girasol», «mandamos 30 toneladas de la "
+             "Casa-01 a la Unión Agrícola», «vendí 60 toneladas de la Casa-01 a 340», «se vació la Casa-01»\n\n"
              "🧰 *Lo que se usó del stock* (silobolsas, repuestos y otros)\n«se usó 1 silobolsa», «cambié 2 filtros»\n\n"
              "📝 *Orden para el plaguero*\n«armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1». Te digo "
              "qué va en cada tachada. Cuando termine, escribime «hecho» y cargo la labor.\n\n"
@@ -224,7 +225,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "📦 *El stock y los repuestos*\n«¿cuánto glifosato me queda?», «¿qué repuestos hay para el John Deere?», "
              "«pasame los productos que tengo»\n\n"
              "⛽ *Gasoil*\n«¿cuánto gasoil tengo a favor?», «¿cuánto gasoil se compró este año?»\n\n"
-             "🌾 *Silobolsas*\n«¿qué silobolsas tengo?», «¿cuánto girasol tengo en silobolsas?»\n\n"
+             "🌾 *Silobolsas y granos*\n«¿qué silobolsas tengo?», «¿cuánto girasol tengo guardado?», «¿cuánto rindió el lote 3?»\n\n"
              "📋 *Qué se hizo en un lote o un campo*\n«¿qué se hizo en el lote 5 este mes?», «¿cuándo arrancó la "
              "siembra en el lote 3?», «¿cuándo se fumigó en La Loma?»\n\n"
              "🗺️ *Tus lotes*\n«pasame los lotes con soja», «¿qué lotes están en preparación?»\n\n"
@@ -255,7 +256,9 @@ def es_saludo(texto: str | None) -> bool:
 
 NOMBRES_TIPO = {"compra": "compras", "labor": "labores", "otra_carga": "eso", "lluvia": "lluvias",
                 "combustible": "gasoil", "silobolsa": "silobolsas", "uso": "usos",
-                "cosecha": "cosechas", "envio": "envíos", "venta": "ventas"}
+                "cosecha": "cosechas", "envio": "envíos", "venta": "ventas",
+                "alquiler_grano": "alquileres pagados con grano", "ajuste_grano": "consumos o pérdidas de grano",
+                "silobolsa_vacia": "silobolsas vacías"}
 
 
 def sin_acentos(texto: str) -> str:

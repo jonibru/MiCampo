@@ -8,6 +8,7 @@ from db.helpers import crear_establecimiento
 from herramientas.completar_silobolsas import completar, pendientes
 from micampo.db import crear_pool, transaccion
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
+from micampo.operaciones.granos import listar_granos
 from micampo.operaciones import campos as c
 from micampo.operaciones import silobolsas as s
 from micampo.operaciones import gastos, productos, usos
@@ -125,7 +126,7 @@ def test_lista_y_totales_por_grano(pool, est):
         s.anular_silobolsa(conn, cargar(conn, est, nombre="Z", toneladas="300"))
         lista = s.listar_silobolsas(conn)
         assert {x.id for x in lista[:2]} == {b, d} and lista[2].id == a
-        assert [(t.cultivo, t.kg, t.silobolsas) for t in s.totales_por_grano(lista)] == [
+        assert [(t.cultivo, t.kg, t.silobolsas) for t in listar_granos(conn).totales] == [
             ("Girasol", Decimal("210000.00"), 2), ("Soja", Decimal("150000.00"), 1)]
         assert {x.id for x in s.listar_silobolsas(conn, est["girasol"])} == {a, d}
         assert s.listar_silobolsas(conn, est["trigo"] if "trigo" in est else uuid.uuid4()) == []

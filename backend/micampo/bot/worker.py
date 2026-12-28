@@ -50,7 +50,8 @@
 
 Borrador de un mensaje con cargas (mensaje_bot.borrador):
     {"referencia": "2026-12-03",            día del mensaje, base de "hoy", "ayer"... (RB-25)
-     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa" | "orden" | "uso", "datos": {...},
+     "cargas": [{"tipo": "lluvia" | "labor" | "combustible" | "compra" | "silobolsa" | "cosecha" | "envio" | "venta" |
+     "alquiler_grano" | "ajuste_grano" | "silobolsa_vacia" | "orden" | "uso", "datos": {...},
                  "estado": "pendiente" | "ejecutada" | "cancelada",
                  "registro_id": ...}],
      "actual": 0,                           la carga que se está confirmando
@@ -80,6 +81,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -96,6 +98,7 @@ from micampo.bot.cargas import Revision, TipoCarga
 from micampo.bot.cargas.comun import a_texto, candidatos_por_nombre, elegido, elegido_por_nombre, fmt_numero
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
+from micampo.bot.cargas.granos import Cosecha, SalidaGrano
 from micampo.bot.cargas.labor import Labor, es_cosecha, numeros_de_orden, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
 from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, es_la_misma, habla_de_caldo, pide_orden,
@@ -131,8 +134,8 @@ class Plazo:
 
 PLAZO_CARGA = Plazo(recordar=timedelta(minutes=30), vencer=timedelta(hours=3))
 PLAZO_CAMBIO = Plazo(recordar=timedelta(minutes=10), vencer=timedelta(minutes=30))      # anular o corregir algo ya cargado
-# una carga dicha para varios lotes, puntos de lluvia, bolsas o productos usados, que se separa
-EN_VARIOS = ("labor", "lluvia", "silobolsa", "orden", "uso")
+# una carga dicha para varios lotes, puntos de lluvia, bolsas, destinos del grano o productos usados, que se separa
+EN_VARIOS = ("labor", "lluvia", "silobolsa", "cosecha", "orden", "uso")
 PALABRAS_ELEGIR = 6     # una elección por nombre es corta: «el lote molino del campo casa»; una carga nueva, no
 # Un mensaje que llega más de 30 minutos después de enviado no se procesa: Meta reintenta hasta 7 días un aviso que
 # no pudo entregar (por ejemplo, con el servicio dormido) y responder tarde confunde. La hora es la que marca
@@ -146,6 +149,9 @@ DURACION_MAXIMA_AUDIO = 180     # segundos
 # cuida la base (app.tomar_mensaje). Cada hilo usa una conexión: si se sube, subir también el máximo de db.crear_pool.
 HILOS = 4
 LECTURAS_A_LA_VEZ = 4   # cargas de un mismo mensaje que se le piden juntas al modelo
+ARMAN_SILOBOLSAS = ("silobolsa", "cosecha")
+SACAN_GRANO = ("envio", "venta", "alquiler_grano", "ajuste_grano", "silobolsa_vacia")
+MUEVEN_GRANO = ARMAN_SILOBOLSAS + SACAN_GRANO
 OPCIONES_CONFIRMACION = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_NO = [Opcion("corregir", "Corregir"), Opcion("cancelar", "Cancelar")]
 OPCIONES_DESHACER = [Opcion("si", "Sí"), Opcion("cancelar", "Cancelar")]
@@ -171,8 +177,9 @@ _PREFIJO_ORIGINAL = re.compile(r"^\W*(?:en\s+)?(?:la|carga)\s+(?:carga\s+)?(?:n[
 _SACAR = {"no", "no va", "no la cargues", "no la quiero", "no se carga", "afuera", "sacala", "cancelala", "esa no",
           "borrala", "quitala", "no la cargues nada", "no esa no"}
 TIPOS: dict[str, TipoCarga] = {"lluvia": Lluvia(), "labor": Labor(), "combustible": Combustible(),
-                               "compra": Compra(), "silobolsa": Silobolsa(), "orden": Orden(), "uso": CargaUso()}
-TIPOS_PILOTO_2 = {"cosecha", "envio", "venta"}
+                               "compra": Compra(), "silobolsa": Silobolsa(), "orden": Orden(), "uso": CargaUso(),
+                               "cosecha": Cosecha(),
+                               **{t: SalidaGrano(t) for t in SACAN_GRANO}}
 
 
 @dataclass
@@ -209,6 +216,11 @@ def _sin_lo_calculado(datos):
     if isinstance(datos, dict):
         return {k: _sin_lo_calculado(v) for k, v in datos.items() if k not in CALCULADOS}
     return [_sin_lo_calculado(v) for v in datos] if isinstance(datos, list) else datos
+
+
+def _lo_mostrado(carga: dict, revision: Revision) -> list:
+    """Lo que la confirmación dice de una carga que mueve grano."""
+    return [TIPOS[carga["tipo"]].resumen(carga["datos"]), list(revision.detalle), list(revision.avisos)]
 
 
 def _es_aplicacion(carga: dict) -> bool:
@@ -492,9 +504,11 @@ class Worker:
             extraido, uso = next(leidas)
             c.uso = c.uso.sumar(uso)
             extracciones.append({"tipo": fragmento.tipo, "fragmento": fragmento.fragmento, "extraido": extraido})
-            if fragmento.tipo == "labor" and es_cosecha(extraido):
-                omitidas.append("cosecha")           # no se carga como labor «otra» (RB-24)
-                continue
+            if fragmento.tipo == "labor" and es_cosecha(extraido):         # no se carga como labor «otra»
+                fragmento, tipo = FragmentoCarga("cosecha", fragmento.fragmento), TIPOS["cosecha"]
+                extraido, uso = self.modelo.extraer("cosecha", fragmento.fragmento, contexto=self._contexto(c))
+                c.uso = c.uso.sumar(uso)
+                extracciones.append({"tipo": "cosecha", "fragmento": fragmento.fragmento, "extraido": extraido})
             datos = tipo.desde_extraccion(extraido, referencia)
             if fragmento.tipo == "labor":
                 tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
@@ -516,9 +530,6 @@ class Worker:
         if not cargas:
             if avisos and not omitidas:
                 self._cerrar(c, "rechazado", Salida(avisos), error="no hay órdenes pendientes")
-            elif TIPOS_PILOTO_2 & set(omitidas):
-                # RB-24: se avisa y el mensaje queda guardado para cargarlo en el piloto 2.
-                self._cerrar(c, "pendiente_piloto2", Salida(self._avisos_omitidas(omitidas)))
             else:
                 que = ", ".join(textos.NOMBRES_TIPO.get(t, t) for t in dict.fromkeys(omitidas)) or "eso"
                 self._cerrar(c, "rechazado", Salida([textos.NO_DISPONIBLE.format(que=que)]),
@@ -599,34 +610,23 @@ class Worker:
 
     @staticmethod
     def _avisos_omitidas(omitidas: list[str]) -> list[str]:
-        """Lo que el bot no carga de un mensaje. La cosecha, los envíos y las ventas no están tampoco en el panel: se
-        avisa que el mensaje quedó guardado (RB-24; el borrador las deja anotadas en «omitidas»)."""
-        avisos = [textos.PILOTO_2] if TIPOS_PILOTO_2 & set(omitidas) else []
-        otras = [t for t in dict.fromkeys(omitidas) if t not in TIPOS_PILOTO_2]
-        if otras:
-            que = ", ".join(textos.NOMBRES_TIPO.get(t, t) for t in otras)
-            avisos.append(f"Todavía no puedo cargar {que} por acá: eso cargalo desde el panel.")
-        return avisos
+        """Lo que el bot no carga de un mensaje (el borrador lo deja anotado en «omitidas»)."""
+        if not omitidas:
+            return []
+        que = ", ".join(textos.NOMBRES_TIPO.get(t, t) for t in dict.fromkeys(omitidas))
+        return [f"Todavía no puedo cargar {que} por acá: eso cargalo desde el panel."]
 
     @staticmethod
-    def _apartar_cosechas(b: dict) -> bool:
-        """Al contestar o corregir, una labor pendiente resultó ser una cosecha («fue cosecha de girasol»): no se
-        carga como labor «otra»; queda anotada para el piloto 2 (RB-24). Devuelve si apartó alguna."""
-        cosechas = [carga for carga in b["cargas"] if carga["estado"] == "pendiente" and carga["tipo"] == "labor"
-                    and es_cosecha(carga["datos"])]
-        for carga in cosechas:
-            carga["estado"] = "cancelada"
-        if cosechas:
-            b["omitidas"] = [*(b.get("omitidas") or []), "cosecha"]
-        return bool(cosechas)
+    def _pasar_a_cosecha(b: dict) -> None:
+        """Al contestar o corregir, una labor pendiente resultó ser una cosecha («fue cosecha de girasol»): sigue como
+        cosecha, con lo que ya se sabía."""
+        for carga in b["cargas"]:
+            if carga["estado"] == "pendiente" and carga["tipo"] == "labor" and es_cosecha(carga["datos"]):
+                carga.update(tipo="cosecha", datos=TIPOS["cosecha"].de_una_labor(carga["datos"]))
 
     def _seguir_corregido(self, conn, c: Contexto, p: dict, b: dict, salida: Salida, correcciones: list) -> None:
-        """Después de una corrección: vuelve a preguntar, o sigue con lo que quede si se apartó una cosecha."""
-        if self._apartar_cosechas(b):
-            salida.textos.append(textos.PILOTO_2)
-            if not self._pendientes(b):
-                self._siguiente(conn, c, p, b, salida)
-                return
+        """Después de una corrección: vuelve a preguntar."""
+        self._pasar_a_cosecha(b)
         self._seguir(conn, c, p["id"], b, salida, correcciones=correcciones)
 
     def _consulta(self, c: Contexto, inicio: float, recordar: dict | None = None) -> None:
@@ -1055,6 +1055,7 @@ class Worker:
             else:
                 revision = self._revisar(conn, b, b["actual"], hoy)
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
+                self._comparar_con_lo_mostrado(carga, revision)
                 if revision.falta or revision.cambio:
                     # Algo dejó de valer entre la pregunta y el "Sí" (raro): se vuelve a preguntar.
                     salida.textos += [revision.cambio] if revision.cambio else []
@@ -1108,8 +1109,7 @@ class Worker:
             self._seguir(conn, c, p["id"], b, salida)
             return
         alguna = any(carga["estado"] == "ejecutada" for carga in b["cargas"])
-        piloto_2 = TIPOS_PILOTO_2 & set(b.get("omitidas") or [])      # sigue guardado para cargarlo después (RB-24)
-        self._guardar(conn, c, p["id"], "ejecutado" if alguna else "pendiente_piloto2" if piloto_2 else "cancelado", b)
+        self._guardar(conn, c, p["id"], "ejecutado" if alguna else "cancelado", b)
 
     def _vencer(self, c: Contexto, p: dict) -> Salida:
         b = p["borrador"]
@@ -1229,9 +1229,7 @@ class Worker:
         hoy = fecha_local(self.reloj())
         pendientes = self._pendientes(b)
         revisiones = {}
-        # Las silobolsas van después de las compras: la vacía que se descuenta puede ser una de esas.
-        compra = any(b["cargas"][i]["tipo"] == "compra" for i in pendientes)
-        for i in sorted(pendientes, key=lambda i: compra and b["cargas"][i]["tipo"] == "silobolsa"):
+        for i in self._en_orden(b, pendientes):
             if self._definir(b, i):              # dijo que quería la orden: ya no es una labor, y va después de las cargas
                 return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
             carga = b["cargas"][i]
@@ -1268,8 +1266,18 @@ class Worker:
             texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], revisiones[pendientes[0]])
             if self._sin_cambios(b["cargas"][pendientes[0]], revisiones[pendientes[0]]):
                 b["sin_cambios"] = True
+        for i in pendientes:
+            if b["cargas"][i]["tipo"] in MUEVEN_GRANO:
+                b["cargas"][i]["mostrado"] = _lo_mostrado(b["cargas"][i], revisiones[i])
         self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
         return "esperando_confirmacion"
+
+    @staticmethod
+    def _en_orden(b: dict, indices: list[int]) -> list[int]:
+        """El orden en que se revisan: el del mensaje, con lo que mueve grano después de las compras (la silobolsa vacía que
+        se descuenta puede ser una de esas)."""
+        compra = any(b["cargas"][i]["tipo"] == "compra" for i in indices)
+        return sorted(indices, key=lambda i: compra and b["cargas"][i]["tipo"] in MUEVEN_GRANO)
 
     @staticmethod
     def _definir(b: dict, i: int) -> bool:
@@ -1340,18 +1348,35 @@ class Worker:
     def _revisar(self, conn, b: dict, i: int, hoy) -> Revision:
         """La revisión de reglas fijas de una carga. La que corrige una carga ya hecha se revisa como si la anterior ya
         estuviera anulada (si no, por ejemplo, el stock o las ha se contarían dos veces) y sin dejar nada hecho."""
+        if b["cargas"][i]["tipo"] in SACAN_GRANO:   # lo que hay para sacar depende de las otras cargas del mensaje
+            with conn.transaction(force_rollback=True):
+                self._hacer_las_de_antes(conn, b, i, hoy)
+                return self._revisar_sola(conn, b, i, hoy)
+        return self._revisar_sola(conn, b, i, hoy)
+
+    def _hacer_las_de_antes(self, conn, b: dict, i: int, hoy) -> None:
+        """Carga lo que mueve grano y va antes en el mismo mensaje, en un punto de guardado que después se descarta: «mandé 30
+        al acopio y vendí el resto» saca el resto de lo que queda después del envío."""
+        orden = self._en_orden(b, self._pendientes(b))
+        antes = [b["cargas"][k] for k in orden[:orden.index(i)]] if i in orden else []
+        arman = any(carga["tipo"] in ARMAN_SILOBOLSAS for carga in antes)
+        for carga in antes:
+            if carga["tipo"] not in MUEVEN_GRANO and not (arman and carga["tipo"] == "compra"):
+                continue
+            copia = deepcopy(carga)
+            try:
+                with conn.transaction():
+                    if copia.get("reemplaza"):
+                        self._anular_anterior(conn, copia)
+                    TIPOS[copia["tipo"]].ejecutar(conn, copia["datos"], hoy)
+            except (ErrorValidacion, SinPermiso):
+                continue                         # lo dice su propia revisión
+
+    def _revisar_sola(self, conn, b: dict, i: int, hoy) -> Revision:
         carga = b["cargas"][i]
         tipo = TIPOS[carga["tipo"]]
-        if carga["tipo"] == "silobolsa":           # dos bolsas del mismo mensaje no pueden llevar el mismo nombre
-            carga["datos"]["otros_nombres"] = [otra["datos"]["nombre"] for k, otra in enumerate(b["cargas"])
-                                               if k != i and otra["tipo"] == "silobolsa" and otra["estado"] == "pendiente"
-                                               and otra["datos"].get("nombre")]
-            # La vacía que se descuenta puede ser de una compra del mismo mensaje: «compré 10 y puse 1 en el lote».
-            pendientes = [(k, otra) for k, otra in enumerate(b["cargas"]) if k != i and otra["estado"] == "pendiente"]
-            carga["datos"]["vacias_compradas"] = [v for _, otra in pendientes if otra["tipo"] == "compra"
-                                                  for v in TIPOS["compra"].silobolsas(otra["datos"])]
-            carga["datos"]["vacias_antes"] = [otra["datos"]["vacia"] for k, otra in pendientes
-                                              if k < i and otra["tipo"] == "silobolsa" and otra["datos"].get("vacia")]
+        if carga["tipo"] in ARMAN_SILOBOLSAS:
+            self._mirar_las_otras(b, i)
         anterior = carga.get("reemplaza")
         if not anterior:                           # la segunda de una corrección a varios lotes es una carga nueva
             carga["datos"].pop("corrige_id", None)
@@ -1364,6 +1389,23 @@ class Worker:
             return Revision(falta="bloqueo", error=f"No puedo corregir esa carga: {e}")
 
     @staticmethod
+    def _mirar_las_otras(b: dict, i: int) -> None:
+        """Lo que una silobolsa o una cosecha tiene que saber de las otras cargas pendientes del mismo mensaje."""
+        datos = b["cargas"][i]["datos"]
+        pendientes = [(k, otra) for k, otra in enumerate(b["cargas"]) if k != i and otra["estado"] == "pendiente"]
+        # Dos bolsas del mismo mensaje no pueden llevar el mismo nombre.
+        arman = [(k, otra) for k, otra in pendientes if otra["tipo"] in ARMAN_SILOBOLSAS]
+        datos["otros_nombres"] = [otra["datos"]["nombre"] for _, otra in arman if otra["datos"].get("nombre")]
+        # La vacía que se descuenta puede ser de una compra del mismo mensaje: «compré 10 y puse 1 en el lote».
+        datos["vacias_compradas"] = [v for _, otra in pendientes if otra["tipo"] == "compra"
+                                     for v in TIPOS["compra"].silobolsas(otra["datos"])]
+        datos["vacias_antes"] = [otra["datos"]["vacia"] for k, otra in arman if k < i and otra["datos"].get("vacia")]
+        if b["cargas"][i]["tipo"] == "cosecha":
+            TIPOS["cosecha"].sumar_las_de_antes(
+                datos, [otra["datos"] for k, otra in pendientes if k < i and otra["tipo"] == "cosecha"],
+                [otra["datos"] for k, otra in pendientes if k < i and otra["tipo"] in SACAN_GRANO])
+
+    @staticmethod
     def _anular_anterior(conn, carga: dict) -> None:
         """Anula la carga que esta corrige. La labor guarda a cuál corrige, para conservar lo que no se tocó (RN-10)."""
         anterior = carga["reemplaza"]
@@ -1372,7 +1414,17 @@ class Worker:
             TIPOS[carga["tipo"]].al_corregir(conn, registro, carga["datos"])
             if anterior.get("datos"):            # también en la original, para saber si la corrección cambia algo
                 TIPOS[carga["tipo"]].al_corregir(conn, registro, anterior["datos"])
+        elif carga["tipo"] == anterior["tipo"] and carga["tipo"] in ("cosecha", "venta"):
+            TIPOS[carga["tipo"]].al_corregir(conn, registro, carga["datos"], anterior["datos"])
         TIPOS[anterior["tipo"]].anular(conn, registro, MOTIVO_CORREGIDA)
+
+    @staticmethod
+    def _comparar_con_lo_mostrado(carga: dict, revision: Revision) -> None:
+        """El "Sí" vale por lo que decía la confirmación. Si entró o salió grano mientras tanto y cambian la cantidad, de dónde
+        sale o cuánto queda, se muestra de nuevo (RB-07)."""
+        if "mostrado" in carga and not (revision.falta or revision.cambio) and (
+                carga["mostrado"] != _lo_mostrado(carga, revision)):
+            revision.cambio = textos.CAMBIARON_LOS_NUMEROS
 
     @staticmethod
     def _sin_cambios(carga: dict, revision: Revision) -> bool:
@@ -1917,12 +1969,16 @@ class Worker:
             else:
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si",
                                                                "cargas": pendientes}, conn=conn)
-                # Como al preguntar, revisar la compra antes del armado para comparar el costo actualizado.
-                orden = sorted(pendientes, key=lambda i: b["cargas"][i]["tipo"] == "silobolsa")
-                por_indice = {i: self._revisar(conn, b, i, hoy) for i in orden}
-                revisiones = [por_indice[i] for i in pendientes]
+                # En el mismo orden que al preguntar. Si a una le falta algo, las que siguen no se pueden revisar todavía.
+                por_indice = {}
+                for i in self._en_orden(b, pendientes):
+                    por_indice[i] = self._revisar(conn, b, i, hoy)
+                    self._comparar_con_lo_mostrado(b["cargas"][i], por_indice[i])
+                    if por_indice[i].falta:
+                        break
+                revisiones = [por_indice[i] for i in pendientes if i in por_indice]
                 if any(r.falta or r.cambio for r in revisiones):
-                    salida.textos += [r.cambio for r in revisiones if r.cambio]
+                    salida.textos += dict.fromkeys(r.cambio for r in revisiones if r.cambio)
                     self._seguir(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
                 else:
                     lineas, labores = {}, []

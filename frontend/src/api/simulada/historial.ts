@@ -8,11 +8,12 @@ import { invalido, noExiste, periodo, quienDe, sinPermiso } from "./comun";
 import { aCombustible } from "./combustible";
 import { aCompra } from "./compras";
 import { aDesmonte } from "./desmontes";
+import { aGrano } from "./granos";
 import { aLabor, cambiosDe } from "./labores";
 import { aSilobolsa } from "./silobolsas";
 import { aUso } from "./usos";
 
-const TIPOS: TipoCargaHistorial[] = ["labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa", "uso"];
+const TIPOS: TipoCargaHistorial[] = ["labor", "lluvia", "compra", "gasoil", "desmonte", "silobolsa", "uso", "grano"];
 const SOLO_DUENO = "Quién cargó cada cosa lo ve solo el dueño.";
 
 interface Fila {
@@ -69,8 +70,10 @@ export function handlersHistorial(obtener: () => EstadoSim, aLluvia: (l: LluviaS
       ...e.compras.map((c) => fila("compra", c, vista(aCompra(e, c, u), !!c.anulada_en))),
       ...e.combustible.map((c) => fila("gasoil", c, vista(aCombustible(e, c, u), !!c.anulada_en))),
       ...e.desmontes.map((d) => fila("desmonte", d, vista(aDesmonte(e, d, u), !!d.anulada_en), { lote_id: d.lote_id })),
-      ...e.silobolsas.map((s) => fila("silobolsa", s, vista(aSilobolsa(e, s, u), !!s.anulada_en), { lote_id: s.lote_id })),
+      // Las que se armaron con una cosecha ya están en ella.
+      ...e.silobolsas.filter((s) => s.toneladas !== "0").map((s) => fila("silobolsa", s, vista(aSilobolsa(e, s, u), !!s.anulada_en), { lote_id: s.lote_id })),
       ...e.usos.map((x) => fila("uso", x, vista(aUso(e, x, u), !!x.anulada_en))),
+      ...e.movimientos.map((m) => fila("grano", m, vista(aGrano(e, m, u), !!m.anulada_en), { lote_id: m.lote_id })),
     ];
   }
 

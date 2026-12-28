@@ -9,7 +9,9 @@ from fastapi import APIRouter, Request
 from micampo.fechas import ZONA
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import silobolsas as op
+from micampo.operaciones.granos import listar_granos
 from micampo.panel.datos import fecha_requerida, numero_texto, objeto, referencia, texto_o_nada, uuid_de
+from micampo.panel.rutas_granos import campana
 
 
 def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Callable[[], date]) -> None:
@@ -18,10 +20,13 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     def listar(request: Request):
         with sesion(request) as (conn, _s):
             lista = op.listar_silobolsas(conn)
+            granos = listar_granos(conn)
             return {"nombre_sugerido": op.nombre_sugerido(conn),
-                    "totales": [{"cultivo": {"id": str(t.cultivo_id), "nombre": t.cultivo},
-                                 "toneladas": _toneladas(t.kg), "silobolsas": t.silobolsas}
-                                for t in op.totales_por_grano(lista)],
+                    "totales": [{"cultivo": {"id": str(t.cultivo_id), "nombre": t.cultivo}, "campana": campana(t.anio),
+                                 "toneladas": _toneladas(t.en_silobolsas), "silobolsas": t.silobolsas,
+                                 "ids": [str(s.id) for s in granos.silobolsas if s.cultivo_id == t.cultivo_id
+                                         and any(c.anio == t.anio for c in s.campanas)]}
+                                for t in granos.totales if t.silobolsas],
                     "silobolsas": [_silobolsa(s) for s in lista]}
 
     @rutas.get("/silobolsas/{silobolsa_id}")

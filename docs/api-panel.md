@@ -439,7 +439,7 @@ Todas las cargas del establecimiento, con filtros que se combinan. Operación: `
 | Parámetro | Qué filtra |
 |---|---|
 | `desde`, `hasta` | La fecha de la carga (RB-25), inclusive. Sin `hasta`: hoy. Sin `desde`: 30 días antes |
-| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte`, `compra`, `silobolsa` o `uso` |
+| `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte`, `compra`, `silobolsa`, `grano` o `uso` |
 | `lote` | Las labores y los desmontes de ese lote, las silobolsas que están ahí y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil, las compras y los usos no entran |
 | `persona` | Quién la cargó: un id de `GET /api/historial/personas`, o `administrador`. **Solo el dueño** |
 | `anuladas` | `sin` (por defecto), `con` o `solo`. `con` y `solo`, **solo el dueño** |
@@ -1125,7 +1125,7 @@ El panel propone la única clase disponible y pide elegir si hay varias. Muestra
 
 Para los armados anteriores, `backend/herramientas/completar_silobolsas.py` lista los pendientes y permite completar únicamente los revisados con el dueño. Conserva la fecha del armado y toma el precio de referencia al registrar el uso, como una carga manual. Ante posibles usos duplicados, productos inactivos o falta de un producto único, deja el caso para revisar.
 
-Todavía no: sacar kilos, entregas, precios ni plata. Por eso `toneladas` es siempre lo que se embolsó.
+Acá `toneladas` es lo que le queda; lo que se saca, los acopios y las ventas van en Cosecha y granos. Una bolsa que se llena con una cosecha se carga desde ahí, así el grano no se cuenta dos veces.
 
 ### `GET /api/silobolsas` · implementado
 
@@ -1134,7 +1134,7 @@ Todas las vigentes, de la más nueva a la más vieja. Sin fechas: una silobolsa 
 ```json
 {
   "nombre_sugerido": "Silobolsa 4",
-  "totales": [{ "cultivo": { "id": "uuid", "nombre": "Girasol" }, "toneladas": "209.5", "silobolsas": 2 }],
+  "totales": [{ "cultivo": { "id": "uuid", "nombre": "Girasol" }, "campana": "2026/27", "toneladas": "209.5", "silobolsas": 2, "ids": ["uuid", "uuid"] }],
   "silobolsas": [
     { "id": "uuid", "nombre": "Silobolsa 3", "fecha": "2026-12-23",
       "lote": { "id": "uuid", "nombre": "Lote 5", "campo": "Campo Norte" },
@@ -1149,6 +1149,7 @@ Todas las vigentes, de la más nueva a la más vieja. Sin fechas: una silobolsa 
 - `lote` es dónde está: `null` es la casa. `lote_origen`, `variedad` y `humedad`: `null` si no se dijeron.
 - `vacia`: `id` y `nombre` de la vacía que se descontó del stock, o `null`.
 - `toneladas` va sin ceros de más ("120", "85.5"). La base guarda kilos.
+- `totales`: por grano y campaña (`null` si no se sabe de qué lote salió). `ids` son sus silobolsas.
 - `nombre_sugerido`: "Silobolsa N", con el primer número que no use ninguna vigente. Es lo que el formulario pone en Nombre.
 - `totales`: por grano, del que más hay al que menos.
 
@@ -1170,6 +1171,84 @@ Errores 422: "Falta la fecha." / "La fecha de la silobolsa no puede ser futura."
 ### `POST /api/silobolsas/{id}/anular` · implementado
 
 `{ "motivo": "..." }` (opcional) → 204. Anula también sus kilos y deja libre el nombre. 404 "La silobolsa no existe o ya está anulada." · 403 "Solo podés anular las silobolsas que cargaste vos.".
+
+## Cosecha y granos (28/12/2026; RF-14, RF-16, RF-30, RN-20, RN-33, RB-18) · implementado
+
+Lo que sale de un lote y a dónde fue: una silobolsa, un acopio o vendido directo. Con eso sale el rinde (kg cosechados por ha sembrada), cuánto grano hay y dónde, y el margen del lote. Operación: `micampo/operaciones/granos.py`, la misma del bot. Lo cargan el dueño y el encargado. Las cantidades van en toneladas y como texto; el rinde, en kg por ha. Los precios, el comprador, la condición y el margen van en `null` a quien no ve todo (RB-18), y `que_fue` no nombra al comprador.
+
+**Una carga** (`grano`, igual en todas las respuestas y en el historial):
+
+```json
+{ "id": "uuid", "tipo": "cosecha", "fecha": "2026-12-23", "cultivo": "Girasol", "toneladas": "60",
+  "que_fue": "Cosecha de 60 t de girasol a la Silobolsa Casa-01",
+  "lote": { "id": "uuid", "nombre": "Lote 3", "campo": "Campo Norte" }, "campo": "Campo Norte",
+  "silobolsa": "Casa-01", "acopio": null, "vendido": false, "precio_t": null, "condicion": null, "comprador": null,
+  "humedad": "11.5", "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" },
+  "creado_en": "2026-12-23T10:00:00-03:00", "puede_anular": true, "anulada": false,
+  "revisar": false, "precio_dicho_t": null, "precio_tipo_cambio": null, "motivo": null,
+  "camiones": null, "patente": null, "carta_porte": null, "kg_brutos": null, "tara_kg": null }
+```
+
+- `tipo`: `cosecha`, `envio` (de una silobolsa a un acopio), `venta`, `alquiler` (grano al dueño del campo, `campo`), `ajuste` (consumo, pérdida u otra salida que no es venta, con `motivo`; RF-41) o `vaciado` (lo que sobraba en los papeles).
+- `revisar`: salió más de lo que había (RN-32).
+- `precio_t` va siempre en dólares. Si se dijo en pesos, `precio_dicho_t` y `precio_tipo_cambio` guardan lo dicho y el dólar que se usó (RN-08).
+- `vendido` con `precio_t` en `null`: vendido y todavía sin precio.
+
+**El resultado del lote** (`resultado`):
+
+```json
+{ "ciclo": { "id": "uuid", "nombre": "Girasol 2026/27" }, "ha": "100.00", "cosechado": "246", "rinde": "2460",
+  "vendido": "30", "vendido_sin_precio": "30", "alquiler": "0", "guardado": "216",
+  "precio_promedio_t": null, "precio_referencia_t": "400",
+  "margen": { "entra": "98400.00", "flete": "12300.00", "alquiler": "0.00", "gastos": "20000.00", "cosecha": "6000.00",
+              "queda": "60100.00", "queda_ha": "601.00", "estimado": true },
+  "faltan": [] }
+```
+
+- Lo vendido con precio entra a ese precio; el resto, al de referencia. Lo vendido en condición 2 no lleva flete.
+- De una silobolsa o un acopio con grano de varios lotes, lo que sale se reparte según lo que hay de cada uno. Si sale más de lo que hay, lo que falta no se le carga a ningún lote: queda como `faltante`.
+- `estimado`: queda grano sin precio, labores sin costo o el ciclo abierto.
+- `faltan`: por qué no hay margen: `precio`, `flete`, `cosecha`, `alquiler` o `precio_alquiler`. Vacío si hay, o para quien no lo ve.
+
+### `GET /api/granos`
+
+`{ "silobolsas": [...], "acopios": [{ "acopio", "cultivo", "toneladas", "faltante", "campanas" }], "totales": [{ "cultivo", "campana", "toneladas", "en_silobolsas", "en_acopios" }], "sin_precio": [{ "id", "fecha", "cultivo", "toneladas", "de", "comprador", "condicion" }], "lista_acopios": [{ "id", "nombre" }] }`. Las silobolsas, solo las que tienen grano (o quedaron en negativo): `id`, `nombre`, `cultivo`, `fecha`, `donde` (`null` es la casa), `toneladas`, `faltante` (lo que salió de más; "0" si nada), `campanas` y `lotes`, con lo que hay de cada uno (`id` y `nombre` en `null` si no se sabe).
+
+`totales` va por grano y campaña ("2026/27"): no se suma el grano de un año con el de otro. `campanas` es `[{ "campana", "toneladas" }]`, la más nueva primero. `campana` en `null`: no se sabe de qué lote salió.
+
+### `GET /api/cosechas/opciones?lote_id=uuid&dia=AAAA-MM-DD`
+
+Para armar la carga: `ciclo` (con su `cultivo` y `ha`), `cosechado` y `rinde` hasta ahora, `silobolsas` de ese grano (sin las de otra campaña), `nombre_en_lote` y `nombre_en_casa` (los que siguen: "Isleta-01", "Casa-02"), `acopios` y `vacias`. 422 `lote_id` con `codigo` `ciclo_sin_siembra` si el lote no tiene una siembra cargada.
+
+### `POST /api/cosechas` (con clave contra duplicados)
+
+```json
+{ "fecha": "2026-12-23", "lote_id": "uuid", "ciclo_id": "uuid", "humedad": "11.5",
+  "partes": [
+    { "destino": "bolson", "toneladas": "60", "silobolsa": "Casa-02", "lote_silobolsa_id": null, "vacia_id": "uuid" },
+    { "destino": "bolson", "toneladas": "20", "silobolsa_id": "uuid" },
+    { "destino": "acopio", "toneladas": "36", "acopio": "Unión Agrícola" },
+    { "destino": "directa", "toneladas": "30", "precio_t": "350", "condicion": 1, "comprador": "Molino" } ] }
+```
+
+201 con `{ "cargas": [...], "resultado": {...} }`. Se cargan todas las partes o ninguna. Una silobolsa va por `silobolsa_id` (ya está) o por `silobolsa` (nueva); un acopio, por `acopio_id` o por `acopio`, que si es nuevo queda en la lista. `precio_t` y `comprador` pueden faltar; `condicion` es 1 si no se dice. Los errores de una parte vienen con su lugar: `partes.0.toneladas`, `.destino`, `.silobolsa`, `.acopio_id`, `.precio`, `.tipo_cambio`, `.condicion`, `.comprador`, `.repetida`.
+
+- `ciclo_id` (opcional): la siembra que mostraba la pantalla. Si ese día le toca a otra, 422 en `lote_id` con `codigo` `ciclo_cambio`. El día del cierre vale el ciclo que cierra (RN-02).
+- `moneda` (`USD` si no se dice, o `ARS`) y `tipo_cambio` (opcional; sin él, el dólar de ese día).
+- Una silobolsa no pasa de 500 t (RN-33): 422 en `partes.N.silobolsa` con `codigo` `silobolsa_llena`. Tampoco recibe grano de otra campaña: `silobolsa_otra_campana`.
+- **Kilos que parecen ya cargados:** 422 en `partes.N.repetida`. Con `codigo` `silobolsa_ya_cargada`, la silobolsa se cargó antes sin cosecha: se manda de nuevo con `"repetida": "misma"` (la cosecha queda unida a esos kilos, que no se suman otra vez) o `"otra"`. Con `cosecha_repetida` hay otra cosecha igual: solo vale `"otra"`.
+
+### `POST /api/granos/salidas` (con clave contra duplicados)
+
+`{ "tipo": "envio" | "venta" | "alquiler" | "ajuste" | "vaciado", "fecha", "toneladas" }`, de `silobolsa_id` o de `acopio_id` con `cultivo_id`. El envío lleva `acopio_destino_id` o `acopio_destino` y puede llevar `camiones`; la venta, `precio_t`, `moneda`, `tipo_cambio`, `humedad`, `condicion` y `comprador`; el alquiler, `campo_id`; el `ajuste`, `motivo`. Lo que sale en camión de una silobolsa puede llevar `patente`, `carta_porte`, `kg_brutos` y `tara_kg` (RN-27). El vaciado no lleva cantidad: sale lo que quede. 201 con `{ "carga": {...}, "queda": "50", "avisos": [] }`; `queda` puede ser negativo (RN-32) y `avisos` son textos para mostrar, como la carta de porte repetida (RN-08).
+
+### `GET /api/granos/movimientos/{id}` · `POST .../{id}/precio` · `POST .../{id}/anular`
+
+Una carga; su precio (`{ "precio_t": "350", "moneda", "tipo_cambio" }`, solo si está vendida; el encargado, en lo que cargó él, y si no ve los costos solo puede ponerlo cuando falta, no cambiarlo) y su anulación (`{ "motivo" }`, 204). Anular una cosecha que llenó una silobolsa nueva anula también la bolsa si no tiene otro grano. Una que se unió a una silobolsa ya cargada le devuelve sus kilos de antes. Lo que tocó una silobolsa que después se vació no se anula: primero hay que deshacer el vaciado.
+
+### `GET /api/lotes/{id}/cosecha`
+
+`{ "resultado": {...} }` del último ciclo cosechado del lote, o `null`.
 
 ## Uso de insumos (26/12/2026; RF-19, RN-09, RN-32, RB-18) · silobolsas, repuestos y otros
 

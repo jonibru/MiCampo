@@ -33,6 +33,8 @@ const TRAZOS = {
   desmonte: <><path d="M7 21V12M7 12a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" /><path d="M2 21h20M14 17h7" /></>,
   /** Compra: una bolsa con su manija. */
   compra: <><path d="M5 8h14l-1.2 12.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8L5 8z" /><path d="M9 11V6a3 3 0 0 1 6 0v5" /></>,
+  /** Cosecha: una espiga. */
+  cosecha: <path d="M12 21V9M12 9c0-3 1.6-5 0-7-1.6 2 0 4 0 7ZM12 14c-3.5 0-5-1.6-5-4.5 3 0 5 1.6 5 4.5ZM12 14c3.5 0 5-1.6 5-4.5-3 0-5 1.6-5 4.5ZM12 19c-3.5 0-5-1.6-5-4.5 3 0 5 1.6 5 4.5ZM12 19c3.5 0 5-1.6 5-4.5-3 0-5 1.6-5 4.5Z" />,
   /** Silobolsa: la bolsa larga apoyada en el suelo. */
   silobolsa: <path d="M2 19h20M3.5 19v-4a7 7 0 0 1 7-7h6a4 4 0 0 1 4 4v7M8 8.6V19M13 8v11" />,
   /** Siembra: un brote que sale de la tierra. */

@@ -1,15 +1,20 @@
-nombre = "La cosecha se guarda para más adelante y la silobolsa se carga"
-origen = "Pedido del 23/12/2026 (silobolsas y RB-24)"
+nombre = "La cosecha que fue a una silobolsa es una sola carga"
+origen = "Pedidos del 23/12/2026 (silobolsas) y del 28/12/2026 (cosecha)"
 causa = "alcance"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
 
 [[turnos]]
 persona = "Cosechamos el girasol del lote 3 y armamos una silobolsa en la casa con 150 toneladas"
-contiene = ["150 t de girasol en la casa", "Grano del lote: Lote 3"]
+contiene = ["Cosecha: 150 t de girasol de Lote 3", "Casa-01 (nueva)"]
 
 [[turnos]]
 persona = "Sí"
-contiene = ["cargué la silobolsa"]
+contiene = ["cargué la cosecha"]
 
 [resultado]
-cargadas = { silobolsa = 1 }
+cargadas = { cosecha = 1, silobolsa = 1 }
 productos_creados = []

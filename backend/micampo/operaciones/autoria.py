@@ -2,7 +2,7 @@
 
 Pedido del 15/12/2026: el bot responde quién cargó una carga, cuándo y desde dónde (WhatsApp o panel). Como en el
 panel, solo lo ve el dueño (RF-38); el encargado recibe SinPermiso. Se arma con las mismas operaciones que listan
-cada carga en el panel (labores, lluvias, gasoil, desmontes, compras, silobolsas y usos), sin anuladas y sin importes.
+cada carga en el panel (labores, lluvias, gasoil, desmontes, compras, silobolsas, granos y usos), sin anuladas y sin importes.
 """
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -13,10 +13,11 @@ import psycopg
 from micampo.operaciones import SinPermiso
 from micampo.operaciones.combustible import listar_combustible
 from micampo.operaciones.desmontes import listar_desmontes
+from micampo.operaciones.granos import listar_movimientos, que_fue
 from micampo.operaciones.historial import SOLO_DUENO, TIPOS, tipos_de_labor
 from micampo.operaciones.labores import listar_labores
 from micampo.operaciones.lluvias import listar_lluvias
-from micampo.operaciones.silobolsas import con_rotulo, listar_silobolsas
+from micampo.operaciones.silobolsas import con_rotulo, silobolsas_armadas
 from micampo.operaciones.usos import cuanto, listar_usos
 
 
@@ -41,7 +42,7 @@ def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str
                 lote_ids: list[UUID] | None = None, tipo_labor: str | None = None,
                 producto: str | None = None) -> list[Autoria]:
     """Las cargas vigentes entre dos fechas que coinciden, de la más nueva a la más vieja, con quién las cargó.
-    `lote_ids` filtra labores, desmontes y silobolsas (las lluvias, el gasoil y las compras son del establecimiento
+    `lote_ids` filtra labores, desmontes, silobolsas y cosechas (las lluvias, el gasoil y las compras son del establecimiento
     y no entran si se pide un lote). `producto` filtra compras y labores por el nombre de un producto usado."""
     if not conn.execute("select app.es_dueno()").fetchone()[0]:
         raise SinPermiso(SOLO_DUENO)
@@ -67,8 +68,12 @@ def quien_cargo(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: str
     if "silobolsa" in tipos and not buscado:
         salida += [Autoria("silobolsa", s.id, s.fecha, f"{con_rotulo(s.nombre)} ({(s.kg / 1000).normalize():f} t de {s.cultivo.lower()})",
                            s.lote_id, s.lote, s.campo, s.creado_por_nombre, s.origen, s.creado_en)
-                   for s in listar_silobolsas(conn)
+                   for s in silobolsas_armadas(conn)
                    if desde <= s.fecha <= hasta and (lotes is None or s.lote_id in lotes)]
+    if "grano" in tipos and not buscado:
+        salida += [Autoria("grano", m.id, m.fecha, que_fue(m), m.lote_id, m.lote, m.campo if m.lote_id else None,
+                           m.creado_por_nombre, m.origen, m.creado_en)
+                   for m in listar_movimientos(conn, desde=desde, hasta=hasta) if lotes is None or m.lote_id in lotes]
     if "uso" in tipos and lotes is None:
         salida += [Autoria("uso", u.id, u.fecha, f"Uso de {cuanto(u.cantidad, u.unidad)} de {u.producto}", None, None,
                            None, u.creado_por_nombre, u.origen, u.creado_en)

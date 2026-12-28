@@ -1,4 +1,4 @@
-nombre = "«El campo de Montes» es el lote Monte, y la cosecha dicha en el mismo audio se avisa"
+nombre = "«El campo de Montes» es el lote Monte, y la cosecha dicha en el mismo audio también se carga"
 origen = "Conversación del 18/12/2026 18:19, Establecimiento Zago (mensaje 801e779f-…)"
 causa = "regla"
 nota = "Preguntó el lote y no dijo nada de la cosecha"
@@ -8,14 +8,23 @@ campo = "Campo Casa"
 nombre = "Monte"
 ha = 80
 
+[[siembras]]
+campo = "Campo Casa"
+lote = "Monte"
+cultivo = "Girasol"
+
 [[turnos]]
 persona = "Quiero agregar en la aplicación que en el campo de Montes se hicieron 30 hectáreas de rolo picador posterior a, eh, la cosecha de girasol, que fueron, eh, 25 hectáreas."
-contiene = ["Las cosechas, los envíos y las ventas todavía no se pueden cargar", "Rolo picador en Monte", "30 ha"]
-no_contiene = ["¿En qué lote?"]
+contiene = ["Carga 2 de 2", "¿Cuántas toneladas salieron?"]
+no_contiene = ["lote"]
+
+[[turnos]]
+persona = "50 toneladas, a la Unión Agrícola"
+contiene = ["Rolo picador en Monte", "30 ha", "50 t de girasol de Monte", "Unión Agrícola (acopio nuevo)"]
 
 [[turnos]]
 persona = "Sí"
-contiene = ["Listo, cargué la labor"]
+contiene = ["cargué las 2"]
 
 [resultado]
-cargadas = { labor = 1 }
+cargadas = { labor = 1, cosecha = 1 }
