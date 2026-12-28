@@ -18,6 +18,7 @@ from micampo.operaciones import labores as op_labores
 from micampo.operaciones import ordenes as op_ordenes
 from micampo.operaciones import productos as op_productos
 from micampo.operaciones import valores as op_valores
+from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.iva import fijar_muestra_iva
 from micampo.panel.datos import (booleano, fecha, fecha_requerida, iva_json, numero_json, numero_texto, objeto, referencia,
                                  texto_o_nada, uuid_de)
@@ -310,12 +311,13 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
 
 
 def _editar(operacion: Callable, conn, labor_id: str, d: dict, hoy: date) -> op_labores.Edicion:
-    """`mantener_costo`: no se tocó el costo del servicio. Quien no ve costos no lo puede mandar: solo avisar que sigue."""
+    """`mantener_costo`: no se tocó el costo del servicio. Para quien no ve costos vale aunque no lo mande, si no dice otro."""
     id_ = uuid_de(labor_id)
     op_labores.obtener_labor(conn, id_)                  # si no existe o ya se anuló, 404 y no un dato inválido
     mantener = booleano(d.get("mantener_costo"), "mantener_costo")
     if mantener and d.get("costo_real") is not None:
         raise ErrorValidacion("El costo se mantiene o se cambia, no las dos.", "costo_real.importe")
+    mantener = mantener or (d.get("costo_real") is None and not ve_costos(conn))      # no lo ve: no lo puede sacar sin saber
     return como_dato_invalido(lambda: operacion(conn, id_, _datos_labor(d, hoy), mantener))
 
 

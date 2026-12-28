@@ -1279,13 +1279,15 @@ class Worker:
     @staticmethod
     def _separar(b: dict, i: int) -> bool:
         """Pasa la carga i, si es de varios lotes, a una por lote (pedido del 21/12/2026). Si corrige una ya hecha, la
-        primera la reemplaza y las otras son nuevas."""
+        reemplaza la de su lote y las otras son nuevas."""
         carga = b["cargas"][i]
         separadas = TIPOS[carga["tipo"]].separar(carga["datos"]) if carga["tipo"] in EN_VARIOS else None
         if not separadas:
             return False
         nueva = {"tipo": carga["tipo"], "estado": "pendiente", **({"con_orden": True} if carga.get("con_orden") else {})}
-        b["cargas"][i:i + 1] = [{**(carga if n == 0 else nueva), "datos": datos}
+        anterior = carga.get("reemplaza")
+        suya = TIPOS["labor"].la_corregida(separadas, anterior["registro_id"]) if anterior and carga["tipo"] == "labor" else 0
+        b["cargas"][i:i + 1] = [{**(carga if n == suya else nueva), "datos": datos}
                                 for n, datos in enumerate(separadas)]
         return True
 
@@ -1416,8 +1418,11 @@ class Worker:
                 partes += [juntas[i]] if juntas[i] else []
                 continue
             carga = b["cargas"][i]
+            if self._sin_cambios(carga, revisiones[i]):
+                partes.append(f"{i + 1}. " + textos.QUEDA_IGUAL.format(resumen=_resumen(carga)))
+                continue
             texto = self._confirmacion(carga, revisiones[i])
-            for cierre in (textos.LA_CARGO, textos.CORRIJO, textos.LA_CARGO_Y_ORDEN, textos.NO_CAMBIA_NADA):
+            for cierre in (textos.LA_CARGO, textos.CORRIJO, textos.LA_CARGO_Y_ORDEN):
                 texto = texto.removesuffix(cierre).rstrip("\n")
             texto = texto.removesuffix(textos.SI_FUE_SERVICIO).rstrip("\n")     # una sola vez, al final
             partes.append(f"{i + 1}. {texto}")
@@ -1910,7 +1915,7 @@ class Worker:
                     for i, r in zip(pendientes, revisiones):
                         if self._sin_cambios(b["cargas"][i], r):      # la corrección agregó un lote y este quedó igual
                             b["cargas"][i]["estado"] = "cancelada"
-                            lineas[i] = textos.QUEDA_IGUAL.format(resumen=_resumen(b["cargas"][i]))
+                            lineas[i] = "- " + textos.QUEDA_IGUAL.format(resumen=_resumen(b["cargas"][i]))
                     hechas = [i for i in pendientes if i not in lineas]
                     # Primero las compras: una silobolsa puede descontar una vacía que se compra en el mismo mensaje.
                     for i in sorted(hechas, key=lambda i: b["cargas"][i]["tipo"] != "compra"):
@@ -1941,7 +1946,7 @@ class Worker:
             # Además, las labores que nombra, aunque sean más viejas, de otra persona o del panel (28/12/2026).
             labor, vistas = TIPOS["labor"], {r.registro_id for r in recientes}
             nombradas = labor.nombradas(conn, m["texto"], fecha_local(self.reloj()))
-            otras = [{"tipo": "labor", "registro_id": str(l.id), "mensaje_id": None, "datos": labor.de_una_cargada(conn, l)}
+            otras = [{"tipo": "labor", "registro_id": str(l.id), "mensaje_id": None, "datos": labor.de_una_cargada(l)}
                      for l in nombradas if l.id not in vistas]
         if not recientes and not otras:
             self._evento(c, m["id"], "borrador", {"intencion": "modificar", "recientes": 0}, inicio)

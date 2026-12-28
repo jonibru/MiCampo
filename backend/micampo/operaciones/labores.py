@@ -481,6 +481,16 @@ def costo_nuevo(conn: psycopg.Connection, labor_id: UUID, anterior: tuple[str, D
     return f"{'$' if moneda == 'ARS' else 'US$'} {importe} {'por ha' if por_ha is not None else 'en total'}"
 
 
+def precio_dicho_por_ha(conn: psycopg.Connection, labor_id: UUID, tipo_labor: str) -> Decimal | None:
+    """El costo dicho de una labor, en US$ por ha. None si fue por el valor de referencia o era de otro tipo."""
+    _, por_ha, total = costo_guardado(conn, labor_id)
+    if por_ha is None and total is None:
+        return None
+    fila = conn.execute("select round(l.costo_servicio_usd / l.ha, 4) from labor l join tipo_labor t on t.id = l.tipo_labor_id "
+                        "where l.id = %s and t.codigo = %s", (labor_id, tipo_labor)).fetchone()
+    return fila and fila[0]
+
+
 def campana_del_ciclo(conn: psycopg.Connection, labor_id: UUID) -> int | None:
     """La campaña del ciclo de la labor. Se lee antes de anularla: anular la única siembra la borra."""
     return conn.execute("select c.campana_anio from labor l join ciclo c on c.id = l.ciclo_id where l.id = %s",
@@ -488,34 +498,32 @@ def campana_del_ciclo(conn: psycopg.Connection, labor_id: UUID) -> int | None:
 
 
 def cargar_correccion(conn: psycopg.Connection, labor_id: UUID, campana: int | None, datos: DatosLabor,
-                      precio_nuevo: bool = True) -> UUID:
+                      mantener_costo: bool = False, por_ha: bool = False) -> UUID:
     """Carga la labor corregida; la anterior ya se anuló, en esta misma transacción. Si sigue siendo la de su orden, la orden
     sigue hecha; si cambió de lote o de equipo, vuelve a quedar pendiente. La siembra del mismo cultivo conserva la campaña
-    del ciclo si la fecha sigue en el mismo año agrícola (RN-31). Un insumo con la misma dosis y las mismas ha conserva la
-    cantidad exacta que se descontó. `precio_nuevo`: el costo que traen los datos se dijo al corregir; si no, es el que ya
-    tenía, y no vale para otro tipo de labor."""
-    orden, lote, tipo, ha, ciclo, cultivo, mismo_anio = conn.execute(
-        "select l.orden_id, l.lote_id, t.codigo, l.ha, l.ciclo_id, l.cultivo_id, "
+    del ciclo si la fecha sigue en el mismo año agrícola (RN-31); si pasa a otro, sale de la primera siembra. `mantener_costo`:
+    no se dijo un costo nuevo: vale el que tenía, salvo con otro tipo de labor. `por_ha`: la labor pasó a otros lotes, y un
+    costo dicho como total vale por ha."""
+    orden, lote, tipo, ciclo, cultivo, mismo_anio = conn.execute(
+        "select l.orden_id, l.lote_id, t.codigo, l.ciclo_id, l.cultivo_id, "
         "app.anio_agricola(l.fecha) = app.anio_agricola(%s) from labor l "
         "join tipo_labor t on t.id = l.tipo_labor_id where l.id = %s", (datos.fecha, labor_id)).fetchone()
-    if tipo != datos.tipo_labor and not precio_nuevo:
-        datos = replace(datos, moneda="USD", precio_ha_declarado=None, costo_declarado=None)
-    if ha == datos.ha:
-        cantidades = {f[:3]: f[3] for f in conn.execute(
-            "select producto_id, dosis_ha, unidad, cantidad from labor_insumo where labor_id = %s", (labor_id,)).fetchall()}
-        datos = replace(datos, insumos=[
-            replace(i, dosis_ha=None, cantidad=cantidades[(i.producto_id, i.dosis_ha, i.unidad)])
-            if (i.producto_id, i.dosis_ha, i.unidad) in cantidades else i for i in datos.insumos])
+    if mantener_costo:
+        moneda, precio, total = costo_guardado(conn, labor_id) if tipo == datos.tipo_labor else ("USD", None, None)
+        if por_ha and total is not None:
+            moneda, precio, total = "USD", precio_dicho_por_ha(conn, labor_id, tipo), None
+        datos = replace(datos, moneda=moneda, precio_ha_declarado=precio, costo_declarado=total)
     if orden is not None:
         datos = replace(datos, orden_id=orden if (lote, tipo) == (datos.lote_id, datos.tipo_labor) else None)
     nueva = cargar_labor(conn, replace(datos, corrige_id=labor_id))
     if cultivo is not None and cultivo == datos.cultivo_id:
         if not mismo_anio:
-            # Si el ciclo tiene otra siembra no se vuelve a abrir: la campaña sale de la primera, si era la corregida.
+            # Si el ciclo tiene otra siembra no se vuelve a abrir: la campaña sale de la primera, si la corregida lo
+            # era o pasa a serlo.
             campana = conn.execute(
                 "select app.anio_agricola(min(l.fecha)) from labor l where l.ciclo_id = %s and l.cultivo_id is not null "
-                "and l.anulada_en is null having (select fecha from labor where id = %s) <= min(l.fecha) filter (where l.id <> %s)",
-                (ciclo, labor_id, nueva)).fetchone()
+                "and l.anulada_en is null having (select min(fecha) from labor where id in (%s, %s)) "
+                "<= min(l.fecha) filter (where l.id <> %s)", (ciclo, labor_id, nueva, nueva)).fetchone()
             campana = campana and campana[0]
         conn.execute("update ciclo set campana_anio = %s where id = %s and campana_anio <> %s "
                      "and id = (select ciclo_id from labor where id = %s)", (campana, ciclo, campana, nueva))
@@ -532,23 +540,20 @@ def avisos_correccion(conn: psycopg.Connection, antes: Labor, labor: Labor) -> l
 def editar_labor(conn: psycopg.Connection, labor_id: UUID, datos: DatosLabor, mantener_costo: bool = False) -> Edicion:
     """Guarda los cambios de una labor. `mantener_costo`: no se tocó el costo, vale el que ya tenía (si no cambia el tipo)."""
     antes = obtener_labor(conn, labor_id)
-    guardado = costo_guardado(conn, labor_id)
-    if mantener_costo:
-        moneda, por_ha, total = guardado
-        datos = replace(datos, moneda=moneda, precio_ha_declarado=por_ha, costo_declarado=total)
     campana = campana_del_ciclo(conn, labor_id)
     anular_labor(conn, labor_id, MOTIVO_EDITADA)
-    labor = obtener_labor(conn, cargar_correccion(conn, labor_id, campana, datos, not mantener_costo))
-    cambios = cambios_de_correccion(conn, antes, labor, guardado)
+    labor = obtener_labor(conn, cargar_correccion(conn, labor_id, campana, datos, mantener_costo))
+    cambios = cambios_de_correccion(conn, antes, labor, mantener_costo)
     if not cambios:
         raise ErrorValidacion(SIN_CAMBIOS)
     return Edicion(antes, labor, cambios, avisos_correccion(conn, antes, labor))
 
 
-def cambios_de_correccion(conn: psycopg.Connection, antes: Labor, labor: Labor, guardado: tuple) -> list[Cambio]:
-    """Los cambios para confirmar. `guardado`: el `costo_guardado` de la anterior. Vacío: no cambia nada."""
+def cambios_de_correccion(conn: psycopg.Connection, antes: Labor, labor: Labor, mantener_costo: bool) -> list[Cambio]:
+    """Los cambios para confirmar. Vacío: no cambia nada. Un costo que nadie dijo ahora no se nombra (RB-18)."""
     cambios = cambios_de_labor(antes, labor)
-    if not any(c.dato == COSTO_POR_HA for c in cambios) and (dicho := costo_nuevo(conn, labor.id, guardado)):
+    if not mantener_costo and not any(c.dato == COSTO_POR_HA for c in cambios) \
+            and (dicho := costo_nuevo(conn, labor.id, costo_guardado(conn, antes.id))):
         cambios.append(Cambio("Costo que dijiste", None, dicho))
     return cambios
 

@@ -249,3 +249,73 @@ def test_escribir_el_mismo_costo_no_es_un_cambio(cliente, est):  # noqa: F811
     suya = cargar(cliente, est, "h_encargado", tipo="disco", contratado=True, costo_real=real)
     r = editar(cliente, est, suya["id"], "h_encargado", tipo="disco", contratado=True, costo_real=real)
     assert (r.status_code, r.json()["mensaje"]) == (422, "No cambiaste nada.")
+
+
+# La revisión cruzada del 28/12/2026 -----------------------------------------------------------------------------------
+
+def cultivo(cliente, est, nombre):  # noqa: F811
+    return next(c["id"] for c in ok(cliente.get("/api/configuracion", headers=est["h_dueno"]))["cultivos"] if c["nombre"] == nombre)
+
+
+@pytest.mark.parametrize("como, vuelta", [({"dosis_ha": "1.25"}, "1.2500"), ({"cantidad": "3"}, "1.2766")])
+def test_editar_dos_veces_no_corre_la_dosis_ni_las_bolsas(cliente, est, admin, como, vuelta):  # noqa: F811
+    """2,35 ha a 1,25 bolsas/ha: cambiar la fecha devolvía 1,2502 y, al pasar a 8 ha, descontaba 11 bolsas en vez de 10."""
+    soja = cultivo(cliente, est, "Soja")
+    p = ok(cliente.post("/api/productos", json={"nombre": "Semilla propia", "categoria": "semilla", "unidad": "bolsa",
+                                               "cultivo_id": soja, "kg_por_bolsa": "40", "precio_usd": "80"}, headers=est["h_dueno"]), 201)
+    base = {"tipo": "siembra", "cultivo_id": soja, "mantener_costo": True}
+    usa = {"producto_id": p["producto_id"], "unidad": "bolsa"}
+    vieja = cargar(cliente, est, tipo="siembra", cultivo_id=soja, ha="2.35", insumos=[{**usa, **como}])
+    assert stock(admin, p["producto_id"]) == -3
+    dosis = vieja["insumos"][0]["dosis_ha"]
+    rev = ok(editar(cliente, est, vieja["id"], revisar=True, **base, ha="2.35", fecha="2026-11-28", insumos=[{**usa, "dosis_ha": dosis}]))
+    assert [c["dato"] for c in rev["cambios"]] == ["Fecha"]
+    nueva = ok(editar(cliente, est, vieja["id"], **base, ha="2.35", fecha="2026-11-28", insumos=[{**usa, "dosis_ha": dosis}]))
+    assert nueva["insumos"][0]["dosis_ha"] == dosis == vuelta and stock(admin, p["producto_id"]) == -3
+    if "cantidad" in como:
+        return
+    otra = ok(editar(cliente, est, nueva["id"], **base, ha="8", fecha="2026-11-28",
+                     insumos=[{**usa, "dosis_ha": nueva["insumos"][0]["dosis_ha"]}]))
+    assert otra["costos"]["costo_insumos_usd"] == "800.00"
+    assert admin.execute("select cantidad, precio_unitario_usd from movimiento_stock where producto_id = %s and anulada_en is null",
+                         (p["producto_id"],)).fetchall() == [(-10, 80)]
+
+
+@pytest.mark.parametrize("fechas, cual, a, campana", [
+    (("2026-05-06", "2026-05-20"), 1, "2026-04-28", 2025),       # la segunda pasa a ser la primera
+    (("2026-04-28", "2026-05-20"), 0, "2026-05-06", 2026),       # la primera cruza y sigue primera
+    (("2026-04-28", "2026-05-20"), 0, "2026-05-25", 2026),       # la primera cruza y deja de serlo
+    (("2026-04-20", "2026-05-20"), 1, "2026-04-28", 2025)])      # la segunda cruza y sigue segunda
+def test_la_campana_con_dos_siembras(cliente, est, admin, fechas, cual, a, campana):  # noqa: F811
+    trigo = cultivo(cliente, est, "Trigo")
+    ha, real = ("40", "30"), {"importe": "40", "por": "ha", "moneda": "USD"}
+    siembra = {"tipo": "siembra", "cultivo_id": trigo, "contratado": True}
+    dos = [cargar(cliente, est, **siembra, fecha=f, ha=h, costo_real=real, **({"resiembra": True} if n else {}))
+           for n, (f, h) in enumerate(zip(fechas, ha))]
+    nueva = ok(editar(cliente, est, dos[cual]["id"], **siembra, fecha=a, ha=ha[cual], mantener_costo=True))
+    assert admin.execute("select campana_anio from ciclo where id = %s", (nueva["ciclo"]["id"],)).fetchone()[0] == campana
+    assert admin.execute("select count(*) from labor where ciclo_id = %s and anulada_en is null", (nueva["ciclo"]["id"],)).fetchone()[0] == 2
+
+
+@pytest.mark.parametrize("cual, a", [(1, "2026-05-22"), (0, "2026-05-08"), (1, "2026-05-02")])
+def test_la_campana_puesta_a_mano_sigue_si_no_cruza(cliente, est, admin, cual, a):  # noqa: F811
+    trigo = cultivo(cliente, est, "Trigo")
+    dos = [cargar(cliente, est, tipo="siembra", cultivo_id=trigo, fecha=f, ha="20", **r)
+           for f, r in (("2026-05-06", {}), ("2026-05-20", {"resiembra": True}))]
+    admin.execute("update ciclo set campana_anio = 2027 where id = %s", (dos[0]["ciclo"]["id"],))
+    nueva = ok(editar(cliente, est, dos[cual]["id"], tipo="siembra", cultivo_id=trigo, fecha=a, ha="20"))
+    assert admin.execute("select campana_anio from ciclo where id = %s", (nueva["ciclo"]["id"],)).fetchone()[0] == 2027
+
+
+@pytest.mark.parametrize("manda", [{}, {"costo_real": None}, {"costo_real": None, "mantener_costo": False}])
+def test_el_encargado_conserva_el_costo_aunque_no_lo_avise(cliente, est, manda):  # noqa: F811
+    referencia(cliente, est, "disco", "8")
+    suya = cargar(cliente, est, "h_encargado", tipo="disco", contratado=True,
+                  costo_real={"importe": "22", "por": "ha", "moneda": "USD"})
+    r = editar(cliente, est, suya["id"], "h_encargado", tipo="disco", contratado=True, ha="40", **manda)
+    assert "US$" not in r.text
+    vista = ok(cliente.get(f"/api/labores/{ok(r)['id']}", headers=est["h_dueno"]))["labor"]
+    assert vista["costos"]["costo_servicio_usd"] == "880.00"
+    # Para el dueño, que lo ve, el campo vacío lo saca.
+    otra = ok(editar(cliente, est, vista["id"], tipo="disco", contratado=True, ha="40", costo_real=None))
+    assert otra["costos"]["costo_servicio_usd"] == "320.00"

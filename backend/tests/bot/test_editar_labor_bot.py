@@ -221,3 +221,41 @@ def test_una_lluvia_sin_cambios_tampoco(worker, canal, admin, enviar, est, model
     assert r.texto.endswith(textos.NO_CAMBIA_NADA)
     assert conversar(worker, canal, enviar, est["tel"], "Sí").texto == textos.NADA_CAMBIADO
     assert admin.execute("select count(*) from lluvia where establecimiento_id = %s", (est["est"],)).fetchone()[0] == 1
+
+
+# La revisión cruzada del 28/12/2026 -----------------------------------------------------------------------------------
+
+def test_no_vuelve_un_costo_que_se_habia_descartado(worker, canal, admin, enviar, est, modelo):  # noqa: F811
+    """Dijo US$ 9, contestó que fue propia (va la referencia, US$ 10) y la confirmó: decir después que fue contratada no
+    trae los US$ 9."""
+    modelo.extracciones[PULVERIZACION] = {**modelo.extracciones[PULVERIZACION], "costo": {"importe": 9, "por": "ha", "moneda": "USD"}}
+    modelo.interpretaciones["fue propia"] = {"accion": "corregir"}
+    modelo.extracciones["fue propia"] = extraccion(contratado=False)
+    r = conversar(worker, canal, enviar, est["tel"], PULVERIZACION, "fue propia")
+    assert "servicio US$ 1.000 (valor de referencia)" in r.texto
+    conversar(worker, canal, enviar, est["tel"], "Sí")
+    antes = vigentes(admin, est)[0][2]
+    texto = "me equivoqué, la fumigada fue contratada"
+    pedir(modelo, texto, extraccion(contratado=True))
+    r = conversar(worker, canal, enviar, est["tel"], texto)
+    assert "Servicio propio → Servicio contratado\nLo demás queda igual." in r.texto
+    conversar(worker, canal, enviar, est["tel"], "Sí")
+    assert vigentes(admin, est)[0][1:3] == (True, antes) and antes == Decimal("1800.00")
+
+
+def test_despues_de_editar_el_calculado_sigue_sin_verse(worker, canal, admin, enviar, est, modelo, pool):  # noqa: F811
+    """Al editar las ha se guarda como dicho: el encargado tampoco lo ve en las correcciones siguientes (RB-18)."""
+    tel = admin.execute("select telefono_whatsapp from usuario where id = %s", (est["encargado"],)).fetchone()[0]
+    ciclo = admin.execute("select ciclo_id from labor where id = %s", (cargar(pool, est, "disco"),)).fetchone()[0]
+    vieja = labor_vieja_con_temporales(admin, est, ciclo)
+    admin.execute("update labor set creado_por = %s where id = %s", (est["encargado"], vieja))
+    with transaccion(pool, est["encargado"], est["est"], "panel") as conn:
+        op.editar_labor(conn, vieja, op.DatosLabor(est["lote"], "carpida", date(2026, 12, 1), Decimal(18)), mantener_costo=True)
+    pedir(modelo, "me equivoqué en la carpida del lote 1", extraccion())
+    pedir(modelo, "corregí la carpida del lote 1, fueron 15 ha", extraccion(ha=15))
+    r = conversar(worker, canal, enviar, tel, "me equivoqué en la carpida del lote 1")
+    assert "Carpida" in r.texto and r.texto.endswith(textos.NO_CAMBIA_NADA)
+    conversar(worker, canal, enviar, tel, "Cancelar", "corregí la carpida del lote 1, fueron 15 ha", "Sí")
+    assert [f[2] for f in vigentes(admin, est) if f[0] == "carpida"] == [Decimal("180.00")]
+    dicho = "\n".join(canal.textos())
+    assert "180" not in dicho and "US$" not in dicho and "Costo" not in dicho

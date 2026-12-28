@@ -72,13 +72,15 @@ Datos del borrador (números como texto, ids como texto):
      "momento": "preguntar" | "hecha" | "orden" | "las_dos" (no se sabe si ya se aplicó: se pregunta antes que nada),
      "tanque", "caldo": lo dicho para la orden, si la quiere,
      "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron),
-     "costo_dicho": True si el costo se dijo al corregir (y no es el que ya tenía),
-     "costo_de_antes": el que tenía, apartado porque cambió el tipo de labor; "costo_callado": True si no se le puede mostrar,
+     Al corregir una ya cargada, "costo" es solo el que se dice ahora: el que tenía lo conserva la operación.
      "notas_guardadas": str | None (las de una siembra ya cargada, para no perderlas al corregirla),
-     "corrige_id", "corrige_campana": la labor ya cargada que corrige y la campaña de su ciclo (`al_corregir`)}
+     "corrige_id", "corrige_campana", "corrige_lote": la labor ya cargada que corrige, la campaña de su ciclo y su lote
+     (`al_corregir`); "a_otros_lotes": True si pasó a varios lotes y ninguno es el suyo, "precio_de": la labor de la que
+     toma el precio dicho otra de esos lotes}
 """
 import copy
 import re
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID, uuid4
@@ -518,27 +520,21 @@ class Labor:
     # Una labor ya cargada (28/12/2026): se corrige cualquiera que la persona pueda anular en el panel, no solo las suyas
     # de los últimos días ----------------------------------------------------------------------------------------------
 
-    def al_corregir(self, conn: psycopg.Connection, registro_id: UUID, datos: dict) -> None:
-        """Anota lo que hace falta de la anterior para que la corregida conserve lo que no se tocó. Se lee antes de anularla.
-        El costo que tenía no vale para otro tipo de labor: sin uno nuevo, va el de referencia actual (dueño, 28/12/2026)."""
-        datos.update(corrige_id=str(registro_id), corrige_campana=op.campana_del_ciclo(conn, registro_id))
-        if datos.get("tipo") is None or datos.get("costo_dicho"):
-            return
-        if self._codigo(datos) != op.obtener_labor(conn, registro_id).tipo_labor:
-            if datos.get("costo"):
-                datos["costo_de_antes"], datos["costo"] = datos["costo"], None
-        elif datos.get("costo_de_antes"):                    # al final era la misma labor
-            datos["costo"] = datos.pop("costo_de_antes")
+    @staticmethod
+    def al_corregir(conn: psycopg.Connection, registro_id: UUID, datos: dict) -> None:
+        """Anota lo que hace falta de la anterior para que la corregida conserve lo que no se tocó. Se lee antes de anularla."""
+        datos.update(corrige_id=str(registro_id), corrige_campana=op.campana_del_ciclo(conn, registro_id),
+                     corrige_lote=str(op.obtener_labor(conn, registro_id).lote_id))
 
     @staticmethod
     def para_corregir(datos: dict) -> dict:
-        """El borrador de una ya cargada, sin las marcas de costo de cuando se cargó."""
-        return {k: v for k, v in datos.items() if k not in ("costo_dicho", "costo_de_antes")}
+        """El borrador de una ya cargada, sin nada de su costo: vale el guardado, que lo conserva la operación. Así no se
+        le muestra a quien no lo ve (RB-18) ni vuelve uno que se había descartado."""
+        de_costo = ("costo", "costo_no_usado", "temporales", "temporales_por_referencia", "sin_costo", "a_otros_lotes", "precio_de")
+        return {**{k: v for k, v in datos.items() if k not in de_costo}, "costo": None, "temporales": None}
 
-    def de_una_cargada(self, conn: psycopg.Connection, l: op.Labor) -> dict:
-        """El borrador de una labor ya cargada, como si se acabara de decir."""
-        moneda, por_ha, total = op.costo_guardado(conn, l.id)
-        importe = por_ha if por_ha is not None else total
+    def de_una_cargada(self, l: op.Labor) -> dict:
+        """El borrador de una labor ya cargada, como si se acabara de decir. Sin el costo (`para_corregir`)."""
         pulverizacion = l.tipo_labor.startswith("pulverizacion_")
         return {**self.desde_extraccion({}, l.fecha),
                 "lote_id": str(l.lote_id), "lote_dicho": l.lote, "campo_dicho": l.campo, "lote_nombre": f"{l.lote} ({l.campo})",
@@ -549,10 +545,6 @@ class Labor:
                 "cultivo_dicho": l.cultivo, "cultivo_id": str(l.cultivo_id) if l.cultivo_id else None, "cultivo_nombre": l.cultivo,
                 "distancia_surcos_cm": a_texto(l.distancia_surcos_cm), "notas_guardadas": l.notas,
                 "contratado": l.contratado, "descripcion": l.descripcion,
-                "costo": None if importe is None else {"importe": a_texto(importe), "por": "ha" if por_ha is not None else "total",
-                                                       "moneda": moneda},
-                # Lo que salió de los temporales lo calculó el sistema: a quien no ve costos no se le dice (RB-18).
-                "costo_callado": bool(l.temporales or l.personal_propio) and not ve_costos(conn),
                 "insumos": [_insumo_cargado(i.producto_id, i.producto, i.dosis_ha, i.unidad, i.unidad_producto) for i in l.insumos]}
 
     def nombradas(self, conn: psycopg.Connection, texto: str, hoy: date) -> list[op.Labor]:
@@ -676,8 +668,7 @@ class Labor:
         if extraido.get("descripcion"):
             n["descripcion"] = extraido["descripcion"]
         if _costo(extraido.get("costo")):
-            n["costo"], n["costo_no_usado"], n["costo_dicho"] = _costo(extraido["costo"]), None, True
-            n["costo_callado"] = False
+            n["costo"], n["costo_no_usado"] = _costo(extraido["costo"]), None
         if _temporales(extraido.get("temporales")):
             n["temporales"] = True
         if (extraido.get("igual_que") or "").strip():       # los productos pasan a ser los de la otra labor
@@ -951,11 +942,15 @@ class Labor:
     def _cargar(conn: psycopg.Connection, preparado: op.DatosLabor, datos: dict) -> tuple[op.Revision, list[op.Cambio]]:
         """La labor cargada y, si corrige otra, lo que cambió."""
         if not datos.get("corrige_id"):
+            if datos.get("precio_de") and not datos.get("costo") and (datos.get("contratado") or datos["tipo"] in ("carpida", "otra")):
+                precio = op.precio_dicho_por_ha(conn, UUID(datos["precio_de"]), preparado.tipo_labor)
+                preparado = replace(preparado, precio_ha_declarado=precio)
             return op.guardar_labor(conn, preparado), []
-        anterior = UUID(datos["corrige_id"])
-        labor = op.obtener_labor(conn, op.cargar_correccion(conn, anterior, datos.get("corrige_campana"), preparado))
+        anterior, mantener = UUID(datos["corrige_id"]), not datos.get("costo")
+        labor = op.obtener_labor(conn, op.cargar_correccion(conn, anterior, datos.get("corrige_campana"), preparado, mantener,
+                                                            por_ha=bool(datos.get("a_otros_lotes"))))
         [antes] = op.labores_por_id(conn, [anterior])
-        cambios = op.cambios_de_correccion(conn, antes, labor, op.costo_guardado(conn, anterior))
+        cambios = op.cambios_de_correccion(conn, antes, labor, mantener)
         return op.Revision(labor, op.avisos_correccion(conn, antes, labor)), cambios
 
     @staticmethod
@@ -1260,6 +1255,18 @@ class Labor:
                           f"({fmt_plata(self._por_ha(costo['importe'], ha), moneda)} por ha)")
         return f"Son {n} lotes, {fmt_numero(ha)} ha en total. ¿Reparto parejo {' y '.join(partes)}? Respondé Sí o No."
 
+    @staticmethod
+    def la_corregida(separadas: list[dict], registro_id: str) -> int:
+        """Cuál de las cargas por lote corrige a la ya cargada: la de su lote, si sigue; las otras son nuevas, con el valor
+        actual. Si pasó a otros lotes, la primera, y todas llevan el precio por ha que se había dicho."""
+        k = next((n for n, d in enumerate(separadas) if d["lote_id"] == d.get("corrige_lote")), None)
+        for n, d in enumerate(separadas):
+            if k is None:
+                d.update({"a_otros_lotes": True} if n == 0 else {"precio_de": registro_id})
+            if n != (k or 0):
+                d.update(orden_id=None, orden=None, de_orden=None)       # la orden es de una sola
+        return k or 0
+
     def separar(self, datos: dict) -> list[dict] | None:
         """Una carga por lote, cuando la labor es de varios y no le falta nada en común. None si es de uno solo."""
         lotes = datos.get("lotes")
@@ -1455,6 +1462,8 @@ class Labor:
         """Decisión del 17/12/2026: con temporales no se calcula nada. Sin costo dicho, la carpida va con el precio por
         ha de referencia (RN-29); si no hay (o es "otra", que no tiene), se pregunta el costo."""
         datos["temporales_por_referencia"] = False
+        if datos.get("corrige_id"):              # conserva el costo que tenía
+            return None
         if (not datos.get("temporales") or datos.get("costo") or datos.get("sin_costo")
                 or datos["tipo"] not in ("carpida", "otra")):
             return None
@@ -1689,7 +1698,7 @@ class Labor:
         """Lo que dijo la persona sobre cómo se hizo. Los importes dichos se repiten también al encargado sin
         costos: son su dato y así puede corregir uno mal entendido (decisión del 6/12/2026)."""
         lineas = []
-        costo = None if datos.get("costo_callado") else datos.get("costo")
+        costo = datos.get("costo")
         dicho = (f": {fmt_plata(costo['importe'], costo.get('moneda') or 'USD')}"
                  f"{' por ha' if costo['por'] == 'ha' else ' en total'}") if costo else ""
         servicio = op.servicio(datos.get("tipo"), bool(datos.get("contratado")))
@@ -1808,7 +1817,7 @@ class Labor:
         c = labor.costos
         partes = []
         if c.costo_servicio_usd:
-            fuente = "lo que dijiste" if datos.get("costo") else "valor de referencia"
+            fuente = "lo que dijiste" if labor.costo_real else "valor de referencia"
             partes.append(f"servicio US$ {fmt_numero(c.costo_servicio_usd)} ({fuente})")
         if c.costo_insumos_usd:
             partes.append(f"insumos US$ {fmt_numero(c.costo_insumos_usd)}")

@@ -932,9 +932,9 @@ Si al anular el stock de un insumo queda negativo, el backend no avisa: la base 
 
 Edita una labor de cualquier fecha, con los permisos de anular (`puede_anular`). Para la persona es editar; por dentro se anula con motivo "Editada" y se carga corregida en la misma transacción (RN-09, RN-35), así que **vuelve con otro `id`**. El cuerpo es el de `POST /api/labores` con todos los datos, más `mantener_costo`.
 
-- `mantener_costo: true`: no se escribió un costo nuevo y vale el que tenía, también para quien no lo ve y aunque cambie `contratado`; va con `costo_real` en `null`. Si no, 422 "El costo se mantiene o se cambia, no las dos.".
+- `mantener_costo: true`: no se escribió un costo nuevo y vale el que tenía, también para quien no lo ve y aunque cambie `contratado`; va con `costo_real` en `null`. Para quien no ve costos es así aunque no se mande, si no viene un `costo_real`. Si vienen los dos, 422 "El costo se mantiene o se cambia, no las dos.".
 - **Precio del servicio (dueño, 28/12/2026):** se conserva el que tenía, aunque cambien la fecha, las ha, el lote o `contratado` y aunque la referencia ya sea otra. Si viene `costo_real`, vale ese. Si cambia el `tipo` (también el equipo de una pulverización) y no viene `costo_real`, va el de referencia actual, también con `mantener_costo: true`. Con `mantener_costo: false` y sin `costo_real`, un costo dicho se saca y va el de referencia actual. Un costo dicho como total sigue siendo ese total aunque cambien las ha.
-- **Campaña:** la siembra del mismo cultivo conserva la de su ciclo solo si la fecha sigue en el mismo año agrícola (RN-31).
+- **Campaña:** la siembra del mismo cultivo conserva la de su ciclo solo si la fecha sigue en el mismo año agrícola; si no, sale de la primera siembra del ciclo (RN-31).
 - Al editar, `costo_real` se admite también con servicio propio, para arreglar un valor mal cargado. Al cargar, no.
 - Lo que no se toca conserva su valor (RN-10): el precio de cada insumo que sigue y el dólar de un costo en pesos que no se cambió.
 - La orden de la que salió sigue hecha si no cambian el lote ni la labor; si cambian, vuelve a quedar pendiente y se avisa.

@@ -121,6 +121,7 @@ declare
   p public.producto;
   v_factor numeric;
   v_precio numeric;
+  v_antes public.labor_insumo;
 begin
   l := app.labor_admite_agregados(new.labor_id);
   select codigo into v_codigo from public.tipo_labor where id = l.tipo_labor_id;
@@ -155,7 +156,18 @@ begin
   else
     raise exception '% se carga en %, no en %', p.nombre, p.unidad, new.unidad using errcode = '23514';
   end if;
-  if new.dosis_ha is not null then
+  -- Una corrección que no toca las ha ni lo que se usó de este producto conserva la dosis y la cantidad juntas: si una se
+  -- vuelve a sacar de la otra, se corre un decimal y en bolsas puede descontar una de más.
+  if l.corrige_id is not null then
+    select i.* into v_antes from public.labor_insumo i join public.labor a on a.id = i.labor_id
+    where i.labor_id = l.corrige_id and a.ha = l.ha and i.producto_id = new.producto_id and i.unidad = new.unidad
+      and (i.dosis_ha = new.dosis_ha or i.cantidad = new.cantidad)
+    order by i.creado_en, i.id limit 1;
+  end if;
+  if v_antes.id is not null then
+    new.dosis_ha := v_antes.dosis_ha;
+    new.cantidad := v_antes.cantidad;
+  elsif new.dosis_ha is not null then
     new.cantidad := round(new.dosis_ha * l.ha, 3);
   else
     new.dosis_ha := round(new.cantidad / l.ha, 4);

@@ -487,7 +487,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
     if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
     Object.assign(antes, { anulada_en: horaArgentina(), anulada_por: u.id, motivo_anulacion: "Editada" });
     const guardado = antes.costo_real && { importe: antes.costo_real.importe, por: antes.costo_real.por, moneda: antes.costo_real.moneda };
-    const ev = evaluar(copia, cuerpo.mantener_costo === true ? { ...cuerpo, costo_real: cuerpo.tipo === antes.tipo ? guardado : null } : cuerpo, antes);
+    const ev = evaluar(copia, cuerpo.mantener_costo === true || (!cuerpo.costo_real && !veCostos(estado, u)) ? { ...cuerpo, costo_real: cuerpo.tipo === antes.tipo ? guardado : null } : cuerpo, antes);
     if (ev instanceof Response) return ev;
     const r = revision(copia, u, ev);
     const nueva = anotar(copia, u, ev);
