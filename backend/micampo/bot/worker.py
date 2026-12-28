@@ -156,6 +156,8 @@ OPCIONES_CON_ORDEN = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"),
 MOTIVO_DESHACER = "Deshecha por WhatsApp"
 MOTIVO_CORREGIDA = "Corregida por WhatsApp"
 DIAS_MODIFICAR = 7          # cuánto para atrás se puede corregir o anular por el bot
+CARGAS_A_BUSCAR = 60        # entre cuántas de esos días busca el modelo la que nombró la persona (28/12/2026)
+CARGAS_A_MOSTRAR = 8        # cuántas se listan para elegir si no se sabe cuál es
 _ORDINALES = {"primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5, "sexta": 6, "septima": 7,
               "octava": 8}
 _NUM_CARGA = r"(\d{1,2}|" + "|".join(_ORDINALES) + r")"
@@ -193,6 +195,7 @@ class Contexto:
     aviso: Tarea | None = None      # el envío de "escribiendo…": la respuesta sale después
     guardado: Tarea | None = None   # el audio que se está guardando mientras se responde
     adelanto: tuple[str, Tarea] | None = None   # (tipo o "consulta", la llamada al modelo que se pidió antes de saber)
+    lista_previa: list[str] | None = None   # las cargas de «¿cuál querés corregir?» que este mensaje no eligió
     tomado: float = field(default_factory=time.monotonic)   # cuándo se empezó con el mensaje, para medir la espera
 
 
@@ -487,12 +490,17 @@ class Worker:
             datos = tipo.desde_extraccion(extraido, referencia)
             if fragmento.tipo == "labor":
                 tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
+                tipo.marcar_ha_sueltas(datos, fragmento.fragmento)
                 tipo.marcar_momento(datos, sin_aclarar=dicho.tipo == "aplicacion")
                 if datos.get("momento") and habla_de_caldo(fragmento.fragmento):
                     extraido, uso = self.modelo.extraer("orden", fragmento.fragmento, contexto=self._contexto(c))
                     c.uso = c.uso.sumar(uso)
                     datos.update(tanque=a_texto(extraido.get("tanque")), caldo=a_texto(extraido.get("caldo")))
             cargas.append({"tipo": fragmento.tipo, "datos": datos, "estado": "pendiente"})
+            if fragmento.tipo == "combustible" and sum(f.tipo == "combustible" for f in fragmentos) == 1:
+                entrega = tipo.entrega_aparte(datos, fragmento.fragmento)
+                if entrega is not None:
+                    cargas.append({"tipo": fragmento.tipo, "datos": entrega, "estado": "pendiente"})
         relacionar([carga["datos"] for carga in cargas if carga["tipo"] == "labor" and not carga["datos"].get("de_orden")])
         self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": extracciones, "omitidas": omitidas},
                      inicio)
@@ -1880,12 +1888,13 @@ class Worker:
     # Corregir o anular una carga ya hecha (decisión del 17/12/2026, amplía RB-10) -------------------------------------
 
     def _modificar(self, c: Contexto, inicio: float) -> None:
-        """«me equivoqué, fue con dron», «borrá la otra»: el modelo elige cuál de las últimas cargas y qué quiere hacer;
-        si no se sabe cuál, se pregunta con la lista."""
+        """«me equivoqué, fue con dron», «borrá la otra»: el modelo elige cuál de las cargas de los últimos días y qué
+        quiere hacer. Si pueden ser varias, se pregunta con esas; si no se sabe, con las últimas. La misma lista no se
+        muestra dos veces seguidas: si no sirvió, se dice cómo nombrar la carga (logs del 27/12/2026)."""
         m = c.mensaje
         with self._tx(c, m["id"]) as conn:
             recientes = deshacer.recientes(conn, c.usuario, {t: tipo.tabla for t, tipo in TIPOS.items()},
-                                           DIAS_MODIFICAR)
+                                           DIAS_MODIFICAR, CARGAS_A_BUSCAR)
         if not recientes:
             self._evento(c, m["id"], "borrador", {"intencion": "modificar", "recientes": 0}, inicio)
             self._cerrar(c, "rechazado", Salida([textos.NADA_PARA_MODIFICAR.format(dias=DIAS_MODIFICAR)]),
@@ -1903,6 +1912,11 @@ class Worker:
                                               "recientes": len(opciones)}, inicio)
         if accion and len(numeros) == 1:
             self._modificar_carga(c, accion, opciones[numeros[0] - 1], m["texto"])
+            return
+        opciones = ([opciones[n - 1] for n in dict.fromkeys(numeros)] or opciones)[:CARGAS_A_MOSTRAR]
+        if c.lista_previa == [d["registro_id"] for d in opciones]:
+            self._cerrar(c, "rechazado", Salida([textos.NO_ENCUENTRO_LA_CARGA.format(dias=DIAS_MODIFICAR)]),
+                         error="no se encontró la carga para modificar")
             return
         que = {"anular": "anular", "corregir": "corregir"}.get(accion, "cambiar")
         pregunta = "\n".join([textos.CUAL_MODIFICAR.format(que=que)]
@@ -1932,6 +1946,7 @@ class Worker:
             self._cerrar(c, "cancelado", Salida([textos.NADA_CAMBIADO]))
             return
         if k is None:
+            c.lista_previa = [d["registro_id"] for d in opciones]
             self._mensaje_nuevo(c)
             return
         accion = mod["accion"] or ("anular" if re.search(r"borr|anul|elimin|sac[aá]|dos veces|repetid",

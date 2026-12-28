@@ -92,7 +92,7 @@ def test_hu01_el_bot_repite_todo_y_nada_se_guarda_hasta_el_si(worker, canal, adm
     worker.procesar_todo()
     pregunta = canal.ultimo()
     assert pregunta.texto == (
-        "Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+        "Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\nServicio propio.\n"
         "- Glifosato 48%: 2 l/ha.\n"
         "Ciclo: en preparación, sin cultivo.\n"
         "Costo: US$ 900 (US$ 18 por ha): servicio US$ 500 (valor de referencia) + insumos US$ 400.\n"
@@ -355,8 +355,7 @@ def test_rn11_fumigar_con_dron_se_carga_sin_preguntar(worker, canal, admin, envi
     modelo.extracciones["fumigué con dron el lote 1, 20 ha"] = extraccion(
         lote="lote 1", tipo="pulverizacion", equipo="dron", ha=20)
     r = conversar(worker, canal, enviar, est["tel_" + quien], "fumigué con dron el lote 1, 20 ha")
-    assert r.texto.startswith("Labor: Pulverización con dron en Lote 1, 20 ha, el jueves 3/12/2026.\nCiclo:")
-    assert "contratada" not in r.texto.lower() and "propio" not in r.texto
+    assert r.texto.startswith("Labor: Pulverización con dron en Lote 1, 20 ha, el jueves 3/12/2026.\nServicio propio.\nCiclo:")
     assert r.opciones == ["Sí", "Corregir", "Cancelar"] and labores(admin, est) == []
     conversar(worker, canal, enviar, est["tel_" + quien], "Sí")
     assert labores(admin, est)[0][1:4] == ("pulverizacion_dron", Decimal("20.00"), False)
@@ -369,7 +368,7 @@ def test_costo_contratado_dicho_se_repite_tambien_al_encargado(worker, canal, ad
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="disco", ha=40, contratado=True,
                                             costo={"importe": 20, "por": "ha", "moneda": "USD"})
     r = conversar(worker, canal, enviar, est["tel_encargado"], texto)
-    assert r.texto == ("Labor: Disco desencontrado en Lote 1, 40 ha, el jueves 3/12/2026.\nContratada: US$ 20 por ha.\n"
+    assert r.texto == ("Labor: Disco desencontrado en Lote 1, 40 ha, el jueves 3/12/2026.\nServicio contratado: US$ 20 por ha.\n"
                        "Ciclo: en preparación, sin cultivo.\n¿La cargo? Si algo está mal, decime qué cambia.")
 
 
@@ -438,7 +437,7 @@ def test_siembra_el_cultivo_sale_de_la_semilla_y_se_ven_kg_y_bolsas(worker, cana
     modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", ha=100,
                                             insumos=[{"producto": "dm 46i20", "dosis_ha": 70, "unidad": "kg"}])
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto.startswith("Labor: Siembra de Soja en Lote 1, 100 ha, el jueves 3/12/2026.\n"
+    assert r.texto.startswith("Labor: Siembra de Soja en Lote 1, 100 ha, el jueves 3/12/2026.\nServicio propio.\n"
                               "- DM 46i20: 70 kg/ha.\n")
 
 
@@ -464,7 +463,7 @@ def test_surcos_lo_dicho_se_ve_en_la_confirmacion_y_se_guarda(worker, canal, adm
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo, dicha))
     resumen = "Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026."
     # Las notas van al final, justo antes de la pregunta: primero la variedad, las cantidades y el costo.
-    assert r.texto.startswith(f"Labor: {resumen}\nCiclo: Soja 2026/27.\n")
+    assert r.texto.startswith(f"Labor: {resumen}\nServicio propio.\nCiclo: Soja 2026/27.\n")
     assert f"\nNotas: a {texto} cm entre surcos.\n¿La cargo?" in r.texto
     assert distancias(admin, est) == []
     assert conversar(worker, canal, enviar, est["tel_dueno"], "Sí").texto == f"Listo, cargué la labor: {resumen}"
@@ -484,7 +483,7 @@ def test_surcos_si_no_se_dice_no_se_pregunta_ni_se_nombra(worker, canal, admin, 
 def test_surcos_se_corrige_o_se_saca(worker, canal, admin, enviar, est, modelo, correccion, notas, guardada):
     modelo.extracciones["la distancia está mal"] = extraccion(distancia_surcos_cm=correccion)
     r = conversar(worker, canal, enviar, est["tel_dueno"], siembra(modelo), "la distancia está mal")
-    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\nCiclo: Soja 2026/27.\n")
+    assert r.texto.startswith(f"Labor: Siembra de Soja en Lote 1, 100 ha, el miércoles 2/12/2026.\nServicio propio.\nCiclo: Soja 2026/27.\n")
     assert f"\n{notas}¿La cargo?" in r.texto and ("Notas:" in r.texto) == bool(notas)
     conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
     assert distancias(admin, est) == [guardada]
@@ -513,7 +512,7 @@ def test_surcos_un_valor_absurdo_se_pregunta_y_no_traba_la_carga(worker, canal, 
 def test_surcos_fuera_de_la_siembra_no_se_anota_y_se_avisa(worker, canal, admin, enviar, est, modelo):
     texto = siembra(modelo, tipo="fertilizacion", cultivo=None, texto="fertilizamos el lote 1 a 52")
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto.startswith("Labor: Fertilización en Lote 1, 100 ha, el miércoles 2/12/2026.\n"
+    assert r.texto.startswith("Labor: Fertilización en Lote 1, 100 ha, el miércoles 2/12/2026.\nServicio propio.\n"
                               "La distancia entre surcos va solo en la siembra: no la anoto.\n")
     conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
     assert distancias(admin, est) == [None]
@@ -649,7 +648,7 @@ def test_hu02_corregir_la_dosis_de_un_insumo(worker, canal, admin, enviar, est, 
     r = conversar(worker, canal, enviar, est["tel_dueno"], "Corregir")
     assert r.texto.startswith("Decime el dato correcto.")
     r = conversar(worker, canal, enviar, est["tel_dueno"], "eran 3 litros de glifosato")
-    assert r.texto.startswith("Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\n"
+    assert r.texto.startswith("Labor: Pulverización con mosquito en Lote 1, 50 ha, el miércoles 2/12/2026.\nServicio propio.\n"
                               "- Glifosato 48%: 3 l/ha.")
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert stock(admin, est["glifo"]) == Decimal("-150")

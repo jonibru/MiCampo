@@ -129,6 +129,7 @@ def test_dos_lotes_en_un_mensaje(decir, admin, est):
         "Labor: Siembra de Soja en 2 lotes, 150 ha en total, el miércoles 2/12/2026.\n"
         "1. Lote 4 (Campo Sanchez): 100 ha, US$ 4.500.\n"
         "2. Lote 5 (Campo Sanchez): 50 ha, US$ 2.250.\n"
+        "Servicio propio.\n"
         "Ciclo: Soja 2026/27.\n"
         "Costo: US$ 6.750 en total (US$ 45 por ha).\n"
         "Ojo: va sin semilla. Decime cuál y cuántos kilos o bolsas por ha.\n"
@@ -149,6 +150,34 @@ def test_todo_el_campo(decir, admin, est, extraido):
     assert "en 2 lotes, 115 ha en total" in r
     decir("Sí")
     assert [f[1:4] for f in labores(admin, est)] == [("Kusmac", "Cloris viejo", Decimal(75)), ("Kusmac", "Lote 4", Decimal(40))]
+
+
+@pytest.fixture
+def con_hectareas(pool, est):
+    """Kusmac con lotes que se llaman por sus hectáreas."""
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        campo = next(k.id for k in c.listar_campos(conn) if k.nombre == "Kusmac")
+        for nombre, ha in (("Lote las 31", "31"), ("Lote las 38", "37"), ("Cloris nuevo", "35")):
+            c.crear_lote(conn, campo, nombre, ha)
+
+
+def test_un_lote_dicho_por_sus_hectareas_no_se_saltea(decir, admin, est, con_hectareas):
+    """Logs del 28/12/2026: el modelo dejó afuera «31 ha», que es el lote Las 31."""
+    r = decir("Se está pulverizando en lote Kusmac, 31 ha, Cloris viejo, Cloris nuevo y 38 ha.", tipo="pulverizacion",
+              campo="Kusmac", lote="Cloris viejo, Cloris nuevo y las 38", fecha_dicha="hoy", insumos=[GLIFO])
+    assert "en 4 lotes, 178 ha en total" in r and "Lote las 31 (Kusmac): 31 ha" in r
+    decir("Sí")
+    assert [f[2] for f in labores(admin, est)] == ["Cloris nuevo", "Cloris viejo", "Lote las 31", "Lote las 38"]
+
+
+@pytest.mark.parametrize("texto, lote, ha", [
+    ("hoy fumigué Cloris viejo y Cloris nuevo de Kusmac, 110 ha", "Cloris viejo y Cloris nuevo", None),   # las dos juntas
+    ("hoy fumigué Cloris viejo y Cloris nuevo de Kusmac, 31 ha", "Cloris viejo y Cloris nuevo", 31),      # son las ha
+    ("hoy fumigué Cloris viejo y Cloris nuevo de Kusmac, menos las 31 ha", "Cloris viejo y Cloris nuevo", None),
+])
+def test_las_hectareas_que_no_nombran_otro_lote_no_lo_agregan(decir, est, con_hectareas, texto, lote, ha):
+    r = decir(texto, tipo="pulverizacion", campo="Kusmac", lote=lote, ha=ha, fecha_dicha="hoy", insumos=[GLIFO])
+    assert "Las 31" not in r and "las 31" not in r
 
 
 def test_todo_el_campo_sin_saber_cual_se_pregunta(decir, admin, est):

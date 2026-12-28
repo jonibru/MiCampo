@@ -1,0 +1,22 @@
+nombre = "«Cancelar modificación» no cambia nada"
+origen = "Conversación del 27/12/2026 08:39, La Victoria (mensaje c2b41bfe-…): contestó que no podía responder eso"
+causa = "regla"
+
+[[turnos]]
+persona = "Hoy llovieron 12 mm"
+contiene = ["Lluvia: 12 mm"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la lluvia"]
+
+[[turnos]]
+persona = "Anulá la lluvia de hoy"
+contiene = ["¿La anulo?"]
+
+[[turnos]]
+persona = "Cancelar modificación."
+no_contiene = ["No te puedo responder"]
+
+[resultado]
+cargadas = { lluvia = 1 }

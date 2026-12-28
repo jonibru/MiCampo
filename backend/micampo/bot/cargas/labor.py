@@ -115,6 +115,8 @@ _TODO_EL_LOTE = re.compile(
     r"|(?:el\s+)?(?:lote|potrero)\s+(?:entero|completo)")
 SEMILLAS_METRO_MAXIMO = 200          # más que eso es otra cosa mal entendida (kilos, semillas por ha)
 SEMILLA = "semilla"                   # la que se dijo sin variedad, hasta saber el cultivo
+# «Kusmac, 31 ha, Cloris viejo y 38 ha»: hay lotes que se llaman por sus hectáreas («Las 31»).
+_HA_DICHAS = re.compile(r"(?<![\d.,])(\d+)\s*(?:ha|has|hs|hect[aá]reas?)\b", re.IGNORECASE)
 _HA = r"\b(?:ha|has|hectareas?|hectarea|son|fueron|de|en)\b"
 
 
@@ -474,6 +476,26 @@ class Labor:
             dijo = _DIJO_TOTAL if i["cantidad"] is not None else _DIJO_POR_HA
             if _con_cantidad(i) and not dijo.search(t):
                 i["sin_aclarar"] = True
+
+    @staticmethod
+    def marcar_ha_sueltas(datos: dict, texto: str) -> None:
+        """Las «31 ha» que la persona dijo y el modelo no puso como hectáreas: pueden ser un lote que se llama así."""
+        dichas = list(dict.fromkeys(_HA_DICHAS.findall(texto)))
+        if dichas and datos.get("ha") is None and not _MENOS.search(normalizar(texto)):
+            datos["ha_sueltas"] = dichas
+
+    @staticmethod
+    def _con_los_salteados(lotes, elegidos: list, sueltas: list[str]) -> list:
+        """Los lotes elegidos más los del mismo campo que se llaman por las hectáreas que se dijeron y quedaron afuera
+        (logs del 28/12/2026: faltó «Las 31»). Se ven en la confirmación. Un número que son las ha de un lote elegido, o de
+        todos juntos, no es otro lote."""
+        limpias = [l.ciclo.ha_limpias if l.ciclo else l.ha_limpias for l in elegidos]
+        campos = {c for l, c in lotes if l in elegidos}
+        for n in sueltas:
+            hallados = [l for l, c in lotes if c in campos and _norm_lote(l.nombre) == n]
+            if len(hallados) == 1 and hallados[0] not in elegidos and Decimal(n) not in (*limpias, sum(limpias)):
+                elegidos = [*elegidos, hallados[0]]
+        return elegidos
 
     def de_una_orden(self, texto: str, extraido: dict, referencia: date) -> dict:
         """«Hecho»: la labor de una orden pendiente, con lo que se haya dicho distinto. Sin fecha dicha, la de hoy (D1)."""
@@ -865,6 +887,7 @@ class Labor:
     # Resolver nombres contra la base ------------------------------------------------------------------------------
 
     def _resolver_lote(self, conn, datos: dict) -> Revision | None:
+        sueltas = datos.pop("ha_sueltas", None) or []                           # valen solo para lo que se dijo primero
         campos = listar_campos(conn)                                            # sin campos archivados (RF-01)
         lotes = [(l, c.nombre) for c in campos for l in c.lotes]
         if datos.get("lotes"):
@@ -916,7 +939,7 @@ class Labor:
                 return Revision(falta="lote", error=f"De los lotes que dijiste, no sé cuál es «{sin_lote}». Decime todos "
                                                     "de nuevo, por favor.")
             if varios:
-                return self._tomar_varios(conn, datos, varios, lotes)
+                return self._tomar_varios(conn, datos, self._con_los_salteados(lotes, varios, sueltas), lotes)
             encontrados = self._lotes_del_campo(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
         if len(encontrados) == 1:
             datos["lote_id"] = str(encontrados[0].id)
@@ -1280,7 +1303,7 @@ class Labor:
 
     def _costo_de_temporales(self, conn, datos: dict) -> Revision | None:
         """Decisión del 17/12/2026: con temporales no se calcula nada. Sin costo dicho, la carpida va con el precio por
-        ha de referencia vigente a su fecha (RN-29); si no hay (o es "otra", que no tiene), se pregunta el costo."""
+        ha de referencia (RN-29); si no hay (o es "otra", que no tiene), se pregunta el costo."""
         datos["temporales_por_referencia"] = False
         if (not datos.get("temporales") or datos.get("costo") or datos.get("sin_costo")
                 or datos["tipo"] not in ("carpida", "otra")):
@@ -1519,8 +1542,9 @@ class Labor:
         costo = datos.get("costo")
         dicho = (f": {fmt_plata(costo['importe'], costo.get('moneda') or 'USD')}"
                  f"{' por ha' if costo['por'] == 'ha' else ' en total'}") if costo else ""
-        if datos.get("contratado"):
-            lineas.append(f"Contratada{dicho}.")
+        servicio = op.servicio(datos.get("tipo"), bool(datos.get("contratado")))
+        if servicio:
+            lineas.append(f"{servicio}{dicho}.")
         elif costo:
             lineas.append(f"Costo{dicho}.")
         no_usado = datos.get("costo_no_usado")

@@ -183,7 +183,8 @@ def test_un_cambio_crea_una_fila_nueva_y_no_pisa_la_anterior(app, m):
                tipo(app, "siembra")) == 35
 
 
-def test_valor_vigente_por_fecha_y_concepto(app, m, admin):
+def test_una_labor_usa_el_valor_actual_sin_mirar_la_fecha(app, m, admin):
+    """RN-29 (28/12/2026): el último valor cargado vale también para una fecha anterior a él."""
     ref_historico(admin, m, "servicio_labor", 30, "2026-06-01", "siembra")
     ref_historico(admin, m, "servicio_labor", 35, "2026-11-15", "siembra")
     ref_historico(admin, m, "servicio_labor", 36, "2026-11-15", "siembra")   # corrección del mismo día: gana la última
@@ -196,8 +197,8 @@ def test_valor_vigente_por_fecha_y_concepto(app, m, admin):
         r = app.execute("select valor from app.valor_referencia_vigente(%s, %s::date, %s)",
                         (concepto, fecha, tipo_labor)).fetchone()
         return r[0] if r else None
-    assert vig("servicio_labor", "2026-05-31", siembra) == 30    # antes del primero: usa el primero
-    assert vig("servicio_labor", "2026-11-14", siembra) == 30
+    assert vig("servicio_labor", "2026-05-31", siembra) == 36    # antes del primero
+    assert vig("servicio_labor", "2026-11-14", siembra) == 36
     assert vig("servicio_labor", "2026-11-15", siembra) == 36
     assert vig("pulverizacion", "2026-12-01", mosquito) == 8
     assert vig("pulverizacion", "2026-12-01", siembra) is None    # nunca se cargó
@@ -402,12 +403,17 @@ def test_costo_del_servicio_con_el_valor_de_referencia_vigente(app, m):
     assert fila(app, "labor", otra)["costo_servicio_usd"] == 400
 
 
-def test_una_labor_cargada_tarde_usa_el_valor_que_regia_en_su_fecha(app, m, admin):
+def test_una_labor_cargada_tarde_usa_el_valor_actual(app, m, admin):
+    """RN-29 (28/12/2026). Lo ya cargado no cambia cuando se carga un valor nuevo (RN-10)."""
     ref_historico(admin, m, "servicio_labor", 30, "2026-06-01", "disco")
     ref_historico(admin, m, "servicio_labor", 35, "2026-12-01", "disco")
     ctx(app, m["dueno"], m["est"])
-    assert fila(app, "labor", labor(app, m, "disco", "2026-11-10", ha=10))["costo_servicio_usd"] == 300
+    assert fila(app, "labor", labor(app, m, "disco", "2026-11-10", ha=10))["costo_servicio_usd"] == 350
     assert fila(app, "labor", labor(app, m, "disco", "2026-12-05", ha=10))["costo_servicio_usd"] == 350
+    vieja = labor(app, m, "disco", "2026-05-20", ha=10)              # anterior al primer valor
+    ref(app, m, "servicio_labor", 40, tipo_labor="disco")
+    assert fila(app, "labor", vieja)["costo_servicio_usd"] == 350
+    assert fila(app, "labor", labor(app, m, "disco", "2026-05-21", ha=10))["costo_servicio_usd"] == 400
 
 
 def test_pulverizacion_por_equipo_sin_exigir_equipo_propio(app, m):
@@ -666,11 +672,11 @@ def test_carpida_con_el_valor_de_referencia_por_ha(app, m):
     assert (f["costo_servicio_usd"], f["costo_total_ha_usd"], f["costo_incompleto"]) == (300, 15, False)
 
 
-def test_carpida_usa_el_valor_que_regia_en_su_fecha(app, m, admin):
+def test_carpida_usa_el_valor_actual(app, m, admin):
     ref_historico(admin, m, "servicio_labor", 10, "2026-06-01", "carpida")
     ref_historico(admin, m, "servicio_labor", 14, "2026-11-15", "carpida")
     ctx(app, m["encargado"], m["est"])
-    assert fila(app, "labor", labor(app, m, "carpida", "2026-11-10", ha=10))["costo_servicio_usd"] == 100
+    assert fila(app, "labor", labor(app, m, "carpida", "2026-11-10", ha=10))["costo_servicio_usd"] == 140
     assert fila(app, "labor", labor(app, m, "carpida", "2026-11-20", ha=10))["costo_servicio_usd"] == 140
 
 

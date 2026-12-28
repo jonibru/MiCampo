@@ -424,6 +424,27 @@ def test_compre_5000_y_ya_trajeron_2000_son_dos_cargas(worker, canal, admin, env
     assert "Ojo: no tenías gasoil a favor." in canal.ultimo().texto
 
 
+@pytest.mark.parametrize("frase", ["Ayer compré, eh, 60.000 litros de gasoil, que me trajeron 15.000 nomás.",
+                                   "ayer compré 60 mil litros de gasoil y ya me trajeron 15 mil"])
+def test_la_entrega_dicha_con_la_compra_no_se_pierde(worker, canal, admin, enviar, est, modelo, frase):
+    """Logs del 28/12/2026: el modelo leyó solo la compra y el saldo quedó con 15.000 litros de más."""
+    modelo.extracciones[frase] = {"movimiento": "compra", "litros": 60000, "fecha_dicha": "ayer"}
+    texto = decir(worker, canal, enviar, est["tel_dueno"], frase)
+    assert "1. Compra de gasoil: 60.000 litros" in texto and "2. Gasoil que trajeron: 15.000 litros" in texto
+    assert "Te quedan 45.000 l a favor." in texto
+    decir(worker, canal, enviar, est["tel_dueno"], "si")
+    assert movimientos(admin, est) == [("compra", 60000), ("entrega", 15000)]
+
+
+@pytest.mark.parametrize("frase", ["compré 5000 litros de gasoil, todavía no me trajeron 2000",
+                                   "compré 5000 litros de gasoil, trajeron 5000",
+                                   "compré 5000 litros de gasoil, trajeron el 50%, trajeron 40% ayer",
+                                   "compré 5000 litros de gasoil, trajeron 1000 el lunes y trajeron 500 ayer"])
+def test_si_no_es_clara_la_entrega_no_se_adivina(worker, canal, enviar, est, modelo, frase):
+    modelo.extracciones[frase] = {"movimiento": "compra", "litros": 5000}
+    assert decir(worker, canal, enviar, est["tel_dueno"], frase).startswith("Compra de gasoil: 5.000 litros")
+
+
 def test_dos_cargas_y_se_cargan_juntas(worker, canal, admin, enviar, est, modelo):
     frase = "trajeron 2000 litros de gasoil de los 5000 que compré"
     modelo.clasificaciones[frase] = Clasificacion("carga", [

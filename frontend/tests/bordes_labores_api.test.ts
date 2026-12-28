@@ -109,12 +109,12 @@ describe("plata", () => {
     expect(despues.cuerpo.labores[0].costos).toEqual(antes.cuerpo.labores[0].costos);
   });
 
-  it("RN-29: un valor cargado hoy rige desde hoy; una labor de ayer cargada hoy usa el valor vigente ayer", async () => {
+  it("RN-29 (28/12/2026): una labor de ayer cargada hoy usa el valor actual, aunque se haya cargado hoy", async () => {
     await pedir(D, "/api/valores-referencia", { valores: [{ concepto: "servicio_labor", tipo_labor: "pulverizacion_mosquito", valor: "20" }] });
     const ayer = new Date(`${hoyS()}T12:00:00Z`);
     ayer.setUTCDate(ayer.getUTCDate() - 1);
     const r = await pedir(D, "/api/labores/revisar", { ...base, fecha: ayer.toISOString().slice(0, 10), tipo: "pulverizacion_mosquito" });
-    expect(r.cuerpo.costos.precio_servicio_ha_usd).toBe("12.0000");
+    expect(r.cuerpo.costos.precio_servicio_ha_usd).toBe("20.0000");
   });
 });
 
