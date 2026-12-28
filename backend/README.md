@@ -145,7 +145,7 @@ Una foto (JPG, PNG o WebP) o un PDF que llega de un número registrado se lee y,
 
 El QR no está firmado: sirve para leer sin errores, no prueba que la factura sea auténtica. Lo leído queda en el paso `documento_leido` de `evento_bot`. Si se cambian las instrucciones o el esquema (`lector/formato.py`), subir su `VERSION`.
 
-**Medir con facturas reales.** `herramientas/probar_facturas.py` lee las de una carpeta `facturas_prueba/` (está en `.gitignore`) y compara con lo revisado a mano. No toca la base; cada factura es una llamada paga. Las opciones están al principio del archivo.
+**Medir con facturas reales.** `herramientas/probar_facturas.py` lee las de una carpeta `facturas_prueba/` (está en `.gitignore`) y sus subcarpetas, y compara con lo revisado a mano. No toca la base; cada factura es una llamada paga. Las opciones están al principio del archivo.
 
 ## Correr el servicio
 

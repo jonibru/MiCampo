@@ -276,6 +276,13 @@ def resolver(conn, item: dict, nuevo) -> bool:
         item["opciones"] = [{**como_opcion(e), "marca": marca} for e, marca in suenan]
         item.update(ofrecer_nuevo=True, por_consonantes=True)
         return True
+    activo = item.get("principio_activo")                    # el que aclara una factura al lado de la marca
+    if activo:
+        del_activo = [e for e in los_que_coinciden(conn, activo, buscar_productos(conn, activo, para=para))
+                      if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
+        if del_activo:
+            item["opciones"], item["ofrecer_nuevo"] = como_opciones(del_activo[:RESULTADOS]), True
+            return True
     item["nuevo"] = nuevo(item)                               # RB-28: no está en ningún lado, se crea
     return False
 

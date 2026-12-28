@@ -6,6 +6,7 @@ Carpeta de entrada (no se commitea: son datos de proveedores):
 
     facturas_prueba/
       01.jpg                 foto (.jpg, .png o .webp) o PDF
+      fotos/02.jpg           también busca en las subcarpetas
       01.json                opcional: lo que dice la factura, revisado a mano, para contar los aciertos
 
 Con ANTHROPIC_API_KEY en backend/.env o en el entorno, desde backend/:
@@ -70,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
         print("Falta ANTHROPIC_API_KEY en backend/.env", file=sys.stderr)
         return 2
-    archivos = [(a, t) for a in sorted(args.carpeta.glob("*")) if se_puede_leer(t := mimetypes.guess_type(a.name)[0])]
+    archivos = [(a, t) for a in sorted(args.carpeta.rglob("*")) if se_puede_leer(t := mimetypes.guess_type(a.name)[0])]
     if not archivos:
         print("No hay fotos ni PDF en la carpeta.", file=sys.stderr)
         return 2

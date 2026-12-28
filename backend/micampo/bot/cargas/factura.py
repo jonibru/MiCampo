@@ -5,8 +5,11 @@ se buscan por nombre, lo que falta se pregunta y nada se carga sin el "Sí". Las
 - Litros y kilos: 10 bidones de 20 l son 200 l. Si la factura no dice cuánto trae cada envase, se pregunta.
 - El precio es el importe del renglón, que ya tiene el descuento. Uno en cero (bonificado) va sin precio, para que no baje el de
   referencia (RN-04).
+- «LIFELINE (Glufosinato de amonio 28%)»: el producto lleva la concentración, para no tomarlo por uno de 20%, y si la marca no
+  está entre los productos se busca el principio activo.
 - Una factura en pesos que se paga en dólares va en dólares, al cambio que dice el papel: es lo que se debe (28/12/2026).
 """
+import re
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -31,6 +34,7 @@ CATEGORIAS = {
     "otro": "otro producto para el campo (alambre, lubricantes, herramientas)",
 }
 _EN_LITROS_O_KILOS = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante")
+_ACTIVO = re.compile(r"\(\s*([^\W\d][^()+]{4,}?)\s*(\d+(?:[.,]\d+)?)\s*%\s*\)")      # uno solo: una mezcla se conoce por la marca
 _POR_UNIDAD = ("silobolsa", "repuesto")
 _BULTOS = ("bolsa", "envase", "unidad", "otra")
 
@@ -58,6 +62,17 @@ def _cantidad(r: dict) -> tuple[Decimal | None, str | None, Decimal | None]:
     return cantidad, unidad, None
 
 
+def _nombre(r: dict) -> tuple[str, str | None]:
+    """El producto y, si el papel lo aclara entre paréntesis, su principio activo con la concentración."""
+    m = _ACTIVO.search(r["descripcion"] or "") if r["categoria"] in _EN_LITROS_O_KILOS else None
+    if m is None:
+        return r["producto"], None
+    nombre, numero = _ACTIVO.sub("", r["producto"]).strip() or m[1], m[2].replace(".", ",")
+    if numero not in re.findall(r"\d+(?:,\d+)?", nombre.replace(".", ",")):
+        nombre += f" {numero}%"
+    return nombre, f"{m[1]} {numero}%"
+
+
 def pasar(lectura: Lectura) -> DeFactura:
     d, items, avisos, afuera, gasoil = lectura.datos, [], [], [], []
     cambio = controles.cambio_a_dolares(d)
@@ -71,7 +86,8 @@ def pasar(lectura: Lectura) -> DeFactura:
             importe = (importe / cambio).quantize(Decimal("0.01"), ROUND_HALF_UP)
         if cantidad is None and r["cantidad"] is not None:
             avisos.append(f"{r['producto']}: la factura dice {fmt_numero(r['cantidad'])} y no aclara cuánto trae cada envase.")
-        items.append({"producto": r["producto"], "cantidad": cantidad, "unidad": unidad, "precio": importe or None,
+        producto, activo = _nombre(r)
+        items.append({"producto": producto, "principio_activo": activo, "cantidad": cantidad, "unidad": unidad, "precio": importe or None,
                       "precio_por": "total" if importe else None, "categoria": r["categoria"], "cultivo": r["cultivo"],
                       "kg_por_bolsa": kg_por_bolsa})
     if afuera:

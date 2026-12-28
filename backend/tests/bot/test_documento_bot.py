@@ -122,6 +122,23 @@ def test_en_pesos_que_se_paga_en_dolares(worker, canal, modelo, admin, enviar, e
         ("USD", Decimal("615.76"))]
 
 
+def test_una_marca_desconocida_se_busca_por_su_principio_activo(worker, canal, modelo, admin, enviar, est, mandar):
+    """La marca no está, pero el papel aclara qué es: se pregunta si es ese, y nunca se elige solo (RB-26)."""
+    modelo.documento = facturas.leida(facturas.renglon("Zafral", descripcion="ZAFRAL (Glifosato 48%) X 20 LTS"))
+    mandar(est["tel_dueno"])
+    assert canal.ultimo().texto == "«Zafral 48%»: ¿cuál?\n1. Glifosato 48% (US$ 4 por litro)\n2. Ninguno, crearlo nuevo"
+    decir(worker, enviar, est["tel_dueno"], "1")
+    assert "Zafral 48% (equivale a Glifosato 48%)" in canal.ultimo().texto
+    decir(worker, enviar, est["tel_dueno"], "Cancelar")
+
+    mandar(est["tel_dueno"], media="foto-2")
+    decir(worker, enviar, est["tel_dueno"], "2")
+    assert "Zafral 48%: $ 1.000.000 en total; producto nuevo: herbicida" in canal.ultimo().texto
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    assert admin.execute("select nombre from producto where establecimiento_id = %s order by creado_en desc limit 1",
+                         (est["est"],)).fetchone()[0].startswith("Zafral")
+
+
 def test_un_proveedor_que_termina_en_punto_no_lleva_dos(canal, modelo, est, mandar):
     modelo.documento = facturas.leida(emisor="Cooperativa Agrícola Ltda.")
     mandar(est["tel_dueno"])

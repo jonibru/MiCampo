@@ -172,6 +172,23 @@ def test_las_percepciones_no_son_un_error():
     assert lectura(facturas.leida(otros_impuestos=Decimal(30000), total=Decimal(1240000))).avisos == ()
 
 
+def test_el_combustible_puede_traer_todos_los_impuestos_en_el_renglon():
+    """Estación de servicio: el importe es el total, con IVA, ITC y dióxido de carbono; la cantidad lleva tres decimales."""
+    gasoil = facturas.renglon("Gasoil", categoria="combustible", unidad="l", contenido=None, contenido_unidad=None,
+                              cantidad=5694.76, precio_unitario=87.8, importe=500000.02)
+    leido = lectura(facturas.leida(gasoil, neto=339049.60, iva=71200.42, otros_impuestos=89750, total=500000.02))
+    assert leido.avisos == () and controles.precios_con_iva(leido.datos) is True
+
+
+def test_en_dolares_con_su_equivalente_en_pesos():
+    """El dólar «a efectos impositivos» de una factura en dólares no cambia nada: ya está en dólares."""
+    leido = lectura(facturas.leida(facturas.renglon(precio_unitario=140, importe=1400), moneda="USD", neto=1400, iva=294,
+                                   total=1694, tipo_cambio=1593))
+    de = pasar(leido)
+    assert leido.avisos == () and de.extraido["moneda"] == "USD" and "tipo_cambio" not in de.factura
+    assert de.extraido["items"][0]["precio"] == 1400
+
+
 def test_el_precio_puede_ser_por_litro_y_el_bulto_por_bidon():
     assert lectura(facturas.leida(facturas.renglon(precio_unitario=5000))).avisos == ()
 
@@ -224,6 +241,19 @@ def test_cantidades(cambios, cantidad, unidad, kg):
     item = pasar(lectura(facturas.leida(facturas.renglon(**cambios)))).extraido["items"][0]
     assert (item["cantidad"], item["unidad"], item["kg_por_bolsa"]) == (cantidad, unidad, kg)
     assert (item["precio"], item["precio_por"]) == (1000000, "total")
+
+
+@pytest.mark.parametrize("descripcion, leyo, cambios, producto, activo", [
+    ("MARCA (Glufosinato de Amonio 28%) x 20 LTS", "Marca", {}, "Marca 28%", "Glufosinato de Amonio 28%"),
+    ("MARCA (Imazetapir 10.6%) x 20LTS", "Marca (Imazetapir 10.6%)", {}, "Marca 10,6%", "Imazetapir 10,6%"),
+    ("MARCA 60 WG (Metsulfuron 60%) x KG", "Marca 60 WG", {}, "Marca 60 WG", "Metsulfuron 60%"),      # ya lo dice
+    ("MARCA DUO (Alfacipermetrina 20% + Acetamiprid 10%)", "Marca Duo", {}, "Marca Duo", None),       # una mezcla
+    ("GLIFOSATO 48% (ENV 20)", "Glifosato 48%", {}, "Glifosato 48%", None),
+    ("SEMILLA (Germinación 90%)", "Semilla", {"categoria": "semilla"}, "Semilla", None)])
+def test_la_concentracion_y_el_principio_activo_del_parentesis(descripcion, leyo, cambios, producto, activo):
+    r = facturas.renglon(leyo, **{"descripcion": descripcion, **cambios})
+    item = pasar(lectura(facturas.leida(r))).extraido["items"][0]
+    assert (item["producto"], item["principio_activo"]) == (producto, activo)
 
 
 def test_lo_bonificado_va_sin_precio():

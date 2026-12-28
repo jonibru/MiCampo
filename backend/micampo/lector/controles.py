@@ -59,7 +59,8 @@ def precios_con_iva(datos: dict) -> bool | None:
     if suma is not None and iva:
         if neto is not None and parecidos(suma, neto, n):
             return False
-        if total is not None and parecidos(suma, total - (datos["otros_impuestos"] or 0), n):
+        # En el combustible el importe del renglón puede traer todos los impuestos, no solo el IVA.
+        if total is not None and any(parecidos(suma, t, n) for t in (total - (datos["otros_impuestos"] or 0), total)):
             return True
     if datos["precios_de_los_renglones"] != "no_se_sabe":
         return datos["precios_de_los_renglones"] == "con_iva"
@@ -126,6 +127,8 @@ def revisar(datos: dict, hoy: date | None = None) -> list[str]:
             esperado = None if total is None else total - otros
             if esperado is not None and not precios_con_iva(datos):
                 esperado -= iva or 0
+            elif total is not None and parecidos(suma, total, n):
+                esperado = total
         else:
             esperado = neto
         if esperado is not None and not parecidos(suma, esperado, n):
