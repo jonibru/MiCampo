@@ -26,7 +26,7 @@ def stock(admin, producto):
                          (producto,)).fetchone()[0]
 
 
-def test_de_maquina_propia_a_servicio(cliente, est, admin):  # noqa: F811
+def test_de_propio_a_servicio(cliente, est, admin):  # noqa: F811
     referencia(cliente, est, "rolo_picador", "15")
     vieja = cargar(cliente, est, tipo="rolo_picador", ha="80")
     assert vieja["costos"]["costo_total_usd"] == "1200.00"
@@ -34,7 +34,7 @@ def test_de_maquina_propia_a_servicio(cliente, est, admin):  # noqa: F811
               "costo_real": {"importe": "22", "por": "ha", "moneda": "USD"}}
     rev = ok(editar(cliente, est, vieja["id"], revisar=True, **cuerpo))
     assert rev["cambios"] == [
-        {"dato": "Hecha con", "antes": "Máquina propia", "despues": "Servicio contratado"},
+        {"dato": "Cómo se hizo", "antes": "Servicio propio", "despues": "Servicio contratado"},
         {"dato": "Costo del servicio por ha", "antes": "US$ 15", "despues": "US$ 22"},
         {"dato": "Costo total", "antes": "US$ 1.200", "despues": "US$ 1.760"}]
     # Revisar no deja nada hecho.
@@ -68,7 +68,7 @@ def test_lo_que_no_se_toca_conserva_su_precio(cliente, est, admin):  # noqa: F81
     assert stock(admin, p["producto_id"]) == -150
     assert admin.execute("select precio_unitario_usd from movimiento_stock where producto_id = %s and anulada_en is null",
                          (p["producto_id"],)).fetchone()[0] == 4
-    # Editada otra vez, sigue con el precio del primer día; con otra fecha, el servicio toma el que regía ese día.
+    # Editada otra vez, sigue con el precio del primer día.
     otra = ok(editar(cliente, est, nueva["id"], ha="40", insumos=[{**usa, "dosis_ha": "3"}]))
     assert (otra["costos"]["costo_servicio_usd"], otra["costos"]["costo_insumos_usd"]) == ("240.00", "480.00")
     assert stock(admin, otro["producto_id"]) == 0
@@ -87,7 +87,7 @@ def test_el_costo_en_pesos_conserva_su_dolar(cliente, est, admin, dolar_actual):
     assert antes and nueva["costo_real"] == {"importe": "12000.0000", "por": "ha", "moneda": "ARS", "tipo_cambio": "500.0000"}
 
 
-def test_costo_con_maquina_propia_solo_al_editar(cliente, est):  # noqa: F811
+def test_costo_con_servicio_propio_solo_al_editar(cliente, est):  # noqa: F811
     referencia(cliente, est, "disco", "8")
     costo = {"importe": "15", "por": "ha", "moneda": "USD"}
     r = cliente.post("/api/labores", json=labor(est, tipo="disco", costo_real=costo), headers=est["h_dueno"])
@@ -181,3 +181,71 @@ def test_la_base_no_deja_corregir_una_que_no_se_anulo(cliente, est, app):  # noq
             app.execute("insert into labor (establecimiento_id, lote_id, tipo_labor_id, fecha, ha, corrige_id) values "
                         "(%s, %s, (select id from tipo_labor where codigo = 'disco'), '2026-12-02', 10, %s)",
                         (est["est"], est["lote"], vieja["id"]))
+
+
+# El precio al corregir (dueño, 28/12/2026): el que tenía, salvo que se escriba otro o cambie el tipo de labor ------------
+
+@pytest.mark.parametrize("cambio, servicio", [
+    ({"fecha": "2026-11-20"}, "200.00"), ({"ha": "10"}, "40.00"), ({"contratado": True}, "200.00"),
+    ({"costo_real": {"importe": "7", "por": "ha", "moneda": "USD"}}, "350.00")])
+def test_corregir_conserva_el_precio_que_tenia(cliente, est, cambio, servicio):  # noqa: F811
+    referencia(cliente, est, "rolo_picador", "4")
+    vieja = cargar(cliente, est, tipo="rolo_picador")                     # 50 ha x 4
+    referencia(cliente, est, "rolo_picador", "15")
+    cuerpo = {"tipo": "rolo_picador", "mantener_costo": "costo_real" not in cambio, **cambio}
+    assert ok(editar(cliente, est, vieja["id"], **cuerpo))["costos"]["costo_servicio_usd"] == servicio
+    # Una labor nueva sigue usando el valor actual (RN-29).
+    assert cargar(cliente, est, tipo="rolo_picador", fecha="2026-11-20")["costos"]["costo_servicio_usd"] == "750.00"
+
+
+@pytest.mark.parametrize("real", [None, {"importe": "22", "por": "ha", "moneda": "USD"}, {"importe": "500", "por": "total", "moneda": "ARS"}])
+def test_otro_tipo_de_labor_va_con_la_referencia_actual(cliente, est, real, dolar_actual):  # noqa: F811
+    dolar_actual(1000)
+    referencia(cliente, est, "disco", "3")
+    referencia(cliente, est, "rolo_picador", "4")
+    vieja = cargar(cliente, est, tipo="disco", contratado=bool(real), costo_real=real)
+    referencia(cliente, est, "rolo_picador", "15")
+    nueva = ok(editar(cliente, est, vieja["id"], tipo="rolo_picador", mantener_costo=True))
+    assert nueva["costos"]["costo_servicio_usd"] == "750.00" and nueva["costo_real"] is None
+
+
+def test_cambiar_la_fecha_no_cambia_el_dolar_del_costo(cliente, est, admin, dolar_actual):  # noqa: F811
+    dolar_actual(1000)
+    vieja = cargar(cliente, est, tipo="disco", contratado=True, costo_real={"importe": "12000", "por": "ha", "moneda": "ARS"})
+    admin.execute("update labor set tipo_cambio = 500 where id = %s", (vieja["id"],))
+    nueva = ok(editar(cliente, est, vieja["id"], tipo="disco", contratado=True, fecha="2026-11-20", mantener_costo=True))
+    assert nueva["costo_real"]["tipo_cambio"] == "500.0000"
+    # Un importe nuevo con otra fecha va con el dólar de esa fecha.
+    otra = ok(editar(cliente, est, nueva["id"], tipo="disco", contratado=True, fecha="2026-11-21",
+                     costo_real={"importe": "13000", "por": "ha", "moneda": "ARS"}))
+    assert otra["costo_real"]["tipo_cambio"] == "1000.0000"
+
+
+def test_el_encargado_pasa_a_servicio_propio_y_su_costo_sigue(cliente, est):  # noqa: F811
+    referencia(cliente, est, "disco", "8")
+    suya = cargar(cliente, est, "h_encargado", tipo="disco", contratado=True,
+                  costo_real={"importe": "22", "por": "ha", "moneda": "USD"})
+    nueva = ok(editar(cliente, est, suya["id"], "h_encargado", tipo="disco", contratado=False, mantener_costo=True))
+    vista = ok(cliente.get(f"/api/labores/{nueva['id']}", headers=est["h_dueno"]))["labor"]
+    assert vista["contratado"] is False and vista["costos"]["costo_servicio_usd"] == "1100.00"
+
+
+@pytest.mark.parametrize("resiembra", [False, True])
+@pytest.mark.parametrize("fecha, campana", [("2026-05-06", 2026), ("2026-04-20", 2025)])
+def test_la_campana_sigue_a_la_fecha_si_cambia_de_ano_agricola(cliente, est, admin, fecha, campana, resiembra):  # noqa: F811
+    """Trigo sembrado el 28/4 (2025/26): corregido al 6/5 es de la 2026/27 (RN-31)."""
+    trigo = next(c["id"] for c in ok(cliente.get("/api/configuracion", headers=est["h_dueno"]))["cultivos"] if c["nombre"] == "Trigo")
+    vieja = cargar(cliente, est, tipo="siembra", cultivo_id=trigo, fecha="2026-04-28")
+    assert vieja["ciclo"]["nombre"] == "Trigo 2025/26"
+    if resiembra:                                        # con otra siembra, el ciclo no se vuelve a abrir
+        cargar(cliente, est, tipo="siembra", cultivo_id=trigo, fecha="2026-05-20", ha="10", resiembra=True)
+    nueva = ok(editar(cliente, est, vieja["id"], tipo="siembra", cultivo_id=trigo, fecha=fecha))
+    assert nueva["ciclo"]["nombre"] == f"Trigo {campana}/{campana % 100 + 1}"
+    assert admin.execute("select campana_anio from ciclo where id = %s", (nueva["ciclo"]["id"],)).fetchone()[0] == campana
+
+
+def test_escribir_el_mismo_costo_no_es_un_cambio(cliente, est):  # noqa: F811
+    real = {"importe": "22", "por": "ha", "moneda": "USD"}
+    suya = cargar(cliente, est, "h_encargado", tipo="disco", contratado=True, costo_real=real)
+    r = editar(cliente, est, suya["id"], "h_encargado", tipo="disco", contratado=True, costo_real=real)
+    assert (r.status_code, r.json()["mensaje"]) == (422, "No cambiaste nada.")

@@ -23,8 +23,8 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - "**¿Qué puedo cargar?**" o "**ayuda**": responde con la lista de lo que hace y ejemplos.
 - Para anular lo último que se cargó: **"deshacer"** o **"anulá la última"**. Muestra la carga y pide "Sí".
 - También se puede **corregir o anular una carga propia de los últimos 7 días** ("me equivoqué, fue con dron", "cargaste dos veces, borrá la otra"). Si no queda claro cuál es, muestra la lista.
-- Una **labor** se puede corregir o anular aunque sea de hace hasta un año o se haya cargado en el panel, diciendo cuál fue y en qué lote: "el rolo picador del 5 de diciembre en Aranda Norte fue con servicio, a 22 dólares". Muestra solo lo que cambia y pide "Sí". El dueño, cualquiera; el encargado, solo las suyas. Lo que no se toca conserva su precio.
-- Al confirmar una labor con máquina propia, recuerda que el costo se puede cambiar si fue un servicio tercerizado.
+- Una **labor** se puede corregir o anular aunque sea de hace hasta un año o se haya cargado en el panel, diciendo cuál fue y en qué lote: "el rolo picador del 5 de diciembre en Aranda Norte fue con servicio, a 22 dólares". Muestra solo lo que cambia y pide "Sí". El dueño, cualquiera; el encargado, solo las suyas. Conserva el precio que tenía, salvo que se diga uno nuevo; si cambia el tipo de labor y no se dice precio, va el de referencia actual. Si la corrección no cambia nada, no guarda nada.
+- Al confirmar una labor con servicio propio, a quien ve costos le recuerda que el costo se puede cambiar si fue un servicio contratado.
 
 ## Qué puede cargar
 

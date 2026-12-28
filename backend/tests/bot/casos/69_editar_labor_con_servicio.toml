@@ -4,7 +4,7 @@ causa = "clasificador"
 
 [[turnos]]
 persona = "Ayer pasamos el rolo picador en Las 80, todo el lote."
-contiene = ["Rolo picador", "servicio tercerizado"]
+contiene = ["Rolo picador", "servicio contratado"]
 
 [[turnos]]
 persona = "Sí"

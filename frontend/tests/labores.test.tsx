@@ -208,7 +208,7 @@ describe("cargar una labor", () => {
     const form = screen.getByRole("form", { name: "Cargar labor" });
     expect(form).toHaveClass("pasos");
     const titulos = Array.from(form.querySelectorAll(".paso")).map((e) => e.textContent);
-    expect(titulos).toEqual(["¿En qué lote?", "¿Cuándo?", "¿Qué se hizo?", "Insumos", "¿Con qué se hizo?"]);
+    expect(titulos).toEqual(["¿En qué lote?", "¿Cuándo?", "¿Qué se hizo?", "Insumos", "¿Cómo se hizo?"]);
   });
 
   it("si no se pudo guardar, la vista va al error y el campo con problema recibe el foco", async () => {
@@ -226,7 +226,7 @@ describe("cargar una labor", () => {
   it("con servicio y el costo real en pesos: se guarda en US$ al tipo de cambio (RN-01, RF-10)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
-    await usuario.click(screen.getByRole("button", { name: "Servicio" }));
+    await usuario.click(screen.getByRole("button", { name: "Servicio contratado" }));
     await usuario.type(screen.getByLabelText(/^Cuánto costó/), "30000");
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     await usuario.click(screen.getByRole("button", { name: "Total" }));
@@ -238,7 +238,7 @@ describe("cargar una labor", () => {
   it("en pesos no se pide tipo de cambio: se usa el actual (RN-01, RN-16)", async () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
-    await usuario.click(screen.getByRole("button", { name: "Servicio" }));
+    await usuario.click(screen.getByRole("button", { name: "Servicio contratado" }));
     await usuario.type(screen.getByLabelText(/^Cuánto costó/), "30000");
     await usuario.click(screen.getByRole("button", { name: "Total" }));
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
@@ -254,9 +254,9 @@ describe("cargar una labor", () => {
     const { usuario } = await abrirFormulario();
     await llenar(usuario, "La Loma · Lote 2", "Fertilización");
     expect(screen.queryByLabelText("Costo")).not.toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Servicio" }));
+    await usuario.click(screen.getByRole("button", { name: "Servicio contratado" }));
     expect(screen.getByLabelText(/^Cuánto costó/)).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Máquina propia" }));
+    await usuario.click(screen.getByRole("button", { name: "Servicio propio" }));
     expect(screen.queryByLabelText("Costo")).not.toBeInTheDocument();
   });
 

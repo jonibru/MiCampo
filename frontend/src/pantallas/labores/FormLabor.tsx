@@ -119,10 +119,10 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
   const [distanciaEscrita, setDistanciaEscrita] = useState(arranque.distanciaEscrita);
   const [notas, setNotas] = useState(arranque.notas);
   const [descripcion, setDescripcion] = useState(arranque.descripcion);
-  // null = no se tocó: máquina propia, salvo el dron y el avión, que casi siempre se contratan (28/12/2026).
+  // null = no se tocó: servicio propio, salvo el dron y el avión, que casi siempre se contratan (28/12/2026).
   const [conServicio, setConServicio] = useState<boolean | null>(arranque.contratado);
   const contratado = conServicio ?? (grupo === "pulverizacion" && (equipo === "dron" || equipo === "avion"));
-  const [importe, setImporte] = useState(arranque.importe);
+  const [importeEscrito, setImporte] = useState<string | null>(null); // null = no se tocó
   const [por, setPor] = useState<"ha" | "total">(arranque.por);
   const [moneda, setMoneda] = useState<"USD" | "ARS">(arranque.moneda);
   const [insumos, setInsumos] = useState<InsumoForm[]>(arranque.insumos);
@@ -135,7 +135,7 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
   const clave = useRef<{ firma: string; clave: string } | null>(null);
   const firmaInicial = useRef<string | null>(null);
   const vacio = !(loteIds.join() !== (loteInicial ?? "") || fechaElegida || grupo || Object.values(haEscritas).some(Boolean)
-    || cultivoElegido || distancia || notas || descripcion || conServicio || importe || insumos.length > 0);
+    || cultivoElegido || distancia || notas || descripcion || conServicio || importeEscrito || insumos.length > 0);
 
   const lotes = (campos.data?.campos ?? []).flatMap((c) => c.lotes.map((l) => ({ campo: c.nombre, lote: l })));
   // Los elegidos, en el orden de la lista: es el orden en que se mandan y en que se ven al revisar.
@@ -149,6 +149,9 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
   const codigo = esPulverizacion ? `pulverizacion_${equipo}` : esResiembra ? "siembra" : grupo;
   const tipo = tipos.find((t) => t.codigo === codigo);
   const esSiembra = codigo === "siembra";
+  // Al editar, el costo que tenía sigue mientras no se escriba otro; con otro tipo de labor ya no vale (dueño, 28/12/2026).
+  const otroTipo = !!editar && codigo !== editar.labor.tipo.codigo;
+  const importe = importeEscrito ?? (otroTipo ? "" : arranque.importe);
   // La carpida manual y "otra" se costean con lo que cuesta, sin "contraté el servicio" (17/12/2026): la carpida, si no
   // se dice, con su precio por ha de referencia; "otra", sin valor de referencia.
   const costoDicho = tipo?.costeo === "costo_dicho";
@@ -229,8 +232,10 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
       descripcion: codigo === "otra" ? descripcion.trim() : null, contratado: !sinContratar && contratado, costo_real: costoReal, insumos: lista,
     };
     if (editar) {
-      // Sin tocar el costo vale el guardado: conserva el dólar y lo que no se manda a quien no ve costos (RN-10, RB-18).
-      const mantener = importe === arranque.importe && por === arranque.por && moneda === arranque.moneda && comun.contratado === arranque.contratado;
+      // Sin un precio nuevo sigue el que tenía, con su dólar (RN-10). A quien no ve costos el campo le llega vacío: si lo
+      // deja así, el costo se mantiene (RB-18).
+      const mantener = importe.trim() === "" ? !verCostos || arranque.importe === "" || otroTipo
+        : !otroTipo && importe === arranque.importe && por === arranque.por && moneda === arranque.moneda;
       return { datos: { ...comun, lote_id: loteId, ha: haN, mantener_costo: mantener, costo_real: mantener ? null : costoReal } };
     }
     return { datos: enVarios ? { ...comun, lotes: porLote } : { ...comun, lote_id: loteId, ha: haN } };
@@ -342,6 +347,7 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
   /** Una semilla solo va en una siembra, y del cultivo elegido (RN-36). */
   const admiteProducto = (p: ResultadoProducto) => p.categoria !== "semilla" || (esSiembra && (!cultivoId || p.cultivo?.id === cultivoId));
 
+  const sigueElCosto = !!editar && !otroTipo && (!verCostos || arranque.importe === "");
   const haLimpias = lote ? formatearSinCeros(limpiasDe(lote)) : null;
   if (revisionVigente) {
     const r = revisionVigente.r;
@@ -625,18 +631,18 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
       </section>
 
       {tipo && !sinContratar && (
-        <section className="hoja seccion" aria-label="Con qué se hizo">
-          <h2 className="seccion__titulo paso">¿Con qué se hizo?</h2>
-          <div className="opciones opciones--mitades" role="group" aria-label="¿Con qué se hizo?">
-            <button type="button" className={`boton${contratado ? "" : " boton--elegido"}`} aria-pressed={!contratado} onClick={() => setConServicio(false)}>Máquina propia</button>
-            <button type="button" className={`boton${contratado ? " boton--elegido" : ""}`} aria-pressed={contratado} onClick={() => setConServicio(true)}>Servicio</button>
+        <section className="hoja seccion" aria-label="Cómo se hizo">
+          <h2 className="seccion__titulo paso">¿Cómo se hizo?</h2>
+          <div className="opciones opciones--mitades" role="group" aria-label="¿Cómo se hizo?">
+            <button type="button" className={`boton${contratado ? "" : " boton--elegido"}`} aria-pressed={!contratado} onClick={() => setConServicio(false)}>Servicio propio</button>
+            <button type="button" className={`boton${contratado ? " boton--elegido" : ""}`} aria-pressed={contratado} onClick={() => setConServicio(true)}>Servicio contratado</button>
           </div>
-          {!contratado && verCostos && !(editar && importe.trim()) && <Referencia codigo={codigo} />}
-          {!contratado && !editar && <p className="suave">Si fue un servicio tercerizado, tocá Servicio y poné lo que te cobraron.</p>}
+          {!contratado && verCostos && (!editar || (!sigueElCosto && !importe.trim())) && <Referencia codigo={codigo} />}
+          {!contratado && !editar && <p className="suave">Si te lo hicieron, tocá Servicio contratado y poné lo que te cobraron.</p>}
           {(contratado || editar) && (
             <CostoDicho
               etiqueta="Cuánto costó (opcional)" importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda}
-              error={errores["costo_real.importe"]} ayuda={editar && !verCostos ? "Si lo dejás vacío, sigue el costo que tenía." : "Si lo dejás vacío se usa el valor de referencia."}
+              error={errores["costo_real.importe"]} ayuda={sigueElCosto ? SIGUE_EL_COSTO : "Si lo dejás vacío se usa el valor de referencia."}
             />
           )}
           {contratado && enVarios && por === "total" && <p className="suave">Se reparte entre los lotes según sus hectáreas.</p>}
@@ -649,7 +655,7 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
           <CostoDicho
             etiqueta="Cuánto costó (opcional)" importe={importe} setImporte={setImporte} por={por} setPor={setPor} moneda={moneda} setMoneda={setMoneda}
             error={errores["costo_real.importe"]}
-            ayuda={costoDicho ? "Si lo dejás vacío, queda con costo incompleto hasta que se cargue." : "Si lo dejás vacío se usa el precio por ha de referencia de la carpida."}
+            ayuda={sigueElCosto ? SIGUE_EL_COSTO : costoDicho ? "Si lo dejás vacío, queda con costo incompleto hasta que se cargue." : "Si lo dejás vacío se usa el precio por ha de referencia de la carpida."}
           />
           {enVarios && por === "total" && <p className="suave">Se reparte entre los lotes según sus hectáreas.</p>}
         </section>
@@ -661,9 +667,11 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
   );
 }
 
+const SIGUE_EL_COSTO = "Si lo dejás vacío, sigue el costo que tenía.";
+
 type Datos = DatosLabor | DatosVariasLabores | DatosEdicion;
 
-/** Lo que cuesta por ha con la máquina propia, según los valores de referencia. Solo para quien ve costos (RB-18). */
+/** Lo que cuesta por ha con servicio propio, según los valores de referencia. Solo para quien ve costos (RB-18). */
 function Referencia({ codigo }: { codigo: string }) {
   const valor = useValores().data?.servicios.find((s) => s.tipo_labor.codigo === codigo);
   if (!valor) return null;

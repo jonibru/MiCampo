@@ -29,7 +29,7 @@ describe("formulario: errores del backend que no tienen dónde mostrarse", () =>
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByRole("button", { name: "Servicio" }));
+    await usuario.click(screen.getByRole("button", { name: "Servicio contratado" }));
     await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "15000");
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     await revisarYGuardar(usuario);

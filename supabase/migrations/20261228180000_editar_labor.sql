@@ -4,8 +4,9 @@
 -- otra con los datos corregidos. `corrige_id` dice a cuál corrige: así se sabe quién la cargó primero, quién la editó y qué
 -- cambió. Las ya corregidas por el bot antes de esto quedan sin ese dato.
 --
--- Lo que no se toca conserva su precio (RN-10): el del servicio, si siguen el tipo y la fecha; el dólar, si sigue la fecha; y
--- el de cada producto que ya estaba. Lo que se agrega va con el precio de hoy, como en cualquier carga.
+-- Corregir conserva el precio que tenía (dueño, 28/12/2026; RN-10, RN-29): el del servicio, salvo que se diga uno nuevo o
+-- cambie el tipo de labor, que toma el de referencia actual; el dólar de un costo en pesos que no se cambió; y el de cada
+-- producto que ya estaba. Lo que se agrega va con el precio de hoy, como en cualquier carga.
 
 alter table public.labor
   add column corrige_id uuid,
@@ -57,7 +58,9 @@ begin
   -- RN-01: importes en pesos con el tipo de cambio vigente a la fecha de la labor, o el que se diga.
   new.tipo_cambio_fuente := null;
   if new.moneda = 'ARS' then
-    if new.tipo_cambio is null and v_antes.moneda = 'ARS' and v_antes.fecha = new.fecha then
+    if new.tipo_cambio is null and v_antes.moneda = 'ARS'
+       and (v_antes.fecha = new.fecha or (v_antes.precio_ha_declarado is not distinct from new.precio_ha_declarado
+                                          and v_antes.costo_declarado is not distinct from new.costo_declarado)) then
       new.tipo_cambio := v_antes.tipo_cambio;                 -- el mismo dólar con que se había cargado (RN-10)
       new.tipo_cambio_fuente := v_antes.tipo_cambio_fuente;
     elsif new.tipo_cambio is null then
@@ -83,13 +86,13 @@ begin
       v_ciclo.ha_limpias, new.ha using errcode = '23514', hint = 'ha_de_mas';
   end if;
 
-  -- Precio del servicio por ha: el dicho o el de referencia vigente a la fecha (RN-10, RN-11, RN-29).
+  -- Precio del servicio por ha: el dicho, el que tenía la que se corrige o el de referencia actual (RN-10, RN-11, RN-29).
   new.valor_referencia_id := null;
   new.precio_servicio_ha_usd := null;
   if new.precio_ha_declarado is not null then
     new.precio_servicio_ha_usd := round(new.precio_ha_declarado / coalesce(new.tipo_cambio, 1), 4);
   elsif new.costo_declarado is null and v_antes.valor_referencia_id is not null
-        and v_antes.tipo_labor_id = new.tipo_labor_id and v_antes.fecha = new.fecha then
+        and v_antes.tipo_labor_id = new.tipo_labor_id then
     new.valor_referencia_id := v_antes.valor_referencia_id;   -- el valor con que se había costeado (RN-10)
     new.precio_servicio_ha_usd := v_antes.precio_servicio_ha_usd;
   elsif new.costo_declarado is null and v_tipo.costeo = 'por_ha' then

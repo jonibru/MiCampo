@@ -1,11 +1,12 @@
 """Editar por WhatsApp una labor ya cargada, aunque sea vieja o se haya cargado en el panel, y aclarar que el costo se puede
 cambiar si fue un servicio (pedido del 28/12/2026; RB-05, RB-09, RB-18, RN-09, RN-10)."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 from bot.test_juntas_y_modificar_bot import PULVERIZACION, conversar, extraccion
 from bot.test_juntas_y_modificar_bot import _frases, est  # noqa: F401
+from db.helpers import labor_vieja_con_temporales
 from micampo.bot import textos
 from micampo.bot.modelo import Clasificacion
 from micampo.db import transaccion
@@ -47,7 +48,7 @@ def test_corrige_una_vieja_cargada_en_el_panel(worker, canal, admin, enviar, est
     r = conversar(worker, canal, enviar, est["tel"], ROLO)
     assert r.texto == (
         "✏️ Corrijo la labor: Rolo picador en Lote 1 (Campo), 80 ha, el jueves 5/11/2026.\nCambia:\n"
-        "- Hecha con: Máquina propia → Servicio contratado\n"
+        "- Cómo se hizo: Servicio propio → Servicio contratado\n"
         "- Costo del servicio por ha: US$ 15 → US$ 22\n"
         "- Costo total: US$ 1.200 → US$ 1.760\nLo demás queda igual.\n" + textos.CORRIJO).replace("Lote 1 (Campo)", r.texto.split(" en ", 1)[1].split(", 80 ha")[0])
     assert vigentes(admin, est) == [("rolo_picador", False, Decimal("1200.00"), None, "panel")]     # todavía nada
@@ -56,11 +57,11 @@ def test_corrige_una_vieja_cargada_en_el_panel(worker, canal, admin, enviar, est
     assert vigentes(admin, est) == [("rolo_picador", True, Decimal("1760.00"), rolo, "bot")]
 
 
-def test_solo_el_costo_de_una_con_maquina_propia(worker, canal, admin, enviar, est, modelo, rolo):  # noqa: F811
+def test_solo_el_costo_de_una_con_servicio_propio(worker, canal, admin, enviar, est, modelo, rolo):  # noqa: F811
     texto = "corregí el rolo picador del lote 1, el costo era 25 la hectárea"
     pedir(modelo, texto, extraccion(costo={"importe": 25, "por": "ha", "moneda": "USD"}))
     r = conversar(worker, canal, enviar, est["tel"], texto)
-    assert "US$ 15 → US$ 25" in r.texto and "Hecha con" not in r.texto
+    assert "US$ 15 → US$ 25" in r.texto and "Cómo se hizo" not in r.texto
     conversar(worker, canal, enviar, est["tel"], "Sí")
     assert vigentes(admin, est)[0][1:3] == (False, Decimal("2000.00"))
 
@@ -123,4 +124,100 @@ def test_al_cargar_aclara_que_pudo_ser_un_servicio(worker, canal, admin, enviar,
     modelo.interpretaciones[texto] = {"accion": "corregir"}
     modelo.extracciones[texto] = SERVICIO
     r = conversar(worker, canal, enviar, est["tel"], texto)
-    assert "Contratada: US$ 22 por ha." in r.texto and textos.SI_FUE_SERVICIO not in r.texto
+    assert "Servicio contratado: US$ 22 por ha." in r.texto and textos.SI_FUE_SERVICIO not in r.texto
+
+
+# El precio al corregir (dueño, 28/12/2026) ----------------------------------------------------------------------------
+
+def referencia(pool, est, tipo, valor):  # noqa: F811
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        val.cargar_valores(conn, [val.ValorNuevo("servicio_labor", valor, tipo)])
+
+
+def test_corregir_la_fecha_de_una_recien_cargada_no_cambia_el_precio(worker, canal, admin, enviar, est, modelo, pool):  # noqa: F811
+    """Es el camino de las cargas de la semana (PR 179)."""
+    conversar(worker, canal, enviar, est["tel"], PULVERIZACION, "Sí")                     # US$ 10 por ha
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        val.cargar_valores(conn, [val.ValorNuevo("pulverizacion", "30", "pulverizacion_mosquito")])
+    texto = "me equivoqué, la fumigada fue el 1/12"
+    pedir(modelo, texto, extraccion(fecha_dicha="1/12"))
+    r = conversar(worker, canal, enviar, est["tel"], texto)
+    assert "- Fecha: 03/12/2026 → 01/12/2026\nLo demás queda igual." in r.texto
+    conversar(worker, canal, enviar, est["tel"], "Sí")
+    assert vigentes(admin, est)[0][2] == Decimal("1800.00")                               # 100 ha x (10 + 2 l x 4)
+
+
+def test_otro_tipo_va_con_la_referencia_actual_y_si_vuelve_sigue_el_suyo(worker, canal, admin, enviar, est, modelo, pool):  # noqa: F811
+    referencia(pool, est, "disco", "9")
+    cargar(pool, est, contratado=True, precio_ha_declarado=Decimal(22))
+    texto, vuelve = "el rolo picador del lote 1 en realidad fue disco", "no, era rolo picador, pero 40 ha"
+    pedir(modelo, texto, extraccion(tipo="disco"))
+    r = conversar(worker, canal, enviar, est["tel"], texto)
+    assert "US$ 22 → US$ 9" in r.texto
+    modelo.interpretaciones[vuelve] = {"accion": "corregir"}
+    modelo.extracciones[vuelve] = extraccion(tipo="rolo_picador", ha=40)
+    r = conversar(worker, canal, enviar, est["tel"], vuelve)
+    assert "- Hectáreas: 80 ha → 40 ha\n" in r.texto and "por ha:" not in r.texto
+    conversar(worker, canal, enviar, est["tel"], "Sí")
+    assert vigentes(admin, est)[0][:3] == ("rolo_picador", True, Decimal("880.00"))
+
+
+# Qué se ofrece y qué se guarda ----------------------------------------------------------------------------------------
+
+def test_la_lluvia_de_un_lote_no_ofrece_solo_labores(worker, canal, admin, enviar, est, modelo, pool):  # noqa: F811
+    conversar(worker, canal, enviar, est["tel"], "llovieron 12 mm", "Sí")
+    cargar(pool, est, "disco")
+    texto = "me equivoqué en la lluvia del lote 1, eran 30"
+    pedir(modelo, texto, extraccion(), cargas=())
+    r = conversar(worker, canal, enviar, est["tel"], texto)
+    assert "Lluvia: 12 mm" in r.texto and "Disco" not in r.texto
+    # Si solo nombra el lote, puede ser cualquiera: van la reciente y la labor vieja.
+    texto = "me equivoqué en lo del lote 1, eran 30"
+    pedir(modelo, texto, extraccion(), cargas=())
+    r = conversar(worker, canal, enviar, est["tel"], texto)
+    assert r.texto.startswith("¿Cuál de estas cargas querés corregir?\n1. Lluvia") and "2. Labor: Disco" in r.texto
+
+
+@pytest.mark.parametrize("texto, dias", [
+    ("la pulverización del 1 de noviembre", [1]), ("la pulverización del 1/11 en el lote 1", [1]),
+    ("la pulverización del primero de noviembre", [1]), ("la pulverización del 2/11/2026 eran 40 ha", [2]),
+    ("la pulverización del 2 del 11", [2]), ("la pulverización del 3/8", None),
+    ("la pulverización del lote 1 fue el 1/11", None), ("la pulverización del 1/11 no fue el 1/11, fue el 2/11", [1])])
+def test_la_fecha_dicha_filtra_antes_de_cortar(pool, est, texto, dias):  # noqa: F811
+    from micampo.bot.cargas.labor import MAX_NOMBRADAS, Labor
+    for n in range(15):
+        cargar(pool, est, "pulverizacion_mosquito", date(2026, 11, 1) + timedelta(days=n))
+    with transaccion(pool, est["dueno"], est["est"], "bot") as conn:
+        halladas = [l.fecha.day for l in Labor().nombradas(conn, texto, date(2026, 12, 3))]
+    assert halladas == (dias or list(range(15, 15 - MAX_NOMBRADAS, -1)))
+
+
+def test_al_encargado_no_se_le_dice_el_costo_de_los_temporales(worker, canal, admin, enviar, est, modelo, pool):  # noqa: F811
+    tel = admin.execute("select telefono_whatsapp from usuario where id = %s", (est["encargado"],)).fetchone()[0]
+    ciclo = admin.execute("select ciclo_id from labor where id = %s", (cargar(pool, est, "disco"),)).fetchone()[0]
+    vieja = labor_vieja_con_temporales(admin, est, ciclo)
+    admin.execute("update labor set creado_por = %s where id = %s", (est["encargado"], vieja))
+    texto = "me equivoqué en la carpida del lote 1"
+    pedir(modelo, texto, extraccion())
+    r = conversar(worker, canal, enviar, tel, texto)
+    assert "Carpida" in r.texto and r.texto.endswith(textos.NO_CAMBIA_NADA)
+    assert "180" not in r.texto and "US$" not in r.texto and "Costo" not in r.texto
+
+
+@pytest.mark.parametrize("que", [extraccion(), extraccion(ha=80)])
+def test_una_correccion_sin_cambios_no_guarda_nada(worker, canal, admin, enviar, est, modelo, rolo, que):  # noqa: F811
+    pedir(modelo, "corregí el rolo picador del lote 1", que)
+    r = conversar(worker, canal, enviar, est["tel"], "corregí el rolo picador del lote 1")
+    assert r.texto.endswith(textos.NO_CAMBIA_NADA) and r.opciones == ["Cancelar"]
+    assert conversar(worker, canal, enviar, est["tel"], "Sí").texto == textos.NADA_CAMBIADO
+    assert vigentes(admin, est) == [("rolo_picador", False, Decimal("1200.00"), None, "panel")]
+    assert admin.execute("select count(*) from labor where establecimiento_id = %s", (est["est"],)).fetchone()[0] == 1
+
+
+def test_una_lluvia_sin_cambios_tampoco(worker, canal, admin, enviar, est, modelo):  # noqa: F811
+    conversar(worker, canal, enviar, est["tel"], "llovieron 12 mm", "Sí")
+    pedir(modelo, "corregí la lluvia de hoy", {})
+    r = conversar(worker, canal, enviar, est["tel"], "corregí la lluvia de hoy")
+    assert r.texto.endswith(textos.NO_CAMBIA_NADA)
+    assert conversar(worker, canal, enviar, est["tel"], "Sí").texto == textos.NADA_CAMBIADO
+    assert admin.execute("select count(*) from lluvia where establecimiento_id = %s", (est["est"],)).fetchone()[0] == 1

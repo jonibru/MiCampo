@@ -134,7 +134,7 @@ def test_dos_lotes_en_un_mensaje(decir, admin, est):
         "Costo: US$ 6.750 en total (US$ 45 por ha).\n"
         "Ojo: va sin semilla. Decime cuál y cuántos kilos o bolsas por ha.\n"
         "Notas: a 52 cm entre surcos, 11 semillas por metro.\n\n"
-        "Si fue un servicio tercerizado, decime cuánto te cobraron y lo cambio.\n\n¿Las cargo?")
+        "Si fue un servicio contratado, decime cuánto te cobraron y lo cambio.\n\n¿Las cargo?")
     assert labores(admin, est) == []
     assert decir("Sí").startswith("Listo, cargué las 2:")
     assert labores(admin, est) == [("siembra", "Campo Sanchez", "Lote 4", Decimal(100), Decimal(4500)),
