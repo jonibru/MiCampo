@@ -271,7 +271,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
         servicio = realUsd;
         precioHa = mulDiv(realUsd, pot10(4), ha);
       } else {
-        const ref = valorA(estado, `servicio:${tipo.codigo}`, fecha);
+        const ref = valorA(estado, `servicio:${tipo.codigo}`);
         if (ref !== null) {
           precioHa = aBig(ref, 4)!;
           servicio = mulDiv(precioHa, ha, pot10(4));

@@ -91,6 +91,9 @@ CORREGIDA = "Listo, corregí {nombre}: {resumen}."
 CONFIRMAR_ANULAR = "Anulo esta carga:\n\n{resumen}.\n\n¿La anulo?"
 NADA_PARA_MODIFICAR = ("No encontré cargas tuyas hechas por acá en los últimos {dias} días. Para cambiar otra, "
                        "entrá al panel.")
+NO_ENCUENTRO_LA_CARGA = ("No encuentro esa carga entre las que hiciste por acá en los últimos {dias} días. Decime qué fue, "
+                         "el lote y el día, por ejemplo: «corregir la siembra del lote 2 del 21/12». Si es más vieja o la "
+                         "cargaste en el panel, cambiala desde ahí.")
 CUAL_MODIFICAR = "¿Cuál de tus últimas cargas querés {que}?"
 RESPONDE_NUMERO = "Respondé con el número."
 MODIFICAR_VENCIDO = "Se venció la pregunta y no cambié nada."
@@ -277,7 +280,9 @@ _SOLO_SI = _AFIRMA | {"de", "una", "esta", "todo", "asi", "es", "eso", "carga", 
 # Lo mismo para cancelar («no no, dejalo», «eh, no, cancelala»).
 _CANCELA = {"cancelar", "cancela", "cancelala", "cancelalo", "dejalo", "dejala", "deja", "anula", "anulala",
             "olvidalo", "olvidala", "olvidate", "cargues"}
-_SOLO_CANCELAR = _CANCELA | {"no", "la", "lo", "nada", "gracias", "mejor", "todas", "todo", "ninguna", "las"}
+_SOLO_CANCELAR = _CANCELA | {"no", "la", "lo", "nada", "gracias", "mejor", "todas", "todo", "ninguna", "las",
+                              "el", "los", "modificacion", "modificaciones", "correccion", "correcciones", "cambio",
+                              "cambios"}      # «cancelar modificación» (logs del 27/12/2026)
 _NIEGA = {"no", "nop", "nunca", "pero", "cancela", "cancelar", "cancelala", "espera", "corregir", "corregi", "mal"}
 
 

@@ -18,6 +18,12 @@ import { ETIQUETA_UNIDAD } from "./Insumos";
 
 const EQUIPO: Record<Equipo, string> = { mosquito: "Mosquito", dron: "Dron", avion: "Avión" };
 
+/** Si el servicio fue propio o contratado. En la carpida y en "otra" no se pregunta: solo se dice si figura contratada. */
+function servicioDe(l: Labor): string | null {
+  if (l.contratado) return "Servicio contratado";
+  return l.tipo.codigo === "carpida" || l.tipo.codigo === "otra" ? null : "Servicio propio";
+}
+
 interface Anulacion {
   labor: Labor;
   motivo: string | null;
@@ -117,6 +123,7 @@ function Datos({ labor: l }: { labor: Labor }) {
           <dt>Lote</dt><dd>{l.lote.campo} · {l.lote.nombre}</dd>
           <dt>Hectáreas</dt><dd>{formatearSinCeros(l.ha)} ha{l.distancia_surcos_cm && `, a ${formatearSinCeros(l.distancia_surcos_cm)} cm`}</dd>
           {l.tipo.equipo && <><dt>Equipo</dt><dd>{EQUIPO[l.tipo.equipo]}</dd></>}
+          {servicioDe(l) && <><dt>Cómo se hizo</dt><dd>{servicioDe(l)}</dd></>}
           {l.notas && <><dt>Notas</dt><dd>{l.notas}</dd></>}
           {l.descripcion && <><dt>Qué se hizo</dt><dd>{l.descripcion}</dd></>}
           {l.personal_propio && <><dt>Hecha por</dt><dd>Personal propio</dd></>}

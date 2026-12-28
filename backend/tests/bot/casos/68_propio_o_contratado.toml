@@ -1,0 +1,19 @@
+nombre = "«¿El rolo picador es propio o contratado?» se contesta con el historial"
+origen = "Consulta de los logs del 28/12/2026: contestó que no podía responder eso"
+causa = "alcance"
+
+[[turnos]]
+persona = "Hoy pasamos rolo picador en el lote 2 de Sánchez, contratado a 25 dólares la hectárea"
+contiene = ["Rolo picador", "Lote 2", "Servicio contratado: US$ 25 por ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[[turnos]]
+persona = "¿El rolo picador del lote 2 de Sánchez es propio o contratado?"
+contiene = ["Rolo picador", "Servicio contratado"]
+no_contiene = ["No te puedo responder"]
+
+[resultado]
+cargadas = { labor = 1 }
