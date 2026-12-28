@@ -22,8 +22,10 @@ from micampo.fechas import ZONA
 log = logging.getLogger(__name__)
 
 CARPETA = "audios-whatsapp"
+CARPETA_DOCUMENTOS = "documentos-whatsapp"      # fotos y PDF (20261228232414_documentos_bot.sql), con el mismo usuario
 EXTENSIONES = {"audio/ogg": "ogg", "audio/opus": "opus", "audio/mpeg": "mp3", "audio/mp4": "m4a",
-               "audio/aac": "aac", "audio/amr": "amr", "audio/wav": "wav", "audio/webm": "webm"}
+               "audio/aac": "aac", "audio/amr": "amr", "audio/wav": "wav", "audio/webm": "webm",
+               "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf"}
 
 
 class ErrorAlmacen(Exception):
@@ -59,7 +61,8 @@ class AlmacenSupabase:
     """Storage de Supabase con la sesión del usuario técnico. Pide un token nuevo antes de que venza el actual."""
 
     def __init__(self, url: str, clave_publicable: str, email: str, password: str, timeout: float = 20.0,
-                 reloj=time.monotonic):
+                 reloj=time.monotonic, carpeta: str = CARPETA):
+        self._carpeta = carpeta
         self._url = url.rstrip("/")
         self._clave = clave_publicable
         self._email = email
@@ -111,9 +114,8 @@ class AlmacenSupabase:
 
     # Audios -------------------------------------------------------------------------------------------------------
 
-    @staticmethod
-    def _objeto(ruta: str) -> str:
-        return f"{CARPETA}/{urllib.parse.quote(ruta)}"
+    def _objeto(self, ruta: str) -> str:
+        return f"{self._carpeta}/{urllib.parse.quote(ruta)}"
 
     def guardar(self, ruta: str, datos: bytes, tipo_mime: str) -> None:
         estado, respuesta = self._con_sesion("POST", f"/storage/v1/object/{self._objeto(ruta)}", datos,

@@ -83,6 +83,7 @@ class ModeloFalso:
     llamadas: list[tuple] = field(default_factory=list)
     preguntas: list[str | None] = field(default_factory=list)          # la pregunta que recibió cada extracción
     contextos: list[tuple[str, str | None]] = field(default_factory=list)   # (llamada, contexto que recibió)
+    documento: dict | None = None                          # lo que "lee" en una foto o un PDF
     falla: Exception | None = None
 
     def _uso(self):
@@ -147,6 +148,12 @@ class ModeloFalso:
         if n:
             return {"accion": "corregir", "cargas": [int(n.group(1))]}, self._uso()
         return {"accion": "no_se_entiende" if modo == "pendientes" else "no_se_sabe", "cargas": []}, self._uso()
+
+    def leer_documento(self, sistema, contenido, esquema):
+        self.llamadas.append(("leer_documento", contenido))
+        if self.falla:
+            raise self.falla
+        return dict(self.documento), self._uso()
 
     def extraer(self, tipo, texto, actual=None, pregunta=None, contexto=None):
         self.llamadas.append(("extraer", tipo, texto, actual))

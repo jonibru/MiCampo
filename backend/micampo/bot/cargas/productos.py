@@ -262,6 +262,9 @@ def resolver(conn, item: dict, nuevo) -> bool:
     if len(unico) == 1 and any(otra_concentracion(item["producto_dicho"], e.nombre, textos)
                                for e, textos in con_sus_alias(conn, unico)):
         exactos = []                                          # dijo 80% y hay 20%: se pregunta, nunca se elige solo
+    elif len(unico) == 1 and item.get("de_factura") and item.get("categoria") == "semilla" and not any(
+            lo_nombra(item["producto_dicho"], textos, e.cultivo) for e, textos in con_sus_alias(conn, unico)):
+        exactos = []                                          # la variedad está escrita en el papel: si es otra, se pregunta
     elif len(encontrados) == 1 or len(exactos) == 1:            # RB-26: una sola coincidencia, directo
         elegir_producto(item, como_opcion(unico[0]))
         return False
@@ -276,6 +279,13 @@ def resolver(conn, item: dict, nuevo) -> bool:
         item["opciones"] = [{**como_opcion(e), "marca": marca} for e, marca in suenan]
         item.update(ofrecer_nuevo=True, por_consonantes=True)
         return True
+    activo = item.get("principio_activo")                    # el que aclara una factura al lado de la marca
+    if activo:
+        del_activo = [e for e in los_que_coinciden(conn, activo, buscar_productos(conn, activo, para=para))
+                      if not {str(e.producto_id), str(e.catalogo_id)} & descartados]
+        if del_activo:
+            item["opciones"], item["ofrecer_nuevo"] = como_opciones(del_activo[:RESULTADOS]), True
+            return True
     item["nuevo"] = nuevo(item)                               # RB-28: no está en ningún lado, se crea
     return False
 

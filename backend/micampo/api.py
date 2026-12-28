@@ -38,7 +38,8 @@ log = logging.getLogger(__name__)
 def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secreto_app: str, verify_token: str,
               con_worker: bool = True, verificador: VerificadorTokens | None = None,
               origenes_panel: Sequence[str] = (), reloj: Callable[[], datetime] = ahora,
-              almacen: Almacen | None = None, transcriptor: Transcriptor | None = None,
+              almacen: Almacen | None = None, almacen_documentos: Almacen | None = None,
+              transcriptor: Transcriptor | None = None,
               limite_pedidos: LimitePedidos | None = None, panel_url: str | None = None,
               saludar: bool = False, cuentas: Cuentas | None = None, limite_altas: LimitePedidos | None = None,
               bot_telefono: str | None = None, version: str | None = None) -> FastAPI:
@@ -49,7 +50,7 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
     todos. bot_telefono: el número del bot, para el link de WhatsApp del panel. version: el commit que corre, para
     /salud."""
     aviso, parar = threading.Event(), threading.Event()
-    worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor, panel_url, saludar)
+    worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor, panel_url, saludar, almacen_documentos)
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
@@ -107,7 +108,7 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
             return Response(status_code=400)
         if mensajes:
             for m in mensajes:          # antes de encolar: apenas entra a la cola, un worker libre lo toma
-                if m.media_url:
+                if m.media_url:                 # un documento siempre trae su tipo (parsear_webhook)
                     canal.recordar_audio(m.media_id, m.media_url, m.media_tipo or "audio/ogg")
             try:
                 with transaccion(pool) as conn:
@@ -130,7 +131,7 @@ def preparar_registros() -> None:
 
 
 def crear_app_desde_entorno() -> FastAPI:
-    from micampo.bot.audios import AlmacenSupabase
+    from micampo.bot.audios import CARPETA_DOCUMENTOS, AlmacenSupabase
     from micampo.bot.modelo_claude import ModeloClaude
     from micampo.bot.transcripcion_elevenlabs import TranscriptorElevenLabs
     from micampo.bot.whatsapp import CanalWhatsApp
@@ -141,12 +142,13 @@ def crear_app_desde_entorno() -> FastAPI:
     preparar_registros()
     cargar_env_local()
     config = Config.desde_entorno()
-    almacen = None
+    almacen = almacen_documentos = None
     if config.guarda_audios:
-        almacen = AlmacenSupabase(config.supabase_url, config.supabase_clave_publicable, config.bot_audios_email,
-                                  config.bot_audios_password)
+        acceso = (config.supabase_url, config.supabase_clave_publicable, config.bot_audios_email,
+                  config.bot_audios_password)
+        almacen, almacen_documentos = AlmacenSupabase(*acceso), AlmacenSupabase(*acceso, carpeta=CARPETA_DOCUMENTOS)
     else:
-        log.warning("los audios del bot no se guardan: faltan SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, "
+        log.warning("los audios y los documentos del bot no se guardan: faltan SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, "
                     "BOT_AUDIOS_EMAIL o BOT_AUDIOS_PASSWORD")
     transcriptor = TranscriptorElevenLabs(config.elevenlabs_api_key) if config.elevenlabs_api_key else None
     if transcriptor is None:
@@ -166,6 +168,7 @@ def crear_app_desde_entorno() -> FastAPI:
         verificador=VerificadorTokens(config.supabase_url, config.supabase_jwt_secret),
         origenes_panel=config.origenes_panel,
         almacen=almacen,
+        almacen_documentos=almacen_documentos,
         transcriptor=transcriptor,
         panel_url=config.panel_url,
         saludar=True,

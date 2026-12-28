@@ -20,7 +20,7 @@ from micampo.db import transaccion
 
 log = logging.getLogger(__name__)
 
-SERVICIOS = ("whatsapp", "descarga_audio", "almacen", "transcripcion", "modelo", "interno")
+SERVICIOS = ("whatsapp", "descarga_audio", "descarga_documento", "almacen", "transcripcion", "modelo", "interno")
 LARGO_MAXIMO = 200
 
 # Lo que nunca va al detalle, aunque venga en el texto de una excepción.

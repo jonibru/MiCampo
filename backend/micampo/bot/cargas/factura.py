@@ -1,0 +1,132 @@
+"""De la factura leída (micampo.lector) al borrador de una compra (RB-07, RF-04; pedido del 28/12/2026).
+
+La factura entra por el mismo camino que «compré 200 litros de glifosato a 4,5»: acá solo se pasa a esa forma. Los productos
+se buscan por nombre, lo que falta se pregunta y nada se carga sin el "Sí". Las cuentas las hace el sistema, no el modelo:
+- Litros y kilos: 10 bidones de 20 l son 200 l. Si la factura no dice cuánto trae cada envase, se pregunta.
+- El precio es el importe del renglón, que ya tiene el descuento. Uno en cero (bonificado) va sin precio, para que no baje el de
+  referencia (RN-04).
+- «LIFELINE (Glufosinato de amonio 28%)»: el producto lleva la concentración, para no tomarlo por uno de 20%, y si la marca no
+  está entre los productos se busca el principio activo.
+- Una factura en pesos que se paga en dólares va en dólares, al cambio que dice el papel: es lo que se debe (28/12/2026).
+"""
+import re
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+
+from micampo.bot.cargas.comun import a_texto, fmt_numero
+from micampo.bot.textos import normalizar
+from micampo.fechas import formatear_fecha
+from micampo.lector import controles
+from micampo.lector.lectura import Lectura
+
+COMBUSTIBLE, SERVICIO = "combustible", "servicio"
+# Con qué entra cada una, para el modelo. Las de una compra (productos.CATEGORIAS_COMPRA), más lo que no va por acá.
+CATEGORIAS = {
+    "herbicida": "mata malezas (glifosato, 2,4-D, atrazina, cletodim)",
+    "insecticida": "mata insectos (cipermetrina, clorantraniliprole)",
+    "fungicida": "contra hongos, también los curasemillas",
+    "coadyuvante": "aceites agrícolas, tensioactivos, correctores de agua",
+    "fertilizante": "urea, MAP, DAP, foliares, inoculantes",
+    "semilla": "semillas para sembrar",
+    "silobolsa": "bolsas para guardar grano",
+    "repuesto": "filtros, correas, cubiertas y piezas de máquinas",
+    COMBUSTIBLE: "gasoil, nafta",
+    SERVICIO: "flete, mano de obra, pulverización, intereses, todo lo que no es un producto",
+    "otro": "otro producto para el campo (alambre, lubricantes, herramientas)",
+}
+SIN_ENTREGAR = "Ojo: la factura dice que falta entregar mercadería. La sumo igual al stock."
+_EN_LITROS_O_KILOS = ("herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante")
+_ACTIVO = re.compile(r"\(\s*([^\W\d][^()+]{4,}?)\s*(\d+(?:[.,]\d+)?)\s*%\s*\)")      # uno solo: una mezcla se conoce por la marca
+# «HYBRID SF AGUARA6 G2 180K PS»: híbrido, girasol en inglés y las semillas por bolsa no son la variedad.
+_NO_ES_VARIEDAD = re.compile(r"\b(?:hybrid|h[ií]brido|h[ií]b\b\.?|sf|sunflower|\d+k(?:\s+ps)?)(?!\w)", re.IGNORECASE)
+_POR_UNIDAD = ("silobolsa", "repuesto")
+_BULTOS = ("bolsa", "envase", "unidad", "otra")
+
+
+@dataclass
+class DeFactura:
+    extraido: dict                                          # como lo da el extractor de compras
+    factura: dict                                           # lo que queda en el borrador además de la compra
+    avisos: list[str] = field(default_factory=list)         # van una sola vez, antes de la primera pregunta
+
+
+def _cantidad(r: dict) -> tuple[Decimal | None, str | None, Decimal | None]:
+    """La cantidad, su unidad y los kilos por bolsa (semillas). Sin cantidad si no se sabe cuánto trae cada envase."""
+    cantidad, unidad, contenido, en = r["cantidad"], r["unidad"], r["contenido"], r["contenido_unidad"]
+    if r["categoria"] == "semilla" and unidad in _BULTOS:
+        return cantidad, "bolsa", contenido if en == "kg" else None
+    if r["categoria"] in _POR_UNIDAD:
+        return cantidad, "unidad" if unidad in _BULTOS else unidad, None
+    if unidad not in _BULTOS and unidad is not None:
+        return cantidad, unidad, None
+    if contenido and en and cantidad is not None:
+        return cantidad * contenido, en, None
+    if r["categoria"] in _EN_LITROS_O_KILOS or unidad in ("envase", "otra"):
+        return None, None, None
+    return cantidad, unidad, None
+
+
+def _nombre(r: dict) -> tuple[str, str | None]:
+    """El producto y, si el papel lo aclara entre paréntesis, su principio activo con la concentración."""
+    if r["categoria"] == "semilla":
+        # Sin el cultivo, que va aparte: «Girasol ADV5505» se parece a cualquier otro girasol.
+        cultivo = normalizar(r["cultivo"] or "")
+        palabras = [p for p in _NO_ES_VARIEDAD.sub(" ", r["producto"]).split() if normalizar(p) != cultivo]
+        return " ".join(palabras) or r["producto"], None
+    m = _ACTIVO.search(r["descripcion"] or "") if r["categoria"] in _EN_LITROS_O_KILOS else None
+    if m is None:
+        return r["producto"], None
+    numero = m[2].replace(".", ",")
+    # El modelo a veces deja el principio activo pegado a la marca, con o sin paréntesis.
+    con_activo = re.compile(rf"\(?\s*{re.escape(m[1])}\s*(?:{re.escape(m[2])}\s*%)?\s*\)?", re.IGNORECASE)
+    nombre = " ".join(con_activo.sub(" ", r["producto"]).split()) or m[1]
+    if numero not in re.findall(r"\d+(?:,\d+)?", nombre.replace(".", ",")):
+        nombre += f" {numero}%"
+    return nombre, f"{m[1]} {numero}%"
+
+
+def pasar(lectura: Lectura) -> DeFactura:
+    d, items, avisos, afuera, gasoil = lectura.datos, [], [], [], []
+    cambio = controles.cambio_a_dolares(d)
+    for r in d["renglones"]:
+        if r["categoria"] in (SERVICIO, COMBUSTIBLE):
+            (afuera if r["categoria"] == SERVICIO else gasoil).append(r["producto"])
+            continue
+        cantidad, unidad, kg_por_bolsa = _cantidad(r)
+        importe = controles.importe_del_renglon(r)
+        if importe and cambio:
+            importe = (importe / cambio).quantize(Decimal("0.01"), ROUND_HALF_UP)
+        if cantidad is None and r["cantidad"] is not None:
+            avisos.append(f"{r['producto']}: la factura dice {fmt_numero(r['cantidad'])} y no aclara cuánto trae cada envase.")
+        producto, activo = _nombre(r)
+        items.append({"producto": producto, "principio_activo": activo, "de_factura": True, "cantidad": cantidad, "unidad": unidad, "precio": importe or None,
+                      "precio_por": "total" if importe else None, "categoria": r["categoria"], "cultivo": r["cultivo"],
+                      "kg_por_bolsa": kg_por_bolsa})
+    if afuera:
+        avisos.append(f"No cargo lo que no es un producto: {', '.join(afuera)}.")
+    if gasoil:
+        avisos.append(f"El combustible no lo cargo desde la factura ({', '.join(gasoil)}): mandámelo por audio o por texto.")
+    if d["fecha"] is None:
+        avisos.append("No pude leer la fecha de la factura: puse la de hoy.")
+    con_iva = controles.precios_con_iva(d)
+    extraido = {"items": items, "items_quitar": [], "moneda": "USD" if cambio else d["moneda"], "proveedor": d["emisor"],
+                "fecha_dicha": f"{d['fecha']:%d/%m/%Y}" if d["fecha"] else None,
+                "iva": None if con_iva is None else "incluido" if con_iva else "aparte"}
+    cuit = d["cuit_emisor"] if controles.cuit_valido(d["cuit_emisor"]) else None
+    factura = {"comprobante": lectura.comprobante, "cuit": cuit, "total": a_texto(d["total"]), "moneda": d["moneda"],
+               "avisos": list(lectura.avisos)}
+    if d["sin_entregar"]:                                   # se suma igual (dueño, 28/12/2026)
+        factura["avisos"].append(SIN_ENTREGAR)
+    if cambio:
+        factura |= {"tipo_cambio": a_texto(cambio), "total_en_dolares": a_texto(d["total_en_dolares"])}
+    return DeFactura(extraido, factura, avisos)
+
+
+def resumen(lectura: Lectura) -> str:
+    """Lo leído en un renglón: queda como la transcripción del mensaje, para el historial y para seguir la charla."""
+    d = lectura.datos
+    partes = [f"[{d['tipo_documento'].replace('_', ' ')}]", lectura.comprobante, d["emisor"],
+              formatear_fecha(d["fecha"]) if d["fecha"] else None,
+              ", ".join(r["descripcion"] or r["producto"] for r in d["renglones"]) or None,
+              f"total {controles.plata(d['total'], d['moneda'])}" if d["total"] is not None else None]
+    return " · ".join(p for p in partes if p)

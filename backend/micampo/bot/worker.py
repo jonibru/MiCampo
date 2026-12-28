@@ -95,6 +95,7 @@ from micampo.bot.adelanto import CONSULTA, adivinar
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
 from micampo.bot.cargas import Revision, TipoCarga
+from micampo.bot.cargas import factura as cargas_factura
 from micampo.bot.cargas.comun import a_texto, candidatos_por_nombre, elegido, elegido_por_nombre, fmt_numero
 from micampo.bot.cargas.combustible import Combustible
 from micampo.bot.cargas.compra import Compra
@@ -113,6 +114,10 @@ from micampo.bot.paralelo import Tarea
 from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
+from micampo.lector.archivo import ErrorArchivo
+from micampo.lector.archivo import abrir as abrir_archivo
+from micampo.lector.formato import VERSION as VERSION_LECTOR
+from micampo.lector.lectura import leer as leer_documento
 from micampo.operaciones import ErrorValidacion, SinPermiso
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
@@ -258,11 +263,13 @@ def _resumen(d: dict) -> str:
 class Worker:
     def __init__(self, pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje,
                  reloj: Callable[[], datetime] = ahora, almacen: Almacen | None = None,
-                 transcriptor: Transcriptor | None = None, panel_url: str | None = None, saludar: bool = False):
+                 transcriptor: Transcriptor | None = None, panel_url: str | None = None, saludar: bool = False,
+                 almacen_documentos: Almacen | None = None):
         self.pool = pool
         self.canal = canal
         self.modelo = modelo
         self.reloj = reloj
+        self.almacen_documentos = almacen_documentos
         self.almacen = almacen      # sin almacén configurado, los audios no se guardan (se avisa al arrancar)
         self.transcriptor = transcriptor   # sin transcriptor, el bot contesta que todavía no escucha audios
         self.panel_url = panel_url         # la ayuda lo nombra; sin él, no
@@ -418,7 +425,7 @@ class Worker:
             return
         if pendiente is not None and self._vencido(pendiente):
             salida = self._vencer(c, pendiente)
-            accion = textos.interpretar_respuesta(m["texto"])
+            accion = None if m["tipo"] == "documento" else textos.interpretar_respuesta(m["texto"])
             if accion is not None:   # era la respuesta a lo que se venció: no hay nada más que hacer
                 self._cerrar(c, "rechazado", salida, error="respuesta a una carga vencida")
                 return
@@ -431,6 +438,9 @@ class Worker:
 
     def _mensaje_nuevo(self, c: Contexto) -> None:
         m = c.mensaje
+        if m["tipo"] == "documento":
+            self._documento(c)
+            return
         if m["tipo"] == "audio" and m.get("texto") is None:
             self._guardar_audio(c)
             self._cerrar(c, "rechazado", Salida([textos.AUDIO_NO_DISPONIBLE]), error="audio sin transcriptor")
@@ -556,6 +566,56 @@ class Worker:
                 salida.textos.append(textos.VARIAS_EN_COLA.format(n=en_cola + 1))
             self._seguir(conn, c, m["id"], borrador, salida)
         self._enviar(c, salida)
+
+    # Fotos y PDF (pedido del 28/12/2026) -------------------------------------------------------------------------------
+
+    def _documento(self, c: Contexto) -> None:
+        """Una foto o un PDF: si es una factura de compra, arma el borrador de la compra (cargas/factura.py). El archivo se
+        guarda aunque no se pueda cargar, para revisarlo después (HU-09)."""
+        m = c.mensaje
+        self._mostrar_escribiendo(c)
+        try:
+            datos, tipo = self.canal.descargar_media(m["media_id"])
+        except AudioMuyGrande:
+            self._cerrar(c, "rechazado", Salida([textos.DOCUMENTO_RECHAZADO["tamano"]]), error="documento muy grande")
+            return
+        except Exception as e:  # noqa: BLE001
+            raise FallaServicio("descarga_documento", e) from e
+        self._guardar_en_paralelo(c, datos, tipo)
+        try:
+            archivo = abrir_archivo(datos, tipo)
+        except ErrorArchivo as e:
+            self._cerrar(c, "rechazado", Salida([textos.DOCUMENTO_RECHAZADO.get(e.motivo, textos.DOCUMENTO_ROTO)]),
+                         error=f"documento que no se puede abrir: {e.motivo}")
+            return
+        inicio = time.monotonic()
+        lectura, uso = leer_documento(archivo, self.modelo.leer_documento, cargas_factura.CATEGORIAS, m.get("texto"),
+                                      fecha_local(self.reloj()))
+        c.uso = c.uso.sumar(uso)
+        with self._tx(c, m["id"]) as conn:
+            self._evento(c, m["id"], "documento_leido",
+                         {"version": VERSION_LECTOR, "qr": lectura.qr is not None, "datos": lectura.datos,
+                          "avisos": lectura.avisos}, inicio, conn=conn)
+            conn.execute("select app.actualizar_mensaje(%s, p_transcripcion => %s)",
+                         (m["id"], cargas_factura.resumen(lectura)))
+        que = lectura.datos["tipo_documento"]
+        if que != "factura":
+            self._cerrar(c, "rechazado", Salida([textos.DOCUMENTO_NO_ES_FACTURA.format(que=textos.DOCUMENTO_NOMBRES[que])]),
+                         error=f"documento que no es una factura: {que}")
+            return
+        if not lectura.datos["legible"]:
+            self._cerrar(c, "rechazado", Salida([textos.DOCUMENTO_NO_SE_LEE]), error="documento ilegible")
+            return
+        de_factura = cargas_factura.pasar(lectura)
+        if not de_factura.extraido["items"]:
+            self._cerrar(c, "rechazado", Salida([*de_factura.avisos, textos.DOCUMENTO_SIN_PRODUCTOS]),
+                         error="factura sin productos")
+            return
+        compra = TIPOS["compra"].desde_extraccion(de_factura.extraido, fecha_local(m["enviado_en"]))
+        compra["factura"] = de_factura.factura
+        self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": [{"tipo": "compra", "documento": True,
+                                                                                "extraido": de_factura.extraido}]})
+        self._abrir(c, [{"tipo": "compra", "datos": compra, "estado": "pendiente"}], avisos=de_factura.avisos)
 
     def _adelantar(self, c: Contexto) -> None:
         """Si las palabras del mensaje dan una pista, pide la segunda llamada al modelo sin esperar la clasificación."""
@@ -722,6 +782,10 @@ class Worker:
                 self._evento(c, m["id"], "en_espera", {"motivo": "llego_antes_de_la_pregunta",
                                                        "pendiente": str(p["id"])}, conn=conn)
                 self._guardar(conn, c, m["id"], "en_espera")
+            return
+        if m["tipo"] == "documento":        # nunca es la respuesta: se guarda y se lee cuando le toque
+            self._guardar_en_paralelo(c)
+            self._dejar_en_espera(c, p, time.monotonic())
             return
         if m["tipo"] == "audio" and m.get("texto") is None:
             self._guardar_audio(c)
@@ -2245,26 +2309,28 @@ class Worker:
         self._terminar_guardado(c)
 
     def _guardar_en_paralelo(self, c: Contexto, datos: bytes | None = None, tipo: str | None = None) -> None:
-        """Guarda el audio en la carpeta privada (RB-03) mientras el mensaje sigue: el id de Meta vence a los pocos
+        """Guarda el audio, la foto o el PDF en su carpeta privada (RB-03) mientras el mensaje sigue: el id de Meta vence a los pocos
         días y el audio original tiene que quedar para revisarlo después (HU-09, RF-38). Sin `datos`, además lo baja.
         Lo cierra `_terminar_guardado`."""
         m = c.mensaje
-        if self.almacen is None or m.get("ruta_audio") or c.guardado is not None:
+        documento = m["tipo"] == "documento"
+        almacen = self.almacen_documentos if documento else self.almacen
+        if almacen is None or m.get("ruta_audio") or c.guardado is not None:
             return
 
         def guardar(datos, tipo) -> tuple[dict | None, FallaServicio | None, int]:
             """Lo que se anota en la línea de tiempo, o la falla, y cuánto tardó."""
             inicio = time.monotonic()
-            servicio, detalle, falla = "descarga_audio", None, None
+            servicio, detalle, falla = "descarga_documento" if documento else "descarga_audio", None, None
             try:
                 if datos is None:
                     datos, tipo = self.canal.descargar_media(m["media_id"])
                 servicio = "almacen"
                 ruta = ruta_audio(c.establecimiento, m["id"], m["enviado_en"], tipo)
-                self.almacen.guardar(ruta, datos, tipo)
+                almacen.guardar(ruta, datos, tipo)
                 detalle = {"ruta": ruta, "bytes": len(datos), "tipo": tipo}
             except Exception as e:  # noqa: BLE001
-                log.exception("no se pudo guardar el audio del mensaje %s", m["id"])
+                log.exception("no se pudo guardar el archivo del mensaje %s", m["id"])
                 falla = FallaServicio(servicio, e)
             return detalle, falla, int((time.monotonic() - inicio) * 1000)
 
@@ -2284,10 +2350,11 @@ class Worker:
         try:
             with self._tx(c, m["id"]) as conn:
                 conn.execute("select app.actualizar_mensaje(%s, p_ruta_audio => %s)", (m["id"], detalle["ruta"]))
-                self._evento(c, m["id"], "audio_descargado", detalle, duracion_ms=duracion_ms, conn=conn)
+                paso = "documento_descargado" if m["tipo"] == "documento" else "audio_descargado"
+                self._evento(c, m["id"], paso, detalle, duracion_ms=duracion_ms, conn=conn)
             m["ruta_audio"] = detalle["ruta"]
         except Exception:  # noqa: BLE001
-            log.exception("no se pudo anotar el audio del mensaje %s", m["id"])
+            log.exception("no se pudo anotar el archivo del mensaje %s", m["id"])
 
     def _contexto(self, c: Contexto) -> str:
         """Lo arma una vez por mensaje: la fecha del mensaje, los lotes y la charla reciente. Lo pide toda llamada al
