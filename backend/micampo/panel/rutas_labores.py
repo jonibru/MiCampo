@@ -292,6 +292,36 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             op_labores.anular_labor(conn, uuid_de(labor_id), motivo)
         return await con_cuerpo(request, operacion, estado=204, es_carga=True)
 
+    # Editar: el mismo cuerpo que al cargar, con todos los datos. Por dentro se anula y se carga corregida.
+
+    @rutas.post("/labores/{labor_id}/editar/revisar")
+    async def revisar_edicion(request: Request, labor_id: str):
+        def operacion(conn, cuerpo):
+            e = _editar(op_labores.revisar_edicion, conn, labor_id, objeto(cuerpo), hoy())
+            return {**revision_json(op_labores.Revision(e.labor, e.avisos), cuerpo), "cambios": cambios_json(e.cambios)}
+        return await con_cuerpo(request, operacion)
+
+    @rutas.post("/labores/{labor_id}/editar")
+    async def editar(request: Request, labor_id: str):
+        def operacion(conn, cuerpo):
+            e = _editar(op_labores.editar_labor, conn, labor_id, objeto(cuerpo), hoy())
+            return {**_labor(e.labor), "avisos": e.avisos}
+        return await con_cuerpo(request, operacion, es_carga=True)
+
+
+def _editar(operacion: Callable, conn, labor_id: str, d: dict, hoy: date) -> op_labores.Edicion:
+    """`mantener_costo`: no se tocó el costo del servicio. Quien no ve costos no lo puede mandar: solo avisar que sigue."""
+    id_ = uuid_de(labor_id)
+    op_labores.obtener_labor(conn, id_)                  # si no existe o ya se anuló, 404 y no un dato inválido
+    mantener = booleano(d.get("mantener_costo"), "mantener_costo")
+    if mantener and d.get("costo_real") is not None:
+        raise ErrorValidacion("El costo se mantiene o se cambia, no las dos.", "costo_real.importe")
+    return como_dato_invalido(lambda: operacion(conn, id_, _datos_labor(d, hoy), mantener))
+
+
+def cambios_json(cambios: list[op_labores.Cambio]) -> list[dict]:
+    return [{"dato": c.dato, "antes": c.antes, "despues": c.despues} for c in cambios]
+
 
 # Cuerpo de una labor ----------------------------------------------------------------------------------------------
 
