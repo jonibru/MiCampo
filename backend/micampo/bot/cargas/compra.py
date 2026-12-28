@@ -21,8 +21,12 @@ calculado (RB-18; decisión del 6/12/2026): el aviso de precio raro le llega sin
 IVA (pedido del 26/12/2026): si el establecimiento lo tiene prendido, los precios van sin IVA salvo que se diga «con IVA», y
 la confirmación lo suma una sola vez, al final. Si está apagado no se nombra y el precio se toma como se dijo.
 
+Una compra también puede venir de la foto o el PDF de una factura (28/12/2026, ver factura.py): el borrador es el mismo, con
+"factura" además. La confirmación dice qué factura es, lo que no cierra y si ya estaba cargada.
+
 Datos del borrador (números como texto, ids como texto):
     {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor", "iva": "incluido" | "aparte" | None,
+     "factura": {"comprobante", "cuit", "total", "moneda", "avisos"}, solo si vino de una,
      "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa", "unidad", "m") | None,
                 "precio", "precio_por": "unidad" | "total" | None,
                 "precio_unidad": la del precio, que puede ser otra («5000 kilos a 30 la tonelada»), "otra" si no se sabe
@@ -45,7 +49,8 @@ from micampo.bot.cargas.comun import (a_texto, cantidad_con_unidad, del_borrador
                                       iva_dicho, lineas_iva)
 from micampo.bot.cargas.variedades import unir_partidas
 from micampo.bot.textos import LA_CARGO, normalizar
-from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
+from micampo.fechas import fecha_local, formatear_fecha, nota_fecha, resolver_fecha
+from micampo.lector.controles import con_guiones
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import compras as op
 from micampo.operaciones.comun import ve_costos
@@ -188,6 +193,16 @@ def _nuevo(item: dict) -> dict:
             "rodado": None,
             "kg_por_bolsa": item.get("kg_por_bolsa"), "cultivo_id": None, "cultivo_nombre": None,
             "kg_tipico": False}
+
+
+def _linea_factura(factura: dict) -> str:
+    """Qué factura es y su total, para compararla con el papel."""
+    linea = f"Factura {factura.get('comprobante') or 'sin número legible'}"
+    if factura.get("cuit"):
+        linea += f", CUIT {con_guiones(factura['cuit'])}"
+    if factura.get("total") is not None:
+        linea += f". Total del papel, con impuestos: {fmt_plata(factura['total'], factura.get('moneda') or 'ARS')}"
+    return linea + "."
 
 
 def _como_queda(nuevo: dict) -> str:
@@ -349,13 +364,21 @@ class Compra:
         except ErrorValidacion as e:
             return self._revision_del_error(e)
         compra, avisos = resultado[0]
+        factura = datos.get("factura") or {}
+        de_la_factura = list(factura.get("avisos") or [])
+        if (factura.get("comprobante") or "").startswith("C ") and compra.iva is not None and compra.iva.lineas:
+            de_la_factura.append("Es una factura C, que no lleva IVA: el que sumo arriba es una estimación y no está en el papel.")
+        cargada = op.fecha_de_carga(conn, factura.get("comprobante"), factura.get("cuit"))
+        if cargada is not None:
+            de_la_factura.append(f"Ojo: esta factura ya está cargada, desde el {formatear_fecha(fecha_local(cargada))}.")
         costos = ve_costos(conn)
         # Si en el mismo mensaje se arma una bolsa, su uso va al precio posterior a esta compra.
         for item, cargado in zip(datos["items"], compra.items, strict=True):
             if (item.get("categoria_producto") or (item.get("nuevo") or {}).get("categoria")) == "silobolsa":
                 item["precio_vacia_usd"] = a_texto(cargado.precio_promedio_usd) if costos else None
-        return Revision(avisos=[a.texto if costos else f"Ojo: el precio de {a.producto} se aleja mucho de lo habitual."
-                                for a in avisos],
+        return Revision(avisos=de_la_factura +
+                        [a.texto if costos else f"Ojo: el precio de {a.producto} se aleja mucho de lo habitual."
+                         for a in avisos],
                         detalle=self._detalle(compra, datos, costos))
 
     def _resolver_items(self, conn, datos: dict) -> Revision | None:
@@ -525,9 +548,11 @@ class Compra:
             catalogo = None if producto else UUID(item["catalogo_id"])
             cantidad, _, _ = _en_base(item)
             items.append(op.preparar_item(n, producto, catalogo, cantidad, _precio_unitario(item)))
+        factura = datos.get("factura") or {}
         return op.preparar_compra(hoy=hoy, fecha=date.fromisoformat(datos["fecha"]), moneda=datos.get("moneda"),
                                   proveedor=datos.get("proveedor"), items=items,
-                                  con_iva=datos.get("iva") == "incluido" and iva_prendido(conn))
+                                  con_iva=datos.get("iva") == "incluido" and iva_prendido(conn),
+                                  comprobante=factura.get("comprobante"), proveedor_cuit=factura.get("cuit"))
 
     @staticmethod
     def _revision_del_error(e: ErrorValidacion) -> Revision:
@@ -583,6 +608,8 @@ class Compra:
                 lineas.append(f"- {cargado.producto}: " + "; ".join(partes) + ".")
         if datos.get("proveedor"):
             lineas.append(f"Proveedor: {datos['proveedor']}.")
+        if datos.get("factura"):
+            lineas.append(_linea_factura(datos["factura"]))
         if compra.iva is not None and compra.iva.lineas:
             lineas += lineas_iva(compra.iva, compra.total_usd, compra.monto_ars)
         elif costos and compra.total_usd:                         # RB-18: lo calculado, solo para quien ve costos

@@ -31,6 +31,7 @@ CACHE_LEER_OTROS = Decimal("0.1")
 # Un intento del respaldo con un modelo que no está en PRECIOS se cuenta al precio más alto de los posibles.
 PRECIO_RESPALDO = (Decimal("5"), Decimal("25"))
 BETA_RESPALDO = "server-side-fallback-2026-07-01"
+MAX_TOKENS_DOCUMENTO, ESPERA_DOCUMENTO = 16_000, 90.0
 PRECIO_ENTRADA, PRECIO_SALIDA = PRECIOS[MODELO]
 
 
@@ -79,14 +80,15 @@ class ModeloClaude:
         self._modelo = modelo
         self.version_modelos = modelo
 
-    def _llamar(self, sistema: str, contenido: str, esquema: dict) -> tuple[dict, Uso]:
+    def _llamar(self, sistema: str, contenido: str | list[dict], esquema: dict, max_tokens: int = 4096,
+                cliente: anthropic.Anthropic | None = None) -> tuple[dict, Uso]:
         inicio = time.monotonic()
         try:
-            respuesta = self._cliente.beta.messages.create(
+            respuesta = (cliente or self._cliente).beta.messages.create(
                 model=self._modelo,
                 betas=[BETA_RESPALDO],
                 fallbacks="default",
-                max_tokens=4096,         # el razonamiento de Sonnet también cuenta
+                max_tokens=max_tokens,   # el razonamiento de Sonnet también cuenta
                 system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": contenido}],
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": esquema}},
@@ -123,6 +125,11 @@ class ModeloClaude:
             entradas += intento.input_tokens + escritos + leidos
             salidas += intento.output_tokens
         return entradas, salidas, costo / Decimal(1_000_000)
+
+    def leer_documento(self, sistema: str, contenido: list[dict], esquema: dict) -> tuple[dict, Uso]:
+        """Una factura larga tarda y ocupa bastante más que un mensaje: 50 renglones son unos 8.000 tokens."""
+        return self._llamar(sistema, contenido, esquema, MAX_TOKENS_DOCUMENTO,
+                            self._cliente.with_options(timeout=ESPERA_DOCUMENTO, max_retries=1))
 
     def clasificar(self, texto: str, contexto: str | None = None) -> tuple[Clasificacion, Uso]:
         contenido = con_contexto(contexto, f"Mensaje:\n{texto}") if contexto else texto
