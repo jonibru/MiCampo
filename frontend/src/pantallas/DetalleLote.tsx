@@ -21,6 +21,8 @@ import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, hoy } from "../util/fechas";
 import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia, ItemSilobolsa, silobolsaAnulada } from "./Historial";
+import { ItemGrano, granoAnulado } from "./historial/ItemGrano";
+import { CosechaDelLote } from "./CosechaDelLote";
 import { primeraSiembra } from "./Analisis";
 
 // Detalle de un lote (RF-44, F4): sus números de un vistazo, los datos, el gasto (solo para quien ve costos, RB-18), lo que
@@ -75,6 +77,7 @@ export function DetalleLote() {
         </dl>
       </section>
 
+      <CosechaDelLote id={lote.id} sembrado={tieneCultivo(lote)} verMargen={!!yo.data && puedeVerTodo(yo.data)} />
       {verCostos && (
         <GastoDelLote id={lote.id} />
       )}
@@ -98,6 +101,7 @@ export function DetalleLote() {
                     case "labor": return <ItemLabor key={`l-${c.labor.id}`} labor={c.labor} />;
                     case "lluvia": return <ItemLluvia key={`ll-${c.lluvia.id}`} lluvia={c.lluvia} alAnular={() => alAnular(`Listo: anulaste los ${formatearMm(c.lluvia.mm)} mm del ${fechaCorta(c.lluvia.fecha)}.`)} />;
                     case "silobolsa": return <ItemSilobolsa key={`s-${c.silobolsa.id}`} silobolsa={c.silobolsa} alAnular={() => alAnular(silobolsaAnulada(c.silobolsa))} />;
+                    case "grano": return <ItemGrano key={`g-${c.grano.id}`} grano={c.grano} alAnular={() => alAnular(granoAnulado(c.grano))} />;
                     case "desmonte": return <ItemDesmonte key={`d-${c.desmonte.id}`} desmonte={c.desmonte} alAnular={() => alAnular(`Listo: anulaste el desmonte de ${ha(c.desmonte.ha)} en ${c.desmonte.lote.nombre}. Las ha vuelven a ser de monte.`)} />;
                   }
                 })}

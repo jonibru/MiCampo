@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorApi } from "../api/cliente";
 import { falloSinDatos } from "../api/consultas";
+import { useGranos } from "../api/granos";
 import { useAnularSilobolsa, useSilobolsa } from "../api/silobolsas";
 import type { Silobolsa } from "../api/tipos";
 import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
 import { Dibujo } from "../ui/dibujos";
 import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsas";
-import { useVolver } from "../ui/volver";
+import { useOrigen, useVolver } from "../ui/volver";
 import { fechaLarga, momento } from "../util/fechas";
 import { formatearSinCeros } from "../util/numeros";
 import { silobolsaAnulada } from "./Historial";
@@ -73,6 +74,7 @@ export function DetalleSilobolsa() {
           <dt>Desde</dt><dd>{s.origen === "bot" ? "WhatsApp" : "El panel"}</dd>
         </dl>
       </section>
+      {!anulada && <Contenido id={s.id} />}
       {s.puede_anular && !anulada && (
         <button type="button" className="boton boton--peligro boton--ancho" onClick={() => setPidiendo(s)}>
           Anular silobolsa
@@ -84,5 +86,21 @@ export function DetalleSilobolsa() {
           alCerrar={() => setPidiendo(null)} alAnular={() => setAnulada(s)} />
       )}
     </>
+  );
+}
+
+/** De qué lotes es el grano, si es de varios, y cómo sacarlo. */
+function Contenido({ id }: { id: string }) {
+  const origen = useOrigen();
+  const lotes = useGranos().data?.silobolsas.find((b) => b.id === id)?.lotes ?? [];
+  return (
+    <section className="hoja" aria-label="El grano">
+      {lotes.length > 1 && (
+        <dl className="datos">
+          {lotes.map((l, n) => <Fragment key={l.id ?? n}><dt>{l.nombre ? `Del ${l.nombre} (${l.campo})` : "Sin anotar de qué lote"}</dt><dd>{toneladas(l.toneladas)}</dd></Fragment>)}
+        </dl>
+      )}
+      <Link className="boton boton--ancho" to={`/granos/sacar?silobolsa=${encodeURIComponent(id)}`} state={origen()}>Sacar grano</Link>
+    </section>
   );
 }

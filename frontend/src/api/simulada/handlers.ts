@@ -12,6 +12,7 @@ import { handlersCompras } from "./compras";
 import { handlersCuenta } from "./cuenta";
 import { handlersIva, muestraIva } from "./iva";
 import { handlersGastos } from "./gastos";
+import { aGrano, handlersGranos } from "./granos";
 import { handlersHistorial } from "./historial";
 import { handlersUsos } from "./usos";
 import { handlersValores } from "./valores";
@@ -114,6 +115,7 @@ export const handlers = [
   ...handlersDesmontes(() => estado),
   ...handlersSilobolsas(() => estado),
   ...handlersUsos(() => estado),
+  ...handlersGranos(() => estado),
   ...handlersCompras(() => estado),
   ...handlersIva(() => estado),
   ...handlersGastos(() => estado),
@@ -188,7 +190,7 @@ export const handlers = [
       return invalido("Ese tipo de labor no existe.", "tipo_labor");
     }
     const enPeriodo = (f: string) => f >= desde && f <= hasta;
-    const orden = { lluvia: 0, labor: 1, desmonte: 2, silobolsa: 3 } as const;
+    const orden = { lluvia: 0, labor: 1, desmonte: 2, silobolsa: 3, grano: 4 } as const;
     const cargas: (CargaDeLote & { creado_en: string })[] = [
       ...(tipoLabor ? [] : vigentes().filter((l) => enPeriodo(l.fecha)).map((l): CargaDeLote & { creado_en: string } => ({ tipo: "lluvia", fecha: l.fecha, creado_en: l.creado_en, lluvia: aLluvia(l, u) }))),
       ...estado.labores
@@ -196,8 +198,10 @@ export const handlers = [
         .map((l): CargaDeLote & { creado_en: string } => ({ tipo: "labor", fecha: l.fecha, creado_en: l.creado_en, labor: aLabor(estado, l, u) })),
       ...(tipoLabor ? [] : estado.desmontes.filter((d) => !d.anulada_en && d.lote_id === lote.id && enPeriodo(d.fecha))
         .map((d): CargaDeLote & { creado_en: string } => ({ tipo: "desmonte", fecha: d.fecha, creado_en: d.creado_en, desmonte: aDesmonte(estado, d, u) }))),
-      ...(tipoLabor ? [] : estado.silobolsas.filter((s) => !s.anulada_en && s.lote_id === lote.id && enPeriodo(s.fecha))
+      ...(tipoLabor ? [] : estado.silobolsas.filter((s) => !s.anulada_en && s.toneladas !== "0" && s.lote_id === lote.id && enPeriodo(s.fecha))
         .map((s): CargaDeLote & { creado_en: string } => ({ tipo: "silobolsa", fecha: s.fecha, creado_en: s.creado_en, silobolsa: aSilobolsa(estado, s, u) }))),
+      ...(tipoLabor ? [] : estado.movimientos.filter((m) => !m.anulada_en && m.lote_id === lote.id && enPeriodo(m.fecha))
+        .map((m): CargaDeLote & { creado_en: string } => ({ tipo: "grano", fecha: m.fecha, creado_en: m.creado_en, grano: aGrano(estado, m, u) }))),
     ].sort((a, b) => b.fecha.localeCompare(a.fecha) || orden[a.tipo] - orden[b.tipo] || b.creado_en.localeCompare(a.creado_en));
     const campo = estado.campos.find((c) => c.id === lote.campo_id)!;
     const cuerpo: HistorialLote = {

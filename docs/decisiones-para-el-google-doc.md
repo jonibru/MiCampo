@@ -8,6 +8,40 @@ El código, las migraciones y otros documentos que nombran este archivo, o `deci
 
 ---
 
+## 28/12/2026: cosecha y granos
+
+Reglas acordadas ese día para cargar la cosecha. **Cambia dos reglas del diseño (RN-06 y RN-22): falta que lo vea Joni.**
+
+#### RN-06, vuelve
+
+> El grano puede salir vendido directo del lote, sin pasar por una silobolsa ni por un acopio (28/12/2026).
+
+#### RN-20, se agrega
+
+> La cosecha se carga con los kilos de la balanza de la tolva y a dónde fueron: silobolsa, acopio o vendido. El rinde es lo cosechado sobre las ha limpias del ciclo. Si al vaciar la bolsa pesa distinto, no se corrige. Las silobolsas cargadas antes suman al rinde de su lote de origen (28/12/2026).
+
+#### RN-22, cambia
+
+> El margen del ciclo usa el precio real de lo vendido, y el de referencia para lo que falta vender. Condición 2 no lleva flete (28/12/2026).
+
+#### RN-33, se agrega
+
+> Una silobolsa armada con una cosecha se llama por el lugar y un número (Isleta-01, Casa-02). Puede tener grano de varios lotes: se guarda cuánto puso cada uno, y lo que sale se reparte en esa proporción. Al avisar que quedó vacía, lo que sobra sale del stock. El alquiler pagado con grano baja el stock y en el margen se resta una sola vez (28/12/2026).
+
+#### RB-24, reemplaza
+
+> El bot carga cosechas, envíos, ventas, alquileres pagados con grano y silobolsas vacías, con confirmación. Lo que falte lo pregunta; el precio se puede dejar para después (28/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 28 Dic 2026 | Vuelve la venta directa desde el lote (RN-06) | Pasa en el campo: el camión va derecho al puerto |
+|---|---|---|
+| 28 Dic 2026 | El margen del ciclo usa el precio real de lo vendido (RN-22) | Es lo que de verdad entró. Mientras no se vende, va el de referencia |
+| 28 Dic 2026 | Lo que sale de una bolsa mezclada se reparte según lo que puso cada lote (RN-33) | Mezclar lotes en una bolsa es común y no se sabe de cuál es el grano que sale |
+| 28 Dic 2026 | La venta guarda la condición (1 si no se dice otra cosa) y en los reportes aparece como cualquier otra (RN-33) | Se sabe recién al vender |
+
+---
+
 ## 25/12/2026: dosis, concentración y semilla en el bot
 
 Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc.**
