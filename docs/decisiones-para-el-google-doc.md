@@ -8,6 +8,10 @@ El código, las migraciones y otros documentos que nombran este archivo, o `deci
 
 ---
 
+## 28/12/2026: tope de pedidos del panel
+
+> Cada cuenta del panel puede hacer hasta 300 pedidos por minuto (eran 60, de la revisión de seguridad del 14/12). Si se pasa, el panel sigue mostrando los datos que ya tiene y reintenta solo las lecturas; las cargas, nunca (RNF-01).
+
 ## 28/12/2026: cosecha y granos
 
 Reglas acordadas ese día para cargar la cosecha. **Cambia RN-06, RN-20, RN-22, RN-33, RB-18 y RB-24, y adelanta RF-41.** Joni la revisó el 28/12 y lo que marcó está corregido.

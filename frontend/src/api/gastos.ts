@@ -49,8 +49,6 @@ export function useGastoPeriodo(p: { desde: string; hasta?: string; loteId?: str
     queryFn: () => api.pedir<GastoPeriodo>("GET", "/api/gasto", undefined, { desde: p.desde, hasta: p.hasta || undefined, lote_id: p.loteId }),
     enabled: habilitada && p.desde !== "",
     staleTime: 0,
-    // Un período inválido es un 422: reintentar no lo cambia.
-    retry: false,
   });
 }
 

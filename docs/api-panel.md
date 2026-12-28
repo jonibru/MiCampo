@@ -40,7 +40,7 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 | 403 | `sin_permiso` | El rol no puede hacer eso (por ejemplo, un encargado anula una carga ajena) |
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
 | 413 | `pedido_grande` | El cuerpo del pedido pasa 1 MB (también el webhook): "El pedido es demasiado grande." |
-| 429 | `demasiados_pedidos` | La cuenta hizo más de 60 pedidos en el último minuto: "Demasiados pedidos. Esperá un momento." Trae `Retry-After: 60`. No se ejecuta nada. El límite es por cuenta, no por IP (`micampo/panel/limites.py`) |
+| 429 | `demasiados_pedidos` | La cuenta hizo más de 300 pedidos en el último minuto: "Demasiados pedidos. Esperá un momento." Trae `Retry-After` con los segundos que faltan para que se libere un lugar. No se ejecuta nada. El panel reintenta solo las lecturas, nunca las cargas. El límite es por cuenta, no por IP (`micampo/panel/limites.py`) |
 | 429 | `demasiados_pedidos` | En `POST /api/cuenta`: más de 20 intentos en 10 minutos entre todas las personas. Trae `Retry-After: 600` |
 | 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
 | 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |

@@ -1,6 +1,7 @@
 """Límites de la API (auditoría de seguridad del 14/12/2026; valores decididos por el equipo).
 
-- LimitePedidos: hasta 60 pedidos por minuto por cuenta del panel (ventana deslizante). Es por cuenta y no por IP:
+- LimitePedidos: hasta 300 pedidos por minuto por cuenta del panel (ventana deslizante). Eran 60, pero abrir Inicio ya
+  hace 7 y usando la app rápido se llegaba (decisión del 28/12/2026). Es por cuenta y no por IP:
   así no se esquiva cambiando de IP y no depende de los encabezados del proxy. Vive en la memoria del proceso, que
   hoy es uno solo (--workers 1). Con varias instancias, cada una contaría aparte: habría que pasarlo a la base.
 - Altas (RF-23): hasta 20 intentos cada 10 minutos entre todos, porque todavía no hay cuenta con la cual contar.
@@ -8,12 +9,13 @@
   aunque el pedido no declare su largo, para que nadie llene la memoria del servicio.
 """
 import json
+import math
 import threading
 import time
 from collections import deque
 from collections.abc import Callable, Hashable
 
-MAXIMO_PEDIDOS = 60
+MAXIMO_PEDIDOS = 300
 VENTANA_SEGUNDOS = 60
 MAXIMO_ALTAS = 20
 VENTANA_ALTAS = 600
@@ -41,6 +43,15 @@ class LimitePedidos:
                 return False
             marcas.append(ahora)
             return True
+
+    def espera(self, clave: Hashable) -> int:
+        """En cuántos segundos se libera un lugar (para Retry-After): cuando el pedido más viejo sale de la ventana."""
+        ahora = self._reloj()
+        with self._candado:
+            marcas = self._pedidos.get(clave)
+            if not marcas or len(marcas) < self.maximo:
+                return 1
+            return max(1, math.ceil(marcas[0] + self.ventana - ahora))
 
 
 class _CuerpoGrande(Exception):
