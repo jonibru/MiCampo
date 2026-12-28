@@ -3,13 +3,13 @@
 La API limita los datos opcionales (24) y los de más de un tipo (16) por esquema. Por eso un dato que no está se omite, en
 lugar de ir en null, y los obligatorios son pocos (lo cuida tests/unit/test_lector.py).
 """
-VERSION = "doc-1"
+VERSION = "doc-2"
 
 TIPOS_DOCUMENTO = ("factura", "nota_credito", "nota_debito", "remito", "presupuesto", "recibo", "carta_de_porte", "otro")
 UNIDADES = ("l", "cc", "kg", "g", "t", "m", "unidad", "bolsa", "envase", "otra")
 
 CABECERA = ("letra", "punto_venta", "numero", "fecha", "emisor", "cuit_emisor", "moneda", "neto", "iva", "otros_impuestos",
-            "total", "cae")
+            "total", "total_en_dolares", "tipo_cambio", "cae")
 RENGLON = ("cantidad", "unidad", "contenido", "contenido_unidad", "precio_unitario", "descuento_pct", "importe", "categoria",
            "cultivo")
 
@@ -33,6 +33,8 @@ Documento:
 - precios_de_los_renglones: "sin_iva" si el IVA se suma abajo, "con_iva" si ya lo traen adentro, "no_se_sabe" si no queda claro.
 - neto: el subtotal gravado más lo no gravado y lo exento, antes del IVA. iva: la suma de todas las alícuotas. otros_impuestos:
   percepciones, impuestos internos y demás. total: lo que se paga.
+- total_en_dolares y tipo_cambio: solo si los importes van en pesos. El primero, si dice que se paga en dólares y cuánto ("a los
+  efectos del pago, esta factura es de U$S 13.214,62"). El segundo, el valor del dólar que figura ("Dólar: 1624").
 - cae: el CAE, de 14 dígitos.
 
 Renglones, uno por cada línea del detalle, en orden (de todas las páginas, sin los subtotales ni los "transporte"):
@@ -78,6 +80,7 @@ def esquema(categorias: dict[str, str]) -> dict:
         "fecha": texto, "emisor": texto, "cuit_emisor": texto,
         "moneda": {"type": "string", "enum": ["ARS", "USD"]},
         "precios_de_los_renglones": {"type": "string", "enum": ["sin_iva", "con_iva", "no_se_sabe"]},
-        "neto": numero, "iva": numero, "otros_impuestos": numero, "total": numero, "cae": texto,
+        "neto": numero, "iva": numero, "otros_impuestos": numero, "total": numero, "total_en_dolares": numero,
+        "tipo_cambio": numero, "cae": texto,
         "renglones": {"type": "array", "items": _objeto(renglon, RENGLON)},
     }, CABECERA)

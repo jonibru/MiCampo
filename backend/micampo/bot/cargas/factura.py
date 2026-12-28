@@ -5,9 +5,10 @@ se buscan por nombre, lo que falta se pregunta y nada se carga sin el "Sí". Las
 - Litros y kilos: 10 bidones de 20 l son 200 l. Si la factura no dice cuánto trae cada envase, se pregunta.
 - El precio es el importe del renglón, que ya tiene el descuento. Uno en cero (bonificado) va sin precio, para que no baje el de
   referencia (RN-04).
+- Una factura en pesos que se paga en dólares va en dólares, al cambio que dice el papel: es lo que se debe (28/12/2026).
 """
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from micampo.bot.cargas.comun import a_texto, fmt_numero
 from micampo.fechas import formatear_fecha
@@ -59,12 +60,15 @@ def _cantidad(r: dict) -> tuple[Decimal | None, str | None, Decimal | None]:
 
 def pasar(lectura: Lectura) -> DeFactura:
     d, items, avisos, afuera, gasoil = lectura.datos, [], [], [], []
+    cambio = controles.cambio_a_dolares(d)
     for r in d["renglones"]:
         if r["categoria"] in (SERVICIO, COMBUSTIBLE):
             (afuera if r["categoria"] == SERVICIO else gasoil).append(r["producto"])
             continue
         cantidad, unidad, kg_por_bolsa = _cantidad(r)
         importe = controles.importe_del_renglon(r)
+        if importe and cambio:
+            importe = (importe / cambio).quantize(Decimal("0.01"), ROUND_HALF_UP)
         if cantidad is None and r["cantidad"] is not None:
             avisos.append(f"{r['producto']}: la factura dice {fmt_numero(r['cantidad'])} y no aclara cuánto trae cada envase.")
         items.append({"producto": r["producto"], "cantidad": cantidad, "unidad": unidad, "precio": importe or None,
@@ -77,12 +81,14 @@ def pasar(lectura: Lectura) -> DeFactura:
     if d["fecha"] is None:
         avisos.append("No pude leer la fecha de la factura: puse la de hoy.")
     con_iva = controles.precios_con_iva(d)
-    extraido = {"items": items, "items_quitar": [], "moneda": d["moneda"], "proveedor": d["emisor"],
+    extraido = {"items": items, "items_quitar": [], "moneda": "USD" if cambio else d["moneda"], "proveedor": d["emisor"],
                 "fecha_dicha": f"{d['fecha']:%d/%m/%Y}" if d["fecha"] else None,
                 "iva": None if con_iva is None else "incluido" if con_iva else "aparte"}
     cuit = d["cuit_emisor"] if controles.cuit_valido(d["cuit_emisor"]) else None
     factura = {"comprobante": lectura.comprobante, "cuit": cuit, "total": a_texto(d["total"]), "moneda": d["moneda"],
                "avisos": list(lectura.avisos)}
+    if cambio:
+        factura |= {"tipo_cambio": a_texto(cambio), "total_en_dolares": a_texto(d["total_en_dolares"])}
     return DeFactura(extraido, factura, avisos)
 
 

@@ -238,6 +238,28 @@ def test_flete_y_gasoil_quedan_afuera():
     assert "Flete" in de.avisos[0] and "Gasoil grado 2" in de.avisos[1]
 
 
+EN_DOLARES = {"total_en_dolares": Decimal("745.07"), "tipo_cambio": 1624}
+
+
+def test_en_pesos_pero_se_paga_en_dolares():
+    leido = lectura(facturas.leida(**EN_DOLARES))
+    de = pasar(leido)
+    assert leido.avisos == () and de.extraido["moneda"] == "USD"
+    assert de.extraido["items"][0]["precio"] == Decimal("615.76")
+    assert (de.factura["tipo_cambio"], de.factura["moneda"]) == ("1624", "ARS")
+
+
+@pytest.mark.parametrize("cambios, aviso", [
+    ({"tipo_cambio": None}, "no encontré el tipo de cambio"), ({"tipo_cambio": 1500}, "no da el total"),
+    ({"total_en_dolares": None}, None)])                 # el dólar figura, pero no dice que se deba en dólares
+def test_sin_la_cuenta_completa_queda_en_pesos(cambios, aviso):
+    leido = lectura(facturas.leida(**{**EN_DOLARES, **cambios}))
+    de = pasar(leido)
+    assert de.extraido["moneda"] == "ARS" and de.extraido["items"][0]["precio"] == 1000000
+    assert "tipo_cambio" not in de.factura
+    assert leido.avisos == () if aviso is None else aviso in leido.avisos[0]
+
+
 def test_un_cuit_mal_leido_no_se_guarda():
     assert pasar(lectura(facturas.leida(cuit_emisor="30500010913"))).factura["cuit"] is None
 

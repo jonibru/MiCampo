@@ -103,6 +103,25 @@ def test_la_factura_arma_el_borrador_y_se_carga_con_el_si(worker, canal, admin, 
     assert {"documento_descargado", "documento_leido", "borrador", "confirmado"} <= set(pasos(admin, m))
 
 
+def test_en_pesos_que_se_paga_en_dolares(worker, canal, modelo, admin, enviar, est, mandar):
+    """Va al cambio de la factura (1624), no al del día (1000). Si la persona la quiere en pesos, vuelven los importes."""
+    modelo.documento = facturas.leida(total_en_dolares=Decimal("745.07"), tipo_cambio=1624)
+    mandar(est["tel_dueno"])
+    texto = canal.ultimo().texto
+    assert "US$ 615,76 en total" in texto and "Total: US$ 615,76." in texto
+    assert ("Total del papel, con impuestos: $ 1.210.000. Se paga en dólares: la cargo en dólares al cambio de la factura, "
+            "$ 1.624 (US$ 745,07 con impuestos).") in texto
+    modelo.extracciones["cargala en pesos"] = {"items": [], "moneda": "ARS"}
+    decir(worker, enviar, est["tel_dueno"], "cargala en pesos")
+    assert "$ 999.994,24 en total" in canal.ultimo().texto and "Se paga en dólares" not in canal.ultimo().texto
+    decir(worker, enviar, est["tel_dueno"], "Cancelar")
+
+    mandar(est["tel_dueno"], media="foto-2")
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    assert admin.execute("select moneda, total_usd from compra where establecimiento_id = %s", (est["est"],)).fetchall() == [
+        ("USD", Decimal("615.76"))]
+
+
 def test_un_proveedor_que_termina_en_punto_no_lleva_dos(canal, modelo, est, mandar):
     modelo.documento = facturas.leida(emisor="Cooperativa Agrícola Ltda.")
     mandar(est["tel_dueno"])

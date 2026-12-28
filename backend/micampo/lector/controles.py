@@ -66,6 +66,15 @@ def precios_con_iva(datos: dict) -> bool | None:
     return {"A": False, "M": False, "B": True}.get(datos["letra"])
 
 
+def cambio_a_dolares(datos: dict) -> Decimal | None:
+    """El tipo de cambio del papel, si la factura está en pesos y se paga en dólares. Solo si la cuenta cierra: un dólar que
+    figura como dato, sin decir que se debe en dólares, no alcanza."""
+    total, dolares, cambio = datos["total"], datos["total_en_dolares"], datos["tipo_cambio"]
+    if datos["moneda"] != "ARS" or not total or not dolares or not cambio or cambio < 0:
+        return None
+    return cambio if parecidos(dolares * cambio, total) else None
+
+
 def aplicar_qr(datos: dict, qr: DatosQR) -> tuple[dict, list[str]]:
     """Lo que trae el QR reemplaza a lo leído. Avisa si el total no coincide: puede ser un error de lectura o el QR de otro
     comprobante que salió en la foto."""
@@ -105,6 +114,9 @@ def revisar(datos: dict, hoy: date | None = None) -> list[str]:
     neto, iva, otros, total = datos["neto"], datos["iva"], datos["otros_impuestos"] or Decimal(0), datos["total"]
     if neto is not None and total is not None and not parecidos(neto + (iva or 0) + otros, total, 3):
         avisos.append(f"El neto más los impuestos no da el total ({plata(total, moneda)}).")
+    if moneda == "ARS" and datos["total_en_dolares"] and cambio_a_dolares(datos) is None:
+        motivo = "no encontré el tipo de cambio" if not datos["tipo_cambio"] else "la cuenta con su tipo de cambio no da el total"
+        avisos.append(f"La factura se paga en dólares ({plata(datos['total_en_dolares'], 'USD')}), pero {motivo}: la dejo en pesos.")
     suma = suma_de_renglones(datos)
     if suma is None:
         if datos["renglones"]:

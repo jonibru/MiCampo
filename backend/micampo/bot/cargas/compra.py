@@ -26,7 +26,8 @@ Una compra también puede venir de la foto o el PDF de una factura (28/12/2026, 
 
 Datos del borrador (números como texto, ids como texto):
     {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor", "iva": "incluido" | "aparte" | None,
-     "factura": {"comprobante", "cuit", "total", "moneda", "avisos"}, solo si vino de una,
+     "factura": {"comprobante", "cuit", "total", "moneda", "avisos"}, solo si vino de una; con
+                "tipo_cambio" y "total_en_dolares" si estaba en pesos y se pasó a dólares,
      "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa", "unidad", "m") | None,
                 "precio", "precio_por": "unidad" | "total" | None,
                 "precio_unidad": la del precio, que puede ser otra («5000 kilos a 30 la tonelada»), "otra" si no se sabe
@@ -202,7 +203,18 @@ def _linea_factura(factura: dict) -> str:
         linea += f", CUIT {con_guiones(factura['cuit'])}"
     if factura.get("total") is not None:
         linea += f". Total del papel, con impuestos: {fmt_plata(factura['total'], factura.get('moneda') or 'ARS')}"
+    if factura.get("tipo_cambio"):
+        linea += (f". Se paga en dólares: la cargo en dólares al cambio de la factura, {fmt_plata(factura['tipo_cambio'], 'ARS')} "
+                  f"({fmt_plata(factura['total_en_dolares'], 'USD')} con impuestos)")
     return linea + "."
+
+
+def _volver_a_pesos(datos: dict) -> None:
+    """«Cargala en pesos», de una factura que se había pasado a dólares: los importes también vuelven."""
+    cambio = del_borrador((datos.get("factura") or {}).pop("tipo_cambio", None))
+    for item in datos["items"] if cambio else []:
+        if item.get("precio") is not None:
+            item["precio"] = a_texto((del_borrador(item["precio"]) * cambio).quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
 def _como_queda(nuevo: dict) -> str:
@@ -255,6 +267,8 @@ class Compra:
             n["fecha_dicha"], n["fecha"] = extraido["fecha_dicha"], fecha.isoformat() if fecha else None
         if _moneda(extraido.get("moneda")):
             n["moneda"] = extraido["moneda"]
+            if n["moneda"] == "ARS":
+                _volver_a_pesos(n)
         if extraido.get("proveedor"):
             n["proveedor"] = extraido["proveedor"]
         if iva_dicho(extraido.get("iva")):

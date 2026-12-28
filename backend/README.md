@@ -140,7 +140,7 @@ Una foto (JPG, PNG o WebP) o un PDF que llega de un número registrado se lee y,
 1. Se baja y se guarda en la carpeta privada `documentos-whatsapp` (migración `20261228210000_documentos_bot.sql`), con el mismo usuario técnico y las mismas variables que los audios. La ruta queda en `mensaje_bot.ruta_audio`.
 2. `micampo/lector/` controla el archivo (hasta 20 MB y 10 páginas), busca el QR de ARCA y le pide los datos a Claude en un esquema fijo. Lo que trae el QR (CUIT, número, fecha, total, CAE) reemplaza a lo que leyó el modelo.
 3. `lector/controles.py` revisa el CUIT, que los productos sumen el neto, que el neto más los impuestos dé el total y que cada renglón cierre. Lo que no cierra va como aviso en la confirmación: no frena la carga.
-4. `cargas/factura.py` lo pasa a la forma de una compra: 10 bidones de 20 l son 200 l, y el precio es el importe del renglón. Si la factura no dice cuánto trae cada envase, se pregunta. Fletes, servicios y combustible quedan afuera, con aviso.
+4. `cargas/factura.py` lo pasa a la forma de una compra: 10 bidones de 20 l son 200 l, y el precio es el importe del renglón. Una factura en pesos que se paga en dólares va en dólares al cambio del papel, si la cuenta cierra; si no, queda en pesos y avisa. Si la factura no dice cuánto trae cada envase, se pregunta. Fletes, servicios y combustible quedan afuera, con aviso.
 5. Con el "Sí" se carga la compra con `comprobante` y `proveedor_cuit`. Si ya había una vigente con los dos iguales, la confirmación lo avisa.
 
 El QR no está firmado: sirve para leer sin errores, no prueba que la factura sea auténtica. Lo leído queda en el paso `documento_leido` de `evento_bot`. Si se cambian las instrucciones o el esquema (`lector/formato.py`), subir su `VERSION`.
