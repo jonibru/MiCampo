@@ -73,6 +73,7 @@ Datos del borrador (números como texto, ids como texto):
      "tanque", "caldo": lo dicho para la orden, si la quiere,
      "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron),
      "costo_dicho": True si el costo se dijo al corregir (y no es el que ya tenía),
+     "costo_de_antes": el que tenía, apartado porque cambió el tipo de labor; "costo_callado": True si no se le puede mostrar,
      "notas_guardadas": str | None (las de una siembra ya cargada, para no perderlas al corregirla),
      "corrige_id", "corrige_campana": la labor ya cargada que corrige y la campaña de su ciclo (`al_corregir`)}
 """
@@ -89,8 +90,8 @@ from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                     numero_suelto, si_o_no)
 from micampo.bot.cargas.variedades import unir_partidas
-from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, ORDEN_O_HECHA, SIN_ORDENES, normalizar
-from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
+from micampo.bot.textos import COSTO_SIN_CONTRATAR, LA_CARGO, ORDEN_O_HECHA, SIN_ORDENES, normalizar, sin_acentos
+from micampo.fechas import MESES, formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op
 from micampo.operaciones import ordenes as op_ordenes
@@ -126,6 +127,18 @@ _NOMBRA_TIPO = {tipo: re.compile(regla) for tipo, regla in {
     "fertilizacion": r"\bfertili", "carpidor": r"\bcarpidor", "carpida": r"\bcarpi(?:da|mos|eron)\b", "disco": r"\bdiscos?\b|\bdisque",
     "rastra_cadena": r"\brastra", "rolo_picador": r"\brolo(?! desterr)", "rolo_desterronador": r"\brolo(?! picad)|\bdesterron",
 }.items()}
+# Lo que nombra una carga que no es una labor: la lluvia del lote 1, la compra de glifosato.
+_NOMBRA_OTRA = re.compile(r"\b(?:lluvi|llov|mm\b|milimetro|compr|factura|gasoil|combustible|silobols|embols|desmont|repuesto|"
+                          r"orden\b|ordenes\b)|\d\s*mm\b")
+# Un día con su mes («del 1 de noviembre», «del 5/11», «la del 20 del 12»). Después de «fue el» o «no el» es el dato que
+# se corrige, no con qué se nombra la labor.
+_DIA_DICHO = re.compile(r"(?<![\d/.,])(\d{1,2})(?:/(\d{1,2})(?:/(\d{4}|\d{2}))?(?![\d/])|\s+de\s+(" + "|".join(MESES)
+                        + r")\b(?:\s+del?\s+(\d{4}))?)|\bdel (\d{1,2}) del (\d{1,2})\b")
+_DIA_NUEVO = re.compile(r"\b(?:fue|era|es|sino|no|fecha|al|para)\s+(?:(?:el|la|del|de|dia|es)\s+)*$")
+# «Kusmac, 31 ha, Cloris viejo y 38 ha»: hay lotes que se llaman por sus hectáreas («Las 31»).
+_HA_DICHAS = re.compile(r"(?<![\d.,])(\d+)\s*(?:ha|has|hs|hect[aá]reas?)\b", re.IGNORECASE)
+# «…, 31 ha, Lote 1 y 38 ha»: el «Lote 1» de una enumeración. No «misma dosis que el lote 1».
+_LOTE_ENUMERADO = re.compile(r"(?:^|[,;]|\by)\s*(?:(?:en )?el )?lote (\d+)\b(?!\s*(?:ha|has|hs|hect\w*)\b)", re.IGNORECASE)
 _HA = r"\b(?:ha|has|hectareas?|hectarea|son|fueron|de|en)\b"
 
 
@@ -352,6 +365,19 @@ def _poner_cantidad(insumo: dict, dicha: dict) -> None:
         insumo["unidad"] = dicha["unidad"]
 
 
+def _dias_dichos(texto: str) -> list[tuple[int, int, int | None]]:
+    """Los días (día, mes, año si se dijo) con los que se nombra una labor ya cargada."""
+    t = re.sub(r"\b(?:primero|1ro|1[°º])(?=\s+de\b)", "1", sin_acentos(texto))
+    dias = []
+    for m in _DIA_DICHO.finditer(t):
+        dia, mes, anio, nombre, anio_dicho, dia_2, mes_2 = m.groups()
+        if not _DIA_NUEVO.search(t[:m.start()]):
+            anio = anio or anio_dicho
+            dias.append((int(dia or dia_2), MESES.index(nombre) + 1 if nombre else int(mes or mes_2),
+                         int(anio) % 100 if anio else None))
+    return dias
+
+
 def _nombra_lote(nombre: str, texto: str) -> bool:
     """Si el texto (normalizado) nombra ese lote. Uno que es un número va con la palabra «lote»: un «3» suelto es otra cosa."""
     n = _norm_lote(nombre)
@@ -492,10 +518,22 @@ class Labor:
     # Una labor ya cargada (28/12/2026): se corrige cualquiera que la persona pueda anular en el panel, no solo las suyas
     # de los últimos días ----------------------------------------------------------------------------------------------
 
+    def al_corregir(self, conn: psycopg.Connection, registro_id: UUID, datos: dict) -> None:
+        """Anota lo que hace falta de la anterior para que la corregida conserve lo que no se tocó. Se lee antes de anularla.
+        El costo que tenía no vale para otro tipo de labor: sin uno nuevo, va el de referencia actual (dueño, 28/12/2026)."""
+        datos.update(corrige_id=str(registro_id), corrige_campana=op.campana_del_ciclo(conn, registro_id))
+        if datos.get("tipo") is None or datos.get("costo_dicho"):
+            return
+        if self._codigo(datos) != op.obtener_labor(conn, registro_id).tipo_labor:
+            if datos.get("costo"):
+                datos["costo_de_antes"], datos["costo"] = datos["costo"], None
+        elif datos.get("costo_de_antes"):                    # al final era la misma labor
+            datos["costo"] = datos.pop("costo_de_antes")
+
     @staticmethod
-    def al_corregir(conn: psycopg.Connection, registro_id: UUID) -> dict:
-        """Lo que hace falta de la anterior para que la corregida conserve lo que no se tocó. Se lee antes de anularla."""
-        return {"corrige_id": str(registro_id), "corrige_campana": op.campana_del_ciclo(conn, registro_id)}
+    def para_corregir(datos: dict) -> dict:
+        """El borrador de una ya cargada, sin las marcas de costo de cuando se cargó."""
+        return {k: v for k, v in datos.items() if k not in ("costo_dicho", "costo_de_antes")}
 
     def de_una_cargada(self, conn: psycopg.Connection, l: op.Labor) -> dict:
         """El borrador de una labor ya cargada, como si se acabara de decir."""
@@ -513,11 +551,14 @@ class Labor:
                 "contratado": l.contratado, "descripcion": l.descripcion,
                 "costo": None if importe is None else {"importe": a_texto(importe), "por": "ha" if por_ha is not None else "total",
                                                        "moneda": moneda},
+                # Lo que salió de los temporales lo calculó el sistema: a quien no ve costos no se le dice (RB-18).
+                "costo_callado": bool(l.temporales or l.personal_propio) and not ve_costos(conn),
                 "insumos": [_insumo_cargado(i.producto_id, i.producto, i.dosis_ha, i.unidad, i.unidad_producto) for i in l.insumos]}
 
     def nombradas(self, conn: psycopg.Connection, texto: str, hoy: date) -> list[op.Labor]:
         """Las labores ya cargadas de las que puede estar hablando el mensaje, por el lote (o el campo) y la labor que nombra,
-        de la más nueva a la más vieja. Reglas fijas: el modelo después elige entre estas. Sin lote ni labor, ninguna."""
+        de la más nueva a la más vieja; si dice el día, las de ese día. Reglas fijas: el modelo después elige entre estas. Sin
+        lote ni labor, o si nombra otra cosa («la lluvia del lote 1»), ninguna."""
         t = normalizar(texto)
         lotes = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
         campos = {c for _, c in lotes if _norm_campo(c) and re.search(rf"\b{re.escape(_norm_campo(c))}\b", t)}
@@ -527,11 +568,21 @@ class Labor:
         elif campos and not dichos:
             dichos = {l.id: c for l, c in lotes if c in campos}
         tipos = {tipo for tipo, regla in _NOMBRA_TIPO.items() if regla.search(t)}
-        if not dichos and not tipos:
+        if not tipos and (not dichos or _NOMBRA_OTRA.search(t)):
             return []
-        return [l for l in op.listar_labores(conn, hoy - timedelta(days=DIAS_CORREGIR), hoy)
+        halladas = [l for l in op.listar_labores(conn, hoy - timedelta(days=DIAS_CORREGIR), hoy)
                 if l.puede_anular and (not dichos or l.lote_id in dichos)
-                and (not tipos or ("pulverizacion" if l.equipo else l.tipo_labor) in tipos)][:MAX_NOMBRADAS]
+                and (not tipos or ("pulverizacion" if l.equipo else l.tipo_labor) in tipos)]
+        dias = _dias_dichos(texto)
+        de_esos_dias = [l for l in halladas if any(
+            (l.fecha.day, l.fecha.month) == (dia, mes) and anio in (None, l.fecha.year % 100) for dia, mes, anio in dias)]
+        return (de_esos_dias or halladas)[:MAX_NOMBRADAS]
+
+    @staticmethod
+    def solo_labores(texto: str) -> bool:
+        """Si nombra una labor y nada que pueda ser otra carga."""
+        t = normalizar(texto)
+        return any(regla.search(t) for regla in _NOMBRA_TIPO.values()) and not _NOMBRA_OTRA.search(t)
 
     def marcar_sin_aclarar(self, insumos: list[dict], texto: str) -> None:
         """Marca las cantidades que el modelo dio como total o por ha sin que la persona lo haya dicho."""
@@ -540,6 +591,30 @@ class Labor:
             dijo = _DIJO_TOTAL if i["cantidad"] is not None else _DIJO_POR_HA
             if _con_cantidad(i) and not dijo.search(t):
                 i["sin_aclarar"] = True
+
+    @staticmethod
+    def marcar_sueltos(datos: dict, texto: str) -> None:
+        """Lo que la persona nombró y el modelo puede haber dejado afuera: las «31 ha» que no puso como hectáreas (hay
+        lotes que se llaman así) y cada «Lote 1» de una enumeración."""
+        if _MENOS.search(normalizar(texto)):
+            return
+        if datos.get("ha") is None and (dichas := list(dict.fromkeys(_HA_DICHAS.findall(texto)))):
+            datos["ha_sueltas"] = dichas
+        if numerados := list(dict.fromkeys(_LOTE_ENUMERADO.findall(texto))):
+            datos["lotes_sueltos"] = numerados
+
+    @staticmethod
+    def _con_los_salteados(lotes, elegidos: list, sueltas: list[str], numerados: list[str]) -> list:
+        """Los lotes elegidos más los del mismo campo que se llaman por las hectáreas que se dijeron y quedaron afuera
+        (logs del 28/12/2026: faltó «Las 31»). Se ven en la confirmación. Un número que son las ha de un lote elegido, o de
+        todos juntos, no es otro lote. También los «Lote 1» de una enumeración."""
+        limpias = [l.ciclo.ha_limpias if l.ciclo else l.ha_limpias for l in elegidos]
+        campos = {c for l, c in lotes if l in elegidos}
+        for n in [*(n for n in sueltas if Decimal(n) not in (*limpias, sum(limpias))), *numerados]:
+            hallados = [l for l, c in lotes if c in campos and _norm_lote(l.nombre) == n]
+            if len(hallados) == 1 and hallados[0] not in elegidos:
+                elegidos = [*elegidos, hallados[0]]
+        return elegidos
 
     def de_una_orden(self, texto: str, extraido: dict, referencia: date) -> dict:
         """«Hecho»: la labor de una orden pendiente, con lo que se haya dicho distinto. Sin fecha dicha, la de hoy (D1)."""
@@ -602,6 +677,7 @@ class Labor:
             n["descripcion"] = extraido["descripcion"]
         if _costo(extraido.get("costo")):
             n["costo"], n["costo_no_usado"], n["costo_dicho"] = _costo(extraido["costo"]), None, True
+            n["costo_callado"] = False
         if _temporales(extraido.get("temporales")):
             n["temporales"] = True
         if (extraido.get("igual_que") or "").strip():       # los productos pasan a ser los de la otra labor
@@ -879,16 +955,13 @@ class Labor:
         anterior = UUID(datos["corrige_id"])
         labor = op.obtener_labor(conn, op.cargar_correccion(conn, anterior, datos.get("corrige_campana"), preparado))
         [antes] = op.labores_por_id(conn, [anterior])
-        return op.Revision(labor, op.avisos_correccion(conn, antes, labor)), op.cambios_de_labor(antes, labor)
+        cambios = op.cambios_de_correccion(conn, antes, labor, op.costo_guardado(conn, anterior))
+        return op.Revision(labor, op.avisos_correccion(conn, antes, labor)), cambios
 
-    def confirmacion_cambios(self, datos: dict, revision: Revision) -> str | None:
+    @staticmethod
+    def confirmacion_cambios(revision: Revision) -> str | None:
         """Al corregir una ya cargada: solo lo que cambia. None si no cambia nada (no se entendió qué corregir)."""
         cambios = [f"- {c.dato}: {c.antes or 'nada'} → {c.despues or 'nada'}" for c in revision.cambios]
-        if datos.get("costo_dicho") and datos.get("costo") and not any(c.dato == op.COSTO_POR_HA for c in revision.cambios):
-            # Quien no ve costos igual confirma el que acaba de decir (RB-07, RB-18).
-            c = datos["costo"]
-            por = "por ha" if c["por"] == "ha" else "en total"
-            cambios.append(f"- Costo que dijiste: {fmt_plata(c['importe'], c['moneda'] or 'USD')} {por}")
         if not cambios:
             return None
         # Lo que además hace la carga y no es un cambio de la labor: crear o agregar un producto, cerrar el ciclo.
@@ -897,7 +970,7 @@ class Labor:
 
     @staticmethod
     def _con_maquina_propia(datos: dict) -> bool:
-        """Si se carga con el valor de referencia de la máquina propia."""
+        """Si se carga con el valor de referencia, como servicio propio."""
         return (not datos.get("contratado") and not datos.get("costo") and not datos.get("corrige_id")
                 and datos.get("tipo") not in ("carpida", "otra") and datos.get("equipo") not in ("dron", "avion"))
 
@@ -962,6 +1035,7 @@ class Labor:
     # Resolver nombres contra la base ------------------------------------------------------------------------------
 
     def _resolver_lote(self, conn, datos: dict) -> Revision | None:
+        sueltos = [datos.pop(k, None) or [] for k in ("ha_sueltas", "lotes_sueltos")]     # solo para lo que se dijo primero
         campos = listar_campos(conn)                                            # sin campos archivados (RF-01)
         lotes = [(l, c.nombre) for c in campos for l in c.lotes]
         if datos.get("lotes"):
@@ -1013,7 +1087,7 @@ class Labor:
                 return Revision(falta="lote", error=f"De los lotes que dijiste, no sé cuál es «{sin_lote}». Decime todos "
                                                     "de nuevo, por favor.")
             if varios:
-                return self._tomar_varios(conn, datos, varios, lotes)
+                return self._tomar_varios(conn, datos, self._con_los_salteados(lotes, varios, *sueltos), lotes)
             encontrados = self._lotes_del_campo(lotes, datos["lote_dicho"], datos.get("campo_dicho"))
         if len(encontrados) == 1:
             datos["lote_id"] = str(encontrados[0].id)
@@ -1379,7 +1453,7 @@ class Labor:
 
     def _costo_de_temporales(self, conn, datos: dict) -> Revision | None:
         """Decisión del 17/12/2026: con temporales no se calcula nada. Sin costo dicho, la carpida va con el precio por
-        ha de referencia vigente a su fecha (RN-29); si no hay (o es "otra", que no tiene), se pregunta el costo."""
+        ha de referencia (RN-29); si no hay (o es "otra", que no tiene), se pregunta el costo."""
         datos["temporales_por_referencia"] = False
         if (not datos.get("temporales") or datos.get("costo") or datos.get("sin_costo")
                 or datos["tipo"] not in ("carpida", "otra")):
@@ -1615,11 +1689,12 @@ class Labor:
         """Lo que dijo la persona sobre cómo se hizo. Los importes dichos se repiten también al encargado sin
         costos: son su dato y así puede corregir uno mal entendido (decisión del 6/12/2026)."""
         lineas = []
-        costo = datos.get("costo")
+        costo = None if datos.get("costo_callado") else datos.get("costo")
         dicho = (f": {fmt_plata(costo['importe'], costo.get('moneda') or 'USD')}"
                  f"{' por ha' if costo['por'] == 'ha' else ' en total'}") if costo else ""
-        if datos.get("contratado"):
-            lineas.append(f"Contratada{dicho}.")
+        servicio = op.servicio(datos.get("tipo"), bool(datos.get("contratado")))
+        if servicio:
+            lineas.append(f"{servicio}{dicho}.")
         elif costo:
             lineas.append(f"Costo{dicho}.")
         no_usado = datos.get("costo_no_usado")

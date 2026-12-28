@@ -70,7 +70,8 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "elegida": 1}                          la carga del grupo que la persona nombró sin decir qué cambia
 Una labor con su orden pedida lleva "con_orden": true (y "solo_orden" si la labor no se carga); cuando no queda ninguna carga
 por resolver se agrega la orden, con "labor": {"registro_id", "mensaje_id", "carga"} si la labor quedó cargada.
-Una carga que corrige otra ya hecha lleva "reemplaza": {"tipo", "registro_id", "resumen"}.
+Una carga que corrige otra ya hecha lleva "reemplaza": {"tipo", "registro_id", "resumen"} y, si no es una labor, "datos":
+como estaba, para no guardar una corrección que no cambia nada.
 Las respuestas ("Sí", una corrección) son otros mensajes: llevan {"respuesta_a": id, "accion": ...}.
 """
 import json
@@ -156,6 +157,8 @@ OPCIONES_CON_ORDEN = [Opcion("si", "Sí"), Opcion("corregir", "Corregir"),
 MOTIVO_DESHACER = "Deshecha por WhatsApp"
 MOTIVO_CORREGIDA = "Corregida por WhatsApp"
 DIAS_MODIFICAR = 7          # cuánto para atrás se puede corregir o anular por el bot
+CARGAS_A_BUSCAR = 60        # entre cuántas de esos días busca el modelo la que nombró la persona (28/12/2026)
+CARGAS_A_MOSTRAR = 8        # cuántas se listan para elegir si no se sabe cuál es
 _ORDINALES = {"primera": 1, "segunda": 2, "tercera": 3, "cuarta": 4, "quinta": 5, "sexta": 6, "septima": 7,
               "octava": 8}
 _NUM_CARGA = r"(\d{1,2}|" + "|".join(_ORDINALES) + r")"
@@ -193,6 +196,7 @@ class Contexto:
     aviso: Tarea | None = None      # el envío de "escribiendo…": la respuesta sale después
     guardado: Tarea | None = None   # el audio que se está guardando mientras se responde
     adelanto: tuple[str, Tarea] | None = None   # (tipo o "consulta", la llamada al modelo que se pidió antes de saber)
+    lista_previa: list[str] | None = None   # las cargas de «¿cuál querés corregir?» que este mensaje no eligió
     tomado: float = field(default_factory=time.monotonic)   # cuándo se empezó con el mensaje, para medir la espera
 
 
@@ -487,12 +491,17 @@ class Worker:
             datos = tipo.desde_extraccion(extraido, referencia)
             if fragmento.tipo == "labor":
                 tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
+                tipo.marcar_sueltos(datos, fragmento.fragmento)
                 tipo.marcar_momento(datos, sin_aclarar=dicho.tipo == "aplicacion")
                 if datos.get("momento") and habla_de_caldo(fragmento.fragmento):
                     extraido, uso = self.modelo.extraer("orden", fragmento.fragmento, contexto=self._contexto(c))
                     c.uso = c.uso.sumar(uso)
                     datos.update(tanque=a_texto(extraido.get("tanque")), caldo=a_texto(extraido.get("caldo")))
             cargas.append({"tipo": fragmento.tipo, "datos": datos, "estado": "pendiente"})
+            if fragmento.tipo == "combustible" and sum(f.tipo == "combustible" for f in fragmentos) == 1:
+                entrega = tipo.entrega_aparte(datos, fragmento.fragmento)
+                if entrega is not None:
+                    cargas.append({"tipo": fragmento.tipo, "datos": entrega, "estado": "pendiente"})
         relacionar([carga["datos"] for carga in cargas if carga["tipo"] == "labor" and not carga["datos"].get("de_orden")])
         self._evento(c, m["id"], "borrador", {"intencion": "carga", "cargas": extracciones, "omitidas": omitidas},
                      inicio)
@@ -1043,6 +1052,10 @@ class Worker:
                     # Algo dejó de valer entre la pregunta y el "Sí" (raro): se vuelve a preguntar.
                     salida.textos += [revision.cambio] if revision.cambio else []
                     self._seguir(conn, c, p["id"], b, salida)
+                elif self._sin_cambios(carga, revision):
+                    carga["estado"] = "cancelada"
+                    salida.textos.append(textos.NADA_CAMBIADO)
+                    self._siguiente(conn, c, p, b, salida)
                 else:
                     self._evento(c, p["id"], "confirmado", {"carga": b["actual"]}, conn=conn)
                     # El contexto de esta transacción lleva el id del mensaje con el borrador: la carga queda
@@ -1205,6 +1218,7 @@ class Worker:
         completas no se confirman: se guardan. Devuelve el estado en que queda el mensaje."""
         b.pop("mapa", None)                    # una pregunta nueva trae su lista completa y sus botones
         b.pop("opciones", None)
+        b.pop("sin_cambios", None)
         hoy = fecha_local(self.reloj())
         pendientes = self._pendientes(b)
         revisiones = {}
@@ -1245,6 +1259,8 @@ class Worker:
             texto = b["pregunta"] = b["texto_grupo"] = self._texto_grupo(b, pendientes, revisiones)
         else:
             texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], revisiones[pendientes[0]])
+            if self._sin_cambios(b["cargas"][pendientes[0]], revisiones[pendientes[0]]):
+                b["sin_cambios"] = True
         self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
         return "esperando_confirmacion"
 
@@ -1308,6 +1324,8 @@ class Worker:
             return None
         if b.get("grupo"):
             return OPCIONES_GRUPO
+        if b.get("sin_cambios"):
+            return OPCIONES_SALIDA
         return OPCIONES_CON_ORDEN if b["cargas"][b["actual"]].get("con_orden") else OPCIONES_CONFIRMACION
 
     def _revisar(self, conn, b: dict, i: int, hoy) -> Revision:
@@ -1342,8 +1360,16 @@ class Worker:
         anterior = carga["reemplaza"]
         registro = UUID(anterior["registro_id"])
         if carga["tipo"] == anterior["tipo"] == "labor":
-            carga["datos"].update(TIPOS["labor"].al_corregir(conn, registro))
+            TIPOS["labor"].al_corregir(conn, registro, carga["datos"])
         TIPOS[anterior["tipo"]].anular(conn, registro, MOTIVO_CORREGIDA)
+
+    @staticmethod
+    def _sin_cambios(carga: dict, revision: Revision) -> bool:
+        """Si corrige una ya hecha y la deja igual: no se anula ni se guarda nada (28/12/2026)."""
+        anterior = carga.get("reemplaza")
+        if not anterior or carga["tipo"] != anterior["tipo"]:
+            return False
+        return not revision.cambios if carga["tipo"] == "labor" else carga["datos"] == anterior.get("datos")
 
     def _ejecutar_carga(self, conn, c: Contexto, mensaje_id: UUID, i: int, carga: dict, hoy) -> UUID:
         """Ejecuta una carga confirmada. Si corrige una ya hecha, primero anula esa, en la misma transacción (RF-13)."""
@@ -1358,17 +1384,18 @@ class Worker:
         self._evento(c, mensaje_id, "ejecutado", detalle, conn=conn)
         return registro
 
-    @staticmethod
-    def _confirmacion(carga: dict, revision: Revision) -> str:
+    @classmethod
+    def _confirmacion(cls, carga: dict, revision: Revision) -> str:
         tipo = TIPOS[carga["tipo"]]
         texto = tipo.confirmacion(carga["datos"], revision)
         anterior = carga.get("reemplaza")
-        cambios = tipo.confirmacion_cambios(carga["datos"], revision) if anterior and carga["tipo"] == "labor" else None
+        cambios = tipo.confirmacion_cambios(revision) if anterior and carga["tipo"] == "labor" else None
         if cambios:
             texto = "\n".join([textos.CORRIJO_LABOR.format(resumen=anterior["resumen"]), cambios, textos.CORRIJO])
         elif anterior:
             texto = (textos.CORRECCION_DE.format(nombre=tipo.nombre, resumen=anterior["resumen"]) + "\n"
-                     + texto.removesuffix(textos.LA_CARGO) + textos.CORRIJO)
+                     + texto.removesuffix(textos.LA_CARGO)
+                     + (textos.NO_CAMBIA_NADA if cls._sin_cambios(carga, revision) else textos.CORRIJO))
         elif carga.get("con_orden"):
             texto = texto.removesuffix(textos.LA_CARGO) + textos.LA_CARGO_Y_ORDEN
         elif revision.aclarar_servicio:
@@ -1390,7 +1417,7 @@ class Worker:
                 continue
             carga = b["cargas"][i]
             texto = self._confirmacion(carga, revisiones[i])
-            for cierre in (textos.LA_CARGO, textos.CORRIJO, textos.LA_CARGO_Y_ORDEN):
+            for cierre in (textos.LA_CARGO, textos.CORRIJO, textos.LA_CARGO_Y_ORDEN, textos.NO_CAMBIA_NADA):
                 texto = texto.removesuffix(cierre).rstrip("\n")
             texto = texto.removesuffix(textos.SI_FUE_SERVICIO).rstrip("\n")     # una sola vez, al final
             partes.append(f"{i + 1}. {texto}")
@@ -1880,30 +1907,37 @@ class Worker:
                     self._seguir(conn, c, p["id"], b, salida)          # algo dejó de valer (raro)
                 else:
                     lineas, labores = {}, []
+                    for i, r in zip(pendientes, revisiones):
+                        if self._sin_cambios(b["cargas"][i], r):      # la corrección agregó un lote y este quedó igual
+                            b["cargas"][i]["estado"] = "cancelada"
+                            lineas[i] = textos.QUEDA_IGUAL.format(resumen=_resumen(b["cargas"][i]))
+                    hechas = [i for i in pendientes if i not in lineas]
                     # Primero las compras: una silobolsa puede descontar una vacía que se compra en el mismo mensaje.
-                    for i in sorted(pendientes, key=lambda i: b["cargas"][i]["tipo"] != "compra"):
+                    for i in sorted(hechas, key=lambda i: b["cargas"][i]["tipo"] != "compra"):
                         carga = b["cargas"][i]
                         self._evento(c, p["id"], "confirmado", {"carga": i}, conn=conn)
                         registro = self._ejecutar_carga(conn, c, p["id"], i, carga, hoy)
                         labores += [registro] if carga["tipo"] == "labor" else []
                         lineas[i] = f"- {_resumen(carga)}.{_quedo_hecha(carga)}{_aviso_de_uso(conn, carga, registro)}"
-                    salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(pendientes))]
+                    salida.textos.append("\n".join([textos.CARGADAS_GRUPO.format(n=len(hechas)) if len(hechas) > 1 else "Listo:"]
                                                    + [lineas[i] for i in pendientes]))
                     self._siguiente(conn, c, p, b, salida)
                     respuesta |= self._ofrecer_compra(conn, c, b, labores, salida)
-                    self._ofrecer_orden(conn, c, b, [b["cargas"][i] for i in pendientes], salida)
+                    self._ofrecer_orden(conn, c, b, [b["cargas"][i] for i in hechas], salida)
                 self._guardar(conn, c, m["id"], "ejecutado", respuesta)
         self._enviar(c, salida)
 
     # Corregir o anular una carga ya hecha (decisión del 17/12/2026, amplía RB-10) -------------------------------------
 
     def _modificar(self, c: Contexto, inicio: float) -> None:
-        """«me equivoqué, fue con dron», «borrá la otra»: el modelo elige cuál de las últimas cargas y qué quiere hacer;
-        si no se sabe cuál, se pregunta con la lista."""
+        """«me equivoqué, fue con dron», «borrá la otra»: el modelo elige cuál de las cargas de los últimos días y qué
+        quiere hacer. Si pueden ser varias, se pregunta con esas; si no se sabe, con las labores que nombra o
+        las últimas. La misma lista no se muestra dos veces seguidas: si no sirvió, se dice cómo nombrar la carga (logs del
+        27/12/2026)."""
         m = c.mensaje
         with self._tx(c, m["id"]) as conn:
             recientes = deshacer.recientes(conn, c.usuario, {t: tipo.tabla for t, tipo in TIPOS.items()},
-                                           DIAS_MODIFICAR)
+                                           DIAS_MODIFICAR, CARGAS_A_BUSCAR)
             # Además, las labores que nombra, aunque sean más viejas, de otra persona o del panel (28/12/2026).
             labor, vistas = TIPOS["labor"], {r.registro_id for r in recientes}
             nombradas = labor.nombradas(conn, m["texto"], fecha_local(self.reloj()))
@@ -1927,11 +1961,23 @@ class Worker:
         if accion and len(numeros) == 1:
             self._modificar_carga(c, accion, opciones[numeros[0] - 1], m["texto"])
             return
-        que = {"anular": "anular", "corregir": "corregir"}.get(accion, "cambiar")
         ids = {str(l.id) for l in nombradas}
-        if ids:                                  # nombró una labor o un lote: se pregunta solo entre esas
+        if numeros:
+            opciones = [opciones[n - 1] for n in dict.fromkeys(numeros)]
+        elif ids and labor.solo_labores(m["texto"]):
             opciones = [o for o in opciones if o["registro_id"] in ids]
-        pregunta = "\n".join([(textos.CUAL_LABOR if ids else textos.CUAL_MODIFICAR).format(que=que)]
+        else:                                    # puede ser otra carga: las últimas, con lugar para las labores viejas
+            viejas = otras[:max(CARGAS_A_MOSTRAR // 2, CARGAS_A_MOSTRAR - len(recientes))]
+            opciones = opciones[:len(recientes)][:CARGAS_A_MOSTRAR - len(viejas)] + viejas
+        opciones = opciones[:CARGAS_A_MOSTRAR]
+        if c.lista_previa == [d["registro_id"] for d in opciones]:
+            self._cerrar(c, "rechazado", Salida([textos.NO_ENCUENTRO_LA_CARGA.format(dias=DIAS_MODIFICAR)]),
+                         error="no se encontró la carga para modificar")
+            return
+        que = {"anular": "anular", "corregir": "corregir"}.get(accion, "cambiar")
+        cual = (textos.CUAL_LABOR if all(o["registro_id"] in ids for o in opciones)
+                else textos.CUAL_CARGA if any(o["mensaje_id"] is None for o in opciones) else textos.CUAL_MODIFICAR)
+        pregunta = "\n".join([cual.format(que=que)]
                              + [f"{k}. {_resumen(d)}" for k, d in enumerate(opciones, 1)] + [textos.RESPONDE_NUMERO])
         b = {"modificar": {"accion": accion, "texto": m["texto"], "opciones": opciones}, "espera": "dato",
              "pregunta": pregunta}
@@ -1958,6 +2004,7 @@ class Worker:
             self._cerrar(c, "cancelado", Salida([textos.NADA_CAMBIADO]))
             return
         if k is None:
+            c.lista_previa = [d["registro_id"] for d in opciones]
             self._mensaje_nuevo(c)
             return
         accion = mod["accion"] or ("anular" if re.search(r"borr|anul|elimin|sac[aá]|dos veces|repetid",
@@ -1986,6 +2033,8 @@ class Worker:
             self._enviar(c, salida)
             return
         tipo = TIPOS[d["tipo"]]
+        if d["tipo"] == "labor":
+            d = {**d, "datos": tipo.para_corregir(d["datos"])}
         referencia = fecha_local(m["enviado_en"])
         inicio = time.monotonic()
         extraido, uso = self.modelo.extraer(d["tipo"], texto, d["datos"], contexto=self._contexto(c))
@@ -1995,7 +2044,8 @@ class Worker:
             self._cerrar(c, "rechazado", Salida([textos.ORDEN_QUE_CAMBIA]), error="no se entendió qué corregir")
             return
         carga = {"tipo": d["tipo"], "datos": nuevos, "estado": "pendiente",
-                 "reemplaza": {"tipo": d["tipo"], "registro_id": d["registro_id"], "resumen": tipo.resumen(d["datos"])}}
+                 "reemplaza": {"tipo": d["tipo"], "registro_id": d["registro_id"], "resumen": tipo.resumen(d["datos"]),
+                               **({} if d["tipo"] == "labor" else {"datos": d["datos"]})}}
         borrador = {"referencia": referencia.isoformat(), "cargas": [carga], "actual": 0, "omitidas": []}
         correcciones = [{**cambio, "texto": texto, "mensaje_id": str(m["id"]), "tipo": d["tipo"],
                          "reemplaza": d["registro_id"]} for cambio in cambios]

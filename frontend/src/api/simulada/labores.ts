@@ -105,7 +105,7 @@ export function aLabor(estado: EstadoSim, l: LaborSim, u: UsuarioSim): Labor {
 /** Como `cambios_de_labor` del backend: lo que cambia entre una labor y su corrección. */
 export function cambiosDe(estado: EstadoSim, a: LaborSim, d: LaborSim, u: UsuarioSim): CambioLabor[] {
   const [antes, despues] = [aLabor(estado, a, u), aLabor(estado, d, u)];
-  const conQue = (l: Labor) => (l.contratado ? "Servicio contratado" : l.tipo.codigo === "carpida" || l.tipo.codigo === "otra" || l.tipo.equipo === "dron" || l.tipo.equipo === "avion" ? null : "Máquina propia");
+  const comoSeHizo = (l: Labor) => (l.contratado ? "Servicio contratado" : l.tipo.codigo === "carpida" || l.tipo.codigo === "otra" ? null : "Servicio propio");
   const lote = (l: Labor) => (a.lote_id === d.lote_id ? null : `${l.lote.nombre} (${l.lote.campo})`);
   const surcos = (l: Labor) => l.distancia_surcos_cm && `${sinCeros(l.distancia_surcos_cm)} cm`;
   const plata = (n: string | null | undefined) => (n === null || n === undefined ? "sin costo" : `US$ ${sinCeros(n)}`);
@@ -113,7 +113,7 @@ export function cambiosDe(estado: EstadoSim, a: LaborSim, d: LaborSim, u: Usuari
   const pares: [string, string | null, string | null][] = [
     ["Labor", antes.tipo.nombre, despues.tipo.nombre], ["Lote", lote(antes), lote(despues)], ["Fecha", dmy(antes.fecha), dmy(despues.fecha)],
     ["Hectáreas", `${sinCeros(antes.ha)} ha`, `${sinCeros(despues.ha)} ha`], ["Entre surcos", surcos(antes), surcos(despues)],
-    ["Notas", antes.notas, despues.notas], ["Qué se hizo", antes.descripcion, despues.descripcion], ["Hecha con", conQue(antes), conQue(despues)],
+    ["Notas", antes.notas, despues.notas], ["Qué se hizo", antes.descripcion, despues.descripcion], ["Cómo se hizo", comoSeHizo(antes), comoSeHizo(despues)],
   ];
   const nombres = new Map([...antes.insumos, ...despues.insumos].map((i) => [i.producto.id, i.producto.nombre]));
   for (const [id, nombre] of nombres) {
@@ -297,8 +297,9 @@ export function handlersLabores(obtener: () => EstadoSim) {
         servicio = realUsd;
         precioHa = mulDiv(realUsd, pot10(4), ha);
       } else {
-        const igual = corrige && !corrige.costo_real && corrige.tipo === tipo.codigo && corrige.fecha === fecha;
-        const ref = (igual && corrige.costos.precio_servicio_ha_usd) || valorA(estado, `servicio:${tipo.codigo}`, fecha);
+        // Al editar sin un precio nuevo sigue el que tenía, salvo que cambie el tipo de labor (dueño, 28/12/2026).
+        const igual = corrige && !corrige.costo_real && corrige.tipo === tipo.codigo;
+        const ref = (igual && corrige.costos.precio_servicio_ha_usd) || valorA(estado, `servicio:${tipo.codigo}`);
         if (ref !== null) {
           precioHa = aBig(ref, 4)!;
           servicio = mulDiv(precioHa, ha, pot10(4));
@@ -486,7 +487,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
     if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
     Object.assign(antes, { anulada_en: horaArgentina(), anulada_por: u.id, motivo_anulacion: "Editada" });
     const guardado = antes.costo_real && { importe: antes.costo_real.importe, por: antes.costo_real.por, moneda: antes.costo_real.moneda };
-    const ev = evaluar(copia, cuerpo.mantener_costo === true ? { ...cuerpo, costo_real: guardado } : cuerpo, antes);
+    const ev = evaluar(copia, cuerpo.mantener_costo === true ? { ...cuerpo, costo_real: cuerpo.tipo === antes.tipo ? guardado : null } : cuerpo, antes);
     if (ev instanceof Response) return ev;
     const r = revision(copia, u, ev);
     const nueva = anotar(copia, u, ev);

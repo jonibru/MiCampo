@@ -18,6 +18,12 @@ import { ETIQUETA_UNIDAD } from "./Insumos";
 
 const EQUIPO: Record<Equipo, string> = { mosquito: "Mosquito", dron: "Dron", avion: "Avión" };
 
+/** Si el servicio fue propio o contratado. En la carpida y en "otra" no se pregunta: solo se dice si figura contratada. */
+function servicioDe(l: Labor): string | null {
+  if (l.contratado) return "Servicio contratado";
+  return l.tipo.codigo === "carpida" || l.tipo.codigo === "otra" ? null : "Servicio propio";
+}
+
 interface Anulacion {
   labor: Labor;
   motivo: string | null;
@@ -106,13 +112,6 @@ function AnuladaAviso({ anulacion, registrada }: { anulacion: Anulacion | null; 
   );
 }
 
-/** Con qué se hizo. La carpida y "otra" no llevan máquina, y un dron o un avión sin marcar no se sabe de quién es. */
-function hechaCon(l: Labor): string | null {
-  if (l.contratado) return "Servicio contratado";
-  if (l.personal_propio || l.temporales || l.tipo.codigo === "carpida" || l.tipo.codigo === "otra" || l.tipo.equipo === "dron" || l.tipo.equipo === "avion") return null;
-  return "Máquina propia";
-}
-
 function Datos({ labor: l, edicion }: { labor: Labor; edicion: EdicionLabor | null }) {
   const yo = useYo();
   // El backend no manda costos a quien no los ve (RB-18); además se ocultan acá por si llegaran.
@@ -131,7 +130,7 @@ function Datos({ labor: l, edicion }: { labor: Labor; edicion: EdicionLabor | nu
           <dt>Lote</dt><dd>{l.lote.campo} · {l.lote.nombre}</dd>
           <dt>Hectáreas</dt><dd>{formatearSinCeros(l.ha)} ha{l.distancia_surcos_cm && `, a ${formatearSinCeros(l.distancia_surcos_cm)} cm`}</dd>
           {l.tipo.equipo && <><dt>Equipo</dt><dd>{EQUIPO[l.tipo.equipo]}</dd></>}
-          {hechaCon(l) && <><dt>Hecha con</dt><dd>{hechaCon(l)}</dd></>}
+          {servicioDe(l) && <><dt>Cómo se hizo</dt><dd>{servicioDe(l)}</dd></>}
           {l.notas && <><dt>Notas</dt><dd>{l.notas}</dd></>}
           {l.descripcion && <><dt>Qué se hizo</dt><dd>{l.descripcion}</dd></>}
           {l.personal_propio && <><dt>Hecha por</dt><dd>Personal propio</dd></>}

@@ -766,7 +766,7 @@ Una labor no se edita: se anula y se vuelve a cargar (RN-35). Operaciones nuevas
 
 Costeo de la carpida manual y de "otra" (RN-17, RF-27; decisión del 17/12/2026):
 
-- **Carpida manual:** con `costo_real` (por ha o total), o sin nada: usa el precio por ha de referencia de la carpida vigente a la fecha de la labor (RN-29). Sin referencia ni `costo_real`, se guarda con costo incompleto, con el aviso de las labores por ha; cuando el dueño cargue el valor, la toma sola (RN-10).
+- **Carpida manual:** con `costo_real` (por ha o total), o sin nada: usa el precio por ha de referencia actual de la carpida (RN-29). Sin referencia ni `costo_real`, se guarda con costo incompleto, con el aviso de las labores por ha; cuando el dueño cargue el valor, la toma sola (RN-10).
 - **"Otra":** con `costo_real`; sin él, costo incompleto.
 - **`temporales` y `personal_propio` ya no se cargan.** `temporales` con cualquier valor que no sea `null` da 422 "Los temporales ya no se cargan: la carpida manual va con el costo o con su precio por ha de referencia." (`campo` `temporales`). `personal_propio: true` da 422 "El personal propio ya no se carga: la carpida manual va con el costo o con su precio por ha de referencia." (`campo` `personal_propio`). `temporales: null` y `personal_propio: false` (u omitidos) se aceptan, para no romper un panel que todavía los mande.
 
@@ -849,7 +849,7 @@ Errores 422, con `campo` y, cuando el panel puede ofrecer una salida, `codigo` (
 
 ### `POST /api/labores` · implementado
 
-Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio por ha) son los que regían en la **fecha de la labor** (RN-29), no los de hoy.
+Un mismo producto del catálogo repetido en las líneas se copia una sola vez al establecimiento. Los valores de referencia (precio del servicio por ha) son los **actuales**, aunque la labor tenga una fecha anterior (RN-29, 28/12/2026). El costo de lo ya cargado no cambia (RN-10).
 
 El mismo cuerpo, con `Idempotency-Key`. Una sola transacción: copia los productos del catálogo, inserta la labor y sus insumos (descuentan stock); los costos los calcula y guarda la base (RN-10, RNF-01). Respuesta 201 con la labor en el formato de la lista más `avisos`: los mismos textos que `revisar`, calculados al guardar (pueden cambiar si hubo otra carga en el medio; RN-32). No llevan importes. Un reintento con la misma clave devuelve los mismos.
 
@@ -1379,7 +1379,7 @@ Decisión del equipo; migración `20261217120000_carpida_por_ha.sql`, rama `back
 
 - **`GET /api/configuracion`:** la carpida manual viene con `"costeo": "por_ha"` y "otra" con `"costeo": "costo_dicho"`. Ya no hay `temporales`.
 - **`GET/POST /api/valores-referencia`:** sin `pago_dia_temporal`. La carpida es un servicio más por ha, en US$. Todo valor va en US$. "Otra" no tiene valor.
-- **Cuerpo de una labor:** la carpida va con `costo_real` (por ha o total, sin exigir `contratado`) o sin nada (usa la referencia vigente a su fecha). "Otra", solo con `costo_real`. `temporales` con valor y `personal_propio: true` dan 422.
+- **Cuerpo de una labor:** la carpida va con `costo_real` (por ha o total, sin exigir `contratado`) o sin nada (usa la referencia actual). "Otra", solo con `costo_real`. `temporales` con valor y `personal_propio: true` dan 422.
 - **Labores viejas:** las que tienen temporales o personal propio siguen trayendo `temporales` y `personal_propio` en la lista y el historial, solo para leer, con el costo que quedó guardado (RN-10).
 - **Avisos y pendientes:** "otra" sin costo avisa "La labor queda con costo incompleto: falta el costo de lo que se hizo."; los pendientes de gasto ya no dicen "el pago por día de los temporales".
 - **Para front:** sacar del formulario de labor los temporales y el personal propio; mostrar el precio por ha de la carpida en Valores; mostrar el detalle de temporales solo en las labores viejas. La simulada tiene que dejar de aceptar `temporales` y `pago_dia_temporal`.

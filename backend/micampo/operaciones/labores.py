@@ -4,8 +4,8 @@ La base hace casi todo al insertar: elige o crea el ciclo según la fecha, contr
 la siembra y las semillas, calcula y fija los costos (servicio e insumos), descuenta el stock y, al anular, lo
 devuelve.
 
-Costeo (decisión del 17/12/2026): las labores por ha, carpida manual incluida, usan el valor de referencia vigente a su
-fecha o el costo dicho; "otra", solo el costo dicho. Ya no se cargan temporales ni personal propio: las labores viejas
+Costeo (decisión del 17/12/2026): las labores por ha, carpida manual incluida, usan el valor de referencia actual,
+sin mirar la fecha de la labor (RN-29, 28/12/2026), o el costo dicho; "otra", solo el costo dicho. Ya no se cargan temporales ni personal propio: las labores viejas
 que los tienen los muestran, solo para leer, con el costo que quedó guardado (RN-10). Acá se revisa la forma de los datos, se inserta todo en la misma transacción (RNF-01) y se arman los
 avisos que no frenan la carga: stock negativo (RN-32), dosis rara (RB-29) y costo incompleto (RN-10, RN-17).
 
@@ -119,6 +119,14 @@ def preparar_labor(*, hoy: date, lote_id: UUID | None, tipo_labor: str | None, f
     return DatosLabor(lote_id, tipo_labor, fecha, ha, bool(contratado), cultivo_id,
                       texto_opcional(descripcion, "descripcion"), moneda, precio, costo, list(insumos or []),
                       distancia, bool(resiembra), notas, orden_id)
+
+
+def servicio(tipo_labor: str | None, contratado: bool) -> str | None:
+    """Cómo se nombra el servicio de una labor (dueño, 28/12/2026). None en la carpida y en "otra" sin marcar: ahí no se
+    pregunta si fue contratada, así que no se sabe."""
+    if contratado:
+        return "Servicio contratado"
+    return None if tipo_labor in ("carpida", "otra") else "Servicio propio"
 
 
 def _distancia_surcos(valor, tipo_labor: str) -> Decimal | None:

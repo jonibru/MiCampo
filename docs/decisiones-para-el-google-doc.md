@@ -310,6 +310,34 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 ---
 
+## 28/12/2026: valor de referencia actual, servicio propio o contratado y correcciones del bot
+
+**Antes:** una labor usaba el valor de referencia que regía en su fecha. Tres rolos picadores del 5 al 7/12, cargados el 26/12, tomaron US$ 4, un precio que ya se había corregido a US$ 15.
+
+#### RN-29, reemplaza "Una labor usa el valor que regía en su fecha y, si es anterior al primer valor cargado, usa ese primero"
+
+> Una labor usa siempre el valor de referencia actual, aunque su fecha sea anterior. El costo de lo ya cargado no cambia (RN-10). Si una labor se corrige, se vuelve a costear con el valor actual (28/12/2026).
+
+#### RN-17, reemplaza "el que regía en la fecha de la labor, RN-29"
+
+> el actual, RN-29
+
+#### RF-10, se agrega
+
+> El detalle de la labor, la confirmación del bot y el historial del bot dicen "Servicio propio" o "Servicio contratado". En la carpida manual y en "otra" no se pregunta, así que solo se dice si figura contratada (28/12/2026).
+
+#### RB-08, se agrega
+
+> Corregir o anular busca entre todas las cargas propias de los últimos 7 días, no solo las últimas 8. Si se dice que se compró gasoil y que trajeron una parte, son dos cargas. Si se nombran varios lotes y uno no se reconoce por su nombre pero sí por sus hectáreas, se toma y no se saltea (28/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 28 Dic 2026 | Una labor usa el valor de referencia actual, sin mirar su fecha (dueño, RN-29, RN-17). Reemplaza la del 26/11 | Las labores se cargan días después, y el precio viejo suele ser uno mal cargado |
+|---|---|---|
+| 28 Dic 2026 | Se dice "Servicio propio" o "Servicio contratado" en el bot y en el detalle (dueño, RF-10) | No se podía saber cómo se había hecho una labor ya cargada |
+
+---
+
 ## 28/12/2026: armar una silobolsa descuenta una vacía
 
 **Antes:** el uso de la vacía se cargaba a mano. Quien compraba silobolsas y armaba una no veía el gasto en ningún lado.

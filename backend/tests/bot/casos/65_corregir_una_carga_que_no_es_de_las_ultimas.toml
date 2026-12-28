@@ -1,0 +1,39 @@
+nombre = "La siembra nombrada por el lote se encuentra aunque haya más de ocho cargas más nuevas"
+origen = "Conversación del 27/12/2026 08:22, La Victoria (mensaje eaa6a71c-…): once veces la misma lista, sin la siembra"
+causa = "flujo"
+
+[[turnos]]
+persona = "Hoy sembramos soja DM 75i75 en el lote 2 de Sánchez, 50 kilos por hectárea"
+contiene = ["Siembra", "Lote 2"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, cargué la labor"]
+
+[[turnos]]
+persona = "Llovieron 5 mm el 20 de noviembre, 6 mm el 21, 7 mm el 22, 8 mm el 23 y 9 mm el 24"
+contiene = ["5 cargas"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 5"]
+
+[[turnos]]
+persona = "Llovieron 5 mm el 25 de noviembre, 6 mm el 26, 7 mm el 27 y 8 mm el 28"
+contiene = ["4 cargas"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 4"]
+
+[[turnos]]
+persona = "Quiero corregir la última siembra, Lote 2, Sánchez: fueron 60 kilos por hectárea."
+contiene = ["Corrijo", "Siembra", "60 kg/ha"]
+no_contiene = ["¿Cuál de tus últimas cargas"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["Listo, corregí la labor"]
+
+[resultado]
+cargadas = { labor = 1, lluvia = 9 }

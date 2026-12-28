@@ -9,6 +9,21 @@ import { abrir, revisarYGuardar } from "./abrir";
 const datos = () => within(screen.getByRole("region", { name: "Datos de la labor" }));
 
 describe("detalle de una labor", () => {
+  it.each([
+    ["pulverizacion_mosquito", false, "Servicio propio"],
+    ["pulverizacion_mosquito", true, "Servicio contratado"],
+    ["carpida", true, "Servicio contratado"],
+    ["carpida", false, null], // no se pregunta: no se sabe
+  ])("dice si el servicio fue propio o contratado, también a quien no ve costos: %s, %s", async (codigo, contratado, texto) => {
+    const l = estadoSimulada().labores.find((x) => x.id === "la-1")!;
+    l.tipo = codigo;
+    l.contratado = contratado;
+    abrir("encargado", "/labores/la-1");
+    await screen.findByRole("region", { name: "Datos de la labor" });
+    if (texto) expect(datos().getByText("Cómo se hizo").nextElementSibling).toHaveTextContent(texto);
+    else expect(datos().queryByText("Cómo se hizo")).not.toBeInTheDocument();
+  });
+
   it("muestra fecha larga, lote, ha, equipo, insumos, costo y quién la cargó", async () => {
     abrir("dueno", "/labores/la-1");
     expect(await screen.findByRole("heading", { name: "Pulverización con mosquito" })).toBeInTheDocument();

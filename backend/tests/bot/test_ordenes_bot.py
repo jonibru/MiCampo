@@ -453,7 +453,7 @@ def test_hecho_muestra_la_labor_de_hoy_y_con_el_si_la_carga(pedir, decir, pool, 
     pedir()
     [pregunta] = decir("Hecho")
     assert pregunta.texto.startswith("Labor: Pulverización con mosquito en Las 80, 80 ha, el jueves 3/12/2026.\n"
-                                     "Con esto queda hecha la Orden 001.\n"
+                                     "Con esto queda hecha la Orden 001.\nServicio propio.\n"
                                      "- Glifosato 66%: 2,5 l/ha.\n- Sulfentrazone: 1 l/ha.\n- Aceite metilado: 1 l/ha.\n")
     assert pregunta.opciones == ["Sí", "Corregir", "Cancelar"]
     assert labores(admin, est) == [] and ordenes(pool, est)[0].estado == "pendiente"
@@ -496,7 +496,7 @@ def test_lo_que_dice_al_avisar_pisa_lo_de_la_orden(pedir, decir, pool, est):
 
 def test_la_del_dron_va_como_contratada(pedir, decir, admin, est):
     pedir(equipo="dron", tanque=40, caldo=10)
-    assert "Contratada." in decir("hecho")[0].texto
+    assert "Servicio contratado." in decir("hecho")[0].texto
     decir("Sí")
     assert labores(admin, est)[0][1:4] == ("pulverizacion_dron", 80, True)
 
