@@ -17,11 +17,12 @@ from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import campos as op_campos
 from micampo.operaciones import historial as op
 from micampo.operaciones.comun import sin_importes, ve_costos
+from micampo.operaciones.labores import historia_de
 from micampo.panel.datos import fecha, referencia, uuid_de
 from micampo.panel.rutas_combustible import _carga as _gasoil
 from micampo.panel.rutas_compras import _compra
 from micampo.panel.rutas_desmontes import _desmonte
-from micampo.panel.rutas_labores import _labor, _lote
+from micampo.panel.rutas_labores import _labor, _lote, cambios_json
 from micampo.panel.rutas_silobolsas import _silobolsa
 from micampo.panel.rutas_usos import cuerpo_de_uso
 
@@ -101,7 +102,11 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date], lluvia
     def una_labor(request: Request, labor_id: str):
         with sesion(request) as (conn, _s):
             labor, anulacion = op.labor_del_historial(conn, uuid_de(labor_id))
-            return {"labor": _labor(labor), "anulacion": _anulacion(anulacion) if anulacion else None}
+            h = historia_de(conn, labor)
+            return {"labor": _labor(labor), "anulacion": _anulacion(anulacion) if anulacion else None,
+                    "edicion": {"cargada_por": {"id": str(h.creado_por), "nombre": h.creado_por_nombre},
+                                "cargada_en": h.creado_en.astimezone(ZONA).isoformat(timespec="seconds"),
+                                "cargada_desde": h.origen, "cambios": cambios_json(h.cambios)} if h else None}
 
 
 def _anulacion(a: op.Anulacion) -> dict:

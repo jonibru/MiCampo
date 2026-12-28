@@ -228,6 +228,8 @@ export interface LaborSim {
   anulada_en: string | null;
   anulada_por: string | null;
   motivo_anulacion: string | null;
+  /** La labor que esta corrige, si se editó (28/12/2026). */
+  corrige_id?: string;
 }
 
 /** Tipo de cambio de la simulada: fijo, el "actual" para toda carga en pesos (RN-01, RN-16). */
@@ -278,6 +280,8 @@ export interface UsoSim {
   cantidad: string;
   /** El costo del momento (RN-10), 2 decimales; null si el producto no tenía precio. */
   costo_usd: string | null;
+  /** La silobolsa de grano que se armó con esta vacía. */
+  silobolsa_id?: string;
   origen: "panel" | "bot";
   creado_por: string;
   creado_en: string;
@@ -461,10 +465,7 @@ export function normalizarEscala(texto: string, escala: number): string | null {
   return (signo && cifras !== 0n ? "-" : "") + t;
 }
 
-/** El valor de referencia que regía en una fecha (RN-29): el último desde esa fecha o antes; si es anterior a todos, el primero. */
-export function valorA(estado: EstadoSim, clave: string, fecha: string): string | null {
-  const v = estado.valores[clave];
-  if (!v) return null;
-  const todos = [...(v.anteriores ?? []), { valor: v.valor, vigente_desde: v.vigente_desde }];
-  return (todos.filter((x) => x.vigente_desde <= fecha).at(-1) ?? todos[0]).valor;
+/** El valor de referencia de una labor: siempre el actual, sin mirar su fecha (RN-29, 28/12/2026). */
+export function valorA(estado: EstadoSim, clave: string): string | null {
+  return estado.valores[clave]?.valor ?? null;
 }

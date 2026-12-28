@@ -124,8 +124,8 @@ def test_cuando_se_fumigo_en_un_campo_con_fecha_y_productos(worker, canal, envia
     """«La Loma» es un campo: junta sus lotes. Lo de Gutiérrez no aparece."""
     assert preguntar(worker, canal, enviar, est["tel_dueno"], FUMIGO) == (
         "Últimas pulverizaciones en La Loma:\n"
-        "- 2/12/2026, Lote 3: Pulverización con dron, 10 ha.\n"
-        "- 20/11/2026, Lote 3: Pulverización con mosquito, 10 ha. Glifosato 66%: 2 l/ha.")
+        "- 2/12/2026, Lote 3: Pulverización con dron, 10 ha. Servicio contratado.\n"
+        "- 20/11/2026, Lote 3: Pulverización con mosquito, 10 ha. Servicio propio. Glifosato 66%: 2 l/ha.")
 
 
 def test_que_se_hizo_en_un_lote_este_mes_con_las_lluvias(worker, canal, enviar, est):
@@ -133,13 +133,13 @@ def test_que_se_hizo_en_un_lote_este_mes_con_las_lluvias(worker, canal, enviar, 
     assert preguntar(worker, canal, enviar, est["tel_dueno"], LOTE5) == (
         "En el Lote 5 (La Loma) este mes (del 1/12 al 3/12):\n"
         "- 1/12/2026: llovieron 12 mm (en el establecimiento).\n"
-        "- 1/12/2026: Fertilización, 50 ha.")
+        "- 1/12/2026: Fertilización, 50 ha. Servicio propio.")
 
 
 def test_un_nombre_que_es_un_campo_muestra_sus_lotes(worker, canal, enviar, est):
     """«El lote de Gutiérrez»: hay un campo Gutiérrez, así que son sus lotes."""
     assert preguntar(worker, canal, enviar, est["tel_dueno"], GUTIERREZ) == (
-        "Últimas pulverizaciones en Gutiérrez:\n- 25/11/2026, Lote 3: Pulverización con mosquito, 10 ha.")
+        "Últimas pulverizaciones en Gutiérrez:\n- 25/11/2026, Lote 3: Pulverización con mosquito, 10 ha. Servicio propio.")
 
 
 def test_un_nombre_que_no_es_campo_se_busca_como_lote(worker, canal, enviar, est):
@@ -154,8 +154,8 @@ def test_sin_periodo_son_los_ultimos_30_dias(worker, canal, enviar, est, modelo)
         "consulta": "historial", "lote": "lote 3", "campo": "Gutiérrez", "pregunta": "que_se_hizo"}
     texto = preguntar(worker, canal, enviar, est["tel_dueno"], "¿qué se hizo en el lote 3 de Gutiérrez?")
     assert texto.startswith("En el Lote 3 (Gutiérrez) en los últimos 30 días (del 4/11 al 3/12):\n")
-    assert "- 25/11/2026: Pulverización con mosquito, 10 ha." in texto
-    assert "- 10/11/2026: Siembra, 10 ha." in texto
+    assert "- 25/11/2026: Pulverización con mosquito, 10 ha. Servicio propio." in texto
+    assert "- 10/11/2026: Siembra, 10 ha. Servicio propio." in texto
 
 
 def test_cuando_arranco_sin_esa_labor_en_el_ciclo_abierto(worker, canal, enviar, est, modelo):
@@ -230,9 +230,9 @@ def test_sin_nombrar_un_lugar_es_todo_el_establecimiento(worker, canal, enviar, 
                                **eleccion}
     assert preguntar(worker, canal, enviar, est["tel_dueno"], texto) == (
         "En el establecimiento esta semana (del 30/11 al 3/12):\n"
-        "- 2/12/2026, Lote 3 (La Loma): Pulverización con dron, 10 ha.\n"
+        "- 2/12/2026, Lote 3 (La Loma): Pulverización con dron, 10 ha. Servicio contratado.\n"
         "- 1/12/2026: llovieron 12 mm (en el establecimiento).\n"
-        "- 1/12/2026, Lote 5 (La Loma): Fertilización, 50 ha.")
+        "- 1/12/2026, Lote 5 (La Loma): Fertilización, 50 ha. Servicio propio.")
 
 
 TODOS = ("1. Lote 1 (Campo)\n2. Lote 3 (Gutiérrez)\n3. Lote 3 (La Loma)\n4. Lote 5 (La Loma)\n5. Sánchez (La Loma)\n"
@@ -277,7 +277,7 @@ def test_las_anuladas_no_aparecen(worker, canal, enviar, est, pool):
         lab.anular_labor(conn, est["dron"])
     assert preguntar(worker, canal, enviar, est["tel_dueno"], FUMIGO) == (
         "Últimas pulverizaciones en La Loma:\n"
-        "- 20/11/2026, Lote 3: Pulverización con mosquito, 10 ha. Glifosato 66%: 2 l/ha.")
+        "- 20/11/2026, Lote 3: Pulverización con mosquito, 10 ha. Servicio propio. Glifosato 66%: 2 l/ha.")
 
 
 @pytest.mark.parametrize("costos", [False, True])

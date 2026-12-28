@@ -136,7 +136,7 @@ function preparar(d: Record<string, unknown>): ProyeccionGuardada | Response {
 export function paraPagar(estado: EstadoSim, o: OrdenSim, u: UsuarioSim): ParaPagar | null {
   const c = veTodo(estado, u) ? calculadoraDe(estado, estado.lotes.find((l) => l.id === o.lote_id)!) : null;
   if (!c) return null;
-  return pagoDeLabor(c, o.equipo, valorA(estado, `servicio:pulverizacion_${o.equipo}`, estado.hoy), o.insumos.map((i) => {
+  return pagoDeLabor(c, o.equipo, valorA(estado, `servicio:pulverizacion_${o.equipo}`), o.insumos.map((i) => {
     const p = estado.productos.find((x) => x.id === i.producto_id)!;
     return { nombre: p.nombre, dosis_ha: i.dosis_ha, precio: p.precio };
   }));

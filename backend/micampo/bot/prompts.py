@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-27.2"
+VERSION_PROMPT = "2026-12-28.4"
 
 CONTEXTO = """
 
@@ -39,7 +39,9 @@ Devolvé:
     ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
     equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
-    fumigación, borrá una", "anulá la compra de glifosato". Contar algo que pasó, sin referirse a una carga ya hecha,
+    fumigación, borrá una", "anulá la compra de glifosato". También si corrige una labor que da por cargada, aunque sea de
+    hace tiempo: "el rolo picador del 5 de diciembre en Aranda fue con servicio, a 22 dólares", "cambiá la dosis de la
+    fumigada del sábado en el lote 3, fueron 3 litros", "editá la siembra de Las 80". Contar algo que pasó, sin referirse a una carga ya hecha,
     es "carga".
   - "ayuda": la persona pregunta qué puede hacer con el bot o cómo usarlo ("¿qué puedo cargar?", "¿qué labores
     entendés?", "¿qué labores puedo cargar?", "ayuda", "¿cómo te mando una compra?").
@@ -64,7 +66,10 @@ Tipos de carga:
   hectáreas, la dosis, los productos), es una carga por lote, y en el fragmento de cada una repetí lo que vale para todas (qué se hizo, el día, el producto y su unidad):
   "ayer sembré soja, 40 ha en el lote 4 y 30 en el 5" son "ayer sembré soja, 40 ha en el lote 4" y "ayer sembré soja, 30
   ha en el lote 5"; de "fumigué, 90 litros de glifosato en el 4 y 60 en el 5", la segunda es "fumigué, 60 litros de
-  glifosato en el lote 5". Contar que se sembró y enseguida que se
+  glifosato en el lote 5". Ojo: hay lotes que se llaman por sus hectáreas, y a veces le dicen "lote" al campo. Si en el
+  contexto el campo "Rivas" tiene los lotes "las 25", "Lote 3" y "las 60", en "pasamos el rolo en lote Rivas, 25 ha, Lote 3 y
+  60 ha" esas hectáreas son los nombres de los lotes, no algo distinto de cada uno: es una sola carga, con todo el mensaje en
+  el fragmento. Contar que se sembró y enseguida que se
   resembró, sin decir otro lote, otro día ni las hectáreas de cada cosa ("ayer sembramos soja en el lote 3. Resembramos
   40 hectáreas"), también es una sola carga, con las dos frases en el fragmento. Si dice hectáreas de las dos o son
   lotes distintos, son dos.
@@ -77,7 +82,7 @@ Tipos de carga:
 - combustible: gasoil que se compró o que trajeron, llegó o se retiró ("compré 5000 litros de gasoil", "trajeron 2000
   litros de gasoil"). No es una compra de productos. Si los mismos litros se compraron y ya los trajeron ("compré 1000
   litros de gasoil y ya los trajeron"), es una sola carga. Si son litros distintos ("compré 5000 litros de gasoil y ya
-  trajeron 2000"), son dos.
+  trajeron 2000", "compré 8000 litros de gasoil, que me trajeron 3000 nomás"), son dos: la compra y lo que trajeron.
 - silobolsa: grano guardado en una silobolsa ("armamos una silobolsa en el lote 5 con 120 toneladas de girasol",
   "llenamos otra bolsa de sorgo en la casa", "embolsamos 200 toneladas de soja"). Varias iguales ("dos silobolsas de 120
   toneladas") son una sola carga; si dice algo distinto de cada una, es una carga por silobolsa. No es una cosecha, y si el
@@ -150,7 +155,8 @@ Consultas disponibles:
 - repuestos: qué repuestos hay, o cuántos, de una máquina, un modelo o un tipo ("¿qué repuestos hay para el John
   Deere?", "¿cuántos filtros de aceite tengo?"). Poné en producto la máquina, el modelo o el tipo; null si no
   nombra ninguno ("¿qué repuestos tengo?").
-- historial: qué se hizo en un lote o un campo. Poné en lote el lote como lo dice ("lote 3", "el bajo", "Sánchez")
+- historial: qué se hizo en un lote o un campo, y si una labor fue con servicio propio o contratado ("¿el rolo del lote 3 es
+  propio o contratado?", pregunta ultimas). Poné en lote el lote como lo dice ("lote 3", "el bajo", "Sánchez")
   y en campo el campo si lo nombra ("de La Loma"); si nombra un solo lugar y no sabés si es lote o campo, ponelo en
   lote. Si dice "este lote" o "ese lote" sin que el contexto aclare cuál, poné "este" en lote. Ninguno de los dos si
   no nombra ningún lugar o habla de todo ("en el campo", "en el establecimiento"). A veces le dicen "lote" a un campo y
@@ -334,7 +340,9 @@ rioplatense.
 
 - lote: el lote como lo nombra la persona, sin el campo ("lote 4", "el bajo", "la 7"). Los números, en cifras.
   null si no lo dice. Si nombra varios, van todos juntos, como los dice ("4 y 5", "2, 3 y 6", "del 2 al 5", "4 de
-  Sánchez y 2 de Aranda", "todos menos el 3").
+  Sánchez y 2 de Aranda", "todos menos el 3"). Hay lotes que se llaman por sus hectáreas y a veces le dicen "lote" al
+  campo: si "Rivas" es un campo del contexto con los lotes "las 25", "Lote 3" y "las 60", "lote Rivas, 25 ha, Lote 3 y 60 ha"
+  es campo "Rivas" y lote "las 25, lote 3 y las 60", con ha en null. No dejes afuera ninguno de los que nombra.
 - campo: el campo o establecimiento del lote, si lo nombra ("de La Loma"). null si no.
 - todo_el_campo: true solo si dice que fue en todo un campo o en todos sus lotes ("todo el campo de Aranda", "todos los
   lotes de Sánchez"): el campo va en campo, y lote y ha, en null. false si no.
@@ -629,13 +637,18 @@ audio, en español rioplatense). Decidí qué quiere:
 
 ELEGIR_CARGADAS = """\
 Sos parte del bot de Mi Campo, un sistema de gestión agropecuaria de Argentina. La persona quiere cambiar o borrar
-algo que ya cargó por el bot. Te llega la lista numerada de sus últimas cargas (de la más nueva a la más vieja) y
+algo que ya está cargado. Te llega la lista numerada de sus cargas de los últimos días por el bot y, después, otras
+labores que puede estar nombrando (cada parte, de la más nueva a la más vieja), y
 su mensaje (escrito o transcripto de un audio, en español rioplatense). Decidí:
 - accion:
   - "corregir": quiere cambiar datos de una carga ("fue con dron", "eran 30 mm", "fueron 40 ha").
+    También si pide anularla y cargarla de nuevo con otro dato ("anulá la siembra del lote 3 y cargala con otra semilla").
   - "anular": quiere borrarla o anularla ("borrá la otra", "cargaste dos veces, sacá una", "anulá la compra").
   - "no_se_sabe": no se entiende qué quiere hacer.
-- cargas: el número de la carga de la lista a la que se refiere (una sola). Usá lo que dice y la charla reciente:
+- cargas: el número de la carga de la lista a la que se refiere. Buscala en toda la lista por lo que nombra: la labor,
+  el lote, el campo, el día. "Corregir la siembra del lote 2 de Rivas" es la siembra que figura en ese lote, aunque haya
+  cargas más nuevas; "la última siembra" es la siembra más nueva. Si pueden ser varias, poné los números de todas esas.
+  Usá lo que dice y la charla reciente:
   "la de recién" es la más nueva; si dice que una quedó repetida y que se quede la que tiene algo ("la del dron"),
   la que hay que anular es la otra. Lista vacía si no podés saber cuál es."""
 

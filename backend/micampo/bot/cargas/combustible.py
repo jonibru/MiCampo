@@ -54,6 +54,12 @@ _CAMPO_DEL_ERROR = {"litros": "litros", "precio_litro": "precio", "importe_total
 # («los compré pero no los trajeron») la lee el modelo.
 _COMPRA = re.compile(r"\bcompr\w+")
 _ENTREGA = re.compile(r"\b(?:traj\w+|traid\w+|lleg\w+|retir\w+|entreg\w+|descarg\w+)")
+# Lo que ya trajeron de una compra, con otros litros: «compré 60.000 litros, me trajeron 15.000 nomás» (27/12/2026).
+_TRAJERON_PARTE = re.compile(
+    r"(?P<no>\bno\s+(?:(?:me|nos|los|lo)\s+)*)?\b(?:trajeron|trajo|llegaron|entregaron|descargaron)\s+"
+    r"(?:(?:solo|solamente|ya|nada m[aá]s(?: que)?|nom[aá]s|unos|apenas)\s+)*(?P<n>\d[\d.,]*(?<=\d))(?![\d%/])(?P<mil>\s*mil\b)?"
+    r"(?=[\s.,;]*(?:$|(?:litros?|lts?|l|de (?:los|esos|eso)|nom[aá]s|solo|solamente|nada m[aá]s|ayer|hoy|el|y)\b))",
+    re.IGNORECASE)
 _LAS_DOS = re.compile(r"\b(?:(?:las|los) dos(?! mil)|ambas|ambos)\b")
 _DUDOSO = re.compile(r"\d|\b(?:no|todavia|falta\w*|pero|parte|mitad)\b")
 
@@ -162,6 +168,22 @@ class Combustible:
                  "litros": a_texto(extraido.get("litros")), "moneda": _moneda(extraido.get("moneda")),
                  "proveedor": extraido.get("proveedor") or None, "iva": iva_dicho(extraido.get("iva"))}
         return _con_precio(datos, extraido.get("precio_litro"), extraido.get("total"), extraido.get("precio_por"))
+
+    def entrega_aparte(self, datos: dict, texto: str) -> dict | None:
+        """La entrega que se dijo junto con la compra y quedó afuera del borrador, como otra carga: se muestra y se
+        confirma con la compra. Solo si son menos litros que los comprados; si no, no se adivina."""
+        litros = del_borrador(datos.get("litros"))
+        partes = list(_TRAJERON_PARTE.finditer(texto))
+        if datos.get("movimiento") != "compra" or litros is None or len(partes) != 1 or partes[0]["no"]:
+            return None
+        trajeron = a_decimal(partes[0]["n"])
+        if trajeron is not None and partes[0]["mil"]:
+            trajeron *= 1000
+        if trajeron is None or not 0 < trajeron < litros:
+            return None
+        return {"movimiento": "entrega", "fecha": datos["fecha"], "fecha_dicha": datos["fecha_dicha"],
+                "litros": a_texto(trajeron), "moneda": None, "proveedor": datos.get("proveedor"), "iva": None,
+                "precio_litro": None, "total": None}
 
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:

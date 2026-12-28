@@ -1,14 +1,14 @@
 // Historial con filtros de la API simulada (docs/api-panel.md, "Historial"; RF-38, HU-19): como
 // micampo/operaciones/historial.py (buscar_cargas), con los mismos permisos y mensajes.
 import { http, HttpResponse } from "msw";
-import type { AnulacionCarga, CargaHistorial, DetalleLaborApi, HistorialFiltrado, ListaPersonas, Lluvia, TipoCargaHistorial } from "../tipos";
-import type { EstadoSim, LluviaSim, UsuarioSim } from "./estado";
+import type { AnulacionCarga, CargaHistorial, DetalleLaborApi, EdicionLabor, HistorialFiltrado, ListaPersonas, Lluvia, TipoCargaHistorial } from "../tipos";
+import type { EstadoSim, LaborSim, LluviaSim, UsuarioSim } from "./estado";
 import { veCostos } from "./productos";
 import { invalido, noExiste, periodo, quienDe, sinPermiso } from "./comun";
 import { aCombustible } from "./combustible";
 import { aCompra } from "./compras";
 import { aDesmonte } from "./desmontes";
-import { aLabor } from "./labores";
+import { aLabor, cambiosDe } from "./labores";
 import { aSilobolsa } from "./silobolsas";
 import { aUso } from "./usos";
 
@@ -39,6 +39,18 @@ function anulacionDe(estado: EstadoSim, f: { anulada_en: string | null; anulada_
 
 /** Una carga anulada no se vuelve a anular. */
 const vista = <T extends { puede_anular: boolean }>(carga: T, anulada: boolean): T => (anulada ? { ...carga, puede_anular: false } : carga);
+
+/** Quién la cargó primero y qué cambió la última edición; null si no se editó. */
+function edicionDe(e: EstadoSim, l: LaborSim, u: UsuarioSim): EdicionLabor | null {
+  const anterior = e.labores.find((x) => x.id === l.corrige_id);
+  if (!anterior) return null;
+  let primera = anterior;
+  for (let x: LaborSim | undefined = anterior; x; x = e.labores.find((y) => y.id === x!.corrige_id)) primera = x;
+  return {
+    cargada_por: { id: primera.creado_por, nombre: e.usuarios[primera.creado_por]?.nombre ?? null }, cargada_en: primera.creado_en,
+    cargada_desde: primera.origen, cambios: cambiosDe(e, anterior, l, u),
+  };
+}
 
 export function handlersHistorial(obtener: () => EstadoSim, aLluvia: (l: LluviaSim, u: UsuarioSim) => Lluvia) {
   function filas(e: EstadoSim, u: UsuarioSim): Fila[] {
@@ -120,7 +132,7 @@ export function handlersHistorial(obtener: () => EstadoSim, aLluvia: (l: LluviaS
       if (u instanceof Response) return u;
       const l = e.labores.find((x) => x.id === params.id);
       if (!l || (l.anulada_en && u.rol !== "dueno")) return noExiste("La labor no existe o ya está anulada.");
-      return HttpResponse.json({ labor: vista(aLabor(e, l, u), !!l.anulada_en), anulacion: anulacionDe(e, l) } satisfies DetalleLaborApi);
+      return HttpResponse.json({ labor: vista(aLabor(e, l, u), !!l.anulada_en), anulacion: anulacionDe(e, l), edicion: edicionDe(e, l, u) } satisfies DetalleLaborApi);
     }),
   ];
 }

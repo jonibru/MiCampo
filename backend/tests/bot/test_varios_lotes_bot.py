@@ -3,10 +3,11 @@ la siembra, «misma dosis que el lote 5», un campo con un solo lote y las labor
 
 RB-05, RB-08, RB-09, RB-18, RN-02, RN-09, RN-13; RF-08; RNF-01, RNF-16.
 """
+from datetime import date
 from decimal import Decimal
 
 import pytest
-from db.helpers import crear_establecimiento
+from db.helpers import crear_establecimiento, labor_vieja_con_temporales
 from micampo.bot.cargas.labor import Labor, _campos_llamados
 from micampo.bot.formato import formatear
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
@@ -15,6 +16,7 @@ from micampo.operaciones import campos as c
 from micampo.operaciones import labores as lab
 from micampo.operaciones import productos as prod
 from micampo.operaciones import valores as val
+from micampo.operaciones.ordenes import DatosOrden, InsumoOrden, cargar_orden
 
 pytestmark = pytest.mark.usefixtures("catalogo_limpio")
 
@@ -129,10 +131,12 @@ def test_dos_lotes_en_un_mensaje(decir, admin, est):
         "Labor: Siembra de Soja en 2 lotes, 150 ha en total, el miércoles 2/12/2026.\n"
         "1. Lote 4 (Campo Sanchez): 100 ha, US$ 4.500.\n"
         "2. Lote 5 (Campo Sanchez): 50 ha, US$ 2.250.\n"
+        "Servicio propio.\n"
         "Ciclo: Soja 2026/27.\n"
         "Costo: US$ 6.750 en total (US$ 45 por ha).\n"
         "Ojo: va sin semilla. Decime cuál y cuántos kilos o bolsas por ha.\n"
-        "Notas: a 52 cm entre surcos, 11 semillas por metro.\n\n¿Las cargo?")
+        "Notas: a 52 cm entre surcos, 11 semillas por metro.\n\n"
+        "Si fue un servicio contratado, decime cuánto te cobraron y lo cambio.\n\n¿Las cargo?")
     assert labores(admin, est) == []
     assert decir("Sí").startswith("Listo, cargué las 2:")
     assert labores(admin, est) == [("siembra", "Campo Sanchez", "Lote 4", Decimal(100), Decimal(4500)),
@@ -149,6 +153,48 @@ def test_todo_el_campo(decir, admin, est, extraido):
     assert "en 2 lotes, 115 ha en total" in r
     decir("Sí")
     assert [f[1:4] for f in labores(admin, est)] == [("Kusmac", "Cloris viejo", Decimal(75)), ("Kusmac", "Lote 4", Decimal(40))]
+
+
+@pytest.fixture
+def con_hectareas(pool, est):
+    """Kusmac con lotes que se llaman por sus hectáreas."""
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        campo = next(k.id for k in c.listar_campos(conn) if k.nombre == "Kusmac")
+        for nombre, ha in (("Lote las 31", "31"), ("Lote las 38", "37"), ("Cloris nuevo", "35")):
+            c.crear_lote(conn, campo, nombre, ha)
+
+
+def test_un_lote_dicho_por_sus_hectareas_no_se_saltea(decir, admin, est, con_hectareas):
+    """Logs del 28/12/2026: el modelo dejó afuera «31 ha», que es el lote Las 31."""
+    r = decir("Se está pulverizando en lote Kusmac, 31 ha, Cloris viejo, Cloris nuevo y 38 ha.", tipo="pulverizacion",
+              campo="Kusmac", lote="Cloris viejo, Cloris nuevo y las 38", fecha_dicha="hoy", insumos=[GLIFO])
+    assert "en 4 lotes, 178 ha en total" in r and "Lote las 31 (Kusmac): 31 ha" in r
+    decir("Sí")
+    assert [f[2] for f in labores(admin, est)] == ["Cloris nuevo", "Cloris viejo", "Lote las 31", "Lote las 38"]
+
+
+@pytest.mark.parametrize("texto, lote, ha", [
+    ("hoy fumigué Cloris viejo y Cloris nuevo de Kusmac, 110 ha", "Cloris viejo y Cloris nuevo", None),   # las dos juntas
+    ("hoy fumigué Cloris viejo y Cloris nuevo de Kusmac, 31 ha", "Cloris viejo y Cloris nuevo", 31),      # son las ha
+    ("hoy fumigué Cloris viejo y Cloris nuevo de Kusmac, menos las 31 ha", "Cloris viejo y Cloris nuevo", None),
+])
+def test_las_hectareas_que_no_nombran_otro_lote_no_lo_agregan(decir, est, con_hectareas, texto, lote, ha):
+    r = decir(texto, tipo="pulverizacion", campo="Kusmac", lote=lote, ha=ha, fecha_dicha="hoy", insumos=[GLIFO])
+    assert "Las 31" not in r and "las 31" not in r
+
+
+def test_un_lote_numerado_de_la_enumeracion_no_se_saltea(decir, est, con_hectareas):
+    """Prueba con el modelo real del 28/12/2026: tomó Las 31 y Las 38, y dejó afuera «Lote 4»."""
+    r = decir("Se está realizando labor de rolo picador en lote Kusmac, 31 ha, Lote 4 y 38 ha.", tipo="rolo_picador",
+              campo="Kusmac", lote="las 31 y las 38", fecha_dicha="hoy")
+    assert "en 3 lotes, 108 ha en total" in r and "Lote 4 (Kusmac): 40 ha" in r
+
+
+@pytest.mark.parametrize("texto", ["hoy fumigué las 31 y las 38 de Kusmac, misma dosis que el lote 4",
+                                   "hoy fumigué las 31 y las 38 de Kusmac, menos el lote 4"])
+def test_un_lote_numerado_que_no_se_enumera_no_se_agrega(decir, est, con_hectareas, texto):
+    r = decir(texto, tipo="pulverizacion", campo="Kusmac", lote="las 31 y las 38", fecha_dicha="hoy", insumos=[GLIFO])
+    assert "en 2 lotes" in r and "Lote 4" not in r
 
 
 def test_todo_el_campo_sin_saber_cual_se_pregunta(decir, admin, est):
@@ -270,7 +316,7 @@ def test_corregir_una_labor_cargada_a_dos_lotes(decir, admin, est, modelo):
     modelo.elecciones["me equivoqué, fue en el 4 y el 5"] = {"accion": "corregir", "cargas": [1]}
     modelo.clasificaciones["me equivoqué, fue en el 4 y el 5"] = Clasificacion("modificar")
     r = decir("me equivoqué, fue en el 4 y el 5", lote="4 y 5", campo="Sánchez")
-    assert "Corrijo la labor" in r and "Lote 5 (Campo Sanchez), 50 ha" in r
+    assert "Lote 4 (Campo Sanchez), 100 ha, el jueves 3/12/2026. Queda como estaba." in r and "Lote 5 (Campo Sanchez), 50 ha" in r
     decir("Sí")
     assert [f[2] for f in labores(admin, est)] == ["Lote 4", "Lote 5"]
 
@@ -378,3 +424,84 @@ def test_sin_semillas_por_metro_no_se_pregunta(decir, admin, est, extraido):
                                 **extraido)
     decir("Sí")
     assert admin.execute("select notas from labor where establecimiento_id = %s", (est["est"],)).fetchall() == [(None,)]
+
+
+# Corregir una ya cargada a varios lotes: el suyo conserva su precio (revisión del 28/12/2026) -----------------------------
+
+def ya_cargada(pool, est, lote, tipo, ha, quien="dueno", **kw):
+    with transaccion(pool, est[quien], est["est"], "panel") as conn:
+        return lab.guardar_labor(conn, lab.DatosLabor(est[lote], tipo, date(2026, 12, 1), Decimal(ha), **kw)).labor.id
+
+
+def corregir(modelo, texto, **extraido):
+    modelo.clasificaciones[texto] = Clasificacion("modificar")
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = extraccion(todo_el_lote=True, **extraido)
+    return texto
+
+
+def referencia(pool, est, tipo, valor):
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        val.cargar_valores(conn, [val.ValorNuevo("servicio_labor", valor, tipo)])
+
+
+@pytest.mark.parametrize("ha", [50, 30])
+def test_al_sumar_un_lote_el_original_conserva_su_precio(decir, admin, est, modelo, pool, ha):
+    referencia(pool, est, "disco", "4")
+    suya = ya_cargada(pool, est, S5, "disco", ha)
+    referencia(pool, est, "disco", "15")
+    texto = corregir(modelo, "corregí el disco del lote 5, fue en los lotes 4 y 5 enteros", lote="4 y 5", campo="Sánchez")
+    r = decir(texto)
+    assert "Lote 4" in r and "US$ 1.500" in r
+    decir("Sí")
+    assert [f[2:] for f in labores(admin, est)] == [("Lote 4", 100, 1500), ("Lote 5", 50, 200)]
+    vigentes = dict(admin.execute("select lote_id, corrige_id from labor where establecimiento_id = %s and anulada_en is null",
+                                  (est["est"],)).fetchall())
+    # Si quedó igual, sigue vigente la misma; si no, la reemplaza la de su lote. La agregada es nueva.
+    assert vigentes == {est[S4]: None, est[S5]: None if ha == 50 else suya}
+    assert (admin.execute("select anulada_en is null from labor where id = %s", (suya,)).fetchone()[0]) == (ha == 50)
+
+
+def test_si_paso_a_otros_lotes_el_costo_dicho_va_por_ha(decir, admin, est, modelo, pool):
+    referencia(pool, est, "disco", "15")
+    suya = ya_cargada(pool, est, S3, "disco", 30, contratado=True, costo_declarado=Decimal(660))        # US$ 22 por ha
+    decir(corregir(modelo, "corregí el disco del lote 3, fue en los lotes 4 y 5 enteros", lote="4 y 5", campo="Sánchez"))
+    decir("Sí")
+    assert [f[2:] for f in labores(admin, est)] == [("Lote 4", 100, 2200), ("Lote 5", 50, 1100)]
+    assert admin.execute("select count(*) from labor where corrige_id = %s", (suya,)).fetchone()[0] == 1
+
+
+def test_el_costo_dicho_al_sumar_un_lote_va_en_los_dos(decir, admin, est, modelo, pool):
+    referencia(pool, est, "disco", "4")
+    ya_cargada(pool, est, S5, "disco", 50)
+    decir(corregir(modelo, "el disco del lote 5 fue en el 4 y 5 enteros, contratado a 20", lote="4 y 5", campo="Sánchez",
+                   contratado=True, costo={"importe": 20, "por": "ha", "moneda": "USD"}))
+    decir("Sí")
+    assert [f[2:] for f in labores(admin, est)] == [("Lote 4", 100, 2000), ("Lote 5", 50, 1000)]
+
+
+def test_al_encargado_no_se_le_reparte_un_costo_que_no_dijo(decir, admin, est, modelo, pool, canal):
+    """Carpida con temporales (US$ 180) del lote 4, corregida a los lotes 4 y 5: ni pregunta ni muestra el importe (RB-18)."""
+    referencia(pool, est, "carpida", "6")
+    ciclo = admin.execute("select ciclo_id from labor where id = %s", (ya_cargada(pool, est, S4, "disco", 100),)).fetchone()[0]
+    vieja = labor_vieja_con_temporales(admin, est, ciclo, lote=est[S4])
+    admin.execute("update labor set creado_por = %s where id = %s", (est["encargado"], vieja))
+    r = decir(corregir(modelo, "la carpida del lote 4 fue en los lotes 4 y 5 completos", lote="4 y 5", campo="Sánchez"), "encargado")
+    assert "Reparto" not in r and "Lote 5" in r
+    decir("Sí", "encargado")
+    assert [f[2:] for f in labores(admin, est) if f[0] == "carpida"] == [("Lote 4", 100, 180), ("Lote 5", 50, 300)]
+    dicho = "\n".join(canal.textos())
+    assert "180" not in dicho and "US$" not in dicho
+
+
+def test_una_orden_cumplida_sigue_en_la_de_su_lote(decir, admin, est, modelo, pool):
+    """Al sumar un lote, la orden de trabajo queda en la labor de su lote, no en la agregada."""
+    glifo = [lab.Insumo(est["glifo"], None, "l", Decimal(2))]
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        orden = cargar_orden(conn, DatosOrden(date(2026, 12, 1), est[S5], Decimal(50), "mosquito", Decimal(3000),
+                                              Decimal(80), [InsumoOrden(est["glifo"], None, Decimal(2))]))
+    suya = ya_cargada(pool, est, S5, "pulverizacion_mosquito", 50, insumos=glifo, orden_id=orden)
+    decir(corregir(modelo, "la fumigada del lote 5 fue en los lotes 4 y 5 enteros", lote="4 y 5", campo="Sánchez"))
+    decir("Sí")
+    assert admin.execute("select lote_id from labor where orden_id = %s and anulada_en is null", (orden,)).fetchall() == [(est[S5],)]
+    assert admin.execute("select anulada_en from labor where id = %s", (suya,)).fetchone()[0] is None

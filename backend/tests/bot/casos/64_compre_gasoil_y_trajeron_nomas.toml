@@ -1,0 +1,14 @@
+nombre = "«Compré 60.000, que me trajeron 15.000 nomás» son dos cargas"
+origen = "Conversación del 28/12/2026 00:20, Estancia Venado (mensaje 796119d8-…): se cargó solo la compra"
+causa = "clasificador"
+
+[[turnos]]
+persona = "Ayer compré, eh, 60.000 litros de gasoil, que me trajeron 15.000 nomás."
+contiene = ["2 cargas", "Compra de gasoil: 60.000 litros", "Gasoil que trajeron: 15.000 litros", "Te quedan 45.000 l a favor"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 2"]
+
+[resultado]
+cargadas = { combustible = 2 }

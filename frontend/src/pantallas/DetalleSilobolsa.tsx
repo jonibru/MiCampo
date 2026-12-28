@@ -62,6 +62,7 @@ export function DetalleSilobolsa() {
           {s.variedad && <><dt>Variedad</dt><dd>{s.variedad}</dd></>}
           {s.humedad && <><dt>Humedad</dt><dd>{formatearSinCeros(s.humedad)}%</dd></>}
           {s.lote_origen && <><dt>Salió del</dt><dd>{nombreDeLote(s.lote_origen)}</dd></>}
+          {s.vacia && <><dt>Del stock</dt><dd>1 {s.vacia.nombre}</dd></>}
           <dt>Fecha</dt><dd>{fechaLarga(s.fecha)}</dd>
         </dl>
       </section>
@@ -79,6 +80,7 @@ export function DetalleSilobolsa() {
       )}
       {pidiendo && (
         <DialogoAnularCarga titulo={`¿Anular ${conRotulo(s.nombre)}?`} id={s.id} anulacion={anulacion}
+          detalle={s.vacia ? "La vacía vuelve al stock." : undefined}
           alCerrar={() => setPidiendo(null)} alAnular={() => setAnulada(s)} />
       )}
     </>

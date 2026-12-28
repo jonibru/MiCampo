@@ -1,0 +1,24 @@
+nombre = "«Lote Sánchez, 31 ha, Lote 1 y 38 ha» son tres lotes: no se saltea Las 31"
+origen = "Conversación del 28/12/2026 08:23, La Victoria (mensaje c641a10a-…): faltó el lote Las 31"
+causa = "extractor"
+
+[[lotes]]
+campo = "Campo Sanchez"
+nombre = "Lote las 31"
+ha = 31
+
+[[lotes]]
+campo = "Campo Sanchez"
+nombre = "Lote las 38"
+ha = 37
+
+[[turnos]]
+persona = "Se está realizando labor de rolo picador en lote Sánchez, 31 ha, Lote 1 y 38 ha."
+contiene = ["en 3 lotes", "Lote las 31", "Lote 1", "Lote las 38"]
+
+[[turnos]]
+persona = "Sí, cargar todas"
+contiene = ["cargué las 3"]
+
+[resultado]
+cargadas = { labor = 3 }

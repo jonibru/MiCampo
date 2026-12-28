@@ -54,7 +54,8 @@ def _datos(cuerpo, hoy: date) -> op.DatosSilobolsa:
         toneladas=numero_texto(d.get("toneladas"), "toneladas", "la cantidad"),
         variedad=texto_o_nada(d.get("variedad"), "variedad", "la variedad"),
         humedad=numero_texto(d.get("humedad"), "humedad", "la humedad"),
-        lote_origen_id=referencia(d.get("lote_origen_id"), "lote_origen_id", "El lote no existe."))
+        lote_origen_id=referencia(d.get("lote_origen_id"), "lote_origen_id", "El lote no existe."),
+        vacia_id=referencia(d.get("vacia_id"), "vacia_id", "Esa silobolsa vacía no existe."))
 
 
 def _toneladas(kg: Decimal) -> str:
@@ -77,6 +78,7 @@ def _silobolsa(s: op.SilobolsaCargada) -> dict:
         "variedad": s.variedad,
         "humedad": None if s.humedad_pct is None else str(s.humedad_pct),
         "lote_origen": _lote(s.lote_origen_id, s.lote_origen, s.campo_origen),
+        "vacia": None if s.vacia_id is None else {"id": str(s.vacia_id), "nombre": s.vacia},
         "origen": s.origen,
         "creado_por": {"id": str(s.creado_por), "nombre": s.creado_por_nombre},
         "creado_en": s.creado_en.astimezone(ZONA).isoformat(timespec="seconds"),

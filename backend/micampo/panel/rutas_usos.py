@@ -67,4 +67,5 @@ def cuerpo_de_uso(u: op.UsoCargado) -> dict:
                          "modelo": u.modelo, "rodado": u.rodado},
             "cantidad": numero_json(u.cantidad), "stock": numero_json(u.stock), "aviso": u.aviso,
             "origen": u.origen, "creado_por": {"id": str(u.creado_por), "nombre": u.creado_por_nombre},
-            "creado_en": u.creado_en.astimezone(ZONA).isoformat(timespec="seconds"), "puede_anular": u.puede_anular}
+            "creado_en": u.creado_en.astimezone(ZONA).isoformat(timespec="seconds"), "puede_anular": u.puede_anular,
+            "silobolsa": None if u.silobolsa_id is None else {"id": str(u.silobolsa_id), "nombre": u.silobolsa}}

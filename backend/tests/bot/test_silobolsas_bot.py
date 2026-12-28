@@ -471,3 +471,136 @@ def test_el_resumen_de_un_borrador_incompleto():
 
 def test_la_ayuda_las_nombra(decir):
     assert decir("ayuda").count("Silobolsas") == 2
+
+
+# La vacía que se descuenta (28/12/2026; RF-19, RN-15, RN-32, RB-07) -------------------------------------------------------
+
+@pytest.fixture
+def comprar(pool, est, dolar_actual):
+    from micampo.operaciones import compras, productos
+    dolar_actual(1000)
+
+    def _comprar(nombre="Silobolsas", cantidad="4"):
+        with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+            p = productos.crear_producto(conn, nombre=nombre, categoria="silobolsa", unidad="unidad", sumar_si_existe=True)
+            compras.cargar_compra(conn, compras.preparar_compra(
+                hoy=date(2026, 12, 3), fecha=date(2026, 12, 1), moneda="USD",
+                items=[compras.preparar_item(0, p, None, cantidad, "80")]))
+        return p
+    return _comprar
+
+
+@pytest.fixture
+def compra_y_arma(decir, modelo):
+    """«Compré 10 silobolsas a 80 dólares y puse 1 en el lote 5»: dos cargas de un mensaje, en el orden pedido."""
+    from bot.test_compra_bot import extraccion as de_compra
+    from bot.test_compra_bot import item
+
+    def _decir(*orden, producto="silobolsas"):
+        texto = "compré 10 silobolsas y puse 1"
+        modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga(t, t) for t in orden])
+        modelo.extracciones["compra"] = de_compra(item(producto, cantidad=10, unidad="unidad", precio=80, precio_por="unidad",
+                                                       categoria="silobolsa"), moneda="USD")
+        modelo.extracciones["silobolsa"] = extraccion(**GIRASOL, lote="5")
+        return decir(texto)
+    return _decir
+
+
+def stock_vacias(admin, est):
+    return {n: int(s) for n, s in admin.execute(
+        "select p.nombre, coalesce(s.stock, 0) from producto p left join stock_producto s on s.producto_id = p.id "
+        "where p.establecimiento_id = %s and p.categoria = 'silobolsa'", (est["est"],)).fetchall()}
+
+
+def usos(admin, est):
+    return admin.execute("select count(*), sum(-cantidad * precio_unitario_usd) from movimiento_stock where "
+                         "establecimiento_id = %s and tipo = 'uso' and anulada_en is null", (est["est"],)).fetchone()
+
+
+def test_armar_descuenta_la_unica_que_hay_y_deshacer_la_devuelve(admin, est, decir, comprar):
+    comprar()
+    assert "\nDescuenta 1 vacía del stock: Silobolsas.\n" in decir("silobolsa", **GIRASOL, lote="5")
+    assert stock_vacias(admin, est) == {"Silobolsas": 4}
+    assert decir("Sí").startswith("Listo, cargué la silobolsa")
+    assert stock_vacias(admin, est) == {"Silobolsas": 3} and usos(admin, est) == (1, 80)
+    decir("deshacer")
+    decir("Sí")
+    assert stock_vacias(admin, est) == {"Silobolsas": 4} and usos(admin, est)[0] == 0
+
+
+@pytest.mark.parametrize("orden", [("compra", "silobolsa"), ("silobolsa", "compra")])
+def test_comprar_y_armar_en_el_mismo_mensaje(admin, est, compra_y_arma, decir, orden):
+    """El caso del 27/12: la vacía recién comprada todavía no existe cuando se pregunta."""
+    texto = compra_y_arma(*orden)
+    if "Entendí 2 cargas" not in texto:                      # el producto nuevo se confirma primero
+        texto = decir("Sí")
+    assert "Descuenta 1 vacía del stock: " in texto and "Ojo" not in texto
+    assert decir("Sí").startswith("Listo, cargué las 2:")
+    assert list(stock_vacias(admin, est).values()) == [9] and usos(admin, est) == (1, 80)
+
+
+def test_comprar_mas_de_la_misma_y_armar(admin, est, compra_y_arma, decir, comprar):
+    comprar()
+    comprar("Silobolsa 6x60", "2")                           # hay dos clases: vale la que se compra en el mensaje
+    assert "Descuenta 1 vacía del stock: Silobolsas." in compra_y_arma("compra", "silobolsa")
+    decir("Sí")
+    assert stock_vacias(admin, est) == {"Silobolsas": 13, "Silobolsa 6x60": 2}
+
+
+def test_si_se_saca_la_compra_la_vacia_ya_no_sale_de_ahi(admin, est, compra_y_arma, decir):
+    texto = compra_y_arma("compra", "silobolsa")
+    if "Entendí 2 cargas" not in texto:
+        decir("Sí")
+    assert "Descuenta" not in decir("la 1 no")
+    decir("Sí")
+    assert len(guardadas(admin, est)) == 1 and stock_vacias(admin, est) == {}
+
+
+def test_con_mas_de_una_clase_se_pregunta(admin, est, decir, comprar):
+    comprar("Silobolsa 9x75")
+    comprar("Silobolsa 6x60")
+    assert decir("silobolsa", **GIRASOL, lote="5") == (
+        "¿Qué silobolsa vacía se usó?\n1. Silobolsa 6x60\n2. Silobolsa 9x75\n3. Ninguna, no descontar")
+    assert "Descuenta 1 vacía del stock: Silobolsa 9x75." in decir("2")
+    decir("Sí")
+    assert stock_vacias(admin, est) == {"Silobolsa 9x75": 3, "Silobolsa 6x60": 4}
+
+
+def test_ninguna_no_descuenta(admin, est, decir, comprar):
+    comprar("Silobolsa 9x75")
+    comprar("Silobolsa 6x60")
+    decir("silobolsa", **GIRASOL, lote="5")
+    assert "Descuenta" not in decir("ninguna")
+    decir("Sí")
+    assert len(guardadas(admin, est)) == 1 and usos(admin, est)[0] == 0
+
+
+def test_dos_armadas_avisan_el_negativo_en_la_que_falta(admin, est, decir, comprar):
+    comprar(cantidad="1")
+    texto = decir("dos silobolsas", **GIRASOL, lote="5", cuantas=2)
+    assert texto.count("Descuenta 1 vacía del stock: Silobolsas.") == 2
+    assert texto.count("Ojo: el stock de Silobolsas queda en -1 unidades. Revisalo.") == 1
+    decir("Sí")
+    assert stock_vacias(admin, est) == {"Silobolsas": -1}
+
+
+def test_si_aparece_una_vacia_antes_del_si_se_vuelve_a_mostrar(admin, est, decir, comprar):
+    """RB-07: no se descuenta algo que no se vio."""
+    assert "Descuenta" not in decir("silobolsa", **GIRASOL, lote="5")
+    comprar()
+    assert "Descuenta 1 vacía del stock: Silobolsas." in decir("Sí")
+    assert guardadas(admin, est) == []
+    decir("Sí")
+    assert stock_vacias(admin, est) == {"Silobolsas": 3}
+
+
+def test_corregir_una_ya_cargada_no_descuenta_dos_veces(admin, est, decir, modelo, comprar):
+    comprar()
+    decir("silobolsa", **GIRASOL, lote="5")
+    decir("Sí")
+    texto = "me equivoqué, la silobolsa era de 110"
+    modelo.extracciones[texto] = extraccion(cantidad=110)
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    assert "Descuenta 1 vacía del stock: Silobolsas." in decir(texto)
+    decir("Sí")
+    assert guardadas(admin, est)[0][3] == 110000 and stock_vacias(admin, est) == {"Silobolsas": 3}

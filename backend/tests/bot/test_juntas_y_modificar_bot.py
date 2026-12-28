@@ -190,7 +190,7 @@ def test_un_costo_sin_contratado_con_si_queda_contratada(worker, canal, admin, e
                                             costo={"importe": 9, "por": "ha", "moneda": "USD"})
     conversar(worker, canal, enviar, est["tel"], texto)
     r = conversar(worker, canal, enviar, est["tel"], "Sí")
-    assert "Contratada: US$ 9 por ha." in r.texto
+    assert "Servicio contratado: US$ 9 por ha." in r.texto
     conversar(worker, canal, enviar, est["tel"], "Sí")
     assert labores(admin, est) == [("pulverizacion_mosquito", True, Decimal("9.0000"), False)]
 
@@ -205,9 +205,11 @@ def test_me_equivoque_fue_con_dron_corrige_la_labor_recien_cargada(worker, canal
     # Dijo un costo sin decir si fue contratada: se pregunta (antes trababa la carga, 17/12/2026).
     assert r.texto == textos.COSTO_SIN_CONTRATAR + " Respondé Sí o No."
     r = conversar(worker, canal, enviar, est["tel"], "Sí")
-    assert r.texto.startswith(textos.CORRECCION_DE.format(
-        nombre="la labor", resumen="Pulverización con mosquito en Lote 1, 100 ha, el jueves 3/12/2026")
-        + "\nLabor: Pulverización con dron en Lote 1, 100 ha, el jueves 3/12/2026.\nContratada: US$ 10 por ha.")
+    assert r.texto.startswith(textos.CORRIJO_LABOR.format(
+        resumen="Pulverización con mosquito en Lote 1, 100 ha, el jueves 3/12/2026")
+        + "\n- Labor: Pulverización con mosquito → Pulverización con dron\n"
+        "- Cómo se hizo: Servicio propio → Servicio contratado\n- Costo")
+    assert "US$ 10" in r.texto
     assert r.texto.endswith(textos.CORRIJO)
     r = conversar(worker, canal, enviar, est["tel"], "Sí")
     assert r.texto == "Listo, corregí la labor: Pulverización con dron en Lote 1, 100 ha, el jueves 3/12/2026."
@@ -242,6 +244,53 @@ def test_si_no_se_sabe_cual_se_pregunta_con_la_lista(worker, canal, admin, envia
     assert "Lluvia: 20 mm el jueves 3/12/2026." in r.texto and r.texto.endswith(textos.CORRIJO)
     conversar(worker, canal, enviar, est["tel"], "Sí")
     assert sorted(mm for _, mm in lluvias(admin, est)) == [Decimal("20.0"), Decimal("30.0")]
+
+
+def test_encuentra_la_que_nombra_aunque_haya_mas_de_ocho_mas_nuevas(worker, canal, admin, enviar, est, modelo):
+    """Logs del 27/12/2026: la siembra tenía 26 cargas más nuevas y el bot solo miraba las últimas 8."""
+    conversar(worker, canal, enviar, est["tel"], PULVERIZACION, "Sí")
+    for mm in range(11, 21):
+        conversar(worker, canal, enviar, est["tel"], f"llovieron {mm} mm", "Sí")
+    texto = "Anulá, me equivoqué, la pulverización del lote 1"
+    modelo.elecciones[texto] = {"accion": "anular", "cargas": [11]}
+    r = conversar(worker, canal, enviar, est["tel"], texto)
+    assert len(modelo.listas[-1][1]) == 11
+    assert r.texto == textos.CONFIRMAR_ANULAR.format(
+        resumen="Labor: Pulverización con mosquito en Lote 1, 100 ha, el jueves 3/12/2026")
+    conversar(worker, canal, enviar, est["tel"], "Sí")
+    assert labores(admin, est) == [("pulverizacion_mosquito", False, None, True)]
+
+
+def test_si_pueden_ser_varias_pregunta_solo_con_esas(worker, canal, admin, enviar, est, modelo):
+    for mm in (11, 12, 13):
+        conversar(worker, canal, enviar, est["tel"], f"llovieron {mm} mm", "Sí")
+    texto = "me equivoqué en una lluvia, eran 20"
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1, 3]}
+    r = conversar(worker, canal, enviar, est["tel"], texto)
+    assert r.texto == ("¿Cuál de tus últimas cargas querés corregir?\n1. Lluvia: 13 mm el jueves 3/12/2026\n"
+                       "2. Lluvia: 11 mm el jueves 3/12/2026\n" + textos.RESPONDE_NUMERO)
+    conversar(worker, canal, enviar, est["tel"], "2", "Sí")
+    assert sorted(mm for _, mm in lluvias(admin, est)) == [Decimal("12.0"), Decimal("13.0"), Decimal("20.0")]
+
+
+def test_la_misma_lista_no_se_repite(worker, canal, admin, enviar, est, modelo):
+    for mm in range(11, 21):
+        conversar(worker, canal, enviar, est["tel"], f"llovieron {mm} mm", "Sí")
+    r = conversar(worker, canal, enviar, est["tel"], "me equivoqué en la siembra")
+    assert r.texto.startswith("¿Cuál de tus últimas cargas") and "\n8. " in r.texto and "\n9. " not in r.texto
+    r = conversar(worker, canal, enviar, est["tel"], "me equivoqué en la siembra del lote 2")
+    assert r.texto == textos.NO_ENCUENTRO_LA_CARGA.format(dias=7)
+    assert admin.execute("select count(*) from mensaje_bot where establecimiento_id = %s "
+                         "and estado = 'esperando_confirmacion'", (est["est"],)).fetchone()[0] == 0
+    assert len(lluvias(admin, est)) == 10
+
+
+@pytest.mark.parametrize("respuesta", ["Cancelar modificación.", "cancelá la corrección", "No, cancelar los cambios"])
+def test_cancelar_la_modificacion_con_otras_palabras(worker, canal, admin, enviar, est, modelo, respuesta):
+    """Logs del 27/12/2026: contestó «No te puedo responder eso»."""
+    conversar(worker, canal, enviar, est["tel"], "llovieron 12 mm", "Sí", "me equivoqué en algo")
+    assert conversar(worker, canal, enviar, est["tel"], respuesta).texto == textos.NADA_CAMBIADO
+    assert len(lluvias(admin, est)) == 1
 
 
 def test_cancelar_la_eleccion_no_cambia_nada(worker, canal, admin, enviar, est, modelo):

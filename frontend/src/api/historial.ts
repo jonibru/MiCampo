@@ -40,7 +40,8 @@ export function useLabor(id: string) {
     queryFn: () => api.pedir<DetalleLaborApi>("GET", `/api/labores/${encodeURIComponent(id)}`),
     staleTime: FRESCURA.cargas,
     initialData: () => yaVista(consultas, id)?.datos,
-    initialDataUpdatedAt: () => yaVista(consultas, id)?.cuando,
+    // Una lista no dice si se editó: se muestra lo que hay y se pide igual.
+    initialDataUpdatedAt: 0,
   });
 }
 

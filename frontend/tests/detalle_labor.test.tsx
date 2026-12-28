@@ -9,6 +9,21 @@ import { abrir, revisarYGuardar } from "./abrir";
 const datos = () => within(screen.getByRole("region", { name: "Datos de la labor" }));
 
 describe("detalle de una labor", () => {
+  it.each([
+    ["pulverizacion_mosquito", false, "Servicio propio"],
+    ["pulverizacion_mosquito", true, "Servicio contratado"],
+    ["carpida", true, "Servicio contratado"],
+    ["carpida", false, null], // no se pregunta: no se sabe
+  ])("dice si el servicio fue propio o contratado, también a quien no ve costos: %s, %s", async (codigo, contratado, texto) => {
+    const l = estadoSimulada().labores.find((x) => x.id === "la-1")!;
+    l.tipo = codigo;
+    l.contratado = contratado;
+    abrir("encargado", "/labores/la-1");
+    await screen.findByRole("region", { name: "Datos de la labor" });
+    if (texto) expect(datos().getByText("Cómo se hizo").nextElementSibling).toHaveTextContent(texto);
+    else expect(datos().queryByText("Cómo se hizo")).not.toBeInTheDocument();
+  });
+
   it("muestra fecha larga, lote, ha, equipo, insumos, costo y quién la cargó", async () => {
     abrir("dueno", "/labores/la-1");
     expect(await screen.findByRole("heading", { name: "Pulverización con mosquito" })).toBeInTheDocument();
@@ -51,7 +66,7 @@ describe("detalle de una labor", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.click(screen.getByRole("button", { name: "Servicio contratado" }));
     await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "15000");
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     await revisarYGuardar(usuario);
@@ -69,7 +84,7 @@ describe("detalle de una labor", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.click(screen.getByRole("button", { name: "Servicio contratado" }));
     await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "12");
     await usuario.click(screen.getByRole("button", { name: "Dólares" }));
     await revisarYGuardar(usuario);
@@ -209,7 +224,7 @@ describe("cargar labor en una sola pantalla", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.click(screen.getByRole("button", { name: "Servicio contratado" }));
     await usuario.type(screen.getByLabelText("Cuánto costó (opcional)"), "15000");
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     await usuario.click(screen.getByRole("button", { name: "Revisar y guardar" }));
@@ -226,7 +241,7 @@ describe("cargar labor en una sola pantalla", () => {
     const { usuario } = abrir("dueno", "/labores/nueva");
     await usuario.click(await screen.findByRole("button", { name: "La Loma · Lote 2" }));
     await usuario.selectOptions(screen.getByLabelText("¿Qué se hizo?"), "Fertilización");
-    await usuario.click(screen.getByLabelText("Contraté el servicio"));
+    await usuario.click(screen.getByRole("button", { name: "Servicio contratado" }));
     await usuario.click(screen.getByRole("button", { name: "Pesos" }));
     expect(screen.queryByText(/tipo de cambio/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/pesos por us/i)).not.toBeInTheDocument();

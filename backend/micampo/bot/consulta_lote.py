@@ -27,6 +27,7 @@ from micampo.bot.cargas.labor import _campos_llamados
 from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha
 from micampo.operaciones import ErrorValidacion
+from micampo.operaciones import labores as op_labores
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.historial import Entrada, historial
 from micampo.operaciones.lluvias import resumen_lluvia
@@ -222,6 +223,9 @@ def _linea(e: Entrada, lugar: Lugar, lotes_nombre: dict) -> str:
     l = e.labor
     que = l.tipo_labor_nombre + (f" ({l.descripcion})" if l.descripcion else "")
     texto = f"- {_fecha(e.fecha)}{donde}: {que}, {fmt_numero(l.ha)} ha."
+    servicio = op_labores.servicio(l.tipo_labor, l.contratado)
+    if servicio:
+        texto += f" {servicio}."
     if l.insumos:
         texto += " " + ", ".join(f"{i.producto}: {fmt_numero(i.dosis_ha, 3)} {_UNIDAD_HA.get(i.unidad, i.unidad)}"
                                  for i in l.insumos) + "."

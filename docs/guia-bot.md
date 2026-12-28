@@ -23,6 +23,8 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - "**¿Qué puedo cargar?**" o "**ayuda**": responde con la lista de lo que hace y ejemplos.
 - Para anular lo último que se cargó: **"deshacer"** o **"anulá la última"**. Muestra la carga y pide "Sí".
 - También se puede **corregir o anular una carga propia de los últimos 7 días** ("me equivoqué, fue con dron", "cargaste dos veces, borrá la otra"). Si no queda claro cuál es, muestra la lista.
+- Una **labor** se puede corregir o anular aunque sea de hace hasta un año o se haya cargado en el panel, diciendo cuál fue y en qué lote: "el rolo picador del 5 de diciembre en Aranda Norte fue con servicio, a 22 dólares". Muestra solo lo que cambia y pide "Sí". El dueño, cualquiera; el encargado, solo las suyas. Conserva el precio que tenía, salvo que se diga uno nuevo; si cambia el tipo de labor y no se dice precio, va el de referencia actual. Si se agrega un lote, el original conserva su precio y el nuevo va con el actual. Si la corrección no cambia nada, no guarda nada.
+- Al confirmar una labor con servicio propio, a quien ve costos le recuerda que el costo se puede cambiar si fue un servicio contratado.
 
 ## Qué puede cargar
 
@@ -57,7 +59,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 **Distancia entre surcos (solo en la siembra, opcional):** si se dice ("sembramos soja en el lote 3, a 52"), el bot la anota en cm y la muestra en las notas de la confirmación ("a 52 cm entre surcos"). Si no se dice, no la pregunta. Se corrige como cualquier dato ("era a 38") y se puede sacar ("sacá la distancia"). Va de 15 a 100 cm: si lo dicho está fuera de eso, pregunta; con "no sé", la siembra va sin el dato. En otra labor no se anota, y la confirmación lo avisa.
 
 **Carpida a mano y "otra" (desde el 17/12):**
-- La carpida a mano se costea como las demás labores por ha: con el precio por ha de referencia de la carpida, vigente a la fecha de la labor, o con el costo que diga la persona ("nos salió 10 dólares la hectárea", "120 mil pesos en total"). No hace falta decir que fue contratada.
+- La carpida a mano se costea como las demás labores por ha: con el precio por ha de referencia actual de la carpida, sin importar la fecha de la labor, o con el costo que diga la persona ("nos salió 10 dólares la hectárea", "120 mil pesos en total"). No hace falta decir que fue contratada.
 - "Otra" se costea solo con el costo que diga la persona. Sin costo, queda con costo incompleto.
 - El bot **no calcula con temporales**. Si alguien dice "3 temporales 2 días a 15 mil", no multiplica nada: usa el precio por ha de referencia y lo aclara en la confirmación ("Temporales: no calculo con eso; va el precio por ha de referencia de la carpida. Si sabés cuánto costó, decímelo."). Si no hay precio de referencia (o es "otra"), pregunta cuánto costó; con "no sé", la labor queda con costo incompleto.
 - Ya no se carga "personal propio". Una carpida hecha por la gente propia va con el precio de referencia o con costo 0, si así se dice.
@@ -200,7 +202,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
 - Cosechas, envíos y ventas de grano: avisa y guarda el mensaje para el piloto 2, también si vienen en el mismo audio que otra carga (quedan anotadas en `omitidas` del borrador). Una cosecha nunca se carga como labor "otra".
 - Cambiar el precio de referencia por el bot: se hace desde el panel.
 - Charla o preguntas generales (el pronóstico, consejos): no conversa (RB-27).
-- Corregir cargas de otra persona, hechas en el panel o de hace más de 7 días: desde el panel.
+- Corregir otras cargas (no labores) de otra persona, hechas en el panel o de hace más de 7 días: desde el panel.
 - Mensajes que llegan más de 30 minutos después de mandados (por ejemplo, sin señal): los descarta sin responder. Los que quedaron en espera de que se confirme otra carga no se descartan.
 - Límite: 150 mensajes por persona por día.
 - Audios de más de 3 minutos (o de más de 25 MB): los guarda pero no los transcribe, y pide que se manden en partes o por escrito.
