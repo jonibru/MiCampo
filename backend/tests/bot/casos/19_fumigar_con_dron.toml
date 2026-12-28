@@ -1,11 +1,11 @@
 nombre = "«Fumigué con dron» se carga sin preguntar si fue contratada"
-origen = "Decisión del 15/12/2026 (RN-11, docs/decisiones-para-el-google-doc.md)"
+origen = "Decisión del 15/12/2026 (RN-11, docs/decisiones-para-el-google-doc.md). Desde el 28/12/2026 dice «Servicio propio» (RF-10)"
 causa = "regla"
 
 [[turnos]]
 persona = "Hoy fumigué con dron el lote 2 de Sánchez."
-contiene = ["Pulverización con dron", "Lote 2", "70 ha"]
-no_contiene = ["contratada", "propio"]
+contiene = ["Pulverización con dron", "Lote 2", "70 ha", "Servicio propio"]
+no_contiene = ["contratada"]
 
 [[turnos]]
 persona = "Sí"

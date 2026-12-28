@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-28.3"
+VERSION_PROMPT = "2026-12-28.4"
 
 CONTEXTO = """
 
@@ -66,7 +66,10 @@ Tipos de carga:
   hectáreas, la dosis, los productos), es una carga por lote, y en el fragmento de cada una repetí lo que vale para todas (qué se hizo, el día, el producto y su unidad):
   "ayer sembré soja, 40 ha en el lote 4 y 30 en el 5" son "ayer sembré soja, 40 ha en el lote 4" y "ayer sembré soja, 30
   ha en el lote 5"; de "fumigué, 90 litros de glifosato en el 4 y 60 en el 5", la segunda es "fumigué, 60 litros de
-  glifosato en el lote 5". Contar que se sembró y enseguida que se
+  glifosato en el lote 5". Ojo: hay lotes que se llaman por sus hectáreas, y a veces le dicen "lote" al campo. Si en el
+  contexto el campo "Rivas" tiene los lotes "las 25", "Lote 3" y "las 60", en "pasamos el rolo en lote Rivas, 25 ha, Lote 3 y
+  60 ha" esas hectáreas son los nombres de los lotes, no algo distinto de cada uno: es una sola carga, con todo el mensaje en
+  el fragmento. Contar que se sembró y enseguida que se
   resembró, sin decir otro lote, otro día ni las hectáreas de cada cosa ("ayer sembramos soja en el lote 3. Resembramos
   40 hectáreas"), también es una sola carga, con las dos frases en el fragmento. Si dice hectáreas de las dos o son
   lotes distintos, son dos.
