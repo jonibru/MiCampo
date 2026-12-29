@@ -12,6 +12,7 @@ qué silobolsa o a qué acopio y, de lo vendido, el precio. Las reglas son las d
 - El precio va por tonelada, en dólares o en pesos (con el dólar que se diga o el del día), y puede quedar para después. A quien
   no ve los precios no se le pregunta (RB-18). Al corregir otra cosa de una venta, queda el precio que tenga en ese momento,
   también si lo puso otra persona en el panel.
+- Un acopio que no está pero se parece a uno que sí («unidad agrícola», mal transcripto) se pregunta antes de crear otro.
 - Si esos kilos parecen ya cargados (una silobolsa que se armó antes o la misma cosecha dos veces), se pregunta.
 - Condición 1, salvo que se diga 2.
 - La confirmación dice cuánto queda en la silobolsa y cuánto lleva el lote: ahí se nota una carga repetida.
@@ -24,7 +25,8 @@ Datos del borrador de una cosecha (números e ids como texto):
      "partes": [{"destino", "toneladas", ...}] | None (hasta que se separan), "destino": "silobolsa" | "acopio" | "vendido" | None,
      "silobolsa_dicha", "silobolsa_nueva": bool, "silobolsa_id", "nombre", "nombre_propuesto": bool, "en_la_casa": bool,
      "opciones_silobolsa": [{"id": str | None (una nueva), "nombre"}] | None, "armada": bool (la nueva ya se cargó: es una
-     corrección), "acopio_dicho", "acopio_id", "acopio_nombre", "opciones_acopio", "precio", "precio_despues": bool,
+     corrección), "acopio_dicho", "acopio_id", "acopio_nombre", "opciones_acopio" (la nueva, sin id), "acopio_nuevo": str | None (el nombre
+     que se contestó que es uno nuevo, aunque se parezca a otro), "precio", "precio_despues": bool,
      "en_pesos": bool, "tipo_cambio", "precio_de": id del movimiento del que se conserva el precio, "condicion": 1 | 2, "comprador", "vacia", "sin_vacia", "opciones_vacia", "vacia_mostrada" (como en
      cargas/silobolsa.py), "otros_nombres": [str], "nombres_antes": [str], "kg_antes": str y "kg_en_bolsa": str (de las otras cosechas del mismo
      mensaje; los pone el worker), "comparte": bool (la nueva la arma otra cosecha del mismo mensaje),
@@ -40,6 +42,7 @@ De una salida:
 import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from difflib import SequenceMatcher
 from uuid import UUID
 
 import psycopg
@@ -62,6 +65,7 @@ from micampo.operaciones.silobolsas import con_rotulo, hay_silobolsa
 UNA_NUEVA = "Una nueva"
 MAX_OPCIONES = 10
 PESOS_DESDE = 5000                               # una tonelada nunca vale tanto en dólares: son pesos
+PARECIDO_ACOPIO = 0.75                           # de 0 a 1: desde acá se pregunta si es el que ya está
 RINDE_IMPOSIBLE = Decimal(20000)                 # kg por ha: con más, seguro que dijeron kilos
 MOTIVOS = {"consumo": "Consumo", "perdida": "Pérdida", "merma": "Merma"}
 DESTINOS = [("silobolsa", "En silobolsa"), ("acopio", "En un acopio"), ("vendido", "Ya vendido")]
@@ -240,6 +244,11 @@ def _toneladas_dichas(texto: str) -> str | None:
     return None if n is None else a_toneladas(n, "kg" if _KILOS.search(dicho) else "qq" if _QUINTALES.search(dicho) else "t")
 
 
+def _se_parecen(a: str, b: str) -> bool:
+    """«Unidad Agrícola» y «Unión Agrícola». Es para preguntar, nunca para elegir solo."""
+    return SequenceMatcher(None, normalizar(a), normalizar(b)).ratio() >= PARECIDO_ACOPIO
+
+
 def _resolver_acopio(conn, datos: dict, dicho_en: str, falta: str) -> Revision | None:
     """El acopio que se nombró; si no está, uno nuevo con ese nombre, que la confirmación muestra como nuevo."""
     acopios = op.listar_acopios(conn)
@@ -257,6 +266,12 @@ def _resolver_acopio(conn, datos: dict, dicho_en: str, falta: str) -> Revision |
     if igual is None:
         k = elegido_por_nombre(dicho, [a.nombre for a in acopios])
         igual = acopios[k] if k is not None else None
+    if igual is None and datos.get("acopio_nuevo") != dicho:     # mal transcripto, quedaría el grano repartido en dos acopios
+        parecidos = [a for a in acopios if _se_parecen(a.nombre, dicho)][:MAX_OPCIONES - 1]
+        if parecidos:
+            datos.update(acopio_nombre=None, opciones_acopio=[*({"id": str(a.id), "nombre": a.nombre} for a in parecidos),
+                                                              {"id": None, "nombre": f"{dicho[0].upper()}{dicho[1:]} (uno nuevo)"}])
+            return Revision(falta=falta)
     nombre = igual.nombre if igual else dicho[0].upper() + dicho[1:]
     datos.update(acopio_id=str(igual.id) if igual else None, acopio_nombre=nombre, opciones_acopio=None)
     return None
@@ -393,7 +408,8 @@ class Cosecha:
         if campo == "acopio":
             o = _elegir(texto, datos.get("opciones_acopio"))
             if o:
-                return {**datos, "acopio_id": o["id"], "opciones_acopio": None}
+                nuevo = datos.get("acopio_dicho") if o["id"] is None else None
+                return {**datos, "acopio_id": o["id"], "acopio_nuevo": nuevo, "opciones_acopio": None}
             nombre = re.sub(r"(?i)^\s*(?:(?:a|en|al)\s+)?(?:(?:la|el|lo)\s+)?", "", texto).strip(" .")
             if 0 < len(nombre.split()) <= 5 and "?" not in texto and not re.fullmatch(r"[\d\s]*", nombre):
                 return {**datos, "acopio_dicho": nombre, "acopio_id": None, "opciones_acopio": None}
@@ -867,10 +883,10 @@ class SalidaGrano:
             t = _toneladas_dichas(texto)
             return {**datos, "toneladas": t, "todo": False} if t is not None else None
         if campo == "destino":
-            n = Cosecha().respuesta_directa(datos, "acopio", texto, referencia)
+            n = Cosecha().respuesta_directa({**datos, "acopio_dicho": datos.get("destino_dicho")}, "acopio", texto, referencia)
             if n is None:
                 return None
-            return {**datos, "acopio_id": n["acopio_id"], "opciones_acopio": None,
+            return {**datos, "acopio_id": n["acopio_id"], "acopio_nuevo": n.get("acopio_nuevo"), "opciones_acopio": None,
                     "destino_dicho": datos.get("destino_dicho") if n["acopio_id"] else n["acopio_dicho"]}
         if campo == "campo":
             o = _elegir(texto, datos.get("opciones_campo"))

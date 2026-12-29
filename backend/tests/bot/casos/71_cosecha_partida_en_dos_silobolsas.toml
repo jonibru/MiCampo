@@ -1,0 +1,31 @@
+nombre = "Una cosecha a una silobolsa se cambia a mitad y mitad antes del Sí"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[lotes]]
+campo = "Belgrano"
+nombre = "Sur"
+ha = 50
+
+[[siembras]]
+campo = "Belgrano"
+lote = "Sur"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Cargame, se cosecharon 85 toneladas hoy en el lote sur de Belgrano, humedad 17,5, a una silobolsa"
+contiene = ["85 t de girasol de Sur", "Belgrano-01 (nueva)", "Humedad: 17,5%"]
+
+[[turnos]]
+persona = "No, pará, la mitad fue a una silobolsa y la otra mitad a otra"
+contiene = ["42,5 t", "Belgrano-01 (nueva)", "Belgrano-02 (nueva)"]
+no_contiene = ["85 t de girasol de Sur el"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué las 2"]
+
+[resultado]
+cargadas = { cosecha = 2, silobolsa = 2 }
+silobolsas = { "Belgrano-01" = 42.5, "Belgrano-02" = 42.5 }
+lotes = { "Belgrano/Sur" = { t = 85, rinde = 1700 } }

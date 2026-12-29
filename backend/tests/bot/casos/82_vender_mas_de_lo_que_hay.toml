@@ -1,0 +1,25 @@
+nombre = "Vender más de lo que hay en la silobolsa avisa antes del Sí"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 20
+silobolsa = "Casa-01"
+
+[[turnos]]
+persona = "Hoy vendí 25 toneladas de la Casa 1 a 340"
+contiene = ["Venta: 25 t de girasol de Casa-01", "sale más de lo que hay", "-5 t"]
+
+[[turnos]]
+persona = "Cancelar"
+
+[resultado]
+silobolsas = { "Casa-01" = 20 }
+lotes = { "Campo Casa/Lote frente" = { vendido = 0 } }

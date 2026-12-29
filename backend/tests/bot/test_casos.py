@@ -29,12 +29,15 @@ import os
 import pathlib
 import tomllib
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
+from decimal import Decimal
 
 import pytest
 from db.helpers import crear_establecimiento
 from micampo import catalogo
 from micampo.bot.textos import normalizar
+from micampo.db import transaccion
+from micampo.operaciones import granos, labores, referencias
 
 CARPETA = pathlib.Path(__file__).parent / "casos"
 CSV_CATALOGO = pathlib.Path(__file__).resolve().parents[3] / "supabase" / "catalogo" / "catalogo_base.csv"
@@ -47,9 +50,12 @@ CAUSAS = {"transcripcion", "clasificador", "extractor", "esquema", "regla", "tex
 ESTADOS = {"pasa", "falla_conocida"}
 TABLAS = {"lluvia": "lluvia", "labor": "labor", "compra": "compra", "combustible": "combustible",
           "silobolsa": "silobolsa", "cosecha": "cosecha"}
-CLAVES_CASO = {"nombre", "origen", "causa", "estado", "nota", "turnos", "resultado", "productos", "lotes", "siembras"}
+CLAVES_CASO = {"nombre", "origen", "causa", "estado", "nota", "turnos", "resultado", "productos", "lotes", "siembras",
+              "referencias", "alquileres", "cosechas"}
 CLAVES_TURNO = {"persona", "contiene", "no_contiene"}
-CLAVES_RESULTADO = {"cargadas", "productos_creados"}
+CLAVES_RESULTADO = {"cargadas", "productos_creados", "silobolsas", "acopios", "sin_precio", "lotes"}
+CLAVES_LOTE = {"t", "rinde", "vendido", "queda"}
+HOY = date(2026, 12, 3)                          # el jueves de los casos
 
 # Como ESTANCIA VICTORIA en el piloto (17/12/2026): campos y lotes con sus ha limpias.
 ESCENARIO = {"Campo Casa": [("Lote molino", 110), ("Lote frente", 77)],
@@ -88,15 +94,27 @@ def problemas_de_formato(caso: dict) -> list[str]:
         if set(l) != {"campo", "nombre", "ha"} or l["campo"] not in ESCENARIO:
             p.append(f"lote {i}: lleva campo (uno de {sorted(ESCENARIO)}), nombre y ha")
     for i, s in enumerate(caso.get("siembras", []), 1):
-        if set(s) != {"campo", "lote", "cultivo"} or s["campo"] not in ESCENARIO:
-            p.append(f"siembra {i}: lleva campo (uno de {sorted(ESCENARIO)}), lote y cultivo")
+        if not {"campo", "lote", "cultivo"} <= set(s) <= {"campo", "lote", "cultivo", "gasto_ha"} or s["campo"] not in ESCENARIO:
+            p.append(f"siembra {i}: lleva campo (uno de {sorted(ESCENARIO)}), lote y cultivo (y gasto_ha)")
+    for i, r in enumerate(caso.get("referencias", []), 1):
+        if set(r) != {"cultivo", "precio", "flete", "cosecha"}:
+            p.append(f"referencia {i}: lleva cultivo, precio, flete y cosecha")
+    for i, a in enumerate(caso.get("alquileres", []), 1):
+        if not {"campo", "modo"} <= set(a) <= {"campo", "modo", "alquiler"} or a["campo"] not in ESCENARIO:
+            p.append(f"alquiler {i}: lleva campo (uno de {sorted(ESCENARIO)}), modo y alquiler")
+    sembrados = {(s.get("campo"), s.get("lote")) for s in caso.get("siembras", [])}
+    for i, c in enumerate(caso.get("cosechas", []), 1):
+        if set(c) not in ({"campo", "lote", "t", "silobolsa"}, {"campo", "lote", "t", "acopio"}) or (c["campo"], c["lote"]) not in sembrados:
+            p.append(f"cosecha {i}: lleva campo y lote (uno sembrado), t y silobolsa o acopio")
     resultado = caso.get("resultado", {})
     p += [f"resultado: clave desconocida: {k}" for k in set(resultado) - CLAVES_RESULTADO]
+    p += [f"resultado.lotes: {lote} lleva alguno de {sorted(CLAVES_LOTE)}" for lote, que in resultado.get("lotes", {}).items()
+          if not que or not set(que) <= CLAVES_LOTE or lote.count("/") != 1]
     p += [f"resultado.cargadas: tipo desconocido: {k}" for k in set(resultado.get("cargadas", {})) - set(TABLAS)]
     return p
 
 
-def armar_establecimiento(admin, caso: dict) -> dict:
+def armar_establecimiento(admin, caso: dict, pool=None) -> dict:
     """Un establecimiento con los campos y lotes del piloto y los productos propios que pida el caso."""
     est = crear_establecimiento(admin, f"Caso {uuid.uuid4().hex[:6]}")
     admin.execute("delete from lote where id = %s", (est["lote"],))          # el de prueba confundiría ("Lote 1")
@@ -122,15 +140,72 @@ def armar_establecimiento(admin, caso: dict) -> dict:
         admin.execute("insert into producto (establecimiento_id, nombre, categoria, unidad, creado_por) "
                       "values (%s, %s, %s, %s, %s)", (est["est"], p["nombre"], p["categoria"], p["unidad"],
                                                       est["dueno"]))
+    if pool is not None:
+        _cargar_lo_previo(pool, est, caso)
     est["tel"] = admin.execute("select telefono_whatsapp from usuario where id = %s", (est["dueno"],)).fetchone()[0]
     return est
+
+
+def _ciclo(conn, campo: str, lote: str):
+    return conn.execute("select c.id, l.id, c.ha_limpias from ciclo c join lote l on l.id = c.lote_id join campo k on k.id = l.campo_id "
+                        "where c.establecimiento_id = app.establecimiento_id() and k.nombre = %s and l.nombre = %s",
+                        (campo, lote)).fetchone()
+
+
+def _cargar_lo_previo(pool, est: dict, caso: dict) -> None:
+    """Los precios, los alquileres, lo gastado y el grano que ya estaba, con las operaciones del panel."""
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        cultivos = dict(conn.execute("select nombre, id from cultivo").fetchall())
+        for r in caso.get("referencias", []):
+            referencias.guardar_referencia(conn, cultivos[r["cultivo"]], hoy=HOY, precio=str(r["precio"]), flete=str(r["flete"]),
+                                           cosecha=str(r["cosecha"]))
+        for a in caso.get("alquileres", []):
+            campo = conn.execute("select id from campo where establecimiento_id = app.establecimiento_id() and nombre = %s",
+                                 (a["campo"],)).fetchone()[0]
+            referencias.guardar_alquiler(conn, campo, campana_anio=2026, modo=a["modo"],
+                                         alquiler=str(a["alquiler"]) if "alquiler" in a else None)
+        for s in caso.get("siembras", []):       # lo gastado, en una sola labor contratada
+            if "gasto_ha" in s:
+                _, lote, ha = _ciclo(conn, s["campo"], s["lote"])
+                labores.cargar_labor(conn, labores.preparar_labor(hoy=HOY, lote_id=lote, tipo_labor="disco", fecha=date(2026, 8, 1),
+                                                                  ha=str(ha), contratado=True, precio_ha_declarado=str(s["gasto_ha"])))
+        for c in caso.get("cosechas", []):
+            kw = {"hoy": HOY, "fecha": HOY - timedelta(days=2), "ciclo_id": _ciclo(conn, c["campo"], c["lote"])[0], "toneladas": str(c["t"])}
+            if "acopio" in c:
+                kw |= {"destino": "acopio", "acopio_id": granos.acopio_por_nombre(conn, c["acopio"])}
+            else:
+                bolsa = conn.execute("select id from silobolsa where establecimiento_id = app.establecimiento_id() and nombre = %s",
+                                     (c["silobolsa"],)).fetchone()
+                kw |= {"destino": "bolson", "silobolsa_id": bolsa and bolsa[0], "nombre_nueva": None if bolsa else c["silobolsa"]}
+            granos.cargar_cosecha(conn, granos.preparar_cosecha(**kw))
+
+
+def fallas_del_grano(pool, est: dict, resultado: dict) -> list[str]:
+    """Cómo quedaron el stock de granos, los rindes y los márgenes, contra lo que dice el caso. En toneladas y US$ enteros."""
+    esperado = {k: resultado[k] for k in ("silobolsas", "acopios", "sin_precio", "lotes") if k in resultado}
+    if not esperado:
+        return []
+    hay = {}
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        g = granos.listar_granos(conn)
+        hay["silobolsas"] = {b.nombre: float(b.kg / 1000) for b in g.silobolsas if b.kg}
+        hay["acopios"] = {a.acopio: float(a.kg / 1000) for a in g.acopios if a.kg}
+        hay["sin_precio"] = float(sum((s.kg for s in g.sin_precio), Decimal(0)) / 1000)
+        hay["lotes"] = {}
+        for lote, que in esperado.get("lotes", {}).items():
+            r = granos.resultado_ciclo(conn, _ciclo(conn, *lote.split("/"))[0])
+            todo = {"t": 0.0, "rinde": 0.0, "vendido": 0.0, "queda": None} if r is None else {
+                "t": float(r.kg / 1000), "rinde": float(r.rinde), "vendido": float(r.vendido / 1000),
+                "queda": None if r.margen is None else float(round(r.margen.queda))}
+            hay["lotes"][lote] = {k: todo[k] for k in que}
+    return [f"{k}: quedó {hay[k]}, se esperaba {v}" for k, v in esperado.items() if hay[k] != v]
 
 
 def _tiene(textos: str, buscado: str) -> bool:
     return normalizar(buscado) in normalizar(textos)
 
 
-def correr_caso(caso: dict, worker, canal, enviar, reloj, admin, est) -> list[str]:
+def correr_caso(caso: dict, worker, canal, enviar, reloj, admin, est, pool=None) -> list[str]:
     """Conversa turno por turno y devuelve todo lo que no salió como dice el caso (vacío si salió bien). No corta en
     la primera falla: se ve el caso entero."""
     fallas = []
@@ -161,6 +236,8 @@ def correr_caso(caso: dict, worker, canal, enviar, reloj, admin, est) -> list[st
             "select nombre from producto where establecimiento_id = %s", (est["est"],)).fetchall() if n not in propios)
         if creados != sorted(resultado["productos_creados"]):
             fallas.append(f"productos creados: {creados}, se esperaban {sorted(resultado['productos_creados'])}")
+    if pool is not None:
+        fallas += fallas_del_grano(pool, est, resultado)
     return fallas
 
 
@@ -178,6 +255,22 @@ def test_un_lote_sembrado_en_un_caso(admin):
     assert admin.execute("select l.nombre, c.ha_limpias, c.estado from ciclo c join lote l on l.id = c.lote_id "
                          "where c.establecimiento_id = %s", (est["est"],)).fetchall() == [("Lote 3", 80, "abierto")]
     assert "siembra 1: lleva campo" in " ".join(problemas_de_formato({"siembras": [{"campo": "Otro"}]}))
+
+
+def test_un_caso_con_precios_y_grano_guardado(admin, pool, dolar_actual):
+    dolar_actual(1000)
+    caso = {"siembras": [{"campo": "Campo Sanchez", "lote": "Lote 1", "cultivo": "Girasol", "gasto_ha": 100}],
+            "referencias": [{"cultivo": "Girasol", "precio": 350, "flete": 50, "cosecha": 60}],
+            "alquileres": [{"campo": "Campo Sanchez", "modo": "alquilado_pct", "alquiler": 20}],
+            "cosechas": [{"campo": "Campo Sanchez", "lote": "Lote 1", "t": 60, "silobolsa": "Casa-01"},
+                         {"campo": "Campo Sanchez", "lote": "Lote 1", "t": 30, "silobolsa": "Casa-01"},
+                         {"campo": "Campo Sanchez", "lote": "Lote 1", "t": 10, "acopio": "Unión"}]}
+    assert problemas_de_formato({"nombre": "x", "origen": "x", "causa": "ninguna", "turnos": [{"persona": "x"}], **caso}) == []
+    est = armar_establecimiento(admin, caso, pool)
+    bien = {"silobolsas": {"Casa-01": 90}, "acopios": {"Unión": 10}, "sin_precio": 0,
+            "lotes": {"Campo Sanchez/Lote 1": {"t": 100, "rinde": 2000, "vendido": 0, "queda": 16000}}}     # 100 × 300 × 0,8 − 50 × 160
+    assert fallas_del_grano(pool, est, bien) == []
+    assert fallas_del_grano(pool, est, {"acopios": {"Unión": 5}}) == ["acopios: quedó {'Unión': 10.0}, se esperaba {'Unión': 5}"]
 
 
 # Siempre -----------------------------------------------------------------------------------------------------------
@@ -262,11 +355,12 @@ def _parametros():
 
 @pytest.mark.skipif(not EVAL, reason="llama a Claude: correr con MICAMPO_EVAL=1")
 @pytest.mark.parametrize("caso", _parametros())
-def test_caso_con_claude(caso, pool, canal, reloj, admin, enviar, catalogo_base, claude):
+def test_caso_con_claude(caso, pool, canal, reloj, admin, enviar, catalogo_base, claude, dolar_actual):
     from micampo.bot.worker import Worker
-    est = armar_establecimiento(admin, caso)
+    dolar_actual(1000)
+    est = armar_establecimiento(admin, caso, pool)
     reloj.avanzar(seconds=1)
-    fallas = correr_caso(caso, Worker(pool, canal, claude, reloj), canal, enviar, reloj, admin, est)
+    fallas = correr_caso(caso, Worker(pool, canal, claude, reloj), canal, enviar, reloj, admin, est, pool)
     if os.environ.get("MICAMPO_EVAL_SALIDA"):
         costo, demora, mensajes = admin.execute(
             "select coalesce(sum(costo_usd), 0), coalesce(sum(duracion_ms), 0), count(*) from mensaje_bot "

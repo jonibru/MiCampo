@@ -128,6 +128,7 @@ Desde el 28/12. Una cosecha se carga una vez y suma al rinde del lote, al grano 
 - **Datos del camión (opcionales):** patente, carta de porte y humedad. No los pregunta. Si la carta de porte ya estaba, avisa.
 - **Varias cosas en un mensaje:** se calculan juntas y en orden ("mandá 30 y vendé el resto"). Se guarda lo que se mostró: si entre la confirmación y el "Sí" cambió el saldo, muestra los números nuevos y vuelve a preguntar.
 - **Kilos que parecen ya cargados:** si la silobolsa ya tenía esos kilos, pregunta si es la misma o es otra. Si es la misma, los une y no los suma dos veces.
+- **Un acopio que se parece a otro ya cargado** ("unidad agrícola", mal transcripto): pregunta si es ese o uno nuevo, para no repartir el grano en dos.
 - **Alquiler con grano:** baja el grano guardado y queda anotado como alquiler, no como venta. En el margen el alquiler se resta una sola vez.
 - La siembra del lote tiene que estar cargada. Se corrige y se deshace como cualquier carga: al corregir una venta conserva el precio puesto en el panel. Si la silobolsa ya se vació, primero hay que deshacer eso.
 

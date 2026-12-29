@@ -45,6 +45,26 @@ ha = 80
 campo = "Campo Sanchez"
 lote = "Lote 3"
 cultivo = "Girasol"
+gasto_ha = 100          # opcional: lo ya gastado, en US$ por ha
+
+# Opcional: los precios de un grano, en US$ (precio y flete por tonelada, cosecha por ha), y el alquiler de un campo.
+[[referencias]]
+cultivo = "Girasol"
+precio = 350
+flete = 50
+cosecha = 60
+
+[[alquileres]]
+campo = "Campo Sanchez"
+modo = "alquilado_pct"  # propio, alquilado_kg o alquilado_pct
+alquiler = 20
+
+# Opcional: grano ya cosechado, dos días antes, en una silobolsa o en un acopio.
+[[cosechas]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+t = 100
+silobolsa = "Casa-01"   # o acopio = "Unión Agrícola"
 
 [[turnos]]
 persona = "Hoy aplicamos cipermetrina, 2,5 litros por hectárea en el lote 2 de Sánchez."
@@ -57,6 +77,11 @@ persona = ["Te quedó otra pendiente", "Sí"]   # una lista: los mensajes llegan
 [resultado]
 cargadas = { labor = 1, compra = 1 }   # cargas hechas en el establecimiento al final (lluvia, labor, compra, combustible, silobolsa)
 productos_creados = ["Cipermetrina"]   # productos nuevos que tuvo que crear el bot (lista vacía: ninguno)
+# Cómo tiene que quedar el grano, en toneladas. De cada lote, lo que se quiera controlar; queda es el margen, en US$ enteros.
+silobolsas = { "Casa-01" = 70 }
+acopios = {}
+sin_precio = 0
+lotes = { "Campo Sanchez/Lote 3" = { t = 100, rinde = 1250, vendido = 30, queda = 9000 } }
 ```
 
 - Los textos se comparan sin mayúsculas, acentos ni signos.

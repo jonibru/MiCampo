@@ -512,6 +512,38 @@ def test_la_misma_cosecha_dos_veces(decir, canal, granos):
     assert granos()[1] == {"Unión": 30000}
 
 
+def test_un_acopio_mal_transcripto_se_pregunta(decir, granos):
+    """«Unidad agrícola» es la Unión Agrícola: antes ofrecía crear otro acopio (prueba a fondo del 28/12/2026)."""
+    def a(acopio, t):
+        return cosecha(parte("acopio", acopio=acopio), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=t, unidad="t")
+    decir("30 a la unión", a("Unión Agrícola", 30))
+    decir("sí")
+    pregunta = "¿A qué acopio? Elegí uno o decime el nombre.\n1. Unión Agrícola\n2. Unidad agrícola (uno nuevo)"
+    assert decir("40 a la unidad", a("unidad agrícola", 40)) == pregunta
+    assert "a Unión Agrícola." in decir("1")
+    decir("sí")
+    decir("10 a la unidad", a("unidad agrícola", 10))
+    assert "a Unidad agrícola (acopio nuevo)." in decir("2")
+    decir("sí")
+    assert "(acopio nuevo)" in decir("5 a otro", a("Cargill", 5))        # el que no se parece a ninguno, sin preguntar
+    decir("sí")
+    assert granos()[1] == {"Cargill": 5000, "Unidad agrícola": 10000, "Unión Agrícola": 70000}
+
+
+@pytest.mark.parametrize("contesta, queda", [("la unión agrícola", {"Unión Agrícola": 50000}),
+                                             ("uno nuevo", None), ("2", {"Unidad agrícola": 20000, "Unión Agrícola": 30000})])
+def test_un_envio_a_un_acopio_mal_transcripto(decir, granos, embolsar, contesta, queda):
+    embolsar("Casa-01", "100")
+    decir("mandé 30", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="Unión Agrícola", cantidad=30, unidad="t")
+    decir("sí")
+    r = decir("mandé 20", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="unidad agrícola", cantidad=20, unidad="t")
+    assert "2. Unidad agrícola (uno nuevo)" in r
+    decir(contesta)
+    if queda:
+        decir("sí")
+        assert granos()[1] == queda
+
+
 def test_mas_de_500_en_una_bolsa(decir, embolsar, granos):
     embolsar("Casa-01", "450")
     r = decir("60 más", cosecha(parte("silobolsa", silobolsa="Casa-01"), fecha_dicha="hoy", lote="2", campo="Isleta", cantidad=60,

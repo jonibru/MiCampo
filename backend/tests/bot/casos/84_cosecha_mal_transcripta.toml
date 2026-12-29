@@ -1,0 +1,38 @@
+nombre = "Un audio mal transcripto: kilobolsa, unidad agrícola y números en palabras"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "transcripcion"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+t = 30
+acopio = "Unión Agrícola"
+
+[[turnos]]
+persona = "Hoy cosechamos ciento veinte toneladas en el lote frente ochenta fueron a un kilo bolsa nuevo y cuarenta a la unidad agrícola"
+contiene = ["Unión Agrícola"]
+no_contiene = ["acopio nuevo"]
+
+[[turnos]]
+persona = "la Unión Agrícola"
+contiene = ["80 t de girasol de Lote frente", "Casa-01 (nueva)", "40 t de girasol de Lote frente", "a Unión Agrícola"]
+no_contiene = ["acopio nuevo"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué las 2"]
+
+[resultado]
+silobolsas = { "Casa-01" = 80 }
+acopios = { "Unión Agrícola" = 70 }
+lotes = { "Campo Casa/Lote frente" = { t = 120, rinde = 1558 } }
