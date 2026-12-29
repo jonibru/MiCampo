@@ -14,11 +14,7 @@ cultivo = "Girasol"
 
 [[turnos]]
 persona = "Hoy cosechamos sesenta toneladas de gira sol en el lote sur de Vergrano todo a la Unión Agrícola"
-contiene = ["Sur"]
-
-[[turnos]]
-persona = "el sur de Belgrano"
-contiene = ["60 t de girasol de Sur", "1.200 kg/ha"]
+contiene = ["60 t de girasol de Sur (Belgrano)", "1.200 kg/ha"]
 
 [[turnos]]
 persona = "Sí"

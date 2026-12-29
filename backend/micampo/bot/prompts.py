@@ -7,7 +7,7 @@ from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, c
 from micampo.bot.modelo import TIPOS_CARGA
 from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-29.5"
+VERSION_PROMPT = "2026-12-29.6"
 
 CONTEXTO = """
 
@@ -117,9 +117,11 @@ Tipos de carga:
   toneladas en el lote 3: 180 a la silobolsa, 36 a la Unión Agrícola y 30 vendidas al puerto" es una sola carga, con todo en el
   fragmento, y "cosechamos el lote 5 y armamos una silobolsa en la casa con 120 toneladas", también. Sumarle grano a una
   silobolsa ("a la Casa-01 le entraron 40 toneladas del lote 3") es cosecha. Lotes distintos son cargas distintas: en el
-  fragmento de cada una repetí el día y lo que vale para todas. Nunca es labor ni otra_carga. Si el mensaje cuenta otra carga y
-  además da un dato de la cosecha (hectáreas, kilos), son dos cargas: "pasamos el rolo en 30 hectáreas después de la cosecha de
-  girasol, que fueron 25" es una labor y una cosecha, cada una con su fragmento. Si solo la nombra para ubicar cuándo fue, sin
+  fragmento de cada una repetí el día, la unidad y lo que vale para todas: "ayer sacamos 40 toneladas del lote 5 y 70 del 6, todo al
+  puerto" son "ayer sacamos 40 toneladas del lote 5, todo al puerto" y "ayer sacamos 70 toneladas del lote 6, todo al puerto". Nunca es labor ni otra_carga. Si el mensaje cuenta otra carga y
+  además da un dato de la cosecha (hectáreas, kilos), son dos cargas, y si es en el mismo lugar, los dos fragmentos llevan el lote o
+  el campo: "pasamos el rolo en 30 hectáreas del lote 5 después de la cosecha de girasol, que fueron 25" es la labor "pasamos el rolo
+  en 30 hectáreas del lote 5" y la cosecha "la cosecha de girasol en el lote 5, que fueron 25 hectáreas". Si solo la nombra para ubicar cuándo fue, sin
   ningún dato ("sembramos maíz después de la cosecha"), no es una carga.
 - envio: grano que ya estaba en una silobolsa y se mandó a un acopio ("mandamos 30 toneladas de la Casa-01 a la Unión Agrícola").
   Si salió recién cosechado del lote, es cosecha.
@@ -211,7 +213,7 @@ Consultas disponibles:
   en el lote 3?"), se omite.
 - margen: cuánto deja, cuánto dejó o cuánto se gana con un lote, un campo o un cultivo, también ya cosechado; el margen, la ganancia o la
   rentabilidad; cuánto entra contra cuánto cuesta; o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "dame el margen", "los márgenes de
-  todos los lotes", "si vendo lo del lote 1 a 380, ¿cuánto me queda?", "¿cuánto
+  todos los lotes", "el margen de cada lote de soja" (la lista es margen; cuál dejó más o menos es comparacion), "si vendo lo del lote 1 a 380, ¿cuánto me queda?", "¿cuánto
   gané con el girasol?", "¿y si rinde 2.500?", "¿con cuánto empato en el lote 3?", "¿cuánto tengo que sacar para no perder?"). Poné lote y
   campo como en historial, también si sigue la charla sobre una cosecha o una venta recién cargada (el lote de esa carga), y cultivo
   como en gasto. En rinde, el número si dice uno para probar, y en rinde_unidad la unidad

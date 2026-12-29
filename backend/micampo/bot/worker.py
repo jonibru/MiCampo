@@ -59,7 +59,9 @@ Borrador de un mensaje con cargas (mensaje_bot.borrador):
      "campo": "mm",                         el dato preguntado, si espera == "dato"
      "opciones": [["compra", "Los compré"], ...],   los botones de esa pregunta, si tiene
      "preguntado_en": "...",                hora de la última pregunta: de ahí cuentan los plazos (RB-22)
-     "preguntado_en_base": "...",           la misma, con el reloj de la base (para saber qué llegó después)
+     "preguntado_en_base": "...",           desde cuándo está esa pregunta, con el reloj de la base (para saber qué llegó
+                                            después); si se repite igual, sigue la primera
+     "preguntada": [0, "...", "..."],       la carga, lo que espera y el texto de esa pregunta, para saber si se repite igual
      "recordar_en": "...",                  cuándo toca el recordatorio; no está si ya salió
      "recordado_en": "...",                 cuándo salió
      "vence_en": "...",                     hasta cuándo vale el "Sí"
@@ -1127,7 +1129,12 @@ class Worker:
     def _marcar_pregunta(self, conn, b: dict, texto: str | None, contesto: bool = True) -> None:
         """Anota la pregunta y su hora: el plazo vuelve a contar (RB-22)."""
         b["pregunta"] = texto
+        antes, desde = b.get("preguntada"), b.get("preguntado_en_base")
         self._marcar_hora(conn, b, contesto)
+        # Se pide confirmar otra vez lo mismo: un «Sí» mandado después de verlo la primera vez es la respuesta, aunque el bot
+        # todavía estuviera contestando otro mensaje (conversación del 17/12/2026). Con cualquier cambio, no (RB-07).
+        if desde and antes == b["preguntada"] and b.get("espera") == "confirmacion":
+            b["preguntado_en_base"] = desde
 
     def _marcar_hora(self, conn, b: dict, contesto: bool = True) -> None:
         """La hora de la pregunta y sus plazos (RB-22). Si la persona `contesto`, lo que se pregunta ahora puede tener su
@@ -1135,6 +1142,7 @@ class Worker:
         ahora_, plazo = self.reloj(), _plazo(b)
         b["preguntado_en"] = ahora_.isoformat()
         b["preguntado_en_base"] = conn.execute("select clock_timestamp()").fetchone()[0].isoformat()
+        b["preguntada"] = [b.get("actual"), b.get("espera"), b.get("pregunta")]
         b["vence_en"] = (ahora_ + plazo.vencer).isoformat()
         if contesto:
             b.pop("recordado_en", None)

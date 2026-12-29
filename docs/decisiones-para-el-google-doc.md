@@ -533,6 +533,23 @@ Pedido de Maxi del 29/12/2026.
 
 ---
 
+## 29/12/2026: arreglos de la prueba con el modelo real
+
+#### RB-17, se agrega
+
+> El margen por lote nombra los lotes de esos granos que todavía no se cosecharon: no entran en la cuenta, pero se dice que faltan.
+
+#### RB-22, se agrega
+
+> Si el bot repite la misma pregunta de confirmación, sin ningún cambio, vale un "Sí" mandado después de la primera vez que se mostró. Si algo cambió, hay que confirmar de nuevo (RB-07).
+
+#### Registro de decisiones, filas nuevas
+
+| 29 Dic 2026 | Un "Sí" que llega mientras el bot repite la misma pregunta confirma la carga (RB-22) | Quedaba esperando sin respuesta: el 17/12 tardó 18 minutos |
+|---|---|---|
+
+---
+
 ## 29/12/2026: arreglos de la charla de cosecha
 
 Salen de probar el bot con 42 casos y 28 charlas inventadas.
