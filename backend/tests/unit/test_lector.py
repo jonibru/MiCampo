@@ -266,12 +266,14 @@ def test_cantidades(cambios, cantidad, unidad, kg):
     ("HYBRID SF AGUARA6 G2 180K PS", "Hybrid SF Aguara6 G2 180K PS", {"categoria": "semilla"}, "Aguara6 G2", None),
     ("GIRASOL HIB. X 180K", "Girasol Hib. ADV5505 CL G2E 180K PS", {"categoria": "semilla"}, "Girasol ADV5505 CL G2E", None),
     ("GIRASOL HIB. X 180K", "Girasol Hib. ADV5505 180K PS", {"categoria": "semilla", "cultivo": "girasol"}, "ADV5505", None),
+    ("SEM. VICIA VILLOSA MASSA x 25 kg", "Vicia Villosa Massa", {"categoria": "semilla", "cultivo": "vicia"},
+     "Vicia Villosa Massa", None),                                              # un cultivo que no está en la lista se queda
     ("MARCA DUO (Alfacipermetrina 20% + Acetamiprid 10%)", "Marca Duo", {}, "Marca Duo", None),       # una mezcla
     ("GLIFOSATO 48% (ENV 20)", "Glifosato 48%", {}, "Glifosato 48%", None),
     ("SEMILLA (Germinación 90%)", "Semilla", {"categoria": "semilla"}, "Semilla", None)])
 def test_la_concentracion_y_el_principio_activo_del_parentesis(descripcion, leyo, cambios, producto, activo):
     r = facturas.renglon(leyo, **{"descripcion": descripcion, **cambios})
-    item = pasar(lectura(facturas.leida(r))).extraido["items"][0]
+    item = pasar(lectura(facturas.leida(r)), ("Girasol", "Maíz")).extraido["items"][0]
     assert (item["producto"], item["principio_activo"]) == (producto, activo)
 
 

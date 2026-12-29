@@ -51,10 +51,10 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import concentraciones
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import (a_texto, cantidad_con_unidad, del_borrador, en_moneda, fmt_numero, fmt_plata,
-                                      iva_dicho, lineas_iva)
+from micampo.bot.cargas.comun import (a_texto, cantidad_con_unidad, del_borrador, elegido, en_moneda, fmt_numero,
+                                      fmt_plata, iva_dicho, lineas_iva, lo_que_distingue)
 from micampo.bot.cargas.variedades import unir_partidas
-from micampo.bot.textos import LA_CARGO, normalizar
+from micampo.bot.textos import LA_CARGO, duda, normalizar
 from micampo.fechas import fecha_local, formatear_fecha, nota_fecha, resolver_fecha
 from micampo.lector.controles import con_guiones
 from micampo.operaciones import ErrorValidacion
@@ -202,6 +202,12 @@ def _nuevo(item: dict) -> dict:
             "rodado": None,
             "kg_por_bolsa": item.get("kg_por_bolsa"), "cultivo_id": None, "cultivo_nombre": None,
             "kg_tipico": False}
+
+
+def _cultivo_dicho(dicho: str, cultivos: list):
+    """El cultivo de la lista que se nombró, también «de cebada» o «es semilla de maíz». None si no es ninguno."""
+    clave = lo_que_distingue(dicho) - {"semilla", "semillas", "cultivo", "son"}
+    return next((c for c in cultivos if lo_que_distingue(c.nombre) == clave), None)
 
 
 def _linea_factura(datos: dict) -> str:
@@ -401,9 +407,11 @@ class Compra:
             item["nuevo"][que] = dicho
             return n
         if que == "cultivo":
-            if len(texto.split()) > 3:
+            cultivos = item["nuevo"].get("cultivos") or []            # la lista que se le mostró
+            k = elegido(texto, len(cultivos))
+            if k is None and (len(texto.split()) > 3 or duda(texto)):     # «creo que cebada»: lo lee el modelo
                 return None
-            item["cultivo_dicho"] = texto.strip()
+            item["cultivo_dicho"] = texto.strip() if k is None else cultivos[k]
             item["nuevo"].update(cultivo_id=None, cultivo_nombre=None)
             return n
         varios = concentraciones.juntos(n["items"], int(m.group(1))) if que is None else {}
@@ -506,12 +514,13 @@ class Compra:
         if nuevo["categoria"] != "semilla":
             return None
         if nuevo.get("cultivo_id") is None:
-            if not item.get("cultivo_dicho"):
-                return Revision(falta=f"item.{n}.cultivo")
-            d = normalizar(item["cultivo_dicho"])
-            cultivo = next((c for c in listar_cultivos(conn) if normalizar(c.nombre) == d), None)
+            cultivos = listar_cultivos(conn)
+            dicho = item.get("cultivo_dicho")
+            cultivo = _cultivo_dicho(dicho, cultivos) if dicho else None
             if cultivo is None:
-                return Revision(falta=f"item.{n}.cultivo", error=f"No conozco el cultivo «{item['cultivo_dicho']}».")
+                nuevo["cultivos"] = [c.nombre for c in cultivos]              # van numerados en la pregunta
+                error = f"No conozco el cultivo «{dicho}»." if dicho else None
+                return Revision(falta=f"item.{n}.cultivo", error=error)
             nuevo.update(cultivo_id=str(cultivo.id), cultivo_nombre=cultivo.nombre)
         if nuevo.get("kg_por_bolsa") is None:
             fila = conn.execute(
@@ -543,7 +552,8 @@ class Compra:
                 texto = f"¿Cuánto {nombre} compraste?" + (
                     f" Decime la cantidad en {_EN[unidad]}." if unidad else "")
             elif que == "cultivo":
-                texto = f"¿De qué cultivo es la semilla {nombre}?"
+                texto = f"¿De qué cultivo es la semilla {nombre}?" + "".join(
+                    f"\n{k}. {c}" for k, c in enumerate(item["nuevo"].get("cultivos") or [], 1))
             elif que == "modelo":
                 texto = f"¿De qué modelo o para qué máquina es «{nombre}»? Por ejemplo: «John Deere 5075»."
             elif que == "rodado":
@@ -658,7 +668,8 @@ class Compra:
                 if compra.iva is not None and cargado.precio_con_iva is not None:
                     partes[-1] += f" con IVA ({fmt_plata(cargado.precio_unitario, moneda)} {por} sin IVA)"
                 antes, despues = cargado.referencia_anterior_usd, cargado.precio_promedio_usd
-                if costos and antes is not None and despues is not None and antes != despues:
+                # Si redondeado se ve igual (3,71 contra 3,71006667), no hay nada que avisar.
+                if costos and antes is not None and despues is not None and fmt_numero(antes) != fmt_numero(despues):
                     # Decisión del 13/12/2026: la compra con precio fija el de referencia; se avisa antes del Sí.
                     partes.append(f"el precio de referencia pasa de US$ {fmt_numero(antes)} a "
                                   f"US$ {fmt_numero(despues)}")

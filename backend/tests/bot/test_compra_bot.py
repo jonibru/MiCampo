@@ -301,12 +301,26 @@ def test_rb28_semilla_nueva_toma_el_cultivo_dicho_y_el_peso_tipico(worker, canal
     texto = "compré 30 bolsas de zqfibra"
     modelo.extracciones[texto] = extraccion(item("zqfibra", cantidad=30, unidad="bolsa", categoria="semilla"))
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto == "¿De qué cultivo es la semilla Zqfibra?"
+    lista = [c for c, in admin.execute("select nombre from cultivo order by codigo")]
+    assert r.texto == "¿De qué cultivo es la semilla Zqfibra?" + "".join(f"\n{k}. {c}" for k, c in enumerate(lista, 1))
     r = conversar(worker, canal, enviar, est["tel_dueno"], "algodón")
     assert ("- Zqfibra: producto nuevo: semilla de Algodón, en bolsas de 25 kg (el peso típico), sin precio "
             "(queda pendiente para el dueño).") in r.texto
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert producto(admin, est, "Zqfibra")[1:] == ("semilla", "bolsa", None, algodon, Decimal("25.00"))
+
+
+@pytest.mark.parametrize("total, avisa", [("11130.2", False), ("11145.01", True)])
+def test_no_avisa_un_cambio_de_precio_que_redondeado_es_el_mismo(worker, canal, enviar, est, modelo, total, avisa):
+    """3,71006667 el litro contra 3,71: se muestran igual, así que no hay nada que decir (informe del 28/12/2026)."""
+    with transaccion(worker.pool, est["dueno"], est["est"], "panel") as conn:
+        prod.crear_producto(conn, nombre="Zqaceite", categoria="coadyuvante", unidad="l", precio_usd="3.71")
+    texto = f"compré 3000 litros de zqaceite, pagué {total} dólares"
+    modelo.extracciones[texto] = extraccion(item("zqaceite", cantidad=3000, unidad="l", precio=float(total),
+                                                 precio_por="total"), moneda="USD")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert "- Zqaceite: " in r.texto and ("el precio de referencia pasa de US$ 3,71 a US$ 3,72" in r.texto) is avisa
+    assert ("precio de referencia pasa" in r.texto) is avisa
 
 
 # RB-29 y permisos (RB-18) ---------------------------------------------------------------------------------------------
