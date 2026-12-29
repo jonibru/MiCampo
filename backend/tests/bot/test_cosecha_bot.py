@@ -512,6 +512,70 @@ def test_la_misma_cosecha_dos_veces(decir, canal, granos):
     assert granos()[1] == {"Unión": 30000}
 
 
+def test_un_acopio_mal_transcripto_se_pregunta(decir, granos):
+    """«Unidad agrícola» es la Unión Agrícola: antes ofrecía crear otro acopio (prueba a fondo del 28/12/2026)."""
+    def a(acopio, t):
+        return cosecha(parte("acopio", acopio=acopio), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=t, unidad="t")
+    decir("30 a la unión", a("Unión Agrícola", 30))
+    decir("sí")
+    pregunta = "¿A qué acopio? Elegí uno o decime el nombre.\n1. Unión Agrícola\n2. Unidad agrícola (uno nuevo)"
+    assert decir("40 a la unidad", a("unidad agrícola", 40)) == pregunta
+    assert "a Unión Agrícola." in decir("1")
+    decir("sí")
+    decir("10 a la unidad", a("unidad agrícola", 10))
+    assert "a Unidad agrícola (acopio nuevo)." in decir("2")
+    decir("sí")
+    assert "(acopio nuevo)" in decir("5 a otro", a("Cargill", 5))        # el que no se parece a ninguno, sin preguntar
+    decir("sí")
+    assert granos()[1] == {"Cargill": 5000, "Unidad agrícola": 10000, "Unión Agrícola": 70000}
+
+
+APARTE = {"Unidad agrícola": 20000, "Unión Agrícola": 30000}
+ES_UNO_NUEVO = ["uno nuevo", "un acopio nuevo", "es un acopio nuevo", "no", "No.", "No, ese no", "otro", "es otro", "no, otro",
+                "no, es otro", "otro nuevo", "otro acopio", "ninguno"]
+
+
+@pytest.mark.parametrize("contesta", ES_UNO_NUEVO)
+def test_que_es_otro_acopio_no_es_un_nombre(decir, granos, contesta):
+    """Contestar «no» creaba un acopio llamado «No» (revisión del 29/12/2026)."""
+    def a(acopio, t):
+        return cosecha(parte("acopio", acopio=acopio), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=t, unidad="t")
+    decir("30 a la unión", a("Unión Agrícola", 30))
+    decir("sí")
+    decir("20 a la unidad", a("unidad agrícola", 20))
+    assert "a Unidad agrícola (acopio nuevo)." in decir(contesta)
+    decir("sí")
+    assert granos()[1] == APARTE
+
+
+@pytest.mark.parametrize("contesta", ["no", "otro", "un acopio nuevo", "no, es otro"])
+@pytest.mark.parametrize("ya_hay", [True, False])
+def test_uno_nuevo_sin_decir_cual_se_vuelve_a_preguntar(decir, granos, embolsar, ya_hay, contesta):
+    """Sin un nombre dicho no hay cómo llamarlo: no se inventa."""
+    embolsar("Casa-01", "100")
+    if ya_hay:
+        decir("mandé 30", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="Unión", cantidad=30, unidad="t")
+        decir("sí")
+    pregunta = decir("mandé 20", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", cantidad=20, unidad="t")
+    assert pregunta.startswith("¿A qué acopio?")
+    r = decir(contesta)
+    assert "¿A qué acopio?" in r and "(acopio nuevo)" not in r
+    assert "a Cargill (acopio nuevo)" in decir("Cargill")
+
+
+@pytest.mark.parametrize("contesta, queda", [("la unión agrícola", {"Unión Agrícola": 50000}), ("2", APARTE),
+                                             *((x, APARTE) for x in ES_UNO_NUEVO)])
+def test_un_envio_a_un_acopio_mal_transcripto(decir, granos, embolsar, contesta, queda):
+    embolsar("Casa-01", "100")
+    decir("mandé 30", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="Unión Agrícola", cantidad=30, unidad="t")
+    decir("sí")
+    r = decir("mandé 20", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="unidad agrícola", cantidad=20, unidad="t")
+    assert "2. Unidad agrícola (uno nuevo)" in r
+    decir(contesta)
+    decir("sí")
+    assert granos()[1] == queda
+
+
 def test_mas_de_500_en_una_bolsa(decir, embolsar, granos):
     embolsar("Casa-01", "450")
     r = decir("60 más", cosecha(parte("silobolsa", silobolsa="Casa-01"), fecha_dicha="hoy", lote="2", campo="Isleta", cantidad=60,
@@ -638,7 +702,16 @@ def test_formato():
              "El lote lleva 100 t: 2.000 kg/ha en 50 ha.\n¿La cargo? Si algo está mal, decime qué cambia.")
     assert formatear(texto).startswith("🌻 *Cosecha:* 100 t")
     assert formatear("Silobolsa vacía: Casa-01, de girasol, el jueves 3/12/2026.\n¿La cargo?").startswith("🌾 *Silobolsa vacía:*")
-    assert formatear("Listo, cargué la cosecha: 100 t.") == "✅ Listo, cargué la cosecha: 100 t. 🌻"
+    assert formatear("Listo, cargué la cosecha: 100 t de girasol.") == "✅ Listo, cargué la cosecha: 100 t de girasol. 🌻"
+
+
+@pytest.mark.parametrize("grano, emoji", [("soja", "🫘"), ("girasol", "🌻"), ("maíz", "🌽"), ("sorgo", "🌾"), ("trigo", "🌾")])
+def test_cada_grano_lleva_su_emoji(grano, emoji):
+    """La soja salía con un girasol (Maxi, 28/12/2026)."""
+    assert formatear(f"Cosecha: 100 t de {grano} de Lote 3, a Unión.\n¿La cargo?").startswith(f"{emoji} *Cosecha:*")
+    assert formatear(f"Listo, cargué la cosecha: 100 t de {grano} de Lote 3.").endswith(emoji)
+    assert formatear(f"Cosechado en el Lote 3, {grano.capitalize()} 2026/27: 100 t.\n- Vendido: 100 t").startswith(emoji)
+    assert formatear("Cosechado: 60 t de girasol 2026/27, 80 t de soja 2026/27 en 2 lotes:\n- Lote 3").startswith("🌾")
 
 
 @pytest.mark.parametrize("tipo", ["cosecha", *SALIDAS])

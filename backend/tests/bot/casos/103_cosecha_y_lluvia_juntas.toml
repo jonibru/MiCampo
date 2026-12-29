@@ -1,0 +1,20 @@
+nombre = "Una cosecha y una lluvia en el mismo audio"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Ayer cosechamos 80 toneladas en el lote 3 que fueron a la Unión Agrícola, y a la noche llovieron 22 milímetros en la casa"
+contiene = ["80 t de girasol de Lote 3", "22 mm"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué las 2"]
+
+[resultado]
+cargadas = { cosecha = 1, lluvia = 1 }
+acopios = { "Unión Agrícola" = 80 }

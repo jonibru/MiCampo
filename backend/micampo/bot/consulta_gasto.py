@@ -253,14 +253,15 @@ def _detalle_ciclos(conn, ciclos: list[op.GastoCiclo], donde: str, desglose: str
     return "\n".join(lineas)
 
 
-def _ojo(incompletas: int, pendientes: list[op.Pendiente], nombres: dict | None = None) -> list[str]:
+def _ojo(incompletas: int, pendientes: list[op.Pendiente], nombres: dict | None = None,
+         que_pasa: str = "el total puede ser mayor") -> list[str]:
     """El aviso y, por cada labor incompleta, qué le falta (para completarlo en el panel)."""
     if not incompletas:
         return []
     if incompletas == 1:
-        lineas = ["Ojo: 1 labor tiene el costo incompleto; el total puede ser mayor."]
+        lineas = [f"Ojo: 1 labor tiene el costo incompleto; {que_pasa}."]
     else:
-        lineas = [f"Ojo: {incompletas} labores tienen el costo incompleto; el total puede ser mayor."]
+        lineas = [f"Ojo: {incompletas} labores tienen el costo incompleto; {que_pasa}."]
     if pendientes:
         lineas[0] = lineas[0][:-1] + ":"
     for p in pendientes[:MAX_PENDIENTES]:

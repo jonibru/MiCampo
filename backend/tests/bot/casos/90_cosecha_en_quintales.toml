@@ -1,0 +1,19 @@
+nombre = "La cosecha dicha en quintales"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Sacamos 800 quintales de girasol del lote 3 hoy, los embolsamos en una bolsa nueva"
+contiene = ["80 t de girasol de Lote 3", "1.000 kg/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = { "Sanchez-01" = 80 }

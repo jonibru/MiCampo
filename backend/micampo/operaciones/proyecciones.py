@@ -12,7 +12,7 @@ mirarlas, con los valores que regían el día del cierre. Se guarda lo que se pu
 (margen.py). Es una estimación: no cambia costos ni stock. La guarda solo el dueño; la ve quien ve todo, porque es un margen
 (RB-18).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -222,6 +222,8 @@ class Calculadora:
     datos: DatosDelLote
     guardada: Guardada | None                    # la hecha a mano
     cerrado: date | None = None                  # cuándo se cerró el ciclo; None si sigue en curso
+    pendientes: list[gastos.Pendiente] = field(default_factory=list)          # qué le falta a cada una; el embolsado no está
+    embolsado_usd: Decimal = Decimal(0)          # de todo el lote; ya está sumado en lo gastado
 
     @property
     def en_otro_grano(self) -> bool:
@@ -350,7 +352,7 @@ def _armar(conn: psycopg.Connection, ciclos: list[UUID]) -> list[Calculadora]:
     datos = _datos_de_los_lotes(conn, ciclos)
     return [Calculadora(g.lote_id, g.lote, g.campo, g.ciclo_id, g.ciclo, g.cultivo_id, g.cultivo, g.campana_anio, g.ha_limpias,
                         g.total_ha_usd or Decimal(0), g.incompletas, datos[g.ciclo_id], guardadas.get(g.ciclo_id),
-                        g.fecha_cierre) for g in gastos.gasto_ciclos(conn, ciclos)]
+                        g.fecha_cierre, g.pendientes, g.embolsado_usd) for g in gastos.gasto_ciclos(conn, ciclos)]
 
 
 def calculadora(conn: psycopg.Connection, lote_id: UUID) -> Calculadora | None:
@@ -364,6 +366,12 @@ def calculadora_del_ciclo(conn: psycopg.Connection, ciclo_id: UUID) -> Calculado
     """La de un ciclo sembrado, también si ya se cerró."""
     _controlar(conn)
     return _armar(conn, [ciclo_id])[0]
+
+
+def calculadoras_de_ciclos(conn: psycopg.Connection, ciclos: list[UUID]) -> list[Calculadora]:
+    """Las de esos ciclos sembrados, abiertos o cerrados, tengan o no todos los datos para la cuenta."""
+    _controlar(conn)
+    return _armar(conn, ciclos)
 
 
 def calculadoras(conn: psycopg.Connection) -> Lista:

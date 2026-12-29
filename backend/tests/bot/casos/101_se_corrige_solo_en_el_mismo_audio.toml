@@ -1,0 +1,20 @@
+nombre = "Un audio con muletillas donde se corrige solo"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Eh bueno che anotame que eh hoy sacamos del lote frente unas noventa y cinco toneladas eh no perdón ochenta y cinco y las embolsamos ahí en la casa en una bolsa nueva"
+contiene = ["85 t de girasol de Lote frente", "Casa-01 (nueva)"]
+no_contiene = ["95 t"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = { "Casa-01" = 85 }

@@ -1,0 +1,27 @@
+nombre = "Vender toda una silobolsa sin decir cuánto"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 100
+silobolsa = "Casa-01"
+
+[[turnos]]
+persona = "Hoy vendí toda la bolsa Casa 1 a 345"
+contiene = ["Venta: 100 t de girasol de Casa-01", "US$ 345", "quedan 0 t"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = {}
+sin_precio = 0
+lotes = { "Campo Casa/Lote frente" = { vendido = 100 } }

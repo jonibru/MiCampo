@@ -1,0 +1,32 @@
+nombre = "La misma cosecha mandada dos veces no se cuenta doble"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 90 toneladas en el lote 3 y fueron a la Unión Agrícola"
+contiene = ["90 t de girasol de Lote 3"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la cosecha"]
+
+[[turnos]]
+persona = "Hoy cosechamos 90 toneladas en el lote 3, fueron a la Unión Agrícola"
+contiene = ["Ya hay 90 t de girasol en Unión Agrícola"]
+
+[[turnos]]
+persona = "es la misma"
+contiene = ["Cancelá"]
+
+[[turnos]]
+persona = "Cancelar"
+
+[resultado]
+cargadas = { cosecha = 1 }
+acopios = { "Unión Agrícola" = 90 }
+lotes = { "Campo Sanchez/Lote 3" = { t = 90 } }

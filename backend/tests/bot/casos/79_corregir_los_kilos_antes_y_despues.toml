@@ -1,0 +1,33 @@
+nombre = "Corregir los kilos antes del Sí y después de cargada"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 85 toneladas en el lote 3 a una silobolsa nueva"
+contiene = ["85 t de girasol de Lote 3"]
+
+[[turnos]]
+persona = "No, eran 80, no 85"
+contiene = ["80 t de girasol de Lote 3", "1.000 kg/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la cosecha: 80 t"]
+
+[[turnos]]
+persona = "Me equivoqué, la cosecha del lote 3 fueron 78 toneladas"
+contiene = ["78 t de girasol de Lote 3"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["corregí la cosecha: 78 t"]
+
+[resultado]
+cargadas = { cosecha = 1, silobolsa = 1 }
+silobolsas = { "Sanchez-01" = 78 }
+lotes = { "Campo Sanchez/Lote 3" = { t = 78, rinde = 975 } }

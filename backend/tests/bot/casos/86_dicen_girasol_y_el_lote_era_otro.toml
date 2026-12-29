@@ -1,0 +1,29 @@
+nombre = "El grano no coincide porque se equivocó de lote, no de grano"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Soja"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 2"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 70 toneladas de girasol en el lote 3, todo a una silobolsa nueva"
+contiene = ["no tiene girasol", "soja"]
+
+[[turnos]]
+persona = "Perdón, era el lote 2"
+contiene = ["70 t de girasol de Lote 2", "1.000 kg/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+cargadas = { cosecha = 1 }
+lotes = { "Campo Sanchez/Lote 2" = { t = 70, rinde = 1000 }, "Campo Sanchez/Lote 3" = { t = 0 } }

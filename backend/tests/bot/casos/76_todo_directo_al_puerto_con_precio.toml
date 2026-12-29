@@ -1,0 +1,37 @@
+nombre = "Todo vendido directo al puerto: el margen usa el precio de venta"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Belgrano"
+lote = "Las 80"
+cultivo = "Girasol"
+gasto_ha = 100
+
+[[referencias]]
+cultivo = "Girasol"
+precio = 350
+flete = 50
+cosecha = 60
+
+[[alquileres]]
+campo = "Belgrano"
+modo = "propio"
+
+[[turnos]]
+persona = "Hoy cosechamos Las 80, 160 toneladas de girasol, todo directo al puerto a 340 dólares"
+contiene = ["160 t de girasol de Las 80", "Precio: US$ 340", "2.000 kg/ha"]
+
+[[turnos]]
+persona = "dale"
+contiene = ["cargué la cosecha"]
+
+[[turnos]]
+persona = "¿Cuánto me dejó Las 80?"
+contiene = ["te deja US$ 33.600", "160 t a US$ 340", "Ingreso: US$ 54.400", "Costos: US$ 20.800"]
+
+[resultado]
+silobolsas = {}
+acopios = {}
+sin_precio = 0
+lotes = { "Belgrano/Las 80" = { vendido = 160, queda = 33600 } }

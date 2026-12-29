@@ -1,0 +1,40 @@
+nombre = "«La 1» puede ser Casa-01 o Sanchez-01: pregunta cuál"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 1"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 100
+silobolsa = "Casa-01"
+
+[[cosechas]]
+campo = "Campo Sanchez"
+lote = "Lote 1"
+t = 50
+silobolsa = "Sanchez-01"
+
+[[turnos]]
+persona = "Hoy vendí 20 toneladas de la bolsa 1 a 340"
+contiene = ["¿De dónde salió el grano?", "Casa-01", "Sanchez-01"]
+
+[[turnos]]
+persona = "la de Sánchez"
+contiene = ["Venta: 20 t de girasol de Sanchez-01", "quedan 30 t"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = { "Casa-01" = 100, "Sanchez-01" = 30 }

@@ -1,0 +1,36 @@
+nombre = "Un lote que rindió mal: dice que se pierde y cuánto"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 2"
+cultivo = "Girasol"
+gasto_ha = 100
+
+[[referencias]]
+cultivo = "Girasol"
+precio = 350
+flete = 50
+cosecha = 60
+
+[[alquileres]]
+campo = "Campo Sanchez"
+modo = "alquilado_pct"
+alquiler = 20
+
+[[turnos]]
+persona = "Hoy cosechamos el lote 2 de Sánchez, un desastre, 28 toneladas nomás. Fue todo a una silobolsa nueva"
+contiene = ["28 t de girasol de Lote 2", "400 kg/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la cosecha"]
+
+[[turnos]]
+persona = "¿Cuánto gané con ese lote?"
+contiene = ["perdés US$ 4.480", "Ingreso: US$ 9.800", "Costos: US$ 14.280", "Alquiler: US$ 1.680"]
+
+[resultado]
+silobolsas = { "Sanchez-01" = 28 }
+lotes = { "Campo Sanchez/Lote 2" = { rinde = 400, queda = -4480 } }

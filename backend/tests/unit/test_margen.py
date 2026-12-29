@@ -31,6 +31,16 @@ def test_margen(caso):
     assert c.para_no_perder() == d(caso["para_no_perder"])
 
 
+@pytest.mark.parametrize("caso", CASOS["margenes"], ids=nombres(CASOS["margenes"]))
+def test_las_partes_llegan_al_mismo_margen(caso):
+    """Lo que entra menos cada costo es lo que queda, con los tres tipos de alquiler."""
+    c, ha = cuenta(caso), D(caso["ha"])
+    for r in map(D, caso["rindes"]):
+        p = c.partes(r, ha)
+        assert p.queda == c.del_lote(r, ha)
+        assert abs(p.entra - p.flete - p.alquiler - p.gastos - p.cosecha - p.queda) <= D("0.03")      # los redondeos
+
+
 @pytest.mark.parametrize("caso", CASOS["para_pagar"], ids=nombres(CASOS["para_pagar"]))
 def test_kilos_para_pagar_una_labor(caso):
     assert kilos_para_pagar(D(caso["costo"]), D(caso["precio"]), D(caso["flete"]), d(caso["alquiler_pct"])) == d(caso["kg"])

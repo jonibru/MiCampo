@@ -1,0 +1,25 @@
+nombre = "Dicen soja y el lote está sembrado con girasol: avisa y no carga soja"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 60 toneladas de soja en el lote 3 y las llevamos a la Unión Agrícola"
+contiene = ["no tiene soja", "girasol"]
+
+[[turnos]]
+persona = "Uh sí, era girasol"
+contiene = ["60 t de girasol de Lote 3", "Unión Agrícola"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+cargadas = { cosecha = 1 }
+acopios = { "Unión Agrícola" = 60 }
+lotes = { "Campo Sanchez/Lote 3" = { t = 60, rinde = 750 } }

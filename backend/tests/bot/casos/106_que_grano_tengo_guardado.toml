@@ -1,0 +1,27 @@
+nombre = "Cuánto grano hay y dónde"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 100
+silobolsa = "Casa-01"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 40
+acopio = "Unión Agrícola"
+
+[[turnos]]
+persona = "¿Cuánto girasol tengo guardado y dónde está?"
+contiene = ["Casa-01", "100 t", "Unión Agrícola", "40 t"]
+
+[resultado]
+silobolsas = { "Casa-01" = 100 }
