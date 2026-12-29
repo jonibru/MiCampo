@@ -538,6 +538,15 @@ export interface ParaPagar {
   falta: string[];
 }
 
+/** Un rato para pulverizar, o por qué no hay (docs/api-panel.md, "GET /api/ordenes/{id}/ventana"). */
+export type RatoVentana =
+  | { cuando: string; desde: string; hasta: string; con_cuidado: boolean; avisos: string[]; resumen: string }
+  | { cuando: null; motivo: string };
+
+export type VentanaOrden =
+  | { estado: "no_corresponde" | "sin_ubicacion" | "no_disponible" }
+  | { estado: "lista"; dia: RatoVentana; noche: RatoVentana; nota: string };
+
 export interface ListaOrdenes {
   ordenes: Orden[];
 }
@@ -948,6 +957,13 @@ export interface Campo {
   lotes: Lote[];
   /** Una, dos o ninguna. Falta en lo guardado en el celular de antes. */
   zonas_lluvia?: ZonaLluvia[];
+  /** Un punto en grados decimales, para el pronóstico. Null sin cargar; falta en lo guardado en el celular de antes. */
+  ubicacion?: Ubicacion | null;
+}
+
+export interface Ubicacion {
+  latitud: string;
+  longitud: string;
 }
 
 export interface ListaCampos {

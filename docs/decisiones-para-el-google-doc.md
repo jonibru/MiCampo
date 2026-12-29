@@ -601,3 +601,43 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### Modelo de datos
 
 > `campo` y `lote` suman `punto_lluvia_id` y `punto_lluvia_2_id`, vacíos si no se eligió zona.
+
+---
+
+## 29/12/2026: cuándo conviene pulverizar
+
+#### RF-01, se agrega
+
+> Cada campo puede tener su ubicación (un punto). La carga el dueño, en el panel o mandándola por WhatsApp. Es opcional (29/12/2026).
+
+#### RF-46, se agrega
+
+> La orden pendiente con mosquito muestra la mejor ventana para pulverizar de las próximas 48 horas, según el pronóstico para la ubicación del campo: el mejor rato de día y el mejor de noche, por separado, porque hay productos que van mejor con sol y otros sin sol. Son por lo menos 2 horas seguidas que cumplen todo:
+>
+> | Dato | Bien | Con cuidado | No |
+> |---|---|---|---|
+> | Delta T | 2 a 8 | más de 8 a 10 | menos de 2 o más de 10 |
+> | Viento, de día | 5 a 15 km/h | más de 15 a 20: usar antideriva | menos de 5 o más de 20 |
+> | Viento, de noche y cerca del amanecer y el atardecer | nunca | 11 a 20 km/h: puede haber inversión térmica | menos de 11 o más de 20 |
+> | Ráfagas | hasta 18 km/h | más de 18: se dice de cuánto | |
+> | Lluvia, en esas horas y las 6 siguientes | sin lluvia probable | | 0,1 mm o más, o 40% o más de probabilidad |
+>
+> Es una ayuda: siempre dice que hay que medir en el lote y seguir el marbete. No va en el PDF, porque el pronóstico cambia. Sin ubicación o sin pronóstico, la orden funciona igual. El dron no la lleva, porque necesita sus propios límites (29/12/2026).
+
+#### RB-17, se agrega
+
+> También se puede preguntar cuándo conviene pulverizar un lote, un campo o todos (RF-46). Lo ven el dueño y el encargado (29/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 29 Dic 2026 | La ventana para pulverizar se muestra en la orden y se puede preguntar al bot; el aviso automático por WhatsApp queda para después de probarla (RF-46, RB-17) | El viento es lo que más falla en un pronóstico: primero hay que ver cuánto acierta en los campos |
+|---|---|---|
+| 29 Dic 2026 | Hasta 2 días para adelante, viento de 5 a 20 km/h con antideriva, y de día y de noche por separado (RF-46) | Más lejos el pronóstico de viento no sirve para decidir la hora, y el mejor horario depende del producto |
+
+#### Modelo de datos
+
+> `campo` suma `latitud` y `longitud`, vacías si no se cargó la ubicación. El pronóstico no se guarda.
+
+#### Servicios externos
+
+> Pronóstico: Open-Meteo, detrás de una interfaz intercambiable. El servicio gratuito es solo para uso no comercial; para cobrar el producto hace falta el plan pago y su clave (`OPEN_METEO_API_KEY`). Se le mandan solo las coordenadas, redondeadas a 1 km. Hay que mostrar la fuente (CC BY 4.0).

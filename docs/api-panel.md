@@ -338,6 +338,7 @@ Todos los campos con sus lotes, por nombre. Cada lote trae su ciclo actual (el a
 - `ciclo.estado`: `en_preparacion` o `abierto`. `ciclo.nombre` sale de `app.nombre_ciclo` ("Soja 2026/27", "en preparación").
 - `ciclo.cultivo`: `null` en preparación sin cultivo planeado.
 - `zonas_lluvia` (29/12/2026): en el campo, `[{ "id", "nombre" }]`, con ninguna, una o dos. En el lote, `{ "propias": false, "zonas": [...] }` con las que valen: las propias (`propias: true`) o las del campo.
+- `ubicacion` (29/12/2026), en el campo: `{ "latitud": "-33.12345", "longitud": "-61.54321" }`, o `null` si no se cargó. La usa la ventana para pulverizar de las órdenes.
 
 ### `POST /api/campos` · implementado
 
@@ -346,6 +347,8 @@ Solo el dueño: el encargado recibe 403 `sin_permiso` "Solo el dueño puede crea
 ### `PATCH /api/campos/{id}` · implementado
 
 `{ "nombre": "La Loma Norte" }` → 200 con el campo. Mismos errores; 404 "El campo no existe.".
+
+`ubicacion` (29/12/2026): `{ "ubicacion": { "latitud": "-33.12345", "longitud": "-61.54321" } }` la pone o la cambia, y `null` la saca. Va sola o con `nombre`; lo que no viene no se toca. Grados decimales, como texto. Errores 422 en `ubicacion`: "Ese punto no está en la Argentina. Fijate los números y los signos menos.", o que falta o no es un número la latitud o la longitud.
 
 ### `POST /api/lotes` · implementado
 
@@ -1328,6 +1331,23 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
   - `falta`: lo que hay que cargar para saberlo ("el precio de Glifosato 66%", "el valor de referencia del mosquito", "el precio de venta de soja"). Si falta algo, `kg_ha` es `null`. Con `falta` vacía y `kg_ha` en `null`, el flete se come el precio: no hay rinde que alcance.
   - Mientras se arma la orden, el panel hace la misma cuenta (`pagoDeLabor`, en `src/util/margen.ts`).
 - 404 "La orden no existe o ya está anulada." (también si es de otro establecimiento, RNF-16).
+
+### `GET /api/ordenes/{id}/ventana` · implementado
+
+Cuándo conviene pulverizar en las próximas 48 horas, con el pronóstico de Open-Meteo para la ubicación del campo (29/12/2026). Lo ven el dueño y el encargado. Se pide aparte para que la orden se abra igual si el pronóstico tarda o falla. Cálculo y reglas: `micampo/operaciones/ventana.py`, los mismos del bot.
+
+```json
+{
+  "estado": "lista",
+  "dia": { "cuando": "jueves 3/12 de 8 a 11 h", "desde": "2026-12-03T08:00:00-03:00", "hasta": "2026-12-03T11:00:00-03:00", "con_cuidado": false, "avisos": [], "resumen": "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17. Sin lluvia probable hasta 6 horas después." },
+  "noche": { "cuando": null, "motivo": "hay muy poco viento" },
+  "nota": "Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete."
+}
+```
+
+- `estado`: `lista`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer el pronóstico); `no_corresponde` (ya está hecha o es con dron). Los últimos tres vienen solos.
+- `noche` incluye la hora de alrededor del amanecer y del atardecer.
+- Donde se muestre va la fuente, con enlace: "Open-Meteo.com" (licencia CC BY 4.0).
 
 ### `GET /api/ordenes/{id}/pdf` · implementado
 

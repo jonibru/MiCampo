@@ -35,6 +35,7 @@ class Config:
     bot_audios_password: str | None = None
     elevenlabs_api_key: str | None = None
     supabase_clave_secreta: str | None = field(default=None, repr=False)
+    open_meteo_api_key: str | None = field(default=None, repr=False)
     bot_telefono: str | None = None
     panel_url: str = "https://micampo-panel.pages.dev/inicio"   # el bot lo nombra en su ayuda
     modelo: str = "claude-sonnet-5-5"                              # MICAMPO_MODELO: uno de modelo_claude.PRECIOS
@@ -76,6 +77,9 @@ class Config:
             # Crear cuentas (RF-23): la clave secreta (sb_secret_...), que usa solo micampo.cuentas_auth. Sin ella, el
             # panel avisa que por ahora no se pueden crear cuentas.
             supabase_clave_secreta=os.environ.get("SUPABASE_SECRET_KEY", "").strip() or None,
+            # Pronóstico para la ventana de pulverización (RF-46). Sin la clave usa el servicio gratuito de Open-Meteo, que es
+            # solo para uso no comercial.
+            open_meteo_api_key=os.environ.get("OPEN_METEO_API_KEY", "").strip() or None,
             # El número del bot, para el botón "Abrir WhatsApp" del panel. Sin él, el panel muestra solo el código.
             bot_telefono=os.environ.get("BOT_TELEFONO", "").strip() or None,
             panel_url=os.environ.get("PANEL_URL", "").strip() or cls.panel_url,

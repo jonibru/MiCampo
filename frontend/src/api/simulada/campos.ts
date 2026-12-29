@@ -1,7 +1,7 @@
 // API simulada: configuración, campos y lotes (docs/api-panel.md, "Configuración" y "Campos y lotes"). Las reglas y
 // los mensajes copian los del contrato.
 import { http, HttpResponse } from "msw";
-import type { Campo, Configuracion, Lote, ZonaLluvia } from "../tipos";
+import type { Campo, Configuracion, Lote, Ubicacion, ZonaLluvia } from "../tipos";
 import { formatearSinCeros, sumarTextos } from "../../util/numeros";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { idsDeZonas } from "./puntosLluvia";
@@ -25,7 +25,7 @@ export function aLote(l: LoteSim, estado: EstadoSim): Lote {
 
 function aCampo(estado: EstadoSim, c: CampoSim): Campo {
   const lotes = estado.lotes.filter((l) => l.campo_id === c.id).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-  return { id: c.id, nombre: c.nombre, archivado: c.archivado, lotes: lotes.map((l) => aLote(l, estado)), zonas_lluvia: zonasDe(estado, c.zonas) };
+  return { id: c.id, nombre: c.nombre, archivado: c.archivado, lotes: lotes.map((l) => aLote(l, estado)), zonas_lluvia: zonasDe(estado, c.zonas), ubicacion: c.ubicacion ?? null };
 }
 
 function nombreValido(valor: unknown): string | Response {
@@ -41,6 +41,14 @@ function validarHa(valor: unknown, campo: string, faltante: string): string | Re
   if (ha === null) return invalido("Las ha tienen que ser un número.", campo);
   if (ha.startsWith("-")) return invalido("Las ha no pueden ser negativas.", campo);
   return ha;
+}
+
+/** Un punto en la Argentina, como preparar_ubicacion del backend. */
+function ubicacionValida(v: unknown): Ubicacion | Response {
+  if (!esObjeto(v) || typeof v.latitud !== "string" || typeof v.longitud !== "string") return invalido("Faltan la latitud y la longitud, como texto.", "ubicacion");
+  const [lat, lon] = [v.latitud, v.longitud].map((x) => (x.trim() ? Number(x.replace(",", ".")) : NaN));
+  if (!(lat >= -56 && lat <= -21 && lon >= -74 && lon <= -53)) return invalido("Ese punto no está en la Argentina. Fijate los números y los signos menos.", "ubicacion");
+  return { latitud: String(Number(lat.toFixed(5))), longitud: String(Number(lon.toFixed(5))) };
 }
 
 export function handlersCampos(obtener: () => EstadoSim) {
@@ -90,9 +98,12 @@ export function handlersCampos(obtener: () => EstadoSim) {
       if (!c) return noExiste("El campo no existe.");
       const cuerpo = await leerCuerpo(request);
       if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
-      const nombre = nombreValido(cuerpo.nombre);
+      const nombre = cuerpo.nombre === undefined && "ubicacion" in cuerpo ? c.nombre : nombreValido(cuerpo.nombre);
       if (nombre instanceof Response) return nombre;
       if (e.estado.campos.some((x) => x.id !== c.id && x.nombre.toLowerCase() === nombre.toLowerCase())) return invalido("Ya hay un campo con ese nombre.", "nombre");
+      const ubicacion = cuerpo.ubicacion == null ? null : ubicacionValida(cuerpo.ubicacion);
+      if (ubicacion instanceof Response) return ubicacion;
+      if ("ubicacion" in cuerpo) c.ubicacion = ubicacion;
       c.nombre = nombre;
       return HttpResponse.json(aCampo(e.estado, c));
     }),

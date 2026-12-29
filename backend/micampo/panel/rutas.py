@@ -32,6 +32,7 @@ from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, referencia as _referencia, uuid_de as _uuid
 from micampo.panel.limites import LimitePedidos
 from micampo.panel.sesion import ErrorApi, abrir_sesion, elegir_establecimiento, sin_sesion
+from micampo.pronostico import Pronostico
 
 DIAS_POR_DEFECTO = 30
 
@@ -47,7 +48,7 @@ def _error(estado: int, error: str, mensaje: str, campo: str | None = None, codi
 
 def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens, reloj: Callable[[], datetime],
              limite: LimitePedidos, cuentas: Cuentas | None, limite_altas: LimitePedidos,
-             bot_telefono: str | None) -> None:
+             bot_telefono: str | None, pronostico: Pronostico | None = None) -> None:
     rutas = APIRouter(prefix="/api")
 
     def cuenta(request: Request) -> UUID:
@@ -220,7 +221,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_silobolsas.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_granos.instalar(rutas, sesion, con_cuerpo, hoy)
-    rutas_ordenes.instalar(rutas, sesion, con_cuerpo, hoy)
+    rutas_ordenes.instalar(rutas, sesion, con_cuerpo, hoy, pronostico, reloj)
     rutas_proyecciones.instalar(rutas, sesion, con_cuerpo)
     rutas_referencias.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_compras.instalar(rutas, sesion, con_cuerpo, hoy)

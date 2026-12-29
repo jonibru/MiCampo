@@ -92,7 +92,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consulta_lote, consultas, contexto, deshacer, errores, textos
+from micampo.bot import consulta_lote, consulta_ventana, consultas, contexto, deshacer, errores, textos
 from micampo.bot.adelanto import CONSULTA, adivinar
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
@@ -113,20 +113,22 @@ from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
 from micampo.bot.modelo import FragmentoCarga, ModeloLenguaje, Transcriptor, Uso
 from micampo.bot.paralelo import Tarea
-from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar, es_archivo_que_no_se_lee
+from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, MARCA_UBICACION, enmascarar, es_archivo_que_no_se_lee
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
 from micampo.lector.archivo import ErrorArchivo
 from micampo.lector.archivo import abrir as abrir_archivo
 from micampo.lector.formato import VERSION as VERSION_LECTOR
 from micampo.lector.lectura import leer as leer_documento
-from micampo.operaciones import ErrorValidacion, SinPermiso
-from micampo.operaciones.campos import listar_campos
+from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
+from micampo.operaciones.campos import listar_campos, preparar_ubicacion, ubicar_campo
+from micampo.operaciones.comun import es_dueno
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, poner_a_labor, texto_whatsapp
 from micampo.operaciones.productos import pasaron_a_negativo
 from micampo.operaciones.usos import obtener_uso
 from micampo.operaciones.valores import listar_cultivos
+from micampo.pronostico import Pronostico
 
 log = logging.getLogger(__name__)
 
@@ -281,11 +283,12 @@ class Worker:
     def __init__(self, pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje,
                  reloj: Callable[[], datetime] = ahora, almacen: Almacen | None = None,
                  transcriptor: Transcriptor | None = None, panel_url: str | None = None, saludar: bool = False,
-                 almacen_documentos: Almacen | None = None):
+                 almacen_documentos: Almacen | None = None, pronostico: Pronostico | None = None):
         self.pool = pool
         self.canal = canal
         self.modelo = modelo
         self.reloj = reloj
+        self.pronostico = pronostico       # sin él, no se sabe cuándo conviene pulverizar
         self.almacen_documentos = almacen_documentos
         self.almacen = almacen      # sin almacén configurado, los audios no se guardan (se avisa al arrancar)
         self.transcriptor = transcriptor   # sin transcriptor, el bot contesta que todavía no escucha audios
@@ -448,7 +451,9 @@ class Worker:
                 return
             self._enviar(c, salida)
             pendiente = None
-        if pendiente is not None:
+        if (m["texto"] or "").startswith(MARCA_UBICACION):
+            self._ubicacion(c, pendiente)
+        elif pendiente is not None:
             self._responder_pendiente(c, pendiente)
         else:
             self._mensaje_nuevo(c)
@@ -473,7 +478,7 @@ class Worker:
         if textos.es_saludo(texto):          # «hola»: una bienvenida fija, sin modelo
             self._cerrar(c, "consulta_respondida", Salida([textos.BIENVENIDA]))
             return
-        if self._eleccion_de_consulta(c) or self._respuesta_a_la_compra(c) or self._mandar_pdf(c):
+        if self._campo_de_la_ubicacion(c) or self._eleccion_de_consulta(c) or self._respuesta_a_la_compra(c) or self._mandar_pdf(c):
             return
         cortesia = textos.cortesia(texto)
         if cortesia:                         # «gracias», «👍»: sin modelo
@@ -715,9 +720,10 @@ class Worker:
         eleccion, uso = (adelanto.resultado() if adelanto is not None else
                          self.modelo.elegir_consulta(m["texto"], contexto=self._contexto(c)))
         c.uso = c.uso.sumar(uso)
+        clima = self._clima(c, eleccion)
         with self._tx(c, m["id"]) as conn:
             self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion}, inicio, conn=conn)
-            texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
+            texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]), clima)
             borrador = {"consulta": eleccion}
             if isinstance(texto, consulta_lote.Elegir):
                 if recordar is None and eleccion.get("consulta") in consultas.CON_ELECCION:
@@ -736,6 +742,77 @@ class Worker:
             salida.textos.append(f"{textos.SIGO_ESPERANDO} {b.get('pregunta') or ''}".strip())
             salida.opciones = self._opciones(b)
         self._enviar(c, salida)
+
+    def _clima(self, c: Contexto, eleccion: dict) -> consulta_ventana.Clima | None:
+        """El pronóstico para la consulta «ventana». Se pide entre dos transacciones: ninguna espera a otro servicio."""
+        if eleccion.get("consulta") != "ventana":
+            return None
+        with self._tx(c, c.mensaje["id"]) as conn:
+            puntos = consulta_ventana.ubicaciones(conn, eleccion)
+        return consulta_ventana.pedir(self.pronostico, puntos, self.reloj())
+
+    def _ubicacion(self, c: Contexto, pendiente: dict | None) -> None:
+        """Una ubicación compartida: pregunta de qué campo es. Se guarda recién con la respuesta (RB-07)."""
+        m = c.mensaje
+        if pendiente is not None:                # no se esperan dos respuestas a la vez (RB-22)
+            b = pendiente["borrador"]
+            salida = Salida([textos.UBICACION_DESPUES, f"{textos.SIGO_ESPERANDO} {b.get('pregunta') or ''}".strip()])
+            salida.opciones = self._opciones(b)
+            self._cerrar(c, "consulta_respondida", salida)
+            return
+        borrador, salida = None, Salida()
+        with self._tx(c, m["id"]) as conn:
+            campos = listar_campos(conn)
+            try:
+                u = preparar_ubicacion(*m["texto"].removeprefix(MARCA_UBICACION).split(" ", 1))
+            except (ErrorValidacion, TypeError):
+                u = None
+            if not es_dueno(conn):
+                salida.textos.append(textos.UBICACION_SOLO_DUENO)
+            elif u is None:
+                salida.textos.append(textos.UBICACION_NO_SIRVE)
+            elif not campos:
+                salida.textos.append(textos.UBICACION_SIN_CAMPOS)
+            else:
+                if len(campos) == 1:
+                    salida.textos.append(textos.UBICACION_DE_UNO.format(campo=campos[0].nombre))
+                    salida.opciones = [Opcion("si", "Sí"), Opcion("no", "No")]
+                else:
+                    salida.textos.append("\n".join([textos.UBICACION_DE_CUAL, *(f"{k}. {x.nombre}" for k, x in enumerate(campos, 1)),
+                                                    consulta_lote.CUAL]))
+                borrador = {"ubicacion": {"latitud": str(u.latitud), "longitud": str(u.longitud), "campos": [x.nombre for x in campos],
+                                          "ids": [str(x.id) for x in campos], "preguntado_en": self.reloj().isoformat()}}
+            self._guardar(conn, c, m["id"], "consulta_respondida", borrador)
+        self._enviar(c, salida)
+
+    def _campo_de_la_ubicacion(self, c: Contexto) -> bool:
+        """La respuesta a «¿de qué campo es esta ubicación?», si fue en el mensaje anterior. Devuelve False si no lo es."""
+        m = c.mensaje
+        u = (self._anterior(c).get("borrador") or {}).get("ubicacion")
+        if not u or self.reloj() - datetime.fromisoformat(u["preguntado_en"]) > ESPERA_ELECCION:
+            return False
+        accion = textos.interpretar_respuesta(m["texto"])
+        if accion in ("no", "cancelar"):
+            self._cerrar(c, "consulta_respondida", Salida([textos.UBICACION_NO_GUARDADA]))
+            return True
+        if len(u["campos"]) == 1 and accion == "si":
+            k = 0
+        else:
+            k = elegido(m["texto"], len(u["campos"]))
+            if k is None and len(textos.normalizar(m["texto"]).split()) <= PALABRAS_ELEGIR:
+                k = elegido_por_nombre(m["texto"], u["campos"])
+        if k is None:
+            return False
+        with self._tx(c, m["id"]) as conn:
+            try:
+                ubicar_campo(conn, UUID(u["ids"][k]), preparar_ubicacion(u["latitud"], u["longitud"]))
+                texto = textos.UBICACION_GUARDADA.format(campo=u["campos"][k])
+                self._evento(c, m["id"], "ejecutado", {"tipo": "ubicacion", "registro_id": u["ids"][k]}, conn=conn)
+            except (NoExiste, SinPermiso) as e:  # lo borraron, o dejó de ser el dueño
+                texto = str(e)
+            self._guardar(conn, c, m["id"], "consulta_respondida")
+        self._enviar(c, Salida([texto]))
+        return True
 
     def _anterior(self, c: Contexto) -> dict:
         """El mensaje anterior de la persona. Se busca una vez por mensaje."""
@@ -768,10 +845,11 @@ class Worker:
         else:
             eleccion = {**consulta, "lote": consulta_lote.POR_ID + e["ids"][k], "campo": None}
         inicio = time.monotonic()
+        clima = self._clima(c, eleccion)
         with self._tx(c, m["id"]) as conn:
             self._evento(c, m["id"], "borrador", {"intencion": "consulta", "eleccion": eleccion, "opcion": k + 1,
                                                   "respuesta_a": str(anterior["id"])}, inicio, conn=conn)
-            texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]))
+            texto, detalle = consultas.responder(conn, eleccion, fecha_local(m["enviado_en"]), clima)
             texto = str(getattr(texto, "sin_elegir", texto))
             self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
             self._guardar(conn, c, m["id"], "consulta_respondida",

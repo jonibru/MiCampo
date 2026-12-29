@@ -4,7 +4,8 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 ## Estructura
 
-- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, silobolsas, usos de stock, órdenes para el plaguero, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
+- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, silobolsas, usos de stock, órdenes para el plaguero, ventana para pulverizar, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
+- `micampo/pronostico.py`: el pronóstico por hora (Open-Meteo), detrás de una interfaz. Se pide siempre fuera de la transacción y queda una hora en memoria. Sin `OPEN_METEO_API_KEY` usa el servicio gratuito, que es solo para uso no comercial.
 - `micampo/bot/`: el bot. `whatsapp.py` es el adaptador de canal (firma del webhook, mensajes y respuestas); `modelo.py` es la interfaz del modelo de lenguaje y de la transcripción, y `modelo_claude.py` la implementación con Claude Sonnet 5.5 (se puede volver a Haiku con `MICAMPO_MODELO`); `prompts.py` son los prompts y esquemas fijos (si cambiás uno, subí `VERSION_PROMPT`); `cargas/` tiene un módulo por tipo de carga; `worker.py` es el flujo fijo.
 - `micampo/api.py`: webhook de WhatsApp, API del panel, `/salud` y el worker en el mismo servicio.
 - `micampo/panel/`: API del panel (`/api/...`). El contrato está en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.

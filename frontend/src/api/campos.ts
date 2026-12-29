@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { FRESCURA } from "./consultas";
-import type { Campo, Configuracion, DatosLote, ListaCampos, Lote } from "./tipos";
+import { CLAVE_ORDENES } from "./ordenes";
+import type { Campo, Configuracion, DatosLote, ListaCampos, Lote, Ubicacion } from "./tipos";
 
 // Configuración, campos y lotes (RF-01). Contrato: docs/api-panel.md, "Configuración" y "Campos y lotes".
 
@@ -42,8 +43,10 @@ function useCambio<T, V>(hacer: (api: ReturnType<typeof useApi>, v: V) => Promis
 const ruta = (base: string, id: string, resto = "") => `${base}/${encodeURIComponent(id)}${resto}`;
 
 export const useCrearCampo = () => useCambio((api, nombre: string) => api.pedir<Campo>("POST", "/api/campos", { nombre }));
-export const useRenombrarCampo = () =>
-  useCambio((api, v: { id: string; nombre: string }) => api.pedir<Campo>("PATCH", ruta("/api/campos", v.id), { nombre: v.nombre }));
+/** El nombre, la ubicación o los dos: solo lo que cambió. Con otra ubicación, cambia la ventana de sus órdenes. */
+export const useEditarCampo = () =>
+  useCambio((api, v: { id: string; datos: { nombre?: string; ubicacion?: Ubicacion | null } }) =>
+    api.pedir<Campo>("PATCH", ruta("/api/campos", v.id), v.datos), [CAMPOS, CLAVE_ORDENES]);
 export const useArchivarCampo = () =>
   useCambio((api, v: { id: string; archivar: boolean }) => api.pedir<Campo>("POST", ruta("/api/campos", v.id, v.archivar ? "/archivar" : "/desarchivar")));
 export const useBorrarCampo = () => useCambio((api, id: string) => api.pedir<void>("DELETE", ruta("/api/campos", id)));
