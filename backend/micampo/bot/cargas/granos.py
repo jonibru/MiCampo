@@ -84,6 +84,7 @@ _ROTULO_BOLSA = re.compile(r"\b(?:silo ?bolsas?|bolsas?|bolson|numero|nro|la|el|
 _ES_OTRA = re.compile(r"(?:no,? )?(?:es |son |fue )?otr[ao]s?(?: (?:cosecha|carga|distint[ao]))?|no(?: es la misma)?|distint[ao]s?")
 _ES_LA_MISMA = re.compile(r"(?:si,? )?(?:es |son |fue )?(?:la|el|los|las) mism[ao]s?(?: (?:cosecha|carga|kilos))?|si|mism[ao]s?")
 _NUEVA = re.compile(r"(?:en |a |es )?(?:una |otra |bolsa |silobolsa )*nueva|otra")
+_RECHAZA = {"no", "otro", "otra", "ninguno", "ninguna"}
 
 
 def _clave(nombre: str) -> str:
@@ -249,6 +250,12 @@ def _se_parecen(a: str, b: str) -> bool:
     return SequenceMatcher(None, normalizar(a), normalizar(b)).ratio() >= PARECIDO_ACOPIO
 
 
+def _no_es_un_nombre(texto: str) -> bool:
+    """«No», «ese no», «otro», «ninguno»: contesta la lista de acopios, pero no nombra ninguno."""
+    palabras = set(normalizar(texto).replace(",", " ").split())
+    return bool(palabras & _RECHAZA) and palabras <= _RECHAZA | {"ese", "esa", "esos", "es", "de", "un", "uno", "nuevo", "nueva"}
+
+
 def _resolver_acopio(conn, datos: dict, dicho_en: str, falta: str) -> Revision | None:
     """El acopio que se nombró; si no está, uno nuevo con ese nombre, que la confirmación muestra como nuevo."""
     acopios = op.listar_acopios(conn)
@@ -411,7 +418,7 @@ class Cosecha:
                 nuevo = datos.get("acopio_dicho") if o["id"] is None else None
                 return {**datos, "acopio_id": o["id"], "acopio_nuevo": nuevo, "opciones_acopio": None}
             nombre = re.sub(r"(?i)^\s*(?:(?:a|en|al)\s+)?(?:(?:la|el|lo)\s+)?", "", texto).strip(" .")
-            if 0 < len(nombre.split()) <= 5 and "?" not in texto and not re.fullmatch(r"[\d\s]*", nombre):
+            if 0 < len(nombre.split()) <= 5 and "?" not in texto and not re.fullmatch(r"[\d\s]*", nombre) and not _no_es_un_nombre(texto):
                 return {**datos, "acopio_dicho": nombre, "acopio_id": None, "opciones_acopio": None}
             return None
         if campo == "precio":

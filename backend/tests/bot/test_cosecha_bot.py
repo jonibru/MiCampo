@@ -544,6 +544,23 @@ def test_un_envio_a_un_acopio_mal_transcripto(decir, granos, embolsar, contesta,
         assert granos()[1] == queda
 
 
+@pytest.mark.parametrize("contesta", ["no", "No, ese no", "otro", "otro nuevo", "ninguno"])
+@pytest.mark.parametrize("tipo", ["cosecha", "envio"])
+def test_no_u_otro_no_es_el_nombre_de_un_acopio(decir, granos, embolsar, tipo, contesta):
+    embolsar("Casa-01", "100")
+    decir("mandé 30", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="Unión Agrícola", cantidad=30, unidad="t")
+    decir("sí")
+    if tipo == "envio":
+        decir("mandé 20", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="unidad agrícola", cantidad=20, unidad="t")
+        r = decir(contesta, tipo="envio", accion="responde")
+    else:
+        decir("20 a la unidad", cosecha(parte("acopio", acopio="unidad agrícola"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=20,
+                                        unidad="t"))
+        r = decir(contesta, cosecha(accion="responde"))
+    assert "(acopio nuevo)" not in r and "1. Unión Agrícola\n2. Unidad agrícola (uno nuevo)" in r
+    assert "a Unidad agrícola (acopio nuevo)" in decir("2")
+
+
 def test_mas_de_500_en_una_bolsa(decir, embolsar, granos):
     embolsar("Casa-01", "450")
     r = decir("60 más", cosecha(parte("silobolsa", silobolsa="Casa-01"), fecha_dicha="hoy", lote="2", campo="Isleta", cantidad=60,
