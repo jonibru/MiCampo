@@ -118,6 +118,21 @@ def test_en_pesos_toma_el_tipo_de_cambio_actual(worker, canal, admin, enviar, es
     assert compras(admin, est)[0][1:4] == ("ARS", Decimal("50.00"), Decimal("50000.00"))
 
 
+def test_rn01_decir_otra_moneda_no_toca_el_precio_dicho(worker, canal, admin, enviar, est, modelo):
+    """Sin una factura con su cambio no hay nada que convertir: se aclara en qué moneda era el precio, ida y vuelta."""
+    texto = "compré 10 litros de glifosato a 5000 el litro"
+    modelo.extracciones[texto] = extraccion(item("glifosato", cantidad=10, unidad="l", precio=5000, precio_por="unidad"))
+    modelo.extracciones["en pesos"] = extraccion(moneda="ARS")
+    modelo.extracciones["en dólares"] = extraccion(moneda="USD")
+    conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    for _ in range(2):
+        assert "a $ 5.000 el litro" in conversar(worker, canal, enviar, est["tel_dueno"], "en pesos").texto
+        assert "a US$ 5.000 el litro" in conversar(worker, canal, enviar, est["tel_dueno"], "en dólares").texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "en pesos")
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert compras(admin, est)[0][1:4] == ("ARS", Decimal("50.00"), Decimal("50000.00"))
+
+
 def test_el_precio_total_se_divide_por_la_cantidad(worker, canal, admin, enviar, est, modelo):
     texto = "compré 200 litros de glifosato, pagué 1000 dólares"
     modelo.extracciones[texto] = extraccion(item("glifosato", cantidad=200, unidad="l", precio=1000,

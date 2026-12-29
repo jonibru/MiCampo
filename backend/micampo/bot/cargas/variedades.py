@@ -54,7 +54,8 @@ def _unida(partes: list[dict]) -> dict | None:
         return None
     base = (con_cantidad or partes)[0]
     unida = {**base, "producto_dicho": dicho}
-    for clave in ("unidad", "categoria", "kg_por_bolsa", "cultivo_dicho", "precio", "precio_por", "precio_unidad"):
+    for clave in ("unidad", "categoria", "kg_por_bolsa", "cultivo_dicho", "precio", "precio_por", "precio_unidad",
+                  "precio_original"):
         valor = next((p[clave] for p in (base, *partes) if p.get(clave) is not None), None)
         if valor is not None:                                 # el precio y el cultivo son de las compras
             unida[clave] = valor
