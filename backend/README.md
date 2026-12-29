@@ -142,6 +142,7 @@ Una foto (JPG, PNG o WebP) o un PDF que llega de un número registrado se lee y,
 3. `lector/controles.py` revisa el CUIT, que los productos sumen el neto, que el neto más los impuestos dé el total y que cada renglón cierre. Lo que no cierra va como aviso en la confirmación: no frena la carga.
 4. `cargas/factura.py` lo pasa a la forma de una compra: 10 bidones de 20 l son 200 l, y el precio es el importe del renglón. Una factura en pesos que se paga en dólares va en dólares al cambio del papel, si la cuenta cierra; si no, queda en pesos y avisa. Si la factura no dice cuánto trae cada envase, se pregunta. Fletes, servicios y combustible quedan afuera, con aviso.
 5. Con el "Sí" se carga la compra con `comprobante` y `proveedor_cuit`. Si ya había una vigente con los dos iguales, la confirmación lo avisa.
+6. Si se pasó de pesos a dólares, la compra guarda además el total del papel en pesos, el cambio y su fuente (`monto_original_ars`, `tipo_cambio_original` y `tipo_cambio_original_fuente`; RN-01). Es un dato para mostrar: no entra en ninguna cuenta. `tipo_cambio` y `monto_ars` siguen siendo solo de las compras en pesos, donde el cambio es el del sistema. Al corregir la compra desde el bot, el dato pasa a la nueva.
 
 El QR no está firmado: sirve para leer sin errores, no prueba que la factura sea auténtica. Lo leído queda en el paso `documento_leido` de `evento_bot`. Si se cambian las instrucciones o el esquema (`lector/formato.py`), subir su `VERSION`.
 

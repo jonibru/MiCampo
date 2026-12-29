@@ -1,7 +1,8 @@
 """API del panel: compras de insumos (RF-04, RF-05, RN-01, RN-04, RN-09, RN-16, RB-18, RB-19, RB-28, RB-29, RNF-16).
 Contrato: docs/api-panel.md. Mismas operaciones que el bot: los números tienen que coincidir (HU-07)."""
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 
 import pytest
 from api.test_panel_lluvias import CLAVE, EMISOR, SECRETO, con_cuenta
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from micampo.api import crear_app
 from micampo.db import crear_pool, transaccion
 from micampo.fechas import ZONA
+from micampo.operaciones import compras as op
 from micampo.operaciones import productos as prod
 from micampo.panel.auth import VerificadorTokens
 
@@ -93,6 +95,34 @@ def test_compra_en_pesos_usa_el_tipo_de_cambio_actual(cliente, est, dolar_actual
     assert (c["moneda"], c["tipo_cambio"], c["monto_ars"], c["total_usd"]) == ("ARS", "1000.0000", "250000.00",
                                                                                 "250.00")
     assert c["items"][0]["precio_unitario_usd"] == "5.0000"
+
+
+def test_rn01_una_factura_en_pesos_cargada_en_dolares_trae_su_original(cliente, est, pool):
+    """La carga el bot; el panel la muestra en la lista y en el historial, también anulada. Sin costos no se ve (RB-18)."""
+    hoy = date(2026, 12, 4)
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        c = str(op.cargar_compra(conn, op.preparar_compra(
+            hoy=hoy, fecha=hoy, moneda="USD", items=[op.preparar_item(0, uuid.UUID(est["glifo"]), None, 200, "5")],
+            original=op.MontoOriginal(Decimal("1624000"), Decimal("1624")))))
+    original = {"monto_ars": "1624000.00", "tipo_cambio": "1624.0000", "fuente": "factura"}
+    comun = ok(cliente.post("/api/compras", json=compra(est), headers=con_clave(est["h_dueno"])), 201)
+    assert comun["original"] is None
+
+    def ver(quien, **filtros):
+        lista = ok(cliente.get("/api/compras", headers=est[quien]))["compras"]
+        cargas = ok(cliente.get("/api/historial", params={"tipo": "compra", **filtros}, headers=est[quien]))["cargas"]
+        return [x for x in [*lista, *(h["compra"] for h in cargas)] if x["id"] == c]
+
+    vistas = ver("h_dueno")
+    assert len(vistas) == 2
+    for x in vistas:
+        assert (x["original"], x["moneda"], x["tipo_cambio"], x["monto_ars"], x["total_usd"]) == (
+            original, "USD", None, None, "1000.00")
+    sin_costos = ver("h_encargado")
+    assert len(sin_costos) == 2 and all("original" not in x and "1624" not in str(x) for x in sin_costos)
+    ok(cliente.post(f"/api/compras/{c}/anular", json={}, headers=est["h_dueno"]), 204)
+    [anulada] = ver("h_dueno", anuladas="solo")
+    assert anulada["original"] == original
 
 
 def test_sin_moneda_son_dolares_y_sin_precio_se_valua_al_de_referencia(cliente, est):
