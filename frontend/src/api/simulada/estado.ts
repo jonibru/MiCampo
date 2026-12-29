@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { AlquilerCampo, CategoriaProducto, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada, TipoGrano } from "../tipos";
+import type { AlquilerCampo, CategoriaProducto, Compra, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada, TipoGrano } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -68,6 +68,8 @@ export interface CompraSim {
   tipo_cambio: string | null;
   monto_ars: string | null;
   total_usd: string;
+  /** Solo si el bot cargó en dólares una factura en pesos (RN-01). */
+  original?: Compra["original"];
   items: {
     producto_id: string;
     cantidad: string; // 3 decimales

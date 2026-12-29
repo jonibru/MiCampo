@@ -180,6 +180,8 @@ def _compra(c: op.CompraCargada, revision: bool = False, altas: list[str | None]
     r = {
         "fecha": c.fecha.isoformat(), "moneda": c.moneda, "proveedor": c.proveedor,
         "tipo_cambio": _texto(c.tipo_cambio), "monto_ars": _texto(c.monto_ars), "total_usd": str(c.total_usd),
+        "original": None if c.original is None else {
+            "monto_ars": str(c.original.monto_ars), "tipo_cambio": str(c.original.tipo_cambio), "fuente": c.original.fuente},
         "items": [_item(i, revision, a, c.iva is not None) for i, a in zip(c.items, altas, strict=True)],
     }
     if c.iva is not None:

@@ -10,7 +10,7 @@ import pytest
 from db.helpers import crear_establecimiento
 from micampo.bot import textos
 from micampo.bot.canal import AudioMuyGrande
-from micampo.bot.modelo import ErrorModelo
+from micampo.bot.modelo import Clasificacion, ErrorModelo
 from micampo.bot.worker import Worker
 from micampo.db import transaccion
 from micampo.operaciones import productos as prod
@@ -72,6 +72,13 @@ def compras(admin, est):
                          (est["est"],)).fetchall()
 
 
+def originales(admin, est):
+    """El original en pesos de cada compra (RN-01), con las anuladas, en orden."""
+    return admin.execute("select moneda, total_usd, monto_original_ars, tipo_cambio_original, tipo_cambio_original_fuente, "
+                         "anulada_en is not null from compra where establecimiento_id = %s order by creado_en",
+                         (est["est"],)).fetchall()
+
+
 def mensaje(admin, m):
     return admin.execute("select estado, transcripcion, ruta_audio, costo_usd, error from mensaje_bot where id = %s",
                          (m,)).fetchone()
@@ -118,8 +125,34 @@ def test_en_pesos_que_se_paga_en_dolares(worker, canal, modelo, admin, enviar, e
 
     mandar(est["tel_dueno"], media="foto-2")
     decir(worker, enviar, est["tel_dueno"], "Sí")
-    assert admin.execute("select moneda, total_usd from compra where establecimiento_id = %s", (est["est"],)).fetchall() == [
-        ("USD", Decimal("615.76"))]
+    assert originales(admin, est) == [("USD", Decimal("615.76"), 1210000, 1624, "factura", False)]
+
+
+def test_rn01_en_pesos_no_guarda_un_original_aparte(worker, modelo, admin, enviar, est, mandar):
+    """Si la persona la quiere en pesos, la compra es el original: el cambio del papel ya no se usa."""
+    modelo.documento = facturas.leida(total_en_dolares=Decimal("745.07"), tipo_cambio=1624)
+    modelo.extracciones["cargala en pesos"] = {"items": [], "moneda": "ARS"}
+    mandar(est["tel_dueno"])
+    decir(worker, enviar, est["tel_dueno"], "cargala en pesos")
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    assert originales(admin, est) == [("ARS", Decimal("999.99"), None, None, None, False)]
+
+
+def test_rn01_corregir_una_compra_ya_cargada_conserva_el_original(worker, canal, modelo, admin, enviar, est, mandar):
+    """Corregir anula la compra y carga otra (RN-09): las dos quedan con los pesos y el cambio de la factura."""
+    modelo.documento = facturas.leida(total_en_dolares=Decimal("745.07"), tipo_cambio=1624)
+    mandar(est["tel_dueno"])
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    texto = "la compra estaba mal, eran 250 litros"
+    modelo.clasificaciones[texto] = Clasificacion("modificar")
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = {"items": [{"producto": "Glifosato 48%", "cantidad": 250, "unidad": "l"}]}
+    decir(worker, enviar, est["tel_dueno"], texto)
+    assert "250 l de Glifosato 48%" in canal.ultimo().texto and "al cambio de la factura, $ 1.624" in canal.ultimo().texto
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    original = (Decimal("615.76"), 1210000, 1624, "factura")
+    assert originales(admin, est) == [("USD", *original, True), ("USD", *original, False)]
+    assert admin.execute("select stock from stock_producto where producto_id = %s", (est["glifo"],)).fetchone()[0] == 250
 
 
 def test_una_marca_desconocida_se_busca_por_su_principio_activo(worker, canal, modelo, admin, enviar, est, mandar):

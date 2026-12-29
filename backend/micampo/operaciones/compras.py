@@ -12,6 +12,9 @@ en la misma transacción, antes de cargar la compra (RB-28). Para corregir una c
 
 Los precios se guardan sin IVA (pedido del 26/12/2026). Si se dijeron con el IVA adentro (`con_iva`), se les saca al cargar y
 el que se dijo queda al lado, en precio_con_iva (operaciones/iva.py).
+
+Una factura en pesos que se carga en dólares guarda además su total en pesos y el cambio del papel (MontoOriginal; RN-01,
+28/12/2026). Es un dato para mostrar: la compra es en dólares y no cambia ninguna cuenta.
 """
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -41,6 +44,14 @@ class ItemCompra:
 
 
 @dataclass(frozen=True)
+class MontoOriginal:
+    """RN-01: lo que decía en pesos una factura que se cargó en dólares."""
+    monto_ars: Decimal               # el total del papel, con impuestos
+    tipo_cambio: Decimal             # el que se usó para pasarla a dólares
+    fuente: str = "factura"          # de dónde salió ese cambio
+
+
+@dataclass(frozen=True)
 class DatosCompra:
     fecha: date
     moneda: str
@@ -49,6 +60,7 @@ class DatosCompra:
     con_iva: bool = False            # los precios dichos traen el IVA adentro
     comprobante: str | None = None   # «A 0003-00012345», si vino de una factura
     proveedor_cuit: str | None = None    # 11 dígitos
+    original: MontoOriginal | None = None    # solo en dólares, si la factura estaba en pesos
 
 
 def preparar_item(n: int, producto_id: UUID | None, catalogo_id: UUID | None, cantidad, precio_unitario=None
@@ -66,7 +78,7 @@ def preparar_item(n: int, producto_id: UUID | None, catalogo_id: UUID | None, ca
 
 def preparar_compra(*, hoy: date, fecha: date | None, moneda: str | None, items: list[ItemCompra],
                     proveedor: str | None = None, con_iva: bool | None = None, comprobante: str | None = None,
-                    proveedor_cuit: str | None = None) -> DatosCompra:
+                    proveedor_cuit: str | None = None, original: MontoOriginal | None = None) -> DatosCompra:
     """Revisa la forma de los datos. Sin moneda, dólares (como la base)."""
     fecha_pasada(fecha, hoy, "de la compra")
     moneda = "USD" if moneda is None else moneda
@@ -79,7 +91,7 @@ def preparar_compra(*, hoy: date, fecha: date | None, moneda: str | None, items:
     if con_iva is not None and not isinstance(con_iva, bool):
         raise ErrorValidacion("Decí si los precios son con IVA o sin IVA.", "precios_con_iva")
     return DatosCompra(fecha, moneda, texto_opcional(proveedor, "proveedor"), tuple(items), bool(con_iva),
-                       comprobante, proveedor_cuit)
+                       comprobante, proveedor_cuit, original)
 
 
 @dataclass(frozen=True)
@@ -124,6 +136,7 @@ class CompraCargada:
     creado_por_nombre: str | None = None
     puede_anular: bool = False       # el dueño anula todas; el encargado, solo las suyas (RN-09)
     iva: Iva | None = None           # None si no se muestra (apagado, o no ve costos)
+    original: MontoOriginal | None = None    # si vino de una factura en pesos y se cargó en dólares
 
 
 def cargar_compra(conn: psycopg.Connection, datos: DatosCompra) -> UUID:
@@ -149,9 +162,11 @@ def _cargar(conn: psycopg.Connection, datos: DatosCompra, avisos: list[AvisoPrec
             anteriores: dict | None = None) -> UUID:
     with errores_de_la_base(campo="moneda"):     # "todavía no hay tipo de cambio" o un número que desborda
         compra, tipo_cambio = conn.execute(
-            "insert into compra (establecimiento_id, fecha, moneda, proveedor, comprobante, proveedor_cuit) "
-            "values (app.establecimiento_id(), %s, %s, %s, %s, %s) returning id, tipo_cambio",
-            (datos.fecha, datos.moneda, datos.proveedor, datos.comprobante, datos.proveedor_cuit)).fetchone()
+            "insert into compra (establecimiento_id, fecha, moneda, proveedor, comprobante, proveedor_cuit, "
+            "monto_original_ars, tipo_cambio_original, tipo_cambio_original_fuente) "
+            "values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s, %s) returning id, tipo_cambio",
+            (datos.fecha, datos.moneda, datos.proveedor, datos.comprobante, datos.proveedor_cuit,
+             *((o.monto_ars, o.tipo_cambio, o.fuente) if (o := datos.original) else (None,) * 3))).fetchone()
     for n, item in enumerate(datos.items):
         producto = item.producto_id or agregar_desde_catalogo(conn, item.catalogo_id)
         if anteriores is not None and producto not in anteriores:
@@ -198,7 +213,8 @@ def _precio(valor: Decimal | None) -> Decimal | None:
 _CON_ANULADAS = """
     c.id, c.fecha, c.moneda, c.proveedor, c.tipo_cambio, c.total_usd, c.monto_ars, c.origen, c.creado_por,
     c.creado_en, case when c.origen = 'administrador' then 'Administrador' else u.nombre end,
-    (app.es_dueno() or c.creado_por = app.usuario_id())
+    (app.es_dueno() or c.creado_por = app.usuario_id()),
+    c.monto_original_ars, c.tipo_cambio_original, c.tipo_cambio_original_fuente
   from compra c left join usuario u on u.id = c.creado_por
   where c.establecimiento_id = app.establecimiento_id()"""
 
@@ -224,7 +240,8 @@ def _armar(conn: psycopg.Connection, filas) -> list[CompraCargada]:
                                    precio_unitario_usd=_precio(i.precio_unitario_usd),
                                    precio_con_iva=_precio(i.precio_con_iva)))
     con_iva = muestra_iva(conn)
-    return [CompraCargada(*f[:7], tuple(items[f[0]]), *f[7:], iva_de_compra(items[f[0]], f[4]) if con_iva else None)
+    return [CompraCargada(*f[:7], tuple(items[f[0]]), *f[7:12], iva_de_compra(items[f[0]], f[4]) if con_iva else None,
+                          None if f[12] is None else MontoOriginal(*f[12:]))
             for f in filas]
 
 
