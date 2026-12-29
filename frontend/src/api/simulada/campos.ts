@@ -1,9 +1,10 @@
 // API simulada: configuración, campos y lotes (docs/api-panel.md, "Configuración" y "Campos y lotes"). Las reglas y
 // los mensajes copian los del contrato.
 import { http, HttpResponse } from "msw";
-import type { Campo, Configuracion, Lote } from "../tipos";
+import type { Campo, Configuracion, Lote, ZonaLluvia } from "../tipos";
 import { formatearSinCeros, sumarTextos } from "../../util/numeros";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
+import { idsDeZonas } from "./puntosLluvia";
 import { CULTIVOS, TIPOS_LABOR, nuevoId, normalizarEscala, type CampoSim, type EstadoSim, type LoteSim, type UsuarioSim } from "./estado";
 
 const SOLO_DUENO = "Solo el dueño puede crear, cambiar o borrar campos y lotes.";
@@ -12,16 +13,19 @@ export function configuracion(): Configuracion {
   return { cultivos: CULTIVOS, tipos_labor: TIPOS_LABOR };
 }
 
-export function aLote(l: LoteSim): Lote {
+const zonasDe = (estado: EstadoSim, ids: string[] = []): ZonaLluvia[] => ids.map((id) => ({ id, nombre: estado.puntos.find((p) => p.id === id)!.nombre }));
+
+export function aLote(l: LoteSim, estado: EstadoSim): Lote {
   return {
     id: l.id, nombre: l.nombre, ha_limpias: l.ha_limpias, ha_monte: l.ha_monte,
     ha_totales: sumarTextos([l.ha_limpias, l.ha_monte]), ciclo: l.ciclo,
+    zonas_lluvia: { propias: !!l.zonas?.length, zonas: zonasDe(estado, idsDeZonas(l, estado)) },
   };
 }
 
 function aCampo(estado: EstadoSim, c: CampoSim): Campo {
   const lotes = estado.lotes.filter((l) => l.campo_id === c.id).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-  return { id: c.id, nombre: c.nombre, archivado: c.archivado, lotes: lotes.map(aLote) };
+  return { id: c.id, nombre: c.nombre, archivado: c.archivado, lotes: lotes.map((l) => aLote(l, estado)), zonas_lluvia: zonasDe(estado, c.zonas) };
 }
 
 function nombreValido(valor: unknown): string | Response {
@@ -142,7 +146,7 @@ export function handlersCampos(obtener: () => EstadoSim) {
       if (monte instanceof Response) return monte;
       const nuevo: LoteSim = { id: nuevoId(), campo_id: campo.id, nombre, ha_limpias: limpias, ha_monte: monte, ciclo: null, cerrados: [] };
       e.estado.lotes.push(nuevo);
-      return HttpResponse.json(aLote(nuevo), { status: 201 });
+      return HttpResponse.json(aLote(nuevo, e.estado), { status: 201 });
     }),
 
     http.patch("*/api/lotes/:id", async ({ request, params }) => {
@@ -179,12 +183,18 @@ export function handlersCampos(obtener: () => EstadoSim) {
         const mayor = e.estado.labores.filter((x) => x.ciclo_id === ciclo.id && !x.anulada_en && Number(x.ha) > Number(limpias)).sort((a, b) => Number(b.ha) - Number(a.ha))[0];
         if (mayor) return invalido(`Hay labores de ${formatearSinCeros(mayor.ha)} ha en este ciclo: no podés bajar las ha limpias a ${formatearSinCeros(limpias)}.`, "ha_limpias");
       }
+      if (cuerpo.zonas_lluvia !== undefined) {
+        const ids = cuerpo.zonas_lluvia as string[];
+        if (ids.length > 2) return invalido("Se pueden elegir hasta 2 zonas.", "zonas_lluvia");
+        if (ids.some((id) => !e.estado.puntos.some((p) => p.id === id))) return invalido("Esa zona de lluvia no existe.", "zonas_lluvia");
+        l.zonas = ids;
+      }
       l.nombre = nombre;
       l.ha_monte = monte;
       // Las ha limpias valen para el ciclo en curso y los siguientes; los ciclos cerrados conservan las suyas (RN-12).
       l.ha_limpias = limpias;
       if (l.ciclo) l.ciclo = { ...l.ciclo, ha_limpias: limpias };
-      return HttpResponse.json(aLote(l));
+      return HttpResponse.json(aLote(l, e.estado));
     }),
 
     http.delete("*/api/lotes/:id", ({ request, params }) => {

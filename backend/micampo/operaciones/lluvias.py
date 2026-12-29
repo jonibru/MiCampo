@@ -6,6 +6,10 @@ suma: mm del día = general + (suma de los puntos / cantidad de puntos).
 En cada día cuentan los puntos que estaban en uso en su última carga por puntos, más los que tengan dato: así, agregar o
 archivar un punto no cambia los días ya cargados. El total de un período es la suma de los días, redondeados a un
 decimal, y coincide con el calendario.
+
+La lluvia de un lote (pedido del 29/12/2026) es la de sus zonas: general + promedio de sus zonas, y la que quedó sin
+cargar cuenta como 0. Un día en que ninguna de sus zonas contaba (todavía no existían o ya estaban archivadas) vale el
+promedio de todas, igual que en un lote sin zona.
 """
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -155,6 +159,60 @@ def por_punto(conn: psycopg.Connection, desde: date, hasta: date) -> list[tuple[
     return conn.execute(
         f"{_MEDIDOS} select punto_id, nombre, coalesce(sum(propio), 0) + (select sum(general) from d) from m "
         "group by punto_id, nombre order by lower(nombre)", (desde, hasta)).fetchall()
+
+
+@dataclass(frozen=True)
+class DiaDeZonas:
+    fecha: date
+    mm: Decimal
+    zonas: tuple[str, ...]                                   # las que se usaron; vacía, el promedio de todas o la general
+    puntos: int                                              # cuántos puntos se promediaron; 0, solo la general
+    sin_medir: tuple[str, ...]                               # las del lote sin dato ese día, que cuentan como 0
+
+
+Zonas = frozenset[UUID]                                      # las de un lote; vacía, sin zona
+
+
+def _dias_con_puntos(conn: psycopg.Connection, desde: date, hasta: date) -> dict[date, tuple[Decimal, dict]]:
+    """De cada día con lluvia: la general y, de cada punto que cuenta, su nombre y lo suyo (None si no se cargó)."""
+    dias: dict[date, tuple[Decimal, dict]] = {}
+    for fecha, general, punto, nombre, propio in conn.execute(
+            f"{_MEDIDOS} select d.fecha, d.general, m.punto_id, m.nombre, m.propio from d left join m on m.fecha = d.fecha "
+            "order by d.fecha, lower(m.nombre)", (desde, hasta)).fetchall():
+        puntos = dias.setdefault(fecha, (general, {}))[1]
+        if punto is not None:
+            puntos[punto] = (nombre, propio)
+    return dias
+
+
+def lluvia_de_zonas(conn: psycopg.Connection, desde: date, hasta: date,
+                    grupos: Iterable[Zonas]) -> dict[Zonas, list[DiaDeZonas]]:
+    """Los mm de cada día para cada grupo de zonas (las de un lote), del día más viejo al más nuevo."""
+    dias = _dias_con_puntos(conn, desde, hasta)
+
+    def dia(fecha: date, general: Decimal, puntos: dict, zonas: Zonas) -> DiaDeZonas:
+        suyas = {p: x for p, x in puntos.items() if p in zonas}
+        usados = list((suyas or puntos).values())
+        media = sum((mm or Decimal("0") for _, mm in usados), Decimal("0")) / max(len(usados), 1)
+        return DiaDeZonas(fecha, (general + media).quantize(Decimal("0.1"), ROUND_HALF_UP),
+                          tuple(n for n, _ in suyas.values()), len(usados),
+                          tuple(n for n, mm in suyas.values() if mm is None))
+    return {z: [dia(f, *x, z) for f, x in dias.items()] for z in set(grupos)}
+
+
+def lluvias_que_cuentan(conn: psycopg.Connection, desde: date, hasta: date, grupos: Iterable[Zonas]) -> set[UUID] | None:
+    """Los ids de las lluvias (también las anuladas) que cuentan para alguno de esos grupos de zonas: la general, la de sus
+    zonas y, los días en que ninguna contaba, las de todas. None: cuentan todas."""
+    grupos = set(grupos)
+    if not all(grupos):
+        return None
+    dias = _dias_con_puntos(conn, desde, hasta)
+
+    def cuenta(fecha: date, punto: UUID | None, zonas: Zonas) -> bool:
+        return punto is None or punto in zonas or fecha in dias and not zonas & dias[fecha][1].keys()
+    return {i for i, fecha, punto in conn.execute(
+        "select id, fecha, punto_id from lluvia where establecimiento_id = app.establecimiento_id() "
+        "and fecha between %s and %s", (desde, hasta)).fetchall() if any(cuenta(fecha, punto, z) for z in grupos)}
 
 
 def mm_cargados_el(conn: psycopg.Connection, fecha: date) -> Decimal | None:

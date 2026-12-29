@@ -2,7 +2,8 @@
 // micampo/operaciones/historial.py (buscar_cargas), con los mismos permisos y mensajes.
 import { http, HttpResponse } from "msw";
 import type { AnulacionCarga, CargaHistorial, DetalleLaborApi, EdicionLabor, HistorialFiltrado, ListaPersonas, Lluvia, TipoCargaHistorial } from "../tipos";
-import type { EstadoSim, LaborSim, LluviaSim, UsuarioSim } from "./estado";
+import type { EstadoSim, LaborSim, LluviaSim, LoteSim, UsuarioSim } from "./estado";
+import { cuentaEnLote } from "./puntosLluvia";
 import { veCostos } from "./productos";
 import { invalido, noExiste, periodo, quienDe, sinPermiso } from "./comun";
 import { aCombustible } from "./combustible";
@@ -28,6 +29,8 @@ interface Fila {
   motivo_anulacion: string | null;
   incompleta: boolean;
   armar: () => CargaHistorial;
+  /** Una lluvia: si cuenta para ese lote. */
+  cuentaEn?: (lote: LoteSim) => boolean;
 }
 
 function anulacionDe(estado: EstadoSim, f: { anulada_en: string | null; anulada_por: string | null; motivo_anulacion: string | null }): AnulacionCarga | null {
@@ -66,7 +69,7 @@ export function handlersHistorial(obtener: () => EstadoSim, aLluvia: (l: LluviaS
     });
     return [
       ...e.labores.map((l) => fila("labor", l, vista(aLabor(e, l, u), !!l.anulada_en), { lote_id: l.lote_id, incompleta: l.costos.costo_incompleto })),
-      ...e.lluvias.map((l) => fila("lluvia", l, vista(aLluvia(l, u), !!l.anulada_en))),
+      ...e.lluvias.map((l) => fila("lluvia", l, vista(aLluvia(l, u), !!l.anulada_en), { cuentaEn: (lote) => cuentaEnLote(l, lote, e) })),
       ...e.compras.map((c) => fila("compra", c, vista(aCompra(e, c, u), !!c.anulada_en))),
       ...e.combustible.map((c) => fila("gasoil", c, vista(aCombustible(e, c, u), !!c.anulada_en))),
       ...e.desmontes.map((d) => fila("desmonte", d, vista(aDesmonte(e, d, u), !!d.anulada_en), { lote_id: d.lote_id })),
@@ -103,8 +106,8 @@ export function handlersHistorial(obtener: () => EstadoSim, aLluvia: (l: LluviaS
         .filter((f) => f.fecha >= p.desde && f.fecha <= p.hasta)
         .filter((f) => !tipo || f.tipo === tipo)
         .filter((f) => !persona || f.creado_por === persona)
-        // Con un lote: sus labores, desmontes y silobolsas, y las lluvias, que son del establecimiento.
-        .filter((f) => loteExiste && (!lote || f.lote_id === lote || f.tipo === "lluvia"))
+        // Con un lote: sus labores, desmontes y silobolsas, y las lluvias que cuentan ahí.
+        .filter((f) => loteExiste && (!lote || f.lote_id === lote || !!f.cuentaEn?.(e.lotes.find((l) => l.id === lote)!)))
         .filter((f) => anuladas === "con" || (anuladas === "solo") === (f.anulada_en !== null))
         .filter((f) => !ver || f.incompleta)
         .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado_en.localeCompare(a.creado_en) || b.id.localeCompare(a.id));

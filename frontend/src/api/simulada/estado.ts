@@ -197,6 +197,8 @@ export interface CampoSim {
   id: string;
   nombre: string;
   archivado: boolean;
+  /** Los ids de sus zonas de lluvia: una, dos o ninguna. */
+  zonas?: string[];
 }
 
 export interface LoteSim {
@@ -208,6 +210,8 @@ export interface LoteSim {
   /** El ciclo abierto o en preparación; null si no tiene. */
   ciclo: CicloSim | null;
   cerrados: CerradoSim[];
+  /** Las zonas de lluvia propias; sin ninguna, las del campo. */
+  zonas?: string[];
 }
 
 export interface ProductoSim {

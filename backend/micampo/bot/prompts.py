@@ -7,7 +7,7 @@ from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, c
 from micampo.bot.modelo import TIPOS_CARGA
 from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-29.5"
+VERSION_PROMPT = "2026-12-29.6"
 
 CONTEXTO = """
 
@@ -163,8 +163,9 @@ Te llega una consulta de un productor agropecuario de Argentina, en español rio
 consultas disponibles es y su período. No respondas la consulta: solo elegí.
 
 Consultas disponibles:
-- lluvia: cuánto llovió en un período. En punto, el lugar si nombra uno ("¿cuánto llovió en Rivas este mes?"); se omite
-  si pregunta en general.
+- lluvia: cuánto llovió en un período. En punto, el lugar si nombra uno, tal como lo dijo, también si es un campo o
+  un lote ("¿cuánto llovió en Rivas este mes?", "¿cuánto llovió en el lote 3 de La Loma?" es "lote 3 de La Loma"); se
+  omite si pregunta en general.
 - gasoil: cuándo o cuánto gasoil se compró, trajeron o se cargó en un período ("¿cuándo trajeron gasoil?", "¿cuánto
   gasoil se compró este año?"). Usa el período; si no lo dice, null. Cuánto queda, cuánto tiene a favor o cuánto falta
   que traigan ("¿cuánto gasoil me queda?", "¿cuánto gasoil tengo a favor?") es stock con producto "gasoil".
