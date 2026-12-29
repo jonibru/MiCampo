@@ -230,6 +230,8 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
   - **Lote sin cosechar:** es una estimación con rinde normal, y abajo cuánto dejaría con rinde bajo y bueno. Con un rinde dicho ("¿y si rinde 2.500?") prueba ese.
   - **Varios lotes** ("¿cuánto me dejan los lotes de soja?"): un renglón por lote con lo que deja, lo que entra y lo que cuesta, y el total.
   - El rinde se puede decir en kilos, quintales o toneladas; la respuesta va siempre en kg/ha. Un número chico sin unidad ("si rinde 25") no se adivina: se pregunta.
+  - **Varios lotes:** un renglón por lote y el total, con los ya cerrados de la última campaña de cada grano. Si el ciclo sigue abierto dice cuánto lleva cosechado ("lleva 30 t") y avisa junto al total que puede cambiar. También avisa si hay costos incompletos.
+  - Si algo ya se vendió con precio, no usa la cuenta hecha a mano: dice qué dato falta, como el panel.
   - Si faltan datos, dice cuáles y dónde se cargan. Por WhatsApp no se cambian los números.
   - Avisa si hay labores con el costo incompleto, y qué les falta, o si se cargaron gastos después de guardar la cuenta a mano.
 - **Lista de lotes:** "pasame los lotes con soja", "¿qué lotes están en preparación?", "¿qué lotes no tienen nada?", "los lotes de La Loma". Con su campo, estado y ha; hasta 25.

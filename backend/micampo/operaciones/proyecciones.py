@@ -368,6 +368,12 @@ def calculadora_del_ciclo(conn: psycopg.Connection, ciclo_id: UUID) -> Calculado
     return _armar(conn, [ciclo_id])[0]
 
 
+def calculadoras_de_ciclos(conn: psycopg.Connection, ciclos: list[UUID]) -> list[Calculadora]:
+    """Las de esos ciclos sembrados, abiertos o cerrados, tengan o no todos los datos para la cuenta."""
+    _controlar(conn)
+    return _armar(conn, ciclos)
+
+
 def calculadoras(conn: psycopg.Connection) -> Lista:
     """Las de todos los lotes que tienen cultivo, juntas por grano, los lotes que todavía no tienen y las de los
     ciclos ya cerrados que tienen cuenta."""

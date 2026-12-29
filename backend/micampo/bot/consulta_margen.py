@@ -9,7 +9,9 @@ cuenta que el dueño hizo a mano: el bot no carga ni cambia nada.
   (pedido de Maxi del 28/12/2026).
 - Un lote ya cosechado: con los kilos que salieron, lo vendido a su precio y lo demás al de referencia, como el panel.
 - Un lote sin cosechar, o con un rinde dicho: la estimación con rinde normal, bajo y bueno, y el rinde para no perder.
-- Un campo, un cultivo o ninguno: una línea por lote y el total, con los ya cosechados de la campaña.
+- Un campo, un cultivo o ninguno: una línea por lote y el total, con los ya cerrados de la última campaña de cada grano. Con el
+  ciclo abierto no se sabe si la cosecha terminó: dice cuánto lleva y lo avisa junto al total.
+- Si algo se vendió con precio, la cuenta hecha a mano no sirve, porque tiene otro: dice qué dato falta, como el panel.
 - El rinde se responde siempre en kg/ha. Un número chico sin unidad («si rinde 25») no se adivina: se pregunta.
 - Solo quien ve todo (el dueño, o el encargado al que le habilitó los márgenes).
 """
@@ -30,6 +32,7 @@ from micampo.operaciones.margen import Partes
 KG = {"kg": 1, "qq": 100, "t": 1000}             # kilos que tiene cada unidad en la que se dice un rinde
 MINIMO_SIN_UNIDAD = 100                          # por debajo, no son kilos: serán quintales o toneladas
 MAX_LINEAS = 10
+MAX_NOMBRES = 4                                  # en un aviso de la lista; con más, dice cuántos lotes son
 
 FALTA_LOTE = ("¿De qué lote? Preguntame de nuevo con el nombre del lote, por ejemplo «¿cuánto me deja el lote 3?».")
 NO_ENTENDI_RINDE = ("No entendí con qué rinde. Decímelo en kilos por ha, por ejemplo «¿cuánto me deja el lote 3 si rinde "
@@ -138,11 +141,16 @@ def _estimado(c: op.Calculadora, lugar: consulta_lote.Lugar, rinde: Decimal | No
     return "\n".join([*lineas, ESTIMACION[e.a_mano]])
 
 
+def _sirve_a_mano(c: op.Calculadora, r: op_granos.ResultadoLote) -> bool:
+    """La cuenta a mano tiene su propio precio: si algo ya se vendió con el suyo, daría un margen que no es."""
+    return bool(c.a_mano and r.rinde and r.precio_promedio_t is None)
+
+
 def _cosechado(c: op.Calculadora, r: op_granos.ResultadoLote, lugar: consulta_lote.Lugar) -> str:
     """Con lo que salió del lote: lo vendido, a su precio; lo demás, al de referencia."""
     m = r.margen
     if m is None:                                # falta algún dato: la cuenta a mano, con el rinde que dio
-        return (_estimado(c, lugar, r.rinde, cosechado=True) if c.a_mano and r.rinde else
+        return (_estimado(c, lugar, r.rinde, cosechado=True) if _sirve_a_mano(c, r) else
                 f"Todavía no se puede hacer la cuenta {lugar.de} ({c.ciclo}), que lleva {toneladas(r.kg)} cosechadas: falta "
                 f"{_falta(c, r.faltan)}. {DONDE}")
     lineas = [f"{lugar.en[0].upper()}{lugar.en[1:]}, {c.ciclo}: con lo cosechado ({toneladas(r.kg)}, {_kg(r.rinde)}) "
@@ -182,21 +190,32 @@ def _para_no_perder(c: op.Calculadora, r: op_granos.ResultadoLote) -> Decimal | 
 class _DelLote:
     """Lo que va en la lista de varios: con lo cosechado o, si no hay, con el rinde de la estimación."""
     c: op.Calculadora
-    cosechado: bool
+    r: op_granos.ResultadoLote | None = None     # lo cosechado
     entra: Decimal | None = None                 # None: faltan datos
     queda: Decimal | None = None
     por_ha: Decimal | None = None
+    incompleto: bool = False                     # usa los gastos cargados y a alguno le falta el costo
+
+    @property
+    def cosechado(self) -> bool:
+        return self.r is not None
+
+    @property
+    def a_medias(self) -> bool:
+        """Con el ciclo abierto puede faltar cosechar."""
+        return self.cosechado and self.c.cerrado is None
 
 
 def _del_lote(c: op.Calculadora, r: op_granos.ResultadoLote | None, rinde: Decimal | None) -> _DelLote:
     if r is not None and r.margen is not None:
-        return _DelLote(c, True, r.margen.entra, r.margen.queda, r.margen_ha)
-    e = c.estimacion
-    if e is None or r is not None and not (c.a_mano and r.rinde):
-        return _DelLote(c, r is not None)
+        return _DelLote(c, r, r.margen.entra, r.margen.queda, r.margen_ha, c.incompletas > 0)
+    e = c.estimacion if r is None else c.a_mano if _sirve_a_mano(c, r) else None
+    if e is None:
+        return _DelLote(c, r)
     elegido = r.rinde if r is not None else rinde if rinde is not None else e.normal
     p = e.cuenta.partes(elegido, c.ha)
-    return _DelLote(c, r is not None, p.entra, p.queda, e.cuenta.por_ha(elegido))
+    return _DelLote(c, r, p.entra, p.queda, e.cuenta.por_ha(elegido),
+                    c.incompletas > 0 and not (e.a_mano and c.guardada.gastos_a_mano_ha is not None))
 
 
 def _entra_y_cuesta(entra: Decimal, queda: Decimal) -> str:
@@ -205,14 +224,35 @@ def _entra_y_cuesta(entra: Decimal, queda: Decimal) -> str:
 
 def _linea(d: _DelLote) -> str:
     c = d.c
+    quien = f"- {c.lote}, {c.ciclo}" + (f", lleva {toneladas(d.r.kg)}" if d.a_medias else ", cosechado" if d.cosechado else "")
     if d.queda is None:
-        return f"- {c.lote}, {c.ciclo}: faltan datos"
+        return f"{quien}: faltan datos" + (f" ({_falta(c, d.r.faltan)})" if d.cosechado else "")
     e = c.estimacion
     minimo = e.cuenta.para_no_perder() if e and not d.cosechado else None
-    return (f"- {c.lote}, {c.ciclo}{', cosechado' if d.cosechado else ''}: {_deja(_entero(d.queda)).removeprefix('te deja ')} "
+    return (f"{quien}: {_deja(_entero(d.queda)).removeprefix('te deja ')} "
             f"({fmt_plata(abs(d.por_ha), 'USD')} por ha), {_entra_y_cuesta(d.entra, d.queda)}"
             + (f"; para no perder, {_kg(minimo)}" if minimo is not None else "")
             + (", a mano" if e and e.a_mano and not d.cosechado else ""))
+
+
+def _cuales(lotes: list[_DelLote]) -> str:
+    """«Molino y Las 80»; si son muchos, cuántos."""
+    nombres = [d.c.lote for d in lotes]
+    if len(nombres) > MAX_NOMBRES:
+        return f"{len(nombres)} lotes"
+    return " y ".join([", ".join(nombres[:-1]), nombres[-1]] if len(nombres) > 1 else nombres)
+
+
+def _avisos(con_cuenta: list[_DelLote]) -> list[str]:
+    """Lo que puede cambiar la cuenta de varios, junto al total."""
+    cuenta = "el total" if len(con_cuenta) > 1 else "la cuenta"
+    lineas = []
+    if a_medias := [d for d in con_cuenta if d.a_medias]:
+        lineas.append(f"Ojo: {cuenta} toma solo lo cosechado hasta ahora en {_cuales(a_medias)}, con todos los gastos. Si falta "
+                      "cosechar, va a cambiar.")
+    if incompletos := [d for d in con_cuenta if d.incompleto]:
+        lineas.append(f"Ojo: hay costos incompletos en {_cuales(incompletos)}; puede dejar menos.")
+    return lineas
 
 
 def _varios(lotes: list[_DelLote], rinde: Decimal | None) -> str:
@@ -229,6 +269,7 @@ def _varios(lotes: list[_DelLote], rinde: Decimal | None) -> str:
         entra, queda = sum(d.entra for d in con_cuenta), sum(d.queda for d in con_cuenta)
         lineas.append(f"Total: {_deja(_entero(queda)).removeprefix('te deja ')}{_de_lo_que_entra(queda, entra)}. En {len(con_cuenta)} "
                       f"lotes {_entra_y_cuesta(entra, queda)}.")
+    lineas += _avisos(con_cuenta)
     if len(con_cuenta) < len(lotes):
         lineas.append(f"Los que faltan: {DONDE[0].lower()}{DONDE[1:]}")
     return "\n".join([*lineas, "Es una estimación."])
@@ -265,11 +306,9 @@ def responder(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
         return (_cosechado(c, r, lugar) if r else _estimado(c, lugar, rinde)), {
             **detalle, "resultado": "uno", "lote_id": str(c.lote_id), "cosechado": r is not None,
             "por_ha": None if d.por_ha is None else str(d.por_ha)}
-    lista = op.calculadoras(conn)
-    lotes = lista.lotes
-    if e is not None:                                           # los de esta campaña que ya se cosecharon y se cerraron
-        campana = max((c.campana_anio for c in [*lista.lotes, *lista.cerrados]), default=None)
-        lotes = [*lotes, *(c for c in lista.cerrados if c.campana_anio == campana and _hay_cosecha(e, c.ciclo_id))]
+    lotes = op.calculadoras(conn).lotes
+    if e is not None:
+        lotes = [*lotes, *_cerrados(conn, e, lotes)]
     lotes = [c for c in lotes if (cultivo is None or c.cultivo_id == cultivo[0]) and (lugar is None or c.lote_id in lugar.lote_ids)]
     if not lotes:
         que = f" con {cultivo[1].lower()}" if cultivo else " con un cultivo"
@@ -278,8 +317,13 @@ def responder(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
         **detalle, "resultado": "varios", "lotes": [str(c.lote_id) for c in lotes]}
 
 
-def _hay_cosecha(e: op_granos.Existencias, ciclo_id) -> bool:
-    return ciclo_id in e.ciclos and bool(e.ciclos[ciclo_id].cosechado)
+def _cerrados(conn: psycopg.Connection, e: op_granos.Existencias, abiertos: list[op.Calculadora]) -> list[op.Calculadora]:
+    """Los ciclos cerrados con cosecha, de la última campaña de cada grano, aunque les falten datos para la cuenta."""
+    cerrados = [c for c in op.calculadoras_de_ciclos(conn, [i for i, x in e.ciclos.items() if i and x.cosechado]) if c.cerrado]
+    ultima: dict = {}
+    for c in [*abiertos, *cerrados]:
+        ultima[c.cultivo_id] = max(c.campana_anio, ultima.get(c.cultivo_id, c.campana_anio))
+    return sorted((c for c in cerrados if c.campana_anio == ultima[c.cultivo_id]), key=lambda c: (c.cultivo, c.campo, c.lote))
 
 
 def _del_ciclo(conn: psycopg.Connection, lote_id, cultivo_id, e: op_granos.Existencias | None) -> op.Calculadora | None:
