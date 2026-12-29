@@ -1,0 +1,17 @@
+nombre = "El resumen de un lote son sus labores, desde la última cosecha"
+origen = "Pedido de Maxi del 29/12/2026: 60 días o desde la última cosecha, lo más reciente"
+causa = "ninguna"
+
+siembras = [
+    { campo = "Belgrano", lote = "Las 80", cultivo = "Girasol", gasto_ha = 60 },
+]
+cosechas = [
+    { campo = "Belgrano", lote = "Las 80", t = 90, silobolsa = "Belgrano-01" },
+]
+
+[[turnos]]
+persona = "pasame un resumen del lote Las 80"
+contiene = ["desde la última cosecha", "Cosecha de 90 t"]
+
+[resultado]
+cargadas = {}

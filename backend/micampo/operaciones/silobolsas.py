@@ -224,6 +224,14 @@ def hay_silobolsa(conn: psycopg.Connection, nombre: str) -> bool:
         "and anulada_en is null and app.normalizar(nombre) = app.normalizar(%s))", (nombre,)).fetchone()[0]
 
 
+def armo_otra_hoy(conn: psycopg.Connection) -> bool:
+    """Si hoy ya se cargó otra silobolsa: el aviso de que no hay vacías en stock va una sola vez por día."""
+    return conn.execute(
+        "select exists (select 1 from silobolsa where establecimiento_id = app.establecimiento_id() and anulada_en is null "
+        "and (creado_en at time zone 'America/Argentina/Buenos_Aires')::date = (now() at time zone 'America/Argentina/Buenos_Aires')::date)"
+    ).fetchone()[0]
+
+
 def anular_silobolsa(conn: psycopg.Connection, silobolsa_id: UUID, motivo: str | None = None) -> None:
     """Anula la silobolsa, sus kilos y el uso de la vacía, que vuelve al stock (RN-09): no se borra, queda marcada con quién,
     cuándo y por qué, y el nombre queda libre. El encargado, solo las suyas. Si tiene cosechas o salidas, primero van esas."""

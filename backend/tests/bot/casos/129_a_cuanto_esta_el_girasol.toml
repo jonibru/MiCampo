@@ -1,0 +1,14 @@
+nombre = "A cuánto está un grano es una consulta"
+origen = "Prueba con un Sonnet de prueba del 29/12/2026: el clasificador la dejaba afuera y contestaba que no podía"
+causa = "clasificador"
+
+referencias = [
+    { cultivo = "Girasol", precio = 350, flete = 50, cosecha = 60, gasto_total = 200 },
+]
+
+[[turnos]]
+persona = "a cuánto está el girasol"
+contiene = ["350"]
+
+[resultado]
+cargadas = {}

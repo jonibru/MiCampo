@@ -257,16 +257,16 @@ def _cuales(lotes: list[_DelLote]) -> str:
     return " y ".join([", ".join(nombres[:-1]), nombres[-1]] if len(nombres) > 1 else nombres)
 
 
-def _avisos(con_cuenta: list[_DelLote]) -> list[str]:
-    """Lo que puede cambiar la cuenta de varios, junto al total."""
+def _aviso(con_cuenta: list[_DelLote]) -> str:
+    """Lo que puede cambiar la cuenta de varios, junto al total y en un solo renglón (29/12/2026: eran tres avisos seguidos)."""
     cuenta = "el total" if len(con_cuenta) > 1 else "la cuenta"
-    lineas = []
+    partes = []
     if a_medias := [d for d in con_cuenta if d.a_medias]:
-        lineas.append(f"Ojo: {cuenta} toma solo lo cosechado hasta ahora en {_cuales(a_medias)}, con todos los gastos. Si falta "
-                      "cosechar, va a cambiar.")
+        partes.append(f"{cuenta} toma solo lo cosechado hasta ahora en {_cuales(a_medias)}, con todos los gastos (si falta "
+                      "cosechar, va a cambiar)")
     if incompletos := [d for d in con_cuenta if d.incompleto]:
-        lineas.append(f"Ojo: hay costos incompletos en {_cuales(incompletos)}; puede dejar menos.")
-    return lineas
+        partes.append(f"hay costos incompletos en {_cuales(incompletos)} (puede dejar menos)")
+    return f"Ojo, es una estimación: {', y '.join(partes)}." if partes else "Es una estimación."
 
 
 def _varios(lotes: list[_DelLote], rinde: Decimal | None, precio: Decimal | None = None) -> str:
@@ -285,10 +285,10 @@ def _varios(lotes: list[_DelLote], rinde: Decimal | None, precio: Decimal | None
         entra, queda = sum(d.entra for d in con_cuenta), sum(d.queda for d in con_cuenta)
         lineas.append(f"Total: {_deja(_entero(queda)).removeprefix('te deja ')}{_de_lo_que_entra(queda, entra)}. En {len(con_cuenta)} "
                       f"lotes {_entra_y_cuesta(entra, queda)}.")
-    lineas += _avisos(con_cuenta)
+    lineas.append(_aviso(con_cuenta))
     if len(con_cuenta) < len(lotes):
         lineas.append(f"Los que faltan: {DONDE[0].lower()}{DONDE[1:]}")
-    return "\n".join([*lineas, "Es una estimación."])
+    return "\n".join(lineas)
 
 
 def responder(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:

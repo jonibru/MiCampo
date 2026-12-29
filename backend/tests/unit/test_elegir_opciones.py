@@ -60,3 +60,11 @@ def test_el_lote_dicho_con_articulo():
     lotes = [(SimpleNamespace(nombre=n), "Campo Casa") for n in ("Lote frente", "Lote molino", "Lote 1")]
     for dicho in ("del molino", "el lote del molino", "molino", "lote de el molino"):
         assert [l.nombre for l in Labor._buscar_lote(lotes, dicho, None)] == ["Lote molino"], dicho
+
+
+@pytest.mark.parametrize("dicho,nombre", [("lote norte", "Norte"), ("el lote norte", "Norte"), ("lote nuevo", "Nuevo"), ("lote n 3", "Lote 3"),
+                                          ("lote nro 3", "Lote 3"), ("lote n3", "Lote 3"), ("lote numero 3", "Lote 3"), ("norte", "Norte")])
+def test_lote_norte_no_es_lote_numero(dicho, nombre):
+    """La «n» de norte se leía como la de «lote n° 3» y el lote no aparecía (29/12/2026)."""
+    lotes = [(SimpleNamespace(nombre=n), "Belgrano") for n in ("Norte", "Nuevo", "Lote 3")]
+    assert [l.nombre for l in Labor._buscar_lote(lotes, dicho, "Belgrano")] == [nombre]

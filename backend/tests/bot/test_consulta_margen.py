@@ -285,19 +285,20 @@ def test_sin_lote_van_todos(preguntar):
         "- Molino, Girasol 2026/27: faltan datos\n"
         "- Las 80, Soja 2026/27: US$ 15.308 (US$ 191,35 por ha), entran US$ 52.800 y cuesta US$ 37.492; para no perder, 1.419 kg/ha, a mano\n"
         "- Lote 5, Soja 2026/27: faltan datos\n"
-        f"Los que faltan: {DONDE[0].lower()}{DONDE[1:]}\nEs una estimación.")
+        f"Es una estimación.\nLos que faltan: {DONDE[0].lower()}{DONDE[1:]}")
 
 
 def test_un_lote_a_medio_cosechar_dice_cuanto_lleva_y_lo_avisa_junto_al_total(preguntar, pool, est, referencias):
     """Con 30 t en 110 ha salía «cosechado» y hundía el total sin decir por qué (Joni, 29/12/2026)."""
     referencias()
     cosechar(pool, est, "30", "directa", precio="350")
-    aviso = "Ojo: el total toma solo lo cosechado hasta ahora en Molino, con todos los gastos. Si falta cosechar, va a cambiar.\n"
+    aviso = ("Ojo, es una estimación: el total toma solo lo cosechado hasta ahora en Molino, con todos los gastos (si falta "
+             "cosechar, va a cambiar)")
     texto = preguntar({})
     assert "- Molino, Girasol 2026/27, lleva 30 t: perdés US$ 2.000 (" in texto and "cosechado:" not in texto
     total = next(x for x in texto.split("\n") if x.startswith("Total: "))
     assert f"{total}\n{aviso}" in texto
-    assert "Ojo: la cuenta toma solo lo cosechado hasta ahora en Molino" in preguntar({"cultivo": "girasol"})
+    assert "Ojo, es una estimación: la cuenta toma solo lo cosechado hasta ahora en Molino" in preguntar({"cultivo": "girasol"})
 
 
 def test_cerrado_ya_no_dice_que_falta_cosechar(preguntar, pool, est, referencias, admin):
@@ -356,7 +357,7 @@ def test_con_ventas_con_precio_no_se_usa_la_cuenta_a_mano(preguntar, pool, est):
 def test_la_lista_avisa_los_costos_incompletos(preguntar, pool, est):
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
         labor(conn, est["lote"], "rastra_cadena", "80")
-    aviso = "Ojo: hay costos incompletos en Las 80; puede dejar menos.\n"
+    aviso = "Ojo, es una estimación: hay costos incompletos en Las 80 (puede dejar menos)."
     assert aviso in preguntar({})
     guardar(pool, est, gastos_a_mano="204.65", falta_gastar=None)          # a mano no depende de lo cargado
     assert "Ojo" not in preguntar({})
