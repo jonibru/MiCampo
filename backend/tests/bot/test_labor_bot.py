@@ -442,6 +442,18 @@ def test_siembra_el_cultivo_sale_de_la_semilla_y_se_ven_kg_y_bolsas(worker, cana
                               "- DM 46i20: 70 kg/ha.\n")
 
 
+@pytest.mark.parametrize("dicho, nombre", [("vicia", "Vicia"), ("trébol", "Trébol"), ("trebol", "Trébol")])
+def test_siembra_de_vicia_y_trebol(worker, canal, admin, enviar, est, modelo, dicho, nombre):
+    """Pedido del 28/12/2026: se reconocen como los demás, también sin tilde."""
+    texto = f"sembré {dicho} en el lote 1, 100 ha"
+    modelo.extracciones[texto] = extraccion(lote="lote 1", tipo="siembra", cultivo=dicho, ha=100)
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert r.texto.startswith(f"Labor: Siembra de {nombre} en Lote 1, 100 ha, ")
+    conversar(worker, canal, enviar, est["tel_dueno"], "Sí")
+    assert admin.execute("select k.nombre from labor l join cultivo k on k.id = l.cultivo_id where l.establecimiento_id = %s",
+                         (est["est"],)).fetchall() == [(nombre,)]
+
+
 # Distancia entre surcos (pedido del 17/12/2026): opcional, solo en la siembra -------------------------------------
 
 SIEMBRA = "ayer sembramos soja en el lote 1, 100 ha, a 52"

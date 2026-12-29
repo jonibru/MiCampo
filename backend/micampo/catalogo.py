@@ -145,7 +145,7 @@ def nombre_visible(f: dict) -> str:
 def validar(filas: list[dict], cultivos: dict[int, str]) -> list[dict]:
     """Devuelve las filas listas para cargar o lanza CatalogoInvalido con todos los errores juntos.
 
-    cultivos: código del cultivo (1 soja ... 7 algodón) → id en la base.
+    cultivos: código del cultivo (1 soja ... 9 trébol) → id en la base.
     """
     errores: list[str] = []
     if filas:
