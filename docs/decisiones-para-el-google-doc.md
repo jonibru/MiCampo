@@ -475,3 +475,28 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 #### Modelo de datos
 
 > `compra.monto_original_ars`, `compra.tipo_cambio_original` y `compra.tipo_cambio_original_fuente`: los tres o ninguno, y solo en una compra en dólares.
+
+---
+
+## 29/12/2026: preguntas para analizar la cosecha por WhatsApp
+
+Pedido de Maxi del 29/12/2026.
+
+#### RB-17, se agrega
+
+> Consultas nuevas del conjunto fijo: el detalle de un lote cosechado (kilos, destino, humedad y vendido), comparaciones, ventas, alquiler pagado con grano, resumen de la cosecha y precio de referencia. El modelo elige qué se mide, cómo se agrupa y el orden, de listas cerradas; los números los calcula el sistema.
+
+#### RB-18, se agrega
+
+> En las comparaciones, los kilos, el rinde y la humedad los ven todos; el gasto, quien ve costos; el margen, el costo por tonelada, si un campo es propio o alquilado, los precios de venta y el comprador, quien ve todo.
+
+#### RF-17, se agrega
+
+> El rinde de un grupo de lotes son todos sus kilos sobre todas sus hectáreas. Los granos no se mezclan. Entre variedades, con y sin un insumo, o entre propios y alquilados, la plata se compara por ha.
+
+#### Registro de decisiones, filas nuevas
+
+| 29 Dic 2026 | El bot compara lotes, variedades e insumos con lo ya cargado y avisa que no es un ensayo (RB-17) | Sirve para decidir qué sembrar y qué aplicar, pero también influyen el suelo, la lluvia y la fecha |
+|---|---|---|
+| 29 Dic 2026 | Un lote con dos variedades va aparte en la comparación por variedad | La cosecha se carga por lote: no se sabe cuánto rindió cada una |
+| 29 Dic 2026 | El alquiler en grano que falta entregar se cuenta sobre lo cosechado, y no descuenta lo pagado en plata | Los pagos en plata del alquiler no se cargan en Mi Campo |

@@ -21,7 +21,8 @@ _IVA = ("IVA", "+IVA 21%", "+IVA 10,5%", "Costo total con IVA")
 _GRANO = ("Envío", "Venta", "Alquiler", "Salida sin venta", "Silobolsa vacía")
 _ROTULOS = ("Labor", "Lluvia", "Compra", "Uso", "Cosecha", *_GRANO, *_GASOIL, "Desmonte", "Ciclo", "Costo", *_IVA, "Servicio contratado", "Temporales",
             "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
-            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo", "Ingreso", "Costos", "Con otro rinde")
+            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo", "Ingreso", "Costos", "Con otro rinde", "A dónde fue", "Cómo está hoy", "Ventas", "Precio promedio", "Humedad promedio", "Promedio de todos",
+            "En total", "Cuánto vale lo guardado", "Es de")
 # La silobolsa va con su nombre: «Silobolsa 3: 120 t de girasol…».
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silobolsa(?: [^:\n(]{1,70})?):(?=\s|$)")
 
@@ -42,16 +43,19 @@ MAX_EXTRAS = 2
 _PLATA = ("Costo", "Precio", "Precio anotado", "Total de la factura", "Total")
 _POR_LABOR = ("Por labor", "Por labor, por ha", "Servicios")
 # Del desglose del gasto y del margen: cada una pegada a su lista.
-_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:", "Por cultivo:", "Ingreso:", "Costos:", "Con otro rinde:")
+_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:", "Por cultivo:", "Ingreso:", "Costos:", "Con otro rinde:", "A dónde fue:", "Cómo está hoy:", "Ventas:", "Cuánto vale lo guardado:", "Es de:")
+# En una comparación con varios granos, el nombre de cada uno: «Girasol 2026/27:».
+_UN_GRANO = re.compile(r"^((?:" + "|".join(_GRANOS) + r")(?: \d{4}/\d\d)?):$", re.IGNORECASE)
 _MAS = re.compile(r"^(?:- )?Y \d+ .*más")
 _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 
 # El emoji de una consulta, por una palabra de su primer renglón (en este orden).
-_TEMAS = (("te deja us$", "💰"), ("perdés us$", "💰"), ("cuánto deja", "💰"), ("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
+_TEMAS = (("te deja us$", "💰"), ("perdés us$", "💰"), ("cuánto deja", "💰"), ("margen", "💰"), ("costo por", "💰"), ("vendido de", "💵"),
+          ("precio de referencia", "💵"), ("resumen", "📋"), ("alquiler de", "🌾"), ("humedad", "🌾"), ("kilos", "🌾"), ("grano ", "🌾"), ("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
           ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("rinde", "🌾"), ("cosechado", "🌾"), ("silobolsa", "🌾"), ("guardad", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
           ("en el ", "📋"), ("en la ", "📋"), ("últimas", "📋"))
 
-_DEL_GRANO = ("te deja us$", "perdés us$", "cuánto deja", "rinde", "cosechado")
+_DEL_GRANO = ("te deja us$", "perdés us$", "cuánto deja", "margen", "rinde", "cosechado", "vendido", "humedad", "kilos", "alquiler de")
 
 _EMOJIS = ("✅", "⚠️", *_CARGAS.values(), *(e for _, e in _TEMAS), *(e for _, e in _LABORES), *_GRANOS.values(), "👉")
 _SALUDO = re.compile(r"^Hola [^\n]{1,60} 👋\n\n")      # el primer mensaje del día (textos.saludar)
@@ -236,6 +240,8 @@ def _formatear(texto: str, *, separar: bool) -> str:
             marca = "" if i == 0 else extra("💰") if rotulo.group(1) in _PLATA else \
                 extra("🚜") if rotulo.group(1) in _POR_LABOR else extra("🧪") if rotulo.group(1) == "Insumos" else ""
             lineas[i] = marca + (_negritas_gasto(linea) if gasto and i else _ROTULO.sub(r"*\1:*", linea, count=1))
+        elif i and _UN_GRANO.match(linea):
+            lineas[i] = f"*{linea}*"
         elif i and _MAS.match(linea):
             lineas[i] = extra("👉") + linea
         elif pregunta and i == len(lineas) - 1:

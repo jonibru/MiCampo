@@ -37,7 +37,7 @@ from db.helpers import crear_establecimiento
 from micampo import catalogo
 from micampo.bot.textos import normalizar
 from micampo.db import transaccion
-from micampo.operaciones import granos, labores, referencias
+from micampo.operaciones import granos, labores, productos, referencias
 
 CARPETA = pathlib.Path(__file__).parent / "casos"
 CSV_CATALOGO = pathlib.Path(__file__).resolve().parents[3] / "supabase" / "catalogo" / "catalogo_base.csv"
@@ -51,7 +51,7 @@ ESTADOS = {"pasa", "falla_conocida"}
 TABLAS = {"lluvia": "lluvia", "labor": "labor", "compra": "compra", "combustible": "combustible",
           "silobolsa": "silobolsa", "cosecha": "cosecha"}
 CLAVES_CASO = {"nombre", "origen", "causa", "estado", "nota", "turnos", "resultado", "productos", "lotes", "siembras",
-              "referencias", "alquileres", "cosechas"}
+              "referencias", "alquileres", "aplicaciones", "cosechas", "salidas"}
 CLAVES_TURNO = {"persona", "contiene", "no_contiene"}
 CLAVES_RESULTADO = {"cargadas", "productos_creados", "silobolsas", "acopios", "sin_precio", "lotes"}
 CLAVES_LOTE = {"t", "rinde", "vendido", "queda"}
@@ -94,18 +94,27 @@ def problemas_de_formato(caso: dict) -> list[str]:
         if set(l) != {"campo", "nombre", "ha"} or l["campo"] not in ESCENARIO:
             p.append(f"lote {i}: lleva campo (uno de {sorted(ESCENARIO)}), nombre y ha")
     for i, s in enumerate(caso.get("siembras", []), 1):
-        if not {"campo", "lote", "cultivo"} <= set(s) <= {"campo", "lote", "cultivo", "gasto_ha"} or s["campo"] not in ESCENARIO:
-            p.append(f"siembra {i}: lleva campo (uno de {sorted(ESCENARIO)}), lote y cultivo (y gasto_ha)")
+        if not {"campo", "lote", "cultivo"} <= set(s) <= {"campo", "lote", "cultivo", "gasto_ha", "variedad"} or s["campo"] not in ESCENARIO:
+            p.append(f"siembra {i}: lleva campo (uno de {sorted(ESCENARIO)}), lote y cultivo (y gasto_ha y variedad)")
     for i, r in enumerate(caso.get("referencias", []), 1):
         if set(r) - {"gasto_total"} != {"cultivo", "precio", "flete", "cosecha"}:
             p.append(f"referencia {i}: lleva cultivo, precio, flete y cosecha (y gasto_total)")
     for i, a in enumerate(caso.get("alquileres", []), 1):
-        if not {"campo", "modo"} <= set(a) <= {"campo", "modo", "alquiler"} or a["campo"] not in ESCENARIO:
-            p.append(f"alquiler {i}: lleva campo (uno de {sorted(ESCENARIO)}), modo y alquiler")
+        if not {"campo", "modo"} <= set(a) <= {"campo", "modo", "alquiler", "cultivo"} or a["campo"] not in ESCENARIO:
+            p.append(f"alquiler {i}: lleva campo (uno de {sorted(ESCENARIO)}), modo y alquiler (y cultivo, si es en kilos)")
     sembrados = {(s.get("campo"), s.get("lote")) for s in caso.get("siembras", [])}
+    for i, a in enumerate(caso.get("aplicaciones", []), 1):
+        if set(a) != {"campo", "lote", "producto", "dosis"} or (a["campo"], a["lote"]) not in sembrados:
+            p.append(f"aplicación {i}: lleva campo y lote (uno sembrado), producto (uno de los del caso) y dosis")
     for i, c in enumerate(caso.get("cosechas", []), 1):
-        if set(c) not in ({"campo", "lote", "t", "silobolsa"}, {"campo", "lote", "t", "acopio"}) or (c["campo"], c["lote"]) not in sembrados:
-            p.append(f"cosecha {i}: lleva campo y lote (uno sembrado), t y silobolsa o acopio")
+        base, vendida = set(c) - {"humedad"}, {"precio", "comprador"}
+        if not (base in ({"campo", "lote", "t", "silobolsa"}, {"campo", "lote", "t", "acopio"})
+                or {"campo", "lote", "t", "vendida"} <= base <= {"campo", "lote", "t", "vendida"} | vendida) \
+                or (c["campo"], c["lote"]) not in sembrados:
+            p.append(f"cosecha {i}: lleva campo y lote (uno sembrado), t y silobolsa, acopio o vendida (y humedad)")
+    for i, x in enumerate(caso.get("salidas", []), 1):
+        if x.get("tipo") not in granos.SALIDAS or ("silobolsa" in x) == ("acopio" in x):
+            p.append(f"salida {i}: lleva tipo (uno de {granos.SALIDAS}), t y silobolsa o acopio")
     resultado = caso.get("resultado", {})
     p += [f"resultado: clave desconocida: {k}" for k in set(resultado) - CLAVES_RESULTADO]
     p += [f"resultado.lotes: {lote} lleva alguno de {sorted(CLAVES_LOTE)}" for lote, que in resultado.get("lotes", {}).items()
@@ -130,6 +139,8 @@ def armar_establecimiento(admin, caso: dict, pool=None) -> dict:
                       "select establecimiento_id, id, %s, %s from campo where establecimiento_id = %s and nombre = %s",
                       (l["nombre"], l["ha"], est["est"], l["campo"]))
     for s in caso.get("siembras", []):               # lo que está sembrado, para poder cosecharlo
+        if "variedad" in s:                          # con su labor de siembra, en _cargar_lo_previo
+            continue
         assert admin.execute(
             "insert into ciclo (establecimiento_id, lote_id, cultivo_id, estado, campana_anio, fecha_inicio, ha_limpias) "
             "select l.establecimiento_id, l.id, k.id, 'abierto', 2026, '2026-07-20', l.ha_limpias from lote l "
@@ -164,21 +175,60 @@ def _cargar_lo_previo(pool, est: dict, caso: dict) -> None:
             campo = conn.execute("select id from campo where establecimiento_id = app.establecimiento_id() and nombre = %s",
                                  (a["campo"],)).fetchone()[0]
             referencias.guardar_alquiler(conn, campo, campana_anio=2026, modo=a["modo"],
-                                         alquiler=str(a["alquiler"]) if "alquiler" in a else None)
+                                         alquiler=str(a["alquiler"]) if "alquiler" in a else None,
+                                         cultivo_id=cultivos[a["cultivo"]] if "cultivo" in a else None)
+        semillas = {}
+        for s in caso.get("siembras", []):       # con variedad, la siembra es una labor con su semilla
+            if "variedad" in s:
+                if s["variedad"] not in semillas:
+                    semillas[s["variedad"]] = productos.crear_producto(
+                        conn, nombre=f"{s['cultivo']} {s['variedad']}", categoria="semilla", unidad="bolsa", precio_usd="100",
+                        cultivo_id=cultivos[s["cultivo"]], variedad=s["variedad"], kg_por_bolsa="20")
+                lote, ha = conn.execute("select l.id, l.ha_limpias from lote l join campo c on c.id = l.campo_id where "
+                                        "c.establecimiento_id = app.establecimiento_id() and c.nombre = %s and l.nombre = %s",
+                                        (s["campo"], s["lote"])).fetchone()
+                labores.cargar_labor(conn, labores.preparar_labor(
+                    hoy=HOY, lote_id=lote, tipo_labor="siembra", fecha=date(2026, 7, 20), ha=str(ha), cultivo_id=cultivos[s["cultivo"]],
+                    contratado=True, precio_ha_declarado="40",
+                    insumos=[labores.Insumo(semillas[s["variedad"]], None, "bolsa", dosis_ha=Decimal("0.25"))]))
+        for a in caso.get("aplicaciones", []):
+            _, lote, ha = _ciclo(conn, a["campo"], a["lote"])
+            producto, unidad = conn.execute("select id, unidad from producto where establecimiento_id = app.establecimiento_id() "
+                                            "and nombre = %s", (a["producto"],)).fetchone()
+            labores.cargar_labor(conn, labores.preparar_labor(
+                hoy=HOY, lote_id=lote, tipo_labor="pulverizacion_mosquito", fecha=date(2026, 10, 5), ha=str(ha), contratado=True,
+                precio_ha_declarado="8", insumos=[labores.Insumo(producto, None, unidad, dosis_ha=Decimal(str(a["dosis"])))]))
         for s in caso.get("siembras", []):       # lo gastado, en una sola labor contratada
             if "gasto_ha" in s:
                 _, lote, ha = _ciclo(conn, s["campo"], s["lote"])
                 labores.cargar_labor(conn, labores.preparar_labor(hoy=HOY, lote_id=lote, tipo_labor="disco", fecha=date(2026, 8, 1),
                                                                   ha=str(ha), contratado=True, precio_ha_declarado=str(s["gasto_ha"])))
         for c in caso.get("cosechas", []):
-            kw = {"hoy": HOY, "fecha": HOY - timedelta(days=2), "ciclo_id": _ciclo(conn, c["campo"], c["lote"])[0], "toneladas": str(c["t"])}
-            if "acopio" in c:
+            kw = {"hoy": HOY, "fecha": HOY - timedelta(days=2), "ciclo_id": _ciclo(conn, c["campo"], c["lote"])[0], "toneladas": str(c["t"]),
+                  "humedad": str(c["humedad"]) if "humedad" in c else None}
+            if c.get("vendida"):
+                kw |= {"destino": "directa", "precio": str(c["precio"]) if "precio" in c else None, "comprador": c.get("comprador")}
+            elif "acopio" in c:
                 kw |= {"destino": "acopio", "acopio_id": granos.acopio_por_nombre(conn, c["acopio"])}
             else:
                 bolsa = conn.execute("select id from silobolsa where establecimiento_id = app.establecimiento_id() and nombre = %s",
                                      (c["silobolsa"],)).fetchone()
                 kw |= {"destino": "bolson", "silobolsa_id": bolsa and bolsa[0], "nombre_nueva": None if bolsa else c["silobolsa"]}
             granos.cargar_cosecha(conn, granos.preparar_cosecha(**kw))
+        for x in caso.get("salidas", []):
+            kw = {"hoy": HOY, "tipo": x["tipo"], "fecha": HOY - timedelta(days=1), "toneladas": str(x["t"]) if "t" in x else None,
+                  "precio": str(x["precio"]) if "precio" in x else None, "comprador": x.get("comprador"), "motivo": x.get("motivo")}
+            if "silobolsa" in x:
+                kw["silobolsa_id"] = conn.execute("select id from silobolsa where establecimiento_id = app.establecimiento_id() "
+                                                  "and nombre = %s", (x["silobolsa"],)).fetchone()[0]
+            else:
+                kw |= {"acopio_id": granos.acopio_por_nombre(conn, x["acopio"]), "cultivo_id": cultivos[x["cultivo"]]}
+            if x["tipo"] == "envio":
+                kw["acopio_destino_id"] = granos.acopio_por_nombre(conn, x["a"])
+            if x["tipo"] == "alquiler":
+                kw["campo_id"] = conn.execute("select id from campo where establecimiento_id = app.establecimiento_id() and nombre = %s",
+                                              (x["campo"],)).fetchone()[0]
+            granos.cargar_salida(conn, granos.preparar_salida(**kw))
 
 
 def fallas_del_grano(pool, est: dict, resultado: dict) -> list[str]:
