@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 from bot.test_silobolsas_bot import armar
+from micampo.bot import consulta_granos
 from micampo.bot.cargas.granos import _buscar_bolsa, _nombre_nuevo
 from micampo.bot.formato import formatear
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
@@ -656,7 +657,8 @@ def test_cuanto_rindio(decir, modelo, embolsar):
     embolsar("Casa-01", "100")
     embolsar("Casa-02", "60", lote="Isleta/Lote 2")
     r = preguntar(decir, modelo, "¿cuánto rindió el 3?", consulta="rinde", lote="3", campo="Isleta")
-    assert r.startswith("Cosechado en") and "100 t, 2.000 kg/ha en 50 ha.\n- Guardado: 100 t" in r
+    assert r.startswith("Cosechado en") and "100 t, 2.000 kg/ha en 50 ha." in r
+    assert r.endswith("Cómo está hoy:\n- Sin vender: 100 t")
     r = preguntar(decir, modelo, "¿cuánto cosechamos?", consulta="rinde")
     assert r.startswith("Cosechado: 160 t en 2 lotes:\n- Lote 2 (Isleta), Girasol") and "60 t, 1.200 kg/ha" in r
 
@@ -670,7 +672,8 @@ def test_el_grano_guardado_incluye_los_acopios(decir, modelo, embolsar):
     decir("sí")
     r = preguntar(decir, modelo, "¿qué hay guardado?", consulta="silobolsas")
     assert r.split("\n") == ["Tenés 1 silobolsa (60 t):", "- Silobolsa Casa-01: 60 t de girasol, en la casa", "En acopios:",
-                             "- Unión Agrícola: 30 t de girasol", "Falta el precio de 1 venta (10 t)."]
+                             "- Unión Agrícola: 30 t de girasol", "Falta el precio de 1 venta (10 t).",
+                             "Para saber cuánta plata es, falta el precio de referencia de girasol. " + consulta_granos.DONDE_PRECIO]
 
 
 def test_historial_y_quien_cargo(decir, modelo):

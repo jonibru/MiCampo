@@ -12,7 +12,7 @@ mirarlas, con los valores que regían el día del cierre. Se guarda lo que se pu
 (margen.py). Es una estimación: no cambia costos ni stock. La guarda solo el dueño; la ve quien ve todo, porque es un margen
 (RB-18).
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -224,6 +224,12 @@ class Calculadora:
     cerrado: date | None = None                  # cuándo se cerró el ciclo; None si sigue en curso
     pendientes: list[gastos.Pendiente] = field(default_factory=list)          # qué le falta a cada una; el embolsado no está
     embolsado_usd: Decimal = Decimal(0)          # de todo el lote; ya está sumado en lo gastado
+
+    def con_precio(self, precio_t: Decimal) -> "Calculadora":
+        """La misma cuenta con otro precio de venta, para probar: no guarda nada."""
+        return replace(self, datos=replace(self.datos, precio_t=precio_t),
+                       guardada=self.guardada and replace(self.guardada, precio_t=precio_t,
+                                                          flete_t=self.datos.flete_t if self.guardada.precio_t is None else self.guardada.flete_t))
 
     @property
     def en_otro_grano(self) -> bool:

@@ -3,10 +3,11 @@
 Cambiar un prompt o un esquema obliga a subir VERSION_PROMPT: cada mensaje guarda la versión con la que se
 procesó, para comparar antes y después (Parte 2, observabilidad).
 """
-from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
+from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
+from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-29.1"
+VERSION_PROMPT = "2026-12-29.2"
 
 CONTEXTO = """
 
@@ -32,10 +33,11 @@ Devolvé:
     que va a fumigar un lote ("vamos a fumigar Las 80 con 2 litros de glifosato"), o avisa que
     quiere cargar algo, aunque todavía no dé los datos ("quiero cargar una siembra"). También si pide que le armes la orden de
     trabajo para el que aplica, o avisa que una orden ya se hizo.
-  - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, las
-    silobolsas y el grano guardado, la
+  - "consulta": la persona pregunta por sus datos (lluvias, stock, labores, compras, costos, gastos, ventas, lo cosechado, el
+    alquiler que entregó, las silobolsas y el grano guardado, la
     lista de sus lotes o productos, quién cargó algo) o cuánto le deja un lote o un cultivo, también con un rinde que supone
-    ("¿cuánto gano si rinde 25?", "¿cuánto tengo que sacar para no perder?"). También lo que sigue a una consulta reciente de la charla
+    ("¿cuánto gano si rinde 25?", "¿cuánto tengo que sacar para no perder?"), o pide comparar lotes, variedades o insumos ("ordename los
+    lotes por rinde", "compará el lote 1 con el 2") o un resumen. También lo que sigue a una consulta reciente de la charla
     ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
     equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
@@ -207,18 +209,44 @@ Consultas disponibles:
   campo como en historial, también si sigue la charla sobre una cosecha o una venta recién cargada (el lote de esa carga), y cultivo
   como en gasto. En rinde, el número si dice uno para probar, y en rinde_unidad la unidad
   si la dice: kg ("2.500 kilos"), qq ("25 quintales") o t ("2 toneladas y media" es 2.5 y t); si no dice la unidad, se omite.
-- rinde: cuánto se cosechó o cuánto rindió un lote o un campo ("¿cuánto rindió el lote 3?", "¿cuántos kilos sacamos en Isleta?",
-  "¿cuánto llevamos cosechado?"). Poné lote y campo como en historial y cultivo como en gasto. Con cuánto rinde empata o cuánto le
-  dejaría con un rinde es margen.
+  En precio, el precio de venta si dice uno para probar ("¿y si lo vendo a 360?"), en dólares por tonelada: "a 36 el quintal" es 360.
+- rinde: todo lo que salió de un lote en particular: cuánto rindió, cuántos kilos dio, a dónde fue el grano, con qué humedad, en
+  cuántos camiones y si está vendido o guardado ("¿cuánto rindió el lote 3?", "¿a dónde fue el girasol del lote 2?", "¿lo del lote 5 ya
+  se vendió?", "¿con qué humedad salió Las 80?"); también cuánto se cosechó en un campo o en total ("¿cuántos kilos sacamos en Isleta?",
+  "¿cuánto llevamos cosechado?"). Poné lote y campo como en historial y cultivo como en gasto. Si lo pide en quintales, qq en
+  rinde_unidad. Con cuánto rinde empata o cuánto le dejaría con un rinde es margen; varios lotes entre sí es comparacion.
+- comparacion: comparar lo cosechado entre lotes, campos, granos, variedades o insumos; quién fue el mejor o el peor; un promedio;
+  o el mismo dato de cada lote ("¿cuál lote rindió más?", "compará el lote 1 con el 2", "rinde promedio de la soja", "rinde promedio
+  del girasol por variedad", "los lotes que tuvieron cipermetrina ¿rindieron más que los que no?", "¿cuál me dejó más plata?", "¿cuántos kilos salieron
+  de cada lote?", "¿qué humedad tuvo cada lote?", "¿qué me falta vender de cada lote?", "¿qué me conviene más, soja o girasol?").
+  En medida, qué se compara: rinde (también si no se sabe), kilos (los totales), humedad, guardado (lo que falta vender), vendido,
+  margen (cuánta plata dejó), margen_ha (plata por hectárea; también "qué conviene más"), margen_pct (plata sobre lo gastado, en
+  porcentaje), gasto (cuánto se gastó), gasto_ha o costo_tonelada (cuánto costó producir una tonelada).
+  En agrupar, entre qué: lote (también si no lo dice), campo, cultivo (un grano contra otro), variedad (de la semilla), insumo (los
+  que llevaron un producto contra los que no), tenencia (propios contra alquilados) o campana (un año contra otro).
+  En orden, menor si pregunta por el que menos o el peor ("¿cuál fue el que menos rindió?"); si no, mayor.
+  En producto, el insumo por el que separa, tal como lo dice ("cipermetrina", "boro", "insecticida"), o la variedad si nombra una
+  ("¿cuánto rindió el ACA 861?": agrupar variedad y producto "ACA 861"). Si nombra lotes o campos para comparar, van en lote o en
+  campo, juntos y separados por "y"; cultivo y campana como en gasto. Si pide quintales, qq en rinde_unidad.
+- ventas: qué grano se vendió, cuánto, a quién, a qué precio y cuánta plata entró ("¿cuánto vendimos?", "¿a qué precio promedio vendí
+  la soja?", "¿a quién le vendimos el girasol?", "¿qué ventas no tienen precio?"). En cultivo, el grano; en proveedor, el comprador si
+  nombra uno ("¿cuánto le vendí a Molinos?"); el período, si lo dice. Si pregunta por lo de un lote, es rinde.
+- alquiler: cuánto grano se le entregó al dueño de un campo alquilado y cuánto falta ("¿cuánto le entregamos a Sánchez?", "¿cuánto
+  alquiler falta entregar?"). En campo, el campo o el dueño si lo nombra.
+- resumen: cómo viene la cosecha en general, o cuántas hectáreas o lotes se cosecharon y cuántos faltan ("mandame un resumen de la
+  cosecha", "¿cuántas hectáreas faltan cosechar?"). En cultivo, el grano si lo nombra.
+- precio: a cuánto está un grano, el precio de referencia ("¿a cuánto está el girasol?"). En cultivo, el grano. A cuánto se vendió es ventas.
 - lotes: la lista de sus lotes, con o sin filtro ("pasame los lotes con soja", "¿qué lotes están en preparación?",
   "¿qué lotes no tienen nada?", "los lotes de La Loma"). En estado_ciclo: en_preparacion, abierto (con un cultivo
   en curso) o sin_ciclo; null si no filtra por eso. En cultivo, el grano si lo nombra; en campo, el campo.
 - productos: la lista de sus productos o insumos, con su stock ("mandame los productos que tenés", "¿qué
   herbicidas tengo?"). En producto, la categoría o el nombre por el que filtra ("herbicidas", "glifosato"); null si
   pide todos.
-- silobolsas: qué silobolsas tiene, dónde están, cuánto grano hay guardado en ellas o en los acopios, o qué ventas no tienen
-  precio ("¿qué silobolsas tengo?", "¿cuánta soja tengo guardada?", "¿cuánto girasol tengo en la Unión Agrícola?", "¿dónde está la
-  silobolsa de sorgo?"). En cultivo, el grano si lo nombra. El grano guardado es silobolsas;
+- silobolsas: qué silobolsas tiene, dónde están, de qué lotes es lo que tienen, cuánto grano hay guardado en ellas o en los acopios, o
+  cuánta plata es lo guardado ("¿qué silobolsas tengo?", "¿cuánta soja tengo guardada?", "¿cuánto girasol tengo en la Unión Agrícola?", "¿dónde está la
+  silobolsa de sorgo?", "¿de qué lote es la Casa-01?", "¿cuánta plata tengo en granos?", "si vendo el girasol que queda a 380, ¿cuánto
+  me entra?"). En cultivo, el grano si lo nombra; en producto, el nombre de la silobolsa o del acopio si nombra uno ("Casa-01", "Unión Agrícola"); en precio, el precio
+  si dice uno, como en margen. El grano guardado es silobolsas;
   la semilla y los demás productos son stock, y las silobolsas vacías, sin usar o que se compraron también ("¿cuántas
   silobolsas vacías me quedan?" es stock con producto "silobolsas").
 - quien_cargo: quién cargó algo ("¿quién cargó la pulverización de hoy del lote frente?", "¿quién anotó la lluvia
@@ -232,25 +260,31 @@ Consultas disponibles:
   mes?"). En producto, el producto si lo nombra; en proveedor, a quién se le compró si lo dice; el período, si lo dice
   ("la última semana" es ultimos_dias con 7; "la última vez" no es un período). Lo que se gastó en insumos en un lote, un
   campo o un cultivo es gasto, y cuánto queda es stock. El gasoil comprado es gasoil.
-- no_disponible: cualquier otra consulta (cuánto se vendió, el pronóstico).
+- no_disponible: cualquier otra consulta (el pronóstico, el dólar).
 
-Períodos (para lluvia, gasoil, historial, gasto, quien_cargo y compras):
+Períodos (para lluvia, gasoil, historial, gasto, ventas, quien_cargo y compras):
 - hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
 - ultimos_dias: "los últimos N días"; poné N en dias.
 - mes: un mes nombrado ("en octubre"); poné el número de mes en mes y el año en anio solo si lo dice.
 - anio: un año nombrado ("en 2025"); poné el año en anio.
 Si es lluvia y no dice el período, usá este_mes. Los campos que no correspondan van en null o se omiten (producto
-se usa en stock, repuestos, productos, quien_cargo y compras; proveedor, solo en compras; lote y campo, en historial, gasto, margen, rinde, lotes y quien_cargo;
-pregunta, solo en historial; tipo_labor, en historial y quien_cargo; cultivo, en gasto, margen, rinde, lotes y silobolsas; campana,
-comparar, anio_comparar y desglose, solo en gasto; rinde y rinde_unidad, solo en margen; estado_ciclo, solo en lotes; tipo_carga, solo en quien_cargo; anio, en el período
+se usa en stock, repuestos, productos, comparacion, silobolsas, quien_cargo y compras; proveedor, en compras y ventas; lote y campo, en
+historial, gasto, margen, rinde, comparacion, alquiler, lotes y quien_cargo; pregunta, solo en historial; tipo_labor, en historial y
+quien_cargo; cultivo, en gasto, margen, rinde, comparacion, ventas, resumen, precio, lotes y silobolsas; campana, en gasto y comparacion;
+comparar, anio_comparar y desglose, solo en gasto; medida, agrupar y orden, solo en comparacion, y en las demás van en ninguno; precio, en
+margen y silobolsas; rinde, solo en margen; estado_ciclo, solo en lotes; tipo_carga, solo en quien_cargo; anio, en el período
 o en la campaña).""" + CONTEXTO
 
 ESQUEMA_CONSULTA = {
     "type": "object",
     "properties": {
         "consulta": {"type": "string", "enum": ["lluvia", "stock", "repuestos", "gasoil", "historial", "gasto",
-                                                   "margen", "rinde", "lotes", "productos", "silobolsas", "quien_cargo",
-                                                   "compras", "no_disponible"]},
+                                                   "margen", "rinde", "comparacion", "ventas", "alquiler", "resumen", "precio",
+                                                   "lotes", "productos", "silobolsas", "quien_cargo", "compras", "no_disponible"]},
+        # Con «ninguno» en lugar de null u opcionales: la API limita las uniones (16) y no acepta muchos opcionales juntos.
+        "medida": {"type": "string", "enum": [*analisis.MEDIDAS, "ninguno"]},
+        "agrupar": {"type": "string", "enum": [*consulta_comparacion.AGRUPAR, "ninguno"]},
+        "orden": {"type": "string", "enum": [*consulta_comparacion.ORDENES, "ninguno"]},
         "producto": {"type": ["string", "null"]},
         "lote": {"type": ["string", "null"]},
         "campo": {"type": ["string", "null"]},
@@ -266,6 +300,7 @@ ESQUEMA_CONSULTA = {
         "dias": {"type": ["integer", "null"]},
         "cultivo": {"type": ["string", "null"]},
         "campana": {"anyOf": [{"type": "string", "enum": list(consulta_gasto.CAMPANAS)}, {"type": "null"}]},
+        "precio": {"type": ["number", "null"]},
         # Opcionales sin unión (la API limita las uniones): si el modelo no los usa, los omite y valen None.
         "comparar": {"type": "string", "enum": list(consulta_gasto.COMPARAR)},
         "anio_comparar": {"type": "integer"},
@@ -277,8 +312,8 @@ ESQUEMA_CONSULTA = {
         "rinde": {"type": "number"},
         "rinde_unidad": {"type": "string", "enum": list(consulta_margen.KG)},
     },
-    "required": ["consulta", "producto", "lote", "campo", "pregunta", "tipo_labor", "periodo", "mes", "anio",
-                 "dias", "cultivo", "campana"],
+    "required": ["consulta", "medida", "agrupar", "orden", "producto", "lote", "campo", "pregunta", "tipo_labor", "periodo",
+                 "mes", "anio", "dias", "cultivo", "campana", "precio"],
     "additionalProperties": False,
 }
 

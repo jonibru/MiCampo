@@ -130,8 +130,8 @@ def test_el_encargado_no_ve_precios_ni_margen(cliente, est, admin):
     carga = pedir(cliente, est, "historial?tipo=grano", "h_encargado")["cargas"][0]["grano"]
     assert carga.get("precio_t") is None and carga["toneladas"] == "30"
     # Tampoco en la respuesta de lo que carga él.
-    suya = cosechar(cliente, est, {"destino": "directa", "toneladas": "5", "precio_t": "360"}, quien="h_encargado")
-    assert suya["cargas"][0]["precio_t"] is None and "360" not in str(suya)
+    suya = cosechar(cliente, est, {"destino": "directa", "toneladas": "5", "precio_t": "361.37"}, quien="h_encargado")
+    assert suya["cargas"][0]["precio_t"] is None and "361.37" not in str(suya)
 
 
 def test_salidas_de_todo_tipo(cliente, est):

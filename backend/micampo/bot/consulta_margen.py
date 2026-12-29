@@ -12,6 +12,7 @@ cuenta que el dueño hizo a mano: el bot no carga ni cambia nada.
 - Un campo, un cultivo o ninguno: una línea por lote y el total, con los ya cerrados de la última campaña de cada grano. Con el
   ciclo abierto no se sabe si la cosecha terminó: dice cuánto lleva y lo avisa junto al total.
 - Si algo se vendió con precio, la cuenta hecha a mano no sirve, porque tiene otro: dice qué dato falta, como el panel.
+- Con un precio dicho («¿y si vendo a 360?»), lo que no se vendió vale eso, y lo dice (pedido de Maxi del 29/12/2026).
 - El rinde se responde siempre en kg/ha. Un número chico sin unidad («si rinde 25») no se adivina: se pregunta.
 - Solo quien ve todo (el dueño, o el encargado al que le habilitó los márgenes).
 """
@@ -37,6 +38,10 @@ MAX_NOMBRES = 4                                  # en un aviso de la lista; con 
 FALTA_LOTE = ("¿De qué lote? Preguntame de nuevo con el nombre del lote, por ejemplo «¿cuánto me deja el lote 3?».")
 NO_ENTENDI_RINDE = ("No entendí con qué rinde. Decímelo en kilos por ha, por ejemplo «¿cuánto me deja el lote 3 si rinde "
                     "2.500 kilos?».")
+NO_ENTENDI_PRECIO = ("No entendí el precio. Decímelo en dólares por tonelada, por ejemplo «¿cuánto me deja el lote 3 si vendo a 350 dólares "
+                     "la tonelada?».")
+PRECIO_MINIMO, PRECIO_MAXIMO = 60, 2000          # US$ por tonelada: por debajo serán quintales; por encima, pesos
+DICHO = "el precio que dijiste"
 DONDE = "Se carga en el panel: Más, «¿Cuánto me deja?»."
 ESTIMACION = {False: "Es una estimación con los datos del lote y los valores de referencia.",
               True: "Es una estimación con la cuenta hecha a mano en el panel."}
@@ -61,6 +66,14 @@ def _kg_ha(eleccion: dict) -> Decimal | None | str:
         return "error"
     kg = dicho * KG.get(unidad, 1)
     return kg if 0 < kg <= op.RINDE_MAXIMO else "error"
+
+
+def precio_dicho(eleccion: dict) -> Decimal | None | str:
+    """El precio para probar, en US$ por tonelada; None si no se dijo, "error" si no se entiende."""
+    if eleccion.get("precio") is None:
+        return None
+    precio = a_decimal(eleccion["precio"])
+    return precio if precio is not None and PRECIO_MINIMO <= precio <= PRECIO_MAXIMO else "error"
 
 
 def _deja(importe: Decimal) -> str:
@@ -108,7 +121,8 @@ def _incompletas(c: op.Calculadora) -> list[str]:
     return lineas
 
 
-def _estimado(c: op.Calculadora, lugar: consulta_lote.Lugar, rinde: Decimal | None, cosechado: bool = False) -> str:
+def _estimado(c: op.Calculadora, lugar: consulta_lote.Lugar, rinde: Decimal | None, cosechado: bool = False,
+              precio: Decimal | None = None) -> str:
     """Con un rinde: el normal, el que se dijo o, si a lo cosechado le falta algún dato, el que dio el lote."""
     e = c.estimacion
     if e is None:
@@ -124,7 +138,7 @@ def _estimado(c: op.Calculadora, lugar: consulta_lote.Lugar, rinde: Decimal | No
     lineas = [f"{lugar.en[0].upper()}{lugar.en[1:]}, {c.ciclo}: {con} {_deja(_entero(p.queda))}. Son "
               f"{fmt_plata(abs(cuenta.por_ha(elegido)), 'USD')} por ha{_de_lo_que_entra(p.queda, p.entra)}."]
     lineas += _la_cuenta(p, [f"- {toneladas(elegido * c.ha)} a {fmt_plata(cuenta.precio_t, 'USD')} la tonelada, "
-                             + ("el precio que pusiste en el panel" if e.a_mano else "el precio de referencia")],
+                             + (DICHO if precio is not None else "el precio que pusiste en el panel" if e.a_mano else "el precio de referencia")],
                          [("Labores e insumos", p.gastos - otro, detalle), ("Alquiler", p.alquiler + otro, "")])
     if rinde is None:
         lineas += ["Con otro rinde:", *(f"- {op.NOMBRE_RINDE[x.nombre].capitalize()} ({_kg(x.rinde)}): {_deja(x.por_ha)} por ha"
@@ -146,11 +160,11 @@ def _sirve_a_mano(c: op.Calculadora, r: op_granos.ResultadoLote) -> bool:
     return bool(c.a_mano and r.rinde and r.precio_promedio_t is None)
 
 
-def _cosechado(c: op.Calculadora, r: op_granos.ResultadoLote, lugar: consulta_lote.Lugar) -> str:
+def _cosechado(c: op.Calculadora, r: op_granos.ResultadoLote, lugar: consulta_lote.Lugar, precio: Decimal | None = None) -> str:
     """Con lo que salió del lote: lo vendido, a su precio; lo demás, al de referencia."""
     m = r.margen
     if m is None:                                # falta algún dato: la cuenta a mano, con el rinde que dio
-        return (_estimado(c, lugar, r.rinde, cosechado=True) if _sirve_a_mano(c, r) else
+        return (_estimado(c, lugar, r.rinde, cosechado=True, precio=precio) if _sirve_a_mano(c, r) else
                 f"Todavía no se puede hacer la cuenta {lugar.de} ({c.ciclo}), que lleva {toneladas(r.kg)} cosechadas: falta "
                 f"{_falta(c, r.faltan)}. {DONDE}")
     lineas = [f"{lugar.en[0].upper()}{lugar.en[1:]}, {c.ciclo}: con lo cosechado ({toneladas(r.kg)}, {_kg(r.rinde)}) "
@@ -160,8 +174,8 @@ def _cosechado(c: op.Calculadora, r: op_granos.ResultadoLote, lugar: consulta_lo
     resto = max(r.guardado, Decimal(0)) + r.vendido_sin_precio + r.alquiler
     ingreso = _sumar([
         (f"Vendido, {toneladas(vendido)} a {fmt_plata(r.precio_promedio_t or 0, 'USD')} la tonelada", por_vendido, ""),
-        (f"{'Lo demás' if vendido else 'Sin vender'}, {toneladas(resto)} a {fmt_plata(r.precio_referencia_t or 0, 'USD')}, el precio de "
-         "referencia", m.entra - por_vendido, "")], _entero(m.entra))
+        (f"{'Lo demás' if vendido else 'Sin vender'}, {toneladas(resto)} a {fmt_plata(r.precio_referencia_t or 0, 'USD')}, "
+         + (DICHO if precio is not None else "el precio de referencia"), m.entra - por_vendido, "")], _entero(m.entra))
     lineas += _la_cuenta(m, ingreso, [("Labores e insumos", m.gastos - c.embolsado_usd, ""), ("Embolsado", c.embolsado_usd, ""),
                                        ("Alquiler", m.alquiler, "")])
     minimo = _para_no_perder(c, r)
@@ -255,13 +269,15 @@ def _avisos(con_cuenta: list[_DelLote]) -> list[str]:
     return lineas
 
 
-def _varios(lotes: list[_DelLote], rinde: Decimal | None) -> str:
+def _varios(lotes: list[_DelLote], rinde: Decimal | None, precio: Decimal | None = None) -> str:
     con_cuenta = [d for d in lotes if d.queda is not None]
     if not con_cuenta:
         return f"Todavía no se puede hacer la cuenta de ningún lote: faltan datos. {DONDE}"
     con = f"con {_kg(rinde)}" if rinde is not None else "con rinde normal"
     if any(d.cosechado for d in con_cuenta):
         con = "con lo cosechado" + ("" if all(d.cosechado for d in con_cuenta) else f" o, si no se cosechó, {con}")
+    if precio is not None:
+        con += f" y lo que falta vender a {fmt_plata(precio, 'USD')} la tonelada"
     lineas = [f"Cuánto deja cada lote, {con}:", *(_linea(d) for d in lotes[:MAX_LINEAS])]
     if len(lotes) > MAX_LINEAS:
         lineas.append(f"Y {len(lotes) - MAX_LINEAS} más en el panel.")
@@ -276,7 +292,7 @@ def _varios(lotes: list[_DelLote], rinde: Decimal | None) -> str:
 
 
 def responder(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
-    detalle = {"consulta": "margen", **{k: eleccion.get(k) for k in ("lote", "campo", "cultivo", "rinde", "rinde_unidad")}}
+    detalle = {"consulta": "margen", **{k: eleccion.get(k) for k in ("lote", "campo", "cultivo", "rinde", "rinde_unidad", "precio")}}
     if not ve_todo(conn):                                       # RB-18
         return op.SIN_PERMISO, {**detalle, "resultado": "sin_permiso"}
     rinde = _kg_ha(eleccion)
@@ -291,19 +307,22 @@ def responder(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
                                              pregunta="¿cuánto me deja", todo=True)
         if isinstance(lugar, str):
             return lugar, {**detalle, "resultado": "sin_lugar"}
+    precio = precio_dicho(eleccion)
+    if precio == "error":
+        return NO_ENTENDI_PRECIO, {**detalle, "resultado": "sin_precio"}
     e = op_granos.existencias(conn) if rinde is None else None  # con un rinde dicho se prueba ese, aunque ya se haya cosechado
 
     def resultado(c: op.Calculadora) -> op_granos.ResultadoLote | None:
-        return None if e is None else op_granos.resultado_ciclo(conn, c.ciclo_id, e)
+        return None if e is None else op_granos.resultado_ciclo(conn, c.ciclo_id, e, precio_t=precio)
 
     if lugar is not None and not lugar.es_campo:
         c = _del_ciclo(conn, lugar.lote_ids[0], cultivo and cultivo[0], e)
         if c is None:
             return (f"{lugar.en[0].upper()}{lugar.en[1:]} todavía no tiene cultivo: la cuenta se puede hacer después de cargar la "
                     "siembra."), {**detalle, "resultado": "sin_ciclo"}
-        r = resultado(c)
+        c, r = c if precio is None else c.con_precio(precio), resultado(c)
         d = _del_lote(c, r, rinde)
-        return (_cosechado(c, r, lugar) if r else _estimado(c, lugar, rinde)), {
+        return (_cosechado(c, r, lugar, precio) if r else _estimado(c, lugar, rinde, precio=precio)), {
             **detalle, "resultado": "uno", "lote_id": str(c.lote_id), "cosechado": r is not None,
             "por_ha": None if d.por_ha is None else str(d.por_ha)}
     lotes = op.calculadoras(conn).lotes
@@ -313,7 +332,12 @@ def responder(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
     if not lotes:
         que = f" con {cultivo[1].lower()}" if cultivo else " con un cultivo"
         return f"No hay lotes{que} en curso.", {**detalle, "resultado": "sin_lotes"}
-    return _varios([_del_lote(c, resultado(c), rinde) for c in lotes], rinde), {
+    if precio is not None:
+        lotes = [c.con_precio(precio) for c in lotes]
+        if len({c.cultivo_id for c in lotes}) > 1:
+            return "¿De qué grano es ese precio? Preguntame de nuevo con el grano, por ejemplo «¿cuánto me deja la soja si vendo a 300?».", {
+                **detalle, "resultado": "sin_cultivo"}
+    return _varios([_del_lote(c, resultado(c), rinde) for c in lotes], rinde, precio), {
         **detalle, "resultado": "varios", "lotes": [str(c.lote_id) for c in lotes]}
 
 

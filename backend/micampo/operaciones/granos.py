@@ -858,6 +858,12 @@ def listar_movimientos(conn: psycopg.Connection, *, lote_id: UUID | None = None,
         (lote_id, lote_id, desde, desde, hasta, hasta)).fetchall()]
 
 
+def cosechas_del_ciclo(conn: psycopg.Connection, ciclo_id: UUID) -> list[MovimientoCargado]:
+    """Las cosechas vigentes de un ciclo, de la primera a la última."""
+    return [MovimientoCargado(*f) for f in conn.execute(
+        f"{_CARGADO} and m.anulada_en is null and co.ciclo_id = %s order by m.fecha, m.orden", (ciclo_id,)).fetchall()]
+
+
 def movimientos_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[MovimientoCargado]:
     """Los movimientos con esos ids, también los anulados, sin un orden. Para el historial (operaciones/historial.py)."""
     return [MovimientoCargado(*f) for f in conn.execute(f"{_CARGADO} and m.id = any(%s)", (ids,)).fetchall()]
@@ -909,6 +915,7 @@ class ResultadoLote:
     vendido_sin_precio: Decimal
     alquiler: Decimal                            # entregado al dueño del campo
     guardado: Decimal
+    ajustado: Decimal                            # consumo, pérdidas y lo que sobró al vaciar una silobolsa
     precio_promedio_t: Decimal | None            # de lo vendido con precio; solo para quien ve todo
     precio_referencia_t: Decimal | None
     margen: Margen | None                        # solo para quien ve todo
@@ -960,8 +967,10 @@ def _rinde(kg: Fraction, ha: Decimal) -> Decimal | None:
     return _kg(kg / Fraction(ha)).quantize(Decimal(1), ROUND_HALF_UP) if ha else None
 
 
-def resultado_ciclo(conn: psycopg.Connection, ciclo_id: UUID, e: Existencias | None = None) -> ResultadoLote | None:
-    """None si todavía no se cosechó nada. Con las existencias ya leídas, no las vuelve a leer."""
+def resultado_ciclo(conn: psycopg.Connection, ciclo_id: UUID, e: Existencias | None = None, *,
+                    con_margen: bool = True, precio_t: Decimal | None = None) -> ResultadoLote | None:
+    """None si todavía no se cosechó nada. Con las existencias ya leídas, no las vuelve a leer. Sin `con_margen` van solo los
+    kilos: es más rápido. Con `precio_t`, lo que no se vendió vale eso en lugar del precio de referencia."""
     fila = conn.execute("select app.nombre_ciclo(id), ha_limpias from ciclo where establecimiento_id = app.establecimiento_id() "
                         "and id = %s", (ciclo_id,)).fetchone()
     if fila is None:
@@ -975,14 +984,16 @@ def resultado_ciclo(conn: psycopg.Connection, ciclo_id: UUID, e: Existencias | N
     kg_con = sum((p.kg for p in con_precio), Fraction(0))
     promedio = margen = referencia = None
     faltan: list[str] = []
-    if ve_todo(conn):
+    if con_margen and ve_todo(conn):
         promedio = _kg(sum(p.kg * Fraction(p.precio_t) for p in con_precio) / kg_con) if kg_con else None
         calc = calculadora_del_ciclo(conn, ciclo_id)
+        if precio_t is not None:
+            calc = calc.con_precio(precio_t)
         referencia = calc.datos.precio_t
         margen, faltan = _margen(c, calc)
     vendido = sum((p.kg for p in c.vendido), Fraction(0))
     return ResultadoLote(ciclo_id, nombre, ha, _kg(c.cosechado), _rinde(c.cosechado, ha), _kg(vendido), _kg(vendido - kg_con),
-                         _kg(c.alquiler), _kg(c.guardado), promedio, referencia, margen, faltan)
+                         _kg(c.alquiler), _kg(c.guardado), _kg(c.ajustado), promedio, referencia, margen, faltan)
 
 
 def _margen(c: DelCiclo, calc: Calculadora) -> tuple[Margen | None, list[str]]:
