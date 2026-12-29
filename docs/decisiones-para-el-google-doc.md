@@ -442,6 +442,21 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 ---
 
+## 29/12/2026: el alquiler en kilos se paga una vez por campaña
+
+**Antes:** si un lote tenía dos cultivos en la misma campaña, el margen de cada uno restaba el alquiler entero.
+
+#### RN-22 y RF-47, se agrega
+
+> El alquiler en kilos por ha se paga una sola vez por campaña. Si el lote tuvo más de un cultivo en esa campaña, se reparte en partes iguales entre ellos. El alquiler en porcentaje no se reparte: sale de lo que dio cada cultivo (29/12/2026).
+
+#### Registro de decisiones, fila nueva
+
+| 29 Dic 2026 | El alquiler en kilos se reparte en partes iguales entre los cultivos de la campaña (dueño, RN-22, RF-47) | Se restaba entero en cada uno: el lote pagaba dos veces |
+|---|---|---|
+
+---
+
 ## 27/12/2026: Inicio, "el campo primero"
 
 **Antes:** Inicio arrancaba por las órdenes y el stock, y las hectáreas, la lluvia y el gasto quedaban abajo.

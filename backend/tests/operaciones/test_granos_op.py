@@ -386,6 +386,20 @@ def test_el_alquiler_se_descuenta_una_vez(admin, pool, est, alquiler, paga, en_g
     assert r.guardado == (80000 if en_grano else 100000)
 
 
+def test_dos_cosechas_en_la_campana_pagan_un_solo_alquiler(admin, pool, est):
+    """200 kg por ha en 100 ha son 20 t, US$ 7.000 en la campaña: la mitad a cada cultivo (decisión del dueño del 29/12/2026)."""
+    referencias(admin, est, precio=350, flete=0, cosecha=0, modo="alquilado_kg", kg_ha=200)
+    with como(pool, est) as conn:
+        cosechar(conn, est, "100")
+        assert g.resultado_ciclo(conn, est["ciclo"]).margen.alquiler == 7000
+    admin.execute("insert into ciclo (establecimiento_id, lote_id, cultivo_id, campana_anio, ha_limpias, fecha_inicio, fecha_cierre, estado) "
+                  "select establecimiento_id, lote_id, cultivo_id, campana_anio, ha_limpias, fecha_inicio - 60, fecha_inicio - 1, 'cerrado' "
+                  "from ciclo where id = %s", (est["ciclo"],))
+    with como(pool, est) as conn:
+        m = g.resultado_ciclo(conn, est["ciclo"]).margen
+    assert (m.entra, m.alquiler, m.queda) == (35000, 3500, 31500)
+
+
 def test_sin_datos_no_se_inventa_un_margen(pool, est):
     with como(pool, est) as conn:
         cosechar(conn, est, "100")
