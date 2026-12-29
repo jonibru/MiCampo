@@ -4,7 +4,7 @@ Todo con reglas fijas: lo que la persona contesta a una pregunta puntual (un nú
 el modelo, así la misma respuesta da siempre el mismo dato.
 """
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from micampo.bot.textos import interpretar_respuesta, normalizar
 from micampo.operaciones.comun import numero_legible as fmt_numero
@@ -46,6 +46,11 @@ def a_texto(valor) -> str | None:
 def del_borrador(valor) -> Decimal | None:
     """Un número que ya está en el borrador (a_texto): el punto es siempre decimal, «5.125» no son cinco mil."""
     return None if valor is None else Decimal(valor)
+
+
+def en_moneda(importe: Decimal, moneda: str, cambio: Decimal, paso: Decimal = Decimal("0.01")) -> Decimal:
+    """Un importe pasado a esa moneda (desde la otra) con ese tipo de cambio."""
+    return (importe / cambio if moneda == "USD" else importe * cambio).quantize(paso, ROUND_HALF_UP)
 
 
 def numero_suelto(texto: str, palabras: str = "") -> Decimal | None:

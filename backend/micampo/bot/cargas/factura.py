@@ -12,9 +12,9 @@ se buscan por nombre, lo que falta se pregunta y nada se carga sin el "Sí". Las
 """
 import re
 from dataclasses import dataclass, field
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
-from micampo.bot.cargas.comun import a_texto, fmt_numero
+from micampo.bot.cargas.comun import a_texto, en_moneda, fmt_numero
 from micampo.bot.textos import normalizar
 from micampo.fechas import formatear_fecha
 from micampo.lector import controles
@@ -95,14 +95,16 @@ def pasar(lectura: Lectura) -> DeFactura:
             continue
         cantidad, unidad, kg_por_bolsa = _cantidad(r)
         importe = controles.importe_del_renglon(r)
+        del_papel = None
         if importe and cambio:
-            importe = (importe / cambio).quantize(Decimal("0.01"), ROUND_HALF_UP)
+            del_papel = {"importe": a_texto(importe), "moneda": d["moneda"]}
+            importe = en_moneda(importe, "USD", cambio)
         if cantidad is None and r["cantidad"] is not None:
             avisos.append(f"{r['producto']}: la factura dice {fmt_numero(r['cantidad'])} y no aclara cuánto trae cada envase.")
         producto, activo = _nombre(r)
         items.append({"producto": producto, "principio_activo": activo, "de_factura": True, "cantidad": cantidad, "unidad": unidad, "precio": importe or None,
-                      "precio_por": "total" if importe else None, "categoria": r["categoria"], "cultivo": r["cultivo"],
-                      "kg_por_bolsa": kg_por_bolsa})
+                      "precio_por": "total" if importe else None, "precio_original": del_papel, "categoria": r["categoria"],
+                      "cultivo": r["cultivo"], "kg_por_bolsa": kg_por_bolsa})
     if afuera:
         avisos.append(f"No cargo lo que no es un producto: {', '.join(afuera)}.")
     if gasoil:

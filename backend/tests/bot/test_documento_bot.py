@@ -120,7 +120,7 @@ def test_en_pesos_que_se_paga_en_dolares(worker, canal, modelo, admin, enviar, e
             "$ 1.624 (US$ 745,07 con impuestos).") in texto
     modelo.extracciones["cargala en pesos"] = {"items": [], "moneda": "ARS"}
     decir(worker, enviar, est["tel_dueno"], "cargala en pesos")
-    assert "$ 999.994,24 en total" in canal.ultimo().texto and "Se paga en dólares" not in canal.ultimo().texto
+    assert "$ 1.000.000 en total" in canal.ultimo().texto and "Se paga en dólares" not in canal.ultimo().texto
     decir(worker, enviar, est["tel_dueno"], "Cancelar")
 
     mandar(est["tel_dueno"], media="foto-2")
@@ -135,7 +135,112 @@ def test_rn01_en_pesos_no_guarda_un_original_aparte(worker, modelo, admin, envia
     mandar(est["tel_dueno"])
     decir(worker, enviar, est["tel_dueno"], "cargala en pesos")
     decir(worker, enviar, est["tel_dueno"], "Sí")
-    assert originales(admin, est) == [("ARS", Decimal("999.99"), None, None, None, False)]
+    assert originales(admin, est) == [("ARS", Decimal("1000"), None, None, None, False)]
+
+
+EN_PESOS, EN_DOLARES = "cargala en pesos", "mejor en dólares"
+
+
+@pytest.fixture
+def en_pesos_o_en_dolares(worker, canal, modelo, enviar, est):
+    """Cambia la moneda de la compra que se está confirmando y devuelve la confirmación nueva."""
+    modelo.extracciones[EN_PESOS] = {"items": [], "moneda": "ARS"}
+    modelo.extracciones[EN_DOLARES] = {"items": [], "moneda": "USD"}
+
+    def _cambiar(*dichos):
+        for texto in dichos:
+            decir(worker, enviar, est["tel_dueno"], texto)
+        return canal.ultimo().texto
+    return _cambiar
+
+
+def precios(admin, est):
+    """El precio guardado de cada renglón de las compras vigentes, sin IVA y como se dijo si lo traía."""
+    return admin.execute("select i.precio_unitario, i.precio_con_iva from compra_item i join compra c on c.id = i.compra_id "
+                         "where c.establecimiento_id = %s and c.anulada_en is null order by i.creado_en, i.cantidad",
+                         (est["est"],)).fetchall()
+
+
+PAGA_EN_DOLARES = {"total_en_dolares": Decimal("745.07"), "tipo_cambio": 1624}
+
+
+@pytest.mark.parametrize("vueltas", [1, 4])
+@pytest.mark.parametrize("con_iva", [False, True], ids=["sin_iva", "con_iva"])
+@pytest.mark.parametrize("muestra_iva", [False, True], ids=["iva_apagado", "iva_prendido"])
+def test_rn01_ir_y_volver_de_moneda_no_cambia_los_importes(worker, modelo, admin, enviar, est, mandar, en_pesos_o_en_dolares,
+                                                           vueltas, con_iva, muestra_iva):
+    """Se recalcula siempre desde los importes del papel: ni se inflan ni se pierden centavos en el camino."""
+    admin.execute("update establecimiento set muestra_iva = %s where id = %s", (muestra_iva, est["est"]))
+    modelo.documento = facturas.leida(**PAGA_EN_DOLARES) if not con_iva else facturas.leida(
+        facturas.renglon(precio_unitario=121000, importe=1210000), letra="B", precios_de_los_renglones="con_iva",
+        neto=None, iva=None, **PAGA_EN_DOLARES)
+    pesos, dolares = ("$ 1.210.000", "US$ 745,07") if con_iva else ("$ 1.000.000", "US$ 615,76")
+    mandar(est["tel_dueno"])
+    for _ in range(vueltas):
+        texto = en_pesos_o_en_dolares(EN_PESOS)
+        assert f": {pesos} en total" in texto and "Se paga en dólares" not in texto
+        texto = en_pesos_o_en_dolares(EN_DOLARES)
+        assert f": {dolares} en total" in texto
+        assert "la cargo en dólares al cambio de la factura, $ 1.624 (US$ 745,07 con impuestos)" in texto
+
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    # Con el IVA apagado el precio se toma como vino; prendido, se guarda sin IVA.
+    total = Decimal("745.07") if con_iva and not muestra_iva else Decimal("615.76")
+    assert originales(admin, est) == [("USD", total, 1210000, 1624, "factura", False)]
+    precio, precio_con_iva = precios(admin, est)[0]
+    assert round(precio * 200, 2) == total
+    assert precio_con_iva == (Decimal("3.72535") if con_iva and muestra_iva else None)
+
+
+def test_rn01_volver_a_pesos_guarda_los_del_papel(worker, modelo, admin, enviar, est, mandar, en_pesos_o_en_dolares):
+    """Terminar en pesos después de varias vueltas guarda los pesos exactos de la factura, y no un original aparte."""
+    modelo.documento = facturas.leida(facturas.renglon(importe=333333.33), facturas.renglon("Atrazina 50%", importe=666666.67),
+                                      **PAGA_EN_DOLARES)
+    with transaccion(worker.pool, est["dueno"], est["est"], "panel") as conn:
+        prod.crear_producto(conn, nombre="Atrazina", categoria="herbicida", unidad="l", concentracion_pct="50")
+    mandar(est["tel_dueno"])
+    texto = en_pesos_o_en_dolares(EN_PESOS, EN_DOLARES, EN_PESOS, EN_DOLARES, EN_PESOS)
+    assert "$ 333.333,33 en total" in texto and "$ 666.666,67 en total" in texto
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    assert originales(admin, est) == [("ARS", Decimal("1000"), None, None, None, False)]
+    assert compras(admin, est)[0][5] == 1000000
+
+
+@pytest.mark.parametrize("texto, moneda, precio, en_dolares, en_pesos, total", [
+    ("a 4 dólares el litro", "USD", 4, "a US$ 4 el litro", "a $ 6.496 el litro", "800"),
+    ("a 5000 pesos el litro", "ARS", 5000, "a US$ 3,08 el litro", "a $ 5.000 el litro", "615.76"),
+])
+def test_rn01_un_precio_corregido_tampoco_se_pierde(worker, modelo, admin, enviar, est, mandar, en_pesos_o_en_dolares,
+                                                    texto, moneda, precio, en_dolares, en_pesos, total):
+    """Lo que dijo la persona reemplaza lo del papel, y vale en la moneda en que lo dijo."""
+    modelo.documento = facturas.leida(**PAGA_EN_DOLARES)
+    modelo.extracciones[texto] = {"moneda": moneda, "items": [
+        {"producto": "Glifosato 48%", "precio": precio, "precio_por": "l"}]}
+    mandar(est["tel_dueno"])
+    assert (en_dolares if moneda == "USD" else en_pesos) in en_pesos_o_en_dolares(EN_PESOS, texto)
+    if moneda == "ARS":
+        assert en_dolares in en_pesos_o_en_dolares(EN_DOLARES)
+    for _ in range(2):
+        assert en_pesos in en_pesos_o_en_dolares(EN_PESOS)
+        assert en_dolares in en_pesos_o_en_dolares(EN_DOLARES)
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    assert originales(admin, est) == [("USD", Decimal(total), 1210000, 1624, "factura", False)]
+
+
+def test_rn01_pasar_a_dolares_una_compra_ya_cargada_en_pesos(worker, canal, modelo, admin, enviar, est, mandar,
+                                                             en_pesos_o_en_dolares):
+    """Corregirla después de cargada usa el mismo cambio del papel."""
+    modelo.documento = facturas.leida(**PAGA_EN_DOLARES)
+    mandar(est["tel_dueno"])
+    en_pesos_o_en_dolares(EN_PESOS, "Sí")
+    texto = "la compra estaba mal, era en dólares"
+    modelo.clasificaciones[texto] = Clasificacion("modificar")
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = {"items": [], "moneda": "USD"}
+    assert ": US$ 615,76 en total" in en_pesos_o_en_dolares(texto)
+    decir(worker, enviar, est["tel_dueno"], "Sí")
+    assert originales(admin, est) == [("ARS", Decimal("1000"), None, None, None, True),
+                                      ("USD", Decimal("615.76"), 1210000, 1624, "factura", False)]
 
 
 def test_rn01_corregir_una_compra_ya_cargada_conserva_el_original(worker, canal, modelo, admin, enviar, est, mandar):
