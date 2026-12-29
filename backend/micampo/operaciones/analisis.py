@@ -168,14 +168,16 @@ class AlquilerDelCampo:
 
 def alquileres_en_grano(conn: psycopg.Connection) -> list[AlquilerDelCampo]:
     """De cada campo alquilado, cuántos kilos le tocan al dueño y cuántos ya se le entregaron. En %, sobre lo cosechado; en kilos
-    fijos, sobre todas las hectáreas sembradas. Cada entrega va a la última campaña de ese campo que ya estaba sembrada."""
+    fijos, sobre todas las hectáreas sembradas, una sola vez por lote y campaña aunque haya tenido dos cultivos (decisión del
+    dueño del 29/12/2026). Cada entrega va a la última campaña de ese campo que ya estaba sembrada."""
     corresponde: dict[tuple, tuple[Alquiler, Decimal]] = {}
     sembrado: dict[tuple, date] = {}
+    pagan: dict[tuple, Decimal] = defaultdict(Decimal)       # en kilos fijos: las ha de cada lote que ya se contaron
     if ve_todo(conn):
         e = existencias(conn)
         vigentes = {(a.campo_id, a.campana_anio): a for a in alquileres(conn) if a.modo != "propio"}
-        for ciclo, campo, cultivo, anio, ha, desde in conn.execute(
-                "select c.id, l.campo_id, k.nombre, c.campana_anio, c.ha_limpias, c.fecha_inicio from ciclo c "
+        for ciclo, lote, campo, cultivo, anio, ha, desde in conn.execute(
+                "select c.id, l.id, l.campo_id, k.nombre, c.campana_anio, c.ha_limpias, c.fecha_inicio from ciclo c "
                 "join lote l on l.id = c.lote_id join cultivo k on k.id = c.cultivo_id "
                 "where c.establecimiento_id = app.establecimiento_id() and c.estado <> 'en_preparacion'").fetchall():
             a = vigentes.get((campo, anio))
@@ -185,7 +187,9 @@ def alquileres_en_grano(conn: psycopg.Connection) -> list[AlquilerDelCampo]:
                 clave = campo, anio, cultivo
                 kg = _kg(e.ciclos[ciclo].cosechado * Fraction(a.alquiler) / 100) if ciclo in e.ciclos else CERO
             else:
-                clave, kg = (campo, anio, a.cultivo), a.alquiler * ha
+                clave, contadas = (campo, anio, a.cultivo), pagan[lote, anio]
+                pagan[lote, anio] = max(ha, contadas)
+                kg = a.alquiler * (pagan[lote, anio] - contadas)
             corresponde[clave] = a, corresponde.get(clave, (a, CERO))[1] + kg
             sembrado[clave] = min(desde, sembrado.get(clave, desde))
     entregado: dict[tuple, Decimal] = defaultdict(Decimal)
