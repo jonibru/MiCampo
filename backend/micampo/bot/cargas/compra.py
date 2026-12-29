@@ -27,7 +27,8 @@ Una compra también puede venir de la foto o el PDF de una factura (28/12/2026, 
 Datos del borrador (números como texto, ids como texto):
     {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor", "iva": "incluido" | "aparte" | None,
      "factura": {"comprobante", "cuit", "total", "moneda", "avisos"}, solo si vino de una; con
-                "tipo_cambio" y "total_en_dolares" si estaba en pesos y se pasó a dólares,
+                "tipo_cambio" y "total_en_dolares" si estaba en pesos y se pasó a dólares (la compra guarda el total en
+                pesos y ese cambio, RN-01),
      "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa", "unidad", "m") | None,
                 "precio", "precio_por": "unidad" | "total" | None,
                 "precio_unidad": la del precio, que puede ser otra («5000 kilos a 30 la tonelada»), "otra" si no se sabe
@@ -222,6 +223,15 @@ def _volver_a_pesos(datos: dict) -> None:
     for item in datos["items"] if cambio else []:
         if item.get("precio") is not None:
             item["precio"] = a_texto((del_borrador(item["precio"]) * cambio).quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def _original(datos: dict) -> op.MontoOriginal | None:
+    """RN-01: el total en pesos y el cambio de una factura que se carga en dólares. Son los del papel: no cambian si se corrige
+    un producto. «Cargala en pesos» les saca el sentido, porque ahí el original es la compra."""
+    factura = datos.get("factura") or {}
+    if datos.get("moneda") != "USD" or not factura.get("tipo_cambio"):
+        return None
+    return op.MontoOriginal(del_borrador(factura["total"]), del_borrador(factura["tipo_cambio"]))
 
 
 def _como_queda(nuevo: dict) -> str:
@@ -577,7 +587,8 @@ class Compra:
         return op.preparar_compra(hoy=hoy, fecha=date.fromisoformat(datos["fecha"]), moneda=datos.get("moneda"),
                                   proveedor=datos.get("proveedor"), items=items,
                                   con_iva=datos.get("iva") == "incluido" and iva_prendido(conn),
-                                  comprobante=factura.get("comprobante"), proveedor_cuit=factura.get("cuit"))
+                                  comprobante=factura.get("comprobante"), proveedor_cuit=factura.get("cuit"),
+                                  original=_original(datos))
 
     @staticmethod
     def _revision_del_error(e: ErrorValidacion) -> Revision:

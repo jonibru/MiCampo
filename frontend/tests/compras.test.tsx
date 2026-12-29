@@ -246,12 +246,30 @@ describe("compras en el Historial (RF-38)", () => {
   });
 
   it("el encargado sin costos ve las cantidades y ningún importe (RB-18)", async () => {
-    estadoSimulada().compras.push(compra({ id: "c1" }));
+    estadoSimulada().compras.push(compra({ id: "c1", original: { monto_ars: "1624000.00", tipo_cambio: "1624.0000", fuente: "factura" } }));
     const { usuario } = abrir("encargado", "/historial");
     await usuario.click(await screen.findByRole("button", { name: "Compra, 200 l de Glifosato 66%" }));
     expect(screen.getByText("Glifosato 66%").nextSibling).toHaveTextContent("200 l");
     expect(screen.queryByText("Total")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/US\$|\$ \d/);
+  });
+
+  const DE_FACTURA = { monto_ars: "1624000.00", tipo_cambio: "1624.0000", fuente: "factura" as const };
+
+  it("una factura en pesos cargada en dólares muestra sus pesos y el cambio (RN-01)", async () => {
+    estadoSimulada().compras.push(compra({ id: "c1", original: DE_FACTURA }));
+    const { usuario } = abrir("dueno", "/historial");
+    await usuario.click(await screen.findByRole("button", { name: "Compra, 200 l de Glifosato 66%" }));
+    expect(screen.getByText("Factura").nextSibling).toHaveTextContent("$ 1.624.000 con impuestos · cambio $ 1.624");
+    expect(screen.getByText("Total").nextSibling).toHaveTextContent(/^US\$ 840$/); // la compra sigue siendo en dólares
+  });
+
+  it("sin ese dato, o sin ver costos, no hay renglón de factura", async () => {
+    estadoSimulada().compras.push(compra({ id: "c1" }));
+    const { usuario } = abrir("dueno", "/historial");
+    await usuario.click(await screen.findByRole("button", { name: "Compra, 200 l de Glifosato 66%" }));
+    expect(screen.getByText("Total")).toBeInTheDocument();
+    expect(screen.queryByText("Factura")).not.toBeInTheDocument();
   });
 
   it("una compra anulada no aparece", async () => {

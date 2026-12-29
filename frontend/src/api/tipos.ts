@@ -1035,6 +1035,8 @@ export interface Compra {
   tipo_cambio?: string | null;
   monto_ars?: string | null;
   total_usd?: string;
+  /** El total en pesos y el cambio de una factura que se cargó en dólares (RN-01). Es un dato: no entra en ninguna cuenta. */
+  original?: { monto_ars: string; tipo_cambio: string; fuente: "factura" } | null;
   iva?: IvaCompra;
   items: ItemCompra[];
   origen: Origen;

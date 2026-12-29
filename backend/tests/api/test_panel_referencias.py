@@ -34,7 +34,8 @@ def en_kilos(e, **kw):
 
 def test_sin_cargar_trae_los_rindes_de_arranque(cliente, est):
     r = ok(cliente.get("/api/referencias", headers=est["h_dueno"]))
-    assert [c["cultivo"]["nombre"] for c in r["cultivos"]] == ["Soja", "Maíz", "Trigo", "Girasol", "Sorgo", "Cebada", "Algodón"]
+    assert [c["cultivo"]["nombre"] for c in r["cultivos"]] == ["Soja", "Maíz", "Trigo", "Girasol", "Sorgo", "Cebada", "Algodón",
+                                                              "Vicia", "Trébol"]
     assert de(r) == {"cultivo": {"id": est["soja"], "nombre": "Soja"}, "malo": "1500", "normal": "2200", "bueno": "3000",
                      "cosecha": "60", "precio": None, "precio_desde": None, "flete": "56", "gasto_total": None, "vigente_desde": None}
     assert (de(r, "Cebada")["normal"], de(r, "Cebada")["cosecha"], de(r, "Cebada")["flete"]) == (None, "60", "56")

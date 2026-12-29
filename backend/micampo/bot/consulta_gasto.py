@@ -329,7 +329,7 @@ def _filtro(anio: int | None, cultivo: tuple | None) -> str:
 
 
 def _ejemplo_campana(cultivo: str, anio: int) -> str:
-    articulo = "el" if normalizar(cultivo) in {"maiz", "trigo", "girasol", "sorgo", "algodon"} else "la"
+    articulo = "el" if normalizar(cultivo) in {"maiz", "trigo", "girasol", "sorgo", "algodon", "trebol"} else "la"
     return f"«¿cuánto llevo gastado en {articulo} {cultivo.lower()} {_campana_nombre(anio)}?»"
 
 

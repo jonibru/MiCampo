@@ -188,7 +188,7 @@ export function aCompra(estado: EstadoSim, c: CompraSim, u: UsuarioSim): Compra 
   if (!ve) return base;
   const items = c.items.map((i) => ({ ...i, producto: estado.productos.find((x) => x.id === i.producto_id)! }));
   return {
-    ...base, moneda: c.moneda, tipo_cambio: c.tipo_cambio, monto_ars: c.monto_ars, total_usd: c.total_usd,
+    ...base, moneda: c.moneda, tipo_cambio: c.tipo_cambio, monto_ars: c.monto_ars, total_usd: c.total_usd, original: c.original ?? null,
     ...(conIva ? { iva: ivaDeCompra(items, c.moneda, c.total_usd, c.monto_ars) } : {}),
   };
 }

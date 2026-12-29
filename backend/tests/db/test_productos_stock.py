@@ -304,6 +304,37 @@ def test_compra_no_lleva_tipo_de_cambio_dicho(app, m):
           "values (%s, current_date, 'ARS', 'automatico')", m["est"])
 
 
+ORIGINAL = ("insert into compra (establecimiento_id, fecha, moneda, monto_original_ars, tipo_cambio_original, "
+            "tipo_cambio_original_fuente) values (%s, current_date, %s, %s, %s, %s) returning id")
+
+
+def test_rn01_una_compra_en_dolares_guarda_el_original_en_pesos_sin_cambiar_ninguna_cuenta(app, m, dolar_actual):
+    dolar_actual(1000)
+    ctx(app, m["dueno"], m["est"])
+    p = producto(app, m, precio=4)
+    c = uno(app, ORIGINAL, m["est"], "USD", D("1624000"), 1624, "factura")
+    app.execute("insert into compra_item (establecimiento_id, compra_id, producto_id, cantidad, precio_unitario) "
+                "values (%s, %s, %s, 100, 5)", (m["est"], c, p))
+    guardada = ("select total_usd, monto_ars, tipo_cambio, monto_original_ars, tipo_cambio_original, "
+                "tipo_cambio_original_fuente from compra where id = %s")
+    esperado = [(D("500.00"), None, None, D("1624000.00"), D("1624.0000"), "factura")]
+    assert filas(app, guardada, c) == esperado and (stock(app, p), promedio(app, p)) == (100, 5)
+    falla(app, psycopg.errors.InsufficientPrivilege, "update compra set tipo_cambio_original = 1 where id = %s", c)
+    anular(app, "compra", c, m["dueno"])                     # RN-09: el dato queda en la anulada
+    assert filas(app, guardada, c) == esperado and stock(app, p) == 0
+
+
+@pytest.mark.parametrize("moneda, monto, cambio, fuente", [
+    ("ARS", 1000, 1624, "factura"),                          # en pesos, el original es la compra
+    ("USD", 1000, None, None), ("USD", None, 1624, "factura"), ("USD", 1000, 1624, None),      # van los tres o ninguno
+    ("USD", 0, 1624, "factura"), ("USD", 1000, 0, "factura"), ("USD", 1000, -1, "factura"),
+    ("USD", "NaN", 1624, "factura"), ("USD", 1000, "NaN", "factura"), ("USD", 1000, 1624, "manual")])
+def test_rn01_el_original_en_pesos_va_completo_y_solo_en_dolares(app, m, dolar_actual, moneda, monto, cambio, fuente):
+    dolar_actual(1000)
+    ctx(app, m["dueno"], m["est"])
+    falla(app, psycopg.errors.CheckViolation, ORIGINAL, m["est"], moneda, monto, cambio, fuente)
+
+
 def test_compra_en_pesos_de_cualquier_fecha_toma_el_dolar_actual(app, m, dolar_actual):
     dolar_actual(100)
     dolar_actual(110, "manual")

@@ -7,7 +7,8 @@ se buscan por nombre, lo que falta se pregunta y nada se carga sin el "Sí". Las
   referencia (RN-04).
 - «LIFELINE (Glufosinato de amonio 28%)»: el producto lleva la concentración, para no tomarlo por uno de 20%, y si la marca no
   está entre los productos se busca el principio activo.
-- Una factura en pesos que se paga en dólares va en dólares, al cambio que dice el papel: es lo que se debe (28/12/2026).
+- Una factura en pesos que se paga en dólares va en dólares, al cambio que dice el papel: es lo que se debe (28/12/2026). El total en
+  pesos y ese cambio quedan guardados con la compra (RN-01).
 """
 import re
 from collections.abc import Iterable
