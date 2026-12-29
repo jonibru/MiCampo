@@ -380,3 +380,19 @@ def test_el_margen_con_el_precio_que_se_dice(pedir):
     assert "US$ 380" in r and "US$ 350" not in r and "US$ 355" in r        # lo ya vendido sigue a lo suyo
     assert "340" in pedir("margen", lote="lote 3", precio=Decimal(500)) and "500" not in pedir("margen", lote="lote 3", precio=Decimal(500))
     assert "US$ 500" in pedir("margen", lote="lote molino", precio=Decimal(500))
+
+
+@pytest.mark.parametrize("medida", ["margen", "margen_ha", "margen_pct"])
+def test_el_margen_por_lote_nombra_los_que_no_se_cosecharon(pedir, medida):
+    """Caso 104: «los márgenes de todos los lotes» mostraba solo los cosechados, sin decir que faltaba uno."""
+    r = pedir("comparacion", medida=medida, agrupar="lote", cultivo="soja")
+    assert "Todavía sin cosechar: Lote molino" in r and "«¿cuánto me deja el lote 3?»" in r
+    assert "sin cosechar" not in pedir("comparacion", medida=medida, agrupar="lote", cultivo="girasol")
+
+
+def test_los_sin_cosechar_no_cambian_la_comparacion(pedir):
+    """Se nombran, y nada más: no entran en la cuenta ni aparecen en el rinde, ni si se preguntó por otro lote."""
+    con, sin = pedir("comparacion", medida="margen", agrupar="lote"), pedir("comparacion", medida="margen", agrupar="cultivo")
+    assert con.count("Lote molino") == 1 and "Lote molino" not in sin
+    assert "sin cosechar" not in pedir("comparacion", medida="rinde", agrupar="lote")
+    assert "sin cosechar" not in pedir("comparacion", medida="margen", agrupar="lote", lote="lote frente")

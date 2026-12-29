@@ -7,7 +7,7 @@ números salen de micampo.operaciones.analisis.
 - El primer renglón contesta: quién ganó y con cuánto, o el promedio.
 - El rinde, los kilos, la humedad y el costo por tonelada nunca mezclan granos: cada uno va aparte.
 - Con y sin un insumo dice los lotes de cada lado y avisa que puede haber otras diferencias: no es un ensayo.
-- Los lotes sin algún dato no entran en la cuenta, y se dice cuáles son.
+- Los lotes sin algún dato no entran en la cuenta, y se dice cuáles son. En el margen por lote, también los sembrados sin cosechar.
 """
 import re
 from collections import defaultdict
@@ -265,6 +265,16 @@ def _sin_dato(filas: list[op.Fila], medida: str, nombres: dict) -> list[str]:
     return [f"No {'entran' if len(fuera) > 1 else 'entra'} {_juntar(fuera)}: falta{'n' if que.startswith('datos') else ''} {que}."]
 
 
+def _sin_cosechar(sembrados: list[op.Fila], filas: list[op.Fila], nombres: dict) -> list[str]:
+    """Los lotes de los mismos granos y campañas que todavía no se cosecharon: si no, «todos los lotes» parecen ser menos."""
+    ciclos = {(f.cultivo_id, f.anio) for f in filas}
+    faltan = [nombres.get(f.lote_id, f.lote) for f in sembrados if (f.cultivo_id, f.anio) in ciclos]
+    if not faltan:
+        return []
+    return [f"Todavía sin cosechar: {_juntar(faltan)}. Para lo que {'pueden' if len(faltan) > 1 else 'puede'} dejar, preguntame por "
+            "ese lote, por ejemplo «¿cuánto me deja el lote 3?»."]
+
+
 def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tuple[str, dict]:
     detalle = {"consulta": "comparacion", **{k: eleccion.get(k) for k in ("medida", "agrupar", "orden", "producto", "cultivo", "lote", "campo")}}
     medida = eleccion.get("medida") if eleccion.get("medida") in op.MEDIDAS else "rinde"
@@ -281,7 +291,8 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
     anio = consulta_gasto._anio(eleccion, referencia)
     if anio == "error":
         return "No entendí de qué campaña. Probá, por ejemplo: «¿cuál lote rindió más en la 2025/26?».", {**detalle, "resultado": "sin_campana"}
-    filas = op.filas(conn, con_margen=medida in op.DE_MARGEN, sembrados=medida in op.DE_GASTO)
+    nombra_los_sembrados = medida in ("margen", "margen_ha", "margen_pct") and por == "lote" and not eleccion.get("producto")
+    filas = op.filas(conn, con_margen=medida in op.DE_MARGEN, sembrados=medida in op.DE_GASTO or nombra_los_sembrados)
     if cultivo:
         filas = [f for f in filas if f.cultivo_id == cultivo[0]]
     donde = ""
@@ -292,6 +303,9 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
         if lugar is not None:
             filas = [f for f in filas if f.lote_id in lugar[0]]
             donde = f" en {lugar[1]}" if len(lugar[0]) == 1 or por not in ("lote", "campo") else ""
+    sembrados = [f for f in filas if f.resultado is None] if nombra_los_sembrados else []
+    if nombra_los_sembrados:                     # solo se nombran: no eligen la campaña ni entran en la cuenta
+        filas = [f for f in filas if f.resultado is not None]
     if anio is not None:
         filas = [f for f in filas if f.anio == anio]
     elif por != "campana":
@@ -362,7 +376,7 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
         elif any(not f.cerrado for f in con_dato):
             lineas.append("Es con lo cosechado hasta ahora" + ("; lo que no se vendió va al precio de referencia." if medida in op.DE_MARGEN
                                                                and medida != "costo_tonelada" else "."))
-    lineas += _sin_dato(filas, medida, nombres)
+    lineas += _sin_dato(filas, medida, nombres) + _sin_cosechar(sembrados, filas, nombres)
     while lineas and not lineas[0]:
         lineas.pop(0)
     return "\n".join(lineas), {**detalle, "resultado": "comparacion", "lotes": len(con_dato)}
