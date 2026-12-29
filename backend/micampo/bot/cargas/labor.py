@@ -954,9 +954,11 @@ class Labor:
         return op.Revision(labor, op.avisos_correccion(conn, antes, labor)), cambios
 
     @staticmethod
-    def confirmacion_cambios(revision: Revision) -> str | None:
+    def confirmacion_cambios(datos: dict, revision: Revision) -> str | None:
         """Al corregir una ya cargada: solo lo que cambia. None si no cambia nada (no se entendió qué corregir)."""
-        cambios = [f"- {c.dato}: {c.antes or 'nada'} → {c.despues or 'nada'}" for c in revision.cambios]
+        por_stock = {i["nombre"] for i in datos["insumos"] if i.get("por_stock")}     # RB-26: el que se agrega sin preguntar cuál
+        cambios = [f"- {c.dato}: {c.antes or 'nada'} → {c.despues or 'nada'}"
+                   + (". Es el que tiene stock." if not c.antes and c.dato in por_stock else "") for c in revision.cambios]
         if not cambios:
             return None
         # Lo que además hace la carga y no es un cambio de la labor: crear o agregar un producto, cerrar el ciclo.

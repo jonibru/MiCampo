@@ -136,3 +136,48 @@ def test_en_una_orden_tambien(decir, stock, modelo, pool, est):  # noqa: F811
     with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
         orden, = op.listar_ordenes(conn, True)
         assert [i.producto for i in orden.insumos] == ["Glifosato 66%"]
+
+
+@pytest.fixture
+def corregir(decir, modelo):
+    """Corrige la última carga ya hecha."""
+    def _corregir(texto, *insumos):
+        modelo.clasificaciones[texto] = Clasificacion("modificar", [])
+        modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+        modelo.extracciones[texto] = {"insumos": list(insumos), "accion": "corregir"}
+        return decir(texto)
+    return _corregir
+
+
+@pytest.fixture
+def atrazina(pool, est):  # noqa: F811
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        op.guardar_equipo(conn, "mosquito", "3000", "100")
+        prod.crear_producto(conn, nombre="Atrazina", categoria="herbicida", unidad="l", precio_usd="5")
+    return {"producto": "atrazina", "dosis_ha": 2, "unidad": "l"}
+
+
+def test_al_corregir_una_orden_se_dice_una_sola_vez(decir, corregir, stock, modelo, atrazina, pool, est):  # noqa: F811
+    """La orden corregida sale sin pedir el Sí: si se le agrega uno elegido por stock, se dice. En la corrección siguiente, ya no."""
+    stock(p66=200)
+    texto = "armame la orden para el lote 1 con el mosquito: atrazina 2"
+    modelo.clasificaciones[texto] = Clasificacion("carga", [FragmentoCarga("orden", texto)])
+    modelo.extracciones[texto] = {"lote": "lote 1", "equipo": "mosquito", "ha": 50, "insumos": [atrazina]}
+    assert "tiene stock" not in decir(texto)
+    r = corregir("agregale glifosato, 2 litros", glifo())
+    assert "Reemplaza a la Orden 001" in r and "Puse Glifosato 66%, que es el que tiene stock." in r
+    r = corregir("la atrazina era 3", {**atrazina, "dosis_ha": 3})
+    assert "Reemplaza a la Orden 002" in r and "tiene stock" not in r
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        orden = next(o for o in op.listar_ordenes(conn, True) if o.nombre == "Orden 003")
+        assert {i.producto: i.dosis_ha for i in orden.insumos} == {"Atrazina": 3, "Glifosato 66%": 2}
+
+
+def test_al_corregir_una_labor_se_dice_en_el_que_se_agrega(decir, corregir, stock, atrazina):
+    stock(p66=200)
+    decir("con atrazina", atrazina)
+    decir("sí")
+    assert "- Glifosato 66%: nada → 2 l/ha. Es el que tiene stock.\n" in corregir("me faltó el glifosato, 2 litros", glifo())
+    decir("sí")
+    r = corregir("el glifosato era 3", glifo(dosis_ha=3))
+    assert "- Glifosato 66%: 2 l/ha → 3 l/ha\n" in r and "tiene stock" not in r

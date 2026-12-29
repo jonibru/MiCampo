@@ -1648,7 +1648,7 @@ class Worker:
         tipo = TIPOS[carga["tipo"]]
         texto = tipo.confirmacion(carga["datos"], revision)
         anterior = carga.get("reemplaza")
-        cambios = tipo.confirmacion_cambios(revision) if anterior and carga["tipo"] == "labor" else None
+        cambios = tipo.confirmacion_cambios(carga["datos"], revision) if anterior and carga["tipo"] == "labor" else None
         if cambios:
             texto = "\n".join([textos.CORRIJO_LABOR.format(resumen=anterior["resumen"]), cambios, textos.CORRIJO])
         elif anterior:
@@ -1733,7 +1733,7 @@ class Worker:
             notas = [textos.ORDENES_LISTAS if varias else textos.ORDEN_LISTA]
         notas += [textos.ORDEN_REEMPLAZA.format(orden=d["reemplaza_a"]) for d in datos if d["reemplaza_a"]]
         if not all(hechas):                       # no pide el Sí: lo que se eligió sin preguntar se dice acá (RB-26)
-            elegidos = [i["nombre"] for d in datos if not d["reemplaza_a"] for i in d["insumos"] if i.get("por_stock")]
+            elegidos = [i["nombre"] for d in datos for i in d["insumos"] if i.pop("por_stock", False)]   # se dice una sola vez
             notas += [textos.ORDEN_POR_STOCK.format(producto=nombre) for nombre in dict.fromkeys(elegidos)]
         notas += [textos.ORDEN_TANQUE.format(equipo=d["equipo"]) for d in datos if d["tanque_guardado"]]
         salida.textos.append("\n\n".join(notas))
