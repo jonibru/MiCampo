@@ -32,7 +32,7 @@ silobolsa = "Casa-01"
 
 [[turnos]]
 persona = "Pasame los márgenes de todos los lotes de girasol"
-contiene = ["Cuánto deja cada lote", "Lote 1, Girasol 2026/27, cosechado: US$ 22.000", "entran US$ 35.000 y cuesta US$ 13.000", "Lote 2, Girasol 2026/27"]
+contiene = ["Cuánto deja cada lote", "Lote 1, Girasol 2026/27, lleva 100 t: US$ 22.000", "Ojo: la cuenta toma solo lo cosechado hasta ahora en Lote 1", "entran US$ 35.000 y cuesta US$ 13.000", "Lote 2, Girasol 2026/27"]
 
 [resultado]
 silobolsas = { "Casa-01" = 100 }
