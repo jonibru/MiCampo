@@ -422,3 +422,10 @@ def test_gasoil_junto_con_otros_productos_dice_los_litros(canal, modelo, est, ma
     assert canal.textos()[0] == ("El combustible no lo cargo desde la factura (10.000 l de Diesel 500): mandámelo por audio "
                                  "o por texto.")
     assert canal.ultimo().texto.startswith("Compra: 200 l de Glifosato 48%")
+
+
+def test_la_factura_de_vicia_del_informe(canal, modelo, est, mandar):
+    """Con Vicia ya en la lista de cultivos, va como cultivo y no hay nada que preguntar."""
+    modelo.documento = facturas.leida(facturas.renglon("Vicia Villosa Massa", cultivo="vicia", **SEMILLA))
+    mandar(est["tel_dueno"])
+    assert "Villosa Massa: $ 1.000.000 en total; producto nuevo: semilla de Vicia, en bolsas de 25 kg" in canal.ultimo().texto
