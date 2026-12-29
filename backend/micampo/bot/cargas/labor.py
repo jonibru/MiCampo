@@ -1786,6 +1786,8 @@ class Labor:
             precio = (f" a US$ {fmt_numero(dicho['precio_usd'])} por {_POR.get(i.unidad_producto)}"
                       if costos and dicho.get("precio_usd") is not None else "")
             linea += f" Lo agrego del catálogo{precio}."
+        elif dicho.get("por_stock"):                 # RB-26: había varios y se eligió sin preguntar
+            linea += " Es el que tiene stock."
         return linea
 
     @staticmethod

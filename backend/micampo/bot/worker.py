@@ -1732,6 +1732,9 @@ class Worker:
         else:
             notas = [textos.ORDENES_LISTAS if varias else textos.ORDEN_LISTA]
         notas += [textos.ORDEN_REEMPLAZA.format(orden=d["reemplaza_a"]) for d in datos if d["reemplaza_a"]]
+        if not all(hechas):                       # no pide el Sí: lo que se eligió sin preguntar se dice acá (RB-26)
+            elegidos = [i["nombre"] for d in datos if not d["reemplaza_a"] for i in d["insumos"] if i.get("por_stock")]
+            notas += [textos.ORDEN_POR_STOCK.format(producto=nombre) for nombre in dict.fromkeys(elegidos)]
         notas += [textos.ORDEN_TANQUE.format(equipo=d["equipo"]) for d in datos if d["tanque_guardado"]]
         salida.textos.append("\n\n".join(notas))
         salida.saludo_en = 0 if antes else len(salida.textos) - 1

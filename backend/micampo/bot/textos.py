@@ -137,6 +137,7 @@ ORDEN_LISTA = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *he
 ORDENES_LISTAS = "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*."
 ORDEN_REEMPLAZA = "Reemplaza a la {orden}, que quedó anulada."
 ORDEN_TANQUE = "Para las próximas órdenes con {equipo} uso el mismo tanque y caldo."
+ORDEN_POR_STOCK = "Puse {producto}, que es el que tiene stock. Si es otro, decime cuál."
 ORDEN_CANCELADA = "Listo, no armé la orden."
 ORDEN_DESPUES = "La orden la armo apenas terminemos con esto."
 # La orden de una aplicación dicha o ya cargada (pedido del 26/12/2026).

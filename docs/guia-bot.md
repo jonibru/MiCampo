@@ -71,7 +71,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 - Ya no se carga "personal propio". Una carpida hecha por la gente propia va con el precio de referencia o con costo 0, si así se dice.
 
 **Productos:**
-- Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno. Si lo dicho alcanza para saber cuál es ("soja 60i62", "la semilla de soja 67i70"), no pregunta (24/12).
+- Se pueden nombrar por marca o por nombre corto. Si hay varios parecidos, manda una lista numerada con el precio de cada uno. En una labor o una orden, si solo cambian en la concentración ("glifosato" al 66% y al 69%) y uno solo tiene stock, usa ese sin preguntar y lo dice: "Es el que tiene stock" (29/12/2026). Si no es ese, se corrige ("era al 69%"). En una compra pregunta siempre. Si lo dicho alcanza para saber cuál es ("soja 60i62", "la semilla de soja 67i70"), no pregunta (24/12).
 - **La concentración dicha se respeta** (25/12): si se dice "Glufosinato 80%" y solo hay 20%, no lo cambia: muestra la lista con "Ninguno, crearlo nuevo". Si se corrige ("es el glufosinato al 80%"), toma ese y conserva la dosis. Vale en labores, órdenes y compras.
 - **"¿Por ha o en total?"** (25/12): lo pregunta solo si no se dijo y puede ser cualquiera de las dos ("100 cc de Curanto"). "2 litros de glifosato" va por ha y "200 litros de glifosato" es el total, sin preguntar.
 - **Dosis que no puede ser** (25/12): si el producto nunca se usó, avisa antes del "Sí" cuando da menos de 5 cc o 5 g por ha, o más de 20 l o kg (600 en fertilizantes). Si ya se usó, compara con el promedio, como siempre.
