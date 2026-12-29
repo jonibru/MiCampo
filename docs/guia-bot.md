@@ -128,7 +128,7 @@ Desde el 28/12. Una cosecha se carga una vez y suma al rinde del lote, al grano 
 - **Datos del camión (opcionales):** patente, carta de porte y humedad. No los pregunta. Si la carta de porte ya estaba, avisa.
 - **Varias cosas en un mensaje:** se calculan juntas y en orden ("mandá 30 y vendé el resto"). Se guarda lo que se mostró: si entre la confirmación y el "Sí" cambió el saldo, muestra los números nuevos y vuelve a preguntar.
 - **Kilos que parecen ya cargados:** si la silobolsa ya tenía esos kilos, pregunta si es la misma o es otra. Si es la misma, los une y no los suma dos veces.
-- **Un acopio que se parece a otro ya cargado** ("unidad agrícola", mal transcripto): pregunta si es ese o uno nuevo, para no repartir el grano en dos.
+- **Un acopio que se parece a otro ya cargado** ("unidad agrícola", mal transcripto): pregunta si es ese o uno nuevo, para no repartir el grano en dos. Se contesta con el número o el nombre; "no", "otro" y "un acopio nuevo" valen como uno nuevo.
 - **Alquiler con grano:** baja el grano guardado y queda anotado como alquiler, no como venta. En el margen el alquiler se resta una sola vez.
 - La siembra del lote tiene que estar cargada. Se corrige y se deshace como cualquier carga: al corregir una venta conserva el precio puesto en el panel. Si la silobolsa ya se vació, primero hay que deshacer eso.
 
@@ -228,9 +228,8 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
 - **¿Cuánto me deja? (24/12 y 29/12/2026):** "¿cuánto me deja Las 80?", "dame el margen del lote 3", "¿cuánto gané con el girasol?", "¿y si rinde 2.500?", "¿cuánto tengo que sacar para no perder?". Siempre dice cómo se llega: el ingreso (toneladas y precio), los costos (labores e insumos, embolsado, alquiler, cosecha, flete y comisión) y lo que queda, en US$, por ha y en % de lo que entra. Solo quien ve todo (RB-18).
   - **Lote ya cosechado:** usa los kilos que salieron. Lo vendido va a su precio y lo demás al de referencia, como en el panel. También después de cerrar el ciclo; si ya hay otro cultivo, hay que nombrar el grano.
   - **Lote sin cosechar:** es una estimación con rinde normal, y abajo cuánto dejaría con rinde bajo y bueno. Con un rinde dicho ("¿y si rinde 2.500?") prueba ese.
-  - **Varios lotes** ("¿cuánto me dejan los lotes de soja?"): un renglón por lote con lo que deja, lo que entra y lo que cuesta, y el total.
   - El rinde se puede decir en kilos, quintales o toneladas; la respuesta va siempre en kg/ha. Un número chico sin unidad ("si rinde 25") no se adivina: se pregunta.
-  - **Varios lotes:** un renglón por lote y el total, con los ya cerrados de la última campaña de cada grano. Si el ciclo sigue abierto dice cuánto lleva cosechado ("lleva 30 t") y avisa junto al total que puede cambiar. También avisa si hay costos incompletos.
+  - **Varios lotes** ("¿cuánto me dejan los lotes de soja?"): un renglón por lote con lo que deja, lo que entra y lo que cuesta, y el total, con los ya cerrados de la última campaña de cada grano (si les falta algún dato, lo dice). Si el ciclo sigue abierto dice cuánto lleva cosechado ("lleva 30 t") y avisa junto al total que puede cambiar. También avisa si hay costos incompletos.
   - Si algo ya se vendió con precio, no usa la cuenta hecha a mano: dice qué dato falta, como el panel.
   - Si faltan datos, dice cuáles y dónde se cargan. Por WhatsApp no se cambian los números.
   - Avisa si hay labores con el costo incompleto, y qué les falta, o si se cargaron gastos después de guardar la cuenta a mano.
