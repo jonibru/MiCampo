@@ -90,7 +90,7 @@ describe("valores por cultivo", () => {
     await porCultivo();
     const soja = screen.getByRole("listitem", { name: "Soja" });
     expect(soja).toHaveTextContent("Rindes, en kg por haBajo1.500Normal2.200Bueno3.000");
-    expect(soja).toHaveTextContent("Cosecha: US$ 60 por ha");
+    expect(soja).toHaveTextContent("Cosecha: US$ 60,00 por ha");
     expect(soja).toHaveTextContent("Flete y comisión: US$ 56 por tonelada");
     expect(soja).toHaveTextContent("Gasto total: sin cargar");
     expect(screen.getByRole("listitem", { name: "Cebada" })).toHaveTextContent("Rindes: sin cargar");
@@ -116,7 +116,7 @@ describe("valores por cultivo", () => {
     const soja = screen.getByRole("listitem", { name: "Soja" });
     expect(soja).toHaveTextContent("Normal2.400");
     expect(estadoSimulada().granos["cu-1"].flete).toBe("40"); // con el que se paga cada orden
-    expect(soja).toHaveTextContent("Gasto total: US$ 320,5 por ha");
+    expect(soja).toHaveTextContent("Gasto total: US$ 320,50 por ha");
   });
 
   it("el precio de venta se carga acá, con su fecha, y después no se puede dejar vacío", async () => {

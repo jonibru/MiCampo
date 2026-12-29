@@ -6,12 +6,13 @@ import type { Combustible, SaldoCombustible } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { Ampliable } from "../ui/FilaCarga";
 import { SolapasCompras } from "../ui/SolapasCompras";
 import { TanqueGasoil } from "../ui/TanqueGasoil";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaRelativa, hoy, sumarDias } from "../util/fechas";
-import { formatearSinCeros } from "../util/numeros";
+import { enTotal } from "../util/numeros";
 import { DetalleGasoil, DialogoAnularGasoil, litros, sinSigno, tituloAnular } from "./gasoil/comunes";
 
 // Gasoil (RF-45, decisión del 23/12/2026): cuánto queda a favor, con un tanque que se vacía a medida que lo traen, y
@@ -42,10 +43,7 @@ export function Gasoil() {
         <section className="hoja"><Cargando /></section>
       ) : falloSinDatos(consulta) ? (
         <section className="hoja">
-          <Aviso tipo="error">
-            {consulta.error.message}{" "}
-            <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-          </Aviso>
+          <AvisoReintentar consulta={consulta} />
         </section>
       ) : (
         <>
@@ -63,7 +61,7 @@ export function Gasoil() {
               <>
                 <p className="historial__total">
                   Últimos 12 meses
-                  {verCostos && Number(consulta.data.total_usd) > 0 && <> · US$ {formatearSinCeros(consulta.data.iva?.total_usd ?? consulta.data.total_usd!)}{consulta.data.iva && " con IVA"} anotados, no suman a los costos</>}
+                  {verCostos && Number(consulta.data.total_usd) > 0 && <> · {enTotal(consulta.data.iva?.total_usd ?? consulta.data.total_usd!)}{consulta.data.iva && " con IVA"} anotados, no suman a los costos</>}
                 </p>
                 <ul className="lista" aria-label="Gasoil comprado y traído">
                   {consulta.data.cargas.map((c) => <Movimiento key={c.id} carga={sinImportes(c, verCostos)} alAnular={() => setAAnular(c)} />)}

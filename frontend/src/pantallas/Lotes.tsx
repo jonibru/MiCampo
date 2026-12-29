@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useCampos } from "../api/campos";
 import { falloSinDatos } from "../api/consultas";
@@ -10,13 +11,18 @@ import { AvisoReintentar } from "../ui/Dato";
 import { FiltroActivo, useFiltro } from "../ui/filtro";
 import { sinCostoTodavia } from "../ui/gasto";
 import { cultivoDelLote, estadoDelLote, lotesDe, tieneCultivo, type LoteDeCampo } from "../ui/lotes";
+import { Icono } from "../ui/iconos";
 import { surcoDe } from "../ui/surco";
 import { useOrigen } from "../ui/volver";
 import { hoy } from "../util/fechas";
-import { formatearImporte, formatearSinCeros, multiplicarTextos, sumarTextos } from "../util/numeros";
+import { coincide } from "../util/texto";
+import { enTotal, formatearSinCeros, porHa, sumarTextos } from "../util/numeros";
 
 // Lotes (RF-44, rediseño del 24/12/2026): una ficha por lote, para entrar a cada uno. Cargar, editar y archivar campos y
 // lotes sigue en Más > Campos y lotes.
+
+/** Con estos o menos se ven todos juntos: no hace falta buscar. */
+const POCOS = 6;
 
 const VER = [["con-cultivo", "Con cultivo"], ["preparacion", "En preparación"]] as const;
 
@@ -53,6 +59,8 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
   const [ver, quitar] = useFiltro(VER.map(([v]) => v));
   const [parametros, setParametros] = useSearchParams();
   const cultivo = parametros.get("cultivo");
+  // Lo escrito va también en la dirección: al volver de un lote, la lista sigue igual.
+  const [buscado, setBuscado] = useState(parametros.get("buscar") ?? "");
   const { state } = useLocation();
   const gasto = useGastoDeLotes(lotes, verCostos);
   const hoyAr = hoy();
@@ -78,7 +86,8 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
   const esperando = orden === "actividad" ? labores.isPending : orden === "costo" && gasto.isPending;
   const sinDato = orden === "actividad" ? labores.isError && !labores.data : orden === "costo" && !!gasto.error;
   const juntos = sinDato || orden === "campo";
-  const vistos = [...(delCultivo.length > 0 ? delCultivo : lotes.filter((l) => ver === null || tieneCultivo(l) === (ver === "con-cultivo")))]
+  const elegidos = delCultivo.length > 0 ? delCultivo : lotes.filter((l) => ver === null || tieneCultivo(l) === (ver === "con-cultivo"));
+  const vistos = elegidos.filter((l) => coincide(`${l.nombre} ${l.campo}`, buscado))
     .sort((a, b) => (juntos ? 0 : orden === "actividad" ? actividad(b).localeCompare(actividad(a)) : gastado(b) - gastado(a)) || porCampo(a, b));
   const campos = [...new Set(vistos.map((l) => l.campo))];
 
@@ -92,6 +101,14 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
   }
   return (
     <>
+      {lotes.length > POCOS && (
+        <div className="campo lotes__buscar">
+          <label className="solo-lector" htmlFor="lotes-buscar">Buscar un lote</label>
+          <Icono nombre="buscar" tamano={22} />
+          <input id="lotes-buscar" type="search" autoComplete="off" placeholder="Buscar un lote o un campo" value={buscado}
+            onChange={(e) => { setBuscado(e.target.value); cambiar("buscar", e.target.value.trim() || null); }} />
+        </div>
+      )}
       {delCultivo.length > 0 ? <FiltroActivo texto={`Solo ${cultivoDelLote(delCultivo[0]).toLowerCase()}`} alQuitar={quitar} /> : (
         <div className="solapas" role="group" aria-label="Qué lotes ver">
           <button type="button" className={`boton${ver === null ? " boton--elegido" : ""}`} aria-pressed={ver === null} onClick={quitar}>Todos</button>
@@ -107,7 +124,9 @@ function Fichas({ lotes }: { lotes: LoteDeCampo[] }) {
         </select>
       )}
       {sinDato && <Aviso tipo="atencion">No se pudo cargar {orden === "costo" ? "el costo" : "lo último que se hizo"}: los lotes están por campo.</Aviso>}
-      {vistos.length === 0 ? (
+      {vistos.length === 0 && elegidos.length > 0 ? (
+        <section className="hoja" role="status"><p className="vacio" style={{ paddingBottom: 0 }}>No hay ningún lote con ese nombre{(ver !== null || delCultivo.length > 0) && " entre los que elegiste"}.</p></section>
+      ) : vistos.length === 0 ? (
         <section className="hoja"><p className="vacio">{ver === "preparacion" ? "No hay lotes en preparación: están todos sembrados." : "Todavía no hay lotes sembrados."}</p></section>
       ) : esperando ? <Cargando /> : juntos ? campos.map((campo) => {
         const suyos = vistos.filter((l) => l.campo === campo);
@@ -127,10 +146,10 @@ function Ficha({ lote: l, gasto, verCostos, conTotal, conCampo }: {
 }) {
   const origen = useOrigen();
   // Ordenados por costo, debajo del costo por ha va el total.
-  const total = conTotal && verCostos && gasto && Number(gasto.total_usd) > 0 ? formatearImporte(multiplicarTextos([gasto.total_usd], 0) ?? gasto.total_usd, "USD") : null;
+  const total = conTotal && verCostos && gasto && Number(gasto.total_usd) > 0 ? enTotal(gasto.total_usd) : null;
   const costo = !verCostos || !gasto ? null
     : sinCostoTodavia(gasto.total_usd, gasto.incompletas) ? "Sin costo todavía"
-    : gasto.total_ha_usd && Number(gasto.total_usd) > 0 ? `${formatearImporte(gasto.total_ha_usd, "USD")}/ha` : null;
+    : gasto.total_ha_usd && Number(gasto.total_usd) > 0 ? porHa(gasto.total_ha_usd) : null;
   return (
     <li>
       <Link className="lote-ficha" to={`/lotes/${encodeURIComponent(l.id)}`} state={origen()}

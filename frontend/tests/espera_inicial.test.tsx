@@ -35,7 +35,7 @@ describe("espera inicial", () => {
       .filter((r) => r.style.background || r.style.backgroundColor).map((r) => r.selectorText);
     expect(fondos).toEqual([]);
     // El relleno que gana en la tolva: la regla de la apertura, más específica y posterior, sobre el blanco general.
-    const rellenos = de(espera.querySelector(".cargando__fondo-tolva")!).map((r) => r.style.fill).filter(Boolean);
+    const rellenos = de(espera.querySelector(".chimango__tolva")!).map((r) => r.style.fill).filter(Boolean);
     expect(rellenos.at(-1)).toBe("none");
   });
 

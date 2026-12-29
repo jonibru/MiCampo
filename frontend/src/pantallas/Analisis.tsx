@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useCampos } from "../api/campos";
 import { falloSinDatos } from "../api/consultas";
@@ -16,7 +16,7 @@ import { comparables, lotesDe, type GrupoComparable, siembrasDe } from "../ui/lo
 import { surcoDeCultivo } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, hoy } from "../util/fechas";
-import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
+import { enTotal, formatearMm, formatearSinCeros, porHa, sumarTextos, valorHa } from "../util/numeros";
 
 // Análisis (pedido del 24/12/2026): los lotes del mismo cultivo y la misma campaña, uno al lado del otro. Cuánto llevan
 // gastado por ha y de dónde sale la diferencia, solo para quien ve costos (RB-18); qué se hizo en cada uno, para todos.
@@ -103,15 +103,15 @@ function GastoPorHa({ g, ciclos }: { g: GastoCampana; ciclos: GastoCiclo[] }) {
   return (
     <>
       {sinCostoTodavia(g.total_usd, g.incompletas) ? <p className="suave" style={{ marginTop: 0 }}>Todavía no hay ningún costo cargado.</p>
-        : g.total_ha_usd && <p className="suave" style={{ marginTop: 0 }}>El promedio de {g.nombre} es {formatearImporte(g.total_ha_usd, "USD")} por ha.</p>}
+        : g.total_ha_usd && <p className="suave" style={{ marginTop: 0 }}>El promedio de {g.nombre} es {porHa(g.total_ha_usd)}.</p>}
       <ul className="filas" aria-label="Gasto por ha de cada lote">
         {ciclos.map((c) => (
           <li key={c.id}>
             <Link className="fila" to={`/lotes/${encodeURIComponent(c.lote!.id)}`} state={origen()}>
               <span className="fila__textos">
                 <BarraDato titulo={c.lote!.nombre} valor={Number(c.total_ha_usd ?? 0)} mayor={mayor} clase={`surco--${surcoDeCultivo(g.cultivo.nombre)}`}
-                  dato={sinCostoTodavia(c.total_usd, c.incompletas) ? "Sin costo todavía" : `${formatearImporte(c.total_ha_usd ?? "0", "USD")}/ha`}
-                  nota={`${c.lote!.campo} · ${formatearSinCeros(c.ha_limpias)} ha · ${formatearImporte(c.total_usd, "USD")}${c.incompletas > 0 ? " · costo incompleto" : ""}`} />
+                  dato={sinCostoTodavia(c.total_usd, c.incompletas) ? "Sin costo todavía" : porHa(c.total_ha_usd ?? "0")}
+                  nota={`${c.lote!.campo} · ${formatearSinCeros(c.ha_limpias)} ha · ${enTotal(c.total_usd)} en total${c.incompletas > 0 ? " · costo incompleto" : ""}`} />
               </span>
               <span className="flecha"><Icono nombre="seguir" /></span>
             </Link>
@@ -124,6 +124,7 @@ function GastoPorHa({ g, ciclos }: { g: GastoCampana; ciclos: GastoCiclo[] }) {
 }
 
 const resta = (a: string, b: string) => sumarTextos([a, b.startsWith("-") ? b.slice(1) : `-${b}`]);
+const dosDecimales = (t: string) => valorHa(t).replace("US$ ", "");
 const sinSigno = (t: string) => t.replace(/^-/, "");
 
 /** Dos lotes, concepto por concepto, y en qué se separan. */
@@ -159,20 +160,45 @@ function Diferencia({ ciclos, elegido }: { ciclos: GastoCiclo[]; elegido: string
       <div className="nota" role="status">
         {Number(total) === 0 ? <strong>Llevan gastado lo mismo por ha.</strong> : (
           <>
-            <strong>{mas.lote!.nombre} lleva {formatearImporte(sinSigno(total), "USD")} más por ha.</strong>
+            <strong>{mas.lote!.nombre} lleva {valorHa(sinSigno(total))} más por ha.</strong>
             {causa && <p>Donde más se separan es en {causa.nombre.toLowerCase()}: {cuantas(labores(mas, causa.tipo))} en {mas.lote!.nombre} y {cuantas(labores(menos, causa.tipo))} en {menos.lote!.nombre}.</p>}
           </>
         )}
         {incompletas.length > 0 && <p>{incompletas.join(" y ")} {incompletas.length === 1 ? "tiene" : "tienen"} labores con costo incompleto: puede cambiar.</p>}
       </div>
+      <BarrasDeDiferencia filas={filas} a={ca.lote!.nombre} b={cb.lote!.nombre} />
       <table className="comparar" aria-label="Gasto por ha de cada labor, en US$">
         <thead><tr><th scope="col">US$ por ha</th><th scope="col">{ca.lote!.nombre}</th><th scope="col">{cb.lote!.nombre}</th></tr></thead>
         <tbody>
-          {filas.map((f) => <tr key={f.tipo}><th scope="row">{f.nombre}</th><td>{formatearSinCeros(f.va)}</td><td>{formatearSinCeros(f.vb)}</td></tr>)}
-          <tr className="comparar__total"><th scope="row">Total</th><td>{formatearSinCeros(ca.total_ha_usd ?? "0")}</td><td>{formatearSinCeros(cb.total_ha_usd ?? "0")}</td></tr>
+          {filas.map((f) => <tr key={f.tipo}><th scope="row">{f.nombre}</th><td>{dosDecimales(f.va)}</td><td>{dosDecimales(f.vb)}</td></tr>)}
+          <tr className="comparar__total"><th scope="row">Total</th><td>{dosDecimales(ca.total_ha_usd ?? "0")}</td><td>{dosDecimales(cb.total_ha_usd ?? "0")}</td></tr>
         </tbody>
       </table>
     </section>
+  );
+}
+
+/** Labor por labor, cuál de los dos gastó más y cuánto: la barra sale para el lado de ese lote y el número va escrito (29/12/2026). */
+function BarrasDeDiferencia({ filas, a, b }: { filas: { tipo: string; nombre: string; dif: string }[]; a: string; b: string }) {
+  const distintas = filas.filter((f) => Number(f.dif) !== 0);
+  if (distintas.length === 0) return null;
+  const mayor = Math.abs(Number(distintas[0].dif));
+  return (
+    <ul className="diferencias" aria-label="Diferencia por ha de cada labor">
+      {distintas.map((f) => {
+        const deA = Number(f.dif) > 0;
+        return (
+          <li key={f.tipo}>
+            <b>{f.nombre}</b>
+            <span className="diferencias__dato">{valorHa(sinSigno(f.dif))} más por ha en {deA ? a : b}</span>
+            <span className={`diferencias__barra diferencias__barra--${deA ? "a" : "b"}`} aria-hidden="true">
+              <span style={{ "--parte": `${(Math.abs(Number(f.dif)) / mayor) * 50}%` } as CSSProperties} />
+            </span>
+          </li>
+        );
+      })}
+      <li className="diferencias__lados" aria-hidden="true"><span>← {a}</span><span>{b} →</span></li>
+    </ul>
   );
 }
 

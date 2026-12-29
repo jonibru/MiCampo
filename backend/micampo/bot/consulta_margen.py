@@ -37,7 +37,7 @@ MAX_NOMBRES = 4                                  # en un aviso de la lista; con 
 FALTA_LOTE = ("¿De qué lote? Preguntame de nuevo con el nombre del lote, por ejemplo «¿cuánto me deja el lote 3?».")
 NO_ENTENDI_RINDE = ("No entendí con qué rinde. Decímelo en kilos por ha, por ejemplo «¿cuánto me deja el lote 3 si rinde "
                     "2.500 kilos?».")
-DONDE = "Se carga en el panel: Más, «¿Cuánto me deja?»."
+DONDE = "Se carga en el panel: Más, «Cuentas de rendimiento»."
 ESTIMACION = {False: "Es una estimación con los datos del lote y los valores de referencia.",
               True: "Es una estimación con la cuenta hecha a mano en el panel."}
 

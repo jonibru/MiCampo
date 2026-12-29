@@ -18,7 +18,7 @@ from micampo.operaciones import referencias as ref
 
 HOY = date(2026, 12, 3)
 ESTIMACION = "Es una estimación con la cuenta hecha a mano en el panel."
-DONDE = "Se carga en el panel: Más, «¿Cuánto me deja?»."
+DONDE = "Se carga en el panel: Más, «Cuentas de rendimiento»."
 
 
 @pytest.fixture

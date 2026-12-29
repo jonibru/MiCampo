@@ -325,7 +325,7 @@ describe("en el lote y en el historial", () => {
     expect(margen.getByText("Cuánto dejaría")).toBeInTheDocument();
     expect(margen.getByText("Alquiler").parentElement).toHaveTextContent("Alquiler− US$ 20.000 · 20%");
     expect(margen.getByText("Queda").parentElement).toHaveTextContent("QuedaUS$ 35.000 · 35%");
-    expect(margen.getByText(/US\$ 292 por ha/)).toBeInTheDocument();
+    expect(margen.getByText(/US\$ 291,67 por ha/)).toBeInTheDocument();
   });
 
   it("dice qué falta para el margen", async () => {

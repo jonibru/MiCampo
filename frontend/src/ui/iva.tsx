@@ -1,12 +1,13 @@
 import { Fragment } from "react";
 import type { Iva, IvaCompra, LineaIva, Moneda } from "../api/tipos";
-import { multiplicarTextos, formatearImporte, formatearSinCeros, partirTexto, restarTextos, sumarTextos } from "../util/numeros";
+import { enTotal, multiplicarTextos, formatearImporte, formatearSinCeros, partirTexto, restarTextos, sumarTextos } from "../util/numeros";
 
 // El IVA de insumos y gasoil (pedido del 26/12/2026). Los costos van siempre sin IVA y el IVA lo calcula el backend: acá solo
 // se muestra. En una compra, al final y una sola vez (IvaFinal); en el gasto de un lote, una labor o una campaña, aparte del
 // total (IvaAparte). Si está apagado o la persona no ve costos, `iva` no viene y no aparece nada (RB-18).
 
 const importe = (v: string, m: Moneda) => formatearImporte(v, m).replace(" ", "\u00a0"); // el "$" no queda solo al cortar el renglón
+const total = (v: string) => enTotal(v).replace(" ", "\u00a0"); // en un gasto, como los demás totales: sin centavos
 const tasa = (l: LineaIva) => `IVA ${formatearSinCeros(l.alicuota)}%`;
 
 /** Lo de una compra en su moneda: en pesos si se cargó en pesos. */
@@ -76,11 +77,11 @@ export function IvaAparte({ iva }: { iva: Iva | undefined }) {
   return (
     <section aria-label="IVA" className="iva-aparte">
       <dl className="datos">
-        <dt className="iva__rotulo">IVA de insumos</dt><dd>{importe(iva.iva_usd, "USD")}</dd>
+        <dt className="iva__rotulo">IVA de insumos</dt><dd>{total(iva.iva_usd)}</dd>
         {iva.lineas.map((l) => (
           <Fragment key={l.alicuota}>
-            <dt className="datos__junto">{tasa(l)}<small className="datos__nota">sobre {importe(l.base_usd ?? "0", "USD")}</small></dt>
-            <dd className="datos__junto">{importe(l.iva_usd ?? "0", "USD")}</dd>
+            <dt className="datos__junto">{tasa(l)}<small className="datos__nota">sobre {total(l.base_usd ?? "0")}</small></dt>
+            <dd className="datos__junto">{total(l.iva_usd ?? "0")}</dd>
           </Fragment>
         ))}
       </dl>

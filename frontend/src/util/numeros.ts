@@ -117,3 +117,16 @@ export function formatearMm(texto: string): string {
 export function formatearImporte(texto: string, moneda: "ARS" | "USD"): string {
   return `${moneda === "USD" ? "US$" : "$"} ${formatearSinCeros(texto)}`;
 }
+
+/** Un valor por ha, siempre con dos decimales (29/12/2026): "82.1" → "US$ 82,10". Donde va suelto se usa `porHa`, que dice la unidad. */
+export const valorHa = (texto: string, moneda: "ARS" | "USD" = "USD"): string =>
+  `${moneda === "USD" ? "US$" : "$"} ${formatearNumero(multiplicarTextos([texto], 2) ?? texto)}`;
+
+/** "US$ 82,10 por ha": un costo por ha lleva siempre escrito que es por ha, para no confundirlo con el total (29/12/2026). */
+export const porHa = (texto: string, moneda: "ARS" | "USD" = "USD"): string => `${valorHa(texto, moneda)} por ha`;
+
+/** Un total, sin centavos (29/12/2026): "18474.30" → "US$ 18.474". Si no llega a 1 van los centavos: "US$ 0" es solo un cero real. */
+export function enTotal(texto: string, moneda: "ARS" | "USD" = "USD"): string {
+  const entero = multiplicarTextos([texto], 0) ?? texto;
+  return formatearImporte(Number(entero) === 0 && Number(texto) !== 0 ? texto : entero, moneda);
+}

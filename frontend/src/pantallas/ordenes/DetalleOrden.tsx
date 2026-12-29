@@ -6,6 +6,7 @@ import { comparteArchivos, useAnularOrden, useHacerOrden, useMandarPdf, useOrden
 import type { Orden } from "../../api/tipos";
 import { AvisoAnulada, DialogoAnularCarga } from "../../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../../ui/comunes";
+import { AvisoReintentar } from "../../ui/Dato";
 import { Dibujo } from "../../ui/dibujos";
 import { ParaPagarLabor } from "../../ui/margen";
 import { TablaTachadas, useDesdeArriba } from "../../ui/ordenes";
@@ -49,10 +50,7 @@ export function DetalleOrden() {
       <>
         <Encabezado titulo="Orden" volver={volver} />
         {consulta.isPending ? <Cargando /> : !noExiste && falloSinDatos(consulta) ? (
-          <Aviso tipo="error">
-            {consulta.error.message}{" "}
-            <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-          </Aviso>
+          <AvisoReintentar consulta={consulta} />
         ) : (
           <section className="hoja">
             <p style={{ marginTop: 0 }}>No encontramos esa orden. Puede estar anulada.</p>

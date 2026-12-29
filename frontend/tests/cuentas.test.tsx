@@ -65,16 +65,16 @@ describe("la calculadora", () => {
     await usuario.selectOptions(screen.getByLabelText("Lote"), "lo-2");
     await usuario.selectOptions(screen.getByLabelText("Cultivo"), "cu-5");
     await poner(usuario, GASTOS, "120");
-    expect(deja()[1]).toBe("31"); // 1700 × 0,124 − 120 − 60
+    expect(deja()[1]).toBe("30,80"); // 1700 × 0,124 − 120 − 60
     expect(screen.queryByText(/^La cuenta no incluye/)).not.toBeInTheDocument();
     await usuario.clear(screen.getByLabelText(COSECHA));
     await usuario.clear(screen.getByLabelText(FLETE));
     // 1700 × 0,18 − 120
-    expect(deja()[1]).toBe("186");
+    expect(deja()[1]).toBe("186,00");
     expect(screen.getByText("La cuenta no incluye la cosecha y el flete.")).toBeInTheDocument();
     await poner(usuario, COSECHA, "45");
     await poner(usuario, FLETE, "50");
-    expect(deja()[1]).toBe("56"); // 1700 × 0,13 − 165
+    expect(deja()[1]).toBe("56,00"); // 1700 × 0,13 − 165
     expect(document.querySelector(".rindes__normal small")).toHaveTextContent(/^34\s%$/);
     expect(totales()[1]).toBe("4.480"); // 80 ha
     expect(screen.queryByText(/^La cuenta no incluye/)).not.toBeInTheDocument();
@@ -100,14 +100,14 @@ describe("la calculadora", () => {
     await listo();
     await usuario.selectOptions(screen.getByLabelText("Lote"), "lo-1");
     expect(screen.getByLabelText("Cultivo")).toHaveValue("cu-1");
-    expect(screen.getByText("US$ 100")).toBeInTheDocument(); // 12.000 en 120 ha
-    expect(deja()[1]).toBe("377"); // 2200 × 0,244 − 100 − 60
+    expect(screen.getByText("US$ 100,00 por ha")).toBeInTheDocument(); // 12.000 en 120 ha
+    expect(deja()[1]).toBe("376,80"); // 2200 × 0,244 − 100 − 60
     expect(screen.getByText(/^La cuenta no incluye lo que falta gastar/)).toBeInTheDocument();
     await poner(usuario, "Falta gastar en US$ por ha", "60");
-    expect(deja()[1]).toBe("317");
+    expect(deja()[1]).toBe("316,80");
     await usuario.click(screen.getByRole("button", { name: "A mano" }));
     await poner(usuario, GASTOS, "300");
-    expect(deja()[1]).toBe("177");
+    expect(deja()[1]).toBe("176,80");
     await usuario.selectOptions(screen.getByLabelText("Cultivo"), "cu-5");
     expect(screen.queryByRole("button", { name: "Los del lote" })).not.toBeInTheDocument();
   });
@@ -118,14 +118,14 @@ describe("la calculadora", () => {
     const { usuario } = abrir("dueno", `${RUTA}?lote=lo-2&cultivo=cu-5`);
     await listo();
     await poner(usuario, GASTOS, "20");
-    expect(deja()[1]).toBe("101"); // 1700 × 0,124 − 80, menos 100 kg de soja a US$ 300
+    expect(deja()[1]).toBe("100,80"); // 1700 × 0,124 − 80, menos 100 kg de soja a US$ 300
     const unidad = screen.getByLabelText("En qué se paga el alquiler");
     await usuario.selectOptions(unidad, "usd");
     await poner(usuario, "Alquiler", "50");
-    expect(deja()[1]).toBe("81");
+    expect(deja()[1]).toBe("80,80");
     await usuario.selectOptions(unidad, "pct");
     await poner(usuario, "Alquiler", "20");
-    expect(deja()[1]).toBe("89"); // 1700 × 0,8 × 0,124 − 80
+    expect(deja()[1]).toBe("88,64"); // 1700 × 0,8 × 0,124 − 80
     await poner(usuario, "Alquiler", "120");
     expect(screen.getByRole("alert")).toHaveTextContent("No puede pasar del 100 %.");
   });

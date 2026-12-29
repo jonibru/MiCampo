@@ -6,7 +6,8 @@ import { useGranos } from "../api/granos";
 import { useAnularSilobolsa, useSilobolsa } from "../api/silobolsas";
 import type { Silobolsa } from "../api/tipos";
 import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
-import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { Cargando, Encabezado } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { Dibujo } from "../ui/dibujos";
 import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsas";
 import { useOrigen, useVolver } from "../ui/volver";
@@ -34,10 +35,7 @@ export function DetalleSilobolsa() {
       <>
         <Encabezado titulo="Silobolsa" volver={volver} />
         {consulta.isPending ? <Cargando /> : !noExiste && falloSinDatos(consulta) ? (
-          <Aviso tipo="error">
-            {consulta.error.message}{" "}
-            <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-          </Aviso>
+          <AvisoReintentar consulta={consulta} />
         ) : (
           <section className="hoja">
             <p style={{ marginTop: 0 }}>No encontramos esa silobolsa. Puede estar anulada.</p>

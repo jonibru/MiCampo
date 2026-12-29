@@ -49,13 +49,13 @@ typography:
   title:
     fontFamily: "Archivo, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
     fontSize: "1.15rem"
-    fontWeight: 740
+    fontWeight: 700
     lineHeight: 1.22
     letterSpacing: "-0.02em"
   value:
     fontFamily: "Archivo, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
     fontSize: "1.5rem"
-    fontWeight: 780
+    fontWeight: 800
     lineHeight: 1.15
     letterSpacing: "-0.03em"
   body:
@@ -71,7 +71,7 @@ typography:
   label:
     fontFamily: "Archivo, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
     fontSize: "0.875rem"
-    fontWeight: 620
+    fontWeight: 600
 rounded:
   chico: "8px"
   boton: "12px"
@@ -168,6 +168,8 @@ Todo lo demás es sobrio: números alineados, un color por cultivo y una acción
 
 Soja #267347, maíz #e5ac33, trigo #eab888, sorgo #6f3522, algodón #aebcb0, girasol #d65a16, en preparación #a7764a. Un cultivo sin color propio usa el de la soja; un lote sin ciclo, el de preparación. La lluvia va en azul (#1f6575 en barras, #18556c en texto, #e6f2f4 de fondo).
 
+En qué se va el gasto (29/12/2026) va en ciruela, que no es de ningún cultivo: servicios #5d3f66, insumos #a184a8 y otros #d6c8d9.
+
 ### Neutral
 
 - **Fondo** (#f2f4eb) y **blanco**: la pantalla y las tarjetas.
@@ -190,15 +192,19 @@ Soja #267347, maíz #e5ac33, trigo #eab888, sorgo #6f3522, algodón #aebcb0, gir
 ### Hierarchy
 
 - **Display** (Saira 800 inclinada, 1.45rem; 1.75rem en la compu y hasta 2.6rem en su Inicio): el título de cada pantalla, blanco sobre verde monte. En Inicio es el nombre del establecimiento.
-- **Title** (Archivo 740, 1.15rem; 1.24rem en la compu): título de una tarjeta.
-- **Value** (780, 1.2 a 1.5rem; 1.75rem en la compu): el número que manda en una tarjeta.
-- **Body** (400, 1.0625rem = 17 px, 1.4): texto base; 740 para el dato de un renglón.
+- **Title** (Archivo 700, 1.15rem; 1.24rem en la compu): título de una tarjeta.
+- **Value** (800, 1.2 a 1.5rem; 1.75rem en la compu): el número que manda en una tarjeta.
+- **Body** (400, 1.0625rem = 17 px, 1.4): texto base; 700 para el dato de un renglón.
 - **Secondary** (0.9375rem = 15 px): dónde, cuándo, aclaraciones.
-- **Label** (620, 0.875rem = 14 px): etiquetas, unidades y la barra de abajo. Es el mínimo.
+- **Label** (600, 0.875rem = 14 px): etiquetas, unidades y la barra de abajo. Es el mínimo.
 
 Las cifras usan ancho fijo (`tabular-nums`).
 
 ### Named Rules
+
+**The Cuatro Pesos Rule.** Solo 400, 600, 700 y 800 (`--peso-texto`, `--peso-medio`, `--peso-fuerte`, `--peso-numero`).
+
+**The Por Ha Rule.** Un costo por ha lleva dos decimales y dice siempre "por ha": "US$ 82,10 por ha" (`porHa`). Un total va sin centavos: "US$ 18.474" (`enTotal`). Los precios por unidad, las facturas y lo que se revisa antes de cargar van exactos.
 
 **The Catorce Rule.** Ningún texto baja de 14 px.
 
@@ -238,9 +244,21 @@ Una franja verde monte finita (26/12/2026), para que los datos empiecen arriba: 
 ### Navigation
 
 - **Celular:** barra de abajo con Inicio, Lotes, Cargar, Historial y Más. "Cargar" va en el medio, en amarillo; la sección activa, en verde claro.
-- **Compu:** barra de arriba con Inicio, Lotes, Historial, Lluvias, Calculadora (solo quien ve los márgenes) y Más, y "Cargar" a la derecha. La sección activa va en amarillo. Entre 900 y 1060 px se sacan los íconos, no los nombres.
+- **Compu:** barra de arriba con Inicio, Lotes, Historial, Lluvias, Cuentas de rendimiento (solo quien ve los márgenes) y Más, y "Cargar" a la derecha. La sección activa va en amarillo. Entre 900 y 1060 px se sacan los íconos, no los nombres.
 
-Comparar lotes y Gastos están en Más; en el celular, también Lluvias y la calculadora. A Calcular aplicación se entra desde el lote. El logo va centrado en el celular y a la izquierda en la compu.
+Comparar lotes y Gastos están en Más; en el celular, también Lluvias y Cuentas de rendimiento. En la compu, Más no repite lo que está en la barra. A Calcular aplicación se entra desde el lote. El logo va centrado en el celular y a la izquierda en la compu.
+
+### Buscador
+
+La lupa va a la derecha de la franja del logo; en la compu dice "Buscar" y también se abre con Ctrl+K. Encuentra lotes, productos, pantallas y lo que se carga, hasta cinco de cada uno, sin importar tildes ni mayúsculas. Enter abre lo primero. Quien no ve costos o márgenes no encuentra esas pantallas. Lotes tiene su propia búsqueda cuando hay más de seis.
+
+### Plegable
+
+Un resumen que se abre ahí mismo (`Plegable`), con la flecha hacia abajo. La cabeza dice lo importante y no se mueve: el gasto del lote, un tipo de labor con cada una de sus labores (fecha, ha, costo por ha y total) y "En preparación" en Gastos.
+
+### Esperas y errores
+
+La animación del chimango, en blancos y grises de chapa, sale solo al abrir el panel. Dentro de una pantalla se esperan los datos con renglones grises (`Cargando`). Lo que no se pudo traer avisa siempre igual y se reintenta ahí mismo (`AvisoReintentar`).
 
 ### Buttons
 
@@ -260,9 +278,9 @@ Una marca fina y vertical (`.punto`) al lado del nombre, en texto oscuro y sin f
 
 ### Tres rindes
 
-En «¿Cuánto me deja?», una columna por rinde (malo, normal y bueno): arriba el casillero, abajo lo que deja por ha en grande y lo que deja el lote. Lo que deja por ha es el resultado: va sobre verde monte con los números en amarillo. Cada renglón lleva su título centrado con la unidad. Una pérdida lleva el signo menos y va en rojo (rosado sobre el verde). En la compu, esa tarjeta queda a la vista mientras se cambian los números.
+En «Cuentas de rendimiento», un renglón por rinde (bajo, normal y bueno): el casillero, lo que deja por ha en grande y con dos decimales, el % y lo que deja el lote, sin centavos. El rinde normal va sobre verde monte, con lo que deja en amarillo. La unidad va en el título de cada columna. Una pérdida lleva el signo menos y va en rojo (rosado sobre el verde). En la compu, esa tarjeta queda a la vista mientras se cambian los números.
 
-Dos solapas: "Datos del lote", que solo se mira, y "Hecho a mano", con los casilleros. En la primera, si falta un dato no hay tabla: se dice cuál falta, con el botón para cargarlo.
+Dos solapas: "Datos del lote", que solo se mira, y "Hecho a mano", con los casilleros. En la primera, si falta un dato no hay tabla: se dice cuál falta, con el botón para cargarlo. En Lotes sembrados, lo que falta se dice una sola vez arriba, primero lo que destraba más lotes.
 
 ### Stock de insumos
 
@@ -280,7 +298,7 @@ En Calcular aplicación y en la orden, un renglón con la lista del celular (`Se
 
 ### Barras
 
-De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, del color del cultivo si es un lote y azul si es lluvia.
+De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, del color del cultivo si es un lote y azul si es lluvia. En Comparar lotes, la diferencia sale del medio hacia el lote que más gastó, con el importe escrito.
 
 ### Stock en Inicio
 
