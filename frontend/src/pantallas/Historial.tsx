@@ -10,13 +10,14 @@ import type { AnulacionCarga, CargaHistorial, Combustible, Compra, Desmonte, Fil
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada, DialogoAnularCarga, FilasAnulacion } from "../ui/AnularCarga";
 import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { Ampliable, quien } from "../ui/FilaCarga";
 import { FiltroActivo } from "../ui/filtro";
 import { Icono, type NombreIcono } from "../ui/iconos";
 import { conRotulo, toneladas, useDonde, useNombreDeLote } from "../ui/silobolsas";
 import { useOrigen, type Origen } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, mesesAntes, momento } from "../util/fechas";
-import { formatearImporte, formatearMm, formatearSinCeros } from "../util/numeros";
+import { enTotal, formatearImporte, formatearMm, formatearSinCeros, porHa } from "../util/numeros";
 import { FilasIva, llevaIva } from "../ui/iva";
 import { POR_UNIDAD, costoDe as costoDeCompra, resumenDe } from "./Compras";
 import { DetalleGasoil, DialogoAnularGasoil, litros, tituloAnular } from "./gasoil/comunes";
@@ -34,9 +35,9 @@ export const ha = (h: string) => `${formatearSinCeros(h)} ha`;
 function costoDe(d: Desmonte): string | null {
   if (!d.costo || d.costo_usd === undefined) return null;
   const partes: string[] = [];
-  if (d.costo.por === "ha") partes.push(`${formatearImporte(d.costo.importe, d.costo.moneda)} por ha`);
+  if (d.costo.por === "ha") partes.push(porHa(d.costo.importe, d.costo.moneda));
   else if (d.costo.moneda === "ARS") partes.push(formatearImporte(d.costo.importe, "ARS"));
-  partes.push(`US$ ${formatearSinCeros(d.costo_usd)} en total`);
+  partes.push(`${enTotal(d.costo_usd)} en total`);
   return partes.join(" · ");
 }
 
@@ -85,10 +86,7 @@ export function Historial() {
       {consulta.isPending ? (
         <Cargando />
       ) : falloSinDatos(consulta) ? (
-        <Aviso tipo="error">
-          {consulta.error.message}{" "}
-          <button type="button" className="boton boton--chico" onClick={() => void consulta.refetch()}>Reintentar</button>
-        </Aviso>
+        <AvisoReintentar consulta={consulta} />
       ) : cargas.length === 0 ? (
         filtrado ? <SinResultados filtros={filtros} aplicar={cambiarFiltros} /> : (
           <section className="hoja">
@@ -219,7 +217,7 @@ export function ItemLabor({ labor: l, anulacion }: { labor: Labor; anulacion?: A
             <tr key={i.producto.id}><th scope="row">{i.producto.nombre}</th><td>{formatearSinCeros(i.cantidad_producto)} {ETIQUETA_UNIDAD[i.producto.unidad]}</td></tr>
           ))}
           {costos && !(costos.costo_incompleto && Number(costos.costo_total_usd) === 0) && (
-            <tr><th scope="row">Costo</th><td>US$ {formatearSinCeros(costos.costo_total_usd)} · US$ {formatearSinCeros(costos.costo_total_ha_usd)} por ha</td></tr>
+            <tr><th scope="row">Costo</th><td>{porHa(costos.costo_total_ha_usd)} · {enTotal(costos.costo_total_usd)} en total</td></tr>
           )}
           <tr><th scope="row">Cargó</th><td>{quien(l)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(l.creado_en)}</td></tr>

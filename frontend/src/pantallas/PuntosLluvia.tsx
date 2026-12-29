@@ -6,6 +6,7 @@ import { useArchivarPunto, useCrearPunto, useFijarCampos, usePuntosLluvia, useRe
 import type { Campo, PuntoLluvia } from "../api/tipos";
 import { useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, Opcion, useUnaVez } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { useVolver } from "../ui/volver";
 
 // Puntos de lluvia (RF-35), en pantalla "zonas" (pedido del 23/12/2026): los lugares donde se mide. Los agregan todos; los renombra y archiva el dueño. No se borran.
@@ -44,10 +45,7 @@ export function PuntosLluvia() {
         {consulta.isPending ? (
           <Cargando />
         ) : falloSinDatos(consulta) ? (
-          <Aviso tipo="error">
-            {consulta.error.message}{" "}
-            <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-          </Aviso>
+          <AvisoReintentar consulta={consulta} />
         ) : puntos.length === 0 ? (
           <p className="vacio">Todavía no hay zonas. Por ejemplo: Casa, Estancia.</p>
         ) : (

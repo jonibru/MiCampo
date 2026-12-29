@@ -7,6 +7,7 @@ import type { CategoriaProducto, DatosUso, ProductoConStock, Uso } from "../api/
 import { useCargarUso } from "../api/usos";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { Aviso, Cargando, Encabezado, useIrAlError, useUnaVez } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { useOrigen, useVolver } from "../ui/volver";
 import { hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero, sumarTextos } from "../util/numeros";
@@ -121,10 +122,7 @@ function FormUso({ alGuardar }: { alGuardar: (u: Uso) => void }) {
   if (productos.isPending) return <Cargando />;
   if (falloSinDatos(productos)) {
     return (
-      <Aviso tipo="error">
-        {productos.error.message}{" "}
-        <button type="button" className="boton boton--chico" onClick={() => void productos.refetch()}>Reintentar</button>
-      </Aviso>
+      <AvisoReintentar consulta={productos} />
     );
   }
   if (todos.length === 0) {

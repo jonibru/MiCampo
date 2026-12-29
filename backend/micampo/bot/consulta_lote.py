@@ -13,6 +13,8 @@ micampo.operaciones.historial, la misma operación de GET /api/lotes/{id}/histor
   queda una pregunta pendiente (el estado de conversación para consultas queda para más adelante).
 - En «¿qué se hizo?» de un lote entran las lluvias de sus zonas y la general (RF-35, pedido del 29/12/2026); si no tiene
   zona, las de todo el establecimiento.
+- Sin período, «¿qué se hizo?» son los últimos 60 días o, en un lote, desde su última cosecha si es más reciente (pedido
+  de Maxi del 29/12/2026). En un campo o varios lotes, los 60 días: cada lote se cosecha en otra fecha.
 - Sin importes: los costos son otra consulta (RB-18).
 """
 import re
@@ -26,11 +28,11 @@ from micampo.bot.cargas.comun import fmt_numero
 from micampo.bot.cargas.labor import Labor as CargaLabor
 from micampo.bot.cargas.labor import _campos_llamados
 from micampo.bot.textos import normalizar
-from micampo.fechas import formatear_fecha
+from micampo.fechas import MESES, formatear_fecha
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op_labores
 from micampo.operaciones.campos import listar_campos
-from micampo.operaciones.granos import que_fue
+from micampo.operaciones.granos import inicio_ultima_cosecha, que_fue
 from micampo.operaciones.historial import Entrada, historial, zonas_de_lotes
 from micampo.operaciones.lluvias import DiaDeZonas, lluvia_de_zonas, resumen_lluvia
 from micampo.operaciones.silobolsas import con_rotulo
@@ -41,7 +43,7 @@ TIPOS = ("siembra", "pulverizacion", "fertilizacion", "carpidor", "disco", "rast
 MAX_LINEAS = 10
 MAX_ULTIMAS = 3
 MAX_LOTES = 10
-DIAS_POR_DEFECTO = 30
+DIAS_POR_DEFECTO = 60
 DESDE_SIEMPRE = date(2000, 1, 1)
 
 FALTA_LOTE = ("¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿qué se hizo en "
@@ -335,19 +337,46 @@ def _ultimas(conn, lugar: Lugar, tipo: str | None, periodo, referencia: date, de
             {**detalle, "resultado": "ultimas", "ids": [str(e.id) for e in labores[:MAX_ULTIMAS]]})
 
 
+def _lluvias_sumadas(conn, lugar: Lugar, desde: date, hasta: date) -> str:
+    """Todas las lluvias en un renglón: las de las zonas de esos lotes o, sin zona, las del establecimiento."""
+    grupos = set() if lugar.todo else set(zonas_de_lotes(conn, lugar.lote_ids).values())
+    if any(grupos):
+        por_grupo = [[d.mm for d in dias if d.mm > 0] for dias in lluvia_de_zonas(conn, desde, hasta, grupos).values()]
+        totales = sorted(sum(mm) for mm in por_grupo)
+        if totales[0] != totales[-1]:
+            return f"- Lluvias: entre {_mm(totales[0])} y {_mm(totales[-1])} mm, según el lote."
+        total, cuantos = totales[0], max(len(mm) for mm in por_grupo)
+    else:
+        r = resumen_lluvia(conn, desde, hasta)
+        total, cuantos = r.total_mm, len(r.dias)
+    return f"- Lluvias: {_mm(total)} mm en {cuantos} día{'' if cuantos == 1 else 's'}."
+
+
 def _que_se_hizo(conn, lugar: Lugar, tipo: str | None, periodo, referencia: date, detalle: dict) -> tuple[str, dict]:
+    antes = ""
     if periodo is None:
         desde, hasta, nombre = referencia - timedelta(days=DIAS_POR_DEFECTO - 1), referencia, \
             f"en los últimos {DIAS_POR_DEFECTO} días"
+        cosecha = inicio_ultima_cosecha(conn, lugar.lote_ids[0], hasta) if len(lugar.lote_ids) == 1 else None
+        if cosecha and cosecha > desde:
+            desde, nombre = cosecha, "desde la última cosecha"
+            mes = MESES[(desde - timedelta(days=1)).month - 1]
+            donde = re.sub(r" \((.+)\)$", r" de \1", lugar.en)              # «el Lote 3 (La Loma)», como se pregunta
+            antes = f"\nPara ver lo de antes, preguntame por un mes: «¿qué se hizo en {donde} en {mes}?»."
     else:
         desde, hasta, nombre = periodo.desde, periodo.hasta, periodo.nombre
     entradas = historial(conn, lugar.lote_ids, desde, hasta, tipo_labor=tipo, todas_las_lluvias=lugar.todo)
     rango = _rango(desde, hasta)
     detalle = {**detalle, "desde": desde.isoformat(), "hasta": hasta.isoformat(), "cargas": len(entradas)}
     if not entradas:
-        return f"No hay cargas en {lugar.en} {nombre} ({rango}).", detalle
+        return f"No hay cargas en {lugar.en} {nombre} ({rango}).{antes}", detalle
     nombres = _nombres_lotes(conn, lugar.todo)
     lineas = _lineas(conn, entradas, lugar, nombres)
+    if periodo is None and len(lineas) > MAX_LINEAS:         # que las lluvias de dos meses no tapen lo que se hizo
+        otras = [e for e in entradas if e.tipo != "lluvia"]
+        if len(otras) < len(entradas):
+            lineas = _lineas(conn, otras, lugar, nombres)
+            lineas = [*lineas[:MAX_LINEAS - 1], _lluvias_sumadas(conn, lugar, desde, hasta), *lineas[MAX_LINEAS - 1:]]
     mas = len(lineas) - MAX_LINEAS
     return (f"En {lugar.en} {nombre} ({rango}):\n" + "\n".join(lineas[:MAX_LINEAS])
-            + (f"\nY {mas} más en el panel." if mas > 0 else ""), detalle)
+            + (f"\nY {mas} más en el panel." if mas > 0 else "") + antes, detalle)

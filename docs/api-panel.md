@@ -1403,6 +1403,7 @@ El panel calcula mientras se escribe, con `src/util/margen.ts`. Las dos cuentas 
 - `datos`: la cuenta con las referencias del cultivo, el alquiler del campo en la campaña y lo gastado.
   - `faltan`: lo que no está cargado, de `precio`, `flete`, `rindes`, `gasto_total`, `cosecha`, `alquiler` y `precio_alquiler` (el del grano con que se paga). Si falta algo, `resultado` es `null`: no se da un margen a medias.
   - `falta_gastar`: `gasto_total` menos lo gastado; nunca menos de 0, y 0 en un lote cerrado.
+  - `alquiler.alquiler`: en kilos, la parte de este cultivo. Se paga una vez por campaña: si el lote tuvo más de un cultivo en esa campaña, va en partes iguales (29/12/2026). En %, el del campo.
   - `alquiler.usd_ha`: solo si se paga en kilos de otro grano: los kilos por el último precio de ese grano, sin flete. Los del mismo grano se restan de lo cosechado.
 - `guardada`: lo que puso el dueño a mano; `null` si nunca guardó. Su `precio` y su `flete` valen solo para esta cuenta. Rindes en kg por ha; `falta_gastar`, `gastos_a_mano` y `cosecha` en US$ por ha. Uno de los dos gastos va siempre en `null`: `gastos_a_mano` reemplaza a lo ya gastado y a lo que falta. `campo`: `propio`, `alquilado_kg` (`alquiler` en kg por ha) o `alquilado_pct` (`alquiler` en %).
 - `cargado_despues`: US$ por ha cargados desde que se guardó. Pueden estar contados también en `falta_gastar`: el panel pide revisarlo.

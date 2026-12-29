@@ -457,6 +457,40 @@ def anular_cosecha(conn: psycopg.Connection, cosecha_id: UUID, motivo: str | Non
     _anular(conn, "cosecha", cosecha_id, motivo, "La cosecha")
 
 
+@dataclass(frozen=True)
+class LugarCorregido:
+    id: UUID
+    nombre: str
+    es_silobolsa: bool                           # si no, es un acopio
+    cultivo_id: UUID
+    faltaba: Decimal                             # lo que ya había salido de más antes de corregir (RN-32)
+
+
+def empezar_correccion(conn: psycopg.Connection, cosecha_id: UUID) -> LugarCorregido | None:
+    """Antes de anular una cosecha para volver a cargarla corregida en la misma transacción (RF-13): la base no rechaza que la
+    silobolsa quede un momento sin entradas. Devuelve a qué silobolsa o acopio habían ido los kilos, para mirar al final que
+    alcancen."""
+    conn.execute("select set_config('app.corrige_cosecha', %s, true)", (str(cosecha_id),))
+    conn.execute("set constraints public.movimiento_grano_despues_de_anular deferred")   # marca al final, si sigue faltando (RN-32)
+    fila = conn.execute("select coalesce(s.id, a.id), coalesce(s.nombre, a.nombre), s.id is not null, m.cultivo_id "
+                        "from movimiento_grano m left join silobolsa s on s.id = m.silobolsa_id left join acopio a on a.id = m.acopio_id "
+                        "where m.cosecha_id = %s and m.anulada_en is null and m.hacia in ('bolson', 'acopio')", (cosecha_id,)).fetchone()
+    if fila is None:
+        return None
+    id_, nombre, es_silobolsa, cultivo_id = fila
+    donde = {"silobolsa_id": id_} if es_silobolsa else {"acopio_id": id_, "cultivo_id": cultivo_id}
+    return LugarCorregido(id_, nombre, es_silobolsa, cultivo_id, existencias(conn).faltante(**donde))
+
+
+def ultima_silobolsa(conn: psycopg.Connection, ciclo_id: UUID) -> UUID | None:
+    """A la que fue lo último que se cosechó de ese lote: «el resto, a la misma»."""
+    fila = conn.execute(
+        "select m.silobolsa_id from movimiento_grano m join cosecha c on c.id = m.cosecha_id "
+        "where c.ciclo_id = %s and m.anulada_en is null and m.silobolsa_id is not null order by m.fecha desc, m.orden desc limit 1",
+        (ciclo_id,)).fetchone()
+    return fila and fila[0]
+
+
 def anular_salida(conn: psycopg.Connection, movimiento_id: UUID, motivo: str | None = None) -> None:
     _anular(conn, "movimiento_grano", movimiento_id, motivo, "La carga")
 
@@ -563,6 +597,10 @@ _MOVIMIENTOS = """
 
 def existencias(conn: psycopg.Connection) -> Existencias:
     return recorrer([Movimiento(*f) for f in conn.execute(_MOVIMIENTOS).fetchall()])
+
+
+def salidas_de_silobolsa(conn: psycopg.Connection, silobolsa_id: UUID) -> list[Movimiento]:
+    return [m for m in existencias(conn).movimientos if m.de == ("silobolsa", silobolsa_id, m.cultivo_id) and m.tipo != "vaciado"]
 
 
 def recorrer(movimientos: list[Movimiento]) -> Existencias:
@@ -809,6 +847,16 @@ class MovimientoCargado:
     precio_tipo_cambio: Decimal | None
 
 
+def inicio_ultima_cosecha(conn: psycopg.Connection, lote_id: UUID, hasta: date) -> date | None:
+    """El primer día de la última cosecha del lote (si llevó varios días, es una sola), sin anuladas. None si no tiene."""
+    fila = conn.execute(
+        "select min(co.fecha) from cosecha co join ciclo c on c.id = co.ciclo_id "
+        "where c.lote_id = %(lote)s and co.anulada_en is null and co.fecha <= %(hasta)s "
+        "group by co.ciclo_id order by max(co.fecha) desc, min(co.fecha) desc limit 1",
+        {"lote": lote_id, "hasta": hasta}).fetchone()
+    return fila[0] if fila else None
+
+
 def que_fue(m: MovimientoCargado) -> str:
     """La carga en una frase, sin la fecha, el lote ni el precio: «Cosecha de 60 t de girasol a la Silobolsa Casa-01»."""
     de = f"de {f'{m.kg / 1000:,.3f}'.rstrip('0').rstrip('.').translate(_A_LA_ARGENTINA)} t de {m.cultivo.lower()}"
@@ -856,6 +904,12 @@ def listar_movimientos(conn: psycopg.Connection, *, lote_id: UUID | None = None,
         f"{_CARGADO} and m.anulada_en is null and (%s::uuid is null or l.id = %s) and (%s::date is null or m.fecha >= %s) "
         "and (%s::date is null or m.fecha <= %s) order by m.fecha desc, m.orden desc",
         (lote_id, lote_id, desde, desde, hasta, hasta)).fetchall()]
+
+
+def cosechas_del_ciclo(conn: psycopg.Connection, ciclo_id: UUID) -> list[MovimientoCargado]:
+    """Las cosechas vigentes de un ciclo, de la primera a la última."""
+    return [MovimientoCargado(*f) for f in conn.execute(
+        f"{_CARGADO} and m.anulada_en is null and co.ciclo_id = %s order by m.fecha, m.orden", (ciclo_id,)).fetchall()]
 
 
 def movimientos_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[MovimientoCargado]:
@@ -909,6 +963,7 @@ class ResultadoLote:
     vendido_sin_precio: Decimal
     alquiler: Decimal                            # entregado al dueño del campo
     guardado: Decimal
+    ajustado: Decimal                            # consumo, pérdidas y lo que sobró al vaciar una silobolsa
     precio_promedio_t: Decimal | None            # de lo vendido con precio; solo para quien ve todo
     precio_referencia_t: Decimal | None
     margen: Margen | None                        # solo para quien ve todo
@@ -960,8 +1015,10 @@ def _rinde(kg: Fraction, ha: Decimal) -> Decimal | None:
     return _kg(kg / Fraction(ha)).quantize(Decimal(1), ROUND_HALF_UP) if ha else None
 
 
-def resultado_ciclo(conn: psycopg.Connection, ciclo_id: UUID, e: Existencias | None = None) -> ResultadoLote | None:
-    """None si todavía no se cosechó nada. Con las existencias ya leídas, no las vuelve a leer."""
+def resultado_ciclo(conn: psycopg.Connection, ciclo_id: UUID, e: Existencias | None = None, *,
+                    con_margen: bool = True, precio_t: Decimal | None = None) -> ResultadoLote | None:
+    """None si todavía no se cosechó nada. Con las existencias ya leídas, no las vuelve a leer. Sin `con_margen` van solo los
+    kilos: es más rápido. Con `precio_t`, lo que no se vendió vale eso en lugar del precio de referencia."""
     fila = conn.execute("select app.nombre_ciclo(id), ha_limpias from ciclo where establecimiento_id = app.establecimiento_id() "
                         "and id = %s", (ciclo_id,)).fetchone()
     if fila is None:
@@ -975,14 +1032,16 @@ def resultado_ciclo(conn: psycopg.Connection, ciclo_id: UUID, e: Existencias | N
     kg_con = sum((p.kg for p in con_precio), Fraction(0))
     promedio = margen = referencia = None
     faltan: list[str] = []
-    if ve_todo(conn):
+    if con_margen and ve_todo(conn):
         promedio = _kg(sum(p.kg * Fraction(p.precio_t) for p in con_precio) / kg_con) if kg_con else None
         calc = calculadora_del_ciclo(conn, ciclo_id)
+        if precio_t is not None:
+            calc = calc.con_precio(precio_t)
         referencia = calc.datos.precio_t
         margen, faltan = _margen(c, calc)
     vendido = sum((p.kg for p in c.vendido), Fraction(0))
     return ResultadoLote(ciclo_id, nombre, ha, _kg(c.cosechado), _rinde(c.cosechado, ha), _kg(vendido), _kg(vendido - kg_con),
-                         _kg(c.alquiler), _kg(c.guardado), promedio, referencia, margen, faltan)
+                         _kg(c.alquiler), _kg(c.guardado), _kg(c.ajustado), promedio, referencia, margen, faltan)
 
 
 def _margen(c: DelCiclo, calc: Calculadora) -> tuple[Margen | None, list[str]]:

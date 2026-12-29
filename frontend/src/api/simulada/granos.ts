@@ -116,7 +116,7 @@ function resultado(e: EstadoSim, u: UsuarioSim, loteId: string): ResultadoLote |
   return {
     ciclo: { id: c.id, nombre: c.nombre }, ha: c.ha, cosechado: texto(total), rinde: aTexto(mulDiv(total, 1000n, big(c.ha)), 0),
     vendido: texto(sumar(vendido.map((m) => big(m.toneladas)))), vendido_sin_precio: texto(sumar(vendido.filter((m) => !m.precio).map((m) => big(m.toneladas)))),
-    alquiler: "0", guardado: texto(sumar(suyas.filter((m) => !m.vendido).map((m) => big(m.toneladas)))),
+    alquiler: "0", ajustado: "0", guardado: texto(sumar(suyas.filter((m) => !m.vendido).map((m) => big(m.toneladas)))),
     precio_promedio_t: null, precio_referencia_t: null, margen: null, faltan: veTodo(e, u) ? ["precio"] : [],
   };
 }

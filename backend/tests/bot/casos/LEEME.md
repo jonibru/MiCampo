@@ -46,6 +46,14 @@ campo = "Campo Sanchez"
 lote = "Lote 3"
 cultivo = "Girasol"
 gasto_ha = 100          # opcional: lo ya gastado, en US$ por ha
+variedad = "ACA 861"    # opcional: entonces la siembra se carga como labor, con su semilla
+
+# Opcional: una pulverización con uno de los productos del caso, en un lote sembrado (dosis por ha).
+[[aplicaciones]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+producto = "Boro"
+dosis = 1
 
 # Opcional: los precios de un grano, en US$ (precio y flete por tonelada, cosecha por ha), y el alquiler de un campo.
 [[referencias]]
@@ -58,14 +66,23 @@ gasto_total = 200       # opcional, por ha: hace falta para estimar un lote sin 
 [[alquileres]]
 campo = "Campo Sanchez"
 modo = "alquilado_pct"  # propio, alquilado_kg o alquilado_pct
-alquiler = 20
+alquiler = 20           # con alquilado_kg, también cultivo = "Girasol"
 
-# Opcional: grano ya cosechado, dos días antes, en una silobolsa o en un acopio.
+# Opcional: grano ya cosechado, dos días antes, en una silobolsa, en un acopio o vendido.
 [[cosechas]]
 campo = "Campo Sanchez"
 lote = "Lote 3"
 t = 100
-silobolsa = "Casa-01"   # o acopio = "Unión Agrícola"
+silobolsa = "Casa-01"   # o acopio = "Unión Agrícola", o vendida = true (con precio y comprador, opcionales)
+humedad = 12.5          # opcional
+
+# Opcional: lo que salió después, el día anterior: envio (con a), venta, alquiler (con campo), ajuste (con motivo) o vaciado.
+[[salidas]]
+tipo = "venta"
+silobolsa = "Casa-01"   # o acopio, con cultivo
+t = 30
+precio = 340
+comprador = "Molinos"
 
 [[turnos]]
 persona = "Hoy aplicamos cipermetrina, 2,5 litros por hectárea en el lote 2 de Sánchez."

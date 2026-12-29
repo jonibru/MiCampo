@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 from bot.test_silobolsas_bot import armar
+from micampo.bot import consulta_granos
 from micampo.bot.cargas.granos import _buscar_bolsa, _nombre_nuevo
 from micampo.bot.formato import formatear
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
@@ -639,6 +640,168 @@ def test_el_encargado_corrige_sin_ver_ni_cambiar_el_precio_del_dueno(decir, mode
     assert precio_guardado(admin, est) == [(28000, 350)]
 
 
+# Corregir una cosecha cuando de esa silobolsa ya salió grano (prueba del 29/12/2026) --------------------------------------------
+
+@pytest.fixture
+def con_salida(decir, modelo):
+    """100 t a la Isleta-01, que arma esa cosecha, y 30 ya vendidas."""
+    decir("cosecha", cosecha(parte("silobolsa"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=100, unidad="t"))
+    decir("sí")
+    decir("vendí 30", tipo="venta", fecha_dicha="hoy", cantidad=30, unidad="t", precio=340)
+    decir("sí")
+
+    def corregir(texto, *partes, **kw):
+        modelo.elecciones[texto] = {"accion": "corregir", "cargas": [2]}
+        return decir(texto, cosecha(*partes, **kw), clasificar="modificar")
+    return corregir
+
+
+def test_corregir_con_grano_ya_vendido(con_salida, decir, admin, est, granos, rinde):
+    r = con_salida("la cosecha fueron 90", cantidad=90, unidad="t")
+    assert "Cosecha: 90 t" in r and "La silobolsa queda con 60 t." in r and "lleva 90 t" in r
+    r = decir("sí")
+    assert r.startswith("Listo, corregí la cosecha: 90 t") and "(nueva)" not in r
+    assert granos()[0] == {"Isleta-01": 60000} and rinde("Isleta/Lote 3") == (90000, 1800)
+    assert admin.execute("select kg, revisar from movimiento_grano where establecimiento_id = %s and tipo = 'venta' and "
+                         "anulada_en is null", (est["est"],)).fetchall() == [(30000, False)]
+
+
+@pytest.mark.parametrize("cambio", ["menos", "otra_bolsa"])
+def test_si_no_alcanza_para_lo_que_salio_no_queda_esperando(con_salida, decir, canal, granos, rinde, cambio):
+    r = (con_salida("fueron 20", cantidad=20, unidad="t") if cambio == "menos" else
+         con_salida("fue al acopio", parte("acopio", acopio="Unión")))
+    assert r == ("De la Silobolsa Isleta-01 ya salieron 30 t (venta del jueves 3/12/2026), y con ese cambio no alcanza. Si lo que está "
+                 "mal es esa salida, corregila primero.\nNo cambié nada: quedó como estaba.")
+    assert not canal.ultimo().opciones
+    assert granos()[0] == {"Isleta-01": 70000} and rinde("Isleta/Lote 3") == (100000, 2000)
+    r = decir("hoy cosechamos 10", cosecha(parte("acopio", acopio="Unión"), fecha_dicha="hoy", lote="molino", cantidad=10, unidad="t"))
+    assert r.startswith("Cosecha: 10 t")                     # lo que sigue no se lee como respuesta a la corrección
+
+
+def test_corregir_dos_veces_aunque_se_deshaga_la_venta(con_salida, decir, modelo, admin, est, pool, granos):
+    con_salida("fueron 90", cantidad=90, unidad="t")
+    decir("sí")
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        op.anular_salida(conn, conn.execute("select id from movimiento_grano where tipo = 'venta' and anulada_en is null").fetchone()[0])
+    modelo.elecciones["fueron 95"] = {"accion": "corregir", "cargas": [1]}
+    r = decir("fueron 95", cosecha(cantidad=95, unidad="t"), clasificar="modificar")
+    assert "Cosecha: 95 t" in r and "Isleta-01" in r
+    decir("sí")
+    assert granos()[0] == {"Isleta-01": 95000}
+
+
+def test_corregir_con_la_bolsa_ya_vacia_no_queda_esperando(con_salida, decir, modelo):
+    decir("se vació", tipo="silobolsa_vacia", fecha_dicha="hoy", silobolsa="Isleta-01")
+    decir("sí")
+    modelo.elecciones["la cosecha fueron 90"] = {"accion": "corregir", "cargas": [3]}
+    r = decir("la cosecha fueron 90", cosecha(cantidad=90, unidad="t"), clasificar="modificar")
+    assert "ya se dio por vacía: primero hay que deshacer eso" in r and r.endswith("No cambié nada: quedó como estaba.")
+
+
+# Fracciones, la misma bolsa y respuestas que no se entendían (prueba del 29/12/2026) ---------------------------------------
+
+def test_la_mitad_y_la_mitad(decir, granos):
+    r = decir("85 mitad y mitad", cosecha(parte("silobolsa", cantidad=0.5, unidad="parte"), parte("silobolsa", cantidad=0.5, unidad="parte"),
+                                          fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=85, unidad="t"))
+    assert "42,5 t" in r and "Isleta-01" in r and "Isleta-02" in r and "reparto" not in r
+    decir("sí")
+    assert granos()[0] == {"Isleta-01": 42500, "Isleta-02": 42500}
+
+
+def test_tres_tercios_suman_justo(decir, granos):
+    tercio = dict(cantidad=0.33, unidad="parte")
+    decir("100 en tres", cosecha(*[parte("silobolsa", **tercio)] * 3, fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=100, unidad="t"))
+    decir("sí")
+    assert sum(granos()[0].values()) == 100000 and len(granos()[0]) == 3
+
+
+def test_los_kilos_de_un_camion_no_se_leen_como_miles(decir, granos):
+    """30.125 kilos son 30,125 t: con tres decimales, el borrador se leía como treinta mil toneladas."""
+    r = decir("camión de 30.125 kilos", cosecha(parte("acopio", acopio="Unión"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=30125,
+                                                unidad="kg"))
+    assert r.startswith("Cosecha: 30,125 t")
+    decir("sí")
+    assert granos()[1] == {"Unión": 30125}
+
+
+def test_un_tercio_y_el_resto(decir):
+    r = decir("90, un tercio al acopio", cosecha(parte("acopio", acopio="Unión", cantidad=0.333, unidad="parte"), parte("silobolsa"),
+                                                 fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=90, unidad="t"))
+    assert "Cosecha: 30 t" in r and "Cosecha: 60 t" in r
+
+
+def test_la_mitad_sin_decir_la_otra(decir):
+    r = decir("la mitad a la unión", cosecha(parte("acopio", acopio="Unión", cantidad=0.5, unidad="parte"), fecha_dicha="hoy", lote="3",
+                                             campo="Isleta", cantidad=80, unidad="t"))
+    assert "¿A dónde fueron las 40 t de girasol?" in r
+
+
+def test_la_mitad_sin_el_total(decir):
+    mitad = dict(cantidad=0.5, unidad="parte")
+    decir("mitades", cosecha(parte("silobolsa", **mitad), parte("acopio", acopio="Unión", **mitad), fecha_dicha="hoy", lote="3", campo="Isleta"))
+    r = decir("fueron 80", cosecha(cantidad=80, unidad="t", accion="responde"))
+    assert r.count("40 t") >= 2
+
+
+def test_vender_la_mitad_de_la_bolsa(decir, embolsar, granos):
+    embolsar("Casa-01", "85")
+    r = decir("vendí la mitad de la casa 1", tipo="venta", fecha_dicha="hoy", silobolsa="casa 1", cantidad=0.5, unidad="parte", precio=340)
+    assert r.startswith("Venta: 42,5 t") and "En Casa-01 quedan 42,5 t." in r
+    decir("sí")
+    assert granos()[0] == {"Casa-01": 42500}
+
+
+def test_se_contesta_la_mitad(decir, embolsar):
+    embolsar("Casa-01", "80")
+    assert "¿Cuántas toneladas salieron?" in decir("mandé a la unión", tipo="envio", fecha_dicha="hoy", acopio_destino="Unión")
+    assert "40 t" in decir("la mitad")
+
+
+def test_a_la_misma_bolsa(decir, embolsar, granos):
+    embolsar("Casa-01", "10")
+    embolsar("Casa-02", "20", lote="La Loma/Molino")
+    r = decir("otras 30 a la misma", cosecha(parte("silobolsa", silobolsa="la misma bolsa"), fecha_dicha="hoy", lote="3", campo="Isleta",
+                                             cantidad=30, unidad="t"))
+    assert "a la Silobolsa Casa-01." in r and "queda con 40 t" in r
+
+
+def test_a_la_misma_sin_saber_cual_se_pregunta(decir, embolsar):
+    embolsar("Casa-01", "10")
+    embolsar("Casa-02", "20")
+    r = decir("a la misma", cosecha(parte("silobolsa", silobolsa="la misma"), fecha_dicha="hoy", lote="molino", cantidad=30, unidad="t"))
+    assert "¿A qué silobolsa?" in r
+
+
+def test_sin_vacias_se_avisa_una_vez_por_dia(decir):
+    aviso = "No hay silobolsas vacías cargadas."
+    decir("primera", cosecha(parte("silobolsa"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=100, unidad="t"))
+    assert aviso in decir("fueron 90", cosecha(cantidad=90, unidad="t", accion="responde"))
+    assert "Listo" in decir("sí")
+    assert aviso not in decir("segunda", cosecha(parte("silobolsa", silobolsa_nueva=True), fecha_dicha="hoy", lote="molino", cantidad=50,
+                                                 unidad="t"))
+
+
+@pytest.mark.parametrize("respuesta", ["sí", "no"])
+def test_si_o_no_a_una_lista_pide_el_numero(decir, embolsar, respuesta):
+    embolsar("Casa-01", "10")
+    pregunta = decir("cosecha", cosecha(parte("silobolsa"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=30, unidad="t"))
+    assert "\n1. " in pregunta
+    assert decir(respuesta, cosecha(accion="cancelar")) == f"Contestame con el número de la lista. {pregunta}"
+
+
+def test_repetir_un_dato_que_ya_esta_no_es_no_entendi(decir, embolsar):
+    embolsar("Casa-01", "10")
+    decir("cosecha", cosecha(parte("silobolsa", silobolsa="casa 1"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=30, unidad="t"))
+    r = decir("son 30 toneladas", cosecha(cantidad=30, unidad="t", accion="responde"))
+    assert r.startswith("Eso ya lo tengo así:") and "30 t" in r and "No entendí" not in r
+
+
+def test_lo_que_no_se_puede_ofrece_cancelar(decir, canal):
+    assert "no tiene la siembra cargada" in decir("del 9", cosecha(parte("silobolsa"), fecha_dicha="hoy", lote="9", campo="La Loma", cantidad=30,
+                                                                    unidad="t"))
+    assert canal.ultimo().opciones == ["Cancelar"]
+
+
 def test_sin_grano_guardado(decir):
     assert "No tengo grano guardado para sacar." in decir("vendí", tipo="venta", fecha_dicha="hoy")
 
@@ -656,7 +819,8 @@ def test_cuanto_rindio(decir, modelo, embolsar):
     embolsar("Casa-01", "100")
     embolsar("Casa-02", "60", lote="Isleta/Lote 2")
     r = preguntar(decir, modelo, "¿cuánto rindió el 3?", consulta="rinde", lote="3", campo="Isleta")
-    assert r.startswith("Cosechado en") and "100 t, 2.000 kg/ha en 50 ha.\n- Guardado: 100 t" in r
+    assert r.startswith("Cosechado en") and "100 t, 2.000 kg/ha en 50 ha." in r
+    assert r.endswith("Cómo está hoy:\n- Sin vender: 100 t")
     r = preguntar(decir, modelo, "¿cuánto cosechamos?", consulta="rinde")
     assert r.startswith("Cosechado: 160 t en 2 lotes:\n- Lote 2 (Isleta), Girasol") and "60 t, 1.200 kg/ha" in r
 
@@ -670,7 +834,8 @@ def test_el_grano_guardado_incluye_los_acopios(decir, modelo, embolsar):
     decir("sí")
     r = preguntar(decir, modelo, "¿qué hay guardado?", consulta="silobolsas")
     assert r.split("\n") == ["Tenés 1 silobolsa (60 t):", "- Silobolsa Casa-01: 60 t de girasol, en la casa", "En acopios:",
-                             "- Unión Agrícola: 30 t de girasol", "Falta el precio de 1 venta (10 t)."]
+                             "- Unión Agrícola: 30 t de girasol", "Falta el precio de 1 venta (10 t).",
+                             "Para saber cuánta plata es, falta el precio de referencia de girasol. " + consulta_granos.DONDE_PRECIO]
 
 
 def test_historial_y_quien_cargo(decir, modelo):

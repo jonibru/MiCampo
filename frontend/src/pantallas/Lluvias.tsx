@@ -5,6 +5,7 @@ import { mmPorDia, useAnularLluvia, useCargarLluvia, useLluvias, usePuntosLluvia
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo, Encabezado, useIrAlError } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
 import { useCompu } from "../ui/pantalla";
@@ -293,10 +294,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
       {consulta.isPending ? (
         <Cargando />
       ) : falloSinDatos(consulta) ? (
-        <Aviso tipo="error">
-          {consulta.error.message}{" "}
-          <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-        </Aviso>
+        <AvisoReintentar consulta={consulta} />
       ) : (
         <>
           <table className="calendario" aria-label={`Lluvias de ${nombreMes(mes)}`}>

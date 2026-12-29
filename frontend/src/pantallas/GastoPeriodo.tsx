@@ -10,7 +10,7 @@ import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCost
 import { IvaAparte } from "../ui/iva";
 import { useVolver } from "../ui/volver";
 import { fechaCorta, hoy } from "../util/fechas";
-import { formatearImporte, formatearSinCeros, sumarTextos } from "../util/numeros";
+import { enTotal, formatearSinCeros, sumarTextos } from "../util/numeros";
 
 // Gasto de un período (RN-15, RN-18, HU-07, HU-08): lo gastado entre dos fechas, de todo el establecimiento o de un
 // lote. Con un lote, el desmonte va aparte y no suma; sin lote suma, igual que lo usado de
@@ -74,7 +74,7 @@ export function GastoPeriodo() {
 /** "US$ 400", "US$ 400 (1 sin precio)" o, si ninguno tenía precio, "Sin precio todavía". */
 function usado(g: Periodo): string {
   if (g.usos_sin_precio === g.usos) return "Sin precio todavía";
-  return `${formatearImporte(g.usos_usd, "USD")}${g.usos_sin_precio > 0 ? ` (${g.usos_sin_precio} sin precio)` : ""}`;
+  return `${enTotal(g.usos_usd)}${g.usos_sin_precio > 0 ? ` (${g.usos_sin_precio} sin precio)` : ""}`;
 }
 
 function Resultado({ g, hoyAr }: { g: Periodo; hoyAr: string }) {
@@ -87,13 +87,13 @@ function Resultado({ g, hoyAr }: { g: Periodo; hoyAr: string }) {
       </p>
       {vacio ? <p className="vacio" style={{ paddingBottom: 0 }}>No hay gastos en ese período.</p> : (
         <>
-          <CostoGrande porHa={g.total_ha_usd} total={g.total_usd} incompletas={g.incompletas} />
+          <CostoGrande ha={g.total_ha_usd} total={g.total_usd} incompletas={g.incompletas} />
           {!sinCostoTodavia(g.total_usd, g.incompletas) && <p className="suave" style={{ marginTop: 0 }}>Por hectárea, sobre {formatearSinCeros(g.ha)} ha limpias actuales.</p>}
           <AvisoIncompletas cantidad={g.incompletas} />
           {!sinCostoTodavia(g.total_usd, g.incompletas) && <dl className="datos">
-            <dt>Servicios</dt><dd>{formatearImporte(g.servicios_usd, "USD")}</dd>
-            <dt>Insumos</dt><dd>{formatearImporte(g.insumos_usd, "USD")}</dd>
-            {sinLote && Number(g.desmontes_usd) > 0 && <><dt>Desmontes</dt><dd>{formatearImporte(g.desmontes_usd, "USD")}</dd></>}
+            <dt>Servicios</dt><dd>{enTotal(g.servicios_usd)}</dd>
+            <dt>Insumos</dt><dd>{enTotal(g.insumos_usd)}</dd>
+            {sinLote && Number(g.desmontes_usd) > 0 && <><dt>Desmontes</dt><dd>{enTotal(g.desmontes_usd)}</dd></>}
             {g.usos > 0 && <><dt>Silobolsas, repuestos y otros</dt><dd>{usado(g)}</dd></>}
           </dl>}
           <IvaAparte iva={g.iva} />
@@ -102,7 +102,7 @@ function Resultado({ g, hoyAr }: { g: Periodo; hoyAr: string }) {
           {!sinLote && g.desmontes.length > 0 && (
             <p className="suave" style={{ marginBottom: 0 }}>
               Aparte, no suma al lote: {g.desmontes.length === 1 ? "1 desmonte" : `${g.desmontes.length} desmontes`} por{" "}
-              {formatearImporte(sumarTextos(g.desmontes.map((d) => d.costo_usd)), "USD")}. Es un costo del establecimiento.
+              {enTotal(sumarTextos(g.desmontes.map((d) => d.costo_usd)))}. Es un costo del establecimiento.
             </p>
           )}
         </>

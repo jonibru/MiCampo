@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ErrorApi } from "../api/cliente";
 import { useCombustible } from "../api/combustible";
 import { falloSinDatos } from "../api/consultas";
@@ -8,6 +8,7 @@ import { useCambiarPrecio, useProductos } from "../api/productos";
 import type { CategoriaProducto, Labor, ProductoConStock } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { FiltroActivo, useFiltro } from "../ui/filtro";
 import { Icono } from "../ui/iconos";
 import { useOrigen, useVolver } from "../ui/volver";
@@ -15,6 +16,7 @@ import { cobertura } from "../util/cobertura";
 import { masRecientes, ultimaDosis } from "../util/dosis";
 import { hoy } from "../util/fechas";
 import { esAmbiguo, formatearImporte, formatearSinCeros, multiplicarTextos, normalizarNumero, sumarTextos } from "../util/numeros";
+import { coincide } from "../util/texto";
 import { litros, sinSigno } from "./gasoil/comunes";
 import { ETIQUETA_UNIDAD, nombreConModelo, unidadDe } from "./labores/Insumos";
 
@@ -48,8 +50,6 @@ function valorDe(productos: ProductoConStock[]): string {
   return formatearImporte(multiplicarTextos([total], 0) ?? "0", "USD").replace(/,00$/, "");
 }
 
-const sinTildes = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
-
 const FILTROS = {
   negativos: { regla: conStockNegativo, aviso: "Solo los productos con stock negativo", vacio: "No hay productos con stock negativo." },
   "sin-precio": { regla: sinPrecio, aviso: "Solo los productos sin precio", vacio: "No hay productos sin precio." },
@@ -63,13 +63,13 @@ export function Stock() {
   const recientes = masRecientes(useLaboresDelAnio(hoy()).data?.labores ?? []);
   const [editando, setEditando] = useState<ProductoConStock | null>(null);
   const [listo, setListo] = useState<string | null>(null);
-  const [buscado, setBuscado] = useState("");
+  const [buscado, setBuscado] = useState(useSearchParams()[0].get("producto") ?? "");
   const [abiertos, setAbiertos] = useState<CategoriaProducto[]>([]);
   const volver = useVolver({ a: "/mas", texto: "Más" });
   const [filtro, quitarFiltro] = useFiltro(Object.keys(FILTROS) as (keyof typeof FILTROS)[]);
   const todos = consulta.data?.productos ?? [];
-  const texto = sinTildes(buscado);
-  const elegidos = todos.filter((p) => (!filtro || FILTROS[filtro].regla(p)) && sinTildes(nombreConModelo(p)).includes(texto));
+  const texto = buscado.trim();
+  const elegidos = todos.filter((p) => (!filtro || FILTROS[filtro].regla(p)) && coincide(nombreConModelo(p), texto));
   const grupos = agrupar(elegidos);
   // Si se buscó algo o se vino por una alerta, lo encontrado está a la vista: no hay que abrir nada.
   const todoAbierto = !!filtro || !!texto || grupos.length === 1;
@@ -82,10 +82,7 @@ export function Stock() {
       {consulta.isPending ? (
         <Cargando />
       ) : falloSinDatos(consulta) ? (
-        <Aviso tipo="error">
-          {consulta.error.message}{" "}
-          <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-        </Aviso>
+        <AvisoReintentar consulta={consulta} />
       ) : todos.length === 0 ? (
         <section className="hoja">
           <p className="vacio" style={{ paddingBottom: 0 }}>Todavía no hay productos.</p>

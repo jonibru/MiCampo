@@ -5,6 +5,7 @@ import pytest
 from db.helpers import crear_establecimiento
 from micampo.db import transaccion
 from micampo.operaciones.campos import crear_campo, crear_lote, editar_lote
+from micampo.operaciones.labores import cargar_labor, preparar_labor
 from micampo.operaciones.lluvias import cargar_lluvia
 from micampo.operaciones.puntos_lluvia import crear_punto, fijar_campos
 
@@ -94,3 +95,19 @@ def test_que_se_hizo_en_un_lote_muestra_su_lluvia(preguntar, est):
     est["paso"](lambda c: editar_lote(c, est["La Loma", "Sur"], zonas=[est["Rivas"]]))
     assert que("La Loma") == ["- 2/12/2026: llovieron 10 mm (en Rivas).", "- 1/12/2026: llovieron 40 mm (en Rivas).",
                               "- 1/12/2026: llovieron 20 mm (en Casa)."]
+
+
+def test_con_muchas_lluvias_el_renglon_sumado_es_el_de_su_zona(preguntar, est):
+    for dia in range(10, 21):
+        est["paso"](lambda c: cargar_lluvia(c, date(2026, 11, dia), "5", HOY, est["Casa"]))
+    for lote in ("Sur", "Norte"):
+        est["paso"](lambda c: cargar_labor(c, preparar_labor(hoy=HOY, lote_id=est["La Loma", lote], tipo_labor="disco",
+                                                             fecha=date(2026, 11, 5), ha="10")))
+
+    def lluvias(lote):
+        texto = preguntar(f"¿qué hay hecho en {lote}?", consulta="historial", pregunta="que_se_hizo", lote=lote, periodo=None)
+        assert "llovieron" not in texto and "- 5/11/2026" in texto
+        return next(r for r in texto.splitlines() if "Lluvias" in r)
+    assert lluvias("Sur") == "- Lluvias: 75 mm en 12 días."
+    est["paso"](lambda c: editar_lote(c, est["La Loma", "Sur"], zonas=[est["Rivas"]]))
+    assert lluvias("La Loma") == "- Lluvias: entre 50 y 75 mm, según el lote."

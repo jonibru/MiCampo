@@ -13,14 +13,14 @@ describe("la barra de arriba", () => {
   it("tiene todas las secciones y Cargar al final, adentro del encabezado, y es una sola", async () => {
     abrir("dueno", "/inicio");
     const nav = await screen.findByRole("navigation", { name: "Secciones" });
-    expect([...nav.children].map((x) => x.textContent)).toEqual(["Inicio", "Lotes", "Historial", "Lluvias", "Rendimiento", "Más", "Cargar"]);
+    expect([...nav.children].map((x) => x.textContent)).toEqual(["Inicio", "Lotes", "Historial", "Lluvias", "Cuentas de rendimiento", "Más", "Cargar"]);
     expect(nav.closest(".cabecera")).not.toBeNull();
   });
 
   it("cada pantalla marca una sola sección", async () => {
     for (const [ruta, seccion] of [
       ["/inicio", "Inicio"], ["/lotes/lo-1", "Lotes"], ["/labores/la-1", "Historial"], ["/lluvias", "Lluvias"], ["/aplicacion", "Lotes"], ["/productos", "Más"],
-      ["/analisis", "Más"], ["/gastos", "Más"], ["/cuanto-me-deja/lo-1", "Rendimiento"], ["/ordenes", "Más"], ["/campos", "Más"],
+      ["/analisis", "Más"], ["/gastos", "Más"], ["/cuanto-me-deja/lo-1", "Cuentas de rendimiento"], ["/ordenes", "Más"], ["/campos", "Más"],
     ]) {
       const { unmount } = abrir("dueno", ruta);
       await screen.findByRole("heading", { level: 1 });
@@ -60,7 +60,7 @@ describe("Inicio", () => {
   it("quien no ve márgenes no tiene la calculadora en la barra (RB-18)", async () => {
     abrir("encargado", "/inicio");
     await screen.findByRole("link", { name: "3 lotes · 2 campos" });
-    expect(barra().queryByRole("link", { name: "Rendimiento" })).not.toBeInTheDocument();
+    expect(barra().queryByRole("link", { name: "Cuentas de rendimiento" })).not.toBeInTheDocument();
   });
 
   it("dice cuántos lotes y campos hay, cuánto llovió y cuánto se gastó", async () => {

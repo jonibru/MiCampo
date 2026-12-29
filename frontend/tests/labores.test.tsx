@@ -58,7 +58,7 @@ describe("ver labores", () => {
     const items = within(cargas).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("La Loma · Lote 1 · 120 ha");
     expect(items[0]).toHaveTextContent("Glifosato 66%300 l");
-    expect(items[0]).toHaveTextContent("US$ 2.700 · US$ 22,5 por ha");
+    expect(items[0]).toHaveTextContent("US$ 22,50 por ha · US$ 2.700 en total");
     expect(items[0]).toHaveTextContent("Juan Pérez · por WhatsApp");
     expect(items[1]).toHaveTextContent("Costo incompleto");
     expect(items[1]).toHaveTextContent("Pedro Gómez · en el panel");
@@ -356,7 +356,7 @@ describe("carpida y otras labores (RF-27, RN-17)", () => {
     await screen.findByText("Listo: carpida manual en Lote 1, 120 ha.");
     // Referencia: US$ 15 por ha × 120 ha = US$ 1.800.
     expect(laborNueva()).toMatchObject({ temporales: null, personal_propio: false, costos: { costo_servicio_usd: "1800.00", costo_incompleto: false } });
-    expect(await irALaUltima(usuario, /^Carpida manual/)).toHaveTextContent("US$ 1.800 · US$ 15 por ha");
+    expect(await irALaUltima(usuario, /^Carpida manual/)).toHaveTextContent("US$ 15,00 por ha · US$ 1.800 en total");
   });
 
   it("con el costo dicho, en pesos y por ha: se usa el tipo de cambio actual", async () => {

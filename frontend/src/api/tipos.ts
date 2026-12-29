@@ -434,6 +434,8 @@ export interface ResultadoLote {
   vendido_sin_precio: string;
   alquiler: string;
   guardado: string;
+  /** Consumo, pérdidas y lo que sobró al vaciar una silobolsa. Falta en lo guardado en el celular de antes. */
+  ajustado?: string;
   precio_promedio_t?: string | null;
   precio_referencia_t?: string | null;
   margen?: { entra: string; flete: string; alquiler: string; gastos: string; cosecha: string; queda: string; queda_ha: string; estimado: boolean } | null;

@@ -7,6 +7,7 @@ import { useGastoEstablecimiento } from "../api/gastos";
 import { useGuardarValores, useValores } from "../api/valores";
 import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { Aviso, Cargando, Encabezado, useUnaVez } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, leerNumero, normalizarNumero } from "../util/numeros";
@@ -86,10 +87,7 @@ function PorLabor({ oculto }: { oculto: boolean }) {
   if (consulta.isPending) return oculto ? null : <Cargando />;
   if (falloSinDatos(consulta)) {
     return oculto ? null : (
-      <Aviso tipo="error">
-        {consulta.error.message}{" "}
-        <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-      </Aviso>
+      <AvisoReintentar consulta={consulta} />
     );
   }
 
@@ -220,7 +218,7 @@ function PorLabor({ oculto }: { oculto: boolean }) {
           <p className="suave" style={{ marginTop: 0 }}>Se proponen en cada orden para el plaguero, y ahí se pueden cambiar.</p>
           {equipos.map((e) => (
             <fieldset key={e.equipo} className="campo">
-              <legend style={{ fontWeight: 700 }}>{e.nombre}</legend>
+              <legend style={{ fontWeight: "var(--peso-fuerte)" }}>{e.nombre}</legend>
               <div className="par">
                 {MEDIDAS.map(({ medida, etiqueta, unidad }) => {
                   const clave = claveEquipo(e.equipo, medida);
