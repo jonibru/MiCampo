@@ -5,9 +5,10 @@ import { falloSinDatos } from "../../api/consultas";
 import { useGuardarReferencia, useReferencias } from "../../api/referencias";
 import type { DatosReferencia, ReferenciaCultivo } from "../../api/tipos";
 import { Aviso, Cargando, Dialogo, useUnaVez } from "../../ui/comunes";
+import { AvisoReintentar } from "../../ui/Dato";
 import { CampoNumero, paraEscribir } from "../../ui/ordenes";
 import { fechaCorta } from "../../util/fechas";
-import { formatearImporte, formatearSinCeros, leerNumero } from "../../util/numeros";
+import { formatearImporte, formatearSinCeros, leerNumero, porHa } from "../../util/numeros";
 
 // Lo que se espera de cada cultivo (26/12/2026; RF-37, RF-47, RN-29): los tres rindes, la cosecha y el gasto total por ha, y el precio y el
 // flete por tonelada. Los usa
@@ -26,10 +27,7 @@ export function ReferenciasCultivo({ esDueno }: { esDueno: boolean }) {
   if (consulta.isPending) return <Cargando />;
   if (falloSinDatos(consulta)) {
     return (
-      <Aviso tipo="error">
-        {consulta.error.message}{" "}
-        <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-      </Aviso>
+      <AvisoReintentar consulta={consulta} />
     );
   }
   const elegido = esDueno && consulta.data.cultivos.find((r) => r.cultivo.id === abierto);
@@ -50,7 +48,7 @@ export function ReferenciasCultivo({ esDueno }: { esDueno: boolean }) {
               </dl>
             )}
             {IMPORTES.map(([k, nombre, por]) => (
-              <div key={k} className="lista__secundario">{nombre}: {r[k] === null ? "sin cargar" : <b>{formatearImporte(r[k], "USD")} por {por}</b>}{k === "precio" && r.precio_desde && `, desde el ${fechaCorta(r.precio_desde)}`}</div>
+              <div key={k} className="lista__secundario">{nombre}: {r[k] === null ? "sin cargar" : <b>{por === "ha" ? porHa(r[k]) : `${formatearImporte(r[k], "USD")} por ${por}`}</b>}{k === "precio" && r.precio_desde && `, desde el ${fechaCorta(r.precio_desde)}`}</div>
             ))}
           </li>
         ))}

@@ -60,7 +60,8 @@ export function GuardiaSalida() {
     click(e: MouseEvent) {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const enlace = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!enlace || enlace.target || enlace.closest("[role=dialog]")) return;
+      // Los de un diálogo son de esa misma carga; los del buscador, no: llevan a otra pantalla.
+      if (!enlace || enlace.target || (enlace.closest("[role=dialog]") && !enlace.closest("[data-buscador]"))) return;
       const url = new URL(enlace.href, window.location.href);
       if (url.origin !== window.location.origin) return;
       const destino = url.pathname + url.search;

@@ -12,7 +12,7 @@ import { surcoDe } from "../../ui/surco";
 import { Aviso, useIrAlError, useUnaVez } from "../../ui/comunes";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { fechaCorta, hoy, sumarDias } from "../../util/fechas";
-import { formatearSinCeros, leerNumero, multiplicarTextos, normalizarNumero, sumarTextos } from "../../util/numeros";
+import { formatearSinCeros, leerNumero, multiplicarTextos, normalizarNumero, porHa, sumarTextos } from "../../util/numeros";
 import { BuscadorProducto, ETIQUETA_UNIDAD } from "./Insumos";
 
 // Formulario de una labor en una sola pantalla (RF-08 a RF-10, RF-27, RF-44): lote,
@@ -432,7 +432,7 @@ export function FormLabor({ editar, loteInicial, alGuardar }: Props) {
       <fieldset className="hoja seccion">
         <legend className="seccion__titulo paso">¿En qué lote?</legend>
         {lotes.length > 1 && !editar && (
-          <label className="opciones" style={{ alignItems: "center", fontWeight: 600, marginBottom: "0.625rem" }}>
+          <label className="opciones" style={{ alignItems: "center", fontWeight: "var(--peso-medio)", marginBottom: "0.625rem" }}>
             <input type="checkbox" checked={varios} onChange={(e) => cambiarVarios(e.target.checked)} style={{ width: "1.5rem", height: "1.5rem" }} />
             Cargar en varios lotes
           </label>
@@ -675,7 +675,7 @@ type Datos = DatosLabor | DatosVariasLabores | DatosEdicion;
 function Referencia({ codigo }: { codigo: string }) {
   const valor = useValores().data?.servicios.find((s) => s.tipo_labor.codigo === codigo);
   if (!valor) return null;
-  return <p style={{ marginBottom: 0 }}>{valor.valor ? <>Valor de referencia: <strong>US$ {formatearSinCeros(valor.valor)} por ha</strong></> : "Todavía no tiene valor de referencia."}</p>;
+  return <p style={{ marginBottom: 0 }}>{valor.valor ? <>Valor de referencia: <strong>{porHa(valor.valor)}</strong></> : "Todavía no tiene valor de referencia."}</p>;
 }
 
 /** Las ha limpias que valen para una labor: las del ciclo y, sin ciclo, las del lote (RN-12, RN-34). */

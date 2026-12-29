@@ -10,7 +10,7 @@ import { useProductos } from "../api/productos";
 import type { CategoriaProducto, GastoEstablecimiento } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { ActivarWhatsApp } from "../ui/ActivarWhatsApp";
-import { Aviso, Dialogo, Encabezado } from "../ui/comunes";
+import { Dialogo, Encabezado } from "../ui/comunes";
 import { AvisoReintentar, Dato, esSinConexion, type Consulta } from "../ui/Dato";
 import { Fila } from "../ui/Fila";
 import { sinCostoTodavia } from "../ui/gasto";
@@ -20,7 +20,7 @@ import { primeraMayuscula } from "../ui/ordenes";
 import { useCompu } from "../ui/pantalla";
 import { useOrigen } from "../ui/volver";
 import { fechaCorta, fechaRelativa, sumarDias } from "../util/fechas";
-import { formatearImporte, formatearMm, formatearSinCeros, multiplicarTextos, sumarTextos } from "../util/numeros";
+import { enTotal, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { NombreEstablecimiento } from "./inicio/NombreEstablecimiento";
 import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
 import { ETIQUETA_UNIDAD, nombreConModelo } from "./labores/Insumos";
@@ -63,10 +63,7 @@ export function Inicio() {
       <ActivarWhatsApp />
       {/* Sin conexión, un solo aviso arriba en vez de un error por dato (decisión del 17/12). */}
       {t.todas.some(esSinConexion) && (
-        <Aviso tipo="error">
-          No hay conexión. Revisá la señal y probá de nuevo.{" "}
-          <button type="button" className="boton boton--chico" onClick={() => t.todas.forEach((c) => void c.refetch())}>Reintentar</button>
-        </Aviso>
+        <AvisoReintentar alReintentar={() => t.todas.forEach((c) => void c.refetch())}>No hay conexión. Revisá la señal y probá de nuevo.</AvisoReintentar>
       )}
       <div className={`inicio__tablero${t.verCostos ? "" : " inicio__tablero--sin-gastos"}`}>
         <Superficie t={t} />
@@ -198,10 +195,10 @@ function Lluvias({ t }: { t: Tablero }) {
 function repartoDelGasto(g: GastoEstablecimiento) {
   const ciclos = [...g.campanas, ...g.en_preparacion];
   const partes = [
-    { nombre: "Servicios", surco: "soja", usd: sumarTextos(ciclos.map((c) => c.servicios_usd)) },
-    { nombre: "Insumos", surco: "maiz", usd: sumarTextos(ciclos.map((c) => c.insumos_usd)) },
+    { nombre: "Servicios", color: "servicios", usd: sumarTextos(ciclos.map((c) => c.servicios_usd)) },
+    { nombre: "Insumos", color: "insumos", usd: sumarTextos(ciclos.map((c) => c.insumos_usd)) },
     // Lo que no es ni una labor ni lo que se aplicó: desmonte, embolsado, silobolsas, repuestos y otros (27/12/2026).
-    { nombre: "Otros", surco: "algodon", usd: sumarTextos([g.desmontes_usd, g.usos_usd, ...ciclos.map((c) => c.embolsado_usd)]) },
+    { nombre: "Otros", color: "otros", usd: sumarTextos([g.desmontes_usd, g.usos_usd, ...ciclos.map((c) => c.embolsado_usd)]) },
   ].filter((p) => Number(p.usd) > 0);
   if (Number(sumarTextos(partes.map((p) => p.usd))) !== Number(g.total_usd)) return [];
   // El último se lleva el redondeo, para que sumen 100.
@@ -213,7 +210,7 @@ function repartoDelGasto(g: GastoEstablecimiento) {
   });
 }
 
-/** Lo gastado en la campaña. El total va redondeado en el celular, donde no entran los centavos. */
+/** Lo gastado en la campaña. El total va sin centavos, como todos (29/12/2026). */
 function Gastos({ t }: { t: Tablero }) {
   const compu = useCompu();
   const g = t.gasto.data;
@@ -227,7 +224,7 @@ function Gastos({ t }: { t: Tablero }) {
       {g && (
         <>
           <span className="dato__valor numero">
-            {sinCosto ? "Sin costo todavía" : nada ? "Sin gastos cargados" : formatearImporte(multiplicarTextos([g.total_usd], compu ? 2 : 0) ?? g.total_usd, "USD")}
+            {sinCosto ? "Sin costo todavía" : nada ? "Sin gastos cargados" : enTotal(g.total_usd)}
           </span>
           <span className="dato__nota">Campaña {g.nombre}</span>
           {/* RN-10: si falta algún costo, el total es de lo que se sabe. */}
@@ -236,14 +233,14 @@ function Gastos({ t }: { t: Tablero }) {
           {reparto.length > 1 && (
             <>
               <span className="reparto" aria-hidden="true">
-                {reparto.map((p) => <span key={p.nombre} className={`surco--${p.surco}`} style={{ "--parte": Number(p.usd) } as CSSProperties} />)}
+                {reparto.map((p) => <span key={p.nombre} className={`gasto-color--${p.color}`} style={{ "--parte": Number(p.usd) } as CSSProperties} />)}
               </span>
               <ul className="inicio__leyenda" aria-label="En qué se fue">
                 {reparto.map((p) => (
                   <li key={p.nombre}>
-                    <span className={`punto surco--${p.surco}`} aria-hidden="true" />
+                    <span className={`punto gasto-color--${p.color}`} aria-hidden="true" />
                     <span>{p.nombre}</span>
-                    <b className="numero">{compu && `${formatearImporte(p.usd, "USD")} · `}{p.pct}%</b>
+                    <b className="numero">{compu && `${enTotal(p.usd)} · `}{p.pct}%</b>
                   </li>
                 ))}
               </ul>

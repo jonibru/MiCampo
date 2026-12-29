@@ -6,12 +6,13 @@ import { useAnularCompra, useCompras } from "../api/compras";
 import type { Combustible, Compra } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { AvisoAnulada, DialogoAnularCarga } from "../ui/AnularCarga";
-import { Aviso, Cargando, Encabezado } from "../ui/comunes";
+import { Cargando, Encabezado } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { SolapasCompras } from "../ui/SolapasCompras";
 import { IvaFinal, llevaIva, RenglonIva, textoIva } from "../ui/iva";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaRelativa } from "../util/fechas";
-import { formatearImporte, formatearSinCeros } from "../util/numeros";
+import { enTotal, formatearImporte, formatearSinCeros } from "../util/numeros";
 import { litros, precioDe, tituloAnular } from "./gasoil/comunes";
 import { unidadDe, nombreConModelo } from "./labores/Insumos";
 
@@ -74,10 +75,7 @@ export function Compras() {
         </Link>
 
         {fallo ? (
-          <Aviso tipo="error">
-            {fallo.error?.message}{" "}
-            <button type="button" className="boton boton--chico" onClick={() => { void compras.refetch(); void gasoil.refetch(); }}>Reintentar</button>
-          </Aviso>
+          <AvisoReintentar consulta={fallo} alReintentar={() => { void compras.refetch(); void gasoil.refetch(); }} />
         ) : !compras.data || !gasoil.data ? (
           <Cargando />
         ) : (
@@ -95,7 +93,7 @@ export function Compras() {
                       <h2 className="hoja__titulo">Insumos, últimos 30 días</h2>
                       <IvaFinal iva={compras.data.iva} />
                     </section>
-                  ) : <p className="total">Últimos 30 días: {formatearImporte(compras.data.total_usd, "USD")} en insumos</p>
+                  ) : <p className="total">Últimos 30 días: {enTotal(compras.data.total_usd)} en insumos</p>
                 )}
                 <ul className="lista" aria-label="Compras cargadas">
                   {juntar(compras.data.compras, gasoil.data.cargas).map((f) => (

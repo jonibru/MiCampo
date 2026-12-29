@@ -140,7 +140,7 @@ def en_acopios(conn: psycopg.Connection, cultivo_id=None) -> list[str]:
     return lineas
 
 
-DONDE_PRECIO = "Se carga en el panel: Más, «¿Cuánto me deja?»."
+DONDE_PRECIO = "Se carga en el panel: Más, «Cuentas de rendimiento»."
 
 
 def cuanto_vale(conn: psycopg.Connection, lo_guardado: list, precio: Decimal | None = None) -> list[str]:

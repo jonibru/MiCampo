@@ -6,7 +6,7 @@ import type { FaltaDelMargen, ResultadoLote } from "../api/tipos";
 import { AvisoReintentar } from "../ui/Dato";
 import { toneladas } from "../ui/silobolsas";
 import { useOrigen } from "../ui/volver";
-import { formatearImporte, formatearSinCeros, partirTexto } from "../util/numeros";
+import { formatearImporte, formatearSinCeros, partirTexto, porHa } from "../util/numeros";
 
 // Cómo le fue al lote (RF-14, RN-20, RN-22): el rinde, a dónde fue el grano y cuánto dejó, con lo que se lleva cada cosa en
 // % de lo que entra (pedido del 28/12/2026). El margen, solo para quien ve todo (RB-18).
@@ -79,7 +79,7 @@ function Margen({ m, referencia }: { m: NonNullable<ResultadoLote["margen"]>; re
       <div className="barra-dato">
         <span className="barra-dato__cabeza"><strong>{pierde ? "Pierde" : "Queda"}</strong><strong className="numero">{redondo(m.queda)} · {porciento(parte(m.queda))}</strong></span>
         <span className="medidor" aria-hidden="true"><span style={{ "--parte": `${Math.min(100, parte(m.queda))}%`, "--surco": pierde ? "var(--rojo)" : undefined } as CSSProperties} /></span>
-        <small>{pierde ? "− " : ""}{redondo(m.queda_ha)} por ha. Los % son sobre lo que entra.</small>
+        <small>{pierde ? "− " : ""}{porHa(m.queda_ha.replace("-", ""))}. Los % son sobre lo que entra.</small>
       </div>
       {m.estimado && <p className="suave" style={{ marginBottom: "0.75rem" }}>Es estimado: {referencia ? `lo que falta vender va a ${formatearImporte(referencia, "USD")} por t` : "falta vender"} y pueden faltar gastos.</p>}
     </div>

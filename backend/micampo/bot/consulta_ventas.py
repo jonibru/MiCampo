@@ -108,7 +108,7 @@ def alquiler(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
     ve = ve_todo(conn)
     if not todos:
         return ("No hay alquiler para entregar en grano" + (" ahí" if eleccion.get("lote") or eleccion.get("campo") else "")
-                + ". Si es un campo alquilado, se carga en el panel: Más, «¿Cuánto me deja?»."), {**detalle, "resultado": "ninguno"}
+                + ". Si es un campo alquilado, se carga en el panel: Más, «Cuentas de rendimiento»."), {**detalle, "resultado": "ninguno"}
     ultimo = max(a.anio for a in todos)
     lineas = []
     for a in [a for a in todos if a.anio == ultimo]:
@@ -174,7 +174,7 @@ def precio(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
         return SIN_PERMISO, {**detalle, "resultado": "sin_permiso"}
     con = [r for r in referencias(conn) if r.precio_t is not None and (grano is None or r.cultivo_id == grano.id)]
     if not con:
-        return (f"No hay un precio cargado{f' de {grano.nombre.lower()}' if grano else ''}. Se carga en el panel: Más, «¿Cuánto me deja?»."), {
+        return (f"No hay un precio cargado{f' de {grano.nombre.lower()}' if grano else ''}. Se carga en el panel: Más, «Cuentas de rendimiento»."), {
             **detalle, "resultado": "ninguno"}
     lineas = ["Precio de referencia:"]
     lineas += [f"- {r.cultivo}: {fmt_plata(r.precio_t, 'USD')} la tonelada"

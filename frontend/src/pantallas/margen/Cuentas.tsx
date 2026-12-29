@@ -16,7 +16,7 @@ import { haDelLote, SelectorLote } from "../../ui/SelectorLote";
 import { useVolverAMas } from "../../ui/volver";
 import { cuentaDe, type UnidadAlquiler } from "../../util/cuentas";
 import { fechaCorta, hoy } from "../../util/fechas";
-import { formatearImporte, formatearSinCeros, leerNumero, multiplicarTextos } from "../../util/numeros";
+import { formatearSinCeros, leerNumero, multiplicarTextos, porHa } from "../../util/numeros";
 import { PartesDeCuentas, TablaDeRindes } from "./partes";
 
 // Cuentas de rendimiento (pedidos de Maxi, 26/12/2026): qué deja un cultivo por ha, para decidir si conviene. El lote es opcional y no hace
@@ -150,7 +150,7 @@ function Cuenta({ referencias, alquileres, sembrados, campos }: { referencias: R
           )}
           {usaDelLote ? (
             <>
-              <dl className="datos margen__gastado"><dt>Ya gastado</dt><dd>{formatearImporte(delLote.gastado_ha, "USD")}</dd></dl>
+              <dl className="datos margen__gastado"><dt>Ya gastado</dt><dd>{porHa(delLote.gastado_ha)}</dd></dl>
               <AvisoIncompletas cantidad={delLote.incompletas} />
               {numero("falta", "Falta gastar", "en US$ por ha", "US$/ha")}
             </>

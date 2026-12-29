@@ -1,6 +1,6 @@
 // IVA de insumos y gasoil (pedido del 26/12/2026): apagado no aparece nunca; prendido, va una vez al final de la compra y
 // aparte del total en el gasto. 10,5% los fertilizantes, 21% el resto y el gasoil. Solo para quien ve costos (RB-18).
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
@@ -50,7 +50,11 @@ const PANTALLAS: [string, () => Promise<unknown>][] = [
   ["/compras/nueva", () => screen.findByText("Los precios son en")],
   ["/compras/nueva?que=gasoil", () => screen.findByText("El precio es en")],
   ["/gasoil", () => screen.findByText(/anotados/)],
-  ["/lotes/lo-1", () => screen.findByRole("region", { name: "Gasto del lote" }).then((r) => within(r).findByText("Insumos"))],
+  ["/lotes/lo-1", async () => {
+    const r = within(await screen.findByRole("region", { name: "Gasto del lote" }));
+    fireEvent.click(await r.findByRole("button", { name: /^US\$/ })); // el detalle está plegado
+    await r.findByText("Insumos");
+  }],
   ["/labores/la-iva", () => screen.findByRole("region", { name: "Costo" })],
   ["/gastos", () => screen.findByRole("region", { name: /^Gasto \d/ })],
   ["/gastos/campana/cu-1/2026", () => screen.findByRole("region", { name: /^Gasto Soja/ })],
@@ -192,8 +196,9 @@ describe("gasoil", () => {
 describe("gastos", () => {
   beforeEach(() => { prender(); cargar(); });
 
-  it.each(PANTALLAS.slice(4, 9))("en %s va aparte y el total no cambia", async (ruta) => {
+  it.each(PANTALLAS.slice(4, 9))("en %s va aparte y el total no cambia", async (ruta, esperar) => {
     abrir("dueno", ruta);
+    if (ruta.startsWith("/lotes")) await esperar();
     const aparte = await screen.findByRole("region", { name: "IVA" });
     expect(texto(aparte)).toBe("IVA de insumosUS$ 630IVA 21%sobre US$ 2.100US$ 441IVA 10,5%sobre US$ 1.800US$ 189Va aparte: no está sumado al total.");
     expect(screen.getAllByText(/4\.900/).length).toBeGreaterThan(0);

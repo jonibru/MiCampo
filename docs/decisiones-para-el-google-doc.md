@@ -8,6 +8,21 @@ El código, las migraciones y otros documentos que nombran este archivo, o `deci
 
 ---
 
+## 29/12/2026: simplificar y unificar el panel
+
+> **RF-43, se agrega.** La franja del logo tiene una lupa que busca lotes, productos, pantallas y cargas. Encuentra solo lo que cada persona puede ver (RB-18). En la compu, Más no repite lo que está en la barra.
+
+> **RF-47, se cambia.** «¿Cuánto me deja?» y «Calculadora» pasan a llamarse siempre «Cuentas de rendimiento», en el panel y cuando el bot dice dónde cargar un dato. Al bot se le sigue preguntando igual.
+
+> **RF-39, se agrega.** Los totales se muestran sin centavos y los valores por ha con dos decimales y la aclaración "por ha". Es solo cómo se muestran: se guardan y se suman exactos. En Gastos, "En preparación" es un renglón con el total que se abre y muestra los lotes. En la ficha del lote el gasto está una sola vez, con el detalle plegado; cada tipo de labor se abre y muestra la fecha y el costo de cada una.
+
+#### Registro de decisiones, filas nuevas
+
+| 29 Dic 2026 | «Cuentas de rendimiento» es el único nombre (dueño, RF-47) | Había tres nombres para lo mismo |
+|---|---|---|
+| 29 Dic 2026 | Totales sin centavos, por ha con dos decimales y siempre "por ha" (dueño, RF-39) | El mismo valor se veía distinto según la pantalla, y no se entendía qué era por ha |
+| 29 Dic 2026 | Servicios, insumos y otros van en ciruela (dueño, RF-43) | Usaban colores de cultivos |
+
 ## 29/12/2026: el bot dice cómo se llega al margen
 
 > **RB-17, se agrega.** Cuando el bot habla de lo que deja un lote dice siempre el ingreso (toneladas y precio), los costos por tipo y lo que queda, en US$, por ha y en % de lo que entra. Si el lote ya se cosechó usa los kilos que salieron, lo vendido a su precio y lo demás al de referencia (RN-22). Con varios lotes, un renglón por lote y el total.

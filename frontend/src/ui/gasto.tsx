@@ -1,9 +1,12 @@
 import { Link } from "react-router-dom";
-import type { GastoPorLabor, PendienteGasto } from "../api/tipos";
+import type { GastoPorLabor, Labor, PendienteGasto } from "../api/tipos";
 import { fechaCorta, hoy } from "../util/fechas";
-import { formatearImporte } from "../util/numeros";
+import { enTotal, formatearSinCeros, porHa } from "../util/numeros";
 import { BarraDato } from "./BarraDato";
+import { Fila } from "./Fila";
 import { Icono } from "./iconos";
+import { primeraMayuscula } from "./ordenes";
+import { Plegable } from "./Plegable";
 import { useOrigen } from "./volver";
 
 // Partes que comparten todas las pantallas de gasto (RN-10, RN-15, RN-18, RF-39): el costo por ha en grande con el
@@ -15,29 +18,28 @@ export function sinCostoTodavia(total: string, incompletas: number): boolean {
 }
 
 /** El importe de un renglón, con su valor por ha debajo; si todavía no se puede saber, lo dice en vez de mostrar 0. */
-export function ImporteGasto({ total, porHa, incompletas = 0 }: { total: string; porHa?: string | null; incompletas?: number }) {
-  if (sinCostoTodavia(total, incompletas)) return <span className="gasto__importe gasto__importe--falta">Sin costo todavía</span>;
-  return (
-    <span className="gasto__importe">
-      <strong>{formatearImporte(total, "USD")}</strong>
-      {porHa && <span className="lista__secundario">{formatearImporte(porHa, "USD")} por ha</span>}
-    </span>
-  );
+export function ImporteGasto({ total, ha, incompletas = 0 }: { total: string; ha?: string | null; incompletas?: number }) {
+  if (sinCostoTodavia(total, incompletas)) return <span className="falta">Sin costo todavía</span>;
+  // Un cero real no se reparte: "US$ 0,00 por ha" no dice nada.
+  return <>{enTotal(total)}{ha && Number(total) !== 0 && <small>{porHa(ha)}</small>}</>;
 }
 
 /** Lo que más se mira es cuánto cuesta cada hectárea: va primero y en grande; el total, abajo y más chico. */
-export function CostoGrande({ porHa, total, incompletas }: { porHa: string | null; total: string; incompletas: number }) {
+export function CostoGrande({ ha, total, incompletas }: { ha: string | null; total: string; incompletas: number }) {
   if (sinCostoTodavia(total, incompletas)) return <p className="gasto__principal">Sin costo todavía</p>;
   return (
     <>
-      {porHa && <p className="gasto__principal">{formatearImporte(porHa, "USD")} por ha</p>}
-      <p className={porHa ? "gasto__secundario" : "gasto__principal"}>Total: {formatearImporte(total, "USD")}</p>
+      {ha && <p className="gasto__principal">{porHa(ha)}</p>}
+      <p className={ha ? "gasto__secundario" : "gasto__principal"}>{enTotal(total)} en total</p>
     </>
   );
 }
 
-/** En qué se fue: lo que cuesta por ha cada tipo de labor, con su barra contra el que más cuesta. */
-export function GastoPorTipo({ lista }: { lista: GastoPorLabor[] }) {
+/**
+ * En qué se fue: lo que cuesta por ha cada tipo de labor, con su barra contra el que más cuesta. Con `labores` (en un lote), cada tipo se
+ * abre y muestra las suyas, una por una (pedido del 29/12/2026).
+ */
+export function GastoPorTipo({ lista, labores }: { lista: GastoPorLabor[]; labores?: Labor[] }) {
   if (lista.length === 0) return null;
   const valor = (t: GastoPorLabor) => Number(t.total_ha_usd ?? t.total_usd);
   const mayor = Math.max(...lista.map(valor));
@@ -47,16 +49,41 @@ export function GastoPorTipo({ lista }: { lista: GastoPorLabor[] }) {
       <ul className="filas" aria-label="Gasto por tipo de labor">
         {lista.map((t) => {
           const falta = sinCostoTodavia(t.total_usd, t.incompletas);
-          const labores = t.labores === 1 ? "1 labor" : `${t.labores} labores`;
+          const cuantas = t.labores === 1 ? "1 labor" : `${t.labores} labores`;
+          const barra = (
+            <BarraDato titulo={t.nombre} valor={valor(t)} mayor={mayor}
+              dato={falta ? "Sin costo todavía" : t.total_ha_usd ? porHa(t.total_ha_usd) : enTotal(t.total_usd)}
+              nota={falta ? cuantas : <>{cuantas}{t.total_ha_usd && <> · {enTotal(t.total_usd)} en total</>}{t.incompletas > 0 && " · costo incompleto"}</>} />
+          );
+          const suyas = (labores ?? []).filter((l) => l.tipo.codigo === t.tipo_labor).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.creado_en.localeCompare(b.creado_en));
+          return <li key={t.tipo_labor}>{suyas.length === 0 ? barra : <Plegable cabeza={barra}><LaboresDelTipo tipo={t} labores={suyas} /></Plegable>}</li>;
+        })}
+      </ul>
+    </>
+  );
+}
+
+/** Las labores de un tipo: cuándo fue cada una, en cuántas ha y cuánto costó. Cada una lleva a su detalle. */
+function LaboresDelTipo({ tipo: t, labores }: { tipo: GastoPorLabor; labores: Labor[] }) {
+  const hoyAr = hoy();
+  const partido = labores.length > 1 || labores[0].costos?.costo_total_ha_usd !== t.total_ha_usd;
+  const lejos = t.labores - labores.length;
+  return (
+    <>
+      <ul className="filas" aria-label={`Labores de ${t.nombre.toLowerCase()}`}>
+        {labores.map((l) => {
+          const c = l.costos;
+          const falta = !c || sinCostoTodavia(c.costo_total_usd, Number(c.costo_incompleto));
           return (
-            <li key={t.tipo_labor}>
-              <BarraDato titulo={t.nombre} valor={valor(t)} mayor={mayor}
-                dato={falta ? "Sin costo todavía" : t.total_ha_usd ? `${formatearImporte(t.total_ha_usd, "USD")} por ha` : formatearImporte(t.total_usd, "USD")}
-                nota={falta ? labores : <>{t.total_ha_usd && <>{formatearImporte(t.total_usd, "USD")} · </>}{labores}{t.incompletas > 0 && " · costo incompleto"}</>} />
-            </li>
+            <Fila key={l.id} a={`/labores/${encodeURIComponent(l.id)}`} titulo={primeraMayuscula(fechaCorta(l.fecha, hoyAr))}
+              detalle={`${l.tipo.nombre === t.nombre ? "" : `${l.tipo.nombre} · `}${formatearSinCeros(l.ha)} ha${!falta && c.costo_incompleto ? " · costo incompleto" : ""}`}
+              dato={falta ? <span className="falta">Sin costo todavía</span> : <>{porHa(c.costo_total_ha_usd)}<small>{enTotal(c.costo_total_usd)} en total</small></>} />
           );
         })}
       </ul>
+      {/* El de arriba se reparte en todo el lote: si una labor se hizo en una parte, los "por ha" no suman lo mismo. */}
+      {partido && <p className="suave gasto__aclara">Acá, por ha trabajada. Arriba, todo junto repartido en las ha del lote.</p>}
+      {lejos > 0 && <p className="suave gasto__aclara">{lejos === 1 ? "Falta 1, de hace más de un año: está" : `Faltan ${lejos}, de hace más de un año: están`} en el Historial.</p>}
     </>
   );
 }

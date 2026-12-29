@@ -27,6 +27,9 @@ const fichas = () => [...document.querySelectorAll<HTMLElement>(".lote-ficha")];
 const nombres = () => fichas().map((l) => l.querySelector("strong")!.textContent);
 const ficha = (nombre: string) => screen.findByRole("link", { name: new RegExp(`^${nombre}, `) });
 
+/** En la ficha el detalle del gasto está plegado: se abre tocándolo (29/12/2026). */
+const verGasto = async (u: ReturnType<typeof abrir>["usuario"]) => u.click(await within(await screen.findByRole("region", { name: "Gasto del lote" })).findByRole("button", { name: /^US\$|^Sin costo/ }));
+
 describe("lista de lotes", () => {
   it("una ficha por lote, por campo, y deja afuera los archivados", async () => {
     abrir("dueno", "/lotes");
@@ -68,7 +71,7 @@ describe("lista de lotes", () => {
 
   it("el costo por ha lo ve solo quien ve costos (RB-18)", async () => {
     const dueno = abrir("dueno", "/lotes");
-    await waitFor(async () => expect(await ficha("Lote 1")).toHaveTextContent("US$ 22,5/ha"));
+    await waitFor(async () => expect(await ficha("Lote 1")).toHaveTextContent("US$ 22,50 por ha"));
     dueno.unmount();
     const vistos: string[] = [];
     servidor.events.on("request:start", ({ request }) => { vistos.push(new URL(request.url).pathname); });
@@ -139,8 +142,8 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
     expect(nombres()).toEqual(["Lote 2", "Lote 1", "Lote 3"]);
     expect(screen.queryByRole("region", { name: "La Loma" })).not.toBeInTheDocument();
     expect(primero).toHaveTextContent("Lote 280 haLa Loma");
-    expect(primero).toHaveTextContent("US$ 45/haTotal US$ 3.600");
-    expect(primero).toHaveAccessibleName(/US\$ 45\/ha\. US\$ 3\.600 en total$/);
+    expect(primero).toHaveTextContent("US$ 45,00 por haTotal US$ 3.600");
+    expect(primero).toHaveAccessibleName(/US\$ 45,00 por ha\. US\$ 3\.600 en total$/);
     await usuario.selectOptions(await ordenar(), "Ordenar por campo");
     expect(nombres()).toEqual(["Lote 3", "Lote 1", "Lote 2"]);
     expect(await ficha("Lote 2")).not.toHaveTextContent("US$ 3.600");
@@ -150,7 +153,7 @@ describe("cómo se ordenan los lotes (pedido del 24/12/2026)", () => {
     sojaEnElLote2();
     estadoSimulada().lotes.find((l) => l.id === "lo-2")!.ciclo!.ha_limpias = "200.00";
     abrir("dueno", "/lotes?orden=costo");
-    expect(await ficha("Lote 2")).toHaveTextContent("US$ 18/haTotal US$ 3.600");
+    expect(await ficha("Lote 2")).toHaveTextContent("US$ 18,00 por haTotal US$ 3.600");
     expect(nombres()).toEqual(["Lote 1", "Lote 2", "Lote 3"]);
   });
 
@@ -287,16 +290,18 @@ describe("detalle de un lote", () => {
 
 describe("gasto del lote", () => {
   it("muestra el total, por ha, servicios e insumos y el gasto por tipo de labor", async () => {
-    abrir("dueno", "/lotes/lo-1");
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
     // Pulverización 2.700 (servicio 1.440 e insumos 1.260) y un disco sin precio: 2.700 sobre 120 ha.
-    await within(gasto).findByText("Total: US$ 2.700");
+    await within(gasto).findByText("US$ 2.700 en total");
     const grande = gasto.querySelector(".gasto__principal")!;
-    expect(grande).toHaveTextContent("US$ 22,5 por ha");
+    expect(grande).toHaveTextContent("US$ 22,50 por ha");
     // Primero lo que cuesta cada hectárea, y el total debajo.
-    expect(grande.compareDocumentPosition(within(gasto).getByText("Total: US$ 2.700"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(within(gasto).getByText("Total: US$ 2.700")).toHaveClass("gasto__secundario");
+    expect(grande.compareDocumentPosition(within(gasto).getByText("US$ 2.700 en total"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(gasto).getByText("US$ 2.700 en total")).toHaveClass("gasto__secundario");
     expect(gasto).toHaveTextContent("Soja 2026/27");
+    expect(gasto).not.toHaveTextContent("Servicios");
+    await verGasto(usuario);
     expect(gasto).toHaveTextContent("Servicios");
     expect(gasto).toHaveTextContent("US$ 1.440");
     expect(gasto).toHaveTextContent("US$ 1.260");
@@ -325,9 +330,10 @@ describe("gasto del lote", () => {
 
   it("el desmonte no suma al lote: va aparte", async () => {
     estadoSimulada().desmontes.push(desmonte({ id: "de-1", lote_id: "lo-1", fecha: HOY }));
-    abrir("dueno", "/lotes/lo-1");
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
-    expect(await within(gasto).findByText("Total: US$ 2.700")).toBeInTheDocument();
+    expect(await within(gasto).findByText("US$ 2.700 en total")).toBeInTheDocument();
+    await verGasto(usuario);
     expect(gasto).toHaveTextContent("Aparte, no suma al lote: desmonte de 5 ha por US$ 10.000");
   });
 
@@ -343,7 +349,7 @@ describe("gasto del lote", () => {
     const gasto = await screen.findByRole("region", { name: "Gasto del lote" });
     await within(gasto).findByRole("alert");
     await usuario.click(within(gasto).getByRole("button", { name: "Reintentar" }));
-    expect(await within(gasto).findByText("Total: US$ 2.700")).toBeInTheDocument();
+    expect(await within(gasto).findByText("US$ 2.700 en total")).toBeInTheDocument();
   });
 
   it("el encargado sin costos no lo pide: el backend lo rechazaría", async () => {
@@ -357,16 +363,18 @@ describe("gasto del lote", () => {
 
 describe("costo por ha de cada labor y lo que falta cargar", () => {
   it("cada tipo de labor muestra su costo por ha", async () => {
-    abrir("dueno", "/lotes/lo-1");
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    await verGasto(usuario);
     const porTipo = await screen.findByRole("list", { name: "Gasto por tipo de labor" });
     // 2.700 sobre las 120 ha del ciclo; el disco no tiene precio: lo dice, no muestra cero.
-    expect(porTipo).toHaveTextContent("US$ 22,5 por ha");
+    expect(porTipo).toHaveTextContent("US$ 22,50 por ha");
     expect(porTipo).toHaveTextContent("Sin costo todavía");
     expect(porTipo).not.toHaveTextContent("US$ 0");
   });
 
   it("lista las labores con el costo incompleto, qué les falta y a dónde ir a cargarlo", async () => {
-    abrir("dueno", "/lotes/lo-1");
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    await verGasto(usuario);
     const falta = await screen.findByRole("region", { name: "Lo que falta cargar" });
     expect(within(falta).getByText(/^Disco desencontrado · Lote 1 · /)).toBeInTheDocument();
     expect(falta).toHaveTextContent("Falta el valor de referencia de Disco desencontrado");
@@ -375,8 +383,9 @@ describe("costo por ha de cada labor y lo que falta cargar", () => {
 
   it("si no falta nada, no aparece la lista", async () => {
     estadoSimulada().labores.find((l) => l.id === "la-2")!.anulada_en = `${HOY}T09:00:00-03:00`;
-    abrir("dueno", "/lotes/lo-1");
-    await screen.findByText("Total: US$ 2.700");
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    await verGasto(usuario);
+    await screen.findByText("US$ 2.700 en total");
     expect(screen.queryByRole("region", { name: "Lo que falta cargar" })).not.toBeInTheDocument();
   });
 
@@ -384,7 +393,8 @@ describe("costo por ha de cada labor y lo que falta cargar", () => {
     const la1 = estadoSimulada().labores.find((l) => l.id === "la-1")!;
     la1.insumos[0].precio_unitario = null;
     la1.costos.costo_incompleto = true;
-    abrir("dueno", "/lotes/lo-1");
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    await verGasto(usuario);
     const falta = await screen.findByRole("region", { name: "Lo que falta cargar" });
     expect(falta).toHaveTextContent("Falta el precio de Glifosato 66%");
     expect(within(falta).getByRole("link", { name: "Cargar el precio" })).toHaveAttribute("href", "/productos");

@@ -19,15 +19,15 @@ it("el gasto por ha de cada uno, de más a menos, y de dónde sale la diferencia
   expect(await screen.findByText("Soja 2026/27 · 2 lotes · 200 ha")).toBeInTheDocument();
   const lista = await screen.findByRole("list", { name: "Gasto por ha de cada lote" });
   expect(within(lista).getAllByRole("link").map((x) => x.textContent)).toEqual([
-    expect.stringMatching(/^Lote 2US\$ 45\/ha/), expect.stringMatching(/^Lote 1US\$ 22,5\/ha.*costo incompleto/)]);
-  expect(screen.getByText("El promedio de Soja 2026/27 es US$ 31,5 por ha.")).toBeInTheDocument();
+    expect.stringMatching(/^Lote 2US\$ 45,00 por ha/), expect.stringMatching(/^Lote 1US\$ 22,50 por ha.*costo incompleto/)]);
+  expect(screen.getByText("El promedio de Soja 2026/27 es US$ 31,50 por ha.")).toBeInTheDocument();
   const diferencia = screen.getByRole("region", { name: "De dónde sale la diferencia" });
-  expect(diferencia).toHaveTextContent("Lote 2 lleva US$ 22,5 más por ha.");
+  expect(diferencia).toHaveTextContent("Lote 2 lleva US$ 22,50 más por ha.");
   expect(diferencia).toHaveTextContent("Donde más se separan es en siembra: 1 labor en Lote 2 y ninguna en Lote 1.");
   expect(diferencia).toHaveTextContent("Lote 1 tiene labores con costo incompleto: puede cambiar.");
   const tabla = filas(within(diferencia).getByRole("table"));
-  expect(tabla[1]).toEqual(["Siembra", "45", "0"]);
-  expect(tabla.at(-1)).toEqual(["Total", "45", "22,5"]);
+  expect(tabla[1]).toEqual(["Siembra", "45,00", "0,00"]);
+  expect(tabla.at(-1)).toEqual(["Total", "45,00", "22,50"]);
 });
 
 it("qué se hizo en cada uno: la siembra, las pulverizaciones y la lluvia desde la primera siembra", async () => {

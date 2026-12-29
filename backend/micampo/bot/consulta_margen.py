@@ -42,7 +42,7 @@ NO_ENTENDI_PRECIO = ("No entendí el precio. Decímelo en dólares por tonelada,
                      "la tonelada?».")
 PRECIO_MINIMO, PRECIO_MAXIMO = 60, 2000          # US$ por tonelada: por debajo serán quintales; por encima, pesos
 DICHO = "el precio que dijiste"
-DONDE = "Se carga en el panel: Más, «¿Cuánto me deja?»."
+DONDE = "Se carga en el panel: Más, «Cuentas de rendimiento»."
 ESTIMACION = {False: "Es una estimación con los datos del lote y los valores de referencia.",
               True: "Es una estimación con la cuenta hecha a mano en el panel."}
 

@@ -7,19 +7,21 @@ import { ErrorApi } from "../api/cliente";
 import { useGastoLote } from "../api/gastos";
 import { useHistorialLote } from "../api/lotes";
 import { hayCargasDesde, mmDesde, mmPorDia, useLluviasDelAnio } from "../api/lluvias";
-import type { CargaDeLote, HistorialLote } from "../api/tipos";
+import type { CargaDeLote, GastoCiclo, HistorialLote, Labor } from "../api/tipos";
 import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
 import { IvaAparte } from "../ui/iva";
-import { Aviso, Cargando, Encabezado } from "../ui/comunes";
-import { AvisoIncompletas, CostoGrande, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
+import { Cargando, Encabezado } from "../ui/comunes";
+import { AvisoReintentar, Dato } from "../ui/Dato";
+import { Plegable } from "../ui/Plegable";
+import { AvisoIncompletas, GastoPorTipo, PendientesDeCosto, sinCostoTodavia } from "../ui/gasto";
 import { Icono } from "../ui/iconos";
 import { aComparar, comparables, cultivoDelLote, lotesDe, tieneCultivo } from "../ui/lotes";
 import { primeraMayuscula } from "../ui/ordenes";
 import { surcoDe } from "../ui/surco";
 import { useOrigen, useVolver } from "../ui/volver";
 import { fechaCorta, fechaLarga, fechaRelativa, hoy } from "../util/fechas";
-import { formatearImporte, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
+import { enTotal, formatearMm, formatearSinCeros, porHa, sumarTextos } from "../util/numeros";
 import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia, ItemSilobolsa, silobolsaAnulada } from "./Historial";
 import { ItemGrano, granoAnulado } from "./historial/ItemGrano";
 import { CosechaDelLote } from "./CosechaDelLote";
@@ -46,10 +48,7 @@ export function DetalleLote() {
     return (
       <>
         <Encabezado titulo="Lote" volver={volver} />
-        <Aviso tipo="error">
-          {consulta.error.message}{" "}
-          {!noExiste && <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>}
-        </Aviso>
+        <AvisoReintentar consulta={consulta} sinBoton={noExiste} />
       </>
     );
   }
@@ -63,10 +62,11 @@ export function DetalleLote() {
   return (
     <>
       <Encabezado titulo={lote.nombre} detalle={lote.campo} volver={volver} />
-      <Numeros lote={lote} cargas={cargas} verCostos={verCostos} hoyAr={hoyAr} />
+      <Numeros lote={lote} cargas={cargas} hoyAr={hoyAr} />
 
       <div className="dos-columnas">
       <div>
+      {verCostos && <GastoDelLote id={lote.id} cargas={cargas} />}
       <section className="hoja" aria-label="Datos del lote">
         <p style={{ margin: "0 0 0.625rem" }}><span className="chapa"><span className={`punto surco--${surcoDe(lote)}`} aria-hidden="true" />{cultivoDelLote(lote)}</span></p>
         <dl className="datos">
@@ -78,9 +78,6 @@ export function DetalleLote() {
       </section>
 
       <CosechaDelLote id={lote.id} sembrado={tieneCultivo(lote)} verMargen={!!yo.data && puedeVerTodo(yo.data)} />
-      {verCostos && (
-        <GastoDelLote id={lote.id} />
-      )}
       <Planificacion lote={lote} verMargen={!!yo.data && puedeVerTodo(yo.data)} />
       </div>
 
@@ -127,27 +124,24 @@ function AgregarLaboreo({ id }: { id: string }) {
   );
 }
 
-/** Los tres números que más se miran: lo gastado por ha, la última lluvia y la de este cultivo. */
-function Numeros({ lote, cargas, verCostos, hoyAr }: { lote: HistorialLote["lote"]; cargas: CargaDeLote[]; verCostos: boolean; hoyAr: string }) {
-  const gasto = useGastoLote(lote.id, verCostos);
+/** La última lluvia y la de este cultivo. Lo gastado va una sola vez, en su tarjeta (29/12/2026). */
+function Numeros({ lote, cargas, hoyAr }: { lote: HistorialLote["lote"]; cargas: CargaDeLote[]; hoyAr: string }) {
   const lluvias = useLluviasDelAnio(hoyAr);
-  const ciclo = gasto.data?.ciclos[0];
   const ultima = mmPorDia(lluvias.data).filter((d) => Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
   const delCiclo = cargas.flatMap((c) => (c.tipo === "labor" && c.labor.ciclo.id === lote.ciclo?.id ? [c.labor] : []));
   const siembra = tieneCultivo(lote) ? primeraSiembra(delCiclo) : undefined;
-  const datos = [
-    verCostos && ciclo && { rotulo: "Gasto por ha", nota: ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : `${formatearImporte(ciclo.total_usd, "USD")} en total`,
-      valor: sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) ? "Sin costo todavía" : formatearImporte(ciclo.total_ha_usd ?? "0", "USD") },
-    ultima && { rotulo: "Última lluvia", valor: `${formatearMm(ultima.mm)} mm`, nota: primeraMayuscula(fechaRelativa(ultima.fecha, hoyAr)), lluvia: true },
-    siembra && lluvias.data && { rotulo: "Lluvia desde la siembra", lluvia: true, ...(hayCargasDesde(lluvias.data, siembra.fecha)
+  const datos: ({ rotulo: string; valor: string; nota: string } | false | undefined)[] = [
+    ultima && { rotulo: "Última lluvia", valor: `${formatearMm(ultima.mm)} mm`, nota: primeraMayuscula(fechaRelativa(ultima.fecha, hoyAr)) },
+    siembra && lluvias.data && { rotulo: "Lluvia desde la siembra", ...(hayCargasDesde(lluvias.data, siembra.fecha)
       ? { valor: `${formatearMm(mmDesde(lluvias.data, siembra.fecha))} mm`, nota: `Desde el ${fechaCorta(siembra.fecha, hoyAr)}` }
       : { valor: "Sin cargar", nota: `Sin lluvias cargadas desde el ${fechaCorta(siembra.fecha, hoyAr)}` }) },
-  ].filter((d): d is { rotulo: string; valor: string; nota: string; lluvia?: boolean } => !!d);
-  if (datos.length === 0) return null;
+  ];
+  const lluvia = datos.filter((d) => !!d);
+  if (lluvia.length === 0) return null;
   return (
     <div className="tarjetas" role="group" aria-label="El lote en números">
-      {datos.map((d) => (
-        <div key={d.rotulo} className={`dato${d.lluvia ? " dato--lluvia" : ""}`}>
+      {lluvia.map((d) => (
+        <div key={d.rotulo} className="dato dato--lluvia">
           <span className="dato__rotulo">{d.rotulo}</span><span className="dato__valor numero">{d.valor}</span><span className="dato__nota">{d.nota}</span>
         </div>
       ))}
@@ -164,8 +158,8 @@ function Planificacion({ lote, verMargen }: { lote: HistorialLote["lote"]; verMa
     <section className="hoja" aria-label="Planificación">
       <h2 className="hoja__titulo">Planificación</h2>
       <div className="pila">
-        {verMargen && <Link className="boton" to={`/cuanto-me-deja?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Cuentas de rendimiento<Icono nombre="seguir" tamano={18} /></Link>}
-        {verMargen && lote.ciclo?.cultivo && <Link className="boton" to={`/cuanto-me-deja/${encodeURIComponent(lote.id)}`} state={origen()}>¿Cuánto me deja?<Icono nombre="seguir" tamano={18} /></Link>}
+        {/* Un solo botón (29/12/2026): con cultivo, a la cuenta de este lote; sin cultivo, a probar cuánto dejaría uno acá. */}
+        {verMargen && <Link className="boton" to={lote.ciclo?.cultivo ? `/cuanto-me-deja/${encodeURIComponent(lote.id)}` : `/cuanto-me-deja?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Cuentas de rendimiento<Icono nombre="seguir" tamano={18} /></Link>}
         <Link className="boton" to={`/aplicacion?lote=${encodeURIComponent(lote.id)}`} state={origen()}>Calcular aplicación<Icono nombre="seguir" tamano={18} /></Link>
         {grupo && <Link className="boton" to={aComparar(grupo, lote.id)} state={origen()}>Comparar los lotes de {grupo.cultivo.nombre.toLowerCase()}<Icono nombre="seguir" tamano={18} /></Link>}
       </div>
@@ -173,44 +167,50 @@ function Planificacion({ lote, verMargen }: { lote: HistorialLote["lote"]; verMa
   );
 }
 
-/** Cuánto se lleva gastado en el ciclo del lote (RN-10, RN-18). Solo para quien ve costos: el backend lo exige (RB-18). */
-function GastoDelLote({ id }: { id: string }) {
+/**
+ * Cuánto se lleva gastado en el ciclo del lote (RN-10, RN-18), por ha y en total; en qué se fue se abre al tocarlo, y cada tipo de labor
+ * muestra las suyas (29/12/2026). Solo para quien ve costos: el backend lo exige (RB-18).
+ */
+function GastoDelLote({ id, cargas }: { id: string; cargas: CargaDeLote[] }) {
   const consulta = useGastoLote(id, true);
   const ciclo = consulta.data?.ciclos[0];
   return (
     <section className="hoja" aria-label="Gasto del lote">
       <h2 className="hoja__titulo">Gasto del lote</h2>
-      {consulta.isPending ? (
-        <Cargando />
-      ) : falloSinDatos(consulta) ? (
-        <Aviso tipo="error">
-          {consulta.error.message}{" "}
-          <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-        </Aviso>
-      ) : !ciclo ? (
-        <p className="suave" style={{ margin: 0 }}>Todavía no hay labores en este lote, así que no hay gasto para mostrar.</p>
-      ) : (
-        <>
-          <p className="suave" style={{ marginTop: 0 }}>{ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : ciclo.estado === "abierto" ? ciclo.nombre : "Ciclo en preparación"}</p>
-          <CostoGrande porHa={ciclo.total_ha_usd} total={ciclo.total_usd} incompletas={ciclo.incompletas} />
-          <AvisoIncompletas cantidad={ciclo.incompletas} />
-          {!sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) && (
-            <dl className="datos">
-              <dt>Servicios</dt><dd>{formatearImporte(ciclo.servicios_usd, "USD")}</dd>
-              <dt className="datos__junto">Insumos</dt><dd className="datos__junto">{formatearImporte(ciclo.insumos_usd, "USD")}</dd>
-            </dl>
-          )}
-          <IvaAparte iva={ciclo.iva} />
-          <GastoPorTipo lista={ciclo.por_labor} />
-          <PendientesDeCosto pendientes={ciclo.pendientes} />
-          {ciclo.desmontes.length > 0 && (
-            <p className="suave" style={{ marginBottom: 0 }}>
-              Aparte, no suma al lote: desmonte de {formatearSinCeros(sumarTextos(ciclo.desmontes.map((d) => d.ha)))} ha por{" "}
-              {formatearImporte(sumarTextos(ciclo.desmontes.map((d) => d.costo_usd)), "USD")}. Es un costo del establecimiento.
-            </p>
-          )}
-        </>
-      )}
+      <Dato consulta={consulta} alto={2}>
+        {!ciclo ? <p className="suave" style={{ margin: 0 }}>Todavía no hay labores en este lote, así que no hay gasto para mostrar.</p>
+          : <GastoDelCiclo ciclo={ciclo} labores={cargas.flatMap((c) => (c.tipo === "labor" && c.labor.ciclo.id === ciclo.id ? [c.labor] : []))} />}
+      </Dato>
     </section>
+  );
+}
+
+function GastoDelCiclo({ ciclo, labores }: { ciclo: GastoCiclo; labores: Labor[] }) {
+  const sinCosto = sinCostoTodavia(ciclo.total_usd, ciclo.incompletas);
+  return (
+    <>
+      <p className="suave" style={{ marginTop: 0 }}>{ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : ciclo.estado === "abierto" ? ciclo.nombre : "Ciclo en preparación"}</p>
+      <Plegable cabeza={<span className="gasto__cabeza">
+        <span className="gasto__principal">{sinCosto ? "Sin costo todavía" : ciclo.total_ha_usd ? porHa(ciclo.total_ha_usd) : enTotal(ciclo.total_usd)}</span>
+        <span className="gasto__secundario">{!sinCosto && ciclo.total_ha_usd ? `${enTotal(ciclo.total_usd)} en total` : "Ver el detalle"}</span>
+      </span>}>
+        {!sinCosto && (
+          <dl className="datos">
+            <dt>Servicios</dt><dd>{enTotal(ciclo.servicios_usd)}</dd>
+            <dt className="datos__junto">Insumos</dt><dd className="datos__junto">{enTotal(ciclo.insumos_usd)}</dd>
+          </dl>
+        )}
+        <IvaAparte iva={ciclo.iva} />
+        <GastoPorTipo lista={ciclo.por_labor} labores={labores} />
+        <PendientesDeCosto pendientes={ciclo.pendientes} />
+        {ciclo.desmontes.length > 0 && (
+          <p className="suave" style={{ marginBottom: 0 }}>
+            Aparte, no suma al lote: desmonte de {formatearSinCeros(sumarTextos(ciclo.desmontes.map((d) => d.ha)))} ha por{" "}
+            {enTotal(sumarTextos(ciclo.desmontes.map((d) => d.costo_usd)))}. Es un costo del establecimiento.
+          </p>
+        )}
+      </Plegable>
+      <AvisoIncompletas cantidad={ciclo.incompletas} />
+    </>
   );
 }

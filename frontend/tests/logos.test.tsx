@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { act, render, screen, within } from "@testing-library/react";
 import { delay, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
+import { Chimango } from "../src/ui/Chimango";
 import { Cargando } from "../src/ui/comunes";
 import { abrir } from "./abrir";
 import { servidor } from "./preparar";
@@ -39,13 +40,17 @@ describe("logo Mi Campo", () => {
     expect(screen.getByRole("navigation", { name: "Secciones" })).toBeInTheDocument();
   });
 
-  it("dos esperas de sección no agregan banners ni comparten el recorte de la tolva", () => {
+  it("dos esperas de sección no agregan banners, y el chimango queda para la apertura", () => {
     const { container } = render(<><Cargando /><Cargando /></>);
     expect(screen.getAllByRole("status")).toHaveLength(2);
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.queryByRole("main")).toBeNull();
-    const ids = Array.from(container.querySelectorAll("clipPath"), (p) => p.id);
-    expect(new Set(ids).size).toBe(2);
+    expect(container.querySelector("svg")).toBeNull();
+  });
+
+  it("dos chimangos a la vez no comparten el recorte de la tolva", () => {
+    const { container } = render(<><Chimango /><Chimango /></>);
+    expect(new Set(Array.from(container.querySelectorAll("clipPath"), (p) => p.id)).size).toBe(2);
   });
 
   it("en la barra de arriba del panel", async () => {

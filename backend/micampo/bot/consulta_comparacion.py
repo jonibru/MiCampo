@@ -261,7 +261,7 @@ def _sin_dato(filas: list[op.Fila], medida: str, nombres: dict) -> list[str]:
     fuera = [nombres.get(f.lote_id, f.lote) for f in filas if op.medir([f], medida) is None]
     if not fuera:
         return []
-    que = "la humedad" if medida == "humedad" else "datos para la cuenta (se cargan en el panel: Más, «¿Cuánto me deja?»)"
+    que = "la humedad" if medida == "humedad" else "datos para la cuenta (se cargan en el panel: Más, «Cuentas de rendimiento»)"
     return [f"No {'entran' if len(fuera) > 1 else 'entra'} {_juntar(fuera)}: falta{'n' if que.startswith('datos') else ''} {que}."]
 
 

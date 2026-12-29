@@ -33,9 +33,9 @@ describe("detalle de una labor", () => {
     expect(datos().getByText("Mosquito")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Insumos" })).getByText("2,5 l/ha, 300 l")).toHaveTextContent("a US$ 4,2 por lUS$ 1.260");
     const costo = within(screen.getByRole("region", { name: "Costo" }));
-    expect(costo.getByText("US$ 22,5")).toBeInTheDocument();
+    expect(costo.getByText("US$ 22,50 por ha")).toBeInTheDocument();
     expect(costo.getByText("US$ 2.700")).toBeInTheDocument();
-    expect(costo.getByText("Servicio").nextElementSibling).toHaveTextContent("US$ 12 por haUS$ 1.440");
+    expect(costo.getByText("Servicio").nextElementSibling).toHaveTextContent("US$ 12,00 por haUS$ 1.440");
     expect(costo.getByText("Insumos").nextElementSibling).toHaveTextContent("US$ 1.260");
     const quien = within(screen.getByRole("region", { name: "Quién la cargó" }));
     expect(quien.getByText("Juan Pérez")).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe("detalle de una labor", () => {
     cleanup();
     abrir("dueno", `/labores/${id}`);
     const costo = within(await screen.findByRole("region", { name: "Costo" }));
-    expect(costo.getByText("US$ 15")).toBeInTheDocument();
+    expect(costo.getByText("Costo", { selector: "dt" }).nextElementSibling).toHaveTextContent("US$ 15,00 por ha");
     expect(costo.getByText("$ 15.000 por ha")).toBeInTheDocument();
     expect(costo.getByText("$ 1.000")).toBeInTheDocument();
   });

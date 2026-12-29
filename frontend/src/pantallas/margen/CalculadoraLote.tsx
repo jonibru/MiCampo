@@ -7,12 +7,13 @@ import type { Calculadora, TipoCampo } from "../../api/tipos";
 import { puedeVerTodo, useYo } from "../../sesion";
 import { useMarcarCarga } from "../../ui/cargaEnCurso";
 import { Aviso, Cargando, Encabezado, Opcion, useIrAlError, useUnaVez } from "../../ui/comunes";
+import { AvisoReintentar } from "../../ui/Dato";
 import { AvisoIncompletas } from "../../ui/gasto";
 import { enumerar, NOMBRE_RINDE, SIN_PERMISO_MARGEN } from "../../ui/margen";
 import { CampoNumero, paraEscribir, primeraMayuscula, useDesdeArriba } from "../../ui/ordenes";
 import { useVolver } from "../../ui/volver";
 import { calcularMargen } from "../../util/margen";
-import { esAmbiguo, formatearImporte, formatearSinCeros, leerNumero, multiplicarTextos } from "../../util/numeros";
+import { esAmbiguo, formatearSinCeros, leerNumero, multiplicarTextos, porHa } from "../../util/numeros";
 import { DatosLote } from "./DatosLote";
 import { solapaInicial, Solapas, TablaDeRindes } from "./partes";
 
@@ -31,18 +32,13 @@ export function CalculadoraLote() {
   useDesdeArriba();
   return (
     <>
-      <Encabezado titulo="¿Cuánto me deja?" detalle={c ? `${c.lote.nombre} · ${c.ciclo.nombre} · ${formatearSinCeros(c.ha)} ha` : undefined} volver={volver} />
+      <Encabezado titulo="Cuentas de rendimiento" detalle={c ? `${c.lote.nombre} · ${c.ciclo.nombre} · ${formatearSinCeros(c.ha)} ha` : undefined} volver={volver} />
       {!veTodo ? (
         <Aviso tipo="atencion">{SIN_PERMISO_MARGEN}</Aviso>
       ) : consulta.isPending ? (
         <Cargando />
       ) : falloSinDatos(consulta) ? (
-        <Aviso tipo="error">
-          {consulta.error.message}{" "}
-          {!(consulta.error instanceof ErrorApi && consulta.error.estado === 404) && (
-            <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-          )}
-        </Aviso>
+        <AvisoReintentar consulta={consulta} sinBoton={consulta.error instanceof ErrorApi && consulta.error.estado === 404} />
       ) : !c ? (
         <section className="hoja"><p style={{ margin: 0 }}>Este lote todavía no tiene cultivo: se le pone al cargar la siembra.</p></section>
       ) : <Cuentas key={c.ciclo.id} calculadora={c} esDueno={yo.data!.rol === "dueno"} />}
@@ -207,10 +203,10 @@ function Numeros({ calculadora: c, esDueno, oculta }: { calculadora: Calculadora
         </fieldset>
         {f.aMano ? numero("gastos_a_mano", "Gasto de toda la campaña", "en US$ por ha", "US$/ha") : (
           <>
-            <dl className="datos margen__gastado"><dt>Ya gastado</dt><dd>{formatearImporte(c.gastado_ha, "USD")} por ha</dd></dl>
+            <dl className="datos margen__gastado"><dt>Ya gastado</dt><dd>{porHa(c.gastado_ha)}</dd></dl>
             <AvisoIncompletas cantidad={c.incompletas} />
             {numero("falta_gastar", "Falta gastar", "en US$ por ha", "US$/ha")}
-            {c.cargado_despues && <Aviso tipo="atencion">Desde que lo pusiste se cargaron {formatearImporte(c.cargado_despues, "USD")} por ha. Revisalo.</Aviso>}
+            {c.cargado_despues && <Aviso tipo="atencion">Desde que lo pusiste se cargaron {porHa(c.cargado_despues)}. Revisalo.</Aviso>}
           </>
         )}
         {numero("cosecha", "Cosecha", "en US$ por ha", "US$/ha")}

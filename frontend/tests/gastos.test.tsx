@@ -55,14 +55,14 @@ describe("gasto del establecimiento", () => {
     conGasoilYDesmonte();
     abrir("dueno", "/gastos");
     const g = await screen.findByRole("region", { name: "Gasto 2026/27" });
-    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 22,5 por ha");
-    expect(within(g).getByText("Total: US$ 2.700")).toHaveClass("gasto__secundario");
+    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 22,50 por ha");
+    expect(within(g).getByText("US$ 2.700 en total")).toHaveClass("gasto__secundario");
     expect(g).toHaveTextContent("Solo los cultivos, sobre 120 ha.");
     const cultivos = within(g).getByRole("list", { name: "Los cultivos" });
     expect(within(cultivos).getAllByRole("listitem")).toHaveLength(1);
     expect(cultivos).toHaveTextContent("Soja 2026/27");
     const aparte = within(g).getByRole("list", { name: "Gastos aparte" });
-    expect(aparte).toHaveTextContent("En preparación · Lote 2");
+    expect(aparte).toHaveTextContent("En preparación1 lote");
     expect(aparte).toHaveTextContent("Desmonte");
     expect(within(g).getByText("Total del establecimiento").nextElementSibling).toHaveTextContent("US$ 3.200");
     expect(g).not.toHaveTextContent(/gasoil/i);
@@ -73,7 +73,7 @@ describe("gasto del establecimiento", () => {
     conUsos({ costo_usd: "400.00" }, { costo_usd: "51.00" }, { costo_usd: "400.00", anulado: true }, { costo_usd: "400.00", fecha: "2026-04-30" });
     const { usuario } = abrir("dueno", "/gastos");
     const g = await screen.findByRole("region", { name: "Gasto 2026/27" });
-    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 22,5 por ha");
+    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 22,50 por ha");
     const fila = within(within(g).getByRole("list", { name: "Gastos aparte" })).getByRole("link", { name: /^Silobolsas, repuestos y otros/ });
     expect(fila).toHaveTextContent("Silobolsas, repuestos y otros2 usosUS$ 451");
     expect(within(g).getByText("Total del establecimiento").nextElementSibling).toHaveTextContent("US$ 3.151");
@@ -109,7 +109,8 @@ describe("gasto del establecimiento", () => {
   });
 
   it("sin ningún valor cargado dice \"Sin costo todavía\" en vez de US$ 0; un cero real sigue siendo US$ 0", async () => {
-    abrir("dueno", "/lotes/lo-1");
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    await usuario.click(await screen.findByRole("button", { name: /^US\$ 22,50 por ha/ }));
     const tipos = await screen.findByRole("list", { name: "Gasto por tipo de labor" });
     const disco = within(tipos).getByText("Disco desencontrado").closest("li")!;
     expect(disco).toHaveTextContent("Sin costo todavía");
@@ -123,7 +124,7 @@ describe("gasto del establecimiento", () => {
     const g = await screen.findByRole("region", { name: "Gasto 2026/27" });
     expect(g.querySelector(".gasto__principal")).toHaveTextContent(/^Sin costo todavía$/);
     expect(within(g).getByRole("link", { name: /Soja 2026\/27/ })).toHaveTextContent("Sin costo todavía");
-    expect(within(g).getByRole("link", { name: /En preparación/ })).toHaveTextContent("US$ 0");
+    expect(within(g).getByRole("button", { name: /En preparación/ })).toHaveTextContent("US$ 0");
   });
 
   it("lista lo que falta cargar y lleva a donde se carga", async () => {
@@ -149,7 +150,7 @@ describe("gasto del establecimiento", () => {
     await usuario.click(screen.getByRole("button", { name: "Campaña anterior" }));
     const g = await screen.findByRole("region", { name: "Gasto 2025/26" });
     expect(g).toHaveTextContent("Maíz 2025/26");
-    expect(g).toHaveTextContent("Total: US$ 0");
+    expect(g).toHaveTextContent("US$ 0 en total");
     expect(screen.getByRole("button", { name: "Campaña siguiente" })).toBeEnabled();
   });
 
@@ -181,9 +182,9 @@ describe("gasto de una campaña", () => {
   it("muestra el total, los lotes, el gasto por tipo y lo que falta", async () => {
     abrir("dueno", "/gastos/campana/cu-1/2026");
     const g = await screen.findByRole("region", { name: "Gasto Soja 2026/27" });
-    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 22,5 por ha");
-    expect(within(g).getByText("Total: US$ 2.700")).toBeInTheDocument();
-    expect(within(within(g).getByRole("list", { name: "Gasto por lote" })).getByRole("link", { name: /La Loma · Lote 1/ })).toHaveAttribute("href", "/lotes/lo-1");
+    expect(g.querySelector(".gasto__principal")).toHaveTextContent("US$ 22,50 por ha");
+    expect(within(g).getByText("US$ 2.700 en total")).toBeInTheDocument();
+    expect(within(within(g).getByRole("list", { name: "Gasto por lote" })).getByRole("link", { name: /^Lote 1La Loma/ })).toHaveAttribute("href", "/lotes/lo-1");
     expect(within(g).getByRole("list", { name: "Gasto por tipo de labor" })).toHaveTextContent("Pulverización con mosquito");
     expect(within(g).getByRole("region", { name: "Lo que falta cargar" })).toBeInTheDocument();
   });
@@ -211,7 +212,7 @@ describe("gasto de un período", () => {
     abrir("dueno", "/gastos/periodo");
     const g = await screen.findByRole("region", { name: "Gasto del período" });
     expect(screen.getByLabelText("Desde")).toHaveValue(`${HOY.slice(0, 8)}01`);
-    expect(await within(g).findByText("Total: US$ 3.200")).toBeInTheDocument();
+    expect(await within(g).findByText("US$ 3.200 en total")).toBeInTheDocument();
     expect(g).toHaveTextContent("todo el establecimiento");
     expect(g).not.toHaveTextContent("Gasoil");
   });
@@ -220,18 +221,18 @@ describe("gasto de un período", () => {
     conUsos({ costo_usd: "400.00" }, { costo_usd: null });
     const { usuario } = abrir("dueno", "/gastos/periodo");
     const g = await screen.findByRole("region", { name: "Gasto del período" });
-    expect(await within(g).findByText("Total: US$ 3.100")).toBeInTheDocument();
+    expect(await within(g).findByText("US$ 3.100 en total")).toBeInTheDocument();
     expect(within(g).getByText("Silobolsas, repuestos y otros").nextElementSibling).toHaveTextContent("US$ 400 (1 sin precio)");
     await screen.findByRole("option", { name: "La Loma · Lote 1" });
     await usuario.selectOptions(screen.getByLabelText("Lote"), "lo-1");
-    expect(await screen.findByText("Total: US$ 2.700")).toBeInTheDocument();
+    expect(await screen.findByText("US$ 2.700 en total")).toBeInTheDocument();
     expect(screen.queryByText("Silobolsas, repuestos y otros")).not.toBeInTheDocument();
   });
 
   it("sin desmontes no los nombra", async () => {
     abrir("dueno", "/gastos/periodo");
     const g = await screen.findByRole("region", { name: "Gasto del período" });
-    await within(g).findByText("Total: US$ 2.700");
+    await within(g).findByText("US$ 2.700 en total");
     expect(g).not.toHaveTextContent("esmonte");
   });
 
@@ -241,7 +242,7 @@ describe("gasto de un período", () => {
     await screen.findByRole("option", { name: "La Loma · Lote 1" });
     await usuario.selectOptions(screen.getByLabelText("Lote"), "lo-1");
     const g = await screen.findByRole("region", { name: "Gasto del período" });
-    expect(await within(g).findByText("Total: US$ 2.700")).toBeInTheDocument();
+    expect(await within(g).findByText("US$ 2.700 en total")).toBeInTheDocument();
     expect(g).toHaveTextContent("La Loma · Lote 1");
     expect(g).toHaveTextContent("Aparte, no suma al lote: 1 desmonte por US$ 500");
     expect(g).not.toHaveTextContent("Gasoil");
