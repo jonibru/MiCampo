@@ -232,7 +232,7 @@ def test_cosechado_sin_los_datos_para_la_cuenta(preguntar, pool, est):
         f"campo es propio o alquilado. {DONDE}")
     guardar(pool, est, "Molino", campo="propio", alquiler=None)            # con la cuenta a mano, el rinde que dio
     assert "Molino, Girasol 2026/27: con lo cosechado, 2.000 kg/ha te deja" in preguntar({"lote": "molino"})
-    assert "- Molino, Girasol 2026/27, cosechado: US$" in preguntar({})
+    assert "- Molino, Girasol 2026/27, lleva 220 t: US$" in preguntar({})
 
 
 def test_despues_de_cerrar_el_ciclo_se_sigue_pudiendo_preguntar(preguntar, pool, est, referencias, admin):
@@ -284,6 +284,78 @@ def test_sin_lote_van_todos(preguntar):
         "- Las 80, Soja 2026/27: US$ 15.308 (US$ 191,35 por ha), entran US$ 52.800 y cuesta US$ 37.492; para no perder, 1.419 kg/ha, a mano\n"
         "- Lote 5, Soja 2026/27: faltan datos\n"
         f"Los que faltan: {DONDE[0].lower()}{DONDE[1:]}\nEs una estimación.")
+
+
+def test_un_lote_a_medio_cosechar_dice_cuanto_lleva_y_lo_avisa_junto_al_total(preguntar, pool, est, referencias):
+    """Con 30 t en 110 ha salía «cosechado» y hundía el total sin decir por qué (Joni, 29/12/2026)."""
+    referencias()
+    cosechar(pool, est, "30", "directa", precio="350")
+    aviso = "Ojo: el total toma solo lo cosechado hasta ahora en Molino, con todos los gastos. Si falta cosechar, va a cambiar.\n"
+    texto = preguntar({})
+    assert "- Molino, Girasol 2026/27, lleva 30 t: perdés US$ 2.000 (" in texto and "cosechado:" not in texto
+    total = next(x for x in texto.split("\n") if x.startswith("Total: "))
+    assert f"{total}\n{aviso}" in texto
+    assert "Ojo: la cuenta toma solo lo cosechado hasta ahora en Molino" in preguntar({"cultivo": "girasol"})
+
+
+def test_cerrado_ya_no_dice_que_falta_cosechar(preguntar, pool, est, referencias, admin):
+    referencias()
+    cosechar(pool, est, "30", "directa", precio="350")
+    cerrar(pool, admin, est)
+    texto = preguntar({})
+    assert "- Molino, Girasol 2026/27, cosechado: perdés US$ 2.000 (" in texto and "hasta ahora" not in texto
+
+
+def test_un_lote_cerrado_sin_datos_no_desaparece_de_la_lista(preguntar, pool, est, admin):
+    """Sin estimación, el panel no lo guarda entre las cuentas cerradas, pero la cosecha está (Joni, 29/12/2026)."""
+    cosechar(pool, est, "220")
+    cerrar(pool, admin, est)
+    texto = preguntar({})
+    assert "- Molino, Girasol 2026/27, cosechado: faltan datos (el precio de venta y si el campo es propio o alquilado)\n" in texto
+    assert "Los que faltan: " in texto
+
+
+def test_un_cerrado_sin_el_gasto_total_entra_en_el_total(preguntar, pool, est, referencias, admin):
+    """Para lo cosechado no hacen falta los rindes de referencia ni el gasto total."""
+    referencias()
+    cosechar(pool, est, "220")
+    cerrar(pool, admin, est)
+    admin.execute("update cultivo set rinde_malo = null, rinde_normal = null, rinde_bueno = null where id = %s", (est["girasol"],))
+    texto = preguntar({})
+    assert "- Molino, Girasol 2026/27, cosechado: US$ 55.000 (" in texto and "En 2 lotes" in texto
+
+
+def test_de_cada_grano_va_la_ultima_campana(preguntar, pool, est, referencias, admin):
+    """El girasol cerrado es de la campaña anterior a la soja en curso, pero es el último girasol; el de antes no va."""
+    referencias()
+    cosechar(pool, est, "220")
+    cerrar(pool, admin, est)
+    admin.execute("update ciclo set campana_anio = 2025 where lote_id = %s and estado = 'cerrado'", (est["Molino"],))
+    assert "- Molino, Girasol 2025/26, cosechado: " in preguntar({})
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        labor(conn, est["Bajo"], "siembra", "20", "40", cultivo_id=est["girasol"])
+    texto = preguntar({})
+    assert "Girasol 2026/27" in texto and "2025/26" not in texto
+
+
+def test_con_ventas_con_precio_no_se_usa_la_cuenta_a_mano(preguntar, pool, est):
+    """Vendido a 200, la cuenta a mano lo calculaba a 300 (Joni, 29/12/2026)."""
+    guardar(pool, est, "Molino", campo="propio", alquiler=None)
+    cosechar(pool, est, "220", "directa", precio="200")
+    texto = preguntar({"lote": "molino"})
+    assert texto.startswith("Todavía no se puede hacer la cuenta de Molino (Girasol 2026/27), que lleva 220 t cosechadas: falta ")
+    assert "si el campo es propio o alquilado" in texto and "US$" not in texto
+    linea = next(x for x in preguntar({}).split("\n") if x.startswith("- Molino"))
+    assert linea.startswith("- Molino, Girasol 2026/27, lleva 220 t: faltan datos (") and "si el campo es propio o alquilado" in linea
+
+
+def test_la_lista_avisa_los_costos_incompletos(preguntar, pool, est):
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        labor(conn, est["lote"], "rastra_cadena", "80")
+    aviso = "Ojo: hay costos incompletos en Las 80; puede dejar menos.\n"
+    assert aviso in preguntar({})
+    guardar(pool, est, gastos_a_mano="204.65", falta_gastar=None)          # a mano no depende de lo cargado
+    assert "Ojo" not in preguntar({})
 
 
 def test_por_cultivo_o_por_campo(preguntar, pool, est):
