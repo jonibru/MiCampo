@@ -500,3 +500,27 @@ Pedido de Maxi del 29/12/2026.
 |---|---|---|
 | 29 Dic 2026 | Un lote con dos variedades va aparte en la comparación por variedad | La cosecha se carga por lote: no se sabe cuánto rindió cada una |
 | 29 Dic 2026 | El alquiler en grano que falta entregar se cuenta sobre lo cosechado, y no descuenta lo pagado en plata | Los pagos en plata del alquiler no se cargan en Mi Campo |
+
+---
+
+## 29/12/2026: arreglos de la charla de cosecha
+
+Salen de probar el bot con 42 casos y 28 charlas inventadas.
+
+#### RF-13, se agrega
+
+> Una cosecha se puede corregir aunque de esa silobolsa ya haya salido grano, si lo corregido alcanza para lo que salió. Si no alcanza, el bot dice qué salidas hay y la deja como estaba (29/12/2026).
+
+#### RB-08, se agrega
+
+> Una corrección que no se puede hacer se cierra sola: no queda esperando un dato. Si a una lista se contesta Sí o No, el bot pide el número. Si se repite un dato que ya estaba, dice que ya lo tiene (29/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 29 Dic 2026 | Corregir una cosecha con grano ya vendido, sin anular la venta (RF-13) | Equivocarse en los kilos es común y había que deshacer todo lo que siguió |
+|---|---|---|
+| 29 Dic 2026 | "La mitad", "un tercio" o "el 30%" se pasan a kilos con el total (RB-05) | El modelo dice la fracción; la cuenta la hace el sistema |
+
+También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 toneladas y se preguntaba, y "lote norte" no encontraba un lote llamado "Norte".
+
+**Para decidir (RB-26):** si hay varios glifosatos y solo uno tiene stock, ¿el bot usa ese sin preguntar? Hoy muestra la lista.

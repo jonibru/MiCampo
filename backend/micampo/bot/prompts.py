@@ -7,7 +7,7 @@ from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, c
 from micampo.bot.modelo import TIPOS_CARGA
 from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-29.2"
+VERSION_PROMPT = "2026-12-29.3"
 
 CONTEXTO = """
 
@@ -50,7 +50,9 @@ Devolvé:
   - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron. Lo
   que agrega datos a la misma carga (las hectáreas, la dosis, el precio) va en el mismo fragmento, no en otra
-  carga. Dos lluvias de distinto día son dos cargas. Lo que llovió el mismo día en
+  carga. Si el día se dice una sola vez y vale para varias cargas, repetilo en el fragmento de cada una: "ayer cosechamos 80
+  toneladas en el lote 3 y a la noche llovieron 22" son "ayer cosechamos 80 toneladas en el lote 3" y "ayer a la noche llovieron
+  22". Dos lluvias de distinto día son dos cargas. Lo que llovió el mismo día en
   varios lugares ("en la casa llovió 15, en Rivas 20 y en la estancia 40") es una sola, con todos los lugares en el fragmento.
   Cada una con su tipo y el fragmento del mensaje que le corresponde, copiado tal cual, sin resumir ni corregir.
   Lo que confirma o da una instrucción sobre una carga de la que ya se habló no es una carga: en "sí, cargalo y
@@ -127,7 +129,9 @@ Tipos de carga:
 - ajuste_grano: grano guardado que salió sin venderse ni mandarse: se lo comieron los animales, se usó de semilla, se mojó, se pudrió,
   se perdió o es una merma ("sacamos 3 toneladas de la Casa-01 para las vacas", "se arruinaron 5 toneladas de la Isleta-02").
 - silobolsa_vacia: avisa que una silobolsa con grano se terminó o quedó vacía ("se vació la Casa-01", "terminamos la bolsa de
-  Isleta"), sin contar a dónde fue ese grano. Las silobolsas sin usar que hay en stock no son esto.
+  Isleta"), sin contar a dónde fue ese grano. Si cuenta que salió lo último y que con eso se terminó ("mandamos el último camión, 48
+  toneladas de la Casa-01 a la Unión Agrícola, y se terminó la bolsa"), son dos: el envío o la venta, y silobolsa_vacia con el
+  nombre de la bolsa y el día en su fragmento ("se terminó la bolsa Casa-01"). Las silobolsas sin usar que hay en stock no son esto.
 - otra_carga: algo para registrar que no es ninguno de los anteriores.
 
 No inventes datos ni completes lo que no se dijo.""" + CONTEXTO
@@ -204,7 +208,8 @@ Consultas disponibles:
   lote y campo van sin poner); si no lo pide (solo el total: "¿qué costos llevo
   en el lote 3?"), se omite.
 - margen: cuánto deja, cuánto dejó o cuánto se gana con un lote, un campo o un cultivo, también ya cosechado; el margen, la ganancia o la
-  rentabilidad; cuánto entra contra cuánto cuesta; o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "dame el margen", "¿cuánto
+  rentabilidad; cuánto entra contra cuánto cuesta; o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "dame el margen", "los márgenes de
+  todos los lotes", "si vendo lo del lote 1 a 380, ¿cuánto me queda?", "¿cuánto
   gané con el girasol?", "¿y si rinde 2.500?", "¿con cuánto empato en el lote 3?", "¿cuánto tengo que sacar para no perder?"). Poné lote y
   campo como en historial, también si sigue la charla sobre una cosecha o una venta recién cargada (el lote de esa carga), y cultivo
   como en gasto. En rinde, el número si dice uno para probar, y en rinde_unidad la unidad
@@ -569,7 +574,7 @@ todo lo demás como si no se hubiera dicho. "Está en la casa" cambia el lugar; 
              "fecha_dicha": _TEXTO}),
 )
 
-_UNIDAD_GRANO = {"type": "string", "enum": ["t", "kg", "qq", "no_dice"]}
+_UNIDAD_GRANO = {"type": "string", "enum": ["t", "kg", "qq", "parte", "no_dice"]}
 _PRECIO_POR = {"type": "string", "enum": ["t", "qq", "kg", "no_dice"]}
 _VENTA = """
 - precio y precio_por: a cuánto se vendió, tal como se dijo, sin convertir, y por qué unidad: t (la tonelada), qq (el quintal), kg
@@ -597,13 +602,15 @@ cosechamos 100 toneladas de girasol en el lote 3, 60 a la Casa-01 y 40 a la Uni�
   toneladas" son dos partes de 120. En cada una:
   - destino: silobolsa (lo embolsaron), acopio (lo llevaron a un acopio o a una cooperativa, sin decir que se vendió), vendido
     (salió ya vendido, o en camión al puerto) o no_dice.
-  - silobolsa: el nombre o el número de la bolsa, si se dice ("Casa-01", "la 2 de Isleta"). Una cantidad de toneladas no es el
-    nombre.
+  - silobolsa: el nombre o el número de la bolsa, si se dice ("Casa-01", "la 2 de Isleta"). Si dice que fue a la misma
+    bolsa, "la misma". Una cantidad de toneladas no es el nombre.
   - silobolsa_nueva: true si dice que es una bolsa nueva o que la armaron o la empezaron ahora.
   - en_la_casa: true si la bolsa queda en la casa o el casco.
   - no_descontar_vacia: true si dice que la bolsa no es suya, que ya la cargó como usada o que no la descuentes del stock.
   - acopio: el nombre del acopio ("Unión Agrícola").
-  - cantidad y unidad: cuánto fue a ese lugar, sin convertir. "El resto" va en null.
+  - cantidad y unidad: cuánto fue a ese lugar, sin convertir. "El resto" va en null. Si dice qué parte del total fue, sin los
+    kilos, cantidad es la fracción y unidad es parte: "la mitad a una bolsa y la mitad a otra" son dos partes de 0.5; "un cuarto",
+    0.25; "el 30%", 0.3.
   - precio, precio_por, en_pesos, tipo_cambio, condicion_2 y comprador: solo de lo vendido, como sigue.""" + _VENTA + _FECHA + _CIERRE_GRANO + """
 Si además te llega el borrador actual, el mensaje es una corrección de ese borrador: devolvé solo lo que la persona cambia, y todo
 lo demás como si no se hubiera dicho. "Fueron 95 toneladas" es solo la cantidad, con partes vacía; "fue a la Casa-02", una parte con
@@ -628,7 +635,8 @@ acopio, una venta, un alquiler que se paga con grano, un consumo o una pérdida,
 - acopio: de qué acopio salió, solo si el grano ya estaba ahí ("vendí lo que tenía en la Unión Agrícola").
 - acopio_destino: a qué acopio se mandó ("a la Unión Agrícola").
 - grano: el grano, si se dice ("girasol").""" + _CANTIDAD_GRANO + """
-- todo: true si dice que fue todo lo que había, sin decir cuánto ("vendí toda la bolsa").""" + _VENTA + """
+- todo: true si dice que fue todo lo que había, sin decir cuánto ("vendí toda la bolsa"). Si dice qué parte
+  fue ("vendí la mitad de la bolsa"), false, con cantidad 0.5 y unidad parte.""" + _VENTA + """
 - camiones: en cuántos camiones se llevó, si se dice.
 - carta_porte y patente: el número de la carta de porte y la patente del camión, si se dicen.
 - humedad: el porcentaje de humedad del grano vendido, si se dice.

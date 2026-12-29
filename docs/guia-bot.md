@@ -131,6 +131,10 @@ Desde el 28/12. Una cosecha se carga una vez y suma al rinde del lote, al grano 
 - **Un acopio que se parece a otro ya cargado** ("unidad agrícola", mal transcripto): pregunta si es ese o uno nuevo, para no repartir el grano en dos.
 - **Alquiler con grano:** baja el grano guardado y queda anotado como alquiler, no como venta. En el margen el alquiler se resta una sola vez.
 - La siembra del lote tiene que estar cargada. Se corrige y se deshace como cualquier carga: al corregir una venta conserva el precio puesto en el panel. Si la silobolsa ya se vació, primero hay que deshacer eso.
+- **Corregir con grano ya vendido (29/12/2026):** si de esa bolsa ya salió grano, la cosecha se corrige igual, mientras alcance para lo que salió. Si no alcanza, dice qué salidas hay, la deja como estaba y no queda esperando respuesta.
+- **Partes (29/12/2026):** "la mitad a una bolsa y la mitad a otra", "el 30% al acopio": los kilos salen del total. "Vendí la mitad de la Casa-01" se calcula sobre lo que hay en la bolsa. "A la misma bolsa" es la última donde fue grano de ese lote.
+- "Mandamos el último camión de la Casa-01 y se terminó la bolsa" son dos cargas: el envío y la bolsa vacía.
+- El aviso de que no hay silobolsas vacías en stock va una vez por día.
 
 ## Uso de silobolsas, repuestos y otros
 

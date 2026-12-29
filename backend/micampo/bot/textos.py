@@ -53,6 +53,9 @@ LA_CARGO = "¿La cargo? Si algo está mal, decime qué cambia."
 # Repite lo que se confirma: si no, la persona no sabe qué tiene que estar bien (nota del 17/12/2026).
 NO_ENTENDI = ("No entendí «{dicho}». Tengo esto:\n\n{resumen}.\n\nSi está bien, respondé Sí; si algo está mal, decime "
               "qué cambia; si no la querés, Cancelar.")
+YA_LO_TENGO = ("Eso ya lo tengo así:\n\n{resumen}.\n\nSi está bien, respondé Sí; si algo está mal, decime qué cambia; si no la "
+               "querés, Cancelar.")
+CON_EL_NUMERO = "Contestame con el número de la lista."
 NO_ENTENDI_DATO = "No entendí «{dicho}»."
 # Una respuesta que descarta opciones de la lista pero no alcanza para elegir una («Glifosato» entre tres glifosatos).
 QUEDAN = "Entendí «{dicho}», pero hay {n} que coinciden. ¿Cuál?"
@@ -109,6 +112,8 @@ CORRECCION_DE = "✏️ Corrijo {nombre} que cargaste ({resumen}). Así queda:"
 NO_CAMBIA_NADA = "Con eso no cambia nada. ¿Qué dato corrijo?"
 CAMBIARON_LOS_NUMEROS = "Mientras tanto se cargó otra cosa y cambiaron los números. Fijate de nuevo."
 QUEDA_IGUAL = "{resumen}. Queda como estaba."
+# Una corrección que no se puede hacer no queda esperando respuesta (29/12/2026: había que adivinar que se salía con Cancelar).
+QUEDO_COMO_ESTABA = "No cambié nada: quedó como estaba."
 CORRIJO_LABOR = "✏️ Corrijo la labor: {resumen}.\nCambia:"
 SI_FUE_SERVICIO = "Si fue un servicio contratado, decime cuánto te cobraron y lo cambio."
 CORREGIDA = "Listo, corregí {nombre}: {resumen}."

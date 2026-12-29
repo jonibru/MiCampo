@@ -158,7 +158,7 @@ def _uuid(valor) -> UUID | None:
 
 def _norm_lote(texto: str) -> str:
     t = normalizar(texto)
-    t = re.sub(r"^(?:el |la |los )?(?:lotes?|lt|potreros?)\b\s*(?:n|nro|numero|no)?\s*", "", t)
+    t = re.sub(r"^(?:el |la |los )?(?:lotes?|lt|potreros?)\b\s*(?:(?:n|nro|numero|no)(?=[\s\d]|$))?\s*", "", t)          # «lote norte» no es «lote n° orte»
     t = re.sub(r"^(?:(?:de|del|el|la|los|las)\s+)+", "", t)          # «el lote del molino»
     return t.strip()
 

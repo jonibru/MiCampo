@@ -457,6 +457,31 @@ def anular_cosecha(conn: psycopg.Connection, cosecha_id: UUID, motivo: str | Non
     _anular(conn, "cosecha", cosecha_id, motivo, "La cosecha")
 
 
+@dataclass(frozen=True)
+class BolsaCorregida:
+    id: UUID
+    nombre: str
+    faltaba: Decimal                             # lo que ya había salido de más antes de corregir (RN-32)
+
+
+def empezar_correccion(conn: psycopg.Connection, cosecha_id: UUID) -> BolsaCorregida | None:
+    """Antes de anular una cosecha para volver a cargarla corregida en la misma transacción (RF-13): la base no rechaza que la
+    silobolsa quede un momento sin entradas. Devuelve a qué silobolsa habían ido los kilos, para mirar al final que alcancen."""
+    conn.execute("select set_config('app.corrige_cosecha', %s, true)", (str(cosecha_id),))
+    fila = conn.execute("select s.id, s.nombre from movimiento_grano m join silobolsa s on s.id = m.silobolsa_id "
+                        "where m.cosecha_id = %s and m.anulada_en is null", (cosecha_id,)).fetchone()
+    return fila and BolsaCorregida(*fila, existencias(conn).faltante(silobolsa_id=fila[0]))
+
+
+def ultima_silobolsa(conn: psycopg.Connection, ciclo_id: UUID) -> UUID | None:
+    """A la que fue lo último que se cosechó de ese lote: «el resto, a la misma»."""
+    fila = conn.execute(
+        "select m.silobolsa_id from movimiento_grano m join cosecha c on c.id = m.cosecha_id "
+        "where c.ciclo_id = %s and m.anulada_en is null and m.silobolsa_id is not null order by m.fecha desc, m.orden desc limit 1",
+        (ciclo_id,)).fetchone()
+    return fila and fila[0]
+
+
 def anular_salida(conn: psycopg.Connection, movimiento_id: UUID, motivo: str | None = None) -> None:
     _anular(conn, "movimiento_grano", movimiento_id, motivo, "La carga")
 
@@ -563,6 +588,10 @@ _MOVIMIENTOS = """
 
 def existencias(conn: psycopg.Connection) -> Existencias:
     return recorrer([Movimiento(*f) for f in conn.execute(_MOVIMIENTOS).fetchall()])
+
+
+def salidas_de_silobolsa(conn: psycopg.Connection, silobolsa_id: UUID) -> list[Movimiento]:
+    return [m for m in existencias(conn).movimientos if m.de == ("silobolsa", silobolsa_id, m.cultivo_id) and m.tipo != "vaciado"]
 
 
 def recorrer(movimientos: list[Movimiento]) -> Existencias:

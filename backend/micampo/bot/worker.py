@@ -224,6 +224,16 @@ def _sin_lo_calculado(datos):
     return [_sin_lo_calculado(v) for v in datos] if isinstance(datos, list) else datos
 
 
+def _es_lista(pregunta: str | None) -> bool:
+    return "\n1. " in (pregunta or "")
+
+
+def _dijo_algo(extraido: dict | None) -> bool:
+    """Si el modelo leyó algún dato en la respuesta. En las cargas de grano todo lo que se lee se puede corregir: si nada cambió,
+    es que ya estaba. En una labor o una compra puede ser un dato que no va («150 litros», sin producto)."""
+    return any(v not in (None, False, "", "no_dice", []) for k, v in (extraido or {}).items() if k not in ("accion", "opcion", "partes"))
+
+
 def _lo_mostrado(carga: dict, revision: Revision) -> list:
     """Lo que la confirmación dice de una carga que mueve grano."""
     return [TIPOS[carga["tipo"]].resumen(carga["datos"]), list(revision.detalle), list(revision.avisos)]
@@ -902,6 +912,10 @@ class Worker:
                                             referencia)
         inicio = time.monotonic()
         extraido, accion = None, "responde"
+        if (nuevos is None and b["espera"] == "dato" and carga["tipo"] in MUEVEN_GRANO and _es_lista(b.get("pregunta"))
+                and textos.interpretar_respuesta(m["texto"]) == "no"):
+            self._sin_avance(c, p, "no", None, inicio)         # «no» a «¿a qué silobolsa?» no dice cuál ni cancela
+            return
         if nuevos is None:
             # La misma llamada de siempre, con la pregunta que se hizo: el modelo interpreta la respuesta en su
             # contexto y dice si eligió una opción de la lista o si no quiere seguir. Las reglas deciden qué se hace.
@@ -1076,6 +1090,7 @@ class Worker:
                              conn=conn)
             elif b["espera"] == "confirmacion":
                 texto = (textos.SIN_AVANCE_CONFIRMACION.format(resumen=resumen) if b["intentos"] >= 2
+                         else textos.YA_LO_TENGO.format(resumen=resumen) if carga["tipo"] in MUEVEN_GRANO and _dijo_algo(extraido)
                          else textos.no_entendi(m["texto"], resumen))
                 salida.textos.append(texto)
                 salida.opciones = self._opciones(b)
@@ -1089,7 +1104,8 @@ class Worker:
                 self._marcar_pregunta(conn, b, b.get("pregunta"))   # la respuesta se sigue leyendo con la pregunta
                 self._evento(c, p["id"], "pregunta", {"texto": texto, "opciones": ["cancelar"]}, conn=conn)
             else:
-                prefijo = (textos.AYUDA_PREGUNTA if accion == "ayuda"
+                prefijo = (textos.AYUDA_PREGUNTA if accion == "ayuda" else textos.CON_EL_NUMERO
+                           if textos.interpretar_respuesta(m["texto"]) == "no" and _es_lista(b.get("pregunta"))
                            else textos.NO_ENTENDI_DATO.format(dicho=textos.citar(m["texto"])))
                 if b.get("mapa"):                                  # se repite la lista achicada, no la entera
                     texto = f"{prefijo} {b['pregunta']}"
@@ -1124,7 +1140,8 @@ class Worker:
         b = p["borrador"]
         with self._tx(c, p["id"]) as conn:
             salida = Salida()
-            self._seguir(conn, c, p["id"], b, salida)
+            con_numero = accion == "si" and b["espera"] == "dato" and _es_lista(b.get("pregunta"))
+            self._seguir(conn, c, p["id"], b, salida, prefijo=textos.CON_EL_NUMERO if con_numero else None)
             self._guardar(conn, c, c.mensaje["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": accion})
         self._enviar(c, salida)
 
@@ -1329,6 +1346,12 @@ class Worker:
             self._evento(c, mensaje_id, "validacion",
                          {"carga": i, "falta": revision.falta, "error": revision.error, "avisos": revision.avisos},
                          conn=conn)
+            if revision.falta == "imposible":    # se cierra y se sigue con las otras: no hay nada que contestar
+                carga["estado"] = "cancelada"
+                salida.textos.append(f"{revision.error}\n{textos.QUEDO_COMO_ESTABA}")
+                if self._pendientes(b):
+                    return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
+                return "ejecutado" if any(x["estado"] == "ejecutada" for x in b["cargas"]) else "cancelado"
             if revision.falta:
                 tipo = TIPOS[carga["tipo"]]
                 b.update(actual=i, grupo=False, espera="dato", campo=revision.falta)
@@ -1340,6 +1363,8 @@ class Worker:
                              else f"{carga['datos'].get('lote_nombre') or 'Orden'}: {texto}")
                 if revision.opciones:
                     b["opciones"] = [list(o) for o in revision.opciones]
+                elif revision.falta == "bloqueo":                 # que se vea cómo salir
+                    b["opciones"] = [[o.id, o.titulo] for o in OPCIONES_SALIDA]
                 self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
                 return "esperando_confirmacion"
             if self._separar(b, i):              # una labor en varios lotes: una carga por lote, y se revisan todas
@@ -1482,7 +1507,7 @@ class Worker:
                 self._anular_anterior(conn, carga)
                 return tipo.revisar(conn, carga["datos"], hoy)
         except (ErrorValidacion, SinPermiso) as e:
-            return Revision(falta="bloqueo", error=f"No puedo corregir esa carga: {e}")
+            return Revision(falta="imposible", error=f"No puedo corregir esa carga: {e}")
 
     @staticmethod
     def _mirar_las_otras(b: dict, i: int) -> None:

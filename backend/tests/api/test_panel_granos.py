@@ -134,6 +134,14 @@ def test_el_encargado_no_ve_precios_ni_margen(cliente, est, admin):
     assert suya["cargas"][0]["precio_t"] is None and "360" not in str(suya)
 
 
+def test_el_lote_dice_cuanto_se_consumio_o_se_perdio(cliente, est):
+    cosechar(cliente, est, a_bolsa("100"))
+    bolsa = pedir(cliente, est, "granos")["silobolsas"][0]["id"]
+    sacar(cliente, est, tipo="ajuste", silobolsa_id=bolsa, toneladas="3", motivo="consumo")
+    r = pedir(cliente, est, f"lotes/{est['lote']}/cosecha")["resultado"]
+    assert (r["cosechado"], r["ajustado"], r["guardado"]) == ("100", "3", "97")
+
+
 def test_salidas_de_todo_tipo(cliente, est):
     cosechar(cliente, est, a_bolsa("100"))
     bolsa = pedir(cliente, est, "granos")["silobolsas"][0]["id"]

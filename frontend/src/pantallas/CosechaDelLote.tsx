@@ -43,6 +43,7 @@ function Resultado({ r, loteId, verMargen }: { r: ResultadoLote; loteId: string;
           <><dt>Vendido</dt><dd>{toneladas(r.vendido)}{Number(r.vendido_sin_precio) > 0 && <span className="datos__nota">{toneladas(r.vendido_sin_precio)} sin precio todavía</span>}</dd></>
         )}
         {Number(r.alquiler) > 0 && <><dt>Al dueño del campo</dt><dd>{toneladas(r.alquiler)}</dd></>}
+        {Number(r.ajustado ?? 0) > 0 && <><dt>Consumo o pérdida</dt><dd>{toneladas(r.ajustado!)}</dd></>}
         {verMargen && r.precio_promedio_t && <><dt>Precio de lo vendido</dt><dd>{formatearImporte(r.precio_promedio_t, "USD")} por t</dd></>}
       </dl>
       {verMargen && r.margen && <Margen m={r.margen} referencia={r.precio_referencia_t ?? null} />}
