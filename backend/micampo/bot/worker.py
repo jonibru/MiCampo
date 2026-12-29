@@ -85,7 +85,7 @@ from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
@@ -228,10 +228,14 @@ def _es_lista(pregunta: str | None) -> bool:
     return "\n1. " in (pregunta or "")
 
 
-def _dijo_algo(extraido: dict | None) -> bool:
+_DE_UNA_VENTA = ("precio", "precio_por", "en_pesos", "tipo_cambio", "condicion_2", "comprador")
+
+
+def _dijo_algo(tipo: str, extraido: dict | None) -> bool:
     """Si el modelo leyó algún dato en la respuesta. En las cargas de grano todo lo que se lee se puede corregir: si nada cambió,
     es que ya estaba. En una labor o una compra puede ser un dato que no va («150 litros», sin producto)."""
-    return any(v not in (None, False, "", "no_dice", []) for k, v in (extraido or {}).items() if k not in ("accion", "opcion", "partes"))
+    no_cuentan = ("accion", "opcion", "partes") + (_DE_UNA_VENTA if tipo in SACAN_GRANO and tipo != "venta" else ())
+    return any(v not in (None, False, "", "no_dice", []) for k, v in (extraido or {}).items() if k not in no_cuentan)
 
 
 def _lo_mostrado(carga: dict, revision: Revision) -> list:
@@ -1090,7 +1094,8 @@ class Worker:
                              conn=conn)
             elif b["espera"] == "confirmacion":
                 texto = (textos.SIN_AVANCE_CONFIRMACION.format(resumen=resumen) if b["intentos"] >= 2
-                         else textos.YA_LO_TENGO.format(resumen=resumen) if carga["tipo"] in MUEVEN_GRANO and _dijo_algo(extraido)
+                         else textos.YA_LO_TENGO.format(resumen=resumen)
+                         if carga["tipo"] in MUEVEN_GRANO and _dijo_algo(carga["tipo"], extraido)
                          else textos.no_entendi(m["texto"], resumen))
                 salida.textos.append(texto)
                 salida.opciones = self._opciones(b)
@@ -1162,7 +1167,9 @@ class Worker:
                               error="la carga ya no estaba pendiente")
                 salida.textos.append(textos.NADA_PENDIENTE)
             else:
-                revision = self._revisar(conn, b, b["actual"], hoy)
+                revisiones = {b["actual"]: self._revisar(conn, b, b["actual"], hoy)}
+                self._mirar_la_correccion(conn, b, revisiones, hoy)
+                revision = revisiones[b["actual"]]
                 self._evento(c, p["id"], "respuesta_usuario", {"mensaje_id": str(m["id"]), "accion": "si"}, conn=conn)
                 self._comparar_con_lo_mostrado(carga, revision)
                 if revision.falta or revision.cambio:
@@ -1193,7 +1200,7 @@ class Worker:
         """Cancela la carga que se está confirmando; si se confirmaban juntas, todas (las que quedaban pendientes).
         `solo_orden`: las aplicaciones no se cargan, pero sus órdenes se arman igual."""
         b = p["borrador"]
-        canceladas = self._pendientes(b) if b.get("grupo") else [b["actual"]]
+        canceladas = self._pendientes(b) if b.get("grupo") else self._las_de_la_correccion(b, b["actual"])
         for i in canceladas:
             b["cargas"][i]["estado"] = "cancelada"
             if solo_orden and b["cargas"][i].get("con_orden"):
@@ -1346,12 +1353,8 @@ class Worker:
             self._evento(c, mensaje_id, "validacion",
                          {"carga": i, "falta": revision.falta, "error": revision.error, "avisos": revision.avisos},
                          conn=conn)
-            if revision.falta == "imposible":    # se cierra y se sigue con las otras: no hay nada que contestar
-                carga["estado"] = "cancelada"
-                salida.textos.append(f"{revision.error}\n{textos.QUEDO_COMO_ESTABA}")
-                if self._pendientes(b):
-                    return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
-                return "ejecutado" if any(x["estado"] == "ejecutada" for x in b["cargas"]) else "cancelado"
+            if revision.falta == "imposible":
+                return self._no_se_puede(conn, c, mensaje_id, b, i, revision, salida, prefijo)
             if revision.falta:
                 tipo = TIPOS[carga["tipo"]]
                 b.update(actual=i, grupo=False, espera="dato", campo=revision.falta)
@@ -1372,6 +1375,10 @@ class Worker:
             revisiones[i] = revision
         if self._repartir_de_nuevo(conn, b, pendientes):
             return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
+        self._mirar_la_correccion(conn, b, revisiones, hoy)
+        for i, revision in revisiones.items():
+            if revision.falta:
+                return self._no_se_puede(conn, c, mensaje_id, b, i, revision, salida, prefijo)
         con_dudas = {i: replace(r, avisos=[*r.avisos, *b["cargas"][i].get("dudas", [])])     # solo para mostrar
                      for i, r in revisiones.items()}
         if _es_orden(b["cargas"][pendientes[0]]):
@@ -1391,6 +1398,45 @@ class Worker:
                 b["cargas"][i]["mostrado"] = _lo_mostrado(b["cargas"][i], revisiones[i])
         self._hacer_pregunta(conn, c, mensaje_id, b, salida, texto, self._opciones(b), prefijo)
         return "esperando_confirmacion"
+
+    def _no_se_puede(self, conn, c: Contexto, mensaje_id: UUID, b: dict, i: int, revision: Revision, salida: Salida,
+                     prefijo: str | None) -> str:
+        """Una corrección que no se puede hacer: se cierra, con todas sus partes, y se sigue con las otras cargas. No hay nada que
+        contestar."""
+        for k in self._las_de_la_correccion(b, i):
+            b["cargas"][k]["estado"] = "cancelada"
+        salida.textos.append(f"{revision.error}\n{textos.QUEDO_COMO_ESTABA}")
+        if self._pendientes(b):
+            return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
+        return "ejecutado" if any(x["estado"] == "ejecutada" for x in b["cargas"]) else "cancelado"
+
+    @staticmethod
+    def _las_de_la_correccion(b: dict, i: int) -> list[int]:
+        """La carga i y, si corrige una cosecha repartiéndola, las otras partes sin confirmar: valen todas o ninguna, porque la
+        primera anula la cosecha entera y las otras solas serían kilos de más."""
+        parte_de = b["cargas"][i].get("parte_de")
+        return [k for k, otra in enumerate(b["cargas"])
+                if k == i or parte_de and otra.get("parte_de") == parte_de and otra["estado"] == "pendiente"]
+
+    def _mirar_la_correccion(self, conn, b: dict, revisiones: dict[int, Revision], hoy) -> None:
+        """Una cosecha que se corrige repartiéndola: lo que ya había salido se compara con todas las partes cargadas. Si no
+        alcanza, no se puede ninguna; si es de un acopio, se avisa en la última."""
+        primera = next((i for i in revisiones if b["cargas"][i].get("parte_de") and b["cargas"][i].get("reemplaza")), None)
+        if primera is None or any(r.falta for r in revisiones.values()):
+            return
+        partes = self._las_de_la_correccion(b, primera)
+        copias = [deepcopy(b["cargas"][k]) for k in partes]
+        try:
+            with conn.transaction(force_rollback=True):
+                self._anular_anterior(conn, copias[0])
+                for copia in copias:
+                    TIPOS["cosecha"].ejecutar(conn, copia["datos"], hoy)
+                avisos = TIPOS["cosecha"].alcanza(conn, copias[0]["datos"])
+        except (ErrorValidacion, SinPermiso) as e:
+            revisiones[primera] = Revision(falta="imposible", error=str(e))
+            return
+        ultima = revisiones[partes[-1]]
+        revisiones[partes[-1]] = replace(ultima, avisos=[*ultima.avisos, *avisos])
 
     @staticmethod
     def _en_orden(b: dict, indices: list[int]) -> list[int]:
@@ -1422,8 +1468,13 @@ class Worker:
         nueva = {"tipo": carga["tipo"], "estado": "pendiente", **({"con_orden": True} if carga.get("con_orden") else {}),
                  **({"dudas": carga["dudas"]} if carga.get("dudas") else {})}
         anterior = carga.get("reemplaza")
+        propio = {}
+        if carga["tipo"] == "cosecha":
+            propio["reparto"] = uuid4().hex      # las que se dijeron juntas, por si después corrigen el total
+            if parte_de := carga.get("parte_de") or (anterior or {}).get("registro_id"):
+                propio["parte_de"] = parte_de
         suya = TIPOS["labor"].la_corregida(separadas, anterior["registro_id"]) if anterior and carga["tipo"] == "labor" else 0
-        b["cargas"][i:i + 1] = [{**(carga if n == suya else nueva), "datos": datos}
+        b["cargas"][i:i + 1] = [{**(carga if n == suya else nueva), **propio, "datos": datos}
                                 for n, datos in enumerate(separadas)]
         return True
 
@@ -1473,6 +1524,15 @@ class Worker:
             with conn.transaction(force_rollback=True):
                 self._hacer_las_de_antes(conn, b, i, hoy)
                 return self._revisar_sola(conn, b, i, hoy)
+        carga = b["cargas"][i]
+        primera = b["cargas"][self._las_de_la_correccion(b, i)[0]]
+        if primera is not carga and primera.get("reemplaza"):       # otra parte de la misma corrección: la cosecha vieja ya no está
+            try:
+                with conn.transaction(force_rollback=True):
+                    self._anular_anterior(conn, deepcopy(primera))
+                    return self._revisar_sola(conn, b, i, hoy)
+            except (ErrorValidacion, SinPermiso) as e:
+                return Revision(falta="imposible", error=f"No puedo corregir esa carga: {e}")
         return self._revisar_sola(conn, b, i, hoy)
 
     def _hacer_las_de_antes(self, conn, b: dict, i: int, hoy) -> None:
@@ -1498,10 +1558,22 @@ class Worker:
         tipo = TIPOS[carga["tipo"]]
         if carga["tipo"] in ARMAN_SILOBOLSAS:
             self._mirar_las_otras(b, i)
+            carga["datos"]["en_partes"] = bool(carga.get("parte_de"))
+        elif carga["tipo"] in SACAN_GRANO:
+            orden = self._en_orden(b, self._pendientes(b))
+            tipo.mirar_las_de_antes(carga["datos"], [b["cargas"][k]["datos"] for k in orden[:orden.index(i)]
+                                                     if b["cargas"][k]["tipo"] in SACAN_GRANO] if i in orden else [])
         anterior = carga.get("reemplaza")
         if not anterior:                           # la segunda de una corrección a varios lotes es una carga nueva
             carga["datos"].pop("corrige_id", None)
-            return tipo.revisar(conn, carga["datos"], hoy)
+            revision = tipo.revisar(conn, carga["datos"], hoy)
+            if carga["tipo"] == "cosecha" and not revision.falta:
+                # Recién ahora se sabe de qué lote es y a qué silobolsa va: con eso se suman las de antes del mismo mensaje.
+                sumado = [carga["datos"].get(k) for k in ("kg_antes", "kg_en_bolsa")]
+                self._mirar_las_otras(b, i)
+                if sumado != [carga["datos"].get(k) for k in ("kg_antes", "kg_en_bolsa")]:
+                    revision = tipo.revisar(conn, carga["datos"], hoy)
+            return revision
         try:
             with conn.transaction(force_rollback=True):
                 self._anular_anterior(conn, carga)
@@ -1516,7 +1588,8 @@ class Worker:
         pendientes = [(k, otra) for k, otra in enumerate(b["cargas"]) if k != i and otra["estado"] == "pendiente"]
         # Dos bolsas del mismo mensaje no pueden llevar el mismo nombre.
         arman = [(k, otra) for k, otra in pendientes if otra["tipo"] in ARMAN_SILOBOLSAS]
-        datos["otros_nombres"] = [otra["datos"]["nombre"] for _, otra in arman if otra["datos"].get("nombre")]
+        datos["otros_nombres"] = [otra["datos"]["nombre"] for _, otra in arman
+                                  if otra["datos"].get("nombre") and not otra["datos"].get("comparte")]     # esa va a la misma
         # La vacía que se descuenta puede ser de una compra del mismo mensaje: «compré 10 y puse 1 en el lote».
         datos["vacias_compradas"] = [v for _, otra in pendientes if otra["tipo"] == "compra"
                                      for v in TIPOS["compra"].silobolsas(otra["datos"])]
@@ -2019,6 +2092,11 @@ class Worker:
         m, b = c.mensaje, p["borrador"]
         for i in indices:
             b["cargas"][i]["estado"] = "cancelada"
+        for i in indices:                        # la que sigue pasa a ser la que reemplaza a la cosecha que se corrige
+            siguen = self._las_de_la_correccion(b, i)
+            siguen.remove(i)
+            if siguen and b["cargas"][i].get("reemplaza"):
+                b["cargas"][siguen[0]]["reemplaza"] = b["cargas"][i].pop("reemplaza")
         with self._tx(c, p["id"]) as conn:
             self._evento(c, p["id"], "respuesta_usuario",
                          {"mensaje_id": str(m["id"]), "accion": "quitar", "cargas": indices}, inicio, conn=conn)
@@ -2038,17 +2116,28 @@ class Worker:
         pregunta cuál."""
         m, b = c.mensaje, p["borrador"]
         referencia = datetime.fromisoformat(b["referencia"]).date()
-        cambios, leidos = [], {}
+        cambios, leidos, totales = [], {}, None
+        repartos = {b["cargas"][i].get("reparto") for i in indices}
         for i in indices:
             carga = b["cargas"][i]
             tipo = TIPOS[carga["tipo"]]
             varios = carga["datos"].get("varios")
-            extraido = leidos.get(varios)        # los lotes de una misma labor: lo que vale para todos se lee una vez
+            # Los lotes de una misma labor: lo que vale para todos se lee una vez.
+            extraido = totales[i] if totales else leidos.get(varios)
             if extraido is None:
                 extraido, uso = self.modelo.extraer(carga["tipo"], texto, carga["datos"], contexto=self._contexto(c))
                 c.uso = c.uso.sumar(uso)
                 if varios and not tipo.de_un_lote(extraido):
                     leidos[varios] = extraido
+                elif len(indices) > 1 and len(repartos) == 1 and None not in repartos and extraido.get("cantidad") is not None:
+                    suyas = [k for k in self._pendientes(b) if b["cargas"][k].get("reparto") in repartos]    # «eran 200 en total»
+                    nuevas = tipo.repartir_total([b["cargas"][k]["datos"] for k in suyas], extraido) if suyas == sorted(indices) else None
+                    if nuevas is None:
+                        b["espera"] = "correccion"
+                        self._responder(c, p, b, "corregir", Salida([textos.PEDIR_CORRECCION_GRUPO]))
+                        return
+                    totales = dict(zip(suyas, nuevas))
+                    extraido = totales[i]
                 elif sin_decir_cual:
                     b["espera"] = "correccion"
                     self._responder(c, p, b, "corregir", Salida([textos.PEDIR_CORRECCION_GRUPO]))
@@ -2095,9 +2184,11 @@ class Worker:
                 por_indice = {}
                 for i in self._en_orden(b, pendientes):
                     por_indice[i] = self._revisar(conn, b, i, hoy)
-                    self._comparar_con_lo_mostrado(b["cargas"][i], por_indice[i])
                     if por_indice[i].falta:
                         break
+                self._mirar_la_correccion(conn, b, por_indice, hoy)
+                for i, revision in por_indice.items():
+                    self._comparar_con_lo_mostrado(b["cargas"][i], revision)
                 revisiones = [por_indice[i] for i in pendientes if i in por_indice]
                 if any(r.falta or r.cambio for r in revisiones):
                     salida.textos += dict.fromkeys(r.cambio for r in revisiones if r.cambio)
@@ -2232,6 +2323,8 @@ class Worker:
         tipo = TIPOS[d["tipo"]]
         if d["tipo"] == "labor":
             d = {**d, "datos": tipo.para_corregir(d["datos"])}
+        elif d["tipo"] in SACAN_GRANO:
+            d = {**d, "datos": tipo.ya_cargada(d["datos"])}
         referencia = fecha_local(m["enviado_en"])
         inicio = time.monotonic()
         extraido, uso = self.modelo.extraer(d["tipo"], texto, d["datos"], contexto=self._contexto(c))

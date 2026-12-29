@@ -520,6 +520,9 @@ Salen de probar el bot con 42 casos y 28 charlas inventadas.
 | 29 Dic 2026 | Corregir una cosecha con grano ya vendido, sin anular la venta (RF-13) | Equivocarse en los kilos es común y había que deshacer todo lo que siguió |
 |---|---|---|
 | 29 Dic 2026 | "La mitad", "un tercio" o "el 30%" se pasan a kilos con el total (RB-05) | El modelo dice la fracción; la cuenta la hace el sistema |
+| 29 Dic 2026 | Una cosecha que se corrige repartiéndola vale entera o no se cambia: si con todas las partes no alcanza para lo que ya salió, queda como estaba (RF-13) | La primera parte se rechazaba, la otra entraba como nueva y el lote quedaba con kilos de más |
+| 29 Dic 2026 | Lo que quedó en negativo al corregir se marca para revisar al final, con lo corregido ya cargado (RN-32) | En un acopio quedaba en negativo sin aviso, y corregir de 100 a 90 con 80 vendidas no es un problema |
+| 29 Dic 2026 | Una venta o un envío ya cargado queda en toneladas, aunque se haya dicho "la mitad" o "todo" (RN-10) | Al corregir el precio cambiaban las toneladas |
 | 29 Dic 2026 | El resumen de un lote, sin período, son los últimos 60 días o desde su última cosecha, lo más reciente (RB-17) | Pedido de Maxi. Eran 30 días. Si la cosecha llevó varios días, cuenta desde el primero |
 
 También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 toneladas y se preguntaba, y "lote norte" no encontraba un lote llamado "Norte".

@@ -73,7 +73,8 @@ _CAMPO_DEL_ERROR = {"fecha": "fecha", "nombre": "nombre", "toneladas": "tonelada
 # Lo que se calcula en cada revisión: el precio o el stock pueden cambiar sin que la persona corrija nada (RN-10).
 CALCULADOS = frozenset({"otros_nombres", "opciones_vacia", "vacias_compradas", "vacias_antes", "vacia_mostrada",
                         "gasto_mostrado", "stock_negativo", "precio_vacia_usd", "nombres_antes", "kg_antes",
-                        "kg_en_bolsa", "parecida", "repetida", "bolsa_corregida", "vacias_avisadas"})
+                        "kg_en_bolsa", "parecida", "repetida", "lugar_corregido", "vacias_avisadas",
+                        "en_partes", "resto", "bolsa_antes", "salidas_antes", "precio_no_va"})
 _CORREGIBLES = ("fecha", "nombre", "cuantas", "en_la_casa", "lote_dicho", "campo_dicho", "cultivo_dicho", "toneladas",
                 "variedad", "humedad", "origen_dicho", "origen_campo_dicho", "sin_origen", "sin_vacia")
 

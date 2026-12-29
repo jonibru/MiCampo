@@ -2,8 +2,8 @@
 --
 -- Corregir es anular y volver a cargar en la misma transacción. Si la silobolsa la había armado esa cosecha y ya se había vendido
 -- una parte, al anular quedaba sin entradas y con salidas, y la base lo rechazaba: no había forma de arreglar un número mal dicho.
--- Ahora el backend avisa cuál corrige (app.corrige_cosecha, solo por esa transacción): la silobolsa sigue con sus salidas y no
--- se marcan para revisar. El backend no deja terminar si con lo corregido salió más de lo que entró.
+-- Ahora el backend avisa cuál corrige (app.corrige_cosecha, solo por esa transacción) y la silobolsa sigue con sus salidas. El
+-- backend no deja terminar si con lo corregido salió más de lo que entró. De un acopio se puede, como siempre: avisa y se marca.
 -- Anular sin volver a cargar sigue igual: con salidas, se rechaza.
 
 create or replace function app.cosecha_despues_de_anular() returns trigger
@@ -45,24 +45,14 @@ begin
 end
 $$;
 
-create or replace function app.movimiento_grano_despues_de_anular() returns trigger
-language plpgsql security definer set search_path = ''
-as $$
-declare v_silobolsa uuid := case when new.hacia = 'bolson' then new.silobolsa_id end;
-begin
-  if new.cosecha_id is not null and current_setting('app.corrige_cosecha', true) = new.cosecha_id::text then
-    return null;
-  end if;
-  if app.grano_en(new.establecimiento_id, v_silobolsa, new.acopio_id, new.cultivo_id) < 0 then
-    update public.movimiento_grano set revisar = true where id = (
-      select m.id from public.movimiento_grano m
-      where m.establecimiento_id = new.establecimiento_id and m.anulada_en is null and m.tipo <> 'vaciado'
-        and case when v_silobolsa is not null then m.desde = 'bolson' and m.silobolsa_id = v_silobolsa
-                 else m.desde = 'acopio' and m.acopio_id = new.acopio_id and m.cultivo_id = new.cultivo_id end
-      order by m.fecha desc, m.orden desc limit 1);
-  end if;
-  return null;
-end
-$$;
+-- Marcar para revisar lo que quedó en negativo (RN-32) sigue igual al anular. Al corregir, el backend pide que se decida al final de
+-- la transacción (set constraints … deferred), con lo corregido ya cargado: si se corrige de 100 a 90 y habían salido 80, no hay nada
+-- que revisar; si se corrige a 50, sí.
+drop trigger movimiento_grano_despues_de_anular on public.movimiento_grano;
+create constraint trigger movimiento_grano_despues_de_anular after update of anulada_en on public.movimiento_grano
+  deferrable initially immediate
+  for each row when (old.anulada_en is null and new.anulada_en is not null and new.hacia in ('bolson', 'acopio')
+                     and new.tipo <> 'silobolsa')
+  execute function app.movimiento_grano_despues_de_anular();
 
 revoke execute on all functions in schema app from public;

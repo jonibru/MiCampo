@@ -458,19 +458,28 @@ def anular_cosecha(conn: psycopg.Connection, cosecha_id: UUID, motivo: str | Non
 
 
 @dataclass(frozen=True)
-class BolsaCorregida:
+class LugarCorregido:
     id: UUID
     nombre: str
+    es_silobolsa: bool                           # si no, es un acopio
+    cultivo_id: UUID
     faltaba: Decimal                             # lo que ya había salido de más antes de corregir (RN-32)
 
 
-def empezar_correccion(conn: psycopg.Connection, cosecha_id: UUID) -> BolsaCorregida | None:
+def empezar_correccion(conn: psycopg.Connection, cosecha_id: UUID) -> LugarCorregido | None:
     """Antes de anular una cosecha para volver a cargarla corregida en la misma transacción (RF-13): la base no rechaza que la
-    silobolsa quede un momento sin entradas. Devuelve a qué silobolsa habían ido los kilos, para mirar al final que alcancen."""
+    silobolsa quede un momento sin entradas. Devuelve a qué silobolsa o acopio habían ido los kilos, para mirar al final que
+    alcancen."""
     conn.execute("select set_config('app.corrige_cosecha', %s, true)", (str(cosecha_id),))
-    fila = conn.execute("select s.id, s.nombre from movimiento_grano m join silobolsa s on s.id = m.silobolsa_id "
-                        "where m.cosecha_id = %s and m.anulada_en is null", (cosecha_id,)).fetchone()
-    return fila and BolsaCorregida(*fila, existencias(conn).faltante(silobolsa_id=fila[0]))
+    conn.execute("set constraints public.movimiento_grano_despues_de_anular deferred")   # marca al final, si sigue faltando (RN-32)
+    fila = conn.execute("select coalesce(s.id, a.id), coalesce(s.nombre, a.nombre), s.id is not null, m.cultivo_id "
+                        "from movimiento_grano m left join silobolsa s on s.id = m.silobolsa_id left join acopio a on a.id = m.acopio_id "
+                        "where m.cosecha_id = %s and m.anulada_en is null and m.hacia in ('bolson', 'acopio')", (cosecha_id,)).fetchone()
+    if fila is None:
+        return None
+    id_, nombre, es_silobolsa, cultivo_id = fila
+    donde = {"silobolsa_id": id_} if es_silobolsa else {"acopio_id": id_, "cultivo_id": cultivo_id}
+    return LugarCorregido(id_, nombre, es_silobolsa, cultivo_id, existencias(conn).faltante(**donde))
 
 
 def ultima_silobolsa(conn: psycopg.Connection, ciclo_id: UUID) -> UUID | None:
