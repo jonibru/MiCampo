@@ -490,3 +490,59 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 #### Modelo de datos
 
 > `compra.monto_original_ars`, `compra.tipo_cambio_original` y `compra.tipo_cambio_original_fuente`: los tres o ninguno, y solo en una compra en dólares.
+
+---
+
+## 29/12/2026: preguntas para analizar la cosecha por WhatsApp
+
+Pedido de Maxi del 29/12/2026.
+
+#### RB-17, se agrega
+
+> Consultas nuevas del conjunto fijo: el detalle de un lote cosechado (kilos, destino, humedad y vendido), comparaciones, ventas, alquiler pagado con grano, resumen de la cosecha y precio de referencia. El modelo elige qué se mide, cómo se agrupa y el orden, de listas cerradas; los números los calcula el sistema.
+
+#### RB-18, se agrega
+
+> En las comparaciones, los kilos, el rinde y la humedad los ven todos; el gasto, quien ve costos; el margen, el costo por tonelada, si un campo es propio o alquilado, los precios de venta y el comprador, quien ve todo.
+
+#### RF-17, se agrega
+
+> El rinde de un grupo de lotes son todos sus kilos sobre todas sus hectáreas. Los granos no se mezclan. Entre variedades, con y sin un insumo, o entre propios y alquilados, la plata se compara por ha.
+
+#### Registro de decisiones, filas nuevas
+
+| 29 Dic 2026 | El bot compara lotes, variedades e insumos con lo ya cargado y avisa que no es un ensayo (RB-17) | Sirve para decidir qué sembrar y qué aplicar, pero también influyen el suelo, la lluvia y la fecha |
+|---|---|---|
+| 29 Dic 2026 | Un lote con dos variedades va aparte en la comparación por variedad | La cosecha se carga por lote: no se sabe cuánto rindió cada una |
+| 29 Dic 2026 | El alquiler en grano que falta entregar se cuenta sobre lo cosechado, y no descuenta lo pagado en plata | Los pagos en plata del alquiler no se cargan en Mi Campo |
+
+---
+
+## 29/12/2026: arreglos de la charla de cosecha
+
+Salen de probar el bot con 42 casos y 28 charlas inventadas.
+
+#### RF-13, se agrega
+
+> Una cosecha se puede corregir aunque de esa silobolsa ya haya salido grano, si lo corregido alcanza para lo que salió. Si no alcanza, el bot dice qué salidas hay y la deja como estaba (29/12/2026).
+
+#### RB-08, se agrega
+
+> Una corrección que no se puede hacer se cierra sola: no queda esperando un dato. Si a una lista se contesta Sí o No, el bot pide el número. Si se repite un dato que ya estaba, dice que ya lo tiene (29/12/2026).
+
+#### RB-26, se agrega
+
+> En una labor o una orden, si los productos que coinciden solo cambian en la concentración y uno solo tiene stock, el bot usa ese sin mostrar la lista y lo dice en la confirmación: "Es el que tiene stock". Si ninguno tiene stock, si hay más de uno, si se dijo una concentración o si no va en la unidad dicha, sigue igual que antes. En una compra se pregunta siempre (29/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 29 Dic 2026 | Corregir una cosecha con grano ya vendido, sin anular la venta (RF-13) | Equivocarse en los kilos es común y había que deshacer todo lo que siguió |
+|---|---|---|
+| 29 Dic 2026 | "La mitad", "un tercio" o "el 30%" se pasan a kilos con el total (RB-05) | El modelo dice la fracción; la cuenta la hace el sistema |
+| 29 Dic 2026 | Una cosecha que se corrige repartiéndola vale entera o no se cambia: si con todas las partes no alcanza para lo que ya salió, queda como estaba (RF-13) | La primera parte se rechazaba, la otra entraba como nueva y el lote quedaba con kilos de más |
+| 29 Dic 2026 | Lo que quedó en negativo al corregir se marca para revisar al final, con lo corregido ya cargado (RN-32) | En un acopio quedaba en negativo sin aviso, y corregir de 100 a 90 con 80 vendidas no es un problema |
+| 29 Dic 2026 | Una venta o un envío ya cargado queda en toneladas, aunque se haya dicho "la mitad" o "todo" (RN-10) | Al corregir el precio cambiaban las toneladas |
+| 29 Dic 2026 | Entre varios que solo cambian en la concentración, el bot usa sin preguntar el único que tiene stock, en labores y órdenes (RB-26) | Decisión de Maxi: es una pregunta menos. Se ve en la confirmación y se puede cambiar |
+| 29 Dic 2026 | El resumen de un lote, sin período, son los últimos 60 días o desde su última cosecha, lo más reciente (RB-17) | Pedido de Maxi. Eran 30 días. Si la cosecha llevó varios días, cuenta desde el primero |
+
+También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 toneladas y se preguntaba, y "lote norte" no encontraba un lote llamado "Norte".

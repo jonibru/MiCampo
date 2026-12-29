@@ -7,16 +7,19 @@
 - quien_cargo: «¿quién cargó la pulverización de hoy del lote frente?». Sale de operaciones.autoria; solo el dueño
   (RF-38).
 - silobolsas: «¿qué silobolsas tengo?», «¿cuánto girasol tengo guardado?». Sale de listar_silobolsas (GET
-  /api/silobolsas): las toneladas y dónde está cada una, y lo que hay en los acopios, sin importes (RF-43). La ven el dueño y el encargado.
+  /api/silobolsas): las toneladas y dónde está cada una, y lo que hay en los acopios, de qué lotes es y, para quien ve
+  todo, cuánta plata es (pedido de Maxi del 29/12/2026). La ven el dueño y el encargado (RF-43).
 
 El modelo elige la consulta y sus filtros; la lista la arma el sistema.
 """
+import re
 from datetime import date, timedelta
 
 import psycopg
 
-from micampo.bot import consulta_granos, consulta_lote
+from micampo.bot import consulta_granos, consulta_lote, consulta_margen
 from micampo.bot.cargas.comun import fmt_numero
+from micampo.bot.cargas.granos import _buscar_bolsa
 from micampo.bot.cargas.labor import Labor as CargaLabor
 from micampo.bot.cargas.silobolsa import buscar_grano
 from micampo.bot.textos import normalizar
@@ -24,6 +27,7 @@ from micampo.fechas import ZONA
 from micampo.operaciones import ErrorValidacion, SinPermiso
 from micampo.operaciones.autoria import quien_cargo
 from micampo.operaciones.campos import listar_campos
+from micampo.operaciones.comun import ve_todo
 from micampo.operaciones.granos import listar_granos, nombre_del_grano
 from micampo.operaciones.productos import listar_productos
 from micampo.operaciones.silobolsas import con_rotulo, listar_silobolsas
@@ -34,6 +38,10 @@ MAX_LOTES = 25
 MAX_PRODUCTOS = 20
 MAX_SILOBOLSAS = 10
 MAX_CARGAS = 3
+# Lo que se dice sin nombrar una silobolsa ni un acopio en particular.
+_SIN_NOMBRE = {"silobolsa", "silobolsas", "bolsa", "bolsas", "bolson", "bolsones", "silo", "silos", "acopio", "acopios", "grano", "granos",
+               "guardado", "guardada", "todo", "toda", "todos", "todas", "el", "la", "los", "las", "de", "del", "en", "mi", "mis", "y"}
+PRECIO_DE_QUE_GRANO = "¿De qué grano es ese precio? Preguntame de nuevo con el grano, por ejemplo «si vendo la soja a 300, ¿cuánto me entra?»."
 DIAS_QUIEN = 60                  # sin período, lo cargado en los últimos dos meses
 
 _ESTADO_TITULO = {"en_preparacion": "en preparación", "abierto": "sembrados (ciclo en curso)",
@@ -126,21 +134,40 @@ def silobolsas(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
     grano = buscar_grano(conn, dicho) if dicho else None
     if dicho and grano is None:
         return f"No conozco el grano «{dicho}».", {**detalle, "resultado": "sin_grano"}
-    todas = listar_silobolsas(conn, grano.id if grano else None)
+    precio = consulta_margen.precio_dicho(eleccion)
+    if precio == "error":
+        return consulta_margen.NO_ENTENDI_PRECIO, {**detalle, "resultado": "sin_precio"}
+    granos = listar_granos(conn, grano.id if grano else None)
+    lugar = eleccion.get("producto") if _nombra_un_lugar(conn, eleccion.get("producto")) else None
+    acopio = consulta_granos.acopio_nombrado(conn, lugar)
+    todas, nombrada, aviso = listar_silobolsas(conn, grano.id if grano else None), None, []
+    if lugar and not acopio:
+        dichas = _buscar_bolsa(lugar, [s.nombre for s in todas])
+        if len(dichas) == 1:
+            todas = [nombrada := todas[dichas[0]]]
+        else:
+            aviso = [f"Hay más de una silobolsa que puede ser «{lugar}»." if dichas else
+                     f"No encontré {grano.nombre.lower() if grano else 'grano'} guardado en «{lugar}»."]
+    lo_guardado = [a for a in granos.acopios if a.acopio == acopio] if acopio else [nombrada] if nombrada else granos.totales
+    if precio is not None and ve_todo(conn) and len({x.cultivo_id for x in lo_guardado if x.kg > 0}) > 1:
+        return PRECIO_DE_QUE_GRANO, {**detalle, "resultado": "sin_cultivo"}
+    vale = consulta_granos.cuanto_vale(conn, lo_guardado, precio)
+    if acopio:
+        return "\n".join([consulta_granos.lo_del_acopio(conn, acopio, grano.id if grano else None), *vale]), {
+            **detalle, "acopio": acopio, "resultado": "acopio"}
     detalle["ids"] = [str(s.id) for s in todas[:MAX_SILOBOLSAS]]
     # Las vacías que se compraron son stock de insumos, no silobolsas con grano: se dicen aparte.
     vacias = [] if grano else [f"- {e.nombre}: {fmt_numero(s, 3)} {_UNIDADES['unidad']}"
                                for e, s in listar_productos(conn) if e.categoria == "silobolsa" and s]
     sin_usar = "\n".join(["Sin usar, en el stock de insumos:", *vacias]) if vacias else ""
-    aparte = consulta_granos.en_acopios(conn, grano.id if grano else None) + ([sin_usar] if sin_usar else [])
+    aparte = vale if nombrada else consulta_granos.en_acopios(conn, grano.id if grano else None) + ([sin_usar] if sin_usar else []) + vale
     if not todas:
         texto = f"No tenés {grano.nombre.lower()} en silobolsas." if grano else "No tenés silobolsas cargadas."
-        return "\n".join([texto, *aparte]), {**detalle, "resultado": "ninguna"}
+        return "\n".join([*aviso, texto, *aparte]), {**detalle, "resultado": "ninguna"}
     pares = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
     nombres = {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
     total = f"{fmt_numero(sum(s.kg for s in todas) / 1000, 3)} t"
     n = len(todas)
-    granos = listar_granos(conn, grano.id if grano else None)
     varias = granos.varias_campanas              # entonces no se suma todo junto y cada una dice la suya
     if varias:
         total = ", ".join(f"{fmt_numero(t.en_silobolsas / 1000, 3)} t de {nombre_del_grano(t.cultivo.lower(), t.anio)}"
@@ -148,18 +175,35 @@ def silobolsas(conn: psycopg.Connection, eleccion: dict) -> tuple[str, dict]:
     campanas = {s.id: " y ".join(nombre_del_grano(s.cultivo.lower(), c.anio) for c in s.campanas) for s in granos.silobolsas}
     lineas = [f"{grano.nombre} en silobolsas: {total} en {n}:" if grano
               else f"Tenés {n} silobolsa{'s' if n > 1 else ''} ({total}):"]
+    de_lotes = {s.id: s.lotes for s in granos.silobolsas}
+    lineas = [] if nombrada else aviso + lineas
     for s in todas[:MAX_SILOBOLSAS]:
         que = f"{fmt_numero(s.kg / 1000, 3)} t"
         if varias:
             que += f" de {campanas.get(s.id) or s.cultivo.lower()}"
-        elif not grano:
+        elif not grano or nombrada:
             que += f" de {s.cultivo.lower()}"
         donde = f"en {nombres.get(s.lote_id, s.lote)}" if s.lote_id else "en la casa"
-        lineas.append(f"- {con_rotulo(s.nombre)}: {que}, {donde}")
+        lineas.append(f"{'' if nombrada else '- '}{con_rotulo(s.nombre)}: {que}, {donde}")
+        suyos = de_lotes.get(s.id, [])
+        if nombrada:
+            lineas += ["Es de:", *(f"- {_lote_de(x, nombres)}: {fmt_numero(x.kg / 1000, 3)} t" for x in suyos)]
+        elif len(suyos) > 1:                     # se mezcló grano de varios lotes
+            lineas[-1] += " (de " + ", ".join(f"{_lote_de(x, nombres)} {fmt_numero(x.kg / 1000, 3)} t" for x in suyos) + ")"
     if n > MAX_SILOBOLSAS:
         lineas.append(f"Y {n - MAX_SILOBOLSAS} más en el panel.")
     lineas += aparte
     return "\n".join(lineas), {**detalle, "resultado": "lista", "silobolsas": n}
+
+
+def _lote_de(x, nombres: dict) -> str:
+    return nombres.get(x.lote_id, x.lote) if x.lote_id else "sin saber de qué lote"
+
+
+def _nombra_un_lugar(conn: psycopg.Connection, dicho) -> bool:
+    """Si nombra una silobolsa o un acopio («la Casa-01»), y no solo el grano o «las silobolsas»."""
+    palabras = set(re.findall(r"\w+", normalizar(dicho))) if isinstance(dicho, str) else set()
+    return bool(palabras - _SIN_NOMBRE) and buscar_grano(conn, dicho) is None
 
 
 def _fecha(d: date) -> str:

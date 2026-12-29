@@ -281,7 +281,7 @@ def _resultado(r: op.ResultadoLote | None) -> dict | None:
     return {
         "ciclo": _par(r.ciclo_id, r.ciclo), "ha": str(r.ha), "cosechado": _toneladas(r.kg), "rinde": numero_json(r.rinde),
         "vendido": _toneladas(r.vendido), "vendido_sin_precio": _toneladas(r.vendido_sin_precio),
-        "alquiler": _toneladas(r.alquiler), "guardado": _toneladas(r.guardado),
+        "alquiler": _toneladas(r.alquiler), "guardado": _toneladas(r.guardado), "ajustado": _toneladas(r.ajustado),
         "precio_promedio_t": None if r.precio_promedio_t is None else _usd(r.precio_promedio_t),
         "precio_referencia_t": numero_json(r.precio_referencia_t), "margen": margen, "faltan": r.faltan,
     }

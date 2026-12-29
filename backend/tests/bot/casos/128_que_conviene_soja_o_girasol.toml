@@ -1,0 +1,52 @@
+nombre = "Un grano contra otro, por hectárea"
+origen = "Pedido de Maxi del 29/12/2026 (preguntas para analizar la cosecha); la conversación es armada"
+causa = "ninguna"
+
+# Seis lotes, cinco cosechados: las cuentas a mano están en tests/bot/test_consulta_comparacion.py
+siembras = [
+    { campo = "Campo Sanchez", lote = "Lote 1", cultivo = "Girasol", variedad = "ACA 861", gasto_ha = 60 },
+    { campo = "Campo Sanchez", lote = "Lote 2", cultivo = "Girasol", variedad = "ACA 861", gasto_ha = 60 },
+    { campo = "Campo Sanchez", lote = "Lote 3", cultivo = "Girasol", variedad = "SYN 3970", gasto_ha = 90 },
+    { campo = "Belgrano", lote = "Las 80", cultivo = "Girasol", variedad = "SYN 3970", gasto_ha = 60 },
+    { campo = "Campo Casa", lote = "Lote frente", cultivo = "Soja", variedad = "DM 60i62", gasto_ha = 50 },
+    { campo = "Campo Casa", lote = "Lote molino", cultivo = "Soja", variedad = "DM 75i75", gasto_ha = 50 },
+]
+productos = [
+    { nombre = "Cipermetrina 25%", categoria = "insecticida", unidad = "l" },
+    { nombre = "Boro", categoria = "fertilizante", unidad = "l" },
+]
+aplicaciones = [
+    { campo = "Campo Sanchez", lote = "Lote 1", producto = "Cipermetrina 25%", dosis = 0.2 },
+    { campo = "Belgrano", lote = "Las 80", producto = "Cipermetrina 25%", dosis = 0.2 },
+    { campo = "Campo Sanchez", lote = "Lote 3", producto = "Boro", dosis = 1 },
+]
+referencias = [
+    { cultivo = "Girasol", precio = 350, flete = 50, cosecha = 60, gasto_total = 200 },
+    { cultivo = "Soja", precio = 300, flete = 50, cosecha = 60, gasto_total = 250 },
+]
+alquileres = [
+    { campo = "Campo Sanchez", modo = "alquilado_pct", alquiler = 20 },
+    { campo = "Belgrano", modo = "propio" },
+    { campo = "Campo Casa", modo = "propio" },
+]
+cosechas = [
+    { campo = "Campo Sanchez", lote = "Lote 1", t = 110, silobolsa = "Sanchez-01", humedad = 11 },
+    { campo = "Campo Sanchez", lote = "Lote 2", t = 60, silobolsa = "Sanchez-01", humedad = 13.5 },
+    { campo = "Campo Sanchez", lote = "Lote 2", t = 59, acopio = "Unión Agrícola", humedad = 12 },
+    { campo = "Campo Sanchez", lote = "Lote 3", t = 104, vendida = true, precio = 340, comprador = "Molinos", humedad = 10.5 },
+    { campo = "Belgrano", lote = "Las 80", t = 90, silobolsa = "Belgrano-01", humedad = 11.5 },
+    { campo = "Belgrano", lote = "Las 80", t = 70, vendida = true, comprador = "Cargill" },
+    { campo = "Campo Casa", lote = "Lote frente", t = 169.4, silobolsa = "Casa-01", humedad = 14 },
+]
+salidas = [
+    { tipo = "venta", silobolsa = "Sanchez-01", t = 50, precio = 355, comprador = "Molinos" },
+    { tipo = "alquiler", silobolsa = "Sanchez-01", t = 20, campo = "Campo Sanchez" },
+    { tipo = "ajuste", silobolsa = "Belgrano-01", t = 2, motivo = "consumo" },
+]
+
+[[turnos]]
+persona = "qué me conviene más, la soja o el girasol?"
+contiene = ["por ha fue Soja 2026/27"]
+
+[resultado]
+cargadas = {}

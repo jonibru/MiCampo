@@ -38,7 +38,7 @@ from uuid import UUID
 import psycopg
 
 from micampo.bot.cargas import Revision
-from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata, numero_suelto,
+from micampo.bot.cargas.comun import (a_decimal, a_texto, del_borrador, elegido, elegido_por_nombre, fmt_numero, fmt_plata, numero_suelto,
                                       si_o_no)
 from micampo.bot.cargas.labor import Labor
 from micampo.bot.textos import LA_CARGO, normalizar
@@ -47,7 +47,7 @@ from micampo.operaciones import ErrorValidacion
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.productos import los_mismos
-from micampo.operaciones.silobolsas import (TONELADAS_MAXIMO, anular_silobolsa, cargar_silobolsa, con_rotulo,
+from micampo.operaciones.silobolsas import (TONELADAS_MAXIMO, anular_silobolsa, armo_otra_hoy, cargar_silobolsa, con_rotulo,
                                             hay_silobolsa, nombre_sugerido, obtener_silobolsa, preparar_silobolsa,
                                             silobolsas_vacias)
 from micampo.operaciones.usos import cuanto
@@ -73,7 +73,8 @@ _CAMPO_DEL_ERROR = {"fecha": "fecha", "nombre": "nombre", "toneladas": "tonelada
 # Lo que se calcula en cada revisión: el precio o el stock pueden cambiar sin que la persona corrija nada (RN-10).
 CALCULADOS = frozenset({"otros_nombres", "opciones_vacia", "vacias_compradas", "vacias_antes", "vacia_mostrada",
                         "gasto_mostrado", "stock_negativo", "precio_vacia_usd", "nombres_antes", "kg_antes",
-                        "kg_en_bolsa", "parecida", "repetida"})
+                        "kg_en_bolsa", "parecida", "repetida", "lugar_corregido", "vacias_avisadas",
+                        "en_partes", "resto", "bolsa_antes", "salidas_antes", "precio_no_va"})
 _CORREGIBLES = ("fecha", "nombre", "cuantas", "en_la_casa", "lote_dicho", "campo_dicho", "cultivo_dicho", "toneladas",
                 "variedad", "humedad", "origen_dicho", "origen_campo_dicho", "sin_origen", "sin_vacia")
 
@@ -99,7 +100,14 @@ def nombre_dicho(texto: str | None) -> str | None:
 
 def a_toneladas(cantidad, unidad: str | None) -> str | None:
     n = a_decimal(cantidad)
-    return None if n is None else a_texto((n * _A_TONELADAS.get(unidad or "t", Decimal(1))).normalize())
+    return None if n is None or unidad == "parte" else a_texto((n * _A_TONELADAS.get(unidad or "t", Decimal(1))).normalize())
+
+
+def aviso_sin_vacias(conn: psycopg.Connection, datos: dict) -> list[str]:
+    """Una vez por día. Se decide al revisarla por primera vez, para que la confirmación no cambie sola."""
+    if datos.get("vacias_avisadas") is None:
+        datos["vacias_avisadas"] = bool(datos.get("nombres_antes")) or armo_otra_hoy(conn)
+    return [] if datos["vacias_avisadas"] else ["No hay silobolsas vacías cargadas. No se descuenta stock ni se suma gasto."]
 
 
 def buscar_grano(conn: psycopg.Connection, dicho: str) -> Cultivo | None:
@@ -150,7 +158,7 @@ class Silobolsa:
     @staticmethod
     def _por_bolsa(extraido: dict, cuantas: int | None) -> str | None:
         """Las toneladas de cada bolsa. «200 toneladas en dos silobolsas» son 100 en cada una: se ve al confirmar."""
-        t = a_decimal(a_toneladas(extraido.get("cantidad"), extraido.get("unidad")))
+        t = del_borrador(a_toneladas(extraido.get("cantidad"), extraido.get("unidad")))
         if t is not None and cuantas and extraido.get("cantidad_es_total") is True:
             t = (t / cuantas).quantize(Decimal("0.001")).normalize()
         return None if t is None else format(t, "f")
@@ -302,7 +310,7 @@ class Silobolsa:
         elif datos.get("sin_vacia"):
             detalle.append("No se descuenta del stock ni se suma otro gasto.")
         else:
-            avisos.append("No hay silobolsas vacías cargadas. No se descuenta stock ni se suma gasto.")
+            avisos += aviso_sin_vacias(conn, datos)
         return Revision(avisos=avisos, detalle=detalle, cambio=cambio)
 
     @staticmethod
@@ -374,7 +382,7 @@ class Silobolsa:
 
     @staticmethod
     def _resolver_cantidad(datos: dict) -> Revision | None:
-        t = a_decimal(datos.get("toneladas"))
+        t = del_borrador(datos.get("toneladas"))
         if t is None:
             return Revision(falta="toneladas")
         if t <= TONELADAS_MAXIMO:
@@ -528,7 +536,7 @@ class Silobolsa:
     @staticmethod
     def _en_kilos(datos: dict) -> str:
         """Lo que se tomó como toneladas, leído como kilos."""
-        return a_toneladas(datos["toneladas"], "kg")
+        return a_toneladas(del_borrador(datos["toneladas"]), "kg")
 
     @staticmethod
     def _que_y_donde(datos: dict) -> str:
