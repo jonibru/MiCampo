@@ -283,6 +283,8 @@ export const CULTIVOS: Cultivo[] = [
   { id: "cu-5", codigo: 5, nombre: "Sorgo" },
   { id: "cu-6", codigo: 6, nombre: "Cebada" },
   { id: "cu-7", codigo: 7, nombre: "Algodón" },
+  { id: "cu-8", codigo: 8, nombre: "Vicia" },
+  { id: "cu-9", codigo: 9, nombre: "Trébol" },
 ];
 
 export const TIPOS_LABOR: TipoLabor[] = [

@@ -239,7 +239,8 @@ def test_el_gasoil_no_cambia_el_gasto_del_establecimiento(worker, canal, enviar,
 
 def test_un_cultivo_que_no_existe(worker, canal, enviar, est):
     assert preguntar(worker, canal, enviar, est["tel_dueno"], ARROZ) == (
-        "No conozco el cultivo «arroz». Los cultivos son Algodón, Cebada, Girasol, Maíz, Soja, Sorgo y Trigo.")
+        # La base de pruebas ordena por código (C.UTF-8): la é va después de la i.
+        "No conozco el cultivo «arroz». Los cultivos son Algodón, Cebada, Girasol, Maíz, Soja, Sorgo, Trigo, Trébol y Vicia.")
 
 
 @pytest.mark.parametrize("eleccion", [{"campana": "anio", "anio": 1990}, {"campana": "anio", "anio": None},
@@ -390,3 +391,8 @@ def test_el_encargado_sin_costos_tampoco_ve_el_establecimiento_ni_la_comparacion
     for texto, eleccion in (("total", {}), ("comparar", {"comparar": "anterior"}), ("mes", {"periodo": "este_mes"})):
         assert preguntar(worker, canal, enviar, est["tel_encargado"], elegir(modelo, texto, eleccion)) == \
             gastos.SIN_PERMISO
+
+
+@pytest.mark.parametrize("cultivo, dicho", [("Trébol", "el trébol"), ("Vicia", "la vicia"), ("Maíz", "el maíz")])
+def test_el_ejemplo_nombra_el_cultivo_con_su_articulo(cultivo, dicho):
+    assert consulta_gasto._ejemplo_campana(cultivo, 2026) == f"«¿cuánto llevo gastado en {dicho} 2026/27?»"
