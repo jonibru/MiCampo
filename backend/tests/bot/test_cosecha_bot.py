@@ -670,7 +670,16 @@ def test_formato():
              "El lote lleva 100 t: 2.000 kg/ha en 50 ha.\n¿La cargo? Si algo está mal, decime qué cambia.")
     assert formatear(texto).startswith("🌻 *Cosecha:* 100 t")
     assert formatear("Silobolsa vacía: Casa-01, de girasol, el jueves 3/12/2026.\n¿La cargo?").startswith("🌾 *Silobolsa vacía:*")
-    assert formatear("Listo, cargué la cosecha: 100 t.") == "✅ Listo, cargué la cosecha: 100 t. 🌻"
+    assert formatear("Listo, cargué la cosecha: 100 t de girasol.") == "✅ Listo, cargué la cosecha: 100 t de girasol. 🌻"
+
+
+@pytest.mark.parametrize("grano, emoji", [("soja", "🫘"), ("girasol", "🌻"), ("maíz", "🌽"), ("sorgo", "🌾"), ("trigo", "🌾")])
+def test_cada_grano_lleva_su_emoji(grano, emoji):
+    """La soja salía con un girasol (Maxi, 28/12/2026)."""
+    assert formatear(f"Cosecha: 100 t de {grano} de Lote 3, a Unión.\n¿La cargo?").startswith(f"{emoji} *Cosecha:*")
+    assert formatear(f"Listo, cargué la cosecha: 100 t de {grano} de Lote 3.").endswith(emoji)
+    assert formatear(f"Cosechado en el Lote 3, {grano.capitalize()} 2026/27: 100 t.\n- Vendido: 100 t").startswith(emoji)
+    assert formatear("Cosechado: 60 t de girasol 2026/27, 80 t de soja 2026/27 en 2 lotes:\n- Lote 3").startswith("🌾")
 
 
 @pytest.mark.parametrize("tipo", ["cosecha", *SALIDAS])

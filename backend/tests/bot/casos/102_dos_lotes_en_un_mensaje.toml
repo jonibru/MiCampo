@@ -1,0 +1,25 @@
+nombre = "Dos lotes cosechados en el mismo mensaje"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 1"
+cultivo = "Girasol"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 2"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos el lote 1 de Sánchez con 60 toneladas y el lote 2 de Sánchez con 98, todo a la Unión Agrícola"
+contiene = ["60 t de girasol de Lote 1", "98 t de girasol de Lote 2"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué las 2"]
+
+[resultado]
+acopios = { "Unión Agrícola" = 158 }
+lotes = { "Campo Sanchez/Lote 1" = { t = 60, rinde = 1200 }, "Campo Sanchez/Lote 2" = { t = 98, rinde = 1400 } }

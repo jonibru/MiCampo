@@ -1,0 +1,19 @@
+nombre = "La cosecha del martes, cargada el jueves"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "El martes cosechamos 90 toneladas en el lote 3 a la Unión Agrícola, me había olvidado de cargarlo"
+contiene = ["90 t de girasol de Lote 3", "martes 1/12/2026"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+acopios = { "Unión Agrícola" = 90 }

@@ -1,0 +1,21 @@
+nombre = "Una parte embolsada y «el resto» vendido al puerto con precio"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 120 toneladas en el lote 3, 80 a una bolsa nueva y el resto se fue al puerto a 335 dólares"
+contiene = ["80 t de girasol", "40 t de girasol", "US$ 335"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = { "Sanchez-01" = 80 }
+sin_precio = 0
+lotes = { "Campo Sanchez/Lote 3" = { t = 120, rinde = 1500, vendido = 40 } }

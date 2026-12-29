@@ -27,7 +27,11 @@ _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silob
 
 # El emoji de una carga, por el rótulo con que empieza la confirmación.
 _CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳", "Silobolsa": "🌾", "Uso": "🧰",
-           "Cosecha": "🌻", "Envío": "🚛", "Venta": "💵", "Alquiler": "🌾", "Salida sin venta": "🌾", "Silobolsa vacía": "🌾"}
+           "Cosecha": "🌾", "Envío": "🚛", "Venta": "💵", "Alquiler": "🌾", "Salida sin venta": "🌾", "Silobolsa vacía": "🌾"}
+
+# El de lo que habla de un solo grano: la cosecha, el rinde y el margen (la soja salía con el girasol; Maxi, 28/12/2026).
+_GRANOS = {"girasol": "🌻", "soja": "🫘", "maíz": "🌽", "trigo": "🌾", "sorgo": "🌾", "cebada": "🌾", "algodón": "🌾"}
+_NOMBRA_GRANO = re.compile(r"\b(" + "|".join(_GRANOS) + r")\b", re.IGNORECASE)
 
 # El de una labor, según cuál es (en este orden); las demás, el tractor.
 _LABORES = (("siembra", "🌱"), ("pulverización", "💦"), ("fertilización", "🌿"))
@@ -44,10 +48,12 @@ _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 
 # El emoji de una consulta, por una palabra de su primer renglón (en este orden).
 _TEMAS = (("te deja us$", "💰"), ("perdés us$", "💰"), ("cuánto deja", "💰"), ("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
-          ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("rinde", "🌻"), ("cosechado", "🌻"), ("silobolsa", "🌾"), ("guardad", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
+          ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("rinde", "🌾"), ("cosechado", "🌾"), ("silobolsa", "🌾"), ("guardad", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
           ("en el ", "📋"), ("en la ", "📋"), ("últimas", "📋"))
 
-_EMOJIS = ("✅", "⚠️", *_CARGAS.values(), *(e for _, e in _TEMAS), *(e for _, e in _LABORES), "👉")
+_DEL_GRANO = ("te deja us$", "perdés us$", "cuánto deja", "rinde", "cosechado")
+
+_EMOJIS = ("✅", "⚠️", *_CARGAS.values(), *(e for _, e in _TEMAS), *(e for _, e in _LABORES), *_GRANOS.values(), "👉")
 _SALUDO = re.compile(r"^Hola [^\n]{1,60} 👋\n\n")      # el primer mensaje del día (textos.saludar)
 _HASTA_DOS_PUNTOS = re.compile(r"^(.+?):(?=\s|$)")
 
@@ -60,9 +66,15 @@ def _carga(rotulo: str) -> str:
 def _de_la_carga(rotulo: str, linea: str) -> str | None:
     """El emoji de una carga; en una labor, el de su tipo («Labor: Siembra de Soja en…»), sin mirar el nombre del lote."""
     if rotulo != "Labor":
-        return _CARGAS.get(_carga(rotulo))
+        return (_del_grano(linea) if rotulo == "Cosecha" else None) or _CARGAS.get(_carga(rotulo))
     que = linea.split(":", 1)[-1].split(" en ")[0].lower()
     return next((e for palabra, e in _LABORES if palabra in que), _CARGAS["Labor"])
+
+
+def _del_grano(linea: str) -> str | None:
+    """El emoji del grano, si la línea nombra uno solo."""
+    granos = {g.lower() for g in _NOMBRA_GRANO.findall(linea)}
+    return _GRANOS[granos.pop()] if len(granos) == 1 else None
 
 
 def _tema(primero: str) -> str | None:
@@ -72,6 +84,8 @@ def _tema(primero: str) -> str | None:
     if rotulo:
         return _de_la_carga(rotulo.group(1), primero)
     bajo = primero.lower()
+    if any(palabra in bajo for palabra in _DEL_GRANO) and (grano := _del_grano(primero)):
+        return grano
     return next((e for palabra, e in _TEMAS if palabra in bajo),
                 "📋" if primero.startswith("En ") and primero.endswith(":") else None)     # «En Lote 5 este mes (…):»
 

@@ -1,0 +1,28 @@
+nombre = "El margen de un lote de soja sin cosechar es una estimación, con ingreso y costos"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Soja"
+gasto_ha = 100
+
+[[referencias]]
+cultivo = "Soja"
+precio = 300
+flete = 55
+cosecha = 60
+gasto_total = 100
+
+[[alquileres]]
+campo = "Campo Sanchez"
+modo = "propio"
+
+[[turnos]]
+persona = "¿Cuánto me puede dejar el lote 3 si rinde 2.500 kilos?"
+contiene = ["Soja 2026/27", "con 2.500 kg/ha", "te deja US$ 36.200", "Ingreso: US$ 60.000", "Costos: US$ 23.800"]
+no_contiene = ["girasol"]
+
+[resultado]
+cargadas = { cosecha = 0 }

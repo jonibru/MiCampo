@@ -1,0 +1,26 @@
+nombre = "Grano que se usó para los animales"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 100
+silobolsa = "Casa-01"
+
+[[turnos]]
+persona = "Hoy saqué 3 toneladas de la Casa 1 para darle a los animales"
+contiene = ["Salida sin venta: 3 t de girasol de Casa-01", "consumo", "quedan 97 t"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = { "Casa-01" = 97 }
+lotes = { "Campo Casa/Lote frente" = { vendido = 0 } }

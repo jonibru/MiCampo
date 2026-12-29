@@ -53,6 +53,7 @@ cultivo = "Girasol"
 precio = 350
 flete = 50
 cosecha = 60
+gasto_total = 200       # opcional, por ha: hace falta para estimar un lote sin cosechar
 
 [[alquileres]]
 campo = "Campo Sanchez"

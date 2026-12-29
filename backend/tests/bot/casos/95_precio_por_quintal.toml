@@ -1,0 +1,26 @@
+nombre = "El precio dicho por quintal"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 100
+silobolsa = "Casa-01"
+
+[[turnos]]
+persona = "Hoy vendí 30 toneladas de la Casa 1 a 34 dólares el quintal"
+contiene = ["Venta: 30 t de girasol de Casa-01", "US$ 340 la tonelada"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = { "Casa-01" = 70 }
+sin_precio = 0

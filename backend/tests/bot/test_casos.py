@@ -97,8 +97,8 @@ def problemas_de_formato(caso: dict) -> list[str]:
         if not {"campo", "lote", "cultivo"} <= set(s) <= {"campo", "lote", "cultivo", "gasto_ha"} or s["campo"] not in ESCENARIO:
             p.append(f"siembra {i}: lleva campo (uno de {sorted(ESCENARIO)}), lote y cultivo (y gasto_ha)")
     for i, r in enumerate(caso.get("referencias", []), 1):
-        if set(r) != {"cultivo", "precio", "flete", "cosecha"}:
-            p.append(f"referencia {i}: lleva cultivo, precio, flete y cosecha")
+        if set(r) - {"gasto_total"} != {"cultivo", "precio", "flete", "cosecha"}:
+            p.append(f"referencia {i}: lleva cultivo, precio, flete y cosecha (y gasto_total)")
     for i, a in enumerate(caso.get("alquileres", []), 1):
         if not {"campo", "modo"} <= set(a) <= {"campo", "modo", "alquiler"} or a["campo"] not in ESCENARIO:
             p.append(f"alquiler {i}: lleva campo (uno de {sorted(ESCENARIO)}), modo y alquiler")
@@ -158,7 +158,8 @@ def _cargar_lo_previo(pool, est: dict, caso: dict) -> None:
         cultivos = dict(conn.execute("select nombre, id from cultivo").fetchall())
         for r in caso.get("referencias", []):
             referencias.guardar_referencia(conn, cultivos[r["cultivo"]], hoy=HOY, precio=str(r["precio"]), flete=str(r["flete"]),
-                                           cosecha=str(r["cosecha"]))
+                                           cosecha=str(r["cosecha"]),
+                                           gasto_total=str(r["gasto_total"]) if "gasto_total" in r else None)
         for a in caso.get("alquileres", []):
             campo = conn.execute("select id from campo where establecimiento_id = app.establecimiento_id() and nombre = %s",
                                  (a["campo"],)).fetchone()[0]

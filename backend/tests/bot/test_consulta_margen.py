@@ -271,8 +271,10 @@ def test_formato_de_whatsapp(preguntar, pool, est, referencias):
     referencias()
     cosechar(pool, est, "220")
     texto = formatear(preguntar({"lote": "molino"}))
-    assert texto.startswith("💰 *Molino, Girasol 2026/27:* con lo cosechado")
+    assert texto.startswith("🌻 *Molino, Girasol 2026/27:* con lo cosechado")
     assert "\n\n*Ingreso:* US$ 77.000\n- Sin vender" in texto and "\n\n*Costos:* US$ 22.000\n- Labores" in texto
+    assert formatear(preguntar({"lote": "las 80"})).startswith("🫘 *Las 80, Soja 2026/27:*")      # antes, la soja llevaba un girasol
+    assert formatear(preguntar({})).startswith("💰 *Cuánto deja cada lote")
 
 
 # Varios lotes ---------------------------------------------------------------------------------------------------------

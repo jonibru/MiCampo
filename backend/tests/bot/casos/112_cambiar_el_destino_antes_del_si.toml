@@ -1,0 +1,26 @@
+nombre = "Antes del Sí cambia el destino: no fue a silobolsa, fue al acopio"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 90 toneladas en el lote 3 a una silobolsa nueva"
+contiene = ["90 t", "(nueva)"]
+
+[[turnos]]
+persona = "No, no se embolsó, fue todo a la Unión Agrícola"
+contiene = ["90 t de girasol de Lote 3", "Unión Agrícola"]
+no_contiene = ["Silobolsa Sanchez"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+cargadas = { cosecha = 1, silobolsa = 0 }
+silobolsas = {}
+acopios = { "Unión Agrícola" = 90 }
