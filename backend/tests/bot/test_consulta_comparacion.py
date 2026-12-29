@@ -296,6 +296,16 @@ def test_el_alquiler_en_kilos_fijos(armar):
     assert "- Le toca: 60 t (300 kilos por ha)\n- Entregado: 20 t\n- Falta: 40 t" in r             # 200 ha
 
 
+def test_el_alquiler_en_kilos_fijos_es_uno_por_campana(armar, admin):
+    """Dos cultivos en el mismo lote y la misma campaña pagan una sola vez (decisión del dueño del 29/12/2026)."""
+    pedir = armar(alquileres=[{"campo": S, "modo": "alquilado_kg", "alquiler": 300, "cultivo": "Girasol"}, *ESCENA["alquileres"][1:]])
+    lote = "(select l.id from lote l join campo c on c.id = l.campo_id where l.establecimiento_id = %s and l.nombre = %s)"
+    e = pedir.est["est"]
+    admin.execute(f"update ciclo set estado = 'cerrado', fecha_cierre = '2026-12-02' where lote_id = {lote}", (e, "Lote 1"))
+    admin.execute(f"update ciclo set lote_id = {lote}, ha_limpias = 50 where lote_id = {lote}", (e, "Lote 1", e, "Lote frente"))
+    assert "- Le toca: 60 t (300 kilos por ha)" in pedir("alquiler", campo="Sánchez")       # 200 ha, no 250
+
+
 def test_el_resumen(pedir):
     r = pedir("resumen")
     assert "Girasol 2026/27:\n- Cosechado: 493 t en 280 de 280 ha sembradas (4 de 4 lotes)\n- Rinde promedio: 1.761 kg/ha" in r
