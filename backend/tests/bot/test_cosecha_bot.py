@@ -531,8 +531,41 @@ def test_un_acopio_mal_transcripto_se_pregunta(decir, granos):
     assert granos()[1] == {"Cargill": 5000, "Unidad agrícola": 10000, "Unión Agrícola": 70000}
 
 
-@pytest.mark.parametrize("contesta, queda", [("la unión agrícola", {"Unión Agrícola": 50000}),
-                                             ("uno nuevo", None), ("2", {"Unidad agrícola": 20000, "Unión Agrícola": 30000})])
+APARTE = {"Unidad agrícola": 20000, "Unión Agrícola": 30000}
+ES_UNO_NUEVO = ["uno nuevo", "un acopio nuevo", "es un acopio nuevo", "no", "No.", "No, ese no", "otro", "es otro", "no, otro",
+                "no, es otro", "otro nuevo", "otro acopio", "ninguno"]
+
+
+@pytest.mark.parametrize("contesta", ES_UNO_NUEVO)
+def test_que_es_otro_acopio_no_es_un_nombre(decir, granos, contesta):
+    """Contestar «no» creaba un acopio llamado «No» (revisión del 29/12/2026)."""
+    def a(acopio, t):
+        return cosecha(parte("acopio", acopio=acopio), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=t, unidad="t")
+    decir("30 a la unión", a("Unión Agrícola", 30))
+    decir("sí")
+    decir("20 a la unidad", a("unidad agrícola", 20))
+    assert "a Unidad agrícola (acopio nuevo)." in decir(contesta)
+    decir("sí")
+    assert granos()[1] == APARTE
+
+
+@pytest.mark.parametrize("contesta", ["no", "otro", "un acopio nuevo", "no, es otro"])
+@pytest.mark.parametrize("ya_hay", [True, False])
+def test_uno_nuevo_sin_decir_cual_se_vuelve_a_preguntar(decir, granos, embolsar, ya_hay, contesta):
+    """Sin un nombre dicho no hay cómo llamarlo: no se inventa."""
+    embolsar("Casa-01", "100")
+    if ya_hay:
+        decir("mandé 30", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="Unión", cantidad=30, unidad="t")
+        decir("sí")
+    pregunta = decir("mandé 20", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", cantidad=20, unidad="t")
+    assert pregunta.startswith("¿A qué acopio?")
+    r = decir(contesta)
+    assert "¿A qué acopio?" in r and "(acopio nuevo)" not in r
+    assert "a Cargill (acopio nuevo)" in decir("Cargill")
+
+
+@pytest.mark.parametrize("contesta, queda", [("la unión agrícola", {"Unión Agrícola": 50000}), ("2", APARTE),
+                                             *((x, APARTE) for x in ES_UNO_NUEVO)])
 def test_un_envio_a_un_acopio_mal_transcripto(decir, granos, embolsar, contesta, queda):
     embolsar("Casa-01", "100")
     decir("mandé 30", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="Unión Agrícola", cantidad=30, unidad="t")
@@ -540,26 +573,8 @@ def test_un_envio_a_un_acopio_mal_transcripto(decir, granos, embolsar, contesta,
     r = decir("mandé 20", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="unidad agrícola", cantidad=20, unidad="t")
     assert "2. Unidad agrícola (uno nuevo)" in r
     decir(contesta)
-    if queda:
-        decir("sí")
-        assert granos()[1] == queda
-
-
-@pytest.mark.parametrize("contesta", ["no", "No, ese no", "otro", "otro nuevo", "ninguno"])
-@pytest.mark.parametrize("tipo", ["cosecha", "envio"])
-def test_no_u_otro_no_es_el_nombre_de_un_acopio(decir, granos, embolsar, tipo, contesta):
-    embolsar("Casa-01", "100")
-    decir("mandé 30", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="Unión Agrícola", cantidad=30, unidad="t")
     decir("sí")
-    if tipo == "envio":
-        decir("mandé 20", tipo="envio", fecha_dicha="hoy", silobolsa="Casa-01", acopio_destino="unidad agrícola", cantidad=20, unidad="t")
-        r = decir(contesta, tipo="envio", accion="responde")
-    else:
-        decir("20 a la unidad", cosecha(parte("acopio", acopio="unidad agrícola"), fecha_dicha="hoy", lote="3", campo="Isleta", cantidad=20,
-                                        unidad="t"))
-        r = decir(contesta, cosecha(accion="responde"))
-    assert "(acopio nuevo)" not in r and "1. Unión Agrícola\n2. Unidad agrícola (uno nuevo)" in r
-    assert "a Unidad agrícola (acopio nuevo)" in decir("2")
+    assert granos()[1] == queda
 
 
 def test_mas_de_500_en_una_bolsa(decir, embolsar, granos):

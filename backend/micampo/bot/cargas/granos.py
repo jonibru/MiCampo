@@ -12,7 +12,8 @@ qué silobolsa o a qué acopio y, de lo vendido, el precio. Las reglas son las d
 - El precio va por tonelada, en dólares o en pesos (con el dólar que se diga o el del día), y puede quedar para después. A quien
   no ve los precios no se le pregunta (RB-18). Al corregir otra cosa de una venta, queda el precio que tenga en ese momento,
   también si lo puso otra persona en el panel.
-- Un acopio que no está pero se parece a uno que sí («unidad agrícola», mal transcripto) se pregunta antes de crear otro.
+- Un acopio que no está pero se parece a uno que sí («unidad agrícola», mal transcripto) se pregunta antes de crear otro. «No»,
+  «otro» o «un acopio nuevo» contestan que es uno nuevo: nunca son el nombre.
 - Si esos kilos parecen ya cargados (una silobolsa que se armó antes o la misma cosecha dos veces), se pregunta.
 - «La mitad a una bolsa y la mitad a otra» se pasa a kilos con el total de la cosecha, y «vendí la mitad de la Casa-01», con lo que
   había en la bolsa al empezar el mensaje. Una vez cargadas, las toneladas quedan fijas.
@@ -100,7 +101,9 @@ _ES_LA_MISMA = re.compile(r"(?:si,? )?(?:es |son |fue )?(?:la|el|los|las) mism[a
 _NUEVA = re.compile(r"(?:en |a |es )?(?:una |otra |bolsa |silobolsa )*nueva|otra")
 _NO_ES_VENTA = {"envio": "un envío", "alquiler_grano": "un alquiler pagado con grano", "ajuste_grano": "un consumo o una pérdida",
                 "silobolsa_vacia": "una silobolsa vacía"}
-_RECHAZA = {"no", "otro", "otra", "ninguno", "ninguna"}
+# «No, es otro» dice que es uno nuevo; «no es nuevo» puede ser lo contrario, y lo lee el modelo.
+_ACOPIO_NUEVO = re.compile(r"(?:no )?ese no|no(?: es ese)?|ningun[oa]|(?:no )?(?:(?:es|a|en) )?(?:el |la )?otr[oa](?: acopio)?(?: nuev[oa])?|"
+                           r"(?:no |(?:es|a|en) )?(?:(?:un|uno|una|el|acopio) )*nuev[oa](?: acopio)?")
 
 
 def _clave(nombre: str) -> str:
@@ -275,12 +278,6 @@ def _se_parecen(a: str, b: str) -> bool:
     return SequenceMatcher(None, normalizar(a), normalizar(b)).ratio() >= PARECIDO_ACOPIO
 
 
-def _no_es_un_nombre(texto: str) -> bool:
-    """«No», «ese no», «otro», «ninguno»: contesta la lista de acopios, pero no nombra ninguno."""
-    palabras = set(normalizar(texto).replace(",", " ").split())
-    return bool(palabras & _RECHAZA) and palabras <= _RECHAZA | {"ese", "esa", "esos", "es", "de", "un", "uno", "nuevo", "nueva"}
-
-
 def _resolver_acopio(conn, datos: dict, dicho_en: str, falta: str) -> Revision | None:
     """El acopio que se nombró; si no está, uno nuevo con ese nombre, que la confirmación muestra como nuevo."""
     acopios = op.listar_acopios(conn)
@@ -449,12 +446,16 @@ class Cosecha:
                 return None
             return {**datos, "silobolsa_id": o["id"], "silobolsa_nueva": o["id"] is None, "opciones_silobolsa": None}
         if campo == "acopio":
-            o = _elegir(texto, datos.get("opciones_acopio"))
+            opciones = datos.get("opciones_acopio")
+            es_nuevo = _ACOPIO_NUEVO.fullmatch(dicho) is not None
+            o = next((x for x in opciones or [] if x["id"] is None), None) if es_nuevo else _elegir(texto, opciones)
             if o:
                 nuevo = datos.get("acopio_dicho") if o["id"] is None else None
                 return {**datos, "acopio_id": o["id"], "acopio_nuevo": nuevo, "opciones_acopio": None}
+            if es_nuevo or dicho.startswith("no "):  # sin un nombre dicho no hay cómo llamarlo: se pregunta de nuevo
+                return None
             nombre = re.sub(r"(?i)^\s*(?:(?:a|en|al)\s+)?(?:(?:la|el|lo)\s+)?", "", texto).strip(" .")
-            if 0 < len(nombre.split()) <= 5 and "?" not in texto and not re.fullmatch(r"[\d\s]*", nombre) and not _no_es_un_nombre(texto):
+            if 0 < len(nombre.split()) <= 5 and "?" not in texto and not re.fullmatch(r"[\d\s]*", nombre):
                 return {**datos, "acopio_dicho": nombre, "acopio_id": None, "opciones_acopio": None}
             return None
         if campo == "precio":
