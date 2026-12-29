@@ -2,6 +2,8 @@
 
 Los crean el dueño y el encargado; los renombra y archiva solo el dueño (lo controla la base). No se borran: se
 archivan, y sus mediciones siguen contando (RN-07, RN-09). Una lluvia sin punto es general: vale para todos.
+Cada campo se asocia con una o dos zonas (así se llaman los puntos en pantalla), y un lote puede tener las propias
+(pedido del 29/12/2026).
 """
 import re
 import unicodedata
@@ -29,6 +31,16 @@ class Punto:
     id: UUID
     nombre: str
     archivado: bool
+
+
+@dataclass(frozen=True)
+class Zona:
+    """Un punto de lluvia, como la zona de un campo o de un lote."""
+    id: UUID
+    nombre: str
+
+
+MAXIMO_ZONAS = 2
 
 
 def _plano(nombre: str) -> str:
@@ -96,6 +108,54 @@ def renombrar_punto(conn: psycopg.Connection, punto_id: UUID, nombre) -> None:
 
 def archivar_punto(conn: psycopg.Connection, punto_id: UUID, archivado: bool = True) -> None:
     _cambiar(conn, punto_id, "archivado", archivado)
+
+
+def zonas_por_id(conn: psycopg.Connection) -> dict[UUID, Zona]:
+    """Todas, también las archivadas: un campo puede seguir asociado a una, y sus días viejos cuentan."""
+    return {p.id: Zona(p.id, p.nombre) for p in listar_puntos(conn, archivados=True)}
+
+
+def validar_zonas(conn: psycopg.Connection, zonas: list[UUID], actuales: set[UUID]) -> tuple[UUID | None, UUID | None]:
+    """Una o dos zonas en uso, sin repetir. Una archivada vale solo si ya estaba (`actuales`)."""
+    if len(zonas) > MAXIMO_ZONAS:
+        raise ErrorValidacion(f"Se pueden elegir hasta {MAXIMO_ZONAS} zonas.", "zonas_lluvia")
+    if len(set(zonas)) < len(zonas):
+        raise ErrorValidacion("Elegiste dos veces la misma zona.", "zonas_lluvia")
+    puntos = {p.id: p for p in listar_puntos(conn, archivados=True)}
+    for z in zonas:
+        if z not in puntos:
+            raise ErrorValidacion("Esa zona de lluvia no existe.", "zonas_lluvia")
+        if puntos[z].archivado and z not in actuales:
+            raise ErrorValidacion(f"La zona {puntos[z].nombre} está archivada.", "zonas_lluvia")
+    return (*zonas, None, None)[:2]
+
+
+def fijar_campos(conn: psycopg.Connection, punto_id: UUID, campo_ids: list[UUID]) -> None:
+    """Los campos (sin los archivados) que cuentan la lluvia de esta zona: a los de la lista se les suma y a los demás se les
+    saca. Un campo que ya tenía otra queda entre las dos. Todos o ninguno. Solo el dueño (lo controla la base)."""
+    punto = obtener_punto(conn, punto_id)
+    elegidos = set(campo_ids)
+    with errores_de_la_base():
+        campos = conn.execute(
+            "select id, nombre, punto_lluvia_id, punto_lluvia_2_id from campo where establecimiento_id = app.establecimiento_id() "
+            "and not archivado order by id for update", ()).fetchall()
+        if elegidos - {f[0] for f in campos}:
+            raise ErrorValidacion("Uno de los campos no existe o está archivado.", "campos")
+        for campo_id, nombre, *suyas in campos:
+            zonas = [z for z in suyas if z is not None]
+            if (punto_id in zonas) == (campo_id in elegidos):
+                continue
+            if campo_id not in elegidos:
+                zonas.remove(punto_id)
+            elif punto.archivado:
+                raise ErrorValidacion(f"La zona {punto.nombre} está archivada.", "campos")
+            elif len(zonas) == MAXIMO_ZONAS:
+                otras = " y ".join(obtener_punto(conn, z).nombre for z in zonas)
+                raise ErrorValidacion(f"{nombre} ya tiene dos zonas: {otras}. Sacale una primero.", "campos")
+            else:
+                zonas.append(punto_id)
+            conn.execute("update campo set punto_lluvia_id = %s, punto_lluvia_2_id = %s where id = %s",
+                         (*(*zonas, None, None)[:2], campo_id))
 
 
 def buscar_punto(conn: psycopg.Connection, dicho: str) -> Punto | None:

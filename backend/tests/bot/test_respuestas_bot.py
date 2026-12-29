@@ -119,3 +119,28 @@ def test_una_consulta_en_el_medio_se_responde_y_se_vuelve_a_la_carga(worker, can
     enviar(est["tel"], "Sí")
     worker.procesar_todo()
     assert lluvias(admin, est) == [12]
+
+
+def test_un_si_mandado_mientras_el_bot_repite_la_misma_pregunta_vale(worker, canal, admin, enviar, est, modelo):
+    """Caso 06: con «Te quedó otra pendiente» y «Sí» juntos, el Sí quedaba esperando sin respuesta (17/12/2026)."""
+    enviar(est["tel"], "llovieron 12 mm")
+    worker.procesar_todo()
+    otro = "Te quedó otra consulta pendiente"
+    modelo.interpretaciones[otro] = {"accion": "responde", "mm": None, "fecha_dicha": None}
+    enviar(est["tel"], otro)
+    m = enviar(est["tel"], "Sí")
+    worker.procesar_todo()
+    assert estado(admin, m) == "ejecutado" and lluvias(admin, est) == [12]
+
+
+def test_un_si_mandado_antes_de_ver_el_cambio_no_vale(worker, canal, admin, enviar, est, modelo):
+    """RB-07: el Sí era para los 12 mm. Lo corregido se confirma aparte."""
+    enviar(est["tel"], "llovieron 12 mm")
+    worker.procesar_todo()
+    cambio = "fueron 15"
+    modelo.interpretaciones[cambio] = {"accion": "responde", "mm": 15, "fecha_dicha": None}
+    enviar(est["tel"], cambio)
+    m = enviar(est["tel"], "Sí")
+    worker.procesar_todo()
+    assert estado(admin, m) == "en_espera" and lluvias(admin, est) == []
+    assert canal.ultimo().texto.startswith("Lluvia: 15 mm")

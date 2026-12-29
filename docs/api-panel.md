@@ -170,7 +170,8 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 }
 ```
 
-- `dias`: los mm de cada día con lluvia, del más viejo al más nuevo. Es la lluvia general más el **promedio de los puntos** en uso cuando se cargó; el que no tiene dato cuenta como 0. Agregar o archivar un punto no cambia los días ya cargados. `puntos`: entre cuántos se promedia (0: solo general). `total_mm` es la suma de `dias`. El panel no vuelve a calcularlos.
+- `dias`: los mm de cada día con lluvia, del más viejo al más nuevo. Es la lluvia general más el **promedio de los puntos** en uso cuando se cargó; el que no tiene dato cuenta como 0. Agregar o archivar un punto no cambia los días ya cargados. Es la lluvia del establecimiento; la de un lote con zona está en `por_zonas`. `puntos`: entre cuántos se promedia (0: solo general). `total_mm` es la suma de `dias`. El panel no vuelve a calcularlos.
+- `por_zonas` (29/12/2026): `[{ "zonas": ["uuid"], "dias": [{ "fecha", "mm", "sin_medir": ["Casa"] }] }]`, un elemento por cada grupo de zonas que usa algún lote (`zonas` va ordenado por id). Los mm son la general más el promedio de esas zonas. `sin_medir`: las que no se cargaron ese día, que cuentan como 0. Un día en que ninguna contaba (no existían o estaban archivadas) lleva el promedio de todas. Un lote sin zona usa `dias`.
 - `punto`: dónde se midió; `null` es la lluvia general, que cuenta en todos los puntos.
 - `puede_anular`: el dueño puede anular cualquiera; el encargado, solo las suyas (lo mismo que hace cumplir `app.reglas_carga`).
 - `creado_por.nombre`: el nombre de quien cargó; "Administrador" en las cargas del administrador (RF-42); `null` si la persona ya no es visible, y el panel muestra "otra persona".
@@ -222,9 +223,10 @@ Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se 
 | `GET /api/puntos-lluvia` (`?archivados=1` los suma) | `{ "puntos": [{ "id", "nombre", "archivado" }] }`, por nombre |
 | `POST /api/puntos-lluvia` `{ "nombre" }` | 201 con el punto. Dueño y encargado |
 | `PATCH /api/puntos-lluvia/{id}` `{ "nombre" }` | El punto con el nombre nuevo. Solo el dueño |
+| `PUT /api/puntos-lluvia/{id}/campos` `{ "campos": ["uuid"] }` | El punto. Los campos sin archivar que cuentan su lluvia: se lo suma a los de la lista y se lo saca a los demás, todos o ninguno. Hasta dos zonas por campo. Solo el dueño (29/12/2026) |
 | `POST /api/puntos-lluvia/{id}/archivar` y `/desarchivar` | El punto. Solo el dueño |
 
-No se borran: se archivan, y sus lluvias siguen contando. Errores: 422 en `nombre` ("Falta el nombre.", "Ya hay un punto de lluvia con ese nombre.", "Ese nombre es para la lluvia general. Elegí otro.", "El nombre no puede tener más de 60 letras."), 403 `sin_permiso`, 404 "El punto de lluvia no existe.".
+No se borran: se archivan, y sus lluvias siguen contando. Errores: 422 en `nombre` ("Falta el nombre.", "Ya hay un punto de lluvia con ese nombre.", "Ese nombre es para la lluvia general. Elegí otro.", "El nombre no puede tener más de 60 letras."), 403 `sin_permiso`, 404 "El punto de lluvia no existe.". En `campos`: "Faltan los campos.", "Uno de los campos no existe o está archivado.", "La Loma ya tiene dos zonas: Casa y Rivas. Sacale una primero.", "La zona Casa está archivada.".
 
 ### `POST /api/lluvias/{id}/anular` · implementado
 
@@ -335,6 +337,7 @@ Todos los campos con sus lotes, por nombre. Cada lote trae su ciclo actual (el a
 
 - `ciclo.estado`: `en_preparacion` o `abierto`. `ciclo.nombre` sale de `app.nombre_ciclo` ("Soja 2026/27", "en preparación").
 - `ciclo.cultivo`: `null` en preparación sin cultivo planeado.
+- `zonas_lluvia` (29/12/2026): en el campo, `[{ "id", "nombre" }]`, con ninguna, una o dos. En el lote, `{ "propias": false, "zonas": [...] }` con las que valen: las propias (`propias: true`) o las del campo.
 
 ### `POST /api/campos` · implementado
 
@@ -363,7 +366,7 @@ Solo el dueño: el encargado recibe 403 `sin_permiso` "Solo el dueño puede crea
 
 ### `PATCH /api/lotes/{id}` · implementado
 
-Cambia `nombre`, `ha_limpias` y/o `ha_monte` (solo los que se mandan; mismos errores que al crear). Las ha limpias se pueden corregir con el ciclo abierto: el cambio vale para el ciclo en curso y los siguientes, y los ciclos cerrados conservan las suyas (RN-12). Si el lote tiene labores en el ciclo abierto con más ha que las nuevas limpias, se rechaza: "Hay labores de 120 ha en este ciclo: no podés bajar las ha limpias a 100." (campo `ha_limpias`). Respuesta 200 con el lote. **Necesita una función nueva en la base** (ver "Para back"). Mover ha de monte a limpias por un desmonte (RF-02) es otra operación: ver "Desmonte".
+Cambia `nombre`, `ha_limpias` y/o `ha_monte` (solo los que se mandan; mismos errores que al crear). Las ha limpias se pueden corregir con el ciclo abierto: el cambio vale para el ciclo en curso y los siguientes, y los ciclos cerrados conservan las suyas (RN-12). Si el lote tiene labores en el ciclo abierto con más ha que las nuevas limpias, se rechaza: "Hay labores de 120 ha en este ciclo: no podés bajar las ha limpias a 100." (campo `ha_limpias`). Respuesta 200 con el lote. **Necesita una función nueva en la base** (ver "Para back"). `zonas_lluvia` (29/12/2026): las zonas propias del lote, hasta dos ids; `[]` vuelve a las del campo. Errores en `zonas_lluvia`: "Se pueden elegir hasta 2 zonas.", "Elegiste dos veces la misma zona.", "Esa zona de lluvia no existe.", "La zona Casa está archivada.". Mover ha de monte a limpias por un desmonte (RF-02) es otra operación: ver "Desmonte".
 
 ### `POST /api/campos/{id}/archivar` y `/desarchivar` · implementado
 
@@ -406,7 +409,7 @@ No lleva revisar ni `Idempotency-Key`: cerrar dos veces da el primer error.
 
 ### `GET /api/lotes/{id}/historial?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&tipo_labor=codigo` · implementado (RB-18, RB-25)
 
-Las cargas de un lote, para la pantalla de historial del lote: labores, desmontes, las silobolsas que **están** en el lote (23/12/2026) y las **lluvias del establecimiento** (se registran por establecimiento, RF-35; decisión del 15/12/2026), sin anuladas, de la más nueva a la más vieja por la fecha de la carga. El mismo día va primero la lluvia, después las labores, el desmonte y las silobolsas. Dueño y encargado. Usa la misma operación que el bot (`micampo/operaciones/historial.py`). El de todo el establecimiento, con filtros, quién cargó y anuladas (RF-38), está en "Historial con filtros".
+Las cargas de un lote, para la pantalla de historial del lote: labores, desmontes, las silobolsas que **están** en el lote (23/12/2026) y las **lluvias de sus zonas y la general** (RF-35, 29/12/2026; si no tiene zona, todas las del establecimiento), sin anuladas, de la más nueva a la más vieja por la fecha de la carga. El mismo día va primero la lluvia, después las labores, el desmonte y las silobolsas. Dueño y encargado. Usa la misma operación que el bot (`micampo/operaciones/historial.py`). El de todo el establecimiento, con filtros, quién cargó y anuladas (RF-38), está en "Historial con filtros".
 
 - Sin `hasta`: hoy. Sin `desde`: un año antes de `hasta`.
 - `tipo_labor` (opcional): un código de tipo de labor (`siembra`, `pulverizacion_dron`, ...) o la familia `pulverizacion` (mosquito, dron y avión). Con `tipo_labor` vienen solo esas labores, sin lluvias, desmontes ni silobolsas.
@@ -440,7 +443,7 @@ Todas las cargas del establecimiento, con filtros que se combinan. Operación: `
 |---|---|
 | `desde`, `hasta` | La fecha de la carga (RB-25), inclusive. Sin `hasta`: hoy. Sin `desde`: 30 días antes |
 | `tipo` | `labor`, `lluvia`, `gasoil`, `desmonte`, `compra`, `silobolsa`, `grano` o `uso` |
-| `lote` | Las labores y los desmontes de ese lote, las silobolsas que están ahí y **las lluvias**, que son del establecimiento (como en el historial de un lote). El gasoil, las compras y los usos no entran |
+| `lote` | Las labores y los desmontes de ese lote, las silobolsas que están ahí y **las lluvias** de sus zonas y la general (como en el historial de un lote). El gasoil, las compras y los usos no entran |
 | `persona` | Quién la cargó: un id de `GET /api/historial/personas`, o `administrador`. **Solo el dueño** |
 | `anuladas` | `sin` (por defecto), `con` o `solo`. `con` y `solo`, **solo el dueño** |
 | `ver` | `costo-incompleto`: las labores a las que les falta algún costo (la alerta de Inicio). Solo quien ve costos |

@@ -5,7 +5,8 @@ import {
 } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
 import { useCerrarLote } from "../api/labores";
-import type { Alquileres, Campo, DatosLote, Lote } from "../api/tipos";
+import { nombreZonas, usePuntosLluvia } from "../api/lluvias";
+import type { Alquileres, Campo, DatosLote, Lote, ZonaLluvia } from "../api/tipos";
 import { useAlquileres } from "../api/referencias";
 import { puedeVerTodo, useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
@@ -223,7 +224,7 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
   );
 }
 
-type ErroresLote = { nombre?: string; ha_limpias?: string; ha_monte?: string; general?: string };
+type ErroresLote = { nombre?: string; ha_limpias?: string; ha_monte?: string; zonas_lluvia?: string; general?: string };
 
 function DialogoLote({ campo, lote, alCerrar }: { campo: Campo; lote: Lote | null; alCerrar: () => void }) {
   const [nombre, setNombre] = useState(lote?.nombre ?? "");
@@ -231,6 +232,8 @@ function DialogoLote({ campo, lote, alCerrar }: { campo: Campo; lote: Lote | nul
   const [monte, setMonte] = useState(lote && lote.ha_monte !== "0.00" ? formatearSinCeros(lote.ha_monte) : "");
   const [errores, setErrores] = useState<ErroresLote>({});
   const [confirmaBorrar, setConfirmaBorrar] = useState(false);
+  const propias = lote?.zonas_lluvia?.propias ? lote.zonas_lluvia.zonas : [];
+  const [zonas, setZonas] = useState(propias.map((z) => z.id));
   const unaVez = useUnaVez();
   const crear = useCrearLote();
   const editar = useEditarLote();
@@ -238,7 +241,7 @@ function DialogoLote({ campo, lote, alCerrar }: { campo: Campo; lote: Lote | nul
   const ocupado = crear.isPending || editar.isPending || borrar.isPending;
 
   function mostrar(err: unknown) {
-    const campos = ["nombre", "ha_limpias", "ha_monte"];
+    const campos = ["nombre", "ha_limpias", "ha_monte", "zonas_lluvia"];
     if (err instanceof ErrorApi && err.campo && campos.includes(err.campo)) setErrores({ [err.campo]: err.message });
     else setErrores({ general: err instanceof Error ? err.message : "No se pudo guardar." });
   }
@@ -269,6 +272,7 @@ function DialogoLote({ campo, lote, alCerrar }: { campo: Campo; lote: Lote | nul
         if ("error" in r) nuevos.ha_monte = r.error;
         else if (lote === null || r.ok !== normalizarNumero(formatearSinCeros(lote.ha_monte))) datos.ha_monte = r.ok;
       }
+      if (lote && zonas.join() !== propias.map((z) => z.id).join()) datos.zonas_lluvia = zonas;
       if (Object.keys(nuevos).length) return setErrores(nuevos);
       try {
         if (lote === null) await crear.mutateAsync({ campo_id: campo.id, ...datos });
@@ -326,6 +330,7 @@ function DialogoLote({ campo, lote, alCerrar }: { campo: Campo; lote: Lote | nul
         </div>
         {campoNumero("lote-limpias", "Hectáreas limpias", limpias, setLimpias, errores.ha_limpias, lote?.ciclo ? "El cambio vale para el ciclo en curso." : undefined)}
         {campoNumero("lote-monte", "Hectáreas de monte (opcional)", monte, setMonte, errores.ha_monte)}
+        {lote && <ZonaDelLote campo={campo} propias={propias} zonas={zonas} poner={setZonas} error={errores.zonas_lluvia} />}
         <div className="botones">
           <button type="button" className="boton" onClick={alCerrar} disabled={ocupado}>Cancelar</button>
           <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Guardar"}</button>
@@ -337,6 +342,37 @@ function DialogoLote({ campo, lote, alCerrar }: { campo: Campo; lote: Lote | nul
         </button>
       )}
     </Dialogo>
+  );
+}
+
+/** La excepción del lote (RF-35, pedido del 29/12/2026): si está cerca de otra zona, cuenta esa y no la del campo. */
+function ZonaDelLote({ campo, propias, zonas, poner, error }: { campo: Campo; propias: ZonaLluvia[]; zonas: string[]; poner: (z: string[]) => void; error?: string }) {
+  const puntos = usePuntosLluvia().data?.puntos ?? [];
+  const opciones = [...puntos, ...propias.filter((z) => !puntos.some((p) => p.id === z.id))]; // una archivada que ya tenía
+  if (opciones.length === 0) return null;
+  const delCampo = nombreZonas({ zonas_lluvia: { propias: false, zonas: campo.zonas_lluvia ?? [] } }) || "promedio de todas";
+  return (
+    <>
+      <div className="campo">
+        <label htmlFor="lote-zona">Zona de lluvia</label>
+        <select id="lote-zona" value={zonas[0] ?? ""} onChange={(e) => poner(e.target.value ? [e.target.value, ...zonas.slice(1).filter((z) => z !== e.target.value)] : [])}
+          aria-invalid={!!error} aria-describedby={error ? "lote-zona-error" : undefined}>
+          <option value="">La del campo ({delCampo})</option>
+          {opciones.map((z) => <option key={z.id} value={z.id}>{z.nombre}</option>)}
+        </select>
+        {error && <span id="lote-zona-error" className="campo__error">{error}</span>}
+      </div>
+      {zonas.length > 0 && opciones.length > 1 && (
+        <div className="campo">
+          <label htmlFor="lote-zona-2">¿Está entre dos zonas?</label>
+          <select id="lote-zona-2" value={zonas[1] ?? ""} onChange={(e) => poner(e.target.value ? [zonas[0], e.target.value] : [zonas[0]])}>
+            <option value="">No</option>
+            {opciones.filter((z) => z.id !== zonas[0]).map((z) => <option key={z.id} value={z.id}>Sí, también {z.nombre}</option>)}
+          </select>
+          {zonas.length > 1 && <span className="suave">Vale el promedio de las dos.</span>}
+        </div>
+      )}
+    </>
   );
 }
 

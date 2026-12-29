@@ -238,13 +238,13 @@ function Trabajos({ grupo }: { grupo: GrupoComparable }) {
                   <th scope="row">{l.nombre}</th>
                   <td>{siembra ? fechaCorta(siembra.fecha, hoyAr) : "sin cargar"}</td>
                   <td>{suyas.filter((x) => x.tipo.codigo.startsWith("pulverizacion")).length}</td>
-                  <td>{siembra && lluvias.data ? !hayCargasDesde(lluvias.data, siembra.fecha) ? "sin cargar" : `${formatearMm(mmDesde(lluvias.data, siembra.fecha))} mm` : "–"}</td>
+                  <td>{siembra && lluvias.data ? !hayCargasDesde(lluvias.data, siembra.fecha, l) ? "sin cargar" : `${formatearMm(mmDesde(lluvias.data, siembra.fecha, l))} mm` : "–"}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        <p className="suave" style={{ marginBottom: 0 }}>La lluvia es la que cargaste desde la primera siembra de cada uno.</p>
+        <p className="suave" style={{ marginBottom: 0 }}>La lluvia es la que cargaste desde la primera siembra de cada uno, en su zona si tiene una.</p>
       </Dato>
     </section>
   );

@@ -4,19 +4,42 @@ import { sumarDias } from "../util/fechas";
 import { sumarTextos } from "../util/numeros";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
-import type { DatosLluvia, DatosMediciones, ListaLluvias, Lluvia, MedicionesGuardadas, PuntoLluvia, RevisionLluvia, RevisionMediciones } from "./tipos";
+import type { DatosLluvia, DatosMediciones, ListaLluvias, Lluvia, Lote, MedicionesGuardadas, PuntoLluvia, RevisionLluvia, RevisionMediciones } from "./tipos";
 
 // Lluvias (RF-35). Contrato: docs/api-panel.md, "Lluvias".
 
 const CLAVE = "lluvias";
 const PUNTOS = "puntos-lluvia";
 
+type LoteConZonas = Pick<Lote, "zonas_lluvia">;
+
+/** Los días de las zonas del lote (pedido del 29/12/2026); undefined si no tiene zona: ahí vale el promedio de todas. */
+function deSusZonas(lista: ListaLluvias, lote?: LoteConZonas) {
+  const ids = (lote?.zonas_lluvia?.zonas ?? []).map((z) => z.id).sort().join();
+  return ids ? lista.por_zonas?.find((g) => [...g.zonas].sort().join() === ids)?.dias : undefined;
+}
+
+/** "Casa" o "promedio de Casa y Rivas"; vacío si el lote no tiene zona. */
+export function nombreZonas(lote?: LoteConZonas): string {
+  const nombres = (lote?.zonas_lluvia?.zonas ?? []).map((z) => z.nombre);
+  return nombres.length > 1 ? `promedio de ${nombres.join(" y ")}` : nombres.join("");
+}
+
+/** Los días en que se midió en otra zona y no en la del lote: cuentan como 0, y se avisa. Vacío si no falta ninguno. */
+export function faltaMedir(lista: ListaLluvias | undefined, desde: string, lote: LoteConZonas): string {
+  const veces = new Map<string, number>();
+  for (const d of mmPorDia(lista, lote)) if (d.fecha >= desde) for (const z of d.sin_medir ?? []) veces.set(z, (veces.get(z) ?? 0) + 1);
+  return [...veces].map(([zona, n]) => `Falta medir ${n === 1 ? "1 día" : `${n} días`} en ${zona}, y cuenta como 0.`).join(" ");
+}
+
 /**
- * Los mm de cada día, como los calcula el backend. Una respuesta guardada en el celular antes de los puntos de lluvia no
+ * Con un lote, los de sus zonas. Los mm de cada día, como los calcula el backend. Una respuesta guardada en el celular antes de los puntos de lluvia no
  * trae `dias`: ahí se suman las cargas, que es lo que valía entonces.
  */
-export function mmPorDia(lista?: ListaLluvias): { fecha: string; mm: string; puntos?: number }[] {
+export function mmPorDia(lista?: ListaLluvias, lote?: LoteConZonas): { fecha: string; mm: string; puntos?: number; sin_medir?: string[] }[] {
   if (!lista) return [];
+  const suyas = deSusZonas(lista, lote);
+  if (suyas) return suyas;
   return lista.dias ?? [...new Set(lista.lluvias.map((l) => l.fecha))]
     .map((fecha) => ({ fecha, mm: sumarTextos(lista.lluvias.filter((l) => l.fecha === fecha).map((l) => l.mm)) }));
 }
@@ -37,11 +60,11 @@ export function useLluvias(desde?: string, hasta?: string, habilitada = true) {
 export const useLluviasDelAnio = (hoyAr: string) => useLluvias(sumarDias(hoyAr, -364), hoyAr);
 
 /** Los mm desde un día, ese incluido. */
-export const mmDesde = (lista: ListaLluvias | undefined, desde: string): string =>
-  sumarTextos(mmPorDia(lista).filter((d) => d.fecha >= desde).map((d) => d.mm));
+export const mmDesde = (lista: ListaLluvias | undefined, desde: string, lote?: LoteConZonas): string =>
+  sumarTextos(mmPorDia(lista, lote).filter((d) => d.fecha >= desde).map((d) => d.mm));
 
 /** Si hay algo cargado desde ese día, también un cero: sin nada cargado no se sabe si llovió, y no es lo mismo que 0 mm. */
-export const hayCargasDesde = (lista: ListaLluvias | undefined, desde: string): boolean => mmPorDia(lista).some((d) => d.fecha >= desde);
+export const hayCargasDesde = (lista: ListaLluvias | undefined, desde: string, lote?: LoteConZonas): boolean => mmPorDia(lista, lote).some((d) => d.fecha >= desde);
 
 export function useRevisarLluvia() {
   const api = useApi();
@@ -87,13 +110,13 @@ export function usePuntosLluvia(archivados = false) {
   });
 }
 
-/** Un cambio de nombre también se ve en las lluvias ya cargadas y en el historial. */
+/** Un cambio de nombre o de campos también se ve en las lluvias ya cargadas, en los lotes y en el historial. */
 function useCambioPunto<V>(hacer: (api: ReturnType<typeof useApi>, v: V) => Promise<PuntoLluvia>) {
   const api = useApi();
   const consultas = useQueryClient();
   return useMutation({
     mutationFn: (v: V) => hacer(api, v),
-    onSettled: () => Promise.all([PUNTOS, CLAVE, CLAVE_HISTORIAL].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
+    onSettled: () => Promise.all([PUNTOS, CLAVE, CLAVE_HISTORIAL, "campos", "lotes"].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
   });
 }
 
@@ -102,6 +125,8 @@ const rutaPunto = (id: string, resto = "") => `/api/puntos-lluvia/${encodeURICom
 export const useCrearPunto = () => useCambioPunto((api, nombre: string) => api.pedir("POST", "/api/puntos-lluvia", { nombre }));
 export const useRenombrarPunto = () =>
   useCambioPunto((api, v: { id: string; nombre: string }) => api.pedir("PATCH", rutaPunto(v.id), { nombre: v.nombre }));
+export const useFijarCampos = () =>
+  useCambioPunto((api, v: { id: string; campos: string[] }) => api.pedir("PUT", rutaPunto(v.id, "/campos"), { campos: v.campos }));
 export const useArchivarPunto = () =>
   useCambioPunto((api, v: { id: string; archivar: boolean }) => api.pedir("POST", rutaPunto(v.id, v.archivar ? "/archivar" : "/desarchivar")));
 

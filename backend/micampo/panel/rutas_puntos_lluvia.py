@@ -1,10 +1,11 @@
-"""Puntos de lluvia en el panel (contrato: docs/api-panel.md; RF-35): listar, crear, renombrar y archivar."""
+"""Puntos de lluvia en el panel (contrato: docs/api-panel.md; RF-35): listar, crear, renombrar, archivar y elegir sus campos."""
 from collections.abc import Callable
 
 from fastapi import APIRouter, Request
 
+from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import puntos_lluvia as op
-from micampo.panel.datos import objeto, texto_o_nada, uuid_de
+from micampo.panel.datos import lista_de_ids, objeto, texto_o_nada, uuid_de
 
 
 def _punto(p: op.Punto) -> dict:
@@ -31,6 +32,16 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable) -> None:
     async def patch_punto(request: Request, punto_id: str):
         def operacion(conn, cuerpo):
             op.renombrar_punto(conn, uuid_de(punto_id), _nombre(cuerpo))
+            return _punto(op.obtener_punto(conn, uuid_de(punto_id)))
+        return await con_cuerpo(request, operacion)
+
+    @rutas.put("/puntos-lluvia/{punto_id}/campos")
+    async def put_campos(request: Request, punto_id: str):
+        def operacion(conn, cuerpo):
+            campos = lista_de_ids(objeto(cuerpo).get("campos"), "campos", "Uno de los campos no existe o está archivado.")
+            if campos is None:
+                raise ErrorValidacion("Faltan los campos.", "campos")
+            op.fijar_campos(conn, uuid_de(punto_id), campos)
             return _punto(op.obtener_punto(conn, uuid_de(punto_id)))
         return await con_cuerpo(request, operacion)
 
