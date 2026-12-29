@@ -7,7 +7,7 @@ from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, c
 from micampo.bot.modelo import TIPOS_CARGA
 from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-29.3"
+VERSION_PROMPT = "2026-12-29.4"
 
 CONTEXTO = """
 
@@ -37,7 +37,8 @@ Devolvé:
     alquiler que entregó, las silobolsas y el grano guardado, la
     lista de sus lotes o productos, quién cargó algo) o cuánto le deja un lote o un cultivo, también con un rinde que supone
     ("¿cuánto gano si rinde 25?", "¿cuánto tengo que sacar para no perder?"), o pide comparar lotes, variedades o insumos ("ordename los
-    lotes por rinde", "compará el lote 1 con el 2") o un resumen. También lo que sigue a una consulta reciente de la charla
+    lotes por rinde", "compará el lote 1 con el 2") o un resumen, o a
+    cuánto está un grano ("¿a cuánto está la soja?"). También lo que sigue a una consulta reciente de la charla
     ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
     equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
@@ -47,7 +48,7 @@ Devolvé:
     es "carga".
   - "ayuda": la persona pregunta qué puede hacer con el bot o cómo usarlo ("¿qué puedo cargar?", "¿qué labores
     entendés?", "¿qué labores puedo cargar?", "ayuda", "¿cómo te mando una compra?").
-  - "otro": cualquier otra cosa (saludos, el pronóstico, charla, preguntas generales).
+  - "otro": cualquier otra cosa (saludos, el pronóstico, el dólar, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron. Lo
   que agrega datos a la misma carga (las hectáreas, la dosis, el precio) va en el mismo fragmento, no en otra
   carga. Si el día se dice una sola vez y vale para varias cargas, repetilo en el fragmento de cada una: "ayer cosechamos 80
