@@ -338,11 +338,27 @@ def test_fuera_de_tema(worker, canal, admin, enviar, est):
     assert estado(admin, m) == "fuera_de_tema"
 
 
-def test_una_foto_no_pasa_por_el_modelo(worker, canal, modelo, enviar, est):
-    enviar(est["tel_dueno"], "[no soportado] image")
+@pytest.mark.parametrize("tipo, respuesta", [("video", textos.ARCHIVO_NO_SE_LEE), ("document", textos.ARCHIVO_NO_SE_LEE),
+                                             ("image", textos.ARCHIVO_NO_SE_LEE), ("sticker", textos.FUERA_DE_TEMA),
+                                             ("location", textos.FUERA_DE_TEMA)])
+def test_un_archivo_que_no_se_lee_no_pasa_por_el_modelo(worker, canal, modelo, enviar, est, tipo, respuesta):
+    enviar(est["tel_dueno"], f"[no soportado] {tipo}")
     worker.procesar_todo()
-    assert canal.ultimo().texto == textos.FUERA_DE_TEMA
+    assert canal.ultimo().texto == respuesta
     assert modelo.llamadas == []
+
+
+def test_un_video_con_una_carga_pendiente_no_la_toca(worker, canal, modelo, admin, enviar, est):
+    enviar(est["tel_dueno"], "llovieron 20 mm")
+    worker.procesar_todo()
+    pregunta, llamadas = canal.ultimo(), len(modelo.llamadas)
+    enviar(est["tel_dueno"], "[no soportado] video")
+    worker.procesar_todo()
+    assert canal.textos()[-2:] == [textos.ARCHIVO_NO_SE_LEE, pregunta.texto]
+    assert canal.ultimo().opciones == pregunta.opciones and len(modelo.llamadas) == llamadas
+    enviar(est["tel_dueno"], "sí")
+    worker.procesar_todo()
+    assert canal.ultimo().texto.startswith("Listo, cargué la lluvia")
 
 
 def test_otra_carga_todavia_no_se_carga_por_el_bot(worker, canal, modelo, admin, enviar, est):

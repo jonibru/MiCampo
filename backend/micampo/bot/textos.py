@@ -22,6 +22,8 @@ SIN_ESTABLECIMIENTO = "Tu número no está asociado a ningún establecimiento ac
 # RB-27 (texto del diseño). Por ahora se responde cada vez; responder una sola vez es para después.
 FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consultas sobre tus lotes, labores, stock, "
                  "lluvias, costos y ventas.")
+# Un video o un archivo de un tipo que no se lee (informe del 28/12/2026): se dice qué mandar.
+ARCHIVO_NO_SE_LEE = "Ese archivo no lo puedo leer. Mandame una foto o un PDF."
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
 AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
 AUDIO_LARGO = "El audio es muy largo. Mandámelo en partes de hasta 3 minutos, o por escrito."
@@ -32,6 +34,8 @@ DOCUMENTO_SIN_PRODUCTOS = "En esa factura no encontré productos para cargar."
 DOCUMENTO_NOMBRES = {"nota_credito": "una nota de crédito", "nota_debito": "una nota de débito", "remito": "un remito",
                      "presupuesto": "un presupuesto", "recibo": "un recibo", "carta_de_porte": "una carta de porte",
                      "otro": "otra cosa"}
+# Una factura que solo trae combustible: un mensaje solo, con lo que se leyó (informe del 28/12/2026).
+DOCUMENTO_COMBUSTIBLE = "Leí {que}. El combustible no lo cargo desde la factura: mandámelo por audio o por texto."
 # Por ErrorArchivo.motivo (micampo.lector.archivo).
 DOCUMENTO_RECHAZADO = {
     "tamano": "El archivo es muy grande. Mandame una foto o un PDF más liviano.",
@@ -52,6 +56,9 @@ NO_ENTENDI = ("No entendí «{dicho}». Tengo esto:\n\n{resumen}.\n\nSi está bi
 NO_ENTENDI_DATO = "No entendí «{dicho}»."
 # Una respuesta que descarta opciones de la lista pero no alcanza para elegir una («Glifosato» entre tres glifosatos).
 QUEDAN = "Entendí «{dicho}», pero hay {n} que coinciden. ¿Cuál?"
+# Contestó dudando («mm no sé, revisar, 1»): se toma lo que dijo y se avisa antes del Sí (informe del 28/12/2026).
+AVISO_DUDA = "Ojo: contestaste con dudas («{dicho}»){tomado}: fijate que esté bien antes del Sí."
+TOMADO_CON_DUDA = ". Tomé «{opcion}»"
 CORREGIR_O_CANCELAR = "¿Querés corregir algo o cancelar la carga?"
 VENCIDO = "La carga anterior ({resumen}) se venció sin confirmar y no la guardé."
 # Un borrador de antes del 26/12/2026, con la cuenta que descontaba bolsas de más.
@@ -165,6 +172,25 @@ def citar(texto: str | None, maximo: int = 50) -> str:
     if t[maximo] != " " and " " in corto:              # no se corta una palabra por la mitad
         corto = corto.rsplit(" ", 1)[0]
     return corto.rstrip(" ,.;:") + "…"
+
+
+# Cómo suena una duda al contestar. «No se» es duda solo si ahí termina la idea o sigue «cuál», «si», un número: «no se
+# usó» es otra cosa. «Me parece bien» y «sin duda» no lo son.
+_DUDA = re.compile(
+    r"\bno (?:lo )?se\b(?=\s*(?:$|[.,;:!?…)-]|\d|(?:si|cual|cuanto|cuanta|que|bien|decirte|la verdad)\b))"
+    r"|\bno (?:estoy|toy)(?: \w+)? segur[oa]\b|\bni idea\b|\bsupongo\b|\bdudo\b|\btengo (?:la )?dudas?\b|\bno me acuerdo\b"
+    r"|\bcreo que\b|,\s*creo\b|\bme parece\b(?! (?:bien|perfecto|genial))|\bcapaz\b|\bquizas?\b|\btal vez\b"
+    r"|(?<!no )\bpuede ser\b|\brevisar\w*|\breviso\b|\bchequ?e[ao]\w*|\ba confirmar\b")
+
+
+def duda(texto: str | None) -> bool:
+    """Si lo que contestó trae una duda."""
+    return bool(_DUDA.search(sin_acentos(texto or "")))
+
+
+def aviso_duda(dicho: str, opcion: str | None) -> str:
+    """El aviso para la confirmación; con la opción que se tomó, si eligió una de una lista."""
+    return AVISO_DUDA.format(dicho=citar(dicho), tomado=TOMADO_CON_DUDA.format(opcion=opcion) if opcion else "")
 
 
 def no_entendi(texto: str | None, resumen: str) -> str:
