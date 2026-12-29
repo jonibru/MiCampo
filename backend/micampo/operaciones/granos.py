@@ -838,6 +838,16 @@ class MovimientoCargado:
     precio_tipo_cambio: Decimal | None
 
 
+def inicio_ultima_cosecha(conn: psycopg.Connection, lote_id: UUID, hasta: date) -> date | None:
+    """El primer día de la última cosecha del lote (si llevó varios días, es una sola), sin anuladas. None si no tiene."""
+    fila = conn.execute(
+        "select min(co.fecha) from cosecha co join ciclo c on c.id = co.ciclo_id "
+        "where c.lote_id = %(lote)s and co.anulada_en is null and co.fecha <= %(hasta)s "
+        "group by co.ciclo_id order by max(co.fecha) desc, min(co.fecha) desc limit 1",
+        {"lote": lote_id, "hasta": hasta}).fetchone()
+    return fila[0] if fila else None
+
+
 def que_fue(m: MovimientoCargado) -> str:
     """La carga en una frase, sin la fecha, el lote ni el precio: «Cosecha de 60 t de girasol a la Silobolsa Casa-01»."""
     de = f"de {f'{m.kg / 1000:,.3f}'.rstrip('0').rstrip('.').translate(_A_LA_ARGENTINA)} t de {m.cultivo.lower()}"

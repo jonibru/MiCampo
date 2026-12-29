@@ -7,7 +7,7 @@ from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, c
 from micampo.bot.modelo import TIPOS_CARGA
 from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-29.4"
+VERSION_PROMPT = "2026-12-29.5"
 
 CONTEXTO = """
 
@@ -183,7 +183,8 @@ Consultas disponibles:
   - cuando_arranco: cuándo empezó una labor ("¿cuándo arrancó la siembra en el lote 3?").
   - ultimas: cuándo se hizo una labor por última vez ("¿cuándo se fumigó en La Loma?", "¿qué se aplicó en el lote
     5?").
-  - que_se_hizo: todo lo que se hizo en un período ("¿qué se hizo en el lote 5 este mes?").
+  - que_se_hizo: todo lo que se hizo en un período ("¿qué se hizo en el lote 5 este mes?"), o el resumen de un lote o de sus
+    laboreos ("pasame un resumen del lote 5", "¿qué laboreos lleva Las 80?").
   En tipo_labor, la labor si la nombra: siembra, pulverizacion (aplicación, fumigación o pulverización, con
   mosquito, dron o avión: "aplicamos", "fumigamos", "pulverizamos", "¿cuándo se fumigó?"), fertilizacion, carpidor, disco, rastra_cadena, rolo_picador,
   rolo_desterronador, carpida (a mano), otra. Una resiembra o una aplicación selectiva van como siembra y pulverizacion. null si no nombra
@@ -240,7 +241,7 @@ Consultas disponibles:
 - alquiler: cuánto grano se le entregó al dueño de un campo alquilado y cuánto falta ("¿cuánto le entregamos a Sánchez?", "¿cuánto
   alquiler falta entregar?"). En campo, el campo o el dueño si lo nombra.
 - resumen: cómo viene la cosecha en general, o cuántas hectáreas o lotes se cosecharon y cuántos faltan ("mandame un resumen de la
-  cosecha", "¿cuántas hectáreas faltan cosechar?"). En cultivo, el grano si lo nombra.
+  cosecha", "¿cuántas hectáreas faltan cosechar?"). En cultivo, el grano si lo nombra. El resumen de un lote es historial.
 - precio: a cuánto está un grano, el precio de referencia ("¿a cuánto está el girasol?"). En cultivo, el grano. A cuánto se vendió es ventas.
 - lotes: la lista de sus lotes, con o sin filtro ("pasame los lotes con soja", "¿qué lotes están en preparación?",
   "¿qué lotes no tienen nada?", "los lotes de La Loma"). En estado_ciclo: en_preparacion, abierto (con un cultivo

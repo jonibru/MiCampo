@@ -520,6 +520,7 @@ Salen de probar el bot con 42 casos y 28 charlas inventadas.
 | 29 Dic 2026 | Corregir una cosecha con grano ya vendido, sin anular la venta (RF-13) | Equivocarse en los kilos es común y había que deshacer todo lo que siguió |
 |---|---|---|
 | 29 Dic 2026 | "La mitad", "un tercio" o "el 30%" se pasan a kilos con el total (RB-05) | El modelo dice la fracción; la cuenta la hace el sistema |
+| 29 Dic 2026 | El resumen de un lote, sin período, son los últimos 60 días o desde su última cosecha, lo más reciente (RB-17) | Pedido de Maxi. Eran 30 días. Si la cosecha llevó varios días, cuenta desde el primero |
 
 También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 toneladas y se preguntaba, y "lote norte" no encontraba un lote llamado "Norte".
 

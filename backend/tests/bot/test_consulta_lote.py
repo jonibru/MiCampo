@@ -20,6 +20,7 @@ from micampo.db import transaccion
 from micampo.fechas import ZONA
 from micampo.operaciones import campos as c
 from micampo.operaciones import desmontes as des
+from micampo.operaciones import granos as g
 from micampo.operaciones import labores as lab
 from micampo.operaciones import productos as p
 from micampo.operaciones.lluvias import cargar_lluvia
@@ -32,6 +33,9 @@ FUMIGO = "¿cuándo se fumigó en La Loma?"
 LOTE5 = "¿qué se hizo en el lote 5 este mes?"
 LOTE3 = "¿qué se hizo en el lote 3?"
 ESTE_LOTE = "¿qué se hizo en este lote?"
+LOTE3_LOMA = "pasame un resumen del lote 3 de La Loma"
+LOTE3_NOVIEMBRE = "¿qué se hizo en el lote 3 de La Loma en noviembre?"
+TODA_LA_LOMA = "¿qué se hizo en La Loma?"
 LOTE9 = "¿qué se hizo en el lote 9?"
 GUTIERREZ = "¿cuándo se fumigó en el lote de Gutiérrez?"
 SANCHEZ = "¿qué se hizo en Sánchez en noviembre?"
@@ -42,6 +46,9 @@ ELECCIONES = {
     LOTE5: {"lote": "lote 5", "pregunta": "que_se_hizo", "periodo": "este_mes"},
     LOTE3: {"lote": "lote 3", "pregunta": "que_se_hizo"},
     ESTE_LOTE: {"pregunta": "que_se_hizo", "lote": "este"},
+    LOTE3_LOMA: {"lote": "lote 3", "campo": "La Loma", "pregunta": "que_se_hizo"},
+    LOTE3_NOVIEMBRE: {"lote": "lote 3", "campo": "La Loma", "pregunta": "que_se_hizo", "periodo": "mes", "mes": 11},
+    TODA_LA_LOMA: {"campo": "La Loma", "pregunta": "que_se_hizo"},
     LOTE9: {"lote": "lote 9", "pregunta": "que_se_hizo"},
     GUTIERREZ: {"lote": "lote de Gutiérrez", "pregunta": "ultimas", "tipo_labor": "pulverizacion"},
     SANCHEZ: {"lote": "Sánchez", "pregunta": "que_se_hizo", "periodo": "mes", "mes": 11},
@@ -149,13 +156,66 @@ def test_un_nombre_que_no_es_campo_se_busca_como_lote(worker, canal, enviar, est
         "- 5/11/2026: Desmonte de 5 ha.")
 
 
-def test_sin_periodo_son_los_ultimos_30_dias(worker, canal, enviar, est, modelo):
+def test_sin_periodo_son_los_ultimos_60_dias(worker, canal, enviar, est, modelo):
     modelo.consultas["¿qué se hizo en el lote 3 de Gutiérrez?"] = {
         "consulta": "historial", "lote": "lote 3", "campo": "Gutiérrez", "pregunta": "que_se_hizo"}
     texto = preguntar(worker, canal, enviar, est["tel_dueno"], "¿qué se hizo en el lote 3 de Gutiérrez?")
-    assert texto.startswith("En el Lote 3 (Gutiérrez) en los últimos 30 días (del 4/11 al 3/12):\n")
+    assert texto.startswith("En el Lote 3 (Gutiérrez) en los últimos 60 días (del 5/10 al 3/12):\n")
     assert "- 25/11/2026: Pulverización con mosquito, 10 ha. Servicio propio." in texto
     assert "- 10/11/2026: Siembra, 10 ha. Servicio propio." in texto
+
+
+def _cosechar(pool, e, lote, *dias):
+    """Una cosecha de 20 t por día, vendida, en el ciclo sembrado del lote."""
+    ids = []
+    with transaccion(pool, e["dueno"], e["est"], "panel") as conn:
+        ciclo = conn.execute("select id from ciclo where lote_id = %s and estado <> 'cerrado'", (lote,)).fetchone()[0]
+        for dia in dias:
+            ids.append(g.cargar_cosecha(conn, g.preparar_cosecha(hoy=HOY, fecha=dia, ciclo_id=ciclo, toneladas="20",
+                                                                 destino="directa")))
+    return ids
+
+
+def test_sin_periodo_un_lote_va_desde_su_ultima_cosecha(worker, canal, enviar, est, pool):
+    """Pedido de Maxi del 29/12/2026: 60 días o desde la última cosecha, lo más reciente. La cosecha de dos días es una sola."""
+    cosechas = _cosechar(pool, est, est["loma3"], date(2026, 11, 28), date(2026, 11, 30))
+    texto = preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3_LOMA)
+    assert texto.startswith("En el Lote 3 (La Loma) desde la última cosecha (del 28/11 al 3/12):\n- 2/12/2026: ")
+    assert texto.count("Cosecha de 20 t") == 2 and "Siembra" not in texto and "20/11" not in texto
+    assert texto.endswith("\nPara ver lo de antes, preguntame por un mes: «¿qué se hizo en el Lote 3 de La Loma en noviembre?».")
+    # Con un período dicho, manda el período.
+    assert "- 15/11/2026: Siembra" in preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3_NOVIEMBRE)
+    # Anulada no cuenta: vuelven los 60 días.
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        for id_ in cosechas:
+            g.anular_cosecha(conn, id_, "prueba")
+    texto = preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3_LOMA)
+    assert "en los últimos 60 días (del 5/10 al 3/12)" in texto and "- 15/11/2026: Siembra" in texto
+    assert "lo de antes" not in texto
+
+
+def test_una_cosecha_de_hace_mas_de_60_dias_no_alarga_el_resumen(worker, canal, enviar, est, admin):
+    ciclo = admin.execute("select id from ciclo where lote_id = %s", (est["loma3"],)).fetchone()[0]
+    admin.execute("update ciclo set fecha_inicio = '2026-03-01' where id = %s", (ciclo,))
+    soja = admin.execute("select cultivo_id from ciclo where id = %s", (ciclo,)).fetchone()[0]
+    admin.execute("insert into cosecha (establecimiento_id, ciclo_id, cultivo_id, fecha, kg, destino, creado_por, origen) "
+                  "values (%s, %s, %s, '2026-09-01', 1000, 'directa', %s, 'panel')", (est["est"], ciclo, soja, est["dueno"]))
+    assert "en los últimos 60 días (del 5/10 al 3/12)" in preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3_LOMA)
+
+
+def test_un_campo_con_un_lote_cosechado_sigue_con_los_60_dias(worker, canal, enviar, est, pool):
+    _cosechar(pool, est, est["loma3"], date(2026, 11, 28))
+    texto = preguntar(worker, canal, enviar, est["tel_dueno"], TODA_LA_LOMA)
+    assert texto.startswith("En La Loma en los últimos 60 días (del 5/10 al 3/12):\n") and "Siembra" in texto
+
+
+def test_las_lluvias_no_tapan_las_labores(worker, canal, enviar, est, pool):
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        for dia in range(21, 31):
+            cargar_lluvia(conn, date(2026, 11, dia), 5, HOY)
+    texto = preguntar(worker, canal, enviar, est["tel_dueno"], LOTE3_LOMA)
+    assert "llovieron" not in texto and texto.endswith("- Lluvias: 92 mm en 12 días.")
+    assert "- 15/11/2026: Siembra" in texto and "más en el panel" not in texto
 
 
 def test_cuando_arranco_sin_esa_labor_en_el_ciclo_abierto(worker, canal, enviar, est, modelo):
@@ -267,7 +327,7 @@ def test_con_un_solo_lote_no_hace_falta_nombrarlo(worker, canal, enviar, admin, 
     solo = crear_establecimiento(admin, "Bot un lote")
     tel = admin.execute("select telefono_whatsapp from usuario where id = %s", (solo["dueno"],)).fetchone()[0]
     assert preguntar(worker, canal, enviar, tel, ESTE_LOTE) == \
-        "No hay cargas en el Lote 1 en los últimos 30 días (del 4/11 al 3/12)."
+        "No hay cargas en el Lote 1 en los últimos 60 días (del 5/10 al 3/12)."
 
 
 # Anuladas, permisos, aislamiento y mismos datos que el panel ----------------------------------------------------
