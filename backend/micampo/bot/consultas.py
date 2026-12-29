@@ -25,7 +25,8 @@ from datetime import date, timedelta
 
 import psycopg
 
-from micampo.bot import consulta_compras, consulta_gasto, consulta_granos, consulta_listas, consulta_lote, consulta_margen
+from micampo.bot import (consulta_compras, consulta_gasto, consulta_granos, consulta_listas, consulta_lluvia, consulta_lote,
+                         consulta_margen)
 from micampo.bot.cargas.comun import fmt_numero, fmt_plata, lineas_iva
 from micampo.bot.cargas.productos import con_equivalencia, los_que_coinciden
 from micampo.bot.textos import normalizar
@@ -40,7 +41,7 @@ from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_p
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
             "este_anio", "anio")
 # Las consultas que pueden quedar esperando que se elija de una lista (consulta_lote.Elegir): un lote o un producto.
-CON_ELECCION = ("historial", "gasto", "margen", "rinde", "quien_cargo", "stock")
+CON_ELECCION = ("historial", "gasto", "margen", "rinde", "quien_cargo", "stock", "lluvia")
 CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "margen", "rinde", "lotes", "productos",
              "silobolsas", "quien_cargo", "compras", "no_disponible")
 MAX_CARGAS_GASOIL = 5
@@ -344,17 +345,27 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
     periodo = resolver_periodo(eleccion, referencia)
     if periodo is None:
         return NO_ENTENDI_PERIODO, {"consulta": "lluvia", "periodo": None}
-    punto, dicho = None, eleccion.get("punto")
-    if dicho and not es_general(dicho):
-        punto = buscar_punto(conn, dicho)
-        if punto is None:
+    rango = (f"del {_fmt(periodo.desde)} al {_fmt(periodo.hasta)}" if periodo.desde != periodo.hasta
+             else f"el {_fmt(periodo.desde)}")
+    lote, campo = eleccion.get("lote"), eleccion.get("campo")
+    dicho = eleccion.get("punto")
+    if not dicho or es_general(dicho):
+        dicho = lote or campo
+    # Primero como zona, salvo que se haya elegido un lote de una lista o se nombren el lote y su campo.
+    exacto = (lote or "").startswith(consulta_lote.POR_ID) or lote and campo
+    punto = buscar_punto(conn, dicho) if dicho and not exacto else None
+    if dicho and punto is None:                  # un lote o un campo
+        lugar = consulta_lluvia.lugar_dicho(conn, eleccion, dicho)
+        if isinstance(lugar, str):
+            return lugar, {"consulta": "lluvia", "punto": dicho, "resultado": "sin_lugar"}
+        if lugar is not None and not lugar.todo:
+            return consulta_lluvia.responder(conn, lugar, periodo, rango)
+        if lugar is None:
             hay = ", ".join(p.nombre for p in listar_puntos(conn))
             return (f"No tengo un punto de lluvia «{dicho}». " + (f"Los que hay: {hay}." if hay else "Todavía no hay ninguno."),
                     {"consulta": "lluvia", "punto": dicho, "resultado": "sin_punto"})
     en = f" en {punto.nombre}" if punto else ""
     r = resumen_lluvia(conn, periodo.desde, periodo.hasta, punto.id if punto else None)
-    rango = (f"del {_fmt(periodo.desde)} al {_fmt(periodo.hasta)}" if periodo.desde != periodo.hasta
-             else f"el {_fmt(periodo.desde)}")
     detalle = {"consulta": "lluvia", "desde": periodo.desde.isoformat(), "hasta": periodo.hasta.isoformat(),
                "total_mm": str(r.total_mm), "dias": len(r.dias)}
     if not r.dias:

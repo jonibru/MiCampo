@@ -19,9 +19,10 @@ from psycopg_pool import ConnectionPool
 from micampo.cuentas_auth import Cuentas
 from micampo.fechas import ZONA, fecha_local
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
+from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.comun import lo_que_ve
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, avisos_mediciones,
-                                         cargar_lluvia, cargar_mediciones, dia_de_lluvia, listar_lluvias, obtener_lluvia,
+                                         cargar_lluvia, cargar_mediciones, dia_de_lluvia, listar_lluvias, lluvia_de_zonas, obtener_lluvia,
                                          resumen_lluvia, validar_lluvia, validar_mediciones)
 from micampo.panel import idempotencia
 from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_granos,
@@ -163,6 +164,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
                 "hasta": h.isoformat(),
                 "total_mm": str(resumen.total_mm + Decimal("0.0")),
                 "dias": [{"fecha": f.isoformat(), "mm": str(mm), "puntos": resumen.puntos[f]} for f, mm in resumen.dias],
+                "por_zonas": _por_zonas(conn, d, h),
                 "lluvias": [_lluvia(l) for l in lista],
             }
 
@@ -256,6 +258,14 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
 
 
 # Conversión de datos ----------------------------------------------------------------------------------------------
+
+def _por_zonas(conn, desde: date, hasta: date) -> list[dict]:
+    """Los mm de cada día para cada grupo de zonas que usa algún lote."""
+    grupos = {frozenset(z.id for z in l.zonas) for c in listar_campos(conn, archivados=True) for l in c.lotes if l.zonas}
+    return [{"zonas": sorted(map(str, zonas)),
+             "dias": [{"fecha": x.fecha.isoformat(), "mm": str(x.mm), "sin_medir": list(x.sin_medir)} for x in dias]}
+            for zonas, dias in sorted(lluvia_de_zonas(conn, desde, hasta, grupos).items(), key=lambda g: sorted(map(str, g[0])))]
+
 
 def _lluvia(l: LluviaCargada) -> dict:
     return {

@@ -51,6 +51,15 @@ export interface PuntoLluvia {
   archivado: boolean;
 }
 
+/** Una zona de lluvia (un punto), como la de un campo o un lote. */
+export type ZonaLluvia = Pick<PuntoLluvia, "id" | "nombre">;
+
+/** Las zonas que valen para un lote: las propias o las de su campo. Sin ninguna, el promedio de todas. */
+export interface ZonasDeLote {
+  propias: boolean;
+  zonas: ZonaLluvia[];
+}
+
 /** Los mm de un día en varios puntos; punto_id null es la general. */
 export interface DatosMediciones {
   fecha: string;
@@ -78,6 +87,8 @@ export interface ListaLluvias {
   total_mm: string;
   /** Los mm de cada día con lluvia y cuántos puntos se promedian (0: solo general). Los calcula el backend. */
   dias?: { fecha: string; mm: string; puntos?: number }[];
+  /** Los mm de cada día para cada grupo de zonas que usa algún lote. Falta en lo guardado en el celular de antes. */
+  por_zonas?: { zonas: string[]; dias: { fecha: string; mm: string; sin_medir: string[] }[] }[];
   lluvias: Lluvia[];
 }
 
@@ -269,6 +280,8 @@ export interface Lote {
   ha_monte: string;
   ha_totales: string;
   ciclo: CicloResumen | null;
+  /** Falta en lo guardado en el celular de antes. */
+  zonas_lluvia?: ZonasDeLote;
 }
 
 /** El lote de una silobolsa, con su campo. */
@@ -791,7 +804,7 @@ export interface CambioLabor {
 }
 
 export interface HistorialLote {
-  lote: { id: string; campo_id: string; campo: string; nombre: string; ha_limpias: string; ha_monte: string; ha_totales: string; ciclo: CicloResumen | null };
+  lote: { id: string; campo_id: string; campo: string; nombre: string; ha_limpias: string; ha_monte: string; ha_totales: string; ciclo: CicloResumen | null; zonas_lluvia?: ZonasDeLote };
   desde: string;
   hasta: string;
   cargas: CargaDeLote[];
@@ -931,6 +944,8 @@ export interface Campo {
   nombre: string;
   archivado: boolean;
   lotes: Lote[];
+  /** Una, dos o ninguna. Falta en lo guardado en el celular de antes. */
+  zonas_lluvia?: ZonaLluvia[];
 }
 
 export interface ListaCampos {
@@ -941,6 +956,8 @@ export interface DatosLote {
   nombre?: string;
   ha_limpias?: string;
   ha_monte?: string;
+  /** Las zonas de lluvia propias del lote; vacía, las del campo. */
+  zonas_lluvia?: string[];
 }
 
 export interface ValorReferencia {

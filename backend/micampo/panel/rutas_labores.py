@@ -20,7 +20,7 @@ from micampo.operaciones import productos as op_productos
 from micampo.operaciones import valores as op_valores
 from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.iva import fijar_muestra_iva
-from micampo.panel.datos import (booleano, fecha, fecha_requerida, iva_json, numero_json, numero_texto, objeto, referencia,
+from micampo.panel.datos import (booleano, fecha, fecha_requerida, iva_json, lista_de_ids, numero_json, numero_texto, objeto, referencia,
                                  texto_o_nada, uuid_de)
 
 DIAS_POR_DEFECTO = 30
@@ -124,7 +124,8 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             op_campos.editar_lote(conn, uuid_de(lote_id),
                                   texto_o_nada(d.get("nombre"), "nombre", "el nombre"),
                                   numero_texto(d.get("ha_limpias"), "ha_limpias", "las ha"),
-                                  numero_texto(d.get("ha_monte"), "ha_monte", "las ha"))
+                                  numero_texto(d.get("ha_monte"), "ha_monte", "las ha"),
+                                  lista_de_ids(d.get("zonas_lluvia"), "zonas_lluvia", "Esa zona de lluvia no existe."))
             return _lote(op_campos.obtener_lote(conn, uuid_de(lote_id)))
         return await con_cuerpo(request, operacion)
 
@@ -430,7 +431,12 @@ def _datos_varias(d: dict, hoy: date) -> list[op_labores.DatosLabor]:
 # Respuestas -------------------------------------------------------------------------------------------------------
 
 def _campo(c: op_campos.Campo) -> dict:
-    return {"id": str(c.id), "nombre": c.nombre, "archivado": c.archivado, "lotes": [_lote(l) for l in c.lotes]}
+    return {"id": str(c.id), "nombre": c.nombre, "archivado": c.archivado, "lotes": [_lote(l) for l in c.lotes],
+            "zonas_lluvia": _zonas(c.zonas)}
+
+
+def _zonas(zonas) -> list[dict]:
+    return [{"id": str(z.id), "nombre": z.nombre} for z in zonas]
 
 
 def _lote(l: op_campos.Lote) -> dict:
@@ -441,7 +447,8 @@ def _lote(l: op_campos.Lote) -> dict:
                  "cultivo": {"id": str(c.cultivo_id), "nombre": c.cultivo} if c.cultivo_id else None,
                  "fecha_inicio": c.fecha_inicio.isoformat(), "ha_limpias": str(c.ha_limpias)}
     return {"id": str(l.id), "campo_id": str(l.campo_id), "nombre": l.nombre, "ha_limpias": str(l.ha_limpias),
-            "ha_monte": str(l.ha_monte), "ha_totales": str(l.ha_totales), "ciclo": ciclo}
+            "ha_monte": str(l.ha_monte), "ha_totales": str(l.ha_totales), "ciclo": ciclo,
+            "zonas_lluvia": {"propias": l.zonas_propias, "zonas": _zonas(l.zonas)}}
 
 
 def _vigente(v: op_valores.Vigente) -> dict:

@@ -633,7 +633,7 @@ export function handlersLabores(obtener: () => EstadoSim) {
       if (fecha > estado.hoy) return invalido("La fecha de cierre no puede ser futura.", "fecha");
       lote.cerrados.push({ id: ciclo.id, nombre: ciclo.nombre, fecha_inicio: ciclo.fecha_inicio, fecha_cierre: fecha, ha_limpias: ciclo.ha_limpias, referencia: ciclo.cultivo ? referenciaDe(estado, ciclo.cultivo) : undefined });
       lote.ciclo = null;
-      return HttpResponse.json(aLote(lote) satisfies Lote);
+      return HttpResponse.json(aLote(lote, estado) satisfies Lote);
     }),
   ];
 }

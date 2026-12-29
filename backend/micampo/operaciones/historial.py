@@ -3,8 +3,8 @@ establecimiento, sin anuladas, de la más nueva a la más vieja por la fecha de 
 (GET /api/lotes/{id}/historial).
 
 Decisión del 15/12/2026: el historial del bot son las cargas de un lote o de un período; el "quién cargó qué"
-(RF-38) queda en el panel, solo para el dueño. Las lluvias se registran por establecimiento (RF-35): entran en el
-historial de cualquier lote ("cuánto llovió en el campo"), salvo que se pida un tipo de labor.
+(RF-38) queda en el panel, solo para el dueño. En el historial de un lote entran las lluvias de sus zonas y la general
+(RF-35, pedido del 29/12/2026); si no tiene zona, todas. Con un tipo de labor, ninguna.
 
 Se arma con las mismas operaciones que listan cada carga en el panel (listar_labores, listar_desmontes,
 listar_lluvias): los mismos datos y los mismos permisos (sin costos para quien no los ve, RB-18).
@@ -12,6 +12,7 @@ listar_lluvias): los mismos datos y los mismos permisos (sin costos para quien n
 `buscar_cargas` es el historial del panel (RF-38, HU-19): todas las cargas del establecimiento, de a páginas, con
 filtros. Quién cargó qué (el filtro por persona) y las anuladas son solo del dueño.
 """
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from uuid import UUID
@@ -19,13 +20,14 @@ from uuid import UUID
 import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
+from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.combustible import CombustibleCargado, combustible_por_id
 from micampo.operaciones.compras import CompraCargada, compras_por_id
 from micampo.operaciones.comun import es_dueno, ve_costos
 from micampo.operaciones.desmontes import DesmonteCargado, desmontes_por_id, listar_desmontes
 from micampo.operaciones.granos import MovimientoCargado, listar_movimientos, movimientos_por_id
 from micampo.operaciones.labores import Labor, labores_por_id, listar_labores
-from micampo.operaciones.lluvias import LluviaCargada, listar_lluvias, lluvias_por_id
+from micampo.operaciones.lluvias import LluviaCargada, listar_lluvias, lluvias_por_id, lluvias_que_cuentan
 from micampo.operaciones.silobolsas import SilobolsaCargada, silobolsas_armadas, silobolsas_por_id
 from micampo.operaciones.usos import TIPOS_MOVIMIENTO, UsoCargado, usos_por_id
 
@@ -57,10 +59,17 @@ def tipos_de_labor(conn: psycopg.Connection, tipo_labor: str) -> set[str]:
     return elegidos
 
 
+def zonas_de_lotes(conn: psycopg.Connection, lote_ids: Collection[UUID]) -> dict[UUID, frozenset[UUID]]:
+    """Las zonas de lluvia que valen para cada lote: las propias o las de su campo."""
+    return {l.id: frozenset(z.id for z in l.zonas) for c in listar_campos(conn, archivados=True) for l in c.lotes
+            if l.id in lote_ids}
+
+
 def historial(conn: psycopg.Connection, lote_ids: list[UUID], desde: date, hasta: date, *,
-              tipo_labor: str | None = None, ciclo_abierto: bool = False) -> list[Entrada]:
+              tipo_labor: str | None = None, ciclo_abierto: bool = False, todas_las_lluvias: bool = False) -> list[Entrada]:
     """Las cargas de los lotes entre dos fechas (inclusive). Con tipo_labor, solo esas labores; con ciclo_abierto,
-    solo las labores del ciclo que no está cerrado. Si ningún lote es del establecimiento, no devuelve nada."""
+    solo las labores del ciclo que no está cerrado. `todas_las_lluvias`: también las de zonas que ningún lote usa (el
+    historial de todo el establecimiento). Si ningún lote es del establecimiento, no devuelve nada."""
     codigos = tipos_de_labor(conn, tipo_labor) if tipo_labor is not None else None
     visibles = {f[0] for f in conn.execute(
         "select id from lote where establecimiento_id = app.establecimiento_id() and id = any(%s)",
@@ -73,7 +82,9 @@ def historial(conn: psycopg.Connection, lote_ids: list[UUID], desde: date, hasta
     if codigos is None and not ciclo_abierto:
         entradas += [Entrada("desmonte", d.id, d.fecha, desmonte=d) for d in listar_desmontes(conn, desde, hasta)
                      if d.lote_id in visibles]
-        entradas += [Entrada("lluvia", x.id, x.fecha, lluvia=x) for x in listar_lluvias(conn, desde, hasta)]
+        cuentan = None if todas_las_lluvias else lluvias_que_cuentan(conn, desde, hasta, zonas_de_lotes(conn, visibles).values())
+        entradas += [Entrada("lluvia", x.id, x.fecha, lluvia=x) for x in listar_lluvias(conn, desde, hasta)
+                     if cuentan is None or x.id in cuentan]
         entradas += [Entrada("silobolsa", s.id, s.fecha, silobolsa=s) for s in silobolsas_armadas(conn)
                      if s.lote_id in visibles and desde <= s.fecha <= hasta]
         entradas += [Entrada("grano", m.id, m.fecha, grano=m) for lote in visibles
@@ -142,8 +153,8 @@ def buscar_cargas(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: s
     la más vieja: por la fecha de la carga (RB-25) y, el mismo día, por cuándo se cargó.
 
     - `persona`: quien la cargó, o ADMINISTRADOR. Solo el dueño (RF-38).
-    - `lote_id`: sus labores y desmontes, las silobolsas que están ahí, y las lluvias, que son del establecimiento
-      (RF-35); el gasoil y las compras no entran (decisión del 18/12/2026).
+    - `lote_id`: sus labores y desmontes, las silobolsas que están ahí, y las lluvias de sus zonas y la general
+      (RF-35, pedido del 29/12/2026); el gasoil y las compras no entran (decisión del 18/12/2026).
     - `anuladas`: 'sin', 'con' o 'solo'. Solo el dueño las ve.
     - `costo_incompleto`: solo las labores a las que les falta algún costo. Solo quien ve costos (RB-18).
 
@@ -168,7 +179,9 @@ def buscar_cargas(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: s
     if not tipos:
         return Pagina([], 0, None)
 
-    datos = {"desde": desde, "hasta": hasta, "lote": lote_id, "persona": persona}
+    lluvias = (lluvias_que_cuentan(conn, desde, hasta, zonas_de_lotes(conn, [lote_id]).values())
+               if lote_id is not None and "lluvia" in tipos else None)
+    datos = {"desde": desde, "hasta": hasta, "lote": lote_id, "persona": persona, "lluvias": list(lluvias or ())}
     comunes = ["x.establecimiento_id = app.establecimiento_id()", "x.fecha between %(desde)s and %(hasta)s",
                _ANULADAS[anuladas]]
     if persona == ADMINISTRADOR:
@@ -178,7 +191,8 @@ def buscar_cargas(conn: psycopg.Connection, desde: date, hasta: date, *, tipo: s
 
     def consulta(t: str) -> str:
         propias = ([_DE_ESE_LOTE.get(t, "x.lote_id = %(lote)s")] if lote_id is not None and t in _DEL_LOTE else []) + (
-            ["x.costo_incompleto"] if costo_incompleto else []) + _SOLO.get(t, [])
+            ["x.costo_incompleto"] if costo_incompleto else []) + (
+            ["x.id = any(%(lluvias)s)"] if t == "lluvia" and lluvias is not None else []) + _SOLO.get(t, [])
         return (f"select '{t}' as tipo, x.id, x.fecha, x.creado_en, x.anulada_en, x.anulada_por, x.motivo_anulacion "
                 f"from {_TABLA[t]} x where {' and '.join(comunes + propias)}")
 

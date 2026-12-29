@@ -475,3 +475,26 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 #### Modelo de datos
 
 > `compra.monto_original_ars`, `compra.tipo_cambio_original` y `compra.tipo_cambio_original_fuente`: los tres o ninguno, y solo en una compra en dólares.
+
+---
+
+## 29/12/2026: la lluvia de cada campo según su zona
+
+**Antes:** todos los lotes mostraban el promedio de todas las zonas de lluvia, y en el historial de un lote salían las lluvias de todo el establecimiento.
+
+#### RF-35, se agrega
+
+> Cada campo puede tener una zona de lluvia, o dos si está en el medio: ahí vale el promedio de esas dos. Los lotes usan la de su campo, salvo que se les elija otra. La lluvia de un lote es la general más la de su zona. Si un día se midió en otra zona y no en la suya, cuenta como 0 y se avisa. Un campo sin zona sigue con el promedio de todas. La zona elegida vale también para las lluvias ya cargadas; los días en que esa zona todavía no existía o ya estaba archivada usan el promedio de ese día. Las elige el dueño. La lluvia del establecimiento (Inicio, calendario y totales) sigue siendo el promedio de todas (29/12/2026).
+
+#### RF-38, reemplaza lo que dice de las lluvias
+
+> Al filtrar por lote salen también las lluvias de su zona y las generales; si no tiene zona, todas las del establecimiento (29/12/2026).
+
+#### Registro de decisiones, fila nueva
+
+| 29 Dic 2026 | La zona de lluvia se elige por campo, con excepción por lote (dueño, RF-35, RF-38) | Se configura una vez por campo y cubre un campo entre dos zonas y un campo con lotes cerca de zonas distintas |
+|---|---|---|
+
+#### Modelo de datos
+
+> `campo` y `lote` suman `punto_lluvia_id` y `punto_lluvia_2_id`, vacíos si no se eligió zona.

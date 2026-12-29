@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { useCampos } from "../../api/campos";
 import { useLaboresDelAnio } from "../../api/labores";
-import { hayCargasDesde, mmDesde, mmPorDia, useLluviasDelAnio, usePuntosLluvia } from "../../api/lluvias";
+import { faltaMedir, hayCargasDesde, mmDesde, mmPorDia, nombreZonas, useLluviasDelAnio, usePuntosLluvia } from "../../api/lluvias";
 import type { ListaLluvias, PuntoLluvia } from "../../api/tipos";
 import { BarraDato } from "../../ui/BarraDato";
 import { falloSinDatos } from "../../api/consultas";
@@ -70,7 +70,7 @@ export function DesdeLaSiembra({ hoyAr }: { hoyAr: string }) {
   const [otraFecha, setOtraFecha] = useState("");
   const sembrados = lotesDe(campos.data?.campos ?? []).filter(tieneCultivo).flatMap((l) => {
     const siembras = siembrasDe((labores.data?.labores ?? []).filter((x) => x.ciclo.id === l.ciclo.id));
-    return siembras.length > 0 ? [{ id: l.id, nombre: `${l.nombre} (${siembras[0].lote.campo})`, siembras }] : [];
+    return siembras.length > 0 ? [{ id: l.id, nombre: `${l.nombre} (${siembras[0].lote.campo})`, siembras, zonas_lluvia: l.zonas_lluvia }] : [];
   }).sort((a, b) => b.siembras[0].fecha.localeCompare(a.siembras[0].fecha) || a.nombre.localeCompare(b.nombre));
   // Hasta que haya una siembra no hay desde cuándo contar: no ocupa lugar.
   if (sembrados.length === 0 || !lluvias.data) return null;
@@ -78,8 +78,9 @@ export function DesdeLaSiembra({ hoyAr }: { hoyAr: string }) {
   const siembra = actual.siembras.find((s) => s.id === desdeQue) ?? actual.siembras[0];
   const aMano = desdeQue === OTRA;
   const desde = aMano ? otraFecha : siembra.fecha;
-  const dias = mmPorDia(lluvias.data).filter((d) => d.fecha >= desde && Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha));
-  const total = mmDesde(lluvias.data, desde);
+  const dias = mmPorDia(lluvias.data, actual).filter((d) => d.fecha >= desde && Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const total = mmDesde(lluvias.data, desde, actual);
+  const falta = faltaMedir(lluvias.data, desde, actual);
   return (
     <section className="hoja" aria-label="Desde la siembra">
       <h2 className="hoja__titulo">Desde la siembra</h2>
@@ -105,16 +106,17 @@ export function DesdeLaSiembra({ hoyAr }: { hoyAr: string }) {
         </div>
       )}
       <div className="nota" role="status">
-        {!desde ? <strong>Elegí desde qué día contar.</strong> : !hayCargasDesde(lluvias.data, desde) ? (
+        {!desde ? <strong>Elegí desde qué día contar.</strong> : !hayCargasDesde(lluvias.data, desde, actual) ? (
           <strong>Sin lluvias cargadas desde el {fechaCorta(desde, hoyAr)}</strong>
         ) : (
           <>
             <strong>{mm(total)} desde el {fechaCorta(desde, hoyAr)}</strong>
             {dias.length > 0 && <p>{dias.slice(0, 4).map((d) => `${fechaCorta(d.fecha, hoyAr)}, ${mm(d.mm)}`).join(" · ")}{dias.length > 4 && ` y ${dias.length - 4} más`}</p>}
+            {falta && <p>{falta}</p>}
           </>
         )}
       </div>
-      <p className="suave" style={{ marginBottom: 0 }}>Cuenta también ese día. Un día sin cargar no quiere decir que no llovió.</p>
+      <p className="suave" style={{ marginBottom: 0 }}>{nombreZonas(actual) && `Zona: ${nombreZonas(actual)}. `}Cuenta también ese día. Un día sin cargar no quiere decir que no llovió.</p>
     </section>
   );
 }

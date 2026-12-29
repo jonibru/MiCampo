@@ -22,7 +22,7 @@ import { handlersProductos } from "./productos";
 import { handlersProyecciones } from "./proyecciones";
 import { handlersReferencias } from "./referencias";
 import { aSilobolsa, handlersSilobolsas } from "./silobolsas";
-import { avisosGeneral, handlersPuntosLluvia, mmPorDia } from "./puntosLluvia";
+import { avisosGeneral, cuentaEnLote, handlersPuntosLluvia, mmPorDia, porZonas } from "./puntosLluvia";
 
 let estado: EstadoSim = estadoInicial();
 
@@ -165,13 +165,14 @@ export const handlers = [
       hasta,
       total_mm: deDecimos(dias.reduce((s, d) => s + d.decimos, 0)),
       dias: dias.map((d) => ({ fecha: d.fecha, mm: deDecimos(d.decimos), puntos: d.puntos })),
+      por_zonas: porZonas(lista, estado),
       lluvias: lista.map((l) => aLluvia(l, u)),
     };
     return HttpResponse.json(cuerpo);
   }),
 
   // Cargas de un lote (docs/api-panel.md, "GET /api/lotes/{id}/historial"): labores, desmontes y silobolsas del lote y las
-  // lluvias del establecimiento, sin anuladas, de la más nueva a la más vieja; el mismo día, en ese orden y la lluvia primero.
+  // lluvias de sus zonas, sin anuladas, de la más nueva a la más vieja; el mismo día, en ese orden y la lluvia primero.
   http.get("*/api/lotes/:id/historial", ({ request, params }) => {
     const u = quien(request);
     if (u instanceof Response) return u;
@@ -192,7 +193,7 @@ export const handlers = [
     const enPeriodo = (f: string) => f >= desde && f <= hasta;
     const orden = { lluvia: 0, labor: 1, desmonte: 2, silobolsa: 3, grano: 4 } as const;
     const cargas: (CargaDeLote & { creado_en: string })[] = [
-      ...(tipoLabor ? [] : vigentes().filter((l) => enPeriodo(l.fecha)).map((l): CargaDeLote & { creado_en: string } => ({ tipo: "lluvia", fecha: l.fecha, creado_en: l.creado_en, lluvia: aLluvia(l, u) }))),
+      ...(tipoLabor ? [] : vigentes().filter((l) => enPeriodo(l.fecha) && cuentaEnLote(l, lote, estado)).map((l): CargaDeLote & { creado_en: string } => ({ tipo: "lluvia", fecha: l.fecha, creado_en: l.creado_en, lluvia: aLluvia(l, u) }))),
       ...estado.labores
         .filter((l) => !l.anulada_en && l.lote_id === lote.id && enPeriodo(l.fecha) && (!tipoLabor || l.tipo === tipoLabor || (tipoLabor === "pulverizacion" && l.tipo.startsWith("pulverizacion"))))
         .map((l): CargaDeLote & { creado_en: string } => ({ tipo: "labor", fecha: l.fecha, creado_en: l.creado_en, labor: aLabor(estado, l, u) })),
@@ -205,7 +206,7 @@ export const handlers = [
     ].sort((a, b) => b.fecha.localeCompare(a.fecha) || orden[a.tipo] - orden[b.tipo] || b.creado_en.localeCompare(a.creado_en));
     const campo = estado.campos.find((c) => c.id === lote.campo_id)!;
     const cuerpo: HistorialLote = {
-      lote: { ...aLote(lote), campo_id: campo.id, campo: campo.nombre },
+      lote: { ...aLote(lote, estado), campo_id: campo.id, campo: campo.nombre },
       desde, hasta,
       cargas: cargas.map(({ creado_en: _omitido, ...c }) => c as CargaDeLote),
     };

@@ -1,9 +1,9 @@
 // API simulada: puntos de lluvia y mediciones por punto (docs/api-panel.md, "Puntos de lluvia"). Copia las reglas y los
 // mensajes de operaciones/puntos_lluvia.py y operaciones/lluvias.py.
 import { http, HttpResponse } from "msw";
-import type { Lluvia, PuntoLluvia } from "../tipos";
+import type { ListaLluvias, Lluvia, PuntoLluvia } from "../tipos";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
-import { deDecimos, nuevoId, type EstadoSim, type LluviaSim, type UsuarioSim } from "./estado";
+import { deDecimos, nuevoId, type EstadoSim, type LluviaSim, type LoteSim, type UsuarioSim } from "./estado";
 
 type Medicion = { punto_id: string | null; decimos: number };
 
@@ -23,6 +23,32 @@ function resumenDelDia(delDia: { punto_id?: string | null; decimos: number }[], 
 export function mmPorDia(lluvias: LluviaSim[], puntos: PuntoLluvia[]): { fecha: string; decimos: number; puntos: number }[] {
   return [...new Set(lluvias.map((l) => l.fecha))].sort()
     .map((fecha) => ({ fecha, ...resumenDelDia(lluvias.filter((l) => l.fecha === fecha), puntos) }));
+}
+
+/** Las zonas que valen para un lote: las propias o las de su campo. */
+export const idsDeZonas = (l: LoteSim, estado: EstadoSim): string[] => (l.zonas?.length ? l.zonas : estado.campos.find((c) => c.id === l.campo_id)?.zonas ?? []);
+
+/** Si una lluvia cuenta para un lote: la general, la de sus zonas o todas si no tiene (lluvias_que_cuentan, simplificado). */
+export function cuentaEnLote(l: LluviaSim, lote: LoteSim, estado: EstadoSim): boolean {
+  const zonas = idsDeZonas(lote, estado);
+  return !l.punto_id || zonas.length === 0 || zonas.includes(l.punto_id);
+}
+
+/** Los mm de cada día para cada grupo de zonas que usa algún lote (lluvia_de_zonas, simplificado como resumenDelDia). */
+export function porZonas(lluvias: LluviaSim[], estado: EstadoSim): NonNullable<ListaLluvias["por_zonas"]> {
+  const grupos = new Map(estado.lotes.map((l) => [...idsDeZonas(l, estado)].sort()).filter((g) => g.length).map((g) => [g.join(), g]));
+  return [...grupos.values()].map((zonas) => {
+    const puntos = estado.puntos.filter((p) => zonas.includes(p.id));
+    return {
+      zonas,
+      dias: [...new Set(lluvias.map((l) => l.fecha))].sort().map((fecha) => {
+        const delDia = lluvias.filter((l) => l.fecha === fecha);
+        const midieron = delDia.some((l) => l.punto_id);
+        const suyas = delDia.filter((l) => !l.punto_id || zonas.includes(l.punto_id));
+        return { fecha, mm: deDecimos(resumenDelDia(suyas, puntos).decimos), sin_medir: midieron ? puntos.filter((p) => !suyas.some((l) => l.punto_id === p.id)).map((p) => p.nombre) : [] };
+      }),
+    };
+  });
 }
 
 const plano = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -123,6 +149,16 @@ export function handlersPuntosLluvia(
       const nombre = nombreValido(esObjeto(cuerpo) ? cuerpo.nombre : undefined, p.id);
       if (nombre instanceof Response) return nombre;
       p.nombre = nombre;
+    })),
+    http.put("*/api/puntos-lluvia/:id/campos", cambiar((p, cuerpo) => {
+      const ids = (cuerpo as { campos: string[] }).campos;
+      const activos = obtener().campos.filter((c) => !c.archivado);
+      const llena = activos.find((c) => ids.includes(c.id) && !c.zonas?.includes(p.id) && c.zonas?.length === 2);
+      if (llena) return invalido(`${llena.nombre} ya tiene dos zonas: ${llena.zonas!.map((z) => obtener().puntos.find((x) => x.id === z)!.nombre).join(" y ")}. Sacale una primero.`, "campos");
+      for (const c of activos) {
+        const otras = (c.zonas ?? []).filter((z) => z !== p.id);
+        if (ids.includes(c.id) !== !!c.zonas?.includes(p.id)) c.zonas = ids.includes(c.id) ? [...otras, p.id] : otras;
+      }
     })),
     http.post("*/api/puntos-lluvia/:id/archivar", cambiar((p) => { p.archivado = true; })),
     http.post("*/api/puntos-lluvia/:id/desarchivar", cambiar((p) => { p.archivado = false; })),

@@ -56,6 +56,15 @@ def referencia(valor, campo: str, no_existe: str) -> UUID | None:
         raise ErrorValidacion(no_existe, campo) from None
 
 
+def lista_de_ids(valor, campo: str, no_existe: str) -> list[UUID] | None:
+    """Una lista de ids del cuerpo; None si no vino."""
+    if valor is None:
+        return None
+    if not isinstance(valor, list) or any(v is None for v in valor):
+        raise ErrorValidacion("El pedido no es válido.", campo)
+    return [referencia(v, campo, no_existe) for v in valor]
+
+
 def numero_texto(valor, campo: str, nombre: str):
     """Un NUMERIC del cuerpo: texto o nada. Como número de JSON se rechaza, para no pasar por coma flotante.
     `nombre` con artículo ("las ha", "el valor"). Devuelve el texto tal cual; la operación lo valida."""

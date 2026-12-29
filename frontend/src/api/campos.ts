@@ -30,12 +30,12 @@ export function useCampos(archivados = false) {
 }
 
 /** Cualquier cambio en campos o lotes vuelve a pedir la lista (también si falla: un corte puede haber guardado). */
-function useCambio<T, V>(hacer: (api: ReturnType<typeof useApi>, v: V) => Promise<T>) {
+function useCambio<T, V>(hacer: (api: ReturnType<typeof useApi>, v: V) => Promise<T>, claves = [CAMPOS]) {
   const api = useApi();
   const consultas = useQueryClient();
   return useMutation({
     mutationFn: (v: V) => hacer(api, v),
-    onSettled: () => consultas.invalidateQueries({ queryKey: [CAMPOS] }),
+    onSettled: () => Promise.all(claves.map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
   });
 }
 
@@ -51,5 +51,6 @@ export const useBorrarCampo = () => useCambio((api, id: string) => api.pedir<voi
 export const useCrearLote = () =>
   useCambio((api, v: { campo_id: string } & DatosLote) => api.pedir<Lote>("POST", "/api/lotes", v));
 export const useEditarLote = () =>
-  useCambio((api, v: { id: string; datos: DatosLote }) => api.pedir<Lote>("PATCH", ruta("/api/lotes", v.id), v.datos));
+  useCambio((api, v: { id: string; datos: DatosLote }) => api.pedir<Lote>("PATCH", ruta("/api/lotes", v.id), v.datos),
+    [CAMPOS, "lluvias", "lotes", "historial"]); // la zona de lluvia cambia los mm y las lluvias que se ven en el lote
 export const useBorrarLote = () => useCambio((api, id: string) => api.pedir<void>("DELETE", ruta("/api/lotes", id)));

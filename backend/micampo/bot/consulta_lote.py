@@ -11,7 +11,8 @@ micampo.operaciones.historial, la misma operación de GET /api/lotes/{id}/histor
   varios lotes; si falta uno, se dice cuál (log del 26/12/2026).
 - Si el lote es ambiguo, no existe o no se nombra («este lote»), el bot ayuda a hacer la consulta completa; no
   queda una pregunta pendiente (el estado de conversación para consultas queda para más adelante).
-- Las lluvias son del establecimiento (RF-35): entran en «¿qué se hizo?» de cualquier lote, aclarado.
+- En «¿qué se hizo?» de un lote entran las lluvias de sus zonas y la general (RF-35, pedido del 29/12/2026); si no tiene
+  zona, las de todo el establecimiento.
 - Sin importes: los costos son otra consulta (RB-18).
 """
 import re
@@ -30,8 +31,8 @@ from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import labores as op_labores
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.granos import que_fue
-from micampo.operaciones.historial import Entrada, historial
-from micampo.operaciones.lluvias import resumen_lluvia
+from micampo.operaciones.historial import Entrada, historial, zonas_de_lotes
+from micampo.operaciones.lluvias import DiaDeZonas, lluvia_de_zonas, resumen_lluvia
 from micampo.operaciones.silobolsas import con_rotulo
 
 PREGUNTAS = ("cuando_arranco", "ultimas", "que_se_hizo")
@@ -235,10 +236,28 @@ def _linea(e: Entrada, lugar: Lugar, lotes_nombre: dict) -> str:
     return texto
 
 
+def _linea_de_zonas(d: DiaDeZonas) -> str:
+    donde = ("en el establecimiento" if not d.puntos else f"en {d.zonas[0]}" if len(d.zonas) == 1 else
+             f"promedio de {' y '.join(d.zonas)}" if d.zonas else f"promedio de {d.puntos} puntos")
+    sin_medir = f"; sin medición en {' ni en '.join(d.sin_medir)}" if d.sin_medir else ""
+    return f"- {_fecha(d.fecha)}: llovieron {_mm(d.mm)} mm ({donde}{sin_medir})."
+
+
 def _lineas(conn, entradas: list[Entrada], lugar: Lugar, nombres: dict) -> list[str]:
-    """Un renglón por carga; la lluvia de un día promediada entre varios puntos, en uno solo."""
+    """Un renglón por carga; la lluvia de un día promediada entre varios puntos, en uno solo. Si todos los lotes tienen las
+    mismas zonas, la lluvia es la de esas zonas; si tienen distintas, va cada medición con su lugar, sin promediar."""
     lineas, vistos = [], set()
     fechas = [e.fecha for e in entradas if e.tipo == "lluvia"]
+    grupos = set() if lugar.todo or not fechas else set(zonas_de_lotes(conn, lugar.lote_ids).values())
+    if any(grupos):
+        por_dia = {d.fecha: d for d in lluvia_de_zonas(conn, min(fechas), max(fechas), grupos)[next(iter(grupos))]}
+        for e in entradas:
+            if e.tipo != "lluvia" or len(grupos) > 1:
+                lineas.append(_linea(e, lugar, nombres))
+            elif e.fecha not in vistos:
+                vistos.add(e.fecha)
+                lineas.append(_linea_de_zonas(por_dia[e.fecha]))
+        return lineas
     lluvia = resumen_lluvia(conn, min(fechas), max(fechas)) if fechas else None
     mm = dict(lluvia.dias) if lluvia else {}
     for e in entradas:
@@ -322,7 +341,7 @@ def _que_se_hizo(conn, lugar: Lugar, tipo: str | None, periodo, referencia: date
             f"en los últimos {DIAS_POR_DEFECTO} días"
     else:
         desde, hasta, nombre = periodo.desde, periodo.hasta, periodo.nombre
-    entradas = historial(conn, lugar.lote_ids, desde, hasta, tipo_labor=tipo)
+    entradas = historial(conn, lugar.lote_ids, desde, hasta, tipo_labor=tipo, todas_las_lluvias=lugar.todo)
     rango = _rango(desde, hasta)
     detalle = {**detalle, "desde": desde.isoformat(), "hasta": hasta.isoformat(), "cargas": len(entradas)}
     if not entradas:

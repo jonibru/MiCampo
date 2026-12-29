@@ -6,7 +6,7 @@ import { useCampos } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
 import { useGastoLote } from "../api/gastos";
 import { useHistorialLote } from "../api/lotes";
-import { hayCargasDesde, mmDesde, mmPorDia, useLluviasDelAnio } from "../api/lluvias";
+import { faltaMedir, hayCargasDesde, mmDesde, mmPorDia, nombreZonas, useLluviasDelAnio } from "../api/lluvias";
 import type { CargaDeLote, HistorialLote } from "../api/tipos";
 import { puedeVerCostos, puedeVerTodo, useYo } from "../sesion";
 import { AvisoAnulada } from "../ui/AnularCarga";
@@ -26,8 +26,8 @@ import { CosechaDelLote } from "./CosechaDelLote";
 import { primeraSiembra } from "./Analisis";
 
 // Detalle de un lote (RF-44, F4): sus números de un vistazo, los datos, el gasto (solo para quien ve costos, RB-18), lo que
-// ayuda a decidir y lo que se hizo, de lo más nuevo a lo más viejo. Las lluvias son del establecimiento: se muestran en el
-// lote porque la lluvia es de todos.
+// ayuda a decidir y lo que se hizo, de lo más nuevo a lo más viejo. Las lluvias son las de su zona y la
+// general; si no tiene zona, las de todo el establecimiento (RF-35).
 
 export function DetalleLote() {
   const { id = "" } = useParams();
@@ -74,6 +74,7 @@ export function DetalleLote() {
           {Number(lote.ha_monte) > 0 && <><dt>De monte</dt><dd>{formatearSinCeros(lote.ha_monte)} ha</dd></>}
           {tieneCultivo(lote) && <><dt>Ciclo</dt><dd>{lote.ciclo.nombre}</dd></>}
           {lote.ciclo && <><dt>Desde</dt><dd>{fechaCorta(lote.ciclo.fecha_inicio, hoyAr)}</dd></>}
+          {nombreZonas(lote) && <><dt>Zona de lluvia</dt><dd>{primeraMayuscula(nombreZonas(lote))}</dd></>}
         </dl>
       </section>
 
@@ -132,15 +133,16 @@ function Numeros({ lote, cargas, verCostos, hoyAr }: { lote: HistorialLote["lote
   const gasto = useGastoLote(lote.id, verCostos);
   const lluvias = useLluviasDelAnio(hoyAr);
   const ciclo = gasto.data?.ciclos[0];
-  const ultima = mmPorDia(lluvias.data).filter((d) => Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+  const ultima = mmPorDia(lluvias.data, lote).filter((d) => Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
   const delCiclo = cargas.flatMap((c) => (c.tipo === "labor" && c.labor.ciclo.id === lote.ciclo?.id ? [c.labor] : []));
   const siembra = tieneCultivo(lote) ? primeraSiembra(delCiclo) : undefined;
+  const falta = siembra ? faltaMedir(lluvias.data, siembra.fecha, lote) : "";
   const datos = [
     verCostos && ciclo && { rotulo: "Gasto por ha", nota: ciclo.estado === "cerrado" ? `Último ciclo: ${ciclo.nombre}` : `${formatearImporte(ciclo.total_usd, "USD")} en total`,
       valor: sinCostoTodavia(ciclo.total_usd, ciclo.incompletas) ? "Sin costo todavía" : formatearImporte(ciclo.total_ha_usd ?? "0", "USD") },
     ultima && { rotulo: "Última lluvia", valor: `${formatearMm(ultima.mm)} mm`, nota: primeraMayuscula(fechaRelativa(ultima.fecha, hoyAr)), lluvia: true },
-    siembra && lluvias.data && { rotulo: "Lluvia desde la siembra", lluvia: true, ...(hayCargasDesde(lluvias.data, siembra.fecha)
-      ? { valor: `${formatearMm(mmDesde(lluvias.data, siembra.fecha))} mm`, nota: `Desde el ${fechaCorta(siembra.fecha, hoyAr)}` }
+    siembra && lluvias.data && { rotulo: "Lluvia desde la siembra", lluvia: true, ...(hayCargasDesde(lluvias.data, siembra.fecha, lote)
+      ? { valor: `${formatearMm(mmDesde(lluvias.data, siembra.fecha, lote))} mm`, nota: `Desde el ${fechaCorta(siembra.fecha, hoyAr)}${falta && `. ${falta}`}` }
       : { valor: "Sin cargar", nota: `Sin lluvias cargadas desde el ${fechaCorta(siembra.fecha, hoyAr)}` }) },
   ].filter((d): d is { rotulo: string; valor: string; nota: string; lluvia?: boolean } => !!d);
   if (datos.length === 0) return null;
