@@ -1,0 +1,34 @@
+nombre = "Dos campos con un «Lote 1»: pregunta de cuál es"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[lotes]]
+campo = "Campo Casa"
+nombre = "Lote 1"
+ha = 40
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote 1"
+cultivo = "Girasol"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 1"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 50 toneladas en el lote 1, todo a una silobolsa nueva"
+contiene = ["1. ", "2. ", "Casa", "Sanchez"]
+
+[[turnos]]
+persona = "el de Sánchez"
+contiene = ["50 t de girasol de Lote 1", "1.000 kg/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la cosecha"]
+
+[resultado]
+cargadas = { cosecha = 1 }
+lotes = { "Campo Sanchez/Lote 1" = { t = 50, rinde = 1000 }, "Campo Casa/Lote 1" = { t = 0 } }

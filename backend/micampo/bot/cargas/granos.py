@@ -12,7 +12,13 @@ qué silobolsa o a qué acopio y, de lo vendido, el precio. Las reglas son las d
 - El precio va por tonelada, en dólares o en pesos (con el dólar que se diga o el del día), y puede quedar para después. A quien
   no ve los precios no se le pregunta (RB-18). Al corregir otra cosa de una venta, queda el precio que tenga en ese momento,
   también si lo puso otra persona en el panel.
+- Un acopio que no está pero se parece a uno que sí («unidad agrícola», mal transcripto) se pregunta antes de crear otro. «No»,
+  «otro» o «un acopio nuevo» contestan que es uno nuevo: nunca son el nombre.
 - Si esos kilos parecen ya cargados (una silobolsa que se armó antes o la misma cosecha dos veces), se pregunta.
+- «La mitad a una bolsa y la mitad a otra» se pasa a kilos con el total de la cosecha, y «vendí la mitad de la Casa-01», con lo que
+  había en la bolsa al empezar el mensaje. Una vez cargadas, las toneladas quedan fijas.
+- Corregir una cosecha cuando de esa silobolsa ya salió grano se puede, si lo corregido alcanza para lo que salió. Si se corrige
+  repartiéndola, cuentan todas las partes juntas. De un acopio se avisa y queda para revisar (RN-32).
 - Condición 1, salvo que se diga 2.
 - La confirmación dice cuánto queda en la silobolsa y cuánto lleva el lote: ahí se nota una carga repetida.
 - Lo que sale del grano guardado son cinco cargas con los mismos datos: envío, venta, alquiler pagado con grano, consumo o
@@ -24,32 +30,40 @@ Datos del borrador de una cosecha (números e ids como texto):
      "partes": [{"destino", "toneladas", ...}] | None (hasta que se separan), "destino": "silobolsa" | "acopio" | "vendido" | None,
      "silobolsa_dicha", "silobolsa_nueva": bool, "silobolsa_id", "nombre", "nombre_propuesto": bool, "en_la_casa": bool,
      "opciones_silobolsa": [{"id": str | None (una nueva), "nombre"}] | None, "armada": bool (la nueva ya se cargó: es una
-     corrección), "acopio_dicho", "acopio_id", "acopio_nombre", "opciones_acopio", "precio", "precio_despues": bool,
+     corrección), "acopio_dicho", "acopio_id", "acopio_nombre", "opciones_acopio" (la nueva, sin id), "acopio_nuevo": str | None (el nombre
+     que se contestó que es uno nuevo, aunque se parezca a otro), "precio", "precio_despues": bool,
      "en_pesos": bool, "tipo_cambio", "precio_de": id del movimiento del que se conserva el precio, "condicion": 1 | 2, "comprador", "vacia", "sin_vacia", "opciones_vacia", "vacia_mostrada" (como en
      cargas/silobolsa.py), "otros_nombres": [str], "nombres_antes": [str], "kg_antes": str y "kg_en_bolsa": str (de las otras cosechas del mismo
      mensaje; los pone el worker), "comparte": bool (la nueva la arma otra cosecha del mismo mensaje),
+     "fraccion": str | None ("0.5"; las toneladas de esa parte salen siempre del total), "resto": True si es lo que falta para el total,
+     "lugar_corregido": {"id", "nombre", "faltaba", "cultivo_id", "silobolsa": bool} | None (al corregir, a dónde habían ido los
+     kilos), "en_partes": bool (es una parte de una corrección: si alcanza se mira con todas juntas, en el worker),
+     "bolsa_antes": {"silobolsa_id", "nombre", "cultivo_id"} | None (la última silobolsa nombrada antes en el mismo mensaje),
      "parecida": {"armada", "silobolsa_id", "que", "kg"} | None, "repetida": "otra" | "misma" | None (lo que se contestó),
      "unir": bool (son los kilos que la silobolsa ya tenía)}
 De una salida:
     {"fecha", "fecha_dicha", "silobolsa_dicha", "acopio_dicho", "origen": {"silobolsa_id", "acopio_id", "cultivo_id", "nombre",
-     "cultivo"} | None, "opciones_origen", "cultivo_dicho", "toneladas", "todo": bool, "destino_dicho", "acopio_id",
+     "cultivo"} | None, "opciones_origen", "cultivo_dicho", "toneladas", "todo": bool, "fraccion", "destino_dicho", "acopio_id",
      "acopio_nombre", "opciones_acopio", "precio", "precio_despues", "en_pesos", "tipo_cambio", "precio_de", "condicion",
-     "comprador", "camiones", "humedad", "carta_porte", "patente", "motivo",
+     "comprador", "camiones", "humedad", "carta_porte", "patente", "motivo", "precio_no_va": bool (dijeron un precio y no es una
+     venta), "salidas_antes": [{"origen", "toneladas", "fraccion"}] (las anteriores del mismo mensaje; las pone el worker),
      "campo_dicho", "campo_id", "campo_nombre", "opciones_campo"}
 """
 import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from difflib import SequenceMatcher
 from uuid import UUID
 
 import psycopg
 
 from micampo.bot.cargas import Revision
-from micampo.bot.cargas.comun import (a_decimal, a_texto, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
+from micampo.bot.cargas.comun import (a_decimal, a_texto, del_borrador, elegido, elegido_por_nombre, fmt_numero, fmt_plata,
                                       numero_suelto, si_o_no)
 from micampo.bot.cargas.labor import Labor
+from micampo.bot.cargas.lluvia import _y
 from micampo.bot.cargas.silobolsa import (_CANTIDAD, _KILOS, _QUINTALES, _SON_KILOS, Silobolsa, _fecha, _limpio, _uuid,
-                                          a_toneladas, buscar_grano, es_la_casa)
+                                          a_toneladas, aviso_sin_vacias, buscar_grano, es_la_casa)
 from micampo.bot.textos import LA_CARGO, normalizar
 from micampo.fechas import formatear_fecha, nota_fecha, resolver_fecha
 from micampo.operaciones import ErrorValidacion
@@ -60,8 +74,11 @@ from micampo.operaciones.productos import los_mismos
 from micampo.operaciones.silobolsas import con_rotulo, hay_silobolsa
 
 UNA_NUEVA = "Una nueva"
+_COMO_SALIO = {"venta": "venta", "envio": "envío", "alquiler": "alquiler", "ajuste": "consumo o pérdida"}
+_LA_MISMA = re.compile(r"(?:(?:a|en) )?(?:la |esa )?(?:misma(?: (?:silo ?)?bolsa)?|(?:silo ?)?bolsa de (?:ayer|recien|siempre))")
 MAX_OPCIONES = 10
 PESOS_DESDE = 5000                               # una tonelada nunca vale tanto en dólares: son pesos
+PARECIDO_ACOPIO = 0.75                           # de 0 a 1: desde acá se pregunta si es el que ya está
 RINDE_IMPOSIBLE = Decimal(20000)                 # kg por ha: con más, seguro que dijeron kilos
 MOTIVOS = {"consumo": "Consumo", "perdida": "Pérdida", "merma": "Merma"}
 DESTINOS = [("silobolsa", "En silobolsa"), ("acopio", "En un acopio"), ("vendido", "Ya vendido")]
@@ -75,11 +92,18 @@ _DESPUES = re.compile(r"(?:(?:te|lo|la|el|precio|aviso|digo|paso|mas) )*(?:despu
 _PRECIO = r"\b(?:a|son|fue|fueron|us|usd|u|s|d|dolares?|dolar|verdes?|pesos?|la|por|el|tonelada|t|tn|de|precio)\b"
 _TODO = re.compile(r"(?:(?:saco|sacamos|fue|se fue|era|vendi|vendimos|mande|mandamos) )?(?:tod[oa]s?|todo lo que (?:habia|quedaba)|"
                    r"la bolsa entera|entera|lo que quedaba)(?: el grano| la bolsa)?")
+_TERCIOS = (Decimal("0.333333333"), Decimal("0.666666667"))
+_LA_MITAD = re.compile(r"(?:(?:fue|era|vendi|vendimos|mande|mandamos) )?(?:la )?mitad(?: de la bolsa)?")
 _NOMBRE_NUMERADO = re.compile(r"(.*?\D)[\s\-]*(\d{1,4})")
 _ROTULO_BOLSA = re.compile(r"\b(?:silo ?bolsas?|bolsas?|bolson|numero|nro|la|el|n|de|del|en|a|es)\b")
 _ES_OTRA = re.compile(r"(?:no,? )?(?:es |son |fue )?otr[ao]s?(?: (?:cosecha|carga|distint[ao]))?|no(?: es la misma)?|distint[ao]s?")
 _ES_LA_MISMA = re.compile(r"(?:si,? )?(?:es |son |fue )?(?:la|el|los|las) mism[ao]s?(?: (?:cosecha|carga|kilos))?|si|mism[ao]s?")
 _NUEVA = re.compile(r"(?:en |a |es )?(?:una |otra |bolsa |silobolsa )*nueva|otra")
+_NO_ES_VENTA = {"envio": "un envío", "alquiler_grano": "un alquiler pagado con grano", "ajuste_grano": "un consumo o una pérdida",
+                "silobolsa_vacia": "una silobolsa vacía"}
+# «No, es otro» dice que es uno nuevo; «no es nuevo» puede ser lo contrario, y lo lee el modelo.
+_ACOPIO_NUEVO = re.compile(r"(?:no )?ese no|no(?: es ese)?|ningun[oa]|(?:no )?(?:(?:es|a|en) )?(?:el |la )?otr[oa](?: acopio)?(?: nuev[oa])?|"
+                           r"(?:no |(?:es|a|en) )?(?:(?:un|uno|una|el|acopio) )*nuev[oa](?: acopio)?")
 
 
 def _clave(nombre: str) -> str:
@@ -204,7 +228,7 @@ def _conservar_precio(conn, movimiento_id: UUID, datos: dict, anterior: dict) ->
     if actual.precio_t is None:
         return
     claves = ("precio", "en_pesos", "tipo_cambio")
-    lo_puso = a_decimal(anterior.get("precio")) == actual.precio_t and bool(anterior.get("en_pesos")) == (actual.moneda == "ARS")
+    lo_puso = del_borrador(anterior.get("precio")) == actual.precio_t and bool(anterior.get("en_pesos")) == (actual.moneda == "ARS")
     visible = ve_todo(conn) or lo_puso
     lo_cambia = datos.get("precio") is not None and any(datos.get(c) != anterior.get(c) for c in claves)
     if lo_cambia and visible:
@@ -240,6 +264,20 @@ def _toneladas_dichas(texto: str) -> str | None:
     return None if n is None else a_toneladas(n, "kg" if _KILOS.search(dicho) else "qq" if _QUINTALES.search(dicho) else "t")
 
 
+def _fraccion(p: dict) -> str | None:
+    """«La mitad» llega como 0,5 con la unidad parte. Los kilos los saca el sistema (RB-05)."""
+    n = a_decimal(p.get("cantidad")) if p.get("unidad") == "parte" else None
+    if n is None or not 0 < n <= 1:
+        return None
+    tercio = next((t for t in _TERCIOS if abs(n - t) < Decimal("0.004")), None)          # «un tercio» viene como 0,33 o 0,333
+    return a_texto(tercio or n)
+
+
+def _se_parecen(a: str, b: str) -> bool:
+    """«Unidad Agrícola» y «Unión Agrícola». Es para preguntar, nunca para elegir solo."""
+    return SequenceMatcher(None, normalizar(a), normalizar(b)).ratio() >= PARECIDO_ACOPIO
+
+
 def _resolver_acopio(conn, datos: dict, dicho_en: str, falta: str) -> Revision | None:
     """El acopio que se nombró; si no está, uno nuevo con ese nombre, que la confirmación muestra como nuevo."""
     acopios = op.listar_acopios(conn)
@@ -257,6 +295,12 @@ def _resolver_acopio(conn, datos: dict, dicho_en: str, falta: str) -> Revision |
     if igual is None:
         k = elegido_por_nombre(dicho, [a.nombre for a in acopios])
         igual = acopios[k] if k is not None else None
+    if igual is None and datos.get("acopio_nuevo") != dicho:     # mal transcripto, quedaría el grano repartido en dos acopios
+        parecidos = [a for a in acopios if _se_parecen(a.nombre, dicho)][:MAX_OPCIONES - 1]
+        if parecidos:
+            datos.update(acopio_nombre=None, opciones_acopio=[*({"id": str(a.id), "nombre": a.nombre} for a in parecidos),
+                                                              {"id": None, "nombre": f"{dicho[0].upper()}{dicho[1:]} (uno nuevo)"}])
+            return Revision(falta=falta)
     nombre = igual.nombre if igual else dicho[0].upper() + dicho[1:]
     datos.update(acopio_id=str(igual.id) if igual else None, acopio_nombre=nombre, opciones_acopio=None)
     return None
@@ -280,17 +324,24 @@ class Cosecha:
                  "lote_dicho": _limpio(extraido.get("lote")), "campo_dicho": _limpio(extraido.get("campo")), "lote_id": None,
                  "lote_nombre": None, "opciones_lote": None, "cultivo_dicho": _limpio(extraido.get("grano")), "ciclo_id": None,
                  "cultivo_id": None, "cultivo_nombre": None, "humedad": a_texto(extraido.get("humedad")),
-                 "partes": partes if len(partes) > 1 else None}
+                 "partes": None}
+        if len(partes) == 1 and self._es_un_pedazo(partes[0]):                 # «la mitad a una bolsa»: falta la otra mitad
+            partes.append(self._parte({}))
         parte = partes[0] if len(partes) == 1 else self._parte({})
+        datos["partes"] = partes if len(partes) > 1 else None
         return {**datos, **parte,
                 "toneladas": parte["toneladas"] or a_toneladas(extraido.get("cantidad"), extraido.get("unidad"))}
+
+    @staticmethod
+    def _es_un_pedazo(parte: dict) -> bool:
+        return parte["fraccion"] is not None and Decimal(parte["fraccion"]) < 1
 
     @staticmethod
     def _parte(p: dict) -> dict:
         """A dónde fue una parte de lo cosechado."""
         destino = p.get("destino")
         return {"destino": destino if destino in _DESTINO_OP else None,
-                "toneladas": a_toneladas(p.get("cantidad"), p.get("unidad")),
+                "toneladas": a_toneladas(p.get("cantidad"), p.get("unidad")), "fraccion": _fraccion(p),
                 "silobolsa_dicha": _limpio(p.get("silobolsa")), "silobolsa_nueva": p.get("silobolsa_nueva") is True,
                 "silobolsa_id": None, "nombre": None, "nombre_propuesto": False, "en_la_casa": p.get("en_la_casa") is True,
                 "opciones_silobolsa": None, "armada": False, "acopio_dicho": _limpio(p.get("acopio")), "acopio_id": None,
@@ -327,6 +378,8 @@ class Cosecha:
             n["humedad"] = a_texto(extraido["humedad"])
         total = a_toneladas(extraido.get("cantidad"), extraido.get("unidad"))
         partes = [self._parte(p) for p in extraido.get("partes") or []]
+        if len(partes) == 1 and self._es_un_pedazo(partes[0]):
+            partes.append(self._parte({}))
         if len(partes) > 1:
             sin_decir = campo is not None or any(p["toneladas"] is None for p in partes)      # «60 a la bolsa y el resto…»
             n.update(partes=partes, toneladas=total or (datos.get("toneladas") if sin_decir else None))
@@ -335,6 +388,8 @@ class Cosecha:
             total = partes[0]["toneladas"] or total
         if total is not None and len(partes) <= 1:
             n["toneladas"] = total
+            if not extraido.get("del_total"):    # «la 1 fueron 40»: ya no es la mitad
+                n.update(fraccion=None, resto=False)
         if any(n.get(c) != datos.get(c) for c in ("fecha", "lote_dicho", "campo_dicho", "toneladas", "destino", "silobolsa_dicha",
                                                   "acopio_dicho")):
             n["repetida"] = "misma" if n.get("unir") else None                 # con otros datos, se vuelve a mirar
@@ -378,7 +433,7 @@ class Cosecha:
             son_kilos = True if _SON_KILOS.fullmatch(dicho) else si_o_no(texto)
             if son_kilos is None:
                 return self.respuesta_directa(datos, "toneladas", texto, referencia)
-            return {**datos, "toneladas": a_toneladas(datos["toneladas"], "kg") if son_kilos else None}
+            return {**datos, "toneladas": a_toneladas(del_borrador(datos["toneladas"]), "kg") if son_kilos else None}
         if campo == "destino" and len(dicho.split()) <= 4 and not re.search(r"\d", dicho):
             dichos = [d for d, patron in (("silobolsa", _DICHO_SILOBOLSA), ("acopio", _DICHO_ACOPIO), ("vendido", _DICHO_VENDIDO))
                       if patron.search(dicho)]
@@ -391,9 +446,14 @@ class Cosecha:
                 return None
             return {**datos, "silobolsa_id": o["id"], "silobolsa_nueva": o["id"] is None, "opciones_silobolsa": None}
         if campo == "acopio":
-            o = _elegir(texto, datos.get("opciones_acopio"))
+            opciones = datos.get("opciones_acopio")
+            es_nuevo = _ACOPIO_NUEVO.fullmatch(dicho) is not None
+            o = next((x for x in opciones or [] if x["id"] is None), None) if es_nuevo else _elegir(texto, opciones)
             if o:
-                return {**datos, "acopio_id": o["id"], "opciones_acopio": None}
+                nuevo = datos.get("acopio_dicho") if o["id"] is None else None
+                return {**datos, "acopio_id": o["id"], "acopio_nuevo": nuevo, "opciones_acopio": None}
+            if es_nuevo or dicho.startswith("no "):  # sin un nombre dicho no hay cómo llamarlo: se pregunta de nuevo
+                return None
             nombre = re.sub(r"(?i)^\s*(?:(?:a|en|al)\s+)?(?:(?:la|el|lo)\s+)?", "", texto).strip(" .")
             if 0 < len(nombre.split()) <= 5 and "?" not in texto and not re.fullmatch(r"[\d\s]*", nombre):
                 return {**datos, "acopio_dicho": nombre, "acopio_id": None, "opciones_acopio": None}
@@ -443,6 +503,7 @@ class Cosecha:
                 if repetida:
                     return repetida
                 id_ = op.cargar_cosecha(conn, cosecha)
+                avisos += [] if datos.get("en_partes") else self.alcanza(conn, datos)
                 detalle = self._como_queda(conn, datos)
                 if datos["destino"] == "vendido":
                     detalle = _detalle_venta(datos, op.obtener_movimiento(conn, op.movimiento_de_cosecha(conn, id_))) + detalle
@@ -453,7 +514,7 @@ class Cosecha:
                 datos.update(unir=False, repetida=None, silobolsa_id=None)
                 return self._llena(conn, datos, "Esa silobolsa ya cambió.")
             return _error(e, {"fecha": "fecha", "toneladas": "toneladas", "precio": "precio", "tipo_cambio": "precio",
-                              "silobolsa": "silobolsa", "lote_id": "lote"})
+                              "silobolsa": "silobolsa", "lote_id": "lote", "lugar_corregido": "imposible"})
         return Revision(avisos=avisos, detalle=detalle, cambio=cambio)
 
     @staticmethod
@@ -548,13 +609,9 @@ class Cosecha:
     @staticmethod
     def _resolver_cantidad(conn, datos: dict) -> Revision | None:
         partes = datos.get("partes")
-        total = a_decimal(datos.get("toneladas"))
+        total = del_borrador(datos.get("toneladas"))
         if partes:
-            dichas = [Decimal(p["toneladas"]) for p in partes if p["toneladas"] is not None]
-            faltan = [p for p in partes if p["toneladas"] is None]
-            suma = sum(dichas, Decimal(0))
-            if len(faltan) == 1 and total is not None and total > suma:         # «100 toneladas: 60 a la bolsa y el resto…»
-                faltan[0]["toneladas"], faltan, suma = a_texto(total - suma), [], total
+            faltan, suma = Cosecha._repartir(partes, total)
             if faltan:
                 return Revision(falta="reparto")
             if total is not None and total != suma:
@@ -565,8 +622,50 @@ class Cosecha:
         ha = Decimal(datos["ha"] or 0)
         if ha and total * 1000 / ha > RINDE_IMPOSIBLE:
             error = f"{_t(total)} en {fmt_numero(ha)} ha es demasiado."
-            return Revision(falta="kilos" if total >= 1000 and not partes else "reparto" if partes else "toneladas", error=error)
+            if partes and not all(p.get("fraccion") is not None or p.get("resto") for p in partes):
+                return Revision(falta="reparto", error=error)
+            return Revision(falta="kilos" if total >= 1000 else "toneladas", error=error)     # con otro total, se reparte de nuevo
         return None
+
+    @staticmethod
+    def _repartir(partes: list[dict], total: Decimal | None) -> tuple[list[dict], Decimal]:
+        """Los kilos de cada parte. Los de «la mitad» y «el resto» salen cada vez del total, que se puede corregir. Devuelve las
+        que quedan sin saber y lo que suman las otras."""
+        if total is not None:
+            for p in partes:
+                if p.get("fraccion") is not None or p.pop("resto", False):
+                    p["toneladas"] = None
+        Cosecha._pasar_fracciones(partes, total)
+        faltan = [p for p in partes if p["toneladas"] is None]
+        suma = sum((Decimal(p["toneladas"]) for p in partes if p["toneladas"] is not None), Decimal(0))
+        if len(faltan) == 1 and total is not None and total > suma:             # «100 toneladas: 60 a la bolsa y el resto…»
+            faltan[0].update(toneladas=a_texto(total - suma), resto=True)
+            return [], total
+        return faltan, suma
+
+    @staticmethod
+    def repartir_total(cargas: list[dict], extraido: dict) -> list[dict] | None:
+        """«Eran 200 en total», cuando la cosecha ya se separó en una carga por lugar: lo que le toca a cada una. None si no se
+        puede saber, porque se habían dicho los kilos de todas."""
+        total = del_borrador(a_toneladas(extraido.get("cantidad"), extraido.get("unidad")))
+        partes = [{k: d[k] for k in ("toneladas", "fraccion", "resto") if k in d} for d in cargas]
+        faltan, suma = Cosecha._repartir(partes, total)
+        if total is None or faltan or suma != total:
+            return None
+        return [{**extraido, "cantidad": Decimal(p["toneladas"]), "unidad": "t", "del_total": True} for p in partes]
+
+    @staticmethod
+    def _pasar_fracciones(partes: list[dict], total: Decimal | None) -> None:
+        """«La mitad a una bolsa y la mitad a otra»: los kilos de cada una salen del total. La última se lleva lo que falta para
+        que la suma dé justo."""
+        con = [p for p in partes if p.get("fraccion") is not None and p["toneladas"] is None]
+        if total is None or not con:
+            return
+        for p in con:
+            p["toneladas"] = a_texto((total * Decimal(p["fraccion"])).quantize(Decimal("0.001")).normalize())
+        suma = sum((Decimal(p["fraccion"]) for p in partes if p.get("fraccion") is not None), Decimal(0))
+        if len(con) == len(partes) and abs(suma - 1) < Decimal("0.02"):        # tres tercios dichos como 0,33
+            con[-1]["toneladas"] = a_texto((total - sum((Decimal(p["toneladas"]) for p in con[:-1]), Decimal(0))).normalize())
 
     def _resolver_silobolsa(self, conn, datos: dict) -> Revision | tuple[str | None, list[str]]:
         """A qué silobolsa va: una que ya está o una nueva. Devuelve el aviso de lo que cambió, si ya se había mostrado, y los
@@ -585,6 +684,22 @@ class Cosecha:
             error = next((por_que for b, por_que in de_otra if str(b.id) == datos["silobolsa_id"]), "Esa silobolsa ya no está.")
             datos.update(silobolsa_id=None, silobolsa_dicha=None)
             return self._cual(datos, abiertas, error)
+        if datos.get("silobolsa_dicha") and _LA_MISMA.fullmatch(normalizar(datos["silobolsa_dicha"])):
+            if antes := datos.get("bolsa_antes"):                               # «60 a la Casa-02 y 30 a la misma»
+                datos["silobolsa_dicha"] = None
+                if antes["cultivo_id"] != datos["cultivo_id"]:
+                    return self._cual(datos, abiertas, f"La {con_rotulo(antes['nombre'])} es para otro grano.")
+                if antes["silobolsa_id"]:
+                    datos["silobolsa_id"] = antes["silobolsa_id"]
+                    return self._resolver_silobolsa(conn, datos)
+                datos.update(nombre=antes["nombre"], nombre_propuesto=False, silobolsa_nueva=True)
+                return self._resolver_nueva(conn, datos, abiertas)
+            ultima = op.ultima_silobolsa(conn, UUID(datos["ciclo_id"]))
+            suya = [b for b in abiertas if b.id == ultima] or (abiertas if len(abiertas) == 1 else [])
+            datos["silobolsa_dicha"] = None
+            if suya:
+                datos["silobolsa_id"] = str(suya[0].id)
+                return self._resolver_silobolsa(conn, datos)
         if datos.get("silobolsa_dicha") and not datos.get("silobolsa_nueva"):
             dichas = [abiertas[k] for k in _buscar_bolsa(datos["silobolsa_dicha"], [b.nombre for b in abiertas])]
             if len(dichas) == 1:
@@ -633,7 +748,7 @@ class Cosecha:
         if stock is not None and stock < 0:
             avisos.append(f"Ojo: el stock de {datos['vacia']['nombre']} queda en {fmt_numero(stock)}. Revisalo.")
         elif stock is None and not datos.get("sin_vacia"):
-            avisos.append("No hay silobolsas vacías cargadas. No se descuenta stock ni se suma gasto.")
+            avisos += aviso_sin_vacias(conn, datos)
         return " ".join(c for c in (cambio, cambio_vacia) if c) or None, avisos
 
     @staticmethod
@@ -644,8 +759,8 @@ class Cosecha:
 
     def _como_queda(self, conn, datos: dict) -> list[str]:
         """Con la carga ya hecha en el punto de guardado: cuánto queda en la bolsa y cuánto lleva el lote."""
-        antes = a_decimal(datos.get("kg_antes")) or Decimal(0)
-        en_el_mensaje = a_decimal(datos.get("kg_en_bolsa")) or Decimal(0)
+        antes = del_borrador(datos.get("kg_antes")) or Decimal(0)
+        en_el_mensaje = del_borrador(datos.get("kg_en_bolsa")) or Decimal(0)
         kg, _ = op.rindes(conn, [UUID(datos["ciclo_id"])])[UUID(datos["ciclo_id"])]
         kg, ha = kg + antes, Decimal(datos["ha"] or 0)
         lineas = []
@@ -682,7 +797,7 @@ class Cosecha:
         elif falta == "toneladas":
             texto = "¿Cuántas toneladas salieron?"
         elif falta == "kilos":
-            texto = f"¿Son {fmt_numero(datos['toneladas'])} kilos ({_t(a_toneladas(datos['toneladas'], 'kg'))})?"
+            texto = f"¿Son {fmt_numero(datos['toneladas'])} kilos ({_t(a_toneladas(del_borrador(datos['toneladas']), 'kg'))})?"
         elif falta == "reparto":
             texto = "¿Cuántas toneladas fueron a cada lugar?"
         elif falta == "destino":
@@ -741,6 +856,8 @@ class Cosecha:
         en_bolsa = kg([o for o in antes if o.get("destino") == "silobolsa" and misma_bolsa(o)])
         en_bolsa -= kg([o for o in salidas if datos.get("silobolsa_id")
                         and (o.get("origen") or {}).get("silobolsa_id") == datos["silobolsa_id"]])
+        bolsas = [o for o in antes if o.get("destino") == "silobolsa" and o.get("nombre")]
+        datos["bolsa_antes"] = {k: bolsas[-1].get(k) for k in ("silobolsa_id", "nombre", "cultivo_id")} if bolsas else None
         datos.update(nombres_antes=[o["nombre"] for o in antes if o.get("nombre") and not o.get("silobolsa_id")],
                      kg_antes=a_texto(kg([o for o in antes if datos.get("ciclo_id") and o.get("ciclo_id") == datos["ciclo_id"]])),
                      kg_en_bolsa=a_texto(en_bolsa))
@@ -757,10 +874,12 @@ class Cosecha:
                 datos["acopio_id"] = str(acopio)
         if destino == "silobolsa":
             silobolsa, nombre = _uuid(datos.get("silobolsa_id")), datos.get("nombre")
-            if silobolsa is None and datos.get("comparte") and en_serio:
+            if silobolsa is None and (datos.get("comparte") or datos.get("armada")) and en_serio:
                 fila = conn.execute("select id from silobolsa where establecimiento_id = app.establecimiento_id() and "
                                     "anulada_en is null and app.normalizar(nombre) = app.normalizar(%s)", (nombre,)).fetchone()
                 silobolsa = fila[0] if fila else None
+                if fila and datos.get("armada"):
+                    datos["silobolsa_id"] = str(silobolsa)      # la corregida sigue en la suya: no es una nueva
         vacia = None
         if silobolsa is None and datos.get("vacia"):
             vacia = _uuid(datos["vacia"].get("producto_id"))
@@ -781,9 +900,34 @@ class Cosecha:
     def al_corregir(conn, registro_id: UUID, datos: dict, anterior: dict) -> None:
         if datos.get("destino") == anterior.get("destino") == "vendido":
             _conservar_precio(conn, op.movimiento_de_cosecha(conn, registro_id), datos, anterior)
+        lugar = op.empezar_correccion(conn, registro_id)
+        datos["lugar_corregido"] = lugar and {"id": str(lugar.id), "nombre": lugar.nombre, "faltaba": a_texto(lugar.faltaba),
+                                              "cultivo_id": str(lugar.cultivo_id), "silobolsa": lugar.es_silobolsa}
+        if lugar and datos.get("armada") and datos.get("silobolsa_id") == str(lugar.id):
+            datos["silobolsa_id"] = None         # si al anular se va, se arma de nuevo con el mismo nombre
+
+    @staticmethod
+    def alcanza(conn, datos: dict) -> list[str]:
+        """Si corrige una cosecha y de ese lugar ya salió grano, con lo corregido ya cargado. De una silobolsa tiene que alcanzar;
+        de un acopio se avisa, y la base lo marca para revisar (RN-32)."""
+        lugar = datos.get("lugar_corregido")
+        if not lugar:
+            return []
+        id_, cultivo, hay = UUID(lugar["id"]), UUID(lugar["cultivo_id"]), op.existencias(conn)
+        donde = {"silobolsa_id": id_} if lugar["silobolsa"] else {"acopio_id": id_, "cultivo_id": cultivo}
+        if hay.faltante(**donde) <= Decimal(lugar["faltaba"]):
+            return []
+        if not lugar["silobolsa"]:
+            return [f"Ojo: de {lugar['nombre']} ya salió más de lo que entra con este cambio. Queda en {_kg_t(hay.en(**donde))}. "
+                    "Revisalo."]
+        salidas = [f"{_kg_t(s.kg)} ({_COMO_SALIO[s.tipo]} del {formatear_fecha(s.fecha)})" for s in op.salidas_de_silobolsa(conn, id_)]
+        raise ErrorValidacion(f"De la {con_rotulo(lugar['nombre'])} ya salieron {_y(salidas)}, y con ese cambio no alcanza. "
+                              "Si lo que está mal es esa salida, corregila primero.", "lugar_corregido")
 
     def ejecutar(self, conn: psycopg.Connection, datos: dict, hoy: date) -> UUID:
         id_ = op.cargar_cosecha(conn, self._preparar(conn, datos, hoy, en_serio=True))
+        if not datos.get("en_partes"):
+            self.alcanza(conn, datos)
         if datos["destino"] == "silobolsa" and not datos.get("silobolsa_id"):
             datos["armada"] = True
         return id_
@@ -817,13 +961,22 @@ class SalidaGrano:
         return {**_fecha_dicha(extraido.get("fecha_dicha"), referencia),
                 "silobolsa_dicha": _limpio(extraido.get("silobolsa")), "acopio_dicho": _limpio(extraido.get("acopio")),
                 "origen": None, "opciones_origen": None, "cultivo_dicho": _limpio(extraido.get("grano")),
-                "toneladas": a_toneladas(extraido.get("cantidad"), extraido.get("unidad")), "todo": extraido.get("todo") is True,
+                "toneladas": a_toneladas(extraido.get("cantidad"), extraido.get("unidad")), "fraccion": _fraccion(extraido),
+                "todo": extraido.get("todo") is True,
                 "destino_dicho": _limpio(extraido.get("acopio_destino")), "acopio_id": None, "acopio_nombre": None,
                 "opciones_acopio": None, "camiones": camiones if isinstance(camiones, int) and camiones > 0 else None,
                 "campo_dicho": _limpio(extraido.get("campo")), "campo_id": None, "campo_nombre": None, "opciones_campo": None,
                 "humedad": a_texto(extraido.get("humedad")), "carta_porte": _limpio(extraido.get("carta_porte")),
                 "patente": _limpio(extraido.get("patente")), "motivo": MOTIVOS.get(extraido.get("motivo")),
-                **_venta(extraido)}
+                "precio_no_va": self._precio_no_va(extraido), **_venta(extraido)}
+
+    def _precio_no_va(self, extraido: dict) -> bool:
+        return self.tipo != "venta" and _precio_t(extraido) is not None
+
+    @staticmethod
+    def ya_cargada(datos: dict) -> dict:
+        """Los datos de una ya cargada, para corregirla: «la mitad» y «todo» eran de lo que había ese día."""
+        return {**datos, "todo": False, "fraccion": None} if datos.get("toneladas") is not None else datos
 
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:
@@ -836,10 +989,12 @@ class SalidaGrano:
         if _limpio(extraido.get("grano")):
             n.update(cultivo_dicho=_limpio(extraido["grano"]), origen=None, opciones_origen=None)
         t = a_toneladas(extraido.get("cantidad"), extraido.get("unidad"))
-        if t is not None:
-            n.update(toneladas=t, todo=False)
+        if _fraccion(extraido):
+            n.update(toneladas=None, todo=False, fraccion=_fraccion(extraido))
+        elif t is not None:
+            n.update(toneladas=t, todo=False, fraccion=None)
         elif extraido.get("todo") is True:
-            n.update(toneladas=None, todo=True)
+            n.update(toneladas=None, todo=True, fraccion=None)
         if _limpio(extraido.get("acopio_destino")):
             n.update(destino_dicho=_limpio(extraido["acopio_destino"]), acopio_id=None, acopio_nombre=None, opciones_acopio=None)
         if _limpio(extraido.get("campo")):
@@ -850,9 +1005,13 @@ class SalidaGrano:
             n["humedad"] = a_texto(extraido["humedad"])
         n.update({c: _limpio(extraido[c]) for c in ("carta_porte", "patente") if _limpio(extraido.get(c))})
         n["motivo"] = MOTIVOS.get(extraido.get("motivo")) or n.get("motivo")
-        claves = ("fecha", "silobolsa_dicha", "acopio_dicho", "cultivo_dicho", "toneladas", "todo", "destino_dicho", "campo_dicho",
+        claves = ("fecha", "silobolsa_dicha", "acopio_dicho", "cultivo_dicho", "toneladas", "todo", "fraccion", "destino_dicho", "campo_dicho",
                   "camiones", "precio", "tipo_cambio", "condicion", "comprador", "humedad", "carta_porte", "patente", "motivo")
-        return n, [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
+        cambios = [{"campo": c, "antes": datos.get(c), "despues": n.get(c)} for c in claves if n.get(c) != datos.get(c)]
+        n["precio_no_va"] = self._precio_no_va(extraido)
+        if n["precio_no_va"]:                    # no cambia nada, pero hay que contestarlo cada vez que lo dicen
+            cambios.append({"campo": "precio_no_va", "antes": None, "despues": _precio_t(extraido)})
+        return n, cambios
 
     def respuesta_directa(self, datos: dict, campo: str, texto: str, referencia: date) -> dict | None:
         if campo == "fecha":
@@ -863,14 +1022,16 @@ class SalidaGrano:
             return {**datos, "origen": {k: v for k, v in o.items() if k != "nombre"}, "opciones_origen": None} if o else None
         if campo == "toneladas":
             if _TODO.fullmatch(normalizar(texto)):
-                return {**datos, "toneladas": None, "todo": True}
+                return {**datos, "toneladas": None, "todo": True, "fraccion": None}
+            if _LA_MITAD.fullmatch(normalizar(texto)):
+                return {**datos, "toneladas": None, "todo": False, "fraccion": "0.5"}
             t = _toneladas_dichas(texto)
-            return {**datos, "toneladas": t, "todo": False} if t is not None else None
+            return {**datos, "toneladas": t, "todo": False, "fraccion": None} if t is not None else None
         if campo == "destino":
-            n = Cosecha().respuesta_directa(datos, "acopio", texto, referencia)
+            n = Cosecha().respuesta_directa({**datos, "acopio_dicho": datos.get("destino_dicho")}, "acopio", texto, referencia)
             if n is None:
                 return None
-            return {**datos, "acopio_id": n["acopio_id"], "opciones_acopio": None,
+            return {**datos, "acopio_id": n["acopio_id"], "acopio_nuevo": n.get("acopio_nuevo"), "opciones_acopio": None,
                     "destino_dicho": datos.get("destino_dicho") if n["acopio_id"] else n["acopio_dicho"]}
         if campo == "campo":
             o = _elegir(texto, datos.get("opciones_campo"))
@@ -888,11 +1049,11 @@ class SalidaGrano:
         hay = op.existencias(conn).en(silobolsa_id=_uuid(o["silobolsa_id"]), acopio_id=_uuid(o["acopio_id"]),
                                       cultivo_id=UUID(o["cultivo_id"]))
         if self.tipo != "silobolsa_vacia":
-            if datos.get("todo"):
+            if datos.get("todo") or datos.get("fraccion"):
                 if hay <= 0:
-                    datos["todo"] = False
+                    datos.update(todo=False, fraccion=None)
                     return Revision(falta="toneladas", error=f"En {o['lugar']} no queda nada anotado.")
-                datos["toneladas"] = a_texto(hay / 1000)
+                datos["toneladas"] = self._de_lo_que_hay(datos, hay)
             if datos.get("toneladas") is None:
                 return Revision(falta="toneladas")
         falta = {"envio": lambda: _resolver_acopio(conn, datos, "destino_dicho", "destino"),
@@ -908,10 +1069,12 @@ class SalidaGrano:
         except ErrorValidacion as e:
             return _error(e, {"fecha": "fecha", "toneladas": "toneladas", "precio": "precio", "tipo_cambio": "precio",
                               "desde": "origen"})
+        no_va = ([f"El precio no va en {_NO_ES_VENTA[self.tipo]}: no lo anoto. Cuando lo vendas, decime cuánto y a qué precio."]
+                 if datos.get("precio_no_va") else [])
         if self.tipo == "silobolsa_vacia":
             sobra = (f"En los papeles quedaban {_kg_t(hay)}: salen del stock." if hay > 0 else
                      f"Salieron {_kg_t(-hay)} más de lo que se había cargado." if hay < 0 else "En los papeles también estaba vacía.")
-            return Revision(detalle=[sobra, "El rinde de los lotes no cambia."])
+            return Revision(detalle=[sobra, "El rinde de los lotes no cambia."], avisos=no_va)
         queda = hay - Decimal(datos["toneladas"]) * 1000
         if self.tipo == "venta" and datos.get("humedad"):
             detalle.append(f"Humedad: {fmt_numero(datos['humedad'], 1)}%.")
@@ -921,7 +1084,27 @@ class SalidaGrano:
         avisos = [f"Ojo: sale más de lo que hay anotado. Queda en {_kg_t(queda)}. Revisalo."] if queda < 0 else []   # RN-32
         if repetida:                             # RN-08
             avisos.append("Ojo: ya hay otra carga con esa carta de porte. Revisá que no sea la misma.")
-        return Revision(avisos=avisos, detalle=detalle)
+        return Revision(avisos=avisos + no_va, detalle=detalle)
+
+    @staticmethod
+    def _de_lo_que_hay(datos: dict, hay: Decimal) -> str:
+        """Las toneladas de «todo» o de «la mitad». Una fracción es de lo que había antes de las otras salidas del mismo mensaje: «la
+        mitad la vendí y la otra mitad al acopio» son dos mitades iguales. Si entre todas es todo, la última saca lo que queda."""
+        fraccion = Decimal(datos.get("fraccion") or 1)
+        claves = ("cultivo_id", "lugar")
+        antes = [s for s in datos.get("salidas_antes") or [] if all(s["origen"][k] == datos["origen"][k] for k in claves)
+                 and bool(s["origen"]["silobolsa_id"]) == bool(datos["origen"]["silobolsa_id"])]
+        entre_todas = fraccion + sum((Decimal(s["fraccion"] or 0) for s in antes), Decimal(0))
+        if fraccion == 1 or all(s["fraccion"] for s in antes) and abs(entre_todas - 1) < Decimal("0.02"):
+            return a_texto(hay / 1000)
+        habia = hay / 1000 + sum((Decimal(s["toneladas"]) for s in antes), Decimal(0))
+        return a_texto((habia * fraccion).quantize(Decimal("0.001")).normalize())
+
+    @staticmethod
+    def mirar_las_de_antes(datos: dict, antes: list[dict]) -> None:
+        """Las salidas anteriores del mismo mensaje, que todavía no se hicieron."""
+        datos["salidas_antes"] = [{k: o.get(k) for k in ("origen", "toneladas", "fraccion")} for o in antes
+                                  if o.get("origen") and o.get("toneladas")]
 
     def _resolver_origen(self, conn, datos: dict) -> Revision | None:
         """De qué silobolsa o de qué acopio sale. Si hay un solo lugar posible, es ese, y la confirmación lo muestra."""

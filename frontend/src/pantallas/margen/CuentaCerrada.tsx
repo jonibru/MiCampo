@@ -5,12 +5,13 @@ import { useCalculadoras } from "../../api/proyecciones";
 import type { Calculadora } from "../../api/tipos";
 import { puedeVerTodo, useYo } from "../../sesion";
 import { Aviso, Cargando, Encabezado } from "../../ui/comunes";
+import { AvisoReintentar } from "../../ui/Dato";
 import { AvisoIncompletas } from "../../ui/gasto";
 import { SIN_PERMISO_MARGEN } from "../../ui/margen";
 import { useDesdeArriba } from "../../ui/ordenes";
 import { useVolver } from "../../ui/volver";
 import { fechaCorta, hoy } from "../../util/fechas";
-import { formatearImporte, formatearSinCeros } from "../../util/numeros";
+import { formatearImporte, formatearSinCeros, porHa, valorHa } from "../../util/numeros";
 import { cuentaAMano } from "../../util/margen";
 import { DatosLote } from "./DatosLote";
 import { solapaInicial, Solapas, TablaRindes } from "./partes";
@@ -28,16 +29,13 @@ export function CuentaCerrada() {
   useDesdeArriba();
   return (
     <>
-      <Encabezado titulo="¿Cuánto me deja?" detalle={c ? `${c.lote.nombre} · ${c.ciclo.nombre} · ${formatearSinCeros(c.ha)} ha` : undefined} volver={volver} />
+      <Encabezado titulo="Cuentas de rendimiento" detalle={c ? `${c.lote.nombre} · ${c.ciclo.nombre} · ${formatearSinCeros(c.ha)} ha` : undefined} volver={volver} />
       {!veTodo ? (
         <Aviso tipo="atencion">{SIN_PERMISO_MARGEN}</Aviso>
       ) : consulta.isPending ? (
         <Cargando />
       ) : falloSinDatos(consulta) ? (
-        <Aviso tipo="error">
-          {consulta.error.message}{" "}
-          <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-        </Aviso>
+        <AvisoReintentar consulta={consulta} />
       ) : !c ? (
         <section className="hoja"><p style={{ margin: 0 }}>No hay una cuenta de ese lote cerrado.</p></section>
       ) : <Cuentas key={ciclo} c={c} />}
@@ -59,6 +57,7 @@ function Cuentas({ c }: { c: Calculadora }) {
 
 function Cuenta({ c, g, r }: { c: Calculadora; g: NonNullable<Calculadora["guardada"]>; r: NonNullable<Calculadora["resultado"]> }) {
   const usd = (n: string | null) => formatearImporte(n ?? "0", "USD");
+  const usdHa = (n: string | null) => valorHa(n ?? "0");
   return (
     <div className="dos-columnas margen">
       <TablaRindes resultado={r} cuenta={cuentaAMano(c, g)} ha={c.ha} />
@@ -68,15 +67,15 @@ function Cuenta({ c, g, r }: { c: Calculadora; g: NonNullable<Calculadora["guard
         <dl className="datos">
           <dt>Precio de venta</dt><dd className="importes"><span>{usd(g.precio)}</span> <small>por tonelada</small></dd>
           <dt>Flete y comisión</dt><dd className="importes"><span>{usd(g.flete)}</span> <small>por tonelada</small></dd>
-          {g.gastos_a_mano !== null ? <><dt>Gasto, puesto a mano</dt><dd className="importes"><span>{usd(g.gastos_a_mano)}</span> <small>por ha</small></dd></> : (
-            <><dt>Gastado en labores</dt><dd className="importes"><span>{usd(c.gastado_ha)}</span> <small>por ha</small></dd><dt>Faltaba gastar</dt><dd className="importes"><span>{usd(g.falta_gastar)}</span> <small>por ha</small></dd></>
+          {g.gastos_a_mano !== null ? <><dt>Gasto, puesto a mano</dt><dd className="importes"><span>{usdHa(g.gastos_a_mano)}</span> <small>por ha</small></dd></> : (
+            <><dt>Gastado en labores</dt><dd className="importes"><span>{usdHa(c.gastado_ha)}</span> <small>por ha</small></dd><dt>Faltaba gastar</dt><dd className="importes"><span>{usdHa(g.falta_gastar)}</span> <small>por ha</small></dd></>
           )}
-          <dt>Cosecha</dt><dd className="importes"><span>{usd(g.cosecha)}</span> <small>por ha</small></dd>
+          <dt>Cosecha</dt><dd className="importes"><span>{usdHa(g.cosecha)}</span> <small>por ha</small></dd>
           <dt>Campo</dt>
           <dd>{g.campo === "propio" ? "Propio" : `Alquilado, ${formatearSinCeros(g.alquiler ?? "0")} ${g.campo === "alquilado_kg" ? "kg por ha" : "%"}`}</dd>
         </dl>
         {g.gastos_a_mano === null && <AvisoIncompletas cantidad={c.incompletas} />}
-        {c.cargado_despues && <Aviso tipo="atencion">Después de guardarla se cargaron {usd(c.cargado_despues)} por ha: pueden estar también en lo que faltaba gastar.</Aviso>}
+        {c.cargado_despues && <Aviso tipo="atencion">Después de guardarla se cargaron {porHa(c.cargado_despues)}: pueden estar también en lo que faltaba gastar.</Aviso>}
         <p className="suave" style={{ marginBottom: 0 }}>Es la estimación que hiciste a mano, no lo que se cosechó.</p>
       </section>
     </div>

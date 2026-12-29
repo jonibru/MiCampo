@@ -110,11 +110,13 @@ describe("cómo se llega (pedido del 24/12/2026)", () => {
   afterEach(() => vi.unstubAllGlobals());
   const enlace = { name: /^Cuentas de rendimiento/ };
 
-  it.each([["celular", false], ["compu", true]])("desde Más y desde Análisis, en %s, y vuelve a donde estaba", async (_, compu) => {
+  // En la compu está en la barra: Más no la repite (29/12/2026).
+  it.each([["celular", false, [["/mas", "Más"], ["/analisis", "Análisis"]]], ["compu", true, [["/analisis", "Análisis"]]]] as const)("desde donde se ofrece, en %s, y vuelve a donde estaba", async (_, compu, rutas) => {
     if (compu) enLaCompu();
-    for (const [ruta, vuelve] of [["/mas", "Más"], ["/analisis", "Análisis"]]) {
+    for (const [ruta, vuelve] of rutas) {
       const { usuario, unmount } = abrir("dueno", ruta);
-      await usuario.click(await screen.findByRole("link", enlace));
+      await screen.findByRole("heading", { level: 1 });
+      await usuario.click(await within(screen.getByRole("main")).findByRole("link", enlace));
       expect(await screen.findByRole("heading", { level: 1, name: "Cuentas de rendimiento" })).toBeInTheDocument();
       expect(document.querySelector(".pantalla__volver")).toHaveTextContent(vuelve);
       unmount();
@@ -161,7 +163,7 @@ describe("la lista de lotes", () => {
     abrir("dueno", "/cuanto-me-deja/sembrados");
     const lote = await screen.findByRole("link", { name: /^Lote 1/ });
     expect(lote).toHaveAccessibleName("Lote 1, La Loma, 80 ha. Perdés US$ 145,15 por ha con rinde normal, hecho a mano");
-    expect(within(lote).getByText("−US$ 145,15")).toHaveClass("negativo");
+    expect(within(lote).getByText(/^−US\$ 145,15/)).toHaveClass("negativo");
   });
 
   it("entra a la de un lote y vuelve", async () => {
@@ -203,7 +205,7 @@ describe("al cerrar el lote (pedido del 24/12/2026)", () => {
     const lista = await screen.findByRole("list", { name: "Cuentas de lotes cerrados" });
     await usuario.click(within(lista).getByRole("link", { name: "Lote 1, Soja 2026/27 · cerrado el jue 3/12. Deja US$ 191,35 por ha con rinde normal, hecho a mano" }));
     expect(await screen.findByRole("table", { name: "Si el rinde es" })).toBeInTheDocument();
-    expect(renglon(/^Te deja/)).toEqual(["20", "191", "338"]);
+    expect(renglon(/^Te deja/)).toEqual(["19,85", "191,35", "338,35"]);
     const numeros = screen.getByRole("region", { name: "Los números de la cuenta" });
     expect(numeros).toHaveTextContent("US$ 300 por tonelada");
     expect(numeros).toHaveTextContent("Alquilado, 400 kg por ha");
@@ -238,12 +240,12 @@ describe("con los datos del lote (26/12/2026)", () => {
     conDatos();
     await abrirDatos();
     expect(boton("Datos del lote")).toHaveAttribute("aria-pressed", "true");
-    expect(renglon(/^Te deja, en US\$ por ha$/)).toEqual(["20", "191", "338"]);
+    expect(renglon(/^Te deja, en US\$ por ha$/)).toEqual(["19,85", "191,35", "338,35"]);
     expect(paraNoPerder()).toBe("1.419 kg/ha");
     expect(screen.getByText(/Los rindes son los de referencia\./)).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     const sale = screen.getByRole("region", { name: "De dónde sale" });
-    for (const t of ["Precio de ventacargado el", "US$ 300 por tonelada", "Ya gastado", "US$ 84,65 por ha", "Falta gastarhasta US$ 204,65 de referencia", "US$ 120 por ha", "La LomaAlquilado400 kg de soja por ha"])
+    for (const t of ["Precio de ventacargado el", "US$ 300 por tonelada", "Ya gastado", "US$ 84,65 por ha", "Falta gastarhasta US$ 204,65 por ha de referencia", "US$ 120,00 por ha", "La LomaAlquilado400 kg de soja por ha"])
       expect(sale).toHaveTextContent(t);
   });
 
@@ -256,8 +258,8 @@ describe("con los datos del lote (26/12/2026)", () => {
     unmount();
     e.granos["cu-4"] = { precio: "400", flete: "56" };
     await abrirDatos();
-    expect(renglon(/^Te deja/)[1]).toBe("189");
-    expect(screen.getByRole("region", { name: "De dónde sale" })).toHaveTextContent("US$ 100 por ha");
+    expect(renglon(/^Te deja/)[1]).toBe("189,35");
+    expect(screen.getByRole("region", { name: "De dónde sale" })).toHaveTextContent("US$ 100,00 por ha");
   });
 
   it("si falta algo no muestra un margen: dice qué y lleva a cargarlo", async () => {
@@ -282,14 +284,14 @@ describe("con los datos del lote (26/12/2026)", () => {
     await usuario.click(d.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await usuario.click(document.querySelector<HTMLElement>(".pantalla__volver")!);
-    await waitFor(() => expect(renglon(/^Te deja/)[1]).toBe("191"));
+    await waitFor(() => expect(renglon(/^Te deja/)[1]).toBe("191,35"));
   });
 
   it("con una hecha a mano y sin los datos completos, se abre en esa; con los datos, manda la de los datos", async () => {
     ejemplo({ guardada: { normal: "2500" } });
     const { unmount } = abrir("dueno", "/cuanto-me-deja/lo-1");
     expect(await screen.findByRole("button", { name: "Hecho a mano" })).toHaveAttribute("aria-pressed", "true");
-    expect(renglon(/^Te deja/)[1]).toBe("265");
+    expect(renglon(/^Te deja/)[1]).toBe("264,85");
     unmount();
     const e = conDatos();
     e.proyecciones["ci-1"] = { ...GUARDADA, normal: "2500", gastado_al_guardar: "84.65" };
@@ -302,7 +304,7 @@ describe("con los datos del lote (26/12/2026)", () => {
     const { usuario } = await abrirCalculadora();
     await poner(usuario, "Cosecha en US$ por ha", "50");
     await usuario.click(boton("Datos del lote"));
-    expect(renglon(/^Te deja/)[1]).toBe("191");
+    expect(renglon(/^Te deja/)[1]).toBe("191,35");
     await usuario.click(boton("Hecho a mano"));
     expect(campo("Cosecha en US$ por ha")).toHaveValue("50");
   });
@@ -338,7 +340,7 @@ describe("la calculadora de un lote", () => {
     expect(screen.getByText("US$ 84,65 por ha")).toBeInTheDocument();
     expect(renglon(/^Te deja/)).toEqual(["—", "—", "—"]);
     await llenar(usuario);
-    expect(renglon(/^Te deja, en US\$ por ha$/)).toEqual(["20", "191", "338"]);
+    expect(renglon(/^Te deja, en US\$ por ha$/)).toEqual(["19,85", "191,35", "338,35"]);
     expect(renglon(/^En las 80 ha, en US\$$/)).toEqual(["1.588", "15.308", "27.068"]);
     expect(paraNoPerder()).toBe("1.419 kg/ha");
     expect(guardados).toEqual([]);
@@ -399,9 +401,9 @@ describe("la calculadora de un lote", () => {
   it("arranca con los datos del lote", async () => {
     conDatos();
     const { usuario } = await abrirCalculadora();
-    expect(renglon(/^Te deja/)).toEqual(["20", "191", "338"]);
+    expect(renglon(/^Te deja/)).toEqual(["19,85", "191,35", "338,35"]);
     await poner(usuario, "Rinde normal, en kilos por ha", "2500");
-    expect(renglon(/^Te deja/)[1]).toBe("265");
+    expect(renglon(/^Te deja/)[1]).toBe("264,85");
   });
 
   it("los kilos de otro grano no pasan como kilos de este", async () => {
@@ -414,11 +416,11 @@ describe("la calculadora de un lote", () => {
     ejemplo({ guardada: { campo: "propio", alquiler: null } });
     const guardados = pedidos("PUT", /proyeccion$/) as DatosCalculadora[];
     const { usuario } = await abrirCalculadora();
-    expect(renglon(/^Te deja/)[1]).toBe("289");
+    expect(renglon(/^Te deja/)[1]).toBe("289,35");
     await usuario.click(boton("Lo pongo a mano"));
     expect(screen.queryByText("US$ 84,65 por ha")).not.toBeInTheDocument();
     await poner(usuario, "Gasto de toda la campaña en US$ por ha", "200");
-    expect(renglon(/^Te deja/)[1]).toBe("294");
+    expect(renglon(/^Te deja/)[1]).toBe("294,00");
     await usuario.click(boton("Guardar"));
     await screen.findByText("Listo: quedó guardado.");
     expect(guardados[0]).toMatchObject({ gastos_a_mano: "200", falta_gastar: null });
@@ -427,9 +429,9 @@ describe("la calculadora de un lote", () => {
   it("con pérdida lleva el signo y va en rojo", async () => {
     ejemplo({ guardada: { malo: "1000" } });
     await abrirCalculadora();
-    const malo = tabla().getByText("−103");
+    const malo = tabla().getByText("−102,65");
     expect(malo.parentElement).toHaveClass("negativo");
-    expect(tabla().getByText("191").parentElement).not.toHaveClass("negativo");
+    expect(tabla().getByText("191,35").parentElement).not.toHaveClass("negativo");
   });
 
   it("si el flete se come el precio no hay rinde que alcance", async () => {
@@ -444,7 +446,7 @@ describe("la calculadora de un lote", () => {
     const e = ejemplo({ guardada: { gastado_al_guardar: "54.65" } });
     e.labores[0].costos.costo_incompleto = true;
     const { usuario } = await abrirCalculadora();
-    expect(screen.getByText("Desde que lo pusiste se cargaron US$ 30 por ha. Revisalo.")).toBeInTheDocument();
+    expect(screen.getByText("Desde que lo pusiste se cargaron US$ 30,00 por ha. Revisalo.")).toBeInTheDocument();
     expect(screen.getByText("1 labor con costo incompleto")).toBeInTheDocument();
     // Con el gasto a mano, lo cargado no cuenta: los avisos sobran.
     await usuario.click(boton("Lo pongo a mano"));
@@ -485,7 +487,7 @@ describe("la calculadora de un lote", () => {
     const { usuario } = await abrirCalculadora();
     await poner(usuario, "Rinde bajo, en kilos por ha", "1.500");
     expect(screen.getByRole("alert")).toHaveTextContent("¿1.500 son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.");
-    expect(renglon(/^Te deja/)).toEqual(["—", "191", "338"]);
+    expect(renglon(/^Te deja/)).toEqual(["—", "191,35", "338,35"]);
   });
 
   it("si el lote cambió de cultivo mientras tanto, lo dice", async () => {
@@ -517,7 +519,7 @@ describe("la calculadora de un lote", () => {
     estadoSimulada().establecimiento.visibilidad_encargado = "todo";
     const { usuario } = await abrirCalculadora("encargado");
     await poner(usuario, "Rinde normal, en kilos por ha", "2500");
-    expect(renglon(/^Te deja/)[1]).toBe("265");
+    expect(renglon(/^Te deja/)[1]).toBe("264,85");
     expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
     expect(screen.getByText("Podés probar con otros números. La guarda solo el dueño.")).toBeInTheDocument();
     await usuario.click(screen.getByRole("link", { name: "Inicio" }));
@@ -540,21 +542,20 @@ describe("la calculadora de un lote", () => {
 describe("desde el lote", () => {
   it("el detalle del lote lleva a la suya, y vuelve al lote", async () => {
     const { usuario } = abrir("dueno", "/lotes/lo-1");
-    await usuario.click(await screen.findByRole("link", { name: "¿Cuánto me deja?" }));
+    await usuario.click(await screen.findByRole("link", { name: "Cuentas de rendimiento" }));
     expect(await screen.findByText("De dónde sale")).toBeInTheDocument();
     await usuario.click(screen.getByRole("link", { name: "Lote" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Lote 1" })).toBeInTheDocument();
   });
 
-  it("no está si el lote no tiene cultivo, ni para quien ve costos pero no márgenes", async () => {
+  it("sin cultivo abre la de hacer cuentas con ese lote; quien ve costos pero no márgenes no la tiene", async () => {
     const { unmount } = abrir("dueno", "/lotes/lo-2");
-    await screen.findByRole("heading", { name: "Gasto del lote" });
-    expect(screen.queryByRole("link", { name: "¿Cuánto me deja?" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Cuentas de rendimiento" })).toHaveAttribute("href", "/cuanto-me-deja?lote=lo-2");
     unmount();
     estadoSimulada().establecimiento.visibilidad_encargado = "costos";
     abrir("encargado", "/lotes/lo-1");
     await screen.findByRole("heading", { name: "Gasto del lote" });
-    expect(screen.queryByRole("link", { name: "¿Cuánto me deja?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Cuentas de rendimiento" })).not.toBeInTheDocument();
   });
 });
 
@@ -583,7 +584,7 @@ describe("para pagar esta labor, en la orden del plaguero", () => {
     ejemplo({ precio: true });
     await armar();
     expect(await cuenta().findByText("92 kg/ha de soja")).toBeInTheDocument(); // 22,50 ÷ 0,245
-    expect(cuenta().getByText("Son US$ 22,5 por ha, con los productos y la aplicación.")).toBeInTheDocument();
+    expect(cuenta().getByText("Son US$ 22,50 por ha, con los productos y la aplicación.")).toBeInTheDocument();
   });
 
   it("con el campo alquilado en porcentaje cuenta solo lo que queda", async () => {

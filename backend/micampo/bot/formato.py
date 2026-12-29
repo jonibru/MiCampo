@@ -21,13 +21,18 @@ _IVA = ("IVA", "+IVA 21%", "+IVA 10,5%", "Costo total con IVA")
 _GRANO = ("Envío", "Venta", "Alquiler", "Salida sin venta", "Silobolsa vacía")
 _ROTULOS = ("Labor", "Lluvia", "Compra", "Uso", "Cosecha", *_GRANO, *_GASOIL, "Desmonte", "Ciclo", "Costo", *_IVA, "Servicio contratado", "Temporales",
             "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
-            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo")
+            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo", "Ingreso", "Costos", "Con otro rinde", "A dónde fue", "Cómo está hoy", "Ventas", "Precio promedio", "Humedad promedio", "Promedio de todos",
+            "En total", "Cuánto vale lo guardado", "Es de")
 # La silobolsa va con su nombre: «Silobolsa 3: 120 t de girasol…».
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silobolsa(?: [^:\n(]{1,70})?):(?=\s|$)")
 
 # El emoji de una carga, por el rótulo con que empieza la confirmación.
 _CARGAS = {"Labor": "🚜", "Lluvia": "🌧️", "Compra": "🛒", **dict.fromkeys(_GASOIL, "⛽"), "Desmonte": "🌳", "Silobolsa": "🌾", "Uso": "🧰",
-           "Cosecha": "🌻", "Envío": "🚛", "Venta": "💵", "Alquiler": "🌾", "Salida sin venta": "🌾", "Silobolsa vacía": "🌾"}
+           "Cosecha": "🌾", "Envío": "🚛", "Venta": "💵", "Alquiler": "🌾", "Salida sin venta": "🌾", "Silobolsa vacía": "🌾"}
+
+# El de lo que habla de un solo grano: la cosecha, el rinde y el margen (la soja salía con el girasol; Maxi, 28/12/2026).
+_GRANOS = {"girasol": "🌻", "soja": "🫘", "maíz": "🌽", "trigo": "🌾", "sorgo": "🌾", "cebada": "🌾", "algodón": "🌾"}
+_NOMBRA_GRANO = re.compile(r"\b(" + "|".join(_GRANOS) + r")\b", re.IGNORECASE)
 
 # El de una labor, según cuál es (en este orden); las demás, el tractor.
 _LABORES = (("siembra", "🌱"), ("pulverización", "💦"), ("fertilización", "🌿"))
@@ -37,16 +42,22 @@ _HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvi
 MAX_EXTRAS = 2
 _PLATA = ("Costo", "Precio", "Precio anotado", "Total de la factura", "Total")
 _POR_LABOR = ("Por labor", "Por labor, por ha", "Servicios")
-_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:", "Por cultivo:")   # del desglose del gasto: cada una pegada a su lista
+# Del desglose del gasto y del margen: cada una pegada a su lista.
+_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:", "Por cultivo:", "Ingreso:", "Costos:", "Con otro rinde:", "A dónde fue:", "Cómo está hoy:", "Ventas:", "Cuánto vale lo guardado:", "Es de:")
+# En una comparación con varios granos, el nombre de cada uno: «Girasol 2026/27:».
+_UN_GRANO = re.compile(r"^((?:" + "|".join(_GRANOS) + r")(?: \d{4}/\d\d)?):$", re.IGNORECASE)
 _MAS = re.compile(r"^(?:- )?Y \d+ .*más")
 _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 
 # El emoji de una consulta, por una palabra de su primer renglón (en este orden).
-_TEMAS = (("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
-          ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("rinde", "🌻"), ("cosechado", "🌻"), ("silobolsa", "🌾"), ("guardad", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
+_TEMAS = (("te deja us$", "💰"), ("perdés us$", "💰"), ("cuánto deja", "💰"), ("margen", "💰"), ("costo por", "💰"), ("vendido de", "💵"),
+          ("precio de referencia", "💵"), ("resumen", "📋"), ("alquiler de", "🌾"), ("humedad", "🌾"), ("kilos", "🌾"), ("grano ", "🌾"), ("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
+          ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("rinde", "🌾"), ("cosechado", "🌾"), ("silobolsa", "🌾"), ("guardad", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
           ("en el ", "📋"), ("en la ", "📋"), ("últimas", "📋"))
 
-_EMOJIS = ("✅", "⚠️", *_CARGAS.values(), *(e for _, e in _TEMAS), *(e for _, e in _LABORES), "👉")
+_DEL_GRANO = ("te deja us$", "perdés us$", "cuánto deja", "margen", "rinde", "cosechado", "vendido", "humedad", "kilos", "alquiler de")
+
+_EMOJIS = ("✅", "⚠️", *_CARGAS.values(), *(e for _, e in _TEMAS), *(e for _, e in _LABORES), *_GRANOS.values(), "👉")
 _SALUDO = re.compile(r"^Hola [^\n]{1,60} 👋\n\n")      # el primer mensaje del día (textos.saludar)
 _HASTA_DOS_PUNTOS = re.compile(r"^(.+?):(?=\s|$)")
 
@@ -59,9 +70,15 @@ def _carga(rotulo: str) -> str:
 def _de_la_carga(rotulo: str, linea: str) -> str | None:
     """El emoji de una carga; en una labor, el de su tipo («Labor: Siembra de Soja en…»), sin mirar el nombre del lote."""
     if rotulo != "Labor":
-        return _CARGAS.get(_carga(rotulo))
+        return (_del_grano(linea) if rotulo == "Cosecha" else None) or _CARGAS.get(_carga(rotulo))
     que = linea.split(":", 1)[-1].split(" en ")[0].lower()
     return next((e for palabra, e in _LABORES if palabra in que), _CARGAS["Labor"])
+
+
+def _del_grano(linea: str) -> str | None:
+    """El emoji del grano, si la línea nombra uno solo."""
+    granos = {g.lower() for g in _NOMBRA_GRANO.findall(linea)}
+    return _GRANOS[granos.pop()] if len(granos) == 1 else None
 
 
 def _tema(primero: str) -> str | None:
@@ -71,6 +88,8 @@ def _tema(primero: str) -> str | None:
     if rotulo:
         return _de_la_carga(rotulo.group(1), primero)
     bajo = primero.lower()
+    if any(palabra in bajo for palabra in _DEL_GRANO) and (grano := _del_grano(primero)):
+        return grano
     return next((e for palabra, e in _TEMAS if palabra in bajo),
                 "📋" if primero.startswith("En ") and primero.endswith(":") else None)     # «En Lote 5 este mes (…):»
 
@@ -221,6 +240,8 @@ def _formatear(texto: str, *, separar: bool) -> str:
             marca = "" if i == 0 else extra("💰") if rotulo.group(1) in _PLATA else \
                 extra("🚜") if rotulo.group(1) in _POR_LABOR else extra("🧪") if rotulo.group(1) == "Insumos" else ""
             lineas[i] = marca + (_negritas_gasto(linea) if gasto and i else _ROTULO.sub(r"*\1:*", linea, count=1))
+        elif i and _UN_GRANO.match(linea):
+            lineas[i] = f"*{linea}*"
         elif i and _MAS.match(linea):
             lineas[i] = extra("👉") + linea
         elif pregunta and i == len(lineas) - 1:

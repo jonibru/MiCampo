@@ -1,0 +1,26 @@
+nombre = "La silobolsa quedó vacía y en los papeles sobraba: el rinde no cambia"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 100
+silobolsa = "Casa-01"
+
+[[turnos]]
+persona = "Hoy se vació la bolsa Casa 1"
+contiene = ["Silobolsa vacía: Casa-01", "quedaban 100 t", "rinde de los lotes no cambia"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = {}
+lotes = { "Campo Casa/Lote frente" = { t = 100, rinde = 1299, vendido = 0 } }

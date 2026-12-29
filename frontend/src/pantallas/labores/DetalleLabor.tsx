@@ -7,9 +7,10 @@ import { useAnularLabor } from "../../api/labores";
 import type { AnulacionCarga, EdicionLabor, Equipo, Labor } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../../ui/comunes";
+import { AvisoReintentar } from "../../ui/Dato";
 import { IvaAparte } from "../../ui/iva";
 import { fechaLarga, momento } from "../../util/fechas";
-import { formatearImporte, formatearSinCeros } from "../../util/numeros";
+import { enTotal, formatearImporte, formatearSinCeros, porHa } from "../../util/numeros";
 import { useVolver } from "../../ui/volver";
 import { ETIQUETA_UNIDAD } from "./Insumos";
 
@@ -54,10 +55,7 @@ export function DetalleLabor() {
       <>
         <Encabezado titulo="Labor" volver={volver} />
         {consulta.isPending ? <Cargando /> : !noExiste && falloSinDatos(consulta) ? (
-          <Aviso tipo="error">
-            {consulta.error.message}{" "}
-            <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-          </Aviso>
+          <AvisoReintentar consulta={consulta} />
         ) : (
           <section className="hoja">
             <p style={{ marginTop: 0 }}>No encontramos esa labor. Puede estar anulada.</p>
@@ -121,8 +119,8 @@ function Datos({ labor: l, edicion }: { labor: Labor; edicion: EdicionLabor | nu
   const real = verCostos ? l.costo_real : null;
   const tcPesos = real?.moneda === "ARS" ? real.tipo_cambio : verCostos && t?.moneda === "ARS" ? t.tipo_cambio : null;
   // El precio con el que se costeó, que es el del día en que se cargó (RN-10), y no el de hoy.
-  const porHa = costos?.precio_servicio_ha_usd ? `${formatearImporte(costos.precio_servicio_ha_usd, "USD")} por ha` : null;
-  const servicio = costos?.costo_servicio_usd ? [porHa, formatearImporte(costos.costo_servicio_usd, "USD")] : costos && !l.personal_propio ? ["Sin valor cargado"] : null;
+  const servicioHa = costos?.precio_servicio_ha_usd ? porHa(costos.precio_servicio_ha_usd) : null;
+  const servicio = costos?.costo_servicio_usd ? [servicioHa, enTotal(costos.costo_servicio_usd)] : costos && !l.personal_propio ? ["Sin valor cargado"] : null;
   return (
     <div className="tablero">
       <section className="hoja" aria-label="Datos de la labor">
@@ -152,7 +150,7 @@ function Datos({ labor: l, edicion }: { labor: Labor; edicion: EdicionLabor | nu
                     {verCostos && (
                       <span className="lista__secundario importes">
                         {i.precio_unitario_usd ? <span>a {formatearImporte(i.precio_unitario_usd, "USD")} por {u}</span> : <span>Sin precio cargado</span>}
-                        {i.costo_usd && <span>{formatearImporte(i.costo_usd, "USD")}</span>}
+                        {i.costo_usd && <span>{enTotal(i.costo_usd)}</span>}
                       </span>
                     )}
                   </dd>
@@ -168,10 +166,10 @@ function Datos({ labor: l, edicion }: { labor: Labor; edicion: EdicionLabor | nu
           {costos.costo_incompleto && <p style={{ marginTop: 0 }}><span className="etiqueta etiqueta--atencion">Costo incompleto</span></p>}
           {!(costos.costo_incompleto && Number(costos.costo_total_usd) === 0) && (
             <dl className="datos">
-              <dt>Costo por ha</dt><dd className="total">US$ {formatearSinCeros(costos.costo_total_ha_usd)}</dd>
-              <dt className="datos__junto">Costo total</dt><dd className="datos__junto">US$ {formatearSinCeros(costos.costo_total_usd)}</dd>
+              <dt>Costo</dt><dd className="total">{porHa(costos.costo_total_ha_usd)}</dd>
+              <dt className="datos__junto">Costo total</dt><dd className="datos__junto">{enTotal(costos.costo_total_usd)}</dd>
               {servicio && <><dt>Servicio</dt><dd className="importes">{servicio.map((x) => x && <span key={x}>{x}</span>)}</dd></>}
-              {l.insumos.length > 0 && Number(costos.costo_insumos_usd) > 0 && <><dt className={servicio ? "datos__junto" : undefined}>Insumos</dt><dd className={servicio ? "datos__junto" : undefined}>{formatearImporte(costos.costo_insumos_usd, "USD")}</dd></>}
+              {l.insumos.length > 0 && Number(costos.costo_insumos_usd) > 0 && <><dt className={servicio ? "datos__junto" : undefined}>Insumos</dt><dd className={servicio ? "datos__junto" : undefined}>{enTotal(costos.costo_insumos_usd)}</dd></>}
               {/* Cargado en pesos: se ve también el original y el dólar usado (RN-01). En dólares, solo dólares. */}
               {real?.moneda === "ARS" && (
                 <><dt>Dicho en pesos</dt><dd>$ {formatearSinCeros(real.importe)} {real.por === "ha" ? "por ha" : "en total"}</dd></>

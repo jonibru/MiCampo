@@ -12,7 +12,7 @@ mirarlas, con los valores que regían el día del cierre. Se guarda lo que se pu
 (margen.py). Es una estimación: no cambia costos ni stock. La guarda solo el dueño; la ve quien ve todo, porque es un margen
 (RB-18).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
@@ -200,7 +200,7 @@ class DatosDelLote:
     precio_desde: date | None
     flete_t: Decimal | None
     modo: str | None                             # uno de margen.CAMPOS; None: sin definir
-    alquiler: Decimal | None                     # kg por ha o %, según el modo
+    alquiler: Decimal | None                     # kg por ha (la parte de este cultivo) o %, según el modo
     alquiler_cultivo_id: UUID | None             # el grano en que se pagan los kilos
     alquiler_cultivo: str | None
     alquiler_precio_t: Decimal | None            # el precio de ese grano
@@ -222,6 +222,14 @@ class Calculadora:
     datos: DatosDelLote
     guardada: Guardada | None                    # la hecha a mano
     cerrado: date | None = None                  # cuándo se cerró el ciclo; None si sigue en curso
+    pendientes: list[gastos.Pendiente] = field(default_factory=list)          # qué le falta a cada una; el embolsado no está
+    embolsado_usd: Decimal = Decimal(0)          # de todo el lote; ya está sumado en lo gastado
+
+    def con_precio(self, precio_t: Decimal) -> "Calculadora":
+        """La misma cuenta con otro precio de venta, para probar: no guarda nada."""
+        return replace(self, datos=replace(self.datos, precio_t=precio_t),
+                       guardada=self.guardada and replace(self.guardada, precio_t=precio_t,
+                                                          flete_t=self.datos.flete_t if self.guardada.precio_t is None else self.guardada.flete_t))
 
     @property
     def en_otro_grano(self) -> bool:
@@ -321,12 +329,14 @@ def _valor(concepto: str, cultivo: str) -> str:
 
 
 def _datos_de_los_lotes(conn: psycopg.Connection, ciclos: list[UUID]) -> dict[UUID, DatosDelLote]:
-    """El alquiler es de la campaña, así que rige siempre el último que se cargó."""
+    """El alquiler es de la campaña, así que rige siempre el último que se cargó. En kilos se paga una sola vez: si el lote tuvo más
+    de un cultivo en esa campaña, a cada uno le toca una parte igual (decisión del dueño del 29/12/2026). Va por ha del ciclo, para
+    que entre todos sumen el del lote aunque cambien las ha."""
     return {f[0]: DatosDelLote(*f[1:]) for f in conn.execute(
         f"""select c.id, l.campo_id, coalesce(r.rinde_malo, k.rinde_malo), coalesce(r.rinde_normal, k.rinde_normal),
                    coalesce(r.rinde_bueno, k.rinde_bueno), coalesce(r.cosecha_usd_ha, k.cosecha_usd_ha),
                    r.gasto_total_usd_ha, p.valor, p.vigente_desde, coalesce(f.valor, k.flete_comision_usd_t),
-                   a.modo, coalesce(a.kg_ha, a.pct), a.cultivo_id, ka.nombre, pa.valor
+                   a.modo, coalesce(round(a.kg_ha * s.ha / nullif(s.cultivos * c.ha_limpias, 0), 2), a.kg_ha, a.pct), a.cultivo_id, ka.nombre, pa.valor
               from ciclo c join lote l on l.id = c.lote_id join cultivo k on k.id = c.cultivo_id
               cross join lateral (select coalesce(c.fecha_cierre, 'infinity') hasta) h
               left join lateral (select * from referencia_cultivo x where x.establecimiento_id = c.establecimiento_id
@@ -336,6 +346,9 @@ def _datos_de_los_lotes(conn: psycopg.Connection, ciclos: list[UUID]) -> dict[UU
               left join lateral (select * from alquiler_campo x where x.establecimiento_id = c.establecimiento_id
                                     and x.campo_id = l.campo_id and x.campana_anio = c.campana_anio
                                   order by x.orden desc limit 1) a on true
+              cross join lateral (select count(*) cultivos, max(x.ha_limpias) ha from ciclo x
+                                   where x.establecimiento_id = c.establecimiento_id and x.lote_id = c.lote_id
+                                     and x.campana_anio = c.campana_anio) s
               left join cultivo ka on ka.id = a.cultivo_id
               left join lateral {_valor("precio_grano", "a.cultivo_id")} pa on true
              where c.establecimiento_id = app.establecimiento_id() and c.id = any(%s)""", (ciclos,)).fetchall()}
@@ -350,7 +363,7 @@ def _armar(conn: psycopg.Connection, ciclos: list[UUID]) -> list[Calculadora]:
     datos = _datos_de_los_lotes(conn, ciclos)
     return [Calculadora(g.lote_id, g.lote, g.campo, g.ciclo_id, g.ciclo, g.cultivo_id, g.cultivo, g.campana_anio, g.ha_limpias,
                         g.total_ha_usd or Decimal(0), g.incompletas, datos[g.ciclo_id], guardadas.get(g.ciclo_id),
-                        g.fecha_cierre) for g in gastos.gasto_ciclos(conn, ciclos)]
+                        g.fecha_cierre, g.pendientes, g.embolsado_usd) for g in gastos.gasto_ciclos(conn, ciclos)]
 
 
 def calculadora(conn: psycopg.Connection, lote_id: UUID) -> Calculadora | None:
@@ -364,6 +377,12 @@ def calculadora_del_ciclo(conn: psycopg.Connection, ciclo_id: UUID) -> Calculado
     """La de un ciclo sembrado, también si ya se cerró."""
     _controlar(conn)
     return _armar(conn, [ciclo_id])[0]
+
+
+def calculadoras_de_ciclos(conn: psycopg.Connection, ciclos: list[UUID]) -> list[Calculadora]:
+    """Las de esos ciclos sembrados, abiertos o cerrados, tengan o no todos los datos para la cuenta."""
+    _controlar(conn)
+    return _armar(conn, ciclos)
 
 
 def calculadoras(conn: psycopg.Connection) -> Lista:

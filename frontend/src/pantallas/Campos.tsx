@@ -9,6 +9,7 @@ import type { Alquileres, Campo, DatosLote, Lote } from "../api/tipos";
 import { useAlquileres } from "../api/referencias";
 import { puedeVerTodo, useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { surcoDe } from "../ui/surco";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
@@ -50,10 +51,7 @@ export function Campos() {
       {consulta.isPending ? (
         <Cargando />
       ) : falloSinDatos(consulta) ? (
-        <Aviso tipo="error">
-          {consulta.error.message}{" "}
-          <button type="button" className="boton boton--chico" onClick={() => consulta.refetch()}>Reintentar</button>
-        </Aviso>
+        <AvisoReintentar consulta={consulta} />
       ) : consulta.data.campos.length === 0 ? (
         <p className="vacio">{esDueno ? "Todavía no hay campos. Empezá creando uno." : "Todavía no hay campos cargados."}</p>
       ) : (

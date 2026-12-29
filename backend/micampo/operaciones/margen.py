@@ -15,6 +15,17 @@ CAMPOS = ("propio", "alquilado_kg", "alquilado_pct")
 
 
 @dataclass(frozen=True)
+class Partes:
+    """Cómo se llega al margen de un lote, en US$: lo que entra menos cada costo."""
+    entra: Decimal
+    flete: Decimal
+    alquiler: Decimal
+    gastos: Decimal
+    cosecha: Decimal
+    queda: Decimal
+
+
+@dataclass(frozen=True)
 class Cuenta:
     precio_t: Decimal
     flete_t: Decimal                             # flete y comisión
@@ -28,6 +39,16 @@ class Cuenta:
 
     def del_lote(self, rinde: Decimal, ha: Decimal) -> Decimal:
         return _centavos(self._margen(rinde) * Fraction(ha))
+
+    def partes(self, rinde: Decimal, ha: Decimal) -> Partes:
+        """La misma cuenta que del_lote, abierta. El alquiler en kilos vale lo que queda de ellos después del flete."""
+        r, ha = Fraction(rinde), Fraction(ha)
+        neto = (Fraction(self.precio_t) - Fraction(self.flete_t)) / 1000
+        alquiler = (self._kilos_alquiler() * neto if self.campo == "alquilado_kg" else
+                    r * neto * Fraction(self.alquiler) / 100 if self.campo == "alquilado_pct" else Fraction(0))
+        return Partes(*(_centavos(x * ha) for x in (r * Fraction(self.precio_t) / 1000, r * Fraction(self.flete_t) / 1000,
+                                                    alquiler, Fraction(self.gastos_ha), Fraction(self.cosecha_ha),
+                                                    self._margen(rinde))))
 
     def para_no_perder(self) -> Decimal | None:
         """El rinde que deja el margen en cero, en kilos enteros para arriba. None si no hay rinde que alcance."""

@@ -8,6 +8,7 @@ import type { DatosSilobolsa, ProductoConStock, Silobolsa } from "../api/tipos";
 import { puedeVerCostos, useYo } from "../sesion";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { Aviso, Encabezado, useIrAlError, useUnaVez } from "../ui/comunes";
+import { AvisoReintentar } from "../ui/Dato";
 import { conRotulo, toneladas, useDonde } from "../ui/silobolsas";
 import { useOrigen, useVolver } from "../ui/volver";
 import { hoy, sumarDias } from "../util/fechas";
@@ -165,10 +166,9 @@ function FormSilobolsa({ alGuardar }: { alGuardar: (s: Silobolsa) => void }) {
     <form onSubmit={enviar} noValidate aria-label="Cargar silobolsa">
       {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
       {(campos.isError && !campos.data) || (config.isError && !config.data) || (productos.isError && !productos.data) ? (
-        <Aviso tipo="error">
-          No se pudieron traer los lotes, los granos y el stock.{" "}
-          <button type="button" className="boton boton--chico" onClick={() => { void campos.refetch(); void config.refetch(); void productos.refetch(); }}>Reintentar</button>
-        </Aviso>
+        <AvisoReintentar alReintentar={() => { void campos.refetch(); void config.refetch(); void productos.refetch(); }}>
+          No se pudieron traer los lotes, los granos y el stock.
+        </AvisoReintentar>
       ) : null}
 
       <div className="campo">

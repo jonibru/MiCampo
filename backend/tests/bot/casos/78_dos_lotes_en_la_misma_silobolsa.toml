@@ -1,0 +1,35 @@
+nombre = "Al otro día la misma silobolsa se termina de llenar con otro lote"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 1"
+cultivo = "Girasol"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 2"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Ayer sacamos 60 toneladas del lote 1 de Sánchez y empezamos una silobolsa"
+contiene = ["60 t de girasol de Lote 1", "Sanchez-01 (nueva)"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la cosecha"]
+
+[[turnos]]
+persona = "Hoy hicimos 40 mil kilos en el lote 2 de Sánchez y los metimos en la misma bolsa"
+contiene = ["40 t de girasol de Lote 2", "La silobolsa queda con 100 t"]
+no_contiene = ["(nueva)"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la cosecha"]
+
+[resultado]
+cargadas = { cosecha = 2, silobolsa = 1 }
+silobolsas = { "Sanchez-01" = 100 }
+lotes = { "Campo Sanchez/Lote 1" = { t = 60, rinde = 1200 }, "Campo Sanchez/Lote 2" = { t = 40, rinde = 571 } }

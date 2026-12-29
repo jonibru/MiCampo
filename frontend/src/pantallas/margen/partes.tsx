@@ -4,7 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import { conSigno, enPorciento } from "../../ui/margen";
 import type { CuentaMargen } from "../../util/margen";
 import { fraccion, redondo } from "../../util/fracciones";
-import { formatearSinCeros } from "../../util/numeros";
+import { formatearSinCeros, valorHa } from "../../util/numeros";
 
 // Lo que comparten las cuentas de «¿Cuánto me deja?»: la tabla de los tres rindes, que solo se mira, y las dos solapas.
 
@@ -33,8 +33,9 @@ export interface FilaRinde {
   total: string | null;
 }
 
-/** En dólares enteros: los centavos de una estimación no dicen nada. */
+/** Como en todo el panel (29/12/2026): lo que deja por ha, con dos decimales; el total, sin centavos. */
 const enteros = (n: string) => conSigno(redondo(fraccion(n), 0));
+const conCentavos = (n: string) => `${n.startsWith("-") ? "−" : ""}${valorHa(n.replace("-", "")).replace("US$ ", "")}`;
 
 /** Un renglón por rinde: los kilos, lo que deja por ha con el % chico al lado y el total en las ha. El normal, destacado. */
 export function TablaDeRindes({ filas, ha, titulo }: { filas: FilaRinde[]; ha: string; titulo: string }) {
@@ -47,7 +48,7 @@ export function TablaDeRindes({ filas, ha, titulo }: { filas: FilaRinde[]; ha: s
           <tr key={f.nombre} className={n === 1 ? "rindes__normal" : undefined}>
             <th scope="row">{f.nombre}</th>
             <td>{f.rinde}</td>
-            <td className={`rindes__deja${signo(f.porHa)}`}><b>{f.porHa === null ? "—" : enteros(f.porHa)}</b>{f.pct !== null && <> <small>{enPorciento(f.pct)}</small></>}</td>
+            <td className={`rindes__deja${signo(f.porHa)}`}><b>{f.porHa === null ? "—" : conCentavos(f.porHa)}</b>{f.pct !== null && <> <small>{enPorciento(f.pct)}</small></>}</td>
             <td className={`rindes__total${signo(f.total)}`}>{f.total === null ? "—" : enteros(f.total)}</td>
           </tr>
         ))}

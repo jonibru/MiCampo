@@ -1,0 +1,48 @@
+nombre = "Una venta en condición 2 y un alquiler pagado con grano, de la misma silobolsa"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 1"
+cultivo = "Girasol"
+gasto_ha = 100
+
+[[referencias]]
+cultivo = "Girasol"
+precio = 350
+flete = 50
+cosecha = 60
+
+[[alquileres]]
+campo = "Campo Sanchez"
+modo = "alquilado_pct"
+alquiler = 20
+
+[[cosechas]]
+campo = "Campo Sanchez"
+lote = "Lote 1"
+t = 100
+silobolsa = "Casa-01"
+
+[[turnos]]
+persona = "Hoy vendí 30 toneladas de la Casa 1 a 330 dólares en condición 2"
+contiene = ["Venta: 30 t de girasol de Casa-01", "Precio: US$ 330", "Condición 2", "quedan 70 t"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué la venta"]
+
+[[turnos]]
+persona = "Le entregué 20 toneladas de la Casa 1 a Sánchez por el alquiler"
+contiene = ["Alquiler: 20 t de girasol de Casa-01", "quedan 50 t"]
+no_contiene = ["Venta:"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué el pago del alquiler"]
+
+[resultado]
+silobolsas = { "Casa-01" = 50 }
+sin_precio = 0
+lotes = { "Campo Sanchez/Lote 1" = { t = 100, rinde = 2000, vendido = 30 , queda = 16720 } }

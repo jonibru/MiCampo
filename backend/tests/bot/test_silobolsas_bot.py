@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 from db.helpers import crear_establecimiento
+from micampo.bot import consulta_granos
 from micampo.bot.cargas.silobolsa import Silobolsa, a_toneladas, es_la_casa, nombre_dicho
 from micampo.bot.formato import formatear
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
@@ -405,9 +406,11 @@ def test_la_lista(est, cargar, preguntar):
     cargar("Silobolsa 1", "150", "Sorgo")
     cargar("Silobolsa 3", "120", "Girasol", "Sanchez/Lote 5", fecha=date(2026, 12, 2))
     assert preguntar("¿qué silobolsas tengo?", consulta="silobolsas") == (
-        "Tenés 2 silobolsas (270 t):\n- Silobolsa 3: 120 t de girasol, en Lote 5 (Sanchez)\n- Silobolsa 1: 150 t de sorgo, en la casa")
+        "Tenés 2 silobolsas (270 t):\n- Silobolsa 3: 120 t de girasol, en Lote 5 (Sanchez)\n- Silobolsa 1: 150 t de sorgo, en la casa\n"
+        "Para saber cuánta plata es, falta el precio de referencia de sorgo y girasol. " + consulta_granos.DONDE_PRECIO)
     assert preguntar("¿cuánto girasol?", consulta="silobolsas", cultivo="girasol") == (
-        "Girasol en silobolsas: 120 t en 1:\n- Silobolsa 3: 120 t, en Lote 5 (Sanchez)")
+        "Girasol en silobolsas: 120 t en 1:\n- Silobolsa 3: 120 t, en Lote 5 (Sanchez)\n"
+        "Para saber cuánta plata es, falta el precio de referencia de girasol. " + consulta_granos.DONDE_PRECIO)
     assert preguntar("¿cuánto maíz?", consulta="silobolsas", cultivo="maíz") == "No tenés maíz en silobolsas."
     assert preguntar("¿cuánta colza?", consulta="silobolsas", cultivo="colza") == "No conozco el grano «colza»."
 
@@ -422,7 +425,7 @@ def test_muchas_se_cortan(est, cargar, preguntar):
         cargar(f"Silobolsa {n}", "10")
     texto = preguntar("¿silobolsas?", consulta="silobolsas")
     assert texto.startswith("Tenés 12 silobolsas (120 t):") and texto.count("\n- ") == 10
-    assert texto.endswith("Y 2 más en el panel.")
+    assert "\nY 2 más en el panel.\n" in texto
 
 
 def test_que_se_hizo_en_el_lote_incluye_la_silobolsa(est, cargar, preguntar):

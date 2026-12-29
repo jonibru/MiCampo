@@ -6,6 +6,7 @@ import { useBuscarProductos, useCrearProducto, useProductos, useProductosParaEle
 import type { CategoriaProducto, ItemDatosCompra, ResultadoProducto, TipoRepuesto, UnidadProducto } from "../../api/tipos";
 import { puedeVerCostos, useYo } from "../../sesion";
 import { Aviso, useUnaVez } from "../../ui/comunes";
+import { AvisoReintentar } from "../../ui/Dato";
 import { Icono } from "../../ui/iconos";
 import { hoy, sumarDias } from "../../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../../util/numeros";
@@ -152,10 +153,7 @@ export function BuscadorProducto({ admite, alElegir, alArmarNuevo, alCrearNuevo,
             </ul>
           )}
           {fallo && (
-            <Aviso tipo="error">
-              No se pudo buscar. Fijate si tenés señal.
-              <button type="button" className="boton boton--chico" onClick={() => void consulta.refetch()}>Reintentar</button>
-            </Aviso>
+            <AvisoReintentar consulta={consulta}>No se pudo buscar. Fijate si tenés señal.</AvisoReintentar>
           )}
           {!esperando && !fallo && resultados.length === 0 && (
             <p className="suave">{porQueNo && encontrados.length > 0 ? porQueNo(encontrados[0]) : "No hay ningún producto con ese nombre."}</p>

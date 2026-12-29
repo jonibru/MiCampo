@@ -1,0 +1,16 @@
+nombre = "Cosecha en un lote sin siembra cargada: explica que falta la siembra"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 50 toneladas en el lote molino"
+contiene = ["siembra"]
+no_contiene = ["¿La cargo?"]
+
+[resultado]
+cargadas = { cosecha = 0 }

@@ -1,5 +1,5 @@
 import type { ParaPagar } from "../api/tipos";
-import { formatearImporte, formatearSinCeros } from "../util/numeros";
+import { formatearSinCeros, porHa } from "../util/numeros";
 
 // Piezas de «¿Cuánto me deja?» (mejoras de diciembre, punto 2) que también usa la orden del plaguero.
 
@@ -19,7 +19,7 @@ export const enumerar = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.s
 
 /** Con cuántos kilos por ha se paga la labor de una orden, o qué precio falta para saberlo. El título lo pone cada pantalla. */
 export function ParaPagarLabor({ pago: p }: { pago: ParaPagar }) {
-  const costo = p.costo_ha !== null && `Son ${formatearImporte(p.costo_ha, "USD")} por ha, con los productos y la aplicación.`;
+  const costo = p.costo_ha !== null && `Son ${porHa(p.costo_ha)}, con los productos y la aplicación.`;
   return (
     <div className="para-pagar">
       {p.kg_ha !== null ? <p className="total">{formatearSinCeros(p.kg_ha)} kg/ha de {p.grano.toLowerCase()}</p>

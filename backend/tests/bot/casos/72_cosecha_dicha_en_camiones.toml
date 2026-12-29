@@ -1,0 +1,31 @@
+nombre = "Cuatro camiones, uno al acopio y tres al puerto"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[lotes]]
+campo = "Belgrano"
+nombre = "Sur"
+ha = 50
+
+[[siembras]]
+campo = "Belgrano"
+lote = "Sur"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy salieron 4 camiones de girasol del lote sur de Belgrano, de 30.500 kilos cada uno. Uno fue a la Unión Agrícola y los otros 3 directo al puerto"
+contiene = ["la tonelada"]
+
+[[turnos]]
+persona = "todavía no sé"
+contiene = ["30,5 t de girasol de Sur", "Unión Agrícola", "91,5 t de girasol de Sur", "2.440 kg/ha"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué las 2"]
+
+[resultado]
+cargadas = { cosecha = 2 }
+acopios = { "Unión Agrícola" = 30.5 }
+sin_precio = 91.5
+lotes = { "Belgrano/Sur" = { t = 122, rinde = 2440, vendido = 91.5 } }

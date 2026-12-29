@@ -1,0 +1,20 @@
+nombre = "Vendido al puerto con el precio en pesos"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[turnos]]
+persona = "Hoy cosechamos 90 toneladas en el lote 3, se vendió todo en el puerto a 350 mil pesos la tonelada"
+contiene = ["90 t de girasol de Lote 3", "350.000", "US$ 350"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+sin_precio = 0
+lotes = { "Campo Sanchez/Lote 3" = { vendido = 90 } }

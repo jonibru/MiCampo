@@ -6,8 +6,9 @@ mismos números que el panel (HU-07).
 
 Permisos por rol (RB-18): las lluvias y el stock los ven el dueño y el encargado; el stock se dice en cantidades,
 nunca con importes. El gasto por lote y campaña (consulta_gasto) y lo que deja un lote según la
-calculadora (consulta_margen) pasan por app.visibilidad antes de responder; el margen real y las ventas quedan para el
-piloto 2.
+calculadora (consulta_margen), o según lo que se cosechó, pasan por app.visibilidad antes de responder. Las comparaciones
+(consulta_comparacion), las ventas, el alquiler en grano y el resumen de la cosecha (consulta_ventas) dicen los kilos a todos y la
+plata solo a quien la ve (pedido de Maxi del 29/12/2026).
 
 Gasoil (RF-45, decisión del 23/12/2026): lo comprado y lo que trajeron, sin ser stock ni costo. «¿Cuánto me queda?» se
 responde con el saldo a favor (saldo_combustible) y un período, con las mismas cargas que lista el panel
@@ -25,7 +26,10 @@ from datetime import date, timedelta
 
 import psycopg
 
-from micampo.bot import consulta_compras, consulta_gasto, consulta_granos, consulta_listas, consulta_lote, consulta_margen
+from micampo.bot import (
+    consulta_comparacion, consulta_compras, consulta_gasto, consulta_granos, consulta_listas, consulta_lote, consulta_margen,
+    consulta_ventas,
+)
 from micampo.bot.cargas.comun import fmt_numero, fmt_plata, lineas_iva
 from micampo.bot.cargas.productos import con_equivalencia, los_que_coinciden
 from micampo.bot.textos import normalizar
@@ -40,16 +44,17 @@ from micampo.operaciones.productos import RESULTADOS, buscar_productos, listar_p
 PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este_mes", "mes_pasado", "mes",
             "este_anio", "anio")
 # Las consultas que pueden quedar esperando que se elija de una lista (consulta_lote.Elegir): un lote o un producto.
-CON_ELECCION = ("historial", "gasto", "margen", "rinde", "quien_cargo", "stock")
+CON_ELECCION = ("historial", "gasto", "margen", "rinde", "comparacion", "alquiler", "quien_cargo", "stock")
 CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "margen", "rinde", "lotes", "productos",
-             "silobolsas", "quien_cargo", "compras", "no_disponible")
+             "silobolsas", "comparacion", "ventas", "alquiler", "resumen", "precio", "quien_cargo", "compras", "no_disponible")
 MAX_CARGAS_GASOIL = 5
 MAX_DIAS_DETALLE = 7
 MAX_REPUESTOS = 10
 
 NO_DISPONIBLE = ("Por ahora te puedo decir cuánto llovió, cuánto gasoil tenés a favor o se cargó, cuánto stock tenés de "
                  "un producto o de los repuestos de una máquina, la lista de tus lotes, de tus productos o de tus "
-                 "silobolsas, cuánto rindió un lote, qué se hizo en un lote o un campo, quién cargó algo, qué compraste y a cuánto, cuánto se lleva gastado en un "
+                 "silobolsas, cuánto rindió un lote y a dónde fue el grano, comparar lotes, campos, variedades o "
+                 "insumos, qué vendiste, un resumen de la cosecha, qué se hizo en un lote o un campo, quién cargó algo, qué compraste y a cuánto, cuánto se lleva gastado en un "
                  "lote, una campaña o el establecimiento y cuánto te deja un lote. Lo demás fijate en el panel.")
 NO_ENTENDI_PERIODO = "No entendí de qué período. Probá, por ejemplo: «¿cuánto llovió este mes?»."
 FALTA_LOTE = consulta_lote.FALTA_LOTE
@@ -322,6 +327,17 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
         return consulta_compras.responder(conn, eleccion, referencia, periodo)
     if eleccion.get("consulta") == "margen":
         return consulta_margen.responder(conn, eleccion)
+    if eleccion.get("consulta") == "comparacion":
+        return consulta_comparacion.responder(conn, eleccion, referencia)
+    if eleccion.get("consulta") == "ventas":
+        periodo = None
+        if eleccion.get("periodo") is not None:
+            periodo = resolver_periodo(eleccion, referencia)
+            if periodo is None:
+                return NO_ENTENDI_PERIODO, {"consulta": "ventas", "periodo": None}
+        return consulta_ventas.ventas(conn, eleccion, periodo)
+    if eleccion.get("consulta") in ("alquiler", "resumen", "precio"):
+        return getattr(consulta_ventas, eleccion["consulta"])(conn, eleccion)
     if eleccion.get("consulta") == "rinde":
         return consulta_granos.rinde(conn, eleccion)
     if eleccion.get("consulta") == "repuestos":

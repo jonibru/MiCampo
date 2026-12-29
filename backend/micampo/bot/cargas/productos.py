@@ -2,7 +2,8 @@
 
 RB-19: si no está en el establecimiento, se busca en el catálogo y se agrega al cargar. RB-26: si coincide con varios,
 va la lista numerada con el nombre visible y el precio (sin precio para quien no ve costos, RB-18), y se responde
-con el número. RB-28: si no está en ningún lado, se crea en la misma carga; si hay parecidos pero ninguno exacto,
+con el número; en una labor o una orden, si solo cambian en la concentración y uno solo tiene stock, va ese sin preguntar
+(decisión del 29/12/2026). RB-28: si no está en ningún lado, se crea en la misma carga; si hay parecidos pero ninguno exacto,
 la lista suma "Ninguno, crearlo nuevo". Si la búsqueda no encuentra nada pero hay uno con las mismas consonantes
 («randap», Roundup), se pregunta si es ese antes de crear uno nuevo; nunca se elige solo. La categoría y la unidad
 del nuevo salen de lo dicho o se preguntan.
@@ -100,7 +101,7 @@ def elegir_producto(item: dict, opcion: dict) -> None:
     item.update(producto_id=opcion["producto_id"], catalogo_id=opcion["catalogo_id"], nombre=opcion["nombre"],
                 unidad_producto=opcion["unidad"], cultivo_id=opcion["cultivo_id"],
                 precio_usd=opcion.get("precio_usd"), categoria_producto=opcion.get("categoria"), opciones=None,
-                ofrecer_nuevo=False, por_consonantes=False, es_el_mismo=False)
+                ofrecer_nuevo=False, por_consonantes=False, es_el_mismo=False, por_stock=False)
 
 
 def nombre_opcion(o: dict) -> str:
@@ -230,6 +231,20 @@ def _resolver_por_nombre(conn, item: dict, encontrados: list, descartados: set) 
     return True
 
 
+def _el_que_tiene_stock(conn, item: dict, encontrados: list):
+    """El único con stock entre varios que solo cambian en la concentración («glifosato» y hay 66%, 69% y 79%), o None si hay
+    que preguntar. En una compra no: se compra también lo que no hay. Tampoco si se dijo una concentración, si la persona
+    ya dijo que no era uno de ellos o si el que tiene stock no va en la unidad dicha."""
+    if item.get("en_compra") or item.get("descartados") or concentracion_dicha(item["producto_dicho"]):
+        return None
+    if len({_sin_concentracion(e.nombre) for e in encontrados}) > 1:
+        return None
+    con_stock = {f[0] for f in conn.execute("select producto_id from stock_producto where producto_id = any(%s) and stock > 0",
+                                            ([e.producto_id for e in encontrados if e.producto_id],)).fetchall()}
+    hay = [e for e in encontrados if e.producto_id in con_stock]
+    return hay[0] if len(hay) == 1 and unidad_compatible(unidad_dicha(item), hay[0].unidad) else None
+
+
 def resolver(conn, item: dict, nuevo) -> bool:
     """Busca el producto dicho. Devuelve True si hay que preguntar cuál es (lista numerada). `nuevo(item)` arma el
     producto nuevo cuando no está en ningún lado."""
@@ -269,6 +284,11 @@ def resolver(conn, item: dict, nuevo) -> bool:
         elegir_producto(item, como_opcion(unico[0]))
         return False
     if encontrados:
+        con_stock = _el_que_tiene_stock(conn, item, encontrados)
+        if con_stock:
+            elegir_producto(item, como_opcion(con_stock))
+            item["por_stock"] = True                          # la confirmación lo dice
+            return False
         # RB-26: varios con ese nombre. RB-28: si ninguno es exacto, también "Ninguno, crearlo nuevo".
         item["opciones"] = como_opciones(encontrados[:RESULTADOS])
         item["ofrecer_nuevo"] = not exactos
@@ -354,6 +374,11 @@ def concentracion_dicha(texto: str | None) -> str | None:
     return m.group(1).replace(".", ",") if m else None
 
 
+def _sin_concentracion(nombre: str) -> str:
+    """«Glifosato 79% sólido» es «glifosato»."""
+    return re.sub(r" (?:liquido|solido)$", "", normalizar(_CONCENTRACION.sub(" ", nombre)))
+
+
 def _con_porcentaje(dicho: str) -> str:
     """El nombre como se guarda: «Glufosinato al 80 por ciento» es «Glufosinato 80%»."""
     return " ".join(_CONCENTRACION.sub(r" \1% ", dicho).split())
@@ -403,7 +428,7 @@ def cambiar_concentracion(items: list[dict], dicho: str, texto: str) -> dict | N
     item = mismos[0]
     item.update(descartados=_descartar(item), producto_dicho=_con_porcentaje(dicho), producto_id=None, catalogo_id=None,
                 categoria=item.get("categoria") or item.get("categoria_producto"), nombre=None, unidad_producto=None,
-                cultivo_id=None, precio_usd=None, opciones=None, ofrecer_nuevo=False, por_consonantes=False, nuevo=None)
+                cultivo_id=None, precio_usd=None, opciones=None, ofrecer_nuevo=False, por_consonantes=False, nuevo=None, por_stock=False)
     recuperar_dicho(item)
     return item
 

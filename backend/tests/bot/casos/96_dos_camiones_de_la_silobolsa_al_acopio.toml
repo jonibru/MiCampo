@@ -1,0 +1,27 @@
+nombre = "Dos camiones de una silobolsa a un acopio"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Casa"
+lote = "Lote frente"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Casa"
+lote = "Lote frente"
+t = 100
+silobolsa = "Casa-01"
+
+[[turnos]]
+persona = "Hoy mandamos 2 camiones de 30 toneladas cada uno de la Casa 1 a la Unión Agrícola"
+contiene = ["Envío: 60 t de girasol de Casa-01", "Unión Agrícola", "quedan 40 t"]
+
+[[turnos]]
+persona = "Sí"
+contiene = ["cargué"]
+
+[resultado]
+silobolsas = { "Casa-01" = 40 }
+acopios = { "Unión Agrícola" = 60 }
+lotes = { "Campo Casa/Lote frente" = { t = 100, vendido = 0 } }

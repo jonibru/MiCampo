@@ -8,6 +8,7 @@ import { DatosGuardados } from "./ui/DatosGuardados";
 import { Entrar } from "./pantallas/Entrar";
 import { CrearCuenta } from "./pantallas/CrearCuenta";
 import { Analisis } from "./pantallas/Analisis";
+import { Buscador } from "./pantallas/Buscador";
 import { Campos } from "./pantallas/Campos";
 import { CargarGasoil } from "./pantallas/CargarGasoil";
 import { Compras } from "./pantallas/Compras";
@@ -43,7 +44,9 @@ import { CuentaCerrada } from "./pantallas/margen/CuentaCerrada";
 import { DetalleLote } from "./pantallas/DetalleLote";
 import { Valores } from "./pantallas/Valores";
 import { esSinAcceso, puedeVerTodo, useSesion, useYo } from "./sesion";
-import { Aviso, Cargando, Dialogo } from "./ui/comunes";
+import { Aviso, Dialogo } from "./ui/comunes";
+import { CARGAS, type Carga } from "./ui/cargas";
+import { Chimango } from "./ui/Chimango";
 import { NOMBRE_CARGA, ProveedorCargaEnCurso, useCargaSinGuardar, type TipoCarga } from "./ui/cargaEnCurso";
 import { Icono, type NombreIcono } from "./ui/iconos";
 import { useCompu } from "./ui/pantalla";
@@ -57,7 +60,7 @@ const INICIO: Seccion = { ruta: "/inicio", texto: "Inicio", icono: "inicio", tam
 const LOTES: Seccion = { ruta: "/lotes", texto: "Lotes", icono: "lotes", tambien: ["/aplicacion"] };
 const HISTORIAL: Seccion = { ruta: "/historial", texto: "Historial", icono: "historial", tambien: ["/labores"] };
 /** Cuentas de rendimiento, la calculadora y lo que deja cada lote: solo para quien ve todo (RB-18). */
-const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Rendimiento", icono: "calculadora", tambien: [] };
+const CALCULADORA: Seccion = { ruta: "/cuanto-me-deja", texto: "Cuentas de rendimiento", icono: "calculadora", tambien: [] };
 /**
  * Secciones (RF-43, rediseño del 24/12/2026). En el celular, cuatro abajo con "Cargar" en el medio; en la compu hay lugar
  * para más y van arriba, en una fila. `tambien`: rutas que dependen de esa sección y la dejan marcada.
@@ -74,18 +77,6 @@ const SECCIONES_COMPU: Seccion[] = [
 ];
 /** "Cargar" va en el medio de la barra del celular, después de Lotes. */
 const LUGAR_DE_CARGAR = 2;
-
-/** Lo que abre "Cargar". */
-const CARGAS: { tipo: TipoCarga; a: string; titulo: string; detalle: string; icono: NombreIcono }[] = [
-  { tipo: "labor", a: "/labores/nueva", titulo: "Labor", detalle: "Siembra, pulverización, carpida", icono: "labor" },
-  { tipo: "orden", a: "/ordenes/nueva", titulo: "Orden para el plaguero", detalle: "Qué va en cada tachada, para mandarle", icono: "pulverizacion" },
-  { tipo: "cosecha", a: "/cosecha/nueva", titulo: "Cosecha", detalle: "Cuánto salió de un lote y a dónde fue", icono: "cosecha" },
-  { tipo: "lluvia", a: "/lluvias", titulo: "Lluvia", detalle: "Milímetros del día", icono: "lluvia" },
-  { tipo: "gasoil", a: "/gasoil/nuevo", titulo: "Gasoil que trajeron", detalle: "Litros que llegaron o retiraste", icono: "gasoil" },
-  { tipo: "compra", a: "/compras/nueva", titulo: "Compra", detalle: "Insumos o gasoil que compraste", icono: "compra" },
-  { tipo: "silobolsa", a: "/silobolsas/nueva", titulo: "Silobolsa", detalle: "Una que ya estaba llena, sin cargar la cosecha", icono: "silobolsa" },
-  { tipo: "uso", a: "/usos/nuevo", titulo: "Uso de insumo", detalle: "Silobolsas, repuestos y otros que usaste", icono: "producto" },
-];
 
 /** Pantallas de carga: no marcan ninguna sección, porque cargar no es consultar. */
 const RUTAS_DE_CARGA = ["/labores/nueva", "/gasoil/nuevo", "/compras/nueva", "/silobolsas/nueva", "/cosecha/nueva", "/granos/sacar", "/usos/nuevo", "/ordenes/nueva"];
@@ -193,24 +184,31 @@ function ConSesion() {
   );
 }
 
-/** La franja con el logo; en la compu lleva además las secciones (`children`). */
-function Cabecera({ children }: { children?: ReactNode }) {
+/** La franja con el logo y la lupa del buscador; en la compu lleva además las secciones (`children`). */
+function Cabecera({ children, alBuscar }: { children?: ReactNode; alBuscar?: () => void }) {
+  const compu = useCompu();
   return (
     <div className="cabecera">
       <div className="cabecera__adentro">
         <img src={logo} alt="Mi Campo" width={840} height={299} />
+        {alBuscar && (
+          <button type="button" className="lupa" aria-label="Buscar" aria-haspopup="dialog" aria-keyshortcuts="Control+K" onClick={alBuscar}>
+            <Icono nombre="buscar" tamano={compu ? 20 : 26} />
+            {compu && <span aria-hidden="true">Buscar</span>}
+          </button>
+        )}
         {children}
       </div>
     </div>
   );
 }
 
-/** Solo mientras se abre el panel. Cada sección conserva su propio Cargando. */
+/** Solo mientras se abre el panel. Adentro de cada pantalla se espera con renglones grises (Cargando). */
 function EsperaInicial({ texto }: { texto?: string }) {
   return (
     <main className="espera-inicial">
       <Cabecera />
-      <Cargando texto={texto} />
+      <div className="espera-inicial__centro" role="status"><Chimango /><span>{texto ?? "Cargando…"}</span></div>
     </main>
   );
 }
@@ -230,14 +228,28 @@ function CargandoCuenta() {
 
 function Marco() {
   // La ruta acepta barra final y mayúsculas: la sección marcada también.
-  const pathname = useLocation().pathname.replace(/\/+$/, "").toLowerCase();
+  const { pathname: ruta, search } = useLocation();
+  const pathname = ruta.replace(/\/+$/, "").toLowerCase();
   const compu = useCompu();
   const yo = useYo();
   const verMargen = !!yo.data && puedeVerTodo(yo.data);
   const [cargando, setCargando] = useState(false);
+  const [buscando, setBuscando] = useState(false);
   const enCarga = RUTAS_DE_CARGA.includes(pathname);
   // Al cambiar de pantalla (por ejemplo, con el botón Atrás del celular) el menú de cargar no queda abierto.
-  useEffect(() => setCargando(false), [pathname]);
+  useEffect(() => { setCargando(false); setBuscando(false); }, [pathname]);
+  // Ctrl+K (o Cmd+K) abre el buscador, salvo que haya otro diálogo a la vista.
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "k" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      e.preventDefault();
+      if (!document.querySelector("[role=dialog]")) setBuscando(true);
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, []);
+  // El producto que se eligió en el buscador va en la dirección: si ya se estaba en Stock, la pantalla arranca de nuevo con ese.
+  const producto = new URLSearchParams(search).get("producto") ?? "";
 
   const enlace = (s: Seccion) => {
     const activa = !enCarga && [s.ruta, ...s.tambien].some((r) => pathname === r || pathname.startsWith(`${r}/`));
@@ -259,13 +271,13 @@ function Marco() {
   return (
     <ProveedorCargaEnCurso>
     <div className="app">
-      <Cabecera>
+      <Cabecera alBuscar={() => setBuscando(true)}>
         {compu && <nav className="barra" aria-label="Secciones">{SECCIONES_COMPU.filter((s) => s !== CALCULADORA || verMargen).map(enlace)}{cargar}</nav>}
       </Cabecera>
       <main className="contenido">
         <DatosGuardados />
         {/* La clave hace que cada pantalla nueva entre con su animación (estilos.css, .pantalla-entra). */}
-        <div key={pathname} className="pantalla-entra"><PantallaConError><Outlet /></PantallaConError></div>
+        <div key={`${pathname} ${producto}`} className="pantalla-entra"><PantallaConError><Outlet /></PantallaConError></div>
       </main>
       {!compu && (
         <nav className="barra" aria-label="Secciones">
@@ -275,6 +287,7 @@ function Marco() {
         </nav>
       )}
       {cargando && <CargarDatos alCerrar={() => setCargando(false)} />}
+      {buscando && <Buscador alCerrar={() => setBuscando(false)} />}
       <GuardiaSalida />
     </div>
     </ProveedorCargaEnCurso>
@@ -286,11 +299,11 @@ function CargarDatos({ alCerrar }: { alCerrar: () => void }) {
   const origen = useOrigen();
   const sinGuardar = useCargaSinGuardar();
   // Elegir otra carga con una a medias pregunta antes de descartarla.
-  const [aDescartar, setADescartar] = useState<{ carga: (typeof CARGAS)[number]; perdida: TipoCarga } | null>(null);
+  const [aDescartar, setADescartar] = useState<{ carga: Carga; perdida: TipoCarga } | null>(null);
   // Desde un lote, la orden y la cosecha ya van con ese lote elegido.
   const { pathname } = useLocation();
   const lote = pathname.match(/^\/lotes\/([^/]+)/)?.[1];
-  const ir = (c: (typeof CARGAS)[number]) => {
+  const ir = (c: Carga) => {
     alCerrar();
     // En Calcular aplicación la orden se crea ahí mismo: irse a otra perdería la cuenta.
     if (c.tipo === "orden" && pathname === "/aplicacion") return;

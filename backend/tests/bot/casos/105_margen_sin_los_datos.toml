@@ -1,0 +1,21 @@
+nombre = "El margen de un lote cosechado sin precio cargado: dice qué falta"
+origen = "Pedido de Maxi del 28/12/2026 (prueba a fondo de la cosecha); la conversación es armada"
+causa = "ninguna"
+
+[[siembras]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+cultivo = "Girasol"
+
+[[cosechas]]
+campo = "Campo Sanchez"
+lote = "Lote 3"
+t = 90
+silobolsa = "Casa-01"
+
+[[turnos]]
+persona = "¿Qué margen me dejó el lote 3?"
+contiene = ["Todavía no se puede hacer la cuenta", "90 t cosechadas", "el precio de venta"]
+
+[resultado]
+silobolsas = { "Casa-01" = 90 }
