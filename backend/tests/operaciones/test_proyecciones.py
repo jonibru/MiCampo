@@ -279,6 +279,45 @@ def test_el_alquiler_es_el_de_la_campana_del_lote(pool, est):
     assert ver(pool, est).faltan == ["alquiler"]
 
 
+def otro_cultivo(admin, e, ha=80, campana=2026, cultivo="Girasol"):
+    """Un ciclo ya cerrado en Las 80, antes de la soja que está en curso."""
+    return admin.execute(
+        "insert into ciclo (establecimiento_id, lote_id, cultivo_id, campana_anio, ha_limpias, fecha_inicio, fecha_cierre, estado) "
+        "values (%s, %s, %s, %s, %s, '2026-06-01', '2026-06-02', 'cerrado') returning id",
+        (e["est"], e["lote"], e[cultivo], campana, ha)).fetchone()[0]
+
+
+def test_dos_cultivos_en_la_campana_se_reparten_el_alquiler(admin, pool, est):
+    """El alquiler en kilos se paga una vez por campaña: va en partes iguales a cada cultivo (decisión del dueño del 29/12/2026)."""
+    referencias(pool, est)
+    alquiler(pool, est)
+    assert (ver(pool, est).datos.alquiler, por_ha(ver(pool, est))[1]) == (400, "191.35")
+    ciclo = otro_cultivo(admin, est)
+    x = ver(pool, est)
+    assert (x.datos.alquiler, por_ha(x)[1]) == (200, "240.35")               # 200 kg a US$ 245 la tonelada menos: US$ 49 más
+    with como(pool, est) as conn:
+        assert op.calculadora_del_ciclo(conn, ciclo).datos.alquiler == 200
+        assert [a.alquiler for a in ref.alquileres(conn)] == [400]           # el del campo no cambia
+
+
+def test_el_alquiler_repartido_suma_el_del_lote_aunque_cambien_las_ha(admin, pool, est):
+    alquiler(pool, est)
+    ciclo = otro_cultivo(admin, est, ha=50)
+    with como(pool, est) as conn:
+        soja, girasol = op.calculadora(conn, est["lote"]), op.calculadora_del_ciclo(conn, ciclo)
+    assert soja.datos.alquiler * soja.ha == girasol.datos.alquiler * girasol.ha == 16000       # 400 kg en 80 ha son 32.000
+
+
+def test_lo_que_no_se_reparte(admin, pool, est):
+    """El de otra campaña no cuenta, y el porcentaje ya sale de lo que dio cada cultivo."""
+    alquiler(pool, est)
+    otro_cultivo(admin, est, campana=2025)
+    assert ver(pool, est).datos.alquiler == 400
+    alquiler(pool, est, "alquilado_pct", "20")
+    otro_cultivo(admin, est)
+    assert ver(pool, est).datos.alquiler == 20
+
+
 # Hecha a mano ---------------------------------------------------------------------------------------------------------
 
 def test_lo_que_se_pone_a_mano_vale_solo_para_esa_cuenta(pool, admin, est):
