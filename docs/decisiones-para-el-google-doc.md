@@ -450,6 +450,10 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 
 > La compra se puede cargar mandando la foto o el PDF de la factura. El sistema la lee, controla las cuentas y muestra el mismo borrador, que se carga con el "Sí". Guarda el número y el CUIT del proveedor, y avisa si esa factura ya estaba cargada, sin frenar. Si el papel dice que falta entregar mercadería, la suma igual al stock y lo avisa (28/12/2026).
 
+#### RN-01, se agrega
+
+> Si una factura en pesos se carga en dólares, la compra guarda además el total de la factura en pesos, el tipo de cambio que se usó y su fuente ("factura": el que dice el papel). Es un dato para mostrar: la compra es en dólares y no cambian la deuda, el stock, los costos ni los totales. Se ve en el detalle de la compra, solo para quien ve costos. Corregir la compra lo conserva y anularla no lo borra. Las compras cargadas antes no se completan (28/12/2026).
+
 #### RN-16, se agrega
 
 > Una factura en pesos que dice que se paga en dólares se carga en dólares, al tipo de cambio de la factura. Si no lo trae, va en pesos al cambio del momento, como cualquier compra (28/12/2026).
@@ -459,4 +463,9 @@ Sale de las conversaciones del 23 al 25/12. **Todavía no está en el Google Doc
 | 28 Dic 2026 | Facturas de compra por foto o PDF, con un lector propio: Claude, el QR de ARCA y controles fijos (RB-03, RF-04) | Dictar una factura de muchos renglones es lento y se cometen errores. El lector queda separado para usarlo en otros documentos y proyectos |
 |---|---|---|
 | 28 Dic 2026 | La factura en pesos que se paga en dólares va en dólares, al cambio del papel (dueño, RN-16) | Es lo que se debe; al cambio del día de la carga, el costo no coincidía con la factura |
+| 28 Dic 2026 | Esa compra guarda también el total en pesos, el cambio y su fuente, aparte del tipo de cambio de las compras en pesos (dueño, RN-01) | Se perdían: quedaban solo en los eventos del bot. Van aparte porque uno es el del sistema y pasa los precios a dólares, y el otro es el del papel y no entra en ninguna cuenta |
 | 28 Dic 2026 | La mercadería facturada que todavía no se entregó se suma al stock igual, con un aviso (dueño, RF-04) | Es lo más simple; preguntar si ya se recibió suma un paso a cada carga |
+
+#### Modelo de datos
+
+> `compra.monto_original_ars`, `compra.tipo_cambio_original` y `compra.tipo_cambio_original_fuente`: los tres o ninguno, y solo en una compra en dólares.

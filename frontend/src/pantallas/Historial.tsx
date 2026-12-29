@@ -397,6 +397,12 @@ function ItemCompra({ compra: c, alAnular, anulacion }: { compra: Compra; alAnul
           ))}
           {c.proveedor && <tr><th scope="row">Proveedor</th><td>{c.proveedor}</td></tr>}
           {verCostos && llevaIva(c.iva) ? <FilasIva iva={c.iva} /> : total && <tr><th scope="row">Total</th><td>{total}</td></tr>}
+          {verCostos && c.original && (
+            <tr>
+              <th scope="row">Factura</th>
+              <td>{formatearImporte(c.original.monto_ars, "ARS")} con impuestos · cambio {formatearImporte(c.original.tipo_cambio, "ARS")}</td>
+            </tr>
+          )}
           <tr><th scope="row">Cargó</th><td>{quien(c)}</td></tr>
           <tr><th scope="row">Cuándo</th><td>{momento(c.creado_en)}</td></tr>
           <FilasAnulacion anulacion={anulacion} />

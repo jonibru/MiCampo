@@ -206,7 +206,8 @@ def test_cambiar_de_lote_cambia_el_origen_propuesto(est, decir):
 
 
 @pytest.mark.parametrize("grano, cultivo", [("girasol alto oleico", "Girasol"), ("sorgo granífero", "Sorgo"),
-                                            ("MAIZ", "Maíz")])
+                                            ("MAIZ", "Maíz"), ("vicia", "Vicia"), ("trébol", "Trébol"),
+                                            ("trebol", "Trébol"), ("trébol blanco", "Trébol")])
 def test_el_grano_por_su_nombre(est, decir, grano, cultivo):
     assert f"100 t de {cultivo.lower()} " in decir("silobolsa", en_la_casa=True, grano=grano, cantidad=100)
 

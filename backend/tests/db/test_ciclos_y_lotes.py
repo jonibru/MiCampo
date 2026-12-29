@@ -163,7 +163,8 @@ def test_anio_agricola(app, fecha, esperado):
 
 
 def test_cultivos_precargados_y_de_solo_lectura(app, mundo):
-    esperado = {"Soja": 13.5, "Maíz": 14.5, "Trigo": 14.0, "Girasol": 11.0, "Sorgo": 15.0, "Cebada": 12.5, "Algodón": None}
+    esperado = {"Soja": 13.5, "Maíz": 14.5, "Trigo": 14.0, "Girasol": 11.0, "Sorgo": 15.0, "Cebada": 12.5, "Algodón": None,
+                "Vicia": None, "Trébol": None}
     obtenido = {n: (float(h) if h is not None else None) for n, h in filas(app, "select nombre, humedad_base from cultivo")}
     assert obtenido == esperado
     falla(app, psycopg.errors.InsufficientPrivilege, "insert into cultivo (nombre) values ('Cebolla')")

@@ -46,7 +46,8 @@ def buscar(app, texto, categoria=None, limite=5):
 
 def test_los_cultivos_tienen_codigo_fijo(admin):
     assert filas(admin, "select codigo, nombre from cultivo order by codigo") == [
-        (1, "Soja"), (2, "Maíz"), (3, "Trigo"), (4, "Girasol"), (5, "Sorgo"), (6, "Cebada"), (7, "Algodón")]
+        (1, "Soja"), (2, "Maíz"), (3, "Trigo"), (4, "Girasol"), (5, "Sorgo"), (6, "Cebada"), (7, "Algodón"),
+        (8, "Vicia"), (9, "Trébol")]
 
 
 # Catálogo ---------------------------------------------------------------------------------------

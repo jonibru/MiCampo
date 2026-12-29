@@ -118,6 +118,21 @@ def test_en_pesos_toma_el_tipo_de_cambio_actual(worker, canal, admin, enviar, es
     assert compras(admin, est)[0][1:4] == ("ARS", Decimal("50.00"), Decimal("50000.00"))
 
 
+def test_rn01_decir_otra_moneda_no_toca_el_precio_dicho(worker, canal, admin, enviar, est, modelo):
+    """Sin una factura con su cambio no hay nada que convertir: se aclara en qué moneda era el precio, ida y vuelta."""
+    texto = "compré 10 litros de glifosato a 5000 el litro"
+    modelo.extracciones[texto] = extraccion(item("glifosato", cantidad=10, unidad="l", precio=5000, precio_por="unidad"))
+    modelo.extracciones["en pesos"] = extraccion(moneda="ARS")
+    modelo.extracciones["en dólares"] = extraccion(moneda="USD")
+    conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    for _ in range(2):
+        assert "a $ 5.000 el litro" in conversar(worker, canal, enviar, est["tel_dueno"], "en pesos").texto
+        assert "a US$ 5.000 el litro" in conversar(worker, canal, enviar, est["tel_dueno"], "en dólares").texto
+    conversar(worker, canal, enviar, est["tel_dueno"], "en pesos")
+    conversar(worker, canal, enviar, est["tel_dueno"], "si")
+    assert compras(admin, est)[0][1:4] == ("ARS", Decimal("50.00"), Decimal("50000.00"))
+
+
 def test_el_precio_total_se_divide_por_la_cantidad(worker, canal, admin, enviar, est, modelo):
     texto = "compré 200 litros de glifosato, pagué 1000 dólares"
     modelo.extracciones[texto] = extraccion(item("glifosato", cantidad=200, unidad="l", precio=1000,
@@ -286,12 +301,26 @@ def test_rb28_semilla_nueva_toma_el_cultivo_dicho_y_el_peso_tipico(worker, canal
     texto = "compré 30 bolsas de zqfibra"
     modelo.extracciones[texto] = extraccion(item("zqfibra", cantidad=30, unidad="bolsa", categoria="semilla"))
     r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
-    assert r.texto == "¿De qué cultivo es la semilla Zqfibra?"
+    lista = [c for c, in admin.execute("select nombre from cultivo order by codigo")]
+    assert r.texto == "¿De qué cultivo es la semilla Zqfibra?" + "".join(f"\n{k}. {c}" for k, c in enumerate(lista, 1))
     r = conversar(worker, canal, enviar, est["tel_dueno"], "algodón")
     assert ("- Zqfibra: producto nuevo: semilla de Algodón, en bolsas de 25 kg (el peso típico), sin precio "
             "(queda pendiente para el dueño).") in r.texto
     conversar(worker, canal, enviar, est["tel_dueno"], "si")
     assert producto(admin, est, "Zqfibra")[1:] == ("semilla", "bolsa", None, algodon, Decimal("25.00"))
+
+
+@pytest.mark.parametrize("total, avisa", [("11130.2", False), ("11145.01", True)])
+def test_no_avisa_un_cambio_de_precio_que_redondeado_es_el_mismo(worker, canal, enviar, est, modelo, total, avisa):
+    """3,71006667 el litro contra 3,71: se muestran igual, así que no hay nada que decir (informe del 28/12/2026)."""
+    with transaccion(worker.pool, est["dueno"], est["est"], "panel") as conn:
+        prod.crear_producto(conn, nombre="Zqaceite", categoria="coadyuvante", unidad="l", precio_usd="3.71")
+    texto = f"compré 3000 litros de zqaceite, pagué {total} dólares"
+    modelo.extracciones[texto] = extraccion(item("zqaceite", cantidad=3000, unidad="l", precio=float(total),
+                                                 precio_por="total"), moneda="USD")
+    r = conversar(worker, canal, enviar, est["tel_dueno"], texto)
+    assert "- Zqaceite: " in r.texto and ("el precio de referencia pasa de US$ 3,71 a US$ 3,72" in r.texto) is avisa
+    assert ("precio de referencia pasa" in r.texto) is avisa
 
 
 # RB-29 y permisos (RB-18) ---------------------------------------------------------------------------------------------

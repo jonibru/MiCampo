@@ -151,6 +151,19 @@ def test_en_dolares(worker, canal, admin, enviar, est):
     assert cargas(admin, est)[0][2:6] == ("USD", Decimal("1.2500"), None, Decimal("375.00"))
 
 
+def test_rn01_cambiar_de_moneda_no_toca_el_precio_dicho(worker, canal, admin, enviar, est, modelo):
+    """El gasoil no pasa importes de una moneda a otra: ir y volver deja el mismo número."""
+    modelo.extracciones["era en pesos"] = {"moneda": "ARS"}
+    modelo.extracciones["era en dólares"] = {"moneda": "USD"}
+    for texto in ("compré 300 litros de gasoil a 1,25 dólares", *("era en pesos", "era en dólares") * 2):
+        enviar(est["tel_dueno"], texto)
+        worker.procesar_todo()
+        assert ("Precio: $ 1,25 el litro" if texto == "era en pesos" else "Precio: US$ 1,25 el litro") in canal.ultimo().texto
+    enviar(est["tel_dueno"], "si")
+    worker.procesar_todo()
+    assert cargas(admin, est)[0][2:6] == ("USD", Decimal("1.2500"), None, Decimal("375.00"))
+
+
 def test_corregir_un_dato(worker, canal, admin, enviar, est, modelo):
     """HU-02: con Corregir se pide el dato y se vuelve a confirmar, sin repetir todo."""
     tel = est["tel_dueno"]

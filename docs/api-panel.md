@@ -1031,7 +1031,7 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 
 ```json
 {
-  "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur", "tipo_cambio": null, "monto_ars": null, "total_usd": "900.00",
+  "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur", "tipo_cambio": null, "monto_ars": null, "total_usd": "900.00", "original": null,
   "items": [
     { "producto": { "id": "uuid", "nombre": "Glifosato 48%", "unidad": "l" }, "cantidad": "200.000",
       "precio_unitario": "4.5000", "precio_unitario_usd": "4.5000", "precio_de_referencia": false,
@@ -1053,11 +1053,13 @@ Una compra tiene fecha, moneda, proveedor opcional y uno o más productos con su
 
 ```json
 {
-  "id": "uuid", "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur", "tipo_cambio": null, "monto_ars": null, "total_usd": "900.00",
+  "id": "uuid", "fecha": "2026-12-03", "moneda": "USD", "proveedor": "Agro Sur", "tipo_cambio": null, "monto_ars": null, "total_usd": "900.00", "original": null,
   "items": [ { "producto": { "id": "uuid", "nombre": "Glifosato 48%", "unidad": "l" }, "cantidad": "200.000", "precio_unitario": "4.5000", "precio_unitario_usd": "4.5000", "precio_de_referencia": false, "stock": "200.000", "precio_promedio_usd": "4.5000" } ],
   "origen": "panel", "creado_por": { "id": "uuid", "nombre": "Juan" }, "creado_en": "2026-12-03T10:00:00-03:00", "puede_anular": true
 }
 ```
+
+**`original` (28/12/2026, RN-01):** `{ "monto_ars": "1624000.00", "tipo_cambio": "1624.0000", "fuente": "factura" }` si el bot cargó en dólares una factura en pesos: el total del papel, con impuestos, y el cambio que dice. `null` en las demás, y en las cargadas antes de este dato. Es informativo: la compra sigue en `USD`, con `tipo_cambio` y `monto_ars` en `null`, y `total_usd` no sale de ahí. No se manda en el cuerpo. Va en toda respuesta con una compra, también en el historial; un backend anterior no lo trae.
 
 En pesos: `moneda` `"ARS"`, `tipo_cambio` el actual y `monto_ars` el original; `precio_unitario` es en pesos y `precio_unitario_usd`, en dólares. `stock` es el de ahora (no el de entonces).
 
@@ -1071,7 +1073,7 @@ Por defecto, los últimos 30 días. `{ "desde", "hasta", "total_usd": "900.00", 
 
 ### Sin costos (RB-18)
 
-El encargado sin costos (`sin_costos`) carga y ve las compras, los productos y las cantidades, pero no `moneda`, `tipo_cambio`, `monto_ars`, `total_usd`, `precio_unitario`, `precio_unitario_usd`, `precio_promedio_usd`, `referencia_anterior_usd` ni `precio_de_referencia`. Si manda `precio_unitario`, se guarda igual (es su dato), pero no lo ve de vuelta. Un reintento con la misma clave sale sin importes si quien reintenta ya no los ve.
+El encargado sin costos (`sin_costos`) carga y ve las compras, los productos y las cantidades, pero no `moneda`, `tipo_cambio`, `monto_ars`, `original`, `total_usd`, `precio_unitario`, `precio_unitario_usd`, `precio_promedio_usd`, `referencia_anterior_usd` ni `precio_de_referencia`. Si manda `precio_unitario`, se guarda igual (es su dato), pero no lo ve de vuelta. Un reintento con la misma clave sale sin importes si quien reintenta ya no los ve.
 
 ### Para front
 

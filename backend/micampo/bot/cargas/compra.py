@@ -27,11 +27,16 @@ Una compra también puede venir de la foto o el PDF de una factura (28/12/2026, 
 Datos del borrador (números como texto, ids como texto):
     {"fecha", "fecha_dicha", "moneda": "USD" | "ARS" | None, "proveedor", "iva": "incluido" | "aparte" | None,
      "factura": {"comprobante", "cuit", "total", "moneda", "avisos"}, solo si vino de una; con
-                "tipo_cambio" y "total_en_dolares" si estaba en pesos y se pasó a dólares,
+                "tipo_cambio" y "total_en_dolares" si estaba en pesos y se paga en dólares (si se carga en dólares, la
+                compra guarda el total en pesos y ese cambio, RN-01),
      "items": [{"producto_dicho", "cantidad", "unidad": dicha ("l", "cc", "kg", "g", "t", "bolsa", "unidad", "m") | None,
                 "precio", "precio_por": "unidad" | "total" | None,
                 "precio_unidad": la del precio, que puede ser otra («5000 kilos a 30 la tonelada»), "otra" si no se sabe
-                pasar o None si no se dijo, "categoria", "cultivo_dicho", "kg_por_bolsa",
+                pasar o None si no se dijo,
+                "precio_original": {"importe", "moneda"} del papel o de lo dicho, si se pasó a otra moneda: "precio" se
+                recalcula siempre desde ahí, para no perder centavos al ir y volver; None si no,
+                "categoria", "cultivo_dicho", "kg_por_bolsa",
+                "pedir_en_pesos": true si hay que preguntar el precio en pesos (ver _sin_su_cambio),
                 "cantidad_dudosa": true si se corrigió sin decir la unidad («eran 6», después de 5 toneladas),
                 + lo que agrega la resolución del producto (ver productos.py)}]}
 """
@@ -46,10 +51,10 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import concentraciones
 from micampo.bot.cargas import productos as prod_bot
-from micampo.bot.cargas.comun import (a_texto, cantidad_con_unidad, del_borrador, fmt_numero, fmt_plata,
-                                      iva_dicho, lineas_iva)
+from micampo.bot.cargas.comun import (a_texto, cantidad_con_unidad, del_borrador, elegido, en_moneda, fmt_numero,
+                                      fmt_plata, iva_dicho, lineas_iva, lo_que_distingue)
 from micampo.bot.cargas.variedades import unir_partidas
-from micampo.bot.textos import LA_CARGO, normalizar
+from micampo.bot.textos import LA_CARGO, duda, normalizar
 from micampo.fechas import fecha_local, formatear_fecha, nota_fecha, resolver_fecha
 from micampo.lector.controles import con_guiones
 from micampo.operaciones import ErrorValidacion
@@ -71,6 +76,8 @@ _TIPO_REPUESTO = (("filtro", r"filtros?"), ("correa", r"correas?"), ("cubierta",
 _ANTES_DEL_MODELO = re.compile(r"^\s*(?:(?:el\s+)?modelo\s+(?:es\s+)?|(?:es|son)\s+)?(?:(?:para|de|del)\s+)?"
                                r"(?:(?:el|la|los|las|un|una)\s+)?", re.IGNORECASE)
 MAX_PALABRAS_MODELO = 8
+SIN_EL_CAMBIO = ("Me falta el cambio de la factura y no la puedo cargar en dólares ni tomar un precio en dólares. Cancelá esta y "
+                 "mandámela de nuevo, o decime «en pesos».")
 _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001")), "t": ("kg", Decimal("1000"))}
 _CANTIDAD = "son|fueron|eran|compre|compramos|de"
 _CAMPO_DEL_ERROR = re.compile(r"items\.(\d+)\.(cantidad|precio_unitario|producto)")
@@ -109,7 +116,7 @@ def _item(e: dict) -> dict:
             "de_factura": bool(e.get("de_factura")), "en_compra": True, "cantidad": a_texto(e.get("cantidad")),
             "unidad": unidad, "precio": precio,
             "precio_por": None if precio is None else "total" if e.get("precio_por") == "total" else "unidad",
-            "precio_unidad": precio_unidad,
+            "precio_unidad": precio_unidad, "precio_original": e.get("precio_original"),
             "categoria": categoria,
             "cultivo_dicho": e.get("cultivo"), "kg_por_bolsa": a_texto(e.get("kg_por_bolsa")),
             "producto_id": None, "catalogo_id": None, "nombre": None, "unidad_producto": None, "cultivo_id": None,
@@ -197,25 +204,72 @@ def _nuevo(item: dict) -> dict:
             "kg_tipico": False}
 
 
-def _linea_factura(factura: dict) -> str:
+def _cultivo_dicho(dicho: str, cultivos: list):
+    """El cultivo de la lista que se nombró, también «de cebada» o «es semilla de maíz». None si no es ninguno."""
+    clave = lo_que_distingue(dicho) - {"semilla", "semillas", "cultivo", "son"}
+    return next((c for c in cultivos if lo_que_distingue(c.nombre) == clave), None)
+
+
+def _linea_factura(datos: dict) -> str:
     """Qué factura es y su total, para compararla con el papel."""
+    factura = datos["factura"]
     linea = f"Factura {factura.get('comprobante') or 'sin número legible'}"
     if factura.get("cuit"):
         linea += f", CUIT {con_guiones(factura['cuit'])}"
     if factura.get("total") is not None:
         linea += f". Total del papel, con impuestos: {fmt_plata(factura['total'], factura.get('moneda') or 'ARS')}"
-    if factura.get("tipo_cambio"):
+    if factura.get("tipo_cambio") and datos.get("moneda") == "USD":
         linea += (f". Se paga en dólares: la cargo en dólares al cambio de la factura, {fmt_plata(factura['tipo_cambio'], 'ARS')} "
                   f"({fmt_plata(factura['total_en_dolares'], 'USD')} con impuestos)")
     return linea + "."
 
 
-def _volver_a_pesos(datos: dict) -> None:
-    """«Cargala en pesos», de una factura que se había pasado a dólares: los importes también vuelven."""
-    cambio = del_borrador((datos.get("factura") or {}).pop("tipo_cambio", None))
-    for item in datos["items"] if cambio else []:
-        if item.get("precio") is not None:
-            item["precio"] = a_texto((del_borrador(item["precio"]) * cambio).quantize(Decimal("0.01"), ROUND_HALF_UP))
+def _sin_su_cambio(datos: dict) -> bool:
+    """La factura de un borrador (o de una compra ya cargada) que la primera versión, del 28/12/2026, pasó a pesos: se le borró el
+    cambio del papel y quedó el total en dólares. No se puede pasar nada de una moneda a la otra. Una factura que nunca trajo un
+    cambio que cierre no tiene ninguno de los dos."""
+    factura = datos.get("factura") or {}
+    return factura.get("total_en_dolares") is not None and not factura.get("tipo_cambio")
+
+
+def _rechaza_dolares(datos: dict) -> bool:
+    """En dólares, esa factura tendría los pesos como si fueran dólares: no se carga, ni se toma el precio que se diga."""
+    return datos.get("moneda") == "USD" and _sin_su_cambio(datos)
+
+
+def _cambiar_moneda(datos: dict, moneda: str) -> None:
+    """«Cargala en pesos», «mejor en dólares». En una factura en pesos que se paga en dólares los importes también se pasan, con
+    el cambio del papel y siempre desde el original de cada uno: ir y volver da lo mismo. En las demás cargas no hay nada que
+    pasar: es la moneda de los precios dichos."""
+    antes, datos["moneda"] = datos.get("moneda"), moneda
+    if antes == moneda:
+        return
+    cambio = del_borrador((datos.get("factura") or {}).get("tipo_cambio"))
+    if not cambio and not _sin_su_cambio(datos):
+        return
+    for item in datos["items"]:
+        if item.get("precio") is None:
+            continue
+        original = item.get("precio_original")
+        if not cambio and original is None and moneda == "ARS":
+            # Lo dejó en dólares la primera versión: pueden ser dólares, o los pesos sin pasar. No se adivina.
+            item.update(precio=None, precio_por=None, precio_unidad=None, pedir_en_pesos=True)
+            continue
+        original = item["precio_original"] = original or {"importe": item["precio"], "moneda": antes}
+        if original["moneda"] == moneda:
+            item["precio"] = original["importe"]
+        elif cambio:
+            paso = Decimal("0.01") if item["precio_por"] == "total" else op.PASO_PRECIO
+            item["precio"] = a_texto(en_moneda(del_borrador(original["importe"]), moneda, cambio, paso).normalize())
+
+
+def _original(datos: dict) -> op.MontoOriginal | None:
+    """RN-01: el total en pesos y el cambio de una factura que se carga en dólares. Son los del papel: no cambian si se corrige
+    un producto. En pesos no van: ahí el original es la compra."""
+    factura = datos.get("factura") or {}
+    if datos.get("moneda") != "USD" or not factura.get("tipo_cambio"):
+        return None
+    return op.MontoOriginal(del_borrador(factura["total"]), del_borrador(factura["tipo_cambio"]))
 
 
 def _como_queda(nuevo: dict) -> str:
@@ -267,9 +321,7 @@ class Compra:
             fecha = resolver_fecha(extraido["fecha_dicha"], referencia)
             n["fecha_dicha"], n["fecha"] = extraido["fecha_dicha"], fecha.isoformat() if fecha else None
         if _moneda(extraido.get("moneda")):
-            n["moneda"] = extraido["moneda"]
-            if n["moneda"] == "ARS":
-                _volver_a_pesos(n)
+            _cambiar_moneda(n, extraido["moneda"])
         if extraido.get("proveedor"):
             n["proveedor"] = extraido["proveedor"]
         if iva_dicho(extraido.get("iva")):
@@ -281,13 +333,18 @@ class Compra:
         for e in extraido.get("items") or []:
             if not e.get("producto"):
                 continue
+            rechazado = e.get("precio") is not None and _rechaza_dolares(n)
+            if rechazado:                               # ni el precio ni su unidad: después no puede pasar por pesos
+                e = {k: v for k, v in e.items() if k not in ("precio", "precio_por")}
             nuevo = _item(e)
             prod_bot.heredar_rechazado(nuevo, quitados, (("cantidad", "unidad"),
-                                                         ("precio", "precio_por", "precio_unidad"),
+                                                         ("precio", "precio_por", "precio_unidad", "precio_original"),
                                                          ("categoria",)))
             actual = next((i for i in n["items"] if _mismo(i, e["producto"])), None) \
                 or prod_bot.elegir_entre_opciones(n["items"], e["producto"]) \
                 or prod_bot.cambiar_concentracion(n["items"], e["producto"], texto)
+            if rechazado and (actual or nuevo).get("precio") is None:
+                (actual or nuevo)["pedir_en_pesos"] = True
             if actual is None:
                 n["items"].append(nuevo)
                 continue
@@ -308,7 +365,8 @@ class Compra:
                     else _unidad_del_precio(actual)
                 de_la_cantidad = None if actual["unidad"] in _SIN_PRECIO_PROPIO else actual["unidad"]
                 nuevo["precio_unidad"] = nuevo["precio_unidad"] or antes or de_la_cantidad
-                actual.update({c: nuevo[c] for c in ("precio", "precio_por", "precio_unidad")})
+                actual.update({c: nuevo[c] for c in ("precio", "precio_por", "precio_unidad", "precio_original")})
+                actual.pop("pedir_en_pesos", None)
             for clave in ("categoria", "kg_por_bolsa", "cultivo_dicho"):       # del producto nuevo (RB-28)
                 if nuevo[clave] is not None:
                     actual[clave] = nuevo[clave]
@@ -349,9 +407,11 @@ class Compra:
             item["nuevo"][que] = dicho
             return n
         if que == "cultivo":
-            if len(texto.split()) > 3:
+            cultivos = item["nuevo"].get("cultivos") or []            # la lista que se le mostró
+            k = elegido(texto, len(cultivos))
+            if k is None and (len(texto.split()) > 3 or duda(texto)):     # «creo que cebada»: lo lee el modelo
                 return None
-            item["cultivo_dicho"] = texto.strip()
+            item["cultivo_dicho"] = texto.strip() if k is None else cultivos[k]
             item["nuevo"].update(cultivo_id=None, cultivo_nombre=None)
             return n
         varios = concentraciones.juntos(n["items"], int(m.group(1))) if que is None else {}
@@ -454,12 +514,13 @@ class Compra:
         if nuevo["categoria"] != "semilla":
             return None
         if nuevo.get("cultivo_id") is None:
-            if not item.get("cultivo_dicho"):
-                return Revision(falta=f"item.{n}.cultivo")
-            d = normalizar(item["cultivo_dicho"])
-            cultivo = next((c for c in listar_cultivos(conn) if normalizar(c.nombre) == d), None)
+            cultivos = listar_cultivos(conn)
+            dicho = item.get("cultivo_dicho")
+            cultivo = _cultivo_dicho(dicho, cultivos) if dicho else None
             if cultivo is None:
-                return Revision(falta=f"item.{n}.cultivo", error=f"No conozco el cultivo «{item['cultivo_dicho']}».")
+                nuevo["cultivos"] = [c.nombre for c in cultivos]              # van numerados en la pregunta
+                error = f"No conozco el cultivo «{dicho}»." if dicho else None
+                return Revision(falta=f"item.{n}.cultivo", error=error)
             nuevo.update(cultivo_id=str(cultivo.id), cultivo_nombre=cultivo.nombre)
         if nuevo.get("kg_por_bolsa") is None:
             fila = conn.execute(
@@ -491,7 +552,8 @@ class Compra:
                 texto = f"¿Cuánto {nombre} compraste?" + (
                     f" Decime la cantidad en {_EN[unidad]}." if unidad else "")
             elif que == "cultivo":
-                texto = f"¿De qué cultivo es la semilla {nombre}?"
+                texto = f"¿De qué cultivo es la semilla {nombre}?" + "".join(
+                    f"\n{k}. {c}" for k, c in enumerate(item["nuevo"].get("cultivos") or [], 1))
             elif que == "modelo":
                 texto = f"¿De qué modelo o para qué máquina es «{nombre}»? Por ejemplo: «John Deere 5075»."
             elif que == "rodado":
@@ -545,6 +607,13 @@ class Compra:
     @staticmethod
     def _preparar(conn, datos: dict, hoy: date) -> op.DatosCompra:
         """Crea los productos nuevos (sin precio, RB-28) en la transacción en curso y arma la compra."""
+        if _rechaza_dolares(datos):
+            raise ErrorValidacion(SIN_EL_CAMBIO, "bloqueo")
+        for item in datos["items"]:
+            if item.get("pedir_en_pesos"):
+                nombre = item.get("nombre") or (item.get("nuevo") or {}).get("nombre")
+                raise ErrorValidacion(f"Decime en pesos el precio de {nombre}, o cancelá esta y mandame la factura de nuevo.",
+                                      "bloqueo")
         items = []
         for n, item in enumerate(datos["items"]):
             producto = UUID(item["producto_id"]) if item.get("producto_id") else None
@@ -567,7 +636,8 @@ class Compra:
         return op.preparar_compra(hoy=hoy, fecha=date.fromisoformat(datos["fecha"]), moneda=datos.get("moneda"),
                                   proveedor=datos.get("proveedor"), items=items,
                                   con_iva=datos.get("iva") == "incluido" and iva_prendido(conn),
-                                  comprobante=factura.get("comprobante"), proveedor_cuit=factura.get("cuit"))
+                                  comprobante=factura.get("comprobante"), proveedor_cuit=factura.get("cuit"),
+                                  original=_original(datos))
 
     @staticmethod
     def _revision_del_error(e: ErrorValidacion) -> Revision:
@@ -598,7 +668,8 @@ class Compra:
                 if compra.iva is not None and cargado.precio_con_iva is not None:
                     partes[-1] += f" con IVA ({fmt_plata(cargado.precio_unitario, moneda)} {por} sin IVA)"
                 antes, despues = cargado.referencia_anterior_usd, cargado.precio_promedio_usd
-                if costos and antes is not None and despues is not None and antes != despues:
+                # Si redondeado se ve igual (3,71 contra 3,71006667), no hay nada que avisar.
+                if costos and antes is not None and despues is not None and fmt_numero(antes) != fmt_numero(despues):
                     # Decisión del 13/12/2026: la compra con precio fija el de referencia; se avisa antes del Sí.
                     partes.append(f"el precio de referencia pasa de US$ {fmt_numero(antes)} a "
                                   f"US$ {fmt_numero(despues)}")
@@ -624,7 +695,7 @@ class Compra:
         if datos.get("proveedor"):
             lineas.append(f"Proveedor: {datos['proveedor'].rstrip('.')}.")
         if datos.get("factura"):
-            lineas.append(_linea_factura(datos["factura"]))
+            lineas.append(_linea_factura(datos))
         if compra.iva is not None and compra.iva.lineas:
             lineas += lineas_iva(compra.iva, compra.total_usd, compra.monto_ars)
         elif costos and compra.total_usd:                         # RB-18: lo calculado, solo para quien ve costos

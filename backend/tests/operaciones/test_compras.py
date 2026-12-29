@@ -1,5 +1,6 @@
 """Operación de compras de insumos (RF-04, RF-05, RN-01, RN-04, RN-09, RN-16, RB-19, RB-29, RNF-16)."""
 import uuid
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -72,6 +73,23 @@ def test_rn01_en_pesos_guarda_dolares_con_el_original_y_el_tipo_de_cambio(pool, 
     assert (c.moneda, c.tipo_cambio, c.monto_ars, c.total_usd) == ("ARS", Decimal("1000.0000"), Decimal("50000.00"),
                                                                     Decimal("50.00"))
     assert c.items[0].precio_unitario_usd == Decimal("5.0000")
+
+
+def test_rn01_en_dolares_con_el_original_en_pesos_no_cambia_nada_mas(pool, admin, est):
+    """La misma compra con y sin el dato de la factura: iguales el total, el precio, el stock y el de referencia."""
+    original = op.MontoOriginal(Decimal("1210000"), Decimal("1624"))
+    datos = compra([(est["glifo"], None, 100, "5")])
+    vistas = []
+    for d in (datos, replace(datos, original=original)):
+        with como(pool, est) as conn:
+            revisada, _ = op.revisar_compra(conn, d)
+            c = op.obtener_compra(conn, op.cargar_compra(conn, d))
+            assert revisada.original == c.original == d.original
+            vistas.append((c.moneda, c.tipo_cambio, c.monto_ars, c.total_usd, c.items))
+            op.anular_compra(conn, c.id)
+            [anulada] = op.compras_por_id(conn, [c.id])
+            assert anulada.original == d.original
+    assert vistas[0] == vistas[1] and vistas[0][:4] == ("USD", None, None, Decimal("500.00"))
 
 
 def test_varios_productos_en_una_compra(pool, admin, est):
