@@ -108,10 +108,11 @@ def _un_lote(conn: psycopg.Connection, lugar: consulta_lote.Lugar, c: op.Cosecha
 
 
 def acopio_nombrado(conn: psycopg.Connection, dicho) -> str | None:
-    """El acopio con grano que se nombró: «la Unión Agrícola»."""
+    """El acopio que se nombró, tenga grano o no: «la Unión Agrícola»."""
     buscado = normalizar(dicho) if isinstance(dicho, str) else ""
-    nombres = {a.acopio for a in op.listar_granos(conn, None).acopios}
-    iguales = [n for n in nombres if buscado and (normalizar(n) in buscado or buscado in normalizar(n))]
+    nombres = [a.nombre for a in op.listar_acopios(conn)]
+    iguales = [n for n in nombres if normalizar(n) == buscado] or [
+        n for n in nombres if buscado and (normalizar(n) in buscado or buscado in normalizar(n))]
     return iguales[0] if len(iguales) == 1 else None
 
 
@@ -119,7 +120,7 @@ def lo_del_acopio(conn: psycopg.Connection, acopio: str, cultivo_id=None) -> str
     """Lo que hay en un acopio y de qué lotes es."""
     suyos = [a for a in op.listar_granos(conn, cultivo_id).acopios if a.acopio == acopio]
     if not suyos:
-        return f"En {acopio} no hay nada anotado de ese grano."
+        return f"En {acopio} no hay {'nada anotado de ese grano' if cultivo_id else 'grano anotado'}."
     return f"En {acopio} hay {' y '.join(f'{toneladas(a.kg)} de {a.cultivo.lower()}' for a in suyos)} sin vender."
 
 
@@ -142,9 +143,10 @@ def en_acopios(conn: psycopg.Connection, cultivo_id=None) -> list[str]:
 DONDE_PRECIO = "Se carga en el panel: Más, «¿Cuánto me deja?»."
 
 
-def cuanto_vale(conn: psycopg.Connection, cultivo_id=None, precio: Decimal | None = None) -> list[str]:
-    """Cuánta plata es lo guardado: al precio dicho o, si no, al de referencia de cada grano. Solo para quien ve todo."""
-    totales = [t for t in op.listar_granos(conn, cultivo_id).totales if t.kg > 0]
+def cuanto_vale(conn: psycopg.Connection, lo_guardado: list, precio: Decimal | None = None) -> list[str]:
+    """Cuánta plata es `lo_guardado` (los totales, una silobolsa o lo de un acopio): al precio dicho o, si no, al de referencia de
+    cada grano. Solo para quien ve todo."""
+    totales = [t for t in lo_guardado if t.kg > 0]
     if not totales or not ve_todo(conn):
         return []
     precios = precios_del_grano(conn)

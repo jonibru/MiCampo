@@ -171,6 +171,27 @@ def test_con_y_sin_un_insumo(comparar):
     assert not any("Soja" in x or "Lote frente" in x for x in r)     # la soja no tiene lotes de los dos lados
 
 
+def test_una_variedad_contra_el_resto(pedir, admin):
+    """«Los lotes con ACA 861, ¿rindieron más que los que no?», aunque la semilla se llame de otra manera."""
+    admin.execute("update producto set nombre = 'Semilla propia' where establecimiento_id = %s and variedad = 'ACA 861'", (pedir.est["est"],))
+    r = pedir("comparacion", medida="rinde", agrupar="insumo", producto="ACA 861")
+    assert "Con ACA 861 rindieron 258 kg/ha más (un 16%)." in r and "(2 lotes: Las 80 y Lote 3)" in r
+
+
+def test_un_lote_con_dos_cultivos_va_en_dos_renglones(comparar, admin, pedir):
+    """Trigo y después soja en el mismo lote: cada uno con su plata, no la suma con el nombre de uno."""
+    solos = [x for x in comparar("margen").split("\n") if x.startswith(("- Las 80 ", "- Lote frente"))]
+    lote = "(select l.id from lote l join campo c on c.id = l.campo_id where l.establecimiento_id = %s and l.nombre = %s)"
+    e = pedir.est["est"]
+    admin.execute(f"update ciclo set estado = 'cerrado', fecha_cierre = '2026-12-02' where lote_id = {lote}", (e, "Las 80"))
+    admin.execute(f"update ciclo set lote_id = {lote} where lote_id = {lote}", (e, "Las 80", e, "Lote frente"))
+    r = comparar("margen")
+    juntos = [x for x in r.split("\n") if x.startswith("- Las 80 ")]
+    assert len(solos) == len(juntos) == 2 and {x.split(", ")[1].split(":")[0] for x in juntos} == {"Girasol 2026/27", "Soja 2026/27"}
+    assert sorted(x.split(": ")[1] for x in juntos) == sorted(x.split(": ")[1] for x in solos)
+    assert "El que más plata dejó fue Las 80 (Belgrano), Girasol 2026/27, con" in r and "Las 80 (Belgrano), Girasol 2026/27: " in comparar("gasto")
+
+
 def test_un_insumo_que_rindio_menos_o_por_categoria(comparar):
     assert "Con Boro rindieron 645 kg/ha menos (un 33%)." in comparar(agrupar="insumo", producto="boro")
     assert "Con insecticidas rindieron 590 kg/ha más" in comparar(agrupar="insumo", producto="insecticida")
@@ -302,11 +323,45 @@ def test_cuanta_plata_hay_guardada(pedir):
 def test_de_que_lote_es_una_silobolsa(pedir, dicho):
     assert pedir("silobolsas", producto=dicho).split("\n") == [
         "Silobolsa Sanchez-01: 100 t de girasol, en la casa", "Es de:",
-        "- Lote 1 (Campo Sanchez): 64,706 t", "- Lote 2 (Campo Sanchez): 35,294 t"]      # 110 y 60 de 170
+        "- Lote 1 (Campo Sanchez): 64,706 t", "- Lote 2 (Campo Sanchez): 35,294 t",      # 110 y 60 de 170
+        "Cuánto vale lo guardado:", "- Girasol: 100 t a US$ 350 son US$ 35.000",
+        "Es sin descontar flete ni comisión, al precio de referencia."]
 
 
 def test_lo_que_hay_en_un_acopio(pedir):
-    assert pedir("silobolsas", producto="la Unión Agrícola") == "En Unión Agrícola hay 59 t de girasol sin vender."
+    r = pedir("silobolsas", producto="la Unión Agrícola")
+    assert r.startswith("En Unión Agrícola hay 59 t de girasol sin vender.\n") and "- Girasol: 59 t a US$ 350 son US$ 20.650" in r
+    assert pedir("silobolsas", quien="encargado", producto="la Unión Agrícola") == "En Unión Agrícola hay 59 t de girasol sin vender."
+
+
+@pytest.mark.parametrize("lugar, vale", [("Sanchez-01", "- Girasol: 100 t a US$ 380 son US$ 38.000"),
+                                         ("Unión Agrícola", "- Girasol: 59 t a US$ 380 son US$ 22.420")])
+def test_cuanto_vale_lo_de_un_solo_lugar(pedir, lugar, vale):
+    """«Si vendo la Sánchez-01 a 380, ¿cuánto me entra?»: solo lo de ahí."""
+    r = pedir("silobolsas", producto=lugar, precio=Decimal(380))
+    assert vale in r and "Soja" not in r and "En total" not in r
+    assert "US$" not in pedir("silobolsas", quien="encargado", producto=lugar, precio=Decimal(380))
+
+
+def test_un_precio_sin_decir_de_que_grano(pedir):
+    """Con dos granos guardados no se le pone a la soja el precio del girasol: se pregunta, como en el margen."""
+    assert pedir("silobolsas", precio=Decimal(380)).startswith("¿De qué grano es ese precio?")
+    assert "- Soja: 169,4 t a US$ 380" in pedir("silobolsas", producto="Casa-01", precio=Decimal(380))      # ahí hay uno solo
+    r = pedir("silobolsas", quien="encargado", precio=Decimal(380))
+    assert r.startswith("Tenés 3 silobolsas") and "US$" not in r
+
+
+def test_un_lugar_sin_grano_o_que_no_esta_se_dice(pedir, admin):
+    r = pedir("silobolsas", producto="Acopio Los Pinos")
+    assert r.startswith("No encontré grano guardado en «Acopio Los Pinos».\nTenés 3 silobolsas")
+    assert pedir("silobolsas", producto="Casa-01", cultivo="girasol").startswith("No encontré girasol guardado en «Casa-01».")
+    admin.execute("insert into acopio (establecimiento_id, nombre) values (%s, 'Los Pinos')", (pedir.est["est"],))
+    assert pedir("silobolsas", producto="Acopio Los Pinos") == "En Los Pinos no hay grano anotado."
+
+
+@pytest.mark.parametrize("dicho", ["silobolsas", "las bolsas", "girasol", "el grano guardado"])
+def test_lo_que_no_nombra_un_lugar_no_se_busca(pedir, dicho):
+    assert pedir("silobolsas", producto=dicho).startswith("Tenés 3 silobolsas")
 
 
 def test_el_margen_con_el_precio_que_se_dice(pedir):

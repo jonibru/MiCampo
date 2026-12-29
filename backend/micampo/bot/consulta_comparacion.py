@@ -118,12 +118,23 @@ def _de_la_variedad(filas: list[op.Fila], dicho: str) -> list[str]:
     return list(dict.fromkeys(salida))
 
 
+def _las_semillas(conn: psycopg.Connection, variedades: list[str]) -> tuple[str, set]:
+    """Las semillas de esas variedades, para comparar los lotes que las llevaron con los demás. El nombre puede no decir la variedad."""
+    return _juntar(variedades), {f[0] for f in conn.execute(
+        "select id from producto where establecimiento_id = app.establecimiento_id() and categoria = 'semilla' "
+        "and coalesce(variedad, nombre) = any(%s)", (variedades,)).fetchall()}
+
+
 def _nombres_de_lotes(conn: psycopg.Connection) -> dict:
     pares = [(l, c.nombre) for c in listar_campos(conn) for l in c.lotes]
     return {l.id: CargaLabor._nombre_lote(l.nombre, c, pares) for l, c in pares}
 
 
 def _agrupar(filas: list[op.Fila], por: str, nombres: dict, insumo: tuple[str, set] | None) -> dict[str, list[op.Fila]]:
+    ciclos = defaultdict(set)
+    for f in filas:
+        ciclos[f.lote_id].add(f.ciclo)
+
     def clave(f: op.Fila) -> str:
         if por == "campo":
             return f.campo
@@ -135,7 +146,8 @@ def _agrupar(filas: list[op.Fila], por: str, nombres: dict, insumo: tuple[str, s
             return f"Con {insumo[0]}" if f.productos & insumo[1] else f"Sin {insumo[0]}"
         if por == "tenencia":
             return "Sin definir si es propio o alquilado" if f.propio is None else "Propios" if f.propio else "Alquilados"
-        return nombres.get(f.lote_id, f.lote)
+        nombre = nombres.get(f.lote_id, f.lote)      # con dos cultivos, uno por cada uno: sumados no se sabe cuál dejó qué
+        return f"{nombre}, {f.ciclo}" if len(ciclos[f.lote_id]) > 1 else nombre
     grupos = defaultdict(list)
     for f in filas:
         grupos[clave(f)].append(f)
@@ -161,7 +173,7 @@ def _detalle(g: _Grupo, medida: str, por: str, nombres: dict, con_grano: bool, u
         extras.append(f"{_usd(sum((f.insumos_usd for f in g.filas), Decimal(0)))} en insumos")
     elif medida in ("guardado", "vendido"):
         extras.append(f"de {_t(kg)}")
-    grano = f", {g.filas[0].ciclo}" if con_grano and por == "lote" else ""
+    grano = f", {g.filas[0].ciclo}" if con_grano and por == "lote" and not g.nombre.endswith(f", {g.filas[0].ciclo}") else ""
     quienes = f": {_juntar([f.lote for f in g.filas])}" if por not in ("lote", "campo") else ""
     n = f" ({len(g.filas)} lote{'s' if len(g.filas) > 1 else ''}{quienes})" if por != "lote" else ""
     return f"- {g.nombre}{grano}: {_fmt(medida, g.valor, unidad)}{', ' + ', '.join(extras) if extras else ''}{n}"
@@ -293,13 +305,13 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date) -> tup
         if variedades and por != "insumo" or por == "variedad" and variedades:
             filas, por = [f for f in filas if set(f.variedades) & set(variedades)], "variedad" if por == "insumo" else por
             donde += f", {_juntar(variedades)}" if por != "variedad" else ""
-        elif por == "variedad" or por == "insumo" and variedades and _los_productos(conn, dicho) is None:
+        elif por == "variedad":
             hay = sorted({v for f in filas for v in f.variedades})
             return (f"No hay cosechas con la variedad «{dicho}». " + (f"Las que hay: {_juntar(hay)}." if hay else
                     "Las siembras cargadas no tienen la variedad: se toma de la semilla que se carga en la siembra.")), {
                         **detalle, "resultado": "sin_variedad"}
         else:
-            por, insumo = "insumo", _los_productos(conn, dicho)
+            por, insumo = "insumo", _los_productos(conn, dicho) or (_las_semillas(conn, variedades) if variedades else None)
             if insumo is None or not insumo[1]:
                 return (f"No tengo cargado ningún producto «{dicho}», así que no puedo separar los lotes que lo llevaron.",
                         {**detalle, "resultado": "sin_producto"})
