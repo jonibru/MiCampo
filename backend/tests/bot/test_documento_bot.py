@@ -313,3 +313,79 @@ def test_de_un_numero_desconocido_no_se_baja_nada(canal, modelo, mandar):
 def test_la_base_no_acepta_un_mensaje_mal_formado(enviar, est, tipo, texto, media):
     with pytest.raises(psycopg.errors.CheckViolation):
         enviar(est["tel_dueno"], texto, tipo=tipo, media_id=media)
+
+
+# Semillas sin cultivo claro y gasoil (errores 1, 2, 3 y 6 del informe del 28/12/2026) --------------------------------------
+
+SEMILLA = {"categoria": "semilla", "unidad": "bolsa", "contenido": 25, "contenido_unidad": "kg"}
+
+
+def cultivos(admin):
+    return [r[0] for r in admin.execute("select nombre from cultivo order by codigo")]
+
+
+def lista_de_cultivos(admin):
+    return "".join(f"\n{k}. {c}" for k, c in enumerate(cultivos(admin), 1))
+
+
+def test_un_cultivo_que_no_esta_queda_en_el_nombre_y_se_ofrece_la_lista(worker, canal, modelo, admin, enviar, est, mandar):
+    """No se borra del nombre lo que no es un cultivo de la lista, y la pregunta trae los de la lista."""
+    modelo.documento = facturas.leida(facturas.renglon("Alpiste Zqmassa", cultivo="alpiste", **SEMILLA))
+    mandar(est["tel_dueno"])
+    assert canal.ultimo().texto == ("No conozco el cultivo «alpiste». ¿De qué cultivo es la semilla Alpiste Zqmassa?"
+                                    + lista_de_cultivos(admin))
+    decir(worker, enviar, est["tel_dueno"], str(cultivos(admin).index("Cebada") + 1))
+    assert "Alpiste Zqmassa: $ 1.000.000 en total; producto nuevo: semilla de Cebada" in canal.ultimo().texto
+    assert not any(ll[0] == "extraer" for ll in modelo.llamadas)             # el número de la lista no pasa por el modelo
+
+
+@pytest.mark.parametrize("dicho, cultivo", [("De Cebada", "Cebada"), ("Es de cebada.", "Cebada"), ("eh, de maíz", "Maíz"),
+                                            ("semilla de soja", "Soja"), ("la segunda", None)])
+def test_entiende_el_cultivo_dicho_con_de(worker, canal, modelo, admin, enviar, est, mandar, dicho, cultivo):
+    modelo.documento = facturas.leida(facturas.renglon("Zqmassa", **SEMILLA))
+    mandar(est["tel_dueno"])
+    assert canal.ultimo().texto == "¿De qué cultivo es la semilla Zqmassa?" + lista_de_cultivos(admin)
+    decir(worker, enviar, est["tel_dueno"], dicho)
+    assert f"producto nuevo: semilla de {cultivo or cultivos(admin)[1]}," in canal.ultimo().texto
+
+
+def test_el_modelo_puede_elegir_el_cultivo_de_la_lista(worker, canal, modelo, admin, enviar, est, mandar):
+    modelo.documento = facturas.leida(facturas.renglon("Zqmassa", **SEMILLA))
+    mandar(est["tel_dueno"])
+    dicho = "poné la que va para hacer cerveza"
+    modelo.interpretaciones[dicho] = {"opcion": cultivos(admin).index("Cebada") + 1}
+    decir(worker, enviar, est["tel_dueno"], dicho)
+    assert "producto nuevo: semilla de Cebada," in canal.ultimo().texto
+
+
+GASOIL = {"categoria": "combustible", "unidad": "l", "cantidad": 10000, "contenido": None, "contenido_unidad": None}
+
+
+@pytest.mark.parametrize("renglon, que", [
+    (GASOIL, "10.000 l de Diesel 500"),
+    ({"categoria": "combustible", "unidad": "envase", "cantidad": 5, "contenido": 200, "contenido_unidad": "l"},
+     "1.000 l de Diesel 500"),
+    ({"categoria": "combustible", "unidad": "envase", "cantidad": 5, "contenido": None, "contenido_unidad": None},
+     "Diesel 500")])
+def test_una_factura_de_gasoil_contesta_un_solo_mensaje(canal, modelo, admin, est, mandar, renglon, que):
+    modelo.documento = facturas.leida(facturas.renglon("Diesel 500", **renglon), fecha=None)
+    canal.archivo = facturas.foto(), "image/jpeg"
+    m = mandar(est["tel_dueno"])
+    assert canal.textos() == [f"Leí {que}. El combustible no lo cargo desde la factura: mandámelo por audio o por texto."]
+    assert mensaje(admin, m)[0] == "rechazado" and compras(admin, est) == []
+
+
+def test_gasoil_con_flete_sigue_siendo_un_solo_mensaje(canal, modelo, est, mandar):
+    modelo.documento = facturas.leida(facturas.renglon("Diesel 500", **GASOIL),
+                                      facturas.renglon("Flete", categoria="servicio"))
+    mandar(est["tel_dueno"])
+    assert canal.textos() == ["Leí 10.000 l de Diesel 500. El combustible no lo cargo desde la factura: mandámelo por audio "
+                              "o por texto. No cargo lo que no es un producto: Flete."]
+
+
+def test_gasoil_junto_con_otros_productos_dice_los_litros(canal, modelo, est, mandar):
+    modelo.documento = facturas.leida(facturas.renglon(), facturas.renglon("Diesel 500", **GASOIL))
+    mandar(est["tel_dueno"])
+    assert canal.textos()[0] == ("El combustible no lo cargo desde la factura (10.000 l de Diesel 500): mandámelo por audio "
+                                 "o por texto.")
+    assert canal.ultimo().texto.startswith("Compra: 200 l de Glifosato 48%")

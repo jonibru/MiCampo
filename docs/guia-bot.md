@@ -150,7 +150,10 @@ Desde el 26/12. "Se usó 1 silobolsa", "cambié el filtro de aceite", "usamos 30
 - Si la factura dice que **falta entregar** mercadería ("sin stock", "a retirar", "adeudada"), la suma igual al stock y lo avisa antes del "Sí".
 - **Avisa** si los productos no suman lo que dice la factura, si el CUIT no es válido o si esa factura **ya estaba cargada** (mismo proveedor y número). No frena: decide la persona.
 - Una factura **en pesos que se paga en dólares** se carga en dólares, al cambio que dice el papel, y la confirmación lo aclara. Si no trae el cambio, queda en pesos y avisa. "Cargala en pesos" la vuelve a pesos.
-- Fletes, servicios y combustible no los carga, y lo dice.
+- Fletes, servicios y combustible no los carga, y lo dice. Si la factura es solo de combustible, contesta un mensaje con los litros que leyó.
+- Si tiene que preguntar de qué cultivo es una semilla, muestra la lista numerada; también vale contestar "de cebada". Un cultivo que no está en la lista se queda en el nombre del producto.
+- Si la respuesta a una pregunta trae una duda ("mm no sé, revisar, 1"), la toma y lo avisa antes del "Sí". Vale para cualquier carga.
+- Un video u otro archivo que no puede leer: pide una foto o un PDF.
 - Una factura por mensaje: si tiene varias hojas, en un solo PDF de hasta 10 páginas. Dos fotos de la misma factura se leen como dos.
 - Remitos, presupuestos, notas de crédito y cartas de porte: avisa que por ahora no los lee.
 - Si hay otra carga esperando el "Sí", la factura queda en espera, como cualquier otra carga.

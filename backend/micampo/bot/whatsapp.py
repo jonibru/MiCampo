@@ -28,6 +28,9 @@ log = logging.getLogger(__name__)
 # Mensajes que el bot no interpreta (fotos, ubicaciones, stickers): entran como texto con esta marca, para responder
 # con el texto fijo de fuera de tema sin pasar por el modelo.
 MARCA_NO_SOPORTADO = "[no soportado] "
+# Los que son archivos (no un sticker ni una ubicación): se le pide una foto o un PDF. Una imagen llega así si es de un
+# formato que no se lee.
+_ARCHIVOS = ("video", "document", "image")
 
 # El webhook trae el enlace del audio (Meta lo suma desde fines de 2025): bajarlo directo ahorra pedírselo a la API. Se
 # recuerda en memoria, porque el webhook y el worker corren en el mismo servicio. Dura 5 minutos; se usa hasta los 4.
@@ -90,6 +93,10 @@ def verificar_firma(cuerpo: bytes, firma: str | None, secreto: str) -> bool:
         return False
     esperada = hmac.new(secreto.encode(), cuerpo, hashlib.sha256).hexdigest()
     return hmac.compare_digest(esperada, firma.removeprefix("sha256="))
+
+
+def es_archivo_que_no_se_lee(texto: str) -> bool:
+    return texto in {MARCA_NO_SOPORTADO + tipo for tipo in _ARCHIVOS}
 
 
 def _texto_del_mensaje(m: dict) -> str | None:

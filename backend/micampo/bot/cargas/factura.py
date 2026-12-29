@@ -10,11 +10,12 @@ se buscan por nombre, lo que falta se pregunta y nada se carga sin el "Sí". Las
 - Una factura en pesos que se paga en dólares va en dólares, al cambio que dice el papel: es lo que se debe (28/12/2026).
 """
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
 from micampo.bot.cargas.comun import a_texto, fmt_numero
-from micampo.bot.textos import normalizar
+from micampo.bot.textos import DOCUMENTO_COMBUSTIBLE, DOCUMENTO_SIN_PRODUCTOS, normalizar
 from micampo.fechas import formatear_fecha
 from micampo.lector import controles
 from micampo.lector.lectura import Lectura
@@ -48,6 +49,7 @@ class DeFactura:
     extraido: dict                                          # como lo da el extractor de compras
     factura: dict                                           # lo que queda en el borrador además de la compra
     avisos: list[str] = field(default_factory=list)         # van una sola vez, antes de la primera pregunta
+    sin_compra: list[str] = field(default_factory=list)     # la respuesta si no hay ningún producto para cargar
 
 
 def _cantidad(r: dict) -> tuple[Decimal | None, str | None, Decimal | None]:
@@ -66,11 +68,19 @@ def _cantidad(r: dict) -> tuple[Decimal | None, str | None, Decimal | None]:
     return cantidad, unidad, None
 
 
-def _nombre(r: dict) -> tuple[str, str | None]:
+def _combustible(r: dict) -> str:
+    """El combustible leído, con sus litros si se saben: «10.000 l de Diesel 500»."""
+    cantidad, unidad, _ = _cantidad(r)
+    return f"{fmt_numero(cantidad)} l de {r['producto']}" if cantidad is not None and unidad == "l" else r["producto"]
+
+
+def _nombre(r: dict, cultivos: set[str]) -> tuple[str, str | None]:
     """El producto y, si el papel lo aclara entre paréntesis, su principio activo con la concentración."""
     if r["categoria"] == "semilla":
-        # Sin el cultivo, que va aparte: «Girasol ADV5505» se parece a cualquier otro girasol.
+        # Sin el cultivo, que va aparte: «Girasol ADV5505» se parece a cualquier otro girasol. Uno que no está en la lista
+        # no va aparte en ningún lado («Vicia Villosa»): se queda en el nombre.
         cultivo = normalizar(r["cultivo"] or "")
+        cultivo = cultivo if cultivo in cultivos else ""
         palabras = [p for p in _NO_ES_VARIEDAD.sub(" ", r["producto"]).split() if normalizar(p) != cultivo]
         return " ".join(palabras) or r["producto"], None
     m = _ACTIVO.search(r["descripcion"] or "") if r["categoria"] in _EN_LITROS_O_KILOS else None
@@ -85,12 +95,17 @@ def _nombre(r: dict) -> tuple[str, str | None]:
     return nombre, f"{m[1]} {numero}%"
 
 
-def pasar(lectura: Lectura) -> DeFactura:
+def pasar(lectura: Lectura, cultivos: Iterable[str] = ()) -> DeFactura:
+    """`cultivos`: los nombres de la lista de cultivos."""
     d, items, avisos, afuera, gasoil = lectura.datos, [], [], [], []
+    cultivos = {normalizar(c) for c in cultivos}
     cambio = controles.cambio_a_dolares(d)
     for r in d["renglones"]:
         if r["categoria"] in (SERVICIO, COMBUSTIBLE):
-            (afuera if r["categoria"] == SERVICIO else gasoil).append(r["producto"])
+            if r["categoria"] == SERVICIO:
+                afuera.append(r["producto"])
+            else:
+                gasoil.append(_combustible(r))
             continue
         cantidad, unidad, kg_por_bolsa = _cantidad(r)
         importe = controles.importe_del_renglon(r)
@@ -98,12 +113,13 @@ def pasar(lectura: Lectura) -> DeFactura:
             importe = (importe / cambio).quantize(Decimal("0.01"), ROUND_HALF_UP)
         if cantidad is None and r["cantidad"] is not None:
             avisos.append(f"{r['producto']}: la factura dice {fmt_numero(r['cantidad'])} y no aclara cuánto trae cada envase.")
-        producto, activo = _nombre(r)
+        producto, activo = _nombre(r, cultivos)
         items.append({"producto": producto, "principio_activo": activo, "de_factura": True, "cantidad": cantidad, "unidad": unidad, "precio": importe or None,
                       "precio_por": "total" if importe else None, "categoria": r["categoria"], "cultivo": r["cultivo"],
                       "kg_por_bolsa": kg_por_bolsa})
-    if afuera:
-        avisos.append(f"No cargo lo que no es un producto: {', '.join(afuera)}.")
+    no_es_producto = f"No cargo lo que no es un producto: {', '.join(afuera)}." if afuera else None
+    if no_es_producto:
+        avisos.append(no_es_producto)
     if gasoil:
         avisos.append(f"El combustible no lo cargo desde la factura ({', '.join(gasoil)}): mandámelo por audio o por texto.")
     if d["fecha"] is None:
@@ -119,7 +135,11 @@ def pasar(lectura: Lectura) -> DeFactura:
         factura["avisos"].append(SIN_ENTREGAR)
     if cambio:
         factura |= {"tipo_cambio": a_texto(cambio), "total_en_dolares": a_texto(d["total_en_dolares"])}
-    return DeFactura(extraido, factura, avisos)
+    if gasoil:      # un mensaje solo: «mandámelo por audio» y «no encontré productos» juntos se contradicen
+        sin_compra = [" ".join(filter(None, (DOCUMENTO_COMBUSTIBLE.format(que=" y ".join(gasoil)), no_es_producto)))]
+    else:
+        sin_compra = [*avisos, DOCUMENTO_SIN_PRODUCTOS]
+    return DeFactura(extraido, factura, avisos, sin_compra)
 
 
 def resumen(lectura: Lectura) -> str:

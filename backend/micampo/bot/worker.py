@@ -83,7 +83,7 @@ import time
 from collections.abc import Callable
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -111,7 +111,7 @@ from micampo.bot.duracion_audio import duracion_audio
 from micampo.bot.errores import ErroresSinMensaje, FallaServicio
 from micampo.bot.modelo import FragmentoCarga, ModeloLenguaje, Transcriptor, Uso
 from micampo.bot.paralelo import Tarea
-from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar
+from micampo.bot.whatsapp import MARCA_NO_SOPORTADO, enmascarar, es_archivo_que_no_se_lee
 from micampo.db import transaccion
 from micampo.fechas import ahora, fecha_local
 from micampo.lector.archivo import ErrorArchivo
@@ -124,6 +124,7 @@ from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, poner_a_labor, texto_whatsapp
 from micampo.operaciones.productos import pasaron_a_negativo
 from micampo.operaciones.usos import obtener_uso
+from micampo.operaciones.valores import listar_cultivos
 
 log = logging.getLogger(__name__)
 
@@ -447,7 +448,8 @@ class Worker:
             return
         texto = m["texto"]
         if texto.startswith(MARCA_NO_SOPORTADO):
-            self._cerrar(c, "fuera_de_tema", Salida([textos.FUERA_DE_TEMA]))
+            respuesta = textos.ARCHIVO_NO_SE_LEE if es_archivo_que_no_se_lee(texto) else textos.FUERA_DE_TEMA
+            self._cerrar(c, "fuera_de_tema", Salida([respuesta]))
             return
         if deshacer.es_deshacer(texto):
             self._pedir_deshacer(c)
@@ -598,6 +600,7 @@ class Worker:
                           "avisos": lectura.avisos}, inicio, conn=conn)
             conn.execute("select app.actualizar_mensaje(%s, p_transcripcion => %s)",
                          (m["id"], cargas_factura.resumen(lectura)))
+            cultivos = [x.nombre for x in listar_cultivos(conn)]
         que = lectura.datos["tipo_documento"]
         if que != "factura":
             self._cerrar(c, "rechazado", Salida([textos.DOCUMENTO_NO_ES_FACTURA.format(que=textos.DOCUMENTO_NOMBRES[que])]),
@@ -606,10 +609,9 @@ class Worker:
         if not lectura.datos["legible"]:
             self._cerrar(c, "rechazado", Salida([textos.DOCUMENTO_NO_SE_LEE]), error="documento ilegible")
             return
-        de_factura = cargas_factura.pasar(lectura)
+        de_factura = cargas_factura.pasar(lectura, cultivos)
         if not de_factura.extraido["items"]:
-            self._cerrar(c, "rechazado", Salida([*de_factura.avisos, textos.DOCUMENTO_SIN_PRODUCTOS]),
-                         error="factura sin productos")
+            self._cerrar(c, "rechazado", Salida(de_factura.sin_compra), error="factura sin productos")
             return
         compra = TIPOS["compra"].desde_extraccion(de_factura.extraido, fecha_local(m["enviado_en"]))
         compra["factura"] = de_factura.factura
@@ -800,6 +802,9 @@ class Worker:
         if "modificar" in b:
             self._responder_modificar(c, p)
             return
+        if es_archivo_que_no_se_lee(m["texto"]):        # no es la respuesta: se le dice qué mandar y se repite la pregunta
+            self._responder(c, p, b, "archivo", Salida([textos.ARCHIVO_NO_SE_LEE, b["pregunta"]], self._opciones(b)))
+            return
         if self._descartar_reparto_viejo(c, p):
             return
         if self._sumar_orden(c, p):
@@ -810,6 +815,8 @@ class Worker:
         accion = textos.interpretar_respuesta(m["texto"])
         espera = b["espera"]
         tipo = TIPOS[b["cargas"][b["actual"]]["tipo"]]
+        if espera == "dato" and textos.duda(m["texto"]):      # se avisa cuando conteste, con esto o con lo que siga
+            b["duda"] = {"texto": m["texto"], "campo": b.get("campo"), "carga": b["actual"]}
         if deshacer.es_deshacer(m["texto"]):
             # Hay una carga sin confirmar: no se adivina si "deshacer" es cancelar esta o anular la anterior.
             self._responder(c, p, b, "deshacer", Salida(
@@ -926,6 +933,7 @@ class Worker:
             return
         b["intentos"] = 0
         carga["datos"] = nuevos
+        self._anotar_duda(b, carga, m["texto"], (extraido or {}).get("opcion"))
         correcciones = (p["correcciones"] or []) + [
             {**cambio, "texto": m["texto"], "mensaje_id": str(m["id"]), "tipo": carga["tipo"]} for cambio in cambios]
         with self._tx(c, p["id"]) as conn:
@@ -937,6 +945,24 @@ class Worker:
             self._guardar(conn, c, m["id"], "ejecutado", {"respuesta_a": str(p["id"]), "accion": "correccion"})
         self._enviar(c, salida)
 
+    @staticmethod
+    def _anotar_duda(b: dict, carga: dict, texto: str, opcion) -> None:
+        """Si la pregunta que se acaba de contestar se contestó dudando, el aviso queda en la carga hasta el Sí. Una
+        corrección en la confirmación lo saca: ya lo leyó y está cambiando los datos."""
+        duda = b.pop("duda", None)
+        if b["espera"] != "dato":
+            carga.pop("dudas", None)
+            return
+        if not duda or (duda["campo"], duda["carga"]) != (b.get("campo"), b["actual"]):
+            return
+        opciones = dict(re.findall(r"^(\d+)\. (.+)$", b.get("pregunta") or "", re.M))   # la lista que se le mostró
+        if not isinstance(opcion, int) or isinstance(opcion, bool):
+            k = elegido(texto, len(opciones))
+            opcion = None if k is None else k + 1
+        tomada = re.sub(r" \(US\$ [^()]*\)$", "", opciones.get(str(opcion), ""))
+        aviso = textos.aviso_duda(duda["texto"], None if tomada.startswith("Sí") else tomada)
+        carga.setdefault("dudas", []).append(aviso)
+
     def _otra_cosa(self, c: Contexto, p: dict, inicio: float) -> bool:
         """El mensaje no responde a la pregunta: es otra carga o una consulta (RB-22). Otra carga queda en espera
         y se hace después de esta; una consulta se responde y se vuelve a la carga pendiente. Si no es ninguna de
@@ -944,6 +970,8 @@ class Worker:
         m, b = c.mensaje, p["borrador"]
         clasificacion, uso = self.modelo.clasificar(m["texto"], contexto=self._contexto(c))
         c.uso = c.uso.sumar(uso)
+        if clasificacion.intencion != "otro" and (b.get("duda") or {}).get("texto") == m["texto"]:
+            b.pop("duda")        # no contestaba la pregunta: su «creo que» es de otra cosa
         if clasificacion.intencion == "consulta":
             self._consulta(c, inicio, recordar=p)
             return True
@@ -1319,15 +1347,18 @@ class Worker:
             revisiones[i] = revision
         if self._repartir_de_nuevo(conn, b, pendientes):
             return self._preguntar(conn, c, mensaje_id, b, salida, prefijo)
+        con_dudas = {i: replace(r, avisos=[*r.avisos, *b["cargas"][i].get("dudas", [])])     # solo para mostrar
+                     for i, r in revisiones.items()}
         if _es_orden(b["cargas"][pendientes[0]]):
+            salida.textos += [a for i in pendientes for a in b["cargas"][i].get("dudas", [])]
             self._armar_ordenes(conn, c, mensaje_id, b, pendientes, salida)
             return "ejecutado"
         b.update(espera="confirmacion", campo=None, actual=pendientes[0], grupo=len(pendientes) > 1)
         b.pop("elegida", None)
         if b["grupo"]:
-            texto = b["pregunta"] = b["texto_grupo"] = self._texto_grupo(b, pendientes, revisiones)
+            texto = b["pregunta"] = b["texto_grupo"] = self._texto_grupo(b, pendientes, con_dudas)
         else:
-            texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], revisiones[pendientes[0]])
+            texto = b["pregunta"] = self._confirmacion(b["cargas"][pendientes[0]], con_dudas[pendientes[0]])
             if self._sin_cambios(b["cargas"][pendientes[0]], revisiones[pendientes[0]]):
                 b["sin_cambios"] = True
         for i in pendientes:
@@ -1363,7 +1394,8 @@ class Worker:
         separadas = TIPOS[carga["tipo"]].separar(carga["datos"]) if carga["tipo"] in EN_VARIOS else None
         if not separadas:
             return False
-        nueva = {"tipo": carga["tipo"], "estado": "pendiente", **({"con_orden": True} if carga.get("con_orden") else {})}
+        nueva = {"tipo": carga["tipo"], "estado": "pendiente", **({"con_orden": True} if carga.get("con_orden") else {}),
+                 **({"dudas": carga["dudas"]} if carga.get("dudas") else {})}
         anterior = carga.get("reemplaza")
         suya = TIPOS["labor"].la_corregida(separadas, anterior["registro_id"]) if anterior and carga["tipo"] == "labor" else 0
         b["cargas"][i:i + 1] = [{**(carga if n == suya else nueva), "datos": datos}
@@ -1999,6 +2031,7 @@ class Worker:
             nuevos, hechos = tipo.corregir(carga["datos"], extraido, referencia, texto=texto)
             if hechos:
                 carga["datos"] = nuevos
+                carga.pop("dudas", None)         # la está corrigiendo: ya leyó el aviso
                 cambios += [{**cambio, "carga": i} for cambio in hechos]
         if not cambios:
             self._sin_avance(c, p, "responde", None, inicio)
