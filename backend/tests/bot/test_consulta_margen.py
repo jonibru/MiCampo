@@ -317,12 +317,14 @@ def test_un_lote_cerrado_sin_datos_no_desaparece_de_la_lista(preguntar, pool, es
     assert "Los que faltan: " in texto
 
 
-def test_un_cerrado_sin_el_gasto_total_entra_en_el_total(preguntar, pool, est, referencias, admin):
-    """Para lo cosechado no hacen falta los rindes de referencia ni el gasto total."""
-    referencias()
-    cosechar(pool, est, "220")
+def test_un_cerrado_todo_vendido_no_necesita_el_precio_de_referencia(preguntar, pool, est, admin):
+    """La estimación pide el precio del grano; lo cosechado ya vendido, no."""
+    girasol = admin.execute("select id from cultivo where nombre = 'Girasol'").fetchone()[0]
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+        ref.guardar_referencia(conn, girasol, hoy=HOY, flete="50", cosecha="60", gasto_total="200")
+        ref.guardar_alquiler(conn, est["campo"], campana_anio=2026, modo="propio", alquiler=None, cultivo_id=None)
+    cosechar(pool, est, "220", "directa", precio="350")
     cerrar(pool, admin, est)
-    admin.execute("update cultivo set rinde_malo = null, rinde_normal = null, rinde_bueno = null where id = %s", (est["girasol"],))
     texto = preguntar({})
     assert "- Molino, Girasol 2026/27, cosechado: US$ 55.000 (" in texto and "En 2 lotes" in texto
 
