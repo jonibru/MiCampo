@@ -960,13 +960,13 @@ def _rinde(kg: Fraction, ha: Decimal) -> Decimal | None:
     return _kg(kg / Fraction(ha)).quantize(Decimal(1), ROUND_HALF_UP) if ha else None
 
 
-def resultado_ciclo(conn: psycopg.Connection, ciclo_id: UUID) -> ResultadoLote | None:
-    """None si todavía no se cosechó nada."""
+def resultado_ciclo(conn: psycopg.Connection, ciclo_id: UUID, e: Existencias | None = None) -> ResultadoLote | None:
+    """None si todavía no se cosechó nada. Con las existencias ya leídas, no las vuelve a leer."""
     fila = conn.execute("select app.nombre_ciclo(id), ha_limpias from ciclo where establecimiento_id = app.establecimiento_id() "
                         "and id = %s", (ciclo_id,)).fetchone()
     if fila is None:
         raise NoExiste("El ciclo no existe.")
-    e = existencias(conn)
+    e = e or existencias(conn)
     if ciclo_id not in e.ciclos or not e.ciclos[ciclo_id].cosechado:
         return None
     nombre, ha = fila

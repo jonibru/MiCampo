@@ -21,7 +21,7 @@ _IVA = ("IVA", "+IVA 21%", "+IVA 10,5%", "Costo total con IVA")
 _GRANO = ("Envío", "Venta", "Alquiler", "Salida sin venta", "Silobolsa vacía")
 _ROTULOS = ("Labor", "Lluvia", "Compra", "Uso", "Cosecha", *_GRANO, *_GASOIL, "Desmonte", "Ciclo", "Costo", *_IVA, "Servicio contratado", "Temporales",
             "Qué se hizo", "Notas", "Variedad", "Humedad", "Grano del lote", "Precio", "Precio anotado", "Proveedor", "Total de la factura", "Total", "Por labor, por ha", "Por labor",
-            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo")
+            "Por ha", "Servicios", "Insumos", "Embolsado", "Por lote", "Por cultivo", "Ingreso", "Costos", "Con otro rinde")
 # La silobolsa va con su nombre: «Silobolsa 3: 120 t de girasol…».
 _ROTULO = re.compile(r"^(" + "|".join(re.escape(r) for r in _ROTULOS) + r"|Silobolsa(?: [^:\n(]{1,70})?):(?=\s|$)")
 
@@ -37,12 +37,13 @@ _HECHO = re.compile(r"^Listo, (?:cargué|corregí|anulé) (?:la|el) (labor|lluvi
 MAX_EXTRAS = 2
 _PLATA = ("Costo", "Precio", "Precio anotado", "Total de la factura", "Total")
 _POR_LABOR = ("Por labor", "Por labor, por ha", "Servicios")
-_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:", "Por cultivo:")   # del desglose del gasto: cada una pegada a su lista
+# Del desglose del gasto y del margen: cada una pegada a su lista.
+_PARTES = ("Servicios:", "Insumos:", "Embolsado:", "Por lote:", "Por cultivo:", "Ingreso:", "Costos:", "Con otro rinde:")
 _MAS = re.compile(r"^(?:- )?Y \d+ .*más")
 _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 
 # El emoji de una consulta, por una palabra de su primer renglón (en este orden).
-_TEMAS = (("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
+_TEMAS = (("te deja us$", "💰"), ("perdés us$", "💰"), ("cuánto deja", "💰"), ("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
           ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("rinde", "🌻"), ("cosechado", "🌻"), ("silobolsa", "🌾"), ("guardad", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
           ("en el ", "📋"), ("en la ", "📋"), ("últimas", "📋"))
 

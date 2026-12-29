@@ -6,7 +6,7 @@ mismos números que el panel (HU-07).
 
 Permisos por rol (RB-18): las lluvias y el stock los ven el dueño y el encargado; el stock se dice en cantidades,
 nunca con importes. El gasto por lote y campaña (consulta_gasto) y lo que deja un lote según la
-calculadora (consulta_margen) pasan por app.visibilidad antes de responder; el margen real y las ventas quedan para el
+calculadora (consulta_margen), o según lo que se cosechó, pasan por app.visibilidad antes de responder; las ventas quedan para el
 piloto 2.
 
 Gasoil (RF-45, decisión del 23/12/2026): lo comprado y lo que trajeron, sin ser stock ni costo. «¿Cuánto me queda?» se

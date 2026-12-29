@@ -8,6 +8,12 @@ El código, las migraciones y otros documentos que nombran este archivo, o `deci
 
 ---
 
+## 29/12/2026: el bot dice cómo se llega al margen
+
+> **RB-17, se agrega.** Cuando el bot habla de lo que deja un lote dice siempre el ingreso (toneladas y precio), los costos por tipo y lo que queda, en US$, por ha y en % de lo que entra. Si el lote ya se cosechó usa los kilos que salieron, lo vendido a su precio y lo demás al de referencia (RN-22). Con varios lotes, un renglón por lote y el total.
+
+El % es sobre lo que entra. La calculadora general del panel lo muestra sobre lo que se pone: falta definir si se unifican.
+
 ## 28/12/2026: tope de pedidos del panel
 
 > Cada cuenta del panel puede hacer hasta 300 pedidos por minuto (eran 60, de la revisión de seguridad del 14/12). Si se pasa, el panel sigue mostrando los datos que ya tiene y reintenta solo las lecturas; las cargas, nunca (RNF-01).

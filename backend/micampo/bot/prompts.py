@@ -6,7 +6,7 @@ procesó, para comparar antes y después (Parte 2, observabilidad).
 from micampo.bot import consulta_gasto, consulta_listas, consulta_lote, consulta_margen
 from micampo.bot.modelo import TIPOS_CARGA
 
-VERSION_PROMPT = "2026-12-28.7"
+VERSION_PROMPT = "2026-12-29.1"
 
 CONTEXTO = """
 
@@ -201,9 +201,11 @@ Consultas disponibles:
   lo dice ("en todo el establecimiento", "en todos los lotes") o si no se venía hablando de un lote o campo en particular (por una consulta o una carga), y ahí
   lote y campo van sin poner); si no lo pide (solo el total: "¿qué costos llevo
   en el lote 3?"), se omite.
-- margen: cuánto deja o cuánto se gana con un lote, o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "¿y si rinde
-  2.500?", "¿con cuánto empato en el lote 3?", "¿cuánto tengo que sacar para no perder?"). Poné lote y
-  campo como en historial y cultivo como en gasto. En rinde, el número si dice uno para probar, y en rinde_unidad la unidad
+- margen: cuánto deja, cuánto dejó o cuánto se gana con un lote, un campo o un cultivo, también ya cosechado; el margen, la ganancia o la
+  rentabilidad; cuánto entra contra cuánto cuesta; o con qué rinde no se pierde ("¿cuánto me deja Las 80?", "dame el margen", "¿cuánto
+  gané con el girasol?", "¿y si rinde 2.500?", "¿con cuánto empato en el lote 3?", "¿cuánto tengo que sacar para no perder?"). Poné lote y
+  campo como en historial, también si sigue la charla sobre una cosecha o una venta recién cargada (el lote de esa carga), y cultivo
+  como en gasto. En rinde, el número si dice uno para probar, y en rinde_unidad la unidad
   si la dice: kg ("2.500 kilos"), qq ("25 quintales") o t ("2 toneladas y media" es 2.5 y t); si no dice la unidad, se omite.
 - rinde: cuánto se cosechó o cuánto rindió un lote o un campo ("¿cuánto rindió el lote 3?", "¿cuántos kilos sacamos en Isleta?",
   "¿cuánto llevamos cosechado?"). Poné lote y campo como en historial y cultivo como en gasto. Con cuánto rinde empata o cuánto le

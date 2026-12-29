@@ -7,9 +7,11 @@ from datetime import date
 import pytest
 from db.helpers import crear_establecimiento
 from micampo.bot import consulta_margen, consultas, prompts, textos
+from micampo.bot.formato import formatear
 from micampo.bot.modelo import Clasificacion
 from micampo.db import transaccion
 from micampo.operaciones import campos as c
+from micampo.operaciones import granos
 from micampo.operaciones import labores as lab
 from micampo.operaciones import proyecciones as op
 from micampo.operaciones import referencias as ref
@@ -68,22 +70,37 @@ def preguntar(worker, canal, enviar, modelo, est):
 
 def test_cuanto_deja_un_lote(preguntar):
     assert preguntar({"lote": "las 80"}) == (
-        "Las 80, Soja 2026/27: con rinde normal (2.200 kg/ha) te deja US$ 191,35 por ha, US$ 15.308 en las 80 ha.\n"
-        "- Con rinde bajo (1.500 kg/ha) te deja US$ 19,85 por ha\n"
-        "- Con rinde bueno (2.800 kg/ha) te deja US$ 338,35 por ha\n"
+        "Las 80, Soja 2026/27: con rinde normal (2.200 kg/ha) te deja US$ 15.308. Son US$ 191,35 por ha, el 29% de lo que entra.\n"
+        "Ingreso: US$ 52.800\n"
+        "- 176 t a US$ 300 la tonelada, el precio que pusiste en el panel\n"
+        "Costos: US$ 37.492\n"
+        "- Labores e insumos: US$ 16.372 (US$ 6.772 ya cargados y US$ 9.600 que faltan)\n"
+        "- Alquiler: US$ 7.840\n"
+        "- Cosecha: US$ 3.600\n"
+        "- Flete y comisión: US$ 9.680\n"
+        "Con otro rinde:\n"
+        "- Bajo (1.500 kg/ha): te deja US$ 19,85 por ha\n"
+        "- Bueno (2.800 kg/ha): te deja US$ 338,35 por ha\n"
         "Para no perder tenés que sacar 1.419 kg/ha.\n" + ESTIMACION)
 
 
 @pytest.mark.parametrize("rinde, unidad", [(2500, None), (2500, "kg"), (25, "qq"), ("2.5", "t")])
 def test_con_otro_rinde(preguntar, rinde, unidad):
     assert preguntar({"lote": "las 80", "rinde": rinde, "rinde_unidad": unidad}) == (
-        "Las 80, Soja 2026/27: con 2.500 kg/ha te deja US$ 264,85 por ha, US$ 21.188 en las 80 ha.\n"
+        "Las 80, Soja 2026/27: con 2.500 kg/ha te deja US$ 21.188. Son US$ 264,85 por ha, el 35% de lo que entra.\n"
+        "Ingreso: US$ 60.000\n"
+        "- 200 t a US$ 300 la tonelada, el precio que pusiste en el panel\n"
+        "Costos: US$ 38.812\n"
+        "- Labores e insumos: US$ 16.372 (US$ 6.772 ya cargados y US$ 9.600 que faltan)\n"
+        "- Alquiler: US$ 7.840\n"
+        "- Cosecha: US$ 3.600\n"
+        "- Flete y comisión: US$ 11.000\n"
         "Para no perder tenés que sacar 1.419 kg/ha.\n" + ESTIMACION)
 
 
 def test_si_se_pierde_lo_dice(preguntar):
     assert preguntar({"lote": "las 80", "rinde": 1000}).startswith(
-        "Las 80, Soja 2026/27: con 1.000 kg/ha perdés US$ 102,65 por ha, US$ 8.212 en las 80 ha.")
+        "Las 80, Soja 2026/27: con 1.000 kg/ha perdés US$ 8.212. Son US$ 102,65 por ha, el 34% de lo que entra.")
 
 
 @pytest.mark.parametrize("rinde, unidad", [(25, None), (0, None), (-5, "qq"), (5000, "t"), ("mucho", None), (True, None)])
@@ -103,7 +120,8 @@ def test_avisa_lo_que_puede_cambiar_la_cuenta(preguntar, pool, est):
         labor(conn, est["lote"], "rastra_cadena", "80")
     assert preguntar({"lote": "las 80"}).endswith(
         "Ojo: desde que se guardó se cargaron US$ 30 por ha; fijate si lo que falta gastar sigue igual.\n"
-        "Ojo: 1 labor tiene el costo incompleto; puede dejar menos.\n" + ESTIMACION)
+        "Ojo: 1 labor tiene el costo incompleto; puede dejar menos:\n"
+        "- Rastra cadena del 1/12/2026: falta el valor de referencia de Rastra cadena.\n" + ESTIMACION)
     guardar(pool, est, gastos_a_mano="204.65", falta_gastar=None)          # a mano no depende de lo cargado
     assert "Ojo" not in preguntar({"lote": "las 80"})
 
@@ -120,7 +138,8 @@ def test_con_los_datos_del_lote_no_hace_falta_guardar_nada(preguntar, pool, est,
         ref.guardar_referencia(conn, soja, hoy=HOY, precio="300", flete="55", cosecha="45", gasto_total="204.65")
         ref.guardar_alquiler(conn, est["campo"], campana_anio=2026, modo="alquilado_kg", alquiler="400", cultivo_id=soja)
     texto = preguntar({"lote": "lote 5"})
-    assert texto.startswith("El Lote 5, Soja 2026/27: con rinde normal (2.200 kg/ha) te deja US$ 191,35 por ha")
+    assert texto.startswith("El Lote 5, Soja 2026/27: con rinde normal (2.200 kg/ha) te deja US$ 9.568. Son US$ 191,35 por ha")
+    assert "a US$ 300 la tonelada, el precio de referencia\n" in texto
     assert texto.endswith("Es una estimación con los datos del lote y los valores de referencia.")
 
 
@@ -133,16 +152,136 @@ def test_si_no_se_sabe_que_lote_se_elige_de_una_lista(preguntar, enviar, worker,
     assert preguntar({"lote": "este", "rinde": "2.5", "rinde_unidad": "t"}).startswith("¿De qué lote?\n1. Bajo\n2. Las 80\n")
     enviar(est["tel_dueno"], "2")
     worker.procesar_todo()
-    assert canal.ultimo().texto.startswith("Las 80, Soja 2026/27: con 2.500 kg/ha te deja US$ 264,85 por ha")
+    assert canal.ultimo().texto.startswith("Las 80, Soja 2026/27: con 2.500 kg/ha te deja US$ 21.188. Son US$ 264,85 por ha")
+
+
+# Con lo cosechado ------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def referencias(pool, est, admin):
+    """Molino (110 ha de girasol): precio 350, flete 50, cosecha 60; propio, salvo que se diga otra cosa."""
+    girasol = est["girasol"] = admin.execute("select id from cultivo where nombre = 'Girasol'").fetchone()[0]
+
+    def _poner(modo="propio", alquiler=None):
+        with transaccion(pool, est["dueno"], est["est"], "panel") as conn:
+            ref.guardar_referencia(conn, girasol, hoy=HOY, precio="350", flete="50", cosecha="60", gasto_total="200")
+            ref.guardar_alquiler(conn, est["campo"], campana_anio=2026, modo=modo, alquiler=alquiler,
+                                 cultivo_id=girasol if modo == "alquilado_kg" else None)
+    return _poner
+
+
+def cosechar(pool, e, toneladas, destino="bolson", **kw):
+    with transaccion(pool, e["dueno"], e["est"], "panel") as conn:
+        if destino == "bolson":
+            kw.setdefault("nombre_nueva", f"Casa-{toneladas}")
+        granos.cargar_cosecha(conn, granos.preparar_cosecha(hoy=HOY, fecha=HOY, ciclo_id=c.obtener_lote(conn, e["Molino"]).ciclo.id,
+                                                            toneladas=toneladas, destino=destino, **kw))
+
+
+def cerrar(pool, admin, e):
+    admin.execute("update ciclo set estado = 'cerrado', fecha_cierre = %s where lote_id = %s and estado = 'abierto'", (HOY, e["Molino"]))
+
+
+def test_un_lote_cosechado_usa_lo_que_salio(preguntar, pool, est, referencias):
+    """Antes contestaba con el rinde normal, aunque la cosecha ya estuviera cargada (Maxi, 28/12/2026)."""
+    referencias()
+    cosechar(pool, est, "154")
+    cosechar(pool, est, "66")
+    assert preguntar({"lote": "molino"}) == (
+        "Molino, Girasol 2026/27: con lo cosechado (220 t, 2.000 kg/ha) te deja US$ 55.000. Son US$ 500 por ha, el 71% de lo que "
+        "entra.\n"
+        "Ingreso: US$ 77.000\n"
+        "- Sin vender, 220 t a US$ 350, el precio de referencia: US$ 77.000\n"
+        "Costos: US$ 22.000\n"
+        "- Labores e insumos: US$ 4.400\n"
+        "- Cosecha: US$ 6.600\n"
+        "- Flete y comisión: US$ 11.000\n"
+        "Para no perder había que sacar 334 kg/ha.\n"
+        "Ojo: falta el valor de referencia del embolsado; puede dejar menos.\n"
+        "Todavía puede cambiar: si falta cosechar o cargar algún gasto, o cuando se venda lo que queda.")
+
+
+def test_lo_vendido_va_a_su_precio(preguntar, pool, est, referencias):
+    referencias("alquilado_pct", "20")
+    cosechar(pool, est, "120")
+    cosechar(pool, est, "100", "directa", precio="330")
+    texto = preguntar({"lote": "molino"})
+    assert ("Ingreso: US$ 75.000\n- Vendido, 100 t a US$ 330 la tonelada: US$ 33.000\n"
+            "- Lo demás, 120 t a US$ 350, el precio de referencia: US$ 42.000\nCostos: US$ 34.800\n") in texto
+    assert "- Alquiler: US$ 12.800\n" in texto and "te deja US$ 40.200. " in texto
+
+
+def test_un_lote_que_rindio_mal_dice_que_se_pierde(preguntar, pool, est, referencias):
+    referencias("alquilado_kg", "400")
+    cosechar(pool, est, "44")
+    texto = preguntar({"lote": "molino"})
+    assert "con lo cosechado (44 t, 400 kg/ha) perdés US$ 11.000. Son US$ 100 por ha, el 71% de lo que entra." in texto
+    assert "Para no perder había que sacar 734 kg/ha." in texto
+
+
+def test_con_un_rinde_dicho_se_prueba_ese_aunque_ya_este_cosechado(preguntar, pool, est, referencias):
+    referencias()
+    cosechar(pool, est, "220")
+    assert "con 1.500 kg/ha te deja" in preguntar({"lote": "molino", "rinde": 1500})
+
+
+def test_cosechado_sin_los_datos_para_la_cuenta(preguntar, pool, est):
+    cosechar(pool, est, "220")
+    assert preguntar({"lote": "molino"}) == (
+        "Todavía no se puede hacer la cuenta de Molino (Girasol 2026/27), que lleva 220 t cosechadas: falta el precio de venta y si el "
+        f"campo es propio o alquilado. {DONDE}")
+    guardar(pool, est, "Molino", campo="propio", alquiler=None)            # con la cuenta a mano, el rinde que dio
+    assert "Molino, Girasol 2026/27: con lo cosechado, 2.000 kg/ha te deja" in preguntar({"lote": "molino"})
+    assert "- Molino, Girasol 2026/27, cosechado: US$" in preguntar({})
+
+
+def test_despues_de_cerrar_el_ciclo_se_sigue_pudiendo_preguntar(preguntar, pool, est, referencias, admin):
+    referencias()
+    cosechar(pool, est, "220")
+    cerrar(pool, admin, est)
+    texto = preguntar({"lote": "molino"})
+    assert texto.startswith("Molino, Girasol 2026/27: con lo cosechado (220 t, 2.000 kg/ha) te deja US$ 55.000.")
+    assert texto.endswith("Todavía puede cambiar, cuando se venda lo que queda.")
+    with transaccion(pool, est["dueno"], est["est"], "panel") as conn:     # y con la soja ya sembrada, por su grano
+        soja = conn.execute("select id from cultivo where nombre = 'Soja'").fetchone()[0]
+        lab.cargar_labor(conn, lab.preparar_labor(hoy=HOY, lote_id=est["Molino"], tipo_labor="siembra", fecha=HOY, ha="110",
+                                                  cultivo_id=soja))
+    assert "Girasol 2026/27: con lo cosechado" in preguntar({"lote": "molino", "cultivo": "girasol"})
+    assert "Soja 2026/27" in preguntar({"lote": "molino"})
+    assert "- Molino, Girasol 2026/27, cosechado: US$ 55.000 (US$ 500 por ha), entran US$ 77.000 y cuesta US$ 22.000\n" in preguntar({})
+
+
+def test_la_suma_de_los_renglones_da_el_total(preguntar, pool, est, referencias):
+    """Sin centavos, lo que se pierde al redondear va en el renglón más grande."""
+    referencias("alquilado_pct", "17.5")
+    cosechar(pool, est, "77.777")
+    cosechar(pool, est, "33.333", "directa", precio="333.33")
+    texto = preguntar({"lote": "molino"})
+    numero = lambda t: int(t.rsplit("US$ ", 1)[1].replace(".", ""))
+    ingreso, costos = texto.split("Ingreso: ")[1].split("\nPara no")[0].split("\nCostos: ")
+    totales = []
+    for bloque in (ingreso, costos):
+        total, *partes = bloque.split("\n")
+        assert numero(total) == sum(numero(p) for p in partes)
+        totales.append(numero(total))
+    assert f"te deja US$ {totales[0] - totales[1]:,}".replace(",", ".") in texto
+
+
+def test_formato_de_whatsapp(preguntar, pool, est, referencias):
+    referencias()
+    cosechar(pool, est, "220")
+    texto = formatear(preguntar({"lote": "molino"}))
+    assert texto.startswith("💰 *Molino, Girasol 2026/27:* con lo cosechado")
+    assert "\n\n*Ingreso:* US$ 77.000\n- Sin vender" in texto and "\n\n*Costos:* US$ 22.000\n- Labores" in texto
 
 
 # Varios lotes ---------------------------------------------------------------------------------------------------------
 
 def test_sin_lote_van_todos(preguntar):
     assert preguntar({}) == (
-        "Cuánto deja cada lote por ha, con rinde normal:\n"
+        "Cuánto deja cada lote, con rinde normal:\n"
         "- Molino, Girasol 2026/27: faltan datos\n"
-        "- Las 80, Soja 2026/27: US$ 191,35 (para no perder, 1.419 kg/ha), a mano\n"
+        "- Las 80, Soja 2026/27: US$ 15.308 (US$ 191,35 por ha), entran US$ 52.800 y cuesta US$ 37.492; para no perder, 1.419 kg/ha, a mano\n"
         "- Lote 5, Soja 2026/27: faltan datos\n"
         f"Los que faltan: {DONDE[0].lower()}{DONDE[1:]}\nEs una estimación.")
 
@@ -150,10 +289,11 @@ def test_sin_lote_van_todos(preguntar):
 def test_por_cultivo_o_por_campo(preguntar, pool, est):
     guardar(pool, est, "Lote 5", malo="1000", normal="1200", bueno="1300")
     assert preguntar({"cultivo": "soja"}) == (
-        "Cuánto deja cada lote por ha, con rinde normal:\n"
-        "- Las 80, Soja 2026/27: US$ 191,35 (para no perder, 1.419 kg/ha), a mano\n"
-        "- Lote 5, Soja 2026/27: perdés US$ 29 (para no perder, 1.319 kg/ha), a mano\nEs una estimación.")
-    assert "Las 80, Soja 2026/27: US$ 264,85" in preguntar({"campo": "La Loma", "rinde": 2500})
+        "Cuánto deja cada lote, con rinde normal:\n"
+        "- Las 80, Soja 2026/27: US$ 15.308 (US$ 191,35 por ha), entran US$ 52.800 y cuesta US$ 37.492; para no perder, 1.419 kg/ha, a mano\n"
+        "- Lote 5, Soja 2026/27: perdés US$ 1.450 (US$ 29 por ha), entran US$ 18.000 y cuesta US$ 19.450; para no perder, 1.319 kg/ha, a mano\n"
+        "Total: US$ 13.858, el 20% de lo que entra. En 2 lotes entran US$ 70.800 y cuesta US$ 56.942.\nEs una estimación.")
+    assert "Las 80, Soja 2026/27: US$ 21.188 (US$ 264,85 por ha)" in preguntar({"campo": "La Loma", "rinde": 2500})
     assert "arroz" in preguntar({"cultivo": "arroz"})
 
 

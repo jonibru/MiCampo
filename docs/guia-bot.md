@@ -224,10 +224,13 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
   - El gasoil y las compras no suman: el gasoil ya está en el precio de cada labor y las compras cuentan cuando el producto se aplica. El desmonte está fuera del bot por ahora (21/12/2026).
   - Con el IVA prendido, abajo va "Aparte, IVA de insumos", con lo de cada alícuota. No está sumado al total. Las consultas de compras y de gasoil también lo dicen (26/12/2026).
   - Lote ambiguo, inexistente o "este lote": igual que en el historial, lista los lotes numerados para elegir.
-- **¿Cuánto me deja? (24/12/2026):** "¿cuánto me deja Las 80?", "¿y si rinde 2.500?", "¿cuánto tengo que sacar para no perder en el lote 3?", "¿cuánto me dejan los lotes de soja?". Responde con lo que el dueño guardó en el panel (Más, «¿Cuánto me deja?»): con rinde normal, malo y bueno, el total del lote y el rinde para no perder. Solo quien ve todo (RB-18).
+- **¿Cuánto me deja? (24/12 y 29/12/2026):** "¿cuánto me deja Las 80?", "dame el margen del lote 3", "¿cuánto gané con el girasol?", "¿y si rinde 2.500?", "¿cuánto tengo que sacar para no perder?". Siempre dice cómo se llega: el ingreso (toneladas y precio), los costos (labores e insumos, embolsado, alquiler, cosecha, flete y comisión) y lo que queda, en US$, por ha y en % de lo que entra. Solo quien ve todo (RB-18).
+  - **Lote ya cosechado:** usa los kilos que salieron. Lo vendido va a su precio y lo demás al de referencia, como en el panel. También después de cerrar el ciclo; si ya hay otro cultivo, hay que nombrar el grano.
+  - **Lote sin cosechar:** es una estimación con rinde normal, y abajo cuánto dejaría con rinde bajo y bueno. Con un rinde dicho ("¿y si rinde 2.500?") prueba ese.
+  - **Varios lotes** ("¿cuánto me dejan los lotes de soja?"): un renglón por lote con lo que deja, lo que entra y lo que cuesta, y el total.
   - El rinde se puede decir en kilos, quintales o toneladas; la respuesta va siempre en kg/ha. Un número chico sin unidad ("si rinde 25") no se adivina: se pregunta.
-  - Si el lote no tiene la cuenta hecha, dice dónde se carga. Por WhatsApp no se cambian los números.
-  - Avisa si hay labores con el costo incompleto o si se cargaron gastos después de guardar. Es una estimación, y lo aclara.
+  - Si faltan datos, dice cuáles y dónde se cargan. Por WhatsApp no se cambian los números.
+  - Avisa si hay labores con el costo incompleto, y qué les falta, o si se cargaron gastos después de guardar la cuenta a mano.
 - **Lista de lotes:** "pasame los lotes con soja", "¿qué lotes están en preparación?", "¿qué lotes no tienen nada?", "los lotes de La Loma". Con su campo, estado y ha; hasta 25.
 - **Lista de productos:** "mandame los productos que tenés", "¿qué herbicidas tengo?". Con su stock, sin precios (la ven dueño y encargado); hasta 20, sin los repuestos.
 - **Silobolsas vacías.** Las que se compraron son stock ("¿cuántas silobolsas vacías me quedan?"). El armado ya descuenta una. Usá la carga manual para otros casos, por ejemplo si se rompió una vacía.
@@ -238,7 +241,7 @@ Desde el 23/12. Después de cargar una labor, si un producto **pasó** a negativ
 - **Respuestas durante una confirmación:** "sisi cargalo", "eh, sí, sí, Carlos" o "no no, dejalo" se entienden. Si llega otra carga, queda anotada para después de la que se está confirmando; si llega una consulta, se responde y se recuerda la pregunta pendiente.
 - **Sin inteligencia artificial** (25/12): los saludos, "gracias", "👍", "chau" y "¿qué podés hacer?" se contestan con textos fijos, sin costo. Con una carga sin confirmar, "gracias" o "👍" no la cargan ni la cancelan: repite la pregunta. "Sí, gracias" sí la carga.
 - **Formato:** en WhatsApp las respuestas llevan negritas en los rótulos y unos pocos emojis: uno del tema (🌱 siembra, 💦 pulverización, 🌿 fertilización, 🚜 otras labores, 🌧️, 🛒, ⛽, 🌾 silobolsas), ✅ en lo cargado, ⚠️ en el aviso y como mucho dos más (🗓️ período, 💰 plata, 🚜 detalle por labor, 👉 lo que hay que contestar o dónde seguir). Los productos de una labor se muestran solo por hectárea, sin el total usado (21/12/2026). La consulta de gasto va en un esquema: el lugar (lote y campo), la campaña o el período, el total y su costo por ha entre dos líneas «---», y abajo insumos y servicios, cada uno en su renglón. En negrita solo el lote o el campo, el total, su costo por ha y lo que separa servicios de insumos (además del «Ojo:»); la campaña en curso no se aclara (26/12/2026). El texto que queda en la base es el liso.
-- Cualquier otra consulta (por ejemplo, ventas o margen real) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
+- Cualquier otra consulta (por ejemplo, cuánto se vendió) **todavía no**: responde que no está disponible y dice qué sí se puede preguntar.
 
 ## Qué no hace todavía
 
