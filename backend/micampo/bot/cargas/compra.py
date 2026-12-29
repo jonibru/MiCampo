@@ -75,6 +75,8 @@ _TIPO_REPUESTO = (("filtro", r"filtros?"), ("correa", r"correas?"), ("cubierta",
 _ANTES_DEL_MODELO = re.compile(r"^\s*(?:(?:el\s+)?modelo\s+(?:es\s+)?|(?:es|son)\s+)?(?:(?:para|de|del)\s+)?"
                                r"(?:(?:el|la|los|las|un|una)\s+)?", re.IGNORECASE)
 MAX_PALABRAS_MODELO = 8
+SIN_EL_CAMBIO = ("Me falta el cambio de la factura y no la puedo cargar en dólares. Cancelá esta y mandámela de nuevo, o decime "
+                 "«en pesos».")
 _CONVERSION = {"cc": ("l", Decimal("0.001")), "g": ("kg", Decimal("0.001")), "t": ("kg", Decimal("1000"))}
 _CANTIDAD = "son|fueron|eran|compre|compramos|de"
 _CAMPO_DEL_ERROR = re.compile(r"items\.(\d+)\.(cantidad|precio_unitario|producto)")
@@ -233,6 +235,14 @@ def _cambiar_moneda(datos: dict, moneda: str) -> None:
         else:
             paso = Decimal("0.01") if item["precio_por"] == "total" else op.PASO_PRECIO
             item["precio"] = a_texto(en_moneda(del_borrador(original["importe"]), moneda, cambio, paso).normalize())
+
+
+def _perdio_el_cambio(datos: dict) -> bool:
+    """Un borrador (o una compra ya cargada) que la primera versión (28/12/2026) pasó a pesos: se le borró el cambio del papel y quedó el
+    total en dólares. En dólares tendría los pesos como si fueran dólares. Una factura que nunca trajo un cambio que cierre no
+    tiene ninguno de los dos."""
+    factura = datos.get("factura") or {}
+    return datos.get("moneda") == "USD" and factura.get("total_en_dolares") is not None and not factura.get("tipo_cambio")
 
 
 def _original(datos: dict) -> op.MontoOriginal | None:
@@ -569,6 +579,8 @@ class Compra:
     @staticmethod
     def _preparar(conn, datos: dict, hoy: date) -> op.DatosCompra:
         """Crea los productos nuevos (sin precio, RB-28) en la transacción en curso y arma la compra."""
+        if _perdio_el_cambio(datos):
+            raise ErrorValidacion(SIN_EL_CAMBIO, "bloqueo")
         items = []
         for n, item in enumerate(datos["items"]):
             producto = UUID(item["producto_id"]) if item.get("producto_id") else None

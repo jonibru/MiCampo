@@ -260,6 +260,73 @@ def test_rn01_corregir_una_compra_ya_cargada_conserva_el_original(worker, canal,
     assert admin.execute("select stock from stock_producto where producto_id = %s", (est["glifo"],)).fetchone()[0] == 250
 
 
+@pytest.fixture
+def borrador_viejo(admin, est, mandar, modelo, en_pesos_o_en_dolares):
+    """Una factura que la versión anterior pasó a pesos: le borraba el cambio del papel y rearmaba el neto con la pérdida. Con
+    "USD", además se había pedido en dólares: el mismo número, con la otra moneda."""
+    def _armar(moneda):
+        modelo.documento = facturas.leida(**PAGA_EN_DOLARES)
+        m = mandar(est["tel_dueno"])
+        en_pesos_o_en_dolares(EN_PESOS)
+        borrador = admin.execute("select borrador from mensaje_bot where id = %s", (m,)).fetchone()[0]
+        datos = borrador["cargas"][0]["datos"]
+        del datos["factura"]["tipo_cambio"], datos["items"][0]["precio_original"]
+        datos["items"][0]["precio"], datos["moneda"] = "999994.24", moneda
+        admin.execute("update mensaje_bot set borrador = %s where id = %s", (psycopg.types.json.Jsonb(borrador), m))
+    return _armar
+
+
+SIN_EL_CAMBIO = "Me falta el cambio de la factura y no la puedo cargar en dólares."
+
+
+@pytest.mark.parametrize("moneda, dicho", [("ARS", EN_DOLARES), ("USD", "Sí"), ("USD", "eran 250 litros")])
+def test_rn01_un_borrador_viejo_sin_su_cambio_no_se_carga_en_dolares(worker, modelo, admin, enviar, est, mandar, borrador_viejo,
+                                                                     en_pesos_o_en_dolares, moneda, dicho):
+    """Sin el cambio del papel no hay con qué pasarlo: no se guarda nada y se pide la factura de nuevo."""
+    modelo.extracciones["eran 250 litros"] = {"items": [{"producto": "Glifosato 48%", "cantidad": 250, "unidad": "l"}]}
+    borrador_viejo(moneda)
+    texto = en_pesos_o_en_dolares(dicho)
+    assert SIN_EL_CAMBIO in texto and "mandámela de nuevo" in texto and "¿La cargo?" not in texto
+    assert SIN_EL_CAMBIO in en_pesos_o_en_dolares("Sí")                        # insistir tampoco la carga
+    assert originales(admin, est) == []
+    assert admin.execute("select count(*) from movimiento_stock where establecimiento_id = %s", (est["est"],)).fetchone()[0] == 0
+
+    en_pesos_o_en_dolares("Cancelar")                                          # el camino que se le indicó
+    mandar(est["tel_dueno"], media="foto-2")
+    en_pesos_o_en_dolares(EN_PESOS, EN_DOLARES, "Sí")
+    assert originales(admin, est) == [("USD", Decimal("615.76"), 1210000, 1624, "factura", False)]
+
+
+def test_rn01_un_borrador_viejo_se_puede_cargar_en_pesos(admin, est, borrador_viejo, en_pesos_o_en_dolares):
+    borrador_viejo("ARS")
+    assert SIN_EL_CAMBIO in en_pesos_o_en_dolares(EN_DOLARES)
+    assert "$ 999.994,24 en total" in en_pesos_o_en_dolares(EN_PESOS)
+    en_pesos_o_en_dolares("Sí")
+    assert originales(admin, est) == [("ARS", Decimal("999.99"), None, None, None, False)]
+
+
+def test_rn01_una_compra_cargada_en_pesos_sin_su_cambio_no_pasa_a_dolares(modelo, admin, est, borrador_viejo,
+                                                                          en_pesos_o_en_dolares):
+    """Lo mismo al corregirla después de cargada: queda la que estaba."""
+    borrador_viejo("ARS")
+    en_pesos_o_en_dolares("Sí")
+    texto = "la compra estaba mal, era en dólares"
+    modelo.clasificaciones[texto] = Clasificacion("modificar")
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = {"items": [], "moneda": "USD"}
+    assert SIN_EL_CAMBIO in en_pesos_o_en_dolares(texto)
+    en_pesos_o_en_dolares("Sí")
+    assert originales(admin, est) == [("ARS", Decimal("999.99"), None, None, None, False)]
+
+
+def test_una_factura_sin_cambio_sigue_como_antes(modelo, admin, est, mandar, en_pesos_o_en_dolares):
+    """RN-16: sin un cambio en el papel va en pesos. Pedirla en dólares cambia solo la moneda; qué hacer ahí lo decide el dueño."""
+    modelo.documento = facturas.leida()
+    mandar(est["tel_dueno"])
+    assert "US$ 1.000.000 en total" in en_pesos_o_en_dolares(EN_DOLARES)
+    assert "$ 1.000.000 en total" in en_pesos_o_en_dolares(EN_PESOS)
+
+
 def test_una_marca_desconocida_se_busca_por_su_principio_activo(worker, canal, modelo, admin, enviar, est, mandar):
     """La marca no está, pero el papel aclara qué es: se pregunta si es ese, y nunca se elige solo (RB-26)."""
     modelo.documento = facturas.leida(facturas.renglon("Zafral", descripcion="ZAFRAL (Glifosato 48%) X 20 LTS"))
