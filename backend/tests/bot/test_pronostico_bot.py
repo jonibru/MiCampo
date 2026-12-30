@@ -45,7 +45,7 @@ def test_si_quiere_fumigar_va_tambien_la_ventana(preguntar, est):  # noqa: F811
     ubicar(est)
     r = preguntar(LLUEVE_FUMIGAR, lote="Las 80")
     assert r.startswith("Pronóstico para Las 80") and "12,4 mm" in r
-    assert r.index("12,4 mm") < r.index("Para pulverizar en Las 80") < r.index("De día: jueves 3/12 de 10 a 18 h.")
+    assert r.index("12,4 mm") < r.index("Para pulverizar en Las 80") < r.index("Jueves 3/12:\n- De 10 a 16 h.")
     assert "medí el viento" not in r and r.count(consulta_ventana.PIE) == 1
     assert "Para pulverizar" not in preguntar(lote="Las 80")
 
@@ -55,7 +55,7 @@ def test_un_campo_sin_ubicacion_propia_usa_la_de_su_zona(preguntar, est, pronost
     zona(est, "Rivas", est["campo"], punto=("-33.1", "-61.5"))
     r = preguntar(texto, lote="Las 80")
     assert "Mañana, viernes 4/12: 12,4 mm" in r and "Sin ubicación" not in r and r.endswith(consulta_ventana.PIE)
-    assert ("De día: jueves 3/12 de 10 a 18 h." in r) == (texto == LLUEVE_FUMIGAR)
+    assert ("Jueves 3/12:\n- De 10 a 16 h." in r) == (texto == LLUEVE_FUMIGAR)
     assert set(pronostico.pedidos) == {("-33.10000", "-61.50000")}
 
 

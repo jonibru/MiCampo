@@ -541,14 +541,19 @@ export interface ParaPagar {
   falta: string[];
 }
 
-/** Un rato para pulverizar, o por qué no hay (docs/api-panel.md, "GET /api/ordenes/{id}/ventana"). */
-export type RatoVentana =
-  | { cuando: string; desde: string; hasta: string; con_cuidado: boolean; avisos: string[]; resumen: string }
-  | { cuando: null; motivo: string };
+/** Un día con sus tramos para pulverizar (docs/api-panel.md, "GET /api/ordenes/{id}/ventana"). */
+export interface DiaVentana {
+  fecha: string;
+  /** "jueves 3/12". */
+  nombre: string;
+  /** Por qué no hay ninguno de día. */
+  motivo: string | null;
+  tramos: { horario: string; desde: string; hasta: string; de_noche: boolean; con_cuidado: boolean; avisos: string[]; resumen: string }[];
+}
 
 export type VentanaOrden =
   | { estado: "no_corresponde" | "sin_ubicacion" | "no_disponible" }
-  | { estado: "lista"; dia: RatoVentana; noche: RatoVentana; nota: string; fuente?: FuentePronostico; aviso?: string };
+  | { estado: "tramos"; dias: DiaVentana[]; nota: string; actualizado_en: string; fuente: FuentePronostico; aviso: string };
 
 export interface FuentePronostico {
   nombre: string;

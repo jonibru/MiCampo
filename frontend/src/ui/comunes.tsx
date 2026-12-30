@@ -8,10 +8,11 @@ import type { Origen } from "./volver";
 
 type TipoAviso = "atencion" | "ok" | "error";
 
-export function Aviso({ tipo, titulo, children }: { tipo: TipoAviso; titulo?: string; children: ReactNode }) {
+/** `chico`: el que acompaña a un dato y no pide hacer nada, como el de la inversión térmica (30/12/2026). */
+export function Aviso({ tipo, titulo, chico, children }: { tipo: TipoAviso; titulo?: string; chico?: boolean; children: ReactNode }) {
   // Los errores y las confirmaciones se anuncian a los lectores de pantalla.
   return (
-    <div className={`aviso aviso--${tipo}`} role={tipo === "error" ? "alert" : "status"}>
+    <div className={`aviso aviso--${tipo}${chico ? " aviso--chico" : ""}`} role={tipo === "error" ? "alert" : "status"}>
       {titulo && <div>{titulo}</div>}
       {children}
     </div>

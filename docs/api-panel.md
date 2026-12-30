@@ -1380,21 +1380,34 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
 
 ### `GET /api/ordenes/{id}/ventana` · implementado
 
-Cuándo conviene pulverizar en las próximas 24 horas, con el pronóstico de WeatherAPI.com para la ubicación propia o heredada del campo. Lo ven el dueño y el encargado. Se pide aparte para que la orden se abra igual si el pronóstico tarda o falla. El bot usa la misma ubicación y las reglas de `micampo/operaciones/ventana.py`. Claude recibe los nombres de los lugares y elige la consulta. El backend usa las coordenadas para pedir el pronóstico.
+Cuándo conviene pulverizar en las próximas 48 horas, en tramos de 2 a 6 horas (30/12/2026), con el pronóstico de WeatherAPI.com para la ubicación propia o heredada del campo. Lo ven el dueño y el encargado. Se pide aparte para que la orden se abra igual si el pronóstico tarda o falla. El bot usa la misma ubicación y las reglas de `micampo/operaciones/ventana.py`. Claude recibe los nombres de los lugares y elige la consulta. El backend usa las coordenadas para pedir el pronóstico.
 
 ```json
 {
-  "estado": "lista",
-  "dia": { "cuando": "jueves 3/12 de 8 a 11 h", "desde": "2026-12-03T08:00:00-03:00", "hasta": "2026-12-03T11:00:00-03:00", "con_cuidado": false, "avisos": [], "resumen": "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17. Sin lluvia probable hasta 6 horas después." },
-  "noche": { "cuando": null, "motivo": "hay muy poco viento" },
-  "nota": "Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
+  "estado": "tramos",
+  "dias": [
+    {
+      "fecha": "2026-12-03", "nombre": "jueves 3/12", "motivo": null,
+      "tramos": [
+        { "horario": "de 8 a 12 h", "desde": "2026-12-03T08:00:00-03:00", "hasta": "2026-12-03T12:00:00-03:00", "de_noche": false, "con_cuidado": false, "avisos": [], "resumen": "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17." }
+      ]
+    },
+    { "fecha": "2026-12-04", "nombre": "viernes 4/12", "motivo": "el viento pasa los 20 km/h", "tramos": [] }
+  ],
+  "actualizado_en": "2026-12-03T07:00:00-03:00",
+  "nota": "Sin lluvia probable en esas horas ni en las 6 siguientes. Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
   "fuente": { "nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/" },
   "aviso": "Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: consultá también al Servicio Meteorológico Nacional."
 }
 ```
 
-- `estado`: `lista`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer el pronóstico: acá no se usa uno desactualizado); `no_corresponde` (ya está hecha o es con dron). Los últimos tres vienen solos.
-- `noche` incluye la hora de alrededor del amanecer y del atardecer.
+- `estado`: `tramos`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer el pronóstico: acá no se usa uno desactualizado); `no_corresponde` (ya está hecha o es con dron). Los últimos tres vienen solos.
+- Las 48 horas se cuentan desde el momento del pedido, con los minutos: ningún tramo termina después. Si el pronóstico no llega, `nota` dice hasta cuándo se miró.
+- `actualizado_en`: cuándo trajo el backend el pronóstico. El panel saca los tramos que ya terminaron, avisa si no pudo renovarlo y no lo muestra después de 24 horas.
+- `dias`: en orden. El día en que terminan las 48 horas viene solo si tiene algún tramo. Puede venir vacío.
+- `tramos`: hasta dos de día y uno de noche, todos separados por 3 horas o más. De una misma noche sale uno solo. `de_noche` incluye las horas de alrededor del amanecer y del atardecer. Un tramo de día puede seguir a la tardecita: el aviso dice desde qué hora.
+- `motivo`: por qué no hay ninguno de día; `null` si hay o si ya no quedan horas de día.
+- Hasta el 30/12/2026 `estado` era `lista`, con `dia` y `noche`.
 - Donde se muestre van la `fuente`, con enlace, y el `aviso`.
 - 429: el mismo límite que el pronóstico de un campo.
 

@@ -13,7 +13,7 @@ from micampo.operaciones import ordenes as op
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.proyecciones import para_pagar
 from micampo.operaciones.tachadas import resumen
-from micampo.operaciones.ventana import MEDIR, Ventana, calcular
+from micampo.operaciones.ventana import MEDIR, SIN_LLUVIA, DiaVentana, alcance, calcular
 from micampo.panel.datos import fecha, numero_json, numero_texto, objeto, referencia, uuid_de
 from micampo.panel.rutas_labores import como_dato_invalido, costo_dicho, revision_json
 from micampo.panel.rutas_proyecciones import para_pagar_json
@@ -36,7 +36,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
 
     @rutas.get("/ordenes/{orden_id}/ventana")
     def ventana(request: Request, orden_id: str):
-        """La mejor ventana para aplicarla. El pronóstico se pide con la transacción ya cerrada."""
+        """Los tramos para aplicarla. El pronóstico se pide con la transacción ya cerrada."""
         with sesion(request) as (conn, s):
             o = op.obtener_orden(conn, uuid_de(orden_id))
             ubicacion = op.ubicacion_de(conn, o)
@@ -45,11 +45,14 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         if ubicacion is None:
             return {"estado": "sin_ubicacion"}
         try:
-            v = calcular(pedir_tiempo(s.usuario, ubicacion), reloj())
+            tiempo, ahora = pedir_tiempo(s.usuario, ubicacion), reloj()
         except PronosticoNoDisponible:
             return {"estado": "no_disponible"}
-        return {"estado": "lista", "dia": _ventana(v.dia, v.motivo_dia), "noche": _ventana(v.noche, v.motivo_noche),
-                "nota": MEDIR, "fuente": FUENTE, "aviso": AVISO}
+        dias = calcular(tiempo, ahora)
+        nota = [SIN_LLUVIA if any(d.tramos for d in dias) else None, alcance(tiempo, ahora), MEDIR]
+        # «lista» era la respuesta de antes, con un rato de día y uno de noche: un panel abierto de esa versión no muestra esta.
+        return {"estado": "tramos", "dias": [_dia_ventana(d) for d in dias],
+                "nota": " ".join(n for n in nota if n), "actualizado_en": tiempo.actualizado_en.isoformat(timespec="seconds"), "fuente": FUENTE, "aviso": AVISO}
 
     @rutas.get("/ordenes/{orden_id}/pdf")
     def pdf(request: Request, orden_id: str):
@@ -121,11 +124,10 @@ def _cambios(cuerpo) -> dict:
             "moneda": moneda, "precio_ha": precio_ha, "costo": costo}
 
 
-def _ventana(v: Ventana | None, motivo: str | None) -> dict:
-    if v is None:
-        return {"cuando": None, "motivo": motivo}
-    return {"cuando": v.cuando, "desde": v.desde.isoformat(), "hasta": v.hasta.isoformat(), "con_cuidado": bool(v.avisos),
-            "avisos": list(v.avisos), "resumen": v.resumen}
+def _dia_ventana(d: DiaVentana) -> dict:
+    return {"fecha": d.fecha.isoformat(), "nombre": d.nombre, "motivo": d.motivo, "tramos": [
+        {"horario": t.horario, "desde": t.desde.isoformat(), "hasta": t.hasta.isoformat(), "de_noche": t.de_noche,
+         "con_cuidado": bool(t.avisos), "avisos": list(t.avisos), "resumen": t.resumen} for t in d.tramos]}
 
 
 def _orden(o: op.OrdenCargada) -> dict:

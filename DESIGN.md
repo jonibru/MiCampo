@@ -206,7 +206,7 @@ Las cifras usan ancho fijo (`tabular-nums`).
 
 **The Por Ha Rule.** Un costo por ha lleva dos decimales y dice siempre "por ha": "US$ 82,10 por ha" (`porHa`). Un total va sin centavos: "US$ 18.474" (`enTotal`). Los precios por unidad, las facturas y lo que se revisa antes de cargar van exactos.
 
-**The Catorce Rule.** Ningún texto baja de 14 px.
+**The Catorce Rule.** Ningún texto baja de 14 px. En el celular, el aviso de WeatherAPI va en 13 px (pedido del dueño, 30/12/2026).
 
 **The Saira Titula Rule.** Saira va solo en el título de la pantalla: no se usa en tarjetas, botones ni números.
 
