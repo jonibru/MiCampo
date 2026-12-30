@@ -8,10 +8,11 @@ import type { Origen } from "./volver";
 
 type TipoAviso = "atencion" | "ok" | "error";
 
-export function Aviso({ tipo, titulo, children }: { tipo: TipoAviso; titulo?: string; children: ReactNode }) {
+/** `chico`: el que acompaña a un dato y no pide hacer nada, como el de la inversión térmica (30/12/2026). */
+export function Aviso({ tipo, titulo, chico, children }: { tipo: TipoAviso; titulo?: string; chico?: boolean; children: ReactNode }) {
   // Los errores y las confirmaciones se anuncian a los lectores de pantalla.
   return (
-    <div className={`aviso aviso--${tipo}`} role={tipo === "error" ? "alert" : "status"}>
+    <div className={`aviso aviso--${tipo}${chico ? " aviso--chico" : ""}`} role={tipo === "error" ? "alert" : "status"}>
       {titulo && <div>{titulo}</div>}
       {children}
     </div>
@@ -24,13 +25,15 @@ interface PropsDialogo {
   alCerrar: () => void;
   /** Mientras algo está en curso (por ejemplo, anulando), no se cierra con Escape ni tocando el fondo. */
   bloqueado?: boolean;
+  /** Un estilo propio, por ejemplo "firme" (esquinas de 10 px, en el medio de la pantalla). */
+  clase?: string;
 }
 
 /** Los diálogos a la vista, el de más arriba al final: solo ese atiende el teclado (la pregunta de salida puede ir encima de otro). */
 const abiertos: symbol[] = [];
 
 /** Diálogo que sube desde abajo, cómodo para el pulgar. Retiene el foco y al cerrar lo devuelve a quien lo abrió. */
-export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: PropsDialogo) {
+export function Dialogo({ titulo, children, alCerrar, bloqueado = false, clase }: PropsDialogo) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   // Lo último recibido, sin volver a correr el efecto en cada dibujo (si no, el foco saltaría mientras se escribe).
@@ -72,7 +75,7 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 
   return (
     <div className="fondo-dialogo" onClick={(e) => e.target === e.currentTarget && !bloqueado && alCerrar()}>
-      <div className="dialogo" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
+      <div className={clase ? `dialogo ${clase}` : "dialogo"} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
         <h2 id={id}>{titulo}</h2>
         {children}
       </div>

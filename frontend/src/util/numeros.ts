@@ -113,6 +113,18 @@ export function formatearMm(texto: string): string {
   return formatearNumero(t === "-0" ? "0" : t);
 }
 
+/** Hasta cuántos mm llega cada rango del pronóstico. */
+const RANGOS_MM = [0, 2, 5, 10, 20, 50];
+
+/** La lluvia que se espera, en un rango (pedido del 30/12/2026): "12.4" → "10-20 mm". Null si no hay dato. */
+export function rangoLluvia(texto: string | null | undefined): string | null {
+  if (texto == null || !DECIMAL.test(texto) || Number(texto) < 0) return null;
+  const mm = Number(texto);
+  if (mm === 0) return "0 mm";
+  const n = RANGOS_MM.findIndex((hasta) => mm <= hasta);
+  return n < 0 ? "más de 50 mm" : `${RANGOS_MM[n - 1]}-${RANGOS_MM[n]} mm`;
+}
+
 /** Un importe con su moneda, sin ceros de más: "2050.0000" en pesos → "$ 2.050"; "1.2500" en dólares → "US$ 1,25". */
 export function formatearImporte(texto: string, moneda: "ARS" | "USD"): string {
   return `${moneda === "USD" ? "US$" : "$"} ${formatearSinCeros(texto)}`;

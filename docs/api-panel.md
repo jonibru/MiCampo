@@ -41,7 +41,7 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
 | 413 | `pedido_grande` | El cuerpo del pedido pasa 1 MB (también el webhook): "El pedido es demasiado grande." |
 | 429 | `demasiados_pedidos` | La cuenta hizo más de 300 pedidos en el último minuto: "Demasiados pedidos. Esperá un momento." Trae `Retry-After` con los segundos que faltan para que se libere un lugar. No se ejecuta nada. El panel reintenta solo las lecturas, nunca las cargas. El límite es por cuenta, no por IP (`micampo/panel/limites.py`) |
-| 429 | `demasiados_pedidos` | En el pronóstico de un campo y la ventana de una orden: más de 60 consultas en una hora por usuario, entre las dos. Trae `Retry-After` |
+| 429 | `demasiados_pedidos` | En el pronóstico de un campo o de una zona y la ventana de una orden: más de 60 consultas en una hora por usuario, entre todas. Trae `Retry-After` |
 | 429 | `demasiados_pedidos` | En `POST /api/cuenta`: más de 20 intentos en 10 minutos entre todas las personas. Trae `Retry-After: 600` |
 | 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
 | 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
@@ -227,6 +227,7 @@ Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se 
 | `PATCH /api/puntos-lluvia/{id}` `{ "nombre"?, "ubicacion"? }` | El punto actualizado. Solo el dueño. Se puede mandar uno de los datos o ambos |
 | `PUT /api/puntos-lluvia/{id}/campos` `{ "campos": ["uuid"] }` | El punto. Los campos sin archivar que cuentan su lluvia: se lo suma a los de la lista y se lo saca a los demás, todos o ninguno. Hasta dos zonas por campo. Solo el dueño (29/12/2026) |
 | `POST /api/puntos-lluvia/{id}/archivar` y `/desarchivar` | El punto. Solo el dueño |
+| `GET /api/puntos-lluvia/{id}/pronostico` | El pronóstico en la ubicación de la zona, para el dueño y el encargado (30/12/2026). Es igual al de `GET /api/campos/{id}/pronostico`, con el mismo límite, y trae `"zona": { "id", "nombre" }` en lugar de `campo`. También el de una archivada. Mirarlo no cambia qué campos usan la zona |
 
 No se borran: se archivan, y sus lluvias siguen contando. Errores: 422 en `nombre` ("Falta el nombre.", "Ya hay un punto de lluvia con ese nombre.", "Ese nombre es para la lluvia general. Elegí otro.", "El nombre no puede tener más de 60 letras."), 403 `sin_permiso`, 404 "El punto de lluvia no existe.". En `campos`: "Faltan los campos.", "Uno de los campos no existe o está archivado.", "La Loma ya tiene dos zonas: Casa y Rivas. Sacale una primero.", "La zona Casa está archivada.".
 
@@ -366,21 +367,34 @@ El dueño y el encargado ven el pronóstico del campo para hoy y los dos días s
   "actualizado_en": "2026-12-30T09:40:00-03:00",
   "desactualizado": false,
   "dias": [
-    { "fecha": "2026-12-30", "lluvia_mm": "12.4", "prob_lluvia": 80, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO", "temp_min_c": 21, "temp_max_c": 34 }
+    { "fecha": "2026-12-30", "lluvia_mm": "12.4", "prob_lluvia": 80, "viento_min_kmh": 8, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO", "temp_min_c": 21, "temp_max_c": 34, "humedad_min": 38, "humedad_max": 95, "cielo": "lluvia", "cielo_noche": "nubenoche", "horas_sol": 8 }
   ],
+  "franjas": [
+    { "desde": "2026-12-30T09:00:00-03:00", "hasta": "2026-12-30T12:00:00-03:00", "lluvia_mm": "2.5", "prob_lluvia": 60, "viento_max_kmh": 18, "rafaga_max_kmh": 29, "viento_direccion": "NE", "temp_min_c": 24, "temp_max_c": 28, "cielo": "lluvia", "humedad_min": 55, "humedad_max": 70, "delta_t_min": "3.9", "delta_t_max": "6.8", "delta_t_estado": "bueno" }
+  ],
+  "horas": [
+    { "hora": "2026-12-30T09:00:00-03:00", "temp_c": 24, "prob_lluvia": 60, "lluvia_mm": "0.8", "viento_kmh": 14 }
+  ],
+  "delta_t_limites": { "minimo": 2.0, "bueno_hasta": 8.0, "maximo": 10.0 },
   "fuente": { "nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/" },
   "aviso": "Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: consultá también al Servicio Meteorológico Nacional."
 }
 ```
 
 - `estado`: `listo`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer y no hay uno de menos de 24 horas). Los últimos dos vienen solos.
-- `dias`: hasta 3. Los que ya pasaron no vienen, así que un pronóstico guardado de ayer trae 2. Un dato que no vino va en `null`, nunca en 0.
-- `lluvia_mm` y `prob_lluvia` son de todo el día, también de las horas que ya pasaron.
+- `dias`: hasta 3, siempre días de la Argentina. Donde el punto tiene otra hora (cerca de Bolivia), el resumen no es el del servicio: sale de las horas de ese día de acá, y si falta una va en `null`. La lluvia no se subestima: `prob_lluvia` nunca es menor que la que da el servicio para esa fecha, y si falta alguna hora no hay `lluvia_mm`, ni un 0 en `prob_lluvia`, ni un `cielo` sin lluvia. Ahí, a hoy siempre le falta la hora de 0 a 1. Los que ya pasaron no vienen, así que un pronóstico guardado de ayer trae 2. Un dato que no vino va en `null`, nunca en 0.
+- `franjas` (30/12/2026): bloques fijos de 3 horas de la Argentina (de 0 a 3, de 3 a 6 y así hasta las 24), desde el que está en curso hasta el fin del último de `dias`. `lluvia_mm` es la suma; `prob_lluvia`, `viento_max_kmh` y `rafaga_max_kmh`, el máximo; `viento_direccion`, la de la hora de más viento. Si a alguna de las 3 horas le falta un dato, ese dato va en `null`: nunca en 0 ni parcial.
+- `cielo` y `cielo_noche` (30/12/2026): qué dibujar. `sol`, `solnube`, `nube`, `lluvia`, `tormenta`, `luna` o `nubenoche`, según el [código de condición de WeatherAPI](https://www.weatherapi.com/docs/weather_conditions.json) y si es de día. El `cielo` del día es el resumen del servicio; el de una franja y el de la noche, el más severo de sus horas. La noche va desde que se pone el sol hasta que sale, con las horas que haya. La niebla va como `nube` y el aguanieve como `lluvia`. Con nieve, humo, polvo o un código desconocido va en `null`.
+- `delta_t_min`, `delta_t_max` y `delta_t_estado` (30/12/2026): el Delta T de las 3 horas, con la misma cuenta y los mismos límites que la ventana para pulverizar (`delta_t_limites`). `bueno`, `cuidado`, `alto` (pasa el máximo) o `bajo` (no llega al mínimo): manda la peor hora.
+- `horas_sol` (30/12/2026): **estimación nuestra**, no un dato de WeatherAPI. Suma lo que no tapan las nubes en cada hora entre la salida y la puesta del sol; de las horas de los bordes cuenta solo su parte. `null` si a una le falta la nubosidad.
+- `horas` (30/12/2026): las horas de cada uno de `dias`, para los gráficos: `{ "hora", "temp_c", "prob_lluvia", "lluvia_mm", "viento_kmh" }`. Van también las de hoy que ya pasaron. Un dato que no vino va en `null`.
+- `viento_min_kmh` (30/12/2026, solo en `dias`): el viento de la hora más calma del día. `null` si a una hora le falta. Igual con `humedad_min` y `humedad_max` de cada día.
+- En `dias`, `lluvia_mm` y `prob_lluvia` son de todo el día, también de las horas que ya pasaron.
 - `viento_direccion`: de dónde viene el viento a la hora en que es más fuerte, en 16 rumbos y en español (`SO`, `ONO`). Ella y la ráfaga máxima salen de las horas: si a una hora le falta el dato, van en `null`.
 - `actualizado_en`: cuándo lo trajo el backend. `desactualizado`: no se pudo renovar y se muestra el último.
 - `fuente` (con enlace) y `aviso` van siempre a la vista: lo piden los términos de WeatherAPI.
 - El panel no lo guarda en el celular.
-- 404 "El campo no existe." (también si es de otro establecimiento, RNF-16). 429 `demasiados_pedidos` con más de 60 consultas de pronóstico en una hora por usuario, sumadas las de `GET /api/ordenes/{id}/ventana`.
+- 404 "El campo no existe." (también si es de otro establecimiento, RNF-16). 429 `demasiados_pedidos` con más de 60 consultas de pronóstico en una hora por usuario, sumadas las de una zona y las de `GET /api/ordenes/{id}/ventana`.
 
 ### `POST /api/lotes` · implementado
 
@@ -1366,21 +1380,34 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
 
 ### `GET /api/ordenes/{id}/ventana` · implementado
 
-Cuándo conviene pulverizar en las próximas 24 horas, con el pronóstico de WeatherAPI.com para la ubicación propia o heredada del campo. Lo ven el dueño y el encargado. Se pide aparte para que la orden se abra igual si el pronóstico tarda o falla. El bot usa la misma ubicación y las reglas de `micampo/operaciones/ventana.py`. Claude recibe los nombres de los lugares y elige la consulta. El backend usa las coordenadas para pedir el pronóstico.
+Cuándo conviene pulverizar en las próximas 48 horas, en tramos de 2 a 6 horas (30/12/2026), con el pronóstico de WeatherAPI.com para la ubicación propia o heredada del campo. Lo ven el dueño y el encargado. Se pide aparte para que la orden se abra igual si el pronóstico tarda o falla. El bot usa la misma ubicación y las reglas de `micampo/operaciones/ventana.py`. Claude recibe los nombres de los lugares y elige la consulta. El backend usa las coordenadas para pedir el pronóstico.
 
 ```json
 {
-  "estado": "lista",
-  "dia": { "cuando": "jueves 3/12 de 8 a 11 h", "desde": "2026-12-03T08:00:00-03:00", "hasta": "2026-12-03T11:00:00-03:00", "con_cuidado": false, "avisos": [], "resumen": "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17. Sin lluvia probable hasta 6 horas después." },
-  "noche": { "cuando": null, "motivo": "hay muy poco viento" },
-  "nota": "Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
+  "estado": "tramos",
+  "dias": [
+    {
+      "fecha": "2026-12-03", "nombre": "jueves 3/12", "motivo": null,
+      "tramos": [
+        { "horario": "de 8 a 12 h", "desde": "2026-12-03T08:00:00-03:00", "hasta": "2026-12-03T12:00:00-03:00", "de_noche": false, "con_cuidado": false, "avisos": [], "resumen": "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17." }
+      ]
+    },
+    { "fecha": "2026-12-04", "nombre": "viernes 4/12", "motivo": "el viento pasa los 20 km/h", "tramos": [] }
+  ],
+  "actualizado_en": "2026-12-03T07:00:00-03:00",
+  "nota": "Sin lluvia probable en esas horas ni en las 6 siguientes. Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
   "fuente": { "nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/" },
   "aviso": "Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: consultá también al Servicio Meteorológico Nacional."
 }
 ```
 
-- `estado`: `lista`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer el pronóstico: acá no se usa uno desactualizado); `no_corresponde` (ya está hecha o es con dron). Los últimos tres vienen solos.
-- `noche` incluye la hora de alrededor del amanecer y del atardecer.
+- `estado`: `tramos`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer el pronóstico: acá no se usa uno desactualizado); `no_corresponde` (ya está hecha o es con dron). Los últimos tres vienen solos.
+- Las 48 horas se cuentan desde el momento del pedido, con los minutos: ningún tramo termina después. Si el pronóstico no llega, `nota` dice hasta cuándo se miró.
+- `actualizado_en`: cuándo trajo el backend el pronóstico. El panel saca los tramos que ya terminaron, avisa si no pudo renovarlo y no lo muestra después de 24 horas.
+- `dias`: en orden. El día en que terminan las 48 horas viene solo si tiene algún tramo. Puede venir vacío.
+- `tramos`: hasta dos de día y uno de noche, todos separados por 3 horas o más. De una misma noche sale uno solo. `de_noche` incluye las horas de alrededor del amanecer y del atardecer. Un tramo de día puede seguir a la tardecita: el aviso dice desde qué hora.
+- `motivo`: por qué no hay ninguno de día; `null` si hay o si ya no quedan horas de día.
+- Hasta el 30/12/2026 `estado` era `lista`, con `dia` y `noche`.
 - Donde se muestre van la `fuente`, con enlace, y el `aviso`.
 - 429: el mismo límite que el pronóstico de un campo.
 

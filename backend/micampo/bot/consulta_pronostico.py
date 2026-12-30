@@ -55,6 +55,8 @@ def _fecha(d: date) -> str:
 
 
 def _lluvia(d: Dia) -> str:
+    if d.lluvia is None and d.prob_lluvia:
+        return f"{d.prob_lluvia:.0f} % de probabilidad de lluvia, sin dato de cuántos mm"
     if d.lluvia is None or d.prob_lluvia is None:
         return "sin datos de lluvia"
     if d.lluvia < LLUVIA_MM and d.prob_lluvia < LLUVIA_PROBABLE:

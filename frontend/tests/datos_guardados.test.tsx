@@ -213,7 +213,7 @@ describe("datos guardados y baja del encargado", { timeout: 20_000 }, () => {
     const vista = abrir("encargado");
     await screen.findByText("Total del mes: 25 mm");
     // La baja tiene que descubrirla la carga, después de terminar las lecturas de Lluvias.
-    await screen.findByText("Falta la ubicación del campo. Pedile al dueño que la cargue.");
+    await screen.findByText(/Todavía no hay ninguna zona ni campo con ubicación\. Pedile al dueño que la cargue/);
     activa(false);
     servidor.use(http.get("*/api/yo", () => HttpResponse.error()));
     await cargarLluvia(vista.usuario);

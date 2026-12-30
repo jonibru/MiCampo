@@ -2,6 +2,7 @@
 // mensajes de operaciones/puntos_lluvia.py y operaciones/lluvias.py.
 import { http, HttpResponse } from "msw";
 import type { ListaLluvias, Lluvia, PuntoLluvia } from "../tipos";
+import { pronosticoDeZona } from "./pronostico";
 import { ubicacionValida } from "./ubicacion";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { deDecimos, nuevoId, type EstadoSim, type LluviaSim, type LoteSim, type UsuarioSim } from "./estado";
@@ -148,6 +149,12 @@ export function handlersPuntosLluvia(
       const p: PuntoLluvia = { id: nuevoId(), nombre, archivado: false, ubicacion };
       obtener().puntos.push(p);
       return HttpResponse.json(p, { status: 201 });
+    }),
+    http.get("*/api/puntos-lluvia/:id/pronostico", ({ request, params }) => {
+      const u = quienDe(obtener(), request);
+      if (u instanceof Response) return u;
+      const zona = obtener().puntos.find((p) => p.id === params.id);
+      return zona ? HttpResponse.json(pronosticoDeZona(zona, obtener())) : noExiste("El punto de lluvia no existe.");
     }),
     http.patch("*/api/puntos-lluvia/:id", cambiar((p, cuerpo) => {
       if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");

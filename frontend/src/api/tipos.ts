@@ -541,22 +541,30 @@ export interface ParaPagar {
   falta: string[];
 }
 
-/** Un rato para pulverizar, o por qué no hay (docs/api-panel.md, "GET /api/ordenes/{id}/ventana"). */
-export type RatoVentana =
-  | { cuando: string; desde: string; hasta: string; con_cuidado: boolean; avisos: string[]; resumen: string }
-  | { cuando: null; motivo: string };
+/** Un día con sus tramos para pulverizar (docs/api-panel.md, "GET /api/ordenes/{id}/ventana"). */
+export interface DiaVentana {
+  fecha: string;
+  /** "jueves 3/12". */
+  nombre: string;
+  /** Por qué no hay ninguno de día. */
+  motivo: string | null;
+  tramos: { horario: string; desde: string; hasta: string; de_noche: boolean; con_cuidado: boolean; avisos: string[]; resumen: string }[];
+}
 
 export type VentanaOrden =
   | { estado: "no_corresponde" | "sin_ubicacion" | "no_disponible" }
-  | { estado: "lista"; dia: RatoVentana; noche: RatoVentana; nota: string; fuente?: FuentePronostico; aviso?: string };
+  | { estado: "tramos"; dias: DiaVentana[]; nota: string; actualizado_en: string; fuente: FuentePronostico; aviso: string };
 
 export interface FuentePronostico {
   nombre: string;
   url: string;
 }
 
-export interface DiaPronostico {
-  fecha: string;
+/** El dibujo de cada momento. */
+export type Cielo = "sol" | "solnube" | "nube" | "lluvia" | "tormenta" | "luna" | "nubenoche";
+
+/** Lo opcional falta mientras el backend publicado sea anterior al 30/12/2026. */
+interface DatosPronostico {
   lluvia_mm: string | null;
   prob_lluvia: number | null;
   viento_max_kmh: number | null;
@@ -564,16 +572,57 @@ export interface DiaPronostico {
   viento_direccion: string | null;
   temp_min_c: number | null;
   temp_max_c: number | null;
+  /** El más severo del rato. Null si WeatherAPI manda una condición sin dibujo. */
+  cielo?: Cielo | null;
 }
 
-export type PronosticoCampo =
+export interface DiaPronostico extends DatosPronostico {
+  fecha: string;
+  /** Desde que se pone el sol. */
+  cielo_noche?: Cielo | null;
+  /** Estimadas por el backend con la nubosidad de cada hora. */
+  horas_sol?: number | null;
+  /** El de la hora más calma. */
+  viento_min_kmh?: number | null;
+  humedad_min?: number | null;
+  humedad_max?: number | null;
+}
+
+/** Una hora del día, para el gráfico. */
+export interface HoraPronostico {
+  hora: string;
+  temp_c: number | null;
+  prob_lluvia: number | null;
+  lluvia_mm: string | null;
+  viento_kmh?: number | null;
+}
+
+/** 3 horas de la Argentina, de 0 a 3 y así hasta las 24. `desde` y `hasta` son momentos ISO con su zona. */
+export interface FranjaPronostico extends DatosPronostico {
+  desde: string;
+  hasta: string;
+  humedad_min?: number | null;
+  humedad_max?: number | null;
+  delta_t_min?: string | null;
+  delta_t_max?: string | null;
+  /** Manda la peor hora, con los límites de la ventana para pulverizar. */
+  delta_t_estado?: "bueno" | "cuidado" | "alto" | "bajo" | null;
+}
+
+/** El de un campo o el de una zona de lluvia: viene uno de los dos. */
+export type PronosticoLugar =
   | { estado: "sin_ubicacion" | "no_disponible" }
   | {
     estado: "listo";
-    campo: { id: string; nombre: string };
+    campo?: { id: string; nombre: string };
+    zona?: ZonaLluvia;
     actualizado_en: string;
     desactualizado: boolean;
     dias: DiaPronostico[];
+    /** Falta mientras el backend publicado sea el anterior. */
+    franjas?: FranjaPronostico[];
+    horas?: HoraPronostico[];
+    delta_t_limites?: { minimo: number; bueno_hasta: number; maximo: number };
     fuente: FuentePronostico;
     aviso: string;
   };

@@ -206,7 +206,7 @@ Las cifras usan ancho fijo (`tabular-nums`).
 
 **The Por Ha Rule.** Un costo por ha lleva dos decimales y dice siempre "por ha": "US$ 82,10 por ha" (`porHa`). Un total va sin centavos: "US$ 18.474" (`enTotal`). Los precios por unidad, las facturas y lo que se revisa antes de cargar van exactos.
 
-**The Catorce Rule.** Ningún texto baja de 14 px.
+**The Catorce Rule.** Ningún texto baja de 14 px. En el celular, el aviso de WeatherAPI va en 13 px (pedido del dueño, 30/12/2026).
 
 **The Saira Titula Rule.** Saira va solo en el título de la pantalla: no se usa en tarjetas, botones ni números.
 
@@ -263,6 +263,10 @@ La animación del chimango, en blancos y grises de chapa, sale solo al abrir el 
 ### Buttons
 
 **Principal:** verde lleno, a lo ancho. **Secundario:** blanco con borde fino. **Elegido:** verde monte. **Peligro:** borde rojo; rojo lleno solo para confirmar que se anula o se borra. El texto no se parte en dos renglones, salvo `boton--texto`.
+
+**Firme** (`.firme`, 30/12/2026): un punto medio entre recto y redondeado, con esquinas de 8 px (10 px los paneles y los pop ups) y líneas de 1 px, en la compu y en el celular. Lo pidió el dueño solo para el pronóstico de Lluvias y sus pop ups, que van en el medio de la pantalla. En el celular (menos de 900 px) los botones miden un 10 % menos.
+
+**Pronóstico** (`.pronostico`, `.columnas`, `.dia-abierto`, `.grafico`, `.franjas`, 30/12/2026): sobre la tarjeta blanca, con los botones verdes de siempre. Una sola caja con tres columnas, una por día: franja verde monte con el día y su fecha arriba y "Hoy", "Mañana" o "Pasado" más chico, y el resto en celeste (`--caja`). El viento es un rango con una flecha que apunta hacia dónde va; las horas de sol llevan un sol dibujado en lugar del nombre. "Ver horas" va disimulado, en un blanco apenas marcado sobre el celeste. Al tocar un día, su detalle se despliega debajo de la caja. "Mostrar gráficos" abre tres, uno arriba del otro y con las mismas horas: temperatura en línea roja, probabilidad de lluvia en barras azules y viento en línea verde; nunca dos escalas en uno, y cada escala es la misma para los tres días. En la compu van en cada columna; en el celular, en el detalle del día. Los dibujos del cielo son de línea, como los íconos del panel (`DibujoCielo.tsx`). Un dato que falta es "—", con "Sin dato" para los lectores de pantalla.
 
 ### Cards / Containers
 

@@ -6,8 +6,9 @@ import pytest
 from clima import tiempo
 from micampo.bot import consulta_pronostico, consulta_ventana
 from micampo.bot.formato import formatear
-from micampo.pronostico import Dia
+from micampo.pronostico import Dia, leer
 from test_ventana_bot import decir, est, otro_campo, pronostico, ubicar, worker, zona  # noqa: F401
+from weatherapi import respuesta
 
 LLUEVE, LLUEVE_FUMIGAR = "va a llover mañana", "quiero fumigar, va a llover mañana"
 
@@ -41,11 +42,37 @@ def test_los_tres_dias_para_el_dueno_y_el_encargado(preguntar, est, pronostico):
     assert len(pronostico.pedidos) == 2
 
 
+def test_cerca_de_bolivia_dice_la_lluvia_en_el_dia_de_la_argentina(preguntar, est, pronostico):  # noqa: F811
+    ubicar(est)
+    datos = respuesta(zona="America/La_Paz")
+    jueves, viernes, _ = datos["forecast"]["forecastday"]
+    jueves["hour"][23] |= {"precip_mm": 25.0, "chance_of_rain": 90}
+    jueves["day"] |= {"totalprecip_mm": 25.0, "daily_chance_of_rain": 90}
+    viernes["day"] |= {"totalprecip_mm": 0.0, "daily_chance_of_rain": 0}
+    pronostico.dado = leer(datos)
+    r = preguntar(lote="Las 80")
+    assert "- Hoy, jueves 3/12: 90 % de probabilidad de lluvia, sin dato de cuántos mm." in r
+    assert "- Mañana, viernes 4/12: 25 mm de lluvia, 90 % de probabilidad." in r
+
+
+def test_cerca_de_bolivia_nunca_dice_que_no_llueve_de_menos(preguntar, est, pronostico):  # noqa: F811
+    ubicar(est)
+    datos = respuesta(zona="America/La_Paz", chance_of_rain=25)                  # 80 % en el día
+    pronostico.dado = leer(datos)
+    r = preguntar(lote="Las 80")
+    assert "no se espera lluvia" not in r and "viernes 4/12: puede llover muy poco, 80 % de probabilidad." in r
+    datos = respuesta(zona="America/La_Paz")
+    jueves = datos["forecast"]["forecastday"][0]
+    jueves["hour"], jueves["day"]["daily_chance_of_rain"] = jueves["hour"][9:], 0
+    pronostico.dado = leer(datos)
+    assert "- Hoy, jueves 3/12: sin datos de lluvia." in preguntar(lote="Las 80")
+
+
 def test_si_quiere_fumigar_va_tambien_la_ventana(preguntar, est):  # noqa: F811
     ubicar(est)
     r = preguntar(LLUEVE_FUMIGAR, lote="Las 80")
     assert r.startswith("Pronóstico para Las 80") and "12,4 mm" in r
-    assert r.index("12,4 mm") < r.index("Para pulverizar en Las 80") < r.index("De día: jueves 3/12 de 10 a 18 h.")
+    assert r.index("12,4 mm") < r.index("Para pulverizar en Las 80") < r.index("Jueves 3/12:\n- De 10 a 16 h.")
     assert "medí el viento" not in r and r.count(consulta_ventana.PIE) == 1
     assert "Para pulverizar" not in preguntar(lote="Las 80")
 
@@ -55,7 +82,7 @@ def test_un_campo_sin_ubicacion_propia_usa_la_de_su_zona(preguntar, est, pronost
     zona(est, "Rivas", est["campo"], punto=("-33.1", "-61.5"))
     r = preguntar(texto, lote="Las 80")
     assert "Mañana, viernes 4/12: 12,4 mm" in r and "Sin ubicación" not in r and r.endswith(consulta_ventana.PIE)
-    assert ("De día: jueves 3/12 de 10 a 18 h." in r) == (texto == LLUEVE_FUMIGAR)
+    assert ("Jueves 3/12:\n- De 10 a 16 h." in r) == (texto == LLUEVE_FUMIGAR)
     assert set(pronostico.pedidos) == {("-33.10000", "-61.50000")}
 
 

@@ -37,6 +37,7 @@ _ARCHIVOS = ("video", "document", "image")
 # El webhook trae el enlace del audio (Meta lo suma desde fines de 2025): bajarlo directo ahorra pedírselo a la API. Se
 # recuerda en memoria, porque el webhook y el worker corren en el mismo servicio. Dura 5 minutos; se usa hasta los 4.
 VALIDEZ_ENLACE = 4 * 60         # segundos
+MAXIMO_TEXTO = 4096                    # caracteres de un mensaje de texto
 ENLACES_RECORDADOS = 200
 SERVIDORES_DE_META = (".fbsbx.com", ".facebook.com", ".fbcdn.net", ".whatsapp.net")
 
@@ -164,6 +165,37 @@ def enmascarar(telefono: str) -> str:
     return "…" + digitos[-4:] if len(digitos) > 4 else "…"
 
 
+def partir(texto: str, maximo: int = MAXIMO_TEXTO) -> list[str]:
+    """Un texto más largo de lo que admite WhatsApp, en varios mensajes y sin perder nada. Se corta entre párrafos, nunca
+    entre un título y su lista; si un párrafo solo no entra, entre renglones."""
+    if len(texto) <= maximo:
+        return [texto]
+    parrafos: list[str] = []
+    for p in texto.split("\n\n"):
+        if parrafos and (p.startswith("- ") or parrafos[-1].rstrip("*").endswith(":")):
+            parrafos[-1] += f"\n\n{p}"
+        else:
+            parrafos.append(p)
+    partes = [""]
+
+    def sumar(pedazo: str, union: str) -> None:
+        if partes[-1] and len(partes[-1]) + len(union) + len(pedazo) <= maximo:
+            partes[-1] += union + pedazo
+        elif partes[-1]:
+            partes.append(pedazo)
+        else:
+            partes[-1] = pedazo
+
+    for p in parrafos:
+        if len(p) <= maximo:
+            sumar(p, "\n\n")
+            continue
+        for n, renglon in enumerate(p.split("\n")):
+            for desde in range(0, max(len(renglon), 1), maximo):
+                sumar(renglon[desde:desde + maximo], "\n\n" if n == 0 else "\n")
+    return [limpia for p in partes if (limpia := p.strip("\n"))]
+
+
 class CanalWhatsApp:
     nombre = "whatsapp"
 
@@ -191,8 +223,8 @@ class CanalWhatsApp:
         return destino_whatsapp(telefono)
 
     def enviar_texto(self, telefono: str, texto: str) -> None:
-        self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "text",
-                    "text": {"body": formatear(texto)[:4096]}})
+        for parte in partir(formatear(texto)):
+            self._post({"messaging_product": "whatsapp", "to": self._destino(telefono), "type": "text", "text": {"body": parte}})
 
     def enviar_opciones(self, telefono: str, texto: str, opciones: list[Opcion]) -> None:
         # WhatsApp admite hasta 3 botones, de hasta 20 caracteres, y un cuerpo de hasta 1024. Un texto más largo (varias
