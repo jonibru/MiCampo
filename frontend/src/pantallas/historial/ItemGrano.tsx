@@ -45,7 +45,7 @@ export function ItemGrano({ grano: g, alAnular, anulacion }: { grano: CargaGrano
       {!anulacion && (
         <div className="botones" style={{ marginTop: "0.75rem", flexWrap: "wrap" }}>
           <Link className="boton boton--chico" to="/granos" state={origen()}>Ver los granos</Link>
-          {g.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta carga</button>}
+          {g.puede_anular && <button type="button" className="anular" onClick={() => setAnulando(true)}>Anular esta carga</button>}
         </div>
       )}
       {anulando && (

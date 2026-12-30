@@ -126,7 +126,9 @@ export function DetalleOrden() {
         </dl>
       </section>
       {o.puede_anular && !anulada && (
-        <button type="button" className="boton boton--peligro boton--ancho" onClick={() => setPidiendo(o)}>Anular orden</button>
+        <div>
+          <button type="button" className="anular" onClick={() => setPidiendo(o)}>Anular orden</button>
+        </div>
       )}
       {pidiendo && (
         <DialogoAnularCarga titulo={`¿Anular la ${o.nombre}?`} id={o.id} anulacion={anulacion} alCerrar={() => setPidiendo(null)} alAnular={() => setAnulada(o)} />

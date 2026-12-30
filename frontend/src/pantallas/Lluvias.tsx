@@ -364,7 +364,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
                     <div className="lista__secundario">{l.creado_por.nombre ?? "otra persona"} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
                   </div>
                   {l.puede_anular && (
-                    <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAAnular(l)}
+                    <button type="button" className="anular" onClick={() => setAAnular(l)}
                       aria-label={`Anular ${formatearMm(l.mm)} mm${l.punto ? ` en ${l.punto.nombre}` : ""} del ${fechaCorta(l.fecha)}`}>
                       Anular
                     </button>
