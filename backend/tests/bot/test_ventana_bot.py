@@ -150,6 +150,17 @@ def test_con_una_carga_esperando_el_si_no_la_pisa(decir, est, admin):
     assert guardadas(est) == {"Campo": None}
 
 
+@pytest.mark.parametrize("quien", ["tel", "tel_encargado"])
+def test_el_modelo_sabe_que_mando_una_ubicacion_pero_no_cual(decir, est, modelo, monkeypatch, quien):
+    """RNF-16: la guarda el sistema, y la que manda un encargado, aunque no se guarde, dice dónde está esa persona."""
+    vistos, clasificar = [], modelo.clasificar
+    monkeypatch.setattr(modelo, "clasificar", lambda texto, contexto=None, **kw: vistos.append(contexto) or clasificar(texto, contexto=contexto, **kw))
+    decir(PUNTO, quien)
+    decir("cuánto llovió este mes en el campo", quien)
+    assert "Persona: [ubicación compartida]" in vistos[-1]
+    assert not any(n in vistos[-1] for n in ("33.12", "61.54"))
+
+
 def test_el_webhook_de_una_ubicacion():
     def leer(**lugar):
         m = {"id": "w", "from": "549", "timestamp": "1796300000", "type": "location", "location": lugar}

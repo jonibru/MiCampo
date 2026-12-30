@@ -18,6 +18,7 @@ from uuid import UUID
 
 import psycopg
 
+from micampo.bot.whatsapp import MARCA_UBICACION
 from micampo.fechas import formatear_fecha
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.gastos import campana_actual
@@ -33,6 +34,11 @@ MAX_TEXTO = 500            # de cada mensaje y de cada respuesta
 def _corto(texto: str) -> str:
     texto = " ".join((texto or "").split())
     return texto if len(texto) <= MAX_TEXTO else texto[:MAX_TEXTO - 1] + "…"
+
+
+def _dicho(texto: str) -> str:
+    """Lo que dijo la persona. De una ubicación compartida, solo que la mandó: el modelo no necesita el punto (RNF-16)."""
+    return "[ubicación compartida]" if texto.startswith(MARCA_UBICACION) else _corto(texto)
 
 
 def _lugares(conn: psycopg.Connection) -> list[str]:
@@ -66,7 +72,7 @@ def charla(conn: psycopg.Connection, usuario: UUID, mensaje_id: UUID) -> list[tu
               and m.creado_en < actual.creado_en
               and m.creado_en > actual.creado_en - make_interval(mins => %s)
             order by m.creado_en desc limit %s""", (mensaje_id, usuario, MINUTOS, MAX_MENSAJES)).fetchall()
-    return [(_corto(dicho or ""), _corto(respuesta or "")) for dicho, respuesta in reversed(filas)]
+    return [(_dicho(dicho or ""), _corto(respuesta or "")) for dicho, respuesta in reversed(filas)]
 
 
 def armar(conn: psycopg.Connection, usuario: UUID, mensaje_id: UUID, referencia: date) -> str:

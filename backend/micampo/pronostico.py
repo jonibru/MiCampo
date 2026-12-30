@@ -39,6 +39,7 @@ ESPERA_FALLA = timedelta(minutes=1)        # con el servicio caído no se espera
 ESPERA_CUENTA = timedelta(minutes=15)      # clave rechazada o cupo agotado: no se arregla solo en un minuto
 ESPERA_REINTENTO = 1.0                     # segundos, si el servicio no dice cuántos
 MAXIMO_REINTENTO = 5.0                     # si pide esperar más, no se reintenta
+MAXIMO_POR_DIA = 3000                      # pedidos entre todos: 31 días así entran en los 100.000 del plan gratuito
 RECORDADOS = 500
 _RUMBOS = {"N": "N", "NNE": "NNE", "NE": "NE", "ENE": "ENE", "E": "E", "ESE": "ESE", "SE": "SE", "SSE": "SSE", "S": "S",
            "SSW": "SSO", "SW": "SO", "WSW": "OSO", "W": "O", "WNW": "ONO", "NW": "NO", "NNW": "NNO"}
@@ -97,11 +98,12 @@ class _Recordado:
 
 class WeatherApi:
     def __init__(self, clave: str, validez: timedelta = VALIDEZ, espera: float = 5.0, reloj: Callable[[], datetime] = ahora,
-                 abrir=urllib.request.urlopen, dormir: Callable[[float], None] = time.sleep):
+                 abrir=urllib.request.urlopen, dormir: Callable[[float], None] = time.sleep, maximo: int = MAXIMO_POR_DIA):
         self._clave, self._validez, self._espera = clave, validez, espera
         self._reloj, self._abrir, self._dormir = reloj, abrir, dormir
         self._recordados: dict[tuple[Decimal, Decimal], _Recordado] = {}
         self._pausa_hasta: datetime | None = None    # de toda la cuenta
+        self._maximo, self._dia, self._pedidos = maximo, None, 0         # los de hoy, entre todos
         self._candado = threading.Lock()
 
     def tiempo(self, latitud: Decimal, longitud: Decimal, viejo: bool = False) -> Tiempo:
@@ -132,9 +134,22 @@ class WeatherApi:
                 del self._recordados[next(iter(self._recordados))]
             return r
 
+    def _cabe(self) -> bool:
+        """Cuenta un pedido más, si no se llegó al tope del día (de la Argentina)."""
+        with self._candado:
+            hoy = self._reloj().astimezone(ZONA).date()
+            if hoy != self._dia:
+                self._dia, self._pedidos = hoy, 0
+            self._pedidos += 1
+            if self._pedidos == self._maximo + 1:
+                log.error("se llegó al tope del día de pedidos a WeatherAPI (%s): no se pide más hasta mañana", self._maximo)
+            return self._pedidos <= self._maximo
+
     def _traer(self, punto: tuple[Decimal, Decimal]) -> Tiempo | None:
         """None si no se pudo. Un solo reintento, y solo ante 429 o 5xx: si no contesta, ya se esperó bastante.
         En el registro nunca van la dirección ni el error entero: la dirección lleva la clave."""
+        if not self._cabe():
+            return None
         for reintento in (False, True):
             try:
                 return leer(self._pedir(*punto))
@@ -151,7 +166,7 @@ class WeatherApi:
                 log.error("WeatherAPI rechaza la cuenta (HTTP %s, código %s): revisar la clave y el cupo del mes", estado, codigo)
                 self._pausa_hasta = self._reloj() + ESPERA_CUENTA
                 return None
-            if reintento or not (estado == 429 or estado >= 500) or pide > MAXIMO_REINTENTO:
+            if reintento or not (estado == 429 or estado >= 500) or pide > MAXIMO_REINTENTO or not self._cabe():
                 return None
             self._dormir(pide)
         return None

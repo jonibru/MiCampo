@@ -6,7 +6,8 @@
   hoy es uno solo (--workers 1). Con varias instancias, cada una contaría aparte: habría que pasarlo a la base.
 - Altas (RF-23): hasta 20 intentos cada 10 minutos entre todos, porque todavía no hay cuenta con la cual contar.
 - Pronóstico (30/12/2026): hasta 60 consultas por hora por usuario, entre el de los campos y la ventana de las órdenes. El
-  cupo de WeatherAPI es de todos: cambiando la ubicación de un campo, una sola cuenta lo podría gastar.
+  cupo de WeatherAPI es de todos: cambiando la ubicación de un campo, una sola cuenta lo podría gastar. El tope del
+  día, entre todos, está en micampo/pronostico.py.
 - LimiteCuerpo: ningún pedido trae un cuerpo de más de 1 MB (413), ni la API ni el webhook. Se corta apenas se pasa,
   aunque el pedido no declare su largo, para que nadie llene la memoria del servicio.
 """

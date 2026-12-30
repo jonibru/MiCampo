@@ -163,7 +163,8 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 - **Fallas:** espera 5 segundos. Reintenta una sola vez ante 429 o 5xx, según `Retry-After` (hasta 5 segundos). Los otros 4xx, la espera agotada y la red caída no se reintentan. Después de una falla ese punto espera 1 minuto; con 401 o 403 (clave mala o cupo agotado) se frenan todos 15 minutos y queda un error en el registro.
 - **Dato viejo:** el pronóstico de un campo muestra el último de menos de 24 horas, marcado como desactualizado. Más viejo no se puede: lo prohíben los términos. La ventana para pulverizar no usa datos vencidos.
 - **La clave va en la dirección del pedido** (WeatherAPI solo documenta esa forma): nunca registrar la dirección ni la excepción completa. El registro dice solo el estado HTTP y el código de WeatherAPI. El panel no la recibe: siempre pide a nuestro backend.
-- **Límite por usuario:** 60 consultas por hora en el panel, entre el pronóstico de los campos y la ventana de las órdenes, salgan o no de la caché. En el bot vale el límite de mensajes por día. El cupo de WeatherAPI es uno solo para todos, y no hay un tope general propio.
+- **Límite por usuario:** 60 consultas por hora en el panel, entre el pronóstico de los campos y la ventana de las órdenes, salgan o no de la caché. En el bot vale el límite de mensajes por día. El cupo de WeatherAPI es uno solo para todos.
+- **Tope del día:** hasta 3.000 pedidos a WeatherAPI entre todos (`MAXIMO_POR_DIA`), contando los reintentos: 31 días así entran en el plan gratuito. Al llegar no se pide más hasta la medianoche de la Argentina: sirve lo que está en la caché, después el dato viejo de menos de 24 horas y, si no hay, dice que no está disponible. Queda un error en el registro. La cuenta vive en la memoria del proceso: vuelve a cero al publicar.
 
 **Para publicarlo, en este orden:**
 
@@ -190,7 +191,7 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 - La hora del punto puede venir como la de Bolivia o Paraguay cerca de la frontera: las horas se leen de `time_epoch`, no del texto.
 - Antes de confiar conviene comparar unas semanas de pronóstico con las lluvias cargadas.
 
-**Si crece:** cada zona gasta como mucho 24 llamadas por día con 60 minutos (48 con 30), y solo si alguien mira. Aun con consultas a toda hora entran unas 138 zonas en el cupo (69 con 30 minutos); con 2 o 3 pedidos por zona por día, más de 1.000. Lo que se recuerda vive en la memoria del proceso: se pierde al publicar y, con varias instancias, cada una pediría por su lado. En ese caso hay que pasarlo a la base o a una caché compartida, igual que los límites de pedidos. El plan siguiente (Starter) costaba US$ 7 por mes, con 3 millones de llamadas, 20 por segundo y 7 días. Las señales para pasar son el error "WeatherAPI rechaza la cuenta" con código 2007 en el registro, o más de 3.000 llamadas por día en el tablero de WeatherAPI.
+**Si crece:** cada zona gasta como mucho 24 llamadas por día con 60 minutos (48 con 30), y solo si alguien mira. Aun con consultas a toda hora entran unas 138 zonas en el cupo (69 con 30 minutos); con 2 o 3 pedidos por zona por día, más de 1.000. Lo que se recuerda vive en la memoria del proceso: se pierde al publicar y, con varias instancias, cada una pediría por su lado. En ese caso hay que pasarlo a la base o a una caché compartida, igual que los límites de pedidos. El plan siguiente (Starter) costaba US$ 7 por mes, con 3 millones de llamadas, 20 por segundo y 7 días. Las señales para pasar son el error "WeatherAPI rechaza la cuenta" con código 2007 en el registro, o "se llegó al tope del día". Con otro plan hay que subir `MAXIMO_POR_DIA`.
 
 ## Correr el servicio
 

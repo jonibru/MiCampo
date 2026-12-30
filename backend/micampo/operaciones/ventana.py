@@ -5,7 +5,7 @@ da lo mismo. Es una ayuda para planificar, no un permiso para aplicar: quien apl
 
 Una hora sirve si las condiciones valen cuando empieza y cuando termina:
   * Delta T (temperatura menos bulbo húmedo) de 2 a 8; de 8 a 10, con cuidado.
-  * Viento de 5 a 15 km/h; de 15 a 20, con antideriva. Con ráfagas de más de 18, se avisa.
+  * Viento de 5 a 15 km/h; de 15 a 20, con antideriva. Con ráfagas de más de 25, se avisa.
   * Sin lluvia probable en esa hora ni en las 6 siguientes.
   * De noche y a menos de 2 horas de la salida o la puesta del sol puede haber inversión térmica: se pide viento de 11
     km/h o más y se avisa siempre.
@@ -27,7 +27,7 @@ MINIMO_HORAS = 2
 DELTA_T = (2.0, 8.0, 10.0)               # mínimo, hasta dónde es buena y máximo
 VIENTO = (5.0, 15.0, 20.0)
 VIENTO_NOCHE = 11.0
-RAFAGA = 18.0
+RAFAGA = 25.0
 CERCA_DEL_SOL = timedelta(hours=2)
 LLUVIA_MM = 0.1
 LLUVIA_PROBABLE = 40.0                   # % de probabilidad

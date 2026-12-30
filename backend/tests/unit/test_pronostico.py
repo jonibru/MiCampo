@@ -15,7 +15,7 @@ from micampo import pronostico
 from micampo.config import _minutos
 from micampo.fechas import ZONA
 from micampo.operaciones.ventana import calcular
-from micampo.pronostico import Dia, PronosticoNoDisponible, WeatherApi
+from micampo.pronostico import MAXIMO_POR_DIA, Dia, PronosticoNoDisponible, WeatherApi
 from weatherapi import NORTE, Red, respuesta
 
 CLAVE = "secreta123"
@@ -176,6 +176,34 @@ def test_despues_de_un_dato_viejo_vuelve_el_nuevo(reloj):
     p.tiempo(*SALTA, viejo=True)
     reloj.avanzar(minutes=1)
     assert not p.tiempo(*SALTA, viejo=True).desactualizado
+
+
+def test_el_tope_del_dia_es_de_todos_y_entra_en_el_cupo_gratis():
+    assert MAXIMO_POR_DIA * 31 <= 100_000
+
+
+def test_al_llegar_al_tope_del_dia_no_se_pide_mas_hasta_manana(reloj, caplog):
+    """Cuentan los reintentos. Lo recordado sigue sirviendo, y el aviso va al registro una sola vez."""
+    red = Red(respuesta(), http_error(503), respuesta(), respuesta())
+    p = cliente(red, reloj, maximo=3)
+    formosa, chaco = (tuple(map(Decimal, NORTE[x][0])) for x in ("Formosa", "Chaco"))
+    p.tiempo(*SALTA)
+    p.tiempo(*formosa)                                                # el 503 y su reintento
+    falla(p, chaco)
+    assert not p.tiempo(*SALTA).desactualizado                        # de la caché
+    reloj.avanzar(hours=14, minutes=59)                               # las 23:59
+    falla(p)
+    assert p.tiempo(*SALTA, viejo=True).desactualizado
+    assert len(red.urls) == 3 and caplog.text.count("tope del día") == 1
+    reloj.avanzar(minutes=1)
+    assert p.tiempo(*chaco).dias and len(red.urls) == 4
+
+
+def test_si_el_tope_llega_con_el_primer_intento_no_hay_reintento(reloj):
+    red = Red(http_error(503))
+    p = cliente(red, reloj, maximo=1)
+    falla(p)
+    assert len(red.urls) == 1 and p.dormidas == []
 
 
 def test_varios_a_la_vez_hacen_un_solo_pedido(reloj):

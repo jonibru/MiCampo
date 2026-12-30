@@ -619,7 +619,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 > | Delta T | 2 a 8 | más de 8 a 10 | menos de 2 o más de 10 |
 > | Viento, de día | 5 a 15 km/h | más de 15 a 20: usar antideriva | menos de 5 o más de 20 |
 > | Viento, de noche y cerca del amanecer y el atardecer | nunca | 11 a 20 km/h: puede haber inversión térmica | menos de 11 o más de 20 |
-> | Ráfagas | hasta 18 km/h | más de 18: se dice de cuánto | |
+> | Ráfagas | hasta 25 km/h | más de 25: se dice de cuánto | |
 > | Lluvia, en esas horas y las 6 siguientes | sin lluvia probable | | 0,1 mm o más, o 40% o más de probabilidad |
 >
 > Es una ayuda: siempre dice que hay que medir en el lote y seguir el marbete. No va en el PDF, porque el pronóstico cambia. Sin ubicación o sin pronóstico, la orden funciona igual. El dron no la lleva, porque necesita sus propios límites (29/12/2026).
@@ -639,6 +639,9 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 | 29 Dic 2026 | Viento de 5 a 20 km/h con antideriva, y de día y de noche por separado (RF-46) | El mejor horario depende del producto |
 | 30 Dic 2026 | El pronóstico sale de WeatherAPI.com, con el plan gratuito (dueño) | Permite uso comercial; el gratuito de Open-Meteo no |
 | 30 Dic 2026 | La ventana mira las próximas 24 horas (dueño, RF-46) | Entra a cualquier hora en los 3 días del plan gratuito, y más lejos el viento falla más |
+| 30 Dic 2026 | Las ráfagas se avisan desde más de 25 km/h (dueño, RF-46) | Con 18 casi todas las ventanas salían "con cuidado", y un aviso que sale siempre se deja de mirar |
+| 30 Dic 2026 | Claude no recibe la ubicación exacta que se manda por WhatsApp, solo que se mandó una (dueño, RNF-16) | No la necesita: la guarda el sistema |
+| 30 Dic 2026 | Hasta 3.000 pedidos por día a WeatherAPI, entre todos (dueño) | Que nadie pueda gastar el cupo del mes |
 | 30 Dic 2026 | El pronóstico de 3 días se ve en Lluvias; los campos a menos de unos 10 km comparten el pedido (dueño, RF-35) | No gastar una llamada por cada campo |
 | 30 Dic 2026 | La fuente y el aviso de que puede fallar van chicos pero siempre a la vista, también en el bot (dueño) | Lo piden los términos de WeatherAPI |
 

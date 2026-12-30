@@ -48,8 +48,8 @@ def test_limites_del_delta_t(monkeypatch, delta, sirve, avisos):
 
 
 def test_las_rafagas_fuertes_se_avisan_con_el_numero():
-    assert v.calcular(tiempo(rafaga=18.0), AHORA).dia.avisos == ()
-    assert v.calcular(tiempo(rafaga=27.4), AHORA).dia.avisos == ("Ráfagas de hasta 27 km/h.",)
+    assert v.calcular(tiempo(rafaga=25.0), AHORA).dia.avisos == ()
+    assert v.calcular(tiempo(rafaga=25.6), AHORA).dia.avisos == ("Ráfagas de hasta 26 km/h.",)
 
 
 @pytest.mark.parametrize("dato", [{"lluvia": 0.1}, {"prob_lluvia": 40.0}])
