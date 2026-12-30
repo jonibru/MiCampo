@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import type { SilobolsaSim } from "../src/api/simulada/estado";
+import type { GranoSim, SilobolsaSim } from "../src/api/simulada/estado";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { abrir } from "./abrir";
 import { HOY, servidor } from "./preparar";
@@ -392,5 +392,67 @@ describe("en el Historial y en el lote (RF-38)", () => {
     abrir("dueno", "/lotes/lo-1");
     expect(await screen.findByRole("button", { name: FILA })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Silobolsa 2/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("en el detalle del lote (RN-33, RF-44)", () => {
+  const seccion = () => screen.findByRole("region", { name: "Silobolsas en el lote" }, { timeout: 5000 });
+  /** Una salida de grano de esa silobolsa. */
+  const salida = (silobolsa_id: string, toneladas: string) => ({
+    id: `m-${silobolsa_id}`, tipo: "ajuste", fecha: HOY, cultivo_id: "cu-4", lote_id: null, ciclo_id: null, toneladas, silobolsa_id, motivo: "consumo", acopio_id: null,
+    campo_id: null, vendido: false, precio: null, condicion: null, comprador: null, humedad: null, camiones: null, origen: "panel", creado_por: "u-dueno",
+    creado_en: `${HOY}T11:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
+  }) as unknown as GranoSim;
+
+  it.each(["dueno", "encargado"] as const)("el %s ve cuántas hay, el total por grano y cada una con su grano y sus toneladas", async (rol) => {
+    estadoSimulada().silobolsas.push(
+      silo({ id: "s1", nombre: "Silobolsa 1", fecha: "2026-12-01", cultivo_id: "cu-5", toneladas: "150" }),
+      silo({ id: "s2", nombre: "Silobolsa 2", fecha: "2026-12-02", toneladas: "89.5" }),
+      silo({ id: "s3", nombre: "Silobolsa 3" }));
+    const { usuario } = abrir(rol, "/lotes/lo-1");
+    const caja = within(await seccion());
+    expect(caja.getByText("Hay 3 en este lote: 209,5 t de girasol y 150 t de sorgo.")).toBeInTheDocument();
+    expect(caja.getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Silobolsa 3Girasol120 t", "Silobolsa 2Girasol89,5 t", "Silobolsa 1Sorgo150 t"]);
+    expect(caja.queryByText(/\$/)).not.toBeInTheDocument();
+    await usuario.click(caja.getByRole("link", { name: /Silobolsa 2/ }));
+    expect(await screen.findByRole("heading", { name: "Silobolsa 2" })).toBeInTheDocument();
+  });
+
+  it("muestra lo que le queda a cada una, y no las vacías, las anuladas ni las que están en otro lado", async () => {
+    const e = estadoSimulada();
+    e.silobolsas.push(
+      silo({ id: "s1" }), silo({ id: "s2", nombre: "Vacía" }), silo({ id: "s3", nombre: "Anulada", anulada_en: "x", anulada_por: "u-dueno" }),
+      silo({ id: "s4", nombre: "Otro lote", lote_id: "lo-3" }), silo({ id: "s5", nombre: "En la casa", lote_id: null }));
+    e.movimientos.push(salida("s1", "30"), salida("s2", "120"));
+    abrir("dueno", "/lotes/lo-1");
+    const caja = within(await seccion());
+    expect(caja.getByText("Hay 1 en este lote.")).toBeInTheDocument();
+    expect(caja.getAllByRole("listitem").map((x) => x.textContent)).toEqual(["Silobolsa 1Girasol90 t"]);
+  });
+
+  it("si salió más de lo cargado, lo avisa (RN-32)", async () => {
+    const e = estadoSimulada();
+    e.silobolsas.push(silo({ id: "s1" }));
+    e.movimientos.push(salida("s1", "125"));
+    abrir("dueno", "/lotes/lo-1");
+    expect(within(await seccion()).getByText("Salió más de lo cargado. Revisalo.")).toBeInTheDocument();
+  });
+
+  it("sin ninguna en el lote no aparece", async () => {
+    estadoSimulada().silobolsas.push(silo({ id: "s1", lote_id: null }));
+    const listas = pedidos("GET", /^\/api\/silobolsas$/);
+    abrir("dueno", "/lotes/lo-1");
+    expect(await screen.findByRole("region", { name: "Planificación" }, { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() => expect(listas).toHaveLength(1));
+    expect(screen.queryByRole("region", { name: "Silobolsas en el lote" })).not.toBeInTheDocument();
+  });
+
+  it("si falla, lo dice y deja reintentar: no da a entender que no hay", async () => {
+    estadoSimulada().silobolsas.push(silo({ id: "s1" }));
+    servidor.use(http.get("*/api/silobolsas", () => HttpResponse.json({ error: "sin_permiso", mensaje: "No pudimos traerlas." }, { status: 403 }), { once: true }));
+    const { usuario } = abrir("dueno", "/lotes/lo-1");
+    const caja = within(await seccion());
+    await usuario.click(await caja.findByRole("button", { name: "Reintentar" }));
+    expect(await caja.findByText("Hay 1 en este lote.")).toBeInTheDocument();
   });
 });
