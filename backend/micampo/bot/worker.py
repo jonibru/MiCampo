@@ -92,7 +92,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consulta_lote, consulta_ventana, consultas, contexto, deshacer, errores, textos, zona_ubicacion
+from micampo.bot import consulta_lluvia, consulta_lote, consulta_ventana, consultas, contexto, deshacer, errores, textos, zona_ubicacion
 from micampo.bot.adelanto import CONSULTA, adivinar
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
@@ -744,7 +744,7 @@ class Worker:
             texto = str(texto)
             self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
             self._guardar(conn, c, m["id"], "consulta_respondida", borrador)
-        salida = Salida([texto])
+        salida = Salida(consulta_lluvia.mensajes_por_zona(texto) if eleccion.get("consulta") == "lluvia_por_zona" else [texto])
         if recordar is not None:
             b = recordar["borrador"]
             salida.textos.append(f"{textos.SIGO_ESPERANDO} {b.get('pregunta') or ''}".strip())
@@ -884,7 +884,8 @@ class Worker:
             self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
             self._guardar(conn, c, m["id"], "consulta_respondida",
                           {"consulta": eleccion, "respuesta_a": str(anterior["id"])})
-        self._enviar(c, Salida([texto]))
+        mensajes = consulta_lluvia.mensajes_por_zona(texto) if eleccion.get("consulta") == "lluvia_por_zona" else [texto]
+        self._enviar(c, Salida(mensajes))
         return True
 
     def _ayuda(self, c: Contexto, inicio: float) -> None:

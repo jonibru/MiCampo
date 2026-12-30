@@ -104,4 +104,12 @@ describe("comparar zonas", () => {
     await screen.findByLabelText("La lluvia en números");
     expect(screen.queryByRole("region", { name: "Comparar zonas" })).not.toBeInTheDocument();
   });
+
+  it("distingue 0 mm medidos de una zona sin registros", async () => {
+    medir("m1", "pu-1", HOY, 0);
+    abrir("dueno", "/lluvias");
+    const zonas = await screen.findByRole("region", { name: "Comparar zonas" });
+    expect(within(zonas).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["La casa0 mm", "El BajoSin registros"]);
+    expect(zonas).not.toHaveTextContent("tienen el mismo total");
+  });
 });

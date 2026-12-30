@@ -693,3 +693,9 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 |---|---|---|
 | 30 Dic 2026 | El bot confirma siempre la zona antes de guardar una ubicación (dueño, RB-07) | Un error al elegir pisa la ubicación de otra zona |
 | 30 Dic 2026 | El cierre de la ventana en el bot queda en una línea, con la fuente (dueño, RF-46) | El párrafo era largo y se repetía en cada consulta |
+
+## 30/12/2026: consultar la lluvia por zona desde el bot
+
+#### RB-17 y RF-35, se agrega
+
+> El dueño y el encargado pueden pedir los totales de lluvia por zona o preguntar dónde llovió más o menos. El bot y el panel comparten la suma de las mediciones propias de cada zona en uso. La lluvia general se informa aparte y vale para todas. El bot distingue 0 mm registrados de una zona sin registros y deja esta última fuera del ranking. Avisa cuando en algún día se midió en otra zona y faltó una medición. La consulta toma este mes por defecto. «Desde la siembra» toma la primera siembra vigente del ciclo abierto del lote en el último año y usa esa misma fecha para comparar las zonas. La consulta no modifica las cargas y el modelo recibe nombres y períodos, sin coordenadas.
