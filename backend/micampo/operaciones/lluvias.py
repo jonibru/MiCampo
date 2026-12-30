@@ -340,7 +340,7 @@ def comparar_zonas(lluvias: Iterable[LluviaCargada], puntos: Iterable[Punto]) ->
     for zona in zonas:
         dias = propias[zona.id]
         mm = sum(dias.values(), Decimal("0")) if dias else None
-        total = (mm or Decimal("0")) + (general or Decimal("0")) if mm is not None or general is not None else None
+        total = mm if general is None else general + (mm or Decimal("0"))
         resumen.append(MedicionZona(zona, mm, total, tuple(sorted(fechas - dias.keys()))))
     return resumen, general
 
