@@ -1,11 +1,12 @@
 import { falloSinDatos } from "../api/consultas";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { mmPorDia, useAnularLluvia, useCargarLluvia, useLluvias, usePuntosLluvia, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo, Encabezado, useIrAlError } from "../ui/comunes";
 import { AvisoReintentar } from "../ui/Dato";
+import { Icono } from "../ui/iconos";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
 import { useCompu } from "../ui/pantalla";
@@ -46,9 +47,11 @@ export function Lluvias() {
       </fieldset>
     </div>
   );
-  // En la compu van debajo del formulario, al lado del mes; en el celular, al final.
+  // En la compu la carga va plegada, para que no ocupe tanto, las zonas van debajo del mes y "Desde la siembra", abajo
+  // de todo; en el celular, la carga queda a la vista y lo demás al final (pedido del 30/12/2026).
   const compu = useCompu();
-  const analisis = <><DesdeLaSiembra hoyAr={hoyAr} /><CompararZonas hoyAr={hoyAr} /></>;
+  const [cargaAbierta, setCargaAbierta] = useState(false);
+  const idCarga = useId();
   return (
     <>
       <Encabezado titulo="Lluvias" volver={volver} />
@@ -56,6 +59,16 @@ export function Lluvias() {
       <div className="dos-columnas">
       <div>
       <section className="hoja">
+        {compu && (
+          <h2 className="hoja__titulo" style={{ margin: 0 }}>
+            <button type="button" className="plegable__boton" aria-expanded={cargaAbierta} aria-controls={idCarga} onClick={() => setCargaAbierta(!cargaAbierta)}>
+              ¿Querés cargar una lluvia?
+              <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
+            </button>
+          </h2>
+        )}
+        {/* Se esconde sin desmontarse: cerrarla no borra lo escrito. */}
+        <div id={idCarga} className="hoja__carga" hidden={compu && !cargaAbierta}>
         {/* Hasta saber si hay puntos no se muestra ninguno: cambiar de formulario borraría lo escrito. Si no se pueden
             leer, queda la carga de siempre. */}
         {!puntos.isPending && (
@@ -66,15 +79,17 @@ export function Lluvias() {
             <Link className="inicio__ver" to="/puntos-lluvia">{hayPuntos ? "Editar las zonas de lluvia" : "¿Medís en varios lugares? Agregá las zonas"}</Link>
           </>
         )}
+        </div>
       </section>
       <LluviaPorMes hoyAr={hoyAr} />
-      {compu && analisis}
+      {compu && <CompararZonas hoyAr={hoyAr} />}
       </div>
       <div>
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
       </div>
       </div>
-      {!compu && analisis}
+      <DesdeLaSiembra hoyAr={hoyAr} />
+      {!compu && <CompararZonas hoyAr={hoyAr} />}
     </>
   );
 }
