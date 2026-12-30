@@ -20,8 +20,8 @@ from micampo.operaciones import productos as op_productos
 from micampo.operaciones import valores as op_valores
 from micampo.operaciones.comun import ve_costos
 from micampo.operaciones.iva import fijar_muestra_iva
-from micampo.panel.datos import (booleano, fecha, fecha_requerida, iva_json, lista_de_ids, numero_json, numero_texto, objeto, referencia,
-                                 texto_o_nada, uuid_de)
+from micampo.panel.datos import (booleano, fecha, fecha_requerida, iva_json, leer_ubicacion, lista_de_ids, numero_json,
+                                 numero_texto, objeto, referencia, texto_o_nada, ubicacion_json, uuid_de)
 
 DIAS_POR_DEFECTO = 30
 
@@ -93,7 +93,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
             if "nombre" in d or "ubicacion" not in d:
                 op_campos.renombrar_campo(conn, uuid_de(campo_id), texto_o_nada(d.get("nombre"), "nombre", "el nombre"))
             if "ubicacion" in d:
-                op_campos.ubicar_campo(conn, uuid_de(campo_id), _ubicacion(d["ubicacion"]))
+                op_campos.ubicar_campo(conn, uuid_de(campo_id), leer_ubicacion(d["ubicacion"]))
             return _campo(op_campos.obtener_campo(conn, uuid_de(campo_id)))
         return await con_cuerpo(request, operacion)
 
@@ -436,17 +436,8 @@ def _datos_varias(d: dict, hoy: date) -> list[op_labores.DatosLabor]:
 def _campo(c: op_campos.Campo) -> dict:
     return {"id": str(c.id), "nombre": c.nombre, "archivado": c.archivado, "lotes": [_lote(l) for l in c.lotes],
             "zonas_lluvia": _zonas(c.zonas),
-            "ubicacion": {"latitud": numero_json(c.ubicacion.latitud), "longitud": numero_json(c.ubicacion.longitud)}
-            if c.ubicacion else None}
-
-
-def _ubicacion(valor) -> op_campos.Ubicacion | None:
-    """La del cuerpo: null la saca."""
-    if valor is None:
-        return None
-    if not isinstance(valor, dict):
-        raise ErrorValidacion("El pedido no es válido.", "ubicacion")
-    return op_campos.preparar_ubicacion(*(numero_texto(valor.get(que), "ubicacion", f"la {que}") for que in ("latitud", "longitud")))
+            "ubicacion": ubicacion_json(c.ubicacion),
+            "ubicacion_heredada_de": _zonas(c.zonas_de_ubicacion)}
 
 
 def _zonas(zonas) -> list[dict]:

@@ -2,11 +2,12 @@ import { useRef, useState, type FormEvent } from "react";
 import { useCampos } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
 import { falloSinDatos } from "../api/consultas";
-import { useArchivarPunto, useCrearPunto, useFijarCampos, usePuntosLluvia, useRenombrarPunto } from "../api/lluvias";
+import { useArchivarPunto, useCrearPunto, useEditarPunto, useFijarCampos, usePuntosLluvia } from "../api/lluvias";
 import type { Campo, PuntoLluvia } from "../api/tipos";
 import { useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, Opcion, useUnaVez } from "../ui/comunes";
 import { AvisoReintentar } from "../ui/Dato";
+import { CampoUbicacion, FORMATO_UBICACION, leerPunto, textoUbicacion } from "../ui/Ubicacion";
 import { useVolver } from "../ui/volver";
 
 // Puntos de lluvia (RF-35), en pantalla "zonas" (pedido del 23/12/2026): los lugares donde se mide. Los agregan todos; los renombra y archiva el dueño. No se borran.
@@ -55,6 +56,7 @@ export function PuntosLluvia() {
                 <div>
                   <div className="lista__principal">{p.nombre} {p.archivado && <span className="etiqueta">Archivada</span>}</div>
                   {campos && <div className="lista__secundario">{quienesLaUsan(campos, p.id) || "Sin campos elegidos"}</div>}
+                  <div className="lista__secundario">{p.ubicacion ? "Con ubicación para el pronóstico" : "Sin ubicación para el pronóstico"}</div>
                 </div>
                 {esDueno && <button type="button" className="boton boton--chico" onClick={() => setAbierto(p)} aria-label={`Editar ${p.nombre}`}>Editar</button>}
               </li>
@@ -62,23 +64,24 @@ export function PuntosLluvia() {
           </ul>
         )}
       </section>
-      {abierto && <DialogoPunto punto={abierto === "nuevo" ? null : abierto} campos={esDueno ? campos ?? [] : []} alCerrar={() => setAbierto(null)} />}
+      {abierto && <DialogoPunto punto={abierto === "nuevo" ? null : abierto} esDueno={esDueno} campos={esDueno ? campos ?? [] : []} alCerrar={() => setAbierto(null)} />}
     </>
   );
 }
 
-function DialogoPunto({ punto, campos, alCerrar }: { punto: PuntoLluvia | null; campos: Campo[]; alCerrar: () => void }) {
+function DialogoPunto({ punto, esDueno, campos, alCerrar }: { punto: PuntoLluvia | null; esDueno: boolean; campos: Campo[]; alCerrar: () => void }) {
   const [nombre, setNombre] = useState(punto?.nombre ?? "");
-  const [error, setError] = useState<{ campo?: string; general?: string }>({});
+  const [coordenadas, ponerCoordenadas] = useState(textoUbicacion(punto?.ubicacion));
+  const [error, setError] = useState<{ nombre?: string; ubicacion?: string; general?: string }>({});
   const antes = campos.filter((c) => punto && tiene(c, punto.id)).map((c) => c.id);
   const [elegidos, setElegidos] = useState(antes);
-  const creada = useRef<string | null>(null); // si falla elegir los campos, reintentar no la crea dos veces
+  const guardada = useRef(punto); // si falla elegir los campos, reintentar no la crea dos veces
   const unaVez = useUnaVez();
   const crear = useCrearPunto();
-  const renombrar = useRenombrarPunto();
+  const editar = useEditarPunto();
   const archivar = useArchivarPunto();
   const fijar = useFijarCampos();
-  const ocupado = crear.isPending || renombrar.isPending || archivar.isPending || fijar.isPending;
+  const ocupado = crear.isPending || editar.isPending || archivar.isPending || fijar.isPending;
   const entreDos = campos.flatMap((c) => {
     const otra = c.zonas_lluvia?.find((z) => z.id !== punto?.id);
     return elegidos.includes(c.id) && otra ? [`${c.nombre} también tiene ${otra.nombre}: vale el promedio de las dos.`] : [];
@@ -91,18 +94,35 @@ function DialogoPunto({ punto, campos, alCerrar }: { punto: PuntoLluvia | null; 
       alCerrar();
     } catch (err) {
       const mensaje = err instanceof Error ? err.message : "No se pudo guardar.";
-      setError(err instanceof ErrorApi && err.campo === "nombre" ? { campo: mensaje } : { general: mensaje });
+      if (err instanceof ErrorApi && (err.campo === "nombre" || err.campo === "ubicacion")) {
+        setError({ [err.campo]: mensaje });
+      } else {
+        setError({ general: mensaje });
+      }
     }
   });
 
   function guardar(e: FormEvent) {
     e.preventDefault();
     const n = nombre.trim();
-    if (!n) return setError({ campo: "Escribí el nombre de la zona." });
+    if (!n) return setError({ nombre: "Escribí el nombre de la zona." });
+    const ubicacion = esDueno ? leerPunto(coordenadas) : null;
+    if (ubicacion === undefined) return setError({ ubicacion: FORMATO_UBICACION });
     hacer(async () => {
-      const id = punto?.id ?? creada.current ?? (creada.current = (await crear.mutateAsync(n)).id);
-      if (punto && n !== punto.nombre) await renombrar.mutateAsync({ id, nombre: n });
-      if ([...elegidos].sort().join() !== [...antes].sort().join()) await fijar.mutateAsync({ id, campos: elegidos });
+      let actual = guardada.current;
+      if (!actual) {
+        actual = await crear.mutateAsync({ nombre: n, ...(ubicacion && { ubicacion }) });
+      } else {
+        const datos = {
+          ...(n !== actual.nombre && { nombre: n }),
+          ...(esDueno && coordenadas.trim() !== textoUbicacion(actual.ubicacion) && { ubicacion }),
+        };
+        if (Object.keys(datos).length) actual = await editar.mutateAsync({ id: actual.id, datos });
+      }
+      guardada.current = actual;
+      if ([...elegidos].sort().join() !== [...antes].sort().join()) {
+        await fijar.mutateAsync({ id: actual.id, campos: elegidos });
+      }
     });
   }
 
@@ -113,9 +133,14 @@ function DialogoPunto({ punto, campos, alCerrar }: { punto: PuntoLluvia | null; 
         <div className="campo">
           <label htmlFor="punto-nombre">Nombre de la zona</label>
           <input id="punto-nombre" value={nombre} maxLength={60} onChange={(e) => setNombre(e.target.value)} autoComplete="off"
-            aria-invalid={!!error.campo} aria-describedby={error.campo ? "punto-nombre-error" : undefined} />
-          {error.campo && <span id="punto-nombre-error" className="campo__error">{error.campo}</span>}
+            aria-invalid={!!error.nombre} aria-describedby={error.nombre ? "punto-nombre-error" : undefined} />
+          {error.nombre && <span id="punto-nombre-error" className="campo__error">{error.nombre}</span>}
         </div>
+        {esDueno && (
+          <CampoUbicacion valor={coordenadas} cambiar={ponerCoordenadas} error={error.ubicacion}>
+            Para el pronóstico de los campos de esta zona que no tengan ubicación propia. Podés copiar los números de Google Maps.
+          </CampoUbicacion>
+        )}
         {campos.length > 0 && (
           <fieldset className="campo">
             <legend>¿Qué campos cuentan esta lluvia?</legend>

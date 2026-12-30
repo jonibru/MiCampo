@@ -9,6 +9,7 @@ from uuid import UUID
 
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones.iva import Iva
+from micampo.operaciones.ubicacion import Ubicacion, preparar_ubicacion
 
 _FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -78,6 +79,19 @@ def numero_texto(valor, campo: str, nombre: str):
 def numero_json(valor: Decimal | None) -> str | None:
     """Un NUMERIC para la respuesta: texto con punto decimal y sin ceros de más ("120", "85.5")."""
     return None if valor is None else f"{valor.normalize():f}"
+
+
+def leer_ubicacion(valor) -> Ubicacion | None:
+    """Ubicación opcional en el cuerpo. Null la saca."""
+    if valor is None:
+        return None
+    if not isinstance(valor, dict):
+        raise ErrorValidacion("El pedido no es válido.", "ubicacion")
+    return preparar_ubicacion(*(numero_texto(valor.get(que), "ubicacion", f"la {que}") for que in ("latitud", "longitud")))
+
+
+def ubicacion_json(punto: Ubicacion | None) -> dict | None:
+    return {"latitud": numero_json(punto.latitud), "longitud": numero_json(punto.longitud)} if punto else None
 
 
 def texto_o_nada(valor, campo: str, nombre: str) -> str | None:

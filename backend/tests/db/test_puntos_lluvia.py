@@ -38,6 +38,24 @@ def test_el_encargado_crea_pero_solo_el_dueno_cambia_y_nadie_borra(app, est):
         app.execute("delete from punto_lluvia where id = %s", (punto,))
 
 
+def test_la_ubicacion_queda_en_la_auditoria(app, est):
+    ctx(app, est["dueno"], est["est"])
+    punto = crear(app, est, "Casa")
+    app.execute("update punto_lluvia set latitud = -27.56853, longitud = -61.13742 where id = %s", (punto,))
+    assert app.execute(
+        "select antes ->> 'latitud', despues ->> 'latitud', despues ->> 'longitud' "
+        "from auditoria where tabla = 'punto_lluvia' and registro_id = %s and accion = 'update'",
+        (punto,)).fetchone() == (None, "-27.56853", "-61.13742")
+
+
+@pytest.mark.parametrize("lat, lon", [("-27", None), (None, "-61"), ("-91", "-61"), ("-27", "181"), ("NaN", "-61")])
+def test_ubicacion_de_zona_incompleta_o_invalida(app, est, lat, lon):
+    ctx(app, est["dueno"], est["est"])
+    punto = crear(app, est, "Casa")
+    with pytest.raises(psycopg.errors.CheckViolation), app.transaction():
+        app.execute("update punto_lluvia set latitud = %s, longitud = %s where id = %s", (lat, lon, punto))
+
+
 @pytest.mark.parametrize("nombre", ["", " \t", "\u200b", "General", " general ", "x" * 61])
 def test_nombres_que_no_valen(app, est, nombre):
     ctx(app, est["dueno"], est["est"])

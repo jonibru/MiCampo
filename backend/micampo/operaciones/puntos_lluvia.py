@@ -15,6 +15,7 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones.comun import errores_de_la_base, texto
+from micampo.operaciones.ubicacion import Ubicacion
 
 LARGO_MAXIMO = 60
 _NO_EXISTE = "El punto de lluvia no existe."
@@ -31,6 +32,7 @@ class Punto:
     id: UUID
     nombre: str
     archivado: bool
+    ubicacion: Ubicacion | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Zona:
     """Un punto de lluvia, como la zona de un campo o de un lote."""
     id: UUID
     nombre: str
+    ubicacion: Ubicacion | None = None
 
 
 MAXIMO_ZONAS = 2
@@ -75,8 +78,8 @@ def _normalizar(nombre) -> str:
 
 
 def listar_puntos(conn: psycopg.Connection, archivados: bool = False) -> list[Punto]:
-    return [Punto(*f) for f in conn.execute(
-        "select id, nombre, archivado from punto_lluvia where establecimiento_id = app.establecimiento_id() "
+    return [Punto(pid, nombre, arch, Ubicacion.desde_columnas(lat, lon)) for pid, nombre, arch, lat, lon in conn.execute(
+        "select id, nombre, archivado, latitud, longitud from punto_lluvia where establecimiento_id = app.establecimiento_id() "
         "and (%s or not archivado) order by lower(nombre), id", (archivados,)).fetchall()]
 
 
@@ -87,11 +90,21 @@ def obtener_punto(conn: psycopg.Connection, punto_id: UUID) -> Punto:
     return punto
 
 
-def crear_punto(conn: psycopg.Connection, nombre) -> UUID:
+def crear_punto(conn: psycopg.Connection, nombre, ubicacion: Ubicacion | None = None) -> UUID:
     nombre = _normalizar(nombre)
+    lat, lon = (ubicacion.latitud, ubicacion.longitud) if ubicacion else (None, None)
     with errores_de_la_base(duplicado=_REPETIDO):
-        return conn.execute("insert into punto_lluvia (establecimiento_id, nombre) "
-                            "values (app.establecimiento_id(), %s) returning id", (nombre,)).fetchone()[0]
+        return conn.execute("insert into punto_lluvia (establecimiento_id, nombre, latitud, longitud) "
+                            "values (app.establecimiento_id(), %s, %s, %s) returning id", (nombre, lat, lon)).fetchone()[0]
+
+
+def ubicar_punto(conn: psycopg.Connection, punto_id: UUID, ubicacion: Ubicacion | None) -> None:
+    lat, lon = (ubicacion.latitud, ubicacion.longitud) if ubicacion else (None, None)
+    with errores_de_la_base():
+        fila = conn.execute("update punto_lluvia set latitud = %s, longitud = %s where id = %s returning id",
+                            (lat, lon, punto_id)).fetchone()
+    if fila is None:
+        raise NoExiste(_NO_EXISTE)
 
 
 def _cambiar(conn, punto_id: UUID, columna: str, valor) -> None:
@@ -112,7 +125,7 @@ def archivar_punto(conn: psycopg.Connection, punto_id: UUID, archivado: bool = T
 
 def zonas_por_id(conn: psycopg.Connection) -> dict[UUID, Zona]:
     """Todas, también las archivadas: un campo puede seguir asociado a una, y sus días viejos cuentan."""
-    return {p.id: Zona(p.id, p.nombre) for p in listar_puntos(conn, archivados=True)}
+    return {p.id: Zona(p.id, p.nombre, p.ubicacion) for p in listar_puntos(conn, archivados=True)}
 
 
 def validar_zonas(conn: psycopg.Connection, zonas: list[UUID], actuales: set[UUID]) -> tuple[UUID | None, UUID | None]:

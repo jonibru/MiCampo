@@ -4,7 +4,8 @@ import { sumarDias } from "../util/fechas";
 import { sumarTextos } from "../util/numeros";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
-import type { DatosLluvia, DatosMediciones, ListaLluvias, Lluvia, Lote, MedicionesGuardadas, PuntoLluvia, RevisionLluvia, RevisionMediciones } from "./tipos";
+import type { DatosLluvia, DatosMediciones, ListaLluvias, Lluvia, Lote, MedicionesGuardadas, PuntoLluvia, RevisionLluvia, RevisionMediciones, Ubicacion } from "./tipos";
+import { CLAVE_ORDENES } from "./ordenes";
 
 // Lluvias (RF-35). Contrato: docs/api-panel.md, "Lluvias".
 
@@ -110,21 +111,26 @@ export function usePuntosLluvia(archivados = false) {
   });
 }
 
-/** Un cambio de nombre o de campos también se ve en las lluvias ya cargadas, en los lotes y en el historial. */
+/** Los cambios se ven en las lluvias y los pronósticos de los campos asociados y sus órdenes. */
 function useCambioPunto<V>(hacer: (api: ReturnType<typeof useApi>, v: V) => Promise<PuntoLluvia>) {
   const api = useApi();
   const consultas = useQueryClient();
   return useMutation({
     mutationFn: (v: V) => hacer(api, v),
-    onSettled: () => Promise.all([PUNTOS, CLAVE, CLAVE_HISTORIAL, "campos", "lotes"].map((k) => consultas.invalidateQueries({ queryKey: [k] }))),
+    onSettled: () => Promise.all([
+      ...[PUNTOS, CLAVE, CLAVE_HISTORIAL, "campos", "lotes"].map((k) => consultas.invalidateQueries({ queryKey: [k] })),
+      consultas.invalidateQueries({ queryKey: [CLAVE_ORDENES, "ventana"] }),
+    ]),
   });
 }
 
 const rutaPunto = (id: string, resto = "") => `/api/puntos-lluvia/${encodeURIComponent(id)}${resto}`;
 
-export const useCrearPunto = () => useCambioPunto((api, nombre: string) => api.pedir("POST", "/api/puntos-lluvia", { nombre }));
-export const useRenombrarPunto = () =>
-  useCambioPunto((api, v: { id: string; nombre: string }) => api.pedir("PATCH", rutaPunto(v.id), { nombre: v.nombre }));
+type DatosPunto = { nombre?: string; ubicacion?: Ubicacion | null };
+export const useCrearPunto = () =>
+  useCambioPunto((api, datos: DatosPunto & { nombre: string }) => api.pedir("POST", "/api/puntos-lluvia", datos));
+export const useEditarPunto = () =>
+  useCambioPunto((api, v: { id: string; datos: DatosPunto }) => api.pedir("PATCH", rutaPunto(v.id), v.datos));
 export const useFijarCampos = () =>
   useCambioPunto((api, v: { id: string; campos: string[] }) => api.pedir("PUT", rutaPunto(v.id, "/campos"), { campos: v.campos }));
 export const useArchivarPunto = () =>

@@ -121,7 +121,8 @@ from micampo.lector.archivo import abrir as abrir_archivo
 from micampo.lector.formato import VERSION as VERSION_LECTOR
 from micampo.lector.lectura import leer as leer_documento
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
-from micampo.operaciones.campos import listar_campos, preparar_ubicacion, ubicar_campo
+from micampo.operaciones.campos import listar_campos, ubicar_campo
+from micampo.operaciones.ubicacion import preparar_ubicacion
 from micampo.operaciones.comun import es_dueno
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, poner_a_labor, texto_whatsapp

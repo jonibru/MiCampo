@@ -6,7 +6,9 @@ from micampo.bot import consulta_ventana, textos
 from micampo.bot.worker import Worker
 from micampo.bot.whatsapp import MARCA_UBICACION, parsear_webhook
 from micampo.db import transaccion
-from micampo.operaciones.campos import crear_campo, crear_lote, listar_campos, preparar_ubicacion, ubicar_campo
+from micampo.operaciones.campos import crear_campo, crear_lote, listar_campos, ubicar_campo
+from micampo.operaciones.puntos_lluvia import crear_punto, fijar_campos
+from micampo.operaciones.ubicacion import preparar_ubicacion
 
 PREGUNTA = "¿cuándo puedo fumigar?"
 PUNTO = MARCA_UBICACION + "-33.12345 -61.54321"
@@ -80,6 +82,21 @@ def test_lo_que_pide_cuidado_se_dice(decir, est, pronostico):
     pronostico.dado = tiempo(viento=17.0, rafaga=26.0)
     [r] = decir(PREGUNTA, lote="Las 80")
     assert "h, con cuidado." in r.texto and "antideriva" in r.texto and "26 km/h" in r.texto and "inversión térmica" in r.texto
+
+
+def test_el_bot_usa_el_punto_medio_sin_mandar_coordenadas_al_modelo(decir, est, pronostico, modelo):
+    def zonas(conn):
+        for nombre, lat, lon in (("Casa", "-27.56853", "-61.13742"), ("Rivas", "-27.16853", "-61.53742")):
+            zona = crear_punto(conn, nombre, preparar_ubicacion(lat, lon))
+            fijar_campos(conn, zona, [est["campo"]])
+
+    est["paso"](zonas)
+    [r] = decir(PREGUNTA, "tel_encargado", lote="Las 80")
+    assert "De día: " in r.texto
+    assert pronostico.pedidos == [("-27.36853", "-61.33742")]
+    assert guardadas(est) == {"Campo": None}
+    vistos = repr((modelo.llamadas, modelo.contextos, r.texto))
+    assert all(p not in vistos for p in ("-27.56853", "-61.13742", "-27.16853", "-61.53742", "-27.36853", "-61.33742"))
 
 
 def test_sin_ubicacion_o_sin_pronostico(decir, est, pronostico):

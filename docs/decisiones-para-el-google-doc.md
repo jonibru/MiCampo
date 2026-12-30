@@ -660,3 +660,17 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### RF-44, se agrega
 
 > El detalle de un lote muestra las silobolsas que están ahí: cuántas son, el total por grano y, de cada una, su grano y las toneladas que le quedan. No van las vacías ni las que están en otro lote o en la casa, aunque el grano sea de ese lote. Las ven el dueño y el encargado (30/12/2026).
+
+## 30/12/2026 — Ubicación para el pronóstico por zona de lluvia
+
+#### RF-35 y RF-46
+
+> El dueño puede cargar una ubicación por zona de lluvia en el panel. Es opcional, en grados decimales como la del campo, por ejemplo `-27.56853, -61.13742`. El encargado puede seguir creando zonas sin ubicación.
+>
+> El campo usa su ubicación propia si la tiene. Si falta, usa la ubicación de su zona asignada. Si está entre dos zonas y ambas tienen ubicación, usa el punto medio. Si solo una tiene ubicación, usa esa. Una zona archivada sigue contando mientras esté asignada. Si ninguna aporta ubicación, el campo queda sin pronóstico y la orden se puede seguir usando.
+>
+> Rige para el pronóstico en Lluvias y para la ventana de pulverización en las órdenes y el bot. El lote usa la ubicación de su campo. El panel muestra si es propia o de qué zonas viene. Cargarla una vez por zona ahorra repetirla en todos los campos cuando alcanza con una aproximación de 15 a 30 km.
+
+#### Modelo de datos y privacidad
+
+> `punto_lluvia` suma `latitud` y `longitud`, ambas opcionales como par. Solo el dueño puede cargarlas, cambiarlas o quitarlas, y queda registro en auditoría. Se resuelve la ubicación al consultar con las zonas asignadas en ese momento. Claude elige la consulta con los nombres de los lugares. Las coordenadas quedan en el backend para pedir el pronóstico.

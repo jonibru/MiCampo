@@ -6,7 +6,7 @@ preparación, y se rechaza si ese ciclo tiene labores con más ha; los ciclos ce
 no cambian (RN-12, RN-34, decisión del 4/12/2026; lo hace la base).
 Cada campo puede tener una o dos zonas de lluvia, y cada lote las propias (RF-35, pedido del 29/12/2026): las del lote le
 ganan a las del campo, y sin ninguna vale el promedio de todas. Los mm los calcula micampo/operaciones/lluvias.py.
-Cada campo puede tener su ubicación (un punto, 29/12/2026): con ella se pide el pronóstico (operaciones/ventana.py).
+Para el pronóstico, cada campo usa su ubicación propia o la de las zonas de lluvia que tenga asignadas.
 """
 from dataclasses import dataclass
 from datetime import date
@@ -18,11 +18,11 @@ import psycopg
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones.comun import errores_de_la_base, numero, texto
 from micampo.operaciones.puntos_lluvia import Zona, validar_zonas, zonas_por_id
+from micampo.operaciones.ubicacion import Ubicacion
 
 HA_MAXIMO = Decimal("9999999999.99")
 _NO_EXISTE_CAMPO = "El campo no existe."
 _NO_EXISTE_LOTE = "El lote no existe."
-_LATITUDES, _LONGITUDES = (Decimal(-56), Decimal(-21)), (Decimal(-74), Decimal(-53))      # Argentina
 _LOTE_REPETIDO = "Ya hay un lote con ese nombre en este campo."
 
 
@@ -60,12 +60,6 @@ class Lote:
 
 
 @dataclass(frozen=True)
-class Ubicacion:
-    latitud: Decimal
-    longitud: Decimal
-
-
-@dataclass(frozen=True)
 class Campo:
     id: UUID
     nombre: str
@@ -73,6 +67,20 @@ class Campo:
     lotes: list[Lote]
     zonas: tuple[Zona, ...] = ()                 # vacía: el promedio de todas
     ubicacion: Ubicacion | None = None
+
+    @property
+    def zonas_de_ubicacion(self) -> tuple[Zona, ...]:
+        """Las zonas que aportan ubicación al pronóstico del campo."""
+        return () if self.ubicacion else tuple(z for z in self.zonas if z.ubicacion is not None)
+
+    @property
+    def ubicacion_efectiva(self) -> Ubicacion | None:
+        if self.ubicacion is not None:
+            return self.ubicacion
+        puntos = [z.ubicacion for z in self.zonas_de_ubicacion if z.ubicacion is not None]
+        if not puntos:
+            return None
+        return Ubicacion(sum(p.latitud for p in puntos) / len(puntos), sum(p.longitud for p in puntos) / len(puntos))
 
 
 def crear_campo(conn: psycopg.Connection, nombre: str) -> UUID:
@@ -89,15 +97,6 @@ def renombrar_campo(conn: psycopg.Connection, campo_id: UUID, nombre: str) -> No
         fila = conn.execute("update campo set nombre = %s where id = %s returning id", (nombre, campo_id)).fetchone()
     if fila is None:
         raise NoExiste(_NO_EXISTE_CAMPO)
-
-
-def preparar_ubicacion(latitud, longitud) -> Ubicacion:
-    """Un punto en la Argentina, en grados decimales. Frena un signo olvidado o los números al revés."""
-    lat, lon = (numero(v, "ubicacion", nombre, positivo=False)
-                for v, nombre in ((latitud, "la latitud"), (longitud, "la longitud")))
-    if not (_LATITUDES[0] <= lat <= _LATITUDES[1] and _LONGITUDES[0] <= lon <= _LONGITUDES[1]):
-        raise ErrorValidacion("Ese punto no está en la Argentina. Fijate los números y los signos menos.", "ubicacion")
-    return Ubicacion(*(v.quantize(Decimal("0.00001"), ROUND_HALF_UP) for v in (lat, lon)))
 
 
 def ubicar_campo(conn: psycopg.Connection, campo_id: UUID, ubicacion: Ubicacion | None) -> None:
@@ -185,7 +184,7 @@ def listar_campos(conn: psycopg.Connection, archivados: bool = False) -> list[Ca
                           "and (%s or not archivado) order by lower(nombre), id", (archivados,)).fetchall()
     lotes = [_lote(f, zonas) for f in conn.execute(_LOTES + " order by lower(l.nombre), l.id").fetchall()]
     return [Campo(cid, nombre, arch, [l for l in lotes if l.campo_id == cid],
-                  tuple(zonas[z] for z in suyas if z is not None), Ubicacion(lat, lon) if lat is not None else None)
+                  tuple(zonas[z] for z in suyas if z is not None), Ubicacion.desde_columnas(lat, lon))
             for cid, nombre, arch, lat, lon, *suyas in campos]
 
 

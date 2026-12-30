@@ -1,5 +1,6 @@
 """API del panel: la ubicación de cada campo y la ventana para pulverizar de una orden (docs/api-panel.md; RF-46, RF-01)."""
 from datetime import datetime
+from decimal import Decimal
 
 import pytest
 from api.test_panel_lluvias import CLAVE, EMISOR, SECRETO, con_cuenta
@@ -71,6 +72,50 @@ def test_la_ventana_de_una_orden(cliente, est, pronostico):
                 "con_cuidado": False, "avisos": [],
                 "resumen": "Delta T de 5, viento de 10 km/h, ráfagas de hasta 15. Sin lluvia probable hasta 6 horas después."}}
     assert pronostico.pedidos == [("-33.12346", "-61.50000")]
+
+
+def test_pronostico_y_orden_comparten_la_ubicacion_heredada_en_cada_consulta(cliente, est, pronostico):
+    h = est["h_dueno"]
+    ruta_campo = f"/api/campos/{est['campo']}"
+    ruta_zonas = "/api/puntos-lluvia"
+    orden = guardar(cliente, est)
+
+    def consulta(ubicacion, zonas=()):
+        campo, = ok(cliente.get("/api/campos", headers=h))["campos"]
+        assert campo["ubicacion_heredada_de"] == [{"id": z["id"], "nombre": z["nombre"]} for z in zonas]
+        pronostico.pedidos.clear()
+        p = ok(cliente.get(f"{ruta_campo}/pronostico", headers=est["h_encargado"]))
+        v = ventana(cliente, est, orden)
+        if ubicacion is None:
+            assert p["estado"] == v["estado"] == "sin_ubicacion" and not pronostico.pedidos
+        else:
+            assert (p["estado"], v["estado"]) == ("listo", "lista")
+            assert [tuple(map(Decimal, punto)) for punto in pronostico.pedidos] == [tuple(map(Decimal, ubicacion))] * 2
+        return campo["ubicacion"]
+
+    assert consulta(None) is None
+    casa = ok(cliente.post(ruta_zonas, headers=h, json={"nombre": "Casa", "ubicacion": PUNTO}), 201)
+    rivas = ok(cliente.post(ruta_zonas, headers=h, json={"nombre": "Rivas"}), 201)
+    for z in (casa, rivas):
+        ok(cliente.put(f"{ruta_zonas}/{z['id']}/campos", headers=h, json={"campos": [str(est["campo"])]}))
+    assert consulta(("-33.12346", "-61.5"), (casa,)) is None
+
+    ruta_rivas = f"{ruta_zonas}/{rivas['id']}"
+    ok(cliente.patch(ruta_rivas, headers=h, json={"ubicacion": {"latitud": "-33.72345", "longitud": "-62.3"}}))
+    assert consulta(("-33.423455", "-61.9"), (casa, rivas)) is None
+    ok(cliente.post(f"{ruta_rivas}/archivar", headers=h))
+    assert consulta(("-33.423455", "-61.9"), (casa, rivas)) is None
+
+    propia = {"latitud": "-30", "longitud": "-60"}
+    ok(ubicar(cliente, est, propia))
+    assert consulta(("-30", "-60")) == propia
+    ok(ubicar(cliente, est, None))
+    assert consulta(("-33.423455", "-61.9"), (casa, rivas)) is None
+
+    ok(cliente.patch(ruta_rivas, headers=h, json={"ubicacion": None}))
+    assert consulta(("-33.12346", "-61.5"), (casa,)) is None
+    ok(cliente.put(f"{ruta_zonas}/{casa['id']}/campos", headers=h, json={"campos": []}))
+    assert consulta(None) is None
 
 
 def test_sin_ubicacion_o_sin_pronostico_la_orden_sigue_andando(cliente, est, pronostico):
