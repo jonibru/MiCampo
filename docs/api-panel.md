@@ -41,7 +41,7 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
 | 413 | `pedido_grande` | El cuerpo del pedido pasa 1 MB (también el webhook): "El pedido es demasiado grande." |
 | 429 | `demasiados_pedidos` | La cuenta hizo más de 300 pedidos en el último minuto: "Demasiados pedidos. Esperá un momento." Trae `Retry-After` con los segundos que faltan para que se libere un lugar. No se ejecuta nada. El panel reintenta solo las lecturas, nunca las cargas. El límite es por cuenta, no por IP (`micampo/panel/limites.py`) |
-| 429 | `demasiados_pedidos` | En el pronóstico de un campo y la ventana de una orden: más de 60 consultas en una hora por usuario, entre las dos. Trae `Retry-After` |
+| 429 | `demasiados_pedidos` | En el pronóstico de un campo o de una zona y la ventana de una orden: más de 60 consultas en una hora por usuario, entre todas. Trae `Retry-After` |
 | 429 | `demasiados_pedidos` | En `POST /api/cuenta`: más de 20 intentos en 10 minutos entre todas las personas. Trae `Retry-After: 600` |
 | 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
 | 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
@@ -227,6 +227,7 @@ Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se 
 | `PATCH /api/puntos-lluvia/{id}` `{ "nombre"?, "ubicacion"? }` | El punto actualizado. Solo el dueño. Se puede mandar uno de los datos o ambos |
 | `PUT /api/puntos-lluvia/{id}/campos` `{ "campos": ["uuid"] }` | El punto. Los campos sin archivar que cuentan su lluvia: se lo suma a los de la lista y se lo saca a los demás, todos o ninguno. Hasta dos zonas por campo. Solo el dueño (29/12/2026) |
 | `POST /api/puntos-lluvia/{id}/archivar` y `/desarchivar` | El punto. Solo el dueño |
+| `GET /api/puntos-lluvia/{id}/pronostico` | El pronóstico en la ubicación de la zona, para el dueño y el encargado (30/12/2026). Es igual al de `GET /api/campos/{id}/pronostico`, con el mismo límite, y trae `"zona": { "id", "nombre" }` en lugar de `campo`. También el de una archivada. Mirarlo no cambia qué campos usan la zona |
 
 No se borran: se archivan, y sus lluvias siguen contando. Errores: 422 en `nombre` ("Falta el nombre.", "Ya hay un punto de lluvia con ese nombre.", "Ese nombre es para la lluvia general. Elegí otro.", "El nombre no puede tener más de 60 letras."), 403 `sin_permiso`, 404 "El punto de lluvia no existe.". En `campos`: "Faltan los campos.", "Uno de los campos no existe o está archivado.", "La Loma ya tiene dos zonas: Casa y Rivas. Sacale una primero.", "La zona Casa está archivada.".
 
@@ -368,6 +369,9 @@ El dueño y el encargado ven el pronóstico del campo para hoy y los dos días s
   "dias": [
     { "fecha": "2026-12-30", "lluvia_mm": "12.4", "prob_lluvia": 80, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO", "temp_min_c": 21, "temp_max_c": 34 }
   ],
+  "franjas": [
+    { "desde": "2026-12-30T09:00:00-03:00", "hasta": "2026-12-30T12:00:00-03:00", "lluvia_mm": "2.5", "prob_lluvia": 60, "viento_max_kmh": 18, "rafaga_max_kmh": 29, "viento_direccion": "NE", "temp_min_c": 24, "temp_max_c": 28 }
+  ],
   "fuente": { "nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/" },
   "aviso": "Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: consultá también al Servicio Meteorológico Nacional."
 }
@@ -375,12 +379,13 @@ El dueño y el encargado ven el pronóstico del campo para hoy y los dos días s
 
 - `estado`: `listo`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer y no hay uno de menos de 24 horas). Los últimos dos vienen solos.
 - `dias`: hasta 3. Los que ya pasaron no vienen, así que un pronóstico guardado de ayer trae 2. Un dato que no vino va en `null`, nunca en 0.
-- `lluvia_mm` y `prob_lluvia` son de todo el día, también de las horas que ya pasaron.
+- `franjas` (30/12/2026): bloques fijos de 3 horas de la Argentina (de 0 a 3, de 3 a 6 y así hasta las 24), desde el que está en curso hasta el fin del último de `dias`. `lluvia_mm` es la suma; `prob_lluvia`, `viento_max_kmh` y `rafaga_max_kmh`, el máximo; `viento_direccion`, la de la hora de más viento. Si a alguna de las 3 horas le falta un dato, ese dato va en `null`: nunca en 0 ni parcial.
+- En `dias`, `lluvia_mm` y `prob_lluvia` son de todo el día, también de las horas que ya pasaron.
 - `viento_direccion`: de dónde viene el viento a la hora en que es más fuerte, en 16 rumbos y en español (`SO`, `ONO`). Ella y la ráfaga máxima salen de las horas: si a una hora le falta el dato, van en `null`.
 - `actualizado_en`: cuándo lo trajo el backend. `desactualizado`: no se pudo renovar y se muestra el último.
 - `fuente` (con enlace) y `aviso` van siempre a la vista: lo piden los términos de WeatherAPI.
 - El panel no lo guarda en el celular.
-- 404 "El campo no existe." (también si es de otro establecimiento, RNF-16). 429 `demasiados_pedidos` con más de 60 consultas de pronóstico en una hora por usuario, sumadas las de `GET /api/ordenes/{id}/ventana`.
+- 404 "El campo no existe." (también si es de otro establecimiento, RNF-16). 429 `demasiados_pedidos` con más de 60 consultas de pronóstico en una hora por usuario, sumadas las de una zona y las de `GET /api/ordenes/{id}/ventana`.
 
 ### `POST /api/lotes` · implementado
 

@@ -235,7 +235,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     rutas_silobolsas.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_granos.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_ordenes.instalar(rutas, sesion, con_cuerpo, hoy, pedir_tiempo, reloj)
-    rutas_pronostico.instalar(rutas, sesion, hoy, pedir_tiempo)
+    rutas_pronostico.instalar(rutas, sesion, reloj, pedir_tiempo)
     rutas_proyecciones.instalar(rutas, sesion, con_cuerpo)
     rutas_referencias.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_compras.instalar(rutas, sesion, con_cuerpo, hoy)

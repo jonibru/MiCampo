@@ -15,7 +15,7 @@ from micampo import pronostico
 from micampo.config import _minutos
 from micampo.fechas import ZONA
 from micampo.operaciones.ventana import calcular
-from micampo.pronostico import MAXIMO_POR_DIA, Dia, PronosticoNoDisponible, WeatherApi
+from micampo.pronostico import MAXIMO_POR_DIA, Dia, PronosticoNoDisponible, WeatherApi, franjas, leer
 from weatherapi import LUGARES, Red, respuesta
 
 CLAVE = "secreta123"
@@ -339,6 +339,53 @@ def test_si_faltan_datos_en_una_provincia_no_se_inventan(lugar, reloj):
     assert (t.dias[0].lluvia, t.dias[0].rafaga_max, t.dias[1].lluvia, t.dias[1].rafaga_max) == (None, None, 12.44, None)
     v = calcular(t, reloj.hora)
     assert (v.dia, v.noche, v.motivo_dia) == (None, None, "faltan datos del pronóstico")
+
+
+def del_3(**horas):
+    """Los 3 días de siempre, con lo que se cambie en las horas del jueves 3: h15={"precip_mm": 2.5}."""
+    datos = respuesta()
+    for hora, cambios in horas.items():
+        datos["forecast"]["forecastday"][0]["hour"][int(hora[1:])].update(cambios)
+    return leer(datos)
+
+
+@pytest.mark.parametrize("hora, minuto, primera, cuantas", [
+    (0, 0, 0, 24), (2, 59, 0, 24), (3, 0, 3, 23), (9, 40, 9, 21), (20, 59, 18, 18), (23, 59, 21, 17)])
+def test_las_franjas_van_de_la_que_esta_en_curso_al_fin_del_tercer_dia(hora, minuto, primera, cuantas):
+    f = franjas(leer(respuesta()), datetime(2026, 12, 3, hora, minuto, tzinfo=ZONA))
+    assert (len(f), f[0].desde, f[0].hasta) == (cuantas, datetime(2026, 12, 3, primera, tzinfo=ZONA),
+                                                datetime(2026, 12, 3, primera, tzinfo=ZONA) + timedelta(hours=3))
+    assert f[-1].hasta == datetime(2026, 12, 6, tzinfo=ZONA)
+    assert all(a.hasta == b.desde for a, b in zip(f, f[1:]))
+
+
+def test_una_franja_suma_la_lluvia_y_toma_los_maximos_de_sus_3_horas():
+    """La hora 14 y la 18 son de otras franjas: no cuentan."""
+    ajena = {"precip_mm": 90.0, "chance_of_rain": 99, "wind_kph": 80.0, "gust_kph": 99.0, "temp_c": 45.0}
+    t = del_3(h14=ajena, h18=ajena, h15={"precip_mm": 0.1, "chance_of_rain": 20, "wind_kph": 12.0, "gust_kph": 40.0, "temp_c": 30.5},
+              h16={"precip_mm": 0.2, "chance_of_rain": 70, "wind_kph": 25.0, "gust_kph": 31.0, "wind_dir": "NW", "temp_c": 27.0},
+              h17={"precip_mm": 2.5, "chance_of_rain": 60, "wind_kph": 18.0, "gust_kph": 30.0, "temp_c": 24.0})
+    f = franjas(t, datetime(2026, 12, 3, 15, tzinfo=ZONA))[0]
+    assert (f.lluvia, f.prob_lluvia, f.viento_max, f.rafaga_max, f.viento_direccion, f.temp_min, f.temp_max) == (
+        pytest.approx(2.8), 70.0, 25.0, 40.0, "NO", 24.0, 30.5)
+
+
+@pytest.mark.parametrize("dato, vacios", [
+    ("precip_mm", ["lluvia"]), ("chance_of_rain", ["prob_lluvia"]), ("wind_kph", ["viento_max", "viento_direccion"]),
+    ("gust_kph", ["rafaga_max"]), ("temp_c", ["temp_min", "temp_max"])])
+def test_si_a_una_hora_le_falta_un_dato_la_franja_no_lo_da(dato, vacios):
+    f = franjas(del_3(h16={dato: None}), datetime(2026, 12, 3, 15, tzinfo=ZONA))
+    datos = ("lluvia", "prob_lluvia", "viento_max", "rafaga_max", "viento_direccion", "temp_min", "temp_max")
+    assert [d for d in datos if getattr(f[0], d) is None] == vacios
+    assert None not in [getattr(f[1], d) for d in datos]                  # la que sigue no se entera
+
+
+def test_una_hora_que_no_vino_deja_su_franja_sin_datos_y_la_de_bolivia_se_corre():
+    """Con la hora de Bolivia, el día del lugar empieza a la 1 de la Argentina."""
+    t = leer(respuesta("America/La_Paz"))
+    f = franjas(t, datetime(2026, 12, 3, 0, 30, tzinfo=ZONA))
+    assert (f[0].lluvia, f[0].viento_max, f[0].temp_min) == (None, None, None)
+    assert (f[1].lluvia, f[-1].hasta, len(f)) == (0.0, datetime(2026, 12, 6, tzinfo=ZONA), 24)
 
 
 @pytest.fixture

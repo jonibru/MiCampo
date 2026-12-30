@@ -1,5 +1,5 @@
-"""El pronóstico del tiempo, por hora y por día (RF-46, pedidos del 29 y 30/12/2026): lo usan la ventana para pulverizar y
-el pronóstico de cada campo.
+"""El pronóstico del tiempo, por hora, cada 3 horas y por día (RF-46, pedidos del 29 y 30/12/2026): lo usan la ventana para
+pulverizar y el pronóstico de cada campo y de cada zona de lluvia.
 
 Sale de WeatherAPI.com, detrás de `Pronostico`: se puede cambiar sin tocar el resto. Sus términos piden nombrar la fuente y
 avisar que puede fallar (FUENTE y AVISO), y no dejan usar un pronóstico guardado de más de 24 horas (VENCE).
@@ -35,6 +35,7 @@ AVISO = ("Es un pronóstico general y puede fallar en tu campo. No lo uses como 
 DIAS = 3                                   # hoy y dos más: lo que da el plan gratuito
 VALIDEZ = timedelta(minutes=60)            # hasta cuándo no se vuelve a pedir (PRONOSTICO_MINUTOS)
 VENCE = timedelta(hours=24)                # después no se puede mostrar ni como desactualizado
+HORAS_FRANJA = 3                           # bloques fijos: de 0 a 3, de 3 a 6 y así hasta las 24
 ESPERA_FALLA = timedelta(minutes=1)        # con el servicio caído no se espera en cada pedido
 ESPERA_CUENTA = timedelta(minutes=15)      # clave rechazada o cupo agotado: no se arregla solo en un minuto
 ESPERA_REINTENTO = 1.0                     # segundos, si el servicio no dice cuántos
@@ -59,6 +60,21 @@ class Momento:
     rafaga: float | None             # km/h
     lluvia: float | None             # mm
     prob_lluvia: float | None        # %
+    viento_direccion: str | None = None              # de dónde viene, en español («SO»)
+
+
+@dataclass(frozen=True)
+class Franja:
+    """El resumen de 3 horas. None: a alguna de las 3 le falta ese dato."""
+    desde: datetime
+    hasta: datetime
+    lluvia: float | None             # mm, la suma
+    prob_lluvia: float | None        # %, la más alta
+    viento_max: float | None         # km/h
+    rafaga_max: float | None         # km/h
+    viento_direccion: str | None     # a la hora de más viento
+    temp_min: float | None           # °C
+    temp_max: float | None
 
 
 @dataclass(frozen=True)
@@ -204,16 +220,48 @@ def _momento(h: dict) -> Momento:
     # Con time_epoch y no con el texto: cerca de Bolivia la hora local del punto puede ser otra.
     return Momento(datetime.fromtimestamp(h["time_epoch"], ZONA), _numero(h, "temp_c", -60, 60), _numero(h, "humidity", 0, 100),
                    _numero(h, "wind_kph", 0, 400), _numero(h, "gust_kph", 0, 400), _numero(h, "precip_mm", 0, 2000),
-                   _numero(h, "chance_of_rain", 0, 100))
+                   _numero(h, "chance_of_rain", 0, 100), _RUMBOS.get(h.get("wind_dir")))
+
+
+def _de_todas(cuenta: Callable, valores: list[float | None]) -> float | None:
+    """None si a alguna hora le falta el dato: nunca se muestra uno parcial."""
+    return cuenta(valores) if valores and None not in valores else None
+
+
+def _rumbo(momentos: list[Momento]) -> str | None:
+    """De dónde viene el viento a la hora en que es más fuerte."""
+    vientos = [m.viento for m in momentos]
+    fuerte = _de_todas(max, vientos)
+    return None if fuerte is None else momentos[vientos.index(fuerte)].viento_direccion
 
 
 def _dia(d: dict, momentos: list[Momento]) -> Dia:
     """El resumen de un día. La ráfaga máxima y la dirección no vienen por día: salen de las horas, si están todas."""
-    dia, vientos, rafagas = d["day"], [m.viento for m in momentos], [m.rafaga for m in momentos]
-    rumbo = d["hour"][vientos.index(max(vientos))].get("wind_dir") if vientos and None not in vientos else None
+    dia = d["day"]
     return Dia(date.fromisoformat(d["date"]), _numero(dia, "totalprecip_mm", 0, 2000), _numero(dia, "daily_chance_of_rain", 0, 100),
-               _numero(dia, "maxwind_kph", 0, 400), max(rafagas) if rafagas and None not in rafagas else None, _RUMBOS.get(rumbo),
+               _numero(dia, "maxwind_kph", 0, 400), _de_todas(max, [m.rafaga for m in momentos]), _rumbo(momentos),
                _numero(dia, "mintemp_c", -60, 60), _numero(dia, "maxtemp_c", -60, 60))
+
+
+def franjas(tiempo: Tiempo, ahora: datetime) -> list[Franja]:
+    """Cada 3 horas de la Argentina, desde la que está en curso hasta el fin del último día."""
+    por_hora = {m.hora: m for m in tiempo.momentos}
+    salida = []
+    for d in tiempo.dias:
+        for n in range(0, 24, HORAS_FRANJA):
+            desde = datetime(d.fecha.year, d.fecha.month, d.fecha.day, n, tzinfo=ZONA)
+            hasta = desde + timedelta(hours=HORAS_FRANJA)
+            if hasta <= ahora:
+                continue
+            horas = [por_hora.get(desde + timedelta(hours=h)) for h in range(HORAS_FRANJA)]
+            if None in horas:
+                salida.append(Franja(desde, hasta, *[None] * 7))
+                continue
+            temperaturas = [m.temperatura for m in horas]
+            salida.append(Franja(desde, hasta, _de_todas(sum, [m.lluvia for m in horas]), _de_todas(max, [m.prob_lluvia for m in horas]),
+                                 _de_todas(max, [m.viento for m in horas]), _de_todas(max, [m.rafaga for m in horas]), _rumbo(horas),
+                                 _de_todas(min, temperaturas), _de_todas(max, temperaturas)))
+    return salida
 
 
 def leer(datos: dict) -> Tiempo:
