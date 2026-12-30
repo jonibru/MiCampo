@@ -1,4 +1,5 @@
 """API del panel: la ubicación de cada campo y la ventana para pulverizar de una orden (docs/api-panel.md; RF-46, RF-01)."""
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 
@@ -75,6 +76,7 @@ def test_la_ventana_de_una_orden(cliente, est, pronostico):
 
 
 def test_pronostico_y_orden_comparten_la_ubicacion_heredada_en_cada_consulta(cliente, est, pronostico):
+    pronostico.dado = replace(pronostico.dado, actualizado_en=datetime(2026, 12, 3, 7, tzinfo=ZONA))
     h = est["h_dueno"]
     ruta_campo = f"/api/campos/{est['campo']}"
     ruta_zonas = "/api/puntos-lluvia"
