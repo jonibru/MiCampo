@@ -172,12 +172,11 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 2. Cargar `WEATHERAPI_KEY` en Northflank. Puede ir después: hasta entonces dice que no hay pronóstico.
 3. Recién ahí, el merge a `main`. **Con el código antes que la migración se rompen todas las pantallas que listan campos, y el bot**, porque leen `campo.latitud`. Para volver atrás alcanza con volver el código: las columnas pueden quedar.
 
-**Para comprobar con la clave real** (hasta ahora todo se probó con respuestas simuladas):
+**Comprobado con la clave real (30/12/2026),** en las seis provincias del norte y otros 12 lugares: vienen los 3 días con todas las horas y sin datos vacíos, la zona horaria y el sol son los del lugar, y una clave mala da 401 (2006) y frena los pedidos.
 
-- Si la lluvia de una hora (`precip_mm`) es la que cae antes o después de `time`. La documentación no lo dice. Mientras tanto la ventana mira las dos.
-- Si el viento por hora es el máximo de esa hora, como dice la documentación. Si es así, el mínimo de 5 km/h se cumple más fácil que en el lote.
-- Que la salida y la puesta del sol vengan en la hora local del punto.
-- Que siga andando cuando la cuenta pase de la prueba al plan gratuito.
+- **La lluvia de cada hora:** comparada con otros dos modelos, coincide más con la de antes de esa hora que con la de después, pero no alcanza para asegurarlo. Además, cerca de la mitad de las horas con lluvia parecen repartidas entre datos de cada 3 horas. Por eso la ventana sigue mirando las dos: puede perder una hora buena, pero no recomendar una con lluvia anotada.
+- **El viento por hora:** la documentación lo llama "máximo" y no se pudo confirmar. Si lo es, el mínimo de 5 km/h se cumple más fácil que en el lote.
+- **Falta** ver que siga andando cuando la cuenta pase de la prueba al plan gratuito.
 
 **Plan gratuito** (leído el 30/12/2026 en [precios](https://www.weatherapi.com/pricing.aspx) y [términos](https://www.weatherapi.com/terms.aspx)): 100.000 llamadas por mes, 10 por segundo, 3 días de pronóstico, uso comercial permitido y sin garantía de disponibilidad. Una cuenta nueva empieza con 7 días de un plan pago: hay que volver a probar cuando pase al gratuito. Al agotar el cupo contesta 403 (código 2007) hasta el día 1 a las 0 h UTC, que son las 21 h del último día del mes en la Argentina; si se pasa de 10 por segundo, 429, que no gasta cupo. Una clave sirve para una sola aplicación.
 
