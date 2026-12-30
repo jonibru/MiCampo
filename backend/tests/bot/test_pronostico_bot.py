@@ -12,6 +12,7 @@ from weatherapi import respuesta
 
 LLUEVE, LLUEVE_FUMIGAR = "va a llover mañana", "quiero fumigar, va a llover mañana"
 DATOS = "- Temperatura: de 18 a 31 °C\n- Viento: hasta 25 km/h\n- Ráfagas: hasta 40 km/h\n- Delta T: 5\n- Humedad: 60 %"
+SIN_DATOS = "- Temperatura: sin datos\n- Viento: sin datos\n- Ráfagas: sin datos\n- Delta T: sin datos\n- Humedad: sin datos"
 
 
 def dia(numero, lluvia=0.0, prob=10.0, viento=25.0, minima=18.0, maxima=31.0):
@@ -52,7 +53,7 @@ def test_cerca_de_bolivia_dice_la_lluvia_en_el_dia_de_la_argentina(preguntar, es
     viernes["day"] |= {"totalprecip_mm": 0.0, "daily_chance_of_rain": 0}
     pronostico.dado = leer(datos)
     r = preguntar(lote="Las 80")
-    assert "Hoy, jueves 3/12:\n- Lluvia: 90 % de probabilidad, sin dato de cuántos mm\n" in r
+    assert f"Hoy, jueves 3/12:\n- Lluvia: al menos 90 % de probabilidad, sin dato de cuántos mm\n{SIN_DATOS}\n\n" in r
     assert "Mañana, viernes 4/12:\n- Lluvia: 25 mm, 90 % de probabilidad\n" in r
 
 
@@ -66,7 +67,37 @@ def test_cerca_de_bolivia_nunca_dice_que_no_llueve_de_menos(preguntar, est, pron
     jueves = datos["forecast"]["forecastday"][0]
     jueves["hour"], jueves["day"]["daily_chance_of_rain"] = jueves["hour"][9:], 0
     pronostico.dado = leer(datos)
-    assert "Hoy, jueves 3/12:\n- Lluvia: sin datos\n\n" in preguntar(lote="Las 80")      # tampoco la humedad de medio día
+    assert f"Hoy, jueves 3/12:\n- Lluvia: sin datos\n{SIN_DATOS}\n\n" in preguntar(lote="Las 80")
+
+
+@pytest.mark.parametrize("repetir_hora", [False, True])
+def test_una_hora_ausente_no_da_un_maximo_de_rafagas(preguntar, est, pronostico, repetir_hora):  # noqa: F811
+    ubicar(est)
+    datos = respuesta(gust_kph=26)
+    horas = datos["forecast"]["forecastday"][0]["hour"]
+    horas[12]["gust_kph"] = 90
+    pronostico.dado = leer(datos)
+    assert "- Ráfagas: hasta 90 km/h" in preguntar(lote="Las 80").split("\n\n")[1]
+
+    del horas[12]
+    if repetir_hora:
+        horas.append(horas[-1].copy())
+    pronostico.dado = leer(datos)
+    assert preguntar(lote="Las 80").split("\n\n")[1] == (
+        "Hoy, jueves 3/12:\n- Lluvia: 12,4 mm, 80 % de probabilidad\n"
+        "- Temperatura: de 21 a 34 °C\n- Viento: hasta 22 km/h\n"
+        "- Ráfagas: sin datos\n- Delta T: sin datos\n- Humedad: sin datos")
+
+
+def test_una_probabilidad_parcial_no_descarta_lluvia(preguntar, est, pronostico):  # noqa: F811
+    ubicar(est)
+    datos = respuesta(zona="America/La_Paz")
+    viernes = datos["forecast"]["forecastday"][1]
+    viernes["day"]["daily_chance_of_rain"] = 10
+    viernes["hour"][12]["chance_of_rain"] = None
+    pronostico.dado = leer(datos)
+    manana = preguntar(lote="Las 80").split("\n\n")[2]
+    assert "- Lluvia: puede llover muy poco, al menos 10 % de probabilidad" in manana
 
 
 def test_si_quiere_fumigar_va_tambien_la_ventana(preguntar, est):  # noqa: F811
@@ -109,8 +140,9 @@ def test_lo_que_no_vino_no_se_inventa_y_lo_que_paso_no_va(preguntar, est, pronos
     ubicar(est)
     pronostico.dado = replace(tiempo(), dias=(dia(2, 30.0, 99.0), dia(3, None, None, None, None), dia(4, 5.0, None)))
     r = preguntar(lote="Las 80")
-    assert "Hoy, jueves 3/12:\n- Lluvia: sin datos\n- Ráfagas: hasta 40 km/h\n- Delta T: 5\n" in r
-    assert f"Mañana, viernes 4/12:\n- Lluvia: sin datos\n{DATOS}\n\n" in r
+    assert ("Hoy, jueves 3/12:\n- Lluvia: sin datos\n- Temperatura: sin datos\n- Viento: sin datos\n"
+            "- Ráfagas: hasta 40 km/h\n- Delta T: 5\n") in r
+    assert f"Mañana, viernes 4/12:\n- Lluvia: 5 mm, sin dato de probabilidad\n{DATOS}\n\n" in r
     assert "2/12" not in r.replace("Las 80", "") and "30 mm" not in r
 
 
@@ -130,19 +162,28 @@ def test_en_whatsapp_lleva_titulo_y_emoji(preguntar, est):  # noqa: F811
 
 
 def test_la_humedad_y_el_delta_t_salen_del_dia_entero(preguntar, est, pronostico):  # noqa: F811
-    """El renglón va de la hora más baja a la más alta; si a una hora le falta el dato, no va."""
+    """El renglón va de la hora más baja a la más alta; si a una hora le falta el dato, se avisa."""
     ubicar(est)
     dias = (dia(3), dia(4))
     pronostico.dado = replace(tiempo({a_las(5): {"humedad": 95.0, "temperatura": 15.0}, a_las(15): {"humedad": 30.0}}), dias=dias)
     assert "- Delta T: de 0 a 10\n- Humedad: de 30 a 95 %\n\nMañana" in preguntar(lote="Las 80")
     pronostico.dado = replace(tiempo({a_las(5): {"humedad": None}}), dias=dias)
     hoy, manana = preguntar(lote="Las 80").split("\n\n")[1:3]
-    assert hoy.endswith("- Ráfagas: hasta 40 km/h") and manana.endswith(DATOS)
+    assert hoy.endswith("- Ráfagas: hasta 40 km/h\n- Delta T: sin datos\n- Humedad: sin datos") and manana.endswith(DATOS)
 
 
-def test_cerca_de_bolivia_hoy_tambien_lleva_humedad_y_delta_t(preguntar, est, pronostico):  # noqa: F811
-    """Ahí el pronóstico arranca a la 1 de acá: falta una sola hora, que ya pasó."""
+def test_cerca_de_bolivia_hoy_no_tiene_los_extremos_de_un_dia_entero(preguntar, est, pronostico):  # noqa: F811
+    """El pronóstico arranca a la 1 de acá; aunque la medianoche ya pasó, sigue siendo parte del día."""
     ubicar(est)
-    pronostico.dado = leer(respuesta(zona="America/La_Paz"))
+    datos = respuesta(zona="America/La_Paz", desde=date(2026, 12, 2), dias=4, gust_kph=26)
+    dias = datos["forecast"]["forecastday"]
+    dias[0]["hour"][23].update(gust_kph=90, wind_kph=80, temp_c=14, humidity=95, precip_mm=12)
+    pronostico.dado = leer(datos)
     hoy = preguntar(lote="Las 80").split("\n\n")[1]
-    assert hoy.startswith("Hoy, jueves 3/12:") and "\n- Delta T: " in hoy and "\n- Humedad: " in hoy
+    assert "- Lluvia: 12 mm" in hoy and "- Viento: hasta 80 km/h" in hoy and "- Ráfagas: hasta 90 km/h" in hoy
+    assert "- Temperatura: de 14 a 25 °C" in hoy and "- Humedad: de 60 a 95 %" in hoy
+
+    del dias[0]
+    pronostico.dado = leer(datos)
+    hoy = preguntar(lote="Las 80").split("\n\n")[1]
+    assert hoy == f"Hoy, jueves 3/12:\n- Lluvia: al menos 80 % de probabilidad, sin dato de cuántos mm\n{SIN_DATOS}"

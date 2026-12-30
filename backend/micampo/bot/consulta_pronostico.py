@@ -18,7 +18,7 @@ from micampo.fechas import NOMBRES_DIA, ZONA
 from micampo.operaciones.campos import Campo
 from micampo.operaciones.ubicacion import Ubicacion
 from micampo.operaciones.ventana import LLUVIA_MM, LLUVIA_PROBABLE, delta_t_de
-from micampo.pronostico import Dia, Momento, Tiempo
+from micampo.pronostico import Dia, Tiempo, horas_del_dia
 
 CONSULTAS = ("pronostico", "pronostico_ventana")
 FALTA = "¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿va a llover mañana en Las 80?»."
@@ -55,38 +55,33 @@ def _fecha(d: date) -> str:
 
 
 def _lluvia(d: Dia) -> str:
-    if d.lluvia is None and d.prob_lluvia:
-        return f"{d.prob_lluvia:.0f} % de probabilidad, sin dato de cuántos mm"
-    if d.lluvia is None or d.prob_lluvia is None:
-        return "sin datos"
-    if d.lluvia < LLUVIA_MM and d.prob_lluvia < LLUVIA_PROBABLE:
-        return f"no se espera lluvia ({d.prob_lluvia:.0f} % de probabilidad)"
-    if d.lluvia < LLUVIA_MM:
-        return f"puede llover muy poco, {d.prob_lluvia:.0f} % de probabilidad"
+    prob = "sin dato de probabilidad"
+    if d.prob_lluvia is not None:
+        porcentaje = f"al menos {d.prob_lluvia:g}" if d.prob_lluvia_parcial else f"{d.prob_lluvia:.0f}"
+        prob = f"{porcentaje} % de probabilidad"
+    if d.lluvia is None:
+        return f"{prob}, sin dato de cuántos mm" if d.prob_lluvia else "sin datos"
+    if d.lluvia < LLUVIA_MM and d.prob_lluvia is not None:
+        if not d.prob_lluvia_parcial and d.prob_lluvia < LLUVIA_PROBABLE:
+            return f"no se espera lluvia ({prob})"
+        return f"puede llover muy poco, {prob}"
     mm = f"{d.lluvia:.1f}".removesuffix(".0").replace(".", ",")
-    return f"{mm} mm, {d.prob_lluvia:.0f} % de probabilidad"
-
-
-def _horas(tiempo: Tiempo, fecha: date) -> list[Momento]:
-    """Las horas de ese día, si están todas: con algunas, la humedad y el Delta T serían de un pedazo del día. Cerca de Bolivia el
-    pronóstico arranca a la 1 de acá: esa primera hora puede faltar."""
-    horas = [m for m in tiempo.momentos if m.hora.astimezone(ZONA).date() == fecha]
-    arranca_a_la_una = len(horas) == 23 and horas[0] == tiempo.momentos[0] and horas[0].hora.astimezone(ZONA).hour == 1
-    return horas if len(horas) == 24 or arranca_a_la_una else []
+    return f"{mm} mm, {prob}"
 
 
 def _dia(d: Dia, tiempo: Tiempo, hoy: date) -> str:
-    """«Mañana, jueves 31/12:» y un renglón por dato. Con la fecha: el mensaje se puede leer otro día. Lo que no vino no se dice,
-    nunca va como 0."""
+    """«Mañana, jueves 31/12:» y un renglón por dato. Si falta un dato de todo el día, se avisa."""
     cuando = {0: "Hoy, ", 1: "Mañana, ", 2: "Pasado mañana, "}.get((d.fecha - hoy).days, "")
-    horas = _horas(tiempo, d.fecha)
+    horas = horas_del_dia(tiempo.momentos, d.fecha)
+    if len(horas) != 24:
+        horas = []
     humedades = [m.humedad for m in horas]
     menor, mayor, _ = delta_t_de(horas)
     datos = consulta_ventana.renglones(
         None if None in (d.temp_min, d.temp_max) else (d.temp_min, d.temp_max),
         None if d.viento_max is None else f"hasta {d.viento_max:.0f} km/h", d.rafaga_max,
         None if menor is None else (menor, mayor),
-        None if not humedades or None in humedades else (min(humedades), max(humedades)))
+        None if not humedades or None in humedades else (min(humedades), max(humedades)), mostrar_faltantes=True)
     return "\n".join([f"{cuando}{_fecha(d.fecha)}:", f"- Lluvia: {_lluvia(d)}", *datos])
 
 

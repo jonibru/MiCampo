@@ -74,13 +74,14 @@ def _avisos(tramos: list[Tramo]) -> list[str]:
 
 
 def renglones(temperatura: tuple[float, float] | None, viento: str | None, rafaga: float | None, delta: tuple[float, float] | None,
-              humedad: tuple[float, float] | None) -> list[str]:
-    """Un renglón por dato, siempre en el mismo orden (pedido del 30/12/2026). Lo que no vino no se dice."""
+              humedad: tuple[float, float] | None, *, mostrar_faltantes: bool = False) -> list[str]:
+    """Un renglón por dato, siempre en el mismo orden (pedido del 30/12/2026)."""
     def de(par: tuple[float, float] | None, unidad: str = "") -> str | None:
         return None if par is None else f"{'de ' if ' a ' in rango(par) else ''}{rango(par)}{unidad}"
     datos = (("Temperatura", de(temperatura, " °C")), ("Viento", viento), ("Ráfagas", None if rafaga is None else f"hasta {rafaga:.0f} km/h"),
              ("Delta T", de(delta)), ("Humedad", de(humedad, " %")))
-    return [f"- {nombre}: {valor}" for nombre, valor in datos if valor is not None]
+    return [f"- {nombre}: {valor if valor is not None else 'sin datos'}"
+            for nombre, valor in datos if valor is not None or mostrar_faltantes]
 
 
 def _dias(dias: tuple[DiaVentana, ...], campo: str | None) -> list[str]:

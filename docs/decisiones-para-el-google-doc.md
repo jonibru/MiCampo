@@ -765,7 +765,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RB-17, se agrega
 
-> El bot da el pronóstico con un renglón por dato, siempre en el mismo orden: temperatura, viento, ráfagas, Delta T y humedad. En el pronóstico del día, la lluvia va primero, porque es lo que se pregunta. Vale para "¿va a llover?" y para cada tramo de la ventana para pulverizar (RF-46). Son del día entero o de las horas del tramo, de la más baja a la más alta; del viento del día y de las ráfagas va la máxima. El dato que no vino no se muestra (30/12/2026).
+> El bot da el pronóstico con un renglón por dato, siempre en el mismo orden: temperatura, viento, ráfagas, Delta T y humedad. En el pronóstico del día, la lluvia va primero, porque es lo que se pregunta. Vale para "¿va a llover?" y para cada tramo de la ventana para pulverizar (RF-46). Son del día entero o de las horas del tramo, de la más baja a la más alta; del viento del día y de las ráfagas va la máxima. Si falta un dato del día completo, el renglón dice «sin datos». Un porcentaje de lluvia parcial se indica como «al menos» (30/12/2026).
 
 #### Registro de decisiones, filas nuevas
 
