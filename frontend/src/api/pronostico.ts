@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { useApi } from "../sesion";
 import { esTransitorio, FRESCURA } from "./consultas";
 import { SIN_GUARDAR } from "./guardado";
-import type { PronosticoLugar, VentanaOrden } from "./tipos";
+import type { Campo, PronosticoLugar, PuntoLluvia, VentanaOrden } from "./tipos";
 
 export const FUENTE_PRONOSTICO = { nombre: "WeatherAPI.com", url: "https://www.weatherapi.com/" };
 // El mismo texto que manda el backend: se usa mientras no llega o cuando no hay pronóstico.
@@ -34,6 +35,42 @@ export const OPCIONES_PRONOSTICO = {
 
 /** De qué se pide el pronóstico. */
 export type Lugar = { tipo: "campo" | "zona"; id: string };
+
+export interface LugarConNombre extends Lugar {
+  nombre: string;
+  conUbicacion: boolean;
+}
+
+/** De qué se puede ver el pronóstico: primero todas las zonas, para que se les cargue la ubicación, y después solo los campos que
+ *  tienen una propia; los demás usan la de su zona (pedido del 30/12/2026). */
+export function lugaresDelPronostico(zonas: PuntoLluvia[], campos: Campo[]): LugarConNombre[] {
+  const de = (tipo: Lugar["tipo"], lista: (PuntoLluvia | Campo)[]) => lista
+    .map((x) => ({ tipo, id: x.id, nombre: x.nombre, conUbicacion: !!x.ubicacion }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }));
+  return [...de("zona", zonas), ...de("campo", campos.filter((c) => c.ubicacion))];
+}
+
+type Renovable = { dataUpdatedAt: number; refetch: () => unknown };
+
+/** Mientras no hay ninguna ubicación no hay pronóstico que pedir: se vuelven a pedir las listas, porque se puede cargar por
+ *  WhatsApp o desde otro celular. */
+export function useEsperarUbicacion(esperando: boolean, listas: Renovable[]) {
+  const actuales = useRef(listas);
+  actuales.current = listas;
+  useEffect(() => {
+    if (!esperando) return;
+    const mirar = () => {
+      if (document.visibilityState === "hidden") return;
+      for (const l of actuales.current) if (Date.now() - l.dataUpdatedAt >= TRAS_FALLA) void l.refetch();
+    };
+    const reloj = setInterval(mirar, 5 * TRAS_FALLA);
+    window.addEventListener("visibilitychange", mirar);
+    return () => {
+      clearInterval(reloj);
+      window.removeEventListener("visibilitychange", mirar);
+    };
+  }, [esperando]);
+}
 
 const RUTAS = { campo: { clave: "campos", base: "/api/campos" }, zona: { clave: "puntos-lluvia", base: "/api/puntos-lluvia" } };
 

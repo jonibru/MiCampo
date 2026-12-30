@@ -555,6 +555,10 @@ export interface FuentePronostico {
   url: string;
 }
 
+/** El dibujo de cada momento. */
+export type Cielo = "sol" | "solnube" | "nube" | "lluvia" | "tormenta" | "luna" | "nubenoche";
+
+/** Lo opcional falta mientras el backend publicado sea anterior al 30/12/2026. */
 interface DatosPronostico {
   lluvia_mm: string | null;
   prob_lluvia: number | null;
@@ -563,16 +567,30 @@ interface DatosPronostico {
   viento_direccion: string | null;
   temp_min_c: number | null;
   temp_max_c: number | null;
+  /** El más severo del rato. Null si WeatherAPI manda una condición sin dibujo. */
+  cielo?: Cielo | null;
 }
 
 export interface DiaPronostico extends DatosPronostico {
   fecha: string;
+  /** Desde que se pone el sol. */
+  cielo_noche?: Cielo | null;
+  /** Estimadas por el backend con la nubosidad de cada hora. */
+  horas_sol?: number | null;
+  /** De 1 a 4. Estimada por el backend: no es una medición. */
+  precision?: number | null;
 }
 
 /** 3 horas de la Argentina, de 0 a 3 y así hasta las 24. `desde` y `hasta` son momentos ISO con su zona. */
 export interface FranjaPronostico extends DatosPronostico {
   desde: string;
   hasta: string;
+  humedad_min?: number | null;
+  humedad_max?: number | null;
+  delta_t_min?: string | null;
+  delta_t_max?: string | null;
+  /** Manda la peor hora, con los límites de la ventana para pulverizar. */
+  delta_t_estado?: "bueno" | "cuidado" | "alto" | "bajo" | null;
 }
 
 /** El de un campo o el de una zona de lluvia: viene uno de los dos. */
@@ -587,6 +605,7 @@ export type PronosticoLugar =
     dias: DiaPronostico[];
     /** Falta mientras el backend publicado sea el anterior. */
     franjas?: FranjaPronostico[];
+    delta_t_limites?: { minimo: number; bueno_hasta: number; maximo: number };
     fuente: FuentePronostico;
     aviso: string;
   };

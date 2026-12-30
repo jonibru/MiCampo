@@ -5,38 +5,44 @@ import { guardar } from "../src/api/guardado";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { pronosticoSimulado } from "../src/api/simulada/pronostico";
 import { sumarDias } from "../src/util/fechas";
+import { rangoLluvia } from "../src/util/numeros";
 import { abrirCarga, abrir } from "./abrir";
 import { orden } from "./datos";
 import { AHORA, HOY, servidor } from "./preparar";
 
 const PUNTO = { latitud: "-24.8", longitud: "-65.4" };
 const pronostico = async () => within(await screen.findByRole("region", { name: "Pronóstico" }));
+const columnas = async () => within(await (await pronostico()).findByRole("list", { name: "Pronóstico por día" })).getAllByRole("button");
+const ubicarCampos = () => estadoSimulada().campos.forEach((c) => { c.ubicacion = PUNTO; });
 
 describe("pronóstico en Lluvias", () => {
-  it("trae solo el campo elegido, muestra tres días y guarda únicamente lo demás", async () => {
+  it("al entrar muestra lo primero de la lista que tenga ubicación, con sus tres días, y guarda únicamente lo demás", async () => {
     estadoSimulada().campos.find((c) => c.id === "ca-1")!.ubicacion = PUNTO;
+    estadoSimulada().puntos.push({ id: "p-rivas", nombre: "Rivas", archivado: false, ubicacion: null });
     const pedidos: string[] = [];
     servidor.events.on("request:start", ({ request }) => {
       const url = new URL(request.url);
       if (url.pathname.endsWith("/pronostico")) pedidos.push(url.pathname + url.search);
     });
-    const { usuario, consultas } = abrir("dueno");
+    const { consultas } = abrir("dueno");
     const bloque = await pronostico();
-    const selector = await bloque.findByRole("combobox", { name: "Campo" });
-    expect(selector).toHaveValue("ca-2");
-    expect(await bloque.findByText("Falta la ubicación del campo.")).toBeInTheDocument();
-    expect(bloque.getByRole("button", { name: "Seleccionar zona" })).toBeInTheDocument();
-    expect(pedidos).toEqual(["/api/campos/ca-2/pronostico"]);
-    await usuario.selectOptions(selector, "ca-1");
-    const dias = within(await bloque.findByRole("list", { name: "Pronóstico por día" })).getAllByRole("listitem");
+    const dias = await columnas();
+    expect(bloque.getByText("Campo La Loma")).toBeInTheDocument();
+    expect(bloque.queryByRole("combobox")).toBeNull();
     expect(dias).toHaveLength(3);
-    expect(dias[0]).toHaveTextContent(/^jue 3\/12\s*12,4 mm\s*Probabilidad de lluvia: 80 %\s*Viento\s*22 km\/h NE\s*Ráfagas 38$/);
-    expect(dias[1]).toHaveTextContent(/^vie 4\/12\s*3,2 mm\s*Probabilidad de lluvia: 45 %\s*Viento\s*16 km\/h E\s*Ráfagas 27$/);
-    expect(dias[2]).toHaveTextContent(/^sáb 5\/12\s*0 mm\s*Probabilidad de lluvia: 5 %\s*Viento\s*12 km\/h SE\s*Ráfagas —Sin dato$/);
+    expect(dias[0]).toHaveTextContent(/^jue Hoy\s*A la noche: Máxima 34 °C\s*Mínima 21 °C\s*Viento 22 km\/h NE\s*Lluvia 10-20 mm\s*Prob\.Probabilidad 80 %\s*8 h de sol\s*Precisión estimada: Alta\s*Ver horas$/);
+    expect(dias[1]).toHaveTextContent(/^vie Mañana.*Máxima 30 °C.*Viento 16 km\/h E\s*Lluvia 2-5 mm.*45 %\s*7 h de sol\s*Precisión estimada: Media/);
+    expect(dias[2]).toHaveTextContent(/^sáb 5\/12.*Viento 12 km\/h SE\s*Lluvia 0 mm.*5 %\s*13 h de sol\s*Precisión estimada: Media/);
+    expect(dias.map((d) => within(d).getAllByRole("img").map((i) => i.getAttribute("aria-label")))).toEqual([["Tormenta", "Lluvia"], ["Lluvia", "Noche nublada"], ["Sol", "Noche despejada"]]);
+    expect(dias.map((d) => d.querySelectorAll(".puntos__si").length)).toEqual([4, 2, 2]);
+    // El NE viene del noreste: la flecha apunta al sudoeste.
+    expect(dias.map((d) => d.querySelector<SVGElement>(".flecha-viento")!.style.rotate)).toEqual(["225deg", "270deg", "315deg"]);
+    expect(bloque.getByText("Precisión estimada del pronóstico")).toBeInTheDocument();
+    expect(bloque.queryByText(/Ráfagas/)).toBeNull();
     expect(bloque.getByText("hoy, 15:00")).toBeInTheDocument();
     expect(bloque.getByRole("link", { name: "Powered by WeatherAPI.com" })).toHaveAttribute("href", "https://www.weatherapi.com/");
     expect(bloque.getByText(/Servicio Meteorológico Nacional/)).toBeInTheDocument();
-    expect(pedidos).toEqual(["/api/campos/ca-2/pronostico", "/api/campos/ca-1/pronostico"]);
+    expect(pedidos).toEqual(["/api/campos/ca-1/pronostico"]);
     guardar(consultas, "prueba");
     const guardado = localStorage.getItem("micampo:datos:prueba");
     expect(guardado).toContain("La Loma");
@@ -44,28 +50,32 @@ describe("pronóstico en Lluvias", () => {
     expect(guardado).not.toContain("WeatherAPI.com");
   });
 
-  it("el encargado ve quién puede cargar la ubicación y puede seguir usando Lluvias", async () => {
+  it("si nada tiene ubicación, al encargado le dice que se la pida al dueño y puede seguir usando Lluvias", async () => {
     const { usuario } = abrir("encargado");
     const bloque = await pronostico();
-    expect(await bloque.findByText(/Pedile al dueño que la cargue/)).toBeInTheDocument();
+    expect(await bloque.findByText(/Todavía no hay ninguna zona ni campo con ubicación\. Pedile al dueño que la cargue/)).toBeInTheDocument();
     expect(bloque.getByRole("button", { name: "Seleccionar zona" })).toBeInTheDocument();
     await abrirCarga(usuario);
     expect(await screen.findByRole("button", { name: "Guardar lluvia" })).toBeEnabled();
   });
 
-  it("muestra el pronóstico y el origen de la ubicación heredada de dos zonas", async () => {
-    estadoSimulada().puntos.push(
-      { id: "p-casa", nombre: "Casa", archivado: false, ubicacion: PUNTO },
-      { id: "p-rivas", nombre: "Rivas", archivado: false, ubicacion: { latitud: "-24.6", longitud: "-65.2" } },
-    );
-    estadoSimulada().campos.find((c) => c.id === "ca-2")!.zonas = ["p-casa", "p-rivas"];
+  it("si nada tiene ubicación, al dueño lo invita a cargarla", async () => {
+    abrir("dueno");
+    expect(await (await pronostico()).findByText(/Cargásela a un campo en Más, Campos y lotes/)).toBeInTheDocument();
+  });
+
+  it("de un campo que hereda la ubicación se ve su zona", async () => {
+    estadoSimulada().puntos.push({ id: "p-casa", nombre: "Casa", archivado: false, ubicacion: PUNTO });
+    estadoSimulada().campos.find((c) => c.id === "ca-2")!.zonas = ["p-casa"];
     abrir("encargado");
+    expect(await columnas()).toHaveLength(3);
     const bloque = await pronostico();
-    expect(await bloque.findByText("Ubicación heredada del punto medio entre Casa y Rivas")).toBeInTheDocument();
-    expect(await bloque.findByRole("list", { name: "Pronóstico por día" })).toBeInTheDocument();
+    expect(bloque.getByText("Zona Casa")).toBeInTheDocument();
+    expect(bloque.getByText("La usan: El Bajo")).toBeInTheDocument();
   });
 
   it("sin pronóstico, muestra el aviso y conserva el calendario", async () => {
+    ubicarCampos();
     servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json({ estado: "no_disponible" })));
     abrir("dueno");
     const bloque = await pronostico();
@@ -76,6 +86,7 @@ describe("pronóstico en Lluvias", () => {
 
   it.each([23, 24])("con un pronóstico de hace %i h respeta el vencimiento", async (horas) => {
     const campo = { id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO };
+    ubicarCampos();
     const dato = pronosticoSimulado(campo, { ...estadoSimulada(), hoy: sumarDias(HOY, -1) });
     servidor.use(http.get("*/api/campos/ca-2/pronostico", () => HttpResponse.json({
       ...dato,
@@ -98,6 +109,7 @@ describe("pronóstico en Lluvias", () => {
     ["la orden", "/ordenes/or-1", "*/api/ordenes/:id/ventana", "Cuándo conviene pulverizar"],
   ])("en %s, un no_disponible se vuelve a pedir al volver a la pantalla pasado un minuto", async (_donde, ruta, url, region) => {
     orden();
+    ubicarCampos();
     let pedidos = 0;
     servidor.use(http.get(url, () => { pedidos++; return HttpResponse.json({ estado: "no_disponible" }); }));
     abrir("dueno", ruta);
@@ -114,14 +126,15 @@ describe("pronóstico en Lluvias", () => {
   it("si la ubicación se cargó por WhatsApp, aparece al volver a la pantalla pasado un minuto", async () => {
     abrir("dueno");
     const bloque = await pronostico();
-    await bloque.findByText("Falta la ubicación del campo.");
-    estadoSimulada().campos.forEach((c) => { c.ubicacion = PUNTO; });
+    await bloque.findByText(/Todavía no hay ninguna zona ni campo con ubicación/);
+    ubicarCampos();
     vi.setSystemTime(new Date(+AHORA + 61_000));
     await act(async () => { window.dispatchEvent(new Event("visibilitychange")); });
     expect(await bloque.findByRole("list", { name: "Pronóstico por día" })).toBeInTheDocument();
   });
 
   it("pasado el tope por hora, avisa enseguida y no insiste", async () => {
+    ubicarCampos();
     let pedidos = 0;
     servidor.use(http.get("*/api/campos/:id/pronostico", () => {
       pedidos++;
@@ -156,42 +169,42 @@ async function abrirPopUp(usuario: Usuario, nombre: string) {
 describe("seleccionar zona", () => {
   beforeEach(conZonas);
 
-  it.each(["dueno", "encargado"] as const)("como %s, muestra el de la zona ahí mismo, no cambia nada y se puede volver al campo", async (quien) => {
+  it.each(["dueno", "encargado"] as const)("como %s, muestra lo elegido ahí mismo y no cambia nada", async (quien) => {
     const { usuario } = abrir(quien);
+    estadoSimulada().campos.find((c) => c.id === "ca-2")!.ubicacion = PUNTO;
     const antes = structuredClone(estadoSimulada().campos);
     const lote = estadoSimulada().lotes.find((l) => l.campo_id === "ca-2")!.nombre;
     let dialogo = await abrirPopUp(usuario, "Seleccionar zona");
-    const casa = await dialogo.findByRole("button", { name: /^Casa/ });
-    await waitFor(() => expect(casa).toHaveTextContent(`La Loma, ${lote} (El Bajo)`));
+    const casa = await dialogo.findByRole("button", { name: /^Zona · Casa/ });
+    expect(dialogo.getAllByRole("listitem").map((l) => l.querySelector(".lista__principal")!.textContent)).toEqual(["Zona · Casa", "Zona · Rivas", "Campo · El Bajo"]);
+    expect(casa).toHaveTextContent(`La Loma, ${lote} (El Bajo)`);
     expect(casa).toHaveTextContent("Con ubicación");
+    expect(casa).toHaveAttribute("aria-pressed", "true");
     expect(dialogo.getByText(/vale para todos sus campos/)).toBeInTheDocument();
     expect(dialogo.queryAllByRole("button", { name: "Agregar zona o campo" })).toHaveLength(quien === "dueno" ? 1 : 0);
-    expect(dialogo.getByRole("button", { name: /^Rivas/ })).toHaveTextContent("Sin campos ni lotes");
-    expect(dialogo.queryByRole("button", { name: /^Vieja/ })).toBeNull();
-    await usuario.click(casa);
+    expect(dialogo.getByRole("button", { name: /^Zona · Rivas/ })).toHaveTextContent("Sin campos ni lotes");
+    await usuario.click(dialogo.getByRole("button", { name: /^Campo · El Bajo/ }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
     const bloque = await pronostico();
-    expect(await bloque.findByRole("list", { name: "Pronóstico por día" })).toBeInTheDocument();
-    expect(bloque.getByText("Zona Casa")).toBeInTheDocument();
-    expect(bloque.getByText(`La Loma, ${lote} (El Bajo)`)).toBeInTheDocument();
-    expect(bloque.queryByRole("combobox", { name: "Campo" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Lluvias" })).toBeInTheDocument();
-    expect(estadoSimulada().campos).toEqual(antes);
+    expect(bloque.getByText("Campo El Bajo")).toBeInTheDocument();
+    expect(bloque.queryByText("Zona Casa")).toBeNull();
+    expect(bloque.queryByText(/La usan/)).toBeNull();
+    expect(await columnas()).toHaveLength(3);
 
     dialogo = await abrirPopUp(usuario, "Seleccionar zona");
-    expect(dialogo.getByRole("button", { name: /^Casa/ })).toHaveAttribute("aria-pressed", "true");
-    expect(dialogo.getByRole("button", { name: /^Rivas/ })).toHaveAttribute("aria-pressed", "false");
-    await usuario.click(dialogo.getByRole("button", { name: "Cerrar" }));
-    await usuario.click(bloque.getByRole("button", { name: "Ver por campo" }));
-    expect(bloque.getByRole("combobox", { name: "Campo" })).toHaveValue("ca-2");
-    expect(bloque.queryByText("Zona Casa")).toBeNull();
+    expect(dialogo.getByRole("button", { name: /^Campo · El Bajo/ })).toHaveAttribute("aria-pressed", "true");
+    expect(dialogo.getByRole("button", { name: /^Zona · Casa/ })).toHaveAttribute("aria-pressed", "false");
+    await usuario.click(dialogo.getByRole("button", { name: /^Zona · Casa/ }));
+    expect(bloque.getByText("Zona Casa")).toBeInTheDocument();
+    expect(bloque.getByText(`La usan: La Loma, ${lote} (El Bajo)`)).toBeInTheDocument();
+    expect(estadoSimulada().campos).toEqual(antes);
   });
 
   it("si la zona no tiene ubicación, el dueño la carga ahí mismo y ve su pronóstico", async () => {
     const { usuario } = abrir("dueno");
     const zonas = await abrirPopUp(usuario, "Seleccionar zona");
-    await usuario.click(await zonas.findByRole("button", { name: /^Rivas.*Tocá para cargarla/ }));
+    await usuario.click(await zonas.findByRole("button", { name: /^Zona · Rivas.*Tocá para cargarla/ }));
     const dialogo = within(await screen.findByRole("dialog", { name: "Ubicación de la zona Rivas" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(dialogo.getByText(/vale para todos sus campos/)).toBeInTheDocument();
@@ -207,7 +220,7 @@ describe("seleccionar zona", () => {
   it("al encargado le dice que se la pida al dueño", async () => {
     const { usuario } = abrir("encargado");
     const zonas = await abrirPopUp(usuario, "Seleccionar zona");
-    await usuario.click(await zonas.findByRole("button", { name: /^Rivas.*Pedile al dueño que la cargue/ }));
+    await usuario.click(await zonas.findByRole("button", { name: /^Zona · Rivas.*Pedile al dueño que la cargue/ }));
     expect(await (await pronostico()).findByText("Falta la ubicación de la zona. Pedile al dueño que la cargue.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -216,7 +229,7 @@ describe("seleccionar zona", () => {
 it("sin zonas de lluvia, el pop up lo dice", async () => {
   const { usuario } = abrir("dueno");
   const dialogo = await abrirPopUp(usuario, "Seleccionar zona");
-  expect(await dialogo.findByText(/Todavía no hay zonas de lluvia/)).toBeInTheDocument();
+  expect(await dialogo.findByText("Todavía no hay zonas de lluvia ni campos con ubicación.")).toBeInTheDocument();
 });
 
 describe("agregar zona o campo", () => {
@@ -249,8 +262,7 @@ describe("agregar zona o campo", () => {
     await usuario.dblClick(guardar);
     const bloque = await pronostico();
     expect(await bloque.findByRole("list", { name: "Pronóstico por día" })).toBeInTheDocument();
-    expect(bloque.getByText("Ubicación propia")).toBeInTheDocument();
-    expect(bloque.getByRole("combobox", { name: "Campo" })).toHaveValue("ca-2");
+    expect(bloque.getByText("Campo El Bajo")).toBeInTheDocument();
     expect(estadoSimulada().campos.find((c) => c.id === "ca-2")!.ubicacion).toEqual(OTRO);
   });
 
@@ -261,7 +273,7 @@ describe("agregar zona o campo", () => {
       if (pathname.startsWith("/api/puntos-lluvia/")) pedidos.push(`${request.method} ${pathname}`);
     });
     const { usuario } = abrir("dueno");
-    await usuario.click(await (await abrirPopUp(usuario, "Seleccionar zona")).findByRole("button", { name: /^Casa/ }));
+    await usuario.click(await (await abrirPopUp(usuario, "Seleccionar zona")).findByRole("button", { name: /^Zona · Casa/ }));
     await (await pronostico()).findByRole("list", { name: "Pronóstico por día" });
     const dialogo = await agregar(usuario, /^Zona · Casa/, "Ubicación de la zona Casa");
     expect(dialogo.getByText(/Ya tiene una: -24.8, -65.4. Si guardás otra, la reemplaza/)).toBeInTheDocument();
@@ -293,40 +305,118 @@ describe("agregar zona o campo", () => {
   });
 });
 
-describe("cada 3 horas", () => {
-  beforeEach(() => { estadoSimulada().campos.forEach((c) => { c.ubicacion = PUNTO; }); });
-  const horas = (tabla: HTMLElement) => within(tabla).getAllByRole("rowheader").map((h) => h.textContent);
+describe("un día abierto", () => {
+  beforeEach(ubicarCampos);
+  const franjas = async () => within(await (await pronostico()).findByRole("list", { name: "Pronóstico cada 3 horas" })).getAllByRole("listitem");
+  const horas = async () => (await franjas()).map((f) => within(f).getByRole("heading").textContent);
+  const abrirDia = async (usuario: Usuario, n: number) => usuario.click((await columnas())[n]);
 
-  it("arranca por día y, al elegirlo, muestra cada franja en su día desde la que está en curso", async () => {
+  it("reemplaza a los tres días, con todos los datos cada 3 horas desde el bloque en curso, y se vuelve", async () => {
     const { usuario } = abrir("encargado");
     const bloque = await pronostico();
-    expect(await bloque.findByRole("button", { name: "Por día" })).toHaveAttribute("aria-pressed", "true");
-    await usuario.click(bloque.getByRole("button", { name: "Cada 3 horas" }));
+    await abrirDia(usuario, 0);
     expect(bloque.queryByRole("list", { name: "Pronóstico por día" })).toBeNull();
-    const [jueves, viernes, sabado] = bloque.getAllByRole("table");
-    expect(bloque.getAllByRole("table").map((t) => t.querySelector("caption")!.textContent)).toEqual(["jue 3/12", "vie 4/12", "sáb 5/12"]);
-    expect(horas(jueves)).toEqual(["15 a 18ahora", "18 a 21", "21 a 24"]);
-    expect(horas(viernes)).toEqual(["0 a 3", "3 a 6", "6 a 9", "9 a 12", "12 a 15", "15 a 18", "18 a 21", "21 a 24"]);
-    expect(within(jueves).getAllByRole("row")[2]).toHaveTextContent(/^18 a 21\s*7,8 mm\s*Probabilidad: 80 %\s*19 NE\s*Ráfagas 34\s*27 a 30$/);
-    expect(within(sabado).getAllByRole("row")[5]).toHaveTextContent(/^12 a 15\s*0 mm.*Ráfagas —Sin dato/);
+    const titulo = bloque.getByRole("heading", { name: /Jueves 3 de diciembre 21 a 34 °C · 10-20 mm · 8 h de sol/ });
+    expect(titulo).toHaveFocus();
+    expect(await horas()).toEqual(["15 a 18 hAhora", "18 a 21 h", "21 a 24 h"]);
+    expect((await franjas())[0]).toHaveTextContent(/Viento22 km\/h NERáfagas 38 km\/hDelta T7,0 a 11,2Malo: altoHumedad38 a 55 %Temperatura30 a 34 °CPrecipitación2-5 mmProb\. 60 %$/);
+    expect(within((await franjas())[1]).getByRole("img")).toHaveAccessibleName("Tormenta");
+    expect(bloque.getByText(/Delta T: bueno de 2 a 8, con cuidado de 8 a 10, malo por debajo de 2 o por encima de 10/)).toBeInTheDocument();
+
+    const dia = within(bloque.getByRole("group", { name: "Día" }));
+    expect(dia.getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    const sabado = dia.getByRole("button", { name: "sáb 5/12" });
+    await usuario.click(sabado);
+    expect(sabado).toHaveFocus();
+    expect(await horas()).toEqual(["0 a 3 h", "3 a 6 h", "6 a 9 h", "9 a 12 h", "12 a 15 h", "15 a 18 h", "18 a 21 h", "21 a 24 h"]);
+    const etiquetas = (await franjas()).map((f) => f.querySelector(".delta")?.textContent);
+    expect(etiquetas).toEqual(["Bueno", "Bueno", "Bueno", "Con cuidado", undefined, "Malo: alto", "Bueno", "Bueno"]);
+    expect((await franjas())[4]).toHaveTextContent(/Ráfagas —Sin datoDelta T—Sin datoHumedad—Sin datoTemperatura27 a 28 °C/);
+
+    await usuario.click(bloque.getByRole("button", { name: "Volver" }));
+    expect((await columnas())[2]).toHaveFocus();
+  });
+
+  it("con otra zona o campo sigue abierto el mismo día, sin llevarse el foco", async () => {
+    const { usuario } = abrir("dueno");
+    const bloque = await pronostico();
+    await abrirDia(usuario, 1);
+    await usuario.click(await (await abrirPopUp(usuario, "Seleccionar zona")).findByRole("button", { name: /^Campo · La Loma/ }));
+    expect(await bloque.findByRole("heading", { name: /Viernes 4 de diciembre/ })).not.toHaveFocus();
+    expect(bloque.getByText("Campo La Loma")).toBeInTheDocument();
   });
 
   it("con la pantalla abierta, la franja que termina se va", async () => {
     vi.setSystemTime(new Date("2026-12-03T17:59:58.800-03:00"));
     const { usuario } = abrir("dueno");
-    const bloque = await pronostico();
-    await usuario.click(await bloque.findByRole("button", { name: "Cada 3 horas" }));
-    expect(horas(bloque.getAllByRole("table")[0])[0]).toBe("15 a 18ahora");
-    await waitFor(() => expect(horas(bloque.getAllByRole("table")[0])).toEqual(["18 a 21ahora", "21 a 24"]));
+    await abrirDia(usuario, 0);
+    expect((await horas())[0]).toBe("15 a 18 hAhora");
+    await waitFor(async () => expect(await horas()).toEqual(["18 a 21 hAhora", "21 a 24 h"]), { timeout: 3000 });
   });
 
-  it("si el backend todavía no manda las franjas, lo dice y por día sigue andando", async () => {
-    const { franjas: _, ...viejo } = pronosticoSimulado({ id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO }, estadoSimulada()) as { franjas?: unknown };
-    servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json(viejo)));
+  it("a la medianoche el día abierto se va y se vuelve a los que quedan", async () => {
+    vi.setSystemTime(new Date("2026-12-03T23:59:58.500-03:00"));
     const { usuario } = abrir("dueno");
-    const bloque = await pronostico();
-    expect(await bloque.findByRole("list", { name: "Pronóstico por día" })).toBeInTheDocument();
-    await usuario.click(bloque.getByRole("button", { name: "Cada 3 horas" }));
-    expect(bloque.getByText(/No está el pronóstico cada 3 horas/)).toBeInTheDocument();
+    await abrirDia(usuario, 0);
+    expect(await horas()).toEqual(["21 a 24 hAhora"]);
+    await waitFor(async () => expect(await columnas()).toHaveLength(2), { timeout: 4000 });
+    const dias = await columnas();
+    expect(dias[0]).toHaveTextContent(/^vie Hoy/);
+    expect(dias[0]).toHaveFocus();
   });
+
+  it("al cumplirse 24 horas el día abierto se va", async () => {
+    const dato = pronosticoSimulado({ id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO }, estadoSimulada());
+    servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json({
+      ...dato, desactualizado: true, actualizado_en: new Date(+AHORA - 24 * 60 * 60_000 + 1500).toISOString(),
+    })));
+    const { usuario } = abrir("dueno");
+    await abrirDia(usuario, 1);
+    expect(await franjas()).toHaveLength(8);
+    expect(await (await pronostico()).findByText(/Pronóstico no disponible/, undefined, { timeout: 4000 })).toBeInTheDocument();
+  });
+
+  it("con el backend anterior no se rompe: lo que no viene es «—»", async () => {
+    const dato = pronosticoSimulado({ id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO }, estadoSimulada());
+    if (dato.estado !== "listo") throw new Error();
+    const { delta_t_limites: _l, franjas: conTodo, ...viejo } = dato;
+    const dias = dato.dias.map(({ cielo: _c, cielo_noche: _n, horas_sol: _h, precision: _p, ...d }) => d);
+    const franjasViejas = conTodo!.map(({ cielo: _c, humedad_min: _a, humedad_max: _b, delta_t_min: _d, delta_t_max: _e, delta_t_estado: _s, ...f }) => f);
+    let cuerpo: object = { ...viejo, dias, franjas: franjasViejas };
+    servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json(cuerpo)));
+    const primera = abrir("dueno");
+    const [hoy] = await columnas();
+    expect(hoy).toHaveTextContent(/Lluvia 10-20 mm.*—Sin dato de sol\s*Precisión estimada: —Sin dato/);
+    expect(within(hoy).queryByRole("img")).toBeNull();
+    await abrirDia(primera.usuario, 0);
+    expect((await franjas())[0]).toHaveTextContent(/Delta T—Sin datoHumedad—Sin datoTemperatura30 a 34 °C/);
+    expect((await pronostico()).queryByText(/bueno de/)).toBeNull();
+    primera.unmount();
+
+    cuerpo = { ...viejo, dias };
+    const { usuario } = abrir("dueno");
+    await abrirDia(usuario, 0);
+    expect((await pronostico()).getByText(/No está el pronóstico cada 3 horas/)).toBeInTheDocument();
+  });
+
+  it("sin un dato del día muestra «—» y nunca 0, y un dibujo desconocido no se inventa", async () => {
+    const dato = pronosticoSimulado({ id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO }, estadoSimulada());
+    if (dato.estado !== "listo") throw new Error();
+    const vacio = { lluvia_mm: null, prob_lluvia: null, viento_max_kmh: null, rafaga_max_kmh: null, viento_direccion: null, temp_min_c: null, temp_max_c: null, cielo: "granizo", cielo_noche: null, horas_sol: null, precision: null };
+    servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json({ ...dato, dias: [{ fecha: HOY, ...vacio }] })));
+    abrir("dueno");
+    const [hoy] = await columnas();
+    expect(hoy.textContent!.match(/—Sin dato/g)).toHaveLength(7);
+    expect(hoy).not.toHaveTextContent(/\b0\b/);
+    expect(within(hoy).queryByRole("img")).toBeNull();
+    expect(hoy.querySelector(".flecha-viento, .puntos__si, .mm--si")).toBeNull();
+  });
+});
+
+it.each([
+  ["0", "0 mm"], ["0.0", "0 mm"], ["0.1", "0-2 mm"], ["2", "0-2 mm"], ["2.1", "2-5 mm"], ["5.0", "2-5 mm"], ["5.1", "5-10 mm"], ["10", "5-10 mm"],
+  ["10.1", "10-20 mm"], ["20", "10-20 mm"], ["20.1", "20-50 mm"], ["50", "20-50 mm"], ["50.1", "más de 50 mm"], ["320", "más de 50 mm"],
+  [null, null], [undefined, null], ["", null], ["-1", null], ["x", null],
+])("la lluvia de %s mm va en el rango %s", (mm, rango) => {
+  expect(rangoLluvia(mm)).toBe(rango);
 });

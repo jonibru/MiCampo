@@ -610,18 +610,14 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .vacio { color: var(--texto-suave); text-align: center; padding: 1.25rem 0; margin: 0; }
 
 /* Pronóstico por campo */
-.pronostico__cabecera { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem var(--espacio); margin-bottom: 0.75rem; }
-.pronostico__cabecera h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
-.pronostico__cabecera svg { color: var(--lluvia); }
-.pronostico__campo { display: flex; align-items: center; gap: 0.5rem; min-width: 0; color: var(--texto-suave); font-size: var(--letra-chica); overflow-wrap: anywhere; }
-.pronostico__campo select { width: auto; min-width: 0; max-width: 100%; }
-.pronostico__dias { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; margin: 0; padding: 0; list-style: none; text-align: center; }
-.pronostico__dias li { padding: 0.75rem 0.375rem; border-radius: var(--radio-chico); background: var(--lluvia-claro); color: var(--lluvia-texto); font-size: var(--letra-minima); }
-.pronostico__dias time { font-size: var(--letra-chica); font-weight: var(--peso-medio); }
-.pronostico__dias p { margin: 0; }
-.pronostico__mm strong { font-size: 1.5rem; font-weight: var(--peso-numero); line-height: 1.5; }
-.pronostico__dias .medidor { max-width: 7rem; height: 0.375rem; margin: 0.25rem auto; }
-.pronostico__dias .pronostico__viento { display: grid; margin-top: 0.625rem; padding-top: 0.5rem; border-top: 1px solid var(--borde); }
+.pronostico { --banda: #7dbbd0; --noche: #24566a; --linea: #c3dde5; --celeste: #eef7fa; --celeste-hoy: #deeff5; --celeste-llueve: #d5ebf2; --celeste-fuerte: #c4e4ee; --tinta: #143f50; --tinta-suave: #41606d; --sol: #ffd04f; --gota: #1c6a86; }
+.pronostico__cabecera { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.875rem; }
+.pronostico__cabecera > div { min-width: 0; overflow-wrap: anywhere; }
+.pronostico__cabecera h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0; overflow-wrap: normal; }
+.pronostico__cabecera svg { flex: none; color: var(--lluvia); }
+.pronostico__cabecera p { margin: 0.125rem 0 0; color: var(--texto-suave); font-size: var(--letra-minima); line-height: 1.35; }
+.pronostico__cabecera .boton { flex: none; width: auto; padding-inline: 0.875rem; }
+.pronostico.firme .boton { min-height: calc(var(--toque) * 0.9); font-size: var(--letra-chica); }
 .pronostico__estado { display: flex; align-items: center; flex-wrap: wrap; gap: 0.375rem 0.75rem; margin-top: 0.5rem; color: var(--texto-suave); font-size: var(--letra-minima); }
 .fuente-pronostico { display: flex; align-items: center; flex-wrap: wrap; gap: 0 1rem; margin-top: 0.5rem; color: var(--texto-suave); font-size: var(--letra-minima); }
 .fuente-pronostico a { display: inline-flex; align-items: center; min-height: var(--toque); font-weight: var(--peso-medio); }
@@ -631,51 +627,112 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .fuente-pronostico summary::-webkit-details-marker { display: none; }
 .fuente-pronostico details[open] { flex: 1 1 100%; }
 .fuente-pronostico details[open] summary::after { margin-top: 0.25rem; rotate: 225deg; }
-.pronostico__acciones { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; margin-bottom: 0.75rem; }
-.firme .pronostico__acciones .boton { padding-inline: 0.375rem; font-size: var(--letra-chica); }
-.pronostico__zona { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.75rem; padding: 0.5rem 0.5rem 0.5rem 0.75rem; border-left: 4px solid var(--verde); background: var(--verde-claro); }
-.pronostico__zona > div { min-width: 0; overflow-wrap: anywhere; }
-.pronostico__zona p { margin: 0; }
-.pronostico__zona .boton { flex: none; }
-.pronostico__modo { display: flex; margin-bottom: 0.75rem; }
-.pronostico__modo .boton { flex: 1; padding-inline: 0.5rem; }
-.pronostico__modo .boton + .boton { margin-left: -2px; }
-/* Cada 3 horas: una tabla por día, en columnas si entran */
-.franjas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); align-items: start; gap: 1rem 1.25rem; }
-.franjas table { width: 100%; border-collapse: collapse; font-size: var(--letra-chica); }
-.franjas caption { padding: 0.375rem 0.5rem; background: var(--lluvia); color: var(--blanco); font-weight: var(--peso-fuerte); text-align: left; }
-.franjas :is(th, td) { padding: 0.4375rem 0.375rem; border-bottom: 1px solid var(--borde); text-align: left; vertical-align: top; white-space: nowrap; }
-.franjas :is(th, td):first-child { padding-left: 0.5rem; }
-.franjas thead th { padding-block: 0.25rem; color: var(--texto-suave); font-size: var(--letra-minima); font-weight: var(--peso-medio); }
-.franjas small { display: block; color: var(--texto-suave); font-size: var(--letra-minima); font-weight: var(--peso-texto); }
-.franjas__llueve { background: var(--lluvia-claro); color: var(--lluvia-texto); }
-.franjas__llueve small { color: var(--lluvia-suave); }
+/* Los tres días (muestra aprobada el 30/12/2026): cada columna es un botón */
+.cielo { --borde-dibujo: var(--banda); display: block; flex: none; }
+.solcito { --sol: #e0a100; }
+:is(.solcito, .flecha-viento, .mm > svg) { flex: none; }
+.junto { white-space: nowrap; }
+.dias { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; border: 1px solid var(--linea); border-radius: var(--radio-panel); background: var(--celeste); }
+.dias li { position: relative; }
+.dias li + li { border-left: 1px solid var(--linea); }
+.dia { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 0; border: 0; background: none; color: var(--tinta); font: inherit; text-align: center; cursor: pointer; }
+.dias li:first-child .dia { border-radius: var(--radio-panel) 0 0 var(--radio-panel); }
+.dias li:last-child .dia { border-radius: 0 var(--radio-panel) var(--radio-panel) 0; }
+.dia--hoy { background: var(--celeste-hoy); }
+.dia:focus-visible { position: relative; z-index: 2; }
+.dia__fecha { padding: 0.5rem 0.25rem; font-size: var(--letra-chica); line-height: 1.25; }
+.dia__fecha > * { display: block; }
+.dia__fecha b { font-weight: var(--peso-fuerte); text-transform: uppercase; }
+.dia__fecha span { color: var(--tinta-suave); }
+.dia__cielo { position: relative; display: grid; place-items: center; height: 5rem; background: var(--banda); }
+.dia__cielo > .cielo { width: 4rem; height: 4rem; }
+.dia__noche { position: absolute; z-index: 1; right: 0.25rem; bottom: -0.9rem; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border: 2px solid var(--celeste); border-radius: 50%; background: var(--noche); }
+.dia__noche .cielo { --borde-dibujo: var(--noche); --gota: #a9dcee; width: 1.4rem; height: 1.4rem; }
+.dia__datos { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; flex: 1; gap: 0.375rem; padding: 1.125rem 0.25rem 0.625rem; font-size: var(--letra-minima); line-height: 1.3; }
+.temp { min-width: 4.25rem; padding: 0.1875rem 0.5rem; border-radius: 0.375rem; font-size: 1rem; font-weight: var(--peso-fuerte); white-space: nowrap; }
+.temp--max { background: #ffdf9e; color: #5a3500; }
+.temp--min { background: var(--celeste-fuerte); }
+.dia__renglon { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: 1.5rem; }
+.dia__renglon--prob { min-height: 0; margin-top: -0.25rem; color: var(--tinta-suave); }
+.mm { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.1875rem 0.4375rem; border-radius: 0.375rem; font-weight: var(--peso-fuerte); }
+.mm--si { background: var(--lluvia); color: var(--blanco); }
+.puntos { display: inline-flex; flex: none; gap: 0.1875rem; }
+.puntos i { width: 0.6rem; height: 0.6rem; border: 1.5px solid var(--lluvia); border-radius: 50%; }
+.puntos__si { background: var(--lluvia); }
+.dia__precision { display: grid; justify-items: center; gap: 0.125rem; margin-top: 0.125rem; }
+.dia__ver { display: flex; align-items: center; justify-content: center; gap: 0.125rem; min-height: 2.6rem; border-top: 1px solid var(--linea); color: var(--verde); font-size: var(--letra-minima); font-weight: var(--peso-fuerte); }
+.clave { display: flex; align-items: center; gap: 0.5rem; margin: 0.625rem 0 0; color: var(--texto-suave); font-size: var(--letra-minima); }
+/* Un día cada 3 horas, en el lugar de los tres */
+.dias-tira { display: flex; gap: 0.5rem; margin-bottom: 0.625rem; }
+.dias-tira .boton { flex: none; gap: 0.125rem; padding: 0 0.75rem 0 0.375rem; }
+.dias-tira__dias { display: flex; flex: 1; min-width: 0; border: 1px solid var(--linea); border-radius: var(--radio-firme); }
+.dias-tira__dias button { flex: 1; min-width: 0; padding: 0 0.125rem; border: 0; background: var(--blanco); color: var(--tinta); font: inherit; font-size: var(--letra-minima); font-weight: var(--peso-medio); line-height: 1.2; cursor: pointer; }
+.dias-tira__dias button + button { border-left: 1px solid var(--linea); }
+.dias-tira__dias button:first-child { border-start-start-radius: 0.4375rem; border-end-start-radius: 0.4375rem; }
+.dias-tira__dias button:last-child { border-start-end-radius: 0.4375rem; border-end-end-radius: 0.4375rem; }
+.dias-tira__dias [aria-pressed="true"] { background: var(--celeste-fuerte); font-weight: var(--peso-fuerte); }
+.horas { border: 1px solid var(--linea); border-radius: var(--radio-panel); overflow: hidden; color: var(--tinta); }
+.horas h3 { display: flex; align-items: center; gap: 0.75rem; margin: 0; padding: 0.5rem 0.75rem; background: var(--banda); color: #0d3342; font-size: 1.25rem; }
+.horas h3:focus-visible { outline-offset: -4px; }
+.horas h3 .cielo { width: 3.25rem; height: 3.25rem; }
+.horas h3 small { display: block; margin-top: 0.125rem; font-size: var(--letra-minima); font-weight: var(--peso-medio); letter-spacing: 0; }
+.horas ol { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--linea); }
+.horas__vacio { margin: 0; padding: 0.75rem; background: var(--celeste); }
+.franja { padding: 0.625rem 0.75rem 0.75rem; background: var(--celeste); }
+.franja--llueve { background: var(--celeste-llueve); }
+.franja h4 { display: flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; margin: 0 0 0.375rem; font-size: 1.2rem; font-weight: var(--peso-fuerte); letter-spacing: -0.02em; }
+.franja__cielo { padding: 0.1875rem; border-radius: 0.375rem; background: var(--banda); }
+.franja__cielo .cielo { width: 1.875rem; height: 1.875rem; }
+.franja h4 small { margin-left: auto; padding: 0.125rem 0.5rem; border-radius: 0.375rem; background: var(--lluvia); color: var(--blanco); font-size: var(--letra-minima); letter-spacing: 0; }
+.franja dl { display: grid; grid-template-columns: 0.94fr 1fr 1.1fr; gap: 0.5rem; margin: 0; font-size: var(--letra-minima); line-height: 1.35; }
+.franja__viento { grid-column: span 2; }
+.franja dt { color: var(--tinta-suave); }
+.franja dd { margin: 0; }
+.franja dd > * { display: block; }
+.franja dd b { font-size: 1rem; font-weight: var(--peso-fuerte); }
+.franja dd .delta { display: inline-block; padding: 0 0.4375rem; border-radius: 0.375rem; font-weight: var(--peso-medio); }
+.delta--bueno { background: #cfe8d2; color: var(--verde-oscuro); }
+.delta--cuidado { background: #ffe7a3; color: var(--aviso-texto); }
+.delta--malo { background: #f8d3cd; color: #7c1f12; }
+@media (hover: hover) {
+  .dia:hover { background: var(--celeste-llueve); }
+  .dias-tira__dias button:hover:not([aria-pressed="true"]) { background: var(--celeste); }
+}
+@media (min-width: 900px) {
+  .dia__fecha { font-size: 1.05rem; }
+  .dia__cielo { height: 6.5rem; }
+  .dia__cielo > .cielo { width: 5.25rem; height: 5.25rem; }
+  .dia__noche { right: -1.5rem; bottom: -1.5rem; width: 3rem; height: 3rem; }
+  .dias li:last-child .dia__noche { right: 0.75rem; }
+  .dia__noche .cielo { width: 2.1rem; height: 2.1rem; }
+  .dia__datos { gap: 0.5rem; font-size: 1rem; }
+  .horas ol { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .franja dl { grid-template-columns: 1fr 1fr; }
+  .franja__viento { grid-column: span 1; }
+}
+@media (width < 900px) { .dia__cielo > .cielo { translate: -0.5rem -0.125rem; } }
+@media (width < 22.5rem) {
+  .pronostico__cabecera { flex-wrap: wrap; }
+  .pronostico__cabecera > :is(div, .boton) { flex: 1 1 100%; }
+  .dia__datos { padding-inline: 0.125rem; }
+  .mm { padding-inline: 0.375rem; }
+  .mm > svg { display: none; }
+  .solcito { width: 15px; height: 15px; }
+  .franja { padding-inline: 0.5rem; }
+  .franja dl { column-gap: 0.375rem; }
+}
 .zonas { display: grid; gap: 0.5rem; margin: 0 0 var(--espacio); padding: 0; list-style: none; }
-/* Botones firmes y esquinas rectas: solo el pronóstico y sus pop ups. En el celular, un poco
-   redondeadas y con botones un 10 % más chicos (pedidos del 30/12/2026) */
-.firme { --radio-firme: 0; }
-.firme .nota { border-radius: var(--radio-firme); }
-.firme :is(.boton, .lote-opcion, .aviso, .etiqueta, input, select), .pronostico.firme .pronostico__dias li { border-radius: var(--radio-firme); }
-.firme :is(.boton, .lote-opcion) { border: 2px solid var(--verde); }
-.firme .boton { font-weight: var(--peso-numero); }
-.firme .boton:not(.boton--principal, .boton--elegido) { color: var(--verde-oscuro); }
-.firme .boton--texto { padding-inline: 0.625rem; text-align: center; }
-.firme .boton--elegido { border-color: var(--monte); }
+/* Un punto medio entre recto y redondeado, solo en el pronóstico y sus pop ups: esquinas de 8 px, 10 px en los paneles, y líneas
+   de 1 px. En el celular, botones un 10 % más chicos (pedidos del 30/12/2026) */
+.firme { --radio-firme: 0.5rem; --radio-panel: 0.625rem; }
+.firme :is(.boton, .lote-opcion, .aviso, .nota, input, select) { border-radius: var(--radio-firme); }
+.firme .boton--texto { text-align: center; }
 .firme .botones > .boton { width: auto; }
 .fondo-dialogo:has(> .firme) { align-items: center; padding: var(--espacio); }
-.dialogo.firme { max-width: 30rem; border-radius: var(--radio-firme); padding-bottom: 1.125rem; }
+.dialogo.firme { max-width: 30rem; border-radius: var(--radio-panel); padding-bottom: 1.125rem; }
 @media (width < 900px) {
-  .firme { --radio-firme: 0.625rem; }
   .firme .boton { min-height: calc(var(--toque) * 0.9); font-size: 0.9rem; }
-  .firme :is(.boton--chico, .pronostico__acciones .boton) { font-size: var(--letra-minima); }
-  .pronostico__modo .boton:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
-  .pronostico__modo .boton:last-child { border-start-start-radius: 0; border-end-start-radius: 0; }
-  .franjas caption { border-radius: var(--radio-firme) var(--radio-firme) 0 0; }
-}
-@media (width < 520px) {
-  .pronostico__cabecera h2 { flex: none; }
-  .pronostico__campo { flex: 1 1 8rem; justify-content: flex-end; }
-  .pronostico__rotulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .firme .boton--chico { font-size: var(--letra-minima); }
 }
 
 /* Calendario de lluvias: celdas grandes para el dedo; celeste = llovió, borde amarillo = hoy */

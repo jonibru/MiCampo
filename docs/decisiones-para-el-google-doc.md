@@ -719,17 +719,23 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 ## 30/12/2026: el pronóstico por zona y cada 3 horas
 
-**Antes:** el pronóstico se elegía solo por campo y se veía por día. Sin ubicación, dos enlaces llevaban a las listas de campos y de zonas.
+**Antes:** el pronóstico se elegía solo por campo y se veía por día, sin humedad, Delta T ni dibujos. Sin ubicación, dos enlaces llevaban a las listas de campos y de zonas.
 
 #### RF-35, se agrega
 
-> El pronóstico de Lluvias se ve por día o cada 3 horas, en bloques fijos de 0 a 3, de 3 a 6 y así hasta las 24, desde el que está en curso hasta el fin del tercer día. Cada bloque lleva la lluvia que suma, la probabilidad, el viento y las ráfagas más altos y la temperatura mínima y máxima. Si a una de sus horas le falta un dato, ese dato no se muestra (30/12/2026).
+> El pronóstico de Lluvias muestra tres días. Cada uno lleva un dibujo del cielo de día y otro de la noche, la temperatura máxima y mínima, el viento con su rumbo, la lluvia en un rango con su probabilidad, las horas de sol y la precisión estimada. Al tocar un día, en el mismo lugar se ve cada 3 horas, en bloques fijos de 0 a 3, de 3 a 6 y así hasta las 24, desde el que está en curso. Cada bloque lleva viento y ráfagas, Delta T, humedad, temperatura y precipitación. El Delta T dice si es bueno, con cuidado o malo, con los límites de la ventana para pulverizar (RF-46), y manda la peor hora. Si a una de las horas le falta un dato, ese dato se ve como "—" (30/12/2026).
 >
-> "Seleccionar zona" abre la lista de zonas de lluvia, con los campos y lotes que usan cada una, y muestra el pronóstico de la elegida. Es solo para mirar: no cambia las zonas de los campos. Lo usan el dueño y el encargado. Desde ahí, "Agregar zona o campo", solo para el dueño, muestra en una sola lista todas las zonas y después los campos que ya tienen ubicación propia, y le carga o le cambia la ubicación al que se elija. La de una zona vale para todos sus campos, salvo el que tenga una propia. A un campo sin ubicación se la carga en Campos y lotes (30/12/2026).
+> La lluvia se muestra en rangos: 0, 0-2, 2-5, 5-10, 10-20, 20-50 y más de 50 mm (30/12/2026).
+>
+> Las horas de sol y la precisión son estimaciones propias, no datos del servicio ni mediciones. Las horas de sol salen de la nubosidad de cada hora entre la salida y la puesta del sol. La precisión va de 1 a 4: 4 para el día en que se trajo el pronóstico, 3 para el siguiente y 2 para el otro, y uno menos si la probabilidad de lluvia está entre 30 y 70 %. En pantalla dice siempre "Precisión estimada" (30/12/2026).
+>
+> Al entrar se ve el primero de la lista que tenga ubicación. "Seleccionar zona" abre una sola lista: primero todas las zonas de lluvia, con los campos y lotes que usan cada una, y después solo los campos con ubicación propia. Es solo para mirar: no cambia las zonas de los campos. Lo usan el dueño y el encargado. A una zona sin ubicación el dueño se la carga ahí mismo; al encargado le dice que se la pida. "Agregar zona o campo", solo para el dueño, muestra la misma lista y le carga o le cambia la ubicación al que se elija. La de una zona vale para todos sus campos, salvo el que tenga una propia. A un campo sin ubicación se la carga en Campos y lotes (30/12/2026).
 
 #### Registro de decisiones, filas nuevas
 
 | 30 Dic 2026 | El pronóstico se puede ver por zona de lluvia y cada 3 horas (dueño, RF-35, RF-46) | Elegir la zona trae sus campos y lotes, y con las horas se sabe en qué parte del día llueve |
 |---|---|---|
 | 30 Dic 2026 | Desde el pronóstico no se crean zonas nuevas (RF-35) | Una zona nueva cambia el promedio de lluvia de todos los días |
-| 30 Dic 2026 | Botones con más presencia en el pronóstico y sus pop ups: esquinas rectas en la compu, un poco redondeadas y más chicos en el celular (dueño) | Que se distingan mejor; el resto del panel sigue igual |
+| 30 Dic 2026 | El pronóstico y sus pop ups van con esquinas de 8 px y líneas finas, un punto medio entre recto y redondeado, y con botones más chicos en el celular (dueño) | Que se distingan sin verse duros; el resto del panel sigue igual |
+| 30 Dic 2026 | La precisión del pronóstico y las horas de sol son estimaciones propias, con reglas fijas (dueño, RF-35) | WeatherAPI no da esos datos en el plan gratuito; no agregan pedidos ni costo |
+| 30 Dic 2026 | La lluvia prevista se muestra en un rango (dueño, RF-35) | Un número exacto promete más de lo que el pronóstico puede dar |

@@ -24,7 +24,7 @@ interface PropsDialogo {
   alCerrar: () => void;
   /** Mientras algo está en curso (por ejemplo, anulando), no se cierra con Escape ni tocando el fondo. */
   bloqueado?: boolean;
-  /** Un estilo propio, por ejemplo "firme" (esquinas rectas, en el medio de la pantalla). */
+  /** Un estilo propio, por ejemplo "firme" (esquinas de 10 px, en el medio de la pantalla). */
   clase?: string;
 }
 

@@ -264,7 +264,9 @@ La animación del chimango, en blancos y grises de chapa, sale solo al abrir el 
 
 **Principal:** verde lleno, a lo ancho. **Secundario:** blanco con borde fino. **Elegido:** verde monte. **Peligro:** borde rojo; rojo lleno solo para confirmar que se anula o se borra. El texto no se parte en dos renglones, salvo `boton--texto`.
 
-**Firme** (`.firme`, 30/12/2026): esquinas rectas, borde verde de 2 px y letra más gruesa. Lo pidió el dueño solo para el pronóstico de Lluvias y sus pop ups, que van en el medio de la pantalla. En el celular (menos de 900 px) las esquinas van a 10 px y los botones miden un 10 % menos.
+**Firme** (`.firme`, 30/12/2026): un punto medio entre recto y redondeado, con esquinas de 8 px (10 px los paneles y los pop ups) y líneas de 1 px, en la compu y en el celular. Lo pidió el dueño solo para el pronóstico de Lluvias y sus pop ups, que van en el medio de la pantalla. En el celular (menos de 900 px) los botones miden un 10 % menos.
+
+**Pronóstico** (`.dias`, `.horas`, 30/12/2026): celestes propios, definidos en `.pronostico`, con una banda más fuerte para el dibujo del cielo. Los dibujos son nuestros y van llenos (`DibujoCielo.tsx`): sol, sol con nubes, nublado, lluvia, tormenta y, a la noche, despejado y nublado. Cada día es un botón entero. Un dato que falta es "—", con "Sin dato" para los lectores de pantalla.
 
 ### Cards / Containers
 
