@@ -485,7 +485,7 @@ function DetalleDeLluvias({ fecha, hoyAr, mm, lluvias, zonasContadas, zonasActiv
 export function AvisoLluviaAnulada({ lluvia }: { lluvia: Lluvia }) {
   const ref = useRef<HTMLDivElement>(null);
   // Puede quedar fuera de la vista si se anuló desde abajo de la lista.
-  useEffect(() => ref.current?.scrollIntoView?.({ block: "nearest" }), [lluvia]);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, [lluvia]);
   return (
     <div ref={ref}>
       <Aviso tipo="ok">Listo: anulaste los {formatearMm(lluvia.mm)} mm del {fechaCorta(lluvia.fecha)}.</Aviso>

@@ -213,6 +213,25 @@ describe("criterios de aceptación: ver los días con lluvia y cuánto se cargó
     expect(screen.getByText("No hay lluvias cargadas este mes.")).toBeInTheDocument();
   });
 
+  it("el aviso de anulación se puede cerrar aunque el navegador devuelva una promesa al hacer scroll", async () => {
+    const anterior = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: () => Promise.resolve() });
+    try {
+      const { usuario } = abrir("dueno");
+      const detalle = await abrirDiaDeLluvia(usuario, "mié 2/12");
+      await usuario.click(detalle.getByRole("button", { name: /Anular 25 mm/ }));
+      await usuario.click(within(screen.getByRole("dialog", { name: /^¿Anular/ })).getByRole("button", { name: "Anular" }));
+      expect(await detalle.findByText(/Listo: anulaste los 25 mm/)).toBeInTheDocument();
+      await usuario.click(detalle.getByRole("button", { name: "Volver" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(dia("miércoles 2: sin lluvia")).toHaveFocus();
+      expect(screen.getByText("Total del mes: 0 mm")).toBeInTheDocument();
+    } finally {
+      if (anterior) Object.defineProperty(Element.prototype, "scrollIntoView", anterior);
+      else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("al anular una de dos del mismo día, el día resta solo esa", async () => {
     sumar("2026-12-02", 13, "u-dueno");
     const { usuario } = abrir("dueno");
