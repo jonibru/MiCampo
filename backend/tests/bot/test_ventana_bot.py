@@ -176,7 +176,7 @@ def test_mandar_la_ubicacion_con_una_sola_zona(decir, est):
 
 
 @pytest.mark.parametrize("respuesta", [
-    "3", "El 3", "Es la tres.", "la zona 3", "Rivas", "Ribas", "Esta es la ubicación de la zona de Rivas.", "no, es la de Rivas"])
+    "3", "El 3", "Es la tres.", "la zona 3", "Rivas", "Esta es la ubicación de la zona de Rivas.", "no, es la de Rivas"])
 def test_se_pregunta_la_zona_y_se_elige_escribiendo_o_por_audio(decir, hablar, est, zonas, modelo, respuesta):
     for contestar in (decir, hablar):
         [r] = decir(PUNTO)
@@ -197,6 +197,50 @@ def test_si_nombra_un_campo_se_propone_su_zona_y_espera_el_si(decir, hablar, est
     assert set(de_zonas(est).values()) == {None}
     assert "La usa Gustavo Lasarzuk." in hablar("Sí, dale")[0].texto
     assert de_zonas(est)["Rivas"] == GUARDADO and guardadas(est)["Gustavo Lasarzuk"] is None
+
+
+def test_un_campo_con_numero_no_es_la_opcion_de_la_lista(decir, hablar, est, zonas):
+    zona(est, "Zona 1", otro_campo(est, "Campo 2"))
+    for dicho in ("Es del campo 2", "es del campo dos"):
+        assert "4. Zona 1" in decir(PUNTO)[0].texto
+        [r] = hablar(dicho)
+        assert r.texto == textos.UBICACION_DEL_CAMPO.format(campo="Campo 2", estan="está", zona="Zona 1") and r.opciones == ["Sí", "No"]
+        assert set(de_zonas(est).values()) == {None}
+    decir(PUNTO)
+    assert decir("el campo 3")[0].texto == textos.UBICACION_DE_UNA.format(zona="Rivas")      # no hay: se confirma la opción
+    decir(PUNTO)
+    assert set(de_zonas(est).values()) == {None}
+    decir("Es de la zona uno")                                   # la que se llama así, no la primera de la lista
+    assert {n for n, u in de_zonas(est).items() if u} == {"Zona 1"}
+
+
+def test_un_nombre_que_es_zona_y_campo_de_otra_se_pregunta(decir, hablar, est, zonas):
+    for contestar in (decir, hablar):
+        decir(PUNTO)
+        [r] = contestar("Gustavo Lasarzuk")
+        assert r.texto.startswith(textos.UBICACION_HOMONIMOS.format(nombre="Gustavo Lasarzuk"))
+        assert "1. Gustavo Lasarzuk\n2. Rivas\n" in r.texto and set(de_zonas(est).values()) == {None}
+    [r] = decir("la zona de Gustavo Lasarzuk")
+    assert r.texto == textos.UBICACION_DE_UNA.format(zona="Gustavo Lasarzuk") and set(de_zonas(est).values()) == {None}
+    decir("Sí")
+    assert {n for n, u in de_zonas(est).items() if u} == {"Gustavo Lasarzuk"}
+
+
+def test_un_nombre_parecido_nunca_guarda_sin_el_si(decir, hablar, est, zonas):
+    antes = ("-34.00000", "-62.00000")
+    zona(est, "La Loma Oeste", otro_campo(est, "El Bajo"), punto=antes)
+    decir(PUNTO)
+    assert "La Loma Oeste" in decir("El Bajo")[0].texto
+    for dicho in ("La Loma Este", "Sí, La Loma Este", "No, La Loma Este", "Loma"):
+        for contestar in (decir, hablar):
+            [r] = contestar(dicho)
+            assert textos.UBICACION_NO_ENTENDI in r.texto and r.opciones == ["Sí", "No"]
+            assert de_zonas(est)["La Loma Oeste"] == antes
+    decir(PUNTO)
+    assert decir("Ribas")[0].texto == textos.UBICACION_DE_UNA.format(zona="Rivas")
+    assert de_zonas(est)["Rivas"] is None
+    decir("Sí")
+    assert de_zonas(est)["Rivas"] == GUARDADO and de_zonas(est)["La Loma Oeste"] == antes
 
 
 def test_no_a_la_zona_propuesta_deja_elegir_otra(decir, est, zonas):

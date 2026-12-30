@@ -834,7 +834,11 @@ class Worker:
             if lugar is None:
                 return False
             pregunta = None if lugar.exacto else zona_ubicacion.confirmar(lugar, zonas)
-            if pregunta is not None and not (pregunta.propuesta and pregunta.propuesta == u["propuesta"] and textos.afirma(m["texto"])):
+            repetida = pregunta is not None and pregunta.propuesta is not None and pregunta.propuesta == u["propuesta"]
+            if repetida and not lugar.literal:       # un nombre parecido al de la propuesta no la confirma
+                self._repreguntar_zona(c, u)
+                return True
+            if pregunta is not None and not (repetida and textos.afirma(m["texto"])):
                 self._preguntar_zona(c, u, pregunta)
                 return True
             zona = zona_ubicacion.buscar(todas, pregunta.propuesta) if pregunta else lugar.zonas[0]

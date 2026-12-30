@@ -681,7 +681,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RB-07, se agrega
 
-> Cuando el dueño manda una ubicación, el bot pregunta de qué zona es. Se contesta escribiendo o por audio, con el número o el nombre. Si se nombra un campo, el bot propone la zona de ese campo y la guarda recién con el "Sí". Si no entiende, repite la pregunta y la deja abierta hasta 30 minutos (30/12/2026).
+> Cuando el dueño manda una ubicación, el bot pregunta de qué zona es. Se contesta escribiendo o por audio, con el número o el nombre. Si se nombra un campo, el bot propone la zona de ese campo y la guarda recién con el "Sí". También confirma un nombre parecido o uno que es de una zona y de un campo de otra. Si no entiende, repite la pregunta y la deja abierta hasta 30 minutos (30/12/2026).
 
 #### RF-46 y RB-17, cambia el cierre de la respuesta del bot
 

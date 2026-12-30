@@ -29,6 +29,7 @@ UBICACION_DE_UNA = "¿Guardo esta ubicación para la zona {zona}? La usan sus ca
 UBICACION_DE_CUAL = "¿De qué zona es esta ubicación? La usan sus campos para el pronóstico."
 UBICACION_DEL_CAMPO = "La ubicación se guarda por zona, y {campo} {estan} en la zona {zona}. ¿La guardo para esa zona?"
 UBICACION_CAMPO_VARIAS = "La ubicación se guarda por zona. Las de {campo} son estas:"
+UBICACION_HOMONIMOS = "{nombre} es una zona y también un campo que está en otra. ¿En cuál zona guardo la ubicación?"
 UBICACION_CAMPO_SIN_ZONA = ("{campo}: no tiene una zona asignada. Se la podés poner en el panel, en Zonas de lluvia. "
                             "¿De qué zona es esta ubicación?")
 UBICACION_NO_ENTENDI = "No entendí de qué zona es la ubicación. Si no la querés guardar, respondé «cancelar»."

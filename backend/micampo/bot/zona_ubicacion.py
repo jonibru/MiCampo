@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from micampo.bot import textos
-from micampo.bot.cargas.comun import elegido, tiene_todo
+from micampo.bot.cargas.comun import NUMEROS, elegido, tiene_todo
 from micampo.bot.consulta_lote import CUAL
 from micampo.operaciones.campos import Campo
 from micampo.operaciones.puntos_lluvia import Punto, Zona, clave, sonido, suena_igual
@@ -20,6 +20,7 @@ PALABRAS_NOMBRE = 6
 _MARCO = set("""a aca ahi al alli bueno campo che dale de del dije ehm eh el en era es esa ese esta este esto favor gracias guarda
 guardala guardalo guardar la las lo los mande mando me mm numero ok opcion para pertenece ponela por punto queda seria si te
 ubicacion va y zona corresponde lugar""".split())
+_DESPUES = {"por", "favor", "gracias", "dale", "ok", "che", "eh"}
 _NIEGA = {"no", "ni", "tampoco"}
 _NO_Y_SIGUE = re.compile(r"^\s*no\s*[,.;:]\s*(?=\S)", re.IGNORECASE)      # «No, es la de Rivas»
 
@@ -34,10 +35,13 @@ class Pregunta:
 
 @dataclass(frozen=True)
 class Lugar:
-    """Lo que nombró la persona: zonas o, si no, campos. `exacto`: eligió una zona y no hace falta confirmarla."""
+    """Lo que nombró la persona: zonas o, si no, campos. `exacto`: eligió una zona y no hace falta confirmarla. `literal`: dijo
+    el nombre entero, no uno parecido. `homonimo`: ese nombre es de una zona y también de un campo que está en otra."""
     zonas: Sequence[Punto | Zona] = ()
     campos: Sequence[Campo] = ()
     exacto: bool = False
+    literal: bool = False
+    homonimo: str | None = None
 
 
 def _y(nombres: Sequence[str]) -> str:
@@ -54,46 +58,91 @@ def preguntar(zonas: Sequence[Punto | Zona]) -> Pregunta:
     return de_cual(zonas)
 
 
-def _nombre(texto: str) -> str:
-    """El nombre dicho, sin lo que lo rodea ni el arranque repetido de una palabra («Lasar-Lasarzuk»)."""
-    palabras = [p for p in textos.normalizar(texto).split() if p not in _MARCO]
-    return " ".join(p for p, sigue in zip(palabras, [*palabras[1:], ""])
-                    if not (len(p) >= 3 and sonido(sigue).startswith(sonido(p))))
+def _plano(texto: str) -> str:
+    """Sin acentos ni signos, y con los números en cifras («Zona dos» es «zona 2»)."""
+    return " ".join(str(NUMEROS.get(p, p)) for p in textos.normalizar(texto).split())
+
+
+def _finales(texto: str) -> list[str]:
+    """Lo dicho, sacando de a una las palabras que van delante del nombre. Solo las de delante: en «La Loma Este», «este» es
+    parte del nombre."""
+    palabras = _plano(texto).split()
+    while palabras and palabras[-1] in _DESPUES:
+        palabras.pop()
+    finales = [" ".join(palabras)]
+    while palabras and palabras[0] in _MARCO:
+        palabras = palabras[1:]
+        finales.append(" ".join(palabras))
+    return [f for f in finales if f]
+
+
+def _formas(nombre: str) -> set[str]:
+    """Las maneras de decir ese nombre entero: «Lo de Pérez» es «Pérez» y «Campo Casa» es «Casa»."""
+    corto = _plano(clave(nombre))
+    return {_plano(nombre), corto, re.sub(r"^(?:campo|zona) (?=.)", "", corto)}
+
+
+def _sin_repetir(dicho: str) -> str:
+    """Sin el arranque repetido de una palabra («Lasar-Lasarzuk»)."""
+    palabras = dicho.split()
+    return " ".join(p for p, sigue in zip(palabras, [*palabras[1:], ""]) if not (len(p) >= 3 and sonido(sigue).startswith(sonido(p))))
+
+
+def _en_otra(zona: Punto, campos: Sequence[Campo]) -> list[Campo]:
+    """Los campos que se llaman como la zona y están en otra."""
+    suenan = {sonido(f) for f in _formas(zona.nombre)}
+    return [c for c in campos if suenan & {sonido(f) for f in _formas(c.nombre)} and {z.id for z in c.zonas} - {zona.id}]
 
 
 def leer(texto: str, zonas: Sequence[Punto], campos: Sequence[Campo], opciones: Sequence[Punto]) -> Lugar | None:
-    """La zona o el campo que nombra la respuesta, o None si no nombra ninguno o dice algo más."""
-    texto = _NO_Y_SIGUE.sub("", texto)
-    palabras = set(textos.normalizar(texto).split())
-    if palabras & _NIEGA:
-        return None
-    dijo_campo = "campo" in palabras and "zona" not in palabras
-    dicho = _nombre(texto)
-
-    def lugar(es) -> Lugar | None:
-        las = Lugar(zonas=[z for z in zonas if es(z.nombre)])
-        los = Lugar(campos=[c for c in campos if es(c.nombre)])
-        if dijo_campo and los.campos:
-            return los
-        if las.zonas:
-            return Lugar(las.zonas, exacto=len(las.zonas) == 1 and not dijo_campo)
-        return los if los.campos else None
-
-    entero = lugar(lambda nombre: clave(nombre) == clave(texto))
-    if entero is not None:
-        return entero
-    k = elegido(dicho, len(opciones))
+    """La zona o el campo que nombra la respuesta, o None si no nombra ninguno o dice algo más. Es `exacto` solo el número de
+    una opción o el nombre de una zona, si no puede ser otra cosa: un campo que se llama igual y está en otra zona, o un
+    nombre parecido, se confirman."""
+    k = elegido(texto, len(opciones))
     if k is not None:
         return Lugar([opciones[k]], exacto=True)
-    if not dicho or len(dicho.split()) > PALABRAS_NOMBRE:
+    texto = _NO_Y_SIGUE.sub("", texto)
+    palabras = set(textos.normalizar(texto).split())
+    finales = _finales(texto)
+    if palabras & _NIEGA or not finales:
         return None
-    return (lugar(lambda nombre: (_nombre(nombre) or textos.normalizar(nombre)) == dicho)
-            or lugar(lambda nombre: suena_igual(_nombre(nombre), dicho))
-            or lugar(lambda nombre: tiene_todo(set(dicho.split()), [nombre])))
+    dijo_campo = "campo" in palabras
+    dijo_zona = "zona" in palabras and not dijo_campo
+
+    las, los = ([x for x in lista if _formas(x.nombre) & set(finales)] for lista in (zonas, campos))
+    if len(las) == 1 and (not dijo_campo or _plano(las[0].nombre) in finales and "campo" in _plano(las[0].nombre).split()):
+        otros = _en_otra(las[0], campos)
+        if not otros:
+            return Lugar(las, exacto=True, literal=True)
+        if dijo_zona:
+            return Lugar(las, literal=True)
+        return Lugar(list({z.id: z for z in (*las, *(z for c in otros for z in c.zonas))}.values()), homonimo=las[0].nombre)
+    if los and not dijo_zona:
+        return Lugar(campos=los, literal=len(los) == 1)
+    if las:
+        return Lugar(las, literal=len(las) == 1)
+
+    dicho = _sin_repetir(finales[-1])
+    k = elegido(dicho, len(opciones))
+    if k is not None:                            # «la zona 3», «es la tres»; «el campo 3» puede no ser la opción
+        otro = any(_plano(dicho) in _plano(x.nombre).split() for x in (*zonas, *campos))
+        return Lugar([opciones[k]], exacto=not dijo_campo and not otro)
+    if len(dicho.split()) > PALABRAS_NOMBRE:
+        return None
+    for parecido in (lambda nombre: any(suena_igual(f, dicho) for f in _formas(nombre)),
+                     lambda nombre: tiene_todo(set(dicho.split()), [_plano(nombre)])):
+        las, los = ([x for x in lista if parecido(x.nombre)] for lista in (zonas, campos))
+        if los and not dijo_zona and (dijo_campo or not las):
+            return Lugar(campos=los)
+        if las:
+            return Lugar(las)
+    return None
 
 
 def confirmar(lugar: Lugar, zonas: Sequence[Punto]) -> Pregunta:
     """La pregunta que sigue a una respuesta que no elige una sola zona. Nunca se guarda sin otra respuesta."""
+    if lugar.homonimo:
+        return de_cual(lugar.zonas, textos.UBICACION_HOMONIMOS.format(nombre=lugar.homonimo))
     if lugar.zonas:
         return preguntar(lugar.zonas)
     nombres = _y([c.nombre for c in lugar.campos])
