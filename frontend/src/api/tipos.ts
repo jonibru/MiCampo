@@ -579,6 +579,8 @@ export interface DiaPronostico extends DatosPronostico {
   horas_sol?: number | null;
   /** El de la hora más calma. */
   viento_min_kmh?: number | null;
+  humedad_min?: number | null;
+  humedad_max?: number | null;
 }
 
 /** Una hora del día, para el gráfico. */

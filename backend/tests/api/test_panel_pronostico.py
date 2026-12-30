@@ -78,7 +78,7 @@ def test_tres_dias_para_el_dueno_y_el_encargado_con_un_solo_pedido(cliente, est,
                           "cielo": "sol", "humedad_min": 60, "humedad_max": 60, "delta_t_min": "5.5", "delta_t_max": "5.5", "delta_t_estado": "bueno"}
     assert (franjas[2]["viento_max_kmh"], franjas[2]["viento_direccion"]) == (22, "SO")     # de 15 a 18
     dia = {"lluvia_mm": "12.4", "prob_lluvia": 80, "viento_min_kmh": 10, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO",
-           "temp_min_c": 21, "temp_max_c": 34, "cielo": "lluvia", "cielo_noche": "luna", "horas_sol": 11}
+           "temp_min_c": 21, "temp_max_c": 34, "humedad_min": 60, "humedad_max": 60, "cielo": "lluvia", "cielo_noche": "luna", "horas_sol": 11}
     assert r == {"estado": "listo", "campo": {"id": str(est["campo"]), "nombre": "Campo"}, "actualizado_en": "2026-12-03T09:40:00-03:00",
                  "desactualizado": False, "dias": [{"fecha": f"2026-12-0{d}", **dia} for d in (3, 4, 5)],
                  "delta_t_limites": {"minimo": 2.0, "bueno_hasta": 8.0, "maximo": 10.0},
@@ -140,6 +140,7 @@ def test_sin_humedad_nubes_ni_condicion_el_resto_sigue(cliente, est, red):  # no
     assert [f[k] for k in ("humedad_min", "humedad_max", "delta_t_min", "delta_t_max", "delta_t_estado", "cielo")] == [None] * 6
     assert (f["temp_min_c"], f["lluvia_mm"], r["franjas"][1]["delta_t_estado"]) == (25, "0", "bueno")
     assert [d["horas_sol"] for d in r["dias"]] == [None, 11, 11]
+    assert [(d["humedad_min"], d["humedad_max"]) for d in r["dias"]] == [(None, None), (60, 60), (60, 60)]
 
 
 def test_el_de_una_zona_es_igual_y_lo_ven_los_dos(cliente, est, zona, red):  # noqa: F811

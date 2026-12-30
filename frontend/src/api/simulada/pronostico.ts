@@ -7,15 +7,15 @@ import { zonasDeUbicacion } from "./ubicacion";
 
 const EJEMPLOS: Omit<DiaPronostico, "fecha">[] = [
   {
-    lluvia_mm: "12.4", prob_lluvia: 80, viento_min_kmh: 8, viento_max_kmh: 22, rafaga_max_kmh: 38, viento_direccion: "NE", temp_min_c: 21, temp_max_c: 34,
+    lluvia_mm: "12.4", prob_lluvia: 80, viento_min_kmh: 8, viento_max_kmh: 22, rafaga_max_kmh: 38, viento_direccion: "NE", temp_min_c: 21, temp_max_c: 34, humedad_min: 38, humedad_max: 95,
     cielo: "tormenta", cielo_noche: "lluvia", horas_sol: 8,
   },
   {
-    lluvia_mm: "3.2", prob_lluvia: 45, viento_min_kmh: 9, viento_max_kmh: 16, rafaga_max_kmh: 27, viento_direccion: "E", temp_min_c: 20, temp_max_c: 30,
+    lluvia_mm: "3.2", prob_lluvia: 45, viento_min_kmh: 9, viento_max_kmh: 16, rafaga_max_kmh: 27, viento_direccion: "E", temp_min_c: 20, temp_max_c: 30, humedad_min: 55, humedad_max: 97,
     cielo: "lluvia", cielo_noche: "nubenoche", horas_sol: 7,
   },
   {
-    lluvia_mm: "0", prob_lluvia: 5, viento_min_kmh: 6, viento_max_kmh: 12, rafaga_max_kmh: null, viento_direccion: "SE", temp_min_c: 18, temp_max_c: 28,
+    lluvia_mm: "0", prob_lluvia: 5, viento_min_kmh: 6, viento_max_kmh: 12, rafaga_max_kmh: null, viento_direccion: "SE", temp_min_c: 18, temp_max_c: 28, humedad_min: 33, humedad_max: 80,
     cielo: "sol", cielo_noche: "luna", horas_sol: 13,
   },
 ];

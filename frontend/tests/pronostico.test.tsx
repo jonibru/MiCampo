@@ -32,7 +32,7 @@ describe("pronóstico en Lluvias", () => {
     expect(bloque.getByText("Campo La Loma")).toBeInTheDocument();
     expect(bloque.queryByRole("combobox")).toBeNull();
     expect(dias).toHaveLength(3);
-    expect(dias[0]).toHaveTextContent(/^Jue 3\/12 Hoy\s*Máxima 34°\s*Mínima 21°\s*Viento\s*8-22 km\/h\s*Lluvia 10-20 mm 80 %\s*Horas de sol 8 h\s*Ver horas$/);
+    expect(dias[0]).toHaveTextContent(/^Jue 3\/12 Hoy\s*Máxima 34°\s*Mínima 21°\s*Viento\s*8-22 km\/h\s*Lluvia 10-20 mm 80 %\s*Humedad 38-95 %\s*Horas de sol 8 h\s*Ver horas$/);
     expect(dias[1]).toHaveTextContent(/^Vie 4\/12 Mañana.*Máxima 30°.*Lluvia 2-5 mm 45 %.*Ver horas$/);
     expect(dias[2]).toHaveTextContent(/^Sáb 5\/12 Pasado.*Lluvia 0 mm 5 %.*Ver horas$/);
     expect(dias.map((d) => within(d).getAllByRole("img").map((i) => i.getAttribute("aria-label")))).toEqual([["Tormenta", "del NE"], ["Lluvia", "del E"], ["Sol", "del SE"]]);
@@ -440,13 +440,13 @@ describe("el día que se toca", () => {
     const dato = pronosticoSimulado({ id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO }, estadoSimulada());
     if (dato.estado !== "listo") throw new Error();
     const { delta_t_limites: _l, horas: _h, franjas: conTodo, ...viejo } = dato;
-    const dias = dato.dias.map(({ cielo: _c, cielo_noche: _n, horas_sol: _h, viento_min_kmh: _v, ...d }) => d);
+    const dias = dato.dias.map(({ cielo: _c, cielo_noche: _n, horas_sol: _h, viento_min_kmh: _v, humedad_min: _i, humedad_max: _j, ...d }) => d);
     const franjasViejas = conTodo!.map(({ cielo: _c, humedad_min: _a, humedad_max: _b, delta_t_min: _d, delta_t_max: _e, delta_t_estado: _s, ...f }) => f);
     let cuerpo: object = { ...viejo, dias, franjas: franjasViejas };
     servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json(cuerpo)));
     const primera = abrir("dueno");
     const [hoy] = await columnas();
-    expect(hoy).toHaveTextContent(/Viento\s*22 km\/h\s*Lluvia 10-20 mm 80 %\s*Horas de sol —Sin dato/);
+    expect(hoy).toHaveTextContent(/Viento\s*22 km\/h\s*Lluvia 10-20 mm 80 %\s*Humedad —Sin dato\s*Horas de sol —Sin dato/);
     expect(within(hoy).getAllByRole("img")).toHaveLength(1);
     await abrirDia(primera.usuario, 0);
     expect((await pronostico()).queryByRole("button", { name: "Mostrar gráficos" })).toBeNull();
@@ -463,11 +463,11 @@ describe("el día que se toca", () => {
   it("sin un dato del día muestra «—» y nunca 0, y un dibujo desconocido no se inventa", async () => {
     const dato = pronosticoSimulado({ id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO }, estadoSimulada());
     if (dato.estado !== "listo") throw new Error();
-    const vacio = { lluvia_mm: null, prob_lluvia: null, viento_min_kmh: null, viento_max_kmh: null, rafaga_max_kmh: null, viento_direccion: null, temp_min_c: null, temp_max_c: null, cielo: "granizo", cielo_noche: null, horas_sol: null };
+    const vacio = { lluvia_mm: null, prob_lluvia: null, viento_min_kmh: null, viento_max_kmh: null, humedad_min: null, humedad_max: null, rafaga_max_kmh: null, viento_direccion: null, temp_min_c: null, temp_max_c: null, cielo: "granizo", cielo_noche: null, horas_sol: null };
     servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json({ ...dato, dias: [{ fecha: HOY, ...vacio }] })));
     abrir("dueno");
     const [hoy] = await columnas();
-    expect(hoy.textContent!.match(/—Sin dato/g)).toHaveLength(6);
+    expect(hoy.textContent!.match(/—Sin dato/g)).toHaveLength(7);
     expect(hoy).not.toHaveTextContent(/\b0\b/);
     expect(within(hoy).queryByRole("img")).toBeNull();
   });

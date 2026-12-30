@@ -367,7 +367,7 @@ El dueño y el encargado ven el pronóstico del campo para hoy y los dos días s
   "actualizado_en": "2026-12-30T09:40:00-03:00",
   "desactualizado": false,
   "dias": [
-    { "fecha": "2026-12-30", "lluvia_mm": "12.4", "prob_lluvia": 80, "viento_min_kmh": 8, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO", "temp_min_c": 21, "temp_max_c": 34, "cielo": "lluvia", "cielo_noche": "nubenoche", "horas_sol": 8 }
+    { "fecha": "2026-12-30", "lluvia_mm": "12.4", "prob_lluvia": 80, "viento_min_kmh": 8, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO", "temp_min_c": 21, "temp_max_c": 34, "humedad_min": 38, "humedad_max": 95, "cielo": "lluvia", "cielo_noche": "nubenoche", "horas_sol": 8 }
   ],
   "franjas": [
     { "desde": "2026-12-30T09:00:00-03:00", "hasta": "2026-12-30T12:00:00-03:00", "lluvia_mm": "2.5", "prob_lluvia": 60, "viento_max_kmh": 18, "rafaga_max_kmh": 29, "viento_direccion": "NE", "temp_min_c": 24, "temp_max_c": 28, "cielo": "lluvia", "humedad_min": 55, "humedad_max": 70, "delta_t_min": "3.9", "delta_t_max": "6.8", "delta_t_estado": "bueno" }
@@ -388,7 +388,7 @@ El dueño y el encargado ven el pronóstico del campo para hoy y los dos días s
 - `delta_t_min`, `delta_t_max` y `delta_t_estado` (30/12/2026): el Delta T de las 3 horas, con la misma cuenta y los mismos límites que la ventana para pulverizar (`delta_t_limites`). `bueno`, `cuidado`, `alto` (pasa el máximo) o `bajo` (no llega al mínimo): manda la peor hora.
 - `horas_sol` (30/12/2026): **estimación nuestra**, no un dato de WeatherAPI. Suma lo que no tapan las nubes en cada hora entre la salida y la puesta del sol; de las horas de los bordes cuenta solo su parte. `null` si a una le falta la nubosidad.
 - `horas` (30/12/2026): las horas de cada uno de `dias`, para los gráficos: `{ "hora", "temp_c", "prob_lluvia", "lluvia_mm", "viento_kmh" }`. Van también las de hoy que ya pasaron. Un dato que no vino va en `null`.
-- `viento_min_kmh` (30/12/2026, solo en `dias`): el viento de la hora más calma del día. `null` si a una hora le falta.
+- `viento_min_kmh` (30/12/2026, solo en `dias`): el viento de la hora más calma del día. `null` si a una hora le falta. Igual con `humedad_min` y `humedad_max` de cada día.
 - En `dias`, `lluvia_mm` y `prob_lluvia` son de todo el día, también de las horas que ya pasaron.
 - `viento_direccion`: de dónde viene el viento a la hora en que es más fuerte, en 16 rumbos y en español (`SO`, `ONO`). Ella y la ráfaga máxima salen de las horas: si a una hora le falta el dato, van en `null`.
 - `actualizado_en`: cuándo lo trajo el backend. `desactualizado`: no se pudo renovar y se muestra el último.

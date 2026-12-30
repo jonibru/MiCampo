@@ -32,7 +32,7 @@ def instalar(rutas: APIRouter, sesion: Callable, reloj: Callable[[], datetime], 
         fechas = {d.fecha for d in dias}
         return {"estado": "listo", **de_que,
                 "actualizado_en": t.actualizado_en.isoformat(timespec="seconds"), "desactualizado": t.desactualizado,
-                "dias": [_dia(d, [m.viento for m in t.momentos if fecha_local(m.hora) == d.fecha]) for d in dias],
+                "dias": [_dia(d, [m for m in t.momentos if fecha_local(m.hora) == d.fecha]) for d in dias],
                 "horas": [_hora(m) for m in t.momentos if fecha_local(m.hora) in fechas],
                 "franjas": [_franja(f) for f in franjas(t, ahora)],
                 "delta_t_limites": dict(zip(("minimo", "bueno_hasta", "maximo"), DELTA_T)), "fuente": FUENTE, "aviso": AVISO}
@@ -73,10 +73,17 @@ def _hora(m: Momento) -> dict:
             "viento_kmh": _entero(m.viento)}
 
 
-def _dia(d: Dia, vientos: list[float | None]) -> dict:
-    """El viento mínimo es el de la hora más calma: si a una le falta, no se sabe."""
-    menor = min(vientos) if vientos and None not in vientos else None
-    return {"fecha": d.fecha.isoformat(), **_datos(d), "viento_min_kmh": _entero(menor), "cielo_noche": d.cielo_noche, "horas_sol": d.horas_sol}
+def _extremos(valores: list[float | None]) -> tuple[int | None, int | None]:
+    """El menor y el mayor de las horas. Si a una le falta el dato, no se saben."""
+    if not valores or None in valores:
+        return None, None
+    return _entero(min(valores)), _entero(max(valores))
+
+
+def _dia(d: Dia, horas: list[Momento]) -> dict:
+    humedad_min, humedad_max = _extremos([m.humedad for m in horas])
+    return {"fecha": d.fecha.isoformat(), **_datos(d), "viento_min_kmh": _extremos([m.viento for m in horas])[0],
+            "humedad_min": humedad_min, "humedad_max": humedad_max, "cielo_noche": d.cielo_noche, "horas_sol": d.horas_sol}
 
 
 def _franja(f: Franja) -> dict:

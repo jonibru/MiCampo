@@ -37,9 +37,7 @@ function diaYFecha(fecha: string, largo: boolean): string {
 }
 
 /** "8-22 km/h", como la lluvia. Sin el mínimo, solo el máximo. */
-function viento({ viento_min_kmh: min, viento_max_kmh: max }: DiaPronostico): ReactNode {
-  return con(min != null && max != null && min < max ? `${min}-${max}` : max, "km/h");
-}
+const conGuion = (min: Valor, max: Valor, unidad: string) => con(min != null && max != null && min !== max ? `${min}-${max}` : max, unidad);
 
 export function DiasPronostico({ dias, horas = [], franjas, limites, hoyAr, ahora, abierto, abrir }: {
   dias: DiaPronostico[]; horas?: HoraPronostico[]; franjas: FranjaPronostico[]; limites: Limites; hoyAr: string; ahora: number;
@@ -56,6 +54,7 @@ export function DiasPronostico({ dias, horas = [], franjas, limites, hoyAr, ahor
     </button>
   );
   const dia = dias.find((d) => d.fecha === abierto);
+  const viento = (d: DiaPronostico) => conGuion(d.viento_min_kmh, d.viento_max_kmh, "km/h");
   return (
     <>
       <ul className="columnas" aria-label="Pronóstico por día">
@@ -73,6 +72,7 @@ export function DiasPronostico({ dias, horas = [], franjas, limites, hoyAr, ahor
                 {compu ? <Renglon nombre="Viento">{viento(d)} <FlechaViento rumbo={d.viento_direccion} /></Renglon>
                   : <Renglon nombre={<>Viento <FlechaViento rumbo={d.viento_direccion} /></>}>{viento(d)}</Renglon>}
                 <Renglon nombre="Lluvia" detalle={con(d.prob_lluvia, "%")}>{rangoLluvia(d.lluvia_mm) ?? SIN_DATO}</Renglon>
+                <Renglon nombre="Humedad">{conGuion(d.humedad_min, d.humedad_max, "%")}</Renglon>
                 <Renglon nombre={<><Solcito /><span className="solo-lector">Horas de sol</span></>}>{con(d.horas_sol, "h")}</Renglon>
               </span>
               <span className="columna__ver">{d === dia ? "Cerrar" : "Ver horas"}<Flechita /></span>
