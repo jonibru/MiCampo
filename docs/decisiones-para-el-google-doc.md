@@ -626,7 +626,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RF-35, se agrega
 
-> En Lluvias se ve el pronóstico de cada campo con ubicación, para hoy y los dos días siguientes: lluvia, probabilidad, viento, ráfagas y temperatura. Si no se puede renovar, se muestra el último de menos de 24 horas, marcado como desactualizado (30/12/2026).
+> En Lluvias se ve el pronóstico de cada campo con ubicación, para hoy y los dos días siguientes: lluvia, probabilidad, viento y ráfagas. Si no se puede renovar, se muestra el último de menos de 24 horas, marcado como desactualizado (30/12/2026).
 
 #### RB-17, se agrega
 

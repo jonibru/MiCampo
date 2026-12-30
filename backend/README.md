@@ -162,21 +162,35 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 - **Un pedido por zona:** el punto se redondea a un decimal (unos 10 km), así los campos cercanos comparten el pedido. Dos campos cercanos pueden caer en cuadros distintos y gastar dos. A WeatherAPI no va nada más que ese punto.
 - **Fallas:** espera 5 segundos. Reintenta una sola vez ante 429 o 5xx, según `Retry-After` (hasta 5 segundos). Los otros 4xx, la espera agotada y la red caída no se reintentan. Después de una falla ese punto espera 1 minuto; con 401 o 403 (clave mala o cupo agotado) se frenan todos 15 minutos y queda un error en el registro.
 - **Dato viejo:** el pronóstico de un campo muestra el último de menos de 24 horas, marcado como desactualizado. Más viejo no se puede: lo prohíben los términos. La ventana para pulverizar no usa datos vencidos.
-- **La clave va en la dirección del pedido:** nunca registrar la dirección ni la excepción completa.
+- **La clave va en la dirección del pedido** (WeatherAPI solo documenta esa forma): nunca registrar la dirección ni la excepción completa. El registro dice solo el estado HTTP y el código de WeatherAPI. El panel no la recibe: siempre pide a nuestro backend.
+- **Límite por usuario:** 60 consultas por hora en el panel, entre el pronóstico de los campos y la ventana de las órdenes, salgan o no de la caché. En el bot vale el límite de mensajes por día. El cupo de WeatherAPI es uno solo para todos, y no hay un tope general propio.
 
-**Plan gratuito** (leído el 30/12/2026 en [precios](https://www.weatherapi.com/pricing.aspx) y [términos](https://www.weatherapi.com/terms.aspx)): 100.000 llamadas por mes, 10 por segundo, 3 días de pronóstico, uso comercial permitido y sin garantía de disponibilidad. Una cuenta nueva empieza con 7 días de un plan pago: hay que volver a probar cuando pase al gratuito. Al agotar el cupo contesta 403 (código 2007) hasta el mes siguiente.
+**Para publicarlo, en este orden:**
+
+1. Aplicar en Supabase la migración `20261229230000_ubicacion_de_campos.sql`. Solo agrega dos columnas que pueden ir vacías: el código anterior sigue andando con ella.
+2. Cargar `WEATHERAPI_KEY` en Northflank. Puede ir después: hasta entonces dice que no hay pronóstico.
+3. Recién ahí, el merge a `main`. **Con el código antes que la migración se rompen todas las pantallas que listan campos, y el bot**, porque leen `campo.latitud`. Para volver atrás alcanza con volver el código: las columnas pueden quedar.
+
+**Para comprobar con la clave real** (hasta ahora todo se probó con respuestas simuladas):
+
+- Si la lluvia de una hora (`precip_mm`) es la que cae antes o después de `time`. La documentación no lo dice. Mientras tanto la ventana mira las dos.
+- Si el viento por hora es el máximo de esa hora, como dice la documentación. Si es así, el mínimo de 5 km/h se cumple más fácil que en el lote.
+- Que la salida y la puesta del sol vengan en la hora local del punto.
+- Que siga andando cuando la cuenta pase de la prueba al plan gratuito.
+
+**Plan gratuito** (leído el 30/12/2026 en [precios](https://www.weatherapi.com/pricing.aspx) y [términos](https://www.weatherapi.com/terms.aspx)): 100.000 llamadas por mes, 10 por segundo, 3 días de pronóstico, uso comercial permitido y sin garantía de disponibilidad. Una cuenta nueva empieza con 7 días de un plan pago: hay que volver a probar cuando pase al gratuito. Al agotar el cupo contesta 403 (código 2007) hasta el día 1 a las 0 h UTC, que son las 21 h del último día del mes en la Argentina; si se pasa de 10 por segundo, 429, que no gasta cupo. Una clave sirve para una sola aplicación.
 
 **Atribución:** donde se muestre un dato van a la vista "WeatherAPI.com" con enlace y el aviso de que puede fallar (`FUENTE` y `AVISO`). El bot los dice en el texto.
 
-**Precisión en el norte (Salta, Formosa, Santiago del Estero):** WeatherAPI dice cubrir todo el mundo, pero no publica la resolución, los modelos ni cuánto acierta en la Argentina. No está medido. Para tener en cuenta:
+**Precisión y cobertura en el norte (Salta, Jujuy, Formosa, Chaco, Tucumán y Santiago del Estero):** WeatherAPI dice cubrir todos los países, con datos de los modelos ECMWF y GFS que renueva cada 4 a 6 horas. No publica la resolución ni cuánto acierta en la Argentina, y su radar cubre solo Estados Unidos y Europa. No está medido. Para tener en cuenta:
 
 - Las tormentas de verano son chicas y cortas: puede llover en un lote y no en el de al lado. La probabilidad dice más que los milímetros.
-- En la precordillera el viento y la temperatura cambian mucho en pocos kilómetros, y el punto se corre hasta unos 7 km al redondear.
-- El Delta T se calcula con la presión del nivel del mar. En lotes altos el real es algo mayor.
-- La documentación no aclara si la lluvia de una hora es la de antes o la de después: la ventana mira las dos y puede perder una hora buena. Se comprueba con respuestas reales.
+- Cerca de los cerros (Salta, Jujuy, Tucumán) el viento, la lluvia y la temperatura cambian mucho en pocos kilómetros, y el punto se corre hasta unos 7 km al redondear. En la llanura (Formosa, Chaco, Santiago del Estero) ese corrimiento pesa menos.
+- El Delta T se calcula con la presión del nivel del mar. El real es mayor en altura: de 0,2 a 0,4 a 1.000 m y de 0,2 a 0,6 a 1.500 m. Importa solo cerca de los límites de 8 y 10.
+- La hora del punto puede venir como la de Bolivia o Paraguay cerca de la frontera: las horas se leen de `time_epoch`, no del texto.
 - Antes de confiar conviene comparar unas semanas de pronóstico con las lluvias cargadas.
 
-**Si crece:** cada zona gasta como mucho 24 llamadas por día con 60 minutos (48 con 30), y solo si alguien mira. Aun con consultas a toda hora entran unas 138 zonas en el cupo (69 con 30 minutos); con 2 o 3 pedidos por zona por día, más de 1.000. Lo que se recuerda vive en la memoria del proceso: se pierde al publicar y, con varias instancias, cada una pediría por su lado. En ese caso hay que pasarlo a la base o a una caché compartida, igual que los límites de pedidos. El plan siguiente (Starter) costaba US$ 7 por mes, con 3 millones de llamadas y 7 días.
+**Si crece:** cada zona gasta como mucho 24 llamadas por día con 60 minutos (48 con 30), y solo si alguien mira. Aun con consultas a toda hora entran unas 138 zonas en el cupo (69 con 30 minutos); con 2 o 3 pedidos por zona por día, más de 1.000. Lo que se recuerda vive en la memoria del proceso: se pierde al publicar y, con varias instancias, cada una pediría por su lado. En ese caso hay que pasarlo a la base o a una caché compartida, igual que los límites de pedidos. El plan siguiente (Starter) costaba US$ 7 por mes, con 3 millones de llamadas, 20 por segundo y 7 días. Las señales para pasar son el error "WeatherAPI rechaza la cuenta" con código 2007 en el registro, o más de 3.000 llamadas por día en el tablero de WeatherAPI.
 
 ## Correr el servicio
 
