@@ -97,3 +97,19 @@ def test_la_lluvia_y_la_rafaga_de_la_hora_en_que_arranca_tambien_cuentan():
     """No se sabe si lo anotado a las 8 pasó antes o después de las 8."""
     assert v.calcular(tiempo({a_las(8): {"lluvia": 1.0}}), AHORA).dia.desde == a_las(9)
     assert v.calcular(tiempo({a_las(8): {"rafaga": 30.0}}), AHORA).dia.desde == a_las(9)
+
+
+@pytest.mark.parametrize("deltas, estado", [
+    ((2.0, 5.0, 8.0), "bueno"), ((5.0, 8.1, 5.0), "cuidado"), ((9.0, 10.0, 9.0), "cuidado"), ((5.0, 10.1, 5.0), "alto"), ((9.0, 1.9, 5.0), "bajo"),
+    ((1.0, 11.0, 5.0), "alto")])
+def test_en_varias_horas_manda_el_peor_delta_t_con_los_limites_de_la_ventana(monkeypatch, deltas, estado):
+    monkeypatch.setattr(v, "delta_t", lambda temperatura, _humedad: temperatura)
+    horas = [tiempo(temperatura=d).momentos[0] for d in deltas]
+    assert v.delta_t_de(horas) == (min(deltas), max(deltas), estado)
+
+
+@pytest.mark.parametrize("dato", ["temperatura", "humedad"])
+def test_sin_una_hora_no_hay_delta_t(dato):
+    horas = tiempo({a_las(1): {dato: None}}).momentos
+    assert v.delta_t_de(horas[:3]) == v.delta_t_de(()) == (None, None, None)
+    assert v.delta_t_de(horas[2:5])[2] == "bueno"

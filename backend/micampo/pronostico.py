@@ -45,6 +45,20 @@ RECORDADOS = 500
 _RUMBOS = {"N": "N", "NNE": "NNE", "NE": "NE", "ENE": "ENE", "E": "E", "ESE": "ESE", "SE": "SE", "SSE": "SSE", "S": "S",
            "SSW": "SSO", "SW": "SO", "WSW": "OSO", "W": "O", "WNW": "ONO", "NW": "NO", "NNW": "NNO"}
 
+# Qué se dibuja con cada condición de WeatherAPI, de día y de noche. Los códigos son los de
+# https://www.weatherapi.com/docs/weather_conditions.json (30/12/2026: son 60). La niebla va como nublado y el aguanieve como
+# lluvia. Quedan afuera, sin dibujo, el humo y el polvo (1012 a 1048, salvo la neblina, 1030) y la nieve: no hay uno que los
+# muestre sin engañar. Un código que no está tampoco se dibuja.
+_CIELOS = {codigo: dibujos for dibujos, codigos in (
+    (("sol", "luna"), (1000,)),
+    (("solnube", "nubenoche"), (1003,)),
+    (("nube", "nubenoche"), (1006, 1009, 1030, 1135, 1147)),
+    (("lluvia", "lluvia"), (1063, 1069, 1072, 1150, 1153, 1168, 1171, 1180, 1183, 1186, 1189, 1192, 1195, 1198, 1201, 1204, 1207, 1237,
+                            1240, 1243, 1246, 1249, 1252, 1261, 1264)),
+    (("tormenta", "tormenta"), (1087, 1273, 1276, 1279, 1282))) for codigo in codigos}
+_SEVERIDAD = {"sol": 0, "luna": 0, "solnube": 1, "nubenoche": 1, "nube": 2, "lluvia": 3, "tormenta": 4}
+PROB_DUDOSA = (30, 70)                     # % de lluvia: puede pasar cualquiera de las dos cosas
+
 
 class PronosticoNoDisponible(Exception):
     """El servicio no contestó, o contestó algo que no se entiende."""
@@ -61,6 +75,8 @@ class Momento:
     lluvia: float | None             # mm
     prob_lluvia: float | None        # %
     viento_direccion: str | None = None              # de dónde viene, en español («SO»)
+    nubes: float | None = None                       # % de cielo tapado
+    cielo: str | None = None                         # el dibujo (_CIELOS)
 
 
 @dataclass(frozen=True)
@@ -75,6 +91,10 @@ class Franja:
     viento_direccion: str | None     # a la hora de más viento
     temp_min: float | None           # °C
     temp_max: float | None
+    humedad_min: float | None = None                 # %
+    humedad_max: float | None = None
+    cielo: str | None = None                         # el más severo
+    horas: tuple[Momento, ...] = ()                  # las 3; vacío si falta alguna
 
 
 @dataclass(frozen=True)
@@ -87,6 +107,9 @@ class Dia:
     viento_direccion: str | None     # de dónde viene a la hora de más viento, en español («SO»)
     temp_min: float | None           # °C
     temp_max: float | None
+    cielo: str | None = None
+    cielo_noche: str | None = None                   # desde que se pone el sol
+    horas_sol: int | None = None                     # estimadas (_horas_sol)
 
 
 @dataclass(frozen=True)
@@ -220,7 +243,45 @@ def _momento(h: dict) -> Momento:
     # Con time_epoch y no con el texto: cerca de Bolivia la hora local del punto puede ser otra.
     return Momento(datetime.fromtimestamp(h["time_epoch"], ZONA), _numero(h, "temp_c", -60, 60), _numero(h, "humidity", 0, 100),
                    _numero(h, "wind_kph", 0, 400), _numero(h, "gust_kph", 0, 400), _numero(h, "precip_mm", 0, 2000),
-                   _numero(h, "chance_of_rain", 0, 100), _RUMBOS.get(h.get("wind_dir")))
+                   _numero(h, "chance_of_rain", 0, 100), _RUMBOS.get(h.get("wind_dir")),
+                   _numero(h, "cloud", 0, 100), _cielo(h, h.get("is_day")))
+
+
+def _cielo(datos: dict, de_dia: object) -> str | None:
+    """El dibujo de esa condición. None si no vino, si no se sabe si es de día o si el código no está en la tabla."""
+    condicion = datos.get("condition")
+    codigo = condicion.get("code") if isinstance(condicion, dict) else None
+    dibujos = _CIELOS.get(codigo) if isinstance(codigo, int) else None
+    return dibujos[0 if de_dia else 1] if dibujos and de_dia in (0, 1) else None
+
+
+def _mas_severo(cielos: list[str | None]) -> str | None:
+    """A igual severidad, el de la primera hora."""
+    return _de_todas(lambda todos: max(todos, key=_SEVERIDAD.__getitem__), cielos)
+
+
+def _horas_sol(momentos: list[Momento], sale: datetime, pone: datetime) -> int | None:
+    """Estimación nuestra, no un dato del servicio: cada hora entre la salida y la puesta suma lo que no tapan las nubes, y las
+    de los bordes, solo su parte. None si a alguna le falta la nubosidad."""
+    por_hora = {m.hora: m.nubes for m in momentos}
+    hora, total = sale.replace(minute=0, second=0), 0.0
+    while hora < pone:
+        nubes = por_hora.get(hora)
+        if nubes is None:
+            return None
+        fin = hora + timedelta(hours=1)
+        total += (min(fin, pone) - max(hora, sale)) / timedelta(hours=1) * (1 - nubes / 100)
+        hora = fin
+    return round(total)
+
+
+def precision(dia: Dia, actualizado_en: datetime) -> int | None:
+    """Cuánto confiar en ese día, de 1 a 4. Es una estimación nuestra, no una medición: 4 para el día en que se trajo el
+    pronóstico, 3 para el siguiente y 2 para el otro; uno menos si la probabilidad de lluvia es dudosa."""
+    if dia.prob_lluvia is None:
+        return None
+    lejos = (dia.fecha - actualizado_en.astimezone(ZONA).date()).days
+    return max(1, 4 - lejos - (PROB_DUDOSA[0] <= dia.prob_lluvia <= PROB_DUDOSA[1]))
 
 
 def _de_todas(cuenta: Callable, valores: list[float | None]) -> float | None:
@@ -240,7 +301,7 @@ def _dia(d: dict, momentos: list[Momento]) -> Dia:
     dia = d["day"]
     return Dia(date.fromisoformat(d["date"]), _numero(dia, "totalprecip_mm", 0, 2000), _numero(dia, "daily_chance_of_rain", 0, 100),
                _numero(dia, "maxwind_kph", 0, 400), _de_todas(max, [m.rafaga for m in momentos]), _rumbo(momentos),
-               _numero(dia, "mintemp_c", -60, 60), _numero(dia, "maxtemp_c", -60, 60))
+               _numero(dia, "mintemp_c", -60, 60), _numero(dia, "maxtemp_c", -60, 60), _cielo(dia, 1))
 
 
 def franjas(tiempo: Tiempo, ahora: datetime) -> list[Franja]:
@@ -257,10 +318,11 @@ def franjas(tiempo: Tiempo, ahora: datetime) -> list[Franja]:
             if None in horas:
                 salida.append(Franja(desde, hasta, *[None] * 7))
                 continue
-            temperaturas = [m.temperatura for m in horas]
+            temperaturas, humedades = [m.temperatura for m in horas], [m.humedad for m in horas]
             salida.append(Franja(desde, hasta, _de_todas(sum, [m.lluvia for m in horas]), _de_todas(max, [m.prob_lluvia for m in horas]),
                                  _de_todas(max, [m.viento for m in horas]), _de_todas(max, [m.rafaga for m in horas]), _rumbo(horas),
-                                 _de_todas(min, temperaturas), _de_todas(max, temperaturas)))
+                                 _de_todas(min, temperaturas), _de_todas(max, temperaturas), _de_todas(min, humedades),
+                                 _de_todas(max, humedades), _mas_severo([m.cielo for m in horas]), tuple(horas)))
     return salida
 
 
@@ -277,4 +339,9 @@ def leer(datos: dict) -> Tiempo:
                          for que in ("sunrise", "sunset")))
     if not momentos:
         raise ValueError("vino vacío")
+    for n, (sale, pone) in enumerate(sol):
+        # La noche que empieza ese día: hasta que vuelve a salir el sol o hasta la última hora que haya.
+        amanece = sol[n + 1][0] if n + 1 < len(sol) else datetime.max.replace(tzinfo=ZONA)
+        noche = [m.cielo for m in momentos if pone <= m.hora < amanece]
+        dias[n] = replace(dias[n], cielo_noche=_mas_severo(noche), horas_sol=_horas_sol(momentos, sale, pone))
     return Tiempo(tuple(momentos), tuple(sol), tuple(dias))

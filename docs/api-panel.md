@@ -367,11 +367,12 @@ El dueño y el encargado ven el pronóstico del campo para hoy y los dos días s
   "actualizado_en": "2026-12-30T09:40:00-03:00",
   "desactualizado": false,
   "dias": [
-    { "fecha": "2026-12-30", "lluvia_mm": "12.4", "prob_lluvia": 80, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO", "temp_min_c": 21, "temp_max_c": 34 }
+    { "fecha": "2026-12-30", "lluvia_mm": "12.4", "prob_lluvia": 80, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO", "temp_min_c": 21, "temp_max_c": 34, "cielo": "lluvia", "cielo_noche": "nubenoche", "horas_sol": 8, "precision": 4 }
   ],
   "franjas": [
-    { "desde": "2026-12-30T09:00:00-03:00", "hasta": "2026-12-30T12:00:00-03:00", "lluvia_mm": "2.5", "prob_lluvia": 60, "viento_max_kmh": 18, "rafaga_max_kmh": 29, "viento_direccion": "NE", "temp_min_c": 24, "temp_max_c": 28 }
+    { "desde": "2026-12-30T09:00:00-03:00", "hasta": "2026-12-30T12:00:00-03:00", "lluvia_mm": "2.5", "prob_lluvia": 60, "viento_max_kmh": 18, "rafaga_max_kmh": 29, "viento_direccion": "NE", "temp_min_c": 24, "temp_max_c": 28, "cielo": "lluvia", "humedad_min": 55, "humedad_max": 70, "delta_t_min": "3.9", "delta_t_max": "6.8", "delta_t_estado": "bueno" }
   ],
+  "delta_t_limites": { "minimo": 2.0, "bueno_hasta": 8.0, "maximo": 10.0 },
   "fuente": { "nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/" },
   "aviso": "Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: consultá también al Servicio Meteorológico Nacional."
 }
@@ -380,6 +381,10 @@ El dueño y el encargado ven el pronóstico del campo para hoy y los dos días s
 - `estado`: `listo`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer y no hay uno de menos de 24 horas). Los últimos dos vienen solos.
 - `dias`: hasta 3. Los que ya pasaron no vienen, así que un pronóstico guardado de ayer trae 2. Un dato que no vino va en `null`, nunca en 0.
 - `franjas` (30/12/2026): bloques fijos de 3 horas de la Argentina (de 0 a 3, de 3 a 6 y así hasta las 24), desde el que está en curso hasta el fin del último de `dias`. `lluvia_mm` es la suma; `prob_lluvia`, `viento_max_kmh` y `rafaga_max_kmh`, el máximo; `viento_direccion`, la de la hora de más viento. Si a alguna de las 3 horas le falta un dato, ese dato va en `null`: nunca en 0 ni parcial.
+- `cielo` y `cielo_noche` (30/12/2026): qué dibujar. `sol`, `solnube`, `nube`, `lluvia`, `tormenta`, `luna` o `nubenoche`, según el [código de condición de WeatherAPI](https://www.weatherapi.com/docs/weather_conditions.json) y si es de día. El `cielo` del día es el resumen del servicio; el de una franja y el de la noche, el más severo de sus horas. La noche va desde que se pone el sol hasta que sale, con las horas que haya. La niebla va como `nube` y el aguanieve como `lluvia`. Con nieve, humo, polvo o un código desconocido va en `null`.
+- `delta_t_min`, `delta_t_max` y `delta_t_estado` (30/12/2026): el Delta T de las 3 horas, con la misma cuenta y los mismos límites que la ventana para pulverizar (`delta_t_limites`). `bueno`, `cuidado`, `alto` (pasa el máximo) o `bajo` (no llega al mínimo): manda la peor hora.
+- `horas_sol` (30/12/2026): **estimación nuestra**, no un dato de WeatherAPI. Suma lo que no tapan las nubes en cada hora entre la salida y la puesta del sol; de las horas de los bordes cuenta solo su parte. `null` si a una le falta la nubosidad.
+- `precision` (30/12/2026): **estimación nuestra**, no una medición. 4 para el día en que se trajo el pronóstico, 3 para el siguiente y 2 para el otro; uno menos si `prob_lluvia` está entre 30 y 70, y nunca menos de 1. `null` si falta `prob_lluvia`.
 - En `dias`, `lluvia_mm` y `prob_lluvia` son de todo el día, también de las horas que ya pasaron.
 - `viento_direccion`: de dónde viene el viento a la hora en que es más fuerte, en 16 rumbos y en español (`SO`, `ONO`). Ella y la ráfaga máxima salen de las horas: si a una hora le falta el dato, van en `null`.
 - `actualizado_en`: cuándo lo trajo el backend. `desactualizado`: no se pudo renovar y se muestra el último.

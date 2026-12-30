@@ -72,12 +72,14 @@ def test_tres_dias_para_el_dueno_y_el_encargado_con_un_solo_pedido(cliente, est,
     franjas = r.pop("franjas")
     assert (len(franjas), franjas[-1]["hasta"]) == (21, "2026-12-06T00:00:00-03:00")       # a las 9:40: la de 9 a 12 es la primera
     assert franjas[0] == {"desde": "2026-12-03T09:00:00-03:00", "hasta": "2026-12-03T12:00:00-03:00", "lluvia_mm": "0", "prob_lluvia": 0,
-                          "viento_max_kmh": 10, "rafaga_max_kmh": 26, "viento_direccion": "N", "temp_min_c": 25, "temp_max_c": 25}
+                          "viento_max_kmh": 10, "rafaga_max_kmh": 26, "viento_direccion": "N", "temp_min_c": 25, "temp_max_c": 25,
+                          "cielo": "sol", "humedad_min": 60, "humedad_max": 60, "delta_t_min": "5.5", "delta_t_max": "5.5", "delta_t_estado": "bueno"}
     assert (franjas[2]["viento_max_kmh"], franjas[2]["viento_direccion"]) == (22, "SO")     # de 15 a 18
     dia = {"lluvia_mm": "12.4", "prob_lluvia": 80, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO",
-           "temp_min_c": 21, "temp_max_c": 34}
+           "temp_min_c": 21, "temp_max_c": 34, "cielo": "lluvia", "cielo_noche": "luna", "horas_sol": 11}
     assert r == {"estado": "listo", "campo": {"id": str(est["campo"]), "nombre": "Campo"}, "actualizado_en": "2026-12-03T09:40:00-03:00",
-                 "desactualizado": False, "dias": [{"fecha": f"2026-12-0{d}", **dia} for d in (3, 4, 5)],
+                 "desactualizado": False, "dias": [{"fecha": f"2026-12-0{d}", **dia, "precision": 7 - d} for d in (3, 4, 5)],
+                 "delta_t_limites": {"minimo": 2.0, "bueno_hasta": 8.0, "maximo": 10.0},
                  "fuente": {"nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/"}, "aviso": AVISO}
     assert ok(pedir(cliente, est, "h_dueno")) == {**r, "franjas": franjas}
     assert len(red.urls) == 1 and "secreta" not in str(r)
@@ -90,7 +92,7 @@ def test_dato_viejo_sin_los_dias_que_pasaron_y_la_ventana_no_lo_usa(cliente, est
     reloj.hora += timedelta(hours=20)
     r = ok(pedir(cliente, est))
     assert (r["desactualizado"], r["actualizado_en"]) == (True, "2026-12-03T09:40:00-03:00")
-    assert [d["fecha"] for d in r["dias"]] == ["2026-12-04", "2026-12-05"]
+    assert [(d["fecha"], d["precision"]) for d in r["dias"]] == [("2026-12-04", 3), ("2026-12-05", 2)]    # cuenta desde que se trajo
     assert r["franjas"][0]["desde"] == "2026-12-04T03:00:00-03:00"                     # son las 5:40 del otro día
     o = guardar(cliente, est)
     assert ok(cliente.get(f"/api/ordenes/{o['id']}/ventana", headers=est["h_dueno"])) == {"estado": "no_disponible"}
@@ -107,7 +109,7 @@ def test_lo_que_no_vino_va_en_null(cliente, est, red):  # noqa: F811
     ubicar(cliente, est)
     red.respuestas[0]["forecast"]["forecastday"][0]["day"] = {}
     dia = ok(pedir(cliente, est))["dias"][0]
-    assert [dia[k] for k in ("lluvia_mm", "prob_lluvia", "viento_max_kmh", "temp_min_c", "temp_max_c")] == [None] * 5
+    assert [dia[k] for k in ("lluvia_mm", "prob_lluvia", "viento_max_kmh", "temp_min_c", "temp_max_c", "cielo", "precision")] == [None] * 7
 
 
 def test_una_franja_con_una_hora_sin_lluvia_va_en_null(cliente, est, red):  # noqa: F811
@@ -115,6 +117,18 @@ def test_una_franja_con_una_hora_sin_lluvia_va_en_null(cliente, est, red):  # no
     red.respuestas[0]["forecast"]["forecastday"][0]["hour"][10]["precip_mm"] = None
     franjas = ok(pedir(cliente, est))["franjas"]
     assert [f["lluvia_mm"] for f in franjas[:2]] == [None, "0"] and franjas[0]["viento_max_kmh"] == 10
+
+
+def test_sin_humedad_nubes_ni_condicion_el_resto_sigue(cliente, est, red):  # noqa: F811
+    ubicar(cliente, est)
+    hora = red.respuestas[0]["forecast"]["forecastday"][0]["hour"][10]
+    for dato in ("humidity", "cloud", "condition"):
+        del hora[dato]
+    r = ok(pedir(cliente, est))
+    f = r["franjas"][0]
+    assert [f[k] for k in ("humedad_min", "humedad_max", "delta_t_min", "delta_t_max", "delta_t_estado", "cielo")] == [None] * 6
+    assert (f["temp_min_c"], f["lluvia_mm"], r["franjas"][1]["delta_t_estado"]) == (25, "0", "bueno")
+    assert [d["horas_sol"] for d in r["dias"]] == [None, 11, 11]
 
 
 def test_el_de_una_zona_es_igual_y_lo_ven_los_dos(cliente, est, zona, red):  # noqa: F811

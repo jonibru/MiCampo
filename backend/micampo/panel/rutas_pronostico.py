@@ -12,8 +12,9 @@ from micampo.fechas import fecha_local
 from micampo.operaciones.campos import obtener_campo
 from micampo.operaciones.puntos_lluvia import obtener_punto
 from micampo.operaciones.ubicacion import Ubicacion
+from micampo.operaciones.ventana import DELTA_T, delta_t_de
 from micampo.panel.datos import numero_json, uuid_de
-from micampo.pronostico import AVISO, FUENTE, Dia, Franja, PronosticoNoDisponible, franjas
+from micampo.pronostico import AVISO, FUENTE, Dia, Franja, PronosticoNoDisponible, franjas, precision
 
 
 def instalar(rutas: APIRouter, sesion: Callable, reloj: Callable[[], datetime], pedir_tiempo: Callable) -> None:
@@ -29,8 +30,9 @@ def instalar(rutas: APIRouter, sesion: Callable, reloj: Callable[[], datetime], 
         ahora = reloj()
         return {"estado": "listo", **de_que,
                 "actualizado_en": t.actualizado_en.isoformat(timespec="seconds"), "desactualizado": t.desactualizado,
-                "dias": [_dia(d) for d in t.dias if d.fecha >= fecha_local(ahora)],
-                "franjas": [_franja(f) for f in franjas(t, ahora)], "fuente": FUENTE, "aviso": AVISO}
+                "dias": [_dia(d, t.actualizado_en) for d in t.dias if d.fecha >= fecha_local(ahora)],
+                "franjas": [_franja(f) for f in franjas(t, ahora)],
+                "delta_t_limites": dict(zip(("minimo", "bueno_hasta", "maximo"), DELTA_T)), "fuente": FUENTE, "aviso": AVISO}
 
     @rutas.get("/campos/{campo_id}/pronostico")
     def pronostico(request: Request, campo_id: str):
@@ -50,16 +52,25 @@ def _entero(valor: float | None) -> int | None:
     return None if valor is None else round(valor)
 
 
+def _un_decimal(valor: float | None) -> str | None:
+    return None if valor is None else numero_json(Decimal(f"{valor:.1f}"))
+
+
 def _datos(d: Dia | Franja) -> dict:
     """Lo que no vino va en null, nunca en 0."""
-    return {"lluvia_mm": None if d.lluvia is None else numero_json(Decimal(f"{d.lluvia:.1f}")),
+    return {"lluvia_mm": _un_decimal(d.lluvia),
             "prob_lluvia": _entero(d.prob_lluvia), "viento_max_kmh": _entero(d.viento_max), "rafaga_max_kmh": _entero(d.rafaga_max),
-            "viento_direccion": d.viento_direccion, "temp_min_c": _entero(d.temp_min), "temp_max_c": _entero(d.temp_max)}
+            "viento_direccion": d.viento_direccion, "temp_min_c": _entero(d.temp_min), "temp_max_c": _entero(d.temp_max),
+            "cielo": d.cielo}
 
 
-def _dia(d: Dia) -> dict:
-    return {"fecha": d.fecha.isoformat(), **_datos(d)}
+def _dia(d: Dia, actualizado_en: datetime) -> dict:
+    return {"fecha": d.fecha.isoformat(), **_datos(d), "cielo_noche": d.cielo_noche, "horas_sol": d.horas_sol,
+            "precision": precision(d, actualizado_en)}
 
 
 def _franja(f: Franja) -> dict:
-    return {"desde": f.desde.isoformat(), "hasta": f.hasta.isoformat(), **_datos(f)}
+    menor, mayor, estado = delta_t_de(f.horas)
+    return {"desde": f.desde.isoformat(), "hasta": f.hasta.isoformat(), **_datos(f), "humedad_min": _entero(f.humedad_min),
+            "humedad_max": _entero(f.humedad_max), "delta_t_min": _un_decimal(menor), "delta_t_max": _un_decimal(mayor),
+            "delta_t_estado": estado}
