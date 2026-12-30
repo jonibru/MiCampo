@@ -24,6 +24,8 @@ from micampo.bot.adelanto import adivinar
     ("cuánto glifosato queda", "consulta"),
     ("Qué labores se hicieron en el lote 3", "consulta"),
     ("Mostrame las compras de octubre", "consulta"),
+    ("va a llover mañana", "consulta"),                                       # un audio, sin signos
+    ("quiero fumigar, va a llover mañana", "consulta"),
 ])
 def test_adivina_el_tipo_por_las_palabras(texto, tipo):
     assert adivinar(texto) == tipo

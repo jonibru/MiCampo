@@ -660,3 +660,20 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### RF-44, se agrega
 
 > El detalle de un lote muestra las silobolsas que están ahí: cuántas son, el total por grano y, de cada una, su grano y las toneladas que le quedan. No van las vacías ni las que están en otro lote o en la casa, aunque el grano sea de ese lote. Las ven el dueño y el encargado (30/12/2026).
+
+## 30/12/2026: preguntarle al bot si va a llover
+
+**Antes:** RB-27 ponía "¿va a llover mañana?" como ejemplo de lo que el bot no contesta.
+
+#### RB-27, cambia el ejemplo
+
+> Ante cualquier otro mensaje (por ejemplo, "¿a cuánto está el dólar?") responde con el texto fijo. El pronóstico ya es una consulta (30/12/2026).
+
+#### RB-17, se agrega
+
+> También se puede preguntar si va a llover, en un lote, un campo o todos. El bot contesta con el pronóstico de hoy y los dos días siguientes, los mismos números que Lluvias en el panel. Si la persona dice que quiere fumigar, agrega la ventana para pulverizar (RF-46). Lo ven el dueño y el encargado (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | El bot contesta si va a llover (dueño, RB-17, RB-27) | Es lo primero que se pregunta antes de fumigar, y el pronóstico ya estaba en el panel |
+|---|---|---|

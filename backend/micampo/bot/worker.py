@@ -92,7 +92,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consulta_lote, consulta_ventana, consultas, contexto, deshacer, errores, textos
+from micampo.bot import consulta_lote, consulta_pronostico, consulta_ventana, consultas, contexto, deshacer, errores, textos
 from micampo.bot.adelanto import CONSULTA, adivinar
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
@@ -744,11 +744,12 @@ class Worker:
         self._enviar(c, salida)
 
     def _clima(self, c: Contexto, eleccion: dict) -> consulta_ventana.Clima | None:
-        """El pronóstico para la consulta «ventana». Se pide entre dos transacciones: ninguna espera a otro servicio."""
-        if eleccion.get("consulta") != "ventana":
+        """El tiempo, para la ventana y el pronóstico. Se pide entre dos transacciones: ninguna espera a otro servicio."""
+        de_que = {"ventana": consulta_ventana, **dict.fromkeys(consulta_pronostico.CONSULTAS, consulta_pronostico)}.get(eleccion.get("consulta"))
+        if de_que is None:
             return None
         with self._tx(c, c.mensaje["id"]) as conn:
-            puntos = consulta_ventana.ubicaciones(conn, eleccion)
+            puntos = de_que.ubicaciones(conn, eleccion)
         return consulta_ventana.pedir(self.pronostico, puntos, self.reloj())
 
     def _ubicacion(self, c: Contexto, pendiente: dict | None) -> None:

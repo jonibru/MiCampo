@@ -19,6 +19,7 @@ PALABRAS: list[tuple[str | None, re.Pattern]] = [(tipo, re.compile(patron)) for 
     (None, r"puedo|ayuda|entendes|\bcomo (te|se|hago|cargo)\b"),            # la ayuda no lleva otra llamada
     (None, r"equivoq|borra|cargaste|correg|anula|cancel|suspend|elimin"),   # cambiar algo ya cargado es otra llamada
     (CONSULTA, r"^\?|^(cuant|cuando|que|quien|mostrame|decime)"),
+    (CONSULTA, r"\bva a llover\b|\bpronostico\b"),                          # sin signos: «quiero fumigar, va a llover mañana»
     ("cosecha", r"\b(cosech|trill)"),
     ("alquiler_grano", r"\balquiler"),                                      # «le entregué 20 toneladas a Sánchez por el alquiler»
     ("silobolsa_vacia", r"\b(se vacio|vaciamos|vacie|quedo vacia)\b"),

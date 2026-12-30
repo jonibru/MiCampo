@@ -332,7 +332,7 @@ def test_membresia_dada_de_baja_no_carga(worker, canal, admin, enviar, est):
 
 
 def test_fuera_de_tema(worker, canal, admin, enviar, est):
-    m = enviar(est["tel_dueno"], "¿va a llover mañana?")
+    m = enviar(est["tel_dueno"], "qué lindo día")
     worker.procesar_todo()
     assert canal.ultimo().texto == textos.FUERA_DE_TEMA
     assert estado(admin, m) == "fuera_de_tema"

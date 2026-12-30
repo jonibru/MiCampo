@@ -31,10 +31,10 @@ class Clima:
     tiempos: dict[Ubicacion, Tiempo] = field(default_factory=dict)
 
 
-def _campos(conn: psycopg.Connection, eleccion: dict) -> tuple[str, list[Campo]] | str:
+def campos_de(conn: psycopg.Connection, eleccion: dict, falta: str = FALTA, pregunta: str = "¿cuándo puedo fumigar") -> tuple[str, list[Campo]] | str:
     """Cómo se nombra el lugar y sus campos, o el texto para responder si no se sabe cuál es."""
-    lugar = consulta_lote.resolver_lugar(conn, eleccion.get("lote"), eleccion.get("campo"), falta=FALTA,
-                                         pregunta="¿cuándo puedo fumigar", todo=True)
+    lugar = consulta_lote.resolver_lugar(conn, eleccion.get("lote"), eleccion.get("campo"), falta=falta,
+                                         pregunta=pregunta, todo=True)
     if isinstance(lugar, str):
         return lugar
     ids = set(lugar.lote_ids)
@@ -43,7 +43,7 @@ def _campos(conn: psycopg.Connection, eleccion: dict) -> tuple[str, list[Campo]]
 
 def ubicaciones(conn: psycopg.Connection, eleccion: dict) -> list[Ubicacion]:
     """Los puntos de los que hace falta el pronóstico."""
-    r = _campos(conn, eleccion)
+    r = campos_de(conn, eleccion)
     return [] if isinstance(r, str) else [c.ubicacion for c in r[1] if c.ubicacion][:MAX_CAMPOS]
 
 
@@ -66,7 +66,7 @@ def _parte(titulo: str, v: Ventana | None, motivo: str | None) -> str:
 
 def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> tuple[str, dict]:
     detalle = {"consulta": "ventana"}
-    r = _campos(conn, eleccion)
+    r = campos_de(conn, eleccion)
     if isinstance(r, str):
         return r, {**detalle, "resultado": "sin_lugar"}
     donde, campos = r
@@ -76,6 +76,12 @@ def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> 
         return SIN_UBICACION.format(campo=cual), {**detalle, "resultado": "sin_ubicacion"}
     if clima is None or not any(c.ubicacion in clima.tiempos for c in con[:MAX_CAMPOS]):
         return SIN_PRONOSTICO, {**detalle, "resultado": "sin_pronostico"}
+    partes = ventanas(donde, campos, con, clima)
+    return "\n\n".join([*partes, f"{MEDIR}\n{PIE}"]), {**detalle, "resultado": "lista", "campos": [str(c.id) for c in con[:MAX_CAMPOS]]}
+
+
+def ventanas(donde: str, campos: list[Campo], con: list[Campo], clima: Clima) -> list[str]:
+    """Los párrafos con la ventana de cada campo. `con`: los que tienen ubicación."""
     partes = []
     for c in con[:MAX_CAMPOS]:
         tiempo = clima.tiempos.get(c.ubicacion)
@@ -90,4 +96,4 @@ def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> 
         partes.append(f"Sin ubicación cargada: {', '.join(faltan)}.")
     if len(con) > MAX_CAMPOS:
         partes.append(f"Tenés {len(con)} campos: para ver los demás, preguntame por cada uno.")
-    return "\n\n".join([*partes, f"{MEDIR}\n{PIE}"]), {**detalle, "resultado": "lista", "campos": [str(c.id) for c in con[:MAX_CAMPOS]]}
+    return partes
