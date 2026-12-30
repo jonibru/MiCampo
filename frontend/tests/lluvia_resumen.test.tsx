@@ -1,101 +1,62 @@
-// Lo que se mira de la lluvia (RF-35, pedido del 24/12/2026): los totales, por mes, desde la siembra y por zona.
-// Simulada: 25 mm el 2/12, 12,5 el 27/11 y 40 el 13/11.
-import { screen, waitFor, within } from "@testing-library/react";
+// Resumen del panel Lluvias y comparación de las zonas en uso (RF-35).
+import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
-import { siembra, sojaEnElLote2 } from "./datos";
+import { sumarDias } from "../src/util/fechas";
+import { abrir, abrirDiaDeLluvia } from "./abrir";
 import { HOY } from "./preparar";
 
-it("los números: últimos 30 días, la última y lo que va del mes", async () => {
+function medir(id: string, punto_id: string | null, fecha: string, decimos: number) {
+  estadoSimulada().lluvias.push({
+    id, punto_id, fecha, decimos, origen: "panel", creado_por: "u-dueno",
+    creado_en: `${fecha}T20:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null,
+  });
+}
+
+it("muestra la última lluvia con su fecha y cuenta 30 y 90 días incluyendo hoy", async () => {
+  medir("cero", null, HOY, 0);
+  medir("hace-29", null, sumarDias(HOY, -29), 10);
+  medir("hace-30", null, sumarDias(HOY, -30), 100);
+  medir("hace-89", null, sumarDias(HOY, -89), 200);
+  medir("hace-90", null, sumarDias(HOY, -90), 400);
   abrir("encargado", "/lluvias");
   const numeros = await screen.findByLabelText("La lluvia en números");
-  expect([...numeros.querySelectorAll("dt")].map((d) => `${d.textContent}: ${d.nextElementSibling!.textContent}`))
-    .toEqual(["Últimos 30 días: 77,5 mm", "La última, ayer: 25 mm", "En diciembre: 25 mm"]);
+  expect([...numeros.querySelectorAll("dt")].map((d) => d.firstChild?.textContent))
+    .toEqual(["Última lluvia", "Últimos 30 días", "Últimos 90 días"]);
+  expect(numeros.querySelector("time")).toHaveAttribute("datetime", "2026-12-02");
+  expect([...numeros.querySelectorAll("dd")].map((d) => d.textContent))
+    .toEqual(["25 mm", "78,5 mm", "108,5 mm"]);
 });
 
-it("por mes: los últimos cuatro, también los que no tuvieron lluvia", async () => {
+it("si no llovió en el último año, busca la última lluvia anterior", async () => {
+  estadoSimulada().lluvias.length = 0;
+  medir("vieja", null, "2025-11-02", 200);
   abrir("dueno", "/lluvias");
-  const meses = within(await screen.findByRole("region", { name: "Lluvia por mes" }));
-  expect((await meses.findAllByRole("listitem")).map((x) => x.textContent)).toEqual(["0sep", "0oct", "52,5nov", "25dic"]);
-});
-
-describe("desde la siembra", () => {
-  it("sin ninguna siembra no aparece", async () => {
-    abrir("dueno", "/lluvias");
-    await screen.findByLabelText("La lluvia en números");
-    expect(screen.queryByRole("region", { name: "Desde la siembra" })).not.toBeInTheDocument();
-  });
-
-  const bloque = async () => within(await screen.findByRole("region", { name: "Desde la siembra" }));
-
-  it("cuenta desde la primera siembra, y se puede elegir la resiembra u otra fecha", async () => {
-    siembra("lo-1", "2026-11-27", "120.00");
-    siembra("lo-1", "2026-12-01", "30.00", { resiembra: true });
-    const { usuario } = abrir("encargado", "/lluvias");
-    const s = await bloque();
-    // El día de la siembra cuenta.
-    expect(s.getByRole("status")).toHaveTextContent("37,5 mm desde el vie 27/11");
-    expect(s.getByRole("status")).toHaveTextContent("mié 2/12, 25 mm · vie 27/11, 12,5 mm");
-    const desde = s.getByLabelText("Contar desde");
-    expect(within(desde).getAllByRole("option").map((o) => o.textContent)).toEqual(["Primera siembra del vie 27/11", "Resiembra del mar 1/12", "Otra fecha"]);
-    await usuario.selectOptions(desde, "Resiembra del mar 1/12");
-    expect(s.getByRole("status")).toHaveTextContent("25 mm desde el mar 1/12");
-    await usuario.selectOptions(desde, "Otra fecha");
-    await usuario.clear(s.getByLabelText("Desde qué día"));
-    expect(s.getByRole("status")).toHaveTextContent("Elegí desde qué día contar.");
-    await usuario.type(s.getByLabelText("Desde qué día"), "2026-11-10");
-    expect(s.getByRole("status")).toHaveTextContent("77,5 mm desde el mar 10/11");
-  });
-
-  it("al cambiar de lote vuelve a la primera siembra de ese", async () => {
-    siembra("lo-1", "2026-11-27", "120.00");
-    siembra("lo-1", "2026-12-01", "30.00", { resiembra: true });
-    sojaEnElLote2();
-    const { usuario } = abrir("dueno", "/lluvias");
-    const s = await bloque();
-    await usuario.selectOptions(s.getByLabelText("Contar desde"), "Resiembra del mar 1/12");
-    await usuario.selectOptions(s.getByLabelText("Lote"), "Lote 2 (La Loma)");
-    expect(s.getByRole("status")).toHaveTextContent("37,5 mm desde el vie 20/11");
-  });
-
-  it("sin nada cargado lo dice, y 0 mm es solo si alguien cargó un cero", async () => {
-    siembra("lo-1", HOY, "120.00");
-    const { unmount } = abrir("dueno", "/lluvias");
-    expect((await bloque()).getByRole("status")).toHaveTextContent(/^Sin lluvias cargadas desde el jue 3\/12$/);
-    unmount();
-    const lote = abrir("dueno", "/lotes/lo-1");
-    const numeros = await screen.findByRole("group", { name: "El lote en números" });
-    await waitFor(() => expect(numeros).toHaveTextContent("Sin lluvias cargadas desde el jue 3/12"));
-    lote.unmount();
-    estadoSimulada().lluvias.push({ id: "ll-cero", punto_id: null, fecha: HOY, decimos: 0, origen: "panel", creado_por: "u-dueno", creado_en: `${HOY}T20:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
-    abrir("dueno", "/lluvias");
-    expect((await bloque()).getByRole("status")).toHaveTextContent(/^0 mm desde el jue 3\/12$/);
-  });
+  const numeros = await screen.findByLabelText("La lluvia en números");
+  expect(await within(numeros).findByText("20 mm")).toBeInTheDocument();
+  expect(numeros.querySelector("time")).toHaveAttribute("datetime", "2025-11-02");
 });
 
 describe("comparar zonas", () => {
-  const medir = (id: string, punto_id: string, fecha: string, decimos: number) => estadoSimulada().lluvias.push({
-    id, punto_id, fecha, decimos, origen: "panel", creado_por: "u-dueno", creado_en: `${fecha}T20:00:00-03:00`, anulada_en: null, anulada_por: null, motivo_anulacion: null });
-
   beforeEach(() => {
     estadoSimulada().puntos.push({ id: "pu-1", nombre: "La casa", archivado: false }, { id: "pu-2", nombre: "El Bajo", archivado: false });
   });
 
-  it("dice cuánto más llovió, qué mediciones faltan y cuánto se cargó como general", async () => {
+  it("incluye la general en el total de cada zona y conserva las fechas sin medición propia", async () => {
     medir("m1", "pu-1", "2026-11-30", 200);
     medir("m2", "pu-2", "2026-11-30", 90);
     medir("m3", "pu-1", HOY, 50);
     abrir("dueno", "/lluvias");
     const zonas = await screen.findByRole("region", { name: "Comparar zonas" });
-    expect(within(zonas).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["La casa25 mm", "El Bajo9 mm"]);
+    expect(within(zonas).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["La casa102,5 mm", "El Bajo86,5 mm"]);
     expect(zonas).toHaveTextContent("16 mm más en La casa que en El Bajo.");
     // Que falte no quiere decir que no llovió: se avisa, no se supone.
     expect(zonas).toHaveTextContent("En El Bajo no hay medición del jue 3/12.");
-    expect(zonas).toHaveTextContent("Aparte cargaste 77,5 mm como lluvia general, que vale para todas.");
+    expect(zonas).not.toHaveTextContent("Aparte cargaste");
   });
 
   it("sin mediciones lo dice; con una sola zona no aparece", async () => {
+    estadoSimulada().lluvias.length = 0;
     const { unmount } = abrir("dueno", "/lluvias");
     expect(await screen.findByText("No hay mediciones por zona en esos días.")).toBeInTheDocument();
     unmount();
@@ -106,10 +67,34 @@ describe("comparar zonas", () => {
   });
 
   it("distingue 0 mm medidos de una zona sin registros", async () => {
+    estadoSimulada().lluvias.length = 0;
     medir("m1", "pu-1", HOY, 0);
     abrir("dueno", "/lluvias");
     const zonas = await screen.findByRole("region", { name: "Comparar zonas" });
     expect(within(zonas).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["La casa0 mm", "El BajoSin registros"]);
     expect(zonas).not.toHaveTextContent("tienen el mismo total");
+  });
+
+  it("muestra un solo total de 14 mm y reparte la general en el detalle; anularla descuenta 8 mm una vez", async () => {
+    estadoSimulada().lluvias.length = 0;
+    medir("m1", "pu-1", HOY, 120);
+    medir("g1", null, HOY, 80);
+    const { usuario } = abrir("dueno", "/lluvias");
+    expect(await screen.findByText("Total del mes: 14 mm")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "jueves 3: 14 mm" })).toBeInTheDocument();
+    const fila = within(screen.getByRole("list", { name: "Días con lluvia registrada" })).getByRole("listitem");
+    expect(within(fila).getByText("14 mm")).toBeInTheDocument();
+    const detalle = await abrirDiaDeLluvia(usuario, "jue 3/12");
+    expect(detalle.getByText("La casa · 20 mm")).toBeInTheDocument();
+    expect(detalle.getByText("El Bajo · 8 mm")).toBeInTheDocument();
+    expect(detalle.getByText("Ya sumada en cada zona")).toBeInTheDocument();
+    await usuario.click(detalle.getByRole("button", { name: /Anular 8 mm de lluvia general/ }));
+    const confirmar = within(screen.getByRole("dialog", { name: /^¿Anular 8 mm de lluvia general/ }));
+    expect(confirmar.getByText(/se restan sus milímetros en todas las zonas/)).toBeInTheDocument();
+    await usuario.click(confirmar.getByRole("button", { name: "Anular" }));
+    expect(await detalle.findByText("La casa · 12 mm")).toBeInTheDocument();
+    expect(detalle.getByText("El Bajo · 0 mm")).toBeInTheDocument();
+    expect(await screen.findByText("Total del mes: 6 mm")).toBeInTheDocument();
+    expect(estadoSimulada().lluvias.find((l) => l.id === "m1")?.anulada_en).toBeNull();
   });
 });

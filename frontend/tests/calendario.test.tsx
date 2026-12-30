@@ -6,7 +6,7 @@ import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { estadoSimulada, reiniciarSimulada } from "../src/api/simulada/handlers";
 import { aDecimos, estadoInicial, type LluviaSim } from "../src/api/simulada/estado";
-import { abrirCarga, abrir } from "./abrir";
+import { abrirDiaDeLluvia, abrirCarga, abrir } from "./abrir";
 import { servidor } from "./preparar";
 
 // Estado inicial (hoy = jueves 3/12/2026): 2/12 25 mm (Juan, bot), 27/11 12,5 mm (Pedro, panel), 13/11 40 mm (Juan, bot).
@@ -15,7 +15,7 @@ const DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function lista() {
-  return screen.getByRole("list", { name: "Lluvias cargadas" });
+  return screen.getByRole("list", { name: "Días con lluvia registrada" });
 }
 
 function dia(nombre: string) {
@@ -90,8 +90,10 @@ describe("criterios de aceptación: ver los días con lluvia y cuánto se cargó
     expect(await screen.findByRole("button", { name: "martes 1: 0,3 mm" })).toBeInTheDocument();
     expect(screen.getByText("Total del mes: 25,3 mm")).toBeInTheDocument();
     await usuario.click(dia("martes 1: 0,3 mm"));
-    expect(screen.getByText("mar 1/12: 0,3 mm")).toBeInTheDocument();
     expect(within(lista()).getAllByRole("listitem")).toHaveLength(2);
+    const detalle = within(screen.getByRole("dialog"));
+    expect(detalle.getByText("Total del día: 0,3 mm")).toBeInTheDocument();
+    expect(detalle.getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("diez cargas de 0,1 el mismo día dan 1 mm justo", async () => {
@@ -141,47 +143,44 @@ describe("criterios de aceptación: ver los días con lluvia y cuánto se cargó
     expect(deshabilitados).toHaveLength(28); // del 4 al 31
   });
 
-  it("tocar un día filtra la lista a ese día; Ver todo el mes vuelve", async () => {
+  it("tocar un día abre su detalle y Volver devuelve el foco sin cambiar la lista mensual", async () => {
     sumar("2026-12-01", 30, "u-encargado");
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 28 mm");
     expect(within(lista()).getAllByRole("listitem")).toHaveLength(2);
 
-    await usuario.click(dia("miércoles 2: 25 mm"));
-    expect(dia("miércoles 2: 25 mm")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("mié 2/12: 25 mm")).toBeInTheDocument();
-    expect(screen.queryByText(/Total del mes/)).not.toBeInTheDocument();
-    const items = within(lista()).getAllByRole("listitem");
-    expect(items).toHaveLength(1);
-    expect(items[0]).toHaveTextContent("25 mm · ayer");
-
-    await usuario.click(screen.getByRole("button", { name: "Ver todo el mes" }));
+    const casilla = dia("miércoles 2: 25 mm");
+    await usuario.click(casilla);
+    const detalle = within(screen.getByRole("dialog", { name: "Lluvias del mié 2/12" }));
+    expect(detalle.getByText("Total del día: 25 mm")).toBeInTheDocument();
+    expect(detalle.getAllByRole("listitem")).toHaveLength(1);
+    expect(detalle.getByText("Lluvia general · 25 mm")).toBeInTheDocument();
+    await usuario.click(detalle.getByRole("button", { name: "Volver" }));
     expect(screen.getByText("Total del mes: 28 mm")).toBeInTheDocument();
     expect(within(lista()).getAllByRole("listitem")).toHaveLength(2);
-    expect(dia("miércoles 2: 25 mm")).toHaveAttribute("aria-pressed", "false");
+    expect(casilla).toHaveFocus();
   });
 
-  it("un día sin lluvia: 0 mm y 'No hay lluvias cargadas ese día.'", async () => {
+  it("un día sin registros muestra el detalle vacío", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(dia("jueves 3: sin lluvia"));
-    expect(screen.getByText("jue 3/12: 0 mm")).toBeInTheDocument();
-    expect(screen.getByText("No hay lluvias cargadas ese día.")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Lluvias cargadas" })).not.toBeInTheDocument();
+    const detalle = within(screen.getByRole("dialog", { name: "Lluvias del jue 3/12" }));
+    expect(detalle.getByText("No hay lluvias cargadas ese día.")).toBeInTheDocument();
+    expect(detalle.queryByText(/Total del día/)).not.toBeInTheDocument();
   });
 
-  it("al cargar una lluvia el calendario se actualiza, también con el día elegido", async () => {
+  it("al cargar una lluvia se actualizan el calendario y el detalle que se abre desde la lista", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(dia("jueves 3: sin lluvia"));
     await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "4,5");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
-    expect(await screen.findByRole("button", { name: "jueves 3: 4,5 mm" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("jue 3/12: 4,5 mm")).toBeInTheDocument();
-    expect(within(lista()).getAllByRole("listitem")).toHaveLength(1);
-    expect(within(lista()).getByRole("listitem")).toHaveTextContent("4,5 mm · hoy");
-    await usuario.click(screen.getByRole("button", { name: "Ver todo el mes" }));
+    expect(await screen.findByRole("button", { name: "jueves 3: 4,5 mm" })).toBeEnabled();
+    const detalle = await abrirDiaDeLluvia(usuario, "jue 3/12");
+    expect(detalle.getByText("Total del día: 4,5 mm")).toBeInTheDocument();
+    expect(detalle.getByText("Lluvia general · 4,5 mm")).toBeInTheDocument();
+    await usuario.click(detalle.getByRole("button", { name: "Volver" }));
     expect(screen.getByText("Total del mes: 29,5 mm")).toBeInTheDocument();
   });
 
@@ -204,12 +203,12 @@ describe("criterios de aceptación: ver los días con lluvia y cuánto se cargó
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(dia("miércoles 2: 25 mm"));
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
-    expect(await screen.findByRole("button", { name: "miércoles 2: sin lluvia" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("mié 2/12: 0 mm")).toBeInTheDocument();
-    expect(screen.getByText("No hay lluvias cargadas ese día.")).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Ver todo el mes" }));
+    const detalle = within(await screen.findByRole("dialog", { name: "Lluvias del mié 2/12" }));
+    expect(await detalle.findByText("No hay lluvias cargadas ese día.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "miércoles 2: sin lluvia" })).toBeInTheDocument();
+    await usuario.click(detalle.getByRole("button", { name: "Volver" }));
     expect(screen.getByText("Total del mes: 0 mm")).toBeInTheDocument();
     expect(screen.getByText("No hay lluvias cargadas este mes.")).toBeInTheDocument();
   });
@@ -218,7 +217,8 @@ describe("criterios de aceptación: ver los días con lluvia y cuánto se cargó
     sumar("2026-12-02", 13, "u-dueno");
     const { usuario } = abrir("dueno");
     expect(await screen.findByRole("button", { name: "miércoles 2: 26,3 mm" })).toBeInTheDocument();
-    await usuario.click(screen.getByRole("button", { name: "Anular 1,3 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 1,3 mm de lluvia general del mié 2/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     expect(await screen.findByRole("button", { name: "miércoles 2: 25 mm" })).toBeInTheDocument();
   });
@@ -241,11 +241,13 @@ describe("criterios de aceptación: ver los días con lluvia y cuánto se cargó
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(dia("miércoles 2: 25 mm"));
     expect(screen.queryByRole("button", { name: /^Anular/ })).not.toBeInTheDocument();
+    await usuario.keyboard("{Escape}");
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     await usuario.click(await screen.findByRole("button", { name: "viernes 27: 12,5 mm" }));
-    expect(within(lista()).getByRole("button", { name: "Anular 12,5 mm del vie 27/11" })).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular 12,5 mm de lluvia general del vie 27/11" })).toBeInTheDocument();
+    await usuario.keyboard("{Escape}");
     await usuario.click(dia("viernes 13: 40 mm"));
-    expect(within(lista()).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByRole("dialog")).getAllByRole("listitem")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /^Anular/ })).not.toBeInTheDocument();
   });
 });
@@ -320,7 +322,7 @@ describe("el pedido de cada mes y la forma del calendario", () => {
     expect(dia("jueves 31: sin lluvia")).toBeEnabled();
     // El día elegido de otro año lleva el año.
     await usuario.click(dia("lunes 21: 40 mm"));
-    expect(screen.getByText("lun 21/12/2026: 40 mm")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Lluvias del lun 21/12/2026" })).toHaveTextContent("Total del día: 40 mm");
     await usuario.click(screen.getByRole("button", { name: "Mes siguiente" }));
     expect(await screen.findByRole("heading", { name: "enero 2027" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mes siguiente" })).toBeDisabled();
@@ -364,7 +366,8 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Listo: 8 mm el jue 3/12.");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await screen.findByText("Total del mes: 8 mm");
     const porRuta = Object.fromEntries(posts.map((p) => [new URL(p.url).pathname.replace(/\/[^/]+\/anular$/, "/:id/anular"), p.headers.get("Idempotency-Key")]));
@@ -537,38 +540,38 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
 });
 
 describe("bordes del calendario", () => {
-  it("cambiar de mes con un día elegido lo suelta; al volver, el mes se ve entero", async () => {
+  it("después de cerrar el detalle se puede cambiar de mes y volver al mes original", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(dia("miércoles 2: 25 mm"));
+    await usuario.keyboard("{Escape}");
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     expect(await screen.findByText("Total del mes: 52,5 mm")).toBeInTheDocument();
     expect(within(lista()).getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.queryByRole("button", { pressed: true, name: /^(lunes|martes|miércoles|jueves|viernes|sábado|domingo) / })).not.toBeInTheDocument();
     await usuario.click(screen.getByRole("button", { name: "Mes siguiente" }));
     expect(await screen.findByText("Total del mes: 25 mm")).toBeInTheDocument();
-    expect(dia("miércoles 2: 25 mm")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("tocar el mismo día dos veces lo suelta", async () => {
+  it("Escape cierra el detalle y devuelve el foco a la casilla", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(dia("miércoles 2: 25 mm"));
-    expect(screen.getByText("mié 2/12: 25 mm")).toBeInTheDocument();
-    await usuario.click(dia("miércoles 2: 25 mm"));
-    expect(dia("miércoles 2: 25 mm")).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByText("Total del mes: 25 mm")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Ver todo el mes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await usuario.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(dia("miércoles 2: 25 mm")).toHaveFocus();
   });
 
-  it("pasar de un día a otro mueve la marca: un solo día elegido", async () => {
+  it("al volver de un detalle se puede abrir otro día desde la lista", async () => {
     sumar("2026-12-01", 30);
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 28 mm");
     await usuario.click(dia("miércoles 2: 25 mm"));
-    await usuario.click(dia("martes 1: 3 mm"));
-    expect(within(screen.getByRole("table")).getAllByRole("button", { pressed: true })).toEqual([dia("martes 1: 3 mm")]);
-    expect(screen.getByText("mar 1/12: 3 mm")).toBeInTheDocument();
+    await usuario.keyboard("{Escape}");
+    const detalle = await abrirDiaDeLluvia(usuario, "mar 1/12");
+    expect(detalle.getByText("Total del día: 3 mm")).toBeInTheDocument();
+    expect(detalle.queryByText("Lluvia general · 25 mm")).not.toBeInTheDocument();
   });
 
   it("dos cambios de mes rápidos con la respuesta del primero lenta: queda el último mes, no el lento", async () => {
@@ -622,7 +625,7 @@ describe("bordes del calendario", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("accesibilidad: cada día es un botón con nombre 'día número: mm', aria-pressed y la tabla nombra el mes", async () => {
+  it("accesibilidad: cada día anuncia la lluvia y que abre un diálogo, y la tabla nombra el mes", async () => {
     abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
     const tabla = screen.getByRole("table", { name: "Lluvias de diciembre 2026" });
@@ -634,23 +637,25 @@ describe("bordes del calendario", () => {
       const d = i + 1;
       const nombre = DIAS[(new Date(Date.UTC(2026, 11, d)).getUTCDay() + 6) % 7];
       expect(b).toHaveAccessibleName(new RegExp(`^${nombre} ${d}: (sin lluvia|[\\d.,]+ mm)$`));
-      expect(b).toHaveAttribute("aria-pressed");
+      expect(b).toHaveAttribute("aria-haspopup", "dialog");
       expect(b).toHaveAttribute("type", "button");
     }
     // Las flechas tienen nombre y el mes se anuncia al cambiar.
     expect(screen.getByRole("heading", { name: "diciembre 2026" })).toHaveAttribute("aria-live", "polite");
   });
 
-  it("con el teclado: Tab llega a un día, Enter lo elige y Espacio lo suelta", async () => {
+  it("con el teclado: Tab llega a un día, Enter abre el detalle y Espacio activa Volver", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
     dia("martes 1: sin lluvia").focus();
     await usuario.tab();
     expect(dia("miércoles 2: 25 mm")).toHaveFocus();
     await usuario.keyboard("{Enter}");
-    expect(dia("miércoles 2: 25 mm")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await usuario.tab({ shift: true });
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Volver" })).toHaveFocus();
     await usuario.keyboard(" ");
-    expect(dia("miércoles 2: 25 mm")).toHaveAttribute("aria-pressed", "false");
+    expect(dia("miércoles 2: 25 mm")).toHaveFocus();
     // Un día futuro deshabilitado no se puede enfocar con Tab: de hoy se salta al siguiente control.
     dia("jueves 3: sin lluvia").focus();
     await usuario.tab();

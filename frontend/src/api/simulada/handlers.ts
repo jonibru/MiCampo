@@ -165,6 +165,9 @@ export const handlers = [
       hasta,
       total_mm: deDecimos(dias.reduce((s, d) => s + d.decimos, 0)),
       dias: dias.map((d) => ({ fecha: d.fecha, mm: deDecimos(d.decimos), puntos: d.puntos })),
+      zonas_por_dia: Object.fromEntries(dias.filter((d) => d.zonas.length).map((d) => [
+        d.fecha, Object.fromEntries(d.zonas.map((z) => [z.id, z.nombre])),
+      ])),
       por_zonas: porZonas(lista, estado),
       lluvias: lista.map((l) => aLluvia(l, u)),
     };

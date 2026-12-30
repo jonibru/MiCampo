@@ -31,6 +31,7 @@ def test_comparacion_zonas_de_los_ultimos_30_dias(cliente, est, puntos):
         assert r.status_code == 201, r.text
     assert cliente.post(f"/api/puntos-lluvia/{puntos['Gustavo']}/archivar", headers=h).status_code == 200
     r = cliente.get("/api/lluvias?desde=2026-11-01", headers=est["h_encargado"])
+    assert r.json()["zonas_por_dia"][HOY] == {id: nombre for nombre, id in puntos.items()}
     assert r.json()["comparacion_zonas"] == {
         "general_mm": "4.0",
         "zonas": [{"id": puntos["Casa"], "mm": "6.5", "sin_medir": [HOY]},
@@ -105,6 +106,7 @@ def test_los_puntos_sin_cargar_cuentan_como_cero_y_la_general_en_todos(cliente, 
     assert cliente.post("/api/lluvias", json={"fecha": HOY, "mm": "3"}, headers=h).status_code == 201
     lista = cliente.get("/api/lluvias", headers=h).json()
     assert (lista["dias"], len(lista["lluvias"])) == ([{"fecha": HOY, "mm": "8.0", "puntos": 4}], 2)
+    assert lista["zonas_por_dia"] == {HOY: {id: nombre for nombre, id in puntos.items()}}
 
 
 def test_la_misma_clave_no_carga_dos_veces(cliente, est, puntos):

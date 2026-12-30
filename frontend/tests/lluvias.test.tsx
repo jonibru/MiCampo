@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrirCarga, abrir } from "./abrir";
+import { abrirDiaDeLluvia, abrirCarga, abrir } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 // Estado inicial de la simulada (estado.ts), con hoy = 3/12/2026:
@@ -14,7 +14,7 @@ import { HOY, servidor } from "./preparar";
 // El calendario abre en diciembre: total del mes 25 mm. Noviembre: 52,5 mm.
 
 function lista() {
-  return screen.getByRole("list", { name: "Lluvias cargadas" });
+  return screen.getByRole("list", { name: "Días con lluvia registrada" });
 }
 
 function contarPedidos(metodo: string, ruta: RegExp) {
@@ -26,22 +26,22 @@ function contarPedidos(metodo: string, ruta: RegExp) {
 }
 
 describe("ver lluvias", () => {
-  it("muestra las del mes con su total, quién las cargó y por dónde; el mes anterior trae las suyas", async () => {
+  it("muestra una fila por día con su lluvia, y el mes anterior trae las suyas", async () => {
     const { usuario } = abrir("dueno");
     expect(await screen.findByText("Total del mes: 25 mm")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "diciembre 2026" })).toBeInTheDocument();
     let items = within(lista()).getAllByRole("listitem");
     expect(items).toHaveLength(1);
-    expect(items[0]).toHaveTextContent("25 mm · ayer");
-    expect(items[0]).toHaveTextContent("Juan Pérez · por WhatsApp");
+    expect(items[0]).toHaveTextContent(/mié 2\/12.*25 mm/);
+    expect(items[0]).not.toHaveTextContent(/Juan Pérez|WhatsApp/);
 
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     expect(await screen.findByText("Total del mes: 52,5 mm")).toBeInTheDocument();
     items = within(lista()).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("12,5 mm · vie 27/11");
-    expect(items[0]).toHaveTextContent("Pedro Gómez · en el panel");
-    expect(items[1]).toHaveTextContent("40 mm · vie 13/11");
+    expect(items[0]).toHaveTextContent(/vie 27\/11.*12,5 mm/);
+    expect(items[0]).not.toHaveTextContent(/Pedro Gómez|en el panel/);
+    expect(items[1]).toHaveTextContent(/vie 13\/11.*40 mm/);
   });
 
   it("un mes sin lluvias lo dice, con total 0", async () => {
@@ -57,14 +57,16 @@ describe("ver lluvias", () => {
 });
 
 describe("datos que pueden faltar", () => {
-  it("si el backend no manda el nombre de quien cargó, dice 'otra persona'", async () => {
+  it("muestra el día y su detalle con datos antiguos, sin nombre ni origen", async () => {
     servidor.use(http.get("*/api/lluvias", () => HttpResponse.json({
       desde: "2026-12-01", hasta: "2026-12-31", total_mm: "5.0",
       lluvias: [{ id: "x", fecha: HOY, mm: "5.0", origen: "bot", creado_por: { id: "otro", nombre: null },
         creado_en: "2026-12-03T10:00:00-03:00", puede_anular: false }],
     })));
-    abrir("encargado");
-    expect(await screen.findByText("otra persona · por WhatsApp")).toBeInTheDocument();
+    const { usuario } = abrir("encargado");
+    const detalle = await abrirDiaDeLluvia(usuario, "jue 3/12");
+    expect(detalle.getByText("Lluvia general · 5 mm")).toBeInTheDocument();
+    expect(detalle.queryByText(/otra persona|WhatsApp/)).not.toBeInTheDocument();
   });
 });
 
@@ -91,7 +93,7 @@ describe("cargar una lluvia", () => {
 
     expect(await screen.findByText("Listo: 12,5 mm el jue 3/12.")).toBeInTheDocument();
     expect(await screen.findByText("Total del mes: 37,5 mm")).toBeInTheDocument();
-    expect(within(lista()).getAllByRole("listitem")[0]).toHaveTextContent("12,5 mm · hoy");
+    expect(within(lista()).getAllByRole("listitem")[0]).toHaveTextContent(/jue 3\/12.*12,5 mm/);
     expect(screen.getByRole("button", { name: "jueves 3: 12,5 mm" })).toBeInTheDocument();
     expect(screen.getByLabelText("Milímetros")).toHaveValue("");
 
@@ -220,14 +222,15 @@ describe("anular una lluvia (RN-09)", () => {
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     await screen.findByText("Total del mes: 52,5 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 12,5 mm del vie 27/11" }));
+    await abrirDiaDeLluvia(usuario, "vie 27/11");
+    await usuario.click(screen.getByRole("button", { name: "Anular 12,5 mm de lluvia general del vie 27/11" }));
 
-    const dialogo = screen.getByRole("dialog", { name: "¿Anular 12,5 mm del vie 27/11?" });
+    const dialogo = screen.getByRole("dialog", { name: "¿Anular 12,5 mm de lluvia general del vie 27/11?" });
     await usuario.type(within(dialogo).getByLabelText("Motivo (opcional)"), "Estaba repetida");
     await usuario.click(within(dialogo).getByRole("button", { name: "Anular" }));
 
     expect(await screen.findByText("Total del mes: 40 mm")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /^¿Anular/ })).not.toBeInTheDocument();
     expect(within(lista()).getAllByRole("listitem")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "viernes 27: sin lluvia" })).toBeInTheDocument();
     const anulada = estadoSimulada().lluvias.find((l) => l.decimos === 125)!;
@@ -239,7 +242,8 @@ describe("anular una lluvia (RN-09)", () => {
     const posts = contarPedidos("POST", /\/anular$/);
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     const dialogo = screen.getByRole("dialog");
     await usuario.type(within(dialogo).getByLabelText("Motivo (opcional)"), "   ");
     await usuario.click(within(dialogo).getByRole("button", { name: "Anular" }));
@@ -250,9 +254,10 @@ describe("anular una lluvia (RN-09)", () => {
   it("Volver cierra sin anular", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Volver" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Lluvias del mié 2/12" })).toBeInTheDocument();
     expect(estadoSimulada().lluvias.every((l) => l.anulada_en === null)).toBe(true);
   });
 
@@ -261,12 +266,16 @@ describe("anular una lluvia (RN-09)", () => {
     await screen.findByText("Total del mes: 25 mm");
     // Diciembre: solo la de Juan.
     expect(within(lista()).getAllByRole("listitem")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: /^Anular/ })).not.toBeInTheDocument();
+    const ayer = await abrirDiaDeLluvia(usuario, "mié 2/12");
+    expect(ayer.queryByRole("button", { name: /^Anular/ })).not.toBeInTheDocument();
+    await usuario.click(ayer.getByRole("button", { name: "Volver" }));
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     await screen.findByText("Total del mes: 52,5 mm");
-    const items = within(lista()).getAllByRole("listitem");
-    expect(within(items[0]).getByRole("button", { name: /Anular/ })).toBeInTheDocument(); // suya (27/11)
-    expect(within(items[1]).queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument(); // de Juan (13/11)
+    const propia = await abrirDiaDeLluvia(usuario, "vie 27/11");
+    expect(propia.getByRole("button", { name: /Anular/ })).toBeInTheDocument();
+    await usuario.click(propia.getByRole("button", { name: "Volver" }));
+    const ajena = await abrirDiaDeLluvia(usuario, "vie 13/11");
+    expect(ajena.queryByRole("button", { name: /Anular/ })).not.toBeInTheDocument();
   });
 
   it("si el backend rechaza la anulación, muestra por qué y no cierra", async () => {
@@ -275,7 +284,8 @@ describe("anular una lluvia (RN-09)", () => {
     const { usuario } = abrir("encargado");
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
-    await usuario.click(await screen.findByRole("button", { name: /Anular 12,5 mm/ }));
+    const detalle = await abrirDiaDeLluvia(usuario, "vie 27/11");
+    await usuario.click(detalle.getByRole("button", { name: /Anular 12,5 mm/ }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     expect(await within(screen.getByRole("dialog")).findByText("Solo podés anular las lluvias que cargaste vos.")).toBeInTheDocument();
     await waitFor(() => expect(estadoSimulada().lluvias.every((l) => l.anulada_en === null)).toBe(true));

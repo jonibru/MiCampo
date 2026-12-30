@@ -5,11 +5,11 @@ import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { aDecimos } from "../src/api/simulada/estado";
-import { abrirCarga, abrir } from "./abrir";
+import { abrirDiaDeLluvia, abrirCarga, abrir } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 function lista() {
-  return screen.getByRole("list", { name: "Lluvias cargadas" });
+  return screen.getByRole("list", { name: "Días con lluvia registrada" });
 }
 
 function contarPedidos(metodo: string, ruta: RegExp) {
@@ -171,7 +171,8 @@ describe("duplicados (RNF-01)", () => {
     const posts = contarPedidos("POST", /\/anular$/);
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     await usuario.dblClick(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await screen.findByText("Total del mes: 0 mm");
     expect(posts).toHaveLength(1);
@@ -282,7 +283,8 @@ describe("anular: bordes", () => {
     await usuario.type(screen.getByLabelText("Milímetros"), "4");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Total del mes: 29 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 4 mm del jue 3/12" }));
+    await abrirDiaDeLluvia(usuario, "jue 3/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 4 mm de lluvia general del jue 3/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     expect(await screen.findByText("Total del mes: 25 mm")).toBeInTheDocument();
     expect(estadoSimulada().lluvias.at(-1)).toMatchObject({ anulada_por: "u-encargado", motivo_anulacion: null });
@@ -292,7 +294,8 @@ describe("anular: bordes", () => {
     const posts = contarPedidos("POST", /\/anular$/);
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     await usuario.type(within(screen.getByRole("dialog")).getByLabelText("Motivo (opcional)"), "  Cargó Pedro, ¡repetida!  ");
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await screen.findByText("Total del mes: 0 mm");
@@ -307,7 +310,8 @@ describe("anular: bordes", () => {
     const l = estadoSimulada().lluvias.find((x) => x.decimos === 250)!;
     l.anulada_en = "2026-12-03T14:00:00-03:00";
     l.anulada_por = "u-encargado";
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await within(screen.getByRole("dialog")).findByText("La lluvia no existe o ya está anulada.");
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Volver" }));
@@ -317,10 +321,11 @@ describe("anular: bordes", () => {
   it("Escape cierra el diálogo sin anular", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     expect(screen.getByRole("dialog")).toHaveFocus();
     await usuario.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Lluvias del mié 2/12" })).toBeInTheDocument();
     expect(estadoSimulada().lluvias.every((l) => l.anulada_en === null)).toBe(true);
   });
 
@@ -331,7 +336,8 @@ describe("anular: bordes", () => {
     servidor.use(http.post("*/api/lluvias/:id/anular", async () => { await c.abierta; return undefined; }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Volver" })).toBeDisabled();
     await usuario.keyboard("{Escape}");
@@ -346,7 +352,8 @@ describe("anular: bordes", () => {
   it("al cerrar con Volver, el foco vuelve al botón Anular de esa lluvia", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    const boton = screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" });
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    const boton = screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" });
     await usuario.click(boton);
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Volver" }));
     expect(boton).toHaveFocus();
@@ -358,7 +365,8 @@ describe("anular: bordes", () => {
   it("si la lista se actualiza mientras se escribe el motivo, el foco no se va del campo", async () => {
     const { usuario, consultas } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     const motivo = within(screen.getByRole("dialog")).getByLabelText("Motivo (opcional)");
     await usuario.click(motivo);
     await usuario.type(motivo, "Repe");

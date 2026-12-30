@@ -1,5 +1,4 @@
-// Lluvias en la compu (30/12/2026): la carga va plegada y, debajo de la lluvia por mes, las zonas y "Desde la siembra".
-// En el celular la carga también va plegada y las zonas van arriba del calendario; "Desde la siembra" queda al final.
+// Lluvias en la compu y en el celular: la carga va plegada y el calendario tiene la lista mensual.
 import { screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { abrir } from "./abrir";
@@ -26,15 +25,15 @@ describe("en la compu", () => {
     expect(screen.getByRole("button", { name: "Guardar lluvia" })).toBeInTheDocument();
   });
 
-  it("en una columna y en orden: lluvia por mes, comparar zonas y desde la siembra", async () => {
+  it("Comparar zonas sigue debajo de la carga; las secciones retiradas no aparecen aunque haya siembra", async () => {
     enLaCompu();
     siembra("lo-1", "2026-11-27", "120.00");
     estadoSimulada().puntos.push({ id: "pu-1", nombre: "La Loma", archivado: false }, { id: "pu-2", nombre: "El Bajo", archivado: false });
     abrir("dueno", "/lluvias");
-    const bloque = await screen.findByRole("region", { name: "Desde la siembra" });
     const zonas = await screen.findByRole("region", { name: "Comparar zonas" });
-    expect(zonas.previousElementSibling).toBe(screen.getByRole("region", { name: "Lluvia por mes" }));
-    expect(zonas.nextElementSibling).toBe(bloque);
+    expect(zonas.previousElementSibling).toContainElement(screen.getByRole("button", { name: titulo }));
+    expect(screen.queryByRole("region", { name: "Lluvia por mes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Desde la siembra" })).not.toBeInTheDocument();
   });
 });
 
@@ -48,15 +47,16 @@ describe("en el celular", () => {
     expect(await screen.findByRole("button", { name: "Guardar lluvia" })).toBeInTheDocument();
   });
 
-  it("comparar zonas va debajo de la lluvia por mes, y desde la siembra al final", async () => {
+  it("Comparar zonas sigue arriba del calendario y la lista sigue al total mensual", async () => {
     siembra("lo-1", "2026-11-27", "120.00");
     estadoSimulada().puntos.push({ id: "pu-1", nombre: "La Loma", archivado: false }, { id: "pu-2", nombre: "El Bajo", archivado: false });
     abrir("dueno", "/lluvias");
-    const bloque = await screen.findByRole("region", { name: "Desde la siembra" });
     const zonas = await screen.findByRole("region", { name: "Comparar zonas" });
-    expect(zonas.previousElementSibling).toBe(screen.getByRole("region", { name: "Lluvia por mes" }));
     const calendario = screen.getByRole("button", { name: "Mes anterior" });
     expect(zonas.compareDocumentPosition(calendario)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(calendario.compareDocumentPosition(bloque)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const total = await screen.findByText(/Total del mes/);
+    expect(total.nextElementSibling).toBe(screen.getByRole("list", { name: "Días con lluvia registrada" }));
+    expect(screen.queryByRole("region", { name: "Lluvia por mes" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Desde la siembra" })).not.toBeInTheDocument();
   });
 });

@@ -87,6 +87,11 @@ export function abrirEnNavegador(como: Exclude<Como, null>, ruta: string) {
 
 type Usuario = ReturnType<typeof userEvent.setup>;
 
+export async function abrirDiaDeLluvia(usuario: Usuario, fecha: string) {
+  await usuario.click(await screen.findByRole("button", { name: `Ver detalle del ${fecha}` }));
+  return within(screen.getByRole("dialog", { name: `Lluvias del ${fecha}` }));
+}
+
 /** La barra de secciones: abajo en el celular, arriba en la compu. */
 export const barra = () => within(screen.getByRole("navigation", { name: "Secciones" }));
 
