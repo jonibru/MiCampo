@@ -563,6 +563,14 @@ input, select, textarea { transition: border-color 150ms ease-out; }
 .botones { display: flex; flex-wrap: wrap; gap: 0.625rem; }
 .botones > .boton { flex: 1; }
 
+/* Anular algo ya cargado (30/12/2026): un texto subrayado a la derecha, para que no invite a tocarlo sin querer. Se toca
+   en el alto de un botón. El rojo queda para confirmar en el diálogo. */
+.anular {
+  display: block; flex: none; width: fit-content; min-height: var(--toque); margin: 0 0 0 auto; padding: 0 0.375rem; border: 0;
+  border-radius: var(--radio-chico); background: none; color: var(--texto-suave); font: inherit; font-size: var(--letra-minima);
+  cursor: pointer; text-decoration: underline; text-underline-offset: 0.16em;
+}
+
 /* Mensajes */
 .aviso { border: 1px solid; border-radius: var(--radio-boton); padding: 0.75rem 0.875rem; margin-bottom: var(--espacio); font-size: var(--letra-chica); font-weight: var(--peso-medio); color: var(--texto); }
 .aviso--atencion { background: var(--aviso); border-color: var(--aviso-borde); color: var(--aviso-texto); }
@@ -767,11 +775,6 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .calendario__mm { font-size: var(--letra-minima); font-weight: var(--peso-numero); line-height: 1.2; letter-spacing: -0.03em; color: var(--lluvia-texto); }
 .calendario__dia--elegido .calendario__mm { color: var(--blanco); }
 .calendario__dia-elegido { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
-.lluvias__anular {
-  flex: none; min-height: var(--toque); padding: 0 0.375rem; border: 0; border-radius: var(--radio-chico);
-  background: none; color: var(--texto-suave); font: inherit; font-size: var(--letra-minima); cursor: pointer;
-  text-decoration: underline; text-underline-offset: 0.16em;
-}
 
 /* Diálogo que sube desde abajo */
 .fondo-dialogo {

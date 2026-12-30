@@ -217,6 +217,17 @@ describe("cargar una lluvia", () => {
 });
 
 describe("anular una lluvia (RN-09)", () => {
+  it("el Anular del detalle es discreto y el rojo queda para confirmar", async () => {
+    const { usuario } = abrir("dueno");
+    const detalle = await abrirDiaDeLluvia(usuario, "mié 2/12");
+    const boton = detalle.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" });
+    expect(boton).toHaveClass("anular");
+    expect(boton).not.toHaveClass("boton");
+    await usuario.click(boton);
+    const confirmacion = within(screen.getByRole("dialog", { name: /^¿Anular/ }));
+    expect(confirmacion.getByRole("button", { name: "Anular" })).toHaveClass("boton--principal", "boton--peligro");
+  });
+
   it("el dueño anula cualquiera; no se borra: queda anulada con quién y el motivo", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");

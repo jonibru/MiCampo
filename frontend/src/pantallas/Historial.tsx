@@ -247,7 +247,7 @@ export function ItemLluvia({ lluvia: l, alAnular, resumen, anulacion }: { lluvia
         </tbody>
       </table>
       {l.puede_anular && (
-        <button type="button" className="boton boton--chico boton--peligro" style={{ marginTop: "0.75rem" }} onClick={() => setAnulando(true)}>
+        <button type="button" className="anular" onClick={() => setAnulando(true)}>
           Anular esta lluvia
         </button>
       )}
@@ -291,7 +291,7 @@ export function ItemDesmonte({ desmonte: d, alAnular, anulacion }: { desmonte: D
       </table>
       {costo && <p className="suave" style={{ marginBottom: 0 }}>El costo va al establecimiento, no al lote.</p>}
       <div className="botones" style={{ marginTop: "0.75rem" }}>
-        {d.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular este desmonte</button>}
+        {d.puede_anular && <button type="button" className="anular" onClick={() => setAnulando(true)}>Anular este desmonte</button>}
       </div>
       {anulando && (
         <DialogoAnularCarga titulo={`¿Anular el desmonte de ${ha(d.ha)} en ${d.lote.nombre}?`} id={d.id} anulacion={mutacion}
@@ -330,7 +330,7 @@ export function ItemSilobolsa({ silobolsa: s, alAnular, anulacion }: { silobolsa
       {!anulacion && (
         <div className="botones" style={{ marginTop: "0.75rem", flexWrap: "wrap" }}>
           <Link className="boton boton--chico" to={`/silobolsas/${s.id}`} state={origen()}>Ver la silobolsa</Link>
-          {s.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta silobolsa</button>}
+          {s.puede_anular && <button type="button" className="anular" onClick={() => setAnulando(true)}>Anular esta silobolsa</button>}
         </div>
       )}
       {anulando && (
@@ -361,7 +361,7 @@ function ItemUso({ uso: u, alAnular, anulacion }: { uso: Uso; alAnular: () => vo
       </table>
       <div className="botones" style={{ marginTop: "0.75rem", flexWrap: "wrap" }}>
         <Link className="boton boton--chico" to="/productos" state={origen()}>Ver el stock</Link>
-        {u.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular este uso</button>}
+        {u.puede_anular && <button type="button" className="anular" onClick={() => setAnulando(true)}>Anular este uso</button>}
       </div>
       {anulando && (
         <DialogoAnularCarga titulo={`¿Anular el uso de ${que}?`} id={u.id} anulacion={mutacion} detalle="El stock vuelve a lo de antes."
@@ -408,7 +408,7 @@ function ItemCompra({ compra: c, alAnular, anulacion }: { compra: Compra; alAnul
       </table>
       <div className="botones" style={{ marginTop: "0.75rem" }}>
         <Link className="boton boton--chico" to="/compras" state={origen()}>Ver las compras</Link>
-        {c.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAnulando(true)}>Anular esta compra</button>}
+        {c.puede_anular && <button type="button" className="anular" onClick={() => setAnulando(true)}>Anular esta compra</button>}
       </div>
       {anulando && (
         <DialogoAnularCarga titulo={`¿Anular la compra del ${fechaCorta(c.fecha)}?`} id={c.id} anulacion={mutacion}

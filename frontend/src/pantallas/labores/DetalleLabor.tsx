@@ -76,7 +76,7 @@ export function DetalleLabor() {
       {labor.puede_anular && !anulacion && !registrada && (
         <div className="acciones">
           <Link className="boton boton--principal boton--ancho" to={`/labores/${encodeURIComponent(labor.id)}/editar`} replace state={{ de: volver }}>Editar labor</Link>
-          <button type="button" className="boton boton--peligro boton--ancho" onClick={() => setPidiendo(true)}>
+          <button type="button" className="anular" onClick={() => setPidiendo(true)}>
             Anular labor
           </button>
         </div>

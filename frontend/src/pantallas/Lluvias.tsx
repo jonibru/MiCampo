@@ -386,7 +386,7 @@ export function CalendarioDeLluvias({ hoyAr, zonasActivas }: { hoyAr: string; zo
                     <div className="lista__secundario">{l.creado_por.nombre ?? "otra persona"} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
                   </div>
                   {l.puede_anular && (
-                    <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAAnular(l)}
+                    <button type="button" className="anular" onClick={() => setAAnular(l)}
                       aria-label={`Anular ${formatearMm(l.mm)} mm${l.punto ? ` en ${l.punto.nombre}` : ""} del ${fechaCorta(l.fecha)}`}>
                       Anular
                     </button>
@@ -433,7 +433,7 @@ function DetalleDeLluvias({ fecha, hoyAr, mm, lluvias, zonasContadas, zonasActiv
 
   function botonAnular(lluvia: Lluvia) {
     if (!lluvia.puede_anular) return null;
-    return <button type="button" className="lluvias__anular" onClick={() => alPedirAnular(lluvia)}
+    return <button type="button" className="anular" onClick={() => alPedirAnular(lluvia)}
       aria-label={`Anular ${formatearMm(lluvia.mm)} mm ${lluvia.punto ? `en ${lluvia.punto.nombre}` : "de lluvia general"} del ${dia}`}>
       Anular
     </button>;

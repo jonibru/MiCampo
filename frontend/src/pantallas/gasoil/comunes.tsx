@@ -72,7 +72,7 @@ export function DetalleGasoil({ gasoil: g, anulacion, alAnular, children }: {
       {(children || g.puede_anular) && (
         <div className="botones" style={{ marginTop: "0.75rem" }}>
           {children}
-          {g.puede_anular && <button type="button" className="boton boton--chico boton--peligro" onClick={alAnular}>Anular esta carga</button>}
+          {g.puede_anular && <button type="button" className="anular" onClick={alAnular}>Anular esta carga</button>}
         </div>
       )}
     </>
