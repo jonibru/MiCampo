@@ -716,3 +716,20 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 | 30 Dic 2026 | El bot contesta si va a llover (dueño, RB-17, RB-27) | Es lo primero que se pregunta antes de fumigar, y el pronóstico ya estaba en el panel |
 |---|---|---|
+
+## 30/12/2026: el pronóstico por zona y cada 3 horas
+
+**Antes:** el pronóstico se elegía solo por campo y se veía por día. Sin ubicación, dos enlaces llevaban a las listas de campos y de zonas.
+
+#### RF-35, se agrega
+
+> El pronóstico de Lluvias se ve por día o cada 3 horas, en bloques fijos de 0 a 3, de 3 a 6 y así hasta las 24, desde el que está en curso hasta el fin del tercer día. Cada bloque lleva la lluvia que suma, la probabilidad, el viento y las ráfagas más altos y la temperatura mínima y máxima. Si a una de sus horas le falta un dato, ese dato no se muestra (30/12/2026).
+>
+> "Seleccionar zona" abre la lista de zonas de lluvia, con los campos y lotes que usan cada una, y muestra el pronóstico de la elegida. Es solo para mirar: no cambia las zonas de los campos. Lo usan el dueño y el encargado. "Nueva ubicación de pronóstico", solo para el dueño, carga ahí mismo la ubicación de una zona o de un campo que ya existen (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | El pronóstico se puede ver por zona de lluvia y cada 3 horas (dueño, RF-35, RF-46) | Elegir la zona trae sus campos y lotes, y con las horas se sabe en qué parte del día llueve |
+|---|---|---|
+| 30 Dic 2026 | Desde el pronóstico no se crean zonas nuevas (RF-35) | Una zona nueva cambia el promedio de lluvia de todos los días |
+| 30 Dic 2026 | Botones con esquinas rectas y más presencia en el pronóstico y sus pop ups (dueño) | Que se distingan mejor; el resto del panel sigue igual |

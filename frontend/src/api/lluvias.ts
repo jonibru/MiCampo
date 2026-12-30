@@ -4,7 +4,7 @@ import { sumarDias } from "../util/fechas";
 import { sumarTextos } from "../util/numeros";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
-import type { DatosLluvia, DatosMediciones, ListaLluvias, Lluvia, Lote, MedicionesGuardadas, PuntoLluvia, RevisionLluvia, RevisionMediciones, Ubicacion } from "./tipos";
+import type { Campo, DatosLluvia, DatosMediciones, ListaLluvias, Lluvia, Lote, MedicionesGuardadas, PuntoLluvia, RevisionLluvia, RevisionMediciones, Ubicacion } from "./tipos";
 import { CLAVE_ORDENES } from "./ordenes";
 
 // Lluvias (RF-35). Contrato: docs/api-panel.md, "Lluvias".
@@ -24,6 +24,14 @@ function deSusZonas(lista: ListaLluvias, lote?: LoteConZonas) {
 export function nombreZonas(lote?: LoteConZonas): string {
   const nombres = (lote?.zonas_lluvia?.zonas ?? []).map((z) => z.nombre);
   return nombres.length > 1 ? `promedio de ${nombres.join(" y ")}` : nombres.join("");
+}
+
+export const tieneZona = (c: Campo, zona: string) => !!c.zonas_lluvia?.some((z) => z.id === zona);
+
+/** Los campos de la zona y los lotes de otros campos que la eligieron aparte. */
+export function quienesLaUsan(campos: Campo[], zona: string): string {
+  const lotes = campos.flatMap((c) => c.lotes.filter((l) => l.zonas_lluvia?.propias && l.zonas_lluvia.zonas.some((z) => z.id === zona)).map((l) => `${l.nombre} (${c.nombre})`));
+  return [...campos.filter((c) => tieneZona(c, zona)).map((c) => c.nombre), ...lotes].join(", ");
 }
 
 /** Los días en que se midió en otra zona y no en la del lote: cuentan como 0, y se avisa. Vacío si no falta ninguno. */

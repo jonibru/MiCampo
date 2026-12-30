@@ -555,8 +555,7 @@ export interface FuentePronostico {
   url: string;
 }
 
-export interface DiaPronostico {
-  fecha: string;
+interface DatosPronostico {
   lluvia_mm: string | null;
   prob_lluvia: number | null;
   viento_max_kmh: number | null;
@@ -566,14 +565,28 @@ export interface DiaPronostico {
   temp_max_c: number | null;
 }
 
-export type PronosticoCampo =
+export interface DiaPronostico extends DatosPronostico {
+  fecha: string;
+}
+
+/** 3 horas de la Argentina, de 0 a 3 y así hasta las 24. `desde` y `hasta` son momentos ISO con su zona. */
+export interface FranjaPronostico extends DatosPronostico {
+  desde: string;
+  hasta: string;
+}
+
+/** El de un campo o el de una zona de lluvia: viene uno de los dos. */
+export type PronosticoLugar =
   | { estado: "sin_ubicacion" | "no_disponible" }
   | {
     estado: "listo";
-    campo: { id: string; nombre: string };
+    campo?: { id: string; nombre: string };
+    zona?: ZonaLluvia;
     actualizado_en: string;
     desactualizado: boolean;
     dias: DiaPronostico[];
+    /** Falta mientras el backend publicado sea el anterior. */
+    franjas?: FranjaPronostico[];
     fuente: FuentePronostico;
     aviso: string;
   };

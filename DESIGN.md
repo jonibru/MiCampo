@@ -264,6 +264,8 @@ La animación del chimango, en blancos y grises de chapa, sale solo al abrir el 
 
 **Principal:** verde lleno, a lo ancho. **Secundario:** blanco con borde fino. **Elegido:** verde monte. **Peligro:** borde rojo; rojo lleno solo para confirmar que se anula o se borra. El texto no se parte en dos renglones, salvo `boton--texto`.
 
+**Firme** (`.firme`, 30/12/2026): esquinas rectas, borde verde de 2 px y letra más gruesa. Lo pidió el dueño solo para el pronóstico de Lluvias y sus dos pop ups, que van en el medio de la pantalla.
+
 ### Cards / Containers
 
 La tarjeta (`.hoja`) es el único contenedor. Adentro se separa con espacio y líneas de 1 px, no con otra tarjeta. En una lista de datos (`.datos`) cada renglón lleva su aire y una línea fina arriba; dos que se leen juntos, como el costo por ha y el total, van sin línea entre ellos (`.datos__junto`). `.dato` es la tarjeta de un solo número, y se toca entera.

@@ -24,13 +24,15 @@ interface PropsDialogo {
   alCerrar: () => void;
   /** Mientras algo está en curso (por ejemplo, anulando), no se cierra con Escape ni tocando el fondo. */
   bloqueado?: boolean;
+  /** Un estilo propio, por ejemplo "firme" (esquinas rectas, en el medio de la pantalla). */
+  clase?: string;
 }
 
 /** Los diálogos a la vista, el de más arriba al final: solo ese atiende el teclado (la pregunta de salida puede ir encima de otro). */
 const abiertos: symbol[] = [];
 
 /** Diálogo que sube desde abajo, cómodo para el pulgar. Retiene el foco y al cerrar lo devuelve a quien lo abrió. */
-export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: PropsDialogo) {
+export function Dialogo({ titulo, children, alCerrar, bloqueado = false, clase }: PropsDialogo) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   // Lo último recibido, sin volver a correr el efecto en cada dibujo (si no, el foco saltaría mientras se escribe).
@@ -72,7 +74,7 @@ export function Dialogo({ titulo, children, alCerrar, bloqueado = false }: Props
 
   return (
     <div className="fondo-dialogo" onClick={(e) => e.target === e.currentTarget && !bloqueado && alCerrar()}>
-      <div className="dialogo" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
+      <div className={clase ? `dialogo ${clase}` : "dialogo"} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
         <h2 id={id}>{titulo}</h2>
         {children}
       </div>
