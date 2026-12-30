@@ -40,7 +40,9 @@ export function CompararZonas({ hoyAr }: { hoyAr: string }) {
   const porId = new Map(comparacion.zonas.map((z) => [z.id, z]));
   const generales = comparacion.general_mm;
   const totales = zonas.map((zona) => {
-    const propio = porId.get(zona.id)?.mm ?? null;
+    const datos = porId.get(zona.id);
+    if (datos?.total_mm !== undefined) return { zona, mm: datos.total_mm };
+    const propio = datos?.mm ?? null;
     return { zona, mm: propio === null && generales === null ? null : sumarTextos([propio ?? "0", generales ?? "0"]) };
   })
     .sort((a, b) => Number(b.mm ?? -1) - Number(a.mm ?? -1) || a.zona.nombre.localeCompare(b.zona.nombre));

@@ -33,25 +33,25 @@ def responder_por_zona(conn: psycopg.Connection, periodo, rango: str, orden: str
     puntos = listar_puntos(conn)
     zonas, general = comparar_zonas(listar_lluvias(conn, periodo.desde, periodo.hasta), puntos)
     detalle = {"consulta": "lluvia_por_zona", "desde": periodo.desde.isoformat(), "hasta": periodo.hasta.isoformat()}
-    medidas = sorted((z for z in zonas if z.mm is not None), key=lambda z: z.mm, reverse=orden != "menor")
+    registradas = sorted((z for z in zonas if z.total_mm is not None), key=lambda z: z.total_mm, reverse=orden != "menor")
     lineas = [f"Lluvia por zona {periodo.nombre} ({rango})."]
     if not zonas:
         lineas.append("No hay zonas de lluvia en uso.")
-    elif not medidas:
-        lineas.append("No hay mediciones por zona en ese período.")
-    if medidas and orden in ("mayor", "menor"):
-        extremo = medidas[0].mm
-        primeras = [z.punto.nombre for z in medidas if z.mm == extremo]
+        if general is not None:
+            lineas.append(f"Lluvia del establecimiento: {formatear_mm(general)} mm.")
+    elif not registradas:
+        lineas.append("No hay registros de lluvia en ese período.")
+    if registradas and orden in ("mayor", "menor"):
+        extremo = registradas[0].total_mm
+        primeras = [z.punto.nombre for z in registradas if z.total_mm == extremo]
         nombres = _y(primeras) if len(primeras) <= 3 else f"{len(primeras)} zonas empatadas"
         lineas.append(f"{'Más' if orden == 'mayor' else 'Menos'} lluvia medida: {nombres} ({formatear_mm(extremo)} mm).")
-    for z in [*medidas, *(z for z in zonas if z.mm is None)]:
-        dato = "sin registros" if z.mm is None else f"{formatear_mm(z.mm)} mm"
-        if z.mm is not None and z.sin_medir:
+    for z in [*registradas, *(z for z in zonas if z.total_mm is None)]:
+        dato = "sin registros" if z.total_mm is None else f"{formatear_mm(z.total_mm)} mm"
+        if z.total_mm is not None and z.sin_medir:
             n = len(z.sin_medir)
-            dato += f" (sin medición en {n} {'día' if n == 1 else 'días'} en que midieron en otra zona)"
+            dato += f" (sin medición propia en {n} {'día' if n == 1 else 'días'} en que midieron en otra zona)"
         lineas.append(f"- {z.punto.nombre}: {dato}")
-    if general is not None:
-        lineas.append(f"Lluvia general aparte: {formatear_mm(general)} mm, que valen para todas las zonas.")
     return "\n".join(lineas), detalle
 
 

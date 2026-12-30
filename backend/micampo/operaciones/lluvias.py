@@ -320,11 +320,12 @@ def listar_lluvias(conn: psycopg.Connection, desde: date, hasta: date) -> list[L
 class MedicionZona:
     punto: Punto
     mm: Decimal | None
+    total_mm: Decimal | None
     sin_medir: tuple[date, ...]
 
 
 def comparar_zonas(lluvias: Iterable[LluviaCargada], puntos: Iterable[Punto]) -> tuple[list[MedicionZona], Decimal | None]:
-    """Comparación del panel: mediciones propias de las zonas en uso, con la general aparte."""
+    """Totales para el panel y el bot. Una zona sin carga propia ni general tiene total None."""
     zonas = [p for p in puntos if not p.archivado]
     propias: dict[UUID, dict[date, Decimal]] = {p.id: {} for p in zonas}
     general = None
@@ -339,7 +340,8 @@ def comparar_zonas(lluvias: Iterable[LluviaCargada], puntos: Iterable[Punto]) ->
     for zona in zonas:
         dias = propias[zona.id]
         mm = sum(dias.values(), Decimal("0")) if dias else None
-        resumen.append(MedicionZona(zona, mm, tuple(sorted(fechas - dias.keys()))))
+        total = (mm or Decimal("0")) + (general or Decimal("0")) if mm is not None or general is not None else None
+        resumen.append(MedicionZona(zona, mm, total, tuple(sorted(fechas - dias.keys()))))
     return resumen, general
 
 

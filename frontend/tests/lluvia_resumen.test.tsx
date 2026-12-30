@@ -1,10 +1,11 @@
 // Resumen del panel Lluvias y comparación de las zonas en uso (RF-35).
 import { screen, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { sumarDias } from "../src/util/fechas";
 import { abrir, abrirDiaDeLluvia } from "./abrir";
-import { HOY } from "./preparar";
+import { HOY, servidor } from "./preparar";
 
 function medir(id: string, punto_id: string | null, fecha: string, decimos: number) {
   estadoSimulada().lluvias.push({
@@ -53,6 +54,23 @@ describe("comparar zonas", () => {
     // Que falte no quiere decir que no llovió: se avisa, no se supone.
     expect(zonas).toHaveTextContent("En El Bajo no hay medición del jue 3/12.");
     expect(zonas).not.toHaveTextContent("Aparte cargaste");
+  });
+
+  it("muestra el total por zona del servidor sin sumar la general otra vez", async () => {
+    servidor.use(http.get("*/api/lluvias", () => HttpResponse.json({
+      desde: HOY, hasta: HOY, dias: [{ fecha: HOY, mm: "14.0" }], total_mm: "14.0", lluvias: [],
+      comparacion_zonas: {
+        general_mm: "8.0",
+        zonas: [
+          { id: "pu-1", mm: "12.0", total_mm: "20.0", sin_medir: [] },
+          { id: "pu-2", mm: null, total_mm: "8.0", sin_medir: [HOY] },
+        ],
+      },
+    })));
+    abrir("dueno", "/lluvias");
+    const zonas = await screen.findByRole("region", { name: "Comparar zonas" });
+    expect(within(zonas).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["La casa20 mm", "El Bajo8 mm"]);
+    expect(screen.getByText("Total del mes: 14 mm")).toBeInTheDocument();
   });
 
   it("sin mediciones lo dice; con una sola zona no aparece", async () => {

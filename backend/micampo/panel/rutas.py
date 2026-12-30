@@ -279,6 +279,7 @@ def _comparacion_zonas(conn, lluvias: list[LluviaCargada], desde: date) -> dict:
     zonas, general = comparar_zonas((l for l in lluvias if l.fecha >= desde), listar_puntos(conn))
     return {"general_mm": str(general) if general is not None else None,
             "zonas": [{"id": str(z.punto.id), "mm": str(z.mm) if z.mm is not None else None,
+                       "total_mm": str(z.total_mm) if z.total_mm is not None else None,
                        "sin_medir": [f.isoformat() for f in z.sin_medir]} for z in zonas]}
 
 

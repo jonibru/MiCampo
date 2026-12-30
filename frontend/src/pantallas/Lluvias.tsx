@@ -433,7 +433,7 @@ function DetalleDeLluvias({ fecha, hoyAr, mm, lluvias, zonasContadas, zonasActiv
 
   function botonAnular(lluvia: Lluvia) {
     if (!lluvia.puede_anular) return null;
-    return <button type="button" className="boton boton--chico boton--peligro" onClick={() => alPedirAnular(lluvia)}
+    return <button type="button" className="lluvias__anular" onClick={() => alPedirAnular(lluvia)}
       aria-label={`Anular ${formatearMm(lluvia.mm)} mm ${lluvia.punto ? `en ${lluvia.punto.nombre}` : "de lluvia general"} del ${dia}`}>
       Anular
     </button>;

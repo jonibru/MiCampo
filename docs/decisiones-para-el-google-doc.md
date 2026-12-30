@@ -698,7 +698,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RB-17 y RF-35, se agrega
 
-> El dueño y el encargado pueden pedir los totales de lluvia por zona o preguntar dónde llovió más o menos. El bot y el panel comparten la suma de las mediciones propias de cada zona en uso. La lluvia general se informa aparte y vale para todas. El bot distingue 0 mm registrados de una zona sin registros y deja esta última fuera del ranking. Avisa cuando en algún día se midió en otra zona y faltó una medición. La consulta toma este mes por defecto. «Desde la siembra» toma la primera siembra vigente del ciclo abierto del lote en el último año y usa esa misma fecha para comparar las zonas. La consulta no modifica las cargas y el modelo recibe nombres y períodos, sin coordenadas.
+> El dueño y el encargado pueden pedir los totales de lluvia por zona o preguntar dónde llovió más o menos. Para el mismo período, el bot y el panel suman lo propio de cada zona en uso y la lluvia general. El total del establecimiento mantiene el promedio diario de las zonas y suma la general una sola vez por día. Una zona sin carga propia ni general aparece como «sin registros» y queda fuera del ranking. Una medición de 0 mm sí cuenta como registro. Se avisa cuando en algún día se midió en otra zona y faltó una medición propia. La consulta toma este mes por defecto. «Desde la siembra» toma la primera siembra vigente del ciclo abierto del lote en el último año y usa esa misma fecha para comparar las zonas. La consulta no modifica las cargas y el modelo recibe nombres y períodos, sin coordenadas.
 
 ## 30/12/2026: preguntarle al bot si va a llover
 

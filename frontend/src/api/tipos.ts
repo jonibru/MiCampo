@@ -92,8 +92,8 @@ export interface ListaLluvias {
   zonas_por_dia?: Record<string, Record<string, string>>;
   /** Los mm de cada día para cada grupo de zonas que usa algún lote. Falta en lo guardado en el celular de antes. */
   por_zonas?: { zonas: string[]; dias: { fecha: string; mm: string; sin_medir: string[] }[] }[];
-  /** Mediciones propias en los últimos 30 días del rango, con la general aparte. */
-  comparacion_zonas?: { general_mm: string | null; zonas: { id: string; mm: string | null; sin_medir: string[] }[] };
+  /** Totales de los últimos 30 días del rango. Las respuestas anteriores solo traen lo propio y la general. */
+  comparacion_zonas?: { general_mm: string | null; zonas: { id: string; mm: string | null; total_mm?: string | null; sin_medir: string[] }[] };
   lluvias: Lluvia[];
 }
 
