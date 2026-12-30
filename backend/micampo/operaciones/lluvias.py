@@ -257,22 +257,26 @@ class ResumenLluvia:
     total_mm: Decimal
     dias: list[tuple[date, Decimal]]
     puntos: dict[date, int] = field(default_factory=dict)    # cuántos puntos se promedian cada día; 0, solo general
+    zonas_por_dia: dict[date, dict[str, str]] = field(default_factory=dict)
 
 
-def resumen_lluvia(conn: psycopg.Connection, desde: date, hasta: date, punto_id: UUID | None = None) -> ResumenLluvia:
+def resumen_lluvia(conn: psycopg.Connection, desde: date, hasta: date, punto_id: UUID | None = None, *,
+                   incluir_zonas: bool = False) -> ResumenLluvia:
     """Total y detalle por día entre dos fechas (inclusive), sin anuladas: el promedio de los puntos o, con `punto_id`,
     lo de ese punto más lo general (los días en que no se cargó ninguno de los dos no figuran)."""
     if punto_id is None:
+        zonas = "jsonb_object_agg(m.punto_id, m.nombre) filter (where m.punto_id is not null)" if incluir_zonas else "null"
         filas = conn.execute(
             f"{_MEDIDOS} select d.fecha, round(d.general + coalesce(sum(m.propio), 0) / greatest(count(m.punto_id), 1), 1), "
-            "count(m.punto_id) from d left join m on m.fecha = d.fecha group by d.fecha, d.general order by d.fecha",
+            f"count(m.punto_id), {zonas} from d left join m on m.fecha = d.fecha group by d.fecha, d.general order by d.fecha",
             (desde, hasta)).fetchall()
     else:
         filas = conn.execute(
-            f"{_MEDIDOS} select fecha, sum(mm), 1 from l where punto_id is null or punto_id = %s "
+            f"{_MEDIDOS} select fecha, sum(mm), 1, null from l where punto_id is null or punto_id = %s "
             "group by fecha order by fecha", (desde, hasta, punto_id)).fetchall()
-    return ResumenLluvia(desde, hasta, sum((mm for _, mm, _ in filas), Decimal("0")), [(f, mm) for f, mm, _ in filas],
-                         {f: n for f, _, n in filas})
+    return ResumenLluvia(desde, hasta, sum((mm for _, mm, _, _ in filas), Decimal("0")),
+                         [(f, mm) for f, mm, _, _ in filas], {f: n for f, _, n, _ in filas},
+                         {f: zonas for f, _, _, zonas in filas if zonas})
 
 
 @dataclass(frozen=True)
@@ -316,11 +320,12 @@ def listar_lluvias(conn: psycopg.Connection, desde: date, hasta: date) -> list[L
 class MedicionZona:
     punto: Punto
     mm: Decimal | None
+    total_mm: Decimal | None
     sin_medir: tuple[date, ...]
 
 
 def comparar_zonas(lluvias: Iterable[LluviaCargada], puntos: Iterable[Punto]) -> tuple[list[MedicionZona], Decimal | None]:
-    """Comparación del panel: mediciones propias de las zonas en uso, con la general aparte."""
+    """Totales para el panel y el bot. Una zona sin carga propia ni general tiene total None."""
     zonas = [p for p in puntos if not p.archivado]
     propias: dict[UUID, dict[date, Decimal]] = {p.id: {} for p in zonas}
     general = None
@@ -335,7 +340,8 @@ def comparar_zonas(lluvias: Iterable[LluviaCargada], puntos: Iterable[Punto]) ->
     for zona in zonas:
         dias = propias[zona.id]
         mm = sum(dias.values(), Decimal("0")) if dias else None
-        resumen.append(MedicionZona(zona, mm, tuple(sorted(fechas - dias.keys()))))
+        total = mm if general is None else general + (mm or Decimal("0"))
+        resumen.append(MedicionZona(zona, mm, total, tuple(sorted(fechas - dias.keys()))))
     return resumen, general
 
 

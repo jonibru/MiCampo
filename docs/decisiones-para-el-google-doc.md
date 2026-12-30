@@ -698,7 +698,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RB-17 y RF-35, se agrega
 
-> El dueño y el encargado pueden pedir los totales de lluvia por zona o preguntar dónde llovió más o menos. El bot y el panel comparten la suma de las mediciones propias de cada zona en uso. La lluvia general se informa aparte y vale para todas. El bot distingue 0 mm registrados de una zona sin registros y deja esta última fuera del ranking. Avisa cuando en algún día se midió en otra zona y faltó una medición. La consulta toma este mes por defecto. «Desde la siembra» toma la primera siembra vigente del ciclo abierto del lote en el último año y usa esa misma fecha para comparar las zonas. La consulta no modifica las cargas y el modelo recibe nombres y períodos, sin coordenadas.
+> El dueño y el encargado pueden pedir los totales de lluvia por zona o preguntar dónde llovió más o menos. Para el mismo período, el bot y el panel suman lo propio de cada zona en uso y la lluvia general. El total del establecimiento mantiene el promedio diario de las zonas y suma la general una sola vez por día. Una zona sin carga propia ni general aparece como «sin registros» y queda fuera del ranking. Una medición de 0 mm sí cuenta como registro. Se avisa cuando en algún día se midió en otra zona y faltó una medición propia. La consulta toma este mes por defecto. «Desde la siembra» toma la primera siembra vigente del ciclo abierto del lote en el último año y usa esa misma fecha para comparar las zonas. La consulta no modifica las cargas y el modelo recibe nombres y períodos, sin coordenadas.
 
 ## 30/12/2026: preguntarle al bot si va a llover
 
@@ -758,3 +758,16 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 | 30 Dic 2026 | El pronóstico y sus pop ups van con esquinas de 8 px y líneas finas, un punto medio entre recto y redondeado, y con botones más chicos en el celular (dueño) | Que se distingan sin verse duros; el resto del panel sigue igual |
 | 30 Dic 2026 | Las horas de sol son una estimación propia y el pronóstico no muestra una precisión (dueño, RF-35) | WeatherAPI no da esos datos en el plan gratuito, y una precisión calculada por nosotros no sería una medición |
 | 30 Dic 2026 | La lluvia prevista se muestra en un rango (dueño, RF-35) | Un número exacto promete más de lo que el pronóstico puede dar |
+
+## 30/12/2026: el pronóstico del bot, un renglón por dato
+
+**Antes:** cada día y cada tramo para pulverizar iba en un solo renglón largo. El pronóstico del día no decía ráfagas, Delta T ni humedad, y el tramo no decía temperatura ni humedad.
+
+#### RB-17, se agrega
+
+> El bot da el pronóstico con un renglón por dato, siempre en el mismo orden: temperatura, viento, ráfagas, Delta T y humedad. En el pronóstico del día, la lluvia va primero, porque es lo que se pregunta. Vale para "¿va a llover?" y para cada tramo de la ventana para pulverizar (RF-46). Son del día entero o de las horas del tramo, de la más baja a la más alta; del viento del día y de las ráfagas va la máxima. Si falta un dato del día completo, el renglón dice «sin datos». Un porcentaje de lluvia parcial se indica como «al menos» (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | El bot da el pronóstico con un renglón por dato (dueño, RB-17, RF-46) | En el celular se encuentra cada dato de un vistazo |
+|---|---|---|

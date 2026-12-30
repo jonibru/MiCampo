@@ -3,22 +3,21 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type R
 import { Link } from "react-router-dom";
 import { mmPorDia, useAnularLluvia, useCargarLluvia, useLluvias, usePuntosLluvia, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
-import type { DatosLluvia, Lluvia } from "../api/tipos";
+import type { DatosLluvia, Lluvia, PuntoLluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo, Encabezado, useIrAlError } from "../ui/comunes";
 import { AvisoReintentar } from "../ui/Dato";
 import { Icono } from "../ui/iconos";
 import { useMarcarCarga } from "../ui/cargaEnCurso";
 import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semanasDelMes, sumarDias, sumarMeses } from "../util/fechas";
-import { useCompu } from "../ui/pantalla";
 import { useVolverAMas } from "../ui/volver";
 import { FormMediciones } from "./FormMediciones";
 import { Pronostico } from "./lluvias/Pronostico";
-import { CompararZonas, DesdeLaSiembra, LluviaPorMes, NumerosDeLluvia } from "./lluvias/Resumen";
-import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
+import { CompararZonas, NumerosDeLluvia } from "./lluvias/Resumen";
+import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/numeros";
 
 // Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09). Con puntos
 // de lluvia (en pantalla, "zonas": pedido del 23/12/2026), se elige cargar general o por zona (un casillero por cada una).
-// Alrededor, lo que se mira de la lluvia: los totales, por mes, desde la siembra y por zona (pantallas/lluvias/Resumen).
+// Alrededor, los acumulados y la comparación por zona (pantallas/lluvias/Resumen).
 
 /** "Lluvia de 20 mm en Rivas"; sin punto, "Lluvia de 20 mm". */
 export function tituloLluvia(l: Pick<Lluvia, "mm" | "punto">): string {
@@ -48,9 +47,6 @@ export function Lluvias() {
       </fieldset>
     </div>
   );
-  // La carga va plegada, para que no ocupe tanto, y las zonas van debajo de la lluvia por mes. "Desde la siembra" sigue a
-  // las zonas en la compu y en el celular va al final (pedidos del 30/12/2026).
-  const compu = useCompu();
   const [cargaAbierta, setCargaAbierta] = useState(false);
   const idCarga = useId();
   return (
@@ -81,15 +77,12 @@ export function Lluvias() {
         )}
         </div>
       </section>
-      <LluviaPorMes hoyAr={hoyAr} />
       <CompararZonas hoyAr={hoyAr} />
-      {compu && <DesdeLaSiembra hoyAr={hoyAr} />}
       </div>
       <div>
-      <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
+      <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} zonasActivas={puntos.data?.puntos ?? []} /></section>
       </div>
       </div>
-      {!compu && <DesdeLaSiembra hoyAr={hoyAr} />}
     </>
   );
 }
@@ -275,15 +268,17 @@ function FormLluvia({ fechaElegida, setFechaElegida, alGuardar, nota, children }
 const DIAS_SEMANA = ["lu", "ma", "mi", "ju", "vi", "sá", "do"];
 const DIAS_LARGOS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 
-/** Calendario del mes con los mm de cada día y, debajo, las cargas del mes o del día tocado (RF-35). */
-export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
+/** Calendario compartido con Historial. En Lluvias, las zonas habilitan la lista diaria con detalle en un diálogo. */
+export function CalendarioDeLluvias({ hoyAr, zonasActivas }: { hoyAr: string; zonasActivas?: PuntoLluvia[] }) {
   const mesActual = mesDe(hoyAr);
   const [mes, setMes] = useState(mesActual);
   const [dia, setDia] = useState<string | null>(null);
   const [aAnular, setAAnular] = useState<Lluvia | null>(null);
   const [anulada, setAnulada] = useState<Lluvia | null>(null);
+  const tabla = useRef<HTMLTableElement>(null);
   const { desde, hasta } = limitesDelMes(mes);
   const consulta = useLluvias(desde, hasta);
+  const detalleEnDialogo = zonasActivas !== undefined;
 
   // mm de cada día: los calcula el backend (el promedio de los puntos), los mismos que dice el bot.
   const porDia = new Map(mmPorDia(consulta.data).map((d) => [d.fecha, d]));
@@ -292,6 +287,13 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
 
   function cambiarMes(meses: number) {
     setMes(sumarMeses(mes, meses));
+    setDia(null);
+    setAnulada(null);
+  }
+
+  function cerrarDetalle() {
+    // Si se anuló la última carga, el botón de la lista que abrió el diálogo ya no está.
+    if (dia && !porDia.has(dia)) tabla.current?.querySelector<HTMLButtonElement>(`button[data-fecha="${dia}"]`)?.focus();
     setDia(null);
     setAnulada(null);
   }
@@ -312,7 +314,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
         <AvisoReintentar consulta={consulta} />
       ) : (
         <>
-          <table className="calendario" aria-label={`Lluvias de ${nombreMes(mes)}`}>
+          <table className="calendario" ref={tabla} aria-label={`Lluvias de ${nombreMes(mes)}`}>
             <thead>
               <tr>{DIAS_SEMANA.map((d, i) => <th key={d} scope="col" abbr={DIAS_LARGOS[i]}>{d}</th>)}</tr>
             </thead>
@@ -327,9 +329,11 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
                     return (
                       <td key={f}>
                         <button
-                          type="button" className={clases} disabled={futuro} aria-pressed={f === dia}
+                          type="button" className={clases} disabled={futuro} aria-pressed={detalleEnDialogo ? undefined : f === dia}
+                          data-fecha={detalleEnDialogo ? f : undefined}
+                          aria-haspopup={detalleEnDialogo ? "dialog" : undefined}
                           aria-label={`${DIAS_LARGOS[i]} ${Number(f.slice(8))}: ${mm ? `${formatearMm(mm)} mm` : "sin lluvia"}`}
-                          onClick={() => setDia(f === dia ? null : f)}
+                          onClick={() => setDia(!detalleEnDialogo && f === dia ? null : f)}
                         >
                           <span className="calendario__numero">{Number(f.slice(8))}</span>
                           {mm && <span className="calendario__mm">{formatearMm(mm)}</span>}
@@ -342,7 +346,25 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
             </tbody>
           </table>
 
-          {dia === null ? (
+          {detalleEnDialogo ? (
+            <>
+              <p className="total">Total del mes: {formatearMm(consulta.data.total_mm)} mm</p>
+              {porDia.size === 0 ? <p className="vacio">No hay lluvias cargadas este mes.</p> : (
+                <ul className="lista" aria-label="Días con lluvia registrada">
+                  {[...porDia.values()].sort((a, b) => b.fecha.localeCompare(a.fecha)).map(({ fecha, mm }) => (
+                    <li key={fecha} className="lista__item">
+                      <div>
+                        <div className="lista__principal"><time dateTime={fecha}>{fechaCorta(fecha, hoyAr)}</time></div>
+                        <div className="lista__secundario">{formatearMm(mm)} mm</div>
+                      </div>
+                      <button type="button" className="boton boton--chico" aria-haspopup="dialog"
+                        aria-label={`Ver detalle del ${fechaCorta(fecha, hoyAr)}`} onClick={() => setDia(fecha)}>Ver detalle</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : dia === null ? (
             <p className="total">Total del mes: {formatearMm(consulta.data.total_mm)} mm</p>
           ) : (
             <div className="calendario__dia-elegido">
@@ -351,9 +373,9 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
             </div>
           )}
 
-          {anulada && <AvisoLluviaAnulada lluvia={anulada} />}
+          {!detalleEnDialogo && anulada && <AvisoLluviaAnulada lluvia={anulada} />}
 
-          {visibles.length === 0 ? (
+          {detalleEnDialogo ? null : visibles.length === 0 ? (
             <p className="vacio">{dia === null ? "No hay lluvias cargadas este mes." : "No hay lluvias cargadas ese día."}</p>
           ) : (
             <ul className="lista" aria-label="Lluvias cargadas">
@@ -364,7 +386,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
                     <div className="lista__secundario">{l.creado_por.nombre ?? "otra persona"} · {l.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
                   </div>
                   {l.puede_anular && (
-                    <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAAnular(l)}
+                    <button type="button" className="anular" onClick={() => setAAnular(l)}
                       aria-label={`Anular ${formatearMm(l.mm)} mm${l.punto ? ` en ${l.punto.nombre}` : ""} del ${fechaCorta(l.fecha)}`}>
                       Anular
                     </button>
@@ -375,8 +397,87 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
           )}
         </>
       )}
-      {aAnular && <DialogoAnular lluvia={aAnular} alCerrar={() => setAAnular(null)} alAnular={() => setAnulada(aAnular)} />}
+      {zonasActivas && dia && consulta.data && (
+        <DetalleDeLluvias fecha={dia} hoyAr={hoyAr} mm={mmDelDia(dia)} lluvias={visibles}
+          zonasContadas={consulta.data.zonas_por_dia?.[dia]} zonasActivas={zonasActivas} anulada={anulada}
+          confirmando={aAnular !== null} alPedirAnular={setAAnular} alCerrar={cerrarDetalle} />
+      )}
+      {aAnular && <DialogoAnular lluvia={aAnular} mostrarZona={detalleEnDialogo}
+        alCerrar={() => setAAnular(null)} alAnular={() => setAnulada(aAnular)} />}
     </section>
+  );
+}
+
+function DetalleDeLluvias({ fecha, hoyAr, mm, lluvias, zonasContadas, zonasActivas, anulada, confirmando, alPedirAnular, alCerrar }: {
+  fecha: string; hoyAr: string; mm: string | null; lluvias: Lluvia[];
+  zonasContadas?: Record<string, string>; zonasActivas: PuntoLluvia[];
+  anulada: Lluvia | null; confirmando: boolean; alPedirAnular: (lluvia: Lluvia) => void; alCerrar: () => void;
+}) {
+  const volver = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (anulada) volver.current?.focus({ preventScroll: true }); }, [anulada]);
+  const generales = lluvias.filter((l) => !l.punto);
+  const medidas = new Map<string, { nombre: string; cargas: Lluvia[] }>();
+  for (const [id, nombre] of Object.entries(zonasContadas ?? {})) medidas.set(id, { nombre, cargas: [] });
+  for (const carga of lluvias) {
+    if (!carga.punto) continue;
+    const zona = medidas.get(carga.punto.id) ?? { nombre: carga.punto.nombre, cargas: [] };
+    zona.cargas.push(carga);
+    medidas.set(carga.punto.id, zona);
+  }
+  // Si solo hubo lluvia general, se aplica a las zonas en uso. También funciona con meses guardados antes de zonas_por_dia.
+  if (medidas.size === 0 && generales.length) {
+    for (const { id, nombre } of zonasActivas) medidas.set(id, { nombre, cargas: [] });
+  }
+  const general = sumarTextos(generales.map((l) => l.mm));
+  const dia = fechaCorta(fecha, hoyAr);
+
+  function botonAnular(lluvia: Lluvia) {
+    if (!lluvia.puede_anular) return null;
+    return <button type="button" className="anular" onClick={() => alPedirAnular(lluvia)}
+      aria-label={`Anular ${formatearMm(lluvia.mm)} mm ${lluvia.punto ? `en ${lluvia.punto.nombre}` : "de lluvia general"} del ${dia}`}>
+      Anular
+    </button>;
+  }
+
+  return (
+    <div aria-hidden={confirmando || undefined}>
+      <Dialogo titulo={`Lluvias del ${dia}`} alCerrar={alCerrar} bloqueado={confirmando}>
+        {anulada && <AvisoLluviaAnulada lluvia={anulada} />}
+        {mm === null && <p className="vacio">No hay lluvias cargadas ese día.</p>}
+        {mm !== null && <p className="total">Total del día: {formatearMm(mm)} mm</p>}
+        {lluvias.length > 0 && (
+          <ul className="lista" aria-label="Lluvia por zona y cargas generales">
+            {[...medidas].sort(([, a], [, b]) => a.nombre.localeCompare(b.nombre)).map(([id, { nombre, cargas }]) => (
+              <li key={id}>
+                <div className="lista__item">
+                  <div>
+                    <div className="lista__principal">{nombre} · {formatearMm(sumarTextos([general, ...cargas.map((l) => l.mm)]))} mm</div>
+                    {cargas.length === 0 && <div className="lista__secundario">Sin medición propia</div>}
+                    {cargas.length === 1 && generales.length > 0 && (
+                      <div className="lista__secundario">Medición propia: {formatearMm(cargas[0].mm)} mm</div>
+                    )}
+                  </div>
+                  {cargas.length === 1 && botonAnular(cargas[0])}
+                </div>
+                {cargas.length > 1 && <ul className="lista" aria-label={`Mediciones en ${nombre}`}>
+                  {cargas.map((l) => <li key={l.id} className="lista__item"><span>{formatearMm(l.mm)} mm</span>{botonAnular(l)}</li>)}
+                </ul>}
+              </li>
+            ))}
+            {generales.map((l) => (
+              <li key={l.id} className="lista__item">
+                <div>
+                  <div className="lista__principal">Lluvia general · {formatearMm(l.mm)} mm</div>
+                  {medidas.size > 0 && <div className="lista__secundario">Ya sumada en cada zona</div>}
+                </div>
+                {botonAnular(l)}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="botones"><button type="button" className="boton" onClick={alCerrar} ref={volver}>Volver</button></div>
+      </Dialogo>
+    </div>
   );
 }
 
@@ -384,7 +485,7 @@ export function CalendarioDeLluvias({ hoyAr }: { hoyAr: string }) {
 export function AvisoLluviaAnulada({ lluvia }: { lluvia: Lluvia }) {
   const ref = useRef<HTMLDivElement>(null);
   // Puede quedar fuera de la vista si se anuló desde abajo de la lista.
-  useEffect(() => ref.current?.scrollIntoView?.({ block: "nearest" }), [lluvia]);
+  useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, [lluvia]);
   return (
     <div ref={ref}>
       <Aviso tipo="ok">Listo: anulaste los {formatearMm(lluvia.mm)} mm del {fechaCorta(lluvia.fecha)}.</Aviso>
@@ -392,7 +493,9 @@ export function AvisoLluviaAnulada({ lluvia }: { lluvia: Lluvia }) {
   );
 }
 
-export function DialogoAnular({ lluvia, alCerrar, alAnular }: { lluvia: Lluvia; alCerrar: () => void; alAnular?: () => void }) {
+export function DialogoAnular({ lluvia, alCerrar, alAnular, mostrarZona = false }: {
+  lluvia: Lluvia; alCerrar: () => void; alAnular?: () => void; mostrarZona?: boolean;
+}) {
   const [motivo, setMotivo] = useState("");
   const anular = useAnularLluvia();
   const enCurso = useRef(false);
@@ -412,9 +515,11 @@ export function DialogoAnular({ lluvia, alCerrar, alAnular }: { lluvia: Lluvia; 
     }
   }
 
+  const zona = mostrarZona ? (lluvia.punto ? ` en ${lluvia.punto.nombre}` : " de lluvia general") : "";
   return (
-    <Dialogo titulo={`¿Anular ${formatearMm(lluvia.mm)} mm del ${fechaCorta(lluvia.fecha)}?`} alCerrar={alCerrar} bloqueado={anular.isPending}>
+    <Dialogo titulo={`¿Anular ${formatearMm(lluvia.mm)} mm${zona} del ${fechaCorta(lluvia.fecha)}?`} alCerrar={alCerrar} bloqueado={anular.isPending}>
       <p className="suave">No se borra: queda registrada como anulada, con quién y cuándo.</p>
+      {mostrarZona && !lluvia.punto && <p>Al anular esta carga, se restan sus milímetros en todas las zonas.</p>}
       {anular.isError && <Aviso tipo="error">{anular.error.message}</Aviso>}
       <div className="campo">
         <label htmlFor="motivo-anular">Motivo (opcional)</label>

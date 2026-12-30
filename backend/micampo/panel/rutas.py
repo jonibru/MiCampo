@@ -171,12 +171,13 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
             if d > h:
                 raise ErrorValidacion("La fecha desde no puede ser posterior a la fecha hasta.", "desde")
             lista = listar_lluvias(conn, d, h)
-            resumen = resumen_lluvia(conn, d, h)   # los mm de cada día: el promedio de los puntos
+            resumen = resumen_lluvia(conn, d, h, incluir_zonas=True)
             return {
                 "desde": d.isoformat(),
                 "hasta": h.isoformat(),
                 "total_mm": str(resumen.total_mm + Decimal("0.0")),
                 "dias": [{"fecha": f.isoformat(), "mm": str(mm), "puntos": resumen.puntos[f]} for f, mm in resumen.dias],
+                "zonas_por_dia": {f.isoformat(): zonas for f, zonas in resumen.zonas_por_dia.items()},
                 "por_zonas": _por_zonas(conn, d, h),
                 "comparacion_zonas": _comparacion_zonas(conn, lista, max(h, date(1, 1, 30)) - timedelta(days=29)),
                 "lluvias": [_lluvia(l) for l in lista],
@@ -278,6 +279,7 @@ def _comparacion_zonas(conn, lluvias: list[LluviaCargada], desde: date) -> dict:
     zonas, general = comparar_zonas((l for l in lluvias if l.fecha >= desde), listar_puntos(conn))
     return {"general_mm": str(general) if general is not None else None,
             "zonas": [{"id": str(z.punto.id), "mm": str(z.mm) if z.mm is not None else None,
+                       "total_mm": str(z.total_mm) if z.total_mm is not None else None,
                        "sin_medir": [f.isoformat() for f in z.sin_medir]} for z in zonas]}
 
 
