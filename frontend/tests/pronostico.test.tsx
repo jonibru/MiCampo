@@ -27,12 +27,11 @@ describe("pronóstico en Lluvias", () => {
     expect(await bloque.findByRole("link", { name: "Cargar la ubicación" })).toHaveAttribute("href", "/campos");
     expect(pedidos).toEqual(["/api/campos/ca-2/pronostico"]);
     await usuario.selectOptions(selector, "ca-1");
-    const tabla = within(await bloque.findByRole("table", { name: "Pronóstico por día" }));
-    expect(tabla.getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["jue 3/12", "vie 4/12", "sáb 5/12"]);
-    expect(tabla.getByRole("row", { name: /Lluvia \(mm\) 12,4 3,2 0/ })).toBeInTheDocument();
-    expect(tabla.getByRole("row", { name: /80 % 45 % 5 %/ })).toBeInTheDocument();
-    expect(tabla.getByRole("row", { name: /Viento.*22 NE 16 E 12 SE/ })).toBeInTheDocument();
-    expect(tabla.getByRole("row", { name: /Ráfagas.*38 27 Sin dato/ })).toBeInTheDocument();
+    const dias = within(await bloque.findByRole("list", { name: "Pronóstico por día" })).getAllByRole("listitem");
+    expect(dias).toHaveLength(3);
+    expect(dias[0]).toHaveTextContent(/^jue 3\/12\s*12,4 mm\s*Probabilidad de lluvia: 80 %\s*Viento\s*22 km\/h NE\s*Ráfagas 38$/);
+    expect(dias[1]).toHaveTextContent(/^vie 4\/12\s*3,2 mm\s*Probabilidad de lluvia: 45 %\s*Viento\s*16 km\/h E\s*Ráfagas 27$/);
+    expect(dias[2]).toHaveTextContent(/^sáb 5\/12\s*0 mm\s*Probabilidad de lluvia: 5 %\s*Viento\s*12 km\/h SE\s*Ráfagas —Sin dato$/);
     expect(bloque.getByText("hoy, 15:00")).toBeInTheDocument();
     expect(bloque.getByRole("link", { name: "Powered by WeatherAPI.com" })).toHaveAttribute("href", "https://www.weatherapi.com/");
     expect(bloque.getByText(/Servicio Meteorológico Nacional/)).toBeInTheDocument();
@@ -76,7 +75,7 @@ describe("pronóstico en Lluvias", () => {
     } else {
       expect(await bloque.findByText("Desactualizado")).toBeInTheDocument();
       expect(bloque.getByText("ayer, 16:00")).toBeInTheDocument();
-      expect(bloque.getAllByRole("columnheader")).toHaveLength(2);
+      expect(bloque.getAllByRole("listitem")).toHaveLength(2);
     }
   });
 

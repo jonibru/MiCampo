@@ -55,7 +55,7 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
   } else if (listo && dias.length > 0) {
     contenido = (
       <>
-        <TablaPronostico dias={dias} />
+        <DiasPronostico dias={dias} />
         <div className="pronostico__estado">
           <span>Actualizado <time dateTime={listo.actualizado_en}>{momento(listo.actualizado_en, hoyAr).toLowerCase()}</time></span>
           {(listo.desactualizado || consulta.isError || consulta.isPaused)
@@ -87,46 +87,29 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
   );
 }
 
-function TablaPronostico({ dias }: { dias: DiaPronostico[] }) {
+function DiasPronostico({ dias }: { dias: DiaPronostico[] }) {
   return (
-    <table className="pronostico__tabla" aria-label="Pronóstico por día">
-      <thead>
-        <tr>
-          <td />
-          {dias.map((dia) => (
-            <th key={dia.fecha} scope="col"><time dateTime={dia.fecha}>{fechaCorta(dia.fecha, dia.fecha)}</time></th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        <tr className="pronostico__lluvia">
-          <th scope="row">Lluvia <span className="pronostico__unidad">(mm)</span></th>
-          {dias.map((dia) => (
-            <td key={dia.fecha}>{dia.lluvia_mm === null ? SIN_DATO : <strong>{formatearMm(dia.lluvia_mm)}</strong>}</td>
-          ))}
-        </tr>
-        <tr>
-          <th scope="row">Prob. lluvia</th>
-          {dias.map((dia) => (
-            <td key={dia.fecha}>{dia.prob_lluvia === null ? SIN_DATO : (
+    <ul className="pronostico__dias" aria-label="Pronóstico por día">
+      {dias.map((dia) => (
+        <li key={dia.fecha}>
+          <time dateTime={dia.fecha}>{fechaCorta(dia.fecha, dia.fecha)}</time>
+          <p className="pronostico__mm">{dia.lluvia_mm === null ? SIN_DATO : <><strong>{formatearMm(dia.lluvia_mm)}</strong> mm</>}</p>
+          <p className="pronostico__prob">
+            <span className="solo-lector">Probabilidad de lluvia: </span>
+            {dia.prob_lluvia === null ? SIN_DATO : (
               <>
-                {dia.prob_lluvia} %
                 <span className="medidor medidor--lluvia" aria-hidden="true" style={{ "--parte": `${dia.prob_lluvia}%` } as CSSProperties}><span /></span>
+                {dia.prob_lluvia} %
               </>
-            )}</td>
-          ))}
-        </tr>
-        <tr>
-          <th scope="row">Viento <span className="pronostico__unidad">(km/h)</span></th>
-          {dias.map((dia) => (
-            <td key={dia.fecha}>{dia.viento_max_kmh ?? SIN_DATO}{dia.viento_direccion && <> <strong>{dia.viento_direccion}</strong></>}</td>
-          ))}
-        </tr>
-        <tr>
-          <th scope="row">Ráfagas <span className="pronostico__unidad">(km/h)</span></th>
-          {dias.map((dia) => <td key={dia.fecha}>{dia.rafaga_max_kmh ?? SIN_DATO}</td>)}
-        </tr>
-      </tbody>
-    </table>
+            )}
+          </p>
+          <p className="pronostico__viento">
+            <span>Viento</span>
+            <span><strong>{dia.viento_max_kmh ?? SIN_DATO}</strong> km/h {dia.viento_direccion && <strong>{dia.viento_direccion}</strong>}</span>
+            <span>Ráfagas <strong>{dia.rafaga_max_kmh ?? SIN_DATO}</strong></span>
+          </p>
+        </li>
+      ))}
+    </ul>
   );
 }
