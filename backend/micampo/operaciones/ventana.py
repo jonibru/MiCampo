@@ -91,6 +91,8 @@ def delta_t_de(horas: Iterable[Momento]) -> tuple[float, float, str] | tuple[Non
 class _Hora:
     inicio: datetime
     de_dia: bool
+    temperatura: tuple[float, ...]
+    humedad: tuple[float, ...]
     delta: tuple[float, ...]
     viento: tuple[float, ...]
     rafaga: float
@@ -103,11 +105,19 @@ def nombre_dia(d: date) -> str:
     return f"{NOMBRES_DIA[d.weekday()]} {d.day}/{d.month}"
 
 
+def rango(par: tuple[float, float]) -> str:
+    """«8 a 14», o «8» si redondeados dan lo mismo."""
+    a, b = (str(round(v)) for v in par)         # round: sin «-0»
+    return a if a == b else f"{a} a {b}"
+
+
 @dataclass(frozen=True)
 class Tramo:
     desde: datetime
     hasta: datetime
     de_noche: bool                       # de noche o cerca del amanecer y el atardecer, desde que arranca
+    temperatura: tuple[float, float]     # la más baja y la más alta; igual los que siguen
+    humedad: tuple[float, float]
     delta_t: tuple[float, float]
     viento: tuple[float, float]
     rafaga: float
@@ -126,9 +136,6 @@ class Tramo:
     @property
     def resumen(self) -> str:
         """«Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17.»"""
-        def rango(par) -> str:
-            a, b = (f"{v:.0f}" for v in par)
-            return a if a == b else f"{a} a {b}"
         return f"Delta T de {rango(self.delta_t)}, viento de {rango(self.viento)} km/h, ráfagas de hasta {self.rafaga:.0f}."
 
 
@@ -158,7 +165,7 @@ def _evaluar(inicio: datetime, por_hora: dict[datetime, Momento], tiempo: Tiempo
     siguientes = [por_hora.get(inicio + HORA * n) for n in range(HORAS_SIN_LLUVIA + 2)]
     if (any(m is None or None in (m.temperatura, m.humedad, m.viento, m.rafaga) for m in puntas)
             or any(m is None or None in (m.lluvia, m.prob_lluvia) for m in siguientes)):
-        return _Hora(inicio, de_dia, (), (), 0, ("sin_datos",), ())
+        return _Hora(inicio, de_dia, (), (), (), (), 0, ("sin_datos",), ())
     delta = tuple(delta_t(m.temperatura, m.humedad) for m in puntas)
     viento, rafaga = tuple(m.viento for m in puntas), max(m.rafaga for m in puntas)
     motivos = [m for m, pasa in (
@@ -168,7 +175,8 @@ def _evaluar(inicio: datetime, por_hora: dict[datetime, Momento], tiempo: Tiempo
     avisos = [a for a, pasa in (
         (INVERSION, not de_dia), (ANTIDERIVA, max(viento) > VIENTO[1]), (DELTA_ALTO, max(delta) > DELTA_T[1]),
         (RAFAGAS, rafaga > RAFAGA)) if pasa]
-    return _Hora(inicio, de_dia, delta, viento, rafaga, tuple(motivos), tuple(avisos))
+    temperatura, humedad = tuple(m.temperatura for m in puntas), tuple(m.humedad for m in puntas)
+    return _Hora(inicio, de_dia, temperatura, humedad, delta, viento, rafaga, tuple(motivos), tuple(avisos))
 
 
 def _seguidas(horas: list[_Hora]) -> list[list[_Hora]]:
@@ -182,14 +190,13 @@ def _seguidas(horas: list[_Hora]) -> list[list[_Hora]]:
 
 
 def _armar(horas: list[_Hora]) -> Tramo:
-    delta, viento = ([v for h in horas for v in getattr(h, que)] for que in ("delta", "viento"))
+    rangos = [(min(v := [x for h in horas for x in getattr(h, que)]), max(v)) for que in ("temperatura", "humedad", "delta", "viento")]
     rafaga = max(h.rafaga for h in horas)
     avisos = list(dict.fromkeys(a for h in horas for a in h.avisos))
     poco_sol = next((h.inicio for h in horas if not h.de_dia), None)
     if poco_sol and horas[0].de_dia:
         avisos[avisos.index(INVERSION)] = INVERSION_DESDE.format(hora=poco_sol.hour)
-    return Tramo(horas[0].inicio, horas[-1].inicio + HORA, not horas[0].de_dia, (min(delta), max(delta)), (min(viento), max(viento)),
-                 rafaga, tuple(avisos), poco_sol)
+    return Tramo(horas[0].inicio, horas[-1].inicio + HORA, not horas[0].de_dia, *rangos, rafaga, tuple(avisos), poco_sol)
 
 
 def _lejos(horas: list[_Hora], otras: list[_Hora]) -> bool:

@@ -17,8 +17,8 @@ from micampo.bot.consulta_ventana import MAX_CAMPOS, PIE, SIN_PRONOSTICO, Clima
 from micampo.fechas import NOMBRES_DIA, ZONA
 from micampo.operaciones.campos import Campo
 from micampo.operaciones.ubicacion import Ubicacion
-from micampo.operaciones.ventana import LLUVIA_MM, LLUVIA_PROBABLE
-from micampo.pronostico import Dia, Tiempo
+from micampo.operaciones.ventana import LLUVIA_MM, LLUVIA_PROBABLE, delta_t_de
+from micampo.pronostico import Dia, Momento, Tiempo
 
 CONSULTAS = ("pronostico", "pronostico_ventana")
 FALTA = "¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿va a llover mañana en Las 80?»."
@@ -56,27 +56,38 @@ def _fecha(d: date) -> str:
 
 def _lluvia(d: Dia) -> str:
     if d.lluvia is None and d.prob_lluvia:
-        return f"{d.prob_lluvia:.0f} % de probabilidad de lluvia, sin dato de cuántos mm"
+        return f"{d.prob_lluvia:.0f} % de probabilidad, sin dato de cuántos mm"
     if d.lluvia is None or d.prob_lluvia is None:
-        return "sin datos de lluvia"
+        return "sin datos"
     if d.lluvia < LLUVIA_MM and d.prob_lluvia < LLUVIA_PROBABLE:
         return f"no se espera lluvia ({d.prob_lluvia:.0f} % de probabilidad)"
     if d.lluvia < LLUVIA_MM:
         return f"puede llover muy poco, {d.prob_lluvia:.0f} % de probabilidad"
     mm = f"{d.lluvia:.1f}".removesuffix(".0").replace(".", ",")
-    return f"{mm} mm de lluvia, {d.prob_lluvia:.0f} % de probabilidad"
+    return f"{mm} mm, {d.prob_lluvia:.0f} % de probabilidad"
 
 
-def _dia(d: Dia, hoy: date) -> str:
-    """«- Mañana, jueves 31/12: 12 mm de lluvia, 80 % de probabilidad. Viento de hasta 25 km/h, de 18 a 31 °C.» Con la fecha:
-    el mensaje se puede leer otro día. Lo que no vino no se dice, nunca va como 0."""
-    cuando = {0: "Hoy", 1: "Mañana", 2: "Pasado mañana"}.get((d.fecha - hoy).days)
-    otros = [t for t in (
-        None if d.viento_max is None else f"viento de hasta {d.viento_max:.0f} km/h",
-        None if None in (d.temp_min, d.temp_max) else f"de {d.temp_min:.0f} a {d.temp_max:.0f} °C") if t]
-    resto = ", ".join(otros)
-    return (f"- {f'{cuando}, ' if cuando else ''}{_fecha(d.fecha)}: {_lluvia(d)}."
-            + (f" {resto[0].upper()}{resto[1:]}." if resto else ""))
+def _horas(tiempo: Tiempo, fecha: date) -> list[Momento]:
+    """Las horas de ese día, si están todas: con algunas, la humedad y el Delta T serían de un pedazo del día. Cerca de Bolivia el
+    pronóstico arranca a la 1 de acá: esa primera hora puede faltar."""
+    horas = [m for m in tiempo.momentos if m.hora.astimezone(ZONA).date() == fecha]
+    arranca_a_la_una = len(horas) == 23 and horas[0] == tiempo.momentos[0] and horas[0].hora.astimezone(ZONA).hour == 1
+    return horas if len(horas) == 24 or arranca_a_la_una else []
+
+
+def _dia(d: Dia, tiempo: Tiempo, hoy: date) -> str:
+    """«Mañana, jueves 31/12:» y un renglón por dato. Con la fecha: el mensaje se puede leer otro día. Lo que no vino no se dice,
+    nunca va como 0."""
+    cuando = {0: "Hoy, ", 1: "Mañana, ", 2: "Pasado mañana, "}.get((d.fecha - hoy).days, "")
+    horas = _horas(tiempo, d.fecha)
+    humedades = [m.humedad for m in horas]
+    menor, mayor, _ = delta_t_de(horas)
+    datos = consulta_ventana.renglones(
+        None if None in (d.temp_min, d.temp_max) else (d.temp_min, d.temp_max),
+        None if d.viento_max is None else f"hasta {d.viento_max:.0f} km/h", d.rafaga_max,
+        None if menor is None else (menor, mayor),
+        None if not humedades or None in humedades else (min(humedades), max(humedades)))
+    return "\n".join([f"{cuando}{_fecha(d.fecha)}:", f"- Lluvia: {_lluvia(d)}", *datos])
 
 
 def _juntos(nombres: list[str]) -> str:
@@ -99,7 +110,7 @@ def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> 
         tiempo: Tiempo | None = clima.tiempos.get(g[0].ubicacion_efectiva) if clima else None
         dias = [d for d in tiempo.dias if d.fecha >= hoy] if tiempo else []
         titulo = f"Pronóstico para {donde if len(campos) == 1 else _juntos([c.nombre for c in g])}:"
-        partes.append("\n".join([titulo, *([_dia(d, hoy) for d in dias] or [SIN_PRONOSTICO])]))
+        partes += [titulo, *(_dia(d, tiempo, hoy) for d in dias)] if dias else [f"{titulo}\n{SIN_PRONOSTICO}"]
         hasta = max([d.fecha for d in dias] + ([hasta] if hasta else []), default=None)
     if hasta is None:
         return SIN_PRONOSTICO, {**detalle, "resultado": "sin_pronostico"}

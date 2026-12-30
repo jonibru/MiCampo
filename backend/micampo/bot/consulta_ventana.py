@@ -14,7 +14,7 @@ import psycopg
 from micampo.bot import consulta_lote
 from micampo.operaciones.campos import Campo, listar_campos
 from micampo.operaciones.ubicacion import Ubicacion
-from micampo.operaciones.ventana import HORAS, INVERSION, INVERSION_DESDE, SIN_LLUVIA, DiaVentana, Tramo, alcance, calcular
+from micampo.operaciones.ventana import HORAS, INVERSION, INVERSION_DESDE, SIN_LLUVIA, DiaVentana, Tramo, alcance, calcular, rango
 from micampo.pronostico import FUENTE, Pronostico, PronosticoNoDisponible, Tiempo
 
 MAX_CAMPOS = 4
@@ -73,17 +73,28 @@ def _avisos(tramos: list[Tramo]) -> list[str]:
     return list(dict.fromkeys(INVERSION_BOT if a in inversion else a for t in tramos for a in t.avisos))
 
 
+def renglones(temperatura: tuple[float, float] | None, viento: str | None, rafaga: float | None, delta: tuple[float, float] | None,
+              humedad: tuple[float, float] | None) -> list[str]:
+    """Un renglón por dato, siempre en el mismo orden (pedido del 30/12/2026). Lo que no vino no se dice."""
+    def de(par: tuple[float, float] | None, unidad: str = "") -> str | None:
+        return None if par is None else f"{'de ' if ' a ' in rango(par) else ''}{rango(par)}{unidad}"
+    datos = (("Temperatura", de(temperatura, " °C")), ("Viento", viento), ("Ráfagas", None if rafaga is None else f"hasta {rafaga:.0f} km/h"),
+             ("Delta T", de(delta)), ("Humedad", de(humedad, " %")))
+    return [f"- {nombre}: {valor}" for nombre, valor in datos if valor is not None]
+
+
 def _dias(dias: tuple[DiaVentana, ...], campo: str | None) -> list[str]:
-    """Un párrafo por día, con un renglón por tramo. Los avisos van una sola vez, al final. Con varios campos, cada día lleva el
-    suyo: la respuesta puede salir en más de un mensaje, y WhatsApp no asegura el orden."""
+    """Un párrafo por tramo, con un renglón por dato. Los avisos van una sola vez, al final. Cada tramo dice su día y, con varios
+    campos, el suyo: la respuesta puede salir en más de un mensaje, y WhatsApp no asegura el orden."""
     partes = []
     for d in dias:
-        renglones = [f"{campo}, {d.nombre}:" if campo else f"{d.nombre.capitalize()}:"]
+        dia = f"{campo}, {d.nombre}" if campo else d.nombre.capitalize()
         for t in d.tramos:
-            renglones.append(f"- {t.horario.capitalize()}{_sol(t)}{', con cuidado' if t.avisos else ''}. {t.resumen}")
+            viento = f"{'de ' if ' a ' in rango(t.viento) else ''}{rango(t.viento)} km/h"
+            partes.append("\n".join([f"{dia}, {t.horario}{_sol(t)}{', con cuidado' if t.avisos else ''}:",
+                                     *renglones(t.temperatura, viento, t.rafaga, t.delta_t, t.humedad)]))
         if d.motivo:
-            renglones.append(f"De día no hay un buen momento: {d.motivo}.")
-        partes.append("\n".join(renglones))
+            partes.append(f"{dia}: de día no hay un buen momento, {d.motivo}.")
     if not any(d.tramos for d in dias):
         return partes or ["No encontré un buen momento."]
     avisos = _avisos([t for d in dias for t in d.tramos])
