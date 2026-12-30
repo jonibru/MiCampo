@@ -39,3 +39,21 @@ export function DibujoCielo({ cielo }: { cielo?: Cielo | null }) {
     </svg>
   );
 }
+
+export const Solcito = () => (
+  <svg className="solcito" width="20" height="20" viewBox="4 4 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><Sol /></svg>
+);
+
+const RUMBOS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO"];
+
+/** El rumbo dice de dónde viene el viento; la flecha apunta hacia dónde va. */
+export function FlechaViento({ rumbo }: { rumbo: string | null }) {
+  const n = RUMBOS.indexOf(rumbo ?? "");
+  if (n < 0) return null;
+  return (
+    <svg className="flecha-viento" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"
+      role="img" aria-label={`del ${rumbo}`} style={{ rotate: `${(n * 22.5 + 180) % 360}deg` }}>
+      <path d="M12 21V4M5.5 10.5L12 4l6.5 6.5" />
+    </svg>
+  );
+}

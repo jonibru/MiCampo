@@ -577,6 +577,8 @@ export interface DiaPronostico extends DatosPronostico {
   cielo_noche?: Cielo | null;
   /** Estimadas por el backend con la nubosidad de cada hora. */
   horas_sol?: number | null;
+  /** El de la hora más calma. */
+  viento_min_kmh?: number | null;
 }
 
 /** Una hora del día, para el gráfico. */
@@ -585,6 +587,7 @@ export interface HoraPronostico {
   temp_c: number | null;
   prob_lluvia: number | null;
   lluvia_mm: string | null;
+  viento_kmh?: number | null;
 }
 
 /** 3 horas de la Argentina, de 0 a 3 y así hasta las 24. `desde` y `hasta` son momentos ISO con su zona. */

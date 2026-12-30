@@ -86,7 +86,7 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
             <h2 id="titulo-pronostico" className="hoja__titulo"><Icono nombre="lluvia" /> Pronóstico de pulverización</h2>
             {lugar && <p>{lugar.tipo === "zona" ? "Zona" : "Campo"} {lugar.nombre}{usan && <span className="pronostico__usan">: {usan}</span>}</p>}
           </div>
-          <button type="button" className="boton" onClick={() => abrir({ que: "zonas" })}>Seleccionar zona</button>
+          <button type="button" className="boton boton--principal" onClick={() => abrir({ que: "zonas" })}>Seleccionar zona</button>
         </div>
         {contenido}
         <FuentePronostico fuente={listo?.fuente} aviso={listo?.aviso} />

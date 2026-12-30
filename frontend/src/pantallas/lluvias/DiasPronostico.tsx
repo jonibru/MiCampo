@@ -1,10 +1,10 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { DiaPronostico, FranjaPronostico, HoraPronostico, PronosticoLugar } from "../../api/tipos";
 import { fechaCorta, fechaLarga, sumarDias } from "../../util/fechas";
 import { formatearNumero, rangoLluvia } from "../../util/numeros";
 import { useCompu } from "../../ui/pantalla";
-import { DibujoCielo } from "./DibujoCielo";
-import { GraficoDelDia } from "./GraficoDelDia";
+import { DibujoCielo, FlechaViento, Solcito } from "./DibujoCielo";
+import { GraficosDelDia } from "./GraficosDelDia";
 
 // Una caja con los tres días en columnas y, al tocar uno, se despliega debajo su detalle cada 3 horas (30/12/2026). Lo que no vino es "—", nunca 0.
 
@@ -30,10 +30,15 @@ function cuando(fecha: string, hoyAr: string): string {
   return fecha === sumarDias(hoyAr, 1) ? "Mañana" : "Pasado";
 }
 
-/** La temperatura más baja y la más alta de todos los días: con la misma escala, los gráficos se pueden comparar. */
-function escala(horas: HoraPronostico[]): [number, number] {
-  const temps = horas.flatMap((h) => (h.temp_c == null ? [] : [h.temp_c]));
-  return [Math.min(...temps), Math.max(...temps)];
+/** "Miércoles 30/12", o "Mié 30/12" donde no entra. */
+function diaYFecha(fecha: string, largo: boolean): string {
+  const [corto, numero] = fechaCorta(fecha, fecha).split(" ");
+  return `${largo ? fechaLarga(fecha, fecha).split(" ")[0] : corto[0].toUpperCase() + corto.slice(1)} ${numero}`;
+}
+
+/** "8-22 km/h", como la lluvia. Sin el mínimo, solo el máximo. */
+function viento({ viento_min_kmh: min, viento_max_kmh: max }: DiaPronostico): ReactNode {
+  return con(min != null && max != null && min < max ? `${min}-${max}` : max, "km/h");
 }
 
 export function DiasPronostico({ dias, horas = [], franjas, limites, hoyAr, ahora, abierto, abrir }: {
@@ -41,9 +46,15 @@ export function DiasPronostico({ dias, horas = [], franjas, limites, hoyAr, ahor
   abierto: string | null; abrir: (fecha: string | null) => void;
 }) {
   const id = useId();
-  // En la compu el gráfico va en la columna de cada día; en el celular no entra y se ve al tocar el día.
+  // En la compu los gráficos van en la columna de cada día; en el celular no entran y van en el detalle del que se toca.
   const compu = useCompu();
-  const grafico = (fecha: string) => <GraficoDelDia key={fecha} horas={horas.filter((h) => h.hora.startsWith(fecha))} escala={escala(horas)} ahora={ahora} />;
+  const [conGraficos, mostrar] = useState(false);
+  const graficos = (fecha: string) => conGraficos && <GraficosDelDia key={fecha} fecha={fecha} todas={horas} ahora={ahora} />;
+  const boton = horas.length > 0 && (
+    <button type="button" className="boton ver-graficos" aria-expanded={conGraficos} onClick={() => mostrar(!conGraficos)}>
+      {conGraficos ? "Ocultar gráficos" : "Mostrar gráficos"}<Flechita />
+    </button>
+  );
   const dia = dias.find((d) => d.fecha === abierto);
   return (
     <>
@@ -51,27 +62,31 @@ export function DiasPronostico({ dias, horas = [], franjas, limites, hoyAr, ahor
         {dias.map((d) => (
           <li key={d.fecha} className={`columna${d === dia ? " columna--abierta" : ""}`}>
             <button type="button" className="columna__dia" aria-expanded={d === dia} aria-controls={d === dia ? id : undefined} onClick={() => abrir(d === dia ? null : d.fecha)}>
-              <time className="columna__titulo" dateTime={d.fecha}><b>{cuando(d.fecha, hoyAr)}</b> <span>{fechaCorta(d.fecha, d.fecha)}</span></time>
+              <time className="columna__titulo" dateTime={d.fecha}><b>{diaYFecha(d.fecha, compu)}</b> <span>{cuando(d.fecha, hoyAr)}</span></time>
               <span className="columna__cielo"><DibujoCielo cielo={d.cielo} /></span>
               <span className="columna__temp">
                 <b><span className="solo-lector">Máxima </span>{grados(d.temp_max_c)}</b>{" "}
                 <span><span className="solo-lector">Mínima </span>{grados(d.temp_min_c)}</span>
               </span>
               <span className="columna__renglones">
-                <Renglon nombre="Viento">{con(d.viento_max_kmh, "km/h")} {d.viento_direccion}</Renglon>
+                {/* En el celular la flecha va arriba: al lado del rango no entra. */}
+                {compu ? <Renglon nombre="Viento">{viento(d)} <FlechaViento rumbo={d.viento_direccion} /></Renglon>
+                  : <Renglon nombre={<>Viento <FlechaViento rumbo={d.viento_direccion} /></>}>{viento(d)}</Renglon>}
                 <Renglon nombre="Lluvia" detalle={con(d.prob_lluvia, "%")}>{rangoLluvia(d.lluvia_mm) ?? SIN_DATO}</Renglon>
-                <Renglon nombre="Sol">{con(d.horas_sol, "h")}</Renglon>
+                <Renglon nombre={<><Solcito /><span className="solo-lector">Horas de sol</span></>}>{con(d.horas_sol, "h")}</Renglon>
               </span>
-              <span className="columna__ver">{d === dia ? "Cerrar" : "Ver horas"}</span>
+              <span className="columna__ver">{d === dia ? "Cerrar" : "Ver horas"}<Flechita /></span>
             </button>
-            {compu && grafico(d.fecha)}
+            {compu && graficos(d.fecha)}
           </li>
         ))}
       </ul>
+      {compu && boton}
       {dia && (
         <section id={id} className="dia-abierto" aria-label={fechaLarga(dia.fecha, dia.fecha)}>
           <h3>{fechaLarga(dia.fecha, dia.fecha)}</h3>
-          {!compu && grafico(dia.fecha)}
+          {!compu && boton}
+          {!compu && graficos(dia.fecha)}
           <Franjas franjas={franjas.filter((f) => f.desde.startsWith(dia.fecha))} limites={limites} ahora={ahora} />
         </section>
       )}
@@ -79,7 +94,11 @@ export function DiasPronostico({ dias, horas = [], franjas, limites, hoyAr, ahor
   );
 }
 
-const Renglon = ({ nombre, detalle, children }: { nombre: string; detalle?: ReactNode; children: ReactNode }) => (
+const Flechita = () => (
+  <svg className="flechita" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg>
+);
+
+const Renglon = ({ nombre, detalle, children }: { nombre: ReactNode; detalle?: ReactNode; children: ReactNode }) => (
   <span><span className="columna__nombre">{nombre}</span>{" "}<span className="columna__valor"><b>{children}</b>{detalle && <>{" "}<span>{detalle}</span></>}</span></span>
 );
 

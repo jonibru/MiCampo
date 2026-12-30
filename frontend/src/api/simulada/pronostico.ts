@@ -7,15 +7,15 @@ import { zonasDeUbicacion } from "./ubicacion";
 
 const EJEMPLOS: Omit<DiaPronostico, "fecha">[] = [
   {
-    lluvia_mm: "12.4", prob_lluvia: 80, viento_max_kmh: 22, rafaga_max_kmh: 38, viento_direccion: "NE", temp_min_c: 21, temp_max_c: 34,
+    lluvia_mm: "12.4", prob_lluvia: 80, viento_min_kmh: 8, viento_max_kmh: 22, rafaga_max_kmh: 38, viento_direccion: "NE", temp_min_c: 21, temp_max_c: 34,
     cielo: "tormenta", cielo_noche: "lluvia", horas_sol: 8,
   },
   {
-    lluvia_mm: "3.2", prob_lluvia: 45, viento_max_kmh: 16, rafaga_max_kmh: 27, viento_direccion: "E", temp_min_c: 20, temp_max_c: 30,
+    lluvia_mm: "3.2", prob_lluvia: 45, viento_min_kmh: 9, viento_max_kmh: 16, rafaga_max_kmh: 27, viento_direccion: "E", temp_min_c: 20, temp_max_c: 30,
     cielo: "lluvia", cielo_noche: "nubenoche", horas_sol: 7,
   },
   {
-    lluvia_mm: "0", prob_lluvia: 5, viento_max_kmh: 12, rafaga_max_kmh: null, viento_direccion: "SE", temp_min_c: 18, temp_max_c: 28,
+    lluvia_mm: "0", prob_lluvia: 5, viento_min_kmh: 6, viento_max_kmh: 12, rafaga_max_kmh: null, viento_direccion: "SE", temp_min_c: 18, temp_max_c: 28,
     cielo: "sol", cielo_noche: "luna", horas_sol: 13,
   },
 ];
@@ -81,10 +81,13 @@ function horasDe(fecha: string, i: number): HoraPronostico[] {
   return Array.from({ length: 24 }, (_, h) => {
     const n = Math.floor(h / 3);
     const calor = CALOR[n] + ((CALOR[n + 1] - CALOR[n]) * (h % 3)) / 3;
-    const prob = FRANJAS[i].prob[n];
+    const { prob: probs, viento } = FRANJAS[i];
+    const prob = probs[n];
+    const vecino = viento[n + (h % 3) - 1] ?? viento[n];
     return {
       hora: `${fecha}T${String(h).padStart(2, "0")}:00:00-03:00`, temp_c: Math.round(temp_min_c! + (temp_max_c! - temp_min_c!) * calor),
       prob_lluvia: h % 3 === 1 ? prob : Math.round(prob * 0.85), lluvia_mm: (Number(FRANJAS[i].mm[n]) / 3).toFixed(1),
+      viento_kmh: Math.min(viento[n], Math.round((viento[n] + vecino) / 2)),
     };
   });
 }

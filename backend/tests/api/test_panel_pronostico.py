@@ -71,13 +71,13 @@ def test_tres_dias_para_el_dueno_y_el_encargado_con_un_solo_pedido(cliente, est,
     r = ok(pedir(cliente, est))
     franjas, horas = r.pop("franjas"), r.pop("horas")
     assert (len(horas), horas[0]["hora"], horas[-1]["hora"]) == (72, "2026-12-03T00:00:00-03:00", "2026-12-05T23:00:00-03:00")  # con las que pasaron
-    assert horas[9] == {"hora": "2026-12-03T09:00:00-03:00", "temp_c": 25, "prob_lluvia": 0, "lluvia_mm": "0"}
+    assert horas[9] == {"hora": "2026-12-03T09:00:00-03:00", "temp_c": 25, "prob_lluvia": 0, "lluvia_mm": "0", "viento_kmh": 10}
     assert (len(franjas), franjas[-1]["hasta"]) == (21, "2026-12-06T00:00:00-03:00")       # a las 9:40: la de 9 a 12 es la primera
     assert franjas[0] == {"desde": "2026-12-03T09:00:00-03:00", "hasta": "2026-12-03T12:00:00-03:00", "lluvia_mm": "0", "prob_lluvia": 0,
                           "viento_max_kmh": 10, "rafaga_max_kmh": 26, "viento_direccion": "N", "temp_min_c": 25, "temp_max_c": 25,
                           "cielo": "sol", "humedad_min": 60, "humedad_max": 60, "delta_t_min": "5.5", "delta_t_max": "5.5", "delta_t_estado": "bueno"}
     assert (franjas[2]["viento_max_kmh"], franjas[2]["viento_direccion"]) == (22, "SO")     # de 15 a 18
-    dia = {"lluvia_mm": "12.4", "prob_lluvia": 80, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO",
+    dia = {"lluvia_mm": "12.4", "prob_lluvia": 80, "viento_min_kmh": 10, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO",
            "temp_min_c": 21, "temp_max_c": 34, "cielo": "lluvia", "cielo_noche": "luna", "horas_sol": 11}
     assert r == {"estado": "listo", "campo": {"id": str(est["campo"]), "nombre": "Campo"}, "actualizado_en": "2026-12-03T09:40:00-03:00",
                  "desactualizado": False, "dias": [{"fecha": f"2026-12-0{d}", **dia} for d in (3, 4, 5)],
@@ -113,6 +113,14 @@ def test_lo_que_no_vino_va_en_null(cliente, est, red):  # noqa: F811
     red.respuestas[0]["forecast"]["forecastday"][0]["day"] = {}
     dia = ok(pedir(cliente, est))["dias"][0]
     assert [dia[k] for k in ("lluvia_mm", "prob_lluvia", "viento_max_kmh", "temp_min_c", "temp_max_c", "cielo")] == [None] * 6
+
+
+def test_sin_el_viento_de_una_hora_no_hay_minimo_del_dia(cliente, est, red):  # noqa: F811
+    ubicar(cliente, est)
+    del red.respuestas[0]["forecast"]["forecastday"][0]["hour"][3]["wind_kph"]
+    r = ok(pedir(cliente, est))
+    assert [(d["viento_min_kmh"], d["viento_max_kmh"]) for d in r["dias"]] == [(None, 22), (10, 22), (10, 22)]
+    assert [h["viento_kmh"] for h in r["horas"][2:5]] == [10, None, 10]
 
 
 def test_una_franja_con_una_hora_sin_lluvia_va_en_null(cliente, est, red):  # noqa: F811

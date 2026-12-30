@@ -32,7 +32,7 @@ def instalar(rutas: APIRouter, sesion: Callable, reloj: Callable[[], datetime], 
         fechas = {d.fecha for d in dias}
         return {"estado": "listo", **de_que,
                 "actualizado_en": t.actualizado_en.isoformat(timespec="seconds"), "desactualizado": t.desactualizado,
-                "dias": [_dia(d) for d in dias],
+                "dias": [_dia(d, [m.viento for m in t.momentos if fecha_local(m.hora) == d.fecha]) for d in dias],
                 "horas": [_hora(m) for m in t.momentos if fecha_local(m.hora) in fechas],
                 "franjas": [_franja(f) for f in franjas(t, ahora)],
                 "delta_t_limites": dict(zip(("minimo", "bueno_hasta", "maximo"), DELTA_T)), "fuente": FUENTE, "aviso": AVISO}
@@ -69,11 +69,14 @@ def _datos(d: Dia | Franja) -> dict:
 
 def _hora(m: Momento) -> dict:
     """Para el gráfico del día: van también las horas de hoy que ya pasaron."""
-    return {"hora": m.hora.isoformat(), "temp_c": _entero(m.temperatura), "prob_lluvia": _entero(m.prob_lluvia), "lluvia_mm": _un_decimal(m.lluvia)}
+    return {"hora": m.hora.isoformat(), "temp_c": _entero(m.temperatura), "prob_lluvia": _entero(m.prob_lluvia), "lluvia_mm": _un_decimal(m.lluvia),
+            "viento_kmh": _entero(m.viento)}
 
 
-def _dia(d: Dia) -> dict:
-    return {"fecha": d.fecha.isoformat(), **_datos(d), "cielo_noche": d.cielo_noche, "horas_sol": d.horas_sol}
+def _dia(d: Dia, vientos: list[float | None]) -> dict:
+    """El viento mínimo es el de la hora más calma: si a una le falta, no se sabe."""
+    menor = min(vientos) if vientos and None not in vientos else None
+    return {"fecha": d.fecha.isoformat(), **_datos(d), "viento_min_kmh": _entero(menor), "cielo_noche": d.cielo_noche, "horas_sol": d.horas_sol}
 
 
 def _franja(f: Franja) -> dict:
