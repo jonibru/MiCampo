@@ -22,8 +22,9 @@ from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.comun import lo_que_ve
 from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_lluvia, avisos_mediciones,
-                                         cargar_lluvia, cargar_mediciones, dia_de_lluvia, listar_lluvias, lluvia_de_zonas, obtener_lluvia,
+                                         cargar_lluvia, cargar_mediciones, comparar_zonas, dia_de_lluvia, listar_lluvias, lluvia_de_zonas, obtener_lluvia,
                                          resumen_lluvia, validar_lluvia, validar_mediciones)
+from micampo.operaciones.puntos_lluvia import listar_puntos
 from micampo.panel import idempotencia
 from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_granos,
                            rutas_historial, rutas_labores, rutas_ordenes, rutas_pronostico, rutas_proyecciones,
@@ -177,6 +178,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
                 "total_mm": str(resumen.total_mm + Decimal("0.0")),
                 "dias": [{"fecha": f.isoformat(), "mm": str(mm), "puntos": resumen.puntos[f]} for f, mm in resumen.dias],
                 "por_zonas": _por_zonas(conn, d, h),
+                "comparacion_zonas": _comparacion_zonas(conn, lista, max(h, date(1, 1, 30)) - timedelta(days=29)),
                 "lluvias": [_lluvia(l) for l in lista],
             }
 
@@ -271,6 +273,13 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
 
 
 # Conversión de datos ----------------------------------------------------------------------------------------------
+
+def _comparacion_zonas(conn, lluvias: list[LluviaCargada], desde: date) -> dict:
+    zonas, general = comparar_zonas((l for l in lluvias if l.fecha >= desde), listar_puntos(conn))
+    return {"general_mm": str(general) if general is not None else None,
+            "zonas": [{"id": str(z.punto.id), "mm": str(z.mm) if z.mm is not None else None,
+                       "sin_medir": [f.isoformat() for f in z.sin_medir]} for z in zonas]}
+
 
 def _por_zonas(conn, desde: date, hasta: date) -> list[dict]:
     """Los mm de cada día para cada grupo de zonas que usa algún lote."""

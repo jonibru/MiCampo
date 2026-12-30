@@ -312,6 +312,33 @@ def listar_lluvias(conn: psycopg.Connection, desde: date, hasta: date) -> list[L
     return [LluviaCargada(*f) for f in filas]
 
 
+@dataclass(frozen=True)
+class MedicionZona:
+    punto: Punto
+    mm: Decimal | None
+    sin_medir: tuple[date, ...]
+
+
+def comparar_zonas(lluvias: Iterable[LluviaCargada], puntos: Iterable[Punto]) -> tuple[list[MedicionZona], Decimal | None]:
+    """Comparación del panel: mediciones propias de las zonas en uso, con la general aparte."""
+    zonas = [p for p in puntos if not p.archivado]
+    propias: dict[UUID, dict[date, Decimal]] = {p.id: {} for p in zonas}
+    general = None
+    for lluvia in lluvias:
+        if lluvia.punto_id is None:
+            general = (general or Decimal("0")) + lluvia.mm
+        elif lluvia.punto_id in propias:
+            dias = propias[lluvia.punto_id]
+            dias[lluvia.fecha] = dias.get(lluvia.fecha, Decimal("0")) + lluvia.mm
+    fechas = {fecha for dias in propias.values() for fecha in dias}
+    resumen = []
+    for zona in zonas:
+        dias = propias[zona.id]
+        mm = sum(dias.values(), Decimal("0")) if dias else None
+        resumen.append(MedicionZona(zona, mm, tuple(sorted(fechas - dias.keys()))))
+    return resumen, general
+
+
 def lluvias_por_id(conn: psycopg.Connection, ids: list[UUID]) -> list[LluviaCargada]:
     """Las lluvias con esos ids, también las anuladas, sin un orden. Para el historial (operaciones/historial.py)."""
     return [LluviaCargada(*f) for f in conn.execute(f"select {_CON_ANULADAS} and l.id = any(%s)", (ids,)).fetchall()]

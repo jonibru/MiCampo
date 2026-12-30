@@ -660,3 +660,9 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### RF-44, se agrega
 
 > El detalle de un lote muestra las silobolsas que están ahí: cuántas son, el total por grano y, de cada una, su grano y las toneladas que le quedan. No van las vacías ni las que están en otro lote o en la casa, aunque el grano sea de ese lote. Las ven el dueño y el encargado (30/12/2026).
+
+## 30/12/2026: consultar la lluvia por zona desde el bot
+
+#### RB-17 y RF-35, se agrega
+
+> El dueño y el encargado pueden pedir los totales de lluvia por zona o preguntar dónde llovió más o menos. El bot y el panel comparten la suma de las mediciones propias de cada zona en uso. La lluvia general se informa aparte y vale para todas. El bot distingue 0 mm registrados de una zona sin registros y deja esta última fuera del ranking. Avisa cuando en algún día se midió en otra zona y faltó una medición. La consulta toma este mes por defecto. «Desde la siembra» toma la primera siembra vigente del ciclo abierto del lote en el último año y usa esa misma fecha para comparar las zonas. La consulta no modifica las cargas y el modelo recibe nombres y períodos, sin coordenadas.

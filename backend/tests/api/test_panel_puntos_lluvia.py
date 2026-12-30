@@ -23,6 +23,22 @@ def cuerpo(puntos, **mm):
     return {"fecha": HOY, "mediciones": [{"punto_id": puntos.get(n), "mm": v} for n, v in mm.items()]}
 
 
+def test_comparacion_zonas_de_los_ultimos_30_dias(cliente, est, puntos):
+    h = est["h_dueno"]
+    for fecha, medidas in [("2026-11-03", {"Casa": "99"}), ("2026-11-04", {"Casa": "6.5"}),
+                           (HOY, {"Rivas": "0", "Gustavo": "20"}), (HOY, {"general": "4"})]:
+        r = cliente.post("/api/lluvias/mediciones", json={**cuerpo(puntos, **medidas), "fecha": fecha}, headers=h)
+        assert r.status_code == 201, r.text
+    assert cliente.post(f"/api/puntos-lluvia/{puntos['Gustavo']}/archivar", headers=h).status_code == 200
+    r = cliente.get("/api/lluvias?desde=2026-11-01", headers=est["h_encargado"])
+    assert r.json()["comparacion_zonas"] == {
+        "general_mm": "4.0",
+        "zonas": [{"id": puntos["Casa"], "mm": "6.5", "sin_medir": [HOY]},
+                  {"id": puntos["Estancia"], "mm": None, "sin_medir": ["2026-11-04", HOY]},
+                  {"id": puntos["Rivas"], "mm": "0.0", "sin_medir": ["2026-11-04"]}],
+    }
+
+
 def test_puntos_crear_listar_renombrar_y_archivar(cliente, est, puntos):
     h = est["h_dueno"]
     assert [p["nombre"] for p in cliente.get("/api/puntos-lluvia", headers=h).json()["puntos"]] == [
