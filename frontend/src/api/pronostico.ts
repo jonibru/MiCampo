@@ -14,10 +14,11 @@ const TRAS_FALLA = 60_000;
 
 type ConDato = { state: { data: PronosticoCampo | VentanaOrden | undefined } };
 
-/** Si no hubo pronóstico, o vino uno viejo, se vuelve a pedir pronto; si no, cada media hora. */
+/** Si no hubo pronóstico, vino uno viejo o falta la ubicación (se puede cargar por WhatsApp), se vuelve a pedir pronto; si
+ *  no, cada media hora. */
 function sinRenovar(consulta: ConDato): boolean {
   const dato = consulta.state.data;
-  return dato?.estado === "no_disponible" || (dato?.estado === "listo" && dato.desactualizado);
+  return dato?.estado === "no_disponible" || dato?.estado === "sin_ubicacion" || (dato?.estado === "listo" && dato.desactualizado);
 }
 
 /** Lo común al pronóstico de un campo y a la ventana de una orden. No se guardan en el celular: uno viejo engaña. */

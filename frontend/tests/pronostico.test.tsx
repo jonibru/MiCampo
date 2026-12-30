@@ -97,6 +97,16 @@ describe("pronóstico en Lluvias", () => {
     await waitFor(() => expect(pedidos).toBe(2));
   });
 
+  it("si la ubicación se cargó por WhatsApp, aparece al volver a la pantalla pasado un minuto", async () => {
+    abrir("dueno");
+    const bloque = await pronostico();
+    await bloque.findByText("Falta la ubicación del campo.");
+    estadoSimulada().campos.forEach((c) => { c.ubicacion = PUNTO; });
+    vi.setSystemTime(new Date(+AHORA + 61_000));
+    await act(async () => { window.dispatchEvent(new Event("visibilitychange")); });
+    expect(await bloque.findByRole("list", { name: "Pronóstico por día" })).toBeInTheDocument();
+  });
+
   it("pasado el tope por hora, avisa enseguida y no insiste", async () => {
     let pedidos = 0;
     servidor.use(http.get("*/api/campos/:id/pronostico", () => {
