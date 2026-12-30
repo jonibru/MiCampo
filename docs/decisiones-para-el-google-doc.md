@@ -665,7 +665,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RF-35 y RF-46
 
-> El dueño puede cargar una ubicación por zona de lluvia en el panel. Es opcional, en grados decimales como la del campo, por ejemplo `-27.56853, -61.13742`. El encargado puede seguir creando zonas sin ubicación.
+> El dueño puede cargar una ubicación por zona de lluvia, en el panel o mandándola por WhatsApp. Es opcional, en grados decimales como la del campo, por ejemplo `-27.56853, -61.13742`. El encargado puede seguir creando zonas sin ubicación.
 >
 > El campo usa su ubicación propia si la tiene. Si falta, usa la ubicación de su zona asignada. Si está entre dos zonas y ambas tienen ubicación, usa el punto medio. Si solo una tiene ubicación, usa esa. Una zona archivada sigue contando mientras esté asignada. Si ninguna aporta ubicación, el campo queda sin pronóstico y la orden se puede seguir usando.
 >
@@ -674,3 +674,21 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### Modelo de datos y privacidad
 
 > `punto_lluvia` suma `latitud` y `longitud`, ambas opcionales como par. Solo el dueño puede cargarlas, cambiarlas o quitarlas, y queda registro en auditoría. Se resuelve la ubicación al consultar con las zonas asignadas en ese momento. Claude elige la consulta con los nombres de los lugares. Las coordenadas quedan en el backend para pedir el pronóstico.
+
+#### RF-01, reemplaza lo del 29/12/2026
+
+> La ubicación propia de un campo se carga en el panel. La que se manda por WhatsApp es de una zona de lluvia y la heredan sus campos (30/12/2026).
+
+#### RB-07, se agrega
+
+> Cuando el dueño manda una ubicación, el bot pregunta de qué zona es. Se contesta escribiendo o por audio, con el número o el nombre. Si se nombra un campo, el bot propone la zona de ese campo y la guarda recién con el "Sí". Si no entiende, repite la pregunta y la deja abierta hasta 30 minutos (30/12/2026).
+
+#### RF-46 y RB-17, cambia el cierre de la respuesta del bot
+
+> La respuesta del bot a "¿cuándo puedo fumigar?" termina con una sola línea: "WeatherAPI.com es un pronóstico general y puede fallar en tu campo." Ya no recuerda medir en el lote ni seguir el marbete, ni nombra al Servicio Meteorológico Nacional. La orden en el panel los sigue mostrando (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | La ubicación mandada por WhatsApp se guarda en la zona, no en el campo (dueño, RF-35) | Con muchos campos había que cargar una por cada uno |
+|---|---|---|
+| 30 Dic 2026 | El cierre de la ventana en el bot queda en una línea, con la fuente (dueño, RF-46) | El párrafo era largo y se repetía en cada consulta |

@@ -138,7 +138,7 @@ function DialogoPunto({ punto, esDueno, campos, alCerrar }: { punto: PuntoLluvia
         </div>
         {esDueno && (
           <CampoUbicacion valor={coordenadas} cambiar={ponerCoordenadas} error={error.ubicacion}>
-            Para el pronóstico de los campos de esta zona que no tengan ubicación propia. Podés copiar los números de Google Maps.
+            Para el pronóstico de los campos de esta zona que no tengan ubicación propia. Podés copiar los números de Google Maps o mandarle la ubicación al bot por WhatsApp.
           </CampoUbicacion>
         )}
         {campos.length > 0 && (

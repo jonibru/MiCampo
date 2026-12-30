@@ -14,15 +14,15 @@ import psycopg
 from micampo.bot import consulta_lote
 from micampo.operaciones.campos import Campo, listar_campos
 from micampo.operaciones.ubicacion import Ubicacion
-from micampo.operaciones.ventana import MEDIR, Ventana, calcular
-from micampo.pronostico import AVISO, FUENTE, Pronostico, PronosticoNoDisponible, Tiempo
+from micampo.operaciones.ventana import Ventana, calcular
+from micampo.pronostico import FUENTE, Pronostico, PronosticoNoDisponible, Tiempo
 
 MAX_CAMPOS = 4
 FALTA = "¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿cuándo puedo fumigar Las 80?»."
 SIN_UBICACION = ("Para decirte cuándo conviene pulverizar necesito saber dónde queda {campo}. El dueño puede mandarme la ubicación "
-                 "por acá (el clip o el +, Ubicación) o cargarla en el panel, en Zonas de lluvia o en Campos y lotes.")
+                 "de su zona por acá (el clip o el +, Ubicación) o cargarla en el panel, en Zonas de lluvia o en Campos y lotes.")
 SIN_PRONOSTICO = "Ahora no puedo ver el pronóstico. Probá de nuevo en un rato."
-PIE = f"Pronóstico: {FUENTE['nombre']}. {AVISO}"
+PIE = f"{FUENTE['nombre']} es un pronóstico general y puede fallar en tu campo."      # texto del dueño, 30/12/2026
 
 
 @dataclass(frozen=True)
@@ -96,4 +96,4 @@ def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> 
         partes.append(f"Sin ubicación cargada: {', '.join(faltan)}.")
     if len(con) > MAX_CAMPOS:
         partes.append(f"Tenés {len(con)} campos: para ver los demás, preguntame por cada uno.")
-    return "\n\n".join([*partes, f"{MEDIR}\n{PIE}"]), {**detalle, "resultado": "lista", "campos": [str(c.id) for c, _ in con[:MAX_CAMPOS]]}
+    return "\n\n".join([*partes, PIE]), {**detalle, "resultado": "lista", "campos": [str(c.id) for c, _ in con[:MAX_CAMPOS]]}

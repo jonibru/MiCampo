@@ -61,11 +61,18 @@ def es_general(nombre: str) -> bool:
     return clave(nombre) in _GENERALES or _plano(nombre) in _GENERALES
 
 
-def _sonido(c: str) -> str:
+def sonido(c: str) -> str:
     """Lo que se confunde al transcribir: Ribas/Rivas, Sánchez/Sánches, Hernández/Ernández."""
     for a, b in (("v", "b"), ("z", "s"), ("ce", "se"), ("ci", "si"), ("ll", "y"), ("h", "")):
         c = c.replace(a, b)
     return c
+
+
+def suena_igual(uno: str, otro: str) -> bool:
+    """Si dos nombres se escriben casi igual («Ribas», «Rivas»). Los números tienen que ser los mismos."""
+    uno, otro = sonido(clave(uno)), sonido(clave(otro))
+    return (re.findall(r"\d+", uno) == re.findall(r"\d+", otro) and min(len(uno), len(otro)) >= 4
+            and SequenceMatcher(None, uno, otro).ratio() >= PARECIDO)
 
 
 def _normalizar(nombre) -> str:
@@ -179,11 +186,5 @@ def buscar_punto(conn: psycopg.Connection, dicho: str) -> Punto | None:
                or [p for p in puntos if clave(p.nombre) == clave(dicho)])
     if iguales:
         return next((p for p in iguales if not p.archivado), iguales[0])
-    buscado = _sonido(clave(dicho))
-
-    def parecido(p: Punto) -> bool:
-        otro = _sonido(clave(p.nombre))
-        return (re.findall(r"\d+", otro) == re.findall(r"\d+", buscado) and min(len(otro), len(buscado)) >= 4
-                and SequenceMatcher(None, otro, buscado).ratio() >= PARECIDO)
-    casi = [p for p in puntos if not p.archivado and parecido(p)]
+    casi = [p for p in puntos if not p.archivado and suena_igual(p.nombre, dicho)]
     return casi[0] if len(casi) == 1 else None

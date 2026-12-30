@@ -1,13 +1,14 @@
-"""«¿Cuándo puedo fumigar Las 80?» y la ubicación de un campo por WhatsApp (RF-46, RB-07, RB-17, RB-22; 29/12/2026)."""
+"""«¿Cuándo puedo fumigar Las 80?» y la ubicación de una zona por WhatsApp (RF-35, RF-46, RB-07, RB-17, RB-22; 29/12/2026)."""
 import pytest
 from clima import PronosticoFalso, tiempo
 from db.helpers import crear_establecimiento
+from bot.test_transcripcion_bot import armar, bajados  # noqa: F401
 from micampo.bot import consulta_ventana, textos
 from micampo.bot.worker import Worker
 from micampo.bot.whatsapp import MARCA_UBICACION, parsear_webhook
 from micampo.db import transaccion
 from micampo.operaciones.campos import crear_campo, crear_lote, listar_campos, ubicar_campo
-from micampo.operaciones.puntos_lluvia import crear_punto, fijar_campos
+from micampo.operaciones.puntos_lluvia import crear_punto, fijar_campos, listar_puntos, ubicar_punto
 from micampo.operaciones.ubicacion import preparar_ubicacion
 
 PREGUNTA = "¿cuándo puedo fumigar?"
@@ -72,8 +73,8 @@ def test_la_ventana_de_un_lote_para_el_dueno_y_el_encargado(decir, est, pronosti
         # El reloj del bot marca las 10: quedan 8 horas de hoy, y de mañana entran 2 (hasta las 10).
         assert "Las 80" in r.texto and "De día: jueves 3/12 de 10 a 18 h." in r.texto and "en las próximas 24 horas" in r.texto
         assert "De noche o cerca del amanecer y el atardecer: no encontré una buena, hay muy poco viento." in r.texto
-        assert r.texto.endswith(consulta_ventana.PIE) and "medí el viento" in r.texto
-        assert "WeatherAPI.com" in r.texto and "Servicio Meteorológico Nacional" in r.texto
+        assert r.texto.endswith("\n\nWeatherAPI.com es un pronóstico general y puede fallar en tu campo.")
+        assert "medí el viento" not in r.texto and "Servicio Meteorológico Nacional" not in r.texto
     assert pronostico.pedidos == [("-33.10000", "-61.50000")] * 2
 
 
@@ -125,30 +126,147 @@ def test_un_lote_que_esta_en_dos_campos_se_elige(decir, est, pronostico):
     assert "De día: " in decir(numero)[0].texto and pronostico.pedidos == [("-34.00000", "-62.00000")]
 
 
-def test_mandar_la_ubicacion_con_un_solo_campo(decir, est):
+def zona(est, nombre, *campos, punto=None):
+    def crear(c):
+        z = crear_punto(c, nombre, preparar_ubicacion(*punto) if punto else None)
+        fijar_campos(c, z, list(campos))
+        return z
+    return est["paso"](crear)
+
+
+def de_zonas(est):
+    return {z.nombre: z.ubicacion and (str(z.ubicacion.latitud), str(z.ubicacion.longitud)) for z in est["paso"](listar_puntos)}
+
+
+GUARDADO = ("-33.12345", "-61.54321")
+
+
+@pytest.fixture
+def zonas(est):
+    """Como en la charla del 30/12/2026: Gustavo Lasarzuk es una zona y también un campo, que está en la zona Rivas."""
+    gustavo = otro_campo(est, "Gustavo Lasarzuk")
+    zona(est, "Casa", est["campo"])
+    zona(est, "Gustavo Lasarzuk")
+    zona(est, "Rivas", gustavo)
+    return gustavo
+
+
+@pytest.fixture
+def hablar(pool, canal, modelo, reloj, enviar, est, bajados):
+    """Lo mismo que `decir`, pero por audio: llega la transcripción."""
+    def _hablar(texto):
+        trabajador = armar(pool, canal, modelo, reloj, {"m": texto})[0]
+        antes = len(canal.enviados)
+        enviar(est["tel"], tipo="audio", media_id="m")
+        trabajador.procesar_todo()
+        return canal.enviados[antes:]
+    return _hablar
+
+
+def test_mandar_la_ubicacion_con_una_sola_zona(decir, est):
+    assert decir(PUNTO)[0].texto == textos.UBICACION_SIN_ZONAS
+    zona(est, "Casa", est["campo"])
     [r] = decir(PUNTO)
-    assert (r.texto, r.opciones) == (textos.UBICACION_DE_UNO.format(campo="Campo"), ["Sí", "No"])
-    assert guardadas(est) == {"Campo": None}                    # nada sin el Sí
-    assert decir("Sí")[0].texto == textos.UBICACION_GUARDADA.format(campo="Campo")
-    assert guardadas(est) == {"Campo": ("-33.12345", "-61.54321")}
+    assert (r.texto, r.opciones) == (textos.UBICACION_DE_UNA.format(zona="Casa"), ["Sí", "No"])
+    assert de_zonas(est) == {"Casa": None}                      # nada sin el Sí
+    r = decir("Sí")[0].texto
+    assert "guardé la ubicación de la zona Casa. La usa Campo." in r
+    assert de_zonas(est) == {"Casa": GUARDADO} and guardadas(est) == {"Campo": None}
+    assert est["paso"](listar_campos)[0].ubicacion_efectiva == preparar_ubicacion(*GUARDADO)       # el campo la hereda
 
 
-def test_mandar_la_ubicacion_con_varios_campos(decir, est):
-    otro_campo(est)
-    for respuesta in ("2", "la loma"):
-        assert "1. Campo\n2. La Loma" in decir(PUNTO)[0].texto
-        assert decir(respuesta)[0].texto == textos.UBICACION_GUARDADA.format(campo="La Loma")
-        assert guardadas(est) == {"Campo": None, "La Loma": ("-33.12345", "-61.54321")}
-        est["paso"](lambda c: ubicar_campo(c, next(x.id for x in listar_campos(c) if x.nombre == "La Loma"), None))
+@pytest.mark.parametrize("respuesta", [
+    "3", "El 3", "Es la tres.", "la zona 3", "Rivas", "Ribas", "Esta es la ubicación de la zona de Rivas.", "no, es la de Rivas"])
+def test_se_pregunta_la_zona_y_se_elige_escribiendo_o_por_audio(decir, hablar, est, zonas, modelo, respuesta):
+    for contestar in (decir, hablar):
+        [r] = decir(PUNTO)
+        assert r.texto.startswith(textos.UBICACION_DE_CUAL) and "1. Casa\n2. Gustavo Lasarzuk\n3. Rivas" in r.texto
+        assert "zona Rivas" in contestar(respuesta)[0].texto
+        assert de_zonas(est) == {"Casa": None, "Gustavo Lasarzuk": None, "Rivas": GUARDADO}
+        est["paso"](lambda c: ubicar_punto(c, next(z.id for z in listar_puntos(c) if z.nombre == "Rivas"), None))
+    assert guardadas(est) == {"Campo": None, "Gustavo Lasarzuk": None}
+    assert modelo.llamadas == []
+
+
+@pytest.mark.parametrize("dicho", ["Esta es la ubicación del campo de Gustavo Lasarzuk.", "este es el campo de Gustavo Lasar-Lazarsuk"])
+def test_si_nombra_un_campo_se_propone_su_zona_y_espera_el_si(decir, hablar, est, zonas, dicho):
+    """El audio de la charla del 30/12/2026: tiene ocho palabras y el bot contestaba que no podía responder eso."""
+    decir(PUNTO)
+    [r] = hablar(dicho)
+    assert r.texto == textos.UBICACION_DEL_CAMPO.format(campo="Gustavo Lasarzuk", estan="está", zona="Rivas") and r.opciones == ["Sí", "No"]
+    assert set(de_zonas(est).values()) == {None}
+    assert "La usa Gustavo Lasarzuk." in hablar("Sí, dale")[0].texto
+    assert de_zonas(est)["Rivas"] == GUARDADO and guardadas(est)["Gustavo Lasarzuk"] is None
+
+
+def test_no_a_la_zona_propuesta_deja_elegir_otra(decir, est, zonas):
+    decir(PUNTO)
+    decir("el campo Gustavo Lasarzuk")
+    assert "1. Casa\n2. Gustavo Lasarzuk\n3. Rivas" in decir("No")[0].texto
+    decir("1")
+    assert de_zonas(est) == {"Casa": GUARDADO, "Gustavo Lasarzuk": None, "Rivas": None}
+
+
+def test_un_campo_con_dos_zonas_o_sin_ninguna(decir, est, zonas):
+    otro_campo(est, "El Bajo")
+    zona(est, "Sánchez", est["campo"])
+    decir(PUNTO)
+    assert "1. Casa\n2. Sánchez\n" in decir("Campo")[0].texto
+    [r] = decir("El Bajo")
+    assert r.texto.startswith(textos.UBICACION_CAMPO_SIN_ZONA.format(campo="El Bajo")) and "4. Sánchez" in r.texto
+    assert set(de_zonas(est).values()) == {None}
+    decir("4")
+    assert de_zonas(est)["Sánchez"] == GUARDADO
+
+
+def test_una_respuesta_que_no_se_entiende_no_traba_la_charla(decir, hablar, est, zonas):
+    """El 30/12/2026, después del primer audio, «El 9», el nombre y «Cancelar» tampoco servían."""
+    decir(PUNTO)
+    for contestar, malo in ((hablar, "Esta es la ubicación de lo de Pérez"), (decir, "9"), (decir, "gracias"), (decir, "dale"), (decir, "hola")):
+        r = contestar(malo)[0].texto
+        assert textos.UBICACION_NO_ENTENDI in r and "3. Rivas" in r
+    assert hablar("")[0].texto == textos.AUDIO_SIN_TEXTO
+    assert set(de_zonas(est).values()) == {None}
+    assert "zona Rivas" in hablar("El tres.")[0].texto
+    decir(PUNTO)
+    decir("qué sé yo")
+    assert decir("Cancelar")[0].texto == textos.UBICACION_NO_GUARDADA
+    assert decir("3")[0].texto == textos.FUERA_DE_TEMA           # ya está cerrada
+
+
+def test_otra_carga_en_el_medio_no_se_toma_como_la_zona(decir, est, zonas):
+    for texto in ("llovieron 20 mm en Rivas", "no es la de Rivas"):
+        decir(PUNTO)
+        decir(texto)
+        assert set(de_zonas(est).values()) == {None}
+        decir("Cancelar")
+
+
+def test_cambiar_la_ubicacion_de_una_zona_se_dice_y_queda_en_auditoria(decir, est, admin):
+    z = zona(est, "Casa", est["campo"], punto=("-34", "-62"))
+    ubicar(est)
+    decir(PUNTO)
+    r = decir("Sí")[0].texto
+    assert "cambié la ubicación de la zona Casa" in r and "Campo sigue con su ubicación propia." in r
+    [(antes, usuario)] = admin.execute("select antes ->> 'latitud', usuario_id from auditoria where registro_id = %s "
+                                       "and despues ->> 'latitud' = '-33.12345'", (z,)).fetchall()
+    assert antes == "-34.00000" and usuario == est["dueno"]
+
+
+def test_si_deja_de_ser_el_dueno_no_se_guarda(decir, est, zonas, admin):
+    decir(PUNTO)
+    admin.execute("update membresia set rol = 'encargado' where usuario_id = %s", (est["dueno"],))
+    assert decir("3")[0].texto == textos.UBICACION_SOLO_DUENO and set(de_zonas(est).values()) == {None}
 
 
 def test_con_no_o_despues_de_media_hora_no_se_guarda(decir, est, reloj):
+    zona(est, "Casa", est["campo"])
     decir(PUNTO)
     assert decir("No")[0].texto == textos.UBICACION_NO_GUARDADA
     decir(PUNTO)
     reloj.avanzar(minutes=31)
     assert decir("Sí")[0].texto == textos.NADA_PENDIENTE
-    assert guardadas(est) == {"Campo": None}
+    assert de_zonas(est) == {"Casa": None}
 
 
 def test_lo_que_no_se_guarda(decir, est):

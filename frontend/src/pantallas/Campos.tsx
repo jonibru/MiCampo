@@ -218,7 +218,7 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
         </div>
         {campo && (
           <CampoUbicacion valor={punto} cambiar={setPunto} error={error.ubicacion}>
-            Si la dejás vacía, se usa la ubicación de sus zonas de lluvia. Para cargar una propia, copiá los números de Google Maps o mandale la ubicación al bot por WhatsApp.
+            Si la dejás vacía, se usa la ubicación de sus zonas de lluvia. Para cargar una propia, copiá los números de Google Maps.
           </CampoUbicacion>
         )}
         <div className="botones">
