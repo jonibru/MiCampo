@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { guardar } from "../src/api/guardado";
@@ -425,6 +425,40 @@ describe("el día que se toca", () => {
     await mostrarGraficos(usuario);
     expect((await pronostico()).getByRole("group", { name: /^Por hora/ })).not.toHaveAccessibleName(/viento/);
     expect((await pronostico()).queryByText("Viento (km/h)")).toBeNull();
+  });
+
+  it("al tocar o pasar por un punto sale una burbuja con la hora y el valor; donde no hay dato lo dice; los ejes orientan", async () => {
+    const dato = pronosticoSimulado({ id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO }, estadoSimulada());
+    if (dato.estado !== "listo") throw new Error();
+    const horas = dato.horas!.map((h) => (h.hora.includes("T10:") ? { ...h, temp_c: null, prob_lluvia: null } : h));
+    servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json({ ...dato, horas })));
+    const { usuario } = abrir("dueno");
+    await abrirDia(usuario, 0);
+    await mostrarGraficos(usuario);
+    const zona = (await pronostico()).getByRole("group", { name: /^Por hora/ });
+    zona.getBoundingClientRect = () => ({ left: 0, width: 240 }) as DOMRect;
+    const [temp, lluvia, viento] = zona.querySelectorAll(".grafico__serie");
+    const burbujas = () => [...zona.querySelectorAll(".grafico__burbuja")].map((b) => b.textContent);
+    const tocar = (donde: Element, hora: number, pointerType = "touch") => fireEvent.pointerDown(donde, { clientX: hora * 10 + 5, pointerType });
+
+    expect([...zona.querySelectorAll(".grafico__marca")].map((m) => m.textContent)).toEqual(expect.arrayContaining(["0 %", "50 %", "100 %", "34°", "18°", "6", "22"]));
+    expect(burbujas()).toEqual([]);
+    tocar(temp, 13);
+    expect(burbujas()).toEqual(["13 h · 33 °C"]);
+    fireEvent.pointerLeave(zona, { pointerType: "touch" });         // al levantar el dedo queda
+    expect(burbujas()).toHaveLength(1);
+    tocar(lluvia, 10);
+    expect(burbujas()).toEqual(["10 h · sin dato"]);
+    tocar(viento, 16, "mouse");
+    expect(burbujas()).toEqual(["16 h · 22 km/h"]);
+    fireEvent.pointerLeave(zona, { pointerType: "mouse" });
+    expect(burbujas()).toEqual([]);
+    tocar(temp, 13);
+    fireEvent.pointerDown(document.body);                           // tocar afuera la saca
+    expect(burbujas()).toEqual([]);
+    tocar(temp, 13);
+    fireEvent.pointerCancel(zona, { pointerType: "touch" });        // se puso a deslizar la pantalla
+    expect(burbujas()).toEqual([]);
   });
 
   it("con otra zona o campo sigue abierto el mismo día", async () => {
