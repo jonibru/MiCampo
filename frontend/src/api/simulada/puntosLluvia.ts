@@ -2,6 +2,7 @@
 // mensajes de operaciones/puntos_lluvia.py y operaciones/lluvias.py.
 import { http, HttpResponse } from "msw";
 import type { ListaLluvias, Lluvia, PuntoLluvia } from "../tipos";
+import { ubicacionValida } from "./ubicacion";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
 import { deDecimos, nuevoId, type EstadoSim, type LluviaSim, type LoteSim, type UsuarioSim } from "./estado";
 
@@ -122,7 +123,7 @@ export function handlersPuntosLluvia(
     async ({ request, params }: { request: Request; params: Record<string, unknown> }) => {
       const u = quienDe(obtener(), request);
       if (u instanceof Response) return u;
-      if (u.rol !== "dueno") return sinPermiso("Solo el dueño puede renombrar o archivar un punto de lluvia.");
+      if (u.rol !== "dueno") return sinPermiso("Solo el dueño puede cambiar un punto de lluvia.");
       const p = obtener().puntos.find((x) => x.id === params.id);
       if (!p) return noExiste("El punto de lluvia no existe.");
       return cambio(p, await leerCuerpo(request)) ?? HttpResponse.json(p);
@@ -141,14 +142,21 @@ export function handlersPuntosLluvia(
       const cuerpo = await leerCuerpo(request);
       const nombre = nombreValido(esObjeto(cuerpo) ? cuerpo.nombre : undefined);
       if (nombre instanceof Response) return nombre;
-      const p: PuntoLluvia = { id: nuevoId(), nombre, archivado: false };
+      const ubicacion = ubicacionValida(esObjeto(cuerpo) ? cuerpo.ubicacion : undefined);
+      if (ubicacion instanceof Response) return ubicacion;
+      if (ubicacion && u.rol !== "dueno") return sinPermiso("Solo el dueño puede cargar la ubicación de un punto de lluvia.");
+      const p: PuntoLluvia = { id: nuevoId(), nombre, archivado: false, ubicacion };
       obtener().puntos.push(p);
       return HttpResponse.json(p, { status: 201 });
     }),
     http.patch("*/api/puntos-lluvia/:id", cambiar((p, cuerpo) => {
-      const nombre = nombreValido(esObjeto(cuerpo) ? cuerpo.nombre : undefined, p.id);
+      if (!esObjeto(cuerpo)) return invalido("El pedido no es válido.");
+      const nombre = "nombre" in cuerpo || !("ubicacion" in cuerpo) ? nombreValido(cuerpo.nombre, p.id) : p.nombre;
       if (nombre instanceof Response) return nombre;
+      const ubicacion = ubicacionValida(cuerpo.ubicacion);
+      if (ubicacion instanceof Response) return ubicacion;
       p.nombre = nombre;
+      if ("ubicacion" in cuerpo) p.ubicacion = ubicacion;
     })),
     http.put("*/api/puntos-lluvia/:id/campos", cambiar((p, cuerpo) => {
       const ids = (cuerpo as { campos: string[] }).campos;

@@ -23,12 +23,28 @@ def cuerpo(puntos, **mm):
     return {"fecha": HOY, "mediciones": [{"punto_id": puntos.get(n), "mm": v} for n, v in mm.items()]}
 
 
+def test_comparacion_zonas_de_los_ultimos_30_dias(cliente, est, puntos):
+    h = est["h_dueno"]
+    for fecha, medidas in [("2026-11-03", {"Casa": "99"}), ("2026-11-04", {"Casa": "6.5"}),
+                           (HOY, {"Rivas": "0", "Gustavo": "20"}), (HOY, {"general": "4"})]:
+        r = cliente.post("/api/lluvias/mediciones", json={**cuerpo(puntos, **medidas), "fecha": fecha}, headers=h)
+        assert r.status_code == 201, r.text
+    assert cliente.post(f"/api/puntos-lluvia/{puntos['Gustavo']}/archivar", headers=h).status_code == 200
+    r = cliente.get("/api/lluvias?desde=2026-11-01", headers=est["h_encargado"])
+    assert r.json()["comparacion_zonas"] == {
+        "general_mm": "4.0",
+        "zonas": [{"id": puntos["Casa"], "mm": "6.5", "sin_medir": [HOY]},
+                  {"id": puntos["Estancia"], "mm": None, "sin_medir": ["2026-11-04", HOY]},
+                  {"id": puntos["Rivas"], "mm": "0.0", "sin_medir": ["2026-11-04"]}],
+    }
+
+
 def test_puntos_crear_listar_renombrar_y_archivar(cliente, est, puntos):
     h = est["h_dueno"]
     assert [p["nombre"] for p in cliente.get("/api/puntos-lluvia", headers=h).json()["puntos"]] == [
         "Casa", "Estancia", "Gustavo", "Rivas"]
     r = cliente.patch(f"/api/puntos-lluvia/{puntos['Rivas']}", json={"nombre": "Lo de Rivas"}, headers=h)
-    assert r.json() == {"id": puntos["Rivas"], "nombre": "Lo de Rivas", "archivado": False}
+    assert r.json() == {"id": puntos["Rivas"], "nombre": "Lo de Rivas", "archivado": False, "ubicacion": None}
     assert cliente.post(f"/api/puntos-lluvia/{puntos['Casa']}/archivar", headers=h).json()["archivado"] is True
     assert len(cliente.get("/api/puntos-lluvia", headers=h).json()["puntos"]) == 3
     assert len(cliente.get("/api/puntos-lluvia?archivados=1", headers=h).json()["puntos"]) == 4
@@ -48,6 +64,26 @@ def test_el_encargado_crea_y_carga_pero_no_archiva(cliente, est):
     punto = crear(cliente, est["h_encargado"], "Molino")
     r = cliente.post(f"/api/puntos-lluvia/{punto}/archivar", headers=est["h_encargado"])
     assert (r.status_code, r.json()["error"]) == (403, "sin_permiso")
+
+
+def test_solo_el_dueño_pone_o_saca_la_ubicacion(cliente, admin, est, puntos):
+    h = est["h_dueno"]
+    h_enc = est["h_encargado"]
+    ruta = f"/api/puntos-lluvia/{puntos['Casa']}"
+    ubicacion = {"latitud": "-27.56853", "longitud": "-61.13742"}
+    assert cliente.patch(ruta, headers=h_enc, json={"ubicacion": ubicacion}).status_code == 403
+    assert cliente.post("/api/puntos-lluvia", headers=h_enc, json={"nombre": "Norte", "ubicacion": ubicacion}).status_code == 403
+    otro = con_cuenta(admin, crear_establecimiento(admin, "Vecino zona")["dueno"])
+    assert cliente.patch(ruta, headers=otro, json={"ubicacion": ubicacion}).status_code == 404
+
+    r = cliente.patch(ruta, headers=h, json={"nombre": "Casco", "ubicacion": {**ubicacion, "latitud": "27.56853"}})
+    assert (r.status_code, r.json()["campo"]) == (422, "ubicacion")
+    casa = next(p for p in cliente.get("/api/puntos-lluvia", headers=h_enc).json()["puntos"] if p["id"] == puntos["Casa"])
+    assert (casa["nombre"], casa["ubicacion"]) == ("Casa", None)
+    assert cliente.patch(ruta, headers=h, json={"ubicacion": ubicacion}).json()["ubicacion"] == ubicacion
+    assert cliente.patch(ruta, headers=h, json={"nombre": "Casco"}).json()["ubicacion"] == ubicacion
+    assert cliente.patch(ruta, headers=h_enc, json={"ubicacion": None}).status_code == 403
+    assert cliente.patch(ruta, headers=h, json={"ubicacion": None}).json()["ubicacion"] is None
 
 
 def test_revisar_y_guardar_mediciones(cliente, est, puntos):

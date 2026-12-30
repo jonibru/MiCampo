@@ -75,6 +75,29 @@ describe("elegir los campos de cada zona", () => {
     expect(screen.queryByRole("button", { name: "Editar Casa" })).toBeNull();
     await usuario.click(screen.getByRole("button", { name: "Nueva zona" }));
     expect(screen.queryByText("¿Qué campos cuentan esta lluvia?")).toBeNull();
+    expect(screen.queryByLabelText("Ubicación (opcional)")).toBeNull();
+  });
+
+  it("el dueño carga la ubicación en la zona y el campo la hereda sin copiarla", async () => {
+    campo("ca-1").zonas = ["p-Casa"];
+    const zonas = abrir("dueno", "/puntos-lluvia");
+    await zonas.usuario.click(await screen.findByRole("button", { name: "Editar Casa" }));
+    await zonas.usuario.type(screen.getByLabelText("Ubicación (opcional)"), "-27.56853, -61.13742");
+    await zonas.usuario.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Con ubicación para el pronóstico")).toBeInTheDocument();
+    expect(estadoSimulada().puntos.find((p) => p.id === "p-Casa")?.ubicacion).toEqual({
+      latitud: "-27.56853", longitud: "-61.13742",
+    });
+    zonas.unmount();
+
+    const campos = abrir("dueno", "/campos");
+    expect(await screen.findByText("Ubicación heredada de Casa")).toBeInTheDocument();
+    await campos.usuario.click(screen.getByRole("button", { name: "Editar campo La Loma" }));
+    const entrada = screen.getByLabelText("Ubicación (opcional)");
+    expect(entrada).toHaveValue("");
+    await campos.usuario.type(entrada, "-27.6, -61.2");
+    await campos.usuario.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Ubicación propia")).toBeInTheDocument();
   });
 });
 

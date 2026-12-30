@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { abrirCarga } from "./abrir";
 import { App } from "../src/App";
 import { crearClienteConsultas } from "../src/api/consultas";
 import { estadoSimulada } from "../src/api/simulada/handlers";
@@ -66,6 +67,7 @@ async function abrirConEncargado() {
     </ProveedorSesion>,
   );
   await screen.findByText(/Total del mes:/);
+  await abrirCarga(usuario);
   await usuario.type(screen.getByLabelText("Milímetros"), "10");
   const guardar = () => usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
   return { auth, guardar, avisos };

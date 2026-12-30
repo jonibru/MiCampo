@@ -5,15 +5,11 @@ from fastapi import APIRouter, Request
 
 from micampo.operaciones import ErrorValidacion
 from micampo.operaciones import puntos_lluvia as op
-from micampo.panel.datos import lista_de_ids, objeto, texto_o_nada, uuid_de
+from micampo.panel.datos import leer_ubicacion, lista_de_ids, objeto, texto_o_nada, ubicacion_json, uuid_de
 
 
 def _punto(p: op.Punto) -> dict:
-    return {"id": str(p.id), "nombre": p.nombre, "archivado": p.archivado}
-
-
-def _nombre(cuerpo) -> str | None:
-    return texto_o_nada(objeto(cuerpo).get("nombre"), "nombre", "el nombre")
+    return {"id": str(p.id), "nombre": p.nombre, "archivado": p.archivado, "ubicacion": ubicacion_json(p.ubicacion)}
 
 
 def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable) -> None:
@@ -25,14 +21,21 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable) -> None:
     @rutas.post("/puntos-lluvia", status_code=201)
     async def post_punto(request: Request):
         def operacion(conn, cuerpo):
-            return _punto(op.obtener_punto(conn, op.crear_punto(conn, _nombre(cuerpo))))
+            d = objeto(cuerpo)
+            nombre = texto_o_nada(d.get("nombre"), "nombre", "el nombre")
+            return _punto(op.obtener_punto(conn, op.crear_punto(conn, nombre, leer_ubicacion(d.get("ubicacion")))))
         return await con_cuerpo(request, operacion, estado=201)
 
     @rutas.patch("/puntos-lluvia/{punto_id}")
     async def patch_punto(request: Request, punto_id: str):
         def operacion(conn, cuerpo):
-            op.renombrar_punto(conn, uuid_de(punto_id), _nombre(cuerpo))
-            return _punto(op.obtener_punto(conn, uuid_de(punto_id)))
+            d = objeto(cuerpo)
+            pid = uuid_de(punto_id)
+            if "nombre" in d or "ubicacion" not in d:
+                op.renombrar_punto(conn, pid, texto_o_nada(d.get("nombre"), "nombre", "el nombre"))
+            if "ubicacion" in d:
+                op.ubicar_punto(conn, pid, leer_ubicacion(d["ubicacion"]))
+            return _punto(op.obtener_punto(conn, pid))
         return await con_cuerpo(request, operacion)
 
     @rutas.put("/puntos-lluvia/{punto_id}/campos")

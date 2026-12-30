@@ -4,7 +4,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 import { servidor } from "./preparar";
 
 const SIN_SESION = { error: "sin_sesion", mensaje: "Tu sesión venció. Volvé a entrar." };
@@ -31,6 +31,7 @@ function guardadoLento({ siempre = false } = {}) {
 
 async function cargarLluvia({ usuario }: Panel) {
   await screen.findByText(/Total del mes:/);
+  await abrirCarga(usuario);
   await usuario.type(screen.getByLabelText("Milímetros"), "10");
   await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
 }
@@ -133,6 +134,7 @@ describe("401 que llega tarde, con otra persona ya adentro", () => {
     const panel = abrir("encargado");
     const salir = vi.spyOn(panel.auth, "salir");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(panel.usuario);
     await panel.usuario.type(screen.getByLabelText("Milímetros"), "10");
     entraElDuenoSinAviso(panel);
     await panel.usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));

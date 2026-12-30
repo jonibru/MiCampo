@@ -6,7 +6,7 @@ import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router-dom
 import { describe, expect, it } from "vitest";
 import { GuardiaSalida } from "../src/ui/GuardiaSalida";
 import { ProveedorCargaEnCurso, useMarcarCarga } from "../src/ui/cargaEnCurso";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 
 const enNav = () => within(screen.getByRole("navigation"));
 
@@ -14,6 +14,7 @@ describe("salir con algo sin guardar", () => {
   it("lluvia a medio cargar: el enlace pregunta y 'Seguir' deja todo como estaba", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "12");
     await usuario.click(enNav().getByRole("link", { name: "Historial" }));
     const dialogo = await screen.findByRole("dialog", { name: "¿Descartar una lluvia sin guardar?" });
@@ -27,6 +28,7 @@ describe("salir con algo sin guardar", () => {
   it("'Descartar y salir' va a donde se pidió", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "12");
     await usuario.click(enNav().getByRole("link", { name: "Historial" }));
     await usuario.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Descartar y salir" }));
@@ -45,6 +47,7 @@ describe("salir con algo sin guardar", () => {
   it("después de guardar sale directo", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Listo: 8 mm el jue 3/12.");
@@ -64,6 +67,7 @@ describe("salir con algo sin guardar", () => {
   it("el botón atrás también pregunta, y 'Seguir' conserva lo escrito", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "12");
     window.history.back();
     const dialogo = await screen.findByRole("dialog", { name: "¿Descartar una lluvia sin guardar?" });

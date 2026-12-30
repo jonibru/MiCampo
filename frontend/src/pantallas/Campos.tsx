@@ -6,12 +6,13 @@ import {
 import { ErrorApi } from "../api/cliente";
 import { useCerrarLote } from "../api/labores";
 import { nombreZonas, usePuntosLluvia } from "../api/lluvias";
-import type { Alquileres, Campo, DatosLote, Lote, Ubicacion, ZonaLluvia } from "../api/tipos";
+import type { Alquileres, Campo, DatosLote, Lote, ZonaLluvia } from "../api/tipos";
 import { useAlquileres } from "../api/referencias";
 import { puedeVerTodo, useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
 import { AvisoReintentar } from "../ui/Dato";
 import { surcoDe } from "../ui/surco";
+import { CampoUbicacion, FORMATO_UBICACION, leerPunto, origenUbicacion, textoUbicacion } from "../ui/Ubicacion";
 import { fechaCorta, hoy, sumarDias } from "../util/fechas";
 import { esAmbiguo, formatearSinCeros, normalizarNumero } from "../util/numeros";
 import { useVolver } from "../ui/volver";
@@ -69,6 +70,7 @@ export function Campos() {
 
 function TarjetaCampo({ campo, esDueno, alquileres, abrir }: { campo: Campo; esDueno: boolean; alquileres?: Alquileres; abrir: (a: Abierto) => void }) {
   const desarchivar = useArchivarCampo();
+  const origen = origenUbicacion(campo);
   return (
     <section className={`hoja${campo.archivado ? " hoja--apagada" : ""}`} aria-label={`Campo ${campo.nombre}`}>
       <div className="hoja__cabeza">
@@ -82,6 +84,7 @@ function TarjetaCampo({ campo, esDueno, alquileres, abrir }: { campo: Campo; esD
         )}
       </div>
 
+      <p className="suave">{origen ?? "Sin ubicación para el pronóstico"}</p>
       {alquileres && !campo.archivado && <RenglonAlquiler campo={campo} datos={alquileres} esDueno={esDueno} />}
 
       {campo.lotes.length === 0 ? (
@@ -138,7 +141,7 @@ function TarjetaCampo({ campo, esDueno, alquileres, abrir }: { campo: Campo; esD
 
 function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () => void }) {
   const [nombre, setNombre] = useState(campo?.nombre ?? "");
-  const antes = campo?.ubicacion ? `${campo.ubicacion.latitud}, ${campo.ubicacion.longitud}` : "";
+  const antes = textoUbicacion(campo?.ubicacion);
   const [punto, setPunto] = useState(antes);
   const [error, setError] = useState<{ campo?: string; ubicacion?: string; general?: string }>({});
   const [confirmaBorrar, setConfirmaBorrar] = useState(false);
@@ -165,7 +168,7 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
         if (campo === null) await crear.mutateAsync(n);
         else {
           const ubicacion = leerPunto(punto);
-          if (ubicacion === undefined) return setError({ ubicacion: "Van la latitud y la longitud, por ejemplo -33.12345, -61.54321." });
+          if (ubicacion === undefined) return setError({ ubicacion: FORMATO_UBICACION });
           const datos = { ...(n !== campo.nombre && { nombre: n }), ...(punto.trim() !== antes && { ubicacion }) };
           if (Object.keys(datos).length) await editar.mutateAsync({ id: campo.id, datos });
         }
@@ -213,7 +216,11 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
             aria-invalid={!!error.campo} aria-describedby={error.campo ? "campo-nombre-error" : undefined} />
           {error.campo && <span id="campo-nombre-error" className="campo__error">{error.campo}</span>}
         </div>
-        {campo && <CampoUbicacion valor={punto} cambiar={setPunto} error={error.ubicacion} />}
+        {campo && (
+          <CampoUbicacion valor={punto} cambiar={setPunto} error={error.ubicacion}>
+            Si la dejás vacía, se usa la ubicación de sus zonas de lluvia. Para cargar una propia, copiá los números de Google Maps.
+          </CampoUbicacion>
+        )}
         <div className="botones">
           <button type="button" className="boton" onClick={alCerrar} disabled={ocupado}>Cancelar</button>
           <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Guardar"}</button>
@@ -230,43 +237,6 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
         </div>
       )}
     </Dialogo>
-  );
-}
-
-/** "-33.12345, -61.54321", como lo copia Google Maps. Null si está vacío; undefined si no son dos números. */
-function leerPunto(texto: string): Ubicacion | null | undefined {
-  if (!texto.trim()) return null;
-  const m = /^\(?\s*(-?\d+(?:[.,]\d+)?)(?:\s*[,;]\s*|\s+)(-?\d+(?:[.,]\d+)?)\s*\)?$/.exec(texto.trim().replace(/[−–]/g, "-"));
-  return m ? { latitud: m[1].replace(",", "."), longitud: m[2].replace(",", ".") } : undefined;
-}
-
-/** Dónde queda el campo, para el pronóstico de la ventana para pulverizar (RF-46). Opcional. */
-function CampoUbicacion({ valor, cambiar, error }: { valor: string; cambiar: (v: string) => void; error?: string }) {
-  const [buscando, setBuscando] = useState(false);
-  const [fallo, setFallo] = useState(false);
-  function usarLaMia() {
-    setBuscando(true);
-    setFallo(false);
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => { cambiar(`${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`); setBuscando(false); },
-      () => { setFallo(true); setBuscando(false); },
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 },
-    );
-  }
-  return (
-    <div className="campo">
-      <label htmlFor="campo-ubicacion">Ubicación (opcional)</label>
-      <input id="campo-ubicacion" value={valor} onChange={(e) => cambiar(e.target.value)} autoComplete="off" placeholder="-33.12345, -61.54321"
-        aria-invalid={!!error} aria-describedby={error ? "campo-ubicacion-error" : "campo-ubicacion-ayuda"} />
-      {error && <span id="campo-ubicacion-error" className="campo__error">{error}</span>}
-      {"geolocation" in navigator && (
-        <button type="button" className="boton boton--chico" onClick={usarLaMia} disabled={buscando}>{buscando ? "Buscando…" : "Usar mi ubicación"}</button>
-      )}
-      {fallo && <span className="campo__error" role="alert">No se pudo obtener tu ubicación. Fijate que el celular la tenga prendida y permitida.</span>}
-      <span id="campo-ubicacion-ayuda" className="campo__ayuda">
-        Para decirte cuándo conviene pulverizar. Si no estás en el campo, copiá los números de Google Maps o mandale la ubicación al bot por WhatsApp.
-      </span>
-    </div>
   );
 }
 

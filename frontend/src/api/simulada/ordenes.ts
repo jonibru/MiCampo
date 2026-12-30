@@ -12,6 +12,7 @@ import { aBig, aTexto } from "./decimal";
 import { nuevoId, type EstadoSim, type OrdenSim, type ProductoSim, type UsuarioSim } from "./estado";
 import { handlersLabores } from "./labores";
 import { paraPagar } from "./proyecciones";
+import { zonasDeUbicacion } from "./ubicacion";
 
 const NO_EXISTE = "La orden no existe o ya está anulada.";
 const YA_HECHA = "La orden ya está hecha.";
@@ -69,7 +70,7 @@ function aOrden(estado: EstadoSim, o: OrdenSim, u: UsuarioSim): Orden {
 function ventana(estado: EstadoSim, o: OrdenSim): VentanaOrden {
   if (o.equipo !== "mosquito" || laborDe(estado, o)) return { estado: "no_corresponde" };
   const campo = estado.campos.find((c) => c.id === estado.lotes.find((l) => l.id === o.lote_id)!.campo_id)!;
-  if (!campo.ubicacion) return { estado: "sin_ubicacion" };
+  if (!campo.ubicacion && !zonasDeUbicacion(campo, estado).length) return { estado: "sin_ubicacion" };
   const dia = (d: string, desde: number, hasta: number) => ({
     cuando: `${new Date(`${d}T12:00:00Z`).toLocaleDateString("es-AR", { weekday: "long", timeZone: "UTC" })} ${Number(d.slice(8))}/${Number(d.slice(5, 7))} de ${desde} a ${hasta} h`,
     desde: `${d}T${String(desde).padStart(2, "0")}:00:00-03:00`, hasta: `${d}T${hasta}:00:00-03:00`,

@@ -4,7 +4,7 @@ import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir, barra, salir } from "./abrir";
+import { abrirCarga, abrir, barra, salir } from "./abrir";
 import { servidor } from "./preparar";
 
 function contar(ruta: RegExp) {
@@ -97,6 +97,7 @@ describe("sesión que se corta en medio de una carga", () => {
     servidor.use(http.post("*/api/lluvias/revisar", () => HttpResponse.json(SIN_SESION, { status: 401 })));
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "10");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByRole("button", { name: "Entrar" })).toBeInTheDocument();
@@ -133,6 +134,7 @@ describe("datos entre sesiones (RB-18)", () => {
   it("lo escrito en el formulario y el mensaje de Listo no pasan a la sesión siguiente", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Listo: 8 mm el jue 3/12.");

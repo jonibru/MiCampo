@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { enTotal, porHa, valorHa } from "../src/util/numeros";
 import { coincide } from "../src/util/texto";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 import { enLaCompu, siembra, sojaEnElLote2 } from "./datos";
 import { HOY, servidor } from "./preparar";
 
@@ -123,6 +123,7 @@ describe("el buscador", () => {
   it("con una carga sin guardar, pregunta antes de salir", async () => {
     const { usuario } = abrir("dueno", "/lluvias");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "12");
     await usuario.click(screen.getByRole("button", { name: "Buscar" }));
     await usuario.type(await casillero(), "historial{Enter}");

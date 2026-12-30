@@ -50,7 +50,7 @@ _MAS = re.compile(r"^(?:- )?Y \d+ .*más")
 _PERIODO = re.compile(r"\((?=(?:del|el) \d)")
 
 # El emoji de una consulta, por una palabra de su primer renglón (en este orden).
-_TEMAS = (("te deja us$", "💰"), ("perdés us$", "💰"), ("cuánto deja", "💰"), ("margen", "💰"), ("costo por", "💰"), ("vendido de", "💵"),
+_TEMAS = (("pronóstico para", "🌦️"), ("te deja us$", "💰"), ("perdés us$", "💰"), ("cuánto deja", "💰"), ("margen", "💰"), ("costo por", "💰"), ("vendido de", "💵"),
           ("precio de referencia", "💵"), ("resumen", "📋"), ("alquiler de", "🌾"), ("humedad", "🌾"), ("kilos", "🌾"), ("grano ", "🌾"), ("compras de ", "🛒"), ("compras a ", "🛒"), ("compras en ", "🛒"), ("gasto", "💰"), ("llov", "🌧️"), ("lluvia", "🌧️"), ("gasoil", "⛽"), ("stock", "📦"),
           ("repuesto", "📦"), ("productos", "📦"), ("cargó", "👤"), ("rinde", "🌾"), ("cosechado", "🌾"), ("silobolsa", "🌾"), ("guardad", "🌾"), ("cargas", "👤"), ("lotes", "📋"),
           ("para pulverizar", "💦"), ("en el ", "📋"), ("en la ", "📋"), ("últimas", "📋"))
