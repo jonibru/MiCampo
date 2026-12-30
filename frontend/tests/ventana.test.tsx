@@ -92,7 +92,8 @@ describe("la ventana en la orden", () => {
     expect(s.getAllByText("Con cuidado")).toHaveLength(1);
     expect(s.getByText(/inversión térmica/)).toBeInTheDocument();
     expect(s.getByText(/medí el viento/)).toBeInTheDocument();
-    expect(s.getByRole("link", { name: "Open-Meteo.com" })).toHaveAttribute("href", "https://open-meteo.com/");
+    expect(s.getByRole("link", { name: "Powered by WeatherAPI.com" })).toHaveAttribute("href", "https://www.weatherapi.com/");
+    expect(s.getByText(/consultá también al Servicio Meteorológico Nacional/)).toBeInTheDocument();
   });
 
   it("si no hay un buen momento dice por qué", async () => {
@@ -118,6 +119,7 @@ describe("la ventana en la orden", () => {
     servidor.use(http.get("*/api/ordenes/:id/ventana", () => HttpResponse.json({ estado: "no_disponible" })));
     abrir("dueno", "/ordenes/or-1");
     expect(await screen.findByText(/no se pudo traer el pronóstico/)).toBeInTheDocument();
+    expect((await seccion()).getByRole("link", { name: "Powered by WeatherAPI.com" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Marcar como hecha" })).toBeEnabled();
   });
 

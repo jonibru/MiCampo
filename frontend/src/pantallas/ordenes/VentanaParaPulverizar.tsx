@@ -3,8 +3,9 @@ import { useVentana } from "../../api/ordenes";
 import type { RatoVentana } from "../../api/tipos";
 import { useYo } from "../../sesion";
 import { Aviso, Cargando } from "../../ui/comunes";
+import { FuentePronostico } from "../../ui/FuentePronostico";
 
-// Cuándo conviene pulverizar, en las próximas 48 horas (RF-46; pedido del 29/12/2026). De día y de noche por separado: hay
+// Cuándo conviene pulverizar (RF-46). De día y de noche por separado: hay
 // productos que van mejor con sol y otros sin sol. Las reglas y los textos son del backend, los mismos del bot. No va en el
 // PDF: el pronóstico cambia.
 
@@ -29,11 +30,9 @@ export function VentanaParaPulverizar({ id }: { id: string }) {
           <Rato titulo="De día" rato={v.dia} />
           <Rato titulo="De noche o con poco sol" rato={v.noche} />
           <p className="suave">{v.nota}</p>
-          <p className="suave" style={{ marginBottom: 0 }}>
-            Pronóstico de <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a>
-          </p>
         </>
       ) : null}
+      <FuentePronostico fuente={v?.estado === "lista" ? v.fuente : undefined} aviso={v?.estado === "lista" ? v.aviso : undefined} />
     </section>
   );
 }

@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import type { Campo, Configuracion, Lote, Ubicacion, ZonaLluvia } from "../tipos";
 import { formatearSinCeros, sumarTextos } from "../../util/numeros";
 import { esObjeto, invalido, leerCuerpo, noExiste, quienDe, sinPermiso } from "./comun";
+import { pronosticoSimulado } from "./pronostico";
 import { idsDeZonas } from "./puntosLluvia";
 import { CULTIVOS, TIPOS_LABOR, nuevoId, normalizarEscala, type CampoSim, type EstadoSim, type LoteSim, type UsuarioSim } from "./estado";
 
@@ -76,6 +77,14 @@ export function handlersCampos(obtener: () => EstadoSim) {
         .filter((c) => conArchivados || !c.archivado)
         .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
       return HttpResponse.json({ campos: campos.map((c) => aCampo(e.estado, c)) });
+    }),
+
+    http.get("*/api/campos/:id/pronostico", ({ request, params }) => {
+      const e = entrar(request);
+      if (e instanceof Response) return e;
+      const campo = e.estado.campos.find((c) => c.id === params.id);
+      if (!campo) return noExiste("El campo no existe.");
+      return HttpResponse.json(pronosticoSimulado(campo, e.estado.hoy));
     }),
 
     http.post("*/api/campos", async ({ request }) => {
