@@ -1,5 +1,6 @@
-"""El cliente de WeatherAPI, sin salir a la red: tres lugares del norte, fallas, reintento y caché (RF-46, 30/12/2026)."""
+"""El cliente de WeatherAPI, sin salir a la red: seis provincias del norte, fallas, reintento y caché (RF-46, 30/12/2026)."""
 import http.client
+import http.server
 import io
 import json
 import logging
@@ -10,6 +11,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
+from micampo import pronostico
 from micampo.config import _minutos
 from micampo.fechas import ZONA
 from micampo.operaciones.ventana import calcular
@@ -242,3 +244,117 @@ def test_la_clave_y_el_punto_no_salen_en_el_registro_ni_en_el_error(reloj, error
         p.tiempo(*SALTA)
     assert caplog.text and not any(x in caplog.text + repr(p) for x in (CLAVE, "24.8", "24.7"))
     assert (str(e.value), e.value.__cause__, e.value.__context__) == ("", None, None)
+
+
+@pytest.mark.parametrize("lugar", NORTE)
+def test_un_dia_entero_de_fallas_en_cada_provincia(lugar, reloj):
+    """Éxito, caché, 429 y 5xx con un reintento, 4xx y espera agotada sin reintento, y el dato viejo hasta las 24 horas."""
+    punto, enviado, zona = NORTE[lugar]
+    punto, buena = tuple(map(Decimal, punto)), respuesta(zona)
+    red = Red(buena, http_error(429, 2012, Retry_After="2"), buena, http_error(503), buena, http_error(503), http_error(503),
+              http_error(400, 1006), TimeoutError(), TimeoutError(), TimeoutError(), buena)
+    p = cliente(red, reloj)
+
+    def pide(pedidos, **kw):
+        """Cuántos pedidos salieron de más; y el resultado, None si no hay."""
+        antes = len(red.urls)
+        try:
+            t = p.tiempo(*punto, **kw)
+        except PronosticoNoDisponible:
+            t = None
+        assert len(red.urls) - antes == pedidos
+        return t
+
+    assert len(pide(1).dias) == 3
+    reloj.avanzar(minutes=59)
+    assert not pide(0).desactualizado                                 # de la caché
+    reloj.avanzar(minutes=1)
+    assert pide(2) and p.dormidas == [2.0]                            # 429 y anda el segundo
+    reloj.avanzar(hours=1)
+    ultimo = pide(2)                                                  # 503 y anda el segundo
+    assert ultimo.actualizado_en == reloj.hora and p.dormidas == [2.0, 1.0]
+    reloj.avanzar(hours=1)
+    assert pide(2, viejo=True).desactualizado                         # 503 dos veces: no hay un tercero
+    for _ in ("400", "espera agotada"):
+        reloj.avanzar(minutes=1)
+        assert pide(1, viejo=True).actualizado_en == ultimo.actualizado_en
+        assert pide(0) is None                                        # la ventana no usa el viejo
+    assert len(p.dormidas) == 3
+    reloj.hora = ultimo.actualizado_en + timedelta(hours=23, minutes=59)
+    assert pide(1, viejo=True).desactualizado
+    reloj.avanzar(minutes=1)
+    assert pide(1, viejo=True) is None
+    reloj.avanzar(minutes=1)
+    assert not pide(1, viejo=True).desactualizado and red.respuestas == []
+    assert {urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)["q"][0] for u in red.urls} == {enviado}
+
+
+@pytest.mark.parametrize("lugar", NORTE)
+@pytest.mark.parametrize("hora, dia, noche", [
+    (7, "jueves 3/12 de 8 a 17 h", "jueves 3/12 a las 17 h hasta el viernes 4/12 a las 7 h"),
+    (22, "viernes 4/12 de 8 a 17 h", "jueves 3/12 a las 22 h hasta el viernes 4/12 a las 8 h")])
+def test_la_ventana_de_manana_y_de_noche_en_cada_provincia(lugar, reloj, hora, dia, noche):
+    """Con 12 km/h todo el día y el sol de 5:40 a 19:58."""
+    punto, _, zona = NORTE[lugar]
+    datos = respuesta(zona, wind_kph=12.0, gust_kph=16.0)
+    v = calcular(cliente(Red(datos), reloj).tiempo(*map(Decimal, punto)), datetime(2026, 12, 3, hora, tzinfo=ZONA))
+    assert (v.dia.cuando, v.dia.avisos, v.noche.cuando) == (dia, (), noche)
+    assert len(v.noche.avisos) == 1 and "inversión térmica" in v.noche.avisos[0]
+
+
+@pytest.mark.parametrize("lugar", NORTE)
+def test_si_faltan_datos_en_una_provincia_no_se_inventan(lugar, reloj):
+    punto, _, zona = NORTE[lugar]
+    datos = respuesta(zona, gust_kph=None)
+    datos["forecast"]["forecastday"][0]["day"] = {}
+    t = cliente(Red(datos), reloj).tiempo(*map(Decimal, punto))
+    assert (t.dias[0].lluvia, t.dias[0].rafaga_max, t.dias[1].lluvia, t.dias[1].rafaga_max) == (None, None, 12.44, None)
+    v = calcular(t, reloj.hora)
+    assert (v.dia, v.noche, v.motivo_dia) == (None, None, "faltan datos del pronóstico")
+
+
+@pytest.fixture
+def servicio(monkeypatch):
+    """Un WeatherAPI de mentira que escucha de verdad, para probar urllib tal cual: contesta (estado, cuerpo) en orden, o
+    se queda callado si es None."""
+    respuestas, pedidos, soltar = [], [], threading.Event()
+
+    class Contesta(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            pedidos.append(self.path)
+            r = respuestas.pop(0)
+            if r is None:
+                soltar.wait(10)
+                return
+            self.send_response(r[0])
+            self.end_headers()
+            self.wfile.write(json.dumps(r[1]).encode())
+
+        def log_message(self, *a):
+            pass
+
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Contesta)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    monkeypatch.setattr(pronostico, "DIRECCION", f"http://127.0.0.1:{s.server_port}/v1/forecast.json")
+    yield respuestas, pedidos
+    soltar.set()
+    s.shutdown()
+    s.server_close()
+
+
+def test_por_la_red_de_verdad_la_clave_va_solo_en_el_pedido(servicio, reloj, caplog, capfd):
+    respuestas, pedidos = servicio
+    error = {"error": {"code": 2012, "message": f"key={CLAVE}"}}
+    p = WeatherApi(CLAVE, reloj=reloj, espera=0.3, dormir=lambda _s: None)
+    with caplog.at_level(logging.DEBUG):
+        respuestas += [(429, error), (200, respuesta())]
+        assert len(p.tiempo(*SALTA).dias) == 3
+        for falla_, cuantos in (((503, error), 2), ((400, error), 1), (None, 1), ((200, "x"), 1), ((403, error), 1)):
+            reloj.avanzar(hours=1)
+            respuestas += [falla_] * cuantos
+            falla(p)
+            assert respuestas == []
+    assert len(pedidos) == 8 and all(f"key={CLAVE}" in x and "q=-24.8%2C-65.4" in x for x in pedidos)
+    salida = capfd.readouterr()
+    assert "HTTP 429, código 2012" in caplog.text
+    assert CLAVE not in caplog.text + salida.out + salida.err

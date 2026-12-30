@@ -97,6 +97,9 @@ def test_un_campo_ajeno_no_existe_y_sin_sesion_no_se_pide(cliente, admin, est, r
     assert cliente.get("/api/campos/x/pronostico", headers=est["h_dueno"]).status_code == 404
     assert cliente.get(f"/api/campos/{est['campo']}/pronostico").status_code == 401
     assert red.urls == []
+    ok(pedir(cliente, est))
+    r = cliente.get(f"/api/campos/{est['campo']}/pronostico", headers=ajeno)        # tampoco si ya está en la caché
+    assert (r.status_code, r.json()["mensaje"]) == (404, "El campo no existe.") and len(red.urls) == 1
 
 
 def test_limite_por_usuario_compartido_con_la_ventana(cliente, est):  # noqa: F811
