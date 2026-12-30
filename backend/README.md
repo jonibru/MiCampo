@@ -172,7 +172,7 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 2. Cargar `WEATHERAPI_KEY` en Northflank. Puede ir después: hasta entonces dice que no hay pronóstico.
 3. Recién ahí, el merge a `main`. **Con el código antes que la migración se rompen todas las pantallas que listan campos, y el bot**, porque leen `campo.latitud`. Para volver atrás alcanza con volver el código: las columnas pueden quedar.
 
-**Comprobado con la clave real (30/12/2026),** en las seis provincias del norte y otros 12 lugares: vienen los 3 días con todas las horas y sin datos vacíos, la zona horaria y el sol son los del lugar, y una clave mala da 401 (2006) y frena los pedidos.
+**Comprobado con la clave real (30/12/2026),** en 34 puntos de Salta, Jujuy, Formosa, Chaco, Tucumán, Santiago del Estero, Catamarca, Corrientes, Misiones, Santa Fe, Córdoba, Entre Ríos, Buenos Aires y La Pampa: vienen los 3 días con todas las horas y sin datos vacíos, la zona horaria y el sol son los del lugar, y una clave mala da 401 (2006) y frena los pedidos.
 
 - **La lluvia de cada hora:** comparada con otros dos modelos, coincide más con la de antes de esa hora que con la de después, pero no alcanza para asegurarlo. Además, cerca de la mitad de las horas con lluvia parecen repartidas entre datos de cada 3 horas. Por eso la ventana sigue mirando las dos: puede perder una hora buena, pero no recomendar una con lluvia anotada.
 - **El viento por hora:** la documentación lo llama "máximo" y no se pudo confirmar. Si lo es, el mínimo de 5 km/h se cumple más fácil que en el lote.
@@ -182,12 +182,12 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 
 **Atribución:** donde se muestre un dato van a la vista "WeatherAPI.com" con enlace y el aviso de que puede fallar (`FUENTE` y `AVISO`). El bot los dice en el texto.
 
-**Precisión y cobertura en el norte (Salta, Jujuy, Formosa, Chaco, Tucumán y Santiago del Estero):** WeatherAPI dice cubrir todos los países, con datos de los modelos ECMWF y GFS que renueva cada 4 a 6 horas. No publica la resolución ni cuánto acierta en la Argentina, y su radar cubre solo Estados Unidos y Europa. No está medido. Para tener en cuenta:
+**Precisión y cobertura:** el código no depende de ninguna lista de provincias: sirve cualquier punto de la Argentina. WeatherAPI dice cubrir todos los países, con datos de los modelos ECMWF y GFS que renueva cada 4 a 6 horas. No publica la resolución ni cuánto acierta en la Argentina, y su radar cubre solo Estados Unidos y Europa. No está medido. Para tener en cuenta:
 
 - Las tormentas de verano son chicas y cortas: puede llover en un lote y no en el de al lado. La probabilidad dice más que los milímetros.
-- Cerca de los cerros (Salta, Jujuy, Tucumán) el viento, la lluvia y la temperatura cambian mucho en pocos kilómetros, y el punto se corre hasta unos 7 km al redondear. En la llanura (Formosa, Chaco, Santiago del Estero) ese corrimiento pesa menos.
+- Cerca de los cerros (Salta, Jujuy, Tucumán) el viento, la lluvia y la temperatura cambian mucho en pocos kilómetros, y el punto se corre hasta unos 7 km al redondear. En la llanura (Chaco, Santiago del Estero, Santa Fe, Córdoba, Entre Ríos, Buenos Aires, La Pampa) ese corrimiento pesa menos.
 - El Delta T se calcula con la presión del nivel del mar. El real es mayor en altura: de 0,2 a 0,4 a 1.000 m y de 0,2 a 0,6 a 1.500 m. Importa solo cerca de los límites de 8 y 10.
-- La hora del punto puede venir como la de Bolivia o Paraguay cerca de la frontera: las horas se leen de `time_epoch`, no del texto.
+- Cerca de la frontera el punto redondeado puede caer del otro lado, con la hora de ese país (Bernardo de Irigoyen, en Misiones, cae en Brasil). El pronóstico sirve igual: las horas se leen de `time_epoch`, no del texto.
 - Antes de confiar conviene comparar unas semanas de pronóstico con las lluvias cargadas.
 
 **Si crece:** cada zona gasta como mucho 24 llamadas por día con 60 minutos (48 con 30), y solo si alguien mira. Aun con consultas a toda hora entran unas 138 zonas en el cupo (69 con 30 minutos); con 2 o 3 pedidos por zona por día, más de 1.000. Lo que se recuerda vive en la memoria del proceso: se pierde al publicar y, con varias instancias, cada una pediría por su lado. En ese caso hay que pasarlo a la base o a una caché compartida, igual que los límites de pedidos. El plan siguiente (Starter) costaba US$ 7 por mes, con 3 millones de llamadas, 20 por segundo y 7 días. Las señales para pasar son el error "WeatherAPI rechaza la cuenta" con código 2007 en el registro, o "se llegó al tope del día". Con otro plan hay que subir `MAXIMO_POR_DIA`.

@@ -1,4 +1,4 @@
-"""El cliente de WeatherAPI, sin salir a la red: seis provincias del norte, fallas, reintento y caché (RF-46, 30/12/2026)."""
+"""El cliente de WeatherAPI, sin salir a la red: trece provincias, fallas, reintento y caché (RF-46, 30/12/2026)."""
 import http.client
 import http.server
 import io
@@ -16,10 +16,10 @@ from micampo.config import _minutos
 from micampo.fechas import ZONA
 from micampo.operaciones.ventana import calcular
 from micampo.pronostico import MAXIMO_POR_DIA, Dia, PronosticoNoDisponible, WeatherApi
-from weatherapi import NORTE, Red, respuesta
+from weatherapi import LUGARES, Red, respuesta
 
 CLAVE = "secreta123"
-SALTA = tuple(map(Decimal, NORTE["Salta"][0]))
+SALTA = tuple(map(Decimal, LUGARES["Salta"][0]))
 
 
 class Reloj:
@@ -56,9 +56,9 @@ def falla(p, punto=SALTA, **kw):
         p.tiempo(*punto, **kw)
 
 
-@pytest.mark.parametrize("lugar", NORTE)
-def test_tres_dias_en_el_norte(lugar, reloj):
-    punto, enviado, zona = NORTE[lugar]
+@pytest.mark.parametrize("lugar", LUGARES)
+def test_tres_dias_en_cada_provincia(lugar, reloj):
+    punto, enviado, zona = LUGARES[lugar]
     red = Red(respuesta(zona))
     t = cliente(red, reloj).tiempo(*map(Decimal, punto))
     assert t.dias == tuple(Dia(date(2026, 12, d), 12.44, 80.0, 22.3, pytest.approx(37.7), "SO", 20.6, 34.4) for d in (3, 4, 5))
@@ -83,7 +83,7 @@ def test_los_campos_cercanos_comparten_el_pedido_y_uno_lejano_no(reloj):
     p.tiempo(*SALTA)
     p.tiempo(SALTA[0] + Decimal("0.03"), SALTA[1] - Decimal("0.03"))
     assert len(red.urls) == 1
-    p.tiempo(*map(Decimal, NORTE["Formosa"][0]))
+    p.tiempo(*map(Decimal, LUGARES["Formosa"][0]))
     assert len(red.urls) == 2
 
 
@@ -147,7 +147,7 @@ def test_sin_cupo_o_con_la_clave_mal_se_deja_de_pedir_un_rato_para_todos(reloj, 
     p = cliente(red, reloj)
     falla(p)
     reloj.avanzar(minutes=14)
-    falla(p, tuple(map(Decimal, NORTE["Formosa"][0])))
+    falla(p, tuple(map(Decimal, LUGARES["Formosa"][0])))
     assert len(red.urls) == 1 and str(codigo) in caplog.text
     reloj.avanzar(minutes=1)
     assert p.tiempo(*SALTA).dias
@@ -186,7 +186,7 @@ def test_al_llegar_al_tope_del_dia_no_se_pide_mas_hasta_manana(reloj, caplog):
     """Cuentan los reintentos. Lo recordado sigue sirviendo, y el aviso va al registro una sola vez."""
     red = Red(respuesta(), http_error(503), respuesta(), respuesta())
     p = cliente(red, reloj, maximo=3)
-    formosa, chaco = (tuple(map(Decimal, NORTE[x][0])) for x in ("Formosa", "Chaco"))
+    formosa, chaco = (tuple(map(Decimal, LUGARES[x][0])) for x in ("Formosa", "Chaco"))
     p.tiempo(*SALTA)
     p.tiempo(*formosa)                                                # el 503 y su reintento
     falla(p, chaco)
@@ -274,10 +274,10 @@ def test_la_clave_y_el_punto_no_salen_en_el_registro_ni_en_el_error(reloj, error
     assert (str(e.value), e.value.__cause__, e.value.__context__) == ("", None, None)
 
 
-@pytest.mark.parametrize("lugar", NORTE)
+@pytest.mark.parametrize("lugar", LUGARES)
 def test_un_dia_entero_de_fallas_en_cada_provincia(lugar, reloj):
     """Éxito, caché, 429 y 5xx con un reintento, 4xx y espera agotada sin reintento, y el dato viejo hasta las 24 horas."""
-    punto, enviado, zona = NORTE[lugar]
+    punto, enviado, zona = LUGARES[lugar]
     punto, buena = tuple(map(Decimal, punto)), respuesta(zona)
     red = Red(buena, http_error(429, 2012, Retry_After="2"), buena, http_error(503), buena, http_error(503), http_error(503),
               http_error(400, 1006), TimeoutError(), TimeoutError(), TimeoutError(), buena)
@@ -317,22 +317,22 @@ def test_un_dia_entero_de_fallas_en_cada_provincia(lugar, reloj):
     assert {urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)["q"][0] for u in red.urls} == {enviado}
 
 
-@pytest.mark.parametrize("lugar", NORTE)
+@pytest.mark.parametrize("lugar", LUGARES)
 @pytest.mark.parametrize("hora, dia, noche", [
     (7, "jueves 3/12 de 8 a 17 h", "jueves 3/12 a las 17 h hasta el viernes 4/12 a las 7 h"),
     (22, "viernes 4/12 de 8 a 17 h", "jueves 3/12 a las 22 h hasta el viernes 4/12 a las 8 h")])
 def test_la_ventana_de_manana_y_de_noche_en_cada_provincia(lugar, reloj, hora, dia, noche):
     """Con 12 km/h todo el día y el sol de 5:40 a 19:58."""
-    punto, _, zona = NORTE[lugar]
+    punto, _, zona = LUGARES[lugar]
     datos = respuesta(zona, wind_kph=12.0, gust_kph=16.0)
     v = calcular(cliente(Red(datos), reloj).tiempo(*map(Decimal, punto)), datetime(2026, 12, 3, hora, tzinfo=ZONA))
     assert (v.dia.cuando, v.dia.avisos, v.noche.cuando) == (dia, (), noche)
     assert len(v.noche.avisos) == 1 and "inversión térmica" in v.noche.avisos[0]
 
 
-@pytest.mark.parametrize("lugar", NORTE)
+@pytest.mark.parametrize("lugar", LUGARES)
 def test_si_faltan_datos_en_una_provincia_no_se_inventan(lugar, reloj):
-    punto, _, zona = NORTE[lugar]
+    punto, _, zona = LUGARES[lugar]
     datos = respuesta(zona, gust_kph=None)
     datos["forecast"]["forecastday"][0]["day"] = {}
     t = cliente(Red(datos), reloj).tiempo(*map(Decimal, punto))

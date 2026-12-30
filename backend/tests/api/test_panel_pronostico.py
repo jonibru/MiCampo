@@ -11,7 +11,7 @@ from micampo.fechas import ZONA
 from micampo.panel.auth import VerificadorTokens
 from micampo.panel.limites import MAXIMO_PRONOSTICO
 from micampo.pronostico import AVISO, WeatherApi
-from weatherapi import NORTE, Red, respuesta
+from weatherapi import LUGARES, Red, respuesta
 
 
 class Reloj:
@@ -42,7 +42,7 @@ def cliente(pool, red, reloj):  # noqa: F811
 
 
 def ubicar(cliente, est, lugar="Salta"):  # noqa: F811
-    lat, lon = NORTE[lugar][0]
+    lat, lon = LUGARES[lugar][0]
     ok(cliente.patch(f"/api/campos/{est['campo']}", json={"ubicacion": {"latitud": lat, "longitud": lon}}, headers=est["h_dueno"]))
 
 
@@ -50,7 +50,7 @@ def pedir(cliente, est, quien="h_encargado"):  # noqa: F811
     return cliente.get(f"/api/campos/{est['campo']}/pronostico", headers=est[quien])
 
 
-@pytest.mark.parametrize("lugar", NORTE)
+@pytest.mark.parametrize("lugar", LUGARES)
 def test_tres_dias_para_el_dueno_y_el_encargado_con_un_solo_pedido(cliente, est, red, lugar):  # noqa: F811
     ubicar(cliente, est, lugar)
     r = ok(pedir(cliente, est))
