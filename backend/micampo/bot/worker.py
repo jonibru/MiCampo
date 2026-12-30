@@ -811,8 +811,7 @@ class Worker:
             except (NoExiste, SinPermiso) as e:  # lo borraron, o dejó de ser el dueño
                 texto = str(e)
             self._guardar(conn, c, m["id"], "consulta_respondida")
-        mensajes = consulta_lluvia.mensajes_por_zona(texto) if eleccion.get("consulta") == "lluvia_por_zona" else [texto]
-        self._enviar(c, Salida(mensajes))
+        self._enviar(c, Salida([texto]))
         return True
 
     def _anterior(self, c: Contexto) -> dict:
@@ -855,7 +854,8 @@ class Worker:
             self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
             self._guardar(conn, c, m["id"], "consulta_respondida",
                           {"consulta": eleccion, "respuesta_a": str(anterior["id"])})
-        self._enviar(c, Salida([texto]))
+        mensajes = consulta_lluvia.mensajes_por_zona(texto) if eleccion.get("consulta") == "lluvia_por_zona" else [texto]
+        self._enviar(c, Salida(mensajes))
         return True
 
     def _ayuda(self, c: Contexto, inicio: float) -> None:
