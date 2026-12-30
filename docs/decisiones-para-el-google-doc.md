@@ -758,3 +758,16 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 | 30 Dic 2026 | El pronóstico y sus pop ups van con esquinas de 8 px y líneas finas, un punto medio entre recto y redondeado, y con botones más chicos en el celular (dueño) | Que se distingan sin verse duros; el resto del panel sigue igual |
 | 30 Dic 2026 | Las horas de sol son una estimación propia y el pronóstico no muestra una precisión (dueño, RF-35) | WeatherAPI no da esos datos en el plan gratuito, y una precisión calculada por nosotros no sería una medición |
 | 30 Dic 2026 | La lluvia prevista se muestra en un rango (dueño, RF-35) | Un número exacto promete más de lo que el pronóstico puede dar |
+
+## 30/12/2026: el pronóstico del bot, un renglón por dato
+
+**Antes:** cada día y cada tramo para pulverizar iba en un solo renglón largo. El pronóstico del día no decía ráfagas, Delta T ni humedad, y el tramo no decía temperatura ni humedad.
+
+#### RB-17, se agrega
+
+> El bot da el pronóstico con un renglón por dato, siempre en el mismo orden: temperatura, viento, ráfagas, Delta T y humedad. En el pronóstico del día, la lluvia va primero, porque es lo que se pregunta. Vale para "¿va a llover?" y para cada tramo de la ventana para pulverizar (RF-46). Son del día entero o de las horas del tramo, de la más baja a la más alta; del viento del día y de las ráfagas va la máxima. Si falta un dato del día completo, el renglón dice «sin datos». Un porcentaje de lluvia parcial se indica como «al menos» (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | El bot da el pronóstico con un renglón por dato (dueño, RB-17, RF-46) | En el celular se encuentra cada dato de un vistazo |
+|---|---|---|

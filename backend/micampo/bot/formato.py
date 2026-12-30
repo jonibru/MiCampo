@@ -157,6 +157,7 @@ _NUMERADO = re.compile(r"^(\d{1,2})\. ")
 _PREGUNTA = re.compile(r"^(¿[^?]*\?)")
 
 
+_POR_DATO = ("Pronóstico para", "Para pulverizar en")       # títulos con un renglón por dato debajo (30/12/2026)
 _BLOQUES = ("Labor:", "Lluvia:")
 _ITEM = re.compile(r"^(?:- |\d{1,2}\. )")
 
@@ -214,6 +215,10 @@ def _formatear(texto: str, *, separar: bool) -> str:
     primero = lineas[0]
     cortes = [separar and i > 0 and _va_separada(lineas[i - 1], linea, segunda=i == 1, ultima=i == len(lineas) - 1)
               for i, linea in enumerate(lineas)]
+    if primero.startswith(_POR_DATO):            # cada día o tramo, en negrita y pegado a sus datos
+        titulos = {i for i, linea in enumerate(lineas) if i and linea.endswith(":")}
+        cortes = [corte and i - 1 not in titulos for i, corte in enumerate(cortes)]
+        lineas = [f"*{linea}*" if i in titulos else linea for i, linea in enumerate(lineas)]
     emoji = "✅" if primero.startswith("Listo") else _tema(primero)
     ojo = False
     pregunta = len(lineas) > 1 and lineas[-1].startswith("¿")       # la del final de una confirmación

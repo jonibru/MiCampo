@@ -440,7 +440,8 @@ def test_cerca_de_bolivia_el_dia_es_el_de_la_argentina():
     assert [(d.fecha.day, d.lluvia, d.prob_lluvia, d.cielo) for d in t.dias] == [
         (3, None, 90, None), (4, 25, 90, "lluvia"), (5, 0, 0, "sol")]           # del jueves falta la hora de 0 a 1
     assert [(d.temp_min, d.temp_max, d.viento_max, d.viento_direccion) for d in t.dias] == [
-        (25, 25, 22.3, "SO"), (12, 25, 22.3, "SO"), (25, 25, 22.3, "SO")]
+        (None, None, None, None), (12, 25, 22.3, "SO"), (25, 25, 22.3, "SO")]
+    assert [d.prob_lluvia_parcial for d in t.dias] == [True, False, False]
     # El detalle cada 3 horas dice lo mismo que el resumen de su día.
     detalle = franjas(t, datetime(2026, 12, 3, 9, tzinfo=ZONA))
     assert [(f.desde.day, f.desde.hour, f.lluvia, f.prob_lluvia) for f in detalle if f.lluvia] == [(4, 0, 25, 90)]
@@ -451,7 +452,7 @@ def test_cerca_de_bolivia_una_hora_que_falta_no_se_adivina():
     del datos["forecast"]["forecastday"][1]["hour"][10]
     datos["forecast"]["forecastday"][2]["hour"][10]["precip_mm"] = None
     jueves, viernes, sabado = leer(datos).dias
-    assert jueves.lluvia is None and jueves.temp_max == 25 and (viernes.lluvia, viernes.temp_max, viernes.viento_max) == (None, None, None)
+    assert [(d.lluvia, d.temp_min, d.temp_max, d.viento_max, d.rafaga_max) for d in (jueves, viernes)] == [(None,) * 5] * 2
     assert sabado.lluvia is None and sabado.temp_max == 25
 
 

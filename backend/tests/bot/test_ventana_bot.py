@@ -76,9 +76,9 @@ def test_la_ventana_de_un_lote_para_el_dueno_y_el_encargado(decir, est, pronosti
     for quien in ("tel", "tel_encargado"):
         [r] = decir(PREGUNTA, quien, lote="Las 80")
         # El reloj del bot marca las 10: del sábado entran 2 horas.
-        datos = "Delta T de 5, viento de 10 km/h, ráfagas de hasta 15."
+        datos = "- Temperatura: 25 °C\n- Viento: 10 km/h\n- Ráfagas: hasta 15 km/h\n- Delta T: 5\n- Humedad: 60 %"
         assert r.texto.split("\n\n")[-5:-1] == [
-            f"Jueves 3/12:\n- De 10 a 16 h. {datos}", f"Viernes 4/12:\n- De 8 a 14 h. {datos}", f"Sábado 5/12:\n- De 8 a 10 h. {datos}",
+            f"Jueves 3/12, de 10 a 16 h:\n{datos}", f"Viernes 4/12, de 8 a 14 h:\n{datos}", f"Sábado 5/12, de 8 a 10 h:\n{datos}",
             "Sin lluvia probable en esas horas ni en las 6 siguientes."]
         assert "Para pulverizar en Las 80 con mosquito, en las próximas 48 horas:" in r.texto
         assert r.texto.endswith("\n\nWeatherAPI.com es un pronóstico general y puede fallar en tu campo.")
@@ -90,8 +90,21 @@ def test_lo_que_pide_cuidado_se_dice(decir, est, pronostico):
     ubicar(est)
     pronostico.dado = tiempo(viento=17.0, rafaga=26.0)
     [r] = decir(PREGUNTA, lote="Las 80")
-    assert "- De 10 a 16 h, con cuidado. " in r.texto and "ráfagas de hasta 26." in r.texto
+    assert "Jueves 3/12, de 10 a 16 h, con cuidado:\n" in r.texto and "- Ráfagas: hasta 26 km/h\n" in r.texto
     assert all(r.texto.count(aviso) == 1 for aviso in ("antideriva", "más de 25 km/h", "inversión térmica"))     # una sola vez
+
+
+def test_cada_dato_del_tramo_va_de_la_hora_mas_baja_a_la_mas_alta(decir, est, pronostico):
+    """Un renglón por dato (pedido del 30/12/2026). Lo de fuera del tramo no cuenta."""
+    ubicar(est)
+    pronostico.dado = tiempo({a_las(11): {"temperatura": 22.0, "humedad": 70.0, "viento": 8.0},
+                              a_las(14): {"temperatura": 28.0, "humedad": 55.0, "viento": 14.0, "rafaga": 21.0},
+                              a_las(17): {"temperatura": 40.0, "viento": 30.0, "rafaga": 50.0}})
+    [r] = decir(PREGUNTA, lote="Las 80")
+    datos = ("- Temperatura: de 22 a 28 °C\n- Viento: de 8 a 14 km/h\n- Ráfagas: hasta 21 km/h\n- Delta T: de 4 a 7\n"
+             "- Humedad: de 55 a 70 %")
+    assert f"Jueves 3/12, de 10 a 16 h:\n{datos}\n\n" in r.texto
+    assert f"*Jueves 3/12, de 10 a 16 h:*\n{datos}\n\n" in formatear(r.texto)
 
 
 def test_dice_que_tramo_es_de_noche_o_se_queda_sin_sol(decir, est, pronostico):
@@ -99,8 +112,8 @@ def test_dice_que_tramo_es_de_noche_o_se_queda_sin_sol(decir, est, pronostico):
     ubicar(est)
     pronostico.dado = tiempo({a_las(h): {"viento": 30.0} for h in (13, 14)}, viento=12.0)
     [r] = decir(PREGUNTA, lote="Las 80")
-    assert "- De 15 a 21 h, con poco sol desde las 18 h, con cuidado. " in r.texto
-    assert "- De 18 a 24 h, de noche o con poco sol, con cuidado. " in r.texto and "- De 8 a 14 h. " in r.texto
+    assert ", de 15 a 21 h, con poco sol desde las 18 h, con cuidado:\n" in r.texto
+    assert ", de 18 a 24 h, de noche o con poco sol, con cuidado:\n" in r.texto and ", de 8 a 14 h:\n" in r.texto
     assert r.texto.count("inversión térmica") == 1 and f"- {consulta_ventana.INVERSION_BOT}" in r.texto
 
 
@@ -119,7 +132,7 @@ def test_con_cuatro_campos_llega_entero_a_whatsapp(decir, est, pronostico, monke
     assert len(formatear(r.texto)) > 4096 and len(cuerpos) > 1 and all(len(c) <= 4096 for c in cuerpos)
     assert "\n\n".join(cuerpos) == formatear(r.texto) and cuerpos[-1].endswith(consulta_ventana.PIE)
     for nombre in ("Campo", "La Loma", "El Bajo", "Rivas"):
-        assert f"\n{nombre}, viernes 4/12:\n" in r.texto                    # cada día dice de qué campo es
+        assert f"\n{nombre}, viernes 4/12, de 8 a 12 h, con cuidado:\n" in r.texto      # cada tramo dice de qué campo es
     assert not any(c.rstrip("*").endswith(":") for c in cuerpos)
 
 
@@ -134,7 +147,7 @@ def test_si_no_hay_un_buen_momento_dice_por_que_cada_dia(decir, est, pronostico)
     ubicar(est)
     pronostico.dado = tiempo(viento=30.0)
     [r] = decir(PREGUNTA, lote="Las 80")
-    assert r.texto.count("De día no hay un buen momento: el viento pasa los 20 km/h.") == 2 and "Sin lluvia" not in r.texto
+    assert r.texto.count("/12: de día no hay un buen momento, el viento pasa los 20 km/h.") == 2 and "Sin lluvia" not in r.texto
 
 
 def test_el_bot_usa_el_punto_medio_sin_mandar_coordenadas_al_modelo(decir, est, pronostico, modelo):
@@ -145,7 +158,7 @@ def test_el_bot_usa_el_punto_medio_sin_mandar_coordenadas_al_modelo(decir, est, 
 
     est["paso"](zonas)
     [r] = decir(PREGUNTA, "tel_encargado", lote="Las 80")
-    assert "- De 10 a 16 h" in r.texto
+    assert "Jueves 3/12, de 10 a 16 h:\n- " in r.texto
     assert pronostico.pedidos == [("-27.36853", "-61.33742")]
     assert guardadas(est) == {"Campo": None}
     vistos = repr((modelo.llamadas, modelo.contextos, r.texto))
@@ -175,7 +188,7 @@ def test_un_lote_que_esta_en_dos_campos_se_elige(decir, est, pronostico):
     [r] = decir(PREGUNTA, lote="Norte")
     assert "1. " in r.texto and pronostico.pedidos == []
     numero = next(l[0] for l in r.texto.splitlines() if "La Loma" in l)
-    assert "- De 10 a 16 h" in decir(numero)[0].texto and pronostico.pedidos == [("-34.00000", "-62.00000")]
+    assert "Jueves 3/12, de 10 a 16 h:\n- " in decir(numero)[0].texto and pronostico.pedidos == [("-34.00000", "-62.00000")]
 
 
 def zona(est, nombre, *campos, punto=None):
