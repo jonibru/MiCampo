@@ -13,7 +13,7 @@ import { sinCostoTodavia } from "../ui/gasto";
 import { cultivoDelLote, estadoDelLote, lotesDe, tieneCultivo, type LoteDeCampo } from "../ui/lotes";
 import { Icono } from "../ui/iconos";
 import { surcoDe } from "../ui/surco";
-import { useOrigen } from "../ui/volver";
+import { useOrigen, type Origen } from "../ui/volver";
 import { hoy } from "../util/fechas";
 import { coincide } from "../util/texto";
 import { enTotal, formatearSinCeros, porHa, sumarTextos } from "../util/numeros";
@@ -37,9 +37,11 @@ const porCampo = (a: LoteDeCampo, b: LoteDeCampo) => comparar(a.campo, b.campo) 
 
 export function Lotes() {
   const consulta = useCampos(false);
+  // Como el Historial: es una sección de la barra y solo muestra "Volver" si se llegó desde otra pantalla (Inicio).
+  const volver = (useLocation().state as { de?: Origen } | null)?.de;
   return (
     <>
-      <Encabezado titulo="Lotes" detalle={consulta.data && consulta.data.campos.length > 0 ? resumen(lotesDe(consulta.data.campos)) : undefined} />
+      <Encabezado titulo="Lotes" volver={volver} detalle={consulta.data && consulta.data.campos.length > 0 ? resumen(lotesDe(consulta.data.campos)) : undefined} />
       {consulta.isPending ? <Cargando /> : falloSinDatos(consulta) ? <AvisoReintentar consulta={consulta} /> : consulta.data.campos.length === 0 ? (
         <section className="hoja">
           <p className="vacio" style={{ paddingBottom: 0 }}>Todavía no hay campos cargados.</p>
