@@ -74,9 +74,11 @@ export function DetalleSilobolsa() {
       </section>
       {!anulada && <Contenido id={s.id} />}
       {s.puede_anular && !anulada && (
-        <button type="button" className="boton boton--peligro boton--ancho" onClick={() => setPidiendo(s)}>
-          Anular silobolsa
-        </button>
+        <div>
+          <button type="button" className="anular" onClick={() => setPidiendo(s)}>
+            Anular silobolsa
+          </button>
+        </div>
       )}
       {pidiendo && (
         <DialogoAnularCarga titulo={`¿Anular ${conRotulo(s.nombre)}?`} id={s.id} anulacion={anulacion}

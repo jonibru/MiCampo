@@ -105,7 +105,7 @@ export function Compras() {
                         <div className="lista__secundario">{f.compra.creado_por.nombre ?? "otra persona"} · {f.compra.origen === "bot" ? "por WhatsApp" : "en el panel"}</div>
                       </div>
                       {f.compra.puede_anular && (
-                        <button type="button" className="boton boton--chico boton--peligro" onClick={() => setAAnular(f)} aria-label={`Anular ${nombreDe(f)}`}>
+                        <button type="button" className="anular" onClick={() => setAAnular(f)} aria-label={`Anular ${nombreDe(f)}`}>
                           Anular
                         </button>
                       )}
