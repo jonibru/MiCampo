@@ -11,6 +11,7 @@ import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semana
 import { useCompu } from "../ui/pantalla";
 import { useVolverAMas } from "../ui/volver";
 import { FormMediciones } from "./FormMediciones";
+import { Pronostico } from "./lluvias/Pronostico";
 import { CompararZonas, DesdeLaSiembra, LluviaPorMes, NumerosDeLluvia } from "./lluvias/Resumen";
 import { esAmbiguo, formatearMm, normalizarNumero } from "../util/numeros";
 
@@ -53,6 +54,7 @@ export function Lluvias() {
     <>
       <Encabezado titulo="Lluvias" volver={volver} />
       <NumerosDeLluvia hoyAr={hoyAr} />
+      <Pronostico hoyAr={hoyAr} />
       <div className="dos-columnas">
       <div>
       <section className="hoja">

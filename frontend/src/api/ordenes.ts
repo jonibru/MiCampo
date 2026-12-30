@@ -2,8 +2,8 @@ import { useRef } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useApi, useMarcarSesion } from "../sesion";
 import { FRESCURA } from "./consultas";
-import { SIN_GUARDAR } from "./guardado";
 import { CLAVE_HISTORIAL } from "./historial";
+import { OPCIONES_PRONOSTICO } from "./pronostico";
 import type { DatosOrden, ListaOrdenes, Orden, OrdenHecha, VentanaOrden } from "./tipos";
 
 // Órdenes para el plaguero (mejoras de diciembre, punto B). Sin importes. Contrato: docs/api-panel.md, "Órdenes para el
@@ -48,9 +48,7 @@ export function useVentana(id: string) {
   return useQuery({
     queryKey: [CLAVE_ORDENES, "ventana", id],
     queryFn: () => api.pedir<VentanaOrden>("GET", ruta(id, "/ventana")),
-    staleTime: FRESCURA.catalogo,
-    gcTime: FRESCURA.catalogo,
-    meta: SIN_GUARDAR,
+    ...OPCIONES_PRONOSTICO,
   });
 }
 

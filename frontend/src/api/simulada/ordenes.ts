@@ -1,6 +1,7 @@
 // API simulada: órdenes para el plaguero (docs/api-panel.md, "Órdenes para el plaguero"). Mismas reglas y mensajes que
 // micampo/operaciones/ordenes.py. Marcarla como hecha carga la labor con los handlers de labores, como el backend.
 import { getResponse, http, HttpResponse } from "msw";
+import { AVISO_PRONOSTICO, FUENTE_PRONOSTICO } from "../pronostico";
 import type { EquipoOrden, Labor, ListaOrdenes, Orden, VentanaOrden } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
@@ -77,9 +78,11 @@ function ventana(estado: EstadoSim, o: OrdenSim): VentanaOrden {
   return estado.ventana ?? {
     estado: "lista",
     dia: { ...dia(manana, 8, 11), con_cuidado: false, avisos: [], resumen: "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17. Sin lluvia probable hasta 6 horas después." },
-    noche: { ...dia(manana, 20, 23), con_cuidado: true, avisos: ["Puede haber inversión térmica: fijate que el aire se mueva antes de arrancar."],
+    noche: { ...dia(estado.hoy, 20, 23), con_cuidado: true, avisos: ["Puede haber inversión térmica: fijate que el aire se mueva antes de arrancar."],
       resumen: "Delta T de 2 a 4, viento de 11 a 13 km/h, ráfagas de hasta 16. Sin lluvia probable hasta 6 horas después." },
     nota: "Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
+    fuente: FUENTE_PRONOSTICO,
+    aviso: AVISO_PRONOSTICO,
   };
 }
 
