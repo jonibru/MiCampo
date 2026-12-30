@@ -2,7 +2,7 @@
 // micampo/operaciones/ordenes.py. Marcarla como hecha carga la labor con los handlers de labores, como el backend.
 import { getResponse, http, HttpResponse } from "msw";
 import { AVISO_PRONOSTICO, FUENTE_PRONOSTICO } from "../pronostico";
-import type { EquipoOrden, Labor, ListaOrdenes, Orden, VentanaOrden } from "../tipos";
+import type { DiaVentana, EquipoOrden, Labor, ListaOrdenes, Orden, VentanaOrden } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { sinCeros } from "../../util/fracciones";
@@ -71,17 +71,24 @@ function ventana(estado: EstadoSim, o: OrdenSim): VentanaOrden {
   if (o.equipo !== "mosquito" || laborDe(estado, o)) return { estado: "no_corresponde" };
   const campo = estado.campos.find((c) => c.id === estado.lotes.find((l) => l.id === o.lote_id)!.campo_id)!;
   if (!campo.ubicacion && !zonasDeUbicacion(campo, estado).length) return { estado: "sin_ubicacion" };
-  const dia = (d: string, desde: number, hasta: number) => ({
-    cuando: `${new Date(`${d}T12:00:00Z`).toLocaleDateString("es-AR", { weekday: "long", timeZone: "UTC" })} ${Number(d.slice(8))}/${Number(d.slice(5, 7))} de ${desde} a ${hasta} h`,
-    desde: `${d}T${String(desde).padStart(2, "0")}:00:00-03:00`, hasta: `${d}T${hasta}:00:00-03:00`,
+  const dia = (fecha: string, ...tramos: [number, number, string, string[]][]): DiaVentana => ({
+    fecha, nombre: `${new Date(`${fecha}T12:00:00Z`).toLocaleDateString("es-AR", { weekday: "long", timeZone: "UTC" })} ${Number(fecha.slice(8))}/${Number(fecha.slice(5, 7))}`,
+    motivo: null,
+    tramos: tramos.map(([desde, hasta, resumen, avisos]) => ({
+      horario: `de ${desde} a ${hasta} h`, desde: `${fecha}T${String(desde).padStart(2, "0")}:00:00-03:00`, hasta: `${fecha}T${hasta}:00:00-03:00`,
+      de_noche: desde >= 18, con_cuidado: avisos.length > 0, avisos, resumen,
+    })),
   });
-  const manana = sumarDias(estado.hoy, 1);
   return estado.ventana ?? {
-    estado: "lista",
-    dia: { ...dia(manana, 8, 11), con_cuidado: false, avisos: [], resumen: "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17. Sin lluvia probable hasta 6 horas después." },
-    noche: { ...dia(estado.hoy, 20, 23), con_cuidado: true, avisos: ["Puede haber inversión térmica: fijate que el aire se mueva antes de arrancar."],
-      resumen: "Delta T de 2 a 4, viento de 11 a 13 km/h, ráfagas de hasta 16. Sin lluvia probable hasta 6 horas después." },
-    nota: "Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
+    estado: "tramos",
+    dias: [
+      dia(estado.hoy, [8, 12, "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17.", []],
+        [15, 20, "Delta T de 4 a 7, viento de 11 a 13 km/h, ráfagas de hasta 19.", ["Desde las 18 h puede haber inversión térmica: fijate que el aire se siga moviendo."]]),
+      dia(sumarDias(estado.hoy, 1), [9, 13, "Delta T de 3 a 6, viento de 7 a 12 km/h, ráfagas de hasta 18.", []],
+        [19, 23, "Delta T de 2 a 4, viento de 11 a 13 km/h, ráfagas de hasta 16.", ["Puede haber inversión térmica: fijate que el aire se mueva antes de arrancar."]]),
+    ],
+    nota: "Sin lluvia probable en esas horas ni en las 6 siguientes. Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
+    actualizado_en: new Date().toISOString(),
     fuente: FUENTE_PRONOSTICO,
     aviso: AVISO_PRONOSTICO,
   };
