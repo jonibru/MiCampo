@@ -1,11 +1,12 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { guardar } from "../src/api/guardado";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { pronosticoSimulado } from "../src/api/simulada/pronostico";
 import { sumarDias } from "../src/util/fechas";
 import { abrir } from "./abrir";
+import { orden } from "./datos";
 import { AHORA, HOY, servidor } from "./preparar";
 
 const PUNTO = { latitud: "-24.8", longitud: "-65.4" };
@@ -77,5 +78,34 @@ describe("pronóstico en Lluvias", () => {
       expect(bloque.getByText("ayer, 16:00")).toBeInTheDocument();
       expect(bloque.getAllByRole("columnheader")).toHaveLength(2);
     }
+  });
+
+  it.each([
+    ["Lluvias", "/lluvias", "*/api/campos/:id/pronostico", "Pronóstico"],
+    ["la orden", "/ordenes/or-1", "*/api/ordenes/:id/ventana", "Cuándo conviene pulverizar"],
+  ])("en %s, un no_disponible se vuelve a pedir al volver a la pantalla pasado un minuto", async (_donde, ruta, url, region) => {
+    orden();
+    let pedidos = 0;
+    servidor.use(http.get(url, () => { pedidos++; return HttpResponse.json({ estado: "no_disponible" }); }));
+    abrir("dueno", ruta);
+    const bloque = within(await screen.findByRole("region", { name: region }));
+    await bloque.findByText(/Probá de nuevo en un rato/);
+    const volver = () => act(async () => { window.dispatchEvent(new Event("visibilitychange")); });
+    await volver();
+    expect(pedidos).toBe(1);
+    vi.setSystemTime(new Date(+AHORA + 61_000));
+    await volver();
+    await waitFor(() => expect(pedidos).toBe(2));
+  });
+
+  it("pasado el tope por hora, avisa enseguida y no insiste", async () => {
+    let pedidos = 0;
+    servidor.use(http.get("*/api/campos/:id/pronostico", () => {
+      pedidos++;
+      return HttpResponse.json({ error: "demasiados_pedidos", mensaje: "Esperá un rato.", campo: null }, { status: 429, headers: { "Retry-After": "1" } });
+    }));
+    abrir("dueno");
+    expect(await (await pronostico()).findByText(/Pronóstico no disponible/)).toBeInTheDocument();
+    expect(pedidos).toBe(1);
   });
 });

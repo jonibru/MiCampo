@@ -88,7 +88,7 @@ describe("la ventana en la orden", () => {
     abrir("encargado", "/ordenes/or-1");
     const s = await seccion();
     expect(await s.findByText("Viernes 4/12 de 8 a 11 h")).toBeInTheDocument();
-    expect(s.getByText("Viernes 4/12 de 20 a 23 h")).toBeInTheDocument();
+    expect(s.getByText("Jueves 3/12 de 20 a 23 h")).toBeInTheDocument();
     expect(s.getAllByText("Con cuidado")).toHaveLength(1);
     expect(s.getByText(/inversión térmica/)).toBeInTheDocument();
     expect(s.getByText(/medí el viento/)).toBeInTheDocument();
