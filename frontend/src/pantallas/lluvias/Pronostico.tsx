@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
-import { quienesLaUsan } from "../../api/lluvias";
 import { useEsperarUbicacion, usePronostico, type Lugar } from "../../api/pronostico";
 import { useYo } from "../../sesion";
 import { Cargando } from "../../ui/comunes";
 import { FuentePronostico } from "../../ui/FuentePronostico";
 import { Icono } from "../../ui/iconos";
+import { origenUbicacion } from "../../ui/Ubicacion";
 import { hoy, momento } from "../../util/fechas";
 import { AgregarLugar, CargarUbicacion, SeleccionarZona, useLugares } from "./DialogosPronostico";
 import { DiasPronostico } from "./DiasPronostico";
 
 const UN_DIA = 24 * 60 * 60_000;
 
-/** El de una zona de lluvia o el de un campo con ubicación propia (pedidos del 30/12/2026). Mirar una zona no cambia nada. */
+/** El de una zona de lluvia o el de un campo que no usa la ubicación de una sola (pedidos del 30/12/2026). Mirar una zona no cambia nada. */
 export function Pronostico({ hoyAr }: { hoyAr: string }) {
   const { espera, lista, zonas, campos, consultas } = useLugares();
   const esDueno = useYo().data?.rol === "dueno";
@@ -20,7 +20,9 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
   const [abierto, abrir] = useState<{ que: "zonas" | "lugares" } | { que: "ubicacion"; lugar: Lugar } | null>(null);
   // Al entrar, o si lo elegido se archivó, el primero que tenga ubicación.
   const lugar = lista.find((l) => l.tipo === elegido?.tipo && l.id === elegido.id) ?? lista.find((l) => l.conUbicacion);
-  const usan = lugar?.tipo === "zona" ? quienesLaUsan(campos, lugar.id) : undefined;
+  // A quiénes les vale el de la zona; de un campo que no tiene una propia, de dónde sale.
+  const campo = lugar?.tipo === "campo" ? campos.find((c) => c.id === lugar.id) : undefined;
+  const aclaracion = lugar?.tipo === "zona" ? lugar.campos.join(", ") : campo && !campo.ubicacion && enMinuscula(origenUbicacion(campo));
   const consulta = usePronostico(lugar && { tipo: lugar.tipo, id: lugar.id });
   const dato = consulta.data;
   const listo = dato?.estado === "listo" ? dato : undefined;
@@ -84,7 +86,7 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
         <div className="pronostico__cabecera">
           <div>
             <h2 id="titulo-pronostico" className="hoja__titulo"><Icono nombre="lluvia" /> Pronóstico de pulverización</h2>
-            {lugar && <p>{lugar.tipo === "zona" ? "Zona" : "Campo"} {lugar.nombre}{usan && <span className="pronostico__usan">: {usan}</span>}</p>}
+            {lugar && <p>{lugar.tipo === "zona" ? "Zona" : "Campo"} {lugar.nombre}{aclaracion && <span>: {aclaracion}</span>}</p>}
           </div>
           <button type="button" className="boton boton--principal" onClick={() => abrir({ que: "zonas" })}>Seleccionar zona</button>
         </div>
@@ -104,3 +106,5 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
     </>
   );
 }
+
+const enMinuscula = (texto: string | null) => texto && texto[0].toLowerCase() + texto.slice(1);

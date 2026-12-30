@@ -747,12 +747,13 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 >
 > Las horas de sol son una estimación propia, no un dato del servicio: salen de la nubosidad de cada hora entre la salida y la puesta del sol (30/12/2026).
 >
-> Al entrar se ve el primero de la lista que tenga ubicación. "Seleccionar zona" abre una sola lista: primero todas las zonas de lluvia, con los campos y lotes que usan cada una, y después solo los campos con ubicación propia. Es solo para mirar: no cambia las zonas de los campos. Lo usan el dueño y el encargado. A una zona sin ubicación el dueño se la carga ahí mismo; al encargado le dice que se la pida. "Agregar zona o campo", solo para el dueño, muestra la misma lista y le carga o le cambia la ubicación al que se elija. La de una zona vale para todos sus campos, salvo el que tenga una propia. A un campo sin ubicación se la carga en Campos y lotes (30/12/2026).
+> Al entrar se ve el primero de la lista que tenga ubicación. "Seleccionar zona" abre una sola lista: primero todas las zonas de lluvia, cada una con los campos que usan su ubicación, y después los campos que tienen otra: una propia, el punto medio de dos zonas o la de una zona archivada. Un campo o un lote que solo mide la lluvia en una zona no figura ahí: su pronóstico, el del bot y el de la orden son los de la ubicación de su campo. Es solo para mirar: no cambia las zonas de los campos. Lo usan el dueño y el encargado. A una zona sin ubicación el dueño se la carga ahí mismo; al encargado le dice que se la pida. "Agregar zona o campo", solo para el dueño, muestra la misma lista y le carga o le cambia la ubicación al que se elija. La de una zona vale para todos sus campos, salvo el que tenga una propia. A un campo sin ubicación se la carga en Campos y lotes (30/12/2026).
 
 #### Registro de decisiones, filas nuevas
 
 | 30 Dic 2026 | El pronóstico se puede ver por zona de lluvia y cada 3 horas (dueño, RF-35, RF-46) | Elegir la zona trae sus campos y lotes, y con las horas se sabe en qué parte del día llueve |
 |---|---|---|
+| 30 Dic 2026 | El día del pronóstico es siempre el de la Argentina, también en el bot (RF-35). Cerca de Bolivia, el resumen sale de las horas | Allá es una hora menos: la lluvia de las 0 del viernes figuraba el jueves |
 | 30 Dic 2026 | Desde el pronóstico no se crean zonas nuevas (RF-35) | Una zona nueva cambia el promedio de lluvia de todos los días |
 | 30 Dic 2026 | El pronóstico y sus pop ups van con esquinas de 8 px y líneas finas, un punto medio entre recto y redondeado, y con botones más chicos en el celular (dueño) | Que se distingan sin verse duros; el resto del panel sigue igual |
 | 30 Dic 2026 | Las horas de sol son una estimación propia y el pronóstico no muestra una precisión (dueño, RF-35) | WeatherAPI no da esos datos en el plan gratuito, y una precisión calculada por nosotros no sería una medición |

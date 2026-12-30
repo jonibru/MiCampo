@@ -2,16 +2,16 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useCampos, useEditarCampo } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
 import { falloSinDatos } from "../../api/consultas";
-import { quienesLaUsan, useEditarPunto, usePuntosLluvia } from "../../api/lluvias";
+import { useEditarPunto, usePuntosLluvia } from "../../api/lluvias";
 import { lugaresDelPronostico, type Lugar, type LugarConNombre } from "../../api/pronostico";
 import { Aviso, Cargando, Dialogo, useUnaVez } from "../../ui/comunes";
 import { AvisoReintentar } from "../../ui/Dato";
-import { CampoUbicacion, FORMATO_UBICACION, leerPunto, textoUbicacion } from "../../ui/Ubicacion";
+import { CampoUbicacion, FORMATO_UBICACION, leerPunto, origenUbicacion, textoUbicacion } from "../../ui/Ubicacion";
 
 // Los pop ups del pronóstico (pedidos del 30/12/2026): elegir de qué zona de lluvia o campo se ve y, desde ahí, cargarle la
 // ubicación a una zona o a un campo, sin salir de Lluvias.
 
-const VALE_PARA_TODOS = "La ubicación de una zona vale para todos sus campos, salvo el que tenga una propia.";
+const VALE_PARA_TODOS = "La ubicación de una zona vale para todos sus campos, salvo el que tenga una propia. Al que tiene dos zonas le vale el punto medio.";
 
 /** Las zonas y los campos de los que hay pronóstico, en una sola lista. */
 export function useLugares() {
@@ -54,8 +54,8 @@ export function SeleccionarZona({ elegido, esDueno, elegir, ubicar, agregar, alC
   elegido?: Lugar; esDueno: boolean; elegir: (l: Lugar) => void; ubicar: (l: Lugar) => void; agregar: () => void; alCerrar: () => void;
 }) {
   const { espera, lista, campos } = useLugares();
-  const detalles = (l: LugarConNombre) => (l.tipo === "campo" ? ["Ubicación propia"] : [
-    quienesLaUsan(campos, l.id) || "Sin campos ni lotes",
+  const detalles = (l: LugarConNombre) => (l.tipo === "campo" ? [origenUbicacion(campos.find((c) => c.id === l.id)!) ?? ""] : [
+    l.campos.join(", ") || "Ningún campo usa su ubicación",
     l.conUbicacion ? "Con ubicación" : esDueno ? "Sin ubicación. Tocá para cargarla." : "Sin ubicación. Pedile al dueño que la cargue.",
   ]);
   return (
@@ -78,7 +78,9 @@ export function SeleccionarZona({ elegido, esDueno, elegir, ubicar, agregar, alC
 /** Solo el dueño: a cuál se le carga o se le cambia la ubicación. A un campo que no la tiene se la cargan en Campos y lotes. No se
  *  crea una zona: cambiaría el promedio de lluvia. */
 export function AgregarLugar({ elegir, alCerrar }: { elegir: (l: Lugar) => void; alCerrar: () => void }) {
-  const { espera, lista } = useLugares();
+  const { espera, lista: todos, campos } = useLugares();
+  // El campo que hereda no va: cargarle una acá lo separaría de sus zonas sin decirlo. Se hace en Campos y lotes.
+  const lista = todos.filter((l) => l.tipo === "zona" || campos.some((c) => c.id === l.id && c.ubicacion));
   return (
     <Dialogo titulo="Agregar zona o campo" clase="firme" alCerrar={alCerrar}>
       {espera ?? (lista.length === 0 ? <p className="vacio">{VACIA}</p> : (

@@ -150,7 +150,7 @@ describe("pronóstico en Lluvias", () => {
 // Los dos pop ups y las franjas (pedido del 30/12/2026).
 
 const OTRO = { latitud: "-27.56853", longitud: "-61.13742" };
-/** Casa, con ubicación, la usan La Loma y el Lote 3 de El Bajo; Rivas no tiene ubicación ni campos. */
+/** Casa, con ubicación, se la da a La Loma; el Lote 3 de El Bajo solo mide ahí la lluvia. Rivas no tiene ubicación ni campos. */
 function conZonas() {
   const e = estadoSimulada();
   e.puntos.push(
@@ -174,16 +174,15 @@ describe("seleccionar zona", () => {
     const { usuario } = abrir(quien);
     estadoSimulada().campos.find((c) => c.id === "ca-2")!.ubicacion = PUNTO;
     const antes = structuredClone(estadoSimulada().campos);
-    const lote = estadoSimulada().lotes.find((l) => l.campo_id === "ca-2")!.nombre;
     let dialogo = await abrirPopUp(usuario, "Seleccionar zona");
     const casa = await dialogo.findByRole("button", { name: /^Zona · Casa/ });
     expect(dialogo.getAllByRole("listitem").map((l) => l.querySelector(".lista__principal")!.textContent)).toEqual(["Zona · Casa", "Zona · Rivas", "Campo · El Bajo"]);
-    expect(casa).toHaveTextContent(`La Loma, ${lote} (El Bajo)`);
+    expect(casa).toHaveTextContent(/^Zona · CasaLa LomaCon ubicación/);          // el lote de El Bajo usa la ubicación de su campo
     expect(casa).toHaveTextContent("Con ubicación");
     expect(casa).toHaveAttribute("aria-pressed", "true");
     expect(dialogo.getByText(/vale para todos sus campos/)).toBeInTheDocument();
     expect(dialogo.queryAllByRole("button", { name: "Agregar zona o campo" })).toHaveLength(quien === "dueno" ? 1 : 0);
-    expect(dialogo.getByRole("button", { name: /^Zona · Rivas/ })).toHaveTextContent("Sin campos ni lotes");
+    expect(dialogo.getByRole("button", { name: /^Zona · Rivas/ })).toHaveTextContent("Ningún campo usa su ubicación");
     await usuario.click(dialogo.getByRole("button", { name: /^Campo · El Bajo/ }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -197,8 +196,40 @@ describe("seleccionar zona", () => {
     expect(dialogo.getByRole("button", { name: /^Campo · El Bajo/ })).toHaveAttribute("aria-pressed", "true");
     expect(dialogo.getByRole("button", { name: /^Zona · Casa/ })).toHaveAttribute("aria-pressed", "false");
     await usuario.click(dialogo.getByRole("button", { name: /^Zona · Casa/ }));
-    expect(bloque.getByText("Zona Casa", { exact: false })).toHaveTextContent(`Zona Casa: La Loma, ${lote} (El Bajo)`);
+    expect(bloque.getByText("Zona Casa", { exact: false })).toHaveTextContent(/^Zona Casa: La Loma$/);
     expect(estadoSimulada().campos).toEqual(antes);
+  });
+
+  it("un campo con ubicación propia o con dos zonas no figura en la zona: tiene su propio renglón, con su pronóstico", async () => {
+    const e = estadoSimulada();
+    e.puntos.find((p) => p.id === "p-rivas")!.ubicacion = OTRO;
+    Object.assign(e.campos.find((c) => c.id === "ca-1")!, { zonas: ["p-casa", "p-rivas"] });
+    Object.assign(e.campos.find((c) => c.id === "ca-2")!, { zonas: ["p-casa"], ubicacion: OTRO });
+    const pedidos: string[] = [];
+    servidor.events.on("request:start", ({ request }) => { if (request.url.endsWith("/pronostico")) pedidos.push(new URL(request.url).pathname); });
+    const { usuario } = abrir("encargado");
+    const dialogo = await abrirPopUp(usuario, "Seleccionar zona");
+    await dialogo.findByRole("button", { name: /^Zona · Casa/ });
+    expect(dialogo.getAllByRole("listitem").map((l) => [...l.querySelectorAll(".lista__principal, .lista__secundario")].map((t) => t.textContent))).toEqual([
+      ["Zona · Casa", "Ningún campo usa su ubicación", "Con ubicación"], ["Zona · Rivas", "Ningún campo usa su ubicación", "Con ubicación"],
+      ["Campo · El Bajo", "Ubicación propia"], ["Campo · La Loma", "Ubicación heredada del punto medio entre Casa y Rivas"]]);
+    await usuario.click(dialogo.getByRole("button", { name: /^Campo · La Loma/ }));
+    expect((await pronostico()).getByText("Campo La Loma", { exact: false })).toHaveTextContent(/^Campo La Loma: ubicación heredada del punto medio entre Casa y Rivas$/);
+    await waitFor(() => expect(pedidos.at(-1)).toBe("/api/campos/ca-1/pronostico"));
+    expect(await columnas()).toHaveLength(3);
+  });
+
+  it("si su zona se archivó, el campo se sigue pudiendo elegir", async () => {
+    Object.assign(estadoSimulada().campos.find((c) => c.id === "ca-2")!, { zonas: ["p-vieja"] });
+    const { usuario } = abrir("dueno");
+    const dialogo = await abrirPopUp(usuario, "Seleccionar zona");
+    const campo = await dialogo.findByRole("button", { name: /^Campo · El Bajo/ });
+    expect(campo).toHaveTextContent("Ubicación heredada de Vieja");
+    expect(dialogo.queryByRole("button", { name: /^Zona · Vieja/ })).toBeNull();
+    // A ese no se le carga una desde acá: es para las zonas y los campos con una propia.
+    await usuario.click(dialogo.getByRole("button", { name: "Agregar zona o campo" }));
+    const lista = within(await screen.findByRole("list", { name: "Zonas y campos" }));
+    expect(lista.queryByRole("button", { name: /^Campo/ })).toBeNull();
   });
 
   it("si la zona no tiene ubicación, el dueño la carga ahí mismo y ve su pronóstico", async () => {

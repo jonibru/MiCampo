@@ -56,6 +56,7 @@ _CIELOS = {codigo: dibujos for dibujos, codigos in (
     (("lluvia", "lluvia"), (1063, 1069, 1072, 1150, 1153, 1168, 1171, 1180, 1183, 1186, 1189, 1192, 1195, 1198, 1201, 1204, 1207, 1237,
                             1240, 1243, 1246, 1249, 1252, 1261, 1264)),
     (("tormenta", "tormenta"), (1087, 1273, 1276, 1279, 1282))) for codigo in codigos}
+_DE_DIA = {"luna": "sol", "nubenoche": "solnube"}              # el mismo cielo, para el resumen de un día
 _SEVERIDAD = {"sol": 0, "luna": 0, "solnube": 1, "nubenoche": 1, "nube": 2, "lluvia": 3, "tormenta": 4}
 
 
@@ -286,12 +287,36 @@ def _rumbo(momentos: list[Momento]) -> str | None:
     return None if fuerte is None else momentos[vientos.index(fuerte)].viento_direccion
 
 
-def _dia(d: dict, momentos: list[Momento]) -> Dia:
-    """El resumen de un día. La ráfaga máxima y la dirección no vienen por día: salen de las horas, si están todas."""
-    dia = d["day"]
+def _medianoche(dia: date, zona: ZoneInfo) -> datetime:
+    return datetime(dia.year, dia.month, dia.day, tzinfo=zona)
+
+
+def _dia(d: dict, momentos: list[Momento], zona: ZoneInfo, es_el_primero: bool) -> Dia:
+    """El resumen de un día de la Argentina. La ráfaga máxima y la dirección no vienen por día: salen de las horas, si están todas.
+
+    El resumen del servicio es del día del punto. Si ahí es otra hora (cerca de Bolivia), ese día no es el de la Argentina, y
+    todo sale de las horas: si no, la lluvia de las 23 de allá, que acá es de las 0 del día siguiente, iría al día equivocado."""
+    dia, fecha = d["day"], date.fromisoformat(d["date"])
+    if any(_medianoche(f, zona) != _medianoche(f, ZONA) for f in (fecha, fecha + timedelta(days=1))):
+        return _dia_de_las_horas(fecha, momentos, es_el_primero)
+    momentos = [m for m in momentos if m.hora.date() == fecha]
     return Dia(date.fromisoformat(d["date"]), _numero(dia, "totalprecip_mm", 0, 2000), _numero(dia, "daily_chance_of_rain", 0, 100),
                _numero(dia, "maxwind_kph", 0, 400), _de_todas(max, [m.rafaga for m in momentos]), _rumbo(momentos),
                _numero(dia, "mintemp_c", -60, 60), _numero(dia, "maxtemp_c", -60, 60), _cielo(dia, 1))
+
+
+def _dia_de_las_horas(fecha: date, momentos: list[Momento], es_el_primero: bool) -> Dia:
+    por_hora = {m.hora: m for m in momentos}
+    horas = [por_hora.get(_medianoche(fecha, ZONA) + timedelta(hours=n)) for n in range(24)]
+    # El primer día arranca a la medianoche del punto: las horas de acá que faltan antes ya pasaron cuando se pidió.
+    while es_el_primero and horas and horas[0] is None:
+        horas.pop(0)
+    if not horas or None in horas:
+        return Dia(fecha, *[None] * 7)
+    temperaturas = [m.temperatura for m in horas]
+    return Dia(fecha, _de_todas(sum, [m.lluvia for m in horas]), _de_todas(max, [m.prob_lluvia for m in horas]),
+               _de_todas(max, [m.viento for m in horas]), _de_todas(max, [m.rafaga for m in horas]), _rumbo(horas),
+               _de_todas(min, temperaturas), _de_todas(max, temperaturas), _mas_severo([_DE_DIA.get(m.cielo, m.cielo) for m in horas]))
 
 
 def franjas(tiempo: Tiempo, ahora: datetime) -> list[Franja]:
@@ -320,15 +345,15 @@ def leer(datos: dict) -> Tiempo:
     """La respuesta de WeatherAPI. ValueError, LookupError, TypeError, AttributeError u OverflowError si no tiene la forma
     esperada."""
     zona = ZoneInfo(datos["location"]["tz_id"])
-    momentos, sol, dias = [], [], []
+    momentos, sol = [], []
     for d in datos["forecast"]["forecastday"]:
-        del_dia = [_momento(h) for h in d["hour"]]
-        momentos += del_dia
-        dias.append(_dia(d, del_dia))
+        momentos += [_momento(h) for h in d["hour"]]
         sol.append(tuple(datetime.strptime(f"{d['date']} {d['astro'][que]}", "%Y-%m-%d %I:%M %p").replace(tzinfo=zona).astimezone(ZONA)
                          for que in ("sunrise", "sunset")))
     if not momentos:
         raise ValueError("vino vacío")
+    # Con todas las horas ya leídas: un día de acá puede tener horas de dos días de allá.
+    dias = [_dia(d, momentos, zona, n == 0) for n, d in enumerate(datos["forecast"]["forecastday"])]
     for n, (sale, pone) in enumerate(sol):
         # La noche que empieza ese día: hasta que vuelve a salir el sol o hasta la última hora que haya.
         amanece = sol[n + 1][0] if n + 1 < len(sol) else datetime.max.replace(tzinfo=ZONA)

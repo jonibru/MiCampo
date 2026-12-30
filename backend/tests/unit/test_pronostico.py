@@ -428,6 +428,31 @@ def test_en_una_franja_manda_el_cielo_mas_severo(codigos, dibujo):
     assert franjas(t, datetime(2026, 12, 3, 15, tzinfo=ZONA))[0].cielo == dibujo
 
 
+def test_cerca_de_bolivia_el_dia_es_el_de_la_argentina():
+    """Las 23 del jueves en La Paz son las 0 del viernes acá: el jueves salía con la lluvia y el viernes, seco."""
+    datos = respuesta(zona="America/La_Paz")
+    jueves, viernes, sabado = datos["forecast"]["forecastday"]
+    jueves["hour"][23] |= {"precip_mm": 25.0, "chance_of_rain": 90, "temp_c": 12.0} | cond(1195)
+    jueves["day"] |= {"totalprecip_mm": 25.0, "daily_chance_of_rain": 90}
+    viernes["day"] |= {"totalprecip_mm": 0.0, "daily_chance_of_rain": 0}
+    t = leer(datos)
+    assert [(d.fecha.day, d.lluvia, d.prob_lluvia, d.cielo) for d in t.dias] == [(3, 0, 0, "sol"), (4, 25, 90, "lluvia"), (5, 0, 0, "sol")]
+    assert [(d.temp_min, d.temp_max, d.viento_max, d.viento_direccion) for d in t.dias] == [
+        (25, 25, 22.3, "SO"), (12, 25, 22.3, "SO"), (25, 25, 22.3, "SO")]
+    # El detalle cada 3 horas dice lo mismo que el resumen de su día.
+    detalle = franjas(t, datetime(2026, 12, 3, 9, tzinfo=ZONA))
+    assert [(f.desde.day, f.desde.hour, f.lluvia, f.prob_lluvia) for f in detalle if f.lluvia] == [(4, 0, 25, 90)]
+
+
+def test_cerca_de_bolivia_una_hora_que_falta_no_se_adivina():
+    datos = respuesta(zona="America/La_Paz")
+    del datos["forecast"]["forecastday"][1]["hour"][10]
+    datos["forecast"]["forecastday"][2]["hour"][10]["precip_mm"] = None
+    jueves, viernes, sabado = leer(datos).dias
+    assert jueves.lluvia == 0 and (viernes.lluvia, viernes.temp_max, viernes.viento_max) == (None, None, None)
+    assert sabado.lluvia is None and sabado.temp_max == 25
+
+
 def test_la_noche_es_la_que_empieza_ese_dia_hasta_que_sale_el_sol():
     """El sol se pone a las 19:58 y sale a las 5:40: la tormenta de la madrugada del viernes es de la noche del jueves."""
     datos = respuesta()

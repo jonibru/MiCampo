@@ -39,15 +39,33 @@ export type Lugar = { tipo: "campo" | "zona"; id: string };
 export interface LugarConNombre extends Lugar {
   nombre: string;
   conUbicacion: boolean;
+  /** Los campos a los que les vale: los que usan justo esa ubicación. Los lotes van con su campo. */
+  campos: string[];
 }
 
-/** De qué se puede ver el pronóstico: primero todas las zonas, para que se les cargue la ubicación, y después solo los campos que
- *  tienen una propia; los demás usan la de su zona (pedido del 30/12/2026). */
+/** Si el pronóstico del campo es el de esa zona. Con una ubicación propia o con el punto medio de dos zonas, es otro. A una zona que
+ *  todavía no tiene ubicación, la van a usar los campos suyos que no tienen de dónde sacarla. */
+function usaLaDe(campo: Campo, zona: string): boolean {
+  if (campo.ubicacion) return false;
+  const heredada = campo.ubicacion_heredada_de ?? [];
+  return heredada.length > 0 ? heredada.length === 1 && heredada[0].id === zona : !!campo.zonas_lluvia?.some((z) => z.id === zona);
+}
+
+/** De qué se puede ver el pronóstico: primero todas las zonas, para que se les cargue la ubicación, y después los campos que no
+ *  usan la de una de esas zonas: con una propia, con el punto medio de dos o con la de una archivada. Quiénes cuentan la lluvia de
+ *  la zona es otra cosa: un campo o un lote puede medir ahí y tener el pronóstico de otro lado (pedido del 30/12/2026). */
 export function lugaresDelPronostico(zonas: PuntoLluvia[], campos: Campo[]): LugarConNombre[] {
-  const de = (tipo: Lugar["tipo"], lista: (PuntoLluvia | Campo)[]) => lista
-    .map((x) => ({ tipo, id: x.id, nombre: x.nombre, conUbicacion: !!x.ubicacion }))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }));
-  return [...de("zona", zonas), ...de("campo", campos.filter((c) => c.ubicacion))];
+  const porNombre = (a: { nombre: string }, b: { nombre: string }) => a.nombre.localeCompare(b.nombre, "es", { numeric: true });
+  const aparte = campos.filter((c) => (c.ubicacion || c.ubicacion_heredada_de?.length) && !zonas.some((z) => usaLaDe(c, z.id)));
+  return [
+    ...zonas.map((z): LugarConNombre => ({
+      tipo: "zona", id: z.id, nombre: z.nombre, conUbicacion: !!z.ubicacion,
+      campos: campos.filter((c) => usaLaDe(c, z.id)).map((c) => c.nombre),
+    })).sort(porNombre),
+    ...aparte.map((c): LugarConNombre => ({
+      tipo: "campo", id: c.id, nombre: c.nombre, conUbicacion: true, campos: [],
+    })).sort(porNombre),
+  ];
 }
 
 type Renovable = { dataUpdatedAt: number; refetch: () => unknown };

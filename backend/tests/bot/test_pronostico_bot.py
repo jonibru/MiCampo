@@ -6,8 +6,9 @@ import pytest
 from clima import tiempo
 from micampo.bot import consulta_pronostico, consulta_ventana
 from micampo.bot.formato import formatear
-from micampo.pronostico import Dia
+from micampo.pronostico import Dia, leer
 from test_ventana_bot import decir, est, otro_campo, pronostico, ubicar, worker, zona  # noqa: F401
+from weatherapi import respuesta
 
 LLUEVE, LLUEVE_FUMIGAR = "va a llover mañana", "quiero fumigar, va a llover mañana"
 
@@ -39,6 +40,19 @@ def test_los_tres_dias_para_el_dueno_y_el_encargado(preguntar, est, pronostico):
             "- Pasado mañana, sábado 5/12: puede llover muy poco, 55 % de probabilidad. Viento de hasta 25 km/h, de 18 a 31 °C.",
             "Por ahora veo hasta el sábado 5/12.", consulta_ventana.PIE])
     assert len(pronostico.pedidos) == 2
+
+
+def test_cerca_de_bolivia_dice_la_lluvia_en_el_dia_de_la_argentina(preguntar, est, pronostico):  # noqa: F811
+    ubicar(est)
+    datos = respuesta(zona="America/La_Paz")
+    jueves, viernes, _ = datos["forecast"]["forecastday"]
+    jueves["hour"][23] |= {"precip_mm": 25.0, "chance_of_rain": 90}
+    jueves["day"] |= {"totalprecip_mm": 25.0, "daily_chance_of_rain": 90}
+    viernes["day"] |= {"totalprecip_mm": 0.0, "daily_chance_of_rain": 0}
+    pronostico.dado = leer(datos)
+    r = preguntar(lote="Las 80")
+    assert "- Hoy, jueves 3/12: no se espera lluvia (0 % de probabilidad)." in r
+    assert "- Mañana, viernes 4/12: 25 mm de lluvia, 90 % de probabilidad." in r
 
 
 def test_si_quiere_fumigar_va_tambien_la_ventana(preguntar, est):  # noqa: F811
