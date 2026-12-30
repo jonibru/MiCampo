@@ -88,6 +88,7 @@ function ventana(estado: EstadoSim, o: OrdenSim): VentanaOrden {
         [19, 23, "Delta T de 2 a 4, viento de 11 a 13 km/h, ráfagas de hasta 16.", ["Puede haber inversión térmica: fijate que el aire se mueva antes de arrancar."]]),
     ],
     nota: "Sin lluvia probable en esas horas ni en las 6 siguientes. Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
+    actualizado_en: new Date().toISOString(),
     fuente: FUENTE_PRONOSTICO,
     aviso: AVISO_PRONOSTICO,
   };

@@ -78,8 +78,10 @@ def test_los_tramos_siempre_duran_de_2_a_6_horas_y_estan_separados(cada):
         ahora = a_las(cada + 0.4)
         todos = [x for d in v.calcular(t, ahora) for x in d.tramos]
         assert all(timedelta(hours=2) <= x.hasta - x.desde <= timedelta(hours=6) for x in todos)
-        assert all(b.desde - a.hasta >= timedelta(hours=3) for a, b in zip(todos, todos[1:]) if not (a.de_noche and b.de_noche))
-        assert all(ahora <= x.desde and x.hasta <= ahora + timedelta(hours=49) for x in todos)
+        assert all(b.desde - a.hasta >= timedelta(hours=3) for a, b in zip(todos, todos[1:]))
+        noches = [x.desde.date() for x in todos if x.de_noche]
+        assert len(noches) == len(set(noches))
+        assert all(ahora <= x.desde and x.hasta <= ahora + timedelta(hours=48) for x in todos)
 
 
 @pytest.mark.parametrize("viento, sirve, avisos", [
@@ -141,6 +143,39 @@ def test_mira_las_proximas_48_horas_y_nunca_lo_que_paso():
     assert tramos(tiempo(), a_las(10))[5] == [(a_las(8, 5), a_las(10, 5))]             # del tercer día, solo lo que entra
     assert 5 not in tramos(tiempo(), a_las(9))                                       # una hora sola: ni se nombra
     assert tramos(tiempo(), a_las(14.5)) == tramos(tiempo(), a_las(14.5) + timedelta(minutes=20))
+
+
+def test_el_plazo_corre_desde_ahora_y_no_desde_la_hora_en_punto():
+    """A las 10:12, del sábado entra hasta las 10: a las 11 ya pasaron más de 48 horas."""
+    assert tramos(tiempo(), a_las(10.2))[5] == [(a_las(8, 5), a_las(10, 5))]
+    assert 5 not in tramos(tiempo(), a_las(9.99))
+
+
+def test_de_noche_va_uno_solo_por_dia():
+    """Desde la medianoche recomendaba, el mismo jueves, de 0 a 5 y de 18 a 24."""
+    dias = v.calcular(tiempo(viento=12.0), a_las(0))
+    assert [[t.horario for t in d.tramos if t.de_noche] for d in dias] == [["de 18 a 24 h"], ["de 18 a 24 h"]]
+
+
+def test_una_hora_de_viento_flojo_no_parte_la_noche_en_dos():
+    """Recomendaba de 18 a 21 y de 23 a 5, casi lo mismo dos veces. Queda el más largo."""
+    dias = v.calcular(tiempo({a_las(22): {"viento": 9.0}}, viento=12.0), AHORA)
+    assert [t.horario for t in dias[0].tramos] == ["de 8 a 14 h", "de 23 a 5 h del viernes 4/12"]
+    # Tampoco si vuelve a servir después de la medianoche: daba de 18 a 21, de 1 a 5 y de 18 a 24.
+    dias = v.calcular(tiempo({a_las(h): {"viento": 9.0} for h in (22, 23, 24)}, viento=12.0), AHORA)
+    assert [[t.horario for t in d.tramos if t.de_noche] for d in dias] == [["de 18 a 21 h"], ["de 18 a 24 h"]]
+
+
+def test_si_el_pronostico_no_llega_a_las_48_horas_dice_hasta_cuando():
+    t = tiempo()
+    tres = replace(t, momentos=t.momentos[:72])
+    assert v.alcance(tres, a_las(22)) == "Por ahora el pronóstico alcanza para mirar hasta las 17 h del sábado 5/12."
+    assert v.alcance(tres, a_las(17.5)) is None and v.alcance(tres, a_las(18)) is not None and v.alcance(t, a_las(22)) is None
+
+
+def test_el_tramo_dice_desde_cuando_hay_poco_sol():
+    [hoy, *_] = v.calcular(tiempo(cambiar((13, 14), viento=30.0), viento=12.0), AHORA)
+    assert [(t.horario, t.poco_sol_desde) for t in hoy.tramos] == [("de 8 a 12 h", None), ("de 15 a 21 h", a_las(18))]
 
 
 def test_donde_se_termina_el_pronostico_se_corta_sin_decir_que_faltan_datos():

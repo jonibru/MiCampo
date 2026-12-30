@@ -553,7 +553,7 @@ export interface DiaVentana {
 
 export type VentanaOrden =
   | { estado: "no_corresponde" | "sin_ubicacion" | "no_disponible" }
-  | { estado: "tramos"; dias: DiaVentana[]; nota: string; fuente: FuentePronostico; aviso: string };
+  | { estado: "tramos"; dias: DiaVentana[]; nota: string; actualizado_en: string; fuente: FuentePronostico; aviso: string };
 
 export interface FuentePronostico {
   nombre: string;

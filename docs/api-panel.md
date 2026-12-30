@@ -1380,6 +1380,7 @@ Cuándo conviene pulverizar en las próximas 48 horas, en tramos de 2 a 6 horas 
     },
     { "fecha": "2026-12-04", "nombre": "viernes 4/12", "motivo": "el viento pasa los 20 km/h", "tramos": [] }
   ],
+  "actualizado_en": "2026-12-03T07:00:00-03:00",
   "nota": "Sin lluvia probable en esas horas ni en las 6 siguientes. Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
   "fuente": { "nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/" },
   "aviso": "Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: consultá también al Servicio Meteorológico Nacional."
@@ -1387,8 +1388,10 @@ Cuándo conviene pulverizar en las próximas 48 horas, en tramos de 2 a 6 horas 
 ```
 
 - `estado`: `tramos`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer el pronóstico: acá no se usa uno desactualizado); `no_corresponde` (ya está hecha o es con dron). Los últimos tres vienen solos.
+- Las 48 horas se cuentan desde el momento del pedido, con los minutos: ningún tramo termina después. Si el pronóstico no llega, `nota` dice hasta cuándo se miró.
+- `actualizado_en`: cuándo trajo el backend el pronóstico. El panel saca los tramos que ya terminaron, avisa si no pudo renovarlo y no lo muestra después de 24 horas.
 - `dias`: en orden. El día en que terminan las 48 horas viene solo si tiene algún tramo. Puede venir vacío.
-- `tramos`: hasta dos de día, separados por 3 horas o más, y uno de noche. `de_noche` incluye las horas de alrededor del amanecer y del atardecer. Un tramo de día puede seguir a la tardecita: el aviso dice desde qué hora.
+- `tramos`: hasta dos de día y uno de noche, todos separados por 3 horas o más. De una misma noche sale uno solo. `de_noche` incluye las horas de alrededor del amanecer y del atardecer. Un tramo de día puede seguir a la tardecita: el aviso dice desde qué hora.
 - `motivo`: por qué no hay ninguno de día; `null` si hay o si ya no quedan horas de día.
 - Hasta el 30/12/2026 `estado` era `lista`, con `dia` y `noche`.
 - Donde se muestre van la `fuente`, con enlace, y el `aviso`.

@@ -13,7 +13,7 @@ from micampo.operaciones import ordenes as op
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.proyecciones import para_pagar
 from micampo.operaciones.tachadas import resumen
-from micampo.operaciones.ventana import MEDIR, SIN_LLUVIA, DiaVentana, calcular
+from micampo.operaciones.ventana import MEDIR, SIN_LLUVIA, DiaVentana, alcance, calcular
 from micampo.panel.datos import fecha, numero_json, numero_texto, objeto, referencia, uuid_de
 from micampo.panel.rutas_labores import como_dato_invalido, costo_dicho, revision_json
 from micampo.panel.rutas_proyecciones import para_pagar_json
@@ -45,12 +45,14 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         if ubicacion is None:
             return {"estado": "sin_ubicacion"}
         try:
-            dias = calcular(pedir_tiempo(s.usuario, ubicacion), reloj())
+            tiempo, ahora = pedir_tiempo(s.usuario, ubicacion), reloj()
         except PronosticoNoDisponible:
             return {"estado": "no_disponible"}
+        dias = calcular(tiempo, ahora)
+        nota = [SIN_LLUVIA if any(d.tramos for d in dias) else None, alcance(tiempo, ahora), MEDIR]
         # «lista» era la respuesta de antes, con un rato de día y uno de noche: un panel abierto de esa versión no muestra esta.
         return {"estado": "tramos", "dias": [_dia_ventana(d) for d in dias],
-                "nota": f"{SIN_LLUVIA} {MEDIR}" if any(d.tramos for d in dias) else MEDIR, "fuente": FUENTE, "aviso": AVISO}
+                "nota": " ".join(n for n in nota if n), "actualizado_en": tiempo.actualizado_en.isoformat(timespec="seconds"), "fuente": FUENTE, "aviso": AVISO}
 
     @rutas.get("/ordenes/{orden_id}/pdf")
     def pdf(request: Request, orden_id: str):

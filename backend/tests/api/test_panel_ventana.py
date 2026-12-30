@@ -20,7 +20,7 @@ PUNTO = {"latitud": "-33.12346", "longitud": "-61.5"}
 
 @pytest.fixture
 def pronostico():
-    return PronosticoFalso(tiempo())
+    return PronosticoFalso(replace(tiempo(), actualizado_en=datetime(2026, 12, 3, 7, tzinfo=ZONA)))
 
 
 @pytest.fixture
@@ -68,12 +68,19 @@ def test_la_ventana_de_una_orden(cliente, est, pronostico):
     ok(ubicar(cliente, est, PUNTO))
     v = ventana(cliente, est, guardar(cliente, est))
     assert v == {
-        "estado": "tramos", "nota": f"{SIN_LLUVIA} {MEDIR}", "fuente": FUENTE, "aviso": AVISO, "dias": [
+        "estado": "tramos", "nota": f"{SIN_LLUVIA} {MEDIR}", "fuente": FUENTE, "aviso": AVISO, "actualizado_en": "2026-12-03T07:00:00-03:00", "dias": [
             {"fecha": f"2026-12-0{n}", "nombre": nombre, "motivo": None, "tramos": [
                 {"horario": "de 8 a 14 h", "desde": f"2026-12-0{n}T08:00:00-03:00", "hasta": f"2026-12-0{n}T14:00:00-03:00", "de_noche": False,
                  "con_cuidado": False, "avisos": [], "resumen": "Delta T de 5, viento de 10 km/h, ráfagas de hasta 15."}]}
             for n, nombre in ((3, "jueves 3/12"), (4, "viernes 4/12"))]}
     assert pronostico.pedidos == [("-33.12346", "-61.50000")]
+
+
+def test_la_nota_dice_hasta_cuando_alcanza_el_pronostico(cliente, est, pronostico):
+    ok(ubicar(cliente, est, PUNTO))
+    pronostico.dado = replace(pronostico.dado, momentos=pronostico.dado.momentos[:48])
+    v = ventana(cliente, est, guardar(cliente, est))
+    assert v["nota"] == f"{SIN_LLUVIA} Por ahora el pronóstico alcanza para mirar hasta las 17 h del viernes 4/12. {MEDIR}"
 
 
 def test_pronostico_y_orden_comparten_la_ubicacion_heredada_en_cada_consulta(cliente, est, pronostico):

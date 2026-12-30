@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import pytest
 
 from micampo.bot.whatsapp import (MARCA_NO_SOPORTADO, CanalWhatsApp, ErrorMeta, destino_whatsapp, detalle_error_meta, enmascarar,
-                                  parsear_webhook, verificar_firma)
+                                  partir, parsear_webhook, verificar_firma)
 
 SECRETO = "secreto-de-prueba"
 
@@ -385,3 +385,19 @@ def test_los_enlaces_recordados_no_crecen_sin_limite(monkeypatch):
     assert canal.descargar_media("media-9")[0] == b"audio por el camino de siempre"     # salió el más viejo
     assert canal.descargar_media(f"m{ENLACES_RECORDADOS - 1}")[0] == b"ultimo"
     assert ENLACE not in meta.direcciones()
+
+
+def test_un_texto_largo_se_parte_entre_parrafos_y_no_pierde_nada():
+    parrafos = [f"Día {n}:\n\n- De 8 a 12 h. {'x' * 300}\n- De 15 a 18 h. {'y' * 300}" for n in range(20)] + ["Cierre."]
+    partes = partir("\n\n".join(parrafos))
+    assert len(partes) > 1 and all(len(p) <= 4096 for p in partes)
+    assert "\n\n".join(partes) == "\n\n".join(parrafos)
+    assert all(p.startswith("Día ") for p in partes) and partes[-1].endswith("Cierre.")       # el título, siempre con su lista
+    assert partir("hola") == ["hola"] and partir("") == [""]
+
+
+def test_un_parrafo_que_no_entra_se_parte_entre_renglones():
+    renglones = [f"- renglón {n} {'x' * 90}" for n in range(100)]
+    partes = partir("\n".join(renglones))
+    assert all(len(p) <= 4096 for p in partes) and "\n".join(partes).split("\n") == renglones
+    assert "".join(partir("x" * 9000)) == "x" * 9000

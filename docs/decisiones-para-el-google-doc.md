@@ -723,9 +723,11 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RF-46, reemplaza lo que dice del plazo y de los ratos
 
-> La ventana mira las próximas 48 horas y recomienda tramos de 2 a 6 horas, día por día y empezando por hoy. De día puede haber hasta dos, por ejemplo de 8 a 12 y de 15 a 20 h, y de noche uno. Dos tramos están siempre separados por 3 horas o más: de unas horas buenas seguidas sale uno solo, las primeras 6. Un tramo de día que no llega a 6 horas puede seguir a la tardecita si lo único que cambia es que puede haber inversión térmica, y se dice desde qué hora. Si un día no hay ninguno de día, se dice por qué. Los límites de Delta T, viento, ráfagas y lluvia no cambian (30/12/2026).
+> La ventana mira las próximas 48 horas y recomienda tramos de 2 a 6 horas, día por día y empezando por hoy. De día puede haber hasta dos, por ejemplo de 8 a 12 y de 15 a 20 h, y de noche uno, también uno solo por noche. Dos tramos están siempre separados por 3 horas o más: de unas horas buenas seguidas sale uno solo, las primeras 6. Un tramo de día que no llega a 6 horas puede seguir a la tardecita si lo único que cambia es que puede haber inversión térmica, y se dice desde qué hora. Si un día no hay ninguno de día, se dice por qué. Los límites de Delta T, viento, ráfagas y lluvia no cambian (30/12/2026).
 >
-> El pronóstico llega hasta el final de pasado mañana y hay que ver las 6 horas de después: a partir de las 17 se mira un poco menos de 48 horas (30/12/2026).
+> El pronóstico llega hasta el final de pasado mañana y hay que ver las 6 horas de después: a partir de las 17 se mira un poco menos de 48 horas, y se dice hasta cuándo. Las 48 horas corren desde el momento de la consulta: ningún tramo termina después (30/12/2026).
+>
+> El bot dice en cada tramo si es de noche o con poco sol. Con la orden abierta y sin señal, el panel saca los tramos que ya terminaron y avisa que el pronóstico está desactualizado (30/12/2026).
 
 #### Registro de decisiones, filas nuevas
 

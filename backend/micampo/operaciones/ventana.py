@@ -13,9 +13,11 @@ Con esas horas se arman tramos de 2 a 6 horas, día por día, empezando por hoy:
   * De día, hasta dos. Primero las horas buenas; si no hay, las que piden cuidado. De unas horas seguidas sale un solo tramo,
     las primeras 6: dos tramos están siempre separados por 3 horas o más, para no decir «de 8 a 12 y de 13 a 17».
   * Uno que no llega a 6 puede seguir a la tardecita, si lo único que cambia es la inversión térmica: se dice desde qué hora.
-  * De noche, uno, también a 3 horas o más de los de día: hay productos que van mejor sin sol y eso lo decide la persona.
-Una hora sin datos no sirve: no se adivina. El pronóstico llega hasta el final de pasado mañana y hay que ver las 6 horas de
-después: a partir de las 17 se mira un poco menos de 48 horas.
+  * De noche, uno por día y por noche, el más largo, también a 3 horas o más de todos los demás: hay productos que van mejor
+    sin sol y eso lo decide la persona. Si el viento afloja una hora en el medio, no son dos.
+Ningún tramo termina después de las 48 horas contadas desde ahora, no desde la próxima hora en punto. Una hora sin datos no
+sirve: no se adivina. El pronóstico llega hasta el final de pasado mañana y hay que ver las 6 horas de después: a partir de
+las 17 se mira un poco menos de 48 horas, y se dice hasta cuándo (`alcance`).
 """
 import math
 from collections import Counter
@@ -26,7 +28,8 @@ from datetime import date, datetime, timedelta
 from micampo.fechas import NOMBRES_DIA, ZONA
 from micampo.pronostico import Momento, Tiempo
 
-HORAS = 48
+PLAZO = timedelta(hours=48)               # desde ahora, con los minutos
+HORAS = PLAZO // timedelta(hours=1)
 HORAS_SIN_LLUVIA = 6
 MINIMO_HORAS, MAXIMO_HORAS = 2, 6        # de cada tramo
 SEPARACION = timedelta(hours=3)          # entre dos tramos: con menos, en los hechos es uno solo
@@ -46,6 +49,7 @@ INVERSION_DESDE = "Desde las {hora} h puede haber inversión térmica: fijate qu
 DELTA_ALTO = "Delta T de más de 8: la gota se evapora rápido, conviene gota gruesa."
 RAFAGAS = "Ráfagas de más de 25 km/h."
 SIN_LLUVIA = f"Sin lluvia probable en esas horas ni en las {HORAS_SIN_LLUVIA} siguientes."
+ALCANCE = "Por ahora el pronóstico alcanza para mirar hasta las {hora} h del {dia}."
 MEDIR = "Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete."
 
 _MOTIVOS = {"lluvia": "hay lluvia probable en esas horas o en las 6 siguientes", "viento_alto": "el viento pasa los 20 km/h",
@@ -96,6 +100,7 @@ class Tramo:
     viento: tuple[float, float]
     rafaga: float
     avisos: tuple[str, ...]              # vacío: bueno
+    poco_sol_desde: datetime | None = None           # desde cuándo puede haber inversión térmica; None: en todo el tramo hay sol
 
     @property
     def horario(self) -> str:
@@ -168,10 +173,11 @@ def _armar(horas: list[_Hora]) -> Tramo:
     delta, viento = ([v for h in horas for v in getattr(h, que)] for que in ("delta", "viento"))
     rafaga = max(h.rafaga for h in horas)
     avisos = list(dict.fromkeys(a for h in horas for a in h.avisos))
-    if horas[0].de_dia and not horas[-1].de_dia:
-        avisos[avisos.index(INVERSION)] = INVERSION_DESDE.format(hora=next(h.inicio.hour for h in horas if not h.de_dia))
+    poco_sol = next((h.inicio for h in horas if not h.de_dia), None)
+    if poco_sol and horas[0].de_dia:
+        avisos[avisos.index(INVERSION)] = INVERSION_DESDE.format(hora=poco_sol.hour)
     return Tramo(horas[0].inicio, horas[-1].inicio + HORA, not horas[0].de_dia, (min(delta), max(delta)), (min(viento), max(viento)),
-                 rafaga, tuple(avisos))
+                 rafaga, tuple(avisos), poco_sol)
 
 
 def _lejos(horas: list[_Hora], otras: list[_Hora]) -> bool:
@@ -183,6 +189,20 @@ def _elegir(grupos: list[list[_Hora]], cuantos: int) -> list[list[_Hora]]:
     elegidos: list[list[_Hora]] = []
     for g in sorted((g[:MAXIMO_HORAS] for g in grupos), key=len, reverse=True):
         if len(elegidos) < cuantos and all(_lejos(g, e) for e in elegidos):
+            elegidos.append(g)
+    return elegidos
+
+
+def _noche(h: _Hora) -> date:
+    """De qué noche es: la que empieza ese día, hasta el mediodía siguiente."""
+    return (h.inicio - timedelta(hours=12)).date()
+
+
+def _elegir_noches(grupos: list[list[_Hora]]) -> list[list[_Hora]]:
+    """Los más largos (a igual largo, el primero): uno por día y uno por noche, a 3 horas o más uno del otro."""
+    elegidos: list[list[_Hora]] = []
+    for g in sorted((g[:MAXIMO_HORAS] for g in grupos), key=len, reverse=True):
+        if all(_lejos(g, e) and _noche(g[0]) != _noche(e[0]) and g[0].inicio.date() != e[0].inicio.date() for e in elegidos):
             elegidos.append(g)
     return elegidos
 
@@ -202,6 +222,19 @@ def _motivo(horas: list[_Hora]) -> str:
     return _MOTIVOS[Counter(m for h in horas for m in h.motivos).most_common(1)[0][0]]
 
 
+def _ultima(tiempo: Tiempo) -> datetime:
+    """La última hora con las 6 de después a la vista."""
+    return max(m.hora for m in tiempo.momentos) - HORA * (HORAS_SIN_LLUVIA + 1)
+
+
+def alcance(tiempo: Tiempo, ahora: datetime) -> str | None:
+    """Hasta cuándo se pudo mirar, si el pronóstico no llega a las 48 horas."""
+    fin = _ultima(tiempo) + HORA
+    if fin + HORA > ahora + PLAZO:
+        return None
+    return ALCANCE.format(hora=fin.hour, dia=nombre_dia(fin))
+
+
 def calcular(tiempo: Tiempo, ahora: datetime) -> tuple[DiaVentana, ...]:
     """Los tramos de cada día, desde la próxima hora en punto. El día en que termina el plazo va solo si tiene alguno."""
     ahora = ahora.astimezone(ZONA)
@@ -209,7 +242,7 @@ def calcular(tiempo: Tiempo, ahora: datetime) -> tuple[DiaVentana, ...]:
     if primera < ahora:
         primera += HORA
     por_hora = {m.hora: m for m in tiempo.momentos}
-    ultima = max(por_hora) - HORA * (HORAS_SIN_LLUVIA + 1)       # la última con las 6 horas de después a la vista
+    ultima = min(_ultima(tiempo), ahora + PLAZO - HORA)
     inicios = [i for n in range(HORAS) if (i := primera + HORA * n) <= ultima]
     horas = [_evaluar(i, por_hora, tiempo) for i in inicios]
     por_inicio = {h.inicio: h for h in horas}
@@ -225,9 +258,7 @@ def calcular(tiempo: Tiempo, ahora: datetime) -> tuple[DiaVentana, ...]:
     noches = [g for g in _seguidas([h for h in horas if not h.de_dia and not h.motivos])
               if not any(h in t for t in de_dia for h in g)]
     libres = [h for g in noches for h in g if all(_lejos([h], t) for t in de_dia)]
-    de_noche: list[list[_Hora]] = []
-    for g in noches:
-        de_noche += _elegir(_seguidas([h for h in libres if h in g]), 1)
+    de_noche = _elegir_noches(_seguidas(libres))
 
     salida = []
     for n, f in enumerate(fechas):

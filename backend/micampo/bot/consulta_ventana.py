@@ -14,7 +14,7 @@ import psycopg
 from micampo.bot import consulta_lote
 from micampo.operaciones.campos import Campo, listar_campos
 from micampo.operaciones.ubicacion import Ubicacion
-from micampo.operaciones.ventana import HORAS, SIN_LLUVIA, DiaVentana, calcular
+from micampo.operaciones.ventana import HORAS, INVERSION, INVERSION_DESDE, SIN_LLUVIA, DiaVentana, Tramo, alcance, calcular
 from micampo.pronostico import FUENTE, Pronostico, PronosticoNoDisponible, Tiempo
 
 MAX_CAMPOS = 4
@@ -22,6 +22,7 @@ FALTA = "¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo,
 SIN_UBICACION = ("Para decirte cuándo conviene pulverizar necesito saber dónde queda {campo}. El dueño puede mandarme la ubicación "
                  "de su zona por acá (el clip o el +, Ubicación) o cargarla en el panel, en Zonas de lluvia o en Campos y lotes.")
 SIN_PRONOSTICO = "Ahora no puedo ver el pronóstico. Probá de nuevo en un rato."
+INVERSION_BOT = "De noche o con poco sol puede haber inversión térmica: fijate que el aire se mueva antes de arrancar y mientras aplicás."
 PIE = f"{FUENTE['nombre']} es un pronóstico general y puede fallar en tu campo."      # texto del dueño, 30/12/2026
 
 
@@ -59,20 +60,35 @@ def pedir(pronostico: Pronostico | None, puntos: Iterable[Ubicacion], ahora: dat
     return Clima(ahora, tiempos)
 
 
-def _dias(dias: tuple[DiaVentana, ...]) -> list[str]:
-    """Un párrafo por día, con un renglón por tramo. Los avisos van una sola vez, al final."""
+def _sol(t: Tramo) -> str:
+    """Qué parte del tramo es sin sol: hay productos que lo necesitan, y ahí puede haber inversión térmica."""
+    if t.de_noche:
+        return ", de noche o con poco sol"
+    return f", con poco sol desde las {t.poco_sol_desde.hour} h" if t.poco_sol_desde else ""
+
+
+def _avisos(tramos: list[Tramo]) -> list[str]:
+    """Cada aviso una sola vez. El de la inversión térmica dice en qué tramos vale: los que quedaron marcados."""
+    inversion = {INVERSION} | {INVERSION_DESDE.format(hora=t.poco_sol_desde.hour) for t in tramos if t.poco_sol_desde}
+    return list(dict.fromkeys(INVERSION_BOT if a in inversion else a for t in tramos for a in t.avisos))
+
+
+def _dias(dias: tuple[DiaVentana, ...], campo: str | None) -> list[str]:
+    """Un párrafo por día, con un renglón por tramo. Los avisos van una sola vez, al final. Con varios campos, cada día lleva el
+    suyo: la respuesta puede salir en más de un mensaje, y WhatsApp no asegura el orden."""
     partes = []
     for d in dias:
-        renglones = [f"{d.nombre.capitalize()}:"]
+        renglones = [f"{campo}, {d.nombre}:" if campo else f"{d.nombre.capitalize()}:"]
         for t in d.tramos:
-            renglones.append(f"- {t.horario.capitalize()}{', con cuidado' if t.avisos else ''}. {t.resumen}")
+            renglones.append(f"- {t.horario.capitalize()}{_sol(t)}{', con cuidado' if t.avisos else ''}. {t.resumen}")
         if d.motivo:
             renglones.append(f"De día no hay un buen momento: {d.motivo}.")
         partes.append("\n".join(renglones))
     if not any(d.tramos for d in dias):
         return partes or ["No encontré un buen momento."]
-    avisos = dict.fromkeys(a for d in dias for t in d.tramos for a in t.avisos)
-    return [*partes, "\n".join([SIN_LLUVIA, *(f"- {a}" for a in avisos)])]
+    avisos = _avisos([t for d in dias for t in d.tramos])
+    sin_lluvia = f"{campo}: {SIN_LLUVIA[0].lower()}{SIN_LLUVIA[1:]}" if campo else SIN_LLUVIA
+    return [*partes, "\n".join([sin_lluvia, *(f"- {a}" for a in avisos)])]
 
 
 def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> tuple[str, dict]:
@@ -100,7 +116,9 @@ def ventanas(donde: str, campos: list[Campo], con: list[tuple[Campo, Ubicacion]]
         if tiempo is None:
             partes[-1] += f"\n{SIN_PRONOSTICO}"
             continue
-        partes += _dias(calcular(tiempo, clima.ahora))
+        partes += _dias(calcular(tiempo, clima.ahora), c.nombre if len(campos) > 1 else None)
+        if hasta := alcance(tiempo, clima.ahora):
+            partes[-1] += f"\n{hasta}"
     if faltan := [c.nombre for c in campos if c.ubicacion_efectiva is None]:
         partes.append(f"Sin ubicación cargada: {', '.join(faltan)}.")
     if len(con) > MAX_CAMPOS:
