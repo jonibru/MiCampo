@@ -180,7 +180,7 @@ h1.hoja__titulo { font-size: 1.5rem; }
 .hoja > p + div > .hoja__titulo--grupo, .hoja > .aviso + div > .hoja__titulo--grupo { border-top: 0; padding-top: 0; margin-top: 1.25rem; }
 .titulo-seccion { margin: 1.25rem 0.25rem 0.625rem; }
 /* Una tarjeta no lleva otra adentro */
-.hoja .hoja, .hoja > .tarjeta { border: 0; box-shadow: none; padding: 0; margin: 0 0 0.25rem; background: none; }
+.hoja .hoja, .hoja > .tarjeta, .hoja__carga > .tarjeta { border: 0; box-shadow: none; padding: 0; margin: 0 0 0.25rem; background: none; }
 .nota-fondo { color: var(--texto-suave); font-size: var(--letra-chica); margin: 0 0.25rem var(--espacio); }
 /* Una aclaración corta, dentro o fuera de una tarjeta */
 .nota { margin: 0 0 var(--espacio); padding: 0.75rem 0.875rem; border-radius: var(--radio-boton); background: var(--verde-claro); font-size: var(--letra-chica); }
