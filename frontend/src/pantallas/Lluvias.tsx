@@ -48,8 +48,8 @@ export function Lluvias() {
       </fieldset>
     </div>
   );
-  // En la compu la carga va plegada, para que no ocupe tanto, y debajo del mes van las zonas y "Desde la siembra"; en el
-  // celular la carga queda a la vista y al final van "Desde la siembra" y las zonas (pedido del 30/12/2026).
+  // La carga va plegada, para que no ocupe tanto, y las zonas van debajo de la lluvia por mes. "Desde la siembra" sigue a
+  // las zonas en la compu y en el celular va al final (pedidos del 30/12/2026).
   const compu = useCompu();
   const [cargaAbierta, setCargaAbierta] = useState(false);
   const idCarga = useId();
@@ -61,16 +61,14 @@ export function Lluvias() {
       <div className="dos-columnas">
       <div>
       <section className="hoja">
-        {compu && (
-          <h2 className="hoja__titulo" style={{ margin: 0 }}>
-            <button type="button" className="plegable__boton" aria-expanded={cargaAbierta} aria-controls={idCarga} onClick={() => setCargaAbierta(!cargaAbierta)}>
-              ¿Querés cargar una lluvia?
-              <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
-            </button>
-          </h2>
-        )}
+        <h2 className="hoja__titulo" style={{ margin: 0 }}>
+          <button type="button" className="plegable__boton" aria-expanded={cargaAbierta} aria-controls={idCarga} onClick={() => setCargaAbierta(!cargaAbierta)}>
+            ¿Querés cargar una lluvia?
+            <span className="plegable__flecha"><Icono nombre="seguir" tamano={22} /></span>
+          </button>
+        </h2>
         {/* Se esconde sin desmontarse: cerrarla no borra lo escrito. */}
-        <div id={idCarga} className="hoja__carga" hidden={compu && !cargaAbierta}>
+        <div id={idCarga} className="hoja__carga" hidden={!cargaAbierta}>
         {/* Hasta saber si hay puntos no se muestra ninguno: cambiar de formulario borraría lo escrito. Si no se pueden
             leer, queda la carga de siempre. */}
         {!puntos.isPending && (
@@ -84,13 +82,14 @@ export function Lluvias() {
         </div>
       </section>
       <LluviaPorMes hoyAr={hoyAr} />
-      {compu && <><CompararZonas hoyAr={hoyAr} /><DesdeLaSiembra hoyAr={hoyAr} /></>}
+      <CompararZonas hoyAr={hoyAr} />
+      {compu && <DesdeLaSiembra hoyAr={hoyAr} />}
       </div>
       <div>
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
       </div>
       </div>
-      {!compu && <><DesdeLaSiembra hoyAr={hoyAr} /><CompararZonas hoyAr={hoyAr} /></>}
+      {!compu && <DesdeLaSiembra hoyAr={hoyAr} />}
     </>
   );
 }

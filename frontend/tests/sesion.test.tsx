@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir, barra, salir } from "./abrir";
+import { abrirCarga, abrir, barra, salir } from "./abrir";
 import { servidor } from "./preparar";
 
 describe("entrar", () => {
@@ -64,6 +64,7 @@ describe("acceso", () => {
     const { usuario } = abrir("encargado");
     await screen.findByText(/Total del mes:/);
     estadoSimulada().usuarios["u-encargado"].activa = false;
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "10");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     // Pasa a la pantalla de acceso cortado: no quedan a la vista ni el formulario ni las lluvias.
@@ -90,6 +91,7 @@ describe("otra cuenta en el mismo navegador (RNF-16, RB-18)", () => {
     const { usuario, consultas, auth } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
     expect(consultas.getQueryData<{ rol: string }>(["yo"])?.rol).toBe("dueno");
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "33");
 
     // Supabase avisa el cambio de sesión a todas las pestañas: acá, el login de otra cuenta sin haber salido.

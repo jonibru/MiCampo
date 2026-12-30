@@ -5,7 +5,7 @@ import { guardar } from "../src/api/guardado";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { pronosticoSimulado } from "../src/api/simulada/pronostico";
 import { sumarDias } from "../src/util/fechas";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 import { orden } from "./datos";
 import { AHORA, HOY, servidor } from "./preparar";
 
@@ -44,10 +44,11 @@ describe("pronóstico en Lluvias", () => {
   });
 
   it("el encargado ve quién puede cargar la ubicación y puede seguir usando Lluvias", async () => {
-    abrir("encargado");
+    const { usuario } = abrir("encargado");
     const bloque = await pronostico();
     expect(await bloque.findByText(/Pedile al dueño que la cargue/)).toBeInTheDocument();
     expect(bloque.queryByRole("link", { name: "Cargar la ubicación" })).toBeNull();
+    await abrirCarga(usuario);
     expect(await screen.findByRole("button", { name: "Guardar lluvia" })).toBeEnabled();
   });
 

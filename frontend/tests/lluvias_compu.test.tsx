@@ -1,5 +1,5 @@
 // Lluvias en la compu (30/12/2026): la carga va plegada y, debajo de la lluvia por mes, las zonas y "Desde la siembra".
-// En el celular no cambia.
+// En el celular la carga también va plegada y las zonas van arriba del calendario; "Desde la siembra" queda al final.
 import { screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { abrir } from "./abrir";
@@ -38,8 +38,25 @@ describe("en la compu", () => {
   });
 });
 
-it("en el celular la carga está a la vista, sin desplegable", async () => {
-  abrir("dueno", "/lluvias");
-  expect(await screen.findByRole("button", { name: "Guardar lluvia" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: titulo })).not.toBeInTheDocument();
+describe("en el celular", () => {
+  it("la carga es un botón que se toca para abrirla", async () => {
+    const { usuario } = abrir("dueno", "/lluvias");
+    const boton = await screen.findByRole("button", { name: titulo });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Guardar lluvia" })).not.toBeInTheDocument();
+    await usuario.click(boton);
+    expect(await screen.findByRole("button", { name: "Guardar lluvia" })).toBeInTheDocument();
+  });
+
+  it("comparar zonas va debajo de la lluvia por mes, y desde la siembra al final", async () => {
+    siembra("lo-1", "2026-11-27", "120.00");
+    estadoSimulada().puntos.push({ id: "pu-1", nombre: "La Loma", archivado: false }, { id: "pu-2", nombre: "El Bajo", archivado: false });
+    abrir("dueno", "/lluvias");
+    const bloque = await screen.findByRole("region", { name: "Desde la siembra" });
+    const zonas = await screen.findByRole("region", { name: "Comparar zonas" });
+    expect(zonas.previousElementSibling).toBe(screen.getByRole("region", { name: "Lluvia por mes" }));
+    const calendario = screen.getByRole("button", { name: "Mes anterior" });
+    expect(zonas.compareDocumentPosition(calendario)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(calendario.compareDocumentPosition(bloque)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
 });

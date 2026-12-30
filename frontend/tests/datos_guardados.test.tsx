@@ -15,7 +15,7 @@ import { autenticacionSimulada } from "../src/auth/autenticacion";
 import { CUENTAS_PRUEBA } from "../src/api/simulada/estado";
 import { ProveedorSesion, useMostrarIva, useYo } from "../src/sesion";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir, salir } from "./abrir";
+import { abrirCarga, abrir, salir } from "./abrir";
 import { AHORA, servidor } from "./preparar";
 
 const CLAVE_DUENO = "micampo:datos:sim-dueno";
@@ -154,6 +154,7 @@ describe("datos guardados y baja del encargado", { timeout: 20_000 }, () => {
   afterEach(() => onlineManager.setOnline(true));
 
   async function cargarLluvia(usuario: ReturnType<typeof abrir>["usuario"]) {
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "10");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
   }
@@ -365,6 +366,7 @@ describe("baja del encargado: pestañas, respuestas tardías y cambio de cuenta"
     await screen.findByText("Total del mes: 25 mm");
     baja();
     servidor.use(http.get("*/api/yo", () => new Promise<never>(() => {})));
+    await abrirCarga(vista.usuario);
     await vista.usuario.type(screen.getByLabelText("Milímetros"), "10");
     await vista.usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await waitFor(() => expect(screen.getByText("Total del mes: 25 mm")).not.toBeVisible());
@@ -383,6 +385,7 @@ describe("baja del encargado: pestañas, respuestas tardías y cambio de cuenta"
     });
     baja();
     servidor.use(http.get("*/api/yo", () => HttpResponse.error()));
+    await abrirCarga(vista.usuario);
     await vista.usuario.type(screen.getByLabelText("Milímetros"), "10");
     await vista.usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByText(/No se pudo cargar tu cuenta/, {}, { timeout: 8000 })).toBeInTheDocument();
@@ -423,6 +426,7 @@ describe("baja del encargado: pestañas, respuestas tardías y cambio de cuenta"
     servidor.use(http.post("*/api/lluvias/revisar", () => HttpResponse.json(SIN_ACCESO, { status: 403 })));
     const pedidos: string[] = [];
     servidor.events.on("request:start", ({ request }) => pedidos.push(new URL(request.url).pathname));
+    await abrirCarga(vista.usuario);
     await vista.usuario.type(screen.getByLabelText("Milímetros"), "10");
     await vista.usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await waitFor(() => expect(localStorage.getItem(MARCA)).toBeNull());
