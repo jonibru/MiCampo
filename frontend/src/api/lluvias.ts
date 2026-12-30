@@ -65,7 +65,7 @@ export function useLluvias(desde?: string, hasta?: string, habilitada = true) {
   });
 }
 
-/** Las del último año: de ahí salen los totales por mes, desde la siembra y por zona. */
+/** Las del último año: de ahí salen los totales y comparaciones recientes, y las lluvias desde la siembra de un lote. */
 export const useLluviasDelAnio = (hoyAr: string) => useLluvias(sumarDias(hoyAr, -364), hoyAr);
 
 /** Los mm desde un día, ese incluido. */

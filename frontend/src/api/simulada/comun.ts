@@ -72,7 +72,7 @@ export function motivoDe(cuerpo: unknown): string | null | Response {
 export function validarFecha(valor: unknown, campo: string): string | Response {
   if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return invalido("La fecha tiene que ser AAAA-MM-DD.", campo);
   const [a, m, d] = valor.split("-").map(Number);
-  const f = new Date(Date.UTC(a, m - 1, d));
-  if (f.getUTCFullYear() !== a || f.getUTCMonth() !== m - 1 || f.getUTCDate() !== d) return invalido("Esa fecha no existe.", campo);
+  const f = new Date(`${valor}T00:00:00Z`);
+  if (!a || f.getUTCFullYear() !== a || f.getUTCMonth() !== m - 1 || f.getUTCDate() !== d) return invalido("Esa fecha no existe.", campo);
   return valor;
 }

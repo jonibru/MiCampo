@@ -13,16 +13,17 @@ type Medicion = { punto_id: string | null; decimos: number };
  * Los mm de un día, en décimos: general + (suma de los puntos / cantidad de puntos), como operaciones/lluvias.py. Cuentan
  * los puntos en uso, aunque no tengan dato, y los que lo tengan. Simplificado: no mira cuándo se agregó o archivó cada uno.
  */
-function resumenDelDia(delDia: { punto_id?: string | null; decimos: number }[], puntos: PuntoLluvia[]): { decimos: number; puntos: number } {
+function resumenDelDia(delDia: { punto_id?: string | null; decimos: number }[], puntos: PuntoLluvia[]) {
   const suma = (l: typeof delDia) => l.reduce((s, x) => s + x.decimos, 0);
   const general = suma(delDia.filter((l) => !l.punto_id));
   const medidos = delDia.filter((l) => l.punto_id);
-  if (!medidos.length) return { decimos: general, puntos: 0 };
-  const n = puntos.filter((p) => !p.archivado || medidos.some((l) => l.punto_id === p.id)).length;
-  return { decimos: general + Math.floor((2 * suma(medidos) + n) / (2 * n)), puntos: n };
+  const zonas = medidos.length ? puntos.filter((p) => !p.archivado || medidos.some((l) => l.punto_id === p.id)) : [];
+  const n = zonas.length;
+  const promedio = n ? Math.floor((2 * suma(medidos) + n) / (2 * n)) : 0;
+  return { decimos: general + promedio, puntos: n, zonas };
 }
 
-export function mmPorDia(lluvias: LluviaSim[], puntos: PuntoLluvia[]): { fecha: string; decimos: number; puntos: number }[] {
+export function mmPorDia(lluvias: LluviaSim[], puntos: PuntoLluvia[]) {
   return [...new Set(lluvias.map((l) => l.fecha))].sort()
     .map((fecha) => ({ fecha, ...resumenDelDia(lluvias.filter((l) => l.fecha === fecha), puntos) }));
 }

@@ -24,10 +24,11 @@ describe("cargar por punto", () => {
     expect(await screen.findByText("Listo: 22,5 mm de promedio en 4 zonas el jue 3/12.")).toBeInTheDocument();
     expect(await screen.findByText("Total del mes: 47,5 mm")).toBeInTheDocument();     // 22,5 de hoy y 25 de ayer
     await usuario.click(screen.getByRole("button", { name: "jueves 3: 22,5 mm" }));
-    expect(screen.getByText("jue 3/12: 22,5 mm (promedio de 4 zonas)")).toBeInTheDocument();
-    const lista = screen.getByRole("list", { name: "Lluvias cargadas" });
+    expect(screen.getByText("Total del día: 22,5 mm")).toBeInTheDocument();
+    const lista = screen.getByRole("list", { name: "Lluvia por zona y cargas generales" });
     expect(within(lista).getAllByRole("listitem")).toHaveLength(4);
-    expect(within(lista).getByText("20 mm en Rivas · hoy")).toBeInTheDocument();
+    expect(within(lista).getByText("Rivas · 20 mm")).toBeInTheDocument();
+    await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Volver" }));
     await abrirCarga(usuario);
     expect(screen.getByLabelText("Casa")).toHaveValue("");
   });
@@ -38,7 +39,8 @@ describe("cargar por punto", () => {
     expect(await screen.findByText("Listo: 8,8 mm de promedio en 4 zonas el jue 3/12.")).toBeInTheDocument();
     expect(estadoSimulada().lluvias.filter((l) => l.fecha === HOY).map((l) => l.punto_id)).toEqual(["p-Casa", "p-Rivas"]);
     await usuario.click(await screen.findByRole("button", { name: "jueves 3: 8,8 mm" }));
-    expect(screen.getByText("jue 3/12: 8,8 mm (promedio de 4 zonas)")).toBeInTheDocument();
+    expect(screen.getByText("Total del día: 8,8 mm")).toBeInTheDocument();
+    expect(screen.getByText("Estancia · 0 mm")).toBeInTheDocument();
   });
 
   it("general: un solo casillero, que vale para todos los puntos", async () => {

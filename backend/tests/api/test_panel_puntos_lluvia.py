@@ -31,12 +31,24 @@ def test_comparacion_zonas_de_los_ultimos_30_dias(cliente, est, puntos):
         assert r.status_code == 201, r.text
     assert cliente.post(f"/api/puntos-lluvia/{puntos['Gustavo']}/archivar", headers=h).status_code == 200
     r = cliente.get("/api/lluvias?desde=2026-11-01", headers=est["h_encargado"])
+    assert r.json()["zonas_por_dia"][HOY] == {id: nombre for nombre, id in puntos.items()}
     assert r.json()["comparacion_zonas"] == {
         "general_mm": "4.0",
-        "zonas": [{"id": puntos["Casa"], "mm": "6.5", "sin_medir": [HOY]},
-                  {"id": puntos["Estancia"], "mm": None, "sin_medir": ["2026-11-04", HOY]},
-                  {"id": puntos["Rivas"], "mm": "0.0", "sin_medir": ["2026-11-04"]}],
+        "zonas": [{"id": puntos["Casa"], "mm": "6.5", "total_mm": "10.5", "sin_medir": [HOY]},
+                  {"id": puntos["Estancia"], "mm": None, "total_mm": "4.0", "sin_medir": ["2026-11-04", HOY]},
+                  {"id": puntos["Rivas"], "mm": "0.0", "total_mm": "4.0", "sin_medir": ["2026-11-04"]}],
     }
+    assert r.json()["dias"][-1] == {"fecha": HOY, "mm": "9.0", "puntos": 4}
+
+
+def test_comparacion_distingue_cero_medido_y_zona_sin_registros(cliente, est, puntos):
+    h = est["h_dueno"]
+    r = cliente.post("/api/lluvias/mediciones", json=cuerpo(puntos, Rivas="0"), headers=h)
+    assert r.status_code == 201, r.text
+    zonas = cliente.get("/api/lluvias", headers=h).json()["comparacion_zonas"]["zonas"]
+    totales = {zona["id"]: zona["total_mm"] for zona in zonas}
+    assert totales[puntos["Rivas"]] == "0.0"
+    assert totales[puntos["Casa"]] is None
 
 
 def test_puntos_crear_listar_renombrar_y_archivar(cliente, est, puntos):
@@ -105,6 +117,7 @@ def test_los_puntos_sin_cargar_cuentan_como_cero_y_la_general_en_todos(cliente, 
     assert cliente.post("/api/lluvias", json={"fecha": HOY, "mm": "3"}, headers=h).status_code == 201
     lista = cliente.get("/api/lluvias", headers=h).json()
     assert (lista["dias"], len(lista["lluvias"])) == ([{"fecha": HOY, "mm": "8.0", "puntos": 4}], 2)
+    assert lista["zonas_por_dia"] == {HOY: {id: nombre for nombre, id in puntos.items()}}
 
 
 def test_la_misma_clave_no_carga_dos_veces(cliente, est, puntos):

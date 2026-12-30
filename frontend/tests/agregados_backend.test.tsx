@@ -53,13 +53,15 @@ describe("503 no_disponible", () => {
 describe("quién cargó", () => {
   it("las cargas del administrador muestran 'Administrador' (RF-42)", async () => {
     servidor.use(http.get("*/api/lluvias", () => HttpResponse.json(unaLluvia("Administrador"))));
-    abrir("dueno");
+    const { usuario } = abrir("dueno", "/historial");
+    await usuario.click(await screen.findByRole("button", { name: /Calendario de lluvias/i }));
     expect(await screen.findByText("Administrador · en el panel")).toBeInTheDocument();
   });
 
   it("si la persona ya no es visible (nombre null), dice 'otra persona'", async () => {
     servidor.use(http.get("*/api/lluvias", () => HttpResponse.json(unaLluvia(null))));
-    abrir("dueno");
+    const { usuario } = abrir("dueno", "/historial");
+    await usuario.click(await screen.findByRole("button", { name: /Calendario de lluvias/i }));
     expect(await screen.findByText("otra persona · en el panel")).toBeInTheDocument();
   });
 });

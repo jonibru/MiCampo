@@ -56,10 +56,9 @@ def test_total_por_zona_default_solo_lectura_y_sin_coordenadas(preguntar, datos,
     texto = preguntar("¿Cuánto viene lloviendo en cada zona?", usuario=datos[rol])
     assert texto.splitlines() == [
         "Lluvia por zona este mes (del 1/12 al 3/12).",
-        "- Casa: 10 mm (sin medición en 1 día en que midieron en otra zona)",
-        "- Bajo: 0 mm (sin medición en 1 día en que midieron en otra zona)",
-        "- Estancia: sin registros",
-        "Lluvia general aparte: 4 mm, que valen para todas las zonas.",
+        "- Casa: 14 mm (sin medición propia en 1 día en que midieron en otra zona)",
+        "- Bajo: 4 mm (sin medición propia en 1 día en que midieron en otra zona)",
+        "- Estancia: 4 mm (sin medición propia en 2 días en que midieron en otra zona)",
     ]
     assert lluvias() == antes
     assert sorted(nombre for nombre, _ in modelo.llamadas) == ["clasificar", "elegir_consulta"]
@@ -69,13 +68,13 @@ def test_total_por_zona_default_solo_lectura_y_sin_coordenadas(preguntar, datos,
 
 
 def test_ranking_mes_pasado_y_campana(preguntar):
-    assert "Más lluvia medida: Casa (10 mm)." in preguntar(
+    assert "Más lluvia medida: Casa (14 mm)." in preguntar(
         "¿En qué zona viene lloviendo más este mes?", periodo="este_mes", orden="mayor")
     mes_pasado = preguntar("¿Cuánto llovió por zona el mes pasado?", periodo="mes_pasado")
     assert "(del 1/11 al 30/11)" in mes_pasado and "- Casa: 7 mm" in mes_pasado
     campana = preguntar("¿En qué zona llovió menos esta campaña?", campana="actual", orden="menor")
     assert "en la campaña 2026/27 (del 1/5 al 3/12)" in campana
-    assert "Menos lluvia medida: Bajo (0 mm)." in campana and "- Casa: 17 mm" in campana
+    assert "Menos lluvia medida: Bajo y Estancia (4 mm)." in campana and "- Casa: 21 mm" in campana
 
 
 def test_aislamiento_y_empate(preguntar, admin, pool):
@@ -98,15 +97,41 @@ def test_desde_primera_siembra_del_lote(preguntar, datos, admin, pool):
                                            fecha=fecha, ha="10", cultivo_id=soja, resiembra=resiembra))
     texto = preguntar(pregunta, periodo="desde_siembra", lote="Lote 3")
     assert "desde la siembra del Lote 3" in texto
-    assert "(del 30/11 al 3/12)" in texto and "- Casa: 15 mm" in texto
+    assert "(del 30/11 al 3/12)" in texto and "- Casa: 19 mm" in texto
 
 
 def test_periodo_sin_mediciones_pero_con_general(preguntar):
     texto = preguntar("¿Cuánto llovió por zona hoy?", periodo="hoy", orden="mayor")
-    assert "No hay mediciones por zona en ese período." in texto
-    assert "Más lluvia medida" not in texto
-    assert texto.count("sin registros") == 3
-    assert "Lluvia general aparte: 4 mm" in texto
+    assert texto.splitlines()[1:] == [
+        "Más lluvia medida: Bajo, Casa y Estancia (4 mm).",
+        "- Bajo: 4 mm", "- Casa: 4 mm", "- Estancia: 4 mm",
+    ]
+
+
+def test_periodo_sin_general_distingue_cero_de_falta_de_registro(preguntar):
+    texto = preguntar("¿En qué zona llovió menos ayer?", periodo="ayer", orden="menor")
+    assert "Menos lluvia medida: Bajo (0 mm)." in texto
+    assert "- Bajo: 0 mm" in texto
+    assert "- Casa: sin registros" in texto and "- Estancia: sin registros" in texto
+
+
+def test_lluvia_general_sin_zonas(preguntar, admin, pool):
+    otro = crear_establecimiento(admin, "Sin zonas")
+    with transaccion(pool, otro["dueno"], otro["est"], "panel") as c:
+        cargar_lluvia(c, HOY, "8", HOY)
+    texto = preguntar("¿Cuánto llovió por zona hoy?", usuario=otro["dueno"], periodo="hoy")
+    assert texto.splitlines()[1:] == ["No hay zonas de lluvia en uso.", "Lluvia del establecimiento: 8 mm."]
+
+
+def test_total_del_establecimiento_si_se_archivo_la_unica_zona(preguntar, admin, pool):
+    otro = crear_establecimiento(admin, "Zona archivada")
+    with transaccion(pool, otro["dueno"], otro["est"], "panel") as c:
+        zona = crear_punto(c, "Casa")
+        cargar_lluvia(c, HOY, "12", HOY, zona)
+        cargar_lluvia(c, HOY, "8", HOY)
+        archivar_punto(c, zona)
+    texto = preguntar("¿Cuánto llovió por zona hoy?", usuario=otro["dueno"], periodo="hoy")
+    assert texto.splitlines()[1:] == ["No hay zonas de lluvia en uso.", "Lluvia del establecimiento: 20 mm."]
 
 
 def test_resumen_largo_se_envia_completo():

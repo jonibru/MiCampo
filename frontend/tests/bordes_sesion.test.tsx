@@ -4,7 +4,7 @@ import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrirCarga, abrir, barra, salir } from "./abrir";
+import { abrirDiaDeLluvia, abrirCarga, abrir, barra, salir } from "./abrir";
 import { servidor } from "./preparar";
 
 function contar(ruta: RegExp) {
@@ -108,7 +108,8 @@ describe("sesión que se corta en medio de una carga", () => {
     servidor.use(http.post("*/api/lluvias/:id/anular", () => HttpResponse.json(SIN_SESION, { status: 401 })));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
-    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm del mié 2/12" }));
+    await abrirDiaDeLluvia(usuario, "mié 2/12");
+    await usuario.click(screen.getByRole("button", { name: "Anular 25 mm de lluvia general del mié 2/12" }));
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await screen.findByRole("button", { name: "Entrar" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -120,7 +121,8 @@ describe("sesión que se corta en medio de una carga", () => {
     await screen.findByText("Total del mes: 25 mm");
     // La suya (12,5 mm) es del 27/11: está en el mes anterior del calendario.
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
-    await usuario.click(await screen.findByRole("button", { name: /Anular 12,5 mm/ }));
+    const detalle = await abrirDiaDeLluvia(usuario, "vie 27/11");
+    await usuario.click(detalle.getByRole("button", { name: /Anular 12,5 mm/ }));
     estadoSimulada().usuarios["u-encargado"].activa = false;
     await usuario.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Anular" }));
     await screen.findByText("Tu usuario no tiene acceso a ningún establecimiento.");
@@ -152,27 +154,29 @@ describe("datos entre sesiones (RB-18)", () => {
   });
 
   it("al entrar como encargado después del dueño, no ve botones de anular de la sesión anterior", async () => {
-    // Con el calendario se ve un mes: se suman al mes actual una de Pedro y otra de Juan, para que el dueño vea tres
-    // botones de anular y el encargado uno solo (el de la suya).
+    // Dos cargas del mismo día, para que el dueño vea ambos botones y el encargado solo el de la suya.
     estadoSimulada().lluvias.push(
       { id: "dic-pedro", fecha: "2026-12-01", decimos: 30, origen: "panel", creado_por: "u-encargado",
         creado_en: "2026-12-01T10:00:00-03:00", anulada_en: null, anulada_por: null, motivo_anulacion: null },
-      { id: "dic-juan", fecha: "2026-12-03", decimos: 20, origen: "bot", creado_por: "u-dueno",
-        creado_en: "2026-12-03T10:00:00-03:00", anulada_en: null, anulada_por: null, motivo_anulacion: null },
+      { id: "dic-juan", fecha: "2026-12-01", decimos: 20, origen: "bot", creado_por: "u-dueno",
+        creado_en: "2026-12-01T10:00:00-03:00", anulada_en: null, anulada_por: null, motivo_anulacion: null },
     );
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 30 mm");
-    expect(screen.getAllByRole("button", { name: /^Anular/ })).toHaveLength(3);
+    const detalleDueno = await abrirDiaDeLluvia(usuario, "mar 1/12");
+    expect(detalleDueno.getAllByRole("button", { name: /^Anular/ })).toHaveLength(2);
+    await usuario.click(detalleDueno.getByRole("button", { name: "Volver" }));
     await salir(usuario);
     await usuario.type(await screen.findByLabelText("Email"), "encargado@prueba.com");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));
     await screen.findByRole("heading", { name: "Lluvias" });
-    // Nunca, ni por un instante con datos viejos, debe ver los 3 botones del dueño.
+    // La sesión nueva solo puede anular la carga propia.
     expect(screen.queryAllByRole("button", { name: /^Anular/ }).length).toBeLessThanOrEqual(1);
     await screen.findByText("Total del mes: 30 mm");
-    expect(screen.getAllByRole("button", { name: /^Anular/ })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Anular 3 mm del mar 1/12" })).toBeInTheDocument();
+    const detalleEncargado = await abrirDiaDeLluvia(usuario, "mar 1/12");
+    expect(detalleEncargado.getAllByRole("button", { name: /^Anular/ })).toHaveLength(1);
+    expect(detalleEncargado.getByRole("button", { name: "Anular 3 mm de lluvia general del mar 1/12" })).toBeInTheDocument();
   });
 
   it("una respuesta lenta de la sesión anterior no reaparece después de salir", async () => {
