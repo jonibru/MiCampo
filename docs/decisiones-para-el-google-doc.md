@@ -660,3 +660,36 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### RF-44, se agrega
 
 > El detalle de un lote muestra las silobolsas que están ahí: cuántas son, el total por grano y, de cada una, su grano y las toneladas que le quedan. No van las vacías ni las que están en otro lote o en la casa, aunque el grano sea de ese lote. Las ven el dueño y el encargado (30/12/2026).
+
+## 30/12/2026 — Ubicación para el pronóstico por zona de lluvia
+
+#### RF-35 y RF-46
+
+> El dueño puede cargar una ubicación por zona de lluvia, en el panel o mandándola por WhatsApp. Es opcional, en grados decimales como la del campo, por ejemplo `-27.56853, -61.13742`. El encargado puede seguir creando zonas sin ubicación.
+>
+> El campo usa su ubicación propia si la tiene. Si falta, usa la ubicación de su zona asignada. Si está entre dos zonas y ambas tienen ubicación, usa el punto medio. Si solo una tiene ubicación, usa esa. Una zona archivada sigue contando mientras esté asignada. Si ninguna aporta ubicación, el campo queda sin pronóstico y la orden se puede seguir usando.
+>
+> Rige para el pronóstico en Lluvias y para la ventana de pulverización en las órdenes y el bot. El lote usa la ubicación de su campo. El panel muestra si es propia o de qué zonas viene. Cargarla una vez por zona ahorra repetirla en todos los campos cuando alcanza con una aproximación de 15 a 30 km.
+
+#### Modelo de datos y privacidad
+
+> `punto_lluvia` suma `latitud` y `longitud`, ambas opcionales como par. Solo el dueño puede cargarlas, cambiarlas o quitarlas, y queda registro en auditoría. Se resuelve la ubicación al consultar con las zonas asignadas en ese momento. Claude elige la consulta con los nombres de los lugares. Las coordenadas quedan en el backend para pedir el pronóstico.
+
+#### RF-01, reemplaza lo del 29/12/2026
+
+> La ubicación propia de un campo se carga en el panel. La que se manda por WhatsApp es de una zona de lluvia y la heredan sus campos (30/12/2026).
+
+#### RB-07, se agrega
+
+> Cuando el dueño manda una ubicación, el bot pregunta de qué zona es. Se contesta escribiendo o por audio, con el número o el nombre. Si se nombra un campo, el bot propone la zona de ese campo. Siempre confirma antes de guardar ("¿La guardo en la zona Rivas?"), también con el número o el nombre exacto, y sin un "Sí" no escribe nada. Si puede ser más de una zona, pregunta cuál. Si no entiende, repite la pregunta y la deja abierta hasta 30 minutos (30/12/2026).
+
+#### RF-46 y RB-17, cambia el cierre de la respuesta del bot
+
+> La respuesta del bot a "¿cuándo puedo fumigar?" termina con una sola línea: "WeatherAPI.com es un pronóstico general y puede fallar en tu campo." Ya no recuerda medir en el lote ni seguir el marbete, ni nombra al Servicio Meteorológico Nacional. La orden en el panel los sigue mostrando (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | La ubicación mandada por WhatsApp se guarda en la zona, no en el campo (dueño, RF-35) | Con muchos campos había que cargar una por cada uno |
+|---|---|---|
+| 30 Dic 2026 | El bot confirma siempre la zona antes de guardar una ubicación (dueño, RB-07) | Un error al elegir pisa la ubicación de otra zona |
+| 30 Dic 2026 | El cierre de la ventana en el bot queda en una línea, con la fuente (dueño, RF-46) | El párrafo era largo y se repetía en cada consulta |

@@ -8,6 +8,7 @@ import { Cargando } from "../../ui/comunes";
 import { AvisoReintentar } from "../../ui/Dato";
 import { FuentePronostico } from "../../ui/FuentePronostico";
 import { Icono } from "../../ui/iconos";
+import { origenUbicacion } from "../../ui/Ubicacion";
 import { fechaCorta, momento } from "../../util/fechas";
 import { formatearMm } from "../../util/numeros";
 
@@ -20,6 +21,7 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
   const lista = campos.data?.campos ?? [];
   const [elegido, elegir] = useState("");
   const campo = lista.find((c) => c.id === elegido) ?? lista[0];
+  const origen = campo && origenUbicacion(campo);
   const consulta = usePronostico(campo?.id);
   const dato = consulta.data;
   const listo = dato?.estado === "listo" ? dato : undefined;
@@ -49,7 +51,12 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
     contenido = (
       <>
         <p className="suave">{esDueno ? "Falta la ubicación del campo." : "Falta la ubicación del campo. Pedile al dueño que la cargue."}</p>
-        {esDueno && <Link className="boton" to="/campos">Cargar la ubicación</Link>}
+        {esDueno && (
+          <div className="opciones">
+            <Link className="boton" to="/campos">Cargar la ubicación</Link>
+            <Link className="boton" to="/puntos-lluvia">Ubicar la zona de lluvia</Link>
+          </div>
+        )}
       </>
     );
   } else if (listo && dias.length > 0) {
@@ -81,6 +88,7 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
         ) : campo && <span className="pronostico__campo">{campo.nombre}</span>}
       </div>
 
+      {origen && <p className="suave">{origen}</p>}
       {contenido}
       <FuentePronostico fuente={listo?.fuente} aviso={listo?.aviso} />
     </section>

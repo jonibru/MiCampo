@@ -1,6 +1,6 @@
 """El pronóstico de un campo para hoy y los dos días siguientes (contrato: docs/api-panel.md; pedido del 30/12/2026). Lo ven
-el dueño y el encargado: no lleva importes (RB-18). El punto sale del campo guardado, nunca del pedido: así vale el
-aislamiento entre establecimientos y nadie usa nuestro cupo con puntos cualquiera."""
+el dueño y el encargado: no lleva importes (RB-18). El punto sale de la ubicación propia o heredada del campo, dentro
+de su establecimiento. El pedido solo identifica el campo."""
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
@@ -19,10 +19,11 @@ def instalar(rutas: APIRouter, sesion: Callable, hoy: Callable[[], date], pedir_
         """El pronóstico se pide con la transacción ya cerrada."""
         with sesion(request) as (conn, s):
             campo = obtener_campo(conn, uuid_de(campo_id))
-        if campo.ubicacion is None:
+        ubicacion = campo.ubicacion_efectiva
+        if ubicacion is None:
             return {"estado": "sin_ubicacion"}
         try:
-            t = pedir_tiempo(s.usuario, campo.ubicacion, viejo=True)
+            t = pedir_tiempo(s.usuario, ubicacion, viejo=True)
         except PronosticoNoDisponible:
             return {"estado": "no_disponible"}
         return {"estado": "listo", "campo": {"id": str(campo.id), "nombre": campo.nombre},

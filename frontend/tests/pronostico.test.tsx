@@ -52,6 +52,18 @@ describe("pronóstico en Lluvias", () => {
     expect(await screen.findByRole("button", { name: "Guardar lluvia" })).toBeEnabled();
   });
 
+  it("muestra el pronóstico y el origen de la ubicación heredada de dos zonas", async () => {
+    estadoSimulada().puntos.push(
+      { id: "p-casa", nombre: "Casa", archivado: false, ubicacion: PUNTO },
+      { id: "p-rivas", nombre: "Rivas", archivado: false, ubicacion: { latitud: "-24.6", longitud: "-65.2" } },
+    );
+    estadoSimulada().campos.find((c) => c.id === "ca-2")!.zonas = ["p-casa", "p-rivas"];
+    abrir("encargado");
+    const bloque = await pronostico();
+    expect(await bloque.findByText("Ubicación heredada del punto medio entre Casa y Rivas")).toBeInTheDocument();
+    expect(await bloque.findByRole("list", { name: "Pronóstico por día" })).toBeInTheDocument();
+  });
+
   it("sin pronóstico, muestra el aviso y conserva el calendario", async () => {
     servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json({ estado: "no_disponible" })));
     abrir("dueno");
@@ -63,7 +75,7 @@ describe("pronóstico en Lluvias", () => {
 
   it.each([23, 24])("con un pronóstico de hace %i h respeta el vencimiento", async (horas) => {
     const campo = { id: "ca-2", nombre: "El Bajo", archivado: false, ubicacion: PUNTO };
-    const dato = pronosticoSimulado(campo, sumarDias(HOY, -1));
+    const dato = pronosticoSimulado(campo, { ...estadoSimulada(), hoy: sumarDias(HOY, -1) });
     servidor.use(http.get("*/api/campos/ca-2/pronostico", () => HttpResponse.json({
       ...dato,
       actualizado_en: new Date(+AHORA - horas * 60 * 60_000).toISOString(),
