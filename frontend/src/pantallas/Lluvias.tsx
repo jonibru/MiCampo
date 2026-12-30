@@ -47,8 +47,8 @@ export function Lluvias() {
       </fieldset>
     </div>
   );
-  // En la compu la carga va plegada, para que no ocupe tanto, las zonas van debajo del mes y "Desde la siembra", abajo
-  // de todo; en el celular, la carga queda a la vista y lo demás al final (pedido del 30/12/2026).
+  // En la compu la carga va plegada, para que no ocupe tanto, y debajo del mes van las zonas y "Desde la siembra"; en el
+  // celular la carga queda a la vista y al final van "Desde la siembra" y las zonas (pedido del 30/12/2026).
   const compu = useCompu();
   const [cargaAbierta, setCargaAbierta] = useState(false);
   const idCarga = useId();
@@ -82,14 +82,13 @@ export function Lluvias() {
         </div>
       </section>
       <LluviaPorMes hoyAr={hoyAr} />
-      {compu && <CompararZonas hoyAr={hoyAr} />}
+      {compu && <><CompararZonas hoyAr={hoyAr} /><DesdeLaSiembra hoyAr={hoyAr} /></>}
       </div>
       <div>
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} /></section>
       </div>
       </div>
-      <DesdeLaSiembra hoyAr={hoyAr} />
-      {!compu && <CompararZonas hoyAr={hoyAr} />}
+      {!compu && <><DesdeLaSiembra hoyAr={hoyAr} /><CompararZonas hoyAr={hoyAr} /></>}
     </>
   );
 }

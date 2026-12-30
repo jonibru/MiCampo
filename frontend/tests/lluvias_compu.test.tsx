@@ -1,8 +1,10 @@
-// Lluvias en la compu (30/12/2026): la carga va plegada y "Desde la siembra", abajo de todo. En el celular no cambia.
+// Lluvias en la compu (30/12/2026): la carga va plegada y, debajo de la lluvia por mes, las zonas y "Desde la siembra".
+// En el celular no cambia.
 import { screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { abrir } from "./abrir";
 import { enLaCompu, siembra } from "./datos";
+import { estadoSimulada } from "../src/api/simulada/handlers";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -24,14 +26,15 @@ describe("en la compu", () => {
     expect(screen.getByRole("button", { name: "Guardar lluvia" })).toBeInTheDocument();
   });
 
-  it("Desde la siembra va abajo de todo, después del calendario", async () => {
+  it("en una columna y en orden: lluvia por mes, comparar zonas y desde la siembra", async () => {
     enLaCompu();
     siembra("lo-1", "2026-11-27", "120.00");
+    estadoSimulada().puntos.push({ id: "pu-1", nombre: "La Loma", archivado: false }, { id: "pu-2", nombre: "El Bajo", archivado: false });
     abrir("dueno", "/lluvias");
     const bloque = await screen.findByRole("region", { name: "Desde la siembra" });
-    const calendario = await screen.findByRole("table");
-    expect(calendario.compareDocumentPosition(bloque) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(bloque.closest(".dos-columnas")).toBeNull();
+    const zonas = await screen.findByRole("region", { name: "Comparar zonas" });
+    expect(zonas.previousElementSibling).toBe(screen.getByRole("region", { name: "Lluvia por mes" }));
+    expect(zonas.nextElementSibling).toBe(bloque);
   });
 });
 
