@@ -699,3 +699,20 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### RB-17 y RF-35, se agrega
 
 > El dueño y el encargado pueden pedir los totales de lluvia por zona o preguntar dónde llovió más o menos. El bot y el panel comparten la suma de las mediciones propias de cada zona en uso. La lluvia general se informa aparte y vale para todas. El bot distingue 0 mm registrados de una zona sin registros y deja esta última fuera del ranking. Avisa cuando en algún día se midió en otra zona y faltó una medición. La consulta toma este mes por defecto. «Desde la siembra» toma la primera siembra vigente del ciclo abierto del lote en el último año y usa esa misma fecha para comparar las zonas. La consulta no modifica las cargas y el modelo recibe nombres y períodos, sin coordenadas.
+
+## 30/12/2026: preguntarle al bot si va a llover
+
+**Antes:** RB-27 ponía "¿va a llover mañana?" como ejemplo de lo que el bot no contesta.
+
+#### RB-27, cambia el ejemplo
+
+> Ante cualquier otro mensaje (por ejemplo, "¿a cuánto está el dólar?") responde con el texto fijo. El pronóstico ya es una consulta (30/12/2026).
+
+#### RB-17, se agrega
+
+> También se puede preguntar si va a llover, en un lote, un campo o todos. El bot contesta con el pronóstico de hoy y los dos días siguientes, los mismos números que Lluvias en el panel. Si la persona dice que quiere fumigar, agrega la ventana para pulverizar (RF-46). Lo ven el dueño y el encargado (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | El bot contesta si va a llover (dueño, RB-17, RB-27) | Es lo primero que se pregunta antes de fumigar, y el pronóstico ya estaba en el panel |
+|---|---|---|

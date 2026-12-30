@@ -7,7 +7,7 @@ from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, c
 from micampo.bot.modelo import TIPOS_CARGA
 from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-30.1"
+VERSION_PROMPT = "2026-12-30.2"
 
 CONTEXTO = """
 
@@ -40,7 +40,10 @@ Devolvé:
     ("¿cuánto gano si rinde 25?", "¿cuánto tengo que sacar para no perder?"), o pide comparar lotes, variedades o insumos ("ordename los
     lotes por rinde", "compará el lote 1 con el 2") o un resumen, o a
     cuánto está un grano ("¿a cuánto está la soja?"), o cuándo conviene o se puede fumigar según el tiempo ("¿cuándo puedo fumigar
-    Las 80?", "¿se puede pulverizar mañana?", "¿cómo viene el viento para aplicar?"). También lo que sigue a una consulta reciente de la charla
+    Las 80?", "¿se puede pulverizar mañana?", "¿cómo viene el viento para aplicar?"), o el pronóstico del
+    tiempo: si va a llover, cuánto, el viento o la temperatura de hoy o de los próximos días ("¿va a llover mañana?", "¿cómo viene el
+    tiempo para el campo?"). Los audios vienen sin signos: "va a llover mañana" y "quiero fumigar, va a llover mañana" también son
+    consulta, porque no pasó ni da productos ni dosis. También lo que sigue a una consulta reciente de la charla
     ("¿y en el lote 5?", "el lote molino del campo Casa").
   - "modificar": la persona quiere cambiar o borrar algo que YA se cargó (la charla muestra "Listo, cargué…"): "me
     equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
@@ -50,7 +53,7 @@ Devolvé:
     es "carga".
   - "ayuda": la persona pregunta qué puede hacer con el bot o cómo usarlo ("¿qué puedo cargar?", "¿qué labores
     entendés?", "¿qué labores puedo cargar?", "ayuda", "¿cómo te mando una compra?").
-  - "otro": cualquier otra cosa (saludos, el pronóstico sin hablar de fumigar, el dólar, charla, preguntas generales).
+  - "otro": cualquier otra cosa (saludos, el dólar, charla, preguntas generales).
 - cargas: solo si es "carga", una entrada por cada carga distinta del mensaje, en el orden en que se dijeron. Lo
   que agrega datos a la misma carga (las hectáreas, la dosis, el precio) va en el mismo fragmento, no en otra
   carga. Si el día se dice una sola vez y vale para varias cargas, repetilo en el fragmento de cada una: "ayer cosechamos 80
@@ -282,7 +285,13 @@ Consultas disponibles:
 - ventana: cuándo conviene o se puede fumigar, pulverizar o aplicar de acá en adelante, según el viento, el Delta T o la lluvia
   ("¿cuándo puedo fumigar Las 80?", "¿se puede pulverizar mañana en La Loma?", "¿cuál es la mejor hora para aplicar?"). Poné lote y
   campo como en historial; ninguno de los dos si no nombra ningún lugar. Cuándo se fumigó es historial.
-- no_disponible: cualquier otra consulta (el pronóstico en general, el dólar).
+- pronostico: si va a llover o cómo va a estar el tiempo de acá en adelante, sin hablar de fumigar ("¿va a llover mañana?", "¿cuánta agua
+  dan para el campo Casa?", "¿va a haber viento el viernes?"). Lote y campo como en ventana. El período va en null: el sistema muestra los
+  días que tiene. Lo que ya llovió es lluvia.
+- pronostico_ventana: si va a llover o cómo va a estar el tiempo, y además dice que quiere fumigar, pulverizar o aplicar ("quiero fumigar,
+  ¿va a llover mañana?", "mañana pensaba aplicar en Las 80, ¿llueve?"). Lote y campo como en ventana. Si solo pregunta cuándo o si se
+  puede fumigar, es ventana.
+- no_disponible: cualquier otra consulta (el dólar).
 
 Períodos (para lluvia, lluvia_por_zona, gasoil, historial, gasto, ventas, quien_cargo y compras):
 - hoy, ayer, esta_semana, semana_pasada, este_mes, mes_pasado, este_anio.
@@ -291,7 +300,7 @@ Períodos (para lluvia, lluvia_por_zona, gasoil, historial, gasto, ventas, quien
 - anio: un año nombrado ("en 2025"); poné el año en anio.
 Si es lluvia o lluvia_por_zona y no dice período ni campaña, usá este_mes. Los campos que no correspondan van en null o se omiten (producto
 se usa en stock, repuestos, productos, comparacion, silobolsas, quien_cargo y compras; proveedor, en compras y ventas; lote y campo, en
-historial, gasto, margen, rinde, comparacion, alquiler, lotes, ventana, quien_cargo y lluvia desde la siembra; pregunta, solo en historial; tipo_labor, en historial y
+historial, gasto, margen, rinde, comparacion, alquiler, lotes, ventana, pronostico, pronostico_ventana, quien_cargo y lluvia desde la siembra; pregunta, solo en historial; tipo_labor, en historial y
 quien_cargo; cultivo, en gasto, margen, rinde, comparacion, ventas, resumen, precio, lotes y silobolsas; campana, en gasto, comparacion, lluvia y lluvia_por_zona;
 comparar, anio_comparar y desglose, solo en gasto; medida y agrupar, solo en comparacion; orden, en comparacion y lluvia_por_zona;
 cuando esos tres campos no se usan, van en ninguno; precio, en
@@ -304,6 +313,7 @@ ESQUEMA_CONSULTA = {
         "consulta": {"type": "string", "enum": ["lluvia", "lluvia_por_zona", "stock", "repuestos", "gasoil", "historial", "gasto",
                                                    "margen", "rinde", "comparacion", "ventas", "alquiler", "resumen", "precio",
                                                    "lotes", "productos", "silobolsas", "quien_cargo", "compras", "ventana",
+                                                   "pronostico", "pronostico_ventana",
                                                    "no_disponible"]},
         # Con «ninguno» en lugar de null u opcionales: la API limita las uniones (16) y no acepta muchos opcionales juntos.
         "medida": {"type": "string", "enum": [*analisis.MEDIDAS, "ninguno"]},

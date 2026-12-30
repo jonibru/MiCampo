@@ -1,0 +1,12 @@
+nombre = "«Va a llover mañana», sin signos de pregunta, es una consulta"
+origen = "Pedido de Jonathan del 30/12/2026"
+causa = "alcance"
+nota = "Los campos del escenario no tienen ubicación: alcanza con que elija la consulta del pronóstico y la pida"
+
+[[turnos]]
+persona = "va a llover mañana"
+contiene = ["Para decirte el pronóstico", "cada campo"]
+no_contiene = ["Lluvia:"]
+
+[resultado]
+cargadas = {}

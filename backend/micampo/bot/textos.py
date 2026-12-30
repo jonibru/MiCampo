@@ -296,7 +296,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "«costos de este mes», «comparame con el año pasado»\n\n"
              "🛒 *Compras*\n«pasame las compras de la última semana», «¿a cuánto pagué el cletodim la última vez?»\n\n"
              "📈 *Cuánto te deja un lote*\n«¿cuánto me deja el lote 3?», «¿y si rinde 2.500 kilos?», «¿con cuánto empato?»\n\n"
-             "💦 *Cuándo conviene pulverizar*\n«¿cuándo puedo fumigar Las 80?». Antes mandame la ubicación de la zona por acá.\n\n"
+             "🌦️ *Pronóstico y cuándo conviene pulverizar*\n«¿va a llover mañana?», «¿cuándo puedo fumigar Las 80?». Antes mandame la ubicación de la zona por acá.\n\n"
              "👤 *Quién cargó algo*\n«¿quién cargó la pulverización de hoy del lote frente?»")
     if panel_url:
         de = f" de {establecimiento}" if establecimiento else ""
