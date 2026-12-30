@@ -1151,7 +1151,7 @@ Todas las vigentes, de la más nueva a la más vieja. Sin fechas: una silobolsa 
 }
 ```
 
-- `lote` es dónde está: `null` es la casa. `lote_origen`, `variedad` y `humedad`: `null` si no se dijeron.
+- `lote` es dónde está: `null` es la casa. El detalle del lote usa esta misma lista y muestra las que están en ese lote (RF-44, 30/12/2026). `lote_origen`, `variedad` y `humedad`: `null` si no se dijeron.
 - `vacia`: `id` y `nombre` de la vacía que se descontó del stock, o `null`.
 - `toneladas` va sin ceros de más ("120", "85.5"). La base guarda kilos.
 - `totales`: por grano y campaña (`null` si no se sabe de qué lote salió). `ids` son sus silobolsas.

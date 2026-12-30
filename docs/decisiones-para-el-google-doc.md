@@ -601,3 +601,13 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### Modelo de datos
 
 > `campo` y `lote` suman `punto_lluvia_id` y `punto_lluvia_2_id`, vacíos si no se eligió zona.
+
+---
+
+## 30/12/2026: las silobolsas en el detalle del lote
+
+**Antes:** en el lote las silobolsas solo salían en el historial, mezcladas con las demás cargas.
+
+#### RF-44, se agrega
+
+> El detalle de un lote muestra las silobolsas que están ahí: cuántas son, el total por grano y, de cada una, su grano y las toneladas que le quedan. No van las vacías ni las que están en otro lote o en la casa, aunque el grano sea de ese lote. Las ven el dueño y el encargado (30/12/2026).
