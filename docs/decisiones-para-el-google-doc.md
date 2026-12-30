@@ -612,7 +612,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RF-46, se agrega
 
-> La orden pendiente con mosquito muestra la mejor ventana para pulverizar de las próximas 48 horas, según el pronóstico para la ubicación del campo: el mejor rato de día y el mejor de noche, por separado, porque hay productos que van mejor con sol y otros sin sol. Son por lo menos 2 horas seguidas que cumplen todo:
+> La orden pendiente con mosquito muestra la mejor ventana para pulverizar de las próximas 24 horas, según el pronóstico para la ubicación del campo: el mejor rato de día y el mejor de noche, por separado, porque hay productos que van mejor con sol y otros sin sol. Son por lo menos 2 horas seguidas que cumplen todo:
 >
 > | Dato | Bien | Con cuidado | No |
 > |---|---|---|---|
@@ -624,6 +624,10 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 >
 > Es una ayuda: siempre dice que hay que medir en el lote y seguir el marbete. No va en el PDF, porque el pronóstico cambia. Sin ubicación o sin pronóstico, la orden funciona igual. El dron no la lleva, porque necesita sus propios límites (29/12/2026).
 
+#### RF-35, se agrega
+
+> En Lluvias se ve el pronóstico de cada campo con ubicación, para hoy y los dos días siguientes: lluvia, probabilidad, viento, ráfagas y temperatura. Si no se puede renovar, se muestra el último de menos de 24 horas, marcado como desactualizado (30/12/2026).
+
 #### RB-17, se agrega
 
 > También se puede preguntar cuándo conviene pulverizar un lote, un campo o todos (RF-46). Lo ven el dueño y el encargado (29/12/2026).
@@ -632,12 +636,16 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 | 29 Dic 2026 | La ventana para pulverizar se muestra en la orden y se puede preguntar al bot; el aviso automático por WhatsApp queda para después de probarla (RF-46, RB-17) | El viento es lo que más falla en un pronóstico: primero hay que ver cuánto acierta en los campos |
 |---|---|---|
-| 29 Dic 2026 | Hasta 2 días para adelante, viento de 5 a 20 km/h con antideriva, y de día y de noche por separado (RF-46) | Más lejos el pronóstico de viento no sirve para decidir la hora, y el mejor horario depende del producto |
+| 29 Dic 2026 | Viento de 5 a 20 km/h con antideriva, y de día y de noche por separado (RF-46) | El mejor horario depende del producto |
+| 30 Dic 2026 | El pronóstico sale de WeatherAPI.com, con el plan gratuito (dueño) | Permite uso comercial; el gratuito de Open-Meteo no |
+| 30 Dic 2026 | La ventana mira las próximas 24 horas (dueño, RF-46) | Entra a cualquier hora en los 3 días del plan gratuito, y más lejos el viento falla más |
+| 30 Dic 2026 | El pronóstico de 3 días se ve en Lluvias; los campos a menos de unos 10 km comparten el pedido (dueño, RF-35) | No gastar una llamada por cada campo |
+| 30 Dic 2026 | La fuente y el aviso de que puede fallar van chicos pero siempre a la vista, también en el bot (dueño) | Lo piden los términos de WeatherAPI |
 
 #### Modelo de datos
 
-> `campo` suma `latitud` y `longitud`, vacías si no se cargó la ubicación. El pronóstico no se guarda.
+> `campo` suma `latitud` y `longitud`, vacías si no se cargó la ubicación. El pronóstico no se guarda en la base.
 
 #### Servicios externos
 
-> Pronóstico: Open-Meteo, detrás de una interfaz intercambiable. El servicio gratuito es solo para uso no comercial; para cobrar el producto hace falta el plan pago y su clave (`OPEN_METEO_API_KEY`). Se le mandan solo las coordenadas, redondeadas a 1 km. Hay que mostrar la fuente (CC BY 4.0).
+> Pronóstico: WeatherAPI.com, detrás de una interfaz intercambiable, con el plan gratuito (100.000 llamadas por mes, 3 días, uso comercial permitido) y su clave (`WEATHERAPI_KEY`). Se le mandan solo las coordenadas, redondeadas a unos 10 km. Hay que mostrar la fuente y el aviso de que puede fallar.

@@ -1,5 +1,5 @@
-"""«¿Cuándo puedo fumigar Las 80?»: la mejor ventana para pulverizar de las próximas 48 horas (RF-46, RB-17; pedido del
-29/12/2026).
+"""«¿Cuándo puedo fumigar Las 80?»: la mejor ventana para pulverizar de las próximas 24 horas (RF-46, RB-17; pedidos
+del 29 y 30/12/2026).
 
 El modelo solo elige el lote o el campo. La ventana sale de operaciones/ventana.py, la misma cuenta que muestra la orden en
 el panel. El pronóstico se pide antes, fuera de la transacción (worker.py): acá llega resuelto en `Clima`. La ven el dueño y
@@ -14,14 +14,14 @@ import psycopg
 from micampo.bot import consulta_lote
 from micampo.operaciones.campos import Campo, Ubicacion, listar_campos
 from micampo.operaciones.ventana import MEDIR, Ventana, calcular
-from micampo.pronostico import Pronostico, PronosticoNoDisponible, Tiempo
+from micampo.pronostico import AVISO, FUENTE, Pronostico, PronosticoNoDisponible, Tiempo
 
 MAX_CAMPOS = 4
 FALTA = "¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿cuándo puedo fumigar Las 80?»."
 SIN_UBICACION = ("Para decirte cuándo conviene pulverizar necesito saber dónde queda {campo}. El dueño puede mandarme la ubicación "
                  "por acá (el clip o el +, Ubicación) o cargarla en el panel, en Campos y lotes.")
 SIN_PRONOSTICO = "Ahora no puedo ver el pronóstico. Probá de nuevo en un rato."
-FUENTE = "Pronóstico: Open-Meteo.com"
+PIE = f"Pronóstico: {FUENTE['nombre']}. {AVISO}"
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> 
     partes = []
     for c in con[:MAX_CAMPOS]:
         tiempo = clima.tiempos.get(c.ubicacion)
-        partes.append(f"Para pulverizar en {donde if len(campos) == 1 else c.nombre} con mosquito, en los próximos 2 días:")
+        partes.append(f"Para pulverizar en {donde if len(campos) == 1 else c.nombre} con mosquito, en las próximas 24 horas:")
         if tiempo is None:
             partes[-1] += f"\n{SIN_PRONOSTICO}"
             continue
@@ -90,4 +90,4 @@ def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> 
         partes.append(f"Sin ubicación cargada: {', '.join(faltan)}.")
     if len(con) > MAX_CAMPOS:
         partes.append(f"Tenés {len(con)} campos: para ver los demás, preguntame por cada uno.")
-    return "\n\n".join([*partes, f"{MEDIR}\n{FUENTE}"]), {**detalle, "resultado": "lista", "campos": [str(c.id) for c in con[:MAX_CAMPOS]]}
+    return "\n\n".join([*partes, f"{MEDIR}\n{PIE}"]), {**detalle, "resultado": "lista", "campos": [str(c.id) for c in con[:MAX_CAMPOS]]}

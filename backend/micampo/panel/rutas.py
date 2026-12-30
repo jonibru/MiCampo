@@ -26,13 +26,13 @@ from micampo.operaciones.lluvias import (LluviaCargada, anular_lluvia, avisos_ll
                                          resumen_lluvia, validar_lluvia, validar_mediciones)
 from micampo.panel import idempotencia
 from micampo.panel import (rutas_combustible, rutas_compras, rutas_cuenta, rutas_desmontes, rutas_gastos, rutas_granos,
-                           rutas_historial, rutas_labores, rutas_ordenes, rutas_proyecciones, rutas_puntos_lluvia,
-                           rutas_referencias, rutas_silobolsas, rutas_usos)
+                           rutas_historial, rutas_labores, rutas_ordenes, rutas_pronostico, rutas_proyecciones,
+                           rutas_puntos_lluvia, rutas_referencias, rutas_silobolsas, rutas_usos)
 from micampo.panel.auth import AuthNoDisponible, VerificadorTokens
 from micampo.panel.datos import fecha as _fecha, objeto as _objeto, referencia as _referencia, uuid_de as _uuid
-from micampo.panel.limites import LimitePedidos
+from micampo.panel.limites import MAXIMO_PRONOSTICO, VENTANA_PRONOSTICO, LimitePedidos
 from micampo.panel.sesion import ErrorApi, abrir_sesion, elegir_establecimiento, sin_sesion
-from micampo.pronostico import Pronostico
+from micampo.pronostico import Pronostico, PronosticoNoDisponible, Tiempo
 
 DIAS_POR_DEFECTO = 30
 
@@ -50,6 +50,7 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
              limite: LimitePedidos, cuentas: Cuentas | None, limite_altas: LimitePedidos,
              bot_telefono: str | None, pronostico: Pronostico | None = None) -> None:
     rutas = APIRouter(prefix="/api")
+    limite_pronostico = LimitePedidos(MAXIMO_PRONOSTICO, VENTANA_PRONOSTICO)
 
     def cuenta(request: Request) -> UUID:
         """El token primero: sin sesión válida no se mira nada más del pedido. Después, el límite de pedidos de
@@ -59,10 +60,20 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
         auth_id = verificador.auth_user_id(token)
         if auth_id is None:
             raise sin_sesion()
-        if not limite.permitir(auth_id):
-            raise ErrorApi(429, "demasiados_pedidos", "Demasiados pedidos. Esperá un momento.",
-                           cabeceras={"Retry-After": str(limite.espera(auth_id))})
+        controlar(limite, auth_id)
         return auth_id
+
+    def controlar(cual: LimitePedidos, clave: UUID) -> None:
+        if not cual.permitir(clave):
+            raise ErrorApi(429, "demasiados_pedidos", "Demasiados pedidos. Esperá un momento.",
+                           cabeceras={"Retry-After": str(cual.espera(clave))})
+
+    def pedir_tiempo(usuario: UUID, ubicacion, viejo: bool = False) -> Tiempo:
+        """El pronóstico de un punto. Siempre fuera de la transacción."""
+        if pronostico is None:
+            raise PronosticoNoDisponible()
+        controlar(limite_pronostico, usuario)
+        return pronostico.tiempo(ubicacion.latitud, ubicacion.longitud, viejo=viejo)
 
     def sesion(request: Request):
         return abrir_sesion(pool, cuenta(request))
@@ -221,7 +232,8 @@ def instalar(app: FastAPI, pool: ConnectionPool, verificador: VerificadorTokens,
     rutas_combustible.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_silobolsas.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_granos.instalar(rutas, sesion, con_cuerpo, hoy)
-    rutas_ordenes.instalar(rutas, sesion, con_cuerpo, hoy, pronostico, reloj)
+    rutas_ordenes.instalar(rutas, sesion, con_cuerpo, hoy, pedir_tiempo, reloj)
+    rutas_pronostico.instalar(rutas, sesion, hoy, pedir_tiempo)
     rutas_proyecciones.instalar(rutas, sesion, con_cuerpo)
     rutas_referencias.instalar(rutas, sesion, con_cuerpo, hoy)
     rutas_compras.instalar(rutas, sesion, con_cuerpo, hoy)

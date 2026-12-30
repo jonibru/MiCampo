@@ -48,9 +48,11 @@ services:
       # Transcripción de audios (RB-04). Sin la clave, el bot contesta que todavía no escucha audios.
       - key: ELEVENLABS_API_KEY
         sync: false
-      # Pronóstico para la ventana de pulverización (RF-46). Sin la clave usa el servicio gratuito de Open-Meteo, que es
-      # solo para uso no comercial.
-      - key: OPEN_METEO_API_KEY
+      # Pronóstico (RF-46), de WeatherAPI.com. Sin la clave, el panel y el bot dicen que no está disponible.
+      - key: WEATHERAPI_KEY
+        sync: false
+      # Cada cuántos minutos se vuelve a pedir: de 30 a 60. Vacía, 60.
+      - key: PRONOSTICO_MINUTOS
         sync: false
       # Crear cuentas con código de invitación (RF-23). Una clave secreta propia (sb_secret_...), solo para esto: saltea
       # RLS, así que no va a ningún otro lado. Sin ella no se crean cuentas; lo demás sigue igual.

@@ -11,6 +11,7 @@ from micampo.api import crear_app
 from micampo.fechas import ZONA
 from micampo.operaciones.ventana import MEDIR
 from micampo.panel.auth import VerificadorTokens
+from micampo.pronostico import AVISO, FUENTE
 
 PUNTO = {"latitud": "-33.12346", "longitud": "-61.5"}
 
@@ -65,7 +66,7 @@ def test_la_ventana_de_una_orden(cliente, est, pronostico):
     ok(ubicar(cliente, est, PUNTO))
     v = ventana(cliente, est, guardar(cliente, est))
     assert v == {
-        "estado": "lista", "nota": MEDIR, "noche": {"cuando": None, "motivo": "hay muy poco viento"},
+        "estado": "lista", "nota": MEDIR, "fuente": FUENTE, "aviso": AVISO, "noche": {"cuando": None, "motivo": "hay muy poco viento"},
         "dia": {"cuando": "jueves 3/12 de 8 a 18 h", "desde": "2026-12-03T08:00:00-03:00", "hasta": "2026-12-03T18:00:00-03:00",
                 "con_cuidado": False, "avisos": [],
                 "resumen": "Delta T de 5, viento de 10 km/h, ráfagas de hasta 15. Sin lluvia probable hasta 6 horas después."}}

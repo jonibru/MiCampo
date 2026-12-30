@@ -55,7 +55,7 @@ def test_render_no_lleva_claves_escritas():
     texto = (RAIZ / "render.yaml").read_text(encoding="utf-8")
     con_valor = set(re.findall(r"-\s*key:\s*(\S+)\s*\n\s*value:", texto))
     secretos = {"DATABASE_URL", "WHATSAPP_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN", "ANTHROPIC_API_KEY",
-                "SUPABASE_JWT_SECRET", "BOT_AUDIOS_PASSWORD", "SUPABASE_SECRET_KEY"}
+                "SUPABASE_JWT_SECRET", "BOT_AUDIOS_PASSWORD", "SUPABASE_SECRET_KEY", "WEATHERAPI_KEY"}
     assert not (con_valor & secretos)
 
 
@@ -89,6 +89,12 @@ def test_la_lista_de_la_nube_no_lleva_claves_escritas():
     con_valor = {k: v for k, v in _variables_nube().items() if v.strip()}
     assert con_valor == {"PORT": "8000", "WHATSAPP_API_VERSION": "v23.0", "BOT_WORKER": "0",
                          "PANEL_ORIGENES": "https://micampo-panel.pages.dev"}
+
+
+def test_la_plantilla_local_tiene_las_mismas_variables_y_ninguna_clave():
+    plantilla = dict(re.findall(r"^([A-Z0-9_]+)=(.*)$", (BACKEND / ".env.example").read_text(encoding="utf-8"), re.M))
+    assert set(plantilla) == set(_variables_nube())
+    assert {k for k, v in plantilla.items() if v.strip()} == {"PORT", "WHATSAPP_API_VERSION", "BOT_WORKER", "PANEL_ORIGENES"}
 
 
 @pytest.fixture

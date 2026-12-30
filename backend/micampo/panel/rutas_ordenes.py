@@ -17,11 +17,11 @@ from micampo.operaciones.ventana import MEDIR, Ventana, calcular
 from micampo.panel.datos import fecha, numero_json, numero_texto, objeto, referencia, uuid_de
 from micampo.panel.rutas_labores import como_dato_invalido, costo_dicho, revision_json
 from micampo.panel.rutas_proyecciones import para_pagar_json
-from micampo.pronostico import Pronostico, PronosticoNoDisponible
+from micampo.pronostico import AVISO, FUENTE, PronosticoNoDisponible
 
 
 def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Callable[[], date],
-             pronostico: Pronostico | None, reloj: Callable[[], datetime]) -> None:
+             pedir_tiempo: Callable, reloj: Callable[[], datetime]) -> None:
 
     @rutas.get("/ordenes")
     def listar(request: Request):
@@ -37,7 +37,7 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     @rutas.get("/ordenes/{orden_id}/ventana")
     def ventana(request: Request, orden_id: str):
         """La mejor ventana para aplicarla. El pronóstico se pide con la transacción ya cerrada."""
-        with sesion(request) as (conn, _s):
+        with sesion(request) as (conn, s):
             o = op.obtener_orden(conn, uuid_de(orden_id))
             ubicacion = op.ubicacion_de(conn, o)
         if o.estado == "hecha" or o.equipo != "mosquito":     # los límites son los del mosquito
@@ -45,13 +45,11 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         if ubicacion is None:
             return {"estado": "sin_ubicacion"}
         try:
-            if pronostico is None:
-                raise PronosticoNoDisponible()
-            v = calcular(pronostico.tiempo(ubicacion.latitud, ubicacion.longitud), reloj())
+            v = calcular(pedir_tiempo(s.usuario, ubicacion), reloj())
         except PronosticoNoDisponible:
             return {"estado": "no_disponible"}
         return {"estado": "lista", "dia": _ventana(v.dia, v.motivo_dia), "noche": _ventana(v.noche, v.motivo_noche),
-                "nota": MEDIR}
+                "nota": MEDIR, "fuente": FUENTE, "aviso": AVISO}
 
     @rutas.get("/ordenes/{orden_id}/pdf")
     def pdf(request: Request, orden_id: str):

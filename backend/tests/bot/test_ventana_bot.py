@@ -67,10 +67,11 @@ def test_la_ventana_de_un_lote_para_el_dueno_y_el_encargado(decir, est, pronosti
     ubicar(est)
     for quien in ("tel", "tel_encargado"):
         [r] = decir(PREGUNTA, quien, lote="Las 80")
-        # El reloj del bot marca las 10: las 10 horas de mañana le ganan a las 8 que quedan hoy.
-        assert "Las 80" in r.texto and "De día: viernes 4/12 de 8 a 18 h." in r.texto
+        # El reloj del bot marca las 10: quedan 8 horas de hoy, y de mañana entran 2 (hasta las 10).
+        assert "Las 80" in r.texto and "De día: jueves 3/12 de 10 a 18 h." in r.texto and "en las próximas 24 horas" in r.texto
         assert "De noche o cerca del amanecer y el atardecer: no encontré una buena, hay muy poco viento." in r.texto
-        assert r.texto.endswith(consulta_ventana.FUENTE) and "medí el viento" in r.texto
+        assert r.texto.endswith(consulta_ventana.PIE) and "medí el viento" in r.texto
+        assert "WeatherAPI.com" in r.texto and "Servicio Meteorológico Nacional" in r.texto
     assert pronostico.pedidos == [("-33.10000", "-61.50000")] * 2
 
 

@@ -21,8 +21,10 @@ BOT_AUDIOS_EMAIL=
 BOT_AUDIOS_PASSWORD=
 # Transcripción (RB-04)
 ELEVENLABS_API_KEY=
-# Pronóstico para la ventana de pulverización (RF-46). Vacía usa el servicio gratuito, solo para uso no comercial
-OPEN_METEO_API_KEY=
+# Pronóstico (RF-46), de WeatherAPI.com. Sin la clave, el panel y el bot dicen que no está disponible
+WEATHERAPI_KEY=
+# Cada cuántos minutos se vuelve a pedir: de 30 a 60. Vacía, 60
+PRONOSTICO_MINUTOS=
 # Crear cuentas (RF-23). Pueden faltar mientras no se active
 SUPABASE_SECRET_KEY=
 BOT_TELEFONO=

@@ -25,7 +25,7 @@ class PronosticoFalso:
         self.dado = tiempo
         self.pedidos = []
 
-    def tiempo(self, latitud, longitud):
+    def tiempo(self, latitud, longitud, viejo=False):
         self.pedidos.append((str(latitud), str(longitud)))
         if self.dado is None:
             raise PronosticoNoDisponible()

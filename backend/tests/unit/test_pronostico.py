@@ -1,77 +1,244 @@
-"""El cliente de Open-Meteo, sin salir a la red."""
+"""El cliente de WeatherAPI, sin salir a la red: tres lugares del norte, fallas, reintento y caché (RF-46, 30/12/2026)."""
+import http.client
 import io
 import json
 import logging
+import threading
 import urllib.error
 import urllib.parse
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from clima import a_las
-from micampo.pronostico import OpenMeteo, PronosticoNoDisponible
+from micampo.config import _minutos
+from micampo.fechas import ZONA
+from micampo.operaciones.ventana import calcular
+from micampo.pronostico import Dia, PronosticoNoDisponible, WeatherApi
+from weatherapi import NORTE, Red, respuesta
 
-PUNTO = Decimal("-33.12345"), Decimal("-61.98765")
-
-
-def respuesta(**cambios):
-    horas = {"time": ["2026-12-03T00:00", "2026-12-03T01:00"], "temperature_2m": [20.1, 19], "relative_humidity_2m": [60, 61],
-             "wind_speed_10m": [10.2, 9], "wind_gusts_10m": [20, 21.5], "precipitation": [0, 0.4], "precipitation_probability": [5, None]}
-    return {"hourly": horas | cambios, "daily": {"time": ["2026-12-03"], "sunrise": ["2026-12-03T05:40"], "sunset": ["2026-12-03T19:58"]}}
+CLAVE = "secreta123"
+SALTA = tuple(map(Decimal, NORTE["Salta"][0]))
 
 
-class Red:
-    def __init__(self, *respuestas):
-        self.respuestas, self.urls = list(respuestas), []
+class Reloj:
+    def __init__(self):
+        self.hora = datetime(2026, 12, 3, 9, 0, tzinfo=ZONA)
 
-    def __call__(self, url, timeout):
-        self.urls.append(url)
-        r = self.respuestas.pop(0)
-        if isinstance(r, Exception):
-            raise r
-        return io.BytesIO(r if isinstance(r, bytes) else json.dumps(r).encode())
+    def __call__(self):
+        return self.hora
+
+    def avanzar(self, **cuanto):
+        self.hora += timedelta(**cuanto)
 
 
-def test_lee_las_horas_en_la_hora_de_argentina_y_manda_solo_el_punto_redondeado():
-    red = Red(respuesta())
-    t = OpenMeteo(abrir=red).tiempo(*PUNTO)
-    assert [m.hora for m in t.momentos] == [a_las(0), a_las(1)]
-    assert (t.momentos[1].lluvia, t.momentos[1].rafaga, t.momentos[1].prob_lluvia) == (0.4, 21.5, None)
+@pytest.fixture
+def reloj():
+    return Reloj()
+
+
+def cliente(red, reloj, **kw):
+    dormidas = []
+    p = WeatherApi(CLAVE, reloj=reloj, abrir=red, dormir=dormidas.append, **kw)
+    p.dormidas = dormidas
+    return p
+
+
+def http_error(estado, codigo=None, **cabeceras):
+    cuerpo = io.BytesIO(json.dumps({"error": {"code": codigo, "message": "x"}}).encode() if codigo else b"<html>")
+    return urllib.error.HTTPError(f"https://api.weatherapi.com/v1/forecast.json?key={CLAVE}", estado, "x",
+                                  {k.replace("_", "-"): v for k, v in cabeceras.items()}, cuerpo)
+
+
+def falla(p, punto=SALTA, **kw):
+    with pytest.raises(PronosticoNoDisponible):
+        p.tiempo(*punto, **kw)
+
+
+@pytest.mark.parametrize("lugar", NORTE)
+def test_tres_dias_en_el_norte(lugar, reloj):
+    punto, enviado, zona = NORTE[lugar]
+    red = Red(respuesta(zona))
+    t = cliente(red, reloj).tiempo(*map(Decimal, punto))
+    assert t.dias == tuple(Dia(date(2026, 12, d), 12.44, 80.0, 22.3, pytest.approx(37.7), "SO", 20.6, 34.4) for d in (3, 4, 5))
+    assert len(t.momentos) == 72 and t.momentos[0].hora == datetime(2026, 12, 3, tzinfo=ZONA)
     assert t.sol[0][0].isoformat() == "2026-12-03T05:40:00-03:00"
+    assert (t.actualizado_en, t.desactualizado) == (reloj.hora, False)
     partes = urllib.parse.urlsplit(red.urls[0])
-    datos = dict(urllib.parse.parse_qsl(partes.query))
-    assert partes.hostname == "api.open-meteo.com" and "apikey" not in datos
-    assert (datos["latitude"], datos["longitude"]) == ("-33.12", "-61.99")
-    assert (datos["timezone"], datos["wind_speed_unit"]) == ("America/Argentina/Buenos_Aires", "kmh")
+    assert (partes.scheme, partes.hostname, partes.path) == ("https", "api.weatherapi.com", "/v1/forecast.json")
+    assert dict(urllib.parse.parse_qsl(partes.query)) == {"key": CLAVE, "q": enviado, "days": "3", "aqi": "no", "alerts": "no"}
+    assert red.esperas == [5.0]
 
 
-def test_con_la_clave_usa_el_servicio_pago():
-    red = Red(respuesta())
-    OpenMeteo("secreta", abrir=red).tiempo(*PUNTO)
-    assert red.urls[0].startswith("https://customer-api.open-meteo.com/") and "apikey=secreta" in red.urls[0]
+def test_con_la_hora_de_bolivia_las_horas_salen_en_la_de_argentina(reloj):
+    t = cliente(Red(respuesta("America/La_Paz")), reloj).tiempo(*SALTA)
+    assert t.momentos[0].hora == datetime(2026, 12, 3, 1, tzinfo=ZONA)
+    assert t.sol[0][0].isoformat() == "2026-12-03T06:40:00-03:00"
 
 
-def test_se_recuerda_una_hora():
-    reloj, red = [1000.0], Red(respuesta(), respuesta())
-    p = OpenMeteo(reloj=lambda: reloj[0], abrir=red)
-    p.tiempo(*PUNTO)
-    reloj[0] += 3599
-    p.tiempo(PUNTO[0] + Decimal("0.001"), PUNTO[1])                  # cae en el mismo cuadro
+def test_los_campos_cercanos_comparten_el_pedido_y_uno_lejano_no(reloj):
+    red = Red(respuesta(), respuesta())
+    p = cliente(red, reloj)
+    p.tiempo(*SALTA)
+    p.tiempo(SALTA[0] + Decimal("0.03"), SALTA[1] - Decimal("0.03"))
     assert len(red.urls) == 1
-    reloj[0] += 2
-    p.tiempo(*PUNTO)
+    p.tiempo(*map(Decimal, NORTE["Formosa"][0]))
     assert len(red.urls) == 2
 
 
-@pytest.mark.parametrize("falla", [
-    urllib.error.HTTPError("https://x/?apikey=secreta", 429, "demasiados", {}, None), TimeoutError(), b"<html>", {"error": True},
-    respuesta(temperature_2m=[1]), respuesta(wind_speed_10m=["10", 3]), respuesta(time=["ayer", "hoy"]), [], respuesta() | {"daily": None}])
-def test_una_falla_no_rompe_ni_se_repite_enseguida_ni_deja_la_clave_en_el_log(falla, caplog):
-    reloj, red = [1000.0], Red(falla, respuesta())
-    p = OpenMeteo("secreta", reloj=lambda: reloj[0], abrir=red)
-    with caplog.at_level(logging.WARNING):
-        for _ in range(2):
-            with pytest.raises(PronosticoNoDisponible):
-                p.tiempo(*PUNTO)
-    assert len(red.urls) == 1 and "secreta" not in caplog.text and "33.12" not in caplog.text
-    reloj[0] += 61
-    assert p.tiempo(*PUNTO).momentos
+@pytest.mark.parametrize("minutos", [30, 60])
+def test_se_recuerda_lo_configurado(reloj, minutos):
+    red = Red(respuesta(), respuesta())
+    p = cliente(red, reloj, validez=timedelta(minutes=minutos))
+    p.tiempo(*SALTA)
+    reloj.avanzar(minutes=minutos, seconds=-1)
+    p.tiempo(*SALTA)
+    assert len(red.urls) == 1
+    reloj.avanzar(seconds=1)
+    assert p.tiempo(*SALTA).actualizado_en == reloj.hora and len(red.urls) == 2
+
+
+@pytest.mark.parametrize("texto, minutos", [("", 60), ("45", 45), (" 30 ", 30), ("5", 30), ("600", 60), ("una hora", 60)])
+def test_los_minutos_van_de_30_a_60(texto, minutos):
+    assert _minutos(texto) == minutos
+
+
+@pytest.mark.parametrize("error, espera", [
+    (http_error(429, 2012), 1.0), (http_error(429, 2012, Retry_After="3"), 3.0), (http_error(500), 1.0), (http_error(503), 1.0),
+    (http_error(503, Retry_After="Wed, 21 Oct 2026 07:28:00 GMT"), 1.0)])
+def test_429_y_5xx_se_reintentan_una_vez(reloj, error, espera):
+    red = Red(error, respuesta())
+    p = cliente(red, reloj)
+    assert p.tiempo(*SALTA).dias and len(red.urls) == 2 and p.dormidas == [espera]
+
+
+@pytest.mark.parametrize("estado", [429, 503])
+def test_si_el_reintento_falla_no_hay_otro_y_se_espera_un_minuto(reloj, estado):
+    red = Red(http_error(estado), http_error(estado), respuesta())
+    p = cliente(red, reloj)
+    falla(p)
+    reloj.avanzar(seconds=59)
+    falla(p)
+    assert len(red.urls) == 2
+    reloj.avanzar(seconds=1)
+    assert p.tiempo(*SALTA).dias
+
+
+def test_si_pide_esperar_mucho_no_se_reintenta(reloj):
+    red = Red(http_error(429, Retry_After="60"))
+    p = cliente(red, reloj)
+    falla(p)
+    assert len(red.urls) == 1 and p.dormidas == []
+
+
+@pytest.mark.parametrize("error", [
+    http_error(400, 1006), http_error(404), TimeoutError(), urllib.error.URLError("sin red"), http.client.IncompleteRead(b"")])
+def test_otros_4xx_la_espera_agotada_y_la_red_caida_no_se_reintentan(reloj, error):
+    red = Red(error)
+    p = cliente(red, reloj)
+    falla(p)
+    assert len(red.urls) == 1 and p.dormidas == []
+
+
+@pytest.mark.parametrize("estado, codigo", [(401, 2006), (403, 2007), (403, 2008)])
+def test_sin_cupo_o_con_la_clave_mal_se_deja_de_pedir_un_rato_para_todos(reloj, estado, codigo, caplog):
+    red = Red(http_error(estado, codigo), respuesta())
+    p = cliente(red, reloj)
+    falla(p)
+    reloj.avanzar(minutes=14)
+    falla(p, tuple(map(Decimal, NORTE["Formosa"][0])))
+    assert len(red.urls) == 1 and str(codigo) in caplog.text
+    reloj.avanzar(minutes=1)
+    assert p.tiempo(*SALTA).dias
+
+
+def test_el_dato_viejo_sirve_hasta_las_24_horas_y_solo_a_quien_lo_acepta(reloj):
+    red = Red(respuesta(), *[TimeoutError() for _ in range(4)])
+    p = cliente(red, reloj)
+    bueno = p.tiempo(*SALTA)
+    reloj.avanzar(hours=2)
+    falla(p)                                                          # la ventana para pulverizar no usa datos viejos
+    t = p.tiempo(*SALTA, viejo=True)
+    assert (t.desactualizado, t.actualizado_en, t.dias) == (True, bueno.actualizado_en, bueno.dias)
+    assert len(red.urls) == 2                                         # la falla se recordó
+    reloj.avanzar(hours=21, minutes=59)
+    assert p.tiempo(*SALTA, viejo=True).desactualizado
+    reloj.avanzar(minutes=1)
+    falla(p, viejo=True)
+
+
+def test_despues_de_un_dato_viejo_vuelve_el_nuevo(reloj):
+    red = Red(respuesta(), TimeoutError(), respuesta())
+    p = cliente(red, reloj)
+    p.tiempo(*SALTA)
+    reloj.avanzar(hours=2)
+    p.tiempo(*SALTA, viejo=True)
+    reloj.avanzar(minutes=1)
+    assert not p.tiempo(*SALTA, viejo=True).desactualizado
+
+
+def test_varios_a_la_vez_hacen_un_solo_pedido(reloj):
+    seguir, red = threading.Event(), Red(respuesta())
+
+    def lenta(url, timeout):
+        seguir.wait(5)
+        return red(url, timeout)
+    p, salieron = cliente(lenta, reloj), []
+    hilos = [threading.Thread(target=lambda: salieron.append(p.tiempo(*SALTA))) for _ in range(5)]
+    for h in hilos:
+        h.start()
+    seguir.set()
+    for h in hilos:
+        h.join(5)
+    assert len(salieron) == 5 and len(red.urls) == 1
+
+
+@pytest.mark.parametrize("dato, del_dia", [("gust_kph", "rafaga_max"), ("wind_kph", "viento_direccion"), ("wind_dir", "viento_direccion")])
+@pytest.mark.parametrize("valor", [None, "imposible"])
+def test_lo_que_falta_queda_vacio_y_nunca_en_cero(reloj, dato, del_dia, valor):
+    if valor == "imposible":
+        valor = "XX" if dato == "wind_dir" else -9999
+    t = cliente(Red(respuesta(**{dato: valor})), reloj).tiempo(*SALTA)
+    assert [getattr(d, del_dia) for d in t.dias] == [None] * 3
+
+
+def test_sin_los_datos_del_dia_o_de_una_hora(reloj):
+    datos = respuesta()
+    datos["forecast"]["forecastday"][0]["day"] = {}
+    del datos["forecast"]["forecastday"][1]["hour"][4]["gust_kph"]     # la máxima podría ser justo esa
+    t = cliente(Red(datos), reloj).tiempo(*SALTA)
+    assert (t.dias[0].lluvia, t.dias[0].prob_lluvia, t.dias[0].viento_max, t.dias[0].temp_min, t.dias[0].temp_max) == (None,) * 5
+    assert (t.dias[1].rafaga_max, t.dias[1].lluvia) == (None, 12.44)
+
+
+@pytest.mark.parametrize("dato", ["temp_c", "humidity", "wind_kph", "gust_kph", "precip_mm", "chance_of_rain"])
+def test_la_ventana_no_adivina_lo_que_falta(reloj, dato):
+    v = calcular(cliente(Red(respuesta(**{dato: None})), reloj).tiempo(*SALTA), reloj.hora)
+    assert (v.dia, v.motivo_dia) == (None, "faltan datos del pronóstico")
+
+
+@pytest.mark.parametrize("hora", range(24))
+def test_los_tres_dias_alcanzan_para_la_ventana_a_cualquier_hora(reloj, hora):
+    t = cliente(Red(respuesta()), reloj).tiempo(*SALTA)
+    v = calcular(t, datetime(2026, 12, 3, hora, 30, tzinfo=ZONA))
+    assert "faltan datos del pronóstico" not in (v.motivo_dia, v.motivo_noche) and v.dia
+
+
+@pytest.mark.parametrize("cuerpo", [
+    b"<html>", b"", [], {}, {"error": {"code": 1006}}, respuesta(dias=0), respuesta(temp_c="25"), respuesta(temp_c=float("nan")),
+    respuesta(temp_c=10 ** 400), respuesta(time_epoch=10 ** 30), respuesta(time_epoch=None), respuesta() | {"location": {"tz_id": "Marte/Base"}},
+    respuesta() | {"forecast": {"forecastday": ["x"]}}, respuesta() | {"forecast": None}], ids=range(14))
+def test_una_respuesta_que_no_se_entiende_no_rompe(reloj, cuerpo):
+    red = Red(cuerpo)
+    falla(cliente(red, reloj))
+    assert len(red.urls) == 1
+
+
+@pytest.mark.parametrize("error", [
+    http_error(401, 2006), http_error(400, 1006), http_error(503), TimeoutError(), http.client.InvalidURL(f"key={CLAVE}"),
+    urllib.error.URLError(f"key={CLAVE}")])
+def test_la_clave_y_el_punto_no_salen_en_el_registro_ni_en_el_error(reloj, error, caplog):
+    p = cliente(Red(error, http_error(503)), reloj)
+    with caplog.at_level(logging.DEBUG), pytest.raises(PronosticoNoDisponible) as e:
+        p.tiempo(*SALTA)
+    assert caplog.text and not any(x in caplog.text + repr(p) for x in (CLAVE, "24.8", "24.7"))
+    assert (str(e.value), e.value.__cause__, e.value.__context__) == ("", None, None)

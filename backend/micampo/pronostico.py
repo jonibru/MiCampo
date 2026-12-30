@@ -1,12 +1,13 @@
-"""El pronóstico del tiempo por hora, para la ventana de pulverización (RF-46, pedido del 29/12/2026).
+"""El pronóstico del tiempo, por hora y por día (RF-46, pedidos del 29 y 30/12/2026): lo usan la ventana para pulverizar y
+el pronóstico de cada campo.
 
-Hoy sale de Open-Meteo (open-meteo.com), detrás de `Pronostico`: se puede cambiar sin tocar el resto. Con
-OPEN_METEO_API_KEY usa el servicio pago; sin ella, el gratuito, que es solo para uso no comercial. Los datos llevan
-atribución (CC BY 4.0): la muestran el panel y el bot.
+Sale de WeatherAPI.com, detrás de `Pronostico`: se puede cambiar sin tocar el resto. Sus términos piden nombrar la fuente y
+avisar que puede fallar (FUENTE y AVISO), y no dejan usar un pronóstico guardado de más de 24 horas (VENCE).
 
-Al servicio va solo el punto, redondeado a dos decimales (cerca de 1 km): ni el campo ni el establecimiento. Lo que trae
-se recuerda en memoria una hora. No es un dato de la persona: si se pierde, se vuelve a pedir.
+Al servicio va solo el punto, redondeado a un decimal (unos 10 km): ni el campo ni el establecimiento. Los campos cercanos
+comparten el pedido. Lo que trae se recuerda en memoria: no es un dato de la persona y, si se pierde, se vuelve a pedir.
 """
+import http.client
 import json
 import logging
 import math
@@ -16,21 +17,31 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
-from micampo.fechas import ZONA
+from micampo.fechas import ZONA, ahora
 
 log = logging.getLogger(__name__)
 
-VALIDEZ = 3600.0             # segundos que se recuerda un pronóstico
-VALIDEZ_FALLA = 60.0         # y una falla: con el servicio caído no se espera en cada pedido
+DIRECCION = "https://api.weatherapi.com/v1/forecast.json"
+FUENTE = {"nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/"}
+AVISO = ("Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: "
+         "consultá también al Servicio Meteorológico Nacional.")
+
+DIAS = 3                                   # hoy y dos más: lo que da el plan gratuito
+VALIDEZ = timedelta(minutes=60)            # hasta cuándo no se vuelve a pedir (PRONOSTICO_MINUTOS)
+VENCE = timedelta(hours=24)                # después no se puede mostrar ni como desactualizado
+ESPERA_FALLA = timedelta(minutes=1)        # con el servicio caído no se espera en cada pedido
+ESPERA_CUENTA = timedelta(minutes=15)      # clave rechazada o cupo agotado: no se arregla solo en un minuto
+ESPERA_REINTENTO = 1.0                     # segundos, si el servicio no dice cuántos
+MAXIMO_REINTENTO = 5.0                     # si pide esperar más, no se reintenta
 RECORDADOS = 500
-DIAS = 4                     # hoy y tres más: alcanza para mirar 48 horas y la lluvia de las siguientes
-_VARIABLES = ("temperature_2m", "relative_humidity_2m", "wind_speed_10m", "wind_gusts_10m", "precipitation",
-              "precipitation_probability")
+_RUMBOS = {"N": "N", "NNE": "NNE", "NE": "NE", "ENE": "ENE", "E": "E", "ESE": "ESE", "SE": "SE", "SSE": "SSE", "S": "S",
+           "SSW": "SSO", "SW": "SO", "WSW": "OSO", "W": "O", "WNW": "ONO", "NW": "NO", "NNW": "NNO"}
 
 
 class PronosticoNoDisponible(Exception):
@@ -39,7 +50,7 @@ class PronosticoNoDisponible(Exception):
 
 @dataclass(frozen=True)
 class Momento:
-    """El tiempo a una hora en punto. La ráfaga y la lluvia son las de la hora que termina ahí. None: no vino."""
+    """El tiempo a una hora en punto. None: no vino, o vino un valor imposible."""
     hora: datetime
     temperatura: float | None        # °C
     humedad: float | None            # %
@@ -50,76 +61,157 @@ class Momento:
 
 
 @dataclass(frozen=True)
+class Dia:
+    fecha: date
+    lluvia: float | None             # mm
+    prob_lluvia: float | None        # %
+    viento_max: float | None         # km/h
+    rafaga_max: float | None         # km/h
+    viento_direccion: str | None     # de dónde viene a la hora de más viento, en español («SO»)
+    temp_min: float | None           # °C
+    temp_max: float | None
+
+
+@dataclass(frozen=True)
 class Tiempo:
     momentos: tuple[Momento, ...]
     sol: tuple[tuple[datetime, datetime], ...]       # salida y puesta de cada día
+    dias: tuple[Dia, ...] = ()
+    actualizado_en: datetime | None = None           # cuándo lo trajimos nosotros
+    desactualizado: bool = False
 
 
 class Pronostico(Protocol):
-    def tiempo(self, latitud: Decimal, longitud: Decimal) -> Tiempo:
-        """El pronóstico de ese punto. PronosticoNoDisponible si no se pudo traer."""
+    def tiempo(self, latitud: Decimal, longitud: Decimal, viejo: bool = False) -> Tiempo:
+        """El pronóstico de ese punto. Con `viejo`, si no se puede traer sirve el último de menos de 24 horas, marcado
+        como desactualizado. PronosticoNoDisponible si no hay."""
         ...
 
 
-class OpenMeteo:
-    def __init__(self, clave: str | None = None, espera: float = 6.0, reloj: Callable[[], float] = time.monotonic,
-                 abrir=urllib.request.urlopen):
-        self._clave = clave
-        self._espera = espera
-        self._reloj = reloj
-        self._abrir = abrir
-        self._recordados: dict[tuple[Decimal, Decimal], tuple[Tiempo | None, float]] = {}
+@dataclass
+class _Recordado:
+    tiempo: Tiempo | None = None
+    no_antes: datetime | None = None                 # después de una falla
+    candado: threading.Lock = field(default_factory=threading.Lock)      # un solo pedido a la vez por punto
+
+
+class WeatherApi:
+    def __init__(self, clave: str, validez: timedelta = VALIDEZ, espera: float = 5.0, reloj: Callable[[], datetime] = ahora,
+                 abrir=urllib.request.urlopen, dormir: Callable[[float], None] = time.sleep):
+        self._clave, self._validez, self._espera = clave, validez, espera
+        self._reloj, self._abrir, self._dormir = reloj, abrir, dormir
+        self._recordados: dict[tuple[Decimal, Decimal], _Recordado] = {}
+        self._pausa_hasta: datetime | None = None    # de toda la cuenta
         self._candado = threading.Lock()
 
-    def tiempo(self, latitud: Decimal, longitud: Decimal) -> Tiempo:
-        punto = round(latitud, 2), round(longitud, 2)
+    def tiempo(self, latitud: Decimal, longitud: Decimal, viejo: bool = False) -> Tiempo:
+        punto = round(latitud, 1), round(longitud, 1)
+        r = self._recordado(punto)
+        with r.candado:
+            momento = self._reloj()
+            if r.tiempo and momento - r.tiempo.actualizado_en < self._validez:
+                return r.tiempo
+            if all(hasta is None or momento >= hasta for hasta in (r.no_antes, self._pausa_hasta)):
+                nuevo = self._traer(punto)
+                momento = self._reloj()
+                if nuevo:
+                    r.tiempo, r.no_antes = replace(nuevo, actualizado_en=momento), None
+                    return r.tiempo
+                r.no_antes = momento + ESPERA_FALLA
+            if viejo and r.tiempo and momento - r.tiempo.actualizado_en < VENCE:
+                return replace(r.tiempo, desactualizado=True)
+        raise PronosticoNoDisponible()
+
+    def _recordado(self, punto: tuple[Decimal, Decimal]) -> _Recordado:
+        limite = self._reloj() - VENCE
         with self._candado:
-            tiempo, vence = self._recordados.get(punto, (None, 0.0))
-        if self._reloj() >= vence:
+            for p in [p for p, r in self._recordados.items() if (t := r.tiempo) and t.actualizado_en <= limite]:
+                del self._recordados[p]
+            r = self._recordados.setdefault(punto, _Recordado())
+            while len(self._recordados) > RECORDADOS:                    # salen los más viejos
+                del self._recordados[next(iter(self._recordados))]
+            return r
+
+    def _traer(self, punto: tuple[Decimal, Decimal]) -> Tiempo | None:
+        """None si no se pudo. Un solo reintento, y solo ante 429 o 5xx: si no contesta, ya se esperó bastante.
+        En el registro nunca van la dirección ni el error entero: la dirección lleva la clave."""
+        for reintento in (False, True):
             try:
-                tiempo = leer(self._pedir(*punto))
-            except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
-                # Ni el error entero ni la dirección: lleva la clave.
-                log.warning("no se pudo traer el pronóstico: %s %s", type(e).__name__, getattr(e, "code", ""))
-                tiempo = None
-            with self._candado:
-                self._recordados.pop(punto, None)
-                self._recordados[punto] = tiempo, self._reloj() + (VALIDEZ if tiempo else VALIDEZ_FALLA)
-                while len(self._recordados) > RECORDADOS:                # salen los más viejos
-                    del self._recordados[next(iter(self._recordados))]
-        if tiempo is None:
-            raise PronosticoNoDisponible()
-        return tiempo
+                return leer(self._pedir(*punto))
+            except urllib.error.HTTPError as e:
+                estado, codigo, pide = e.code, _codigo(e), _segundos((e.headers or {}).get("Retry-After"))
+            except (OSError, http.client.HTTPException) as e:
+                log.warning("no se pudo traer el pronóstico: %s", type(e).__name__)
+                return None
+            except (ValueError, LookupError, TypeError, AttributeError, OverflowError) as e:
+                log.warning("el pronóstico vino con otra forma: %s", type(e).__name__)
+                return None
+            log.warning("no se pudo traer el pronóstico: HTTP %s, código %s", estado, codigo)
+            if estado in (401, 403):
+                log.error("WeatherAPI rechaza la cuenta (HTTP %s, código %s): revisar la clave y el cupo del mes", estado, codigo)
+                self._pausa_hasta = self._reloj() + ESPERA_CUENTA
+                return None
+            if reintento or not (estado == 429 or estado >= 500) or pide > MAXIMO_REINTENTO:
+                return None
+            self._dormir(pide)
+        return None
 
     def _pedir(self, latitud: Decimal, longitud: Decimal) -> dict:
-        datos = {"latitude": str(latitud), "longitude": str(longitud), "hourly": ",".join(_VARIABLES), "daily": "sunrise,sunset",
-                 "timezone": str(ZONA), "forecast_days": DIAS, "wind_speed_unit": "kmh"}
-        servidor = "api.open-meteo.com"
-        if self._clave:
-            servidor, datos["apikey"] = "customer-api.open-meteo.com", self._clave
-        with self._abrir(f"https://{servidor}/v1/forecast?{urllib.parse.urlencode(datos)}", timeout=self._espera) as r:
+        datos = {"key": self._clave, "q": f"{latitud},{longitud}", "days": DIAS, "aqi": "no", "alerts": "no"}
+        with self._abrir(f"{DIRECCION}?{urllib.parse.urlencode(datos)}", timeout=self._espera) as r:
             return json.loads(r.read())
 
 
-def _numero(valor) -> float | None:
+def _codigo(e: urllib.error.HTTPError) -> int | None:
+    """El código propio de WeatherAPI (2007: se acabó el cupo del mes)."""
+    try:
+        return int(json.loads(e.read(10_000))["error"]["code"])
+    except Exception:  # noqa: BLE001  es solo para el registro
+        return None
+
+
+def _segundos(texto: str | None) -> float:
+    """Retry-After. Sin él, o si viene como fecha, la espera de siempre."""
+    return float(texto) if texto and texto.isascii() and texto.isdigit() else ESPERA_REINTENTO
+
+
+def _numero(datos: dict, clave: str, minimo: float, maximo: float) -> float | None:
+    """None si no vino o es imposible: nunca se toma como 0. ValueError si no es un número."""
+    valor = datos.get(clave)
     if valor is None:
         return None
     if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not math.isfinite(valor):
         raise ValueError("un dato no es un número")
-    return float(valor)
+    return float(valor) if minimo <= valor <= maximo else None
 
 
-def _hora(texto: str) -> datetime:
-    return datetime.fromisoformat(texto).replace(tzinfo=ZONA)
+def _momento(h: dict) -> Momento:
+    # Con time_epoch y no con el texto: cerca de Bolivia la hora local del punto puede ser otra.
+    return Momento(datetime.fromtimestamp(h["time_epoch"], ZONA), _numero(h, "temp_c", -60, 60), _numero(h, "humidity", 0, 100),
+                   _numero(h, "wind_kph", 0, 400), _numero(h, "gust_kph", 0, 400), _numero(h, "precip_mm", 0, 2000),
+                   _numero(h, "chance_of_rain", 0, 100))
+
+
+def _dia(d: dict, momentos: list[Momento]) -> Dia:
+    """El resumen de un día. La ráfaga máxima y la dirección no vienen por día: salen de las horas, si están todas."""
+    dia, vientos, rafagas = d["day"], [m.viento for m in momentos], [m.rafaga for m in momentos]
+    rumbo = d["hour"][vientos.index(max(vientos))].get("wind_dir") if vientos and None not in vientos else None
+    return Dia(date.fromisoformat(d["date"]), _numero(dia, "totalprecip_mm", 0, 2000), _numero(dia, "daily_chance_of_rain", 0, 100),
+               _numero(dia, "maxwind_kph", 0, 400), max(rafagas) if rafagas and None not in rafagas else None, _RUMBOS.get(rumbo),
+               _numero(dia, "mintemp_c", -60, 60), _numero(dia, "maxtemp_c", -60, 60))
 
 
 def leer(datos: dict) -> Tiempo:
-    """La respuesta de Open-Meteo. ValueError, KeyError o TypeError si no tiene la forma esperada."""
-    por_hora, por_dia = datos["hourly"], datos["daily"]
-    columnas = [por_hora[v] for v in _VARIABLES]
-    momentos = tuple(Momento(_hora(h), *map(_numero, valores))
-                     for h, *valores in zip(por_hora["time"], *columnas, strict=True))
-    sol = tuple((_hora(a), _hora(b)) for a, b in zip(por_dia["sunrise"], por_dia["sunset"], strict=True))
-    if not momentos or not sol:
+    """La respuesta de WeatherAPI. ValueError, LookupError, TypeError, AttributeError u OverflowError si no tiene la forma
+    esperada."""
+    zona = ZoneInfo(datos["location"]["tz_id"])
+    momentos, sol, dias = [], [], []
+    for d in datos["forecast"]["forecastday"]:
+        del_dia = [_momento(h) for h in d["hour"]]
+        momentos += del_dia
+        dias.append(_dia(d, del_dia))
+        sol.append(tuple(datetime.strptime(f"{d['date']} {d['astro'][que]}", "%Y-%m-%d %I:%M %p").replace(tzinfo=zona).astimezone(ZONA)
+                         for que in ("sunrise", "sunset")))
+    if not momentos:
         raise ValueError("vino vacío")
-    return Tiempo(momentos, sol)
+    return Tiempo(tuple(momentos), tuple(sol), tuple(dias))

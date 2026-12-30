@@ -1,4 +1,4 @@
-"""La mejor ventana para pulverizar con mosquito en las próximas 48 horas (RF-46, pedido del 29/12/2026).
+"""La mejor ventana para pulverizar con mosquito en las próximas 24 horas (RF-46, pedidos del 29 y 30/12/2026).
 
 Reglas fijas sobre el pronóstico por hora (micampo/pronostico.py), sin modelo de lenguaje: con los mismos datos, siempre
 da lo mismo. Es una ayuda para planificar, no un permiso para aplicar: quien aplica mide en el lote y sigue el marbete.
@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from micampo.fechas import NOMBRES_DIA, ZONA
 from micampo.pronostico import Momento, Tiempo
 
-HORAS = 48
+HORAS = 24                               # con las 6 sin lluvia, siempre entra en los 3 días del pronóstico
 HORAS_SIN_LLUVIA = 6
 MINIMO_HORAS = 2
 DELTA_T = (2.0, 8.0, 10.0)               # mínimo, hasta dónde es buena y máximo
@@ -120,13 +120,13 @@ def _llueve(m: Momento) -> bool:
 def _evaluar(inicio: datetime, por_hora: dict[datetime, Momento], tiempo: Tiempo) -> _Hora:
     de_dia = _es_de_dia(inicio, tiempo.sol)
     puntas = [por_hora.get(inicio), por_hora.get(inicio + HORA)]
-    # La lluvia de cada hora viene anotada en la que termina.
-    siguientes = [por_hora.get(inicio + HORA * n) for n in range(1, HORAS_SIN_LLUVIA + 2)]
-    if (any(m is None or None in (m.temperatura, m.humedad, m.viento) for m in puntas) or puntas[1].rafaga is None
+    # WeatherAPI no aclara si la lluvia y la ráfaga anotadas a una hora son las de antes o las de después: se miran las dos.
+    siguientes = [por_hora.get(inicio + HORA * n) for n in range(HORAS_SIN_LLUVIA + 2)]
+    if (any(m is None or None in (m.temperatura, m.humedad, m.viento, m.rafaga) for m in puntas)
             or any(m is None or None in (m.lluvia, m.prob_lluvia) for m in siguientes)):
         return _Hora(inicio, de_dia, (), (), 0, ("sin_datos",), ())
     delta = tuple(delta_t(m.temperatura, m.humedad) for m in puntas)
-    viento, rafaga = tuple(m.viento for m in puntas), puntas[1].rafaga
+    viento, rafaga = tuple(m.viento for m in puntas), max(m.rafaga for m in puntas)
     motivos = [m for m, pasa in (
         ("lluvia", any(map(_llueve, siguientes))), ("viento_alto", max(viento) > VIENTO[2]),
         ("viento_bajo", min(viento) < (VIENTO[0] if de_dia else VIENTO_NOCHE)), ("delta_alto", max(delta) > DELTA_T[2]),

@@ -54,7 +54,7 @@ def test_las_rafagas_fuertes_se_avisan_con_el_numero():
 
 @pytest.mark.parametrize("dato", [{"lluvia": 0.1}, {"prob_lluvia": 40.0}])
 def test_sin_lluvia_en_la_hora_ni_en_las_seis_siguientes(dato):
-    """La lluvia anotada a las 17 cayó de 16 a 17: terminar a las 10 deja seis horas secas."""
+    """La lluvia anotada a las 17 puede haber caído de 16 a 17: terminar a las 10 deja seis horas secas."""
     r = v.calcular(tiempo({a_las(17): dato, a_las(17, 4): dato}), AHORA)
     assert (r.dia.desde, r.dia.hasta) == (a_las(8), a_las(10))
     assert v.calcular(tiempo({a_las(17): {"lluvia": 0.0, "prob_lluvia": 39.0}}), AHORA).dia.hasta == a_las(18)
@@ -84,9 +84,16 @@ def test_sin_un_dato_no_se_adivina(dato):
     assert (r.dia, r.motivo_dia) == (None, "faltan datos del pronóstico")
 
 
-def test_solo_mira_las_proximas_48_horas_y_nunca_lo_que_paso():
-    manana_bueno = {a_las(h, d): {"viento": 30.0} for d in (3, 4) for h in range(24)}
-    assert v.calcular(tiempo(manana_bueno), a_las(9)).dia is None            # el sábado a la tarde ya queda afuera
-    r = v.calcular(tiempo(), a_las(12.5))
-    assert r.dia.desde == a_las(8, 4)                                        # hoy quedan 5 horas; mañana, 10
-    assert v.calcular(tiempo(), a_las(12.5)) == v.calcular(tiempo(), a_las(12.5) + timedelta(minutes=20))
+def test_solo_mira_las_proximas_24_horas_y_nunca_lo_que_paso():
+    hoy_malo = {a_las(h): {"viento": 30.0} for h in range(24)}
+    assert v.calcular(tiempo(hoy_malo), a_las(9)).dia is None                # de mañana entra una sola hora
+    assert v.calcular(tiempo(hoy_malo), a_las(10)).dia.desde == a_las(8, 4)
+    r = v.calcular(tiempo(), a_las(14.5))
+    assert (r.dia.desde, r.dia.hasta) == (a_las(8, 4), a_las(15, 4))         # hoy quedan 3 horas; mañana, 7
+    assert v.calcular(tiempo(), a_las(14.5)) == v.calcular(tiempo(), a_las(14.5) + timedelta(minutes=20))
+
+
+def test_la_lluvia_y_la_rafaga_de_la_hora_en_que_arranca_tambien_cuentan():
+    """No se sabe si lo anotado a las 8 pasó antes o después de las 8."""
+    assert v.calcular(tiempo({a_las(8): {"lluvia": 1.0}}), AHORA).dia.desde == a_las(9)
+    assert v.calcular(tiempo({a_las(8): {"rafaga": 30.0}}), AHORA).dia.desde == a_las(9)
