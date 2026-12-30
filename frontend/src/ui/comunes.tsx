@@ -96,8 +96,10 @@ export function Encabezado({ titulo, detalle, volver, donde, paisaje = false }: 
     <header className={`pantalla__encabezado${paisaje ? " pantalla__encabezado--paisaje" : ""}`}>
       <div className="pantalla__textos">
         {volver ? (
-          <Link className="pantalla__volver" to={volver.a} state={volver.estado}>
-            <Icono nombre="volver" tamano={20} />{volver.texto}
+          <Link className="pantalla__volver" title="Volver" to={volver.a} state={volver.estado}>
+            <Icono nombre="volver" tamano={compu ? 20 : 28} />
+            {/* En el celular va solo la flecha, en la esquina: a dónde vuelve lo dice el lector de pantalla. */}
+            <span className={compu ? undefined : "solo-lector"}>{volver.texto}</span>
           </Link>
         ) : lugar && <p className="pantalla__donde">{lugar}</p>}
         <h1>{titulo}</h1>
