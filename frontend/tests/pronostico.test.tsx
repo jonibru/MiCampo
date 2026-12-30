@@ -221,6 +221,7 @@ it("sin zonas de lluvia, el pop up lo dice", async () => {
 
 describe("agregar zona o campo", () => {
   beforeEach(conZonas);
+  beforeEach(() => { estadoSimulada().campos.find((c) => c.id === "ca-2")!.ubicacion = PUNTO; });
 
   async function agregar(usuario: Parameters<typeof abrirPopUp>[0], lugar: RegExp, titulo: string) {
     await usuario.click((await abrirPopUp(usuario, "Seleccionar zona")).getByRole("button", { name: "Agregar zona o campo" }));
@@ -271,14 +272,14 @@ describe("agregar zona o campo", () => {
     expect(pedidos).toEqual(["GET /api/puntos-lluvia/p-casa/pronostico", "PATCH /api/puntos-lluvia/p-casa", "GET /api/puntos-lluvia/p-casa/pronostico"]);
   });
 
-  it("muestra una sola lista, primero las zonas; no ofrece crear una ni las archivadas, y avisa si el campo hereda", async () => {
+  it("muestra una sola lista, con todas las zonas en uso y solo los campos con ubicación propia", async () => {
     const { usuario } = abrir("dueno");
     await usuario.click((await abrirPopUp(usuario, "Seleccionar zona")).getByRole("button", { name: "Agregar zona o campo" }));
     const lista = within(await screen.findByRole("list", { name: "Zonas y campos" }));
     expect(lista.getAllByRole("button").map((b) => b.querySelector(".lista__principal")!.textContent))
-      .toEqual(["Zona · Casa", "Zona · Rivas", "Campo · El Bajo", "Campo · La Loma"]);
-    await usuario.click(lista.getByRole("button", { name: /^Campo · La Loma/ }));
-    expect(await screen.findByText(/Ubicación heredada de Casa. Si le cargás una propia, usa esa/)).toBeInTheDocument();
+      .toEqual(["Zona · Casa", "Zona · Rivas", "Campo · El Bajo"]);
+    expect(lista.getByRole("button", { name: /^Zona · Rivas/ })).toHaveTextContent("Sin ubicación. Tocá para cargarla.");
+    expect(screen.getByText(/¿Falta un campo\? Cargale la ubicación en Más, Campos y lotes/)).toBeInTheDocument();
   });
 
   it("si no se pudo guardar, lo dice y no se cierra", async () => {

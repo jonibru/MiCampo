@@ -7,7 +7,7 @@ import type { Lugar } from "../../api/pronostico";
 import type { PuntoLluvia } from "../../api/tipos";
 import { Aviso, Cargando, Dialogo, useUnaVez } from "../../ui/comunes";
 import { AvisoReintentar } from "../../ui/Dato";
-import { CampoUbicacion, FORMATO_UBICACION, leerPunto, origenUbicacion, textoUbicacion } from "../../ui/Ubicacion";
+import { CampoUbicacion, FORMATO_UBICACION, leerPunto, textoUbicacion } from "../../ui/Ubicacion";
 
 // Los pop ups del pronóstico (pedidos del 30/12/2026): elegir una zona de lluvia para ver el suyo y, desde ahí, cargarle la
 // ubicación a una zona o a un campo, sin salir de Lluvias.
@@ -71,17 +71,18 @@ function useLugares() {
   return { espera, zonas: consultaZonas.data?.puntos ?? [], campos: consultaCampos.data?.campos ?? [] };
 }
 
-/** Solo el dueño. En una sola lista, primero las zonas y después los campos. Son los que ya existen: una zona nueva cambiaría el
- *  promedio de lluvia. */
+/** Solo el dueño. En una sola lista, primero las zonas y después los campos. Van todas las zonas, para que
+ *  se les cargue la ubicación, y solo los campos que tienen una propia: a los demás se la cargan en Campos y lotes (pedido del
+ *  30/12/2026). No se crea una zona: cambiaría el promedio de lluvia. */
 export function AgregarLugar({ elegir, alCerrar }: { elegir: (l: Lugar) => void; alCerrar: () => void }) {
   const { espera, zonas, campos } = useLugares();
   const lista = [
-    ...[...zonas].sort(porNombre).map((z) => ({ tipo: "zona" as const, clase: "Zona", id: z.id, nombre: z.nombre, detalle: z.ubicacion ? "Con ubicación" : "Sin ubicación" })),
-    ...[...campos].sort(porNombre).map((c) => ({ tipo: "campo" as const, clase: "Campo", id: c.id, nombre: c.nombre, detalle: origenUbicacion(c) ?? "Sin ubicación" })),
+    ...[...zonas].sort(porNombre).map((z) => ({ tipo: "zona" as const, clase: "Zona", id: z.id, nombre: z.nombre, detalle: z.ubicacion ? "Con ubicación" : "Sin ubicación. Tocá para cargarla." })),
+    ...campos.filter((c) => c.ubicacion).sort(porNombre).map((c) => ({ tipo: "campo" as const, clase: "Campo", id: c.id, nombre: c.nombre, detalle: "Ubicación propia" })),
   ];
   return (
     <Dialogo titulo="Agregar zona o campo" clase="firme" alCerrar={alCerrar}>
-      {espera ?? (lista.length === 0 ? <p className="vacio">Todavía no hay campos ni zonas de lluvia.</p> : (
+      {espera ?? (lista.length === 0 ? <p className="vacio">Todavía no hay zonas de lluvia ni campos con ubicación.</p> : (
         <>
           <p className="suave">Elegí a cuál le cargás la ubicación. {VALE_PARA_TODOS}</p>
           <ul className="zonas" aria-label="Zonas y campos">
@@ -98,6 +99,7 @@ export function AgregarLugar({ elegir, alCerrar }: { elegir: (l: Lugar) => void;
           </ul>
         </>
       ))}
+      <p className="suave">¿Falta un campo? Cargale la ubicación en Más, Campos y lotes, con Editar.</p>
       <div className="botones"><button type="button" className="boton" onClick={alCerrar}>Cerrar</button></div>
     </Dialogo>
   );
@@ -109,7 +111,6 @@ export function CargarUbicacion({ lugar, alGuardar, alCerrar }: { lugar: Lugar; 
   const zona = lugar.tipo === "zona" ? zonas.find((z) => z.id === lugar.id) : undefined;
   const campo = lugar.tipo === "campo" ? campos.find((c) => c.id === lugar.id) : undefined;
   const actual = (zona ?? campo)?.ubicacion;
-  const heredada = campo && !actual ? origenUbicacion(campo) : null;
 
   const [coordenadas, ponerCoordenadas] = useState("");
   const [error, setError] = useState<{ ubicacion?: string; general?: string }>({});
@@ -148,7 +149,6 @@ export function CargarUbicacion({ lugar, alGuardar, alCerrar }: { lugar: Lugar; 
           {error.general && <Aviso tipo="error">{error.general}</Aviso>}
           {zona && <p className="nota">{VALE_PARA_TODOS}</p>}
           {actual && <Aviso tipo="atencion">Ya tiene una: {textoUbicacion(actual)}. Si guardás otra, la reemplaza.</Aviso>}
-          {heredada && <Aviso tipo="atencion">{heredada}. Si le cargás una propia, usa esa.</Aviso>}
           <CampoUbicacion rotulo="Ubicación" valor={coordenadas} cambiar={ponerCoordenadas} error={error.ubicacion}>
             Podés copiar los números de Google Maps.
           </CampoUbicacion>

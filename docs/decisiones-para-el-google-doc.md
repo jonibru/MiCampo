@@ -725,7 +725,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 > El pronóstico de Lluvias se ve por día o cada 3 horas, en bloques fijos de 0 a 3, de 3 a 6 y así hasta las 24, desde el que está en curso hasta el fin del tercer día. Cada bloque lleva la lluvia que suma, la probabilidad, el viento y las ráfagas más altos y la temperatura mínima y máxima. Si a una de sus horas le falta un dato, ese dato no se muestra (30/12/2026).
 >
-> "Seleccionar zona" abre la lista de zonas de lluvia, con los campos y lotes que usan cada una, y muestra el pronóstico de la elegida. Es solo para mirar: no cambia las zonas de los campos. Lo usan el dueño y el encargado. Desde ahí, "Agregar zona o campo", solo para el dueño, muestra en una sola lista las zonas y después los campos que ya existen, y le carga la ubicación al que se elija. La de una zona vale para todos sus campos, salvo el que tenga una propia (30/12/2026).
+> "Seleccionar zona" abre la lista de zonas de lluvia, con los campos y lotes que usan cada una, y muestra el pronóstico de la elegida. Es solo para mirar: no cambia las zonas de los campos. Lo usan el dueño y el encargado. Desde ahí, "Agregar zona o campo", solo para el dueño, muestra en una sola lista todas las zonas y después los campos que ya tienen ubicación propia, y le carga o le cambia la ubicación al que se elija. La de una zona vale para todos sus campos, salvo el que tenga una propia. A un campo sin ubicación se la carga en Campos y lotes (30/12/2026).
 
 #### Registro de decisiones, filas nuevas
 
