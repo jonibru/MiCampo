@@ -24,6 +24,14 @@ FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consult
                  "lluvias, costos y ventas.")
 # Un video o un archivo de un tipo que no se lee (informe del 28/12/2026): se dice qué mandar.
 ARCHIVO_NO_SE_LEE = "Ese archivo no lo puedo leer. Mandame una foto o un PDF."
+UBICACION_DE_UNO = "¿Guardo esta ubicación para {campo}? La uso para decirte cuándo conviene pulverizar."
+UBICACION_DE_CUAL = "¿De qué campo es esta ubicación? La uso para decirte cuándo conviene pulverizar."
+UBICACION_GUARDADA = "Listo, guardé la ubicación de {campo}. Ya podés preguntarme «¿cuándo puedo fumigar en {campo}?»."
+UBICACION_NO_GUARDADA = "Listo, no la guardé."
+UBICACION_NO_SIRVE = "Esa ubicación no me sirve: tiene que ser un punto en la Argentina."
+UBICACION_SOLO_DUENO = "La ubicación de un campo la carga solo el dueño."
+UBICACION_SIN_CAMPOS = "Todavía no hay campos cargados. Creá uno en el panel y después mandame la ubicación."
+UBICACION_DESPUES = "La ubicación no la guardé: mandámela de nuevo cuando terminemos con esto."
 AUDIO_NO_DISPONIBLE = "Todavía no puedo escuchar audios. Mandámelo por escrito, por favor."
 AUDIO_SIN_TEXTO = "No entendí nada en el audio. ¿Me lo mandás de nuevo o por escrito?"
 AUDIO_LARGO = "El audio es muy largo. Mandámelo en partes de hasta 3 minutos, o por escrito."
@@ -280,6 +288,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "«costos de este mes», «comparame con el año pasado»\n\n"
              "🛒 *Compras*\n«pasame las compras de la última semana», «¿a cuánto pagué el cletodim la última vez?»\n\n"
              "📈 *Cuánto te deja un lote*\n«¿cuánto me deja el lote 3?», «¿y si rinde 2.500 kilos?», «¿con cuánto empato?»\n\n"
+             "💦 *Cuándo conviene pulverizar*\n«¿cuándo puedo fumigar Las 80?». Antes mandame la ubicación del campo por acá.\n\n"
              "👤 *Quién cargó algo*\n«¿quién cargó la pulverización de hoy del lote frente?»")
     if panel_url:
         de = f" de {establecimiento}" if establecimiento else ""

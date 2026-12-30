@@ -10,6 +10,7 @@ import { AvisoReintentar } from "../../ui/Dato";
 import { Dibujo } from "../../ui/dibujos";
 import { ParaPagarLabor } from "../../ui/margen";
 import { TablaTachadas, useDesdeArriba } from "../../ui/ordenes";
+import { VentanaParaPulverizar } from "./VentanaParaPulverizar";
 import { useVolver } from "../../ui/volver";
 import { fechaLarga, momento } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
@@ -84,6 +85,8 @@ export function DetalleOrden() {
           <dt>Fecha</dt><dd>{fechaLarga(o.fecha)}</dd>
         </dl>
       </section>
+
+      {!anulada && !o.labor && o.equipo.codigo === "mosquito" && <VentanaParaPulverizar id={o.id} />}
 
       <section className="hoja" aria-label="Qué va en cada tachada">
         <h2 className="hoja__titulo">Qué va en cada tachada</h2>

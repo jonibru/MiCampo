@@ -1,7 +1,9 @@
 // API simulada: órdenes para el plaguero (docs/api-panel.md, "Órdenes para el plaguero"). Mismas reglas y mensajes que
 // micampo/operaciones/ordenes.py. Marcarla como hecha carga la labor con los handlers de labores, como el backend.
 import { getResponse, http, HttpResponse } from "msw";
-import type { EquipoOrden, Labor, ListaOrdenes, Orden } from "../tipos";
+import { AVISO_PRONOSTICO, FUENTE_PRONOSTICO } from "../pronostico";
+import type { EquipoOrden, Labor, ListaOrdenes, Orden, VentanaOrden } from "../tipos";
+import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { sinCeros } from "../../util/fracciones";
 import { calcularTachadas } from "../../util/tachadas";
@@ -62,6 +64,26 @@ function aOrden(estado: EstadoSim, o: OrdenSim, u: UsuarioSim): Orden {
     puede_anular: !labor && (u.rol === "dueno" || o.creado_por === u.id),
   };
   return { ...orden, texto_whatsapp: textoWhatsapp(orden) };
+}
+
+function ventana(estado: EstadoSim, o: OrdenSim): VentanaOrden {
+  if (o.equipo !== "mosquito" || laborDe(estado, o)) return { estado: "no_corresponde" };
+  const campo = estado.campos.find((c) => c.id === estado.lotes.find((l) => l.id === o.lote_id)!.campo_id)!;
+  if (!campo.ubicacion) return { estado: "sin_ubicacion" };
+  const dia = (d: string, desde: number, hasta: number) => ({
+    cuando: `${new Date(`${d}T12:00:00Z`).toLocaleDateString("es-AR", { weekday: "long", timeZone: "UTC" })} ${Number(d.slice(8))}/${Number(d.slice(5, 7))} de ${desde} a ${hasta} h`,
+    desde: `${d}T${String(desde).padStart(2, "0")}:00:00-03:00`, hasta: `${d}T${hasta}:00:00-03:00`,
+  });
+  const manana = sumarDias(estado.hoy, 1);
+  return estado.ventana ?? {
+    estado: "lista",
+    dia: { ...dia(manana, 8, 11), con_cuidado: false, avisos: [], resumen: "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17. Sin lluvia probable hasta 6 horas después." },
+    noche: { ...dia(estado.hoy, 20, 23), con_cuidado: true, avisos: ["Puede haber inversión térmica: fijate que el aire se mueva antes de arrancar."],
+      resumen: "Delta T de 2 a 4, viento de 11 a 13 km/h, ráfagas de hasta 16. Sin lluvia probable hasta 6 horas después." },
+    nota: "Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
+    fuente: FUENTE_PRONOSTICO,
+    aviso: AVISO_PRONOSTICO,
+  };
 }
 
 export function handlersOrdenes(obtener: () => EstadoSim) {
@@ -149,6 +171,14 @@ export function handlersOrdenes(obtener: () => EstadoSim) {
       if (e instanceof Response) return e;
       const o = vigente(e.estado, params.id);
       return o ? HttpResponse.json({ ...aOrden(e.estado, o, e.u), para_pagar: laborDe(e.estado, o) ? null : paraPagar(e.estado, o, e.u) } satisfies Orden) : noExiste(NO_EXISTE);
+    }),
+
+    http.get("*/api/ordenes/:id/ventana", ({ request, params }) => {
+      const e = entrar(request);
+      if (e instanceof Response) return e;
+      const o = vigente(e.estado, params.id);
+      if (!o) return noExiste(NO_EXISTE);
+      return HttpResponse.json(ventana(e.estado, o));
     }),
 
     http.get("*/api/ordenes/:id/pdf", ({ request, params }) => {

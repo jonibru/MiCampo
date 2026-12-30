@@ -1,0 +1,93 @@
+"""«¿Cuándo puedo fumigar Las 80?»: la mejor ventana para pulverizar de las próximas 24 horas (RF-46, RB-17; pedidos
+del 29 y 30/12/2026).
+
+El modelo solo elige el lote o el campo. La ventana sale de operaciones/ventana.py, la misma cuenta que muestra la orden en
+el panel. El pronóstico se pide antes, fuera de la transacción (worker.py): acá llega resuelto en `Clima`. La ven el dueño y
+el encargado: no lleva importes (RB-18).
+"""
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime
+
+import psycopg
+
+from micampo.bot import consulta_lote
+from micampo.operaciones.campos import Campo, Ubicacion, listar_campos
+from micampo.operaciones.ventana import MEDIR, Ventana, calcular
+from micampo.pronostico import AVISO, FUENTE, Pronostico, PronosticoNoDisponible, Tiempo
+
+MAX_CAMPOS = 4
+FALTA = "¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿cuándo puedo fumigar Las 80?»."
+SIN_UBICACION = ("Para decirte cuándo conviene pulverizar necesito saber dónde queda {campo}. El dueño puede mandarme la ubicación "
+                 "por acá (el clip o el +, Ubicación) o cargarla en el panel, en Campos y lotes.")
+SIN_PRONOSTICO = "Ahora no puedo ver el pronóstico. Probá de nuevo en un rato."
+PIE = f"Pronóstico: {FUENTE['nombre']}. {AVISO}"
+
+
+@dataclass(frozen=True)
+class Clima:
+    """El pronóstico de cada ubicación (el que no está, no se pudo traer) y la hora de la pregunta."""
+    ahora: datetime
+    tiempos: dict[Ubicacion, Tiempo] = field(default_factory=dict)
+
+
+def _campos(conn: psycopg.Connection, eleccion: dict) -> tuple[str, list[Campo]] | str:
+    """Cómo se nombra el lugar y sus campos, o el texto para responder si no se sabe cuál es."""
+    lugar = consulta_lote.resolver_lugar(conn, eleccion.get("lote"), eleccion.get("campo"), falta=FALTA,
+                                         pregunta="¿cuándo puedo fumigar", todo=True)
+    if isinstance(lugar, str):
+        return lugar
+    ids = set(lugar.lote_ids)
+    return lugar.en, [c for c in listar_campos(conn) if ids & {l.id for l in c.lotes}]
+
+
+def ubicaciones(conn: psycopg.Connection, eleccion: dict) -> list[Ubicacion]:
+    """Los puntos de los que hace falta el pronóstico."""
+    r = _campos(conn, eleccion)
+    return [] if isinstance(r, str) else [c.ubicacion for c in r[1] if c.ubicacion][:MAX_CAMPOS]
+
+
+def pedir(pronostico: Pronostico | None, puntos: Iterable[Ubicacion], ahora: datetime) -> Clima:
+    tiempos = {}
+    for u in dict.fromkeys(puntos):
+        try:
+            if pronostico is not None:
+                tiempos[u] = pronostico.tiempo(u.latitud, u.longitud)
+        except PronosticoNoDisponible:
+            pass
+    return Clima(ahora, tiempos)
+
+
+def _parte(titulo: str, v: Ventana | None, motivo: str | None) -> str:
+    if v is None:
+        return f"{titulo}: no encontré una buena, {motivo}."
+    return "\n".join([f"{titulo}: {v.cuando}{', con cuidado' if v.avisos else ''}.", v.resumen, *(f"- {a}" for a in v.avisos)])
+
+
+def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> tuple[str, dict]:
+    detalle = {"consulta": "ventana"}
+    r = _campos(conn, eleccion)
+    if isinstance(r, str):
+        return r, {**detalle, "resultado": "sin_lugar"}
+    donde, campos = r
+    con = [c for c in campos if c.ubicacion]
+    if not con:
+        cual = campos[0].nombre if len(campos) == 1 else "cada campo"
+        return SIN_UBICACION.format(campo=cual), {**detalle, "resultado": "sin_ubicacion"}
+    if clima is None or not any(c.ubicacion in clima.tiempos for c in con[:MAX_CAMPOS]):
+        return SIN_PRONOSTICO, {**detalle, "resultado": "sin_pronostico"}
+    partes = []
+    for c in con[:MAX_CAMPOS]:
+        tiempo = clima.tiempos.get(c.ubicacion)
+        partes.append(f"Para pulverizar en {donde if len(campos) == 1 else c.nombre} con mosquito, en las próximas 24 horas:")
+        if tiempo is None:
+            partes[-1] += f"\n{SIN_PRONOSTICO}"
+            continue
+        v = calcular(tiempo, clima.ahora)
+        partes += [_parte("De día", v.dia, v.motivo_dia), _parte("De noche o cerca del amanecer y el atardecer", v.noche, v.motivo_noche)]
+    faltan = [c.nombre for c in campos if not c.ubicacion]
+    if faltan:
+        partes.append(f"Sin ubicación cargada: {', '.join(faltan)}.")
+    if len(con) > MAX_CAMPOS:
+        partes.append(f"Tenés {len(con)} campos: para ver los demás, preguntame por cada uno.")
+    return "\n\n".join([*partes, f"{MEDIR}\n{PIE}"]), {**detalle, "resultado": "lista", "campos": [str(c.id) for c in con[:MAX_CAMPOS]]}

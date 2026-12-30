@@ -16,6 +16,25 @@ describe("volver", () => {
     expect(await screen.findByRole("region", { name: "Últimos trabajos" })).toBeInTheDocument();
   });
 
+  it("desde Inicio, Lotes vuelve a Inicio; desde la barra no hay a dónde volver", async () => {
+    const { usuario } = abrir("dueno", "/inicio");
+    await usuario.click(await screen.findByRole("link", { name: /lotes · \d+ campos?/ }));
+    await screen.findByRole("heading", { name: "Lotes" });
+    expect(volver()).toHaveTextContent("Inicio");
+    await usuario.click(volver());
+    await screen.findByRole("region", { name: "Últimos trabajos" });
+    await usuario.click(within(screen.getByRole("navigation", { name: "Secciones" })).getByRole("link", { name: "Lotes" }));
+    await screen.findByRole("heading", { name: "Lotes" });
+    expect(volver()).toBeNull();
+  });
+
+  it("en el celular el botón es solo la flecha: a dónde vuelve queda para el lector de pantalla", async () => {
+    abrir("dueno", "/gastos");
+    await screen.findByRole("heading", { name: "Gastos" });
+    expect(within(screen.getByRole("banner")).getByRole("link", { name: "Más" })).toHaveAttribute("title", "Volver");
+    expect(volver().querySelector("span")).toHaveClass("solo-lector");
+  });
+
   it("sin origen (entrando directo) vuelve a la sección por defecto", async () => {
     abrir("dueno", "/lluvias");
     await screen.findByRole("heading", { name: "Lluvias" });

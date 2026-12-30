@@ -1,12 +1,12 @@
 import { falloSinDatos } from "../api/consultas";
 import { useState, type FormEvent } from "react";
 import {
-  useArchivarCampo, useBorrarCampo, useBorrarLote, useCampos, useCrearCampo, useCrearLote, useEditarLote, useRenombrarCampo,
+  useArchivarCampo, useBorrarCampo, useBorrarLote, useCampos, useCrearCampo, useCrearLote, useEditarLote, useEditarCampo,
 } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
 import { useCerrarLote } from "../api/labores";
 import { nombreZonas, usePuntosLluvia } from "../api/lluvias";
-import type { Alquileres, Campo, DatosLote, Lote, ZonaLluvia } from "../api/tipos";
+import type { Alquileres, Campo, DatosLote, Lote, Ubicacion, ZonaLluvia } from "../api/tipos";
 import { useAlquileres } from "../api/referencias";
 import { puedeVerTodo, useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, useUnaVez } from "../ui/comunes";
@@ -138,17 +138,20 @@ function TarjetaCampo({ campo, esDueno, alquileres, abrir }: { campo: Campo; esD
 
 function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () => void }) {
   const [nombre, setNombre] = useState(campo?.nombre ?? "");
-  const [error, setError] = useState<{ campo?: string; general?: string }>({});
+  const antes = campo?.ubicacion ? `${campo.ubicacion.latitud}, ${campo.ubicacion.longitud}` : "";
+  const [punto, setPunto] = useState(antes);
+  const [error, setError] = useState<{ campo?: string; ubicacion?: string; general?: string }>({});
   const [confirmaBorrar, setConfirmaBorrar] = useState(false);
   const unaVez = useUnaVez();
   const crear = useCrearCampo();
-  const renombrar = useRenombrarCampo();
+  const editar = useEditarCampo();
   const archivar = useArchivarCampo();
   const borrar = useBorrarCampo();
-  const ocupado = crear.isPending || renombrar.isPending || archivar.isPending || borrar.isPending;
+  const ocupado = crear.isPending || editar.isPending || archivar.isPending || borrar.isPending;
 
   function mostrar(err: unknown) {
     if (err instanceof ErrorApi && err.campo === "nombre") setError({ campo: err.message });
+    else if (err instanceof ErrorApi && err.campo === "ubicacion") setError({ ubicacion: err.message });
     else setError({ general: err instanceof Error ? err.message : "No se pudo guardar." });
   }
 
@@ -160,7 +163,12 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
       if (!n) return setError({ campo: "Escribí el nombre del campo." });
       try {
         if (campo === null) await crear.mutateAsync(n);
-        else if (n !== campo.nombre) await renombrar.mutateAsync({ id: campo.id, nombre: n });
+        else {
+          const ubicacion = leerPunto(punto);
+          if (ubicacion === undefined) return setError({ ubicacion: "Van la latitud y la longitud, por ejemplo -33.12345, -61.54321." });
+          const datos = { ...(n !== campo.nombre && { nombre: n }), ...(punto.trim() !== antes && { ubicacion }) };
+          if (Object.keys(datos).length) await editar.mutateAsync({ id: campo.id, datos });
+        }
         alCerrar();
       } catch (err) {
         mostrar(err);
@@ -205,6 +213,7 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
             aria-invalid={!!error.campo} aria-describedby={error.campo ? "campo-nombre-error" : undefined} />
           {error.campo && <span id="campo-nombre-error" className="campo__error">{error.campo}</span>}
         </div>
+        {campo && <CampoUbicacion valor={punto} cambiar={setPunto} error={error.ubicacion} />}
         <div className="botones">
           <button type="button" className="boton" onClick={alCerrar} disabled={ocupado}>Cancelar</button>
           <button type="submit" className="boton boton--principal" disabled={ocupado}>{ocupado ? "Guardando…" : "Guardar"}</button>
@@ -221,6 +230,43 @@ function DialogoCampo({ campo, alCerrar }: { campo: Campo | null; alCerrar: () =
         </div>
       )}
     </Dialogo>
+  );
+}
+
+/** "-33.12345, -61.54321", como lo copia Google Maps. Null si está vacío; undefined si no son dos números. */
+function leerPunto(texto: string): Ubicacion | null | undefined {
+  if (!texto.trim()) return null;
+  const m = /^\(?\s*(-?\d+(?:[.,]\d+)?)(?:\s*[,;]\s*|\s+)(-?\d+(?:[.,]\d+)?)\s*\)?$/.exec(texto.trim().replace(/[−–]/g, "-"));
+  return m ? { latitud: m[1].replace(",", "."), longitud: m[2].replace(",", ".") } : undefined;
+}
+
+/** Dónde queda el campo, para el pronóstico de la ventana para pulverizar (RF-46). Opcional. */
+function CampoUbicacion({ valor, cambiar, error }: { valor: string; cambiar: (v: string) => void; error?: string }) {
+  const [buscando, setBuscando] = useState(false);
+  const [fallo, setFallo] = useState(false);
+  function usarLaMia() {
+    setBuscando(true);
+    setFallo(false);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => { cambiar(`${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`); setBuscando(false); },
+      () => { setFallo(true); setBuscando(false); },
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 },
+    );
+  }
+  return (
+    <div className="campo">
+      <label htmlFor="campo-ubicacion">Ubicación (opcional)</label>
+      <input id="campo-ubicacion" value={valor} onChange={(e) => cambiar(e.target.value)} autoComplete="off" placeholder="-33.12345, -61.54321"
+        aria-invalid={!!error} aria-describedby={error ? "campo-ubicacion-error" : "campo-ubicacion-ayuda"} />
+      {error && <span id="campo-ubicacion-error" className="campo__error">{error}</span>}
+      {"geolocation" in navigator && (
+        <button type="button" className="boton boton--chico" onClick={usarLaMia} disabled={buscando}>{buscando ? "Buscando…" : "Usar mi ubicación"}</button>
+      )}
+      {fallo && <span className="campo__error" role="alert">No se pudo obtener tu ubicación. Fijate que el celular la tenga prendida y permitida.</span>}
+      <span id="campo-ubicacion-ayuda" className="campo__ayuda">
+        Para decirte cuándo conviene pulverizar. Si no estás en el campo, copiá los números de Google Maps o mandale la ubicación al bot por WhatsApp.
+      </span>
+    </div>
   );
 }
 

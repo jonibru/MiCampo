@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +31,7 @@ from micampo.fechas import ahora
 from micampo.panel import rutas as rutas_panel
 from micampo.panel.auth import VerificadorTokens
 from micampo.panel.limites import MAXIMO_ALTAS, VENTANA_ALTAS, LimiteCuerpo, LimitePedidos
+from micampo.pronostico import Pronostico, WeatherApi
 
 log = logging.getLogger(__name__)
 
@@ -42,15 +43,17 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
               transcriptor: Transcriptor | None = None,
               limite_pedidos: LimitePedidos | None = None, panel_url: str | None = None,
               saludar: bool = False, cuentas: Cuentas | None = None, limite_altas: LimitePedidos | None = None,
-              bot_telefono: str | None = None, version: str | None = None) -> FastAPI:
+              bot_telefono: str | None = None, version: str | None = None, pronostico: Pronostico | None = None) -> FastAPI:
     """origenes_panel: las direcciones desde las que el navegador puede llamar a /api (CORS); sin ninguna, solo
     el mismo origen. panel_url: el link que nombra la ayuda del bot. saludar: el primer mensaje del día empieza con
     "Hola {nombre}". limite_pedidos: por cuenta del panel; por defecto, 300 por minuto (micampo.panel.limites).
     cuentas: crea las cuentas de Supabase Auth; sin ella no hay altas (RF-23). limite_altas: intentos de alta, entre
     todos. bot_telefono: el número del bot, para el link de WhatsApp del panel. version: el commit que corre, para
-    /salud."""
+    /salud. pronostico: el de cada campo y la ventana de pulverización; sin él, el panel y el bot dicen que no está
+    disponible."""
     aviso, parar = threading.Event(), threading.Event()
-    worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor, panel_url, saludar, almacen_documentos)
+    worker = Worker(pool, canal, modelo, reloj, almacen, transcriptor, panel_url, saludar, almacen_documentos,
+                    pronostico)
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI):
@@ -71,7 +74,7 @@ def crear_app(pool: ConnectionPool, canal: Canal, modelo: ModeloLenguaje, secret
                            expose_headers=["Retry-After"])   # el panel espera eso antes de reintentar
     app.add_middleware(LimiteCuerpo)            # 1 MB por pedido, también el webhook
     rutas_panel.instalar(app, pool, verificador or VerificadorTokens(), reloj, limite_pedidos or LimitePedidos(),
-                         cuentas, limite_altas or LimitePedidos(MAXIMO_ALTAS, VENTANA_ALTAS), bot_telefono)
+                         cuentas, limite_altas or LimitePedidos(MAXIMO_ALTAS, VENTANA_ALTAS), bot_telefono, pronostico)
 
     @app.get("/salud")
     def salud():
@@ -158,6 +161,11 @@ def crear_app_desde_entorno() -> FastAPI:
         cuentas = CuentasSupabase(config.supabase_url, config.supabase_clave_secreta)
     else:
         log.warning("no se pueden crear cuentas desde el panel: faltan SUPABASE_URL o SUPABASE_SECRET_KEY")
+    pronostico = None
+    if config.weatherapi_key:
+        pronostico = WeatherApi(config.weatherapi_key, timedelta(minutes=config.pronostico_minutos))
+    else:
+        log.warning("no hay pronóstico: falta WEATHERAPI_KEY")
     return crear_app(
         pool=crear_pool(config.database_url),
         canal=CanalWhatsApp(config.whatsapp_token, config.whatsapp_phone_number_id, config.whatsapp_api_version),
@@ -175,5 +183,6 @@ def crear_app_desde_entorno() -> FastAPI:
         cuentas=cuentas,
         bot_telefono=config.bot_telefono,
         version=config.version,
+        pronostico=pronostico,
     )
 

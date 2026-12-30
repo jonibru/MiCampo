@@ -6,6 +6,7 @@ preparación, y se rechaza si ese ciclo tiene labores con más ha; los ciclos ce
 no cambian (RN-12, RN-34, decisión del 4/12/2026; lo hace la base).
 Cada campo puede tener una o dos zonas de lluvia, y cada lote las propias (RF-35, pedido del 29/12/2026): las del lote le
 ganan a las del campo, y sin ninguna vale el promedio de todas. Los mm los calcula micampo/operaciones/lluvias.py.
+Cada campo puede tener su ubicación (un punto, 29/12/2026): con ella se pide el pronóstico (operaciones/ventana.py).
 """
 from dataclasses import dataclass
 from datetime import date
@@ -21,6 +22,7 @@ from micampo.operaciones.puntos_lluvia import Zona, validar_zonas, zonas_por_id
 HA_MAXIMO = Decimal("9999999999.99")
 _NO_EXISTE_CAMPO = "El campo no existe."
 _NO_EXISTE_LOTE = "El lote no existe."
+_LATITUDES, _LONGITUDES = (Decimal(-56), Decimal(-21)), (Decimal(-74), Decimal(-53))      # Argentina
 _LOTE_REPETIDO = "Ya hay un lote con ese nombre en este campo."
 
 
@@ -58,12 +60,19 @@ class Lote:
 
 
 @dataclass(frozen=True)
+class Ubicacion:
+    latitud: Decimal
+    longitud: Decimal
+
+
+@dataclass(frozen=True)
 class Campo:
     id: UUID
     nombre: str
     archivado: bool
     lotes: list[Lote]
     zonas: tuple[Zona, ...] = ()                 # vacía: el promedio de todas
+    ubicacion: Ubicacion | None = None
 
 
 def crear_campo(conn: psycopg.Connection, nombre: str) -> UUID:
@@ -78,6 +87,25 @@ def renombrar_campo(conn: psycopg.Connection, campo_id: UUID, nombre: str) -> No
     nombre = texto(nombre, "nombre", "el nombre")
     with errores_de_la_base(duplicado="Ya hay un campo con ese nombre."):
         fila = conn.execute("update campo set nombre = %s where id = %s returning id", (nombre, campo_id)).fetchone()
+    if fila is None:
+        raise NoExiste(_NO_EXISTE_CAMPO)
+
+
+def preparar_ubicacion(latitud, longitud) -> Ubicacion:
+    """Un punto en la Argentina, en grados decimales. Frena un signo olvidado o los números al revés."""
+    lat, lon = (numero(v, "ubicacion", nombre, positivo=False)
+                for v, nombre in ((latitud, "la latitud"), (longitud, "la longitud")))
+    if not (_LATITUDES[0] <= lat <= _LATITUDES[1] and _LONGITUDES[0] <= lon <= _LONGITUDES[1]):
+        raise ErrorValidacion("Ese punto no está en la Argentina. Fijate los números y los signos menos.", "ubicacion")
+    return Ubicacion(*(v.quantize(Decimal("0.00001"), ROUND_HALF_UP) for v in (lat, lon)))
+
+
+def ubicar_campo(conn: psycopg.Connection, campo_id: UUID, ubicacion: Ubicacion | None) -> None:
+    """Pone o saca (None) la ubicación del campo. Solo el dueño."""
+    lat, lon = (ubicacion.latitud, ubicacion.longitud) if ubicacion else (None, None)
+    with errores_de_la_base():
+        fila = conn.execute("update campo set latitud = %s, longitud = %s where id = %s returning id",
+                            (lat, lon, campo_id)).fetchone()
     if fila is None:
         raise NoExiste(_NO_EXISTE_CAMPO)
 
@@ -152,11 +180,13 @@ def listar_campos(conn: psycopg.Connection, archivados: bool = False) -> list[Ca
     """Campos con sus lotes, por nombre, y el ciclo abierto o en preparación de cada lote. Los archivados, solo si
     se piden."""
     zonas = zonas_por_id(conn)
-    campos = conn.execute("select id, nombre, archivado, punto_lluvia_id, punto_lluvia_2_id from campo where establecimiento_id = app.establecimiento_id() "
+    campos = conn.execute("select id, nombre, archivado, latitud, longitud, punto_lluvia_id, punto_lluvia_2_id "
+                          "from campo where establecimiento_id = app.establecimiento_id() "
                           "and (%s or not archivado) order by lower(nombre), id", (archivados,)).fetchall()
     lotes = [_lote(f, zonas) for f in conn.execute(_LOTES + " order by lower(l.nombre), l.id").fetchall()]
     return [Campo(cid, nombre, arch, [l for l in lotes if l.campo_id == cid],
-                  tuple(zonas[z] for z in suyas if z is not None)) for cid, nombre, arch, *suyas in campos]
+                  tuple(zonas[z] for z in suyas if z is not None), Ubicacion(lat, lon) if lat is not None else None)
+            for cid, nombre, arch, lat, lon, *suyas in campos]
 
 
 def archivar_campo(conn: psycopg.Connection, campo_id: UUID, archivado: bool = True) -> None:

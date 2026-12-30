@@ -25,9 +25,11 @@ from micampo.lector.archivo import se_puede_leer
 
 log = logging.getLogger(__name__)
 
-# Mensajes que el bot no interpreta (fotos, ubicaciones, stickers): entran como texto con esta marca, para responder
+# Mensajes que el bot no interpreta (stickers, contactos): entran como texto con esta marca, para responder
 # con el texto fijo de fuera de tema sin pasar por el modelo.
 MARCA_NO_SOPORTADO = "[no soportado] "
+# Una ubicación compartida: el punto, en grados decimales («[ubicación] -33.12345 -61.54321»).
+MARCA_UBICACION = "[ubicación] "
 # Los que son archivos (no un sticker ni una ubicación): se le pide una foto o un PDF. Una imagen llega así si es de un
 # formato que no se lee.
 _ARCHIVOS = ("video", "document", "image")
@@ -108,6 +110,10 @@ def _texto_del_mensaje(m: dict) -> str | None:
         respuesta = interactivo.get("button_reply") or interactivo.get("list_reply") or {}
         id_ = str(respuesta.get("id") or "")
         return id_.removeprefix(CON_TEXTO) if id_.startswith(CON_TEXTO) else respuesta.get("title")
+    if tipo == "location":
+        lugar = m.get("location") or {}
+        punto = lugar.get("latitude"), lugar.get("longitude")
+        return None if None in punto else MARCA_UBICACION + " ".join(map(str, punto))
     if tipo == "button":
         return (m.get("button") or {}).get("text")
     return None

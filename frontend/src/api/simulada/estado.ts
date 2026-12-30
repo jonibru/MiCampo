@@ -1,7 +1,7 @@
 // Estado en memoria de la API simulada: imita al backend para desarrollar y testear el panel sin él.
 // Las reglas y los mensajes copian los de micampo/operaciones (bot y panel usan las mismas).
 import { hoy, sumarDias } from "../../util/fechas";
-import type { AlquilerCampo, CategoriaProducto, Compra, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada, TipoGrano } from "../tipos";
+import type { AlquilerCampo, CategoriaProducto, Compra, TipoRepuesto, CostoReal, Cultivo, EquipoOrden, Origen, Moneda, Rol, TemporalesLabor, TipoLabor, UnidadInsumo, UnidadProducto, Visibilidad, PuntoLluvia, ReferenciaCultivo, TipoCombustible, ProyeccionGuardada, TipoGrano, Ubicacion, VentanaOrden } from "../tipos";
 
 export interface UsuarioSim {
   id: string;
@@ -199,6 +199,7 @@ export interface CampoSim {
   archivado: boolean;
   /** Los ids de sus zonas de lluvia: una, dos o ninguna. */
   zonas?: string[];
+  ubicacion?: Ubicacion | null;
 }
 
 export interface LoteSim {
@@ -345,6 +346,8 @@ export interface EstadoSim {
   equipos: Partial<Record<EquipoOrden, { tanque: string; caldo: string }>>;
   compras: CompraSim[];
   campos: CampoSim[];
+  /** Lo que contesta la ventana de una orden con ubicación; sin nada, un ejemplo. */
+  ventana?: VentanaOrden;
   lotes: LoteSim[];
   productos: ProductoSim[];
   /** Catálogo base (global): lo que todavía no está en el establecimiento se copia al usarlo. */

@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useApi, useMarcarSesion } from "../sesion";
 import { FRESCURA } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
-import type { DatosOrden, ListaOrdenes, Orden, OrdenHecha } from "./tipos";
+import { OPCIONES_PRONOSTICO } from "./pronostico";
+import type { DatosOrden, ListaOrdenes, Orden, OrdenHecha, VentanaOrden } from "./tipos";
 
 // Órdenes para el plaguero (mejoras de diciembre, punto B). Sin importes. Contrato: docs/api-panel.md, "Órdenes para el
 // plaguero".
@@ -38,6 +39,16 @@ export function useOrden(id: string) {
     staleTime: (q) => (q.state.data?.para_pagar === undefined ? 0 : FRESCURA.cargas),
     initialData: () => lista()?.data?.ordenes.find((o) => o.id === id),
     initialDataUpdatedAt: () => (lista()?.isInvalidated ? 0 : lista()?.dataUpdatedAt),
+  });
+}
+
+/** Cuándo conviene pulverizar. No se guarda en el celular: un pronóstico viejo engaña. */
+export function useVentana(id: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [CLAVE_ORDENES, "ventana", id],
+    queryFn: () => api.pedir<VentanaOrden>("GET", ruta(id, "/ventana")),
+    ...OPCIONES_PRONOSTICO,
   });
 }
 
