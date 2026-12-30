@@ -25,11 +25,12 @@ FUERA_DE_TEMA = ("No te puedo responder eso. Solo cargo datos y respondo consult
 # Un video o un archivo de un tipo que no se lee (informe del 28/12/2026): se dice qué mandar.
 ARCHIVO_NO_SE_LEE = "Ese archivo no lo puedo leer. Mandame una foto o un PDF."
 # La ubicación es de la zona de lluvia y la heredan sus campos (pedido del 30/12/2026; micampo/bot/zona_ubicacion.py).
-UBICACION_DE_UNA = "¿Guardo esta ubicación para la zona {zona}? La usan sus campos para el pronóstico."
+UBICACION_DE_UNA = "¿La guardo en la zona {zona}? La usan sus campos para el pronóstico."
 UBICACION_DE_CUAL = "¿De qué zona es esta ubicación? La usan sus campos para el pronóstico."
-UBICACION_DEL_CAMPO = "La ubicación se guarda por zona, y {campo} {estan} en la zona {zona}. ¿La guardo para esa zona?"
+UBICACION_DEL_CAMPO = "La ubicación se guarda por zona, y {campo} {estan} en {zona}. ¿La guardo en la zona {zona}?"
 UBICACION_CAMPO_VARIAS = "La ubicación se guarda por zona. Las de {campo} son estas:"
-UBICACION_HOMONIMOS = "{nombre} es una zona y también un campo que está en otra. ¿En cuál zona guardo la ubicación?"
+UBICACION_AMBIGUA = "Puede ser más de una zona. ¿En cuál guardo la ubicación?"
+UBICACION_FALTA_EL_SI = "Todavía no la guardé: respondé solo «Sí» o «No»."
 UBICACION_CAMPO_SIN_ZONA = ("{campo}: no tiene una zona asignada. Se la podés poner en el panel, en Zonas de lluvia. "
                             "¿De qué zona es esta ubicación?")
 UBICACION_NO_ENTENDI = "No entendí de qué zona es la ubicación. Si no la querés guardar, respondé «cancelar»."

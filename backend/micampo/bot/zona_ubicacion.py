@@ -1,7 +1,8 @@
 """De qué zona de lluvia es una ubicación mandada por WhatsApp (RF-35, RF-46, RB-07; pedido del 30/12/2026).
 
 Se guarda en la zona y la heredan sus campos: así no hay que mandar una por campo. La respuesta, escrita o por audio, la leen
-reglas fijas, sin modelo. Si se nombra un campo, se propone su zona y se guarda recién con el «Sí».
+reglas fijas, sin modelo. Se guarda siempre con un «Sí» a «¿La guardo en la zona X?», también si se eligió por el número o por el
+nombre exacto (dueño, 30/12/2026). Si se nombra un campo, se propone su zona.
 """
 import re
 from collections.abc import Sequence
@@ -35,13 +36,14 @@ class Pregunta:
 
 @dataclass(frozen=True)
 class Lugar:
-    """Lo que nombró la persona: zonas o, si no, campos. `exacto`: eligió una zona y no hace falta confirmarla. `literal`: dijo
-    el nombre entero, no uno parecido. `homonimo`: ese nombre es de una zona y también de un campo que está en otra."""
+    """Lo que puede haber nombrado la persona: zonas o, si no, campos."""
     zonas: Sequence[Punto | Zona] = ()
     campos: Sequence[Campo] = ()
-    exacto: bool = False
-    literal: bool = False
-    homonimo: str | None = None
+
+
+def _unir(*listas: Sequence[Punto | Zona]) -> list[Punto | Zona]:
+    """Las zonas de todas las listas, sin repetir y en ese orden."""
+    return list({z.id: z for lista in listas for z in lista}.values())
 
 
 def _y(nombres: Sequence[str]) -> str:
@@ -63,12 +65,9 @@ def _plano(texto: str) -> str:
     return " ".join(str(NUMEROS.get(p, p)) for p in textos.normalizar(texto).split())
 
 
-def _finales(texto: str) -> list[str]:
+def _finales(palabras: list[str]) -> list[str]:
     """Lo dicho, sacando de a una las palabras que van delante del nombre. Solo las de delante: en «La Loma Este», «este» es
     parte del nombre."""
-    palabras = _plano(texto).split()
-    while palabras and palabras[-1] in _DESPUES:
-        palabras.pop()
     finales = [" ".join(palabras)]
     while palabras and palabras[0] in _MARCO:
         palabras = palabras[1:]
@@ -95,38 +94,40 @@ def _en_otra(zona: Punto, campos: Sequence[Campo]) -> list[Campo]:
 
 
 def leer(texto: str, zonas: Sequence[Punto], campos: Sequence[Campo], opciones: Sequence[Punto]) -> Lugar | None:
-    """La zona o el campo que nombra la respuesta, o None si no nombra ninguno o dice algo más. Es `exacto` solo el número de
-    una opción o el nombre de una zona, si no puede ser otra cosa: un campo que se llama igual y está en otra zona, o un
-    nombre parecido, se confirman."""
-    k = elegido(texto, len(opciones))
-    if k is not None:
-        return Lugar([opciones[k]], exacto=True)
+    """Las zonas o los campos que puede nombrar la respuesta, o None si no nombra ninguno o dice algo más. Nunca alcanza para
+    guardar: con una sola zona se pide el «Sí» y con varias se pregunta cuál."""
     texto = _NO_Y_SIGUE.sub("", texto)
-    palabras = set(textos.normalizar(texto).split())
-    finales = _finales(texto)
-    if palabras & _NIEGA or not finales:
+    k = elegido(texto, len(opciones))
+    if k is not None:                            # el número solo es el de la lista, salvo que una zona se llame así
+        return Lugar(_unir([opciones[k]], [z for z in zonas if _plano(z.nombre) == _plano(texto)]))
+    dichas = set(textos.normalizar(texto).split())
+    if dichas & _NIEGA:
         return None
-    dijo_campo = "campo" in palabras
-    dijo_zona = "zona" in palabras and not dijo_campo
+    dijo_campo = "campo" in dichas
+    dijo_zona = "zona" in dichas and not dijo_campo
 
-    las, los = ([x for x in lista if _formas(x.nombre) & set(finales)] for lista in (zonas, campos))
-    if len(las) == 1 and (not dijo_campo or _plano(las[0].nombre) in finales and "campo" in _plano(las[0].nombre).split()):
-        otros = _en_otra(las[0], campos)
-        if not otros:
-            return Lugar(las, exacto=True, literal=True)
-        if dijo_zona:
-            return Lugar(las, literal=True)
-        return Lugar(list({z.id: z for z in (*las, *(z for c in otros for z in c.zonas))}.values()), homonimo=las[0].nombre)
-    if los and not dijo_zona:
-        return Lugar(campos=los, literal=len(los) == 1)
-    if las:
-        return Lugar(las, literal=len(las) == 1)
-
-    dicho = _sin_repetir(finales[-1])
+    # Primero con todo lo dicho («Don Che»); recién si nadie se llama así, sin la cortesía del final («Rivas, gracias»).
+    palabras = _plano(texto).split()
+    while True:
+        finales = set(_finales(palabras))
+        las, los = ([x for x in lista if _formas(x.nombre) & finales] for lista in (zonas, campos))
+        if las or los or not palabras or palabras[-1] not in _DESPUES:
+            break
+        palabras = palabras[:-1]
+    if not finales:
+        return None
+    dicho = _sin_repetir(min(finales, key=len))
     k = elegido(dicho, len(opciones))
-    if k is not None:                            # «la zona 3», «es la tres»; «el campo 3» puede no ser la opción
-        otro = any(_plano(dicho) in _plano(x.nombre).split() for x in (*zonas, *campos))
-        return Lugar([opciones[k]], exacto=not dijo_campo and not otro)
+    if dijo_zona:
+        los = []
+    if dijo_campo and los:
+        return Lugar(campos=los)
+    numero = [opciones[k]] if k is not None else []          # «la zona 3»: la opción 3 y también la que se llama Zona 3
+    if las or numero:
+        otros = _unir(*(c.zonas for c in (los if numero else []))) + _unir(*(c.zonas for z in las for c in _en_otra(z, campos) if not dijo_zona))
+        return Lugar(_unir(las, numero, otros))
+    if los:
+        return Lugar(campos=los)
     if len(dicho.split()) > PALABRAS_NOMBRE:
         return None
     for parecido in (lambda nombre: any(suena_igual(f, dicho) for f in _formas(nombre)),
@@ -140,13 +141,13 @@ def leer(texto: str, zonas: Sequence[Punto], campos: Sequence[Campo], opciones: 
 
 
 def confirmar(lugar: Lugar, zonas: Sequence[Punto]) -> Pregunta:
-    """La pregunta que sigue a una respuesta que no elige una sola zona. Nunca se guarda sin otra respuesta."""
-    if lugar.homonimo:
-        return de_cual(lugar.zonas, textos.UBICACION_HOMONIMOS.format(nombre=lugar.homonimo))
+    """La pregunta que sigue: el «Sí» para una zona, o cuál de varias."""
+    if len(lugar.zonas) > 1:
+        return de_cual(lugar.zonas, textos.UBICACION_AMBIGUA)
     if lugar.zonas:
         return preguntar(lugar.zonas)
     nombres = _y([c.nombre for c in lugar.campos])
-    suyas = list({z.id: z for c in lugar.campos for z in c.zonas}.values())
+    suyas = _unir(*(c.zonas for c in lugar.campos))
     if len(suyas) == 1 and all(c.zonas for c in lugar.campos):
         estan = "está" if len(lugar.campos) == 1 else "están"
         return Pregunta(textos.UBICACION_DEL_CAMPO.format(campo=nombres, estan=estan, zona=suyas[0].nombre), propuesta=str(suyas[0].id))

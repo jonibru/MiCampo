@@ -825,7 +825,7 @@ class Worker:
             self._cerrar(c, "consulta_respondida", Salida([textos.UBICACION_NO_GUARDADA]))
             return True
         zona = zona_ubicacion.buscar(todas, u["propuesta"]) if accion == "si" else None
-        if zona is None:
+        if zona is None:                         # sin un «Sí» a una zona propuesta no se guarda nada (dueño, 30/12/2026)
             if accion is not None or textos.es_saludo(m["texto"]) or textos.cortesia(m["texto"]):
                 self._repreguntar_zona(c, u)
                 return True
@@ -833,15 +833,10 @@ class Worker:
             lugar = zona_ubicacion.leer(m["texto"], zonas, campos, opciones)
             if lugar is None:
                 return False
-            pregunta = None if lugar.exacto else zona_ubicacion.confirmar(lugar, zonas)
-            repetida = pregunta is not None and pregunta.propuesta is not None and pregunta.propuesta == u["propuesta"]
-            if repetida and not lugar.literal:       # un nombre parecido al de la propuesta no la confirma
-                self._repreguntar_zona(c, u)
-                return True
-            if pregunta is not None and not (repetida and textos.afirma(m["texto"])):
-                self._preguntar_zona(c, u, pregunta)
-                return True
-            zona = zona_ubicacion.buscar(todas, pregunta.propuesta) if pregunta else lugar.zonas[0]
+            pregunta = zona_ubicacion.confirmar(lugar, zonas)
+            repetida = pregunta.propuesta is not None and pregunta.propuesta == u["propuesta"]
+            self._preguntar_zona(c, u, pregunta, textos.UBICACION_FALTA_EL_SI if repetida else None)
+            return True
         with self._tx(c, m["id"]) as conn:
             ubicar_punto(conn, zona.id, preparar_ubicacion(u["latitud"], u["longitud"]))
             self._evento(c, m["id"], "ejecutado", {"tipo": "ubicacion_zona", "registro_id": str(zona.id)}, conn=conn)

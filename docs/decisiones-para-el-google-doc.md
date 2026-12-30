@@ -681,7 +681,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 #### RB-07, se agrega
 
-> Cuando el dueño manda una ubicación, el bot pregunta de qué zona es. Se contesta escribiendo o por audio, con el número o el nombre. Si se nombra un campo, el bot propone la zona de ese campo y la guarda recién con el "Sí". También confirma un nombre parecido o uno que es de una zona y de un campo de otra. Si no entiende, repite la pregunta y la deja abierta hasta 30 minutos (30/12/2026).
+> Cuando el dueño manda una ubicación, el bot pregunta de qué zona es. Se contesta escribiendo o por audio, con el número o el nombre. Si se nombra un campo, el bot propone la zona de ese campo. Siempre confirma antes de guardar ("¿La guardo en la zona Rivas?"), también con el número o el nombre exacto, y sin un "Sí" no escribe nada. Si puede ser más de una zona, pregunta cuál. Si no entiende, repite la pregunta y la deja abierta hasta 30 minutos (30/12/2026).
 
 #### RF-46 y RB-17, cambia el cierre de la respuesta del bot
 
@@ -691,4 +691,5 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 | 30 Dic 2026 | La ubicación mandada por WhatsApp se guarda en la zona, no en el campo (dueño, RF-35) | Con muchos campos había que cargar una por cada uno |
 |---|---|---|
+| 30 Dic 2026 | El bot confirma siempre la zona antes de guardar una ubicación (dueño, RB-07) | Un error al elegir pisa la ubicación de otra zona |
 | 30 Dic 2026 | El cierre de la ventana en el bot queda en una línea, con la fuente (dueño, RF-46) | El párrafo era largo y se repetía en cada consulta |
