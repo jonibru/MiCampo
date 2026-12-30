@@ -3,7 +3,7 @@ importes: las ven, las arman y las marcan como hechas el dueño y el encargado (
 kilos se paga, a quien ve márgenes (24/12/2026). El tanque y el caldo de cada equipo van con los valores de referencia
 (rutas_labores.py)."""
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 
 from fastapi import APIRouter, Request, Response
 
@@ -13,12 +13,15 @@ from micampo.operaciones import ordenes as op
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.proyecciones import para_pagar
 from micampo.operaciones.tachadas import resumen
+from micampo.operaciones.ventana import MEDIR, Ventana, calcular
 from micampo.panel.datos import fecha, numero_json, numero_texto, objeto, referencia, uuid_de
 from micampo.panel.rutas_labores import como_dato_invalido, costo_dicho, revision_json
 from micampo.panel.rutas_proyecciones import para_pagar_json
+from micampo.pronostico import AVISO, FUENTE, PronosticoNoDisponible
 
 
-def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Callable[[], date]) -> None:
+def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Callable[[], date],
+             pedir_tiempo: Callable, reloj: Callable[[], datetime]) -> None:
 
     @rutas.get("/ordenes")
     def listar(request: Request):
@@ -30,6 +33,23 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
         with sesion(request) as (conn, _s):
             o = op.obtener_orden(conn, uuid_de(orden_id))
             return {**_orden(o), "para_pagar": para_pagar_json(para_pagar(conn, o, hoy()))}
+
+    @rutas.get("/ordenes/{orden_id}/ventana")
+    def ventana(request: Request, orden_id: str):
+        """La mejor ventana para aplicarla. El pronóstico se pide con la transacción ya cerrada."""
+        with sesion(request) as (conn, s):
+            o = op.obtener_orden(conn, uuid_de(orden_id))
+            ubicacion = op.ubicacion_de(conn, o)
+        if o.estado == "hecha" or o.equipo != "mosquito":     # los límites son los del mosquito
+            return {"estado": "no_corresponde"}
+        if ubicacion is None:
+            return {"estado": "sin_ubicacion"}
+        try:
+            v = calcular(pedir_tiempo(s.usuario, ubicacion), reloj())
+        except PronosticoNoDisponible:
+            return {"estado": "no_disponible"}
+        return {"estado": "lista", "dia": _ventana(v.dia, v.motivo_dia), "noche": _ventana(v.noche, v.motivo_noche),
+                "nota": MEDIR, "fuente": FUENTE, "aviso": AVISO}
 
     @rutas.get("/ordenes/{orden_id}/pdf")
     def pdf(request: Request, orden_id: str):
@@ -99,6 +119,13 @@ def _cambios(cuerpo) -> dict:
             "dosis": {_producto(i, n): numero_texto(i.get("dosis_ha"), f"insumos.{n}.dosis_ha", "la dosis por ha")
                       for n, i in enumerate(_lista(d.get("insumos")))},
             "moneda": moneda, "precio_ha": precio_ha, "costo": costo}
+
+
+def _ventana(v: Ventana | None, motivo: str | None) -> dict:
+    if v is None:
+        return {"cuando": None, "motivo": motivo}
+    return {"cuando": v.cuando, "desde": v.desde.isoformat(), "hasta": v.hasta.isoformat(), "con_cuidado": bool(v.avisos),
+            "avisos": list(v.avisos), "resumen": v.resumen}
 
 
 def _orden(o: op.OrdenCargada) -> dict:

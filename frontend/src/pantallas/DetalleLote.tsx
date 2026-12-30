@@ -25,6 +25,7 @@ import { enTotal, formatearMm, formatearSinCeros, porHa, sumarTextos } from "../
 import { diaTitulo, ha, ItemDesmonte, ItemLabor, ItemLluvia, ItemSilobolsa, silobolsaAnulada } from "./Historial";
 import { ItemGrano, granoAnulado } from "./historial/ItemGrano";
 import { CosechaDelLote } from "./CosechaDelLote";
+import { SilobolsasDelLote } from "./SilobolsasDelLote";
 import { primeraSiembra } from "./Analisis";
 
 // Detalle de un lote (RF-44, F4): sus números de un vistazo, los datos, el gasto (solo para quien ve costos, RB-18), lo que
@@ -79,6 +80,7 @@ export function DetalleLote() {
       </section>
 
       <CosechaDelLote id={lote.id} sembrado={tieneCultivo(lote)} verMargen={!!yo.data && puedeVerTodo(yo.data)} />
+      <SilobolsasDelLote id={lote.id} />
       <Planificacion lote={lote} verMargen={!!yo.data && puedeVerTodo(yo.data)} />
       </div>
 

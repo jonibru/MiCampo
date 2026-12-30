@@ -18,7 +18,7 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso, texto_opcional
 from micampo.operaciones import labores as op_labores
-from micampo.operaciones.campos import obtener_lote
+from micampo.operaciones.campos import Ubicacion, obtener_campo, obtener_lote
 from micampo.operaciones.comun import errores_de_la_base, es_dueno, numero, numero_legible
 from micampo.operaciones.productos import agregar_desde_catalogo
 from micampo.operaciones.tachadas import Tachadas, calcular, resumen
@@ -228,6 +228,11 @@ def obtener_orden(conn: psycopg.Connection, orden_id: UUID) -> OrdenCargada:
     if not filas:
         raise NoExiste(_NO_EXISTE)
     return _armar(conn, filas)[0]
+
+
+def ubicacion_de(conn: psycopg.Connection, o: OrdenCargada) -> Ubicacion | None:
+    """Dónde queda el campo de la orden, para pedir el pronóstico."""
+    return obtener_campo(conn, obtener_lote(conn, o.lote_id).campo_id).ubicacion
 
 
 def listar_ordenes(conn: psycopg.Connection, solo_pendientes: bool = False) -> list[OrdenCargada]:

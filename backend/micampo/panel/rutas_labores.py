@@ -89,8 +89,11 @@ def instalar(rutas: APIRouter, sesion: Callable, con_cuerpo: Callable, hoy: Call
     @rutas.patch("/campos/{campo_id}")
     async def patch_campo(request: Request, campo_id: str):
         def operacion(conn, cuerpo):
-            nombre = texto_o_nada(objeto(cuerpo).get("nombre"), "nombre", "el nombre")
-            op_campos.renombrar_campo(conn, uuid_de(campo_id), nombre)
+            d = objeto(cuerpo)
+            if "nombre" in d or "ubicacion" not in d:
+                op_campos.renombrar_campo(conn, uuid_de(campo_id), texto_o_nada(d.get("nombre"), "nombre", "el nombre"))
+            if "ubicacion" in d:
+                op_campos.ubicar_campo(conn, uuid_de(campo_id), _ubicacion(d["ubicacion"]))
             return _campo(op_campos.obtener_campo(conn, uuid_de(campo_id)))
         return await con_cuerpo(request, operacion)
 
@@ -432,7 +435,18 @@ def _datos_varias(d: dict, hoy: date) -> list[op_labores.DatosLabor]:
 
 def _campo(c: op_campos.Campo) -> dict:
     return {"id": str(c.id), "nombre": c.nombre, "archivado": c.archivado, "lotes": [_lote(l) for l in c.lotes],
-            "zonas_lluvia": _zonas(c.zonas)}
+            "zonas_lluvia": _zonas(c.zonas),
+            "ubicacion": {"latitud": numero_json(c.ubicacion.latitud), "longitud": numero_json(c.ubicacion.longitud)}
+            if c.ubicacion else None}
+
+
+def _ubicacion(valor) -> op_campos.Ubicacion | None:
+    """La del cuerpo: null la saca."""
+    if valor is None:
+        return None
+    if not isinstance(valor, dict):
+        raise ErrorValidacion("El pedido no es válido.", "ubicacion")
+    return op_campos.preparar_ubicacion(*(numero_texto(valor.get(que), "ubicacion", f"la {que}") for que in ("latitud", "longitud")))
 
 
 def _zonas(zonas) -> list[dict]:

@@ -4,7 +4,8 @@ API, operaciones del sistema y bot (Python, FastAPI).
 
 ## Estructura
 
-- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, silobolsas, usos de stock, órdenes para el plaguero, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
+- `micampo/operaciones/`: las operaciones del sistema (lluvias, labores, compras, combustible, desmontes, silobolsas, usos de stock, órdenes para el plaguero, ventana para pulverizar, productos, gastos, historial). Las usan el bot y el panel, con las mismas validaciones. Cada una corre dentro de una transacción con contexto (`micampo/db.py`).
+- `micampo/pronostico.py`: el pronóstico por hora y por día (WeatherAPI.com), detrás de una interfaz. Ver "Pronóstico".
 - `micampo/bot/`: el bot. `whatsapp.py` es el adaptador de canal (firma del webhook, mensajes y respuestas); `modelo.py` es la interfaz del modelo de lenguaje y de la transcripción, y `modelo_claude.py` la implementación con Claude Sonnet 5.5 (se puede volver a Haiku con `MICAMPO_MODELO`); `prompts.py` son los prompts y esquemas fijos (si cambiás uno, subí `VERSION_PROMPT`); `cargas/` tiene un módulo por tipo de carga; `worker.py` es el flujo fijo.
 - `micampo/api.py`: webhook de WhatsApp, API del panel, `/salud` y el worker en el mismo servicio.
 - `micampo/panel/`: API del panel (`/api/...`). El contrato está en `docs/api-panel.md`. `auth.py` verifica el token de Supabase Auth; `sesion.py` obtiene usuario, establecimiento y rol y abre la transacción con origen `panel`; `rutas.py` son los endpoints, sobre las mismas operaciones que el bot.
@@ -149,9 +150,51 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 
 **Medir con facturas reales.** `herramientas/probar_facturas.py` lee las de una carpeta `facturas_prueba/` (está en `.gitignore`) y sus subcarpetas, y compara con lo revisado a mano. No toca la base; cada factura es una llamada paga. Las opciones están al principio del archivo.
 
+## Pronóstico (RF-46, RF-35)
+
+`micampo/pronostico.py` lo pide a [WeatherAPI.com](https://www.weatherapi.com/docs/). Lo usan `GET /api/campos/{id}/pronostico`, la ventana para pulverizar de una orden y la del bot.
+
+| Variable | Qué es |
+|---|---|
+| `WEATHERAPI_KEY` | La clave. Solo en Northflank o en `backend/.env`. Sin ella el servicio arranca igual, y el panel y el bot dicen que no hay pronóstico |
+| `PRONOSTICO_MINUTOS` | Cada cuánto se vuelve a pedir: de 30 a 60. Fuera de rango toma el más cercano; vacía o mal escrita, 60 |
+
+- **Un pedido por zona:** el punto se redondea a un decimal (unos 10 km), así los campos cercanos comparten el pedido. Dos campos cercanos pueden caer en cuadros distintos y gastar dos. A WeatherAPI no va nada más que ese punto.
+- **Fallas:** espera 5 segundos. Reintenta una sola vez ante 429 o 5xx, según `Retry-After` (hasta 5 segundos). Los otros 4xx, la espera agotada y la red caída no se reintentan. Después de una falla ese punto espera 1 minuto; con 401 o 403 (clave mala o cupo agotado) se frenan todos 15 minutos y queda un error en el registro.
+- **Dato viejo:** el pronóstico de un campo muestra el último de menos de 24 horas, marcado como desactualizado. Más viejo no se puede: lo prohíben los términos. La ventana para pulverizar no usa datos vencidos.
+- **La clave va en la dirección del pedido** (WeatherAPI solo documenta esa forma): nunca registrar la dirección ni la excepción completa. El registro dice solo el estado HTTP y el código de WeatherAPI. El panel no la recibe: siempre pide a nuestro backend.
+- **Límite por usuario:** 60 consultas por hora en el panel, entre el pronóstico de los campos y la ventana de las órdenes, salgan o no de la caché. En el bot vale el límite de mensajes por día. El cupo de WeatherAPI es uno solo para todos.
+- **Tope del día:** hasta 3.000 pedidos a WeatherAPI entre todos (`MAXIMO_POR_DIA`), contando los reintentos: 31 días así entran en el plan gratuito. Al llegar no se pide más hasta la medianoche de la Argentina: sirve lo que está en la caché, después el dato viejo de menos de 24 horas y, si no hay, dice que no está disponible. Queda un error en el registro. La cuenta vive en la memoria del proceso: vuelve a cero al publicar.
+
+**Para publicarlo, en este orden:**
+
+1. Aplicar en Supabase la migración `20261229230000_ubicacion_de_campos.sql`. Solo agrega dos columnas que pueden ir vacías: el código anterior sigue andando con ella.
+2. Cargar `WEATHERAPI_KEY` en Northflank. Puede ir después: hasta entonces dice que no hay pronóstico.
+3. Recién ahí, el merge a `main`. **Con el código antes que la migración se rompen todas las pantallas que listan campos, y el bot**, porque leen `campo.latitud`. Para volver atrás alcanza con volver el código: las columnas pueden quedar.
+
+**Comprobado con la clave real (30/12/2026),** en 34 puntos de Salta, Jujuy, Formosa, Chaco, Tucumán, Santiago del Estero, Catamarca, Corrientes, Misiones, Santa Fe, Córdoba, Entre Ríos, Buenos Aires y La Pampa: vienen los 3 días con todas las horas y sin datos vacíos, la zona horaria y el sol son los del lugar, y una clave mala da 401 (2006) y frena los pedidos.
+
+- **La lluvia de cada hora:** comparada con otros dos modelos, coincide más con la de antes de esa hora que con la de después, pero no alcanza para asegurarlo. Además, cerca de la mitad de las horas con lluvia parecen repartidas entre datos de cada 3 horas. Por eso la ventana sigue mirando las dos: puede perder una hora buena, pero no recomendar una con lluvia anotada.
+- **El viento por hora:** la documentación lo llama "máximo" y no se pudo confirmar. Si lo es, el mínimo de 5 km/h se cumple más fácil que en el lote.
+- **Falta** ver que siga andando cuando la cuenta pase de la prueba al plan gratuito.
+
+**Plan gratuito** (leído el 30/12/2026 en [precios](https://www.weatherapi.com/pricing.aspx) y [términos](https://www.weatherapi.com/terms.aspx)): 100.000 llamadas por mes, 10 por segundo, 3 días de pronóstico, uso comercial permitido y sin garantía de disponibilidad. Una cuenta nueva empieza con 7 días de un plan pago: hay que volver a probar cuando pase al gratuito. Al agotar el cupo contesta 403 (código 2007) hasta el día 1 a las 0 h UTC, que son las 21 h del último día del mes en la Argentina; si se pasa de 10 por segundo, 429, que no gasta cupo. Una clave sirve para una sola aplicación.
+
+**Atribución:** donde se muestre un dato van a la vista "WeatherAPI.com" con enlace y el aviso de que puede fallar (`FUENTE` y `AVISO`). El bot los dice en el texto.
+
+**Precisión y cobertura:** el código no depende de ninguna lista de provincias: sirve cualquier punto de la Argentina. WeatherAPI dice cubrir todos los países, con datos de los modelos ECMWF y GFS que renueva cada 4 a 6 horas. No publica la resolución ni cuánto acierta en la Argentina, y su radar cubre solo Estados Unidos y Europa. No está medido. Para tener en cuenta:
+
+- Las tormentas de verano son chicas y cortas: puede llover en un lote y no en el de al lado. La probabilidad dice más que los milímetros.
+- Cerca de los cerros (Salta, Jujuy, Tucumán) el viento, la lluvia y la temperatura cambian mucho en pocos kilómetros, y el punto se corre hasta unos 7 km al redondear. En la llanura (Chaco, Santiago del Estero, Santa Fe, Córdoba, Entre Ríos, Buenos Aires, La Pampa) ese corrimiento pesa menos.
+- El Delta T se calcula con la presión del nivel del mar. El real es mayor en altura: de 0,2 a 0,4 a 1.000 m y de 0,2 a 0,6 a 1.500 m. Importa solo cerca de los límites de 8 y 10.
+- Cerca de la frontera el punto redondeado puede caer del otro lado, con la hora de ese país (Bernardo de Irigoyen, en Misiones, cae en Brasil). El pronóstico sirve igual: las horas se leen de `time_epoch`, no del texto.
+- Antes de confiar conviene comparar unas semanas de pronóstico con las lluvias cargadas.
+
+**Si crece:** cada zona gasta como mucho 24 llamadas por día con 60 minutos (48 con 30), y solo si alguien mira. Aun con consultas a toda hora entran unas 138 zonas en el cupo (69 con 30 minutos); con 2 o 3 pedidos por zona por día, más de 1.000. Lo que se recuerda vive en la memoria del proceso: se pierde al publicar y, con varias instancias, cada una pediría por su lado. En ese caso hay que pasarlo a la base o a una caché compartida, igual que los límites de pedidos. El plan siguiente (Starter) costaba US$ 7 por mes, con 3 millones de llamadas, 20 por segundo y 7 días. Las señales para pasar son el error "WeatherAPI rechaza la cuenta" con código 2007 en el registro, o "se llegó al tope del día". Con otro plan hay que subir `MAXIMO_POR_DIA`.
+
 ## Correr el servicio
 
-Con las variables de `.env` (ver `Config` en `micampo/config.py`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y `ANTHROPIC_API_KEY`. Para crear cuentas: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO` (ver "Crear cuentas"). Opcionales: `WHATSAPP_API_VERSION` (por defecto `v23.0`) y `BOT_WORKER=0` para levantar la API sin el worker.
+Con las variables de `.env` (ver `Config` en `micampo/config.py`): `DATABASE_URL`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` y `ANTHROPIC_API_KEY`. Para crear cuentas: `SUPABASE_SECRET_KEY` y `BOT_TELEFONO` (ver "Crear cuentas"). Opcionales: `WHATSAPP_API_VERSION` (por defecto `v23.0`) `BOT_WORKER=0` para levantar la API sin el worker, y `WEATHERAPI_KEY` y `PRONOSTICO_MINUTOS` (ver "Pronóstico"). Hay una plantilla en `backend/.env.example`.
 
 Para el panel: `SUPABASE_URL` (la del proyecto; con ella se verifican los tokens contra su JWKS), `SUPABASE_JWT_SECRET` solo si el proyecto todavía firma los tokens con el secreto compartido (HS256), y `PANEL_ORIGENES` con las direcciones del panel separadas por coma (por ejemplo `https://panel.micampo.app`), para que el navegador pueda llamar a la API. Sin `SUPABASE_URL` ni `SUPABASE_JWT_SECRET`, todo pedido a `/api` responde 401.
 

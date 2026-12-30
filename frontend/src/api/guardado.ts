@@ -13,6 +13,9 @@ import { nuevaClave } from "./cliente";
  *   que /api/yo responda que lo tiene (RB-18, RNF-16).
  */
 
+/** `meta` de una consulta que no queda en el celular. */
+export const SIN_GUARDAR = { sinGuardar: true };
+
 const PREFIJO = "micampo:datos:";
 /** Marca de quien perdió el acceso. Va en el celular: vale al volver a abrir y en las otras pestañas. */
 const SIN_ACCESO = "micampo:sin-acceso:";
@@ -119,7 +122,7 @@ export function guardar(consultas: QueryClient, usuario: string): void {
   if (corteDeAcceso(usuario) !== null) return s.removeItem(clave(usuario)); // otra pestaña puede tener todavía los datos
   const limite = Date.now() - VIGENCIA;
   const estado = dehydrate(consultas, {
-    shouldDehydrateQuery: (q) => q.state.data !== undefined && q.state.dataUpdatedAt > limite,
+    shouldDehydrateQuery: (q) => q.state.data !== undefined && !q.meta?.sinGuardar && q.state.dataUpdatedAt > limite,
     shouldDehydrateMutation: () => false,
   });
   // Lo que falló sin señal se guarda con sus datos, como si hubiera salido bien: el error no se puede guardar y,

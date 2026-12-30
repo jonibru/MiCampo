@@ -41,6 +41,7 @@ Si no hay avisos, el panel guarda directo; si hay, los muestra y la persona elig
 | 404 | `no_existe` | El registro no existe o es de otro establecimiento (no se distingue) |
 | 413 | `pedido_grande` | El cuerpo del pedido pasa 1 MB (también el webhook): "El pedido es demasiado grande." |
 | 429 | `demasiados_pedidos` | La cuenta hizo más de 300 pedidos en el último minuto: "Demasiados pedidos. Esperá un momento." Trae `Retry-After` con los segundos que faltan para que se libere un lugar. No se ejecuta nada. El panel reintenta solo las lecturas, nunca las cargas. El límite es por cuenta, no por IP (`micampo/panel/limites.py`) |
+| 429 | `demasiados_pedidos` | En el pronóstico de un campo y la ventana de una orden: más de 60 consultas en una hora por usuario, entre las dos. Trae `Retry-After` |
 | 429 | `demasiados_pedidos` | En `POST /api/cuenta`: más de 20 intentos en 10 minutos entre todas las personas. Trae `Retry-After: 600` |
 | 503 | `no_disponible` | Un servicio del que depende el backend (por ejemplo, Supabase Auth) no responde. Es pasajero: el panel reintenta las lecturas y muestra el mensaje |
 | 422 | `validacion` | Un dato no cumple una regla fija (`ErrorValidacion`). `mensaje` se muestra tal cual; `campo` (o `null`) indica qué campo marcar. Un cuerpo que no es un objeto JSON: "El pedido no es válido." |
@@ -338,6 +339,7 @@ Todos los campos con sus lotes, por nombre. Cada lote trae su ciclo actual (el a
 - `ciclo.estado`: `en_preparacion` o `abierto`. `ciclo.nombre` sale de `app.nombre_ciclo` ("Soja 2026/27", "en preparación").
 - `ciclo.cultivo`: `null` en preparación sin cultivo planeado.
 - `zonas_lluvia` (29/12/2026): en el campo, `[{ "id", "nombre" }]`, con ninguna, una o dos. En el lote, `{ "propias": false, "zonas": [...] }` con las que valen: las propias (`propias: true`) o las del campo.
+- `ubicacion` (29/12/2026), en el campo: `{ "latitud": "-33.12345", "longitud": "-61.54321" }`, o `null` si no se cargó. La usan el pronóstico del campo y la ventana para pulverizar de las órdenes.
 
 ### `POST /api/campos` · implementado
 
@@ -346,6 +348,35 @@ Solo el dueño: el encargado recibe 403 `sin_permiso` "Solo el dueño puede crea
 ### `PATCH /api/campos/{id}` · implementado
 
 `{ "nombre": "La Loma Norte" }` → 200 con el campo. Mismos errores; 404 "El campo no existe.".
+
+`ubicacion` (29/12/2026): `{ "ubicacion": { "latitud": "-33.12345", "longitud": "-61.54321" } }` la pone o la cambia, y `null` la saca. Va sola o con `nombre`; lo que no viene no se toca. Grados decimales, como texto. Errores 422 en `ubicacion`: "Ese punto no está en la Argentina. Fijate los números y los signos menos.", o que falta o no es un número la latitud o la longitud.
+
+### `GET /api/campos/{id}/pronostico` · implementado
+
+El pronóstico para la ubicación del campo: hoy y los dos días siguientes (30/12/2026). Lo ven el dueño y el encargado. No recibe un punto: sale del campo guardado. Un lote usa el de su campo.
+
+```json
+{
+  "estado": "listo",
+  "campo": { "id": "3f0c…", "nombre": "La Loma" },
+  "actualizado_en": "2026-12-30T09:40:00-03:00",
+  "desactualizado": false,
+  "dias": [
+    { "fecha": "2026-12-30", "lluvia_mm": "12.4", "prob_lluvia": 80, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO", "temp_min_c": 21, "temp_max_c": 34 }
+  ],
+  "fuente": { "nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/" },
+  "aviso": "Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: consultá también al Servicio Meteorológico Nacional."
+}
+```
+
+- `estado`: `listo`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer y no hay uno de menos de 24 horas). Los últimos dos vienen solos.
+- `dias`: hasta 3. Los que ya pasaron no vienen, así que un pronóstico guardado de ayer trae 2. Un dato que no vino va en `null`, nunca en 0.
+- `lluvia_mm` y `prob_lluvia` son de todo el día, también de las horas que ya pasaron.
+- `viento_direccion`: de dónde viene el viento a la hora en que es más fuerte, en 16 rumbos y en español (`SO`, `ONO`). Ella y la ráfaga máxima salen de las horas: si a una hora le falta el dato, van en `null`.
+- `actualizado_en`: cuándo lo trajo el backend. `desactualizado`: no se pudo renovar y se muestra el último.
+- `fuente` (con enlace) y `aviso` van siempre a la vista: lo piden los términos de WeatherAPI.
+- El panel no lo guarda en el celular.
+- 404 "El campo no existe." (también si es de otro establecimiento, RNF-16). 429 `demasiados_pedidos` con más de 60 consultas de pronóstico en una hora por usuario, sumadas las de `GET /api/ordenes/{id}/ventana`.
 
 ### `POST /api/lotes` · implementado
 
@@ -1151,7 +1182,7 @@ Todas las vigentes, de la más nueva a la más vieja. Sin fechas: una silobolsa 
 }
 ```
 
-- `lote` es dónde está: `null` es la casa. `lote_origen`, `variedad` y `humedad`: `null` si no se dijeron.
+- `lote` es dónde está: `null` es la casa. El detalle del lote usa esta misma lista y muestra las que están en ese lote (RF-44, 30/12/2026). `lote_origen`, `variedad` y `humedad`: `null` si no se dijeron.
 - `vacia`: `id` y `nombre` de la vacía que se descontó del stock, o `null`.
 - `toneladas` va sin ceros de más ("120", "85.5"). La base guarda kilos.
 - `totales`: por grano y campaña (`null` si no se sabe de qué lote salió). `ids` son sus silobolsas.
@@ -1328,6 +1359,26 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
   - `falta`: lo que hay que cargar para saberlo ("el precio de Glifosato 66%", "el valor de referencia del mosquito", "el precio de venta de soja"). Si falta algo, `kg_ha` es `null`. Con `falta` vacía y `kg_ha` en `null`, el flete se come el precio: no hay rinde que alcance.
   - Mientras se arma la orden, el panel hace la misma cuenta (`pagoDeLabor`, en `src/util/margen.ts`).
 - 404 "La orden no existe o ya está anulada." (también si es de otro establecimiento, RNF-16).
+
+### `GET /api/ordenes/{id}/ventana` · implementado
+
+Cuándo conviene pulverizar en las próximas 24 horas, con el pronóstico de WeatherAPI.com para la ubicación del campo (29 y 30/12/2026). Lo ven el dueño y el encargado. Se pide aparte para que la orden se abra igual si el pronóstico tarda o falla. Cálculo y reglas: `micampo/operaciones/ventana.py`, los mismos del bot.
+
+```json
+{
+  "estado": "lista",
+  "dia": { "cuando": "jueves 3/12 de 8 a 11 h", "desde": "2026-12-03T08:00:00-03:00", "hasta": "2026-12-03T11:00:00-03:00", "con_cuidado": false, "avisos": [], "resumen": "Delta T de 3 a 7, viento de 8 a 14 km/h, ráfagas de hasta 17. Sin lluvia probable hasta 6 horas después." },
+  "noche": { "cuando": null, "motivo": "hay muy poco viento" },
+  "nota": "Es un pronóstico: medí el viento y el Delta T en el lote antes de arrancar, y seguí el marbete.",
+  "fuente": { "nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/" },
+  "aviso": "Es un pronóstico general y puede fallar en tu campo. No lo uses como única base para decisiones de seguridad: consultá también al Servicio Meteorológico Nacional."
+}
+```
+
+- `estado`: `lista`; `sin_ubicacion` (el campo no la tiene cargada); `no_disponible` (no se pudo traer el pronóstico: acá no se usa uno desactualizado); `no_corresponde` (ya está hecha o es con dron). Los últimos tres vienen solos.
+- `noche` incluye la hora de alrededor del amanecer y del atardecer.
+- Donde se muestre van la `fuente`, con enlace, y el `aviso`.
+- 429: el mismo límite que el pronóstico de un campo.
 
 ### `GET /api/ordenes/{id}/pdf` · implementado
 
