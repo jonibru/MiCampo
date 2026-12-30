@@ -49,6 +49,7 @@ export interface PuntoLluvia {
   id: string;
   nombre: string;
   archivado: boolean;
+  ubicacion?: Ubicacion | null;
 }
 
 /** Una zona de lluvia (un punto), como la de un campo o un lote. */
@@ -989,6 +990,7 @@ export interface Campo {
   zonas_lluvia?: ZonaLluvia[];
   /** Un punto en grados decimales, para el pronóstico. Null sin cargar; falta en lo guardado en el celular de antes. */
   ubicacion?: Ubicacion | null;
+  ubicacion_heredada_de?: ZonaLluvia[];
 }
 
 export interface Ubicacion {

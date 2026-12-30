@@ -222,13 +222,15 @@ Lo que llovió un día en uno o más puntos (`punto_id` en `null`: general). Se 
 
 | Pedido | Qué hace |
 |---|---|
-| `GET /api/puntos-lluvia` (`?archivados=1` los suma) | `{ "puntos": [{ "id", "nombre", "archivado" }] }`, por nombre |
-| `POST /api/puntos-lluvia` `{ "nombre" }` | 201 con el punto. Dueño y encargado |
-| `PATCH /api/puntos-lluvia/{id}` `{ "nombre" }` | El punto con el nombre nuevo. Solo el dueño |
+| `GET /api/puntos-lluvia` (`?archivados=1` los suma) | `{ "puntos": [{ "id", "nombre", "archivado", "ubicacion" }] }`, por nombre |
+| `POST /api/puntos-lluvia` `{ "nombre", "ubicacion"? }` | 201 con el punto. Dueño y encargado. Solo el dueño puede crearlo con ubicación |
+| `PATCH /api/puntos-lluvia/{id}` `{ "nombre"?, "ubicacion"? }` | El punto actualizado. Solo el dueño. Se puede mandar uno de los datos o ambos |
 | `PUT /api/puntos-lluvia/{id}/campos` `{ "campos": ["uuid"] }` | El punto. Los campos sin archivar que cuentan su lluvia: se lo suma a los de la lista y se lo saca a los demás, todos o ninguno. Hasta dos zonas por campo. Solo el dueño (29/12/2026) |
 | `POST /api/puntos-lluvia/{id}/archivar` y `/desarchivar` | El punto. Solo el dueño |
 
 No se borran: se archivan, y sus lluvias siguen contando. Errores: 422 en `nombre` ("Falta el nombre.", "Ya hay un punto de lluvia con ese nombre.", "Ese nombre es para la lluvia general. Elegí otro.", "El nombre no puede tener más de 60 letras."), 403 `sin_permiso`, 404 "El punto de lluvia no existe.". En `campos`: "Faltan los campos.", "Uno de los campos no existe o está archivado.", "La Loma ya tiene dos zonas: Casa y Rivas. Sacale una primero.", "La zona Casa está archivada.".
+
+La ubicación es opcional. Tiene el mismo formato y las mismas validaciones que en `PATCH /api/campos/{id}`, por ejemplo `{ "latitud": "-27.56853", "longitud": "-61.13742" }`. En `PATCH`, `"ubicacion": null` la saca y omitirla la conserva. Las zonas archivadas siguen aportando la ubicación a los campos que las tengan asignadas. El cambio queda en auditoría.
 
 ### `POST /api/lluvias/{id}/anular` · implementado
 
@@ -340,7 +342,8 @@ Todos los campos con sus lotes, por nombre. Cada lote trae su ciclo actual (el a
 - `ciclo.estado`: `en_preparacion` o `abierto`. `ciclo.nombre` sale de `app.nombre_ciclo` ("Soja 2026/27", "en preparación").
 - `ciclo.cultivo`: `null` en preparación sin cultivo planeado.
 - `zonas_lluvia` (29/12/2026): en el campo, `[{ "id", "nombre" }]`, con ninguna, una o dos. En el lote, `{ "propias": false, "zonas": [...] }` con las que valen: las propias (`propias: true`) o las del campo.
-- `ubicacion` (29/12/2026), en el campo: `{ "latitud": "-33.12345", "longitud": "-61.54321" }`, o `null` si no se cargó. La usan el pronóstico del campo y la ventana para pulverizar de las órdenes.
+- `ubicacion`, en el campo: su ubicación propia, `{ "latitud": "-33.12345", "longitud": "-61.54321" }`, o `null` si no se cargó.
+- `ubicacion_heredada_de`, en el campo: las zonas que aportan ubicación al pronóstico, como `[{ "id", "nombre" }]`. Es una lista vacía si el campo tiene ubicación propia o si ninguna de sus zonas tiene ubicación.
 
 ### `POST /api/campos` · implementado
 
@@ -354,7 +357,7 @@ Solo el dueño: el encargado recibe 403 `sin_permiso` "Solo el dueño puede crea
 
 ### `GET /api/campos/{id}/pronostico` · implementado
 
-El pronóstico para la ubicación del campo: hoy y los dos días siguientes (30/12/2026). Lo ven el dueño y el encargado. No recibe un punto: sale del campo guardado. Un lote usa el de su campo.
+El dueño y el encargado ven el pronóstico del campo para hoy y los dos días siguientes. Se usa la ubicación propia si está cargada. Si falta, se toma la de la zona asignada que tenga ubicación, o el punto medio si las dos zonas asignadas tienen ubicación. Si ninguna aporta un punto, devuelve `sin_ubicacion`. La ubicación se resuelve en cada consulta, y para los lotes se usa la del campo aunque tengan otras zonas para las mediciones de lluvia.
 
 ```json
 {
@@ -1363,7 +1366,7 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
 
 ### `GET /api/ordenes/{id}/ventana` · implementado
 
-Cuándo conviene pulverizar en las próximas 24 horas, con el pronóstico de WeatherAPI.com para la ubicación del campo (29 y 30/12/2026). Lo ven el dueño y el encargado. Se pide aparte para que la orden se abra igual si el pronóstico tarda o falla. Cálculo y reglas: `micampo/operaciones/ventana.py`, los mismos del bot.
+Cuándo conviene pulverizar en las próximas 24 horas, con el pronóstico de WeatherAPI.com para la ubicación propia o heredada del campo. Lo ven el dueño y el encargado. Se pide aparte para que la orden se abra igual si el pronóstico tarda o falla. El bot usa la misma ubicación y las reglas de `micampo/operaciones/ventana.py`. Claude recibe los nombres de los lugares y elige la consulta. El backend usa las coordenadas para pedir el pronóstico.
 
 ```json
 {

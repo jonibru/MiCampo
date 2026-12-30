@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 // Estado inicial de la simulada (estado.ts), con hoy = 3/12/2026:
@@ -73,6 +73,7 @@ describe("cargar una lluvia", () => {
     const posts = contarPedidos("POST", /^\/api\/lluvias/);
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "1.000");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(screen.getByText("¿1.000 son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.")).toBeInTheDocument();
@@ -84,6 +85,7 @@ describe("cargar una lluvia", () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
 
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "12,5");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
 
@@ -103,6 +105,7 @@ describe("cargar una lluvia", () => {
   it("la fecha arranca en hoy; Ayer la cambia de un toque", async () => {
     const { usuario } = abrir("encargado");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     expect(screen.getByLabelText("Fecha de la lluvia")).toHaveValue(HOY);
     expect(screen.getByRole("button", { name: "Hoy" })).toHaveAttribute("aria-pressed", "true");
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
@@ -113,6 +116,7 @@ describe("cargar una lluvia", () => {
   it("si ese día ya hay mm cargados, avisa como el bot y deja corregir sin guardar", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
     await usuario.type(screen.getByLabelText("Milímetros"), "25");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -129,6 +133,7 @@ describe("cargar una lluvia", () => {
   it("con el aviso, Guardar igual la guarda", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
     await usuario.type(screen.getByLabelText("Milímetros"), "5");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -143,6 +148,7 @@ describe("cargar una lluvia", () => {
     const pedidos = contarPedidos("POST", /^\/api\/lluvias/);
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(screen.getByText("Escribí los mm, por ejemplo 25 o 12,5.")).toBeInTheDocument();
     expect(screen.getByLabelText("Milímetros")).toHaveAttribute("aria-invalid", "true");
@@ -158,6 +164,7 @@ describe("cargar una lluvia", () => {
   ])("los mm %s los rechaza el backend y el error queda en el campo", async (mm, mensaje) => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), mm);
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByText(mensaje)).toBeInTheDocument();
@@ -168,6 +175,7 @@ describe("cargar una lluvia", () => {
   it("una fecha futura la rechaza el backend y el error queda en la fecha", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     const fecha = screen.getByLabelText("Fecha de la lluvia");
     await usuario.clear(fecha);
     await usuario.type(fecha, "2026-12-04");
@@ -182,6 +190,7 @@ describe("cargar una lluvia", () => {
     const posts = contarPedidos("POST", /^\/api\/lluvias$/);
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     const boton = screen.getByRole("button", { name: "Guardar lluvia" });
     await usuario.dblClick(boton);
@@ -195,6 +204,7 @@ describe("cargar una lluvia", () => {
     servidor.use(http.post("*/api/lluvias", () => HttpResponse.error()));
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByText("No sabemos si se guardó: se cortó la conexión. Fijate en la lista antes de volver a cargarla.")).toBeInTheDocument();

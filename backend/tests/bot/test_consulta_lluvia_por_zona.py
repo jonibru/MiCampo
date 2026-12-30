@@ -6,10 +6,11 @@ from db.helpers import crear_establecimiento
 from micampo.bot.consulta_lluvia import mensajes_por_zona
 from micampo.bot.modelo import Clasificacion
 from micampo.db import transaccion
-from micampo.operaciones.campos import crear_campo, crear_lote, preparar_ubicacion, ubicar_campo
+from micampo.operaciones.campos import crear_campo, crear_lote, ubicar_campo
 from micampo.operaciones.labores import cargar_labor, preparar_labor
 from micampo.operaciones.lluvias import anular_lluvia, cargar_lluvia
 from micampo.operaciones.puntos_lluvia import archivar_punto, crear_punto, fijar_campos
+from micampo.operaciones.ubicacion import preparar_ubicacion
 
 HOY = date(2026, 12, 3)
 

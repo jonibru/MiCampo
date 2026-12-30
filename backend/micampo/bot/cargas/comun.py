@@ -90,7 +90,7 @@ def si_o_no(texto: str) -> bool | None:
     return {"si": True, "no": False}.get(accion)
 
 
-_NUMEROS = {palabra: n for n, palabras in enumerate((
+NUMEROS = {palabra: n for n, palabras in enumerate((
     "uno una primero primera", "dos segundo segunda", "tres tercero tercera", "cuatro cuarto cuarta",
     "cinco quinto quinta", "seis sexto sexta", "siete septimo septima", "ocho octavo octava",
     "nueve noveno novena", "diez decimo decima"), 1) for palabra in palabras.split()}
@@ -109,7 +109,7 @@ def elegido(texto: str, cantidad: int) -> int | None:
     if len(palabras) != 1:
         return None
     p = palabras[0]
-    n = int(p) if p.isdigit() and len(p) <= 2 else _NUMEROS.get(p)
+    n = int(p) if p.isdigit() and len(p) <= 2 else NUMEROS.get(p)
     return n - 1 if n is not None and 1 <= n <= cantidad else None
 
 

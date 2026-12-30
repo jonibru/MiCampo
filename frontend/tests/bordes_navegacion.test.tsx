@@ -8,7 +8,7 @@ import { crearClienteConsultas } from "../src/api/consultas";
 import { CUENTAS_PRUEBA } from "../src/api/simulada/estado";
 import { autenticacionSimulada } from "../src/auth/autenticacion";
 import { ProveedorSesion } from "../src/sesion";
-import { abrir, barra } from "./abrir";
+import { abrirCarga, abrir, barra } from "./abrir";
 
 /** El "Volver" del encabezado. */
 const volver = () => document.querySelector<HTMLAnchorElement>(".pantalla__volver")!;
@@ -72,6 +72,7 @@ describe("Cargar datos → Labor", () => {
 describe("pérdida de lo escrito", () => {
   it("unos milímetros sin guardar preguntan antes de ir a Labor; sin nada escrito no pregunta", async () => {
     const { usuario } = abrir("encargado", "/lluvias");
+    await abrirCarga(usuario);
     await usuario.type(await screen.findByLabelText("Milímetros"), "15");
     await elegir(usuario, /^Labor/);
     expect(screen.getByRole("dialog", { name: "¿Descartar una lluvia sin guardar?" })).toBeInTheDocument();
@@ -83,6 +84,7 @@ describe("pérdida de lo escrito", () => {
 
   it("los milímetros escritos siguen si se elige Cargar datos → Lluvia estando en Lluvias", async () => {
     const { usuario } = abrir("encargado", "/lluvias");
+    await abrirCarga(usuario);
     await usuario.type(await screen.findByLabelText("Milímetros"), "15");
     await elegir(usuario, /^Lluvia/);
     expect(screen.getByLabelText("Milímetros")).toHaveValue("15");

@@ -5,7 +5,7 @@ import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
 import { aDecimos } from "../src/api/simulada/estado";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 function lista() {
@@ -38,6 +38,7 @@ function guardarComoElBackend(cuerpo: { fecha: string; mm: string }) {
 async function cargar(mm: string) {
   const r = abrir("dueno");
   await screen.findByText("Total del mes: 25 mm");
+  await abrirCarga(r.usuario);
   await r.usuario.type(screen.getByLabelText("Milímetros"), mm);
   await r.usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
   return r;
@@ -91,6 +92,7 @@ describe("fecha", () => {
     const pedidos = contarPedidos("POST", /^\/api\/lluvias/);
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.clear(screen.getByLabelText("Fecha de la lluvia"));
     await usuario.type(screen.getByLabelText("Milímetros"), "10");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -103,6 +105,7 @@ describe("fecha", () => {
     const pedidos = contarPedidos("POST", /^\/api\/lluvias/);
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     const fecha = screen.getByLabelText("Fecha de la lluvia");
     await usuario.clear(fecha);
     await usuario.type(fecha, "2026-02-30");
@@ -115,6 +118,7 @@ describe("fecha", () => {
     vi.setSystemTime(new Date("2026-12-03T23:59:00-03:00"));
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     expect(screen.getByLabelText("Fecha de la lluvia")).toHaveValue("2026-12-03");
     await usuario.type(screen.getByLabelText("Milímetros"), "3");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -130,6 +134,7 @@ describe("fecha", () => {
     await screen.findByText(/Total del mes:/);
     vi.setSystemTime(new Date("2026-12-04T00:00:30-03:00"));
     estadoSimulada().hoy = "2026-12-04";
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "7");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText(/Listo:/);
@@ -142,6 +147,7 @@ describe("duplicados (RNF-01)", () => {
     const posts = contarPedidos("POST", /^\/api\/lluvias$/);
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8{Enter}{Enter}{Enter}");
     await screen.findByText("Listo: 8 mm el jue 3/12.");
     expect(posts).toHaveLength(1);
@@ -152,6 +158,7 @@ describe("duplicados (RNF-01)", () => {
     const posts = contarPedidos("POST", /^\/api\/lluvias$/);
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
     await usuario.type(screen.getByLabelText("Milímetros"), "5");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -176,6 +183,7 @@ describe("duplicados (RNF-01)", () => {
     servidor.use(http.post("*/api/lluvias", async () => { await c.abierta; return undefined; }));
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     const boton = screen.getByRole("button", { name: "Guardar lluvia" });
     await usuario.click(boton);
@@ -199,6 +207,7 @@ describe("duplicados (RNF-01)", () => {
     );
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("No sabemos si se guardó: se cortó la conexión. Fijate en la lista antes de volver a cargarla.");
@@ -215,6 +224,7 @@ describe("lo que se ve es lo que se guarda", () => {
   it("con el aviso abierto, cambiar los mm no deja guardar el valor viejo", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
     const mm = screen.getByLabelText("Milímetros");
     await usuario.type(mm, "25");
@@ -232,6 +242,7 @@ describe("lo que se ve es lo que se guarda", () => {
   it("con el aviso abierto, tocar Hoy no deja guardar en la fecha vieja", async () => {
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes:/);
+    await abrirCarga(usuario);
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
     await usuario.type(screen.getByLabelText("Milímetros"), "5");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -267,6 +278,7 @@ describe("anular: bordes", () => {
   it("el encargado anula una suya recién cargada", async () => {
     const { usuario } = abrir("encargado");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "4");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Total del mes: 29 mm");
@@ -399,6 +411,7 @@ describe("respuestas lentas o raras al leer", () => {
     }, { once: true }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByRole("alert");
