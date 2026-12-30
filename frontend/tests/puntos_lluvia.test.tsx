@@ -3,13 +3,14 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 const NOMBRES = ["Casa", "Rivas", "Estancia", "Gustavo"];
 const conPuntos = () => estadoSimulada().puntos.push(...NOMBRES.map((nombre) => ({ id: `p-${nombre}`, nombre, archivado: false })));
 
 async function cargar(usuario: ReturnType<typeof abrir>["usuario"], mm: Record<string, string>) {
+  await abrirCarga(usuario);
   for (const [punto, valor] of Object.entries(mm)) await usuario.type(await screen.findByLabelText(punto), valor);
   await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
 }
@@ -27,6 +28,7 @@ describe("cargar por punto", () => {
     const lista = screen.getByRole("list", { name: "Lluvias cargadas" });
     expect(within(lista).getAllByRole("listitem")).toHaveLength(4);
     expect(within(lista).getByText("20 mm en Rivas · hoy")).toBeInTheDocument();
+    await abrirCarga(usuario);
     expect(screen.getByLabelText("Casa")).toHaveValue("");
   });
 
@@ -41,6 +43,7 @@ describe("cargar por punto", () => {
 
   it("general: un solo casillero, que vale para todos los puntos", async () => {
     const { usuario } = abrir("dueno");
+    await abrirCarga(usuario);
     await screen.findByLabelText("Casa");
     expect(screen.getByRole("button", { name: "Por zona" })).toHaveAttribute("aria-pressed", "true");
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
@@ -57,6 +60,7 @@ describe("cargar por punto", () => {
 
   it("con lluvia general ese día, avisa que se suma a los puntos", async () => {
     const { usuario } = abrir("dueno");
+    await abrirCarga(usuario);
     await usuario.click(await screen.findByRole("button", { name: "General" }));
     await usuario.type(screen.getByLabelText("Milímetros"), "10");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -70,6 +74,7 @@ describe("cargar por punto", () => {
 
   it("sin ningún número no guarda, y un número mal escrito se marca en su punto", async () => {
     const { usuario } = abrir("dueno");
+    await abrirCarga(usuario);
     await screen.findByLabelText("Casa");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByText("Escribí los mm de al menos una zona.")).toBeInTheDocument();
@@ -98,6 +103,7 @@ describe("cargar por punto", () => {
     const { usuario } = abrir("dueno");
     await cargar(usuario, { Casa: "15" });
     await waitFor(() => expect(claves).toHaveLength(1));
+    await abrirCarga(usuario);
     await waitFor(() => expect(screen.getByRole("button", { name: "Guardar lluvia" })).toBeEnabled());
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText(/^Listo:/);
@@ -107,7 +113,8 @@ describe("cargar por punto", () => {
 
 describe("sin puntos", () => {
   it("la carga sigue con un solo casillero", async () => {
-    abrir("dueno");
+    const { usuario } = abrir("dueno");
+    await abrirCarga(usuario);
     expect(await screen.findByLabelText("Milímetros")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Por zona" })).toBeNull();
     expect(screen.getByRole("link", { name: /Agregá las zonas/ })).toHaveAttribute("href", "/puntos-lluvia");

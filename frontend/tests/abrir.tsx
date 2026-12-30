@@ -112,3 +112,9 @@ export async function revisarYGuardar(usuario: Usuario) {
   const guardar = screen.queryByRole("button", { name: "Guardar labor" });
   if (guardar) await usuario.click(guardar);
 }
+
+/** La carga de Lluvias empieza plegada: la abre, si no lo está (30/12/2026). */
+export async function abrirCarga(usuario: ReturnType<typeof userEvent.setup>) {
+  const boton = await screen.findByRole("button", { name: "¿Querés cargar una lluvia?" });
+  if (boton.getAttribute("aria-expanded") === "false") await usuario.click(boton);
+}

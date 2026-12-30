@@ -6,7 +6,7 @@ import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { estadoSimulada, reiniciarSimulada } from "../src/api/simulada/handlers";
 import { aDecimos, estadoInicial, type LluviaSim } from "../src/api/simulada/estado";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 import { servidor } from "./preparar";
 
 // Estado inicial (hoy = jueves 3/12/2026): 2/12 25 mm (Juan, bot), 27/11 12,5 mm (Pedro, panel), 13/11 40 mm (Juan, bot).
@@ -174,6 +174,7 @@ describe("criterios de aceptación: ver los días con lluvia y cuánto se cargó
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(dia("jueves 3: sin lluvia"));
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "4,5");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByRole("button", { name: "jueves 3: 4,5 mm" })).toHaveAttribute("aria-pressed", "true");
@@ -189,6 +190,7 @@ describe("criterios de aceptación: ver los días con lluvia y cuánto se cargó
     await screen.findByText("Total del mes: 25 mm");
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     await screen.findByText("Total del mes: 52,5 mm");
+    await abrirCarga(usuario);
     const fecha = screen.getByLabelText("Fecha de la lluvia");
     await usuario.clear(fecha);
     await usuario.type(fecha, "2026-11-20");
@@ -358,6 +360,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     const posts = contarPedidos("POST", /^\/api\/lluvias/);
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Listo: 8 mm el jue 3/12.");
@@ -378,6 +381,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     }, { once: true }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText(CORTE);
@@ -398,6 +402,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     servidor.use(http.post("*/api/lluvias", () => HttpResponse.error(), { once: true }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText(CORTE);
@@ -412,6 +417,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     servidor.use(http.post("*/api/lluvias", () => HttpResponse.error(), { once: true }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     const mm = screen.getByLabelText("Milímetros");
     await usuario.type(mm, "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -428,6 +434,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     const posts = contarPedidos("POST", /^\/api\/lluvias$/);
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Listo: 8 mm el jue 3/12.");
@@ -448,6 +455,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     }, { once: true }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.click(screen.getByRole("button", { name: "Ayer" }));
     await usuario.type(screen.getByLabelText("Milímetros"), "5");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -473,6 +481,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     }, { once: true }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText(CORTE);
@@ -492,6 +501,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     }, { once: true }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     const mm = screen.getByLabelText("Milímetros");
     await usuario.type(mm, "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -513,6 +523,7 @@ describe("clave contra duplicados (Idempotency-Key)", () => {
     servidor.use(http.post("*/api/lluvias", async () => { await abierta; return undefined; }, { once: true }));
     const { usuario } = abrir("dueno");
     await screen.findByText("Total del mes: 25 mm");
+    await abrirCarga(usuario);
     const mm = screen.getByLabelText("Milímetros");
     await usuario.type(mm, "8");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
@@ -653,6 +664,7 @@ describe("bordes del calendario", () => {
     expect(dia("viernes 4: sin lluvia")).toBeDisabled();
     vi.setSystemTime(new Date("2026-12-04T00:00:30-03:00"));
     estadoSimulada().hoy = "2026-12-04";
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "7");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByRole("button", { name: "viernes 4: 7 mm" })).toBeEnabled();
@@ -667,6 +679,7 @@ describe("bordes del calendario", () => {
     expect(screen.getByRole("heading", { name: "noviembre 2026" })).toBeInTheDocument();
     vi.setSystemTime(new Date("2026-12-01T00:00:30-03:00"));
     estadoSimulada().hoy = "2026-12-01";
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "7");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     await screen.findByText("Listo: 7 mm el mar 1/12.");
