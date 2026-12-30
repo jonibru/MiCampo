@@ -123,6 +123,17 @@ def test_lluvia_general_sin_zonas(preguntar, admin, pool):
     assert texto.splitlines()[1:] == ["No hay zonas de lluvia en uso.", "Lluvia del establecimiento: 8 mm."]
 
 
+def test_total_del_establecimiento_si_se_archivo_la_unica_zona(preguntar, admin, pool):
+    otro = crear_establecimiento(admin, "Zona archivada")
+    with transaccion(pool, otro["dueno"], otro["est"], "panel") as c:
+        zona = crear_punto(c, "Casa")
+        cargar_lluvia(c, HOY, "12", HOY, zona)
+        cargar_lluvia(c, HOY, "8", HOY)
+        archivar_punto(c, zona)
+    texto = preguntar("¿Cuánto llovió por zona hoy?", usuario=otro["dueno"], periodo="hoy")
+    assert texto.splitlines()[1:] == ["No hay zonas de lluvia en uso.", "Lluvia del establecimiento: 20 mm."]
+
+
 def test_resumen_largo_se_envia_completo():
     resumen = "\n".join(f"- Zona {n}: 10 mm" for n in range(300))
     partes = mensajes_por_zona(resumen)

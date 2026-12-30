@@ -13,7 +13,7 @@ import psycopg
 from micampo.bot import consulta_lote
 from micampo.operaciones.campos import listar_campos
 from micampo.operaciones.labores import listar_labores
-from micampo.operaciones.lluvias import DiaDeZonas, comparar_zonas, formatear_mm, listar_lluvias, lluvia_de_zonas
+from micampo.operaciones.lluvias import DiaDeZonas, comparar_zonas, formatear_mm, listar_lluvias, lluvia_de_zonas, resumen_lluvia
 from micampo.operaciones.puntos_lluvia import listar_puntos
 
 MAX_DIAS_DETALLE = 7
@@ -31,15 +31,18 @@ def primera_siembra(conn: psycopg.Connection, lugar: consulta_lote.Lugar, refere
 
 def responder_por_zona(conn: psycopg.Connection, periodo, rango: str, orden: str | None) -> tuple[str, dict]:
     puntos = listar_puntos(conn)
-    zonas, general = comparar_zonas(listar_lluvias(conn, periodo.desde, periodo.hasta), puntos)
     detalle = {"consulta": "lluvia_por_zona", "desde": periodo.desde.isoformat(), "hasta": periodo.hasta.isoformat()}
-    registradas = sorted((z for z in zonas if z.total_mm is not None), key=lambda z: z.total_mm, reverse=orden != "menor")
     lineas = [f"Lluvia por zona {periodo.nombre} ({rango})."]
-    if not zonas:
+    if not puntos:
         lineas.append("No hay zonas de lluvia en uso.")
-        if general is not None:
-            lineas.append(f"Lluvia del establecimiento: {formatear_mm(general)} mm.")
-    elif not registradas:
+        resumen = resumen_lluvia(conn, periodo.desde, periodo.hasta)
+        if resumen.dias:
+            lineas.append(f"Lluvia del establecimiento: {formatear_mm(resumen.total_mm)} mm.")
+        return "\n".join(lineas), detalle
+
+    zonas, _ = comparar_zonas(listar_lluvias(conn, periodo.desde, periodo.hasta), puntos)
+    registradas = sorted((z for z in zonas if z.total_mm is not None), key=lambda z: z.total_mm, reverse=orden != "menor")
+    if not registradas:
         lineas.append("No hay registros de lluvia en ese período.")
     if registradas and orden in ("mayor", "menor"):
         extremo = registradas[0].total_mm
