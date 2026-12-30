@@ -22,7 +22,8 @@ export function leerPunto(texto: string): Ubicacion | null | undefined {
   return m ? { latitud: m[1].replace(",", "."), longitud: m[2].replace(",", ".") } : undefined;
 }
 
-export function CampoUbicacion({ valor, cambiar, error, children }: {
+export function CampoUbicacion({ rotulo = "Ubicación (opcional)", valor, cambiar, error, children }: {
+  rotulo?: string;
   valor: string; cambiar: (v: string) => void; error?: string; children: ReactNode;
 }) {
   const id = useId();
@@ -39,7 +40,7 @@ export function CampoUbicacion({ valor, cambiar, error, children }: {
   }
   return (
     <div className="campo">
-      <label htmlFor={id}>Ubicación (opcional)</label>
+      <label htmlFor={id}>{rotulo}</label>
       <input id={id} value={valor} onChange={(e) => cambiar(e.target.value)} autoComplete="off" placeholder="-27.56853, -61.13742"
         aria-invalid={!!error} aria-describedby={error ? `${id}-error` : `${id}-ayuda`} />
       {error && <span id={`${id}-error`} className="campo__error">{error}</span>}

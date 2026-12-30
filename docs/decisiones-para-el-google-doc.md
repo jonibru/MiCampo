@@ -734,3 +734,27 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 | 30 Dic 2026 | La ventana mira 48 horas, en tramos de 2 a 6 horas que se pueden repetir en el día (dueño, RF-46). Reemplaza la de 24 horas | "De 8 a 18" no ayuda a elegir, y a veces el mediodía no sirve y la tarde sí |
 |---|---|---|
 | 30 Dic 2026 | Dos tramos del mismo día van separados por 3 horas o más (RF-46) | "De 8 a 12 y de 13 a 17" es, en los hechos, todo el día |
+
+## 30/12/2026: el pronóstico por zona y cada 3 horas
+
+**Antes:** el pronóstico se elegía solo por campo y se veía por día, sin humedad, Delta T ni dibujos. Sin ubicación, dos enlaces llevaban a las listas de campos y de zonas.
+
+#### RF-35, se agrega
+
+> La sección se llama "Pronóstico de pulverización" y muestra una caja con tres columnas, una por día, cada una con el cielo, la temperatura máxima y mínima, el viento en un rango con una flecha hacia dónde va, la lluvia en un rango con su probabilidad, la humedad mínima y máxima y las horas de sol. Al tocar un día, debajo se despliega su detalle cada 3 horas, en bloques fijos de 0 a 3, de 3 a 6 y así hasta las 24, desde el que está en curso. "Mostrar gráficos" abre los de temperatura, probabilidad de lluvia y viento por hora: en la compu, los de los tres días en su columna; en el celular, los del día que se tocó. Cada bloque lleva viento y ráfagas, Delta T, humedad, temperatura y precipitación. El Delta T dice si es bueno, con cuidado o malo, con los límites de la ventana para pulverizar (RF-46), y manda la peor hora. Si a una de las horas le falta un dato, ese dato se ve como "—" (30/12/2026).
+>
+> La lluvia se muestra en rangos: 0, 0-2, 2-5, 5-10, 10-20, 20-50 y más de 50 mm (30/12/2026).
+>
+> Las horas de sol son una estimación propia, no un dato del servicio: salen de la nubosidad de cada hora entre la salida y la puesta del sol (30/12/2026).
+>
+> Al entrar se ve el primero de la lista que tenga ubicación. "Seleccionar zona" abre una sola lista: primero todas las zonas de lluvia, cada una con los campos que usan su ubicación, y después los campos que tienen otra: una propia, el punto medio de dos zonas o la de una zona archivada. Un campo o un lote que solo mide la lluvia en una zona no figura ahí: su pronóstico, el del bot y el de la orden son los de la ubicación de su campo. Es solo para mirar: no cambia las zonas de los campos. Lo usan el dueño y el encargado. A una zona sin ubicación el dueño se la carga ahí mismo; al encargado le dice que se la pida. "Agregar zona o campo", solo para el dueño, muestra la misma lista y le carga o le cambia la ubicación al que se elija. La de una zona vale para todos sus campos, salvo el que tenga una propia. A un campo sin ubicación se la carga en Campos y lotes (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | El pronóstico se puede ver por zona de lluvia y cada 3 horas (dueño, RF-35, RF-46) | Elegir la zona trae sus campos y lotes, y con las horas se sabe en qué parte del día llueve |
+|---|---|---|
+| 30 Dic 2026 | El día del pronóstico es siempre el de la Argentina, también en el bot (RF-35). Cerca de Bolivia, el resumen sale de las horas, sin bajar de la probabilidad diaria del servicio; si faltan horas, no dice que no llueve | Allá es una hora menos: la lluvia de las 0 del viernes figuraba el jueves |
+| 30 Dic 2026 | Desde el pronóstico no se crean zonas nuevas (RF-35) | Una zona nueva cambia el promedio de lluvia de todos los días |
+| 30 Dic 2026 | El pronóstico y sus pop ups van con esquinas de 8 px y líneas finas, un punto medio entre recto y redondeado, y con botones más chicos en el celular (dueño) | Que se distingan sin verse duros; el resto del panel sigue igual |
+| 30 Dic 2026 | Las horas de sol son una estimación propia y el pronóstico no muestra una precisión (dueño, RF-35) | WeatherAPI no da esos datos en el plan gratuito, y una precisión calculada por nosotros no sería una medición |
+| 30 Dic 2026 | La lluvia prevista se muestra en un rango (dueño, RF-35) | Un número exacto promete más de lo que el pronóstico puede dar |

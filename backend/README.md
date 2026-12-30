@@ -152,7 +152,7 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 
 ## Pronóstico (RF-46, RF-35)
 
-`micampo/pronostico.py` lo pide a [WeatherAPI.com](https://www.weatherapi.com/docs/). Lo usan `GET /api/campos/{id}/pronostico`, la ventana para pulverizar de una orden y la del bot.
+`micampo/pronostico.py` lo pide a [WeatherAPI.com](https://www.weatherapi.com/docs/). Lo usan `GET /api/campos/{id}/pronostico`, `GET /api/puntos-lluvia/{id}/pronostico` (los dos, por día y cada 3 horas), la ventana para pulverizar de una orden y la del bot.
 
 | Variable | Qué es |
 |---|---|
@@ -163,7 +163,7 @@ El QR no está firmado: sirve para leer sin errores, no prueba que la factura se
 - **Fallas:** espera 5 segundos. Reintenta una sola vez ante 429 o 5xx, según `Retry-After` (hasta 5 segundos). Los otros 4xx, la espera agotada y la red caída no se reintentan. Después de una falla ese punto espera 1 minuto; con 401 o 403 (clave mala o cupo agotado) se frenan todos 15 minutos y queda un error en el registro.
 - **Dato viejo:** el pronóstico de un campo muestra el último de menos de 24 horas, marcado como desactualizado. Más viejo no se puede: lo prohíben los términos. La ventana para pulverizar no usa datos vencidos.
 - **La clave va en la dirección del pedido** (WeatherAPI solo documenta esa forma): nunca registrar la dirección ni la excepción completa. El registro dice solo el estado HTTP y el código de WeatherAPI. El panel no la recibe: siempre pide a nuestro backend.
-- **Límite por usuario:** 60 consultas por hora en el panel, entre el pronóstico de los campos y la ventana de las órdenes, salgan o no de la caché. En el bot vale el límite de mensajes por día. El cupo de WeatherAPI es uno solo para todos.
+- **Límite por usuario:** 60 consultas por hora en el panel, entre el pronóstico de los campos, el de las zonas y la ventana de las órdenes, salgan o no de la caché. En el bot vale el límite de mensajes por día. El cupo de WeatherAPI es uno solo para todos.
 - **Tope del día:** hasta 3.000 pedidos a WeatherAPI entre todos (`MAXIMO_POR_DIA`), contando los reintentos: 31 días así entran en el plan gratuito. Al llegar no se pide más hasta la medianoche de la Argentina: sirve lo que está en la caché, después el dato viejo de menos de 24 horas y, si no hay, dice que no está disponible. Queda un error en el registro. La cuenta vive en la memoria del proceso: vuelve a cero al publicar.
 
 **Para publicarlo, en este orden:**

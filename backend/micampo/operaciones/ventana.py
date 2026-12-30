@@ -75,6 +75,18 @@ def delta_t(temperatura: float, humedad: float) -> float:
     return temperatura - arriba
 
 
+def delta_t_de(horas: Iterable[Momento]) -> tuple[float, float, str] | tuple[None, None, None]:
+    """El Delta T mínimo y máximo de esas horas y cómo es: `bueno`, `cuidado`, `alto` o `bajo`, con los límites de la ventana.
+    Manda la peor hora. Sin horas, o si a una le falta la temperatura o la humedad, no hay ninguno de los tres."""
+    horas = list(horas)
+    if not horas or any(None in (m.temperatura, m.humedad) for m in horas):
+        return None, None, None
+    deltas = [delta_t(m.temperatura, m.humedad) for m in horas]
+    menor, mayor = min(deltas), max(deltas)
+    estado = ("alto" if mayor > DELTA_T[2] else "bajo" if menor < DELTA_T[0] else "cuidado" if mayor > DELTA_T[1] else "bueno")
+    return menor, mayor, estado
+
+
 @dataclass(frozen=True)
 class _Hora:
     inicio: datetime

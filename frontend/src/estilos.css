@@ -613,28 +613,129 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .vacio { color: var(--texto-suave); text-align: center; padding: 1.25rem 0; margin: 0; }
 
 /* Pronóstico por campo */
-.pronostico__cabecera { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem var(--espacio); margin-bottom: 0.75rem; }
-.pronostico__cabecera h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
-.pronostico__cabecera svg { color: var(--lluvia); }
-.pronostico__campo { display: flex; align-items: center; gap: 0.5rem; min-width: 0; color: var(--texto-suave); font-size: var(--letra-chica); overflow-wrap: anywhere; }
-.pronostico__campo select { width: auto; min-width: 0; max-width: 100%; }
-.pronostico__dias { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; margin: 0; padding: 0; list-style: none; text-align: center; }
-.pronostico__dias li { padding: 0.75rem 0.375rem; border-radius: var(--radio-chico); background: var(--lluvia-claro); color: var(--lluvia-texto); font-size: var(--letra-minima); }
-.pronostico__dias time { font-size: var(--letra-chica); font-weight: var(--peso-medio); }
-.pronostico__dias p { margin: 0; }
-.pronostico__mm strong { font-size: 1.5rem; font-weight: var(--peso-numero); line-height: 1.5; }
-.pronostico__dias .medidor { max-width: 7rem; height: 0.375rem; margin: 0.25rem auto; }
-.pronostico__dias .pronostico__viento { display: grid; margin-top: 0.625rem; padding-top: 0.5rem; border-top: 1px solid var(--borde); }
+/* Blanco y verde como el resto, con las tarjetas de los días en celeste (pedido del 30/12/2026). Los colores del gráfico son solo de acá. */
+.pronostico { --caja: #d3e7ef; --caja-borde: #a9cbd8; --raya: rgb(20 70 95 / 0.18); --tinta: var(--texto); --tinta-suave: #3f5a52; --temperatura: #c8402f; --azul-lluvia: #1f74a8; --viento: #2f8a57; --sol: #a86c00; --bien: var(--verde); --ojo: #6f4a00; --mal: #a02a1a; }
+.pronostico__cabecera { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.875rem; }
+.pronostico__cabecera > div { min-width: 0; overflow-wrap: anywhere; }
+.pronostico__cabecera h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0; overflow-wrap: normal; }
+.pronostico__cabecera svg { flex: none; color: var(--lluvia); }
+.pronostico__cabecera p { margin: 0.125rem 0 0; color: var(--texto-suave); font-size: var(--letra-minima); line-height: 1.35; }
+.pronostico__cabecera .boton { flex: none; width: auto; padding-inline: 0.875rem; }
+.pronostico.firme .boton { min-height: calc(var(--toque) * 0.9); font-size: var(--letra-chica); }
 .pronostico__estado { display: flex; align-items: center; flex-wrap: wrap; gap: 0.375rem 0.75rem; margin-top: 0.5rem; color: var(--texto-suave); font-size: var(--letra-minima); }
 /* El aviso va entero debajo del enlace, siempre a la vista (30/12/2026). En el celular, en 13 px */
 .fuente-pronostico { margin-top: 0.5rem; color: var(--texto-suave); font-size: var(--letra-minima); }
 .fuente-pronostico a { display: inline-flex; align-items: center; min-height: var(--toque); font-weight: var(--peso-medio); }
 .fuente-pronostico p { margin: 0; }
-@media (width < 520px) {
-  .fuente-pronostico p { font-size: 0.8125rem; line-height: 1.35; }
-  .pronostico__cabecera h2 { flex: none; }
-  .pronostico__campo { flex: 1 1 8rem; justify-content: flex-end; }
-  .pronostico__rotulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (width < 520px) { .fuente-pronostico p { font-size: 0.8125rem; line-height: 1.35; } }
+/* La caja de tres columnas (30/12/2026): los días, y las 3 horas del que se toca */
+.cielo { display: block; flex: none; width: 2.5rem; height: 2.5rem; color: var(--tinta); }
+.cielo__sol { stroke: var(--sol); }
+.cielo__gotas { stroke: var(--azul-lluvia); }
+.columnas { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--caja-borde); border-radius: var(--radio-panel); list-style: none; }
+.columna + .columna { border-left: 1px solid var(--caja-borde); }
+.columna__dia { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 0.375rem; width: 100%; padding: 0 0.25rem 0.75rem; font-size: var(--letra-chica); line-height: 1.3; text-align: center; }
+.columna__dia { border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; }
+.columna { display: flex; flex-direction: column; background: var(--caja); }
+.columna__dia:focus-visible { outline-offset: -3px; }
+/* La franja verde de los encabezados de MiCampo */
+.columna__titulo { justify-self: stretch; margin: 0 -0.25rem 0.25rem; padding: 0.5rem 0.25rem; background: var(--monte); color: var(--blanco); font-size: 1rem; }
+.columna__titulo > * { display: block; }
+.columna__titulo span { color: var(--claro-sobre-monte); font-size: var(--letra-minima); }
+.columna__cielo { display: grid; place-items: center; min-height: 2.5rem; }
+.columna__temp { color: var(--tinta-suave); }
+.columna__temp b { color: var(--tinta); font-size: 1.375rem; }
+.columna__renglones { display: grid; width: 100%; }
+.columna__renglones > span { padding: 0.375rem 0; border-top: 1px solid var(--raya); }
+.columna__renglones > span, .columna__nombre, .columna__valor > * { display: block; }
+.columna__nombre, .columna__valor > span { color: var(--tinta-suave); font-size: var(--letra-minima); }
+.columna__valor b { font-weight: var(--peso-fuerte); }
+.solcito, .flecha-viento { vertical-align: -0.2em; }
+.flecha-viento { color: var(--verde); }
+.columna__ver { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; min-height: 2.25rem; margin-top: 0.125rem; padding: 0 0.625rem; border-radius: var(--radio-firme); background: rgb(255 255 255 / 0.4); color: var(--verde); font-size: var(--letra-minima); font-weight: var(--peso-medio); white-space: nowrap; }
+.columna__dia:active .columna__ver, .columna--abierta .columna__ver { background: rgb(255 255 255 / 0.8); }
+.flechita { flex: none; }
+[aria-expanded="true"] .flechita { rotate: 180deg; }
+.ver-graficos { gap: 0.375rem; width: 100%; margin-top: 0.75rem; }
+.dia-abierto { margin-top: 1rem; }
+.dia-abierto h3 { margin: 0 0 0.625rem; font-size: 1.0625rem; }
+.dia-abierto .ver-graficos { margin: 0 0 0.75rem; }
+.dia-abierto .grafico { margin-bottom: 0.75rem; border: 1px solid var(--caja-borde); border-radius: var(--radio-firme); }
+/* La temperatura, la lluvia y el viento por hora: tres gráficos con las mismas horas */
+.grafico { position: relative; flex: 1; padding: 0.75rem; background: var(--blanco); }
+.grafico__lectura { position: absolute; z-index: 2; top: 0.75rem; right: 0.75rem; display: flex; gap: 0.5rem; margin: 0; padding-left: 0.5rem; background: var(--blanco); font-size: var(--letra-minima); line-height: 1.3; white-space: nowrap; }
+.grafico__zona { position: relative; border-radius: 0.25rem; touch-action: pan-y; cursor: crosshair; }
+.grafico__nombre { position: relative; z-index: 1; width: fit-content; background: var(--blanco); display: flex; align-items: center; gap: 0.375rem; margin: 0; color: var(--tinta-suave); font-size: var(--letra-minima); line-height: 1.3; }
+.grafico__nombre::before { content: ""; width: 0.75rem; height: 2px; background: var(--color); }
+.grafico__serie--temp { --color: var(--temperatura); }
+.grafico__serie--viento { --color: var(--viento); }
+.grafico__serie + .grafico__serie { margin-top: 0.75rem; }
+.grafico__serie--lluvia .grafico__nombre::before { width: 0.5rem; height: 0.625rem; border-radius: 2px 2px 0 0; background: var(--azul-lluvia); }
+.grafico__linea { position: relative; height: 4.5rem; margin: 1.375rem 0; }
+.grafico__linea svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--color); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.grafico__punto { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--color); box-shadow: 0 0 0 2px var(--blanco); }
+.grafico__punto--mirado { width: 10px; height: 10px; margin: -5px 0 0 -5px; }
+.grafico__valor { position: absolute; z-index: 1; padding: 0 0.125rem; background: var(--blanco); font-size: var(--letra-minima); font-weight: var(--peso-fuerte); line-height: 1.2; white-space: nowrap; }
+.grafico__lluvia { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 3.25rem; margin-top: 1.125rem; border-bottom: 1px solid var(--raya); }
+.grafico__lluvia i { flex: 1; min-width: 0; border-radius: 3px 3px 0 0; background: var(--azul-lluvia); }
+.grafico__lluvia .grafico__mirada { background: var(--tinta); }
+:is(.grafico__ahora, .grafico__guia) { position: absolute; top: 1.25rem; bottom: 0; width: 0; border-left: 1px dashed var(--tinta-suave); pointer-events: none; }
+.grafico__guia { border-left-style: solid; }
+.grafico__horas { position: relative; height: 1.375rem; margin-top: 0.25rem; color: var(--tinta-suave); font-size: var(--letra-minima); }
+.grafico__horas span { position: absolute; white-space: nowrap; }
+.grafico__es-ahora { position: absolute; top: 0; translate: -50%; color: var(--tinta-suave); font-size: var(--letra-minima); line-height: 1.3; }
+/* Cada 3 horas */
+.franjas { margin: 0; padding: 0; list-style: none; }
+.franja { padding: 0.75rem 0; border-top: 1px solid var(--raya); }
+.franja h4 { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; margin: 0 0 0.375rem; font-size: 1.0625rem; font-weight: var(--peso-fuerte); letter-spacing: -0.02em; }
+.franja h4 .cielo { width: 2rem; height: 2rem; }
+.franja h4 small { margin-left: auto; color: var(--tinta-suave); font-size: var(--letra-minima); font-weight: var(--peso-medio); letter-spacing: 0; }
+.franja dl { display: grid; grid-template-columns: 0.94fr 1fr 1.1fr; gap: 0.5rem; margin: 0; font-size: var(--letra-minima); line-height: 1.35; }
+.franja__viento { grid-column: span 2; }
+.franja dt { color: var(--tinta-suave); }
+.franja dd { margin: 0; }
+.franja dd > * { display: block; }
+.franja dd b { font-size: 1rem; font-weight: var(--peso-fuerte); }
+.franja dd .delta { display: flex; align-items: center; gap: 0.375rem; font-weight: var(--peso-medio); white-space: nowrap; }
+.delta::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 2px; background: currentColor; }
+.delta--bueno { color: var(--bien); }
+.delta--cuidado { color: var(--ojo); }
+.delta--malo { color: var(--mal); }
+.clave { margin: 0.5rem 0 0; color: var(--tinta-suave); font-size: var(--letra-minima); }
+@media (hover: hover) { .columna__dia:hover .columna__ver { background: rgb(255 255 255 / 0.8); } }
+@media (min-width: 900px) {
+  .pronostico__cabecera p { font-size: var(--letra); }
+  .columna__dia { padding-bottom: 1rem; }
+  .columna__titulo { font-size: 1.125rem; }
+  .columna__renglones { width: min(100% - 1.5rem, 14rem); }
+  .columna__renglones > span { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+  .columna__valor > * { display: inline; }
+  .ver-graficos { width: auto; margin-inline: auto; }
+  .franjas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 1.5rem; }
+  .franja dl { grid-template-columns: 1fr 1fr; }
+  .franja__viento { grid-column: span 1; }
+}
+@media (width < 22rem) { .columna__ver .flechita { display: none; } }
+@media (width < 23.5rem) {
+  .pronostico__cabecera { flex-wrap: wrap; }
+  .pronostico__cabecera > :is(div, .boton) { flex: 1 1 100%; }
+  .franja dl { column-gap: 0.375rem; }
+  .columna__valor b { font-size: var(--letra-minima); }
+  .columna__ver { gap: 0.125rem; padding-inline: 0.25rem; }
+  .columna__titulo { font-size: var(--letra-chica); }
+}
+.zonas { display: grid; gap: 0.5rem; margin: 0 0 var(--espacio); padding: 0; list-style: none; }
+/* Un punto medio entre recto y redondeado, solo en el pronóstico y sus pop ups: esquinas de 8 px, 10 px en los paneles, y líneas
+   de 1 px. En el celular, botones un 10 % más chicos (pedidos del 30/12/2026) */
+.firme { --radio-firme: 0.5rem; --radio-panel: 0.625rem; }
+.firme :is(.boton, .lote-opcion, .aviso, .nota, input, select) { border-radius: var(--radio-firme); }
+.firme .boton--texto { text-align: center; }
+.firme .botones > .boton { width: auto; }
+.fondo-dialogo:has(> .firme) { align-items: center; padding: var(--espacio); }
+.dialogo.firme { max-width: 30rem; border-radius: var(--radio-panel); padding-bottom: 1.125rem; }
+@media (width < 900px) {
+  .firme .boton { min-height: calc(var(--toque) * 0.9); font-size: 0.9rem; }
+  .firme .boton--chico { font-size: var(--letra-minima); }
 }
 
 /* Calendario de lluvias: celdas grandes para el dedo; celeste = llovió, borde amarillo = hoy */

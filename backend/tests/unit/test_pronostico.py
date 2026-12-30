@@ -14,8 +14,8 @@ import pytest
 from micampo import pronostico
 from micampo.config import _minutos
 from micampo.fechas import ZONA
-from micampo.operaciones.ventana import calcular
-from micampo.pronostico import MAXIMO_POR_DIA, Dia, PronosticoNoDisponible, WeatherApi
+from micampo.operaciones.ventana import calcular, delta_t_de
+from micampo.pronostico import MAXIMO_POR_DIA, Dia, PronosticoNoDisponible, WeatherApi, franjas, leer
 from weatherapi import LUGARES, Red, respuesta
 
 CLAVE = "secreta123"
@@ -61,7 +61,7 @@ def test_tres_dias_en_cada_provincia(lugar, reloj):
     punto, enviado, zona = LUGARES[lugar]
     red = Red(respuesta(zona))
     t = cliente(red, reloj).tiempo(*map(Decimal, punto))
-    assert t.dias == tuple(Dia(date(2026, 12, d), 12.44, 80.0, 22.3, pytest.approx(37.7), "SO", 20.6, 34.4) for d in (3, 4, 5))
+    assert t.dias == tuple(Dia(date(2026, 12, d), 12.44, 80.0, 22.3, pytest.approx(37.7), "SO", 20.6, 34.4, "lluvia", "luna", 11) for d in (3, 4, 5))
     assert len(t.momentos) == 72 and t.momentos[0].hora == datetime(2026, 12, 3, tzinfo=ZONA)
     assert t.sol[0][0].isoformat() == "2026-12-03T05:40:00-03:00"
     assert (t.actualizado_en, t.desactualizado) == (reloj.hora, False)
@@ -339,6 +339,187 @@ def test_si_faltan_datos_en_una_provincia_no_se_inventan(lugar, reloj):
     assert (t.dias[0].lluvia, t.dias[0].rafaga_max, t.dias[1].lluvia, t.dias[1].rafaga_max) == (None, None, 12.44, None)
     dias = calcular(t, reloj.hora)
     assert dias and {(d.tramos, d.motivo) for d in dias} == {((), "faltan datos del pronóstico")}
+
+
+def del_3(**horas):
+    """Los 3 días de siempre, con lo que se cambie en las horas del jueves 3: h15={"precip_mm": 2.5}."""
+    datos = respuesta()
+    for hora, cambios in horas.items():
+        datos["forecast"]["forecastday"][0]["hour"][int(hora[1:])].update(cambios)
+    return leer(datos)
+
+
+@pytest.mark.parametrize("hora, minuto, primera, cuantas", [
+    (0, 0, 0, 24), (2, 59, 0, 24), (3, 0, 3, 23), (9, 40, 9, 21), (20, 59, 18, 18), (23, 59, 21, 17)])
+def test_las_franjas_van_de_la_que_esta_en_curso_al_fin_del_tercer_dia(hora, minuto, primera, cuantas):
+    f = franjas(leer(respuesta()), datetime(2026, 12, 3, hora, minuto, tzinfo=ZONA))
+    assert (len(f), f[0].desde, f[0].hasta) == (cuantas, datetime(2026, 12, 3, primera, tzinfo=ZONA),
+                                                datetime(2026, 12, 3, primera, tzinfo=ZONA) + timedelta(hours=3))
+    assert f[-1].hasta == datetime(2026, 12, 6, tzinfo=ZONA)
+    assert all(a.hasta == b.desde for a, b in zip(f, f[1:]))
+
+
+def test_una_franja_suma_la_lluvia_y_toma_los_maximos_de_sus_3_horas():
+    """La hora 14 y la 18 son de otras franjas: no cuentan."""
+    ajena = {"precip_mm": 90.0, "chance_of_rain": 99, "wind_kph": 80.0, "gust_kph": 99.0, "temp_c": 45.0}
+    t = del_3(h14=ajena, h18=ajena, h15={"precip_mm": 0.1, "chance_of_rain": 20, "wind_kph": 12.0, "gust_kph": 40.0, "temp_c": 30.5},
+              h16={"precip_mm": 0.2, "chance_of_rain": 70, "wind_kph": 25.0, "gust_kph": 31.0, "wind_dir": "NW", "temp_c": 27.0},
+              h17={"precip_mm": 2.5, "chance_of_rain": 60, "wind_kph": 18.0, "gust_kph": 30.0, "temp_c": 24.0})
+    f = franjas(t, datetime(2026, 12, 3, 15, tzinfo=ZONA))[0]
+    assert (f.lluvia, f.prob_lluvia, f.viento_max, f.rafaga_max, f.viento_direccion, f.temp_min, f.temp_max) == (
+        pytest.approx(2.8), 70.0, 25.0, 40.0, "NO", 24.0, 30.5)
+
+
+@pytest.mark.parametrize("dato, vacios", [
+    ("precip_mm", ["lluvia"]), ("chance_of_rain", ["prob_lluvia"]), ("wind_kph", ["viento_max", "viento_direccion"]),
+    ("gust_kph", ["rafaga_max"]), ("temp_c", ["temp_min", "temp_max"]), ("humidity", ["humedad_min", "humedad_max"]), ("condition", ["cielo"]),
+    ("is_day", ["cielo"])])
+def test_si_a_una_hora_le_falta_un_dato_la_franja_no_lo_da(dato, vacios):
+    f = franjas(del_3(h16={dato: None}), datetime(2026, 12, 3, 15, tzinfo=ZONA))
+    datos = ("lluvia", "prob_lluvia", "viento_max", "rafaga_max", "viento_direccion", "temp_min", "temp_max", "humedad_min", "humedad_max", "cielo")
+    assert [d for d in datos if getattr(f[0], d) is None] == vacios
+    assert None not in [getattr(f[1], d) for d in datos]                  # la que sigue no se entera
+
+
+def test_una_hora_que_no_vino_deja_su_franja_sin_datos_y_la_de_bolivia_se_corre():
+    """Con la hora de Bolivia, el día del lugar empieza a la 1 de la Argentina."""
+    t = leer(respuesta("America/La_Paz"))
+    f = franjas(t, datetime(2026, 12, 3, 0, 30, tzinfo=ZONA))
+    assert (f[0].lluvia, f[0].viento_max, f[0].temp_min) == (None, None, None)
+    assert (f[1].lluvia, f[-1].hasta, len(f)) == (0.0, datetime(2026, 12, 6, tzinfo=ZONA), 24)
+
+
+def cond(codigo, **mas):
+    return {"condition": {"code": codigo}} | mas
+
+
+# Los 60 de https://www.weatherapi.com/docs/weather_conditions.json, mirados el 30/12/2026.
+CODIGOS = {("sol", "luna"): [1000], ("solnube", "nubenoche"): [1003], ("nube", "nubenoche"): [1006, 1009, 1030, 1135, 1147],
+           ("lluvia", "lluvia"): [1063, 1069, 1072, 1150, 1153, 1168, 1171, 1180, 1183, 1186, 1189, 1192, 1195, 1198, 1201, 1204, 1207,
+                                  1237, 1240, 1243, 1246, 1249, 1252, 1261, 1264],
+           ("tormenta", "tormenta"): [1087, 1273, 1276, 1279, 1282],
+           (None, None): [1012, 1015, 1018, 1021, 1024, 1027, 1033, 1036, 1039, 1042, 1045, 1048, 1066, 1114, 1117, 1210, 1213, 1216, 1219,
+                          1222, 1225, 1255, 1258]}
+
+
+@pytest.mark.parametrize("dibujos, codigo", [(d, c) for d, codigos in CODIGOS.items() for c in codigos])
+def test_el_dibujo_de_cada_codigo_de_weatherapi(dibujos, codigo):
+    horas = leer(respuesta(**cond(codigo))).momentos
+    assert (horas[12].cielo, horas[23].cielo) == dibujos
+
+
+def test_los_codigos_son_todos_los_documentados():
+    assert len({c for codigos in CODIGOS.values() for c in codigos}) == 60
+
+
+@pytest.mark.parametrize("raro", [cond(9999), cond(None), cond("1000"), cond([1000]), {"condition": None}, {"condition": "Sunny"}, cond(1000, is_day=None),
+                                  cond(1000, is_day=7)])
+def test_un_codigo_desconocido_no_se_dibuja_ni_rompe_el_pronostico(raro):
+    t = leer(respuesta(**raro))
+    assert {m.cielo for m in t.momentos} == {None} and t.dias[0].cielo_noche is None
+    assert calcular(t, datetime(2026, 12, 3, 9, tzinfo=ZONA))[0].tramos
+
+
+@pytest.mark.parametrize("codigos, dibujo", [
+    ((1000, 1003, 1000), "solnube"), ((1006, 1003, 1000), "nube"), ((1009, 1183, 1009), "lluvia"), ((1183, 1195, 1087), "tormenta"),
+    ((1000, 9999, 1183), None)])
+def test_en_una_franja_manda_el_cielo_mas_severo(codigos, dibujo):
+    t = del_3(**{f"h{15 + n}": cond(c) for n, c in enumerate(codigos)})
+    assert franjas(t, datetime(2026, 12, 3, 15, tzinfo=ZONA))[0].cielo == dibujo
+
+
+def test_cerca_de_bolivia_el_dia_es_el_de_la_argentina():
+    """Las 23 del jueves en La Paz son las 0 del viernes acá: el jueves salía con la lluvia y el viernes, seco."""
+    datos = respuesta(zona="America/La_Paz")
+    jueves, viernes, sabado = datos["forecast"]["forecastday"]
+    jueves["hour"][23] |= {"precip_mm": 25.0, "chance_of_rain": 90, "temp_c": 12.0} | cond(1195)
+    jueves["day"] |= {"totalprecip_mm": 25.0, "daily_chance_of_rain": 90}
+    viernes["day"] |= {"totalprecip_mm": 0.0, "daily_chance_of_rain": 0}
+    sabado["day"] |= {"daily_chance_of_rain": 0}
+    t = leer(datos)
+    assert [(d.fecha.day, d.lluvia, d.prob_lluvia, d.cielo) for d in t.dias] == [
+        (3, None, 90, None), (4, 25, 90, "lluvia"), (5, 0, 0, "sol")]           # del jueves falta la hora de 0 a 1
+    assert [(d.temp_min, d.temp_max, d.viento_max, d.viento_direccion) for d in t.dias] == [
+        (25, 25, 22.3, "SO"), (12, 25, 22.3, "SO"), (25, 25, 22.3, "SO")]
+    # El detalle cada 3 horas dice lo mismo que el resumen de su día.
+    detalle = franjas(t, datetime(2026, 12, 3, 9, tzinfo=ZONA))
+    assert [(f.desde.day, f.desde.hour, f.lluvia, f.prob_lluvia) for f in detalle if f.lluvia] == [(4, 0, 25, 90)]
+
+
+def test_cerca_de_bolivia_una_hora_que_falta_no_se_adivina():
+    datos = respuesta(zona="America/La_Paz")
+    del datos["forecast"]["forecastday"][1]["hour"][10]
+    datos["forecast"]["forecastday"][2]["hour"][10]["precip_mm"] = None
+    jueves, viernes, sabado = leer(datos).dias
+    assert jueves.lluvia is None and jueves.temp_max == 25 and (viernes.lluvia, viernes.temp_max, viernes.viento_max) == (None, None, None)
+    assert sabado.lluvia is None and sabado.temp_max == 25
+
+
+def test_cerca_de_bolivia_la_probabilidad_no_baja_de_la_del_servicio():
+    """Con 25 % en cada hora y 80 % en el día, publicaba 25 %."""
+    datos = respuesta(zona="America/La_Paz", chance_of_rain=25)
+    assert [d.prob_lluvia for d in leer(datos).dias] == [80, 80, 80]
+    for d in datos["forecast"]["forecastday"]:
+        d["day"]["daily_chance_of_rain"] = 10
+    assert [d.prob_lluvia for d in leer(datos).dias] == [25, 25, 25]                   # ni de la de la peor hora
+
+
+@pytest.mark.parametrize("prob, sale", [(0, None), (None, None), (80, 80)])
+def test_cerca_de_bolivia_si_faltan_horas_no_dice_que_no_llueve(prob, sale):
+    """Con datos desde las 10, a las 8 decía 0 % y 0 mm."""
+    datos = respuesta(zona="America/La_Paz")
+    jueves = datos["forecast"]["forecastday"][0]
+    jueves["hour"] = jueves["hour"][9:]
+    jueves["day"]["daily_chance_of_rain"] = prob
+    d = leer(datos).dias[0]
+    assert (d.lluvia, d.prob_lluvia, d.cielo, d.temp_max, d.viento_max) == (None, sale, None, None, None)
+
+
+def test_cerca_de_bolivia_una_hora_sin_probabilidad_no_es_un_0():
+    datos = respuesta(zona="America/La_Paz")
+    viernes = datos["forecast"]["forecastday"][1]
+    viernes["hour"][10]["chance_of_rain"], viernes["day"]["daily_chance_of_rain"] = None, 0
+    assert leer(datos).dias[1].prob_lluvia is None
+
+
+def test_la_noche_es_la_que_empieza_ese_dia_hasta_que_sale_el_sol():
+    """El sol se pone a las 19:58 y sale a las 5:40: la tormenta de la madrugada del viernes es de la noche del jueves."""
+    datos = respuesta()
+    jueves, viernes, sabado = (d["hour"] for d in datos["forecast"]["forecastday"])
+    jueves[2] |= cond(1183)                                              # la madrugada del jueves ya no es de su noche
+    viernes[5] |= cond(1087)
+    viernes[6] |= cond(1183)                                             # ya es de día
+    sabado[23] |= cond(1003)                                             # del último día hay hasta las 23
+    assert [d.cielo_noche for d in leer(datos).dias] == ["tormenta", "luna", "nubenoche"]
+
+
+@pytest.mark.parametrize("nubes, horas", [(0, 14), (25, 11), (50, 7), (100, 0)])
+def test_las_horas_de_sol_descuentan_las_nubes(nubes, horas):
+    """De 5:40 a 19:58 son 14,3 horas."""
+    assert [d.horas_sol for d in leer(respuesta(cloud=nubes)).dias] == [horas] * 3
+
+
+@pytest.mark.parametrize("sale, pone, horas", [("05:30 AM", "06:15 AM", 1), ("05:40 AM", "06:06 AM", 0), ("06:00 AM", "08:00 AM", 2)])
+def test_de_las_horas_de_los_bordes_cuenta_solo_su_parte(sale, pone, horas):
+    datos = respuesta(cloud=0)
+    datos["forecast"]["forecastday"][0]["astro"] = {"sunrise": sale, "sunset": pone}
+    assert leer(datos).dias[0].horas_sol == horas
+
+
+@pytest.mark.parametrize("hora, horas", [(5, None), (12, None), (19, None), (4, 11), (20, 11)])
+def test_sin_la_nubosidad_de_una_hora_de_sol_no_hay_horas_de_sol(hora, horas):
+    assert [d.horas_sol for d in del_3(**{f"h{hora}": {"cloud": None}}).dias] == [horas, 11, 11]
+
+
+def test_con_la_hora_de_bolivia_las_horas_de_sol_dan_lo_mismo():
+    assert [d.horas_sol for d in leer(respuesta("America/La_Paz")).dias] == [11, 11, 11]
+
+
+def test_la_humedad_y_el_delta_t_de_una_franja_salen_de_sus_3_horas():
+    f = franjas(del_3(h15={"humidity": 40}, h16={"humidity": 70}, h17={"humidity": 55}), datetime(2026, 12, 3, 15, tzinfo=ZONA))[0]
+    assert (f.humedad_min, f.humedad_max) == (40.0, 70.0)
+    menor, mayor, estado = delta_t_de(f.horas)
+    assert 3 < menor < 5 and 8 < mayor < 10 and estado == "cuidado"
 
 
 @pytest.fixture

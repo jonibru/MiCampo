@@ -264,6 +264,10 @@ La animación del chimango, en blancos y grises de chapa, sale solo al abrir el 
 
 **Principal:** verde lleno, a lo ancho. **Secundario:** blanco con borde fino. **Elegido:** verde monte. **Peligro:** borde rojo; rojo lleno solo para confirmar que se anula o se borra. El texto no se parte en dos renglones, salvo `boton--texto`.
 
+**Firme** (`.firme`, 30/12/2026): un punto medio entre recto y redondeado, con esquinas de 8 px (10 px los paneles y los pop ups) y líneas de 1 px, en la compu y en el celular. Lo pidió el dueño solo para el pronóstico de Lluvias y sus pop ups, que van en el medio de la pantalla. En el celular (menos de 900 px) los botones miden un 10 % menos.
+
+**Pronóstico** (`.pronostico`, `.columnas`, `.dia-abierto`, `.grafico`, `.franjas`, 30/12/2026): sobre la tarjeta blanca, con los botones verdes de siempre. Una sola caja con tres columnas, una por día: franja verde monte con el día y su fecha arriba y "Hoy", "Mañana" o "Pasado" más chico, y el resto en celeste (`--caja`). El viento es un rango con una flecha que apunta hacia dónde va; las horas de sol llevan un sol dibujado en lugar del nombre. "Ver horas" va disimulado, en un blanco apenas marcado sobre el celeste. Al tocar un día, su detalle se despliega debajo de la caja. "Mostrar gráficos" abre tres, uno arriba del otro y con las mismas horas: temperatura en línea roja, probabilidad de lluvia en barras azules y viento en línea verde; nunca dos escalas en uno, y cada escala es la misma para los tres días. En la compu van en cada columna; en el celular, en el detalle del día. Los dibujos del cielo son de línea, como los íconos del panel (`DibujoCielo.tsx`). Un dato que falta es "—", con "Sin dato" para los lectores de pantalla.
+
 ### Cards / Containers
 
 La tarjeta (`.hoja`) es el único contenedor. Adentro se separa con espacio y líneas de 1 px, no con otra tarjeta. En una lista de datos (`.datos`) cada renglón lleva su aire y una línea fina arriba; dos que se leen juntos, como el costo por ha y el total, van sin línea entre ellos (`.datos__junto`). `.dato` es la tarjeta de un solo número, y se toca entera.

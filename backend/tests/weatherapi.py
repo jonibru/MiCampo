@@ -26,10 +26,12 @@ def respuesta(zona="America/Argentina/Salta", desde=date(2026, 12, 3), dias=3, *
         cuando = datetime(dia.year, dia.month, dia.day, n, tzinfo=ZoneInfo(zona))
         viento = 22.3 if n == 15 else 10.1
         return {"time_epoch": int(cuando.timestamp()), "time": f"{dia} {n:02}:00", "temp_c": 25.0, "humidity": 60, "wind_kph": viento,
-                "gust_kph": viento + 15.4, "wind_dir": "SW" if n == 15 else "N", "precip_mm": 0.0, "chance_of_rain": 0} | hora
+                "gust_kph": viento + 15.4, "wind_dir": "SW" if n == 15 else "N", "precip_mm": 0.0, "chance_of_rain": 0,
+                "cloud": 25, "is_day": int(6 <= n < 20), "condition": {"code": 1000}} | hora
     fechas = [desde + timedelta(days=n) for n in range(dias)]
     return {"location": {"name": "x", "tz_id": zona}, "forecast": {"forecastday": [{
-        "date": str(d), "day": {"maxtemp_c": 34.4, "mintemp_c": 20.6, "maxwind_kph": 22.3, "totalprecip_mm": 12.44, "daily_chance_of_rain": 80},
+        "date": str(d), "day": {"maxtemp_c": 34.4, "mintemp_c": 20.6, "maxwind_kph": 22.3, "totalprecip_mm": 12.44, "daily_chance_of_rain": 80,
+                                 "condition": {"code": 1183}},
         "astro": {"sunrise": "05:40 AM", "sunset": "07:58 PM"}, "hour": [una(d, n) for n in range(24)]} for d in fechas]}}
 
 

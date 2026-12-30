@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useCampos } from "../api/campos";
 import { ErrorApi } from "../api/cliente";
 import { falloSinDatos } from "../api/consultas";
-import { useArchivarPunto, useCrearPunto, useEditarPunto, useFijarCampos, usePuntosLluvia } from "../api/lluvias";
+import { quienesLaUsan, tieneZona, useArchivarPunto, useCrearPunto, useEditarPunto, useFijarCampos, usePuntosLluvia } from "../api/lluvias";
 import type { Campo, PuntoLluvia } from "../api/tipos";
 import { useYo } from "../sesion";
 import { Aviso, Cargando, Dialogo, Encabezado, Opcion, useUnaVez } from "../ui/comunes";
@@ -13,14 +13,6 @@ import { useVolver } from "../ui/volver";
 // Puntos de lluvia (RF-35), en pantalla "zonas" (pedido del 23/12/2026): los lugares donde se mide. Los agregan todos; los renombra y archiva el dueño. No se borran.
 // El dueño elige qué campos cuentan la lluvia de cada una (29/12/2026); un campo en dos zonas vale el promedio de las dos. La
 // excepción de un lote se elige al editarlo (Campos y lotes).
-
-const tiene = (c: Campo, zona: string) => !!c.zonas_lluvia?.some((z) => z.id === zona);
-
-/** Los campos de la zona y los lotes de otros campos que la eligieron aparte. */
-function quienesLaUsan(campos: Campo[], zona: string): string {
-  const lotes = campos.flatMap((c) => c.lotes.filter((l) => l.zonas_lluvia?.propias && l.zonas_lluvia.zonas.some((z) => z.id === zona)).map((l) => `${l.nombre} (${c.nombre})`));
-  return [...campos.filter((c) => tiene(c, zona)).map((c) => c.nombre), ...lotes].join(", ");
-}
 
 export function PuntosLluvia() {
   const esDueno = useYo().data?.rol === "dueno";
@@ -73,7 +65,7 @@ function DialogoPunto({ punto, esDueno, campos, alCerrar }: { punto: PuntoLluvia
   const [nombre, setNombre] = useState(punto?.nombre ?? "");
   const [coordenadas, ponerCoordenadas] = useState(textoUbicacion(punto?.ubicacion));
   const [error, setError] = useState<{ nombre?: string; ubicacion?: string; general?: string }>({});
-  const antes = campos.filter((c) => punto && tiene(c, punto.id)).map((c) => c.id);
+  const antes = campos.filter((c) => punto && tieneZona(c, punto.id)).map((c) => c.id);
   const [elegidos, setElegidos] = useState(antes);
   const guardada = useRef(punto); // si falla elegir los campos, reintentar no la crea dos veces
   const unaVez = useUnaVez();
