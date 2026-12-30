@@ -92,7 +92,7 @@ from uuid import UUID, uuid4
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from micampo.bot import consulta_lote, consulta_pronostico, consulta_ventana, consultas, contexto, deshacer, errores, textos
+from micampo.bot import consulta_lluvia, consulta_lote, consulta_pronostico, consulta_ventana, consultas, contexto, deshacer, errores, textos, zona_ubicacion
 from micampo.bot.adelanto import CONSULTA, adivinar
 from micampo.bot.audios import Almacen, ruta_audio
 from micampo.bot.canal import CON_TEXTO, TAMANO_MAXIMO_AUDIO, AudioMuyGrande, Canal, Opcion
@@ -121,11 +121,13 @@ from micampo.lector.archivo import abrir as abrir_archivo
 from micampo.lector.formato import VERSION as VERSION_LECTOR
 from micampo.lector.lectura import leer as leer_documento
 from micampo.operaciones import ErrorValidacion, NoExiste, SinPermiso
-from micampo.operaciones.campos import listar_campos, preparar_ubicacion, ubicar_campo
+from micampo.operaciones.campos import listar_campos
+from micampo.operaciones.ubicacion import preparar_ubicacion
 from micampo.operaciones.comun import es_dueno
 from micampo.operaciones.orden_pdf import generar_pdf, nombre_archivo
 from micampo.operaciones.ordenes import OrdenCargada, listar_ordenes, obtener_orden, poner_a_labor, texto_whatsapp
 from micampo.operaciones.productos import pasaron_a_negativo
+from micampo.operaciones.puntos_lluvia import listar_puntos, ubicar_punto
 from micampo.operaciones.usos import obtener_uso
 from micampo.operaciones.valores import listar_cultivos
 from micampo.pronostico import Pronostico
@@ -475,10 +477,13 @@ class Worker:
         if deshacer.es_deshacer(texto):
             self._pedir_deshacer(c)
             return
+        ubicacion = self._zona_preguntada(c)
+        if ubicacion is not None and self._zona_de_la_ubicacion(c, ubicacion):
+            return
         if textos.es_saludo(texto):          # «hola»: una bienvenida fija, sin modelo
             self._cerrar(c, "consulta_respondida", Salida([textos.BIENVENIDA]))
             return
-        if self._campo_de_la_ubicacion(c) or self._eleccion_de_consulta(c) or self._respuesta_a_la_compra(c) or self._mandar_pdf(c):
+        if self._eleccion_de_consulta(c) or self._respuesta_a_la_compra(c) or self._mandar_pdf(c):
             return
         cortesia = textos.cortesia(texto)
         if cortesia:                         # «gracias», «👍»: sin modelo
@@ -502,6 +507,9 @@ class Worker:
         c.uso = c.uso.sumar(uso)
         if clasificacion.intencion == "otro":
             self._evento(c, m["id"], "borrador", {"intencion": "otro"}, inicio)
+            if ubicacion is not None:        # quiso contestar de qué zona es: la pregunta sigue abierta
+                self._repreguntar_zona(c, ubicacion)
+                return
             self._cerrar(c, "fuera_de_tema", Salida([textos.FUERA_DE_TEMA]))
             return
         if clasificacion.intencion == "consulta":
@@ -736,7 +744,7 @@ class Worker:
             texto = str(texto)
             self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
             self._guardar(conn, c, m["id"], "consulta_respondida", borrador)
-        salida = Salida([texto])
+        salida = Salida(consulta_lluvia.mensajes_por_zona(texto) if eleccion.get("consulta") == "lluvia_por_zona" else [texto])
         if recordar is not None:
             b = recordar["borrador"]
             salida.textos.append(f"{textos.SIGO_ESPERANDO} {b.get('pregunta') or ''}".strip())
@@ -753,7 +761,7 @@ class Worker:
         return consulta_ventana.pedir(self.pronostico, puntos, self.reloj())
 
     def _ubicacion(self, c: Contexto, pendiente: dict | None) -> None:
-        """Una ubicación compartida: pregunta de qué campo es. Se guarda recién con la respuesta (RB-07)."""
+        """Una ubicación compartida: pregunta de qué zona es. Se guarda recién con la respuesta (RB-07)."""
         m = c.mensaje
         if pendiente is not None:                # no se esperan dos respuestas a la vez (RB-22)
             b = pendiente["borrador"]
@@ -761,58 +769,80 @@ class Worker:
             salida.opciones = self._opciones(b)
             self._cerrar(c, "consulta_respondida", salida)
             return
-        borrador, salida = None, Salida()
         with self._tx(c, m["id"]) as conn:
-            campos = listar_campos(conn)
-            try:
-                u = preparar_ubicacion(*m["texto"].removeprefix(MARCA_UBICACION).split(" ", 1))
-            except (ErrorValidacion, TypeError):
-                u = None
-            if not es_dueno(conn):
-                salida.textos.append(textos.UBICACION_SOLO_DUENO)
-            elif u is None:
-                salida.textos.append(textos.UBICACION_NO_SIRVE)
-            elif not campos:
-                salida.textos.append(textos.UBICACION_SIN_CAMPOS)
-            else:
-                if len(campos) == 1:
-                    salida.textos.append(textos.UBICACION_DE_UNO.format(campo=campos[0].nombre))
-                    salida.opciones = [Opcion("si", "Sí"), Opcion("no", "No")]
-                else:
-                    salida.textos.append("\n".join([textos.UBICACION_DE_CUAL, *(f"{k}. {x.nombre}" for k, x in enumerate(campos, 1)),
-                                                    consulta_lote.CUAL]))
-                borrador = {"ubicacion": {"latitud": str(u.latitud), "longitud": str(u.longitud), "campos": [x.nombre for x in campos],
-                                          "ids": [str(x.id) for x in campos], "preguntado_en": self.reloj().isoformat()}}
-            self._guardar(conn, c, m["id"], "consulta_respondida", borrador)
-        self._enviar(c, salida)
+            dueno, zonas = es_dueno(conn), listar_puntos(conn)
+        try:
+            u = preparar_ubicacion(*m["texto"].removeprefix(MARCA_UBICACION).split(" ", 1))
+        except (ErrorValidacion, TypeError):
+            u = None
+        falta = (textos.UBICACION_SOLO_DUENO if not dueno else textos.UBICACION_NO_SIRVE if u is None
+                 else textos.UBICACION_SIN_ZONAS if not zonas else None)
+        if falta:
+            self._cerrar(c, "consulta_respondida", Salida([falta]))
+            return
+        self._preguntar_zona(c, {"latitud": str(u.latitud), "longitud": str(u.longitud)}, zona_ubicacion.preguntar(zonas))
 
-    def _campo_de_la_ubicacion(self, c: Contexto) -> bool:
-        """La respuesta a «¿de qué campo es esta ubicación?», si fue en el mensaje anterior. Devuelve False si no lo es."""
+    def _preguntar_zona(self, c: Contexto, u: dict, pregunta: zona_ubicacion.Pregunta, antes: str | None = None) -> None:
+        """Pregunta la zona de la ubicación `u` y la deja abierta en este mensaje, para leer el que sigue."""
+        borrador = {"ubicacion": {"latitud": u["latitud"], "longitud": u["longitud"], "pregunta": pregunta.texto,
+                                  "opciones": pregunta.opciones, "propuesta": pregunta.propuesta,
+                                  "preguntado_en": self.reloj().isoformat()}}
+        with self._tx(c, c.mensaje["id"]) as conn:
+            self._guardar(conn, c, c.mensaje["id"], "consulta_respondida", borrador)
+        self._enviar(c, Salida([f"{antes}\n\n{pregunta.texto}" if antes else pregunta.texto],
+                               [Opcion("si", "Sí"), Opcion("no", "No")] if pregunta.propuesta else None))
+
+    def _zona_preguntada(self, c: Contexto) -> dict | None:
+        """La ubicación que espera su zona, o None. Se saltean los mensajes que no se pudieron leer (un audio sin palabras, un
+        archivo): no cierran la pregunta."""
         m = c.mensaje
-        u = (self._anterior(c).get("borrador") or {}).get("ubicacion")
-        if not u or self.reloj() - datetime.fromisoformat(u["preguntado_en"]) > ESPERA_ELECCION:
-            return False
+        with self._tx(c, m["id"]) as conn:
+            fila = conn.execute(
+                "select borrador -> 'ubicacion' from mensaje_bot where usuario_id = %s and id <> %s and creado_en < %s "
+                "and estado not in ('rechazado', 'fuera_de_tema', 'error') order by creado_en desc limit 1",
+                (c.usuario, m["id"], m["creado_en"])).fetchone()
+        u = fila[0] if fila else None
+        if not u or "opciones" not in u or self.reloj() - datetime.fromisoformat(u["preguntado_en"]) > ESPERA_ELECCION:
+            return None
+        return u
+
+    def _repreguntar_zona(self, c: Contexto, u: dict) -> None:
+        self._preguntar_zona(c, u, zona_ubicacion.Pregunta(u["pregunta"], u["opciones"], u["propuesta"]), textos.UBICACION_NO_ENTENDI)
+
+    def _zona_de_la_ubicacion(self, c: Contexto, u: dict) -> bool:
+        """La respuesta a «¿de qué zona es esta ubicación?», escrita o por audio. Devuelve False si el mensaje es otra cosa."""
+        m = c.mensaje
+        with self._tx(c, m["id"]) as conn:
+            zonas, campos, dueno = listar_puntos(conn), listar_campos(conn), es_dueno(conn)
+            todas = listar_puntos(conn, archivados=True)         # la de un campo puede estar archivada
+        if not dueno:                                            # dejó de serlo después de la pregunta
+            self._cerrar(c, "consulta_respondida", Salida([textos.UBICACION_SOLO_DUENO]))
+            return True
         accion = textos.interpretar_respuesta(m["texto"])
+        if accion == "no" and u["propuesta"] and len(zonas) > 1:         # no es esa: que elija otra
+            self._preguntar_zona(c, u, zona_ubicacion.de_cual(zonas))
+            return True
         if accion in ("no", "cancelar"):
             self._cerrar(c, "consulta_respondida", Salida([textos.UBICACION_NO_GUARDADA]))
             return True
-        if len(u["campos"]) == 1 and accion == "si":
-            k = 0
-        else:
-            k = elegido(m["texto"], len(u["campos"]))
-            if k is None and len(textos.normalizar(m["texto"]).split()) <= PALABRAS_ELEGIR:
-                k = elegido_por_nombre(m["texto"], u["campos"])
-        if k is None:
-            return False
+        zona = zona_ubicacion.buscar(todas, u["propuesta"]) if accion == "si" else None
+        if zona is None:                         # sin un «Sí» a una zona propuesta no se guarda nada (dueño, 30/12/2026)
+            if accion is not None or textos.es_saludo(m["texto"]) or textos.cortesia(m["texto"]):
+                self._repreguntar_zona(c, u)
+                return True
+            opciones = [z for i in u["opciones"] if (z := zona_ubicacion.buscar(todas, i)) is not None]
+            lugar = zona_ubicacion.leer(m["texto"], zonas, campos, opciones)
+            if lugar is None:
+                return False
+            pregunta = zona_ubicacion.confirmar(lugar, zonas)
+            repetida = pregunta.propuesta is not None and pregunta.propuesta == u["propuesta"]
+            self._preguntar_zona(c, u, pregunta, textos.UBICACION_FALTA_EL_SI if repetida else None)
+            return True
         with self._tx(c, m["id"]) as conn:
-            try:
-                ubicar_campo(conn, UUID(u["ids"][k]), preparar_ubicacion(u["latitud"], u["longitud"]))
-                texto = textos.UBICACION_GUARDADA.format(campo=u["campos"][k])
-                self._evento(c, m["id"], "ejecutado", {"tipo": "ubicacion", "registro_id": u["ids"][k]}, conn=conn)
-            except (NoExiste, SinPermiso) as e:  # lo borraron, o dejó de ser el dueño
-                texto = str(e)
+            ubicar_punto(conn, zona.id, preparar_ubicacion(u["latitud"], u["longitud"]))
+            self._evento(c, m["id"], "ejecutado", {"tipo": "ubicacion_zona", "registro_id": str(zona.id)}, conn=conn)
             self._guardar(conn, c, m["id"], "consulta_respondida")
-        self._enviar(c, Salida([texto]))
+        self._enviar(c, Salida([zona_ubicacion.guardada(zona, campos, habia=zona.ubicacion is not None)]))
         return True
 
     def _anterior(self, c: Contexto) -> dict:
@@ -855,7 +885,8 @@ class Worker:
             self._evento(c, m["id"], "ejecutado", {**detalle, "respuesta": texto}, conn=conn)
             self._guardar(conn, c, m["id"], "consulta_respondida",
                           {"consulta": eleccion, "respuesta_a": str(anterior["id"])})
-        self._enviar(c, Salida([texto]))
+        mensajes = consulta_lluvia.mensajes_por_zona(texto) if eleccion.get("consulta") == "lluvia_por_zona" else [texto]
+        self._enviar(c, Salida(mensajes))
         return True
 
     def _ayuda(self, c: Contexto, inicio: float) -> None:

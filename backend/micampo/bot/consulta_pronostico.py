@@ -15,14 +15,15 @@ import psycopg
 from micampo.bot import consulta_ventana
 from micampo.bot.consulta_ventana import MAX_CAMPOS, PIE, SIN_PRONOSTICO, Clima
 from micampo.fechas import NOMBRES_DIA, ZONA
-from micampo.operaciones.campos import Campo, Ubicacion
-from micampo.operaciones.ventana import LLUVIA_MM, LLUVIA_PROBABLE, MEDIR
+from micampo.operaciones.campos import Campo
+from micampo.operaciones.ubicacion import Ubicacion
+from micampo.operaciones.ventana import LLUVIA_MM, LLUVIA_PROBABLE
 from micampo.pronostico import Dia, Tiempo
 
 CONSULTAS = ("pronostico", "pronostico_ventana")
 FALTA = "¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿va a llover mañana en Las 80?»."
-SIN_UBICACION = ("Para decirte el pronóstico necesito saber dónde queda {campo}. El dueño puede mandarme la ubicación por acá "
-                 "(el clip o el +, Ubicación) o cargarla en el panel, en Campos y lotes.")
+SIN_UBICACION = ("Para decirte el pronóstico necesito saber dónde queda {campo}. El dueño puede mandarme la ubicación "
+                 "de su zona por acá (el clip o el +, Ubicación) o cargarla en el panel, en Zonas de lluvia o en Campos y lotes.")
 
 
 def _campos(conn: psycopg.Connection, eleccion: dict) -> tuple[str, list[Campo]] | str:
@@ -33,7 +34,7 @@ def _grupos(campos: list[Campo]) -> list[list[Campo]]:
     """Los campos con ubicación, juntos los que comparten el pronóstico."""
     grupos: dict[tuple[Decimal, Decimal], list[Campo]] = {}
     for c in campos:
-        if u := c.ubicacion:
+        if u := c.ubicacion_efectiva:
             grupos.setdefault((round(u.latitud, 1), round(u.longitud, 1)), []).append(c)
     return list(grupos.values())
 
@@ -43,9 +44,9 @@ def ubicaciones(conn: psycopg.Connection, eleccion: dict) -> list[Ubicacion]:
     r = _campos(conn, eleccion)
     if isinstance(r, str):
         return []
-    puntos = [g[0].ubicacion for g in _grupos(r[1])[:MAX_CAMPOS]]
+    puntos = [g[0].ubicacion_efectiva for g in _grupos(r[1])[:MAX_CAMPOS]]
     if eleccion["consulta"] == "pronostico_ventana":
-        puntos += [c.ubicacion for c in r[1] if c.ubicacion][:MAX_CAMPOS]
+        puntos += [u for c in r[1] if (u := c.ubicacion_efectiva)][:MAX_CAMPOS]
     return puntos
 
 
@@ -93,7 +94,7 @@ def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> 
     hoy = clima.ahora.astimezone(ZONA).date() if clima else None
     partes, hasta = [], None
     for g in grupos[:MAX_CAMPOS]:
-        tiempo: Tiempo | None = clima.tiempos.get(g[0].ubicacion) if clima else None
+        tiempo: Tiempo | None = clima.tiempos.get(g[0].ubicacion_efectiva) if clima else None
         dias = [d for d in tiempo.dias if d.fecha >= hoy] if tiempo else []
         titulo = f"Pronóstico para {donde if len(campos) == 1 else _juntos([c.nombre for c in g])}:"
         partes.append("\n".join([titulo, *([_dia(d, hoy) for d in dias] or [SIN_PRONOSTICO])]))
@@ -101,11 +102,11 @@ def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> 
     if hasta is None:
         return SIN_PRONOSTICO, {**detalle, "resultado": "sin_pronostico"}
     partes.append(f"Por ahora veo hasta el {_fecha(hasta)}.")
-    con = [c for c in campos if c.ubicacion]
+    con = [(c, u) for c in campos if (u := c.ubicacion_efectiva)]
     if eleccion["consulta"] == "pronostico_ventana":
-        partes += [*consulta_ventana.ventanas(donde, campos, con, clima), f"{MEDIR}\n{PIE}"]
+        partes += [*consulta_ventana.ventanas(donde, campos, con, clima), PIE]
     else:
-        if faltan := [c.nombre for c in campos if not c.ubicacion]:
+        if faltan := [c.nombre for c in campos if not c.ubicacion_efectiva]:
             partes.append(f"Sin ubicación cargada: {', '.join(faltan)}.")
         if len(grupos) > MAX_CAMPOS:
             partes.append("Hay más campos: para ver los demás, preguntame por cada uno.")

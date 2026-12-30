@@ -36,6 +36,7 @@ from micampo.bot.textos import normalizar
 from micampo.fechas import MESES
 from micampo.operaciones.combustible import CombustibleCargado, listar_combustible, saldo_combustible
 from micampo.operaciones.comun import ve_costos
+from micampo.operaciones.gastos import campana_actual, fechas_campana
 from micampo.operaciones.iva import juntar
 from micampo.operaciones.lluvias import por_punto, resumen_lluvia
 from micampo.operaciones.puntos_lluvia import buscar_punto, es_general, listar_puntos
@@ -45,8 +46,8 @@ PERIODOS = ("hoy", "ayer", "esta_semana", "semana_pasada", "ultimos_dias", "este
             "este_anio", "anio")
 # Las consultas que pueden quedar esperando que se elija de una lista (consulta_lote.Elegir): un lote o un producto.
 CON_ELECCION = ("historial", "gasto", "margen", "rinde", "comparacion", "alquiler", "quien_cargo", "stock",
-                "lluvia", "ventana", *consulta_pronostico.CONSULTAS)
-CONSULTAS = ("lluvia", "stock", "repuestos", "gasoil", "historial", "gasto", "margen", "rinde", "lotes", "productos",
+                "lluvia", "lluvia_por_zona", "ventana", *consulta_pronostico.CONSULTAS)
+CONSULTAS = ("lluvia", "lluvia_por_zona", "stock", "repuestos", "gasoil", "historial", "gasto", "margen", "rinde", "lotes", "productos",
              "silobolsas", "comparacion", "ventas", "alquiler", "resumen", "precio", "quien_cargo", "compras", "ventana",
              *consulta_pronostico.CONSULTAS, "no_disponible")
 MAX_CARGAS_GASOIL = 5
@@ -110,7 +111,7 @@ def resolver_periodo(eleccion: dict, referencia: date) -> Periodo | None:
             return None
         if anio is None:   # sin año: el último que ya empezó
             anio = referencia.year if mes <= referencia.month else referencia.year - 1
-        if not isinstance(anio, int) or date(anio, mes, 1) > referencia:
+        if not isinstance(anio, int) or not 1 <= anio <= referencia.year or date(anio, mes, 1) > referencia:
             return None
         return Periodo(*_mes(anio, mes, referencia), f"en {MESES[mes - 1]} de {anio}")
     if p == "este_anio":
@@ -120,6 +121,18 @@ def resolver_periodo(eleccion: dict, referencia: date) -> Periodo | None:
             return None
         return Periodo(date(anio, 1, 1), min(date(anio, 12, 31), referencia), f"en {anio}")
     return None
+
+
+def _periodo_lluvia(eleccion: dict, referencia: date) -> Periodo | None:
+    campana = eleccion.get("campana")
+    if campana is not None:
+        actual = campana_actual(referencia)
+        anio = {"actual": actual, "anterior": actual - 1, "anio": eleccion.get("anio")}.get(campana)
+        if type(anio) is not int or not 2000 <= anio <= actual:
+            return None
+        desde, hasta = fechas_campana(anio)
+        return Periodo(desde, min(hasta, referencia), f"en la campaña {anio}/{(anio + 1) % 100:02d}")
+    return resolver_periodo({**eleccion, "periodo": eleccion.get("periodo") or "este_mes"}, referencia)
 
 
 def _mm(valor) -> str:
@@ -363,13 +376,32 @@ def responder(conn: psycopg.Connection, eleccion: dict, referencia: date,
             if periodo is None:
                 return NO_ENTENDI_PERIODO, {"consulta": "quien_cargo", "periodo": None}
         return consulta_listas.quien(conn, eleccion, referencia, periodo)
-    if eleccion.get("consulta") != "lluvia":
+    consulta = eleccion.get("consulta")
+    if consulta not in ("lluvia", "lluvia_por_zona"):
         return NO_DISPONIBLE, {"consulta": eleccion.get("consulta")}
-    periodo = resolver_periodo(eleccion, referencia)
+    lugar_siembra = None
+    if eleccion.get("periodo") == "desde_siembra":
+        lugar_siembra = consulta_lote.resolver_lugar(
+            conn, eleccion.get("lote"), eleccion.get("campo"), falta=consulta_lluvia.FALTA_SIEMBRA, pregunta="¿cuánto llovió en")
+        detalle = {"consulta": consulta, "periodo": "desde_siembra"}
+        if isinstance(lugar_siembra, str):
+            return lugar_siembra, detalle
+        if len(lugar_siembra.lote_ids) != 1:
+            return consulta_lluvia.FALTA_SIEMBRA, detalle
+        desde = consulta_lluvia.primera_siembra(conn, lugar_siembra, referencia)
+        if desde is None:
+            return f"No hay una siembra cargada para el ciclo actual {lugar_siembra.de} en el último año.", detalle
+        periodo = Periodo(desde, referencia, f"desde la siembra {lugar_siembra.de}")
+    else:
+        periodo = _periodo_lluvia(eleccion, referencia)
     if periodo is None:
-        return NO_ENTENDI_PERIODO, {"consulta": "lluvia", "periodo": None}
+        return NO_ENTENDI_PERIODO, {"consulta": consulta, "periodo": None}
     rango = (f"del {_fmt(periodo.desde)} al {_fmt(periodo.hasta)}" if periodo.desde != periodo.hasta
              else f"el {_fmt(periodo.desde)}")
+    if consulta == "lluvia_por_zona":
+        return consulta_lluvia.responder_por_zona(conn, periodo, rango, eleccion.get("orden"))
+    if lugar_siembra is not None:
+        return consulta_lluvia.responder(conn, lugar_siembra, periodo, rango)
     lote, campo = eleccion.get("lote"), eleccion.get("campo")
     dicho = eleccion.get("punto")
     if not dicho or es_general(dicho):

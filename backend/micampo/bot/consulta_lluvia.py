@@ -5,19 +5,66 @@ El lugar se busca primero como zona (consultas.py) y, si no hay una con ese nomb
 mismas reglas que las demás consultas. Si los lotes de un campo tienen zonas distintas, va un renglón por zona: no se
 mezclan. Los mm salen de lluvia_de_zonas, los mismos que muestra el panel.
 """
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import psycopg
 
 from micampo.bot import consulta_lote
 from micampo.operaciones.campos import listar_campos
-from micampo.operaciones.lluvias import DiaDeZonas, formatear_mm, lluvia_de_zonas
+from micampo.operaciones.labores import listar_labores
+from micampo.operaciones.lluvias import DiaDeZonas, comparar_zonas, formatear_mm, listar_lluvias, lluvia_de_zonas
 from micampo.operaciones.puntos_lluvia import listar_puntos
 
 MAX_DIAS_DETALLE = 7
 MAX_SIN_MEDIR = 3
+LARGO_MENSAJE_ZONAS = 3500  # margen para el formato que añade WhatsApp antes de su límite de 4096
 FALTA = "¿De qué lote? Preguntame de nuevo con el nombre del lote o del campo, por ejemplo «¿cuánto llovió en el lote 3 este mes?»."
+FALTA_SIEMBRA = "¿De qué lote? Decime, por ejemplo, «¿cuánto llovió por zona desde la siembra del lote 3?»."
+
+
+def primera_siembra(conn: psycopg.Connection, lugar: consulta_lote.Lugar, referencia: date) -> date | None:
+    """Como en el panel: primera siembra vigente del ciclo en curso, entre las labores del último año."""
+    labores = listar_labores(conn, referencia - timedelta(days=364), referencia, lugar.lote_ids[0])
+    return min((l.fecha for l in labores if l.tipo_labor == "siembra" and l.ciclo_estado == "abierto"), default=None)
+
+
+def responder_por_zona(conn: psycopg.Connection, periodo, rango: str, orden: str | None) -> tuple[str, dict]:
+    puntos = listar_puntos(conn)
+    zonas, general = comparar_zonas(listar_lluvias(conn, periodo.desde, periodo.hasta), puntos)
+    detalle = {"consulta": "lluvia_por_zona", "desde": periodo.desde.isoformat(), "hasta": periodo.hasta.isoformat()}
+    medidas = sorted((z for z in zonas if z.mm is not None), key=lambda z: z.mm, reverse=orden != "menor")
+    lineas = [f"Lluvia por zona {periodo.nombre} ({rango})."]
+    if not zonas:
+        lineas.append("No hay zonas de lluvia en uso.")
+    elif not medidas:
+        lineas.append("No hay mediciones por zona en ese período.")
+    if medidas and orden in ("mayor", "menor"):
+        extremo = medidas[0].mm
+        primeras = [z.punto.nombre for z in medidas if z.mm == extremo]
+        nombres = _y(primeras) if len(primeras) <= 3 else f"{len(primeras)} zonas empatadas"
+        lineas.append(f"{'Más' if orden == 'mayor' else 'Menos'} lluvia medida: {nombres} ({formatear_mm(extremo)} mm).")
+    for z in [*medidas, *(z for z in zonas if z.mm is None)]:
+        dato = "sin registros" if z.mm is None else f"{formatear_mm(z.mm)} mm"
+        if z.mm is not None and z.sin_medir:
+            n = len(z.sin_medir)
+            dato += f" (sin medición en {n} {'día' if n == 1 else 'días'} en que midieron en otra zona)"
+        lineas.append(f"- {z.punto.nombre}: {dato}")
+    if general is not None:
+        lineas.append(f"Lluvia general aparte: {formatear_mm(general)} mm, que valen para todas las zonas.")
+    return "\n".join(lineas), detalle
+
+
+def mensajes_por_zona(texto: str) -> list[str]:
+    """Mantiene juntas las líneas de cada zona cuando el resumen necesita varios mensajes."""
+    mensajes = []
+    parte = ""
+    for linea in texto.splitlines():
+        if len(parte) + 1 + len(linea) > LARGO_MENSAJE_ZONAS:
+            mensajes.append(parte)
+            parte = ""
+        parte = f"{parte}\n{linea}" if parte else linea
+    return [*mensajes, parte]
 
 
 def lugar_dicho(conn: psycopg.Connection, eleccion: dict, dicho: str | None):

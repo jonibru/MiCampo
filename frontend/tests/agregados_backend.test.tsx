@@ -3,7 +3,7 @@
 import { screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
-import { abrir } from "./abrir";
+import { abrirCarga, abrir } from "./abrir";
 import { HOY, servidor } from "./preparar";
 
 const NO_DISPONIBLE = { error: "no_disponible", mensaje: "El sistema no está disponible en este momento. Probá de nuevo en un rato." };
@@ -42,6 +42,7 @@ describe("503 no_disponible", () => {
     }));
     const { usuario } = abrir("dueno");
     await screen.findByText(/Total del mes/);
+    await abrirCarga(usuario);
     await usuario.type(screen.getByLabelText("Milímetros"), "4");
     await usuario.click(screen.getByRole("button", { name: "Guardar lluvia" }));
     expect(await screen.findByText(NO_DISPONIBLE.mensaje)).toBeInTheDocument();

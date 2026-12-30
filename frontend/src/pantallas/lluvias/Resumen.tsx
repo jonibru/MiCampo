@@ -128,15 +128,20 @@ export function CompararZonas({ hoyAr }: { hoyAr: string }) {
   const zonas = puntos.data?.puntos ?? [];
   if (zonas.length < 2 || !consulta.data) return null;
   const desde = sumarDias(hoyAr, 1 - DIAS);
-  const recientes = consulta.data.lluvias.filter((l) => l.fecha >= desde);
-  const medidas = recientes.filter((l) => l.punto && zonas.some((z) => z.id === l.punto!.id));
-  const generales = sumarTextos(recientes.filter((l) => !l.punto).map((l) => l.mm));
-  const totales = zonas.map((zona) => ({ zona, mm: sumarTextos(medidas.filter((l) => l.punto!.id === zona.id).map((l) => l.mm)) }))
-    .sort((a, b) => Number(b.mm) - Number(a.mm) || a.zona.nombre.localeCompare(b.zona.nombre));
-  const [mas, menos] = [totales[0], totales.at(-1)!];
-  const diferencia = sumarTextos([mas.mm, `-${menos.mm}`]);
+  const comparacion = consulta.data.comparacion_zonas ?? compararLluviasGuardadas(consulta.data, zonas, desde);
+  const porId = new Map(comparacion.zonas.map((z) => [z.id, z]));
+  const generales = comparacion.general_mm;
+  const totales = zonas.map((zona) => ({ zona, mm: porId.get(zona.id)?.mm ?? null }))
+    .sort((a, b) => Number(b.mm ?? -1) - Number(a.mm ?? -1) || a.zona.nombre.localeCompare(b.zona.nombre));
+  const medidas = totales.flatMap(({ zona, mm: total }) => total === null ? [] : [{ zona, mm: total }]);
+  const [mas, menos] = [medidas[0], medidas.at(-1)];
+  const diferencia = mas && menos ? sumarTextos([mas.mm, `-${menos.mm}`]) : "0";
   // Un día medido en una zona y no en otra puede ser que no llovió ahí o que faltó cargarla: se avisa, no se supone.
-  const faltan = faltantes(zonas, medidas.map((l) => ({ fecha: l.fecha, zona: l.punto!.id })), hoyAr);
+  const faltan = zonas.flatMap((z) => {
+    const sin = porId.get(z.id)?.sin_medir ?? [];
+    if (!sin.length) return [];
+    return [`En ${z.nombre} no hay medición ${sin.length > 3 ? `de ${sin.length} días en que midieron en otra zona` : `del ${sin.map((d) => fechaCorta(d, hoyAr)).join(" ni del ")}`}.`];
+  });
   return (
     <section className="hoja" aria-label="Comparar zonas">
       <h2 className="hoja__titulo">Comparar zonas</h2>
@@ -144,24 +149,31 @@ export function CompararZonas({ hoyAr }: { hoyAr: string }) {
       {medidas.length === 0 ? <p className="vacio">No hay mediciones por zona en esos días.</p> : (
         <>
           <ul className="filas" aria-label="Lluvia de cada zona">
-            {totales.map((t) => <li key={t.zona.id}><BarraDato titulo={t.zona.nombre} dato={mm(t.mm)} valor={Number(t.mm)} mayor={Number(mas.mm)} clase="medidor--lluvia" /></li>)}
+            {totales.map((t) => <li key={t.zona.id}><BarraDato titulo={t.zona.nombre} dato={t.mm === null ? "Sin registros" : mm(t.mm)} valor={Number(t.mm)} mayor={Number(mas?.mm)} clase="medidor--lluvia" /></li>)}
           </ul>
           <div className="nota" style={{ marginTop: "0.5rem" }}>
-            <strong>{Number(diferencia) === 0 ? "Llovió lo mismo en todas." : `${mm(diferencia)} más en ${mas.zona.nombre} que en ${menos.zona.nombre}.`}</strong>
+            {mas && menos && medidas.length > 1 && <strong>{Number(diferencia) === 0 ? "Las zonas medidas tienen el mismo total." : `${mm(diferencia)} más en ${mas.zona.nombre} que en ${menos.zona.nombre}.`}</strong>}
             {faltan.map((f) => <p key={f}>{f}</p>)}
-            {Number(generales) > 0 && <p>Aparte cargaste {mm(generales)} como lluvia general, que vale para todas.</p>}
           </div>
         </>
       )}
+      {generales !== null && <p>Aparte cargaste {mm(generales)} como lluvia general, que vale para todas.</p>}
     </section>
   );
 }
 
-function faltantes(zonas: PuntoLluvia[], medidas: { fecha: string; zona: string }[], hoyAr: string): string[] {
+/** Para las respuestas anteriores guardadas en el celular y la API simulada. */
+function compararLluviasGuardadas(lista: ListaLluvias, zonas: PuntoLluvia[], desde: string): NonNullable<ListaLluvias["comparacion_zonas"]> {
+  const recientes = lista.lluvias.filter((l) => l.fecha >= desde);
+  const generales = recientes.filter((l) => !l.punto);
+  const medidas = recientes.filter((l) => zonas.some((z) => z.id === l.punto?.id));
   const dias = [...new Set(medidas.map((m) => m.fecha))].sort();
-  return zonas.flatMap((z) => {
-    const sin = dias.filter((d) => !medidas.some((m) => m.fecha === d && m.zona === z.id));
-    if (sin.length === 0) return [];
-    return [`En ${z.nombre} no hay medición ${sin.length > 3 ? `de ${sin.length} días en que midieron en otra zona` : `del ${sin.map((d) => fechaCorta(d, hoyAr)).join(" ni del ")}`}.`];
-  });
+  return {
+    general_mm: generales.length ? sumarTextos(generales.map((l) => l.mm)) : null,
+    zonas: zonas.map((z) => {
+      const propias = medidas.filter((l) => l.punto?.id === z.id);
+      return { id: z.id, mm: propias.length ? sumarTextos(propias.map((l) => l.mm)) : null,
+        sin_medir: dias.filter((d) => !propias.some((l) => l.fecha === d)) };
+    }),
+  };
 }

@@ -15,6 +15,7 @@ import psycopg
 
 from micampo.operaciones import ErrorValidacion, NoExiste
 from micampo.operaciones.comun import errores_de_la_base, texto
+from micampo.operaciones.ubicacion import Ubicacion
 
 LARGO_MAXIMO = 60
 _NO_EXISTE = "El punto de lluvia no existe."
@@ -31,6 +32,7 @@ class Punto:
     id: UUID
     nombre: str
     archivado: bool
+    ubicacion: Ubicacion | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class Zona:
     """Un punto de lluvia, como la zona de un campo o de un lote."""
     id: UUID
     nombre: str
+    ubicacion: Ubicacion | None = None
 
 
 MAXIMO_ZONAS = 2
@@ -58,11 +61,18 @@ def es_general(nombre: str) -> bool:
     return clave(nombre) in _GENERALES or _plano(nombre) in _GENERALES
 
 
-def _sonido(c: str) -> str:
+def sonido(c: str) -> str:
     """Lo que se confunde al transcribir: Ribas/Rivas, Sánchez/Sánches, Hernández/Ernández."""
     for a, b in (("v", "b"), ("z", "s"), ("ce", "se"), ("ci", "si"), ("ll", "y"), ("h", "")):
         c = c.replace(a, b)
     return c
+
+
+def suena_igual(uno: str, otro: str) -> bool:
+    """Si dos nombres se escriben casi igual («Ribas», «Rivas»). Los números tienen que ser los mismos."""
+    uno, otro = sonido(clave(uno)), sonido(clave(otro))
+    return (re.findall(r"\d+", uno) == re.findall(r"\d+", otro) and min(len(uno), len(otro)) >= 4
+            and SequenceMatcher(None, uno, otro).ratio() >= PARECIDO)
 
 
 def _normalizar(nombre) -> str:
@@ -75,8 +85,8 @@ def _normalizar(nombre) -> str:
 
 
 def listar_puntos(conn: psycopg.Connection, archivados: bool = False) -> list[Punto]:
-    return [Punto(*f) for f in conn.execute(
-        "select id, nombre, archivado from punto_lluvia where establecimiento_id = app.establecimiento_id() "
+    return [Punto(pid, nombre, arch, Ubicacion.desde_columnas(lat, lon)) for pid, nombre, arch, lat, lon in conn.execute(
+        "select id, nombre, archivado, latitud, longitud from punto_lluvia where establecimiento_id = app.establecimiento_id() "
         "and (%s or not archivado) order by lower(nombre), id", (archivados,)).fetchall()]
 
 
@@ -87,11 +97,21 @@ def obtener_punto(conn: psycopg.Connection, punto_id: UUID) -> Punto:
     return punto
 
 
-def crear_punto(conn: psycopg.Connection, nombre) -> UUID:
+def crear_punto(conn: psycopg.Connection, nombre, ubicacion: Ubicacion | None = None) -> UUID:
     nombre = _normalizar(nombre)
+    lat, lon = (ubicacion.latitud, ubicacion.longitud) if ubicacion else (None, None)
     with errores_de_la_base(duplicado=_REPETIDO):
-        return conn.execute("insert into punto_lluvia (establecimiento_id, nombre) "
-                            "values (app.establecimiento_id(), %s) returning id", (nombre,)).fetchone()[0]
+        return conn.execute("insert into punto_lluvia (establecimiento_id, nombre, latitud, longitud) "
+                            "values (app.establecimiento_id(), %s, %s, %s) returning id", (nombre, lat, lon)).fetchone()[0]
+
+
+def ubicar_punto(conn: psycopg.Connection, punto_id: UUID, ubicacion: Ubicacion | None) -> None:
+    lat, lon = (ubicacion.latitud, ubicacion.longitud) if ubicacion else (None, None)
+    with errores_de_la_base():
+        fila = conn.execute("update punto_lluvia set latitud = %s, longitud = %s where id = %s returning id",
+                            (lat, lon, punto_id)).fetchone()
+    if fila is None:
+        raise NoExiste(_NO_EXISTE)
 
 
 def _cambiar(conn, punto_id: UUID, columna: str, valor) -> None:
@@ -112,7 +132,7 @@ def archivar_punto(conn: psycopg.Connection, punto_id: UUID, archivado: bool = T
 
 def zonas_por_id(conn: psycopg.Connection) -> dict[UUID, Zona]:
     """Todas, también las archivadas: un campo puede seguir asociado a una, y sus días viejos cuentan."""
-    return {p.id: Zona(p.id, p.nombre) for p in listar_puntos(conn, archivados=True)}
+    return {p.id: Zona(p.id, p.nombre, p.ubicacion) for p in listar_puntos(conn, archivados=True)}
 
 
 def validar_zonas(conn: psycopg.Connection, zonas: list[UUID], actuales: set[UUID]) -> tuple[UUID | None, UUID | None]:
@@ -166,11 +186,5 @@ def buscar_punto(conn: psycopg.Connection, dicho: str) -> Punto | None:
                or [p for p in puntos if clave(p.nombre) == clave(dicho)])
     if iguales:
         return next((p for p in iguales if not p.archivado), iguales[0])
-    buscado = _sonido(clave(dicho))
-
-    def parecido(p: Punto) -> bool:
-        otro = _sonido(clave(p.nombre))
-        return (re.findall(r"\d+", otro) == re.findall(r"\d+", buscado) and min(len(otro), len(buscado)) >= 4
-                and SequenceMatcher(None, otro, buscado).ratio() >= PARECIDO)
-    casi = [p for p in puntos if not p.archivado and parecido(p)]
+    casi = [p for p in puntos if not p.archivado and suena_igual(p.nombre, dicho)]
     return casi[0] if len(casi) == 1 else None
