@@ -11,7 +11,7 @@ import { Icono } from "../../ui/iconos";
 import { origenUbicacion } from "../../ui/Ubicacion";
 import { fechaCorta, momento } from "../../util/fechas";
 import { formatearMm } from "../../util/numeros";
-import { NuevaUbicacion, SeleccionarZona } from "./DialogosPronostico";
+import { AgregarLugar, CargarUbicacion, SeleccionarZona } from "./DialogosPronostico";
 
 const UN_DIA = 24 * 60 * 60_000;
 const SIN_DATO = <><span aria-hidden="true">—</span><span className="solo-lector">Sin dato</span></>;
@@ -24,7 +24,7 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
   const lista = campos.data?.campos ?? [];
   const [elegido, elegir] = useState<Lugar | null>(null);
   const [cada3, setCada3] = useState(false);
-  const [abierto, abrir] = useState<{ que: "zonas" } | { que: "ubicacion"; lugar?: Lugar } | null>(null);
+  const [abierto, abrir] = useState<{ que: "zonas" | "lugares" } | { que: "ubicacion"; lugar: Lugar } | null>(null);
   // Si la zona elegida se archivó, se vuelve al pronóstico por campo.
   const zona = elegido?.tipo === "zona" ? zonas.data?.puntos.find((z) => z.id === elegido.id) : undefined;
   const campo = zona ? undefined : lista.find((c) => elegido?.tipo === "campo" && c.id === elegido.id) ?? lista[0];
@@ -103,7 +103,6 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
 
         <div className="pronostico__acciones">
           <button type="button" className="boton boton--principal boton--texto" onClick={() => abrir({ que: "zonas" })}>Seleccionar zona</button>
-          {esDueno && <button type="button" className="boton boton--texto" onClick={() => abrir({ que: "ubicacion", lugar })}>Nueva ubicación de pronóstico</button>}
         </div>
 
         {zona && (
@@ -122,10 +121,12 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
       {abierto?.que === "zonas" && (
         <SeleccionarZona elegida={zona?.id} esDueno={esDueno} alCerrar={() => abrir(null)}
           elegir={(z) => { elegir({ tipo: "zona", id: z.id }); abrir(null); }}
-          ubicar={(z) => abrir({ que: "ubicacion", lugar: { tipo: "zona", id: z.id } })} />
+          ubicar={(z) => abrir({ que: "ubicacion", lugar: { tipo: "zona", id: z.id } })}
+          agregar={() => abrir({ que: "lugares" })} />
       )}
+      {abierto?.que === "lugares" && <AgregarLugar elegir={(l) => abrir({ que: "ubicacion", lugar: l })} alCerrar={() => abrir(null)} />}
       {abierto?.que === "ubicacion" && (
-        <NuevaUbicacion inicial={abierto.lugar} alCerrar={() => abrir(null)} alGuardar={(l) => { elegir(l); abrir(null); }} />
+        <CargarUbicacion lugar={abierto.lugar} alCerrar={() => abrir(null)} alGuardar={(l) => { elegir(l); abrir(null); }} />
       )}
     </>
   );

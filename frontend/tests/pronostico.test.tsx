@@ -25,7 +25,7 @@ describe("pronóstico en Lluvias", () => {
     const selector = await bloque.findByRole("combobox", { name: "Campo" });
     expect(selector).toHaveValue("ca-2");
     expect(await bloque.findByText("Falta la ubicación del campo.")).toBeInTheDocument();
-    expect(bloque.getByRole("button", { name: "Nueva ubicación de pronóstico" })).toBeInTheDocument();
+    expect(bloque.getByRole("button", { name: "Seleccionar zona" })).toBeInTheDocument();
     expect(pedidos).toEqual(["/api/campos/ca-2/pronostico"]);
     await usuario.selectOptions(selector, "ca-1");
     const dias = within(await bloque.findByRole("list", { name: "Pronóstico por día" })).getAllByRole("listitem");
@@ -49,7 +49,6 @@ describe("pronóstico en Lluvias", () => {
     const bloque = await pronostico();
     expect(await bloque.findByText(/Pedile al dueño que la cargue/)).toBeInTheDocument();
     expect(bloque.getByRole("button", { name: "Seleccionar zona" })).toBeInTheDocument();
-    expect(bloque.queryByRole("button", { name: "Nueva ubicación de pronóstico" })).toBeNull();
     await abrirCarga(usuario);
     expect(await screen.findByRole("button", { name: "Guardar lluvia" })).toBeEnabled();
   });
@@ -165,6 +164,8 @@ describe("seleccionar zona", () => {
     const casa = await dialogo.findByRole("button", { name: /^Casa/ });
     await waitFor(() => expect(casa).toHaveTextContent(`La Loma, ${lote} (El Bajo)`));
     expect(casa).toHaveTextContent("Con ubicación");
+    expect(dialogo.getByText(/vale para todos sus campos/)).toBeInTheDocument();
+    expect(dialogo.queryAllByRole("button", { name: "Agregar zona o campo" })).toHaveLength(quien === "dueno" ? 1 : 0);
     expect(dialogo.getByRole("button", { name: /^Rivas/ })).toHaveTextContent("Sin campos ni lotes");
     expect(dialogo.queryByRole("button", { name: /^Vieja/ })).toBeNull();
     await usuario.click(casa);
@@ -191,9 +192,9 @@ describe("seleccionar zona", () => {
     const { usuario } = abrir("dueno");
     const zonas = await abrirPopUp(usuario, "Seleccionar zona");
     await usuario.click(await zonas.findByRole("button", { name: /^Rivas.*Tocá para cargarla/ }));
-    const dialogo = within(await screen.findByRole("dialog", { name: "Nueva ubicación de pronóstico" }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Ubicación de la zona Rivas" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(dialogo.getByLabelText("¿Para qué zona o campo es?")).toHaveValue("zona:p-rivas");
+    expect(dialogo.getByText(/vale para todos sus campos/)).toBeInTheDocument();
     await usuario.type(dialogo.getByLabelText("Ubicación"), "-27.56853, -61.13742");
     await usuario.click(dialogo.getByRole("button", { name: "Guardar" }));
     const bloque = await pronostico();
@@ -218,13 +219,18 @@ it("sin zonas de lluvia, el pop up lo dice", async () => {
   expect(await dialogo.findByText(/Todavía no hay zonas de lluvia/)).toBeInTheDocument();
 });
 
-describe("nueva ubicación de pronóstico", () => {
+describe("agregar zona o campo", () => {
   beforeEach(conZonas);
 
-  it("arranca en el campo que se mira, marca los errores en su lugar y muestra lo guardado", async () => {
+  async function agregar(usuario: Parameters<typeof abrirPopUp>[0], lugar: RegExp, titulo: string) {
+    await usuario.click((await abrirPopUp(usuario, "Seleccionar zona")).getByRole("button", { name: "Agregar zona o campo" }));
+    await usuario.click(await within(await screen.findByRole("dialog", { name: "Agregar zona o campo" })).findByRole("button", { name: lugar }));
+    return within(await screen.findByRole("dialog", { name: titulo }));
+  }
+
+  it("marca los errores en su lugar y muestra lo guardado", async () => {
     const { usuario } = abrir("dueno");
-    const dialogo = await abrirPopUp(usuario, "Nueva ubicación de pronóstico");
-    expect(await dialogo.findByLabelText("¿Para qué zona o campo es?")).toHaveValue("campo:ca-2");
+    const dialogo = await agregar(usuario, /^Campo · El Bajo/, "Ubicación del campo El Bajo");
     const guardar = dialogo.getByRole("button", { name: "Guardar" });
     const casillero = dialogo.getByLabelText("Ubicación");
     await usuario.click(guardar);
@@ -256,8 +262,7 @@ describe("nueva ubicación de pronóstico", () => {
     const { usuario } = abrir("dueno");
     await usuario.click(await (await abrirPopUp(usuario, "Seleccionar zona")).findByRole("button", { name: /^Casa/ }));
     await (await pronostico()).findByRole("list", { name: "Pronóstico por día" });
-    const dialogo = await abrirPopUp(usuario, "Nueva ubicación de pronóstico");
-    expect(dialogo.getByLabelText("¿Para qué zona o campo es?")).toHaveValue("zona:p-casa");
+    const dialogo = await agregar(usuario, /^Zona · Casa/, "Ubicación de la zona Casa");
     expect(dialogo.getByText(/Ya tiene una: -24.8, -65.4. Si guardás otra, la reemplaza/)).toBeInTheDocument();
     await usuario.type(dialogo.getByLabelText("Ubicación"), "-27.56853, -61.13742");
     await usuario.dblClick(dialogo.getByRole("button", { name: "Guardar" }));
@@ -266,19 +271,20 @@ describe("nueva ubicación de pronóstico", () => {
     expect(pedidos).toEqual(["GET /api/puntos-lluvia/p-casa/pronostico", "PATCH /api/puntos-lluvia/p-casa", "GET /api/puntos-lluvia/p-casa/pronostico"]);
   });
 
-  it("en un campo que hereda, avisa que va a usar la propia; no ofrece crear una zona ni las archivadas", async () => {
+  it("muestra una sola lista, primero las zonas; no ofrece crear una ni las archivadas, y avisa si el campo hereda", async () => {
     const { usuario } = abrir("dueno");
-    const dialogo = await abrirPopUp(usuario, "Nueva ubicación de pronóstico");
-    const lugares = await dialogo.findByLabelText("¿Para qué zona o campo es?");
-    expect(within(lugares).getAllByRole("option").map((o) => o.textContent)).toEqual(["Zona Casa", "Zona Rivas", "Campo El Bajo", "Campo La Loma"]);
-    await usuario.selectOptions(lugares, "campo:ca-1");
-    expect(dialogo.getByText(/Ubicación heredada de Casa. Si le cargás una propia, usa esa/)).toBeInTheDocument();
+    await usuario.click((await abrirPopUp(usuario, "Seleccionar zona")).getByRole("button", { name: "Agregar zona o campo" }));
+    const lista = within(await screen.findByRole("list", { name: "Zonas y campos" }));
+    expect(lista.getAllByRole("button").map((b) => b.querySelector(".lista__principal")!.textContent))
+      .toEqual(["Zona · Casa", "Zona · Rivas", "Campo · El Bajo", "Campo · La Loma"]);
+    await usuario.click(lista.getByRole("button", { name: /^Campo · La Loma/ }));
+    expect(await screen.findByText(/Ubicación heredada de Casa. Si le cargás una propia, usa esa/)).toBeInTheDocument();
   });
 
   it("si no se pudo guardar, lo dice y no se cierra", async () => {
     servidor.use(http.patch("*/api/campos/:id", () => HttpResponse.json({ error: "error_interno", mensaje: "Algo falló." }, { status: 500 })));
     const { usuario } = abrir("dueno");
-    const dialogo = await abrirPopUp(usuario, "Nueva ubicación de pronóstico");
+    const dialogo = await agregar(usuario, /^Campo · El Bajo/, "Ubicación del campo El Bajo");
     await usuario.type(await dialogo.findByLabelText("Ubicación"), "-27.56853, -61.13742");
     await usuario.click(dialogo.getByRole("button", { name: "Guardar" }));
     expect(await dialogo.findByRole("alert")).toHaveTextContent("Algo falló.");

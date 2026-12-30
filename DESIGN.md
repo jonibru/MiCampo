@@ -264,7 +264,7 @@ La animación del chimango, en blancos y grises de chapa, sale solo al abrir el 
 
 **Principal:** verde lleno, a lo ancho. **Secundario:** blanco con borde fino. **Elegido:** verde monte. **Peligro:** borde rojo; rojo lleno solo para confirmar que se anula o se borra. El texto no se parte en dos renglones, salvo `boton--texto`.
 
-**Firme** (`.firme`, 30/12/2026): esquinas rectas, borde verde de 2 px y letra más gruesa. Lo pidió el dueño solo para el pronóstico de Lluvias y sus dos pop ups, que van en el medio de la pantalla.
+**Firme** (`.firme`, 30/12/2026): esquinas rectas, borde verde de 2 px y letra más gruesa. Lo pidió el dueño solo para el pronóstico de Lluvias y sus pop ups, que van en el medio de la pantalla. En el celular (menos de 900 px) las esquinas van a 10 px y los botones miden un 10 % menos.
 
 ### Cards / Containers
 

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useCampos, useEditarCampo } from "../../api/campos";
 import { ErrorApi } from "../../api/cliente";
 import { falloSinDatos } from "../../api/consultas";
@@ -9,12 +9,14 @@ import { Aviso, Cargando, Dialogo, useUnaVez } from "../../ui/comunes";
 import { AvisoReintentar } from "../../ui/Dato";
 import { CampoUbicacion, FORMATO_UBICACION, leerPunto, origenUbicacion, textoUbicacion } from "../../ui/Ubicacion";
 
-// Los dos pop ups del pronóstico (pedido del 30/12/2026): elegir una zona de lluvia para ver el suyo y cargar una ubicación, sin
-// salir de Lluvias.
+// Los pop ups del pronóstico (pedidos del 30/12/2026): elegir una zona de lluvia para ver el suyo y, desde ahí, cargarle la
+// ubicación a una zona o a un campo, sin salir de Lluvias.
+
+const VALE_PARA_TODOS = "La ubicación de una zona vale para todos sus campos, salvo el que tenga una propia.";
 
 /** Es solo para mirar: no cambia qué campos cuentan la lluvia de la zona. */
-export function SeleccionarZona({ elegida, esDueno, elegir, ubicar, alCerrar }: {
-  elegida?: string; esDueno: boolean; elegir: (zona: PuntoLluvia) => void; ubicar: (zona: PuntoLluvia) => void; alCerrar: () => void;
+export function SeleccionarZona({ elegida, esDueno, elegir, ubicar, agregar, alCerrar }: {
+  elegida?: string; esDueno: boolean; elegir: (zona: PuntoLluvia) => void; ubicar: (zona: PuntoLluvia) => void; agregar: () => void; alCerrar: () => void;
 }) {
   const zonas = usePuntosLluvia();
   const campos = useCampos().data?.campos;
@@ -27,8 +29,10 @@ export function SeleccionarZona({ elegida, esDueno, elegir, ubicar, alCerrar }: 
       ) : falloSinDatos(zonas) ? (
         <AvisoReintentar consulta={zonas} />
       ) : lista.length === 0 ? (
-        <p className="vacio">Todavía no hay zonas de lluvia. Se agregan en Más, en Zonas de lluvia.</p>
+        <p className="vacio">Todavía no hay zonas de lluvia.</p>
       ) : (
+        <>
+        <p className="suave">{VALE_PARA_TODOS}</p>
         <ul className="zonas" aria-label="Zonas de lluvia">
           {lista.map((z) => (
             <li key={z.id}>
@@ -43,27 +47,67 @@ export function SeleccionarZona({ elegida, esDueno, elegir, ubicar, alCerrar }: 
             </li>
           ))}
         </ul>
+        </>
       )}
       <div className="botones">
         <button type="button" className="boton" onClick={alCerrar}>Cerrar</button>
+        {esDueno && <button type="button" className="boton boton--principal" onClick={agregar}>Agregar zona o campo</button>}
       </div>
     </Dialogo>
   );
 }
 
-const valorDe = (l: Lugar) => `${l.tipo}:${l.id}`;
+const porNombre = (a: { nombre: string }, b: { nombre: string }) => a.nombre.localeCompare(b.nombre, "es", { numeric: true });
 
-/** Solo el dueño. La ubicación va a una zona o a un campo que ya existen: una zona nueva cambiaría el promedio de lluvia. */
-export function NuevaUbicacion({ inicial, alGuardar, alCerrar }: { inicial?: Lugar; alGuardar: (l: Lugar) => void; alCerrar: () => void }) {
+function useLugares() {
   const consultaZonas = usePuntosLluvia();
   const consultaCampos = useCampos();
-  const zonas = consultaZonas.data?.puntos ?? [];
-  const campos = consultaCampos.data?.campos ?? [];
-  const lugares: Lugar[] = [...zonas.map((z) => ({ tipo: "zona" as const, id: z.id })), ...campos.map((c) => ({ tipo: "campo" as const, id: c.id }))];
-  const [elegido, elegir] = useState(inicial && valorDe(inicial));
-  const lugar = lugares.find((l) => valorDe(l) === elegido) ?? lugares[0];
-  const zona = lugar?.tipo === "zona" ? zonas.find((z) => z.id === lugar.id) : undefined;
-  const campo = lugar?.tipo === "campo" ? campos.find((c) => c.id === lugar.id) : undefined;
+  let espera: ReactNode = null;
+  if (consultaZonas.isPending || consultaCampos.isPending) {
+    espera = <Cargando />;
+  } else if (falloSinDatos(consultaZonas) || falloSinDatos(consultaCampos)) {
+    espera = <AvisoReintentar consulta={falloSinDatos(consultaZonas) ? consultaZonas : consultaCampos} />;
+  }
+  return { espera, zonas: consultaZonas.data?.puntos ?? [], campos: consultaCampos.data?.campos ?? [] };
+}
+
+/** Solo el dueño. En una sola lista, primero las zonas y después los campos. Son los que ya existen: una zona nueva cambiaría el
+ *  promedio de lluvia. */
+export function AgregarLugar({ elegir, alCerrar }: { elegir: (l: Lugar) => void; alCerrar: () => void }) {
+  const { espera, zonas, campos } = useLugares();
+  const lista = [
+    ...[...zonas].sort(porNombre).map((z) => ({ tipo: "zona" as const, clase: "Zona", id: z.id, nombre: z.nombre, detalle: z.ubicacion ? "Con ubicación" : "Sin ubicación" })),
+    ...[...campos].sort(porNombre).map((c) => ({ tipo: "campo" as const, clase: "Campo", id: c.id, nombre: c.nombre, detalle: origenUbicacion(c) ?? "Sin ubicación" })),
+  ];
+  return (
+    <Dialogo titulo="Agregar zona o campo" clase="firme" alCerrar={alCerrar}>
+      {espera ?? (lista.length === 0 ? <p className="vacio">Todavía no hay campos ni zonas de lluvia.</p> : (
+        <>
+          <p className="suave">Elegí a cuál le cargás la ubicación. {VALE_PARA_TODOS}</p>
+          <ul className="zonas" aria-label="Zonas y campos">
+            {lista.map((l) => (
+              <li key={`${l.tipo}:${l.id}`}>
+                <button type="button" className="lote-opcion" onClick={() => elegir({ tipo: l.tipo, id: l.id })}>
+                  <span className="lote-opcion__textos">
+                    <span className="lista__principal">{l.clase} · {l.nombre}</span>
+                    <span className="lista__secundario">{l.detalle}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ))}
+      <div className="botones"><button type="button" className="boton" onClick={alCerrar}>Cerrar</button></div>
+    </Dialogo>
+  );
+}
+
+/** Solo el dueño: la ubicación de la zona o del campo elegido. */
+export function CargarUbicacion({ lugar, alGuardar, alCerrar }: { lugar: Lugar; alGuardar: (l: Lugar) => void; alCerrar: () => void }) {
+  const { espera, zonas, campos } = useLugares();
+  const zona = lugar.tipo === "zona" ? zonas.find((z) => z.id === lugar.id) : undefined;
+  const campo = lugar.tipo === "campo" ? campos.find((c) => c.id === lugar.id) : undefined;
   const actual = (zona ?? campo)?.ubicacion;
   const heredada = campo && !actual ? origenUbicacion(campo) : null;
 
@@ -91,35 +135,22 @@ export function NuevaUbicacion({ inicial, alGuardar, alCerrar }: { inicial?: Lug
     });
   }
 
-  let contenido;
-  if (consultaZonas.isPending || consultaCampos.isPending) {
-    contenido = <Cargando />;
-  } else if (falloSinDatos(consultaZonas) || falloSinDatos(consultaCampos)) {
-    contenido = <AvisoReintentar consulta={falloSinDatos(consultaZonas) ? consultaZonas : consultaCampos} />;
-  } else if (!lugar) {
-    contenido = <p className="vacio">Todavía no hay campos ni zonas de lluvia.</p>;
-  }
+  const titulo = zona ? `Ubicación de la zona ${zona.nombre}` : campo ? `Ubicación del campo ${campo.nombre}` : "Ubicación";
   return (
-    <Dialogo titulo="Nueva ubicación de pronóstico" clase="firme" alCerrar={alCerrar} bloqueado={ocupado}>
-      {contenido ? (
+    <Dialogo titulo={titulo} clase="firme" alCerrar={alCerrar} bloqueado={ocupado}>
+      {espera || !(zona ?? campo) ? (
         <>
-          {contenido}
+          {espera ?? <p className="vacio">Ya no está en la lista.</p>}
           <div className="botones"><button type="button" className="boton" onClick={alCerrar}>Cerrar</button></div>
         </>
       ) : (
         <form onSubmit={guardar} noValidate>
           {error.general && <Aviso tipo="error">{error.general}</Aviso>}
-          <div className="campo">
-            <label htmlFor="ubicacion-lugar">¿Para qué zona o campo es?</label>
-            <select id="ubicacion-lugar" value={valorDe(lugar)} disabled={ocupado} onChange={(e) => elegir(e.target.value)}>
-              {zonas.map((z) => <option key={z.id} value={`zona:${z.id}`}>Zona {z.nombre}</option>)}
-              {campos.map((c) => <option key={c.id} value={`campo:${c.id}`}>Campo {c.nombre}</option>)}
-            </select>
-          </div>
+          {zona && <p className="nota">{VALE_PARA_TODOS}</p>}
           {actual && <Aviso tipo="atencion">Ya tiene una: {textoUbicacion(actual)}. Si guardás otra, la reemplaza.</Aviso>}
           {heredada && <Aviso tipo="atencion">{heredada}. Si le cargás una propia, usa esa.</Aviso>}
           <CampoUbicacion rotulo="Ubicación" valor={coordenadas} cambiar={ponerCoordenadas} error={error.ubicacion}>
-            {zona && "Vale para los campos de esta zona que no tengan ubicación propia. "}Podés copiar los números de Google Maps.
+            Podés copiar los números de Google Maps.
           </CampoUbicacion>
           <div className="botones">
             <button type="button" className="boton" onClick={alCerrar} disabled={ocupado}>Cancelar</button>
