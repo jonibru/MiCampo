@@ -753,7 +753,7 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 | 30 Dic 2026 | El pronóstico se puede ver por zona de lluvia y cada 3 horas (dueño, RF-35, RF-46) | Elegir la zona trae sus campos y lotes, y con las horas se sabe en qué parte del día llueve |
 |---|---|---|
-| 30 Dic 2026 | El día del pronóstico es siempre el de la Argentina, también en el bot (RF-35). Cerca de Bolivia, el resumen sale de las horas | Allá es una hora menos: la lluvia de las 0 del viernes figuraba el jueves |
+| 30 Dic 2026 | El día del pronóstico es siempre el de la Argentina, también en el bot (RF-35). Cerca de Bolivia, el resumen sale de las horas, sin bajar de la probabilidad diaria del servicio; si faltan horas, no dice que no llueve | Allá es una hora menos: la lluvia de las 0 del viernes figuraba el jueves |
 | 30 Dic 2026 | Desde el pronóstico no se crean zonas nuevas (RF-35) | Una zona nueva cambia el promedio de lluvia de todos los días |
 | 30 Dic 2026 | El pronóstico y sus pop ups van con esquinas de 8 px y líneas finas, un punto medio entre recto y redondeado, y con botones más chicos en el celular (dueño) | Que se distingan sin verse duros; el resto del panel sigue igual |
 | 30 Dic 2026 | Las horas de sol son una estimación propia y el pronóstico no muestra una precisión (dueño, RF-35) | WeatherAPI no da esos datos en el plan gratuito, y una precisión calculada por nosotros no sería una medición |

@@ -51,8 +51,21 @@ def test_cerca_de_bolivia_dice_la_lluvia_en_el_dia_de_la_argentina(preguntar, es
     viernes["day"] |= {"totalprecip_mm": 0.0, "daily_chance_of_rain": 0}
     pronostico.dado = leer(datos)
     r = preguntar(lote="Las 80")
-    assert "- Hoy, jueves 3/12: no se espera lluvia (0 % de probabilidad)." in r
+    assert "- Hoy, jueves 3/12: 90 % de probabilidad de lluvia, sin dato de cuántos mm." in r
     assert "- Mañana, viernes 4/12: 25 mm de lluvia, 90 % de probabilidad." in r
+
+
+def test_cerca_de_bolivia_nunca_dice_que_no_llueve_de_menos(preguntar, est, pronostico):  # noqa: F811
+    ubicar(est)
+    datos = respuesta(zona="America/La_Paz", chance_of_rain=25)                  # 80 % en el día
+    pronostico.dado = leer(datos)
+    r = preguntar(lote="Las 80")
+    assert "no se espera lluvia" not in r and "viernes 4/12: puede llover muy poco, 80 % de probabilidad." in r
+    datos = respuesta(zona="America/La_Paz")
+    jueves = datos["forecast"]["forecastday"][0]
+    jueves["hour"], jueves["day"]["daily_chance_of_rain"] = jueves["hour"][9:], 0
+    pronostico.dado = leer(datos)
+    assert "- Hoy, jueves 3/12: sin datos de lluvia." in preguntar(lote="Las 80")
 
 
 def test_si_quiere_fumigar_va_tambien_la_ventana(preguntar, est):  # noqa: F811

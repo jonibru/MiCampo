@@ -435,8 +435,10 @@ def test_cerca_de_bolivia_el_dia_es_el_de_la_argentina():
     jueves["hour"][23] |= {"precip_mm": 25.0, "chance_of_rain": 90, "temp_c": 12.0} | cond(1195)
     jueves["day"] |= {"totalprecip_mm": 25.0, "daily_chance_of_rain": 90}
     viernes["day"] |= {"totalprecip_mm": 0.0, "daily_chance_of_rain": 0}
+    sabado["day"] |= {"daily_chance_of_rain": 0}
     t = leer(datos)
-    assert [(d.fecha.day, d.lluvia, d.prob_lluvia, d.cielo) for d in t.dias] == [(3, 0, 0, "sol"), (4, 25, 90, "lluvia"), (5, 0, 0, "sol")]
+    assert [(d.fecha.day, d.lluvia, d.prob_lluvia, d.cielo) for d in t.dias] == [
+        (3, None, 90, None), (4, 25, 90, "lluvia"), (5, 0, 0, "sol")]           # del jueves falta la hora de 0 a 1
     assert [(d.temp_min, d.temp_max, d.viento_max, d.viento_direccion) for d in t.dias] == [
         (25, 25, 22.3, "SO"), (12, 25, 22.3, "SO"), (25, 25, 22.3, "SO")]
     # El detalle cada 3 horas dice lo mismo que el resumen de su día.
@@ -449,8 +451,35 @@ def test_cerca_de_bolivia_una_hora_que_falta_no_se_adivina():
     del datos["forecast"]["forecastday"][1]["hour"][10]
     datos["forecast"]["forecastday"][2]["hour"][10]["precip_mm"] = None
     jueves, viernes, sabado = leer(datos).dias
-    assert jueves.lluvia == 0 and (viernes.lluvia, viernes.temp_max, viernes.viento_max) == (None, None, None)
+    assert jueves.lluvia is None and jueves.temp_max == 25 and (viernes.lluvia, viernes.temp_max, viernes.viento_max) == (None, None, None)
     assert sabado.lluvia is None and sabado.temp_max == 25
+
+
+def test_cerca_de_bolivia_la_probabilidad_no_baja_de_la_del_servicio():
+    """Con 25 % en cada hora y 80 % en el día, publicaba 25 %."""
+    datos = respuesta(zona="America/La_Paz", chance_of_rain=25)
+    assert [d.prob_lluvia for d in leer(datos).dias] == [80, 80, 80]
+    for d in datos["forecast"]["forecastday"]:
+        d["day"]["daily_chance_of_rain"] = 10
+    assert [d.prob_lluvia for d in leer(datos).dias] == [25, 25, 25]                   # ni de la de la peor hora
+
+
+@pytest.mark.parametrize("prob, sale", [(0, None), (None, None), (80, 80)])
+def test_cerca_de_bolivia_si_faltan_horas_no_dice_que_no_llueve(prob, sale):
+    """Con datos desde las 10, a las 8 decía 0 % y 0 mm."""
+    datos = respuesta(zona="America/La_Paz")
+    jueves = datos["forecast"]["forecastday"][0]
+    jueves["hour"] = jueves["hour"][9:]
+    jueves["day"]["daily_chance_of_rain"] = prob
+    d = leer(datos).dias[0]
+    assert (d.lluvia, d.prob_lluvia, d.cielo, d.temp_max, d.viento_max) == (None, sale, None, None, None)
+
+
+def test_cerca_de_bolivia_una_hora_sin_probabilidad_no_es_un_0():
+    datos = respuesta(zona="America/La_Paz")
+    viernes = datos["forecast"]["forecastday"][1]
+    viernes["hour"][10]["chance_of_rain"], viernes["day"]["daily_chance_of_rain"] = None, 0
+    assert leer(datos).dias[1].prob_lluvia is None
 
 
 def test_la_noche_es_la_que_empieza_ese_dia_hasta_que_sale_el_sol():

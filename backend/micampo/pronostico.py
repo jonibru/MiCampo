@@ -295,28 +295,37 @@ def _dia(d: dict, momentos: list[Momento], zona: ZoneInfo, es_el_primero: bool) 
     """El resumen de un día de la Argentina. La ráfaga máxima y la dirección no vienen por día: salen de las horas, si están todas.
 
     El resumen del servicio es del día del punto. Si ahí es otra hora (cerca de Bolivia), ese día no es el de la Argentina, y
-    todo sale de las horas: si no, la lluvia de las 23 de allá, que acá es de las 0 del día siguiente, iría al día equivocado."""
+    los milímetros y lo demás salen de las horas: si no, la lluvia de las 23 de allá, que acá es de las 0 del día siguiente, iría al día equivocado."""
     dia, fecha = d["day"], date.fromisoformat(d["date"])
     if any(_medianoche(f, zona) != _medianoche(f, ZONA) for f in (fecha, fecha + timedelta(days=1))):
-        return _dia_de_las_horas(fecha, momentos, es_el_primero)
+        return _dia_de_las_horas(fecha, momentos, es_el_primero, zona, _numero(dia, "daily_chance_of_rain", 0, 100))
     momentos = [m for m in momentos if m.hora.date() == fecha]
     return Dia(date.fromisoformat(d["date"]), _numero(dia, "totalprecip_mm", 0, 2000), _numero(dia, "daily_chance_of_rain", 0, 100),
                _numero(dia, "maxwind_kph", 0, 400), _de_todas(max, [m.rafaga for m in momentos]), _rumbo(momentos),
                _numero(dia, "mintemp_c", -60, 60), _numero(dia, "maxtemp_c", -60, 60), _cielo(dia, 1))
 
 
-def _dia_de_las_horas(fecha: date, momentos: list[Momento], es_el_primero: bool) -> Dia:
+def _dia_de_las_horas(fecha: date, momentos: list[Momento], es_el_primero: bool, zona: ZoneInfo, prob_del_servicio: float | None) -> Dia:
+    """La lluvia nunca se subestima. La probabilidad de todo el día es más alta que la de cada hora: no se publica menos que la que
+    da el servicio para esa fecha, aunque su día esté corrido. Si falta alguna hora no hay milímetros, ni un 0 %, ni un cielo sin
+    lluvia: en esa hora puede llover."""
     por_hora = {m.hora: m for m in momentos}
-    horas = [por_hora.get(_medianoche(fecha, ZONA) + timedelta(hours=n)) for n in range(24)]
-    # El primer día arranca a la medianoche del punto: las horas de acá que faltan antes ya pasaron cuando se pidió.
-    while es_el_primero and horas and horas[0] is None:
-        horas.pop(0)
-    if not horas or None in horas:
-        return Dia(fecha, *[None] * 7)
+    del_dia = [_medianoche(fecha, ZONA) + timedelta(hours=n) for n in range(24)]
+    horas = [m for h in del_dia if (m := por_hora.get(h))]
+    probs = [m.prob_lluvia for m in horas if m.prob_lluvia is not None]
+    prob = max([*probs, *([] if prob_del_servicio is None else [prob_del_servicio])], default=None)
+    if len(probs) < 24:
+        prob = prob or None
+    cielo = _mas_severo([_DE_DIA.get(m.cielo, m.cielo) for m in horas])
+    lluvia = _de_todas(sum, [m.lluvia for m in horas])
+    if len(horas) < 24:
+        lluvia, cielo = None, cielo if cielo in ("lluvia", "tormenta") else None
+    # Al resto no le hace falta lo que ya pasó cuando se pidió: el primer día arranca a la medianoche del punto.
+    if any(h not in por_hora and not (es_el_primero and h < _medianoche(fecha, zona)) for h in del_dia):
+        return Dia(fecha, None, prob, *[None] * 5, cielo)
     temperaturas = [m.temperatura for m in horas]
-    return Dia(fecha, _de_todas(sum, [m.lluvia for m in horas]), _de_todas(max, [m.prob_lluvia for m in horas]),
-               _de_todas(max, [m.viento for m in horas]), _de_todas(max, [m.rafaga for m in horas]), _rumbo(horas),
-               _de_todas(min, temperaturas), _de_todas(max, temperaturas), _mas_severo([_DE_DIA.get(m.cielo, m.cielo) for m in horas]))
+    return Dia(fecha, lluvia, prob, _de_todas(max, [m.viento for m in horas]), _de_todas(max, [m.rafaga for m in horas]), _rumbo(horas),
+               _de_todas(min, temperaturas), _de_todas(max, temperaturas), cielo)
 
 
 def franjas(tiempo: Tiempo, ahora: datetime) -> list[Franja]:
