@@ -577,8 +577,14 @@ export interface DiaPronostico extends DatosPronostico {
   cielo_noche?: Cielo | null;
   /** Estimadas por el backend con la nubosidad de cada hora. */
   horas_sol?: number | null;
-  /** De 1 a 4. Estimada por el backend: no es una medición. */
-  precision?: number | null;
+}
+
+/** Una hora del día, para el gráfico. */
+export interface HoraPronostico {
+  hora: string;
+  temp_c: number | null;
+  prob_lluvia: number | null;
+  lluvia_mm: string | null;
 }
 
 /** 3 horas de la Argentina, de 0 a 3 y así hasta las 24. `desde` y `hasta` son momentos ISO con su zona. */
@@ -605,6 +611,7 @@ export type PronosticoLugar =
     dias: DiaPronostico[];
     /** Falta mientras el backend publicado sea el anterior. */
     franjas?: FranjaPronostico[];
+    horas?: HoraPronostico[];
     delta_t_limites?: { minimo: number; bueno_hasta: number; maximo: number };
     fuente: FuentePronostico;
     aviso: string;

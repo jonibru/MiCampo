@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { quienesLaUsan } from "../../api/lluvias";
 import { useEsperarUbicacion, usePronostico, type Lugar } from "../../api/pronostico";
 import { useYo } from "../../sesion";
@@ -7,7 +7,7 @@ import { FuentePronostico } from "../../ui/FuentePronostico";
 import { Icono } from "../../ui/iconos";
 import { hoy, momento } from "../../util/fechas";
 import { AgregarLugar, CargarUbicacion, SeleccionarZona, useLugares } from "./DialogosPronostico";
-import { DiaAbierto, DiasPronostico } from "./DiasPronostico";
+import { DiasPronostico } from "./DiasPronostico";
 
 const UN_DIA = 24 * 60 * 60_000;
 
@@ -47,22 +47,6 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
     };
   }, [corte]);
 
-  // El foco: al abrir un día va a su título; al volver, o si el día se fue solo, a su columna (o a la primera).
-  const dia = dias.find((d) => d.fecha === fechaAbierta);
-  const cuerpo = useRef<HTMLDivElement>(null);
-  const anterior = useRef<string | undefined>(undefined);
-  const tocado = useRef(false);
-  useLayoutEffect(() => {
-    const previo = anterior.current;
-    anterior.current = dia?.fecha;
-    if (dia && !previo && tocado.current) cuerpo.current?.querySelector<HTMLElement>("h3")?.focus();
-    if (!dia && previo && document.activeElement === document.body) {
-      const columnas = [...cuerpo.current?.querySelectorAll<HTMLElement>("[data-dia]") ?? []];
-      (columnas.find((c) => c.dataset.dia === previo) ?? columnas[0])?.focus();
-    }
-    tocado.current = false;
-  }, [dia]);
-
   let contenido;
   if (espera) {
     contenido = espera;
@@ -81,10 +65,8 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
   } else if (listo && dias.length > 0) {
     contenido = (
       <>
-        {dia ? (
-          <DiaAbierto dia={dia} dias={dias} franjas={franjas.filter((f) => f.desde.startsWith(dia.fecha))} limites={listo.delta_t_limites} ahora={ahora}
-            abrir={abrirDia} volver={() => abrirDia(null)} />
-        ) : <DiasPronostico dias={dias} hoyAr={hoyMismo} abrir={(fecha) => { tocado.current = true; abrirDia(fecha); }} />}
+        <DiasPronostico dias={dias} horas={listo.horas} franjas={franjas} limites={listo.delta_t_limites} hoyAr={hoyMismo} ahora={ahora}
+          abierto={fechaAbierta} abrir={abrirDia} />
         <div className="pronostico__estado">
           <span>Actualizado <time dateTime={listo.actualizado_en}>{momento(listo.actualizado_en, hoyMismo).toLowerCase()}</time></span>
           {(listo.desactualizado || consulta.isError || consulta.isPaused)
@@ -101,13 +83,12 @@ export function Pronostico({ hoyAr }: { hoyAr: string }) {
       <section className="hoja ancho pronostico firme" aria-labelledby="titulo-pronostico">
         <div className="pronostico__cabecera">
           <div>
-            <h2 id="titulo-pronostico" className="hoja__titulo"><Icono nombre="lluvia" /> Pronóstico</h2>
-            {lugar && <p>{lugar.tipo === "zona" ? "Zona" : "Campo"} {lugar.nombre}</p>}
-            {usan !== undefined && <p>{usan ? `La usan: ${usan}` : "Sin campos ni lotes"}</p>}
+            <h2 id="titulo-pronostico" className="hoja__titulo"><Icono nombre="lluvia" /> Pronóstico de pulverización</h2>
+            {lugar && <p>{lugar.tipo === "zona" ? "Zona" : "Campo"} {lugar.nombre}{usan && <span className="pronostico__usan">: {usan}</span>}</p>}
           </div>
-          <button type="button" className="boton boton--principal boton--texto" onClick={() => abrir({ que: "zonas" })}>Seleccionar zona</button>
+          <button type="button" className="boton" onClick={() => abrir({ que: "zonas" })}>Seleccionar zona</button>
         </div>
-        <div ref={cuerpo}>{contenido}</div>
+        {contenido}
         <FuentePronostico fuente={listo?.fuente} aviso={listo?.aviso} />
       </section>
       {abierto?.que === "zonas" && (

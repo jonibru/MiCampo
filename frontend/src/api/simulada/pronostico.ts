@@ -1,5 +1,5 @@
 import { AVISO_PRONOSTICO, FUENTE_PRONOSTICO } from "../pronostico";
-import type { Cielo, DiaPronostico, FranjaPronostico, PronosticoLugar, PuntoLluvia } from "../tipos";
+import type { Cielo, DiaPronostico, FranjaPronostico, HoraPronostico, PronosticoLugar, PuntoLluvia } from "../tipos";
 import { sumarDias } from "../../util/fechas";
 import { horaArgentina } from "./comun";
 import type { CampoSim, EstadoSim } from "./estado";
@@ -8,15 +8,15 @@ import { zonasDeUbicacion } from "./ubicacion";
 const EJEMPLOS: Omit<DiaPronostico, "fecha">[] = [
   {
     lluvia_mm: "12.4", prob_lluvia: 80, viento_max_kmh: 22, rafaga_max_kmh: 38, viento_direccion: "NE", temp_min_c: 21, temp_max_c: 34,
-    cielo: "tormenta", cielo_noche: "lluvia", horas_sol: 8, precision: 4,
+    cielo: "tormenta", cielo_noche: "lluvia", horas_sol: 8,
   },
   {
     lluvia_mm: "3.2", prob_lluvia: 45, viento_max_kmh: 16, rafaga_max_kmh: 27, viento_direccion: "E", temp_min_c: 20, temp_max_c: 30,
-    cielo: "lluvia", cielo_noche: "nubenoche", horas_sol: 7, precision: 2,
+    cielo: "lluvia", cielo_noche: "nubenoche", horas_sol: 7,
   },
   {
     lluvia_mm: "0", prob_lluvia: 5, viento_max_kmh: 12, rafaga_max_kmh: null, viento_direccion: "SE", temp_min_c: 18, temp_max_c: 28,
-    cielo: "sol", cielo_noche: "luna", horas_sol: 13, precision: 2,
+    cielo: "sol", cielo_noche: "luna", horas_sol: 13,
   },
 ];
 
@@ -75,6 +75,20 @@ function franjasDe(fecha: string, i: number): FranjaPronostico[] {
   }));
 }
 
+/** Las 24 horas, a tono con las franjas: la temperatura va de una punta a la otra y cada franja reparte su lluvia. */
+function horasDe(fecha: string, i: number): HoraPronostico[] {
+  const { temp_min_c, temp_max_c } = EJEMPLOS[i];
+  return Array.from({ length: 24 }, (_, h) => {
+    const n = Math.floor(h / 3);
+    const calor = CALOR[n] + ((CALOR[n + 1] - CALOR[n]) * (h % 3)) / 3;
+    const prob = FRANJAS[i].prob[n];
+    return {
+      hora: `${fecha}T${String(h).padStart(2, "0")}:00:00-03:00`, temp_c: Math.round(temp_min_c! + (temp_max_c! - temp_min_c!) * calor),
+      prob_lluvia: h % 3 === 1 ? prob : Math.round(prob * 0.85), lluvia_mm: (Number(FRANJAS[i].mm[n]) / 3).toFixed(1),
+    };
+  });
+}
+
 function ejemplo(deQue: { campo: { id: string; nombre: string } } | { zona: { id: string; nombre: string } }, estado: EstadoSim): PronosticoLugar {
   const dias = EJEMPLOS.map((dia, i) => ({ ...dia, fecha: sumarDias(estado.hoy, i) }));
   return {
@@ -84,6 +98,7 @@ function ejemplo(deQue: { campo: { id: string; nombre: string } } | { zona: { id
     desactualizado: false,
     dias,
     franjas: dias.flatMap((d, i) => franjasDe(d.fecha, i)).filter((f) => Date.parse(f.hasta) > Date.now()),
+    horas: dias.flatMap((d, i) => horasDe(d.fecha, i)),
     delta_t_limites: { minimo: 2, bueno_hasta: 8, maximo: 10 },
     fuente: FUENTE_PRONOSTICO,
     aviso: AVISO_PRONOSTICO,

@@ -14,7 +14,7 @@ from micampo.operaciones.puntos_lluvia import obtener_punto
 from micampo.operaciones.ubicacion import Ubicacion
 from micampo.operaciones.ventana import DELTA_T, delta_t_de
 from micampo.panel.datos import numero_json, uuid_de
-from micampo.pronostico import AVISO, FUENTE, Dia, Franja, PronosticoNoDisponible, franjas, precision
+from micampo.pronostico import AVISO, FUENTE, Dia, Franja, Momento, PronosticoNoDisponible, franjas
 
 
 def instalar(rutas: APIRouter, sesion: Callable, reloj: Callable[[], datetime], pedir_tiempo: Callable) -> None:
@@ -28,9 +28,12 @@ def instalar(rutas: APIRouter, sesion: Callable, reloj: Callable[[], datetime], 
         except PronosticoNoDisponible:
             return {"estado": "no_disponible"}
         ahora = reloj()
+        dias = [d for d in t.dias if d.fecha >= fecha_local(ahora)]
+        fechas = {d.fecha for d in dias}
         return {"estado": "listo", **de_que,
                 "actualizado_en": t.actualizado_en.isoformat(timespec="seconds"), "desactualizado": t.desactualizado,
-                "dias": [_dia(d, t.actualizado_en) for d in t.dias if d.fecha >= fecha_local(ahora)],
+                "dias": [_dia(d) for d in dias],
+                "horas": [_hora(m) for m in t.momentos if fecha_local(m.hora) in fechas],
                 "franjas": [_franja(f) for f in franjas(t, ahora)],
                 "delta_t_limites": dict(zip(("minimo", "bueno_hasta", "maximo"), DELTA_T)), "fuente": FUENTE, "aviso": AVISO}
 
@@ -64,9 +67,13 @@ def _datos(d: Dia | Franja) -> dict:
             "cielo": d.cielo}
 
 
-def _dia(d: Dia, actualizado_en: datetime) -> dict:
-    return {"fecha": d.fecha.isoformat(), **_datos(d), "cielo_noche": d.cielo_noche, "horas_sol": d.horas_sol,
-            "precision": precision(d, actualizado_en)}
+def _hora(m: Momento) -> dict:
+    """Para el gráfico del día: van también las horas de hoy que ya pasaron."""
+    return {"hora": m.hora.isoformat(), "temp_c": _entero(m.temperatura), "prob_lluvia": _entero(m.prob_lluvia), "lluvia_mm": _un_decimal(m.lluvia)}
+
+
+def _dia(d: Dia) -> dict:
+    return {"fecha": d.fecha.isoformat(), **_datos(d), "cielo_noche": d.cielo_noche, "horas_sol": d.horas_sol}
 
 
 def _franja(f: Franja) -> dict:

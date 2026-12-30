@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
-import type { DiaPronostico, FranjaPronostico, PronosticoLugar } from "../../api/tipos";
+import { useId, type ReactNode } from "react";
+import type { DiaPronostico, FranjaPronostico, HoraPronostico, PronosticoLugar } from "../../api/tipos";
 import { fechaCorta, fechaLarga, sumarDias } from "../../util/fechas";
 import { formatearNumero, rangoLluvia } from "../../util/numeros";
-import { DibujoCielo, FlechaViento, Gota, Punta, Solcito } from "./DibujoCielo";
+import { useCompu } from "../../ui/pantalla";
+import { DibujoCielo } from "./DibujoCielo";
+import { GraficoDelDia } from "./GraficoDelDia";
 
-// Los tres días del pronóstico y el detalle de uno cada 3 horas (muestra aprobada el 30/12/2026). Lo que no vino es "—", nunca 0.
+// Una caja con los tres días en columnas y, al tocar uno, se despliega debajo su detalle cada 3 horas (30/12/2026). Lo que no vino es "—", nunca 0.
 
 const SIN_DATO = <span><span aria-hidden="true">—</span><span className="solo-lector">Sin dato</span></span>;
 
@@ -23,62 +25,63 @@ function rango(a: Valor, b: Valor, unidad = ""): ReactNode {
 
 const conDecimal = (texto: string | null | undefined) => (texto == null ? null : formatearNumero(texto.includes(".") ? texto : `${texto}.0`));
 
-const llueve = (mm: string | null) => Number(mm) > 0;
-
-const PALABRA = ["Baja", "Media", "Buena", "Alta"];
-
-const Puntos = ({ cuantos }: { cuantos: number }) => (
-  <span className="puntos" aria-hidden="true">{PALABRA.map((_, n) => <i key={n} className={n < cuantos ? "puntos__si" : undefined} />)}</span>
-);
-
 function cuando(fecha: string, hoyAr: string): string {
   if (fecha === hoyAr) return "Hoy";
-  return fecha === sumarDias(hoyAr, 1) ? "Mañana" : fechaCorta(fecha, fecha).split(" ")[1];
+  return fecha === sumarDias(hoyAr, 1) ? "Mañana" : "Pasado";
 }
 
-export function DiasPronostico({ dias, hoyAr, abrir }: { dias: DiaPronostico[]; hoyAr: string; abrir: (fecha: string) => void }) {
+/** La temperatura más baja y la más alta de todos los días: con la misma escala, los gráficos se pueden comparar. */
+function escala(horas: HoraPronostico[]): [number, number] {
+  const temps = horas.flatMap((h) => (h.temp_c == null ? [] : [h.temp_c]));
+  return [Math.min(...temps), Math.max(...temps)];
+}
+
+export function DiasPronostico({ dias, horas = [], franjas, limites, hoyAr, ahora, abierto, abrir }: {
+  dias: DiaPronostico[]; horas?: HoraPronostico[]; franjas: FranjaPronostico[]; limites: Limites; hoyAr: string; ahora: number;
+  abierto: string | null; abrir: (fecha: string | null) => void;
+}) {
+  const id = useId();
+  // En la compu el gráfico va en la columna de cada día; en el celular no entra y se ve al tocar el día.
+  const compu = useCompu();
+  const grafico = (fecha: string) => <GraficoDelDia key={fecha} horas={horas.filter((h) => h.hora.startsWith(fecha))} escala={escala(horas)} ahora={ahora} />;
+  const dia = dias.find((d) => d.fecha === abierto);
   return (
     <>
-      <ul className="dias" aria-label="Pronóstico por día">
+      <ul className="columnas" aria-label="Pronóstico por día">
         {dias.map((d) => (
-          <li key={d.fecha}>
-            <button type="button" className={`dia${d.fecha === hoyAr ? " dia--hoy" : ""}`} data-dia={d.fecha} onClick={() => abrir(d.fecha)}>
-              <time className="dia__fecha" dateTime={d.fecha}><b>{fechaCorta(d.fecha, d.fecha).split(" ")[0]}</b> <span>{cuando(d.fecha, hoyAr)}</span></time>
-              <span className="dia__cielo">
-                <DibujoCielo cielo={d.cielo} />
+          <li key={d.fecha} className={`columna${d === dia ? " columna--abierta" : ""}`}>
+            <button type="button" className="columna__dia" aria-expanded={d === dia} aria-controls={d === dia ? id : undefined} onClick={() => abrir(d === dia ? null : d.fecha)}>
+              <time className="columna__titulo" dateTime={d.fecha}><b>{cuando(d.fecha, hoyAr)}</b> <span>{fechaCorta(d.fecha, d.fecha)}</span></time>
+              <span className="columna__cielo"><DibujoCielo cielo={d.cielo} /></span>
+              <span className="columna__temp">
+                <b><span className="solo-lector">Máxima </span>{grados(d.temp_max_c)}</b>{" "}
+                <span><span className="solo-lector">Mínima </span>{grados(d.temp_min_c)}</span>
               </span>
-              <span className="dia__noche">Noche {d.cielo_noche ? <DibujoCielo cielo={d.cielo_noche} /> : SIN_DATO}</span>
-              <span className="dia__datos">
-                <span className="dia__temp">
-                  <span className="dia__max"><span className="solo-lector">Máxima </span>{grados(d.temp_max_c)}</span>{" "}
-                  <span><span className="solo-lector">Mínima </span>{grados(d.temp_min_c)}</span>
-                </span>
-                <span className="dia__renglon">
-                  <FlechaViento rumbo={d.viento_direccion} />
-                  <span>
-                    <span className="solo-lector">Viento </span>
-                    {d.viento_max_kmh === null ? SIN_DATO : <span className="junto"><b>{d.viento_max_kmh}</b> km/h</span>} {d.viento_direccion}
-                  </span>
-                </span>
-                <span className={`mm${llueve(d.lluvia_mm) ? " mm--si" : ""}`}>
-                  <Gota /><span><span className="solo-lector">Lluvia </span>{rangoLluvia(d.lluvia_mm) ?? SIN_DATO}</span>
-                </span>
-                <span className="dia__renglon dia__renglon--prob"><span aria-hidden="true">Prob.</span><span className="solo-lector">Probabilidad </span>{con(d.prob_lluvia, "%")}</span>
-                <span className="dia__renglon"><Solcito /><span>{d.horas_sol == null ? SIN_DATO : <b>{d.horas_sol} h</b>} de sol</span></span>
-                <span className="dia__precision">
-                  <Puntos cuantos={d.precision ?? 0} />
-                  <span><span className="solo-lector">Precisión estimada: </span>{PALABRA[(d.precision ?? 0) - 1] ?? SIN_DATO}</span>
-                </span>
+              <span className="columna__renglones">
+                <Renglon nombre="Viento">{con(d.viento_max_kmh, "km/h")} {d.viento_direccion}</Renglon>
+                <Renglon nombre="Lluvia" detalle={con(d.prob_lluvia, "%")}>{rangoLluvia(d.lluvia_mm) ?? SIN_DATO}</Renglon>
+                <Renglon nombre="Sol">{con(d.horas_sol, "h")}</Renglon>
               </span>
-              <span className="dia__ver">Ver horas<Punta hacia="derecha" lado={15} /></span>
+              <span className="columna__ver">{d === dia ? "Cerrar" : "Ver horas"}</span>
             </button>
+            {compu && grafico(d.fecha)}
           </li>
         ))}
       </ul>
-      <p className="clave"><Puntos cuantos={3} /> Precisión estimada del pronóstico</p>
+      {dia && (
+        <section id={id} className="dia-abierto" aria-label={fechaLarga(dia.fecha, dia.fecha)}>
+          <h3>{fechaLarga(dia.fecha, dia.fecha)}</h3>
+          {!compu && grafico(dia.fecha)}
+          <Franjas franjas={franjas.filter((f) => f.desde.startsWith(dia.fecha))} limites={limites} ahora={ahora} />
+        </section>
+      )}
     </>
   );
 }
+
+const Renglon = ({ nombre, detalle, children }: { nombre: string; detalle?: ReactNode; children: ReactNode }) => (
+  <span><span className="columna__nombre">{nombre}</span>{" "}<span className="columna__valor"><b>{children}</b>{detalle && <>{" "}<span>{detalle}</span></>}</span></span>
+);
 
 const DELTA = {
   bueno: { clase: "bueno", texto: "Bueno" }, cuidado: { clase: "cuidado", texto: "Con cuidado" },
@@ -87,37 +90,17 @@ const DELTA = {
 
 type Limites = Extract<PronosticoLugar, { estado: "listo" }>["delta_t_limites"];
 
-/** Un día cada 3 horas, en el lugar de los tres. Las franjas son las de ese día que no pasaron. */
-export function DiaAbierto({ dia, dias, franjas, limites, ahora, abrir, volver }: {
-  dia: DiaPronostico; dias: DiaPronostico[]; franjas: FranjaPronostico[]; limites: Limites; ahora: number;
-  abrir: (fecha: string) => void; volver: () => void;
-}) {
+/** Las de un día que no pasaron. */
+function Franjas({ franjas, limites, ahora }: { franjas: FranjaPronostico[]; limites: Limites; ahora: number }) {
+  if (franjas.length === 0) return <p className="suave">No está el pronóstico cada 3 horas. Probá de nuevo en un rato.</p>;
   return (
     <>
-      <div className="dias-tira">
-        <button type="button" className="boton" onClick={volver}><Punta hacia="izquierda" lado={16} />Volver</button>
-        <div className="dias-tira__dias" role="group" aria-label="Día">
-          {dias.map((d) => (
-            <button key={d.fecha} type="button" aria-pressed={d.fecha === dia.fecha} onClick={() => abrir(d.fecha)}>{fechaCorta(d.fecha, d.fecha)}</button>
-          ))}
-        </div>
-      </div>
-      <div className="horas">
-        <h3 tabIndex={-1}>
-          <DibujoCielo cielo={dia.cielo} />
-          <span>
-            {fechaLarga(dia.fecha, dia.fecha)}{" "}
-            <small>{rango(dia.temp_min_c, dia.temp_max_c, "°C")} · <span className="junto">{rangoLluvia(dia.lluvia_mm) ?? SIN_DATO}</span> · {con(dia.horas_sol, "h")} de sol</small>
-          </span>
-        </h3>
-        {franjas.length === 0 ? <p className="horas__vacio">No está el pronóstico cada 3 horas. Probá de nuevo en un rato.</p> : (
-          <ol aria-label="Pronóstico cada 3 horas">{franjas.map((f) => <Franja key={f.desde} franja={f} ahora={Date.parse(f.desde) <= ahora} />)}</ol>
-        )}
-      </div>
-      <p className="clave">
-        {limites && `Delta T: bueno de ${limites.minimo} a ${limites.bueno_hasta}, con cuidado de ${limites.bueno_hasta} a ${limites.maximo}, malo por debajo de ${limites.minimo} o por encima de ${limites.maximo}. `}
-        — : sin dato.
-      </p>
+      <ol className="franjas" aria-label="Pronóstico cada 3 horas">{franjas.map((f) => <Franja key={f.desde} franja={f} ahora={Date.parse(f.desde) <= ahora} />)}</ol>
+      {limites && (
+        <p className="clave">
+          Delta T: bueno de {limites.minimo} a {limites.bueno_hasta}, con cuidado de {limites.bueno_hasta} a {limites.maximo}, malo por debajo de {limites.minimo} o por encima de {limites.maximo}.
+        </p>
+      )}
     </>
   );
 }
@@ -128,8 +111,8 @@ const hora = (iso: string) => Number(iso.slice(11, 13));
 function Franja({ franja: f, ahora }: { franja: FranjaPronostico; ahora: boolean }) {
   const delta = f.delta_t_estado ? DELTA[f.delta_t_estado] : undefined;
   return (
-    <li className={`franja${llueve(f.lluvia_mm) ? " franja--llueve" : ""}`}>
-      <h4>{f.cielo && <span className="franja__cielo"><DibujoCielo cielo={f.cielo} /></span>}<span>{hora(f.desde)} a {hora(f.hasta) || 24} h</span>{ahora && <small>Ahora</small>}</h4>
+    <li className="franja">
+      <h4><DibujoCielo cielo={f.cielo} /><span>{hora(f.desde)} a {hora(f.hasta) || 24} h</span>{ahora && <small>Ahora</small>}</h4>
       <dl>
         <div className="franja__viento">
           <dt>Viento</dt>

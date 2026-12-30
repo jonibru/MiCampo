@@ -15,7 +15,7 @@ from micampo import pronostico
 from micampo.config import _minutos
 from micampo.fechas import ZONA
 from micampo.operaciones.ventana import calcular, delta_t_de
-from micampo.pronostico import MAXIMO_POR_DIA, Dia, PronosticoNoDisponible, WeatherApi, franjas, leer, precision
+from micampo.pronostico import MAXIMO_POR_DIA, Dia, PronosticoNoDisponible, WeatherApi, franjas, leer
 from weatherapi import LUGARES, Red, respuesta
 
 CLAVE = "secreta123"
@@ -459,17 +459,6 @@ def test_sin_la_nubosidad_de_una_hora_de_sol_no_hay_horas_de_sol(hora, horas):
 
 def test_con_la_hora_de_bolivia_las_horas_de_sol_dan_lo_mismo():
     assert [d.horas_sol for d in leer(respuesta("America/La_Paz")).dias] == [11, 11, 11]
-
-
-@pytest.mark.parametrize("prob, puntos", [(0, [4, 3, 2]), (29, [4, 3, 2]), (30, [3, 2, 1]), (70, [3, 2, 1]), (71, [4, 3, 2]), (None, [None] * 3)])
-def test_la_precision_baja_con_los_dias_y_con_la_lluvia_dudosa(prob, puntos):
-    datos = respuesta()
-    for d in datos["forecast"]["forecastday"]:
-        d["day"]["daily_chance_of_rain"] = prob
-    dias = leer(datos).dias
-    assert [precision(d, datetime(2026, 12, 3, 23, 59, tzinfo=ZONA)) for d in dias] == puntos
-    if prob == 30:                                                       # traído el día anterior: nunca baja de 1
-        assert [precision(d, datetime(2026, 12, 2, 23, 59, tzinfo=ZONA)) for d in dias] == [2, 1, 1]
 
 
 def test_la_humedad_y_el_delta_t_de_una_franja_salen_de_sus_3_horas():

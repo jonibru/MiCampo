@@ -69,7 +69,9 @@ def pedir(cliente, est, quien="h_encargado"):  # noqa: F811
 def test_tres_dias_para_el_dueno_y_el_encargado_con_un_solo_pedido(cliente, est, red, lugar):  # noqa: F811
     ubicar(cliente, est, lugar)
     r = ok(pedir(cliente, est))
-    franjas = r.pop("franjas")
+    franjas, horas = r.pop("franjas"), r.pop("horas")
+    assert (len(horas), horas[0]["hora"], horas[-1]["hora"]) == (72, "2026-12-03T00:00:00-03:00", "2026-12-05T23:00:00-03:00")  # con las que pasaron
+    assert horas[9] == {"hora": "2026-12-03T09:00:00-03:00", "temp_c": 25, "prob_lluvia": 0, "lluvia_mm": "0"}
     assert (len(franjas), franjas[-1]["hasta"]) == (21, "2026-12-06T00:00:00-03:00")       # a las 9:40: la de 9 a 12 es la primera
     assert franjas[0] == {"desde": "2026-12-03T09:00:00-03:00", "hasta": "2026-12-03T12:00:00-03:00", "lluvia_mm": "0", "prob_lluvia": 0,
                           "viento_max_kmh": 10, "rafaga_max_kmh": 26, "viento_direccion": "N", "temp_min_c": 25, "temp_max_c": 25,
@@ -78,10 +80,10 @@ def test_tres_dias_para_el_dueno_y_el_encargado_con_un_solo_pedido(cliente, est,
     dia = {"lluvia_mm": "12.4", "prob_lluvia": 80, "viento_max_kmh": 22, "rafaga_max_kmh": 38, "viento_direccion": "SO",
            "temp_min_c": 21, "temp_max_c": 34, "cielo": "lluvia", "cielo_noche": "luna", "horas_sol": 11}
     assert r == {"estado": "listo", "campo": {"id": str(est["campo"]), "nombre": "Campo"}, "actualizado_en": "2026-12-03T09:40:00-03:00",
-                 "desactualizado": False, "dias": [{"fecha": f"2026-12-0{d}", **dia, "precision": 7 - d} for d in (3, 4, 5)],
+                 "desactualizado": False, "dias": [{"fecha": f"2026-12-0{d}", **dia} for d in (3, 4, 5)],
                  "delta_t_limites": {"minimo": 2.0, "bueno_hasta": 8.0, "maximo": 10.0},
                  "fuente": {"nombre": "WeatherAPI.com", "url": "https://www.weatherapi.com/"}, "aviso": AVISO}
-    assert ok(pedir(cliente, est, "h_dueno")) == {**r, "franjas": franjas}
+    assert ok(pedir(cliente, est, "h_dueno")) == {**r, "franjas": franjas, "horas": horas}
     assert len(red.urls) == 1 and "secreta" not in str(r)
 
 
@@ -92,7 +94,8 @@ def test_dato_viejo_sin_los_dias_que_pasaron_y_la_ventana_no_lo_usa(cliente, est
     reloj.hora += timedelta(hours=20)
     r = ok(pedir(cliente, est))
     assert (r["desactualizado"], r["actualizado_en"]) == (True, "2026-12-03T09:40:00-03:00")
-    assert [(d["fecha"], d["precision"]) for d in r["dias"]] == [("2026-12-04", 3), ("2026-12-05", 2)]    # cuenta desde que se trajo
+    assert [d["fecha"] for d in r["dias"]] == ["2026-12-04", "2026-12-05"]
+    assert (len(r["horas"]), r["horas"][0]["hora"]) == (48, "2026-12-04T00:00:00-03:00")
     assert r["franjas"][0]["desde"] == "2026-12-04T03:00:00-03:00"                     # son las 5:40 del otro día
     o = guardar(cliente, est)
     assert ok(cliente.get(f"/api/ordenes/{o['id']}/ventana", headers=est["h_dueno"])) == {"estado": "no_disponible"}
@@ -109,7 +112,7 @@ def test_lo_que_no_vino_va_en_null(cliente, est, red):  # noqa: F811
     ubicar(cliente, est)
     red.respuestas[0]["forecast"]["forecastday"][0]["day"] = {}
     dia = ok(pedir(cliente, est))["dias"][0]
-    assert [dia[k] for k in ("lluvia_mm", "prob_lluvia", "viento_max_kmh", "temp_min_c", "temp_max_c", "cielo", "precision")] == [None] * 7
+    assert [dia[k] for k in ("lluvia_mm", "prob_lluvia", "viento_max_kmh", "temp_min_c", "temp_max_c", "cielo")] == [None] * 6
 
 
 def test_una_franja_con_una_hora_sin_lluvia_va_en_null(cliente, est, red):  # noqa: F811

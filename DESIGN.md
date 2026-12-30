@@ -266,7 +266,7 @@ La animación del chimango, en blancos y grises de chapa, sale solo al abrir el 
 
 **Firme** (`.firme`, 30/12/2026): un punto medio entre recto y redondeado, con esquinas de 8 px (10 px los paneles y los pop ups) y líneas de 1 px, en la compu y en el celular. Lo pidió el dueño solo para el pronóstico de Lluvias y sus pop ups, que van en el medio de la pantalla. En el celular (menos de 900 px) los botones miden un 10 % menos.
 
-**Pronóstico** (`.dias`, `.horas`, 30/12/2026): azules propios, sobrios, definidos en `.pronostico`, con una banda oscura para el dibujo del cielo y otra más oscura para la noche. Los dibujos son nuestros, con un degradado suave y trazos finos (`DibujoCielo.tsx`): sol, sol con nubes, nublado, lluvia, tormenta y, a la noche, despejado y nublado. Cada día es un botón entero. Un dato que falta es "—", con "Sin dato" para los lectores de pantalla.
+**Pronóstico** (`.pronostico`, `.columnas`, `.dia-abierto`, `.grafico`, `.franjas`, 30/12/2026): tiene identidad propia, en celestes, con sus colores definidos en `.pronostico` y solo para esa sección. Una sola caja con tres columnas, una por día, y toda la información del día adentro. Al tocar una, queda en blanco y su detalle se despliega debajo de la caja. Los dibujos del cielo son de línea, como los íconos del panel (`DibujoCielo.tsx`). El gráfico son dos, uno arriba del otro y con las mismas horas: temperatura en línea roja y probabilidad de lluvia en barras azules; nunca dos escalas en uno, y la de temperatura es la misma para los tres días. En la compu va en cada columna; en el celular, en el detalle. Un dato que falta es "—", con "Sin dato" para los lectores de pantalla.
 
 ### Cards / Containers
 

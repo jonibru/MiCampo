@@ -57,7 +57,6 @@ _CIELOS = {codigo: dibujos for dibujos, codigos in (
                             1240, 1243, 1246, 1249, 1252, 1261, 1264)),
     (("tormenta", "tormenta"), (1087, 1273, 1276, 1279, 1282))) for codigo in codigos}
 _SEVERIDAD = {"sol": 0, "luna": 0, "solnube": 1, "nubenoche": 1, "nube": 2, "lluvia": 3, "tormenta": 4}
-PROB_DUDOSA = (30, 70)                     # % de lluvia: puede pasar cualquiera de las dos cosas
 
 
 class PronosticoNoDisponible(Exception):
@@ -273,15 +272,6 @@ def _horas_sol(momentos: list[Momento], sale: datetime, pone: datetime) -> int |
         total += (min(fin, pone) - max(hora, sale)) / timedelta(hours=1) * (1 - nubes / 100)
         hora = fin
     return round(total)
-
-
-def precision(dia: Dia, actualizado_en: datetime) -> int | None:
-    """Cuánto confiar en ese día, de 1 a 4. Es una estimación nuestra, no una medición: 4 para el día en que se trajo el
-    pronóstico, 3 para el siguiente y 2 para el otro; uno menos si la probabilidad de lluvia es dudosa."""
-    if dia.prob_lluvia is None:
-        return None
-    lejos = (dia.fecha - actualizado_en.astimezone(ZONA).date()).days
-    return max(1, 4 - lejos - (PROB_DUDOSA[0] <= dia.prob_lluvia <= PROB_DUDOSA[1]))
 
 
 def _de_todas(cuenta: Callable, valores: list[float | None]) -> float | None:
