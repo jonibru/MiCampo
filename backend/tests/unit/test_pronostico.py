@@ -242,15 +242,15 @@ def test_sin_los_datos_del_dia_o_de_una_hora(reloj):
 
 @pytest.mark.parametrize("dato", ["temp_c", "humidity", "wind_kph", "gust_kph", "precip_mm", "chance_of_rain"])
 def test_la_ventana_no_adivina_lo_que_falta(reloj, dato):
-    v = calcular(cliente(Red(respuesta(**{dato: None})), reloj).tiempo(*SALTA), reloj.hora)
-    assert (v.dia, v.motivo_dia) == (None, "faltan datos del pronóstico")
+    dias = calcular(cliente(Red(respuesta(**{dato: None})), reloj).tiempo(*SALTA), reloj.hora)
+    assert {(d.tramos, d.motivo) for d in dias} == {((), "faltan datos del pronóstico")}
 
 
 @pytest.mark.parametrize("hora", range(24))
 def test_los_tres_dias_alcanzan_para_la_ventana_a_cualquier_hora(reloj, hora):
     t = cliente(Red(respuesta()), reloj).tiempo(*SALTA)
-    v = calcular(t, datetime(2026, 12, 3, hora, 30, tzinfo=ZONA))
-    assert "faltan datos del pronóstico" not in (v.motivo_dia, v.motivo_noche) and v.dia
+    dias = calcular(t, datetime(2026, 12, 3, hora, 30, tzinfo=ZONA))
+    assert all(d.motivo != "faltan datos del pronóstico" for d in dias) and any(not x.de_noche for d in dias for x in d.tramos)
 
 
 @pytest.mark.parametrize("cuerpo", [
@@ -318,16 +318,16 @@ def test_un_dia_entero_de_fallas_en_cada_provincia(lugar, reloj):
 
 
 @pytest.mark.parametrize("lugar", LUGARES)
-@pytest.mark.parametrize("hora, dia, noche", [
-    (7, "jueves 3/12 de 8 a 17 h", "jueves 3/12 a las 17 h hasta el viernes 4/12 a las 7 h"),
-    (22, "viernes 4/12 de 8 a 17 h", "jueves 3/12 a las 22 h hasta el viernes 4/12 a las 8 h")])
-def test_la_ventana_de_manana_y_de_noche_en_cada_provincia(lugar, reloj, hora, dia, noche):
-    """Con 12 km/h todo el día y el sol de 5:40 a 19:58."""
+@pytest.mark.parametrize("hora, esperado", [
+    (7, [["de 8 a 14 h", "de 17 a 23 h"]] * 2),
+    (22, [["de 22 a 4 h del viernes 4/12"], ["de 8 a 14 h", "de 17 a 23 h"], ["de 8 a 14 h"]])])
+def test_la_ventana_de_dia_y_de_noche_en_cada_provincia(lugar, reloj, hora, esperado):
+    """Con 12 km/h todo el día y el sol de 5:40 a 19:58: de día es de 8 a 17."""
     punto, _, zona = LUGARES[lugar]
     datos = respuesta(zona, wind_kph=12.0, gust_kph=16.0)
-    v = calcular(cliente(Red(datos), reloj).tiempo(*map(Decimal, punto)), datetime(2026, 12, 3, hora, tzinfo=ZONA))
-    assert (v.dia.cuando, v.dia.avisos, v.noche.cuando) == (dia, (), noche)
-    assert len(v.noche.avisos) == 1 and "inversión térmica" in v.noche.avisos[0]
+    dias = calcular(cliente(Red(datos), reloj).tiempo(*map(Decimal, punto)), datetime(2026, 12, 3, hora, tzinfo=ZONA))
+    assert [[t.horario for t in d.tramos] for d in dias] == esperado
+    assert all(len(t.avisos) == t.de_noche and (not t.avisos or "inversión térmica" in t.avisos[0]) for d in dias for t in d.tramos)
 
 
 @pytest.mark.parametrize("lugar", LUGARES)
@@ -337,8 +337,8 @@ def test_si_faltan_datos_en_una_provincia_no_se_inventan(lugar, reloj):
     datos["forecast"]["forecastday"][0]["day"] = {}
     t = cliente(Red(datos), reloj).tiempo(*map(Decimal, punto))
     assert (t.dias[0].lluvia, t.dias[0].rafaga_max, t.dias[1].lluvia, t.dias[1].rafaga_max) == (None, None, 12.44, None)
-    v = calcular(t, reloj.hora)
-    assert (v.dia, v.noche, v.motivo_dia) == (None, None, "faltan datos del pronóstico")
+    dias = calcular(t, reloj.hora)
+    assert dias and {(d.tramos, d.motivo) for d in dias} == {((), "faltan datos del pronóstico")}
 
 
 @pytest.fixture

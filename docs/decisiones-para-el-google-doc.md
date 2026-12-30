@@ -716,3 +716,19 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 | 30 Dic 2026 | El bot contesta si va a llover (dueño, RB-17, RB-27) | Es lo primero que se pregunta antes de fumigar, y el pronóstico ya estaba en el panel |
 |---|---|---|
+
+## 30/12/2026: la ventana para pulverizar, en tramos y para 48 horas
+
+**Antes:** un solo rato de día y uno de noche en las próximas 24 horas, sin límite de largo ("de 8 a 18 h").
+
+#### RF-46, reemplaza lo que dice del plazo y de los ratos
+
+> La ventana mira las próximas 48 horas y recomienda tramos de 2 a 6 horas, día por día y empezando por hoy. De día puede haber hasta dos, por ejemplo de 8 a 12 y de 15 a 20 h, y de noche uno. Dos tramos están siempre separados por 3 horas o más: de unas horas buenas seguidas sale uno solo, las primeras 6. Un tramo de día que no llega a 6 horas puede seguir a la tardecita si lo único que cambia es que puede haber inversión térmica, y se dice desde qué hora. Si un día no hay ninguno de día, se dice por qué. Los límites de Delta T, viento, ráfagas y lluvia no cambian (30/12/2026).
+>
+> El pronóstico llega hasta el final de pasado mañana y hay que ver las 6 horas de después: a partir de las 17 se mira un poco menos de 48 horas (30/12/2026).
+
+#### Registro de decisiones, filas nuevas
+
+| 30 Dic 2026 | La ventana mira 48 horas, en tramos de 2 a 6 horas que se pueden repetir en el día (dueño, RF-46). Reemplaza la de 24 horas | "De 8 a 18" no ayuda a elegir, y a veces el mediodía no sirve y la tarde sí |
+|---|---|---|
+| 30 Dic 2026 | Dos tramos del mismo día van separados por 3 horas o más (RF-46) | "De 8 a 12 y de 13 a 17" es, en los hechos, todo el día |

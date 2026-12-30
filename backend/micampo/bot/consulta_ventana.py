@@ -1,4 +1,4 @@
-"""«¿Cuándo puedo fumigar Las 80?»: la mejor ventana para pulverizar de las próximas 24 horas (RF-46, RB-17; pedidos
+"""«¿Cuándo puedo fumigar Las 80?»: los tramos para pulverizar de las próximas 48 horas (RF-46, RB-17; pedidos
 del 29 y 30/12/2026).
 
 El modelo solo elige el lote o el campo. La ventana sale de operaciones/ventana.py, la misma cuenta que muestra la orden en
@@ -14,7 +14,7 @@ import psycopg
 from micampo.bot import consulta_lote
 from micampo.operaciones.campos import Campo, listar_campos
 from micampo.operaciones.ubicacion import Ubicacion
-from micampo.operaciones.ventana import Ventana, calcular
+from micampo.operaciones.ventana import HORAS, SIN_LLUVIA, DiaVentana, calcular
 from micampo.pronostico import FUENTE, Pronostico, PronosticoNoDisponible, Tiempo
 
 MAX_CAMPOS = 4
@@ -59,10 +59,20 @@ def pedir(pronostico: Pronostico | None, puntos: Iterable[Ubicacion], ahora: dat
     return Clima(ahora, tiempos)
 
 
-def _parte(titulo: str, v: Ventana | None, motivo: str | None) -> str:
-    if v is None:
-        return f"{titulo}: no encontré una buena, {motivo}."
-    return "\n".join([f"{titulo}: {v.cuando}{', con cuidado' if v.avisos else ''}.", v.resumen, *(f"- {a}" for a in v.avisos)])
+def _dias(dias: tuple[DiaVentana, ...]) -> list[str]:
+    """Un párrafo por día, con un renglón por tramo. Los avisos van una sola vez, al final."""
+    partes = []
+    for d in dias:
+        renglones = [f"{d.nombre.capitalize()}:"]
+        for t in d.tramos:
+            renglones.append(f"- {t.horario.capitalize()}{', con cuidado' if t.avisos else ''}. {t.resumen}")
+        if d.motivo:
+            renglones.append(f"De día no hay un buen momento: {d.motivo}.")
+        partes.append("\n".join(renglones))
+    if not any(d.tramos for d in dias):
+        return partes or ["No encontré un buen momento."]
+    avisos = dict.fromkeys(a for d in dias for t in d.tramos for a in t.avisos)
+    return [*partes, "\n".join([SIN_LLUVIA, *(f"- {a}" for a in avisos)])]
 
 
 def responder(conn: psycopg.Connection, eleccion: dict, clima: Clima | None) -> tuple[str, dict]:
@@ -86,12 +96,11 @@ def ventanas(donde: str, campos: list[Campo], con: list[tuple[Campo, Ubicacion]]
     partes = []
     for c, u in con[:MAX_CAMPOS]:
         tiempo = clima.tiempos.get(u)
-        partes.append(f"Para pulverizar en {donde if len(campos) == 1 else c.nombre} con mosquito, en las próximas 24 horas:")
+        partes.append(f"Para pulverizar en {donde if len(campos) == 1 else c.nombre} con mosquito, en las próximas {HORAS} horas:")
         if tiempo is None:
             partes[-1] += f"\n{SIN_PRONOSTICO}"
             continue
-        v = calcular(tiempo, clima.ahora)
-        partes += [_parte("De día", v.dia, v.motivo_dia), _parte("De noche o cerca del amanecer y el atardecer", v.noche, v.motivo_noche)]
+        partes += _dias(calcular(tiempo, clima.ahora))
     if faltan := [c.nombre for c in campos if c.ubicacion_efectiva is None]:
         partes.append(f"Sin ubicación cargada: {', '.join(faltan)}.")
     if len(con) > MAX_CAMPOS:

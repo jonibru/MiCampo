@@ -11,7 +11,7 @@ from db.helpers import crear_establecimiento
 from fastapi.testclient import TestClient
 from micampo.api import crear_app
 from micampo.fechas import ZONA
-from micampo.operaciones.ventana import MEDIR
+from micampo.operaciones.ventana import MEDIR, SIN_LLUVIA
 from micampo.panel.auth import VerificadorTokens
 from micampo.pronostico import AVISO, FUENTE
 
@@ -68,10 +68,11 @@ def test_la_ventana_de_una_orden(cliente, est, pronostico):
     ok(ubicar(cliente, est, PUNTO))
     v = ventana(cliente, est, guardar(cliente, est))
     assert v == {
-        "estado": "lista", "nota": MEDIR, "fuente": FUENTE, "aviso": AVISO, "noche": {"cuando": None, "motivo": "hay muy poco viento"},
-        "dia": {"cuando": "jueves 3/12 de 8 a 18 h", "desde": "2026-12-03T08:00:00-03:00", "hasta": "2026-12-03T18:00:00-03:00",
-                "con_cuidado": False, "avisos": [],
-                "resumen": "Delta T de 5, viento de 10 km/h, ráfagas de hasta 15. Sin lluvia probable hasta 6 horas después."}}
+        "estado": "tramos", "nota": f"{SIN_LLUVIA} {MEDIR}", "fuente": FUENTE, "aviso": AVISO, "dias": [
+            {"fecha": f"2026-12-0{n}", "nombre": nombre, "motivo": None, "tramos": [
+                {"horario": "de 8 a 14 h", "desde": f"2026-12-0{n}T08:00:00-03:00", "hasta": f"2026-12-0{n}T14:00:00-03:00", "de_noche": False,
+                 "con_cuidado": False, "avisos": [], "resumen": "Delta T de 5, viento de 10 km/h, ráfagas de hasta 15."}]}
+            for n, nombre in ((3, "jueves 3/12"), (4, "viernes 4/12"))]}
     assert pronostico.pedidos == [("-33.12346", "-61.50000")]
 
 
@@ -91,7 +92,7 @@ def test_pronostico_y_orden_comparten_la_ubicacion_heredada_en_cada_consulta(cli
         if ubicacion is None:
             assert p["estado"] == v["estado"] == "sin_ubicacion" and not pronostico.pedidos
         else:
-            assert (p["estado"], v["estado"]) == ("listo", "lista")
+            assert (p["estado"], v["estado"]) == ("listo", "tramos")
             assert [tuple(map(Decimal, punto)) for punto in pronostico.pedidos] == [tuple(map(Decimal, ubicacion))] * 2
         return campo["ubicacion"]
 

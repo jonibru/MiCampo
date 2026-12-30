@@ -82,15 +82,18 @@ describe("la ventana en la orden", () => {
   }
   const seccion = async () => within(await screen.findByRole("region", { name: "Cuándo conviene pulverizar" }));
 
-  it("dice el mejor rato de día y de noche, con sus avisos y de dónde sale", async () => {
+  it("dice los tramos de cada día, con sus avisos y de dónde sale", async () => {
     campo().ubicacion = PUNTO;
     orden();
     abrir("encargado", "/ordenes/or-1");
     const s = await seccion();
-    expect(await s.findByText("Viernes 4/12 de 8 a 11 h")).toBeInTheDocument();
-    expect(s.getByText("Jueves 3/12 de 20 a 23 h")).toBeInTheDocument();
-    expect(s.getAllByText("Con cuidado")).toHaveLength(1);
-    expect(s.getByText(/inversión térmica/)).toBeInTheDocument();
+    const dia = (nombre: string) => within(s.getByRole("region", { name: nombre }));
+    await s.findByRole("region", { name: "Jueves 3/12" });
+    expect(dia("Jueves 3/12").getAllByText(/^De \d/).map((t) => t.textContent)).toEqual(["De 8 a 12 h", "De 15 a 20 h"]);
+    expect(dia("Jueves 3/12").getAllByText("Con cuidado")).toHaveLength(1);
+    expect(dia("Jueves 3/12").getByText(/^Desde las 18 h puede haber inversión térmica/)).toBeInTheDocument();
+    expect(dia("Jueves 3/12").queryByText("De noche o con poco sol")).toBeNull();
+    expect(dia("Viernes 4/12").getAllByText("De noche o con poco sol")).toHaveLength(1);
     expect(s.getByText(/medí el viento/)).toBeInTheDocument();
     expect(s.getByRole("link", { name: "Powered by WeatherAPI.com" })).toHaveAttribute("href", "https://www.weatherapi.com/");
     expect(s.getByText(/consultá también al Servicio Meteorológico Nacional/)).toBeInTheDocument();
@@ -98,10 +101,13 @@ describe("la ventana en la orden", () => {
 
   it("si no hay un buen momento dice por qué", async () => {
     campo().ubicacion = PUNTO;
-    estadoSimulada().ventana = { estado: "lista", nota: "n", dia: { cuando: null, motivo: "el viento pasa los 20 km/h" }, noche: { cuando: null, motivo: "hay muy poco viento" } };
+    estadoSimulada().ventana = {
+      estado: "tramos", nota: "n", fuente: { nombre: "WeatherAPI.com", url: "https://www.weatherapi.com/" }, aviso: "a",
+      dias: [{ fecha: "2026-12-03", nombre: "jueves 3/12", tramos: [], motivo: "el viento pasa los 20 km/h" }],
+    };
     orden();
     abrir("dueno", "/ordenes/or-1");
-    expect(await (await seccion()).findByText("No hay un buen momento: el viento pasa los 20 km/h.")).toBeInTheDocument();
+    expect(await (await seccion()).findByText("De día no hay un buen momento: el viento pasa los 20 km/h.")).toBeInTheDocument();
   });
 
   it("sin ubicación, el dueño la puede cargar y al encargado se le dice quién", async () => {
@@ -135,7 +141,7 @@ describe("la ventana en la orden", () => {
     campo().ubicacion = PUNTO;
     orden();
     const { consultas } = abrir("dueno", "/ordenes/or-1");
-    await (await seccion()).findByText("Viernes 4/12 de 8 a 11 h");
+    await (await seccion()).findByText("De 8 a 12 h");
     guardar(consultas, "prueba");
     const guardado = localStorage.getItem("micampo:datos:prueba")!;
     expect(guardado).toContain("Orden 001");
