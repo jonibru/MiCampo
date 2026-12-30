@@ -88,7 +88,6 @@ export function AgregarLugar({ elegir, alCerrar }: { elegir: (l: Lugar) => void;
             detalles={(l) => [l.tipo === "campo" ? "Ubicación propia" : l.conUbicacion ? "Con ubicación" : "Sin ubicación. Tocá para cargarla."]} />
         </>
       ))}
-      <p className="suave">¿Falta un campo? Cargale la ubicación en Más, Campos y lotes, con Editar.</p>
       <div className="botones"><button type="button" className="boton" onClick={alCerrar}>Cerrar</button></div>
     </Dialogo>
   );

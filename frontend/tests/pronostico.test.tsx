@@ -30,8 +30,8 @@ describe("pronóstico en Lluvias", () => {
     expect(bloque.getByText("Campo La Loma")).toBeInTheDocument();
     expect(bloque.queryByRole("combobox")).toBeNull();
     expect(dias).toHaveLength(3);
-    expect(dias[0]).toHaveTextContent(/^jue Hoy\s*A la noche: Máxima 34 °C\s*Mínima 21 °C\s*Viento 22 km\/h NE\s*Lluvia 10-20 mm\s*Prob\.Probabilidad 80 %\s*8 h de sol\s*Precisión estimada: Alta\s*Ver horas$/);
-    expect(dias[1]).toHaveTextContent(/^vie Mañana.*Máxima 30 °C.*Viento 16 km\/h E\s*Lluvia 2-5 mm.*45 %\s*7 h de sol\s*Precisión estimada: Media/);
+    expect(dias[0]).toHaveTextContent(/^jue Hoy\s*Noche\s*Máxima 34°\s*Mínima 21°\s*Viento 22 km\/h NE\s*Lluvia 10-20 mm\s*Prob\.Probabilidad 80 %\s*8 h de sol\s*Precisión estimada: Alta\s*Ver horas$/);
+    expect(dias[1]).toHaveTextContent(/^vie Mañana.*Máxima 30°.*Viento 16 km\/h E\s*Lluvia 2-5 mm.*45 %\s*7 h de sol\s*Precisión estimada: Media/);
     expect(dias[2]).toHaveTextContent(/^sáb 5\/12.*Viento 12 km\/h SE\s*Lluvia 0 mm.*5 %\s*13 h de sol\s*Precisión estimada: Media/);
     expect(dias.map((d) => within(d).getAllByRole("img").map((i) => i.getAttribute("aria-label")))).toEqual([["Tormenta", "Lluvia"], ["Lluvia", "Noche nublada"], ["Sol", "Noche despejada"]]);
     expect(dias.map((d) => d.querySelectorAll(".puntos__si").length)).toEqual([4, 2, 2]);
@@ -291,7 +291,7 @@ describe("agregar zona o campo", () => {
     expect(lista.getAllByRole("button").map((b) => b.querySelector(".lista__principal")!.textContent))
       .toEqual(["Zona · Casa", "Zona · Rivas", "Campo · El Bajo"]);
     expect(lista.getByRole("button", { name: /^Zona · Rivas/ })).toHaveTextContent("Sin ubicación. Tocá para cargarla.");
-    expect(screen.getByText(/¿Falta un campo\? Cargale la ubicación en Más, Campos y lotes/)).toBeInTheDocument();
+    expect(screen.queryByText(/Falta un campo/)).toBeNull();
   });
 
   it("si no se pudo guardar, lo dice y no se cierra", async () => {
@@ -406,7 +406,7 @@ describe("un día abierto", () => {
     servidor.use(http.get("*/api/campos/:id/pronostico", () => HttpResponse.json({ ...dato, dias: [{ fecha: HOY, ...vacio }] })));
     abrir("dueno");
     const [hoy] = await columnas();
-    expect(hoy.textContent!.match(/—Sin dato/g)).toHaveLength(7);
+    expect(hoy.textContent!.match(/—Sin dato/g)).toHaveLength(8);
     expect(hoy).not.toHaveTextContent(/\b0\b/);
     expect(within(hoy).queryByRole("img")).toBeNull();
     expect(hoy.querySelector(".flecha-viento, .puntos__si, .mm--si")).toBeNull();

@@ -13,6 +13,8 @@ type Valor = number | string | null | undefined;
 /** "16 km/h", o "—" sin la unidad si no vino. */
 const con = (v: Valor, unidad: string) => (v == null ? SIN_DATO : `${v} ${unidad}`);
 
+const grados = (v: Valor) => (v == null ? SIN_DATO : `${v}°`);
+
 /** "21 a 28 °C", o uno solo si son iguales. */
 function rango(a: Valor, b: Valor, unidad = ""): ReactNode {
   if (a == null || b == null) return SIN_DATO;
@@ -44,11 +46,13 @@ export function DiasPronostico({ dias, hoyAr, abrir }: { dias: DiaPronostico[]; 
               <time className="dia__fecha" dateTime={d.fecha}><b>{fechaCorta(d.fecha, d.fecha).split(" ")[0]}</b> <span>{cuando(d.fecha, hoyAr)}</span></time>
               <span className="dia__cielo">
                 <DibujoCielo cielo={d.cielo} />
-                {d.cielo_noche && <span className="dia__noche"><span className="solo-lector">A la noche: </span><DibujoCielo cielo={d.cielo_noche} /></span>}
               </span>
+              <span className="dia__noche">Noche {d.cielo_noche ? <DibujoCielo cielo={d.cielo_noche} /> : SIN_DATO}</span>
               <span className="dia__datos">
-                <span className="temp temp--max"><span className="solo-lector">Máxima </span>{con(d.temp_max_c, "°C")}</span>
-                <span className="temp temp--min"><span className="solo-lector">Mínima </span>{con(d.temp_min_c, "°C")}</span>
+                <span className="dia__temp">
+                  <span className="dia__max"><span className="solo-lector">Máxima </span>{grados(d.temp_max_c)}</span>{" "}
+                  <span><span className="solo-lector">Mínima </span>{grados(d.temp_min_c)}</span>
+                </span>
                 <span className="dia__renglon">
                   <FlechaViento rumbo={d.viento_direccion} />
                   <span>
@@ -91,7 +95,7 @@ export function DiaAbierto({ dia, dias, franjas, limites, ahora, abrir, volver }
   return (
     <>
       <div className="dias-tira">
-        <button type="button" className="boton" onClick={volver}><Punta hacia="izquierda" lado={18} />Volver</button>
+        <button type="button" className="boton" onClick={volver}><Punta hacia="izquierda" lado={16} />Volver</button>
         <div className="dias-tira__dias" role="group" aria-label="Día">
           {dias.map((d) => (
             <button key={d.fecha} type="button" aria-pressed={d.fecha === dia.fecha} onClick={() => abrir(d.fecha)}>{fechaCorta(d.fecha, d.fecha)}</button>
