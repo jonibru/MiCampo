@@ -816,7 +816,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .marca a { display: inline-block; }
 .marca img { width: min(14rem, 65vw); height: auto; }
 .centrado .hoja { padding: clamp(1rem, 3vw, 2rem); }
-.centrado h1.hoja__titulo { font-size: var(--letra-titulo); margin-bottom: 1.25rem; }
+.centrado h1.hoja__titulo { font-family: var(--fuente); font-style: normal; font-weight: var(--peso-medio); font-size: var(--letra-grande); letter-spacing: -0.015em; margin-bottom: 1.125rem; }
 .centrado input { border-radius: var(--radio-chico); }
 .registro .marca { margin-bottom: var(--espacio); }
 .registro .marca img { width: 10rem; }
