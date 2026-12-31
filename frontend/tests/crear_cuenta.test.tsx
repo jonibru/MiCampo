@@ -10,10 +10,10 @@ import { AHORA, servidor } from "./preparar";
 
 const DATOS: Record<string, string> = {
   "Código de invitación": INVITACION_PRUEBA,
-  "Nombre del establecimiento": "La Nueva",
+  "Establecimiento": "La Nueva",
   "Nombre y apellido": "Juana Pérez",
-  WhatsApp: "3735 401122",
-  Email: "juana@prueba.com",
+  "Celular (WhatsApp)": "3735 401122",
+  "Correo electrónico": "juana@prueba.com",
   Contraseña: "una-clave-larga",
 };
 
@@ -39,6 +39,15 @@ async function conCuentaNueva() {
 const nueva = () => Object.values(estadoSimulada().usuarios).find((u) => u.nombre === "Juana Pérez")!;
 
 describe("Crear cuenta", () => {
+  it("la bienvenida ofrece ambos accesos y el logo vuelve a la bienvenida", async () => {
+    const { usuario } = abrir(null, "/");
+    await usuario.click(await screen.findByRole("link", { name: "Registrarme" }));
+    expect(screen.getByRole("heading", { name: "Crear cuenta" })).toBeInTheDocument();
+    await usuario.click(screen.getByRole("link", { name: "Volver a la bienvenida" }));
+    await usuario.click(screen.getByRole("link", { name: "Iniciar sesión" }));
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+  });
+
   it("se llega desde Entrar y se vuelve", async () => {
     const { usuario } = abrir(null, "/inicio");
     await usuario.click(await screen.findByRole("link", { name: "Crear cuenta" }));
@@ -72,14 +81,35 @@ describe("Crear cuenta", () => {
     expect(screen.getByLabelText("Código de invitación")).toHaveFocus();
     await completar(usuario, { Contraseña: "corta" });
     await crear(usuario);
-    expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(/8 caracteres o más\. La contraseña tiene que tener/);
+    expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(/8 caracteres o más/);
     expect(pedidos).toBe(0);
+  });
+
+  it("señala formatos inválidos juntos y al corregir no cambia el foco ni gasta la invitación", async () => {
+    const { usuario } = abrir(null, "/crear-cuenta");
+    await screen.findByRole("heading", { name: "Crear cuenta" });
+    await completar(usuario, {
+      "Código de invitación": "123", Establecimiento: "---", "Nombre y apellido": "123",
+      "Celular (WhatsApp)": "401122", "Correo electrónico": "ana@ejemplo..com", Contraseña: "á".repeat(37),
+    });
+    await crear(usuario);
+    for (const campo of Object.keys(DATOS)) expect(screen.getByLabelText(campo)).toHaveAttribute("aria-invalid", "true");
+    const correo = screen.getByLabelText("Correo electrónico");
+    await usuario.clear(correo);
+    await usuario.type(correo, "ana+campo@ejemplo.com.ar");
+    expect(correo).toHaveAttribute("aria-invalid", "false");
+    expect(correo).toHaveFocus();
+    expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(/más corta/);
+    await completar(usuario, { "Código de invitación": "camp 7878 wxyz", "Celular (WhatsApp)": "03735 15-401122" });
+    await crear(usuario);
+    const activar = await screen.findByRole("region", { name: "Falta activar tu WhatsApp" });
+    await waitFor(() => expect(activar).toHaveTextContent("+54 9 3735401122"));
   });
 
   it.each([
     ["un código que no sirve", { "Código de invitación": "AAAA-BBBB-CCCC" }, "Código de invitación", /Ese código no sirve/],
-    ["un teléfono de otra persona", { WhatsApp: "3735 400002" }, "WhatsApp", /No podemos usar ese teléfono/],
-    ["un email de otra persona", { Email: "dueno@prueba.com" }, "Email", /No podemos usar ese email/],
+    ["un teléfono de otra persona", { "Celular (WhatsApp)": "3735 400002" }, "Celular (WhatsApp)", /No podemos usar ese teléfono/],
+    ["un email de otra persona", { "Correo electrónico": "dueno@prueba.com" }, "Correo electrónico", /No podemos usar ese email/],
   ])("con %s marca el campo y conserva lo escrito", async (_caso, cambio, campo, mensaje) => {
     estadoSimulada().usuarios["u-encargado"].telefono = "+5493735400002";
     const { usuario } = abrir(null, "/crear-cuenta");

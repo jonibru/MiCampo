@@ -14,8 +14,8 @@ const raiz = resolve(__dirname, "..");
 const publico = (archivo: string) => resolve(raiz, "public", archivo.replace(/^\//, ""));
 
 describe("logo Mi Campo", () => {
-  it("en Entrar, como título de la pantalla", async () => {
-    abrir(null);
+  it("en la bienvenida, como título de la pantalla", async () => {
+    abrir(null, "/");
     const titulo = await screen.findByRole("heading", { level: 1 });
     expect(within(titulo).getByRole("img", { name: "Mi Campo" })).toBeInTheDocument();
   });

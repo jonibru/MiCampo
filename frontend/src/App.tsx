@@ -5,7 +5,7 @@ import { GuardiaSalida } from "./ui/GuardiaSalida";
 import { PantallaConError } from "./ui/PantallaConError";
 import { falloSinDatos } from "./api/consultas";
 import { DatosGuardados } from "./ui/DatosGuardados";
-import { Entrar } from "./pantallas/Entrar";
+import { Bienvenida, Entrar } from "./pantallas/Entrar";
 import { CrearCuenta } from "./pantallas/CrearCuenta";
 import { Analisis } from "./pantallas/Analisis";
 import { Buscador } from "./pantallas/Buscador";
@@ -87,7 +87,9 @@ export function App() {
   if (!haySesion) {
     return (
       <Routes>
+        <Route path="/" element={<Bienvenida />} />
         <Route path="/crear-cuenta" element={<CrearCuenta />} />
+        {/* /entrar y los enlaces internos: después de renovar el acceso se conserva el destino. */}
         <Route path="*" element={<Entrar />} />
       </Routes>
     );
