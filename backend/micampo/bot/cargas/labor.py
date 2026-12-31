@@ -70,7 +70,7 @@ Datos del borrador (números como texto, ids como texto):
      "de_orden": str (lo que dijo al avisar que una orden está hecha), "opciones_orden": [{"id", "nombre"}] | None,
      "orden_elegida": id | None, "orden_id", "orden": "Orden 001" (cuando ya se sabe cuál),
      "momento": "preguntar" | "hecha" | "orden" | "las_dos" (no se sabe si ya se aplicó: se pregunta antes que nada),
-     "tanque", "caldo": lo dicho para la orden, si la quiere,
+     "tachadas", "tanque", "caldo": lo dicho para la orden, si la quiere,
      "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron),
      Al corregir una ya cargada, "costo" es solo el que se dice ahora: el que tenía lo conserva la operación.
      "notas_guardadas": str | None (las de una siembra ya cargada, para no perderlas al corregirla),

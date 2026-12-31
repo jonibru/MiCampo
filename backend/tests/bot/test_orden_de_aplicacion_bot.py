@@ -147,6 +147,18 @@ def test_el_tanque_y_el_caldo_dichos_no_se_pierden(fumigar, decir, est):
     assert "2 tachadas de 40 ha. Caldo: 50 l/ha" in decir("la orden")[0].texto
 
 
+def test_las_tachadas_dichas_no_se_pierden(fumigar, decir, est):
+    fumigar("vamos a fumigar Las 80, en 2 tachadas de 40", "aplicacion", tachadas=[{"cantidad": 2, "ha": 40}])
+    assert "2 tachadas de 40 ha. Caldo: 75 l/ha" in decir("la orden")[0].texto
+
+
+def test_las_tachadas_dichas_al_pedir_la_orden_de_lo_cargado(fumigar, decir, est):
+    fumigar()
+    decir("Sí")
+    assert "2 tachadas de 40 ha" in decir("necesitaría la orden de eso en 2 tachadas de 40", lote=None,
+                                          tachadas=[{"cantidad": 2, "ha": 40}])[0].texto
+
+
 def test_en_varios_lotes_es_una_orden_por_lote(fumigar, decir, pool, est):
     fumigar(VAMOS, "aplicacion", lote="Las 80 y Molino")
     assert len(decir("la orden")) == 3
@@ -364,12 +376,11 @@ def test_si_anulan_la_labor_en_el_medio_la_orden_queda_pendiente(fumigar, decir,
         assert "dron" not in op.equipos(conn)
     fumigar(equipo="dron", contratado=True)
     decir("Sí")
-    assert decir("haceme la orden")[0].texto == "¿De cuántos litros es el tanque del dron?"
+    assert decir("haceme la orden")[0].texto .startswith("¿De cuántas ha es cada tachada?")
     with como(pool, est) as conn:
         op_labores.anular_labor(conn, admin.execute("select id from labor where establecimiento_id = %s",
                                                     (est["est"],)).fetchone()[0])
-    decir("40")
-    assert decir("10")[1].texto.startswith(INSTRUCCIONES)
+    assert decir("2 iguales")[1].texto.startswith("Reenviale ese mensaje al plaguero")
     assert ordenes(pool, est)[0].estado == "pendiente"
 
 

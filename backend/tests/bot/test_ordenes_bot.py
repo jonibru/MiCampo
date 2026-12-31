@@ -12,7 +12,7 @@ from decimal import Decimal as D
 
 import pytest
 from db.helpers import codigo_libre, crear_establecimiento
-from micampo.bot.cargas.orden import Orden, es_hecho
+from micampo.bot.cargas.orden import Orden, es_hecho, leer_tachadas
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
 from micampo.db import transaccion
 from micampo.operaciones import campos as c
@@ -43,8 +43,11 @@ Glifosato 66%: 50 l
 Sulfentrazone: 20 l
 Aceite metilado: 20 l
 Agua: 1.910 l"""
-INSTRUCCIONES = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *hecho*."
-CLAVES = ("lote", "campo", "todo_el_campo", "ha", "equipo", "tanque", "caldo", "insumos", "insumos_quitar",
+DICHAS = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *hecho*."
+TACHADAS = "¿De cuántas ha es cada tachada? Por ejemplo: «2 de 55» o «2 de 50 y una de 10»."
+SOLAS = "\n\nLas tachadas salen de tu tanque y tu caldo. Si son otras, decime por ejemplo «2 de 55»."
+INSTRUCCIONES = DICHAS + SOLAS
+CLAVES = ("lote", "campo", "todo_el_campo", "ha", "equipo", "tachadas", "tanque", "caldo", "insumos", "insumos_quitar",
           "accion", "opcion")
 
 
@@ -171,15 +174,13 @@ def test_lo_que_falta_se_pregunta_de_a_uno(decir, pool, est):
     assert len(ordenes(pool, est)) == 1
 
 
-def test_sin_tanque_ni_caldo_los_pregunta_y_quedan_los_del_dueno(pedir, decir, pool, est):
-    """Nunca calcula con el ejemplo del casillero (3.000 y 100; dron, 40 y 10)."""
+def test_sin_tanque_ni_caldo_pregunta_las_tachadas_y_los_que_dice_el_dueno_quedan(pedir, decir, pool, est):
+    """Nunca calcula con el ejemplo del casillero (3.000 y 100; dron, 40 y 10). De litros no pregunta (31/12/2026)."""
     [pregunta] = pedir(equipo="dron")
-    assert pregunta.texto == "¿De cuántos litros es el tanque del dron?"
-    [pregunta] = decir("40 litros")
-    assert pregunta.texto == "¿Cuántos litros de caldo por ha?"
-    orden, instrucciones = decir("10")
+    assert pregunta.texto == TACHADAS
+    orden, instrucciones = decir("tanque de 40 y 10 de caldo", tanque=40, caldo=10)
     assert "20 tachadas de 4 ha. Caldo: 10 l/ha" in orden.texto
-    assert instrucciones.texto == INSTRUCCIONES + "\n\nPara las próximas órdenes con dron uso el mismo tanque y caldo."
+    assert instrucciones.texto == DICHAS + "\n\nPara las próximas órdenes con dron uso el mismo tanque y caldo."
     with como(pool, est) as conn:
         assert op.equipos(conn)["dron"] == op.TanqueCaldo(D(40), D(10))
     assert len(pedir(texto="otra con el dron", equipo="dron")) == 2             # ya no los pregunta
@@ -209,19 +210,90 @@ def test_un_numero_de_otro_dato_lo_lee_el_modelo(campo, texto):
     assert Orden().respuesta_directa({"equipo": "mosquito", "tanque": None, "caldo": None}, campo, texto, HOY) is None
 
 
-def test_el_tanque_dicho_con_el_equipo_se_contesta_sin_el_modelo(pedir, decir, modelo, est):
-    pedir(equipo="dron")
-    modelo.llamadas.clear()
-    [pregunta] = decir("El tanque del dron es de 40 litros.")
-    assert pregunta.texto == "¿Cuántos litros de caldo por ha?" and modelo.llamadas == []
-
-
 def test_lo_que_pone_el_encargado_no_queda_para_las_proximas(pedir, decir, pool, est):
     pedir("encargado", equipo="dron")
-    decir("40", "encargado")
-    assert decir("10", "encargado")[1].texto == INSTRUCCIONES
+    assert decir("tanque de 40 y 10 de caldo", "encargado", tanque=40, caldo=10)[1].texto == DICHAS
     with como(pool, est) as conn:
         assert "dron" not in op.equipos(conn)
+
+
+# Las tachadas dichas por sus ha (31/12/2026) ---------------------------------------------------------------------------
+
+def test_las_tachadas_dichas_mandan_y_el_caldo_sale_del_tanque(pedir, pool, est):
+    """Con 100 l/ha no entran 40 ha en 3.000 l: va el tanque lleno."""
+    orden, instrucciones = pedir(tachadas=[{"cantidad": 2, "ha": 40}])
+    assert orden.texto == """\
+*Orden de pulverización*
+Belgrano, Las 80: 80 ha
+2 tachadas de 40 ha. Caldo: 75 l/ha
+
+*En cada tachada*
+Glifosato 66%: 100 l
+Sulfentrazone: 40 l
+Aceite metilado: 40 l
+Agua: 2.820 l"""
+    assert instrucciones.texto == DICHAS
+    [o] = ordenes(pool, est)
+    assert (o.tachadas_ha, o.tanque_l, o.caldo_l_ha) == ([40, 40], 3000, None)
+
+
+def test_si_el_caldo_de_siempre_entra_queda_ese(pedir):
+    texto = pedir(tachadas=[{"cantidad": 3, "ha": 20}, {"cantidad": 2, "ha": 10}])[0].texto
+    assert "3 tachadas de 20 ha y 2 de 10 ha. Caldo: 100 l/ha" in texto
+    assert "*En cada tachada de 20 ha*\nGlifosato 66%: 50 l" in texto and "*En cada tachada de 10 ha*\nGlifosato 66%: 25 l" in texto
+
+
+@pytest.mark.parametrize("respuesta, resumen", [
+    ("2 de 40", "2 tachadas de 40 ha"), ("40", "2 tachadas de 40 ha"), ("dos iguales", "2 tachadas de 40 ha"),
+    ("2 de 30 y una de 20", "2 tachadas de 30 ha y 1 de 20 ha"), ("tachadas de 50 ha", "1 tachada de 50 ha y 1 de 30 ha"),
+    ("2 de 30 y el resto", "2 tachadas de 30 ha y 1 de 20 ha"),
+])
+def test_sin_tanque_cargado_alcanza_con_las_ha_y_no_se_habla_de_litros(pedir, decir, modelo, pool, est, respuesta, resumen):
+    assert pedir(equipo="dron")[0].texto == TACHADAS
+    modelo.llamadas.clear()
+    orden, instrucciones = decir(respuesta)
+    assert f"\n{resumen}\n" in orden.texto and "Agua: hasta completar" in orden.texto and "Caldo" not in orden.texto
+    assert instrucciones.texto == DICHAS and modelo.llamadas == []
+    with como(pool, est) as conn:
+        assert "dron" not in op.equipos(conn)
+
+
+@pytest.mark.parametrize("texto", ["2 de 55 con 100 litros de caldo", "el lote 4", "no sé", "2 55", "el glifosato 2,5 y 3 de aceite"])
+def test_lo_que_no_es_solo_las_tachadas_lo_lee_el_modelo(texto):
+    assert leer_tachadas(texto) is None
+
+
+def test_si_no_suman_las_del_lote_se_pregunta(pedir, decir, pool, est):
+    [pregunta] = pedir(tachadas=[{"cantidad": 2, "ha": 30}])
+    assert pregunta.texto == "Las tachadas suman 60 ha y la orden es de 80. " + TACHADAS
+    assert ordenes(pool, est) == []
+    assert "2 tachadas de 40 ha" in decir("2 de 40")[0].texto
+
+
+def test_o_se_corrigen_las_ha(pedir, decir):
+    pedir(tachadas=[{"cantidad": 2, "ha": 30}])
+    assert "Las 80: 60 ha\n2 tachadas de 30 ha" in decir("son 60 ha las que hago", ha=60)[0].texto
+
+
+def test_un_caldo_dicho_que_no_entra_en_el_tanque_se_pregunta(pedir):
+    [pregunta] = pedir(tachadas=[{"cantidad": 2, "ha": 40}], caldo=100)
+    assert pregunta.texto == "En una tachada de 40 ha van 4.000 litros de caldo y el tanque es de 3.000. " + TACHADAS
+
+
+def test_se_cambian_en_una_orden_ya_hecha(pedir, decir, modelo, pool, est):
+    pedir()
+    texto = "me equivoqué, son 2 tachadas de 40"
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = {"tachadas": [{"cantidad": 2, "ha": 40}]}
+    orden, instrucciones = decir(texto)
+    assert "2 tachadas de 40 ha" in orden.texto
+    assert instrucciones.texto == DICHAS + "\n\nReemplaza a la Orden 001, que quedó anulada."
+    assert [o.nombre for o in ordenes(pool, est)] == ["Orden 002"]
+
+
+def test_con_varios_lotes_valen_para_cada_uno(pedir):
+    enviados = pedir(lote="Las 80 y Molino", tachadas=[{"ha": 40}])
+    assert [e.texto.split("\n")[2].split(".")[0] for e in enviados[:2]] == ["2 tachadas de 40 ha", "1 tachada de 40 ha y 1 de 5 ha"]
 
 
 def test_si_los_productos_no_entran_en_el_caldo_se_pregunta(pedir, decir, pool, est):
@@ -285,7 +357,7 @@ def test_varios_lotes_son_una_orden_por_lote(pedir, pool, est):
     enviados = pedir(lote="Las 80 y Molino")
     assert [e.texto.split("\n")[1] for e in enviados[:2]] == ["Belgrano, Las 80: 80 ha", "Belgrano, Molino: 45 ha"]
     assert (enviados[2].texto, enviados[2].opciones) == (
-        "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*.", ["Mandamelas en PDF"])
+        "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*." + SOLAS, ["Mandamelas en PDF"])
     assert len(ordenes(pool, est)) == 2
 
 

@@ -567,7 +567,7 @@ describe("para pagar esta labor, en la orden del plaguero", () => {
     const { usuario } = abrir(rol, "/ordenes/nueva");
     await elegirLote(usuario, "lo-1");
     await ponerProducto(usuario, "pr-1", "2,5");
-    await screen.findByLabelText("Tanque en litros");
+    await usuario.click(await screen.findByRole("button", { name: "Poner tanque y caldo (opcional)" }));
     await poner(usuario, "Tanque en litros", "3000");
     await poner(usuario, "Caldo en litros por ha", "100");
     return usuario;

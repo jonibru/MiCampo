@@ -45,7 +45,7 @@ Cómo se usa el bot, qué entiende y cómo probarlo. Se actualiza cuando cambia 
 | Alquiler con grano (28/12) | "Le entregué 20 toneladas de la Casa-01 a Sánchez por el alquiler" | de dónde salió, cuánto y qué campo se paga |
 | Silobolsa vacía (28/12) | "Se vació la Casa-01" | cuál |
 | Aplicación, sin decir si ya se hizo | "Vamos a fumigar Las 80 con mosquito, 2 litros de glifosato", "cargar aplicación en el lote 5…" | si es la orden de trabajo o ya se aplicó, y después lo que falte |
-| Orden para el plaguero | "Armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1" | lote, equipo, productos y dosis por ha; tanque y caldo, solo si nunca se cargaron |
+| Orden para el plaguero | "Armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1, 2 tachadas de 40" | lote, equipo, productos y dosis por ha; las ha de cada tachada, si nunca se cargaron el tanque y el caldo |
 
 **Labores que entiende:** siembra (con cultivo y semilla), resiembra, pulverización (mosquito, selectiva, dron o avión; también la entiende como "aplicación" o "fumigación": "aplicamos", "fumigamos", "pulverizamos"), fertilización, carpidor, disco (es el desencontrado, el único que hay), rastra de cadena, rolo picador, rolo desterronador ("el rolo" a secas es el picador), carpida a mano y "otra" (con descripción).
 
@@ -171,6 +171,8 @@ Desde el 26/12. "Se usó 1 silobolsa", "cambié el filtro de aceite", "usamos 30
 ## Órdenes para el plaguero
 
 Desde el 23/12. El bot calcula qué va en cada tachada y arma el mensaje para reenviarle al plaguero.
+
+**Las tachadas** se dicen por sus ha (31/12): "2 de 55", "2 de 30 y una de 40", "tachadas de 50", "en 2 iguales" o "2 de 50 y el resto", al pedir la orden o para corregirla. Si no suman las ha de la orden, el bot pregunta. Si no se dicen, salen del tanque y el caldo cargados; de litros no pregunta.
 
 - **Se guarda sin pedir el "Sí"**, porque no mueve stock ni costos. Lo único que se confirma es un producto que no está en ningún lado.
 - **Llega en un mensaje solo**, sin emojis ni preguntas, listo para reenviar. Las instrucciones van en otro, con el botón "Mandamela en PDF".

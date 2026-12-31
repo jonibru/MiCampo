@@ -151,6 +151,7 @@ MODIFICAR_CON_PENDIENTE = ("Tengo una carga esperando que la confirmes. Terminem
 # Órdenes para el plaguero (23/12/2026; mejoras de diciembre, punto B). El texto de la orden va en un mensaje solo.
 ORDEN_LISTA = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *hecho*."
 ORDENES_LISTAS = "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*."
+ORDEN_TACHADAS = "Las tachadas salen de tu tanque y tu caldo. Si son otras, decime por ejemplo «2 de 55»."
 ORDEN_REEMPLAZA = "Reemplaza a la {orden}, que quedó anulada."
 ORDEN_TANQUE = "Para las próximas órdenes con {equipo} uso el mismo tanque y caldo."
 ORDEN_POR_STOCK = "Puse {producto}, que es el que tiene stock. Si es otro, decime cuál."
@@ -280,7 +281,7 @@ def ayuda(establecimiento: str | None = None, panel_url: str | None = None) -> s
              "🌾 *Silobolsas y granos*\n«armamos una silobolsa en el lote 5 con 120 toneladas de girasol», «mandamos 30 toneladas de la "
              "Casa-01 a la Unión Agrícola», «vendí 60 toneladas de la Casa-01 a 340», «se vació la Casa-01»\n\n"
              "🧰 *Lo que se usó del stock* (silobolsas, repuestos y otros)\n«se usó 1 silobolsa», «cambié 2 filtros»\n\n"
-             "📝 *Orden para el plaguero*\n«armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1». Te digo "
+             "📝 *Orden para el plaguero*\n«armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1, 2 tachadas de 40». Te digo "
              "qué va en cada tachada. Cuando termine, escribime «hecho» y cargo la labor.\n\n"
              "↩️ *Deshacer lo último*\nEscribime «deshacer» y anulo lo último que cargaste.\n\n"
              "*CONSULTAR INFORMACIÓN* 🔎\n\n"

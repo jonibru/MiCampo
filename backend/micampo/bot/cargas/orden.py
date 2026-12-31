@@ -2,8 +2,9 @@
 RB-28).
 
 "Armame la orden para Las 80 con el mosquito: glifosato 2,5, sulfentrazone 1 y aceite 1." El lote, las ha y los productos se
-resuelven con las reglas de la labor; lo propio de la orden es el equipo (mosquito o dron), el tanque y el caldo. Van los
-que cargó el dueño, salvo que se digan otros para esa orden; si no hay, se preguntan: nunca se calcula con un ejemplo.
+resuelven con las reglas de la labor; lo propio de la orden es el equipo (mosquito o dron) y las tachadas, que se dicen por
+sus ha («2 de 55», pedido del 31/12/2026). Si no se dicen, salen del tanque y el caldo que cargó el dueño, o de los dichos
+para esa orden; si no hay, se pregunta de cuántas ha son. De litros no se pregunta: rara vez se habla de eso.
 
 No mueve stock ni costos, así que no pide el Sí (diseño, punto B): cuando no le falta nada, el worker la guarda y manda su
 texto. Lo único que se confirma es un producto que no está en ningún lado: sin esa pregunta, un nombre mal escuchado
@@ -13,11 +14,14 @@ quedaría creado. Para cambiar una orden ya hecha se anula y se hace otra (RN-09
 
 Datos del borrador: los de la labor (labor.py) y además
     {"tanque", "caldo" (litros dichos para esta orden; None: los del equipo),
-     "orden": "Orden 001", "numero", "reemplaza_a": "Orden 001" | None, "tanque_guardado": bool   (al guardarla)}
+     "tachadas": [{"cantidad", "ha"}] | None (las dichas; lo que no se dijo de cada una, en None: ver tachadas.repartir),
+     "orden": "Orden 001", "numero", "reemplaza_a": "Orden 001" | None, "tanque_guardado": bool,
+     "tachadas_solas": bool (salieron de lo que cargó el dueño, sin decir nada)   (al guardarla)}
 Cada insumo puede llevar "otro_nombre": true (no era nuevo: falta que diga cómo se llama), y uno nuevo, "confirmado".
 """
 import copy
 import re
+import unicodedata
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
@@ -60,7 +64,47 @@ _PEDIDO_ORDEN = set("""orden ordenes trabajo haceme hace hacer hacela haces haga
                        ultima anterior cargue cargamos cargaste dije cargala cargalo cargalas no solo mejor sola ah eh bien lote campo""".split())
 _ES_SI_Y_ORDEN = re.compile(r"^(?:si|dale|ok)(?: si)* y\b|\bcargal[ao]s?\b")
 _NUEVA = re.compile(r"\b(?:orden|ordenes) nuevas?\b|\b(?:otra|nueva) orden\b")
-_CALDO = re.compile(r"\btanque\b|\bcaldo\b|\bagua\b")
+_MEZCLA = re.compile(r"\btanques?\b|\bcaldo\b|\bagua\b|\btachadas?\b|\btancadas?\b")
+
+# «2 de 55», «2 tachadas de 50 ha y una de 10», «de 55», «50, 50 y 10», «en 2 iguales», «2 de 50 y el resto».
+_CUANTAS = {n: i for i, n in enumerate("un dos tres cuatro cinco seis siete ocho nueve diez".split(), 1)} | {"una": 1}
+_N = rf"(\d{{1,3}}|{'|'.join(_CUANTAS)})"
+_T, _H = r"(?:tachadas?|tancadas?|tanques?)", r"(\d{1,4}(?:[.,]\d{1,2})?)(?: ?(?:has?|hectareas?))?(?: cada una| c/u)?"
+_DE_HA = re.compile(rf"{_N} (?:{_T} )?de {_H}")
+_SOLO_HA = re.compile(rf"(?:{_T} )?(?:de )?{_H}")
+_IGUALES = re.compile(rf"{_N} (?:{_T}(?: iguales)?|iguales)")
+_RESTO = re.compile(rf"(?:una? (?:{_T} )?(?:con |de )?)?(?:el resto|lo que (?:queda|sobra|falta))")
+
+
+def leer_tachadas(texto: str) -> list[dict] | None:
+    """Las tachadas de una respuesta corta, o None si dice algo más: eso lo lee el modelo."""
+    t = unicodedata.normalize("NFD", texto.lower())
+    t = " ".join("".join(c for c in t if not unicodedata.combining(c)).strip(" .!").split())
+    t = re.sub(r"^(?:en|son|serian|van|hacelas|que sean) ", "", t)
+    salen, trozos = [], re.split(r"(?:, | y | mas | ?\+ ?)", t)
+    for trozo in trozos:
+        if m := _DE_HA.fullmatch(trozo):
+            salen.append((_CUANTAS.get(m[1]) or int(m[1]), m[2]))
+        elif m := _SOLO_HA.fullmatch(trozo):
+            salen.append((None if len(trozos) == 1 else 1, m[1]))
+        elif m := _IGUALES.fullmatch(trozo):
+            salen.append((_CUANTAS.get(m[1]) or int(m[1]), None))
+        elif _RESTO.fullmatch(trozo) and len(trozos) > 1:
+            salen.append((1, None))
+        else:
+            return None
+    return [{"cantidad": n, "ha": ha and a_texto(Decimal(ha.replace(",", ".")))} for n, ha in salen]
+
+
+def tachadas_dichas(extraido: dict) -> list[dict] | None:
+    """Las que leyó el modelo, como van en el borrador."""
+    return [{"cantidad": int(t["cantidad"]) if t.get("cantidad") else None, "ha": a_texto(t.get("ha"))}
+            for t in extraido.get("tachadas") or [] if t.get("cantidad") or t.get("ha")] or None
+
+
+def mezcla_dicha(extraido: dict) -> dict:
+    """Lo propio de la orden: las tachadas, el tanque y el caldo."""
+    return {"tachadas": tachadas_dichas(extraido), "tanque": a_texto(extraido.get("tanque")), "caldo": a_texto(extraido.get("caldo"))}
 
 
 def pide_orden(texto: str | None) -> set[str] | None:
@@ -83,8 +127,8 @@ def solo_la_orden(texto: str) -> bool:
     return bool({"no", "solo", "mejor"} & set(normalizar(texto).split()))
 
 
-def habla_de_caldo(texto: str) -> bool:
-    return bool(_CALDO.search(normalizar(texto)))
+def habla_de_la_mezcla(texto: str) -> bool:
+    return bool(_MEZCLA.search(normalizar(texto)))
 
 
 def es_del_lugar(dicho: set[str], lote: str | None, campo: str | None) -> bool:
@@ -162,7 +206,7 @@ class Orden(Labor):
 
     def desde_extraccion(self, extraido: dict, referencia: date) -> dict:
         datos = super().desde_extraccion({**extraido, "tipo": "pulverizacion"}, referencia)
-        return {**datos, "tanque": a_texto(extraido.get("tanque")), "caldo": a_texto(extraido.get("caldo"))}
+        return {**datos, **mezcla_dicha(extraido)}
 
     @staticmethod
     def sirve(datos: dict) -> bool:
@@ -176,7 +220,8 @@ class Orden(Labor):
         n = copy.deepcopy(datos)
         for clave in ("momento", "costo"):
             n.pop(clave, None)
-        n.update(fecha=referencia.isoformat(), fecha_dicha=None, tanque=n.get("tanque"), caldo=n.get("caldo"))
+        n.update(fecha=referencia.isoformat(), fecha_dicha=None, tanque=n.get("tanque"), caldo=n.get("caldo"),
+                 tachadas=n.get("tachadas"))
         for i in n["insumos"]:
             _, factor = _CONVERSION.get(i.get("unidad"), (None, Decimal(1)))
             if i.get("sin_aclarar") and i.get("cantidad") and Decimal(i["cantidad"]) * factor <= op_labores.DOSIS_MAXIMA["herbicida"]:
@@ -193,7 +238,7 @@ class Orden(Labor):
                 "lote_id": str(labor.lote_id), "ha": format(labor.ha, "f"), "equipo": datos.get("equipo") or "mosquito",
                 "insumos": [_insumo_cargado(i.producto_id, i.producto, i.dosis_ha, i.unidad, i.unidad_producto)
                             for i in labor.insumos],
-                "tanque": datos.get("tanque"), "caldo": datos.get("caldo")}
+                "tanque": datos.get("tanque"), "caldo": datos.get("caldo"), "tachadas": datos.get("tachadas")}
 
     def corregir(self, datos: dict, extraido: dict, referencia: date, *, texto: str = "",
                  campo: str | None = None) -> tuple[dict, list[dict]]:
@@ -205,10 +250,13 @@ class Orden(Labor):
         n, cambios = super().corregir(datos, extraido, referencia, texto=texto, campo=campo)
         if sin_nombre and dicho:
             cambios.append({"campo": "producto", "antes": sin_nombre["producto_dicho"], "despues": dicho})
-        for clave in ("tanque", "caldo"):
-            if a_texto(extraido.get(clave)) is not None and a_texto(extraido[clave]) != datos.get(clave):
-                n[clave] = a_texto(extraido[clave])
-                cambios.append({"campo": clave, "antes": datos.get(clave), "despues": n[clave]})
+        dichos = mezcla_dicha(extraido)
+        for clave, dicho in dichos.items():
+            if dicho is not None and dicho != datos.get(clave):
+                n[clave] = dicho
+                cambios.append({"campo": clave, "antes": datos.get(clave), "despues": dicho})
+        if dichos["tanque"] and dichos["caldo"] and not dichos["tachadas"]:
+            n["tachadas"] = None                 # con los dos se calculan: las de antes ya no valen
         return n, cambios
 
     @staticmethod
@@ -224,6 +272,9 @@ class Orden(Labor):
         if campo in _LITROS:
             litros = numero_suelto(texto, rf"\b(?:{_LITROS[campo]}|{datos['equipo']})\b")
             return {**n, campo: a_texto(litros)} if litros is not None else None
+        if campo == "tachadas":
+            dichas = leer_tachadas(texto)
+            return {**n, "tachadas": dichas} if dichas else None
         m = _INSUMO.fullmatch(campo)
         insumo, que = (n["insumos"][int(m.group(1))], m.group(2)) if m else (None, None)
         if que == "nuevo":
@@ -264,7 +315,8 @@ class Orden(Labor):
                     or (Revision(falta="cantidad_suelta") if datos.get("cantidad_suelta") else None)
                     or self._sin_nombre(datos)
                     or self._resolver_insumos(conn, datos) or self._resolver_nuevos(conn, datos) or self._confirmar_nuevos(datos)
-                    or next((Revision(falta=clave) for clave, litros in self._litros(conn, datos).items() if litros is None), None))
+                    or (Revision(falta="tachadas") if not datos.get("tachadas") and None in self._litros(conn, datos).values()
+                        else None))
         if revision is not None:
             return revision
         if datos.get("lotes"):                   # lo que falta es de cada lote: se mira al separarlos
@@ -287,8 +339,9 @@ class Orden(Labor):
 
     @staticmethod
     def _litros(conn, datos: dict) -> dict[str, object]:
-        """El tanque y el caldo de esta orden: los que se dijeron o, si no, los que cargó el dueño para ese equipo."""
-        propio = op.equipos(conn).get(datos["equipo"])
+        """El tanque y el caldo de esta orden: los que se dijeron o, si no, los que cargó el dueño para ese equipo. Con las
+        tachadas dichas van solo los dichos: lo demás lo pone la operación, y pueden faltar."""
+        propio = None if datos.get("tachadas") else op.equipos(conn).get(datos["equipo"])
         return {"tanque": datos.get("tanque") or (propio and propio.tanque_l),
                 "caldo": datos.get("caldo") or (propio and propio.caldo_l_ha)}
 
@@ -303,11 +356,12 @@ class Orden(Labor):
             producto = nuevos.get(n) or _uuid(i.get("producto_id"))
             insumos.append(op.preparar_insumo(n, producto, None if producto else _uuid(i.get("catalogo_id")), dosis * factor))
         return op.preparar_orden(hoy=hoy, lote_id=UUID(datos["lote_id"]), ha=ha, equipo=datos["equipo"],
-                                 **self._litros(conn, datos), insumos=insumos)
+                                 **self._litros(conn, datos), insumos=insumos,
+                                 tachadas=[(t["cantidad"], t["ha"]) for t in datos.get("tachadas") or []])
 
     def _revision_del_error(self, datos: dict, e: ErrorValidacion) -> Revision:
         dosis = re.fullmatch(r"insumos\.(\d+)\.dosis_ha", e.campo or "")
-        return Revision(falta=f"insumo.{dosis.group(1)}.dosis" if dosis else e.campo if e.campo in ("ha", "tanque", "caldo")
+        return Revision(falta=f"insumo.{dosis.group(1)}.dosis" if dosis else e.campo if e.campo in ("ha", "tanque", "caldo", "tachadas")
                         else "bloqueo", error=str(e))
 
     def pregunta(self, datos: dict, revision: Revision) -> str:
@@ -322,6 +376,8 @@ class Orden(Labor):
             texto = "¿Con qué se aplica?"
         elif falta == "insumos":
             texto = "¿Qué productos lleva y con qué dosis por ha?"
+        elif falta == "tachadas":
+            texto = "¿De cuántas ha es cada tachada? Por ejemplo: «2 de 55» o «2 de 50 y una de 10»."
         elif falta == "tanque":
             texto = f"¿De cuántos litros es el tanque del {datos['equipo']}?"
         elif falta == "caldo":
@@ -345,7 +401,7 @@ class Orden(Labor):
         sin_tanque = datos["equipo"] not in op.equipos(conn)
         orden_id = op.cargar_orden(conn, self._orden(conn, datos, hoy))
         o = op.obtener_orden(conn, orden_id)
-        datos.update(reemplaza_a=datos.get("orden"), orden=o.nombre, numero=o.numero,
+        datos.update(tachadas_solas=not o.tachadas_ha and not datos.get("tanque") and not datos.get("caldo"), reemplaza_a=datos.get("orden"), orden=o.nombre, numero=o.numero,
                      tanque_guardado=sin_tanque and o.equipo in op.equipos(conn))
         return orden_id
 

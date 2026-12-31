@@ -1359,10 +1359,11 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
   "estado": "pendiente", "labor": null,
   "insumos": [{ "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5" }],
   "tachadas": {
-    "resumen": "2 tachadas de 30 ha y 1 de 20 ha", "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
+    "resumen": "2 tachadas de 30 ha y 1 de 20 ha", "dichas": false, "con_agua": true,
+    "grupos": [{ "cantidad": 2, "ha": "30" }, { "cantidad": 1, "ha": "20" }], "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
     "filas": [
-      { "nombre": "Glifosato 66%", "unidad": "l", "dosis_ha": "2.5", "llena": "75", "ultima": "50", "total": "200" },
-      { "nombre": "Agua", "unidad": "l", "dosis_ha": "97.5", "llena": "2925", "ultima": "1950", "total": "7800" }
+      { "nombre": "Glifosato 66%", "unidad": "l", "dosis_ha": "2.5", "partes": ["75", "50"], "llena": "75", "ultima": "50", "total": "200" },
+      { "nombre": "Agua", "unidad": "l", "dosis_ha": "97.5", "partes": ["2925", "1950"], "llena": "2925", "ultima": "1950", "total": "7800" }
     ]
   },
   "texto_whatsapp": "*Orden de pulverización*\nLa Loma, Las 80: 80 ha\n...",
@@ -1375,6 +1376,7 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
 - `numero`: correlativo por establecimiento. Una anulada no libera el suyo.
 - `estado`: `hecha` si tiene una labor vigente, que va en `labor` (`{ "id", "fecha" }`). Si esa labor se anula, la orden vuelve sola a `pendiente`.
 - `filas`: los productos en el orden en que se cargaron y, siempre al final, el agua. `llena` es `null` si no hay ninguna tachada llena, y `ultima` si no queda resto: esa columna no se muestra. Los productos en kilos no descuentan agua.
+- `grupos` y `partes` (31/12/2026): las medidas de tachada y cuánto va en una de cada medida, en el mismo orden. `dichas`: las ha de cada una se dijeron (`tachadas` del `POST`); si no, salen del tanque y el caldo. Con ellas, `tanque` y `caldo` pueden ser `null`; sin ninguno de los dos, `con_agua` es `false` y no hay fila del agua. `llenas`, `ha_llena`, `ha_ultima`, `llena` y `ultima` siguen para un panel que quedó abierto de antes.
 - `texto_whatsapp`: lo que copia el botón, el mismo texto que manda el bot.
 - `para_pagar` (24/12/2026): cuántos kilos por ha hay que sacar para pagar esta labor, con los precios de hoy. Viene solo al abrir una orden, no en la lista ni en las respuestas de los `POST`. Es `null` si la persona no ve todo (RB-18), si la orden ya está hecha o si el lote no tiene cultivo.
   - `costo_ha`: los productos por su dosis más el valor de referencia del equipo, en US$ por ha. `kg_ha`: ese costo dividido por lo que queda de cada kilo (precio menos flete y comisión, y sin la parte del dueño del campo si el alquiler es en %), en kilos enteros para arriba.
@@ -1427,6 +1429,8 @@ Una hoja A4 (`application/pdf`, "Orden 001.pdf"), con lugar para observaciones y
 ```
 
 201 con la orden. La fecha es la de hoy. Sin `ha`, van las ha limpias del lote. Un producto del catálogo se agrega a los del establecimiento (RB-19). Si la guarda el dueño y ese equipo todavía no tenía tanque y caldo, quedan los de esta orden para las próximas; después, cambiarlos en una orden vale solo para esa.
+
+`tachadas` (opcional, 31/12/2026) son las ha de cada una: `[{ "cantidad": "2", "ha": "50" }, { "cantidad": "1", "ha": "10" }]`, hasta 4 medidas y 200 tachadas. Una puede venir a medias, con `null` en lo que falta: solo `ha` son las que entren y una con el resto; solo `cantidad`, iguales con lo que queda. Con `tachadas`, `tanque` y `caldo` llevan solo lo que se escribió para esa orden y pueden ser `null`. Si no va el caldo, se usa el cargado para el equipo si entra en el tanque; si no entra, el tanque lleno en la tachada más grande. Errores (`tachadas`): "Las tachadas suman 100 ha y la orden es de 110." · "En una tachada de 55 ha van 5.500 litros de caldo y el tanque es de 3.000." · "No queda claro cuántas tachadas son y de cuántas ha."
 
 Errores 422: "Falta el lote." (`lote_id`) · "Las ha tienen que ser más que cero." / "El lote tiene 80 ha limpias." (`ha`; el último con `codigo` `ha_de_mas`) · "Elegí con qué se aplica." (`equipo`) · "Falta el tanque." / "El tanque tiene que ser más que cero." (`tanque`; lo mismo con `caldo`) · "Los productos suman 120 litros por ha y el caldo es de 100. Revisá las dosis o el caldo." (`caldo`, `codigo` `caldo_chico`) · "Agregá al menos un producto." / "Una orden lleva hasta 12 productos." (`insumos`) · "Falta el producto." / "El producto no existe." / "Ese producto ya está en la orden." (`insumos.<n>.producto_id`) · "La dosis por ha tiene que ser más que cero." (`insumos.<n>.dosis_ha`). Solo van productos en litros o en kilos. 404 "El lote no existe.".
 

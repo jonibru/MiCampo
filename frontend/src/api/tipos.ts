@@ -488,11 +488,13 @@ export interface DatosSilobolsa {
 
 export type EquipoOrden = "mosquito" | "dron";
 
-/** Cuánto va de cada cosa, y al final el agua. `llena` o `ultima` en null: esa clase de tachada no existe en la orden. */
+/** Cuánto va de cada cosa, y al final el agua, si se sabe. `partes`: en una tachada de cada medida de `grupos`. `llena` o `ultima` en null: esa clase de tachada no existe en la orden. */
 export interface FilaTachadas {
   nombre: string;
   unidad: string;
   dosis_ha: string;
+  /** Falta en lo guardado en el celular de antes del 31/12/2026, igual que lo nuevo de Tachadas. */
+  partes?: string[];
   llena: string | null;
   ultima: string | null;
   total: string;
@@ -501,6 +503,10 @@ export interface FilaTachadas {
 export interface Tachadas {
   /** "2 tachadas de 30 ha y 1 de 20 ha". */
   resumen: string;
+  /** Las ha de cada una se dijeron; si no, salen del tanque y el caldo. */
+  dichas?: boolean;
+  con_agua?: boolean;
+  grupos?: { cantidad: number; ha: string }[];
   llenas: number;
   ha_llena: string | null;
   ha_ultima: string | null;
@@ -516,8 +522,9 @@ export interface Orden {
   lote: { id: string; nombre: string; campo: string };
   ha: string;
   equipo: { codigo: EquipoOrden; nombre: string };
-  tanque: string;
-  caldo: string;
+  /** Con las tachadas dichas pueden faltar los dos. */
+  tanque: string | null;
+  caldo: string | null;
   estado: "pendiente" | "hecha";
   /** La labor con la que se hizo; null si está pendiente. */
   labor: { id: string; fecha: string } | null;
@@ -637,8 +644,11 @@ export interface DatosOrden {
   lote_id: string;
   ha: string;
   equipo: EquipoOrden;
-  tanque: string;
-  caldo: string;
+  /** Lo que se escribió. Con `tachadas` puede ir null: el backend usa lo cargado para ese equipo, si entra. */
+  tanque: string | null;
+  caldo: string | null;
+  /** Null o vacío en lo que no se dijo de cada una. */
+  tachadas?: { cantidad: string | null; ha: string | null }[];
   insumos: { producto_id: string | null; catalogo_id: string | null; dosis_ha: string }[];
 }
 

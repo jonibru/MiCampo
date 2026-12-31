@@ -771,3 +771,21 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 
 | 30 Dic 2026 | El bot da el pronóstico con un renglón por dato (dueño, RB-17, RF-46) | En el celular se encuentra cada dato de un vistazo |
 |---|---|---|
+
+## 31/12/2026: las tachadas de la orden se dicen por sus hectáreas
+
+**Antes:** las tachadas salían solo del tanque y el caldo por ha, y el bot los preguntaba si no estaban cargados.
+
+#### RF-46, cambia
+
+> Al armar la orden se puede decir de cuántas ha es cada tachada ("2 de 55", "2 de 30 y una de 40"), por WhatsApp y en el panel. El sistema calcula qué va en cada una con esas ha. Si no suman las de la orden, no la arma y pregunta. Si no se dicen, salen del tanque y el caldo cargados para el equipo, y el bot recuerda que se pueden cambiar; sin eso, pregunta de cuántas ha son. El tanque y el caldo son opcionales. Si el caldo de siempre no entra en el tanque con esas ha, va el tanque lleno y la orden muestra a cuántos litros por ha queda; un caldo dicho que no entra se avisa. Sin tanque ni caldo, la orden dice que se complete con agua (31/12/2026).
+
+#### Modelo de datos
+
+> Se agrega orden\_tachada: orden, cantidad y ha, una fila por medida. Sin filas, las tachadas se calculan con el tanque y el caldo de la orden, que pueden faltar si se dijeron.
+
+#### Registro de decisiones, filas nuevas
+
+| 31 Dic 2026 | Las tachadas se dicen por sus ha y no se pregunta por litros (Maxi, RF-46) | Así se habla en el campo: rara vez se nombra el caldo |
+|---|---|---|
+| 31 Dic 2026 | Si el caldo de siempre no entra con las ha dichas, va el tanque lleno (propuesta, RF-46) | Lo dicho manda, y la orden muestra los litros por ha que quedan |

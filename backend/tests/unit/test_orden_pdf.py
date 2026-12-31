@@ -22,7 +22,7 @@ EJEMPLO = OrdenCargada(
     id=uuid4(), numero=1, fecha=date(2026, 12, 22), establecimiento="Viento Norte", lote_id=uuid4(), lote="Las 80",
     campo="Belgrano", ha=D(80), equipo="mosquito", tanque_l=D(3000), caldo_l_ha=D(100), labor_id=None, labor_fecha=None,
     origen="panel", creado_por=uuid4(), creado_por_nombre="Dueño", creado_en=datetime(2026, 12, 22, 9, 0, tzinfo=ZONA),
-    puede_anular=True, insumos=[insumo("Glifosato 66%", "2.5"), insumo("Sulfentrazone 50%", 1), insumo("Aceite metilado", 1)])
+    puede_anular=True, tachadas_ha=None, insumos=[insumo("Glifosato 66%", "2.5"), insumo("Sulfentrazone 50%", 1), insumo("Aceite metilado", 1)])
 
 
 def test_armar_el_pdf_no_llena_los_registros(caplog):
@@ -80,3 +80,17 @@ def test_un_nombre_con_simbolos_raros_no_lo_rompe():
 def test_la_misma_orden_da_siempre_el_mismo_archivo():
     assert generar_pdf(EJEMPLO) == generar_pdf(EJEMPLO)
     assert nombre_archivo(EJEMPLO) == "Orden 001.pdf"
+
+
+def test_con_las_tachadas_dichas_hay_una_columna_por_medida():
+    lector, texto = leer(replace(EJEMPLO, ha=D(130), caldo_l_ha=None, tachadas_ha=[D(50), D(50), D(20), D(6), D(4)]))
+    assert len(lector.pages) == 1
+    for esperado in ("2 tachadas de 50 ha, 1 de 20 ha, 1 de 6 ha y 1 de 4 ha", "3.000 l", "60 l/ha", "Tachada 5: 4 ha",
+                     "Glifosato 66% 2,5 l 125 l 50 l 15 l 10 l 325 l"):
+        assert esperado in texto, esperado
+
+
+def test_sin_tanque_ni_caldo_dice_que_se_complete_con_agua():
+    _, texto = leer(replace(EJEMPLO, ha=D(110), tanque_l=None, caldo_l_ha=None, tachadas_ha=[D(55), D(55)]))
+    assert "Agua: hasta completar cada tachada" in texto and "Sin indicar" in texto
+    assert "Glifosato 66% 2,5 l 137,5 l 275 l" in texto and "Firma del aplicador" in texto

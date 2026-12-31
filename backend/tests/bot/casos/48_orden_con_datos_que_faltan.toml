@@ -1,4 +1,4 @@
-nombre = "A la orden le falta el equipo, el tanque y el caldo: se preguntan de a uno"
+nombre = "A la orden le falta el equipo y las tachadas: se preguntan de a uno, sin hablar de litros"
 origen = "Diseño de las mejoras de diciembre, punto B"
 causa = "ninguna"
 
@@ -13,15 +13,11 @@ contiene = ["¿Con qué se aplica?"]
 
 [[turnos]]
 persona = "Con el dron"
-contiene = ["¿De cuántos litros es el tanque del dron?"]
+contiene = ["¿De cuántas ha es cada tachada?"]
 
 [[turnos]]
-persona = "Es de cuarenta litros"
-contiene = ["¿Cuántos litros de caldo por ha?"]
-
-[[turnos]]
-persona = "Diez"
-contiene = ["Campo Casa, Lote molino: 110 ha", "Cipermetrina: 8 l", "Agua: 32 l"]
+persona = "Dos de cincuenta y una de diez"
+contiene = ["Campo Casa, Lote molino: 110 ha", "2 tachadas de 50 ha y 1 de 10 ha", "Cipermetrina: 100 l", "Cipermetrina: 20 l"]
 
 [resultado]
 cargadas = { labor = 0 }

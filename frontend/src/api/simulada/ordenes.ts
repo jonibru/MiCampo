@@ -6,7 +6,7 @@ import type { DiaVentana, EquipoOrden, Labor, ListaOrdenes, Orden, VentanaOrden 
 import { sumarDias } from "../../util/fechas";
 import { formatearSinCeros } from "../../util/numeros";
 import { sinCeros } from "../../util/fracciones";
-import { calcularTachadas } from "../../util/tachadas";
+import { calcularTachadas, caldoDe, litrosConTachadas, repartir } from "../../util/tachadas";
 import { esObjeto, horaArgentina, invalido, leerCuerpo, motivoDe, noExiste, quienDe, sinPermiso } from "./comun";
 import { aBig, aTexto } from "./decimal";
 import { nuevoId, type EstadoSim, type OrdenSim, type ProductoSim, type UsuarioSim } from "./estado";
@@ -37,13 +37,15 @@ const laborDe = (estado: EstadoSim, o: OrdenSim) => estado.labores.find((l) => l
 
 function textoWhatsapp(o: Omit<Orden, "texto_whatsapp">): string {
   const t = o.tachadas;
-  const partes: [string, "llena" | "ultima"][] = t.llenas && t.ha_ultima !== null
-    ? [["Tachada llena", "llena"], ["Última tachada", "ultima"]]
-    : [[t.llenas > 1 ? "En cada tachada" : "En la tachada", t.llenas ? "llena" : "ultima"]];
+  const grupos = t.grupos!;
+  const titulos = grupos.length === 1 ? [grupos[0].cantidad > 1 ? "En cada tachada" : "En la tachada"]
+    : !t.dichas ? ["Tachada llena", "Última tachada"]
+    : grupos.map((g) => `${g.cantidad > 1 ? "En cada tachada" : "Tachada"} de ${formatearSinCeros(g.ha)} ha`);
   return [
     "*Orden de pulverización*", `${o.lote.campo}, ${o.lote.nombre}: ${formatearSinCeros(o.ha)} ha`,
-    `${t.resumen}. Caldo: ${formatearSinCeros(o.caldo)} l/ha`,
-    ...partes.flatMap(([titulo, cual]) => ["", `*${titulo}*`, ...t.filas.map((f) => `${f.nombre}: ${formatearSinCeros(f[cual]!)} ${f.unidad}`)]),
+    `${t.resumen}${o.caldo ? `. Caldo: ${formatearSinCeros(o.caldo)} l/ha` : ""}`,
+    ...titulos.flatMap((titulo, n) => ["", `*${titulo}*`, ...t.filas.map((f) => `${f.nombre}: ${formatearSinCeros(f.partes![n])} ${f.unidad}`),
+      ...(t.con_agua ? [] : ["Agua: hasta completar"])]),
   ].join("\n");
 }
 
@@ -54,12 +56,12 @@ function aOrden(estado: EstadoSim, o: OrdenSim, u: UsuarioSim): Orden {
     const p = estado.productos.find((x) => x.id === i.producto_id)!;
     return { producto: { id: p.id, nombre: p.nombre, unidad: p.unidad as "l" | "kg" }, dosis_ha: i.dosis_ha };
   });
-  const tachadas = calcularTachadas(o.ha, o.tanque, o.caldo, insumos.map((i) => ({ ...i.producto, dosis_ha: i.dosis_ha })));
+  const tachadas = calcularTachadas(o.ha, o.tanque, o.caldo, insumos.map((i) => ({ ...i.producto, dosis_ha: i.dosis_ha })), o.tachadas_ha);
   if (!tachadas || "error" in tachadas) throw new Error("Una orden guardada siempre tiene su cuenta.");
   const orden: Omit<Orden, "texto_whatsapp"> = {
     id: o.id, numero: o.numero, nombre: `Orden ${String(o.numero).padStart(3, "0")}`, fecha: o.fecha,
     lote: { id: lote.id, nombre: lote.nombre, campo: estado.campos.find((c) => c.id === lote.campo_id)!.nombre },
-    ha: o.ha, equipo: { codigo: o.equipo, nombre: NOMBRE_EQUIPO[o.equipo] }, tanque: o.tanque, caldo: o.caldo,
+    ha: o.ha, equipo: { codigo: o.equipo, nombre: NOMBRE_EQUIPO[o.equipo] }, tanque: o.tanque, caldo: caldoDe(o.tanque, o.caldo, o.tachadas_ha),
     estado: labor ? "hecha" : "pendiente", labor: labor && { id: labor.id, fecha: labor.fecha }, insumos, tachadas, origen: o.origen,
     creado_por: { id: o.creado_por, nombre: estado.usuarios[o.creado_por]?.nombre ?? null }, creado_en: o.creado_en,
     puede_anular: !labor && (u.rol === "dueno" || o.creado_por === u.id),
@@ -127,20 +129,31 @@ export function handlersOrdenes(obtener: () => EstadoSim) {
     const ha = falta(cuerpo.ha) ? limpias : positivo(cuerpo.ha, "ha", "las ha", 2);
     if (ha instanceof Response) return ha;
     if (cuerpo.equipo !== "mosquito" && cuerpo.equipo !== "dron") return invalido("Elegí con qué se aplica.", "equipo");
-    const tanque = positivo(cuerpo.tanque, "tanque", "el tanque", 2);
-    if (tanque instanceof Response) return tanque;
-    const caldo = positivo(cuerpo.caldo, "caldo", "el caldo", 2);
-    if (caldo instanceof Response) return caldo;
+    const pedidas = (Array.isArray(cuerpo.tachadas) ? cuerpo.tachadas : []) as { cantidad: string | null; ha: string | null }[];
+    const dichoTanque = pedidas.length > 0 && falta(cuerpo.tanque) ? null : positivo(cuerpo.tanque, "tanque", "el tanque", 2);
+    if (dichoTanque instanceof Response) return dichoTanque;
+    const dichoCaldo = pedidas.length > 0 && falta(cuerpo.caldo) ? null : positivo(cuerpo.caldo, "caldo", "el caldo", 2);
+    if (dichoCaldo instanceof Response) return dichoCaldo;
     if (elegidos.length === 0) return invalido("Agregá al menos un producto.", "insumos");
     if (elegidos.length > 12) return invalido("Una orden lleva hasta 12 productos.", "insumos");
     if (aBig(ha, 2)! > aBig(limpias, 2)!) return invalido(`El lote tiene ${formatearSinCeros(limpias)} ha limpias.`, "ha", "ha_de_mas");
-    const t = calcularTachadas(ha, tanque, caldo, elegidos.map((e) => ({ ...e.producto, dosis_ha: e.dosis_ha })));
-    if (t && "error" in t) return invalido(t.error, "caldo", "caldo_chico");
+    let tanque = dichoTanque, caldo = dichoCaldo, tachadas_ha: string[] | null = null;
+    if (pedidas.length > 0) {
+      const partes = repartir(ha, pedidas.map((p) => ({ cantidad: p.cantidad ?? "", ha: p.ha ?? "" })));
+      if (!partes) return invalido("Las tachadas y sus ha tienen que ser más que cero.", "tachadas");
+      if ("error" in partes) return invalido(partes.error, "tachadas");
+      const litros = litrosConTachadas(partes, { tanque, caldo }, estado.equipos[cuerpo.equipo]);
+      if ("error" in litros) return invalido(litros.error, "tachadas", "tanque_chico");
+      ({ tanque, caldo } = litros);
+      tachadas_ha = partes;
+    }
+    const t = calcularTachadas(ha, tanque, caldo, elegidos.map((e) => ({ ...e.producto, dosis_ha: e.dosis_ha })), tachadas_ha);
+    if (t && "error" in t) return invalido(t.error, tachadas_ha && !caldo ? "tachadas" : "caldo", "caldo_chico");
     // Todo validado: recién ahora se copia lo del catálogo y quedan el tanque y el caldo de la primera orden del dueño.
     for (const e of elegidos) if (!estado.productos.includes(e.producto)) estado.productos.push(e.producto);
-    if (u.rol === "dueno") estado.equipos[cuerpo.equipo] ??= { tanque, caldo };
+    if (u.rol === "dueno" && dichoTanque && dichoCaldo) estado.equipos[cuerpo.equipo] ??= { tanque: dichoTanque, caldo: dichoCaldo };
     return {
-      id: nuevoId(), numero: Math.max(0, ...estado.ordenes.map((o) => o.numero)) + 1, fecha: estado.hoy, lote_id: lote.id, ha, equipo: cuerpo.equipo, tanque, caldo,
+      id: nuevoId(), numero: Math.max(0, ...estado.ordenes.map((o) => o.numero)) + 1, fecha: estado.hoy, lote_id: lote.id, ha, equipo: cuerpo.equipo, tanque, caldo, tachadas_ha,
       insumos: elegidos.map((e) => ({ producto_id: e.producto.id, dosis_ha: e.dosis_ha })), labor_id: null, origen: "panel", creado_por: u.id, creado_en: horaArgentina(),
       anulada_en: null, anulada_por: null, motivo_anulacion: null,
     };

@@ -198,6 +198,23 @@ def test_lo_que_pone_el_encargado_vale_solo_para_su_orden(pool, est):
     assert equipos(pool, est) == {}
 
 
+def test_con_las_tachadas_dichas_usa_lo_cargado_si_entra(pool, est):
+    con = lambda *t, **kw: guardar(pool, est, **{"tanque": None, "caldo": None, "tachadas": list(t), **kw})
+    o = con((2, "40"))
+    assert (o.tanque_l, o.caldo_l_ha, o.tachadas_ha, o.tachadas.agua) == (None, None, [40, 40], None)
+    assert equipos(pool, est) == {}                             # nada que recordar
+    with como(pool, est) as conn:
+        op.guardar_equipo(conn, "mosquito", "3000", "100")
+    o = con((4, "20"))
+    assert (o.tanque_l, o.caldo_l_ha, o.tachadas.caldo_ha) == (3000, 100, 100)
+    o = con((2, "40"))                                          # 100 l/ha no entran: el tanque lleno
+    assert (o.tanque_l, o.caldo_l_ha, o.tachadas.caldo_ha, o.tachadas.agua.llena) == (3000, None, 75, 2820)
+    assert con((2, "40"), tanque="4000").tachadas.caldo_ha == 100
+    with como(pool, est) as conn:
+        op.guardar_equipo(conn, "mosquito", "1000", "50")
+    assert ver(pool, est, o.id).tachadas.caldo_ha == 75         # la orden ya hecha no cambia
+
+
 def test_el_dueno_cambia_el_tanque_y_las_ordenes_viejas_no_cambian(pool, est):
     o = guardar(pool, est)
     with como(pool, est) as conn:

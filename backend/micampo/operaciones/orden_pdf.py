@@ -80,8 +80,8 @@ def generar_pdf(o: OrdenCargada) -> bytes:
 
     # Datos, en dos filas de tres
     datos = [("Campo", o.campo), ("Lote", o.lote), ("Superficie", f"{numero_legible(o.ha)} ha"),
-             ("Equipo", NOMBRE_EQUIPO[o.equipo]), ("Tanque", f"{numero_legible(o.tanque_l)} l"),
-             ("Caldo", f"{numero_legible(o.caldo_l_ha)} l/ha")]
+             ("Equipo", NOMBRE_EQUIPO[o.equipo]), ("Tanque", f"{numero_legible(o.tanque_l)} l" if o.tanque_l else "Sin indicar"),
+             ("Caldo", f"{numero_legible(t.caldo_ha)} l/ha" if t.caldo_ha else "Sin indicar")]
     for n, (rotulo, valor) in enumerate(datos):
         cx, cy = x + (n % 3) * 61, 45 + (n // 3) * 15
         h.texto(cx, cy, 57, 5, rotulo, 11.5)
@@ -92,11 +92,11 @@ def generar_pdf(o: OrdenCargada) -> bytes:
     h.rect(x, 77, _ANCHO, 14, style="F", round_corners=True, corner_radius=3)
     h.texto(x + 5, 77, _ANCHO - 10, 14, resumen(t), 18, negrita=True)
 
-    # Qué va en cada una: la clase de tachada que no existe no lleva columna y su lugar es para el nombre
-    llenas, ultima = titulos(t)
-    columnas = [("Dosis por ha", 27, False, None), (llenas, 34, True, "llena"), (ultima, 31, True, "ultima"),
-                ("Total", 30, False, "total")]
-    columnas = [c for c in columnas if c[0]]
+    # Qué va en cada una: una columna por medida, y lo que sobra es para el nombre
+    por_tachada = titulos(t)
+    ancho = 34 if len(por_tachada) < 3 else 27 if len(por_tachada) == 3 else 23
+    columnas = [("Dosis por ha", 27 if ancho > 30 else 22, False, "dosis"), *((c, ancho, True, n) for n, c in enumerate(por_tachada)),
+                ("Total", 30 if ancho > 30 else 24, False, "total")]
     nombre_ancho = _ANCHO - sum(c[1] for c in columnas)
     y = 97
     h.set_fill_color(*_VERDE)
@@ -108,17 +108,22 @@ def generar_pdf(o: OrdenCargada) -> bytes:
         cx += ancho
     y += 13
     filas = [(i.producto, i.unidad, i.dosis_ha, f) for i, f in zip(o.insumos, t.productos)]
-    filas.append(("Agua", "l", t.agua_ha, t.agua))
+    if t.agua:
+        filas.append(("Agua", "l", t.agua_ha, t.agua))
     for producto, unidad, dosis, f in filas:
         h.texto(x + 2.5, y, nombre_ancho - 4, _FILA, producto, 12.5, negrita=True, renglones=2)
         cx = x + nombre_ancho
         for _, ancho, negrita, cual in columnas:
-            valor, decimales = (dosis, 4) if cual is None else (getattr(f, cual), 3)
+            valor, decimales = (dosis, 4) if cual == "dosis" else (f.total if cual == "total" else f.partes[cual], 3)
             h.texto(cx, y, ancho - 2.5, _FILA, f"{numero_legible(valor, decimales)} {unidad}", 12.5, negrita=negrita,
                     derecha=True)
             cx += ancho
         y += _FILA
         h.linea(x, y, _ANCHO, 0.25, _GRIS)
+
+    if not t.agua:
+        h.texto(x + 2.5, y, _ANCHO - 5, _FILA, "Agua: hasta completar cada tachada", 12.5)
+        y += _FILA
 
     # Para completar a mano
     h.texto(x, y + 5, _ANCHO, 6, "Observaciones", 13.5, negrita=True)
