@@ -95,7 +95,8 @@ def generar_pdf(o: OrdenCargada) -> bytes:
     # Qué va en cada una: una columna por medida, y lo que sobra es para el nombre
     por_tachada = titulos(t)
     ancho = 34 if len(por_tachada) < 3 else 27 if len(por_tachada) == 3 else 23
-    columnas = [("Dosis por ha", 27 if ancho > 30 else 22, False, "dosis"), *((c, ancho, True, n) for n, c in enumerate(por_tachada)),
+    mezcladas = any(i.por_tachada is not None for i in o.insumos)      # unas por ha y otras por tachada: cada una dice cuál
+    columnas = [("Dosis" if mezcladas else "Dosis por ha", 27 if ancho > 30 else 22, False, "dosis"), *((c, ancho, True, n) for n, c in enumerate(por_tachada)),
                 ("Total", 30 if ancho > 30 else 24, False, "total")]
     nombre_ancho = _ANCHO - sum(c[1] for c in columnas)
     y = 97
@@ -107,16 +108,19 @@ def generar_pdf(o: OrdenCargada) -> bytes:
         h.texto(cx, y, ancho - 2.5, 13, titulo, 11.5, negrita=True, color=(255, 255, 255), derecha=True, renglones=2)
         cx += ancho
     y += 13
-    filas = [(i.producto, i.unidad, i.dosis_ha, f) for i, f in zip(o.insumos, t.productos)]
+    filas = [(i.producto, i.unidad, i.dosis_ha, i, f) for i, f in zip(o.insumos, t.productos)]
     if t.agua:
-        filas.append(("Agua", "l", t.agua_ha, t.agua))
-    for producto, unidad, dosis, f in filas:
+        filas.append(("Agua", "l", t.agua_ha, None, t.agua))
+    for producto, unidad, dosis, i, f in filas:
+        por = "tachada" if i and i.por_tachada is not None else "ha"
+        dosis = i.por_tachada if por == "tachada" else dosis
         h.texto(x + 2.5, y, nombre_ancho - 4, _FILA, producto, 12.5, negrita=True, renglones=2)
         cx = x + nombre_ancho
         for _, ancho, negrita, cual in columnas:
             valor, decimales = (dosis, 4) if cual == "dosis" else (f.total if cual == "total" else f.partes[cual], 3)
-            h.texto(cx, y, ancho - 2.5, _FILA, f"{numero_legible(valor, decimales)} {unidad}", 12.5, negrita=negrita,
-                    derecha=True)
+            de_mas = (f"/{por}" if mezcladas else "") if cual == "dosis" else f" ({i.envases})" if i and i.envase and cual != "total" else ""
+            h.texto(cx, y, ancho - 2.5, _FILA, f"{numero_legible(valor, decimales)} {unidad}{de_mas}", 12.5, negrita=negrita,
+                    derecha=True, renglones=2 if de_mas else 1)
             cx += ancho
         y += _FILA
         h.linea(x, y, _ANCHO, 0.25, _GRIS)

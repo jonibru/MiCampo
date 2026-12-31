@@ -78,21 +78,32 @@ export function litrosConTachadas(
   return { tanque, caldo: dicho.caldo ?? deSiempre };
 }
 
+/** Va la dosis por ha o, con `por_tachada`, lo que lleva cada una («30 kilos por tachada»), que es igual en todas. */
+export interface ProductoDeTachada { nombre: string; unidad: string; dosis_ha: string; por_tachada?: string | null }
+
+/** La dosis por ha que resulta de lo dicho por tachada: el total ÷ las ha, como la guarda la base. */
+export function dosisQueResulta(porTachada: string, cuantas: number, ha: string): string {
+  const d = redondo(dividido(por(fraccion(porTachada), [BigInt(cuantas), 1n]), fraccion(ha)), 4);
+  return d === "0" ? "0.0001" : d;
+}
+
 /**
  * Los números van como texto con punto. Devuelve null si alguno no sirve (no es un número o no es mayor que cero) y el
  * motivo si los productos no entran en el caldo. `tachadas`: las ha de cada una, si se dijeron; ahí pueden faltar el tanque y el
  * caldo, y sin ninguno de los dos no hay renglón del agua.
  */
 export function calcularTachadas(
-  ha: string, tanque: string | null, caldo: string | null, productos: { nombre: string; unidad: string; dosis_ha: string }[], tachadas?: string[] | null,
+  ha: string, tanque: string | null, caldo: string | null, productos: ProductoDeTachada[], tachadas?: string[] | null,
 ): Tachadas | { error: string } | null {
   const h = comoLaBase(ha, 2), t = tanque && comoLaBase(tanque, 2), c = caldo && comoLaBase(caldo, 2);
-  const dosis = productos.map((p) => comoLaBase(p.dosis_ha, 4));
+  const dosis = productos.map((p) => comoLaBase(p.por_tachada ?? p.dosis_ha, 4));
+  const fijo = (n: number) => productos[n].por_tachada != null;
+  const suma = (fijos: boolean) => sumarTextos(productos.flatMap((p, n) => (p.unidad === "l" && fijo(n) === fijos ? [dosis[n]!] : [])));
   if (h === null || dosis.includes(null) || (!tachadas && (!t || !c)) || (tanque && !t) || (caldo && !c)) return null;
 
   const mayor = tachadas ? laMayor(tachadas) : null;
   const elCaldo = c ? fraccion(c) : t ? dividido(fraccion(t), fraccion(mayor!)) : null;
-  const liquidos = sumarTextos(productos.flatMap((p, n) => (p.unidad === "l" ? [dosis[n]!] : [])));
+  const liquidos = suma(false), fijos = fraccion(suma(true));
   const agua = elCaldo && menos(elCaldo, fraccion(liquidos));
   if (agua && agua[0] < 0n) {
     const suman = `Los productos suman ${formatearSinCeros(multiplicarTextos([liquidos], 3)!)} litros por ha`;
@@ -118,12 +129,19 @@ export function calcularTachadas(
     ultima = hayUltima ? medidas.length - 1 : null;
   }
   const grupos = medidas.map((m) => ({ cantidad: m.n, ha: redondo(m.cada, 2) }));
+  const cantidad = medidas.reduce((s, m) => s + m.n, 0);
+  for (const m of elCaldo && fijos[0] > 0n ? medidas : []) {
+    const llevan = mas(por(fraccion(liquidos), m.cada), fijos), entra = por(elCaldo!, m.cada);
+    if (mayorQue(llevan, entra)) {
+      return { error: `En una tachada de ${formatearSinCeros(redondo(m.cada, 2))} ha los productos suman ${formatearSinCeros(redondo(llevan, 3))} litros y no entran: lleva ${formatearSinCeros(redondo(entra, 3))} litros en total.` };
+    }
+  }
 
-  const fila = (nombre: string, unidad: string, dosis_ha: string, porHa: Fraccion, decimales: number) => {
-    const partes = medidas.map((m) => redondo(por(porHa, m.cada), decimales));
+  const fila = (nombre: string, unidad: string, dosis_ha: string, porHa: Fraccion, decimales: number, igual: Fraccion = CERO) => {
+    const partes = medidas.map((m) => redondo(mas(por(porHa, m.cada), igual), decimales));
     return {
       nombre, unidad, dosis_ha, partes,
-      llena: llena === null ? null : partes[llena], ultima: ultima === null ? null : partes[ultima], total: redondo(por(porHa, fraccion(h)), decimales),
+      llena: llena === null ? null : partes[llena], ultima: ultima === null ? null : partes[ultima], total: redondo(mas(por(porHa, fraccion(h)), por(igual, [BigInt(cantidad), 1n])), decimales),
     };
   };
   const [primero, ...otros] = grupos.map((g, n) => (n === 0 ? cuantas(g.cantidad, g.ha) : `${g.cantidad} de ${formatearSinCeros(g.ha)} ha`));
@@ -131,7 +149,12 @@ export function calcularTachadas(
     resumen: otros.length === 0 ? primero : `${[primero, ...otros.slice(0, -1)].join(", ")} y ${otros[otros.length - 1]}`,
     dichas: !!tachadas, con_agua: !!agua, grupos,
     llenas: llena === null ? 0 : grupos[llena].cantidad, ha_llena: llena === null ? null : grupos[llena].ha, ha_ultima: ultima === null ? null : grupos[ultima].ha,
-    filas: [...productos.map((p, i) => fila(p.nombre, p.unidad, dosis[i]!, fraccion(dosis[i]!), 3)), ...(agua ? [fila("Agua", "l", redondo(agua, 1), agua, 1)] : [])],
+    filas: [
+      ...productos.map((p, i) => (fijo(i)
+        ? { ...fila(p.nombre, p.unidad, dosisQueResulta(dosis[i]!, cantidad, h), CERO, 3, fraccion(dosis[i]!)), por_tachada: dosis[i]! }
+        : fila(p.nombre, p.unidad, dosis[i]!, fraccion(dosis[i]!), 3))),
+      ...(agua ? [fila("Agua", "l", redondo(menos(agua, dividido(por(fijos, [BigInt(cantidad), 1n]), fraccion(h))), 1), agua, 1, [-fijos[0], fijos[1]])] : []),
+    ],
   };
 }
 

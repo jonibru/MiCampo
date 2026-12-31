@@ -165,7 +165,7 @@ export interface OrdenSim {
   caldo: string | null;
   /** Las ha de cada tachada, si se dijeron. */
   tachadas_ha?: string[] | null;
-  insumos: { producto_id: string; dosis_ha: string }[];
+  insumos: { producto_id: string; dosis_ha: string; por_tachada?: string | null }[];
   labor_id: string | null;
   origen: Origen;
   creado_por: string;

@@ -18,7 +18,7 @@ def d(texto):
 
 @pytest.mark.parametrize("caso", CASOS, ids=[c["nombre"] for c in CASOS])
 def test_tachadas(caso):
-    t = calcular(D(caso["ha"]), d(caso["tanque"]), d(caso["caldo"]), [(u, D(x)) for u, x in caso["productos"]],
+    t = calcular(D(caso["ha"]), d(caso["tanque"]), d(caso["caldo"]), [(p[0], *map(d, p[1:])) for p in caso["productos"]],
                  [D(x) for x in caso["tachadas"]] if "tachadas" in caso else None)
     assert (t.llenas, t.ha_llena, t.ha_ultima) == (caso["llenas"], d(caso["ha_llena"]), d(caso["ha_ultima"]))
     assert [(f.llena, f.ultima, f.total) for f in t.productos] == [tuple(map(d, f)) for f in caso["filas"]]
@@ -79,6 +79,12 @@ def test_un_reparto_que_no_cierra_se_rechaza(pedidas, mensaje):
     with pytest.raises(ErrorValidacion, match=mensaje) as e:
         repartir(D(110), [(n, None if h is None else D(h)) for n, h in pedidas])
     assert e.value.campo == "tachadas"
+
+
+def test_lo_que_va_por_tachada_tiene_que_entrar_en_cada_una():
+    with pytest.raises(ErrorValidacion, match="En una tachada de 1 ha los productos suman 15 litros y no entran: lleva 10") as e:
+        calcular(D(41), D(100), D(10), [("l", None, D(15))])
+    assert e.value.codigo == "caldo_chico"
 
 
 def test_titulos_y_resumen_con_varias_medidas():

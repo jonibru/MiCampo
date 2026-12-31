@@ -1181,6 +1181,7 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .aplicacion__lleva { display: flex; flex-direction: column; gap: 0.375rem; margin: 0; text-align: right; }
 .aplicacion__lleva > span { font-weight: var(--peso-medio); }
 .aplicacion__lleva > strong { display: flex; align-items: center; justify-content: flex-end; min-height: var(--toque); color: var(--verde); font-size: 1.5rem; font-weight: var(--peso-numero); letter-spacing: -0.02em; line-height: 1.1; }
+.aplicacion__manera { margin-bottom: 0.625rem; }
 .aplicacion__stock { display: grid; gap: 0.25rem; font-size: var(--letra-chica); color: var(--texto-suave); }
 .aplicacion__stock .corto { font-weight: var(--peso-medio); }
 .boton + .nota-fondo { margin-top: 0.875rem; }

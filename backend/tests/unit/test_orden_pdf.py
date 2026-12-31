@@ -94,3 +94,10 @@ def test_sin_tanque_ni_caldo_dice_que_se_complete_con_agua():
     _, texto = leer(replace(EJEMPLO, ha=D(110), tanque_l=None, caldo_l_ha=None, tachadas_ha=[D(55), D(55)]))
     assert "Agua: hasta completar cada tachada" in texto and "Sin indicar" in texto
     assert "Glifosato 66% 2,5 l 137,5 l 275 l" in texto and "Firma del aplicador" in texto
+
+
+def test_lo_que_va_por_tachada_lo_dice_con_sus_bolsas():
+    sulfato = InsumoDeOrden(uuid4(), "Sulfato de amonio", "kg", D("0.4545"), D(25), "bolsa", D(25))
+    _, texto = leer(replace(EJEMPLO, ha=D(110), tachadas_ha=[D(55), D(55)], caldo_l_ha=None, insumos=[insumo("Glifosato", 2), sulfato]))
+    assert "Dosis por ha" not in texto
+    assert "2 l/ha" in texto and "25 kg/tachada" in texto and "25 kg (1 bolsa)" in texto and "50 kg" in texto

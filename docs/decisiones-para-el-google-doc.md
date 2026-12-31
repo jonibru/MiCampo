@@ -779,13 +779,18 @@ También se corrigieron dos lecturas: "30.125 kilos" se tomaba como 30.125 tonel
 #### RF-46, cambia
 
 > Al armar la orden se puede decir de cuántas ha es cada tachada ("2 de 55", "2 de 30 y una de 40"), por WhatsApp y en el panel. El sistema calcula qué va en cada una con esas ha. Si no suman las de la orden, no la arma y pregunta. Si no se dicen, salen del tanque y el caldo cargados para el equipo, y el bot recuerda que se pueden cambiar; sin eso, pregunta de cuántas ha son. El tanque y el caldo son opcionales. Si el caldo de siempre no entra en el tanque con esas ha, va el tanque lleno y la orden muestra a cuántos litros por ha queda; un caldo dicho que no entra se avisa. Sin tanque ni caldo, la orden dice que se complete con agua (31/12/2026).
+>
+> De cada producto se dice la dosis por ha o cuánto va en cada tachada ("30 kilos de sulfato por tachada", "una bolsa por tanque"; tachada, tancada y tanque son lo mismo). Lo dicho por tachada va igual en todas, sea cual sea su tamaño. Si se dice en bolsas o bidones y no se sabe cuánto trae cada uno, el bot pregunta y lo recuerda. Una cantidad de más de 20 litros o kilos por ha, o en bolsas o bidones, sin decir de qué es, se pregunta. Si no se dice con qué se aplica, es el mosquito (31/12/2026).
 
 #### Modelo de datos
 
-> Se agrega orden\_tachada: orden, cantidad y ha, una fila por medida. Sin filas, las tachadas se calculan con el tanque y el caldo de la orden, que pueden faltar si se dijeron.
+> Se agrega orden\_tachada: orden, cantidad y ha, una fila por medida. Sin filas, las tachadas se calculan con el tanque y el caldo de la orden, que pueden faltar si se dijeron. En orden\_insumo se agregan por\_tachada, envase (bolsa o bidón) y envase\_trae; dosis\_ha queda como la que resulta.
 
 #### Registro de decisiones, filas nuevas
 
 | 31 Dic 2026 | Las tachadas se dicen por sus ha y no se pregunta por litros (Maxi, RF-46) | Así se habla en el campo: rara vez se nombra el caldo |
 |---|---|---|
 | 31 Dic 2026 | Si el caldo de siempre no entra con las ha dichas, va el tanque lleno (propuesta, RF-46) | Lo dicho manda, y la orden muestra los litros por ha que quedan |
+| 31 Dic 2026 | Un producto se puede decir por tachada, también en bolsas o bidones (Maxi, RF-46) | Es muy común: "una bolsa de sulfato por tanque". Tomado por ha, daba 1.650 kg por tachada |
+| 31 Dic 2026 | Si no se dice el equipo, la orden es con mosquito (Maxi, RF-46) | Es lo de siempre, y ahorra una pregunta |
+| 31 Dic 2026 | Más de 20 l o kg por ha sin aclarar se pregunta (propuesta, RF-46) | Suele ser por tachada, no por ha |

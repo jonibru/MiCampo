@@ -6,12 +6,12 @@ import { describe, expect, it } from "vitest";
 import { calcularTachadas, caldoDe, litrosConTachadas, repartir } from "../src/util/tachadas";
 
 interface Caso {
-  nombre: string; ha: string; tanque: string | null; caldo: string | null; tachadas?: string[]; caldo_ha?: string; productos: [string, string][];
+  nombre: string; ha: string; tanque: string | null; caldo: string | null; tachadas?: string[]; caldo_ha?: string; productos: [string, string | null, string?][]; resulta?: (string | null)[];
   resumen: string; llenas: number; ha_llena: string | null; ha_ultima: string | null; filas: (string | null)[][]; agua: (string | null)[] | null; agua_ha: string | null;
 }
 const CASOS: Caso[] = JSON.parse(readFileSync(resolve(__dirname, "../../backend/tests/unit/casos_tachadas.json"), "utf8"));
-const calcular = (ha: string, tanque: string | null, caldo: string | null, productos: [string, string][], tachadas?: string[]) =>
-  calcularTachadas(ha, tanque, caldo, productos.map(([unidad, dosis_ha], n) => ({ nombre: `P${n}`, unidad, dosis_ha })), tachadas);
+const calcular = (ha: string, tanque: string | null, caldo: string | null, productos: [string, string | null, string?][], tachadas?: string[]) =>
+  calcularTachadas(ha, tanque, caldo, productos.map(([unidad, dosis, por_tachada], n) => ({ nombre: `P${n}`, unidad, dosis_ha: dosis ?? "", por_tachada })), tachadas);
 
 describe("tachadas: los mismos casos que el backend", () => {
   it.each(CASOS.map((c) => [c.nombre, c] as const))("%s", (_nombre, c) => {
@@ -22,7 +22,7 @@ describe("tachadas: los mismos casos que el backend", () => {
     expect(grupos!.reduce((s, g) => s + g.cantidad, 0)).toBe(c.tachadas?.length ?? c.llenas + (c.ha_ultima ? 1 : 0));
     expect(caldoDe(c.tanque, c.caldo, c.tachadas)).toBe(c.caldo_ha ?? c.caldo);
     expect(resto).toEqual({ dichas: !!c.tachadas, con_agua: c.agua !== null, resumen: c.resumen, llenas: c.llenas, ha_llena: c.ha_llena, ha_ultima: c.ha_ultima });
-    const productos = c.productos.map(([unidad, dosis], n) => ({ nombre: `P${n}`, unidad, dosis_ha: dosis, llena: c.filas[n][0], ultima: c.filas[n][1], total: c.filas[n][2] }));
+    const productos = c.productos.map(([unidad, dosis, por_tachada], n) => ({ nombre: `P${n}`, unidad, dosis_ha: dosis ?? c.resulta![n], ...(por_tachada && { por_tachada }), llena: c.filas[n][0], ultima: c.filas[n][1], total: c.filas[n][2] }));
     expect(filas).toEqual([...productos, ...(c.agua ? [{ nombre: "Agua", unidad: "l", dosis_ha: c.agua_ha, llena: c.agua[0], ultima: c.agua[1], total: c.agua[2] }] : [])]);
   });
 
@@ -30,6 +30,10 @@ describe("tachadas: los mismos casos que el backend", () => {
     expect(calcular("80", "40", "10", [["l", "12.5"]]))
       .toEqual({ error: "Los productos suman 12,5 litros por ha y el caldo es de 10. Revisá las dosis o el caldo." });
     expect(calcular("80", "40", "10", [["kg", "12.5"]])).not.toHaveProperty("error"); // los kilos no cuentan
+  });
+
+  it("lo que va por tachada tiene que entrar en cada una", () => {
+    expect(calcular("41", "100", "10", [["l", null, "15"]])).toEqual({ error: "En una tachada de 1 ha los productos suman 15 litros y no entran: lleva 10 litros en total." });
   });
 
   it("redondea lo escrito como lo guarda la base: 2 decimales, y 4 en la dosis", () => {

@@ -493,6 +493,9 @@ export interface FilaTachadas {
   nombre: string;
   unidad: string;
   dosis_ha: string;
+  /** Si se dijo por tachada, cuánto va en cada una, y en cuántas bolsas o bidones («1 bolsa»). `dosis_ha` es la que resulta. */
+  por_tachada?: string | null;
+  envases?: string | null;
   /** Falta en lo guardado en el celular de antes del 31/12/2026, igual que lo nuevo de Tachadas. */
   partes?: string[];
   llena: string | null;
@@ -528,7 +531,7 @@ export interface Orden {
   estado: "pendiente" | "hecha";
   /** La labor con la que se hizo; null si está pendiente. */
   labor: { id: string; fecha: string } | null;
-  insumos: { producto: { id: string; nombre: string; unidad: "l" | "kg" }; dosis_ha: string }[];
+  insumos: { producto: { id: string; nombre: string; unidad: "l" | "kg" }; dosis_ha: string; por_tachada?: string | null }[];
   tachadas: Tachadas;
   texto_whatsapp: string;
   origen: Origen | "administrador";
@@ -649,7 +652,8 @@ export interface DatosOrden {
   caldo: string | null;
   /** Null o vacío en lo que no se dijo de cada una. */
   tachadas?: { cantidad: string | null; ha: string | null }[];
-  insumos: { producto_id: string | null; catalogo_id: string | null; dosis_ha: string }[];
+  /** Va una de las dos: la dosis por ha o lo que lleva cada tachada. */
+  insumos: { producto_id: string | null; catalogo_id: string | null; dosis_ha: string | null; por_tachada?: string | null }[];
 }
 
 /** La orden recién marcada como hecha, con los avisos de la labor que se cargó (stock en negativo, costo incompleto). */

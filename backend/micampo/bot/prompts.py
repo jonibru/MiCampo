@@ -7,7 +7,7 @@ from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, c
 from micampo.bot.modelo import TIPOS_CARGA
 from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-31.1"
+VERSION_PROMPT = "2026-12-31.2"
 
 CONTEXTO = """
 
@@ -466,7 +466,8 @@ rioplatense.
   unidad (l, cc, kg, g, bolsa o semilla para semillas por ha). Además, la categoría del producto si se dice o si el
   nombre la deja clara ("glifosato" es herbicida, "urea" es fertilizante, la semilla de una siembra es semilla), o
   null; y en semillas, los kg por bolsa si se dicen. Una característica de la variedad ("resistente a glufosinato",
-  "RR") no es un producto usado ni parte del nombre: se deja afuera. Lista vacía si no se nombra ningún producto.
+  "RR") no es un producto usado ni parte del nombre: se deja afuera. Lo que se dice por tachada o por tanque ("30 kilos por
+  tanque") no es por ha ni el total: va el producto, sin dosis_ha ni cantidad. Lista vacía si no se nombra ningún producto.
 - igual_que: solo si dice que se usó lo mismo que en otra labor ("misma dosis que el lote 5", "lo mismo que en el lote
   4 de Sánchez", "la misma carga que la anterior"): el lote de esa otra labor como lo dice, con su campo si lo nombra
   ("lote 5", "lote 4 de Sánchez"), o "anterior" si es la última que cargó. null si no. El sistema copia de esa labor
@@ -521,7 +522,13 @@ español rioplatense ("armame la orden para Las 80 con el mosquito: glifosato 2,
 - caldo: los litros de caldo (o de agua) por hectárea ("a 80 litros de caldo", "con 100 litros de agua por hectárea"). Es para la
   mezcla entera, no la dosis de un producto. null si no se dice.
 - insumos: cada producto, con producto (el nombre como lo dice, con la concentración si la dice: "glifosato 66"), dosis_ha (la
-  dosis por hectárea: en "glifosato 2,5" es 2.5) y la unidad si la dice (l, cc, kg o g). Además, la categoría si se dice o si el
+  dosis por hectárea: en "glifosato 2,5" es 2.5) y la unidad si la dice (l, cc, kg o g). Va una sola de estas tres: dosis_ha;
+  por_tachada, si dice cuánto va en cada tachada, tancada o tanque, que son lo mismo ("30 kilos de sulfato por tachada", "2 litros de
+  corrector por tanque"); o cantidad, si dice que es en total. "Por tachada" vale solo para el producto que lo dice, salvo que diga
+  que es así para todos. Si la cuenta en bolsas o bidones, el número va igual en dosis_ha, por_tachada o cantidad, con envase (bolsa o
+  bidon) y sin unidad, y en envase_trae los kilos o litros de cada uno, solo si los dice: "una bolsa de sulfato por tanque" es
+  {"producto": "sulfato", "por_tachada": 1, "envase": "bolsa"}; "2 bidones de 20 litros de aceite por tachada",
+  {"producto": "aceite", "por_tachada": 2, "envase": "bidon", "envase_trae": 20}. No lo calcules ni lo pases a otra unidad. Además, la categoría si se dice o si el
   nombre la deja clara ("glifosato" es herbicida, "aceite" es coadyuvante). Un dato que no se dice se omite; no va en null. El
   agua no es un producto. Lista vacía si no se nombra ningún producto.
 - insumos_quitar: solo en una corrección, los productos que la persona dice que no van. Lista vacía si no.""" + _NUMEROS
@@ -536,10 +543,11 @@ nuevo, no solo la que cambia.""",
             {"cantidad": {"type": "integer"}, "ha": {"type": "number"}}, opcionales=("cantidad", "ha"))},
         "tanque": _NUMERO, "caldo": _NUMERO,
         "insumos": {"type": "array", "items": _objeto(
-            {"producto": {"type": "string"}, "dosis_ha": {"type": "number"},
-             "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g"]},
+            {"producto": {"type": "string"}, "dosis_ha": {"type": "number"}, "por_tachada": {"type": "number"},
+             "cantidad": {"type": "number"}, "envase": {"type": "string", "enum": ["bolsa", "bidon"]},
+             "envase_trae": {"type": "number"}, "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g"]},
              "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "otro"]}},
-            opcionales=("producto", "dosis_ha", "unidad", "categoria"))},
+            opcionales=("producto", "dosis_ha", "por_tachada", "cantidad", "envase", "envase_trae", "unidad", "categoria"))},
         "insumos_quitar": {"type": "array", "items": {"type": "string"}},
     }),
 )

@@ -339,3 +339,21 @@ def test_la_lista_va_con_las_pendientes_primero(pool, est):
         assert [(o.numero, o.estado) for o in op.listar_ordenes(conn)] == [
             (4, "pendiente"), (2, "pendiente"), (1, "hecha")]
         assert [o.numero for o in op.listar_ordenes(conn, solo_pendientes=True)] == [4, 2]
+
+
+# Cuánto va en cada tachada (Maxi, 31/12/2026) ---------------------------------------------------------------------
+def test_por_tachada_guarda_la_dosis_que_resulta_y_la_labor_lleva_el_total_justo(pool, est):
+    insumos = [op.preparar_insumo(0, est["glifosato"], None, "2"),
+               op.preparar_insumo(1, est["sal"], None, por_tachada="1", envase="bolsa", envase_trae="25")]
+    d = op.preparar_orden(hoy=HOY, lote_id=est["lote"], ha="80", equipo="mosquito", tanque="3000", caldo="100", insumos=insumos)
+    with como(pool, est) as conn:
+        assert op.lo_que_trae(conn, est["sal"], "bolsa") is None
+        o = op.obtener_orden(conn, op.cargar_orden(conn, d))
+        assert op.lo_que_trae(conn, est["sal"], "bolsa") == 25
+    sal = o.insumos[1]
+    assert (sal.por_tachada, sal.dosis_ha, sal.envases) == (25, D("0.9375"), "1 bolsa")
+    assert (o.tachadas.productos[1].partes, o.tachadas.productos[1].total) == ((25, 25), 75)
+    assert "Sulfato: 25 kg (1 bolsa)" in op.texto_whatsapp(o)
+    hacer(pool, est, o.id)
+    with como(pool, est) as conn:
+        assert conn.execute("select cantidad from labor_insumo where producto_id = %s", (est["sal"],)).fetchone()[0] == 75

@@ -104,7 +104,8 @@ def _producto(i: dict, n: int):
 def _datos(d: dict, hoy: date) -> op.DatosOrden:
     insumos = [op.preparar_insumo(
         n, _producto(i, n), referencia(i.get("catalogo_id"), f"insumos.{n}.catalogo_id", "El producto no está en el catálogo."),
-        numero_texto(i.get("dosis_ha"), f"insumos.{n}.dosis_ha", "la dosis por ha"))
+        numero_texto(i.get("dosis_ha"), f"insumos.{n}.dosis_ha", "la dosis por ha"),
+        por_tachada=numero_texto(i.get("por_tachada"), f"insumos.{n}.por_tachada", "lo que va en cada tachada"))
         for n, i in enumerate(_lista(d.get("insumos")))]
     tachadas = d.get("tachadas")
     if tachadas is not None and not isinstance(tachadas, list):
@@ -138,9 +139,9 @@ def _dia_ventana(d: DiaVentana) -> dict:
 
 def _orden(o: op.OrdenCargada) -> dict:
     t = o.tachadas
-    filas = [(i.producto, i.unidad, i.dosis_ha, f) for i, f in zip(o.insumos, t.productos)]
+    filas = [(i.producto, i.unidad, i.dosis_ha, i, f) for i, f in zip(o.insumos, t.productos)]
     if t.agua:
-        filas.append(("Agua", "l", t.agua_ha, t.agua))
+        filas.append(("Agua", "l", t.agua_ha, None, t.agua))
     return {
         "id": str(o.id),
         "numero": o.numero,
@@ -154,7 +155,7 @@ def _orden(o: op.OrdenCargada) -> dict:
         "estado": o.estado,
         "labor": {"id": str(o.labor_id), "fecha": o.labor_fecha.isoformat()} if o.labor_id else None,
         "insumos": [{"producto": {"id": str(i.producto_id), "nombre": i.producto, "unidad": i.unidad},
-                     "dosis_ha": numero_json(i.dosis_ha)} for i in o.insumos],
+                     "dosis_ha": numero_json(i.dosis_ha), "por_tachada": numero_json(i.por_tachada)} for i in o.insumos],
         # `llenas`, `ha_llena`, `ha_ultima`, `llena` y `ultima` son de antes de las tachadas por ha (31/12/2026): los usa un panel
         # que quedó abierto de esa versión.
         "tachadas": {
@@ -162,8 +163,9 @@ def _orden(o: op.OrdenCargada) -> dict:
             "grupos": [{"cantidad": n, "ha": numero_json(ha)} for n, ha in t.grupos], "llenas": t.llenas, "ha_llena": numero_json(t.ha_llena),
             "ha_ultima": numero_json(t.ha_ultima),
             "filas": [{"nombre": nombre, "unidad": unidad, "dosis_ha": numero_json(dosis),
+                       "por_tachada": numero_json(i and i.por_tachada), "envases": i and i.envases,
                        "partes": [numero_json(p) for p in f.partes], "llena": numero_json(f.llena),
-                       "ultima": numero_json(f.ultima), "total": numero_json(f.total)} for nombre, unidad, dosis, f in filas]},
+                       "ultima": numero_json(f.ultima), "total": numero_json(f.total)} for nombre, unidad, dosis, i, f in filas]},
         "texto_whatsapp": op.texto_whatsapp(o),
         "origen": o.origen,
         "creado_por": {"id": str(o.creado_por), "nombre": o.creado_por_nombre},

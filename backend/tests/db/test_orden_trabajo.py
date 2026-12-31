@@ -324,3 +324,25 @@ def test_un_vecino_no_ve_ni_carga_las_tachadas_de_otro(admin, app, est):
     assert filas(app, "select 1 from orden_tachada") == []
     with pytest.raises(psycopg.Error), app.transaction():
         tachada(app, est, orden, posicion=2)
+
+
+COLUMNAS = "establecimiento_id, orden_id, producto_id, dosis_ha, posicion, por_tachada, envase, envase_trae"
+
+
+def por_tachada(conn, e, *valores):
+    return uno(conn, f"insert into orden_insumo ({COLUMNAS}) values (%s, %s, %s, 1, 1, %s, %s, %s) returning id",
+               e["est"], orden(conn, e), e["glifosato"], *valores)
+
+
+@pytest.mark.parametrize("valores", [("30", None, None), ("25", "bolsa", "25"), ("10", "bidon", "5")])
+def test_lo_que_va_en_cada_tachada(app, est, valores):
+    ctx(app, est["dueno"], est["est"])
+    assert por_tachada(app, est, *valores)
+
+
+@pytest.mark.parametrize("valores", [("0", None, None), ("NaN", None, None), ("25", "bolsa", None), ("25", None, "25"),
+                                     (None, "bolsa", "25"), ("25", "balde", "25"), ("25", "bolsa", "0")])
+def test_por_tachada_que_no_vale(app, est, valores):
+    ctx(app, est["dueno"], est["est"])
+    with pytest.raises(psycopg.errors.CheckViolation), app.transaction():
+        por_tachada(app, est, *valores)

@@ -2,6 +2,8 @@
 --   * orden_tachada lleva una fila por medida: cuántas y de cuántas ha. Sin filas, se calculan con el tanque y el caldo, como
 --     hasta ahora.
 --   * Con las tachadas dichas, el tanque y el caldo pueden faltar: rara vez se habla de litros.
+--   * De un producto se puede decir cuánto va en cada tachada («30 kilos de sulfato por tachada», «una bolsa por tanque») en vez
+--     de la dosis por ha.
 alter table public.orden_trabajo
   alter column tanque_l drop not null,
   alter column caldo_l_ha drop not null;
@@ -59,5 +61,18 @@ create constraint trigger orden_trabajo_con_que_calcular after insert on public.
   deferrable initially deferred
   for each row when (new.tanque_l is null or new.caldo_l_ha is null)
   execute function app.orden_trabajo_con_que_calcular();
+
+-- Lo que se dijo por tachada. dosis_ha queda igual, como la que resulta (el total ÷ las ha), para los costos y los promedios.
+alter table public.orden_insumo
+  add column por_tachada numeric(14, 4) check (por_tachada > 0),
+  add column envase text check (envase in ('bolsa', 'bidon')),
+  add column envase_trae numeric(12, 3) check (envase_trae > 0),
+  add constraint orden_insumo_envase check ((envase is null) = (envase_trae is null) and (envase is null or por_tachada is not null));
+comment on column public.orden_insumo.por_tachada is
+  'Cuánto va en cada tachada, sea del tamaño que sea, en la unidad del producto. Nulo: va por ha.';
+comment on column public.orden_insumo.envase_trae is
+  'Los kilos o litros de cada bolsa o bidón. La próxima orden con ese producto lo toma de acá.';
+select app.rechazar_no_finitos('public.orden_insumo');
+grant insert (por_tachada, envase, envase_trae) on public.orden_insumo to micampo_app;
 
 revoke execute on all functions in schema app from public;

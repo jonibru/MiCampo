@@ -24,7 +24,7 @@ import { masRecientes, sinCeros, ultimaDosis } from "../util/dosis";
 import { fechaCorta, hoy } from "../util/fechas";
 import { pagoDeLabor } from "../util/margen";
 import { formatearSinCeros, leerNumero, multiplicarTextos, sumarTextos } from "../util/numeros";
-import { calcularTachadas, litrosConTachadas, repartir } from "../util/tachadas";
+import { calcularTachadas, dosisQueResulta, litrosConTachadas, repartir } from "../util/tachadas";
 import { ETIQUETA_UNIDAD, soloStock } from "./labores/Insumos";
 import { BuscarInsumo, enLitrosOKilos } from "./ordenes/BuscarInsumo";
 
@@ -33,7 +33,7 @@ import { BuscarInsumo, enLitrosOKilos } from "./ordenes/BuscarInsumo";
 // "Crear orden" la guarda ahí mismo, sin otro formulario: no mueve stock ni costos hasta que esté hecha. Desde un lote es
 // "Calcular aplicación" y admite semillas, que son solo la cuenta; desde Cargar es la orden (`orden`).
 
-interface Renglon { id: number; producto: ProductoConStock; dosis: string; por: UnidadInsumo }
+interface Renglon { id: number; producto: ProductoConStock; dosis: string; por: UnidadInsumo; /** La cantidad es de cada tachada, no por ha. */ deTachada?: boolean }
 type Errores = Record<string, string>;
 
 const CATEGORIAS: [CategoriaProducto, string][] = [
@@ -157,16 +157,19 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
   const litros = lasDichas ? litrosConTachadas(lasDichas, dichos, cargado) : { tanque: litrosTanque, caldo: litrosCaldo };
   const noCierra = reparto && "error" in reparto ? reparto.error : "error" in litros ? litros.error : null;
   const tachadas = conOrden && sup && conDosis && !noCierra && !("error" in litros) && (lasDichas || pedidas.length === 0)
-    ? calcularTachadas(sup, litros.tanque, litros.caldo, renglones.map((r) => ({ nombre: r.producto.nombre, unidad: r.producto.unidad, dosis_ha: numeroDeDosis(r.dosis)! })), lasDichas)
+    ? calcularTachadas(sup, litros.tanque, litros.caldo, renglones.map((r) => ({ nombre: r.producto.nombre, unidad: r.producto.unidad, dosis_ha: numeroDeDosis(r.dosis)!, por_tachada: r.deTachada ? numeroDeDosis(r.dosis) : null })), lasDichas)
     : null;
+  // Cuántas son, aunque falte alguna dosis: con eso, lo dicho por tachada da el total.
+  const sinProductos = sup && !noCierra && !("error" in litros) && (lasDichas || pedidas.length === 0) ? calcularTachadas(sup, litros.tanque, litros.caldo, [], lasDichas) : null;
+  const cuantasSon = sinProductos && !("error" in sinProductos) ? sinProductos.grupos!.reduce((s, g) => s + g.cantidad, 0) : null;
   // Cuánto hay que sacar para pagarla (24/12/2026): es un margen, solo para quien ve todo (RB-18).
   const calculadora = useCalculadora(loteId, !!loteId && !!yo.data && puedeVerTodo(yo.data)).data;
   const pago = calculadora && valores.data && tachadas && !("error" in tachadas)
     ? pagoDeLabor(calculadora, equipo, valores.data.servicios.find((s) => s.tipo_labor.codigo === `pulverizacion_${equipo}`)?.valor ?? null,
-        renglones.map((r) => ({ nombre: r.producto.nombre, dosis_ha: numeroDeDosis(r.dosis)!, precio: r.producto.precio_usd ?? null })))
+        renglones.map((r) => ({ nombre: r.producto.nombre, dosis_ha: r.deTachada ? dosisQueResulta(numeroDeDosis(r.dosis)!, cuantasSon!, sup!) : numeroDeDosis(r.dosis)!, precio: r.producto.precio_usd ?? null })))
     : null;
 
-  const firma = JSON.stringify([loteId, ha, equipo, tanque, caldo, filas, renglones.map((r) => [r.id, r.dosis])]);
+  const firma = JSON.stringify([loteId, ha, equipo, tanque, caldo, filas, renglones.map((r) => [r.id, r.dosis, r.deTachada])]);
   const errores: Errores = fallo?.firma === firma ? fallo.errores : {};
   useIrAlError(errores);
 
@@ -206,7 +209,7 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
       const datos: DatosOrden = {
         lote_id: loteId, equipo, ha: sup!, ...(lasDichas ? dichos : { tanque: litrosTanque, caldo: litrosCaldo }),
         ...(lasDichas && { tachadas: pedidas.map((p) => ({ cantidad: p.cantidad || null, ha: p.ha || null })) }),
-        insumos: renglones.map(({ producto: p, dosis }) => ({ producto_id: p.producto_id, catalogo_id: p.producto_id ? null : p.catalogo_id, dosis_ha: numeroDeDosis(dosis)! })),
+        insumos: renglones.map(({ producto: p, dosis, deTachada }) => ({ producto_id: p.producto_id, catalogo_id: p.producto_id ? null : p.catalogo_id, ...(deTachada ? { dosis_ha: null, por_tachada: numeroDeDosis(dosis)! } : { dosis_ha: numeroDeDosis(dosis)! }) })),
       };
       // Clave contra duplicados atada a los datos: la misma orden reintentada lleva la misma clave (RNF-01).
       const f = JSON.stringify(datos);
@@ -244,7 +247,7 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
         <h2 className="hoja__titulo">Qué vas a echar</h2>
         {renglones.map((r) => (
           // El stock es el de ahora; uno del catálogo todavía no tiene.
-          <Insumo key={r.id} renglon={{ ...r, producto: productos.find((p) => p.producto_id === r.producto.producto_id) ?? r.producto }} sup={sup} loteId={loteId} pendientes={pendientes}
+          <Insumo key={r.id} renglon={{ ...r, producto: productos.find((p) => p.producto_id === r.producto.producto_id) ?? r.producto }} sup={sup} cuantasSon={cuantasSon} loteId={loteId} pendientes={pendientes}
             error={errores[`dosis.${r.id}`] ?? errorDe(r.dosis)} cambiar={(c) => cambiar(r.id, c)} sacar={() => setRenglones(renglones.filter((x) => x.id !== r.id))} />
         ))}
         {renglones.length === 0 && ultima && (
@@ -348,12 +351,12 @@ const contenidoDe = (p: ProductoConStock, por: UnidadInsumo) =>
 
 /** Cuánto de ese producto llevan esas órdenes; null si no lo llevan. */
 function llevan(ordenes: Orden[], productoId: string | null): string | null {
-  const partes = ordenes.flatMap((o) => o.insumos.filter((i) => i.producto.id === productoId).map((i) => multiplicarTextos([i.dosis_ha, o.ha], 2) ?? "0"));
+  const partes = ordenes.flatMap((o) => o.insumos.filter((i) => i.producto.id === productoId).map((i) => (i.por_tachada ? o.tachadas.filas[o.insumos.indexOf(i)].total : multiplicarTextos([i.dosis_ha, o.ha], 2) ?? "0")));
   return partes.length > 0 ? sinCeros(sumarTextos(partes)) : null;
 }
 
-function Insumo({ renglon: r, sup, loteId, pendientes, error, cambiar, sacar }: {
-  renglon: Renglon; sup: string | null; loteId: string; pendientes: Orden[]; error?: string; cambiar: (c: Partial<Renglon>) => void; sacar: () => void;
+function Insumo({ renglon: r, sup, cuantasSon, loteId, pendientes, error, cambiar, sacar }: {
+  renglon: Renglon; sup: string | null; cuantasSon: number | null; loteId: string; pendientes: Orden[]; error?: string; cambiar: (c: Partial<Renglon>) => void; sacar: () => void;
 }) {
   const id = useId();
   const p = r.producto;
@@ -361,7 +364,8 @@ function Insumo({ renglon: r, sup, loteId, pendientes, error, cambiar, sacar }: 
   const maneras = ([p.unidad, "kg", "semilla"] as UnidadInsumo[]).filter((u, n, t) => t.indexOf(u) === n && (u === p.unidad || (p.unidad === "bolsa" && contenidoDe(p, u))));
   const negativo = Number(p.stock) < 0;
   const dosis = numeroDeDosis(r.dosis);
-  const cuenta = sup && dosis ? cobertura({ tenes: negativo ? "0" : p.stock, unidad: p.unidad, dosis, por: r.por, contenido: contenidoDe(p, r.por) }, sup) : null;
+  const tenes = negativo ? "0" : p.stock;
+  const cuenta = r.deTachada ? (dosis && cuantasSon ? cobertura({ tenes, unidad: p.unidad, dosis, por: r.por, contenido: null }, String(cuantasSon)) : null) : sup && dosis ? cobertura({ tenes, unidad: p.unidad, dosis, por: r.por, contenido: contenidoDe(p, r.por) }, sup) : null;
   const falta = cuenta && Number(cuenta.falta) > 0 ? conUnidad(sinCeros(cuenta.falta), p.unidad) : null;
   // Lo de las órdenes pendientes no se resta: se avisa, y la de este mismo lote se dice distinto para no armarla dos veces.
   const conEste = pendientes.filter((o) => o.insumos.some((i) => i.producto.id === p.producto_id));
@@ -375,7 +379,7 @@ function Insumo({ renglon: r, sup, loteId, pendientes, error, cambiar, sacar }: 
         <button type="button" className="mezcla__sacar" aria-label={`Sacar ${p.nombre}`} onClick={sacar}><Icono nombre="cerrar" tamano={20} /></button>
       </div>
       <div className="par aplicacion__cuenta">
-        <CampoNumero id={`${id}-dosis`} etiqueta="Dosis" aclaracion={`por ha de ${p.nombre}`} unidad={r.por === "semilla" ? "sem./ha" : `${r.por === "bolsa" ? "bol." : ETIQUETA_UNIDAD[r.por]}/ha`}
+        <CampoNumero id={`${id}-dosis`} etiqueta={r.deTachada ? "Por tachada" : "Dosis"} aclaracion={`${r.deTachada ? "" : "por ha "}de ${p.nombre}`} unidad={r.deTachada ? ETIQUETA_UNIDAD[r.por] : r.por === "semilla" ? "sem./ha" : `${r.por === "bolsa" ? "bol." : ETIQUETA_UNIDAD[r.por]}/ha`}
           valor={r.dosis} poner={(d) => cambiar({ dosis: d })} error={error} />
         <p className="aplicacion__lleva" role="status">
           <span>Lleva</span>
@@ -388,6 +392,14 @@ function Insumo({ renglon: r, sup, loteId, pendientes, error, cambiar, sacar }: 
             <button key={u} type="button" className={`boton boton--chico${r.por === u ? " boton--elegido" : ""}`} aria-pressed={r.por === u} onClick={() => r.por !== u && cambiar({ por: u, dosis: "" })}>
               {u === "kg" ? "kg/ha" : u === "semilla" ? "semillas/ha" : "bolsas/ha"}
             </button>
+          ))}
+        </div>
+      )}
+      {enLitrosOKilos(p) && (
+        <div className="opciones aplicacion__manera" role="group" aria-label={`Cómo decís cuánto va de ${p.nombre}`}>
+          {[false, true].map((t) => (
+            <button key={String(t)} type="button" className={`boton boton--chico${!!r.deTachada === t ? " boton--elegido" : ""}`} aria-pressed={!!r.deTachada === t}
+              onClick={() => !!r.deTachada !== t && cambiar({ deTachada: t, dosis: "" })}>{t ? "Por tachada" : "Por ha"}</button>
           ))}
         </div>
       )}

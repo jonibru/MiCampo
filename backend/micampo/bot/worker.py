@@ -104,7 +104,7 @@ from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.granos import Cosecha, SalidaGrano
 from micampo.bot.cargas.labor import Labor, es_cosecha, numeros_de_orden, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
-from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, es_la_misma, habla_de_la_mezcla, mezcla_dicha,
+from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, es_la_misma, habla_de_la_mezcla, mezcla_dicha, poner_por_tachada,
                                       pide_orden, pide_pdf, solo_la_orden)
 from micampo.bot.cargas.productos import UNIDAD_TEXTO
 from micampo.bot.cargas.silobolsa import CALCULADOS, Silobolsa
@@ -551,6 +551,8 @@ class Worker:
                 c.uso = c.uso.sumar(uso)
                 extracciones.append({"tipo": "cosecha", "fragmento": fragmento.fragmento, "extraido": extraido})
             datos = tipo.desde_extraccion(extraido, referencia)
+            if fragmento.tipo == "orden":
+                tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
             if fragmento.tipo == "labor":
                 tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
                 tipo.marcar_sueltos(datos, fragmento.fragmento)
@@ -559,6 +561,7 @@ class Worker:
                     extraido, uso = self.modelo.extraer("orden", fragmento.fragmento, contexto=self._contexto(c))
                     c.uso = c.uso.sumar(uso)
                     datos.update(mezcla_dicha(extraido))
+                    poner_por_tachada(datos["insumos"], extraido)
             cargas.append({"tipo": fragmento.tipo, "datos": datos, "estado": "pendiente"})
             if fragmento.tipo == "combustible" and sum(f.tipo == "combustible" for f in fragmentos) == 1:
                 entrega = tipo.entrega_aparte(datos, fragmento.fragmento)

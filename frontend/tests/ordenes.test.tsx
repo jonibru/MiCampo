@@ -173,6 +173,26 @@ describe("armar una orden", () => {
     expect(estadoSimulada().equipos).toEqual({});
   });
 
+  it("de un producto se puede decir cuánto va por tachada, y el total sale de cuántas son", async () => {
+    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
+    const usuario = await formulario();
+    await elegirLote(usuario, "lo-2");
+    await ponerProducto(usuario, "pr-1");
+    await ponerProducto(usuario, "pr-2", "3");
+    await usuario.click(within(screen.getByRole("group", { name: "Cómo decís cuánto va de Urea granulada" })).getByRole("button", { name: "Por tachada" }));
+    expect(campo("Por tachada de Urea granulada")).toHaveValue("");
+    await usuario.type(campo("Por tachada de Urea granulada"), "30");
+    await usuario.type(campo("Cuántas tachadas"), "2");
+    await usuario.type(campo("De cuántas ha"), "40");
+    await crear(usuario);
+    await screen.findByRole("heading", { level: 1, name: "Orden 001" });
+    expect(guardadas[0].cuerpo).toMatchObject({ insumos: [
+      { producto_id: "pr-1", catalogo_id: null, dosis_ha: "2.5" }, { producto_id: "pr-2", catalogo_id: null, dosis_ha: null, por_tachada: "30" }] });
+    const tabla = within(screen.getByRole("table", { name: "Qué va en cada tachada" }));
+    expect(tabla.getByRole("row", { name: /Urea/ })).toHaveTextContent(/30 kg por tachada\s*30 kg60 kg/);
+    expect(estadoSimulada().ordenes[0].insumos[1]).toMatchObject({ dosis_ha: "0.75", por_tachada: "30" });
+  });
+
   it("con el tanque cargado, unas tachadas más grandes bajan el caldo y no lo mandan como dicho", async () => {
     conTanque();
     const guardadas = pedidos("POST", /^\/api\/ordenes$/);

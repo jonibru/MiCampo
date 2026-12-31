@@ -65,7 +65,7 @@ def guardar(cliente, e, quien="h_dueno", **kw):
 
 def test_se_guarda_se_lista_y_se_abre(cliente, est):
     o = guardar(cliente, est, "h_encargado")
-    fila = lambda nombre, dosis, *n: {"nombre": nombre, "unidad": "l", "dosis_ha": dosis,
+    fila = lambda nombre, dosis, *n: {"nombre": nombre, "unidad": "l", "dosis_ha": dosis, "por_tachada": None, "envases": None,
                                       "partes": [n[0], n[1]], "llena": n[0], "ultima": n[1],
                                       "total": n[2]}
     assert o.pop("texto_whatsapp").startswith("*Orden de pulverización*\nCampo, Las 80: 80 ha\n2 tachadas de 30 ha")
@@ -74,7 +74,7 @@ def test_se_guarda_se_lista_y_se_abre(cliente, est):
         "lote": {"id": str(est["lote"]), "nombre": "Las 80", "campo": "Campo"}, "ha": "80",
         "equipo": {"codigo": "mosquito", "nombre": "Mosquito"}, "tanque": "3000", "caldo": "100",
         "estado": "pendiente", "labor": None,
-        "insumos": [{"producto": {"id": est[c], "nombre": n, "unidad": "l"}, "dosis_ha": d} for c, n, d in (
+        "insumos": [{"producto": {"id": est[c], "nombre": n, "unidad": "l"}, "dosis_ha": d, "por_tachada": None} for c, n, d in (
             ("glifosato", "Glifosato 66%", "2.5"), ("sulfentrazone", "Sulfentrazone", "1"), ("aceite", "Aceite metilado", "1"))],
         "tachadas": {"resumen": "2 tachadas de 30 ha y 1 de 20 ha", "dichas": False, "con_agua": True,
                      "grupos": [{"cantidad": 2, "ha": "30"}, {"cantidad": 1, "ha": "20"}], "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
@@ -106,6 +106,8 @@ def test_no_lleva_ningun_importe(cliente, est):
     ({"tachadas": [{"cantidad": "1.5", "ha": "40"}]}, "tachadas.0.cantidad",
      "La cantidad de tachadas tiene que ser un número entero."),
     ({"tachadas": "2 de 40"}, "tachadas", "Las tachadas tienen que ir en una lista."),
+    ({"insumos": [{"producto_id": str(uuid.uuid4()), "por_tachada": "0"}]}, "insumos.0.por_tachada",
+     "Lo que va en cada tachada tiene que ser más que cero."),
     ({"insumos": []}, "insumos", "Agregá al menos un producto."),
     ({"insumos": "glifosato"}, "insumos", "Los productos tienen que ir en una lista."),
     ({"insumos": [{"producto_id": str(uuid.uuid4()), "dosis_ha": "1"}]}, "insumos.0.producto_id", "El producto no existe."),
@@ -115,6 +117,14 @@ def test_no_lleva_ningun_importe(cliente, est):
 def test_mensajes_del_contrato(cliente, est, cambio, campo, mensaje):
     r = cliente.post("/api/ordenes", json=cuerpo(est, **cambio), headers=con_clave(est["h_dueno"]))
     assert (r.status_code, r.json()["campo"], r.json()["mensaje"]) == (422, campo, mensaje)
+
+
+def test_lo_que_va_por_tachada_en_vez_de_la_dosis(cliente, est):
+    o = guardar(cliente, est, insumos=[{"producto_id": est["glifosato"], "dosis_ha": "2.5"},
+                                       {"producto_id": est["aceite"], "dosis_ha": None, "por_tachada": "2"}])
+    assert [(i["dosis_ha"], i["por_tachada"]) for i in o["insumos"]] == [("2.5", None), ("0.075", "2")]
+    f = o["tachadas"]["filas"][1]
+    assert (f["por_tachada"], f["partes"], f["total"]) == ("2", ["2", "2"], "6")
 
 
 def test_con_las_tachadas_dichas_el_tanque_y_el_caldo_pueden_faltar(cliente, est):

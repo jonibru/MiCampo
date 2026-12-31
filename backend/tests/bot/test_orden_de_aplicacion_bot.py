@@ -130,10 +130,15 @@ def test_fue_ayer_contesta_la_pregunta(fumigar, decir, est):
     assert "el miércoles 2/12/2026" in decir("fue ayer", carga="labor", fecha_dicha="ayer")[0].texto
 
 
-def test_lo_que_falta_para_la_orden_se_pregunta(fumigar, decir, est):
+def test_sin_decir_con_que_la_orden_va_con_mosquito(fumigar, decir, est):
     fumigar(VAMOS, "aplicacion", equipo=None)
-    assert decir("la orden")[0].texto == "¿Con qué se aplica?"
-    assert decir("mosquito")[0].texto == TEXTO
+    assert decir("la orden")[0].texto == TEXTO
+
+
+def test_lo_dicho_por_tachada_no_se_pierde(fumigar, decir, modelo, est):
+    texto = "vamos a fumigar Las 80 con 30 kilos de sulfato por tachada"
+    fumigar(texto, "aplicacion", insumos=[{"producto": "sulfato", "por_tachada": 30, "unidad": "kg"}])
+    assert decir("la orden")[0].texto.count("Sulfato: 30 kg\n") == 2
 
 
 def test_un_numero_sin_decir_por_ha_es_la_dosis_de_la_orden(fumigar, decir, pool, est):

@@ -1,4 +1,4 @@
-nombre = "A la orden le falta el equipo y las tachadas: se preguntan de a uno, sin hablar de litros"
+nombre = "A la orden le faltan las tachadas: se preguntan sin hablar de litros, y va con el mosquito"
 origen = "Diseño de las mejoras de diciembre, punto B"
 causa = "ninguna"
 
@@ -9,10 +9,6 @@ unidad = "l"
 
 [[turnos]]
 persona = "Armame una orden para el plaguero para el lote molino, cipermetrina dos litros"
-contiene = ["¿Con qué se aplica?"]
-
-[[turnos]]
-persona = "Con el dron"
 contiene = ["¿De cuántas ha es cada tachada?"]
 
 [[turnos]]

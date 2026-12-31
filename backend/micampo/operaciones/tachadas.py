@@ -3,7 +3,7 @@
 Las ha de cada tachada son las que se dicen («2 de 55», pedido del 31/12/2026). Si no se dicen, una tachada es un tanque
 lleno: rinde tanque ÷ caldo hectáreas; las llenas son las que entran enteras y la última lleva lo que queda. De cada
 producto va dosis × ha de la tachada, y el agua es el caldo menos los productos líquidos (los que van en kilos no
-descuentan). Se calcula con fracciones exactas y se redondea recién al final.
+descuentan). Lo que se dijo por tachada («30 kilos por tanque») va igual en todas. Se calcula con fracciones exactas y se redondea recién al final.
 
 El panel hace la misma cuenta mientras se escribe (frontend/src/util/tachadas.ts): los dos se prueban con los mismos
 casos (tests/unit/casos_tachadas.json).
@@ -91,12 +91,15 @@ def repartir(ha: Decimal, pedidas: list[Pedida]) -> list[Decimal]:
     return fijas
 
 
-def calcular(ha: Decimal, tanque_l: Decimal | None, caldo_l_ha: Decimal | None, productos: list[tuple[str, Decimal]],
+def calcular(ha: Decimal, tanque_l: Decimal | None, caldo_l_ha: Decimal | None, productos: list[tuple],
              tachadas: list[Decimal] | None = None) -> Tachadas:
-    """productos: (unidad, dosis por ha), en litros ('l') o kilos ('kg'). Rechaza los que no entran en el caldo.
+    """productos: (unidad, dosis por ha), en litros ('l') o kilos ('kg'), o (unidad, None, cuánto va en cada tachada). Rechaza los
+    que no entran en el caldo.
     tachadas: las ha de cada una, si se dijeron. Ahí el caldo puede faltar: es el tanque lleno en la más grande, y sin tanque
     no se dice cuánta agua va."""
-    liquidos = sum((dosis for unidad, dosis in productos if unidad == "l"), Decimal(0))
+    productos = [(p[0], *((Fraction(0), Fraction(p[2])) if len(p) > 2 and p[2] is not None else (Fraction(p[1]), Fraction(0))))
+                 for p in productos]             # (unidad, por ha, por tachada)
+    liquidos, fijos = (sum((p[n] for p in productos if p[0] == "l"), Fraction(0)) for n in (1, 2))
     if tachadas:
         mayor = max(tachadas)
         caldo = Fraction(caldo_l_ha) if caldo_l_ha else Fraction(tanque_l) / Fraction(mayor) if tanque_l else None
@@ -104,10 +107,10 @@ def calcular(ha: Decimal, tanque_l: Decimal | None, caldo_l_ha: Decimal | None, 
         caldo = Fraction(caldo_l_ha)
     if caldo is not None and liquidos > caldo:
         if tachadas and not caldo_l_ha:
-            raise ErrorValidacion(f"Los productos suman {numero_legible(liquidos, 3)} litros por ha: en una tachada de "
+            raise ErrorValidacion(f"Los productos suman {numero_legible(_redondo(liquidos, _CC), 3)} litros por ha: en una tachada de "
                                   f"{numero_legible(mayor)} ha no entran en el tanque de {numero_legible(tanque_l)} litros.",
                                   "tachadas", codigo="caldo_chico")
-        raise ErrorValidacion(f"Los productos suman {numero_legible(liquidos, 3)} litros por ha y el caldo es de "
+        raise ErrorValidacion(f"Los productos suman {numero_legible(_redondo(liquidos, _CC), 3)} litros por ha y el caldo es de "
                               f"{numero_legible(caldo_l_ha)}. Revisá las dosis o el caldo.", "caldo", codigo="caldo_chico")
     if tachadas:
         medidas = [(tachadas.count(m), Fraction(m)) for m in dict.fromkeys(tachadas)]
@@ -120,16 +123,23 @@ def calcular(ha: Decimal, tanque_l: Decimal | None, caldo_l_ha: Decimal | None, 
         medidas = ([(llenas, por_tachada)] if llenas else []) + ([(1, resto)] if hay_ultima else [])
         llena, ultima = 0 if llenas else None, len(medidas) - 1 if hay_ultima else None
     grupos = tuple((n, _redondo(cada, _HA)) for n, cada in medidas)
+    cuantas = sum(n for n, _ in medidas)
+    for _, cada in medidas if caldo is not None and fijos else ():
+        if liquidos * cada + fijos > caldo * cada:
+            raise ErrorValidacion(f"En una tachada de {numero_legible(_redondo(cada, _HA))} ha los productos suman "
+                                  f"{numero_legible(_redondo(liquidos * cada + fijos, _CC), 3)} litros y no entran: lleva "
+                                  f"{numero_legible(_redondo(caldo * cada, _CC), 3)} litros en total.", "tachadas", codigo="caldo_chico")
 
-    def fila(d: Fraction, paso: Decimal) -> Fila:
-        partes = tuple(_redondo(d * cada, paso) for _, cada in medidas)
-        return Fila(partes, _redondo(d * Fraction(ha), paso), None if llena is None else partes[llena],
+    def fila(d: Fraction, fijo: Fraction, paso: Decimal) -> Fila:
+        partes = tuple(_redondo(d * cada + fijo, paso) for _, cada in medidas)
+        return Fila(partes, _redondo(d * Fraction(ha) + fijo * cuantas, paso), None if llena is None else partes[llena],
                     None if ultima is None else partes[ultima])
 
-    agua = None if caldo is None else caldo - Fraction(liquidos)
+    agua = None if caldo is None else caldo - liquidos
     return Tachadas(grupos, bool(tachadas), 0 if llena is None else grupos[llena][0], None if llena is None else grupos[llena][1],
-                    None if ultima is None else grupos[ultima][1], [fila(Fraction(dosis), _CC) for _, dosis in productos],
-                    None if agua is None else fila(agua, _AGUA), None if agua is None else _redondo(agua, _AGUA),
+                    None if ultima is None else grupos[ultima][1], [fila(dosis, fijo, _CC) for _, dosis, fijo in productos],
+                    None if agua is None else fila(agua, -fijos, _AGUA),
+                    None if agua is None else _redondo(agua - fijos * cuantas / Fraction(ha), _AGUA),
                     None if caldo is None else _redondo(caldo, _HA))
 
 

@@ -75,7 +75,7 @@ export function TablaTachadas({ tachadas: t }: { tachadas: Tachadas }) {
             const agua = conAgua && n === t.filas.length - 1;
             return (
               <tr key={n}>
-                <th scope="row">{f.nombre}{!agua && <small>{formatearSinCeros(f.dosis_ha)} {f.unidad}/ha</small>}</th>
+                <th scope="row">{f.nombre}{!agua && <small>{f.por_tachada ? `${formatearSinCeros(f.por_tachada)} ${f.unidad} por tachada${f.envases ? ` (${f.envases})` : ""}` : `${formatearSinCeros(f.dosis_ha)} ${f.unidad}/ha`}</small>}</th>
                 {columnas.map((c) => <td key={c.titulo}>{formatearSinCeros(c.valor(f))} {f.unidad}</td>)}
               </tr>
             );
