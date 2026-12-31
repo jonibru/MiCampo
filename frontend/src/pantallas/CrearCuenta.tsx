@@ -67,7 +67,7 @@ export function CrearCuenta() {
   return (
     <main className="centrado registro">
       <Paisaje />
-      <div className="marca"><Link to="/" aria-label="Volver a la bienvenida"><img src={logo} alt="Mi Campo" width={840} height={299} /></Link></div>
+      <div className="marca"><Link to="/" aria-label="Volver al ingreso"><img src={logo} alt="Mi Campo" width={840} height={299} /></Link></div>
       {creada ? (
         <section className="hoja">
           <h1 className="hoja__titulo">Cuenta creada</h1>
@@ -97,9 +97,9 @@ export function CrearCuenta() {
           <Terminos />
           <button className="boton boton--principal" type="submit" disabled={enviando}>{enviando ? "Creando la cuenta…" : "Crear cuenta"}</button>
           {enviando && <Demora />}
+          <p className="centrado__enlace">¿Ya tenés cuenta? <Link to="/entrar">Entrar</Link></p>
         </form>
       )}
-      {!creada && <p className="centrado__enlace">¿Ya tenés cuenta? <Link to="/entrar">Entrar</Link></p>}
     </main>
   );
 }

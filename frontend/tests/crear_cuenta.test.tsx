@@ -39,17 +39,18 @@ async function conCuentaNueva() {
 const nueva = () => Object.values(estadoSimulada().usuarios).find((u) => u.nombre === "Juana Pérez")!;
 
 describe("Crear cuenta", () => {
-  it("la bienvenida ofrece ambos accesos y el logo vuelve a la bienvenida", async () => {
+  it("sin sesión se ve directo el ingreso, y de ahí se va a crear la cuenta y se vuelve", async () => {
     const { usuario } = abrir(null, "/");
-    const registrarme = await screen.findByRole("link", { name: "Registrarme" });
-    expect(screen.queryByText(/Lluvias, labores/)).not.toBeInTheDocument();
-    await usuario.click(registrarme);
-    expect(screen.getByRole("heading", { name: "Crear cuenta" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Ingresar" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Contraseña")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+    expect(screen.getByText(/¿Tenés una invitación\?/)).toBeInTheDocument();
+    await usuario.click(screen.getByRole("link", { name: "Crear cuenta" }));
     const formulario = screen.getByRole("form", { name: "Crear cuenta" });
     expect([...formulario.querySelectorAll("label")].map((l) => l.textContent)).toEqual(Object.keys(DATOS));
-    await usuario.click(screen.getByRole("link", { name: "Volver a la bienvenida" }));
-    await usuario.click(screen.getByRole("link", { name: "Iniciar sesión" }));
-    expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+    await usuario.click(screen.getByRole("link", { name: "Volver al ingreso" }));
+    expect(screen.getByRole("heading", { name: "Ingresar" })).toBeInTheDocument();
   });
 
   it("se llega desde Entrar y se vuelve", async () => {

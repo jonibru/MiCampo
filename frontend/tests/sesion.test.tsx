@@ -39,7 +39,6 @@ describe("entrar", () => {
 
   it("al entrar ve el Inicio de su establecimiento, y en Más su cuenta", async () => {
     const { usuario } = abrir(null, "/");
-    await usuario.click(await screen.findByRole("link", { name: "Iniciar sesión" }));
     await usuario.type(await screen.findByLabelText("Email"), "Encargado@Prueba.com ");
     await usuario.type(screen.getByLabelText("Contraseña"), "una-clave-larga");
     await usuario.click(screen.getByRole("button", { name: "Entrar" }));

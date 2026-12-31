@@ -818,13 +818,6 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .centrado .hoja { padding: clamp(1rem, 3vw, 2rem); }
 .centrado h1.hoja__titulo { font-size: var(--letra-titulo); margin-bottom: 1.25rem; }
 .centrado input { border-radius: var(--radio-chico); }
-.bienvenida { padding-bottom: 24svh; text-align: center; color: var(--claro-sobre-monte); }
-.bienvenida .marca { margin: 0 0 2rem; }
-.bienvenida .marca img { width: min(22rem, 78vw); }
-.bienvenida .acciones { width: min(100%, 20rem); align-self: center; gap: 0.875rem; }
-.bienvenida .boton { font-size: var(--letra); border-color: var(--blanco); }
-.bienvenida .bienvenida__entrar { background: var(--monte); color: var(--blanco); }
-.bienvenida .bienvenida__entrar:is(:hover, :active) { background: var(--monte-claro); border-color: var(--blanco); }
 .registro .marca { margin-bottom: var(--espacio); }
 .registro .marca img { width: 10rem; }
 .registro__campos { display: grid; gap: 0.875rem 1.25rem; margin-bottom: 1rem; }
@@ -835,9 +828,9 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   .registro__campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .registro .marca img { width: 12rem; }
 }
-/* El enlace a la otra pantalla de ingreso, sobre el verde */
-.centrado__enlace { align-self: center; margin: 0; padding: 0 0.875rem; border-radius: var(--radio-boton); background: rgb(18 60 45 / 0.86); color: var(--blanco); text-align: center; }
-.centrado__enlace a { display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 0.375rem; color: var(--amarillo); font-weight: var(--peso-fuerte); text-underline-offset: 0.2em; }
+/* El enlace a la otra pantalla de acceso, discreto al pie de la hoja */
+.centrado__enlace { margin: 0.75rem 0 -0.5rem; font-size: var(--letra-chica); }
+.centrado__enlace a { display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 0.25rem; color: var(--verde); font-weight: var(--peso-fuerte); text-underline-offset: 0.2em; }
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Etiqueta chica junto a un nombre (por ejemplo, "Archivado") */
