@@ -79,20 +79,20 @@ export function CrearCuenta() {
           <h1 className="hoja__titulo">Crear cuenta</h1>
           {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
           <div className="registro__campos">
-            <CampoTexto {...campo("codigo")} etiqueta="Código de invitación" placeholder="XXXX-XXXX-XXXX"
-              autoComplete="off" autoCapitalize="characters" spellCheck={false} />
-            <CampoTexto {...campo("establecimiento")} etiqueta="Establecimiento" placeholder="Ej. La Esperanza"
-              autoComplete="organization" autoCapitalize="words" />
-            <CampoTexto {...campo("nombre")} etiqueta="Nombre y apellido" placeholder="Ej. Ana Pérez" autoComplete="name" autoCapitalize="words" />
-            <CampoTexto {...campo("telefono")} etiqueta="Celular (WhatsApp)" placeholder="Ej. 3735 401122" type="tel" autoComplete="tel" />
             <CampoTexto {...campo("email")} etiqueta="Correo electrónico" placeholder="nombre@ejemplo.com" type="email" inputMode="email" autoComplete="email"
               autoCapitalize="none" spellCheck={false} />
+            <CampoTexto {...campo("nombre")} etiqueta="Nombre y apellido" placeholder="Ej. Ana Pérez" autoComplete="name" autoCapitalize="words" />
+            <CampoTexto {...campo("telefono")} etiqueta="Celular (WhatsApp)" placeholder="Ej. 3735 401122" type="tel" autoComplete="tel" />
+            <CampoTexto {...campo("establecimiento")} etiqueta="Establecimiento" placeholder="Ej. La Esperanza"
+              autoComplete="organization" autoCapitalize="words" />
             <CampoTexto {...campo("clave")} etiqueta="Contraseña" placeholder="8 caracteres o más" type={verClave ? "text" : "password"}
               autoComplete="new-password" autoCapitalize="none" spellCheck={false}>
               <button type="button" className="con-ver__boton" aria-pressed={verClave} aria-label="Ver la contraseña" onClick={() => setVerClave(!verClave)}>
                 {verClave ? "Ocultar" : "Ver"}
               </button>
             </CampoTexto>
+            <CampoTexto {...campo("codigo")} etiqueta="Código de invitación" placeholder="XXXX-XXXX-XXXX"
+              autoComplete="off" autoCapitalize="characters" spellCheck={false} />
           </div>
           <Terminos />
           <button className="boton boton--principal" type="submit" disabled={enviando}>{enviando ? "Creando la cuenta…" : "Crear cuenta"}</button>

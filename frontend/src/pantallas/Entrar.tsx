@@ -11,7 +11,6 @@ export function Bienvenida() {
     <main className="centrado bienvenida">
       <Paisaje />
       <h1 className="marca"><img src={logo} alt="Mi Campo" width={840} height={299} /></h1>
-      <p>Lluvias, labores y stock de tu campo</p>
       <nav className="acciones" aria-label="Acceso">
         <Link className="boton" to="/crear-cuenta">Registrarme</Link>
         <Link className="boton bienvenida__entrar" to="/entrar">Iniciar sesión</Link>

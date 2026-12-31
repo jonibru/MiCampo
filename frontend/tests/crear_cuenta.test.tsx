@@ -9,12 +9,12 @@ import { abrir } from "./abrir";
 import { AHORA, servidor } from "./preparar";
 
 const DATOS: Record<string, string> = {
-  "Código de invitación": INVITACION_PRUEBA,
-  "Establecimiento": "La Nueva",
+  "Correo electrónico": "juana@prueba.com",
   "Nombre y apellido": "Juana Pérez",
   "Celular (WhatsApp)": "3735 401122",
-  "Correo electrónico": "juana@prueba.com",
+  "Establecimiento": "La Nueva",
   Contraseña: "una-clave-larga",
+  "Código de invitación": INVITACION_PRUEBA,
 };
 
 type Usuario = ReturnType<typeof abrir>["usuario"];
@@ -41,8 +41,12 @@ const nueva = () => Object.values(estadoSimulada().usuarios).find((u) => u.nombr
 describe("Crear cuenta", () => {
   it("la bienvenida ofrece ambos accesos y el logo vuelve a la bienvenida", async () => {
     const { usuario } = abrir(null, "/");
-    await usuario.click(await screen.findByRole("link", { name: "Registrarme" }));
+    const registrarme = await screen.findByRole("link", { name: "Registrarme" });
+    expect(screen.queryByText(/Lluvias, labores/)).not.toBeInTheDocument();
+    await usuario.click(registrarme);
     expect(screen.getByRole("heading", { name: "Crear cuenta" })).toBeInTheDocument();
+    const formulario = screen.getByRole("form", { name: "Crear cuenta" });
+    expect([...formulario.querySelectorAll("label")].map((l) => l.textContent)).toEqual(Object.keys(DATOS));
     await usuario.click(screen.getByRole("link", { name: "Volver a la bienvenida" }));
     await usuario.click(screen.getByRole("link", { name: "Iniciar sesión" }));
     expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
@@ -78,7 +82,7 @@ describe("Crear cuenta", () => {
     await crear(usuario);
     for (const campo of Object.keys(DATOS)) expect(screen.getByLabelText(campo)).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Código de invitación")).toHaveAccessibleDescription("Falta el código de invitación.");
-    expect(screen.getByLabelText("Código de invitación")).toHaveFocus();
+    expect(screen.getByLabelText("Correo electrónico")).toHaveFocus();
     await completar(usuario, { Contraseña: "corta" });
     await crear(usuario);
     expect(screen.getByLabelText("Contraseña")).toHaveAccessibleDescription(/8 caracteres o más/);

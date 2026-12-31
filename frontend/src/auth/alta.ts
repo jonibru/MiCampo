@@ -1,5 +1,5 @@
 // Mismos formatos que operaciones/cuenta.py. El servidor comprueba además la invitación y los datos repetidos.
-export const VACIO = { codigo: "", establecimiento: "", nombre: "", telefono: "", email: "", clave: "" };
+export const VACIO = { email: "", nombre: "", telefono: "", establecimiento: "", clave: "", codigo: "" };
 export type Campo = keyof typeof VACIO;
 export type Errores = Partial<Record<Campo | "general", string>>;
 export const CAMPOS = Object.keys(VACIO) as Campo[];

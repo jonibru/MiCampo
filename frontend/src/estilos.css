@@ -819,9 +819,8 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .centrado h1.hoja__titulo { font-size: var(--letra-titulo); margin-bottom: 1.25rem; }
 .centrado input { border-radius: var(--radio-chico); }
 .bienvenida { padding-bottom: 24svh; text-align: center; color: var(--claro-sobre-monte); }
-.bienvenida .marca { margin: 0; }
+.bienvenida .marca { margin: 0 0 2rem; }
 .bienvenida .marca img { width: min(22rem, 78vw); }
-.bienvenida p { margin: 1rem 0 2rem; text-wrap: balance; }
 .bienvenida .acciones { width: min(100%, 20rem); align-self: center; gap: 0.875rem; }
 .bienvenida .boton { font-size: var(--letra); border-color: var(--blanco); }
 .bienvenida .bienvenida__entrar { background: var(--monte); color: var(--blanco); }
@@ -931,9 +930,9 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* El chimango que llena un camión (29/12/2026). Los colores son solo del dibujo: blanco y chapa galvanizada sobre el verde monte. */
 .chimango {
   --chapa: #c3cbca; --chapa-oscura: #8a9695; --chapa-clara: #d9dfdd; --grano: #cfae74; --goma: #0a1d16;
-  display: block; width: 70%; height: auto; margin: 0 auto 1.25rem;
+  display: block; width: 56%; height: auto; margin: 0 auto 1.25rem;
 }
-@media (min-width: 900px) { .chimango { width: 85%; } }
+@media (min-width: 900px) { .chimango { width: 68%; } }
 .chimango * { animation: 7s linear -1s infinite; }
 .chimango__suelo { fill: #7b8f86; }
 .chimango__fondo { fill: #0d3023; }
