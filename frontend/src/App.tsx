@@ -88,6 +88,7 @@ export function App() {
     return (
       <Routes>
         <Route path="/crear-cuenta" element={<CrearCuenta />} />
+        {/* Todo lo demás pide ingresar en la misma dirección: al entrar se sigue al destino. */}
         <Route path="*" element={<Entrar />} />
       </Routes>
     );

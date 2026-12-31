@@ -801,17 +801,36 @@ li:last-child > .lista__enlace { border-bottom: 0; }
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
 
-/* Entrar y Crear cuenta: el logo (letras blancas, sin fondo) sobre el verde monte, con el campo dibujado abajo */
-.centrado { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; padding: var(--espacio); max-width: 28rem; margin: 0 auto; }
-.centrado::before { content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none; background: var(--monte); }
-.centrado > .paisaje { position: fixed; inset: auto 0 0; width: 100%; height: 40dvh; opacity: 1; -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
+/* Acceso: el paisaje sigue al pie del formulario aunque crezca al abrir los términos o mostrar errores. */
+.centrado {
+  --radio: 0.625rem; --radio-boton: var(--radio-chico); --ancho-acceso: 26rem;
+  min-height: 100dvh; display: flex; flex-direction: column; justify-content: center;
+  padding: var(--espacio) max(var(--espacio), (100% - var(--ancho-acceso)) / 2);
+  position: relative; isolation: isolate; background: var(--monte);
+}
+.centrado > .paisaje {
+  inset: auto 0 0; width: 100%; height: min(40svh, 52vw);
+  -webkit-mask-image: linear-gradient(transparent, #000 30%); mask-image: linear-gradient(transparent, #000 30%);
+}
 .marca { margin: 0 0 1.5rem; text-align: center; line-height: 0; }
-.marca img { width: min(17.5rem, 80%); height: auto; }
-.centrado .hoja { padding: 1.125rem; }
-.centrado h1.hoja__titulo { margin-bottom: 0.875rem; }
-/* El enlace a la otra pantalla de ingreso, sobre el verde */
-.centrado__enlace { align-self: center; margin: 0; padding: 0 0.875rem; border-radius: var(--radio-boton); background: rgb(18 60 45 / 0.86); color: var(--blanco); text-align: center; }
-.centrado__enlace a { display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 0.375rem; color: var(--amarillo); font-weight: var(--peso-fuerte); text-underline-offset: 0.2em; }
+.marca a { display: inline-block; }
+.marca img { width: min(14rem, 65vw); height: auto; }
+.centrado .hoja { padding: clamp(1rem, 3vw, 2rem); }
+.centrado h1.hoja__titulo { font-family: var(--fuente); font-style: normal; font-weight: var(--peso-medio); font-size: var(--letra-grande); letter-spacing: -0.015em; margin-bottom: 1.125rem; }
+.centrado input { border-radius: var(--radio-chico); }
+.registro .marca { margin-bottom: var(--espacio); }
+.registro .marca img { width: 10rem; }
+.registro__campos { display: grid; gap: 0.875rem 1.25rem; margin-bottom: 1rem; }
+.registro .campo { min-width: 0; margin: 0; gap: 0.25rem; }
+.registro .campo label { font-size: var(--letra-chica); }
+@media (min-width: 44rem) {
+  .registro { --ancho-acceso: 44rem; }
+  .registro__campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .registro .marca img { width: 12rem; }
+}
+/* El enlace a la otra pantalla de acceso, discreto al pie de la hoja */
+.centrado__enlace { margin: 0.75rem 0 -0.5rem; font-size: var(--letra-chica); }
+.centrado__enlace a { display: inline-flex; align-items: center; min-height: var(--toque); padding: 0 0.25rem; color: var(--verde); font-weight: var(--peso-fuerte); text-underline-offset: 0.2em; }
 .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Etiqueta chica junto a un nombre (por ejemplo, "Archivado") */
@@ -904,8 +923,9 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 /* El chimango que llena un camión (29/12/2026). Los colores son solo del dibujo: blanco y chapa galvanizada sobre el verde monte. */
 .chimango {
   --chapa: #c3cbca; --chapa-oscura: #8a9695; --chapa-clara: #d9dfdd; --grano: #cfae74; --goma: #0a1d16;
-  display: block; width: 100%; height: auto; margin-bottom: 1.25rem;
+  display: block; width: 56%; height: auto; margin: 0 auto 1.25rem;
 }
+@media (min-width: 900px) { .chimango { width: 68%; } }
 .chimango * { animation: 7s linear -1s infinite; }
 .chimango__suelo { fill: #7b8f86; }
 .chimango__fondo { fill: #0d3023; }

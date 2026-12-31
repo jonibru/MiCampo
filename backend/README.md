@@ -301,7 +301,7 @@ Si agregás una tabla y no la protegés con `app.proteger_tabla(...)`, `tests/db
 
 ## Crear cuentas (RF-23, RNF-19)
 
-La persona crea su cuenta y su establecimiento en el panel (Entrar → Crear cuenta) con un código de invitación. Decisiones en `docs/decisiones-para-el-google-doc.md`.
+La persona toca **Crear cuenta** en la pantalla de ingreso y crea su cuenta y su establecimiento con un código de invitación. En el piloto entra de inmediato, sin confirmar el correo. El bot queda pendiente hasta verificar el celular desde Inicio. Decisiones en `docs/decisiones-para-el-google-doc.md`.
 
 **Preparar el entorno, una vez:**
 

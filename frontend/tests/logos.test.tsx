@@ -14,10 +14,10 @@ const raiz = resolve(__dirname, "..");
 const publico = (archivo: string) => resolve(raiz, "public", archivo.replace(/^\//, ""));
 
 describe("logo Mi Campo", () => {
-  it("en Entrar, como título de la pantalla", async () => {
-    abrir(null);
-    const titulo = await screen.findByRole("heading", { level: 1 });
-    expect(within(titulo).getByRole("img", { name: "Mi Campo" })).toBeInTheDocument();
+  it("en el ingreso, arriba del formulario", async () => {
+    abrir(null, "/");
+    await screen.findByRole("heading", { name: "Ingresar" });
+    expect(screen.getByRole("img", { name: "Mi Campo" })).toBeInTheDocument();
   });
 
   it("acompaña la espera de sesión y de cuenta, incluso si se demora", async () => {

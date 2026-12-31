@@ -113,7 +113,10 @@ Crea la cuenta de acceso, el usuario y su establecimiento con un código de invi
 
 Responde 201 con el teléfono como quedó guardado: `{ "telefono": "+5493735401122" }`. Después el panel entra con el email y la contraseña.
 
-- `codigo`: da igual con o sin guiones, en mayúsculas o minúsculas.
+- `codigo`: 12 caracteres del alfabeto de invitaciones. Admite guiones, espacios y minúsculas.
+- `nombre` y `establecimiento`: hasta 80 caracteres. El nombre lleva al menos una letra y el establecimiento al menos una letra o un número.
+- `email`: hasta 254 caracteres, con dominio completo.
+- `clave`: al menos 8 caracteres, alguno visible, y hasta 72 bytes en UTF-8.
 - `telefono`: de Argentina, escrito de cualquiera de las formas usuales (con 0, con 15, con +54); de otro país, con `+` y el código.
 - `terminos_version`: la del texto que se mostró (`frontend/src/terminos.ts`). Se guarda con la fecha.
 - Se crea todo o nada. Con cualquier error el código sigue sirviendo.
@@ -1528,7 +1531,7 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
 - El tipo de cambio actual es fijo (1000): nunca da "Todavía no hay tipo de cambio cargado." ni "No hay tipo de cambio cargado para el …".
 - Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
-- Crear cuenta: normaliza el teléfono más simple que el backend, no vence los códigos y no tiene límite de intentos. Una cuenta nueva ve el nombre de su establecimiento pero los datos del único que hay. No hay bot que active el WhatsApp: la tarjeta queda en Inicio.
+- Crear cuenta: no vence los códigos y no tiene límite de intentos. Una cuenta nueva ve el nombre de su establecimiento pero los datos del único que hay. No hay bot que active el WhatsApp: la tarjeta queda en Inicio.
 - En el historial, toda anulación figura hecha desde el panel y no hay cargas del administrador.
 
 ## Decidido (4/12/2026)
