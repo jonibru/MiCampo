@@ -238,6 +238,8 @@ h1.hoja__titulo { font-size: 1.5rem; }
 /* Elegir qué parte de una lista se ve (los lotes, el grano de las silobolsas) */
 .solapas { display: flex; flex-wrap: wrap; gap: 0.4375rem; margin-bottom: var(--espacio); }
 .solapas .boton { flex: 1 1 auto; padding-inline: 0.75rem; font-size: var(--letra-chica); }
+.solapas--parejas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.solapas--parejas .boton { padding-inline: 0.25rem; }
 /* Cómo se ordena una lista: discreto, debajo de los filtros */
 .ordenar { display: block; width: auto; max-width: 100%; margin: 0 0 var(--espacio); font-size: 1rem; }
 
@@ -343,14 +345,20 @@ h1.hoja__titulo { font-size: 1.5rem; }
   .dato { padding: 1.125rem 1.25rem; gap: 0.5rem; }
   .dato__valor { font-size: 1.75rem; }
 }
-/* Los números de la lluvia, juntos en una tira que no empuja lo demás */
-.tira { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 var(--espacio); border: 1px solid var(--lluvia-borde); border-radius: var(--radio); background: var(--lluvia-claro); color: var(--lluvia-texto); }
-.tira > div { padding: 0.75rem 0.625rem; min-width: 0; }
-.tira > div + div { border-left: 1px solid var(--lluvia-borde); }
-.tira dt { font-size: var(--letra-minima); line-height: 1.25; color: var(--lluvia-suave); }
-.tira dd { margin: 0 0 0.125rem; font-size: 1.2rem; font-weight: var(--peso-numero); letter-spacing: -0.03em; }
-.tira div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
-@media (min-width: 900px) { .tira > div { padding: 1rem 1.25rem; } .tira dd { font-size: 1.75rem; } .tira dt { font-size: var(--letra-chica); } }
+/* La lluvia de cada zona: los mm en azul y las mediciones en una tabla que se corre de costado, con la fecha fija */
+.fila__mm { flex: none; color: var(--lluvia-texto); font-size: 1.35rem; font-weight: var(--peso-numero); letter-spacing: -0.03em; white-space: nowrap; }
+.fila__mm--texto { font-size: var(--letra-chica); font-weight: var(--peso-medio); letter-spacing: 0; }
+.falta { color: var(--aviso-suave); font-weight: var(--peso-medio); }
+.fila small .falta { display: block; }
+.mediciones__caja { position: relative; overflow-x: auto; }
+.mediciones { width: 100%; border-collapse: separate; border-spacing: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.mediciones :is(th, td) { padding: 0.5625rem 0 0.5625rem 0.875rem; border-bottom: 1px solid var(--borde); }
+.mediciones thead th { min-width: 4rem; max-width: 9rem; color: var(--texto-suave); font-size: var(--letra-minima); font-weight: var(--peso-medio); line-height: 1.25; vertical-align: bottom; overflow-wrap: break-word; }
+.mediciones tr > :first-child { position: sticky; left: 0; min-width: 0; padding-left: 0; padding-right: 0.5rem; background: var(--blanco); text-align: left; white-space: nowrap; }
+.mediciones tbody th { font-weight: var(--peso-texto); }
+.mediciones td { color: var(--lluvia-texto); font-weight: var(--peso-fuerte); }
+.zona__mm { margin: 0; color: var(--lluvia-texto); font-size: 2rem; font-weight: var(--peso-numero); letter-spacing: -0.03em; line-height: 1.2; }
+.zona__cabeza p { margin: 0; }
 
 /* Renglón de una lista: qué es, su aclaración, el dato a la derecha y la flecha si lleva a otra pantalla */
 .filas { list-style: none; margin: 0; padding: 0; }
@@ -1017,6 +1025,12 @@ li:last-child > .lista__enlace { border-bottom: 0; }
 .inicio__tablero > .inicio__lluvias { grid-column: 1; }
 .inicio__tablero > .inicio__gastos { grid-column: 2; }
 .inicio__tablero--sin-gastos > .inicio__lluvias, .inicio__tablero > .dato--error { grid-column: 1 / -1; }
+.inicio__tablero--zonas > :is(.inicio__lluvias, .inicio__gastos) { grid-column: 1 / -1; }
+.inicio__zonas { list-style: none; margin: 0; padding: 0; }
+.inicio__zonas li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding-block: 0.4375rem; border-top: 1px solid var(--lluvia-borde); }
+.inicio__zonas :is(.inicio__zona, .inicio__zona-mm) { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.inicio__zona b { color: var(--texto); line-height: 1.25; }
+.inicio__zonas .inicio__zona-mm { flex: none; text-align: right; white-space: nowrap; }
 .inicio__pendientes { display: flex; flex-direction: column; gap: 0.625rem; }
 .inicio__tablero .inicio__pendientes > *, .inicio__tablero .inicio__revisar-caja { margin: 0; }
 .inicio__tablero .surco--preparacion:is(.punto, .reparto span) { background: repeating-linear-gradient(-50deg, var(--surco) 0 4px, rgb(255 255 255 / 0.4) 4px 7px), var(--surco); }

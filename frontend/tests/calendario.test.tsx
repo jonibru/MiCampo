@@ -54,7 +54,7 @@ function hoyEs(fecha: string, hora = "12:00:00") {
 
 /** Las celdas del cuerpo de la tabla, semana por semana, con el número del día o "" si es un hueco. */
 function grilla() {
-  const tabla = screen.getByRole("table");
+  const tabla = screen.getByRole("table", { name: /^Lluvias de/ });
   const filas = within(tabla).getAllByRole("row").slice(1);
   return filas.map((f) => within(f).getAllByRole("cell").map((c) => c.querySelector(".calendario__numero")?.textContent ?? ""));
 }
@@ -620,7 +620,7 @@ describe("bordes del calendario", () => {
     await usuario.click(screen.getByRole("button", { name: "Mes anterior" }));
     const reintentar = await screen.findByRole("button", { name: "Reintentar" }, { timeout: 6000 });
     expect(screen.getByRole("alert")).toHaveTextContent(/Algo falló/);
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: /^Lluvias de/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Total del mes/)).not.toBeInTheDocument();
     // Las flechas siguen andando.
     expect(screen.getByRole("button", { name: "Mes siguiente" })).toBeEnabled();

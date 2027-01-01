@@ -84,6 +84,12 @@ export function fechaRelativa(fecha: string, referencia: string = hoy()): string
   return fechaCorta(fecha, referencia);
 }
 
+/** "Hoy", "Ayer" o "Hace 17 días". */
+export function haceCuanto(fecha: string, referencia: string = hoy()): string {
+  const dias = Math.round((Date.parse(referencia) - Date.parse(fecha)) / 86_400_000);
+  return dias === 0 ? "Hoy" : dias === 1 ? "Ayer" : `Hace ${dias} días`;
+}
+
 const DIAS_LARGOS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
 /** "Jueves 3 de diciembre" (y el año si no es el actual). */

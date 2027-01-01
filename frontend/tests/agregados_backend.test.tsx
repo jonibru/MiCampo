@@ -1,6 +1,6 @@
 // Agregados del backend aceptados el 3/12/2026 (docs/api-panel.md): 503 no_disponible, nombre "Administrador" en las
 // cargas del administrador (RF-42), 401 antes que 422 y cuenta de Supabase sin usuario de Mi Campo.
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { abrirCarga, abrir } from "./abrir";
@@ -30,8 +30,9 @@ describe("503 no_disponible", () => {
   it("si sigue sin responder, muestra el mensaje del backend con Reintentar", async () => {
     servidor.use(http.get("*/api/lluvias", () => HttpResponse.json(NO_DISPONIBLE, { status: 503 })));
     abrir("dueno");
-    expect(await screen.findByText(new RegExp(NO_DISPONIBLE.mensaje.slice(0, 30)), {}, { timeout: 6000 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    const calendario = within(await screen.findByRole("region", { name: "diciembre 2026" }));
+    expect(await calendario.findByText(new RegExp(NO_DISPONIBLE.mensaje.slice(0, 30)), {}, { timeout: 6000 })).toBeInTheDocument();
+    expect(calendario.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
   });
 
   it("al guardar no se reintenta solo: muestra el mensaje y la carga no se manda de nuevo", async () => {

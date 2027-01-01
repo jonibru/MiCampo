@@ -1,6 +1,6 @@
 // Bordes de sesión y permisos (RB-18, RNF-16): 401/403 en medio de una carga, ciclos de pedidos sin fin,
 // datos de una sesión visibles en la siguiente, encargado contra la API.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { estadoSimulada } from "../src/api/simulada/handlers";
@@ -84,7 +84,8 @@ describe("ciclos de pedidos", () => {
     servidor.use(http.get("*/api/lluvias", () =>
       HttpResponse.json({ error: "sin_permiso", mensaje: "No podés ver esto." }, { status: 403 })));
     abrir("encargado");
-    expect(await screen.findByText(/No podés ver esto\./)).toBeInTheDocument();
+    // Uno en el resumen por zona y otro en el calendario.
+    await waitFor(() => expect(screen.getAllByText(/No podés ver esto\./)).toHaveLength(2));
     const antes = pedidos.length;
     await esperar(800);
     expect(pedidos.length).toBe(antes);

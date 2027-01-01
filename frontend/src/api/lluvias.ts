@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi } from "../sesion";
 import { sumarDias } from "../util/fechas";
+import { lluviaPorZona, ultimaLluvia, type LluviaPorZona, type ZonaMedida } from "../util/lluviaPorZona";
 import { sumarTextos } from "../util/numeros";
-import { FRESCURA } from "./consultas";
+import { FRESCURA, juntas } from "./consultas";
 import { CLAVE_HISTORIAL } from "./historial";
 import type { Campo, DatosLluvia, DatosMediciones, ListaLluvias, Lluvia, Lote, MedicionesGuardadas, PuntoLluvia, RevisionLluvia, RevisionMediciones, Ubicacion } from "./tipos";
 import { CLAVE_ORDENES } from "./ordenes";
@@ -67,6 +68,41 @@ export function useLluvias(desde?: string, hasta?: string, habilitada = true) {
 
 /** Las del último año: de ahí salen los totales y comparaciones recientes, y las lluvias desde la siembra de un lote. */
 export const useLluviasDelAnio = (hoyAr: string) => useLluvias(sumarDias(hoyAr, -364), hoyAr);
+
+/** Sin zonas cargadas: todo el establecimiento, con los mm de cada día que calcula el backend. */
+export const TODO_EL_CAMPO = "general";
+
+/**
+ * La lluvia de cada zona en uso, para Inicio, Lluvias y el detalle de una zona. Son las zonas y un solo pedido del último año. Si a
+ * alguna no le llovió en ese tiempo, otro pedido para todas busca más atrás.
+ */
+export function useLluviaPorZona(hoyAr: string) {
+  const puntos = usePuntosLluvia();
+  const anio = useLluviasDelAnio(hoyAr);
+  const activas = puntos.data?.puntos.filter((p) => !p.archivado);
+  const medir = (lista: ListaLluvias): LluviaPorZona => {
+    if (activas!.length) return lluviaPorZona(lista.lluvias, activas!);
+    const dias = new Map(mmPorDia(lista).map((d) => [d.fecha, d.mm]));
+    return { zonas: [{ id: TODO_EL_CAMPO, nombre: "Todo el campo", dias }], fechas: [...dias.keys()].sort().reverse() };
+  };
+  const datos = activas && anio.data ? medir(anio.data) : undefined;
+  const anteriores = useLluvias("0001-01-01", sumarDias(hoyAr, -365), !!datos?.zonas.some((z) => !ultimaLluvia(z)));
+  const viejas = activas && anteriores.data ? medir(anteriores.data) : undefined;
+  return {
+    consulta: juntas(puntos, anio),
+    datos,
+    hayZonas: !!activas?.length,
+    /** La última lluvia de la zona o, si no hay, qué decir en su lugar. */
+    ultima(zona: ZonaMedida): { fecha: string; mm: string } | string {
+      const vieja = viejas?.zonas.find((z) => z.id === zona.id);
+      const lluvia = ultimaLluvia(zona) ?? (vieja && ultimaLluvia(vieja));
+      if (lluvia) return lluvia;
+      if (!vieja) return anteriores.isError ? "Sin lluvia en el último año" : "Buscando…";
+      return zona.dias.size || vieja.dias.size ? "Sin lluvia registrada" : "Sin datos";
+    },
+  };
+}
+export type LluviasDeZonas = ReturnType<typeof useLluviaPorZona>;
 
 /** Los mm desde un día, ese incluido. */
 export const mmDesde = (lista: ListaLluvias | undefined, desde: string, lote?: LoteConZonas): string =>
