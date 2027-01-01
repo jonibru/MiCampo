@@ -64,3 +64,11 @@ export function falloSinDatos<T extends { isError: boolean; error: unknown; data
 ): consulta is T & { isError: true; error: NonNullable<T["error"]> } {
   return consulta.isError && !(consulta.data !== undefined && (esTransitorio(consulta.error) || esDemasiados(consulta.error)));
 }
+
+type Pedido = { isPending: boolean; isError: boolean; error: Error | null; data: unknown; refetch: () => unknown };
+
+/** Varias consultas que hacen falta juntas, como si fueran una: falla o espera si alguna lo hace, y reintentar vuelve a pedir todas las que fallaron. */
+export function juntas(...consultas: Pedido[]): Pedido {
+  const { isPending, isError, error, data } = consultas.find((c) => falloSinDatos(c)) ?? consultas.find((c) => c.isPending) ?? consultas[0];
+  return { isPending, isError, error, data, refetch: () => consultas.filter((c) => c.isError).forEach((c) => void c.refetch()) };
+}

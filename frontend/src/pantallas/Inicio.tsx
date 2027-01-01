@@ -4,7 +4,7 @@ import { useCampos } from "../api/campos";
 import { falloSinDatos } from "../api/consultas";
 import { useGastoEstablecimiento } from "../api/gastos";
 import { useLabores } from "../api/labores";
-import { mmPorDia, useLluvias } from "../api/lluvias";
+import { useLluviaPorZona } from "../api/lluvias";
 import { useOrdenes } from "../api/ordenes";
 import { useProductos } from "../api/productos";
 import type { CategoriaProducto, GastoEstablecimiento } from "../api/tipos";
@@ -19,7 +19,8 @@ import { lotesDe, porCultivo, type GrupoDeLotes } from "../ui/lotes";
 import { primeraMayuscula } from "../ui/ordenes";
 import { useCompu } from "../ui/pantalla";
 import { useOrigen } from "../ui/volver";
-import { fechaCorta, fechaRelativa, sumarDias } from "../util/fechas";
+import { fechaCorta, fechaRelativa } from "../util/fechas";
+import { acumulado, desdeDe } from "../util/lluviaPorZona";
 import { enTotal, formatearMm, formatearSinCeros, sumarTextos } from "../util/numeros";
 import { NombreEstablecimiento } from "./inicio/NombreEstablecimiento";
 import { OrdenesPendientes } from "./inicio/OrdenesPendientes";
@@ -40,12 +41,12 @@ function useTablero() {
   const [hoyAr] = useHoy();
   const verCostos = !!yo.data && puedeVerCostos(yo.data);
   const campos = useCampos();
-  const lluvias = useLluvias(sumarDias(hoyAr, 1 - DIAS), hoyAr);
+  const lluvias = useLluviaPorZona(hoyAr);
   const productos = useProductos();
   const labores = useLabores();
   const ordenes = useOrdenes();
   const gasto = useGastoEstablecimiento(null, verCostos);
-  const todas: Consulta[] = [campos, lluvias, productos, labores, ordenes, ...(verCostos ? [gasto] : [])];
+  const todas: Consulta[] = [campos, lluvias.consulta, productos, labores, ordenes, ...(verCostos ? [gasto] : [])];
   return { hoyAr, verCostos, campos, lluvias, productos, labores, gasto, todas };
 }
 type Tablero = ReturnType<typeof useTablero>;
@@ -155,20 +156,51 @@ const MAXIMO_FECHAS = 4;
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const diaMes = (fecha: string) => `${Number(fecha.slice(8))}/${Number(fecha.slice(5, 7))}`;
 
-/** Lo que llovió en los últimos 30 días y sus últimas fechas, cada una con sus mm. */
+/** Con más zonas que estas, el resto se cuenta y se ve en Lluvias. */
+const MAXIMO_ZONAS = 3;
+
+/** Lo que llovió en los últimos 30 días: con varias zonas, lo de cada una; si no, el total y sus últimas fechas. */
 function Lluvias({ t }: { t: Tablero }) {
   const compu = useCompu();
-  const dias = mmPorDia(t.lluvias.data).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const { consulta, datos, hayZonas, ultima } = t.lluvias;
+  const tarjeta = { a: "/lluvias?periodo=30", icono: "lluvia", consulta } as const;
+  const desde = desdeDe("30", t.hoyAr);
+
+  if (datos && datos.zonas.length > 1) {
+    const resto = datos.zonas.length - MAXIMO_ZONAS;
+    return (
+      <Tarjeta {...tarjeta} clase="dato--lluvia inicio__lluvias inicio__lluvias--zonas" titulo={`Lluvias · Últimos ${DIAS} días`}>
+        <ul className="inicio__zonas" aria-label="Lluvia de cada zona">
+          {datos.zonas.slice(0, MAXIMO_ZONAS).map((z) => {
+            const a = acumulado(z, datos.fechas, desde);
+            const u = ultima(z);
+            const cuando = typeof u === "string" ? u : `Última lluvia · ${fechaCorta(u.fecha, t.hoyAr)}`;
+            return (
+              <li key={z.id}>
+                <span className="inicio__zona"><b>{z.nombre}</b>{(a.mm !== null || cuando !== "Sin datos") && <span className="dato__nota">{cuando}</span>}</span>
+                <span className="inicio__zona-mm"><b className="numero">{a.mm === null ? "Sin datos" : `${formatearMm(a.mm)} mm`}</b>
+                  {a.mm !== null && a.faltan.length > 0 && <span className="dato__nota">Parcial</span>}</span>
+              </li>
+            );
+          })}
+        </ul>
+        {resto > 0 && <span className="dato__nota">{resto === 1 ? "Y 1 zona más" : `Y ${resto} zonas más`}</span>}
+      </Tarjeta>
+    );
+  }
+
+  const [zona] = datos?.zonas ?? [];
+  const dias = [...(zona?.dias ?? [])].filter(([fecha]) => fecha >= desde).map(([fecha, mm]) => ({ fecha, mm })).sort((a, b) => a.fecha.localeCompare(b.fecha));
   const ultimos = dias.slice(-MAXIMO_FECHAS);
   const mayor = Math.max(...ultimos.map((d) => Number(d.mm)), 0);
   // En el celular no hay ancho para repetir el mes en cada columna: si es uno solo, se dice una vez.
   const unMes = !compu && new Set(ultimos.map((d) => d.fecha.slice(0, 7))).size === 1;
   return (
-    <Tarjeta a="/lluvias" clase="dato--lluvia inicio__lluvias" icono="lluvia" titulo="Lluvias" consulta={t.lluvias}>
+    <Tarjeta {...tarjeta} clase="dato--lluvia inicio__lluvias" titulo="Lluvias">
       {dias.length === 0 ? <span className="dato__nota">Sin cargas en {DIAS} días</span> : (
         <>
-          <span className="dato__valor numero">{formatearMm(t.lluvias.data?.total_mm ?? "0")} mm</span>
-          <span className="dato__nota">Últimos {DIAS} días</span>
+          <span className="dato__valor numero">{formatearMm(sumarTextos(dias.map((d) => d.mm)))} mm</span>
+          <span className="dato__nota">Últimos {DIAS} días{hayZonas && ` en ${zona.nombre}`}</span>
           <ul className="barras" aria-label="Milímetros por fecha">
             {ultimos.map((d) => (
               <li key={d.fecha}>

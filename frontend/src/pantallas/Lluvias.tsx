@@ -1,7 +1,7 @@
 import { falloSinDatos } from "../api/consultas";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { mmPorDia, useAnularLluvia, useCargarLluvia, useLluvias, usePuntosLluvia, useRevisarLluvia } from "../api/lluvias";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { mmPorDia, useAnularLluvia, useCargarLluvia, useLluviaPorZona, useLluvias, usePuntosLluvia, useRevisarLluvia } from "../api/lluvias";
 import { ErrorApi, nuevaClave } from "../api/cliente";
 import type { DatosLluvia, Lluvia, PuntoLluvia } from "../api/tipos";
 import { Aviso, Cargando, Dialogo, Encabezado, useIrAlError } from "../ui/comunes";
@@ -12,20 +12,61 @@ import { fechaCorta, fechaRelativa, hoy, limitesDelMes, mesDe, nombreMes, semana
 import { useVolverAMas } from "../ui/volver";
 import { FormMediciones } from "./FormMediciones";
 import { Pronostico } from "./lluvias/Pronostico";
-import { CompararZonas, NumerosDeLluvia } from "./lluvias/Resumen";
+import { MedicionesPorFecha, ResumenPorZona } from "./lluvias/Resumen";
+import { leerPeriodo, PERIODOS, type Periodo } from "../util/lluviaPorZona";
 import { esAmbiguo, formatearMm, normalizarNumero, sumarTextos } from "../util/numeros";
 
 // Lluvias (RF-35): cargar fecha y mm, verlas en un calendario por mes con los mm de cada día y anular (RN-09). Con puntos
 // de lluvia (en pantalla, "zonas": pedido del 23/12/2026), se elige cargar general o por zona (un casillero por cada una).
-// Alrededor, los acumulados y la comparación por zona (pantallas/lluvias/Resumen).
+// Arriba, lo que llovió en cada zona (pantallas/lluvias/Resumen); al tocar una se abre su detalle (pantallas/lluvias/DetalleZona).
 
 /** "Lluvia de 20 mm en Rivas"; sin punto, "Lluvia de 20 mm". */
 export function tituloLluvia(l: Pick<Lluvia, "mm" | "punto">): string {
   return `Lluvia de ${formatearMm(l.mm)} mm${l.punto ? ` en ${l.punto.nombre}` : ""}`;
 }
 
+/** Dónde estaba la pantalla al abrir una zona, para volver al mismo lugar. Va en el estado de esa entrada del historial. */
+interface Lugar { zona: string; y: number }
+
+/**
+ * El período elegido y el ida y vuelta al detalle de una zona. El período va en la dirección (?periodo=30), para que sobreviva a recargar. Con
+ * una carga a medio escribir no se la toca: GuardiaSalida tiene ahí una entrada propia en el historial.
+ */
+function usePeriodo(listo: boolean) {
+  const { pathname, search, state } = useLocation();
+  const navegar = useNavigate();
+  const deLaDireccion = leerPeriodo(new URLSearchParams(search).get("periodo"));
+  const [periodo, setPeriodo] = useState(deLaDireccion);
+  useEffect(() => setPeriodo(deLaDireccion), [deLaDireccion]);
+  const direccion = (p: Periodo) => (p === "ultima" ? pathname : `${pathname}?periodo=${p}`);
+
+  const lugar = useRef((state as { lugar?: Lugar } | null)?.lugar);
+  useEffect(() => {
+    if (!listo || !lugar.current) return;
+    const { zona, y } = lugar.current;
+    lugar.current = undefined;
+    document.documentElement.scrollTop = y;
+    document.querySelector<HTMLElement>(`[data-zona="${CSS.escape(zona)}"]`)?.focus({ preventScroll: true });
+  }, [listo]);
+
+  return {
+    periodo,
+    elegir(p: Periodo) {
+      setPeriodo(p);
+      if (!window.history.state?.miCampoCentinela) navegar(direccion(p), { replace: true, state });
+    },
+    abrirZona(zona: string, destino: string) {
+      const aca = { ...(state as object | null), lugar: { zona, y: document.documentElement.scrollTop } };
+      navegar(direccion(periodo), { replace: true, state: aca });
+      navegar(destino, { state: { de: { a: direccion(periodo), texto: "Lluvias", estado: aca } } });
+    },
+  };
+}
+
 export function Lluvias() {
   const [hoyAr, refrescarHoy] = useHoy();
+  const lluvia = useLluviaPorZona(hoyAr);
+  const { periodo, elegir: elegirPeriodo, abrirZona } = usePeriodo(!!lluvia.datos);
   const volver = useVolverAMas();
   const puntos = usePuntosLluvia();
   const hayPuntos = !!puntos.data?.puntos.length;
@@ -52,10 +93,15 @@ export function Lluvias() {
   return (
     <>
       <Encabezado titulo="Lluvias" volver={volver} />
-      <NumerosDeLluvia hoyAr={hoyAr} />
-      <Pronostico hoyAr={hoyAr} />
+      <div className="solapas solapas--parejas" role="group" aria-label="Qué lluvia ver">
+        {PERIODOS.map((p) => (
+          <button key={p.valor} type="button" className={`boton${p.valor === periodo ? " boton--elegido" : ""}`} aria-pressed={p.valor === periodo}
+            onClick={() => elegirPeriodo(p.valor)}>{p.texto}</button>
+        ))}
+      </div>
       <div className="dos-columnas">
       <div>
+      <ResumenPorZona lluvia={lluvia} periodo={periodo} hoyAr={hoyAr} abrirZona={abrirZona} />
       <section className="hoja">
         <h2 className="hoja__titulo" style={{ margin: 0 }}>
           <button type="button" className="plegable__boton" aria-expanded={cargaAbierta} aria-controls={idCarga} onClick={() => setCargaAbierta(!cargaAbierta)}>
@@ -77,11 +123,15 @@ export function Lluvias() {
         )}
         </div>
       </section>
-      <CompararZonas hoyAr={hoyAr} />
       </div>
       <div>
-      <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} zonasActivas={puntos.data?.puntos ?? []} /></section>
+      {/* La clave: al cambiar de período, la tabla arranca otra vez corta. */}
+      <MedicionesPorFecha key={periodo} lluvia={lluvia} periodo={periodo} hoyAr={hoyAr} />
       </div>
+      </div>
+      <Pronostico hoyAr={hoyAr} />
+      <div className="dos-columnas">
+      <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} zonasActivas={puntos.data?.puntos ?? []} /></section>
       </div>
     </>
   );

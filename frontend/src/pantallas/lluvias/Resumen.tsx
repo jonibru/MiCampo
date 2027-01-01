@@ -1,91 +1,123 @@
-import { mmDesde, mmPorDia, useLluvias, useLluviasDelAnio, usePuntosLluvia } from "../../api/lluvias";
-import type { ListaLluvias, PuntoLluvia } from "../../api/tipos";
-import { BarraDato } from "../../ui/BarraDato";
-import { fechaCorta, sumarDias } from "../../util/fechas";
-import { formatearMm, sumarTextos } from "../../util/numeros";
+import type { MouseEvent, ReactNode } from "react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { TODO_EL_CAMPO, type LluviasDeZonas } from "../../api/lluvias";
+import { falloSinDatos } from "../../api/consultas";
+import { Dato } from "../../ui/Dato";
+import { Icono } from "../../ui/iconos";
+import { fechaCorta, haceCuanto } from "../../util/fechas";
+import { acumulado, desdeDe, textoFaltan, type Periodo } from "../../util/lluviaPorZona";
+import { formatearMm } from "../../util/numeros";
 
-const DIAS = 30;
-const mm = (t: string) => `${formatearMm(t)} mm`;
+// Lo que llovió en cada zona (RF-35), arriba en Lluvias: un renglón por zona y, aparte, las mediciones por fecha. La cuenta está en
+// util/lluviaPorZona y los datos en useLluviaPorZona.
 
-function ultimaLluvia(lista?: ListaLluvias) {
-  return mmPorDia(lista).filter((d) => Number(d.mm) > 0).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
-}
+interface Props { lluvia: LluviasDeZonas; periodo: Periodo; hoyAr: string }
 
-export function NumerosDeLluvia({ hoyAr }: { hoyAr: string }) {
-  const consulta = useLluviasDelAnio(hoyAr);
-  const reciente = ultimaLluvia(consulta.data);
-  const anteriores = useLluvias("0001-01-01", sumarDias(hoyAr, -365), consulta.isSuccess && !reciente);
-  if (!consulta.data) return null;
-  const ultima = reciente ?? ultimaLluvia(anteriores.data);
+export const conMm = (t: string) => `${formatearMm(t)} mm`;
+export const rangoDe = (periodo: Exclude<Periodo, "ultima">, hoyAr: string) => `Del ${fechaCorta(desdeDe(periodo, hoyAr), hoyAr)} al ${fechaCorta(hoyAr, hoyAr)}`;
+export const rutaZona = (id: string, periodo: Periodo) => `/lluvias/zona/${encodeURIComponent(id)}${periodo === "ultima" ? "" : `?periodo=${periodo}`}`;
+
+/** Un renglón por zona, siempre en el mismo orden. Sin zonas cargadas queda uno solo, que no lleva a ningún lado. */
+export function ResumenPorZona({ lluvia, periodo, hoyAr, abrirZona }: Props & { abrirZona: (zona: string, destino: string) => void }) {
+  const { datos, ultima } = lluvia;
   return (
-    <dl className="tira ancho" aria-label="La lluvia en números">
-      <div>
-        <dt>Última lluvia{ultima && <><br /><time dateTime={ultima.fecha}>{fechaCorta(ultima.fecha, hoyAr)}</time></>}</dt>
-        <dd>{ultima ? mm(ultima.mm) : "–"}</dd>
-      </div>
-      <div><dt>Últimos 30 días</dt><dd>{mm(mmDesde(consulta.data, sumarDias(hoyAr, -29)))}</dd></div>
-      <div><dt>Últimos 90 días</dt><dd>{mm(mmDesde(consulta.data, sumarDias(hoyAr, -89)))}</dd></div>
-    </dl>
-  );
-}
-
-/** Con dos zonas o más: lo propio más la general de los últimos 30 días, y los días que faltó medir. */
-export function CompararZonas({ hoyAr }: { hoyAr: string }) {
-  const puntos = usePuntosLluvia();
-  const consulta = useLluviasDelAnio(hoyAr);
-  const zonas = puntos.data?.puntos ?? [];
-  if (zonas.length < 2 || !consulta.data) return null;
-  const desde = sumarDias(hoyAr, 1 - DIAS);
-  const comparacion = consulta.data.comparacion_zonas ?? compararLluviasGuardadas(consulta.data, zonas, desde);
-  const porId = new Map(comparacion.zonas.map((z) => [z.id, z]));
-  const generales = comparacion.general_mm;
-  const totales = zonas.map((zona) => {
-    const datos = porId.get(zona.id);
-    if (datos?.total_mm !== undefined) return { zona, mm: datos.total_mm };
-    const propio = datos?.mm ?? null;
-    return { zona, mm: propio === null && generales === null ? null : sumarTextos([propio ?? "0", generales ?? "0"]) };
-  })
-    .sort((a, b) => Number(b.mm ?? -1) - Number(a.mm ?? -1) || a.zona.nombre.localeCompare(b.zona.nombre));
-  const conTotal = totales.flatMap(({ zona, mm: total }) => total === null ? [] : [{ zona, mm: total }]);
-  const [mas, menos] = [conTotal[0], conTotal.at(-1)];
-  const diferencia = mas && menos ? sumarTextos([mas.mm, `-${menos.mm}`]) : "0";
-  // Un día medido en una zona y no en otra puede ser que no llovió ahí o que faltó cargarla: se avisa, no se supone.
-  const faltan = zonas.flatMap((z) => {
-    const sin = porId.get(z.id)?.sin_medir ?? [];
-    if (!sin.length) return [];
-    return [`En ${z.nombre} no hay medición ${sin.length > 3 ? `de ${sin.length} días en que midieron en otra zona` : `del ${sin.map((d) => fechaCorta(d, hoyAr)).join(" ni del ")}`}.`];
-  });
-  return (
-    <section className="hoja" aria-label="Comparar zonas">
-      <h2 className="hoja__titulo">Comparar zonas</h2>
-      <p className="suave" style={{ marginTop: 0 }}>Lo que mediste en los últimos {DIAS} días.</p>
-      {conTotal.length === 0 ? <p className="vacio">No hay mediciones por zona en esos días.</p> : (
-        <>
-          <ul className="filas" aria-label="Lluvia de cada zona">
-            {totales.map((t) => <li key={t.zona.id}><BarraDato titulo={t.zona.nombre} dato={t.mm === null ? "Sin registros" : mm(t.mm)} valor={Number(t.mm)} mayor={Number(mas?.mm)} clase="medidor--lluvia" /></li>)}
-          </ul>
-          <div className="nota" style={{ marginTop: "0.5rem" }}>
-            {mas && menos && conTotal.length > 1 && <strong>{Number(diferencia) === 0 ? "Las zonas con registros tienen el mismo total." : `${mm(diferencia)} más en ${mas.zona.nombre} que en ${menos.zona.nombre}.`}</strong>}
-            {faltan.map((f) => <p key={f}>{f}</p>)}
-          </div>
-        </>
-      )}
+    <section className="hoja" aria-label="Lluvia por zona">
+      <h2 className="hoja__titulo">{periodo === "ultima" ? "Última lluvia registrada" : "Acumulado registrado"}</h2>
+      {periodo !== "ultima" && <p className="suave" style={{ marginTop: 0 }}>{rangoDe(periodo, hoyAr)}</p>}
+      <Dato consulta={lluvia.consulta}>
+        <ul className="filas" aria-label="Lluvia de cada zona">
+          {datos?.zonas.map((z) => {
+            const u = ultima(z);
+            const llovio = typeof u !== "string";
+            let mm: string | null, detalle: ReactNode;
+            if (periodo === "ultima") {
+              mm = llovio ? u.mm : null;
+              detalle = llovio && `${fechaCorta(u.fecha, hoyAr)} · ${haceCuanto(u.fecha, hoyAr)}`;
+            } else {
+              const a = acumulado(z, datos.fechas, desdeDe(periodo, hoyAr));
+              mm = a.mm;
+              detalle = <>{llovio ? `Última lluvia · ${fechaCorta(u.fecha, hoyAr)}` : u !== "Sin datos" && u}
+                {a.faltan.length > 0 && <span className="falta">{textoFaltan(a.faltan.length)}</span>}</>;
+            }
+            const sinMm = periodo === "ultima" && !llovio ? u : "Sin datos";
+            const adentro = (
+              <>
+                <span className="fila__textos"><b>{z.nombre}</b><small>{detalle}</small></span>
+                <span className={`fila__mm${mm === null ? " fila__mm--texto" : ""}`}>{mm === null ? sinMm : conMm(mm)}</span>
+              </>
+            );
+            if (z.id === TODO_EL_CAMPO) return <li key={z.id}><div className="fila">{adentro}</div></li>;
+            const destino = rutaZona(z.id, periodo);
+            return (
+              <li key={z.id}>
+                <Link className="fila" to={destino} data-zona={z.id} onClick={(e: MouseEvent) => {
+                  // Con Ctrl o el botón del medio se abre en otra pestaña, como cualquier enlace.
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  abrirZona(z.id, destino);
+                }}>
+                  {adentro}
+                  <span className="flecha"><Icono nombre="seguir" /></span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </Dato>
     </section>
   );
 }
 
-/** Para las respuestas anteriores guardadas en el celular y la API simulada. */
-function compararLluviasGuardadas(lista: ListaLluvias, zonas: PuntoLluvia[], desde: string): NonNullable<ListaLluvias["comparacion_zonas"]> {
-  const recientes = lista.lluvias.filter((l) => l.fecha >= desde);
-  const generales = recientes.filter((l) => !l.punto);
-  const medidas = recientes.filter((l) => zonas.some((z) => z.id === l.punto?.id));
-  const dias = [...new Set(medidas.map((m) => m.fecha))].sort();
+/** Cuántas fechas se ven de entrada y cuántas suma cada toque de "Ver más fechas". */
+const DE_ENTRADA = 6;
+const DE_A = 10;
+
+export function useDeAPoco<T>(todas: T[]): { aLaVista: T[]; verMas: ReactNode } {
+  const [cuantas, setCuantas] = useState(DE_ENTRADA);
   return {
-    general_mm: generales.length ? sumarTextos(generales.map((l) => l.mm)) : null,
-    zonas: zonas.map((z) => {
-      const propias = medidas.filter((l) => l.punto?.id === z.id);
-      return { id: z.id, mm: propias.length ? sumarTextos(propias.map((l) => l.mm)) : null,
-        sin_medir: dias.filter((d) => !propias.some((l) => l.fecha === d)) };
-    }),
+    aLaVista: todas.slice(0, cuantas),
+    verMas: todas.length > cuantas && <button type="button" className="boton boton--ancho" style={{ marginTop: "0.75rem" }} onClick={() => setCuantas(cuantas + DE_A)}>Ver más fechas</button>,
   };
+}
+
+/** Las mediciones por fecha, de la más nueva a la más vieja, con una columna por zona. */
+export function MedicionesPorFecha({ lluvia, periodo, hoyAr }: Props) {
+  const { datos } = lluvia;
+  const fechas = datos?.fechas.filter((f) => periodo === "ultima" || f >= desdeDe(periodo, hoyAr)) ?? [];
+  const { aLaVista, verMas } = useDeAPoco(fechas);
+  // El error ya lo dice el resumen: es el mismo pedido.
+  if (falloSinDatos(lluvia.consulta)) return null;
+  const titulo = periodo === "ultima" ? "Últimas mediciones" : "Mediciones por fecha";
+  return (
+    <section className="hoja" aria-label={titulo}>
+      <h2 className="hoja__titulo">{titulo} · mm</h2>
+      <Dato consulta={lluvia.consulta} alto={6}>
+        {fechas.length === 0 ? <p className="vacio">{periodo === "ultima" ? "No hay mediciones en el último año." : "No hay mediciones en esos días."}</p> : (
+          <>
+            {/* Con muchas zonas se corre de costado, también con las flechas del teclado. */}
+            <div className="mediciones__caja" role="region" aria-label="Milímetros por fecha y zona" tabIndex={0}>
+              <table className="mediciones">
+                <thead><tr><th scope="col">Fecha</th>{datos!.zonas.map((z) => <th key={z.id} scope="col">{z.nombre}</th>)}</tr></thead>
+                <tbody>
+                  {aLaVista.map((f) => (
+                    <tr key={f}>
+                      <th scope="row"><time dateTime={f}>{fechaCorta(f, hoyAr)}</time></th>
+                      {datos!.zonas.map((z) => {
+                        const mm = z.dias.get(f);
+                        return <td key={z.id}>{mm === undefined ? <><span aria-hidden="true">—</span><span className="solo-lector">Sin medición</span></> : formatearMm(mm)}</td>;
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="suave" style={{ marginBottom: 0 }}>0 = sin lluvia · — = sin medición</p>
+            {verMas}
+            {!verMas && periodo === "ultima" && fechas.length > DE_ENTRADA && <p className="suave" style={{ marginBottom: 0 }}>Es el último año. Lo anterior está en el calendario.</p>}
+          </>
+        )}
+      </Dato>
+    </section>
+  );
 }
