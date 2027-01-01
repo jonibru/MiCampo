@@ -82,8 +82,8 @@ def test_el_backend_no_elige_el_numero_ni_edita_la_orden(app, est):
 
 
 @pytest.mark.parametrize("cambio", [
-    {"ha": 0}, {"ha": -1}, {"ha": None}, {"ha": "NaN"}, {"tanque": 0}, {"tanque": None}, {"tanque": "Infinity"},
-    {"caldo": 0}, {"caldo": None}, {"caldo": "NaN"}, {"equipo": "avion"}, {"equipo": None}, {"fecha": None},
+    {"ha": 0}, {"ha": -1}, {"ha": None}, {"ha": "NaN"}, {"tanque": 0}, {"tanque": "Infinity"},
+    {"caldo": 0}, {"caldo": "NaN"}, {"equipo": "avion"}, {"equipo": None}, {"fecha": None},
     {"fecha": "infinity"},
 ])
 def test_datos_que_no_valen(app, est, cambio):
@@ -269,3 +269,80 @@ def test_no_se_le_pone_una_orden_a_la_labor_de_otro_establecimiento(app, admin, 
     assert poner(app, ajena, orden(app, est)) == 0
     with pytest.raises(psycopg.Error), app.transaction():
         poner(app, labor(app, est, None), suya)
+
+
+# Tachadas por ha (31/12/2026) ---------------------------------------------------------------------------------------------
+
+def sin_litros(conn, e):
+    return uno(conn, "insert into orden_trabajo (establecimiento_id, lote_id, fecha, ha, equipo) "
+                     "values (%s, %s, '2026-12-03', 80, 'mosquito') returning id", e["est"], e["lote"])
+
+
+def tachada(conn, e, orden, cantidad=2, ha="40", posicion=1):
+    conn.execute("insert into orden_tachada (establecimiento_id, orden_id, posicion, cantidad, ha) values (%s, %s, %s, %s, %s)",
+                 (e["est"], orden, posicion, cantidad, ha))
+
+
+def test_con_las_tachadas_el_tanque_y_el_caldo_pueden_faltar(app, est):
+    ctx(app, est["dueno"], est["est"])
+    tachada(app, est, sin_litros(app, est))
+    app.execute("set constraints all immediate")
+    assert filas(app, "select cantidad, ha from orden_tachada") == [(2, 40)]
+
+
+@pytest.mark.parametrize("falta", [{"tanque": None}, {"caldo": None}, {"tanque": None, "caldo": None}])
+def test_sin_tachadas_y_sin_tanque_o_caldo_no_se_guarda(app, est, falta):
+    ctx(app, est["dueno"], est["est"])
+    with pytest.raises(psycopg.errors.CheckViolation, match="le faltan las tachadas"), app.transaction():
+        orden(app, est, **falta)
+        app.execute("set constraints all immediate")
+
+
+@pytest.mark.parametrize("cambio", [{"cantidad": 0}, {"cantidad": 201}, {"ha": "0"}, {"ha": "-1"}, {"ha": "NaN"}, {"posicion": 0}])
+def test_tachadas_que_no_valen(app, est, cambio):
+    ctx(app, est["dueno"], est["est"])
+    orden = sin_litros(app, est)
+    with pytest.raises(psycopg.errors.CheckViolation), app.transaction():
+        tachada(app, est, orden, **cambio)
+
+
+def test_no_se_le_agregan_tachadas_a_una_orden_ya_guardada(admin, app, est):
+    ctx(admin, est["dueno"], est["est"])
+    vieja = uno(admin, "insert into orden_trabajo (establecimiento_id, lote_id, fecha, ha, equipo, tanque_l, caldo_l_ha, creado_por, origen) "
+                       "values (%s, %s, '2026-12-03', 80, 'mosquito', 3000, 100, %s, 'panel') returning id", est["est"], est["lote"], est["dueno"])
+    ctx(app, est["dueno"], est["est"])
+    with pytest.raises(psycopg.errors.CheckViolation, match="ya está guardada"), app.transaction():
+        tachada(app, est, vieja)
+
+
+def test_un_vecino_no_ve_ni_carga_las_tachadas_de_otro(admin, app, est):
+    ctx(app, est["dueno"], est["est"])
+    orden = sin_litros(app, est)
+    tachada(app, est, orden)
+    vecino = crear_establecimiento(admin, "Vecino de tachadas")
+    ctx(app, vecino["dueno"], vecino["est"])
+    assert filas(app, "select 1 from orden_tachada") == []
+    with pytest.raises(psycopg.Error), app.transaction():
+        tachada(app, est, orden, posicion=2)
+
+
+COLUMNAS = "establecimiento_id, orden_id, producto_id, dosis_ha, posicion, por_tachada, envase, envase_trae"
+
+
+def por_tachada(conn, e, *valores):
+    return uno(conn, f"insert into orden_insumo ({COLUMNAS}) values (%s, %s, %s, 1, 1, %s, %s, %s) returning id",
+               e["est"], orden(conn, e), e["glifosato"], *valores)
+
+
+@pytest.mark.parametrize("valores", [("30", None, None), ("25", "bolsa", "25"), ("10", "bidon", "5")])
+def test_lo_que_va_en_cada_tachada(app, est, valores):
+    ctx(app, est["dueno"], est["est"])
+    assert por_tachada(app, est, *valores)
+
+
+@pytest.mark.parametrize("valores", [("0", None, None), ("NaN", None, None), ("25", "bolsa", None), ("25", None, "25"),
+                                     (None, "bolsa", "25"), ("25", "balde", "25"), ("25", "bolsa", "0")])
+def test_por_tachada_que_no_vale(app, est, valores):
+    ctx(app, est["dueno"], est["est"])
+    with pytest.raises(psycopg.errors.CheckViolation), app.transaction():
+        por_tachada(app, est, *valores)

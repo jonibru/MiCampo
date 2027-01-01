@@ -130,10 +130,15 @@ def test_fue_ayer_contesta_la_pregunta(fumigar, decir, est):
     assert "el miércoles 2/12/2026" in decir("fue ayer", carga="labor", fecha_dicha="ayer")[0].texto
 
 
-def test_lo_que_falta_para_la_orden_se_pregunta(fumigar, decir, est):
+def test_sin_decir_con_que_la_orden_va_con_mosquito(fumigar, decir, est):
     fumigar(VAMOS, "aplicacion", equipo=None)
-    assert decir("la orden")[0].texto == "¿Con qué se aplica?"
-    assert decir("mosquito")[0].texto == TEXTO
+    assert decir("la orden")[0].texto == TEXTO
+
+
+def test_lo_dicho_por_tachada_no_se_pierde(fumigar, decir, modelo, est):
+    texto = "vamos a fumigar Las 80 con 30 kilos de sulfato por tachada"
+    fumigar(texto, "aplicacion", insumos=[{"producto": "sulfato", "por_tachada": 30, "unidad": "kg"}])
+    assert decir("la orden")[0].texto.count("Sulfato: 30 kg\n") == 2
 
 
 def test_un_numero_sin_decir_por_ha_es_la_dosis_de_la_orden(fumigar, decir, pool, est):
@@ -145,6 +150,18 @@ def test_un_numero_sin_decir_por_ha_es_la_dosis_de_la_orden(fumigar, decir, pool
 def test_el_tanque_y_el_caldo_dichos_no_se_pierden(fumigar, decir, est):
     fumigar("vamos a fumigar Las 80, tanque de 2000 y 50 de caldo", "aplicacion", tanque=2000, caldo=50)
     assert "2 tachadas de 40 ha. Caldo: 50 l/ha" in decir("la orden")[0].texto
+
+
+def test_las_tachadas_dichas_no_se_pierden(fumigar, decir, est):
+    fumigar("vamos a fumigar Las 80, en 2 tachadas de 40", "aplicacion", tachadas=[{"cantidad": 2, "ha": 40}])
+    assert "2 tachadas de 40 ha. Caldo: 75 l/ha" in decir("la orden")[0].texto
+
+
+def test_las_tachadas_dichas_al_pedir_la_orden_de_lo_cargado(fumigar, decir, est):
+    fumigar()
+    decir("Sí")
+    assert "2 tachadas de 40 ha" in decir("necesitaría la orden de eso en 2 tachadas de 40", lote=None,
+                                          tachadas=[{"cantidad": 2, "ha": 40}])[0].texto
 
 
 def test_en_varios_lotes_es_una_orden_por_lote(fumigar, decir, pool, est):
@@ -364,12 +381,11 @@ def test_si_anulan_la_labor_en_el_medio_la_orden_queda_pendiente(fumigar, decir,
         assert "dron" not in op.equipos(conn)
     fumigar(equipo="dron", contratado=True)
     decir("Sí")
-    assert decir("haceme la orden")[0].texto == "¿De cuántos litros es el tanque del dron?"
+    assert decir("haceme la orden")[0].texto .startswith("¿De cuántas ha es cada tachada?")
     with como(pool, est) as conn:
         op_labores.anular_labor(conn, admin.execute("select id from labor where establecimiento_id = %s",
                                                     (est["est"],)).fetchone()[0])
-    decir("40")
-    assert decir("10")[1].texto.startswith(INSTRUCCIONES)
+    assert decir("2 iguales")[1].texto.startswith("Reenviale ese mensaje al plaguero")
     assert ordenes(pool, est)[0].estado == "pendiente"
 
 

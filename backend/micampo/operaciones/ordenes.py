@@ -21,7 +21,7 @@ from micampo.operaciones import labores as op_labores
 from micampo.operaciones.campos import obtener_campo, obtener_lote
 from micampo.operaciones.comun import errores_de_la_base, es_dueno, numero, numero_legible
 from micampo.operaciones.productos import agregar_desde_catalogo
-from micampo.operaciones.tachadas import Tachadas, calcular, resumen
+from micampo.operaciones.tachadas import Pedida, Tachadas, calcular, partes, repartir, resumen
 from micampo.operaciones.ubicacion import Ubicacion
 
 EQUIPOS = ("mosquito", "dron")
@@ -73,7 +73,13 @@ def guardar_equipo(conn: psycopg.Connection, equipo: str, tanque, caldo, prefijo
 class InsumoOrden:
     producto_id: UUID | None                     # uno de los dos: propio, o del catálogo (se copia al guardar, RN-30)
     catalogo_id: UUID | None
-    dosis_ha: Decimal                            # en la unidad del producto: litros o kilos
+    dosis_ha: Decimal | None                     # en la unidad del producto: litros o kilos
+    por_tachada: Decimal | None = None           # en vez de la dosis: cuánto va en cada una
+    envase: str | None = None                    # si se dijo en bolsas o bidones, y cuánto trae cada uno
+    envase_trae: Decimal | None = None
+
+
+ENVASES = {"bolsa": ("bolsa", "bolsas", "media bolsa"), "bidon": ("bidón", "bidones", "medio bidón")}
 
 
 @dataclass(frozen=True)
@@ -82,15 +88,34 @@ class DatosOrden:
     lote_id: UUID
     ha: Decimal | None                           # None: las limpias del lote
     equipo: str
-    tanque_l: Decimal
-    caldo_l_ha: Decimal
+    tanque_l: Decimal | None                     # con las tachadas dichas, los dos pueden faltar
+    caldo_l_ha: Decimal | None
     insumos: list[InsumoOrden]
+    tachadas: list[Pedida] | None = None         # «2 de 55»; None: las que salen del tanque y el caldo
 
 
-def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, dosis_ha) -> InsumoOrden:
+def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, dosis_ha=None, *, por_tachada=None,
+                    envase: str | None = None, envase_trae=None) -> InsumoOrden:
+    """La dosis por ha o, en su lugar, cuánto va en cada tachada: con envase, cuántas bolsas o bidones y cuánto trae cada uno."""
     c = f"insumos.{n}"
     if (producto_id is None) == (catalogo_id is None):
         raise ErrorValidacion("Falta el producto.", f"{c}.producto_id")
+    if por_tachada is not None:
+        if dosis_ha is not None:
+            raise ErrorValidacion("Va la dosis por ha o lo que lleva cada tachada, no las dos.", f"{c}.dosis_ha")
+        cuanto = numero(por_tachada, f"{c}.por_tachada", "lo que va en cada tachada", maximo=_MAXIMO)
+        if envase is not None:
+            if envase not in ENVASES:
+                raise ErrorValidacion("Ese envase no existe.", f"{c}.envase")
+            envase_trae = numero(envase_trae, f"{c}.envase_trae", "lo que trae el envase", maximo=_MAXIMO).quantize(Decimal("0.001"), ROUND_HALF_UP)
+            if envase_trae <= 0:
+                raise ErrorValidacion("Lo que trae el envase tiene que ser más que cero.", f"{c}.envase_trae")
+            cuanto *= envase_trae
+        cuanto = cuanto.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+        if not 0 < cuanto <= _MAXIMO:
+            raise ErrorValidacion("Lo que va en cada tachada tiene que ser más que cero." if cuanto <= 0 else "Algún número es demasiado grande.",
+                                  f"{c}.por_tachada")
+        return InsumoOrden(producto_id, catalogo_id, None, cuanto, envase, envase_trae if envase else None)
     dosis = numero(dosis_ha, f"{c}.dosis_ha", "la dosis por ha", maximo=_MAXIMO)
     dosis = dosis.quantize(Decimal("0.0001"), ROUND_HALF_UP)
     if dosis <= 0:
@@ -99,8 +124,9 @@ def preparar_insumo(n: int, producto_id: UUID | None, catalogo_id: UUID | None, 
 
 
 def preparar_orden(*, hoy: date, lote_id: UUID | None, ha, equipo: str | None, tanque, caldo,
-                   insumos: list[InsumoOrden]) -> DatosOrden:
-    """Revisa la forma de los datos, con los mensajes del contrato (docs/api-panel.md). La orden lleva la fecha de hoy."""
+                   insumos: list[InsumoOrden], tachadas: list[tuple] | None = None) -> DatosOrden:
+    """Revisa la forma de los datos, con los mensajes del contrato (docs/api-panel.md). La orden lleva la fecha de hoy.
+    tachadas: (cuántas, de cuántas ha), con None en lo que no se dijo."""
     if lote_id is None:
         raise ErrorValidacion("Falta el lote.", "lote_id")
     if ha is not None:
@@ -109,12 +135,39 @@ def preparar_orden(*, hoy: date, lote_id: UUID | None, ha, equipo: str | None, t
             raise ErrorValidacion("Las ha tienen que ser más que cero.", "ha")
     if equipo not in EQUIPOS:
         raise ErrorValidacion("Elegí con qué se aplica.", "equipo")
-    tanque, caldo = _litros(tanque, "tanque", "el tanque"), _litros(caldo, "caldo", "el caldo")
+    if tachadas:
+        tachadas = [_pedida(n, *t) for n, t in enumerate(tachadas)]
+    tanque = None if tachadas and tanque is None else _litros(tanque, "tanque", "el tanque")
+    caldo = None if tachadas and caldo is None else _litros(caldo, "caldo", "el caldo")
     if not insumos:
         raise ErrorValidacion("Agregá al menos un producto.", "insumos")
     if len(insumos) > MAX_PRODUCTOS:
         raise ErrorValidacion(f"Una orden lleva hasta {MAX_PRODUCTOS} productos.", "insumos")
-    return DatosOrden(hoy, lote_id, ha, equipo, tanque, caldo, list(insumos))
+    return DatosOrden(hoy, lote_id, ha, equipo, tanque, caldo, list(insumos), tachadas or None)
+
+
+def _pedida(n: int, cuantas, cada) -> Pedida:
+    if cuantas is not None:
+        cuantas = numero(cuantas, f"tachadas.{n}.cantidad", "la cantidad de tachadas", maximo=_MAXIMO)
+        if cuantas != int(cuantas):
+            raise ErrorValidacion("La cantidad de tachadas tiene que ser un número entero.", f"tachadas.{n}.cantidad")
+        cuantas = int(cuantas)
+    if cada is not None:
+        cada = numero(cada, f"tachadas.{n}.ha", "las ha de la tachada", maximo=_MAXIMO).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    return cuantas, cada
+
+
+def _litros_con_tachadas(conn: psycopg.Connection, datos: DatosOrden, mayor: Decimal) -> tuple[Decimal | None, Decimal | None]:
+    """El tanque y el caldo cuando se dijeron las tachadas. El caldo dicho tiene que entrar en el tanque. Si no se dijo, va el
+    de siempre de ese equipo si entra; si no entra, queda sin poner y es el tanque lleno en la tachada más grande."""
+    propio = equipos(conn).get(datos.equipo)
+    tanque, caldo = datos.tanque_l or (propio and propio.tanque_l), datos.caldo_l_ha
+    if caldo and tanque and caldo * mayor > tanque * Decimal("1.01"):     # «54,55 l/ha» para llenar 3.000 en 55 ha vale
+        raise ErrorValidacion(f"En una tachada de {numero_legible(mayor)} ha van {numero_legible(caldo * mayor)} litros de caldo "
+                              f"y el tanque es de {numero_legible(tanque)}.", "tachadas", codigo="tanque_chico")
+    if not caldo and propio and (not tanque or propio.caldo_l_ha * mayor <= tanque):
+        caldo = propio.caldo_l_ha
+    return tanque, caldo
 
 
 def ha_limpias(conn: psycopg.Connection, lote_id: UUID) -> Decimal:
@@ -133,11 +186,19 @@ def cargar_orden(conn: psycopg.Connection, datos: DatosOrden) -> UUID:
     ha = datos.ha if datos.ha is not None else limpias
     if ha > limpias:
         raise ErrorValidacion(f"El lote tiene {numero_legible(limpias)} ha limpias.", "ha", codigo="ha_de_mas")
+    tachadas, tanque, caldo = None, datos.tanque_l, datos.caldo_l_ha
+    if datos.tachadas:
+        tachadas = repartir(ha, datos.tachadas)
+        tanque, caldo = _litros_con_tachadas(conn, datos, max(tachadas))
+    cuantas = calcular(ha, tanque, caldo, [], tachadas).cantidad
     with errores_de_la_base():
         orden_id = conn.execute(
             "insert into orden_trabajo (establecimiento_id, lote_id, fecha, ha, equipo, tanque_l, caldo_l_ha) "
             "values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s) returning id",
-            (datos.lote_id, datos.fecha, ha, datos.equipo, datos.tanque_l, datos.caldo_l_ha)).fetchone()[0]
+            (datos.lote_id, datos.fecha, ha, datos.equipo, tanque, caldo)).fetchone()[0]
+        for n, cada in enumerate(dict.fromkeys(tachadas or []), 1):
+            conn.execute("insert into orden_tachada (establecimiento_id, orden_id, posicion, cantidad, ha) "
+                         "values (app.establecimiento_id(), %s, %s, %s, %s)", (orden_id, n, tachadas.count(cada), cada))
     for n, i in enumerate(datos.insumos):
         try:
             producto_id = i.producto_id or agregar_desde_catalogo(conn, i.catalogo_id)
@@ -147,12 +208,24 @@ def cargar_orden(conn: psycopg.Connection, datos: DatosOrden) -> UUID:
         campo = f"insumos.{n}.producto_id"
         with errores_de_la_base(no_existe="El producto no existe.", campo=campo, campo_duplicado=campo,
                                 duplicado="Ese producto ya está en la orden."):
-            conn.execute("insert into orden_insumo (establecimiento_id, orden_id, producto_id, dosis_ha, posicion) "
-                         "values (app.establecimiento_id(), %s, %s, %s, %s)", (orden_id, producto_id, i.dosis_ha, n + 1))
+            dosis = i.dosis_ha if i.por_tachada is None else max(
+                (i.por_tachada * cuantas / ha).quantize(Decimal("0.0001"), ROUND_HALF_UP), Decimal("0.0001"))
+            conn.execute("insert into orden_insumo (establecimiento_id, orden_id, producto_id, dosis_ha, posicion, por_tachada, envase, "
+                         "envase_trae) values (app.establecimiento_id(), %s, %s, %s, %s, %s, %s, %s)",
+                         (orden_id, producto_id, dosis, n + 1, i.por_tachada, i.envase, i.envase_trae))
     _ = obtener_orden(conn, orden_id).tachadas   # rechaza los productos que no entran en el caldo
-    if es_dueno(conn) and datos.equipo not in equipos(conn):
+    if datos.tanque_l and datos.caldo_l_ha and es_dueno(conn) and datos.equipo not in equipos(conn):
         guardar_equipo(conn, datos.equipo, datos.tanque_l, datos.caldo_l_ha)
     return orden_id
+
+
+def lo_que_trae(conn: psycopg.Connection, producto_id: UUID, envase: str) -> Decimal | None:
+    """Los kilos o litros de la bolsa o el bidón de ese producto, según la última orden que lo dijo."""
+    fila = conn.execute(
+        "select i.envase_trae from orden_insumo i join orden_trabajo o on o.id = i.orden_id "
+        "where o.establecimiento_id = app.establecimiento_id() and o.anulada_en is null and i.producto_id = %s and i.envase = %s "
+        "order by o.numero desc limit 1", (producto_id, envase)).fetchone()
+    return fila[0] if fila else None
 
 
 # Leer -----------------------------------------------------------------------------------------------------------------
@@ -162,7 +235,19 @@ class InsumoDeOrden:
     producto_id: UUID
     producto: str
     unidad: str                                  # 'l' o 'kg'
-    dosis_ha: Decimal
+    dosis_ha: Decimal                            # si se dijo por tachada, la que resulta
+    por_tachada: Decimal | None = None
+    envase: str | None = None
+    envase_trae: Decimal | None = None
+
+    @property
+    def envases(self) -> str | None:
+        """Cuántos van en cada tachada: «1 bolsa», «2 bidones»."""
+        if self.envase is None:
+            return None
+        uno, varios, medio = ENVASES[self.envase]
+        n = (self.por_tachada / self.envase_trae).quantize(Decimal("0.01"), ROUND_HALF_UP)
+        return medio if n == Decimal("0.5") else f"{numero_legible(n)} {uno if n == 1 else varios}"
 
 
 @dataclass(frozen=True)
@@ -176,8 +261,8 @@ class OrdenCargada:
     campo: str
     ha: Decimal
     equipo: str
-    tanque_l: Decimal
-    caldo_l_ha: Decimal
+    tanque_l: Decimal | None
+    caldo_l_ha: Decimal | None
     labor_id: UUID | None                        # la labor vigente con la que se hizo
     labor_fecha: date | None
     origen: str
@@ -185,6 +270,7 @@ class OrdenCargada:
     creado_por_nombre: str | None
     creado_en: datetime
     puede_anular: bool
+    tachadas_ha: list[Decimal] | None            # None: salen del tanque y el caldo
     insumos: list[InsumoDeOrden]
 
     @property
@@ -197,7 +283,8 @@ class OrdenCargada:
 
     @cached_property
     def tachadas(self) -> Tachadas:
-        return calcular(self.ha, self.tanque_l, self.caldo_l_ha, [(i.unidad, i.dosis_ha) for i in self.insumos])
+        return calcular(self.ha, self.tanque_l, self.caldo_l_ha, [(i.unidad, i.dosis_ha, i.por_tachada) for i in self.insumos],
+                        self.tachadas_ha)
 
 
 _COLUMNAS = """
@@ -217,11 +304,17 @@ _COLUMNAS = """
 def _armar(conn: psycopg.Connection, filas) -> list[OrdenCargada]:
     insumos: dict[UUID, list[InsumoDeOrden]] = {f[0]: [] for f in filas}
     for f in conn.execute(
-            "select i.orden_id, i.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, i.dosis_ha "
+            "select i.orden_id, i.producto_id, app.nombre_visible(p.nombre, p.concentracion_pct), p.unidad, i.dosis_ha, "
+            "i.por_tachada, i.envase, i.envase_trae "
             "from orden_insumo i join producto p on p.id = i.producto_id where i.orden_id = any(%s) "
             "order by i.orden_id, i.posicion", (list(insumos),)).fetchall():
         insumos[f[0]].append(InsumoDeOrden(*f[1:]))
-    return [OrdenCargada(*f, insumos[f[0]]) for f in filas]
+    tachadas: dict[UUID, list[Decimal]] = {}
+    for orden_id, cantidad, ha in conn.execute(
+            "select orden_id, cantidad, ha from orden_tachada where orden_id = any(%s) order by orden_id, posicion",
+            (list(insumos),)).fetchall():
+        tachadas.setdefault(orden_id, []).extend([ha] * cantidad)
+    return [OrdenCargada(*f, tachadas.get(f[0]), insumos[f[0]]) for f in filas]
 
 
 def obtener_orden(conn: psycopg.Connection, orden_id: UUID) -> OrdenCargada:
@@ -247,16 +340,16 @@ def listar_ordenes(conn: psycopg.Connection, solo_pendientes: bool = False) -> l
 def texto_whatsapp(o: OrdenCargada) -> str:
     """La orden lista para reenviarle al plaguero: sin emojis ni preguntas. Los asteriscos son la negrita de WhatsApp."""
     t = o.tachadas
-    renglones = [(i.producto, i.unidad, f) for i, f in zip(o.insumos, t.productos)] + [("Agua", "l", t.agua)]
-    if t.llenas and t.ha_ultima is not None:
-        partes = [("Tachada llena", "llena"), ("Última tachada", "ultima")]
-    else:
-        partes = [("En la tachada" if t.cantidad == 1 else "En cada tachada", "llena" if t.llenas else "ultima")]
+    renglones = [(i.producto, i.unidad + (f" ({i.envases})" if i.envase else ""), f) for i, f in zip(o.insumos, t.productos)]
+    if t.agua:
+        renglones.append(("Agua", "l", t.agua))
     lineas = ["*Orden de pulverización*", f"{o.campo}, {o.lote}: {numero_legible(o.ha)} ha",
-              f"{resumen(t)}. Caldo: {numero_legible(o.caldo_l_ha)} l/ha"]
-    for titulo, cual in partes:
+              resumen(t) + (f". Caldo: {numero_legible(t.caldo_ha)} l/ha" if t.agua else "")]
+    for n, titulo in enumerate(partes(t)):
         lineas += ["", f"*{titulo}*"]
-        lineas += [f"{nombre}: {numero_legible(getattr(f, cual), 3)} {unidad}" for nombre, unidad, f in renglones]
+        lineas += [f"{nombre}: {numero_legible(f.partes[n], 3)} {unidad}" for nombre, unidad, f in renglones]
+        if not t.agua:
+            lineas.append("Agua: hasta completar")
     return "\n".join(lineas)
 
 
@@ -271,8 +364,11 @@ def datos_de_labor(o: OrdenCargada, hoy: date, *, fecha: date | None = None, ha=
     dosis = dosis or {}
     if not dosis.keys() <= {i.producto_id for i in o.insumos}:
         raise ErrorValidacion("Ese producto no está en la orden.", "insumos")
-    insumos = [op_labores.preparar_insumo(n, i.producto_id, None, i.unidad, dosis.get(i.producto_id, i.dosis_ha))
-               for n, i in enumerate(o.insumos)]
+    mismas_ha = ha is None or Decimal(str(ha)) == o.ha
+    insumos = [op_labores.preparar_insumo(n, i.producto_id, None, i.unidad, cantidad=f.total)     # sin el redondeo de la dosis
+               if i.por_tachada is not None and mismas_ha and i.producto_id not in dosis
+               else op_labores.preparar_insumo(n, i.producto_id, None, i.unidad, dosis.get(i.producto_id, i.dosis_ha))
+               for n, (i, f) in enumerate(zip(o.insumos, o.tachadas.productos))]
     return op_labores.preparar_labor(
         hoy=hoy, lote_id=o.lote_id, tipo_labor=f"pulverizacion_{o.equipo}", fecha=fecha or hoy, ha=o.ha if ha is None else ha,
         contratado=o.equipo == "dron", moneda=moneda, precio_ha_declarado=precio_ha, costo_declarado=costo,

@@ -70,7 +70,7 @@ Datos del borrador (números como texto, ids como texto):
      "de_orden": str (lo que dijo al avisar que una orden está hecha), "opciones_orden": [{"id", "nombre"}] | None,
      "orden_elegida": id | None, "orden_id", "orden": "Orden 001" (cuando ya se sabe cuál),
      "momento": "preguntar" | "hecha" | "orden" | "las_dos" (no se sabe si ya se aplicó: se pregunta antes que nada),
-     "tanque", "caldo": lo dicho para la orden, si la quiere,
+     "tachadas", "tanque", "caldo": lo dicho para la orden, si la quiere,
      "igual_que": str | None (de dónde copiar los productos), "copiado_de": str | None (de dónde se copiaron),
      Al corregir una ya cargada, "costo" es solo el que se dice ahora: el que tenía lo conserva la operación.
      "notas_guardadas": str | None (las de una siembra ya cargada, para no perderlas al corregirla),
@@ -197,8 +197,13 @@ def _tipo_dicho(extraido: dict) -> tuple[str | None, bool]:
     return (extraido.get("tipo") if extraido.get("tipo") in TIPOS else None), False
 
 
+# Lo que se dice solo en una orden: «30 kilos por tachada», «una bolsa de 25 kilos por tanque».
+_DE_LA_TACHADA = ("por_tachada", "envase", "envase_trae")
+
+
 def _insumo(e: dict) -> dict:
-    return {"producto_dicho": e.get("producto"), "dosis_ha": a_texto(e.get("dosis_ha")),
+    de_la_tachada = {"por_tachada": a_texto(e.get("por_tachada")), "envase": e.get("envase"), "envase_trae": a_texto(e.get("envase_trae"))}
+    return {**(de_la_tachada if any(de_la_tachada.values()) else {}), "producto_dicho": e.get("producto"), "dosis_ha": a_texto(e.get("dosis_ha")),
             "cantidad": a_texto(e.get("cantidad")),
             "unidad": e.get("unidad") if e.get("unidad") in UNIDADES_DICHAS else None,
             "categoria": e.get("categoria") if e.get("categoria") in CATEGORIAS_NUEVO else None,
@@ -356,8 +361,18 @@ def _es_semilla(insumo: dict) -> bool:
 
 def _poner_cantidad(insumo: dict, dicha: dict) -> None:
     """La dosis o el total dichos reemplazan a lo que había: van uno u otro (RN-13)."""
-    if dicha["dosis_ha"] is not None or dicha["cantidad"] is not None:
+    if insumo.get("por_tachada") and dicha.get("sin_aclarar") and dicha["dosis_ha"] is not None:
+        dicha = {**dicha, "dosis_ha": None, "por_tachada": dicha["dosis_ha"], "sin_aclarar": False}     # «el sulfato era 25»: sigue por tachada
+    if _con_cantidad(dicha):
         insumo["dosis_ha"], insumo["cantidad"] = dicha["dosis_ha"], dicha["cantidad"]
+        if dicha.get("por_tachada") or insumo.get("por_tachada"):
+            insumo["por_tachada"] = dicha.get("por_tachada")
+        if dicha.get("envase") or dicha["unidad"]:       # «30 kilos», que antes eran bolsas; un número solo sigue en bolsas
+            for clave in ("envase", "envase_trae"):
+                if dicha.get(clave) or insumo.get(clave):
+                    insumo[clave] = dicha.get(clave)
+            if dicha.get("envase"):
+                insumo["unidad"] = None
         insumo.pop("sin_aclarar", None)
         insumo.pop("repartido", None)            # ya no es la parte de un total
         insumo.pop("no_alcanza", None)
@@ -390,7 +405,7 @@ def _nombra_lote(nombre: str, texto: str) -> bool:
 
 
 def _con_cantidad(e: dict) -> bool:
-    return e.get("dosis_ha") is not None or e.get("cantidad") is not None
+    return any(e.get(k) is not None for k in ("dosis_ha", "cantidad", "por_tachada"))
 
 
 _nombre_insumo = prod_bot.nombre_de
@@ -694,7 +709,7 @@ class Labor:
                 self.marcar_sin_aclarar([nuevo], texto)
             if not e.get("producto"):
                 if _con_cantidad(nuevo):
-                    suelta = {k: nuevo.get(k) for k in ("dosis_ha", "cantidad", "unidad", "sin_aclarar")}
+                    suelta = {k: nuevo.get(k) for k in ("dosis_ha", "cantidad", "unidad", "sin_aclarar", *(k for k in _DE_LA_TACHADA if k in nuevo))}
                 semillas = [i for i in n["insumos"] if (i.get("nuevo") or {}).get("categoria") == "semilla"]
                 if nuevo["kg_por_bolsa"] and len(semillas) == 1:         # «la bolsa trae 20 kilos»
                     semillas[0]["kg_por_bolsa"] = semillas[0]["nuevo"]["kg_por_bolsa"] = nuevo["kg_por_bolsa"]
@@ -703,7 +718,7 @@ class Labor:
                 if not _con_cantidad(nuevo):
                     nuevo.update(n["cantidad_suelta"])
                 n["cantidad_suelta"] = None
-            prod_bot.heredar_rechazado(nuevo, quitados, (("dosis_ha", "cantidad"), ("unidad",), ("categoria",)))
+            prod_bot.heredar_rechazado(nuevo, quitados, (("dosis_ha", "cantidad", *(k for k in _DE_LA_TACHADA if any(q.get(k) for q in quitados))), ("unidad",), ("categoria",)))
             actual = next(iter(_los_dichos(n["insumos"], e["producto"])), None) \
                 or prod_bot.elegir_entre_opciones(n["insumos"], e["producto"]) \
                 or prod_bot.cambiar_concentracion(n["insumos"], e["producto"], texto)
@@ -1497,18 +1512,27 @@ class Labor:
             if propia and not prod_bot.unidad_compatible(insumo.get("unidad"), propia):
                 # «2,5 litros de Roundup» y el Roundup va en kilos: se pregunta en su unidad, sin bloquear la carga.
                 insumo["dicho_antes"] = {k: insumo.get(k) for k in ("dosis_ha", "cantidad", "unidad")}
-                insumo.update(dosis_ha=None, cantidad=None, unidad=None)
+                insumo.update(dosis_ha=None, cantidad=None, unidad=None, **({"por_tachada": None} if insumo.get("por_tachada") else {}))
                 # Con otra concentración puede ir en otra unidad (el Glufosinato 80%, en kilos).
                 otro = (" Si es otro, decime la concentración."
                         if prod_bot.concentracion_dicha(insumo["nombre"]) and self.aclara_dosis
                         and not prod_bot.concentracion_dicha(insumo["producto_dicho"]) else "")
                 return Revision(falta=f"insumo.{n}.dosis",
                                 error=f"{insumo['nombre']} se carga en {prod_bot.EN_UNIDAD.get(propia, propia)}.{otro}")
-            if insumo.get("dosis_ha") is None and insumo.get("cantidad") is None:
+            if not self._tiene_cantidad(insumo):
                 return Revision(falta=f"insumo.{n}.dosis", error=insumo.get("no_alcanza"))
-            if _hay_que_aclarar(insumo):
+            if self._hay_que_aclarar(insumo):
                 return Revision(falta=f"insumo.{n}.forma")
         return None
+
+    @staticmethod
+    def _tiene_cantidad(insumo: dict) -> bool:
+        """En una labor, lo dicho por tachada no alcanza: no se sabe cuántas fueron."""
+        return insumo.get("dosis_ha") is not None or insumo.get("cantidad") is not None
+
+    @staticmethod
+    def _hay_que_aclarar(insumo: dict) -> bool:
+        return _hay_que_aclarar(insumo)
 
     @staticmethod
     def _repetidos(datos: dict) -> Revision | None:

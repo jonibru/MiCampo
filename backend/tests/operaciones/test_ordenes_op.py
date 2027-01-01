@@ -198,6 +198,23 @@ def test_lo_que_pone_el_encargado_vale_solo_para_su_orden(pool, est):
     assert equipos(pool, est) == {}
 
 
+def test_con_las_tachadas_dichas_usa_lo_cargado_si_entra(pool, est):
+    con = lambda *t, **kw: guardar(pool, est, **{"tanque": None, "caldo": None, "tachadas": list(t), **kw})
+    o = con((2, "40"))
+    assert (o.tanque_l, o.caldo_l_ha, o.tachadas_ha, o.tachadas.agua) == (None, None, [40, 40], None)
+    assert equipos(pool, est) == {}                             # nada que recordar
+    with como(pool, est) as conn:
+        op.guardar_equipo(conn, "mosquito", "3000", "100")
+    o = con((4, "20"))
+    assert (o.tanque_l, o.caldo_l_ha, o.tachadas.caldo_ha) == (3000, 100, 100)
+    o = con((2, "40"))                                          # 100 l/ha no entran: el tanque lleno
+    assert (o.tanque_l, o.caldo_l_ha, o.tachadas.caldo_ha, o.tachadas.agua.llena) == (3000, None, 75, 2820)
+    assert con((2, "40"), tanque="4000").tachadas.caldo_ha == 100
+    with como(pool, est) as conn:
+        op.guardar_equipo(conn, "mosquito", "1000", "50")
+    assert ver(pool, est, o.id).tachadas.caldo_ha == 75         # la orden ya hecha no cambia
+
+
 def test_el_dueno_cambia_el_tanque_y_las_ordenes_viejas_no_cambian(pool, est):
     o = guardar(pool, est)
     with como(pool, est) as conn:
@@ -322,3 +339,21 @@ def test_la_lista_va_con_las_pendientes_primero(pool, est):
         assert [(o.numero, o.estado) for o in op.listar_ordenes(conn)] == [
             (4, "pendiente"), (2, "pendiente"), (1, "hecha")]
         assert [o.numero for o in op.listar_ordenes(conn, solo_pendientes=True)] == [4, 2]
+
+
+# Cuánto va en cada tachada (Maxi, 31/12/2026) ---------------------------------------------------------------------
+def test_por_tachada_guarda_la_dosis_que_resulta_y_la_labor_lleva_el_total_justo(pool, est):
+    insumos = [op.preparar_insumo(0, est["glifosato"], None, "2"),
+               op.preparar_insumo(1, est["sal"], None, por_tachada="1", envase="bolsa", envase_trae="25")]
+    d = op.preparar_orden(hoy=HOY, lote_id=est["lote"], ha="80", equipo="mosquito", tanque="3000", caldo="100", insumos=insumos)
+    with como(pool, est) as conn:
+        assert op.lo_que_trae(conn, est["sal"], "bolsa") is None
+        o = op.obtener_orden(conn, op.cargar_orden(conn, d))
+        assert op.lo_que_trae(conn, est["sal"], "bolsa") == 25
+    sal = o.insumos[1]
+    assert (sal.por_tachada, sal.dosis_ha, sal.envases) == (25, D("0.9375"), "1 bolsa")
+    assert (o.tachadas.productos[1].partes, o.tachadas.productos[1].total) == ((25, 25), 75)
+    assert "Sulfato: 25 kg (1 bolsa)" in op.texto_whatsapp(o)
+    hacer(pool, est, o.id)
+    with como(pool, est) as conn:
+        assert conn.execute("select cantidad from labor_insumo where producto_id = %s", (est["sal"],)).fetchone()[0] == 75

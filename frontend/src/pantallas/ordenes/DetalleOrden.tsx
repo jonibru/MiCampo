@@ -80,8 +80,8 @@ export function DetalleOrden() {
         <dl className="datos">
           <dt>Superficie</dt><dd>{formatearSinCeros(o.ha)} ha</dd>
           <dt>Equipo</dt><dd>{o.equipo.nombre}</dd>
-          <dt>Tanque</dt><dd>{formatearSinCeros(o.tanque)} l</dd>
-          <dt>Caldo</dt><dd>{formatearSinCeros(o.caldo)} l/ha</dd>
+          {o.tanque && <><dt>Tanque</dt><dd>{formatearSinCeros(o.tanque)} l</dd></>}
+          {o.caldo && <><dt>Caldo</dt><dd>{formatearSinCeros(o.caldo)} l/ha</dd></>}
           <dt>Fecha</dt><dd>{fechaLarga(o.fecha)}</dd>
         </dl>
       </section>

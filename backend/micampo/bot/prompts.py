@@ -7,7 +7,7 @@ from micampo.bot import consulta_comparacion, consulta_gasto, consulta_listas, c
 from micampo.bot.modelo import TIPOS_CARGA
 from micampo.operaciones import analisis
 
-VERSION_PROMPT = "2026-12-30.2"
+VERSION_PROMPT = "2026-12-31.2"
 
 CONTEXTO = """
 
@@ -49,7 +49,8 @@ Devolvé:
     equivoqué, la fumigación fue con dron", "la lluvia de ayer eran 30 mm, no 20", "cargaste dos veces la
     fumigación, borrá una", "anulá la compra de glifosato". También si corrige una labor que da por cargada, aunque sea de
     hace tiempo: "el rolo picador del 5 de diciembre en Aranda fue con servicio, a 22 dólares", "cambiá la dosis de la
-    fumigada del sábado en el lote 3, fueron 3 litros", "editá la siembra de Las 80". Contar algo que pasó, sin referirse a una carga ya hecha,
+    fumigada del sábado en el lote 3, fueron 3 litros", "editá la siembra de Las 80". Y si cambia algo de una orden que el bot
+    recién armó: "mejor hacela en 2 tachadas de 55". Contar algo que pasó, sin referirse a una carga ya hecha,
     es "carga".
   - "ayuda": la persona pregunta qué puede hacer con el bot o cómo usarlo ("¿qué puedo cargar?", "¿qué labores
     entendés?", "¿qué labores puedo cargar?", "ayuda", "¿cómo te mando una compra?").
@@ -106,7 +107,7 @@ Tipos de carga:
   de caño"). No es lo que se aplica o se siembra en un lote (agroquímicos, fertilizantes y semillas: eso es labor), ni
   gasoil. Si cuenta cuánto grano guardó en la bolsa, es silobolsa.
 - orden: pide armar una orden de trabajo para el plaguero (lo que tiene que aplicar en un lote y qué va en cada tachada). Es algo
-  que todavía no se hizo: "armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1", "haceme una orden de
+  que todavía no se hizo: "armame la orden para Las 80 con el mosquito: glifosato 2,5 y aceite 1, 2 tachadas de 40", "haceme una orden de
   pulverización para el lote 5", "pasale al plaguero que aplique 2 litros de glifosato en el molino". Si cuenta que ya se
   aplicó, es labor. Si en el mismo mensaje cuenta que se aplicó y además pide la orden ("fumigaron Aranda con 2 litros de
   glifosato, haceme la orden de trabajo"), son dos: la labor, y la orden solo con lo que pide ("haceme la orden de trabajo").
@@ -465,7 +466,8 @@ rioplatense.
   unidad (l, cc, kg, g, bolsa o semilla para semillas por ha). Además, la categoría del producto si se dice o si el
   nombre la deja clara ("glifosato" es herbicida, "urea" es fertilizante, la semilla de una siembra es semilla), o
   null; y en semillas, los kg por bolsa si se dicen. Una característica de la variedad ("resistente a glufosinato",
-  "RR") no es un producto usado ni parte del nombre: se deja afuera. Lista vacía si no se nombra ningún producto.
+  "RR") no es un producto usado ni parte del nombre: se deja afuera. Lo que se dice por tachada o por tanque ("30 kilos por
+  tanque") no es por ha ni el total: va el producto, sin dosis_ha ni cantidad. Lista vacía si no se nombra ningún producto.
 - igual_que: solo si dice que se usó lo mismo que en otra labor ("misma dosis que el lote 5", "lo mismo que en el lote
   4 de Sánchez", "la misma carga que la anterior"): el lote de esa otra labor como lo dice, con su campo si lo nombra
   ("lote 5", "lote 4 de Sánchez"), o "anterior" si es la última que cargó. null si no. El sistema copia de esa labor
@@ -511,26 +513,41 @@ español rioplatense ("armame la orden para Las 80 con el mosquito: glifosato 2,
 - todo_el_campo: true solo si es para todo un campo o todos sus lotes: el campo va en campo, y lote, en null. false si no.
 - ha: las hectáreas a aplicar. null si no se dicen. "Las 80" es el nombre de un lote, no las hectáreas.
 - equipo: mosquito o dron. null si no se dice.
+- tachadas: de cuántas ha es cada tachada (o tancada: lo que se hace con un tanque), una por medida, con cantidad (cuántas) y
+  ha (las de cada una): "2 tachadas de 55" es [{"cantidad": 2, "ha": 55}]; "2 de 30 y una de 40", [{"cantidad": 2, "ha": 30},
+  {"cantidad": 1, "ha": 40}]. Lo que no se dice de una se omite: "tachadas de 55" es [{"ha": 55}]; "en 2 tachadas iguales",
+  [{"cantidad": 2}]; "2 de 50 y una con el resto", [{"cantidad": 2, "ha": 50}, {"cantidad": 1}]. No las calcules ni las sumes:
+  no son las hectáreas a aplicar (ha), ni la dosis. Lista vacía si no se dicen.
 - tanque: los litros que entran en el tanque del equipo ("con el tanque de 2500"). null si no se dice.
 - caldo: los litros de caldo (o de agua) por hectárea ("a 80 litros de caldo", "con 100 litros de agua por hectárea"). Es para la
   mezcla entera, no la dosis de un producto. null si no se dice.
 - insumos: cada producto, con producto (el nombre como lo dice, con la concentración si la dice: "glifosato 66"), dosis_ha (la
-  dosis por hectárea: en "glifosato 2,5" es 2.5) y la unidad si la dice (l, cc, kg o g). Además, la categoría si se dice o si el
+  dosis por hectárea: en "glifosato 2,5" es 2.5) y la unidad si la dice (l, cc, kg o g). Va una sola de estas tres: dosis_ha;
+  por_tachada, si dice cuánto va en cada tachada, tancada o tanque, que son lo mismo ("30 kilos de sulfato por tachada", "2 litros de
+  corrector por tanque"); o cantidad, si dice que es en total. "Por tachada" vale solo para el producto que lo dice, salvo que diga
+  que es así para todos. Si la cuenta en bolsas o bidones, el número va igual en dosis_ha, por_tachada o cantidad, con envase (bolsa o
+  bidon) y sin unidad, y en envase_trae los kilos o litros de cada uno, solo si los dice: "una bolsa de sulfato por tanque" es
+  {"producto": "sulfato", "por_tachada": 1, "envase": "bolsa"}; "2 bidones de 20 litros de aceite por tachada",
+  {"producto": "aceite", "por_tachada": 2, "envase": "bidon", "envase_trae": 20}. No lo calcules ni lo pases a otra unidad. Además, la categoría si se dice o si el
   nombre la deja clara ("glifosato" es herbicida, "aceite" es coadyuvante). Un dato que no se dice se omite; no va en null. El
   agua no es un producto. Lista vacía si no se nombra ningún producto.
 - insumos_quitar: solo en una corrección, los productos que la persona dice que no van. Lista vacía si no.""" + _NUMEROS
     + _CORRECCION + """
 En una corrección, en insumos va solo el producto que cambia, con lo que cambia. Una dosis dicha sin nombrar el producto es de uno
-que ya está en el borrador: devolvé un insumo con esa dosis y sin producto (se omite).""",
+que ya está en el borrador: devolvé un insumo con esa dosis y sin producto (se omite). Si cambia las tachadas, van todas de
+nuevo, no solo la que cambia.""",
     _objeto({
         "lote": _TEXTO, "campo": _TEXTO, "todo_el_campo": {"type": "boolean"}, "ha": _NUMERO,
         "equipo": {"anyOf": [{"type": "string", "enum": ["mosquito", "dron"]}, {"type": "null"}]},
+        "tachadas": {"type": "array", "items": _objeto(
+            {"cantidad": {"type": "integer"}, "ha": {"type": "number"}}, opcionales=("cantidad", "ha"))},
         "tanque": _NUMERO, "caldo": _NUMERO,
         "insumos": {"type": "array", "items": _objeto(
-            {"producto": {"type": "string"}, "dosis_ha": {"type": "number"},
-             "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g"]},
+            {"producto": {"type": "string"}, "dosis_ha": {"type": "number"}, "por_tachada": {"type": "number"},
+             "cantidad": {"type": "number"}, "envase": {"type": "string", "enum": ["bolsa", "bidon"]},
+             "envase_trae": {"type": "number"}, "unidad": {"type": "string", "enum": ["l", "cc", "kg", "g"]},
              "categoria": {"type": "string", "enum": ["herbicida", "insecticida", "fungicida", "coadyuvante", "fertilizante", "otro"]}},
-            opcionales=("producto", "dosis_ha", "unidad", "categoria"))},
+            opcionales=("producto", "dosis_ha", "por_tachada", "cantidad", "envase", "envase_trae", "unidad", "categoria"))},
         "insumos_quitar": {"type": "array", "items": {"type": "string"}},
     }),
 )
@@ -810,7 +827,8 @@ algo que ya está cargado. Te llega la lista numerada de sus cargas de los últi
 labores que puede estar nombrando (cada parte, de la más nueva a la más vieja), y
 su mensaje (escrito o transcripto de un audio, en español rioplatense). Decidí:
 - accion:
-  - "corregir": quiere cambiar datos de una carga ("fue con dron", "eran 30 mm", "fueron 40 ha").
+  - "corregir": quiere cambiar datos de una carga ("fue con dron", "eran 30 mm", "fueron 40 ha", y en una orden, "que sean 2
+    tachadas de 55").
     También si pide anularla y cargarla de nuevo con otro dato ("anulá la siembra del lote 3 y cargala con otra semilla").
   - "anular": quiere borrarla o anularla ("borrá la otra", "cargaste dos veces, sacá una", "anulá la compra").
   - "no_se_sabe": no se entiende qué quiere hacer.

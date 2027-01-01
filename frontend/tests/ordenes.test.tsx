@@ -88,16 +88,18 @@ describe("armar una orden", () => {
     const usuario = await formulario();
     await elegirLote(usuario, "lo-2");
     await ponerProducto(usuario, "pr-1");
+    await crear(usuario);
+    expect(screen.getByText("Escribí de cuántas ha es cada tachada.")).toBeInTheDocument();
+    await usuario.click(await screen.findByRole("button", { name: "Poner tanque y caldo (opcional)" }));
     expect(await screen.findByLabelText("Tanque en litros")).toHaveValue("");
     expect(campo("Tanque en litros")).toHaveAttribute("placeholder", "Ej.: 3000");
     expect(campo("Caldo en litros por ha")).toHaveAttribute("placeholder", "Ej.: 100");
-    expect(screen.getByText("Los ponés una vez: quedan para las próximas órdenes.")).toBeInTheDocument();
+    expect(screen.getByText("Si los ponés, quedan para las próximas órdenes.")).toBeInTheDocument();
     expect(screen.queryByText(/^Son /)).not.toBeInTheDocument();
+    await usuario.type(campo("Tanque en litros"), "2500");
     await crear(usuario);
-    expect(campo("Tanque en litros")).toHaveAccessibleDescription(/Escribí cuántos litros lleva el tanque\./);
     expect(campo("Caldo en litros por ha")).toHaveAccessibleDescription(/Escribí los litros de caldo por ha\./);
     expect(estadoSimulada().ordenes).toHaveLength(0);
-    await usuario.type(campo("Tanque en litros"), "2500");
     await usuario.type(campo("Caldo en litros por ha"), "80");
     await crear(usuario);
     await screen.findByRole("heading", { level: 1, name: "Orden 001" });
@@ -107,6 +109,7 @@ describe("armar una orden", () => {
   it("al encargado le dice quién deja cargados el tanque y el caldo", async () => {
     const usuario = await formulario("encargado");
     await ponerProducto(usuario, "pr-1");
+    await usuario.click(await screen.findByRole("button", { name: "Poner tanque y caldo (opcional)" }));
     expect(await screen.findByText("El dueño puede dejarlos puestos en Valores de referencia.")).toBeInTheDocument();
   });
 
@@ -139,10 +142,69 @@ describe("armar una orden", () => {
     expect(campo("Dosis por ha de Urea granulada")).toHaveAccessibleDescription("Escribí la dosis, por ejemplo 2,5.");
     await elegirLote(usuario, "lo-2");
     expect(screen.queryByText("Elegí el lote.")).not.toBeInTheDocument();
+    await usuario.click(await screen.findByRole("button", { name: "Poner tanque y caldo (opcional)" }));
     await usuario.type(campo("Tanque en litros"), "3.000");
     expect(screen.getByText("¿3.000 son miles? Escribilo sin punto, por ejemplo 1000, o con coma: 1,5.")).toBeInTheDocument();
     await crear(usuario);
     expect(guardadas).toHaveLength(0);
+  });
+
+  it("las tachadas se dicen por sus ha, sin hablar de litros: 2 de 30 y una de 20", async () => {
+    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
+    const usuario = await formulario();
+    await elegirLote(usuario, "lo-2");
+    await ponerProducto(usuario, "pr-1");
+    await usuario.type(campo("Cuántas tachadas"), "2");
+    await usuario.type(campo("De cuántas ha"), "30");
+    expect(equipo().getByText("Las tachadas suman 60 ha y la orden es de 80.")).toBeInTheDocument();
+    await crear(usuario);
+    expect(guardadas).toHaveLength(0);
+    await usuario.click(screen.getByRole("button", { name: "Agregar otra medida" }));
+    await usuario.type(campo("Cuántas tachadas, medida 2"), "1");
+    await usuario.type(campo("De cuántas ha, medida 2"), "20");
+    expect(equipo().getByText("Son 2 tachadas de 30 ha y 1 de 20 ha")).toBeInTheDocument();
+    await crear(usuario);
+    await screen.findByRole("heading", { level: 1, name: "Orden 001" });
+    expect(guardadas[0].cuerpo).toMatchObject({ tanque: null, caldo: null, tachadas: [{ cantidad: "2", ha: "30" }, { cantidad: "1", ha: "20" }] });
+    const tabla = within(screen.getByRole("table", { name: "Qué va en cada tachada" }));
+    expect(tabla.getAllByRole("columnheader").map((x) => x.textContent)).toEqual(["Producto", "De 30 ha", "De 20 ha", "Total"]);
+    expect(tabla.getByRole("row", { name: /Glifosato/ })).toHaveTextContent(/75 l50 l200 l/);
+    expect(screen.getByText("Agua: hasta completar cada tachada.")).toBeInTheDocument();
+    expect(estadoSimulada().equipos).toEqual({});
+  });
+
+  it("de un producto se puede decir cuánto va por tachada, y el total sale de cuántas son", async () => {
+    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
+    const usuario = await formulario();
+    await elegirLote(usuario, "lo-2");
+    await ponerProducto(usuario, "pr-1");
+    await ponerProducto(usuario, "pr-2", "3");
+    await usuario.click(within(screen.getByRole("group", { name: "Cómo decís cuánto va de Urea granulada" })).getByRole("button", { name: "Por tachada" }));
+    expect(campo("Por tachada de Urea granulada")).toHaveValue("");
+    await usuario.type(campo("Por tachada de Urea granulada"), "30");
+    await usuario.type(campo("Cuántas tachadas"), "2");
+    await usuario.type(campo("De cuántas ha"), "40");
+    await crear(usuario);
+    await screen.findByRole("heading", { level: 1, name: "Orden 001" });
+    expect(guardadas[0].cuerpo).toMatchObject({ insumos: [
+      { producto_id: "pr-1", catalogo_id: null, dosis_ha: "2.5" }, { producto_id: "pr-2", catalogo_id: null, dosis_ha: null, por_tachada: "30" }] });
+    const tabla = within(screen.getByRole("table", { name: "Qué va en cada tachada" }));
+    expect(tabla.getByRole("row", { name: /Urea/ })).toHaveTextContent(/30 kg por tachada\s*30 kg60 kg/);
+    expect(estadoSimulada().ordenes[0].insumos[1]).toMatchObject({ dosis_ha: "0.75", por_tachada: "30" });
+  });
+
+  it("con el tanque cargado, unas tachadas más grandes bajan el caldo y no lo mandan como dicho", async () => {
+    conTanque();
+    const guardadas = pedidos("POST", /^\/api\/ordenes$/);
+    const usuario = await formulario();
+    await elegirLote(usuario, "lo-2");
+    await ponerProducto(usuario, "pr-1");
+    await usuario.type(campo("De cuántas ha"), "40");
+    expect(equipo().getByText("Son 2 tachadas de 40 ha")).toBeInTheDocument();
+    await crear(usuario);
+    await screen.findByRole("heading", { level: 1, name: "Orden 001" });
+    expect(guardadas[0].cuerpo).toMatchObject({ tanque: null, caldo: null, tachadas: [{ cantidad: null, ha: "40" }] });
+    expect(screen.getByText("75 l/ha")).toBeInTheDocument();
   });
 
   it("si los productos no entran en el caldo lo dice mientras se escribe y no la crea", async () => {

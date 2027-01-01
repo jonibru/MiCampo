@@ -97,5 +97,59 @@
     "llenas": 0, "ha_llena": null, "ha_ultima": "1250.5",
     "filas": [[null, "625.25", "625.25"]],
     "agua": [null, "1875.8", "1875.8"], "agua_ha": "1.5"
+  },
+  {
+    "nombre": "dichas: 2 de 55, con un tanque que no llega con el caldo de siempre",
+    "ha": "110", "tanque": "3000", "caldo": null, "tachadas": ["55", "55"],
+    "productos": [["l", "2.5"], ["kg", "1"]],
+    "resumen": "2 tachadas de 55 ha",
+    "llenas": 2, "ha_llena": "55", "ha_ultima": null,
+    "filas": [["137.5", null, "275"], ["55", null, "110"]],
+    "agua": ["2862.5", null, "5725"], "agua_ha": "52", "caldo_ha": "54.55"
+  },
+  {
+    "nombre": "dichas: 2 de 30 y una de 40, con el caldo dicho",
+    "ha": "100", "tanque": "4000", "caldo": "100", "tachadas": ["30", "30", "40"],
+    "productos": [["l", "2"]],
+    "resumen": "2 tachadas de 30 ha y 1 de 40 ha",
+    "llenas": 2, "ha_llena": "30", "ha_ultima": "40",
+    "filas": [["60", "80", "200"]],
+    "agua": ["2940", "3920", "9800"], "agua_ha": "98"
+  },
+  {
+    "nombre": "dichas: sin tanque ni caldo no se dice el agua",
+    "ha": "110", "tanque": null, "caldo": null, "tachadas": ["50", "50", "10"],
+    "productos": [["l", "2.5"]],
+    "resumen": "2 tachadas de 50 ha y 1 de 10 ha",
+    "llenas": 2, "ha_llena": "50", "ha_ultima": "10",
+    "filas": [["125", "25", "275"]],
+    "agua": null, "agua_ha": null
+  },
+  {
+    "nombre": "dichas: tres iguales que no dan justo, el total es el del lote",
+    "ha": "110", "tanque": null, "caldo": null, "tachadas": ["36.6667", "36.6667", "36.6667"],
+    "productos": [["l", "3"]],
+    "resumen": "3 tachadas de 36,67 ha",
+    "llenas": 3, "ha_llena": "36.67", "ha_ultima": null,
+    "filas": [["110", null, "330"]],
+    "agua": null, "agua_ha": null
+  },
+  {
+    "nombre": "30 kilos por tachada: igual en la grande y en la chica",
+    "ha": "110", "tanque": "3000", "caldo": "60", "tachadas": ["50", "50", "10"],
+    "productos": [["l", "2.5"], ["kg", null, "30"]],
+    "resumen": "2 tachadas de 50 ha y 1 de 10 ha",
+    "llenas": 2, "ha_llena": "50", "ha_ultima": "10",
+    "filas": [["125", "25", "275"], ["30", "30", "90"]], "resulta": [null, "0.8182"],
+    "agua": ["2875", "575", "6325"], "agua_ha": "57.5"
+  },
+  {
+    "nombre": "2 litros por tachada descuentan agua en cada una",
+    "ha": "80", "tanque": "3000", "caldo": "100",
+    "productos": [["l", "1"], ["l", null, "2"]],
+    "resumen": "2 tachadas de 30 ha y 1 de 20 ha",
+    "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
+    "filas": [["30", "20", "80"], ["2", "2", "6"]], "resulta": [null, "0.075"],
+    "agua": ["2968", "1978", "7914"], "agua_ha": "98.9"
   }
 ]

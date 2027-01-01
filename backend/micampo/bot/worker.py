@@ -104,8 +104,8 @@ from micampo.bot.cargas.compra import Compra
 from micampo.bot.cargas.granos import Cosecha, SalidaGrano
 from micampo.bot.cargas.labor import Labor, es_cosecha, numeros_de_orden, relacionar
 from micampo.bot.cargas.lluvia import Lluvia
-from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, es_la_misma, habla_de_caldo, pide_orden,
-                                      pide_pdf, solo_la_orden)
+from micampo.bot.cargas.orden import (Orden, confirma_y_pide, es_del_lugar, es_hecho, es_la_misma, habla_de_la_mezcla, mezcla_dicha, poner_por_tachada,
+                                      pide_orden, pide_pdf, solo_la_orden)
 from micampo.bot.cargas.productos import UNIDAD_TEXTO
 from micampo.bot.cargas.silobolsa import CALCULADOS, Silobolsa
 from micampo.bot.cargas.uso import CargaUso
@@ -551,14 +551,17 @@ class Worker:
                 c.uso = c.uso.sumar(uso)
                 extracciones.append({"tipo": "cosecha", "fragmento": fragmento.fragmento, "extraido": extraido})
             datos = tipo.desde_extraccion(extraido, referencia)
+            if fragmento.tipo == "orden":
+                tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
             if fragmento.tipo == "labor":
                 tipo.marcar_sin_aclarar(datos["insumos"], fragmento.fragmento)
                 tipo.marcar_sueltos(datos, fragmento.fragmento)
                 tipo.marcar_momento(datos, sin_aclarar=dicho.tipo == "aplicacion")
-                if datos.get("momento") and habla_de_caldo(fragmento.fragmento):
+                if datos.get("momento") and habla_de_la_mezcla(fragmento.fragmento):
                     extraido, uso = self.modelo.extraer("orden", fragmento.fragmento, contexto=self._contexto(c))
                     c.uso = c.uso.sumar(uso)
-                    datos.update(tanque=a_texto(extraido.get("tanque")), caldo=a_texto(extraido.get("caldo")))
+                    datos.update(mezcla_dicha(extraido))
+                    poner_por_tachada(datos["insumos"], extraido, fragmento.fragmento)
             cargas.append({"tipo": fragmento.tipo, "datos": datos, "estado": "pendiente"})
             if fragmento.tipo == "combustible" and sum(f.tipo == "combustible" for f in fragmentos) == 1:
                 entrega = tipo.entrega_aparte(datos, fragmento.fragmento)
@@ -1849,6 +1852,8 @@ class Worker:
             notas = [textos.ORDENES_LISTAS_HECHAS if varias else textos.ORDEN_LISTA_HECHA.format(orden=datos[0]["orden"])]
         else:
             notas = [textos.ORDENES_LISTAS if varias else textos.ORDEN_LISTA]
+        if any(d["tachadas_solas"] for d in datos) and not all(hechas):
+            notas.append(textos.ORDEN_TACHADAS)
         notas += [textos.ORDEN_REEMPLAZA.format(orden=d["reemplaza_a"]) for d in datos if d["reemplaza_a"]]
         if not all(hechas):                       # no pide el Sí: lo que se eligió sin preguntar se dice acá (RB-26)
             elegidos = [i["nombre"] for d in datos for i in d["insumos"] if i.pop("por_stock", False)]   # se dice una sola vez
@@ -1939,8 +1944,8 @@ class Worker:
 
     def _aplicaciones_dichas(self, conn, c: Contexto, lugar: set[str], dicho: dict) -> tuple[list[dict], list[OrdenCargada], bool]:
         """Las aplicaciones del último mensaje de la persona que tuvo alguna (de ese lugar), si fue en la última media hora
-        (o en el último día, si nombra «la aplicación», como el botón); cargadas o canceladas. `dicho`: el equipo, el tanque,
-        el caldo, las ha y los productos de esta orden, si se dijeron. Devuelve las cargas para armar sus órdenes, las órdenes que ya tenían y si hubo alguna con un
+        (o en el último día, si nombra «la aplicación», como el botón); cargadas o canceladas. `dicho`: el equipo, las tachadas,
+        el tanque, el caldo, las ha y los productos de esta orden, si se dijeron. Devuelve las cargas para armar sus órdenes, las órdenes que ya tenían y si hubo alguna con un
         equipo que no lleva orden."""
         filas = conn.execute(
             "select id, borrador from mensaje_bot where usuario_id = %s and id <> %s and jsonb_exists(borrador, 'cargas') "
@@ -1949,7 +1954,7 @@ class Worker:
              timedelta(days=1) if "aplicacion" in textos.normalizar(c.mensaje["texto"]) else ESPERA_ELECCION)).fetchall()
         referencia = fecha_local(c.mensaje["enviado_en"])
         campos = {str(l.id): campo.nombre for campo in listar_campos(conn) for l in campo.lotes} if lugar else {}
-        litros = {clave: dicho[clave] for clave in ("tanque", "caldo") if dicho.get(clave)}
+        mezcla = {clave: dicho[clave] for clave in ("tachadas", "tanque", "caldo") if dicho.get(clave)}
         for mensaje_id, b in filas:
             nuevas, viejas, otro_equipo = [], [], False
             for i, carga in enumerate(b["cargas"]):
@@ -1962,7 +1967,7 @@ class Worker:
                     continue
                 if dicho.get("insumos") and d.get("de_orden"):   # la que hizo una orden: si repite los productos, es otra
                     continue
-                d = {**d, **litros}
+                d = {**d, **mezcla}
                 if carga["estado"] == "ejecutada":
                     vigente = conn.execute("select orden_id from labor where id = %s and anulada_en is null",
                                            (carga["registro_id"],)).fetchone()
@@ -2015,7 +2020,7 @@ class Worker:
             suyas = [a for a in aplicaciones if es_del_lugar(lugar, a["datos"].get("lote_dicho"), a["datos"].get("campo_dicho"))
                      and es_la_misma(d, a["datos"])]
             for a in suyas:
-                a["datos"].update(tanque=d.get("tanque"), caldo=d.get("caldo"))
+                a["datos"].update({clave: d.get(clave) for clave in ("tachadas", "tanque", "caldo")})
                 if a["datos"].get("momento"):    # «vamos a fumigar… armame la orden»: ya dijo cuál de las dos
                     a["datos"]["momento"] = "orden"
                 else:

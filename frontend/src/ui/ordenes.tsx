@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { EquipoOrden, Orden, Tachadas } from "../api/tipos";
+import type { EquipoOrden, FilaTachadas, Orden, Tachadas } from "../api/tipos";
 import { formatearSinCeros } from "../util/numeros";
 
 // Piezas de las órdenes para el plaguero (mejoras de diciembre, punto B).
@@ -12,9 +12,10 @@ export const EJEMPLO: Record<EquipoOrden, { tanque: string; caldo: string }> = {
 /** Un número de la API para un campo que se edita: sin punto de miles y con coma. */
 export const paraEscribir = (n: string) => n.replace(".", ",");
 
-/** "3 tachadas": las llenas y, si hay, la última. */
+/** "3 tachadas". */
 export function cuantasTachadas(o: Pick<Orden, "tachadas">): string {
-  const n = o.tachadas.llenas + (o.tachadas.ha_ultima ? 1 : 0);
+  const t = o.tachadas;
+  const n = t.grupos ? t.grupos.reduce((s, g) => s + g.cantidad, 0) : t.llenas + (t.ha_ultima ? 1 : 0);
   return `${n} ${n === 1 ? "tachada" : "tachadas"}`;
 }
 
@@ -48,27 +49,41 @@ export function CampoNumero({ id, etiqueta, aclaracion, unidad, valor, poner, er
   );
 }
 
-/** Cuántas tachadas son y qué va en cada una. Sin llenas, o sin una última, esa columna no va. */
+/** Las columnas de la tabla, una por medida, y qué va en cada una. */
+function columnasDe(t: Tachadas): { titulo: string; valor: (f: FilaTachadas) => string }[] {
+  const total = { titulo: "Total", valor: (f: FilaTachadas) => f.total };
+  if (t.dichas && t.grupos) return [...t.grupos.map((g, n) => ({ titulo: `De ${formatearSinCeros(g.ha)} ha`, valor: (f: FilaTachadas) => f.partes![n] })), total];
+  return [
+    ...(t.llenas > 0 ? [{ titulo: "Llena", valor: (f: FilaTachadas) => f.llena! }] : []),
+    ...(t.ha_ultima !== null ? [{ titulo: t.llenas ? "Última" : "Tachada", valor: (f: FilaTachadas) => f.ultima! }] : []), total,
+  ];
+}
+
+/** Cuántas tachadas son y qué va en cada una. */
 export function TablaTachadas({ tachadas: t }: { tachadas: Tachadas }) {
   const [llenas, ultima] = t.resumen.split(" y ");
-  const columnas = ([["llena", "Llena"], ["ultima", t.llenas ? "Última" : "Tachada"], ["total", "Total"]] as const).filter(([c]) => t.filas[0][c] !== null);
+  const conAgua = t.con_agua !== false;
+  const columnas = columnasDe(t);
   return (
     <>
       <p className="total tachadas__resumen"><span>{llenas}</span>{ultima && <> <span>y {ultima}</span></>}</p>
+      <div className="tachadas__marco">
       <table className="tachadas" aria-label="Qué va en cada tachada">
-        <thead><tr><th scope="col">Producto</th>{columnas.map(([c, titulo]) => <th key={c} scope="col">{titulo}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Producto</th>{columnas.map((c) => <th key={c.titulo} scope="col">{c.titulo}</th>)}</tr></thead>
         <tbody>
           {t.filas.map((f, n) => {
-            const agua = n === t.filas.length - 1;
+            const agua = conAgua && n === t.filas.length - 1;
             return (
               <tr key={n}>
-                <th scope="row">{f.nombre}{!agua && <small>{formatearSinCeros(f.dosis_ha)} {f.unidad}/ha</small>}</th>
-                {columnas.map(([c]) => <td key={c}>{formatearSinCeros(f[c]!)} {f.unidad}</td>)}
+                <th scope="row">{f.nombre}{!agua && <small>{f.por_tachada ? `${formatearSinCeros(f.por_tachada)} ${f.unidad} por tachada${f.envases ? ` (${f.envases})` : ""}` : `${formatearSinCeros(f.dosis_ha)} ${f.unidad}/ha`}</small>}</th>
+                {columnas.map((c) => <td key={c.titulo}>{formatearSinCeros(c.valor(f))} {f.unidad}</td>)}
               </tr>
             );
           })}
         </tbody>
       </table>
+      </div>
+      {!conAgua && <p className="suave tachadas__agua">Agua: hasta completar cada tachada.</p>}
     </>
   );
 }
