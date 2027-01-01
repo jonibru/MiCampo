@@ -12,7 +12,7 @@ from decimal import Decimal as D
 
 import pytest
 from db.helpers import codigo_libre, crear_establecimiento
-from micampo.bot.cargas.orden import Orden, es_hecho
+from micampo.bot.cargas.orden import Orden, es_hecho, leer_tachadas, por_tachada_dicha
 from micampo.bot.modelo import Clasificacion, FragmentoCarga
 from micampo.db import transaccion
 from micampo.operaciones import campos as c
@@ -43,8 +43,11 @@ Glifosato 66%: 50 l
 Sulfentrazone: 20 l
 Aceite metilado: 20 l
 Agua: 1.910 l"""
-INSTRUCCIONES = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *hecho*."
-CLAVES = ("lote", "campo", "todo_el_campo", "ha", "equipo", "tanque", "caldo", "insumos", "insumos_quitar",
+DICHAS = "Reenviale ese mensaje al plaguero. Cuando termine, respondeme *hecho*."
+TACHADAS = "¿De cuántas ha es cada tachada? Por ejemplo: «2 de 55» o «2 de 50 y una de 10»."
+SOLAS = "\n\nLas tachadas salen de tu tanque y tu caldo. Si son otras, decime por ejemplo «2 de 55»."
+INSTRUCCIONES = DICHAS + SOLAS
+CLAVES = ("lote", "campo", "todo_el_campo", "ha", "equipo", "tachadas", "tanque", "caldo", "insumos", "insumos_quitar",
           "accion", "opcion")
 
 
@@ -90,6 +93,8 @@ def decir(worker, canal, enviar, est, modelo):
 def pedir(decir):
     """El pedido del diseño; `cambios` pisa lo que extrae el modelo."""
     def _pedir(quien="dueno", texto=PEDIDO, **cambios):
+        if texto == PEDIDO and any("por_tachada" in i for i in cambios.get("insumos") or []):
+            texto += ", y por tachada lo otro"       # si no se dice, el bot no le cree al modelo
         return decir(texto, quien, **{"lote": "Las 80", "equipo": "mosquito", "insumos": PRODUCTOS, **cambios})
     return _pedir
 
@@ -160,9 +165,7 @@ def test_las_ha_el_tanque_y_el_caldo_dichos_valen_para_esa_orden(pedir, pool, es
 def test_lo_que_falta_se_pregunta_de_a_uno(decir, pool, est):
     [pregunta] = decir("armame una orden", lote=None)
     assert pregunta.texto == "¿Para qué lote es?\n1. Las 80\n2. Molino"
-    [pregunta] = decir("Las 80")
-    assert (pregunta.texto, pregunta.opciones) == ("¿Con qué se aplica?", ["Mosquito", "Dron contratado"])
-    [pregunta] = decir("Mosquito")
+    [pregunta] = decir("Las 80")                 # con qué se aplica no se pregunta: el mosquito
     assert pregunta.texto == "¿Qué productos lleva y con qué dosis por ha?"
     [pregunta] = decir("glifosato y aceite 1", insumos=[{"producto": "glifosato"}, {"producto": "aceite", "dosis_ha": 1}])
     assert pregunta.texto == "¿Qué dosis de Glifosato 66% por ha? Decímela en litros."
@@ -171,15 +174,13 @@ def test_lo_que_falta_se_pregunta_de_a_uno(decir, pool, est):
     assert len(ordenes(pool, est)) == 1
 
 
-def test_sin_tanque_ni_caldo_los_pregunta_y_quedan_los_del_dueno(pedir, decir, pool, est):
-    """Nunca calcula con el ejemplo del casillero (3.000 y 100; dron, 40 y 10)."""
+def test_sin_tanque_ni_caldo_pregunta_las_tachadas_y_los_que_dice_el_dueno_quedan(pedir, decir, pool, est):
+    """Nunca calcula con el ejemplo del casillero (3.000 y 100; dron, 40 y 10). De litros no pregunta (31/12/2026)."""
     [pregunta] = pedir(equipo="dron")
-    assert pregunta.texto == "¿De cuántos litros es el tanque del dron?"
-    [pregunta] = decir("40 litros")
-    assert pregunta.texto == "¿Cuántos litros de caldo por ha?"
-    orden, instrucciones = decir("10")
+    assert pregunta.texto == TACHADAS
+    orden, instrucciones = decir("tanque de 40 y 10 de caldo", tanque=40, caldo=10)
     assert "20 tachadas de 4 ha. Caldo: 10 l/ha" in orden.texto
-    assert instrucciones.texto == INSTRUCCIONES + "\n\nPara las próximas órdenes con dron uso el mismo tanque y caldo."
+    assert instrucciones.texto == DICHAS + "\n\nPara las próximas órdenes con dron uso el mismo tanque y caldo."
     with como(pool, est) as conn:
         assert op.equipos(conn)["dron"] == op.TanqueCaldo(D(40), D(10))
     assert len(pedir(texto="otra con el dron", equipo="dron")) == 2             # ya no los pregunta
@@ -209,19 +210,226 @@ def test_un_numero_de_otro_dato_lo_lee_el_modelo(campo, texto):
     assert Orden().respuesta_directa({"equipo": "mosquito", "tanque": None, "caldo": None}, campo, texto, HOY) is None
 
 
-def test_el_tanque_dicho_con_el_equipo_se_contesta_sin_el_modelo(pedir, decir, modelo, est):
-    pedir(equipo="dron")
-    modelo.llamadas.clear()
-    [pregunta] = decir("El tanque del dron es de 40 litros.")
-    assert pregunta.texto == "¿Cuántos litros de caldo por ha?" and modelo.llamadas == []
-
-
 def test_lo_que_pone_el_encargado_no_queda_para_las_proximas(pedir, decir, pool, est):
     pedir("encargado", equipo="dron")
-    decir("40", "encargado")
-    assert decir("10", "encargado")[1].texto == INSTRUCCIONES
+    assert decir("tanque de 40 y 10 de caldo", "encargado", tanque=40, caldo=10)[1].texto == DICHAS
     with como(pool, est) as conn:
         assert "dron" not in op.equipos(conn)
+
+
+# Las tachadas dichas por sus ha (31/12/2026) ---------------------------------------------------------------------------
+
+def test_las_tachadas_dichas_mandan_y_el_caldo_sale_del_tanque(pedir, pool, est):
+    """Con 100 l/ha no entran 40 ha en 3.000 l: va el tanque lleno."""
+    orden, instrucciones = pedir(tachadas=[{"cantidad": 2, "ha": 40}])
+    assert orden.texto == """\
+*Orden de pulverización*
+Belgrano, Las 80: 80 ha
+2 tachadas de 40 ha. Caldo: 75 l/ha
+
+*En cada tachada*
+Glifosato 66%: 100 l
+Sulfentrazone: 40 l
+Aceite metilado: 40 l
+Agua: 2.820 l"""
+    assert instrucciones.texto == DICHAS
+    [o] = ordenes(pool, est)
+    assert (o.tachadas_ha, o.tanque_l, o.caldo_l_ha) == ([40, 40], 3000, None)
+
+
+def test_si_el_caldo_de_siempre_entra_queda_ese(pedir):
+    texto = pedir(tachadas=[{"cantidad": 3, "ha": 20}, {"cantidad": 2, "ha": 10}])[0].texto
+    assert "3 tachadas de 20 ha y 2 de 10 ha. Caldo: 100 l/ha" in texto
+    assert "*En cada tachada de 20 ha*\nGlifosato 66%: 50 l" in texto and "*En cada tachada de 10 ha*\nGlifosato 66%: 25 l" in texto
+
+
+@pytest.mark.parametrize("respuesta, resumen", [
+    ("2 de 40", "2 tachadas de 40 ha"), ("40", "2 tachadas de 40 ha"), ("dos iguales", "2 tachadas de 40 ha"),
+    ("2 de 30 y una de 20", "2 tachadas de 30 ha y 1 de 20 ha"), ("tachadas de 50 ha", "1 tachada de 50 ha y 1 de 30 ha"),
+    ("2 de 30 y el resto", "2 tachadas de 30 ha y 1 de 20 ha"),
+])
+def test_sin_tanque_cargado_alcanza_con_las_ha_y_no_se_habla_de_litros(pedir, decir, modelo, pool, est, respuesta, resumen):
+    assert pedir(equipo="dron")[0].texto == TACHADAS
+    modelo.llamadas.clear()
+    orden, instrucciones = decir(respuesta)
+    assert f"\n{resumen}\n" in orden.texto and "Agua: hasta completar" in orden.texto and "Caldo" not in orden.texto
+    assert instrucciones.texto == DICHAS and modelo.llamadas == []
+    with como(pool, est) as conn:
+        assert "dron" not in op.equipos(conn)
+
+
+@pytest.mark.parametrize("texto", ["2 de 55 con 100 litros de caldo", "el lote 4", "no sé", "2 55", "el glifosato 2,5 y 3 de aceite"])
+def test_lo_que_no_es_solo_las_tachadas_lo_lee_el_modelo(texto):
+    assert leer_tachadas(texto) is None
+
+
+def test_si_no_suman_las_del_lote_se_pregunta(pedir, decir, pool, est):
+    [pregunta] = pedir(tachadas=[{"cantidad": 2, "ha": 30}])
+    assert pregunta.texto == "Las tachadas suman 60 ha y la orden es de 80. " + TACHADAS
+    assert ordenes(pool, est) == []
+    assert "2 tachadas de 40 ha" in decir("2 de 40")[0].texto
+
+
+def test_o_se_corrigen_las_ha(pedir, decir):
+    pedir(tachadas=[{"cantidad": 2, "ha": 30}])
+    assert "Las 80: 60 ha\n2 tachadas de 30 ha" in decir("son 60 ha las que hago", ha=60)[0].texto
+
+
+def test_un_caldo_dicho_que_no_entra_en_el_tanque_se_pregunta(pedir):
+    [pregunta] = pedir(tachadas=[{"cantidad": 2, "ha": 40}], caldo=100)
+    assert pregunta.texto == "En una tachada de 40 ha van 4.000 litros de caldo y el tanque es de 3.000. " + TACHADAS
+
+
+def test_se_cambian_en_una_orden_ya_hecha(pedir, decir, modelo, pool, est):
+    pedir()
+    texto = "me equivoqué, son 2 tachadas de 40"
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = {"tachadas": [{"cantidad": 2, "ha": 40}]}
+    orden, instrucciones = decir(texto)
+    assert "2 tachadas de 40 ha" in orden.texto
+    assert instrucciones.texto == DICHAS + "\n\nReemplaza a la Orden 001, que quedó anulada."
+    assert [o.nombre for o in ordenes(pool, est)] == ["Orden 002"]
+
+
+def test_con_varios_lotes_valen_para_cada_uno(pedir):
+    enviados = pedir(lote="Las 80 y Molino", tachadas=[{"ha": 40}])
+    assert [e.texto.split("\n")[2].split(".")[0] for e in enviados[:2]] == ["2 tachadas de 40 ha", "1 tachada de 40 ha y 1 de 5 ha"]
+
+
+# Cuánto va en cada tachada (31/12/2026) ---------------------------------------------------------------------------------
+
+GLIFO = {"producto": "glifosato", "dosis_ha": 2.5}
+SULFATO = {"producto": "sulfato", "por_tachada": 30, "unidad": "kg"}
+FORMA = "30 kg de Sulfato: ¿por ha, por tachada o en total?"
+
+
+def insumos_de(pool, est):
+    return [(i.producto, i.dosis_ha, i.por_tachada, i.envases) for i in ordenes(pool, est)[0].insumos]
+
+
+def test_lo_dicho_por_tachada_va_igual_en_cada_una(pedir, pool, est):
+    texto = pedir(insumos=[GLIFO, SULFATO], tachadas=[{"cantidad": 1, "ha": 50}, {"cantidad": 1, "ha": 30}])[0].texto
+    assert texto.count("\nSulfato: 30 kg\n") == 2 and "Glifosato 66%: 125 l" in texto and "Glifosato 66%: 75 l" in texto
+    assert insumos_de(pool, est)[1] == ("Sulfato", D("0.75"), D(30), None)
+
+
+def test_los_liquidos_por_tachada_descuentan_agua(pedir):
+    texto = pedir(insumos=[{"producto": "aceite", "por_tachada": 500, "unidad": "cc"}], tachadas=[{"cantidad": 4, "ha": 20}])[0].texto
+    assert "Aceite metilado: 0,5 l\nAgua: 1.999,5 l" in texto
+
+
+def test_la_bolsa_se_pregunta_una_vez(pedir, decir, pool, est):
+    bolsa = {"producto": "sulfato", "por_tachada": 1, "envase": "bolsa"}
+    assert pedir(insumos=[GLIFO, bolsa])[0].texto == "¿De cuántos kilos es la bolsa de Sulfato?"
+    assert "Sulfato: 25 kg (1 bolsa)" in decir("de 25 kilos")[0].texto
+    assert insumos_de(pool, est)[1][2:] == (D(25), "1 bolsa")
+    assert "Sulfato: 50 kg (2 bolsas)" in pedir(texto="otra, 2 bolsas por tanque", lote="Molino", insumos=[{**bolsa, "por_tachada": 2}])[0].texto
+    dicha = pedir(texto="y otra más, una de 50 por tanque", lote="Molino", insumos=[{**bolsa, "envase_trae": 50}])[0].texto
+    assert "Sulfato: 50 kg (1 bolsa)" in dicha
+
+
+def test_los_bidones_dichos_con_lo_que_traen(pedir):
+    texto = pedir(insumos=[{"producto": "aceite", "por_tachada": 2, "envase": "bidon", "envase_trae": 20}])[0].texto
+    assert "Aceite metilado: 40 l (2 bidones)" in texto
+
+
+def test_un_producto_nuevo_en_bidones_va_en_litros(pedir, decir, admin, est):
+    nuevo = {"producto": "Corrector Zeta", "por_tachada": 2, "envase": "bidon", "categoria": "coadyuvante"}
+    assert pedir(insumos=[nuevo])[0].texto.endswith("¿Lo agrego como coadyuvante, en litros?")
+    assert decir("sí")[0].texto == "¿De cuántos litros es el bidón de Corrector Zeta?"
+    assert "Corrector Zeta: 10 l (2 bidones)" in decir("5")[0].texto
+
+
+@pytest.mark.parametrize("respuesta, esperado", [
+    ("Por tachada", "Sulfato: 30 kg"), ("por tanque", "Sulfato: 30 kg"), ("2", "Sulfato: 30 kg"), ("En total", "Sulfato: 11,25 kg"),
+    ("25 kilos por tachada", "Sulfato: 25 kg"), ("una bolsa de 20 kilos por tanque", "Sulfato: 20 kg (1 bolsa)"),
+    ("Por ha", "Sulfato: 900 kg")])
+def test_una_cantidad_que_no_puede_ser_por_ha_se_pregunta(pedir, decir, respuesta, esperado):
+    [pregunta] = pedir(insumos=[GLIFO, {"producto": "sulfato", "dosis_ha": 30, "unidad": "kg"}], texto="glifosato 2,5 y 30 kilos de sulfato")
+    assert (pregunta.texto, pregunta.opciones) == (FORMA, ["Por ha", "Por tachada", "En total"])
+    assert f"{esperado}\n" in decir(respuesta)[0].texto
+
+
+def test_dicha_por_ha_no_se_pregunta_y_vale_para_ese_producto(pedir):
+    treinta = {"producto": "sulfato", "dosis_ha": 30, "unidad": "kg"}
+    assert "Sulfato: 900 kg" in pedir(insumos=[treinta], texto="30 kilos por ha de sulfato")[0].texto
+    [pregunta] = pedir(insumos=[GLIFO, treinta], texto="2,5 litros por ha de glifosato y 30 kilos de sulfato")
+    assert pregunta.texto == FORMA
+
+
+def test_una_bolsa_sin_decir_de_que_se_pregunta(pedir, decir):
+    assert pedir(insumos=[{"producto": "sulfato", "dosis_ha": 1, "envase": "bolsa"}])[0].texto \
+        == "1 bolsa de Sulfato: ¿por ha, por tachada o en total?"
+    assert decir("Por tachada")[0].texto == "¿De cuántos kilos es la bolsa de Sulfato?"
+    assert "Sulfato: 25 kg (1 bolsa)" in decir("25")[0].texto
+
+
+@pytest.mark.parametrize("dicho, esperado", [
+    ({"producto": "sulfato", "dosis_ha": 20, "unidad": "kg"}, "Sulfato: 20 kg\n"),        # sigue por tachada
+    ({"producto": "sulfato", "por_tachada": 2, "envase": "bolsa", "envase_trae": 25}, "Sulfato: 50 kg (2 bolsas)")])
+def test_se_corrige_en_una_orden_ya_hecha(pedir, decir, modelo, pool, est, dicho, esperado):
+    pedir(insumos=[GLIFO, SULFATO])
+    texto = "me equivoqué, el sulfato era otra cosa"
+    modelo.elecciones[texto] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones[texto] = {"insumos": [dicho]}
+    assert esperado in decir(texto)[0].texto
+    assert len(ordenes(pool, est)) == 1
+
+
+def test_se_corrige_lo_que_trae_la_bolsa(pedir, decir, modelo):
+    pedir(insumos=[{"producto": "sulfato", "por_tachada": 1, "envase": "bolsa", "envase_trae": 25}])
+    modelo.elecciones["me equivoqué, la bolsa es de 50"] = {"accion": "corregir", "cargas": [1]}
+    modelo.extracciones["me equivoqué, la bolsa es de 50"] = {"insumos": [{"envase": "bolsa", "envase_trae": 50}]}
+    assert "Sulfato: 50 kg (1 bolsa)" in decir("me equivoqué, la bolsa es de 50")[0].texto
+
+
+def test_hecho_descuenta_justo_lo_que_llevo(pedir, decir, admin, est):
+    pedir(insumos=[SULFATO], tachadas=[{"cantidad": 7, "ha": None}])             # 210 kg en 80 ha: la dosis no es justa
+    decir("hecho")
+    decir("sí")
+    assert stock(admin, est["sal"]) == -210
+
+
+@pytest.mark.parametrize("texto, por, envase, trae, unidad", [
+    ("30 kilos por tachada", "30", None, None, "kg"), ("Va 30 kg por tanque", None, None, None, None), ("500 cc x tanque", "500", None, None, "cc"),
+    ("una bolsa por tanque", "1", "bolsa", None, None), ("media bolsa en cada tachada", "0.5", "bolsa", None, None),
+    ("2 bidones de 20 litros por tancada", "2", "bidon", "20", None), ("2,5 litros por ha", None, None, None, None)])
+def test_leer_lo_que_va_por_tachada(texto, por, envase, trae, unidad):
+    leido = por_tachada_dicha(texto)
+    assert (leido and (leido["por_tachada"], leido["envase"], leido["envase_trae"], leido["unidad"])) == (por and (por, envase, trae, unidad))
+
+
+@pytest.mark.parametrize("dicho, leido, pregunta", [
+    ("glifosato 2,5 litros por ha y 30 kilos de sulfato", {"cantidad": 30, "unidad": "kg"}, FORMA),
+    ("glifosato 2,5 litros por ha y una bolsa de sulfato", {"cantidad": 1, "envase": "bolsa"},
+     "1 bolsa de Sulfato: ¿por ha, por tachada o en total?"),
+    ("glifosato 1 litro por ha y una bolsa de sulfato", {"dosis_ha": 1, "envase": "bolsa"},
+     "1 bolsa de Sulfato: ¿por ha, por tachada o en total?"),
+    ("en 2 tachadas de 40, glifosato 2,5 por ha y 30 kilos de sulfato", {"por_tachada": 30, "unidad": "kg"}, FORMA),
+    ("con el tanque de 3000, glifosato 2,5 por ha y 30 kilos de sulfato", {"por_tachada": 30, "unidad": "kg"}, FORMA),
+    ("glifosato 200 litros en total y 30 kilos de sulfato", {"cantidad": 30, "unidad": "kg"}, FORMA)])
+def test_lo_que_el_modelo_supone_se_pregunta(pedir, pool, est, dicho, leido, pregunta):
+    """Claude real dio «30 kilos de sulfato» como total y la orden salió con 15 por tachada (prueba del PR 225, 1/1/2027)."""
+    assert pedir(texto=dicho, insumos=[GLIFO, {"producto": "sulfato", **leido}])[0].texto.startswith(pregunta)
+    assert ordenes(pool, est) == []
+
+
+@pytest.mark.parametrize("dicho", ["en cada tachada, 30 kilos de sulfato", "sulfato 30 kilos al tanque", "30 kilos de sulfato por cada tancada",
+                                   "por tachada: 2 litros de aceite y 30 kilos de sulfato", "sulfato 30 kilos x tachada", "30 kilos/tachada de sulfato"])
+def test_por_tachada_dicho_de_otra_forma_no_se_pregunta(pedir, dicho):
+    assert "Sulfato: 30 kg" in pedir(texto=f"en 2 tachadas de 40, glifosato 2,5 por ha, {dicho}", insumos=[GLIFO, SULFATO])[0].texto
+
+
+@pytest.mark.parametrize("dicho", ["60 kilos de sulfato en total", "en total 60 kilos de sulfato", "sulfato, 60 kilos en total"])
+def test_el_total_dicho_no_se_pregunta(pedir, dicho):
+    texto = pedir(texto=f"glifosato 2,5 por ha y {dicho}", tachadas=[{"cantidad": 2, "ha": 40}],
+                  insumos=[GLIFO, {"producto": "sulfato", "cantidad": 60, "unidad": "kg"}])[0].texto
+    assert "Sulfato: 30 kg" in texto
+
+
+def test_sin_decir_con_que_va_el_mosquito(pedir, pool, est):
+    pedir(equipo=None)
+    assert ordenes(pool, est)[0].equipo == "mosquito"
 
 
 def test_si_los_productos_no_entran_en_el_caldo_se_pregunta(pedir, decir, pool, est):
@@ -285,12 +493,12 @@ def test_varios_lotes_son_una_orden_por_lote(pedir, pool, est):
     enviados = pedir(lote="Las 80 y Molino")
     assert [e.texto.split("\n")[1] for e in enviados[:2]] == ["Belgrano, Las 80: 80 ha", "Belgrano, Molino: 45 ha"]
     assert (enviados[2].texto, enviados[2].opciones) == (
-        "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*.", ["Mandamelas en PDF"])
+        "Reenviale esos mensajes al plaguero. Cuando termine, respondeme *hecho*." + SOLAS, ["Mandamelas en PDF"])
     assert len(ordenes(pool, est)) == 2
 
 
 def test_cancelar_mientras_falta_un_dato(pedir, decir, pool, est):
-    pedir(equipo=None)
+    pedir(insumos=[])
     assert decir("cancelar")[0].texto == "Listo, no armé la orden."
     assert ordenes(pool, est) == []
 
@@ -735,9 +943,9 @@ def test_si_el_dueno_carga_el_tanque_en_el_panel_mientras_el_bot_lo_pregunta(ped
 
 def test_hecho_mientras_falta_un_dato_de_otra_orden(pedir, decir, pool, est):
     pedir()
-    pedir(texto="otra", lote="Molino", equipo=None)
+    pedir(texto="otra, 2 bolsas por tanque", lote="Molino", insumos=[{"producto": "glifosato"}])
     aviso, pregunta = decir("hecho")
-    assert aviso.texto.startswith("Eso parece otra carga") and pregunta.texto == "¿Con qué se aplica?"
-    enviados = decir("mosquito")
+    assert aviso.texto.startswith("Eso parece otra carga") and pregunta.texto.startswith("¿Qué dosis de Glifosato 66% por ha?")
+    enviados = decir("2,5")
     assert enviados[0].texto.startswith("*Orden de pulverización*\nBelgrano, Molino")
     assert enviados[-1].texto.startswith("¿Cuál se hizo?")

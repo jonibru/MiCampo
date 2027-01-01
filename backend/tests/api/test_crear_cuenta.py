@@ -374,6 +374,9 @@ def test_vincular_no_sirve_para_tomar_un_usuario_que_ya_existia(admin, app):
     ("establecimiento", None), ("email", "sin-arroba"), ("email", "a@b"), ("email", "a b@c.com"),
     ("telefono", "123"), ("telefono", "abc"), ("telefono", "+54 9 3735 4011"), ("clave", None), ("clave", "corta"),
     ("clave", "á" * 37), ("terminos_version", None), ("terminos_version", "2020-01-01"),
+    ("codigo", "ABCD!EFGH!2345"), ("codigo", "ABCD"), ("nombre", "1234"), ("establecimiento", "---"),
+    ("establecimiento", "x" * 81), ("email", "a@b..com"), ("email", "a.@b.com"), ("email", "a@-b.com"),
+    ("telefono", "11+12345678"), ("telefono", "++54 9 3735401122"), ("clave", " \u200b" * 5),
 ])
 def test_datos_que_no_sirven_marcan_su_campo_y_no_gastan_el_codigo(cliente, admin, cuentas, codigo, campo, valor):
     rechazo(cliente.post("/api/cuenta", json=datos(codigo, **{campo: valor})), campo)

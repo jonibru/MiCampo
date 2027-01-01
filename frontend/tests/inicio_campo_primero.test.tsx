@@ -83,7 +83,7 @@ describe("lluvias", () => {
     expect(l).toHaveTextContent("72,5 mm");
     expect(l).toHaveTextContent("Últimos 30 días");
     expect(l).toHaveTextContent("Últimos 4 registros");
-    expect(l).toHaveAttribute("href", "/lluvias");
+    expect(l).toHaveAttribute("href", "/lluvias?periodo=30");
   });
 
   it("en el celular, si son todas del mismo mes, va el día solo y el mes una vez", async () => {

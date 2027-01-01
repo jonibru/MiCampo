@@ -24,7 +24,7 @@ import { masRecientes, sinCeros, ultimaDosis } from "../util/dosis";
 import { fechaCorta, hoy } from "../util/fechas";
 import { pagoDeLabor } from "../util/margen";
 import { formatearSinCeros, leerNumero, multiplicarTextos, sumarTextos } from "../util/numeros";
-import { calcularTachadas } from "../util/tachadas";
+import { calcularTachadas, dosisQueResulta, litrosConTachadas, repartir } from "../util/tachadas";
 import { ETIQUETA_UNIDAD, soloStock } from "./labores/Insumos";
 import { BuscarInsumo, enLitrosOKilos } from "./ordenes/BuscarInsumo";
 
@@ -33,7 +33,7 @@ import { BuscarInsumo, enLitrosOKilos } from "./ordenes/BuscarInsumo";
 // "Crear orden" la guarda ahí mismo, sin otro formulario: no mueve stock ni costos hasta que esté hecha. Desde un lote es
 // "Calcular aplicación" y admite semillas, que son solo la cuenta; desde Cargar es la orden (`orden`).
 
-interface Renglon { id: number; producto: ProductoConStock; dosis: string; por: UnidadInsumo }
+interface Renglon { id: number; producto: ProductoConStock; dosis: string; por: UnidadInsumo; /** La cantidad es de cada tachada, no por ha. */ deTachada?: boolean }
 type Errores = Record<string, string>;
 
 const CATEGORIAS: [CategoriaProducto, string][] = [
@@ -109,9 +109,11 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
   const [tanqueEscrito, setTanque] = useState<string | null>(null);
   const [caldoEscrito, setCaldo] = useState<string | null>(null);
   const [cambiando, setCambiando] = useState(false);
+  // Las tachadas se dicen por sus ha («2 de 55», 31/12/2026). Vacías, salen del tanque y el caldo.
+  const [filas, setFilas] = useState([{ id: 0, cantidad: "", ha: "" }]);
   // Un error al crear vale solo mientras lo escrito no cambie.
   const [fallo, setFallo] = useState<{ firma: string; errores: Errores } | null>(null);
-  useMarcarCarga("orden", orden && (loteId !== delEnlace || parte !== null || renglones.length > 0 || equipo !== "mosquito" || tanqueEscrito !== null || caldoEscrito !== null));
+  useMarcarCarga("orden", orden && (loteId !== delEnlace || parte !== null || renglones.length > 0 || equipo !== "mosquito" || tanqueEscrito !== null || caldoEscrito !== null || filas.some((f) => f.cantidad || f.ha)));
 
   /** Con la dosis de la última vez, que casi siempre es la misma. */
   function renglonDe(p: ProductoConStock, labores = recientes): Renglon {
@@ -138,24 +140,36 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
   const tanque = tanqueEscrito ?? (cargado?.tanque ? paraEscribir(cargado.tanque) : "");
   const caldo = caldoEscrito ?? (cargado?.caldo ? paraEscribir(cargado.caldo) : "");
   const litrosTanque = numero(tanque), litrosCaldo = numero(caldo);
-  const editaEquipo = cambiando || !cargado?.tanque || !cargado.caldo;
+  const conLitros = !!cargado?.tanque && !!cargado.caldo;
+  const editaEquipo = cambiando || !conLitros;
   const ayudaTanque = !valores.data ? null
     : cargado?.tanque ? "Salen de Valores de referencia. Si los cambiás acá, valen solo para esta orden."
-    : yo.data?.rol === "dueno" ? "Los ponés una vez: quedan para las próximas órdenes."
+    : yo.data?.rol === "dueno" ? "Si los ponés, quedan para las próximas órdenes."
     : "El dueño puede dejarlos puestos en Valores de referencia.";
 
   const conDosis = renglones.every((r) => numeroDeDosis(r.dosis));
-  const tachadas = conOrden && sup && litrosTanque && litrosCaldo && conDosis
-    ? calcularTachadas(sup, litrosTanque, litrosCaldo, renglones.map((r) => ({ nombre: r.producto.nombre, unidad: r.producto.unidad, dosis_ha: numeroDeDosis(r.dosis)! })))
+  const pedidas = filas.filter((f) => f.cantidad.trim() || f.ha.trim()).map((f) => ({ cantidad: f.cantidad.trim(), ha: f.ha.trim() && (numero(f.ha) ?? "0") }));
+  const errorDeCantidad = (t: string) => (!t.trim() || /^[1-9]\d*$/.test(t.trim()) ? undefined : "Escribí un número entero, por ejemplo 2.");
+  const reparto = pedidas.length > 0 && sup ? repartir(sup, pedidas) : null;
+  const lasDichas = Array.isArray(reparto) ? reparto : null;
+  // Con las tachadas dichas, del tanque y el caldo cuenta solo lo que se escribió acá: lo cargado va si entra.
+  const dichos = { tanque: tanqueEscrito === null ? null : litrosTanque, caldo: caldoEscrito === null ? null : litrosCaldo };
+  const litros = lasDichas ? litrosConTachadas(lasDichas, dichos, cargado) : { tanque: litrosTanque, caldo: litrosCaldo };
+  const noCierra = reparto && "error" in reparto ? reparto.error : "error" in litros ? litros.error : null;
+  const tachadas = conOrden && sup && conDosis && !noCierra && !("error" in litros) && (lasDichas || pedidas.length === 0)
+    ? calcularTachadas(sup, litros.tanque, litros.caldo, renglones.map((r) => ({ nombre: r.producto.nombre, unidad: r.producto.unidad, dosis_ha: numeroDeDosis(r.dosis)!, por_tachada: r.deTachada ? numeroDeDosis(r.dosis) : null })), lasDichas)
     : null;
+  // Cuántas son, aunque falte alguna dosis: con eso, lo dicho por tachada da el total.
+  const sinProductos = sup && !noCierra && !("error" in litros) && (lasDichas || pedidas.length === 0) ? calcularTachadas(sup, litros.tanque, litros.caldo, [], lasDichas) : null;
+  const cuantasSon = sinProductos && !("error" in sinProductos) ? sinProductos.grupos!.reduce((s, g) => s + g.cantidad, 0) : null;
   // Cuánto hay que sacar para pagarla (24/12/2026): es un margen, solo para quien ve todo (RB-18).
   const calculadora = useCalculadora(loteId, !!loteId && !!yo.data && puedeVerTodo(yo.data)).data;
   const pago = calculadora && valores.data && tachadas && !("error" in tachadas)
     ? pagoDeLabor(calculadora, equipo, valores.data.servicios.find((s) => s.tipo_labor.codigo === `pulverizacion_${equipo}`)?.valor ?? null,
-        renglones.map((r) => ({ nombre: r.producto.nombre, dosis_ha: numeroDeDosis(r.dosis)!, precio: r.producto.precio_usd ?? null })))
+        renglones.map((r) => ({ nombre: r.producto.nombre, dosis_ha: r.deTachada ? dosisQueResulta(numeroDeDosis(r.dosis)!, cuantasSon!, sup!) : numeroDeDosis(r.dosis)!, precio: r.producto.precio_usd ?? null })))
     : null;
 
-  const firma = JSON.stringify([loteId, ha, equipo, tanque, caldo, renglones.map((r) => [r.id, r.dosis])]);
+  const firma = JSON.stringify([loteId, ha, equipo, tanque, caldo, filas, renglones.map((r) => [r.id, r.dosis, r.deTachada])]);
   const errores: Errores = fallo?.firma === firma ? fallo.errores : {};
   useIrAlError(errores);
 
@@ -165,9 +179,15 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
     if (!loteId) e.lote_id = "Elegí el lote.";
     else if (!sup) e.ha = "Escribí las ha, por ejemplo 80 o 12,5.";
     for (const r of renglones) if (!numeroDeDosis(r.dosis)) e[`dosis.${r.id}`] = "Escribí la dosis, por ejemplo 2,5.";
-    if (!litrosTanque) e.tanque = "Escribí cuántos litros lleva el tanque.";
-    if (!litrosCaldo) e.caldo = "Escribí los litros de caldo por ha.";
-    if (tachadas && "error" in tachadas) e.caldo = "Revisá las dosis o el caldo.";
+    if (pedidas.length > 0) {
+      if (sup && !lasDichas) e.tachadas = noCierra ?? "Revisá cuántas son y de cuántas ha.";
+      else if (noCierra) e.tachadas = noCierra;
+      if (tanque.trim() && !litrosTanque) e.tanque = "Escribí cuántos litros lleva el tanque.";
+      if (caldo.trim() && !litrosCaldo) e.caldo = "Escribí los litros de caldo por ha.";
+    } else if (!litrosTanque && !litrosCaldo) e.tachadas = "Escribí de cuántas ha es cada tachada.";
+    else if (!litrosTanque) e.tanque = "Escribí cuántos litros lleva el tanque.";
+    else if (!litrosCaldo) e.caldo = "Escribí los litros de caldo por ha.";
+    if (tachadas && "error" in tachadas) e[lasDichas ? "tachadas" : "caldo"] = lasDichas ? tachadas.error : "Revisá las dosis o el caldo.";
     if (renglones.length > MAX_INSUMOS) e.general = `Una orden lleva hasta ${MAX_INSUMOS} productos.`;
     return e;
   }
@@ -179,7 +199,7 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
     const renglon = renglones[Number(/^insumos\.(\d+)\./.exec(campo)?.[1] ?? NaN)];
     if (renglon) return { [`dosis.${renglon.id}`]: mensaje };
     if (campo === "tanque" || campo === "caldo") setCambiando(true);
-    return { [["lote_id", "ha", "tanque", "caldo"].includes(campo) ? campo : "general"]: mensaje };
+    return { [["lote_id", "ha", "tanque", "caldo"].includes(campo) ? campo : campo.startsWith("tachadas") ? "tachadas" : "general"]: mensaje };
   }
 
   function crear() {
@@ -187,8 +207,9 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
       const falta = loQueFalta();
       if (Object.keys(falta).length > 0) return setFallo({ firma, errores: falta });
       const datos: DatosOrden = {
-        lote_id: loteId, equipo, ha: sup!, tanque: litrosTanque!, caldo: litrosCaldo!,
-        insumos: renglones.map(({ producto: p, dosis }) => ({ producto_id: p.producto_id, catalogo_id: p.producto_id ? null : p.catalogo_id, dosis_ha: numeroDeDosis(dosis)! })),
+        lote_id: loteId, equipo, ha: sup!, ...(lasDichas ? dichos : { tanque: litrosTanque, caldo: litrosCaldo }),
+        ...(lasDichas && { tachadas: pedidas.map((p) => ({ cantidad: p.cantidad || null, ha: p.ha || null })) }),
+        insumos: renglones.map(({ producto: p, dosis, deTachada }) => ({ producto_id: p.producto_id, catalogo_id: p.producto_id ? null : p.catalogo_id, ...(deTachada ? { dosis_ha: null, por_tachada: numeroDeDosis(dosis)! } : { dosis_ha: numeroDeDosis(dosis)! }) })),
       };
       // Clave contra duplicados atada a los datos: la misma orden reintentada lleva la misma clave (RNF-01).
       const f = JSON.stringify(datos);
@@ -226,7 +247,7 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
         <h2 className="hoja__titulo">Qué vas a echar</h2>
         {renglones.map((r) => (
           // El stock es el de ahora; uno del catálogo todavía no tiene.
-          <Insumo key={r.id} renglon={{ ...r, producto: productos.find((p) => p.producto_id === r.producto.producto_id) ?? r.producto }} sup={sup} loteId={loteId} pendientes={pendientes}
+          <Insumo key={r.id} renglon={{ ...r, producto: productos.find((p) => p.producto_id === r.producto.producto_id) ?? r.producto }} sup={sup} cuantasSon={cuantasSon} loteId={loteId} pendientes={pendientes}
             error={errores[`dosis.${r.id}`] ?? errorDe(r.dosis)} cambiar={(c) => cambiar(r.id, c)} sacar={() => setRenglones(renglones.filter((x) => x.id !== r.id))} />
         ))}
         {renglones.length === 0 && ultima && (
@@ -265,11 +286,12 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
               <div className="opciones" style={{ marginBottom: "1rem" }}>
                 {EQUIPOS_ORDEN.map((q) => (
                   <button key={q.valor} type="button" className={`boton boton--chico${equipo === q.valor ? " boton--elegido" : ""}`} aria-pressed={equipo === q.valor}
-                    onClick={() => { if (q.valor !== equipo) { setEquipo(q.valor); setTanque(null); setCaldo(null); setCambiando(true); } }}>
+                    onClick={() => { if (q.valor !== equipo) { setEquipo(q.valor); setTanque(null); setCaldo(null); if (conLitros) setCambiando(true); } }}>
                     {q.texto}
                   </button>
                 ))}
               </div>
+              {cambiando && <>
               <div className="par">
                 <CampoNumero id="orden-tanque" etiqueta="Tanque" aclaracion="en litros" unidad="litros" valor={tanque} poner={setTanque} error={errores.tanque ?? errorDe(tanque)}
                   ejemplo={EJEMPLO[equipo].tanque} descripto={ayudaTanque ? "orden-tanque-ayuda" : undefined} />
@@ -277,6 +299,7 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
                   ejemplo={EJEMPLO[equipo].caldo} descripto={ayudaTanque ? "orden-tanque-ayuda" : undefined} />
               </div>
               {ayudaTanque && <span id="orden-tanque-ayuda" className="campo__ayuda">{ayudaTanque}</span>}
+              </>}
             </>
           ) : (
             <div className="aplicacion__equipo">
@@ -284,7 +307,26 @@ function Cuenta({ orden, delEnlace, lotes, productos, recientes, pendientes }: {
               <button type="button" className="boton boton--chico" onClick={() => setCambiando(true)}>Cambiar<span className="solo-lector"> el equipo, el tanque o el caldo</span></button>
             </div>
           )}
-          {tachadas && ("error" in tachadas ? <Aviso tipo="atencion">{tachadas.error}</Aviso> : <p className="aplicacion__tachadas">Son {tachadas.resumen}</p>)}
+          <div className="aplicacion__por-ha" role="group" aria-label="Tachadas">
+            <h3 className="aplicacion__subtitulo">¿De cuántas ha es cada tachada?</h3>
+            {filas.map((f, n) => {
+              const cual = filas.length > 1 ? `, medida ${n + 1}` : "";
+              const poner = (c: Partial<typeof f>) => setFilas(filas.map((x) => (x.id === f.id ? { ...x, ...c } : x)));
+              return (
+                <div key={f.id} className="aplicacion__medida">
+                  <CampoNumero id={`tachadas-${f.id}-cantidad`} etiqueta="Cuántas" aclaracion={`tachadas${cual}`} unidad="" valor={f.cantidad} ejemplo="2" error={errorDeCantidad(f.cantidad)} ultimo poner={(cantidad) => poner({ cantidad })} />
+                  <CampoNumero id={`tachadas-${f.id}-ha`} etiqueta="De" aclaracion={`cuántas ha${cual}`} unidad="ha" valor={f.ha} ejemplo="55" error={errorDe(f.ha)} ultimo poner={(ha) => poner({ ha })} />
+                  {filas.length > 1 && <button type="button" className="mezcla__sacar" aria-label={`Sacar la medida ${n + 1}`} onClick={() => setFilas(filas.filter((x) => x.id !== f.id))}><Icono nombre="cerrar" tamano={20} /></button>}
+                </div>
+              );
+            })}
+            {filas.length < 4 && <button type="button" className="boton boton--chico" onClick={() => setFilas([...filas, { id: proximo.current++, cantidad: "", ha: "" }])}>Agregar otra medida</button>}
+            {conLitros && pedidas.length === 0 && <span className="campo__ayuda">Si lo dejás vacío, sale de tu tanque y tu caldo.</span>}
+            {errores.tachadas && errores.tachadas !== noCierra && !(tachadas && "error" in tachadas) && <span className="campo__error" role="alert">{errores.tachadas}</span>}
+          </div>
+          {editaEquipo && !cambiando && <button type="button" className="boton boton--chico" style={{ margin: "0.75rem 0" }} onClick={() => setCambiando(true)}>Poner tanque y caldo (opcional)</button>}
+          {noCierra ? <Aviso tipo="atencion">{noCierra}</Aviso>
+            : tachadas && ("error" in tachadas ? <Aviso tipo="atencion">{tachadas.error}</Aviso> : <p className="aplicacion__tachadas">Son {tachadas.resumen}</p>)}
           {pago && <><h3 className="para-pagar__titulo">Para pagar esta labor</h3><ParaPagarLabor pago={pago} /></>}
           {errores.general && <Aviso tipo="error">{errores.general}</Aviso>}
           <button type="button" className="boton boton--principal boton--ancho aplicacion__crear" disabled={guardar.isPending} onClick={crear}>{guardar.isPending ? "Creando…" : "Crear orden"}</button>
@@ -309,12 +351,12 @@ const contenidoDe = (p: ProductoConStock, por: UnidadInsumo) =>
 
 /** Cuánto de ese producto llevan esas órdenes; null si no lo llevan. */
 function llevan(ordenes: Orden[], productoId: string | null): string | null {
-  const partes = ordenes.flatMap((o) => o.insumos.filter((i) => i.producto.id === productoId).map((i) => multiplicarTextos([i.dosis_ha, o.ha], 2) ?? "0"));
+  const partes = ordenes.flatMap((o) => o.insumos.filter((i) => i.producto.id === productoId).map((i) => (i.por_tachada ? o.tachadas.filas[o.insumos.indexOf(i)].total : multiplicarTextos([i.dosis_ha, o.ha], 2) ?? "0")));
   return partes.length > 0 ? sinCeros(sumarTextos(partes)) : null;
 }
 
-function Insumo({ renglon: r, sup, loteId, pendientes, error, cambiar, sacar }: {
-  renglon: Renglon; sup: string | null; loteId: string; pendientes: Orden[]; error?: string; cambiar: (c: Partial<Renglon>) => void; sacar: () => void;
+function Insumo({ renglon: r, sup, cuantasSon, loteId, pendientes, error, cambiar, sacar }: {
+  renglon: Renglon; sup: string | null; cuantasSon: number | null; loteId: string; pendientes: Orden[]; error?: string; cambiar: (c: Partial<Renglon>) => void; sacar: () => void;
 }) {
   const id = useId();
   const p = r.producto;
@@ -322,7 +364,8 @@ function Insumo({ renglon: r, sup, loteId, pendientes, error, cambiar, sacar }: 
   const maneras = ([p.unidad, "kg", "semilla"] as UnidadInsumo[]).filter((u, n, t) => t.indexOf(u) === n && (u === p.unidad || (p.unidad === "bolsa" && contenidoDe(p, u))));
   const negativo = Number(p.stock) < 0;
   const dosis = numeroDeDosis(r.dosis);
-  const cuenta = sup && dosis ? cobertura({ tenes: negativo ? "0" : p.stock, unidad: p.unidad, dosis, por: r.por, contenido: contenidoDe(p, r.por) }, sup) : null;
+  const tenes = negativo ? "0" : p.stock;
+  const cuenta = r.deTachada ? (dosis && cuantasSon ? cobertura({ tenes, unidad: p.unidad, dosis, por: r.por, contenido: null }, String(cuantasSon)) : null) : sup && dosis ? cobertura({ tenes, unidad: p.unidad, dosis, por: r.por, contenido: contenidoDe(p, r.por) }, sup) : null;
   const falta = cuenta && Number(cuenta.falta) > 0 ? conUnidad(sinCeros(cuenta.falta), p.unidad) : null;
   // Lo de las órdenes pendientes no se resta: se avisa, y la de este mismo lote se dice distinto para no armarla dos veces.
   const conEste = pendientes.filter((o) => o.insumos.some((i) => i.producto.id === p.producto_id));
@@ -336,7 +379,7 @@ function Insumo({ renglon: r, sup, loteId, pendientes, error, cambiar, sacar }: 
         <button type="button" className="mezcla__sacar" aria-label={`Sacar ${p.nombre}`} onClick={sacar}><Icono nombre="cerrar" tamano={20} /></button>
       </div>
       <div className="par aplicacion__cuenta">
-        <CampoNumero id={`${id}-dosis`} etiqueta="Dosis" aclaracion={`por ha de ${p.nombre}`} unidad={r.por === "semilla" ? "sem./ha" : `${r.por === "bolsa" ? "bol." : ETIQUETA_UNIDAD[r.por]}/ha`}
+        <CampoNumero id={`${id}-dosis`} etiqueta={r.deTachada ? "Por tachada" : "Dosis"} aclaracion={`${r.deTachada ? "" : "por ha "}de ${p.nombre}`} unidad={r.deTachada ? ETIQUETA_UNIDAD[r.por] : r.por === "semilla" ? "sem./ha" : `${r.por === "bolsa" ? "bol." : ETIQUETA_UNIDAD[r.por]}/ha`}
           valor={r.dosis} poner={(d) => cambiar({ dosis: d })} error={error} />
         <p className="aplicacion__lleva" role="status">
           <span>Lleva</span>
@@ -349,6 +392,14 @@ function Insumo({ renglon: r, sup, loteId, pendientes, error, cambiar, sacar }: 
             <button key={u} type="button" className={`boton boton--chico${r.por === u ? " boton--elegido" : ""}`} aria-pressed={r.por === u} onClick={() => r.por !== u && cambiar({ por: u, dosis: "" })}>
               {u === "kg" ? "kg/ha" : u === "semilla" ? "semillas/ha" : "bolsas/ha"}
             </button>
+          ))}
+        </div>
+      )}
+      {enLitrosOKilos(p) && (
+        <div className="opciones aplicacion__manera" role="group" aria-label={`Cómo decís cuánto va de ${p.nombre}`}>
+          {[false, true].map((t) => (
+            <button key={String(t)} type="button" className={`boton boton--chico${!!r.deTachada === t ? " boton--elegido" : ""}`} aria-pressed={!!r.deTachada === t}
+              onClick={() => !!r.deTachada !== t && cambiar({ deTachada: t, dosis: "" })}>{t ? "Por tachada" : "Por ha"}</button>
           ))}
         </div>
       )}

@@ -23,7 +23,7 @@ from psycopg_pool import ConnectionPool
 
 from micampo.cuentas_auth import ClaveRechazada, Cuentas, EmailEnUso
 from micampo.db import transaccion
-from micampo.operaciones import ErrorValidacion
+from micampo.operaciones import ErrorValidacion, texto_opcional
 from micampo.operaciones.comun import texto
 
 log = logging.getLogger(__name__)
@@ -41,7 +41,10 @@ TELEFONO_NO_DISPONIBLE = "No podemos usar ese teléfono. Revisá el número o es
 EMAIL_NO_DISPONIBLE = "No podemos usar ese email. Revisalo o escribinos."
 CLAVE_FACIL = "Esa contraseña es fácil de adivinar. Probá con otra."
 
-_EMAIL = re.compile(r"^[^\s@,;<>\"]+@[^\s@,;<>\"]+\.[^\s@,;<>\".]{2,}$")
+_EMAIL = re.compile(
+    r'[^@\s,;<>".]+(?:\.[^@\s,;<>".]+)*@'
+    r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}'
+)
 
 
 @dataclass(frozen=True)
@@ -74,8 +77,8 @@ def normalizar_telefono(valor) -> str:
     """El número como lo informa WhatsApp. Los celulares de Argentina van +54 9 + área + número, sin 0 ni 15; se
     aceptan escritos de cualquiera de las formas usuales. De otro país, con + y el código."""
     crudo = texto(valor, "telefono", "el teléfono")
-    digitos = re.sub(r"\D", "", crudo)
-    if re.search(r"[^\d\s()+.\-]", crudo) or not digitos:
+    digitos = re.sub(r"[^0-9]", "", crudo)
+    if not re.fullmatch(r"\+?[0-9\s().-]+", crudo) or not digitos:
         raise ErrorValidacion("El teléfono tiene que tener solo números.", "telefono")
     internacional = crudo.startswith("+") or digitos.startswith("00")
     digitos = digitos.removeprefix("00") if digitos.startswith("00") else digitos
@@ -104,19 +107,25 @@ def _nombre(valor, campo: str, nombre: str) -> str:
     limpio = texto(valor, campo, nombre)
     if len(limpio) > LARGO_NOMBRE:
         raise ErrorValidacion(f"{nombre[:1].upper()}{nombre[1:]} es demasiado largo.", campo)
+    if campo == "nombre" and not any(c.isalpha() for c in limpio):
+        raise ErrorValidacion("Escribí tu nombre con letras.", campo)
+    if campo == "establecimiento" and not any(c.isalpha() or c in "0123456789" for c in limpio):
+        raise ErrorValidacion("Incluí letras o números.", campo)
     return limpio
 
 
 def validar_alta(datos: dict) -> DatosAlta:
     codigo = texto(datos.get("codigo"), "codigo", "el código de invitación")
+    if not re.fullmatch(f"[{ALFABETO}]{{{LARGO_CODIGO}}}", re.sub(r"[\s-]", "", codigo).upper()):
+        raise ErrorValidacion(CODIGO_INVALIDO, "codigo")
     establecimiento = _nombre(datos.get("establecimiento"), "establecimiento", "el nombre del establecimiento")
     nombre = _nombre(datos.get("nombre"), "nombre", "el nombre")
     telefono = normalizar_telefono(datos.get("telefono"))
     email = texto(datos.get("email"), "email", "el email").lower()
-    if len(email) > 254 or not _EMAIL.match(email):
+    if len(email) > 254 or not _EMAIL.fullmatch(email):
         raise ErrorValidacion("Ese email no parece completo.", "email")
     clave = datos.get("clave")
-    if not isinstance(clave, str) or not clave:
+    if not isinstance(clave, str) or not texto_opcional(clave, "clave"):
         raise ErrorValidacion("Falta la contraseña.", "clave")
     if len(clave) < 8:
         raise ErrorValidacion("La contraseña tiene que tener 8 caracteres o más.", "clave")

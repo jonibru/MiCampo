@@ -104,13 +104,20 @@ def _producto(i: dict, n: int):
 def _datos(d: dict, hoy: date) -> op.DatosOrden:
     insumos = [op.preparar_insumo(
         n, _producto(i, n), referencia(i.get("catalogo_id"), f"insumos.{n}.catalogo_id", "El producto no está en el catálogo."),
-        numero_texto(i.get("dosis_ha"), f"insumos.{n}.dosis_ha", "la dosis por ha"))
+        numero_texto(i.get("dosis_ha"), f"insumos.{n}.dosis_ha", "la dosis por ha"),
+        por_tachada=numero_texto(i.get("por_tachada"), f"insumos.{n}.por_tachada", "lo que va en cada tachada"))
         for n, i in enumerate(_lista(d.get("insumos")))]
+    tachadas = d.get("tachadas")
+    if tachadas is not None and not isinstance(tachadas, list):
+        raise ErrorValidacion("Las tachadas tienen que ir en una lista.", "tachadas")
     return op.preparar_orden(
         hoy=hoy, lote_id=referencia(d.get("lote_id"), "lote_id", "El lote no existe."),
         ha=numero_texto(d.get("ha"), "ha", "las ha"), equipo=d.get("equipo"),
         tanque=numero_texto(d.get("tanque"), "tanque", "el tanque"), caldo=numero_texto(d.get("caldo"), "caldo", "el caldo"),
-        insumos=insumos)
+        insumos=insumos, tachadas=[
+            (numero_texto(t.get("cantidad"), f"tachadas.{n}.cantidad", "la cantidad de tachadas"),
+             numero_texto(t.get("ha"), f"tachadas.{n}.ha", "las ha de la tachada"))
+            for n, t in enumerate(objeto(t) for t in tachadas or [])])
 
 
 def _cambios(cuerpo) -> dict:
@@ -132,7 +139,9 @@ def _dia_ventana(d: DiaVentana) -> dict:
 
 def _orden(o: op.OrdenCargada) -> dict:
     t = o.tachadas
-    filas = [(i.producto, i.unidad, i.dosis_ha, f) for i, f in zip(o.insumos, t.productos)] + [("Agua", "l", t.agua_ha, t.agua)]
+    filas = [(i.producto, i.unidad, i.dosis_ha, i, f) for i, f in zip(o.insumos, t.productos)]
+    if t.agua:
+        filas.append(("Agua", "l", t.agua_ha, None, t.agua))
     return {
         "id": str(o.id),
         "numero": o.numero,
@@ -142,16 +151,21 @@ def _orden(o: op.OrdenCargada) -> dict:
         "ha": numero_json(o.ha),
         "equipo": {"codigo": o.equipo, "nombre": op.NOMBRE_EQUIPO[o.equipo]},
         "tanque": numero_json(o.tanque_l),
-        "caldo": numero_json(o.caldo_l_ha),
+        "caldo": numero_json(t.caldo_ha),
         "estado": o.estado,
         "labor": {"id": str(o.labor_id), "fecha": o.labor_fecha.isoformat()} if o.labor_id else None,
         "insumos": [{"producto": {"id": str(i.producto_id), "nombre": i.producto, "unidad": i.unidad},
-                     "dosis_ha": numero_json(i.dosis_ha)} for i in o.insumos],
+                     "dosis_ha": numero_json(i.dosis_ha), "por_tachada": numero_json(i.por_tachada)} for i in o.insumos],
+        # `llenas`, `ha_llena`, `ha_ultima`, `llena` y `ultima` son de antes de las tachadas por ha (31/12/2026): los usa un panel
+        # que quedó abierto de esa versión.
         "tachadas": {
-            "resumen": resumen(t), "llenas": t.llenas, "ha_llena": numero_json(t.ha_llena),
+            "resumen": resumen(t), "dichas": t.dichas, "con_agua": t.agua is not None,
+            "grupos": [{"cantidad": n, "ha": numero_json(ha)} for n, ha in t.grupos], "llenas": t.llenas, "ha_llena": numero_json(t.ha_llena),
             "ha_ultima": numero_json(t.ha_ultima),
-            "filas": [{"nombre": nombre, "unidad": unidad, "dosis_ha": numero_json(dosis), "llena": numero_json(f.llena),
-                       "ultima": numero_json(f.ultima), "total": numero_json(f.total)} for nombre, unidad, dosis, f in filas]},
+            "filas": [{"nombre": nombre, "unidad": unidad, "dosis_ha": numero_json(dosis),
+                       "por_tachada": numero_json(i and i.por_tachada), "envases": i and i.envases,
+                       "partes": [numero_json(p) for p in f.partes], "llena": numero_json(f.llena),
+                       "ultima": numero_json(f.ultima), "total": numero_json(f.total)} for nombre, unidad, dosis, i, f in filas]},
         "texto_whatsapp": op.texto_whatsapp(o),
         "origen": o.origen,
         "creado_por": {"id": str(o.creado_por), "nombre": o.creado_por_nombre},

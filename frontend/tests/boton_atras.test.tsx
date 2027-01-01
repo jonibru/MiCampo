@@ -50,6 +50,7 @@ describe("el botón atrás", () => {
       await elegirLote(usuario, "lo-2");
       await ponerProducto(usuario, "pr-1", "2,5");
       if (orden === "Orden 001") {
+        await usuario.click(await screen.findByRole("button", { name: "Poner tanque y caldo (opcional)" }));
         await usuario.type(await screen.findByLabelText("Tanque en litros"), "3000");
         await usuario.type(screen.getByLabelText("Caldo en litros por ha"), "100");
       }

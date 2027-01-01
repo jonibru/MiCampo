@@ -304,6 +304,10 @@ En Calcular aplicación y en la orden, un renglón con la lista del celular (`Se
 
 De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, del color del cultivo si es un lote y azul si es lluvia. En Comparar lotes, la diferencia sale del medio hacia el lote que más gastó, con el importe escrito.
 
+### Lluvia por zona
+
+En Lluvias, debajo del pronóstico, tres botones ("Última lluvia", "30 días" y "90 días") y un renglón por zona, siempre en el mismo orden, con los mm en azul y sin barras: cada zona se lee sola, no contra la que más llovió. Al tocarla se abre su pantalla. Las mediciones van en una tabla, con una fila por fecha y una columna por zona; empieza con seis fechas y, si no entra de ancho, se corre de costado con la fecha fija. **0** es que se midió y no llovió; **—**, que no se midió. En Inicio, en el celular, la tarjeta va a lo ancho y debajo de Gastos. Si falta una medición, el acumulado dice "Falta 1 medición" (en Inicio, "Parcial"), en ocre.
+
 ### Stock en Inicio
 
 Hasta tres productos en negativo, de lo que más falta a lo que menos, en rojo y con "En negativo" escrito; el resto, en Stock. Sin ninguno, dice "Nada en negativo". Los productos sin precio y las labores con costo incompleto van en "Para revisar", en un renglón.

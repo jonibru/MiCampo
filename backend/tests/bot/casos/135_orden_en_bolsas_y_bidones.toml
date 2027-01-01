@@ -1,0 +1,33 @@
+nombre = "Orden con bidones por tachada y una bolsa sin aclarar: pregunta de qué es y cuánto trae"
+origen = "Prueba del PR 225 con Claude real (1/1/2027); la conversación es armada"
+causa = "ninguna"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[productos]]
+nombre = "Corrector Zeta"
+categoria = "coadyuvante"
+unidad = "l"
+
+[[productos]]
+nombre = "Sulfato de amonio"
+categoria = "fertilizante"
+unidad = "kg"
+
+[[turnos]]
+persona = "Orden para el lote molino: 2 tachadas de 50 y una con el resto, cipermetrina 1 litro por hectárea, 2 bidones de 20 litros de corrector zeta por tachada y una bolsa de sulfato de amonio"
+contiene = ["1 bolsa de Sulfato de amonio: ¿por ha, por tachada o en total?"]
+
+[[turnos]]
+persona = "por tachada"
+contiene = ["¿De cuántos kilos es la bolsa de Sulfato de amonio?"]
+
+[[turnos]]
+persona = "de 25"
+contiene = ["2 tachadas de 50 ha y 1 de 10 ha", "Cipermetrina: 50 l", "40 l (2 bidones)", "25 kg (1 bolsa)"]
+
+[resultado]
+cargadas = { labor = 0 }

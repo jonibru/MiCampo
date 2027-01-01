@@ -21,6 +21,7 @@ import { CargarLabor } from "./pantallas/labores/CargarLabor";
 import { DetalleLabor } from "./pantallas/labores/DetalleLabor";
 import { EditarLabor } from "./pantallas/labores/EditarLabor";
 import { Lluvias } from "./pantallas/Lluvias";
+import { DetalleZona } from "./pantallas/lluvias/DetalleZona";
 import { Mas } from "./pantallas/Mas";
 import { PuntosLluvia } from "./pantallas/PuntosLluvia";
 import { Stock } from "./pantallas/Stock";
@@ -88,6 +89,7 @@ export function App() {
     return (
       <Routes>
         <Route path="/crear-cuenta" element={<CrearCuenta />} />
+        {/* Todo lo demás pide ingresar en la misma dirección: al entrar se sigue al destino. */}
         <Route path="*" element={<Entrar />} />
       </Routes>
     );
@@ -165,6 +167,7 @@ function ConSesion() {
         <Route path="/labores/:id" element={<DetalleLabor />} />
         <Route path="/labores/:id/editar" element={<EditarLabor />} />
         <Route path="/lluvias" element={<Lluvias />} />
+        <Route path="/lluvias/zona/:id" element={<DetalleZona />} />
         <Route path="/aplicacion" element={<Aplicacion />} />
         <Route path="/cobertura" element={<AplicacionDeAntes />} />
         <Route path="/analisis" element={<Analisis />} />

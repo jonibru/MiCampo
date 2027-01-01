@@ -1,6 +1,7 @@
 // Crear la cuenta con código de invitación y pedir el código del WhatsApp (docs/api-panel.md, "Cuenta"). No hay bot:
 // para ver el WhatsApp activado hay que quitarle `telefono_por_verificar` al usuario (lo hacen los tests).
 import { http, HttpResponse } from "msw";
+import { normalizarTelefono } from "../../auth/alta";
 import { TERMINOS_VERSION } from "../../terminos";
 import { CUENTAS_PRUEBA, nuevoId, type EstadoSim } from "./estado";
 import { error, esObjeto, horaArgentina, invalido, leerCuerpo, quienDe } from "./comun";
@@ -11,7 +12,7 @@ export const tokenDe = (email: string) => `sim:${email}`;
 const limpio = (codigo: string) => codigo.toUpperCase().replace(/[^0-9A-Z]/g, "");
 
 export const handlersCuenta = (estado: () => EstadoSim) => [
-  // Los mensajes y el orden son los de operaciones/cuenta.py. El teléfono se normaliza más simple que allá.
+  // Los mensajes y el orden son los de operaciones/cuenta.py.
   http.post("*/api/cuenta", async ({ request }) => {
     const e = estado();
     const cuerpo = await leerCuerpo(request);
@@ -22,9 +23,8 @@ export const handlersCuenta = (estado: () => EstadoSim) => [
       if (typeof valor !== "string" || !valor.trim()) return invalido(`Falta ${nombre}.`, campo);
       datos[campo] = campo === "clave" ? valor : valor.trim();
     }
-    const digitos = datos.telefono.replace(/\D/g, "").replace(/^(549|54|0)/, "");
-    if (digitos.length !== 10) return invalido("Escribí el número con el código de área, sin 0 ni 15. Por ejemplo: 3735 123456.", "telefono");
-    const telefono = `+549${digitos}`;
+    const telefono = normalizarTelefono(datos.telefono);
+    if (!telefono) return invalido("Escribí el número con el código de área, sin 0 ni 15. Por ejemplo: 3735 123456.", "telefono");
     const email = datos.email.toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(email)) return invalido("Ese email no parece completo.", "email");
     if (datos.clave.length < 8) return invalido("La contraseña tiene que tener 8 caracteres o más.", "clave");

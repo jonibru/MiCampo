@@ -396,9 +396,10 @@ describe("respuestas lentas o raras al leer", () => {
     let veces = 0;
     servidor.use(http.get("*/api/lluvias", ({ request }) => { if (new URL(request.url).searchParams.get("hasta") === "2026-12-31") veces++; return new HttpResponse("<h1>Bad Gateway</h1>", { status: 502 }); }));
     abrir("dueno");
-    expect(await screen.findByText(/Algo falló del lado del sistema/, {}, { timeout: 6000 })).toBeInTheDocument();
+    const calendario = within(await screen.findByRole("region", { name: "diciembre 2026" }));
+    expect(await calendario.findByText(/Algo falló del lado del sistema/, {}, { timeout: 6000 })).toBeInTheDocument();
     expect(veces).toBe(3);
-    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+    expect(calendario.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
   });
 
   // ERROR: una respuesta 200 que no es JSON (un portal cautivo de wifi, un proxy) rompe con un SyntaxError del
@@ -406,8 +407,9 @@ describe("respuestas lentas o raras al leer", () => {
   it("un 200 que no es JSON muestra el mensaje común, no un error técnico en inglés", async () => {
     servidor.use(http.get("*/api/lluvias", () => new HttpResponse("<html>Iniciá sesión en el wifi</html>", { status: 200, headers: { "Content-Type": "text/html" } })));
     abrir("dueno");
-    await screen.findByRole("button", { name: "Reintentar" }, { timeout: 6000 });
-    expect(screen.getByRole("alert")).toHaveTextContent(/Algo falló|No hay conexión/);
+    // Uno en el resumen por zona y otro en el calendario, que son dos pedidos.
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Reintentar" })).toHaveLength(2), { timeout: 6000 });
+    for (const aviso of screen.getAllByRole("alert")) expect(aviso).toHaveTextContent(/Algo falló|No hay conexión/);
   });
 
   // ERROR (RNF-01): si el guardado llega al backend pero la respuesta 201 no se puede leer, el panel muestra un

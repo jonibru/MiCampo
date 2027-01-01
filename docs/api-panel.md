@@ -113,7 +113,10 @@ Crea la cuenta de acceso, el usuario y su establecimiento con un código de invi
 
 Responde 201 con el teléfono como quedó guardado: `{ "telefono": "+5493735401122" }`. Después el panel entra con el email y la contraseña.
 
-- `codigo`: da igual con o sin guiones, en mayúsculas o minúsculas.
+- `codigo`: 12 caracteres del alfabeto de invitaciones. Admite guiones, espacios y minúsculas.
+- `nombre` y `establecimiento`: hasta 80 caracteres. El nombre lleva al menos una letra y el establecimiento al menos una letra o un número.
+- `email`: hasta 254 caracteres, con dominio completo.
+- `clave`: al menos 8 caracteres, alguno visible, y hasta 72 bytes en UTF-8.
 - `telefono`: de Argentina, escrito de cualquiera de las formas usuales (con 0, con 15, con +54); de otro país, con `+` y el código.
 - `terminos_version`: la del texto que se mostró (`frontend/src/terminos.ts`). Se guarda con la fecha.
 - Se crea todo o nada. Con cualquier error el código sigue sirviendo.
@@ -174,7 +177,7 @@ Lluvias vigentes (sin anuladas) entre dos fechas, inclusive, de la más nueva a 
 - `dias`: los mm de cada día con lluvia, del más viejo al más nuevo. Es la lluvia general más el **promedio de los puntos** en uso cuando se cargó; el que no tiene dato cuenta como 0. Agregar o archivar un punto no cambia los días ya cargados. Es la lluvia del establecimiento; la de un lote con zona está en `por_zonas`. `puntos`: entre cuántos se promedia (0: solo general). `total_mm` es la suma de `dias`. El panel no vuelve a calcularlos.
 - `zonas_por_dia`: por cada fecha con mediciones por zona, un objeto con el id y el nombre de cada zona que entró en el promedio, incluso si le faltó una medición. El detalle diario lo usa para mostrar lo que corresponde a cada zona.
 - `por_zonas` (29/12/2026): `[{ "zonas": ["uuid"], "dias": [{ "fecha", "mm", "sin_medir": ["Casa"] }] }]`, un elemento por cada grupo de zonas que usa algún lote (`zonas` va ordenado por id). Los mm son la general más el promedio de esas zonas. `sin_medir`: las que no se cargaron ese día, que cuentan como 0. Un día en que ninguna contaba (no existían o estaban archivadas) lleva el promedio de todas. Un lote sin zona usa `dias`.
-- `comparacion_zonas` (30/12/2026): totales para «Comparar zonas», dentro de los últimos 30 días contados desde `hasta` e incluidos en el rango pedido. Cada zona en uso trae `id`, `total_mm` (mediciones propias más la lluvia general, igual que en el bot), `mm` (solo las mediciones propias) y `sin_medir` con las fechas en que midieron en otra zona en uso. `total_mm` es `null` si la zona carece de registros propios y tampoco hubo una carga general. `general_mm` conserva la suma de las cargas generales para clientes anteriores. `total_mm` de la respuesta principal sigue siendo la suma de los valores diarios del establecimiento y cuenta la general una sola vez por día.
+- `comparacion_zonas` (30/12/2026): totales por zona (desde el 1/1/2027 el panel no los usa: suma `lluvias`, porque también muestra 90 días y la última lluvia), dentro de los últimos 30 días contados desde `hasta` e incluidos en el rango pedido. Cada zona en uso trae `id`, `total_mm` (mediciones propias más la lluvia general, igual que en el bot), `mm` (solo las mediciones propias) y `sin_medir` con las fechas en que midieron en otra zona en uso. `total_mm` es `null` si la zona carece de registros propios y tampoco hubo una carga general. `general_mm` conserva la suma de las cargas generales para clientes anteriores. `total_mm` de la respuesta principal sigue siendo la suma de los valores diarios del establecimiento y cuenta la general una sola vez por día.
 - `punto`: dónde se midió; `null` es la lluvia general, que cuenta en todos los puntos.
 - `puede_anular`: el dueño puede anular cualquiera; el encargado, solo las suyas (lo mismo que hace cumplir `app.reglas_carga`).
 - `creado_por.nombre`: el nombre de quien cargó; "Administrador" en las cargas del administrador (RF-42); `null` si la persona ya no es visible, y el panel muestra "otra persona".
@@ -1356,10 +1359,11 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
   "estado": "pendiente", "labor": null,
   "insumos": [{ "producto": { "id": "uuid", "nombre": "Glifosato 66%", "unidad": "l" }, "dosis_ha": "2.5" }],
   "tachadas": {
-    "resumen": "2 tachadas de 30 ha y 1 de 20 ha", "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
+    "resumen": "2 tachadas de 30 ha y 1 de 20 ha", "dichas": false, "con_agua": true,
+    "grupos": [{ "cantidad": 2, "ha": "30" }, { "cantidad": 1, "ha": "20" }], "llenas": 2, "ha_llena": "30", "ha_ultima": "20",
     "filas": [
-      { "nombre": "Glifosato 66%", "unidad": "l", "dosis_ha": "2.5", "llena": "75", "ultima": "50", "total": "200" },
-      { "nombre": "Agua", "unidad": "l", "dosis_ha": "97.5", "llena": "2925", "ultima": "1950", "total": "7800" }
+      { "nombre": "Glifosato 66%", "unidad": "l", "dosis_ha": "2.5", "partes": ["75", "50"], "llena": "75", "ultima": "50", "total": "200" },
+      { "nombre": "Agua", "unidad": "l", "dosis_ha": "97.5", "partes": ["2925", "1950"], "llena": "2925", "ultima": "1950", "total": "7800" }
     ]
   },
   "texto_whatsapp": "*Orden de pulverización*\nLa Loma, Las 80: 80 ha\n...",
@@ -1372,6 +1376,8 @@ El formulario calcula mientras se escribe, con `src/util/tachadas.ts`. Las dos c
 - `numero`: correlativo por establecimiento. Una anulada no libera el suyo.
 - `estado`: `hecha` si tiene una labor vigente, que va en `labor` (`{ "id", "fecha" }`). Si esa labor se anula, la orden vuelve sola a `pendiente`.
 - `filas`: los productos en el orden en que se cargaron y, siempre al final, el agua. `llena` es `null` si no hay ninguna tachada llena, y `ultima` si no queda resto: esa columna no se muestra. Los productos en kilos no descuentan agua.
+- `grupos` y `partes` (31/12/2026): las medidas de tachada y cuánto va en una de cada medida, en el mismo orden. `dichas`: las ha de cada una se dijeron (`tachadas` del `POST`); si no, salen del tanque y el caldo. Con ellas, `tanque` y `caldo` pueden ser `null`; sin ninguno de los dos, `con_agua` es `false` y no hay fila del agua. `llenas`, `ha_llena`, `ha_ultima`, `llena` y `ultima` siguen para un panel que quedó abierto de antes.
+- `por_tachada` (31/12/2026), en `insumos` y en `filas`: lo que lleva cada tachada, igual en todas, si se dijo así; si no, `null`. `dosis_ha` es entonces la que resulta (el total dividido por las ha). `envases`, en `filas`: en cuántas bolsas o bidones ("1 bolsa"), si se dijo por WhatsApp.
 - `texto_whatsapp`: lo que copia el botón, el mismo texto que manda el bot.
 - `para_pagar` (24/12/2026): cuántos kilos por ha hay que sacar para pagar esta labor, con los precios de hoy. Viene solo al abrir una orden, no en la lista ni en las respuestas de los `POST`. Es `null` si la persona no ve todo (RB-18), si la orden ya está hecha o si el lote no tiene cultivo.
   - `costo_ha`: los productos por su dosis más el valor de referencia del equipo, en US$ por ha. `kg_ha`: ese costo dividido por lo que queda de cada kilo (precio menos flete y comisión, y sin la parte del dueño del campo si el alquiler es en %), en kilos enteros para arriba.
@@ -1424,6 +1430,10 @@ Una hoja A4 (`application/pdf`, "Orden 001.pdf"), con lugar para observaciones y
 ```
 
 201 con la orden. La fecha es la de hoy. Sin `ha`, van las ha limpias del lote. Un producto del catálogo se agrega a los del establecimiento (RB-19). Si la guarda el dueño y ese equipo todavía no tenía tanque y caldo, quedan los de esta orden para las próximas; después, cambiarlos en una orden vale solo para esa.
+
+`tachadas` (opcional, 31/12/2026) son las ha de cada una: `[{ "cantidad": "2", "ha": "50" }, { "cantidad": "1", "ha": "10" }]`, hasta 4 medidas y 200 tachadas. Una puede venir a medias, con `null` en lo que falta: solo `ha` son las que entren y una con el resto; solo `cantidad`, iguales con lo que queda. Con `tachadas`, `tanque` y `caldo` llevan solo lo que se escribió para esa orden y pueden ser `null`. Si no va el caldo, se usa el cargado para el equipo si entra en el tanque; si no entra, el tanque lleno en la tachada más grande. Errores (`tachadas`): "Las tachadas suman 100 ha y la orden es de 110." · "En una tachada de 55 ha van 5.500 litros de caldo y el tanque es de 3.000." · "No queda claro cuántas tachadas son y de cuántas ha."
+
+De cada producto va `dosis_ha` o `por_tachada` (31/12/2026): `{ "producto_id": "uuid", "catalogo_id": null, "dosis_ha": null, "por_tachada": "30" }` son 30 kilos o litros en cada una, sea del tamaño que sea. Errores: "Lo que va en cada tachada tiene que ser más que cero." (`insumos.<n>.por_tachada`) · "En una tachada de 10 ha los productos suman 15 litros y no entran: lleva 10 litros en total." (`tachadas`, `codigo` `caldo_chico`).
 
 Errores 422: "Falta el lote." (`lote_id`) · "Las ha tienen que ser más que cero." / "El lote tiene 80 ha limpias." (`ha`; el último con `codigo` `ha_de_mas`) · "Elegí con qué se aplica." (`equipo`) · "Falta el tanque." / "El tanque tiene que ser más que cero." (`tanque`; lo mismo con `caldo`) · "Los productos suman 120 litros por ha y el caldo es de 100. Revisá las dosis o el caldo." (`caldo`, `codigo` `caldo_chico`) · "Agregá al menos un producto." / "Una orden lleva hasta 12 productos." (`insumos`) · "Falta el producto." / "El producto no existe." / "Ese producto ya está en la orden." (`insumos.<n>.producto_id`) · "La dosis por ha tiene que ser más que cero." (`insumos.<n>.dosis_ha`). Solo van productos en litros o en kilos. 404 "El lote no existe.".
 
@@ -1528,7 +1538,7 @@ La simulada no hace todo lo que hará el backend; el panel no depende de esto, p
 - No tiene repuestos: no prueba el rechazo "Los repuestos no son insumos…" ni que la búsqueda los excluya (RN-36).
 - El tipo de cambio actual es fijo (1000): nunca da "Todavía no hay tipo de cambio cargado." ni "No hay tipo de cambio cargado para el …".
 - Tiene un solo establecimiento: el aislamiento entre establecimientos (RLS) se prueba en el backend.
-- Crear cuenta: normaliza el teléfono más simple que el backend, no vence los códigos y no tiene límite de intentos. Una cuenta nueva ve el nombre de su establecimiento pero los datos del único que hay. No hay bot que active el WhatsApp: la tarjeta queda en Inicio.
+- Crear cuenta: no vence los códigos y no tiene límite de intentos. Una cuenta nueva ve el nombre de su establecimiento pero los datos del único que hay. No hay bot que active el WhatsApp: la tarjeta queda en Inicio.
 - En el historial, toda anulación figura hecha desde el panel y no hay cargas del administrador.
 
 ## Decidido (4/12/2026)
