@@ -53,7 +53,7 @@ describe("en el celular", () => {
     abrir("dueno", "/lluvias");
     const zonas = await screen.findByRole("region", { name: "Lluvia por zona" });
     const calendario = screen.getByRole("button", { name: "Mes anterior" });
-    const orden = [zonas, screen.getByRole("button", { name: titulo }), screen.getByRole("region", { name: "Últimas mediciones" }), calendario];
+    const orden = [screen.getByRole("heading", { name: /^Pronóstico/ }), screen.getByRole("button", { name: "Última lluvia" }), zonas, screen.getByRole("button", { name: titulo }), screen.getByRole("region", { name: "Últimas mediciones" }), calendario];
     orden.slice(1).forEach((e, i) => expect(orden[i].compareDocumentPosition(e)).toBe(Node.DOCUMENT_POSITION_FOLLOWING));
     const total = await screen.findByText(/Total del mes/);
     expect(total.nextElementSibling).toBe(screen.getByRole("list", { name: "Días con lluvia registrada" }));

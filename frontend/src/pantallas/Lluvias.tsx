@@ -93,6 +93,7 @@ export function Lluvias() {
   return (
     <>
       <Encabezado titulo="Lluvias" volver={volver} />
+      <Pronostico hoyAr={hoyAr} />
       <div className="solapas solapas--parejas" role="group" aria-label="Qué lluvia ver">
         {PERIODOS.map((p) => (
           <button key={p.valor} type="button" className={`boton${p.valor === periodo ? " boton--elegido" : ""}`} aria-pressed={p.valor === periodo}
@@ -129,7 +130,6 @@ export function Lluvias() {
       <MedicionesPorFecha key={periodo} lluvia={lluvia} periodo={periodo} hoyAr={hoyAr} />
       </div>
       </div>
-      <Pronostico hoyAr={hoyAr} />
       <div className="dos-columnas">
       <section className="hoja"><CalendarioDeLluvias hoyAr={hoyAr} zonasActivas={puntos.data?.puntos ?? []} /></section>
       </div>

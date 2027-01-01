@@ -55,6 +55,10 @@ export function Inicio() {
   const t = useTablero();
   const compu = useCompu();
   const fecha = primeraMayuscula(fechaCorta(t.hoyAr));
+  // En el celular, con varias zonas la lluvia va a lo ancho: los gastos quedan arriba (pedido del 1/1/2027). Si no, van lado a lado.
+  const gastosPrimero = !compu && (t.lluvias.datos?.zonas.length ?? 0) > 1;
+  const lluvias = <Lluvias key="lluvias" t={t} />;
+  const gastos = t.verCostos && <Gastos key="gastos" t={t} />;
 
   return (
     <>
@@ -66,10 +70,9 @@ export function Inicio() {
       {t.todas.some(esSinConexion) && (
         <AvisoReintentar alReintentar={() => t.todas.forEach((c) => void c.refetch())}>No hay conexión. Revisá la señal y probá de nuevo.</AvisoReintentar>
       )}
-      <div className={`inicio__tablero${t.verCostos ? "" : " inicio__tablero--sin-gastos"}`}>
+      <div className={`inicio__tablero${t.verCostos ? "" : " inicio__tablero--sin-gastos"}${gastosPrimero ? " inicio__tablero--zonas" : ""}`}>
         <Superficie t={t} />
-        <Lluvias t={t} />
-        {t.verCostos && <Gastos t={t} />}
+        {gastosPrimero ? [gastos, lluvias] : [lluvias, gastos]}
         <div className="inicio__pendientes">
           <OrdenesPendientes />
           <StockEnNegativo t={t} />
@@ -169,7 +172,7 @@ function Lluvias({ t }: { t: Tablero }) {
   if (datos && datos.zonas.length > 1) {
     const resto = datos.zonas.length - MAXIMO_ZONAS;
     return (
-      <Tarjeta {...tarjeta} clase="dato--lluvia inicio__lluvias inicio__lluvias--zonas" titulo={`Lluvias · Últimos ${DIAS} días`}>
+      <Tarjeta {...tarjeta} clase="dato--lluvia inicio__lluvias" titulo={`Lluvias · Últimos ${DIAS} días`}>
         <ul className="inicio__zonas" aria-label="Lluvia de cada zona">
           {datos.zonas.slice(0, MAXIMO_ZONAS).map((z) => {
             const a = acumulado(z, datos.fechas, desde);

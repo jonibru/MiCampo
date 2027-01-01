@@ -306,7 +306,7 @@ De lado, con el número escrito al lado (`.medidor`). Verde si es una cantidad, 
 
 ### Lluvia por zona
 
-En Lluvias, tres botones arriba ("Última lluvia", "30 días" y "90 días") y un renglón por zona, siempre en el mismo orden, con los mm en azul y sin barras: cada zona se lee sola, no contra la que más llovió. Al tocarla se abre su pantalla. Las mediciones van en una tabla, con una fila por fecha y una columna por zona; empieza con seis fechas y, si no entra de ancho, se corre de costado con la fecha fija. **0** es que se midió y no llovió; **—**, que no se midió. Si falta una medición, el acumulado dice "Falta 1 medición" (en Inicio, "Parcial"), en ocre.
+En Lluvias, debajo del pronóstico, tres botones ("Última lluvia", "30 días" y "90 días") y un renglón por zona, siempre en el mismo orden, con los mm en azul y sin barras: cada zona se lee sola, no contra la que más llovió. Al tocarla se abre su pantalla. Las mediciones van en una tabla, con una fila por fecha y una columna por zona; empieza con seis fechas y, si no entra de ancho, se corre de costado con la fecha fija. **0** es que se midió y no llovió; **—**, que no se midió. En Inicio, en el celular, la tarjeta va a lo ancho y debajo de Gastos. Si falta una medición, el acumulado dice "Falta 1 medición" (en Inicio, "Parcial"), en ocre.
 
 ### Stock en Inicio
 

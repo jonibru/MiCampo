@@ -217,6 +217,8 @@ describe("la tarjeta de Inicio", () => {
       "CentroÚltima lluvia · mié 30/1259 mm", "NorteÚltima lluvia · mié 30/12107 mm", "SurÚltima lluvia · dom 13/1218 mmParcial"]));
     expect(t).toHaveAttribute("href", "/lluvias?periodo=30");
     expect(t).not.toHaveTextContent("más");
+    // En el celular los gastos van arriba; en la compu siguen lado a lado, con la lluvia primero.
+    expect(screen.getByRole("link", { name: /^Gastos/ }).compareDocumentPosition(t)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("muestra hasta tres y cuántas más hay", async () => {
