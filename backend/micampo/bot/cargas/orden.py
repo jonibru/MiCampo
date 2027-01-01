@@ -35,7 +35,7 @@ import psycopg
 from micampo.bot.cargas import Revision
 from micampo.bot.cargas import productos as prod_bot
 from micampo.bot.cargas.comun import a_texto, elegido, fmt_numero, numero_suelto, si_o_no
-from micampo.bot.cargas.labor import (_CONVERSION, _DIJO_POR_HA, _ES_POR_HA, _ES_TOTAL, _POR_HA, _UNIDADES_DOSIS, Labor, _con_cantidad,
+from micampo.bot.cargas.labor import (_CONVERSION, _DIJO_POR_HA, _DIJO_TOTAL, _ES_POR_HA, _ES_TOTAL, _POR_HA, _UNIDADES_DOSIS, Labor, _con_cantidad,
                                       _insumo, _insumo_cargado, _los_dichos, _nombre_insumo, _poner_cantidad, _uuid,
                                       numeros_de_orden)
 from micampo.bot.textos import ORDEN_CANCELADA, normalizar
@@ -251,16 +251,25 @@ class Orden(Labor):
         return {**datos, **mezcla_dicha(extraido), "equipo": datos["equipo"] or "mosquito"}
 
     def marcar_sin_aclarar(self, insumos: list[dict], texto: str) -> None:
-        """Marca las dosis que se dijeron sin «por ha». Vale lo dicho al lado de cada una: en «2 litros por ha de glifosato y 30
-        kilos de sulfato», el sulfato no dice."""
+        """Marca las cantidades que se dijeron sin «por ha» ni «en total». Vale lo dicho al lado de cada una: en «2 litros por ha
+        de glifosato y 30 kilos de sulfato», el sulfato no dice. Si el modelo la dio como total sin que se haya dicho, pasa a ser
+        una dosis sin aclarar: la regla de siempre decide si se pregunta (RB-26)."""
         t = _limpio(texto)
         for i in insumos:
-            if i.get("dosis_ha") is None:
+            que = "dosis_ha" if i.get("dosis_ha") is not None else "cantidad"
+            if i.get(que) is None:
                 continue
-            n = re.escape(fmt_numero(i["dosis_ha"], 4)).replace(",", "[.,]")
-            suyo = re.search(rf"(?<![\d.,]){n}(?![\d]|[.,]\d)(.*?)(?=\d|,| y |$)", t)
-            if not _DIJO_POR_HA.search(normalizar(suyo[0] if suyo else t)):
-                i["sin_aclarar"] = True
+            dijo = _DIJO_POR_HA if que == "dosis_ha" else _DIJO_TOTAL
+            n = re.escape(fmt_numero(i[que], 4)).replace(",", "[.,]")
+            if i.get("envase"):                  # «una bolsa»: puede no tener número, y el «1 litro» de al lado es de otro producto
+                suyo = re.search(r"\b(?:bolsas?|bidon(?:es)?)\b(.*?)(?=,| y |$)", t)
+            else:
+                suyo = re.search(rf"(?<![\d.,]){n}(?![\d]|[.,]\d)(.*?)(?=\d|,| y |$)", t)
+            dicho = normalizar(suyo[0] if suyo else t)
+            if que == "cantidad" and suyo and re.search(r"\btotal(?: de)? *$", normalizar(t[:suyo.start()])):
+                continue                         # «en total 160 litros de glifosato»
+            if not dijo.search(dicho):
+                i.update(dosis_ha=i[que], cantidad=None, sin_aclarar=True)
 
     @staticmethod
     def _tiene_cantidad(insumo: dict) -> bool:

@@ -1,0 +1,25 @@
+nombre = "Orden: «30 kilos de sulfato» sin decir de qué se pregunta, no se toma como el total"
+origen = "Prueba del PR 225 con Claude real (1/1/2027): salió con 15 kg por tachada sin avisar"
+causa = "extractor"
+
+[[productos]]
+nombre = "Cipermetrina"
+categoria = "insecticida"
+unidad = "l"
+
+[[productos]]
+nombre = "Sulfato de amonio"
+categoria = "fertilizante"
+unidad = "kg"
+
+[[turnos]]
+persona = "Armame la orden para Las 80 en 2 tachadas de 40: cipermetrina 1 litro por hectárea y 30 kilos de sulfato de amonio"
+contiene = ["30 kg de Sulfato de amonio: ¿por ha, por tachada o en total?"]
+no_contiene = ["Orden de pulverización"]
+
+[[turnos]]
+persona = "por tachada"
+contiene = ["Cipermetrina: 40 l", "Sulfato de amonio: 30 kg"]
+
+[resultado]
+cargadas = { labor = 0 }

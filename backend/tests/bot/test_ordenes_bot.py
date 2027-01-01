@@ -397,6 +397,26 @@ def test_leer_lo_que_va_por_tachada(texto, por, envase, trae, unidad):
     assert (leido and (leido["por_tachada"], leido["envase"], leido["envase_trae"], leido["unidad"])) == (por and (por, envase, trae, unidad))
 
 
+@pytest.mark.parametrize("dicho, leido, pregunta", [
+    ("glifosato 2,5 litros por ha y 30 kilos de sulfato", {"cantidad": 30, "unidad": "kg"}, FORMA),
+    ("glifosato 2,5 litros por ha y una bolsa de sulfato", {"cantidad": 1, "envase": "bolsa"},
+     "1 bolsa de Sulfato: ¿por ha, por tachada o en total?"),
+    ("glifosato 1 litro por ha y una bolsa de sulfato", {"dosis_ha": 1, "envase": "bolsa"},
+     "1 bolsa de Sulfato: ¿por ha, por tachada o en total?"),
+    ("glifosato 200 litros en total y 30 kilos de sulfato", {"cantidad": 30, "unidad": "kg"}, FORMA)])
+def test_un_total_que_nadie_dijo_se_pregunta(pedir, pool, est, dicho, leido, pregunta):
+    """Claude real dio «30 kilos de sulfato» como total y la orden salió con 15 por tachada (prueba del PR 225, 1/1/2027)."""
+    assert pedir(texto=dicho, insumos=[GLIFO, {"producto": "sulfato", **leido}])[0].texto.startswith(pregunta)
+    assert ordenes(pool, est) == []
+
+
+@pytest.mark.parametrize("dicho", ["60 kilos de sulfato en total", "en total 60 kilos de sulfato", "sulfato, 60 kilos en total"])
+def test_el_total_dicho_no_se_pregunta(pedir, dicho):
+    texto = pedir(texto=f"glifosato 2,5 por ha y {dicho}", tachadas=[{"cantidad": 2, "ha": 40}],
+                  insumos=[GLIFO, {"producto": "sulfato", "cantidad": 60, "unidad": "kg"}])[0].texto
+    assert "Sulfato: 30 kg" in texto
+
+
 def test_sin_decir_con_que_va_el_mosquito(pedir, pool, est):
     pedir(equipo=None)
     assert ordenes(pool, est)[0].equipo == "mosquito"
