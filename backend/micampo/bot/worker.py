@@ -561,7 +561,7 @@ class Worker:
                     extraido, uso = self.modelo.extraer("orden", fragmento.fragmento, contexto=self._contexto(c))
                     c.uso = c.uso.sumar(uso)
                     datos.update(mezcla_dicha(extraido))
-                    poner_por_tachada(datos["insumos"], extraido)
+                    poner_por_tachada(datos["insumos"], extraido, fragmento.fragmento)
             cargas.append({"tipo": fragmento.tipo, "datos": datos, "estado": "pendiente"})
             if fragmento.tipo == "combustible" and sum(f.tipo == "combustible" for f in fragmentos) == 1:
                 entrega = tipo.entrega_aparte(datos, fragmento.fragmento)

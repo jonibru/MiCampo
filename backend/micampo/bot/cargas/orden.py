@@ -87,6 +87,9 @@ _EN_CADA = r"(?:por|x|/|en|para) ?(?:cada |la |el )?(?:tachadas?|tancadas?|tanqu
 _POR_TACHADA = re.compile(rf"(?P<n>\d+(?:[.,]\d+)?|medi[ao]|{'|'.join(_CUANTAS)}) ?(?:{_UNIDAD})?"
                           rf"(?: de (?P<trae>\d+(?:[.,]\d+)?) ?(?:l|lts?|litros?|kgs?|kilos?))? {_EN_CADA}")
 _SOLO_POR_TACHADA = re.compile(rf"(?:(?:es|son|va|van) )?{_EN_CADA}")
+# «por tachada», «cada tanque», «al tanque», en cualquier parte de un mensaje. «En 2 tachadas» y «tanque de 3000» no lo dicen.
+_DIJO_POR_TACHADA = re.compile(r"(?:\b(?:por|x|en|para|al?|cada|la|el)|/) ?(?:cada |la |el |las |los )*(?:tachada|tancada|tanqueada|tanque)s?\b"
+                               r"(?! (?:es |son )?(?:de )?\d)")
 _TRAE = r"\b(?:del?|es|son|trae|traen|cada|una?|el|la|l|lts?|litros?|kgs?|kilos?|bolsas?|bidon(?:es)?)\b"
 # Más que esto por ha, en litros o kilos, casi nunca entra en el tanque: seguro era por tachada o el total.
 MAXIMA_POR_HA = Decimal(20)
@@ -112,8 +115,10 @@ def por_tachada_dicha(texto: str) -> dict | None:
             "unidad": next((u for u in ("cc", "g", "l", "kg") if m[u]), None)}
 
 
-def poner_por_tachada(insumos: list[dict], extraido: dict) -> None:
-    """Lo que la orden leyó por tachada, en los productos de una aplicación que todavía no se sabe si se hizo."""
+def poner_por_tachada(insumos: list[dict], extraido: dict, texto: str) -> None:
+    """Lo que la orden leyó por tachada, en los productos de una aplicación que todavía no se sabe si se hizo. Solo si se dijo."""
+    if not _DIJO_POR_TACHADA.search(_limpio(texto)):
+        return
     for e in extraido.get("insumos") or []:
         if e.get("producto") and e.get("por_tachada") and (suyo := next(iter(_los_dichos(insumos, e["producto"])), None)):
             _poner_cantidad(suyo, _insumo(e))
@@ -253,9 +258,14 @@ class Orden(Labor):
     def marcar_sin_aclarar(self, insumos: list[dict], texto: str) -> None:
         """Marca las cantidades que se dijeron sin «por ha» ni «en total». Vale lo dicho al lado de cada una: en «2 litros por ha
         de glifosato y 30 kilos de sulfato», el sulfato no dice. Si el modelo la dio como total sin que se haya dicho, pasa a ser
-        una dosis sin aclarar: la regla de siempre decide si se pregunta (RB-26)."""
+        una dosis sin aclarar: la regla de siempre decide si se pregunta (RB-26). Lo mismo si la dio por tachada y en el mensaje
+        no se dijo de ninguno; si se dijo de alguno, vale lo que leyó el modelo («por tachada, 2 de aceite y 30 de sulfato»)."""
         t = _limpio(texto)
         for i in insumos:
+            if i.get("por_tachada") is not None:
+                if not _DIJO_POR_TACHADA.search(t):
+                    i.update(dosis_ha=i["por_tachada"], cantidad=None, por_tachada=None, sin_aclarar=True)
+                continue
             que = "dosis_ha" if i.get("dosis_ha") is not None else "cantidad"
             if i.get(que) is None:
                 continue
@@ -303,9 +313,10 @@ class Orden(Labor):
                  tachadas=n.get("tachadas"))
         for i in n["insumos"]:
             _, factor = _CONVERSION.get(i.get("unidad"), (None, Decimal(1)))
-            if i.get("sin_aclarar") and i.get("cantidad") and Decimal(i["cantidad"]) * factor <= op_labores.DOSIS_MAXIMA["herbicida"]:
+            if i.get("sin_aclarar") and i.get("cantidad"):      # si es mucho por ha queda sin aclarar, y se pregunta
                 i.update(dosis_ha=i["cantidad"], cantidad=None)
-                i.pop("sin_aclarar")
+                if Decimal(i["dosis_ha"]) * factor <= MAXIMA_POR_HA:
+                    i.pop("sin_aclarar")
         if n.get("equipo") not in op.EQUIPOS:
             n["equipo"] = "mosquito"
         return n
